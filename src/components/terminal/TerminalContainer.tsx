@@ -29,6 +29,7 @@ import { bookmarkLabel, type TerminalBookmark } from '@/lib/terminalBookmarks';
 import { fetchLatestAnswer } from '@/lib/latestAnswer';
 import { readReaderMode, writeReaderMode } from '@/lib/readerMode';
 import { showToast } from '@/components/ui/ToastContainer';
+import { readTerminalMessage } from '@/lib/terminalFrame';
 import styles from '@/styles/modules/Terminal.module.css';
 import '@xterm/xterm/css/xterm.css';
 
@@ -429,8 +430,10 @@ export default memo(function TerminalContainer({
 
     const handler = (event: MessageEvent) => {
       try {
-        const msg = JSON.parse(event.data);
-        if (msg.type === 'terminal_output' && msg.terminalId) {
+        // A JSON message, or a binary frame of terminal output (lib/terminalFrame.ts).
+        const msg = readTerminalMessage(event.data);
+        if (!msg || typeof msg.terminalId !== 'string') return;
+        if (msg.type === 'terminal_output' && msg.terminalId && msg.data !== undefined) {
           handleTerminalOutput(msg.terminalId, msg.data);
         } else if (msg.type === 'terminal_probe' && msg.terminalId
                    && typeof msg.id === 'number' && typeof msg.serverMs === 'number') {
@@ -445,9 +448,10 @@ export default memo(function TerminalContainer({
           // already emptied the replay ring at this point of the stream.
           handleTerminalCleared(msg.terminalId);
         } else if (msg.type === 'terminal_ready' && msg.terminalId) {
-          handleTerminalReady(msg.terminalId);
+          // With the stream position the bytes that follow begin at: what a reconnect resumes from.
+          handleTerminalReady(msg.terminalId, { stream: msg.stream, offset: msg.offset });
         } else if (msg.type === 'terminal_closed' && msg.terminalId) {
-          handleTerminalClosed(msg.terminalId, msg.reason);
+          handleTerminalClosed(msg.terminalId, typeof msg.reason === 'string' ? msg.reason : undefined);
           if (msg.terminalId === terminalId) {
             setIsClosed(true);
           }

@@ -16,6 +16,11 @@ import { centrals } from './mcp/centrals.js';
 import { MCP_TOKEN_ENV, applyCentralLaunch, centralWiringFor, stripCentralLaunch, type CentralWiring, type LaunchPlace } from './mcp/launch.js';
 import type { Terminal, TerminalConfig, TerminalInfo, TmuxSessionInfo, SshKeyInfo } from '../src/types/terminal.js';
 import { DEFAULT_TERMINAL_REPLAY_BUFFER_BYTES, clampReplayBufferBytes } from '../src/types/terminal.js';
+import { preferAsOomVictim } from './oomPriority.js';
+import {
+  catchUpLaggards, createOutputStream, fanOutOutput, noteWritten, resetOutputStream, subscribeToOutput,
+  type OutputStream, type OutputSubscriber,
+} from './ptyOutput.js';
 import {
   createRing,
   ringWrite as writeRing,
@@ -376,6 +381,60 @@ function ringLength(term: Terminal): number {
   return lengthOfRing(term.outputRing);
 }
 
+// ---------------------------------------------------------------------------
+// Output on its way to the watching devices (./ptyOutput.ts): the frame format per device, the cap
+// for a device that has fallen behind, and the stream position a reconnecting device resumes from.
+// ---------------------------------------------------------------------------
+
+/** Each terminal's stream: its id, how many bytes it has carried, and which subscribers are behind. */
+const outputStreams = new WeakMap<Terminal, OutputStream>();
+/** Terminals with a subscriber waiting to be caught up, checked every LAG_CHECK_MS until none is. */
+const lagTimers = new Map<string, ReturnType<typeof setInterval>>();
+const LAG_CHECK_MS = 250;
+
+function streamOf(term: Terminal): OutputStream {
+  let stream = outputStreams.get(term);
+  if (!stream) {
+    stream = createOutputStream(ringLength(term));
+    outputStreams.set(term, stream);
+  }
+  return stream;
+}
+
+const subscribersOf = (term: Terminal): Set<OutputSubscriber> => term.wsClients as unknown as Set<OutputSubscriber>;
+
+/** Append PTY bytes to the replay ring and count them in the stream (which must exist before the write). */
+function recordOutput(term: Terminal, chunk: Buffer): void {
+  const stream = streamOf(term);
+  ringWrite(term, chunk);
+  noteWritten(stream, chunk.length);
+}
+
+/** Send a chunk `recordOutput` has just taken to every subscriber that is keeping up. */
+function sendOutput(term: Terminal, terminalId: string, chunk: Buffer): void {
+  if (term.wsClients.size === 0) return;
+  // The typing probe's reply goes just ahead of the output it timed (dev flag; a no-op otherwise).
+  flushOutputProbe(terminalId);
+  const stream = streamOf(term);
+  fanOutOutput(stream, subscribersOf(term), terminalId, chunk);
+  if (stream.laggards.size > 0) watchLaggards(terminalId);
+}
+
+/** Until every subscriber that fell behind has drained and been caught up, look again every 250 ms. */
+function watchLaggards(terminalId: string): void {
+  if (lagTimers.has(terminalId)) return;
+  const timer = setInterval(() => {
+    const term = terminals.get(terminalId);
+    const waiting = term ? catchUpLaggards(streamOf(term), subscribersOf(term), terminalId, () => ringSnapshot(term)) : 0;
+    if (waiting === 0) {
+      clearInterval(timer);
+      lagTimers.delete(terminalId);
+    }
+  }, LAG_CHECK_MS);
+  timer.unref?.();
+  lagTimers.set(terminalId, timer);
+}
+
 function ringReset(term: Terminal, preload?: Buffer): void {
   resetRing(term.outputRing, preload);
 }
@@ -668,6 +727,8 @@ export function createTerminal(config: TerminalConfig, wsClient: WebSocket | nul
         cwd,
         env,
       });
+      // If memory runs out, Linux ends something in this terminal rather than the server (oomPriority.ts).
+      preferAsOomVictim(ptyProcess.pid);
 
       log.info('pty', `Spawned ${local ? 'local' : `remote (${config.host})`} terminal ${terminalId} (pid: ${ptyProcess.pid})`);
 
@@ -750,18 +811,14 @@ export function createTerminal(config: TerminalConfig, wsClient: WebSocket | nul
 
         // Append to ring buffer for replay on (re)subscribe
         const chunk = Buffer.from(data);
-        ringWrite(term, chunk);
+        recordOutput(term, chunk);
 
         // Watch for transient-failure banners (API 5xx / rate limit / network).
         // This is the ONLY place they are observable — the hook stream carries
         // no error payload, so a 529 and a clean finish both end in `waiting`.
         notePtyOutput(terminalId, data);
 
-        sendToSubscribers(term, {
-          type: 'terminal_output',
-          terminalId,
-          data: chunk.toString('base64'),
-        });
+        sendOutput(term, terminalId, chunk);
       }));
 
       disposables.push(ptyProcess.onExit(({ exitCode, signal }: { exitCode: number; signal?: number }) => {
@@ -973,6 +1030,7 @@ export function attachToTmuxPane(tmuxPaneId: string, wsClient: WebSocket | null)
         cwd: homedir(),
         env,
       });
+      preferAsOomVictim(ptyProcess.pid);
 
       log.info('pty', `Spawned tmux attach terminal ${terminalId} for pane ${tmuxPaneId} (pid: ${ptyProcess.pid})`);
 
@@ -991,16 +1049,12 @@ export function attachToTmuxPane(tmuxPaneId: string, wsClient: WebSocket | null)
         if (!term) return;
 
         const chunk = Buffer.from(data);
-        ringWrite(term, chunk);
+        recordOutput(term, chunk);
 
         // A tmux pane is a team member's live agent — same fault watch as above.
         notePtyOutput(terminalId, data);
 
-        sendToSubscribers(term, {
-          type: 'terminal_output',
-          terminalId,
-          data: chunk.toString('base64'),
-        });
+        sendOutput(term, terminalId, chunk);
       });
 
       ptyProcess.onExit(({ exitCode, signal }: { exitCode: number; signal?: number }) => {
@@ -1366,9 +1420,13 @@ export function getTerminalByPtyChild(childPid: number): string | null {
  */
 function sendToSubscribers(term: Terminal, message: Record<string, unknown>): void {
   if (term.wsClients.size === 0) return;
-  // The typing probe's reply goes just ahead of the output it timed (dev flag; a no-op otherwise).
-  if (message.type === 'terminal_output' && typeof message.terminalId === 'string') {
-    flushOutputProbe(message.terminalId);
+  // Every terminal message but output, which has its own path (sendOutput).
+  if (message.type === 'terminal_closed' && typeof message.terminalId === 'string') {
+    // Nothing follows a close: a device still waiting to be caught up gets what it missed first.
+    const stream = outputStreams.get(term);
+    if (stream && stream.laggards.size > 0) {
+      catchUpLaggards(stream, subscribersOf(term), message.terminalId, () => ringSnapshot(term), { force: true });
+    }
   }
   fanOutToSockets(
     term.wsClients as unknown as Set<SubscriberSocket>,
@@ -1385,7 +1443,7 @@ function sendToSubscribers(term: Terminal, message: Record<string, unknown>): vo
  * its terminal froze with no error raised anywhere. Multiple devices watching
  * one PTY is the point of the feature; only writes are arbitrated.
  */
-export function setWsClient(terminalId: string, wsClient: WebSocket | null): boolean {
+export function setWsClient(terminalId: string, wsClient: WebSocket | null, resume?: unknown): boolean {
   const term = terminals.get(terminalId);
   if (!term) return false;
   if (!wsClient) return true;
@@ -1393,23 +1451,19 @@ export function setWsClient(terminalId: string, wsClient: WebSocket | null): boo
   term.wsClients.add(wsClient);
 
   if (wsClient.readyState === 1) {
-    // Send terminal_ready so the frontend runs onTerminalReady (refit + resize sync).
-    // This is important for REST-API-created terminals where the original terminal_ready
-    // was sent before any client had subscribed and never reached the browser.
-    wsClient.send(JSON.stringify({ type: 'terminal_ready', terminalId }));
-
-    // Replay buffered output so the client sees previous terminal content.
-    // Sent to the JOINING socket only — the others are already up to date, and
-    // re-sending scrollback to them would duplicate their whole screen.
-    const snapshot = ringSnapshot(term);
-    if (snapshot.length > 0) {
-      wsClient.send(JSON.stringify({
-        type: 'terminal_output',
-        terminalId,
-        data: snapshot.toString('base64'),
-      }));
-      log.debug('pty', `Replayed ${snapshot.length} bytes to new client for ${terminalId}`);
-    }
+    // terminal_ready first, so the frontend runs onTerminalReady (refit + resize sync). This is important
+    // for REST-API-created terminals where the original terminal_ready was sent before any client had
+    // subscribed and never reached the browser. It also names the stream and where the bytes that follow
+    // begin, which is what a later reconnect resumes from.
+    //
+    // Then the buffered output, so the client sees previous terminal content: the whole ring, or, for a
+    // device that reconnected and says how far it got (`resume`), only what came after. Sent to the JOINING
+    // socket only — the others are already up to date, and re-sending scrollback to them would duplicate
+    // their whole screen.
+    const mode = subscribeToOutput(streamOf(term), wsClient as unknown as OutputSubscriber, terminalId, () => ringSnapshot(term), resume);
+    // Too much already waits for this device: its replay follows once it has drained.
+    if (mode === 'deferred') watchLaggards(terminalId);
+    log.debug('pty', `${mode === 'deferred' ? 'Held back the replay' : mode === 'tail' ? 'Replayed the missed tail' : `Replayed the ring (${ringLength(term)} bytes)`} for a new client of ${terminalId}`);
   }
   return true;
 }
@@ -1478,7 +1532,10 @@ export function getForegroundProcess(terminalId: string): string | null {
 export function clearTerminalOutput(terminalId: string): boolean {
   const term = terminals.get(terminalId);
   if (!term) return false;
+  const stream = streamOf(term);
   ringReset(term);
+  // History was rewritten: positions in the old stream mean nothing now.
+  resetOutputStream(stream, subscribersOf(term), ringLength(term));
   return true;
 }
 
@@ -1520,7 +1577,9 @@ export function prefillTerminalOutput(terminalId: string, base64Data: string): b
   const trimmed = combined.length > cap
     ? combined.slice(combined.length - cap)
     : combined;
+  const stream = streamOf(term);
   ringReset(term, trimmed);
+  resetOutputStream(stream, subscribersOf(term), ringLength(term));
   return true;
 }
 
@@ -1562,6 +1621,11 @@ function cleanup(terminalId: string): void {
   clearBtwState(terminalId);
   clearSuggestionState(terminalId);
   forgetTerminalOutput(terminalId);
+  const lagTimer = lagTimers.get(terminalId);
+  if (lagTimer) {
+    clearInterval(lagTimer);
+    lagTimers.delete(terminalId);
+  }
   const term = terminals.get(terminalId);
   if (term) {
     // #19: Dispose event listeners to prevent memory leaks

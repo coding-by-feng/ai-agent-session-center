@@ -21,6 +21,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useWsStore } from '@/stores/wsStore';
 import { PeekScreen } from '@/lib/chat/peekScreen';
+import { readTerminalMessage } from '@/lib/terminalFrame';
 
 const FLUSH_MS = 250;
 /** The empty chat's terminal shows up to 40 lines; the working strip's peek, its last 3 or 12. */
@@ -60,17 +61,15 @@ export function useTerminalPeek(terminalId: string | null, subscribed: boolean, 
     };
     refresh.current = () => schedule(0);
     const onMessage = (event: MessageEvent) => {
-      if (typeof event.data !== 'string' || !event.data.includes(terminalId)) return;
-      let msg: { type?: unknown; terminalId?: unknown; data?: unknown };
-      try {
-        msg = JSON.parse(event.data);
-      } catch {
-        return;
-      }
-      if (msg.terminalId !== terminalId) return;
-      if (msg.type === 'terminal_output' && typeof msg.data === 'string') {
+      // Most text messages on this socket are about something else (whole session updates): skip those
+      // without parsing them. A binary frame is terminal output (lib/terminalFrame.ts).
+      if (typeof event.data === 'string' && !event.data.includes(terminalId)) return;
+      const msg = readTerminalMessage(event.data);
+      if (!msg || msg.terminalId !== terminalId) return;
+      if (msg.type === 'terminal_output' && msg.data !== undefined) {
         try {
-          screen.write(decoder.decode(base64Bytes(msg.data), { stream: true }));
+          const bytes = typeof msg.data === 'string' ? base64Bytes(msg.data) : msg.data;
+          screen.write(decoder.decode(bytes, { stream: true }));
         } catch {
           return; // not base64: nothing to show
         }

@@ -29,6 +29,8 @@ const term = vi.hoisted(() => ({
   clearOutput: vi.fn(),
   attach: vi.fn(),
   handleTerminalGeometry: vi.fn(),
+  handleTerminalOutput: vi.fn(),
+  handleTerminalReady: vi.fn(),
   fitState: null as null | { fontSize: number; fitted: boolean },
   options: [] as Array<{ palette?: unknown; themeName?: string }>,
 }));
@@ -42,9 +44,9 @@ vi.mock('@/hooks/useTerminal', () => ({
     isFullscreen: false,
     toggleFullscreen: vi.fn(),
     sendKeys: term.sendKeys,
-    handleTerminalOutput: vi.fn(),
+    handleTerminalOutput: term.handleTerminalOutput,
     handleTerminalGeometry: term.handleTerminalGeometry,
-    handleTerminalReady: vi.fn(),
+    handleTerminalReady: term.handleTerminalReady,
     handleTerminalClosed: vi.fn(),
     handleTerminalCleared: vi.fn(),
     widthMode: 'fit',
@@ -140,6 +142,24 @@ describe('SessionTerminal', () => {
     expect(term.options.at(-1)?.palette).toEqual(phoneTerminalTheme('blonde'));
     expect((term.options.at(-1)?.palette as { background: string }).background).toBe('#fdf8ef');
     localStorage.removeItem('terminal-theme');
+  });
+
+  // Nov 2026: output may arrive as a binary frame, and terminal_ready names the stream to resume from.
+  it('hands a binary output frame to the terminal as its bytes', () => {
+    render(<SessionTerminal session={session} />);
+    const id = [...'term-1'].map((c) => c.charCodeAt(0));
+    const data = new Uint8Array([1, id.length, ...id, 104, 105]).buffer;
+    act(() => listeners.forEach((fn) => fn({ data } as MessageEvent)));
+    expect(term.handleTerminalOutput).toHaveBeenCalledTimes(1);
+    const [terminalId, bytes] = (term.handleTerminalOutput as ReturnType<typeof vi.fn>).mock.calls[0] as [string, Uint8Array];
+    expect(terminalId).toBe('term-1');
+    expect(Array.from(bytes)).toEqual([104, 105]);
+  });
+
+  it('passes the stream position of terminal_ready on, for a later reconnect', () => {
+    render(<SessionTerminal session={session} />);
+    push({ type: 'terminal_ready', terminalId: 'term-1', stream: 'abc', offset: 42, mode: 'full' });
+    expect(term.handleTerminalReady).toHaveBeenCalledWith('term-1', expect.objectContaining({ stream: 'abc', offset: 42 }));
   });
 
   it('passes the PTY’s real size on, and keeps the top row to the live state and ⋯', () => {

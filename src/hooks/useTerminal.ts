@@ -34,6 +34,7 @@ import { TERMINAL_SEARCH_HIGHLIGHT_LIMIT, isTerminalFindKey } from '@/lib/termin
 import type { CaretContext, CaretRect } from '@/lib/terminalCommandTrigger';
 import { grantEchoCredit, takeEchoCredit, type EchoCredit } from '@/lib/echoFastPath';
 import { createTypingProbe, isTypingProbeEnabled, type TypingProbe } from '@/lib/typingProbe';
+import { mergeTerminalChunks, terminalPayloadBytes } from '@/lib/terminalFrame';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -95,7 +96,8 @@ interface UseTerminalReturn {
   pasteToTerminal: () => void;
   refitTerminal: () => void;
   setTheme: (themeName: string) => void;
-  handleTerminalOutput: (terminalId: string, base64Data: string) => void;
+  /** Output for a terminal: base64 text from a JSON message, or the bytes of a binary frame. */
+  handleTerminalOutput: (terminalId: string, data: string | Uint8Array) => void;
   /** The server's `terminal_probe` reply (typing probe, dev flag only). */
   handleTerminalProbe: (terminalId: string, id: number, serverMs: number) => void;
   /** Server-reported PTY width; drives pan mode. */
@@ -111,7 +113,8 @@ interface UseTerminalReturn {
    *  the terminal keeps the size it opened with, as the desktop always does. */
   textSize: number | undefined;
   setTextSize: (px: number) => void;
-  handleTerminalReady: (terminalId: string) => void;
+  /** `sync`: the stream and position the server's `terminal_ready` named, which a reconnect resumes from. */
+  handleTerminalReady: (terminalId: string, sync?: { stream?: unknown; offset?: unknown }) => void;
   handleTerminalClosed: (terminalId: string, reason?: string) => void;
   /** Move the xterm element to a different container (e.g. for fullscreen) */
   reparent: (container: HTMLElement) => void;
@@ -237,24 +240,6 @@ const REVEAL_MARK_MS = 1600;
 const HIDDEN_FLUSH_MS = 250;
 /** Longest input still treated as typed keys rather than a paste (an escape sequence fits). */
 const TYPED_KEY_MAX = 16;
-
-function mergeChunks(chunks: string[]): Uint8Array {
-  const decoded: string[] = new Array(chunks.length);
-  let totalLen = 0;
-  for (let i = 0; i < chunks.length; i++) {
-    decoded[i] = atob(chunks[i]);
-    totalLen += decoded[i].length;
-  }
-  const result = new Uint8Array(totalLen);
-  let offset = 0;
-  for (let i = 0; i < decoded.length; i++) {
-    const s = decoded[i];
-    for (let j = 0; j < s.length; j++) {
-      result[offset++] = s.charCodeAt(j);
-    }
-  }
-  return result;
-}
 
 function getResponsiveFontSize(): number {
   const width = window.innerWidth;
@@ -719,7 +704,13 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
   useEffect(() => {
     isMobileRef.current = isMobile;
   }, [isMobile]);
-  const pendingOutputRef = useRef<Map<string, string[]>>(new Map());
+  const pendingOutputRef = useRef<Map<string, Array<string | Uint8Array>>>(new Map());
+  /**
+   * Where the active terminal's copy of its output stream stands: the stream the server named in
+   * `terminal_ready` and the position reached by everything received since. A resubscribe of the same
+   * xterm on a new socket sends it, so the server replays only what was missed. Null = ask for everything.
+   */
+  const outputSyncRef = useRef<{ terminalId: string; stream: string; offset: number } | null>(null);
   const pendingOutputTtlRef = useRef<Map<string, number>>(new Map());
   /** Fast writes the last keystroke still allows for its echo (echoFastPath.ts). */
   const echoCreditRef = useRef<EchoCredit | null>(null);
@@ -811,7 +802,14 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
     if (subscribedTerminalIdRef.current && subscribedTerminalIdRef.current !== terminalId) {
       ws.send(JSON.stringify({ type: 'terminal_disconnect', terminalId: subscribedTerminalIdRef.current }));
     }
-    ws.send(JSON.stringify({ type: 'terminal_subscribe', terminalId }));
+    // The same xterm on a new socket (a reconnect): it already holds the output up to a known position,
+    // so only the rest is asked for. A fresh xterm (attach cleared the socket record) asks for everything.
+    const sync = outputSyncRef.current;
+    const resuming = subscribedSocketRef.current !== null && subscribedTerminalIdRef.current === terminalId
+      && sync !== null && sync.terminalId === terminalId;
+    ws.send(JSON.stringify(resuming
+      ? { type: 'terminal_subscribe', terminalId, resume: { stream: sync.stream, offset: sync.offset } }
+      : { type: 'terminal_subscribe', terminalId }));
     subscribedTerminalIdRef.current = terminalId;
     subscribedSocketRef.current = ws;
   }, [ws, ws?.readyState, wsConnected, activeTerminalId]);
@@ -912,6 +910,7 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
 
       // Subscribe for output (#74: track subscription to prevent duplicates)
       subscribedSocketRef.current = null; // a fresh xterm needs its own replay
+      outputSyncRef.current = null;
       if (wsRef.current && wsRef.current.readyState === 1) {
         if (subscribedTerminalIdRef.current && subscribedTerminalIdRef.current !== terminalId) {
           wsRef.current.send(JSON.stringify({ type: 'terminal_disconnect', terminalId: subscribedTerminalIdRef.current }));
@@ -1436,7 +1435,7 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
             if (buffered && buffered.length > 0) {
               // Merge all buffered chunks (up to 500) into one write — avoids
               // firing up to 500 separate xterm parser runs on session switch.
-              const merged = mergeChunks(buffered);
+              const merged = mergeTerminalChunks(buffered);
               pendingOutputRef.current.delete(terminalId);
               pendingOutputTtlRef.current.delete(terminalId);
               term.write(merged, () => {
@@ -1513,7 +1512,7 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
     const savedViewportY = hasPendingRestore ? 0 : term.buffer.active.viewportY;
     // Merge all pending chunks into one Uint8Array and write once —
     // avoids N xterm parser runs + N canvas repaints + N GC allocations.
-    const merged = mergeChunks(pending);
+    const merged = mergeTerminalChunks(pending);
     const timePaint = probePaintRef.current;
     probePaintRef.current = false;
     term.write(merged, () => {
@@ -1556,12 +1555,15 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
     }
   }, [flushActiveOutput]);
 
-  const handleTerminalOutput = useCallback((terminalId: string, base64Data: string) => {
+  const handleTerminalOutput = useCallback((terminalId: string, data: string | Uint8Array) => {
     if (activeRef.current && activeRef.current.terminalId === terminalId) {
+      // Count it towards this terminal's stream position (what a reconnect resumes from).
+      const sync = outputSyncRef.current;
+      if (sync && sync.terminalId === terminalId) sync.offset += terminalPayloadBytes(data);
       // Buffer this chunk for the active terminal; flushed via rAF, or via a
       // timer while hidden (see scheduleOutputFlush).
       const activeBuf = pendingOutputRef.current.get(`__active__${terminalId}`) || [];
-      activeBuf.push(base64Data);
+      activeBuf.push(data);
       if (activeBuf.length > MAX_ACTIVE_CHUNKS) {
         activeBuf.splice(0, activeBuf.length - MAX_ACTIVE_CHUNKS);
       }
@@ -1569,7 +1571,9 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
       const now = performance.now();
       if (probeRef.current?.noteOutput(now)) probePaintRef.current = true;
       const hidden = typeof document !== 'undefined' && document.hidden;
-      const echo = takeEchoCredit(echoCreditRef.current, now, base64Data.length, hidden);
+      // The echo fast path measures a chunk by its base64 length; a binary frame's bytes count as the same.
+      const size = typeof data === 'string' ? data.length : Math.ceil(data.length / 3) * 4;
+      const echo = takeEchoCredit(echoCreditRef.current, now, size, hidden);
       echoCreditRef.current = echo.credit;
       if (echo.fast) {
         // Likely the echo of a key just typed: write now, so xterm paints it on
@@ -1599,7 +1603,7 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
       }
 
       const buf = pendingOutputRef.current.get(terminalId) || [];
-      buf.push(base64Data);
+      buf.push(data);
       if (buf.length > 500) buf.shift();
       pendingOutputRef.current.set(terminalId, buf);
     }
@@ -1611,8 +1615,15 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
     probeRef.current?.noteServer(id, serverMs);
   }, []);
 
-  const handleTerminalReady = useCallback((terminalId: string) => {
+  const handleTerminalReady = useCallback((terminalId: string, sync?: { stream?: unknown; offset?: unknown }) => {
     if (activeRef.current && activeRef.current.terminalId === terminalId) {
+      // Where the bytes that follow begin in the server's stream. A server that names none (an older one)
+      // leaves nothing to resume from.
+      const stream = sync?.stream;
+      const offset = sync?.offset;
+      outputSyncRef.current = typeof stream === 'string' && stream !== '' && typeof offset === 'number' && Number.isSafeInteger(offset) && offset >= 0
+        ? { terminalId, stream, offset }
+        : null;
       requestAnimationFrame(() => {
         if (!activeRef.current || !activeRef.current.fitAddon) return;
         const { term, fitAddon } = activeRef.current;
@@ -1871,6 +1882,9 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
     if (!activeRef.current) return;
     const { term, terminalId } = activeRef.current;
     term.clear();
+    // A repaint from the server's ring: everything, not a resume. The `terminal_ready` that answers
+    // sets the position again.
+    outputSyncRef.current = null;
     const ws = wsRef.current;
     if (ws && ws.readyState === 1) {
       ws.send(JSON.stringify({ type: 'terminal_subscribe', terminalId }));
@@ -1896,7 +1910,10 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
   }, []);
 
   const handleTerminalCleared = useCallback((terminalId: string) => {
-    if (activeRef.current?.terminalId === terminalId) activeRef.current.term.clear();
+    if (activeRef.current?.terminalId !== terminalId) return;
+    activeRef.current.term.clear();
+    // The server started a new stream with the clear: the old position names nothing now.
+    outputSyncRef.current = null;
   }, []);
 
   const scrollPageUp = useCallback(() => {

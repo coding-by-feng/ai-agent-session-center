@@ -4,18 +4,28 @@
  *   ~/.config/aasc/            0700 · $XDG_CONFIG_HOME honoured · the same path on macOS
  *   ├── servers.json           0600  the servers, never a key
  *   ├── keys/<id>.key          0600  the device key from pairing
+ *   ├── keys/<id>.session      0600  the last sign-in made with that key: its session token, the
+ *   │                                one address it is for, and when it ends. Never one made
+ *   │                                over the home LAN; one made over Tailscale also names
+ *   │                                this computer's own Tailscale address (connect.ts says why)
+ *   ├── keys/<id>.checked      0600  when the server was last asked for its Tailscale address
  *   └── last-ls.json           0600  number → session id, for `aasc attach 2`
  *
  * The desktop keeps its device keys in the keychain (safeStorage). A terminal tool can't,
  * so these are 0600 files in a 0700 folder, the way ssh and gh keep theirs. Every write is
  * write-to-temp + rename, and every read goes through a Zod schema: a file that fails it is
  * an error, never a guess.
+ *
+ * The saved sign-in and the check time are read more leniently, because they can always be made
+ * again: one that is a symlink, isn't a plain file, belongs to another user, is open to others
+ * or doesn't parse is removed and read as absent. It is never trusted and never an error.
  */
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs';
 import { homedir } from 'os';
-import { join } from 'path';
+import { basename, join } from 'path';
 import { randomBytes, randomUUID } from 'crypto';
 import { z } from 'zod';
+import { isTailnetAddress } from '../../electron/remote/pairingLinkRules.js';
 
 const DIR_MODE = 0o700;
 const FILE_MODE = 0o600;
@@ -61,6 +71,32 @@ const LastLsSchema = z.array(z.object({
 }));
 
 export type LastLsEntry = z.infer<typeof LastLsSchema>[number];
+
+/**
+ * A paired sign-in kept for the next command. `token` has the shape remoteClient's signIn accepts
+ * (so it can never carry a line break into a header); `origin` and `via` are checked against the
+ * server's own addresses before any use (connect.ts); `expiresAt` is epoch ms.
+ *
+ * `via` has no 'lan': a sign-in made over the home LAN is never kept (connect.ts). So one cannot
+ * be written here, and a file that claims one (an earlier build's, or planted) fails this schema
+ * and is removed unread like any other file that does.
+ *
+ * One made over Tailscale must also carry `self`: this computer's own Tailscale address when it
+ * was made, without which it is never used (connect.ts). A Tailscale file with no `self`, or
+ * with one that is not a Tailscale address, fails the schema the same way. The other two carry
+ * none: one found on them is not read.
+ */
+const savedSignIn = {
+  token: z.string().regex(/^[A-Za-z0-9_-]{16,512}$/),
+  origin: z.string().min(1).max(128),
+  expiresAt: z.number().int().positive(),
+};
+const SavedSignInSchema = z.discriminatedUnion('via', [
+  z.object({ ...savedSignIn, via: z.literal('tailnet'), self: z.string().refine(isTailnetAddress) }),
+  z.object({ ...savedSignIn, via: z.enum(['public', 'https']) }),
+]);
+
+export type SavedSignIn = z.infer<typeof SavedSignInSchema>;
 
 /** `$XDG_CONFIG_HOME/aasc`, else `~/.config/aasc` (macOS too: a terminal tool, not an app). */
 export function configDir(env: NodeJS.ProcessEnv = process.env): string {
@@ -123,6 +159,33 @@ function readJson(file: string): unknown {
   }
 }
 
+/** Remove a file that can be made again. A folder in its place, or no right to remove it, is left: it is still never read. */
+function discard(file: string): void {
+  try {
+    rmSync(file, { force: true });
+  } catch { /* not ours to remove */ }
+}
+
+/**
+ * The text of a file that can be made again, or null. The checks are the key's (a real file, ours,
+ * closed to others), but a file that fails one is removed and read as absent instead of refused.
+ */
+function readDisposable(file: string, uid: number | undefined): string | null {
+  let st;
+  try {
+    st = lstatSync(file);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw err;
+  }
+  // lstat: a symlink is not a file here, whatever it points at.
+  if (!st.isFile() || (uid !== undefined && st.uid !== uid) || (st.mode & 0o077) !== 0) {
+    discard(file);
+    return null;
+  }
+  return readFileSync(file, 'utf8');
+}
+
 export interface Store {
   dir: string;
   listServers(): ServerRecord[];
@@ -133,8 +196,22 @@ export interface Store {
   updateServer(record: ServerRecord): void;
   removeServer(name: string): boolean;
   readKey(id: string): string | null;
+  /** The sign-in kept for a server, or null. A file that can't be trusted is removed, never read. */
+  readSignIn(id: string): SavedSignIn | null;
+  /** Keep a sign-in for the next command: keys/<id>.session, written like the key beside it. */
+  writeSignIn(id: string, signIn: SavedSignIn): void;
+  forgetSignIn(id: string): void;
+  /** When this server was last asked for its addresses (epoch ms), or null: keys/<id>.checked. */
+  readAddressCheck(id: string): number | null;
+  writeAddressCheck(id: string, at: number): void;
   writeLastLs(entries: LastLsEntry[]): void;
   readLastLs(): LastLsEntry[];
+}
+
+/** Do two versions of a record reach the same server the same way, as the same device? */
+function sameReach(a: ServerRecord, b: ServerRecord): boolean {
+  const at = (s: ServerRecord): string => JSON.stringify([s.addresses?.lan ?? null, s.addresses?.tailnet ?? null, s.addresses?.public ?? null]);
+  return a.port === b.port && a.deviceId === b.deviceId && at(a) === at(b);
 }
 
 export interface StoreOptions {
@@ -147,9 +224,30 @@ export function createStore(dir: string = configDir(), options: StoreOptions = {
   const serversFile = join(dir, 'servers.json');
   const keysDir = join(dir, 'keys');
   const lastLsFile = join(dir, 'last-ls.json');
-  const keyFile = (id: string): string => {
+  const perServer = (id: string, suffix: string): string => {
     if (!SERVER_ID.test(id)) throw new StoreError('Invalid server id.');
-    return join(keysDir, `${id}.key`);
+    return join(keysDir, `${id}.${suffix}`);
+  };
+  const keyFile = (id: string): string => perServer(id, 'key');
+  const signInFile = (id: string): string => perServer(id, 'session');
+  const checkedFile = (id: string): string => perServer(id, 'checked');
+
+  /**
+   * Remove a server's saved sign-in, and any half-written copy of it: a command killed between
+   * writeAtomic's write and its rename leaves `<id>.session.<pid>.<hex>.tmp`, which holds a token
+   * as live as the real file's. Only this server's: another's may belong to a command still running.
+   */
+  const discardSignIn = (id: string): void => {
+    const file = signInFile(id);
+    discard(file);
+    const prefix = `${basename(file)}.`;
+    let names: string[];
+    try {
+      names = readdirSync(keysDir);
+    } catch {
+      return; // no keys folder: nothing was ever written
+    }
+    for (const name of names) if (name.startsWith(prefix) && name.endsWith('.tmp')) discard(join(keysDir, name));
   };
 
   /** Check the folder and `file` before reading `file`. */
@@ -203,8 +301,11 @@ export function createStore(dir: string = configDir(), options: StoreOptions = {
     updateServer(record) {
       const valid = ServerSchema.parse(record);
       const list = listServers();
-      if (!list.some((s) => s.id === valid.id)) throw new StoreError(`No server with id ${valid.id}.`);
+      const before = list.find((s) => s.id === valid.id);
+      if (!before) throw new StoreError(`No server with id ${valid.id}.`);
       writeServers(list.map((s) => (s.id === valid.id ? valid : s)));
+      // A sign-in belongs to the addresses, port and device it was made with.
+      if (!sameReach(before, valid)) discardSignIn(valid.id);
     },
     removeServer(name) {
       const list = listServers();
@@ -212,6 +313,8 @@ export function createStore(dir: string = configDir(), options: StoreOptions = {
       if (!target) return false;
       writeServers(list.filter((s) => s.id !== target.id));
       rmSync(keyFile(target.id), { force: true });
+      discardSignIn(target.id);
+      discard(checkedFile(target.id));
       return true;
     },
     readKey(id) {
@@ -224,6 +327,46 @@ export function createStore(dir: string = configDir(), options: StoreOptions = {
       }
       const key = readFileSync(file, 'utf8').trim();
       return key || null;
+    },
+    readSignIn(id) {
+      const file = signInFile(id);
+      // The folders are held to the key's rule: a planted one is refused, not worked around.
+      for (const f of [dir, keysDir]) checkOwned(f, 'folder', uid);
+      const text = readDisposable(file, uid);
+      if (text === null) return null;
+      let raw: unknown = null;
+      try { raw = JSON.parse(text); } catch { raw = null; }
+      const parsed = SavedSignInSchema.safeParse(raw);
+      if (parsed.success) return parsed.data;
+      discard(file);
+      return null;
+    },
+    writeSignIn(id, signIn) {
+      const file = signInFile(id);
+      const contents = `${JSON.stringify(SavedSignInSchema.parse(signIn))}\n`;
+      ensureDir(dir, uid);
+      ensureDir(keysDir, uid);
+      // Temp file + rename, like the key: a link planted at this path is replaced, never written through.
+      writeAtomic(file, contents);
+    },
+    forgetSignIn(id) {
+      discardSignIn(id);
+    },
+    readAddressCheck(id) {
+      const file = checkedFile(id);
+      for (const f of [dir, keysDir]) checkOwned(f, 'folder', uid);
+      const text = readDisposable(file, uid)?.trim() ?? null;
+      if (text === null) return null;
+      if (/^\d{1,16}$/.test(text)) return Number(text);
+      discard(file);
+      return null;
+    },
+    writeAddressCheck(id, at) {
+      const file = checkedFile(id);
+      const contents = `${z.number().int().nonnegative().parse(at)}\n`;
+      ensureDir(dir, uid);
+      ensureDir(keysDir, uid);
+      writeAtomic(file, contents);
     },
     writeLastLs(entries) {
       ensureDir(dir, uid);

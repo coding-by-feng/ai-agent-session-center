@@ -1,6 +1,7 @@
 import type { ClientMessage, ServerMessage } from '@/types';
 import { isNativeMobileApp } from '@/lib/platform';
 import { getClientId, getClientLabel } from './deviceIdentity';
+import { SessionMirror } from './sessionMirror';
 
 type MessageHandler = (msg: ServerMessage) => void;
 type StatusHandler = (status: 'connected' | 'disconnected' | 'reconnecting') => void;
@@ -12,6 +13,13 @@ interface WsClientOptions {
   onStatus: StatusHandler;
 }
 
+/**
+ * What this page understands beyond the original protocol, sent as `?caps=` on the socket URL:
+ *  - `patch`: a session update may arrive as only what changed (`session_patch`, sessionPatch.ts).
+ *  - `bin`: terminal output may arrive as a binary frame instead of base64 in JSON (terminalFrame.ts).
+ */
+export const WS_CAPS = ['patch', 'bin'] as const;
+
 const BASE_DELAY = 1000;
 const MAX_DELAY = 10000;
 
@@ -21,8 +29,9 @@ export class WsClient {
   private reconnectAttempt = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
-  private lastSeq = 0;
   private wakeListening = false;
+  /** Each session as this socket's server last sent it (sessionMirror.ts). A new socket starts over. */
+  private mirror = new SessionMirror();
   /** The server refused our token (4001): waking must not retry it. An explicit connect clears it. */
   private authRefused = false;
 
@@ -64,29 +73,31 @@ export class WsClient {
     // to be reflected in the snapshot this socket receives.
     url.searchParams.set('clientId', getClientId());
     url.searchParams.set('label', getClientLabel());
+    // What this page can take, so the server may send less (a server that doesn't know it sends as before).
+    url.searchParams.set('caps', WS_CAPS.join(','));
+    this.mirror = new SessionMirror();
 
     this.ws = new WebSocket(url.toString());
+    // Binary frames (terminal output) as ArrayBuffers: the terminal listeners read them synchronously.
+    this.ws.binaryType = 'arraybuffer';
 
     this.ws.onopen = () => {
       this.reconnectAttempt = 0;
       this.options.onStatus('connected');
-
-      // Request replay of missed events on reconnect
-      if (this.lastSeq > 0) {
-        this.send({ type: 'replay', sinceSeq: this.lastSeq });
-      }
+      // Nothing to ask for: the server sends a full snapshot to every new socket, which is the whole
+      // catch-up. (The old `replay` request made it resend up to 500 whole-session updates as frames
+      // with no `type`, which no handler read.)
     };
 
     this.ws.onmessage = (event) => {
       try {
-        const msg = JSON.parse(event.data as string) as ServerMessage;
-
-        // Track sequence number from snapshots
-        if (msg.type === 'snapshot' && 'seq' in msg) {
-          this.lastSeq = msg.seq;
-        }
-
-        this.options.onMessage(msg);
+        // A binary frame is terminal output: the terminal's own listener on this socket reads it.
+        if (typeof event.data !== 'string') return;
+        // A session patch becomes the whole `session_update` every consumer handles; one that does not
+        // apply is dropped and the session is asked for once.
+        const taken = this.mirror.take(JSON.parse(event.data));
+        if (taken.resync) this.send({ type: 'session_resync', sessionId: taken.resync });
+        if (taken.message) this.options.onMessage(taken.message as ServerMessage);
       } catch {
         // Ignore unparseable messages
       }
@@ -117,8 +128,9 @@ export class WsClient {
 
   send(msg: ClientMessage): void {
     if (this.ws?.readyState === WebSocket.OPEN) {
-      // Skip non-critical messages when buffer is backed up
-      if (this.ws.bufferedAmount > WsClient.MAX_BUFFERED && msg.type !== 'terminal_input') {
+      // Skip non-critical messages when buffer is backed up. A resync request is small and is asked for
+      // once per gap: dropped, the session would stay frozen until the next reconnect.
+      if (this.ws.bufferedAmount > WsClient.MAX_BUFFERED && msg.type !== 'terminal_input' && msg.type !== 'session_resync') {
         return;
       }
       this.ws.send(JSON.stringify(msg));
@@ -150,10 +162,6 @@ export class WsClient {
     }
     this.reconnectAttempt = 0;
     this.connect();
-  }
-
-  getLastSeq(): number {
-    return this.lastSeq;
   }
 
   dispose(): void {

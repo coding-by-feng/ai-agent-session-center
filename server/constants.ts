@@ -153,6 +153,10 @@ export const EMOTE = {
 export const WS_TYPES = {
   SESSION_UPDATE: 'session_update',
   SESSION_REMOVED: 'session_removed',
+  /** Server -> a device that takes patches: a session update as only what changed (sessionWire.ts). */
+  SESSION_PATCH: 'session_patch',
+  /** Device -> server: a patch did not apply; send the session whole. */
+  SESSION_RESYNC: 'session_resync',
   TEAM_UPDATE: 'team_update',
   HOOK_STATS: 'hook_stats',
   SNAPSHOT: 'snapshot',
@@ -213,7 +217,6 @@ export const WS_TYPES = {
   /** Server -> paired phones only: a phone-answerable card was answered, expired or withdrawn (its card id). */
   MCP_PHONE_CONFIRM_RESOLVED,
   UPDATE_QUEUE_COUNT: 'update_queue_count',
-  REPLAY: 'replay',
   CLEAR_BROWSER_DB: 'clearBrowserDb',
   // Multi-device coordination
   PRESENCE_UPDATE: 'presence_update',

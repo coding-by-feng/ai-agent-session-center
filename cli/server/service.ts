@@ -89,6 +89,9 @@ export function buildUnit(input: UnitInput): string {
     'RestartSec=3',
     // Time for gracefulShutdown to save the snapshot and close the database.
     'TimeoutStopSec=20',
+    // When memory runs out the kernel ends one process, usually the session that ballooned. systemd's
+    // default (stop) would then stop this whole service, ending every other session's agent as well.
+    'OOMPolicy=continue',
     '',
     '[Install]',
     'WantedBy=default.target',

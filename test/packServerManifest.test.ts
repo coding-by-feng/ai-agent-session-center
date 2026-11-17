@@ -58,7 +58,7 @@ describe('buildServerManifest', () => {
 
   it('allows only the server packages: any other frontend package fails, declared or not', () => {
     expect([...SERVER_DEPENDENCIES].sort()).toEqual([
-      '@modelcontextprotocol/sdk', '@xterm/headless', 'better-sqlite3', 'diff', 'express', 'node-pty',
+      '@modelcontextprotocol/sdk', '@xterm/headless', 'better-sqlite3', 'compression', 'diff', 'express', 'node-pty',
       'smol-toml', 'ws', 'yaml', 'yazl', 'zod',
     ]);
     for (const name of ['dexie', 'zustand', '@tanstack/react-query', 'pdfjs-dist', 'xlsx']) {

@@ -665,16 +665,8 @@ export interface Session {
 }
 
 // ---------------------------------------------------------------------------
-// Ring Buffer & Event Results
+// Event Results
 // ---------------------------------------------------------------------------
-
-/** Event ring buffer entry for WebSocket reconnect replay */
-export interface BufferedEvent {
-  seq: number;
-  type: string;
-  data: unknown;
-  timestamp: number;
-}
 
 /** Result returned from handleEvent() */
 export interface HandleEventResult {

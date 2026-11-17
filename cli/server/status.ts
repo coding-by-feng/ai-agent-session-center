@@ -1,11 +1,15 @@
 /**
  * `aasc-server status [--json]` (terminal-editions plan §8.4): what the running server is doing, from
  * its folder lock and four owner-token API reads. Exit 2 when the server isn't running.
+ *
+ * The Box row (memory, swap, CPUs) is read here, by the CLI: it runs on the server's machine, and the
+ * server has no route for it.
  */
 import { homedir } from 'os';
 import { EXIT, AdminError, readConfig, safeText, type AdminClient } from './http.js';
 import { kindOf } from './devices.js';
 import { AUTOMATION_NOTE, CLOUD_RECONNECT, cloudCredential, hookState } from './doctor.js';
+import { boxFactParts, readBox, type BoxSources } from './boxChecks.js';
 import type { LockRecord } from '../../server/instanceLock.js';
 import type { CliAuthInfo, CliAuthReport } from '../../src/types/cliAuth.js';
 
@@ -20,6 +24,8 @@ export interface StatusDeps {
   json: boolean;
   now: () => number;
   out: (line: string) => void;
+  /** This machine's platform, /proc and CPU count, for the Box row (boxChecks.ts). Without it there is none. */
+  box?: BoxSources;
 }
 
 interface SessionRow { status?: string; remoteVisible?: boolean }
@@ -91,6 +97,7 @@ export async function runStatus(deps: StatusDeps): Promise<number> {
   const cloud = cloudCredential(deps.dataDir);
   const bind = deps.lock?.bindAddress && !['0.0.0.0', '::'].includes(deps.lock.bindAddress) ? deps.lock.bindAddress : '*';
   const remotePort = deps.env.AASC_REMOTE_LISTENER_PORT || (config.remoteListenerPort ? String(config.remoteListenerPort) : '');
+  const box = deps.box ? readBox(deps.box) : null;
 
   let running = deps.client !== null;
   let auth: { passwordRequired?: boolean } | null = null;
@@ -132,6 +139,7 @@ export async function runStatus(deps: StatusDeps): Promise<number> {
       passwordSet: Boolean(config.passwordHash),
       sessions: { live: sessions.filter((s) => s.status !== 'ended').length, shared: sessions.filter((s) => s.status !== 'ended' && s.remoteVisible === true).length },
       devices,
+      box: box ? { memoryTotalMb: box.totalMb, memoryAvailableMb: box.availableMb, swapTotalMb: box.swapTotalMb, cpus: box.cpus } : null,
       hooks,
       login: cliAuth ? Object.fromEntries(cliAuth.clis.map((c) => [c.cli, c.state])) : null,
       cloud: cloud === 'encrypted' ? 'reconnect' : cloud,
@@ -158,6 +166,7 @@ export async function runStatus(deps: StatusDeps): Promise<number> {
     rows.push(['Sessions', sessionLine(sessions)]);
     rows.push(['Devices', deviceLine(devices)]);
   }
+  if (box) rows.push(['Box', boxFactParts(box).join(' · ')]);
   rows.push(['Hooks', Object.entries(hooks).map(([cli, ok]) => `${cli} ${ok ? '✓' : '✗'}`).join(' · ') || 'none enabled']);
   if (cliAuth && cliAuth.clis.length > 0) rows.push(['Login', loginLine(cliAuth.clis)]);
   if (cloud === 'encrypted') rows.push(['Cloud', CLOUD_RECONNECT]);

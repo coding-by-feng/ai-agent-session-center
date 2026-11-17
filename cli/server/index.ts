@@ -5,6 +5,7 @@
  *   install-service · uninstall-service       the systemd user unit (P1, service.ts)
  *   pair · devices · status · doctor · logs   the owner's commands on the box (P2)
  *   share-default                             share sessions started on the box (Oct 29 2026)
+ *   sleep-idle                                close the CLI of idle sessions, to free memory (Nov 17 2026)
  *
  * The API commands authenticate with <data>/owner.token (http.ts); nothing here reads a token from
  * argv or the environment. Exit codes follow §8.1 (http.ts EXIT).
@@ -12,7 +13,7 @@
 import { execFile, spawn } from 'child_process';
 import { existsSync, readFileSync } from 'fs';
 import { createRequire } from 'module';
-import { homedir, userInfo } from 'os';
+import { cpus, homedir, userInfo } from 'os';
 import { dirname, join } from 'path';
 import { createInterface } from 'readline';
 import { fileURLToPath } from 'url';
@@ -25,8 +26,10 @@ import { AdminError, EXIT, createAdminClient, readOwnerToken, resolveAdminPort, 
 import { runPair, type AddressKind } from './pair.js';
 import { runDevices } from './devices.js';
 import { runShareDefault } from './shareDefault.js';
+import { runSleepIdle } from './sleepIdle.js';
 import { runStatus } from './status.js';
 import { runDoctor, realProbes } from './doctor.js';
+import type { BoxReads } from './boxChecks.js';
 import type { CliAuthReport } from '../../src/types/cliAuth.js';
 import { runLogs, DEFAULT_LINES } from './logs.js';
 
@@ -35,7 +38,7 @@ const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const HEALTH_TIMEOUT_MS = 15_000;
 const COMMAND_TIMEOUT_MS = 30_000;
 
-const COMMANDS = ['install-service', 'uninstall-service', 'pair', 'devices', 'status', 'doctor', 'logs', 'share-default'] as const;
+const COMMANDS = ['install-service', 'uninstall-service', 'pair', 'devices', 'status', 'doctor', 'logs', 'share-default', 'sleep-idle'] as const;
 
 const ArgsSchema = z.object({
   command: z.enum(COMMANDS),
@@ -110,6 +113,12 @@ function pidAlive(pid: number): boolean {
 
 const out = (line: string): void => { process.stdout.write(`${line}\n`); };
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/** This machine as status and doctor read it for the Box rows (boxChecks.ts): /proc as text, and the CPU count. */
+const boxReads: BoxReads = {
+  readFile: (path) => readFileSync(path, 'utf8'),
+  cpuCount: () => cpus().length,
+};
 
 /** A sleep that Ctrl-C/SIGTERM ends early, so `pair` withdraws its code at once, not on the next poll. */
 function sleepUnless(cancelled: AbortSignal) {
@@ -247,6 +256,11 @@ async function main(): Promise<number> {
       return runShareDefault({ client, args: args.rest, json: args.json, out });
     }
 
+    case 'sleep-idle': {
+      const { client } = adminClient(args);
+      return runSleepIdle({ client, args: args.rest, json: args.json, out });
+    }
+
     case 'status': {
       const port = resolveAdminPort({ dataDir: args.dataDir, flagPort: args.port, env: process.env });
       let client: AdminClient | null = null;
@@ -259,6 +273,7 @@ async function main(): Promise<number> {
       return runStatus({
         client, dataDir: args.dataDir, port, version: packageVersion(), home: homedir(), env: process.env,
         lock: readLock(join(args.dataDir, 'server.lock')), json: args.json, now: Date.now, out,
+        box: { platform: process.platform, ...boxReads },
       });
     }
 
@@ -281,6 +296,7 @@ async function main(): Promise<number> {
         lockLive: (record) => realProbes.lockLive(record),
         cliAuth: () => serverCliAuth(args),
         portAnswers: realProbes.portAnswers,
+        box: boxReads,
         out,
       });
     }

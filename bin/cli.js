@@ -41,6 +41,7 @@ Commands:
   doctor              check what this box needs to run the server
   logs                follow the server's log · -n <lines> · --no-follow
   share-default       share sessions started on this box with paired devices · on|off|status
+  sleep-idle          close the CLI of a session left idle, to free memory · off|<minutes>|status
   help                show this help
 `;
 

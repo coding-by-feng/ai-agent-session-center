@@ -57,6 +57,7 @@ import { phoneTerminalTheme } from '@/lib/chat/phoneThemes';
 import { showToast } from '@/components/ui/ToastContainer';
 import '@xterm/xterm/css/xterm.css';
 import styles from '@/styles/modules/mobile/PhoneTerminal.module.css';
+import { readTerminalMessage } from '@/lib/terminalFrame';
 
 const PhoneSelectionAi = lazy(() => import('../ai/PhoneSelectionAi'));
 const TerminalTextSheet = lazy(() => import('../ai/TerminalTextSheet'));
@@ -144,21 +145,18 @@ function PhoneTerminalView({ ws, session, terminalId, controlSessionId, commands
   useEffect(() => {
     if (!ws) return undefined;
     const handler = (event: MessageEvent) => {
-      let msg: { type?: string; terminalId?: string; data?: string; cols?: number; rows?: number; reason?: string; error?: unknown };
-      try {
-        msg = JSON.parse(event.data);
-      } catch {
-        return;
-      }
-      if (!msg.terminalId) return;
-      if (msg.type === 'terminal_output' && typeof msg.data === 'string') handleTerminalOutput(msg.terminalId, msg.data);
+      // A JSON message, or a binary frame of terminal output (lib/terminalFrame.ts).
+      const msg = readTerminalMessage(event.data);
+      if (!msg || typeof msg.terminalId !== 'string' || !msg.terminalId) return;
+      if (msg.type === 'terminal_output' && msg.data !== undefined) handleTerminalOutput(msg.terminalId, msg.data);
       else if (msg.type === 'terminal_geometry' && typeof msg.cols === 'number') {
         handleTerminalGeometry(msg.terminalId, msg.cols);
         if (msg.terminalId === terminalId) setGeometry({ cols: msg.cols, rows: typeof msg.rows === 'number' ? msg.rows : 0 });
       } else if (msg.type === 'terminal_cleared') handleTerminalCleared(msg.terminalId);
-      else if (msg.type === 'terminal_ready') handleTerminalReady(msg.terminalId);
+      // With the stream position the bytes that follow begin at: what a reconnect resumes from.
+      else if (msg.type === 'terminal_ready') handleTerminalReady(msg.terminalId, { stream: msg.stream, offset: msg.offset });
       else if (msg.type === 'terminal_closed') {
-        handleTerminalClosed(msg.terminalId, msg.reason);
+        handleTerminalClosed(msg.terminalId, typeof msg.reason === 'string' ? msg.reason : undefined);
         if (msg.terminalId === terminalId) setClosed(true);
       } else if (msg.type === 'terminal_error' && msg.terminalId === terminalId && typeof msg.error === 'string') {
         setNotice(msg.error);

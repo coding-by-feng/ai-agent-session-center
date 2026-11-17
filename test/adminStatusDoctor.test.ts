@@ -1,15 +1,18 @@
 // test/adminStatusDoctor.test.ts — `aasc-server status`, `doctor` and `logs` (terminal-editions §8.1, §8.4, §8.5).
 //
 // Every system command goes through an injected `run` that records it and answers from a table:
-// no systemctl, loginctl, journalctl, jq or tailscale is ever started. Folders are temporary.
+// no systemctl, loginctl, journalctl, jq or tailscale is ever started. Folders are temporary, and the
+// box's /proc is a table of text (helpers/procBox.ts): the real one is never read.
 import { describe, it, expect, afterAll } from 'vitest';
 import { mkdirSync, writeFileSync, chmodSync } from 'fs';
 import { join } from 'path';
-import { runStatus } from '../cli/server/status.js';
+import { runStatus, type StatusDeps } from '../cli/server/status.js';
 import { runChecks, runDoctor, cloudCredential, hookState, CLOUD_RECONNECT, type DoctorDeps } from '../cli/server/doctor.js';
 import { runLogs, journalArgs } from '../cli/server/logs.js';
 import { EXIT, type AdminClient } from '../cli/server/http.js';
+import { buildUnit } from '../cli/server/service.js';
 import { scratch, cleanScratch } from './helpers/headlessBundle.js';
+import { fakeProc, meminfo } from './helpers/procBox.js';
 
 afterAll(() => cleanScratch());
 
@@ -142,6 +145,46 @@ describe('aasc-server status', () => {
     await runStatus({ client: fakeClient().client, dataDir: dataFolder(), port: 3333, version: '2.10.64', home: scratch('home'), env: {}, lock, json: true, now: () => NOW, out: (l) => lines.push(l) });
     expect(JSON.parse(lines.join('\n'))).toMatchObject({ version: '2.10.64', running: true, edition: 'headless', pid: 4121, sessions: { live: 3, shared: 2 }, automation: { writer: 'Kason[2J MacBook' } });
   });
+
+  it('prints the box\'s memory, swap and CPUs on Linux, read on this machine', async () => {
+    const run = async (box: StatusDeps['box']) => {
+      const lines: string[] = [];
+      const { client, paths } = fakeClient();
+      await runStatus({ client, dataDir: dataFolder(), port: 3333, version: 'x', home: scratch('home'), env: {}, lock, json: false, now: () => NOW, out: (l) => lines.push(l), box });
+      return { text: lines.join('\n'), paths };
+    };
+    const linux = await run({ platform: 'linux', ...fakeProc() });
+    expect(linux.text).toMatch(/^Box\s+Memory 1\.9 GB \(1\.5 GB free\) · swap none · 2 CPUs$/m);
+    // Its own reads, not a question to the server: the same API calls as without it.
+    const without = await run(undefined);
+    expect(linux.paths).toEqual(without.paths);
+    expect(without.text).not.toMatch(/^Box/m);
+    // Off Linux there is no /proc to read, and no row.
+    const mac = fakeProc();
+    expect((await run({ platform: 'darwin', ...mac })).text).not.toMatch(/^Box/m);
+    expect(mac.reads).toEqual([]);
+  });
+
+  it('prints the box when the server is not running too', async () => {
+    const lines: string[] = [];
+    const box = { platform: 'linux' as const, ...fakeProc({ '/proc/meminfo': meminfo({ swapKb: 2_097_152 }) }, 1) };
+    const code = await runStatus({ client: null, dataDir: dataFolder(), port: 3333, version: 'x', home: scratch('home'), env: {}, lock: null, json: false, now: () => NOW, out: (l) => lines.push(l), box });
+    expect(code).toBe(EXIT.NOT_RUNNING);
+    expect(lines.join('\n')).toMatch(/^Box\s+Memory 1\.9 GB \(1\.5 GB free\) · swap 2\.0 GB · 1 CPU$/m);
+  });
+
+  it('puts the box in --json, and null off Linux', async () => {
+    const json = async (box: StatusDeps['box']) => {
+      const lines: string[] = [];
+      await runStatus({ client: fakeClient().client, dataDir: dataFolder(), port: 3333, version: 'x', home: scratch('home'), env: {}, lock, json: true, now: () => NOW, out: (l) => lines.push(l), box });
+      return JSON.parse(lines.join('\n'));
+    };
+    expect((await json({ platform: 'linux', ...fakeProc() })).box).toEqual({ memoryTotalMb: 1967, memoryAvailableMb: 1536, swapTotalMb: 0, cpus: 2 });
+    // A file it couldn't read is null, not left out.
+    expect((await json({ platform: 'linux', ...fakeProc({ '/proc/meminfo': null }) })).box).toEqual({ memoryTotalMb: null, memoryAvailableMb: null, swapTotalMb: null, cpus: 2 });
+    expect(await json({ platform: 'darwin', ...fakeProc() })).toMatchObject({ box: null });
+    expect(await json(undefined)).toMatchObject({ box: null });
+  });
 });
 
 describe('aasc-server status: Login', () => {
@@ -212,6 +255,42 @@ describe('aasc-server doctor', () => {
     expect(lines.join('\n')).toMatch(/run only in a connected dashboard/);
   });
 
+  // Measured Nov 2026 on a 2 GB box: with a unit that lacks OOMPolicy=continue, one session running out of
+  // memory made systemd stop the whole service, and every other session's agent died with it.
+  describe('the service unit and running out of memory', () => {
+    const unitAt = (home: string) => join(home, '.config', 'systemd', 'user', 'aasc-server.service');
+    const writeUnit = (home: string, text: string) => {
+      mkdirSync(join(home, '.config', 'systemd', 'user'), { recursive: true });
+      writeFileSync(unitAt(home), text);
+    };
+
+    it('warns about a unit written before that line existed, with the command that rewrites it', async () => {
+      const { d } = deps();
+      // The unit's own PATH still finds claude: only the memory line is missing.
+      writeUnit(d.home, `[Service]\nExecStart="/usr/bin/node" "/opt/cli.js" serve\nEnvironment="PATH=${d.env.PATH}"\nRestart=on-failure\n`);
+      const results = Object.fromEntries((await runChecks(d)).map((r) => [r.name, r]));
+      expect(results.Service).toMatchObject({ state: 'warn', fix: 'aasc-server install-service' });
+      expect(results.Service.detail).toMatch(/out of memory/);
+      expect(await runDoctor(d)).toBe(EXIT.OK); // advice: it never fails the run
+    });
+
+    it('says nothing more than ok for a current unit, and nothing at all with no unit installed', async () => {
+      const current = deps();
+      writeUnit(current.d.home, buildUnit({ nodePath: '/usr/bin/node', cliPath: '/opt/cli.js', pathEnv: String(current.d.env.PATH), dataDir: current.d.dataDir }));
+      const withUnit = Object.fromEntries((await runChecks(current.d)).map((r) => [r.name, r]));
+      expect(withUnit.Service).toMatchObject({ state: 'ok' });
+      const none = Object.fromEntries((await runChecks(deps().d)).map((r) => [r.name, r]));
+      expect(none.Service).toBeUndefined();
+    });
+
+    it('is a Linux matter: no row elsewhere', async () => {
+      const { d } = deps({ platform: 'darwin' });
+      writeUnit(d.home, '[Service]\nExecStart=x\n');
+      const results = Object.fromEntries((await runChecks(d)).map((r) => [r.name, r]));
+      expect(results.Service).toBeUndefined();
+    });
+  });
+
   it('fails with the fix for each missing piece', async () => {
     const { d } = deps({
       nodeVersion: 'v20.11.1',
@@ -266,6 +345,62 @@ describe('aasc-server doctor', () => {
     const { d, calls } = deps({ platform: 'darwin' });
     await runChecks(d);
     expect(calls.some((c) => c[0] === 'loginctl')).toBe(false);
+  });
+
+  it('tells a small box what it can hold, as advice that never fails the run', async () => {
+    const { d, calls, lines } = deps({ box: fakeProc() });
+    expect(await runDoctor(d)).toBe(EXIT.OK);
+    expect((await runChecks(d)).filter((r) => r.name === 'Box').map((r) => r.state)).toEqual(['ok', 'warn', 'note', 'note']);
+    // The Box rows and the steps under them, column padding aside.
+    const from = lines.findIndex((l) => /^\S Box /.test(l));
+    const rows = lines.slice(from, lines.indexOf('')).map((l) => l.replace(/^(\S) Box +/, '$1 Box: ').replace(/^ +→ /, '  → '));
+    expect(rows).toEqual([
+      '✓ Box: Memory 1.9 GB (1.5 GB free), swap none, 2 CPUs',
+      expect.stringMatching(/^! Box: One agent session uses 0\.3 to 0\.6 GB .* Linux ends a process when memory runs out\.$/),
+      '  → To add 2 GB of swap: sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile',
+      '  → To keep it after a restart, add this line to /etc/fstab: /swapfile none swap sw 0 0',
+      expect.stringMatching(/^· Box: To keep more sessions open than fit in memory, .* it resumes when you open it in the dashboard\.$/),
+      '  → To turn it on: aasc-server sleep-idle 30',
+      expect.stringMatching(/^· Box: TCP congestion control is cubic\. /),
+      '  → To switch to BBR: sudo modprobe tcp_bbr && sudo sysctl -w net.core.default_qdisc=fq net.ipv4.tcp_congestion_control=bbr',
+      String.raw`  → To keep it after a restart: printf 'net.core.default_qdisc=fq\nnet.ipv4.tcp_congestion_control=bbr\n' | sudo tee /etc/sysctl.d/60-bbr.conf`,
+    ]);
+    // A step sits under its row's text, where every other fix does.
+    const step = lines.find((l) => l.includes('→ To add 2 GB of swap'))!;
+    expect(step.indexOf('→')).toBe(lines[from].indexOf('Memory'));
+    // Read from /proc, not by running anything more.
+    expect(calls.filter((c) => !['jq', 'loginctl', 'tailscale'].includes(c[0]))).toEqual([]);
+  });
+
+  it('has nothing to fix on a roomy box that already runs BBR', async () => {
+    const roomy = fakeProc({
+      '/proc/meminfo': meminfo({ totalKb: 16_392_192, availableKb: 12_288_000, swapKb: 2_097_152 }),
+      '/proc/sys/net/ipv4/tcp_congestion_control': 'bbr\n',
+      '/proc/sys/net/ipv4/tcp_available_congestion_control': 'reno cubic bbr\n',
+    }, 8);
+    const box = (await runChecks(deps({ box: roomy }).d)).filter((r) => r.name === 'Box');
+    expect(box).toEqual([
+      { state: 'ok', name: 'Box', detail: 'Memory 15.6 GB (11.7 GB free), swap 2.0 GB, 8 CPUs' },
+      { state: 'ok', name: 'Box', detail: 'TCP congestion control is bbr.' },
+    ]);
+  });
+
+  it('leaves a failing run failing: the box rows add no pass and no failure', async () => {
+    const { d } = deps({ nodeVersion: 'v20.11.1', box: fakeProc() });
+    const results = await runChecks(d);
+    expect(results.filter((r) => r.state === 'fail').map((r) => r.name)).toEqual(['Node']);
+    expect(results.filter((r) => r.name === 'Box')).toHaveLength(4);
+    expect(await runDoctor(d)).toBe(EXIT.FAILED);
+  });
+
+  it('skips the box rows off Linux, and reads nothing there', async () => {
+    const proc = fakeProc();
+    expect((await runChecks(deps({ platform: 'darwin', box: proc }).d)).some((r) => r.name === 'Box')).toBe(false);
+    expect(proc.reads).toEqual([]);
+    expect(proc.cpuCalls()).toBe(0);
+    // Without the reads there is nothing to say either; with them, on Linux, there is.
+    expect((await runChecks(deps().d)).some((r) => r.name === 'Box')).toBe(false);
+    expect((await runChecks(deps({ box: fakeProc() }).d)).some((r) => r.name === 'Box')).toBe(true);
   });
 });
 

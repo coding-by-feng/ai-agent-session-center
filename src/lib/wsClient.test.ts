@@ -123,16 +123,6 @@ describe('WsClient', () => {
       });
     });
 
-    it('tracks lastSeq from snapshot messages', () => {
-      const client = new WsClient({ url: '/ws', onMessage: vi.fn(), onStatus: vi.fn() });
-      client.connect();
-      lastCreatedWs.simulateOpen();
-
-      lastCreatedWs.simulateMessage({ type: 'snapshot', sessions: {}, teams: {}, seq: 42 });
-
-      expect(client.getLastSeq()).toBe(42);
-    });
-
     it('ignores unparseable messages', () => {
       const onMessage = vi.fn();
       const client = new WsClient({ url: '/ws', onMessage, onStatus: vi.fn() });
@@ -146,18 +136,113 @@ describe('WsClient', () => {
     });
   });
 
+  // Nov 2026: the page says what it can take, so the server may send less. A server that does not know
+  // the parameter ignores it and sends what it always sent.
+  describe('session patches', () => {
+    it('tells the server what it understands, on the URL (the snapshot is sent before any message could arrive)', () => {
+      const client = new WsClient({ url: '/ws', onMessage: vi.fn(), onStatus: vi.fn() });
+      client.connect();
+      expect(new URL(lastCreatedWs.url).searchParams.get('caps')?.split(',')).toContain('patch');
+    });
+
+    it('says it takes terminal output as binary frames, and asks the socket for them as ArrayBuffers', () => {
+      const client = new WsClient({ url: '/ws', onMessage: vi.fn(), onStatus: vi.fn() });
+      client.connect();
+      expect(new URL(lastCreatedWs.url).searchParams.get('caps')?.split(',')).toContain('bin');
+      expect((lastCreatedWs as unknown as { binaryType?: string }).binaryType).toBe('arraybuffer');
+    });
+
+    it('hands a patch on as the whole session update the page expects', () => {
+      const onMessage = vi.fn();
+      const client = new WsClient({ url: '/ws', onMessage, onStatus: vi.fn() });
+      client.connect();
+      lastCreatedWs.simulateOpen();
+      lastCreatedWs.simulateMessage({ type: 'snapshot', sessions: { s1: { sessionId: 's1', status: 'working', toolLog: ['a'] } }, teams: {}, seq: 1, revs: { s1: 4 } });
+      onMessage.mockClear();
+
+      lastCreatedWs.simulateMessage({ type: 'session_patch', sessionId: 's1', base: 4, rev: 5, set: { status: 'waiting' }, splice: { toolLog: { drop: 0, keep: 1, push: ['b'] } } });
+
+      expect(onMessage).toHaveBeenCalledTimes(1);
+      expect(onMessage).toHaveBeenCalledWith({ type: 'session_update', session: { sessionId: 's1', status: 'waiting', toolLog: ['a', 'b'] } });
+      expect(lastCreatedWs.sentMessages).toHaveLength(0);
+    });
+
+    it('asks for the session whole when a patch does not apply, and hands nothing on', () => {
+      const onMessage = vi.fn();
+      const client = new WsClient({ url: '/ws', onMessage, onStatus: vi.fn() });
+      client.connect();
+      lastCreatedWs.simulateOpen();
+      lastCreatedWs.simulateMessage({ type: 'snapshot', sessions: { s1: { sessionId: 's1' } }, teams: {}, seq: 1, revs: { s1: 4 } });
+      onMessage.mockClear();
+
+      lastCreatedWs.simulateMessage({ type: 'session_patch', sessionId: 's1', base: 9, rev: 10, set: { status: 'idle' } });
+
+      expect(onMessage).not.toHaveBeenCalled();
+      expect(lastCreatedWs.sentMessages.map((m) => JSON.parse(m))).toEqual([{ type: 'session_resync', sessionId: 's1' }]);
+    });
+
+    // Review finding (Nov 2026): the send guard drops "non-critical" messages while more than 64 KB waits on
+    // the socket. A dropped resync left the session marked as asked for, so no later patch asked again and the
+    // card froze until the next reconnect. On a slow uplink that is exactly when a resync is needed.
+    it('sends the resync request even while the socket is backed up', () => {
+      const client = new WsClient({ url: '/ws', onMessage: vi.fn(), onStatus: vi.fn() });
+      client.connect();
+      lastCreatedWs.simulateOpen();
+      lastCreatedWs.simulateMessage({ type: 'snapshot', sessions: { s1: { sessionId: 's1' } }, teams: {}, seq: 1, revs: { s1: 4 } });
+      (lastCreatedWs as unknown as { bufferedAmount: number }).bufferedAmount = 500_000;
+
+      lastCreatedWs.simulateMessage({ type: 'session_patch', sessionId: 's1', base: 9, rev: 10, set: { status: 'idle' } });
+
+      expect(lastCreatedWs.sentMessages.map((m) => JSON.parse(m))).toEqual([{ type: 'session_resync', sessionId: 's1' }]);
+      // Other messages still wait for the socket to drain, as before.
+      client.send({ type: 'terminal_subscribe', terminalId: 't1' });
+      expect(lastCreatedWs.sentMessages).toHaveLength(1);
+    });
+
+    it('starts over with each socket: a reconnect never applies a patch to what the old socket held', () => {
+      vi.useFakeTimers();
+      const onMessage = vi.fn();
+      const client = new WsClient({ url: '/ws', onMessage, onStatus: vi.fn() });
+      client.connect();
+      const ws1 = lastCreatedWs;
+      ws1.simulateOpen();
+      ws1.simulateMessage({ type: 'snapshot', sessions: { s1: { sessionId: 's1' } }, teams: {}, seq: 1, revs: { s1: 4 } });
+      ws1.simulateClose(1006);
+      vi.advanceTimersByTime(2000);
+      const ws2 = lastCreatedWs;
+      ws2.simulateOpen();
+      onMessage.mockClear();
+
+      // The new socket's snapshot has not arrived yet.
+      ws2.simulateMessage({ type: 'session_patch', sessionId: 's1', base: 4, rev: 5, set: { status: 'idle' } });
+
+      expect(onMessage).not.toHaveBeenCalled();
+      client.dispose();
+      vi.useRealTimers();
+    });
+
+    it('leaves a binary frame to the terminal: it is not a message for the page', () => {
+      const onMessage = vi.fn();
+      const client = new WsClient({ url: '/ws', onMessage, onStatus: vi.fn() });
+      client.connect();
+      lastCreatedWs.simulateOpen();
+      lastCreatedWs.onmessage?.(new MessageEvent('message', { data: new ArrayBuffer(8) }));
+      expect(onMessage).not.toHaveBeenCalled();
+    });
+  });
+
   describe('send', () => {
     it('sends JSON message when connected', () => {
       const client = new WsClient({ url: '/ws', onMessage: vi.fn(), onStatus: vi.fn() });
       client.connect();
       lastCreatedWs.simulateOpen();
 
-      client.send({ type: 'replay', sinceSeq: 10 });
+      client.send({ type: 'terminal_subscribe', terminalId: 't1' });
 
       expect(lastCreatedWs.sentMessages).toHaveLength(1);
       expect(JSON.parse(lastCreatedWs.sentMessages[0])).toEqual({
-        type: 'replay',
-        sinceSeq: 10,
+        type: 'terminal_subscribe',
+        terminalId: 't1',
       });
     });
 
@@ -166,7 +251,7 @@ describe('WsClient', () => {
       client.connect();
       // Don't open the connection
 
-      client.send({ type: 'replay', sinceSeq: 10 });
+      client.send({ type: 'terminal_subscribe', terminalId: 't1' });
 
       expect(lastCreatedWs.sentMessages).toHaveLength(0);
     });
@@ -203,7 +288,9 @@ describe('WsClient', () => {
       client.dispose();
     });
 
-    it('sends replay on reconnect when lastSeq > 0', () => {
+    // The server sends a full snapshot to every new socket, so there is nothing to catch up on. The old
+    // `replay` request made the server resend up to 500 whole-session updates that no handler read.
+    it('asks for nothing on reconnect: the snapshot it is sent is already current', () => {
       vi.useFakeTimers();
       const client = new WsClient({ url: '/ws', onMessage: vi.fn(), onStatus: vi.fn() });
       client.connect();
@@ -222,9 +309,7 @@ describe('WsClient', () => {
       expect(ws2).not.toBe(ws1);
       ws2.simulateOpen();
 
-      // Should have sent a replay message
-      expect(ws2.sentMessages).toHaveLength(1);
-      expect(JSON.parse(ws2.sentMessages[0])).toEqual({ type: 'replay', sinceSeq: 50 });
+      expect(ws2.sentMessages).toHaveLength(0);
 
       client.dispose();
       vi.useRealTimers();

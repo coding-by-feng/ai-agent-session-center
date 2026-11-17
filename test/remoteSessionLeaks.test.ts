@@ -81,27 +81,18 @@ afterEach(() => {
 });
 
 describe('replay', () => {
-  it('returns a remote device only the events of sessions it can see; the desktop gets everything', () => {
-    const since = store.getEventSeq();
-    store.pushEvent(WS_TYPES.SESSION_UPDATE, { session: store.getSession('leak-hidden') });
-    store.pushEvent(WS_TYPES.SESSION_UPDATE, { session: store.getSession('leak-shared') });
+  // An older page (a Client edition's own UI, a tab left open) still sends `replay` on reconnect. Nothing is
+  // kept to replay any more: the snapshot sent on connect is the whole catch-up, for every kind of device.
+  it('answers a replay request with nothing, for the desktop and a remote device alike', () => {
+    store.handleEvent({ session_id: 'leak-hidden', hook_event_name: 'UserPromptSubmit', prompt: 'hidden work', tty_path: '/dev/ttys001' });
+    store.handleEvent({ session_id: 'leak-shared', hook_event_name: 'UserPromptSubmit', prompt: 'shared work', tty_path: '/dev/ttys001' });
     const remote = connect(false);
     const local = connect(true);
-    remote.say({ type: 'replay', sinceSeq: since });
-    local.say({ type: 'replay', sinceSeq: since });
-    // Only session events count (connecting the second socket also broadcasts presence).
-    const ids = (s: FakeSocket) => s.sent.filter((m) => m.session).map((m) => (m.session as { sessionId: string }).sessionId);
-    expect(ids(remote)).toEqual(['leak-shared']);
-    expect(ids(local)).toEqual(['leak-hidden', 'leak-shared']);
-  });
-
-  it('doesn’t replay a session’s old events once it has been hidden', () => {
-    const since = store.getEventSeq();
-    store.pushEvent(WS_TYPES.SESSION_UPDATE, { session: store.getSession('leak-shared') }); // recorded while shared
-    store.setSessionRemoteVisible('leak-shared', false);
-    const remote = connect(false);
-    remote.say({ type: 'replay', sinceSeq: since });
+    remote.sent.length = 0; // the second connect broadcast presence to the first
+    remote.say({ type: 'replay', sinceSeq: 0 });
+    local.say({ type: 'replay', sinceSeq: 0 });
     expect(remote.sent).toHaveLength(0);
+    expect(local.sent).toHaveLength(0);
   });
 });
 
