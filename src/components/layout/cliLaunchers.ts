@@ -4,9 +4,9 @@
  * appears in both. (Not in CliBrandIcons.tsx: a component file that also exports
  * a list loses fast refresh.)
  *
- * `CLI_LAUNCHERS` (Claude, Codex) is every surface's list, the phone's too: a paired phone may start only
- * `claude` / `codex` (server/mobile/phoneProfile.ts). OpenCode and the Antigravity CLI (Nov 23 2026) join the
- * desktop menus only once enabled in Settings → Hooks (`useLaunchers`). `kind` is the session's agent
+ * `CLI_LAUNCHERS` (Claude, Codex) is always shown. OpenCode and the Antigravity CLI (Nov 23 2026) join the
+ * menus only once enabled in Settings → Hooks (`useLaunchers`), the phone's New session too (Nov 29 2026),
+ * whose launch rule follows the same list (`phoneClisFor` in server/mobile/phoneProfile.ts). `kind` is the session's agent
  * (`src/lib/agentKinds.ts`): it differs from the command for Antigravity (`agy`).
  */
 import type { AgentKind } from '@/lib/agentKinds';

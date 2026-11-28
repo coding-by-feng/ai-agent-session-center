@@ -27,7 +27,8 @@ class ShellRulesTest {
         assertEquals("http://100.101.102.103:3333", ShellRules.macOrigin("http://100.101.102.103:3333"))
         assertEquals("http://192.168.1.20:3333", ShellRules.macOrigin("http://192.168.1.20:3333/"))
         assertNull(ShellRules.macOrigin("http://8.8.8.8:3333"))
-        assertNull(ShellRules.macOrigin("https://100.101.102.103:3333"))
+        assertNull(ShellRules.macOrigin("ftp://100.101.102.103:3333"))
+        assertNull(ShellRules.macOrigin("ws://100.101.102.103:3333"))
         assertNull(ShellRules.macOrigin("http://100.101.102.103"))
         assertNull(ShellRules.macOrigin("http://100.200.1.1:3333"))
         assertNull(ShellRules.macOrigin("http://user@192.168.1.20:3333"))
@@ -35,6 +36,37 @@ class ShellRulesTest {
         assertNull(ShellRules.macOrigin("http://192.168.1.20:3333/?x=1"))
         assertNull(ShellRules.macOrigin("http://example.com:3333"))
         assertNull(ShellRules.macOrigin(null))
+    }
+
+    // The Mac's self-signed TLS listener on the same port (Nov 28 2026): same rules, scheme kept.
+    @Test
+    fun acceptsHttpsMacOriginsByTheSameRules() {
+        assertEquals("https://192.168.1.20:3333", ShellRules.macOrigin("https://192.168.1.20:3333"))
+        assertEquals("https://192.168.1.20:3333", ShellRules.macOrigin("https://192.168.1.20:3333/"))
+        assertEquals("https://100.101.102.103:3333", ShellRules.macOrigin("https://100.101.102.103:3333"))
+        assertNull(ShellRules.macOrigin("https://192.168.1.20"))
+        assertNull(ShellRules.macOrigin("https://8.8.8.8:3333"))
+        assertNull(ShellRules.macOrigin("https://user:pw@192.168.1.20:3333"))
+        assertNull(ShellRules.macOrigin("https://192.168.1.20:3333/api"))
+        assertNull(ShellRules.macOrigin("https://192.168.1.20:3333/?x=1"))
+        assertNull(ShellRules.macOrigin("https://192.168.1.20:3333/#x"))
+        assertNull(ShellRules.macOrigin("https://192.168.1.20:0"))
+        assertNull(ShellRules.macOrigin("https://010.1.1.1:3333"))
+        assertNull(ShellRules.macOrigin("https://mac.aasc.work:443"))
+    }
+
+    @Test
+    fun fingerprintsAre64LowercaseHex() {
+        assertTrue(ShellRules.isFingerprint("a".repeat(64)))
+        assertTrue(ShellRules.isFingerprint("5037820bd20f1680e81ef957e0020f92b0641521853a52d2cb7e68b0a9782358"))
+        assertFalse(ShellRules.isFingerprint("A".repeat(64)))
+        assertFalse(ShellRules.isFingerprint("a".repeat(63)))
+        assertFalse(ShellRules.isFingerprint("a".repeat(65)))
+        assertFalse(ShellRules.isFingerprint("g".repeat(64)))
+        assertFalse(ShellRules.isFingerprint("a".repeat(64) + "\n"))
+        assertFalse(ShellRules.isFingerprint("50:37:82:0b"))
+        assertFalse(ShellRules.isFingerprint(""))
+        assertFalse(ShellRules.isFingerprint(null))
     }
 
     // A leading-zero octet is octal to the WebView's URL parser (010.1.1.1 is dialled as 8.1.1.1), so the

@@ -224,6 +224,17 @@ export function focusRemoteWindow(id: string): boolean {
   return true
 }
 
+/** A session id as the remote makes them (src/lib/deepLink.ts): nothing else goes into the address. */
+const START_SESSION_ID = /^[A-Za-z0-9_-]{1,64}$/
+
+/**
+ * Where a new window of this remote starts: its dashboard, or (Nov 29 2026, a session strip card) the dashboard at one
+ * session through its `?session=` deep link, which the remote's `useSessionDeepLink` selects and then strips.
+ */
+export function remoteStartUrl(origin: string, sessionId?: string): string {
+  return sessionId && START_SESSION_ID.test(sessionId) ? `${origin}/?session=${sessionId}` : `${origin}/`
+}
+
 export interface OpenRemoteOptions {
   id: string
   name: string
@@ -233,6 +244,8 @@ export interface OpenRemoteOptions {
   now?: () => number
   /** Runs on this remote's session before the first request. A Client edition serves its own UI from here. */
   beforeLoad?: (ses: Session, origin: string) => void | Promise<void>
+  /** Open at this session (`remoteStartUrl`); a window already open is only focused. */
+  sessionId?: string
 }
 
 const AUTH_COOKIE = 'auth_token'
@@ -268,7 +281,7 @@ export async function openRemoteWindow(opts: OpenRemoteOptions): Promise<void> {
   win.on('closed', () => {
     if (remoteWindows.get(opts.id) === win) remoteWindows.delete(opts.id)
   })
-  await win.loadURL(`${opts.origin}/`)
+  await win.loadURL(remoteStartUrl(opts.origin, opts.sessionId))
 }
 
 /** The address this remote's open windows show, or null when none is open or has loaded yet. Asks the server nothing. */

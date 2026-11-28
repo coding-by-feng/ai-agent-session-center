@@ -28,7 +28,7 @@ public class CallLayerPlugin: CAPPlugin, CAPBridgedPlugin, WKNavigationDelegate,
     ]
 
     private var page: WKWebView?
-    /// The Mac origin the page was opened on (http://host:port); it never leaves it.
+    /// The Mac origin the page was opened on (http(s)://host:port); it never leaves it.
     private var pageOrigin: String?
     private var bubbleView: CallBubbleView?
     private var pausedAt: Int64 = 0
@@ -53,7 +53,7 @@ public class CallLayerPlugin: CAPPlugin, CAPBridgedPlugin, WKNavigationDelegate,
     @objc func show(_ call: CAPPluginCall) {
         fromShellOnly(call) {
             guard let raw = call.getString("url"), let url = URL(string: raw), url.user == nil, url.password == nil,
-                  let origin = ShellRules.originOf(raw), url.scheme == "http", ShellRules.macOrigin(origin) != nil else {
+                  let origin = ShellRules.originOf(raw), url.scheme == "http" || url.scheme == "https", ShellRules.macOrigin(origin) != nil else {
                 call.reject("Bad page", "BAD_URL")
                 return
             }
@@ -200,6 +200,13 @@ public class CallLayerPlugin: CAPPlugin, CAPBridgedPlugin, WKNavigationDelegate,
             if ShellRules.originOf(url.absoluteString) == pageOrigin { webView.load(navigationAction.request) } else { leave(to: url) }
         }
         return nil
+    }
+
+    /// The call page on a pinned home network (https://<lan>, Nov 28 2026) is trusted by its pin, as in the main WebView.
+    public func webView(_ webView: WKWebView, didReceive challenge: URLAuthenticationChallenge,
+                        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        let answer = PinTrust.answer(challenge) ?? (.performDefaultHandling, nil)
+        completionHandler(answer.0, answer.1)
     }
 
     /// iOS dropped the page's process (memory): load it again rather than show a blank page.

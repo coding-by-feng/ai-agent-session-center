@@ -1,0 +1,153 @@
+/* Other computers' shared sessions in the session strip (RemoteComputerFrames.tsx, Nov 29 2026). */
+
+/* A thin rule with its words, between this computer's frames and the others'. In the top bar it is a vertical
+   rule (the strip is a row); in the left rail (a column) a horizontal one. */
+.divider {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  flex-shrink: 0;
+  padding: 0 4px;
+  border-left: 1px solid var(--border-subtle);
+}
+
+.dividerLabel {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+
+.dividerVertical {
+  border-left: 0;
+  border-top: 1px solid var(--border-subtle);
+  padding: 4px 0 0;
+}
+
+.dividerVertical .dividerLabel {
+  writing-mode: horizontal-tb;
+  transform: none;
+}
+
+/* Dotted, in a held-back blue: not a room (solid), not one of this computer's built-in frames (dashed). */
+.frame {
+  --room-color: color-mix(in srgb, var(--accent-cyan) 50%, var(--text-secondary));
+  border-style: dotted;
+}
+
+/* The label takes --text-primary, the only neutral that clears 4.5:1 on --bg-card in every theme (see the
+   built-in frames in DetailPanel.module.css). */
+.frame > span:first-child {
+  color: var(--text-primary);
+}
+
+.offline {
+  --room-color: var(--text-dim);
+  box-shadow: none;
+  opacity: 0.75;
+}
+
+.summary {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.needsYou {
+  color: var(--accent-red);
+  font-weight: 700;
+}
+
+/* A read-only card: its whole surface opens the session on its computer. A <button> declares align-items itself:
+   Electron's Chromium 132 gives buttons flex-start. */
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  flex-shrink: 0;
+  min-width: 72px;
+  max-width: 140px;
+  min-height: 44px;
+  padding: 6px 8px;
+  font: inherit;
+  text-align: left;
+  color: var(--text-primary);
+  background: var(--bg-card);
+  border: 1.5px dotted var(--border-subtle);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: border-color 150ms, transform 150ms;
+}
+
+.card:hover {
+  border-color: var(--text-dim);
+  transform: translateY(-2px);
+}
+
+.card:active {
+  transform: translateY(0) scale(0.98);
+}
+
+.card:focus-visible {
+  outline: 2px solid var(--accent-cyan);
+  outline-offset: 2px;
+}
+
+/* In the left rail a card spans the rail as one row, like this computer's own cards there. */
+.cardRow {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  align-self: stretch;
+  max-width: none;
+}
+
+.cardTop {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
+}
+
+.mark {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.age {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--text-secondary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .card:hover,
+  .card:active {
+    transition: none;
+    transform: none;
+  }
+}

@@ -76,6 +76,13 @@ final class FileSaveBridge: NSObject, WKScriptMessageHandler, WKDownloadDelegate
         completionHandler(folder.appendingPathComponent(item.name))
     }
 
+    /// A file from a pinned home network (https://<lan>) is trusted by the Mac's pin, like the page it came from.
+    func download(_ download: WKDownload, didReceive challenge: URLAuthenticationChallenge,
+                  completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        let answer = PinTrust.answer(challenge) ?? (.performDefaultHandling, nil)
+        completionHandler(answer.0, answer.1)
+    }
+
     func downloadDidFinish(_ download: WKDownload) {
         guard let item = items.removeValue(forKey: ObjectIdentifier(download)), let folder = item.folder else { return }
         let file = folder.appendingPathComponent(item.name)

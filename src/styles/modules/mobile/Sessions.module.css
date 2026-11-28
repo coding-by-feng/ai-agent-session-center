@@ -511,6 +511,15 @@
   gap: var(--ph-space-2);
 }
 
+/* Why a row can't start, once under its icon buttons (each icon only speaks it). */
+.projectWhy {
+  flex-basis: 100%;
+  color: var(--ph-text-secondary);
+  font-family: var(--ph-font);
+  font-size: var(--ph-size-caption);
+  line-height: var(--ph-line-caption);
+}
+
 .sheetLead {
   margin: 0 0 var(--ph-space-4);
   font-size: var(--ph-size-secondary);

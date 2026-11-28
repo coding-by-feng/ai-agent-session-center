@@ -61,7 +61,7 @@
   --ph-row: 56px;
   --ph-row-tall: 72px;
   --ph-navbar: 44px;
-  --ph-tabbar: 56px;
+  --ph-tabbar: 48px; /* icons only since Nov 29 2026 (was 56px with labels) */
 
   /* ---- Motion (off under Reduce Motion, below) ---- */
   --ph-motion-push: 250ms;

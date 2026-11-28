@@ -20,11 +20,19 @@ internal object CallLayerRules {
         else -> BubbleState.LIVE
     }
 
-    /** A page the layer may open: a paired-Mac-shaped http origin (ShellRules.macOrigin), no user info. */
+    /**
+     * A page the layer may open: a paired-Mac-shaped http or https origin (ShellRules.macOrigin), no user info. An https
+     * page loads only when its certificate matches the origin's pin (PinStore.kt).
+     */
     fun pageOrigin(raw: String?): String? {
-        if (raw == null || !raw.startsWith("http://")) return null
+        val prefix = when {
+            raw == null -> return null
+            raw.startsWith("http://") -> "http://"
+            raw.startsWith("https://") -> "https://"
+            else -> return null
+        }
         val origin = ShellRules.originOf(raw) ?: return null
-        if (raw.substringAfter("http://").substringBefore('/').contains('@')) return null
+        if (raw.substringAfter(prefix).substringBefore('/').contains('@')) return null
         return ShellRules.macOrigin(origin)
     }
 }

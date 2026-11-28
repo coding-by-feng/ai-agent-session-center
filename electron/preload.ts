@@ -85,7 +85,7 @@ const api: ElectronAPI = {
     list:   ()         => ipcRenderer.invoke('remote:list'),
     add:    (link)     => ipcRenderer.invoke('remote:add', link),
     check:  (id)       => ipcRenderer.invoke('remote:check', id),
-    open:   (id)       => ipcRenderer.invoke('remote:open', id),
+    open:   (id, sessionId) => ipcRenderer.invoke('remote:open', id, sessionId),
     remove: (id)       => ipcRenderer.invoke('remote:remove', id),
     rename: (id, name) => ipcRenderer.invoke('remote:rename', id, name),
     // Plan 18: the computers on this computer's AASC Cloud account, and connecting to one without a link.

@@ -1,6 +1,8 @@
 /**
- * TabBar — the phone frame's bottom navigation (AASC-38/39): icon + label per
- * tab, an optional count badge, 56px plus the home-indicator inset.
+ * TabBar — the phone frame's bottom navigation (AASC-38/39): an icon per tab
+ * (Nov 29 2026: no visible label, to save height; `label` is the button's name),
+ * an optional count badge, and a bar under the current tab's icon so it reads
+ * beyond colour. 48px plus the home-indicator inset (`--ph-tabbar`).
  *
  * Presentational: the frame decides which tab is active, what a tap on the
  * ACTIVE tab does (scroll to top, then pop to root) and when the bar hides
@@ -55,7 +57,8 @@ export default function TabBar<T extends string>({ items, active, onSelect, hidd
                 </span>
               )}
             </span>
-            <span className={styles.label} aria-hidden="true">{item.label}</span>
+            {/* On every tab, filled on the current one, so switching tabs never moves an icon. */}
+            <span className={styles.activeMarker} aria-hidden="true" data-active-marker={isActive ? '' : undefined} />
           </button>
         );
       })}

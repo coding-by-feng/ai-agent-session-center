@@ -2,10 +2,10 @@
 import { describe, expect, it } from 'vitest';
 import type { HttpRequest, HttpRequester } from './http';
 import {
-  fetchMacPaths, MAC_PROOF_PREFIX, openSession, PATHS_BUDGET_MS, PATHS_PROOF_PREFIX, verifyMac, WHO_TAG_PREFIX, type HttpClient,
+  fetchMacPaths, MAC_PROOF_PREFIX, openSession, PATHS_BUDGET_MS, PATHS_PROOF_PREFIX, TLS_PROOF_PREFIX, verifyMac, WHO_TAG_PREFIX, type HttpClient,
 } from './pairingClient';
 import {
-  createDeviceAuth, PATHS_PROOF_PREFIX as MAC_PATHS_PROOF_PREFIX, proofForToken, type MobileDeviceRecord, type MobileDeviceStore,
+  createDeviceAuth, PATHS_PROOF_PREFIX as MAC_PATHS_PROOF_PREFIX, TLS_PROOF_PREFIX as MAC_TLS_PROOF_PREFIX, proofForToken, type MobileDeviceRecord, type MobileDeviceStore,
 } from '../../../server/mobile/deviceAuth';
 
 const origin = 'http://192.168.1.57:3333';
@@ -180,6 +180,29 @@ describe('fetchMacPaths', () => {
     // The Mac's own proof, shown with another address: a box on the home network rewrote the answer.
     const rewritten = pathsMac(auth, creds.deviceId, REAL, { tailnet: '100.64.0.9', port: 3333 });
     expect(await fetchMacPaths(rewritten.requester, origin, SESSION, creds)).toBeNull();
+  });
+
+  it('takes the home-network TLS pin only with the real Mac’s own proof of it (Nov 28 2026)', async () => {
+    const { auth, creds } = pairedMac();
+    const FP = '12'.repeat(32);
+    const withPin = (shownFp: string, signedFp = shownFp) => {
+      const mac = pathsMac(auth, creds.deviceId, REAL, REAL, (d) => d);
+      const inner = mac.requester.request.bind(mac.requester);
+      mac.requester.request = async (req) => {
+        const res = await inner(req);
+        const { nonce } = req.body as { nonce: string };
+        const data = (res.data as { data: Record<string, unknown> }).data;
+        return { ...res, data: { success: true, data: { ...data, tlsFingerprint: shownFp, tlsProof: auth.tlsProof(creds.deviceId, nonce, signedFp) } } };
+      };
+      return mac.requester;
+    };
+    expect(TLS_PROOF_PREFIX).toBe(MAC_TLS_PROOF_PREFIX);
+    expect(await fetchMacPaths(withPin(FP), origin, SESSION, creds)).toEqual({ ...REAL, tlsFingerprint: FP });
+    // A box on the home network swapped in its own certificate's pin: the address still counts, the pin doesn't.
+    expect(await fetchMacPaths(withPin('34'.repeat(32), FP), origin, SESSION, creds)).toEqual(REAL);
+    // A pin with no proof at all is the same.
+    const bare = pathsMac(auth, creds.deviceId, REAL, REAL, (d) => ({ ...d, tlsFingerprint: FP }));
+    expect(await fetchMacPaths(bare.requester, origin, SESSION, creds)).toEqual(REAL);
   });
 
   it('accepts a Mac with no Tailscale address: the proof is over "-"', async () => {

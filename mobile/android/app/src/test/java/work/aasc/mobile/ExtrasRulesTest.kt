@@ -111,6 +111,13 @@ class LockRulesTest {
     }
 
     @Test
+    fun aMacsPinnedHttpsPageGoesBackToTheShellToo() {
+        val tls = mac.replace("http://", "https://")
+        val url = LockRules.resumeUrl(on5, shell, tls, pausedAt = 1_000, now = 1_000 + 6 * 60_000)
+        assertEquals("https://localhost/?resume=1&away=1000&back=%2Fqueue%3Fsession%3Dabc", url)
+    }
+
+    @Test
     fun leavesThePageAloneWhenItCan() {
         assertNull(LockRules.resumeUrl(on5, shell, mac, pausedAt = 1_000, now = 1_000 + 60_000)) // within 5 min
         assertNull(LockRules.resumeUrl("""{"enabled":false}""", shell, mac, 1_000, 10_000_000))

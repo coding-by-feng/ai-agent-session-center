@@ -35,10 +35,13 @@ enum LiveActivityRules {
               let macs = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return nil }
         for mac in macs {
             guard let port = mac["port"] as? Int, let name = clean(mac["name"], max: macMax) else { continue }
-            var hosts: [String] = []
-            if (mac["lanAllowed"] as? Bool) == true, let lan = mac["lan"] as? String { hosts.append(lan) }
-            if let tailnet = mac["tailnet"] as? String { hosts.append(tailnet) }
-            if hosts.contains(where: { ShellRules.macOrigin("http://\($0):\(port)") == origin }) { return name }
+            var paths: [String] = []
+            if (mac["lanAllowed"] as? Bool) == true, let lan = mac["lan"] as? String {
+                // A pinned home network is https (Nov 28 2026), as savedMacs.ts allowedOrigins lists it.
+                paths.append(ShellRules.isFingerprint(mac["tlsFingerprint"] as? String) ? "https://\(lan):\(port)" : "http://\(lan):\(port)")
+            }
+            if let tailnet = mac["tailnet"] as? String { paths.append("http://\(tailnet):\(port)") }
+            if paths.contains(where: { ShellRules.macOrigin($0) == origin }) { return name }
         }
         return nil
     }

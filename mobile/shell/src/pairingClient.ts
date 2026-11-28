@@ -7,7 +7,7 @@
 // After pairing, the device token never travels again: signing in answers a
 // single-use server nonce with HMAC-SHA256(key = SHA-256(token), nonce), so a
 // sniffed exchange on the home network can't be replayed.
-import { isBackendHost, isTailnetAddress, type PairingLink } from './pairingLink.js';
+import { isBackendHost, isFingerprint, isTailnetAddress, type PairingLink } from './pairingLink.js';
 import { errorCode, field, jsonHeaders, type HttpRequester } from './http.js';
 
 export interface HttpResponse {
@@ -118,6 +118,8 @@ export const WHO_TAG_PREFIX = 'aasc-who:';
 export const MAC_PROOF_PREFIX = 'aasc-mac:';
 /** = server/mobile/deviceAuth.ts: the Mac's /paths proof is over this + nonce + ':' + its Tailscale address ('-' for none) + ':' + its port. */
 export const PATHS_PROOF_PREFIX = 'aasc-paths:';
+/** The Mac's home-network TLS pin, in the same /paths answer under its own proof (= server deviceProofs.ts). */
+export const TLS_PROOF_PREFIX = 'aasc-tls:';
 
 function randomNonce(): string {
   return [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -163,6 +165,8 @@ export const PATHS_BUDGET_MS = 3_000;
 export interface MacPaths {
   tailnet: string | null;
   port: number;
+  /** The Mac's home-network TLS pin when it named one with a proof that checks out; else null. */
+  tlsFingerprint?: string | null;
 }
 
 /**
@@ -192,7 +196,16 @@ export async function fetchMacPaths(
     if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) return null;
     if (typeof proof !== 'string' || !/^[0-9a-f]{64}$/.test(proof)) return null;
     const expected = await deviceProof(creds.deviceToken, `${PATHS_PROOF_PREFIX}${nonce}:${tailnet ?? '-'}:${port}`);
-    return sameHex(proof, expected) ? { tailnet, port } : null;
+    if (!sameHex(proof, expected)) return null;
+    // The pin (Nov 28 2026) counts only with its own proof over the same nonce; a missing or wrong one costs only the pin.
+    const fp = field(res.data, ['data', 'tlsFingerprint']);
+    const tlsProof = field(res.data, ['data', 'tlsProof']);
+    let tlsFingerprint: string | null = null;
+    if (isFingerprint(fp) && typeof tlsProof === 'string' && /^[0-9a-f]{64}$/.test(tlsProof)) {
+      const expectedTls = await deviceProof(creds.deviceToken, `${TLS_PROOF_PREFIX}${nonce}:${fp}`);
+      if (sameHex(tlsProof, expectedTls)) tlsFingerprint = fp;
+    }
+    return { tailnet, port, ...(tlsFingerprint ? { tlsFingerprint } : {}) };
   } catch {
     return null;
   }

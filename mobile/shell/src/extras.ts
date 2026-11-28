@@ -7,7 +7,7 @@ import type { RawShare, ShellDeps } from './native.js';
 import type { TapOutcome } from './notificationTap.js';
 import { pushStateNotice } from './pushRegistration.js';
 import { createPushWiring, type PushStart } from './pushSetup.js';
-import { allowedOrigins, type SavedMac } from './savedMacs.js';
+import { allowedOrigins, allowedPins, type SavedMac } from './savedMacs.js';
 import { loadShareTargets, sendShare, shareProblem } from './shareFlow.js';
 import type { Actions, LockView, Screen } from './ui/screen.js';
 import { RELOCK_CHOICES, type RelockMinutes } from './biometricLock.js';
@@ -55,7 +55,7 @@ export function createExtras(host: ExtrasHost) {
     const mac = macs.find((m) => m.id === outcome.serverId);
     if (!mac || !isAllowedNavigation(outcome.url, macs)) return;
     host.show({ name: 'connecting', macId: mac.id, back: '/', reauth: false, status: outcome.message ?? `Loading ${mac.name}…` });
-    void deps.navigator.allowOrigins(allowedOrigins(macs)).then(() => deps.navigator.go(outcome.url), () => undefined);
+    void deps.navigator.allowOrigins(allowedOrigins(macs), allowedPins(macs)).then(() => deps.navigator.go(outcome.url), () => undefined);
   }
 
   function lockScreen(then: () => void): void {

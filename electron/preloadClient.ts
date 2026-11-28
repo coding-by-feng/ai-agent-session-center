@@ -11,7 +11,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     list:   ()                       => ipcRenderer.invoke('remote:list'),
     add:    (link: string)           => ipcRenderer.invoke('remote:add', link),
     check:  (id: string)             => ipcRenderer.invoke('remote:check', id),
-    open:   (id: string)             => ipcRenderer.invoke('remote:open', id),
+    open:   (id: string, sessionId?: string) => ipcRenderer.invoke('remote:open', id, sessionId),
     remove: (id: string)             => ipcRenderer.invoke('remote:remove', id),
     rename: (id: string, name: string) => ipcRenderer.invoke('remote:rename', id, name),
   },

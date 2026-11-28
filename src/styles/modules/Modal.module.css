@@ -313,5 +313,6 @@
 
 /* The phone app's CLI choice (Claude / Codex) in the new-session form. */
 .phoneFieldLabel { font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-primary); }
-.cliChoice { display: flex; gap: 8px; }
-.cliChoice > button { flex: 1 1 0; min-height: 44px; text-transform: none; letter-spacing: 0; font-size: 14px; }
+/* Up to four agents (Nov 29 2026): they wrap two to a row rather than squeeze a label. */
+.cliChoice { display: flex; flex-wrap: wrap; gap: 8px; }
+.cliChoice > button { flex: 1 1 128px; min-height: 44px; text-transform: none; letter-spacing: 0; font-size: 14px; }

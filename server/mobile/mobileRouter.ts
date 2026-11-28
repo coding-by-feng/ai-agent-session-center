@@ -56,6 +56,8 @@ export interface PairingTarget {
   tailnet: string | null;
   /** A public IPv4 another AASC desktop may dial (`pub=`, publicAddress.ts); null or absent for none. */
   publicAddress?: string | null;
+  /** SHA-256 of this Mac's home-network TLS certificate (`fp=`, lanTls.ts); null or absent when it serves no TLS. */
+  tlsFingerprint?: string | null;
 }
 
 export interface MobileRouterDeps {
@@ -144,6 +146,7 @@ function chosenTarget(target: PairingTarget, include: readonly AddressKind[]): P
     lan: include.includes('lan') ? target.lan : null,
     tailnet: include.includes('tailnet') ? target.tailnet : null,
     ...(include.includes('public') && target.publicAddress ? { publicAddress: target.publicAddress } : {}),
+    ...(target.tlsFingerprint ? { tlsFingerprint: target.tlsFingerprint } : {}),
   };
 }
 
@@ -253,6 +256,8 @@ export function buildPairingLink(target: PairingTarget, macCode: string): string
   if (target.lan) params.set('lan', target.lan);
   if (target.tailnet) params.set('ts', target.tailnet);
   if (target.publicAddress) params.set('pub', target.publicAddress);
+  // The TLS pin is no secret (any client sees the certificate); it only lets the phone tell this Mac's from another's.
+  if (target.tlsFingerprint) params.set('fp', target.tlsFingerprint);
   params.set('p', String(target.port));
   params.set('mc', macCode);
   return `${PAIRING_LINK_BASE}#${params.toString()}`;
@@ -730,14 +735,17 @@ export function createMobileRouter(deps: MobileRouterDeps): Router {
       res.status(403).json({ error: 'Only a paired phone or computer gets this Mac’s Tailscale address', code: 'NOT_A_PHONE' });
       return;
     }
-    const { tailnet, port } = await deps.pairingTarget();
+    const { tailnet, port, tlsFingerprint } = await deps.pairingTarget();
     const proof = deps.deviceAuth.pathsProof(paired, parsed.data.nonce, tailnet, port);
     if (!proof) {
       res.status(401).json({ error: 'This phone is no longer paired', code: 'DEVICE_UNKNOWN' });
       return;
     }
     if (tailnet) deps.pathLog?.sent(paired, tailnet);
-    res.json({ success: true, data: { tailnet, port, proof } });
+    // Home-network HTTPS (Nov 28 2026): the pin, proved with the phone's key, so a phone paired before learns it
+    // without a new QR. Its own proof; older phones read only the fields above and keep working.
+    const tlsProof = tlsFingerprint ? deps.deviceAuth.tlsProof(paired, parsed.data.nonce, tlsFingerprint) : null;
+    res.json({ success: true, data: { tailnet, port, proof, ...(tlsProof ? { tlsFingerprint, tlsProof } : {}) } });
   });
 
   router.post('/unpair', (req, res) => {

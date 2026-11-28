@@ -33,11 +33,12 @@ const store = {
 
 vi.mock('../electron/remote/remoteStore.js', () => ({ createRemoteStore: () => store, REMOTE_ID: /^[a-z0-9-]+$/ }));
 
+const SUMMARY = vi.hoisted(() => ({ id: 's1', title: 'api', status: 'working', agent: 'claude', lastActivityAt: 1 }));
 const client = vi.hoisted(() => ({
   signIn: vi.fn(),
   remoteSessionState: vi.fn(),
   fetchPaths: vi.fn(async () => null),
-  sharedCounts: vi.fn(async () => ({ sharedSessions: 3, needsYou: 1 })),
+  sharedSnapshot: vi.fn(async () => ({ sharedSessions: 3, needsYou: 1, sessions: [SUMMARY] })),
 }));
 vi.mock('../electron/remote/remoteClient.js', async (actual) => ({ ...await actual<object>(), ...client }));
 
@@ -64,6 +65,7 @@ async function setUp(options: Record<string, unknown> = {}) {
   return {
     check: () => handlers.get('remote:check')!(fromApp, 'abc') as Promise<{ ok: boolean; data?: Record<string, unknown>; error?: string }>,
     open: () => handlers.get('remote:open')!(fromApp, 'abc') as Promise<{ ok: boolean; error?: string }>,
+    openAt: (sessionId: unknown) => handlers.get('remote:open')!(fromApp, 'abc', sessionId) as Promise<{ ok: boolean; error?: string }>,
     keepOpenWindowsSignedIn,
   };
 }
@@ -114,8 +116,8 @@ describe.each([
   it('still tells the truth about it: online, over which address, and how many it shares', async () => {
     windows.openRemoteOrigin.mockReturnValue(ORIGIN);
     const { check } = await setUp(options);
-    expect((await check()).data).toEqual({ state: 'online', via: 'lan', sharedSessions: 3, needsYou: 1, message: null });
-    expect(client.sharedCounts).toHaveBeenCalledWith(expect.anything(), ORIGIN, 'cookie-token');
+    expect((await check()).data).toEqual({ state: 'online', via: 'lan', sharedSessions: 3, needsYou: 1, sessions: [SUMMARY], message: null });
+    expect(client.sharedSnapshot).toHaveBeenCalledWith(expect.anything(), ORIGIN, 'cookie-token');
   });
 
   it('says offline, with the reason, and spends no session when no address answers', async () => {
@@ -124,7 +126,7 @@ describe.each([
     client.remoteSessionState.mockResolvedValue('no-answer');
     const { check } = await setUp(options);
     const { data } = await check();
-    expect(data).toMatchObject({ state: 'offline', sharedSessions: null, needsYou: null });
+    expect(data).toMatchObject({ state: 'offline', sharedSessions: null, needsYou: null, sessions: null });
     expect(String(data?.message)).toMatch(/No answer from/);
     expect(client.remoteSessionState.mock.calls.map(([, origin]) => origin)).toEqual([ORIGIN, TAILNET_ORIGIN]);
     expect(client.signIn).not.toHaveBeenCalled();
@@ -136,9 +138,9 @@ describe.each([
     store.get.mockReturnValue({ ...COMPUTER, tailnet: TAILNET_IP });
     client.remoteSessionState.mockImplementation(async (_deps: unknown, origin: string) => (origin === ORIGIN ? 'no-answer' : 'signed-in'));
     const { check } = await setUp(options);
-    expect((await check()).data).toEqual({ state: 'online', via: 'tailnet', sharedSessions: 3, needsYou: 1, message: null });
+    expect((await check()).data).toEqual({ state: 'online', via: 'tailnet', sharedSessions: 3, needsYou: 1, sessions: [SUMMARY], message: null });
     expect(client.remoteSessionState).toHaveBeenLastCalledWith(expect.anything(), TAILNET_ORIGIN, 'cookie-token');
-    expect(client.sharedCounts).toHaveBeenCalledWith(expect.anything(), TAILNET_ORIGIN, 'cookie-token');
+    expect(client.sharedSnapshot).toHaveBeenCalledWith(expect.anything(), TAILNET_ORIGIN, 'cookie-token');
     expect(client.signIn).not.toHaveBeenCalled();
   });
 
@@ -168,7 +170,7 @@ describe('a dead session behind an open window', () => {
     const { check } = await setUp({ keepSignedIn: true });
     expect((await check()).data).toMatchObject({ state: 'online', sharedSessions: null, needsYou: null });
     expect(client.signIn).not.toHaveBeenCalled();
-    expect(client.sharedCounts).not.toHaveBeenCalled();
+    expect(client.sharedSnapshot).not.toHaveBeenCalled();
   });
 
   it('Full and Lite sign in as ever: there is nothing left to evict', async () => {
@@ -215,6 +217,26 @@ describe('opening a computer', () => {
     expect((await open()).ok).toBe(true);
     expect(onOpened).toHaveBeenCalledWith('abc');
     expect(windows.openRemoteWindow).not.toHaveBeenCalled();
+  });
+
+  // Nov 29 2026: a remote session's card in the session strip opens its computer at that session.
+  it('opens a new window at the session a strip card names', async () => {
+    const { openAt } = await setUp();
+    expect((await openAt('sess_1-a')).ok).toBe(true);
+    expect(windows.openRemoteWindow).toHaveBeenCalledWith(expect.objectContaining({ id: 'abc', sessionId: 'sess_1-a' }));
+  });
+
+  it('only brings an open window forward: it never reloads a dashboard someone is working in', async () => {
+    windows.focusRemoteWindow.mockReturnValue(true);
+    const { openAt } = await setUp();
+    expect((await openAt('sess_1')).ok).toBe(true);
+    expect(windows.openRemoteWindow).not.toHaveBeenCalled();
+  });
+
+  it.each([['a path', '../x'], ['a query', 's?x=1'], ['too long', 'x'.repeat(65)], ['not text', 7]])('opens the dashboard itself for an id that is %s', async (_name, id) => {
+    const { openAt } = await setUp();
+    expect((await openAt(id)).ok).toBe(true);
+    expect(windows.openRemoteWindow).toHaveBeenCalledWith(expect.objectContaining({ sessionId: undefined }));
   });
 
   it('opens one window when two asks arrive together', async () => {

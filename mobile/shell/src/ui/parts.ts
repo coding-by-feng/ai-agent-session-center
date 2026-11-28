@@ -1,5 +1,6 @@
 // parts.ts — pieces every shell screen is built from (AASC-17).
 import type { Candidate, PathKind } from '../connectionPlan.js';
+import { isFingerprint } from '../pairingLink.js';
 import type { SavedMac } from '../savedMacs.js';
 import { h, icon } from './dom.js';
 
@@ -48,9 +49,12 @@ export function actions(...buttons: Array<HTMLElement | null>): HTMLDivElement {
 
 export const PATH_LABEL: Record<PathKind, string> = { tailnet: 'Tailscale', lan: 'Home network' };
 
-/** One way to reach a Mac: Tailscale (encrypted) or the home network (unencrypted, marked). */
-export function pathRow(kind: PathKind, address: string, port: number, extra?: string): HTMLLIElement {
-  const encrypted = kind === 'tailnet';
+/**
+ * One way to reach a Mac: Tailscale (encrypted), the home network with the Mac's TLS pin (encrypted, Nov 28 2026),
+ * or the home network without one (unencrypted, marked).
+ */
+export function pathRow(kind: PathKind, address: string, port: number, extra?: string, pinned = false): HTMLLIElement {
+  const encrypted = kind === 'tailnet' || pinned;
   return h('li', { class: `path ${encrypted ? 'path-safe' : 'path-warn'}` },
     icon(encrypted ? 'lock' : 'warning'),
     h('span', { class: 'path-text' },
@@ -59,14 +63,16 @@ export function pathRow(kind: PathKind, address: string, port: number, extra?: s
 }
 
 export function candidateRow(c: Candidate, port: number, extra?: string): HTMLLIElement {
-  return pathRow(c.kind, new URL(c.origin).hostname, port, extra);
+  return pathRow(c.kind, new URL(c.origin).hostname, port, extra, c.encrypted);
 }
 
-/** "Tailscale", "Home network · unencrypted", or the order it will try. */
+/** "Tailscale", "Home network" (pinned TLS), "Home network · unencrypted", or the order it will try. */
 export function pathSummary(mac: SavedMac): { text: string; warn: boolean } {
-  if (mac.lastPath === 'lan') return { text: 'Home network · unencrypted', warn: true };
+  const pinned = isFingerprint(mac.tlsFingerprint);
+  const home = pinned ? { text: 'Home network', warn: false } : { text: 'Home network · unencrypted', warn: true };
+  if (mac.lastPath === 'lan') return home;
   if (mac.lastPath === 'tailnet') return { text: 'Tailscale', warn: false };
-  if (mac.lanAllowed && mac.lan) return { text: mac.tailnet ? 'Home network, then Tailscale' : 'Home network · unencrypted', warn: true };
+  if (mac.lanAllowed && mac.lan) return mac.tailnet ? { text: 'Home network, then Tailscale', warn: !pinned } : home;
   return { text: 'Tailscale', warn: false };
 }
 

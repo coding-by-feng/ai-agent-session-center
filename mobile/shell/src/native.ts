@@ -40,8 +40,11 @@ export interface QrScanner {
 }
 
 export interface ShellNavigator {
-  /** Tell the native layer which plain-HTTP origins the WebView may load: the paired paths. */
-  allowOrigins(origins: readonly string[]): Promise<void>;
+  /**
+   * Tell the native layer which origins the WebView may load (the paired paths) and, for each https one, the only
+   * certificate it may accept there (its SHA-256 pin, Nov 28 2026).
+   */
+  allowOrigins(origins: readonly string[], pins?: Readonly<Record<string, string>>): Promise<void>;
   /** Leave the shell for a Mac's page. */
   go(url: string): void;
   /** The shell page's own query (`?reauth=1&back=…` when the Mac UI sent the WebView back). */

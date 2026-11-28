@@ -72,6 +72,10 @@ import { launcherForKind } from '@/components/layout/cliLaunchers';
 import StatusGlyph from './StatusGlyph';
 import StatusBadge from './StatusBadge';
 import { isPopoutWindow } from '@/lib/windowRole';
+import RemoteComputerFrames from './RemoteComputerFrames';
+import { useRemoteStripData } from '@/hooks/useRemoteStripData';
+import { useComputerFilterStore } from '@/stores/remoteChecksStore';
+import { buildRemoteFrames, resolveComputerFilter, showsLocal } from '@/lib/remoteStrip';
 import styles from '@/styles/modules/DetailPanel.module.css';
 
 const RECENT_FRAME_KEY = 'builtin:recent';
@@ -183,6 +187,19 @@ export default function SessionSwitcher({
     recentHasMore,
     recentPutDown,
   } = useSessionStrip(sessions, currentSession.sessionId, stripQuery);
+
+  // Other computers' shared sessions, after this computer's frames (Nov 29 2026). Full only, main window only, and
+  // asked only while the list is on screen.
+  const remote = useRemoteStripData(!IS_LITE && !maximized && !isPopoutWindow());
+  const storedComputerFilter = useComputerFilterStore((s) => s.filter);
+  const setComputerFilter = useComputerFilterStore((s) => s.setFilter);
+  const remoteComputers = useMemo(() => remote.computers.filter((c) => c.status === 'active'), [remote.computers]);
+  const computerFilter = resolveComputerFilter(storedComputerFilter, remoteComputers.map((c) => c.id));
+  const remoteFrames = useMemo(
+    () => buildRemoteFrames(remoteComputers, remote.checks, computerFilter, stripQuery),
+    [remoteComputers, remote.checks, computerFilter, stripQuery],
+  );
+  const showLocalSessions = showsLocal(computerFilter);
 
   // The `searchSessions` shortcut (`/`): bring the list back if it is folded or
   // hidden behind a maximized panel, then focus the box once it is drawn.
@@ -791,6 +808,9 @@ export default function SessionSwitcher({
             selectedRoomIds={selectedRoomIds}
             onToggleRoom={toggleRoom}
             onClearRooms={clearRoomFilter}
+            computers={remoteComputers}
+            computerFilter={computerFilter}
+            onComputerFilterChange={setComputerFilter}
             compact={isCompact}
             onToggleCompact={toggleCardDisplayMode}
             navPosition={navPosition}
@@ -853,7 +873,7 @@ export default function SessionSwitcher({
       {!maximized && filteredSessions.length > 0 && isVertical && stripSearchBox}
 
       {/* ── Session tab strip ── (hidden when the panel is maximized) */}
-      {!maximized && filteredSessions.length > 0 && (
+      {!maximized && (filteredSessions.length > 0 || remoteFrames.length > 0) && (
         <div className={`${styles.sessionTabStrip}${roomDrag.draggingId || pinnedDrag.draggingId ? ` ${styles.roomDragActive}` : ''}`}>
           {!isVertical && stripSearchBox}
           {searching && matchedSessions.length === 0 && (
@@ -861,7 +881,7 @@ export default function SessionSwitcher({
               No session matches “{stripQuery.trim()}”{selectedRoomIds.size > 0 ? ' in the rooms shown' : ''}.
             </p>
           )}
-          {tabRenderItems.map((item) => {
+          {showLocalSessions && tabRenderItems.map((item) => {
             if (item.type === 'central') {
               return (
                 <BuiltinFrame
@@ -1119,6 +1139,7 @@ export default function SessionSwitcher({
               />
             );
           })}
+          <RemoteComputerFrames frames={remoteFrames} vertical={isVertical} divider={showLocalSessions} />
         </div>
       )}
     </div>

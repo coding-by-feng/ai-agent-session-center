@@ -101,6 +101,7 @@ import { createChatRouter } from './chat/chatRouter.js';
 import { createTranscriptWatch } from './chat/transcriptWatch.js';
 import { isLocalRequest, rateLimitAddress, setTrustForwardedFor, resolveTrustForwardedFor } from './requestLocality.js';
 import { resolveRemoteListenerPort, startRemoteListener } from './remoteListener.js';
+import { acceptTlsOnSamePort, loadOrCreateLanTlsIdentity } from './lanTls.js';
 import { resolveBindAddress, needsLoopbackCompanion, startLoopbackCompanion } from './bindAddress.js';
 import { writeOwnerToken, removeOwnerToken, ownerTokenWanted, discardOwnerToken } from './ownerToken.js';
 import { clientRoleOf } from './clientRole.js';
@@ -140,6 +141,20 @@ import { mountHostedUi } from './hostedUi.js';
 import { createHostedContinuationRouter } from './hostedContinuation.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
+
+/** Turn on home-network HTTPS for `server`; the pin, or null when it is off or couldn't start. */
+function setUpLanTls(server: ReturnType<typeof createServer>): string | null {
+  if (process.env.AASC_LAN_TLS === '0') return null;
+  try {
+    const dir = process.env.APP_USER_DATA ?? join(__dirname, '..', 'data');
+    const identity = loadOrCreateLanTlsIdentity(dir, { name: hostname().replace(/\.local$/, '') });
+    acceptTlsOnSamePort(server, identity);
+    return identity.fingerprint;
+  } catch (err) {
+    log.warn('lan-tls', `Home-network HTTPS is off: ${err instanceof Error ? err.message : String(err)}`);
+    return null;
+  }
+}
 
 // Auto-open browser
 function openBrowser(url: string, noOpen: boolean): void {
@@ -284,6 +299,10 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
 
   const app = express();
   const server = createServer(app);
+  // Home-network HTTPS on this same port (lanTls.ts, Nov 28 2026): a phone that has this certificate's pin (from
+  // the QR or a key-proved /paths answer) uses https://<lan>; everything else keeps plain HTTP. AASC_LAN_TLS=0 turns
+  // it off. A failure here costs only the encryption: phones then stay on plain HTTP as before.
+  const lanTlsFingerprint = setUpLanTls(server);
   const hostedSockets = new Map<string, Set<WebSocket>>();
   /** Open sockets of password sign-ins, by lineage: a password change closes them (authPassword.ts). */
   const passwordSockets = new Map<string, Set<WebSocket>>();
@@ -575,6 +594,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     probe: tailscaleProbe,
     // The "Public IP" choice (Oct 28 2026): AASC_PUBLIC_ADDRESS, server-config.json "publicAddress", or the NIC's.
     publicAddress: () => pairingPublicAddress(config, process.env, getPublicInterfaceIP),
+    tlsFingerprint: () => lanTlsFingerprint,
   });
   // Plan 18, stage 2: one account, all devices. This computer tells its AASC Cloud account where it can be tried
   // ("Show this computer to my account", on once signed in; AASC_SHOW_ON_ACCOUNT) and lets the account's computers
@@ -799,6 +819,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     sessionOfTerminal: (terminalId) => getTerminalSessionId(terminalId) ?? getSessionIdByTerminalId(terminalId),
     terminalOfSession: (sessionId) => getSession(sessionId)?.terminalId ?? null,
     foregroundProcess: getForegroundProcess,
+    enabledClis: () => config.enabledClis ?? [],
   });
   // What the Mac reads from the cloud for phones, through its own connection: skill-note
   // favourites for the autocomplete (AASC-20, M9) and the read-only cloud browse (AASC-51).

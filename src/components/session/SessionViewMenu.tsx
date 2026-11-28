@@ -27,6 +27,7 @@ import {
 import { STATUS_COLORS, STATUS_LEGEND } from '@/lib/sessionStatusStyle';
 import type { SessionSortMode } from '@/stores/uiStore';
 import type { Room } from '@/stores/roomStore';
+import { computerFilterOf, type ComputerFilter } from '@/lib/remoteStrip';
 import styles from '@/styles/modules/SessionViewMenu.module.css';
 
 const VIEW_LABELS: Record<SessionSortMode, string> = {
@@ -55,6 +56,10 @@ export interface SessionViewMenuProps {
   selectedRoomIds: ReadonlySet<string>;
   onToggleRoom: (roomId: string) => void;
   onClearRooms: () => void;
+  /** Other computers whose shared sessions the strip can list (Nov 29 2026); none hides the Computers section. */
+  computers?: readonly { id: string; name: string }[];
+  computerFilter?: ComputerFilter;
+  onComputerFilterChange?: (filter: ComputerFilter) => void;
   compact: boolean;
   onToggleCompact: () => void;
   navPosition: 'top' | 'left';
@@ -71,6 +76,9 @@ export default function SessionViewMenu({
   selectedRoomIds,
   onToggleRoom,
   onClearRooms,
+  computers = NO_COMPUTERS,
+  computerFilter = 'all',
+  onComputerFilterChange,
   compact,
   onToggleCompact,
   navPosition,
@@ -118,6 +126,21 @@ export default function SessionViewMenu({
         ],
       },
       {
+        id: 'computers',
+        title: 'Computers shown',
+        items: computers.length === 0 || !onComputerFilterChange ? [] : [
+          { id: 'computers-all', label: 'All computers', filter: 'all' as ComputerFilter },
+          { id: 'computers-local', label: 'This computer', filter: 'local' as ComputerFilter },
+          ...computers.map((c) => ({ id: `computer-${c.id}`, label: c.name, filter: computerFilterOf(c.id) })),
+        ].map(({ id, label, filter }) => ({
+          kind: 'radio' as const,
+          id,
+          label,
+          checked: computerFilter === filter,
+          onSelect: () => { if (computerFilter !== filter) onComputerFilterChange(filter); },
+        })),
+      },
+      {
         id: 'cards',
         title: 'Cards',
         items: [
@@ -143,11 +166,12 @@ export default function SessionViewMenu({
         ],
       },
     ];
-  }, [mode, onModeChange, rooms, filtering, selectedRoomIds, onToggleRoom, onClearRooms, compact, onToggleCompact, navPosition, onToggleNavPosition, maximized, onToggleMaximized]);
+  }, [mode, onModeChange, rooms, filtering, selectedRoomIds, onToggleRoom, onClearRooms, computers, computerFilter, onComputerFilterChange, compact, onToggleCompact, navPosition, onToggleNavPosition, maximized, onToggleMaximized]);
 
   const state = [
     VIEW_LABELS[mode],
     filtering && `${selectedRoomIds.size} room${selectedRoomIds.size === 1 ? '' : 's'} shown`,
+    computerFilterText(computerFilter, computers),
     maximized && 'list hidden',
   ].filter(Boolean).join(', ');
 
@@ -162,13 +186,23 @@ export default function SessionViewMenu({
       triggerLabel={`View: ${state}`}
       triggerText="View"
       triggerIcon={inRail ? undefined : <ViewIcon />}
-      triggerDescription="Grouping, rooms shown, card size and where the session list sits"
-      active={mode !== 'room' || filtering || maximized}
+      triggerDescription="Grouping, rooms and computers shown, card size and where the session list sits"
+      active={mode !== 'room' || filtering || computerFilter !== 'all' || maximized}
       sections={sections}
       footer={<StatusLegend />}
       className={className}
     />
   );
+}
+
+const NO_COMPUTERS: readonly { id: string; name: string }[] = [];
+
+/** The trigger's words for the Computer filter; nothing for All. */
+function computerFilterText(filter: ComputerFilter, computers: readonly { id: string; name: string }[]): string | false {
+  if (filter === 'all') return false;
+  if (filter === 'local') return 'this computer only';
+  const name = computers.find((c) => computerFilterOf(c.id) === filter)?.name;
+  return name ? `${name} only` : false;
 }
 
 function StatusLegend() {

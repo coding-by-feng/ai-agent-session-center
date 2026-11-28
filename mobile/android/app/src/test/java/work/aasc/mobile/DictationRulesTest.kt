@@ -44,6 +44,11 @@ class DictationRulesTest {
         assertFalse("a Mac this phone is not paired with", DictationRules.accepts(true, "http://192.168.1.21:3333", "http://192.168.1.21:3333/", paired))
         assertFalse("the WebView has moved on", DictationRules.accepts(true, mac, "https://localhost/?reauth=1", paired))
         assertFalse(DictationRules.accepts(true, null, "$mac/", paired))
+        // A Mac's pinned https origin works exactly like its http one, and only when it is the paired origin.
+        val tls = "https://192.168.1.20:3333"
+        assertTrue(DictationRules.accepts(true, tls, "$tls/?m=/sessions/s1", { it == tls }))
+        assertFalse("https isn't the paired http origin", DictationRules.accepts(true, tls, "$tls/", paired))
+        assertFalse("the page is on the other scheme", DictationRules.accepts(true, tls, "$mac/", { it == tls }))
         assertFalse(DictationRules.accepts(true, mac, null, paired))
     }
 

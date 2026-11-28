@@ -102,16 +102,20 @@ export function renderConfirm(s: ConfirmScreen, ctx: ScreenContext): HTMLElement
 
   const paths = h('ul', { class: 'paths', attrs: { 'aria-label': `How this ${ctx.device} reaches the Mac` } },
     link.tailnet ? pathRow('tailnet', link.tailnet, link.port) : null,
-    link.lan && s.allowLan ? pathRow('lan', link.lan, link.port) : null);
+    link.lan && s.allowLan ? pathRow('lan', link.lan, link.port, undefined, !!link.tlsFingerprint) : null);
 
   const lanToggle = link.lan
     ? toggle({
         id: 'allow-lan',
         label: lanOnly ? 'Use the home network' : 'Also use the home network',
         checked: s.allowLan,
-        hint: lanOnly
-          ? `This Mac has no Tailscale address, so pairing needs ${link.lan}. It is unencrypted: use it only on a network you trust.`
-          : `${link.lan} is faster at home but unencrypted: others on the same network could read it. You can change this later.`,
+        hint: link.tlsFingerprint
+          ? (lanOnly
+            ? `This Mac has no Tailscale address, so pairing uses ${link.lan}, encrypted with this Mac’s own certificate.`
+            : `${link.lan} is faster at home, and encrypted with this Mac’s own certificate. You can change this later.`)
+          : lanOnly
+            ? `This Mac has no Tailscale address, so pairing needs ${link.lan}. It is unencrypted: use it only on a network you trust.`
+            : `${link.lan} is faster at home but unencrypted: others on the same network could read it. You can change this later.`,
         onChange: (allowLan) => a.update({ allowLan }),
       })
     : null;

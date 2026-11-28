@@ -24,6 +24,8 @@ export interface PairingTargetDeps {
   probe: { status(): Promise<TailscaleStatus> };
   /** A public address for the link's `pub=` (publicAddress.ts), or null. Read on every call. */
   publicAddress?: () => string | null;
+  /** This Mac's home-network TLS pin (lanTls.ts), or null when it serves no TLS. */
+  tlsFingerprint?: () => string | null;
 }
 
 /** Named only when set, so a target without one keeps its old shape. */
@@ -38,5 +40,6 @@ export function createPairingTarget(deps: PairingTargetDeps): () => Promise<Pair
     lan: deps.lan(),
     tailnet: (await deps.probe.status()).address,
     ...publicPart(deps.publicAddress?.() ?? null),
+    ...(deps.tlsFingerprint?.() ? { tlsFingerprint: deps.tlsFingerprint() } : {}),
   });
 }

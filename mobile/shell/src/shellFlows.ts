@@ -12,12 +12,12 @@ import { rediscover } from './lanRescan.js';
 import {
   fetchMacPaths, openSession, pairWithMac, PATHS_BUDGET_MS, unpairSelf, type MacCredentials, type MacPaths, type SessionResult,
 } from './pairingClient.js';
-import { isTailnetAddress, type PairingLink } from './pairingLink.js';
+import { isFingerprint, isTailnetAddress, type PairingLink } from './pairingLink.js';
 import { removePushTarget } from './pushRegistration.js';
 import { returnUrl } from './reauth.js';
 import type { ShellDeps } from './native.js';
 import {
-  allowedOrigins, clearBackendRelink, forgetBackendRelink, forgetCredentials, LAST_MAC_KEY, loadUnknownTwins, needsBackendRelink, readBackendCredential,
+  allowedOrigins, allowedPins, clearBackendRelink, forgetBackendRelink, forgetCredentials, LAST_MAC_KEY, loadUnknownTwins, needsBackendRelink, readBackendCredential,
   readMacCredentials, saveMacs, saveUnknownTwins, withMac, withoutMac, writeMacCredentials, type SavedMac,
 } from './savedMacs.js';
 
@@ -96,6 +96,7 @@ export async function pairNewMac(
     id: deps.newId(), name: link.name, port: link.port, lan: link.lan, tailnet: link.tailnet,
     lanAllowed: opts.allowLan && link.lan !== null, backendDeviceId: null,
     status: 'pending', confirmCode: null, phoneName: opts.phoneName, lastPath: null,
+    ...(link.tlsFingerprint ? { tlsFingerprint: link.tlsFingerprint } : {}),
   };
   const reached = await reach(deps, draft, onTry);
   if (!reached) {
@@ -214,6 +215,16 @@ export function adoptTailnet(mac: SavedMac, paths: MacPaths | null): string | nu
 }
 
 /**
+ * The home-network TLS pin to save for `mac` out of a proved /paths answer (Nov 28 2026), or null to keep the row's.
+ * A Mac that names none keeps an older pin: it may have TLS switched off for now (AASC_LAN_TLS=0), and a phone
+ * holding the pin then fails over to Tailscale instead of falling back to plain HTTP. A new certificate replaces it.
+ */
+export function adoptPin(mac: SavedMac, paths: MacPaths | null): string | null {
+  const fp = paths?.tlsFingerprint ?? null;
+  return isFingerprint(fp) && fp !== mac.tlsFingerprint ? fp : null;
+}
+
+/**
  * Sign in on the first path that answers (or where the search found the
  * Mac, reachOrRescan), put the session in the WebView's
  * cookie and say where to go: `back` on that Mac (a path, from reauth), only
@@ -296,9 +307,11 @@ export async function signInAndOpen(
   // Signed in over the saved Tailscale address: it works, so it stays. (Another one named now would also take the
   // origin of the page about to open out of the WebView's allowed origins.)
   const learned = reached.kind === 'tailnet' ? null : adoptTailnet(mac, paths);
+  const pin = adoptPin(mac, paths);
   const { unconfirmed: _first, ...signedIn } = mac; // its first session: an ordinary row from now on
   const opened: SavedMac = {
     ...signedIn, status: 'active', confirmCode: null, lastPath: reached.kind, tailnet: learned ?? mac.tailnet,
+    ...(pin ? { tlsFingerprint: pin } : {}),
     backendDeviceId: (backend.kind === 'linked' ? backend.macDeviceId : null) ?? mac.backendDeviceId ?? null,
   };
   const next = withMac(kept, opened);
@@ -308,7 +321,9 @@ export async function signInAndOpen(
     if (mac.lan !== saved.lan && saved.lan) await deps.cookies.clear(`http://${saved.lan}:${saved.port}`).catch(() => undefined);
     if (opened.tailnet !== saved.tailnet && saved.tailnet) await deps.cookies.clear(`http://${saved.tailnet}:${saved.port}`).catch(() => undefined);
     await deps.cookies.set(reached.origin, session.token, SESSION_COOKIE_MAX_AGE);
-    await deps.navigator.allowOrigins(allowedOrigins(next));
+    // The page about to open is on `reached.origin`. A pin learned just now moves the saved home path to https, so
+    // the http origin this sign-in used stays allowed until the next one (iOS would hand it to Safari otherwise).
+    await deps.navigator.allowOrigins([...new Set([...allowedOrigins(next), reached.origin])], allowedPins(next));
   } catch {
     return { kind: 'error', mac, message: 'The app couldn’t prepare the connection. Try again.', macs: released.length ? [...kept] : undefined };
   }
@@ -372,7 +387,7 @@ export async function forgetMac(deps: ShellDeps, macs: readonly SavedMac[], mac:
   await Promise.allSettled(candidates({ ...mac, lanAllowed: true }).map((c) => deps.cookies.clear(c.origin)));
   const next = withoutMac(macs, mac.id);
   await saveMacs(deps.store, next);
-  await deps.navigator.allowOrigins(allowedOrigins(next)).catch(() => undefined);
+  await deps.navigator.allowOrigins(allowedOrigins(next), allowedPins(next)).catch(() => undefined);
   return next;
 }
 

@@ -31,7 +31,11 @@ class CallLayerRulesTest {
     fun onlyAPairedMacShapedPageOpens() {
         assertEquals("http://192.168.1.20:3333", CallLayerRules.pageOrigin("http://192.168.1.20:3333/?session=a"))
         assertEquals("http://100.101.102.103:3333", CallLayerRules.pageOrigin("http://100.101.102.103:3333/more"))
-        assertNull(CallLayerRules.pageOrigin("https://192.168.1.20:3333/"))
+        assertEquals("https://192.168.1.20:3333", CallLayerRules.pageOrigin("https://192.168.1.20:3333/?session=a"))
+        assertNull(CallLayerRules.pageOrigin("https://user@192.168.1.20:3333/"))
+        assertNull(CallLayerRules.pageOrigin("https://8.8.8.8:3333/"))
+        assertNull(CallLayerRules.pageOrigin("https://mac.aasc.work/"))
+        assertNull(CallLayerRules.pageOrigin("ftp://192.168.1.20:3333/"))
         assertNull(CallLayerRules.pageOrigin("http://example.com:3333/"))
         assertNull(CallLayerRules.pageOrigin("http://8.8.8.8:3333/"))
         assertNull(CallLayerRules.pageOrigin("http://user@192.168.1.20:3333/"))

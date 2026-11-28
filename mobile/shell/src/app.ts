@@ -20,7 +20,7 @@ import { parseReauthRequest } from './reauth.js';
 import { parseCallRequest } from './voiceCall.js';
 import { browserRtcEnv } from './voiceRtc.js';
 import { createCallWiring, openCallLine } from './callWiring.js';
-import { allowedOrigins, LAST_MAC_KEY, loadMacs, saveMacs, withMac, type SavedMac } from './savedMacs.js';
+import { allowedOrigins, allowedPins, LAST_MAC_KEY, loadMacs, saveMacs, withMac, type SavedMac } from './savedMacs.js';
 import { pairNewMac, probeWith, SESSION_COOKIE_MAX_AGE, signInAndOpen, unpairMac, type OpenOutcome } from './shellFlows.js';
 import { reachOne, reachTargets, type Reach } from './macReach.js';
 import { cleanLabel } from './text.js';
@@ -392,7 +392,7 @@ export function createShellApp(
     await serial(async () => {
       macs = withMac(macs, next);
       await saveMacs(d.store, macs);
-      await d.navigator.allowOrigins(allowedOrigins(macs));
+      await d.navigator.allowOrigins(allowedOrigins(macs), allowedPins(macs));
     });
     return next;
   }

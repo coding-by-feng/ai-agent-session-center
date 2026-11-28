@@ -14,6 +14,7 @@ import { App } from '@capacitor/app';
 import { Haptics, NotificationType } from '@capacitor/haptics';
 import { Preferences } from '@capacitor/preferences';
 import { PushNotifications } from '@capacitor/push-notifications';
+import { pinFor } from '../connectionPlan.js';
 import { detectFormFactor, readFormFactorProbe } from '../formFactor.js';
 import type { Haptic } from '../haptics.js';
 import type { BrowseResult } from '../lanRescan.js';
@@ -31,7 +32,12 @@ interface DeviceVaultPlugin {
 interface ShellBridgePlugin {
   setSessionCookie(options: { origin: string; token: string; maxAgeSeconds: number }): Promise<void>;
   clearSessionCookie(options: { origin: string }): Promise<void>;
-  allowOrigins(options: { origins: string[] }): Promise<void>;
+  allowOrigins(options: { origins: string[]; pins?: Record<string, string> }): Promise<void>;
+  /** A request to a pinned https Mac origin (Nov 28 2026): native HTTP that accepts only that certificate. ms timeouts. */
+  request(options: {
+    method: string; url: string; headers: Record<string, string>; data?: unknown; bytes?: string; pin: string;
+    connectTimeout?: number; readTimeout?: number;
+  }): Promise<{ status: number; data: unknown }>;
   scanQr(): Promise<{ value: string | null }>;
   pushConfigured(): Promise<{ configured: boolean }>;
   takeShare(): Promise<{ share?: RawShare }>;
@@ -88,6 +94,22 @@ const authSession: AuthSession = {
 const TIMEOUTS = { connectTimeout: 15_000, readTimeout: 15_000 } as const;
 
 async function send(options: HttpOptions): Promise<HttpResponse> {
+  // A Mac's pinned home network (https://<lan>, connectionPlan.ts): CapacitorHttp can't pin a certificate (its
+  // session takes the system's trust, which a self-signed one fails), so the app's own native request goes there.
+  const pin = pinFor(options.url);
+  if (pin) {
+    const file = options.dataType === 'file';
+    const res = await ShellBridge.request({
+      method: options.method ?? 'GET',
+      url: options.url,
+      headers: options.headers ?? {},
+      ...(options.data === undefined ? {} : file ? { bytes: options.data as string } : { data: options.data }),
+      pin,
+      connectTimeout: options.connectTimeout ?? TIMEOUTS.connectTimeout,
+      readTimeout: options.readTimeout ?? TIMEOUTS.readTimeout,
+    });
+    return { status: res.status, data: res.data };
+  }
   const res = await CapacitorHttp.request({ ...TIMEOUTS, ...options, disableRedirects: true });
   return { status: res.status, data: res.data };
 }
@@ -170,7 +192,7 @@ export function capacitorDeps(): ShellDeps {
       scan: async () => (await ShellBridge.scanQr()).value ?? null,
     },
     navigator: {
-      allowOrigins: (origins) => ShellBridge.allowOrigins({ origins: [...origins] }),
+      allowOrigins: (origins, pins) => ShellBridge.allowOrigins({ origins: [...origins], ...(pins ? { pins: { ...pins } } : {}) }),
       go: (url) => window.location.assign(url),
       search: () => window.location.search,
       launchUrl: async () => (await App.getLaunchUrl())?.url ?? null,

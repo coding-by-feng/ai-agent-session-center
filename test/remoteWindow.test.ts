@@ -5,7 +5,7 @@ vi.mock('electron', () => ({ BrowserWindow: class {}, session: {}, shell: {} }))
 
 const {
   remoteWindowWebPreferences, remotePartition, classifyRemoteUrl, remotePermissionAllowed,
-  mayOpenRemoteWindow, mayOpenExternal, MAX_REMOTE_WINDOWS, EXTERNAL_OPEN_GAP_MS, isLocalAppSenderUrl, isPasteShortcut, attachPasteShortcut,
+  mayOpenRemoteWindow, mayOpenExternal, remoteStartUrl, MAX_REMOTE_WINDOWS, EXTERNAL_OPEN_GAP_MS, isLocalAppSenderUrl, isPasteShortcut, attachPasteShortcut,
 } = await import('../electron/remote/remoteWindow.js');
 
 const ID = '1b4e28ba-2fa1-41d2-883f-0016d3cca427';
@@ -179,5 +179,16 @@ describe('isPasteShortcut (a remote window turns ⌘V into a native paste)', () 
     expect(fire(key({ ...paste, type: 'keyUp' }))).not.toHaveBeenCalled();
     expect(fire(key({ ...paste, key: 'c' }))).not.toHaveBeenCalled();
     expect(wc.paste).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('remoteStartUrl', () => {
+  it('opens the dashboard, or the dashboard at one session (its deep link, src/lib/deepLink.ts)', () => {
+    expect(remoteStartUrl(ORIGIN)).toBe(`${ORIGIN}/`);
+    expect(remoteStartUrl(ORIGIN, 'sess_1-a')).toBe(`${ORIGIN}/?session=sess_1-a`);
+  });
+
+  it.each(['../x', 's?x=1', 's#x', '', 'x'.repeat(65)])('never puts %j in the address', (id) => {
+    expect(remoteStartUrl(ORIGIN, id)).toBe(`${ORIGIN}/`);
   });
 });

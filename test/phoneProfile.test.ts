@@ -339,6 +339,60 @@ describe('answering a waiting request from a phone (AASC-43)', () => {
 
 // ── Launch and file rules ────────────────────────────────────────────────────────────────────────────────
 
+// The launch rule reads the Mac's enabled agents on every request: enabling OpenCode in Settings → Hooks
+// opens it to phones at once, and disabling it closes it again.
+describe('a phone launch follows the enabled agents', () => {
+  let enabled: string[] = ['claude'];
+  let tiny: Server;
+  let tinyBase = '';
+
+  beforeAll(async () => {
+    const auth = await import('../server/authManager.js');
+    const app = express();
+    app.use(express.json());
+    app.use('/api', createPhoneProfile({
+      phoneOf: (req) => auth.getTokenDeviceId(auth.extractToken(req)),
+      sharedProjectPaths: () => [],
+      knownProjectPaths: () => [project],
+      isOpsTerminal: () => false,
+      isSharedSession: () => false,
+      sessionOfTerminal: () => null,
+      terminalOfSession: () => null,
+      foregroundProcess: () => null,
+      enabledClis: () => enabled,
+      home,
+    }), (_req, res) => { res.status(202).json({ reached: true }); });
+    tiny = createServer(app);
+    await new Promise<void>((r) => tiny.listen(0, '127.0.0.1', r));
+    const addr = tiny.address();
+    if (addr && typeof addr === 'object') tinyBase = `http://127.0.0.1:${addr.port}`;
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((r) => tiny.close(() => r()));
+  });
+
+  async function launch(command: string) {
+    const auth = await import('../server/authManager.js');
+    const res = await fetch(`${tinyBase}/api/terminals`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '192.168.1.81', Authorization: `Bearer ${auth.createToken('dev-phone-agents')}` },
+      body: JSON.stringify({ workingDir: project, command }),
+    });
+    return { status: res.status, json: await res.json().catch(() => ({})) as Record<string, unknown> };
+  }
+
+  it('refuses OpenCode until it is enabled, then lets it through', async () => {
+    enabled = ['claude'];
+    const refused = await launch('opencode');
+    expect(refused.status).toBe(403);
+    expect(refused.json.error).toMatch(/only claude or codex/);
+    enabled = ['claude', 'opencode'];
+    expect((await launch('opencode')).status).toBe(202);
+    expect((await launch('agy')).status).toBe(403);
+  });
+});
+
 describe('phoneLaunchRefusal', () => {
   const allowed = (): string[] => [project, home];
 
@@ -361,6 +415,20 @@ describe('phoneLaunchRefusal', () => {
   it('refuses any other command, flags included', () => {
     expect(phoneLaunchRefusal({ workingDir: project, command: 'bash' }, allowed(), home)).toMatch(/only claude or codex/);
     expect(phoneLaunchRefusal({ workingDir: project, command: 'claude --dangerously-skip-permissions' }, allowed(), home)).toMatch(/only claude or codex/);
+  });
+
+  // Nov 29 2026: OpenCode and the Antigravity CLI from a phone, once enabled in Settings → Hooks.
+  it('starts opencode or agy only when that agent is enabled on the Mac', () => {
+    expect(phoneLaunchRefusal({ workingDir: project, command: 'opencode' }, allowed(), home)).toMatch(/only claude or codex/);
+    expect(phoneLaunchRefusal({ workingDir: project, command: 'agy' }, allowed(), home, ['claude', 'opencode'])).toMatch(/only claude, codex or opencode/);
+    expect(phoneLaunchRefusal({ workingDir: project, command: 'opencode' }, allowed(), home, ['claude', 'opencode'])).toBeNull();
+    expect(phoneLaunchRefusal({ workingDir: project, command: 'agy' }, allowed(), home, ['antigravity'])).toBeNull();
+  });
+
+  it('never takes the agent kind or flags as the command', () => {
+    const all = ['claude', 'codex', 'opencode', 'antigravity'];
+    expect(phoneLaunchRefusal({ workingDir: project, command: 'antigravity' }, allowed(), home, all)).toMatch(/only claude, codex, opencode or agy/);
+    expect(phoneLaunchRefusal({ workingDir: project, command: 'opencode --port 1' }, allowed(), home, all)).toMatch(/only/);
   });
 
   it('refuses folders outside the home folder or in agent config, even when listed', () => {
@@ -949,7 +1017,7 @@ class FakeSocket extends EventEmitter {
 
 describe('isAgentProcessName', () => {
   it('knows the agents and treats shells and unknowns as not running', () => {
-    expect(['claude', 'codex', 'node', 'Claude'].every(isAgentProcessName)).toBe(true);
+    expect(['claude', 'codex', 'node', 'Claude', 'opencode', 'agy'].every(isAgentProcessName)).toBe(true);
     expect(['zsh', 'bash', 'sh', 'vim', 'ssh', 'tmux', '', null, undefined].some(isAgentProcessName)).toBe(false);
   });
 

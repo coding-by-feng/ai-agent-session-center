@@ -55,6 +55,8 @@ export function createHarness(opts: HarnessOptions = {}) {
   const cleared: string[] = [];
   const navigations: string[] = [];
   const allowed: string[][] = [];
+  /** The pins sent with each allowOrigins call (Nov 28 2026). */
+  const pinned: Array<Record<string, string>> = [];
   let linkListener: ((url: string) => void) | null = null;
   const extras = {
     channels: [] as string[],
@@ -157,8 +159,9 @@ export function createHarness(opts: HarnessOptions = {}) {
     },
     scanner: { available: Boolean(opts.scan), scan: opts.scan ?? (async () => null) },
     navigator: {
-      allowOrigins: async (origins) => {
+      allowOrigins: async (origins, pins) => {
         allowed.push([...origins]);
+        pinned.push({ ...(pins ?? {}) });
       },
       go: (url) => {
         navigations.push(url);
@@ -201,7 +204,7 @@ export function createHarness(opts: HarnessOptions = {}) {
   document.body.append(root);
   const app: ShellApp = createShellApp(root, deps, opts.timing ?? { pollMs: 5, pollMaxMs: 60_000 });
 
-  return { app, root, mac, deps, vault, store, faults, cookies, cleared, navigations, allowed, extras, openLink: (url: string) => linkListener?.(url) };
+  return { app, root, mac, deps, vault, store, faults, cookies, cleared, navigations, allowed, pinned, extras, openLink: (url: string) => linkListener?.(url) };
 }
 
 export type Harness = ReturnType<typeof createHarness>;

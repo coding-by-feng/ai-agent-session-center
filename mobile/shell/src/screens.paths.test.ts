@@ -4,8 +4,8 @@
 // before Tailscale was set up then reaches the Mac from anywhere, with no pairing again.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HttpRequest, HttpRequester } from './http';
-import type { HttpResponse } from './pairingClient';
-import { loadMacs, type SavedMac } from './savedMacs';
+import { deviceProof, type HttpResponse } from './pairingClient';
+import { loadMacs, readMacCredentials, type SavedMac } from './savedMacs';
 import { adoptTailnet, LINK_BUDGET_MS, PATHS_BUDGET_MS, signInAndOpen, type OpenOutcome } from './shellFlows';
 import { createHarness, KASON_MBP, LAN, seedMac, STUDIO, until, type Harness, type HarnessOptions } from './testing/shellHarness';
 
@@ -185,6 +185,44 @@ describe('learning the Mac’s Tailscale address at sign-in', () => {
 
 // A failed question never costs the sign-in anything, and is not asked again: each one without a valid session
 // costs a login strike on the Mac.
+describe('learning the Mac’s home-network TLS pin at sign-in (Nov 28 2026)', () => {
+  const FP = 'c3'.repeat(32);
+
+  /** The fake Mac's real /paths answer, plus the pin with a proof made with this phone's key (or `forge`d). */
+  function withPin(t: Harness, mac: SavedMac, forge = false): HttpRequester {
+    return {
+      async request(req: HttpRequest) {
+        const res = await t.mac.requester.request(req);
+        if (!req.url.endsWith('/api/mobile/paths') || res.status !== 200) return res;
+        const { nonce } = req.body as { nonce: string };
+        const creds = await readMacCredentials(t.deps.vault, mac.id);
+        const tlsProof = await deviceProof(forge ? 'not-the-key-0000000000' : creds!.deviceToken, `aasc-tls:${nonce}:${FP}`);
+        const data = (res.data as { data: Record<string, unknown> }).data;
+        return { ...res, data: { success: true, data: { ...data, tlsFingerprint: FP, tlsProof } } };
+      },
+    };
+  }
+
+  it('saves a proved pin, and keeps the http page it is about to open allowed for this sign-in', async () => {
+    const t = createHarness({ mac: { reachable: [LAN] } });
+    await seedMac(t, HOME_ONLY);
+    const out = navigated(await signInAndOpen({ ...t.deps, requester: withPin(t, HOME_ONLY) }, [HOME_ONLY], HOME_ONLY, '/'));
+    expect(out.url).toBe(`${LAN}/`);
+    expect((await loadMacs(t.deps.store))[0].tlsFingerprint).toBe(FP);
+    const https = LAN.replace('http://', 'https://');
+    expect(t.allowed.at(-1)).toEqual(expect.arrayContaining([LAN, https]));
+    expect(t.pinned.at(-1)).toEqual({ [https]: FP });
+  });
+
+  it('saves no pin whose proof was not made with this phone’s key', async () => {
+    const t = createHarness({ mac: { reachable: [LAN] } });
+    await seedMac(t, HOME_ONLY);
+    navigated(await signInAndOpen({ ...t.deps, requester: withPin(t, HOME_ONLY, true) }, [HOME_ONLY], HOME_ONLY, '/'));
+    expect((await loadMacs(t.deps.store))[0].tlsFingerprint).toBeUndefined();
+    expect(t.pinned.at(-1)).toEqual({});
+  });
+});
+
 describe('a /paths that goes wrong', () => {
   it.each([
     ['a refusal', () => Promise.resolve({ status: 401, data: { error: 'Sign in first', code: 'NOT_SIGNED_IN' } })],

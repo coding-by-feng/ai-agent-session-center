@@ -1,6 +1,8 @@
 // ShellBridgePlugin.kt — the shell's other native needs:
 //   setSessionCookie / clearSessionCookie  the Mac's session cookie, HttpOnly, so the page can't read it (AASC-17)
-//   allowOrigins                           which paired-Mac http origins the WebView may load (AASC-17)
+//   allowOrigins                           which paired-Mac origins the WebView may load (AASC-17), and the
+//                                          certificate pin of each https one (PinRules.kt, Nov 28 2026)
+//   request                                one HTTPS request to a Mac's self-signed listener, trusted by its pin only
 //   scanQr                                 Google's code scanner (Play services): no camera
 //                                          permission, the app only receives the decoded text (AASC-17)
 //   pushConfigured                         is the Firebase config built in? Push stays off until it is (AASC-19)
@@ -37,7 +39,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 
 @CapacitorPlugin(name = "ShellBridge")
 class ShellBridgePlugin : Plugin() {
-    /** The http origins of the paired Macs' paths, as the shell last listed them. */
+    /** The origins (http, or pinned https) of the paired Macs' paths, as the shell last listed them. */
     @Volatile
     private var allowed: Set<String> = emptySet()
 
@@ -53,7 +55,9 @@ class ShellBridgePlugin : Plugin() {
             call.reject("Bad session cookie", "BAD_COOKIE")
             return@fromShellOnly
         }
-        // Same attributes as the Mac's own Set-Cookie (mobileRouter.ts), no Secure: plain http.
+        // Same attributes as the Mac's own Set-Cookie (mobileRouter.ts), no Secure: cookies are per host, not per
+        // scheme or port, so the one cookie serves the Mac's http and pinned https origins alike (a Secure one set
+        // over https couldn't be replaced from http, where an older Mac or the Tailscale path signs in).
         writeCookie(call, origin, "auth_token=$token; Path=/; Max-Age=$maxAge; HttpOnly; SameSite=Strict")
     }
 
@@ -77,14 +81,71 @@ class ShellBridgePlugin : Plugin() {
 
     @PluginMethod
     fun allowOrigins(call: PluginCall) = fromShellOnly(call) {
-        val raw = call.getArray("origins")?.toList<Any>() ?: emptyList()
-        val origins = raw.map { ShellRules.macOrigin(it as? String) }
-        if (origins.any { it == null }) {
+        val raw = call.getArray("origins")?.toList<Any?>() ?: emptyList()
+        val pinsObject = call.data.opt("pins")
+        val pins = when (pinsObject) {
+            null, org.json.JSONObject.NULL -> null
+            is org.json.JSONObject -> pinsObject.keys().asSequence().associateWith { pinsObject.opt(it) }
+            else -> {
+                call.reject("Bad origin", "BAD_ORIGIN")
+                return@fromShellOnly
+            }
+        }
+        val list = PinRules.allowList(raw, pins)
+        if (list == null) {
             call.reject("Bad origin", "BAD_ORIGIN")
             return@fromShellOnly
         }
-        allowed = origins.filterNotNull().toSet()
+        // Pins first: a page the new list allows must find its pin when its TLS error arrives.
+        val old = PinStore.replace(list.pins)
+        allowed = list.origins
+        // A pin that went away or changed: the WebViews forget every certificate error they passed over, so a
+        // remembered "proceed" can't outlive the pin it was decided by.
+        if (PinRules.pinsDropped(old, list.pins)) bridge.webView?.clearSslPreferences()
         call.resolve()
+    }
+
+    /**
+     * One HTTPS request to a paired Mac's self-signed listener (PinRules.kt): trusted only when the leaf certificate
+     * hashes to `pin`; the body is `data` (JSON or a string) or `bytes` (base64, sent raw); no redirect is followed (the 3xx comes back). → { status, data }; data is the parsed JSON for a
+     * JSON response. IO and TLS failures (a pin mismatch too) reject UNREACHABLE.
+     */
+    @PluginMethod
+    fun request(call: PluginCall) = fromShellOnly(call) {
+        val method = call.getString("method")
+        val url = PinRules.requestUrl(call.getString("url"))
+        val pin = call.getString("pin")
+        val headersObject = call.getObject("headers")
+        val headers = PinRules.headers(headersObject?.keys()?.asSequence()?.associateWith { headersObject.opt(it) })
+        if (!PinRules.isMethod(method) || url == null || !ShellRules.isFingerprint(pin) || headers == null) {
+            call.reject("Bad request", "BAD_REQUEST")
+            return@fromShellOnly
+        }
+        // `data` (JSON or a string) or `bytes` (base64, sent as the raw body: a voice call's file attachment), not both.
+        val body = PinRules.requestBody(call.data.opt("data"), call.data.opt("bytes"))
+        if (body == null) {
+            call.reject("Bad request", "BAD_REQUEST")
+            return@fromShellOnly
+        }
+        val connectMs = PinRules.timeoutMs(call.getInt("connectTimeout"))
+        val readMs = PinRules.timeoutMs(call.getInt("readTimeout"))
+        Thread {
+            // No message carries a header, a body, a token or the URL.
+            try {
+                val res = PinnedHttp.send(url.toURL(), method!!, headers, body.bytes, pin!!, connectMs, readMs)
+                call.resolve(JSObject().put("status", res.status).put("data", PinRules.responseData(res.contentType, res.body)))
+            } catch (e: PinnedHttp.TooLarge) {
+                call.reject("The Mac's answer was too large.", "TOO_LARGE")
+            } catch (e: java.io.IOException) {
+                call.reject("The Mac didn't answer.", "UNREACHABLE")
+            } catch (e: java.security.GeneralSecurityException) {
+                call.reject("The Mac didn't answer.", "UNREACHABLE")
+            } catch (e: IllegalArgumentException) {
+                call.reject("Bad request", "BAD_REQUEST")
+            } catch (e: Exception) {
+                call.reject("The phone couldn't do that.", "FAILED")
+            }
+        }.start()
     }
 
     @PluginMethod
@@ -180,11 +241,12 @@ class ShellBridgePlugin : Plugin() {
 
     /**
      * Capacitor asks every plugin before it decides where a navigation goes. A paired Mac's
-     * http origin stays in the WebView (false); anything else gets Capacitor's default: the
-     * app's own origin and *.aasc.work stay, everything else opens in the system browser.
+     * origin (http, or its pinned https one) stays in the WebView (false); anything else gets
+     * Capacitor's default: the app's own origin and *.aasc.work stay, everything else opens in
+     * the system browser.
      */
     override fun shouldOverrideLoad(url: Uri): Boolean? {
-        if (url.scheme != "http") return null
+        if (url.scheme != "http" && url.scheme != "https") return null
         return if (ShellRules.originOf(url.toString()) in allowed) false else null
     }
 }

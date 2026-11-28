@@ -2,6 +2,7 @@
 // computer's settings (home network, unpair) (AASC-17).
 import type { DeviceNoun } from '../formFactor.js';
 import type { Reach } from '../macReach.js';
+import { isFingerprint } from '../pairingLink.js';
 import type { SavedMac } from '../savedMacs.js';
 import { renderAccountSection } from './accountScreens.js';
 import { h, icon } from './dom.js';
@@ -104,14 +105,16 @@ export function renderSettings(s: SettingsScreen, mac: SavedMac, ctx: ScreenCont
 
   const paths = h('ul', { class: 'paths', attrs: { 'aria-label': 'Addresses' } },
     mac.tailnet ? pathRow('tailnet', mac.tailnet, mac.port) : null,
-    mac.lan ? pathRow('lan', mac.lan, mac.port, mac.lanAllowed ? 'tried first' : 'not used') : null);
+    mac.lan ? pathRow('lan', mac.lan, mac.port, mac.lanAllowed ? 'tried first' : 'not used', isFingerprint(mac.tlsFingerprint)) : null);
 
   const lan = mac.lan
     ? toggle({
         id: 'settings-lan',
         label: 'Use the home network',
         checked: mac.lanAllowed,
-        hint: 'Faster at home, but unencrypted: others on the same network could read it. Tailscale stays encrypted.',
+        hint: isFingerprint(mac.tlsFingerprint)
+          ? 'Faster at home, and encrypted: the app accepts only this Mac’s own certificate.'
+          : 'Faster at home, but unencrypted: others on the same network could read it. Tailscale stays encrypted.',
         onChange: (allowed) => a.setLanAllowed(mac.id, allowed),
       })
     : para('This Mac has no home-network address, so only Tailscale is used.', 'hint');

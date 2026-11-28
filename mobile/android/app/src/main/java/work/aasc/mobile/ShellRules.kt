@@ -71,15 +71,23 @@ internal object ShellRules {
     }
 
     /**
-     * A paired Mac's origin as the shell sends it: http://<private or tailnet IPv4>:<port>,
-     * nothing else (no path, query, fragment or user info). Returns it normalised, or null.
+     * A paired Mac's origin as the shell sends it: http:// or https://<private or tailnet IPv4>:<port>,
+     * nothing else (no path, query, fragment or user info). Returns it normalised, or null. An https origin is the
+     * Mac's self-signed TLS listener on the same port, trusted only by its certificate pin (PinRules.kt).
      */
     fun macOrigin(raw: String?): String? {
         val u = uri(raw) ?: return null
-        if (u.scheme != "http" || u.rawUserInfo != null || u.rawQuery != null || u.rawFragment != null) return null
+        val scheme = u.scheme
+        if (scheme != "http" && scheme != "https") return null
+        if (u.rawUserInfo != null || u.rawQuery != null || u.rawFragment != null) return null
         if (!(u.rawPath.isNullOrEmpty() || u.rawPath == "/")) return null
         val host = u.host ?: return null
         if (u.port !in 1..65535 || !isPairableHost(host)) return null
-        return "http://$host:${u.port}"
+        return "$scheme://$host:${u.port}"
     }
+
+    private val FINGERPRINT = Regex("^[0-9a-f]{64}$")
+
+    /** A certificate pin: SHA-256 over the leaf certificate's DER bytes, 64 lowercase hex characters. */
+    fun isFingerprint(s: String?): Boolean = s != null && FINGERPRINT.matches(s)
 }

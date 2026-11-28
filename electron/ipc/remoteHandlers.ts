@@ -20,9 +20,9 @@ import {
 } from '../remote/accountDirectory.js'
 import { readRemotePairingLink } from '../remote/pairingLinkRules.js'
 import {
-  addressPlan, fetchPaths, machineProved, pair, remoteSessionState, sharedCounts, signIn, unpair, unreachableMessage,
+  addressPlan, fetchPaths, machineProved, pair, remoteSessionState, sharedSnapshot, signIn, unpair, unreachableMessage,
   type FetchLike, type ProofRule, type ProvedSignInResult, type RemoteClientDeps, type RemoteCredentials, type RemoteTarget,
-  type SharedCounts, type Via,
+  type SharedSnapshot, type Via,
 } from '../remote/remoteClient.js'
 import { createRemoteStore, BACKEND_DEVICE_ID, NO_KEYCHAIN, REMOTE_ID, type RemoteStore } from '../remote/remoteStore.js'
 import {
@@ -184,12 +184,15 @@ async function add(link: unknown): Promise<RemoteResult<RemoteComputer>> {
   }, paired.deviceToken)
 }
 
-/** No list of shared sessions was read: neither count is known. */
-const NO_COUNTS = { sharedSessions: null, needsYou: null } as const
+/** No list of shared sessions was read: neither count, nor any session, is known. */
+const NO_COUNTS = { sharedSessions: null, needsYou: null, sessions: null } as const
 
-/** The two counts of a check answer: how many sessions the remote shares, and how many of them wait on the person. */
-function countsOf(counts: SharedCounts | null): Pick<RemoteComputerCheck, 'sharedSessions' | 'needsYou'> {
-  return counts ? { sharedSessions: counts.sharedSessions, needsYou: counts.needsYou } : NO_COUNTS
+/**
+ * What a check answer says of the shared sessions: how many, how many wait on the person, and (Nov 29 2026) the slim
+ * summaries the session strip lists, all from one read so the switcher and the strip agree.
+ */
+function countsOf(counts: SharedSnapshot | null): Pick<RemoteComputerCheck, 'sharedSessions' | 'needsYou' | 'sessions'> {
+  return counts ? { sharedSessions: counts.sharedSessions, needsYou: counts.needsYou, sessions: counts.sessions } : NO_COUNTS
 }
 
 /**
@@ -216,7 +219,7 @@ async function checkOpenWindow(
     if (state === 'no-answer') continue
     if (state === 'no-password' || (state === 'signed-out' && !handlerOptions.keepSignedIn)) return null
     const via = plan.find((address) => address.origin === origin)?.via ?? null
-    const counts = state === 'signed-in' && token ? await sharedCounts(clientDeps, origin, token) : null
+    const counts = state === 'signed-in' && token ? await sharedSnapshot(clientDeps, origin, token) : null
     return { ok: true, data: { state: 'online', via, ...countsOf(counts), message: null } }
   }
   return { ok: true, data: { state: 'offline', via: null, ...NO_COUNTS, message: unreachableMessage(target) } }
@@ -269,7 +272,7 @@ async function check(id: unknown): Promise<RemoteResult<RemoteComputerCheck>> {
       // A Tailscale address counts only with the remote's proof; a missing one keeps the old.
       const paths = await fetchPaths(clientDeps, result.origin, result.token, creds)
       if (paths?.tailnet && paths.tailnet !== r.tailnet) s.update(id, { tailnet: paths.tailnet })
-      const counts = await sharedCounts(clientDeps, result.origin, result.token)
+      const counts = await sharedSnapshot(clientDeps, result.origin, result.token)
       return { ok: true, data: { state: 'online', via: result.via, ...countsOf(counts), message: null } }
     }
     case 'pending':
@@ -292,7 +295,7 @@ async function check(id: unknown): Promise<RemoteResult<RemoteComputerCheck>> {
   }
 }
 
-async function open(id: unknown): Promise<RemoteResult<null>> {
+async function open(id: unknown, sessionId?: unknown): Promise<RemoteResult<null>> {
   if (!validId(id)) return fail(NOT_PAIRED)
   if (focusRemoteWindow(id)) {
     await revive(id)
@@ -314,6 +317,8 @@ async function open(id: unknown): Promise<RemoteResult<null>> {
         token: result.token,
         expiresIn: result.expiresIn,
         beforeLoad: handlerOptions.beforeLoad,
+        // remoteStartUrl checks it again; only a session id ever reaches the address.
+        sessionId: typeof sessionId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(sessionId) ? sessionId : undefined,
       })
       handlerOptions.onOpened?.(id)
       return { ok: true, data: null }
@@ -333,11 +338,11 @@ async function open(id: unknown): Promise<RemoteResult<null>> {
 const opening = new Map<string, Promise<RemoteResult<null>>>()
 
 /** A second ask while one is under way joins it: both would pass the focus check and open two windows. */
-function openOnce(id: unknown): Promise<RemoteResult<null>> {
+function openOnce(id: unknown, sessionId?: unknown): Promise<RemoteResult<null>> {
   if (!validId(id)) return Promise.resolve(fail(NOT_PAIRED))
   const running = opening.get(id)
   if (running) return running
-  const run = open(id).finally(() => opening.delete(id))
+  const run = open(id, sessionId).finally(() => opening.delete(id))
   opening.set(id, run)
   return run
 }
@@ -630,7 +635,7 @@ export function registerRemoteHandlers(options: RemoteHandlerOptions = {}): void
   })
   ipcMain.handle('remote:add', (e, link: unknown) => local(e, () => guarded('add', () => add(link))))
   ipcMain.handle('remote:check', (e, id: unknown) => local(e, () => guarded('check', () => check(id))))
-  ipcMain.handle('remote:open', (e, id: unknown) => local(e, () => guarded('open', () => openOnce(id))))
+  ipcMain.handle('remote:open', (e, id: unknown, sessionId?: unknown) => local(e, () => guarded('open', () => openOnce(id, sessionId))))
   ipcMain.handle('remote:remove', (e, id: unknown) => local(e, () => guarded('remove', () => remove(id))))
   ipcMain.handle('remote:rename', (e, id: unknown, name: unknown) => local(e, () => guarded('rename', () => rename(id, name))))
   ipcMain.handle('remote:accountMachines', (e) => withLocalServer(e, () => guarded('accountMachines', () => accountMachines(e))))

@@ -41,6 +41,11 @@ public class MainActivity extends BridgeActivity {
         // The app switcher never shows a terminal (AASC-22, RELEASE row 7). Android 13+ has a switch
         // for exactly that (screenshots still work); older versions are covered in onPause.
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false);
+        // A paired Mac's https origin has a self-signed certificate (Nov 28 2026): Capacitor's own WebViewClient,
+        // plus one rule, a certificate error passes only for a pinned origin whose certificate matches (PinStore.kt).
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            getBridge().setWebViewClient(new PinnedBridgeWebViewClient(getBridge()));
+        }
         // The file view's Download button (Nov 7 2026): the Mac's file route goes to Downloads (DownloadRules).
         if (getBridge() != null && getBridge().getWebView() != null) {
             getBridge().getWebView().setDownloadListener(this::onDownload);
@@ -83,9 +88,16 @@ public class MainActivity extends BridgeActivity {
         WebView web = getBridge() == null ? null : getBridge().getWebView();
         if (web == null || !DownloadRules.INSTANCE.accepts(url, web.getUrl(), getBridge().getLocalUrl())) return;
         String name = DownloadRules.INSTANCE.fileName(contentDisposition, "download");
+        String cookie = CookieManager.getInstance().getCookie(url);
+        // A Mac's pinned https origin: DownloadManager would trust only the system's CAs, so the app fetches it
+        // itself, trusting the pin (PinnedDownload.kt).
+        String pin = PinStore.INSTANCE.pinFor(ShellRules.INSTANCE.originOf(url));
+        if (pin != null && url.startsWith("https://")) {
+            PinnedDownload.INSTANCE.start(this, url, pin, cookie, userAgent, mimeType, name);
+            return;
+        }
         try {
             DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
-            String cookie = CookieManager.getInstance().getCookie(url);
             if (cookie != null) request.addRequestHeader("Cookie", cookie);
             if (userAgent != null) request.addRequestHeader("User-Agent", userAgent);
             if (mimeType != null && !mimeType.isEmpty()) request.setMimeType(mimeType);

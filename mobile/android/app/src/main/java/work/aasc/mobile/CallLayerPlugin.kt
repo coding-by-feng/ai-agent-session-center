@@ -53,7 +53,7 @@ class CallLayerPlugin : Plugin() {
     }
 
     private var page: WebView? = null
-    /** The Mac origin the page was opened on (http://host:port); it never leaves it. */
+    /** The Mac origin the page was opened on (http(s)://host:port); it never leaves it. */
     private var pageOrigin: String? = null
     private var bubble: TextView? = null
 
@@ -133,6 +133,11 @@ class CallLayerPlugin : Plugin() {
                 if (ShellRules.originOf(url) == pageOrigin) return false
                 leave(url)
                 return true
+            }
+
+            // A Mac's pinned https origin: its self-signed certificate passes only when it matches the pin (PinStore.kt).
+            override fun onReceivedSslError(view: WebView?, handler: android.webkit.SslErrorHandler, error: android.net.http.SslError?) {
+                PinSsl.decide(handler, error)
             }
 
             override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {

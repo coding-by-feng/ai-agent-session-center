@@ -273,7 +273,7 @@ export function phoneMayRead(target: string, sharedProjects: readonly string[], 
 // ── Typing ───────────────────────────────────────────────────────────────────
 
 /** Foreground programs that are an agent, not a shell (node-pty reports the process name). */
-const AGENT_PROCESS_NAMES = new Set(['claude', 'codex', 'gemini', 'node']);
+const AGENT_PROCESS_NAMES = new Set(['claude', 'codex', 'gemini', 'node', 'opencode', 'agy']);
 
 /**
  * Claude Code's native installer runs `~/.local/share/claude/versions/<version>`, so the
@@ -390,6 +390,24 @@ export function filterPhoneSearchAnswer(body: unknown, root: string, shared: rea
 export const PHONE_CLIS: ReadonlySet<string> = new Set(['claude', 'codex']);
 
 /**
+ * The extra agents a phone may start (Nov 29 2026), by launch command → agent kind (src/lib/agentKinds.ts).
+ * Each only while enabled in Settings → Hooks (`enabledClis`): without its hooks the phone would start a
+ * session whose card never shows it working, the same reason the desktop menus hide it.
+ */
+const PHONE_EXTRA_CLIS: ReadonlyMap<string, string> = new Map([['opencode', 'opencode'], ['agy', 'antigravity']]);
+
+/** The commands a phone may start, given the Mac's enabled agents, in launcher order. */
+export function phoneClisFor(enabledClis: readonly string[] = []): string[] {
+  const enabled = new Set(enabledClis);
+  return [...PHONE_CLIS, ...[...PHONE_EXTRA_CLIS].filter(([, kind]) => enabled.has(kind)).map(([command]) => command)];
+}
+
+/** `claude or codex`, `claude, codex or opencode`. */
+function orList(items: readonly string[]): string {
+  return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} or ${items[items.length - 1]}`;
+}
+
+/**
  * What a phone's launch may carry: the quick-launch request plus the new-session
  * form's name, model and effort. Anything else is refused, among them a startup
  * command, an ops shell, SSH or tmux settings, an API key, Remote Control, a resume
@@ -428,13 +446,15 @@ export function phoneLaunchDecision(
   allowedDirs: readonly string[],
   home: string,
   trustedDirs: readonly string[] = allowedDirs,
+  enabledClis: readonly string[] = [],
 ): PhoneLaunchDecision {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, reason: 'Choose a project folder and a CLI' };
   const fields = body as Record<string, unknown>;
   const extra = Object.keys(fields).filter((k) => fields[k] !== undefined && !PHONE_LAUNCH_FIELDS.has(k));
   if (extra.length > 0) return { ok: false, reason: `A phone can’t set ${extra.sort().join(', ')} when starting a session` };
-  if (typeof fields.command !== 'string' || !PHONE_CLIS.has(fields.command)) {
-    return { ok: false, reason: 'A phone can start only claude or codex' };
+  const clis = phoneClisFor(enabledClis);
+  if (typeof fields.command !== 'string' || !clis.includes(fields.command)) {
+    return { ok: false, reason: `A phone can start only ${orList(clis)}` };
   }
   if (typeof fields.workingDir !== 'string' || fields.workingDir.trim() === '') return { ok: false, reason: 'Choose a project folder' };
   const requested = expandHome(fields.workingDir.trim(), home);
@@ -450,8 +470,13 @@ export function phoneLaunchDecision(
 }
 
 /** Why a phone may not start this session, or null when it may. */
-export function phoneLaunchRefusal(body: unknown, allowedDirs: readonly string[], home: string): string | null {
-  const decision = phoneLaunchDecision(body, allowedDirs, home);
+export function phoneLaunchRefusal(
+  body: unknown,
+  allowedDirs: readonly string[],
+  home: string,
+  enabledClis: readonly string[] = [],
+): string | null {
+  const decision = phoneLaunchDecision(body, allowedDirs, home, allowedDirs, enabledClis);
   return decision.ok ? null : decision.reason;
 }
 
@@ -503,6 +528,8 @@ export interface PhoneProfileDeps {
   terminalOfSession(sessionId: string): string | null;
   /** The terminal's foreground program (node-pty's process name), or null when unknown. */
   foregroundProcess(terminalId: string): string | null;
+  /** The agents enabled in Settings → Hooks (`enabledClis`), read per launch; absent means Claude and Codex only. */
+  enabledClis?(): readonly string[];
   home?: string;
   now?: () => number;
 }
@@ -579,7 +606,7 @@ export function createPhoneProfile(deps: PhoneProfileDeps): RequestHandler {
       }
       case 'launch': {
         const known = deps.knownProjectPaths();
-        const decision = phoneLaunchDecision(req.body, [...known, ...deps.sharedProjectPaths()], home, known);
+        const decision = phoneLaunchDecision(req.body, [...known, ...deps.sharedProjectPaths()], home, known, deps.enabledClis?.() ?? []);
         if (!decision.ok) return decision.reason;
         // Start in the folder that was checked (`~` expanded, links followed), and only there:
         // never the home-folder fallback if it is gone by the time the terminal opens.

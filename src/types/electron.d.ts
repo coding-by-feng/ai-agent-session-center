@@ -163,6 +163,11 @@ export interface RemoteComputerCheck {
    * `sharedSessions` is null; 0 is a real answer. The main process always sets it.
    */
   needsYou?: number | null
+  /**
+   * The shared sessions the session strip lists (Nov 29 2026), from the same read as the counts: not ended, not an AI
+   * popup's, newest first, at most 50. Null whenever `sharedSessions` is null; absent from an older main process.
+   */
+  sessions?: RemoteSessionSummary[] | null
   /** A short reason when offline or refused. */
   message: string | null
   /**
@@ -171,6 +176,18 @@ export interface RemoteComputerCheck {
    * Never for a record waiting for Allow, one paired by link, plain offline (nothing answered) or online / revoked.
    */
   unproved?: true
+}
+
+/** What the session strip draws of another computer's shared session: never a path, a prompt or a command. */
+export interface RemoteSessionSummary {
+  id: string
+  /** The session's display title (title, else project name, else "Untitled session"), at most 120 characters. */
+  title: string
+  /** The remote's status word, or `unknown`. */
+  status: string
+  /** `claude`, `codex`, `opencode`, `antigravity`, or null. */
+  agent: string | null
+  lastActivityAt: number | null
 }
 
 export type RemoteResult<T> = { ok: true; data: T } | { ok: false; error: string }
@@ -226,8 +243,11 @@ export interface RemoteComputersAPI {
   add(link: string): Promise<RemoteResult<RemoteComputer>>
   /** Sign in (or ask while pending) and report; updates status, tailnet and lastSeenAt. With its window open and signed in, asks with that window's session and updates nothing. */
   check(id: string): Promise<RemoteResult<RemoteComputerCheck>>
-  /** Sign in and open the remote's own UI in its own window. */
-  open(id: string): Promise<RemoteResult<null>>
+  /**
+   * Sign in and open the remote's own UI in its own window; with `sessionId` (a session strip card, Nov 29 2026) a new
+   * window starts at that session. A window already open is only focused, never reloaded.
+   */
+  open(id: string, sessionId?: string): Promise<RemoteResult<null>>
   /** Unpair on the remote when it answers, then forget it here either way. */
   remove(id: string): Promise<RemoteResult<{ unpairedRemotely: boolean }>>
   rename(id: string, name: string): Promise<RemoteResult<RemoteComputer>>
