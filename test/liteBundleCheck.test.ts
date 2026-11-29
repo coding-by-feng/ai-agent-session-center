@@ -12,12 +12,12 @@ const require = createRequire(import.meta.url);
 const script = join(process.cwd(), 'scripts/verify-lite-bundle.mjs');
 const KEEP = ['HistoryView-a.js', 'PhoneAppFrame-a.js', 'ProjectTab-a.js', 'AiPopupHistory-a.js', 'PopoutTerminalView-a.js'];
 
-function check(files: string[]) {
+function check(files: string[], edition?: string) {
   const root = mkdtempSync(join(tmpdir(), 'lite-bundle-'));
   try {
     mkdirSync(join(root, 'assets'));
     for (const name of files) writeFileSync(join(root, 'assets', name), 'x');
-    return spawnSync(process.execPath, [script, root], { encoding: 'utf8' });
+    return spawnSync(process.execPath, [script, root, ...(edition ? [edition] : [])], { encoding: 'utf8' });
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -42,6 +42,33 @@ describe('verify-lite-bundle', () => {
     const result = check(KEEP.filter((name) => name !== chunk));
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain(chunk.split('-')[0]);
+  });
+
+  describe('Lite Plus (third argument liteplus): Lite with REVIEW', () => {
+    it('passes with ReviewView kept', () => {
+      const result = check([...KEEP, 'ReviewView-a.js', 'index-a.js'], 'liteplus');
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toContain('Lite Plus');
+    });
+
+    it('fails without ReviewView: its REVIEW tab needs it', () => {
+      const result = check([...KEEP], 'liteplus');
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain('ReviewView');
+    });
+
+    it.each(['CyberdromeScene-b.js', 'AgendaView-b.js', 'PromptsView-b.js', 'QueueView-b.js', 'ResourcesView-b.js'])(
+      'still fails on %s, which Lite Plus drops like Lite',
+      (chunk) => {
+        const result = check([...KEEP, 'ReviewView-a.js', chunk], 'liteplus');
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain(chunk);
+      },
+    );
+
+    it('refuses an unknown edition instead of checking as Lite', () => {
+      expect(check([...KEEP], 'litepro').status).not.toBe(0);
+    });
   });
 
   it('fails on a folder with no build in it', () => {

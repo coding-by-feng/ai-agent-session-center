@@ -42,7 +42,7 @@ import { useSessionDeepLink } from '@/hooks/useSessionDeepLink';
 import { useRoomSync } from '@/hooks/useRoomSync';
 import { useUiStore } from '@/stores/uiStore';
 import { getInterruptedOffer, subscribeInterrupted } from '@/lib/interruptedRestore';
-import { IS_LITE } from '@/lib/edition';
+import { IS_LITE, IS_LITE_PLUS } from '@/lib/edition';
 import appLayout from '@/styles/modules/AppLayout.module.css';
 import { hostedParent, hostedBase } from '@/lib/hosted';
 import { useQuickCreateStore } from '@/stores/quickCreateStore';
@@ -279,16 +279,16 @@ function Dashboard({ token }: { token: string | null }) {
             <Route element={<AppLayout />}>
               <Route path="/" element={<LiveView />} />
               <Route path="/history" element={<HistoryView />} />
-              {/* Lite: LIVE and HISTORY only; any other address lands on LIVE below. */}
+              {/* Lite: LIVE and HISTORY only; any other address lands on LIVE below. Lite Plus adds REVIEW. */}
               {!IS_LITE && (
                 <>
                   <Route path="/agenda" element={<AgendaView />} />
                   <Route path="/prompts" element={<PromptsView />} />
                   <Route path="/queue" element={<QueueView />} />
-                  <Route path="/review" element={<ReviewView />} />
                   <Route path="/resources" element={<ResourcesView />} />
                 </>
               )}
+              {(!IS_LITE || IS_LITE_PLUS) && <Route path="/review" element={<ReviewView />} />}
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
           </Routes>

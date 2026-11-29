@@ -1,5 +1,5 @@
 /**
- * edition.ts — which desktop version this bundle is, and what Lite keeps.
+ * edition.ts — which desktop version this bundle is, and what Lite (and Lite Plus) keeps.
  *
  * Full and Lite are one codebase and two builds: `vite.config.lite.ts` defines
  * `__AASC_EDITION__` as 'lite', and nothing else about the code differs. Absent (tests,
@@ -15,12 +15,51 @@
  * A phone paired to Lite loads its screens from this same bundle and keeps all of them, so a
  * check in a component a phone also renders must exempt it (see TerminalContainer).
  */
-export const IS_LITE: boolean = typeof __AASC_EDITION__ === 'string' && __AASC_EDITION__ === 'lite';
+export type AascEdition = 'full' | 'lite' | 'liteplus';
 
-export const APP_DISPLAY_NAME = IS_LITE ? 'AI Agent Session Center Lite' : 'AI Agent Session Center';
+export interface EditionProfile {
+  edition: AascEdition;
+  /** Lite's hides apply: true in Lite and in Lite Plus. */
+  isLite: boolean;
+  /** Lite Plus (docs/plans/lite-plus.md): Lite with REVIEW added. */
+  isLitePlus: boolean;
+  displayName: string;
+  /** The top tabs a Lite-family build shows. Full ignores this list. */
+  navRoutes: readonly string[];
+}
 
-/** The top tabs Lite shows. HISTORY is how a user reopens an old session. */
-export const LITE_NAV_ROUTES: ReadonlySet<string> = new Set(['/', '/history']);
+/**
+ * What a build's `__AASC_EDITION__` means. Pure, so each edition is testable without a build.
+ * Lite Plus is Lite plus REVIEW: `isLite` stays true there, so every Lite hide carries over and
+ * only what Lite Plus adds needs an `IS_LITE_PLUS` check. Anything else reads as Full.
+ */
+export function editionProfile(raw: unknown): EditionProfile {
+  if (raw === 'liteplus') {
+    return {
+      edition: 'liteplus', isLite: true, isLitePlus: true,
+      displayName: 'AI Agent Session Center Lite Plus', navRoutes: ['/', '/history', '/review'],
+    };
+  }
+  if (raw === 'lite') {
+    return {
+      edition: 'lite', isLite: true, isLitePlus: false,
+      displayName: 'AI Agent Session Center Lite', navRoutes: ['/', '/history'],
+    };
+  }
+  return { edition: 'full', isLite: false, isLitePlus: false, displayName: 'AI Agent Session Center', navRoutes: ['/', '/history'] };
+}
+
+const RAW_EDITION: unknown = typeof __AASC_EDITION__ === 'string' ? __AASC_EDITION__ : undefined;
+
+// Written out from the raw define (not read off the profile object) so each stays a constant
+// Rollup can fold: what a build never renders must drop out of its bundle.
+export const IS_LITE: boolean = RAW_EDITION === 'lite' || RAW_EDITION === 'liteplus';
+export const IS_LITE_PLUS: boolean = RAW_EDITION === 'liteplus';
+
+export const APP_DISPLAY_NAME = editionProfile(RAW_EDITION).displayName;
+
+/** The top tabs Lite shows (HISTORY is how a user reopens an old session); Lite Plus adds REVIEW. */
+export const LITE_NAV_ROUTES: ReadonlySet<string> = new Set(editionProfile(RAW_EDITION).navRoutes);
 
 /** The Settings tabs Lite shows. */
 export const LITE_SETTINGS_TABS: ReadonlySet<string> = new Set(['appearance', 'sound', 'translation']);

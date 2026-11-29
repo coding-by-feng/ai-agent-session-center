@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import {
   APP_DISPLAY_NAME,
   IS_LITE,
+  IS_LITE_PLUS,
+  editionProfile,
   LITE_NAV_ROUTES,
   LITE_SETTINGS_TABS,
   liteAllowsShortcut,
@@ -15,6 +17,10 @@ describe('edition', () => {
   it('is the full app when no build set an edition (tests, harnesses, the npm server)', () => {
     expect(IS_LITE).toBe(false);
     expect(APP_DISPLAY_NAME).toBe('AI Agent Session Center');
+  });
+
+  it('is not Lite Plus either', () => {
+    expect(IS_LITE_PLUS).toBe(false);
   });
 
   it('keeps the mandatory top tabs and settings, and nothing else', () => {
@@ -50,5 +56,30 @@ describe('liteAllowsShortcut', () => {
     'switchTabNotes', 'someFutureShortcut',
   ])('leaves out %s', (actionId) => {
     expect(liteAllowsShortcut(actionId)).toBe(false);
+  });
+});
+
+describe('editionProfile: what each build defines __AASC_EDITION__ as', () => {
+  it('reads anything unknown or absent as Full', () => {
+    for (const raw of [undefined, '', 'full', 'LITE', 'pro', 42]) {
+      expect(editionProfile(raw)).toEqual({
+        edition: 'full', isLite: false, isLitePlus: false,
+        displayName: 'AI Agent Session Center', navRoutes: ['/', '/history'],
+      });
+    }
+  });
+
+  it('Lite: LIVE and HISTORY', () => {
+    expect(editionProfile('lite')).toEqual({
+      edition: 'lite', isLite: true, isLitePlus: false,
+      displayName: 'AI Agent Session Center Lite', navRoutes: ['/', '/history'],
+    });
+  });
+
+  it('Lite Plus is Lite (every Lite hide applies) with REVIEW added', () => {
+    expect(editionProfile('liteplus')).toEqual({
+      edition: 'liteplus', isLite: true, isLitePlus: true,
+      displayName: 'AI Agent Session Center Lite Plus', navRoutes: ['/', '/history', '/review'],
+    });
   });
 });
