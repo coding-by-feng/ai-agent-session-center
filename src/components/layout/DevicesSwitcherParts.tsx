@@ -42,7 +42,7 @@ export function ThisComputerRow({ name }: { name: string }) {
   const needsYou = useSessionStore((s) => countSessionsNeedingYou(s.sessions));
   const line = sessionsLine(sessions, needsYou);
   return (
-    <li className={rows.row}>
+    <li className={`${rows.row} ${styles.card} ${styles.cardHere}`}>
       <span className={rows.top}>
         <span className={`${rows.dot} ${rows.online}`} aria-hidden="true" />
         <span className={rows.name} title={name}>{name}</span>
@@ -99,7 +99,7 @@ export function UnconnectedRow({ row, running, error, onConnect, onRemove }: Unc
     ? `Sign in to AASC Cloud again on ${row.name} to connect it.`
     : running ? 'Connecting…' : 'Not connected yet';
   return (
-    <li className={rows.row} data-account-row={row.key}>
+    <li className={`${rows.row} ${styles.card}`} data-account-row={row.key}>
       <span className={rows.top}>
         <span className={`${rows.dot} ${rows.checking}`} aria-hidden="true" />
         <span className={rows.name} title={row.name}>{row.name}</span>

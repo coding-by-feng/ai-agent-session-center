@@ -22,8 +22,10 @@
  *
  * The ⋯ menu is the shared `Menu`, portaled to <body>: see RemoteComputers.tsx for what that needs from the panel.
  */
-import { useRef, useState, type RefObject } from 'react';
+import { useRef, useState, type MouseEvent, type RefObject } from 'react';
 import Button from '@/components/ui/Button';
+import DetachIcon from '@/components/ui/DetachIcon';
+import IconButton from '@/components/ui/IconButton';
 import Menu from '@/components/ui/Menu';
 import TextInput from '@/components/ui/TextInput';
 import { showToast } from '@/components/ui/ToastContainer';
@@ -35,6 +37,7 @@ import { rowDetail, rowState } from '@/lib/remoteComputerRows';
 import type { RemoteComputer, RemoteComputerCheck, RemoteComputersAPI } from '@/types/electron';
 import kit from '@/styles/modules/Button.module.css';
 import styles from '@/styles/modules/RemoteComputers.module.css';
+import cards from '@/styles/modules/DevicesSwitcher.module.css';
 import RowBadges from './RowBadges';
 
 /** The same cap as a paired phone's name. */
@@ -71,10 +74,20 @@ export interface RemoteComputerRowProps {
   arrowKeys?: boolean;
   /** The switcher's rows (Nov 27 2026): the second line as pills, its sentence kept for screen readers. */
   badges?: RowBadgeSet;
+  /**
+   * The switcher's cards (Nov 29 2026): the row is drawn as a session-strip card, Open is an icon, and a click
+   * anywhere on the card that lands on no control (and selects no text) opens the computer. Connect and Dismiss
+   * stay buttons: a stray click never enrolls or forgets a computer.
+   */
+  card?: boolean;
 }
+
+/** A click on one of these inside a card is that control's, not the card's. */
+const CARD_CONTROL = 'button, a, input, textarea, [role="menu"], [data-menu-popover]';
 
 export default function RemoteComputerRow({
   api, computer: c, check, fallbackFocus, onChanged, onRecheck, onRemoved, onOpened, account, arrowKeys = false, badges,
+  card = false,
 }: RemoteComputerRowProps) {
   const [opening, setOpening] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -171,9 +184,21 @@ export default function RemoteComputerRow({
   const shownError = error ?? account?.alert ?? null;
   // An account row removed on that computer offers Connect: a grey dot, not the red of a link row's "Removed".
   const dot = account !== undefined && state === 'revoked' ? styles.dot : `${styles.dot} ${styles[state]}`;
+  const opensOnClick = card && !waitsForAllow && !connect && canOpen && !editing && !confirmRemove;
+
+  const onCardClick = (e: MouseEvent<HTMLLIElement>) => {
+    if (!opensOnClick) return;
+    if (e.target instanceof Element && e.target.closest(CARD_CONTROL)) return;
+    if (window.getSelection()?.toString()) return;
+    void open();
+  };
+
+  const rowClass = card
+    ? `${styles.row} ${cards.card}${opensOnClick ? ` ${cards.cardOpens}` : ''}${(canOpen && state !== 'offline') || connect || waitsForAllow ? '' : ` ${cards.cardDim}`}`
+    : styles.row;
 
   return (
-    <li ref={rowRef} className={styles.row} data-account-row={account?.rowKey}>
+    <li ref={rowRef} className={rowClass} data-account-row={account?.rowKey} onClick={card ? onCardClick : undefined}>
       <span className={editing ? `${styles.top} ${styles.topEditing}` : styles.top}>
         <span className={dot} aria-hidden="true" />
         {editing ? (
@@ -220,6 +245,19 @@ export default function RemoteComputerRow({
                     connect.run();
                   }}
                 />
+              ) : card ? (
+                <IconButton
+                  {...(arrowKeys ? PRIMARY : undefined)}
+                  size="sm"
+                  label={opening ? 'Opening…' : 'Open'}
+                  ariaLabel={`Open ${c.name}`}
+                  description="Open this computer's dashboard in its own window"
+                  disabled={!canOpen}
+                  aria-busy={opening || undefined}
+                  onClick={() => void open()}
+                >
+                  <DetachIcon size={12} />
+                </IconButton>
               ) : (
                 <Button
                   {...(arrowKeys ? PRIMARY : undefined)}

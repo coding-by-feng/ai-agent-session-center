@@ -335,9 +335,9 @@ describe('mergeObservations', () => {
     expect(merged?.asOf).toBe(5000);
   });
 
-  it('prefers a window that has rolled over (later resetsAt) whatever the write times say', () => {
-    const rolled = usage({ asOf: 1000, windows: [win(300, 2, R + 18_000_000)] });
-    const staleRerender = usage({ asOf: 5000, windows: [win(300, 90, R)] });
+  it('prefers a window that has rolled over whatever the write times say (the old one\'s reset has passed)', () => {
+    const rolled = usage({ asOf: R + 1000, windows: [win(300, 2, R + 18_000_000)] });
+    const staleRerender = usage({ asOf: R + 5000, windows: [win(300, 90, R)] });
     expect(mergeObservations([rolled, staleRerender])?.windows[0]).toEqual(win(300, 2, R + 18_000_000));
   });
 
@@ -355,12 +355,14 @@ describe('mergeObservations', () => {
     expect(merged?.windows[1]).toEqual(win(10080, 70, R));
   });
 
-  it('only compares DIFFERENT windows inside the horizon (another account\'s numbers must not stick)', () => {
+  it('never lets another account\'s numbers stick, inside the horizon or beyond it', () => {
+    // Two running instances of one window length are two logins; the newer reading\'s login is current
+    // even when the other account\'s week ends later (it used to win for MERGE_HORIZON_MS).
     const otherAccount = usage({ asOf: 1000, windows: [win(10080, 80, R + 999_999_999)] });
     const now = usage({ asOf: 1000 + MERGE_HORIZON_MS + 1, windows: [win(10080, 5, R)] });
     expect(mergeObservations([otherAccount, now])?.windows[0].usedPercent).toBe(5);
     const withinHorizon = usage({ asOf: 1000 + MERGE_HORIZON_MS, windows: [win(10080, 5, R)] });
-    expect(mergeObservations([otherAccount, withinHorizon])?.windows[0].usedPercent).toBe(80);
+    expect(mergeObservations([otherAccount, withinHorizon])?.windows[0].usedPercent).toBe(5);
   });
 
   it('never lets a stale re-render after a long quiet gap undercut a reading of the SAME window', () => {
@@ -371,6 +373,44 @@ describe('mergeObservations', () => {
     const merged = mergeObservations([lastNight, staleRerender]);
     expect(merged?.windows[0].usedPercent).toBe(35);
     expect(merged?.asOf).toBe(1000 + MERGE_HORIZON_MS + H);
+  });
+
+  describe('an account switch (Nov 29 2026: chip kept 18% / resets Sat while every new reply said 87% / resets Wed)', () => {
+    // Real shape: both windows still run, so on ONE account they could not both be current — two
+    // live instances of the same window length mean two logins, and the newer reply's login is current.
+    const SAT = 1796410800000;
+    const WED = 1796158800000;
+    const oldAccount = (over: Partial<PlanObservation> = {}): PlanObservation =>
+      ({ ...usage({ asOf: 1_795_000_000_000, windows: [win(10080, 18, SAT)] }), source: 'a', ...over });
+    const newAccount = (over: Partial<PlanObservation> = {}): PlanObservation =>
+      ({ ...usage({ asOf: 1_795_000_000_000 + H, windows: [win(10080, 87, WED)] }), source: 'b', ...over });
+
+    it('shows the newest reading\'s account, not the one whose week ends later', () => {
+      const merged = mergeObservations([oldAccount(), newAccount()]);
+      expect(merged?.windows[0]).toEqual(win(10080, 87, WED));
+    });
+
+    it('keeps the newest FRESH reply\'s account when the old account\'s session merely re-renders later', () => {
+      const merged = mergeObservations([
+        oldAccount({ asOf: 1_795_000_000_000 + 2 * H, freshAt: 1_795_000_000_000 }),
+        newAccount({ freshAt: 1_795_000_000_000 + H }),
+      ]);
+      expect(merged?.windows[0]).toEqual(win(10080, 87, WED));
+      expect(merged?.asOf).toBe(1_795_000_000_000 + 2 * H);
+    });
+
+    it('drops the previous account\'s known value instead of mixing it in', () => {
+      const known = usage({ asOf: 1_795_000_000_000, windows: [win(10080, 18, SAT)] });
+      expect(mergeObservations([oldAccount(), newAccount()], known)?.windows[0]).toEqual(win(10080, 87, WED));
+    });
+
+    it('still ignores a window whose reset has passed, however new its write', () => {
+      const merged = mergeObservations([
+        newAccount({ asOf: WED - H }),
+        oldAccount({ asOf: WED + H, windows: [win(10080, 18, WED - 2 * H)] }),
+      ]);
+      expect(merged?.windows[0]).toEqual(win(10080, 87, WED));
+    });
   });
 
   it('treats an unknown reset time as older than a known one', () => {
@@ -468,8 +508,8 @@ describe('mergeObservations', () => {
 
   describe('limitReached comes from what is shown', () => {
     it('Claude: a stale 100% of a window that has since rolled over does not flag the new 2%', () => {
-      const rolled = usage({ asOf: 1000, windows: [win(300, 2, R + 5 * H)] });
-      const staleRerender = usage({ asOf: 2000, limitReached: true, windows: [win(300, 100, R)] });
+      const rolled = usage({ asOf: R + 1000, windows: [win(300, 2, R + 5 * H)] });
+      const staleRerender = usage({ asOf: R + 2000, limitReached: true, windows: [win(300, 100, R)] });
       const merged = mergeObservations([rolled, staleRerender]);
       expect(merged?.windows[0].usedPercent).toBe(2);
       expect(merged).not.toHaveProperty('limitReached');

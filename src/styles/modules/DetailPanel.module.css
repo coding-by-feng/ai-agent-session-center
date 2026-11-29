@@ -928,10 +928,14 @@
     min-height: 44px;
   }
 }
-/* The chip is inside Tooltip's wrapper span, which is the flex item. */
+/* The chip is inside Tooltip's wrapper span, which is the flex item. A line of its own
+   (Nov 29 2026), always, so the layout never jumps with the room select's or a font's width;
+   the chip inside stays as wide as its text and only truncates the model past 213px. */
 .switcherBarVertical .switcherMeta > :has(> .runtimeChip),
 .switcherBarVertical .switcherMeta > .detailModel {
   order: 4;
+  flex: 0 1 100%;
+  min-width: 0;
 }
 .switcherBarVertical .ctrlToggles {
   flex: 1 0 100%;
@@ -3106,17 +3110,16 @@
   padding-left: 4px;
 }
 
-/* ---- Left rail (Nov 18 2026): one usage line at the top, the plan chip beside the
-   model · effort · context chip, which had a row of its own further down. The plan chip is
-   the compact readout (mark · window · %): its bar and reset time are in its tooltip, which
-   lists every window. If the two don't fit (a wide mono theme) the runtime chip wraps under it.
+/* ---- Left rail: one usage line at the top for the account and machine readings — the plan
+   chip (the compact readout, mark · %: its bar and reset time are in its tooltip, which lists
+   every window) and the disk chip.
 
-     [✳ wk 13%] [⬡ Fable 5.2 │⚡high │◔55%]
-*/
-/* One line, always (Nov 27 2026): with the disk chip (Nov 26) the three chips no longer fit 213px,
-   and the runtime chip wrapped under the other two. The plan and disk chips keep their width; the
-   runtime chip is the one that gives way, its model name truncating with "…" (.runtimeModel) while
-   effort and context stay whole. The full text is in its tooltip and aria-label. */
+     [✳ 13%] [⊟ 8.6 GB]
+
+   The model · effort · context chip shared this line Nov 18–29 2026. Beside the disk chip
+   (Nov 26) its effort and context segments alone outgrew what was left of 213px, so the
+   "truncate the model with …" rule cut the model name to 0px. It now has its own line in
+   .switcherMeta, under the status (see .switcherBarVertical .switcherMeta). */
 .switcherBarVertical .switcherUsageLine {
   display: flex;
   flex: 0 0 100%;
@@ -3127,11 +3130,6 @@
 }
 .switcherBarVertical .switcherUsageLine > * {
   flex: none;
-}
-/* The runtime chip's tooltip wrapper is the line's flex item; the chip inside it shrinks with it. */
-.switcherBarVertical .switcherUsageLine > .runtimeTrigger {
-  flex: 0 1 auto;
-  min-width: 0;
 }
 .switcherBarVertical .switcherUsageLine:empty {
   display: none;
@@ -3144,13 +3142,7 @@
 .switcherBarVertical .planUsageValue {
   flex: 0 0 auto;
 }
-/* Rail line only: the runtime chip as wide as its text, never past the line, and without its
-   model glyph (as in the top bar). With the plan chip's window label also out, the pair fits
-   213px in a mono theme too: "✳ 13%" ≈ 50px + "Fable 5.2 │⚡high │◔55%" ≈ 152px. */
-.switcherBarVertical .switcherUsageLine .runtimeChip {
-  max-width: 100%;
-}
-.switcherBarVertical .switcherUsageLine .runtimeModelIcon,
+/* Rail line only: the plan chip's window label (5h / wk) is in its tooltip. */
 .switcherBarVertical .switcherUsageLine .planUsageWindow {
   display: none;
 }

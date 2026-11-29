@@ -2378,13 +2378,15 @@ describe('SessionSwitcher — plan usage chip', () => {
     expect(line.firstElementChild?.className).toMatch(/planUsageSlot/);
   });
 
-  it('shares its rail line with the model · effort chip, which leaves the meta row (Nov 18 2026)', () => {
+  it('keeps the model · effort chip off its rail line: it sits with the session state in the meta row (Nov 29 2026)', () => {
+    // Beside the plan and disk chips the 213px line left the model name 0px; the chip now has a line of its own.
     useUiStore.setState({ navPosition: 'left' });
     const { container } = renderSwitcher(makeSession({ planUsage: usage(), model: 'claude-opus-4-1', runtime: { model: 'claude-opus-4-1', modelAt: 1, effort: 'high', effortAt: 1 } } as never));
     const line = nameRow(container).firstElementChild!;
-    expect(line.querySelector('[class*="runtimeChip"]')).toBeTruthy();
+    expect(line.className).toMatch(/switcherUsageLine/);
+    expect(line.querySelector('[class*="runtimeChip"]')).toBeNull();
     expect(container.querySelectorAll('[class*="runtimeChip"]')).toHaveLength(1);
-    expect(container.querySelector('[class*="switcherMeta"] [class*="runtimeChip"]')).toBeNull();
+    expect(container.querySelector('[class*="switcherMeta"] [class*="runtimeChip"]')).toBeTruthy();
   });
 
   it('keeps the model · effort chip in the meta row in the top bar', () => {

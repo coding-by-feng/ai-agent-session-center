@@ -27,12 +27,186 @@
   min-width: 0;
 }
 
-.groupHead {
+/*
+ * Frames and cards (Nov 29 2026): the switcher speaks the session strip's language. A group is a frame with its
+ * title on the border (DetailPanel's .sessionTabRoomGroup, laid out as a column here), a computer is a card.
+ * Frame borders tell the groups apart without a colour that reads as a room: this computer solid and neutral, the
+ * account's computers dashed like the built-in frames, link pairings dotted like other computers' strip frames.
+ */
+.frame {
+  --room-color: var(--text-secondary);
+  position: relative;
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+  flex-direction: column;
   gap: 8px;
   min-width: 0;
+  margin-top: 4px;
+  padding: 12px 8px 8px;
+  border: 1.5px solid var(--room-color);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--room-color) 5%, transparent);
+}
+
+.frameHere {
+  --room-color: var(--text-primary);
+}
+
+.frameAccount {
+  border-style: dashed;
+}
+
+.frameLink {
+  --room-color: color-mix(in srgb, var(--accent-cyan) 50%, var(--text-secondary));
+  border-style: dotted;
+}
+
+.frameFolded {
+  padding: 8px 8px 0;
+}
+
+/* The title on the border. --text-primary, the only neutral that clears 4.5:1 on the panel in every theme. */
+.frameLabel {
+  position: absolute;
+  top: -8px;
+  left: 8px;
+  padding: 0 4px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  line-height: 1.4;
+  text-transform: uppercase;
+  color: var(--text-primary);
+  background: var(--bg-panel, #14142a);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* The count and the fold toggle sit on the border opposite the title, so a frame spends no row on its header. */
+.frameHead {
+  position: absolute;
+  top: -11px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px;
+  background: var(--bg-panel, #14142a);
+}
+
+.frameToggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s;
+  position: relative;
+}
+
+.frameToggle:hover {
+  color: var(--text-primary);
+  background: var(--bg-card);
+}
+
+.frameToggle:active {
+  background: var(--bg-card-hover, var(--bg-card));
+}
+
+.frameToggle:focus-visible {
+  outline: 2px solid var(--accent-cyan, #00e5ff);
+  outline-offset: 1px;
+}
+
+/* 44px under a finger without growing the border's notch. */
+@media (pointer: coarse) {
+  .frameToggle::after {
+    content: '';
+    position: absolute;
+    inset: -12px;
+  }
+}
+
+/* A computer, as a session card: the strip's card surface, one row of name + actions, the pills under it. */
+.card {
+  padding: 8px;
+  background: var(--bg-card);
+  border: 1.5px solid var(--border-subtle);
+  border-radius: 8px;
+  transition: border-color 0.15s, background 0.15s, transform 0.15s;
+}
+
+.cardHere {
+  border-color: color-mix(in srgb, var(--accent-green) 45%, var(--border-subtle));
+}
+
+/* The whole card opens the computer: the Open icon is its keyboard control, the surface its pointer target. */
+.cardOpens {
+  cursor: pointer;
+}
+
+.cardOpens:hover {
+  border-color: var(--text-dim);
+  background: var(--bg-card-hover, var(--bg-card));
+}
+
+.cardOpens:active {
+  transform: scale(0.99);
+}
+
+.card:focus-within {
+  border-color: var(--accent-cyan, #00e5ff);
+}
+
+/* Nothing to open (offline, revoked, not checked yet): held back, like an offline frame in the strip. */
+.cardDim {
+  opacity: 0.75;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .frameToggle {
+    transition: none;
+  }
+
+  .cardOpens:active {
+    transform: none;
+  }
+}
+
+/* The strip's search: the field, and how many match beside it. */
+.search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.searchField {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.searchCount {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 /* "2 of 3 online" beside a heading, "here" beside this computer's name: quiet words at the row's end. */

@@ -568,14 +568,15 @@ export default function SessionSwitcher({
         <div className={styles.switcherNameDisplay}>
           {/* The CLI's plan limits — first, so it is the top-left corner. Never in
               .switcherMeta below: that row's icon count is what the rail is sized for.
-              The left rail (Nov 18 2026) seats the model · effort · context chip beside it on
-              one usage line; the top bar keeps that chip in .switcherMeta. */}
+              The left rail's usage line holds the account and machine readings (plan, disk).
+              The model · effort · context chip sat on it Nov 18–29 2026, but beside the disk
+              chip the 213px line left its model name 0px; it now sits with the session's
+              state in .switcherMeta, as in the top bar. */}
           {isVertical ? (
             <div className={styles.switcherUsageLine}>
               <PlanUsageChip session={currentSession} />
               {/* The disk this session works on (Nov 26 2026): room left, amber when low, red near full. */}
               {!IS_LITE && <DiskChip sessionId={currentSession.sessionId} />}
-              {hasRuntimeChip && <SessionRuntimeChip session={currentSession} />}
             </div>
           ) : (
             <>
@@ -785,7 +786,7 @@ export default function SessionSwitcher({
           {/* Claude: the model · effort it runs on NOW, following /model and /effort live.
               Others (Codex) report neither, so they keep the launch model as plain text. */}
           {hasRuntimeChip ? (
-            !isVertical && <SessionRuntimeChip session={currentSession} />
+            <SessionRuntimeChip session={currentSession} />
           ) : model && (
             /* title: the badge is clamped to one ellipsised line (see
                .detailModel), so hover is the only way to read a long id. */
