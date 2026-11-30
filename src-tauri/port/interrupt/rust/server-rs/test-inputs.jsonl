@@ -1,0 +1,40 @@
+{"fn":"matchFault","args":["\n⏺ API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check\nhttps://status.claude.com.\n"]}
+{"fn":"matchFault","args":["\u001b[33m● API Error: 500 Internal Server Error\u001b[0m\n"]}
+{"fn":"matchFault","args":["API Error: 429 Too Many Requests"]}
+{"fn":"matchFault","args":["Rate limited by the provider, usage limit reached for this hour"]}
+{"fn":"matchFault","args":["  ⎿  You've hit your 5-hour limit · resets 1:30pm (Pacific/Auckland)\n"]}
+{"fn":"matchFault","args":["You've hit your weekly limit · resets Nov 21 at 7pm (Pacific/Auckland)"]}
+{"fn":"matchFault","args":["You’ve hit your session limit · resets 7pm (Pacific/Auckland)"]}
+{"fn":"matchFault","args":["■ You've hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again in 2 days 3 hours."]}
+{"fn":"matchFault","args":["Claude AI usage limit reached|1794920000"]}
+{"fn":"matchFault","args":["You have hit your usage limit reached for this hour"]}
+{"fn":"matchFault","args":["● When a session prints You've hit your 5-hour limit, the rail shows an hourglass."]}
+{"fn":"matchFault","args":["Connection error. Retrying..."]}
+{"fn":"matchFault","args":["  fetch failed  "]}
+{"fn":"matchFault","args":["read ECONNRESET"]}
+{"fn":"matchFault","args":["✓ 42 tests passed\n$ "]}
+{"fn":"matchFault","args":[""]}
+{"fn":"matchFault","args":[null]}
+{"fn":"matchFault","args":["The retry helper in src/net/client.ts wraps every outbound call so that a transient API Error: 529 from the upstream provider is retried with exponential backoff and jitter, instead of surfacing the raw failure to the caller directly."]}
+{"fn":"matchFault","args":["API Error: 500 oops\nsome work\nConnection error\n"]}
+{"fn":"scanChunk","args":["t1","⏺ API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check\n",1000]}
+{"fn":"matchFault","args":["⏺ API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check\n"]}
+{"fn":"scanChunk","args":["t1","⏺ API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check\n",2000]}
+{"fn":"scanChunk","args":["t1","⏺ API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check\n",30000]}
+{"fn":"matchFault","args":["⏺ API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check\n⏺ API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check\n"]}
+{"fn":"scanChunk","args":["t1","npm test\n",200000]}
+{"fn":"matchFault","args":["npm test\n"]}
+{"fn":"scanChunk","args":["t1","API Err",1000]}
+{"fn":"matchFault","args":["API Err"]}
+{"fn":"scanChunk","args":["t1","or: 529 Overloaded\n",1001]}
+{"fn":"matchFault","args":["API Error: 529 Overloaded\n"]}
+{"fn":"scanChunk","args":["t1","Connection error\n",1000]}
+{"fn":"matchFault","args":["Connection error\n"]}
+{"fn":"scanChunk","args":["t1","Connection error\n",62000]}
+{"fn":"scanChunk","args":["t1","API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check\n",1500]}
+{"fn":"matchFault","args":["API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check\n"]}
+{"fn":"scanChunk","args":["t1","fetch failed\n",1000]}
+{"fn":"matchFault","args":["fetch failed\n"]}
+{"fn":"scanChunk","args":["t2","fetch failed\n",1000]}
+{"fn":"scanChunk","args":["t1","fetch failed\n",1200]}
+{"fn":"scanChunk","args":["t1","",1000]}

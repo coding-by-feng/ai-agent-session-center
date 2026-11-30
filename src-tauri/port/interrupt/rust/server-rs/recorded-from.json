@@ -1,0 +1,32 @@
+{
+  "unit": "server/",
+  "files": 2,
+  "fingerprint": "0e54b8c5bfccc297",
+  "loosened": {
+    "float_tolerance": null,
+    "ignore_key_order": false
+  },
+  "cases": 451,
+  "cases_hash": "ad91bbd58a0fbb1c",
+  "coverage": {
+    "lines": 139,
+    "reached": 129,
+    "files": [
+      {
+        "file": "server/interruptionDetector.ts",
+        "lines": 88,
+        "reached": 84,
+        "missed": "112-113, 117-118"
+      },
+      {
+        "file": "src/lib/ansi.ts",
+        "lines": 51,
+        "reached": 45,
+        "missed": "50-55"
+      }
+    ]
+  },
+  "generated": 451,
+  "dropped": 0,
+  "inapplicable": 0
+}

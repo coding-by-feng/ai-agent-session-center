@@ -1,0 +1,1 @@
+{"time":"2026-11-30T02:07:31Z","command":"gate","change":"gate","unit":"server/","crate":"server-rs","crate_dir":"rust/server-rs","cases":{"matched":451,"total":451},"gate":{"passed":true,"checks_passed":19,"checks":19},"version":"5.0.2","commit":"de45cd650a0ec77a5ccd9ed168f605c5ddefd01b"}
