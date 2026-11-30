@@ -11,9 +11,13 @@ const TABLES = {
   daily_reviews: 'day, summary, model, prompt_count, session_count, fingerprint, generated_at',
 };
 const dump = (file, table) => execFileSync('sqlite3', ['-json', `file:${file}?mode=ro`, `SELECT ${TABLES[table]} FROM ${table} ORDER BY rowid`], { maxBuffer: 2 ** 30 }).toString().trim() || '[]';
+// LABEL_IDS=1: session ids (uuids, term-* ids) become labels by first appearance in each file, for
+// runs whose ids are random (the terminal scenario).
+const labeller = () => { const m = new Map(); return (r) => JSON.parse(JSON.stringify(r).replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|term-\d+-[a-z0-9]+/g, (t) => (m.has(t) || m.set(t, `<${m.size + 1}>`), m.get(t)))); };
+const [la, lb] = [labeller(), labeller()];
 let bad = 0;
 for (const t of Object.keys(TABLES)) {
-  const [x, y] = [JSON.parse(dump(a, t)), JSON.parse(dump(b, t))];
+  const [x, y] = [JSON.parse(dump(a, t)), JSON.parse(dump(b, t))].map((rows, k) => process.env.LABEL_IDS === '1' ? rows.map(k ? lb : la) : rows);
   const i = x.findIndex((r, k) => JSON.stringify(r) !== JSON.stringify(y[k]));
   const same = x.length === y.length && i < 0;
   if (!same) bad++;

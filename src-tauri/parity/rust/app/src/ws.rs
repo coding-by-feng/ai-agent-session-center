@@ -44,6 +44,7 @@ pub async fn relay_layer(State(node): State<Original>, req: Request, next: Next)
         .path_and_query()
         .map_or("/", |p| p.as_str())
         .to_string();
+    let local = crate::local::is_plain_local(&req);
     let headers = req.headers().clone();
     let (mut parts, _) = req.into_parts();
     let upgrade = match WebSocketUpgrade::from_request_parts(&mut parts, &node).await {
@@ -58,7 +59,7 @@ pub async fn relay_layer(State(node): State<Original>, req: Request, next: Next)
     upgrade
         .protocols(protocols)
         .max_message_size(MAX_FRAME)
-        .on_upgrade(move |socket| pump(socket, node, target, headers))
+        .on_upgrade(move |socket| pump(socket, node, target, headers, local))
 }
 
 fn to_upstream(m: Browser) -> Upstream {
@@ -88,7 +89,7 @@ fn to_browser(m: Upstream) -> Option<Browser> {
     })
 }
 
-async fn pump(browser: WebSocket, node: Original, target: String, headers: HeaderMap) {
+async fn pump(browser: WebSocket, node: Original, target: String, headers: HeaderMap, local: bool) {
     let Ok(mut request) = node.ws_url(&target).into_client_request() else {
         return;
     };
@@ -117,6 +118,9 @@ async fn pump(browser: WebSocket, node: Original, target: String, headers: Heade
     let (mut u_tx, mut u_rx) = upstream.split();
     // Rust-owned terminals (switched mode) write to this socket through their own queue.
     let (own_tx, mut own_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    if local && *crate::terminals::SWITCHED {
+        crate::broadcast::register(own_tx.clone());
+    }
     let up = async {
         while let Some(Ok(m)) = b_rx.next().await {
             if let Browser::Text(t) = &m

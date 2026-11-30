@@ -161,21 +161,39 @@ pub static DB: LazyLock<Option<Mutex<Db>>> = LazyLock::new(|| {
 });
 
 /// One accepted hook: the store, then the SQLite writes it asks for (as `handleEvent` does).
-pub fn apply_hook(hook: &liteplus_jsjson::Object) {
-    let Ok(mut store) = STORE.lock() else { return };
-    let persist = store.handle(hook, now_ms());
-    let (Some(db), Some(session)) = (DB.as_ref(), store.get(&persist.session_id)) else {
-        return;
+pub fn apply_hook(
+    hook: &liteplus_jsjson::Object,
+) -> Option<liteplus_server::session_store::Persist> {
+    let Ok(mut store) = STORE.lock() else {
+        return None;
     };
-    let Ok(mut db) = db.lock() else { return };
+    let persist = store.handle(hook, now_ms());
     let id = String::from_utf16_lossy(&persist.session_id);
-    if let Some((prompt, at)) = &persist.full_prompt {
-        db.insert_full_prompt(&id, &String::from_utf16_lossy(prompt), *at);
+    if let Some(old) = &persist.replaces {
+        // `sessionAliases.set(replacesId, id)`: the terminal id keeps resolving to the card.
+        if let Ok(mut aliases) = ALIASES.lock() {
+            aliases.insert(String::from_utf16_lossy(old), id.clone());
+        }
     }
-    if persist.upsert {
-        let _ = db.upsert_session(session);
+    if let (Some(db), Some(session)) = (DB.as_ref(), store.get(&persist.session_id))
+        && let Ok(mut db) = db.lock()
+    {
+        if let Some((prompt, at)) = &persist.full_prompt {
+            db.insert_full_prompt(&id, &String::from_utf16_lossy(prompt), *at);
+        }
+        if persist.upsert {
+            let _ = db.upsert_session(session);
+        }
+        if let Some(old) = &persist.replaces {
+            let _ = db.migrate_session_id(&String::from_utf16_lossy(old), &id);
+        }
     }
+    store.get(&persist.session_id).is_some().then_some(persist)
 }
+
+/// `sessionAliases`: an old session id (a re-keyed card's terminal id) → the id it became.
+pub static ALIASES: LazyLock<Mutex<std::collections::HashMap<String, String>>> =
+    LazyLock::new(Default::default);
 
 /// Caps a hook body read into memory.
 const MAX_HOOK_BYTES: usize = 16 * 1024 * 1024;
@@ -209,7 +227,9 @@ async fn hooks(State(node): State<Original>, req: Request) -> Response {
             )
                 .into_response();
         };
-        apply_hook(&hook);
+        if let Some(persist) = apply_hook(&hook) {
+            crate::broadcast::schedule(persist.session_id, persist.replaces);
+        }
         return json("{\"ok\":true}".into());
     }
     let res = original::proxy(

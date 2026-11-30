@@ -169,6 +169,42 @@ impl Db {
         persist(&tx, session)?;
         tx.commit()
     }
+
+    /// `migrateSessionId`: a re-keyed session's rows move to its new id, in one transaction. The
+    /// old `sessions` row is dropped when the new one exists, else renamed. `notes` only when that
+    /// table has been made.
+    pub fn migrate_session_id(&mut self, old: &str, new: &str) -> Result<(), Error> {
+        if old == new {
+            return Ok(());
+        }
+        let tx = self.conn.transaction()?;
+        let has_notes: bool = tx
+            .query_row(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'notes'",
+                [],
+                |_| Ok(true),
+            )
+            .unwrap_or(false);
+        let mut tables = vec!["prompts", "responses", "tool_calls", "events"];
+        if has_notes {
+            tables.push("notes");
+        }
+        for t in tables {
+            tx.execute(
+                &format!("UPDATE {t} SET session_id = ?1 WHERE session_id = ?2"),
+                [new, old],
+            )?;
+        }
+        let exists: bool = tx
+            .query_row("SELECT 1 FROM sessions WHERE id = ?1", [new], |_| Ok(true))
+            .unwrap_or(false);
+        if exists {
+            tx.execute("DELETE FROM sessions WHERE id = ?1", [old])?;
+        } else {
+            tx.execute("UPDATE sessions SET id = ?1 WHERE id = ?2", [new, old])?;
+        }
+        tx.commit()
+    }
 }
 
 fn persist(tx: &Transaction, s: &Object) -> Result<(), Error> {

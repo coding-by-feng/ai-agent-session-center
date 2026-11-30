@@ -9,9 +9,15 @@ const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const post = (path, body) => fetch(`${BASE}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
 const ws = new WebSocket(`${BASE.replace('http', 'ws')}/?clientId=parity-harness&label=parity`);
 const out = new Map();
+const updates = new Map();
 ws.on('message', (raw) => {
   const m = JSON.parse(String(raw));
-  if (m.type === 'terminal_output') out.set(m.terminalId, (out.get(m.terminalId) ?? '') + Buffer.from(m.data ?? '', 'base64').toString('utf8'));
+  if (m.type === 'session_update' && m.session) {
+    const id = m.session.sessionId;
+    const seen = updates.get(id) ?? { replaced: null, last: null };
+    updates.set(id, { replaced: m.session.replacesId ?? seen.replaced, last: { status: m.session.status, title: m.session.title, terminalId: m.session.terminalId, promptCount: (m.session.promptHistory ?? []).length } });
+  }
+    if (m.type === 'terminal_output') out.set(m.terminalId, (out.get(m.terminalId) ?? '') + Buffer.from(m.data ?? '', 'base64').toString('utf8'));
 });
 await new Promise((ok, fail) => { ws.once('open', ok); ws.once('error', fail); });
 const until = async (what, test, ms = 15000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await test()) return; await sleep(100); } throw new Error(`timed out: ${what}`); };
@@ -43,6 +49,7 @@ await sleep(500);
 const list = await sessions();
 const keep = ['sessionId', 'terminalId', 'status', 'title', 'projectName', 'promptCount', 'currentPrompt', 'source', 'isExternal', 'pendingProceedAt'];
 const view = process.env.FULL === '1' ? Object.values(list) : Object.values(list).map((s) => Object.fromEntries(keep.filter((k) => k in s).map((k) => [k, s[k]])));
-console.log(label(JSON.stringify(view, null, 1)));
+await sleep(400);
+console.log(label(JSON.stringify(view, null, 1) + '\nupdates ' + JSON.stringify([...updates].map(([id, u]) => ({ id, ...u })), null, 1)));
 ws.close();
 process.exit(0);

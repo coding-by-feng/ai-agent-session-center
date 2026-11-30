@@ -139,6 +139,10 @@ fn spawn(id: &str, cwd: &str, command: &str) -> std::io::Result<Arc<Term>> {
             if let Ok(mut terms) = TERMS.lock() {
                 terms.remove(&exit_id);
             }
+            // The terminal-exit callback (Node announces nothing here either).
+            if let Ok(mut store) = STORE.lock() {
+                store.terminal_exited(&exit_id);
+            }
         },
     )?;
     let t = Arc::new(Term {
@@ -251,8 +255,13 @@ pub async fn create(State(node): State<Original>, req: Request) -> Response {
         command: "claude".into(),
     };
     if let Ok(mut store) = STORE.lock() {
-        store.create_terminal_session(&card, now_ms());
+        let session = store.create_terminal_session(&card, now_ms());
+        // `dbUpsertSession(session)` at creation, as Node does.
+        if let Some(Ok(mut db)) = crate::native::DB.as_ref().map(|d| d.lock()) {
+            let _ = db.upsert_session(session);
+        }
     }
+    crate::broadcast::now(&units(&id));
     json(format!("{{\"ok\":true,\"terminalId\":\"{id}\"}}"))
 }
 

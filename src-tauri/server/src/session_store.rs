@@ -453,6 +453,40 @@ impl Store {
         Some(None)
     }
 
+    /// The terminal-exit callback: the card that owns the terminal (its id is the terminal's), else
+    /// the first card using it as its agent or ops terminal, lets it go. Returns that card's id.
+    pub fn terminal_exited(&mut self, terminal_id: &str) -> Option<Units> {
+        let tid = units(terminal_id);
+        let is = |o: &Object, k: &str| text(o, k).is_some_and(|v| *v == tid);
+        let mut fallback: Option<(Units, bool)> = None;
+        let mut owner: Option<Units> = None;
+        for id in self.ids() {
+            let Some(o) = self.sessions.get(&id) else {
+                continue;
+            };
+            if is(o, "terminalId") {
+                if is(o, "sessionId") {
+                    owner = Some(id);
+                    break;
+                }
+                fallback.get_or_insert((id, false));
+            } else if is(o, "opsTerminalId") {
+                fallback.get_or_insert((id, true));
+            }
+        }
+        let (id, ops) = owner.map(|id| (id, false)).or(fallback)?;
+        let o = self.sessions.get_mut(&id)?;
+        if ops {
+            put(o, "opsTerminalId", Json::Null);
+        } else {
+            put(o, "lastTerminalId", Json::Str(tid));
+            put(o, "terminalId", Json::Null);
+            put(o, "pendingRequest", Json::Null);
+            self.requests.remove(&id);
+        }
+        Some(id)
+    }
+
     /// `createTerminalSession` for a new card (no session owns the terminal yet): the `connecting`
     /// card a dashboard terminal shows until its agent's first hook (Priority 1) re-keys it.
     pub fn create_terminal_session(&mut self, t: &TerminalCard, now: f64) -> &Object {
@@ -1372,6 +1406,33 @@ mod terminal_tests {
         assert_eq!(text(o, "sessionId"), Some(&units("u2")));
         assert_eq!(text(o, "title"), Some(&units("Alpha")));
         assert_eq!(store.ids().last(), Some(&units("u2")));
+    }
+
+    #[test]
+    fn terminal_exit_unlinks_the_owner_first() {
+        let mut store = Store::default();
+        let card = |id: &str| TerminalCard {
+            terminal_id: id.into(),
+            host: "localhost".into(),
+            username: "u".into(),
+            working_dir: "/w".into(),
+            work_dir: "/w".into(),
+            home: "/h".into(),
+            title: None,
+            command: "claude".into(),
+        };
+        store.create_terminal_session(&card("term-2"), 1.0);
+        store.create_terminal_session(&card("term-3"), 1.0);
+        // A later card that took term-3 over (not its owner) is only the fallback.
+        if let Some(o) = store.get_mut(&units("term-2")) {
+            put(o, "terminalId", s("term-3"));
+        }
+        assert_eq!(store.terminal_exited("term-3"), Some(units("term-3")));
+        let o = store.get(&units("term-3")).expect("card");
+        assert_eq!(field(o, "terminalId"), Some(&Json::Null));
+        assert_eq!(text(o, "lastTerminalId"), Some(&units("term-3")));
+        assert_eq!(store.terminal_exited("term-3"), Some(units("term-2")));
+        assert_eq!(store.terminal_exited("term-9"), None);
     }
 
     #[test]

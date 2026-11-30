@@ -1,4 +1,5 @@
 mod agenda;
+mod broadcast;
 mod daily;
 mod edits;
 mod history;

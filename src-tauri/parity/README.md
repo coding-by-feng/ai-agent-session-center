@@ -118,12 +118,15 @@ requireExistingDir; anything else goes to Node) de-duplicates like `findActiveSe
 starts `$SHELL -l` on a PTY (`server/src/pty.rs`), types `claude` once the shell is quiet and adds
 the connecting card; hooks go to the Rust store only (`{ok:true}`), where Priority 1 re-keys the
 card; the WebSocket relay serves those terminals' subscribe, input, resize and output (base64)
-itself and passes every other frame to Node. Session broadcasts are still Node's, so a browser
-does not see Rust's card change live yet. `switched-compare.sh` (SCRATCH_DIR) runs the terminal
+itself and passes every other frame to Node. Rust's cards are announced as `session_update` on plainly local
+sockets (a new card at once, a hook's update held 250 ms and merged, `replacesId` kept; remote
+sockets get none from Rust, failing closed); a re-key records the alias and moves the card's
+rows (`migrateSessionId`); a terminal exit unlinks the card (`registerTerminalExitCallback`). `switched-compare.sh` (SCRATCH_DIR) runs the terminal
 scenario on plain Node and on switched Rust with the stubs first on PATH, a profile-free shell
 and a scratch HOME, and diffs every session field (paths under the two homes and real pids
-excepted; times within 5 ms share a label, since Node reads the clock twice per handler). It
-matches; dropping the ended card's `isHistorical` fails it.
+excepted; times within 5 ms share a label, since Node reads the clock twice per handler), each
+session's last `session_update` and whether one carried `replacesId`, and both SQLite files
+(`LABEL_IDS=1 db-compare.mjs`). It matches; dropping the `replacesId` from updates, dropping the ended card's `isHistorical` fails it.
 
 Known gap until P5: axum matches paths exactly, Express case-insensitively and with a trailing
 slash, so `/api/Agenda/` still reaches Node, which has its own copy of the data.
