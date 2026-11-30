@@ -16,6 +16,7 @@ pub mod pty;
 pub mod pty_ring;
 pub mod queue_codec;
 pub mod queue_mirror;
+pub mod relaunch;
 pub mod rooms;
 pub mod session_alias;
 pub mod session_edits;

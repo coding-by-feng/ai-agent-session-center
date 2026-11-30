@@ -3,7 +3,7 @@
 
 /// `CLAUDE_SESSION_UUID_RE.test(id)`: a UUID anywhere in the id, any case (the pattern is not
 /// anchored).
-fn has_uuid(id: &str) -> bool {
+pub fn has_session_uuid(id: &str) -> bool {
     let b = id.as_bytes();
     let groups = [8, 4, 4, 4, 12];
     let len = 36;
@@ -22,7 +22,7 @@ fn has_uuid(id: &str) -> bool {
 /// `buildResumeCommand` for a plain `claude` card resumed by the terminal route (no title, no
 /// project path, so the resume is never "certain" and keeps its fresh fallback).
 pub fn plain_claude_resume(id: &str) -> String {
-    if !has_uuid(id) {
+    if !has_session_uuid(id) {
         return "claude".into();
     }
     let safe = id.replace('\'', "'\"'\"'");
@@ -64,7 +64,7 @@ pub fn quote_session_title(title: &str) -> String {
 }
 
 /// JS `trim` whitespace.
-fn js_trim(s: &str) -> &str {
+pub fn js_trim(s: &str) -> &str {
     s.trim_matches(|c: char| {
         matches!(
             c,
@@ -80,7 +80,22 @@ fn js_trim(s: &str) -> &str {
     })
 }
 
-/// `appendSessionName` for a command with no `-n` of its own: `<command> -n "<title>"` for a
+/// `stripClaudeSessionName`.
+pub fn strip_session_name(command: &str) -> String {
+    static RE: std::sync::LazyLock<Option<regex::Regex>> = std::sync::LazyLock::new(|| {
+        let (s, ns) = (JS_SPACE, JS_NONSPACE);
+        let not_dash = ns.replacen("[^", r"[^\-", 1);
+        re(&format!(
+            r#"{s}+(?:-n|--name)(?:{s}+|=)(?:"(?:[^"\\]|\\[^\n\r\x{{2028}}\x{{2029}}])*"|'[^']*'|{ns}+(?:{s}+{not_dash}{ns}*)*)"#
+        ))
+    });
+    match RE.as_ref() {
+        Some(r) => js_trim(&r.replace_all(command, "")).to_string(),
+        None => command.into(),
+    }
+}
+
+/// `appendSessionName`: `<command> -n "<title>"`, any `-n` of its own replaced, for a
 /// Claude command and a title that is not blank once control runs are spaces.
 pub fn append_session_name(command: &str, title: Option<&str>) -> String {
     if !command.starts_with("claude") {
@@ -106,7 +121,11 @@ pub fn append_session_name(command: &str, title: Option<&str>) -> String {
     if t.is_empty() {
         return command.into();
     }
-    format!("{command} -n {}", quote_session_title(t))
+    format!(
+        "{} -n {}",
+        strip_session_name(command),
+        quote_session_title(t)
+    )
 }
 
 /// `applyStatusLineTap`: after the first word of each simple command that is `claude` and has no
@@ -182,8 +201,8 @@ pub fn apply_status_line_tap(command: &str) -> String {
 }
 
 /// JS `\s`, and its negation `\S`.
-const JS_SPACE: &str = r"[\t\n\x0B\x0C\r \x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]";
-const JS_NONSPACE: &str = r"[^\t\n\x0B\x0C\r \x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]";
+pub const JS_SPACE: &str = r"[\t\n\x0B\x0C\r \x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]";
+pub const JS_NONSPACE: &str = r"[^\t\n\x0B\x0C\r \x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]";
 
 fn re(pattern: &str) -> Option<regex::Regex> {
     regex::Regex::new(pattern).ok()
@@ -322,6 +341,40 @@ fn has_flag(text: &str, flag: &str) -> bool {
 /// `FLAG_EFFORT_LEVELS`.
 const FLAG_EFFORT_LEVELS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
+/// `cleaned.replace(/\s+--<flag>(?:=\S*|\s+(?!-)\S+|(?=\s|$))/g, '')`.
+fn drop_flag(command: &str, flag: &str) -> String {
+    let (s, ns) = (JS_SPACE, JS_NONSPACE);
+    let not_dash = ns.replacen("[^", r"[^\-", 1);
+    let Some(r) = re(&format!("{s}+{flag}(={ns}*|{s}+{not_dash}{ns}*)?")) else {
+        return command.into();
+    };
+    r.replace_all(command, |c: &regex::Captures| {
+        let whole = c.get(0).map_or("", |m| m.as_str());
+        let end = c.get(0).map_or(0, |m| m.end());
+        let bare = command[end..].chars().next().is_none_or(re_is_js_space);
+        if c.get(1).is_some() || bare {
+            String::new()
+        } else {
+            whole.to_string()
+        }
+    })
+    .into_owned()
+}
+
+/// `applyClaudeLaunchFlags(…, { replace: true })`: the model given replaces the line's own, and the
+/// line's effort always goes.
+pub fn replace_launch_flags(command: &str, model: Option<&str>, effort: Option<&str>) -> String {
+    if !command.starts_with("claude") {
+        return command.into();
+    }
+    let mut line = sanitize_model_in_command(command);
+    if !sanitize_model_id(model).is_empty() {
+        line = drop_flag(&line, "--model");
+    }
+    let line = drop_flag(&line, "--effort");
+    with_launch_flags(line, model, effort)
+}
+
 /// `applyClaudeLaunchFlags` for a Claude command whose line carries no `--model` / `--effort` of its own to
 /// replace (the lines this server builds): `--model` and `--effort` straight after `claude`.
 pub fn apply_claude_launch_flags(
@@ -332,7 +385,10 @@ pub fn apply_claude_launch_flags(
     if !command.starts_with("claude") {
         return command.into();
     }
-    let cleaned = sanitize_model_in_command(command);
+    with_launch_flags(sanitize_model_in_command(command), model, effort)
+}
+
+fn with_launch_flags(cleaned: String, model: Option<&str>, effort: Option<&str>) -> String {
     let safe_model = sanitize_model_id(model);
     let flag_effort = if effort == Some("ultracode") {
         Some("xhigh")

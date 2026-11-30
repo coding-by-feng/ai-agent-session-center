@@ -1485,7 +1485,7 @@ pub fn is_agent_cli_command(command: &str) -> bool {
 }
 
 /// `startupCommand || sshCommand || sshConfig?.command`.
-fn launch_command(o: &Object) -> String {
+pub(crate) fn launch_command(o: &Object) -> String {
     let nested = match field(o, "sshConfig") {
         Some(Json::Obj(c)) => text(c, "command"),
         _ => None,

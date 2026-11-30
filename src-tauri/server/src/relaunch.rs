@@ -1,0 +1,221 @@
+//! The line a relaunch types for a local `claude` card: `buildResumeCommand`, `reconnectResumeLine` and
+//! `relaunchLineOf`. `None` when the card's line is another CLI's, a plain shell's or a central's.
+use std::path::Path;
+use std::sync::LazyLock;
+
+use liteplus_jsjson::{units, Json, Object};
+use regex::{Captures, Regex};
+
+use crate::launch_line::{
+    append_session_name, has_session_uuid, is_js_space, js_trim, reconstruct_permission_flags,
+    replace_launch_flags, strip_session_name, JS_NONSPACE, JS_SPACE,
+};
+use crate::session_store::{agent_kind_of_command, launch_command};
+
+fn re(pattern: &str) -> Option<Regex> {
+    Regex::new(&pattern.replace(r"\s", JS_SPACE).replace(r"\S", JS_NONSPACE)).ok()
+}
+
+const UUID: &str = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
+static PATH_RE: LazyLock<Option<Regex>> = LazyLock::new(|| re(r"^\S*/claude"));
+static POSITIONAL_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    re(&format!(
+        r#"^([cC][lL][aA][uU][dD][eE])\s+(?:'{UUID}'|"{UUID}"|{UUID})"#
+    ))
+});
+static RESUME_RE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| re(r"\s+--(?:resume\s+'[^']*'|resume\s+\S+|continue)(?-u:\b)"));
+static FORK_RE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| re(r"\s+--fork-session(?:\s+'[^']*'|\s+\S+)?"));
+static NAME_RE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    re(
+        r#"(?:-n|--name)(?:\s+|=)(?:"((?:[^"\\]|\\[^\n\r\x{2028}\x{2029}])*)"|'([^']*)'|(\S+(?:\s+[^\s\-]\S*)*))"#,
+    )
+});
+
+/// `stripClaudeSessionFlags`.
+fn strip_session_flags(command: &str) -> Option<String> {
+    let bare = PATH_RE.as_ref()?.replace(command, "claude").into_owned();
+    let bare = match POSITIONAL_RE.as_ref()?.captures(&bare) {
+        Some(c) => {
+            let end = c.get(0)?.end();
+            let word = c.get(1)?.as_str();
+            match bare[end..].chars().next() {
+                Some(next) if !is_js_space(next) => bare.clone(),
+                _ => format!("{word}{}", &bare[end..]),
+            }
+        }
+        None => bare,
+    };
+    let bare = RESUME_RE.as_ref()?.replace_all(&bare, "");
+    let bare = FORK_RE.as_ref()?.replace_all(&bare, "");
+    Some(js_trim(&bare).to_string())
+}
+
+/// `extractSessionName`.
+fn extract_name(command: &str) -> Option<String> {
+    let c: Captures = NAME_RE.as_ref()?.captures(command)?;
+    let name = match (c.get(1), c.get(2).or(c.get(3))) {
+        (Some(quoted), _) => {
+            let mut out = String::new();
+            let mut chars = quoted.as_str().chars();
+            while let Some(ch) = chars.next() {
+                match ch {
+                    '\\' => out.extend(chars.next()),
+                    ch => out.push(ch),
+                }
+            }
+            out
+        }
+        (None, Some(plain)) => plain.as_str().into(),
+        (None, None) => return None,
+    };
+    Some(js_trim(&name).to_string()).filter(|n| !n.is_empty())
+}
+
+/// `commandStartsWithCli`.
+fn names_cli(command: &str, cli: &str) -> bool {
+    let cmd = js_trim(command).to_lowercase();
+    if cmd.is_empty() {
+        return cli == "claude";
+    }
+    cmd.match_indices(cli).any(|(at, _)| {
+        let before = cmd[..at].chars().next_back();
+        let after = cmd[at + cli.len()..].chars().next();
+        before.is_none_or(|c| c == '/' || is_js_space(c)) && after.is_none_or(is_js_space)
+    })
+}
+
+fn safe_id(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// `resolveResumableClaudeSessionId(…) !== null`: the conversation is on this disk.
+fn on_disk(id: &str, project: &str, transcript: Option<&str>, home: &Path) -> bool {
+    if project.is_empty() {
+        return false;
+    }
+    if !id.starts_with("term-") && safe_id(id) {
+        let rest = project.strip_prefix('/').unwrap_or(project);
+        let plain = rest.replace('/', "-");
+        let dots = rest.replace(['/', '.'], "-");
+        let root = home.join(".claude/projects");
+        if [format!("-{plain}"), plain.clone(), format!("-{dots}")]
+            .iter()
+            .any(|d| root.join(d).join(format!("{id}.jsonl")).exists())
+        {
+            return true;
+        }
+    }
+    let Some(path) = transcript.filter(|t| !t.is_empty() && Path::new(t).exists()) else {
+        return false;
+    };
+    let base = path.trim_end_matches('/').rsplit('/').next().unwrap_or("");
+    let recorded = match base.strip_suffix(".jsonl") {
+        Some(stem) if !stem.is_empty() => stem,
+        _ => base,
+    };
+    !recorded.starts_with("term-") && safe_id(recorded)
+}
+
+fn text(o: &Object, key: &str) -> Option<String> {
+    match o.get(&units(key)) {
+        Some(Json::Str(t)) => Some(String::from_utf16_lossy(t)),
+        _ => None,
+    }
+}
+
+/// Does the card run a local Claude that is no central?
+pub fn is_local_claude(card: &Object) -> bool {
+    let command = launch_command(card);
+    let host = match card.get(&units("sshConfig")) {
+        Some(Json::Obj(c)) => text(c, "host").unwrap_or_default(),
+        _ => String::new(),
+    };
+    matches!(card.get(&units("central")), None | Some(Json::Null))
+        && ["", "localhost", "127.0.0.1"].contains(&host.as_str())
+        && !command.contains("AASC_MCP_TOKEN")
+        && !command.contains("mcp_servers.aasc.")
+        && !matches!(
+            agent_kind_of_command(&command),
+            Some("opencode" | "antigravity" | "codex")
+        )
+        && !names_cli(&command, "codex")
+        && names_cli(&command, "claude")
+}
+
+/// `buildResumeCommand(card, id)`.
+pub fn resume_line(card: &Object, id: &str, home: &Path) -> Option<String> {
+    if !is_local_claude(card) {
+        return None;
+    }
+    let original = launch_command(card);
+    let base = strip_session_flags(if original.is_empty() {
+        "claude"
+    } else {
+        &original
+    })?;
+    let base = strip_session_name(if base.is_empty() { "claude" } else { &base });
+    let base = reconstruct_permission_flags(&base, text(card, "permissionMode").as_deref());
+    let base = replace_launch_flags(
+        &base,
+        text(card, "model").as_deref(),
+        text(card, "effortLevel").as_deref(),
+    );
+    let title = text(card, "title").or_else(|| extract_name(&original));
+    let base = append_session_name(&base, title.as_deref());
+    if !has_session_uuid(id) {
+        return Some(base);
+    }
+    let safe = id.replace('\'', r#"'"'"'"#);
+    let project = text(card, "projectPath").unwrap_or_default();
+    if on_disk(id, &project, text(card, "transcriptPath").as_deref(), home) {
+        return Some(format!("{base} --resume '{safe}'"));
+    }
+    Some(format!("{base} --resume '{safe}' || {base}"))
+}
+
+/// `resumableIdOf`.
+pub fn resumable_id(card: &Object) -> String {
+    let id = text(card, "sessionId").unwrap_or_default();
+    match text(card, "launchResumeId").filter(|r| !r.is_empty()) {
+        Some(launched) if id.starts_with("term-") || id.starts_with("pty-") => launched,
+        _ => id,
+    }
+}
+
+/// `relaunchLineOf`.
+fn renamed(command: &str, title: Option<&str>) -> String {
+    let line = js_trim(command);
+    if line.split(is_js_space).next() != Some("claude") {
+        return command.into();
+    }
+    let title = title.filter(|t| !t.is_empty()).map(String::from);
+    append_session_name(
+        &strip_session_name(line),
+        title.or_else(|| extract_name(line)).as_deref(),
+    )
+}
+
+/// `openCardTerminal`'s line for a card that was not just rejoined.
+pub fn reconnect_line(card: &Object, home: &Path) -> Option<String> {
+    if !is_local_claude(card) {
+        return None;
+    }
+    let id = resumable_id(card);
+    if Some(&id) != text(card, "sessionId").as_ref() {
+        return resume_line(card, &id, home);
+    }
+    let full = |o: &Object, k| text(o, k).filter(|t| !t.is_empty());
+    let ssh = match card.get(&units("sshConfig")) {
+        Some(Json::Obj(c)) if full(c, "username").is_some() => full(c, "command"),
+        _ => None,
+    };
+    let stored = full(card, "startupCommand")
+        .or(ssh)
+        .unwrap_or_else(|| "claude".into());
+    Some(renamed(&stored, text(card, "title").as_deref()))
+}

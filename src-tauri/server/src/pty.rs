@@ -33,6 +33,9 @@ pub const TUI_DEFAULTS: [(&str, &str); 3] = [
     ("CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION", "true"),
 ];
 
+/// The Automation mark (`HOOK_LEVEL_ENV`): only a launch's own, never the server's.
+pub const HOOK_LEVEL_ENV: &str = "AASC_HOOK_LEVEL";
+
 /// A central's bearer token (`MCP_TOKEN_ENV`): never inherited, only given by its own launch.
 pub const MCP_TOKEN_ENV: &str = "AASC_MCP_TOKEN";
 
@@ -47,7 +50,7 @@ pub fn launch_env(
     let mut env: Vec<(String, String)> = parent
         .into_iter()
         .filter(|(k, _)| !STRIPPED_ENV.contains(&k.as_str()) && k != MCP_TOKEN_ENV)
-        .filter(|(k, _)| k != "AGENT_MANAGER_TERMINAL_ID")
+        .filter(|(k, _)| k != "AGENT_MANAGER_TERMINAL_ID" && k != HOOK_LEVEL_ENV)
         .collect();
     env.push(("AGENT_MANAGER_TERMINAL_ID".into(), terminal_id.into()));
     for (k, v) in TUI_DEFAULTS {
@@ -249,18 +252,36 @@ impl Pty {
     }
 
     /// `closeTerminal`: each child of the shell is group-terminated (SIGTERM, then SIGKILL after
-    /// 2 s), then the shell is killed. Returns once every child has gone, or false when one
-    /// outlived SIGKILL (`closeTerminalAndWait`).
+    /// 2 s) and the shell is hung up at once, before it can run what follows the stopped command
+    /// (`claude --resume x || claude`): it is held with SIGSTOP while the children are signalled.
+    /// Returns once every child has gone, or false when one outlived SIGKILL (`closeTerminalAndWait`).
     pub fn close(&self) -> bool {
-        let children = self.pid.map(child_pids).unwrap_or_default();
-        // Every child is signalled, even after one outlives SIGKILL.
-        let results: Vec<bool> = children.into_iter().map(terminate_tree).collect();
-        let gone = results.iter().all(|ok| *ok);
+        use nix::sys::signal::{kill, Signal};
+        // A reaped shell's pid may be another process by now.
+        let running = self
+            .child
+            .lock()
+            .is_ok_and(|mut c| matches!(c.try_wait(), Ok(None)));
+        let shell = self.pid.filter(|_| running);
+        let raw = shell.and_then(|p| i32::try_from(p).ok()).filter(|p| *p > 1);
+        let raw = raw.map(nix::unistd::Pid::from_raw);
+        if let Some(p) = raw {
+            let _ = kill(p, Signal::SIGSTOP);
+        }
+        let children = shell.map(child_pids).unwrap_or_default();
+        let targets: Vec<Target> = children.into_iter().filter_map(Target::of).collect();
+        targets.iter().for_each(|t| t.signal(Signal::SIGTERM));
+        if let Some(p) = raw {
+            let _ = kill(p, Signal::SIGHUP);
+            let _ = kill(p, Signal::SIGCONT);
+        }
         if let Ok(mut child) = self.child.lock() {
             let _ = child.kill();
             let _ = child.wait();
         }
-        gone
+        // Every child is waited for, even after one outlives SIGKILL.
+        let results: Vec<bool> = targets.iter().map(Target::finish).collect();
+        results.iter().all(|ok| *ok)
     }
 }
 
@@ -287,40 +308,57 @@ fn alive(pid: i32) -> bool {
 /// `terminateProcessTree`: SIGTERM to the pid's group (never a group of 1 or less, nor this
 /// server's own group), else to the pid; SIGKILL after 2 s. True once it is gone.
 pub fn terminate_tree(pid: u32) -> bool {
-    use nix::sys::signal::{kill, killpg, Signal};
-    use nix::unistd::{getpgid, Pid};
-    let Ok(raw) = i32::try_from(pid) else {
+    let Some(target) = Target::of(pid) else {
         return true;
     };
-    if raw <= 1 || !alive(raw) {
-        return true;
+    target.signal(nix::sys::signal::Signal::SIGTERM);
+    target.finish()
+}
+
+/// A live process to end, with its group as it was when it was found.
+struct Target {
+    pid: nix::unistd::Pid,
+    group: Option<nix::unistd::Pid>,
+}
+
+impl Target {
+    fn of(pid: u32) -> Option<Target> {
+        use nix::unistd::{getpgid, Pid};
+        let raw = i32::try_from(pid).ok().filter(|p| *p > 1 && alive(*p))?;
+        let pid = Pid::from_raw(raw);
+        let own = getpgid(None).ok();
+        let group = getpgid(Some(pid)).ok();
+        Some(Target {
+            pid,
+            group: group.filter(|g| g.as_raw() > 1 && Some(*g) != own),
+        })
     }
-    let target = Pid::from_raw(raw);
-    let group = getpgid(Some(target)).ok();
-    let own = getpgid(None).ok();
-    let signal = |sig: Signal| {
-        let sent =
-            group.is_some_and(|g| g.as_raw() > 1 && Some(g) != own && killpg(g, sig).is_ok());
-        if !sent {
-            let _ = kill(target, sig);
+
+    fn signal(&self, sig: nix::sys::signal::Signal) {
+        use nix::sys::signal::{kill, killpg};
+        if !self.group.is_some_and(|g| killpg(g, sig).is_ok()) {
+            let _ = kill(self.pid, sig);
         }
-    };
-    let wait = |limit: Duration| {
-        let start = Instant::now();
-        while start.elapsed() < limit {
-            if !alive(raw) {
-                return true;
+    }
+
+    /// Gone within 2 s of its SIGTERM, or of a SIGKILL 1 s later.
+    fn finish(&self) -> bool {
+        let wait = |limit: Duration| {
+            let start = Instant::now();
+            while start.elapsed() < limit {
+                if !alive(self.pid.as_raw()) {
+                    return true;
+                }
+                std::thread::sleep(Duration::from_millis(50));
             }
-            std::thread::sleep(Duration::from_millis(50));
+            !alive(self.pid.as_raw())
+        };
+        if wait(Duration::from_secs(2)) {
+            return true;
         }
-        !alive(raw)
-    };
-    signal(Signal::SIGTERM);
-    if wait(Duration::from_secs(2)) {
-        return true;
+        self.signal(nix::sys::signal::Signal::SIGKILL);
+        wait(Duration::from_secs(1))
     }
-    signal(Signal::SIGKILL);
-    wait(Duration::from_secs(1))
 }
 
 #[cfg(test)]
@@ -338,6 +376,7 @@ mod tests {
                     ("PATH".to_string(), "/usr/bin:/bin".to_string()),
                     ("CLAUDE_CODE_CHILD_SESSION".into(), "1".into()),
                     ("AASC_MCP_TOKEN".into(), "inherited".into()),
+                    ("AASC_HOOK_LEVEL".into(), "lite".into()),
                     ("DISABLE_AUTO_UPDATE".into(), "mine".into()),
                 ],
                 "term-test",
@@ -387,6 +426,29 @@ mod tests {
     }
 
     #[test]
+    fn closing_never_starts_the_fallback_command() {
+        // `claude --resume x || claude`: the shell must not go on when its agent is stopped.
+        for n in 0..5 {
+            let (tx, rx) = mpsc::channel();
+            let marker =
+                std::env::temp_dir().join(format!("aasc-fallback-{}-{n}", std::process::id()));
+            let line = format!(
+                "set -m; echo up; sleep 30 || echo ran > '{}'",
+                marker.display()
+            );
+            let pty = sh(&line, tx);
+            let mut seen = String::new();
+            assert!(until(&rx, &mut seen, "up"), "{seen}");
+            std::thread::sleep(Duration::from_millis(200));
+            assert!(pty.close());
+            std::thread::sleep(Duration::from_millis(100));
+            let ran = marker.exists();
+            let _ = std::fs::remove_file(&marker);
+            assert!(!ran, "the fallback ran");
+        }
+    }
+
+    #[test]
     fn owns_only_its_own_session() {
         let (tx, rx) = mpsc::channel();
         let pty = sh("set -m; sleep 30 & echo child:$!; wait", tx);
@@ -406,6 +468,7 @@ mod tests {
                 ("CLAUDECODE".to_string(), "1".to_string()),
                 ("APP_USER_DATA".into(), "/x".into()),
                 ("AASC_MCP_TOKEN".into(), "old".into()),
+                ("AASC_HOOK_LEVEL".into(), "lite".into()),
                 ("HOME".into(), "/h".into()),
                 ("CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN".into(), "0".into()),
             ],
@@ -424,6 +487,7 @@ mod tests {
         assert_eq!(get("CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN"), Some("0"));
         assert_eq!(get("DISABLE_AUTO_UPDATE"), Some("true"));
         assert_eq!(get("AASC_MCP_TOKEN"), Some("new"));
+        assert_eq!(get("AASC_HOOK_LEVEL"), None);
         assert_eq!(env.iter().filter(|(k, _)| k == "AASC_MCP_TOKEN").count(), 1);
     }
 

@@ -125,13 +125,24 @@ pub fn owns_process(id: &str, pid: u32) -> bool {
 /// `closeTerminal`: the terminal leaves the list (its clients hear nothing, and its card keeps its id,
 /// as in Node, where the exit callback is disposed before the PTY dies), and the PTY and what runs in it are ended in the background.
 pub fn close(id: &str) {
-    let gone = TERMS.lock().ok().and_then(|mut t| t.remove(id));
-    let Some(t) = gone else { return };
+    if let Some(t) = take(id) {
+        std::thread::spawn(move || t.pty.close());
+    }
+}
+
+/// `closeTerminalAndWait`: false when something in it outlived SIGKILL. Blocks.
+pub fn close_and_wait(id: &str) -> bool {
+    take(id).is_none_or(|t| t.pty.close())
+}
+
+/// Takes a terminal off the list.
+fn take(id: &str) -> Option<Arc<Term>> {
+    let t = TERMS.lock().ok().and_then(|mut t| t.remove(id))?;
     if let Ok(mut store) = STORE.lock() {
         store.matching.drop_terminal(&units(id));
     }
     release_restore_launch(id);
-    std::thread::spawn(move || t.pty.close());
+    Some(t)
 }
 
 /// The terminal-exit callback, for a PTY that ended by itself (Node announces nothing here either).

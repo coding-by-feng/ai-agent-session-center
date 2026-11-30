@@ -95,16 +95,16 @@ pub async fn kill(State(node): State<Original>, req: Request) -> Response {
     let mut pid = None;
     let mut survived = false;
     if let Some(t) = terminal.clone() {
+        // The terminal first: its shell must not go on to `|| claude` when the agent is stopped. The
+        // agent is then ended by itself when the close did not reach it.
         let ended = tokio::task::spawn_blocking(move || {
             let own = cached.filter(|p| terminals::owns_process(&t, *p));
+            terminals::close_and_wait(&t);
             let gone = own.is_none_or(liteplus_server::pty::terminate_tree);
             (own, gone)
         });
         let (own, gone) = ended.await.unwrap_or((None, false));
         (pid, survived) = (own, !gone);
-    }
-    if let Some(t) = &terminal {
-        terminals::close(t);
     }
     if survived {
         let p = pid.unwrap_or_default();

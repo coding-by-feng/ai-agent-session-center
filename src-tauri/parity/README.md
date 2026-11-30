@@ -151,6 +151,14 @@ share-all, alert level, Mute, Alert, accent and model on Rust-owned cards, check
 Mute and Alert read the rooms in Rust and the level table from Node. Sharing does not raise the rooms' revision here
 (Node numbers it), and `GET /api/rooms` maps only ids the store holds. A refused body still goes to Node, except `hook-level`.
 
+Relaunch lines (`server/src/relaunch.rs`, `relaunch-compare.sh [cases] [seed]`): resume, reconnect and the restore's
+renamed line against Node's own functions on random cards, with conversations on and off disk. Not wired to a route yet.
+
+Closing a terminal signals its children and hangs its shell up together; waiting for the children first let the shell of
+`claude --resume x || claude` start the fallback (tested with job control). The SIGSTOP held meanwhile closes what is left
+of that gap; no test shows it (removing it alone still passes). The kill route closes the terminal first for the same reason. Node's close relies on signalling both in one tick, and Node's kill
+route ends the agent before it closes the terminal.
+
 
 `/effort ultracode` and `/remote-control <name>` are typed once the output shows `Claude Code`, 2.5 s later and
 800 ms apart, as Node does; anything else goes to Node) de-duplicates like `findActiveSessionByConfig`,
