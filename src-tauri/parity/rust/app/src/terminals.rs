@@ -21,7 +21,10 @@ pub static SWITCHED: LazyLock<bool> =
     LazyLock::new(|| std::env::var("LITEPLUS_SWITCHED").is_ok_and(|v| v == "1"));
 
 /// `POST /api/terminals` fields the switched path handles; any other field goes to Node.
-const HANDLED: [&str; 7] = [
+const HANDLED: [&str; 10] = [
+    "permissionMode",
+    "model",
+    "effortLevel",
     "resumeSessionId",
     "originalSessionId",
     "workingDir",
@@ -133,14 +136,30 @@ fn auto_session_name(work_dir: &str, home: &str) -> String {
 /// What the PTY is typed, as Node builds it for a plain local `claude`: a fresh launch is named
 /// (`-n`, the title or an auto name), a resume is `buildResumeCommand`'s line; then the
 /// status-line tap when it is on (`withStatusLineTap`).
-fn launch_line(resume: Option<&str>, title: Option<&str>, work_dir: &str, home: &str) -> String {
+/// The launch's flags: `permissionMode`, `model`, `effortLevel`.
+struct Flags<'a> {
+    permission_mode: Option<&'a str>,
+    model: Option<&'a str>,
+    effort: Option<&'a str>,
+}
+
+fn launch_line(
+    resume: Option<&str>,
+    title: Option<&str>,
+    work_dir: &str,
+    home: &str,
+    f: &Flags,
+) -> String {
     use liteplus_server::launch_line as ll;
+    // `createTerminal` names every launch, a resume too, so the folder's count moves on either way.
+    let name = title.map_or_else(|| auto_session_name(work_dir, home), str::to_string);
     let line = match resume {
-        Some(id) => ll::plain_claude_resume(id),
-        None => {
-            let name = title.map_or_else(|| auto_session_name(work_dir, home), str::to_string);
-            ll::append_session_name("claude", Some(&name))
-        }
+        Some(id) => ll::claude_resume_line(id, f.permission_mode, f.model, f.effort),
+        None => ll::apply_claude_launch_flags(
+            &ll::append_session_name("claude", Some(&name)),
+            f.model,
+            f.effort,
+        ),
     };
     let disabled = std::env::var("AASC_DISABLE_STATUSLINE_TAP").is_ok_and(|v| v == "1");
     if ll::status_line_tap_on(std::path::Path::new(home), disabled) {
@@ -260,6 +279,14 @@ pub async fn create(State(node): State<Original>, req: Request) -> Response {
             o.iter()
                 .all(|(k, _)| HANDLED.iter().any(|h| units(h) == *k))
                 && str_field(o, "command").is_none_or(|c| c == "claude")
+                // Zod's `permissionMode: z.string().max(100)`: anything else is Node's 400.
+                && match o.get(&units("permissionMode")) {
+                    None => true,
+                    Some(Json::Str(t)) => t.len() <= 100,
+                    Some(_) => false,
+                }
+                // `ultracode` is typed as `/effort ultracode` once Claude starts: not ported yet.
+                && str_field(o, "effortLevel").as_deref() != Some("ultracode")
         }
         _ => false,
     };
@@ -289,6 +316,26 @@ pub async fn create(State(node): State<Original>, req: Request) -> Response {
             .into_response();
     }
     let title = str_field(&body, "sessionTitle").filter(|t| !t.is_empty());
+    // The schema's `.catch(undefined)`: an effort outside the enum, or a model outside its charset, is dropped.
+    let effort = str_field(&body, "effortLevel").filter(|e| {
+        [
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            "ultracode",
+        ]
+        .contains(&e.as_str())
+    });
+    let model = str_field(&body, "model").filter(|m| {
+        m.encode_utf16().count() <= 100
+            && !m.is_empty()
+            && m.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    });
+    let permission_mode = str_field(&body, "permissionMode").filter(|p| !p.is_empty());
     let force = matches!(body.get(&units("forceNew")), Some(Json::Bool(true)));
     let original = str_field(&body, "originalSessionId").filter(|o| !o.is_empty());
     let resume = str_field(&body, "resumeSessionId").filter(|r| !r.is_empty());
@@ -312,7 +359,18 @@ pub async fn create(State(node): State<Original>, req: Request) -> Response {
         ));
     }
     let id = format!("term-{}-{}", now_ms() as u64, random_tail());
-    let line = launch_line(resume.as_deref(), title.as_deref(), &work_dir, &home);
+    let flags = Flags {
+        permission_mode: permission_mode.as_deref(),
+        model: model.as_deref(),
+        effort: effort.as_deref(),
+    };
+    let line = launch_line(
+        resume.as_deref(),
+        title.as_deref(),
+        &work_dir,
+        &home,
+        &flags,
+    );
     if let Err(e) = spawn(&id, &work_dir, &line) {
         eprintln!("[front door] terminal {id} failed: {e}");
         return (
@@ -330,6 +388,9 @@ pub async fn create(State(node): State<Original>, req: Request) -> Response {
         home,
         title,
         command: "claude".into(),
+        permission_mode: permission_mode.clone(),
+        model: model.clone(),
+        effort_level: effort.clone(),
     };
     if let Ok(mut store) = STORE.lock() {
         let session = store.create_terminal_session(&card, now_ms());

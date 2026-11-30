@@ -42,7 +42,7 @@ type(a, 'first prompt');
 await until('Alpha answered', async () => Object.values(await sessions()).some((s) => s.terminalId === a && s.status === 'waiting'));
 const dedup = await post('/api/terminals', { workingDir: WORK_DIR, command: 'claude' });
 console.log(label(`dedup: ${dedup.status} ${JSON.stringify(dedup.body)}`));
-const b = await start({ forceNew: true });
+const b = await start({ forceNew: true, model: 'claude-opus-4-8', effortLevel: 'high', permissionMode: 'bypassPermissions' });
 type(b, 'second card');
 await until('Beta answered', async () => Object.values(await sessions()).some((s) => s.terminalId === b && s.status === 'waiting'));
 type(a, '/exit');
@@ -51,7 +51,7 @@ await sleep(500);
 // Resume the ended card, as a restart does: the fake keeps the resumed id (claude --resume <id>).
 const alphaId = Object.values(await sessions()).find((s) => s.title === 'Alpha')?.sessionId;
 if (process.env.RESUME !== '0' && alphaId) {
-  const r = await start({ sessionTitle: 'Alpha', resumeSessionId: alphaId, originalSessionId: alphaId });
+  const r = await start({ sessionTitle: 'Alpha', resumeSessionId: alphaId, originalSessionId: alphaId, model: 'sonnet', effortLevel: 'max', permissionMode: 'full_auto' });
   await until('resumed card linked', async () => Object.values(await sessions()).some((s) => s.terminalId === r && s.status !== 'connecting'), 8000).catch((e) => console.log(String(e)));
   type(r, 'after resume');
   await until('resumed answered', async () => Object.values(await sessions()).some((s) => s.terminalId === r && s.status === 'waiting'), 8000).catch((e) => console.log(String(e)));

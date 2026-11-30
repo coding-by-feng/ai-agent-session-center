@@ -45,6 +45,10 @@ pub struct TerminalCard {
     pub home: String,
     pub title: Option<String>,
     pub command: String,
+    /// `config.permissionMode`, `config.model` and `config.effortLevel`, as the route accepted them.
+    pub permission_mode: Option<String>,
+    pub model: Option<String>,
+    pub effort_level: Option<String>,
 }
 
 /// The per-session side maps a Priority 1 re-key carries to the new id.
@@ -546,7 +550,14 @@ impl Store {
         if let Some(cli) = agent_kind_of_command(&t.command) {
             put(&mut o, "cliSource", s(cli));
         }
-        put(&mut o, "permissionMode", Json::Null);
+        put(
+            &mut o,
+            "permissionMode",
+            t.permission_mode
+                .as_deref()
+                .filter(|m| !m.is_empty())
+                .map_or(Json::Null, s),
+        );
         let mut ssh = Object::default();
         for (k, v) in [
             ("host", s(&t.host)),
@@ -559,6 +570,13 @@ impl Store {
             put(&mut ssh, k, v);
         }
         put(&mut o, "sshConfig", Json::Obj(ssh));
+        // After the optional restore fields Node sets first (none on these cards); `model` keeps its place.
+        if let Some(e) = t.effort_level.as_deref().filter(|e| !e.is_empty()) {
+            put(&mut o, "effortLevel", s(e));
+        }
+        if let Some(m) = t.model.as_deref().filter(|m| !m.is_empty()) {
+            put(&mut o, "model", s(m));
+        }
         self.order.retain(|x| *x != id);
         self.order.push(id.clone());
         self.sessions.insert(id.clone(), o);
@@ -1391,6 +1409,9 @@ mod terminal_tests {
             home: "/h".into(),
             title: Some("Alpha".into()),
             command: "claude".into(),
+            permission_mode: None,
+            model: None,
+            effort_level: None,
         };
         let o = store.create_terminal_session(&card, 5.0);
         assert_eq!(text(o, "status"), Some(&units("connecting")));
@@ -1420,6 +1441,9 @@ mod terminal_tests {
             home: "/h".into(),
             title: None,
             command: "claude".into(),
+            permission_mode: None,
+            model: None,
+            effort_level: None,
         };
         store.create_terminal_session(&card("term-2"), 1.0);
         store.create_terminal_session(&card("term-3"), 1.0);

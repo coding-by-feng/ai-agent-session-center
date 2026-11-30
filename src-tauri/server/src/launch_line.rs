@@ -181,6 +181,214 @@ pub fn apply_status_line_tap(command: &str) -> String {
     out
 }
 
+/// JS `\s`, and its negation `\S`.
+const JS_SPACE: &str = r"[\t\n\x0B\x0C\r \x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]";
+const JS_NONSPACE: &str = r"[^\t\n\x0B\x0C\r \x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]";
+
+fn re(pattern: &str) -> Option<regex::Regex> {
+    regex::Regex::new(pattern).ok()
+}
+
+/// `STATUS_LINE_TAP_FLAG_RE`.
+static TAP_FLAG_RE: std::sync::LazyLock<Option<regex::Regex>> = std::sync::LazyLock::new(|| {
+    let (s, ns, m) = (JS_SPACE, JS_NONSPACE, "dashboard-statusline");
+    re(&format!(
+        r#"{s}*--settings(?:={s}?|{s}+)(?:'[^']*{m}[^']*'|"(?:[^"\\]|\\.)*{m}(?:[^"\\]|\\.)*"|{ns}*{m}{ns}*)"#
+    ))
+});
+
+/// `sanitizeModelInCommand`'s `--model` pattern.
+static MODEL_IN_COMMAND_RE: std::sync::LazyLock<Option<regex::Regex>> =
+    std::sync::LazyLock::new(|| {
+        re(&format!(
+            r"{JS_SPACE}*--model(?:=|{JS_SPACE}+)({JS_NONSPACE}+)"
+        ))
+    });
+
+static MODEL_JUNK_RES: std::sync::LazyLock<Vec<regex::Regex>> = std::sync::LazyLock::new(|| {
+    [
+        r"\x1b\[[0-9;]*[a-zA-Z]",
+        // JS `.` stops at line terminators.
+        r"\x1b\][^\n\r\x{2028}\x{2029}]*?(?:\x07|\x1b\\)",
+        r"\[[0-9;]*[A-Za-z]\]?",
+    ]
+    .iter()
+    .filter_map(|p| re(p))
+    .collect()
+});
+
+fn is_safe_model(m: &str) -> bool {
+    !m.is_empty()
+        && m.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+/// `sanitizeModelId`: escape leftovers removed, the first word, kept only when it is a safe id.
+pub fn sanitize_model_id(model: Option<&str>) -> String {
+    let Some(model) = model.filter(|m| !m.is_empty()) else {
+        return String::new();
+    };
+    let cleaned = MODEL_JUNK_RES.iter().fold(model.to_string(), |acc, r| {
+        r.replace_all(&acc, "").into_owned()
+    });
+    let first = js_trim(&cleaned)
+        .split(|c: char| re_is_js_space(c))
+        .next()
+        .unwrap_or("")
+        .to_string();
+    if is_safe_model(&first) {
+        first
+    } else {
+        String::new()
+    }
+}
+
+fn re_is_js_space(c: char) -> bool {
+    matches!(
+        c,
+        '\t' | '\n' | '\u{B}' | '\u{C}' | '\r' | ' ' | '\u{A0}' | '\u{1680}' | '\u{2000}'
+            ..='\u{200A}'
+                | '\u{2028}'
+                | '\u{2029}'
+                | '\u{202F}'
+                | '\u{205F}'
+                | '\u{3000}'
+                | '\u{FEFF}'
+    )
+}
+
+/// `sanitizeModelInCommand`: the tap's `--settings` dropped, each `--model` value cleaned or the flag dropped.
+pub fn sanitize_model_in_command(command: &str) -> String {
+    let stripped = match TAP_FLAG_RE.as_ref() {
+        Some(r) => r.replace_all(command, "").into_owned(),
+        None => command.to_string(),
+    };
+    match MODEL_IN_COMMAND_RE.as_ref() {
+        Some(r) => r
+            .replace_all(&stripped, |c: &regex::Captures| {
+                let clean = sanitize_model_id(c.get(1).map(|m| m.as_str()));
+                if clean.is_empty() {
+                    String::new()
+                } else {
+                    format!(" --model {clean}")
+                }
+            })
+            .into_owned(),
+        None => stripped,
+    }
+}
+
+/// `/<flag>\b/.test(text)`, `\b` being ASCII.
+fn has_flag(text: &str, flag: &str) -> bool {
+    text.match_indices(flag).any(|(i, _)| {
+        !text[i + flag.len()..]
+            .bytes()
+            .next()
+            .is_some_and(|b| b.is_ascii_alphanumeric() || b == b'_')
+    })
+}
+
+/// `FLAG_EFFORT_LEVELS`.
+const FLAG_EFFORT_LEVELS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+
+/// `applyClaudeLaunchFlags` for a Claude command whose line carries no `--model` / `--effort` of its own to
+/// replace (the lines this server builds): `--model` and `--effort` straight after `claude`.
+pub fn apply_claude_launch_flags(
+    command: &str,
+    model: Option<&str>,
+    effort: Option<&str>,
+) -> String {
+    if !command.starts_with("claude") {
+        return command.into();
+    }
+    let cleaned = sanitize_model_in_command(command);
+    let safe_model = sanitize_model_id(model);
+    let flag_effort = if effort == Some("ultracode") {
+        Some("xhigh")
+    } else {
+        effort
+    };
+    let valid_effort = flag_effort.filter(|e| FLAG_EFFORT_LEVELS.contains(e));
+    let mut flags = Vec::new();
+    if !safe_model.is_empty() && !has_flag(&cleaned, "--model") {
+        flags.push(format!("--model {safe_model}"));
+    }
+    if let Some(e) = valid_effort.filter(|_| !has_flag(&cleaned, "--effort")) {
+        flags.push(format!("--effort {e}"));
+    }
+    // `/^claude\b/`.
+    let at_word_end = !cleaned
+        .as_bytes()
+        .get(6)
+        .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_');
+    if flags.is_empty() || !cleaned.starts_with("claude") || !at_word_end {
+        return cleaned;
+    }
+    format!("claude {}{}", flags.join(" "), &cleaned[6..])
+}
+
+/// `reconstructPermissionFlags`.
+pub fn reconstruct_permission_flags(base: &str, permission_mode: Option<&str>) -> String {
+    let Some(mode) = permission_mode.filter(|m| !m.is_empty()) else {
+        return base.into();
+    };
+    let lower = mode.to_lowercase();
+    let mut normal = String::new();
+    let mut in_run = false;
+    for c in lower.chars() {
+        if c == '_' || re_is_js_space(c) {
+            if !in_run {
+                normal.push('-');
+            }
+            in_run = true;
+        } else {
+            in_run = false;
+            normal.push(c);
+        }
+    }
+    if ["bypass", "dangerously", "skip", "yolo"]
+        .iter()
+        .any(|w| normal.contains(w))
+    {
+        if base.contains("--dangerously-skip-permissions") {
+            return base.into();
+        }
+        return format!("{base} --dangerously-skip-permissions");
+    }
+    if base.contains("--permission-mode") {
+        return base.into();
+    }
+    if normal.contains("fullauto") || normal.contains("full-auto") {
+        return format!("{base} --permission-mode full-auto");
+    }
+    if normal.contains("autoedit") || normal.contains("auto-edit") {
+        return format!("{base} --permission-mode auto-edit");
+    }
+    base.into()
+}
+
+/// `buildResumeCommand` for a plain local `claude` card (no stored line, title or transcript): permission
+/// flags, then the model and effort, in both halves; a fresh `claude` when the id holds no session uuid.
+pub fn claude_resume_line(
+    id: &str,
+    permission_mode: Option<&str>,
+    model: Option<&str>,
+    effort: Option<&str>,
+) -> String {
+    let base = apply_claude_launch_flags(
+        &reconstruct_permission_flags("claude", permission_mode),
+        model,
+        effort,
+    );
+    if plain_claude_resume(id) == "claude" {
+        return base;
+    }
+    format!(
+        "{base} --resume '{}' || {base}",
+        id.replace('\'', r#"'"'"'"#)
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -237,5 +445,55 @@ mod tests {
             "claude --settings x"
         );
         assert_eq!(apply_status_line_tap("echo claude"), "echo claude");
+    }
+
+    #[test]
+    fn model_effort_permission() {
+        assert_eq!(
+            sanitize_model_id(Some("claude-opus-4-8[1m]")),
+            "claude-opus-4-8"
+        );
+        assert_eq!(sanitize_model_id(Some("a b")), "a");
+        assert_eq!(sanitize_model_id(Some("a;b")), "");
+        assert_eq!(
+            apply_claude_launch_flags("claude -n \"T\"", Some("opus"), Some("high")),
+            "claude --model opus --effort high -n \"T\""
+        );
+        assert_eq!(
+            apply_claude_launch_flags("claude", None, Some("ultracode")),
+            "claude --effort xhigh"
+        );
+        assert_eq!(
+            apply_claude_launch_flags("claude", None, Some("minimal")),
+            "claude"
+        );
+        // Node's own bug, kept: `sanitizeModelInCommand` reads `y"` inside the title as a model value, drops it
+        // with the closing quote, and the line is left with an open quote (checked against server/config.ts).
+        assert_eq!(
+            apply_claude_launch_flags("claude -n \"x --model y\"", Some("opus"), None),
+            "claude --model opus -n \"x"
+        );
+        assert_eq!(
+            apply_claude_launch_flags("claude -n \"x --modely\"", Some("opus"), None),
+            "claude --model opus -n \"x --modely\""
+        );
+        assert_eq!(
+            reconstruct_permission_flags("claude", Some("bypassPermissions")),
+            "claude --dangerously-skip-permissions"
+        );
+        assert_eq!(
+            reconstruct_permission_flags("claude", Some("Full_Auto")),
+            "claude --permission-mode full-auto"
+        );
+        assert_eq!(
+            reconstruct_permission_flags("claude", Some("acceptEdits")),
+            "claude"
+        );
+        let id = "0b6c1f2e-1111-4222-8333-944455556666";
+        assert_eq!(
+            claude_resume_line(id, Some("yolo"), Some("opus"), Some("max")),
+            format!("claude --model opus --effort max --dangerously-skip-permissions --resume '{id}' || claude --model opus --effort max --dangerously-skip-permissions")
+        );
+        assert_eq!(claude_resume_line("x", None, None, None), "claude");
     }
 }
