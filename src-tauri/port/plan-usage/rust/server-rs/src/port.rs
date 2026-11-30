@@ -14,8 +14,6 @@ use serde_json::{Map, Value};
 
 type R<T> = Result<T, String>;
 
-const FIVE_HOUR_MINUTES: f64 = 300.0;
-const WEEK_MINUTES: f64 = 10_080.0;
 const MERGE_HORIZON_MS: f64 = 6.0 * 60.0 * 60.0 * 1000.0;
 const SAME_WINDOW_TOLERANCE_MS: f64 = 5.0 * 60.0 * 1000.0;
 const RESET_DROP_POINTS: f64 = 10.0;
@@ -23,6 +21,7 @@ const MAX_FUTURE_SKEW_MS: f64 = 5.0 * 60.0 * 1000.0;
 const MAX_RESET_AHEAD_MS: f64 = 14.0 * 24.0 * 60.0 * 60.0 * 1000.0;
 const MS_THRESHOLD: f64 = 1e12;
 const SECONDS_FLOOR: f64 = 1e9;
+const CLAUDE_WINDOWS: [(&str, f64); 2] = [("five_hour", 300.0), ("seven_day", 10_080.0)];
 const MINUS_ONE: J<'static> = J::Num(-1.0);
 const NEG_INF: J<'static> = J::Num(f64::NEG_INFINITY);
 
@@ -263,6 +262,17 @@ fn find<'a>(list: &J<'a>, mut pred: impl FnMut(&J<'a>) -> R<bool>) -> R<J<'a>> {
     Ok(J::Undef)
 }
 
+/// `list.filter(pred)` over values already read.
+fn keep<'a>(list: &[J<'a>], mut pred: impl FnMut(&J<'a>) -> R<bool>) -> R<Vec<J<'a>>> {
+    let mut kept = Vec::new();
+    for x in list {
+        if pred(x)? {
+            kept.push(x.clone());
+        }
+    }
+    Ok(kept)
+}
+
 /// The JSON a JS value is written as.
 fn out(v: &J<'_>) -> Value {
     match v {
@@ -280,20 +290,18 @@ fn out(v: &J<'_>) -> Value {
 fn spread(v: &J<'_>) -> Map<String, Value> {
     match v {
         J::Obj(o) => (*o).clone(),
-        J::Arr(a) => a
-            .iter()
-            .enumerate()
-            .map(|(i, e)| (i.to_string(), e.clone()))
-            .collect(),
-        J::Str(u) => {
-            let unit = |c: &u16| crate::js::utf16_string(&[*c]);
-            u.iter()
-                .enumerate()
-                .map(|(i, c)| (i.to_string(), unit(c)))
-                .collect()
-        }
+        J::Arr(a) => indexed(a.iter().cloned()),
+        J::Str(u) => indexed(u.iter().map(|c| crate::js::utf16_string(&[*c]))),
         _ => Map::new(),
     }
+}
+
+/// An object keyed `"0"`, `"1"`, … by position.
+fn indexed(values: impl Iterator<Item = Value>) -> Map<String, Value> {
+    values
+        .enumerate()
+        .map(|(i, v)| (i.to_string(), v))
+        .collect()
 }
 
 /// JS `\s`, and what `trim` and `Number()` strip.
@@ -303,21 +311,16 @@ fn is_space(c: u16) -> bool {
 }
 
 fn trim(u: &[u16]) -> &[u16] {
-    let start = u.iter().position(|c| !is_space(*c)).unwrap_or(u.len());
-    let end = u
-        .iter()
-        .rposition(|c| !is_space(*c))
-        .map_or(start, |e| e + 1);
+    let keep = |c: &u16| !is_space(*c);
+    let start = u.iter().position(keep).unwrap_or(u.len());
+    let end = u.iter().rposition(keep).map_or(start, |e| e + 1);
     &u[start..end]
 }
 
 /// `Number(string)`. Rust's float grammar is JS's decimal one once letters other than the
 /// exponent are refused (Rust also reads `inf` and `nan`).
 fn string_to_number(units: &[u16]) -> f64 {
-    let t = trim(units);
-    let Ok(s) = String::from_utf16(t) else {
-        return f64::NAN;
-    };
+    let s = String::from_utf16(trim(units)).unwrap_or_else(|_| "?".into());
     let radix = match s.get(..2) {
         _ if s.is_empty() => return 0.0,
         Some("0x" | "0X") => 16,
@@ -325,26 +328,15 @@ fn string_to_number(units: &[u16]) -> f64 {
         Some("0b" | "0B") => 2,
         _ => 10,
     };
-    let digits = if radix == 10 { s.as_str() } else { &s[2..] };
-    if radix != 10 {
-        let mut n = 0.0;
-        for c in digits.chars() {
-            let Some(d) = c.to_digit(radix) else {
-                return f64::NAN;
-            };
-            n = n * f64::from(radix) + f64::from(d);
-        }
-        return if digits.is_empty() { f64::NAN } else { n };
+    let digits = s.get(2..).filter(|d| radix != 10 && !d.starts_with('+'));
+    if let Some(digits) = digits {
+        return u128::from_str_radix(digits, radix).map_or(f64::NAN, |n| n as f64);
     }
-    match digits.strip_prefix(['+', '-']).unwrap_or(digits) {
-        "Infinity" if digits.starts_with('-') => f64::NEG_INFINITY,
+    let decimal = |c: u8| c.is_ascii_digit() || b".eE+-".contains(&c);
+    match s.strip_prefix(['+', '-']).unwrap_or(&s) {
+        "Infinity" if s.starts_with('-') => f64::NEG_INFINITY,
         "Infinity" => f64::INFINITY,
-        rest if rest
-            .bytes()
-            .all(|c| c.is_ascii_digit() || b".eE+-".contains(&c)) =>
-        {
-            digits.parse().unwrap_or(f64::NAN)
-        }
+        rest if rest.bytes().all(decimal) => s.parse().unwrap_or(f64::NAN),
         _ => f64::NAN,
     }
 }
@@ -357,37 +349,29 @@ fn days_from_civil(year: i64, month: i64) -> i64 {
     era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + (153 * mp + 2) / 5 - 719_468
 }
 
-/// A cursor over a date string.
-struct Scan<'s> {
-    b: &'s [u8],
-    i: usize,
-}
+/// A cursor over a date string: its bytes and the position read up to.
+struct Scan<'s>(&'s [u8], usize);
 
 impl Scan<'_> {
     fn eat(&mut self, set: &[u8]) -> Option<u8> {
-        let c = *self.b.get(self.i).filter(|c| set.contains(c))?;
-        self.i += 1;
+        let c = *self.0.get(self.1).filter(|c| set.contains(c))?;
+        self.1 += 1;
         Some(c)
     }
 
     fn digits(&mut self, n: usize) -> Option<i64> {
-        let part = self
-            .b
-            .get(self.i..self.i + n)
-            .filter(|p| p.iter().all(u8::is_ascii_digit))?;
-        self.i += n;
-        std::str::from_utf8(part).ok()?.parse().ok()
+        let part = self.0.get(self.1..self.1 + n)?;
+        self.1 += n;
+        let ok = part.iter().all(u8::is_ascii_digit);
+        ok.then(|| part.iter().fold(0, |n, d| n * 10 + i64::from(d - b'0')))
     }
 }
 
 /// `Date.parse` for the ISO shapes V8 accepts with a zone, or date-only (UTC); NaN for anything
-/// else. V8's extras are kept: `t`/space for `T`, `z`, `+HHmm`, any number of fraction digits,
-/// `24:00`, and days 29–31 rolling into the next month.
+/// else (V8's legacy fallback is not ported: see rust/RULES.md). V8's extras are kept: `t`/space
+/// for `T`, `z`, `+HHmm`, any number of fraction digits, `24:00`, days 29–31 rolling over.
 fn date_parse(s: &str) -> f64 {
-    let mut c = Scan {
-        b: s.as_bytes(),
-        i: 0,
-    };
+    let mut c = Scan(s.as_bytes(), 0);
     let parsed = (|| -> Option<f64> {
         let year = match c.eat(b"+-") {
             Some(sign) => c.digits(6)? * if sign == b'-' { -1 } else { 1 },
@@ -396,51 +380,55 @@ fn date_parse(s: &str) -> f64 {
         let (mut month, mut day) = (1, 1);
         if c.eat(b"-").is_some() {
             month = c.digits(2)?;
-            if c.eat(b"-").is_some() {
-                day = c.digits(2)?;
-            }
+            day = if c.eat(b"-").is_some() {
+                c.digits(2)?
+            } else {
+                1
+            };
         }
-        let (mut h, mut m, mut sec, mut ms, mut has_time) = (0, 0, 0, 0.0, false);
-        if c.eat(b"Tt ").is_some() {
-            has_time = true;
+        let (mut h, mut m, mut sec, mut ms) = (0, 0, 0, 0.0);
+        let has_time = c.eat(b"Tt ").is_some();
+        if has_time {
             h = c.digits(2)?;
             c.eat(b":")?;
             m = c.digits(2)?;
-            if c.eat(b":").is_some() {
-                sec = c.digits(2)?;
-                if c.eat(b".").is_some() {
-                    let start = c.i;
-                    while c.eat(b"0123456789").is_some() {}
-                    let frac = format!("{:0<3}", s.get(start..c.i.min(start + 3))?);
-                    ms = if c.i == start {
-                        return None;
-                    } else {
-                        frac.parse().ok()?
-                    };
-                }
+            sec = if c.eat(b":").is_some() {
+                c.digits(2)?
+            } else {
+                -1
+            };
+            if sec >= 0 && c.eat(b".").is_some() {
+                let start = c.1;
+                while c.eat(b"0123456789").is_some() {}
+                let frac = format!("{:0<3}", s.get(start..c.1.min(start + 3))?);
+                ms = frac.parse().ok().filter(|_| c.1 > start)?;
             }
+            sec = sec.max(0);
         }
         let offset = match c.eat(b"Zz+-") {
-            None => None,
-            Some(b'Z' | b'z') => Some(0),
+            None if has_time => return None,
+            None | Some(b'Z' | b'z') => 0,
             Some(sign) => {
                 let oh = c.digits(2)?;
                 c.eat(b":");
-                let om = c.digits(2)?;
-                (oh <= 23 && om <= 59).then_some(if sign == b'-' { -1 } else { 1 } * (oh * 60 + om))
+                let om = c.digits(2).filter(|om| oh <= 23 && *om <= 59)?;
+                if sign == b'-' {
+                    -(oh * 60 + om)
+                } else {
+                    oh * 60 + om
+                }
             }
         };
         let bad_time = h > 24 || h == 24 && (m, sec, ms) != (0, 0, 0.0) || m > 59 || sec > 59;
         let bad_date = !(1..=12).contains(&month) || !(1..=31).contains(&day);
-        if c.i != c.b.len() || has_time && offset.is_none() || bad_time || bad_date {
+        if c.1 != c.0.len() || bad_time || bad_date {
             return None;
         }
-        let minutes = (days_from_civil(year, month) + day - 1) * 1440 + h * 60 + m;
-        Some(((minutes - offset.unwrap_or(0)) * 60 + sec) as f64 * 1000.0 + ms)
+        let minutes = (days_from_civil(year, month) + day - 1) * 1440 + h * 60 + m - offset;
+        Some((minutes * 60 + sec) as f64 * 1000.0 + ms)
     })();
     parsed.filter(|t| t.abs() <= 8.64e15).unwrap_or(f64::NAN)
 }
-
 /// `JSON.parse`, or `undefined` when it throws.
 fn parse_json(text: &str) -> Option<Value> {
     let mut de = serde_json::Deserializer::from_str(text);
@@ -466,6 +454,11 @@ fn sort_by<T>(list: &mut [T], mut compare: impl FnMut(&T, &T) -> R<f64>) -> R<()
 // Parsing
 // ---------------------------------------------------------------------------
 
+/// `v[key]` where the original only reads objects (or discards what it read): it cannot throw.
+fn prop<'a>(v: &J<'a>, key: &str) -> J<'a> {
+    get(v, key).unwrap_or(J::Undef)
+}
+
 fn epoch_ms(value: &J<'_>) -> Option<f64> {
     let n = match value {
         J::Num(n) => *n,
@@ -487,17 +480,10 @@ fn epoch_ms(value: &J<'_>) -> Option<f64> {
 }
 
 fn percent(value: &J<'_>) -> Option<f64> {
-    match value {
-        J::Num(n) if n.is_finite() => {
-            let clamped = if *n > 0.0 { n.min(100.0) } else { 0.0 };
-            Some(crate::js::math_round(clamped * 10.0) / 10.0)
-        }
-        _ => None,
-    }
-}
-
-fn number_or_null(n: Option<f64>) -> Value {
-    n.map_or(Value::Null, crate::js::number)
+    let J::Num(n) = value else { return None };
+    let clamped = if *n > 0.0 { n.min(100.0) } else { 0.0 };
+    n.is_finite()
+        .then(|| crate::js::math_round(clamped * 10.0) / 10.0)
 }
 
 /// Port of `toEpochMs` (`server/planUsageCodec.ts:80`).
@@ -510,95 +496,70 @@ pub fn to_percent(value: serde_json::Value) -> Result<Option<f64>, String> {
     Ok(percent(&view(&value)))
 }
 
-fn window(minutes: f64, used: f64, resets_at: Option<f64>) -> Value {
-    Value::Object(obj! {
-        "minutes" => crate::js::number(minutes),
-        "usedPercent" => crate::js::number(used),
-        "resetsAt" => number_or_null(resets_at),
-    })
+/// One window of a parsed reading, `resetsAt` from `raw.resets_at`.
+fn window(minutes: f64, used: f64, raw: &J<'_>) -> Value {
+    let resets = epoch_ms(&prop(raw, "resets_at")).map_or(Value::Null, crate::js::number);
+    let (minutes, used) = (crate::js::number(minutes), crate::js::number(used));
+    Value::Object(obj! { "minutes" => minutes, "usedPercent" => used, "resetsAt" => resets })
 }
 
-/// The parsed reading: `cli`, `windows`, `plan`?, `limitReached`?, `asOf`.
-fn usage(cli: Value, windows: Value, plan: Option<Value>, reached: bool, as_of: Value) -> Value {
-    let mut u = obj! { "cli" => cli, "windows" => windows };
+/// A parsed reading: `cli`, `windows`, `plan`?, `limitReached`?, `asOf`.
+fn usage(cli: Value, w: Vec<Value>, plan: Option<Value>, hit: bool, as_of: Value) -> Value {
+    let mut u = obj! { "cli" => cli, "windows" => Value::Array(w) };
     if let Some(plan) = plan {
         u.insert("plan".into(), plan);
     }
-    if reached {
+    if hit {
         u.insert("limitReached".into(), Value::Bool(true));
     }
     u.insert("asOf".into(), as_of);
     Value::Object(u)
 }
 
-fn codex_window(raw: &J<'_>) -> R<Option<Value>> {
-    if !is_obj(raw) {
-        return Ok(None);
-    }
-    let minutes = match get(raw, "window_minutes")? {
+fn codex_window(raw: &J<'_>) -> Option<Value> {
+    let minutes = match prop(raw, "window_minutes") {
         J::Num(n) if n.is_finite() => crate::js::math_round(n),
         _ => 0.0,
     };
-    Ok(match percent(&get(raw, "used_percent")?) {
-        Some(used) if minutes > 0.0 => {
-            Some(window(minutes, used, epoch_ms(&get(raw, "resets_at")?)))
-        }
-        _ => None,
-    })
+    let used = percent(&prop(raw, "used_percent")).filter(|_| minutes > 0.0 && is_obj(raw))?;
+    Some(window(minutes, used, raw))
 }
 
-fn codex_line(line: &str, fallback_as_of: Option<f64>) -> R<Option<Value>> {
-    let root = match line
-        .contains("token_count")
-        .then(|| parse_json(line))
-        .flatten()
-    {
-        Some(root) => root,
-        None => return Ok(None),
-    };
-    let root = view(&root);
-    if !is_obj(&root) || !is_str(&get(&root, "type")?, "event_msg") {
-        return Ok(None);
-    }
-    let payload = get(&root, "payload")?;
-    if !is_obj(&payload) || !is_str(&get(&payload, "type")?, "token_count") {
-        return Ok(None);
-    }
-    let limits = get(&payload, "rate_limits")?;
-    let limit_id = if is_obj(&limits) {
-        get(&limits, "limit_id")?
-    } else {
-        return Ok(None);
-    };
-    if !nullish(&limit_id) && !is_str(&limit_id, "codex") {
-        return Ok(None);
-    }
-    let mut windows = Vec::new();
-    for key in ["primary", "secondary"] {
-        windows.extend(codex_window(&get(&limits, key)?)?);
-    }
-    let as_of = epoch_ms(&get(&root, "timestamp")?).or(fallback_as_of);
-    let (Some(as_of), false) = (as_of, windows.is_empty()) else {
-        return Ok(None);
-    };
-    let plan = match get(&limits, "plan_type")? {
-        J::Str(u) => String::from_utf16(&u).ok().filter(|p| {
-            (1..=32).contains(&p.len())
-                && p.bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || b" _.-".contains(&c))
-        }),
+fn plan_name(v: &J<'_>) -> Option<Value> {
+    let name = String::from_utf16(&units_of(v)?).ok()?;
+    let allowed = |c: u8| c.is_ascii_alphanumeric() || b" _.-".contains(&c);
+    let ok = (1..=32).contains(&name.len()) && name.bytes().all(allowed);
+    ok.then_some(Value::String(name))
+}
+
+fn units_of(v: &J<'_>) -> Option<Vec<u16>> {
+    match v {
+        J::Str(u) => Some(u.to_vec()),
         _ => None,
-    };
-    let reached = !nullish(&get(&limits, "rate_limit_reached_type")?);
-    let (cli, as_of) = (Value::String("codex".into()), crate::js::number(as_of));
-    let plan = plan.map(Value::String);
-    Ok(Some(usage(
-        cli,
-        Value::Array(windows),
-        plan,
-        reached,
-        as_of,
-    )))
+    }
+}
+
+fn codex_line(line: &str, fallback_as_of: Option<f64>) -> Option<Value> {
+    let root = parse_json(line.contains("token_count").then_some(line)?)?;
+    let root = view(&root);
+    let payload = prop(&root, "payload");
+    let limits = prop(&payload, "rate_limits");
+    let limit_id = prop(&limits, "limit_id");
+    let event = is_obj(&root) && is_str(&prop(&root, "type"), "event_msg") && is_obj(&payload);
+    let tokens = event && is_str(&prop(&payload, "type"), "token_count") && is_obj(&limits);
+    if !tokens || !nullish(&limit_id) && !is_str(&limit_id, "codex") {
+        return None;
+    }
+    let pair = [prop(&limits, "primary"), prop(&limits, "secondary")];
+    let windows: Vec<Value> = pair.iter().filter_map(codex_window).collect();
+    let as_of = epoch_ms(&prop(&root, "timestamp")).or(fallback_as_of);
+    let as_of = crate::js::number(as_of.filter(|_| !windows.is_empty())?);
+    let reached = !nullish(&prop(&limits, "rate_limit_reached_type"));
+    let (codex, plan) = (
+        Value::String("codex".into()),
+        plan_name(&prop(&limits, "plan_type")),
+    );
+    Some(usage(codex, windows, plan, reached, as_of))
 }
 
 /// Port of `parseCodexLine` (`server/planUsageCodec.ts:135`).
@@ -606,7 +567,7 @@ pub fn parse_codex_line(
     line: String,
     fallback_as_of: Option<f64>,
 ) -> Result<Option<serde_json::Value>, String> {
-    codex_line(&line, fallback_as_of)
+    Ok(codex_line(&line, fallback_as_of))
 }
 
 /// Port of `latestCodexUsage` (`server/planUsageCodec.ts:174`).
@@ -614,58 +575,32 @@ pub fn latest_codex_usage(
     text: String,
     fallback_as_of: Option<f64>,
 ) -> Result<Option<serde_json::Value>, String> {
-    for line in text.split('\n').rev() {
-        if let Some(usage) = codex_line(line, fallback_as_of)? {
-            return Ok(Some(usage));
-        }
-    }
-    Ok(None)
+    Ok(text
+        .split('\n')
+        .rev()
+        .find_map(|line| codex_line(line, fallback_as_of)))
 }
 
 /// Port of `parseClaudeSnapshot` (`server/planUsageCodec.ts:194`).
 pub fn parse_claude_snapshot(raw: String) -> Result<Option<serde_json::Value>, String> {
-    let Some(root) = parse_json(&raw) else {
-        return Ok(None);
-    };
-    let root = view(&root);
-    let limits = if is_obj(&root) {
-        get(&root, "rate_limits")?
-    } else {
-        J::Undef
-    };
-    if !is_obj(&limits) {
-        return Ok(None);
-    }
-    let Some(as_of) = epoch_ms(&get(&root, "ts")?) else {
-        return Ok(None);
-    };
-    let (mut windows, mut reached) = (Vec::new(), false);
-    for (key, minutes) in [
-        ("five_hour", FIVE_HOUR_MINUTES),
-        ("seven_day", WEEK_MINUTES),
-    ] {
-        let w = get(&limits, key)?;
-        let used = if is_obj(&w) {
-            percent(&get(&w, "used_percentage")?)
-        } else {
-            None
-        };
-        if let Some(used) = used {
-            reached |= used >= 100.0;
-            windows.push(window(minutes, used, epoch_ms(&get(&w, "resets_at")?)));
+    let claude = || -> Option<Value> {
+        let root = parse_json(&raw)?;
+        let root = view(&root);
+        let limits = Some(prop(&root, "rate_limits")).filter(|l| is_obj(&root) && is_obj(l))?;
+        let as_of = epoch_ms(&prop(&root, "ts"))?;
+        let mut windows = Vec::new();
+        for (key, minutes) in CLAUDE_WINDOWS {
+            let w = prop(&limits, key);
+            if let Some(used) = percent(&prop(&w, "used_percentage")).filter(|_| is_obj(&w)) {
+                windows.push((used, window(minutes, used, &w)));
+            }
         }
-    }
-    if windows.is_empty() {
-        return Ok(None);
-    }
-    let (cli, as_of) = (Value::String("claude".into()), crate::js::number(as_of));
-    Ok(Some(usage(
-        cli,
-        Value::Array(windows),
-        None,
-        reached,
-        as_of,
-    )))
+        let reached = windows.iter().any(|(used, _)| *used >= 100.0);
+        let windows: Vec<Value> = windows.into_iter().map(|(_, w)| w).collect();
+        let cli = Value::String("claude".into());
+        (!windows.is_empty()).then(|| usage(cli, windows, None, reached, crate::js::number(as_of)))
+    };
+    Ok(claude())
 }
 
 // ---------------------------------------------------------------------------
@@ -699,9 +634,8 @@ fn fuller(candidate: &J<'_>, best: &J<'_>) -> R<bool> {
 
 fn newest_plan<'a>(observations: &[J<'a>]) -> R<J<'a>> {
     let mut sorted = observations.to_vec();
-    sort_by(&mut sorted, |a, b| {
-        Ok(num(&get(b, "asOf")?)? - num(&get(a, "asOf")?)?)
-    })?;
+    let as_of = |o: &J<'a>| num(&get(o, "asOf")?);
+    sort_by(&mut sorted, |a, b| Ok(as_of(b)? - as_of(a)?))?;
     for o in &sorted {
         let plan = get(o, "plan")?;
         if truthy(&plan) {
@@ -727,58 +661,45 @@ fn newest_wins(winner: &J<'_>, peers: &[J<'_>]) -> R<Value> {
     let windows = windows.iter().map(|w| Value::Object(spread(w))).collect();
     let reached = truthy(&get(winner, "limitReached")?);
     let (cli, as_of) = (out(&get(winner, "cli")?), out(&get(winner, "asOf")?));
-    Ok(usage(cli, Value::Array(windows), plan, reached, as_of))
+    Ok(usage(cli, windows, plan, reached, as_of))
 }
 
-/// One reading of one window instance; `fresh_at` is `None` where the original's key is absent.
+/// One reading of one window instance; `has_fresh` is whether the original sets `freshAt`.
 struct Reading<'a> {
     window: J<'a>,
     as_of: J<'a>,
-    fresh_at: Option<J<'a>>,
+    fresh: J<'a>,
+    has_fresh: bool,
     previous: Option<J<'a>>,
 }
 
-impl<'a> Reading<'a> {
-    fn fresh(&self) -> J<'a> {
-        self.fresh_at.clone().unwrap_or(J::Undef)
-    }
-}
-
-/// What `instanceLevel` decides: the window shown, and the early reset in force (`at`).
-struct Level<'a> {
-    window: Map<String, Value>,
-    at: Option<J<'a>>,
-}
-
+/// `instanceLevel`: the window shown, and the early reset in force (its `at`).
 fn instance_level<'a>(
     anchor: &J<'a>,
     readings: &[Reading<'a>],
     known: Option<&J<'a>>,
     known_at: &J<'a>,
     mark: Option<&J<'a>>,
-) -> R<Level<'a>> {
-    let mut at = match mark {
-        Some(m) => Some(get(m, "at")?).filter(|a| !nullish(a)),
-        None => None,
+) -> R<(Map<String, Value>, Option<J<'a>>)> {
+    let mut at = mark
+        .map(|m| get(m, "at"))
+        .transpose()?
+        .filter(|a| !nullish(a));
+    let eligible = |r: &Reading<'a>, at: &Option<J<'a>>| -> R<bool> {
+        at.as_ref()
+            .map_or(Ok(true), |at| Ok(r.has_fresh && ge(&r.fresh, at)?))
     };
-    let eligible = |r: &Reading<'a>, at: &Option<J<'a>>| match (at, &r.fresh_at) {
-        (None, _) => Ok(true),
-        (Some(_), None) => Ok(false),
-        (Some(at), Some(f)) => ge(f, at),
+    let known_eligible = |at: &Option<J<'a>>| -> R<bool> {
+        Ok(known.is_some() && at.as_ref().map_or(Ok(true), |at| ge(known_at, at))?)
     };
-    let known_eligible = |at: &Option<J<'a>>| match (known, at) {
-        (None, _) => Ok(false),
-        (Some(_), None) => Ok(true),
-        (Some(_), Some(at)) => ge(known_at, at),
-    };
-    let landed = |r: &Reading<'a>| or(r.fresh(), NEG_INF);
+    let landed = |r: &Reading<'a>| or(r.fresh.clone(), NEG_INF);
 
     let mut fresh: Vec<usize> = (0..readings.len())
-        .filter(|i| readings[*i].fresh_at.is_some())
+        .filter(|i| readings[*i].has_fresh)
         .collect();
     sort_by(&mut fresh, |a, b| {
         let (ra, rb) = (&readings[*a], &readings[*b]);
-        let d = num(&ra.fresh())? - num(&rb.fresh())?;
+        let d = num(&ra.fresh)? - num(&rb.fresh)?;
         if d != 0.0 && !d.is_nan() {
             Ok(d)
         } else {
@@ -788,7 +709,7 @@ fn instance_level<'a>(
     for &ri in &fresh {
         let r = &readings[ri];
         if let Some(a) = &at
-            && le(&r.fresh(), a)?
+            && le(&r.fresh, a)?
         {
             continue;
         }
@@ -805,15 +726,13 @@ fn instance_level<'a>(
         }
         if let Some(k) = known
             && known_eligible(&at)?
-            && le(known_at, &r.fresh())?
+            && le(known_at, &r.fresh)?
         {
             before = js_max(before, num(&get(k, "usedPercent")?)?);
         }
-        if le(
-            &get(&r.window, "usedPercent")?,
-            &J::Num(before - RESET_DROP_POINTS),
-        )? {
-            at = Some(r.fresh());
+        let used = get(&r.window, "usedPercent")?;
+        if le(&used, &J::Num(before - RESET_DROP_POINTS))? {
+            at = Some(r.fresh.clone());
         }
     }
 
@@ -834,17 +753,12 @@ fn instance_level<'a>(
     {
         consider(k)?;
     }
-    Ok(Level {
-        window: spread(best.as_ref().unwrap_or(anchor)),
-        at,
-    })
+    Ok((spread(best.as_ref().unwrap_or(anchor)), at))
 }
 
 fn newer_learned(a: &J<'_>, b: &J<'_>) -> R<bool> {
-    let (fa, fb) = (
-        or(get(a, "freshAt")?, NEG_INF),
-        or(get(b, "freshAt")?, NEG_INF),
-    );
+    let fa = or(get(a, "freshAt")?, NEG_INF);
+    let fb = or(get(b, "freshAt")?, NEG_INF);
     if strict_eq(&fa, &fb) {
         gt(&get(a, "asOf")?, &get(b, "asOf")?)
     } else {
@@ -861,10 +775,8 @@ fn current_instance<'a>(w: &J<'a>, now: &J<'a>, recent: &[J<'a>]) -> R<J<'a>> {
                 continue;
             }
             let resets = get(&c, "resetsAt")?;
-            if gt(
-                &or(resets.clone(), MINUS_ONE),
-                &or(get(&latest, "resetsAt")?, MINUS_ONE),
-            )? {
+            let latest_resets = or(get(&latest, "resetsAt")?, MINUS_ONE);
+            if gt(&or(resets.clone(), MINUS_ONE), &latest_resets)? {
                 latest = c.clone();
             }
             if !matches!(resets, J::Null)
@@ -894,31 +806,24 @@ fn readings_of<'a>(anchor: &J<'a>, peers: &[J<'a>]) -> R<Vec<Reading<'a>>> {
                     Ok(strict_eq(&get(p, "minutes")?, &get(&c, "minutes")?))
                 })?,
             };
-            let fresh = get(o, "freshAt")?;
+            let (fresh, as_of) = (get(o, "freshAt")?, get(o, "asOf")?);
+            let has_fresh = !matches!(fresh, J::Undef);
+            let previous = truthy(&previous).then_some(previous);
             readings.push(Reading {
                 window: c,
-                as_of: get(o, "asOf")?,
-                fresh_at: (!matches!(fresh, J::Undef)).then_some(fresh),
-                previous: truthy(&previous).then_some(previous),
+                as_of,
+                fresh,
+                has_fresh,
+                previous,
             });
         }
     }
     Ok(readings)
 }
 
-fn reconcile_by_instance(
-    winner: &J<'_>,
-    peers: &[J<'_>],
-    known: &J<'_>,
-    marks: &J<'_>,
-) -> R<Value> {
+fn reconcile(winner: &J<'_>, peers: &[J<'_>], known: &J<'_>, marks: &J<'_>) -> R<Value> {
     let horizon = J::Num(num(&get(winner, "asOf")?)? - MERGE_HORIZON_MS);
-    let mut recent = Vec::new();
-    for o in peers {
-        if ge(&get(o, "asOf")?, &horizon)? {
-            recent.push(o.clone());
-        }
-    }
+    let recent = keep(peers, |o| ge(&get(o, "asOf")?, &horizon))?;
     let same_cli = truthy(known) && strict_eq(&get(known, "cli")?, &get(winner, "cli")?);
     let known_usage = same_cli.then_some(known);
     let known_at = match known_usage {
@@ -942,23 +847,18 @@ fn reconcile_by_instance(
             };
             same_inst(&view(&Value::Object(probe)), &anchor)
         })?;
-        let known_window = known_window.filter(|k| !nullish(k));
+        let kw = known_window.filter(|k| !nullish(k));
         let mark = Some(mark).filter(|m| !nullish(m));
-        let level = instance_level(
-            &anchor,
-            &readings,
-            known_window.as_ref(),
-            &known_at,
-            mark.as_ref(),
-        )?;
-        if let Some(at) = &level.at {
+        let (window, at) =
+            instance_level(&anchor, &readings, kw.as_ref(), &known_at, mark.as_ref())?;
+        if let Some(at) = &at {
             resets.push(Value::Object(obj! {
                 "minutes" => out(&get(&anchor, "minutes")?),
                 "resetsAt" => out(&get(&anchor, "resetsAt")?),
                 "at" => out(at),
             }));
         }
-        windows.push(level.window);
+        windows.push(window);
     }
 
     let plan = plan_of(winner, &recent)?;
@@ -969,12 +869,9 @@ fn reconcile_by_instance(
             break;
         }
     }
-    let windows = Value::Array(windows.into_iter().map(Value::Object).collect());
-    let cli = out(&get(winner, "cli")?);
-    Ok(merged(
-        usage(cli, windows, plan, reached, out(&now)),
-        resets,
-    ))
+    let windows = windows.into_iter().map(Value::Object).collect();
+    let usage = usage(out(&get(winner, "cli")?), windows, plan, reached, out(&now));
+    Ok(merged(usage, resets))
 }
 
 fn merged(usage: Value, resets: Vec<Value>) -> Value {
@@ -992,16 +889,11 @@ fn merge_all(observations: &[Value], known: &J<'_>, marks: &J<'_>) -> R<Value> {
         }
     }
     let cli = get(&winner, "cli")?;
-    let mut peers = Vec::new();
-    for o in &all {
-        if strict_eq(&get(o, "cli")?, &cli) {
-            peers.push(o.clone());
-        }
-    }
+    let peers = keep(&all, |o| Ok(strict_eq(&get(o, "cli")?, &cli)))?;
     if is_str(&cli, "codex") {
         return Ok(merged(newest_wins(&winner, &peers)?, vec![]));
     }
-    reconcile_by_instance(&winner, &peers, known, marks)
+    reconcile(&winner, &peers, known, marks)
 }
 
 fn optional(v: &Option<Value>) -> J<'_> {
@@ -1110,64 +1002,51 @@ fn names_command(command: &str, name: &str) -> bool {
     })
 }
 
-/// Port of `planCliOf` (`server/planUsageCodec.ts:493`).
+/// Port of `planCliOf` (`server/planUsageCodec.ts:493`). Every read after the first is of a
+/// value that is not `null` or `undefined`, so reading eagerly throws where the original does.
 pub fn plan_cli_of(session: serde_json::Value) -> Result<Option<String>, String> {
     let s = view(&session);
     let explicit = text(&get(&s, "cliSource")?).to_lowercase();
-    if explicit == "claude" || explicit == "codex" {
-        return Ok(Some(explicit));
-    }
-    let ssh = get(&s, "sshConfig")?;
-    let ssh_command = if is_obj(&ssh) {
-        get(&ssh, "command")?
+    let ssh = prop(&s, "sshConfig");
+    let ssh = if is_obj(&ssh) {
+        prop(&ssh, "command")
     } else {
         J::Undef
     };
-    let parts = [
-        get(&s, "startupCommand")?,
-        get(&s, "sshCommand")?,
-        ssh_command,
-    ];
-    let parts: Vec<String> = parts.iter().map(text).filter(|p| !p.is_empty()).collect();
+    let parts = [prop(&s, "startupCommand"), prop(&s, "sshCommand"), ssh].map(|p| text(&p));
+    let parts: Vec<String> = parts.into_iter().filter(|p| !p.is_empty()).collect();
     let command = parts.join(" ").to_lowercase();
-    let model = text(&get(&s, "model")?).to_lowercase();
-    let types: Vec<String> = match get(&s, "events")? {
-        J::Arr(events) => {
-            let events = events.iter().map(view).filter(is_obj);
-            let types = events.filter_map(|e| get(&e, "type").ok());
-            types
-                .filter(|t| matches!(t, J::Str(_)))
-                .map(|t| text(&t))
-                .collect()
-        }
+    let model = text(&prop(&s, "model")).to_lowercase();
+    let events = match prop(&s, "events") {
+        J::Arr(events) => events.iter().map(view).filter(is_obj).collect(),
         _ => vec![],
     };
-    let has = |names: &[&str]| names.iter().any(|n| model.contains(n));
-    let claude_event = [
-        "SessionStart",
-        "PreToolUse",
-        "PostToolUse",
-        "UserPromptSubmit",
-    ];
-    let cli = if names_command(&command, "claude") {
-        Some("claude")
-    } else if names_command(&command, "codex") {
-        Some("codex")
-    } else if has(&["claude", "opus", "sonnet", "haiku"]) {
-        Some("claude")
-    } else if has(&["gpt", "codex", "o1", "o3", "o4"])
-        || types
-            .iter()
-            .any(|t| t == "agent-turn-complete" || t.starts_with("Codex"))
-    {
-        Some("codex")
-    } else {
-        types
-            .iter()
-            .any(|t| claude_event.contains(&t.as_str()))
-            .then_some("claude")
+    let types = events
+        .iter()
+        .map(|e| prop(e, "type"))
+        .filter(|t| matches!(t, J::Str(_)));
+    let types: Vec<String> = types.map(|t| text(&t)).collect();
+    let codex_event = |t: &String| t == "agent-turn-complete" || t.starts_with("Codex");
+    let claude_event = |t: &String| {
+        "SessionStart PreToolUse PostToolUse UserPromptSubmit"
+            .split(' ')
+            .any(|e| e == t)
     };
-    Ok(cli.map(String::from))
+    let model_is = |names: &str| names.split(' ').any(|n| model.contains(n));
+    let picks = [
+        (explicit == "claude", "claude"),
+        (explicit == "codex", "codex"),
+        (names_command(&command, "claude"), "claude"),
+        (names_command(&command, "codex"), "codex"),
+        (model_is("claude opus sonnet haiku"), "claude"),
+        (model_is("gpt codex o1 o3 o4"), "codex"),
+        (types.iter().any(codex_event), "codex"),
+        (types.iter().any(claude_event), "claude"),
+    ];
+    Ok(picks
+        .iter()
+        .find(|(hit, _)| *hit)
+        .map(|(_, cli)| (*cli).to_string()))
 }
 
 #[cfg(test)]
