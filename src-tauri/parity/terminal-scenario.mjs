@@ -57,7 +57,7 @@ await sleep(500);
 // Resume the ended card, as a restart does: the fake keeps the resumed id (claude --resume <id>).
 const alphaId = Object.values(await sessions()).find((s) => s.title === 'Alpha')?.sessionId;
 if (process.env.RESUME !== '0' && alphaId) {
-  const r = await start({ sessionTitle: 'Alpha', resumeSessionId: alphaId, originalSessionId: alphaId, model: 'sonnet', effortLevel: 'max', permissionMode: 'full_auto' });
+  const r = await start({ sessionTitle: 'Alpha', resumeSessionId: alphaId, originalSessionId: alphaId, model: 'sonnet', effortLevel: 'ultracode', remoteControlName: 'r-rc', permissionMode: 'full_auto' });
   await until('resumed card linked', async () => Object.values(await sessions()).some((s) => s.terminalId === r && s.status !== 'connecting'), 8000).catch((e) => console.log(String(e)));
   type(r, 'after resume');
   await until('resumed answered', async () => Object.values(await sessions()).some((s) => s.terminalId === r && s.status === 'waiting'), 8000).catch((e) => console.log(String(e)));

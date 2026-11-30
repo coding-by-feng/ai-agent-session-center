@@ -183,11 +183,17 @@ fn random_tail() -> String {
 
 /// Starts the login shell, then types the launch once the shell has printed and gone quiet
 /// (Node's `detectShellReady`, 2 s at most for a local shell).
+/// What to type once `Claude Code` shows, and when to stop waiting for it (never, for a fresh launch).
+struct AfterStart {
+    commands: Vec<String>,
+    give_up: Option<std::time::Duration>,
+}
+
 fn spawn(
     id: &str,
     cwd: &str,
     command: &str,
-    after_start: Vec<String>,
+    after_start: AfterStart,
 ) -> std::io::Result<Arc<Term>> {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".into());
     let launch = Launch {
@@ -264,25 +270,35 @@ fn spawn(
             }
         }
         let _ = typed.pty.write(line.as_bytes());
-        if after_start.is_empty() {
+        if after_start.commands.is_empty() {
             return;
         }
         // The output after the line, last 16 KiB, until `Claude Code` shows once escapes are removed.
-        let mut buffer: Vec<u8> = Vec::new();
-        while let Some(chunk) = rx.recv().await {
-            buffer.extend(chunk);
-            if buffer.len() > 16384 {
-                buffer.drain(..buffer.len() - 16384);
+        let banner = async {
+            let mut buffer: Vec<u8> = Vec::new();
+            while let Some(chunk) = rx.recv().await {
+                buffer.extend(chunk);
+                if buffer.len() > 16384 {
+                    buffer.drain(..buffer.len() - 16384);
+                }
+                let text = String::from_utf8_lossy(&buffer);
+                if liteplus_server::launch_line::strip_ansi_esc(&text).contains("Claude Code") {
+                    return true;
+                }
             }
-            let text = String::from_utf8_lossy(&buffer);
-            if liteplus_server::launch_line::strip_ansi_esc(&text).contains("Claude Code") {
-                break;
-            }
-        }
+            false
+        };
+        let seen = match after_start.give_up {
+            Some(limit) => tokio::time::timeout(limit, banner).await.unwrap_or(false),
+            None => banner.await,
+        };
         drop(rx);
+        if !seen {
+            return;
+        }
         // Node waits 2.5 s for the prompt, then types each 800 ms apart, while the terminal lives.
         tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
-        for (i, cmd) in after_start.iter().enumerate() {
+        for (i, cmd) in after_start.commands.iter().enumerate() {
             if i > 0 {
                 tokio::time::sleep(std::time::Duration::from_millis(800)).await;
             }
@@ -416,13 +432,22 @@ pub async fn create(State(node): State<Original>, req: Request) -> Response {
         &home,
         &flags,
     );
-    // `baseCommand` (`config.command || 'claude'`) is what Node tests, not the typed line.
+    // A fresh launch: createTerminal's own step (`baseCommand` is `claude`), with no time limit. A resume
+    // spawns blank and types its line later, so only `maybeInjectUltracode` runs: `/effort ultracode` alone,
+    // given up after 30 s without the banner.
     let remote_control = str_field(&body, "remoteControlName");
-    let after_start = liteplus_server::launch_line::after_start_commands(
-        "claude",
-        effort.as_deref(),
-        remote_control.as_deref(),
-    );
+    let after_start = AfterStart {
+        commands: liteplus_server::launch_line::after_start_commands(
+            "claude",
+            effort.as_deref(),
+            if resume.is_some() {
+                None
+            } else {
+                remote_control.as_deref()
+            },
+        ),
+        give_up: resume.is_some().then(|| std::time::Duration::from_secs(30)),
+    };
     if let Err(e) = spawn(&id, &work_dir, &line, after_start) {
         eprintln!("[front door] terminal {id} failed: {e}");
         return (
