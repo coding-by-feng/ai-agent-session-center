@@ -1,0 +1,20 @@
+[request]
+method = "GET"
+path = "/api/resources/item/parity-missing"
+
+[request.headers]
+accept = "application/json"
+
+[response]
+status = 404
+optional_headers = []
+
+[response.headers]
+content-security-policy = "default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://cdn.jsdelivr.net; img-src 'self' data: blob:; font-src 'self' data: https://cdn.jsdelivr.net; worker-src 'self' blob:; frame-src 'self' blob:; frame-ancestors 'none'"
+content-type = "application/json; charset=utf-8"
+etag = "[..]"
+permissions-policy = "camera=(), microphone=(), geolocation=()"
+referrer-policy = "strict-origin-when-cross-origin"
+x-content-type-options = "nosniff"
+x-frame-options = "DENY"
+x-xss-protection = "1; mode=block"
