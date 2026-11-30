@@ -1,0 +1,8 @@
+[package]
+name = "liteplus-jsjson"
+description = "AASC Lite Plus: JSON exactly as JS reads and prints it (UTF-16 strings and keys, doubles, key order)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
