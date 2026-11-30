@@ -2,7 +2,7 @@
 //! `claude` card for plainly local requests; any other card is Node's, which has none and answers 404.
 use axum::extract::{Request, State};
 use axum::response::Response;
-use liteplus_jsjson::{Json, Units, units};
+use liteplus_jsjson::{Json, Object, Units, units};
 use liteplus_server::relaunch;
 use liteplus_server::session_matcher::PendingLink;
 use liteplus_server::session_store::{TerminalCard, is_agent_cli_command};
@@ -49,6 +49,44 @@ pub fn register(card: &TerminalCard, link: Option<Option<Units>>) {
     });
 }
 
+/// The card of a new terminal that copies `mem`: with a stored login it takes that connection, else a
+/// plain local one.
+pub fn card_like(
+    mem: &Object,
+    terminal: &str,
+    dir: String,
+    line: String,
+    title: Units,
+    origin: String,
+) -> TerminalCard {
+    let config = match mem.get(&units("sshConfig")) {
+        Some(Json::Obj(c)) if text(c, "username").is_some() => Some(c),
+        _ => None,
+    };
+    let of = |key| config.and_then(|c| text(c, key));
+    let home = restart::home().to_string_lossy().into_owned();
+    TerminalCard {
+        terminal_id: terminal.into(),
+        host: of("host").unwrap_or_else(|| "localhost".into()),
+        username: of("username").unwrap_or_default(),
+        work_dir: match dir.strip_prefix('~') {
+            Some(rest) => format!("{home}{rest}"),
+            None => dir.clone(),
+        },
+        working_dir: dir,
+        home,
+        title: Some(title),
+        command: line,
+        permission_mode: None,
+        model: None,
+        effort_level: None,
+        startup_command: None,
+        fork_of: Some(origin),
+        floating: false,
+        character_model: None,
+    }
+}
+
 async fn copy(node: Original, req: Request, kind: &str, failed: &str) -> Response {
     let asked = path_id(&req).filter(|_| mine(&req));
     let found = asked.and_then(|a| Some((card(&resolve(&a)?)?, a)));
@@ -68,31 +106,7 @@ async fn copy(node: Original, req: Request, kind: &str, failed: &str) -> Respons
         return error(500, &format!("{{\"error\":\"{failed}\"}}"));
     };
     restart::consume_link(&dir);
-    // With a stored login the copy takes the card's connection, else a plain local one.
-    let config = match mem.get(&units("sshConfig")) {
-        Some(Json::Obj(c)) if text(c, "username").is_some() => Some(c),
-        _ => None,
-    };
-    let of = |key| config.and_then(|c| text(c, key));
-    let home = restart::home().to_string_lossy().into_owned();
-    let new = TerminalCard {
-        terminal_id: opened.id.clone(),
-        host: of("host").unwrap_or_else(|| "localhost".into()),
-        username: of("username").unwrap_or_default(),
-        work_dir: match dir.strip_prefix('~') {
-            Some(rest) => format!("{home}{rest}"),
-            None => dir.clone(),
-        },
-        working_dir: dir,
-        home,
-        title: Some(title),
-        command: line,
-        permission_mode: None,
-        model: None,
-        effort_level: None,
-        startup_command: None,
-        fork_of: Some(asked),
-    };
+    let new = card_like(&mem, &opened.id, dir, line, units(&title), asked);
     register(&new, None);
     let terminal = opened.type_it();
     json(format!("{{\"ok\":true,\"terminalId\":\"{terminal}\"}}"))

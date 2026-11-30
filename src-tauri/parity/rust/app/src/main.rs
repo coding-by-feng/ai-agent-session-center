@@ -9,6 +9,7 @@ mod local;
 mod native;
 mod notes;
 mod original;
+mod popups;
 mod queue;
 mod queues;
 mod restart;

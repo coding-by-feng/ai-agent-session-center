@@ -48,7 +48,7 @@ pub struct TerminalCard {
     /// The same folder with `~` expanded, for `projectPath`.
     pub work_dir: String,
     pub home: String,
-    pub title: Option<String>,
+    pub title: Option<Units>,
     pub command: String,
     /// `config.permissionMode`, `config.model` and `config.effortLevel`, as the route accepted them.
     pub permission_mode: Option<String>,
@@ -58,6 +58,9 @@ pub struct TerminalCard {
     pub startup_command: Option<String>,
     /// A fork's or clone's origin, as it was asked for.
     pub fork_of: Option<String>,
+    /// An AI popup, with the look it takes from its origin.
+    pub floating: bool,
+    pub character_model: Option<String>,
 }
 
 #[derive(Default)]
@@ -398,7 +401,7 @@ impl Store {
         let title = t
             .title
             .clone()
-            .unwrap_or_else(|| format!("{}:{}", t.host, t.work_dir));
+            .unwrap_or_else(|| units(&format!("{}:{}", t.host, t.work_dir)));
         let mut event = Object::default();
         put(&mut event, "type", s("TerminalCreated"));
         put(&mut event, "detail", s(&format!("SSH \u{2192} {}", t.host)));
@@ -409,7 +412,7 @@ impl Store {
             ("sessionId", Json::Str(id.clone())),
             ("projectPath", Json::Str(work_dir)),
             ("projectName", Json::Str(project)),
-            ("title", s(&title)),
+            ("title", Json::Str(title)),
             ("status", s("connecting")),
             ("animationState", s("Walking")),
             ("emote", s("Wave")),
@@ -468,6 +471,9 @@ impl Store {
         }
         put(&mut o, "sshConfig", Json::Obj(ssh));
         // After the optional restore fields Node sets first (none on these cards); `model` keeps its place.
+        if let Some(look) = t.character_model.as_deref().filter(|c| !c.is_empty()) {
+            put(&mut o, "characterModel", s(look));
+        }
         if let Some(e) = t.effort_level.as_deref().filter(|e| !e.is_empty()) {
             put(&mut o, "effortLevel", s(e));
         }
@@ -477,6 +483,9 @@ impl Store {
         if let Some(origin) = &t.fork_of {
             put(&mut o, "isFork", Json::Bool(true));
             put(&mut o, "originSessionId", s(origin));
+        }
+        if t.floating {
+            put(&mut o, "isFloating", Json::Bool(true));
         }
         if self.matching.share_new {
             put(&mut o, "remoteVisible", Json::Bool(true));
@@ -1556,6 +1565,8 @@ mod terminal_tests {
             effort_level: None,
             startup_command: None,
             fork_of: None,
+            floating: false,
+            character_model: None,
         }
     }
 
@@ -1617,13 +1628,15 @@ mod terminal_tests {
             working_dir: "/w/proj".into(),
             work_dir: "/w/proj".into(),
             home: "/h".into(),
-            title: Some("Alpha".into()),
+            title: Some(units("Alpha")),
             command: "claude".into(),
             permission_mode: None,
             model: None,
             effort_level: None,
             startup_command: None,
             fork_of: None,
+            floating: false,
+            character_model: None,
         };
         let o = store.create_terminal_session(&card, 5.0);
         assert_eq!(text(o, "status"), Some(&units("connecting")));
@@ -1658,6 +1671,8 @@ mod terminal_tests {
             effort_level: None,
             startup_command: None,
             fork_of: None,
+            floating: false,
+            character_model: None,
         };
         store.create_terminal_session(&card("term-2"), 1.0);
         store.create_terminal_session(&card("term-3"), 1.0);

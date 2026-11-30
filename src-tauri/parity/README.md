@@ -167,6 +167,11 @@ and a fork of a fork is typed `claude --continue --fork-session`, because a fork
 the folder's newest conversation, which need not be that fork's. To compare the lines, `apiRouter.ts` exports
 `buildForkCommand` and `stripClaudeSessionFlags` on this branch.
 
+AI popups (`floating.rs` in the server crate, compared by `floating-compare.sh`; `popups.rs` in the app) on a local `claude`
+card and a local card's ops shell are Rust's. Popups and ops shells check the terminal limit. For the comparison
+`floatingSessionSpawner.ts` exports its two line builders on this branch. An ops shell asked for by an old id is refused by
+both; Node leaves that shell running. A closed ops shell stays on its card as `opsTerminalId` in both.
+
 A Rust terminal answers only a plainly local socket, and takes typing and resizes only from one that subscribed
 (`ws-terminal-check.mjs`, on a switched front door). The control baton and the phone's foreground rule are not ported.
 

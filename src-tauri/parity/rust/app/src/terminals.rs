@@ -87,6 +87,7 @@ struct Term {
     /// Kept for a restart (`getTerminalRelaunchSettings`, `isTmuxBackedTerminal`).
     tmux: bool,
     remote_control: Option<String>,
+    ops: bool,
 }
 
 static TERMS: LazyLock<Mutex<HashMap<String, Arc<Term>>>> = LazyLock::new(Default::default);
@@ -336,6 +337,7 @@ struct AfterStart {
     tmux: bool,
     remote_control: Option<String>,
     lite: bool,
+    ops: bool,
 }
 
 fn spawn(
@@ -419,6 +421,7 @@ fn spawn(
         subs: Mutex::new(Vec::new()),
         tmux: after_start.tmux,
         remote_control: after_start.remote_control.clone(),
+        ops: after_start.ops,
     });
     if let Ok(mut terms) = TERMS.lock() {
         terms.insert(id.to_string(), Arc::clone(&t));
@@ -527,6 +530,17 @@ pub fn open(
     give_up: std::time::Duration,
     lite: bool,
 ) -> Option<Opened> {
+    open_with(dir, line, commands, give_up, lite, false)
+}
+
+fn open_with(
+    dir: &str,
+    line: &str,
+    commands: Vec<String>,
+    give_up: std::time::Duration,
+    lite: bool,
+    ops: bool,
+) -> Option<Opened> {
     let home = home();
     let work_dir = match dir.strip_prefix('~') {
         Some(rest) => format!("{home}{rest}"),
@@ -547,6 +561,7 @@ pub fn open(
         tmux: false,
         remote_control: None,
         lite,
+        ops,
     };
     let (gate, opens) = tokio::sync::oneshot::channel();
     match spawn(&id, cwd, &tapped(line.into(), &home), after, Some(opens)) {
@@ -556,6 +571,21 @@ pub fn open(
             None
         }
     }
+}
+
+/// A session's extra shell (`isOps`): nothing is typed into it and it takes no session slot.
+pub fn open_ops(dir: &str) -> Option<String> {
+    let opened = open_with(dir, "", Vec::new(), std::time::Duration::ZERO, false, true)?;
+    Some(opened.id)
+}
+
+/// `checkTerminalCapacity` over this server's terminals.
+pub fn capacity(sessions: usize, ops: usize) -> Result<(), String> {
+    let open: Vec<bool> = TERMS
+        .lock()
+        .map(|t| t.values().map(|t| t.ops).collect())
+        .unwrap_or_default();
+    liteplus_server::terminal_capacity::check(&open, sessions, ops)
 }
 
 /// What a restart takes over from a terminal: in tmux, and its Remote Control name.
@@ -805,6 +835,7 @@ pub async fn create(State(node): State<Original>, req: Request) -> Response {
             || matches!(body.get(&units("useTmux")), Some(Json::Bool(true))),
         remote_control: remote_control.clone(),
         lite: false,
+        ops: false,
     };
     let _ = RUNTIME.set(tokio::runtime::Handle::current());
     // `restoreBatch` paces only the lines a restore types (a resume or a startup command).
@@ -832,11 +863,13 @@ pub async fn create(State(node): State<Original>, req: Request) -> Response {
         working_dir,
         work_dir,
         home,
-        title,
+        title: title.as_deref().map(units),
         // `effectiveCommand`: `command || startupCommand || 'claude'`.
         command: startup.clone().unwrap_or_else(|| "claude".into()),
         startup_command: startup.clone(),
         fork_of: None,
+        floating: false,
+        character_model: None,
         permission_mode: permission_mode.clone(),
         model: model.clone(),
         effort_level: effort.clone(),

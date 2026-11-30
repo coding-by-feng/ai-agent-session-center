@@ -86,42 +86,51 @@ fn names_cli(command: &str, cli: &str) -> bool {
     })
 }
 
-fn safe_id(id: &str) -> bool {
+pub fn safe_id(id: &str) -> bool {
     !id.is_empty()
         && id
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-/// `resolveResumableClaudeSessionId(…) !== null`: the conversation is on this disk.
-fn on_disk(id: &str, project: &str, transcript: Option<&str>, home: &Path) -> bool {
+/// `findTranscriptFile`: the conversation's own file under `~/.claude/projects`.
+pub fn transcript_file(id: &str, project: &str, home: &Path) -> Option<std::path::PathBuf> {
+    if project.is_empty() || !safe_id(id) {
+        return None;
+    }
+    let rest = project.strip_prefix('/').unwrap_or(project);
+    let plain = rest.replace('/', "-");
+    let dots = rest.replace(['/', '.'], "-");
+    let root = home.join(".claude/projects");
+    [format!("-{plain}"), plain, format!("-{dots}")]
+        .iter()
+        .map(|d| root.join(d).join(format!("{id}.jsonl")))
+        .find(|f| f.exists())
+}
+
+/// `resolveResumableClaudeSessionId`: the id `--resume` finds on this disk.
+pub fn resumable_on_disk(
+    id: &str,
+    project: &str,
+    transcript: Option<&str>,
+    home: &Path,
+) -> Option<String> {
     if project.is_empty() {
-        return false;
+        return None;
     }
-    if !id.starts_with("term-") && safe_id(id) {
-        let rest = project.strip_prefix('/').unwrap_or(project);
-        let plain = rest.replace('/', "-");
-        let dots = rest.replace(['/', '.'], "-");
-        let root = home.join(".claude/projects");
-        if [format!("-{plain}"), plain.clone(), format!("-{dots}")]
-            .iter()
-            .any(|d| root.join(d).join(format!("{id}.jsonl")).exists())
-        {
-            return true;
-        }
+    if !id.starts_with("term-") && transcript_file(id, project, home).is_some() {
+        return Some(id.into());
     }
-    let Some(path) = transcript.filter(|t| !t.is_empty() && Path::new(t).exists()) else {
-        return false;
-    };
+    let path = transcript.filter(|t| !t.is_empty() && Path::new(t).exists())?;
     let base = path.trim_end_matches('/').rsplit('/').next().unwrap_or("");
     let recorded = match base.strip_suffix(".jsonl") {
         Some(stem) if !stem.is_empty() => stem,
         _ => base,
     };
-    !recorded.starts_with("term-") && safe_id(recorded)
+    (!recorded.starts_with("term-") && safe_id(recorded)).then(|| recorded.into())
 }
 
-fn text(o: &Object, key: &str) -> Option<String> {
+pub(crate) fn text(o: &Object, key: &str) -> Option<String> {
     match o.get(&units(key)) {
         Some(Json::Str(t)) => Some(String::from_utf16_lossy(t)),
         _ => None,
@@ -172,7 +181,7 @@ pub fn resume_line(card: &Object, id: &str, home: &Path) -> Option<String> {
     }
     let safe = id.replace('\'', r#"'"'"'"#);
     let project = text(card, "projectPath").unwrap_or_default();
-    if on_disk(id, &project, text(card, "transcriptPath").as_deref(), home) {
+    if resumable_on_disk(id, &project, text(card, "transcriptPath").as_deref(), home).is_some() {
         return Some(format!("{base} --resume '{safe}'"));
     }
     Some(format!("{base} --resume '{safe}' || {base}"))

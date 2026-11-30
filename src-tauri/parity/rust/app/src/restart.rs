@@ -84,7 +84,22 @@ fn ours(id: &str, card: &Object) -> bool {
         && STORE.lock().is_ok_and(|s| !s.has_split_twin(&units(id)))
 }
 
-/// `validateWorkingDir` + `resolveWorkDir` + the fallback to the home folder.
+/// `validateWorkingDir`.
+pub fn safe_dir(dir: &str) -> Option<&str> {
+    let bad = dir.len() > 1024
+        || dir
+            .strip_prefix('~')
+            .unwrap_or(dir)
+            .contains(|c| ";|&$`\\!><()\n\r{}[]".contains(c));
+    (!bad).then_some(dir)
+}
+
+/// A terminal in `dir` that types `line`, then `commands` once Claude Code shows.
+pub fn open_line(dir: &str, line: &str, commands: Vec<String>, lite: bool) -> Option<Opened> {
+    terminals::open(safe_dir(dir)?, line, commands, GIVE_UP, lite)
+}
+
+/// `open_line` with what the card's relaunch injects.
 pub fn open_in(
     dir: &str,
     card: &Object,
@@ -92,14 +107,6 @@ pub fn open_in(
     line: &str,
     lite: bool,
 ) -> Option<Opened> {
-    if dir.len() > 1024
-        || dir
-            .strip_prefix('~')
-            .unwrap_or(dir)
-            .contains(|c| ";|&$`\\!><()\n\r{}[]".contains(c))
-    {
-        return None;
-    }
     let mut commands = Vec::new();
     if line.starts_with("claude") {
         if text(card, "effortLevel").as_deref() == Some("ultracode") {
@@ -107,7 +114,7 @@ pub fn open_in(
         }
         commands.extend(remote_control.map(|n| format!("/remote-control {n}")));
     }
-    terminals::open(dir, line, commands, GIVE_UP, lite)
+    open_line(dir, line, commands, lite)
 }
 
 /// The Automation mark, which a relaunch keeps and a copy does not.

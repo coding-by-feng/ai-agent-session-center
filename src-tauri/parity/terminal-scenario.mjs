@@ -4,7 +4,8 @@
 // and times labelled by first appearance. Run it on plain Node for the ground truth and on the
 // front door to compare. Refuses to go on when the fake's marker never shows (a real CLI ran).
 import WebSocket from 'ws';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 const { BASE, WORK_DIR } = process.env;
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const post = (path, body) => fetch(`${BASE}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
@@ -369,6 +370,42 @@ if (process.env.RELAUNCH !== '0' && process.env.BATCH !== '0') {
   await watch(again.body.terminalId, again.body.terminalId); await look(again.body.terminalId);
   await exits(forked); await look(forked); await look("Orig $(id) 'q'");
 
+  // AI popups: on an origin with no conversation on disk, then with one (written where its hooks say, in the scratch home only).
+  const pop = await fresh('Pop', { permissionMode: 'plan', model: 'sonnet', effortLevel: 'high' }); await ask('Pop', 'in the origin');
+  const spawn = async (body) => { const r = await fetch(`${BASE}/api/sessions/spawn-floating`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ originSessionId: pop.terminalId, mode: 'explain-native', selection: "it's $(id)\nline 2", nativeLanguage: '中文', learningLanguage: 'English', ...body }) }); return { status: r.status, body: await r.json() }; };
+  say('popup of nobody', await spawn({ originSessionId: 'nobody' })); say('popup bad mode', await spawn({ mode: 'other' })); say('popup long model', await spawn({ model: 'x'.repeat(201) }));
+  say('popup without text', await spawn({ selection: '' })); say('popup without an answer', await spawn({ mode: 'translate-answer' })); say('popup too large', await spawn({ mode: 'translate-file', fileContent: '标'.repeat(100000) }));
+  const opened = async (what, body) => {
+    const made = say(what, await spawn(body)); const id = made.body.terminalId; await watch(id, id);
+    const c = await card(id); told.push(`${what}: ${c.title} fork ${c.isFork} floating ${c.isFloating} origin ${c.originSessionId === pop.terminalId} model ${c.model} effort ${c.effortLevel} line ${JSON.stringify(c.sshCommand.replaceAll(pop.sessionId, '<origin>'))}`);
+    told.push(`${what} ran ${JSON.stringify((out.get(id) ?? '').match(/PARITY-STUB-ARGS ([^\r\n]*)/)?.[1]?.replaceAll(pop.sessionId, '<origin>') ?? null)}`); return id;
+  };
+  const p1 = await opened('popup fresh', { contextLine: ' a line ', filePath: 'x/y.ts' });
+  const path = (await card('Pop')).transcriptPath;
+  if (!path?.includes('/scratchpad/')) throw new Error(`transcript outside the scratch home: ${path}`);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"The answer\\nis it"}]}}\n{"type":"user","message":{"content":"next"}}\n');
+  const p2 = await opened('popup forked', { mode: 'vocab-native' });
+  await opened('popup of the answer', { mode: 'translate-answer' });
+  await opened('popup not inheriting', { inheritContext: false, mode: 'translate-selection-learning', model: 'opus', effortLevel: 'low' });
+  const p4 = await opened('popup of a popup', { spawnTerminalId: p2, mode: 'custom', customPrompt: ' Say   it\nin a very long way, please 😀😀 ', effortLevel: 'ultracode' });
+  await until('popup ultracode', async () => (await card(p4)).promptHistory.some((x) => x.text === '/effort ultracode'), 12000).catch((e) => told.push(String(e))); await sleep(400);
+  await look(p4); await look('Pop'); rmSync(path);
+  // A second popup of the same card exits: only its own card ends.
+  await exits(p1); await look(p1); await look('Pop');
+  // An ops shell: plain, the card's, and gone from it when it closes.
+  say('ops of nobody', await call('nobody/reconnect-ops-terminal')); say('ops by the old id', await call(`${pop.terminalId}/reconnect-ops-terminal`));
+  const shell = say('ops', await call(`${pop.sessionId}/reconnect-ops-terminal`)).body.opsTerminalId;
+  ws.send(JSON.stringify({ type: 'terminal_subscribe', terminalId: shell })); await sleep(2500);
+  told.push(`ops lines before typing ${(out.get(shell) ?? '').split('\n').length}`);
+  type(shell, 'echo "ops-$((1+1)) $PWD"; echo "id-$AGENT_MANAGER_TERMINAL_ID"'); await sleep(900);
+  const shown = out.get(shell) ?? ''; told.push(`ops runs ${shown.includes(`ops-2 ${WORK_DIR}`)} own id ${shown.includes(`id-${shell}`)} agent ${shown.includes('PARITY-STUB-ARGS')} card ${(await card('Pop')).opsTerminalId === shell} had ${(await card('Pop')).hadOpsTerminal}`);
+  await fetch(`${BASE}/api/terminals/${shell}`, { method: 'DELETE' }); await sleep(500); told.push(`ops closed ${(await card('Pop')).opsTerminalId} ${(await card('Pop')).status}`);
+  const last = say('ops again', await call(`${pop.sessionId}/reconnect-ops-terminal`)).body.opsTerminalId;
+  const ended = await call(`${pop.sessionId}/kill`, yes); await sleep(600); told.push(`killed ${ended.status} ops alive ${(await fetch(`${BASE}/api/terminals/${last}/output`)).status}`);
+  const gone = await fresh('Opsdel'); const its = (await call(`${gone.sessionId}/reconnect-ops-terminal`)).body.opsTerminalId; await sleep(500);
+  const removed = await fetch(`${BASE}/api/sessions/${gone.sessionId}`, { method: 'DELETE' }); await sleep(600);
+  told.push(`deleted ${removed.status} ops alive ${(await fetch(`${BASE}/api/terminals/${its}/output`)).status}`);
   console.log(label(`relaunch:\n  ${told.join('\n  ')}`));
   told.length = 0;
 }
