@@ -6,6 +6,7 @@ mod native;
 mod notes;
 mod original;
 mod queue;
+mod rooms;
 mod units;
 mod ws;
 

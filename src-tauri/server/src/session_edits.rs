@@ -164,6 +164,16 @@ fn set_pinned_order(store: &mut Store, requested: &[Units], remote: bool) -> usi
     changed
 }
 
+/// How many open cards share-all would share (`changed.length`: Node republishes rooms when > 0).
+pub fn unshared_open(store: &Store) -> usize {
+    store
+        .ids()
+        .iter()
+        .filter_map(|id| store.get(id))
+        .filter(|s| !is(s, "status", &Json::Str(units("ended"))) && !shared(s))
+        .count()
+}
+
 /// Applies one accepted change; returns the SQLite write it asks for (`title` or `remark`).
 pub fn apply(store: &mut Store, id: &[u16], edit: &Edit) -> Option<(&'static str, Units)> {
     match edit {

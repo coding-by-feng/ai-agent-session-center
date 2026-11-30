@@ -64,5 +64,14 @@ is accepted only on an empty store or from the restore-claim holder, so the run 
 and clears once mid-run. A remote device's pin order is applied with the shared-pins rule, but the run sends only
 local requests (a remote one needs a password set).
 
+Rooms (`rooms.rs` in both crates): the mirror lives in Rust. `GET /api/rooms` is answered by Rust
+for a plainly local request; an accepted `PUT /api/rooms` is read the way zod reads it (schema key
+order, defaults, unknown fields and junk alert levels dropped) into the Rust mirror; sharing a
+session and share-all bump its revision as `republish()` does. `rooms-compare.mjs` compares both
+servers' `GET /api/rooms` after every push (accepted, refused, repeated), share and delete. The
+seed (`$LITEPLUS_DATA_DIR/workspace-snapshot.json`, read on first use) is checked by a unit test:
+the live run can't reach the Node child's scratch file. Room changes from other devices
+(`/api/rooms/ops`) and the remote cut stay in Node.
+
 Known gap until P5: axum matches paths exactly, Express case-insensitively and with a trailing
 slash, so `/api/Agenda/` still reaches Node, which has its own copy of the data.

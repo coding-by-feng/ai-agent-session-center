@@ -81,10 +81,20 @@ pub async fn session_edit(State(node): State<Original>, req: Request) -> Respons
     let Some(edit) = session_edits::from_route(&action, &body, remote) else {
         return res;
     };
+    let mut republish = action == "remote-visible";
     let write = match STORE.lock() {
-        Ok(mut store) => session_edits::apply(&mut store, &units(&id), &edit),
+        Ok(mut store) => {
+            if action == "share-all" {
+                republish = session_edits::unshared_open(&store) > 0;
+            }
+            session_edits::apply(&mut store, &units(&id), &edit)
+        }
         Err(_) => None,
     };
+    // Rooms name their sessions, so sharing re-cuts every device's copy under a new revision.
+    if republish {
+        crate::rooms::republish();
+    }
     if let (Some((column, value)), Some(db)) = (write, DB.as_ref())
         && let Ok(db) = db.lock()
     {

@@ -11,6 +11,7 @@ pub mod notes;
 pub mod pending_requests;
 pub mod pty_ring;
 pub mod queue_codec;
+pub mod rooms;
 pub mod session_alias;
 pub mod session_edits;
 pub mod session_store;
