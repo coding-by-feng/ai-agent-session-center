@@ -1,0 +1,259 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../..",
+  "unit": "server/",
+  "language": "ts",
+  "kind": "napi",
+  "crate_name": "server-rs",
+  "exports": [
+    {
+      "name": "toEpochMs",
+      "file": "server/planUsageCodec.ts",
+      "line": 80,
+      "params": [
+        {
+          "name": "value",
+          "ts_type": "unknown",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "number | null",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "toPercent",
+      "file": "server/planUsageCodec.ts",
+      "line": 100,
+      "params": [
+        {
+          "name": "value",
+          "ts_type": "unknown",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "number | null",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "parseCodexLine",
+      "file": "server/planUsageCodec.ts",
+      "line": 135,
+      "params": [
+        {
+          "name": "line",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "fallbackAsOf",
+          "ts_type": "number",
+          "optional": true,
+          "rest": false
+        }
+      ],
+      "returns": "PlanUsage | null",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "latestCodexUsage",
+      "file": "server/planUsageCodec.ts",
+      "line": 174,
+      "params": [
+        {
+          "name": "text",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "fallbackAsOf",
+          "ts_type": "number",
+          "optional": true,
+          "rest": false
+        }
+      ],
+      "returns": "PlanUsage | null",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "parseClaudeSnapshot",
+      "file": "server/planUsageCodec.ts",
+      "line": 194,
+      "params": [
+        {
+          "name": "raw",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "PlanUsage | null",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "sameInstance",
+      "file": "server/planUsageCodec.ts",
+      "line": 228,
+      "params": [
+        {
+          "name": "a",
+          "ts_type": "PlanUsageWindow",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "b",
+          "ts_type": "PlanUsageWindow",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "mergeWithEarlyResets",
+      "file": "server/planUsageCodec.ts",
+      "line": 419,
+      "params": [
+        {
+          "name": "observations",
+          "ts_type": "readonly PlanObservation[]",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "known",
+          "ts_type": "PlanUsage | null | undefined",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "marks",
+          "ts_type": "readonly EarlyReset[]",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "{ usage: PlanUsage | null; resets: EarlyReset[] }",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "mergeObservations",
+      "file": "server/planUsageCodec.ts",
+      "line": 432,
+      "params": [
+        {
+          "name": "observations",
+          "ts_type": "readonly PlanObservation[]",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "known",
+          "ts_type": "PlanUsage | null",
+          "optional": true,
+          "rest": false
+        }
+      ],
+      "returns": "PlanUsage | null",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "sanitizeObservation",
+      "file": "server/planUsageCodec.ts",
+      "line": 443,
+      "params": [
+        {
+          "name": "usage",
+          "ts_type": "(PlanUsage)",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "now",
+          "ts_type": "number",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "(PlanUsage) | null",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "sameNumbers",
+      "file": "server/planUsageCodec.ts",
+      "line": 456,
+      "params": [
+        {
+          "name": "a",
+          "ts_type": "PlanUsage | null | undefined",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "b",
+          "ts_type": "PlanUsage | null | undefined",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "planCliOf",
+      "file": "server/planUsageCodec.ts",
+      "line": 493,
+      "params": [
+        {
+          "name": "session",
+          "ts_type": "CliHints",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "('claude' | 'codex') | null",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": [],
+  "end_state": "scaffold"
+}

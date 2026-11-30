@@ -1,5 +1,6 @@
 [workspace]
 members = ["core", "app"]
+exclude = ["port"]
 resolver = "2"
 
 [workspace.package]
