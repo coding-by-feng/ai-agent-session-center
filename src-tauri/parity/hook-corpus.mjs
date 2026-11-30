@@ -52,6 +52,11 @@ async function run(events) {
   const states = [], started = Date.now();
   for (const [i, e] of events.entries()) {
     if (QUEUE) await viaQueue(e); else {
+      // At most 80 hooks a second: Node refuses past 100/s per address (hookRateLimitMiddleware),
+      // which an unloaded machine reaches (284 events still take under 4 s).
+      const wait = 12.5 - (Date.now() - (run.last ?? 0));
+      if (wait > 0) await new Promise((ok) => setTimeout(ok, wait));
+      run.last = Date.now();
       const res = await fetch(`${BASE}/api/hooks`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(e) });
       if (res.status === 429) throw new Error('hook rate limit hit: slow the feed');
       await res.arrayBuffer();

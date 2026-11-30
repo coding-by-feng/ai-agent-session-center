@@ -90,6 +90,21 @@ async fn health_check() -> Response {
 
 /// The session store: hooks reach it only after the original accepted them.
 pub static STORE: LazyLock<Mutex<Store>> = LazyLock::new(Mutex::default);
+/// `startAutoIdle`: one `Store::tick` every 10 s, as Node's interval. Announcing the changes is
+/// still Node's (it owns the WebSocket); the Rust store only keeps its statuses in step.
+pub fn start_auto_idle() {
+    tokio::spawn(async {
+        let mut every = tokio::time::interval(std::time::Duration::from_secs(10));
+        every.tick().await;
+        loop {
+            every.tick().await;
+            if let Ok(mut store) = STORE.lock() {
+                store.tick(now_ms());
+            }
+        }
+    });
+}
+
 /// The SQLite history, when `LITEPLUS_DB` names its file (Node still writes its own).
 pub static DB: LazyLock<Option<Mutex<Db>>> = LazyLock::new(|| {
     let path = std::env::var_os("LITEPLUS_DB")?;

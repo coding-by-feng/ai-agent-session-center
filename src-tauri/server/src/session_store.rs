@@ -15,6 +15,13 @@ use crate::session_trim::{
     MAX_PROMPT_CHARS, TOOL_DETAIL_KEEP,
 };
 
+/// `AUTO_IDLE_TIMEOUTS` (`server/config.ts`), ms.
+const AUTO_IDLE_PROMPTING: f64 = 30_000.0;
+const AUTO_IDLE_WAITING: f64 = 300_000.0;
+const AUTO_IDLE_WORKING: f64 = 900_000.0;
+const AUTO_IDLE_APPROVAL: f64 = 600_000.0;
+const AUTO_IDLE_INPUT: f64 = 600_000.0;
+
 /// The SQLite writes one hook asks for: `insertFullPrompt` (UserPromptSubmit), then
 /// `upsertSession` on the persisted events.
 #[derive(Default, Debug)]
@@ -287,6 +294,18 @@ impl Store {
         let mut persist = Persist::default();
         self.apply(hook, now, &mut persist);
         persist
+    }
+
+    /// Replaces every session (the auto-idle comparison feeds recorded states).
+    pub fn load(&mut self, sessions: &Object) {
+        self.order.clear();
+        self.sessions.clear();
+        for (id, v) in sessions.iter() {
+            if let Json::Obj(o) = v {
+                self.order.push(id.clone());
+                self.sessions.insert(id, o.clone());
+            }
+        }
     }
 
     /// The session as last handled, for `db::upsert_session`.
@@ -628,6 +647,77 @@ impl Store {
         persist.upsert =
             ["SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"].contains(&event.as_str());
         persist.session_id = id;
+    }
+
+    /// One pass of `startAutoIdle`'s 10 s interval at `now` (`server/autoIdleManager.ts`): at most one
+    /// decay per session. Returns the ids whose change is announced (`onChange`). Not ported: the
+    /// timer-approval spinner check (no Rust session has `approvalSource: 'timer'` yet) and the
+    /// terminal's last output (no Rust session has a dashboard terminal yet: always quiet).
+    pub fn tick(&mut self, now: f64) -> Vec<Units> {
+        let mut announce = Vec::new();
+        for id in &self.order {
+            let Some(o) = self.sessions.get_mut(id) else {
+                continue;
+            };
+            let status = text(o, "status")
+                .map(|t| String::from_utf16_lossy(t))
+                .unwrap_or_default();
+            if status == "ended" || status == "idle" {
+                continue;
+            }
+            // JS `now - lastActivityAt`: null counts as 0, anything else non-numeric is NaN.
+            let elapsed = now
+                - match field(o, "lastActivityAt") {
+                    Some(Json::Num(n)) => *n,
+                    Some(Json::Null) => 0.0,
+                    _ => f64::NAN,
+                };
+            let dialog_open = match field(o, "pendingRequest") {
+                Some(Json::Obj(r)) => matches!(
+                    text(r, "source")
+                        .map(|t| String::from_utf16_lossy(t))
+                        .as_deref(),
+                    Some("permission_request" | "pre_tool_use")
+                ),
+                _ => false,
+            };
+            let to_idle_quiet = |o: &mut Object| {
+                put(o, "status", s("idle"));
+                put(o, "animationState", s("Idle"));
+                put(o, "emote", Json::Null);
+                for k in ["pendingTool", "pendingToolDetail", "waitingDetail"] {
+                    put(o, k, Json::Null);
+                }
+            };
+            match status.as_str() {
+                "approval" if elapsed > AUTO_IDLE_APPROVAL && !dialog_open => to_idle_quiet(o),
+                "input" if elapsed > AUTO_IDLE_INPUT => to_idle_quiet(o),
+                "prompting" => {
+                    if elapsed > AUTO_IDLE_PROMPTING {
+                        put(o, "status", s("waiting"));
+                        put(o, "animationState", s("Waiting"));
+                        put(o, "emote", Json::Null);
+                        announce.push(id.clone());
+                    }
+                }
+                "waiting" => {
+                    if elapsed > AUTO_IDLE_WAITING {
+                        put(o, "status", s("idle"));
+                        put(o, "animationState", s("Idle"));
+                        put(o, "emote", Json::Null);
+                        announce.push(id.clone());
+                    }
+                }
+                "approval" | "input" | "connecting" => {}
+                _ if elapsed > AUTO_IDLE_WORKING => {
+                    put(o, "status", s("idle"));
+                    put(o, "animationState", s("Idle"));
+                    put(o, "emote", Json::Null);
+                }
+                _ => {}
+            }
+        }
+        announce
     }
 
     /// `getAllSessions()`: every session keyed by its id, in insertion order.
