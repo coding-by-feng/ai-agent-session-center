@@ -5,6 +5,9 @@ set -u
 : ${SCRATCH_DIR:?set SCRATCH_DIR}
 here=${0:A:h}; root=${here:h:h}; SP=$SCRATCH_DIR
 rm -rf $SP/fdbin $SP/fdhome $SP/termwork $SP/switched-rust.db*(N) $SP/switched-node.db; mkdir -p $SP/fdhome $SP/termwork
+# The scratch Node installs the status-line tap in its HOME at startup; the front door's HOME gets
+# the same file, so both type the tap (only its presence is read).
+mkdir -p $SP/fdhome/.claude/hooks && : > $SP/fdhome/.claude/hooks/dashboard-statusline.sh
 PARITY_STUBS_TO=$SP/fdbin $root/node_modules/.bin/tsx $here/server-scratch.mjs
 [ "$(PATH=$SP/fdbin:$PATH command -v claude)" = "$SP/fdbin/claude" ] || { echo "stub claude not first"; exit 1; }
 { lsof -ti tcp:3996; lsof -ti tcp:3998; } | xargs kill 2>/dev/null; sleep 1

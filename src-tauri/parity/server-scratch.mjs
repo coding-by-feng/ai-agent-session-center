@@ -18,6 +18,7 @@ for (const tool of ['ps', 'pgrep', 'lsof']) {
 // line UserPromptSubmit + Stop, and SessionEnd on /exit.
 writeFileSync(join(scratch, 'bin', 'claude'), `#!/bin/sh
 for a in "$@"; do [ "$a" = "-p" ] && { cat >/dev/null; sleep "\${PARITY_CLAUDE_DELAY:-1}"; printf 'Here is the day:\\n- Worked on the parity check\\n2) Wrote the stub\\n'; exit 0; }; done
+ARGS=$(for a in "$@"; do printf '[%s]' "$a"; done)
 SID="" SRC=startup
 while [ $# -gt 0 ]; do case "$1" in --resume|-r) SID="$2"; SRC=resume; shift;; esac; shift; done
 [ -n "$SID" ] || SID=$(uuidgen | tr 'A-Z' 'a-z')
@@ -28,6 +29,7 @@ hook() {
     curl -s -m 5 -X POST -H 'content-type: application/json' --data-binary @- "$PARITY_HOOK_URL" >/dev/null
 }
 echo "PARITY-STUB-CLAUDE $SID"
+echo "PARITY-STUB-ARGS $ARGS"
 hook SessionStart ",\\"source\\":\\"$SRC\\""
 while IFS= read -r line; do
   [ "$line" = "/exit" ] && { hook SessionEnd ',"reason":"prompt_input_exit"'; exit 0; }

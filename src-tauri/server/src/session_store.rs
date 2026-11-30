@@ -516,7 +516,7 @@ impl Store {
             ("title", s(&title)),
             ("status", s("connecting")),
             ("animationState", s("Walking")),
-            ("emote", s("wave")),
+            ("emote", s("Wave")),
             ("startedAt", Json::Num(now)),
             ("lastActivityAt", Json::Num(now)),
             ("endedAt", Json::Null),

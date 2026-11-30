@@ -114,17 +114,19 @@ de-duplicated, `/exit` ends the card.
 
 Switched mode (`LITEPLUS_SWITCHED=1`, tests only): the front door owns plain local `claude`
 terminals. `POST /api/terminals` (fields workingDir, command `claude`, sessionTitle, forceNew,
-requireExistingDir; anything else goes to Node) de-duplicates like `findActiveSessionByConfig`,
-starts `$SHELL -l` on a PTY (`server/src/pty.rs`), types `claude` once the shell is quiet and adds
+requireExistingDir, resumeSessionId, originalSessionId; anything else goes to Node) de-duplicates like `findActiveSessionByConfig`,
+starts `$SHELL -l` on a PTY (`server/src/pty.rs`), types Node's line once the shell is quiet
+(`server/src/launch_line.rs`: `-n` title or `<folder> #n`, the resume line, the status-line tap
+when its script is in HOME), records originalSessionId's alias and `launchResumeId` and adds
 the connecting card; hooks go to the Rust store only (`{ok:true}`), where Priority 1 re-keys the
 card; the WebSocket relay serves those terminals' subscribe, input, resize and output (base64)
 itself and passes every other frame to Node. Rust's cards are announced as `session_update` on plainly local
 sockets (a new card at once, a hook's update held 250 ms and merged, `replacesId` kept; remote
 sockets get none from Rust, failing closed); a re-key records the alias and moves the card's
 rows (`migrateSessionId`); a terminal exit unlinks the card (`registerTerminalExitCallback`). `switched-compare.sh` (SCRATCH_DIR) runs the terminal
-scenario on plain Node and on switched Rust with the stubs first on PATH, a profile-free shell
+scenario (two launches, an exit, a resume of the ended card) on plain Node and on switched Rust with the stubs first on PATH, a profile-free shell
 and a scratch HOME, and diffs every session field (paths under the two homes and real pids
-excepted; times within 5 ms share a label, since Node reads the clock twice per handler), each
+excepted; times within 5 ms share a label, since Node reads the clock twice per handler), the arguments each launch passed to the fake (it prints them), each
 session's last `session_update` and whether one carried `replacesId`, and both SQLite files
 (`LABEL_IDS=1 db-compare.mjs`). It matches; dropping the `replacesId` from updates, dropping the ended card's `isHistorical` fails it.
 

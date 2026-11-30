@@ -10,6 +10,7 @@ const post = (path, body) => fetch(`${BASE}${path}`, { method: 'POST', headers: 
 const ws = new WebSocket(`${BASE.replace('http', 'ws')}/?clientId=parity-harness&label=parity`);
 const out = new Map();
 const updates = new Map();
+const starts = [];
 ws.on('message', (raw) => {
   const m = JSON.parse(String(raw));
   if (m.type === 'session_update' && m.session) {
@@ -28,6 +29,7 @@ const start = async (body) => {
   if (r.status !== 200) throw new Error(`terminal ${r.status} ${JSON.stringify(r.body)}`);
   const id = r.body.terminalId;
   ws.send(JSON.stringify({ type: 'terminal_subscribe', terminalId: id }));
+  starts.push(id);
   await until(`fake claude in ${id}`, () => (out.get(id) ?? '').includes('PARITY-STUB-CLAUDE')).catch((e) => { console.log(JSON.stringify((out.get(id) ?? '').slice(-600))); throw e; });
   return id;
 };
@@ -46,7 +48,19 @@ await until('Beta answered', async () => Object.values(await sessions()).some((s
 type(a, '/exit');
 await until('Alpha ended', async () => Object.values(await sessions()).some((s) => s.terminalId === a && s.status === 'ended') || !Object.values(await sessions()).some((s) => s.terminalId === a), 8000).catch((e) => console.log(String(e)));
 await sleep(500);
+// Resume the ended card, as a restart does: the fake keeps the resumed id (claude --resume <id>).
+const alphaId = Object.values(await sessions()).find((s) => s.title === 'Alpha')?.sessionId;
+if (process.env.RESUME !== '0' && alphaId) {
+  const r = await start({ sessionTitle: 'Alpha', resumeSessionId: alphaId, originalSessionId: alphaId });
+  await until('resumed card linked', async () => Object.values(await sessions()).some((s) => s.terminalId === r && s.status !== 'connecting'), 8000).catch((e) => console.log(String(e)));
+  type(r, 'after resume');
+  await until('resumed answered', async () => Object.values(await sessions()).some((s) => s.terminalId === r && s.status === 'waiting'), 8000).catch((e) => console.log(String(e)));
+}
+await sleep(500);
 const list = await sessions();
+// What each launch passed to the agent, in launch order.
+const argsOf = (id) => (out.get(id) ?? '').match(/PARITY-STUB-ARGS ([^\r\n]*)/)?.[1] ?? null;
+console.log(label(`launch args:\n${starts.map((id) => `  ${argsOf(id)}`).join('\n')}`));
 const keep = ['sessionId', 'terminalId', 'status', 'title', 'projectName', 'promptCount', 'currentPrompt', 'source', 'isExternal', 'pendingProceedAt'];
 const view = process.env.FULL === '1' ? Object.values(list) : Object.values(list).map((s) => Object.fromEntries(keep.filter((k) => k in s).map((k) => [k, s[k]])));
 await sleep(400);

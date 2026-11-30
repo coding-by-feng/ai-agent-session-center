@@ -21,7 +21,9 @@ pub static SWITCHED: LazyLock<bool> =
     LazyLock::new(|| std::env::var("LITEPLUS_SWITCHED").is_ok_and(|v| v == "1"));
 
 /// `POST /api/terminals` fields the switched path handles; any other field goes to Node.
-const HANDLED: [&str; 5] = [
+const HANDLED: [&str; 7] = [
+    "resumeSessionId",
+    "originalSessionId",
     "workingDir",
     "command",
     "sessionTitle",
@@ -85,6 +87,67 @@ fn active_by_config(work_dir: &str, command: &str, title: Option<&str>) -> Optio
             && title.is_none_or(|t| text(o, "title").as_deref() == Some(t));
         same.then(|| (id.clone(), text(o, "terminalId").is_some()))
     })
+}
+
+/// `getSession(id)` (aliases followed, as `followSessionAlias`) when the card is live: not ended,
+/// not archived.
+fn live_by_id(id: &str) -> Option<(Units, bool)> {
+    let aliases = crate::native::ALIASES.lock().ok()?.clone();
+    let store = STORE.lock().ok()?;
+    let found = liteplus_server::session_alias::follow(
+        id,
+        |k| store.get(&units(k)).is_some(),
+        |k| aliases.get(k).cloned(),
+    )?;
+    let o = store.get(&units(&found))?;
+    let archived = !matches!(
+        o.get(&units("archived")),
+        None | Some(Json::Num(0.0)) | Some(Json::Bool(false)) | Some(Json::Null)
+    );
+    let live = str_field(o, "status").as_deref() != Some("ended") && !archived;
+    live.then(|| (units(&found), str_field(o, "terminalId").is_some()))
+}
+
+/// `projectNameCounters`: the auto-title count per project name (`autoSessionName`).
+static NAME_COUNTERS: LazyLock<Mutex<HashMap<String, u64>>> = LazyLock::new(Default::default);
+
+/// `autoSessionName`: `<project> #<n>`, counting launches per project name.
+fn auto_session_name(work_dir: &str, home: &str) -> String {
+    let project = if work_dir == home {
+        "Home".to_string()
+    } else {
+        work_dir
+            .split('/')
+            .rfind(|p| !p.is_empty())
+            .unwrap_or("Session")
+            .to_string()
+    };
+    let n = NAME_COUNTERS.lock().map_or(1, |mut c| {
+        let n = c.entry(project.clone()).or_insert(0);
+        *n += 1;
+        *n
+    });
+    format!("{project} #{n}")
+}
+
+/// What the PTY is typed, as Node builds it for a plain local `claude`: a fresh launch is named
+/// (`-n`, the title or an auto name), a resume is `buildResumeCommand`'s line; then the
+/// status-line tap when it is on (`withStatusLineTap`).
+fn launch_line(resume: Option<&str>, title: Option<&str>, work_dir: &str, home: &str) -> String {
+    use liteplus_server::launch_line as ll;
+    let line = match resume {
+        Some(id) => ll::plain_claude_resume(id),
+        None => {
+            let name = title.map_or_else(|| auto_session_name(work_dir, home), str::to_string);
+            ll::append_session_name("claude", Some(&name))
+        }
+    };
+    let disabled = std::env::var("AASC_DISABLE_STATUSLINE_TAP").is_ok_and(|v| v == "1");
+    if ll::status_line_tap_on(std::path::Path::new(home), disabled) {
+        ll::apply_status_line_tap(&line)
+    } else {
+        line
+    }
 }
 
 fn random_tail() -> String {
@@ -227,7 +290,20 @@ pub async fn create(State(node): State<Original>, req: Request) -> Response {
     }
     let title = str_field(&body, "sessionTitle").filter(|t| !t.is_empty());
     let force = matches!(body.get(&units("forceNew")), Some(Json::Bool(true)));
+    let original = str_field(&body, "originalSessionId").filter(|o| !o.is_empty());
+    let resume = str_field(&body, "resumeSessionId").filter(|r| !r.is_empty());
     if !force
+        && let Some(orig) = &original
+        && let Some((id, has_terminal)) = live_by_id(orig)
+    {
+        // `getSession(originalSessionId)` (aliases followed): a live card is reused.
+        let id = String::from_utf16_lossy(&id);
+        return json(format!(
+            "{{\"ok\":true,\"terminalId\":\"{id}\",\"deduplicated\":true,\"hasTerminal\":{has_terminal}}}"
+        ));
+    }
+    if !force
+        && original.is_none()
         && let Some((id, has_terminal)) = active_by_config(&work_dir, "claude", title.as_deref())
     {
         let id = String::from_utf16_lossy(&id);
@@ -236,7 +312,8 @@ pub async fn create(State(node): State<Original>, req: Request) -> Response {
         ));
     }
     let id = format!("term-{}-{}", now_ms() as u64, random_tail());
-    if let Err(e) = spawn(&id, &work_dir, "claude") {
+    let line = launch_line(resume.as_deref(), title.as_deref(), &work_dir, &home);
+    if let Err(e) = spawn(&id, &work_dir, &line) {
         eprintln!("[front door] terminal {id} failed: {e}");
         return (
             axum::http::StatusCode::INTERNAL_SERVER_ERROR,
@@ -262,6 +339,20 @@ pub async fn create(State(node): State<Original>, req: Request) -> Response {
         }
     }
     crate::broadcast::now(&units(&id));
+    if let Some(orig) = &original
+        && let Ok(mut aliases) = crate::native::ALIASES.lock()
+    {
+        aliases.insert(orig.clone(), id.clone());
+    }
+    // `setLaunchResumeId`: the card remembers which conversation its launch resumed.
+    if let Some(r) = resume.filter(|r| *r != id) {
+        if let Ok(mut store) = STORE.lock()
+            && let Some(o) = store.get_mut(&units(&id))
+        {
+            o.set(units("launchResumeId"), Json::Str(units(&r)));
+        }
+        crate::broadcast::now(&units(&id));
+    }
     json(format!("{{\"ok\":true,\"terminalId\":\"{id}\"}}"))
 }
 
