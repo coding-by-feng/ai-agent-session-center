@@ -40,6 +40,27 @@ describe('asksForProceed', () => {
     expect(asksForProceed(text)).toBe(false);
   });
 
+  it('an imperative reply ending in "and proceed" asks (Nov 30 2026: the rail showed no P)', () => {
+    expect(asksForProceed(
+      'Two paths are open.\n\nReply with the key (or "WeChat only for now") and **proceed** to run the recommended path, or tell me what to change.',
+    )).toBe(true);
+    expect(asksForProceed('Everything is staged. Type the folder name and proceed.')).toBe(true);
+    expect(asksForProceed('Answer the two questions above and proceed when ready.')).toBe(true);
+  });
+
+  it('"… and proceed" is not an ask when it is not the user being told to reply', () => {
+    // The agent's own plan, not an instruction to the user.
+    expect(asksForProceed('Next I will reply to the reviewer and proceed with the merge.')).toBe(false);
+    expect(asksForProceed("I'll reply to the reviewer and proceed with the merge.")).toBe(false);
+    // The agent proceeds, not the user.
+    expect(asksForProceed("Reply with any changes and I'll proceed.")).toBe(false);
+    // Negated, and a question back to the user.
+    expect(asksForProceed('No need to reply with anything and proceed; it runs on its own.')).toBe(false);
+    expect(asksForProceed('Can I proceed?')).toBe(false);
+    // Too far apart to be one instruction.
+    expect(asksForProceed(`Reply with ${'a very long explanation of every option that keeps going '.repeat(3)}and proceed.`)).toBe(false);
+  });
+
   it('only reads the end of the answer: an early mention does not count', () => {
     const early = 'Earlier you said: reply proceed to build.\n\n' + 'Then I built it. '.repeat(80) + '\nAll done.';
     expect(early.length).toBeGreaterThan(PROCEED_TAIL_CHARS);

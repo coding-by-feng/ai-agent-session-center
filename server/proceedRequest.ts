@@ -25,6 +25,10 @@ const NEGATED_RE = /(?:\bno need to|\bdont|\bdo not|\bnever|\bnot)\s+(?:\w+\s+){
 const ASK_PATTERNS: readonly RegExp[] = [
   // Reply proceed · Reply: proceed · Say "proceed" · Type `proceed` · Reply with proceed
   /\b(?:reply|say|type|send|answer|respond)(?:\s+with)?\s*[:：]?\s*proceed\b/gi,
+  // Reply with the key and proceed · Type the folder name and proceed (Nov 30 2026). The verb opens
+  // its sentence (an instruction, not "I'll reply … and proceed"), and "and proceed" follows within
+  // the same sentence, so "Reply with changes and I'll proceed" asks nothing.
+  /(?:^|[.!?。！？:：]\s+|\n\s*)(?:reply|say|type|send|answer|respond)\b[^.!?。！？\n]{0,80}?\band\s+proceed\b/gi,
   // Reply "go" or "proceed"
   /\b(?:reply|say|type|send)\s+\S+\s+or\s+proceed\b/gi,
   // … wait for your proceed (confirmation)

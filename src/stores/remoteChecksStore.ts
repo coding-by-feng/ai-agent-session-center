@@ -8,7 +8,7 @@
  */
 import { create } from 'zustand';
 import { COMPUTER_FILTER_KEY, readComputerFilter, type ComputerFilter } from '@/lib/remoteStrip';
-import type { RemoteComputerCheck, RemoteComputersAPI, RemoteResult } from '@/types/electron';
+import type { RemoteComputer, RemoteComputerCheck, RemoteComputersAPI, RemoteResult } from '@/types/electron';
 
 export interface StoredCheck {
   check: RemoteComputerCheck;
@@ -18,6 +18,9 @@ export interface StoredCheck {
 
 interface RemoteChecksState {
   checks: Record<string, StoredCheck>;
+  /** The computers as last listed by the strip, so the ⌘E switcher can name them without asking. */
+  computers: RemoteComputer[];
+  setComputers: (computers: RemoteComputer[]) => void;
   put: (id: string, check: RemoteComputerCheck, at: number) => void;
   forget: (id: string) => void;
 }
@@ -31,6 +34,8 @@ const epochOf = (id: string): number => epochs.get(id) ?? 0;
 
 export const useRemoteChecksStore = create<RemoteChecksState>((set) => ({
   checks: {},
+  computers: [],
+  setComputers: (computers) => set({ computers }),
   put: (id, check, at) => set((s) => ({ checks: { ...s.checks, [id]: { check, at } } })),
   forget: (id) => set((s) => {
     epochs.set(id, epochOf(id) + 1);

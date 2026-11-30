@@ -38,6 +38,7 @@ export function useRemoteStripData(enabled: boolean): RemoteStripData {
       }
       if (!alive) return;
       setComputers(list);
+      useRemoteChecksStore.getState().setComputers(list);
       const now = Date.now();
       const known = useRemoteChecksStore.getState().checks;
       await Promise.all(list

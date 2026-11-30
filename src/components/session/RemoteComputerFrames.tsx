@@ -8,7 +8,7 @@
  * RECENT or rooms. Frames come from `buildRemoteFrames` (src/lib/remoteStrip.ts).
  */
 import { useCallback, useEffect, useState } from 'react';
-import { showToast } from '@/components/ui/ToastContainer';
+import { openRemoteSession } from './openRemoteSession';
 import IconButton from '@/components/ui/IconButton';
 import DetachIcon from '@/components/ui/DetachIcon';
 import { launcherForKind } from '@/components/layout/cliLaunchers';
@@ -39,17 +39,6 @@ function useClock(): number {
     return () => clearInterval(timer);
   }, []);
   return now;
-}
-
-async function openRemote(id: string, name: string, sessionId?: string): Promise<void> {
-  const api = window.electronAPI?.remotes;
-  if (!api) return;
-  try {
-    const res = await api.open(id, sessionId);
-    if (!res.ok) showToast(`Couldn't open ${name}: ${res.error}`, 'error', 5000);
-  } catch (err) {
-    showToast(`Couldn't open ${name}: ${err instanceof Error ? err.message : String(err)}`, 'error', 5000);
-  }
 }
 
 export default function RemoteComputerFrames({ frames, vertical = false, divider = true, now: fixedNow }: Props) {
@@ -122,7 +111,7 @@ function ComputerFrame({ frame, collapsed, onToggle, now, vertical }: {
             label="Open"
             ariaLabel={`Open ${frame.name}`}
             description="Open this computer's dashboard in its own window"
-            onClick={() => void openRemote(frame.id, frame.name)}
+            onClick={() => void openRemoteSession(frame.id, frame.name)}
           >
             <DetachIcon size={12} />
           </IconButton>
@@ -149,7 +138,7 @@ function RemoteSessionCard({ session, computerId, computerName, now, vertical }:
     <button
       type="button"
       className={`${styles.card}${vertical ? ` ${styles.cardRow}` : ''}`}
-      onClick={() => void openRemote(computerId, computerName, session.id)}
+      onClick={() => void openRemoteSession(computerId, computerName, session.id)}
       aria-label={`${session.title}, ${status}, on ${computerName}. Opens its window`}
       title={`${session.title} · ${status} · on ${computerName}`}
       data-testid={`remote-card-${session.id}`}

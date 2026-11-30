@@ -42,13 +42,29 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSessionStore } from '@/stores/sessionStore';
 import { sortByRecentWork } from '@/lib/recentSessions';
 import { isMac } from '@/lib/shortcutKeys';
-import type { Session } from '@/types';
+import { IS_LITE } from '@/lib/edition';
+import { remoteSwitchItems, type SwitchItem } from '@/lib/sessionSwitchItems';
+import { useRemoteChecksStore } from '@/stores/remoteChecksStore';
+import { openRemoteSession } from '@/components/session/openRemoteSession';
+
+/**
+ * Other computers' shared sessions, desktop Full only (the paired computers live in the desktop app's main
+ * process), from the strip's cached checks: opening the switcher never checks a computer.
+ */
+function remoteCandidates(now: number): SwitchItem[] {
+  if (IS_LITE || typeof window === 'undefined' || !window.electronAPI?.remotes) return [];
+  const { computers, checks } = useRemoteChecksStore.getState();
+  return remoteSwitchItems(computers, checks, now);
+}
 
 export interface SessionSwitchHoldState {
   open: boolean;
   /** Candidates, most recently worked first (`sortByRecentWork`, the RECENT frame's recency,
-   *  pinned not lifted), excluding the currently selected session and any that have ended. */
-  items: Session[];
+   *  pinned not lifted), excluding the currently selected session and any that have ended; then other computers'
+   *  shared sessions (desktop Full), which open that computer's window instead of switching here. */
+  items: SwitchItem[];
+  /** When the popup opened (ms): remote rows' ages are measured from it. */
+  openedAt: number;
   highlightedIndex: number;
   /** Commit the item at `index` and close. Exposed so a row click can select
    *  directly, independent of the hold/release gesture. */
@@ -58,13 +74,14 @@ export interface SessionSwitchHoldState {
 
 export function useSessionSwitchHold(): SessionSwitchHoldState {
   const [open, setOpen] = useState(false);
-  const [items, setItems] = useState<Session[]>([]);
+  const [items, setItems] = useState<SwitchItem[]>([]);
+  const [openedAt, setOpenedAt] = useState(0);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
 
   // Mirror the state above in refs so the listener effect can stay mounted
   // once (no deps churn from `open`/`items`/`highlightedIndex` changing) while
   // still reading the latest values at event time.
-  const itemsRef = useRef<Session[]>([]);
+  const itemsRef = useRef<SwitchItem[]>([]);
   const indexRef = useRef(0);
   const openRef = useRef(false);
 
@@ -76,8 +93,10 @@ export function useSessionSwitchHold(): SessionSwitchHoldState {
   const commit = useCallback((index: number) => {
     const target = itemsRef.current[index];
     close();
-    if (target) {
-      useSessionStore.getState().selectSession(target.sessionId);
+    if (target?.kind === 'local') {
+      useSessionStore.getState().selectSession(target.session.sessionId);
+    } else if (target) {
+      void openRemoteSession(target.computerId, target.computerName, target.session.id);
     }
   }, [close]);
 
@@ -97,16 +116,21 @@ export function useSessionSwitchHold(): SessionSwitchHoldState {
     function openOrAdvance() {
       if (!openRef.current) {
         const { sessions, selectedSessionId } = useSessionStore.getState();
-        const candidates = sortByRecentWork(
-          [...sessions.values()].filter(
-            (s) => s.status !== 'ended' && s.sessionId !== selectedSessionId,
-          ),
-          Date.now(),
-        );
+        const now = Date.now();
+        const candidates: SwitchItem[] = [
+          ...sortByRecentWork(
+            [...sessions.values()].filter(
+              (s) => s.status !== 'ended' && s.sessionId !== selectedSessionId,
+            ),
+            now,
+          ).map((session) => ({ kind: 'local' as const, session })),
+          ...remoteCandidates(now),
+        ];
         if (candidates.length === 0) return; // nothing to switch to — no-op
         itemsRef.current = candidates;
         indexRef.current = 0;
         setItems(candidates);
+        setOpenedAt(now);
         setHighlightedIndex(0);
         openRef.current = true;
         setOpen(true);
@@ -203,5 +227,5 @@ export function useSessionSwitchHold(): SessionSwitchHoldState {
     };
   }, [cancel, commit]);
 
-  return { open, items, highlightedIndex, commit, cancel };
+  return { open, items, openedAt, highlightedIndex, commit, cancel };
 }
