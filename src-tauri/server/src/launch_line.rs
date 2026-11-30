@@ -420,6 +420,44 @@ pub fn claude_resume_line(
     )
 }
 
+/// `shellEscapeSingleQuote`.
+fn sq(text: &str) -> String {
+    text.replace('\'', r"'\''")
+}
+
+/// createTerminal's `buildLaunchCmd` for a local fresh launch: an existing tmux session is attached
+/// (the command itself is not typed), `useTmux` wraps the command in a new session named after the
+/// time, exporting the terminal id (a tmux server does not pass this PTY's environment on) and
+/// clearing the Automation mark; otherwise the command as it is.
+pub fn local_tmux_line(
+    command: &str,
+    terminal_id: &str,
+    tmux_session: Option<&str>,
+    use_tmux: bool,
+    now_ms: u64,
+) -> String {
+    if let Some(name) = tmux_session {
+        return format!("tmux attach -t '{}'", sq(name));
+    }
+    if !use_tmux {
+        return command.to_string();
+    }
+    let mut base36 = String::new();
+    let mut n = now_ms;
+    loop {
+        base36.insert(0, char::from_digit((n % 36) as u32, 36).unwrap_or('0'));
+        n /= 36;
+        if n == 0 {
+            break;
+        }
+    }
+    let inner = format!(
+        "export AGENT_MANAGER_TERMINAL_ID='{}' && unset AASC_HOOK_LEVEL && {command}",
+        sq(terminal_id)
+    );
+    format!("tmux new-session -s 'claude-{base36}' '{}'", sq(&inner))
+}
+
 /// createTerminal's folder-trust watch: Claude Code's "Yes, I trust this folder" once escapes are
 /// removed, then every JS space and comma (its TUI moves the cursor between words), lower-cased.
 pub fn shows_trust_prompt(text: &str) -> bool {
@@ -616,5 +654,19 @@ mod tests {
         ));
         assert!(shows_trust_prompt("YES, I TRUST THIS FOLDER"));
         assert!(!shows_trust_prompt("Yes, I trust this file"));
+    }
+
+    #[test]
+    fn tmux_lines() {
+        // Node's buildLaunchCmd, computed with its own escaping.
+        assert_eq!(
+            local_tmux_line("claude -n 'A b'", "term-1", None, true, 1_796_000_000_000),
+            r"tmux new-session -s 'claude-mx2k114w' 'export AGENT_MANAGER_TERMINAL_ID='\''term-1'\'' && unset AASC_HOOK_LEVEL && claude -n '\''A b'\'''"
+        );
+        assert_eq!(
+            local_tmux_line("claude", "t", Some("work.1"), true, 0),
+            "tmux attach -t 'work.1'"
+        );
+        assert_eq!(local_tmux_line("claude", "t", None, false, 0), "claude");
     }
 }

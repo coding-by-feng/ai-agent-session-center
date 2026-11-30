@@ -125,6 +125,8 @@ when its terminal was never heard, and a hook from the card's terminal clears th
 Claude Code's folder-trust question is answered with Enter once, as createTerminal does for every launch (the last
 8192 characters of output, escapes, spaces and commas removed, lower-cased, watched for 60 s; the fake asks it
 with `--parity-trust`, and without the Enter the card never links);
+a fresh launch runs in tmux when asked (`useTmux`, `tmuxSession`; a restore's typed line never does). The parity `tmux` is a
+fake and stays one: a real tmux server's panes carry this Mac's environment and could start the real `claude`;
 `/effort ultracode` and `/remote-control <name>` are typed once the output shows `Claude Code`, 2.5 s later and
 800 ms apart, as Node does; anything else goes to Node) de-duplicates like `findActiveSessionByConfig`,
 starts `$SHELL -l` on a PTY (`server/src/pty.rs`), types Node's line once the shell is quiet

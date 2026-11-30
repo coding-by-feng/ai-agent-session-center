@@ -24,7 +24,9 @@ pub static SWITCHED: LazyLock<bool> =
     LazyLock::new(|| std::env::var("LITEPLUS_SWITCHED").is_ok_and(|v| v == "1"));
 
 /// `POST /api/terminals` fields the switched path handles; any other field goes to Node.
-const HANDLED: [&str; 13] = [
+const HANDLED: [&str; 15] = [
+    "useTmux",
+    "tmuxSession",
     "restoreBatch",
     "startupCommand",
     "remoteControlName",
@@ -442,6 +444,18 @@ pub async fn create(State(node): State<Original>, req: Request) -> Response {
             o.iter()
                 .all(|(k, _)| HANDLED.iter().any(|h| units(h) == *k))
                 && launch_kind_is_plain(o)
+                // `useTmux: z.boolean()`; `tmuxSession` in `[a-zA-Z0-9_.-]+` and, for createTerminal, at most 128.
+                && matches!(o.get(&units("useTmux")), None | Some(Json::Bool(_)))
+                && match o.get(&units("tmuxSession")) {
+                    None => true,
+                    Some(Json::Str(t)) => {
+                        let t = String::from_utf16_lossy(t);
+                        !t.is_empty()
+                            && t.len() <= 128
+                            && t.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+                    }
+                    Some(_) => false,
+                }
                 // Zod's `permissionMode: z.string().max(100)`: anything else is Node's 400.
                 && match o.get(&units("permissionMode")) {
                     None => true,
@@ -548,6 +562,18 @@ pub async fn create(State(node): State<Original>, req: Request) -> Response {
         &home,
         &flags,
     );
+    // A fresh launch runs in tmux when asked (`buildLaunchCmd`); a restore's typed line never does.
+    let line = if startup.is_none() && resume.is_none() {
+        liteplus_server::launch_line::local_tmux_line(
+            &line,
+            &id,
+            str_field(&body, "tmuxSession").as_deref(),
+            matches!(body.get(&units("useTmux")), Some(Json::Bool(true))),
+            now_ms() as u64,
+        )
+    } else {
+        line
+    };
     // A fresh launch: createTerminal's own step (`baseCommand` is `claude`), with no time limit. A resume
     // spawns blank and types its line later, so only `maybeInjectUltracode` runs: `/effort ultracode` alone,
     // given up after 30 s without the banner.

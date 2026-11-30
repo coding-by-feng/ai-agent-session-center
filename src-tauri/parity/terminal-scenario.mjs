@@ -84,6 +84,21 @@ if (process.env.STARTUP !== '0') {
   const probe = await post('/api/terminals', { workingDir: WORK_DIR, command: '', startupCommand: 'claude --continue' });
   console.log(label(`startup dedup: ${probe.status} ${JSON.stringify(probe.body)}`));
 }
+// tmux: a new session wrapping the launch (named after the time, so masked), an attach to an existing
+// one (nothing reports from it, so its card leaves connecting at its timeout), a name the schema refuses.
+if (process.env.TMUX_CASES !== '0') {
+  await sleep(300);
+  const tm = await start({ useTmux: true, sessionTitle: 'Tee', forceNew: true });
+  await until('tmux card linked', async () => Object.values(await sessions()).some((s) => s.terminalId === tm && s.status !== 'connecting'), 8000).catch((e) => console.log(String(e)));
+  await sleep(300);
+  const at = await post('/api/terminals', { workingDir: WORK_DIR, command: 'claude', tmuxSession: 'work.1', sessionTitle: 'Att', forceNew: true });
+  ws.send(JSON.stringify({ type: 'terminal_subscribe', terminalId: at.body.terminalId }));
+  await until('tmux attach typed', () => (out.get(at.body.terminalId) ?? '').includes('PARITY-TMUX attach'), 8000).catch((e) => console.log(String(e)));
+  const bad = await post('/api/terminals', { workingDir: WORK_DIR, command: 'claude', tmuxSession: 'bad name', forceNew: true });
+  const tmuxLine = (id) => ((out.get(id) ?? '').match(/PARITY-TMUX [^\r\n]*/)?.[0] ?? '').replace(/claude-[0-9a-z]+/, 'claude-<t>');
+  console.log(label(`tmux: ${tmuxLine(tm)} | ${tmuxLine(at.body.terminalId)} | bad name ${bad.status} ${JSON.stringify(bad.body)}`));
+  await sleep(300);
+}
 // A workspace restore of six (restoreBatch): four lines are typed at once, the card a device opens
 // goes next, the last waits for a slot (R<n>'s fake holds its first hook 5+n s: slots stay taken, and
 // the cards report one by one, so their order is fixed).

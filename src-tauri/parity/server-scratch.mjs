@@ -12,6 +12,17 @@ for (const tool of ['ps', 'pgrep', 'lsof']) {
   writeFileSync(join(scratch, 'bin', tool), tool === 'ps' ? '#!/bin/sh\necho "  PID  PPID TTY      ARGS"\n' : '#!/bin/sh\nexit 1\n');
   chmodSync(join(scratch, 'bin', tool), 0o755);
 }
+// Nor this Mac's tmux server (a pane there would get its environment, and the real claude): the fake
+// prints what it was asked, runs a new session's command in place without this PTY's terminal id (a
+// tmux server's pane has its own environment), and holds an attach open.
+writeFileSync(join(scratch, 'bin', 'tmux'), `#!/bin/sh
+case "$1" in
+  new-session) echo "PARITY-TMUX new-session $2 $3"; exec env -u AGENT_MANAGER_TERMINAL_ID sh -c "$4";;
+  attach) echo "PARITY-TMUX attach $2 $3"; exec cat;;
+  *) exit 1;;
+esac
+`);
+chmodSync(join(scratch, 'bin', 'tmux'), 0o755);
 // Nor the real Claude CLI. `claude -p` (summaries) gets a canned answer after PARITY_CLAUDE_DELAY s.
 // Interactive (inside a dashboard terminal) it prints PARITY-STUB-CLAUDE and sends the hooks a real
 // session would to $PARITY_HOOK_URL: SessionStart (resume with --resume <id>), then for each typed
