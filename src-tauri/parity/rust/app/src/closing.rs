@@ -27,6 +27,17 @@ pub fn path_id(req: &Request) -> Option<String> {
         .ok()?;
     Some(id.into_owned())
 }
+/// The body as `express.json()` takes it: `None` for a body that was not sent as JSON (a web form can
+/// send `text/plain`), so no route acts on one.
+pub fn json_text<'a>(headers: &axum::http::HeaderMap, bytes: &'a [u8]) -> Option<&'a str> {
+    let kind = headers
+        .get(axum::http::header::CONTENT_TYPE)?
+        .to_str()
+        .ok()?;
+    let kind = kind.split(';').next()?.trim();
+    kind.eq_ignore_ascii_case("application/json")
+        .then(|| std::str::from_utf8(bytes).ok())?
+}
 pub fn mine(req: &Request) -> bool {
     *terminals::SWITCHED && crate::local::is_plain_local(req)
 }
@@ -68,7 +79,7 @@ pub async fn kill(State(node): State<Original>, req: Request) -> Response {
     let Ok(bytes) = to_bytes(body, MAX_BODY).await else {
         return axum::http::StatusCode::PAYLOAD_TOO_LARGE.into_response();
     };
-    let parsed = std::str::from_utf8(&bytes).ok();
+    let parsed = json_text(&parts.headers, &bytes);
     let confirmed = matches!(parsed.and_then(|t| parse(&units(t))), Some(Json::Obj(o))
         if o.get(&units("confirm")) == Some(&Json::Bool(true)) && o.get(&units("expectTerminalId")).is_none());
     let live = found.and_then(|(id, asked)| {
@@ -224,7 +235,7 @@ pub async fn input(State(node): State<Original>, req: Request) -> Response {
     let Some(id) = id else {
         return original::proxy(State(node), Request::from_parts(parts, Body::from(bytes))).await;
     };
-    let parsed = std::str::from_utf8(&bytes).ok();
+    let parsed = json_text(&parts.headers, &bytes);
     let data = match parsed.and_then(|t| parse(&units(t))) {
         Some(Json::Obj(o)) => match o.get(&units("data")) {
             Some(Json::Str(t)) if !t.is_empty() => Some(t.clone()),

@@ -3,6 +3,7 @@
 
 pub mod agenda;
 pub mod background_tasks;
+pub mod claude_print;
 pub mod daily_review;
 pub mod db;
 pub mod floating;
@@ -17,6 +18,7 @@ pub mod pty;
 pub mod pty_ring;
 pub mod queue_codec;
 pub mod queue_mirror;
+pub mod recap;
 pub mod relaunch;
 pub mod rooms;
 pub mod session_alias;

@@ -12,6 +12,7 @@ mod original;
 mod popups;
 mod queue;
 mod queues;
+mod recaps;
 mod restart;
 mod rooms;
 mod setters;

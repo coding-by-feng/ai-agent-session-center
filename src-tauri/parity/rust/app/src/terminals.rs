@@ -673,9 +673,7 @@ pub async fn create(State(node): State<Original>, req: Request) -> Response {
         )
             .into_response();
     };
-    let parsed = std::str::from_utf8(&bytes)
-        .ok()
-        .and_then(|t| parse(&units(t)));
+    let parsed = crate::closing::json_text(&parts.headers, &bytes).and_then(|t| parse(&units(t)));
     let plain = match &parsed {
         Some(Json::Obj(o)) => {
             o.iter()

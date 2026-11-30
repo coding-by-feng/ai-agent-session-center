@@ -41,7 +41,7 @@ pub async fn spawn(State(node): State<Original>, req: Request) -> Response {
     let Ok(bytes) = to_bytes(body, MAX_BODY).await else {
         return axum::http::StatusCode::PAYLOAD_TOO_LARGE.into_response();
     };
-    let sent = std::str::from_utf8(&bytes).ok().filter(|_| local);
+    let sent = crate::closing::json_text(&parts.headers, &bytes).filter(|_| local);
     let args = match sent.and_then(|t| parse(&units(t))) {
         Some(Json::Obj(o)) => floating::args(&o),
         _ => None,

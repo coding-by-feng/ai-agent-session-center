@@ -415,6 +415,14 @@ pub fn router() -> Router<Original> {
             axum::routing::post(crate::popups::ops).fallback(original::proxy),
         )
         .route(
+            "/api/sessions/{id}/recap",
+            axum::routing::post(crate::recaps::recap).fallback(original::proxy),
+        )
+        .route(
+            "/api/sessions/{id}/summarize",
+            axum::routing::post(crate::recaps::summarize).fallback(original::proxy),
+        )
+        .route(
             "/api/sessions/{id}/fork",
             axum::routing::post(crate::copies::fork).fallback(original::proxy),
         )

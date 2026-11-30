@@ -280,7 +280,7 @@ pub async fn restart(State(node): State<Original>, req: Request) -> Response {
     let Ok(bytes) = to_bytes(body, MAX_BODY).await else {
         return axum::http::StatusCode::PAYLOAD_TOO_LARGE.into_response();
     };
-    let sent = std::str::from_utf8(&bytes).ok();
+    let sent = crate::closing::json_text(&parts.headers, &bytes);
     let confirmed = matches!(sent.and_then(|t| parse(&units(t))), Some(Json::Obj(o))
         if o.get(&units("confirm")) == Some(&Json::Bool(true)));
     let found = asked.filter(|_| confirmed).and_then(|a| resolve(&a));

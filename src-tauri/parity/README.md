@@ -172,6 +172,11 @@ card and a local card's ops shell are Rust's. Popups and ops shells check the te
 `floatingSessionSpawner.ts` exports its two line builders on this branch. An ops shell asked for by an old id is refused by
 both; Node leaves that shell running. A closed ops shell stays on its card as `opsTerminalId` in both.
 
+Recap and summarize (`recaps.rs` in the app; `recap.rs` and `claude_print.rs` in the server crate, the text compared by
+`recap-compare.sh`) on a Rust-owned card and a plainly local request. The daily summary is still written by Node. One
+difference on purpose: a summarizer that ignores SIGTERM is killed after 5 s (Node only sends SIGTERM). A body not sent
+as JSON starts, types and ends nothing (`closing::json_text`), as with Node.
+
 A Rust terminal answers only a plainly local socket, and takes typing and resizes only from one that subscribed
 (`ws-terminal-check.mjs`, on a switched front door). The control baton and the phone's foreground rule are not ported.
 

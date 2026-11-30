@@ -107,6 +107,16 @@ pub fn local_day_key(ms: f64) -> String {
     local(ms).map_or_else(|| "NaN-NaN-NaN".into(), |z| day_key(z.date()))
 }
 
+/// `Nov 18`, in this machine's time zone.
+pub fn local_month_day(ms: f64) -> Option<String> {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let date = local(ms)?.date();
+    let month = MONTHS.get(usize::try_from(date.month() - 1).ok()?)?;
+    Some(format!("{month} {}", date.day()))
+}
+
 /// `dayBounds`: `(from, to)` local midnights, `to` exclusive.
 pub fn day_bounds(day: &str) -> Option<(f64, f64)> {
     let date = parts(day)?;

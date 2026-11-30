@@ -403,6 +403,34 @@ if (process.env.RELAUNCH !== '0' && process.env.BATCH !== '0') {
   await fetch(`${BASE}/api/terminals/${shell}`, { method: 'DELETE' }); await sleep(500); told.push(`ops closed ${(await card('Pop')).opsTerminalId} ${(await card('Pop')).status}`);
   const last = say('ops again', await call(`${pop.sessionId}/reconnect-ops-terminal`)).body.opsTerminalId;
   const ended = await call(`${pop.sessionId}/kill`, yes); await sleep(600); told.push(`killed ${ended.status} ops alive ${(await fetch(`${BASE}/api/terminals/${last}/output`)).status}`);
+  // Recap and summary (the stub answers `claude -p` with a checksum of what it was given and its arguments).
+  const sum = await fresh('Sum'); const hdr = (extra = {}) => ({ method: 'POST', headers: { 'content-type': 'application/json', ...extra } });
+  const recapOf = async (t) => { const r = await fetch(`${BASE}/api/sessions/${t}/recap`, hdr()); return { status: r.status, body: await r.json() }; };
+  const settled = async (what, t) => { await until(what, async () => (await card(t)).recap?.state && (await card(t)).recap.state !== 'running', 8000).catch((e) => told.push(String(e))); const r = (await card(t)).recap; told.push(`${what}: ${JSON.stringify({ ...r, at: typeof r?.at, promptAt: r?.promptAt === (await card(t)).promptHistory.at(-1)?.timestamp ? 'newest' : 'older' })}`); };
+  say('recap of nobody', await recapOf('nobody')); say('recap with nothing typed', await recapOf(sum.sessionId));
+  await ask('Sum', 'first thing 标题'); await ask('Sum', 'second thing');
+  say('recap', await recapOf(sum.sessionId)); const at1 = (await card('Sum')).recap.at; await sleep(30); say('recap again while running', await recapOf(sum.sessionId)); told.push(`the second one starts nothing ${(await card('Sum')).recap.at === at1}`); told.push(`running ${JSON.stringify({ ...(await card('Sum')).recap, at: 0, promptAt: 0 })}`);
+  await settled('recap made', 'Sum');
+  await ask('Sum', 'PARITY-P-FAIL now'); say('recap failing', await recapOf(sum.sessionId)); told.push(`kept while running ${JSON.stringify({ ...(await card('Sum')).recap, at: 0, promptAt: 0 })}`); await settled('recap failed', 'Sum');
+  const sum2 = await fresh('Sum2'); await ask('Sum2', 'PARITY-P-EMPTY'); const sum3 = await fresh('Sum3'); await ask('Sum3', 'third');
+  say('recap two', await recapOf(sum2.sessionId)); await sleep(400); say('recap three', await recapOf(sum3.sessionId)); say('recap too many', await recapOf(sum.sessionId)); await settled('recap empty', 'Sum2'); await settled('recap three made', 'Sum3');
+  const at3 = (await card('Sum3')).recap.at; const oldId = await recapOf(sum3.terminalId); await sleep(1800); told.push(`the old id leaves the card's recap ${(await card('Sum3')).recap.at === at3}`); told.push(`recap by the old id ${oldId.status} ${JSON.stringify(oldId.body)} ${(await card('Sum3')).recap.state}`);
+  const summary = async (t, body, extra) => { const r = await fetch(`${BASE}/api/sessions/${t}/summarize`, { ...hdr(extra), body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
+  for (const [what, body, extra] of [['plain', { context: 'the transcript' }], ['template', { context: 'the transcript', promptTemplate: 'Do it' }], ['custom', { context: 'the transcript', promptTemplate: 'Do it', custom_prompt: 'Mine' }], ['central', { context: 'the transcript', promptTemplate: 'Do it', custom_prompt: 'Mine' }, { 'x-aasc-client-id': 'mcp:x' }], ['central plain', { context: 'the transcript', promptTemplate: 'Do it' }, { 'x-aasc-client-id': 'mcp:x' }], ['no context', {}], ['empty context', { context: '' }], ['long custom', { context: 'c', custom_prompt: 'x'.repeat(10001) }], ['failing', { context: 'PARITY-P-FAIL' }], ['empty', { context: 'PARITY-P-EMPTY' }]]) say(`summary ${what}`, await summary(sum2.sessionId, body, extra));
+  const three = await Promise.all([0, 1, 2].map(async (n) => { await sleep(n * 100); return summary(sum2.sessionId, { context: 'at once' }); })); told.push(`three at once ${three.map((t) => `${t.status} ${JSON.stringify(t.body)}`).join(' | ')}`);
+  const c2 = await card('Sum2'); told.push(`summary on card ${JSON.stringify(c2.summary)} archived ${c2.archived}`);
+  say('summary by the old id', await summary(sum3.terminalId, { context: 'old' })); const c3 = await card('Sum3'); told.push(`old id: summary ${JSON.stringify(c3.summary ?? null)} archived ${c3.archived}`);
+  // Bodies a web form can send (not JSON): nothing may start, type or end.
+  const form = await fresh('Form');
+  const plain = async (path, body, type) => { const before = (await (await fetch(`${BASE}/api/sessions`)).json()); const r = await fetch(`${BASE}/api/${path}`, { method: 'POST', headers: type ? { 'content-type': type } : {}, body: new Blob([JSON.stringify(body)]) }); const text = await r.text(); await sleep(700); const after = (await (await fetch(`${BASE}/api/sessions`)).json()); const n = (x) => Object.keys(x.sessions ?? x).length; told.push(`not JSON ${path.replaceAll(form.sessionId, '<form>').replaceAll(form.terminalId, '<formt>')} ${type}: ${r.status} ${text.startsWith('{') ? text.replaceAll(form.sessionId, '<form>') : 'html'} new cards ${n(after) - n(before)}`); };
+  for (const type of ['text/plain', 'application/x-www-form-urlencoded', '']) {
+    await plain(`terminals/${form.terminalId}/write`, { data: 'typed by a form\r' }, type); await plain(`terminals/${form.terminalId}/prefill-output`, { output: 'eA==', data: 'eA==' }, type);
+    await plain('terminals', { host: 'localhost', workingDir: WORK_DIR, command: 'claude', sessionTitle: 'Formed' }, type);
+    await plain('sessions/spawn-floating', { originSessionId: form.sessionId, mode: 'explain-native', selection: 'x', nativeLanguage: 'a', learningLanguage: 'b' }, type);
+    await plain(`sessions/${form.sessionId}/restart-terminal`, { confirm: true }, type); await plain(`sessions/${form.sessionId}/kill`, { confirm: true }, type);
+    await plain(`sessions/${form.sessionId}/summarize`, { context: 'x' }, type);
+  }
+  await look('Form');
   const gone = await fresh('Opsdel'); const its = (await call(`${gone.sessionId}/reconnect-ops-terminal`)).body.opsTerminalId; await sleep(500);
   const removed = await fetch(`${BASE}/api/sessions/${gone.sessionId}`, { method: 'DELETE' }); await sleep(600);
   told.push(`deleted ${removed.status} ops alive ${(await fetch(`${BASE}/api/terminals/${its}/output`)).status}`);
