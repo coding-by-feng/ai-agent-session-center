@@ -92,6 +92,26 @@ fn term(id: &str) -> Option<Arc<Term>> {
     TERMS.lock().ok()?.get(id).cloned()
 }
 
+/// `getTerminalByPtyChild`: the terminal whose shell is this pid's parent (`ps`, as Node asks it).
+pub fn terminal_of_child(pid: i64) -> Option<liteplus_jsjson::Units> {
+    let by_shell: HashMap<u32, String> = TERMS
+        .lock()
+        .ok()?
+        .iter()
+        .filter_map(|(id, t)| Some((t.pty.pid()?, id.clone())))
+        .collect();
+    if by_shell.is_empty() {
+        return None;
+    }
+    let out = std::process::Command::new("ps")
+        .args(["-o", "ppid=", "-p", &pid.to_string()])
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    let parent: u32 = String::from_utf8_lossy(&out.stdout).trim().parse().ok()?;
+    by_shell.get(&parent).map(|id| units(id))
+}
+
 fn output_frame(id: &str, bytes: &[u8]) -> String {
     let data = base64::engine::general_purpose::STANDARD.encode(bytes);
     format!("{{\"type\":\"terminal_output\",\"terminalId\":\"{id}\",\"data\":\"{data}\"}}")
@@ -311,6 +331,7 @@ fn spawn(
             release_restore_launch(&exit_id);
             // The terminal-exit callback (Node announces nothing here either).
             if let Ok(mut store) = STORE.lock() {
+                store.matching.drop_terminal(&units(&exit_id));
                 store.terminal_exited(&exit_id);
             }
         },
@@ -629,6 +650,19 @@ pub async fn create(State(node): State<Original>, req: Request) -> Response {
         effort_level: effort.clone(),
     };
     if let Ok(mut store) = STORE.lock() {
+        // `addPendingLink`: of the command's agent; a resume's blank shell names none.
+        let link = liteplus_server::session_matcher::PendingLink {
+            terminal_id: units(&id),
+            cli: match (&startup, &resume) {
+                (Some(line), _) => {
+                    liteplus_server::session_store::agent_kind_of_command(line).map(units)
+                }
+                (None, Some(_)) => None,
+                (None, None) => Some(units("claude")),
+            },
+            created_at: now_ms(),
+        };
+        store.matching.add_link(units(&card.work_dir), link);
         let session = store.create_terminal_session(&card, now_ms());
         // `dbUpsertSession(session)` at creation, as Node does.
         if let Some(Ok(mut db)) = crate::native::DB.as_ref().map(|d| d.lock()) {

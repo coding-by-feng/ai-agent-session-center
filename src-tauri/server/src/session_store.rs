@@ -1,10 +1,10 @@
-//! `server/sessionStore.ts` `handleEvent` + `sessionMatcher.ts`, for hooks that bind no dashboard
-//! terminal: a known session id, or a new interactive external card (Priority 5). Sessions are JS
-//! objects in JS key order, changed in the TypeScript's order, so `/api/sessions` prints the same.
+//! `server/sessionStore.ts` `handleEvent`; which card a hook belongs to is `session_matcher.rs`.
+//! Sessions are JS objects in JS key order, changed in the TypeScript's order, so `/api/sessions`
+//! prints the same.
 //!
-//! Not ported yet (each needs its own recorded cases first): dashboard terminals and Priorities
-//! 0.5–4.5, re-keys and aliases, teams, the approval timer, transcript checks, prompt restore from the
-//! database, plan usage and runtime readings, `remoteVisible` from the share default.
+//! Not ported yet (each needs its own recorded cases first): the orphan absorb and auto-revive after a
+//! server restart, teams, transcript checks, plan usage and runtime readings, `remoteVisible` from the
+//! share default.
 use std::collections::HashMap;
 
 use liteplus_jsjson::{units, Json, Object, Units};
@@ -55,35 +55,25 @@ pub struct TerminalCard {
     pub startup_command: Option<String>,
 }
 
-/// The per-session side maps a Priority 1 re-key carries to the new id.
-trait Rekey {
-    fn rekey(&mut self, from: &Units, to: &Units);
-}
-impl<V> Rekey for HashMap<Units, V> {
-    fn rekey(&mut self, from: &Units, to: &Units) {
-        if let Some(v) = self.remove(from) {
-            self.insert(to.clone(), v);
-        }
-    }
-}
-
 #[derive(Default)]
 pub struct Store {
-    order: Vec<Units>,
-    sessions: HashMap<Units, Object>,
-    counters: HashMap<Units, f64>,
+    pub(crate) order: Vec<Units>,
+    pub(crate) sessions: HashMap<Units, Object>,
+    pub(crate) counters: HashMap<Units, f64>,
     /// Each session's `pendingRequest` with its input key (Node's WeakMap).
-    requests: HashMap<Units, Request>,
+    pub(crate) requests: HashMap<Units, Request>,
     /// `statusUnderSubagentDialog`: the status a session returns to when a subagent's dialog closes.
-    under_dialog: HashMap<Units, Json>,
+    pub(crate) under_dialog: HashMap<Units, Json>,
     /// `pendingBySession`: Agent/Task descriptions waiting for their SubagentStart.
-    spawns: HashMap<Units, crate::subagent_tracker::Pending>,
+    pub(crate) spawns: HashMap<Units, crate::subagent_tracker::Pending>,
     /// `pendingToolTimers`: when each session's approval guess fires.
-    approval_due: HashMap<Units, f64>,
+    pub(crate) approval_due: HashMap<Units, f64>,
     /// `getPromptsForSession`: a session's saved prompts (text, time), oldest first, when SQLite is on.
     pub prompt_source: Option<PromptSource>,
     /// `heardTerminals`: the terminals whose CLI sent a hook.
     heard: std::collections::HashSet<Units>,
+    /// What `matchSession` keeps beside the cards (`session_matcher.rs`).
+    pub matching: crate::session_matcher::MatchState,
 }
 
 /// Reads a session's saved prompts, for the restore on `SessionStart`.
@@ -166,23 +156,23 @@ fn tool_call_in_flight(events: Option<&Json>) -> bool {
     false
 }
 
-fn s(text: &str) -> Json {
+pub(crate) fn s(text: &str) -> Json {
     Json::Str(units(text))
 }
-fn field<'a>(o: &'a Object, key: &str) -> Option<&'a Json> {
+pub(crate) fn field<'a>(o: &'a Object, key: &str) -> Option<&'a Json> {
     o.get(&units(key))
 }
-fn put(o: &mut Object, key: &str, value: Json) {
+pub(crate) fn put(o: &mut Object, key: &str, value: Json) {
     o.set(units(key), value);
 }
 /// A non-empty string field (`hookData.x` truthy and a string).
-fn text<'a>(o: &'a Object, key: &str) -> Option<&'a Units> {
+pub(crate) fn text<'a>(o: &'a Object, key: &str) -> Option<&'a Units> {
     match field(o, key) {
         Some(Json::Str(t)) if !t.is_empty() => Some(t),
         _ => None,
     }
 }
-fn truthy(v: Option<&Json>) -> bool {
+pub(crate) fn truthy(v: Option<&Json>) -> bool {
     match v {
         None | Some(Json::Null) | Some(Json::Bool(false)) => false,
         Some(Json::Num(n)) => *n != 0.0 && !n.is_nan(),
@@ -190,13 +180,13 @@ fn truthy(v: Option<&Json>) -> bool {
         _ => true,
     }
 }
-fn num(o: &Object, key: &str) -> f64 {
+pub(crate) fn num(o: &Object, key: &str) -> f64 {
     match field(o, key) {
         Some(Json::Num(n)) => *n,
         _ => 0.0,
     }
 }
-fn arr<'a>(o: &'a mut Object, key: &str) -> &'a mut Vec<Json> {
+pub(crate) fn arr<'a>(o: &'a mut Object, key: &str) -> &'a mut Vec<Json> {
     if !matches!(field(o, key), Some(Json::Arr(_))) {
         put(o, key, Json::Arr(Vec::new()));
     }
@@ -205,7 +195,7 @@ fn arr<'a>(o: &'a mut Object, key: &str) -> &'a mut Vec<Json> {
         _ => unreachable!("INFALLIBLE: set to an array just above"),
     }
 }
-fn obj(pairs: Vec<(&str, Json)>) -> Json {
+pub(crate) fn obj(pairs: Vec<(&str, Json)>) -> Json {
     let mut o = Object::default();
     for (k, v) in pairs {
         put(&mut o, k, v);
@@ -217,7 +207,7 @@ fn lower(u: &[u16]) -> String {
 }
 
 /// `detectHookSource`.
-fn hook_source(hook: &Object) -> Json {
+pub(crate) fn hook_source(hook: &Object) -> Json {
     if truthy(field(hook, "vscode_pid")) {
         return s("vscode");
     }
@@ -350,119 +340,6 @@ const COMPACTION_ENDS: [&str; 6] = [
 ];
 
 impl Store {
-    /// `matchSession` for hooks that name no dashboard terminal.
-    fn matched(
-        &mut self,
-        hook: &Object,
-        id: &Units,
-        event: &str,
-        now: f64,
-    ) -> Option<Option<Units>> {
-        if self.sessions.contains_key(id) {
-            return Some(None);
-        }
-        // Priority 1: a dashboard terminal's first hook takes over the card it pre-created.
-        let cli = text(hook, "cli_source").map(|c| String::from_utf16_lossy(c));
-        let direct = event == "SessionStart"
-            || (matches!(cli.as_deref(), Some("codex" | "antigravity"))
-                && event == "UserPromptSubmit");
-        if let (true, Some(term)) = (direct, text(hook, "agent_terminal_id").cloned()) {
-            let has_terminal = self
-                .sessions
-                .get(&term)
-                .is_some_and(|o| text(o, "terminalId").is_some());
-            if has_terminal {
-                if let Some(mut o) = self.sessions.remove(&term) {
-                    self.order.retain(|x| *x != term);
-                    put(&mut o, "sessionId", Json::Str(id.clone()));
-                    self.order.push(id.clone());
-                    self.sessions.insert(id.clone(), o);
-                    for keyed in [
-                        &mut self.requests as &mut dyn Rekey,
-                        &mut self.under_dialog,
-                        &mut self.spawns,
-                        &mut self.approval_due,
-                    ] {
-                        keyed.rekey(&term, id);
-                    }
-                    return Some(Some(term));
-                }
-            }
-        }
-        let subagent =
-            truthy(field(hook, "parent_session_id")) || truthy(field(hook, "agent_name"));
-        if subagent || event == "SessionEnd" || event == "Stop" || text(hook, "tty_path").is_none()
-        {
-            return None;
-        }
-        let cwd = text(hook, "cwd").cloned().unwrap_or_default();
-        let last = cwd
-            .split(|c| *c == u16::from(b'/'))
-            .rfind(|p| !p.is_empty());
-        let name = match (cwd.is_empty(), last) {
-            (false, Some(last)) => last.to_vec(),
-            _ => units("Unknown"),
-        };
-        let model = text(hook, "model").cloned().unwrap_or_default();
-        let mut o = Object::default();
-        for (k, v) in [
-            ("sessionId", Json::Str(id.clone())),
-            ("projectPath", Json::Str(cwd)),
-            ("projectName", Json::Str(name.clone())),
-            ("title", s("")),
-            ("status", s("idle")),
-            ("animationState", s("Idle")),
-            ("emote", Json::Null),
-            ("startedAt", Json::Num(now)),
-            ("lastActivityAt", Json::Num(now)),
-            ("endedAt", Json::Null),
-            ("currentPrompt", s("")),
-            ("promptHistory", Json::Arr(Vec::new())),
-            ("toolUsage", Json::Obj(Object::default())),
-            ("totalToolCalls", Json::Num(0.0)),
-            ("model", Json::Str(model)),
-        ] {
-            put(&mut o, k, v);
-        }
-        if let Some(cli) = text(hook, "cli_source") {
-            put(&mut o, "cliSource", Json::Str(cli.clone()));
-        }
-        for (k, v) in [
-            ("subagentCount", Json::Num(0.0)),
-            ("toolLog", Json::Arr(Vec::new())),
-            ("responseLog", Json::Arr(Vec::new())),
-            ("events", Json::Arr(Vec::new())),
-            ("archived", Json::Num(0.0)),
-            ("source", hook_source(hook)),
-            ("pendingTool", Json::Null),
-            ("waitingDetail", Json::Null),
-            ("cachedPid", Json::Null),
-            ("queueCount", Json::Num(0.0)),
-            ("terminalId", Json::Null),
-            ("isExternal", Json::Bool(true)),
-        ] {
-            put(&mut o, k, v);
-        }
-        for key in ["transcript_path", "permission_mode"] {
-            if let Some(v) = text(hook, key) {
-                put(
-                    &mut o,
-                    if key == "transcript_path" {
-                        "transcriptPath"
-                    } else {
-                        "permissionMode"
-                    },
-                    Json::Str(v.clone()),
-                );
-            }
-        }
-        let count = self.counters.get(&name).copied().unwrap_or(0.0) + 1.0;
-        self.counters.insert(name, count);
-        self.order.push(id.clone());
-        self.sessions.insert(id.clone(), o);
-        Some(None)
-    }
-
     /// The terminal-exit callback: the card that owns the terminal (its id is the terminal's), else
     /// the first card using it as its agent or ops terminal, lets it go. Returns that card's id.
     pub fn terminal_exited(&mut self, terminal_id: &str) -> Option<Units> {
@@ -602,6 +479,18 @@ impl Store {
         persist
     }
 
+    /// `matchSession` alone, for its comparison with Node's: the card's id and the id it replaced.
+    pub fn match_only(&mut self, hook: &Object, now: f64) -> Option<(Units, Option<Units>)> {
+        let id = text(hook, "session_id").cloned()?;
+        let event = text(hook, "hook_event_name").map(|e| String::from_utf16_lossy(e))?;
+        self.matched(hook, &id, &event, now)
+    }
+
+    /// The per-project title counters.
+    pub fn counters(&self) -> HashMap<Units, f64> {
+        self.counters.clone()
+    }
+
     /// `hearTerminal`, as `handleEvent` calls it: a hook from the card's own terminal (or one naming none,
     /// unless it names only a tty) hears that terminal, and no card of it keeps `startHeard: false`.
     fn hear(&mut self, hook: &Object, persist: &mut Persist) {
@@ -735,7 +624,7 @@ impl Store {
         let event = text(hook, "hook_event_name")
             .map(|e| String::from_utf16_lossy(e))
             .unwrap_or_default();
-        let Some(replaces) = self.matched(hook, &id, &event, now) else {
+        let Some((id, replaces)) = self.matched(hook, &id, &event, now) else {
             return;
         };
         persist.replaces = replaces;
@@ -744,15 +633,6 @@ impl Store {
         let Some(o) = self.sessions.get_mut(&id) else {
             return;
         };
-        // The matcher caches the agent's pid from every hook (`Number(claude_pid) > 0`).
-        let pid = match field(hook, "claude_pid") {
-            Some(Json::Num(n)) => *n,
-            Some(Json::Str(t)) => String::from_utf16_lossy(t).trim().parse().unwrap_or(0.0),
-            _ => 0.0,
-        };
-        if pid > 0.0 {
-            put(o, "cachedPid", Json::Num(pid));
-        }
         put(o, "lastActivityAt", Json::Num(now));
         if let Some(cli) = text(hook, "cli_source") {
             put(o, "cliSource", Json::Str(cli.clone()));
@@ -1222,6 +1102,10 @@ impl Store {
                         units(")"),
                     ]
                     .concat();
+                    let pid = num(o, "cachedPid");
+                    if pid != 0.0 {
+                        self.matching.pid_to_session.remove(&(pid as i64));
+                    }
                     put(o, "cachedPid", Json::Null);
                     // A dashboard terminal's card stays; the PTY shell outlives the agent.
                     if text(o, "source").is_some_and(|v| *v == units("ssh")) {
@@ -1568,8 +1452,8 @@ mod terminal_tests {
         let o = store.create_terminal_session(&card, 5.0);
         assert_eq!(text(o, "status"), Some(&units("connecting")));
         assert_eq!(text(o, "cliSource"), Some(&units("claude")));
-        // A hook from another terminal, or not a startup, leaves the card alone.
-        let p = store.handle(&hook(r#"{"session_id":"u1","hook_event_name":"UserPromptSubmit","agent_terminal_id":"term-1-a","tty_path":"/dev/ttys1","cwd":"/w/proj"}"#), 6.0);
+        // A teardown leaves the card alone (any other hook would adopt it: Priority 4.5).
+        let p = store.handle(&hook(r#"{"session_id":"u1","hook_event_name":"Stop","agent_terminal_id":"term-1-a","tty_path":"/dev/ttys1","cwd":"/w/proj"}"#), 6.0);
         assert_eq!(p.replaces, None);
         assert!(store.get(&units("term-1-a")).is_some());
         let p = store.handle(&hook(r#"{"session_id":"u2","hook_event_name":"SessionStart","agent_terminal_id":"term-1-a","tty_path":"/dev/ttys2","cwd":"/w/proj"}"#), 7.0);

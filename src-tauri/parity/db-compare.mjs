@@ -13,7 +13,7 @@ const TABLES = {
 const dump = (file, table) => execFileSync('sqlite3', ['-json', `file:${file}?mode=ro`, `SELECT ${TABLES[table]} FROM ${table} ORDER BY rowid`], { maxBuffer: 2 ** 30 }).toString().trim() || '[]';
 // LABEL_IDS=1: session ids (uuids, term-* ids) become labels by first appearance in each file, for
 // runs whose ids are random (the terminal scenario).
-const labeller = () => { const m = new Map(); return (r) => JSON.parse(JSON.stringify(r).replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|term-\d+-[a-z0-9]+/g, (t) => (m.has(t) || m.set(t, `<${m.size + 1}>`), m.get(t)))); };
+const labeller = () => { const m = new Map(); return (r) => JSON.parse(JSON.stringify(r).replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|term-\d+-[a-z0-9]+/g, (t) => (m.has(t) || m.set(t, `<${m.size + 1}>`), m.get(t))).replace(/Resumed from ([0-9a-f]{8})/g, (all, head) => `Resumed from ${[...m].find(([k]) => k.startsWith(head))?.[1] ?? (m.set(head, `<${m.size + 1}>`), m.get(head))}`)); };
 const [la, lb] = [labeller(), labeller()];
 let bad = 0;
 for (const t of Object.keys(TABLES)) {

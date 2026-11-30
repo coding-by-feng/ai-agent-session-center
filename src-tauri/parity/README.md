@@ -127,6 +127,13 @@ Claude Code's folder-trust question is answered with Enter once, as createTermin
 with `--parity-trust`, and without the Enter the card never links);
 a fresh launch runs in tmux when asked (`useTmux`, `tmuxSession`; a restore's typed line never does). The parity `tmux` is a
 fake and stays one: a real tmux server's panes carry this Mac's environment and could start the real `claude`;
+
+Session matching (`server/src/session_matcher.rs`, Priorities 0 to 5): `match-compare.sh [cases] [seed]` drives Node's own
+`matchSession` (real pending links) and the Rust one with the same random states and hooks, and prints how often each way of
+matching was reached: a way at 0 fails the run. Live, the scenario's m1–m5 folders cover 1b, 4.5, 2 before 3, and a closed
+terminal's link. Not checked live: Priority 4 (`ps` is a stub). Not ported: `handleEvent`'s absorb of an orphan connecting
+card and its auto-revive, both for cards restored after a server restart, and the share default on a new card;
+
 `/effort ultracode` and `/remote-control <name>` are typed once the output shows `Claude Code`, 2.5 s later and
 800 ms apart, as Node does; anything else goes to Node) de-duplicates like `findActiveSessionByConfig`,
 starts `$SHELL -l` on a PTY (`server/src/pty.rs`), types Node's line once the shell is quiet

@@ -31,8 +31,8 @@ writeFileSync(join(scratch, 'bin', 'claude'), `#!/bin/sh
 for a in "$@"; do [ "$a" = "-p" ] && { cat >/dev/null; sleep "\${PARITY_CLAUDE_DELAY:-1}"; printf 'Here is the day:\\n- Worked on the parity check\\n2) Wrote the stub\\n'; exit 0; }; done
 ARGS=$(for a in "$@"; do printf '[%s]' "$a"; done)
 SID="" SRC=startup
-HOLD="" TRUST=""
-while [ $# -gt 0 ]; do case "$1" in --resume|-r) SID="$2"; SRC=resume; shift;; --parity-hold) HOLD="$2"; shift;; --parity-trust) TRUST=1;; esac; shift; done
+HOLD="" TRUST="" NOSTART=""
+while [ $# -gt 0 ]; do case "$1" in --resume|-r) SID="$2"; SRC=resume; shift;; --parity-hold) HOLD="$2"; shift;; --parity-trust) TRUST=1;; --parity-nostart) NOSTART=1;; --parity-noterm) AGENT_MANAGER_TERMINAL_ID="";; esac; shift; done
 [ -n "$SID" ] || SID=$(uuidgen | tr 'A-Z' 'a-z')
 TTY=$(tty)
 hook() {
@@ -48,7 +48,8 @@ echo "Claude Code (parity stub)"
 # Each launch, as typed, for a scenario that checks when it started; --parity-hold N delays the first hook.
 echo "$ARGS" >> "$PWD/.parity-launches"
 [ -n "$HOLD" ] && sleep "$HOLD"
-hook SessionStart ",\\"source\\":\\"$SRC\\""
+# --parity-nostart loses the first hook; --parity-noterm sends hooks that name no terminal.
+[ -n "$NOSTART" ] || hook SessionStart ",\\"source\\":\\"$SRC\\""
 while IFS= read -r line; do
   [ "$line" = "/exit" ] && { hook SessionEnd ',"reason":"prompt_input_exit"'; exit 0; }
   hook UserPromptSubmit ",\\"prompt\\":\\"$line\\""

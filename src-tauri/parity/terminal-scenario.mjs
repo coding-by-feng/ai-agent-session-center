@@ -4,7 +4,7 @@
 // and times labelled by first appearance. Run it on plain Node for the ground truth and on the
 // front door to compare. Refuses to go on when the fake's marker never shows (a real CLI ran).
 import WebSocket from 'ws';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 const { BASE, WORK_DIR } = process.env;
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const post = (path, body) => fetch(`${BASE}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
@@ -36,7 +36,9 @@ const start = async (body) => {
 };
 // Labels by first appearance. A time within 5 ms of a labelled one shares its label: Node reads the
 // clock more than once in one handler, so one event's stamps can differ by a millisecond.
-const label = (text) => { const m = new Map(); const times = []; return text.replace(/\b(?:term-\d+-[a-z0-9]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|1[0-9]{12}|\/dev\/ttys\d+|\d{3,6}(?=,"))\b/g, (t) => { if (/^1[0-9]{12}$/.test(t)) { const near = times.find(([v]) => Math.abs(v - Number(t)) <= 5); if (near) return near[1]; } if (!m.has(t)) { m.set(t, `<${m.size + 1}>`); if (/^1[0-9]{12}$/.test(t)) times.push([Number(t), m.get(t)]); } return m.get(t); }); };
+const label = (text) => { const m = new Map(); const times = []; return text.replace(/\b(?:term-\d+-[a-z0-9]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|1[0-9]{12}|\/dev\/ttys\d+|\d{3,6}(?=,"))\b/g, (t) => { if (/^1[0-9]{12}$/.test(t)) { const near = times.find(([v]) => Math.abs(v - Number(t)) <= 5); if (near) return near[1]; } if (!m.has(t)) { m.set(t, `<${m.size + 1}>`); if (/^1[0-9]{12}$/.test(t)) times.push([Number(t), m.get(t)]); } return m.get(t); })
+  // An id cut to 8 characters takes its own id's label.
+  .replace(/Resumed from ([0-9a-f]{8}|term-\d+)/g, (all, head) => `Resumed from ${[...m].find(([k]) => k.startsWith(head))?.[1] ?? all}`); };
 const a = await start({ sessionTitle: 'Alpha', effortLevel: 'ultracode', remoteControlName: 'alpha-rc' });
 await until('Alpha linked', async () => Object.values(await sessions()).some((s) => s.terminalId === a && s.status !== 'connecting'));
 // ultracode and remote control are typed once Claude Code shows (2.5 s, then 800 ms apart): wait for both.
@@ -99,6 +101,50 @@ if (process.env.TMUX_CASES !== '0') {
   console.log(label(`tmux: ${tmuxLine(tm)} | ${tmuxLine(at.body.terminalId)} | bad name ${bad.status} ${JSON.stringify(bad.body)}`));
   await sleep(300);
 }
+// Matching beyond a launch's own first hook, each in its own folder: a second `claude` started in a
+// card's shell (1b), a lost SessionStart (4.5: the prompt adopts the card), hooks that name no terminal
+// (2: the folder's waiting launch; the next ones match by id).
+if (process.env.MATCH !== '0') {
+  const dir = (n) => { mkdirSync(`${WORK_DIR}/${n}`, { recursive: true }); return `${WORK_DIR}/${n}`; };
+  const answered = (id, text) => until(`${text} answered`, async () => Object.values(await sessions()).some((s) => s.terminalId === id && s.status === 'waiting' && s.currentPrompt === text), 8000).catch((e) => console.log(String(e)));
+  const again = await start({ workingDir: dir('m1'), sessionTitle: 'Again' });
+  await until('Again linked', async () => Object.values(await sessions()).some((s) => s.terminalId === again && s.status !== 'connecting'), 8000).catch((e) => console.log(String(e)));
+  await sleep(300);
+  type(again, 'before'); await answered(again, 'before'); await sleep(300);
+  type(again, '/exit');
+  await until('Again ended', async () => Object.values(await sessions()).some((s) => s.terminalId === again && s.status === 'ended'), 8000).catch((e) => console.log(String(e)));
+  await sleep(300);
+  type(again, 'claude');
+  await until('Again back', async () => Object.values(await sessions()).some((s) => s.terminalId === again && s.status === 'idle'), 8000).catch((e) => console.log(String(e)));
+  await sleep(300);
+  type(again, 'after'); await answered(again, 'after'); await sleep(300);
+  for (const [n, flag] of [['m2', '--parity-nostart'], ['m3', '--parity-noterm']]) {
+    const id = await start({ workingDir: dir(n), command: '', startupCommand: `claude ${flag}`, sessionTitle: n });
+    await sleep(1000);
+    type(id, `to ${n}`); await answered(id, `to ${n}`); await sleep(300);
+  }
+  // Two launches waiting in one folder, no terminal named: the first hook takes the older one's link
+  // (2), where the folder scan (3) would take the newer card.
+  const pair = [];
+  for (const [n, hold] of [['older', 3], ['newer', 6]]) {
+    pair.push(await start({ workingDir: dir('m4'), command: '', startupCommand: `claude --parity-noterm --parity-hold ${hold}`, sessionTitle: n, forceNew: true }));
+    await sleep(300);
+  }
+  for (const id of pair) { await until('pair linked', async () => Object.values(await sessions()).some((s) => s.terminalId === id && s.status !== 'connecting'), 12000).catch((e) => console.log(String(e))); }
+  await sleep(300);
+  for (const [i, id] of pair.entries()) { type(id, `pair ${i}`); await answered(id, `pair ${i}`); await sleep(300); }
+  // A terminal that went away unclaimed leaves no link: the next launch's hook binds its own card.
+  const gone = await start({ workingDir: dir('m5'), command: '', startupCommand: 'claude --parity-nostart', sessionTitle: 'gone' });
+  ws.send(JSON.stringify({ type: 'terminal_input', terminalId: gone, data: '\x03' }));
+  await sleep(500);
+  type(gone, 'exit');
+  await until('gone closed', async () => Object.values(await sessions()).some((s) => s.sessionId === gone && s.terminalId === null), 8000).catch((e) => console.log(String(e)));
+  const next = await start({ workingDir: dir('m5'), command: '', startupCommand: 'claude --parity-noterm', sessionTitle: 'next', forceNew: true });
+  await until('next linked', async () => Object.values(await sessions()).some((s) => s.terminalId === next && s.status !== 'connecting'), 8000).catch((e) => console.log(String(e)));
+  await sleep(300);
+  const cards = Object.values(await sessions()).filter((s) => /\/m\d$/.test(s.projectPath));
+  console.log(`matching: ${cards.map((s) => `${s.projectName} ${s.title} ${s.status} ${s.promptHistory.map((p) => p.text)} archived ${(s.previousSessions ?? []).length}`).join(' | ')}`);
+}
 // A workspace restore of six (restoreBatch): four lines are typed at once, the card a device opens
 // goes next, the last waits for a slot (R<n>'s fake holds its first hook 5+n s: slots stay taken, and
 // the cards report one by one, so their order is fixed).
@@ -122,6 +168,9 @@ if (process.env.BATCH !== '0') {
   await until('restore batch linked', async () => (await sessions().then((l) => batch.every((id) => Object.values(l).some((s) => s.terminalId === id && s.status !== 'connecting')))), 30000).catch((e) => console.log(String(e)));
   console.log(`restore batch typed at 4 s: ${first.join(',')} | after opening R6: ${opened.join(',')} | at 12 s: ${freed.join(',')} | at the end: ${typed().join(',')}`);
 }
+// The attach card reports nothing: its 30 s connecting timeout must have run on both sides, not be racing the end.
+const waitsOn = () => sessions().then((l) => Object.values(l).filter((s) => s.status === 'connecting').map((s) => s.title));
+await until('every card out of connecting', async () => !(await waitsOn()).length, 40000).catch(async (e) => console.log(String(e), await waitsOn()));
 await sleep(500);
 const list = await sessions();
 // What each launch passed to the agent, in launch order.

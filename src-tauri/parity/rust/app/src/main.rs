@@ -27,6 +27,7 @@ async fn main() {
     queue::start(original.clone());
     queues::start(original.clone());
     native::start_auto_idle();
+    native::start_matching();
     native::start_approval_timers();
     let app = native::router()
         .merge(units::router())

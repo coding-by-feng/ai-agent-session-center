@@ -18,6 +18,7 @@ pub mod queue_mirror;
 pub mod rooms;
 pub mod session_alias;
 pub mod session_edits;
+pub mod session_matcher;
 pub mod session_store;
 pub mod session_title;
 pub mod session_trim;

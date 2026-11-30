@@ -140,6 +140,23 @@ pub fn start_auto_idle() {
     });
 }
 
+/// The matcher's parts that live outside the store: which terminal a process runs in, and the 30 s
+/// sweep of launches no agent claimed.
+pub fn start_matching() {
+    if let Ok(mut store) = STORE.lock() {
+        store.matching.pty_parent = Some(Box::new(crate::terminals::terminal_of_child));
+    }
+    tokio::spawn(async {
+        let mut every = tokio::time::interval(std::time::Duration::from_secs(30));
+        loop {
+            every.tick().await;
+            if let Ok(mut store) = STORE.lock() {
+                store.matching.expire_links(now_ms());
+            }
+        }
+    });
+}
+
 /// `startApprovalTimer`'s timeouts: fired within 25 ms of their deadline. Announcing them is still
 /// Node's (its own timers fire for its own store).
 pub fn start_approval_timers() {
