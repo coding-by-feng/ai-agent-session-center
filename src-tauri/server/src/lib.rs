@@ -12,6 +12,7 @@ pub mod pending_requests;
 pub mod pty_ring;
 pub mod queue_codec;
 pub mod session_alias;
+pub mod session_edits;
 pub mod session_store;
 pub mod session_title;
 pub mod session_trim;

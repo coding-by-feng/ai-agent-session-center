@@ -410,6 +410,20 @@ impl Store {
         self.sessions.get(id)
     }
 
+    /// A session to change in place (the setters in `session_edits.rs`).
+    pub fn get_mut(&mut self, id: &[u16]) -> Option<&mut Object> {
+        self.sessions.get_mut(id)
+    }
+
+    /// Every session id, in insertion order (Node's `sessions.values()` order).
+    pub fn ids(&self) -> Vec<Units> {
+        self.order
+            .iter()
+            .filter(|id| self.sessions.contains_key(*id))
+            .cloned()
+            .collect()
+    }
+
     fn apply(&mut self, hook: &Object, now: f64, persist: &mut Persist) {
         let Some(id) = text(hook, "session_id").cloned() else {
             return;

@@ -1,0 +1,306 @@
+//! The session setters behind the dashboard's per-session routes (`server/sessionStore.ts`):
+//! title, remark, AI popups, Automation level, sharing, pins and their order, alert level, accent
+//! colour and robot model. Each changes the stored card in place, so a new key goes last and a
+//! deleted one leaves its place, as in JS. `src/lib/pinOrder.ts` for the pin order.
+use liteplus_jsjson::{units, Json, Object, Units};
+
+use crate::session_store::Store;
+
+/// The alert levels (`ALERT_LEVELS`, `src/lib/attention.ts`).
+pub const ALERT_LEVELS: [&str; 5] = ["silent", "quiet", "normal", "loud", "urgent"];
+
+/// One change, already accepted by the route's validation.
+#[derive(Clone, Debug)]
+pub enum Edit {
+    Title(Units),
+    Remark(Units),
+    AiPopup(bool),
+    HookLevel(bool),
+    RemoteVisible(bool),
+    ShareAll,
+    Pinned(bool),
+    /// The requested order; `true` when a remote device sent it (it places only shared pins).
+    PinnedOrder(Vec<Units>, bool),
+    AlertLevel(Option<Units>),
+    AccentColor(Units),
+    CharacterModel(Units),
+}
+
+fn put(o: &mut Object, k: &str, v: Json) {
+    o.set(units(k), v);
+}
+fn truthy(v: Option<&Json>) -> bool {
+    match v {
+        None | Some(Json::Null) | Some(Json::Bool(false)) => false,
+        Some(Json::Num(n)) => *n != 0.0 && !n.is_nan(),
+        Some(Json::Str(s)) => !s.is_empty(),
+        Some(_) => true,
+    }
+}
+fn is(o: &Object, k: &str, v: &Json) -> bool {
+    o.get(&units(k)) == Some(v)
+}
+fn pin_order(o: &Object) -> Option<f64> {
+    match o.get(&units("pinOrder")) {
+        Some(Json::Num(n)) => Some(*n),
+        _ => None,
+    }
+}
+/// `canSeeSession(false, s)`: shared with remote devices.
+fn shared(o: &Object) -> bool {
+    is(o, "remoteVisible", &Json::Bool(true))
+}
+
+/// `nextPinOrder`: after the highest pin, and never below the number of pins.
+fn next_pin_order(store: &Store) -> f64 {
+    let (mut max, mut pins) = (0.0f64, 0.0f64);
+    for id in store.ids() {
+        let Some(s) = store.get(&id) else { continue };
+        if !truthy(s.get(&units("pinned"))) {
+            continue;
+        }
+        pins += 1.0;
+        if let Some(n) = pin_order(s).filter(|n| *n > max) {
+            max = n;
+        }
+    }
+    max.max(pins) + 1.0
+}
+
+/// `planPinnedOrder`: the requested known ids first, then the rest by their old order.
+fn plan(pinned: &[(Units, Option<f64>)], requested: &[Units]) -> Vec<Units> {
+    let mut first: Vec<Units> = Vec::new();
+    for id in requested {
+        if pinned.iter().any(|(p, _)| p == id) && !first.contains(id) {
+            first.push(id.clone());
+        }
+    }
+    let mut rest: Vec<(usize, &Units, f64)> = pinned
+        .iter()
+        .enumerate()
+        .filter(|(_, (id, _))| !first.contains(id))
+        .map(|(i, (id, o))| (i, id, o.unwrap_or(f64::INFINITY)))
+        .collect();
+    rest.sort_by(|a, b| {
+        if a.2 == b.2 {
+            a.0.cmp(&b.0)
+        } else if a.2 < b.2 {
+            std::cmp::Ordering::Less
+        } else {
+            std::cmp::Ordering::Greater
+        }
+    });
+    first
+        .into_iter()
+        .chain(rest.into_iter().map(|(_, id, _)| id.clone()))
+        .collect()
+}
+
+/// `placeVisiblePins`: the shared pins take the listed order among their own slots.
+fn place_visible(
+    pinned: &[(Units, Option<f64>)],
+    requested: &[Units],
+    visible: &dyn Fn(&Units) -> bool,
+) -> Vec<Units> {
+    let full = plan(pinned, &[]);
+    let mut listed: Vec<Units> = Vec::new();
+    for id in requested {
+        if visible(id) && full.contains(id) && !listed.contains(id) {
+            listed.push(id.clone());
+        }
+    }
+    let shown: Vec<Units> = listed
+        .iter()
+        .cloned()
+        .chain(
+            full.iter()
+                .filter(|id| visible(id) && !listed.contains(id))
+                .cloned(),
+        )
+        .collect();
+    let mut next = shown.into_iter();
+    full.into_iter()
+        .map(|id| {
+            if visible(&id) {
+                next.next().unwrap_or(id)
+            } else {
+                id
+            }
+        })
+        .collect()
+}
+
+fn set_pinned_order(store: &mut Store, requested: &[Units], remote: bool) -> usize {
+    let pinned: Vec<(Units, Option<f64>)> = store
+        .ids()
+        .into_iter()
+        .filter_map(|id| {
+            let s = store.get(&id)?;
+            let live =
+                truthy(s.get(&units("pinned"))) && !is(s, "status", &Json::Str(units("ended")));
+            live.then(|| (id.clone(), pin_order(s)))
+        })
+        .collect();
+    let order = if remote {
+        let visible = |id: &Units| store.get(id).is_some_and(shared);
+        plan(&pinned, &place_visible(&pinned, requested, &visible))
+    } else {
+        plan(&pinned, requested)
+    };
+    let mut changed = 0;
+    for (id, old) in &pinned {
+        let Some(place) = order.iter().position(|x| x == id) else {
+            continue;
+        };
+        let n = (place + 1) as f64;
+        if *old == Some(n) {
+            continue;
+        }
+        if let Some(s) = store.get_mut(id) {
+            put(s, "pinOrder", Json::Num(n));
+            changed += 1;
+        }
+    }
+    changed
+}
+
+/// Applies one accepted change; returns the SQLite write it asks for (`title` or `remark`).
+pub fn apply(store: &mut Store, id: &[u16], edit: &Edit) -> Option<(&'static str, Units)> {
+    match edit {
+        Edit::ShareAll => {
+            for sid in store.ids() {
+                let Some(s) = store.get_mut(&sid) else {
+                    continue;
+                };
+                if !is(s, "status", &Json::Str(units("ended"))) && !shared(s) {
+                    put(s, "remoteVisible", Json::Bool(true));
+                }
+            }
+            return None;
+        }
+        Edit::PinnedOrder(ids, remote) => {
+            set_pinned_order(store, ids, *remote);
+            return None;
+        }
+        Edit::Pinned(pinned) => {
+            let next = next_pin_order(store);
+            let s = store.get_mut(id)?;
+            if *pinned && !truthy(s.get(&units("pinned"))) {
+                put(s, "pinOrder", Json::Num(next));
+            }
+            if !*pinned {
+                s.remove(&units("pinOrder"));
+            }
+            put(s, "pinned", Json::Bool(*pinned));
+            return None;
+        }
+        _ => {}
+    }
+    let s = store.get_mut(id)?;
+    match edit {
+        Edit::Title(t) => {
+            put(s, "title", Json::Str(t.clone()));
+            return Some(("title", t.clone()));
+        }
+        Edit::Remark(r) => {
+            put(s, "remark", Json::Str(r.clone()));
+            return Some(("remark", r.clone()));
+        }
+        Edit::AiPopup(on) => put(s, "aiPopupEnabled", Json::Bool(*on)),
+        Edit::RemoteVisible(on) => put(s, "remoteVisible", Json::Bool(*on)),
+        Edit::AccentColor(c) => put(s, "accentColor", Json::Str(c.clone())),
+        Edit::CharacterModel(m) => put(s, "characterModel", Json::Str(m.clone())),
+        Edit::HookLevel(lite) => {
+            if *lite {
+                put(s, "hookLevel", Json::Str(units("lite")));
+            } else {
+                s.remove(&units("hookLevel"));
+            }
+        }
+        Edit::AlertLevel(level) => {
+            let level = level.as_ref().filter(|l| !l.is_empty());
+            let silent = level.is_some_and(|l| *l == units("silent"));
+            let loud = level.is_some_and(|l| *l == units("loud") || *l == units("urgent"));
+            match level {
+                Some(l) => put(s, "alertLevel", Json::Str(l.clone())),
+                None => {
+                    s.remove(&units("alertLevel"));
+                }
+            }
+            if silent {
+                put(s, "muted", Json::Bool(true));
+            } else {
+                s.remove(&units("muted"));
+            }
+            if loud {
+                put(s, "alerted", Json::Bool(true));
+            } else {
+                s.remove(&units("alerted"));
+            }
+        }
+        Edit::ShareAll | Edit::PinnedOrder(..) | Edit::Pinned(_) => {}
+    }
+    None
+}
+
+/// The change a route's accepted request body asks for (the route's own reading of it), by the
+/// path's last segment. `None` for a route that is not a plain setter.
+pub fn from_route(action: &str, body: &Object, remote: bool) -> Option<Edit> {
+    let field = |k: &str| body.get(&units(k));
+    let text = |k: &str| match field(k) {
+        Some(Json::Str(s)) => Some(s.clone()),
+        _ => None,
+    };
+    let flag = |k: &str| match field(k) {
+        Some(Json::Bool(b)) => Some(*b),
+        _ => None,
+    };
+    Some(match action {
+        "title" => Edit::Title(text("title")?),
+        "remark" => Edit::Remark(text("remark")?),
+        "ai-popup" => Edit::AiPopup(field("aiPopupEnabled") != Some(&Json::Bool(false))),
+        "hook-level" => Edit::HookLevel(text("hookLevel").is_some_and(|l| l == units("lite"))),
+        "remote-visible" => Edit::RemoteVisible(field("remoteVisible") == Some(&Json::Bool(true))),
+        "share-all" => Edit::ShareAll,
+        "pinned" => Edit::Pinned(flag("pinned")?),
+        "pinned-order" => match field("sessionIds") {
+            Some(Json::Arr(ids)) => Edit::PinnedOrder(
+                ids.iter()
+                    .filter_map(|v| {
+                        if let Json::Str(s) = v {
+                            Some(s.clone())
+                        } else {
+                            None
+                        }
+                    })
+                    .collect(),
+                remote,
+            ),
+            _ => return None,
+        },
+        "alert-level" => Edit::AlertLevel(text("level")),
+        "accent-color" => Edit::AccentColor(text("color")?),
+        "character-model" => Edit::CharacterModel(text("model")?),
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pin_plan_keeps_old_order_for_the_rest() {
+        let p = |id: &str, o: Option<f64>| (units(id), o);
+        let pinned = [p("a", Some(3.0)), p("b", None), p("c", Some(1.0))];
+        assert_eq!(
+            plan(&pinned, &[units("b")]),
+            vec![units("b"), units("c"), units("a")]
+        );
+        let visible = |id: &Units| *id != units("c");
+        assert_eq!(
+            place_visible(&pinned, &[units("b"), units("a")], &visible),
+            vec![units("c"), units("b"), units("a")]
+        );
+    }
+}

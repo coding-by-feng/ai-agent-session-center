@@ -1,4 +1,5 @@
 mod agenda;
+mod edits;
 mod history;
 mod local;
 mod native;

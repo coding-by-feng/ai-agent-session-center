@@ -242,7 +242,20 @@ pub fn router() -> Router<Original> {
         )
         .layer(map_response(security_headers));
     // A proxied hook answer already carries the original's headers.
-    headed.route("/api/hooks", axum::routing::post(hooks))
+    headed
+        .route("/api/hooks", axum::routing::post(hooks))
+        .route(
+            "/api/sessions/{id}/{action}",
+            axum::routing::put(crate::edits::session_edit).fallback(original::proxy),
+        )
+        .route(
+            "/api/sessions/share-all",
+            axum::routing::post(crate::edits::session_edit).fallback(original::proxy),
+        )
+        .route(
+            "/api/pinned-order",
+            axum::routing::put(crate::edits::session_edit).fallback(original::proxy),
+        )
 }
 
 #[cfg(test)]

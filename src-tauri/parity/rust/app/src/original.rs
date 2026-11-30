@@ -137,6 +137,18 @@ impl Original {
         format!("{}{target}", self.base.replacen("http://", "ws://", 1))
     }
 
+    /// A GET answered by the original itself (as this machine), or None.
+    pub async fn get_text(&self, target: &str) -> Option<String> {
+        let res = self
+            .client
+            .get(format!("{}{target}", self.base))
+            .send()
+            .await
+            .ok()?;
+        res.status().is_success().then_some(())?;
+        res.text().await.ok()
+    }
+
     pub fn stop(&self) {
         if let Ok(mut slot) = self.child.lock()
             && let Some(mut child) = slot.take()

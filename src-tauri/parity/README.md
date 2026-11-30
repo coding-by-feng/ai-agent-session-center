@@ -50,5 +50,17 @@ reads; `ws-relay-check.mjs` compares a relayed and a direct socket (both directi
 gate's close codes. Rust sends no messages of its own yet, so routes whose writes broadcast (the
 shared queue) stay in Node until the WS manager is ported.
 
+Session setters (`edits.rs`, `session_edits.rs`): title, remark, AI popups, Automation level,
+sharing (one session or all), pins and their order, alert level, Mute and Alert, accent colour and
+robot model. Node still validates, answers and broadcasts; a change it accepted is applied to the
+Rust store (title and remark to SQLite too), so Rust's `/api/sessions` stays the same.
+`edits-compare.mjs` makes sessions with hooks, sends a seeded run of valid, invalid and
+unknown-id setter requests through the front door and compares both servers' `/api/sessions`
+every 10 requests; it prints which action and status pairs it reached. Run `db-compare.mjs` after
+it for the title and remark columns. Mute and Alert pick a level from the session's room and the
+alert-level table, both still Node's, so Rust reads the chosen level back from Node until rooms
+move. A remote device's pin order is applied with the shared-pins rule, but the run sends only
+local requests (a remote one needs a password set).
+
 Known gap until P5: axum matches paths exactly, Express case-insensitively and with a trailing
 slash, so `/api/Agenda/` still reaches Node, which has its own copy of the data.
