@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 axum = "0.8"
 sha1_smol = "1"
+form_urlencoded = "1"
 liteplus-jsjson = { path = "../../../jsjson" }
 liteplus-server = { path = "../../../server" }
 reqwest = { version = "0.12", default-features = false }

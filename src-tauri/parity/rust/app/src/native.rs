@@ -53,7 +53,7 @@ fn etag(body: &str) -> String {
     format!("W/\"{:x}-{}\"", body.len(), &base64(&digest)[..27])
 }
 
-fn json(body: String) -> Response {
+pub fn json(body: String) -> Response {
     let tag = etag(&body);
     let mut res = body.into_response();
     let headers = res.headers_mut();
@@ -91,7 +91,7 @@ async fn health_check() -> Response {
 /// The session store: hooks reach it only after the original accepted them.
 pub static STORE: LazyLock<Mutex<Store>> = LazyLock::new(Mutex::default);
 /// The SQLite history, when `LITEPLUS_DB` names its file (Node still writes its own).
-static DB: LazyLock<Option<Mutex<Db>>> = LazyLock::new(|| {
+pub static DB: LazyLock<Option<Mutex<Db>>> = LazyLock::new(|| {
     let path = std::env::var_os("LITEPLUS_DB")?;
     Db::open(std::path::Path::new(&path)).ok().map(Mutex::new)
 });
@@ -172,6 +172,12 @@ pub fn router() -> Router<Original> {
         .route("/api/health-check", get(health_check))
         .route("/api/sessions", get(sessions))
         .route("/api/mq-stats", get(mq_stats))
+        .route(
+            "/api/sessions/history",
+            get(crate::history::sessions_history),
+        )
+        .route("/api/db/sessions", get(crate::history::db_sessions))
+        .route("/api/db/projects", get(crate::history::db_projects))
         .layer(map_response(security_headers));
     // A proxied hook answer already carries the original's headers.
     headed.route("/api/hooks", axum::routing::post(hooks))

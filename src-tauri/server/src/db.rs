@@ -226,3 +226,138 @@ fn persist(tx: &Transaction, s: &Object) -> Result<(), Error> {
     }
     Ok(())
 }
+
+/// `searchSessions` parameters, after the route's `str()` and clamping.
+#[derive(Default, Debug)]
+pub struct SessionSearch {
+    pub query: Option<String>,
+    pub project: Option<String>,
+    pub status: Option<String>,
+    pub date_from: Option<f64>,
+    pub date_to: Option<f64>,
+    pub archived: Option<String>,
+    pub sort_by: String,
+    pub sort_dir: String,
+    pub page: f64,
+    pub page_size: f64,
+}
+
+/// A result row as better-sqlite3 gives it: columns in order, numbers, text or null.
+fn row_object(row: &rusqlite::Row, names: &[String]) -> Result<Json, Error> {
+    use rusqlite::types::ValueRef;
+    let mut o = Object::default();
+    for (i, name) in names.iter().enumerate() {
+        let v = match row.get_ref(i)? {
+            ValueRef::Null => Json::Null,
+            ValueRef::Integer(n) => Json::Num(n as f64),
+            ValueRef::Real(n) => Json::Num(n),
+            ValueRef::Text(t) => Json::Str(liteplus_jsjson::units(&String::from_utf8_lossy(t))),
+            ValueRef::Blob(_) => Json::Null, // no blob column in these tables
+        };
+        o.set(liteplus_jsjson::units(name), v);
+    }
+    Ok(Json::Obj(o))
+}
+
+impl Db {
+    /// `.all(...)`: every row as an object.
+    pub fn all(&self, sql: &str, args: &[Val]) -> Result<Vec<Json>, Error> {
+        let mut stmt = self.conn.prepare(sql)?;
+        let names: Vec<String> = stmt.column_names().iter().map(|n| n.to_string()).collect();
+        let args: Vec<&dyn rusqlite::ToSql> =
+            args.iter().map(|a| a as &dyn rusqlite::ToSql).collect();
+        let rows = stmt.query_map(args.as_slice(), |row| row_object(row, &names))?;
+        rows.collect()
+    }
+
+    /// `getAllPersistedSessions` / `getSessionsByProjectPath`.
+    pub fn history(&self, project_path: Option<&str>) -> Result<Vec<Json>, Error> {
+        match project_path {
+            Some(p) => self.all(
+                "SELECT * FROM sessions WHERE project_path = ? ORDER BY last_activity_at DESC",
+                &[text(p)],
+            ),
+            None => self.all("SELECT * FROM sessions ORDER BY last_activity_at DESC", &[]),
+        }
+    }
+
+    /// `getDistinctProjects`.
+    pub fn distinct_projects(&self) -> Result<Vec<Json>, Error> {
+        self.all("SELECT DISTINCT project_path, project_name FROM sessions WHERE project_path IS NOT NULL AND project_path != '' ORDER BY project_name", &[])
+    }
+
+    /// `searchSessions`: `{ sessions, total, page, pageSize }`.
+    pub fn search_sessions(&self, p: &SessionSearch) -> Result<Json, Error> {
+        let (mut conditions, mut args): (Vec<&str>, Vec<Val>) = (Vec::new(), Vec::new());
+        let mut add = |cond: &'static str, v: Val| {
+            conditions.push(cond);
+            args.push(v);
+        };
+        if let Some(v) = &p.project {
+            add("project_path = ?", text(v));
+        }
+        if let Some(v) = &p.status {
+            add("status = ?", text(v));
+        }
+        if let Some(v) = p.date_from.filter(|v| *v != 0.0 && !v.is_nan()) {
+            add("started_at >= ?", Val::Num(v));
+        }
+        if let Some(v) = p.date_to.filter(|v| *v != 0.0 && !v.is_nan()) {
+            add("started_at <= ?", Val::Num(v));
+        }
+        match p.archived.as_deref() {
+            Some("true") => conditions.push("archived = 1"),
+            Some("all") => {}
+            _ => conditions.push("(archived = 0 OR archived IS NULL)"),
+        }
+        if let Some(q) = &p.query {
+            conditions.push("id IN (SELECT DISTINCT session_id FROM prompts WHERE text LIKE ?)");
+            args.push(Val::Text(format!("%{q}%")));
+        }
+        const SORTS: [&str; 6] = [
+            "started_at",
+            "last_activity_at",
+            "project_name",
+            "status",
+            "total_prompts",
+            "total_tool_calls",
+        ];
+        let col = SORTS
+            .iter()
+            .find(|c| **c == p.sort_by)
+            .unwrap_or(&"started_at");
+        let dir = if p.sort_dir == "asc" { "ASC" } else { "DESC" };
+        let filter = if conditions.is_empty() {
+            String::new()
+        } else {
+            format!("WHERE {}", conditions.join(" AND "))
+        };
+        let (page, size) = (
+            if p.page != 0.0 { p.page } else { 1.0 },
+            if p.page_size != 0.0 {
+                p.page_size
+            } else {
+                50.0
+            },
+        );
+        let count: f64 = self.conn.query_row(
+            &format!("SELECT COUNT(*) as cnt FROM sessions {filter}"),
+            rusqlite::params_from_iter(args.iter()),
+            |r| r.get::<_, i64>(0),
+        )? as f64;
+        let mut paged = args.clone();
+        paged.extend([Val::Num(size), Val::Num((page - 1.0) * size)]);
+        let rows = self.all(
+            &format!(
+                "SELECT * FROM sessions {filter} ORDER BY {col} {dir}, id {dir} LIMIT ? OFFSET ?"
+            ),
+            &paged,
+        )?;
+        let mut o = Object::default();
+        o.set(liteplus_jsjson::units("sessions"), Json::Arr(rows));
+        o.set(liteplus_jsjson::units("total"), Json::Num(count));
+        o.set(liteplus_jsjson::units("page"), Json::Num(page));
+        o.set(liteplus_jsjson::units("pageSize"), Json::Num(size));
+        Ok(Json::Obj(o))
+    }
+}
