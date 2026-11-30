@@ -44,7 +44,12 @@ pub struct Store {
     spawns: HashMap<Units, crate::subagent_tracker::Pending>,
     /// `pendingToolTimers`: when each session's approval guess fires.
     approval_due: HashMap<Units, f64>,
+    /// `getPromptsForSession`: a session's saved prompts (text, time), oldest first, when SQLite is on.
+    pub prompt_source: Option<PromptSource>,
 }
+
+/// Reads a session's saved prompts, for the restore on `SessionStart`.
+pub type PromptSource = Box<dyn Fn(&[u16]) -> Vec<(Units, f64)> + Send>;
 
 /// `TOOL_CATEGORIES` → (timeout ms, waiting status), for `getToolTimeout` / `getWaitingStatus`.
 fn tool_category(tool: &str) -> Option<(f64, &'static str)> {
@@ -415,6 +420,30 @@ impl Store {
         self.sessions.get_mut(id)
     }
 
+    /// `deleteSessionFromMemory`: the card and everything kept for it (its dialog, approval timer,
+    /// pending request and waiting subagent spawns). The project's title counter stays, as in Node.
+    pub fn remove(&mut self, id: &[u16]) -> bool {
+        if self.sessions.remove(id).is_none() {
+            return false;
+        }
+        self.order.retain(|x| x != id);
+        self.requests.remove(id);
+        self.under_dialog.remove(id);
+        self.spawns.remove(id);
+        self.approval_due.remove(id);
+        true
+    }
+
+    /// `clearAllSessions`: every card; returns how many there were.
+    pub fn clear(&mut self) -> usize {
+        let n = self.sessions.len();
+        for id in self.ids() {
+            self.remove(&id);
+        }
+        self.order.clear();
+        n
+    }
+
     /// Every session id, in insertion order (Node's `sessions.values()` order).
     pub fn ids(&self) -> Vec<Units> {
         self.order
@@ -435,6 +464,7 @@ impl Store {
             return;
         }
         let counters = &self.counters;
+        let prompt_source = &self.prompt_source;
         let Some(o) = self.sessions.get_mut(&id) else {
             return;
         };
@@ -538,6 +568,32 @@ impl Store {
                     && source.as_deref() != Some(&units("compact")[..])
                 {
                     put(o, "pendingProceedAt", Json::Null);
+                }
+                // A card whose history was cleared (a workspace restore's clear-all, a deleted card
+                // coming back) gets its prompts back from SQLite, through the live prompt caps.
+                let empty = arr(o, "promptHistory").is_empty();
+                if let Some(read) = prompt_source.as_ref().filter(|_| empty) {
+                    let saved = read(&id);
+                    if !saved.is_empty() {
+                        let history: Vec<Json> = saved
+                            .into_iter()
+                            .map(|(t, at)| {
+                                obj(vec![
+                                    ("text", Json::Str(truncate_text(&t, MAX_PROMPT_CHARS))),
+                                    ("timestamp", Json::Num(at)),
+                                ])
+                            })
+                            .collect();
+                        let lengths: Vec<usize> = history
+                            .iter()
+                            .map(|p| match p {
+                                Json::Obj(p) => text(p, "text").map_or(0, Vec::len),
+                                _ => 0,
+                            })
+                            .collect();
+                        let keep = history[prompts_to_drop(&lengths)..].to_vec();
+                        put(o, "promptHistory", Json::Arr(keep));
+                    }
                 }
                 let source = source.unwrap_or_else(|| units("startup"));
                 detail = [units("Session started ("), source, units(")")].concat();

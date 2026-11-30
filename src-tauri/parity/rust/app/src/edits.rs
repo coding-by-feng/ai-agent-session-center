@@ -28,6 +28,8 @@ fn target(path: &str) -> Option<(String, String)> {
     };
     match parts.as_slice() {
         ["sessions", "share-all"] => Some((String::new(), "share-all".into())),
+        ["sessions", "clear-all"] => Some((String::new(), "clear-all".into())),
+        ["sessions", id] => Some((decode(id)?, "delete".into())),
         ["pinned-order"] => Some((String::new(), "pinned-order".into())),
         ["sessions", id, action] => Some((decode(id)?, (*action).to_string())),
         _ => None,
@@ -36,6 +38,7 @@ fn target(path: &str) -> Option<(String, String)> {
 
 pub async fn session_edit(State(node): State<Original>, req: Request) -> Response {
     let remote = !crate::local::is_plain_local(&req);
+    let is_delete = req.method() == axum::http::Method::DELETE;
     let path = req.uri().path().to_string();
     let (parts, body) = req.into_parts();
     let Ok(bytes) = to_bytes(body, MAX_BODY).await else {
@@ -60,6 +63,17 @@ pub async fn session_edit(State(node): State<Original>, req: Request) -> Respons
         Some(Json::Obj(o)) => o,
         _ => Object::default(),
     };
+    // `deleteSessionFromMemory` / `clearAllSessions`: Node closed the terminals; Rust has none yet.
+    if action == "clear-all" || (action == "delete" && is_delete) {
+        if let Ok(mut store) = STORE.lock() {
+            if action == "clear-all" {
+                store.clear();
+            } else {
+                store.remove(&units(&id));
+            }
+        }
+        return res;
+    }
     if action == "muted" || action == "alerted" {
         follow_alert_level(&node_copy, &id).await;
         return res;

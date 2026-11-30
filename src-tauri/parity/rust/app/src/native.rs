@@ -89,7 +89,42 @@ async fn health_check() -> Response {
 }
 
 /// The session store: hooks reach it only after the original accepted them.
-pub static STORE: LazyLock<Mutex<Store>> = LazyLock::new(Mutex::default);
+pub static STORE: LazyLock<Mutex<Store>> = LazyLock::new(|| {
+    let mut store = Store::default();
+    if DB.is_some() {
+        store.prompt_source = Some(Box::new(saved_prompts));
+    }
+    Mutex::new(store)
+});
+
+/// `getPromptsForSession`: `text ?? ''`, `timestamp ?? 0`, oldest first. Called with the store
+/// locked; the database lock is always taken after the store's.
+fn saved_prompts(id: &[u16]) -> Vec<(liteplus_jsjson::Units, f64)> {
+    let Some(Ok(db)) = DB.as_ref().map(|d| d.lock()) else {
+        return Vec::new();
+    };
+    let sql = "SELECT text, timestamp FROM prompts WHERE session_id = ? ORDER BY timestamp ASC";
+    let Ok(rows) = db.all(
+        sql,
+        &[liteplus_server::db::Val::Text(String::from_utf16_lossy(id))],
+    ) else {
+        return Vec::new();
+    };
+    rows.iter()
+        .filter_map(|r| if let Json::Obj(r) = r { Some(r) } else { None })
+        .map(|r| {
+            let text = match r.get(&units("text")) {
+                Some(Json::Str(t)) => t.clone(),
+                _ => Vec::new(),
+            };
+            let at = match r.get(&units("timestamp")) {
+                Some(Json::Num(n)) => *n,
+                _ => 0.0,
+            };
+            (text, at)
+        })
+        .collect()
+}
 /// `startAutoIdle`: one `Store::tick` every 10 s, as Node's interval. Announcing the changes is
 /// still Node's (it owns the WebSocket); the Rust store only keeps its statuses in step.
 pub fn start_auto_idle() {
@@ -247,6 +282,14 @@ pub fn router() -> Router<Original> {
         .route(
             "/api/sessions/{id}/{action}",
             axum::routing::put(crate::edits::session_edit).fallback(original::proxy),
+        )
+        .route(
+            "/api/sessions/{id}",
+            axum::routing::delete(crate::edits::session_edit).fallback(original::proxy),
+        )
+        .route(
+            "/api/sessions/clear-all",
+            axum::routing::post(crate::edits::session_edit).fallback(original::proxy),
         )
         .route(
             "/api/sessions/share-all",
