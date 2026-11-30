@@ -7,9 +7,15 @@ import { join, resolve } from 'node:path';
 const scratch = mkdtempSync(join(process.env.SCRATCH_DIR ?? tmpdir(), 'aasc-parity-'));
 for (const dir of ['home', 'data', 'queue', 'bin']) mkdirSync(join(scratch, dir), { recursive: true });
 // The server must never see this Mac's real processes (its 20 s scan would turn every running claude
-// into a card): ps, pgrep and lsof print nothing here.
+// into a card): ps, pgrep and lsof print nothing here, except the fake agents among a process's own children
+// (a close must find the agent in its terminal).
+const PGREP = `#!/bin/sh
+[ "$1" = "-P" ] || exit 1
+for p in $(/usr/bin/pgrep -P "$2"); do case "$(/bin/ps -o command= -p "$p")" in */bin/claude*|*/fdbin/claude*) echo "$p"; ok=1;; esac; done
+[ -n "$ok" ]
+`;
 for (const tool of ['ps', 'pgrep', 'lsof']) {
-  writeFileSync(join(scratch, 'bin', tool), tool === 'ps' ? '#!/bin/sh\necho "  PID  PPID TTY      ARGS"\n' : '#!/bin/sh\nexit 1\n');
+  writeFileSync(join(scratch, 'bin', tool), { ps: '#!/bin/sh\necho "  PID  PPID TTY      ARGS"\n', pgrep: PGREP }[tool] ?? '#!/bin/sh\nexit 1\n');
   chmodSync(join(scratch, 'bin', tool), 0o755);
 }
 // Nor this Mac's tmux server (a pane there would get its environment, and the real claude): the fake
@@ -32,7 +38,7 @@ for a in "$@"; do [ "$a" = "-p" ] && { cat >/dev/null; sleep "\${PARITY_CLAUDE_D
 ARGS=$(for a in "$@"; do printf '[%s]' "$a"; done)
 SID="" SRC=startup
 HOLD="" TRUST="" NOSTART=""
-while [ $# -gt 0 ]; do case "$1" in --resume|-r) SID="$2"; SRC=resume; shift;; --parity-hold) HOLD="$2"; shift;; --parity-trust) TRUST=1;; --parity-nostart) NOSTART=1;; --parity-noterm) AGENT_MANAGER_TERMINAL_ID="";; esac; shift; done
+while [ $# -gt 0 ]; do case "$1" in --resume|-r) SID="$2"; SRC=resume; shift;; --parity-hold) HOLD="$2"; shift;; --parity-trust) TRUST=1;; --parity-nostart) NOSTART=1;; --parity-slowdeath) SLOW=1; trap '' TERM HUP;; --parity-noterm) AGENT_MANAGER_TERMINAL_ID="";; esac; shift; done
 [ -n "$SID" ] || SID=$(uuidgen | tr 'A-Z' 'a-z')
 TTY=$(tty)
 hook() {
@@ -42,6 +48,7 @@ hook() {
 }
 echo "PARITY-STUB-CLAUDE $SID"
 echo "PARITY-STUB-ARGS $ARGS"
+[ -n "$AASC_HOOK_LEVEL" ] && echo "PARITY-STUB-LEVEL $AASC_HOOK_LEVEL"
 # --parity-trust: Claude's folder-trust question, its words split by cursor moves; waits for Enter.
 [ -n "$TRUST" ] && { printf '\\033[1m> 1. Yes,\\033[1CI\\033[1Ctrust this folder\\033[0m\\n'; read -r _; echo "PARITY-TRUSTED"; }
 echo "Claude Code (parity stub)"
@@ -56,6 +63,7 @@ while IFS= read -r line; do
   echo "answering: $line"
   hook Stop ",\\"last_assistant_message\\":\\"Done: $line\\""
 done
+[ -n "$SLOW" ] && sleep 1.2
 `);
 chmodSync(join(scratch, 'bin', 'claude'), 0o755);
 process.env.PATH = `${join(scratch, 'bin')}:${process.env.PATH}`;

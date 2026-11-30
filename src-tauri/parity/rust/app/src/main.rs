@@ -10,6 +10,7 @@ mod notes;
 mod original;
 mod queue;
 mod queues;
+mod restart;
 mod rooms;
 mod setters;
 mod snippets;
@@ -30,6 +31,7 @@ async fn main() {
     queues::start(original.clone());
     native::start_auto_idle();
     native::start_matching();
+    restart::start_resume_cleanup();
     native::start_approval_timers();
     let app = native::router()
         .merge(units::router())

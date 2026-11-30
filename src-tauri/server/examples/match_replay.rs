@@ -47,7 +47,7 @@ fn main() {
         }
         for r in list(&input, "resume") {
             if let Json::Arr(r) = r {
-                let entry = (string(&r[0]), string(&r[1]));
+                let entry = (string(&r[0]), string(&r[1]), 0.0);
                 store.matching.pending_resume.push(entry);
             }
         }
@@ -107,7 +107,7 @@ fn main() {
             Json::Arr(
                 resume
                     .iter()
-                    .map(|(t, s)| pair(Json::Str(t.clone()), s))
+                    .map(|(t, s, _)| pair(Json::Str(t.clone()), s))
                     .collect(),
             ),
         );

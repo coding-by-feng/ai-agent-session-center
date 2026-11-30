@@ -74,6 +74,8 @@ pub struct Store {
     pub(crate) approval_due: HashMap<Units, f64>,
     /// `getPromptsForSession`: a session's saved prompts (text, time), oldest first, when SQLite is on.
     pub prompt_source: Option<PromptSource>,
+    /// `restartedAwayTerminals`: a terminal a restart closed → its card, and until when its hooks drop.
+    pub(crate) restarted_away: HashMap<Units, (Units, f64)>,
     /// `heardTerminals`: the terminals whose CLI sent a hook.
     heard: std::collections::HashSet<Units>,
     /// What `matchSession` keeps beside the cards (`session_matcher.rs`).
@@ -118,7 +120,7 @@ fn may_await_approval(tool: &str, mode: Option<&Units>) -> bool {
 }
 
 /// The session's runs as a list (`session.subagents ?? []`).
-fn runs_of(o: &Object) -> Vec<Json> {
+pub(crate) fn runs_of(o: &Object) -> Vec<Json> {
     match field(o, "subagents") {
         Some(Json::Arr(a)) => a.clone(),
         _ => Vec::new(),
@@ -1459,6 +1461,11 @@ impl Store {
             put(o, "waitingDetail", Json::Null);
         }
         self.under_dialog.remove(id);
+    }
+
+    /// Every card.
+    pub fn list(&self) -> impl Iterator<Item = (&Units, &Object)> {
+        self.sessions.iter()
     }
 
     /// `getAllSessions()`: every session keyed by its id, in insertion order.

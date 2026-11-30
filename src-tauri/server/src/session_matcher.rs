@@ -56,8 +56,8 @@ pub struct PendingLink {
 #[derive(Default)]
 pub struct MatchState {
     pub pid_to_session: HashMap<i64, Units>,
-    /// `pendingResume`, in insertion order: terminal id, old session id.
-    pub pending_resume: Vec<(Units, Units)>,
+    /// `pendingResume`, in insertion order: terminal id, old session id, when.
+    pub pending_resume: Vec<(Units, Units, f64)>,
     /// `pendingLinks`, in insertion order of the folders.
     pub pending_links: Vec<(Units, Vec<PendingLink>)>,
     /// `getTerminalByPtyChild`.
@@ -441,8 +441,8 @@ impl Store {
     fn pending_resume_card(&mut self, hook: &Object, cwd: &[u16], by_path: bool) -> Option<Units> {
         let pending = &mut self.matching.pending_resume;
         if let Some(term) = text(hook, "agent_terminal_id") {
-            if let Some(at) = pending.iter().position(|(t, _)| t == term) {
-                let (_, old) = pending.remove(at);
+            if let Some(at) = pending.iter().position(|(t, _, _)| t == term) {
+                let (_, old, _) = pending.remove(at);
                 if self.sessions.contains_key(&old) {
                     return Some(old);
                 }
@@ -631,7 +631,7 @@ impl Store {
         if event == "SessionStart" {
             let terminal = self.sessions.get(&id).and_then(|o| text(o, "terminalId"));
             if let Some(term) = terminal {
-                self.matching.pending_resume.retain(|(t, _)| t != term);
+                self.matching.pending_resume.retain(|(t, _, _)| t != term);
                 let path = self.project_path(&id);
                 self.matching.consume(&path, None);
             }
@@ -811,7 +811,7 @@ fn is_subagent(hook: &Object) -> bool {
 }
 
 /// `toArchivedSession`, under the given id.
-fn archive(o: &Object, id: &Units) -> Json {
+pub(crate) fn archive(o: &Object, id: &Units) -> Json {
     let prompts = match field(o, "promptHistory") {
         Some(Json::Arr(p)) => p.as_slice(),
         _ => &[],

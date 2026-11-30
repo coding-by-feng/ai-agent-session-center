@@ -20,17 +20,17 @@ const MAX_BODY: usize = 51 * 1024 * 1024;
 const MAX_WRITE: usize = 50 * 1024 * 1024;
 
 /// The path's id (decoded) after `/api/sessions/` or `/api/terminals/`.
-fn path_id(req: &Request) -> Option<String> {
+pub fn path_id(req: &Request) -> Option<String> {
     let id = req.uri().path().split('/').nth(3)?;
     let id = percent_encoding::percent_decode_str(id)
         .decode_utf8()
         .ok()?;
     Some(id.into_owned())
 }
-fn mine(req: &Request) -> bool {
+pub fn mine(req: &Request) -> bool {
     *terminals::SWITCHED && crate::local::is_plain_local(req)
 }
-fn text(o: &Object, key: &str) -> Option<String> {
+pub fn text(o: &Object, key: &str) -> Option<String> {
     match o.get(&units(key)) {
         Some(Json::Str(t)) if !t.is_empty() => Some(String::from_utf16_lossy(t)),
         _ => None,
@@ -51,7 +51,7 @@ pub fn resolve(id: &str) -> Option<String> {
         |k| aliases.get(k).cloned(),
     )
 }
-fn card(id: &str) -> Option<Object> {
+pub fn card(id: &str) -> Option<Object> {
     STORE.lock().ok()?.get(&units(id)).cloned()
 }
 
@@ -82,6 +82,11 @@ pub async fn kill(State(node): State<Original>, req: Request) -> Response {
     let Some((id, asked, mem, terminal)) = live.filter(|_| confirmed) else {
         return original::proxy(State(node), Request::from_parts(parts, Body::from(bytes))).await;
     };
+    if let Some(busy) = crate::restart::refuse_while_restarting(&id) {
+        return busy;
+    }
+    // A restart that arrives while this waits must not re-link the card it is closing.
+    let _closing = crate::restart::hold_closing(&id);
     // Unpinned before anything dies, so no client respawns it.
     if matches!(mem.get(&units("pinned")), Some(Json::Bool(true)))
         && let Ok(mut store) = STORE.lock()
@@ -155,6 +160,9 @@ pub async fn delete(State(node): State<Original>, req: Request) -> Response {
     let Some((id, asked)) = found.and_then(|asked| Some((resolve(&asked)?, asked))) else {
         return crate::edits::session_edit(State(node), req).await;
     };
+    if let Some(busy) = crate::restart::refuse_while_restarting(&id) {
+        return busy;
+    }
     if let Some(mem) = card(&id) {
         for key in ["terminalId", "opsTerminalId"] {
             if let Some(t) = text(&mem, key) {

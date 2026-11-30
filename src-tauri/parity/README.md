@@ -152,7 +152,17 @@ Mute and Alert read the rooms in Rust and the level table from Node. Sharing doe
 (Node numbers it), and `GET /api/rooms` maps only ids the store holds. A refused body still goes to Node, except `hook-level`.
 
 Relaunch lines (`server/src/relaunch.rs`, `relaunch-compare.sh [cases] [seed]`): resume, reconnect and the restore's
-renamed line against Node's own functions on random cards, with conversations on and off disk. Not wired to a route yet.
+renamed line against Node's own functions on random cards, with conversations on and off disk.
+
+Restart, resume and reconnect (`session_restart.rs` in the server crate, `restart.rs` in the app) of a local `claude` card
+are Rust's. Another CLI, a central's card, a fork, a split pair and a HISTORY row stay Node's, which has no such card and
+refuses. Known differences: Node's kill of a relaunched card starts the `|| claude` fallback and re-keys the killed card
+(seen live), Rust's does not; a resume asked for by an old id opens a terminal in Node before it answers 500, Rust only
+answers; the terminal limit is not checked; reconnects that overlap wait for each other instead of sharing one promise.
+The stub `pgrep -P` lists only fake agents, so a close finds the agent in its terminal.
+
+A Rust terminal answers only a plainly local socket, and takes typing and resizes only from one that subscribed
+(`ws-terminal-check.mjs`, on a switched front door). The control baton and the phone's foreground rule are not ported.
 
 Closing a terminal signals its children and hangs its shell up together; waiting for the children first let the shell of
 `claude --resume x || claude` start the fallback (tested with job control). The SIGSTOP held meanwhile closes what is left

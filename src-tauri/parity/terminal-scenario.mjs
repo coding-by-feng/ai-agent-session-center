@@ -41,7 +41,7 @@ const start = async (body) => {
 // clock more than once in one handler, so one event's stamps can differ by a millisecond.
 const label = (text) => { const m = new Map(); const times = []; return text.replace(/\b(?:term-\d+-[a-z0-9]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|1[0-9]{12}|\/dev\/ttys\d+|\d{3,6}(?=,"))\b/g, (t) => { if (/^1[0-9]{12}$/.test(t)) { const near = times.find(([v]) => Math.abs(v - Number(t)) <= 5); if (near) return near[1]; } if (!m.has(t)) { m.set(t, `<${m.size + 1}>`); if (/^1[0-9]{12}$/.test(t)) times.push([Number(t), m.get(t)]); } return m.get(t); })
   // An id cut to 8 characters takes its own id's label.
-  .replace(/Resumed from ([0-9a-f]{8}|term-\d+)/g, (all, head) => `Resumed from ${[...m].find(([k]) => k.startsWith(head))?.[1] ?? all}`); };
+  .replace(/Resumed from ([0-9a-f]{8}|term-\d+)/g, (all, head) => `Resumed from ${[...m].find(([k]) => k.startsWith(head))?.[1] ?? '<old>'}`); };
 const a = await start({ sessionTitle: 'Alpha', effortLevel: 'ultracode', remoteControlName: 'alpha-rc' });
 await until('Alpha linked', async () => Object.values(await sessions()).some((s) => s.terminalId === a && s.status !== 'connecting'));
 // ultracode and remote control are typed once Claude Code shows (2.5 s, then 800 ms apart): wait for both.
@@ -64,9 +64,11 @@ await sleep(500);
 const alphaId = Object.values(await sessions()).find((s) => s.title === 'Alpha')?.sessionId;
 if (process.env.RESUME !== '0' && alphaId) {
   const r = await start({ sessionTitle: 'Alpha', resumeSessionId: alphaId, originalSessionId: alphaId, model: 'sonnet', effortLevel: 'ultracode', remoteControlName: 'r-rc', permissionMode: 'full_auto' });
-  await until('resumed card linked', async () => Object.values(await sessions()).some((s) => s.terminalId === r && s.status !== 'connecting'), 8000).catch((e) => console.log(String(e)));
+  // The ended card itself comes back (the new terminal's placeholder stays), so its own state is what to wait for.
+  const back = async (text) => { const s = (await sessions())[alphaId]; return s?.status === 'waiting' && s.promptHistory.some((p) => p.text === text); };
+  await until('resumed card linked', () => back('/effort ultracode'), 8000).catch((e) => console.log(String(e)));
   type(r, 'after resume');
-  await until('resumed answered', async () => Object.values(await sessions()).some((s) => s.terminalId === r && s.status === 'waiting'), 8000).catch((e) => console.log(String(e)));
+  await until('resumed answered', () => back('after resume'), 8000).catch((e) => console.log(String(e)));
 }
 // A workspace restore's raw line (command '' + startupCommand): typed as saved, named, never given the
 // request's model or effort; then one without a title, which takes an auto name it never types (the next
@@ -241,6 +243,8 @@ if (process.env.CLOSE !== '0' && process.env.BATCH !== '0') {
   await sleep(300);
   said.push(`removed ${JSON.stringify(removed)}`);
   said.push(await call('DELETE', `/api/terminals/${r3.terminalId}`), await call('GET', `/api/terminals/${r3.terminalId}/output`), await call('POST', `/api/terminals/${r3.terminalId}/write`, { data: 'x' }));
+  // Its agent is gone with its terminal: Node's process monitor (not ported) would end the card, so it goes now.
+  await call('DELETE', `/api/sessions/${r3.sessionId}`);
   await sleep(300);
   said.push(await call('POST', `/api/terminals/${r4.terminalId}/write`, {}), await call('POST', `/api/terminals/${r4.terminalId}/write`, { data: '\x1b[Iwritten\x1b[?1;2c\r' }));
   await until('write answered', async () => (await byTitle('R4')).currentPrompt === 'written' && (await byTitle('R4')).status === 'waiting', 8000).catch((e) => console.log(String(e)));
@@ -249,6 +253,102 @@ if (process.env.CLOSE !== '0' && process.env.BATCH !== '0') {
   said.push(JSON.stringify(shown.slice(0, 120)), `agents r2 ${alive(r2.cachedPid)} r3 ${alive(r3.cachedPid)}`);
   console.log(label(`closing:\n  ${said.join('\n  ')}`));
   await sleep(300);
+}
+// Relaunching cards: restart, reconnect and resume, on cards of its own.
+if (process.env.RELAUNCH !== '0' && process.env.BATCH !== '0') {
+  const call = (path, body, client) => fetch(`${BASE}/api/sessions/${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(client ? { 'x-aasc-client-id': client } : {}) }, body: JSON.stringify(body ?? {}) }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
+  const told = [];
+  process.on('exit', () => told.length && console.log(`unfinished:\n  ${told.join('\n  ')}`));
+  const say = (what, r) => { told.push(`${what}: ${r.status} ${JSON.stringify(r.body)}`); return r; };
+  const card = async (t) => Object.values(await sessions()).find((s) => s.title === t);
+  const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  const watch = async (t, id) => { ws.send(JSON.stringify({ type: 'terminal_subscribe', terminalId: id })); starts.push(id); await until(`${t} relaunched`, async () => { const c = await card(t); return c.terminalId === id && c.status !== 'connecting'; }, 12000).catch((e) => told.push(String(e))); await sleep(400); };
+  const fresh = async (t, more = {}) => { const id = await start({ sessionTitle: t, forceNew: true, ...more }); await until(`${t} linked`, async () => (await card(t))?.status === 'idle', 8000).catch((e) => told.push(String(e))); await sleep(400); return { ...(await card(t)), terminalId: id }; };
+  const exits = async (t) => { type((await card(t)).terminalId, '/exit'); await until(`${t} ended`, async () => (await card(t)).status === 'ended', 8000).catch((e) => told.push(String(e))); await sleep(500); };
+  const yes = { confirm: true };
+  const look = async (t) => { const c = await card(t); told.push(`${t} ${c.status} ended ${!!c.endedAt} prompts ${c.promptHistory.length} previous ${(c.previousSessions ?? []).length} pending ${c.pendingTool} events ${JSON.stringify(c.events.slice(-4).map((e) => [e.type, e.detail]))}`); return c; };
+  const ask = async (t, text) => { type((await card(t)).terminalId, text); await until(`${t} ${text}`, async () => { const c = await card(t); return c.currentPrompt === text && c.status === 'waiting'; }, 8000).catch((e) => told.push(String(e))); await sleep(350); };
+  // Restart, asked for by the old terminal id, of a card marked Automation.
+  const r6 = await fresh('Rest'); await ask('Rest', 'before restart');
+  say('no confirm', await call(`${r6.sessionId}/restart-terminal`, {}));
+  say('bad id', await call('a.b/restart-terminal', yes)); say('unknown', await call('nobody/restart-terminal', yes));
+  await fetch(`${BASE}/api/sessions/${r6.sessionId}/hook-level`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{"hookLevel":"lite"}' });
+  heard.length = 0;
+  const pid = (await card('Rest')).cachedPid, old6 = r6.terminalId;
+  const went = say('restart', await call(`${old6}/restart-terminal`, yes));
+  told.push(`old agent alive ${alive(pid)} heard ${heard.filter((i) => i === r6.sessionId).length >= 2}`);
+  await watch('Rest', went.body.terminalId); await look('Rest');
+  told.push(`level ${(out.get(went.body.terminalId) ?? '').match(/PARITY-STUB-LEVEL (\S+)/)?.[1]}`);
+  // A late hook of the stopped agent changes nothing; another session's, from the same old terminal, is not dropped by it.
+  const hook = (session_id, agent_terminal_id, more = { hook_event_name: 'SessionEnd', reason: 'other' }) => fetch(`${BASE}/api/hooks`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session_id, agent_terminal_id, ...more, cwd: WORK_DIR, tty_path: '/dev/ttys900' }) });
+  await hook(r6.sessionId, old6); await sleep(400); await look('Rest');
+  await hook(old6, old6); await sleep(400); await look('Rest');
+  // Under the card's old id too, whatever the event: no second card, no prompt.
+  await hook(old6, old6, { hook_event_name: 'SessionStart', source: 'startup' }); await hook(old6, old6, { hook_event_name: 'UserPromptSubmit', prompt: 'late' }); await sleep(400);
+  told.push(`late: cards ${Object.values(await sessions()).filter((c) => c.title === 'Rest' || c.currentPrompt === 'late' || c.sessionId === old6).length}`); await look('Rest');
+  await ask('Rest', 'after restart'); await look('Rest');
+  // Two restarts at once, with a kill, a delete, a resume and a reconnect while the slow agent dies.
+  const slow = await fresh('Slow', { command: '', startupCommand: 'claude --parity-slowdeath' });
+  const first = call(`${slow.sessionId}/restart-terminal`, yes);
+  await sleep(350);
+  told.push(`while restarting: ${(await card('Slow')).status}, old agent alive ${alive(slow.cachedPid)}`);
+  for (const [what, r] of [['restart', await call(`${slow.sessionId}/restart-terminal`, yes)], ['kill', await call(`${slow.terminalId}/kill`, yes)], ['delete', await fetch(`${BASE}/api/sessions/${slow.sessionId}`, { method: 'DELETE' }).then(async (d) => ({ status: d.status, body: await d.json() }))], ['resume', await call(`${slow.terminalId}/resume`)], ['reconnect', await call(`${slow.sessionId}/reconnect-terminal`)]]) say(`while restarting, ${what}`, r);
+  const done = say('first restart', await first);
+  told.push(`old agent alive ${alive(slow.cachedPid)} launches ${starts.length}`);
+  if (done.body?.terminalId) await watch('Slow', done.body.terminalId);
+  await look('Slow');
+  // A kill under way refuses a restart. Not of a relaunched card: Node's kill stops the agent before its terminal, so the
+  // shell of `claude --resume x || claude` starts the fallback and the killed card takes its session; Rust's does not.
+  const dying = await fresh('Dying', { command: '', startupCommand: 'claude --parity-slowdeath' });
+  const kill = call(`${dying.sessionId}/kill`, yes);
+  await sleep(350);
+  say('restart while being killed', await call(`${dying.sessionId}/restart-terminal`, yes));
+  const killed = await kill; told.push(`kill ${killed.status} agent alive ${alive(dying.cachedPid)}`); await sleep(400);
+  // Its agent exits and its terminal closes: two reconnects at once open one new terminal.
+  const r3 = await fresh('Recon', { model: 'sonnet' });
+  await ask('Recon', 'before it closed'); await exits('Recon');
+  await fetch(`${BASE}/api/terminals/${r3.terminalId}`, { method: 'DELETE' }); await sleep(400);
+  say('restart without a terminal', await call(`${r3.sessionId}/restart-terminal`, yes));
+  const [back, joined] = await Promise.all([call(`${r3.terminalId}/reconnect-terminal`), call(`${r3.sessionId}/reconnect-terminal`)]);
+  say('reconnect', back); say('reconnect at once', joined);
+  await watch('Recon', back.body.terminalId); await look('Recon');
+  say('resume of a running card', await call(`${(await card('Recon')).sessionId}/resume`));
+  await ask('Recon', 'after reconnect');
+  // Exits with its shell still open, so the resume is typed there; a central is refused.
+  const r4 = await fresh('Res', { permissionMode: 'plan', effortLevel: 'ultracode' });
+  const raised = async (n) => { await until(`Res raised ${n}`, async () => (await card('Res')).promptHistory.filter((p) => p.text === '/effort ultracode').length >= n && (await card('Res')).status === 'waiting', 8000).catch((e) => told.push(String(e))); await sleep(400); };
+  await raised(1);
+  await ask('Res', 'before exit'); await exits('Res');
+  say('resume by a central', await call(`${r4.sessionId}/resume`, {}, 'mcp:x'));
+  say('resume by the old id', await call(`${r4.terminalId}/resume`)); await look('Res');
+  ws.send(JSON.stringify({ type: 'terminal_input', terminalId: r4.terminalId, data: 'left over' })); await sleep(300);
+  const before = (out.get(r4.terminalId) ?? '').length;
+  say('resume in place', await call(`${r4.sessionId}/resume`));
+  await watch('Res', r4.terminalId); starts.pop();
+  told.push(`typed in place ${JSON.stringify((out.get(r4.terminalId) ?? '').slice(before).match(/PARITY-STUB-ARGS ([^\r\n]*)/)?.[1] ?? null)}`);
+  await raised(2); await look('Res'); await ask('Res', 'after resume');
+  // Exits again and its terminal closes: a new terminal, the line tapped. The old id finds no card.
+  await exits('Res');
+  await fetch(`${BASE}/api/terminals/${r4.terminalId}`, { method: 'DELETE' }); await sleep(400);
+  say('resume by the old id, no terminal', await call(`${r4.terminalId}/resume`));
+  const newer = say('resume in a new terminal', await call(`${r4.sessionId}/resume`));
+  await watch('Res', newer.body.terminalId); await raised(3); await look('Res');
+  // An ended card whose shell is still open restarts too.
+  await fresh('Over'); await exits('Over');
+  const over = say('restart of an ended card', await call(`${(await card('Over')).sessionId}/restart-terminal`, yes));
+  await watch('Over', over.body.terminalId); await look('Over');
+  // Remote Control and ultracode come back after a restart, typed once Claude Code shows.
+  const { terminalId: z } = await fresh('Zeta', { effortLevel: 'ultracode', remoteControlName: 'zeta-rc' });
+  await until('Zeta typed', async () => (await prompts(z)).includes('/remote-control zeta-rc'), 10000).catch((e) => told.push(String(e)));
+  await sleep(600);
+  const zs = await card('Zeta');
+  const zr = say('restart Zeta', await call(`${zs.sessionId}/restart-terminal`, yes));
+  await watch('Zeta', zr.body.terminalId);
+  await until('Zeta typed again', async () => (await prompts(zr.body.terminalId)).length >= 4, 10000).catch((e) => told.push(String(e)));
+  await sleep(600);
+  told.push(`Zeta typed ${JSON.stringify(await prompts(zr.body.terminalId))}`);
+  console.log(label(`relaunch:\n  ${told.join('\n  ')}`));
+  told.length = 0;
 }
 // The attach card reports nothing: its 30 s connecting timeout must have run on both sides, not be racing the end.
 const waitsOn = () => sessions().then((l) => Object.values(l).filter((s) => s.status === 'connecting').map((s) => s.title));

@@ -215,6 +215,15 @@ pub static DB: LazyLock<Option<Mutex<Db>>> = LazyLock::new(|| {
     Db::open(std::path::Path::new(&path)).ok().map(Mutex::new)
 });
 
+/// `resolveSessionId(id) ?? id`, with the store already locked.
+fn resolved(store: &Store, id: &[u16]) -> Vec<u16> {
+    let aliases = ALIASES.lock().map(|a| a.clone()).unwrap_or_default();
+    let asked = String::from_utf16_lossy(id);
+    let known = |k: &str| store.get(&units(k)).is_some();
+    liteplus_server::session_alias::follow(&asked, known, |k| aliases.get(k).cloned())
+        .map_or_else(|| id.to_vec(), |id| units(&id))
+}
+
 /// One accepted hook: the store, then the SQLite writes it asks for (as `handleEvent` does).
 pub fn apply_hook(
     hook: &liteplus_jsjson::Object,
@@ -222,6 +231,16 @@ pub fn apply_hook(
     let Ok(mut store) = STORE.lock() else {
         return None;
     };
+    // A restart closed this event's terminal: what its dying agent still reports is dropped.
+    if let (Some(Json::Str(t)), Some(Json::Str(asked))) = (
+        hook.get(&units("agent_terminal_id")),
+        hook.get(&units("session_id")),
+    ) {
+        let id = resolved(&store, asked);
+        if store.restarted_away(t, &id, now_ms()) {
+            return None;
+        }
+    }
     let persist = store.handle(hook, now_ms());
     let id = String::from_utf16_lossy(&persist.session_id);
     if let Some(old) = &persist.replaces {
@@ -387,6 +406,18 @@ pub fn router() -> Router<Original> {
     // A proxied hook answer already carries the original's headers.
     headed
         .route("/api/hooks", axum::routing::post(hooks))
+        .route(
+            "/api/sessions/{id}/resume",
+            axum::routing::post(crate::restart::resume).fallback(original::proxy),
+        )
+        .route(
+            "/api/sessions/{id}/reconnect-terminal",
+            axum::routing::post(crate::restart::reconnect).fallback(original::proxy),
+        )
+        .route(
+            "/api/sessions/{id}/restart-terminal",
+            axum::routing::post(crate::restart::restart).fallback(original::proxy),
+        )
         .route(
             "/api/sessions/{id}/kill",
             axum::routing::post(crate::closing::kill).fallback(original::proxy),

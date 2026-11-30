@@ -123,7 +123,9 @@ async fn pump(browser: WebSocket, node: Original, target: String, headers: Heade
     }
     let up = async {
         while let Some(Ok(m)) = b_rx.next().await {
-            if let Browser::Text(t) = &m
+            // Only a plainly local socket reaches a Rust terminal: Node's gate has not answered for any other.
+            if local
+                && let Browser::Text(t) = &m
                 && crate::terminals::browser_frame(t.as_str(), &own_tx)
             {
                 continue;

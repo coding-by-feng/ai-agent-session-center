@@ -46,6 +46,7 @@ pub fn launch_env(
     parent: impl IntoIterator<Item = (String, String)>,
     terminal_id: &str,
     mcp_token: Option<&str>,
+    lite: bool,
 ) -> Vec<(String, String)> {
     let mut env: Vec<(String, String)> = parent
         .into_iter()
@@ -53,6 +54,9 @@ pub fn launch_env(
         .filter(|(k, _)| k != "AGENT_MANAGER_TERMINAL_ID" && k != HOOK_LEVEL_ENV)
         .collect();
     env.push(("AGENT_MANAGER_TERMINAL_ID".into(), terminal_id.into()));
+    if lite {
+        env.push((HOOK_LEVEL_ENV.into(), "lite".into()));
+    }
     for (k, v) in TUI_DEFAULTS {
         if !env.iter().any(|(key, _)| key == k) {
             env.push((k.into(), v.into()));
@@ -381,6 +385,7 @@ mod tests {
                 ],
                 "term-test",
                 None,
+                false,
             ),
             cols: 100,
             rows: 30,
@@ -474,6 +479,7 @@ mod tests {
             ],
             "term-1",
             Some("new"),
+            false,
         );
         let get = |k: &str| {
             env.iter()
@@ -489,6 +495,8 @@ mod tests {
         assert_eq!(get("AASC_MCP_TOKEN"), Some("new"));
         assert_eq!(get("AASC_HOOK_LEVEL"), None);
         assert_eq!(env.iter().filter(|(k, _)| k == "AASC_MCP_TOKEN").count(), 1);
+        let marked = launch_env([], "t", None, true);
+        assert!(marked.contains(&("AASC_HOOK_LEVEL".to_string(), "lite".to_string())));
     }
 
     #[test]

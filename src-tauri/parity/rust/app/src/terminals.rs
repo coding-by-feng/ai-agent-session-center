@@ -84,6 +84,9 @@ const MAX_BODY: usize = 1024 * 1024;
 struct Term {
     pty: Pty,
     subs: Mutex<Vec<UnboundedSender<String>>>,
+    /// Kept for a restart (`getTerminalRelaunchSettings`, `isTmuxBackedTerminal`).
+    tmux: bool,
+    remote_control: Option<String>,
 }
 
 static TERMS: LazyLock<Mutex<HashMap<String, Arc<Term>>>> = LazyLock::new(Default::default);
@@ -296,6 +299,12 @@ fn launch_line(
             f.effort,
         ),
     };
+    tapped(line, home)
+}
+
+/// `withStatusLineTap`.
+fn tapped(line: String, home: &str) -> String {
+    use liteplus_server::launch_line as ll;
     let disabled = std::env::var("AASC_DISABLE_STATUSLINE_TAP").is_ok_and(|v| v == "1");
     if ll::status_line_tap_on(std::path::Path::new(home), disabled) {
         ll::apply_status_line_tap(&line)
@@ -321,6 +330,12 @@ fn random_tail() -> String {
 struct AfterStart {
     commands: Vec<String>,
     give_up: Option<std::time::Duration>,
+    /// The wait starts once the gate opens, not at the request.
+    from_gate: bool,
+    /// Launch settings the terminal keeps, and the Automation mark for its environment.
+    tmux: bool,
+    remote_control: Option<String>,
+    lite: bool,
 }
 
 fn spawn(
@@ -335,7 +350,7 @@ fn spawn(
         program: shell,
         args: vec!["-l".into()],
         cwd: cwd.into(),
-        env: launch_env(std::env::vars(), id, None),
+        env: launch_env(std::env::vars(), id, None, after_start.lite),
         cols: 120,
         rows: 40,
         ring_bytes: RING_BYTES,
@@ -402,6 +417,8 @@ fn spawn(
     let t = Arc::new(Term {
         pty,
         subs: Mutex::new(Vec::new()),
+        tmux: after_start.tmux,
+        remote_control: after_start.remote_control.clone(),
     });
     if let Ok(mut terms) = TERMS.lock() {
         terms.insert(id.to_string(), Arc::clone(&t));
@@ -414,7 +431,7 @@ fn spawn(
     let typed_id = id.to_string();
     let line = format!("{command}\r");
     // `maybeInjectUltracode` starts its 30 s at the request, before any wait for a restore slot.
-    let give_up_at = after_start
+    let mut give_up_at = after_start
         .give_up
         .map(|limit| tokio::time::Instant::now() + limit);
     tokio::spawn(async move {
@@ -440,6 +457,11 @@ fn spawn(
             && gate.await.is_err()
         {
             return;
+        }
+        if after_start.from_gate {
+            give_up_at = after_start
+                .give_up
+                .map(|limit| tokio::time::Instant::now() + limit);
         }
         let _ = typed.pty.write(line.as_bytes());
         if after_start.commands.is_empty() {
@@ -480,6 +502,103 @@ fn spawn(
         }
     });
     Ok(t)
+}
+
+/// A relaunch's terminal, open with nothing typed yet. Dropped without `type_it`, it never types.
+pub struct Opened {
+    pub id: String,
+    gate: tokio::sync::oneshot::Sender<()>,
+}
+
+impl Opened {
+    /// Types the line once the shell is ready (`writeWhenReady`); the terminal's id.
+    pub fn type_it(self) -> String {
+        let _ = self.gate.send(());
+        self.id
+    }
+}
+
+/// `createTerminal` with `command: ''`, for a relaunch that types `line` later, then `commands` once
+/// Claude Code shows.
+pub fn open(
+    dir: &str,
+    line: &str,
+    commands: Vec<String>,
+    give_up: std::time::Duration,
+    lite: bool,
+) -> Option<Opened> {
+    let home = home();
+    let work_dir = match dir.strip_prefix('~') {
+        Some(rest) => format!("{home}{rest}"),
+        None => dir.to_string(),
+    };
+    let id = format!("term-{}-{}", now_ms() as u64, random_tail());
+    let _ = RUNTIME.set(tokio::runtime::Handle::current());
+    // Every terminal takes an auto name, though a relaunch never types it.
+    let _ = auto_session_name(&work_dir, &home);
+    let cwd = match std::path::Path::new(&work_dir).exists() {
+        true => work_dir.as_str(),
+        false => home.as_str(),
+    };
+    let after = AfterStart {
+        commands,
+        give_up: Some(give_up),
+        from_gate: true,
+        tmux: false,
+        remote_control: None,
+        lite,
+    };
+    let (gate, opens) = tokio::sync::oneshot::channel();
+    match spawn(&id, cwd, &tapped(line.into(), &home), after, Some(opens)) {
+        Ok(_) => Some(Opened { id, gate }),
+        Err(e) => {
+            eprintln!("[front door] terminal {id} failed: {e}");
+            None
+        }
+    }
+}
+
+/// What a restart takes over from a terminal: in tmux, and its Remote Control name.
+pub fn launch_settings(id: &str) -> (bool, Option<String>) {
+    term(id).map_or((false, None), |t| (t.tmux, t.remote_control.clone()))
+}
+
+/// `injectClaudeCommandsWhenReady` on a terminal already running: the output from now on.
+pub fn inject_when_ready(id: &str, command: &str, give_up: std::time::Duration) {
+    let Some(t) = term(id) else { return };
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    if let Ok(mut subs) = t.subs.lock() {
+        subs.push(tx);
+    }
+    let (id, command) = (id.to_string(), command.to_string());
+    tokio::spawn(async move {
+        let banner = async {
+            let mut buffer: Vec<u8> = Vec::new();
+            while let Some(frame) = rx.recv().await {
+                let Some(Json::Obj(m)) = parse(&units(&frame)) else {
+                    continue;
+                };
+                let data = str_field(&m, "data").unwrap_or_default();
+                buffer.extend(liteplus_server::pty::node_base64(&data));
+                if buffer.len() > 16384 {
+                    buffer.drain(..buffer.len() - 16384);
+                }
+                let text = String::from_utf8_lossy(&buffer);
+                if liteplus_server::launch_line::strip_ansi_esc(&text).contains("Claude Code") {
+                    return true;
+                }
+            }
+            false
+        };
+        if tokio::time::timeout(give_up, banner).await != Ok(true) {
+            return;
+        }
+        drop(rx);
+        tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
+        if let Some(t) = term(&id) {
+            let _ = t.pty.write(format!("{command}\r").as_bytes());
+        }
+    });
 }
 
 /// `POST /api/terminals` for a plain local `claude` launch in switched mode.
@@ -681,6 +800,11 @@ pub async fn create(State(node): State<Original>, req: Request) -> Response {
             )
         },
         give_up: resume.is_some().then(|| std::time::Duration::from_secs(30)),
+        from_gate: false,
+        tmux: body.get(&units("tmuxSession")).is_some()
+            || matches!(body.get(&units("useTmux")), Some(Json::Bool(true))),
+        remote_control: remote_control.clone(),
+        lite: false,
     };
     let _ = RUNTIME.set(tokio::runtime::Handle::current());
     // `restoreBatch` paces only the lines a restore types (a resume or a startup command).
@@ -784,6 +908,10 @@ pub fn browser_frame(text: &str, to_browser: &UnboundedSender<String>) -> bool {
         return false;
     };
     let Some(t) = term(&id) else { return false };
+    let subscribed = t
+        .subs
+        .lock()
+        .is_ok_and(|subs| subs.iter().any(|s| s.same_channel(to_browser)));
     match kind.as_str() {
         "terminal_subscribe" => {
             let _ = to_browser.send(format!(
@@ -793,7 +921,9 @@ pub fn browser_frame(text: &str, to_browser: &UnboundedSender<String>) -> bool {
             if !replay.is_empty() {
                 let _ = to_browser.send(output_frame(&id, &replay));
             }
-            if let Ok(mut subs) = t.subs.lock() {
+            if let Ok(mut subs) = t.subs.lock()
+                && !subscribed
+            {
                 subs.push(to_browser.clone());
             }
             // A restored card still waiting for its launch slot starts now that someone is looking at it.
@@ -802,18 +932,28 @@ pub fn browser_frame(text: &str, to_browser: &UnboundedSender<String>) -> bool {
             }
             true
         }
+        "terminal_disconnect" => {
+            if let Ok(mut subs) = t.subs.lock() {
+                subs.retain(|s| !s.same_channel(to_browser));
+            }
+            true
+        }
+        // Only for a socket subscribed to the terminal.
         "terminal_input" => {
-            if let Some(data) = str_field(&m, "data").filter(|d| d.len() <= 262_144) {
+            let data = str_field(&m, "data").filter(|d| d.encode_utf16().count() <= 262_144);
+            if let Some(data) = data.filter(|_| subscribed) {
                 write_input(&id, &data);
             }
             true
         }
         "terminal_resize" => {
-            let n = |k: &str| match m.get(&units(k)) {
-                Some(Json::Num(v)) if *v >= 1.0 && *v <= 1000.0 => Some(*v as u16),
+            let n = |k: &str, max: f64| match m.get(&units(k)) {
+                Some(Json::Num(v)) if *v >= 1.0 && *v <= max && v.fract() == 0.0 && subscribed => {
+                    Some(*v as u16)
+                }
                 _ => None,
             };
-            if let (Some(c), Some(r)) = (n("cols"), n("rows")) {
+            if let (Some(c), Some(r)) = (n("cols", 500.0), n("rows", 200.0)) {
                 let _ = t.pty.resize(c, r);
             }
             true
@@ -828,7 +968,11 @@ pub fn close_all() {
         .lock()
         .map(|t| t.values().cloned().collect())
         .unwrap_or_default();
-    for t in all {
-        t.pty.close();
+    let closing: Vec<_> = all
+        .into_iter()
+        .map(|t| std::thread::spawn(move || t.pty.close()))
+        .collect();
+    for c in closing {
+        let _ = c.join();
     }
 }
