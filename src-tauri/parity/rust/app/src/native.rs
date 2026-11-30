@@ -302,6 +302,26 @@ pub fn router() -> Router<Original> {
             get(crate::queues::list).fallback(original::proxy),
         )
         .route(
+            "/api/snippets",
+            get(crate::snippets::read)
+                .post(crate::snippets::write)
+                .fallback(original::proxy),
+        )
+        .route(
+            "/api/snippets/{id}",
+            axum::routing::patch(crate::snippets::write)
+                .delete(crate::snippets::write)
+                .fallback(original::proxy),
+        )
+        .route(
+            "/api/snippets/{id}/use",
+            axum::routing::post(crate::snippets::write).fallback(original::proxy),
+        )
+        .route(
+            "/api/snippets/import",
+            axum::routing::post(crate::snippets::write).fallback(original::proxy),
+        )
+        .route(
             "/api/rooms",
             get(crate::rooms::get_rooms)
                 .put(crate::rooms::put_rooms)

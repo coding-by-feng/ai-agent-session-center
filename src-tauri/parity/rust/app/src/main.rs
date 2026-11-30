@@ -9,6 +9,7 @@ mod original;
 mod queue;
 mod queues;
 mod rooms;
+mod snippets;
 mod units;
 mod ws;
 

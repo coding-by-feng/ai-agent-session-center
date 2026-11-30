@@ -96,5 +96,11 @@ base, refused bodies), appends, resumes, and writes straight to Node standing in
 An accepted save's answer is held until the copy has it (read-your-writes); not reached on
 loopback, where Node's broadcast lands before its answer.
 
+Saved prompts (`snippets.rs`): `GET /api/snippets` is answered by Rust for a plainly local
+request from a copy of Node's list, seeded from `GET /api/snippets` on the queue mirror's socket
+and replaced by each newer `snippets_update`. Every change is still Node's; its answer is held
+until the copy has the revision it names. `snippet-compare.mjs` runs saves, renames, uses,
+deletes and imports (through the front door and straight to Node) up to the 500 cap.
+
 Known gap until P5: axum matches paths exactly, Express case-insensitively and with a trailing
 slash, so `/api/Agenda/` still reaches Node, which has its own copy of the data.

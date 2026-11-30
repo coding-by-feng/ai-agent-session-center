@@ -3,7 +3,7 @@
 //! every queue (the PUT and append routes, MCP centrals) and broadcasts each write as
 //! `queue_update`; one internal socket to Node (anonymous: no client id, so presence never counts
 //! it) seeds the copy from `GET /api/queues` and applies each update. Until it is connected and
-//! seeded, or once it drops, the reads go to Node.
+//! seeded, or once it drops, the reads go to Node. Saved prompts ride the same socket (`snippets.rs`).
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -36,6 +36,9 @@ fn on_message(text: &str) -> bool {
     let Some(Json::Obj(msg)) = parse(&units(text)) else {
         return true;
     };
+    if msg.get(&units("type")) == Some(&Json::Str(units("snippets_update"))) {
+        return crate::snippets::apply(&msg);
+    }
     if msg.get(&units("type")) != Some(&Json::Str(units("queue_update"))) {
         return true;
     }
@@ -56,6 +59,13 @@ async fn follow(node: &Original) {
     if !seed(&list) {
         return;
     }
+    // Saved prompts ride the same socket (snippets.rs).
+    let Some(snippets) = node.get_text("/api/snippets").await else {
+        return;
+    };
+    if !crate::snippets::seed(&snippets) {
+        return;
+    }
     LIVE.store(true, Ordering::SeqCst);
     while let Some(Ok(frame)) = socket.next().await {
         match frame {
@@ -65,6 +75,12 @@ async fn follow(node: &Original) {
         }
     }
     LIVE.store(false, Ordering::SeqCst);
+    crate::snippets::forget();
+}
+
+/// Whether the copies (queues, saved prompts) are in step with Node.
+pub fn live() -> bool {
+    LIVE.load(Ordering::SeqCst)
 }
 
 /// Keeps the copy in step for the life of the front door (reconnecting every second after a drop).
