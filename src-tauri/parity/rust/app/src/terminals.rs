@@ -92,6 +92,57 @@ fn term(id: &str) -> Option<Arc<Term>> {
     TERMS.lock().ok()?.get(id).cloned()
 }
 
+pub fn exists(id: &str) -> bool {
+    term(id).is_some()
+}
+
+/// The replay ring's bytes.
+pub fn snapshot(id: &str) -> Option<Vec<u8>> {
+    Some(term(id)?.pty.snapshot())
+}
+
+/// `writeToTerminal`: what the user typed, without xterm's own replies.
+pub fn write_input(id: &str, data: &str) {
+    let data = liteplus_server::pty::clean_input(data);
+    if let Some(t) = term(id).filter(|_| !data.is_empty()) {
+        let _ = t.pty.write(data.as_bytes());
+    }
+}
+
+/// `prefillTerminalOutput`.
+pub fn prefill(id: &str, base64: &str) {
+    let saved = liteplus_server::pty::node_base64(base64);
+    if let Some(t) = term(id) {
+        t.pty.prefill(&saved);
+    }
+}
+
+/// Is this process one of the terminal's own (its PTY session)?
+pub fn owns_process(id: &str, pid: u32) -> bool {
+    term(id).is_some_and(|t| t.pty.owns(pid))
+}
+
+/// `closeTerminal`: the terminal leaves the list (its clients hear nothing, and its card keeps its id,
+/// as in Node, where the exit callback is disposed before the PTY dies), and the PTY and what runs in it are ended in the background.
+pub fn close(id: &str) {
+    let gone = TERMS.lock().ok().and_then(|mut t| t.remove(id));
+    let Some(t) = gone else { return };
+    if let Ok(mut store) = STORE.lock() {
+        store.matching.drop_terminal(&units(id));
+    }
+    release_restore_launch(id);
+    std::thread::spawn(move || t.pty.close());
+}
+
+/// The terminal-exit callback, for a PTY that ended by itself (Node announces nothing here either).
+fn let_go(id: &str) {
+    release_restore_launch(id);
+    if let Ok(mut store) = STORE.lock() {
+        store.matching.drop_terminal(&units(id));
+        store.terminal_exited(id);
+    }
+}
+
 /// `getTerminals()` names it.
 pub fn is_live(id: &[u16]) -> bool {
     term(&String::from_utf16_lossy(id)).is_some()
@@ -330,15 +381,11 @@ fn spawn(
                     }
                 }
             }
-            if let Ok(mut terms) = TERMS.lock() {
-                terms.remove(&exit_id);
+            let gone = TERMS.lock().ok().and_then(|mut t| t.remove(&exit_id));
+            if gone.is_none() {
+                return; // closed on purpose: `close` did the rest, and the card is not told
             }
-            release_restore_launch(&exit_id);
-            // The terminal-exit callback (Node announces nothing here either).
-            if let Ok(mut store) = STORE.lock() {
-                store.matching.drop_terminal(&units(&exit_id));
-                store.terminal_exited(&exit_id);
-            }
+            let_go(&exit_id);
         },
     )?;
     let t = Arc::new(Term {
@@ -347,6 +394,10 @@ fn spawn(
     });
     if let Ok(mut terms) = TERMS.lock() {
         terms.insert(id.to_string(), Arc::clone(&t));
+    }
+    // A shell that ended before it was listed found nothing to take off the list.
+    if t.pty.has_exited() && TERMS.lock().is_ok_and(|mut l| l.remove(id).is_some()) {
+        let_go(id);
     }
     let typed = Arc::clone(&t);
     let typed_id = id.to_string();
@@ -742,7 +793,7 @@ pub fn browser_frame(text: &str, to_browser: &UnboundedSender<String>) -> bool {
         }
         "terminal_input" => {
             if let Some(data) = str_field(&m, "data").filter(|d| d.len() <= 262_144) {
-                let _ = t.pty.write(data.as_bytes());
+                write_input(&id, &data);
             }
             true
         }

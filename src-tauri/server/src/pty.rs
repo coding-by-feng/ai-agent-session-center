@@ -61,6 +61,43 @@ pub fn launch_env(
     env
 }
 
+/// `RESTORED_OUTPUT_DIVIDER`.
+const RESTORED_OUTPUT_DIVIDER: &str =
+    "\x1b[0m\r\n\x1b[2m──── restored output above · this session continues below ────\x1b[0m\r\n";
+
+/// `data.replace(TERMINAL_RESPONSE_RE, '')`: focus events and device-attribute replies are xterm's own.
+pub fn clean_input(data: &str) -> String {
+    static RE: std::sync::LazyLock<Option<regex::Regex>> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"\x1b\[I|\x1b\[O|\x1b\[\?[0-9;]*c|\x1b\[>[0-9;]*c").ok()
+    });
+    match RE.as_ref() {
+        Some(re) => re.replace_all(data, "").into_owned(),
+        None => data.into(),
+    }
+}
+
+/// `Buffer.from(text, 'base64')`: either alphabet, anything else skipped, up to the first `=`.
+pub fn node_base64(text: &str) -> Vec<u8> {
+    let (mut out, mut acc, mut bits) = (Vec::new(), 0u32, 0u32);
+    for b in text.bytes().take_while(|b| *b != b'=') {
+        let v = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            _ => continue,
+        };
+        acc = (acc << 6 | u32::from(v)) & 0xff_ffff;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits & 0xff) as u8);
+        }
+    }
+    out
+}
+
 /// What to start.
 pub struct Launch {
     pub program: String,
@@ -190,6 +227,27 @@ impl Pty {
         self.exited.load(Ordering::SeqCst)
     }
 
+    /// `prefillTerminalOutput`: saved output goes before what is there, the newest kept.
+    pub fn prefill(&self, saved: &[u8]) {
+        if let Ok(mut r) = self.ring.lock() {
+            let mut all = saved.to_vec();
+            if !saved.is_empty() {
+                all.extend_from_slice(RESTORED_OUTPUT_DIVIDER.as_bytes());
+            }
+            all.extend(r.snapshot());
+            r.reset(&all);
+        }
+    }
+
+    /// Is this process in the PTY's own session (the shell leads it)?
+    pub fn owns(&self, pid: u32) -> bool {
+        let (Ok(pid), Some(shell)) = (i32::try_from(pid), self.pid) else {
+            return false;
+        };
+        let leader = nix::unistd::getsid(Some(nix::unistd::Pid::from_raw(pid)));
+        pid > 1 && leader.is_ok_and(|l| u32::try_from(l.as_raw()) == Ok(shell))
+    }
+
     /// `closeTerminal`: each child of the shell is group-terminated (SIGTERM, then SIGKILL after
     /// 2 s), then the shell is killed. Returns once every child has gone, or false when one
     /// outlived SIGKILL (`closeTerminalAndWait`).
@@ -307,6 +365,38 @@ mod tests {
             }
         }
         seen.contains(needle)
+    }
+
+    #[test]
+    fn cleans_input_and_reads_base64_like_node() {
+        assert_eq!(
+            clean_input("a\x1b[Ib\x1b[?1;2c\x1b[>0;1cc\x1b[A"),
+            "abc\x1b[A"
+        );
+        // Node: Buffer.from(x, 'base64').toString()
+        for (b64, want) in [
+            ("aGk=", "hi"),
+            ("aGk", "hi"),
+            ("a G\nk=", "hi"),
+            ("aGk=aGk=", "hi"),
+            ("a", ""),
+        ] {
+            assert_eq!(String::from_utf8_lossy(&node_base64(b64)), want, "{b64}");
+        }
+        assert_eq!(node_base64("-_8"), [0xfb, 0xff]);
+    }
+
+    #[test]
+    fn owns_only_its_own_session() {
+        let (tx, rx) = mpsc::channel();
+        let pty = sh("set -m; sleep 30 & echo child:$!; wait", tx);
+        let mut seen = String::new();
+        assert!(until(&rx, &mut seen, "\n"), "{seen}");
+        let kid = child_pids(pty.pid().unwrap())[0];
+        assert!(pty.owns(kid));
+        assert!(!pty.owns(std::process::id()));
+        assert!(!pty.owns(1) && !pty.owns(0));
+        pty.close();
     }
 
     #[test]

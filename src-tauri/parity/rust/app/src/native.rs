@@ -388,6 +388,26 @@ pub fn router() -> Router<Original> {
     headed
         .route("/api/hooks", axum::routing::post(hooks))
         .route(
+            "/api/sessions/{id}/kill",
+            axum::routing::post(crate::closing::kill).fallback(original::proxy),
+        )
+        .route(
+            "/api/terminals/{id}",
+            axum::routing::delete(crate::closing::close_terminal).fallback(original::proxy),
+        )
+        .route(
+            "/api/terminals/{id}/output",
+            get(crate::closing::output).fallback(original::proxy),
+        )
+        .route(
+            "/api/terminals/{id}/write",
+            axum::routing::post(crate::closing::input).fallback(original::proxy),
+        )
+        .route(
+            "/api/terminals/{id}/prefill-output",
+            axum::routing::post(crate::closing::input).fallback(original::proxy),
+        )
+        .route(
             "/api/sharing-default",
             axum::routing::put(sharing_default).fallback(original::proxy),
         )
@@ -445,7 +465,7 @@ pub fn router() -> Router<Original> {
         )
         .route(
             "/api/sessions/{id}",
-            axum::routing::delete(crate::edits::session_edit).fallback(original::proxy),
+            axum::routing::delete(crate::closing::delete).fallback(original::proxy),
         )
         .route(
             "/api/sessions/clear-all",

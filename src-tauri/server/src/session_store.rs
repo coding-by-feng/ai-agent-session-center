@@ -607,6 +607,63 @@ impl Store {
         true
     }
 
+    /// `killSession` (its agent terminal is closed, its id still on the card): the card stays, ended and archived. Returns
+    /// the ops terminal to close.
+    pub fn kill_session(&mut self, id: &Units, now: f64) -> Option<Units> {
+        let o = self.sessions.get_mut(id)?;
+        let ops = text(o, "opsTerminalId").cloned();
+        if ops.is_some() {
+            put(o, "opsTerminalId", Json::Null);
+        }
+        put(o, "status", s("ended"));
+        put(o, "animationState", s("Death"));
+        put(o, "archived", Json::Num(1.0));
+        put(o, "pendingRequest", Json::Null);
+        put(o, "lastActivityAt", Json::Num(now));
+        put(o, "endedAt", Json::Num(now));
+        let runs = crate::subagent_tracker::end_all(runs_of(o), now);
+        put(o, "subagents", Json::Arr(runs));
+        let pid = num(o, "cachedPid");
+        if pid != 0.0 {
+            put(o, "cachedPid", Json::Null);
+        }
+        if field(o, "source") == Some(&s("ssh")) {
+            let terminal = field(o, "terminalId").cloned().unwrap_or(Json::Null);
+            put(o, "isHistorical", Json::Bool(true));
+            put(o, "lastTerminalId", terminal);
+            put(o, "terminalId", Json::Null);
+        }
+        self.requests.remove(id);
+        self.approval_due.remove(id);
+        if pid != 0.0 {
+            let heir = self.order.iter().find(|k| {
+                self.sessions.get(*k).is_some_and(|o| {
+                    num(o, "cachedPid") == pid && field(o, "status") != Some(&s("ended"))
+                })
+            });
+            match heir {
+                Some(heir) => self
+                    .matching
+                    .pid_to_session
+                    .insert(pid as i64, heir.clone()),
+                None => self.matching.pid_to_session.remove(&(pid as i64)),
+            };
+        }
+        ops
+    }
+
+    /// `deleteSessionFromMemory` (the aliases are the caller's).
+    pub fn delete_session(&mut self, id: &Units, now: f64) -> bool {
+        let pid = self.sessions.get(id).map_or(0.0, |o| num(o, "cachedPid"));
+        if pid != 0.0 {
+            self.matching.pid_to_session.remove(&(pid as i64));
+        }
+        if self.sessions.contains_key(id) {
+            self.leave_team(id, now);
+        }
+        self.remove(id)
+    }
+
     /// `clearAllSessions`: every card; returns how many there were.
     pub fn clear(&mut self) -> usize {
         let n = self.sessions.len();

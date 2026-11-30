@@ -141,6 +141,11 @@ m6 and m7 cover the share default, an absorbed connecting card (`session_removed
 the transcript checks, plan usage, runtime readings, `isRestartedAwayEvent` (with the restart route) and a start-up command
 that names a central's flags (not kept). Not checked live: the absorb refused because the card's own terminal runs.
 
+Closing (`closing.rs`, switched mode, plainly local requests): kill, delete, close terminal, write, output and prefill for
+Rust-owned cards, checked live after the restore batch. On purpose a Rust kill signals only processes in the card's own PTY
+session; Node's folder scan and its kill of a bare hook-reported pid are not ported, so an external card's kill, like a
+central's, goes to Node (404 there). Still Node's: take-input, reconnect, restart, resume, fork, clone, spawn-floating.
+
 
 `/effort ultracode` and `/remote-control <name>` are typed once the output shows `Claude Code`, 2.5 s later and
 800 ms apart, as Node does; anything else goes to Node) de-duplicates like `findActiveSessionByConfig`,

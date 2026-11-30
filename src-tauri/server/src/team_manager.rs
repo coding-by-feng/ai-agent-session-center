@@ -209,7 +209,7 @@ impl Store {
     }
 
     /// `handleTeamMemberEnd`.
-    fn leave_team(&mut self, id: &Units, now: f64) {
+    pub(crate) fn leave_team(&mut self, id: &Units, now: f64) {
         let Some(team_id) = self.teams.of_session.get(id).cloned() else {
             return;
         };

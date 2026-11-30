@@ -48,7 +48,12 @@ fn message(id: &[u16], replaces: Option<&Units>, team: Option<&str>) -> Option<S
 
 /// Now (a new card: `broadcastAsync`).
 pub fn now(id: &[u16]) {
-    if let Some(m) = message(id, None, None) {
+    now_replacing(id, None);
+}
+
+/// Now, naming the old id the card was asked for by.
+pub fn now_replacing(id: &[u16], replaces: Option<&Units>) {
+    if let Some(m) = message(id, replaces, None) {
         send_all(&m);
     }
 }

@@ -190,6 +190,33 @@ if (process.env.BATCH !== '0') {
   await until('restore batch linked', async () => (await sessions().then((l) => batch.every((id) => Object.values(l).some((s) => s.terminalId === id && s.status !== 'connecting')))), 30000).catch((e) => console.log(String(e)));
   console.log(`restore batch typed at 4 s: ${first.join(',')} | after opening R6: ${opened.join(',')} | at 12 s: ${freed.join(',')} | at the end: ${typed().join(',')}`);
 }
+// Closing cards: kill (asked for by its old terminal id), delete, close a terminal, write, output, prefill.
+if (process.env.CLOSE !== '0' && process.env.BATCH !== '0') {
+  const call = (method, path, body) => fetch(`${BASE}${path}`, { method, headers: body === undefined ? {} : { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }).then(async (r) => `${r.status} ${JSON.stringify(await r.json().catch(() => null))}`.replace(/"(pid|killedPid)":\d+/g, '"$1":<pid>'));
+  const byTitle = async (t) => Object.values(await sessions()).find((s) => s.title === t);
+  await call('PUT', `/api/sessions/${(await byTitle('R1')).sessionId}/pinned`, { pinned: true });
+  const r1 = await byTitle('R1'), r2 = await byTitle('R2'), r3 = await byTitle('R3'), r4 = await byTitle('R4'), r5 = await byTitle('R5');
+  const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  removed.length = 0;
+  const said = [];
+  said.push(await call('POST', `/api/sessions/${r1.sessionId}/kill`, { confirm: false }), await call('POST', '/api/sessions/nobody/kill', { confirm: true }));
+  said.push(`agent alive ${alive(r1.cachedPid)}`, await call('POST', `/api/sessions/${r1.terminalId}/kill`, { confirm: true }), `agent alive ${alive(r1.cachedPid)}`);
+  await sleep(300);
+  said.push(await call('POST', `/api/sessions/${r1.sessionId}/kill`, { confirm: true }));
+  await sleep(300);
+  said.push(await call('DELETE', `/api/sessions/${r2.terminalId}`), await call('DELETE', `/api/sessions/${r2.sessionId}`), '');
+  await sleep(300);
+  said.push(`removed ${JSON.stringify(removed)}`);
+  said.push(await call('DELETE', `/api/terminals/${r3.terminalId}`), await call('GET', `/api/terminals/${r3.terminalId}/output`), await call('POST', `/api/terminals/${r3.terminalId}/write`, { data: 'x' }));
+  await sleep(300);
+  said.push(await call('POST', `/api/terminals/${r4.terminalId}/write`, {}), await call('POST', `/api/terminals/${r4.terminalId}/write`, { data: '\x1b[Iwritten\x1b[?1;2c\r' }));
+  await until('write answered', async () => (await byTitle('R4')).currentPrompt === 'written' && (await byTitle('R4')).status === 'waiting', 8000).catch((e) => console.log(String(e)));
+  said.push(await call('POST', `/api/terminals/${r5.terminalId}/prefill-output`, { data: 5 }), await call('POST', `/api/terminals/${r5.terminalId}/prefill-output`, { data: Buffer.from('OLD SCREEN').toString('base64') }));
+  const shown = Buffer.from(JSON.parse((await call('GET', `/api/terminals/${r5.terminalId}/output`)).slice(4)).output, 'base64').toString();
+  said.push(JSON.stringify(shown.slice(0, 120)), `agents r2 ${alive(r2.cachedPid)} r3 ${alive(r3.cachedPid)}`);
+  console.log(label(`closing:\n  ${said.join('\n  ')}`));
+  await sleep(300);
+}
 // The attach card reports nothing: its 30 s connecting timeout must have run on both sides, not be racing the end.
 const waitsOn = () => sessions().then((l) => Object.values(l).filter((s) => s.status === 'connecting').map((s) => s.title));
 await until('every card out of connecting', async () => !(await waitsOn()).length, 40000).catch(async (e) => console.log(String(e), await waitsOn()));
