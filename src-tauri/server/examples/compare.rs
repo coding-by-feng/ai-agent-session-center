@@ -95,6 +95,50 @@ fn call(name: &str, a: &[Json]) -> Json {
             let lengths: Vec<usize> = list(&a[0]).iter().map(|n| num(n) as usize).collect();
             Json::Num(trim::prompts_to_drop(&lengths) as f64)
         }
+        "ring" => {
+            let mut ring = liteplus_server::pty_ring::Ring::new(num(&a[0]) as usize);
+            let mut state = Vec::new();
+            for (at, op) in list(&a[1]).iter().enumerate() {
+                let (reset, len) = (list(op)[0] == Json::Bool(true), num(&list(op)[1]) as usize);
+                let bytes: Vec<u8> = (0..len)
+                    .map(|i| ((i * 31 + at * 7 + i / 251) % 256) as u8)
+                    .collect();
+                if reset {
+                    ring.reset(&bytes)
+                } else {
+                    ring.write(&bytes)
+                }
+                let hash = |h: u32, b: &u8| (h ^ u32::from(*b)).wrapping_mul(16_777_619);
+                state.push(Json::Num(ring.len() as f64));
+                state.push(Json::Num(f64::from(
+                    ring.snapshot().iter().fold(2_166_136_261, hash),
+                )));
+            }
+            Json::Arr(state)
+        }
+        "capacity" => {
+            let ops: Vec<bool> = list(&a[0]).iter().map(|o| *o == Json::Bool(true)).collect();
+            let verdict = liteplus_server::terminal_capacity::check(
+                &ops,
+                num(&a[1]) as usize,
+                num(&a[2]) as usize,
+            );
+            verdict.map_or_else(|e| Json::Str(units(&e)), |()| Json::Bool(true))
+        }
+        "alias" => {
+            let plain = |v: &Json| String::from_utf16_lossy(&text(v));
+            let live: Vec<String> = list(&a[1]).iter().map(plain).collect();
+            let next = |id: &str| match &a[2] {
+                Json::Obj(o) => o.get(&units(id)).map(plain),
+                _ => None,
+            };
+            let found = liteplus_server::session_alias::follow(
+                &plain(&a[0]),
+                |id| live.iter().any(|l| l == id),
+                next,
+            );
+            found.map_or(Json::Null, |id| Json::Str(units(&id)))
+        }
         _ => Json::Null,
     }
 }

@@ -3,6 +3,9 @@
 import { execFileSync } from 'node:child_process';
 import * as q from '../../../server/sessionQueueCodec.js';
 import * as t from '../../../server/sessionTrim.js';
+import * as ring from '../../../server/ptyRing.js';
+import { checkTerminalCapacity } from '../../../server/terminalCapacity.js';
+import { followSessionAlias } from '../../../server/sessionAliasResolver.js';
 let seed = Number(process.argv[3] ?? 7);
 const rnd = (n: number) => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return Math.floor((seed / 2 ** 32) * n); };
 const pick = <T,>(a: T[]): T => a[rnd(a.length)];
@@ -31,6 +34,30 @@ const gen: Array<() => [any[], unknown]> = [
     const history = before.map((l) => ({ text: 'x'.repeat(l), timestamp: 0 }));
     t.pushPrompt(history, { text: 'x'.repeat(added), timestamp: 1 });
     return [['drop', [...before, added]], before.length + 1 - history.length];
+  },
+  () => {
+    const cap = pick([1, 2, 7, 64, 65536, 65537, 100000, 131072, 200000]);
+    const around = () => Math.max(0, pick([0, 1, 3, 10, cap - 1, cap, cap + 1, cap * 2, Math.floor(cap / 3), 65535, 65536]));
+    const ops = Array.from({ length: rnd(7) }, () => [rnd(9) === 0, Math.min(around(), 300000)] as const);
+    const r = ring.createRing(cap), state: number[] = [];
+    ops.forEach(([reset, len], at) => {
+      const bytes = Buffer.from(Uint8Array.from({ length: len }, (_, i) => (i * 31 + at * 7 + Math.floor(i / 251)) % 256));
+      if (reset) ring.ringReset(r, bytes); else ring.ringWrite(r, bytes);
+      let h = 2166136261; for (const b of ring.ringSnapshot(r)) h = Math.imul(h ^ b, 16777619) >>> 0;
+      state.push(ring.ringLength(r), h);
+    });
+    return [['ring', cap, ops], state];
+  },
+  () => {
+    const ops = Array.from({ length: pick([0, 5, 97, 100, 101, 180, 229, 230, 231]) }, () => rnd(9) < pick([1, 5, 8]));
+    const ws = rnd(4), wo = rnd(3), v = checkTerminalCapacity(ops.map((isOps) => ({ isOps })), { sessions: ws, ops: wo });
+    return [['capacity', ops, ws, wo], v.ok ? true : v.error];
+  },
+  () => {
+    const ids = ['', 'a', 'b', 'c', 'd', 'e'], live = ids.filter(() => rnd(5) === 0);
+    const map: Record<string, string> = Object.fromEntries(ids.filter(() => rnd(4)).map((id) => [id, pick(ids)]));
+    const id = pick(ids);
+    return [['alias', id, live, map], followSessionAlias(id, (x) => live.includes(x), (x) => map[x])];
   },
 ];
 const hex = (x: string) => Buffer.from(x, 'utf16le').swap16().toString('hex');
