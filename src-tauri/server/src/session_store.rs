@@ -3,13 +3,13 @@
 //! objects in JS key order, changed in the TypeScript's order, so `/api/sessions` prints the same.
 //!
 //! Not ported yet (each needs its own recorded cases first): dashboard terminals and Priorities
-//! 0.5–4.5, re-keys and aliases, teams, subagent runs, pending requests (asking tools and
-//! PermissionRequest), approval and auto-idle timers, transcript checks, prompt restore from the
+//! 0.5–4.5, re-keys and aliases, teams, the approval timer, transcript checks, prompt restore from the
 //! database, plan usage and runtime readings, `remoteVisible` from the share default.
 use std::collections::HashMap;
 
 use liteplus_jsjson::{units, Json, Object, Units};
 
+use crate::pending_requests::{self as requests, Next, Request};
 use crate::session_trim::{
     prompts_to_drop, stale_detail_index, tool_input_detail, trim_current_prompt, truncate_text,
     MAX_PROMPT_CHARS, TOOL_DETAIL_KEEP,
@@ -36,6 +36,55 @@ pub struct Store {
     order: Vec<Units>,
     sessions: HashMap<Units, Object>,
     counters: HashMap<Units, f64>,
+    /// Each session's `pendingRequest` with its input key (Node's WeakMap).
+    requests: HashMap<Units, Request>,
+    /// `statusUnderSubagentDialog`: the status a session returns to when a subagent's dialog closes.
+    under_dialog: HashMap<Units, Json>,
+    /// `pendingBySession`: Agent/Task descriptions waiting for their SubagentStart.
+    spawns: HashMap<Units, crate::subagent_tracker::Pending>,
+}
+
+/// The session's runs as a list (`session.subagents ?? []`).
+fn runs_of(o: &Object) -> Vec<Json> {
+    match field(o, "subagents") {
+        Some(Json::Arr(a)) => a.clone(),
+        _ => Vec::new(),
+    }
+}
+
+fn new_uuid() -> Units {
+    units(&uuid::Uuid::new_v4().to_string())
+}
+
+/// `toolCallInFlight(session.events)`.
+fn tool_call_in_flight(events: Option<&Json>) -> bool {
+    let Some(Json::Arr(events)) = events else {
+        return false;
+    };
+    for e in events.iter().rev() {
+        let t = match e {
+            Json::Obj(e) => text(e, "type")
+                .map(|t| String::from_utf16_lossy(t))
+                .unwrap_or_default(),
+            _ => String::new(),
+        };
+        if t == "PreToolUse" || t == "PermissionRequest" {
+            return true;
+        }
+        if [
+            "PostToolUse",
+            "PostToolUseFailure",
+            "Stop",
+            "UserPromptSubmit",
+            "SessionStart",
+            "SessionEnd",
+        ]
+        .contains(&t.as_str())
+        {
+            return false;
+        }
+    }
+    false
 }
 
 fn s(text: &str) -> Json {
@@ -148,8 +197,20 @@ fn hook_source(hook: &Object) -> Json {
 
 /// `summarizeToolInput`.
 fn summarize(input: Option<&Json>, tool: &str) -> Units {
-    let Some(Json::Obj(i)) = input else {
-        return Vec::new();
+    let i = match input {
+        Some(Json::Obj(i)) => i,
+        // A truthy non-object reads as an object with no fields; the default branch prints it.
+        Some(v) if truthy(Some(v)) => {
+            return match tool {
+                "Grep" => units(" in cwd"),
+                "Read" | "Write" | "Edit" | "Bash" | "Glob" | "WebFetch" | "Task" => Vec::new(),
+                _ => liteplus_jsjson::stringify(v)
+                    .into_iter()
+                    .take(100)
+                    .collect(),
+            };
+        }
+        _ => return Vec::new(),
     };
     let get = |k: &str| text(i, k).cloned().unwrap_or_default();
     match tool {
@@ -333,10 +394,32 @@ impl Store {
         }
         let mut detail = Vec::new();
         if event != "PreToolUse" {
-            let runs = field(o, "subagents")
-                .cloned()
-                .unwrap_or(Json::Arr(Vec::new()));
-            put(o, "subagents", runs);
+            let pending = self.spawns.entry(id.clone()).or_default();
+            let (runs, _) =
+                crate::subagent_tracker::track(runs_of(o), pending, &event, hook, None, now);
+            put(o, "subagents", Json::Arr(runs));
+        }
+        // nextPendingRequest
+        let request_before = self.requests.get(&id).cloned();
+        let req_cli = requests::cli_of(field(o, "cliSource"));
+        if let Next::Set(r) = requests::next(
+            request_before.as_ref(),
+            &event,
+            hook,
+            req_cli,
+            now,
+            &mut new_uuid,
+        ) {
+            put(
+                o,
+                "pendingRequest",
+                r.as_ref()
+                    .map_or(Json::Null, |r| Json::Obj(r.value.clone())),
+            );
+            match r {
+                Some(r) => self.requests.insert(id.clone(), r),
+                None => self.requests.remove(&id),
+            };
         }
         let event_is = |names: &[&str]| names.contains(&event.as_str());
         if event == "PreCompact" {
@@ -381,6 +464,7 @@ impl Store {
                 put(o, "permissionMode", Json::Str(mode));
             }
         }
+        let status_before = field(o, "status").cloned().unwrap_or(Json::Null);
         let clear_tool = |o: &mut Object| {
             for k in ["pendingTool", "pendingToolDetail", "waitingDetail"] {
                 put(o, k, Json::Null);
@@ -465,10 +549,16 @@ impl Store {
                 let input = field(hook, "tool_input");
                 let summary = summarize(input, &tool);
                 let full = input.and_then(|i| tool_input_detail(&tool, i, &summary));
-                let runs = field(o, "subagents")
-                    .cloned()
-                    .unwrap_or(Json::Arr(Vec::new()));
-                put(o, "subagents", runs);
+                let pending = self.spawns.entry(id.clone()).or_default();
+                let (runs, agent) = crate::subagent_tracker::track(
+                    runs_of(o),
+                    pending,
+                    &event,
+                    hook,
+                    Some(&summary),
+                    now,
+                );
+                put(o, "subagents", Json::Arr(runs));
                 let mut entry = vec![
                     ("tool", s(&tool)),
                     ("input", Json::Str(summary.clone())),
@@ -476,6 +566,9 @@ impl Store {
                 ];
                 if let Some(full) = full {
                     entry.push(("detail", Json::Str(full)));
+                }
+                if let Some(agent) = agent {
+                    entry.push(("agentId", Json::Str(agent)));
                 }
                 let log = arr(o, "toolLog");
                 log.push(obj(entry));
@@ -557,6 +650,34 @@ impl Store {
                     put(o, "backgroundTasks", listed);
                 }
             }
+            "SubagentStart" => {
+                put(o, "subagentCount", Json::Num(num(o, "subagentCount") + 1.0));
+                put(o, "emote", s("Jump"));
+                let spawned = crate::subagent_tracker::identity(hook);
+                let kind = spawned
+                    .as_ref()
+                    .and_then(|i| i.kind.clone())
+                    .or_else(|| text(hook, "agent_type").cloned())
+                    .unwrap_or_else(|| units("unknown"));
+                let sid = spawned
+                    .map(|i| i.id)
+                    .or_else(|| text(hook, "agent_id").cloned());
+                let name = text(hook, "agent_name").cloned();
+                let mut d = [units("Subagent spawned ("), kind].concat();
+                if let Some(n) = &name {
+                    d.extend(units(" "));
+                    d.extend(n);
+                }
+                if let Some(sid) = sid {
+                    d.extend(units(" #"));
+                    d.extend(sid.iter().take(8));
+                }
+                d.extend(units(")"));
+                detail = d;
+                if let Some(n) = name {
+                    put(o, "lastSubagentName", Json::Str(n));
+                }
+            }
             "SubagentStop" => {
                 put(
                     o,
@@ -571,12 +692,13 @@ impl Store {
                 let tool = text(hook, "tool_name")
                     .cloned()
                     .unwrap_or_else(|| units("Tool"));
+                let failed_by = crate::subagent_tracker::identity(hook).map(|i| i.id);
                 let error = text(hook, "error").cloned();
                 let reason = error
                     .clone()
                     .or_else(|| text(hook, "message").cloned())
                     .unwrap_or_else(|| units("Failed"));
-                if let Some(Json::Obj(entry)) = arr(o, "toolLog").iter_mut().rev().find(|e| matches!(e, Json::Obj(e) if text(e, "tool") == Some(&tool) && field(e, "agentId").is_none())) {
+                if let Some(Json::Obj(entry)) = arr(o, "toolLog").iter_mut().rev().find(|e| matches!(e, Json::Obj(e) if text(e, "tool") == Some(&tool) && field(e, "agentId").cloned() == failed_by.clone().map(Json::Str))) {
                     if !truthy(field(entry, "failed")) {
                         put(entry, "failed", Json::Bool(true));
                         put(entry, "error", Json::Str(reason));
@@ -587,14 +709,81 @@ impl Store {
                     .unwrap_or_default();
                 detail = [tool, units(" failed"), suffix].concat();
             }
+            "PermissionRequest" => {
+                clear_tool(o);
+                let tool = text(hook, "tool_name")
+                    .cloned()
+                    .unwrap_or_else(|| units("Unknown"));
+                put(o, "status", s("approval"));
+                put(o, "approvalSource", s("permission_request"));
+                put(o, "animationState", s("Waiting"));
+                let wait = match field(hook, "tool_input") {
+                    Some(input) if truthy(Some(input)) => {
+                        let name = String::from_utf16_lossy(&tool);
+                        [
+                            units("Approve "),
+                            tool.clone(),
+                            units(": "),
+                            summarize(Some(input), &name),
+                        ]
+                        .concat()
+                    }
+                    _ => [units("Approve "), tool.clone()].concat(),
+                };
+                put(o, "waitingDetail", Json::Str(wait));
+                detail = [units("Permission request: "), tool].concat();
+            }
             "PreCompact" => detail = units("Context compaction starting"),
             "PostCompact" => detail = units("Context compaction completed"),
             "Notification" => {
-                // The permission_prompt branch needs a tool call in flight in `events`: not ported.
-                detail = text(hook, "message")
-                    .or_else(|| text(hook, "title"))
-                    .cloned()
+                let message = text(hook, "message").cloned();
+                detail = message
+                    .clone()
+                    .or_else(|| text(hook, "title").cloned())
                     .unwrap_or_else(|| units("Notification"));
+                if field(hook, "notification_type") == Some(&s("permission_prompt"))
+                    && field(o, "status") == Some(&s("working"))
+                    && tool_call_in_flight(field(o, "events"))
+                {
+                    put(o, "status", s("approval"));
+                    put(o, "approvalSource", s("notification"));
+                    let tool =
+                        text(o, "pendingTool")
+                            .cloned()
+                            .or_else(|| match field(o, "toolLog") {
+                                Some(Json::Arr(log)) => match log.last() {
+                                    Some(Json::Obj(e)) => text(e, "tool").cloned(),
+                                    _ => None,
+                                },
+                                _ => None,
+                            });
+                    let tool = tool.unwrap_or_else(|| units("Unknown"));
+                    let current = self.requests.get(&id);
+                    match requests::guess(
+                        current,
+                        &tool,
+                        "notification",
+                        req_cli,
+                        now,
+                        &mut new_uuid,
+                    ) {
+                        Some(r) => {
+                            put(o, "pendingRequest", Json::Obj(r.value.clone()));
+                            self.requests.insert(id.clone(), r);
+                        }
+                        None => put(
+                            o,
+                            "pendingRequest",
+                            current.map_or(Json::Null, |r| Json::Obj(r.value.clone())),
+                        ),
+                    }
+                    put(o, "animationState", s("Waiting"));
+                    put(
+                        o,
+                        "waitingDetail",
+                        Json::Str(message.unwrap_or_else(|| units("Approval needed"))),
+                    );
+                }
             }
             "SessionEnd" => {
                 let reason = text(hook, "reason").cloned();
@@ -634,6 +823,10 @@ impl Store {
             }
             _ => {}
         }
+        self.hold_for_subagent_dialog(&id, &event, request_before.as_ref(), status_before);
+        let Some(o) = self.sessions.get_mut(&id) else {
+            return;
+        };
         let events = arr(o, "events");
         events.push(obj(vec![
             ("type", Json::Str(units(&event))),
@@ -718,6 +911,73 @@ impl Store {
             }
         }
         announce
+    }
+
+    /// `holdForSubagentDialog`: a background subagent's open dialog keeps the session in approval;
+    /// when it closes, the status it held back comes back.
+    fn hold_for_subagent_dialog(
+        &mut self,
+        id: &Units,
+        event: &str,
+        before: Option<&Request>,
+        status_before: Json,
+    ) {
+        let Some(o) = self.sessions.get_mut(id) else {
+            return;
+        };
+        if field(o, "status") == Some(&s("ended")) {
+            return;
+        }
+        let asking = self
+            .requests
+            .get(id)
+            .filter(|r| r.value.get(&units("agentId")).is_some());
+        if let Some(asking) = asking {
+            if Some(asking) != before && status_before != s("approval") {
+                self.under_dialog.insert(id.clone(), status_before);
+            }
+            if field(o, "status") != Some(&s("approval")) {
+                self.under_dialog.insert(
+                    id.clone(),
+                    field(o, "status").cloned().unwrap_or(Json::Null),
+                );
+                put(o, "status", s("approval"));
+                put(o, "approvalSource", s("permission_request"));
+                put(o, "animationState", s("Waiting"));
+                if !truthy(field(o, "waitingDetail")) {
+                    let tool = text(&asking.value, "tool").cloned().unwrap_or_default();
+                    put(
+                        o,
+                        "waitingDetail",
+                        Json::Str([units("Approve "), tool].concat()),
+                    );
+                }
+            }
+            return;
+        }
+        let from_subagent = before.is_some_and(|r| r.value.get(&units("agentId")).is_some());
+        if from_subagent
+            && field(o, "status") == Some(&s("approval"))
+            && status_before == s("approval")
+            && event != "PermissionRequest"
+        {
+            let under = self
+                .under_dialog
+                .get(id)
+                .cloned()
+                .unwrap_or_else(|| s("working"));
+            let animation = if under == s("working") {
+                "Running"
+            } else if under == s("idle") {
+                "Idle"
+            } else {
+                "Waiting"
+            };
+            put(o, "status", under);
+            put(o, "animationState", s(animation));
+            put(o, "waitingDetail", Json::Null);
+        }
+        self.under_dialog.remove(id);
     }
 
     /// `getAllSessions()`: every session keyed by its id, in insertion order.

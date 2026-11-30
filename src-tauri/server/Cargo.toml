@@ -7,4 +7,5 @@ license.workspace = true
 
 [dependencies]
 liteplus-jsjson = { path = "../jsjson" }
+uuid = { version = "1", features = ["v4"] }
 rusqlite = { version = "0.37", features = ["bundled"] }

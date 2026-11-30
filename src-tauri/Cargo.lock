@@ -2026,6 +2026,7 @@ version = "0.1.0"
 dependencies = [
  "liteplus-jsjson",
  "rusqlite",
+ "uuid",
 ]
 
 [[package]]

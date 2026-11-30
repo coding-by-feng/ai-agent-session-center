@@ -32,7 +32,11 @@ function scrub(lines) {
 }
 
 // The state a client sees, without clock values: epoch-ms numbers and *At/time fields become "<t>".
-const stable = (v, k = '') => Array.isArray(v) ? v.map((x) => stable(x))
+// Random ids (a request with no call id) are labelled by first appearance, so a kept id and a
+// replaced one still read differently.
+const uuids = new Map();
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const stable = (v, k = '') => typeof v === 'string' && UUID.test(v) ? (uuids.has(v) || uuids.set(v, `<uuid${uuids.size + 1}>`), uuids.get(v)) : Array.isArray(v) ? v.map((x) => stable(x))
   : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)).map(([kk, x]) => [kk, stable(x, kk)]))
   : typeof v === 'number' && (v > 1e12 || /(At|Time|time|Ms|duration|elapsed|Duration)$/.test(k)) ? '<t>'
   : typeof v === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(v) ? '<t>' : v;
@@ -77,6 +81,7 @@ if (mode === 'scrub') {
   const states = await run(read(input).map((l) => JSON.parse(l)));
   if (mode === 'record') { writeFileSync(statesFile, states.join('\n') + '\n'); process.stdout.write(`recorded ${states.length} states\n`); }
   else {
+    if (process.env.GOT_FILE) writeFileSync(process.env.GOT_FILE, states.join('\n') + '\n');
     const want = read(statesFile), bad = states.filter((s, i) => s !== want[i]);
     process.stdout.write(`${states.length - bad.length}/${want.length} states match\n`);
     if (bad.length) { const i = states.indexOf(bad[0]); process.stdout.write(`first difference at ${i}\n want ${want[i]?.slice(0, 800)}\n got  ${bad[0].slice(0, 800)}\n`); }

@@ -39,6 +39,12 @@ local request (`local.rs`: no forwarding headers or credentials, loopback Host a
 the rest go to Node. Known difference: a database error (a note for an unknown session) is a bare
 500 in Rust, Express's error page with a stack trace in Node.
 
+Synthetic corpus: the scrubbed real queue holds only Bash calls, so `hooks-synth.mjs` writes
+`hooks-synth.jsonl` (permission requests, questions, plans, parallel and subagent dialogs,
+compaction, the Notification guess, Codex, oversized inputs); its states are recorded from Node
+(`hook-states-synth.jsonl`). Check each corpus on a fresh front door: states assume no earlier
+sessions. `state-diff.mjs` counts differing session fields between two state files.
+
 WebSocket: the front door relays every upgrade to Node (`ws.rs`) with the headers Node's gate
 reads; `ws-relay-check.mjs` compares a relayed and a direct socket (both directions) and the
 gate's close codes. Rust sends no messages of its own yet, so routes whose writes broadcast (the
