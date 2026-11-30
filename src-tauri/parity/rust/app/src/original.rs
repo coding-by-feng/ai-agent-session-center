@@ -174,10 +174,11 @@ pub async fn proxy(State(original): State<Original>, req: Request) -> Response {
         .collect();
     for (name, value) in &parts.headers {
         let lower = name.as_str().to_ascii_lowercase();
+        // `host` is passed through: Node's isLocalRequest reads it (a rewritten Host made every
+        // proxied request look local to Node, so its remote gates never fired).
         let hop = matches!(
             lower.as_str(),
-            "host"
-                | "connection"
+            "connection"
                 | "keep-alive"
                 | "proxy-connection"
                 | "proxy-authenticate"

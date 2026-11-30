@@ -149,8 +149,13 @@ async fn hooks(State(node): State<Original>, req: Request) -> Response {
     res
 }
 
-/// `GET /api/sessions` (`server/index.ts`): `getAllSessions()`.
-async fn sessions() -> Response {
+/// `GET /api/sessions`: `getAllSessions()` for a plainly local request. A remote client gets only
+/// shared sessions (`filterVisibleSessions`), which needs session visibility: not ported, so the
+/// original answers those (from its own store, fed the same hooks).
+async fn sessions(State(node): State<Original>, req: Request) -> Response {
+    if !crate::local::is_plain_local(&req) {
+        return original::proxy(State(node), req).await;
+    }
     let all = STORE
         .lock()
         .map(|s| s.all())
