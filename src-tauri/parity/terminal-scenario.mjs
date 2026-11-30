@@ -12,7 +12,7 @@ const ws = new WebSocket(`${BASE.replace('http', 'ws')}/?clientId=parity-harness
 const out = new Map();
 const updates = new Map();
 const starts = [];
-const removed = [], teams = [];
+const removed = [], teams = [], heard = [];
 ws.on('message', (raw) => {
   const m = JSON.parse(String(raw));
   if (m.type === 'session_removed') removed.push(m.sessionId);
@@ -20,7 +20,7 @@ ws.on('message', (raw) => {
   if (m.type === 'session_update' && m.session) {
     const id = m.session.sessionId;
     const seen = updates.get(id) ?? { replaced: null, last: null };
-    updates.set(id, { replaced: m.session.replacesId ?? seen.replaced, last: { status: m.session.status, title: m.session.title, terminalId: m.session.terminalId, promptCount: (m.session.promptHistory ?? []).length } });
+    heard.push(id); updates.set(id, { replaced: m.session.replacesId ?? seen.replaced, last: { status: m.session.status, title: m.session.title, terminalId: m.session.terminalId, promptCount: (m.session.promptHistory ?? []).length } });
   }
     if (m.type === 'terminal_output') out.set(m.terminalId, (out.get(m.terminalId) ?? '') + Buffer.from(m.data ?? '', 'base64').toString('utf8'));
 });
@@ -189,6 +189,39 @@ if (process.env.BATCH !== '0') {
   const freed = typed();
   await until('restore batch linked', async () => (await sessions().then((l) => batch.every((id) => Object.values(l).some((s) => s.terminalId === id && s.status !== 'connecting')))), 30000).catch((e) => console.log(String(e)));
   console.log(`restore batch typed at 4 s: ${first.join(',')} | after opening R6: ${opened.join(',')} | at 12 s: ${freed.join(',')} | at the end: ${typed().join(',')}`);
+}
+// The setters on live cards: accepted and refused bodies, by the card's id and by its old terminal id.
+if (process.env.SETTERS !== '0' && process.env.BATCH !== '0') {
+  const call = (method, path, body) => fetch(`${BASE}${path}`, { method, headers: { 'content-type': 'application/json', 'x-aasc-client-id': 'parity-harness' }, body: typeof body === 'string' ? body : JSON.stringify(body) }).then(async (r) => `${r.status} ${r.status === 200 || r.status === 409 ? JSON.stringify(await r.json()) : ''}`);
+  const all = Object.values(await sessions());
+  const [g1, g2, g3, g4, g5, g6] = ['R1', 'R2', 'R3', 'R4', 'R5', 'R6'].map((t) => all.find((s) => s.title === t));
+  const KEYS = ['title', 'remark', 'pinned', 'pinOrder', 'aiPopupEnabled', 'hookLevel', 'remoteVisible', 'accentColor', 'characterModel', 'alertLevel', 'muted', 'alerted'];
+  const told = [];
+  const put = async (s, action, body, old = false) => {
+    heard.length = 0;
+    const said = await call('PUT', `/api/sessions/${old ? s.terminalId : s.sessionId}/${action}`, body);
+    await sleep(330); // an update, if any, has been heard, and times stay apart
+    const now = (await sessions())[s.sessionId];
+    told.push(`${s.title} ${action} ${typeof body === 'string' ? body : JSON.stringify(body)}${old ? ' (old id)' : ''} -> ${said} | heard ${heard.filter((i) => i === s.sessionId).length} | ${JSON.stringify(Object.fromEntries(KEYS.filter((k) => k in now).map((k) => [k, now[k]])))}`);
+  };
+  for (const [action, ok, bad] of [['remark', { remark: 'half done' }, { remark: 'x'.repeat(201) }], ['accent-color', { color: '#0ff' }, { color: '' }], ['character-model', { model: 'Robot2' }, {}], ['pinned', { pinned: true }, { pinned: 1 }], ['ai-popup', { aiPopupEnabled: false }, '{bad'], ['hook-level', { hookLevel: 'lite' }, { hookLevel: 'full' }], ['remote-visible', { remoteVisible: true }, '5'], ['alert-level', { level: 'urgent' }, { level: 'max' }], ['muted', { muted: true }, { muted: 'yes' }], ['alerted', { alerted: true }, []]]) {
+    await put(g6, action, bad); await put(g5, action, ok, true); await put(g6, action, ok);
+  }
+  await put(g6, 'remark', { remark: '' }); await put(g6, 'title', { title: 'x'.repeat(501) }); await put(g5, 'title', { title: 'not this' }, true); await put(g6, 'title', { title: 'R6 renamed' }); await put(g6, 'title', { title: 'R6' });
+  await put(g6, 'hook-level', { hookLevel: null }); await put(g6, 'alert-level', { level: null }); await put(g6, 'muted', { muted: false });
+  for (const body of [{ level: 'silent' }, { level: 'loud' }]) { await put(g4, 'alert-level', body); await put(g4, 'muted', { muted: false }); await put(g4, 'alert-level', body); await put(g4, 'alerted', { alerted: false }); }
+  // A room's level is what a switch falls back to; the room names the card by its old terminal id.
+  await call('POST', '/api/workspace/restore-claim', {});
+  told.push(await call('PUT', '/api/rooms', { rooms: [{ id: 'q', name: 'Quiet', sessionIds: [g3.terminalId], collapsed: false, createdAt: 1, alertLevel: 'silent' }] }).then((r) => r.slice(0, 3)));
+  await put(g3, 'muted', { muted: true }); await put(g3, 'muted', { muted: false });
+  await put(g1, 'pinned', { pinned: true }); await put(g2, 'pinned', { pinned: true });
+  heard.length = 0;
+  told.push(await call('PUT', '/api/pinned-order', { sessionIds: [g2.sessionId, 'nobody', g6.sessionId] }), await call('PUT', '/api/pinned-order', { sessionIds: [] }), `${await call('POST', '/api/sessions/share-all', {})}`);
+  await sleep(330);
+  const after = await sessions();
+  told.push(`pins ${[g1, g2, g6].map((s) => after[s.sessionId].pinOrder)} shared ${Object.values(after).every((s) => s.status === 'ended' || s.remoteVisible === true)} heard ${[...new Set(heard)].length}`);
+  await put(g1, 'pinned', { pinned: false }); await put(g2, 'pinned', { pinned: false });
+  console.log(label(`setters:\n  ${told.join('\n  ')}`));
 }
 // Closing cards: kill (asked for by its old terminal id), delete, close a terminal, write, output, prefill.
 if (process.env.CLOSE !== '0' && process.env.BATCH !== '0') {

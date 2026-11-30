@@ -44,6 +44,14 @@ pub async fn session_edit(State(node): State<Original>, req: Request) -> Respons
     let Ok(bytes) = to_bytes(body, MAX_BODY).await else {
         return (StatusCode::PAYLOAD_TOO_LARGE, "payload too large").into_response();
     };
+    // The original's own checks come first in what it refuses; the Rust cards it does not have are set here.
+    if !remote
+        && !is_delete
+        && let Some((id, action)) = target(&path)
+        && let Some(res) = crate::setters::apply(&node, &parts.headers, &id, &action, &bytes).await
+    {
+        return res;
+    }
     let node_copy = node.clone();
     let res = original::proxy(
         State(node),
@@ -95,6 +103,12 @@ pub async fn session_edit(State(node): State<Original>, req: Request) -> Respons
     if republish {
         crate::rooms::republish();
     }
+    save(&id, write);
+    res
+}
+
+/// The SQLite half of a setter.
+pub fn save(id: &str, write: Option<(&'static str, liteplus_jsjson::Units)>) {
     if let (Some((column, value)), Some(db)) = (write, DB.as_ref())
         && let Ok(db) = db.lock()
     {
@@ -111,9 +125,8 @@ pub async fn session_edit(State(node): State<Original>, req: Request) -> Respons
                 Val::Text(value),
             ),
         };
-        let _ = db.run(sql, &[v, Val::Text(id)]);
+        let _ = db.run(sql, &[v, Val::Text(id.into())]);
     }
-    res
 }
 
 /// The Mute and Alert switches pick a level from the session's room and the alert-level table, both

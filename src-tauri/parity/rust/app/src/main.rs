@@ -11,6 +11,7 @@ mod original;
 mod queue;
 mod queues;
 mod rooms;
+mod setters;
 mod snippets;
 mod terminals;
 mod units;

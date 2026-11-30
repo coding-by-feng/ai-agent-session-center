@@ -36,13 +36,13 @@ fn text(o: &Object, key: &str) -> Option<String> {
         _ => None,
     }
 }
-fn error(status: u16, body: &str) -> Response {
+pub fn error(status: u16, body: &str) -> Response {
     let status = axum::http::StatusCode::from_u16(status).unwrap_or_default();
     (status, json(body.into())).into_response()
 }
 
 /// `resolveSessionId`.
-fn resolve(id: &str) -> Option<String> {
+pub fn resolve(id: &str) -> Option<String> {
     let aliases = ALIASES.lock().ok()?.clone();
     let store = STORE.lock().ok()?;
     liteplus_server::session_alias::follow(

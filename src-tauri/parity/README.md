@@ -146,6 +146,11 @@ Rust-owned cards, checked live after the restore batch. On purpose a Rust kill s
 session; Node's folder scan and its kill of a bare hook-reported pid are not ported, so an external card's kill, like a
 central's, goes to Node (404 there). Still Node's: take-input, reconnect, restart, resume, fork, clone, spawn-floating.
 
+Setters (`setters.rs`, switched mode, plainly local): title, remark, pin, pinned order, AI popups, Automation, sharing,
+share-all, alert level, Mute, Alert, accent and model on Rust-owned cards, checked live by id and by old terminal id.
+Mute and Alert read the rooms in Rust and the level table from Node. Sharing does not raise the rooms' revision here
+(Node numbers it), and `GET /api/rooms` maps only ids the store holds. A refused body still goes to Node, except `hook-level`.
+
 
 `/effort ultracode` and `/remote-control <name>` are typed once the output shows `Claude Code`, 2.5 s later and
 800 ms apart, as Node does; anything else goes to Node) de-duplicates like `findActiveSessionByConfig`,

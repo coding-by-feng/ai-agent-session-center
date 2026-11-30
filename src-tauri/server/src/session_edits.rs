@@ -130,7 +130,8 @@ fn place_visible(
         .collect()
 }
 
-fn set_pinned_order(store: &mut Store, requested: &[Units], remote: bool) -> usize {
+/// `setPinnedOrder`: the cards whose place changed, in list order.
+pub fn set_pinned_order(store: &mut Store, requested: &[Units], remote: bool) -> Vec<Units> {
     let pinned: Vec<(Units, Option<f64>)> = store
         .ids()
         .into_iter()
@@ -147,7 +148,7 @@ fn set_pinned_order(store: &mut Store, requested: &[Units], remote: bool) -> usi
     } else {
         plan(&pinned, requested)
     };
-    let mut changed = 0;
+    let mut changed = Vec::new();
     for (id, old) in &pinned {
         let Some(place) = order.iter().position(|x| x == id) else {
             continue;
@@ -158,10 +159,45 @@ fn set_pinned_order(store: &mut Store, requested: &[Units], remote: bool) -> usi
         }
         if let Some(s) = store.get_mut(id) {
             put(s, "pinOrder", Json::Num(n));
-            changed += 1;
+            changed.push(id.clone());
         }
     }
     changed
+}
+
+/// `ownAlertLevel`: the card's own level, or the older switches read as one (Alert wins over Mute).
+pub fn own_level(card: &Object) -> Option<&str> {
+    if let Some(Json::Str(l)) = card.get(&units("alertLevel")) {
+        if let Some(l) = ALERT_LEVELS.iter().find(|a| units(a) == *l) {
+            return Some(l);
+        }
+    }
+    if is(card, "alerted", &Json::Bool(true)) {
+        return Some("loud");
+    }
+    is(card, "muted", &Json::Bool(true)).then_some("silent")
+}
+
+/// `levelAfterMute` / `levelAfterAlert`: `None` is no change, `Some(None)` clears the level.
+pub fn level_after(
+    alert: bool,
+    own: Option<&str>,
+    followed: &str,
+    on: bool,
+) -> Option<Option<&'static str>> {
+    let is_on = |l: &str| {
+        if alert {
+            l == "loud" || l == "urgent"
+        } else {
+            l == "silent"
+        }
+    };
+    match (alert, on) {
+        (true, true) => (!own.is_some_and(is_on)).then_some(Some("loud")),
+        (false, true) => Some(Some("silent")),
+        _ if own.is_some_and(|l| !is_on(l)) => None,
+        _ => Some(is_on(followed).then_some("normal")),
+    }
 }
 
 /// How many open cards share-all would share (`changed.length`: Node republishes rooms when > 0).
@@ -298,6 +334,25 @@ pub fn from_route(action: &str, body: &Object, remote: bool) -> Option<Edit> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn switches_pick_a_level() {
+        let l = level_after;
+        assert_eq!(
+            l(false, Some("urgent"), "normal", true),
+            Some(Some("silent"))
+        );
+        assert_eq!(l(false, Some("loud"), "normal", false), None);
+        assert_eq!(
+            l(false, Some("silent"), "silent", false),
+            Some(Some("normal"))
+        );
+        assert_eq!(l(false, None, "quiet", false), Some(None));
+        assert_eq!(l(true, Some("urgent"), "normal", true), None);
+        assert_eq!(l(true, Some("quiet"), "normal", true), Some(Some("loud")));
+        assert_eq!(l(true, Some("quiet"), "loud", false), None);
+        assert_eq!(l(true, Some("loud"), "urgent", false), Some(Some("normal")));
+    }
 
     #[test]
     fn pin_plan_keeps_old_order_for_the_rest() {
