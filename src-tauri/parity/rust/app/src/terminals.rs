@@ -21,7 +21,8 @@ pub static SWITCHED: LazyLock<bool> =
     LazyLock::new(|| std::env::var("LITEPLUS_SWITCHED").is_ok_and(|v| v == "1"));
 
 /// `POST /api/terminals` fields the switched path handles; any other field goes to Node.
-const HANDLED: [&str; 11] = [
+const HANDLED: [&str; 12] = [
+    "startupCommand",
     "remoteControlName",
     "permissionMode",
     "model",
@@ -145,6 +146,7 @@ struct Flags<'a> {
 }
 
 fn launch_line(
+    startup: Option<&str>,
     resume: Option<&str>,
     title: Option<&str>,
     work_dir: &str,
@@ -154,9 +156,11 @@ fn launch_line(
     use liteplus_server::launch_line as ll;
     // `createTerminal` names every launch, a resume too, so the folder's count moves on either way.
     let name = title.map_or_else(|| auto_session_name(work_dir, home), str::to_string);
-    let line = match resume {
-        Some(id) => ll::claude_resume_line(id, f.permission_mode, f.model, f.effort),
-        None => ll::apply_claude_launch_flags(
+    let line = match (startup, resume) {
+        // `buildStartupLaunchCommand`: the title only (an auto name is taken, never typed), no flags.
+        (Some(line), _) => ll::append_session_name(line, title),
+        (None, Some(id)) => ll::claude_resume_line(id, f.permission_mode, f.model, f.effort),
+        (None, None) => ll::apply_claude_launch_flags(
             &ll::append_session_name("claude", Some(&name)),
             f.model,
             f.effort,
@@ -311,6 +315,35 @@ fn spawn(
 }
 
 /// `POST /api/terminals` for a plain local `claude` launch in switched mode.
+/// The launch kinds Rust types itself: plain `claude` (`command` absent or `claude`), or a workspace
+/// restore's `command: ''` with a `startupCommand`, which Node types as it is (named, then tapped).
+/// A startup line Node would rewrite further (Codex and OpenCode launch flags, a central's MCP keys),
+/// one over the schema's 1024, one beside a resume (whose line is built from it) or a blank one stays Node's.
+fn launch_kind_is_plain(o: &Object) -> bool {
+    let startup = o.get(&units("startupCommand"));
+    match o.get(&units("command")) {
+        None => startup.is_none(),
+        Some(Json::Str(c)) if *c == units("claude") => startup.is_none(),
+        Some(Json::Str(c)) if c.is_empty() => {
+            let Some(Json::Str(line)) = startup else {
+                return false;
+            };
+            let text = String::from_utf16_lossy(line).to_lowercase();
+            !line.is_empty()
+                && line.len() <= 1024
+                && match o.get(&units("resumeSessionId")) {
+                    None => true,
+                    Some(Json::Str(r)) => r.is_empty(),
+                    Some(_) => false,
+                }
+                && !["codex", "opencode", "aasc_mcp_token", "mcp_servers."]
+                    .iter()
+                    .any(|w| text.contains(w))
+        }
+        _ => false,
+    }
+}
+
 pub async fn create(State(node): State<Original>, req: Request) -> Response {
     if !*SWITCHED || !crate::local::is_plain_local(&req) {
         return original::proxy(State(node), req).await;
@@ -330,7 +363,7 @@ pub async fn create(State(node): State<Original>, req: Request) -> Response {
         Some(Json::Obj(o)) => {
             o.iter()
                 .all(|(k, _)| HANDLED.iter().any(|h| units(h) == *k))
-                && str_field(o, "command").is_none_or(|c| c == "claude")
+                && launch_kind_is_plain(o)
                 // Zod's `permissionMode: z.string().max(100)`: anything else is Node's 400.
                 && match o.get(&units("permissionMode")) {
                     None => true,
@@ -425,7 +458,12 @@ pub async fn create(State(node): State<Original>, req: Request) -> Response {
         model: model.as_deref(),
         effort: effort.as_deref(),
     };
+    // `stripCentralLaunch(sanitizeModelInCommand(startupCommand))`: the strip is a no-op here, as lines
+    // naming a central's keys went to Node.
+    let startup = str_field(&body, "startupCommand")
+        .map(|c| liteplus_server::launch_line::sanitize_model_in_command(&c));
     let line = launch_line(
+        startup.as_deref(),
         resume.as_deref(),
         title.as_deref(),
         &work_dir,
@@ -437,15 +475,19 @@ pub async fn create(State(node): State<Original>, req: Request) -> Response {
     // given up after 30 s without the banner.
     let remote_control = str_field(&body, "remoteControlName");
     let after_start = AfterStart {
-        commands: liteplus_server::launch_line::after_start_commands(
-            "claude",
-            effort.as_deref(),
-            if resume.is_some() {
-                None
-            } else {
-                remote_control.as_deref()
-            },
-        ),
+        commands: if startup.is_some() {
+            Vec::new()
+        } else {
+            liteplus_server::launch_line::after_start_commands(
+                "claude",
+                effort.as_deref(),
+                if resume.is_some() {
+                    None
+                } else {
+                    remote_control.as_deref()
+                },
+            )
+        },
         give_up: resume.is_some().then(|| std::time::Duration::from_secs(30)),
     };
     if let Err(e) = spawn(&id, &work_dir, &line, after_start) {
@@ -464,7 +506,9 @@ pub async fn create(State(node): State<Original>, req: Request) -> Response {
         work_dir,
         home,
         title,
-        command: "claude".into(),
+        // `effectiveCommand`: `command || startupCommand || 'claude'`.
+        command: startup.clone().unwrap_or_else(|| "claude".into()),
+        startup_command: startup.clone(),
         permission_mode: permission_mode.clone(),
         model: model.clone(),
         effort_level: effort.clone(),

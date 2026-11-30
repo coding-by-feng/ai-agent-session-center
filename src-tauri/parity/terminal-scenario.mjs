@@ -62,6 +62,20 @@ if (process.env.RESUME !== '0' && alphaId) {
   type(r, 'after resume');
   await until('resumed answered', async () => Object.values(await sessions()).some((s) => s.terminalId === r && s.status === 'waiting'), 8000).catch((e) => console.log(String(e)));
 }
+// A workspace restore's raw line (command '' + startupCommand): typed as saved, named, never given the
+// request's model or effort; then one without a title, which takes an auto name it never types (the next
+// plain launch's #n shows it), and a startup request that dedups onto a live `claude` card.
+if (process.env.STARTUP !== '0') {
+  const g = await start({ command: '', startupCommand: 'claude --model opus --permission-mode plan', sessionTitle: 'Gamma', originalSessionId: 'gamma-orig', model: 'sonnet', effortLevel: 'ultracode' });
+  await until('Gamma linked', async () => Object.values(await sessions()).some((s) => s.terminalId === g && s.status !== 'connecting'), 8000).catch((e) => console.log(String(e)));
+  const u = await start({ command: '', startupCommand: 'claude --continue', forceNew: true });
+  // Its first hook must land before the next launch: a hook within 5 ms of a card's creation shares its time label.
+  await until('untitled startup linked', async () => Object.values(await sessions()).some((s) => s.terminalId === u && s.status !== 'connecting'), 8000).catch((e) => console.log(String(e)));
+  await sleep(300);
+  await start({ forceNew: true });
+  const probe = await post('/api/terminals', { workingDir: WORK_DIR, command: '', startupCommand: 'claude --continue' });
+  console.log(label(`startup dedup: ${probe.status} ${JSON.stringify(probe.body)}`));
+}
 await sleep(500);
 const list = await sessions();
 // What each launch passed to the agent, in launch order.

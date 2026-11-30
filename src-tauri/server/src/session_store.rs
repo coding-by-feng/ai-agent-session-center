@@ -49,6 +49,8 @@ pub struct TerminalCard {
     pub permission_mode: Option<String>,
     pub model: Option<String>,
     pub effort_level: Option<String>,
+    /// `config.startupCommand` (a workspace restore's raw line), kept on the card as `startupCommand`.
+    pub startup_command: Option<String>,
 }
 
 /// The per-session side maps a Priority 1 re-key carries to the new id.
@@ -549,6 +551,9 @@ impl Store {
         }
         if let Some(cli) = agent_kind_of_command(&t.command) {
             put(&mut o, "cliSource", s(cli));
+        }
+        if let Some(startup) = &t.startup_command {
+            put(&mut o, "startupCommand", s(startup));
         }
         put(
             &mut o,
@@ -1412,6 +1417,7 @@ mod terminal_tests {
             permission_mode: None,
             model: None,
             effort_level: None,
+            startup_command: None,
         };
         let o = store.create_terminal_session(&card, 5.0);
         assert_eq!(text(o, "status"), Some(&units("connecting")));
@@ -1444,6 +1450,7 @@ mod terminal_tests {
             permission_mode: None,
             model: None,
             effort_level: None,
+            startup_command: None,
         };
         store.create_terminal_session(&card("term-2"), 1.0);
         store.create_terminal_session(&card("term-3"), 1.0);
