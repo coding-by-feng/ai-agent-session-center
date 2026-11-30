@@ -67,7 +67,7 @@ if (process.env.RESUME !== '0' && alphaId) {
 // request's model or effort; then one without a title, which takes an auto name it never types (the next
 // plain launch's #n shows it), and a startup request that dedups onto a live `claude` card.
 if (process.env.STARTUP !== '0') {
-  const g = await start({ command: '', startupCommand: 'claude --model opus --permission-mode plan', sessionTitle: 'Gamma', originalSessionId: 'gamma-orig', model: 'sonnet', effortLevel: 'ultracode' });
+  const g = await start({ command: '', startupCommand: "claude --model 'opus[1m]' --permission-mode plan", sessionTitle: 'Gamma', originalSessionId: 'gamma-orig', model: 'sonnet', effortLevel: 'ultracode' });
   await until('Gamma linked', async () => Object.values(await sessions()).some((s) => s.terminalId === g && s.status !== 'connecting'), 8000).catch((e) => console.log(String(e)));
   await sleep(300);
   const u = await start({ command: '', startupCommand: 'claude --continue', forceNew: true });
