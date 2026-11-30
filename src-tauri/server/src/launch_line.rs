@@ -389,6 +389,37 @@ pub fn claude_resume_line(
     )
 }
 
+/// sshManager's `ANSI_ESC_RE` (CSI and OSC sequences), removed.
+pub fn strip_ansi_esc(text: &str) -> String {
+    static ANSI: std::sync::LazyLock<Option<regex::Regex>> = std::sync::LazyLock::new(|| {
+        re(r"\x1b\[[0-9;]*[a-zA-Z]|\x1b\][^\n\r\x{2028}\x{2029}]*?(?:\x07|\x1b\\)")
+    });
+    match ANSI.as_ref() {
+        Some(r) => r.replace_all(text, "").into_owned(),
+        None => text.into(),
+    }
+}
+
+/// What a Claude launch types once Claude Code is up (`createTerminal`): `/effort ultracode` (the flag
+/// can't take it) and `/remote-control <name>`, in that order.
+pub fn after_start_commands(
+    command: &str,
+    effort: Option<&str>,
+    remote_control: Option<&str>,
+) -> Vec<String> {
+    if !command.starts_with("claude") {
+        return Vec::new();
+    }
+    let mut cmds = Vec::new();
+    if effort == Some("ultracode") {
+        cmds.push("/effort ultracode".to_string());
+    }
+    if let Some(name) = remote_control.filter(|n| !n.is_empty()) {
+        cmds.push(format!("/remote-control {name}"));
+    }
+    cmds
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -495,5 +526,22 @@ mod tests {
             format!("claude --model opus --effort max --dangerously-skip-permissions --resume '{id}' || claude --model opus --effort max --dangerously-skip-permissions")
         );
         assert_eq!(claude_resume_line("x", None, None, None), "claude");
+    }
+
+    #[test]
+    fn after_start() {
+        assert_eq!(
+            strip_ansi_esc("\x1b[1mClaude\x1b[0m Code\x1b]0;t\x07!"),
+            "Claude Code!"
+        );
+        assert_eq!(
+            after_start_commands("claude --effort xhigh", Some("ultracode"), Some("box-1")),
+            vec![
+                "/effort ultracode".to_string(),
+                "/remote-control box-1".to_string()
+            ]
+        );
+        assert!(after_start_commands("claude", Some("high"), None).is_empty());
+        assert!(after_start_commands("codex", Some("ultracode"), Some("x")).is_empty());
     }
 }

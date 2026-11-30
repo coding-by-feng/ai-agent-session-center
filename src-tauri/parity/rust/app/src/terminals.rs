@@ -21,7 +21,8 @@ pub static SWITCHED: LazyLock<bool> =
     LazyLock::new(|| std::env::var("LITEPLUS_SWITCHED").is_ok_and(|v| v == "1"));
 
 /// `POST /api/terminals` fields the switched path handles; any other field goes to Node.
-const HANDLED: [&str; 10] = [
+const HANDLED: [&str; 11] = [
+    "remoteControlName",
     "permissionMode",
     "model",
     "effortLevel",
@@ -182,7 +183,12 @@ fn random_tail() -> String {
 
 /// Starts the login shell, then types the launch once the shell has printed and gone quiet
 /// (Node's `detectShellReady`, 2 s at most for a local shell).
-fn spawn(id: &str, cwd: &str, command: &str) -> std::io::Result<Arc<Term>> {
+fn spawn(
+    id: &str,
+    cwd: &str,
+    command: &str,
+    after_start: Vec<String>,
+) -> std::io::Result<Arc<Term>> {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".into());
     let launch = Launch {
         program: shell,
@@ -193,13 +199,16 @@ fn spawn(id: &str, cwd: &str, command: &str) -> std::io::Result<Arc<Term>> {
         rows: 40,
         ring_bytes: RING_BYTES,
     };
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<()>();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
     let out_id = id.to_string();
     let exit_id = id.to_string();
     let pty = Pty::spawn(
         launch,
         move |bytes| {
-            let _ = tx.send(());
+            // Read until the line is typed and, when something waits for Claude Code, until its banner.
+            if !tx.is_closed() {
+                let _ = tx.send(bytes.to_vec());
+            }
             if let Some(t) = term(&out_id) {
                 let frame = output_frame(&out_id, bytes);
                 if let Ok(mut subs) = t.subs.lock() {
@@ -235,6 +244,7 @@ fn spawn(id: &str, cwd: &str, command: &str) -> std::io::Result<Arc<Term>> {
         terms.insert(id.to_string(), Arc::clone(&t));
     }
     let typed = Arc::clone(&t);
+    let typed_id = id.to_string();
     let line = format!("{command}\r");
     tokio::spawn(async move {
         let quiet = std::time::Duration::from_millis(300);
@@ -247,13 +257,39 @@ fn spawn(id: &str, cwd: &str, command: &str) -> std::io::Result<Arc<Term>> {
             )
             .await
             {
-                Ok(Some(())) => seen = true,
+                Ok(Some(_)) => seen = true,
                 Ok(None) => return,
                 Err(_) if seen || tokio::time::Instant::now() >= deadline => break,
                 Err(_) => {}
             }
         }
         let _ = typed.pty.write(line.as_bytes());
+        if after_start.is_empty() {
+            return;
+        }
+        // The output after the line, last 16 KiB, until `Claude Code` shows once escapes are removed.
+        let mut buffer: Vec<u8> = Vec::new();
+        while let Some(chunk) = rx.recv().await {
+            buffer.extend(chunk);
+            if buffer.len() > 16384 {
+                buffer.drain(..buffer.len() - 16384);
+            }
+            let text = String::from_utf8_lossy(&buffer);
+            if liteplus_server::launch_line::strip_ansi_esc(&text).contains("Claude Code") {
+                break;
+            }
+        }
+        drop(rx);
+        // Node waits 2.5 s for the prompt, then types each 800 ms apart, while the terminal lives.
+        tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
+        for (i, cmd) in after_start.iter().enumerate() {
+            if i > 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+            }
+            if let Some(t) = term(&typed_id) {
+                let _ = t.pty.write(format!("{cmd}\r").as_bytes());
+            }
+        }
     });
     Ok(t)
 }
@@ -285,8 +321,17 @@ pub async fn create(State(node): State<Original>, req: Request) -> Response {
                     Some(Json::Str(t)) => t.len() <= 100,
                     Some(_) => false,
                 }
-                // `ultracode` is typed as `/effort ultracode` once Claude starts: not ported yet.
-                && str_field(o, "effortLevel").as_deref() != Some("ultracode")
+                // Zod's remoteControlName: a string of at most 100, `[a-zA-Z0-9_.-]+`; anything else is a 400.
+                && match o.get(&units("remoteControlName")) {
+                    None => true,
+                    Some(Json::Str(t)) => {
+                        let t = String::from_utf16_lossy(t);
+                        !t.is_empty()
+                            && t.len() <= 100
+                            && t.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+                    }
+                    Some(_) => false,
+                }
         }
         _ => false,
     };
@@ -371,7 +416,14 @@ pub async fn create(State(node): State<Original>, req: Request) -> Response {
         &home,
         &flags,
     );
-    if let Err(e) = spawn(&id, &work_dir, &line) {
+    // `baseCommand` (`config.command || 'claude'`) is what Node tests, not the typed line.
+    let remote_control = str_field(&body, "remoteControlName");
+    let after_start = liteplus_server::launch_line::after_start_commands(
+        "claude",
+        effort.as_deref(),
+        remote_control.as_deref(),
+    );
+    if let Err(e) = spawn(&id, &work_dir, &line, after_start) {
         eprintln!("[front door] terminal {id} failed: {e}");
         return (
             axum::http::StatusCode::INTERNAL_SERVER_ERROR,

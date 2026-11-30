@@ -114,8 +114,9 @@ de-duplicated, `/exit` ends the card.
 
 Switched mode (`LITEPLUS_SWITCHED=1`, tests only): the front door owns plain local `claude`
 terminals. `POST /api/terminals` (fields workingDir, command `claude`, sessionTitle, forceNew,
-requireExistingDir, resumeSessionId, originalSessionId, permissionMode, model, effortLevel except
-`ultracode` (its `/effort` is typed after start-up: not ported); anything else goes to Node) de-duplicates like `findActiveSessionByConfig`,
+requireExistingDir, resumeSessionId, originalSessionId, permissionMode, model, effortLevel, remoteControlName;
+`/effort ultracode` and `/remote-control <name>` are typed once the output shows `Claude Code`, 2.5 s later and
+800 ms apart, as Node does; anything else goes to Node) de-duplicates like `findActiveSessionByConfig`,
 starts `$SHELL -l` on a PTY (`server/src/pty.rs`), types Node's line once the shell is quiet
 (`server/src/launch_line.rs`: `-n` title or `<folder> #n`, the resume line, the status-line tap
 when its script is in HOME), records originalSessionId's alias and `launchResumeId` and adds

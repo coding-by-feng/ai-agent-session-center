@@ -30,6 +30,7 @@ hook() {
 }
 echo "PARITY-STUB-CLAUDE $SID"
 echo "PARITY-STUB-ARGS $ARGS"
+echo "Claude Code (parity stub)"
 hook SessionStart ",\\"source\\":\\"$SRC\\""
 while IFS= read -r line; do
   [ "$line" = "/exit" ] && { hook SessionEnd ',"reason":"prompt_input_exit"'; exit 0; }
