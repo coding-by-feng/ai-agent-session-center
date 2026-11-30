@@ -29,6 +29,34 @@ pub struct Persist {
     pub session_id: Units,
     pub full_prompt: Option<(Units, f64)>,
     pub upsert: bool,
+    /// `replacesId`: the card's old id when this event re-keyed it (alias it, migrate its rows).
+    pub replaces: Option<Units>,
+}
+
+/// A plain local terminal launch, as `createTerminalSession` reads its config.
+pub struct TerminalCard {
+    pub terminal_id: String,
+    pub host: String,
+    pub username: String,
+    /// The launch folder as given (`~` kept), for `sshConfig.workingDir`.
+    pub working_dir: String,
+    /// The same folder with `~` expanded, for `projectPath`.
+    pub work_dir: String,
+    pub home: String,
+    pub title: Option<String>,
+    pub command: String,
+}
+
+/// The per-session side maps a Priority 1 re-key carries to the new id.
+trait Rekey {
+    fn rekey(&mut self, from: &Units, to: &Units);
+}
+impl<V> Rekey for HashMap<Units, V> {
+    fn rekey(&mut self, from: &Units, to: &Units) {
+        if let Some(v) = self.remove(from) {
+            self.insert(to.clone(), v);
+        }
+    }
 }
 
 #[derive(Default)]
@@ -313,9 +341,43 @@ const COMPACTION_ENDS: [&str; 6] = [
 
 impl Store {
     /// `matchSession` for hooks that name no dashboard terminal.
-    fn matched(&mut self, hook: &Object, id: &Units, event: &str, now: f64) -> Option<()> {
+    fn matched(
+        &mut self,
+        hook: &Object,
+        id: &Units,
+        event: &str,
+        now: f64,
+    ) -> Option<Option<Units>> {
         if self.sessions.contains_key(id) {
-            return Some(());
+            return Some(None);
+        }
+        // Priority 1: a dashboard terminal's first hook takes over the card it pre-created.
+        let cli = text(hook, "cli_source").map(|c| String::from_utf16_lossy(c));
+        let direct = event == "SessionStart"
+            || (matches!(cli.as_deref(), Some("codex" | "antigravity"))
+                && event == "UserPromptSubmit");
+        if let (true, Some(term)) = (direct, text(hook, "agent_terminal_id").cloned()) {
+            let has_terminal = self
+                .sessions
+                .get(&term)
+                .is_some_and(|o| text(o, "terminalId").is_some());
+            if has_terminal {
+                if let Some(mut o) = self.sessions.remove(&term) {
+                    self.order.retain(|x| *x != term);
+                    put(&mut o, "sessionId", Json::Str(id.clone()));
+                    self.order.push(id.clone());
+                    self.sessions.insert(id.clone(), o);
+                    for keyed in [
+                        &mut self.requests as &mut dyn Rekey,
+                        &mut self.under_dialog,
+                        &mut self.spawns,
+                        &mut self.approval_due,
+                    ] {
+                        keyed.rekey(&term, id);
+                    }
+                    return Some(Some(term));
+                }
+            }
         }
         let subagent =
             truthy(field(hook, "parent_session_id")) || truthy(field(hook, "agent_name"));
@@ -388,7 +450,85 @@ impl Store {
         self.counters.insert(name, count);
         self.order.push(id.clone());
         self.sessions.insert(id.clone(), o);
-        Some(())
+        Some(None)
+    }
+
+    /// `createTerminalSession` for a new card (no session owns the terminal yet): the `connecting`
+    /// card a dashboard terminal shows until its agent's first hook (Priority 1) re-keys it.
+    pub fn create_terminal_session(&mut self, t: &TerminalCard, now: f64) -> &Object {
+        let work_dir = units(&t.work_dir);
+        let project = if t.work_dir == t.home {
+            units("Home")
+        } else {
+            t.work_dir
+                .split('/')
+                .rfind(|p| !p.is_empty())
+                .map_or_else(|| units("SSH Session"), units)
+        };
+        let title = t
+            .title
+            .clone()
+            .unwrap_or_else(|| format!("{}:{}", t.host, t.work_dir));
+        let mut event = Object::default();
+        put(&mut event, "type", s("TerminalCreated"));
+        put(&mut event, "detail", s(&format!("SSH \u{2192} {}", t.host)));
+        put(&mut event, "timestamp", Json::Num(now));
+        let mut o = Object::default();
+        let id = units(&t.terminal_id);
+        for (k, v) in [
+            ("sessionId", Json::Str(id.clone())),
+            ("projectPath", Json::Str(work_dir)),
+            ("projectName", Json::Str(project)),
+            ("title", s(&title)),
+            ("status", s("connecting")),
+            ("animationState", s("Walking")),
+            ("emote", s("wave")),
+            ("startedAt", Json::Num(now)),
+            ("lastActivityAt", Json::Num(now)),
+            ("endedAt", Json::Null),
+            ("currentPrompt", s("")),
+            ("promptHistory", Json::Arr(Vec::new())),
+            ("toolUsage", Json::Obj(Object::default())),
+            ("totalToolCalls", Json::Num(0.0)),
+            ("model", s("")),
+            ("subagentCount", Json::Num(0.0)),
+            ("toolLog", Json::Arr(Vec::new())),
+            ("responseLog", Json::Arr(Vec::new())),
+            ("events", Json::Arr(vec![Json::Obj(event)])),
+            ("archived", Json::Num(0.0)),
+            ("source", s("ssh")),
+            ("pendingTool", Json::Null),
+            ("waitingDetail", Json::Null),
+            ("cachedPid", Json::Null),
+            ("queueCount", Json::Num(0.0)),
+            ("terminalId", Json::Str(id.clone())),
+            ("opsTerminalId", Json::Null),
+            ("hadOpsTerminal", Json::Bool(false)),
+            ("sshHost", s(&t.host)),
+            ("sshCommand", s(&t.command)),
+        ] {
+            put(&mut o, k, v);
+        }
+        if let Some(cli) = agent_kind_of_command(&t.command) {
+            put(&mut o, "cliSource", s(cli));
+        }
+        put(&mut o, "permissionMode", Json::Null);
+        let mut ssh = Object::default();
+        for (k, v) in [
+            ("host", s(&t.host)),
+            ("port", Json::Num(22.0)),
+            ("username", s(&t.username)),
+            ("authMethod", s("key")),
+            ("workingDir", s(&t.working_dir)),
+            ("command", s(&t.command)),
+        ] {
+            put(&mut ssh, k, v);
+        }
+        put(&mut o, "sshConfig", Json::Obj(ssh));
+        self.order.retain(|x| *x != id);
+        self.order.push(id.clone());
+        self.sessions.insert(id.clone(), o);
+        &self.sessions[&id]
     }
 
     /// `handleEvent`. `now` is the event's clock (ms). Returns what to write to SQLite.
@@ -460,9 +600,10 @@ impl Store {
         let event = text(hook, "hook_event_name")
             .map(|e| String::from_utf16_lossy(e))
             .unwrap_or_default();
-        if self.matched(hook, &id, &event, now).is_none() {
+        let Some(replaces) = self.matched(hook, &id, &event, now) else {
             return;
-        }
+        };
+        persist.replaces = replaces;
         let counters = &self.counters;
         let prompt_source = &self.prompt_source;
         let Some(o) = self.sessions.get_mut(&id) else {
@@ -1160,5 +1301,72 @@ impl Store {
             }
         }
         Json::Obj(out)
+    }
+}
+
+/// `agentKindOfCommand`: the agent a launch line starts (its first word, path and case dropped).
+pub fn agent_kind_of_command(command: &str) -> Option<&'static str> {
+    let first = command.split_whitespace().next()?;
+    let word = first.rsplit('/').next().unwrap_or(first).to_lowercase();
+    [
+        ("claude", "claude"),
+        ("codex", "codex"),
+        ("opencode", "opencode"),
+        ("agy", "antigravity"),
+    ]
+    .into_iter()
+    .find(|(cmd, _)| *cmd == word)
+    .map(|(_, id)| id)
+}
+
+#[cfg(test)]
+mod terminal_tests {
+    use super::*;
+
+    fn hook(json: &str) -> Object {
+        match liteplus_jsjson::parse(&units(json)) {
+            Some(Json::Obj(o)) => o,
+            _ => Object::default(),
+        }
+    }
+
+    #[test]
+    fn priority_one_takes_over_the_connecting_card() {
+        let mut store = Store::default();
+        let card = TerminalCard {
+            terminal_id: "term-1-a".into(),
+            host: "localhost".into(),
+            username: "local".into(),
+            working_dir: "/w/proj".into(),
+            work_dir: "/w/proj".into(),
+            home: "/h".into(),
+            title: Some("Alpha".into()),
+            command: "claude".into(),
+        };
+        let o = store.create_terminal_session(&card, 5.0);
+        assert_eq!(text(o, "status"), Some(&units("connecting")));
+        assert_eq!(text(o, "cliSource"), Some(&units("claude")));
+        // A hook from another terminal, or not a startup, leaves the card alone.
+        let p = store.handle(&hook(r#"{"session_id":"u1","hook_event_name":"UserPromptSubmit","agent_terminal_id":"term-1-a","tty_path":"/dev/ttys1","cwd":"/w/proj"}"#), 6.0);
+        assert_eq!(p.replaces, None);
+        assert!(store.get(&units("term-1-a")).is_some());
+        let p = store.handle(&hook(r#"{"session_id":"u2","hook_event_name":"SessionStart","agent_terminal_id":"term-1-a","tty_path":"/dev/ttys2","cwd":"/w/proj"}"#), 7.0);
+        assert_eq!(p.replaces, Some(units("term-1-a")));
+        assert!(store.get(&units("term-1-a")).is_none());
+        let o = store.get(&units("u2")).expect("re-keyed");
+        assert_eq!(text(o, "sessionId"), Some(&units("u2")));
+        assert_eq!(text(o, "title"), Some(&units("Alpha")));
+        assert_eq!(store.ids().last(), Some(&units("u2")));
+    }
+
+    #[test]
+    fn kinds_from_the_first_word() {
+        assert_eq!(
+            agent_kind_of_command("/usr/bin/Claude --resume x"),
+            Some("claude")
+        );
+        assert_eq!(agent_kind_of_command("agy"), Some("antigravity"));
+        assert_eq!(agent_kind_of_command("bash"), None);
+        assert_eq!(agent_kind_of_command("  "), None);
     }
 }
