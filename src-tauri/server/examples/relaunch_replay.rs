@@ -33,6 +33,15 @@ fn main() {
             j(str_of(card, "startupCommand")
                 .filter(|c| !c.is_empty())
                 .map(|c| append_session_name(&c, str_of(card, "title").as_deref()))),
+            j(relaunch::fork_line(
+                card,
+                &relaunch::resumable_id(card),
+                &relaunch::copy_title("Fork", card),
+            )),
+            j(relaunch::clone_line(
+                card,
+                &relaunch::copy_title("Clone", card),
+            )),
         ]);
         println!("{}", String::from_utf16_lossy(&stringify(&out)));
     }

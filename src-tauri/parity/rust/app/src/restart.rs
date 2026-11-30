@@ -62,7 +62,7 @@ pub fn refuse_while_restarting(asked: &str) -> Option<Response> {
     })
 }
 
-fn home() -> std::path::PathBuf {
+pub fn home() -> std::path::PathBuf {
     std::env::var_os("HOME").map_or_else(|| "/".into(), Into::into)
 }
 fn truthy(o: &Object, key: &str) -> bool {
@@ -85,7 +85,13 @@ fn ours(id: &str, card: &Object) -> bool {
 }
 
 /// `validateWorkingDir` + `resolveWorkDir` + the fallback to the home folder.
-fn open_in(dir: &str, card: &Object, remote_control: Option<String>, line: &str) -> Option<Opened> {
+pub fn open_in(
+    dir: &str,
+    card: &Object,
+    remote_control: Option<String>,
+    line: &str,
+    lite: bool,
+) -> Option<Opened> {
     if dir.len() > 1024
         || dir
             .strip_prefix('~')
@@ -101,8 +107,12 @@ fn open_in(dir: &str, card: &Object, remote_control: Option<String>, line: &str)
         }
         commands.extend(remote_control.map(|n| format!("/remote-control {n}")));
     }
-    let lite = text(card, "hookLevel").as_deref() == Some("lite");
     terminals::open(dir, line, commands, GIVE_UP, lite)
+}
+
+/// The Automation mark, which a relaunch keeps and a copy does not.
+fn marked(card: &Object) -> bool {
+    text(card, "hookLevel").as_deref() == Some("lite")
 }
 
 /// `reconnectSessionTerminal`: false when the card is gone.
@@ -113,7 +123,7 @@ fn relink(id: &str, terminal: &str, archived: bool) -> bool {
 }
 
 /// The folder a resume or a reconnect starts in; a login stored on the card names its own.
-fn relaunch_dir(card: &Object) -> String {
+pub fn relaunch_dir(card: &Object) -> String {
     let home = || "~".to_string();
     match card.get(&units("sshConfig")) {
         Some(Json::Obj(c)) if text(c, "username").is_some() => {
@@ -124,7 +134,7 @@ fn relaunch_dir(card: &Object) -> String {
 }
 
 /// `consumePendingLink(dir)`: Node drops the front link of that folder, whoever's it is.
-fn consume_link(dir: &str) {
+pub fn consume_link(dir: &str) {
     if let Ok(mut s) = STORE.lock() {
         s.matching.consume(&units(dir), None);
     }
@@ -190,7 +200,7 @@ pub async fn resume(State(node): State<Original>, req: Request) -> Response {
         return error(500, "{\"error\":\"Session not found\"}");
     }
     let dir = relaunch_dir(&mem);
-    let Some(opened) = open_in(&dir, &mem, None, &line) else {
+    let Some(opened) = open_in(&dir, &mem, None, &line, marked(&mem)) else {
         return error(500, "{\"error\":\"Failed to create new terminal\"}");
     };
     consume_link(&dir);
@@ -240,7 +250,7 @@ pub async fn reconnect(State(node): State<Original>, req: Request) -> Response {
     }
     let dir = relaunch_dir(&mem);
     let line = relaunch::reconnect_line(&mem, &home());
-    let opened = line.and_then(|line| open_in(&dir, &mem, None, &line));
+    let opened = line.and_then(|line| open_in(&dir, &mem, None, &line, marked(&mem)));
     let Some(opened) = opened else {
         return error(500, "{\"error\":\"Failed to reconnect terminal\"}");
     };
@@ -336,7 +346,7 @@ async fn restart_card(id: String, mem: Object) -> Result<String, (u16, &'static 
         .or(cfg_dir)
         .unwrap_or_else(|| "~".into());
     // The replacement first: a folder or a spawn that fails leaves the running agent alone.
-    let Some(opened) = open_in(&dir, &mem, remote_control, &line) else {
+    let Some(opened) = open_in(&dir, &mem, remote_control, &line, marked(&mem)) else {
         return Err((
             500,
             "Could not restart the session: the new terminal failed to open, and the running session was left untouched",

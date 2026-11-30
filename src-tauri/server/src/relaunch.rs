@@ -219,3 +219,54 @@ pub fn reconnect_line(card: &Object, home: &Path) -> Option<String> {
         .unwrap_or_else(|| "claude".into());
     Some(renamed(&stored, text(card, "title").as_deref()))
 }
+
+fn with_settings(line: &str, card: &Object, mode: Option<&str>, title: &str) -> String {
+    let line = reconstruct_permission_flags(line, mode);
+    let (model, effort) = (text(card, "model"), text(card, "effortLevel"));
+    let line = replace_launch_flags(&line, model.as_deref(), effort.as_deref());
+    append_session_name(&line, Some(title))
+}
+
+/// `Fork of <title>` / `Clone of <title>`.
+pub fn copy_title(kind: &str, card: &Object) -> String {
+    let full = |k| text(card, k).filter(|t| !t.is_empty());
+    let name = full("title").or_else(|| text(card, "projectName"));
+    format!("{kind} of {}", name.unwrap_or_default())
+}
+
+/// `appendSessionName(buildForkCommand(card, id), title)`.
+pub fn fork_line(card: &Object, id: &str, title: &str) -> Option<String> {
+    if !is_local_claude(card) {
+        return None;
+    }
+    let line = if !id.starts_with("term-") && safe_id(id) {
+        format!("claude --resume '{id}' --fork-session")
+    } else {
+        "claude --continue --fork-session".into()
+    };
+    let skips = launch_command(card).contains("--dangerously-skip-permissions");
+    let mode = text(card, "permissionMode")
+        .filter(|m| !m.is_empty())
+        .or_else(|| skips.then(|| "dangerouslySkipPermissions".into()));
+    Some(with_settings(&line, card, mode.as_deref(), title))
+}
+
+/// The clone route's line.
+pub fn clone_line(card: &Object, title: &str) -> Option<String> {
+    let full = |o: &Object, k| text(o, k).filter(|t| !t.is_empty());
+    let stored = full(card, "startupCommand").or_else(|| match card.get(&units("sshConfig")) {
+        Some(Json::Obj(c)) => full(c, "command"),
+        _ => None,
+    });
+    let base = stored.unwrap_or_else(|| "claude".into());
+    if !is_local_claude(card) || names_cli(&base, "codex") {
+        return None;
+    }
+    let line = strip_session_name(&strip_session_flags(&base)?);
+    Some(with_settings(
+        &line,
+        card,
+        text(card, "permissionMode").as_deref(),
+        title,
+    ))
+}

@@ -56,6 +56,8 @@ pub struct TerminalCard {
     pub effort_level: Option<String>,
     /// `config.startupCommand` (a workspace restore's raw line), kept on the card as `startupCommand`.
     pub startup_command: Option<String>,
+    /// A fork's or clone's origin, as it was asked for.
+    pub fork_of: Option<String>,
 }
 
 #[derive(Default)]
@@ -455,12 +457,14 @@ impl Store {
         for (k, v) in [
             ("host", s(&t.host)),
             ("port", Json::Num(22.0)),
-            ("username", s(&t.username)),
+            ("username", s(&t.username)), // undefined on a copy of a card with no login
             ("authMethod", s("key")),
             ("workingDir", s(&t.working_dir)),
             ("command", s(&t.command)),
         ] {
-            put(&mut ssh, k, v);
+            if k != "username" || !t.username.is_empty() {
+                put(&mut ssh, k, v);
+            }
         }
         put(&mut o, "sshConfig", Json::Obj(ssh));
         // After the optional restore fields Node sets first (none on these cards); `model` keeps its place.
@@ -469,6 +473,10 @@ impl Store {
         }
         if let Some(m) = t.model.as_deref().filter(|m| !m.is_empty()) {
             put(&mut o, "model", s(m));
+        }
+        if let Some(origin) = &t.fork_of {
+            put(&mut o, "isFork", Json::Bool(true));
+            put(&mut o, "originSessionId", s(origin));
         }
         if self.matching.share_new {
             put(&mut o, "remoteVisible", Json::Bool(true));
@@ -868,7 +876,9 @@ impl Store {
                 // coming back) gets its prompts back from SQLite, through the live prompt caps.
                 let empty = arr(o, "promptHistory").is_empty();
                 if let Some(read) = prompt_source.as_ref().filter(|_| empty) {
-                    let saved = read(&id);
+                    // By the id the hook named: a fork's first hook carries its origin's.
+                    let named = text(hook, "session_id").unwrap_or(&id);
+                    let saved = read(named);
                     if !saved.is_empty() {
                         let history: Vec<Json> = saved
                             .into_iter()
@@ -1545,6 +1555,7 @@ mod terminal_tests {
             model: model.map(str::to_string),
             effort_level: None,
             startup_command: None,
+            fork_of: None,
         }
     }
 
@@ -1612,6 +1623,7 @@ mod terminal_tests {
             model: None,
             effort_level: None,
             startup_command: None,
+            fork_of: None,
         };
         let o = store.create_terminal_session(&card, 5.0);
         assert_eq!(text(o, "status"), Some(&units("connecting")));
@@ -1645,6 +1657,7 @@ mod terminal_tests {
             model: None,
             effort_level: None,
             startup_command: None,
+            fork_of: None,
         };
         store.create_terminal_session(&card("term-2"), 1.0);
         store.create_terminal_session(&card("term-3"), 1.0);

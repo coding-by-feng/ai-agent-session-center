@@ -836,45 +836,18 @@ pub async fn create(State(node): State<Original>, req: Request) -> Response {
         // `effectiveCommand`: `command || startupCommand || 'claude'`.
         command: startup.clone().unwrap_or_else(|| "claude".into()),
         startup_command: startup.clone(),
+        fork_of: None,
         permission_mode: permission_mode.clone(),
         model: model.clone(),
         effort_level: effort.clone(),
     };
-    if let Ok(mut store) = STORE.lock() {
-        // `addPendingLink`: of the command's agent; a resume's blank shell names none.
-        let link = liteplus_server::session_matcher::PendingLink {
-            terminal_id: units(&id),
-            cli: match (&startup, &resume) {
-                (Some(line), _) => {
-                    liteplus_server::session_store::agent_kind_of_command(line).map(units)
-                }
-                (None, Some(_)) => None,
-                (None, None) => Some(units("claude")),
-            },
-            created_at: now_ms(),
-        };
-        store.matching.add_link(units(&card.work_dir), link);
-        let session = store.create_terminal_session(&card, now_ms());
-        // `dbUpsertSession(session)` at creation, as Node does.
-        if let Some(Ok(mut db)) = crate::native::DB.as_ref().map(|d| d.lock()) {
-            let _ = db.upsert_session(session);
-        }
-    }
-    crate::broadcast::now(&units(&id));
-    // The connecting timeout (`leaveConnecting`): 30 s for a claude/codex launch, 3 s for anything else.
-    let timeout_command = startup.clone().unwrap_or_else(|| "claude".into());
-    let timeout_id = id.clone();
-    tokio::spawn(async move {
-        let agent = liteplus_server::session_store::is_agent_cli_command(&timeout_command);
-        tokio::time::sleep(std::time::Duration::from_secs(if agent { 30 } else { 3 })).await;
-        let changed = STORE
-            .lock()
-            .map(|mut store| store.leave_connecting(&timeout_id, &timeout_command))
-            .unwrap_or(false);
-        if changed {
-            crate::broadcast::now(&units(&timeout_id));
-        }
-    });
+    // `addPendingLink`: of the command's agent; a resume's blank shell names none.
+    let cli = match (&startup, &resume) {
+        (Some(line), _) => liteplus_server::session_store::agent_kind_of_command(line),
+        (None, Some(_)) => None,
+        (None, None) => Some("claude"),
+    };
+    crate::copies::register(&card, Some(cli.map(units)));
     if let Some(orig) = &original
         && let Ok(mut aliases) = crate::native::ALIASES.lock()
     {

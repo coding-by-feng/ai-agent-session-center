@@ -161,6 +161,12 @@ refuses. Known differences: Node's kill of a relaunched card starts the `|| clau
 answers; the terminal limit is not checked; reconnects that overlap wait for each other instead of sharing one promise.
 The stub `pgrep -P` lists only fake agents, so a close finds the agent in its terminal.
 
+Fork and clone (`copies.rs`, lines in `relaunch.rs`, compared by `relaunch-compare.sh`) of a local `claude` card are Rust's.
+Kept from Node: a copy's first prompt renames it (its title counts as automatic), a copy never takes the Automation mark,
+and a fork of a fork is typed `claude --continue --fork-session`, because a fork's card keeps its terminal id: it continues
+the folder's newest conversation, which need not be that fork's. To compare the lines, `apiRouter.ts` exports
+`buildForkCommand` and `stripClaudeSessionFlags` on this branch.
+
 A Rust terminal answers only a plainly local socket, and takes typing and resizes only from one that subscribed
 (`ws-terminal-check.mjs`, on a switched front door). The control baton and the phone's foreground rule are not ported.
 

@@ -260,7 +260,7 @@ if (process.env.RELAUNCH !== '0' && process.env.BATCH !== '0') {
   const told = [];
   process.on('exit', () => told.length && console.log(`unfinished:\n  ${told.join('\n  ')}`));
   const say = (what, r) => { told.push(`${what}: ${r.status} ${JSON.stringify(r.body)}`); return r; };
-  const card = async (t) => Object.values(await sessions()).find((s) => s.title === t);
+  const card = async (t) => { const all = Object.values(await sessions()); return all.find((s) => s.title === t) ?? all.find((s) => s.sessionId === t || s.terminalId === t); };
   const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
   const watch = async (t, id) => { ws.send(JSON.stringify({ type: 'terminal_subscribe', terminalId: id })); starts.push(id); await until(`${t} relaunched`, async () => { const c = await card(t); return c.terminalId === id && c.status !== 'connecting'; }, 12000).catch((e) => told.push(String(e))); await sleep(400); };
   const fresh = async (t, more = {}) => { const id = await start({ sessionTitle: t, forceNew: true, ...more }); await until(`${t} linked`, async () => (await card(t))?.status === 'idle', 8000).catch((e) => told.push(String(e))); await sleep(400); return { ...(await card(t)), terminalId: id }; };
@@ -347,6 +347,28 @@ if (process.env.RELAUNCH !== '0' && process.env.BATCH !== '0') {
   await until('Zeta typed again', async () => (await prompts(zr.body.terminalId)).length >= 4, 10000).catch((e) => told.push(String(e)));
   await sleep(600);
   told.push(`Zeta typed ${JSON.stringify(await prompts(zr.body.terminalId))}`);
+  // Copies: a fork by the card's old id (its hooks carry the origin's id), a clone, a fork of the fork; the origin stays as it was.
+  // A phone-made name with shell text, a marked card (copies are not marked), ultracode typed again.
+  const og = await fresh("Orig $(id) 'q'", { permissionMode: 'plan', model: 'sonnet', effortLevel: 'ultracode' });
+  const saysUltra = async (t) => { await until(`${t} ultracode`, async () => { const c = await card(t); return c?.promptHistory.some((p) => p.text === '/effort ultracode') && c.status === 'waiting'; }, 12000).catch((e) => told.push(String(e))); await sleep(400); };
+  await saysUltra("Orig $(id) 'q'"); await ask("Orig $(id) 'q'", 'in the origin');
+  await fetch(`${BASE}/api/sessions/${og.sessionId}/hook-level`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{"hookLevel":"lite"}' });
+  let forked;
+  for (const kind of ['fork', 'clone']) {
+    say(`${kind} unknown`, await call(`nobody/${kind}`));
+    const made = say(kind, await call(`${og.terminalId}/${kind}`));
+    const t = `${kind === 'fork' ? 'Fork' : 'Clone'} of Orig $(id) 'q'`;
+    const first = await card(t); told.push(`${kind} new: ${first.status} origin ${first.originSessionId === og.terminalId} fork ${first.isFork} model ${JSON.stringify(first.model)} effort ${first.effortLevel} level ${first.hookLevel} command ${first.sshCommand.replaceAll(og.sessionId, '<origin>')}`);
+    // Its first prompt renames it (the copies' titles count as automatic), so it is found by its terminal from here on.
+    const id = made.body.terminalId; if (kind === 'fork') forked = id; await watch(id, id); await saysUltra(id); await ask(id, `in the ${kind}`); await look(id); told.push(`${kind} title ${(await card(id)).title}`); await look("Orig $(id) 'q'");
+    told.push(`level ${(out.get(made.body.terminalId) ?? '').match(/PARITY-STUB-LEVEL (\S+)/)?.[1]}`);
+  }
+  // A fork of the fork; then both agents exit: each ends its own card, the origin runs on.
+  const f1 = await card(forked); told.push(`fork keeps its id ${f1.sessionId === forked}`);
+  const again = say('fork of a fork', await call(`${f1.sessionId}/fork`));
+  await watch(again.body.terminalId, again.body.terminalId); await look(again.body.terminalId);
+  await exits(forked); await look(forked); await look("Orig $(id) 'q'");
+
   console.log(label(`relaunch:\n  ${told.join('\n  ')}`));
   told.length = 0;
 }
