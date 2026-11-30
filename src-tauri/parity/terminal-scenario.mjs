@@ -75,6 +75,12 @@ if (process.env.STARTUP !== '0') {
   await until('untitled startup linked', async () => Object.values(await sessions()).some((s) => s.terminalId === u && s.status !== 'connecting'), 8000).catch((e) => console.log(String(e)));
   await sleep(300);
   await start({ forceNew: true });
+  // Claude's folder-trust question is answered with Enter.
+  await sleep(300);
+  const t = await start({ command: '', startupCommand: 'claude --parity-trust', sessionTitle: 'Trusty', forceNew: true });
+  await until('trust answered', () => (out.get(t) ?? '').includes('PARITY-TRUSTED'), 8000).catch((e) => console.log(String(e)));
+  await until('Trusty linked', async () => Object.values(await sessions()).some((s) => s.terminalId === t && s.status !== 'connecting'), 8000).catch((e) => console.log(String(e)));
+  await sleep(300);
   const probe = await post('/api/terminals', { workingDir: WORK_DIR, command: '', startupCommand: 'claude --continue' });
   console.log(label(`startup dedup: ${probe.status} ${JSON.stringify(probe.body)}`));
 }

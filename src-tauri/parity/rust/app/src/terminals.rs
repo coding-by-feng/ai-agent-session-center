@@ -254,9 +254,33 @@ fn spawn(
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
     let out_id = id.to_string();
     let exit_id = id.to_string();
+    // Auto-confirm Claude Code's folder-trust prompt (createTerminal, every launch): the last 8192
+    // characters of output, answered with Enter once, watched for 60 s.
+    let trust: Mutex<Option<(std::time::Instant, String)>> =
+        Mutex::new(Some((std::time::Instant::now(), String::new())));
+    let trust_id = id.to_string();
     let pty = Pty::spawn(
         launch,
         move |bytes| {
+            if let Ok(mut watch) = trust.lock()
+                && let Some((since, buffer)) = watch.as_mut()
+            {
+                if since.elapsed() > std::time::Duration::from_secs(60) {
+                    *watch = None;
+                } else {
+                    buffer.push_str(&String::from_utf8_lossy(bytes));
+                    let extra = buffer.chars().count().saturating_sub(8192);
+                    if extra > 0 {
+                        *buffer = buffer.chars().skip(extra).collect();
+                    }
+                    if liteplus_server::launch_line::shows_trust_prompt(buffer) {
+                        *watch = None;
+                        if let Some(t) = term(&trust_id) {
+                            let _ = t.pty.write(b"\r");
+                        }
+                    }
+                }
+            }
             // Read until the line is typed and, when something waits for Claude Code, until its banner.
             if !tx.is_closed() {
                 let _ = tx.send(bytes.to_vec());

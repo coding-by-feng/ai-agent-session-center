@@ -420,6 +420,17 @@ pub fn claude_resume_line(
     )
 }
 
+/// createTerminal's folder-trust watch: Claude Code's "Yes, I trust this folder" once escapes are
+/// removed, then every JS space and comma (its TUI moves the cursor between words), lower-cased.
+pub fn shows_trust_prompt(text: &str) -> bool {
+    strip_ansi_esc(text)
+        .chars()
+        .filter(|c| !re_is_js_space(*c) && *c != ',')
+        .collect::<String>()
+        .to_lowercase()
+        .contains("yesitrustthisfolder")
+}
+
 /// sshManager's `ANSI_ESC_RE` (CSI and OSC sequences), removed.
 pub fn strip_ansi_esc(text: &str) -> String {
     static ANSI: std::sync::LazyLock<Option<regex::Regex>> = std::sync::LazyLock::new(|| {
@@ -596,5 +607,14 @@ mod tests {
         ] {
             assert_eq!(extract_model_from_command(command), model, "{command}");
         }
+    }
+
+    #[test]
+    fn trust_prompt() {
+        assert!(shows_trust_prompt(
+            "\x1b[1m❯ 1. Yes,\x1b[2CI\x1b[1Ctrust\u{a0}this folder\x1b[0m"
+        ));
+        assert!(shows_trust_prompt("YES, I TRUST THIS FOLDER"));
+        assert!(!shows_trust_prompt("Yes, I trust this file"));
     }
 }

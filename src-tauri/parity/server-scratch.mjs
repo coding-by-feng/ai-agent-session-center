@@ -20,8 +20,8 @@ writeFileSync(join(scratch, 'bin', 'claude'), `#!/bin/sh
 for a in "$@"; do [ "$a" = "-p" ] && { cat >/dev/null; sleep "\${PARITY_CLAUDE_DELAY:-1}"; printf 'Here is the day:\\n- Worked on the parity check\\n2) Wrote the stub\\n'; exit 0; }; done
 ARGS=$(for a in "$@"; do printf '[%s]' "$a"; done)
 SID="" SRC=startup
-HOLD=""
-while [ $# -gt 0 ]; do case "$1" in --resume|-r) SID="$2"; SRC=resume; shift;; --parity-hold) HOLD="$2"; shift;; esac; shift; done
+HOLD="" TRUST=""
+while [ $# -gt 0 ]; do case "$1" in --resume|-r) SID="$2"; SRC=resume; shift;; --parity-hold) HOLD="$2"; shift;; --parity-trust) TRUST=1;; esac; shift; done
 [ -n "$SID" ] || SID=$(uuidgen | tr 'A-Z' 'a-z')
 TTY=$(tty)
 hook() {
@@ -31,6 +31,8 @@ hook() {
 }
 echo "PARITY-STUB-CLAUDE $SID"
 echo "PARITY-STUB-ARGS $ARGS"
+# --parity-trust: Claude's folder-trust question, its words split by cursor moves; waits for Enter.
+[ -n "$TRUST" ] && { printf '\\033[1m> 1. Yes,\\033[1CI\\033[1Ctrust this folder\\033[0m\\n'; read -r _; echo "PARITY-TRUSTED"; }
 echo "Claude Code (parity stub)"
 # Each launch, as typed, for a scenario that checks when it started; --parity-hold N delays the first hook.
 echo "$ARGS" >> "$PWD/.parity-launches"

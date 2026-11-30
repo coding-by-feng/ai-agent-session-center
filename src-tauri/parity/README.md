@@ -122,6 +122,9 @@ a startup line naming codex, opencode or a central's MCP keys, one over 1024, or
 in order; a slot frees on the terminal's first hook, its exit or after 20 s; a subscribe starts a waiting card at once);
 the connecting timeout (30 s for claude/codex, 3 s otherwise) turns a still-connecting card idle, `startHeard: false`
 when its terminal was never heard, and a hook from the card's terminal clears that mark (`hearTerminal`);
+Claude Code's folder-trust question is answered with Enter once, as createTerminal does for every launch (the last
+8192 characters of output, escapes, spaces and commas removed, lower-cased, watched for 60 s; the fake asks it
+with `--parity-trust`, and without the Enter the card never links);
 `/effort ultracode` and `/remote-control <name>` are typed once the output shows `Claude Code`, 2.5 s later and
 800 ms apart, as Node does; anything else goes to Node) de-duplicates like `findActiveSessionByConfig`,
 starts `$SHELL -l` on a PTY (`server/src/pty.rs`), types Node's line once the shell is quiet
