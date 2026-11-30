@@ -13,3 +13,5 @@ jiff = "1.0.3"
 icu_collator = "2.4.0"
 icu_locale = "2.4.0"
 sha2 = "0.11.2"
+portable-pty = "0.9.0"
+nix = { version = "0.32.0", features = ["signal", "process"] }

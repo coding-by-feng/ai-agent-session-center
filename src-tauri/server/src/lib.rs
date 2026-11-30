@@ -9,6 +9,7 @@ pub mod hook_queue;
 pub mod iso_date;
 pub mod notes;
 pub mod pending_requests;
+pub mod pty;
 pub mod pty_ring;
 pub mod queue_codec;
 pub mod queue_mirror;

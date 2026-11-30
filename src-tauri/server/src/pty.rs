@@ -1,0 +1,377 @@
+//! Dashboard terminals (`server/sshManager.ts` `createTerminal` / `writeToTerminal` /
+//! `resizeTerminal` / `closeTerminal`, local shells only): a PTY with the launcher's environment
+//! scrubbed, its output kept in the replay ring and handed to a listener, and a close that reaps
+//! the shell's child process groups before the shell (the agent runs in its own group, so killing
+//! only the shell would orphan it). Signals only ever go to this PTY's own descendants.
+use std::io::{Read, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
+
+use crate::pty_ring::Ring;
+
+/// `INHERITED_CLAUDE_SESSION_ENV_KEYS` + `INHERITED_SERVER_ENV_KEYS` (`server/config.ts`): an
+/// inherited `CLAUDE_CODE_CHILD_SESSION` turns off transcript saving in every agent started here.
+pub const STRIPPED_ENV: [&str; 9] = [
+    "CLAUDECODE",
+    "CLAUDE_CODE_CHILD_SESSION",
+    "CLAUDE_CODE_SESSION_ID",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "CLAUDE_CODE_EXECPATH",
+    "AASC_HEADLESS",
+    "AASC_NO_PORT_KILL",
+    "AASC_TEST_QUEUE_DIR",
+    "APP_USER_DATA",
+];
+
+/// `CLAUDE_TUI_ENV_DEFAULTS`: set only when absent (a user's own value wins).
+pub const TUI_DEFAULTS: [(&str, &str); 3] = [
+    ("CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN", "1"),
+    ("DISABLE_AUTO_UPDATE", "true"),
+    ("CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION", "true"),
+];
+
+/// A central's bearer token (`MCP_TOKEN_ENV`): never inherited, only given by its own launch.
+pub const MCP_TOKEN_ENV: &str = "AASC_MCP_TOKEN";
+
+/// A local terminal's environment: the parent's without the stripped keys and the MCP token, with
+/// `AGENT_MANAGER_TERMINAL_ID`, then the TUI defaults for keys not already set, then the launch's
+/// own token when it has one.
+pub fn launch_env(
+    parent: impl IntoIterator<Item = (String, String)>,
+    terminal_id: &str,
+    mcp_token: Option<&str>,
+) -> Vec<(String, String)> {
+    let mut env: Vec<(String, String)> = parent
+        .into_iter()
+        .filter(|(k, _)| !STRIPPED_ENV.contains(&k.as_str()) && k != MCP_TOKEN_ENV)
+        .filter(|(k, _)| k != "AGENT_MANAGER_TERMINAL_ID")
+        .collect();
+    env.push(("AGENT_MANAGER_TERMINAL_ID".into(), terminal_id.into()));
+    for (k, v) in TUI_DEFAULTS {
+        if !env.iter().any(|(key, _)| key == k) {
+            env.push((k.into(), v.into()));
+        }
+    }
+    if let Some(token) = mcp_token {
+        env.push((MCP_TOKEN_ENV.into(), token.into()));
+    }
+    env
+}
+
+/// What to start.
+pub struct Launch {
+    pub program: String,
+    pub args: Vec<String>,
+    pub cwd: std::path::PathBuf,
+    pub env: Vec<(String, String)>,
+    pub cols: u16,
+    pub rows: u16,
+    /// The replay ring's size in bytes.
+    pub ring_bytes: usize,
+}
+
+/// One running terminal.
+pub struct Pty {
+    pid: Option<u32>,
+    writer: Mutex<Box<dyn Write + Send>>,
+    master: Mutex<Box<dyn MasterPty + Send>>,
+    child: Mutex<Box<dyn Child + Send + Sync>>,
+    ring: Arc<Mutex<Ring>>,
+    geometry: Mutex<(u16, u16)>,
+    exited: Arc<AtomicBool>,
+}
+
+impl Pty {
+    /// Starts it (`xterm-256color`, the environment exactly as given). Output goes to the ring,
+    /// then to `on_output`, on a reader thread; `on_exit` runs once when the PTY closes.
+    pub fn spawn(
+        launch: Launch,
+        on_output: impl Fn(&[u8]) + Send + 'static,
+        on_exit: impl FnOnce() + Send + 'static,
+    ) -> std::io::Result<Pty> {
+        let io = |e: Box<dyn std::error::Error + Send + Sync>| std::io::Error::other(e.to_string());
+        let size = PtySize {
+            rows: launch.rows,
+            cols: launch.cols,
+            pixel_width: 0,
+            pixel_height: 0,
+        };
+        let pair = native_pty_system()
+            .openpty(size)
+            .map_err(|e| io(e.into()))?;
+        let mut cmd = CommandBuilder::new(&launch.program);
+        cmd.args(&launch.args);
+        cmd.cwd(&launch.cwd);
+        cmd.env_clear();
+        for (k, v) in &launch.env {
+            cmd.env(k, v);
+        }
+        cmd.env("TERM", "xterm-256color");
+        let child = pair.slave.spawn_command(cmd).map_err(|e| io(e.into()))?;
+        drop(pair.slave);
+        let mut reader = pair.master.try_clone_reader().map_err(|e| io(e.into()))?;
+        let writer = pair.master.take_writer().map_err(|e| io(e.into()))?;
+        let ring = Arc::new(Mutex::new(Ring::new(launch.ring_bytes)));
+        let exited = Arc::new(AtomicBool::new(false));
+        let (ring2, exited2) = (Arc::clone(&ring), Arc::clone(&exited));
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 16 * 1024];
+            loop {
+                match reader.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        if let Ok(mut r) = ring2.lock() {
+                            r.write(&buf[..n]);
+                        }
+                        on_output(&buf[..n]);
+                    }
+                }
+            }
+            exited2.store(true, Ordering::SeqCst);
+            on_exit();
+        });
+        Ok(Pty {
+            pid: child.process_id(),
+            writer: Mutex::new(writer),
+            master: Mutex::new(pair.master),
+            child: Mutex::new(child),
+            ring,
+            geometry: Mutex::new((launch.cols, launch.rows)),
+            exited,
+        })
+    }
+
+    /// The shell's pid.
+    pub fn pid(&self) -> Option<u32> {
+        self.pid
+    }
+
+    pub fn write(&self, data: &[u8]) -> std::io::Result<()> {
+        let mut w = self
+            .writer
+            .lock()
+            .map_err(|_| std::io::Error::other("writer poisoned"))?;
+        w.write_all(data)?;
+        w.flush()
+    }
+
+    /// `resizeTerminal`: `Err` with the reason when the PTY refuses (its process may be gone).
+    pub fn resize(&self, cols: u16, rows: u16) -> Result<(), String> {
+        let size = PtySize {
+            rows,
+            cols,
+            pixel_width: 0,
+            pixel_height: 0,
+        };
+        let master = self.master.lock().map_err(|_| "pty poisoned".to_string())?;
+        master.resize(size).map_err(|e| e.to_string())?;
+        if let Ok(mut g) = self.geometry.lock() {
+            *g = (cols, rows);
+        }
+        Ok(())
+    }
+
+    /// `getTerminalGeometry`: (cols, rows).
+    pub fn geometry(&self) -> (u16, u16) {
+        self.geometry.lock().map_or((0, 0), |g| *g)
+    }
+
+    /// What a joining client is replayed.
+    pub fn snapshot(&self) -> Vec<u8> {
+        self.ring
+            .lock()
+            .map_or_else(|_| Vec::new(), |r| r.snapshot())
+    }
+
+    pub fn has_exited(&self) -> bool {
+        self.exited.load(Ordering::SeqCst)
+    }
+
+    /// `closeTerminal`: each child of the shell is group-terminated (SIGTERM, then SIGKILL after
+    /// 2 s), then the shell is killed. Returns once every child has gone, or false when one
+    /// outlived SIGKILL (`closeTerminalAndWait`).
+    pub fn close(&self) -> bool {
+        let children = self.pid.map(child_pids).unwrap_or_default();
+        // Every child is signalled, even after one outlives SIGKILL.
+        let results: Vec<bool> = children.into_iter().map(terminate_tree).collect();
+        let gone = results.iter().all(|ok| *ok);
+        if let Ok(mut child) = self.child.lock() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        gone
+    }
+}
+
+/// `listChildPids`: `pgrep -P <pid>`.
+pub fn child_pids(pid: u32) -> Vec<u32> {
+    let Ok(out) = std::process::Command::new("pgrep")
+        .args(["-P", &pid.to_string()])
+        .output()
+    else {
+        return Vec::new();
+    };
+    String::from_utf8_lossy(&out.stdout)
+        .split_whitespace()
+        .filter_map(|s| s.parse().ok())
+        .filter(|n| *n > 0)
+        .collect()
+}
+
+fn alive(pid: i32) -> bool {
+    // Signal 0 only checks that the process exists.
+    nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid), None).is_ok()
+}
+
+/// `terminateProcessTree`: SIGTERM to the pid's group (never a group of 1 or less, nor this
+/// server's own group), else to the pid; SIGKILL after 2 s. True once it is gone.
+pub fn terminate_tree(pid: u32) -> bool {
+    use nix::sys::signal::{kill, killpg, Signal};
+    use nix::unistd::{getpgid, Pid};
+    let Ok(raw) = i32::try_from(pid) else {
+        return true;
+    };
+    if raw <= 1 || !alive(raw) {
+        return true;
+    }
+    let target = Pid::from_raw(raw);
+    let group = getpgid(Some(target)).ok();
+    let own = getpgid(None).ok();
+    let signal = |sig: Signal| {
+        let sent =
+            group.is_some_and(|g| g.as_raw() > 1 && Some(g) != own && killpg(g, sig).is_ok());
+        if !sent {
+            let _ = kill(target, sig);
+        }
+    };
+    let wait = |limit: Duration| {
+        let start = Instant::now();
+        while start.elapsed() < limit {
+            if !alive(raw) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        !alive(raw)
+    };
+    signal(Signal::SIGTERM);
+    if wait(Duration::from_secs(2)) {
+        return true;
+    }
+    signal(Signal::SIGKILL);
+    wait(Duration::from_secs(1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    fn sh(script: &str, out: mpsc::Sender<Vec<u8>>) -> Pty {
+        let launch = Launch {
+            program: "/bin/sh".into(),
+            args: vec!["-c".into(), script.into()],
+            cwd: std::env::temp_dir(),
+            env: launch_env(
+                [
+                    ("PATH".to_string(), "/usr/bin:/bin".to_string()),
+                    ("CLAUDE_CODE_CHILD_SESSION".into(), "1".into()),
+                    ("AASC_MCP_TOKEN".into(), "inherited".into()),
+                    ("DISABLE_AUTO_UPDATE".into(), "mine".into()),
+                ],
+                "term-test",
+                None,
+            ),
+            cols: 100,
+            rows: 30,
+            ring_bytes: 4096,
+        };
+        Pty::spawn(
+            launch,
+            move |b| {
+                let _ = out.send(b.to_vec());
+            },
+            || {},
+        )
+        .unwrap()
+    }
+
+    fn until(rx: &mpsc::Receiver<Vec<u8>>, seen: &mut String, needle: &str) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !seen.contains(needle) && Instant::now() < deadline {
+            if let Ok(b) = rx.recv_timeout(Duration::from_millis(100)) {
+                seen.push_str(&String::from_utf8_lossy(&b));
+            }
+        }
+        seen.contains(needle)
+    }
+
+    #[test]
+    fn scrubs_the_environment() {
+        let env = launch_env(
+            [
+                ("CLAUDECODE".to_string(), "1".to_string()),
+                ("APP_USER_DATA".into(), "/x".into()),
+                ("AASC_MCP_TOKEN".into(), "old".into()),
+                ("HOME".into(), "/h".into()),
+                ("CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN".into(), "0".into()),
+            ],
+            "term-1",
+            Some("new"),
+        );
+        let get = |k: &str| {
+            env.iter()
+                .find(|(key, _)| key == k)
+                .map(|(_, v)| v.as_str())
+        };
+        assert_eq!(get("CLAUDECODE"), None);
+        assert_eq!(get("APP_USER_DATA"), None);
+        assert_eq!(get("HOME"), Some("/h"));
+        assert_eq!(get("AGENT_MANAGER_TERMINAL_ID"), Some("term-1"));
+        assert_eq!(get("CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN"), Some("0"));
+        assert_eq!(get("DISABLE_AUTO_UPDATE"), Some("true"));
+        assert_eq!(get("AASC_MCP_TOKEN"), Some("new"));
+        assert_eq!(env.iter().filter(|(k, _)| k == "AASC_MCP_TOKEN").count(), 1);
+    }
+
+    #[test]
+    fn runs_writes_resizes_and_replays() {
+        let (tx, rx) = mpsc::channel();
+        let pty = sh(
+            r#"echo "env:${CLAUDE_CODE_CHILD_SESSION:-none}:${AASC_MCP_TOKEN:-none}:$AGENT_MANAGER_TERMINAL_ID:$DISABLE_AUTO_UPDATE"; read line; echo "got:$line"; read again; stty size"#,
+            tx,
+        );
+        let mut seen = String::new();
+        assert!(
+            until(&rx, &mut seen, "env:none:none:term-test:mine"),
+            "{seen}"
+        );
+        pty.write(b"hello\r").unwrap();
+        assert!(until(&rx, &mut seen, "got:hello"), "{seen}");
+        pty.resize(132, 50).unwrap();
+        assert_eq!(pty.geometry(), (132, 50));
+        pty.write(b"\r").unwrap();
+        assert!(until(&rx, &mut seen, "50 132"), "{seen}");
+        assert!(String::from_utf8_lossy(&pty.snapshot()).contains("got:hello"));
+        pty.close();
+    }
+
+    #[test]
+    fn close_reaps_the_agent_group() {
+        let (tx, rx) = mpsc::channel();
+        // The "agent": a child in its own process group, as an interactive shell starts it.
+        let pty = sh("set -m; sleep 300 & echo child:$!; wait", tx);
+        let mut seen = String::new();
+        assert!(until(&rx, &mut seen, "\n"), "{seen}");
+        let shell = pty.pid().unwrap();
+        let kids = child_pids(shell);
+        assert_eq!(kids.len(), 1, "{seen}");
+        assert!(pty.close());
+        assert!(!alive(kids[0] as i32));
+        assert!(!alive(shell as i32));
+        assert!(alive(std::process::id() as i32));
+    }
+}
