@@ -15,6 +15,15 @@ use crate::session_trim::{
     MAX_PROMPT_CHARS, TOOL_DETAIL_KEEP,
 };
 
+/// The SQLite writes one hook asks for: `insertFullPrompt` (UserPromptSubmit), then
+/// `upsertSession` on the persisted events.
+#[derive(Default, Debug)]
+pub struct Persist {
+    pub session_id: Units,
+    pub full_prompt: Option<(Units, f64)>,
+    pub upsert: bool,
+}
+
 #[derive(Default)]
 pub struct Store {
     order: Vec<Units>,
@@ -273,8 +282,19 @@ impl Store {
         Some(())
     }
 
-    /// `handleEvent`. `now` is the event's clock (ms).
-    pub fn handle(&mut self, hook: &Object, now: f64) {
+    /// `handleEvent`. `now` is the event's clock (ms). Returns what to write to SQLite.
+    pub fn handle(&mut self, hook: &Object, now: f64) -> Persist {
+        let mut persist = Persist::default();
+        self.apply(hook, now, &mut persist);
+        persist
+    }
+
+    /// The session as last handled, for `db::upsert_session`.
+    pub fn get(&self, id: &[u16]) -> Option<&Object> {
+        self.sessions.get(id)
+    }
+
+    fn apply(&mut self, hook: &Object, now: f64, persist: &mut Persist) {
         let Some(id) = text(hook, "session_id").cloned() else {
             return;
         };
@@ -376,6 +396,7 @@ impl Store {
                 put(o, "pendingProceedAt", Json::Null);
                 let prompt = text(hook, "prompt").cloned().unwrap_or_default();
                 put(o, "currentPrompt", Json::Str(trim_current_prompt(&prompt)));
+                persist.full_prompt = Some((prompt.clone(), now));
                 let history = arr(o, "promptHistory");
                 let entry = obj(vec![
                     ("text", Json::Str(truncate_text(&prompt, MAX_PROMPT_CHARS))),
@@ -603,6 +624,10 @@ impl Store {
         if events.len() > 50 {
             events.remove(0);
         }
+        // DB_PERSIST_EVENTS
+        persist.upsert =
+            ["SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"].contains(&event.as_str());
+        persist.session_id = id;
     }
 
     /// `getAllSessions()`: every session keyed by its id, in insertion order.

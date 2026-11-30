@@ -7,6 +7,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use axum::body::{Body, to_bytes};
 use axum::extract::{Request, State};
 use liteplus_jsjson::{Json, parse, stringify, units};
+use liteplus_server::db::Db;
 use liteplus_server::session_store::Store;
 
 use axum::Router;
@@ -89,6 +90,29 @@ async fn health_check() -> Response {
 
 /// The session store: hooks reach it only after the original accepted them.
 pub static STORE: LazyLock<Mutex<Store>> = LazyLock::new(Mutex::default);
+/// The SQLite history, when `LITEPLUS_DB` names its file (Node still writes its own).
+static DB: LazyLock<Option<Mutex<Db>>> = LazyLock::new(|| {
+    let path = std::env::var_os("LITEPLUS_DB")?;
+    Db::open(std::path::Path::new(&path)).ok().map(Mutex::new)
+});
+
+/// One accepted hook: the store, then the SQLite writes it asks for (as `handleEvent` does).
+pub fn apply_hook(hook: &liteplus_jsjson::Object) {
+    let Ok(mut store) = STORE.lock() else { return };
+    let persist = store.handle(hook, now_ms());
+    let (Some(db), Some(session)) = (DB.as_ref(), store.get(&persist.session_id)) else {
+        return;
+    };
+    let Ok(mut db) = db.lock() else { return };
+    let id = String::from_utf16_lossy(&persist.session_id);
+    if let Some((prompt, at)) = &persist.full_prompt {
+        db.insert_full_prompt(&id, &String::from_utf16_lossy(prompt), *at);
+    }
+    if persist.upsert {
+        let _ = db.upsert_session(session);
+    }
+}
+
 /// Caps a hook body read into memory.
 const MAX_HOOK_BYTES: usize = 16 * 1024 * 1024;
 
@@ -119,9 +143,8 @@ async fn hooks(State(node): State<Original>, req: Request) -> Response {
         .and_then(|t| parse(&units(t)));
     if res.status().is_success()
         && let Some(Json::Obj(hook)) = hook
-        && let Ok(mut store) = STORE.lock()
     {
-        store.handle(&hook, now_ms());
+        apply_hook(&hook);
     }
     res
 }

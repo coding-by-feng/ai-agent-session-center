@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub mod background_tasks;
+pub mod db;
 pub mod hook_queue;
 pub mod iso_date;
 pub mod pty_ring;
