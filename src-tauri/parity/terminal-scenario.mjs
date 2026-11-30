@@ -12,8 +12,11 @@ const ws = new WebSocket(`${BASE.replace('http', 'ws')}/?clientId=parity-harness
 const out = new Map();
 const updates = new Map();
 const starts = [];
+const removed = [], teams = [];
 ws.on('message', (raw) => {
   const m = JSON.parse(String(raw));
+  if (m.type === 'session_removed') removed.push(m.sessionId);
+  if (m.type === 'team_update') teams.push(m.team);
   if (m.type === 'session_update' && m.session) {
     const id = m.session.sessionId;
     const seen = updates.get(id) ?? { replaced: null, last: null };
@@ -142,6 +145,25 @@ if (process.env.MATCH !== '0') {
   const next = await start({ workingDir: dir('m5'), command: '', startupCommand: 'claude --parity-noterm', sessionTitle: 'next', forceNew: true });
   await until('next linked', async () => Object.values(await sessions()).some((s) => s.terminalId === next && s.status !== 'connecting'), 8000).catch((e) => console.log(String(e)));
   await sleep(300);
+  // The share default on: a launch and a card first seen by its hooks are both shared. The second
+  // is then re-keyed while its own terminal is gone, and takes over the folder's connecting card.
+  const share = (on) => fetch(`${BASE}/api/sharing-default`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ shareNewSessions: on }) }).then(async (r) => `${r.status} ${JSON.stringify(await r.json())}`);
+  const hook = (body) => post('/api/hooks', { tty_path: '/dev/ttys999', cwd: `${WORK_DIR}/m6`, claude_pid: null, cli_source: 'claude', ...body });
+  console.log(`share ${await share(true)} bad ${await share('x')}`);
+  await hook({ session_id: 'abs-1', hook_event_name: 'SessionStart', source: 'startup', agent_terminal_id: 'term-lost' });
+  await sleep(300);
+  const orphan = await start({ workingDir: dir('m6'), command: '', startupCommand: 'claude --parity-nostart', sessionTitle: 'orphan', forceNew: true });
+  await share(false);
+  await sleep(300);
+  await hook({ session_id: 'abs-2', hook_event_name: 'SessionStart', source: 'resume', agent_terminal_id: 'term-lost' });
+  await sleep(600);
+  // A subagent session that names its parent joins its team.
+  await hook({ session_id: 'kid-1', hook_event_name: 'SessionStart', source: 'startup', cwd: dir('m7'), agent_terminal_id: 'term-kid' });
+  await sleep(300);
+  await hook({ session_id: 'kid-1', hook_event_name: 'SessionStart', source: 'startup', cwd: `${dir('m7')}`, agent_terminal_id: 'term-kid', parent_session_id: 'abs-2', agent_type: 'reviewer', agent_name: 'ann' });
+  await sleep(600);
+  const six = await sessions();
+  console.log(label(`absorb: ${Object.values(six).filter((s) => /\/m6$/.test(s.projectPath)).map((s) => `${s.sessionId} ${s.terminalId} ${s.status} shared ${s.remoteVisible}`).join(' | ')} took the orphan's terminal ${six['abs-2']?.terminalId === orphan} | removed ${removed.length} orphan ${removed.includes(orphan)} | teams ${JSON.stringify(teams)} kid ${six['kid-1']?.teamRole} shared ${six['kid-1']?.remoteVisible}`));
   const cards = Object.values(await sessions()).filter((s) => /\/m\d$/.test(s.projectPath));
   console.log(`matching: ${cards.map((s) => `${s.projectName} ${s.title} ${s.status} ${s.promptHistory.map((p) => p.text)} archived ${(s.previousSessions ?? []).length}`).join(' | ')}`);
 }

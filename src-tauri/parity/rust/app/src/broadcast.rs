@@ -13,8 +13,10 @@ use crate::native::STORE;
 const THROTTLE: std::time::Duration = std::time::Duration::from_millis(250);
 
 static CLIENTS: LazyLock<Mutex<Vec<UnboundedSender<String>>>> = LazyLock::new(Default::default);
-/// Sessions with an update waiting out its 250 ms, and the `replacesId` it carries.
-static PENDING: LazyLock<Mutex<HashMap<Units, Option<Units>>>> = LazyLock::new(Default::default);
+/// The `replacesId` and the team a held update carries.
+type Held = (Option<Units>, Option<Json>);
+/// Sessions with an update waiting out its 250 ms.
+static PENDING: LazyLock<Mutex<HashMap<Units, Held>>> = LazyLock::new(Default::default);
 
 /// A plainly local dashboard socket's outgoing queue.
 pub fn register(tx: UnboundedSender<String>) {
@@ -30,7 +32,7 @@ fn send_all(text: &str) {
 }
 
 /// `{type:'session_update', session}` with the session as it is now.
-fn message(id: &[u16], replaces: Option<&Units>) -> Option<String> {
+fn message(id: &[u16], replaces: Option<&Units>, team: Option<&str>) -> Option<String> {
     let store = STORE.lock().ok()?;
     let mut session = store.get(id)?.clone();
     drop(store);
@@ -38,38 +40,53 @@ fn message(id: &[u16], replaces: Option<&Units>) -> Option<String> {
         session.set(units("replacesId"), Json::Str(r.clone()));
     }
     let body = String::from_utf16_lossy(&stringify(&Json::Obj(session)));
+    let team = team.map(|t| format!(",\"team\":{t}")).unwrap_or_default();
     Some(format!(
-        "{{\"type\":\"session_update\",\"session\":{body}}}"
+        "{{\"type\":\"session_update\",\"session\":{body}{team}}}"
     ))
 }
 
 /// Now (a new card: `broadcastAsync`).
 pub fn now(id: &[u16]) {
-    if let Some(m) = message(id, None) {
+    if let Some(m) = message(id, None, None) {
         send_all(&m);
     }
 }
 
+/// `{type:'session_removed', sessionId}`.
+pub fn removed(id: &[u16]) {
+    let id = String::from_utf16_lossy(&stringify(&Json::Str(id.to_vec())));
+    send_all(&format!(
+        "{{\"type\":\"session_removed\",\"sessionId\":{id}}}"
+    ));
+}
+
 /// After 250 ms, merged with any other update for the session meanwhile.
-pub fn schedule(id: Units, replaces: Option<Units>) {
+pub fn schedule(id: Units, replaces: Option<Units>, team: Option<Json>) {
     let Ok(mut pending) = PENDING.lock() else {
         return;
     };
     if let Some(held) = pending.get_mut(&id) {
-        if held.is_none() {
-            *held = replaces;
+        if held.0.is_none() {
+            held.0 = replaces;
+        }
+        if team.is_some() {
+            held.1 = team;
         }
         return;
     }
-    pending.insert(id.clone(), replaces);
+    pending.insert(id.clone(), (replaces, team));
     drop(pending);
     tokio::spawn(async move {
         tokio::time::sleep(THROTTLE).await;
         let held = PENDING.lock().ok().and_then(|mut p| p.remove(&id));
-        if let Some(replaces) = held
-            && let Some(m) = message(&id, replaces.as_ref())
-        {
+        let Some((replaces, team)) = held else { return };
+        let team = team.map(|t| String::from_utf16_lossy(&stringify(&t)));
+        if let Some(m) = message(&id, replaces.as_ref(), team.as_deref()) {
             send_all(&m);
+        }
+        if let Some(t) = team {
+            send_all(&format!("{{\"type\":\"team_update\",\"team\":{t}}}"));
         }
     });
 }

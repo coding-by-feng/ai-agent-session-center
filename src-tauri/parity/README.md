@@ -131,8 +131,16 @@ fake and stays one: a real tmux server's panes carry this Mac's environment and 
 Session matching (`server/src/session_matcher.rs`, Priorities 0 to 5): `match-compare.sh [cases] [seed]` drives Node's own
 `matchSession` (real pending links) and the Rust one with the same random states and hooks, and prints how often each way of
 matching was reached: a way at 0 fails the run. Live, the scenario's m1–m5 folders cover 1b, 4.5, 2 before 3, and a closed
-terminal's link. Not checked live: Priority 4 (`ps` is a stub). Not ported: `handleEvent`'s absorb of an orphan connecting
-card and its auto-revive, both for cards restored after a server restart, and the share default on a new card;
+terminal's link. Not checked live: Priority 4 (`ps` is a stub).
+
+The whole of `handleEvent`: `event-compare.sh [cases] [seed]` drives Node's own function and the Rust store with random
+cards and hook sequences and compares every card, the re-key, the removal and the team after each hook (`SHARE=1`: with the
+share default on). Node's private maps are exposed by a line appended as `sessionStore.ts` and `teamManager.ts` load; its
+timers never run, and `cliSource` and `central` are compared by value only, not by place among the keys. Live, the scenario's
+m6 and m7 cover the share default, an absorbed connecting card (`session_removed`) and a team (`team_update`). Not ported:
+the transcript checks, plan usage, runtime readings, `isRestartedAwayEvent` (with the restart route) and a start-up command
+that names a central's flags (not kept). Not checked live: the absorb refused because the card's own terminal runs.
+
 
 `/effort ultracode` and `/remote-control <name>` are typed once the output shows `Claude Code`, 2.5 s later and
 800 ms apart, as Node does; anything else goes to Node) de-duplicates like `findActiveSessionByConfig`,

@@ -1,7 +1,6 @@
 //! `server/sessionMatcher.ts` `matchSession`: which card a hook belongs to, re-keying one when needed.
 //!
-//! Not ported: the share default (`remoteVisible` on a card first seen through its hooks), and
-//! `reKeyResumedSession`'s merge into a card already under the new id (`matchSession` never reaches
+//! Not ported: `reKeyResumedSession`'s merge into a card already under the new id (`matchSession` never reaches
 //! it: a hook whose session id has a card is matched directly).
 use std::collections::HashMap;
 
@@ -63,10 +62,17 @@ pub struct MatchState {
     pub pending_links: Vec<(Units, Vec<PendingLink>)>,
     /// `getTerminalByPtyChild`.
     pub pty_parent: Option<PtyParent>,
+    /// `getTerminals()` names this terminal.
+    pub terminal_live: Option<TerminalLive>,
+    /// `isShareNewSessionsOn()`.
+    pub share_new: bool,
 }
 
 /// The terminal whose shell is the parent of this pid.
 pub type PtyParent = Box<dyn Fn(i64) -> Option<Units> + Send>;
+
+/// Whether a terminal is running.
+pub type TerminalLive = Box<dyn Fn(&[u16]) -> bool + Send>;
 
 /// `path.replace(/\/$/, '')`.
 fn no_slash(p: &[u16]) -> &[u16] {
@@ -331,6 +337,9 @@ impl Store {
             .rfind(|p| !p.is_empty());
         let name = last.map_or_else(|| units("Unknown"), <[u16]>::to_vec);
         let mut o = Object::default();
+        if self.matching.share_new {
+            put(&mut o, "remoteVisible", Json::Bool(true));
+        }
         for (k, v) in [
             ("sessionId", Json::Str(id.clone())),
             ("projectPath", Json::Str(cwd)),
@@ -530,6 +539,75 @@ impl Store {
         let project = text(o, "projectName").cloned().unwrap_or_default();
         *self.counters.entry(project).or_default() += 1.0;
         Some((id.clone(), replaced))
+    }
+
+    /// `handleEvent`'s absorb: a re-keyed card whose own terminal is not running takes the connecting
+    /// card its folder's restore launched. Returns the card that went.
+    pub(crate) fn absorb_orphan(&mut self, id: &Units, cwd: &[u16]) -> Option<Units> {
+        let own = self.sessions.get(id).and_then(|o| text(o, "terminalId"));
+        let live = self.matching.terminal_live.as_ref();
+        if own.is_some_and(|t| live.is_some_and(|f| f(t))) {
+            return None;
+        }
+        let dir = no_slash(cwd);
+        let orphan_id = self.order.iter().find(|k| {
+            *k != id
+                && self.sessions.get(*k).is_some_and(|o| {
+                    truthy(field(o, "terminalId"))
+                        && status_is(o, "connecting")
+                        && same_path(o, dir)
+                })
+        });
+        let orphan_id = orphan_id.cloned()?;
+        let orphan = self.sessions.remove(&orphan_id)?;
+        self.order.retain(|x| *x != orphan_id);
+        let o = self.sessions.get_mut(id)?;
+        for key in [
+            "terminalId",
+            "opsTerminalId",
+            "central",
+            "handsOff",
+            "sshConfig",
+            "sshHost",
+            "sshCommand",
+        ] {
+            match field(&orphan, key) {
+                Some(v) if truthy(Some(v)) => put(o, key, v.clone()),
+                // A central's marker goes with its terminal, and so does its absence.
+                v if key == "central" => match v {
+                    Some(v) => put(o, key, v.clone()),
+                    None => {
+                        o.remove(&units(key));
+                    }
+                },
+                _ => {}
+            }
+        }
+        Some(orphan_id)
+    }
+
+    /// `handleEvent`'s auto-revive: a card a server restart ended, whose agent still sends hooks.
+    pub(crate) fn auto_revive(o: &mut Object, event: &str, now: f64) {
+        let revivable = matches!(
+            event,
+            "SessionStart"
+                | "UserPromptSubmit"
+                | "PreToolUse"
+                | "PostToolUse"
+                | "PermissionRequest"
+                | "Stop"
+        );
+        if !revivable || !status_is(o, "ended") || !has_restart(o) {
+            return;
+        }
+        put(o, "endedAt", Json::Null);
+        put(o, "isHistorical", Json::Bool(false));
+        let detail = format!("Session auto-revived on {event} — process survived server restart");
+        arr(o, "events").push(obj(vec![
+            ("type", s("AutoRevived")),
+            ("detail", s(&detail)),
+            ("timestamp", Json::Num(now)),
+        ]));
     }
 
     fn matched_by_id(&mut self, hook: &Object, id: &Units, event: &str) -> (Units, Option<Units>) {

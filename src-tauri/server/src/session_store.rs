@@ -2,9 +2,8 @@
 //! Sessions are JS objects in JS key order, changed in the TypeScript's order, so `/api/sessions`
 //! prints the same.
 //!
-//! Not ported yet (each needs its own recorded cases first): the orphan absorb and auto-revive after a
-//! server restart, teams, transcript checks, plan usage and runtime readings, `remoteVisible` from the
-//! share default.
+//! Not ported yet: transcript checks (proceed, interrupt, Stop hooks), plan usage and runtime readings,
+//! and `stripCentralLaunch` (a start-up command that names a central's flags is not kept at all).
 use std::collections::HashMap;
 
 use liteplus_jsjson::{units, Json, Object, Units};
@@ -33,6 +32,10 @@ pub struct Persist {
     pub replaces: Option<Units>,
     /// Other cards of the hook's terminal whose `startHeard: false` it cleared (`hearTerminal` announces them).
     pub also_changed: Vec<Units>,
+    /// Cards that went (`session_removed`): the connecting one a re-keyed card absorbed.
+    pub removed: Vec<Units>,
+    /// The session's team, announced after its update (`team_update`).
+    pub team: Option<Json>,
 }
 
 /// A plain local terminal launch, as `createTerminalSession` reads its config.
@@ -60,6 +63,7 @@ pub struct Store {
     pub(crate) order: Vec<Units>,
     pub(crate) sessions: HashMap<Units, Object>,
     pub(crate) counters: HashMap<Units, f64>,
+    pub teams: crate::team_manager::Teams,
     /// Each session's `pendingRequest` with its input key (Node's WeakMap).
     pub(crate) requests: HashMap<Units, Request>,
     /// `statusUnderSubagentDialog`: the status a session returns to when a subagent's dialog closes.
@@ -330,12 +334,13 @@ const STOP_HOOK_ENDS: [&str; 6] = [
     "SessionEnd",
     "PreCompact",
 ];
-const COMPACTION_ENDS: [&str; 6] = [
+const COMPACTION_ENDS: [&str; 7] = [
     "PostCompact",
     "SessionStart",
     "UserPromptSubmit",
     "PreToolUse",
     "Stop",
+    "SessionEnd",
     "AgentTurnComplete",
 ];
 
@@ -463,6 +468,9 @@ impl Store {
         if let Some(m) = t.model.as_deref().filter(|m| !m.is_empty()) {
             put(&mut o, "model", s(m));
         }
+        if self.matching.share_new {
+            put(&mut o, "remoteVisible", Json::Bool(true));
+        }
         self.order.retain(|x| *x != id);
         self.order.push(id.clone());
         self.sessions.insert(id.clone(), o);
@@ -475,6 +483,7 @@ impl Store {
         self.apply(hook, now, &mut persist);
         if !persist.session_id.is_empty() {
             self.hear(hook, &mut persist);
+            persist.team = self.teams.of(&persist.session_id);
         }
         persist
     }
@@ -628,14 +637,61 @@ impl Store {
             return;
         };
         persist.replaces = replaces;
+        if let (Some(_), Some(cwd)) = (&persist.replaces, text(hook, "cwd")) {
+            persist.removed.extend(self.absorb_orphan(&id, cwd));
+        }
+        if let Some(o) = self.sessions.get_mut(&id) {
+            Self::auto_revive(o, &event, now);
+        }
         let counters = &self.counters;
         let prompt_source = &self.prompt_source;
         let Some(o) = self.sessions.get_mut(&id) else {
             return;
         };
         put(o, "lastActivityAt", Json::Num(now));
+        // First occurrence wins; a subagent session's own command is meaningless.
+        let no_parent = !truthy(field(hook, "parent_session_id"));
+        if let Some(command) = text(hook, "startup_command").filter(|_| no_parent) {
+            let command = String::from_utf16_lossy(command);
+            let central =
+                command.contains("AASC_MCP_TOKEN") || command.contains("mcp_servers.aasc.");
+            if !central && !truthy(field(o, "startupCommand")) {
+                let kept = crate::launch_line::sanitize_model_in_command(&command);
+                put(o, "startupCommand", s(&kept));
+            }
+        }
         if let Some(cli) = text(hook, "cli_source") {
             put(o, "cliSource", Json::Str(cli.clone()));
+        } else if text(o, "cliSource").is_none() {
+            match agent_kind_of_command(&launch_command(o)) {
+                Some(kind) => put(o, "cliSource", s(kind)),
+                None => {
+                    o.remove(&units("cliSource"));
+                }
+            }
+        }
+        let resets = |key: &str| match key {
+            "interruption" => [
+                "UserPromptSubmit",
+                "PreToolUse",
+                "PostToolUse",
+                "SessionStart",
+            ]
+            .contains(&event.as_str()),
+            "promptSuggestion" => [
+                "UserPromptSubmit",
+                "PreToolUse",
+                "SessionStart",
+                "Stop",
+                "SessionEnd",
+            ]
+            .contains(&event.as_str()),
+            _ => ["UserPromptSubmit", "SessionStart"].contains(&event.as_str()),
+        };
+        for key in ["interruption", "promptSuggestion", "userCancelledAt"] {
+            if truthy(field(o, key)) && resets(key) {
+                put(o, key, Json::Null);
+            }
         }
         let mut detail = Vec::new();
         if event != "PreToolUse" {
@@ -690,7 +746,8 @@ impl Store {
             }
         });
         if event == "Stop" {
-            let claude = cli.as_deref().is_none_or(|c| c.is_empty() || c == "claude");
+            let claude = !is_codex_session(o)
+                && cli.as_deref().is_none_or(|c| c.is_empty() || c == "claude");
             let next = if claude { Json::Num(now) } else { Json::Null };
             if field(o, "stopHooksSince").unwrap_or(&Json::Null) != &next {
                 put(o, "stopHooksSince", next);
@@ -733,6 +790,20 @@ impl Store {
                     && source.as_deref() != Some(&units("compact")[..])
                 {
                     put(o, "pendingProceedAt", Json::Null);
+                }
+                // An SSH card's folder is the one its agent reports (the launch's `~` was this Mac's).
+                if let Some(cwd) = text(hook, "cwd").cloned() {
+                    if field(o, "source") == Some(&s("ssh")) && text(o, "projectPath") != Some(&cwd)
+                    {
+                        let name = cwd
+                            .split(|u| *u == u16::from(b'/'))
+                            .rfind(|p| !p.is_empty());
+                        let name = name.map(<[u16]>::to_vec);
+                        put(o, "projectPath", Json::Str(cwd));
+                        if let Some(name) = name {
+                            put(o, "projectName", Json::Str(name));
+                        }
+                    }
                 }
                 // A card whose history was cleared (a workspace restore's clear-all, a deleted card
                 // coming back) gets its prompts back from SQLite, through the live prompt caps.
@@ -904,7 +975,13 @@ impl Store {
                 .find_map(|k| text(hook, k))
                 .cloned()
                 .unwrap_or_default();
-                put(o, "pendingProceedAt", Json::Null); // asksForProceed: not ported (no recorded case)
+                let response = match is_codex_session(o) {
+                    true => crate::proceed_request::strip_codex_memory_citation(&response),
+                    false => response,
+                };
+                let asks = crate::proceed_request::asks_for_proceed(&response);
+                let at = if asks { Json::Num(now) } else { Json::Null };
+                put(o, "pendingProceedAt", at);
                 if !response.is_empty() {
                     let log = arr(o, "responseLog");
                     log.push(obj(vec![
@@ -1117,6 +1194,7 @@ impl Store {
             }
             _ => {}
         }
+        detail.extend(self.team_step(&id, &event, hook, now));
         self.hold_for_subagent_dialog(&id, &event, request_before.as_ref(), status_before);
         let Some(o) = self.sessions.get_mut(&id) else {
             return;
@@ -1347,6 +1425,28 @@ pub fn is_agent_cli_command(command: &str) -> bool {
         .collect();
     let base = word.rsplit('/').next().unwrap_or(&word);
     base == "claude" || base == "codex"
+}
+
+/// `startupCommand || sshCommand || sshConfig?.command`.
+fn launch_command(o: &Object) -> String {
+    let nested = match field(o, "sshConfig") {
+        Some(Json::Obj(c)) => text(c, "command"),
+        _ => None,
+    };
+    text(o, "startupCommand")
+        .or_else(|| text(o, "sshCommand"))
+        .or(nested)
+        .map(|t| String::from_utf16_lossy(t))
+        .unwrap_or_default()
+}
+
+/// `isCodexSession`.
+fn is_codex_session(o: &Object) -> bool {
+    let first = launch_command(o).to_lowercase();
+    let first = first.split_whitespace().next().unwrap_or_default();
+    text(o, "cliSource").is_some_and(|c| lower(c) == "codex")
+        || first == "codex"
+        || first.ends_with("/codex")
 }
 
 pub fn agent_kind_of_command(command: &str) -> Option<&'static str> {

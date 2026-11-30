@@ -142,8 +142,46 @@ pub fn start_auto_idle() {
 
 /// The matcher's parts that live outside the store: which terminal a process runs in, and the 30 s
 /// sweep of launches no agent claimed.
+/// `{shareNewSessions: <bool>}`.
+fn share_flag(j: &Json) -> Option<bool> {
+    let Json::Obj(o) = j else { return None };
+    match o.get(&units("shareNewSessions")) {
+        Some(Json::Bool(on)) => Some(*on),
+        _ => None,
+    }
+}
+
+/// `PUT /api/sharing-default`: the original checks, saves and answers; an accepted change is kept here too.
+async fn sharing_default(State(node): State<Original>, req: Request) -> Response {
+    let (parts, body) = req.into_parts();
+    let Ok(bytes) = to_bytes(body, MAX_HOOK_BYTES).await else {
+        return axum::http::StatusCode::PAYLOAD_TOO_LARGE.into_response();
+    };
+    let sent = Request::from_parts(parts, Body::from(bytes.clone()));
+    let res = original::proxy(State(node), sent).await;
+    let on = std::str::from_utf8(&bytes).ok();
+    let on = on.and_then(|t| parse(&units(t)));
+    if let (true, Some(on)) = (res.status().is_success(), on.as_ref().and_then(share_flag))
+        && let Ok(mut store) = STORE.lock()
+    {
+        store.matching.share_new = on;
+    }
+    res
+}
+
 pub fn start_matching() {
     if let Ok(mut store) = STORE.lock() {
+        store.matching.terminal_live = Some(Box::new(crate::terminals::is_live));
+        store.teams.config = Some(Box::new(|name| {
+            let home = std::env::var("HOME").ok()?;
+            std::fs::read_to_string(format!("{home}/.claude/teams/{name}/config.json")).ok()
+        }));
+        // `isShareNewSessionsOn()`; `$LITEPLUS_DATA_DIR` is Node's data folder.
+        store.matching.share_new = std::env::var_os("LITEPLUS_DATA_DIR")
+            .map(|d| std::path::PathBuf::from(d).join("share-default.json"))
+            .and_then(|f| std::fs::read_to_string(f).ok())
+            .and_then(|t| parse(&units(&t)))
+            .is_some_and(|j| share_flag(&j) == Some(true));
         store.matching.pty_parent = Some(Box::new(crate::terminals::terminal_of_child));
     }
     tokio::spawn(async {
@@ -214,6 +252,9 @@ pub fn apply_hook(
     let known = found.is_some();
     drop(store);
     // `hearTerminal` announces the other cards of the terminal whose mark it cleared.
+    for gone in &persist.removed {
+        crate::broadcast::removed(gone);
+    }
     for other in &persist.also_changed {
         crate::broadcast::now(other);
     }
@@ -260,7 +301,7 @@ async fn hooks(State(node): State<Original>, req: Request) -> Response {
                 .into_response();
         };
         if let Some(persist) = apply_hook(&hook) {
-            crate::broadcast::schedule(persist.session_id, persist.replaces);
+            crate::broadcast::schedule(persist.session_id, persist.replaces, persist.team);
         }
         return json("{\"ok\":true}".into());
     }
@@ -346,6 +387,10 @@ pub fn router() -> Router<Original> {
     // A proxied hook answer already carries the original's headers.
     headed
         .route("/api/hooks", axum::routing::post(hooks))
+        .route(
+            "/api/sharing-default",
+            axum::routing::put(sharing_default).fallback(original::proxy),
+        )
         .route(
             "/api/terminals",
             axum::routing::post(crate::terminals::create).fallback(original::proxy),

@@ -92,6 +92,11 @@ fn term(id: &str) -> Option<Arc<Term>> {
     TERMS.lock().ok()?.get(id).cloned()
 }
 
+/// `getTerminals()` names it.
+pub fn is_live(id: &[u16]) -> bool {
+    term(&String::from_utf16_lossy(id)).is_some()
+}
+
 /// `getTerminalByPtyChild`: the terminal whose shell is this pid's parent (`ps`, as Node asks it).
 pub fn terminal_of_child(pid: i64) -> Option<liteplus_jsjson::Units> {
     let by_shell: HashMap<u32, String> = TERMS
