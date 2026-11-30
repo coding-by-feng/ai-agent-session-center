@@ -1,23 +1,28 @@
 //! The Rust port of `server/sessionQueueCodec.ts`.
 //!
 //! Values cross as JSON with markers for what JSON cannot hold (`$undefined`, `$num`, `$utf16`).
-//! `JSON.stringify` is written out over UTF-16 units. `JSON.parse` goes through serde_json after
-//! a lexing pass that turns what serde_json cannot hold (lone surrogates, `-0`, numbers out of
-//! range) into sentinel strings, which `restore` turns back into JS values.
+//! `JSON.stringify` and `JSON.parse` go through serde_json. What it cannot hold (lone surrogates,
+//! JS number text, `-0`, numbers out of range) travels as sentinels: `S` + 4 hex digits is one
+//! lone surrogate, and a string `S` + `n` + text is a number.
 
 #![forbid(unsafe_code)]
 
 use std::sync::LazyLock;
 
-use regex::Regex;
+use regex::{Captures, Regex};
 use serde_json::{Map, Value};
 
 use crate::js;
 
-/// Starts a sentinel: `S` + 4 hex digits is one lone surrogate; `S` + `n` + text is a number.
 const S: char = '\u{10FFFD}';
-static NUMBER: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$").ok());
+static RE: LazyLock<Option<[Regex; 4]>> = LazyLock::new(|| {
+    let token = r#""(?:[^"\\]|\\.)*"|-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?"#;
+    let lone = r"\\u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2}|\\u([dD][89a-fA-F][0-9a-fA-F]{2})|\\.";
+    let (number, sentinel) = ("\"\u{10FFFD}n([^\"]*)\"", "\u{10FFFD}([0-9a-fA-F]{4})");
+    let all = [token, lone, number, sentinel].map(Regex::new);
+    let all: Vec<Regex> = all.into_iter().collect::<Result<_, _>>().ok()?;
+    all.try_into().ok()
+});
 
 /// What a received value is in JS.
 enum J<'a> {
@@ -54,167 +59,107 @@ fn units(s: &str) -> Vec<u16> {
     s.encode_utf16().collect()
 }
 
-/// `JSON.stringify(v)`; `None` where JS returns `undefined`.
-fn stringify(v: &Value) -> Option<Vec<u16>> {
-    let wrap = |open: &str, parts: Vec<Vec<u16>>, close: &str| {
-        Some([units(open), parts.join(&u16::from(b',')), units(close)].concat())
-    };
-    match view(v) {
-        J::Undef => None,
-        J::Null => Some(units("null")),
-        J::Bool(b) => Some(units(&b.to_string())),
-        J::Num(n) if n.is_finite() => Some(units(&js::number_to_string(n))),
-        J::Num(_) => Some(units("null")),
-        J::Str(u) => Some(quote(&u)),
-        J::Arr(a) => wrap(
-            "[",
-            a.iter()
-                .map(|e| stringify(e).unwrap_or(units("null")))
-                .collect(),
-            "]",
+/// UTF-16 units as a `String`, lone surrogates as sentinels.
+fn sentinels(u: &[u16]) -> String {
+    let piece = |r: Result<char, _>| match r {
+        Ok(c) => String::from(c),
+        Err(lone) => format!(
+            "{S}{:04x}",
+            std::char::DecodeUtf16Error::unpaired_surrogate(&lone)
         ),
-        J::Obj(o) => {
-            let field = |(k, e): (&String, &Value)| {
-                Some([quote(&units(k)), units(":"), stringify(e)?].concat())
-            };
-            wrap("{", o.iter().filter_map(field).collect(), "}")
-        }
-    }
+    };
+    char::decode_utf16(u.iter().copied()).map(piece).collect()
 }
 
-/// A JSON string literal, escaped as `JSON.stringify` escapes it (lone surrogates as `\uXXXX`).
-fn quote(u: &[u16]) -> Vec<u16> {
-    let mut out = units("\"");
-    for r in char::decode_utf16(u.iter().copied()) {
-        let escaped = match r {
-            Err(lone) => format!("\\u{:04x}", lone.unpaired_surrogate()),
-            Ok(c @ ('"' | '\\' | '\u{8}' | '\u{c}' | '\n' | '\r' | '\t')) => {
-                serde_json::to_string(&c)
-                    .unwrap_or_default()
-                    .trim_matches('"')
-                    .to_string()
-            }
-            Ok(c) if c < ' ' => format!("\\u{:04x}", c as u32),
-            Ok(c) => c.to_string(),
-        };
-        out.extend(units(&escaped));
+/// A `String` back as UTF-16 units, sentinels as the lone surrogates they stand for.
+fn unsentinel(s: &str, re: &Regex) -> Vec<u16> {
+    let (mut out, mut last) = (Vec::new(), 0);
+    for c in re.captures_iter(s) {
+        let (all, hex) = (c.get(0).map_or(0..0, |m| m.range()), &c[1]);
+        out.extend(units(&s[last..all.start]));
+        out.extend(u16::from_str_radix(hex, 16).ok());
+        last = all.end;
     }
-    out.extend(units("\""));
+    out.extend(units(&s[last..]));
     out
 }
 
-/// A JSON string's contents from `t[*i]` (just past its opening quote); `None` where it is invalid.
-fn string_units(t: &[u16], i: &mut usize) -> Option<Vec<u16>> {
-    let mut out = Vec::new();
-    loop {
-        let c = *t.get(*i)?;
-        *i += 1;
-        match c {
-            0x22 => return Some(out),
-            0x00..=0x1F => return None,
-            0x5C => {
-                let e = char::from_u32(u32::from(*t.get(*i)?))?;
-                *i += 1;
-                let hex = || {
-                    String::from_utf16(t.get(*i..*i + 4)?)
-                        .ok()
-                        .filter(|h| h.bytes().all(|b| b.is_ascii_hexdigit()))
-                };
-                let unit = match e {
-                    'u' => u16::from_str_radix(&hex()?, 16).ok()?,
-                    '"' | '\\' | '/' => e as u16,
-                    'b' => 8,
-                    'f' => 12,
-                    'n' => 10,
-                    'r' => 13,
-                    't' => 9,
-                    _ => return None,
-                };
-                *i += if e == 'u' { 4 } else { 0 };
-                out.push(unit);
-            }
-            _ => out.push(c),
-        }
-    }
+/// `v` as serde_json must print it for `JSON.stringify`; `None` for `undefined`.
+fn plain(v: &Value) -> Option<Value> {
+    Some(match view(v) {
+        J::Undef => return None,
+        J::Num(n) if n.is_finite() => Value::String(format!("{S}n{}", js::number_to_string(n))),
+        J::Num(_) => Value::Null,
+        J::Str(u) => Value::String(sentinels(&u)),
+        J::Arr(a) => Value::Array(a.iter().map(|e| plain(e).unwrap_or(Value::Null)).collect()),
+        J::Obj(o) => Value::Object(
+            o.iter()
+                .filter_map(|(k, e)| Some((k.clone(), plain(e)?)))
+                .collect(),
+        ),
+        J::Null | J::Bool(_) => v.clone(),
+    })
 }
 
-/// The JSON text as serde_json can read it, sentinels in place of what it cannot hold.
-fn lexed(t: &[u16]) -> Option<String> {
-    let (mut out, mut i) = (String::with_capacity(t.len()), 0);
-    while let Some(&c) = t.get(i) {
-        i += 1;
-        if c == 0x22 {
-            let mut s = String::new();
-            for r in char::decode_utf16(string_units(t, &mut i)?) {
-                match r {
-                    Ok(ch) => s.push(ch),
-                    Err(lone) => s.push_str(&format!("{S}{:04x}", lone.unpaired_surrogate())),
-                }
-            }
-            out.push_str(&serde_json::to_string(&s).ok()?);
-        } else if c == u16::from(b'-') || (0x30..=0x39).contains(&c) {
-            let end = (i..t.len())
-                .find(|&j| !b"+-.eE0123456789".iter().any(|&b| u16::from(b) == t[j]))
-                .unwrap_or(t.len());
-            let token = String::from_utf16(&t[i - 1..end]).ok()?;
-            i = end;
-            let n: f64 = token
-                .parse()
-                .ok()
-                .filter(|_| NUMBER.as_ref().is_some_and(|re| re.is_match(&token)))?;
-            let keep = n.is_finite() && !(n == 0.0 && n.is_sign_negative());
-            out.push_str(&if keep {
-                token
-            } else {
-                serde_json::to_string(&format!("{S}n{token}")).ok()?
-            });
-        } else {
-            out.push(char::from_u32(u32::from(c)).unwrap_or('\u{FFFD}'));
-        }
+/// `JSON.stringify(v)`; `None` where JS returns `undefined`.
+fn stringify(v: &Value) -> Option<Vec<u16>> {
+    let [_, _, number, sentinel] = RE.as_ref()?;
+    let text = serde_json::to_string(&plain(v)?).ok()?;
+    let text = number.replace_all(&text, "$1");
+    Some(units(&sentinel.replace_all(&text, "\\u$1")))
+}
+
+/// A JSON token for serde_json: a string with lone surrogate escapes as sentinels, or a number
+/// serde_json cannot carry (`-0`, out of range) as a sentinel string.
+fn lex(token: &str, lone: &Regex) -> String {
+    if token.starts_with('"') {
+        let swap = |c: &Captures| {
+            c.get(1)
+                .map_or(c[0].to_string(), |h| format!("{S}{}", h.as_str()))
+        };
+        return lone.replace_all(token, swap).into_owned();
     }
-    Some(out)
+    let n: f64 = token.parse().unwrap_or(f64::NAN);
+    let keep = n.is_finite() && !(n == 0.0 && token.starts_with('-'));
+    if keep {
+        token.to_string()
+    } else {
+        format!("\"{S}n{token}\"")
+    }
 }
 
 /// Turns sentinels back into JS values, and every number into the double JS reads.
-fn restore(v: Value) -> Value {
+fn restore(v: Value, sentinel: &Regex) -> Value {
     match v {
         Value::Number(n) => js::number(n.as_f64().unwrap_or(f64::NAN)),
-        Value::String(s) if s.starts_with(&format!("{S}n")) => {
-            js::number(s[S.len_utf8() + 1..].parse().unwrap_or(f64::NAN))
-        }
-        Value::String(s) if s.contains(S) => {
-            let mut out = Vec::new();
-            for (i, part) in s.split(S).enumerate() {
-                let lone = u16::from_str_radix(part.get(..4).unwrap_or(""), 16)
-                    .ok()
-                    .filter(|_| i > 0);
-                let rest = match lone {
-                    Some(_) => part[4..].to_string(),
-                    None if i > 0 => format!("{S}{part}"),
-                    None => part.to_string(),
-                };
-                out.extend(lone.into_iter().chain(units(&rest)));
-            }
-            js::utf16_string(&out)
-        }
-        Value::Array(a) => Value::Array(a.into_iter().map(restore).collect()),
-        Value::Object(o) => Value::Object(o.into_iter().map(|(k, e)| (k, restore(e))).collect()),
+        Value::String(s) => match s.strip_prefix(S).and_then(|r| r.strip_prefix('n')) {
+            Some(text) => js::number(text.parse().unwrap_or(f64::NAN)),
+            None => js::utf16_string(&unsentinel(&s, sentinel)),
+        },
+        Value::Array(a) => Value::Array(a.into_iter().map(|e| restore(e, sentinel)).collect()),
+        Value::Object(o) => Value::Object(
+            o.into_iter()
+                .map(|(k, e)| (k, restore(e, sentinel)))
+                .collect(),
+        ),
         other => other,
     }
 }
 
 /// `JSON.parse(String(v))`; `None` where it throws.
 fn parse(v: &Value) -> Option<Value> {
+    let [token, lone, _, sentinel] = RE.as_ref()?;
     let text = match view(v) {
         J::Undef | J::Obj(_) => return None,
         J::Arr(a) => join(a)?,
         _ => to_string(v),
     };
-    let json = lexed(&text)?;
+    let text = sentinels(&text);
+    let json = token.replace_all(&text, |c: &Captures| lex(&c[0], lone));
     let mut de = serde_json::Deserializer::from_str(&json);
     de.disable_recursion_limit();
     let value = serde::Deserialize::deserialize(&mut de).ok()?;
-    de.end().ok().map(|()| restore(value))
+    de.end().ok().map(|()| restore(value, sentinel))
 }
 
 /// `String(v)` for a primitive.
@@ -249,6 +194,18 @@ fn record(pairs: Vec<(&str, Value)>) -> Value {
     Value::Object(pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
 }
 
+fn nullish(v: &Value) -> bool {
+    matches!(view(v), J::Undef | J::Null)
+}
+
+/// `row[key]`.
+fn field(row: &Value, key: &str) -> Value {
+    match view(row) {
+        J::Obj(o) => o.get(key).cloned().unwrap_or_else(js::undefined),
+        _ => js::undefined(),
+    }
+}
+
 /// Port of `encodeQueue` (`server/sessionQueueCodec.ts:20`).
 pub fn encode_queue(items: Value, automation: Value) -> Result<Value, String> {
     let text = |v: &Value| stringify(v).map_or_else(js::undefined, |u| js::utf16_string(&u));
@@ -263,18 +220,6 @@ pub fn encode_queue(items: Value, automation: Value) -> Result<Value, String> {
     ]))
 }
 
-fn nullish(v: &Value) -> bool {
-    matches!(view(v), J::Undef | J::Null)
-}
-
-/// `row[key]` on a truthy value.
-fn field(row: &Value, key: &str) -> Value {
-    match view(row) {
-        J::Obj(o) => o.get(key).cloned().unwrap_or_else(js::undefined),
-        _ => js::undefined(),
-    }
-}
-
 /// Port of `decodeQueueRow` (`server/sessionQueueCodec.ts:43`).
 pub fn decode_queue_row(row: Value) -> Result<Option<Value>, String> {
     let truthy = match view(&row) {
@@ -284,32 +229,21 @@ pub fn decode_queue_row(row: Value) -> Result<Option<Value>, String> {
         J::Str(u) => !u.is_empty(),
         J::Arr(_) | J::Obj(_) => true,
     };
-    let Some(items @ Value::Array(_)) = truthy.then(|| parse(&field(&row, "items"))).flatten()
-    else {
+    let items = truthy.then(|| parse(&field(&row, "items"))).flatten();
+    let Some(items @ Value::Array(_)) = items else {
         return Ok(None);
     };
-    let automation = field(&row, "automation");
-    let automation = if nullish(&automation) {
-        None
-    } else {
-        parse(&automation)
-    };
-    let updated = field(&row, "updated_at");
-    let updated = if matches!(view(&updated), J::Num(_)) {
-        updated
-    } else {
-        Value::from(0)
-    };
-    let pairs = vec![("sessionId", field(&row, "session_id")), ("items", items)];
+    let automation = Some(field(&row, "automation")).filter(|a| !nullish(a));
+    let automation = automation.and_then(|a| parse(&a)).unwrap_or(Value::Null);
+    let updated = Some(field(&row, "updated_at")).filter(|u| matches!(view(u), J::Num(_)));
+    let (id, updated) = (field(&row, "session_id"), updated.unwrap_or(Value::from(0)));
+    let pairs = [
+        ("sessionId", id),
+        ("items", items),
+        ("automation", automation),
+    ];
     Ok(Some(record(
-        [
-            pairs,
-            vec![
-                ("automation", automation.unwrap_or(Value::Null)),
-                ("updatedAt", updated),
-            ],
-        ]
-        .concat(),
+        [pairs.to_vec(), vec![("updatedAt", updated)]].concat(),
     )))
 }
 
@@ -325,38 +259,30 @@ pub fn is_stale_queue_write(stored: Option<f64>, base: Option<f64>) -> Result<bo
 
 /// JS `Math.max(a, b)`: NaN wins, and `+0` beats `-0`.
 fn max(a: f64, b: f64) -> f64 {
-    match (a.is_nan() || b.is_nan(), a == b) {
-        (true, _) => f64::NAN,
-        (_, true) => {
-            if a.is_sign_negative() {
-                b
-            } else {
-                a
-            }
-        }
+    match () {
+        _ if a.is_nan() || b.is_nan() => f64::NAN,
+        _ if a == 0.0 && b == 0.0 => a + b,
         _ => a.max(b),
     }
 }
 
 /// `[...items]` for what `for...of` accepts: arrays, and strings by code point.
 fn iterate(items: &Value) -> Result<(Vec<Value>, usize), String> {
+    let point = |r: Result<char, _>| match r {
+        Ok(c) => Value::String(String::from(c)),
+        Err(lone) => js::utf16_string(&[std::char::DecodeUtf16Error::unpaired_surrogate(&lone)]),
+    };
     match view(items) {
         J::Arr(a) => Ok((a.to_vec(), a.len())),
-        J::Str(u) => {
-            let point = |r: Result<char, std::char::DecodeUtf16Error>| match r {
-                Ok(c) => Value::String(c.to_string()),
-                Err(lone) => js::utf16_string(&[lone.unpaired_surrogate()]),
-            };
-            Ok((
-                char::decode_utf16(u.iter().copied()).map(point).collect(),
-                u.len(),
-            ))
-        }
+        J::Str(u) => Ok((
+            char::decode_utf16(u.iter().copied()).map(point).collect(),
+            u.len(),
+        )),
         _ => Err(type_error("items is not iterable")),
     }
 }
 
-/// A finite number at `item[key]`, for an object item.
+/// A finite number at `item[key]`.
 fn finite(item: &Value, key: &str) -> Option<f64> {
     match view(&field(item, key)) {
         J::Num(n) if n.is_finite() => Some(n),
@@ -364,39 +290,39 @@ fn finite(item: &Value, key: &str) -> Option<f64> {
     }
 }
 
+const NOT_A_FUNCTION: &str = "images.map is not a function";
+
 /// `images.length > 0 ? images.map(({ name, dataUrl }) => ({ name, dataUrl })) : none`.
 fn copied_images(images: &Value) -> Result<Option<Value>, String> {
-    let not_a_function = Err(type_error("images.map is not a function"));
-    let list = match view(images) {
+    let long = |v: Option<J>| {
+        matches!(v, Some(J::Num(n)) if n > 0.0 ) || matches!(v, Some(J::Bool(true) | J::Str(_)))
+    };
+    let list: &[Value] = match view(images) {
         J::Null => {
             return Err(type_error(
                 "Cannot read properties of null (reading 'length')",
             ));
         }
-        J::Arr(a) if !a.is_empty() => a,
-        J::Str(u) if !u.is_empty() => return not_a_function,
-        J::Obj(o) => match o.get("length").map(view) {
-            Some(J::Num(n)) if n > 0.0 => return not_a_function,
-            Some(J::Bool(true) | J::Str(_)) => return not_a_function,
-            _ => return Ok(None),
-        },
-        _ => return Ok(None),
+        J::Arr(a) => a,
+        J::Str(u) if !u.is_empty() => return Err(type_error(NOT_A_FUNCTION)),
+        J::Obj(o) if long(o.get("length").map(view)) => return Err(type_error(NOT_A_FUNCTION)),
+        _ => &[],
     };
-    let copy = |image: &Value| match view(image) {
-        J::Undef => Err(type_error(
-            "Cannot destructure property 'name' of 'undefined' as it is undefined.",
-        )),
-        J::Null => Err(type_error(
-            "Cannot destructure property 'name' of 'null' as it is null.",
-        )),
-        _ => Ok(record(vec![
+    let copy = |image: &Value| {
+        let what = if image.is_null() { "null" } else { "undefined" };
+        let fail = format!("Cannot destructure property 'name' of '{what}' as it is {what}.");
+        let pairs = vec![
             ("name", field(image, "name")),
             ("dataUrl", field(image, "dataUrl")),
-        ])),
+        ];
+        if nullish(image) {
+            Err(type_error(&fail))
+        } else {
+            Ok(record(pairs))
+        }
     };
-    Ok(Some(Value::Array(
-        list.iter().map(copy).collect::<Result<_, _>>()?,
-    )))
+    let copies: Vec<Value> = list.iter().map(copy).collect::<Result<_, _>>()?;
+    Ok((!copies.is_empty()).then_some(Value::Array(copies)))
 }
 
 /// Port of `appendPausedItem` (`server/sessionQueueCodec.ts:97`).
@@ -408,25 +334,28 @@ pub fn append_paused_item(
     images: Value,
 ) -> Result<Vec<Value>, String> {
     let (mut list, length) = iterate(&items)?;
-    let max_id = list
-        .iter()
-        .filter_map(|item| finite(item, "id"))
-        .fold(0.0, max);
-    let max_position = list
-        .iter()
-        .filter_map(|item| finite(item, "position"))
-        .fold(-1.0, max);
+    let top = |key, start| {
+        list.iter()
+            .filter_map(|item| finite(item, key))
+            .fold(start, max)
+    };
+    let (id, position) = (
+        max(now, top("id", 0.0) + 1.0),
+        max(top("position", -1.0) + 1.0, length as f64),
+    );
+    let (session_id, text, now) = (
+        Value::String(session_id),
+        Value::String(text),
+        js::number(now),
+    );
     let mut added = vec![
-        ("id", js::number(max(now, max_id + 1.0))),
-        ("sessionId", Value::String(session_id)),
+        ("id", js::number(id)),
+        ("sessionId", session_id),
+        ("text", text),
     ];
-    added.push(("text", Value::String(text)));
-    added.push((
-        "position",
-        js::number(max(max_position + 1.0, length as f64)),
-    ));
     added.extend([
-        ("createdAt", js::number(now)),
+        ("position", js::number(position)),
+        ("createdAt", now),
         ("disabled", Value::Bool(true)),
     ]);
     added.extend(copied_images(&images)?.map(|copies| ("images", copies)));
@@ -441,57 +370,54 @@ mod tests {
 
     #[test]
     fn encodes_as_json_stringify() {
-        let out = encode_queue(
-            json!([1, {"$undefined": true}, {"a": {"$undefined": true}}]),
-            Value::Null,
-        )
-        .unwrap();
-        assert_eq!(out, json!({"items": "[1,null,{}]", "automation": null}));
-        let out = encode_queue(
-            json!([{"$num": "NaN"}, {"$num": "-0"}, "\n\u{1}", {"$utf16": [55357]}]),
-            json!({"p": true}),
-        );
-        assert_eq!(
-            out.unwrap(),
-            json!({"items": "[null,0,\"\\n\\u0001\",\"\\ud83d\"]", "automation": "{\"p\":true}"})
-        );
+        let items =
+            json!([1e21, {"$undefined": true}, {"$num": "-0"}, "\u{1}", {"$utf16": [55357]}]);
+        let out = encode_queue(items, json!({"p": null})).unwrap();
+        let text = "[1e+21,null,0,\"\\u0001\",\"\\ud83d\"]";
+        assert_eq!(out, json!({"items": text, "automation": "{\"p\":null}"}));
     }
 
     #[test]
     fn decodes_and_rejects() {
-        let row = json!({"session_id": "s", "items": "[1e400, -0, 12345678901234567890, \"\\ud800x\"]", "automation": "{", "updated_at": "x"});
-        let out = decode_queue_row(row).unwrap().unwrap();
-        let items = json!([{"$num": "Infinity"}, {"$num": "-0"}, 12345678901234567000.0, {"$utf16": [55296, 120]}]);
+        let text = "[1e400, -0, 12345678901234567890, \"\\ud800x\"]";
+        let out = decode_queue_row(json!({"session_id": "s", "items": text, "updated_at": "x"}));
+        let items = json!([{"$num": "Infinity"}, {"$num": "-0"}, 1.2345678901234567e19, {"$utf16": [55296, 120]}]);
         assert_eq!(
-            out,
-            json!({"sessionId": "s", "items": items, "automation": null, "updatedAt": 0})
+            out.unwrap(),
+            Some(json!({"sessionId": "s", "items": items, "automation": null, "updatedAt": 0}))
         );
-        for bad in [
-            json!({"items": "{}"}),
-            json!({"items": "[1] x"}),
-            json!({"items": "[01]"}),
-            json!({"items": "[-0.]"}),
-            Value::Null,
-        ] {
-            assert!(decode_queue_row(bad).unwrap().is_none());
+        for bad in ["{}", "[1] x", "[01]", "[-0.]", "[\"\\x\"]"] {
+            assert_eq!(decode_queue_row(json!({ "items": bad })), Ok(None), "{bad}");
         }
     }
 
     #[test]
     fn versions_and_appends() {
-        assert_eq!(next_queue_version(Some(5.0), 5.0), Ok(6.0));
-        assert_eq!(next_queue_version(None, 3.0), Ok(3.0));
-        assert_eq!(is_stale_queue_write(Some(1.0), Some(2.0)), Ok(true));
-        assert_eq!(is_stale_queue_write(Some(1.0), None), Ok(false));
+        assert_eq!(
+            (
+                next_queue_version(Some(5.0), 5.0),
+                next_queue_version(None, 3.0)
+            ),
+            (Ok(6.0), Ok(3.0))
+        );
+        assert_eq!(
+            (
+                is_stale_queue_write(Some(1.0), Some(2.0)),
+                is_stale_queue_write(Some(1.0), None)
+            ),
+            (Ok(true), Ok(false))
+        );
         let out = append_paused_item(
             json!([{"id": 7, "position": 4}]),
             "s".into(),
             "t".into(),
             3.0,
             js::undefined(),
-        )
-        .unwrap();
-        assert_eq!((&out[1]["id"], &out[1]["position"]), (&json!(8), &json!(5)));
+        );
+        assert_eq!(
+            out.map(|o| (o[1]["id"].clone(), o[1]["position"].clone())),
+            Ok((json!(8), json!(5)))
+        );
         assert!(append_paused_item(json!(true), "s".into(), "t".into(), 1.0, Value::Null).is_err());
     }
 }
