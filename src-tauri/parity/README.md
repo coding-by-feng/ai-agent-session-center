@@ -79,7 +79,7 @@ the front door marks the day as being summarized while Node writes it and saves 
 summary to its own `daily_reviews`. `daily-route-compare.mjs` compares the answers for several
 days and bad ones (a repeated `day` too) before, during and after a summary and once it is stale,
 with times labelled by first appearance (each server stamps prompts with its own clock); run
-`db-compare.mjs` after it for `daily_reviews`. Start the front door with `TZ=UTC`, as the scratch
+`db-compare.mjs` after it for `daily_reviews` (created at startup by both, as Node does). Start the front door with `TZ=UTC`, as the scratch
 Node runs. The scratch server stubs `claude` (a canned answer after `PARITY_CLAUDE_DELAY` s) and
 the login-shell lookup `resolveCli` makes, so no check ever runs the real CLI. Not reached: a
 re-keyed session (its room found by its old id), since re-keys are not ported.

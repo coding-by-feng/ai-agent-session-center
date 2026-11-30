@@ -45,6 +45,10 @@ const SCHEMA: &str = "
   );
   CREATE INDEX IF NOT EXISTS idx_events_session_id ON events(session_id);
   CREATE INDEX IF NOT EXISTS idx_events_timestamp ON events(timestamp);
+  CREATE TABLE IF NOT EXISTS daily_reviews (
+    day TEXT PRIMARY KEY, summary TEXT NOT NULL, model TEXT NOT NULL, prompt_count INTEGER NOT NULL,
+    session_count INTEGER NOT NULL, fingerprint TEXT NOT NULL, generated_at INTEGER NOT NULL
+  );
 ";
 
 const UPSERT_SESSION: &str = "

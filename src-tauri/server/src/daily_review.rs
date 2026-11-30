@@ -563,14 +563,6 @@ pub fn typed_prompts(db: &crate::db::Db, from: f64, to: f64) -> Vec<Row> {
         .collect()
 }
 
-fn summary_schema(db: &crate::db::Db) -> Result<(), crate::db::Error> {
-    db.exec(
-        "CREATE TABLE IF NOT EXISTS daily_reviews (
-           day TEXT PRIMARY KEY, summary TEXT NOT NULL, model TEXT NOT NULL, prompt_count INTEGER NOT NULL,
-           session_count INTEGER NOT NULL, fingerprint TEXT NOT NULL, generated_at INTEGER NOT NULL);",
-    )
-}
-
 /// One `daily_reviews` row.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stored {
@@ -585,7 +577,6 @@ pub struct Stored {
 
 /// `getDailySummary`.
 pub fn get_summary(db: &crate::db::Db, day: &str) -> Option<Stored> {
-    summary_schema(db).ok()?;
     let rows = db
         .all(
             "SELECT * FROM daily_reviews WHERE day = ?",
@@ -607,7 +598,6 @@ pub fn get_summary(db: &crate::db::Db, day: &str) -> Option<Stored> {
 /// `saveDailySummary`.
 pub fn save_summary(db: &crate::db::Db, s: &Stored) -> Result<(), crate::db::Error> {
     use crate::db::Val;
-    summary_schema(db)?;
     db.run(
         "INSERT INTO daily_reviews (day, summary, model, prompt_count, session_count, fingerprint, generated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?)
