@@ -26,3 +26,14 @@ Machine-dependent cases: `/api/claude/models` and `/api/codex/models` depend on 
 The feed posts to `/api/hooks` and must finish in 25 s: the 30 s auto-idle timer would otherwise
 make states depend on wall time. Not covered: the heavy-work boundary (no turn with exactly 11
 tool calls). Not recorded yet: mutating routes (POST/PUT/DELETE), WS message flows, terminals.
+
+## Rust-answered routes and their checks
+
+With `LITEPLUS_DB=<file>` (and `LITEPLUS_QUEUE_DIR=<dir>`) the front door answers from Rust state:
+hooks and the queue (`hook-corpus.mjs`, `queue-stress.mjs`), the hook tables (`db-compare.mjs`),
+`/api/sessions/history` and `/api/db/{sessions,projects}` (`route-compare.mjs`) and `/api/agenda`
+(`agenda-compare.mjs`). Each compares with Node directly (its port is in the front door's log,
+`[parity] server on <port>`).
+
+Known gap until P5: axum matches paths exactly, Express case-insensitively and with a trailing
+slash, so `/api/Agenda/` still reaches Node, which has its own copy of the data.

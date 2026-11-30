@@ -270,6 +270,18 @@ impl Db {
         rows.collect()
     }
 
+    /// Runs statements with no result.
+    pub fn exec(&self, sql: &str) -> Result<(), Error> {
+        self.conn.execute_batch(sql)
+    }
+
+    /// `.run(...)`.
+    pub fn run(&self, sql: &str, args: &[Val]) -> Result<(), Error> {
+        self.conn
+            .execute(sql, rusqlite::params_from_iter(args.iter()))
+            .map(|_| ())
+    }
+
     /// `getAllPersistedSessions` / `getSessionsByProjectPath`.
     pub fn history(&self, project_path: Option<&str>) -> Result<Vec<Json>, Error> {
         match project_path {

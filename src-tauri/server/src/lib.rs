@@ -1,6 +1,7 @@
 //! The Lite Plus server's pure parts, ported from `server/*.ts`. No I/O here.
 #![forbid(unsafe_code)]
 
+pub mod agenda;
 pub mod background_tasks;
 pub mod db;
 pub mod hook_queue;

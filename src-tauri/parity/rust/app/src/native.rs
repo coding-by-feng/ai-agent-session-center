@@ -178,6 +178,22 @@ pub fn router() -> Router<Original> {
         )
         .route("/api/db/sessions", get(crate::history::db_sessions))
         .route("/api/db/projects", get(crate::history::db_projects))
+        .route(
+            "/api/agenda",
+            get(crate::agenda::list)
+                .post(crate::agenda::create)
+                .fallback(original::proxy),
+        )
+        .route(
+            "/api/agenda/{id}",
+            axum::routing::put(crate::agenda::update)
+                .delete(crate::agenda::delete)
+                .fallback(original::proxy),
+        )
+        .route(
+            "/api/agenda/{id}/toggle",
+            axum::routing::patch(crate::agenda::toggle).fallback(original::proxy),
+        )
         .layer(map_response(security_headers));
     // A proxied hook answer already carries the original's headers.
     headed.route("/api/hooks", axum::routing::post(hooks))
