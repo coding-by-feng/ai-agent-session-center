@@ -105,6 +105,20 @@ pub fn start_auto_idle() {
     });
 }
 
+/// `startApprovalTimer`'s timeouts: fired within 25 ms of their deadline. Announcing them is still
+/// Node's (its own timers fire for its own store).
+pub fn start_approval_timers() {
+    tokio::spawn(async {
+        let mut every = tokio::time::interval(std::time::Duration::from_millis(25));
+        loop {
+            every.tick().await;
+            if let Ok(mut store) = STORE.lock() {
+                store.fire_approval_timers(now_ms());
+            }
+        }
+    });
+}
+
 /// The SQLite history, when `LITEPLUS_DB` names its file (Node still writes its own).
 pub static DB: LazyLock<Option<Mutex<Db>>> = LazyLock::new(|| {
     let path = std::env::var_os("LITEPLUS_DB")?;

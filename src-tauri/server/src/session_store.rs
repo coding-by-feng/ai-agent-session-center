@@ -42,6 +42,42 @@ pub struct Store {
     under_dialog: HashMap<Units, Json>,
     /// `pendingBySession`: Agent/Task descriptions waiting for their SubagentStart.
     spawns: HashMap<Units, crate::subagent_tracker::Pending>,
+    /// `pendingToolTimers`: when each session's approval guess fires.
+    approval_due: HashMap<Units, f64>,
+}
+
+/// `TOOL_CATEGORIES` → (timeout ms, waiting status), for `getToolTimeout` / `getWaitingStatus`.
+fn tool_category(tool: &str) -> Option<(f64, &'static str)> {
+    match tool {
+        "Read" | "Write" | "Edit" | "Grep" | "Glob" | "NotebookEdit" => Some((3000.0, "approval")),
+        "AskUserQuestion" | "EnterPlanMode" | "ExitPlanMode" => Some((3000.0, "input")),
+        "WebFetch" | "WebSearch" => Some((15000.0, "approval")),
+        "Bash" | "Task" => Some((8000.0, "approval")),
+        _ => None,
+    }
+}
+
+/// `getWaitingLabel`.
+fn waiting_label(tool: &str, detail: &Units) -> Option<Units> {
+    let (_, status) = tool_category(tool)?;
+    let label = match (status, tool) {
+        ("approval", _) if detail.is_empty() => format!("Approve {tool}"),
+        ("approval", _) => {
+            return Some([units(&format!("Approve {tool}: ")), detail.clone()].concat())
+        }
+        (_, "AskUserQuestion") => "Waiting for your answer".into(),
+        (_, "EnterPlanMode") => "Review plan mode request".into(),
+        (_, "ExitPlanMode") => "Review plan".into(),
+        _ => format!("Waiting for input on {tool}"),
+    };
+    Some(units(&label))
+}
+
+/// `mayAwaitApproval`: modes that never prompt arm no timer for approval-type tools.
+fn may_await_approval(tool: &str, mode: Option<&Units>) -> bool {
+    let never = mode
+        .is_some_and(|m| [units("bypassPermissions"), units("dontAsk"), units("auto")].contains(m));
+    !never || tool_category(tool).map(|(_, st)| st) != Some("approval")
 }
 
 /// The session's runs as a list (`session.subagents ?? []`).
@@ -581,7 +617,15 @@ impl Store {
                     log.remove(0);
                 }
                 detail = units(&tool);
+                self.approval_due.remove(&id);
                 if watched(&tool) {
+                    let mode = text(hook, "permission_mode")
+                        .or_else(|| text(o, "permissionMode"))
+                        .cloned();
+                    if may_await_approval(&tool, mode.as_ref()) {
+                        let (timeout, _) = tool_category(&tool).unwrap_or((0.0, "approval"));
+                        self.approval_due.insert(id.clone(), now + timeout);
+                    }
                     put(o, "pendingTool", s(&tool));
                     put(o, "pendingToolDetail", Json::Str(summary));
                 } else {
@@ -590,6 +634,7 @@ impl Store {
                 }
             }
             "PostToolUse" => {
+                self.approval_due.remove(&id);
                 clear_tool(o);
                 put(o, "status", s("working"));
                 let tool = text(hook, "tool_name")
@@ -598,6 +643,7 @@ impl Store {
                 detail = [tool, units(" completed")].concat();
             }
             "Stop" => {
+                self.approval_due.remove(&id);
                 clear_tool(o);
                 let heavy =
                     num(o, "totalToolCalls") > 10.0 && field(o, "status") == Some(&s("working"));
@@ -687,6 +733,7 @@ impl Store {
                 detail = units("Subagent finished");
             }
             "PostToolUseFailure" => {
+                self.approval_due.remove(&id);
                 clear_tool(o);
                 put(o, "status", s("working"));
                 let tool = text(hook, "tool_name")
@@ -710,6 +757,7 @@ impl Store {
                 detail = [tool, units(" failed"), suffix].concat();
             }
             "PermissionRequest" => {
+                self.approval_due.remove(&id);
                 clear_tool(o);
                 let tool = text(hook, "tool_name")
                     .cloned()
@@ -745,6 +793,7 @@ impl Store {
                     && field(o, "status") == Some(&s("working"))
                     && tool_call_in_flight(field(o, "events"))
                 {
+                    self.approval_due.remove(&id);
                     put(o, "status", s("approval"));
                     put(o, "approvalSource", s("notification"));
                     let tool =
@@ -911,6 +960,58 @@ impl Store {
             }
         }
         announce
+    }
+
+    /// The approval timers due at `now` (`startApprovalTimer`'s callback): a session still working
+    /// on the same pending tool becomes approval / input with a guessed request. Returns the
+    /// sessions changed (Node broadcasts them). Not ported: the terminal spinner check and the
+    /// child-process check for Bash/Task (no Rust session has a terminal or a cached pid yet).
+    pub fn fire_approval_timers(&mut self, now: f64) -> Vec<Units> {
+        let due: Vec<Units> = self
+            .approval_due
+            .iter()
+            .filter(|(_, at)| **at <= now)
+            .map(|(id, _)| id.clone())
+            .collect();
+        let mut changed = Vec::new();
+        for id in due {
+            self.approval_due.remove(&id);
+            let Some(o) = self.sessions.get_mut(&id) else {
+                continue;
+            };
+            let Some(tool) = text(o, "pendingTool").cloned() else {
+                continue;
+            };
+            if field(o, "status") != Some(&s("working")) {
+                continue;
+            }
+            let name = String::from_utf16_lossy(&tool);
+            let status = tool_category(&name).map_or("approval", |(_, st)| st);
+            put(o, "status", s(status));
+            put(o, "approvalSource", s("timer"));
+            let cli = requests::cli_of(field(o, "cliSource"));
+            let current = self.requests.get(&id);
+            match requests::guess(current, &tool, "timer", cli, now, &mut new_uuid) {
+                Some(r) => {
+                    put(o, "pendingRequest", Json::Obj(r.value.clone()));
+                    self.requests.insert(id.clone(), r);
+                }
+                None => put(
+                    o,
+                    "pendingRequest",
+                    current.map_or(Json::Null, |r| Json::Obj(r.value.clone())),
+                ),
+            }
+            put(o, "animationState", s("Waiting"));
+            let detail = text(o, "pendingToolDetail").cloned().unwrap_or_default();
+            put(
+                o,
+                "waitingDetail",
+                waiting_label(&name, &detail).map_or(Json::Null, Json::Str),
+            );
+            changed.push(id);
+        }
+        changed
     }
 
     /// `holdForSubagentDialog`: a background subagent's open dialog keeps the session in approval;

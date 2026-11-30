@@ -19,6 +19,7 @@ async fn main() {
     let original = original::Original::start().await;
     queue::start(original.clone());
     native::start_auto_idle();
+    native::start_approval_timers();
     let app = native::router()
         .merge(units::router())
         .layer(axum::middleware::from_fn_with_state(
