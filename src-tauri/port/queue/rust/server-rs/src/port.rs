@@ -17,7 +17,7 @@ use crate::js;
 const S: char = '\u{10FFFD}';
 static RE: LazyLock<Option<[Regex; 4]>> = LazyLock::new(|| {
     let token = r#""(?:[^"\\]|\\.)*"|-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?"#;
-    let lone = r"\\u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2}|\\u([dD][89a-fA-F][0-9a-fA-F]{2})|\\.";
+    let lone = r"\\u([dD][89a-fA-F][0-9a-fA-F]{2})|\\.";
     let (number, sentinel) = ("\"\u{10FFFD}n([^\"]*)\"", "\u{10FFFD}([0-9a-fA-F]{4})");
     let all = [token, lone, number, sentinel].map(Regex::new);
     let all: Vec<Regex> = all.into_iter().collect::<Result<_, _>>().ok()?;
@@ -61,12 +61,10 @@ fn units(s: &str) -> Vec<u16> {
 
 /// UTF-16 units as a `String`, lone surrogates as sentinels.
 fn sentinels(u: &[u16]) -> String {
-    let piece = |r: Result<char, _>| match r {
+    let piece = |r: Result<char, std::char::DecodeUtf16Error>| match r {
+        Ok(S) => format!("{S}dbff{S}dffd"),
         Ok(c) => String::from(c),
-        Err(lone) => format!(
-            "{S}{:04x}",
-            std::char::DecodeUtf16Error::unpaired_surrogate(&lone)
-        ),
+        Err(lone) => format!("{S}{:04x}", lone.unpaired_surrogate()),
     };
     char::decode_utf16(u.iter().copied()).map(piece).collect()
 }
@@ -106,7 +104,11 @@ fn stringify(v: &Value) -> Option<Vec<u16>> {
     let [_, _, number, sentinel] = RE.as_ref()?;
     let text = serde_json::to_string(&plain(v)?).ok()?;
     let text = number.replace_all(&text, "$1");
-    Some(units(&sentinel.replace_all(&text, "\\u$1")))
+    // A genuine `S` travelled as its own two units.
+    let pair = format!("{S}dbff{S}dffd");
+    let parts = text.split(&pair);
+    let parts: Vec<_> = parts.map(|p| sentinel.replace_all(p, r"\u$1")).collect();
+    Some(units(&parts.join(&S.to_string())))
 }
 
 /// A JSON token for serde_json: a string with lone surrogate escapes as sentinels, or a number
@@ -294,8 +296,10 @@ const NOT_A_FUNCTION: &str = "images.map is not a function";
 
 /// `images.length > 0 ? images.map(({ name, dataUrl }) => ({ name, dataUrl })) : none`.
 fn copied_images(images: &Value) -> Result<Option<Value>, String> {
-    let long = |v: Option<J>| {
-        matches!(v, Some(J::Num(n)) if n > 0.0 ) || matches!(v, Some(J::Bool(true) | J::Str(_)))
+    let long = |v: Option<&Value>| {
+        let text = v.and_then(|v| join(std::slice::from_ref(v)));
+        let n = text.and_then(|t| String::from_utf16_lossy(&t).trim().parse::<f64>().ok());
+        n.is_some_and(|n| n > 0.0) || v == Some(&Value::Bool(true))
     };
     let list: &[Value] = match view(images) {
         J::Null => {
@@ -305,7 +309,7 @@ fn copied_images(images: &Value) -> Result<Option<Value>, String> {
         }
         J::Arr(a) => a,
         J::Str(u) if !u.is_empty() => return Err(type_error(NOT_A_FUNCTION)),
-        J::Obj(o) if long(o.get("length").map(view)) => return Err(type_error(NOT_A_FUNCTION)),
+        J::Obj(o) if long(o.get("length")) => return Err(type_error(NOT_A_FUNCTION)),
         _ => &[],
     };
     let copy = |image: &Value| {
