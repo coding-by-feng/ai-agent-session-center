@@ -24,6 +24,7 @@ const MIRRORS = {
     'src/lib/agentKinds.ts',
     'test/planUsageCodec.test.ts',
   ],
+  title: ['server/sessionTitle.ts', 'test/sessionTitle.test.ts'],
   queue: ['server/sessionQueueCodec.ts', 'test/sessionQueueCodec.test.ts'],
   interrupt: ['server/interruptionDetector.ts', 'src/lib/ansi.ts', 'test/interruptionDetector.test.ts'],
 };
@@ -37,7 +38,7 @@ if (!files) {
 const mirror = join(root, 'src-tauri', 'port', name);
 
 // Files whose interfaces carry doc comments rust-anything misreads (`The` taken for a type), stripped too.
-const STRIPPED = new Set(['server/interruptionDetector.ts', 'server/sessionQueueCodec.ts']);
+const STRIPPED = new Set(['server/interruptionDetector.ts', 'server/sessionQueueCodec.ts', 'server/sessionTitle.ts']);
 const isTypeOnly = (file) => file.startsWith('src/types/') || STRIPPED.has(file);
 const stripDocComments = (text) => text.replace(/\/\*\*[\s\S]*?\*\//g, '');
 /** What the mirror holds for a file: the original, or for a type-only file the original minus doc comments. */

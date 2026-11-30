@@ -1,0 +1,33 @@
+{"fn":"makeShortTitle","args":[""]}
+{"fn":"makeShortTitle","args":["   "]}
+{"fn":"makeShortTitle","args":["please fix the login bug"]}
+{"fn":"makeShortTitle","args":["Can you add a dark mode toggle"]}
+{"fn":"makeShortTitle","args":["I need to refactor the parser"]}
+{"fn":"makeShortTitle","args":["Fix the bug. Then deploy it."]}
+{"fn":"makeShortTitle","args":["Add tests! And docs."]}
+{"fn":"makeShortTitle","args":["Update README\nand also the changelog"]}
+{"fn":"makeShortTitle","args":["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}
+{"fn":"isCloneForkTemplateTitle","args":["Clone of my-project"]}
+{"fn":"isCloneForkTemplateTitle","args":["Fork of Thesis"]}
+{"fn":"isCloneForkTemplateTitle","args":["Clone of Clone of KTS"]}
+{"fn":"isCloneForkTemplateTitle","args":["Fork of localhost:/home/me/app"]}
+{"fn":"isCloneForkTemplateTitle","args":["agent-manager #2 — Fix the bug"]}
+{"fn":"isCloneForkTemplateTitle","args":["My Forked Experiment"]}
+{"fn":"isCloneForkTemplateTitle","args":["Cloned of X"]}
+{"fn":"isCloneForkTemplateTitle","args":["clone of x"]}
+{"fn":"isCloneForkTemplateTitle","args":[""]}
+{"fn":"isCloneForkTemplateTitle","args":[null]}
+{"fn":"isCloneForkTemplateTitle","args":[{"$undefined":true}]}
+{"fn":"buildAutoTitle","args":["agent-manager",3,"please fix the login bug"]}
+{"fn":"buildAutoTitle","args":["agent-manager",2,""]}
+{"fn":"buildAutoTitle","args":["agent-manager",5,"   "]}
+{"fn":"buildAutoTitle","args":["proj",1,"Add a feature"]}
+{"fn":"makeShortTitle","args":["Add a feature"]}
+{"fn":"isCloneForkTemplateTitle","args":["Clone of KTS"]}
+{"fn":"buildAutoTitle","args":["KTS",2,"please add a settings page"]}
+{"fn":"makeShortTitle","args":["please add a settings page"]}
+{"fn":"buildAutoTitle","args":["KTS",1,"refactor the router"]}
+{"fn":"makeShortTitle","args":["refactor the router"]}
+{"fn":"buildAutoTitle","args":["Thesis",1,"write the intro"]}
+{"fn":"makeShortTitle","args":["write the intro"]}
+{"fn":"isCloneForkTemplateTitle","args":["Thesis #1 — Write the intro"]}
