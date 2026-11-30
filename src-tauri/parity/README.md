@@ -31,9 +31,13 @@ tool calls). Not recorded yet: mutating routes (POST/PUT/DELETE), WS message flo
 
 With `LITEPLUS_DB=<file>` (and `LITEPLUS_QUEUE_DIR=<dir>`) the front door answers from Rust state:
 hooks and the queue (`hook-corpus.mjs`, `queue-stress.mjs`), the hook tables (`db-compare.mjs`),
-`/api/sessions/history` and `/api/db/{sessions,projects}` (`route-compare.mjs`) and `/api/agenda`
-(`agenda-compare.mjs`). Each compares with Node directly (its port is in the front door's log,
+`/api/sessions/history` and `/api/db/{sessions,projects}` (`route-compare.mjs`) `/api/agenda` (`agenda-compare.mjs`) and session notes (`notes-compare.mjs`, after the hook corpus). Each compares with Node directly (its port is in the front door's log,
 `[parity] server on <port>`).
+
+Routes Node gates for remote clients (history, notes) are answered by Rust only for a plainly
+local request (`local.rs`: no forwarding headers or credentials, loopback Host and Origin);
+the rest go to Node. Known difference: a database error (a note for an unknown session) is a bare
+500 in Rust, Express's error page with a stack trace in Node.
 
 Known gap until P5: axum matches paths exactly, Express case-insensitively and with a trailing
 slash, so `/api/Agenda/` still reaches Node, which has its own copy of the data.

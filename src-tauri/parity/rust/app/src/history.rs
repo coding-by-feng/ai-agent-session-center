@@ -6,6 +6,7 @@ use axum::response::{IntoResponse, Response};
 use liteplus_jsjson::{Json, stringify};
 use liteplus_server::db::SessionSearch;
 
+use crate::local::is_plain_local;
 use crate::native::{DB, json};
 use crate::original::{self, Original};
 
@@ -59,13 +60,21 @@ fn rows(result: Result<Vec<Json>, liteplus_server::db::Error>) -> Response {
     }
 }
 
-/// Runs `f` on the Rust history, or `None` when it is off (the original answers then).
-fn with_db(f: impl FnOnce(&liteplus_server::db::Db) -> Response) -> Option<Response> {
+/// Runs `f` on the Rust history, or `None` when it is off or the request is not plainly local
+/// (Node's `requireSharedHistory` / `requireLocalForHistory` decide those).
+fn with_db(local: bool, f: impl FnOnce(&liteplus_server::db::Db) -> Response) -> Option<Response> {
+    if !local {
+        return None;
+    }
     let db = DB.as_ref()?.lock().ok()?;
     Some(f(&db))
 }
 
 pub async fn sessions_history(State(node): State<Original>, req: Request) -> Response {
+    // Node's `/sessions/:id` gate runs first for a remote client (`history` as the id).
+    if DB.is_none() || !is_plain_local(&req) {
+        return original::proxy(State(node), req).await;
+    }
     let path = first(&req, "projectPath").filter(|p| !p.is_empty());
     if path
         .as_ref()
@@ -74,14 +83,14 @@ pub async fn sessions_history(State(node): State<Original>, req: Request) -> Res
         let body = r#"{"error":"Invalid projectPath"}"#.to_string();
         return (StatusCode::BAD_REQUEST, json(body)).into_response();
     }
-    match with_db(|db| rows(db.history(path.as_deref()))) {
+    match with_db(is_plain_local(&req), |db| rows(db.history(path.as_deref()))) {
         Some(res) => res,
         None => original::proxy(State(node), req).await,
     }
 }
 
 pub async fn db_projects(State(node): State<Original>, req: Request) -> Response {
-    match with_db(|db| rows(db.distinct_projects())) {
+    match with_db(is_plain_local(&req), |db| rows(db.distinct_projects())) {
         Some(res) => res,
         None => original::proxy(State(node), req).await,
     }
@@ -106,9 +115,11 @@ fn session_search(req: &Request) -> SessionSearch {
 
 pub async fn db_sessions(State(node): State<Original>, req: Request) -> Response {
     let search = session_search(&req);
-    let answer = with_db(|db| match db.search_sessions(&search) {
-        Ok(result) => json(String::from_utf16_lossy(&stringify(&result))),
-        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response(),
+    let answer = with_db(is_plain_local(&req), |db| {
+        match db.search_sessions(&search) {
+            Ok(result) => json(String::from_utf16_lossy(&stringify(&result))),
+            Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response(),
+        }
     });
     match answer {
         Some(res) => res,

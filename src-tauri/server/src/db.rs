@@ -135,6 +135,8 @@ impl Db {
     pub fn open(path: &std::path::Path) -> Result<Db, Error> {
         let conn = Connection::open(path)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
+        // better-sqlite3 builds with SQLITE_DEFAULT_FOREIGN_KEYS=1: say it, not rely on this build.
+        conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.execute_batch(SCHEMA)?;
         for ddl in [
             "ALTER TABLE sessions ADD COLUMN remote_visible INTEGER DEFAULT 0",
@@ -273,6 +275,17 @@ impl Db {
     /// Runs statements with no result.
     pub fn exec(&self, sql: &str) -> Result<(), Error> {
         self.conn.execute_batch(sql)
+    }
+
+    /// The rowid the last insert made (`info.lastInsertRowid`).
+    pub fn last_insert_rowid(&self) -> i64 {
+        self.conn.last_insert_rowid()
+    }
+
+    /// `.run(...).changes`.
+    pub fn changes(&self, sql: &str, args: &[Val]) -> Result<usize, Error> {
+        self.conn
+            .execute(sql, rusqlite::params_from_iter(args.iter()))
     }
 
     /// `.run(...)`.

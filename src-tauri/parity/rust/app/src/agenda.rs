@@ -16,12 +16,12 @@ use crate::original::{self, Original};
 /// `express.json({ limit: '50mb' })` in server/index.ts.
 const EXPRESS_JSON_LIMIT: usize = 50 * 1024 * 1024;
 
-enum Parsed {
+pub(crate) enum Parsed {
     Body(Option<Json>),
     Pass,
 }
 
-async fn body(req: Request) -> (Parsed, Request) {
+pub(crate) async fn body(req: Request) -> (Parsed, Request) {
     let (parts, raw) = req.into_parts();
     // The proxy reads up to 64 MB; express.json's limit is 50 MB (its 413 is the original's to give).
     let Ok(bytes) = to_bytes(raw, 64 * 1024 * 1024).await else {
@@ -60,7 +60,7 @@ async fn body(req: Request) -> (Parsed, Request) {
     }
 }
 
-fn answer((status, body): Answer) -> Response {
+pub(crate) fn answer((status, body): Answer) -> Response {
     let res = json(String::from_utf16_lossy(&stringify(&body)));
     (
         StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),

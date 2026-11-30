@@ -1,6 +1,8 @@
 mod agenda;
 mod history;
+mod local;
 mod native;
+mod notes;
 mod original;
 mod queue;
 mod units;

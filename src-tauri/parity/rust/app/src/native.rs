@@ -191,6 +191,18 @@ pub fn router() -> Router<Original> {
                 .fallback(original::proxy),
         )
         .route(
+            "/api/db/sessions/{id}/notes",
+            get(crate::notes::list)
+                .post(crate::notes::add)
+                .fallback(original::proxy),
+        )
+        .route(
+            "/api/db/notes/{id}",
+            axum::routing::put(crate::notes::update)
+                .delete(crate::notes::delete)
+                .fallback(original::proxy),
+        )
+        .route(
             "/api/agenda/{id}/toggle",
             axum::routing::patch(crate::agenda::toggle).fallback(original::proxy),
         )
