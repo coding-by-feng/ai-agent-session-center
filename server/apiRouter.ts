@@ -25,6 +25,7 @@ import { terminateProcessTree } from './processMonitor.js';
 import { restartSessionTerminal, isSessionRestarting, holdSessionClosing } from './sessionRestart.js';
 import { checkTerminalCapacity } from './terminalCapacity.js';
 import { findLiveCodexPidPeers } from './sessionKillPolicy.js';
+import { forkParentIdOf } from './forkParent.js';
 import { createRecapService } from './sessionRecap.js';
 import { createDailyReviewService } from './dailyReview.js';
 import { runPrint } from './claudePrint.js';
@@ -1551,12 +1552,19 @@ router.post('/sessions/:id/fork', async (req: Request, res: Response) => {
     return;
   }
 
+  // A fork whose own conversation is unknown is refused: `--continue` would fork the folder's newest one.
+  const forkParentId = forkParentIdOf(session);
+  if (!forkParentId) {
+    res.status(409).json({ error: 'This copy hasn’t reported its own conversation yet, so forking it could continue the wrong one.' });
+    return;
+  }
+
   const newTitle = `Fork of ${session.title || session.projectName}`;
   // buildForkCommand produces a fresh `claude --resume ... --fork-session` template
   // (no `-n` flag). Append `-n "<newTitle>"` so the new fork has its own name
   // rather than inheriting the original session's name from the resumed state.
   // A restored card still keyed by its terminal id forks the session its restore resumed, not `fork --last`.
-  const forkCmd = appendSessionName(buildForkCommand(session, resumableIdOf(session)), newTitle);
+  const forkCmd = appendSessionName(buildForkCommand(session, forkParentId), newTitle);
 
   try {
     const cfg = session.sshConfig;
@@ -1883,18 +1891,9 @@ router.post('/sessions/:id/kill', async (req: Request, res: Response) => {
   // connected client schedule a pinnedRespawn that nothing can recall.
   if (mem.pinned) setSessionPinned(sessionId, false);
 
-  let processSurvived = false;
-  if (pid) {
-    const dead = await terminateProcessTree(pid);
-    if (!dead) {
-      processSurvived = true;
-      log.error('api', `PID ${pid} survived SIGKILL for session ${sessionId.slice(0, 8)}`);
-    }
-  }
-
-  // Always tear down the PTY/terminal record (closes the login shell + reaps any
-  // remaining descendant groups via reapPtyChildren inside closeTerminal).
-  // A central's kill is that close alone, and it waits: what ran in the terminal
+  // The terminal first (it closes the login shell and reaps its descendant groups via reapPtyChildren): a
+  // resumed card's shell runs `claude --resume x || claude`, so ending the agent while that shell lives
+  // starts the fallback, and the killed card takes over its session. A central's kill is that close alone, and it waits: what ran in the terminal
   // must be gone before the card says ENDED.
   if (fromCentral && terminalId) {
     if (!(await closeTerminalAndWait(terminalId))) {
@@ -1904,6 +1903,15 @@ router.post('/sessions/:id/kill', async (req: Request, res: Response) => {
     }
   } else if (terminalId) {
     closeTerminal(terminalId);
+  }
+
+  let processSurvived = false;
+  if (pid) {
+    const dead = await terminateProcessTree(pid);
+    if (!dead) {
+      processSurvived = true;
+      log.error('api', `PID ${pid} survived SIGKILL for session ${sessionId.slice(0, 8)}`);
+    }
   }
 
   // Don't lie: if we resolved a PID and it outlived even SIGKILL, report failure

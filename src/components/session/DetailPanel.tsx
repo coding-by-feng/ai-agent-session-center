@@ -240,9 +240,11 @@ const TerminalContent = memo(function TerminalContent({
           if (room) {
             useRoomStore.getState().addSession(room.id, data.terminalId);
           }
+        } else {
+          showToast(data.error || "Couldn't fork the session", 'error');
         }
       })
-      .catch(() => {});
+      .catch(() => showToast("Network error: couldn't fork the session", 'error'));
   }, [sessionId]);
 
   const handleClone = useCallback(() => {
