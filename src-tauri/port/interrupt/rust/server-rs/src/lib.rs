@@ -32,8 +32,9 @@ fn run<T>(f: impl FnOnce() -> Result<T, String>) -> napi::Result<T> {
 
 /// `matchFault`.
 #[napi(js_name = "matchFault")]
-pub fn match_fault(text: Option<String>) -> napi::Result<String> {
+pub fn match_fault(text: String) -> napi::Result<String> {
     run(move || {
+        let text = crate::js::from_json(&text)?;
         let out = port::match_fault(text)?;
         crate::js::to_json(&out)
     })
@@ -43,6 +44,7 @@ pub fn match_fault(text: Option<String>) -> napi::Result<String> {
 #[napi(js_name = "scanChunk")]
 pub fn scan_chunk(terminal_id: String, chunk: String, now: Option<f64>) -> napi::Result<String> {
     run(move || {
+        let chunk = crate::js::from_json(&chunk)?;
         let out = port::scan_chunk(terminal_id, chunk, now)?;
         crate::js::to_json(&out)
     })
@@ -139,6 +141,7 @@ fn wire_io(
     })
 }
 
+static S_MATCH_FAULT_0: wire::Schema = wire::Schema::Dyn;
 static S_MATCH_FAULT_OUT: wire::Schema = wire::Schema::OptJs(&wire::Schema::Obj(&[
     ("kind", wire::Schema::Str16),
     ("line", wire::Schema::Str16),
@@ -148,7 +151,7 @@ static S_MATCH_FAULT_OUT: wire::Schema = wire::Schema::OptJs(&wire::Schema::Obj(
 #[napi(js_name = "matchFaultWire")]
 pub fn match_fault_wire() -> napi::Result<f64> {
     wire_io(|r, w| {
-        let text: Option<String> = r.opt_js(|r| r.string16())?;
+        let text: serde_json::Value = wire::read_value(r, &S_MATCH_FAULT_0)?;
         let out = &port::match_fault(text)?;
         match out {
             Some(x0) => {
@@ -161,6 +164,7 @@ pub fn match_fault_wire() -> napi::Result<f64> {
     })
 }
 
+static S_SCAN_CHUNK_1: wire::Schema = wire::Schema::Dyn;
 static S_SCAN_CHUNK_OUT: wire::Schema = wire::Schema::OptJs(&wire::Schema::Obj(&[
     ("kind", wire::Schema::Str16),
     ("line", wire::Schema::Str16),
@@ -171,7 +175,7 @@ static S_SCAN_CHUNK_OUT: wire::Schema = wire::Schema::OptJs(&wire::Schema::Obj(&
 pub fn scan_chunk_wire() -> napi::Result<f64> {
     wire_io(|r, w| {
         let terminal_id: String = r.string16()?;
-        let chunk: String = r.string16()?;
+        let chunk: serde_json::Value = wire::read_value(r, &S_SCAN_CHUNK_1)?;
         let now: Option<f64> = r.opt_js(|r| r.f64())?;
         let out = &port::scan_chunk(terminal_id, chunk, now)?;
         match out {

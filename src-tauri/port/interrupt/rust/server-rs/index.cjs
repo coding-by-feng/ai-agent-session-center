@@ -47,8 +47,8 @@ const fromUnits = (units) => {
 
 module.exports = { ...native }
 const specs = {
-  matchFault: [[0], 'json', false],
-  scanChunk: [[0, 0, 0], 'json', false],
+  matchFault: [[1], 'json', false],
+  scanChunk: [[0, 1, 0], 'json', false],
 }
 const classes = {
 
@@ -182,15 +182,7 @@ const json = module.exports.matchFault
 const call = native.matchFaultWire
 const encode = (a0) => {
 at = 0
-if (a0 === undefined) {
-wU8(0)
-} else if (a0 === null) {
-wU8(2)
-} else {
-wU8(1)
-if (typeof a0 !== 'string') return false
-wStr(a0)
-}
+if (!wDyn(a0)) return false
 return true
 }
 const decode = () => {
@@ -230,7 +222,6 @@ t = o1
 return t
 }
 module.exports.matchFault = function matchFault (a0) {
-  if (illFormed(a0)) throw new TypeError('argument 1 of matchFault has a lone surrogate, which a Rust String cannot hold')
   try {
     if (arguments.length <= 1 && encode(a0) && wireCall(call)) return decode()
     return json(...arguments)
@@ -248,8 +239,7 @@ const encode = (a0, a1, a2) => {
 at = 0
 if (typeof a0 !== 'string') return false
 wStr(a0)
-if (typeof a1 !== 'string') return false
-wStr(a1)
+if (!wDyn(a1)) return false
 if (a2 === undefined) {
 wU8(0)
 } else if (a2 === null) {
@@ -300,7 +290,6 @@ return t
 }
 module.exports.scanChunk = function scanChunk (a0, a1, a2) {
   if (illFormed(a0)) throw new TypeError('argument 1 of scanChunk has a lone surrogate, which a Rust String cannot hold')
-  if (illFormed(a1)) throw new TypeError('argument 2 of scanChunk has a lone surrogate, which a Rust String cannot hold')
   try {
     if (arguments.length <= 3 && encode(a0, a1, a2) && wireCall(call)) return decode()
     return json(...arguments)

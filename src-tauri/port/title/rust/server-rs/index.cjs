@@ -47,8 +47,8 @@ const fromUnits = (units) => {
 
 module.exports = { ...native }
 const specs = {
-  makeShortTitle: [[0], 'json', false],
-  buildAutoTitle: [[0, 0, 0], 'json', false],
+  makeShortTitle: [[1], 'json', false],
+  buildAutoTitle: [[1, 0, 1], 'json', false],
 }
 const classes = {
 
@@ -182,8 +182,7 @@ const json = module.exports.makeShortTitle
 const call = native.makeShortTitleWire
 const encode = (a0) => {
 at = 0
-if (typeof a0 !== 'string') return false
-wStr(a0)
+if (!wDyn(a0)) return false
 return true
 }
 const decode = () => {
@@ -192,7 +191,6 @@ t = rStr()
 return t
 }
 module.exports.makeShortTitle = function makeShortTitle (a0) {
-  if (illFormed(a0)) throw new TypeError('argument 1 of makeShortTitle has a lone surrogate, which a Rust String cannot hold')
   try {
     if (arguments.length <= 1 && encode(a0) && wireCall(call)) return decode()
     return json(...arguments)
@@ -241,12 +239,10 @@ const json = module.exports.buildAutoTitle
 const call = native.buildAutoTitleWire
 const encode = (a0, a1, a2) => {
 at = 0
-if (typeof a0 !== 'string') return false
-wStr(a0)
+if (!wDyn(a0)) return false
 if (typeof a1 !== 'number') return false
 wF64(a1)
-if (typeof a2 !== 'string') return false
-wStr(a2)
+if (!wDyn(a2)) return false
 return true
 }
 const decode = () => {
@@ -255,8 +251,6 @@ t = rStr()
 return t
 }
 module.exports.buildAutoTitle = function buildAutoTitle (a0, a1, a2) {
-  if (illFormed(a0)) throw new TypeError('argument 1 of buildAutoTitle has a lone surrogate, which a Rust String cannot hold')
-  if (illFormed(a2)) throw new TypeError('argument 3 of buildAutoTitle has a lone surrogate, which a Rust String cannot hold')
   try {
     if (arguments.length <= 3 && encode(a0, a1, a2) && wireCall(call)) return decode()
     return json(...arguments)

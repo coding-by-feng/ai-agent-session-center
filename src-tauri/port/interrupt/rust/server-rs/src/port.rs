@@ -150,8 +150,8 @@ fn fault_value(kind: &str, line: &[u16]) -> Value {
 }
 
 /// Port of `matchFault` (`server/interruptionDetector.ts:50`).
-pub fn match_fault(text: Option<String>) -> Result<Option<serde_json::Value>, String> {
-    let units: Vec<u16> = text.unwrap_or_default().encode_utf16().collect();
+pub fn match_fault(text: Value) -> Result<Option<serde_json::Value>, String> {
+    let units = crate::js::string_units(&text).unwrap_or_default();
     Ok(match_units(&units).map(|(kind, line)| fault_value(kind, &line)))
 }
 
@@ -163,9 +163,10 @@ fn now_ms() -> f64 {
 /// Port of `scanChunk` (`server/interruptionDetector.ts:77`).
 pub fn scan_chunk(
     terminal_id: String,
-    chunk: String,
+    chunk: Value,
     now: Option<f64>,
 ) -> Result<Option<serde_json::Value>, String> {
+    let chunk = crate::js::string_units(&chunk).unwrap_or_default();
     if chunk.is_empty() {
         return Ok(None);
     }
@@ -175,7 +176,7 @@ pub fn scan_chunk(
         .map_err(|_| "Error: detector state poisoned".to_string())?;
     let prev = states.remove(&terminal_id);
     let mut text = prev.as_ref().map(|p| p.carry.clone()).unwrap_or_default();
-    text.extend(chunk.encode_utf16());
+    text.extend(chunk);
     let carry = tail(&text, CARRY_UNITS).to_vec();
     let (last_sig, last_at) = prev.map_or((Vec::new(), 0.0), |p| (p.last_sig, p.last_at));
     let Some((kind, line)) = match_units(&text) else {
@@ -218,7 +219,7 @@ mod tests {
     use super::*;
 
     fn kind(text: &str) -> Option<String> {
-        match_fault(Some(text.into()))
+        match_fault(text.into())
             .unwrap()
             .map(|v| v["kind"].as_str().unwrap_or("").to_string())
     }

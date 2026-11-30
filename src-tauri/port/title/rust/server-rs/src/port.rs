@@ -49,8 +49,8 @@ fn upper(c: u16) -> Vec<u16> {
 }
 
 /// `makeShortTitle`, as UTF-16 units.
-fn short_title(prompt: &str) -> Vec<u16> {
-    let units: Vec<u16> = prompt.encode_utf16().collect();
+fn short_title(prompt: &Value) -> Vec<u16> {
+    let units = js::string_units(prompt).unwrap_or_default();
     let text = strip_prefix(trim(&units));
     let stop = |c: &u16| matches!(c, 0x0A | 0x2E | 0x21 | 0x3F);
     let run = text.iter().take(60).take_while(|c| !stop(c)).count();
@@ -60,7 +60,7 @@ fn short_title(prompt: &str) -> Vec<u16> {
 }
 
 /// Port of `makeShortTitle` (`server/sessionTitle.ts:16`).
-pub fn make_short_title(prompt: String) -> Result<Value, String> {
+pub fn make_short_title(prompt: Value) -> Result<Value, String> {
     Ok(js::utf16_string(&short_title(&prompt)))
 }
 
@@ -71,20 +71,15 @@ pub fn is_clone_fork_template_title(title: Option<String>) -> Result<bool, Strin
 }
 
 /// Port of `buildAutoTitle` (`server/sessionTitle.ts:50`).
-pub fn build_auto_title(
-    project_name: String,
-    counter: f64,
-    prompt: String,
-) -> Result<Value, String> {
+pub fn build_auto_title(project_name: Value, counter: f64, prompt: Value) -> Result<Value, String> {
     let (short, n) = (short_title(&prompt), js::number_to_string(counter));
-    let head = if short.is_empty() {
-        format!("{project_name} — Session #{n}")
-    } else {
-        format!("{project_name} #{n} — ")
+    let middle = match short.is_empty() {
+        true => format!(" — Session #{n}"),
+        false => format!(" #{n} — "),
     };
-    Ok(js::utf16_string(
-        &[head.encode_utf16().collect(), short].concat(),
-    ))
+    let name = js::string_units(&project_name).unwrap_or_default();
+    let title = [name, middle.encode_utf16().collect(), short].concat();
+    Ok(js::utf16_string(&title))
 }
 
 #[cfg(test)]

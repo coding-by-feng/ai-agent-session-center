@@ -34,6 +34,7 @@ fn run<T>(f: impl FnOnce() -> Result<T, String>) -> napi::Result<T> {
 #[napi(js_name = "makeShortTitle")]
 pub fn make_short_title(prompt: String) -> napi::Result<String> {
     run(move || {
+        let prompt = crate::js::from_json(&prompt)?;
         let out = port::make_short_title(prompt)?;
         crate::js::to_json(&out)
     })
@@ -56,6 +57,8 @@ pub fn build_auto_title(
     prompt: String,
 ) -> napi::Result<String> {
     run(move || {
+        let project_name = crate::js::from_json(&project_name)?;
+        let prompt = crate::js::from_json(&prompt)?;
         let out = port::build_auto_title(project_name, counter, prompt)?;
         crate::js::to_json(&out)
     })
@@ -152,13 +155,14 @@ fn wire_io(
     })
 }
 
+static S_MAKE_SHORT_TITLE_0: wire::Schema = wire::Schema::Dyn;
 static S_MAKE_SHORT_TITLE_OUT: wire::Schema = wire::Schema::Str16;
 
 /// `makeShortTitle` over the binary wire.
 #[napi(js_name = "makeShortTitleWire")]
 pub fn make_short_title_wire() -> napi::Result<f64> {
     wire_io(|r, w| {
-        let prompt: String = r.string16()?;
+        let prompt: serde_json::Value = wire::read_value(r, &S_MAKE_SHORT_TITLE_0)?;
         let out = &port::make_short_title(prompt)?;
         wire::write_value(w, out, &S_MAKE_SHORT_TITLE_OUT)?;
         Ok(())
@@ -176,15 +180,17 @@ pub fn is_clone_fork_template_title_wire() -> napi::Result<f64> {
     })
 }
 
+static S_BUILD_AUTO_TITLE_0: wire::Schema = wire::Schema::Dyn;
+static S_BUILD_AUTO_TITLE_2: wire::Schema = wire::Schema::Dyn;
 static S_BUILD_AUTO_TITLE_OUT: wire::Schema = wire::Schema::Str16;
 
 /// `buildAutoTitle` over the binary wire.
 #[napi(js_name = "buildAutoTitleWire")]
 pub fn build_auto_title_wire() -> napi::Result<f64> {
     wire_io(|r, w| {
-        let project_name: String = r.string16()?;
+        let project_name: serde_json::Value = wire::read_value(r, &S_BUILD_AUTO_TITLE_0)?;
         let counter: f64 = r.f64()?;
-        let prompt: String = r.string16()?;
+        let prompt: serde_json::Value = wire::read_value(r, &S_BUILD_AUTO_TITLE_2)?;
         let out = &port::build_auto_title(project_name, counter, prompt)?;
         wire::write_value(w, out, &S_BUILD_AUTO_TITLE_OUT)?;
         Ok(())
