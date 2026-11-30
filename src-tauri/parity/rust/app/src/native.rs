@@ -125,17 +125,16 @@ fn saved_prompts(id: &[u16]) -> Vec<(liteplus_jsjson::Units, f64)> {
         })
         .collect()
 }
-/// `startAutoIdle`: one `Store::tick` every 10 s, as Node's interval. Announcing the changes is
-/// still Node's (it owns the WebSocket); the Rust store only keeps its statuses in step.
+/// `startAutoIdle`: one `Store::tick` every 10 s, as Node's interval. Announced here in switched mode;
+/// otherwise Node announces its own.
 pub fn start_auto_idle() {
     tokio::spawn(async {
         let mut every = tokio::time::interval(std::time::Duration::from_secs(10));
         every.tick().await;
         loop {
             every.tick().await;
-            if let Ok(mut store) = STORE.lock() {
-                store.tick(now_ms());
-            }
+            let changed = STORE.lock().map(|mut store| store.tick(now_ms()));
+            announce(changed.unwrap_or_default());
         }
     });
 }
@@ -171,6 +170,8 @@ async fn sharing_default(State(node): State<Original>, req: Request) -> Response
 
 pub fn start_matching() {
     if let Ok(mut store) = STORE.lock() {
+        store.output_tail = Some(Box::new(crate::terminals::output_tail));
+        store.last_output = Some(Box::new(crate::terminals::last_output));
         store.matching.terminal_live = Some(Box::new(crate::terminals::is_live));
         store.teams.config = Some(Box::new(|name| {
             let home = std::env::var("HOME").ok()?;
@@ -195,15 +196,43 @@ pub fn start_matching() {
     });
 }
 
-/// `startApprovalTimer`'s timeouts: fired within 25 ms of their deadline. Announcing them is still
-/// Node's (its own timers fire for its own store).
+/// `startApprovalTimer`'s timeouts: fired within 25 ms of their deadline, announced as the ticks are.
 pub fn start_approval_timers() {
     tokio::spawn(async {
         let mut every = tokio::time::interval(std::time::Duration::from_millis(25));
         loop {
             every.tick().await;
-            if let Ok(mut store) = STORE.lock() {
-                store.fire_approval_timers(now_ms());
+            let changed = STORE
+                .lock()
+                .map(|mut store| store.fire_approval_timers(now_ms()));
+            announce(changed.unwrap_or_default());
+        }
+    });
+}
+
+fn announce(changed: Vec<liteplus_jsjson::Units>) {
+    if *crate::terminals::SWITCHED {
+        changed.iter().for_each(|id| crate::broadcast::now(id));
+    }
+}
+
+/// `startMonitoring` (switched mode): a card whose agent's process died is ended.
+pub fn start_process_monitor() {
+    if !*crate::terminals::SWITCHED {
+        return;
+    }
+    tokio::spawn(async {
+        let period = liteplus_server::process_monitor::CHECK_EVERY_MS;
+        let mut every = tokio::time::interval(std::time::Duration::from_millis(period));
+        every.tick().await;
+        loop {
+            every.tick().await;
+            let alive = liteplus_server::pty::process_alive;
+            let ended = STORE
+                .lock()
+                .map(|mut store| store.end_dead(now_ms(), alive));
+            for card in ended.unwrap_or_default() {
+                crate::broadcast::card(card);
             }
         }
     });

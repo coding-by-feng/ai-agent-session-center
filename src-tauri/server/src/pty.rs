@@ -289,6 +289,12 @@ impl Pty {
     }
 }
 
+/// `process.kill(pid, 0)`: a process that may not be signalled counts as gone, as there.
+pub fn process_alive(pid: i64) -> bool {
+    i32::try_from(pid)
+        .is_ok_and(|p| p > 0 && nix::sys::signal::kill(nix::unistd::Pid::from_raw(p), None).is_ok())
+}
+
 /// `listChildPids`: `pgrep -P <pid>`.
 pub fn child_pids(pid: u32) -> Vec<u32> {
     let Ok(out) = std::process::Command::new("pgrep")

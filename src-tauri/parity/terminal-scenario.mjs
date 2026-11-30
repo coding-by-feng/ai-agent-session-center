@@ -256,6 +256,7 @@ if (process.env.CLOSE !== '0' && process.env.BATCH !== '0') {
   await sleep(300);
 }
 // Relaunching cards: restart, reconnect and resume, on cards of its own.
+const early = new Set();
 if (process.env.RELAUNCH !== '0' && process.env.BATCH !== '0') {
   const call = (path, body, client) => fetch(`${BASE}/api/sessions/${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(client ? { 'x-aasc-client-id': client } : {}) }, body: JSON.stringify(body ?? {}) }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
   const told = [];
@@ -405,6 +406,8 @@ if (process.env.RELAUNCH !== '0' && process.env.BATCH !== '0') {
   const ended = await call(`${pop.sessionId}/kill`, yes); await sleep(600); told.push(`killed ${ended.status} ops alive ${(await fetch(`${BASE}/api/terminals/${last}/output`)).status}`);
   // Recap and summary (the stub answers `claude -p` with a checksum of what it was given and its arguments).
   const sum = await fresh('Sum'); const hdr = (extra = {}) => ({ method: 'POST', headers: { 'content-type': 'application/json', ...extra } });
+  // Cards this old cross the 5 min waiting -> idle limit around the final dump: read now, then the two are one.
+  for (const c of Object.values(await sessions())) { early.add(c.sessionId); told.push(`so far ${c.title}: ${c.status} ${c.animationState} ${c.emote}`); }
   const recapOf = async (t) => { const r = await fetch(`${BASE}/api/sessions/${t}/recap`, hdr()); return { status: r.status, body: await r.json() }; };
   const settled = async (what, t) => { await until(what, async () => (await card(t)).recap?.state && (await card(t)).recap.state !== 'running', 8000).catch((e) => told.push(String(e))); const r = (await card(t)).recap; told.push(`${what}: ${JSON.stringify({ ...r, at: typeof r?.at, promptAt: r?.promptAt === (await card(t)).promptHistory.at(-1)?.timestamp ? 'newest' : 'older' })}`); };
   say('recap of nobody', await recapOf('nobody')); say('recap with nothing typed', await recapOf(sum.sessionId));
@@ -431,6 +434,14 @@ if (process.env.RELAUNCH !== '0' && process.env.BATCH !== '0') {
     await plain(`sessions/${form.sessionId}/summarize`, { context: 'x' }, type);
   }
   await look('Form');
+  // The server's own timers: a prompt that still prints is a live turn, one that went silent is over; a tool call
+  // with no answer becomes an approval unless the spinner shows; a dead agent's card is ended.
+  const timed = {}; for (const [t, line] of [['Tbusy', '/busy'], ['Tquiet', '/quiet'], ['Task', '/ask'], ['Tspin', '/spinask'], ['Tbash', '/bash'], ['Tdie', '/die']]) { timed[t] = await fresh(t); type(timed[t].terminalId, line); await sleep(400); }
+  const told2 = (t) => `${t} announced ${updates.get(timed[t].sessionId)?.last?.status}`;
+  await sleep(10000); for (const t of ['Task', 'Tspin', 'Tbash']) { const c = await card(t); told.push(`timer ${t} ${c.status} ${c.approvalSource ?? null} ${JSON.stringify(c.waitingDetail)} ${c.pendingRequest?.kind ?? null} ${told2(t)}`); }
+  type(timed.Task.terminalId, '/spin'); await sleep(12000); { const c = await card('Task'); told.push(`spinner undoes it: ${c.status} ${c.approvalSource ?? null} ${c.pendingTool} ${c.pendingRequest ?? null} ${told2('Task')}`); }
+  await sleep(21000); for (const t of ['Tbusy', 'Tquiet', 'Tdie']) { const c = await card(t); told.push(`timer ${t} ${c.status} pid ${c.cachedPid === null ? 'none' : 'kept'} terminal ${c.terminalId === timed[t].terminalId} last ${c.lastTerminalId === timed[t].terminalId} historical ${c.isHistorical ?? null} last event ${JSON.stringify(c.events.at(-1)?.detail ?? null)} ${told2(t)} of its terminal ${updates.get(timed[t].sessionId)?.last?.terminalId === timed[t].terminalId}`); }
+  await until('Tbusy over', async () => (await card('Tbusy')).status === 'waiting', 60000).catch((e) => told.push(String(e)));
   const gone = await fresh('Opsdel'); const its = (await call(`${gone.sessionId}/reconnect-ops-terminal`)).body.opsTerminalId; await sleep(500);
   const removed = await fetch(`${BASE}/api/sessions/${gone.sessionId}`, { method: 'DELETE' }); await sleep(600);
   told.push(`deleted ${removed.status} ops alive ${(await fetch(`${BASE}/api/terminals/${its}/output`)).status}`);
@@ -442,6 +453,9 @@ const waitsOn = () => sessions().then((l) => Object.values(l).filter((s) => s.st
 await until('every card out of connecting', async () => !(await waitsOn()).length, 40000).catch(async (e) => console.log(String(e), await waitsOn()));
 await sleep(500);
 const list = await sessions();
+const settle = (id, c) => { if (early.has(id) && c && (c.status === 'waiting' || c.status === 'idle')) { c.status = 'waiting or idle'; for (const k of ['animationState', 'emote']) if (k in c) c[k] = 'either'; } };
+for (const c of Object.values(list)) settle(c.sessionId, c);
+for (const [id, u] of updates) settle(id, u.last);
 // What each launch passed to the agent, in launch order.
 const argsOf = (id) => (out.get(id) ?? '').match(/PARITY-STUB-ARGS ([^\r\n]*)/)?.[1] ?? null;
 console.log(label(`launch args:\n${starts.map((id) => `  ${argsOf(id)}`).join('\n')}`));

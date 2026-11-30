@@ -177,6 +177,13 @@ Recap and summarize (`recaps.rs` in the app; `recap.rs` and `claude_print.rs` in
 difference on purpose: a summarizer that ignores SIGTERM is killed after 5 s (Node only sends SIGTERM). A body not sent
 as JSON starts, types and ends nothing (`closing::json_text`), as with Node.
 
+The server's own timers (`Store::tick`, `fire_approval_timers`, `screen.rs`, `process_monitor.rs`, compared by
+`timers-compare.sh`) are announced in switched mode. The `hasChildProcesses` check is copied with its effect: Node's answers
+true with and without children, so a Bash or Task call with a known pid is never guessed as an approval. Not ported:
+`startExternalDiscovery`, and `dialogCloseWatch` (Rust clears an answered guess on the next 10 s tick). In the live scenario
+the cards older than the recap block may end waiting or idle: they cross the 5 min limit around the final dump. Run
+`recap-compare.sh` with at most 20,000 cases per seed (more overflows a Node string).
+
 A Rust terminal answers only a plainly local socket, and takes typing and resizes only from one that subscribed
 (`ws-terminal-check.mjs`, on a switched front door). The control baton and the phone's foreground rule are not ported.
 

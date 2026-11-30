@@ -36,6 +36,7 @@ async fn main() {
     native::start_matching();
     restart::start_resume_cleanup();
     native::start_approval_timers();
+    native::start_process_monitor();
     let app = native::router()
         .merge(units::router())
         .layer(axum::middleware::from_fn_with_state(

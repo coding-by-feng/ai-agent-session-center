@@ -58,6 +58,14 @@ pub fn now_replacing(id: &[u16], replaces: Option<&Units>) {
     }
 }
 
+/// This card, as given.
+pub fn card(session: liteplus_jsjson::Object) {
+    let body = String::from_utf16_lossy(&stringify(&Json::Obj(session)));
+    send_all(&format!(
+        "{{\"type\":\"session_update\",\"session\":{body}}}"
+    ));
+}
+
 /// `{type:'session_removed', sessionId}`.
 pub fn removed(id: &[u16]) {
     let id = String::from_utf16_lossy(&stringify(&Json::Str(id.to_vec())));

@@ -59,6 +59,15 @@ echo "$ARGS" >> "$PWD/.parity-launches"
 [ -n "$NOSTART" ] || hook SessionStart ",\\"source\\":\\"$SRC\\""
 while IFS= read -r line; do
   [ "$line" = "/exit" ] && { hook SessionEnd ',"reason":"prompt_input_exit"'; exit 0; }
+  case "$line" in
+    /die) exit 1;;
+    /quiet) hook UserPromptSubmit ',"prompt":"quiet"'; continue;;
+    /busy) hook UserPromptSubmit ',"prompt":"busy"'; for i in $(seq 1 80); do echo "tick $i"; sleep 1; done; hook Stop; continue;;
+    /ask) hook PreToolUse ',"tool_name":"Read","tool_input":{"file_path":"/f"}'; continue;;
+    /spin) echo "* Working (5s - 12 tokens - esc to interrupt)"; continue;;
+    /spinask) echo "* Working (5s - 12 tokens - esc to interrupt)"; hook PreToolUse ',"tool_name":"Read","tool_input":{"file_path":"/f"}'; continue;;
+    /bash) hook PreToolUse ',"tool_name":"Bash","tool_input":{"command":"ls"}'; continue;;
+  esac
   hook UserPromptSubmit ",\\"prompt\\":\\"$line\\""
   echo "answering: $line"
   hook Stop ",\\"last_assistant_message\\":\\"Done: $line\\""

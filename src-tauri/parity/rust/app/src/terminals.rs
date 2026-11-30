@@ -88,6 +88,8 @@ struct Term {
     tmux: bool,
     remote_control: Option<String>,
     ops: bool,
+    /// `noteTerminalOutput`.
+    last_output: std::sync::atomic::AtomicU64,
 }
 
 static TERMS: LazyLock<Mutex<HashMap<String, Arc<Term>>>> = LazyLock::new(Default::default);
@@ -103,6 +105,22 @@ pub fn exists(id: &str) -> bool {
 /// The replay ring's bytes.
 pub fn snapshot(id: &str) -> Option<Vec<u8>> {
     Some(term(id)?.pty.snapshot())
+}
+
+/// `getTerminalOutputTail`.
+pub fn output_tail(id: &[u16]) -> Option<String> {
+    let bytes = term(&String::from_utf16_lossy(id))?.pty.snapshot();
+    let from = bytes
+        .len()
+        .saturating_sub(liteplus_server::screen::TAIL_BYTES);
+    (!bytes.is_empty()).then(|| String::from_utf8_lossy(&bytes[from..]).into_owned())
+}
+
+/// `terminalLastOutputAt`.
+pub fn last_output(id: &[u16]) -> Option<f64> {
+    let t = term(&String::from_utf16_lossy(id))?;
+    let at = t.last_output.load(std::sync::atomic::Ordering::Relaxed);
+    (at > 0).then_some(at as f64)
 }
 
 /// `writeToTerminal`: what the user typed, without xterm's own replies.
@@ -392,6 +410,8 @@ fn spawn(
                 let _ = tx.send(bytes.to_vec());
             }
             if let Some(t) = term(&out_id) {
+                t.last_output
+                    .store(now_ms() as u64, std::sync::atomic::Ordering::Relaxed);
                 let frame = output_frame(&out_id, bytes);
                 if let Ok(mut subs) = t.subs.lock() {
                     subs.retain(|s| s.send(frame.clone()).is_ok());
@@ -422,6 +442,7 @@ fn spawn(
         tmux: after_start.tmux,
         remote_control: after_start.remote_control.clone(),
         ops: after_start.ops,
+        last_output: std::sync::atomic::AtomicU64::new(0),
     });
     if let Ok(mut terms) = TERMS.lock() {
         terms.insert(id.to_string(), Arc::clone(&t));

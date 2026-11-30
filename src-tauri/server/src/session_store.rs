@@ -83,9 +83,16 @@ pub struct Store {
     pub(crate) restarted_away: HashMap<Units, (Units, f64)>,
     /// `heardTerminals`: the terminals whose CLI sent a hook.
     heard: std::collections::HashSet<Units>,
+    /// `getTerminalOutputTail`: what a terminal last printed.
+    pub output_tail: Option<OutputTail>,
+    /// `terminalLastOutputAt`: when it last printed.
+    pub last_output: Option<LastOutput>,
     /// What `matchSession` keeps beside the cards (`session_matcher.rs`).
     pub matching: crate::session_matcher::MatchState,
 }
+
+pub type OutputTail = Box<dyn Fn(&[u16]) -> Option<String> + Send>;
+pub type LastOutput = Box<dyn Fn(&[u16]) -> Option<f64> + Send>;
 
 /// Reads a session's saved prompts, for the restore on `SessionStart`.
 pub type PromptSource = Box<dyn Fn(&[u16]) -> Vec<(Units, f64)> + Send>;
@@ -1293,9 +1300,8 @@ impl Store {
     }
 
     /// One pass of `startAutoIdle`'s 10 s interval at `now` (`server/autoIdleManager.ts`): at most one
-    /// decay per session. Returns the ids whose change is announced (`onChange`). Not ported: the
-    /// timer-approval spinner check (no Rust session has `approvalSource: 'timer'` yet) and the
-    /// terminal's last output (no Rust session has a dashboard terminal yet: always quiet).
+    /// decay per session. Returns the ids whose change is announced (`onChange`). A
+    /// prompt whose terminal still prints is a live turn, and a working spinner undoes a timer's guess.
     pub fn tick(&mut self, now: f64) -> Vec<Units> {
         let mut announce = Vec::new();
         for id in &self.order {
@@ -1332,11 +1338,29 @@ impl Store {
                     put(o, k, Json::Null);
                 }
             };
+            let screen = || {
+                let terminal = text(o, "terminalId")?;
+                self.output_tail.as_ref()?(terminal)
+            };
+            let guessed = status == "approval" && field(o, "approvalSource") == Some(&s("timer"));
+            let disproved =
+                guessed && screen().is_some_and(|t| crate::screen::dialog_closed_and_busy(&t));
+            let printed = text(o, "terminalId").and_then(|t| self.last_output.as_ref()?(t));
+            let quiet = printed.map_or(f64::INFINITY, |at| now - at);
             match status.as_str() {
+                "approval" if disproved => {
+                    put(o, "status", s("working"));
+                    put(o, "animationState", s("Running"));
+                    for k in ["approvalSource", "pendingRequest", "waitingDetail"] {
+                        put(o, k, Json::Null);
+                    }
+                    self.requests.remove(id);
+                    announce.push(id.clone());
+                }
                 "approval" if elapsed > AUTO_IDLE_APPROVAL && !dialog_open => to_idle_quiet(o),
                 "input" if elapsed > AUTO_IDLE_INPUT => to_idle_quiet(o),
                 "prompting" => {
-                    if elapsed > AUTO_IDLE_PROMPTING {
+                    if elapsed > AUTO_IDLE_PROMPTING && quiet > AUTO_IDLE_PROMPTING {
                         put(o, "status", s("waiting"));
                         put(o, "animationState", s("Waiting"));
                         put(o, "emote", Json::Null);
@@ -1363,10 +1387,16 @@ impl Store {
         announce
     }
 
+    /// `startApprovalTimer`'s timer, alone.
+    pub fn arm_approval(&mut self, id: Units, at: f64) {
+        self.approval_due.insert(id, at);
+    }
+
     /// The approval timers due at `now` (`startApprovalTimer`'s callback): a session still working
     /// on the same pending tool becomes approval / input with a guessed request. Returns the
-    /// sessions changed (Node broadcasts them). Not ported: the terminal spinner check and the
-    /// child-process check for Bash/Task (no Rust session has a terminal or a cached pid yet).
+    /// sessions changed (Node broadcasts them). A busy spinner, or a
+    /// Bash/Task whose agent's pid is known, is left alone: Node's `hasChildProcesses` is true with and
+    /// without children, since `pgrep` exits 1 when it finds none.
     pub fn fire_approval_timers(&mut self, now: f64) -> Vec<Units> {
         let due: Vec<Units> = self
             .approval_due
@@ -1386,7 +1416,14 @@ impl Store {
             if field(o, "status") != Some(&s("working")) {
                 continue;
             }
+            let shown = text(o, "terminalId").and_then(|t| self.output_tail.as_ref()?(t));
+            if shown.is_some_and(|t| crate::screen::agent_busy(&t)) {
+                continue;
+            }
             let name = String::from_utf16_lossy(&tool);
+            if ["Bash", "Task"].contains(&name.as_str()) && num(o, "cachedPid") > 0.0 {
+                continue;
+            }
             let status = tool_category(&name).map_or("approval", |(_, st)| st);
             put(o, "status", s(status));
             put(o, "approvalSource", s("timer"));

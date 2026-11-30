@@ -64,6 +64,8 @@ pub struct MatchState {
     pub pty_parent: Option<PtyParent>,
     /// `getTerminals()` names this terminal.
     pub terminal_live: Option<TerminalLive>,
+    /// `linkSession`: the card a folder match gave a terminal to.
+    pub linked: HashMap<Units, Units>,
     /// `isShareNewSessionsOn()`.
     pub share_new: bool,
 }
@@ -138,6 +140,12 @@ impl MatchState {
             links.retain(|l| l.terminal_id != terminal);
         }
         self.pending_links.retain(|(_, links)| !links.is_empty());
+        self.linked.remove(terminal);
+    }
+
+    /// `getTerminalForSession` finds one.
+    pub fn is_linked(&self, session: &Units) -> bool {
+        self.linked.values().any(|s| s == session)
     }
 
     /// `findPendingLinksKey`.
@@ -155,14 +163,16 @@ impl MatchState {
         link.terminal_id
     }
 
-    /// `tryLinkByWorkDir` (`linkSession`'s terminal note is not kept).
-    pub fn try_link(&mut self, dir: &[u16], cli: &str) -> Option<Units> {
+    /// `tryLinkByWorkDir`.
+    pub fn try_link(&mut self, dir: &[u16], session: &Units, cli: &str) -> Option<Units> {
         let at = self.links_at(dir)?;
         let index = self.pending_links[at]
             .1
             .iter()
             .position(|l| !other_agent(cli, l.cli.as_ref()))?;
-        Some(self.take_link(at, index))
+        let terminal = self.take_link(at, index);
+        self.linked.insert(terminal.clone(), session.clone());
+        Some(terminal)
     }
 
     /// `consumePendingLink`: this terminal's link in the folder, or its oldest one.
@@ -720,7 +730,7 @@ impl Store {
             .map_or_else(|| "claude".into(), |c| c.to_lowercase());
         // Priority 2: a launch waiting for its agent in this folder.
         if start && by_path {
-            if let Some(linked) = self.matching.try_link(&cwd, &cli) {
+            if let Some(linked) = self.matching.try_link(&cwd, id, &cli) {
                 let by_terminal = || {
                     self.order
                         .iter()
