@@ -102,5 +102,15 @@ and replaced by each newer `snippets_update`. Every change is still Node's; its 
 until the copy has the revision it names. `snippet-compare.mjs` runs saves, renames, uses,
 deletes and imports (through the front door and straight to Node) up to the 500 cap.
 
+Terminal-launched sessions (start of the switch): the scratch server's `claude` is also a fake
+interactive CLI. Inside a dashboard terminal it prints `PARITY-STUB-CLAUDE <id>` and sends the
+hooks a real session would to `$PARITY_HOOK_URL` (SessionStart, then UserPromptSubmit + Stop per
+typed line, SessionEnd on `/exit`); the scratch login shell is `zsh -f`, so no profile can put a
+real CLI ahead of it. `terminal-scenario.mjs` (`BASE`, `WORK_DIR`) starts terminals, types over
+the WebSocket (output is base64) and prints the settled session list, ids and times labelled;
+it stops when the marker never shows. On plain Node: Priority 1 re-keys each card to the agent's
+id, titles come from the launch or the folder, a second launch in the same folder is
+de-duplicated, `/exit` ends the card.
+
 Known gap until P5: axum matches paths exactly, Express case-insensitively and with a trailing
 slash, so `/api/Agenda/` still reaches Node, which has its own copy of the data.

@@ -12,13 +12,37 @@ for (const tool of ['ps', 'pgrep', 'lsof']) {
   writeFileSync(join(scratch, 'bin', tool), tool === 'ps' ? '#!/bin/sh\necho "  PID  PPID TTY      ARGS"\n' : '#!/bin/sh\nexit 1\n');
   chmodSync(join(scratch, 'bin', tool), 0o755);
 }
-// Nor the real Claude CLI: a `claude -p` (summaries) gets a canned answer after PARITY_CLAUDE_DELAY s.
-writeFileSync(join(scratch, 'bin', 'claude'), '#!/bin/sh\ncat >/dev/null\nsleep "${PARITY_CLAUDE_DELAY:-1}"\nprintf \'Here is the day:\\n- Worked on the parity check\\n2) Wrote the stub\\n\'\n');
+// Nor the real Claude CLI. `claude -p` (summaries) gets a canned answer after PARITY_CLAUDE_DELAY s.
+// Interactive (inside a dashboard terminal) it prints PARITY-STUB-CLAUDE and sends the hooks a real
+// session would to $PARITY_HOOK_URL: SessionStart (resume with --resume <id>), then for each typed
+// line UserPromptSubmit + Stop, and SessionEnd on /exit.
+writeFileSync(join(scratch, 'bin', 'claude'), `#!/bin/sh
+for a in "$@"; do [ "$a" = "-p" ] && { cat >/dev/null; sleep "\${PARITY_CLAUDE_DELAY:-1}"; printf 'Here is the day:\\n- Worked on the parity check\\n2) Wrote the stub\\n'; exit 0; }; done
+SID="" SRC=startup
+while [ $# -gt 0 ]; do case "$1" in --resume|-r) SID="$2"; SRC=resume; shift;; esac; shift; done
+[ -n "$SID" ] || SID=$(uuidgen | tr 'A-Z' 'a-z')
+TTY=$(tty)
+hook() {
+  printf '{"session_id":"%s","cwd":"%s","transcript_path":"%s/.claude/projects/stub/%s.jsonl","tty_path":"%s","claude_pid":%s,"agent_terminal_id":"%s","permission_mode":"default","hook_event_name":"%s","hook_sent_at":%s000%s}' \\
+    "$SID" "$PWD" "$HOME" "$SID" "$TTY" "$$" "$AGENT_MANAGER_TERMINAL_ID" "$1" "$(date +%s)" "$2" |
+    curl -s -m 5 -X POST -H 'content-type: application/json' --data-binary @- "$PARITY_HOOK_URL" >/dev/null
+}
+echo "PARITY-STUB-CLAUDE $SID"
+hook SessionStart ",\\"source\\":\\"$SRC\\""
+while IFS= read -r line; do
+  [ "$line" = "/exit" ] && { hook SessionEnd ',"reason":"prompt_input_exit"'; exit 0; }
+  hook UserPromptSubmit ",\\"prompt\\":\\"$line\\""
+  echo "answering: $line"
+  hook Stop ",\\"last_assistant_message\\":\\"Done: $line\\""
+done
+`);
 chmodSync(join(scratch, 'bin', 'claude'), 0o755);
 process.env.PATH = `${join(scratch, 'bin')}:${process.env.PATH}`;
 // resolveCli asks `$SHELL -lc 'command -v claude'`, and a login profile (path_helper) can put the
 // real CLI ahead of the stub: that one lookup runs without a profile; anything else gets zsh.
-writeFileSync(join(scratch, 'bin', 'login-shell'), '#!/bin/sh\nif [ "$1" = "-lc" ]; then shift; exec /bin/sh -c "$@"; fi\nexec /bin/zsh "$@"\n');
+// A dashboard terminal starts `$SHELL -l`: here a zsh that reads no profile (-f), so PATH keeps the
+// stubs first and no real CLI can run.
+writeFileSync(join(scratch, 'bin', 'login-shell'), '#!/bin/sh\nif [ "$1" = "-lc" ]; then shift; exec /bin/sh -c "$@"; fi\nexec /bin/zsh -f\n');
 chmodSync(join(scratch, 'bin', 'login-shell'), 0o755);
 process.env.SHELL = join(scratch, 'bin', 'login-shell');
 Object.assign(process.env, { HOME: join(scratch, 'home'), APP_USER_DATA: join(scratch, 'data'), AASC_TEST_QUEUE_DIR: join(scratch, 'queue'), AASC_NO_PORT_KILL: '1', TZ: 'UTC' });
@@ -27,6 +51,7 @@ const root = resolve(import.meta.dirname, '../..');
 const { startServer, shutdownServer } = await import(join(root, 'server/index.ts'));
 const port = await startServer(Number(process.env.PORT ?? 3999), { appInfo: { version: 'parity', lite: true } });
 process.on('exit', () => rmSync(scratch, { recursive: true, force: true }));
+process.env.PARITY_HOOK_URL ??= `http://127.0.0.1:${port}/api/hooks`;
 process.stdout.write(`[parity] server on ${port}, scratch ${scratch}\n`);
 const stop = async () => { try { await shutdownServer?.(); } finally { rmSync(scratch, { recursive: true, force: true }); process.exit(0); } };
 process.on('SIGTERM', stop);

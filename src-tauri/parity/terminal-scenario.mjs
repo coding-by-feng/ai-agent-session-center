@@ -1,0 +1,46 @@
+// Terminal-launched sessions, live, against one server ($BASE): each scenario starts a dashboard
+// terminal running the scratch server's fake `claude` (it prints PARITY-STUB-CLAUDE and sends real
+// hooks), types prompts over the WebSocket, and prints the session list once it settles, with ids
+// and times labelled by first appearance. Run it on plain Node for the ground truth and on the
+// front door to compare. Refuses to go on when the fake's marker never shows (a real CLI ran).
+import WebSocket from 'ws';
+const { BASE, WORK_DIR } = process.env;
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const post = (path, body) => fetch(`${BASE}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
+const ws = new WebSocket(`${BASE.replace('http', 'ws')}/?clientId=parity-harness&label=parity`);
+const out = new Map();
+ws.on('message', (raw) => {
+  const m = JSON.parse(String(raw));
+  if (m.type === 'terminal_output') out.set(m.terminalId, (out.get(m.terminalId) ?? '') + Buffer.from(m.data ?? '', 'base64').toString('utf8'));
+});
+await new Promise((ok, fail) => { ws.once('open', ok); ws.once('error', fail); });
+const until = async (what, test, ms = 15000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await test()) return; await sleep(100); } throw new Error(`timed out: ${what}`); };
+const sessions = async () => (await fetch(`${BASE}/api/sessions`)).json();
+const type = (terminalId, text) => ws.send(JSON.stringify({ type: 'terminal_input', terminalId, data: `${text}\r` }));
+const start = async (body) => {
+  const r = await post('/api/terminals', { workingDir: WORK_DIR, command: 'claude', ...body });
+  if (r.status !== 200) throw new Error(`terminal ${r.status} ${JSON.stringify(r.body)}`);
+  const id = r.body.terminalId;
+  ws.send(JSON.stringify({ type: 'terminal_subscribe', terminalId: id }));
+  await until(`fake claude in ${id}`, () => (out.get(id) ?? '').includes('PARITY-STUB-CLAUDE')).catch((e) => { console.log(JSON.stringify((out.get(id) ?? '').slice(-600))); throw e; });
+  return id;
+};
+const label = (text) => { const m = new Map(); return text.replace(/\b(?:term-\d+-[a-z0-9]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|1[0-9]{12}|\/dev\/ttys\d+|\d{3,6}(?=,"))\b/g, (t) => (m.has(t) || m.set(t, `<${m.size + 1}>`), m.get(t))); };
+const a = await start({ sessionTitle: 'Alpha' });
+await until('Alpha linked', async () => Object.values(await sessions()).some((s) => s.terminalId === a && s.status !== 'connecting'));
+type(a, 'first prompt');
+await until('Alpha answered', async () => Object.values(await sessions()).some((s) => s.terminalId === a && s.status === 'waiting'));
+const dedup = await post('/api/terminals', { workingDir: WORK_DIR, command: 'claude' });
+console.log(label(`dedup: ${dedup.status} ${JSON.stringify(dedup.body)}`));
+const b = await start({ forceNew: true });
+type(b, 'second card');
+await until('Beta answered', async () => Object.values(await sessions()).some((s) => s.terminalId === b && s.status === 'waiting'));
+type(a, '/exit');
+await until('Alpha ended', async () => Object.values(await sessions()).some((s) => s.terminalId === a && s.status === 'ended') || !Object.values(await sessions()).some((s) => s.terminalId === a), 8000).catch((e) => console.log(String(e)));
+await sleep(500);
+const list = await sessions();
+const keep = ['sessionId', 'terminalId', 'status', 'title', 'projectName', 'promptCount', 'currentPrompt', 'source', 'isExternal', 'pendingProceedAt'];
+const view = Object.values(list).map((s) => Object.fromEntries(keep.filter((k) => k in s).map((k) => [k, s[k]])));
+console.log(label(JSON.stringify(view, null, 1)));
+ws.close();
+process.exit(0);
