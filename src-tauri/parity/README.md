@@ -84,5 +84,17 @@ Node runs. The scratch server stubs `claude` (a canned answer after `PARITY_CLAU
 the login-shell lookup `resolveCli` makes, so no check ever runs the real CLI. Not reached: a
 re-keyed session (its room found by its old id), since re-keys are not ported.
 
+Shared prompt queue (`queues.rs`, `server/src/queue_mirror.rs`): `GET /api/sessions/:id/queue`
+and `GET /api/queues` are answered by Rust for a plainly local request, from a copy of Node's
+`session_queues`. Node still writes every queue (saves, appends, MCP centrals); one internal,
+anonymous socket to Node (no client id, so presence never counts it) seeds the copy from
+`GET /api/queues` and applies each `queue_update`, newer versions only, keeping Node's `updatedAt`
+exactly (windows send it back as `baseUpdatedAt`). Until that socket is connected and seeded, or
+after it drops, the reads go to Node. With a dashboard password the socket gets 4001 (no owner
+token outside headless), so the reads stay Node's. `queue-compare.mjs`: saves (current and stale
+base, refused bodies), appends, resumes, and writes straight to Node standing in for centrals.
+An accepted save's answer is held until the copy has it (read-your-writes); not reached on
+loopback, where Node's broadcast lands before its answer.
+
 Known gap until P5: axum matches paths exactly, Express case-insensitively and with a trailing
 slash, so `/api/Agenda/` still reaches Node, which has its own copy of the data.

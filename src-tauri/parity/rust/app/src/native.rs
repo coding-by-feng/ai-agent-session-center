@@ -292,6 +292,16 @@ pub fn router() -> Router<Original> {
             axum::routing::post(crate::daily::summarize).fallback(original::proxy),
         )
         .route(
+            "/api/sessions/{id}/queue",
+            get(crate::queues::one)
+                .put(crate::queues::write)
+                .fallback(original::proxy),
+        )
+        .route(
+            "/api/queues",
+            get(crate::queues::list).fallback(original::proxy),
+        )
+        .route(
             "/api/rooms",
             get(crate::rooms::get_rooms)
                 .put(crate::rooms::put_rooms)

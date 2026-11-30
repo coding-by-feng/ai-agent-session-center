@@ -7,6 +7,7 @@ mod native;
 mod notes;
 mod original;
 mod queue;
+mod queues;
 mod rooms;
 mod units;
 mod ws;
@@ -21,6 +22,7 @@ async fn main() {
     original::report_fallbacks();
     let original = original::Original::start().await;
     queue::start(original.clone());
+    queues::start(original.clone());
     native::start_auto_idle();
     native::start_approval_timers();
     let app = native::router()

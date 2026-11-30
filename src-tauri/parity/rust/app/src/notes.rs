@@ -12,7 +12,7 @@ use crate::native::{DB, now_ms};
 use crate::original::{self, Original};
 
 /// `decodeURIComponent` of one path segment; `None` when Express would fail to decode it.
-fn decode(segment: &str) -> Option<String> {
+pub fn decode(segment: &str) -> Option<String> {
     let bytes = segment.as_bytes();
     let (mut out, mut i) = (Vec::with_capacity(bytes.len()), 0);
     while i < bytes.len() {
