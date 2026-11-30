@@ -1,0 +1,9 @@
+[package]
+name = "liteplus-server"
+description = "AASC Lite Plus: the Rust server's pure parts (docs/plans/lite-plus.md, P2-P3)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+liteplus-jsjson = { path = "../jsjson" }
