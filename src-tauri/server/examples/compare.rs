@@ -139,6 +139,35 @@ fn call(name: &str, a: &[Json]) -> Json {
             );
             found.map_or(Json::Null, |id| Json::Str(units(&id)))
         }
+        "interrupted" => {
+            let lines: Vec<Units> = list(&a[0]).iter().map(text).collect();
+            let id = if let Json::Str(p) = &a[1] {
+                Some(p.as_slice())
+            } else {
+                None
+            };
+            Json::Bool(liteplus_server::transcript_interrupt::turn_was_interrupted(
+                &lines, id,
+            ))
+        }
+        "stopped" => {
+            let lines: Vec<Units> = list(&a[0]).iter().map(text).collect();
+            liteplus_server::transcript_interrupt::stopped_turn(&lines).map_or(Json::Null, |t| {
+                let mut pairs = vec![
+                    ("turnId", maybe(t.turn_id)),
+                    ("at", t.at.map_or(Json::Null, Json::Num)),
+                ];
+                if !t.rejected_tool_use_ids.is_empty() {
+                    pairs.push((
+                        "rejectedToolUseIds",
+                        Json::Arr(t.rejected_tool_use_ids.into_iter().map(Json::Str).collect()),
+                    ));
+                }
+                obj(pairs)
+            })
+        }
+        "date" => liteplus_server::iso_date::parse(&String::from_utf16_lossy(&text(&a[0])))
+            .map_or(Json::Null, Json::Num),
         _ => Json::Null,
     }
 }
