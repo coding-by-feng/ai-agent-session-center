@@ -7,6 +7,8 @@ name = "aasc-server"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "liteplus-jsjson",
+ "liteplus-server",
  "reqwest",
  "sha1_smol",
  "tokio",
@@ -396,6 +398,17 @@ name = "litemap"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
+
+[[package]]
+name = "liteplus-jsjson"
+version = "0.1.0"
+
+[[package]]
+name = "liteplus-server"
+version = "0.1.0"
+dependencies = [
+ "liteplus-jsjson",
+]
 
 [[package]]
 name = "log"

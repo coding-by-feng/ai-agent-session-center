@@ -1,7 +1,7 @@
 // Hook corpus for Lite Plus parity (P0).
 //   node hook-corpus.mjs scrub <queue.jsonl> > hooks.jsonl   scrubbed, re-keyed copy of real hook lines
-//   node hook-corpus.mjs record|check <hooks.jsonl> <states.jsonl>  feed each line into a running
-//     scratch server's queue ($QUEUE_FILE, $BASE), read /api/sessions after it; record writes the
+//   node hook-corpus.mjs record|check <hooks.jsonl> <states.jsonl>  POST each line to a running
+//     scratch server's /api/hooks ($BASE), read /api/sessions after it; record writes the
 //     states, check compares with them and exits 1 on any difference.
 // scrub keeps event names, fields, enums, tool names and models; ids, paths and text become stand-ins,
 // and no event claims a pid or terminal; each real tty becomes a fake /dev/ttys9NN (Priority 5 needs one).
@@ -16,7 +16,7 @@ const PATHS = new Set(['cwd', 'transcript_path', 'claude_project_dir', 'scratchp
 
 function scrub(lines) {
   const maps = {}, map = (kind, v) => { const m = (maps[kind] ??= new Map()); if (!m.has(v)) m.set(v, `${kind}${m.size + 1}`); return m.get(v); };
-  const text = (v) => (typeof v === 'string' ? `text(${v.length})` : v);
+  const text = (v) => (typeof v === 'string' ? `text(${v.length})`.padEnd(v.length, 'x').slice(0, v.length) : v); // same length, so length caps still bite
   const deep = (v) => (Array.isArray(v) ? v.map(deep) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x)])) : text(v));
   return lines.map((e, i) => Object.fromEntries(Object.entries(e).map(([k, v]) => {
     if (v === null || typeof v === 'boolean' || typeof v === 'number' && k !== 'hook_sent_at') return [k, NULLED.has(k) ? null : v];
@@ -38,21 +38,19 @@ const stable = (v, k = '') => Array.isArray(v) ? v.map((x) => stable(x))
   : typeof v === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(v) ? '<t>' : v;
 
 async function run(events) {
-  const BASE = process.env.BASE ?? 'http://127.0.0.1:3999', QUEUE = process.env.QUEUE_FILE;
-  if (!QUEUE) throw new Error('QUEUE_FILE is required (the scratch server\'s queue.jsonl)');
-  const get = (p) => fetch(BASE + p).then((r) => r.json());
-  const states = [];
+  // POST /api/hooks runs the same processHookEvent as the queue reader, without its file-watch
+  // debounce (~190 ms an event), so the feed stays well inside the 30 s auto-idle timer.
+  const BASE = process.env.BASE ?? 'http://127.0.0.1:3999';
+  const states = [], started = Date.now();
   for (const [i, e] of events.entries()) {
-    const before = (await get('/api/mq-stats')).linesProcessed + (await get('/api/mq-stats')).linesErrored;
-    appendFileSync(QUEUE, `${JSON.stringify(e)}\n`);
-    for (let t = 0; t < 200; t++) {
-      const s = await get('/api/mq-stats');
-      if (s.linesProcessed + s.linesErrored > before) break;
-      await new Promise((ok) => setTimeout(ok, 25));
-    }
-    await new Promise((ok) => setTimeout(ok, 150)); // coalesced session updates settle
-    states.push(JSON.stringify({ i, event: e.hook_event_name, sessions: stable(await get('/api/sessions')) }));
+    const res = await fetch(`${BASE}/api/hooks`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(e) });
+    if (res.status === 429) throw new Error('hook rate limit hit: slow the feed');
+    await res.arrayBuffer();
+    states.push(JSON.stringify({ i, event: e.hook_event_name, sessions: stable(await fetch(`${BASE}/api/sessions`).then((r) => r.json())) }));
   }
+  // Auto-idle turns a quiet `prompting` card into `waiting` after 30 s of wall time: a slower feed
+  // records timing, not hook logic.
+  if (Date.now() - started > 25_000) throw new Error(`feed took ${Date.now() - started} ms; over 25 s the 30 s auto-idle timer can fire`);
   return states;
 }
 

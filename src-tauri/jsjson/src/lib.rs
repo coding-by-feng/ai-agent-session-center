@@ -55,6 +55,13 @@ impl Object {
         }
     }
 
+    pub fn get_mut(&mut self, key: &[u16]) -> Option<&mut Json> {
+        match array_index(key) {
+            Some(i) => self.indexed.get_mut(&i),
+            None => self.places.get(key).map(|p| &mut self.named[*p].1),
+        }
+    }
+
     /// Sets a property; a repeated key keeps its first place, as in JS.
     pub fn set(&mut self, key: Units, value: Json) {
         if let Some(i) = array_index(&key) {
@@ -67,8 +74,47 @@ impl Object {
         }
     }
 
+    /// `delete obj[key]`.
+    pub fn remove(&mut self, key: &[u16]) -> Option<Json> {
+        if let Some(i) = array_index(key) {
+            return self.indexed.remove(&i);
+        }
+        let p = self.places.remove(key)?;
+        let (_, value) = self.named.remove(p);
+        for place in self.places.values_mut().filter(|q| **q > p) {
+            *place -= 1;
+        }
+        Some(value)
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = (Units, &Json)> {
         let indexed = self.indexed.iter().map(|(k, v)| (units(&k.to_string()), v));
         indexed.chain(self.named.iter().map(|(k, v)| (k.clone(), v)))
+    }
+}
+
+#[cfg(test)]
+mod object_tests {
+    use super::*;
+
+    #[test]
+    fn remove_keeps_js_order() {
+        let mut o = Object::default();
+        for k in ["a", "b", "c", "1"] {
+            o.set(units(k), Json::Num(1.0));
+        }
+        assert_eq!(o.remove(&units("a")), Some(Json::Num(1.0)));
+        assert_eq!(o.remove(&units("1")), Some(Json::Num(1.0)));
+        assert_eq!(o.remove(&units("zz")), None);
+        if let Some(v) = o.get_mut(&units("c")) {
+            *v = Json::Bool(true);
+        }
+        o.set(units("a"), Json::Null); // a re-added key goes last, as in JS
+        let keys: Vec<String> = o
+            .iter()
+            .map(|(k, _)| String::from_utf16_lossy(&k))
+            .collect();
+        assert_eq!(keys, ["b", "c", "a"]);
+        assert_eq!(o.get(&units("c")), Some(&Json::Bool(true)));
     }
 }

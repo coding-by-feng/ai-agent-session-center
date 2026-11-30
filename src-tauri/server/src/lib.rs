@@ -1,10 +1,13 @@
 //! The Lite Plus server's pure parts, ported from `server/*.ts`. No I/O here.
 #![forbid(unsafe_code)]
 
+pub mod background_tasks;
 pub mod iso_date;
 pub mod pty_ring;
 pub mod queue_codec;
 pub mod session_alias;
+pub mod session_store;
+pub mod session_title;
 pub mod session_trim;
 pub mod terminal_capacity;
 pub mod transcript_interrupt;

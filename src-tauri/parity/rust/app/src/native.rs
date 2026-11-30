@@ -1,8 +1,13 @@
 //! Routes Rust answers itself, ahead of the fallback to the Node original. Hand-written (the
 //! routes come from `liteplus-server`, not from rust-anything units), so `app wire` never rewrites
 //! this file. Each response gets the headers `server/index.ts` sets on every answer.
-use std::sync::LazyLock;
-use std::time::Instant;
+use std::sync::{LazyLock, Mutex};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+use axum::body::{Body, to_bytes};
+use axum::extract::{Request, State};
+use liteplus_jsjson::{Json, parse, stringify, units};
+use liteplus_server::session_store::Store;
 
 use axum::Router;
 use axum::http::{HeaderName, HeaderValue, header};
@@ -10,7 +15,7 @@ use axum::middleware::map_response;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 
-use crate::original::Original;
+use crate::original::{self, Original};
 
 static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
 
@@ -82,11 +87,62 @@ async fn health_check() -> Response {
     json(format!("{{\"status\":\"ok\",\"uptime\":{uptime}}}"))
 }
 
+/// The session store: hooks reach it only after the original accepted them.
+static STORE: LazyLock<Mutex<Store>> = LazyLock::new(Mutex::default);
+/// Caps a hook body read into memory.
+const MAX_HOOK_BYTES: usize = 16 * 1024 * 1024;
+
+fn now_ms() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_millis() as f64)
+}
+
+/// `POST /api/hooks`: the original still validates and answers (and owns hook stats, terminals and
+/// broadcasts); an event it accepted is applied to the Rust store too.
+async fn hooks(State(node): State<Original>, req: Request) -> Response {
+    let (parts, body) = req.into_parts();
+    let Ok(bytes) = to_bytes(body, MAX_HOOK_BYTES).await else {
+        return (
+            axum::http::StatusCode::PAYLOAD_TOO_LARGE,
+            "payload too large",
+        )
+            .into_response();
+    };
+    let res = original::proxy(
+        State(node),
+        Request::from_parts(parts, Body::from(bytes.clone())),
+    )
+    .await;
+    let hook = std::str::from_utf8(&bytes)
+        .ok()
+        .and_then(|t| parse(&units(t)));
+    if res.status().is_success()
+        && let Some(Json::Obj(hook)) = hook
+        && let Ok(mut store) = STORE.lock()
+    {
+        store.handle(&hook, now_ms());
+    }
+    res
+}
+
+/// `GET /api/sessions` (`server/index.ts`): `getAllSessions()`.
+async fn sessions() -> Response {
+    let all = STORE
+        .lock()
+        .map(|s| s.all())
+        .unwrap_or(Json::Obj(Default::default()));
+    json(String::from_utf16_lossy(&stringify(&all)))
+}
+
 pub fn router() -> Router<Original> {
     LazyLock::force(&STARTED);
-    Router::new()
+    let headed = Router::new()
         .route("/api/health-check", get(health_check))
-        .layer(map_response(security_headers))
+        .route("/api/sessions", get(sessions))
+        .layer(map_response(security_headers));
+    // A proxied hook answer already carries the original's headers.
+    headed.route("/api/hooks", axum::routing::post(hooks))
 }
 
 #[cfg(test)]
