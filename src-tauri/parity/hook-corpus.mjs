@@ -40,17 +40,27 @@ const stable = (v, k = '') => Array.isArray(v) ? v.map((x) => stable(x))
 async function run(events) {
   // POST /api/hooks runs the same processHookEvent as the queue reader, without its file-watch
   // debounce (~190 ms an event), so the feed stays well inside the 30 s auto-idle timer.
-  const BASE = process.env.BASE ?? 'http://127.0.0.1:3999';
+  const BASE = process.env.BASE ?? 'http://127.0.0.1:3999', QUEUE = process.env.QUEUE_FILE;
+  // QUEUE_FILE: append to the hook queue instead and wait until BASE's /api/mq-stats counts the line.
+  // Only for a reader without the 30 s timer in its state (the Rust store); Node is too slow here.
+  const counted = async () => { const m = await fetch(`${BASE}/api/mq-stats`).then((r) => r.json()); return m.linesProcessed + m.linesErrored; };
+  const viaQueue = async (e) => {
+    const before = await counted();
+    appendFileSync(QUEUE, `${JSON.stringify(e)}\n`);
+    for (let t = 0; t < 400 && (await counted()) <= before; t++) await new Promise((ok) => setTimeout(ok, 10));
+  };
   const states = [], started = Date.now();
   for (const [i, e] of events.entries()) {
-    const res = await fetch(`${BASE}/api/hooks`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(e) });
-    if (res.status === 429) throw new Error('hook rate limit hit: slow the feed');
-    await res.arrayBuffer();
+    if (QUEUE) await viaQueue(e); else {
+      const res = await fetch(`${BASE}/api/hooks`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(e) });
+      if (res.status === 429) throw new Error('hook rate limit hit: slow the feed');
+      await res.arrayBuffer();
+    }
     states.push(JSON.stringify({ i, event: e.hook_event_name, sessions: stable(await fetch(`${BASE}/api/sessions`).then((r) => r.json())) }));
   }
   // Auto-idle turns a quiet `prompting` card into `waiting` after 30 s of wall time: a slower feed
   // records timing, not hook logic.
-  if (Date.now() - started > 25_000) throw new Error(`feed took ${Date.now() - started} ms; over 25 s the 30 s auto-idle timer can fire`);
+  if (!QUEUE && Date.now() - started > 25_000) throw new Error(`feed took ${Date.now() - started} ms; over 25 s the 30 s auto-idle timer can fire`);
   return states;
 }
 

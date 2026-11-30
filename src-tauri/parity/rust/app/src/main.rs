@@ -1,5 +1,6 @@
 mod native;
 mod original;
+mod queue;
 mod units;
 
 use std::net::SocketAddr;
@@ -11,6 +12,7 @@ use original::shutdown_signal;
 async fn main() {
     original::report_fallbacks();
     let original = original::Original::start().await;
+    queue::start(original.clone());
     let app = native::router()
         .merge(units::router())
         .with_state(original.clone());

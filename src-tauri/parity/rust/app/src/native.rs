@@ -88,11 +88,11 @@ async fn health_check() -> Response {
 }
 
 /// The session store: hooks reach it only after the original accepted them.
-static STORE: LazyLock<Mutex<Store>> = LazyLock::new(Mutex::default);
+pub static STORE: LazyLock<Mutex<Store>> = LazyLock::new(Mutex::default);
 /// Caps a hook body read into memory.
 const MAX_HOOK_BYTES: usize = 16 * 1024 * 1024;
 
-fn now_ms() -> f64 {
+pub fn now_ms() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0.0, |d| d.as_millis() as f64)
@@ -135,11 +135,20 @@ async fn sessions() -> Response {
     json(String::from_utf16_lossy(&stringify(&all)))
 }
 
+/// `GET /api/mq-stats`: the Rust reader's counters when it runs, else the original's.
+async fn mq_stats(State(node): State<Original>, req: Request) -> Response {
+    match crate::queue::stats() {
+        Some(stats) => json(String::from_utf16_lossy(&stringify(&stats))),
+        None => original::proxy(State(node), req).await,
+    }
+}
+
 pub fn router() -> Router<Original> {
     LazyLock::force(&STARTED);
     let headed = Router::new()
         .route("/api/health-check", get(health_check))
         .route("/api/sessions", get(sessions))
+        .route("/api/mq-stats", get(mq_stats))
         .layer(map_response(security_headers));
     // A proxied hook answer already carries the original's headers.
     headed.route("/api/hooks", axum::routing::post(hooks))
