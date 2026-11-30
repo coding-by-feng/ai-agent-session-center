@@ -529,6 +529,155 @@ pub fn clean_summary(raw: &[u16]) -> Units {
     out.join(&0x0A)
 }
 
+// ── The route's reads and writes (`server/dailyReview.ts`, `server/db.ts`) ──────────────────────
+
+/// `kindCondition('mine')`: not a harness line (`<…` after leading whitespace) and not blank.
+const WS_CHARS: &str = "' ' || char(9) || char(10) || char(13)";
+
+/// `getTypedPromptsInRange`: a failed read is no prompts.
+pub fn typed_prompts(db: &crate::db::Db, from: f64, to: f64) -> Vec<Row> {
+    let sql = format!(
+        "SELECT p.id, p.session_id, p.text, p.timestamp, s.project_name, s.project_path, s.title AS session_title
+         FROM prompts p LEFT JOIN sessions s ON p.session_id = s.id
+         WHERE p.timestamp >= ? AND p.timestamp < ? AND (NOT (ltrim(p.text, {WS_CHARS}) LIKE '<%') AND trim(coalesce(p.text, ''), {WS_CHARS}) <> '')
+         ORDER BY p.timestamp ASC, p.id ASC"
+    );
+    let Ok(rows) = db.all(&sql, &[crate::db::Val::Num(from), crate::db::Val::Num(to)]) else {
+        return Vec::new();
+    };
+    let text = |o: &Object, k: &str| match o.get(&units(k)) {
+        Some(Json::Str(s)) => Some(s.clone()),
+        _ => None,
+    };
+    rows.iter()
+        .filter_map(|r| obj(r))
+        .map(|r| Row {
+            id: num_of(r, "id"),
+            session_id: text(r, "session_id").unwrap_or_default(),
+            text: text(r, "text"),
+            timestamp: num_of(r, "timestamp"),
+            project_name: text(r, "project_name"),
+            project_path: text(r, "project_path"),
+            session_title: text(r, "session_title"),
+        })
+        .collect()
+}
+
+fn summary_schema(db: &crate::db::Db) -> Result<(), crate::db::Error> {
+    db.exec(
+        "CREATE TABLE IF NOT EXISTS daily_reviews (
+           day TEXT PRIMARY KEY, summary TEXT NOT NULL, model TEXT NOT NULL, prompt_count INTEGER NOT NULL,
+           session_count INTEGER NOT NULL, fingerprint TEXT NOT NULL, generated_at INTEGER NOT NULL);",
+    )
+}
+
+/// One `daily_reviews` row.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stored {
+    pub day: String,
+    pub summary: Units,
+    pub model: Units,
+    pub prompt_count: f64,
+    pub session_count: f64,
+    pub fingerprint: String,
+    pub generated_at: f64,
+}
+
+/// `getDailySummary`.
+pub fn get_summary(db: &crate::db::Db, day: &str) -> Option<Stored> {
+    summary_schema(db).ok()?;
+    let rows = db
+        .all(
+            "SELECT * FROM daily_reviews WHERE day = ?",
+            &[crate::db::Val::Text(day.into())],
+        )
+        .ok()?;
+    let r = obj(rows.first()?)?;
+    Some(Stored {
+        day: day.into(),
+        summary: text_of(r, "summary").to_vec(),
+        model: text_of(r, "model").to_vec(),
+        prompt_count: num_of(r, "prompt_count"),
+        session_count: num_of(r, "session_count"),
+        fingerprint: String::from_utf16_lossy(text_of(r, "fingerprint")),
+        generated_at: num_of(r, "generated_at"),
+    })
+}
+
+/// `saveDailySummary`.
+pub fn save_summary(db: &crate::db::Db, s: &Stored) -> Result<(), crate::db::Error> {
+    use crate::db::Val;
+    summary_schema(db)?;
+    db.run(
+        "INSERT INTO daily_reviews (day, summary, model, prompt_count, session_count, fingerprint, generated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(day) DO UPDATE SET summary = excluded.summary, model = excluded.model,
+           prompt_count = excluded.prompt_count, session_count = excluded.session_count,
+           fingerprint = excluded.fingerprint, generated_at = excluded.generated_at",
+        &[
+            Val::Text(s.day.clone()),
+            Val::Text(String::from_utf16_lossy(&s.summary)),
+            Val::Text(String::from_utf16_lossy(&s.model)),
+            Val::Num(s.prompt_count),
+            Val::Num(s.session_count),
+            Val::Text(s.fingerprint.clone()),
+            Val::Num(s.generated_at),
+        ],
+    )
+}
+
+/// `fingerprint`: sha256 of every prompt id, sorted and comma-joined, cut to 32 hex digits.
+pub fn fingerprint(review: &Object) -> String {
+    use sha2::Digest;
+    let mut ids: Vec<f64> = Vec::new();
+    for p in items(review, "projects").iter().filter_map(obj) {
+        for r in items(p, "rooms").iter().filter_map(obj) {
+            for s in items(r, "sessions").iter().filter_map(obj) {
+                ids.extend(
+                    items(s, "prompts")
+                        .iter()
+                        .filter_map(obj)
+                        .map(|q| num_of(q, "id")),
+                );
+            }
+        }
+    }
+    ids.sort_by(|a, b| num_cmp(*a, *b));
+    let joined: Vec<String> = ids
+        .iter()
+        .map(|n| String::from_utf16_lossy(&liteplus_jsjson::stringify(&Json::Num(*n))))
+        .collect();
+    let digest = sha2::Sha256::digest(joined.join(",").as_bytes());
+    digest
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>()[..32]
+        .to_string()
+}
+
+/// `toSummary`.
+fn to_summary(row: &Stored, current: &str) -> Json {
+    let mut o = Object::default();
+    put(&mut o, "text", Json::Str(row.summary.clone()));
+    put(&mut o, "model", Json::Str(row.model.clone()));
+    put(&mut o, "promptCount", Json::Num(row.prompt_count));
+    put(&mut o, "generatedAt", Json::Num(row.generated_at));
+    put(&mut o, "stale", Json::Bool(row.fingerprint != current));
+    Json::Obj(o)
+}
+
+/// `read(day)`'s review: the clipped day, its kept summary, and whether one is being written.
+pub fn answer(review: &Object, kept: Option<&Stored>, summarizing: bool) -> Object {
+    let mut out = clip(review);
+    put(
+        &mut out,
+        "summary",
+        kept.map_or(Json::Null, |k| to_summary(k, &fingerprint(review))),
+    );
+    put(&mut out, "summarizing", Json::Bool(summarizing));
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -8,8 +8,14 @@ const TABLES = {
   responses: 'session_id, text_excerpt, typeof(timestamp)',
   tool_calls: 'session_id, tool_name, tool_input_summary, typeof(timestamp)',
   events: 'session_id, event_type, detail, typeof(timestamp)',
+  // Made on the first daily-review read; a table only one side has is a difference.
+  daily_reviews: 'day, summary, model, prompt_count, session_count, fingerprint, generated_at',
 };
-const dump = (file, table) => execFileSync('sqlite3', ['-json', `file:${file}?mode=ro`, `SELECT ${TABLES[table]} FROM ${table} ORDER BY rowid`], { maxBuffer: 2 ** 30 }).toString().trim() || '[]';
+const OPTIONAL = new Set(['daily_reviews']);
+const dumpRaw = (file, table) => execFileSync('sqlite3', ['-json', `file:${file}?mode=ro`, `SELECT ${TABLES[table]} FROM ${table} ORDER BY rowid`], { maxBuffer: 2 ** 30 }).toString().trim() || '[]';
+const dump = (file, table) => {
+  try { return dumpRaw(file, table); } catch (err) { if (OPTIONAL.has(table)) return '["(no table)"]'; throw err; }
+};
 let bad = 0;
 for (const t of Object.keys(TABLES)) {
   const [x, y] = [JSON.parse(dump(a, t)), JSON.parse(dump(b, t))];

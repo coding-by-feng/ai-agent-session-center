@@ -73,5 +73,16 @@ seed (`$LITEPLUS_DATA_DIR/workspace-snapshot.json`, read on first use) is checke
 the live run can't reach the Node child's scratch file. Room changes from other devices
 (`/api/rooms/ops`) and the remote cut stay in Node.
 
+Daily review (`daily.rs`): `GET /api/daily-review?day=` is answered by Rust for a plainly local
+request, from its history and room mirror. The summary is still written by Node (`claude -p`);
+the front door marks the day as being summarized while Node writes it and saves an accepted
+summary to its own `daily_reviews`. `daily-route-compare.mjs` compares the answers for several
+days and bad ones (a repeated `day` too) before, during and after a summary and once it is stale,
+with times labelled by first appearance (each server stamps prompts with its own clock); run
+`db-compare.mjs` after it for `daily_reviews`. Start the front door with `TZ=UTC`, as the scratch
+Node runs. The scratch server stubs `claude` (a canned answer after `PARITY_CLAUDE_DELAY` s) and
+the login-shell lookup `resolveCli` makes, so no check ever runs the real CLI. Not reached: a
+re-keyed session (its room found by its old id), since re-keys are not ported.
+
 Known gap until P5: axum matches paths exactly, Express case-insensitively and with a trailing
 slash, so `/api/Agenda/` still reaches Node, which has its own copy of the data.

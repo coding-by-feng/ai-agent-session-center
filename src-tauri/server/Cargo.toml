@@ -12,3 +12,4 @@ rusqlite = { version = "0.37", features = ["bundled"] }
 jiff = "1.0.3"
 icu_collator = "2.4.0"
 icu_locale = "2.4.0"
+sha2 = "0.11.2"
