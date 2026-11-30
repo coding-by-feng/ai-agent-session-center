@@ -8,6 +8,7 @@ pub mod db;
 pub mod hook_queue;
 pub mod iso_date;
 pub mod launch_line;
+pub mod launch_queue;
 pub mod notes;
 pub mod pending_requests;
 pub mod pty;

@@ -31,6 +31,8 @@ pub struct Persist {
     pub upsert: bool,
     /// `replacesId`: the card's old id when this event re-keyed it (alias it, migrate its rows).
     pub replaces: Option<Units>,
+    /// Other cards of the hook's terminal whose `startHeard: false` it cleared (`hearTerminal` announces them).
+    pub also_changed: Vec<Units>,
 }
 
 /// A plain local terminal launch, as `createTerminalSession` reads its config.
@@ -80,6 +82,8 @@ pub struct Store {
     approval_due: HashMap<Units, f64>,
     /// `getPromptsForSession`: a session's saved prompts (text, time), oldest first, when SQLite is on.
     pub prompt_source: Option<PromptSource>,
+    /// `heardTerminals`: the terminals whose CLI sent a hook.
+    heard: std::collections::HashSet<Units>,
 }
 
 /// Reads a session's saved prompts, for the restore on `SessionStart`.
@@ -592,7 +596,81 @@ impl Store {
     pub fn handle(&mut self, hook: &Object, now: f64) -> Persist {
         let mut persist = Persist::default();
         self.apply(hook, now, &mut persist);
+        if !persist.session_id.is_empty() {
+            self.hear(hook, &mut persist);
+        }
         persist
+    }
+
+    /// `hearTerminal`, as `handleEvent` calls it: a hook from the card's own terminal (or one naming none,
+    /// unless it names only a tty) hears that terminal, and no card of it keeps `startHeard: false`.
+    fn hear(&mut self, hook: &Object, persist: &mut Persist) {
+        let Some(o) = self.sessions.get(&persist.session_id) else {
+            return;
+        };
+        let truthy = |j: Option<&Json>| match j {
+            None | Some(Json::Null) | Some(Json::Bool(false)) => false,
+            Some(Json::Str(t)) => !t.is_empty(),
+            Some(Json::Num(n)) => *n != 0.0 && !n.is_nan(),
+            Some(_) => true,
+        };
+        let hook_terminal = field(hook, "agent_terminal_id");
+        let tty_only = !truthy(hook_terminal)
+            && matches!(field(hook, "tty_path"), Some(Json::Str(t)) if !t.is_empty());
+        let card_terminal = field(o, "terminalId");
+        let same = match (hook_terminal, card_terminal) {
+            (Some(Json::Str(h)), Some(Json::Str(c))) => h == c,
+            _ => false,
+        };
+        if tty_only || !(!truthy(hook_terminal) || !truthy(card_terminal) || same) {
+            return;
+        }
+        // `session.terminalId ?? hookTerminal`.
+        let terminal = match card_terminal {
+            None | Some(Json::Null) => hook_terminal,
+            other => other,
+        };
+        let Some(Json::Str(terminal)) = terminal.filter(|t| truthy(Some(t))).cloned() else {
+            return;
+        };
+        self.heard.insert(terminal.clone());
+        for (id, s) in self.sessions.iter_mut() {
+            let of_terminal =
+                matches!(field(s, "terminalId"), Some(Json::Str(t)) if *t == terminal);
+            if of_terminal && matches!(field(s, "startHeard"), Some(Json::Bool(false))) {
+                s.remove(&units("startHeard"));
+                if *id != persist.session_id {
+                    persist.also_changed.push(id.clone());
+                }
+            }
+        }
+    }
+
+    /// `leaveConnecting`: the card a terminal launch made, still `connecting` when its timeout fires,
+    /// turns idle. A claude/codex card whose terminal sent no hook is marked `startHeard: false`
+    /// (Codex's at-its-input check is not ported: Codex launches stay Node's). A card with no model
+    /// takes the one in its command's `--model`. Returns whether the card changed.
+    pub fn leave_connecting(&mut self, terminal_id: &str, command: &str) -> bool {
+        let key = units(terminal_id);
+        let heard = self.heard.contains(&key);
+        let Some(o) = self.sessions.get_mut(&key) else {
+            return false;
+        };
+        if !matches!(field(o, "status"), Some(Json::Str(s)) if *s == units("connecting")) {
+            return false;
+        }
+        put(o, "status", Json::Str(units("idle")));
+        if is_agent_cli_command(command) && !heard {
+            put(o, "startHeard", Json::Bool(false));
+        }
+        put(o, "animationState", Json::Str(units("Idle")));
+        put(o, "emote", Json::Null);
+        let has_model = matches!(field(o, "model"), Some(Json::Str(m)) if !m.is_empty());
+        if !has_model {
+            let model = crate::launch_line::extract_model_from_command(command);
+            put(o, "model", Json::Str(units(&model)));
+        }
+        true
     }
 
     /// Replaces every session (the auto-idle comparison feeds recorded states).
@@ -1377,6 +1455,16 @@ impl Store {
 }
 
 /// `agentKindOfCommand`: the agent a launch line starts (its first word, path and case dropped).
+/// `/^(?:\S*\/)?(?:claude|codex)(?:\s|$)/`: the launches that wait 30 s for a hook (others 3 s).
+pub fn is_agent_cli_command(command: &str) -> bool {
+    let word: String = command
+        .chars()
+        .take_while(|c| !crate::launch_line::is_js_space(*c))
+        .collect();
+    let base = word.rsplit('/').next().unwrap_or(&word);
+    base == "claude" || base == "codex"
+}
+
 pub fn agent_kind_of_command(command: &str) -> Option<&'static str> {
     let first = command.split_whitespace().next()?;
     let word = first.rsplit('/').next().unwrap_or(first).to_lowercase();
@@ -1394,6 +1482,64 @@ pub fn agent_kind_of_command(command: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod terminal_tests {
     use super::*;
+
+    fn card(id: &str, command: &str, model: Option<&str>) -> TerminalCard {
+        TerminalCard {
+            terminal_id: id.into(),
+            host: "localhost".into(),
+            username: "local".into(),
+            working_dir: "/w/p".into(),
+            work_dir: "/w/p".into(),
+            home: "/h".into(),
+            title: None,
+            command: command.into(),
+            permission_mode: None,
+            model: model.map(str::to_string),
+            effort_level: None,
+            startup_command: None,
+        }
+    }
+
+    #[test]
+    fn leaving_connecting_marks_an_unheard_agent_and_a_hook_clears_it() {
+        let mut store = Store::default();
+        store.create_terminal_session(&card("term-a", "claude --model opus", None), 1.0);
+        store.create_terminal_session(&card("term-b", "bash -l", None), 1.0);
+        store.create_terminal_session(&card("term-c", "/x/claude", Some("sonnet")), 1.0);
+        assert!(store.leave_connecting("term-a", "claude --model opus"));
+        assert!(
+            !store.leave_connecting("term-a", "claude --model opus"),
+            "only once"
+        );
+        let a = store.get(&units("term-a")).expect("card");
+        assert_eq!(text(a, "status"), Some(&units("idle")));
+        assert_eq!(field(a, "startHeard"), Some(&Json::Bool(false)));
+        assert_eq!(text(a, "model"), Some(&units("opus")));
+        assert_eq!(field(a, "emote"), Some(&Json::Null));
+        // A shell is never marked; a card with a model keeps it.
+        assert!(store.leave_connecting("term-b", "bash -l"));
+        assert_eq!(
+            field(store.get(&units("term-b")).expect("card"), "startHeard"),
+            None
+        );
+        // A terminal already heard is not marked.
+        store.handle(&hook(r#"{"session_id":"term-c","hook_event_name":"Notification","agent_terminal_id":"term-c"}"#), 2.0);
+        assert!(store.leave_connecting("term-c", "/x/claude"));
+        let c = store.get(&units("term-c")).expect("card");
+        assert_eq!(field(c, "startHeard"), None);
+        assert_eq!(text(c, "model"), Some(&units("sonnet")));
+        // The marked card's own terminal's hook clears its mark; a tty-only hook does not.
+        store.handle(&hook(r#"{"session_id":"term-a","hook_event_name":"Notification","tty_path":"/dev/ttys9"}"#), 3.0);
+        assert_eq!(
+            field(store.get(&units("term-a")).expect("card"), "startHeard"),
+            Some(&Json::Bool(false))
+        );
+        store.handle(&hook(r#"{"session_id":"term-a","hook_event_name":"Notification","agent_terminal_id":"term-a"}"#), 4.0);
+        assert_eq!(
+            field(store.get(&units("term-a")).expect("card"), "startHeard"),
+            None
+        );
+    }
 
     fn hook(json: &str) -> Object {
         match liteplus_jsjson::parse(&units(json)) {

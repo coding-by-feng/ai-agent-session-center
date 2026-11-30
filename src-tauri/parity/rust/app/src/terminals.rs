@@ -10,6 +10,9 @@ use axum::extract::{Request, State};
 use axum::response::{IntoResponse, Response};
 use base64::Engine;
 use liteplus_jsjson::{Json, Object, Units, parse, units};
+use liteplus_server::launch_queue::{
+    LAUNCH_SLOT_TIMEOUT_MS, LaunchQueue, MAX_CONCURRENT_LAUNCHES, Started,
+};
 use liteplus_server::pty::{Launch, Pty, launch_env};
 use liteplus_server::session_store::TerminalCard;
 use tokio::sync::mpsc::UnboundedSender;
@@ -21,7 +24,8 @@ pub static SWITCHED: LazyLock<bool> =
     LazyLock::new(|| std::env::var("LITEPLUS_SWITCHED").is_ok_and(|v| v == "1"));
 
 /// `POST /api/terminals` fields the switched path handles; any other field goes to Node.
-const HANDLED: [&str; 12] = [
+const HANDLED: [&str; 13] = [
+    "restoreBatch",
     "startupCommand",
     "remoteControlName",
     "permissionMode",
@@ -35,6 +39,43 @@ const HANDLED: [&str; 12] = [
     "forceNew",
     "requireExistingDir",
 ];
+/// `restoreLaunches`: a workspace restore's launches, a few at a time. A start is its terminal's gate.
+type Gate = tokio::sync::oneshot::Sender<()>;
+static RESTORE_QUEUE: LazyLock<Mutex<LaunchQueue<Gate>>> =
+    LazyLock::new(|| Mutex::new(LaunchQueue::new(MAX_CONCURRENT_LAUNCHES)));
+/// The runtime, for slot timers started from a PTY's exit thread.
+static RUNTIME: std::sync::OnceLock<tokio::runtime::Handle> = std::sync::OnceLock::new();
+
+fn restore_queue<R: Default>(f: impl FnOnce(&mut LaunchQueue<Gate>) -> R) -> R {
+    RESTORE_QUEUE
+        .lock()
+        .map(|mut q| f(&mut q))
+        .unwrap_or_default()
+}
+
+/// Opens each started launch's gate and times its slot; a launch whose terminal is gone frees its
+/// slot at once (`startOne`'s catch).
+fn start_launches(started: Vec<Started<Gate>>) {
+    let mut todo = std::collections::VecDeque::from(started);
+    while let Some((id, generation, gate)) = todo.pop_front() {
+        if gate.send(()).is_err() {
+            todo.extend(restore_queue(|q| q.release(&id)));
+            continue;
+        }
+        if let Some(rt) = RUNTIME.get() {
+            rt.spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(LAUNCH_SLOT_TIMEOUT_MS)).await;
+                start_launches(restore_queue(|q| q.expire(&id, generation)));
+            });
+        }
+    }
+}
+
+/// `releaseRestoreLaunch`: the terminal's CLI reported (`handleEvent`) or the terminal is gone.
+pub fn release_restore_launch(terminal_id: &str) {
+    start_launches(restore_queue(|q| q.release(terminal_id)));
+}
+
 const RING_BYTES: usize = 2 * 1024 * 1024;
 const MAX_BODY: usize = 1024 * 1024;
 
@@ -198,6 +239,7 @@ fn spawn(
     cwd: &str,
     command: &str,
     after_start: AfterStart,
+    gate: Option<tokio::sync::oneshot::Receiver<()>>,
 ) -> std::io::Result<Arc<Term>> {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".into());
     let launch = Launch {
@@ -240,6 +282,7 @@ fn spawn(
             if let Ok(mut terms) = TERMS.lock() {
                 terms.remove(&exit_id);
             }
+            release_restore_launch(&exit_id);
             // The terminal-exit callback (Node announces nothing here either).
             if let Ok(mut store) = STORE.lock() {
                 store.terminal_exited(&exit_id);
@@ -256,6 +299,10 @@ fn spawn(
     let typed = Arc::clone(&t);
     let typed_id = id.to_string();
     let line = format!("{command}\r");
+    // `maybeInjectUltracode` starts its 30 s at the request, before any wait for a restore slot.
+    let give_up_at = after_start
+        .give_up
+        .map(|limit| tokio::time::Instant::now() + limit);
     tokio::spawn(async move {
         let quiet = std::time::Duration::from_millis(300);
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
@@ -272,6 +319,13 @@ fn spawn(
                 Err(_) if seen || tokio::time::Instant::now() >= deadline => break,
                 Err(_) => {}
             }
+        }
+        // A paced restore types once it has a slot (`typeRestoredLaunch` → `enqueueRestoreLaunch`);
+        // a terminal dropped from the line types nothing.
+        if let Some(gate) = gate
+            && gate.await.is_err()
+        {
+            return;
         }
         let _ = typed.pty.write(line.as_bytes());
         if after_start.commands.is_empty() {
@@ -292,8 +346,8 @@ fn spawn(
             }
             false
         };
-        let seen = match after_start.give_up {
-            Some(limit) => tokio::time::timeout(limit, banner).await.unwrap_or(false),
+        let seen = match give_up_at {
+            Some(at) => tokio::time::timeout_at(at, banner).await.unwrap_or(false),
             None => banner.await,
         };
         drop(rx);
@@ -490,7 +544,18 @@ pub async fn create(State(node): State<Original>, req: Request) -> Response {
         },
         give_up: resume.is_some().then(|| std::time::Duration::from_secs(30)),
     };
-    if let Err(e) = spawn(&id, &work_dir, &line, after_start) {
+    let _ = RUNTIME.set(tokio::runtime::Handle::current());
+    // `restoreBatch` paces only the lines a restore types (a resume or a startup command).
+    let paced = matches!(body.get(&units("restoreBatch")), Some(Json::Bool(true)))
+        && (startup.is_some() || resume.is_some());
+    let (gate_tx, gate) = match paced {
+        true => {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            (Some(tx), Some(rx))
+        }
+        false => (None, None),
+    };
+    if let Err(e) = spawn(&id, &work_dir, &line, after_start, gate) {
         eprintln!("[front door] terminal {id} failed: {e}");
         return (
             axum::http::StatusCode::INTERNAL_SERVER_ERROR,
@@ -521,6 +586,20 @@ pub async fn create(State(node): State<Original>, req: Request) -> Response {
         }
     }
     crate::broadcast::now(&units(&id));
+    // The connecting timeout (`leaveConnecting`): 30 s for a claude/codex launch, 3 s for anything else.
+    let timeout_command = startup.clone().unwrap_or_else(|| "claude".into());
+    let timeout_id = id.clone();
+    tokio::spawn(async move {
+        let agent = liteplus_server::session_store::is_agent_cli_command(&timeout_command);
+        tokio::time::sleep(std::time::Duration::from_secs(if agent { 30 } else { 3 })).await;
+        let changed = STORE
+            .lock()
+            .map(|mut store| store.leave_connecting(&timeout_id, &timeout_command))
+            .unwrap_or(false);
+        if changed {
+            crate::broadcast::now(&units(&timeout_id));
+        }
+    });
     if let Some(orig) = &original
         && let Ok(mut aliases) = crate::native::ALIASES.lock()
     {
@@ -534,6 +613,9 @@ pub async fn create(State(node): State<Original>, req: Request) -> Response {
             o.set(units("launchResumeId"), Json::Str(units(&r)));
         }
         crate::broadcast::now(&units(&id));
+    }
+    if let Some(tx) = gate_tx {
+        start_launches(restore_queue(|q| q.enqueue(&id, tx)));
     }
     json(format!("{{\"ok\":true,\"terminalId\":\"{id}\"}}"))
 }
@@ -562,6 +644,10 @@ pub fn browser_frame(text: &str, to_browser: &UnboundedSender<String>) -> bool {
             }
             if let Ok(mut subs) = t.subs.lock() {
                 subs.push(to_browser.clone());
+            }
+            // A restored card still waiting for its launch slot starts now that someone is looking at it.
+            if let Some(started) = restore_queue(|q| q.promote(&id)) {
+                start_launches(vec![started]);
             }
             true
         }

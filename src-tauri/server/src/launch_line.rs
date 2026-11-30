@@ -243,6 +243,11 @@ pub fn sanitize_model_id(model: Option<&str>) -> String {
     }
 }
 
+/// JS `\s` for one character.
+pub fn is_js_space(c: char) -> bool {
+    re_is_js_space(c)
+}
+
 fn re_is_js_space(c: char) -> bool {
     matches!(
         c,
@@ -255,6 +260,32 @@ fn re_is_js_space(c: char) -> bool {
                 | '\u{3000}'
                 | '\u{FEFF}'
     )
+}
+
+static MODEL_FLAG_RE: std::sync::LazyLock<Option<regex::Regex>> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(&format!(
+        r#"(?:^|{JS_SPACE})(?:--model|-m)(?:=|{JS_SPACE}+)("[^"]*"|'[^']*'|{JS_NONSPACE}+)"#
+    ))
+    .ok()
+});
+
+/// `extractModelFromCommand`: the first `--model`/`-m` value, unquoted, cleaned; '' when it is a flag.
+pub fn extract_model_from_command(command: &str) -> String {
+    let Some(value) = MODEL_FLAG_RE
+        .as_ref()
+        .and_then(|re| re.captures(command))
+        .and_then(|c| c.get(1))
+        .map(|m| m.as_str())
+    else {
+        return String::new();
+    };
+    // `.replace(/^["']|["']$/g, '')`: one quote off each end.
+    let value = value.strip_prefix(['"', '\'']).unwrap_or(value);
+    let value = value.strip_suffix(['"', '\'']).unwrap_or(value);
+    if value.starts_with('-') {
+        return String::new();
+    }
+    sanitize_model_id(Some(value))
 }
 
 /// `sanitizeModelInCommand`: the tap's `--settings` dropped, each `--model` value cleaned or the flag dropped.
@@ -543,5 +574,27 @@ mod tests {
         );
         assert!(after_start_commands("claude", Some("high"), None).is_empty());
         assert!(after_start_commands("codex", Some("ultracode"), Some("x")).is_empty());
+    }
+
+    #[test]
+    fn model_from_command_as_node() {
+        // Answers of `extractModelFromCommand` (server/config.ts, run with tsx).
+        for (command, model) in [
+            ("claude --model opus", "opus"),
+            ("claude -m=sonnet", "sonnet"),
+            ("claude --model 'claude-opus-4-8[1m]'", "claude-opus-4-8"),
+            ("claude --model \"a b\"", "a"),
+            ("claude --model --yolo", ""),
+            ("claude --model=\"x'", "x"),
+            ("codex -m gpt-5\u{a0}--yolo", "gpt-5"),
+            ("claude-m opus", ""),
+            ("claude\u{3000}--model haiku", "haiku"),
+            ("claude --model", ""),
+            ("claude -mopus", ""),
+            ("x --model ''", ""),
+            ("claude --model 'a", "a"),
+        ] {
+            assert_eq!(extract_model_from_command(command), model, "{command}");
+        }
     }
 }

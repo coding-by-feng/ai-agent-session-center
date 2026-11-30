@@ -188,7 +188,22 @@ pub fn apply_hook(
             let _ = db.migrate_session_id(&String::from_utf16_lossy(old), &id);
         }
     }
-    store.get(&persist.session_id).is_some().then_some(persist)
+    let found = store.get(&persist.session_id);
+    // A restored launch holds a restore slot until its CLI reports (`releaseRestoreLaunch`).
+    let terminal = found.and_then(|s| match s.get(&liteplus_jsjson::units("terminalId")) {
+        Some(liteplus_jsjson::Json::Str(t)) => Some(String::from_utf16_lossy(t)),
+        _ => None,
+    });
+    let known = found.is_some();
+    drop(store);
+    // `hearTerminal` announces the other cards of the terminal whose mark it cleared.
+    for other in &persist.also_changed {
+        crate::broadcast::now(other);
+    }
+    if let Some(t) = terminal {
+        crate::terminals::release_restore_launch(&t);
+    }
+    known.then_some(persist)
 }
 
 /// `sessionAliases`: an old session id (a re-keyed card's terminal id) → the id it became.

@@ -118,6 +118,10 @@ requireExistingDir, resumeSessionId, originalSessionId, permissionMode, model, e
 and a workspace restore's `command: ''` + `startupCommand`: its line is typed model-scrubbed, named only by a
 given title, tapped, with no flags or after-start typing, and the card's `sshCommand`/`cliSource` come from it;
 a startup line naming codex, opencode or a central's MCP keys, one over 1024, or one beside a resume goes to Node;
+`restoreBatch: true` paces those typed lines as `launchQueue.ts` does (`server/src/launch_queue.rs`: four at once,
+in order; a slot frees on the terminal's first hook, its exit or after 20 s; a subscribe starts a waiting card at once);
+the connecting timeout (30 s for claude/codex, 3 s otherwise) turns a still-connecting card idle, `startHeard: false`
+when its terminal was never heard, and a hook from the card's terminal clears that mark (`hearTerminal`);
 `/effort ultracode` and `/remote-control <name>` are typed once the output shows `Claude Code`, 2.5 s later and
 800 ms apart, as Node does; anything else goes to Node) de-duplicates like `findActiveSessionByConfig`,
 starts `$SHELL -l` on a PTY (`server/src/pty.rs`), types Node's line once the shell is quiet
@@ -130,12 +134,14 @@ sockets (a new card at once, a hook's update held 250 ms and merged, `replacesId
 sockets get none from Rust, failing closed); a re-key records the alias and moves the card's
 rows (`migrateSessionId`); a terminal exit unlinks the card (`registerTerminalExitCallback`). `switched-compare.sh` (SCRATCH_DIR) runs the terminal
 scenario (two launches, an exit, a resume of the ended card, two startup-command restores, a plain launch
-whose `#n` shows the untitled restore took a name, a startup request that de-duplicates) on plain Node and on switched Rust with the stubs first on PATH, a profile-free shell
+whose `#n` shows the untitled restore took a name, a startup request that de-duplicates, a paced restore of six whose fakes hold their first hook: four typed,
+the opened one next, the last once a slot frees) on plain Node and on switched Rust with the stubs first on PATH, a profile-free shell
 and a scratch HOME, and diffs every session field (paths under the two homes and real pids
 excepted; times within 5 ms share a label, since Node reads the clock twice per handler), the arguments each launch passed to the fake (it prints them), each
 session's last `session_update` and whether one carried `replacesId`, and both SQLite files
 (`LABEL_IDS=1 db-compare.mjs`). It matches (a hook within 5 ms of the next card's creation can still share a time label: rarely, rerun);
-typing a startup line untitled, storing `claude` as its command or skipping the model scrub fails it, as does dropping the `replacesId` from updates, dropping the ended card's `isHistorical` fails it.
+typing a startup line untitled, storing `claude` as its command or skipping the model scrub fails it, as do a fifth
+restore slot, no promotion on subscribe, no release on the first hook and no `startHeard` mark, and dropping the `replacesId` from updates, dropping the ended card's `isHistorical` fails it.
 
 Known gap until P5: axum matches paths exactly, Express case-insensitively and with a trailing
 slash, so `/api/Agenda/` still reaches Node, which has its own copy of the data.

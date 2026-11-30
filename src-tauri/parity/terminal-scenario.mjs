@@ -4,6 +4,7 @@
 // and times labelled by first appearance. Run it on plain Node for the ground truth and on the
 // front door to compare. Refuses to go on when the fake's marker never shows (a real CLI ran).
 import WebSocket from 'ws';
+import { readFileSync } from 'node:fs';
 const { BASE, WORK_DIR } = process.env;
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const post = (path, body) => fetch(`${BASE}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
@@ -68,6 +69,7 @@ if (process.env.RESUME !== '0' && alphaId) {
 if (process.env.STARTUP !== '0') {
   const g = await start({ command: '', startupCommand: 'claude --model opus --permission-mode plan', sessionTitle: 'Gamma', originalSessionId: 'gamma-orig', model: 'sonnet', effortLevel: 'ultracode' });
   await until('Gamma linked', async () => Object.values(await sessions()).some((s) => s.terminalId === g && s.status !== 'connecting'), 8000).catch((e) => console.log(String(e)));
+  await sleep(300);
   const u = await start({ command: '', startupCommand: 'claude --continue', forceNew: true });
   // Its first hook must land before the next launch: a hook within 5 ms of a card's creation shares its time label.
   await until('untitled startup linked', async () => Object.values(await sessions()).some((s) => s.terminalId === u && s.status !== 'connecting'), 8000).catch((e) => console.log(String(e)));
@@ -75,6 +77,29 @@ if (process.env.STARTUP !== '0') {
   await start({ forceNew: true });
   const probe = await post('/api/terminals', { workingDir: WORK_DIR, command: '', startupCommand: 'claude --continue' });
   console.log(label(`startup dedup: ${probe.status} ${JSON.stringify(probe.body)}`));
+}
+// A workspace restore of six (restoreBatch): four lines are typed at once, the card a device opens
+// goes next, the last waits for a slot (R<n>'s fake holds its first hook 5+n s: slots stay taken, and
+// the cards report one by one, so their order is fixed).
+if (process.env.BATCH !== '0') {
+  const typed = () => { try { return readFileSync(`${WORK_DIR}/.parity-launches`, 'utf8').split('\n').map((l) => l.match(/\[--parity-hold\]\[\d+\]\[-n\]\[(R\d)\]/)?.[1]).filter(Boolean).sort(); } catch { return []; } };
+  await sleep(500); // the last launch's first hook lands before the batch's cards are made
+  const batch = [];
+  for (let i = 1; i <= 6; i++) {
+    const r = await post('/api/terminals', { workingDir: WORK_DIR, command: '', startupCommand: `claude --parity-hold ${5 + i}`, sessionTitle: `R${i}`, forceNew: true, restoreBatch: true });
+    batch.push(r.body.terminalId);
+    await sleep(30); // cards made under 5 ms apart would share a time label on one side only
+  }
+  await sleep(4000);
+  const first = typed();
+  ws.send(JSON.stringify({ type: 'terminal_subscribe', terminalId: batch[5] }));
+  await sleep(1500);
+  const opened = typed();
+  // R1 reports near 8 s, freeing its slot for R5; a slot that only timed out would free near 21 s.
+  await sleep(6500);
+  const freed = typed();
+  await until('restore batch linked', async () => (await sessions().then((l) => batch.every((id) => Object.values(l).some((s) => s.terminalId === id && s.status !== 'connecting')))), 30000).catch((e) => console.log(String(e)));
+  console.log(`restore batch typed at 4 s: ${first.join(',')} | after opening R6: ${opened.join(',')} | at 12 s: ${freed.join(',')} | at the end: ${typed().join(',')}`);
 }
 await sleep(500);
 const list = await sessions();
