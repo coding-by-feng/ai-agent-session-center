@@ -1,7 +1,7 @@
 // Starts the Node server from its TypeScript source on a scratch HOME, data folder and hook queue, on
 // $PORT (default 3999), and keeps it up until SIGTERM/SIGINT; the scratch folder is removed on exit.
 // Never touches the real sessions.db, settings or hook queue. Run: node --import tsx src-tauri/parity/server-scratch.mjs
-import { chmodSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 const scratch = mkdtempSync(join(process.env.SCRATCH_DIR ?? tmpdir(), 'aasc-parity-'));
@@ -45,6 +45,13 @@ process.env.PATH = `${join(scratch, 'bin')}:${process.env.PATH}`;
 writeFileSync(join(scratch, 'bin', 'login-shell'), '#!/bin/sh\nif [ "$1" = "-lc" ]; then shift; exec /bin/sh -c "$@"; fi\nexec /bin/zsh -f\n');
 chmodSync(join(scratch, 'bin', 'login-shell'), 0o755);
 process.env.SHELL = join(scratch, 'bin', 'login-shell');
+// PARITY_STUBS_TO=<dir>: copy the stubs there and stop, for a process that must start terminals
+// with them itself (the front door's switched mode).
+if (process.env.PARITY_STUBS_TO) {
+  cpSync(join(scratch, 'bin'), process.env.PARITY_STUBS_TO, { recursive: true });
+  rmSync(scratch, { recursive: true, force: true });
+  process.exit(0);
+}
 Object.assign(process.env, { HOME: join(scratch, 'home'), APP_USER_DATA: join(scratch, 'data'), AASC_TEST_QUEUE_DIR: join(scratch, 'queue'), AASC_NO_PORT_KILL: '1', TZ: 'UTC' });
 for (const key of ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_SSE_PORT', 'AASC_DATA_DIR']) delete process.env[key];
 const root = resolve(import.meta.dirname, '../..');

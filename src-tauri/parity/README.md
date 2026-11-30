@@ -112,5 +112,18 @@ it stops when the marker never shows. On plain Node: Priority 1 re-keys each car
 id, titles come from the launch or the folder, a second launch in the same folder is
 de-duplicated, `/exit` ends the card.
 
+Switched mode (`LITEPLUS_SWITCHED=1`, tests only): the front door owns plain local `claude`
+terminals. `POST /api/terminals` (fields workingDir, command `claude`, sessionTitle, forceNew,
+requireExistingDir; anything else goes to Node) de-duplicates like `findActiveSessionByConfig`,
+starts `$SHELL -l` on a PTY (`server/src/pty.rs`), types `claude` once the shell is quiet and adds
+the connecting card; hooks go to the Rust store only (`{ok:true}`), where Priority 1 re-keys the
+card; the WebSocket relay serves those terminals' subscribe, input, resize and output (base64)
+itself and passes every other frame to Node. Session broadcasts are still Node's, so a browser
+does not see Rust's card change live yet. `switched-compare.sh` (SCRATCH_DIR) runs the terminal
+scenario on plain Node and on switched Rust with the stubs first on PATH, a profile-free shell
+and a scratch HOME, and diffs every session field (paths under the two homes and real pids
+excepted; times within 5 ms share a label, since Node reads the clock twice per handler). It
+matches; dropping the ended card's `isHistorical` fails it.
+
 Known gap until P5: axum matches paths exactly, Express case-insensitively and with a trailing
 slash, so `/api/Agenda/` still reaches Node, which has its own copy of the data.

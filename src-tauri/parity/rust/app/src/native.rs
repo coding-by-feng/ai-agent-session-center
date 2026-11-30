@@ -197,6 +197,21 @@ async fn hooks(State(node): State<Original>, req: Request) -> Response {
         )
             .into_response();
     };
+    if *crate::terminals::SWITCHED {
+        // Switched: the Rust store is the only one; Node never sees the hook.
+        let hook = std::str::from_utf8(&bytes)
+            .ok()
+            .and_then(|t| parse(&units(t)));
+        let Some(Json::Obj(hook)) = hook else {
+            return (
+                axum::http::StatusCode::BAD_REQUEST,
+                json("{\"success\":false,\"error\":\"invalid hook payload\"}".into()),
+            )
+                .into_response();
+        };
+        apply_hook(&hook);
+        return json("{\"ok\":true}".into());
+    }
     let res = original::proxy(
         State(node),
         Request::from_parts(parts, Body::from(bytes.clone())),
@@ -279,6 +294,10 @@ pub fn router() -> Router<Original> {
     // A proxied hook answer already carries the original's headers.
     headed
         .route("/api/hooks", axum::routing::post(hooks))
+        .route(
+            "/api/terminals",
+            axum::routing::post(crate::terminals::create).fallback(original::proxy),
+        )
         .route(
             "/api/sessions/{id}/{action}",
             axum::routing::put(crate::edits::session_edit).fallback(original::proxy),

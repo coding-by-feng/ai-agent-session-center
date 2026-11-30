@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 axum = { version = "0.8", features = ["ws"] }
 sha1_smol = "1"
+base64 = "0.22"
 form_urlencoded = "1"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 tokio-tungstenite = "0.28"
@@ -19,7 +20,7 @@ uuid = { version = "1", features = ["v4"] }
 liteplus-jsjson = { path = "../../../jsjson" }
 liteplus-server = { path = "../../../server" }
 reqwest = { version = "0.12", default-features = false }
-tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "time"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 percent-encoding = "2.3.2"
 
 [workspace]

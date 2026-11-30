@@ -25,7 +25,9 @@ const start = async (body) => {
   await until(`fake claude in ${id}`, () => (out.get(id) ?? '').includes('PARITY-STUB-CLAUDE')).catch((e) => { console.log(JSON.stringify((out.get(id) ?? '').slice(-600))); throw e; });
   return id;
 };
-const label = (text) => { const m = new Map(); return text.replace(/\b(?:term-\d+-[a-z0-9]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|1[0-9]{12}|\/dev\/ttys\d+|\d{3,6}(?=,"))\b/g, (t) => (m.has(t) || m.set(t, `<${m.size + 1}>`), m.get(t))); };
+// Labels by first appearance. A time within 5 ms of a labelled one shares its label: Node reads the
+// clock more than once in one handler, so one event's stamps can differ by a millisecond.
+const label = (text) => { const m = new Map(); const times = []; return text.replace(/\b(?:term-\d+-[a-z0-9]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|1[0-9]{12}|\/dev\/ttys\d+|\d{3,6}(?=,"))\b/g, (t) => { if (/^1[0-9]{12}$/.test(t)) { const near = times.find(([v]) => Math.abs(v - Number(t)) <= 5); if (near) return near[1]; } if (!m.has(t)) { m.set(t, `<${m.size + 1}>`); if (/^1[0-9]{12}$/.test(t)) times.push([Number(t), m.get(t)]); } return m.get(t); }); };
 const a = await start({ sessionTitle: 'Alpha' });
 await until('Alpha linked', async () => Object.values(await sessions()).some((s) => s.terminalId === a && s.status !== 'connecting'));
 type(a, 'first prompt');
@@ -40,7 +42,7 @@ await until('Alpha ended', async () => Object.values(await sessions()).some((s) 
 await sleep(500);
 const list = await sessions();
 const keep = ['sessionId', 'terminalId', 'status', 'title', 'projectName', 'promptCount', 'currentPrompt', 'source', 'isExternal', 'pendingProceedAt'];
-const view = Object.values(list).map((s) => Object.fromEntries(keep.filter((k) => k in s).map((k) => [k, s[k]])));
+const view = process.env.FULL === '1' ? Object.values(list) : Object.values(list).map((s) => Object.fromEntries(keep.filter((k) => k in s).map((k) => [k, s[k]])));
 console.log(label(JSON.stringify(view, null, 1)));
 ws.close();
 process.exit(0);

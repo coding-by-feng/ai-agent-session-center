@@ -1,8 +1,8 @@
 //! WebSocket relay to the original: a browser's socket is accepted here and paired with one to
 //! Node on the same path and query, with the headers Node's connection gate reads (Host, Origin,
 //! Cookie, Authorization, User-Agent, subprotocols). Frames and close codes pass both ways, so
-//! Node's own gate (4001 / 4003) and every message are unchanged. Rust sends nothing of its own
-//! yet: broadcasts move here when the WS manager is ported.
+//! Node's own gate (4001 / 4003) and every message are unchanged. In switched mode the frames for
+//! Rust-owned terminals are served by `terminals.rs`; session broadcasts are still Node's.
 use axum::extract::ws::{CloseFrame, Message as Browser, WebSocket, WebSocketUpgrade};
 use axum::extract::{FromRequestParts, Request, State};
 use axum::http::{HeaderMap, header};
@@ -115,8 +115,15 @@ async fn pump(browser: WebSocket, node: Original, target: String, headers: Heade
             }
         };
     let (mut u_tx, mut u_rx) = upstream.split();
+    // Rust-owned terminals (switched mode) write to this socket through their own queue.
+    let (own_tx, mut own_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
     let up = async {
         while let Some(Ok(m)) = b_rx.next().await {
+            if let Browser::Text(t) = &m
+                && crate::terminals::browser_frame(t.as_str(), &own_tx)
+            {
+                continue;
+            }
             let closing = matches!(m, Browser::Close(_));
             if u_tx.send(to_upstream(m)).await.is_err() || closing {
                 break;
@@ -125,8 +132,17 @@ async fn pump(browser: WebSocket, node: Original, target: String, headers: Heade
         let _ = u_tx.close().await;
     };
     let down = async {
-        while let Some(Ok(m)) = u_rx.next().await {
-            let Some(m) = to_browser(m) else { continue };
+        loop {
+            let m = tokio::select! {
+                m = u_rx.next() => match m {
+                    Some(Ok(m)) => match to_browser(m) {
+                        Some(m) => m,
+                        None => continue,
+                    },
+                    _ => break,
+                },
+                Some(text) = own_rx.recv() => Browser::Text(text.into()),
+            };
             let closing = matches!(m, Browser::Close(_));
             if b_tx.send(m).await.is_err() || closing {
                 break;

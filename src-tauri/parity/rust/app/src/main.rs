@@ -10,6 +10,7 @@ mod queue;
 mod queues;
 mod rooms;
 mod snippets;
+mod terminals;
 mod units;
 mod ws;
 
@@ -47,5 +48,6 @@ async fn main() {
         .with_graceful_shutdown(shutdown_signal())
         .await
         .expect("serving");
+    terminals::close_all();
     original.stop();
 }

@@ -1,0 +1,315 @@
+//! Switched mode (`LITEPLUS_SWITCHED=1`, tests only until every launch kind is ported): Rust owns
+//! plain local `claude` terminals end to end. `POST /api/terminals` starts the PTY and the
+//! connecting card here, hooks go to the Rust store only, and the WebSocket relay serves those
+//! terminals' subscribe, input, resize and output itself. Any other launch is still Node's.
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex};
+
+use axum::body::{Body, to_bytes};
+use axum::extract::{Request, State};
+use axum::response::{IntoResponse, Response};
+use base64::Engine;
+use liteplus_jsjson::{Json, Object, Units, parse, units};
+use liteplus_server::pty::{Launch, Pty, launch_env};
+use liteplus_server::session_store::TerminalCard;
+use tokio::sync::mpsc::UnboundedSender;
+
+use crate::native::{STORE, json, now_ms};
+use crate::original::{self, Original};
+
+pub static SWITCHED: LazyLock<bool> =
+    LazyLock::new(|| std::env::var("LITEPLUS_SWITCHED").is_ok_and(|v| v == "1"));
+
+/// `POST /api/terminals` fields the switched path handles; any other field goes to Node.
+const HANDLED: [&str; 5] = [
+    "workingDir",
+    "command",
+    "sessionTitle",
+    "forceNew",
+    "requireExistingDir",
+];
+const RING_BYTES: usize = 2 * 1024 * 1024;
+const MAX_BODY: usize = 1024 * 1024;
+
+struct Term {
+    pty: Pty,
+    subs: Mutex<Vec<UnboundedSender<String>>>,
+}
+
+static TERMS: LazyLock<Mutex<HashMap<String, Arc<Term>>>> = LazyLock::new(Default::default);
+
+fn term(id: &str) -> Option<Arc<Term>> {
+    TERMS.lock().ok()?.get(id).cloned()
+}
+
+fn output_frame(id: &str, bytes: &[u8]) -> String {
+    let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+    format!("{{\"type\":\"terminal_output\",\"terminalId\":\"{id}\",\"data\":\"{data}\"}}")
+}
+
+fn str_field(o: &Object, key: &str) -> Option<String> {
+    match o.get(&units(key)) {
+        Some(Json::Str(t)) => Some(String::from_utf16_lossy(t)),
+        _ => None,
+    }
+}
+
+fn home() -> String {
+    std::env::var("HOME").unwrap_or_else(|_| "/".into())
+}
+
+/// `findActiveSessionByConfig`: a live card for the same folder, host and command (and title,
+/// when one is asked for).
+fn active_by_config(work_dir: &str, command: &str, title: Option<&str>) -> Option<(Units, bool)> {
+    let store = STORE.lock().ok()?;
+    let text = |o: &Object, k: &str| str_field(o, k);
+    store.ids().into_iter().find_map(|id| {
+        let o = store.get(&id)?;
+        let archived = !matches!(
+            o.get(&units("archived")),
+            None | Some(Json::Num(0.0)) | Some(Json::Bool(false)) | Some(Json::Null)
+        );
+        let same = text(o, "status").as_deref() != Some("ended")
+            && !archived
+            && text(o, "projectPath").as_deref() == Some(work_dir)
+            && text(o, "sshHost")
+                .filter(|h| !h.is_empty())
+                .as_deref()
+                .unwrap_or("localhost")
+                == "localhost"
+            && text(o, "sshCommand")
+                .filter(|c| !c.is_empty())
+                .as_deref()
+                .unwrap_or("claude")
+                == command
+            && title.is_none_or(|t| text(o, "title").as_deref() == Some(t));
+        same.then(|| (id.clone(), text(o, "terminalId").is_some()))
+    })
+}
+
+fn random_tail() -> String {
+    let n = uuid::Uuid::new_v4().as_u128();
+    let mut out = String::new();
+    let mut v = n;
+    for _ in 0..6 {
+        out.push(char::from_digit((v % 36) as u32, 36).unwrap_or('0'));
+        v /= 36;
+    }
+    out
+}
+
+/// Starts the login shell, then types the launch once the shell has printed and gone quiet
+/// (Node's `detectShellReady`, 2 s at most for a local shell).
+fn spawn(id: &str, cwd: &str, command: &str) -> std::io::Result<Arc<Term>> {
+    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".into());
+    let launch = Launch {
+        program: shell,
+        args: vec!["-l".into()],
+        cwd: cwd.into(),
+        env: launch_env(std::env::vars(), id, None),
+        cols: 120,
+        rows: 40,
+        ring_bytes: RING_BYTES,
+    };
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<()>();
+    let out_id = id.to_string();
+    let exit_id = id.to_string();
+    let pty = Pty::spawn(
+        launch,
+        move |bytes| {
+            let _ = tx.send(());
+            if let Some(t) = term(&out_id) {
+                let frame = output_frame(&out_id, bytes);
+                if let Ok(mut subs) = t.subs.lock() {
+                    subs.retain(|s| s.send(frame.clone()).is_ok());
+                }
+            }
+        },
+        move || {
+            if let Some(t) = term(&exit_id) {
+                let frame = format!(
+                    "{{\"type\":\"terminal_closed\",\"terminalId\":\"{exit_id}\",\"reason\":\"exited\"}}"
+                );
+                if let Ok(subs) = t.subs.lock() {
+                    for s in subs.iter() {
+                        let _ = s.send(frame.clone());
+                    }
+                }
+            }
+            if let Ok(mut terms) = TERMS.lock() {
+                terms.remove(&exit_id);
+            }
+        },
+    )?;
+    let t = Arc::new(Term {
+        pty,
+        subs: Mutex::new(Vec::new()),
+    });
+    if let Ok(mut terms) = TERMS.lock() {
+        terms.insert(id.to_string(), Arc::clone(&t));
+    }
+    let typed = Arc::clone(&t);
+    let line = format!("{command}\r");
+    tokio::spawn(async move {
+        let quiet = std::time::Duration::from_millis(300);
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
+        let mut seen = false;
+        loop {
+            match tokio::time::timeout_at(
+                deadline.min(tokio::time::Instant::now() + quiet),
+                rx.recv(),
+            )
+            .await
+            {
+                Ok(Some(())) => seen = true,
+                Ok(None) => return,
+                Err(_) if seen || tokio::time::Instant::now() >= deadline => break,
+                Err(_) => {}
+            }
+        }
+        let _ = typed.pty.write(line.as_bytes());
+    });
+    Ok(t)
+}
+
+/// `POST /api/terminals` for a plain local `claude` launch in switched mode.
+pub async fn create(State(node): State<Original>, req: Request) -> Response {
+    if !*SWITCHED || !crate::local::is_plain_local(&req) {
+        return original::proxy(State(node), req).await;
+    }
+    let (parts, body) = req.into_parts();
+    let Ok(bytes) = to_bytes(body, MAX_BODY).await else {
+        return (
+            axum::http::StatusCode::PAYLOAD_TOO_LARGE,
+            "payload too large",
+        )
+            .into_response();
+    };
+    let parsed = std::str::from_utf8(&bytes)
+        .ok()
+        .and_then(|t| parse(&units(t)));
+    let plain = match &parsed {
+        Some(Json::Obj(o)) => {
+            o.iter()
+                .all(|(k, _)| HANDLED.iter().any(|h| units(h) == *k))
+                && str_field(o, "command").is_none_or(|c| c == "claude")
+        }
+        _ => false,
+    };
+    let Some(Json::Obj(body)) = parsed.filter(|_| plain) else {
+        return original::proxy(State(node), Request::from_parts(parts, Body::from(bytes))).await;
+    };
+    let working_dir = str_field(&body, "workingDir")
+        .filter(|d| !d.is_empty())
+        .unwrap_or_else(|| "~".into());
+    let home = home();
+    let work_dir = match working_dir.strip_prefix('~') {
+        Some(rest) => format!("{home}{rest}"),
+        None => working_dir.clone(),
+    };
+    if matches!(
+        body.get(&units("requireExistingDir")),
+        Some(Json::Bool(true))
+    ) && !std::path::Path::new(&work_dir).is_dir()
+    {
+        return (
+            axum::http::StatusCode::BAD_REQUEST,
+            json(format!(
+                "{{\"success\":false,\"error\":\"Directory not found: {}\"}}",
+                working_dir.replace('"', "\\\"")
+            )),
+        )
+            .into_response();
+    }
+    let title = str_field(&body, "sessionTitle").filter(|t| !t.is_empty());
+    let force = matches!(body.get(&units("forceNew")), Some(Json::Bool(true)));
+    if !force
+        && let Some((id, has_terminal)) = active_by_config(&work_dir, "claude", title.as_deref())
+    {
+        let id = String::from_utf16_lossy(&id);
+        return json(format!(
+            "{{\"ok\":true,\"terminalId\":\"{id}\",\"deduplicated\":true,\"hasTerminal\":{has_terminal}}}"
+        ));
+    }
+    let id = format!("term-{}-{}", now_ms() as u64, random_tail());
+    if let Err(e) = spawn(&id, &work_dir, "claude") {
+        eprintln!("[front door] terminal {id} failed: {e}");
+        return (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            json("{\"success\":false,\"error\":\"Failed to create terminal\"}".into()),
+        )
+            .into_response();
+    }
+    let card = TerminalCard {
+        terminal_id: id.clone(),
+        host: "localhost".into(),
+        username: std::env::var("USER").unwrap_or_else(|_| "local".into()),
+        working_dir,
+        work_dir,
+        home,
+        title,
+        command: "claude".into(),
+    };
+    if let Ok(mut store) = STORE.lock() {
+        store.create_terminal_session(&card, now_ms());
+    }
+    json(format!("{{\"ok\":true,\"terminalId\":\"{id}\"}}"))
+}
+
+/// A browser frame for a Rust-owned terminal, handled here; `false` sends it on to Node.
+/// `to_browser` is that socket's own outgoing queue.
+pub fn browser_frame(text: &str, to_browser: &UnboundedSender<String>) -> bool {
+    if !*SWITCHED {
+        return false;
+    }
+    let Some(Json::Obj(m)) = parse(&units(text)) else {
+        return false;
+    };
+    let (Some(kind), Some(id)) = (str_field(&m, "type"), str_field(&m, "terminalId")) else {
+        return false;
+    };
+    let Some(t) = term(&id) else { return false };
+    match kind.as_str() {
+        "terminal_subscribe" => {
+            let _ = to_browser.send(format!(
+                "{{\"type\":\"terminal_ready\",\"terminalId\":\"{id}\"}}"
+            ));
+            let replay = t.pty.snapshot();
+            if !replay.is_empty() {
+                let _ = to_browser.send(output_frame(&id, &replay));
+            }
+            if let Ok(mut subs) = t.subs.lock() {
+                subs.push(to_browser.clone());
+            }
+            true
+        }
+        "terminal_input" => {
+            if let Some(data) = str_field(&m, "data").filter(|d| d.len() <= 262_144) {
+                let _ = t.pty.write(data.as_bytes());
+            }
+            true
+        }
+        "terminal_resize" => {
+            let n = |k: &str| match m.get(&units(k)) {
+                Some(Json::Num(v)) if *v >= 1.0 && *v <= 1000.0 => Some(*v as u16),
+                _ => None,
+            };
+            if let (Some(c), Some(r)) = (n("cols"), n("rows")) {
+                let _ = t.pty.resize(c, r);
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Closes every Rust-owned terminal (the front door is stopping).
+pub fn close_all() {
+    let all: Vec<Arc<Term>> = TERMS
+        .lock()
+        .map(|t| t.values().cloned().collect())
+        .unwrap_or_default();
+    for t in all {
+        t.pty.close();
+    }
+}

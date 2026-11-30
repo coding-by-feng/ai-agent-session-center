@@ -609,6 +609,15 @@ impl Store {
         let Some(o) = self.sessions.get_mut(&id) else {
             return;
         };
+        // The matcher caches the agent's pid from every hook (`Number(claude_pid) > 0`).
+        let pid = match field(hook, "claude_pid") {
+            Some(Json::Num(n)) => *n,
+            Some(Json::Str(t)) => String::from_utf16_lossy(t).trim().parse().unwrap_or(0.0),
+            _ => 0.0,
+        };
+        if pid > 0.0 {
+            put(o, "cachedPid", Json::Num(pid));
+        }
         put(o, "lastActivityAt", Json::Num(now));
         if let Some(cli) = text(hook, "cli_source") {
             put(o, "cliSource", Json::Str(cli.clone()));
@@ -1079,6 +1088,12 @@ impl Store {
                     ]
                     .concat();
                     put(o, "cachedPid", Json::Null);
+                    // A dashboard terminal's card stays; the PTY shell outlives the agent.
+                    if text(o, "source").is_some_and(|v| *v == units("ssh")) {
+                        let terminal = field(o, "terminalId").cloned().unwrap_or(Json::Null);
+                        put(o, "isHistorical", Json::Bool(true));
+                        put(o, "lastTerminalId", terminal);
+                    }
                 }
             }
             _ => {}
