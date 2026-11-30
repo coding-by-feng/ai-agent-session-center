@@ -3,6 +3,7 @@
 
 pub mod agenda;
 pub mod background_tasks;
+pub mod daily_review;
 pub mod db;
 pub mod hook_queue;
 pub mod iso_date;
