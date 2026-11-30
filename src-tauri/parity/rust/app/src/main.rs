@@ -6,6 +6,7 @@ mod notes;
 mod original;
 mod queue;
 mod units;
+mod ws;
 
 use std::net::SocketAddr;
 
@@ -19,6 +20,10 @@ async fn main() {
     queue::start(original.clone());
     let app = native::router()
         .merge(units::router())
+        .layer(axum::middleware::from_fn_with_state(
+            original.clone(),
+            ws::relay_layer,
+        ))
         .with_state(original.clone());
     let port = std::env::var("PORT")
         .ok()

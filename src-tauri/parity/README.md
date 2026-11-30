@@ -39,5 +39,10 @@ local request (`local.rs`: no forwarding headers or credentials, loopback Host a
 the rest go to Node. Known difference: a database error (a note for an unknown session) is a bare
 500 in Rust, Express's error page with a stack trace in Node.
 
+WebSocket: the front door relays every upgrade to Node (`ws.rs`) with the headers Node's gate
+reads; `ws-relay-check.mjs` compares a relayed and a direct socket (both directions) and the
+gate's close codes. Rust sends no messages of its own yet, so routes whose writes broadcast (the
+shared queue) stay in Node until the WS manager is ported.
+
 Known gap until P5: axum matches paths exactly, Express case-insensitively and with a trailing
 slash, so `/api/Agenda/` still reaches Node, which has its own copy of the data.

@@ -10,9 +10,11 @@ name = "aasc-server"
 path = "src/main.rs"
 
 [dependencies]
-axum = "0.8"
+axum = { version = "0.8", features = ["ws"] }
 sha1_smol = "1"
 form_urlencoded = "1"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+tokio-tungstenite = "0.28"
 uuid = { version = "1", features = ["v4"] }
 liteplus-jsjson = { path = "../../../jsjson" }
 liteplus-server = { path = "../../../server" }

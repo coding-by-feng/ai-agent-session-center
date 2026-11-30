@@ -132,6 +132,11 @@ impl Original {
         }
     }
 
+    /// The original's WebSocket address for a path and query.
+    pub fn ws_url(&self, target: &str) -> String {
+        format!("{}{target}", self.base.replacen("http://", "ws://", 1))
+    }
+
     pub fn stop(&self) {
         if let Ok(mut slot) = self.child.lock()
             && let Some(mut child) = slot.take()
