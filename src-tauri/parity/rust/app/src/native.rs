@@ -390,6 +390,16 @@ pub fn now_ms() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0.0, |d| d.as_millis() as f64)
+        + skew()
+}
+
+/// A check can move a debug build's clock on (`LITEPLUS_SKEW`: a file that holds the milliseconds).
+fn skew() -> f64 {
+    use std::sync::LazyLock;
+    static FILE: LazyLock<Option<std::ffi::OsString>> =
+        LazyLock::new(|| std::env::var_os("LITEPLUS_SKEW").filter(|_| cfg!(debug_assertions)));
+    let read = FILE.as_ref().and_then(|f| std::fs::read_to_string(f).ok());
+    read.and_then(|t| t.trim().parse().ok()).unwrap_or(0.0)
 }
 
 /// `POST /api/hooks`: the original still validates and answers (and owns hook stats, terminals and
@@ -545,6 +555,23 @@ pub fn router() -> Router<Original> {
         .route(
             "/api/sessions/{id}/subagents/{agent}/transcript",
             get(crate::conversation::subagent).fallback(original::proxy),
+        )
+        .route(
+            "/api/config/terminal-buffer",
+            axum::routing::post(crate::terminals::set_buffer),
+        )
+        .route("/api/session-memory", get(crate::idle::session_memory))
+        .route(
+            "/api/session-close-suggestions",
+            get(crate::idle::close_suggestions),
+        )
+        .route(
+            "/api/session-sleep-setting",
+            get(crate::idle::sleep_setting).put(crate::idle::set_sleep),
+        )
+        .route(
+            "/api/sessions/{id}/disk",
+            get(crate::idle::disk).fallback(original::proxy),
         )
         .route("/api/commands", get(crate::lists::command_list))
         .route("/api/known-projects", get(crate::lists::known_projects))

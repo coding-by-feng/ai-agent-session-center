@@ -40,6 +40,25 @@ const CARD_IDENTITY_KEYS: [&str; 28] = [
     "projectPath",
     "previousSessions",
 ];
+/// `foldSplitPair`: the card's identity over its twin's activity (`replacesId` is the caller's).
+pub(crate) fn fold(card: &Object, twin: &Object, last_terminal: Json) -> Object {
+    let mut merged = twin.clone();
+    for key in CARD_IDENTITY_KEYS {
+        match field(card, key) {
+            Some(_) if key == "title" && !truthy(field(card, key)) => {}
+            Some(v) => put(&mut merged, key, v.clone()),
+            None => {}
+        }
+    }
+    if let Some(line) = text(twin, "startupCommand") {
+        put(&mut merged, "startupCommand", Json::Str(line.clone()));
+    }
+    put(&mut merged, "isExternal", Json::Bool(false));
+    put(&mut merged, "isHistorical", Json::Bool(false));
+    put(&mut merged, "lastTerminalId", last_terminal);
+    merged
+}
+
 const HALF_HOUR_MS: f64 = 30.0 * 60.0 * 1000.0;
 const ZOMBIE_AFTER_MS: f64 = 60_000.0;
 /// `pendingLinks`' 60 s life.
@@ -310,29 +329,21 @@ impl Store {
         {
             return None;
         }
-        let mut merged = twin.clone();
-        for key in CARD_IDENTITY_KEYS {
-            match field(card, key) {
-                Some(_) if key == "title" && !truthy(field(card, key)) => {}
-                Some(v) => put(&mut merged, key, v.clone()),
-                None => {}
-            }
-        }
-        if let Some(line) = text(twin, "startupCommand") {
-            put(&mut merged, "startupCommand", Json::Str(line.clone()));
-        }
-        put(&mut merged, "isExternal", Json::Bool(false));
-        put(&mut merged, "isHistorical", Json::Bool(false));
-        put(&mut merged, "lastTerminalId", Json::Str(term.clone()));
-        self.sessions.insert(twin_id.clone(), merged);
-        self.sessions.remove(&term);
-        self.order.retain(|x| *x != term);
-        self.requests.remove(&term);
-        self.under_dialog.remove(&term);
-        self.under_dialog.remove(twin_id);
-        self.turns.forget(&term);
-        self.turns.forget(twin_id);
+        let merged = fold(card, twin, Json::Str(term.clone()));
+        self.fold_into(&term, twin_id, merged);
         Some(term)
+    }
+
+    /// The two cards are one, under the twin's id and in its place.
+    pub(crate) fn fold_into(&mut self, card: &Units, twin: &Units, merged: Object) {
+        self.sessions.insert(twin.clone(), merged);
+        self.sessions.remove(card);
+        self.order.retain(|x| x != card);
+        self.requests.remove(card);
+        self.under_dialog.remove(card);
+        self.under_dialog.remove(twin);
+        self.turns.forget(card);
+        self.turns.forget(twin);
     }
 
     /// `createDefaultSession`.

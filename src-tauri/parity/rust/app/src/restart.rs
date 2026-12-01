@@ -78,11 +78,8 @@ fn broadcast(id: &str) {
 }
 
 /// A card this module relaunches.
-fn ours(id: &str, card: &Object) -> bool {
-    relaunch::is_claude(card)
-        && !truthy(card, "isFork")
-        && !truthy(card, "isFloating")
-        && STORE.lock().is_ok_and(|s| !s.has_split_twin(&units(id)))
+fn ours(card: &Object) -> bool {
+    relaunch::is_claude(card) && !truthy(card, "isFork") && !truthy(card, "isFloating")
 }
 
 /// `validateWorkingDir`.
@@ -172,19 +169,30 @@ pub async fn resume(State(node): State<Original>, req: Request) -> Response {
     if let Some(busy) = asked.as_deref().and_then(refuse_while_restarting) {
         return busy;
     }
-    let found = asked.and_then(|a| Some((resolve(&a)?, a)));
-    let found = found.and_then(|(id, a)| Some((card(&id).filter(|c| ours(&id, c))?, id, a)));
-    let Some((mem, id, asked)) = found else {
-        return original::proxy(State(node), req).await;
-    };
-    let status = text(&mem, "status");
-    if status.as_deref() != Some("ended")
-        && text(&mem, "terminalId").is_some_and(|t| terminals::exists(&t))
+    // A split card resumes its twin's thread, as one card.
+    let asked = asked.map(|a| crate::idle::heal(&a));
+    let found = asked.clone().and_then(|a| Some((resolve(&a)?, a)));
+    if let (None, Some(asked)) = (&found, asked) {
+        return match crate::reopen::from_history(&node, asked).await {
+            Some(answer) => answer,
+            None => original::proxy(State(node), req).await,
+        };
+    }
+    let found = found.and_then(|(id, a)| Some((card(&id)?, id, a)));
+    // Before the kind is looked at: Node has no such card, and would open a second agent from its history.
+    if let Some((mem, id, _)) = &found
+        && text(mem, "status").as_deref() != Some("ended")
+        && text(mem, "terminalId").is_some_and(|t| terminals::exists(&t))
     {
+        let id = liteplus_jsjson::stringify(&Json::Str(units(id)));
+        let id = String::from_utf16_lossy(&id);
         return json(format!(
-            "{{\"ok\":true,\"alreadyRunning\":true,\"sessionId\":\"{id}\"}}"
+            "{{\"ok\":true,\"alreadyRunning\":true,\"sessionId\":{id}}}"
         ));
     }
+    let Some((mem, id, asked)) = found.filter(|(mem, ..)| ours(mem)) else {
+        return original::proxy(State(node), req).await;
+    };
     let Some(line) = relaunch::resume_line(&mem, &relaunch::resumable_id(&mem), &home()) else {
         return original::proxy(State(node), req).await;
     };
@@ -252,10 +260,21 @@ pub async fn reconnect(State(node): State<Original>, req: Request) -> Response {
         return busy;
     }
     let found = asked.and_then(|a| resolve(&a));
-    let found = found.and_then(|id| Some((card(&id).filter(|c| ours(&id, c))?, id)));
-    let Some((mem, id)) = found else {
+    // A split card reconnects to its twin's thread, as one card.
+    let found = found.map(|id| (crate::idle::heal(&id), id));
+    let found = found.and_then(|(id, was)| Some((card(&id).filter(ours)?, id != was, id)));
+    let Some((mem, healed, id)) = found else {
         return original::proxy(State(node), req).await;
     };
+    // Opening a terminal blocks, and so does waiting for another reconnect's: never on a request worker.
+    let opened = tokio::task::spawn_blocking(move || reconnect_card(mem, healed, id));
+    match opened.await {
+        Ok(answer) => answer,
+        Err(_) => error(500, "{\"error\":\"Failed to reconnect terminal\"}"),
+    }
+}
+
+fn reconnect_card(mem: Object, healed: bool, id: String) -> Response {
     // Held to the end: a second ask meanwhile waits, then joins the terminal this one opened.
     let Ok(mut recent) = RECONNECTS.lock() else {
         return error(500, "{\"error\":\"Failed to reconnect terminal\"}");
@@ -275,7 +294,10 @@ pub async fn reconnect(State(node): State<Original>, req: Request) -> Response {
         );
     }
     let dir = relaunch_dir(&mem);
-    let line = relaunch::reconnect_line(&mem, &home());
+    let line = match healed {
+        true => relaunch::resume_line(&mem, &id, &home()),
+        false => relaunch::reconnect_line(&mem, &home()),
+    };
     let opened = line.and_then(|line| open_in(&dir, &mem, None, &line, marked(&mem), Quoting::Raw));
     let Some(opened) = opened else {
         return error(500, "{\"error\":\"Failed to reconnect terminal\"}");
@@ -305,7 +327,7 @@ pub async fn restart(State(node): State<Original>, req: Request) -> Response {
         if o.get(&units("confirm")) == Some(&Json::Bool(true)));
     let found = asked.filter(|_| confirmed).and_then(|a| resolve(&a));
     let found = found.filter(|id| plain_id(id));
-    let found = found.and_then(|id| Some((card(&id).filter(|c| ours(&id, c))?, id)));
+    let found = found.and_then(|id| Some((card(&id).filter(ours)?, id)));
     let Some((mem, id)) = found else {
         return original::proxy(State(node), Request::from_parts(parts, Body::from(bytes))).await;
     };

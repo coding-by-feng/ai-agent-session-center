@@ -202,7 +202,8 @@ pub fn resume_line(card: &Object, id: &str, home: &Path) -> Option<String> {
     );
     let title = text(card, "title").or_else(|| extract_name(&original));
     let base = append_session_name(&base, title.as_deref());
-    if !has_session_uuid(id) {
+    // Quoting does not stop a control character: the line editor acts on it.
+    if !has_session_uuid(id) || id.contains(|c: char| c.is_control()) {
         return Some(base);
     }
     let safe = id.replace('\'', r#"'"'"'"#);

@@ -605,7 +605,7 @@ if (process.env.RUNTIME_CASES !== '0') {
   type(t, 'hooks'); await soon('stop', async () => (await card()).status === 'waiting' && (await card()).currentPrompt === 'hooks'); await sleep(800); await show('stopped');
   await heardOf('summary', () => add({ type: 'system', subtype: 'stop_hook_summary' })); await show('summary');
   const hook = (e, more) => hooked({ session_id: sid, hook_event_name: e, cwd: dir, agent_terminal_id: t, tty_path: '/dev/ttysx', transcript_path: file, ...more });
-  await hook('UserPromptSubmit', { prompt: 'again' }); await hook('Stop', { last_assistant_message: 'Done.' }); await sleep(900); await show('settled already');
+  await hook('UserPromptSubmit', { prompt: 'again' }); await sleep(30); await hook('Stop', { last_assistant_message: 'Done.' }); await sleep(900); await show('settled already');
   // A Stop after Esc, and one that carries no answer.
   await hook('UserPromptSubmit', { prompt: 'third' }); add(typed('third'), reply('claude-opus-5-5', 'Reply **proceed** to build.')); await sleep(400); await hook('Stop', {}); await sleep(100); await show('no answer yet'); await sleep(800); await show('asks');
   await heardOf('resume asked', () => hook('SessionStart', { source: 'resume' })); await show('still asks');

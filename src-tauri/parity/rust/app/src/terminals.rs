@@ -86,7 +86,9 @@ pub fn release_restore_launch(terminal_id: &str) {
     start_launches(restore_queue(|q| q.release(terminal_id)));
 }
 
-const RING_BYTES: usize = 2 * 1024 * 1024;
+/// The replay buffer of terminals opened from now on (`setReplayBufferBytes`).
+static RING_BYTES: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(1024 * 1024);
 const MAX_BODY: usize = 1024 * 1024;
 
 struct Term {
@@ -181,6 +183,24 @@ fn take(id: &str) -> Option<Arc<Term>> {
     Some(t)
 }
 
+/// A terminal off the list, for the store it is asked under: nothing can be typed into it from here on.
+/// The caller lets the store go, then `end`s it.
+pub struct Taken(String, Arc<Term>);
+
+pub fn take_under(store: &mut liteplus_server::session_store::Store, id: &str) -> Option<Taken> {
+    let t = TERMS.lock().ok().and_then(|mut t| t.remove(id))?;
+    store.matching.drop_terminal(&units(id));
+    Some(Taken(id.into(), t))
+}
+
+impl Taken {
+    /// Blocks.
+    pub fn end(self) {
+        release_restore_launch(&self.0);
+        self.1.pty.close();
+    }
+}
+
 /// The terminal-exit callback, for a PTY that ended by itself (Node announces nothing here either).
 fn let_go(id: &str) {
     release_restore_launch(id);
@@ -200,6 +220,18 @@ pub fn told_if_ended(id: &str) {
 /// `getTerminals()` names it.
 pub fn is_live(id: &[u16]) -> bool {
     term(&String::from_utf16_lossy(id)).is_some()
+}
+
+/// `getTerminalShellPids`.
+pub fn shells() -> HashMap<liteplus_jsjson::Units, i64> {
+    let Ok(terms) = TERMS.lock() else {
+        return HashMap::new();
+    };
+    let pid = |t: &Arc<Term>| t.pty.pid().map(i64::from);
+    let each = terms
+        .iter()
+        .filter_map(|(id, t)| Some((units(id), pid(t)?)));
+    each.collect()
 }
 
 /// `getTerminalByPtyPid`: the terminal whose shell this is.
@@ -470,7 +502,7 @@ fn spawn(
         env: launch_env(std::env::vars(), id, None, after_start.lite && !remote),
         cols: 120,
         rows: 40,
-        ring_bytes: RING_BYTES,
+        ring_bytes: RING_BYTES.load(std::sync::atomic::Ordering::Relaxed),
     };
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
     let out_id = id.to_string();
@@ -1150,6 +1182,29 @@ pub async fn create(State(node): State<Original>, req: Request) -> Response {
         start_launches(restore_queue(|q| q.enqueue(&id, tx)));
     }
     json(format!("{{\"ok\":true,\"terminalId\":\"{id}\"}}"))
+}
+
+/// `POST /api/config/terminal-buffer`: Node checks and clamps it (it still opens the other CLIs'
+/// terminals), and the size it answers is this side's too.
+pub async fn set_buffer(State(node): State<Original>, req: Request) -> Response {
+    let res = original::proxy(State(node), req).await;
+    if !res.status().is_success() {
+        return res;
+    }
+    let (head, body) = res.into_parts();
+    let Ok(bytes) = crate::gate::read(body, MAX_BODY).await else {
+        return axum::http::StatusCode::BAD_GATEWAY.into_response();
+    };
+    let said = std::str::from_utf8(&bytes)
+        .ok()
+        .and_then(|t| parse(&units(t)));
+    if let Some(Json::Obj(o)) = said
+        && let Some(Json::Obj(data)) = o.get(&units("data"))
+        && let Some(Json::Num(n)) = data.get(&units("bytes"))
+    {
+        RING_BYTES.store(*n as usize, std::sync::atomic::Ordering::Relaxed);
+    }
+    Response::from_parts(head, Body::from(bytes))
 }
 
 /// A browser frame for a Rust-owned terminal, handled here; `false` sends it on to Node.

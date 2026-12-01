@@ -211,31 +211,81 @@ impl Store {
         changed
     }
 
-    /// `findSplitTwin` finds one: the pair is folded before a relaunch (Node's `healSplitCard`).
-    pub fn has_split_twin(&self, id: &Units) -> bool {
+    /// `findSplitTwin`: the one card under a real id on the terminal this card is still keyed by.
+    fn split_twin(&self, id: &Units) -> Option<Units> {
         let synthetic = |id: &Units| {
             let id = String::from_utf16_lossy(id);
             id.starts_with("term-") || id.starts_with("pty-")
         };
-        let Some(card) = self.sessions.get(id) else {
-            return false;
-        };
+        let card = self.sessions.get(id)?;
         if !synthetic(id) || truthy(field(card, "isFork")) {
-            return false;
+            return None;
         }
         let terminals = [
             Some(id),
             text(card, "terminalId"),
             text(card, "lastTerminalId"),
         ];
-        let twins = self.sessions.iter().filter(|(k, o)| {
+        let mut twins = self.sessions.iter().filter(|(k, o)| {
             *k != id
                 && !synthetic(k)
                 && !truthy(field(o, "isFork"))
                 && !truthy(field(o, "parentSessionId"))
                 && text(o, "terminalId").is_some_and(|t| terminals.contains(&Some(t)))
         });
-        twins.count() == 1
+        let twin = twins.next()?.0.clone();
+        twins.next().is_none().then_some(twin)
+    }
+
+    /// `healSplitCard`: a split pair becomes one card, under the id this answers.
+    pub fn heal_split(&mut self, id: &Units) -> Option<Units> {
+        let twin_id = self.split_twin(id)?;
+        let (card, twin) = (self.sessions.get(id)?, self.sessions.get(&twin_id)?);
+        let last = [
+            (card, "lastTerminalId"),
+            (card, "terminalId"),
+            (twin, "terminalId"),
+        ]
+        .into_iter()
+        .find_map(|(o, k)| field(o, k).filter(|v| **v != Json::Null));
+        let last = last.cloned().unwrap_or(Json::Null);
+        let merged = crate::session_matcher::fold(card, twin, last);
+        self.fold_into(id, &twin_id, merged);
+        Some(twin_id)
+    }
+
+    /// The sweep's `prepare`: the card a session is judged by, which a split pair first becomes. With the id it
+    /// was kept under until now, when it was one.
+    pub fn prepare_for_sleep(&mut self, id: &Units) -> (Units, Option<Units>) {
+        let terminal = self.sessions.get(id).and_then(|o| text(o, "terminalId"));
+        let keyed = |t: &&Units| {
+            *t != id
+                && self
+                    .sessions
+                    .get(*t)
+                    .is_some_and(|c| text(c, "sessionId") == Some(t))
+        };
+        let card = terminal.filter(keyed).unwrap_or(id).clone();
+        match self.heal_split(&card) {
+            Some(real) => (real, Some(card)),
+            None => (card, None),
+        }
+    }
+
+    /// `setSessionAsleep`.
+    pub fn set_asleep(&mut self, id: &Units, now: f64) {
+        let Some(o) = self.sessions.get_mut(id) else {
+            return;
+        };
+        for (k, v) in [
+            ("asleepAt", Json::Num(now)),
+            ("status", s("ended")),
+            ("animationState", s("Idle")),
+            ("endedAt", Json::Num(now)),
+            ("pendingRequest", Json::Null),
+        ] {
+            put(o, k, v);
+        }
     }
 }
 

@@ -51,6 +51,8 @@ pub fn launch_env(
     let mut env: Vec<(String, String)> = parent
         .into_iter()
         .filter(|(k, _)| !STRIPPED_ENV.contains(&k.as_str()) && k != MCP_TOKEN_ENV)
+        // The server's own names for its data: a server started in a terminal must not open them.
+        .filter(|(k, _)| !k.starts_with("LITEPLUS_"))
         .filter(|(k, _)| k != "AGENT_MANAGER_TERMINAL_ID" && k != HOOK_LEVEL_ENV)
         .collect();
     env.push(("AGENT_MANAGER_TERMINAL_ID".into(), terminal_id.into()));

@@ -11,6 +11,7 @@ mod file_cache;
 mod files;
 mod gate;
 mod history;
+mod idle;
 mod lists;
 mod local;
 mod native;
@@ -21,10 +22,12 @@ mod popups;
 mod queue;
 mod queues;
 mod recaps;
+mod reopen;
 mod restart;
 mod rooms;
 mod runtime_watch;
 mod setters;
+mod settings;
 mod snippets;
 mod terminals;
 mod units;
@@ -53,6 +56,7 @@ async fn main() {
     plan_files::start();
     uploads::start();
     conversation::start();
+    idle::start();
     let app = native::router()
         .merge(units::router())
         .layer(axum::middleware::from_fn_with_state(

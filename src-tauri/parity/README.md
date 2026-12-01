@@ -272,6 +272,17 @@ Conversations (`chat.rs`, `chat_page.rs`, `transcript.rs`, `changes.rs`, `diff.r
 subagent pages, with `chat_grew`. `offline-compare.sh conversation`, `conversation-live.sh` (`lease` also waits out the
 minute a chat is watched for).
 
+Idle sleep and history resume (`idle.rs`, `memory.rs`, `history_resume.rs`, `session_matcher` folds and
+`session_restart` split healing in the server crate; `idle.rs`, `settings.rs`, `reopen.rs` in the app): the sleep setting
+and pass, sessions to close, memory, disk, the replay-buffer setting, and reopening a Claude session that is only in the
+history. `offline-compare.sh sleep`, `sleep-live.sh` (both clocks are moved on: `clock.mjs`, `LITEPLUS_SKEW`, debug builds
+only). Split healing is compared offline only. Accepted or interim: `centralSessions` is always false (config slice); a
+queue copy that cannot be read counts as armed; a Codex conversation's history resume is Node's; the disk cache runs on a
+monotonic clock; an id with control characters is refused before it can reach a typed line; `LITEPLUS_*` never reach a
+terminal; whole-list answers and the capacity count only Rust's half, a Rust sleep PUT does not update Node's own copy of
+the setting, and presence is not told of folds (all until the WebSocket hub); `ps` is found on PATH; a body-less POST from
+another localhost port is answered, as Node does.
+
 Every random compare uses a generator with a full period. Until Dec 2 2026 eight of them shared
 `(seed * 1103515245 + 12345) % 2 ** 31` in doubles, which loses low bits and falls into a cycle of 10,466 draws: more
 cases were the same cases again.
