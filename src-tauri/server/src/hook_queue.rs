@@ -87,8 +87,11 @@ fn js_string(v: Option<&Json>) -> String {
 
 /// `validateHookPayload`: the payload as an object, or the TypeScript's error text.
 pub fn validate(payload: &Json) -> Result<&Object, String> {
-    let Json::Obj(data) = payload else {
-        return Err("payload must be a JSON object".into());
+    let data = match payload {
+        Json::Obj(data) => data,
+        // A list is an object too, without these fields.
+        Json::Arr(_) => return Err("missing session_id".into()),
+        _ => return Err("payload must be a JSON object".into()),
     };
     let get = |k: &str| data.get(&units(k));
     if !truthy(get("session_id")) {
@@ -207,7 +210,7 @@ mod tests {
 
     #[test]
     fn validates_as_node() {
-        assert_eq!(check("[]"), Err("payload must be a JSON object".into()));
+        assert_eq!(check("[]"), Err("missing session_id".into()));
         assert_eq!(
             check(r#"{"session_id":0}"#),
             Err("missing session_id".into())

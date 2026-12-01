@@ -214,6 +214,7 @@ impl Store {
         if let Some(v) = self.under_dialog.remove(from) {
             self.under_dialog.insert(to.clone(), v);
         }
+        self.turns.re_key(from, to);
         self.spawns.remove(from);
         self.approval_due.remove(from);
     }
@@ -329,6 +330,8 @@ impl Store {
         self.requests.remove(&term);
         self.under_dialog.remove(&term);
         self.under_dialog.remove(twin_id);
+        self.turns.forget(&term);
+        self.turns.forget(twin_id);
         Some(term)
     }
 
@@ -571,6 +574,7 @@ impl Store {
         let orphan_id = orphan_id.cloned()?;
         let orphan = self.sessions.remove(&orphan_id)?;
         self.order.retain(|x| *x != orphan_id);
+        self.turns.forget(&orphan_id);
         let o = self.sessions.get_mut(id)?;
         for key in [
             "terminalId",

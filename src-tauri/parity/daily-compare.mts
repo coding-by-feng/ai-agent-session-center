@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import * as d from '../../src/lib/dailyReview.ts';
 const [bin, countArg] = process.argv.slice(2);
 let seed = 7;
-const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
 const pick = <T,>(a: T[]): T => a[Math.floor(rnd() * a.length)];
 const NAMES = ['agent-manager', 'Agent-Manager', 'zeta', 'Éclair', 'eclair', 'ångström', '中文项目', '_tools', '10x', '9lives', 'a b', 'B', 'b', '', 'ß', 'Ä', 'z'];
 const ROOMS = ['Cloud', 'cloud', 'Front', 'Ünder', '房间', 'No room', '', 'x'];

@@ -123,8 +123,8 @@ if (process.env.PARITY_STUBS_TO) {
   rmSync(scratch, { recursive: true, force: true });
   process.exit(0);
 }
-Object.assign(process.env, { HOME: join(scratch, 'home'), APP_USER_DATA: join(scratch, 'data'), AASC_TEST_QUEUE_DIR: join(scratch, 'queue'), AASC_NO_PORT_KILL: '1', TZ: 'UTC' });
-for (const key of ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_SSE_PORT', 'AASC_DATA_DIR']) delete process.env[key];
+Object.assign(process.env, { HOME: join(scratch, 'home'), APP_USER_DATA: join(scratch, 'data'), AASC_TEST_QUEUE_DIR: process.env.PARITY_QUEUE_DIR ?? join(scratch, 'queue'), AASC_NO_PORT_KILL: '1', TZ: 'UTC' });
+for (const key of ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_SSE_PORT', 'AASC_DATA_DIR', 'AASC_RUNTIME_DIR', 'AASC_USAGE_DIR']) delete process.env[key];
 const root = resolve(import.meta.dirname, '../..');
 const { startServer, shutdownServer } = await import(join(root, 'server/index.ts'));
 const port = await startServer(Number(process.env.PORT ?? 3999), { appInfo: { version: 'parity', lite: true } });

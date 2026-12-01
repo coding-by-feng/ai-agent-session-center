@@ -8,6 +8,7 @@ use axum::body::{Body, to_bytes};
 use axum::extract::{Request, State};
 use liteplus_jsjson::{Json, parse, stringify, units};
 use liteplus_server::db::Db;
+use liteplus_server::hook_queue;
 use liteplus_server::session_store::Store;
 
 use axum::Router;
@@ -270,7 +271,7 @@ pub fn apply_hook(
             return None;
         }
     }
-    let persist = store.handle(hook, now_ms());
+    let mut persist = store.handle(hook, now_ms());
     let id = String::from_utf16_lossy(&persist.session_id);
     if let Some(old) = &persist.replaces {
         // `sessionAliases.set(replacesId, id)`: the terminal id keeps resolving to the card.
@@ -299,6 +300,13 @@ pub fn apply_hook(
     });
     let known = found.is_some();
     drop(store);
+    crate::plan_files::hooked(persist.plan, &event(hook));
+    if event(hook) == "UserPromptSubmit" {
+        crate::runtime_watch::prompted(&persist.session_id);
+    }
+    for check in std::mem::take(&mut persist.checks) {
+        crate::runtime_watch::run_check(check);
+    }
     // `hearTerminal` announces the other cards of the terminal whose mark it cleared.
     for gone in &persist.removed {
         crate::broadcast::removed(gone);
@@ -310,6 +318,10 @@ pub fn apply_hook(
         crate::terminals::release_restore_launch(&t);
     }
     known.then_some(persist)
+}
+
+fn event(hook: &liteplus_jsjson::Object) -> String {
+    crate::closing::text(hook, "hook_event_name").unwrap_or_default()
 }
 
 /// `sessionAliases`: an old session id (a re-keyed card's terminal id) → the id it became.
@@ -328,6 +340,8 @@ pub fn now_ms() -> f64 {
 /// `POST /api/hooks`: the original still validates and answers (and owns hook stats, terminals and
 /// broadcasts); an event it accepted is applied to the Rust store too.
 async fn hooks(State(node): State<Original>, req: Request) -> Response {
+    // A web page must not reach the store: in switched mode Node's own gates are not in the way.
+    let mine = crate::closing::mine(&req);
     let (parts, body) = req.into_parts();
     let Ok(bytes) = to_bytes(body, MAX_HOOK_BYTES).await else {
         return (
@@ -338,17 +352,23 @@ async fn hooks(State(node): State<Original>, req: Request) -> Response {
     };
     if *crate::terminals::SWITCHED {
         // Switched: the Rust store is the only one; Node never sees the hook.
-        let hook = std::str::from_utf8(&bytes)
-            .ok()
-            .and_then(|t| parse(&units(t)));
-        let Some(Json::Obj(hook)) = hook else {
-            return (
-                axum::http::StatusCode::BAD_REQUEST,
-                json("{\"success\":false,\"error\":\"invalid hook payload\"}".into()),
-            )
-                .into_response();
+        let hook = crate::closing::json_text(&parts.headers, &bytes);
+        let hook = hook.filter(|_| mine).and_then(|t| parse(&units(t)));
+        let Some(hook) = hook else {
+            let req = Request::from_parts(parts, Body::from(bytes));
+            return original::proxy(State(node), req).await;
         };
-        if let Some(persist) = apply_hook(&hook) {
+        let applied = match hook_queue::validate(&hook) {
+            Ok(hook) if crate::queue::is_codex_internal(hook) => None,
+            Ok(hook) => apply_hook(hook),
+            Err(why) => {
+                let why = stringify(&Json::Str(units(&why)));
+                let why = String::from_utf16_lossy(&why);
+                let body = format!("{{\"success\":false,\"error\":{why}}}");
+                return crate::closing::error(400, &body);
+            }
+        };
+        if let Some(persist) = applied {
             crate::broadcast::schedule(persist.session_id, persist.replaces, persist.team);
         }
         return json("{\"ok\":true}".into());
@@ -442,6 +462,14 @@ pub fn router() -> Router<Original> {
         .route(
             "/api/sessions/{id}/reconnect-ops-terminal",
             axum::routing::post(crate::popups::ops).fallback(original::proxy),
+        )
+        .route(
+            "/api/sessions/{id}/queue/resume",
+            axum::routing::post(crate::runtime_watch::resume_queue).fallback(original::proxy),
+        )
+        .route(
+            "/api/plan-usage/sync",
+            axum::routing::post(crate::plan_files::sync).fallback(original::proxy),
         )
         .route(
             "/api/sessions/{id}/recap",

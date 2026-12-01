@@ -1,5 +1,5 @@
 [workspace]
-members = ["core", "jsjson", "server", "app"]
+members = ["core", "jsjson", "plan-codec", "server", "app"]
 exclude = ["port"]
 resolver = "2"
 

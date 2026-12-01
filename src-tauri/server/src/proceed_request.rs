@@ -3,7 +3,7 @@
 //! count what JavaScript counts; `\b`, `\w` and case folding are ASCII, as without the `u` flag.
 use std::sync::LazyLock;
 
-use liteplus_jsjson::{units, Units};
+use liteplus_jsjson::{parse, units, Json, Units};
 use regex::Regex;
 
 use crate::launch_line::is_js_space;
@@ -91,6 +91,91 @@ pub fn asks_for_proceed(text: &[u16]) -> bool {
         re.find_iter(tail)
             .any(|m| !negated.is_match(last_chars(&tail[..m.start()], 40)))
     })
+}
+
+/// What Claude Code writes as a user entry without the user replying.
+const HARNESS: [&str; 9] = [
+    "<command-name",
+    "<command-message",
+    "<command-args",
+    "<local-command-",
+    "<system-reminder",
+    "<task-notification",
+    "<bash-input",
+    "<bash-stdout",
+    "<bash-stderr",
+];
+
+/// `lastAnswerAsksForProceed`: does the transcript end on an answer that asks, with nothing typed since?
+pub fn last_answer_asks(lines: &[Units]) -> bool {
+    let trimmed = |u: &[u16]| {
+        let blank = |c: &u16| char::from_u32(u32::from(*c)).is_some_and(is_js_space);
+        let start = u.iter().position(|c| !blank(c)).unwrap_or(u.len());
+        let end = u.iter().rposition(|c| !blank(c)).map_or(start, |e| e + 1);
+        u[start..end].to_vec()
+    };
+    for raw in lines.iter().rev() {
+        let Some(Json::Obj(e)) = parse(&trimmed(raw)) else {
+            continue;
+        };
+        let field = |k: &str| e.get(&units(k));
+        let flag = |k: &str| field(k) == Some(&Json::Bool(true));
+        if flag("isMeta") || flag("isSidechain") {
+            continue;
+        }
+        let kind = |want: &str| field("type") == Some(&Json::Str(units(want)));
+        let content = match field("message") {
+            Some(Json::Obj(m)) => m.get(&units("content")),
+            _ => None,
+        };
+        let is = |b: &Json, want: &str| matches!(b, Json::Obj(b) if b.get(&units("type")) == Some(&Json::Str(units(want))));
+        let text_of = |b: &Json| match b {
+            Json::Obj(b) => match b.get(&units("text")) {
+                Some(Json::Str(t)) => Some(t.clone()),
+                _ => None,
+            },
+            _ => None,
+        };
+        let blocks: &[Json] = match content {
+            Some(Json::Arr(a)) => a,
+            _ => &[],
+        };
+        let whole = match content {
+            Some(Json::Str(t)) => Some(t.clone()),
+            _ => None,
+        };
+        if kind("user") {
+            if blocks
+                .iter()
+                .any(|b| is(b, "tool_result") || is(b, "image"))
+            {
+                return false;
+            }
+            let typed =
+                whole.unwrap_or_else(|| blocks.iter().filter_map(text_of).flatten().collect());
+            let typed = trimmed(&typed);
+            let harness = HARNESS.iter().any(|lead| typed.starts_with(&units(lead)));
+            if !typed.is_empty() && !harness {
+                return false;
+            }
+        } else if kind("assistant") {
+            if blocks.iter().any(|b| is(b, "tool_use")) {
+                return false;
+            }
+            let said: Vec<Units> = match whole {
+                Some(t) => vec![t],
+                None => blocks
+                    .iter()
+                    .filter(|b| is(b, "text"))
+                    .filter_map(text_of)
+                    .collect(),
+            };
+            if !said.is_empty() {
+                return asks_for_proceed(&said.join(&u16::from(b'\n')));
+            }
+        }
+    }
+    false
 }
 
 /// `stripCodexMemoryCitation`.

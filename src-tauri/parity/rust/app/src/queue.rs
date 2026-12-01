@@ -104,6 +104,12 @@ fn codex_home() -> (String, String) {
     (home, cwd)
 }
 
+/// A hook of Codex's own memory agent.
+pub fn is_codex_internal(hook: &liteplus_jsjson::Object) -> bool {
+    let (home, cwd) = codex_home();
+    liteplus_server::hook_queue::is_codex_internal(hook, &home, &cwd)
+}
+
 /// `readNewLines()` (and `truncateQueue()` past 1 MB): applies the new complete lines to the
 /// store and returns them for forwarding.
 fn read_new_lines() -> Vec<String> {

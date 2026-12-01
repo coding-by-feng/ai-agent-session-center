@@ -137,9 +137,9 @@ The whole of `handleEvent`: `event-compare.sh [cases] [seed]` drives Node's own 
 cards and hook sequences and compares every card, the re-key, the removal and the team after each hook (`SHARE=1`: with the
 share default on). Node's private maps are exposed by a line appended as `sessionStore.ts` and `teamManager.ts` load; its
 timers never run, and `cliSource` and `central` are compared by value only, not by place among the keys. Live, the scenario's
-m6 and m7 cover the share default, an absorbed connecting card (`session_removed`) and a team (`team_update`). Not ported:
-the transcript checks, plan usage, runtime readings, `isRestartedAwayEvent` (with the restart route) and a start-up command
-that names a central's flags (not kept). Not checked live: the absorb refused because the card's own terminal runs.
+m6 and m7 cover the share default, an absorbed connecting card (`session_removed`) and a team (`team_update`). It also carries out the
+transcript reads a hook asked for, the file's growth, `queue/resume` and the status line's readings. Not ported:
+`isRestartedAwayEvent` (with the restart route) and a start-up command that names a central's flags (not kept). Not checked live: the absorb refused because the card's own terminal runs.
 
 Closing (`closing.rs`, switched mode, plainly local requests): kill, delete, close terminal, write, output and prefill for
 Rust-owned cards, checked live after the restore batch. On purpose a Rust kill signals only processes in the card's own PTY
@@ -201,6 +201,22 @@ anyway, even at a password question. A terminal's input is written by its own th
 nothing, as while it connects to a host that never answers, would otherwise hold up the socket that typed into it. Until
 the switch-over the two servers each remember their own last username, for a launch that names none.
 `GET /api/ssh-keys` and `POST /api/tmux-sessions` are Node's.
+
+Reading what an agent wrote (`turns.rs`, `session_runtime.rs`, `stop_hooks.rs`; `runtime_watch.rs` in the app): a Claude
+transcript or Codex rollout says that the user stopped a turn, that Stop hooks still hold a prompt, that the answer asks
+for "proceed", and the model, effort and context. `runtime-compare.sh` runs the pure readers; `turns.rs` is compared by
+`event-compare.sh`. Plan limits (`plan_usage.rs`, `plan_files.rs`) come from the gated `planUsageCodec` port through the
+`plan-codec` crate (it includes that crate's sources, so the port stays the gated one); `plan-compare.sh` runs Node's
+whole service against the Rust one. Differences kept on purpose: the front door looks at each file every 50 ms
+(plan snapshots 100 ms) where Node has `fs.watch`, so a reading comes up to that much later; a folder is read only when its
+parent too is this user's and closed to others, so nobody can swap it between the check and the read; files are opened
+without blocking and checked once open; a path the front door was never
+given (`AASC_RUNTIME_DIR`, `AASC_USAGE_DIR` or `LITEPLUS_QUEUE_DIR`) is not read, so a check never reads this machine's
+real folders. The live block is `RUNTIME_CASES` in the scenario, over folders `switched-compare.sh` makes; it waits about
+2 s per step, because Node looks for a new folder every 10 s and for a missing transcript at the next hook.
+
+In switched mode `POST /api/hooks` reaches the Rust store only from a plainly local JSON request that passes Node's own
+validation (the scenario posts as a page would, and with bad hooks); anything else goes to Node, whose gate answers.
 
 A Rust terminal answers only a plainly local socket, and takes typing and resizes only from one that subscribed
 (`ws-terminal-check.mjs`, on a switched front door). The control baton and the phone's foreground rule are not ported.

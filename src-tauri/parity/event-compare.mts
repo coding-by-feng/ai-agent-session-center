@@ -14,17 +14,19 @@ const url = (f: string) => pathToFileURL(f).href;
 const mock = (name: string, body: string) => { const f = `${process.env.APP_USER_DATA}/${name}-mock.mts`; writeFileSync(f, `export * from ${JSON.stringify(url(`server/${name}.ts`))};\n${body}\n`); return url(f); };
 const ssh = mock('sshManager', 'export const getTerminalByPtyChild = () => null;\nexport const getTerminals = () => globalThis.__live.map((terminalId) => ({ terminalId }));');
 const db = mock('db', 'export const upsertSession = () => {}; export const migrateSessionId = () => {}; export const insertFullPrompt = () => {}; export const getPromptsForSession = () => [];');
+const transcript = mock('transcriptInterrupt', "import { turnWasInterrupted } from '" + url('server/transcriptInterrupt.ts') + "';\nexport const readTranscriptTail = async (p) => globalThis.__files[p] ?? null;\nexport const checkTurnInterrupted = async (p, id) => { const l = globalThis.__files[p]; return l ? turnWasInterrupted(l, id) : null; };");
 const swapped = new Set<string>();
 registerHooks({
   resolve(spec, ctx, next) {
     const from = /\/server\/(sessionStore|sessionMatcher|approvalDetector|teamManager|subagentTracker)\.ts/.exec(ctx.parentURL ?? '')?.[1];
     if (from && spec === './sshManager.js') { swapped.add(`ssh:${from}`); return { url: ssh, shortCircuit: true }; }
+    if (from === 'sessionStore' && spec === './transcriptInterrupt.js') { swapped.add('transcript'); return { url: transcript, shortCircuit: true }; }
     if (from && spec === './db.js') { swapped.add(`db:${from}`); return { url: db, shortCircuit: true }; }
     return next(spec, ctx);
   },
   load(u, ctx, next) {
     const r = next(u, ctx);
-    if (/\/server\/sessionStore\.ts/.test(u)) { swapped.add('exposed'); return { ...r, source: `${r.source}\nglobalThis.__store = { sessions, pidToSession, pendingResume, projectSessionCounters, sessionAliases };\n` }; }
+    if (/\/server\/sessionStore\.ts/.test(u)) { swapped.add('exposed'); return { ...r, source: `${String(r.source).replace('createRuntimeWatch({', () => 'createRuntimeWatch(globalThis.__host = {')}\nglobalThis.__store = { codexRollouts, spy(told) { broadcastSessionUpdate = async (s) => { told.push(s.sessionId); }; }, sessions, pidToSession, pendingResume, projectSessionCounters, sessionAliases };\n` }; }
     if (/\/server\/teamManager\.ts/.test(u)) return { ...r, source: `${r.source}\nglobalThis.__teams = { teams, sessionToTeam, pendingSubagents };\n` };
     return r;
   },
@@ -43,9 +45,18 @@ const idle = () => ({ unref() { return this; }, ref() { return this; }, hasRef: 
 const store = await (async () => { G.setInterval = idle; G.setTimeout = idle; return import(url('server/sessionStore.ts')); })();
 const { forgetSubagentSession } = await import(url('server/subagentTracker.ts'));
 const links = await import(url('server/sshManager.ts'));
-if (!G.__store || !swapped.has('ssh:sessionStore') || !swapped.has('db:sessionStore')) throw new Error(`not wired: ${[...swapped]}`);
+if (!G.__host || !swapped.has('transcript') || !G.__store || !swapped.has('ssh:sessionStore') || !swapped.has('db:sessionStore')) throw new Error(`not wired: ${[...swapped]}`);
 const NOW = 1_796_000_000_000;
-Date.now = () => NOW;
+let clock = NOW;
+Date.now = () => clock;
+// The transcript checks' timers run on the case's own clock; every other timer never fires.
+let due: { at: number; fn: () => void }[] = [];
+G.__files = {};
+G.setTimeout = (fn: () => void, ms: number) => { if (/scheduleInterruptCheck|scheduleProceedCheck|at attempt /.test(new Error().stack ?? '')) due.push({ at: clock + ms, fn }); return idle(); };
+const flush = () => new Promise<void>((f) => setImmediate(() => setImmediate(f)));
+const told: string[] = [];
+G.__store.spy(told);
+const advance = async (ms: number) => { const end = clock + ms; for (;;) { const at = Math.min(...due.map((d) => d.at)); if (!(at <= end)) break; const [d] = due.splice(due.findIndex((x) => x.at === at), 1); clock = at; d.fn(); await flush(); } clock = end; };
 const log = (await import(url('server/logger.ts'))).default as any;
 const warned: string[] = [];
 for (const l of ['info', 'debug', 'debugJson', 'warn', 'error']) log[l] = (_: string, m: string) => { if (l === 'error') warned.push(m); };
@@ -108,22 +119,82 @@ const teamCase = () => ({ now: NOW, share: process.env.SHARE === '1', sessions: 
   for (const k of ['agent_terminal_id', 'claude_pid', 'cwd', 'startup_command']) delete h[k];
   return h;
 }) });
+// A turn's life: its transcript, its hooks, what the watcher reads and the checks after a Stop.
+const PATHS = ['/t/x.jsonl', '/t/x.jsonl', '/t/r.jsonl'], TURNS = ['p1', 'p2'];
+const iso = () => new Date(NOW + pick([-400, -300, 0, 100, 200, 299, 300, 301, 600, 5000])).toISOString();
+const said = () => pick(['done', 'Reply **proceed** to build.', 'Shall I proceed?']);
+const line = (): string => JSON.stringify({ timestamp: iso(), ...pick<() => any>([
+  () => ({ type: 'user', promptId: pick(TURNS), message: { content: pick(['hello', '<command-name>/model</command-name>']) } }),
+  () => ({ type: 'user', promptId: pick([...TURNS, undefined]), message: { content: [{ type: 'text', text: pick(['[Request interrupted by user]', '[Request interrupted by user for tool use]']) }] } }),
+  () => ({ type: 'user', promptId: pick([...TURNS, undefined]), message: { content: [{ type: 'text', text: '[Request interrupted by user for tool use]' }] } }),
+  () => ({ type: 'user', promptId: pick(TURNS), message: { content: [{ type: 'tool_result', is_error: true, tool_use_id: pick(['t1', 't2']) }] } }),
+  () => ({ type: 'assistant', message: { id: 'm1', model: pick(['claude-opus-5-5', 'claude-sonnet-5-5']), content: [{ type: 'text', text: said() }] } }),
+  () => ({ type: 'system', subtype: 'stop_hook_summary' }),
+  () => ({ type: 'system', subtype: 'local_command', commandRun: { command: 'model', args: 'opus' }, content: '<local-command-stdout>Set model to `Opus 5.5`</local-command-stdout>' }),
+  () => ({ type: 'system', subtype: 'local_command', commandRun: { command: 'effort', args: '' }, content: `Set effort level to ${pick(['low', 'xhigh'])}:` }),
+  () => ({ type: 'event_msg', payload: { type: pick(['turn_aborted', 'turn_aborted', 'task_started']), reason: 'interrupted', turn_id: pick([...TURNS, undefined]) } }),
+  () => ({ type: 'turn_context', payload: { model: 'gpt-5.5', effort: pick(['low', 'high']) } }),
+])() });
+const turnCase = () => {
+  const ids = ['s1', 's2'].slice(0, 1 + Math.floor(rnd() * 2)), source = pick(['claude', 'claude', 'codex']);
+  const sessions = Object.fromEntries(ids.map((id, i) => { const c = { ...card(id), terminalId: TERMS[i], cliSource: source, transcriptPath: pick(['/t/x.jsonl', '/t/x.jsonl', null]), status: pick(['idle', 'working', 'prompting', 'approval', 'ended']) }; if (chance(0.3)) c.stopHooksSince = 5; if (chance(0.2)) c.effortLevel = pick(['ultracode', 'low']); if (chance(0.2)) c.pendingProceedAt = 5; delete c.startupCommand; delete c.sshConfig; delete c.sshCommand; return [id, c]; }));
+  const steps = Array.from({ length: 3 + Math.floor(rnd() * 8) }, (): any => {
+    const k = rnd(), path = pick(PATHS);
+    if (k < 0.22) return { op: 'write', path, lines: chance(0.1) ? [] : Array.from({ length: 1 + Math.floor(rnd() * 6) }, line) };
+    if (k < 0.4) return { op: 'read', path };
+    if (k < 0.52) return { op: 'advance', ms: pick([1, 149, 150, 300, 450, 600]) };
+    if (k < 0.57) return { op: 'snapshot', id: pick(ids), snapshot: { ts: NOW + pick([-500, 0, 400]), model: { display_name: pick(['Opus 5.5', 'Sonnet 5.5']) }, effort: { level: pick(['low', 'xhigh']) }, context: { used_percentage: pick([1, 2]) } } };
+    if (k < 0.62) return { op: 'resume', id: pick(ids) };
+    const id = pick(ids), h: any = { ...hook(), session_id: id, hook_event_name: pick(['UserPromptSubmit', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'Stop', 'Stop', 'Stop', 'SessionStart', 'SessionEnd', 'PermissionRequest']), cwd: '/w/a', agent_terminal_id: TERMS[ids.indexOf(id)], tty_path: '/dev/ttys1', cli_source: source, transcript_path: pick(['/t/x.jsonl', '/t/x.jsonl', undefined, '']), prompt_id: pick([...TURNS, undefined]), turn_id: pick([undefined, ...TURNS]), prompt: 'hello', tool_name: 'Bash', tool_input: { command: 'ls' }, tool_use_id: pick(['t1', 't2']), agent_id: undefined, claude_agent_id: chance(0.1) ? 'sub' : undefined, source: pick(['startup', 'resume', 'resume', 'clear', 'compact']), reason: pick(['clear', 'other']) };
+    for (const x of ['startup_command', 'parent_session_id', 'team_name', 'agent_name', 'agent_type', 'claude_pid']) delete h[x];
+    if (h.claude_agent_id) h.claude_agent_type = 'Explore';
+    if (chance(0.5)) delete h.last_assistant_message; else if (h.hook_event_name === 'Stop') h.last_assistant_message = said();
+    if (chance(0.1)) h.session_id = 'n1';
+    return h;
+  });
+  // Half the cases: a turn of one card, stopped, its transcript written before or between the reads.
+  const id = ids[0], at = (e: string, more: any) => ({ session_id: id, hook_event_name: e, cwd: '/w/a', agent_terminal_id: TERMS[0], tty_path: '/dev/ttys1', cli_source: source, transcript_path: '/t/x.jsonl', prompt_id: 'p1', prompt: 'hello', ...more });
+  const tail = () => ({ op: 'write', path: '/t/x.jsonl', lines: Array.from({ length: 1 + Math.floor(rnd() * 3) }, line) });
+  const moved = { op: 'advance', ms: pick([149, 150, 600]) };
+  if (chance(0.5)) steps.splice(0, 2, at('UserPromptSubmit', {}), ...(chance(0.4) ? [at('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'ls' }, tool_use_id: 't1', prompt_id: pick(TURNS) }), tail(), { op: 'read', path: '/t/x.jsonl' }] : []), ...(chance(0.6) ? [tail()] : []), at('Stop', chance(0.6) ? {} : { last_assistant_message: said() }), moved, tail(), { op: 'advance', ms: pick([1, 450, 600]) });
+  // What a SessionStart or the next prompt forgets: a turn stopped once stops again, an old call's turn no longer counts.
+  if (chance(0.3)) {
+    const mark = (turn: string | undefined, ms: number) => JSON.stringify({ timestamp: new Date(NOW + ms).toISOString(), type: 'user', promptId: turn, message: { content: [{ type: 'text', text: '[Request interrupted by user for tool use]' }] } });
+    const write = (...lines: string[]) => [{ op: 'write', path: '/t/x.jsonl', lines }, { op: 'read', path: '/t/x.jsonl' }];
+    const ask = (more: any) => at('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'ls' }, tool_use_id: 't1', ...more });
+    const again = [at('SessionStart', { source: pick(['startup', 'compact']), ...(chance(0.5) ? { prompt_id: undefined } : {}) }), at('PreToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' }, tool_use_id: 't2' })];
+    if (chance(0.5)) sessions[id].events = Array.from({ length: pick([49, 50]) }, (_, i) => ({ type: 'PreToolUse', timestamp: i, detail: '' }));
+    steps.splice(0, steps.length, ...pick<() => any[]>([
+      () => [at('UserPromptSubmit', {}), ...write(mark(pick(['p1', undefined]), 5000)), ...pick([again, again.slice(1), again.slice(1), [at('UserPromptSubmit', {})]]), ...write(mark(pick(['p1', undefined]), 5000))],
+      // The card takes a new id in mid-turn: the turn goes with it.
+      () => [at('UserPromptSubmit', {}), { ...again[1], session_id: 'n1', prompt_id: undefined }, ...write(mark(pick(['p1', 'p2']), 5000))],
+      () => [at('UserPromptSubmit', {}), ...again, ...write(mark('p1', pick([0, 100, 5000])))],
+      () => [...(chance(0.3) ? [ask({})] : []), ask({ prompt_id: 'p2', hook_event_name: pick(['PermissionRequest', 'PreToolUse']), ...(chance(0.3) ? { claude_agent_id: 'sub', claude_agent_type: 'Explore' } : {}) }), ...(chance(0.7) ? [again[0]] : []), at('UserPromptSubmit', {}), ask({ prompt_id: undefined }), ...write(JSON.stringify({ timestamp: new Date(NOW + 5000).toISOString(), type: 'user', promptId: 'p2', message: { content: [{ type: 'tool_result', is_error: true, tool_use_id: 't1' }] } }), mark('p2', 5000))],
+    ])());
+  }
+  return { now: NOW, share: false, sessions, live: TERMS, hooks: steps };
+};
 const makeCase = () => {
+  if (chance(Number(process.env.TURNS ?? 0.4))) return turnCase();
   if (chance(0.15)) return teamCase();
   const ids = [...TERMS, 's1', 's2'].filter(() => chance(0.5)).sort(() => rnd() - 0.5);
   return { now: NOW, share: process.env.SHARE === '1', sessions: Object.fromEntries(ids.map((id) => [id, card(id)])), live: TERMS.filter(() => chance(0.5)), hooks: Array.from({ length: 1 + Math.floor(rnd() * 4) }, hook) };
 };
 // Request ids are random: one mask for both sides, by first appearance in the case.
-// `cliSource` and `central` are compared by value only: Node sets them to undefined at times, which fixes their place
+// `cliSource`, `central` and `effortLevel` are compared by value only: Node sets them to undefined at times, which fixes their place
 // among the keys without printing it.
-const placed = (steps: any[]) => steps.map((s, i) => (i % 2 === 0 ? s : Object.fromEntries(Object.entries(s).map(([id, { cliSource, central, ...c }]: any) => [id, { ...c, cliSource, central }]))));
+const placed = (steps: any[]) => steps.map((s, i) => (i % 2 === 0 ? s : Object.fromEntries(Object.entries(s).map(([id, { cliSource, central, effortLevel, ...c }]: any) => [id, { ...c, cliSource, central, effortLevel }]))));
 const masked = (v: unknown) => { const m = new Map<string, string>(); return JSON.stringify(v).replace(/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}/g, (u) => m.get(u) ?? (m.set(u, `<id${m.size + 1}>`), m.get(u)!)); };
 const total = Number(countArg ?? 10000);
+const readings = await import(url('server/sessionRuntime.ts')), stops = await import(url('server/transcriptInterrupt.ts')), settled = await import(url('server/stopHooksState.ts'));
+const seen = { stopped: 0, read: 0, write: 0, advance: 0, resume: 0, snapshot: 0, hook: 0 };
 let bad = 0, done = 0, absorbed = 0, revived = 0, rekeyed = 0;
 const fields = new Map<string, { n: number; example: string }>();
 while (done < total) {
   const cases = Array.from({ length: Math.min(1000, total - done) }, makeCase);
-  const expected = cases.map((c) => {
+  const expected: unknown[][] = [];
+  for (const c of cases) {
+    clock = NOW; due = []; G.__files = {}; told.length = 0;
     const st = G.__store;
     for (const k of ['sessions', 'pidToSession', 'pendingResume', 'projectSessionCounters', 'sessionAliases']) st[k].clear();
     links.__resetPendingLinksForTest();
@@ -131,20 +202,42 @@ while (done < total) {
     for (const id of [...TERMS, ...IDS]) forgetSubagentSession(id);
     for (const [id, s] of Object.entries(structuredClone(c.sessions))) st.sessions.set(id, s);
     G.__live = c.live;
+    G.__store.codexRollouts.clear();
     const steps: unknown[] = [];
-    for (const h of c.hooks) {
+    for (const h of structuredClone(c.hooks) as any[]) {
+      told.length = 0;
+      if (h.op) {
+        let first: unknown[] = [];
+        if (h.op === 'write') G.__files[h.path] = h.lines;
+        else if (h.op === 'advance') await advance(h.ms);
+        else if (h.op === 'resume') first = [store.resumeQueueAfterCancel(h.id)];
+        else if (h.op === 'snapshot') { const r = readings.readingFromStatusLine(h.snapshot); if (r) G.__host.applyToSession(h.id, r); }
+        else {
+          for (const id of st.sessions.keys()) st.codexRollouts.set(id, { path: '/t/r.jsonl', checkedAt: clock, misses: 0 });
+          const lines: string[] = G.__files[h.path] ?? [], reading = readings.readingFromTranscript(lines), stopped = stops.stoppedTurn(lines);
+          if (reading.modelAt !== undefined || reading.effortAt !== undefined) G.__host.applyToTranscript(h.path, reading);
+          if (stopped) { const n = told.length; G.__host.applyToStoppedTurn(h.path, stopped); seen.stopped += told.length - n; }
+          G.__host.applyToStopHooks(h.path, () => settled.stopHooksSettled(lines));
+        }
+        seen[h.op as 'read'] += told.length;
+        steps.push(h.op === 'resume' ? first : [...told], JSON.parse(JSON.stringify(Object.fromEntries(st.sessions))));
+        continue;
+      }
       const ids = new Set(st.sessions.keys());
       st.sessionAliases.clear();
       const r = store.handleEvent(structuredClone(h));
+      told.length = 0;
+      await flush();
+      seen.hook += told.length;
       const replaced = [...st.sessionAliases][0] ?? null;
       const gone = [...ids].filter((k) => !st.sessions.has(k) && k !== replaced?.[0]);
       if (replaced) rekeyed++;
       if (r && gone.length) absorbed++;
-      steps.push([r?.session?.sessionId ?? null, replaced, gone, r?.team ?? null], JSON.parse(JSON.stringify(Object.fromEntries(st.sessions))));
+      steps.push([r?.session?.sessionId ?? null, replaced, gone, r?.team ?? null, [...told]], JSON.parse(JSON.stringify(Object.fromEntries(st.sessions))));
       if (r?.session?.events?.some((e: any) => e.type === 'AutoRevived')) revived++;
     }
-    return steps;
-  });
+    expected.push(steps);
+  }
   const got = execFileSync(bin, { input: cases.map((c) => JSON.stringify(c)).join('\n') + '\n', maxBuffer: 2 ** 30 }).toString().trim().split('\n');
   if (got.length !== cases.length) throw new Error(`rust answered ${got.length} of ${cases.length}`);
   expected.forEach((e, i) => {
@@ -168,5 +261,5 @@ while (done < total) {
   });
 }
 for (const [f, { n, example }] of [...fields].sort((a, b) => b[1].n - a[1].n).slice(0, Number(process.env.TOP ?? 12))) process.stdout.write(`${n}× ${f}: ${example}\n`);
-process.stdout.write(`${done - bad}/${done} cases match (re-keyed ${rekeyed}, absorbed ${absorbed}, revived ${revived}, errors ${warned.length}${warned[0] ? `: ${warned[0].slice(0, 120)}` : ''})\n`);
+process.stdout.write(`${done - bad}/${done} cases match (re-keyed ${rekeyed}, absorbed ${absorbed}, revived ${revived}, ${JSON.stringify(seen)}, errors ${warned.length}${warned[0] ? `: ${warned[0].slice(0, 120)}` : ''})\n`);
 process.exit(bad || !absorbed || !revived ? 1 : 0);

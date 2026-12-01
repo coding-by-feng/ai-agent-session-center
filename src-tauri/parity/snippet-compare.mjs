@@ -6,7 +6,7 @@
 const { RUST, NODE } = process.env;
 const N = Number(process.argv[2] ?? 300);
 let seed = 59;
-const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
 const pick = (a) => a[Math.floor(rnd() * a.length)];
 const call = (base, method, path, body) => fetch(`${base}${path}`, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }).then(async (r) => ({ status: r.status, text: await r.text() }));
 const TEXTS = ['fix the bug', '  trim me  ', '中文提示 ✓', 'é'.repeat(400), '/review now', 'line\nbreak', 'fix the bug '];

@@ -202,6 +202,7 @@ impl Store {
         let card = found_card(found, cwd, &id, self.matching.share_new, now);
         self.order.push(id.clone());
         self.sessions.insert(id.clone(), card);
+        self.attach_plan(&id, now);
         self.matching.pid_to_session.insert(pid, id.clone());
         vec![Told::Updated(id)]
     }

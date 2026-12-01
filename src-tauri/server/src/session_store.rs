@@ -2,8 +2,7 @@
 //! Sessions are JS objects in JS key order, changed in the TypeScript's order, so `/api/sessions`
 //! prints the same.
 //!
-//! Not ported yet: transcript checks (proceed, interrupt, Stop hooks), plan usage and runtime readings,
-//! and `stripCentralLaunch` (a start-up command that names a central's flags is not kept at all).
+//! Not ported yet: `stripCentralLaunch` (a start-up command that names a central's flags is not kept at all).
 use std::collections::HashMap;
 
 use liteplus_jsjson::{units, Json, Object, Units};
@@ -36,6 +35,10 @@ pub struct Persist {
     pub removed: Vec<Units>,
     /// The session's team, announced after its update (`team_update`).
     pub team: Option<Json>,
+    /// The reads of the transcript this hook asks for.
+    pub checks: Vec<crate::turns::Check>,
+    /// Whose plan limits the card shows (`attachPlanUsage`).
+    pub plan: Option<crate::plan_usage::Cli>,
 }
 
 /// A plain local terminal launch, as `createTerminalSession` reads its config.
@@ -93,6 +96,10 @@ pub struct Store {
     pub last_output: Option<LastOutput>,
     /// What `matchSession` keeps beside the cards (`session_matcher.rs`).
     pub matching: crate::session_matcher::MatchState,
+    /// The running turn of each card.
+    pub(crate) turns: crate::turns::Turns,
+    /// Each CLI's plan limits.
+    pub plans: crate::plan_usage::Plans,
 }
 
 pub type OutputTail = Box<dyn Fn(&[u16]) -> Option<String> + Send>;
@@ -143,7 +150,7 @@ pub(crate) fn runs_of(o: &Object) -> Vec<Json> {
     }
 }
 
-fn new_uuid() -> Units {
+pub(crate) fn new_uuid() -> Units {
     units(&uuid::Uuid::new_v4().to_string())
 }
 
@@ -514,6 +521,7 @@ impl Store {
         self.order.retain(|x| *x != id);
         self.order.push(id.clone());
         self.sessions.insert(id.clone(), o);
+        self.attach_plan(&id, now);
         &self.sessions[&id]
     }
 
@@ -642,6 +650,7 @@ impl Store {
         self.order.retain(|x| x != id);
         self.requests.remove(id);
         self.under_dialog.remove(id);
+        self.turns.forget(id);
         self.spawns.remove(id);
         self.approval_due.remove(id);
         true
@@ -792,6 +801,8 @@ impl Store {
                 put(o, key, Json::Null);
             }
         }
+        self.turns.note(&id, &event, hook, now);
+        let mut said = false;
         let mut detail = Vec::new();
         if event != "PreToolUse" {
             let pending = self.spawns.entry(id.clone()).or_default();
@@ -1083,7 +1094,8 @@ impl Store {
                 let asks = crate::proceed_request::asks_for_proceed(&response);
                 let at = if asks { Json::Num(now) } else { Json::Null };
                 put(o, "pendingProceedAt", at);
-                if !response.is_empty() {
+                said = !response.is_empty();
+                if said {
                     let log = arr(o, "responseLog");
                     log.push(obj(vec![
                         (
@@ -1312,6 +1324,8 @@ impl Store {
         // DB_PERSIST_EVENTS
         persist.upsert =
             ["SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"].contains(&event.as_str());
+        persist.checks = self.turns.checks(&id, o, &event, hook, said);
+        persist.plan = self.attach_plan(&id, now);
         persist.session_id = id;
     }
 
@@ -1470,7 +1484,7 @@ impl Store {
 
     /// `holdForSubagentDialog`: a background subagent's open dialog keeps the session in approval;
     /// when it closes, the status it held back comes back.
-    fn hold_for_subagent_dialog(
+    pub(crate) fn hold_for_subagent_dialog(
         &mut self,
         id: &Units,
         event: &str,
@@ -1577,7 +1591,7 @@ pub(crate) fn launch_command(o: &Object) -> String {
 }
 
 /// `isCodexSession`.
-fn is_codex_session(o: &Object) -> bool {
+pub(crate) fn is_codex_session(o: &Object) -> bool {
     let first = launch_command(o).to_lowercase();
     let first = first.split_whitespace().next().unwrap_or_default();
     text(o, "cliSource").is_some_and(|c| lower(c) == "codex")

@@ -382,6 +382,11 @@ impl Target {
     }
 }
 
+/// This process's user id (`process.getuid()`).
+pub fn own_uid() -> u32 {
+    nix::unistd::getuid().as_raw()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -5,7 +5,7 @@
 const { RUST, NODE } = process.env;
 const N = Number(process.argv[2] ?? 400);
 let seed = 11;
-const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
 const pick = (a) => a[Math.floor(rnd() * a.length)];
 let n = 0;
 const ids = Array.from({ length: 8 }, (_, i) => `edit_s${i}`);

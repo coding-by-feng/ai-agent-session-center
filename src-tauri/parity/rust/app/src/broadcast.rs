@@ -18,6 +18,9 @@ type Held = (Option<Units>, Option<Json>);
 /// Sessions with an update waiting out its 250 ms.
 static PENDING: LazyLock<Mutex<HashMap<Units, Held>>> = LazyLock::new(Default::default);
 
+/// Held from reading a card to sending it, so what is sent last is what was true last. Taken before STORE.
+static SENDING: Mutex<()> = Mutex::new(());
+
 /// A plainly local dashboard socket's outgoing queue.
 pub fn register(tx: UnboundedSender<String>) {
     if let Ok(mut c) = CLIENTS.lock() {
@@ -53,6 +56,7 @@ pub fn now(id: &[u16]) {
 
 /// Now, naming the old id the card was asked for by.
 pub fn now_replacing(id: &[u16], replaces: Option<&Units>) {
+    let _sending = SENDING.lock();
     if let Some(m) = message(id, replaces, None) {
         send_all(&m);
     }
@@ -60,6 +64,7 @@ pub fn now_replacing(id: &[u16], replaces: Option<&Units>) {
 
 /// This card, as given.
 pub fn card(session: liteplus_jsjson::Object) {
+    let _sending = SENDING.lock();
     let body = String::from_utf16_lossy(&stringify(&Json::Obj(session)));
     send_all(&format!(
         "{{\"type\":\"session_update\",\"session\":{body}}}"
@@ -68,6 +73,7 @@ pub fn card(session: liteplus_jsjson::Object) {
 
 /// `{type:'session_removed', sessionId}`.
 pub fn removed(id: &[u16]) {
+    let _sending = SENDING.lock();
     let id = String::from_utf16_lossy(&stringify(&Json::Str(id.to_vec())));
     send_all(&format!(
         "{{\"type\":\"session_removed\",\"sessionId\":{id}}}"
@@ -95,6 +101,7 @@ pub fn schedule(id: Units, replaces: Option<Units>, team: Option<Json>) {
         let held = PENDING.lock().ok().and_then(|mut p| p.remove(&id));
         let Some((replaces, team)) = held else { return };
         let team = team.map(|t| String::from_utf16_lossy(&stringify(&t)));
+        let _sending = SENDING.lock();
         if let Some(m) = message(&id, replaces.as_ref(), team.as_deref()) {
             send_all(&m);
         }

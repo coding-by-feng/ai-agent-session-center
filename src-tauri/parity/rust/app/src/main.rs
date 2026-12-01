@@ -11,12 +11,14 @@ mod local;
 mod native;
 mod notes;
 mod original;
+mod plan_files;
 mod popups;
 mod queue;
 mod queues;
 mod recaps;
 mod restart;
 mod rooms;
+mod runtime_watch;
 mod setters;
 mod snippets;
 mod terminals;
@@ -40,6 +42,8 @@ async fn main() {
     native::start_approval_timers();
     native::start_process_monitor();
     discovery::start();
+    runtime_watch::start();
+    plan_files::start();
     let app = native::router()
         .merge(units::router())
         .layer(axum::middleware::from_fn_with_state(

@@ -8,7 +8,7 @@
 const { RUST, NODE } = process.env;
 const N = Number(process.argv[2] ?? 300);
 let seed = 41;
-const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
 const pick = (a) => a[Math.floor(rnd() * a.length)];
 let n = 0;
 const ids = ['q_s0', 'q_s1', 'q_s2', 'q_s3', 'q 空 4', 'q%5'];

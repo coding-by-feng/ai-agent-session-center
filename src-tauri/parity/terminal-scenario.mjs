@@ -5,7 +5,7 @@
 // front door to compare. Refuses to go on when the fake's marker never shows (a real CLI ran).
 import WebSocket from 'ws';
 import { execFileSync, spawn as spawnChild } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 const { BASE, WORK_DIR } = process.env;
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -554,6 +554,124 @@ if (process.env.SSH_CASES !== '0') {
   console.log(label(`ssh:\n  ${told.join('\n  ').replace(/"(pid|killedPid)":\d+/g, '"$1":<pid>')}`));
   for (const c of await all()) early.add(c.sessionId);
 }
+// What a session's files say while it runs: its transcript, the status line's snapshots, a Codex rollout.
+if (process.env.RUNTIME_CASES !== '0') {
+  const told = [];
+  const cards = async () => Object.values(await sessions());
+  const hooked = (h) => post('/api/hooks', h);
+  const soon = (what, test, ms = 4000) => until(what, test, ms).catch((e) => told.push(String(e)));
+  const dir = `${WORK_DIR}/files`; mkdirSync(dir, { recursive: true });
+  mkdirSync(`${dir}/later`, { recursive: true });
+  const t = await start({ sessionTitle: 'Files', forceNew: true, workingDir: dir, effortLevel: 'low' });
+  const card = async () => (await cards()).find((s) => s.terminalId === t);
+  await soon('files linked', async () => (await card())?.status === 'idle');
+  const { sessionId: sid, transcriptPath: file } = await card();
+  mkdirSync(dirname(file), { recursive: true });
+  const at = (ms = 0) => new Date(Date.now() + ms).toISOString();
+  const add = (...lines) => appendFileSync(file, lines.map((l) => `${JSON.stringify({ timestamp: at(), ...l })}\n`).join(''));
+  const reply = (model, text = 'ok') => ({ type: 'assistant', message: { id: 'm', model, content: [{ type: 'text', text }] } });
+  const typed = (text) => ({ type: 'user', message: { content: text } });
+  const stopMark = (ms) => ({ type: 'user', message: { content: [{ type: 'text', text: '[Request interrupted by user]' }] }, timestamp: at(ms) });
+  const show = async (what) => { const c = await card(); told.push(`${what}: ${c.status} model ${c.model} effort ${c.effortLevel} cancelled ${!!c.userCancelledAt} proceed ${!!c.pendingProceedAt} hooks ${!!c.stopHooksSince} runtime ${JSON.stringify(c.runtime, (k, v) => (/At$/.test(k) ? 'at' : v))} last ${c.events.at(-1)?.type} ${c.events.at(-1)?.detail}`); };
+  // Node looks for a transcript it could not open at the next hook (or 30 s later).
+  writeFileSync(file, ''); await hooked({ session_id: sid, hook_event_name: 'Notification', notification_type: 'idle_prompt', message: 'm', cwd: dir, agent_terminal_id: t, tty_path: '/dev/ttysx', transcript_path: file }); await sleep(700);
+  const heardOf = async (what, act) => { await sleep(700); const n = heard.length; await act(); await sleep(2000); told.push(`  ${what} heard ${heard.slice(n).filter((id) => id === sid).length}`); };
+  await heardOf('reply', () => add(reply('claude-sonnet-5-5'))); await soon('model read', async () => (await card()).runtime?.model); await show('reply');
+  await heardOf('same reply', () => add(reply('claude-sonnet-5-5')));
+  await heardOf('/model', () => add({ type: 'system', subtype: 'local_command', commandRun: { command: 'model', args: 'opus' }, content: '<local-command-stdout>Set model to `Opus 5.5`</local-command-stdout>' })); await show('/model');
+  await heardOf('/effort', () => add({ type: 'system', subtype: 'local_command', commandRun: { command: 'effort' }, content: 'Set effort level to high: x' })); await show('/effort');
+  await heardOf('sidechain', () => add({ ...reply('claude-haiku-5-5'), isSidechain: true }));
+  const snaps = process.env.AASC_RUNTIME_DIR;
+  const snap = (name, body) => { writeFileSync(`${snaps}/${name}.tmp`, typeof body === 'string' ? body : JSON.stringify(body)); renameSync(`${snaps}/${name}.tmp`, `${snaps}/${name}`); };
+  const line = (pct, more = {}) => ({ ts: Date.now(), model: { display_name: 'Opus 5.5' }, effort: { level: 'high' }, context: { used_percentage: pct, size: 200000, tokens: 1234, parts: { input: 1, cacheRead: 2 } }, ...more });
+  await heardOf('snapshot', () => snap(`${sid}.json`, line(17))); await show('snapshot');
+  await heardOf('junk snapshot', () => snap(`${sid}.json`, '{"ts":'));
+  await heardOf('big snapshot', () => snap(`${sid}.json`, line(18, { pad: 'x'.repeat(17000) })));
+  await heardOf('odd name', () => snap(`${sid}.x.json`, line(19)));
+  writeFileSync(`${WORK_DIR}/elsewhere.json`, JSON.stringify(line(20)));
+  await heardOf('linked snapshot', () => { rmSync(`${snaps}/${sid}.json`); symlinkSync(`${WORK_DIR}/elsewhere.json`, `${snaps}/${sid}.json`); }); rmSync(`${snaps}/${sid}.json`);
+  snap('old.json', line(21)); utimesSync(`${snaps}/old.json`, 1, 1); snap('poke.json', line(1)); await sleep(700); told.push(`old snapshot kept ${existsSync(`${snaps}/old.json`)}`);
+  chmodSync(snaps, 0o777); await heardOf('open folder', () => snap(`${sid}.json`, line(22))); chmodSync(snaps, 0o700); await show('snapshots');
+  // Another session's status line keeps changing the folder while this one's reading waits to be taken.
+  await heardOf('busy folder', async () => { snap(`${sid}.json`, line(23)); for (let i = 0; i < 20; i++) { snap('other.json', line(i)); await sleep(40); } }); await show('busy folder');
+  // Esc: the transcript's marker ends the turn; the queue's Resume lets it go on.
+  type(t, '/quiet'); await soon('quiet', async () => (await card()).status === 'prompting'); await sleep(500);
+  await heardOf('typed marker', () => add(stopMark(-400))); await show('typed marker');
+  add(typed('more')); await sleep(500);
+  await heardOf('esc', () => add(stopMark(0))); await show('esc');
+  for (const id of [sid, sid, 'nobody']) { const n = heard.length, r = await post(`/api/sessions/${id}/queue/resume`, {}); await sleep(300); told.push(`queue resume: ${r.status} ${JSON.stringify(r.body)} heard ${heard.slice(n).filter((x) => x === sid).length}`); }
+  add(typed('next'), reply('claude-opus-5-5')); await sleep(500); await show('resumed');
+  // The Stop hooks: over once their summary follows the answer, read when it lands and when the Stop does.
+  type(t, 'hooks'); await soon('stop', async () => (await card()).status === 'waiting' && (await card()).currentPrompt === 'hooks'); await sleep(800); await show('stopped');
+  await heardOf('summary', () => add({ type: 'system', subtype: 'stop_hook_summary' })); await show('summary');
+  const hook = (e, more) => hooked({ session_id: sid, hook_event_name: e, cwd: dir, agent_terminal_id: t, tty_path: '/dev/ttysx', transcript_path: file, ...more });
+  await hook('UserPromptSubmit', { prompt: 'again' }); await hook('Stop', { last_assistant_message: 'Done.' }); await sleep(900); await show('settled already');
+  // A Stop after Esc, and one that carries no answer.
+  await hook('UserPromptSubmit', { prompt: 'third' }); add(typed('third'), reply('claude-opus-5-5', 'Reply **proceed** to build.')); await sleep(400); await hook('Stop', {}); await sleep(100); await show('no answer yet'); await sleep(800); await show('asks');
+  await heardOf('resume asked', () => hook('SessionStart', { source: 'resume' })); await show('still asks');
+  add(typed('proceed')); await sleep(400); await heardOf('resume answered', () => hook('SessionStart', { source: 'resume' })); await show('answered');
+  // An answer that lands between the two looks a Stop asks for, 150 and 600 ms after it.
+  await hook('UserPromptSubmit', { prompt: 'fourth' }); await sleep(100); await hook('Stop', {}); await sleep(300); add(typed('fourth'), reply('claude-opus-5-5', 'Reply **proceed** to build.')); await sleep(800); await show('asks at the second look');
+  add(stopMark(0)); await sleep(500); await hook('Stop', { last_assistant_message: 'x' }); await sleep(900); await show('esc, then Stop');
+  // Codex: the rollout is found by the session's id once a prompt made Codex write it.
+  const cx = '0c0c0c0c-2222-4333-8444-555555555555', home = file.slice(0, file.indexOf('/.claude/')), days = `${home}/.codex/sessions/2026/11/30`;
+  const codex = (e, more) => hooked({ session_id: cx, hook_event_name: e, cwd: dir, tty_path: '/dev/ttys77', cli_source: 'codex', ...more });
+  const cxShow = async (what) => { const c = (await sessions())[cx]; told.push(`${what}: ${c?.status} model ${c?.model} effort ${c?.effortLevel} cancelled ${!!c?.userCancelledAt} runtime ${JSON.stringify(c?.runtime, (k, v) => (/At$/.test(k) ? 'at' : v))}`); };
+  await codex('SessionStart', { source: 'startup' }); await sleep(500);
+  mkdirSync(days, { recursive: true }); mkdirSync(`${home}/.codex/sessions/2025/01/01`, { recursive: true });
+  const roll = `${days}/rollout-2026-11-30T10-00-00-${cx}.jsonl`, cxAdd = (...l) => appendFileSync(roll, l.map((x) => `${JSON.stringify({ timestamp: at(), ...x })}\n`).join(''));
+  cxAdd({ type: 'event_msg', payload: { type: 'task_started', turn_id: 'c1' } }, { type: 'turn_context', payload: { model: 'gpt-5.5', effort: 'high' } });
+  await sleep(500); await cxShow('codex before a prompt');
+  await codex('UserPromptSubmit', { prompt: 'go', turn_id: 'c1' }); await sleep(1000); await cxShow('codex a second later'); await soon('rollout read', async () => (await sessions())[cx]?.runtime?.model); await cxShow('codex');
+  cxAdd({ type: 'event_msg', payload: { type: 'token_count', info: { model_context_window: 1000, last_token_usage: { total_tokens: 250 } } } }); await sleep(700); await cxShow('codex tokens');
+  cxAdd({ type: 'event_msg', payload: { type: 'turn_aborted', reason: 'interrupted', turn_id: 'c0' } }); await sleep(700); await cxShow('codex other turn');
+  cxAdd({ type: 'event_msg', payload: { type: 'turn_aborted', reason: 'interrupted', turn_id: 'c1' } }); await sleep(700); await cxShow('codex stopped');
+  // A prompt as a card's first hook: Codex writes the file a moment later, and it is looked for again after 2 s.
+  const cx2 = '0d0d0d0d-2222-4333-8444-555555555555', began = Date.now();
+  await codex('UserPromptSubmit', { session_id: cx2, prompt: 'go', turn_id: 'd1' }); await sleep(900);
+  appendFileSync(`${days}/rollout-2026-11-30T11-00-00-${cx2}.jsonl`, `${JSON.stringify({ timestamp: at(), type: 'turn_context', payload: { model: 'gpt-5.5', effort: 'low' } })}\n`);
+  await sleep(3600 - (Date.now() - began)); told.push(`prompt first: ${JSON.stringify((await sessions())[cx2]?.runtime?.model)}`);
+  await fetch(`${BASE}/api/sessions/${cx2}`, { method: 'DELETE' });
+  // Hooks a page could send, and ones that are no hook.
+  for (const [what, headers, body] of [['text', { 'content-type': 'text/plain' }], ['page', { 'content-type': 'application/json', origin: 'https://example.com' }], ['torn', { 'content-type': 'application/json' }, '{"a":'], ['list', { 'content-type': 'application/json' }, '[]'], ['event', { 'content-type': 'application/json' }, '{"session_id":"gate","hook_event_name":"Nope"}'], ['pid', { 'content-type': 'application/json' }, '{"session_id":"gate","hook_event_name":"Stop","claude_pid":-1}']]) {
+    const r = await fetch(`${BASE}/api/hooks`, { method: 'POST', headers, body: body ?? JSON.stringify({ session_id: 'gate', hook_event_name: 'SessionStart', cwd: dir, tty_path: '/dev/ttys55' }) });
+    told.push(`hook ${what}: ${r.status} ${what === 'torn' ? '' : (await r.text()).slice(0, 120)} card ${'gate' in await sessions()}`);
+  }
+  // Plan limits: the status line's snapshots, the rollouts, and a read the user asks for.
+  const usage = process.env.AASC_USAGE_DIR, reset = Math.floor(Date.now() / 1000) + 7200;
+  const limits = (five, week = 30, more = {}) => ({ session_id: 's', ts: Date.now(), rate_limits: { five_hour: { used_percentage: five, resets_at: reset }, seven_day: { used_percentage: week, resets_at: reset + 86400 } }, ...more });
+  const put = (name, body) => { writeFileSync(`${usage}/${name}.tmp`, typeof body === 'string' ? body : JSON.stringify(body)); renameSync(`${usage}/${name}.tmp`, `${usage}/${name}`); };
+  const plan = async (what) => { const l = await sessions(), p = (c) => c?.planUsage && JSON.stringify({ ...c.planUsage, asOf: 'at', windows: c.planUsage.windows.map((w) => `${w.minutes} ${w.usedPercent} ${w.resetsAt === reset * 1000 ? 'reset' : w.resetsAt === (reset + 86400) * 1000 ? 'week' : w.resetsAt}`) }); told.push(`${what}: claude ${p(l[sid])} codex ${p(l[cx])} on ${Object.values(l).filter((c) => c.planUsage).length}`); };
+  const sync = async (what, body, text) => { const r = await fetch(`${BASE}/api/plan-usage/sync`, { method: 'POST', headers: { 'content-type': text ? 'text/plain' : 'application/json' }, body: JSON.stringify(body) }); const b = await r.json().catch(() => null); if (b?.data) { b.data.checkedAt = Math.abs(b.data.checkedAt - Date.now()) < 2000; b.data.asOf = b.data.asOf === null ? null : 'at'; } told.push(`sync ${what}: ${r.status} ${JSON.stringify(b)}`); };
+  await plan('no limits yet'); await sync('nothing', { cli: 'claude' });
+  const limit = async (what, act) => { await sleep(1200); const n = heard.length; await act(); await sleep(2500); told.push(`  ${what} heard ${heard.slice(n).filter((i) => i === sid).length}`); await plan(what); };
+  await limit('limits', () => put('u1.json', limits(12)));
+  await limit('moved', () => put('u1.json', limits(20)));
+  await limit('same', () => put('u1.json', limits(20)));
+  await limit('junk limits', () => put('u2.json', '{"ts":'));
+  await limit('big limits', () => put('u2.json', limits(50, 30, { pad: 'x'.repeat(70000) })));
+  await limit('odd limits', () => put('u.2.json', limits(51)));
+  await limit('linked limits', () => { writeFileSync(`${WORK_DIR}/linked.json`, JSON.stringify(limits(52))); symlinkSync(`${WORK_DIR}/linked.json`, `${usage}/u3.json`); }); rmSync(`${usage}/u3.json`);
+  writeFileSync(`${usage}/u4.json`, JSON.stringify(limits(53))); utimesSync(`${usage}/u4.json`, 1, 1); await limit('old limits', () => put('u1.json', limits(21))); told.push(`old limits kept ${existsSync(`${usage}/u4.json`)}`);
+  await limit('another session', () => put('u5.json', limits(44)));
+  // A reply of its own session far below what was known: the plan was reset early.
+  await limit('early reset', () => put('u5.json', limits(3)));
+  await limit('after it', () => put('u1.json', limits(22)));
+  await sleep(1100); put('u5.json', limits(48)); await sync('now', { cli: 'claude' }); await sync('again', { cli: 'claude' }); await sync('third', { cli: 'claude' }); await sleep(1100);
+  for (const [what, body, text] of [['odd', { cli: 'x' }], ['none', {}], ['list', []], ['text', { cli: 'claude' }, true]]) { await sync(what, body, text); await sleep(1100); }
+  chmodSync(usage, 0o777); put('u5.json', limits(60)); await sync('open folder', { cli: 'claude' }); chmodSync(usage, 0o700); await sync('closed again', { cli: 'claude' }); await sleep(500); await plan('closed again');
+  // A card launched now shows them before its CLI has sent anything.
+  const later = (await post('/api/terminals', { command: 'claude', sessionTitle: 'Later', forceNew: true, workingDir: `${dir}/later` })).body.terminalId, launched = (await cards()).find((c) => c.terminalId === later);
+  starts.push(later); ws.send(JSON.stringify({ type: 'terminal_subscribe', terminalId: later })); told.push(`launched ${launched?.status} with limits ${!!launched?.planUsage}`); await soon('later linked', async () => (await cards()).find((c) => c.terminalId === later)?.status === 'idle');
+  const tokens = (used, more) => ({ type: 'event_msg', payload: { type: 'token_count', rate_limits: { limit_id: 'codex', primary: { used_percent: used, window_minutes: 300, resets_at: reset }, plan_type: 'pro', ...more } } });
+  await sleep(1100); cxAdd(tokens(7)); await sync('codex', { cli: 'codex' }); await sleep(500); await plan('codex limits');
+  cxAdd(tokens(8), { type: 'response_item', payload: { pad: 'x'.repeat(300_000) } }); await codex('UserPromptSubmit', { prompt: 'on', turn_id: 'c2' }); await sleep(1500); await plan('prompt reads');
+  cxAdd(tokens(99, { limit_id: 'codex_other' }), tokens(9, { rate_limit_reached_type: 'primary' })); await codex('Stop', { turn_id: 'c2' }); await sleep(3500); await plan('stop reads');
+  await codex('SessionEnd', { reason: 'other' }); cxAdd(tokens(10)); await sync('ended', { cli: 'codex' }); await sleep(500); await plan('ended');
+  await fetch(`${BASE}/api/sessions/${cx}`, { method: 'DELETE' });
+  console.log(label(`runtime:\n  ${told.join('\n  ')}`));
+  for (const c of await cards()) early.add(c.sessionId);
+}
 // The attach card reports nothing: its 30 s connecting timeout must have run on both sides, not be racing the end.
 const waitsOn = () => sessions().then((l) => Object.values(l).filter((s) => s.status === 'connecting').map((s) => s.title));
 await until('every card out of connecting', async () => !(await waitsOn()).length, 40000).catch(async (e) => console.log(String(e), await waitsOn()));
@@ -568,7 +686,8 @@ for (const id of [...updates.keys()]) if (id.startsWith('external-')) updates.de
 const argsOf = (id) => (out.get(id) ?? '').match(/PARITY-STUB-ARGS ([^\r\n]*)/)?.[1] ?? null;
 console.log(label(`launch args:\n${starts.map((id) => `  ${argsOf(id)}`).join('\n')}`));
 const keep = ['sessionId', 'terminalId', 'status', 'title', 'projectName', 'promptCount', 'currentPrompt', 'source', 'isExternal', 'pendingProceedAt'];
-const view = process.env.FULL === '1' ? Object.values(list) : Object.values(list).map((s) => Object.fromEntries(keep.filter((k) => k in s).map((k) => [k, s[k]])));
+// `effortLevel` is compared by value: Node sets it to undefined at times, which keeps its place unseen.
+const view = process.env.FULL === '1' ? Object.values(list).map(({ effortLevel, ...c }) => ({ ...c, effortLevel })) : Object.values(list).map((s) => Object.fromEntries(keep.filter((k) => k in s).map((k) => [k, s[k]])));
 await sleep(400);
 console.log(label(JSON.stringify(view, null, 1) + '\nupdates ' + JSON.stringify([...updates].map(([id, u]) => ({ id, ...u })), null, 1)));
 ws.close();
