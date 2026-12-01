@@ -2,7 +2,7 @@
 //! local requests; any other card, terminal or body is still Node's (which answers 404 for one it
 //! does not have). A kill signals only processes of the card's own PTY: unlike Node it never looks
 //! for a process by folder and never signals a pid a hook merely reported.
-use axum::body::{Body, to_bytes};
+use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::response::{IntoResponse, Response};
 use base64::Engine;
@@ -27,13 +27,17 @@ pub fn path_id(req: &Request) -> Option<String> {
         .ok()?;
     Some(id.into_owned())
 }
+/// `express.json({ limit: '50mb' })`.
+const EXPRESS_JSON: usize = 50 * 1024 * 1024;
+
 /// The body as `express.json()` takes it: `None` for a body that was not sent as JSON (a web form can
 /// send `text/plain`), so no route acts on one.
 pub fn json_text<'a>(headers: &axum::http::HeaderMap, bytes: &'a [u8]) -> Option<&'a str> {
-    let kind = headers
-        .get(axum::http::header::CONTENT_TYPE)?
-        .to_str()
-        .ok()?;
+    use axum::http::header::CONTENT_TYPE;
+    if bytes.len() > EXPRESS_JSON {
+        return None;
+    }
+    let kind = headers.get(CONTENT_TYPE)?.to_str().ok()?;
     let kind = kind.split(';').next()?.trim();
     kind.eq_ignore_ascii_case("application/json")
         .then(|| std::str::from_utf8(bytes).ok())?
@@ -76,7 +80,7 @@ pub async fn kill(State(node): State<Original>, req: Request) -> Response {
     let found = path_id(&req).filter(|_| mine(&req) && !central);
     let found = found.and_then(|asked| Some((resolve(&asked)?, asked)));
     let (parts, body) = req.into_parts();
-    let Ok(bytes) = to_bytes(body, MAX_BODY).await else {
+    let Ok(bytes) = crate::gate::read(body, MAX_BODY).await else {
         return axum::http::StatusCode::PAYLOAD_TOO_LARGE.into_response();
     };
     let parsed = json_text(&parts.headers, &bytes);
@@ -241,7 +245,7 @@ pub async fn input(State(node): State<Original>, req: Request) -> Response {
     let id = path_id(&req).filter(|id| mine(&req) && terminals::exists(id));
     let prefill = req.uri().path().ends_with("/prefill-output");
     let (parts, body) = req.into_parts();
-    let Ok(bytes) = to_bytes(body, MAX_BODY).await else {
+    let Ok(bytes) = crate::gate::read(body, MAX_BODY).await else {
         return axum::http::StatusCode::PAYLOAD_TOO_LARGE.into_response();
     };
     let Some(id) = id else {

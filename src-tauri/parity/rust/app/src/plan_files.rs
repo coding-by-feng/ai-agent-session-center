@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use axum::body::{Body, to_bytes};
+use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::response::Response;
 use liteplus_jsjson::{Json, parse, units};
@@ -257,7 +257,7 @@ pub async fn sync(State(node): State<Original>, req: Request) -> Response {
         return original::proxy(State(node), req).await;
     }
     let (parts, body) = req.into_parts();
-    let Ok(bytes) = to_bytes(body, MAX_BODY).await else {
+    let Ok(bytes) = crate::gate::read(body, MAX_BODY).await else {
         return error(413, "{\"success\":false,\"error\":\"payload too large\"}");
     };
     let body = json_text(&parts.headers, &bytes).and_then(|t| parse(&units(t)));

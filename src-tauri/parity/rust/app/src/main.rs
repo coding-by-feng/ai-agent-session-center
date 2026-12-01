@@ -1,12 +1,17 @@
 mod agenda;
 mod broadcast;
 mod closing;
+mod conversation;
 mod copies;
 mod daily;
 mod dialogs;
 mod discovery;
 mod edits;
+mod file_cache;
+mod files;
+mod gate;
 mod history;
+mod lists;
 mod local;
 mod native;
 mod notes;
@@ -23,6 +28,7 @@ mod setters;
 mod snippets;
 mod terminals;
 mod units;
+mod uploads;
 mod ws;
 
 use std::net::SocketAddr;
@@ -34,6 +40,7 @@ use original::shutdown_signal;
 async fn main() {
     original::report_fallbacks();
     let original = original::Original::start().await;
+    local::ask_about_sign_in(&original).await;
     queue::start(original.clone());
     queues::start(original.clone());
     native::start_auto_idle();
@@ -44,6 +51,8 @@ async fn main() {
     discovery::start();
     runtime_watch::start();
     plan_files::start();
+    uploads::start();
+    conversation::start();
     let app = native::router()
         .merge(units::router())
         .layer(axum::middleware::from_fn_with_state(
@@ -51,6 +60,11 @@ async fn main() {
             ws::relay_layer,
         ))
         .with_state(original.clone());
+    // Around the whole app: a route's own answer gets axum's `Allow` after the route's layers.
+    let app = axum::Router::new()
+        .fallback_service(app)
+        .layer(axum::middleware::from_fn(gate::gate))
+        .layer(axum::middleware::from_fn(native::finish));
     let port = std::env::var("PORT")
         .ok()
         .and_then(|p| p.parse().ok())

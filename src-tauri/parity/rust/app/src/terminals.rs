@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
-use axum::body::{Body, to_bytes};
+use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::response::{IntoResponse, Response};
 use base64::Engine;
@@ -242,8 +242,13 @@ fn str_field(o: &Object, key: &str) -> Option<String> {
     }
 }
 
-fn home() -> String {
+pub fn home() -> String {
     std::env::var("HOME").unwrap_or_else(|_| "/".into())
+}
+
+/// `getTerminalGeometry`: columns and rows.
+pub fn geometry(id: &str) -> Option<(u16, u16)> {
+    term(id).map(|t| t.pty.geometry())
 }
 
 /// `findActiveSessionByConfig`: a live card for the same folder, host and command (and title,
@@ -875,7 +880,7 @@ pub async fn create(State(node): State<Original>, req: Request) -> Response {
         return original::proxy(State(node), req).await;
     }
     let (parts, body) = req.into_parts();
-    let Ok(bytes) = to_bytes(body, MAX_BODY).await else {
+    let Ok(bytes) = crate::gate::read(body, MAX_BODY).await else {
         return (
             axum::http::StatusCode::PAYLOAD_TOO_LARGE,
             "payload too large",

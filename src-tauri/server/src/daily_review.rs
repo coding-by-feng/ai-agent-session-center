@@ -24,9 +24,30 @@ const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
+/// Node's default locale: the environment's, or `en-US` when it names none it knows.
+pub fn locale() -> icu_locale::Locale {
+    let names =
+        ["LC_ALL", "LC_MESSAGES", "LANG"].map(|name| std::env::var(name).unwrap_or_default());
+    let name = names
+        .iter()
+        .find(|n| !n.is_empty())
+        .cloned()
+        .unwrap_or_default();
+    let name = name
+        .split(['.', '@'])
+        .next()
+        .unwrap_or("")
+        .replace('_', "-");
+    let known = name.parse::<icu_locale::Locale>().ok();
+    let other = |l: &icu_locale::Locale| l.id.language.is_unknown();
+    known
+        .filter(|l| !other(l))
+        .unwrap_or(icu_locale::locale!("en-US"))
+}
+
 static COLLATOR: LazyLock<Option<CollatorBorrowed<'static>>> = LazyLock::new(|| {
-    let en: icu_locale::Locale = "en".parse().ok()?;
-    Collator::try_new((&en).into(), CollatorOptions::default()).ok()
+    let locale = locale();
+    Collator::try_new((&locale).into(), CollatorOptions::default()).ok()
 });
 
 /// `a.localeCompare(b)`.

@@ -12,8 +12,10 @@ rusqlite = { version = "0.37", features = ["bundled"] }
 jiff = "1.0.3"
 icu_collator = "2.4.0"
 icu_locale = "2.4.0"
+icu_normalizer = "2.4.0"
 sha2 = "0.11.2"
 regex = "1"
+memchr = "2"
 portable-pty = "0.9.0"
 nix = { version = "0.32.0", features = ["signal", "process", "hostname", "net", "user"] }
 liteplus-plan-codec = { path = "../plan-codec" }

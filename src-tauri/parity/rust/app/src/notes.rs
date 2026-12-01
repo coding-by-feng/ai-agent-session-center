@@ -17,7 +17,11 @@ pub fn decode(segment: &str) -> Option<String> {
     let (mut out, mut i) = (Vec::with_capacity(bytes.len()), 0);
     while i < bytes.len() {
         if bytes[i] == b'%' {
-            let hex = std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok()?;
+            let hex = bytes.get(i + 1..i + 3)?;
+            if !hex.iter().all(u8::is_ascii_hexdigit) {
+                return None; // `from_str_radix` takes a sign
+            }
+            let hex = std::str::from_utf8(hex).ok()?;
             out.push(u8::from_str_radix(hex, 16).ok()?);
             i += 3;
         } else {
@@ -29,8 +33,9 @@ pub fn decode(segment: &str) -> Option<String> {
 }
 
 /// The `:id` segment at `index` of the path (`/api/db/sessions/<id>/notes` → 4).
-fn param(req: &Request, index: usize) -> Option<String> {
-    req.uri().path().split('/').nth(index).and_then(decode)
+pub fn param(req: &Request, index: usize) -> Option<String> {
+    let part = req.uri().path().split('/').nth(index);
+    part.filter(|part| !part.is_empty()).and_then(decode)
 }
 
 async fn run(
@@ -49,11 +54,12 @@ async fn run(
         (Parsed::Body(None), req)
     };
     let answered = match parsed {
-        Parsed::Body(b) => DB
-            .as_ref()
-            .and_then(|d| d.lock().ok())
-            .map(|db| answer(f(&db, &id, b.as_ref()))),
+        Parsed::Body(b) => tokio::task::block_in_place(|| {
+            let db = DB.as_ref()?.lock().ok()?;
+            Some(answer(f(&db, &id, b.as_ref())))
+        }),
         Parsed::Pass => None,
+        Parsed::TooLarge => Some(crate::closing::error(413, "")),
     };
     match answered {
         Some(res) => res,

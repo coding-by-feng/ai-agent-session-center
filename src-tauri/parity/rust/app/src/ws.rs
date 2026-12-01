@@ -1,6 +1,5 @@
 //! WebSocket relay to the original: a browser's socket is accepted here and paired with one to
-//! Node on the same path and query, with the headers Node's connection gate reads (Host, Origin,
-//! Cookie, Authorization, User-Agent, subprotocols). Frames and close codes pass both ways, so
+//! Node on the same path and query, with its headers (Node's connection gate reads them). Frames and close codes pass both ways, so
 //! Node's own gate (4001 / 4003) and every message are unchanged. In switched mode the frames for
 //! Rust-owned terminals are served by `terminals.rs`; session broadcasts are still Node's.
 use axum::extract::ws::{CloseFrame, Message as Browser, WebSocket, WebSocketUpgrade};
@@ -13,19 +12,29 @@ use tokio_tungstenite::tungstenite::Message as Upstream;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame as UpCloseFrame;
 
+use std::time::{Duration, Instant};
+
 use crate::original::Original;
 
-/// Headers Node's `wss.on('connection')` and `isLocalRequest` read.
-const FORWARDED: [&str; 6] = [
-    "host",
-    "origin",
-    "cookie",
-    "authorization",
-    "user-agent",
-    "sec-websocket-protocol",
+/// The handshake's own headers; every other one is passed on, for Node's connection gate reads many.
+const HANDSHAKE: [&str; 6] = [
+    "connection",
+    "upgrade",
+    "content-length",
+    "sec-websocket-key",
+    "sec-websocket-version",
+    "sec-websocket-extensions",
 ];
 /// Above Node's `maxPayload` (512 KB): Node enforces its own limit and closes with 1009.
-const MAX_FRAME: usize = 64 * 1024 * 1024;
+const MAX_FRAME: usize = 4 * 1024 * 1024;
+/// The most the original sends in one frame.
+const MAX_ANSWER: usize = 64 * 1024 * 1024;
+/// Node's `maxPayload`: a larger frame is Node's to refuse.
+const MAX_PAYLOAD: usize = 512 * 1024;
+/// `MAX_MSG_PER_SECOND`.
+const MAX_PER_SECOND: u32 = 100;
+/// How long an ended socket has to close.
+const CLOSING: Duration = Duration::from_secs(5);
 
 fn is_upgrade(headers: &HeaderMap) -> bool {
     headers
@@ -44,7 +53,9 @@ pub async fn relay_layer(State(node): State<Original>, req: Request, next: Next)
         .path_and_query()
         .map_or("/", |p| p.as_str())
         .to_string();
-    let local = crate::local::is_plain_local(&req);
+    let local = ["/", "/ws"].contains(&req.uri().path())
+        && crate::local::is_plain_local(&req)
+        && crate::local::is_own_origin(req.headers());
     let headers = req.headers().clone();
     let (mut parts, _) = req.into_parts();
     let upgrade = match WebSocketUpgrade::from_request_parts(&mut parts, &node).await {
@@ -109,14 +120,15 @@ async fn pump(browser: WebSocket, node: Original, target: String, headers: Heade
     let Ok(mut request) = node.ws_url(&target).into_client_request() else {
         return;
     };
-    for name in FORWARDED {
-        if let Some(v) = headers.get(name) {
-            request.headers_mut().insert(name, v.clone());
+    request.headers_mut().remove(header::HOST);
+    for (name, value) in &headers {
+        if !HANDSHAKE.contains(&name.as_str()) {
+            request.headers_mut().append(name, value.clone());
         }
     }
     let config = tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default()
-        .max_message_size(Some(MAX_FRAME))
-        .max_frame_size(Some(MAX_FRAME));
+        .max_message_size(Some(MAX_ANSWER))
+        .max_frame_size(Some(MAX_ANSWER));
     let (mut b_tx, mut b_rx) = browser.split();
     let upstream =
         match tokio_tungstenite::connect_async_with_config(request, Some(config), false).await {
@@ -137,11 +149,22 @@ async fn pump(browser: WebSocket, node: Original, target: String, headers: Heade
     if local && *crate::terminals::SWITCHED {
         crate::broadcast::register(own_tx.clone());
     }
+    let (let_in, mut is_in) = tokio::sync::watch::channel(!local);
     let up = async {
+        // Node's gate answers first: a socket it lets in gets the snapshot, and only then is read.
+        if is_in.wait_for(|is_in| *is_in).await.is_err() {
+            return None;
+        }
+        let mut rate = Rate::new();
         while let Some(Ok(m)) = b_rx.next().await {
-            // Only a plainly local socket reaches a Rust terminal: Node's gate has not answered for any other.
-            if local
+            // Only a plainly local socket reaches a Rust terminal, while no sign-in is needed.
+            let ours = local && crate::local::is_open();
+            if ours && rate.is_over() {
+                return Some(RATE_LIMIT);
+            }
+            if ours
                 && let Browser::Text(t) = &m
+                && t.len() <= MAX_PAYLOAD
                 && crate::terminals::browser_frame(t.as_str(), &own_tx)
             {
                 continue;
@@ -151,9 +174,10 @@ async fn pump(browser: WebSocket, node: Original, target: String, headers: Heade
                 break;
             }
         }
-        let _ = u_tx.close().await;
+        None
     };
     let down = async {
+        let mut first = true;
         loop {
             let m = tokio::select! {
                 m = u_rx.next() => match m {
@@ -164,14 +188,55 @@ async fn pump(browser: WebSocket, node: Original, target: String, headers: Heade
                     },
                     _ => break,
                 },
-                Some(text) = own_rx.recv() => Browser::Text(text.into()),
+                // What happened since it connected comes after the snapshot.
+                Some(text) = own_rx.recv(), if !first || !local => Browser::Text(text.into()),
             };
             let closing = matches!(m, Browser::Close(_));
+            if first && matches!(m, Browser::Text(_)) {
+                first = false;
+                let _ = let_in.send(true);
+            }
             if b_tx.send(m).await.is_err() || closing {
                 break;
             }
         }
-        let _ = b_tx.close().await;
+        None
     };
-    tokio::join!(up, down);
+    // Whichever side ends, nothing more is read from the other.
+    let why = tokio::select! {
+        why = up => why,
+        why = down => why,
+    };
+    drop(own_rx);
+    let why = why.map(|(code, reason)| CloseFrame {
+        code,
+        reason: reason.into(),
+    });
+    if why.is_some() {
+        let _ = b_tx.send(Browser::Close(why)).await;
+    }
+    let _ = tokio::time::timeout(CLOSING, async {
+        let _ = tokio::join!(b_tx.close(), u_tx.close());
+        while let Some(Ok(_)) = b_rx.next().await {}
+    })
+    .await;
+}
+
+const RATE_LIMIT: (u16, &str) = (4004, "Rate limit exceeded");
+
+/// How many frames came in the second that began then.
+struct Rate(Instant, u32);
+
+impl Rate {
+    fn new() -> Self {
+        Rate(Instant::now(), 0)
+    }
+
+    fn is_over(&mut self) -> bool {
+        if self.0.elapsed() > Duration::from_secs(1) {
+            *self = Rate::new();
+        }
+        self.1 += 1;
+        self.1 > MAX_PER_SECOND
+    }
 }

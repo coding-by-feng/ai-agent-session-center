@@ -7,7 +7,7 @@ use liteplus_jsjson::{Json, stringify};
 use liteplus_server::db::SessionSearch;
 
 use crate::local::is_plain_local;
-use crate::native::{DB, json};
+use crate::native::{DB, READ, json};
 use crate::original::{self, Original};
 
 /// Express's query parser (`querystring`): the first value of a key, `str()` in the router.
@@ -20,7 +20,7 @@ fn first(req: &Request, key: &str) -> Option<String> {
 
 /// `parseInt(text, 10)`: optional spaces and sign, then the leading digits; NaN without any.
 fn parse_int(text: &str) -> f64 {
-    let t = text.trim_start();
+    let t = text.trim_start_matches(liteplus_server::notes::is_js_space);
     let (sign, rest) = match t.as_bytes().first() {
         Some(b'-') => (-1.0, &t[1..]),
         Some(b'+') => (1.0, &t[1..]),
@@ -31,7 +31,7 @@ fn parse_int(text: &str) -> f64 {
 }
 
 /// `page ? parseInt(String(page), 10) || fallback : fallback`, clamped.
-fn int(v: Option<String>, fallback: f64, max: f64) -> f64 {
+pub fn int(v: Option<String>, fallback: f64, max: f64) -> f64 {
     let n = v
         .filter(|v| !v.is_empty())
         .map_or(fallback, |v| parse_int(&v));
@@ -39,19 +39,7 @@ fn int(v: Option<String>, fallback: f64, max: f64) -> f64 {
     n.clamp(1.0, max)
 }
 
-/// JS `Number(text)` for a non-empty query value (decimal only: no recorded hex or binary case).
-fn number(text: &str) -> f64 {
-    let t = text.trim();
-    match t {
-        "" => 0.0,
-        "Infinity" | "+Infinity" => f64::INFINITY,
-        "-Infinity" => f64::NEG_INFINITY,
-        _ if t.chars().all(|c| c.is_ascii_digit() || "+-.eE".contains(c)) => {
-            t.parse().unwrap_or(f64::NAN)
-        }
-        _ => f64::NAN,
-    }
-}
+pub use liteplus_server::notes::js_number as number;
 
 fn rows(result: Result<Vec<Json>, liteplus_server::db::Error>) -> Response {
     match result {
@@ -66,8 +54,10 @@ fn with_db(local: bool, f: impl FnOnce(&liteplus_server::db::Db) -> Response) ->
     if !local {
         return None;
     }
-    let db = DB.as_ref()?.lock().ok()?;
-    Some(f(&db))
+    tokio::task::block_in_place(|| {
+        let db = READ.as_ref()?.lock().ok()?;
+        Some(f(&db))
+    })
 }
 
 pub async fn sessions_history(State(node): State<Original>, req: Request) -> Response {

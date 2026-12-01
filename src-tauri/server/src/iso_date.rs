@@ -2,7 +2,7 @@
 //! `24:00`, 6-digit years). Other formats are not ported (rule of 2026-11-30); text without a zone
 //! is read as UTC, where JS reads local time, so compare under `TZ=UTC`.
 
-fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+pub fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = y.div_euclid(400);
     let yoe = y - era * 400;

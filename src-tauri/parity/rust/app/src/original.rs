@@ -21,6 +21,8 @@ const RUN: &[&str] = &[
     "/Users/kasonzhan/Documents/claude/agent-manager/.claude/worktrees/lite-plus/node_modules/tsx/dist/loader.mjs",
     "/Users/kasonzhan/Documents/claude/agent-manager/.claude/worktrees/lite-plus/src-tauri/parity/server-scratch.mjs",
 ];
+/// A password change is a few hundred bytes; Node takes 10 MB of JSON.
+const MAX_SIGN_IN_BODY: usize = 64 * 1024;
 const FALLBACK_LOG: &str = "RUST_ANYTHING_FALLBACK_LOG";
 const READY: Option<&str> = Some("GET /api/auth/status");
 
@@ -81,7 +83,6 @@ impl Original {
         let client = reqwest::Client::builder()
             .no_proxy()
             .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(60))
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .expect("an HTTP client");
@@ -144,6 +145,7 @@ impl Original {
         let res = self
             .client
             .get(format!("{}{target}", self.base))
+            .timeout(Duration::from_secs(10))
             .send()
             .await
             .ok()?;
@@ -161,6 +163,25 @@ impl Original {
     }
 }
 
+/// Marks an answer of the original's, whose headers are passed on as they are.
+#[derive(Clone)]
+pub struct Proxied {
+    /// It says which methods the path has.
+    pub allows: bool,
+}
+
+/// Sends a request that may change the sign-in, and asks about it after, also when its sender has left.
+async fn changing(
+    original: Original,
+    request: reqwest::RequestBuilder,
+) -> reqwest::Result<reqwest::Response> {
+    crate::local::change_begins();
+    let asked = request.send().await;
+    crate::local::change_ends();
+    crate::local::ask_about_sign_in(&original).await;
+    asked
+}
+
 /// Sends the request to the original and passes its answer through. Each call is one fallback.
 pub async fn proxy(State(original): State<Original>, req: Request) -> Response {
     let (parts, body) = req.into_parts();
@@ -170,27 +191,29 @@ pub async fn proxy(State(original): State<Original>, req: Request) -> Response {
         .map_or("/", |p| p.as_str())
         .to_string();
     if let Some(mut file) = log() {
-        let _ = writeln!(file, "{} {target}", parts.method);
+        let _ = writeln!(file, "{} {}", parts.method, parts.uri.path());
     }
-    let Ok(body) = axum::body::to_bytes(body, 64 * 1024 * 1024).await else {
-        return (
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "front door: request body too large or unreadable",
-        )
-            .into_response();
-    };
+    // Express matches a path in any case. A page of another site changes nothing.
+    let path = parts.uri.path().to_ascii_lowercase();
+    let reads = matches!(parts.method.as_str(), "GET" | "HEAD" | "OPTIONS");
+    let sign_in = path.starts_with("/api/auth/password")
+        && !reads
+        && !crate::local::is_cross_site(&parts.headers);
     let mut request = original
         .client
-        .request(parts.method, format!("{}{target}", original.base))
-        .body(body);
-    let conn_headers: Vec<String> = parts
-        .headers
-        .get_all(header::CONNECTION)
-        .iter()
-        .filter_map(|v| v.to_str().ok())
-        .flat_map(|s| s.split(','))
-        .map(|h| h.trim().to_ascii_lowercase())
-        .collect();
+        .request(parts.method.clone(), format!("{}{target}", original.base));
+    // A request with no body stays one: Express tells the two apart.
+    let sent = |name| parts.headers.contains_key(name);
+    if sent(header::CONTENT_LENGTH) || sent(header::TRANSFER_ENCODING) {
+        // The gate is closed only for as long as the original takes, not for as long as a sender does.
+        request = match sign_in {
+            false => request.body(reqwest::Body::wrap_stream(body.into_data_stream())),
+            true => match crate::gate::read(body, MAX_SIGN_IN_BODY).await {
+                Ok(body) => request.body(body),
+                Err(()) => return StatusCode::PAYLOAD_TOO_LARGE.into_response(),
+            },
+        };
+    }
     for (name, value) in &parts.headers {
         let lower = name.as_str().to_ascii_lowercase();
         // `host` is passed through: Node's isLocalRequest reads it (a rewritten Host made every
@@ -206,34 +229,38 @@ pub async fn proxy(State(original): State<Original>, req: Request) -> Response {
                 | "trailer"
                 | "transfer-encoding"
                 | "upgrade"
-                | "content-length"
-        ) || conn_headers.iter().any(|h| h == &lower);
+        );
         if !hop {
             request = request.header(name, value);
         }
     }
-    match request.send().await {
+    let asked = match sign_in {
+        false => request.send().await,
+        true => match tokio::spawn(changing(original.clone(), request)).await {
+            Ok(asked) => asked,
+            Err(_) => return StatusCode::BAD_GATEWAY.into_response(),
+        },
+    };
+    match asked {
         Ok(answer) => {
+            let allows = answer.headers().contains_key(header::ALLOW);
             let mut response = Response::builder().status(answer.status());
             for (name, value) in answer.headers() {
                 if name != header::TRANSFER_ENCODING && name != header::CONNECTION {
                     response = response.header(name, value);
                 }
             }
-            let Ok(body) = answer.bytes().await else {
-                return (
-                    StatusCode::BAD_GATEWAY,
-                    "front door: failed reading response from original",
-                )
-                    .into_response();
-            };
             response
-                .body(Body::from(body))
+                .extension(Proxied { allows })
+                .body(Body::from_stream(answer.bytes_stream()))
                 .unwrap_or_else(|_| StatusCode::BAD_GATEWAY.into_response())
         }
         Err(e) => (
             StatusCode::BAD_GATEWAY,
-            format!("front door: the original did not answer: {e}"),
+            format!(
+                "front door: the original did not answer: {}",
+                e.without_url()
+            ),
         )
             .into_response(),
     }

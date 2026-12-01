@@ -6,7 +6,7 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
-use axum::body::{Body, to_bytes};
+use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::response::Response;
 use liteplus_jsjson::{Json, Object, Units, parse, stringify, units};
@@ -86,7 +86,7 @@ pub async fn write(State(node): State<Original>, req: Request) -> Response {
         return res;
     }
     let (head, body) = res.into_parts();
-    let Ok(bytes) = to_bytes(body, 64 * 1024 * 1024).await else {
+    let Ok(bytes) = crate::gate::read(body, 64 * 1024 * 1024).await else {
         return Response::from_parts(head, Body::empty());
     };
     let wanted = std::str::from_utf8(&bytes)

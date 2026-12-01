@@ -4,7 +4,7 @@
 //! (`POST /api/rooms/ops`) go to the workspace writer over the WebSocket, still the original's.
 use std::sync::{LazyLock, Mutex};
 
-use axum::body::{Body, to_bytes};
+use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -58,7 +58,7 @@ pub async fn get_rooms(State(node): State<Original>, req: Request) -> Response {
 
 pub async fn put_rooms(State(node): State<Original>, req: Request) -> Response {
     let (parts, body) = req.into_parts();
-    let Ok(bytes) = to_bytes(body, 51 * 1024 * 1024).await else {
+    let Ok(bytes) = crate::gate::read(body, 51 * 1024 * 1024).await else {
         return (StatusCode::PAYLOAD_TOO_LARGE, "payload too large").into_response();
     };
     let res = original::proxy(

@@ -2,7 +2,7 @@
 //! `PUT /api/pinned-order`): the original still validates, answers and broadcasts the change (it owns
 //! the WebSocket); a change it accepted is applied to the Rust store too, so `/api/sessions` stays
 //! the same. Any other action under `/api/sessions/:id/` is only proxied.
-use axum::body::{Body, to_bytes};
+use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -41,7 +41,7 @@ pub async fn session_edit(State(node): State<Original>, req: Request) -> Respons
     let is_delete = req.method() == axum::http::Method::DELETE;
     let path = req.uri().path().to_string();
     let (parts, body) = req.into_parts();
-    let Ok(bytes) = to_bytes(body, MAX_BODY).await else {
+    let Ok(bytes) = crate::gate::read(body, MAX_BODY).await else {
         return (StatusCode::PAYLOAD_TOO_LARGE, "payload too large").into_response();
     };
     // The original's own checks come first in what it refuses; the Rust cards it does not have are set here.

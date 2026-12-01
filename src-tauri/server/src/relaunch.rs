@@ -98,14 +98,19 @@ pub fn transcript_file(id: &str, project: &str, home: &Path) -> Option<std::path
     if project.is_empty() || !safe_id(id) {
         return None;
     }
+    let dirs = project_dirs(project, home);
+    let mut files = dirs.iter().map(|d| d.join(format!("{id}.jsonl")));
+    files.find(|f| f.exists())
+}
+
+/// `projectDirCandidates`.
+pub fn project_dirs(project: &str, home: &Path) -> Vec<std::path::PathBuf> {
     let rest = project.strip_prefix('/').unwrap_or(project);
     let plain = rest.replace('/', "-");
     let dots = rest.replace(['/', '.'], "-");
     let root = home.join(".claude/projects");
-    [format!("-{plain}"), plain, format!("-{dots}")]
-        .iter()
-        .map(|d| root.join(d).join(format!("{id}.jsonl")))
-        .find(|f| f.exists())
+    let names = [format!("-{plain}"), plain, format!("-{dots}")];
+    names.iter().map(|d| root.join(d)).collect()
 }
 
 /// `resolveResumableClaudeSessionId`: the id `--resume` finds on this disk.

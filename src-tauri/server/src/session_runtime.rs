@@ -370,7 +370,7 @@ pub fn from_transcript(lines: &[Units]) -> Object {
 // ---- The context window ------------------------------------------------------
 
 /// `Math.round`.
-fn round(n: f64) -> f64 {
+pub fn round(n: f64) -> f64 {
     let low = n.floor();
     if n - low >= 0.5 {
         low + 1.0

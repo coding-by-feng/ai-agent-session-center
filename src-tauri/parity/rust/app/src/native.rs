@@ -4,7 +4,7 @@
 use std::sync::{LazyLock, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use axum::body::{Body, to_bytes};
+use axum::body::Body;
 use axum::extract::{Request, State};
 use liteplus_jsjson::{Json, parse, stringify, units};
 use liteplus_server::db::Db;
@@ -13,7 +13,6 @@ use liteplus_server::session_store::Store;
 
 use axum::Router;
 use axum::http::{HeaderName, HeaderValue, header};
-use axum::middleware::map_response;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 
@@ -37,13 +36,56 @@ const SECURITY_HEADERS: [(&str, &str); 6] = [
     ),
 ];
 
-async fn security_headers(mut res: Response) -> Response {
-    let headers = res.headers_mut();
-    for (name, value) in SECURITY_HEADERS {
-        headers.insert(
-            HeaderName::from_static(name),
-            HeaderValue::from_static(value),
-        );
+/// `req.fresh` and npm `send`: what the asker holds already is not sent again.
+fn not_modified(res: Response, asked: &liteplus_server::send::Asked) -> Response {
+    let read = |name| {
+        res.headers()
+            .get(name)
+            .and_then(|v: &HeaderValue| v.to_str().ok())
+    };
+    let tag = read(header::ETAG);
+    let fresh = tag.is_some() && asked.fresh(tag, read(header::LAST_MODIFIED));
+    if !fresh || !res.status().is_success() {
+        return res;
+    }
+    let (mut parts, _) = res.into_parts();
+    parts.status = axum::http::StatusCode::NOT_MODIFIED;
+    let of_the_body = [
+        header::CONTENT_TYPE,
+        header::CONTENT_LENGTH,
+        header::CONTENT_RANGE,
+    ];
+    for name in of_the_body {
+        parts.headers.remove(name);
+    }
+    Response::from_parts(parts, Body::empty())
+}
+
+/// The security headers, on every answer of ours that does not carry them yet. An answer of the
+/// original's stays as it is: axum adds an `Allow` to any answer of a method a route lacks.
+pub async fn finish(req: Request, next: axum::middleware::Next) -> Response {
+    let reads = matches!(req.method().as_str(), "GET" | "HEAD");
+    let asked = reads.then(|| crate::uploads::asked(req.headers()));
+    let mut res = next.run(req).await;
+    if res.status() == axum::http::StatusCode::SWITCHING_PROTOCOLS {
+        return res;
+    }
+    match res.extensions().get::<original::Proxied>() {
+        Some(original::Proxied { allows: true }) => {}
+        Some(_) => {
+            res.headers_mut().remove(header::ALLOW);
+        }
+        None => {
+            let headers = res.headers_mut();
+            for (name, value) in SECURITY_HEADERS {
+                let name = HeaderName::from_static(name);
+                let value = HeaderValue::from_static(value);
+                headers.entry(name).or_insert(value);
+            }
+            if let Some(asked) = asked {
+                return not_modified(res, &asked);
+            }
+        }
     }
     res
 }
@@ -84,7 +126,10 @@ fn base64(bytes: &[u8]) -> String {
 }
 
 /// `GET /api/health-check` (`server/apiRouter.ts`): `{ status: 'ok', uptime: process.uptime() }`.
-async fn health_check() -> Response {
+async fn health_check(State(node): State<Original>, req: Request) -> Response {
+    if !crate::local::is_plain_local(&req) {
+        return original::proxy(State(node), req).await;
+    }
     let uptime = STARTED.elapsed().as_secs_f64();
     json(format!("{{\"status\":\"ok\",\"uptime\":{uptime}}}"))
 }
@@ -154,7 +199,7 @@ fn share_flag(j: &Json) -> Option<bool> {
 /// `PUT /api/sharing-default`: the original checks, saves and answers; an accepted change is kept here too.
 async fn sharing_default(State(node): State<Original>, req: Request) -> Response {
     let (parts, body) = req.into_parts();
-    let Ok(bytes) = to_bytes(body, MAX_HOOK_BYTES).await else {
+    let Ok(bytes) = crate::gate::read(body, MAX_HOOK_BYTES).await else {
         return axum::http::StatusCode::PAYLOAD_TOO_LARGE.into_response();
     };
     let sent = Request::from_parts(parts, Body::from(bytes.clone()));
@@ -245,6 +290,13 @@ pub static DB: LazyLock<Option<Mutex<Db>>> = LazyLock::new(|| {
     Db::open(std::path::Path::new(&path)).ok().map(Mutex::new)
 });
 
+/// The history for long reads, over a connection of its own: a search never holds up a hook's write.
+pub static READ: LazyLock<Option<Mutex<Db>>> = LazyLock::new(|| {
+    DB.as_ref()?;
+    let path = std::env::var_os("LITEPLUS_DB")?;
+    Db::open(std::path::Path::new(&path)).ok().map(Mutex::new)
+});
+
 /// `resolveSessionId(id) ?? id`, with the store already locked.
 fn resolved(store: &Store, id: &[u16]) -> Vec<u16> {
     let aliases = ALIASES.lock().map(|a| a.clone()).unwrap_or_default();
@@ -331,6 +383,9 @@ pub static ALIASES: LazyLock<Mutex<std::collections::HashMap<String, String>>> =
 /// Caps a hook body read into memory.
 const MAX_HOOK_BYTES: usize = 16 * 1024 * 1024;
 
+/// `hookRateLimitMiddleware`.
+const HOOKS_A_SECOND: u32 = 100;
+
 pub fn now_ms() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -341,9 +396,13 @@ pub fn now_ms() -> f64 {
 /// broadcasts); an event it accepted is applied to the Rust store too.
 async fn hooks(State(node): State<Original>, req: Request) -> Response {
     // A web page must not reach the store: in switched mode Node's own gates are not in the way.
-    let mine = crate::closing::mine(&req);
+    let mine = crate::local::is_from_here(&req);
+    if mine && *crate::terminals::SWITCHED && crate::lists::HOOKS.too_many(HOOKS_A_SECOND) {
+        let why = "{\"success\":false,\"error\":\"Hook rate limit exceeded (100/sec)\"}";
+        return crate::closing::error(429, why);
+    }
     let (parts, body) = req.into_parts();
-    let Ok(bytes) = to_bytes(body, MAX_HOOK_BYTES).await else {
+    let Ok(bytes) = crate::gate::read(body, MAX_HOOK_BYTES).await else {
         return (
             axum::http::StatusCode::PAYLOAD_TOO_LARGE,
             "payload too large",
@@ -405,7 +464,8 @@ async fn sessions(State(node): State<Original>, req: Request) -> Response {
 
 /// `GET /api/mq-stats`: the Rust reader's counters when it runs, else the original's.
 async fn mq_stats(State(node): State<Original>, req: Request) -> Response {
-    match crate::queue::stats() {
+    let mine = crate::local::is_plain_local(&req);
+    match crate::queue::stats().filter(|_| mine) {
         Some(stats) => json(String::from_utf16_lossy(&stringify(&stats))),
         None => original::proxy(State(node), req).await,
     }
@@ -413,7 +473,7 @@ async fn mq_stats(State(node): State<Original>, req: Request) -> Response {
 
 pub fn router() -> Router<Original> {
     LazyLock::force(&STARTED);
-    let headed = Router::new()
+    Router::new()
         .route("/api/health-check", get(health_check))
         .route("/api/sessions", get(sessions))
         .route("/api/mq-stats", get(mq_stats))
@@ -423,6 +483,71 @@ pub fn router() -> Router<Original> {
         )
         .route("/api/db/sessions", get(crate::history::db_sessions))
         .route("/api/db/projects", get(crate::history::db_projects))
+        .route("/api/db/prompts", get(crate::lists::prompts))
+        .route("/api/db/search", get(crate::lists::everywhere))
+        .route(
+            "/api/db/sessions/{id}",
+            get(crate::lists::session)
+                .delete(crate::uploads::forget)
+                .fallback(original::proxy),
+        )
+        .route(
+            "/api/db/sessions/{id}/note-media",
+            axum::routing::post(crate::uploads::add_media),
+        )
+        .route("/api/note-media/{id}", get(crate::uploads::media))
+        .route("/api/note-media/{id}/meta", get(crate::uploads::media_meta))
+        .route(
+            "/api/queue-images",
+            axum::routing::post(crate::uploads::queue_images),
+        )
+        .route(
+            "/api/queue-media",
+            axum::routing::post(crate::uploads::queue_media),
+        )
+        .route(
+            "/api/terminal-files",
+            axum::routing::post(crate::uploads::terminal_files),
+        )
+        .route("/api/ssh-keys", get(crate::uploads::ssh_keys))
+        .route(
+            "/api/sessions/resume-command",
+            get(crate::uploads::resume_command),
+        )
+        .route(
+            "/api/sessions/{id}/source",
+            get(crate::conversation::source).fallback(original::proxy),
+        )
+        .route(
+            "/api/sessions/{id}/transcript",
+            get(crate::conversation::transcript).fallback(original::proxy),
+        )
+        .route(
+            "/api/sessions/{id}/chat",
+            get(crate::conversation::chat).fallback(original::proxy),
+        )
+        .route(
+            "/api/sessions/{id}/changes",
+            get(crate::conversation::changes).fallback(original::proxy),
+        )
+        .route(
+            "/api/sessions/{id}/changes/{index}",
+            get(crate::conversation::changed_file).fallback(original::proxy),
+        )
+        .route(
+            "/api/sessions/{id}/context-breakdown",
+            get(crate::conversation::context).fallback(original::proxy),
+        )
+        .route(
+            "/api/sessions/{id}/context-usage",
+            get(crate::conversation::usage).fallback(original::proxy),
+        )
+        .route(
+            "/api/sessions/{id}/subagents/{agent}/transcript",
+            get(crate::conversation::subagent).fallback(original::proxy),
+        )
+        .route("/api/commands", get(crate::lists::command_list))
+        .route("/api/known-projects", get(crate::lists::known_projects))
         .route(
             "/api/agenda",
             get(crate::agenda::list)
@@ -451,9 +576,6 @@ pub fn router() -> Router<Original> {
             "/api/agenda/{id}/toggle",
             axum::routing::patch(crate::agenda::toggle).fallback(original::proxy),
         )
-        .layer(map_response(security_headers));
-    // A proxied hook answer already carries the original's headers.
-    headed
         .route("/api/hooks", axum::routing::post(hooks))
         .route(
             "/api/sessions/spawn-floating",
@@ -591,6 +713,55 @@ pub fn router() -> Router<Original> {
             "/api/pinned-order",
             axum::routing::put(crate::edits::session_edit).fallback(original::proxy),
         )
+        .route(
+            "/api/files/list",
+            get(crate::files::list).fallback(original::proxy),
+        )
+        .route(
+            "/api/files/read",
+            get(crate::files::read).fallback(original::proxy),
+        )
+        .route(
+            "/api/files/stream",
+            get(crate::files::stream).fallback(original::proxy),
+        )
+        .route(
+            "/api/files/resolve",
+            get(crate::files::resolve).fallback(original::proxy),
+        )
+        .route(
+            "/api/files/search",
+            get(crate::files::search).fallback(original::proxy),
+        )
+        .route(
+            "/api/files/grep",
+            get(crate::files::grep).fallback(original::proxy),
+        )
+        .route(
+            "/api/files/write",
+            axum::routing::post(crate::files::write).fallback(original::proxy),
+        )
+        .route(
+            "/api/files/mkdir",
+            axum::routing::post(crate::files::mkdir).fallback(original::proxy),
+        )
+        .route(
+            "/api/files/search/invalidate",
+            axum::routing::post(crate::files::invalidate).fallback(original::proxy),
+        )
+        .route(
+            "/api/files/reveal",
+            axum::routing::post(crate::files::reveal).fallback(original::proxy),
+        )
+        .route(
+            "/api/files/open-external",
+            axum::routing::post(crate::files::open_external).fallback(original::proxy),
+        )
+        .route(
+            "/api/files/delete",
+            axum::routing::post(crate::files::delete).fallback(original::proxy),
+        )
+        .method_not_allowed_fallback(original::proxy)
 }
 
 #[cfg(test)]

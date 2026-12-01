@@ -331,6 +331,24 @@ impl Db {
             .execute(sql, rusqlite::params_from_iter(args.iter()))
     }
 
+    /// `deleteSessionCascade`.
+    pub fn delete_session(&self, id: &str) -> Result<(), Error> {
+        self.notes_schema()?;
+        let tx = self.conn.unchecked_transaction()?;
+        for table in [
+            "prompts",
+            "responses",
+            "tool_calls",
+            "events",
+            "notes",
+            "session_queues",
+        ] {
+            tx.execute(&format!("DELETE FROM {table} WHERE session_id = ?1"), [id])?;
+        }
+        tx.execute("DELETE FROM sessions WHERE id = ?1", [id])?;
+        tx.commit()
+    }
+
     /// `.run(...)`.
     pub fn run(&self, sql: &str, args: &[Val]) -> Result<(), Error> {
         self.conn

@@ -250,3 +250,40 @@ restore slot, no promotion on subscribe, no release on the first hook and no `st
 
 Known gap until P5: axum matches paths exactly, Express case-insensitively and with a trailing
 slash, so `/api/Agenda/` still reaches Node, which has its own copy of the data.
+
+Files (`project_files.rs`, `file_index.rs` in the server crate; `files.rs`, `file_cache.rs` in the app): every
+`/api/files/*` route, the cached and watched index included. `offline-compare.sh files` runs Node's own path checks,
+search, grep and index against the port; `files-live.sh` sends the same requests to both servers over the same tree and
+compares answers, folders and what was opened (the real `open` never runs).
+
+Lists (`command_index.rs`, `command_usage.rs`, `known_projects.rs`, `prompt_search.rs`; `lists.rs` and `history.rs` in the
+app): the `/` lists, known projects, prompt history and search. `offline-compare.sh commands`, `lists-live.sh`. The
+built-in commands come from Node's own list (`builtin-commands.mjs` writes `server/data/builtin_commands.json`).
+
+Uploads and conditional answers (`uploads.rs`, `send.rs`; `uploads.rs` and `gate.rs` in the app): note media, prompt
+images and videos, terminal files, ranges and ETags, SSH keys, resume command. `offline-compare.sh uploads`,
+`uploads-live.sh`. The same run covers the gate: a request is Rust's only when it comes from this computer, names a
+loopback Host, is same-origin and no password is set. The sign-in state is asked again before the gate opens; a body
+whose gate closes while it is read is refused; a socket's first frame waits for the check, and a socket ends when a
+password is set.
+
+Conversations (`chat.rs`, `chat_page.rs`, `transcript.rs`, `changes.rs`, `diff.rs`, `context.rs`, `usage.rs`,
+`subagent_page.rs`, `secrets.rs`, `jsonl.rs`; `conversation.rs` in the app): chat, transcript, changes, context, usage and
+subagent pages, with `chat_grew`. `offline-compare.sh conversation`, `conversation-live.sh` (`lease` also waits out the
+minute a chat is watched for).
+
+Every random compare uses a generator with a full period. Until Dec 2 2026 eight of them shared
+`(seed * 1103515245 + 12345) % 2 ** 31` in doubles, which loses low bits and falls into a cycle of 10,466 draws: more
+cases were the same cases again.
+
+Accepted differences in these four slices: an upload's name cut inside a surrogate pair; a chunked upload over the limit
+gets 413; only IMF dates count in conditional requests; trailing-slash and relative project paths go to Node; a file that
+cannot be read while it streams is 500; media under a dot-folder is served (Node answers 500); an upload folder must be
+this user's own; a rewritten path (`//`, `/./`) is 404 and a request without Host 400; a gzip or other-charset hook goes to
+Node; a live card that is not Claude's has no resume command (404); JSON nested deeper than 512; timestamps that are not
+ISO in a transcript; a replaced transcript's usage starts over; only regular files are read; a kept tally or index moves to
+the front when it is used; lone surrogates in paths; a chat's growth is noticed by 25 ms looks and told 75 ms later; a
+cost is hidden when the runtime folder's parent is writable by others; a diff's 100 ms limit is wall time; a transcript
+over 512 MB is judged by bytes and a line over 64 MB is skipped; a terminal Node runs has no size in `context-usage`; a
+password-change body over 64 KB is 413; repeated Origin or Sec-Fetch-Site headers go to Node. While a password is set
+everything is Node's (P4).

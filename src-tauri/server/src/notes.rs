@@ -52,7 +52,7 @@ fn bad_body(msg: String) -> Answer {
 }
 
 impl Db {
-    fn notes_schema(&self) -> Result<(), Error> {
+    pub(crate) fn notes_schema(&self) -> Result<(), Error> {
         self.exec(
             "CREATE TABLE IF NOT EXISTS notes (
                id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, text TEXT,
@@ -105,9 +105,13 @@ pub fn add(db: &Db, session: &str, body: Option<&Json>, now: f64) -> Answer {
     (200, Json::Obj(o))
 }
 
+pub fn is_js_space(c: char) -> bool {
+    u16::try_from(u32::from(c)).is_ok_and(is_space)
+}
+
 /// JS `Number(text)` for a route parameter: decimal, `0x`/`0o`/`0b`, surrounding spaces.
 pub fn js_number(text: &str) -> f64 {
-    let t = text.trim_matches(|c: char| c.is_whitespace() || c == '\u{FEFF}');
+    let t = text.trim_matches(is_js_space);
     let radix = |p: &str, r: u32| {
         t.strip_prefix(p)
             .or_else(|| t.strip_prefix(&p.to_uppercase()))
@@ -115,7 +119,10 @@ pub fn js_number(text: &str) -> f64 {
                 if d.is_empty() {
                     f64::NAN
                 } else {
-                    u64::from_str_radix(d, r).map_or(f64::NAN, |n| n as f64)
+                    u128::from_str_radix(d, r)
+                        .ok()
+                        .filter(|_| !d.starts_with('+'))
+                        .map_or(f64::NAN, |n| n as f64)
                 }
             })
     };

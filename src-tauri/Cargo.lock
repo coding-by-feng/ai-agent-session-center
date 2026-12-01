@@ -2147,9 +2147,11 @@ version = "0.1.0"
 dependencies = [
  "icu_collator",
  "icu_locale",
+ "icu_normalizer",
  "jiff 1.0.3",
  "liteplus-jsjson",
  "liteplus-plan-codec",
+ "memchr",
  "nix 0.32.0",
  "portable-pty",
  "regex",

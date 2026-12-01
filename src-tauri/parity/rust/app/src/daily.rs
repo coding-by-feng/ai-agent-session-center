@@ -4,7 +4,7 @@
 //! marks the day as being summarized, and an accepted summary is saved to the Rust history too.
 use std::sync::Mutex;
 
-use axum::body::{Body, to_bytes};
+use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -113,6 +113,16 @@ pub async fn read(State(node): State<Original>, req: Request) -> Response {
     )))))
 }
 
+/// A day's summary is being written, until this goes (also when its asker left).
+struct Running;
+impl Drop for Running {
+    fn drop(&mut self) {
+        if let Ok(mut r) = RUNNING.lock() {
+            *r = None;
+        }
+    }
+}
+
 pub async fn summarize(State(node): State<Original>, req: Request) -> Response {
     let day = req
         .uri()
@@ -122,8 +132,9 @@ pub async fn summarize(State(node): State<Original>, req: Request) -> Response {
         .and_then(|s| percent_encoding::percent_decode_str(s).decode_utf8().ok())
         .map(|s| s.into_owned())
         .unwrap_or_default();
+    let local = crate::local::is_plain_local(&req);
     let (parts, body) = req.into_parts();
-    let Ok(bytes) = to_bytes(body, 51 * 1024 * 1024).await else {
+    let Ok(bytes) = crate::gate::read(body, 51 * 1024 * 1024).await else {
         return (StatusCode::PAYLOAD_TOO_LARGE, "payload too large").into_response();
     };
     // `summarize` starts writing only for a real day with prompts, when none is being written.
@@ -131,7 +142,9 @@ pub async fn summarize(State(node): State<Original>, req: Request) -> Response {
     let typed = review
         .as_ref()
         .is_some_and(|r| matches!(r.get(&units("promptCount")), Some(Json::Num(n)) if *n > 0.0));
+    // Plainly local: Node would answer any other sender whether it may first.
     let mine = typed
+        && local
         && RUNNING.lock().is_ok_and(|mut r| {
             let free = r.is_none();
             if free {
@@ -139,16 +152,15 @@ pub async fn summarize(State(node): State<Original>, req: Request) -> Response {
             }
             free
         });
+    let running = mine.then_some(Running);
     let res = original::proxy(State(node), Request::from_parts(parts, Body::from(bytes))).await;
-    if mine && let Ok(mut r) = RUNNING.lock() {
-        *r = None;
-    }
+    drop(running);
     if !res.status().is_success() {
         return res;
     }
     let Some(review) = review else { return res };
     let (head, body) = res.into_parts();
-    let Ok(bytes) = to_bytes(body, 64 * 1024 * 1024).await else {
+    let Ok(bytes) = crate::gate::read(body, 64 * 1024 * 1024).await else {
         return (StatusCode::BAD_GATEWAY, "unreadable answer").into_response();
     };
     let answer = std::str::from_utf8(&bytes)

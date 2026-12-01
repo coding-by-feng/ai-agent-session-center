@@ -215,6 +215,11 @@ fn is_uuid(id: &str) -> bool {
         })
 }
 
+/// `findCodexRollout`.
+pub fn find_rollout(id: &str) -> Option<String> {
+    find_rollouts(&[id.to_string()]).remove(id)
+}
+
 /// `findCodexRollout` for several sessions in one walk: day folders newest first, at most 366 of them; never a
 /// symlink.
 fn find_rollouts(ids: &[String]) -> HashMap<String, String> {
@@ -483,7 +488,7 @@ pub fn set(key: &str) -> Option<PathBuf> {
     value.map(PathBuf::from)
 }
 
-fn runtime_dir() -> Option<PathBuf> {
+pub fn runtime_dir() -> Option<PathBuf> {
     set("AASC_RUNTIME_DIR").or_else(|| Some(set("LITEPLUS_QUEUE_DIR")?.join("runtime")))
 }
 

@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock, Mutex};
 
-use axum::body::{Body, to_bytes};
+use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::response::{IntoResponse, Response};
 use liteplus_jsjson::{Json, Object, parse, units};
@@ -297,7 +297,7 @@ pub async fn reconnect(State(node): State<Original>, req: Request) -> Response {
 pub async fn restart(State(node): State<Original>, req: Request) -> Response {
     let asked = path_id(&req).filter(|id| mine(&req) && plain_id(id));
     let (parts, body) = req.into_parts();
-    let Ok(bytes) = to_bytes(body, MAX_BODY).await else {
+    let Ok(bytes) = crate::gate::read(body, MAX_BODY).await else {
         return axum::http::StatusCode::PAYLOAD_TOO_LARGE.into_response();
     };
     let sent = crate::closing::json_text(&parts.headers, &bytes);

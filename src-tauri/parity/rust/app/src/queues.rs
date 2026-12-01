@@ -150,7 +150,7 @@ pub async fn write(State(node): State<Original>, req: Request) -> Response {
         return res;
     };
     let (head, body) = res.into_parts();
-    let Ok(bytes) = axum::body::to_bytes(body, 64 * 1024 * 1024).await else {
+    let Ok(bytes) = crate::gate::read(body, 64 * 1024 * 1024).await else {
         return Response::from_parts(head, axum::body::Body::empty());
     };
     let version = std::str::from_utf8(&bytes)

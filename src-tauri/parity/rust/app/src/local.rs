@@ -2,8 +2,60 @@
 //! clients: Rust answers only a request that is plainly this machine talking to itself; anything
 //! else goes to the original, whose gates decide. The front door listens on 127.0.0.1 only, so
 //! the peer is always loopback.
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
 use axum::extract::Request;
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, HeaderValue};
+
+use crate::original::Original;
+
+/// The original asks for no sign-in: no password set, and not hosted. Until it says so, and while it does
+/// not, every request is its own to answer (Node's loopback requests need the password too).
+static OPEN: AtomicBool = AtomicBool::new(false);
+/// How many requests that may change the sign-in have begun, and how many of them are not over.
+static CHANGES: Mutex<(u64, u64)> = Mutex::new((0, 0));
+const ASK_AGAIN: Duration = Duration::from_millis(500);
+
+pub fn is_open() -> bool {
+    OPEN.load(Ordering::SeqCst)
+}
+
+/// A request that may change the sign-in begins: until it is over, every request is the original's.
+pub fn change_begins() {
+    if let Ok(mut changes) = CHANGES.lock() {
+        *changes = (changes.0 + 1, changes.1 + 1);
+        OPEN.store(false, Ordering::SeqCst);
+    }
+}
+
+pub fn change_ends() {
+    if let Ok(mut changes) = CHANGES.lock() {
+        changes.1 = changes.1.saturating_sub(1);
+    }
+}
+
+/// Asks the original whether it wants a sign-in: at the start, and after a password was set or changed. An answer
+/// that another change overtook says nothing.
+pub async fn ask_about_sign_in(node: &Original) {
+    loop {
+        let Some(asked_at) = CHANGES.lock().ok().map(|c| *c).filter(|c| c.1 == 0) else {
+            return;
+        };
+        let said = node.get_text("/api/auth/status").await;
+        if let Ok(now) = CHANGES.lock() {
+            if *now != asked_at {
+                return;
+            }
+            if let Some(said) = said {
+                let open = said.contains("\"passwordRequired\":false");
+                return OPEN.store(open, Ordering::SeqCst);
+            }
+        }
+        tokio::time::sleep(ASK_AGAIN).await;
+    }
+}
 
 const FORWARDING_HEADERS: [&str; 14] = [
     "forwarded",
@@ -48,18 +100,68 @@ fn header<'a>(h: &'a HeaderMap, name: &str) -> Option<&'a str> {
     h.get(name).map(|v| v.to_str().unwrap_or("\u{FFFD}"))
 }
 
+/// Sent by a page of another site.
+pub fn is_cross_site(h: &HeaderMap) -> bool {
+    header(h, "sec-fetch-site").is_some_and(|s| s.eq_ignore_ascii_case("cross-site"))
+}
+
+/// Node's rule for a socket: it has no Origin, or the one of the host it asked.
+pub fn is_own_origin(h: &HeaderMap) -> bool {
+    let Some(origin) = header(h, "origin") else {
+        return true;
+    };
+    let host = reqwest::Url::parse(origin).ok().and_then(|o| {
+        let port = o.port().map_or_else(String::new, |p| format!(":{p}"));
+        Some(format!("{}{port}", o.host_str()?))
+    });
+    host.is_some() && host.as_deref() == header(h, "host")
+}
+
 pub fn is_plain_local(req: &Request) -> bool {
+    is_open() && is_from_here(req)
+}
+
+/// Its body is as it was sent, in UTF-8: one that is packed or in another charset is Node's to read.
+fn is_plain_text(h: &HeaderMap) -> bool {
+    let plain = |v: &str| v.trim().eq_ignore_ascii_case("identity");
+    let packed = |v: &HeaderValue| !v.to_str().is_ok_and(plain);
+    if h.get_all("content-encoding").iter().any(packed) {
+        return false;
+    }
+    let kind = header(h, "content-type").unwrap_or("").to_ascii_lowercase();
+    let charset = kind.split_once("charset").map(|(_, c)| c.trim_start());
+    charset.is_none_or(|c| {
+        let c = c
+            .trim_start_matches('=')
+            .trim_start()
+            .trim_start_matches('"');
+        let c = c.split(['"', ';', ' ']).next();
+        c == Some("utf-8")
+    })
+}
+
+/// The same for a route that never asks for a sign-in (the hooks').
+pub fn is_from_here(req: &Request) -> bool {
     let h = req.headers();
+    if !is_plain_text(h) {
+        return false;
+    }
     if FORWARDING_HEADERS.iter().any(|n| h.contains_key(*n)) {
         return false;
     }
     // A hosted session never gains host rights; without knowing the hosted config, any credential
     // sends the request to the original.
-    let cookie = header(h, "cookie").unwrap_or("");
-    if cookie.contains("auth_token=")
+    let token = |v: &[u8]| v.windows(11).any(|w| w == b"auth_token=");
+    let query = req.uri().query().unwrap_or("");
+    if h.get_all("cookie").iter().any(|v| token(v.as_bytes()))
         || h.contains_key("authorization")
-        || req.uri().query().unwrap_or("").contains("token=")
+        || query.contains("token=")
     {
+        return false;
+    }
+    // Node joins the values of a header sent twice; nobody plain sends one.
+    let once = |name| h.get_all(name).iter().count() <= 1;
+    if !once("origin") || !once("sec-fetch-site") {
         return false;
     }
     if !header(h, "host").is_some_and(loopback_host) {
@@ -68,7 +170,7 @@ pub fn is_plain_local(req: &Request) -> bool {
     if header(h, "origin").is_some_and(|o| !loopback_origin(o)) {
         return false;
     }
-    !header(h, "sec-fetch-site").is_some_and(|s| s.eq_ignore_ascii_case("cross-site"))
+    !is_cross_site(h)
 }
 
 #[cfg(test)]
@@ -85,29 +187,42 @@ mod tests {
 
     #[test]
     fn only_plain_local() {
-        assert!(is_plain_local(&req(&[("host", "127.0.0.1:3333")])));
-        assert!(is_plain_local(&req(&[
+        assert!(is_from_here(&req(&[("host", "127.0.0.1:3333")])));
+        assert!(is_from_here(&req(&[
             ("host", "LOCALHOST"),
             ("origin", "http://localhost:5173")
         ])));
-        assert!(!is_plain_local(&req(&[("host", "evil.test:3333")])));
-        assert!(!is_plain_local(&req(&[
+        assert!(!is_from_here(&req(&[("host", "evil.test:3333")])));
+        assert!(!is_from_here(&req(&[
             ("host", "127.0.0.1"),
             ("x-forwarded-for", "1.2.3.4")
         ])));
-        assert!(!is_plain_local(&req(&[
+        assert!(!is_from_here(&req(&[
             ("host", "127.0.0.1"),
             ("origin", "https://evil.test")
         ])));
-        assert!(!is_plain_local(&req(&[
+        assert!(!is_from_here(&req(&[
             ("host", "127.0.0.1"),
             ("sec-fetch-site", "cross-site")
         ])));
-        assert!(!is_plain_local(&req(&[
+        assert!(!is_from_here(&req(&[
             ("host", "127.0.0.1"),
             ("cookie", "a=1; auth_token=x")
         ])));
-        assert!(!is_plain_local(&req(&[])));
-        assert!(!is_plain_local(&req(&[("host", "127.0.0.1:")])));
+        let second = [
+            ("host", "127.0.0.1"),
+            ("cookie", "a=1"),
+            ("cookie", "auth_token=x"),
+        ];
+        assert!(!is_from_here(&req(&second)));
+        let origins = [
+            ("host", "127.0.0.1"),
+            ("origin", "http://localhost"),
+            ("origin", "https://evil.test"),
+        ];
+        assert!(!is_from_here(&req(&origins)));
+        assert!(!is_plain_local(&req(&[("host", "127.0.0.1")])));
+        assert!(!is_from_here(&req(&[])));
+        assert!(!is_from_here(&req(&[("host", "127.0.0.1:")])));
     }
 }

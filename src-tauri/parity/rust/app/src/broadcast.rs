@@ -80,6 +80,12 @@ pub fn removed(id: &[u16]) {
     ));
 }
 
+/// `{type:'chat_grew', sessionId}`.
+pub fn chat_grew(id: &[u16]) {
+    let id = String::from_utf16_lossy(&stringify(&Json::Str(id.to_vec())));
+    send_all(&format!("{{\"type\":\"chat_grew\",\"sessionId\":{id}}}"));
+}
+
 /// After 250 ms, merged with any other update for the session meanwhile.
 pub fn schedule(id: Units, replaces: Option<Units>, team: Option<Json>) {
     let Ok(mut pending) = PENDING.lock() else {

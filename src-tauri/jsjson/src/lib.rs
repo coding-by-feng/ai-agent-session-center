@@ -26,11 +26,42 @@ pub enum Json {
 }
 
 /// An object's own properties, in JS order: array-index keys ascending, then insertion order.
+/// Boxed, so a number or a boolean isn't as big as an object.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Object {
+pub struct Object(Box<Properties>);
+
+#[derive(Clone, Debug, Default)]
+struct Properties {
     indexed: std::collections::BTreeMap<u32, Json>,
     named: Vec<(Units, Json)>,
+    /// Where each name is, once there are more than `FEW`.
     places: std::collections::HashMap<Units, usize>,
+}
+
+const FEW: usize = 8;
+
+impl PartialEq for Properties {
+    fn eq(&self, other: &Self) -> bool {
+        self.indexed == other.indexed && self.named == other.named
+    }
+}
+
+impl Properties {
+    fn place(&self, key: &[u16]) -> Option<usize> {
+        match self.named.len() <= FEW {
+            true => self.named.iter().position(|(k, _)| k == key),
+            false => self.places.get(key).copied(),
+        }
+    }
+
+    /// Notes where each name is, when there are many.
+    fn note(&mut self) {
+        self.places.clear();
+        if self.named.len() > FEW {
+            let names = self.named.iter().enumerate();
+            self.places = names.map(|(i, (k, _))| (k.clone(), i)).collect();
+        }
+    }
 }
 
 pub fn units(s: &str) -> Units {
@@ -50,46 +81,50 @@ fn array_index(key: &[u16]) -> Option<u32> {
 impl Object {
     pub fn get(&self, key: &[u16]) -> Option<&Json> {
         match array_index(key) {
-            Some(i) => self.indexed.get(&i),
-            None => self.places.get(key).map(|p| &self.named[*p].1),
+            Some(i) => self.0.indexed.get(&i),
+            None => self.0.place(key).map(|p| &self.0.named[p].1),
         }
     }
 
     pub fn get_mut(&mut self, key: &[u16]) -> Option<&mut Json> {
         match array_index(key) {
-            Some(i) => self.indexed.get_mut(&i),
-            None => self.places.get(key).map(|p| &mut self.named[*p].1),
+            Some(i) => self.0.indexed.get_mut(&i),
+            None => self.0.place(key).map(|p| &mut self.0.named[p].1),
         }
     }
 
     /// Sets a property; a repeated key keeps its first place, as in JS.
     pub fn set(&mut self, key: Units, value: Json) {
         if let Some(i) = array_index(&key) {
-            self.indexed.insert(i, value);
-        } else if let Some(p) = self.places.get(&key) {
-            self.named[*p].1 = value;
+            self.0.indexed.insert(i, value);
+        } else if let Some(p) = self.0.place(&key) {
+            self.0.named[p].1 = value;
         } else {
-            self.places.insert(key.clone(), self.named.len());
-            self.named.push((key, value));
+            self.0.named.push((key, value));
+            let n = self.0.named.len();
+            if n == FEW + 1 {
+                self.0.note();
+            } else if n > FEW {
+                let key = self.0.named[n - 1].0.clone();
+                self.0.places.insert(key, n - 1);
+            }
         }
     }
 
     /// `delete obj[key]`.
     pub fn remove(&mut self, key: &[u16]) -> Option<Json> {
         if let Some(i) = array_index(key) {
-            return self.indexed.remove(&i);
+            return self.0.indexed.remove(&i);
         }
-        let p = self.places.remove(key)?;
-        let (_, value) = self.named.remove(p);
-        for place in self.places.values_mut().filter(|q| **q > p) {
-            *place -= 1;
-        }
+        let p = self.0.place(key)?;
+        let (_, value) = self.0.named.remove(p);
+        self.0.note();
         Some(value)
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (Units, &Json)> {
-        let indexed = self.indexed.iter().map(|(k, v)| (units(&k.to_string()), v));
-        indexed.chain(self.named.iter().map(|(k, v)| (k.clone(), v)))
+        let indexed = self.0.indexed.iter().map(|(k, v)| (units(&k.to_string()), v));
+        indexed.chain(self.0.named.iter().map(|(k, v)| (k.clone(), v)))
     }
 }
 

@@ -1,6 +1,6 @@
 //! Switched mode's AI popups (`spawn-floating`) on a local `claude` card, and a local card's ops shell, for
 //! plainly local requests. A body or an origin that is not ours is Node's, which refuses it.
-use axum::body::{Body, to_bytes};
+use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::response::{IntoResponse, Response};
 use liteplus_jsjson::{Json, Object, parse, stringify, units};
@@ -39,7 +39,7 @@ fn kilobytes(bytes: usize) -> f64 {
 pub async fn spawn(State(node): State<Original>, req: Request) -> Response {
     let local = mine(&req);
     let (parts, body) = req.into_parts();
-    let Ok(bytes) = to_bytes(body, MAX_BODY).await else {
+    let Ok(bytes) = crate::gate::read(body, MAX_BODY).await else {
         return axum::http::StatusCode::PAYLOAD_TOO_LARGE.into_response();
     };
     let sent = crate::closing::json_text(&parts.headers, &bytes).filter(|_| local);

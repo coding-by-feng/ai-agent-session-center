@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use axum::body::{Body, to_bytes};
+use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::response::{IntoResponse, Response};
 use liteplus_jsjson::{Json, Object, Units, parse, stringify, units};
@@ -207,7 +207,7 @@ fn summary_prompt(body: &Object, central: bool) -> Option<Units> {
 pub async fn summarize(State(node): State<Original>, req: Request) -> Response {
     let asked = path_id(&req).filter(|a| mine(&req) && resolve(a).is_some());
     let (parts, body) = req.into_parts();
-    let Ok(bytes) = to_bytes(body, MAX_BODY).await else {
+    let Ok(bytes) = crate::gate::read(body, MAX_BODY).await else {
         return axum::http::StatusCode::PAYLOAD_TOO_LARGE.into_response();
     };
     let proxied = || Request::from_parts(parts.clone(), Body::from(bytes.clone()));
