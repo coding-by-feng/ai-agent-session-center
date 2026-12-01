@@ -3,6 +3,7 @@
 # SCRATCH_DIR is required (stubs, scratch homes and folders go there). Needs the front door built.
 set -u
 : ${SCRATCH_DIR:?set SCRATCH_DIR}
+export PARITY_PROCS=$SCRATCH_DIR/parity-procs; rm -f $PARITY_PROCS
 here=${0:A:h}; root=${here:h:h}; SP=$SCRATCH_DIR
 rm -rf $SP/fdbin $SP/fdhome $SP/termwork $SP/switched-rust.db*(N) $SP/switched-node.db; mkdir -p $SP/fdhome $SP/termwork
 # The scratch Node installs the status-line tap in its HOME at startup; the front door's HOME gets

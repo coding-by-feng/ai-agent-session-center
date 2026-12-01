@@ -82,6 +82,10 @@ pub async fn kill(State(node): State<Original>, req: Request) -> Response {
     let parsed = json_text(&parts.headers, &bytes);
     let confirmed = matches!(parsed.and_then(|t| parse(&units(t))), Some(Json::Obj(o))
         if o.get(&units("confirm")) == Some(&Json::Bool(true)) && o.get(&units("expectTerminalId")).is_none());
+    let outside = found.as_ref().map(|(id, _)| id.clone());
+    let outside = outside.filter(|id| {
+        id.starts_with("external-") && card(id).is_some_and(|c| text(&c, "terminalId").is_none())
+    });
     let live = found.and_then(|(id, asked)| {
         let mem = card(&id)?;
         let terminal = text(&mem, "terminalId");
@@ -91,7 +95,15 @@ pub async fn kill(State(node): State<Original>, req: Request) -> Response {
         (owned || !cached).then_some((id, asked, mem, terminal))
     });
     let Some((id, asked, mem, terminal)) = live.filter(|_| confirmed) else {
-        return original::proxy(State(node), Request::from_parts(parts, Body::from(bytes))).await;
+        let res = original::proxy(State(node), Request::from_parts(parts, Body::from(bytes))).await;
+        // An outside agent's card: Node found the same process and ended it.
+        if let Some(id) = outside.filter(|_| confirmed && res.status().is_success()) {
+            if let Ok(mut store) = STORE.lock() {
+                store.kill_session(&units(&id), now_ms());
+            }
+            crate::broadcast::now(&units(&id));
+        }
+        return res;
     };
     if let Some(busy) = crate::restart::refuse_while_restarting(&id) {
         return busy;

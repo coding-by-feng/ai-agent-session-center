@@ -77,7 +77,7 @@ pub async fn session_edit(State(node): State<Original>, req: Request) -> Respons
             if action == "clear-all" {
                 store.clear();
             } else {
-                store.remove(&units(&id));
+                store.delete_session(&units(&id), crate::native::now_ms());
             }
         }
         return res;

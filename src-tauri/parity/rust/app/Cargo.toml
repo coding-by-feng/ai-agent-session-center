@@ -20,7 +20,7 @@ uuid = { version = "1", features = ["v4"] }
 liteplus-jsjson = { path = "../../../jsjson" }
 liteplus-server = { path = "../../../server" }
 reqwest = { version = "0.12", default-features = false }
-tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio = { version = "1", features = ["process", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 percent-encoding = "2.3.2"
 
 [workspace]

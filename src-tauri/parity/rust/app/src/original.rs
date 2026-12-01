@@ -75,6 +75,8 @@ impl Original {
             .stdin(Stdio::null())
             .spawn()
             .expect("starting the original");
+        let pid = child.id();
+        crate::discovery::NODE_PID.store(pid, std::sync::atomic::Ordering::Relaxed);
         let deadline = Instant::now().checked_add(Duration::from_secs(90));
         let client = reqwest::Client::builder()
             .no_proxy()

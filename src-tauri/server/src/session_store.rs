@@ -694,6 +694,8 @@ impl Store {
     pub fn clear(&mut self) -> usize {
         let n = self.sessions.len();
         for id in self.ids() {
+            let pid = self.sessions.get(&id).map_or(0.0, |o| num(o, "cachedPid"));
+            self.matching.pid_to_session.remove(&(pid as i64));
             self.remove(&id);
         }
         self.order.clear();

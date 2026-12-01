@@ -179,8 +179,12 @@ as JSON starts, types and ends nothing (`closing::json_text`), as with Node.
 
 The server's own timers (`Store::tick`, `fire_approval_timers`, `screen.rs`, `process_monitor.rs`, compared by
 `timers-compare.sh`) are announced in switched mode. The `hasChildProcesses` check is copied with its effect: Node's answers
-true with and without children, so a Bash or Task call with a known pid is never guessed as an approval. Not ported:
-`startExternalDiscovery`. A dialog answered in its terminal ends the wait at 400, 1200 or 2500 ms after the last key, once the
+true with and without children, so a Bash or Task call with a known pid is never guessed as an approval. A
+`claude` started outside AASC becomes a card every 20 s (`discovery.rs` here and in the crate, compared offline by the
+`args` and `found` cases and live by a process list the stubs serve from `$PARITY_PROCS`). Node's own scan takes the agents
+in Rust's terminals for external ones: its `external-` frames are dropped on plainly local sockets, but a new socket's first
+snapshot is still Node's, so they can show there until the switch-over. An external card's kill is
+still Node's (the Rust card follows it), and a process under Node itself is never taken for an external one. A dialog answered in its terminal ends the wait at 400, 1200 or 2500 ms after the last key, once the
 spinner is back (`dialog_close.rs`, `dialogs.rs`; compared offline by `timers-compare.sh` and live by the scenario's D* cards).
 When the 15 s dead-process check lands inside a kill's wait, the killed card gains a `SessionEnd`, in Node as here: the final
 dump then differs in that one card, so rerun. In the live scenario

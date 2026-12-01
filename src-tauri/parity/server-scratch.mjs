@@ -10,12 +10,24 @@ for (const dir of ['home', 'data', 'queue', 'bin']) mkdirSync(join(scratch, dir)
 // into a card): ps, pgrep and lsof print nothing here, except the fake agents among a process's own children
 // (a close must find the agent in its terminal).
 const PGREP = `#!/bin/sh
+[ "$1" = -f ] && [ -s "$PARITY_PROCS" ] && { cut -d'|' -f1 "$PARITY_PROCS"; exit 0; }
 [ "$1" = "-P" ] || exit 1
 for p in $(/usr/bin/pgrep -P "$2"); do case "$(/bin/ps -o command= -p "$p")" in */bin/claude*|*/fdbin/claude*) echo "$p"; ok=1;; esac; done
 [ -n "$ok" ]
 `;
+// A scenario can list processes for the scan in $PARITY_PROCS, one `pid|ppid|tty|cwd|args` a line.
+const row = (pid, n) => `grep "^${pid}|" "$PARITY_PROCS" 2>/dev/null | cut -d'|' -f${n}`;
+const PS = `#!/bin/sh
+case "$1 $2 $3" in "-o args= -p") n=5;; "-o tty= -p") n=3;; "-o ppid= -p") n=2;; esac
+[ -n "$n" ] && [ -s "$PARITY_PROCS" ] && grep -q "^$4|" "$PARITY_PROCS" && { ${row('$4', '$n')}; exit 0; }
+echo "  PID  PPID TTY      ARGS"
+`;
+const LSOF = `#!/bin/sh
+[ "$1 $2 $3 $4 $5" = "-a -d cwd -Fn -p" ] && [ -s "$PARITY_PROCS" ] && grep -q "^$6|" "$PARITY_PROCS" && { echo "p$6"; printf n; ${row('$6', 4)}; exit 0; }
+exit 1
+`;
 for (const tool of ['ps', 'pgrep', 'lsof']) {
-  writeFileSync(join(scratch, 'bin', tool), { ps: '#!/bin/sh\necho "  PID  PPID TTY      ARGS"\n', pgrep: PGREP }[tool] ?? '#!/bin/sh\nexit 1\n');
+  writeFileSync(join(scratch, 'bin', tool), { ps: PS, pgrep: PGREP, lsof: LSOF }[tool] ?? '#!/bin/sh\nexit 1\n');
   chmodSync(join(scratch, 'bin', tool), 0o755);
 }
 // Nor this Mac's tmux server (a pane there would get its environment, and the real claude): the fake
@@ -65,7 +77,7 @@ while IFS= read -r line; do
     /perm) hook PermissionRequest ',"tool_name":"Read","tool_input":{"file_path":"/f"}'; continue;;
     /permspin) hook PermissionRequest ',"tool_name":"Read","tool_input":{"file_path":"/f"}'; sleep 0.3; echo "* Working (5s - 12 tokens - esc to interrupt)"; continue;;
     /late) sleep 3; echo "* Working (5s - 12 tokens - esc to interrupt)"; continue;;
-    /flash) sleep 0.8; echo "* Working (5s - 12 tokens - esc to interrupt)"; sleep 0.55; echo "Do you want to proceed?"; continue;;
+    /flash) while [ ! -e "$PWD/.flash1" ]; do sleep 0.02; done; echo "* Working (5s - 12 tokens - esc to interrupt)"; while [ ! -e "$PWD/.flash2" ]; do sleep 0.02; done; echo "Do you want to proceed?"; continue;;
     /mid) sleep 2; echo "* Working (5s - 12 tokens - esc to interrupt)"; continue;;
     /long) echo "* Working (5s - 12 tokens - esc to interrupt)"; printf 'x%.0s' $(seq 1 2500); echo; continue;;
     /quiet) hook UserPromptSubmit ',"prompt":"quiet"'; continue;;

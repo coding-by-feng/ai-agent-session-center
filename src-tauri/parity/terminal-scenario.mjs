@@ -4,6 +4,7 @@
 // and times labelled by first appearance. Run it on plain Node for the ground truth and on the
 // front door to compare. Refuses to go on when the fake's marker never shows (a real CLI ran).
 import WebSocket from 'ws';
+import { execFileSync, spawn as spawnChild } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 const { BASE, WORK_DIR } = process.env;
@@ -442,7 +443,7 @@ if (process.env.RELAUNCH !== '0' && process.env.BATCH !== '0') {
   const key = (t, data) => ws.send(JSON.stringify({ type: 'terminal_input', terminalId: asked[t].terminalId, data }));
   const now1 = async (what, names) => { for (const t of names) { const c = await card(t); told.push(`${what} ${t}: ${c.status} ${c.animationState} ${c.approvalSource ?? null} ${c.pendingTool} ${JSON.stringify(c.waitingDetail ?? null)} ${c.pendingRequest?.kind ?? null} announced ${updates.get(asked[t].sessionId)?.last?.status}`); } };
   // A newer key drops the older one's checks: the older's, at 1.2 s, would see a spinner a second dialog then covers.
-  key('Dflash', '/flash\r'); await sleep(1100); key('Dflash', 'k'); await sleep(3000); await now1('flash', ['Dflash']);
+  { const at = (n) => `${asked.Dflash.projectPath}/.flash${n}`; for (const n of [1, 2]) rmSync(at(n), { force: true }); key('Dflash', '/flash\r'); await sleep(700); writeFileSync(at(1), ''); await sleep(400); key('Dflash', 'k'); await sleep(230); writeFileSync(at(2), ''); await sleep(2900); for (const n of [1, 2]) rmSync(at(n), { force: true }); } await now1('flash', ['Dflash']);
   key('Dspin', '/spin\r'); await sleep(300); key('Dnoop', '/noop\r'); await sleep(300); key('Dlong', '/long\r'); await sleep(300); key('Dreply', '\x1b[1;1R'); await sleep(300); key('Dslow', '/late\r'); await sleep(300); key('Dlate', '/late\r');
   // Only the last check, at 2.5 s, sees this one's spinner.
   key('Dmid', '/mid\r');
@@ -456,9 +457,45 @@ if (process.env.RELAUNCH !== '0' && process.env.BATCH !== '0') {
   type(timed.Task.terminalId, '/spin'); await sleep(12000); { const c = await card('Task'); told.push(`spinner undoes it: ${c.status} ${c.approvalSource ?? null} ${c.pendingTool} ${c.pendingRequest ?? null} ${told2('Task')}`); }
   await sleep(21000); for (const t of ['Tbusy', 'Tquiet', 'Tdie']) { const c = await card(t); told.push(`timer ${t} ${c.status} pid ${c.cachedPid === null ? 'none' : 'kept'} terminal ${c.terminalId === timed[t].terminalId} last ${c.lastTerminalId === timed[t].terminalId} historical ${c.isHistorical ?? null} last event ${JSON.stringify(c.events.at(-1)?.detail ?? null)} ${told2(t)} of its terminal ${updates.get(timed[t].sessionId)?.last?.terminalId === timed[t].terminalId}`); }
   await until('Tbusy over', async () => (await card('Tbusy')).status === 'waiting', 60000).catch((e) => told.push(String(e)));
+  // The scan for agents nobody tracks: one becomes a card and ends with its process, the infrastructure and headless
+  // ones and one mid-launch in a connecting card's folder do not; an agent in a dashboard terminal first looks external
+  // (its parent unknown), then is bound to its own card and the stray card goes.
+  if (process.env.PARITY_PROCS) {
+    const dir = (n) => { mkdirSync(`${WORK_DIR}/${n}`, { recursive: true }); return `${WORK_DIR}/${n}`; };
+    const mark = `parityown`;
+    const own = await start({ workingDir: dir('m8'), command: '', startupCommand: `claude --parity-nostart ${mark}`, sessionTitle: 'Xown', forceNew: true });
+    await sleep(1500);
+    const ps = (what, p) => execFileSync('/bin/ps', ['-o', `${what}=`, '-p', String(p)]).toString().trim();
+    const inside = execFileSync('/usr/bin/pgrep', ['-f', `/claude .*${mark}`]).toString().trim().split('\n').map(Number)[0];
+    const kids = ['one', 'slash', 'mid', 'infra', 'headless', 'notty', 'nocwd'].map(() => spawnChild('/bin/sleep', ['600'], { stdio: 'ignore' }));
+    process.on('exit', () => { kids.forEach((k) => k.kill()); rmSync(process.env.PARITY_PROCS, { force: true }); });
+    const name = new Map([[inside, 'OWN'], ...kids.map((k, i) => [k.pid, `P${i}`])]);
+    const masked = (t) => [...name].reduce((s, [p, n]) => s.replaceAll(String(p), n), t);
+    const lines = (parent) => [[inside, parent, 'ttys001', `${WORK_DIR}/mown`, 'claude --parity-nostart'], [kids[0].pid, 1, 'ttys002', `${WORK_DIR}/mx`, '/opt/bin/claude --model opus -n My agent --resume x'], [kids[1].pid, 1, 'ttys003', `${WORK_DIR}/my/`, 'claude'], [kids[2].pid, 1, 'ttys004', `${WORK_DIR}/mlate`, 'claude'], [kids[3].pid, 1, 'ttys005', WORK_DIR, 'claude daemon run'], [kids[4].pid, 1, 'ttys006', WORK_DIR, 'claude --print'], [kids[5].pid, 1, '??', WORK_DIR, 'claude'], [kids[6].pid, 1, 'ttys007', '', 'claude']];
+    const list = (parent) => writeFileSync(process.env.PARITY_PROCS, lines(parent).map((l) => l.join('|')).join('\n') + '\n');
+    const found = async () => Object.values(await sessions()).filter((s) => s.sessionId.startsWith('external-'));
+    const show = async (what) => { for (const c of (await found()).sort((a, b) => a.projectPath.localeCompare(b.projectPath))) told.push(masked(`${what} ${JSON.stringify(c)}`)); told.push(`${what} own ${(await card(own)).cachedPid === inside ? 'bound' : 'unbound'}`); };
+    heard.length = 0; const gone0 = removed.length;
+    const late = await start({ workingDir: dir('mlate'), command: '', startupCommand: 'claude --parity-nostart', sessionTitle: 'Xlate', forceNew: true });
+    list(1);
+    await until('found', async () => (await found()).length >= 3, 45000).catch((e) => told.push(String(e)));
+    await sleep(1500); await show('found');
+    await sleep(21000); told.push(`again heard ${masked(heard.filter((i) => i.startsWith('external-') && i !== `external-${kids[2].pid}`).sort().join(' '))}`);
+    heard.length = 0; list(ps('ppid', inside));
+    await until('bound', async () => (await card(own)).cachedPid === inside, 45000).catch((e) => told.push(String(e)));
+    // The launch in its folder has timed out by now or soon (30 s): only then is the third agent shown.
+    await until('late one found', async () => (await found()).some((c) => c.projectPath.endsWith('/mlate')), 60000).catch((e) => told.push(String(e)));
+    await sleep(1500); await show('bound'); told.push(`removed ${masked(removed.slice(gone0).join(' '))} own heard ${heard.filter((i) => i === own).length > 0}`);
+    kids[0].kill(); await until('its end', async () => (await found()).some((c) => c.status === 'ended'), 40000).catch((e) => told.push(String(e)));
+    await sleep(500); await show('ended');
+    rmSync(process.env.PARITY_PROCS, { force: true }); kids.forEach((k) => k.kill());
+    for (const c of await found()) { told.push(`deleted ${(await fetch(`${BASE}/api/sessions/${c.sessionId}`, { method: 'DELETE' })).status}`); await sleep(300); updates.delete(c.sessionId); }
+    for (const id of [...updates.keys()]) if (id.startsWith('external-')) updates.delete(id);
+    for (const id of [own, late]) { const c = await card(id); told.push(`delete ${(await fetch(`${BASE}/api/sessions/${c.sessionId}`, { method: 'DELETE' })).status}`); await sleep(600); updates.delete(c.sessionId); updates.delete(id); }
+  }
   const gone = await fresh('Opsdel'); const its = (await call(`${gone.sessionId}/reconnect-ops-terminal`)).body.opsTerminalId; await sleep(500);
-  const removed = await fetch(`${BASE}/api/sessions/${gone.sessionId}`, { method: 'DELETE' }); await sleep(600);
-  told.push(`deleted ${removed.status} ops alive ${(await fetch(`${BASE}/api/terminals/${its}/output`)).status}`);
+  const deletion = await fetch(`${BASE}/api/sessions/${gone.sessionId}`, { method: 'DELETE' }); await sleep(600);
+  told.push(`deleted ${deletion.status} ops alive ${(await fetch(`${BASE}/api/terminals/${its}/output`)).status}`);
   console.log(label(`relaunch:\n  ${told.join('\n  ')}`));
   told.length = 0;
 }

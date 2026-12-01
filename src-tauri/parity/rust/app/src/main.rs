@@ -4,6 +4,7 @@ mod closing;
 mod copies;
 mod daily;
 mod dialogs;
+mod discovery;
 mod edits;
 mod history;
 mod local;
@@ -38,6 +39,7 @@ async fn main() {
     restart::start_resume_cleanup();
     native::start_approval_timers();
     native::start_process_monitor();
+    discovery::start();
     let app = native::router()
         .merge(units::router())
         .layer(axum::middleware::from_fn_with_state(

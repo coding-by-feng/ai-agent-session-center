@@ -89,6 +89,22 @@ fn to_browser(m: Upstream) -> Option<Browser> {
     })
 }
 
+/// Switched mode: Node's own scan sees the agents in Rust's terminals as external, and its cards are not ours.
+fn nodes_found_card(m: &Browser) -> bool {
+    let Browser::Text(t) = m else { return false };
+    let key = "\"sessionId\":\"";
+    if !*crate::terminals::SWITCHED || !t.starts_with("{\"type\":\"session_") {
+        return false;
+    }
+    let Some(at) = t.find(&format!("{key}external-")) else {
+        return false;
+    };
+    let id = t[at + key.len()..].split('"').next().unwrap_or_default();
+    // A card only Node's first snapshot showed still needs its end and its removal.
+    let over = t.starts_with("{\"type\":\"session_removed\"") || t.contains("\"status\":\"ended\"");
+    !over || crate::closing::card(id).is_some()
+}
+
 async fn pump(browser: WebSocket, node: Original, target: String, headers: HeaderMap, local: bool) {
     let Ok(mut request) = node.ws_url(&target).into_client_request() else {
         return;
@@ -142,6 +158,7 @@ async fn pump(browser: WebSocket, node: Original, target: String, headers: Heade
             let m = tokio::select! {
                 m = u_rx.next() => match m {
                     Some(Ok(m)) => match to_browser(m) {
+                        Some(m) if local && nodes_found_card(&m) => continue,
                         Some(m) => m,
                         None => continue,
                     },

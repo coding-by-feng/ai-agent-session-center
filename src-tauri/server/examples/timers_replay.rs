@@ -5,6 +5,7 @@ use std::io::{BufRead, Write};
 
 use liteplus_jsjson::{parse, stringify, units, Json, Object, Units};
 use liteplus_server::dialog_close::strip_replies;
+use liteplus_server::discovery;
 use liteplus_server::screen;
 use liteplus_server::session_store::Store;
 
@@ -48,6 +49,18 @@ fn run(input: &Object) -> Json {
             Json::Str(units(&strip_replies(&t))),
         ]);
     }
+    if kind == "args" {
+        let Json::Str(t) = get(input, "text") else {
+            return Json::Null;
+        };
+        let t = String::from_utf16_lossy(t);
+        let flag = |v: Option<String>| v.map_or(Json::Null, |v| Json::Str(units(&v)));
+        return Json::Arr(vec![
+            Json::Bool(discovery::is_interactive_claude(&t)),
+            flag(discovery::name_flag(&t)),
+            flag(discovery::model_flag(&t)),
+        ]);
+    }
     let mut store = Store::default();
     if let Json::Obj(sessions) = get(input, "sessions") {
         store.load(sessions);
@@ -78,6 +91,51 @@ fn run(input: &Object) -> Json {
                 .into_iter()
                 .map(Json::Str)
                 .collect()
+        }
+        "found" => {
+            if let Json::Obj(pids) = get(input, "pids") {
+                for (k, v) in pids.iter() {
+                    if let (Ok(pid), Json::Str(id)) = (String::from_utf16_lossy(&k).parse(), v) {
+                        store.matching.pid_to_session.insert(pid, id.clone());
+                    }
+                }
+            }
+            store.matching.share_new = get(input, "share") == &Json::Bool(true);
+            let word = |k: &str| match get(input, k) {
+                Json::Str(t) => Some(String::from_utf16_lossy(t)),
+                _ => None,
+            };
+            let mut tracked: Vec<i64> = store.tracked_pids().into_iter().collect();
+            tracked.sort();
+            let proc = discovery::Found {
+                pid: number(input, "pid") as i64,
+                tty: word("tty").unwrap_or_default(),
+                cwd: word("cwd").unwrap_or_default(),
+                name: word("name"),
+                model: word("model"),
+            };
+            let owner = word("owner").map(|t| units(&t));
+            let mut told = store.register_found(&proc, owner.as_ref(), now);
+            told.extend(store.reconcile_found());
+            let mut out: Vec<Json> = told
+                .into_iter()
+                .map(|t| match t {
+                    discovery::Told::Updated(id) => Json::Arr(vec![Json::Str(id)]),
+                    discovery::Told::Removed(id) => Json::Str(id),
+                })
+                .collect();
+            let nums =
+                |v: Vec<i64>| Json::Arr(v.into_iter().map(|p| Json::Num(p as f64)).collect());
+            out.push(nums(tracked));
+            let mut pids: Vec<_> = store.matching.pid_to_session.iter().collect();
+            pids.sort();
+            for (pid, id) in pids {
+                out.push(Json::Arr(vec![
+                    Json::Num(*pid as f64),
+                    Json::Str(id.clone()),
+                ]));
+            }
+            out
         }
         "answer" => {
             for id in strings(input, "held") {
