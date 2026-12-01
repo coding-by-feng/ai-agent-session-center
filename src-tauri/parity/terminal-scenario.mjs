@@ -499,6 +499,61 @@ if (process.env.RELAUNCH !== '0' && process.env.BATCH !== '0') {
   console.log(label(`relaunch:\n  ${told.join('\n  ')}`));
   told.length = 0;
 }
+// Sessions on another computer, over the fake ssh (hosts under .invalid, so nothing could be reached anyway).
+if (process.env.SSH_CASES !== '0') {
+  const told = [];
+  const dir = (n) => { mkdirSync(`${WORK_DIR}/${n}`, { recursive: true }); return `${WORK_DIR}/${n}`; };
+  const all = async () => Object.values(await sessions());
+  const on = async (t) => (await all()).find((s) => s.terminalId === t);
+  const call = (path, body, method = 'POST') => fetch(`${BASE}/api/${path}`, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
+  const say = (what, r) => { told.push(`${what}: ${r.status} ${JSON.stringify(r.body)}`); return r; };
+  const ok = (what, test, ms = 12000) => until(what, test, ms).catch((e) => told.push(`${e} ${JSON.stringify((out.get(what.split(' ')[0]) ?? '').slice(-300))}`));
+  // The line as the shell was given it (zsh echoes it, redrawn), by what the stubs print.
+  const ran = (what, t) => { const o = out.get(t) ?? ''; told.push(`${what}: ${o.match(/PARITY-SSH[^\r\n]*/)?.[0]} | ${o.match(/PARITY-TMUX new-session/)?.[0] ?? ''} | ${o.match(/PARITY-STUB-REMOTE[^\r\n]*/)?.[0]} | ${o.match(/PARITY-STUB-ARGS ([^\r\n]*)/)?.[1]}`.replaceAll(process.env.HOME, '~').replace(/[^ [\]]*\/(aasc-parity-[^/]*\/home|fdhome)/g, '<home>')); };
+  const login = (c) => told.push(`  card ${c?.title} ${c?.status} host ${c?.sshHost} ${JSON.stringify(c?.sshConfig)} command ${c?.sshCommand}`);
+  const far = async (body) => { const t = await start({ host: 'box.invalid', username: 'me', forceNew: true, ...body }); await ok(`${t} linked`, async () => (await on(t))?.status !== 'connecting'); await sleep(300); ran(body.sessionTitle ?? 'untitled', t); login(await on(t)); return t; };
+  const follow = async (what, t) => { ws.send(JSON.stringify({ type: 'terminal_subscribe', terminalId: t })); await ok(`${t} ran`, () => (out.get(t) ?? '').includes('PARITY-STUB-ARGS')); await ok(`${t} linked`, async () => { const c = await on(t); return c && c.status !== 'connecting'; }); await sleep(500); ran(what, t); login(await on(t)); };
+  for (const bad of [{ host: 'a;b' }, { host: 5 }, { username: 'a b' }, { username: '' }, { port: 0 }, { port: 2.5 }, { authMethod: 'x' }, { workingDir: '/x;y' }, { password: 'x'.repeat(257) }, { sessionTitle: 5 }, { resumeSessionId: "a'b" }]) say(`bad ${JSON.stringify(bad).slice(0, 40)}`, await call('terminals', { workingDir: WORK_DIR, command: 'claude', host: 'box.invalid', username: 'me', ...bad }));
+  const r1 = await far({ workingDir: dir("it's far"), sessionTitle: 'Far', port: 2222, privateKeyPath: '~/.ssh/k', model: 'sonnet', effortLevel: 'ultracode', remoteControlName: 'far-rc' });
+  const said = async (t, text) => ok(`${t} said ${text}`, async () => (await on(t))?.promptHistory.some((p) => p.text === text) && (await on(t)).status === 'waiting');
+  await said(r1, '/remote-control far-rc'); await sleep(500);
+  type(r1, 'hello far'); await said(r1, 'hello far'); await sleep(500);
+  say('same host', await call('terminals', { workingDir: `${WORK_DIR}/it's far`, command: 'claude', host: 'box.invalid', username: 'me' }));
+  const other = await start({ workingDir: `${WORK_DIR}/it's far`, host: 'other.invalid', username: 'slow' }); await ok(`${other} linked`, async () => (await on(other))?.status !== 'connecting'); await sleep(300); ran('other host', other); login(await on(other));
+  const r2 = await far({ workingDir: dir('pw'), sessionTitle: 'Word', username: 'pw', password: 's3cret', authMethod: 'password' });
+  told.push(`password shown ${(out.get(r2) ?? '').includes('s3cret')} kept ${JSON.stringify(await on(r2)).includes('s3cret')}`);
+  const wrong = await call('terminals', { workingDir: dir('wrong'), command: 'claude', host: 'box.invalid', username: 'pw', password: 'nope', sessionTitle: 'Wrong', forceNew: true });
+  ws.send(JSON.stringify({ type: 'terminal_subscribe', terminalId: wrong.body.terminalId })); await ok('wrong gone', async () => (out.get(wrong.body.terminalId) ?? '').split('Permission denied').length === 4, 20000); await sleep(800);
+  told.push(`wrong password tries ${(out.get(wrong.body.terminalId) ?? '').split('Permission denied').length - 1} card ${JSON.stringify((await all()).find((s) => s.title === 'Wrong')?.terminalId ?? null)}`);
+  await far({ workingDir: dir('tmux far'), sessionTitle: 'Teefar', useTmux: true });
+  const far3 = await far({ workingDir: dir("re'store"), sessionTitle: 'Back', command: '', startupCommand: 'claude --permission-mode plan', hookLevel: undefined });
+  const RID = '0f0f0f0f-1111-4222-8333-444444444444';
+  await far({ workingDir: dir("res'ume"), sessionTitle: 'Again far', resumeSessionId: RID, originalSessionId: RID });
+  // A launch that names no user takes the last one used; this computer's own address is this computer.
+  const l1 = await start({ workingDir: dir('lastuser'), sessionTitle: 'Last', forceNew: true, host: '127.0.0.1', port: 2022, privateKeyPath: '~/k' }); await ok(`${l1} linked`, async () => (await on(l1))?.status !== 'connecting'); await sleep(300); login(await on(l1)); told.push(`local ran ssh ${(out.get(l1) ?? '').includes('PARITY-SSH')}`);
+  const id = async (t) => (await on(t)).sessionId;
+  say('restart password', await call(`sessions/${await id(r2)}/restart-terminal`, { confirm: true }));
+  say('lite far', await call(`sessions/${await id(far3)}/hook-level`, { hookLevel: 'lite' }, 'PUT'));
+  const ops = say('ops far', await call(`sessions/${await id(r1)}/reconnect-ops-terminal`)); ws.send(JSON.stringify({ type: 'terminal_subscribe', terminalId: ops.body.opsTerminalId })); await ok('ops ran', () => (out.get(ops.body.opsTerminalId) ?? '').includes('PARITY-SSH')); ran('ops', ops.body.opsTerminalId);
+  // Its agent has moved: a restart on another computer still starts in the login's own folder.
+  await call('hooks', { hook_event_name: 'SessionStart', source: 'compact', session_id: await id(r1), agent_terminal_id: r1, cwd: dir('moved') }); await ok('moved', async () => (await on(r1)).projectPath.endsWith('/moved'));
+  const re = say('restart far', await call(`sessions/${await id(r1)}/restart-terminal`, { confirm: true })); await follow('restarted', re.body.terminalId); await said(re.body.terminalId, '/remote-control far-rc'); await sleep(500);
+  // A folder whose name holds a quote breaks Node's unescaped `cd '…'` of these routes, so they run on a plain one.
+  const cp = await far({ workingDir: dir('plain far'), sessionTitle: 'Plain', port: 2200, privateKeyPath: '/k/id', model: 'sonnet' }); type(cp, 'hi plain'); await said(cp, 'hi plain'); await sleep(500);
+  for (const kind of ['fork', 'clone']) { const made = say(kind, await call(`sessions/${await id(cp)}/${kind}`)); await follow(kind, made.body.terminalId); await sleep(300); }
+  const pop = say('popup', await call('sessions/spawn-floating', { originSessionId: await id(cp), mode: 'explain-native', selection: 'far words', nativeLanguage: '中文', learningLanguage: 'English' })); await follow('popup', pop.body.terminalId);
+  const cid = await id(cp);
+  type(cp, '/exit'); await ok(`${cp} ended`, async () => (await sessions())[cid]?.status === 'ended'); await sleep(400);
+  say('resume in place', await call(`sessions/${cid}/resume`)); await ok(`${cp} back`, async () => (await sessions())[cid]?.status === 'idle'); await sleep(500); login((await sessions())[cid]);
+  type(cp, '/exit'); await ok(`${cp} ended again`, async () => (await sessions())[cid]?.status === 'ended'); await sleep(400);
+  type(cp, 'exit'); await ok(`${cp} closed`, async () => (await fetch(`${BASE}/api/terminals/${cp}/output`)).status === 404); await sleep(400);
+  const rs = say('resume anew', await call(`sessions/${cid}/resume`)); await follow('resumed', rs.body.terminalId);
+  type(rs.body.terminalId, '/exit'); await ok(`${cp} ended 3`, async () => (await sessions())[cid]?.status === 'ended'); await sleep(400); type(rs.body.terminalId, 'exit'); await sleep(1500);
+  const rc = say('reconnect', await call(`sessions/${cid}/reconnect-terminal`)); await ok('reconnected', () => { ws.send(JSON.stringify({ type: 'terminal_subscribe', terminalId: rc.body.terminalId })); return (out.get(rc.body.terminalId) ?? '').includes('PARITY-STUB-ARGS'); }); await sleep(1500); ran('reconnected', rc.body.terminalId);
+  say('kill far', await call(`sessions/${await id(r2)}/kill`, { confirm: true })).body; await sleep(800); login((await all()).find((s) => s.title === 'Word'));
+  console.log(label(`ssh:\n  ${told.join('\n  ').replace(/"(pid|killedPid)":\d+/g, '"$1":<pid>')}`));
+  for (const c of await all()) early.add(c.sessionId);
+}
 // The attach card reports nothing: its 30 s connecting timeout must have run on both sides, not be racing the end.
 const waitsOn = () => sessions().then((l) => Object.values(l).filter((s) => s.status === 'connecting').map((s) => s.title));
 await until('every card out of connecting', async () => !(await waitsOn()).length, 40000).catch(async (e) => console.log(String(e), await waitsOn()));
@@ -507,6 +562,8 @@ const list = await sessions();
 const settle = (id, c) => { if (early.has(id) && c && (c.status === 'waiting' || c.status === 'idle')) { c.status = 'waiting or idle'; for (const k of ['animationState', 'emote']) if (k in c) c[k] = 'either'; } };
 for (const c of Object.values(list)) settle(c.sessionId, c);
 for (const [id, u] of updates) settle(id, u.last);
+// The Node process behind the front door ends the agents it found at its own pace, after they were checked above.
+for (const id of [...updates.keys()]) if (id.startsWith('external-')) updates.delete(id);
 // What each launch passed to the agent, in launch order.
 const argsOf = (id) => (out.get(id) ?? '').match(/PARITY-STUB-ARGS ([^\r\n]*)/)?.[1] ?? null;
 console.log(label(`launch args:\n${starts.map((id) => `  ${argsOf(id)}`).join('\n')}`));

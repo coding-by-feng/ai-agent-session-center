@@ -43,6 +43,10 @@ pub struct TerminalCard {
     pub terminal_id: String,
     pub host: String,
     pub username: String,
+    /// The rest of the login (`sshConfig`): a local launch carries what it was given too.
+    pub port: f64,
+    pub auth_method: String,
+    pub key_path: Option<String>,
     /// The launch folder as given (`~` kept), for `sshConfig.workingDir`.
     pub working_dir: String,
     /// The same folder with `~` expanded, for `projectPath`.
@@ -466,14 +470,24 @@ impl Store {
         let mut ssh = Object::default();
         for (k, v) in [
             ("host", s(&t.host)),
-            ("port", Json::Num(22.0)),
+            ("port", Json::Num(if t.port == 0.0 { 22.0 } else { t.port })),
             ("username", s(&t.username)), // undefined on a copy of a card with no login
-            ("authMethod", s("key")),
+            (
+                "authMethod",
+                s(if t.auth_method.is_empty() {
+                    "key"
+                } else {
+                    &t.auth_method
+                }),
+            ),
             ("workingDir", s(&t.working_dir)),
             ("command", s(&t.command)),
         ] {
             if k != "username" || !t.username.is_empty() {
                 put(&mut ssh, k, v);
+            }
+            if let (Some(key), "authMethod") = (&t.key_path, k) {
+                put(&mut ssh, "privateKeyPath", s(key));
             }
         }
         put(&mut o, "sshConfig", Json::Obj(ssh));
@@ -1594,6 +1608,9 @@ mod terminal_tests {
             terminal_id: id.into(),
             host: "localhost".into(),
             username: "local".into(),
+            port: 22.0,
+            auth_method: "key".into(),
+            key_path: None,
             working_dir: "/w/p".into(),
             work_dir: "/w/p".into(),
             home: "/h".into(),
@@ -1664,6 +1681,9 @@ mod terminal_tests {
             terminal_id: "term-1-a".into(),
             host: "localhost".into(),
             username: "local".into(),
+            port: 22.0,
+            auth_method: "key".into(),
+            key_path: None,
             working_dir: "/w/proj".into(),
             work_dir: "/w/proj".into(),
             home: "/h".into(),
@@ -1700,6 +1720,9 @@ mod terminal_tests {
             terminal_id: id.into(),
             host: "localhost".into(),
             username: "u".into(),
+            port: 22.0,
+            auth_method: "key".into(),
+            key_path: None,
             working_dir: "/w".into(),
             work_dir: "/w".into(),
             home: "/h".into(),

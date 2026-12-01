@@ -32,6 +32,7 @@ pub mod session_restart;
 pub mod session_store;
 pub mod session_title;
 pub mod session_trim;
+pub mod ssh;
 pub mod subagent_tracker;
 pub mod team_manager;
 pub mod terminal_capacity;

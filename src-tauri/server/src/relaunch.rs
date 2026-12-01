@@ -137,15 +137,36 @@ pub(crate) fn text(o: &Object, key: &str) -> Option<String> {
     }
 }
 
-/// Does the card run a local Claude that is no central?
-pub fn is_local_claude(card: &Object) -> bool {
-    let command = launch_command(card);
-    let host = match card.get(&units("sshConfig")) {
-        Some(Json::Obj(c)) => text(c, "host").unwrap_or_default(),
-        _ => String::new(),
+/// Is the card's stored host another computer?
+pub fn on_remote(card: &Object) -> bool {
+    match card.get(&units("sshConfig")) {
+        Some(Json::Obj(c)) => crate::ssh::is_remote(&text(c, "host").unwrap_or_default()),
+        _ => false,
+    }
+}
+
+/// The card's stored login, when it has one.
+pub fn login(card: &Object) -> Option<crate::ssh::Login> {
+    let Some(Json::Obj(c)) = card.get(&units("sshConfig")) else {
+        return None;
     };
+    let username = text(c, "username").filter(|u| !u.is_empty())?;
+    Some(crate::ssh::Login {
+        host: text(c, "host").unwrap_or_default(),
+        port: match c.get(&units("port")) {
+            Some(Json::Num(n)) => *n,
+            _ => 22.0,
+        },
+        username,
+        auth_method: text(c, "authMethod").unwrap_or_default(),
+        key_path: text(c, "privateKeyPath"),
+    })
+}
+
+/// Does the card run a Claude that is no central?
+pub fn is_claude(card: &Object) -> bool {
+    let command = launch_command(card);
     matches!(card.get(&units("central")), None | Some(Json::Null))
-        && ["", "localhost", "127.0.0.1"].contains(&host.as_str())
         && !command.contains("AASC_MCP_TOKEN")
         && !command.contains("mcp_servers.aasc.")
         && !matches!(
@@ -158,7 +179,7 @@ pub fn is_local_claude(card: &Object) -> bool {
 
 /// `buildResumeCommand(card, id)`.
 pub fn resume_line(card: &Object, id: &str, home: &Path) -> Option<String> {
-    if !is_local_claude(card) {
+    if !is_claude(card) {
         return None;
     }
     let original = launch_command(card);
@@ -181,7 +202,10 @@ pub fn resume_line(card: &Object, id: &str, home: &Path) -> Option<String> {
     }
     let safe = id.replace('\'', r#"'"'"'"#);
     let project = text(card, "projectPath").unwrap_or_default();
-    if resumable_on_disk(id, &project, text(card, "transcriptPath").as_deref(), home).is_some() {
+    // A remote card's transcript is on the other computer: what is on this disk says nothing about it.
+    if !on_remote(card)
+        && resumable_on_disk(id, &project, text(card, "transcriptPath").as_deref(), home).is_some()
+    {
         return Some(format!("{base} --resume '{safe}'"));
     }
     Some(format!("{base} --resume '{safe}' || {base}"))
@@ -211,7 +235,7 @@ fn renamed(command: &str, title: Option<&str>) -> String {
 
 /// `openCardTerminal`'s line for a card that was not just rejoined.
 pub fn reconnect_line(card: &Object, home: &Path) -> Option<String> {
-    if !is_local_claude(card) {
+    if !is_claude(card) {
         return None;
     }
     let id = resumable_id(card);
@@ -245,7 +269,7 @@ pub fn copy_title(kind: &str, card: &Object) -> String {
 
 /// `appendSessionName(buildForkCommand(card, id), title)`.
 pub fn fork_line(card: &Object, id: &str, title: &str) -> Option<String> {
-    if !is_local_claude(card) {
+    if !is_claude(card) {
         return None;
     }
     let line = if !id.starts_with("term-") && safe_id(id) {
@@ -268,7 +292,7 @@ pub fn clone_line(card: &Object, title: &str) -> Option<String> {
         _ => None,
     });
     let base = stored.unwrap_or_else(|| "claude".into());
-    if !is_local_claude(card) || names_cli(&base, "codex") {
+    if !is_claude(card) || names_cli(&base, "codex") {
         return None;
     }
     let line = strip_session_name(&strip_session_flags(&base)?);

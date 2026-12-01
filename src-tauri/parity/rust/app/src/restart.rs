@@ -10,6 +10,7 @@ use axum::response::{IntoResponse, Response};
 use liteplus_jsjson::{Json, Object, parse, units};
 use liteplus_server::relaunch;
 use liteplus_server::session_edits::{self, Edit};
+use liteplus_server::ssh::{self, Quoting};
 
 use crate::closing::{card, error, mine, path_id, resolve, text};
 use crate::native::{STORE, json, now_ms};
@@ -78,7 +79,7 @@ fn broadcast(id: &str) {
 
 /// A card this module relaunches.
 fn ours(id: &str, card: &Object) -> bool {
-    relaunch::is_local_claude(card)
+    relaunch::is_claude(card)
         && !truthy(card, "isFork")
         && !truthy(card, "isFloating")
         && STORE.lock().is_ok_and(|s| !s.has_split_twin(&units(id)))
@@ -94,9 +95,19 @@ pub fn safe_dir(dir: &str) -> Option<&str> {
     (!bad).then_some(dir)
 }
 
-/// A terminal in `dir` that types `line`, then `commands` once Claude Code shows.
-pub fn open_line(dir: &str, line: &str, commands: Vec<String>, lite: bool) -> Option<Opened> {
-    terminals::open(safe_dir(dir)?, line, commands, GIVE_UP, lite)
+/// A terminal in `dir`, on the card's own computer, that types `line`, then `commands` once Claude Code shows.
+pub fn open_line(
+    dir: &str,
+    card: &Object,
+    line: &str,
+    commands: Vec<String>,
+    lite: bool,
+    quoting: Quoting,
+) -> Option<Opened> {
+    let place = relaunch::login(card)
+        .filter(|l| ssh::is_remote(&l.host))
+        .map(|login| terminals::Place { login, quoting });
+    terminals::open(safe_dir(dir)?, line, commands, GIVE_UP, lite, place)
 }
 
 /// `open_line` with what the card's relaunch injects.
@@ -106,6 +117,7 @@ pub fn open_in(
     remote_control: Option<String>,
     line: &str,
     lite: bool,
+    quoting: Quoting,
 ) -> Option<Opened> {
     let mut commands = Vec::new();
     if line.starts_with("claude") {
@@ -114,7 +126,7 @@ pub fn open_in(
         }
         commands.extend(remote_control.map(|n| format!("/remote-control {n}")));
     }
-    open_line(dir, line, commands, lite)
+    open_line(dir, card, line, commands, lite, quoting)
 }
 
 /// The Automation mark, which a relaunch keeps and a copy does not.
@@ -206,8 +218,14 @@ pub async fn resume(State(node): State<Original>, req: Request) -> Response {
         // Node opens a terminal before it finds no card under the old id; only its answer is kept.
         return error(500, "{\"error\":\"Session not found\"}");
     }
+    if relaunch::on_remote(&mem) && relaunch::login(&mem).is_none() {
+        return error(
+            400,
+            "{\"error\":\"No SSH config stored for this session \u{2014} cannot reconnect to remote host\"}",
+        );
+    }
     let dir = relaunch_dir(&mem);
-    let Some(opened) = open_in(&dir, &mem, None, &line, marked(&mem)) else {
+    let Some(opened) = open_in(&dir, &mem, None, &line, marked(&mem), Quoting::Raw) else {
         return error(500, "{\"error\":\"Failed to create new terminal\"}");
     };
     consume_link(&dir);
@@ -215,6 +233,7 @@ pub async fn resume(State(node): State<Original>, req: Request) -> Response {
         terminals::close(&opened.id);
         return error(500, "{\"error\":\"Session not found\"}");
     }
+    terminals::told_if_ended(&opened.id);
     let terminal = opened.type_it();
     broadcast(&id);
     json(format!(
@@ -257,7 +276,7 @@ pub async fn reconnect(State(node): State<Original>, req: Request) -> Response {
     }
     let dir = relaunch_dir(&mem);
     let line = relaunch::reconnect_line(&mem, &home());
-    let opened = line.and_then(|line| open_in(&dir, &mem, None, &line, marked(&mem)));
+    let opened = line.and_then(|line| open_in(&dir, &mem, None, &line, marked(&mem), Quoting::Raw));
     let Some(opened) = opened else {
         return error(500, "{\"error\":\"Failed to reconnect terminal\"}");
     };
@@ -266,6 +285,7 @@ pub async fn reconnect(State(node): State<Original>, req: Request) -> Response {
         terminals::close(&opened.id);
         return error(500, "{\"error\":\"Session not found\"}");
     }
+    terminals::told_if_ended(&opened.id);
     let terminal = opened.type_it();
     recent.insert(id.clone(), (std::time::Instant::now(), terminal.clone()));
     drop(recent);
@@ -346,14 +366,34 @@ async fn restart_card(id: String, mem: Object) -> Result<String, (u16, &'static 
         ));
     }
     let cfg_dir = match mem.get(&units("sshConfig")) {
-        Some(Json::Obj(c)) => text(c, "workingDir"),
+        Some(Json::Obj(c)) => text(c, "workingDir").filter(|d| !d.is_empty()),
         _ => None,
     };
-    let dir = text(&mem, "projectPath")
-        .or(cfg_dir)
-        .unwrap_or_else(|| "~".into());
+    let remote = relaunch::on_remote(&mem);
+    let login = relaunch::login(&mem);
+    if remote && login.is_none() {
+        return Err((
+            409,
+            "No SSH login is stored for this session, so it cannot be restarted on its remote host",
+        ));
+    }
+    if remote && login.is_some_and(|l| l.auth_method == "password") {
+        return Err((
+            409,
+            "Restart is not available for password-authenticated SSH sessions: the password is not stored, so the new connection could not log in",
+        ));
+    }
+    let project = text(&mem, "projectPath").filter(|_| !remote);
+    let dir = project.or(cfg_dir).unwrap_or_else(|| "~".into());
     // The replacement first: a folder or a spawn that fails leaves the running agent alone.
-    let Some(opened) = open_in(&dir, &mem, remote_control, &line, marked(&mem)) else {
+    let Some(opened) = open_in(
+        &dir,
+        &mem,
+        remote_control,
+        &line,
+        marked(&mem),
+        Quoting::Home,
+    ) else {
         return Err((
             500,
             "Could not restart the session: the new terminal failed to open, and the running session was left untouched",

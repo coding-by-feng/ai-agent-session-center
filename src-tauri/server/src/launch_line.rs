@@ -498,6 +498,15 @@ pub fn local_tmux_line(
     if !use_tmux {
         return command.to_string();
     }
+    let inner = format!(
+        "export AGENT_MANAGER_TERMINAL_ID='{}' && unset AASC_HOOK_LEVEL && {command}",
+        sq(terminal_id)
+    );
+    tmux_session_line(&inner, now_ms)
+}
+
+/// `inner` in a new tmux session named after the time.
+pub fn tmux_session_line(inner: &str, now_ms: u64) -> String {
     let mut base36 = String::new();
     let mut n = now_ms;
     loop {
@@ -507,11 +516,7 @@ pub fn local_tmux_line(
             break;
         }
     }
-    let inner = format!(
-        "export AGENT_MANAGER_TERMINAL_ID='{}' && unset AASC_HOOK_LEVEL && {command}",
-        sq(terminal_id)
-    );
-    format!("tmux new-session -s 'claude-{base36}' '{}'", sq(&inner))
+    format!("tmux new-session -s 'claude-{base36}' '{}'", sq(inner))
 }
 
 /// createTerminal's folder-trust watch: Claude Code's "Yes, I trust this folder" once escapes are

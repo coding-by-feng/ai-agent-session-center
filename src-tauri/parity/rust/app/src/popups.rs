@@ -5,6 +5,7 @@ use axum::extract::{Request, State};
 use axum::response::{IntoResponse, Response};
 use liteplus_jsjson::{Json, Object, parse, stringify, units};
 use liteplus_server::session_store::TerminalCard;
+use liteplus_server::ssh::{self, Login, Quoting};
 use liteplus_server::{floating, relaunch};
 
 use crate::closing::{card, error, mine, path_id, resolve, text};
@@ -49,7 +50,7 @@ pub async fn spawn(State(node): State<Original>, req: Request) -> Response {
     let asked = args.as_ref().map(|a| String::from_utf16_lossy(&a.origin));
     let origin = asked
         .and_then(|a| card(&resolve(&a)?))
-        .filter(|c| relaunch::is_local_claude(c) && floating::is_claude_origin(c));
+        .filter(|c| relaunch::is_claude(c) && floating::is_claude_origin(c));
     let (Some(args), Some(origin)) = (args, origin) else {
         return original::proxy(State(node), Request::from_parts(parts, Body::from(bytes))).await;
     };
@@ -107,7 +108,7 @@ fn popup(
         false => Vec::new(),
     };
     let dir = restart::relaunch_dir(origin);
-    let opened = restart::open_line(&dir, &launch.line, commands, false)
+    let opened = restart::open_line(&dir, origin, &launch.line, commands, false, Quoting::Popup)
         .ok_or("Failed to create terminal")?;
     restart::consume_link(&dir);
     let label = floating::label(args);
@@ -133,13 +134,7 @@ fn popup(
 pub async fn ops(State(node): State<Original>, req: Request) -> Response {
     let asked = path_id(&req).filter(|_| mine(&req));
     let found = asked.and_then(|a| Some((card(&resolve(&a)?)?, a)));
-    let local = |c: &Object| match c.get(&units("sshConfig")) {
-        Some(Json::Obj(c)) => {
-            text(c, "host").is_none_or(|h| ["localhost", "127.0.0.1"].contains(&h.as_str()))
-        }
-        _ => true,
-    };
-    let Some((mem, asked)) = found.filter(|(c, _)| local(c)) else {
+    let Some((mem, asked)) = found else {
         return original::proxy(State(node), req).await;
     };
     if let Err(why) = terminals::capacity(0, 1) {
@@ -150,7 +145,23 @@ pub async fn ops(State(node): State<Original>, req: Request) -> Response {
         _ => None,
     };
     let dir = dir.or_else(|| text(&mem, "projectPath"));
-    let opened = restart::safe_dir(dir.as_deref().unwrap_or("~")).and_then(terminals::open_ops);
+    // Node's ops shell takes the stored login without its key file.
+    let login = match mem.get(&units("sshConfig")) {
+        Some(Json::Obj(c)) => text(c, "host")
+            .filter(|h| !ssh::is_this_computer(h))
+            .map(|host| Login {
+                host,
+                username: text(c, "username").unwrap_or_else(|| "undefined".into()),
+                ..relaunch::login(&mem).unwrap_or_default()
+            }),
+        _ => None,
+    };
+    let login = login.map(|l| Login {
+        key_path: None,
+        ..l
+    });
+    let opened = restart::safe_dir(dir.as_deref().unwrap_or("~"))
+        .and_then(|dir| terminals::open_ops(dir, login));
     let Some(terminal) = opened else {
         return refuse(500, false, "Failed to reconnect ops terminal");
     };
@@ -168,6 +179,7 @@ pub async fn ops(State(node): State<Original>, req: Request) -> Response {
         terminals::close(&terminal);
         return refuse(500, false, "Session not found");
     }
+    terminals::told_if_ended(&terminal);
     crate::broadcast::now(&id);
     json(format!("{{\"ok\":true,\"opsTerminalId\":\"{terminal}\"}}"))
 }

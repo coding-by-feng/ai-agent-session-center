@@ -41,6 +41,19 @@ case "$1" in
 esac
 `);
 chmodSync(join(scratch, 'bin', 'tmux'), 0o755);
+// Nor a real ssh: the fake prints what it was asked, asks user `pw` for a password (s3cret, three tries), and
+// is then a shell that got nothing of this PTY's environment.
+writeFileSync(join(scratch, 'bin', 'ssh'), `#!/bin/sh
+echo "PARITY-SSH$(for a in "$@"; do printf ' [%s]' "$a"; done) at $([ "$PWD" = "$HOME" ] && echo home) level=$AASC_HOOK_LEVEL"
+for a in "$@"; do last="$a"; done
+case "$last" in pw@*) n=0; while :; do
+  stty -echo; printf "%s's password: " "$last"; IFS= read -r given; stty echo; echo
+  [ "$given" = s3cret ] && { echo "Last login: today"; break; }
+  n=$((n+1)); echo "Permission denied, please try again."; [ $n -ge 3 ] && exit 255
+done;; slow@*) sleep 2; echo "Welcome to the box";; esac
+exec env -u AGENT_MANAGER_TERMINAL_ID -u CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN -u AASC_HOOK_LEVEL PARITY_REMOTE=1 /bin/zsh -f
+`);
+chmodSync(join(scratch, 'bin', 'ssh'), 0o755);
 // Nor the real Claude CLI. `claude -p` (summaries) gets a canned answer after PARITY_CLAUDE_DELAY s.
 // Interactive (inside a dashboard terminal) it prints PARITY-STUB-CLAUDE and sends the hooks a real
 // session would to $PARITY_HOOK_URL: SessionStart (resume with --resume <id>), then for each typed
@@ -60,6 +73,7 @@ hook() {
 }
 echo "PARITY-STUB-CLAUDE $SID"
 echo "PARITY-STUB-ARGS $ARGS"
+[ -n "$PARITY_REMOTE" ] && echo "PARITY-STUB-REMOTE classic=$CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN in $(basename "$PWD")"
 [ -n "$AASC_HOOK_LEVEL" ] && echo "PARITY-STUB-LEVEL $AASC_HOOK_LEVEL"
 # --parity-trust: Claude's folder-trust question, its words split by cursor moves; waits for Enter.
 [ -n "$TRUST" ] && { printf '\\033[1m> 1. Yes,\\033[1CI\\033[1Ctrust this folder\\033[0m\\n'; read -r _; echo "PARITY-TRUSTED"; }

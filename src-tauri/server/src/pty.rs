@@ -120,7 +120,8 @@ pub struct Launch {
 /// One running terminal.
 pub struct Pty {
     pid: Option<u32>,
-    writer: Mutex<Box<dyn Write + Send>>,
+    /// To the thread that writes: a program that reads nothing blocks that thread and nobody else.
+    input: std::sync::mpsc::Sender<Vec<u8>>,
     master: Mutex<Box<dyn MasterPty + Send>>,
     child: Mutex<Box<dyn Child + Send + Sync>>,
     ring: Arc<Mutex<Ring>>,
@@ -157,7 +158,20 @@ impl Pty {
         let child = pair.slave.spawn_command(cmd).map_err(|e| io(e.into()))?;
         drop(pair.slave);
         let mut reader = pair.master.try_clone_reader().map_err(|e| io(e.into()))?;
-        let writer = pair.master.take_writer().map_err(|e| io(e.into()))?;
+        let mut writer = pair.master.take_writer().map_err(|e| io(e.into()))?;
+        let (input, typed) = std::sync::mpsc::channel::<Vec<u8>>();
+        std::thread::spawn(move || {
+            // It ends with the PTY: the sender goes with it, and a closed terminal refuses the write.
+            while let Ok(data) = typed.recv() {
+                if writer
+                    .write_all(&data)
+                    .and_then(|()| writer.flush())
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
         let ring = Arc::new(Mutex::new(Ring::new(launch.ring_bytes)));
         let exited = Arc::new(AtomicBool::new(false));
         let (ring2, exited2) = (Arc::clone(&ring), Arc::clone(&exited));
@@ -179,7 +193,7 @@ impl Pty {
         });
         Ok(Pty {
             pid: child.process_id(),
-            writer: Mutex::new(writer),
+            input,
             master: Mutex::new(pair.master),
             child: Mutex::new(child),
             ring,
@@ -193,13 +207,10 @@ impl Pty {
         self.pid
     }
 
+    /// Queues it, in order (`pty.write`, which never waits for the program to read).
     pub fn write(&self, data: &[u8]) -> std::io::Result<()> {
-        let mut w = self
-            .writer
-            .lock()
-            .map_err(|_| std::io::Error::other("writer poisoned"))?;
-        w.write_all(data)?;
-        w.flush()
+        let gone = |_| std::io::Error::other("terminal closed");
+        self.input.send(data.to_vec()).map_err(gone)
     }
 
     /// `resizeTerminal`: `Err` with the reason when the PTY refuses (its process may be gone).
@@ -525,6 +536,20 @@ mod tests {
         assert!(until(&rx, &mut seen, "50 132"), "{seen}");
         assert!(String::from_utf8_lossy(&pty.snapshot()).contains("got:hello"));
         pty.close();
+    }
+
+    #[test]
+    fn a_program_that_reads_nothing_never_holds_up_the_writer() {
+        let (tx, _rx) = mpsc::channel();
+        let pty = sh("sleep 20", tx);
+        let started = Instant::now();
+        // A finished line and more than a terminal's input queue holds.
+        pty.write(format!("\r{}\r", "x".repeat(20_000)).as_bytes())
+            .unwrap();
+        pty.write(b"more").unwrap();
+        assert!(started.elapsed() < Duration::from_secs(2));
+        pty.close();
+        assert!(started.elapsed() < Duration::from_secs(15));
     }
 
     #[test]

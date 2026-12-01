@@ -37,7 +37,7 @@ for (let i = 0; i < Number(cases); i++) {
   const sessionId = pick([...IDS, 'term-1-abc', 'pty-9', `x${IDS[0]}y`, "it's", `${IDS[2]}'`]);
   const card: Record<string, unknown> = {
     sessionId, startupCommand: some(60, command), sshCommand: some(40, command), title: some(80, () => pick(TITLES)) ?? pick([null, undefined]),
-    sshConfig: some(50, () => ({ host: pick(['localhost', '127.0.0.1', '', undefined]), username: some(70, () => 'me'), command: some(60, command) })),
+    sshConfig: some(50, () => ({ host: pick(['localhost', '127.0.0.1', '', undefined, 'box']), username: some(70, () => 'me'), command: some(60, command) })),
     launchResumeId: some(30, () => pick([...IDS, ''])), permissionMode: some(50, () => pick(['default', 'plan', 'bypassPermissions', 'full_auto', 'auto edit', 'YOLO', '', null])),
     model: some(50, () => pick(['opus', 'claude-sonnet-5-5', 'x[1m]', 'bad model', '', '$x', '\u001b[1mfable'])), effortLevel: some(50, () => pick(['low', 'max', 'ultracode', 'minimal', '', 'unknown'])),
     projectName: pick(['work', 'a b']), projectPath: some(80, () => pick(['/work/a', 'work/b.c', '/work/b.c', '/work/none', '', 'work/a'])), transcriptPath: some(30, () => pick(['x.jsonl', 'term-1.jsonl', '.jsonl', 'a b.jsonl', 'plain', 'none.jsonl', 'plain/']).replace(/^/, `${home}/t/`)),

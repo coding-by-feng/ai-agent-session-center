@@ -191,6 +191,17 @@ dump then differs in that one card, so rerun. In the live scenario
 the cards older than the recap block may end waiting or idle: they cross the 5 min limit around the final dump. Run
 `recap-compare.sh` with at most 20,000 cases per seed (more overflows a Node string).
 
+A `claude` session on another computer (`ssh.rs` in the server crate; `terminals.rs`, `restart.rs`, `copies.rs` and
+`popups.rs` in the app) is Rust's too: launch, restore, resume, reconnect, restart, fork, clone, popups, ops shell and kill.
+`ssh-compare.sh` runs the real `createTerminal` on a fake PTY and a fake clock (what it spawns and every line it types, to
+the millisecond); `relaunch-compare.sh` and `floating-compare.sh` have cards on other computers; the live scenario uses a
+fake `ssh` that asks one user for a password, so no check ever connects. Copied with its effects: a resume, a reconnect, a
+fork and a clone type the folder unescaped (`cd '<folder>'`), and a shell that shows no prompt for 10 s is typed into
+anyway, even at a password question. A terminal's input is written by its own thread (`pty.rs`): an `ssh` that reads
+nothing, as while it connects to a host that never answers, would otherwise hold up the socket that typed into it. Until
+the switch-over the two servers each remember their own last username, for a launch that names none.
+`GET /api/ssh-keys` and `POST /api/tmux-sessions` are Node's.
+
 A Rust terminal answers only a plainly local socket, and takes typing and resizes only from one that subscribed
 (`ws-terminal-check.mjs`, on a switched front door). The control baton and the phone's foreground rule are not ported.
 

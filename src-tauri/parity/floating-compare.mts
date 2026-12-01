@@ -44,7 +44,7 @@ const Schema = z.object({
 });
 const card = (): Record<string, unknown> => ({
   sessionId: pick(ID), launchResumeId: some(30, () => pick(ID)), cliSource: some(50, () => pick(['claude', 'Claude', 'codex', 'opencode', ''])),
-  startupCommand: some(40, () => pick(['claude', '/a/claude --x', 'codex', ' CODEX y', 'claudex', 'zsh', 'env claude', 'x/codex'])), sshCommand: some(30, () => pick(['claude', 'codex', 'bash'])), sshConfig: some(30, () => ({ host: 'localhost', username: some(50, () => 'me'), command: pick(['claude', 'codex', '']) })),
+  startupCommand: some(40, () => pick(['claude', '/a/claude --x', 'codex', ' CODEX y', 'claudex', 'zsh', 'env claude', 'x/codex'])), sshCommand: some(30, () => pick(['claude', 'codex', 'bash'])), sshConfig: some(30, () => ({ host: pick(['localhost', 'box', '']), username: some(50, () => 'me'), command: pick(['claude', 'codex', '']) })),
   model: some(50, () => pick(['opus', 'gpt-5', 'claude-opus-4-8[1m]', 'o3', 'haiku-o1', 'claude-o1-x', 'zzz', '', '\u001b[1mfable', 'bad model'])), effortLevel: some(50, () => pick(['low', 'ultracode', 'max', 'minimal', '', 'zz'])),
   permissionMode: some(50, () => pick(['plan', 'bypassPermissions', 'default', 'YOLO', '', 'auto edit'])), projectPath: some(85, () => pick(['/work/a', 'work/b.c', '/work/b.c', '/none', ''])), transcriptPath: some(70, () => pick(files)),
   promptHistory: pick([[], [{ text: 'x', timestamp: 1 }], undefined]),
@@ -67,7 +67,8 @@ const expected = ({ body: b, card: c, parent: p }: { body: any; card: any; paren
   const model = a.model || c.model, effort = a.effortLevel || c.effortLevel, parent = p ?? c;
   const id = resumableIdOf(parent);
   const internal = id.startsWith('term-') || !/^[a-zA-Z0-9_\-]+$/.test(id);
-  const resumeId = internal ? id : resolveResumableClaudeSessionId(id, parent.projectPath || '', parent.transcriptPath || null);
+  const far = parent.sshConfig?.username && parent.sshConfig.host && parent.sshConfig.host !== 'localhost';
+  const resumeId = internal || far ? id : resolveResumableClaudeSessionId(id, parent.projectPath || '', parent.transcriptPath || null);
   const inherit = a.inheritContext !== false && (parent.promptHistory?.length ?? 0) > 0 && !!resumeId;
   const line = inherit ? buildForkCommand('claude', resumeId || id, prompt) : buildLaunchCommand('claude', prompt);
   return [...out, applyClaudeLaunchFlags(reconstructPermissionFlags(line, c.permissionMode), model, effort), sanitizeModelId(model) || null, effort ?? null];

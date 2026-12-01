@@ -312,7 +312,8 @@ pub fn launch(
     let effort = some(&a.effort).or_else(|| text(origin, "effortLevel"));
     let parent = parent.unwrap_or(origin);
     let id = resumable_id(parent);
-    let resume = if id.starts_with("term-") || !safe_id(&id) {
+    let remote = crate::relaunch::login(parent).is_some() && crate::relaunch::on_remote(parent);
+    let resume = if remote || id.starts_with("term-") || !safe_id(&id) {
         Some(id.clone()).filter(|id| !id.is_empty())
     } else {
         let project = text(parent, "projectPath").unwrap_or_default();

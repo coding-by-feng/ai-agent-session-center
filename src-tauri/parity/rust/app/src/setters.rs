@@ -193,9 +193,7 @@ pub async fn apply(
             if let Some(Json::Obj(ssh)) = mem.get(&units("sshConfig"))
                 && let Some(Json::Str(host)) = ssh.get(&units("host"))
                 && lite
-                && !["", "localhost", "127.0.0.1", "::1"]
-                    .iter()
-                    .any(|h| units(h) == *host)
+                && !liteplus_server::ssh::is_this_computer(&String::from_utf16_lossy(host))
             {
                 return Some(crate::closing::error(
                     409,
