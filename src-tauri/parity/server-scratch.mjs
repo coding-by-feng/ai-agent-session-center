@@ -61,6 +61,13 @@ while IFS= read -r line; do
   [ "$line" = "/exit" ] && { hook SessionEnd ',"reason":"prompt_input_exit"'; exit 0; }
   case "$line" in
     /die) exit 1;;
+    /noop) continue;;
+    /perm) hook PermissionRequest ',"tool_name":"Read","tool_input":{"file_path":"/f"}'; continue;;
+    /permspin) hook PermissionRequest ',"tool_name":"Read","tool_input":{"file_path":"/f"}'; sleep 0.3; echo "* Working (5s - 12 tokens - esc to interrupt)"; continue;;
+    /late) sleep 3; echo "* Working (5s - 12 tokens - esc to interrupt)"; continue;;
+    /flash) sleep 0.8; echo "* Working (5s - 12 tokens - esc to interrupt)"; sleep 0.55; echo "Do you want to proceed?"; continue;;
+    /mid) sleep 2; echo "* Working (5s - 12 tokens - esc to interrupt)"; continue;;
+    /long) echo "* Working (5s - 12 tokens - esc to interrupt)"; printf 'x%.0s' $(seq 1 2500); echo; continue;;
     /quiet) hook UserPromptSubmit ',"prompt":"quiet"'; continue;;
     /busy) hook UserPromptSubmit ',"prompt":"busy"'; for i in $(seq 1 80); do echo "tick $i"; sleep 1; done; hook Stop; continue;;
     /ask) hook PreToolUse ',"tool_name":"Read","tool_input":{"file_path":"/f"}'; continue;;

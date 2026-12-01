@@ -72,7 +72,7 @@ pub struct Store {
     /// Each session's `pendingRequest` with its input key (Node's WeakMap).
     pub(crate) requests: HashMap<Units, Request>,
     /// `statusUnderSubagentDialog`: the status a session returns to when a subagent's dialog closes.
-    pub(crate) under_dialog: HashMap<Units, Json>,
+    pub under_dialog: HashMap<Units, Json>,
     /// `pendingBySession`: Agent/Task descriptions waiting for their SubagentStart.
     pub(crate) spawns: HashMap<Units, crate::subagent_tracker::Pending>,
     /// `pendingToolTimers`: when each session's approval guess fires.

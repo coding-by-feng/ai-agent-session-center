@@ -180,7 +180,10 @@ as JSON starts, types and ends nothing (`closing::json_text`), as with Node.
 The server's own timers (`Store::tick`, `fire_approval_timers`, `screen.rs`, `process_monitor.rs`, compared by
 `timers-compare.sh`) are announced in switched mode. The `hasChildProcesses` check is copied with its effect: Node's answers
 true with and without children, so a Bash or Task call with a known pid is never guessed as an approval. Not ported:
-`startExternalDiscovery`, and `dialogCloseWatch` (Rust clears an answered guess on the next 10 s tick). In the live scenario
+`startExternalDiscovery`. A dialog answered in its terminal ends the wait at 400, 1200 or 2500 ms after the last key, once the
+spinner is back (`dialog_close.rs`, `dialogs.rs`; compared offline by `timers-compare.sh` and live by the scenario's D* cards).
+When the 15 s dead-process check lands inside a kill's wait, the killed card gains a `SessionEnd`, in Node as here: the final
+dump then differs in that one card, so rerun. In the live scenario
 the cards older than the recap block may end waiting or idle: they cross the 5 min limit around the final dump. Run
 `recap-compare.sh` with at most 20,000 cases per seed (more overflows a Node string).
 

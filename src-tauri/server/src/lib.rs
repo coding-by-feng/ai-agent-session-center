@@ -6,6 +6,7 @@ pub mod background_tasks;
 pub mod claude_print;
 pub mod daily_review;
 pub mod db;
+pub mod dialog_close;
 pub mod floating;
 pub mod hook_queue;
 pub mod iso_date;

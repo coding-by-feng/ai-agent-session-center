@@ -109,10 +109,16 @@ pub fn snapshot(id: &str) -> Option<Vec<u8>> {
 
 /// `getTerminalOutputTail`.
 pub fn output_tail(id: &[u16]) -> Option<String> {
-    let bytes = term(&String::from_utf16_lossy(id))?.pty.snapshot();
-    let from = bytes
-        .len()
-        .saturating_sub(liteplus_server::screen::TAIL_BYTES);
+    output_end(
+        &String::from_utf16_lossy(id),
+        liteplus_server::screen::TAIL_BYTES,
+    )
+}
+
+/// Its last `max` bytes.
+pub fn output_end(id: &str, max: usize) -> Option<String> {
+    let bytes = term(id)?.pty.snapshot();
+    let from = bytes.len().saturating_sub(max);
     (!bytes.is_empty()).then(|| String::from_utf8_lossy(&bytes[from..]).into_owned())
 }
 
@@ -968,6 +974,7 @@ pub fn browser_frame(text: &str, to_browser: &UnboundedSender<String>) -> bool {
             let data = str_field(&m, "data").filter(|d| d.encode_utf16().count() <= 262_144);
             if let Some(data) = data.filter(|_| subscribed) {
                 write_input(&id, &data);
+                crate::dialogs::note_input(&id, &data);
             }
             true
         }

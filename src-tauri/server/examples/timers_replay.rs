@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::io::{BufRead, Write};
 
 use liteplus_jsjson::{parse, stringify, units, Json, Object, Units};
+use liteplus_server::dialog_close::strip_replies;
 use liteplus_server::screen;
 use liteplus_server::session_store::Store;
 
@@ -44,6 +45,7 @@ fn run(input: &Object) -> Json {
             Json::Bool(screen::agent_busy(&t)),
             Json::Bool(closed),
             Json::Str(units(&screen::strip_ansi(&t))),
+            Json::Str(units(&strip_replies(&t))),
         ]);
     }
     let mut store = Store::default();
@@ -76,6 +78,19 @@ fn run(input: &Object) -> Json {
                 .into_iter()
                 .map(Json::Str)
                 .collect()
+        }
+        "answer" => {
+            for id in strings(input, "held") {
+                store.under_dialog.insert(id, Json::Null);
+            }
+            let terminal = strings(input, "armed").remove(0);
+            let awaited = Json::Bool(store.awaiting_answer(&terminal));
+            let mut told = vec![awaited];
+            told.extend(store.release_answered(&terminal).map(Json::Str));
+            for id in strings(input, "held") {
+                told.push(Json::Bool(store.under_dialog.contains_key(&id)));
+            }
+            told
         }
         _ => {
             for id in strings(input, "linked") {

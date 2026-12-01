@@ -434,6 +434,20 @@ if (process.env.RELAUNCH !== '0' && process.env.BATCH !== '0') {
     await plain(`sessions/${form.sessionId}/summarize`, { context: 'x' }, type);
   }
   await look('Form');
+  // Answering a dialog in its terminal ends the wait once the spinner is back, within 2.5 s of the last key. Not: a key
+  // that brings no spinner, or a terminal's own reply (here the cursor's place) under a spinner.
+  const asked = {}; for (const [t, line] of [['Dspin', '/perm'], ['Dnoop', '/perm'], ['Dlong', '/perm'], ['Dlate', '/perm'], ['Dslow', '/perm'], ['Dmid', '/perm'], ['Dflash', '/perm'], ['Dreply', '/permspin']]) { asked[t] = await fresh(t); type(asked[t].terminalId, line); await sleep(400); }
+  for (const t of Object.keys(asked)) await until(`${t} asks`, async () => (await card(t)).status === 'approval', 8000).catch((e) => told.push(String(e)));
+  await sleep(1000);
+  const key = (t, data) => ws.send(JSON.stringify({ type: 'terminal_input', terminalId: asked[t].terminalId, data }));
+  const now1 = async (what, names) => { for (const t of names) { const c = await card(t); told.push(`${what} ${t}: ${c.status} ${c.animationState} ${c.approvalSource ?? null} ${c.pendingTool} ${JSON.stringify(c.waitingDetail ?? null)} ${c.pendingRequest?.kind ?? null} announced ${updates.get(asked[t].sessionId)?.last?.status}`); } };
+  // A newer key drops the older one's checks: the older's, at 1.2 s, would see a spinner a second dialog then covers.
+  key('Dflash', '/flash\r'); await sleep(1100); key('Dflash', 'k'); await sleep(3000); await now1('flash', ['Dflash']);
+  key('Dspin', '/spin\r'); await sleep(300); key('Dnoop', '/noop\r'); await sleep(300); key('Dlong', '/long\r'); await sleep(300); key('Dreply', '\x1b[1;1R'); await sleep(300); key('Dslow', '/late\r'); await sleep(300); key('Dlate', '/late\r');
+  // Only the last check, at 2.5 s, sees this one's spinner.
+  key('Dmid', '/mid\r');
+  await sleep(1500); await now1('early', ['Dspin', 'Dlong', 'Dreply', 'Dslow', 'Dlate', 'Dmid']); await sleep(400); key('Dlate', 'k');
+  await sleep(4000); await now1('answered', Object.keys(asked));
   // The server's own timers: a prompt that still prints is a live turn, one that went silent is over; a tool call
   // with no answer becomes an approval unless the spinner shows; a dead agent's card is ended.
   const timed = {}; for (const [t, line] of [['Tbusy', '/busy'], ['Tquiet', '/quiet'], ['Task', '/ask'], ['Tspin', '/spinask'], ['Tbash', '/bash'], ['Tdie', '/die']]) { timed[t] = await fresh(t); type(timed[t].terminalId, line); await sleep(400); }

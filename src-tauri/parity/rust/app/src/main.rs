@@ -3,6 +3,7 @@ mod broadcast;
 mod closing;
 mod copies;
 mod daily;
+mod dialogs;
 mod edits;
 mod history;
 mod local;
