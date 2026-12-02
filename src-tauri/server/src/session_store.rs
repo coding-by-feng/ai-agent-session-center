@@ -39,6 +39,8 @@ pub struct Persist {
     pub checks: Vec<crate::turns::Check>,
     /// Whose plan limits the card shows (`attachPlanUsage`).
     pub plan: Option<crate::plan_usage::Cli>,
+    /// The terminal whose turn ended, to watch for Claude's suggested next prompt.
+    pub turn_ended: Option<Units>,
 }
 
 /// A plain local terminal launch, as `createTerminalSession` reads its config.
@@ -1120,6 +1122,8 @@ impl Store {
                 let heavy =
                     num(o, "totalToolCalls") > 10.0 && field(o, "status") == Some(&s("working"));
                 put(o, "status", s("waiting"));
+                let shown = text(o, "terminalId").filter(|t| !t.is_empty());
+                persist.turn_ended = shown.filter(|_| !is_codex_session(o)).cloned();
                 put(
                     o,
                     "animationState",

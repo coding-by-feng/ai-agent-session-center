@@ -319,6 +319,7 @@ The socket, presence and the window's own state (`hub.rs`, `ws.rs`, `desk.rs`, `
 and every broadcast, control, claims, the workspace's save and load, clear-all, rooms, the queue and what it sent, and the
 saved prompts. `offline-compare.sh presence` and `queue`, `hub-live.sh`.
 
+
 Accepted differences in these slices: `replay` sends nothing (Node sends events without a `type`, up to 500 full cards);
 presence says 127.0.0.1, and Rust's and Node's lists are apart until P4; the queue and saved prompts are Rust's own file in
 switched mode; a room list is also sent on to Node; a body that is not JSON and an undecodable id get a JSON 400 (Node: an
@@ -331,3 +332,14 @@ does not take the flag behind it; an id that is more than letters, digits, `-` a
 also reads quoted and attached flags. As Node does it: an SSH password and an API key are typed after a prompt or its time
 limit, an ops shell has the API key, and any loopback port counts as same-origin. Until the switch-over: the terminal list
 and limit do not see Node's terminals, the last username is each server's own, and scrollback is not kept over a restart.
+
+Reading the screen (`vt/`, `interruption.rs`, `btw.rs`, `suggestion.rs`, `input_box.rs`, `screen_marks.rs` in the server
+crate; `readers.rs` in the app): the terminal emulator (the pieces of xterm.js 5.5 Node renders with) and what is read off
+it: a failure banner (`interruption`), a `/btw` answer (`btwAnswers`), Claude's suggested next prompt (`promptSuggestion`)
+and `POST /api/terminals/:id/take-input`. `vt-compare.mts` (screens), `readers-compare.mts` (the readers, their timers and
+what was typed), `readers-live.sh` (a fake Claude with an input box, on Node and on the front door, about two minutes).
+Accepted differences: a repeat (`REP`) draws at most 4M characters per screen, and the counts of inserting, deleting and
+scrolling lines and of tab stops are capped, where Node hangs; an image is taken only from a folder (and as a file) of this
+user's, so another user's `/tmp/claude-queue-images` is refused; a failure is put on the card on the terminal's own thread.
+As in Node: each new failure line is told at once (only the same line is held back for 60 s), and two takes at once both
+read and clear the box.

@@ -30,10 +30,10 @@ const SWEEP_EVERY: Duration = Duration::from_secs(3600);
 fn tmp() -> PathBuf {
     std::env::var_os("LITEPLUS_TMP").map_or_else(|| "/tmp".into(), PathBuf::from)
 }
-fn images_dir() -> PathBuf {
+pub fn images_dir() -> PathBuf {
     tmp().join("claude-queue-images")
 }
-fn files_dir() -> PathBuf {
+pub fn files_dir() -> PathBuf {
     let uid = liteplus_server::pty::own_uid();
     tmp().join(format!("claude-terminal-files-{uid}"))
 }

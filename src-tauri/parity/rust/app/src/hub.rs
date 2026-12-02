@@ -347,6 +347,7 @@ fn on_terminal(
                 terminals::probe(id, tx, *probe);
             }
             terminals::write_input(id, &data);
+            crate::readers::typed(id, &data);
             crate::dialogs::note_input(id, &data);
         }
         Frame::Resize { cols, rows, .. } => {

@@ -26,6 +26,7 @@ mod popups;
 mod queue;
 mod queue_routes;
 mod queues;
+mod readers;
 mod recaps;
 mod reopen;
 mod restart;

@@ -273,6 +273,7 @@ pub async fn input(State(node): State<Original>, req: Request) -> Response {
     } else if data.len() > MAX_WRITE {
         return error(400, "{\"error\":\"Data too large (max 50MB)\"}");
     } else {
+        crate::readers::sent(&id, &text);
         terminals::write_input(&id, &text);
     }
     json("{\"ok\":true}".into())

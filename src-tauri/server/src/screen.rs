@@ -8,10 +8,10 @@ use regex::Regex;
 /// `getTerminalOutputTail`'s default.
 pub const TAIL_BYTES: usize = 2048;
 
-const SPACE: &str = r"[\t\n\x0b\x0c\r \u{a0}\u{1680}\u{2000}-\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}\u{feff}]";
+pub(crate) const SPACE: &str = r"[\t\n\x0b\x0c\r \u{a0}\u{1680}\u{2000}-\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}\u{feff}]";
 
 /// ASCII letters in either case, `~` for `\s*`.
-fn loose(phrase: &str) -> String {
+pub(crate) fn loose(phrase: &str) -> String {
     phrase
         .chars()
         .map(|c| match c {
@@ -38,17 +38,33 @@ fn spinner() -> String {
 }
 
 /// A pattern that does not compile matches nothing (the tests below would fail).
-struct Pattern(Option<Regex>);
+pub(crate) struct Pattern(Option<Regex>);
 impl Pattern {
-    fn new(pattern: &str) -> Self {
+    pub(crate) fn new(pattern: &str) -> Self {
         Self(Regex::new(pattern).ok())
+    }
+    pub(crate) fn is_match(&self, text: &str) -> bool {
+        self.0.as_ref().is_some_and(|r| r.is_match(text))
+    }
+    /// What the pattern matched first, and its first group.
+    pub(crate) fn first<'a>(&self, text: &'a str) -> Option<(&'a str, &'a str)> {
+        let found = self.0.as_ref()?.captures(text)?;
+        let group = |at| found.get(at).map_or("", |m| m.as_str());
+        Some((group(0), group(1)))
     }
     fn last(&self, text: &str) -> Option<usize> {
         self.0.as_ref()?.find_iter(text).last().map(|m| m.start())
     }
-    fn strip(&self, text: &str) -> String {
+    pub(crate) fn count(&self, text: &str) -> usize {
+        self.0.as_ref().map_or(0, |r| r.find_iter(text).count())
+    }
+    pub(crate) fn strip(&self, text: &str) -> String {
+        self.replace(text, "")
+    }
+    /// `with` is taken as it is, with no `$`.
+    pub(crate) fn replace(&self, text: &str, with: &str) -> String {
         match &self.0 {
-            Some(r) => r.replace_all(text, "").into_owned(),
+            Some(r) => r.replace_all(text, regex::NoExpand(with)).into_owned(),
             None => text.into(),
         }
     }
@@ -91,7 +107,7 @@ pub fn strip_ansi(text: &str) -> String {
 }
 
 /// The last `max` UTF-16 units; a pair cut in half becomes one replacement character.
-fn tail(text: &str, max: usize) -> String {
+pub(crate) fn tail(text: &str, max: usize) -> String {
     let all: Vec<u16> = text.encode_utf16().collect();
     String::from_utf16_lossy(&all[all.len().saturating_sub(max)..])
 }

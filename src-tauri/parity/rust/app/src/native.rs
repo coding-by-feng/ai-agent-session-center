@@ -357,6 +357,9 @@ pub fn apply_hook(
     }
     drop(store);
     crate::plan_files::hooked(persist.plan, &event(hook));
+    if let Some(t) = &persist.turn_ended {
+        crate::readers::turn_ended(&String::from_utf16_lossy(t));
+    }
     if event(hook) == "UserPromptSubmit" {
         crate::runtime_watch::prompted(&persist.session_id);
     }
@@ -667,6 +670,10 @@ pub fn router() -> Router<Original> {
         .route(
             "/api/terminals/{id}/write",
             axum::routing::post(crate::closing::input).fallback(original::proxy),
+        )
+        .route(
+            "/api/terminals/{id}/take-input",
+            axum::routing::post(crate::readers::take_input).fallback(original::proxy),
         )
         .route(
             "/api/terminals/{id}/prefill-output",

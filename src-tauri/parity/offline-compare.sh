@@ -1,9 +1,9 @@
 #!/bin/zsh
-# offline-compare.sh files|commands|uploads|conversation|sleep|presence|launch|ready|queue [cases] [seed]: builds that replay and runs its compare
+# offline-compare.sh files|commands|uploads|conversation|sleep|presence|launch|ready|queue|readers|vt [cases] [seed]: builds that replay and runs its compare
 # on a scratch HOME and data folder.
 set -eu
 here=${0:A:h}; root=${REPO:-${here:h:h}}; what=$1; shift
-case $what in files|commands|uploads|sleep|presence|launch|ready|queue) cases=20000 ;; conversation) cases=1000 ;; *) echo "files, commands, uploads, conversation, sleep, presence, launch, ready or queue"; exit 1 ;; esac
+case $what in files|commands|uploads|sleep|presence|launch|ready|queue|readers) cases=20000 ;; conversation|vt) cases=1000 ;; *) echo "files, commands, uploads, conversation, sleep, presence, launch, ready, queue, readers or vt"; exit 1 ;; esac
 (cd $here/../server && cargo build -q --example ${what}_replay)
 bin=$(cd $here/../server && cargo metadata --format-version 1 --no-deps | sed 's/.*"target_directory":"\([^"]*\)".*/\1/')/debug/examples/${what}_replay
 S=$(mktemp -d "${SCRATCH_DIR:-${TMPDIR:-/tmp}}/aasc-$what-XXXXXX"); K=
@@ -15,6 +15,7 @@ unset CODEX_HOME CLAUDE_CONFIG_DIR
 more=($S/w)
 case $what in
   uploads) more=($S/data) ;;
+  vt) more=() ;;
   commands) K=$(mktemp -d /private/tmp/aascXXXXXX); more=($S $K) ;;
 esac
 cd $root

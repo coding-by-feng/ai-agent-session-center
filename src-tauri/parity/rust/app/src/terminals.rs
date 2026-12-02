@@ -114,6 +114,7 @@ struct Term {
     listed: Listed,
     /// `tapTerminalOutput`: the raw output from now on.
     taps: Mutex<Vec<tokio::sync::mpsc::Sender<Vec<u8>>>>,
+    readers: Mutex<crate::readers::Readers>,
     /// `noteTerminalOutput`.
     last_output: std::sync::atomic::AtomicU64,
 }
@@ -170,7 +171,15 @@ pub fn write_input(id: &str, data: &str) {
     let data = liteplus_server::pty::clean_input(data);
     if let Some(t) = term(id).filter(|_| !data.is_empty()) {
         let _ = t.pty.write(data.as_bytes());
+        crate::readers::written(id, &data);
     }
+}
+
+/// What its screen is read for.
+pub fn readers<R>(id: &str, f: impl FnOnce(&mut crate::readers::Readers) -> R) -> Option<R> {
+    let t = term(id)?;
+    let mut readers = t.readers.lock().ok()?;
+    Some(f(&mut readers))
 }
 
 /// `prefillTerminalOutput`.
@@ -615,6 +624,7 @@ pub fn spawn(
             }
             // Read until the line is typed and, when something waits for Claude Code, until its banner.
             hand(&tx, bytes);
+            crate::readers::output(&out_id, &said);
             if let Some(t) = term(&out_id) {
                 t.last_output
                     .store(now_ms() as u64, std::sync::atomic::Ordering::Relaxed);
@@ -660,6 +670,7 @@ pub fn spawn(
             ..after_start.listed.clone()
         },
         taps: Mutex::new(Vec::new()),
+        readers: Mutex::default(),
         last_output: std::sync::atomic::AtomicU64::new(0),
     });
     if let Ok(mut terms) = TERMS.lock() {
