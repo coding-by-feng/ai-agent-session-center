@@ -50,6 +50,7 @@ pub fn now_replacing(id: &[u16], replaces: Option<&Units>) {
     let _sending = SENDING.lock();
     if let Some(m) = message(id, replaces, None) {
         hub::send_all(&m);
+        crate::keep_awake::poke();
     }
 }
 
@@ -60,6 +61,7 @@ pub fn card(session: liteplus_jsjson::Object) {
     hub::send_all(&format!(
         "{{\"type\":\"session_update\",\"session\":{body}}}"
     ));
+    crate::keep_awake::poke();
 }
 
 /// `{type:'session_removed', sessionId}`.
@@ -69,6 +71,7 @@ pub fn removed(id: &[u16]) {
     hub::send_all(&format!(
         "{{\"type\":\"session_removed\",\"sessionId\":{id}}}"
     ));
+    crate::keep_awake::poke();
 }
 
 /// `{type:'chat_grew', sessionId}`.
@@ -101,6 +104,7 @@ pub fn schedule(id: Units, replaces: Option<Units>, team: Option<Json>) {
         let _sending = SENDING.lock();
         if let Some(m) = message(&id, replaces.as_ref(), team.as_deref()) {
             hub::send_all(&m);
+            crate::keep_awake::poke();
         }
         if let Some(t) = team {
             hub::send_all(&format!("{{\"type\":\"team_update\",\"team\":{t}}}"));

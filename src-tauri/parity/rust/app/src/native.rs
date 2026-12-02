@@ -496,6 +496,12 @@ pub fn router() -> Router<Original> {
         .route("/api/health-check", get(health_check))
         .route("/api/sessions", get(sessions))
         .route("/api/mq-stats", get(mq_stats))
+        .route(
+            "/api/config/keep-awake",
+            get(crate::keep_awake::get_state)
+                .post(crate::keep_awake::set)
+                .fallback(original::proxy),
+        )
         .route("/api/hook-stats", get(crate::hook_counts::get_stats))
         .route(
             "/api/hook-stats/reset",

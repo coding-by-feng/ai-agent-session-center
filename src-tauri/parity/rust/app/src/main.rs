@@ -16,6 +16,7 @@ mod history;
 mod hook_counts;
 mod hub;
 mod idle;
+mod keep_awake;
 mod launch;
 mod lists;
 mod local;
@@ -64,6 +65,7 @@ async fn main() {
     uploads::start();
     conversation::start();
     idle::start();
+    keep_awake::start();
     let app = native::router()
         .merge(units::router())
         .layer(axum::middleware::from_fn_with_state(
