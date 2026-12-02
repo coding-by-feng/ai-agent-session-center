@@ -14,6 +14,7 @@ const ask = (s, path, method = 'GET', body) => new Promise((done, fail) => {
 });
 let bad = 0, checks = 0;
 const same = (what, [a, b]) => { checks++; const [x, y] = [a, b].map((v) => JSON.stringify(v)); if (process.env.SHOW) console.log(`${what}: ${x.slice(0, 400)}`); if (x !== y) { bad++; console.log(`DIFFER ${what}\n node ${x.slice(0, 900)}\n rust ${y.slice(0, 900)}`); } };
+const must = (what, ok) => { checks++; if (!ok) { bad++; console.log(`NOT REACHED: ${what}`); } };
 const both = async (what, f) => { const v = await Promise.all(sides.map(f)); same(what, v); return v; };
 // A timing is a number that is ≥ 0; latency is compared to the second (each hook says it was sent ~N s ago).
 const timing = (t, coarse) => Object.fromEntries(Object.entries(t).map(([k, v]) => [k, typeof v !== 'number' || v < 0 ? `bad ${v}` : coarse ? Math.round(v / 1000) : 'ms']));
@@ -53,6 +54,11 @@ try {
   if (process.env.SHOW) console.log('told', socks.map((c) => c.told.length), socks.map((c) => c.types));
   same('hook_stats sent', socks.map((c) => c.told.length > 0 && c.told.length <= 3));
   same('last hook_stats', socks.map((c) => shape(c.told.at(-1)).totalHooks));
+  // POST /api/reset: every dashboard is told to clear its browser copy.
+  await both('reset the browsers', (s) => ask(s, '/api/reset', 'POST').then((r) => [r.status, r.body]));
+  await tick(500);
+  same('told to clear', socks.map((c) => c.types.has('clearBrowserDb')));
+  must('a dashboard was told to clear', socks.every((c) => c.types.has('clearBrowserDb')));
   await both('reset again', (s) => ask(s, '/api/hook-stats/reset', 'POST'));
   await stats('reset');
   await both('bad method', (s) => ask(s, '/api/hook-stats/reset').then((r) => r.status));

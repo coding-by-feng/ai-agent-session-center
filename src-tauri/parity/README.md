@@ -348,8 +348,10 @@ passes validation (HTTP or the queue file) is counted as `hookStats.ts` counts i
 /api/hook-stats/reset` answer from Rust for a plainly local request, and a hook that changed a card sends `hook_stats`,
 at most once a second with the latest held back, as `wsManager.broadcast` throttles it. Checks: `offline-compare.sh
 hookstats` (5,000 random sequences, 52,507 snapshots, as `processHookEvent` reads `hook_sent_at`: strings, arrays,
-booleans) and `hookstats-live.sh` (22 match). Delivery latency and processing time are measured, so the live check
-compares them only to the second and by shape. As in Node: a hook sent with a future time counts as 0 ms late.
+booleans) and `hookstats-live.sh` (25 match). Delivery latency and processing time are measured, so the live check
+compares them only to the second and by shape. As in Node: a hook sent with a future time counts as 0 ms late. The same check shows `POST /api/reset` needs no port: the original's `clearBrowserDb` reaches the dashboards through
+the socket relay. The other settings routes stay the original's until it is removed (P5): `GET /api/config`, the hooks
+status/install/uninstall and the alert levels read and write the same files and send nothing a dashboard misses.
 
 Keep-awake (`keep_awake.rs` in the server crate and in the app): in switched mode the saved mode
 (`server-config.json` `keepAwake`) is read at start, one holder process (`caffeinate -i -s -w <pid>`, or
