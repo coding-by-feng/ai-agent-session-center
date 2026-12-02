@@ -412,6 +412,8 @@ fn skew() -> f64 {
 /// `POST /api/hooks`: the original still validates and answers (and owns hook stats, terminals and
 /// broadcasts); an event it accepted is applied to the Rust store too.
 async fn hooks(State(node): State<Original>, req: Request) -> Response {
+    // `processHookEvent`'s `receivedAt`.
+    let received = now_ms();
     // A web page must not reach the store: in switched mode Node's own gates are not in the way.
     let mine = crate::local::is_from_here(&req);
     if mine && *crate::terminals::SWITCHED && crate::lists::HOOKS.too_many(HOOKS_A_SECOND) {
@@ -436,7 +438,7 @@ async fn hooks(State(node): State<Original>, req: Request) -> Response {
         };
         let applied = match hook_queue::validate(&hook) {
             Ok(hook) if crate::queue::is_codex_internal(hook) => None,
-            Ok(hook) => apply_hook(hook),
+            Ok(hook) => crate::hook_counts::apply(hook, received),
             Err(why) => {
                 let why = stringify(&Json::Str(units(&why)));
                 let why = String::from_utf16_lossy(&why);
@@ -494,6 +496,11 @@ pub fn router() -> Router<Original> {
         .route("/api/health-check", get(health_check))
         .route("/api/sessions", get(sessions))
         .route("/api/mq-stats", get(mq_stats))
+        .route("/api/hook-stats", get(crate::hook_counts::get_stats))
+        .route(
+            "/api/hook-stats/reset",
+            axum::routing::post(crate::hook_counts::reset),
+        )
         .route(
             "/api/sessions/history",
             get(crate::history::sessions_history),

@@ -13,6 +13,7 @@ mod file_cache;
 mod files;
 mod gate;
 mod history;
+mod hook_counts;
 mod hub;
 mod idle;
 mod launch;

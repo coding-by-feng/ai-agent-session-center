@@ -23,6 +23,7 @@ pub mod floating;
 pub mod frames;
 pub mod history_resume;
 pub mod hook_queue;
+pub mod hook_stats;
 pub mod idle;
 pub mod input_box;
 pub mod interruption;

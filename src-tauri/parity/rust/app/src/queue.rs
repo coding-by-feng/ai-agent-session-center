@@ -16,7 +16,7 @@ use axum::extract::{Request, State};
 use liteplus_jsjson::{Json, Object, Units, units};
 use liteplus_server::hook_queue::{Line, TRUNCATE_THRESHOLD, read_line, split};
 
-use crate::native::{apply_hook, now_ms};
+use crate::native::now_ms;
 use crate::original::{self, Original};
 
 #[derive(Default)]
@@ -161,7 +161,7 @@ fn apply(r: &mut Reader, chunk: &[u8]) -> Vec<String> {
             Some(Line::Errored) => r.errored += 1.0,
             Some(Line::Processed(hook)) => {
                 if let Some(hook) = hook {
-                    apply_hook(&hook);
+                    crate::hook_counts::apply(&hook, now_ms());
                 }
                 r.processed += 1.0;
                 forwarded.push(String::from_utf16_lossy(liteplus_server::hook_queue::trim(
