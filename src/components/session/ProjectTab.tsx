@@ -973,6 +973,7 @@ function ImageViewer({ src, alt, filePath, caption, fullscreen }: ImageViewerPro
 
 export default function ProjectTab({ projectPath, initialPath, initialIsFile, preferInitialFile, navigateToFile, persistId, onOpenBrowserTab, onPathChange, originSessionId }: ProjectTabProps) {
   const [currentPath, setCurrentPath] = useState(initialPath || '/');
+  const [currentPathIsFile, setCurrentPathIsFile] = useState(Boolean(initialPath && initialIsFile));
   const [entries, setEntries] = useState<DirEntry[]>([]);
   const [file, setFile] = useState<FileContent | null>(null);
   const [loading, setLoading] = useState(false);
@@ -1249,6 +1250,7 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
       if (dirVersionRef.current !== version) return;
       setEntries(data.items);
       setCurrentPath(relPath);
+      setCurrentPathIsFile(false);
       onPathChange?.(relPath, false);
     } catch {
       // Silently ignore — "Not a directory" and other errors are non-fatal
@@ -1317,6 +1319,7 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
       cacheFile(relPath, data);
       setFile(data);
       setCurrentPath(relPath);
+      setCurrentPathIsFile(true);
       onPathChange?.(relPath, true);
 
       // Add to tabs if not already open
@@ -1435,6 +1438,7 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
       touchCachedFile(tab.path);
       setFile(cached);
       setCurrentPath(tab.path);
+      setCurrentPathIsFile(true);
       setActiveTabPath(tab.path);
       setError(null);
       setEditingNewFile(null);
@@ -1461,6 +1465,7 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
             touchCachedFile(last.path);
             setFile(fallback);
             setCurrentPath(last.path);
+            setCurrentPathIsFile(true);
             setActiveTabPath(last.path);
             onPathChange?.(last.path, true);
           } else {
@@ -1486,15 +1491,15 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
     }
   }, [loadDir, loadFile]);
 
-  // Derive the current directory path (parent of file if viewing a file)
+  // Selection kind survives draft editing and is independent of the preview.
   const currentDirPath = useMemo(() => {
-    if (file) {
+    if (currentPathIsFile) {
       const parts = currentPath.split('/').filter(Boolean);
       parts.pop();
       return '/' + parts.join('/');
     }
     return currentPath;
-  }, [currentPath, file]);
+  }, [currentPath, currentPathIsFile]);
 
   // New file
   const handleNewFile = useCallback(async (name: string) => {
@@ -1503,7 +1508,7 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
     setEditingNewFile(newPath);
     setNewFileContent('');
     setFile(null);
-  }, [currentPath]);
+  }, [currentDirPath]);
 
   const handleSaveNewFile = useCallback(async () => {
     if (!editingNewFile) return;
@@ -2591,6 +2596,7 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
               }}
               onDirSelect={(relPath) => {
                 setCurrentPath(relPath);
+                setCurrentPathIsFile(false);
                 onPathChange?.(relPath, false);
                 // Expanding a directory is NOT a terminal action — the user is
                 // still navigating, so the overlay deliberately stays open.
