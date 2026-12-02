@@ -35,6 +35,7 @@ pub mod launch_kinds;
 pub mod launch_line;
 pub mod launch_queue;
 pub mod memory;
+pub mod cli_auth;
 pub mod model_catalog;
 pub mod notes;
 pub mod pending_requests;

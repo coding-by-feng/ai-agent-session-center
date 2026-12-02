@@ -395,3 +395,21 @@ matched: the log line's wording, and Node's stdout banner tolerance applies to l
 (the same). Checks: `offline-compare.sh models` (the two normalizers and Node's real `queryClaudeCli` fed one probe line
 through a fake child), 4 seeds × 20,000 match; `models-live.sh` (fake `claude` and `codex` that list, fail, print a
 banner first, stay silent or exit; clock moved past each cache's life) 22 checks match on both servers.
+
+CLI sign-in (`cli_auth.rs` in the server crate and in the app): in switched mode `GET /api/cli-auth[?refresh=1]` and
+`POST /api/cli-auth/:cli/login` (the LIVE page's "not logged in · Log in" strip, shown in Lite) are Rust's for a
+plainly local request. The enabled CLIs come from the data folder's `server-config.json` (Node's spread over its
+defaults, then `enabledClis.includes`: a string matches by substring, `null`, a number, a boolean or an object throws).
+Each runs `claude auth status` / `codex login status` through a login shell in the home folder, in its own process
+group (15 s, then SIGTERM, SIGKILL 5 s later); Node's parsers word for word (JS `\s`, multiline `^`/`$` at CR, LS and
+PS, ASCII-only case folding, `lastLine` cut at 200 UTF-16 units); each reading kept 5 min, `?refresh=1` (one value,
+exactly `1`) re-reads after 10 s, one run per CLI at a time. The login opens a plain shell in the home folder with a
+card (`command` stored as `claude`, as Node's), the asking dashboard in control, and types the fixed line as is
+(`claude auth login && exit`, `codex login && exit`: never the Codex flags or the status-line tap). A remote caller (a
+phone, with its once-a-minute limit) stays Node's until the phone moves. Not matched: Rust reads `server-config.json` at
+each check, Node at its start (the same unless the file is edited by hand while it runs); with a broken
+`enabledClis` the login's 500 is JSON, not Express's page; a spawn error's detail wording. Checks: `offline-compare.sh
+cliauth` (both parsers and the settings reading) 5 seeds × 20,000 match; `cliauth-live.sh` (fake `claude auth` and
+`codex login`: signed in, out, API key, unknown, missing, a run that never ends; three settings files) 15 checks match.
+Also left out, no Lite caller: `POST /api/tmux-sessions` and `POST /api/terminals/register` (its only caller, the
+Electron PTY host, is gone).

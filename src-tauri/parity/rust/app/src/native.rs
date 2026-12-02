@@ -595,6 +595,14 @@ pub fn router() -> Router<Original> {
         )
         .route("/api/commands", get(crate::lists::command_list))
         .route(
+            "/api/cli-auth",
+            get(crate::cli_auth::check).fallback(original::proxy),
+        )
+        .route(
+            "/api/cli-auth/{cli}/login",
+            axum::routing::post(crate::cli_auth::login).fallback(original::proxy),
+        )
+        .route(
             "/api/claude/models",
             get(crate::models::claude).fallback(original::proxy),
         )

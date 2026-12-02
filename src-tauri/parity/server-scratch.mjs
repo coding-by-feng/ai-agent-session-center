@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 const scratch = mkdtempSync(join(process.env.SCRATCH_DIR ?? tmpdir(), 'aasc-parity-'));
 for (const dir of ['home', 'data', 'queue', 'bin']) mkdirSync(join(scratch, dir), { recursive: true });
+// PARITY_SERVER_CONFIG: the data folder's server-config.json, as a check needs it before the server reads it.
+if (process.env.PARITY_SERVER_CONFIG) writeFileSync(join(scratch, 'data', 'server-config.json'), process.env.PARITY_SERVER_CONFIG);
 // The server must never see this Mac's real processes (its 20 s scan would turn every running claude
 // into a card): ps, pgrep and lsof print nothing here, except the fake agents among a process's own children
 // (a close must find the agent in its terminal).
@@ -61,6 +63,8 @@ chmodSync(join(scratch, 'bin', 'ssh'), 0o755);
 writeFileSync(join(scratch, 'bin', 'claude'), `#!/bin/sh
 # The model-list probe (-p --input-format stream-json) goes to a fake that answers it, when a check names one.
 [ -n "$PARITY_CLAUDE_MODELS" ] && [ "$1" = "-p" ] && [ "$3" = "stream-json" ] && exec "$PARITY_CLAUDE_MODELS" "$@"
+# claude auth … goes to a fake that answers as a check says, when one is named.
+[ -n "$PARITY_CLAUDE_AUTH" ] && [ "$1" = auth ] && exec "$PARITY_CLAUDE_AUTH" "$@"
 for a in "$@"; do [ "$a" = "-p" ] && { IN=$(cat); sleep "\${PARITY_CLAUDE_DELAY:-1}"; case "$IN" in *PARITY-P-FAIL*) exit 1;; *PARITY-P-EMPTY*) exit 0;; *"--- SESSION"*) printf '%s\\n' "1. Given $(printf '%s' "$IN" | cksum)" "$(for x in "$@"; do printf '[%s]' "$x"; done)" '' '* last';  exit 0;; esac; printf 'Here is the day:\\n- Worked on the parity check\\n2) Wrote the stub\\n'; exit 0; }; done
 ARGS=$(for a in "$@"; do printf '[%s]' "$a"; done)
 SID="" SRC=startup

@@ -1,5 +1,6 @@
 mod agenda;
 mod broadcast;
+mod cli_auth;
 mod closing;
 mod codex;
 mod conversation;

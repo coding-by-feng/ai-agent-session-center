@@ -328,6 +328,8 @@ pub enum Typed {
     After(String, String),
     /// `createTerminal`'s own launch, still to be wrapped for tmux or the other computer.
     Fresh(Box<Fresh>),
+    /// `writeWhenReady(…, { raw: true })`: a fixed line typed exactly as given, its Enter included (a CLI's login).
+    Raw(String),
 }
 
 pub struct Fresh {
@@ -401,6 +403,9 @@ impl Fresh {
 impl Typed {
     /// The bytes to write, with the Enter. A Codex line may wait for `codex --help`.
     async fn text(self, id: &str, remote: bool) -> Option<String> {
+        if let Typed::Raw(raw) = self {
+            return Some(raw);
+        }
         let (before, typed) = match self {
             Typed::After(before, line) => (before, Typed::Line(line)),
             Typed::Fresh(f) if remote && !f.use_tmux && f.tmux_session.is_none() => {
@@ -415,7 +420,7 @@ impl Typed {
 
     async fn line(self, id: &str, remote: bool) -> Option<String> {
         match self {
-            Typed::Nothing => None,
+            Typed::Nothing | Typed::Raw(_) => None,
             Typed::Line(line) | Typed::After(_, line) => {
                 let line = match remote {
                     true => line,
@@ -568,7 +573,7 @@ pub fn spawn(
                 let name = match &typed {
                     Typed::Fresh(f) => api_key_env(&f.command),
                     Typed::Line(line) | Typed::After(_, line) => api_key_env(line),
-                    Typed::Nothing => api_key_env("claude"),
+                    Typed::Nothing | Typed::Raw(_) => api_key_env("claude"),
                 };
                 env.retain(|(k, _)| k != name);
                 env.push((name.into(), key));

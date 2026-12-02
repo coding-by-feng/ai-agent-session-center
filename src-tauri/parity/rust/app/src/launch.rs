@@ -585,6 +585,67 @@ fn start(body: &Object, creator: &liteplus_jsjson::Units) -> Response {
     json(format!("{{\"ok\":true,\"terminalId\":\"{id}\"}}"))
 }
 
+/// `openCliLoginTerminal` for this computer: a plain shell in the home folder, its card, the asking dashboard
+/// in control, and the fixed login line typed as is once the shell is ready. `Err`: 429 with Node's capacity
+/// message, or none for a failed start. Not `createTerminal`'s request path: no dedup, and the last username stays.
+pub fn open_login(line: String, creator: &Units) -> Result<String, Option<String>> {
+    let _opening = terminals::opening();
+    terminals::capacity(1, 0).map_err(Some)?;
+    let home = terminals::home();
+    let id = new_id();
+    terminals::enter_runtime();
+    // `createTerminal` names every launch, so the folder's count moves on.
+    let _ = auto_session_name(&home, &home);
+    let after = AfterStart {
+        commands: Vec::new(),
+        give_up: Some(GIVE_UP),
+        from_gate: false,
+        tmux: false,
+        remote_control: None,
+        api_key: None,
+        lite: false,
+        ops: false,
+        confirm_trust: true,
+        listed: Listed {
+            host: "localhost".into(),
+            work_dir: home.clone(),
+            ..Listed::default()
+        },
+        login: None,
+        password: None,
+    };
+    let (gate, opens) = tokio::sync::oneshot::channel();
+    if let Err(e) = terminals::spawn(&id, &home, Typed::Raw(line), after, Some(opens)) {
+        eprintln!("[front door] terminal {id} failed: {e}");
+        return Err(None);
+    }
+    let card = TerminalCard {
+        terminal_id: id.clone(),
+        host: "localhost".into(),
+        username: String::new(),
+        port: 0.0,
+        auth_method: String::new(),
+        key_path: None,
+        working_dir: home.clone(),
+        work_dir: home.clone(),
+        home,
+        title: None,
+        command: "claude".into(),
+        startup_command: None,
+        fork_of: None,
+        floating: false,
+        character_model: None,
+        permission_mode: None,
+        model: None,
+        effort_level: None,
+        restore: Restore::default(),
+    };
+    crate::copies::register(&card, None);
+    crate::hub::note(&units(&id), creator, true);
+    let _ = gate.send(None);
+    Ok(id)
+}
+
 /// Node's deduplication: a live card answers the request.
 fn already_open(a: &Ask) -> Option<Response> {
     if a.force {
