@@ -57,6 +57,9 @@ try {
   await both('the holder stopped on its own', state);
   await post('off', '{"mode":"off"}');
   same('saved off', sides.map(saved));
+  // The front door's own original read the same mode and was told each change: after off nothing holds at all.
+  await until('every holder let go, the front door\'s original\'s too', () => holders().every((h) => !alive(h.pid)));
+  must('the front door\'s original held too while always', holders().some((h) => !sides.some((s) => h.args.endsWith(` ${s.pid}`))));
   same('holders started', sides.map((s) => mineOf(s).length));
 } catch (e) { bad++; console.log(`NOT REACHED: ${e.message}`); }
 agent.kill();

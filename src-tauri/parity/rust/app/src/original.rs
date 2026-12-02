@@ -153,6 +153,19 @@ impl Original {
         res.text().await.ok()
     }
 
+    /// A JSON POST answered by the original itself (as this machine): whether it said yes.
+    pub async fn post_json(&self, target: &str, body: String) -> bool {
+        let sent = self
+            .client
+            .post(format!("{}{target}", self.base))
+            .header("content-type", "application/json")
+            .body(body)
+            .timeout(Duration::from_secs(10))
+            .send()
+            .await;
+        sent.is_ok_and(|r| r.status().is_success())
+    }
+
     pub fn stop(&self) {
         if let Ok(mut slot) = self.child.lock()
             && let Some(mut child) = slot.take()

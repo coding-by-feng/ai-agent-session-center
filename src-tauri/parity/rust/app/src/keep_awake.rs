@@ -208,6 +208,14 @@ pub async fn set(State(node): State<Original>, req: Request) -> Response {
         s.mode = mode;
     }
     evaluate();
+    // The original still runs beside Rust, read the same saved mode at its start and holds by it: told the new one,
+    // it lets go when Rust does. Its sessions are none of the busy ones, so it never holds longer than Rust.
+    let told = format!("{{\"mode\":\"{}\"}}", mode.name());
+    if !node.post_json("/api/config/keep-awake", told).await {
+        eprintln!(
+            "[keep-awake] The original did not take the new mode; it may hold this computer awake"
+        );
+    }
     match STATE.lock() {
         Ok(mut s) => answer(&mut s),
         Err(_) => crate::closing::error(500, "{\"success\":false,\"error\":\"keep-awake\"}"),

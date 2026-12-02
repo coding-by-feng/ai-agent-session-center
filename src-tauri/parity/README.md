@@ -356,5 +356,5 @@ Keep-awake (`keep_awake.rs` in the server crate and in the app): in switched mod
 `systemd-inhibit`/PowerShell elsewhere) runs while awake, the sessions are re-checked on every card update or
 removal (on the keep-awake thread, never under the caller's locks) and once a minute, and `GET`/`POST
 /api/config/keep-awake` answer for a plainly local request; a body that is not a JSON object or list is the
-original's to refuse. Check: `keepawake-live.sh` (31 match) with a fake `caffeinate` first on PATH: the script
+original's to refuse. Each accepted mode is also sent to the original, which runs beside Rust and read the same saved mode at its start: else it would hold the computer awake after Rust let go. Check: `keepawake-live.sh` (32 match) with a fake `caffeinate` first on PATH: the script
 refuses to run otherwise, and stops only the holders it logged.
