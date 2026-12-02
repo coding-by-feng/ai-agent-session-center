@@ -31,12 +31,16 @@ fn made(body: &Object, card: &Object, parent: Option<Object>, home: &std::path::
         Some(Json::Str(t)) => String::from_utf16_lossy(t),
         _ => String::new(),
     };
-    let answer = floating::last_assistant(
-        &text("sessionId"),
-        &text("projectPath"),
-        Some(&text("transcriptPath")),
-        home,
-    );
+    let answer = match floating::is_claude_origin(card) {
+        true => floating::last_assistant(
+            &text("sessionId"),
+            &text("projectPath"),
+            Some(&text("transcriptPath")),
+            home,
+        ),
+        false if text("transcriptPath").is_empty() => None,
+        false => floating::last_codex_answer(std::path::Path::new(&text("transcriptPath"))),
+    };
     let prompt = floating::prompt(&a, answer.clone());
     let j = |t: Option<String>| t.map_or(Json::Null, |t| Json::Str(units(&t)));
     let line = prompt

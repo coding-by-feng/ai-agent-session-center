@@ -117,7 +117,7 @@ await both('keys', '/api/ssh-keys');
 for (const s of sides) { const d = join(s.home, '.ssh'); mkdirSync(d, { recursive: true }); for (const n of ['id_rsa', 'id_rsa.pub', 'known_hosts', 'known_hosts.old', 'config', 'config.d', 'authorized_keys', 'authorized_keys2', '.hidden', 'zed', 'Key', 'é', 'a.pub.bak', "it's"]) writeFileSync(join(d, n), 'x'); }
 await both('keys', '/api/ssh-keys');
 for (const p of ['', '?path=', '?path=/p/0', '?path=/p/two', '?path=/p/term', '?path=/p/q', '?path=/none', '?path=/p/0&path=/p/two', '?path=%2Fp%2F3', '?path=%ff']) await both('resume', `/api/sessions/resume-command${p}`);
-for (const [id, dir] of [['live-1', '/p/live'], ["li've", '/p/live2']]) for (const s of sides) await ask(s, '/api/hooks', post({ session_id: id, hook_event_name: 'SessionStart', cwd: dir, source: 'startup', model: 'claude-opus-5-5', claude_pid: 999990, tty_path: '/dev/ttys99' + dir.length }));
+for (const [id, dir] of [['live-1', '/p/live'], ["li've", '/p/live2']]) for (const s of sides) await ask(s, '/api/hooks', post({ session_id: id, hook_event_name: 'SessionStart', cwd: dir, source: 'startup', model: 'claude-opus-5-5', claude_pid: null, tty_path: '/dev/ttys99' + dir.length }));
 await tick(400);
 for (const p of ['/p/live', '/p/live2']) await both('resume live', `/api/sessions/resume-command?path=${p}`);
 

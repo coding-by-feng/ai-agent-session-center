@@ -7,6 +7,7 @@ use liteplus_jsjson::{parse, stringify, units, Json, Object, Units};
 use liteplus_server::chat_page::{self, Failed};
 use liteplus_server::conversation::{cli_of, Homes, Reader};
 use liteplus_server::diff::{self, Hunk};
+use liteplus_server::secrets::{Place, Touch};
 use liteplus_server::subagent_page;
 use liteplus_server::text16::{field, items, lossy, obj, object, put, rec, str, string, text};
 
@@ -222,6 +223,24 @@ fn small(name: &str, args: &[Json]) -> Json {
                 .to_vec(),
         ),
         "unified" => hunks(&diff::unified_hunks(a)),
+        "touch" => {
+            let place = Place {
+                home: lossy(arg(2)),
+                project: Some(lossy(arg(1))).filter(|p| !p.is_empty()),
+            };
+            let said = match place.touch(args.first()) {
+                Some(Touch::Content(paths)) => {
+                    Json::Arr(paths.into_iter().map(Json::Str).collect())
+                }
+                Some(Touch::Named) => text("named"),
+                None => Json::Null,
+            };
+            let looks = match args.first() {
+                Some(Json::Str(t)) => Json::Bool(place.path(&lossy(t))),
+                _ => Json::Null,
+            };
+            Json::Arr(vec![said, looks])
+        }
         "patch" => Json::Arr(diff::apply_patch(a).iter().map(|o| o.json()).collect()),
         _ => Json::Arr(vec![
             hunks(&diff::all_added(a)),

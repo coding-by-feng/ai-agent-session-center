@@ -209,6 +209,7 @@ pub async fn delete(State(node): State<Original>, req: Request) -> Response {
             end.is_none()
         });
     }
+    crate::hub::drop_control(&units(&id));
     crate::broadcast::removed(&units(&id));
     if asked != id {
         crate::broadcast::removed(&units(&asked));
@@ -272,8 +273,7 @@ pub async fn input(State(node): State<Original>, req: Request) -> Response {
     } else if data.len() > MAX_WRITE {
         return error(400, "{\"error\":\"Data too large (max 50MB)\"}");
     } else {
-        // A PTY write can block; the answer does not wait for it (nor does Node's).
-        tokio::task::spawn_blocking(move || terminals::write_input(&id, &text));
+        terminals::write_input(&id, &text);
     }
     json("{\"ok\":true}".into())
 }

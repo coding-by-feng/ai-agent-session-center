@@ -36,6 +36,14 @@ fn target(path: &str) -> Option<(String, String)> {
     }
 }
 
+/// `POST /api/sessions/clear-all`, Rust's own once switched.
+pub async fn clear_all(state: State<Original>, req: Request) -> Response {
+    match crate::closing::mine(&req) {
+        true => crate::desk::clear_all(state, req).await,
+        false => session_edit(state, req).await,
+    }
+}
+
 pub async fn session_edit(State(node): State<Original>, req: Request) -> Response {
     let remote = !crate::local::is_plain_local(&req);
     let is_delete = req.method() == axum::http::Method::DELETE;
@@ -79,6 +87,10 @@ pub async fn session_edit(State(node): State<Original>, req: Request) -> Respons
             } else {
                 store.delete_session(&units(&id), crate::native::now_ms());
             }
+        }
+        crate::hub::drop_control(&units(&id));
+        if is_delete {
+            crate::broadcast::removed(&units(&id));
         }
         return res;
     }

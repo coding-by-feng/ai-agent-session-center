@@ -45,7 +45,7 @@ const record = (): string => {
     () => ({ type: 'user', cwd: pick(PLACES), permissionMode: pick(['default', 'bypassPermissions', 'plan', 'acceptEdits', '', 'a b', 'x'.repeat(41), 'x'.repeat(40), 7, 'né']), timestamp: t, message: { role: 'user', content: pick(['hi', '"cwd":"/q"', 'a b', 'x y']) } }),
     () => ({ type: 'assistant', timestamp: t, isSidechain: side, message: pick<any>([{ model: pick(MODELS), content: [{ type: 'text', text: 'x'.repeat(int(40)) }] }, null, { model: 7 }, undefined]) }),
     () => ({ type: 'system', subtype: 'local_command', timestamp: t, isSidechain: side, content: pick(['<local-command-stdout>Set model to Opus 5.5</local-command-stdout>', '<local-command-stdout>Set effort level to high (this session only)</local-command-stdout>', '<local-command-stdout>Set model to claude-sonnet-5-5 and saved as your default for new sessions</local-command-stdout>', '<command-name>/model</command-name><command-args>opus</command-args>', '<local-command-stdout>Kept model as Opus 5.5</local-command-stdout>', '<local-command-stdout>Set effort level to ultracode: x</local-command-stdout>', 7]), ...(chance(0.7) ? { commandRun: pick<any>([{ command: 'model', args: pick(['', 'opus', 'sonnet', 'claude-haiku-5-5', 'opus[1m]', '; rm']) }, { command: 'effort', args: pick(['high', 'max', 'auto', 'ultracode', '', 'x']) }, { command: 'clear' }, null]) } : {}) }),
-    () => ({ type: 'turn_context', timestamp: t, payload: pick<any>([{ model: pick(MODELS), effort: pick(['high', 'low', null, 'x']), cwd: pick(PLACES) }, null]) }),
+    () => ({ type: 'turn_context', timestamp: t, payload: pick<any>([{ model: pick(MODELS), effort: pick(['high', 'low', null, 'x', '']), cwd: pick(PLACES), approval_policy: pick(['never', 'never', 'never', 'on-request', undefined]), sandbox_policy: pick<any>([{ type: 'danger-full-access' }, { type: 'danger-full-access' }, { type: 'read-only' }, null, undefined]) }, null]) }),
     () => ({ type: 'session_meta', timestamp: t, payload: pick<any>([{ cwd: pick(PLACES) }, null, { cwd: 7 }]) }),
     () => ({ type: 'session_meta', cwd: pick([...PLACES, 7, null]), payload: { cwd: pick(PLACES) } }),
     () => ({ type: 'summary', summary: '"cwd":"/p/one" "permissionMode":"plan"' }),
@@ -60,6 +60,8 @@ const UUIDS = ['0a1b2c3d-0000-4000-8000-00000000000a', '0A1B2C3D-0000-4000-8000-
 const enc = (p: string) => pick([`-${p.replace(/^\//, '').replace(/\//g, '-')}`, p.replace(/^\//, '').replace(/\//g, '-'), `-${p.replace(/^\//, '').replace(/[/.]/g, '-')}`]);
 const fresh = () => {
   rmSync(root, { recursive: true, force: true });
+  const day = join(home, 'codex/sessions/2026/10/20'); rmSync(join(home, 'codex'), { recursive: true, force: true });
+  if (chance(0.6)) { mkdirSync(day, { recursive: true }); for (const u of UUIDS.slice(0, 4).filter(() => chance(0.6))) { const f = join(day, `rollout-2026-10-20T00-00-00-${chance(0.3) ? u.toLowerCase() : u}.jsonl`); if (chance(0.05)) { mkdirSync(`${f}x`, { recursive: true }); continue; } writeFileSync(f, Array.from({ length: int(14) }, record).join('\n') + pick(['', '\n'])); } }
   if (chance(0.03)) return;
   mkdirSync(root, { recursive: true });
   for (let i = int(5); i > 0; i--) {
@@ -115,7 +117,7 @@ for (let i = 0; i < Math.ceil(N / 40); i++) {
   const some: [string, unknown[], string][] = [];
   for (let k = 0; k < 4; k++) {
     const id = pick(UUIDS.slice(0, chance(0.8) ? 3 : 7)), project = pick(PLACES), title = pick([null, 'T', 'a "b"']);
-    const plan = await H.planHistoryResume(id, project, { codex: join(dir, 'no-codex') });
+    const plan = await H.planHistoryResume(id, project, { codex: join(home, 'codex') });
     const w = plan && { sshCommand: plan.command, sshConfig: { command: plan.command }, ...(plan.permissionMode === undefined ? {} : { permissionMode: plan.permissionMode }), ...(title === null ? {} : { title }), ...(plan.model === undefined ? {} : { model: plan.model }), ...(plan.effortLevel === undefined ? {} : { effortLevel: plan.effortLevel }), dir: plan.workingDir ?? null };
     some.push(['history', [id, project, home, title], out(w)]);
   }

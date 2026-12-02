@@ -1,7 +1,5 @@
 //! Switched mode's setters for Rust-owned cards (plainly local requests; `edits.rs` asks here first).
 //! A body its route would refuse, or a card Rust does not have, goes to Node, which refuses it.
-//! Sharing a card does not raise the rooms' revision here: Node numbers it, and this Mac's copy of the
-//! rooms does not depend on sharing (a remote device gets no Rust card at all).
 use axum::http::{HeaderMap, header};
 use axum::response::Response;
 use liteplus_jsjson::{Json, Object, Units, parse, stringify, units};
@@ -94,6 +92,8 @@ async fn followed(node: &Original, id: &str) -> String {
     "normal".into()
 }
 
+static SWITCHING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 fn set(id: &str, edit: &Edit) {
     let write = match STORE.lock() {
         Ok(mut store) => session_edits::apply(&mut store, &units(id), edit),
@@ -119,6 +119,9 @@ fn share_all() -> usize {
         }
         Err(_) => Vec::new(),
     };
+    if !shown.is_empty() {
+        crate::rooms::republish();
+    }
     for id in &shown {
         crate::broadcast::now(id);
     }
@@ -180,6 +183,10 @@ pub async fn apply(
                     format!("{{\"ok\":true,\"aiPopupEnabled\":{on}}}")
                 }
                 Edit::RemoteVisible(on) => {
+                    crate::rooms::republish();
+                    if !on {
+                        crate::hub::tell_presence();
+                    }
                     format!("{{\"success\":true,\"remoteVisible\":{on}}}")
                 }
                 _ => return None,
@@ -216,8 +223,10 @@ pub async fn apply(
         }
         "muted" | "alerted" => {
             let on = body.get(&units(action)) == Some(&Json::Bool(true));
+            // One switch at a time, in the order they came, while the level is asked for.
+            let _switching = SWITCHING.lock().await;
             let follows = followed(node, &found).await;
-            let mem = card(&found)?;
+            let mem = card(&found).unwrap_or_default();
             let own = session_edits::own_level(&mem);
             if let Some(level) = session_edits::level_after(action == "alerted", own, &follows, on)
             {

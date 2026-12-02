@@ -3,6 +3,7 @@
 use std::sync::LazyLock;
 
 use crate::launch_line::{is_js_space, strip_ansi_esc, JS_SPACE};
+use crate::shell_words;
 
 /// A stored login (`sshConfig`). The password is never part of it: only a new launch has one.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -88,20 +89,36 @@ pub fn launch_line(
     work_dir: &str,
     tmux_session: Option<&str>,
     use_tmux: bool,
+    api_key: Option<(&str, &str)>,
     now_ms: u64,
 ) -> String {
     if let Some(name) = tmux_session {
         return format!("tmux attach -t '{}'", sq(name));
     }
-    let inner = format!(
-        "cd '{}' && export AGENT_MANAGER_TERMINAL_ID='{}' && {CLASSIC}{command}",
-        sq(work_dir),
-        sq(terminal_id)
-    );
+    let key = api_key.map(|(name, key)| format!("export {name}='{}' && ", sq(key)));
+    let key = key.unwrap_or_default();
+    let inner = format!("{}{CLASSIC}{key}{command}", entering(terminal_id, work_dir));
     match use_tmux {
         true => crate::launch_line::tmux_session_line(&inner, now_ms),
         false => inner,
     }
+}
+
+fn entering(terminal_id: &str, work_dir: &str) -> String {
+    let (dir, id) = (sq(work_dir), sq(terminal_id));
+    format!("cd '{dir}' && export AGENT_MANAGER_TERMINAL_ID='{id}' && ")
+}
+
+/// What `launch_line` puts before the command outside tmux, as it is typed. `CLASSIC` has an expansion that the shell
+/// must read, so the rest is encoded around it.
+pub fn launch_prefix(terminal_id: &str, work_dir: &str, api_key: Option<(&str, &str)>) -> String {
+    let key = api_key.map(|(name, key)| format!("export {name}='{}' && ", sq(key)));
+    ascii(&entering(terminal_id, work_dir)) + CLASSIC + &ascii(&key.unwrap_or_default())
+}
+
+/// Words of quoted text, with nothing a line editor acts on.
+fn ascii(line: &str) -> String {
+    shell_words::typed(&shell_words::plain(line))
 }
 
 /// Who types a relaunch line, which decides how its folder is quoted.
@@ -124,16 +141,17 @@ pub fn prefix(terminal_id: &str, working_dir: &str, quoting: Quoting) -> String 
         return id;
     }
     let cd = match quoting {
-        Quoting::Raw => format!("cd '{working_dir}'"),
-        Quoting::Escaped => format!("cd '{}'", sq(working_dir)),
+        // Node leaves a quote in the folder's name as it is, and the shell runs what follows it.
+        Quoting::Raw | Quoting::Escaped => format!("cd '{}'", sq(working_dir)),
         Quoting::Popup => format!("cd '{}'", working_dir.replace('\'', r#"'"'"'"#)),
         Quoting::Home => match (working_dir, working_dir.strip_prefix("~/")) {
             ("~", _) => "cd ~".into(),
-            (_, Some(rest)) => format!("cd ~/'{}'", sq(rest)),
+            (_, Some(rest)) => format!("cd ~ && cd './{}'", sq(rest)),
             _ => format!("cd '{}'", sq(working_dir)),
         },
     };
-    format!("{id}{cd} && ")
+    // By itself: the line that follows may be one that cannot be read.
+    ascii(&format!("{id}{cd}")) + " && "
 }
 
 /// The last `max` UTF-16 units of `buffer`, as `slice(-max)` (a half pair becomes U+FFFD, which no test reads).
@@ -166,6 +184,8 @@ pub struct ReadyWatch {
 pub const READY_QUIET_MS: u64 = 50;
 /// When a remote shell that showed no prompt is typed into anyway.
 pub const READY_TIMEOUT_MS: u64 = 10_000;
+/// The same, a shell on this computer.
+pub const LOCAL_READY_TIMEOUT_MS: u64 = 2_000;
 
 impl ReadyWatch {
     pub fn feed(&mut self, data: &str) {
@@ -237,6 +257,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn what_goes_before_a_line_is_plain() {
+        let keys = |t: &str| {
+            t.chars()
+                .any(|c| !c.is_ascii() || c.is_control() || c == '!')
+        };
+        for dir in ["/x/\u{15}touch y #", "/x/£!\n\u{1b}#", "~/é\u{3}", "/w/密"] {
+            for q in [
+                Quoting::Raw,
+                Quoting::Escaped,
+                Quoting::Popup,
+                Quoting::Home,
+            ] {
+                assert!(!keys(&prefix("term-1", dir, q)), "{dir:?}");
+            }
+            let line = launch_prefix("term-1", dir, Some(("K", "k\u{3}é'")));
+            assert!(!keys(&line), "{line:?}");
+            assert!(line.contains(CLASSIC));
+        }
+        assert_eq!(
+            launch_prefix("t", "/w/a b", Some(("K", "k'ey"))) + "claude",
+            launch_line("claude", "t", "/w/a b", None, false, Some(("K", "k'ey")), 0)
+        );
+    }
+
+    #[test]
     fn a_password_is_typed_twice_at_most_and_never_after_the_shell() {
         let mut w = PasswordWatch::default();
         assert!(w.feed("me@h's password: "));
@@ -278,13 +323,17 @@ mod tests {
             let all = prefix("t", dir, q);
             all["export AGENT_MANAGER_TERMINAL_ID='t' && ".len()..].to_string()
         };
-        assert_eq!(cd("/a'b", Quoting::Raw), "cd '/a'b' && ");
+        assert_eq!(cd("/a'b", Quoting::Raw), r"cd '/a'\''b' && ");
         assert_eq!(cd("/a'b", Quoting::Escaped), r"cd '/a'\''b' && ");
         assert_eq!(cd("/a'b", Quoting::Popup), r#"cd '/a'"'"'b' && "#);
-        assert_eq!(cd("~/a'b", Quoting::Home), r"cd ~/'a'\''b' && ");
+        assert_eq!(cd("~/a'b", Quoting::Home), r"cd ~ && cd './a'\''b' && ");
         assert_eq!(cd("~", Quoting::Home), "cd ~ && ");
         assert_eq!(cd("~", Quoting::Raw), "cd '~' && ");
         assert_eq!(cd("", Quoting::Home), "");
+        assert_eq!(
+            cd("/é", Quoting::Escaped),
+            "cd \"$(printf '/\\303\\251')\" && "
+        );
     }
 
     #[test]

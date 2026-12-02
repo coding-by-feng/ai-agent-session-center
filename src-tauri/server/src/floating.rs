@@ -1,5 +1,5 @@
 //! The AI popups (`floatingPrompt.ts`, `floatingSessionSpawner.ts`): the prompt, the label, the previous
-//! answer and the launch line of a popup on a local `claude` card. Text stays in UTF-16 units until it is
+//! answer and the launch line of a popup on a Claude or Codex card. Text stays in UTF-16 units until it is
 //! typed, so a label cut inside a pair is Node's.
 use std::path::Path;
 
@@ -265,8 +265,57 @@ pub fn last_assistant(
         Some(t) => t.to_path_buf(),
         None => transcript_file(id, project, home)?,
     };
-    let bytes = std::fs::read(file).ok()?;
+    let bytes = read_file(&file)?;
     last_assistant_in(&String::from_utf8_lossy(&bytes)).ok()?
+}
+
+fn last_codex_answer_in(file: &str) -> Option<Units> {
+    let strip = crate::proceed_request::strip_codex_memory_citation;
+    let said = |t: &[u16]| !trim(t).is_empty();
+    let mut event = None;
+    for line in file.rsplit('\n') {
+        let record = match parse(&units(js_trim(line))) {
+            Some(Json::Obj(o)) => o,
+            // `null.payload` throws, and Node gives the whole file up.
+            Some(Json::Null) => return None,
+            _ => continue,
+        };
+        let Some(Json::Obj(p)) = record.get(&units("payload")) else {
+            continue;
+        };
+        let is = |o: &Object, k: &str, v: &str| o.get(&units(k)) == Some(&Json::Str(units(v)));
+        if is(&record, "type", "response_item")
+            && is(p, "type", "message")
+            && is(p, "role", "assistant")
+        {
+            if let Some(Json::Arr(content)) = p.get(&units("content")) {
+                let texts = content.iter().filter_map(|b| match b {
+                    Json::Obj(b) => match b.get(&units("text")) {
+                        Some(Json::Str(t)) if said(t) => Some(&t[..]),
+                        _ => None,
+                    },
+                    _ => None,
+                });
+                let texts: Vec<&[u16]> = texts.collect();
+                let answer = strip(&texts.join(&0x0A));
+                if said(&answer) {
+                    return Some(answer);
+                }
+            }
+        }
+        if event.is_none() && is(&record, "type", "event_msg") && is(p, "type", "agent_message") {
+            if let Some(Json::Str(m)) = p.get(&units("message")) {
+                event = Some(strip(m)).filter(|m| said(m));
+            }
+        }
+    }
+    event
+}
+
+/// `readCodexLastAssistant`.
+pub fn last_codex_answer(rollout: &Path) -> Option<Units> {
+    let bytes = read_file(rollout)?;
+    last_codex_answer_in(&String::from_utf8_lossy(&bytes))
 }
 
 /// `resolveOriginCli` says Claude.
@@ -298,6 +347,39 @@ pub struct Launch {
     pub effort: Option<String>,
 }
 
+const STAND_IN: &str = "'\u{E000}'";
+
+/// What may be typed inside quotes: the line editor acts on control characters even there (^C drops the line, and
+/// what follows would be typed as a command). Line ends and tabs become plain ones.
+fn typed_text(prompt: &[u16]) -> String {
+    let text = String::from_utf16_lossy(prompt).replace("\r\n", "\n");
+    text.replace('\t', "    ")
+        .chars()
+        .map(|c| if c == '\r' { '\n' } else { c })
+        .filter(|c| *c == '\n' || !c.is_control())
+        .collect()
+}
+
+/// A transcript a hook named: a regular file, and not an endless one.
+fn read_file(path: &Path) -> Option<Vec<u8>> {
+    const MOST: u64 = 512 * 1024 * 1024;
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut open = std::fs::OpenOptions::new();
+    let file = open
+        .read(true)
+        .custom_flags(nix::libc::O_NONBLOCK)
+        .open(path)
+        .ok()?;
+    let found = file.metadata().ok()?;
+    if !found.is_file() || found.len() > MOST {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(MOST).read_to_end(&mut bytes).ok()?;
+    Some(bytes)
+}
+
 /// `spawnFloatingSession`'s launch line on a local Claude `origin`; `parent` is the card of the terminal
 /// the text was selected in.
 pub fn launch(
@@ -307,13 +389,14 @@ pub fn launch(
     prompt: &[u16],
     home: &Path,
 ) -> Launch {
+    let codex = !is_claude_origin(origin);
     let some = |t: &Option<String>| t.clone().filter(|t| !t.is_empty());
     let model = some(&a.model).or_else(|| text(origin, "model"));
     let effort = some(&a.effort).or_else(|| text(origin, "effortLevel"));
     let parent = parent.unwrap_or(origin);
     let id = resumable_id(parent);
     let remote = crate::relaunch::login(parent).is_some() && crate::relaunch::on_remote(parent);
-    let resume = if remote || id.starts_with("term-") || !safe_id(&id) {
+    let resume = if codex || remote || id.starts_with("term-") || !safe_id(&id) {
         Some(id.clone()).filter(|id| !id.is_empty())
     } else {
         let project = text(parent, "projectPath").unwrap_or_default();
@@ -325,18 +408,26 @@ pub fn launch(
         )
     };
     let used = matches!(parent.get(&units("promptHistory")), Some(Json::Arr(p)) if !p.is_empty());
-    let quoted = String::from_utf16_lossy(prompt).replace('\'', r#"'"'"'"#);
-    let line = match resume.filter(|_| a.inherit && used) {
-        None => format!("claude '{quoted}'"),
-        Some(id) if safe_id(&id) && !id.starts_with("term-") => {
-            format!("claude --resume '{id}' --fork-session '{quoted}'")
+    let quoted = typed_text(prompt).replace('\'', r#"'"'"'"#);
+    let start = match resume.filter(|_| a.inherit && used) {
+        None if codex => "codex".to_string(),
+        Some(id) if codex && safe_id(&id) && !id.starts_with("term-") => {
+            format!("codex fork '{id}'")
         }
-        Some(_) => format!("claude --continue --fork-session '{quoted}'"),
+        Some(_) if codex => "codex fork --last".into(),
+        None => "claude".into(),
+        Some(id) if safe_id(&id) && !id.starts_with("term-") => {
+            format!("claude --resume '{id}' --fork-session")
+        }
+        Some(_) => "claude --continue --fork-session".into(),
     };
-    let line = reconstruct_permission_flags(&line, text(origin, "permissionMode").as_deref());
+    // The flags are put on around a stand-in: a rewriter that reads the text could break its quotes.
+    let line = format!("{start} {STAND_IN}");
+    let mode = text(origin, "permissionMode").filter(|_| !codex);
+    let line = reconstruct_permission_flags(&line, mode.as_deref());
     let line = apply_claude_launch_flags(&line, model.as_deref(), effort.as_deref());
     Launch {
-        line,
+        line: line.replacen(STAND_IN, &format!("'{quoted}'"), 1),
         model: Some(sanitize_model_id(model.as_deref())).filter(|m| !m.is_empty()),
         effort,
     }

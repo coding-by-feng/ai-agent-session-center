@@ -1,4 +1,4 @@
-//! Switched mode's AI popups (`spawn-floating`) on a local `claude` card, and a local card's ops shell, for
+//! Switched mode's AI popups (`spawn-floating`), and a card's ops shell, for
 //! plainly local requests. A body or an origin that is not ours is Node's, which refuses it.
 use axum::body::Body;
 use axum::extract::{Request, State};
@@ -11,6 +11,7 @@ use liteplus_server::{floating, relaunch};
 use crate::closing::{card, error, mine, path_id, resolve, text};
 use crate::native::{STORE, json};
 use crate::original::{self, Original};
+use crate::terminals::Keeps;
 use crate::{copies, restart, terminals};
 
 const MAX_BODY: usize = 51 * 1024 * 1024;
@@ -48,16 +49,21 @@ pub async fn spawn(State(node): State<Original>, req: Request) -> Response {
         _ => None,
     };
     let asked = args.as_ref().map(|a| String::from_utf16_lossy(&a.origin));
-    let origin = asked
-        .and_then(|a| card(&resolve(&a)?))
-        .filter(|c| relaunch::is_claude(c) && floating::is_claude_origin(c));
+    let origin = asked.and_then(|a| card(&resolve(&a)?));
     let (Some(args), Some(origin)) = (args, origin) else {
         return original::proxy(State(node), Request::from_parts(parts, Body::from(bytes))).await;
     };
+    // It reads a transcript and opens a terminal: both block.
+    let opened = tokio::task::spawn_blocking(move || open_popup(&args, &origin)).await;
+    opened.unwrap_or_else(|_| refuse(400, false, "Failed to create terminal"))
+}
+
+fn open_popup(args: &floating::Args, origin: &Object) -> Response {
+    let _opening = terminals::opening();
     if let Err(why) = terminals::capacity(1, 0) {
         return refuse(429, true, &why);
     }
-    match popup(&args, &origin) {
+    match popup(args, origin) {
         Ok((terminal, label)) => {
             let mut o = Object::default();
             o.set(units("ok"), Json::Bool(true));
@@ -80,9 +86,15 @@ fn popup(
     if args.mode == "translate-answer" {
         let id = text(origin, "sessionId").unwrap_or_default();
         let transcript = text(origin, "transcriptPath");
-        answer = project
-            .as_deref()
-            .and_then(|p| floating::last_assistant(&id, p, transcript.as_deref(), &home));
+        answer = match floating::is_claude_origin(origin) {
+            true => project
+                .as_deref()
+                .and_then(|p| floating::last_assistant(&id, p, transcript.as_deref(), &home)),
+            false => transcript
+                .filter(|t| !t.is_empty())
+                .or_else(|| crate::runtime_watch::find_rollout(&relaunch::resumable_id(origin)))
+                .and_then(|file| floating::last_codex_answer(std::path::Path::new(&file))),
+        };
         if answer.is_none() {
             return Err("Could not read the previous assistant answer for this session. Translation requires a Claude Code or Codex transcript.".into());
         }
@@ -102,14 +114,21 @@ fn popup(
     }
     let parent = args.spawn_terminal.as_deref().and_then(card_of_terminal);
     let launch = floating::launch(args, origin, parent.as_ref(), &prompt, &home);
-    let ultra = launch.effort.as_deref() == Some("ultracode");
+    let ultra = floating::is_claude_origin(origin) && launch.effort.as_deref() == Some("ultracode");
     let commands = match ultra {
         true => vec!["/effort ultracode".to_string()],
         false => Vec::new(),
     };
     let dir = restart::relaunch_dir(origin);
-    let opened = restart::open_line(&dir, origin, &launch.line, commands, false, Quoting::Popup)
-        .ok_or("Failed to create terminal")?;
+    let opened = restart::open_line(
+        &dir,
+        origin,
+        &launch.line,
+        commands,
+        Keeps::default(),
+        Quoting::Popup,
+    )
+    .ok_or("Failed to create terminal")?;
     restart::consume_link(&dir);
     let label = floating::label(args);
     let name = text(origin, "title")
@@ -137,6 +156,12 @@ pub async fn ops(State(node): State<Original>, req: Request) -> Response {
     let Some((mem, asked)) = found else {
         return original::proxy(State(node), req).await;
     };
+    let opened = tokio::task::spawn_blocking(move || open_ops(mem, asked)).await;
+    opened.unwrap_or_else(|_| refuse(500, false, "Failed to reconnect ops terminal"))
+}
+
+fn open_ops(mem: Object, asked: String) -> Response {
+    let _opening = terminals::opening();
     if let Err(why) = terminals::capacity(0, 1) {
         return refuse(429, false, &why);
     }
@@ -161,7 +186,7 @@ pub async fn ops(State(node): State<Original>, req: Request) -> Response {
         ..l
     });
     let opened = restart::safe_dir(dir.as_deref().unwrap_or("~"))
-        .and_then(|dir| terminals::open_ops(dir, login));
+        .and_then(|dir| terminals::open_ops(dir, login, restart::asks_trust(&mem)));
     let Some(terminal) = opened else {
         return refuse(500, false, "Failed to reconnect ops terminal");
     };

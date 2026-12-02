@@ -1,5 +1,5 @@
-//! How to reopen a session that is only in the history (`server/historyResume.ts`): what its saved Claude
-//! conversation says about where and how it ran. A Codex conversation is Node's to reopen.
+//! How to reopen a session that is only in the history (`server/historyResume.ts`): what its saved Claude or Codex
+//! conversation says about where and how it ran.
 use std::path::{Path, PathBuf};
 
 use liteplus_jsjson::{parse, Json, Object, Units};
@@ -12,6 +12,8 @@ const CHUNK: u64 = 1024 * 1024;
 
 #[derive(Default)]
 pub struct Plan {
+    /// `claude`, `codex`, or `codex` with its bypass flag.
+    pub command: String,
     pub working_dir: Option<String>,
     pub permission_mode: Option<String>,
     pub model: Option<String>,
@@ -22,6 +24,7 @@ pub struct Plan {
 struct Scan {
     launch_dir: Option<String>,
     mode: Option<String>,
+    codex_bypass: bool,
     /// The lines the runtime reading uses, cut down to what it reads.
     runtime: Vec<Units>,
 }
@@ -69,7 +72,12 @@ impl Scan {
         }
         let mut row = kept(&entry, &["type", "subtype", "timestamp", "isSidechain"]);
         if says(&entry, "type", "turn_context") {
-            let said = rec(&entry, "payload").map(|p| kept(p, &["model", "effort"]));
+            let turn = rec(&entry, "payload");
+            let free = |p| says(p, "type", "danger-full-access");
+            self.codex_bypass = turn.is_some_and(|p| {
+                says(p, "approval_policy", "never") && rec(p, "sandbox_policy").is_some_and(free)
+            });
+            let said = turn.map(|p| kept(p, &["model", "effort"]));
             row = kept(&entry, &["type", "timestamp"]);
             crate::text16::put(&mut row, "payload", Json::Obj(said.unwrap_or_default()));
         } else if says(&entry, "type", "assistant") {
@@ -127,31 +135,53 @@ fn working_dir(file: &Path, launch: Option<String>, project: &str, home: &Path) 
     found.or(launch.as_deref()).or(project).map(String::from)
 }
 
-/// `planHistoryResume`, of a Claude conversation: `None` when this disk has none of that id.
-pub fn plan(id: &str, project: &str, home: &Path) -> Option<Plan> {
+/// `planHistoryResume`: `None` when this disk has no conversation of that id. `rollout` finds a Codex one's file.
+pub fn plan(
+    id: &str,
+    project: &str,
+    home: &Path,
+    rollout: impl FnOnce() -> Option<PathBuf>,
+) -> Option<Plan> {
     if id.len() != 36 || !has_session_uuid(id) {
         return None;
     }
-    let file = transcript(id, project, home)?;
+    let claude = transcript(id, project, home);
+    let codex = claude.is_none();
+    let file = claude.or_else(rollout)?;
     let scan = Scan::of(&file).ok()?;
     let reading = session_runtime::from_transcript(&scan.runtime);
     let said = |key| string(&reading, key).map(|t| lossy(t));
+    if codex {
+        let project = Some(project).filter(|p| !p.is_empty());
+        let bypass = match scan.codex_bypass {
+            true => " --dangerously-bypass-approvals-and-sandbox",
+            false => "",
+        };
+        return Some(Plan {
+            command: format!("codex{bypass}"),
+            working_dir: scan.launch_dir.or(project.map(String::from)),
+            permission_mode: None,
+            model: said("launchModel"),
+            effort: said("effort"),
+        });
+    }
     let set = field(&reading, "effortSet") == Some(&Json::Bool(true));
     Some(Plan {
+        command: "claude".into(),
         working_dir: working_dir(&file, scan.launch_dir, project, home),
         permission_mode: scan.mode,
         model: said("launchModel"),
-        effort: said("effort").filter(|_| set),
+        effort: said("effort").filter(|e| set && !e.is_empty()),
     })
 }
 
 /// The card `buildResumeCommand` is given.
 pub fn card(plan: &Plan, title: Option<&str>) -> Object {
     let mut card = object([
-        ("sshCommand", text("claude")),
+        ("sshCommand", text(&plan.command)),
         (
             "sshConfig",
-            Json::Obj(object([("command", text("claude"))])),
+            Json::Obj(object([("command", text(&plan.command))])),
         ),
     ]);
     for (key, value) in [

@@ -3,7 +3,7 @@
 //! every queue (the PUT and append routes, MCP centrals) and broadcasts each write as
 //! `queue_update`; one internal socket to Node (anonymous: no client id, so presence never counts
 //! it) seeds the copy from `GET /api/queues` and applies each update. Until it is connected and
-//! seeded, or once it drops, the reads go to Node. Saved prompts ride the same socket (`snippets.rs`).
+//! seeded, or once it drops, the reads go to Node. Switched, Rust keeps the queues (`queue_routes.rs`). Saved prompts ride the same socket (`snippets.rs`).
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -85,7 +85,8 @@ pub fn live() -> bool {
 
 /// Keeps the copy in step for the life of the front door (reconnecting every second after a drop).
 pub fn start(node: Original) {
-    if DB.is_none() {
+    // Switched, the queues and the saved prompts are Rust's own.
+    if DB.is_none() || *crate::terminals::SWITCHED {
         return;
     }
     tokio::spawn(async move {
@@ -98,7 +99,8 @@ pub fn start(node: Original) {
 }
 
 fn answered(req: &Request) -> bool {
-    LIVE.load(Ordering::SeqCst) && crate::local::is_plain_local(req)
+    crate::queue_routes::ours(req)
+        || LIVE.load(Ordering::SeqCst) && crate::local::is_plain_local(req)
 }
 
 pub async fn one(State(node): State<Original>, req: Request) -> Response {
@@ -139,6 +141,9 @@ pub async fn list(State(node): State<Original>, req: Request) -> Response {
 /// its answer is held until the copy has the version it names (at most a second), so a window that
 /// reads right after its own save gets that save.
 pub async fn write(State(node): State<Original>, req: Request) -> Response {
+    if crate::queue_routes::ours(&req) {
+        return crate::queue_routes::queue(State(node), req).await;
+    }
     let id = req
         .uri()
         .path()

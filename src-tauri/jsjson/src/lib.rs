@@ -8,7 +8,7 @@ mod print;
 
 pub use number::number_to_string;
 pub use parse::parse;
-pub use print::stringify;
+pub use print::{stringify, stringify_pretty};
 
 pub type Units = Vec<u16>;
 

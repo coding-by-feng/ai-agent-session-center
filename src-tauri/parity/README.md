@@ -195,9 +195,8 @@ A `claude` session on another computer (`ssh.rs` in the server crate; `terminals
 `popups.rs` in the app) is Rust's too: launch, restore, resume, reconnect, restart, fork, clone, popups, ops shell and kill.
 `ssh-compare.sh` runs the real `createTerminal` on a fake PTY and a fake clock (what it spawns and every line it types, to
 the millisecond); `relaunch-compare.sh` and `floating-compare.sh` have cards on other computers; the live scenario uses a
-fake `ssh` that asks one user for a password, so no check ever connects. Copied with its effects: a resume, a reconnect, a
-fork and a clone type the folder unescaped (`cd '<folder>'`), and a shell that shows no prompt for 10 s is typed into
-anyway, even at a password question. A terminal's input is written by its own thread (`pty.rs`): an `ssh` that reads
+fake `ssh` that asks one user for a password, so no check ever connects. Copied with its effects: a shell that shows no
+prompt for 10 s is typed into anyway, even at a password question. A terminal's input is written by its own thread (`pty.rs`): an `ssh` that reads
 nothing, as while it connects to a host that never answers, would otherwise hold up the socket that typed into it. Until
 the switch-over the two servers each remember their own last username, for a launch that names none.
 `GET /api/ssh-keys` and `POST /api/tmux-sessions` are Node's.
@@ -219,7 +218,7 @@ In switched mode `POST /api/hooks` reaches the Rust store only from a plainly lo
 validation (the scenario posts as a page would, and with bad hooks); anything else goes to Node, whose gate answers.
 
 A Rust terminal answers only a plainly local socket, and takes typing and resizes only from one that subscribed
-(`ws-terminal-check.mjs`, on a switched front door). The control baton and the phone's foreground rule are not ported.
+(`ws-terminal-check.mjs`, on a switched front door). The phone's foreground rule is not ported.
 
 Closing a terminal signals its children and hangs its shell up together; waiting for the children first let the shell of
 `claude --resume x || claude` start the fallback (tested with job control). The SIGSTOP held meanwhile closes what is left
@@ -298,3 +297,37 @@ cost is hidden when the runtime folder's parent is writable by others; a diff's 
 over 512 MB is judged by bytes and a line over 64 MB is skipped; a terminal Node runs has no size in `context-usage`; a
 password-change body over 64 KB is 413; repeated Origin or Sec-Fetch-Site headers go to Node. While a password is set
 everything is Node's (P4).
+
+
+Launching (`launch_kinds.rs`, `codex_models.rs`, `codex_ready.rs`, `launch_line.rs`, `launch.rs` in the app): every
+`POST /api/terminals`, for Claude, Codex, OpenCode, Antigravity and a plain command, local, over `ssh` and in tmux, and the
+resume, restart, fork, clone and popups of those agents. `offline-compare.sh launch` and `ready`, `launch-live.mjs` (fake
+agents only; run alone, it opens up to 75 terminals). A central's card is launched and relaunched plain.
+
+Lines a shell is typed (`shell_words.rs`): Node edits them as text, quoted text included, and can leave half of a quoted
+title or prompt for the shell to run. Here quoted text is hidden from the editors, the result is read back as the shell
+reads it, and it is typed only when every word of it is one of the given line's, the title, or the app's own; otherwise a
+relaunch types the line as it was given when its bare name would lose what holds the agent back, types nothing (409) when that line would also go on with another conversation, and otherwise starts from the agent's bare name; a launch types its command as it was given. A line that cannot be made plain as below is not typed; nor is one over 1,000 bytes to another computer's shell that shows no prompt. A command read from `ps` (a
+hook's `startup_command`) of an agent keeps only known flags with plain values, and no flag that loosens it when one that holds it back is lost;
+of anything else nothing is kept. Control characters are never typed, and every
+shell gets one ASCII line without `!` (a word with more is spelt with `printf`, which drops line ends at its end): oh-my-zsh's
+space key expands `!` inside a quoted text. A line over 1,000 bytes waits for the shell's line editor, because the kernel cuts it.
+`relaunch-compare.mts` states each difference; the unit tests hold what was proven to break out of Node's lines.
+
+The socket, presence and the window's own state (`hub.rs`, `ws.rs`, `desk.rs`, `rooms.rs`, `queue_routes.rs`, `queues.rs`,
+`snippets.rs` in the app; `presence.rs`, `queue_write.rs`, `snippets.rs`, `workspace.rs` in the server crate): the snapshot
+and every broadcast, control, claims, the workspace's save and load, clear-all, rooms, the queue and what it sent, and the
+saved prompts. `offline-compare.sh presence` and `queue`, `hub-live.sh`.
+
+Accepted differences in these slices: `replay` sends nothing (Node sends events without a `type`, up to 500 full cards);
+presence says 127.0.0.1, and Rust's and Node's lists are apart until P4; the queue and saved prompts are Rust's own file in
+switched mode; a room list is also sent on to Node; a body that is not JSON and an undecodable id get a JSON 400 (Node: an
+HTML page with a stack); no permessage-deflate (P4); output between a subscribe and its replay is neither lost nor
+doubled; a client that reads nothing is let go of after two missed beats (Node keeps it); a request goes on when its caller
+hangs up, as in Node, where each runs to its end; `terminal_closed` always says `exited`; a claim on an id with no card
+stays listed, as in Node; a resumed or restored Codex's API key is exported under its own name (Node: Anthropic's); the
+folder of a remote resume, reconnect, fork or clone is quoted; `--resume '<id>'` is stripped whole and `--fork-session`
+does not take the flag behind it; an id that is more than letters, digits, `-` and `_` is not typed; the Codex trust check
+also reads quoted and attached flags. As Node does it: an SSH password and an API key are typed after a prompt or its time
+limit, an ops shell has the API key, and any loopback port counts as same-origin. Until the switch-over: the terminal list
+and limit do not see Node's terminals, the last username is each server's own, and scrollback is not kept over a restart.

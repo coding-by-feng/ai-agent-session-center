@@ -111,3 +111,17 @@ pub async fn read(body: Body, max: usize) -> Result<Bytes, ()> {
     }
     Ok(all.into())
 }
+
+/// Node's handlers run to their end whoever hangs up: what a request changes is never left half done.
+pub async fn kept(req: Request, next: axum::middleware::Next) -> Response {
+    if matches!(
+        *req.method(),
+        axum::http::Method::GET | axum::http::Method::HEAD
+    ) {
+        return next.run(req).await;
+    }
+    match tokio::spawn(next.run(req)).await {
+        Ok(answer) => answer,
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}

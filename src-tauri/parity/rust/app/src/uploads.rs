@@ -619,15 +619,8 @@ fn resume_command_of(req: &Request) -> Response {
         Some(card) => relaunch::resume_line(card, &id, &home),
         None => {
             let id = id.replace('\'', r#"'"'"'"#);
-            Some(format!("claude --resume '{id}' || claude --continue"))
+            format!("claude --resume '{id}' || claude --continue")
         }
-    };
-    // Another CLI's card is not one this server starts again.
-    let Some(line) = line else {
-        return error(
-            404,
-            r#"{"error":"No resumable session found for this path"}"#,
-        );
     };
     let said = |t: &str| String::from_utf16_lossy(&stringify(&Json::Str(units(t))));
     json(format!(

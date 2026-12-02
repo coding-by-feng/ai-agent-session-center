@@ -1,8 +1,7 @@
-//! Switched mode's restart, resume and reconnect of a local `claude` card (`sessionRestart.ts`,
-//! `/resume`, `reconnectCardTerminal`), for plainly local requests. Anything else is Node's, which has
-//! no such card and refuses: another CLI, a central, a fork, a split pair, a HISTORY row.
+//! Switched mode's restart, resume and reconnect of a card (`sessionRestart.ts`, `/resume`,
+//! `reconnectCardTerminal`), for plainly local requests. A central's card comes back as a plain one.
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{LazyLock, Mutex};
 
 use axum::body::Body;
 use axum::extract::{Request, State};
@@ -15,7 +14,7 @@ use liteplus_server::ssh::{self, Quoting};
 use crate::closing::{card, error, mine, path_id, resolve, text};
 use crate::native::{STORE, json, now_ms};
 use crate::original::{self, Original};
-use crate::terminals::{self, Opened};
+use crate::terminals::{self, Keeps, Opened};
 
 const MAX_BODY: usize = 1024 * 1024;
 const JOIN: std::time::Duration = std::time::Duration::from_secs(15);
@@ -77,10 +76,8 @@ fn broadcast(id: &str) {
     crate::broadcast::now(&units(id));
 }
 
-/// A card this module relaunches.
-fn ours(card: &Object) -> bool {
-    relaunch::is_claude(card) && !truthy(card, "isFork") && !truthy(card, "isFloating")
-}
+/// Nothing that can be typed back keeps what holds the agent back.
+pub const NO_LINE: &str = "{\"error\":\"This session\u{2019}s command cannot be typed again safely. Start a new session in its folder.\"}";
 
 /// `validateWorkingDir`.
 pub fn safe_dir(dir: &str) -> Option<&str> {
@@ -98,22 +95,25 @@ pub fn open_line(
     card: &Object,
     line: &str,
     commands: Vec<String>,
-    lite: bool,
+    keeps: Keeps,
     quoting: Quoting,
 ) -> Option<Opened> {
+    let keeps = Keeps {
+        ask_trust: asks_trust(card),
+        ..keeps
+    };
     let place = relaunch::login(card)
         .filter(|l| ssh::is_remote(&l.host))
         .map(|login| terminals::Place { login, quoting });
-    terminals::open(safe_dir(dir)?, line, commands, GIVE_UP, lite, place)
+    terminals::open(safe_dir(dir)?, line, commands, GIVE_UP, keeps, place)
 }
 
 /// `open_line` with what the card's relaunch injects.
 pub fn open_in(
     dir: &str,
     card: &Object,
-    remote_control: Option<String>,
     line: &str,
-    lite: bool,
+    keeps: Keeps,
     quoting: Quoting,
 ) -> Option<Opened> {
     let mut commands = Vec::new();
@@ -121,14 +121,29 @@ pub fn open_in(
         if text(card, "effortLevel").as_deref() == Some("ultracode") {
             commands.push("/effort ultracode".to_string());
         }
-        commands.extend(remote_control.map(|n| format!("/remote-control {n}")));
+        commands.extend(
+            keeps
+                .remote_control
+                .as_ref()
+                .map(|n| format!("/remote-control {n}")),
+        );
     }
-    open_line(dir, card, line, commands, lite, quoting)
+    open_line(dir, card, line, commands, keeps, quoting)
+}
+
+/// A stored login that says the person answers its trust question (a phone's new folder).
+pub fn asks_trust(card: &Object) -> bool {
+    matches!(card.get(&units("sshConfig")), Some(Json::Obj(c))
+        if text(c, "username").is_some_and(|u| !u.is_empty())
+            && c.get(&units("autoConfirmTrust")) == Some(&Json::Bool(false)))
 }
 
 /// The Automation mark, which a relaunch keeps and a copy does not.
-fn marked(card: &Object) -> bool {
-    text(card, "hookLevel").as_deref() == Some("lite")
+fn marked(card: &Object) -> Keeps {
+    Keeps {
+        lite: text(card, "hookLevel").as_deref() == Some("lite"),
+        ..Keeps::default()
+    }
 }
 
 /// `reconnectSessionTerminal`: false when the card is gone.
@@ -173,37 +188,53 @@ pub async fn resume(State(node): State<Original>, req: Request) -> Response {
     let asked = asked.map(|a| crate::idle::heal(&a));
     let found = asked.clone().and_then(|a| Some((resolve(&a)?, a)));
     if let (None, Some(asked)) = (&found, asked) {
-        return match crate::reopen::from_history(&node, asked).await {
+        let creator = crate::hub::client_id(req.headers());
+        return match crate::reopen::from_history(&node, asked, creator).await {
             Some(answer) => answer,
             None => original::proxy(State(node), req).await,
         };
     }
-    let found = found.and_then(|(id, a)| Some((card(&id)?, id, a)));
+    let Some((id, asked)) = found.filter(|(id, _)| card(id).is_some()) else {
+        return original::proxy(State(node), req).await;
+    };
+    let client = req.headers().get("x-aasc-client-id");
+    let central = client.is_some_and(|v| v.as_bytes().starts_with(b"mcp:"));
+    // Opening a terminal blocks, and so does waiting for another resume of the card.
+    let done = tokio::task::spawn_blocking(move || resume_card(id, asked, central)).await;
+    done.unwrap_or_else(|_| error(500, "{\"error\":\"Failed to create new terminal\"}"))
+}
+
+fn resume_card(id: String, asked: String, central: bool) -> Response {
+    // Held to the end, reconnects too: a second ask must see the terminal this one opened, not open its own.
+    let _held = reconnects();
+    let Some(mem) = card(&id) else {
+        return error(500, "{\"error\":\"Session not found\"}");
+    };
     // Before the kind is looked at: Node has no such card, and would open a second agent from its history.
-    if let Some((mem, id, _)) = &found
-        && text(mem, "status").as_deref() != Some("ended")
-        && text(mem, "terminalId").is_some_and(|t| terminals::exists(&t))
+    if text(&mem, "status").as_deref() != Some("ended")
+        && text(&mem, "terminalId").is_some_and(|t| terminals::exists(&t))
     {
-        let id = liteplus_jsjson::stringify(&Json::Str(units(id)));
+        let id = liteplus_jsjson::stringify(&Json::Str(units(&id)));
         let id = String::from_utf16_lossy(&id);
         return json(format!(
             "{{\"ok\":true,\"alreadyRunning\":true,\"sessionId\":{id}}}"
         ));
     }
-    let Some((mem, id, asked)) = found.filter(|(mem, ..)| ours(mem)) else {
-        return original::proxy(State(node), req).await;
-    };
-    let Some(line) = relaunch::resume_line(&mem, &relaunch::resumable_id(&mem), &home()) else {
-        return original::proxy(State(node), req).await;
-    };
+    let line = relaunch::resume_line(&mem, &relaunch::resumable_id(&mem), &home());
+    if liteplus_server::launch_line::js_trim(&line).is_empty() {
+        return error(409, NO_LINE);
+    }
     let last = text(&mem, "lastTerminalId").filter(|t| terminals::exists(t));
     if let Some(last) = last {
-        let client = req.headers().get("x-aasc-client-id");
-        if client.is_some_and(|v| v.as_bytes().starts_with(b"mcp:")) {
+        if central {
             return error(
                 409,
                 "{\"ok\":false,\"code\":\"TERMINAL_OPEN\",\"error\":\"The session\u{2019}s terminal is still open.\"}",
             );
+        }
+        let keys = terminals::entered(&line);
+        if keys.is_empty() {
+            return error(409, NO_LINE);
         }
         // Node looks the card up by the id asked for, aliases not followed.
         let went = match STORE.lock() {
@@ -218,7 +249,7 @@ pub async fn resume(State(node): State<Original>, req: Request) -> Response {
         if line.starts_with("claude") && text(&mem, "effortLevel").as_deref() == Some("ultracode") {
             terminals::inject_when_ready(&last, "/effort ultracode", GIVE_UP);
         }
-        terminals::write_input(&last, &format!("{line}\r"));
+        terminals::type_line(&last, &keys);
         broadcast(&id);
         return json(format!("{{\"ok\":true,\"terminalId\":\"{last}\"}}"));
     }
@@ -233,7 +264,7 @@ pub async fn resume(State(node): State<Original>, req: Request) -> Response {
         );
     }
     let dir = relaunch_dir(&mem);
-    let Some(opened) = open_in(&dir, &mem, None, &line, marked(&mem), Quoting::Raw) else {
+    let Some(opened) = open_in(&dir, &mem, &line, marked(&mem), Quoting::Raw) else {
         return error(500, "{\"error\":\"Failed to create new terminal\"}");
     };
     consume_link(&dir);
@@ -251,7 +282,14 @@ pub async fn resume(State(node): State<Original>, req: Request) -> Response {
 
 /// When a reconnect of a card opened a terminal, and which.
 type Reconnects = HashMap<String, (std::time::Instant, String)>;
-static RECONNECTS: LazyLock<Arc<Mutex<Reconnects>>> = LazyLock::new(Default::default);
+static RECONNECTS: LazyLock<Mutex<Reconnects>> = LazyLock::new(Default::default);
+
+/// Held by whoever is bringing a card's terminal back.
+fn reconnects() -> std::sync::MutexGuard<'static, Reconnects> {
+    RECONNECTS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 /// `POST /api/sessions/:id/reconnect-terminal`.
 pub async fn reconnect(State(node): State<Original>, req: Request) -> Response {
@@ -262,7 +300,7 @@ pub async fn reconnect(State(node): State<Original>, req: Request) -> Response {
     let found = asked.and_then(|a| resolve(&a));
     // A split card reconnects to its twin's thread, as one card.
     let found = found.map(|id| (crate::idle::heal(&id), id));
-    let found = found.and_then(|(id, was)| Some((card(&id).filter(ours)?, id != was, id)));
+    let found = found.and_then(|(id, was)| Some((card(&id)?, id != was, id)));
     let Some((mem, healed, id)) = found else {
         return original::proxy(State(node), req).await;
     };
@@ -276,9 +314,8 @@ pub async fn reconnect(State(node): State<Original>, req: Request) -> Response {
 
 fn reconnect_card(mem: Object, healed: bool, id: String) -> Response {
     // Held to the end: a second ask meanwhile waits, then joins the terminal this one opened.
-    let Ok(mut recent) = RECONNECTS.lock() else {
-        return error(500, "{\"error\":\"Failed to reconnect terminal\"}");
-    };
+    let mut recent = reconnects();
+    let mem = card(&id).unwrap_or(mem);
     recent.retain(|_, (at, _)| at.elapsed() < JOIN);
     let now_on = card(&id).and_then(|c| text(&c, "terminalId"));
     if let Some((_, t)) = recent.get(&id)
@@ -298,7 +335,10 @@ fn reconnect_card(mem: Object, healed: bool, id: String) -> Response {
         true => relaunch::resume_line(&mem, &id, &home()),
         false => relaunch::reconnect_line(&mem, &home()),
     };
-    let opened = line.and_then(|line| open_in(&dir, &mem, None, &line, marked(&mem), Quoting::Raw));
+    if liteplus_server::launch_line::js_trim(&line).is_empty() {
+        return error(409, NO_LINE);
+    }
+    let opened = open_in(&dir, &mem, &line, marked(&mem), Quoting::Raw);
     let Some(opened) = opened else {
         return error(500, "{\"error\":\"Failed to reconnect terminal\"}");
     };
@@ -327,7 +367,7 @@ pub async fn restart(State(node): State<Original>, req: Request) -> Response {
         if o.get(&units("confirm")) == Some(&Json::Bool(true)));
     let found = asked.filter(|_| confirmed).and_then(|a| resolve(&a));
     let found = found.filter(|id| plain_id(id));
-    let found = found.and_then(|id| Some((card(&id).filter(ours)?, id)));
+    let found = found.and_then(|id| Some((card(&id)?, id)));
     let Some((mem, id)) = found else {
         return original::proxy(State(node), Request::from_parts(parts, Body::from(bytes))).await;
     };
@@ -341,7 +381,7 @@ pub async fn restart(State(node): State<Original>, req: Request) -> Response {
 
 async fn restart_card(id: String, mem: Object) -> Result<String, (u16, &'static str)> {
     let resume_id = relaunch::resumable_id(&mem);
-    if !liteplus_server::launch_line::has_session_uuid(&resume_id) {
+    if relaunch::no_resumable_id(&mem, &resume_id) {
         return Err((
             409,
             "This session has not reported its Claude session id yet (no hook has arrived), so a restart could not bring its conversation back",
@@ -354,6 +394,12 @@ async fn restart_card(id: String, mem: Object) -> Result<String, (u16, &'static 
     if CLOSING.lock().is_ok_and(|c| c.contains_key(&id)) {
         return Err((409, "This session is being closed"));
     }
+    if truthy(&mem, "isFork") || truthy(&mem, "isFloating") {
+        return Err((
+            409,
+            "Restart is not available for forked or floating sessions",
+        ));
+    }
     let old = text(&mem, "terminalId").filter(|t| terminals::exists(t));
     let Some(old) = old else {
         return Err((
@@ -361,19 +407,19 @@ async fn restart_card(id: String, mem: Object) -> Result<String, (u16, &'static 
             "This session has no live terminal to restart \u{2014} use RECONNECT to open one",
         ));
     };
-    let (tmux, remote_control) = terminals::launch_settings(&old);
-    if tmux {
+    if terminals::in_tmux(&old) {
         return Err((
             409,
             "Restart is not available for tmux sessions: the agent lives in tmux, so closing this terminal would leave it running",
         ));
     }
-    let Some(line) = relaunch::resume_line(&mem, &resume_id, &home()) else {
+    let line = relaunch::resume_line(&mem, &resume_id, &home());
+    if liteplus_server::launch_line::js_trim(&line).is_empty() {
         return Err((
             409,
             "No launch command is known for this session, so there is nothing to restart it with",
         ));
-    };
+    }
     let shared = STORE.lock().is_ok_and(|s| {
         s.list().any(|(k, o)| {
             *k != units(&id)
@@ -407,15 +453,14 @@ async fn restart_card(id: String, mem: Object) -> Result<String, (u16, &'static 
     }
     let project = text(&mem, "projectPath").filter(|_| !remote);
     let dir = project.or(cfg_dir).unwrap_or_else(|| "~".into());
-    // The replacement first: a folder or a spawn that fails leaves the running agent alone.
-    let Some(opened) = open_in(
-        &dir,
-        &mem,
+    let (remote_control, api_key) = terminals::launch_settings(&old);
+    let keeps = Keeps {
         remote_control,
-        &line,
-        marked(&mem),
-        Quoting::Home,
-    ) else {
+        api_key,
+        ..marked(&mem)
+    };
+    // The replacement first: a folder or a spawn that fails leaves the running agent alone.
+    let Some(opened) = open_in(&dir, &mem, &line, keeps, Quoting::Home) else {
         return Err((
             500,
             "Could not restart the session: the new terminal failed to open, and the running session was left untouched",

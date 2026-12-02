@@ -29,7 +29,7 @@ for (let i = 0; i < Number(cases); i++) {
   const config = JSON.parse(JSON.stringify({
     host: pick(['box', 'h.example', '10.9.8.7', 'fe80::1234']), port: pick([undefined, 22, 2222, 1]), username: pick(['me', 'a.b-c_d']), authMethod: pick(['key', 'password', undefined]),
     privateKeyPath: some(40, () => pick(['~/.ssh/id', '/k/id', 'rel', '', '~'])), password: some(50, () => pick(['s3cret', '', "p'w\"d"])),
-    workingDir: pick(['~', '/w/a b', "/w/it's", '~/p', '/w/密', undefined]), command: rnd(10) ? 'claude' : '', tmuxSession: some(15, () => pick(['dev', 'a.b-c_1'])), useTmux: some(30, () => true),
+    workingDir: pick(['~', '/w/a b', "/w/it's", '~/p', '/w/密', undefined]), command: rnd(10) ? pick(['claude', 'claude', 'claude --permission-mode plan', 'codex', 'codex --yolo', '/x/codex', 'CODEX', 'opencode', 'agy', 'bash -l', 'claude --effort low', 'codex -m gpt-6']) : '', apiKey: some(35, () => pick(['sk-1', "k'ey", '', '密'])), tmuxSession: some(15, () => pick(['dev', 'a.b-c_1'])), useTmux: some(30, () => true),
     sessionTitle: pick(['Alpha', "it's", 'a b', '$(x)', '标题']), model: some(40, () => pick(['opus', 'claude-sonnet-5-5'])), effortLevel: some(40, () => pick(['low', 'max', 'minimal'])), hookLevel: some(20, () => 'lite'),
   }));
   const start = Date.now();

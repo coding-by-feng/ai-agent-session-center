@@ -15,7 +15,7 @@ struct Record<'a> {
     updated_at: f64,
 }
 
-fn record(o: &Object) -> Option<Record<'_>> {
+fn told(o: &Object) -> Option<Record<'_>> {
     let (Some(Json::Str(session_id)), Some(Json::Arr(items)), Some(Json::Num(updated_at))) = (
         o.get(&units("sessionId")),
         o.get(&units("items")),
@@ -61,7 +61,7 @@ pub fn stored_version(db: &Db, id: &Units) -> Option<f64> {
 /// A `QUEUE_UPDATE` message (or one record of `GET /api/queues`): stored when it is newer than the
 /// copy. Returns whether it was stored.
 pub fn apply(db: &Db, message: &Object) -> Result<bool, Error> {
-    let Some(r) = record(message) else {
+    let Some(r) = told(message) else {
         return Ok(false);
     };
     if stored_version(db, r.session_id).is_some_and(|v| v >= r.updated_at) {
@@ -77,7 +77,7 @@ pub fn replace_all(db: &Db, queues: &[Json]) -> Result<(), Error> {
         Json::Obj(o) => Some(o),
         _ => None,
     });
-    for r in objects.filter_map(record) {
+    for r in objects.filter_map(told) {
         write(db, &r)?;
     }
     Ok(())
@@ -92,7 +92,11 @@ fn to_json(r: crate::queue_codec::QueueRecord) -> Json {
     Json::Obj(o)
 }
 
-fn rows(db: &Db, sql: &str, args: &[Val]) -> Result<Vec<Json>, Error> {
+fn records(
+    db: &Db,
+    sql: &str,
+    args: &[Val],
+) -> Result<Vec<crate::queue_codec::QueueRecord>, Error> {
     let text = |o: &Object, k: &str| match o.get(&units(k)) {
         Some(Json::Str(s)) => Some(s.clone()),
         _ => None,
@@ -112,18 +116,25 @@ fn rows(db: &Db, sql: &str, args: &[Val]) -> Result<Vec<Json>, Error> {
             }),
             _ => None,
         })
-        .map(to_json)
         .collect())
+}
+
+fn rows(db: &Db, sql: &str, args: &[Val]) -> Result<Vec<Json>, Error> {
+    Ok(records(db, sql, args)?.into_iter().map(to_json).collect())
+}
+
+const ONE: &str = "SELECT * FROM session_queues WHERE session_id = ?";
+
+/// `getSessionQueue`.
+pub fn record(db: &Db, id: &Units) -> Result<Option<crate::queue_codec::QueueRecord>, Error> {
+    let id = Val::Text(String::from_utf16_lossy(id));
+    Ok(records(db, ONE, &[id])?.into_iter().next())
 }
 
 /// `GET /sessions/:id/queue`: the record, or `{ sessionId, items: null, automation: null,
 /// updatedAt: 0 }` when there is none (or its items are unreadable).
 pub fn get(db: &Db, id: &str) -> Result<Units, Error> {
-    let found = rows(
-        db,
-        "SELECT * FROM session_queues WHERE session_id = ?",
-        &[Val::Text(id.into())],
-    )?;
+    let found = rows(db, ONE, &[Val::Text(id.into())])?;
     Ok(stringify(&found.into_iter().next().unwrap_or_else(|| {
         let mut o = Object::default();
         o.set(units("sessionId"), Json::Str(units(id)));

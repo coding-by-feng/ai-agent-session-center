@@ -1,9 +1,11 @@
 mod agenda;
 mod broadcast;
 mod closing;
+mod codex;
 mod conversation;
 mod copies;
 mod daily;
+mod desk;
 mod dialogs;
 mod discovery;
 mod edits;
@@ -11,7 +13,9 @@ mod file_cache;
 mod files;
 mod gate;
 mod history;
+mod hub;
 mod idle;
+mod launch;
 mod lists;
 mod local;
 mod native;
@@ -20,6 +24,7 @@ mod original;
 mod plan_files;
 mod popups;
 mod queue;
+mod queue_routes;
 mod queues;
 mod recaps;
 mod reopen;
@@ -67,6 +72,7 @@ async fn main() {
     // Around the whole app: a route's own answer gets axum's `Allow` after the route's layers.
     let app = axum::Router::new()
         .fallback_service(app)
+        .layer(axum::middleware::from_fn(gate::kept))
         .layer(axum::middleware::from_fn(gate::gate))
         .layer(axum::middleware::from_fn(native::finish));
     let port = std::env::var("PORT")

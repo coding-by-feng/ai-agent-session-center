@@ -32,9 +32,10 @@ static FOLDED: LazyLock<Mutex<HashMap<Units, Units>>> = LazyLock::new(Default::d
 
 struct Live;
 
-/// A queue item that is switched on; true for a queue that cannot be read.
+/// A queue item that is switched on; true for a queue that cannot be read. Switched, the queues are Rust's own;
+/// otherwise they are read from the copy of Node's, once that is in step.
 fn armed(id: &Units) -> bool {
-    if !crate::queues::live() {
+    if !*terminals::SWITCHED && !crate::queues::live() {
         return true;
     }
     let read = DB
@@ -51,7 +52,7 @@ fn armed(id: &Units) -> bool {
 impl Surroundings for Live {
     fn sleepable(&self, terminal: &Units) -> bool {
         let id = String::from_utf16_lossy(terminal);
-        terminals::exists(&id) && !terminals::launch_settings(&id).0
+        terminals::exists(&id) && !terminals::in_tmux(&id)
     }
     fn last_output(&self, terminal: &Units) -> Option<f64> {
         terminals::last_output(terminal)
@@ -85,6 +86,7 @@ fn renamed(old: &Units, real: &Units) {
     if let Ok(mut aliases) = crate::native::ALIASES.lock() {
         aliases.insert(was.clone(), is.clone());
     }
+    crate::hub::migrate(old, real);
     if let Some(Ok(mut db)) = DB.as_ref().map(|d| d.lock()) {
         let _ = db.migrate_session_id(&was, &is);
     }

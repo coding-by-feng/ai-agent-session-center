@@ -1,9 +1,9 @@
 #!/bin/zsh
-# offline-compare.sh files|commands|uploads|conversation|sleep [cases] [seed]: builds that replay and runs its compare
+# offline-compare.sh files|commands|uploads|conversation|sleep|presence|launch|ready|queue [cases] [seed]: builds that replay and runs its compare
 # on a scratch HOME and data folder.
 set -eu
 here=${0:A:h}; root=${REPO:-${here:h:h}}; what=$1; shift
-case $what in files|commands|uploads|sleep) cases=20000 ;; conversation) cases=1000 ;; *) echo "files, commands, uploads, conversation or sleep"; exit 1 ;; esac
+case $what in files|commands|uploads|sleep|presence|launch|ready|queue) cases=20000 ;; conversation) cases=1000 ;; *) echo "files, commands, uploads, conversation, sleep, presence, launch, ready or queue"; exit 1 ;; esac
 (cd $here/../server && cargo build -q --example ${what}_replay)
 bin=$(cd $here/../server && cargo metadata --format-version 1 --no-deps | sed 's/.*"target_directory":"\([^"]*\)".*/\1/')/debug/examples/${what}_replay
 S=$(mktemp -d "${SCRATCH_DIR:-${TMPDIR:-/tmp}}/aasc-$what-XXXXXX"); K=

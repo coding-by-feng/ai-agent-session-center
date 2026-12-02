@@ -14,6 +14,7 @@ const { readSessionUsage, resetSessionUsageCache } = await import(join(S, 'chat/
 const { markTranscriptSecrets } = await import(join(S, 'chat/transcriptMarks.ts'));
 const { readClaudeTranscript } = await import(join(S, 'extractPreviousAnswer.ts'));
 const { findSubagentTranscript, readSubagentTranscriptPage, SUBAGENT_ID_RE } = await import(join(S, 'subagentTranscript.ts'));
+const { secretTouch, pathLooksSecretIn } = await import(join(S, 'chat/secretCalls.ts'));
 const { CursorError } = await import(join(S, 'chat/transcriptPager.ts'));
 const diffs = await import(join(S, 'chat/diffHunks.ts'));
 const log = (await import(join(S, 'logger.ts'))).default as any;
@@ -198,7 +199,7 @@ const run = async (c: ReturnType<typeof build>): Promise<unknown[]> => {
           raw = await (l.cli === 'codex' ? readCodexChatPage : readClaudeChatPage)(l.path, { ...(cursor != null ? { [key]: cursor } : {}), ...(s.limit ? { limit: s.limit } : {}), ...(s.scan ? { scanBytes: s.scan } : {}), ...(s.cap ? { assistantCap: s.cap } : {}), markSecrets: true, projectRoot: s.card.projectPath || null });
           v = norm({ ...raw, cli: l.cli }, tags); break;
         }
-        case 'changes': { const l = await where(); v = l ? await buildSessionChanges(l, s.card.projectPath || '') : null; break; }
+        case 'changes': { const l = await where(); v = l ? await buildSessionChanges(l, s.card.projectPath || '') : null; if (v) v = { ...v, files: v.files.map((f: any) => ({ ...f, path: f.path.toWellFormed() })) }; break; } // No file has half a character in its name.
         case 'context': { const p = await claudeAt(); v = p ? await readContextBreakdown(p, { projectRoot: s.card.projectPath || null }) : null; break; }
         case 'usage': { const p = await claudeAt(); const t = p ? await readSessionUsage(p) : null; v = t ? { totals: t } : {}; break; }
         case 'transcript': {
@@ -218,7 +219,7 @@ const run = async (c: ReturnType<typeof build>): Promise<unknown[]> => {
   }
   return out;
 };
-const fns: Record<string, (...a: any[]) => unknown> = { content: diffs.contentHunks, snippet: diffs.snippetHunks, rewrite: (a, b) => [diffs.rewriteHunks(a, b, true), diffs.rewriteHunks(a, b, false)], unified: diffs.unifiedHunks, patch: diffs.parseApplyPatch, added: (t) => [diffs.allAdded(t), diffs.allRemoved(t)] };
+const fns: Record<string, (...a: any[]) => unknown> = { content: diffs.contentHunks, snippet: diffs.snippetHunks, rewrite: (a, b) => [diffs.rewriteHunks(a, b, true), diffs.rewriteHunks(a, b, false)], unified: diffs.unifiedHunks, patch: diffs.parseApplyPatch, touch: (v, root, h) => { process.env.HOME = h; const t = secretTouch(v, root); return [t && (t.content ? t.paths : 'named'), typeof v === 'string' ? pathLooksSecretIn(v, root) : null]; }, added: (t) => [diffs.allAdded(t), diffs.allRemoved(t)] };
 // Past every budget: pages, chunks, entries, files, hunks and contents.
 const large = (i: number): { home: string; config?: string; steps: Step[] } => {
   home = join(dir, `big${i}`);
@@ -254,7 +255,58 @@ const wrapped = (): { home: string; config?: string; steps: Step[] } => {
   home = join(dir, 'wrapped');
   return { home, steps: [{ do: 'w', path: `${home}/.codex/sessions/2026/11/01/rollout-2026-11-01T00-00-00-${UUID}.jsonl`, data: images.map((r) => `${JSON.stringify(r)}\n`).join('') }, { do: 'chat', card: { sessionId: UUID, projectPath: '/p/proj', cliSource: 'codex' } }] };
 };
-const cases = [wrapped(), large(0), large(1), ...Array.from({ length: N }, (_, i) => build(i))], smalls = Array.from({ length: N * 4 }, small);
+// One to six records, each from what the readers branch on: every rule is met often, alone.
+const tiny = (i: number): { home: string; config?: string; steps: Step[] } => {
+  home = join(dir, `t${i}`);
+  const codexOne = chance(0.3), id = UUID, file = codexOne ? `${home}/.codex/sessions/2026/11/01/rollout-2026-11-01T00-00-00-${id}.jsonl` : `${home}/.claude/projects/-p-proj/${id}.jsonl`;
+  const card: Step = { sessionId: id, projectPath: pick(['/p/proj', '/p/proj', '/p/.git', home]), cliSource: codexOne ? 'codex' : 'claude', subagents: [] };
+  let t = Date.parse('2026-11-01T00:00:00Z');
+  const of = (r: object) => JSON.stringify({ timestamp: new Date((t += 1000)).toISOString(), ...r }) + pick(['\n', '\n', '\r\n']);
+  const n16 = (k: number) => '😀'.repeat(k / 2);
+  const said = (): string => pick<() => string>([() => pick(TEXT) + pick(['', ' ', '\n', 'x', ' y']) + (chance(0.5) ? pick(TEXT) : ''), () => `<command-name>${pick(['/x', ' /y ', '', ' '])}</command-name><command-args>${pick(['', ' ', ' do it ', 'x'])}</command-args>${pick(['', '<local-command-stdout> o </local-command-stdout>', '<local-command-stdout></local-command-stdout><local-command-stderr>e</local-command-stderr>'])}`, () => pick(['', ' ']) + `<local-command-${pick(['stdout', 'stderr'])}>${pick(['', ' ', ' out '])}</local-command-${pick(['stdout', 'stderr'])}>`, () => `<task-notification>${pick(['', '<status> done </status>', '<status></status>', '<status>a<b</status>', '<status><status>x</status>'])}`, () => `${pick(['', ' '])}Base directory for this skill:${pick(['', ' ', '\n'])}${pick(['', '/a/b/c/', '\\x\\y', '/', '///', '/a b'])}`, () => `${pick(['#', '# ', '#  '])}AGENTS.md${pick(['', ' x', '2', '.', '_'])}`, () => `<${pick(['a', '1a', 'a-b', '-a', 'é', ''])}${pick(['>', ' x', '', '/', '\n'])}`, () => 'x' + n16(pick([16382, 16384, 16386])), () => n16(pick([16384, 16386])), prose])();
+  const big = (): string => 'y' + n16(pick([100, 2000, 2048, 4094, 4096, 4098, 6000, 70000]));
+  const inputs = (): unknown => pick<() => unknown>([() => ({ x: big() }), () => ({ a: list(40, () => 'z'.repeat(pick([60, 70, 130]))) }), () => { let deep: unknown = big(); for (let k = pick([1, 5, 19, 20, 21, 22]); k > 0; k--) deep = { d: deep }; return deep; }, () => big(), () => list(700, () => 'q'), () => input(pick(TOOLS))])();
+  const use = (c: string, name: string, v: unknown) => of({ type: 'assistant', message: { id: `m${c}`, role: 'assistant', usage: { input_tokens: 10 + int(5000), output_tokens: 1 }, content: [...(chance(0.2) ? [{ type: 'thinking', thinking: 'ab' }, { type: 'thinking', thinking: 'c' }] : []), { type: 'tool_use', id: c, name, input: v }] }, ...(chance(0.2) ? { thinkingDurationMs: 5 } : {}) });
+  const result = (c: string, more: object = {}) => of({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: c, content: pick<unknown>(['ok', said(), [{ type: 'text', text: 'r' }, { type: 'image' }], null, 7]), ...(chance(0.1) ? { is_error: true } : {}) }, ...(chance(0.08) ? [{ type: 'tool_result', tool_use_id: 'other', content: '' }] : [])] }, ...more });
+  // A file written, then changed where it holds the same text more than once.
+  const edits = (): string[] => {
+    const name = pick(['/p/proj/a.ts', 'a.ts', '/p/proj/b.ts', '/out/c.ts']), row = pick(['a', 'b', 'x y']), text0 = list(6, () => pick([row, row, 'c', ''])).join('\n') + pick(['', '\n']);
+    const patched = () => (chance(0.5) ? { toolUseResult: { ...(chance(0.6) ? { structuredPatch: patch() } : {}), ...(chance(0.5) ? { originalFile: chance(0.5) ? text0 : body(4) } : {}), ...(chance(0.4) ? { type: pick(['create', 'update']) } : {}) } } : {});
+    const step = (k: number): string => {
+      const c = `c${k}`, next = text0.split(row).join(pick(['z', row + 'q']));
+      const [tool, v] = pick<() => [string, unknown]>([() => ['Write', { file_path: name, content: chance(0.5) ? text0 : next }], () => ['Edit', { file_path: name, old_string: pick([row, row, '', 'none', text0]), new_string: pick(['z', '', row + row]), ...(chance(0.5) ? { replace_all: true } : {}) }], () => ['MultiEdit', { file_path: name, edits: list(2, () => ({ old_string: pick([row, 'z', '']), new_string: pick(['z', 'w']), replace_all: chance(0.5) })) }], () => ['NotebookEdit', { notebook_path: name, new_source: text0, ...(chance(0.7) ? { edit_mode: pick(['replace', 'insert', 'delete']) } : {}) }]])();
+      return use(c, tool, v) + (chance(0.9) ? result(c, patched()) : '');
+    };
+    return Array.from({ length: 2 + int(3) }, (_, k) => step(k));
+  };
+  const codexEdit = (): string[] => Array.from({ length: 1 + int(3) }, (_, k) => {
+    const name = pick(['/p/proj/a.ts', 'a.ts']), old = body(4);
+    const change = pick([{ type: 'add', content: old }, { type: 'delete', content: old }, { type: 'update', unified_diff: unified(), move_path: pick([null, 'b.ts']) }]);
+    return pick([() => of({ type: 'response_item', payload: { type: 'custom_tool_call', call_id: `k${k}`, name: 'apply_patch', input: applyPatch() } }) + of({ type: 'response_item', payload: { type: 'custom_tool_call_output', call_id: `k${k}`, output: pick(['ok', 'Script failed', JSON.stringify({ output: 'x', metadata: { exit_code: pick([0, 1]) } })]) } }), () => of({ type: 'event_msg', payload: { type: 'item_completed', item: { type: 'FileChange', id: `k${k}`, status: pick(['completed', 'failed']), stdout: pick(['', 'so']), stderr: pick(['', 'se']), changes: { [name]: change } } } })])();
+  });
+  const one = (): string => pick<() => string>(codexOne ? [
+    () => of({ type: 'response_item', payload: { type: 'message', role: pick(['user', 'assistant']), content: list(3, () => pick<unknown>([{ type: 'input_text', text: said() }, { type: 'output_text', text: `${pick(['', 'hi '])}<oai-mem-citation>x</oai-mem-citation>${pick(['', ' y'])}` }, { type: 'input_image' }])) } }),
+    () => of({ type: 'response_item', payload: { type: 'function_call', call_id: 'k', name: pick(['shell', 'update_plan']), arguments: JSON.stringify(pick<unknown>([{ plan: list(3, () => pick<unknown>([{ step: 's', status: pick(['', 'x']) }, [1], null, 3])) }, inputs()])) } }), () => codexEdit().join(''), () => Buffer.from(JSON.stringify(codex())) + '\n',
+  ] : [
+    () => of({ type: 'user', message: { role: 'user', content: said() }, ...(chance(0.2) ? { isMeta: true } : {}) }), () => of({ type: 'user', message: { role: 'user', content: list(3, () => pick<unknown>([{ type: 'text', text: said() }, { type: 'image' }])) } }),
+    () => of({ type: 'system', subtype: 'local_command', content: said() }), () => of({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: said() }] } }),
+    () => of({ type: pick(['user', 'system', 'x']), isCompactSummary: true, message: { role: 'user', content: said() } }),
+    () => use('k', pick(TOOLS), inputs()) + (chance(0.6) ? result('k') : ''), () => use('k', 'TodoWrite', { todos: list(3, () => pick<unknown>([{ content: said(), status: pick(['', 'x', undefined]) }, [1], null, 3])) }),
+    () => use('k', pick(['Read', 'Bash', 'Grep']), { [pick(['file_path', 'path', 'notebook_path', 'command', 'x'])]: pick(SECRETS) }) + result('k'), () => edits().join(''), () => edits().join(''), () => JSON.stringify(claude() ?? {}) + '\n',
+    () => of({ type: 'attachment', attachment: { type: pick(ATTACH), content: pick([said(), '', null, []]), filename: pick(PATHS), files: [{ path: `${home}/${pick(['', 'x.md'])}`, type: pick(['User', 'Project']), content: said() }, { path: pick([home, `${home}x/y`, '/p/proj/z.md']), content: 'm' }] } }),
+  ])();
+  const some = () => Buffer.from(Array.from({ length: 1 + int(4) }, one).join(''));
+  const steps: Step[] = [{ do: 'w', path: file, data: some().toString('latin1') }];
+  const look = () => { for (const d of chance(0.7) ? ['chat', 'changes', 'context'] : ['transcript', 'changes']) steps.push({ do: d, card, ...(d === 'chat' && chance(0.3) ? { limit: pick([1, 2]), scan: pick([200, 900, undefined]) } : {}) }); };
+  look();
+  if (chance(0.4)) { steps.push(pick<() => Step>([() => ({ do: 'a', path: file, data: some().toString('latin1') }), () => ({ do: 'w', path: file, data: some().toString('latin1') })])()); look(); }
+  return { home, steps };
+};
+const SECRETS = ['.env', '.ENV', '.env.local', '.envx', '.env.\nx', '.env\n', 'id_rsa', 'ID_RSA', 'id_rsa.pub', 'id_rsax', 'id_ed25519', 'a.pem', 'A.PEM', '\na.pem', 'a.key', 'a.gpg', 'a.db', 'a.db-wal', 'a.dbx', 'a.db.bak', 'a.sqlite3', 'credentials', 'credentials.json', 'credentials.x', '.ssh', '.git', '.gitx', '.config', 'keychains', 'Keychains', 'src', 'a.ts', '..', '.', '', '~', 'x y', '\u2028.env', '.env\u2028', 'İ.pem', 'K.key'];
+const secretPath = (): string => pick(['', '/', '/', '~/', '~', '~x/', '/p/proj/', '/p/.git/', '/h/', '/h/.ssh/', '../']) + list(3, () => pick(SECRETS)).join(pick(['/', '/', '/', '\\', '//']));
+const secretInput = (depth = 0): unknown => pick<() => unknown>([secretPath, secretPath, () => list(3, () => pick(['cat', 'x', '--f'])).join(' ') + pick([' ', '"', "'", '`', '|', ';', '&', '<', '>', '(', ')', '=', ',', '{', '}', '[', ']', '\u00a0', ':', '\\']) + secretPath(), () => ({ [pick(['file_path', 'path', 'notebook_path', 'x', 'command'])]: pick([secretPath(), '', 5, null]), [pick(['path', 'notebook_path', 'y'])]: secretPath() }), () => applyPatch(), () => ({ changes: { [secretPath()]: 1 } }), () => ({ changes: pick([5, null, [], {}]), path: secretPath() }), () => `*** Begin Patch\n*** ${pick(['Add', 'Update', 'Delete', 'Move'])} File: ${secretPath()}${pick(['\n', '\r\n', '"', "'", '`', '\\', ''])}x`, () => { let v: unknown = secretPath(); for (let k = pick([1, 6, 7, 8, 9, 10]); k > 0; k--) v = chance(0.5) ? [v] : { k: v }; return v; }, () => (depth < 2 ? [secretInput(depth + 1), secretInput(depth + 1)] : 0), odd])();
+const secretSmall = (): Step => ({ fn: 'touch', args: [secretInput() ?? null, pick(['/p/proj', '/p/proj/', '/p/.git', '/p/a/../proj', '', 'rel', '/', '/h', null]), pick(['/h', '/h/.ssh', '/', '/p/proj'])] });
+const cases = [wrapped(), large(0), large(1), ...Array.from({ length: N * 6 }, (_, i) => tiny(i)), ...Array.from({ length: N }, (_, i) => build(i))], smalls = [...Array.from({ length: N * 4 }, small), ...Array.from({ length: N * 20 }, secretSmall)];
 const clean = () => { rmSync(dir, { recursive: true, force: true }); mkdirSync(dir, { recursive: true }); };
 clean();
 const want: string[] = [];

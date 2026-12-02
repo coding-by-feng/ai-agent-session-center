@@ -52,7 +52,7 @@ fn shared(o: &Object) -> bool {
 }
 
 /// `nextPinOrder`: after the highest pin, and never below the number of pins.
-fn next_pin_order(store: &Store) -> f64 {
+pub(crate) fn next_pin_order(store: &Store) -> f64 {
     let (mut max, mut pins) = (0.0f64, 0.0f64);
     for id in store.ids() {
         let Some(s) = store.get(&id) else { continue };

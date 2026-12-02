@@ -68,6 +68,25 @@ pub struct TerminalCard {
     /// An AI popup, with the look it takes from its origin.
     pub floating: bool,
     pub character_model: Option<String>,
+    pub restore: Restore,
+}
+
+/// What a workspace restore (or a phone) says about the new card.
+#[derive(Default)]
+pub struct Restore {
+    pub ops_terminal: Option<String>,
+    /// A phone's new folder: the person answers its trust question on every relaunch.
+    pub ask_trust: bool,
+    pub pinned: bool,
+    pub pin_order: Option<f64>,
+    /// `ownAlertLevel`.
+    pub alert_level: Option<String>,
+    pub hands_off: bool,
+    pub lite: bool,
+    pub accent_color: Option<String>,
+    pub remark: Option<String>,
+    pub fork: bool,
+    pub remote_visible: Option<bool>,
 }
 
 #[derive(Default)]
@@ -404,6 +423,47 @@ impl Store {
         Some(id)
     }
 
+    /// A new card's optional fields, in Node's order (`model` keeps its place).
+    fn put_restored(&self, o: &mut Object, t: &TerminalCard) {
+        let r = &t.restore;
+        let on = Json::Bool(true);
+        let level = r.alert_level.as_deref();
+        let pin = || {
+            r.pin_order
+                .unwrap_or_else(|| crate::session_edits::next_pin_order(self))
+        };
+        let fork = r.fork || t.fork_of.is_some();
+        let origin = t.fork_of.as_deref().filter(|id| fork && !id.is_empty());
+        let full = |v: &Option<String>| v.as_deref().filter(|t| !t.is_empty()).map(s);
+        let shared = r.remote_visible.map(Json::Bool);
+        let shared = shared.or_else(|| self.matching.share_new.then(|| on.clone()));
+        for (key, value) in [
+            ("pinned", r.pinned.then(|| on.clone())),
+            ("pinOrder", r.pinned.then(|| Json::Num(pin()))),
+            ("alertLevel", level.map(s)),
+            ("muted", (level == Some("silent")).then(|| on.clone())),
+            (
+                "alerted",
+                matches!(level, Some("loud" | "urgent")).then(|| on.clone()),
+            ),
+            ("handsOff", r.hands_off.then(|| on.clone())),
+            ("hookLevel", r.lite.then(|| s("lite"))),
+            ("accentColor", full(&r.accent_color)),
+            ("characterModel", full(&t.character_model)),
+            ("remark", full(&r.remark)),
+            ("effortLevel", full(&t.effort_level)),
+            ("model", full(&t.model)),
+            ("isFork", fork.then(|| on.clone())),
+            ("originSessionId", origin.map(s)),
+            ("isFloating", t.floating.then(|| on.clone())),
+            ("remoteVisible", shared),
+        ] {
+            if let Some(value) = value {
+                put(o, key, value);
+            }
+        }
+    }
+
     /// `createTerminalSession` for a new card (no session owns the terminal yet): the `connecting`
     /// card a dashboard terminal shows until its agent's first hook (Priority 1) re-keys it.
     pub fn create_terminal_session(&mut self, t: &TerminalCard, now: f64) -> &Object {
@@ -453,8 +513,14 @@ impl Store {
             ("cachedPid", Json::Null),
             ("queueCount", Json::Num(0.0)),
             ("terminalId", Json::Str(id.clone())),
-            ("opsTerminalId", Json::Null),
-            ("hadOpsTerminal", Json::Bool(false)),
+            (
+                "opsTerminalId",
+                t.restore.ops_terminal.as_deref().map_or(Json::Null, s),
+            ),
+            (
+                "hadOpsTerminal",
+                Json::Bool(t.restore.ops_terminal.is_some()),
+            ),
             ("sshHost", s(&t.host)),
             ("sshCommand", s(&t.command)),
         ] {
@@ -497,27 +563,11 @@ impl Store {
                 put(&mut ssh, "privateKeyPath", s(key));
             }
         }
+        if t.restore.ask_trust {
+            put(&mut ssh, "autoConfirmTrust", Json::Bool(false));
+        }
         put(&mut o, "sshConfig", Json::Obj(ssh));
-        // After the optional restore fields Node sets first (none on these cards); `model` keeps its place.
-        if let Some(look) = t.character_model.as_deref().filter(|c| !c.is_empty()) {
-            put(&mut o, "characterModel", s(look));
-        }
-        if let Some(e) = t.effort_level.as_deref().filter(|e| !e.is_empty()) {
-            put(&mut o, "effortLevel", s(e));
-        }
-        if let Some(m) = t.model.as_deref().filter(|m| !m.is_empty()) {
-            put(&mut o, "model", s(m));
-        }
-        if let Some(origin) = &t.fork_of {
-            put(&mut o, "isFork", Json::Bool(true));
-            put(&mut o, "originSessionId", s(origin));
-        }
-        if t.floating {
-            put(&mut o, "isFloating", Json::Bool(true));
-        }
-        if self.matching.share_new {
-            put(&mut o, "remoteVisible", Json::Bool(true));
-        }
+        self.put_restored(&mut o, t);
         self.order.retain(|x| *x != id);
         self.order.push(id.clone());
         self.sessions.insert(id.clone(), o);
@@ -594,9 +644,9 @@ impl Store {
 
     /// `leaveConnecting`: the card a terminal launch made, still `connecting` when its timeout fires,
     /// turns idle. A claude/codex card whose terminal sent no hook is marked `startHeard: false`
-    /// (Codex's at-its-input check is not ported: Codex launches stay Node's). A card with no model
+    /// unless `at_input`: a Codex known to wait at its input is heard. A card with no model
     /// takes the one in its command's `--model`. Returns whether the card changed.
-    pub fn leave_connecting(&mut self, terminal_id: &str, command: &str) -> bool {
+    pub fn leave_connecting(&mut self, terminal_id: &str, command: &str, at_input: bool) -> bool {
         let key = units(terminal_id);
         let heard = self.heard.contains(&key);
         let Some(o) = self.sessions.get_mut(&key) else {
@@ -607,7 +657,10 @@ impl Store {
         }
         put(o, "status", Json::Str(units("idle")));
         if is_agent_cli_command(command) && !heard {
-            put(o, "startHeard", Json::Bool(false));
+            match at_input {
+                true => drop(self.heard.insert(key.clone())),
+                false => put(o, "startHeard", Json::Bool(false)),
+            }
         }
         put(o, "animationState", Json::Str(units("Idle")));
         put(o, "emote", Json::Null);
@@ -765,6 +818,7 @@ impl Store {
                 command.contains("AASC_MCP_TOKEN") || command.contains("mcp_servers.aasc.");
             if !central && !truthy(field(o, "startupCommand")) {
                 let kept = crate::launch_line::sanitize_model_in_command(&command);
+                let kept = crate::launch_line::typable_args(&kept);
                 put(o, "startupCommand", s(&kept));
             }
         }
@@ -1554,6 +1608,15 @@ impl Store {
         self.sessions.iter()
     }
 
+    /// `getSessionIdByTerminalId`.
+    pub fn on_terminal(&self, terminal: &Units) -> Option<Units> {
+        let is = |o: &Object, key: &str| text(o, key) == Some(terminal);
+        let on = |o: &&Object| is(o, "terminalId") || is(o, "opsTerminalId");
+        let cards = self.order.iter().filter_map(|id| self.sessions.get(id));
+        let card = cards.into_iter().find(on)?;
+        text(card, "sessionId").cloned()
+    }
+
     /// `getAllSessions()`: every session keyed by its id, in insertion order.
     pub fn all(&self) -> Json {
         let mut out = Object::default();
@@ -1575,6 +1638,14 @@ pub fn is_agent_cli_command(command: &str) -> bool {
         .collect();
     let base = word.rsplit('/').next().unwrap_or(&word);
     base == "claude" || base == "codex"
+}
+
+/// `CODEX_COMMAND_RE`.
+pub fn is_codex_command(command: &str) -> bool {
+    is_agent_cli_command(command) && {
+        let word = command.split(crate::launch_line::is_js_space).next();
+        word.is_some_and(|w| w.ends_with("codex"))
+    }
 }
 
 /// `startupCommand || sshCommand || sshConfig?.command`.
@@ -1600,7 +1671,9 @@ pub(crate) fn is_codex_session(o: &Object) -> bool {
 }
 
 pub fn agent_kind_of_command(command: &str) -> Option<&'static str> {
-    let first = command.split_whitespace().next()?;
+    let first = command
+        .split(crate::launch_line::is_js_space)
+        .find(|w| !w.is_empty())?;
     let word = first.rsplit('/').next().unwrap_or(first).to_lowercase();
     [
         ("claude", "claude"),
@@ -1637,6 +1710,7 @@ mod terminal_tests {
             fork_of: None,
             floating: false,
             character_model: None,
+            restore: Restore::default(),
         }
     }
 
@@ -1646,9 +1720,9 @@ mod terminal_tests {
         store.create_terminal_session(&card("term-a", "claude --model opus", None), 1.0);
         store.create_terminal_session(&card("term-b", "bash -l", None), 1.0);
         store.create_terminal_session(&card("term-c", "/x/claude", Some("sonnet")), 1.0);
-        assert!(store.leave_connecting("term-a", "claude --model opus"));
+        assert!(store.leave_connecting("term-a", "claude --model opus", false));
         assert!(
-            !store.leave_connecting("term-a", "claude --model opus"),
+            !store.leave_connecting("term-a", "claude --model opus", false),
             "only once"
         );
         let a = store.get(&units("term-a")).expect("card");
@@ -1657,14 +1731,14 @@ mod terminal_tests {
         assert_eq!(text(a, "model"), Some(&units("opus")));
         assert_eq!(field(a, "emote"), Some(&Json::Null));
         // A shell is never marked; a card with a model keeps it.
-        assert!(store.leave_connecting("term-b", "bash -l"));
+        assert!(store.leave_connecting("term-b", "bash -l", false));
         assert_eq!(
             field(store.get(&units("term-b")).expect("card"), "startHeard"),
             None
         );
         // A terminal already heard is not marked.
         store.handle(&hook(r#"{"session_id":"term-c","hook_event_name":"Notification","agent_terminal_id":"term-c"}"#), 2.0);
-        assert!(store.leave_connecting("term-c", "/x/claude"));
+        assert!(store.leave_connecting("term-c", "/x/claude", false));
         let c = store.get(&units("term-c")).expect("card");
         assert_eq!(field(c, "startHeard"), None);
         assert_eq!(text(c, "model"), Some(&units("sonnet")));
@@ -1710,6 +1784,7 @@ mod terminal_tests {
             fork_of: None,
             floating: false,
             character_model: None,
+            restore: Restore::default(),
         };
         let o = store.create_terminal_session(&card, 5.0);
         assert_eq!(text(o, "status"), Some(&units("connecting")));
@@ -1749,6 +1824,7 @@ mod terminal_tests {
             fork_of: None,
             floating: false,
             character_model: None,
+            restore: Restore::default(),
         };
         store.create_terminal_session(&card("term-2"), 1.0);
         store.create_terminal_session(&card("term-3"), 1.0);

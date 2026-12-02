@@ -36,6 +36,53 @@ fn write(value: &Json, out: &mut Units) {
     }
 }
 
+/// `JSON.stringify(value, null, 2)`.
+pub fn stringify_pretty(value: &Json) -> Units {
+    let mut out = Vec::new();
+    write_pretty(value, 1, &mut out);
+    out
+}
+
+fn write_pretty(value: &Json, depth: usize, out: &mut Units) {
+    let count = match value {
+        Json::Arr(items) => items.len(),
+        Json::Obj(object) => object.iter().count(),
+        _ => 0,
+    };
+    if count == 0 {
+        return write(value, out);
+    }
+    let line = |depth: usize, out: &mut Units| {
+        out.push(0x0A);
+        out.extend(std::iter::repeat_n(0x20, depth * 2));
+    };
+    let comma = |i: usize, out: &mut Units| {
+        out.extend((i > 0).then_some(0x2C));
+        line(depth, out);
+    };
+    match value {
+        Json::Arr(items) => {
+            out.push(0x5B);
+            for (i, item) in items.iter().enumerate() {
+                comma(i, out);
+                write_pretty(item, depth + 1, out);
+            }
+        }
+        Json::Obj(object) => {
+            out.push(0x7B);
+            for (i, (key, item)) in object.iter().enumerate() {
+                comma(i, out);
+                quote(&key, out);
+                out.extend([0x3A, 0x20]);
+                write_pretty(item, depth + 1, out);
+            }
+        }
+        _ => {}
+    }
+    line(depth - 1, out);
+    out.push(if matches!(value, Json::Arr(_)) { 0x5D } else { 0x7D });
+}
+
 fn quote(text: &[u16], out: &mut Units) {
     out.push(0x22);
     for r in char::decode_utf16(text.iter().copied()) {

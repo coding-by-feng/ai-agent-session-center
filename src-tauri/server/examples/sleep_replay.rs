@@ -125,7 +125,17 @@ fn answer(op: &str, a: &[Json]) -> Option<Json> {
         }
         "history" => {
             let home = std::path::PathBuf::from(t(2)?);
-            let plan = history_resume::plan(&t(0)?, &t(1)?, &home);
+            let plan = history_resume::plan(&t(0)?, &t(1)?, &home, || {
+                let day = home.join("codex/sessions/2026/10/20");
+                let end = format!("-{}.jsonl", t(0)?.to_lowercase());
+                let files = std::fs::read_dir(day).ok()?.flatten();
+                let mut files: Vec<_> = files.map(|f| f.path()).collect();
+                files.sort();
+                files.into_iter().find(|f| {
+                    f.to_string_lossy().to_lowercase().ends_with(&end)
+                        && f.symlink_metadata().is_ok_and(|m| m.is_file())
+                })
+            });
             let Some(plan) = plan else {
                 return Some(Json::Null);
             };

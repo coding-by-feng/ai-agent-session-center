@@ -15,7 +15,8 @@ rm -rf $SP/fdbin $SP/fdhome $SP/termwork $SP/switched-rust.db*(N) $SP/switched-n
 mkdir -p $SP/fdhome/.claude/hooks && : > $SP/fdhome/.claude/hooks/dashboard-statusline.sh
 PARITY_STUBS_TO=$SP/fdbin $root/node_modules/.bin/tsx $here/server-scratch.mjs
 [ "$(PATH=$SP/fdbin:$PATH command -v claude)" = "$SP/fdbin/claude" ] || { echo "stub claude not first"; exit 1; }
-{ lsof -ti tcp:3996 -sTCP:LISTEN; lsof -ti tcp:3998 -sTCP:LISTEN; } | xargs kill 2>/dev/null; sleep 1
+# Never stop what is listening: it may be someone else's server.
+{ lsof -ti tcp:3996 -sTCP:LISTEN; lsof -ti tcp:3998 -sTCP:LISTEN; } | grep -q . && { echo "port 3996 or 3998 is taken"; exit 1; }
 (cd $root && TZ=UTC PORT=3996 PARITY_QUEUE_DIR=$SP/parity-queue $root/node_modules/.bin/tsx $here/server-scratch.mjs > $SP/node-term.log 2>&1 &)
 for i in $(seq 1 60); do grep -q "server on" $SP/node-term.log && break; sleep 1; done
 FULL=1 BASE=http://127.0.0.1:3996 WORK_DIR=$SP/termwork node $here/terminal-scenario.mjs > $SP/term-node.json 2>&1

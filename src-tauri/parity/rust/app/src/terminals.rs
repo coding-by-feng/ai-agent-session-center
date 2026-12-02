@@ -1,7 +1,7 @@
-//! Switched mode (`LITEPLUS_SWITCHED=1`, tests only until every launch kind is ported): Rust owns
-//! plain local `claude` terminals end to end. `POST /api/terminals` starts the PTY and the
+//! Switched mode (`LITEPLUS_SWITCHED=1`, tests only until the WebSocket is ported): Rust owns
+//! the terminals end to end, whatever runs in them. `POST /api/terminals` starts the PTY and the
 //! connecting card here, hooks go to the Rust store only, and the WebSocket relay serves those
-//! terminals' subscribe, input, resize and output itself. Any other launch is still Node's.
+//! terminals' subscribe, input, resize and output itself. A central is started as a plain session.
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
@@ -9,12 +9,14 @@ use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::response::{IntoResponse, Response};
 use base64::Engine;
-use liteplus_jsjson::{Json, Object, Units, parse, units};
+use liteplus_jsjson::{Json, Object, parse, units};
+use liteplus_server::launch_kinds::{api_key_env, strip_central};
+use liteplus_server::launch_line;
 use liteplus_server::launch_queue::{
     LAUNCH_SLOT_TIMEOUT_MS, LaunchQueue, MAX_CONCURRENT_LAUNCHES, Started,
 };
-use liteplus_server::pty::{Launch, Pty, launch_env};
-use liteplus_server::session_store::TerminalCard;
+use liteplus_server::pty::{Decoder, Launch, Pty, launch_env};
+use liteplus_server::shell_words;
 use liteplus_server::ssh::{self, Login, PasswordWatch, Quoting, ReadyWatch};
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -24,33 +26,9 @@ use crate::original::{self, Original};
 pub static SWITCHED: LazyLock<bool> =
     LazyLock::new(|| std::env::var("LITEPLUS_SWITCHED").is_ok_and(|v| v == "1"));
 
-/// `POST /api/terminals` fields the switched path handles; any other field goes to Node.
-const HANDLED: [&str; 21] = [
-    "host",
-    "port",
-    "username",
-    "password",
-    "privateKeyPath",
-    "authMethod",
-    "useTmux",
-    "tmuxSession",
-    "restoreBatch",
-    "startupCommand",
-    "remoteControlName",
-    "permissionMode",
-    "model",
-    "effortLevel",
-    "resumeSessionId",
-    "originalSessionId",
-    "workingDir",
-    "command",
-    "sessionTitle",
-    "forceNew",
-    "requireExistingDir",
-];
 /// `restoreLaunches`: a workspace restore's launches, a few at a time. A start is its terminal's gate.
 /// A relaunch's gate says when it was asked to type.
-type Gate = tokio::sync::oneshot::Sender<Option<tokio::time::Instant>>;
+pub type Gate = tokio::sync::oneshot::Sender<Option<tokio::time::Instant>>;
 static RESTORE_QUEUE: LazyLock<Mutex<LaunchQueue<Gate>>> =
     LazyLock::new(|| Mutex::new(LaunchQueue::new(MAX_CONCURRENT_LAUNCHES)));
 /// The runtime, for slot timers started from a PTY's exit thread.
@@ -81,6 +59,27 @@ fn start_launches(started: Vec<Started<Gate>>) {
     }
 }
 
+/// Runs it on the server's runtime, from any thread.
+pub fn run(work: impl Future<Output = ()> + Send + 'static) {
+    match tokio::runtime::Handle::try_current()
+        .ok()
+        .or_else(|| RUNTIME.get().cloned())
+    {
+        Some(rt) => drop(rt.spawn(work)),
+        None => eprintln!("[front door] no runtime to work on"),
+    }
+}
+
+/// Remembers the runtime this is called on.
+pub fn enter_runtime() {
+    let _ = RUNTIME.set(tokio::runtime::Handle::current());
+}
+
+/// `enqueueRestoreLaunch`: the gate opens when the launch has its slot.
+pub fn pace(id: &str, gate: Gate) {
+    start_launches(restore_queue(|q| q.enqueue(id, gate)));
+}
+
 /// `releaseRestoreLaunch`: the terminal's CLI reported (`handleEvent`) or the terminal is gone.
 pub fn release_restore_launch(terminal_id: &str) {
     start_launches(restore_queue(|q| q.release(terminal_id)));
@@ -91,16 +90,43 @@ static RING_BYTES: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(1024 * 1024);
 const MAX_BODY: usize = 1024 * 1024;
 
+/// A socket that asked for a terminal, and what it has of its output already.
+struct Sub {
+    tx: UnboundedSender<String>,
+    from: u64,
+}
+
+/// Where the answer to a timed keystroke goes, its number and when it was typed.
+type Probe = (UnboundedSender<String>, f64, std::time::Instant);
+/// `PROBE_EXPIRE_MS`.
+const PROBE_MS: f64 = 2000.0;
+
 struct Term {
     pty: Pty,
-    subs: Mutex<Vec<UnboundedSender<String>>>,
+    subs: Mutex<Vec<Sub>>,
+    probe: Mutex<Option<Probe>>,
     /// Kept for a restart (`getTerminalRelaunchSettings`, `isTmuxBackedTerminal`).
     tmux: bool,
     remote_control: Option<String>,
+    api_key: Option<String>,
     ops: bool,
+    /// What `getTerminals` lists: in the order they were opened.
+    listed: Listed,
+    /// `tapTerminalOutput`: the raw output from now on.
+    taps: Mutex<Vec<tokio::sync::mpsc::Sender<Vec<u8>>>>,
     /// `noteTerminalOutput`.
     last_output: std::sync::atomic::AtomicU64,
 }
+
+#[derive(Clone, Default)]
+pub struct Listed {
+    pub host: String,
+    pub work_dir: String,
+    pub command: String,
+    pub seq: u64,
+    pub created_at: f64,
+}
+static OPENED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 static TERMS: LazyLock<Mutex<HashMap<String, Arc<Term>>>> = LazyLock::new(Default::default);
 
@@ -267,7 +293,7 @@ fn output_frame(id: &str, bytes: &[u8]) -> String {
     format!("{{\"type\":\"terminal_output\",\"terminalId\":\"{id}\",\"data\":\"{data}\"}}")
 }
 
-fn str_field(o: &Object, key: &str) -> Option<String> {
+pub fn str_field(o: &Object, key: &str) -> Option<String> {
     match o.get(&units(key)) {
         Some(Json::Str(t)) => Some(String::from_utf16_lossy(t)),
         _ => None,
@@ -283,126 +309,147 @@ pub fn geometry(id: &str) -> Option<(u16, u16)> {
     term(id).map(|t| t.pty.geometry())
 }
 
-/// `findActiveSessionByConfig`: a live card for the same folder, host and command (and title,
-/// when one is asked for).
-fn active_by_config(
-    work_dir: &str,
-    host: &str,
-    command: &str,
-    title: Option<&str>,
-) -> Option<(Units, bool)> {
-    let store = STORE.lock().ok()?;
-    let text = |o: &Object, k: &str| str_field(o, k);
-    store.ids().into_iter().find_map(|id| {
-        let o = store.get(&id)?;
-        let archived = !matches!(
-            o.get(&units("archived")),
-            None | Some(Json::Num(0.0)) | Some(Json::Bool(false)) | Some(Json::Null)
-        );
-        let same = text(o, "status").as_deref() != Some("ended")
-            && !archived
-            && text(o, "projectPath").as_deref() == Some(work_dir)
-            && text(o, "sshHost")
-                .filter(|h| !h.is_empty())
-                .as_deref()
-                .unwrap_or("localhost")
-                == host
-            && text(o, "sshCommand")
-                .filter(|c| !c.is_empty())
-                .as_deref()
-                .unwrap_or("claude")
-                == command
-            && title.is_none_or(|t| text(o, "title").as_deref() == Some(t));
-        same.then(|| (id.clone(), text(o, "terminalId").is_some()))
-    })
+/// What a terminal is typed once its shell is ready.
+pub enum Typed {
+    /// `command: ''` with nothing to follow: a plain shell.
+    Nothing,
+    /// `writeWhenReady`.
+    Line(String),
+    /// The same on another computer, with what goes before it (`ssh::prefix`, encoded already).
+    After(String, String),
+    /// `createTerminal`'s own launch, still to be wrapped for tmux or the other computer.
+    Fresh(Box<Fresh>),
 }
 
-/// `getSession(id)` (aliases followed, as `followSessionAlias`) when the card is live: not ended,
-/// not archived.
-fn live_by_id(id: &str) -> Option<(Units, bool)> {
-    let aliases = crate::native::ALIASES.lock().ok()?.clone();
-    let store = STORE.lock().ok()?;
-    let found = liteplus_server::session_alias::follow(
-        id,
-        |k| store.get(&units(k)).is_some(),
-        |k| aliases.get(k).cloned(),
-    )?;
-    let o = store.get(&units(&found))?;
-    let archived = !matches!(
-        o.get(&units("archived")),
-        None | Some(Json::Num(0.0)) | Some(Json::Bool(false)) | Some(Json::Null)
-    );
-    let live = str_field(o, "status").as_deref() != Some("ended") && !archived;
-    live.then(|| (units(&found), str_field(o, "terminalId").is_some()))
+pub struct Fresh {
+    pub command: String,
+    pub work_dir: String,
+    pub tmux_session: Option<String>,
+    pub use_tmux: bool,
+    pub lite: bool,
+    pub api_key: Option<String>,
 }
 
-/// `projectNameCounters`: the auto-title count per project name (`autoSessionName`).
-static NAME_COUNTERS: LazyLock<Mutex<HashMap<String, u64>>> = LazyLock::new(Default::default);
-
-/// `autoSessionName`: `<project> #<n>`, counting launches per project name.
-fn auto_session_name(work_dir: &str, home: &str) -> String {
-    let project = if work_dir == home {
-        "Home".to_string()
-    } else {
-        work_dir
-            .split('/')
-            .rfind(|p| !p.is_empty())
-            .unwrap_or("Session")
-            .to_string()
-    };
-    let n = NAME_COUNTERS.lock().map_or(1, |mut c| {
-        let n = c.entry(project.clone()).or_insert(0);
-        *n += 1;
-        *n
-    });
-    format!("{project} #{n}")
-}
-
-/// What the PTY is typed, as Node builds it for a plain local `claude`: a fresh launch is named
-/// (`-n`, the title or an auto name), a resume is `buildResumeCommand`'s line; then the
-/// status-line tap when it is on (`withStatusLineTap`).
-/// The launch's flags: `permissionMode`, `model`, `effortLevel`.
-struct Flags<'a> {
-    permission_mode: Option<&'a str>,
-    model: Option<&'a str>,
-    effort: Option<&'a str>,
-}
-
-fn launch_line(
-    startup: Option<&str>,
-    resume: Option<&str>,
-    title: Option<&str>,
-    work_dir: &str,
-    home: &str,
-    f: &Flags,
-) -> String {
-    use liteplus_server::launch_line as ll;
-    // `createTerminal` names every launch, a resume too, so the folder's count moves on either way.
-    let name = title.map_or_else(|| auto_session_name(work_dir, home), str::to_string);
-    match (startup, resume) {
-        // `buildStartupLaunchCommand`: the title only (an auto name is taken, never typed), no flags.
-        (Some(line), _) => ll::append_session_name(line, title),
-        (None, Some(id)) => ll::claude_resume_line(id, f.permission_mode, f.model, f.effort),
-        (None, None) => ll::apply_claude_launch_flags(
-            &ll::append_session_name("claude", Some(&name)),
-            f.model,
-            f.effort,
-        ),
+/// A line as it is typed into a shell, with the Enter; nothing when it cannot be told to be safe to type.
+pub fn entered(line: &str) -> String {
+    match shell_words::enterable(line) {
+        Some(line) => line + "\r",
+        None => {
+            eprintln!("a line that cannot be read was not typed");
+            String::new()
+        }
     }
 }
 
+/// The longest line the kernel takes whole from a terminal no line editor reads yet.
+const MAX_CANON: usize = 1000;
+/// How long such a line waits for the editor, after the shell's own time is up.
+const EDITOR_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// May `line` be typed into `id` now? A line the kernel would cut, its Enter with it, waits for the shell's line editor.
+async fn takes_whole(id: &str, line: &str) -> bool {
+    let end = tokio::time::Instant::now() + EDITOR_WAIT;
+    loop {
+        let Some(t) = term(id) else { return false };
+        if line.len() <= MAX_CANON || !t.pty.edits_lines() {
+            return true;
+        }
+        if tokio::time::Instant::now() >= end {
+            eprintln!("terminal {id}: its shell did not start in time, nothing typed");
+            return false;
+        }
+        drop(t);
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+}
+
+/// Types a line into an open terminal, a long one once the shell that comes back there reads for itself.
+pub fn type_line(id: &str, line: &str) {
+    if line.len() <= MAX_CANON {
+        write_input(id, line);
+        return;
+    }
+    let (id, line) = (id.to_string(), line.to_string());
+    tokio::spawn(async move {
+        if takes_whole(&id, &line).await {
+            write_input(&id, &line);
+        }
+    });
+}
+
+/// A command as it is typed into an agent: one line, whatever the name in it holds.
+fn command_entered(command: &str) -> String {
+    shell_words::typed(command).replace('\n', " ") + "\r"
+}
+
+impl Fresh {
+    fn key(&self) -> Option<(&'static str, &str)> {
+        let key = self.api_key.as_deref().filter(|k| !k.is_empty());
+        key.map(|k| (api_key_env(&self.command), k))
+    }
+}
+
+impl Typed {
+    /// The bytes to write, with the Enter. A Codex line may wait for `codex --help`.
+    async fn text(self, id: &str, remote: bool) -> Option<String> {
+        let (before, typed) = match self {
+            Typed::After(before, line) => (before, Typed::Line(line)),
+            Typed::Fresh(f) if remote && !f.use_tmux && f.tmux_session.is_none() => {
+                let before = ssh::launch_prefix(id, &f.work_dir, f.key());
+                (before, Typed::Line(f.command))
+            }
+            typed => (String::new(), typed),
+        };
+        let line = entered(&typed.line(id, remote).await?);
+        (!line.is_empty()).then(|| before + &line)
+    }
+
+    async fn line(self, id: &str, remote: bool) -> Option<String> {
+        match self {
+            Typed::Nothing => None,
+            Typed::Line(line) | Typed::After(_, line) => {
+                let line = match remote {
+                    true => line,
+                    false => tapped(crate::codex::with_flags(line).await, &home()),
+                };
+                Some(strip_central(&line))
+            }
+            Typed::Fresh(f) => {
+                let now = now_ms() as u64;
+                let tmux = f.tmux_session.as_deref();
+                let line = match remote {
+                    true => {
+                        let key = f.key();
+                        ssh::launch_line(&f.command, id, &f.work_dir, tmux, f.use_tmux, key, now)
+                    }
+                    false => {
+                        let line = crate::codex::with_flags(f.command).await;
+                        launch_line::local_tmux_line(&line, id, tmux, f.use_tmux, f.lite, now)
+                    }
+                };
+                Some(line)
+            }
+        }
+    }
+}
+
+/// This process's own environment; what is not UTF-8 is taken as Node takes it.
+fn inherited() -> impl Iterator<Item = (String, String)> {
+    let text = |s: std::ffi::OsString| s.to_string_lossy().into_owned();
+    std::env::vars_os().map(move |(k, v)| (text(k), text(v)))
+}
+
 /// `withStatusLineTap`.
-fn tapped(line: String, home: &str) -> String {
-    use liteplus_server::launch_line as ll;
+pub fn tapped(line: String, home: &str) -> String {
     let disabled = std::env::var("AASC_DISABLE_STATUSLINE_TAP").is_ok_and(|v| v == "1");
-    if ll::status_line_tap_on(std::path::Path::new(home), disabled) {
-        ll::apply_status_line_tap(&line)
+    if launch_line::status_line_tap_on(std::path::Path::new(home), disabled) {
+        launch_line::apply_status_line_tap(&line)
     } else {
         line
     }
 }
 
-fn random_tail() -> String {
+pub fn random_tail() -> String {
     let n = uuid::Uuid::new_v4().as_u128();
     let mut out = String::new();
     let mut v = n;
@@ -416,19 +463,23 @@ fn random_tail() -> String {
 /// Starts the login shell, then types the launch once the shell has printed and gone quiet
 /// (Node's `detectShellReady`, 2 s at most for a local shell).
 /// What to type once `Claude Code` shows, and when to stop waiting for it (never, for a fresh launch).
-struct AfterStart {
-    commands: Vec<String>,
-    give_up: Option<std::time::Duration>,
+pub struct AfterStart {
+    pub commands: Vec<String>,
+    pub give_up: Option<std::time::Duration>,
     /// The wait starts once the line is typed, not at the request.
-    from_gate: bool,
+    pub from_gate: bool,
     /// Launch settings the terminal keeps, and the Automation mark for its environment.
-    tmux: bool,
-    remote_control: Option<String>,
-    lite: bool,
-    ops: bool,
+    pub tmux: bool,
+    pub remote_control: Option<String>,
+    pub api_key: Option<String>,
+    pub lite: bool,
+    pub ops: bool,
+    /// Answer Claude Code's folder-trust question (`autoConfirmTrust`).
+    pub confirm_trust: bool,
+    pub listed: Listed,
     /// The connection to make instead of a login shell, and a password login's password (kept nowhere else).
-    login: Option<Login>,
-    password: Option<String>,
+    pub login: Option<Login>,
+    pub password: Option<String>,
 }
 
 /// Where a relaunch runs when that is another computer, and who types its line there.
@@ -437,20 +488,22 @@ pub struct Place {
     pub quoting: Quoting,
 }
 
-/// `detectShellReady` for a remote shell: its prompt, after 50 ms of quiet, or 10 s; false when it ended.
-async fn remote_ready(rx: &mut tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>) -> bool {
+/// `detectShellReady`: the shell's prompt, after 50 ms of quiet, or the time is up (`false`); `None` when it ended.
+async fn shell_ready(rx: &mut tokio::sync::mpsc::Receiver<Vec<u8>>, limit_ms: u64) -> Option<bool> {
     use tokio::time::{Duration, Instant, timeout_at};
-    let deadline = Instant::now() + Duration::from_millis(ssh::READY_TIMEOUT_MS);
+    let deadline = Instant::now() + Duration::from_millis(limit_ms);
     let mut watch = ReadyWatch::default();
+    let mut decoder = Decoder::default();
     let mut check_at = None;
     loop {
         match timeout_at(check_at.unwrap_or(deadline).min(deadline), rx.recv()).await {
             Ok(Some(bytes)) => {
-                watch.feed(&String::from_utf8_lossy(&bytes));
+                watch.feed(&decoder.push(&bytes));
                 check_at = Some(Instant::now() + Duration::from_millis(ssh::READY_QUIET_MS));
             }
-            Ok(None) => return false,
-            Err(_) if Instant::now() >= deadline || watch.at_prompt() => return true,
+            Ok(None) => return None,
+            Err(_) if watch.at_prompt() => return Some(true),
+            Err(_) if Instant::now() >= deadline => return Some(false),
             Err(_) => check_at = None,
         }
     }
@@ -460,14 +513,14 @@ async fn remote_ready(rx: &mut tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>) ->
 fn watch_password(
     slot: &Mutex<Option<(std::time::Instant, PasswordWatch, String)>>,
     id: &str,
-    bytes: &[u8],
+    said: &str,
 ) {
     let Ok(mut held) = slot.lock() else { return };
     let Some((since, watch, password)) = held.as_mut() else {
         return;
     };
     let over = since.elapsed() >= std::time::Duration::from_millis(ssh::PASSWORD_WATCH_MS);
-    if !over && watch.feed(&String::from_utf8_lossy(bytes)) {
+    if !over && watch.feed(said) {
         let (id, line) = (id.to_string(), format!("{password}\r"));
         std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(ssh::PASSWORD_DELAY_MS));
@@ -481,13 +534,13 @@ fn watch_password(
     }
 }
 
-fn spawn(
+pub fn spawn(
     id: &str,
     cwd: &str,
-    command: &str,
+    typed: Typed,
     after_start: AfterStart,
     gate: Option<tokio::sync::oneshot::Receiver<Option<tokio::time::Instant>>>,
-) -> std::io::Result<Arc<Term>> {
+) -> std::io::Result<()> {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".into());
     let remote = after_start.login.is_some();
     let (program, args, cwd) = match &after_start.login {
@@ -499,18 +552,33 @@ fn spawn(
         args,
         cwd: cwd.into(),
         // The Automation mark lives in this computer's environment: a remote agent never has it.
-        env: launch_env(std::env::vars(), id, None, after_start.lite && !remote),
+        env: {
+            let lite = after_start.lite && !remote && !after_start.tmux;
+            let mut env = launch_env(inherited(), id, None, lite);
+            if let Some(key) = after_start.api_key.clone().filter(|k| !k.is_empty()) {
+                let name = match &typed {
+                    Typed::Fresh(f) => api_key_env(&f.command),
+                    Typed::Line(line) | Typed::After(_, line) => api_key_env(line),
+                    Typed::Nothing => api_key_env("claude"),
+                };
+                env.retain(|(k, _)| k != name);
+                env.push((name.into(), key));
+            }
+            env
+        },
         cols: 120,
         rows: 40,
         ring_bytes: RING_BYTES.load(std::sync::atomic::Ordering::Relaxed),
     };
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<Vec<u8>>(UNREAD);
     let out_id = id.to_string();
     let exit_id = id.to_string();
     // Auto-confirm Claude Code's folder-trust prompt (createTerminal, every launch): the last 8192
     // characters of output, answered with Enter once, watched for 60 s.
+    let watch_trust = || (std::time::Instant::now(), String::new());
+    let decoder = Mutex::new(Decoder::default());
     let trust: Mutex<Option<(std::time::Instant, String)>> =
-        Mutex::new(Some((std::time::Instant::now(), String::new())));
+        Mutex::new(after_start.confirm_trust.then(watch_trust));
     let trust_id = id.to_string();
     let password = after_start
         .password
@@ -520,20 +588,24 @@ fn spawn(
         Mutex::new(password.map(|p| (std::time::Instant::now(), PasswordWatch::default(), p)));
     let pty = Pty::spawn(
         launch,
-        move |bytes| {
-            watch_password(&password, &trust_id, bytes);
+        move |bytes, end| {
+            let said = decoder
+                .lock()
+                .map(|mut d| d.push(bytes))
+                .unwrap_or_default();
+            watch_password(&password, &trust_id, &said);
             if let Ok(mut watch) = trust.lock()
                 && let Some((since, buffer)) = watch.as_mut()
             {
                 if since.elapsed() > std::time::Duration::from_secs(60) {
                     *watch = None;
                 } else {
-                    buffer.push_str(&String::from_utf8_lossy(bytes));
+                    buffer.push_str(&said);
                     let extra = buffer.chars().count().saturating_sub(8192);
                     if extra > 0 {
                         *buffer = buffer.chars().skip(extra).collect();
                     }
-                    if liteplus_server::launch_line::shows_trust_prompt(buffer) {
+                    if launch_line::shows_trust_prompt(buffer) {
                         *watch = None;
                         if let Some(t) = term(&trust_id) {
                             let _ = t.pty.write(b"\r");
@@ -542,32 +614,34 @@ fn spawn(
                 }
             }
             // Read until the line is typed and, when something waits for Claude Code, until its banner.
-            if !tx.is_closed() {
-                let _ = tx.send(bytes.to_vec());
-            }
+            hand(&tx, bytes);
             if let Some(t) = term(&out_id) {
                 t.last_output
                     .store(now_ms() as u64, std::sync::atomic::Ordering::Relaxed);
+                if let Ok(mut taps) = t.taps.lock() {
+                    taps.retain(|s| hand(s, bytes));
+                }
                 let frame = output_frame(&out_id, bytes);
-                if let Ok(mut subs) = t.subs.lock() {
-                    subs.retain(|s| s.send(frame.clone()).is_ok());
+                t.answer_probe(&out_id);
+                if let Ok(subs) = t.subs.lock() {
+                    for s in subs.iter().filter(|s| end > s.from) {
+                        let _ = s.tx.send(frame.clone());
+                    }
                 }
             }
         },
         move || {
-            if let Some(t) = term(&exit_id) {
-                let frame = format!(
-                    "{{\"type\":\"terminal_closed\",\"terminalId\":\"{exit_id}\",\"reason\":\"exited\"}}"
-                );
-                if let Ok(subs) = t.subs.lock() {
-                    for s in subs.iter() {
-                        let _ = s.send(frame.clone());
-                    }
-                }
-            }
             let gone = TERMS.lock().ok().and_then(|mut t| t.remove(&exit_id));
-            if gone.is_none() {
+            let Some(t) = gone else {
                 return; // closed on purpose: `close` did the rest, and the card is not told
+            };
+            let frame = format!(
+                "{{\"type\":\"terminal_closed\",\"terminalId\":\"{exit_id}\",\"reason\":\"exited\"}}"
+            );
+            if let Ok(subs) = t.subs.lock() {
+                for s in subs.iter() {
+                    let _ = s.tx.send(frame.clone());
+                }
             }
             let_go(&exit_id);
         },
@@ -575,9 +649,17 @@ fn spawn(
     let t = Arc::new(Term {
         pty,
         subs: Mutex::new(Vec::new()),
+        probe: Mutex::new(None),
         tmux: after_start.tmux,
         remote_control: after_start.remote_control.clone(),
+        api_key: after_start.api_key.clone(),
         ops: after_start.ops,
+        listed: Listed {
+            seq: OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            created_at: now_ms(),
+            ..after_start.listed.clone()
+        },
+        taps: Mutex::new(Vec::new()),
         last_output: std::sync::atomic::AtomicU64::new(0),
     });
     if let Ok(mut terms) = TERMS.lock() {
@@ -587,35 +669,22 @@ fn spawn(
     if t.pty.has_exited() && TERMS.lock().is_ok_and(|mut l| l.remove(id).is_some()) {
         let_go(id);
     }
-    let typed = Arc::clone(&t);
     let typed_id = id.to_string();
-    let line = format!("{command}\r");
+    // A Codex line's `codex --help` runs while the shell starts.
+    let line_id = id.to_string();
+    let line = tokio::spawn(async move { typed.text(&line_id, remote).await });
     // `maybeInjectUltracode` starts its 30 s at the request, before any wait for a restore slot.
     let mut give_up_at = after_start
         .give_up
         .map(|limit| tokio::time::Instant::now() + limit);
     tokio::spawn(async move {
-        let quiet = std::time::Duration::from_millis(300);
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
-        let mut seen = false;
-        if remote && !remote_ready(&mut rx).await {
+        let limit = match remote {
+            true => ssh::READY_TIMEOUT_MS,
+            false => ssh::LOCAL_READY_TIMEOUT_MS,
+        };
+        let Some(at_prompt) = shell_ready(&mut rx, limit).await else {
             return;
-        }
-        if !remote {
-            loop {
-                match tokio::time::timeout_at(
-                    deadline.min(tokio::time::Instant::now() + quiet),
-                    rx.recv(),
-                )
-                .await
-                {
-                    Ok(Some(_)) => seen = true,
-                    Ok(None) => return,
-                    Err(_) if seen || tokio::time::Instant::now() >= deadline => break,
-                    Err(_) => {}
-                }
-            }
-        }
+        };
         // A paced restore types once it has a slot (`typeRestoredLaunch` → `enqueueRestoreLaunch`);
         // a terminal dropped from the line types nothing.
         if let Some(gate) = gate {
@@ -630,7 +699,19 @@ fn spawn(
                 .give_up
                 .map(|limit| tokio::time::Instant::now() + limit);
         }
-        let _ = typed.pty.write(line.as_bytes());
+        let Ok(Some(line)) = line.await else { return };
+        // Another computer's kernel cuts a long line too, as long as no shell reads it.
+        if remote && !at_prompt && line.len() > MAX_CANON {
+            eprintln!("terminal {typed_id}: no prompt, so its long line was not typed");
+            return;
+        }
+        if !takes_whole(&typed_id, &line).await {
+            return;
+        }
+        // Not into a terminal that was closed meanwhile.
+        let Some(t) = term(&typed_id) else { return };
+        let _ = t.pty.write(line.as_bytes());
+        drop(t);
         if after_start.commands.is_empty() {
             return;
         }
@@ -664,11 +745,11 @@ fn spawn(
                 tokio::time::sleep(std::time::Duration::from_millis(800)).await;
             }
             if let Some(t) = term(&typed_id) {
-                let _ = t.pty.write(format!("{cmd}\r").as_bytes());
+                let _ = t.pty.write(command_entered(cmd).as_bytes());
             }
         }
     });
-    Ok(t)
+    Ok(())
 }
 
 /// A relaunch's terminal, open with nothing typed yet. Dropped without `type_it`, it never types.
@@ -692,10 +773,20 @@ pub fn open(
     line: &str,
     commands: Vec<String>,
     give_up: std::time::Duration,
-    lite: bool,
+    keeps: Keeps,
     place: Option<Place>,
 ) -> Option<Opened> {
-    open_with(dir, line, commands, give_up, lite, false, place)
+    open_with(dir, line, commands, give_up, keeps, false, place)
+}
+
+/// What a relaunch takes over from its card or its old terminal.
+#[derive(Default)]
+pub struct Keeps {
+    pub lite: bool,
+    pub remote_control: Option<String>,
+    pub api_key: Option<String>,
+    /// The person answers the folder-trust question (a phone's new folder).
+    pub ask_trust: bool,
 }
 
 fn open_with(
@@ -703,7 +794,7 @@ fn open_with(
     line: &str,
     commands: Vec<String>,
     give_up: std::time::Duration,
-    lite: bool,
+    keeps: Keeps,
     ops: bool,
     place: Option<Place>,
 ) -> Option<Opened> {
@@ -713,9 +804,9 @@ fn open_with(
         None => dir.to_string(),
     };
     let id = format!("term-{}-{}", now_ms() as u64, random_tail());
-    let _ = RUNTIME.set(tokio::runtime::Handle::current());
+    enter_runtime();
     // Every terminal takes an auto name, though a relaunch never types it.
-    let _ = auto_session_name(&work_dir, &home);
+    let _ = crate::launch::auto_session_name(&work_dir, &home);
     let cwd = match std::path::Path::new(&work_dir).exists() {
         true => work_dir.as_str(),
         false => home.as_str(),
@@ -726,8 +817,17 @@ fn open_with(
         from_gate: false,
         tmux: false,
         remote_control: None,
-        lite,
+        api_key: keeps.api_key,
+        lite: keeps.lite,
         ops,
+        confirm_trust: !keeps.ask_trust,
+        listed: Listed {
+            host: place
+                .as_ref()
+                .map_or_else(|| "localhost".into(), |p| p.login.host.clone()),
+            work_dir: work_dir.clone(),
+            ..Listed::default()
+        },
         login: place
             .as_ref()
             .map(|p| p.login.clone())
@@ -735,15 +835,11 @@ fn open_with(
         password: None,
     };
     let line = match &place {
-        Some(p) if !ops => format!("{}{line}", ssh::prefix(&id, dir, p.quoting)),
-        _ => line.to_string(),
-    };
-    let line = match &after.login {
-        Some(_) => line,
-        None => tapped(line, &home),
+        Some(p) if !ops => Typed::After(ssh::prefix(&id, dir, p.quoting), line.to_string()),
+        _ => Typed::Line(line.to_string()),
     };
     let (gate, opens) = tokio::sync::oneshot::channel();
-    match spawn(&id, cwd, &line, after, Some(opens)) {
+    match spawn(&id, cwd, line, after, Some(opens)) {
         Ok(_) => Some(Opened { id, gate }),
         Err(e) => {
             eprintln!("[front door] terminal {id} failed: {e}");
@@ -753,7 +849,7 @@ fn open_with(
 }
 
 /// A session's extra shell (`isOps`): nothing is typed into it and it takes no session slot.
-pub fn open_ops(dir: &str, login: Option<Login>) -> Option<String> {
+pub fn open_ops(dir: &str, login: Option<Login>, ask_trust: bool) -> Option<String> {
     let quoting = Quoting::Raw;
     let place = login.map(|login| Place { login, quoting });
     let opened = open_with(
@@ -761,11 +857,22 @@ pub fn open_ops(dir: &str, login: Option<Login>) -> Option<String> {
         "",
         Vec::new(),
         std::time::Duration::ZERO,
-        false,
+        Keeps {
+            ask_trust,
+            ..Keeps::default()
+        },
         true,
         place,
     )?;
     Some(opened.id)
+}
+
+/// Held from a check of what is open to the card of what it lets open.
+static OPENING: Mutex<()> = Mutex::new(());
+pub fn opening() -> std::sync::MutexGuard<'static, ()> {
+    OPENING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// `checkTerminalCapacity` over this server's terminals.
@@ -777,28 +884,91 @@ pub fn capacity(sessions: usize, ops: usize) -> Result<(), String> {
     liteplus_server::terminal_capacity::check(&open, sessions, ops)
 }
 
-/// What a restart takes over from a terminal: in tmux, and its Remote Control name.
-pub fn launch_settings(id: &str) -> (bool, Option<String>) {
-    term(id).map_or((false, None), |t| (t.tmux, t.remote_control.clone()))
+/// In tmux: closing it would leave its agent running.
+pub fn in_tmux(id: &str) -> bool {
+    term(id).is_some_and(|t| t.tmux)
+}
+
+/// What a restart takes over from a terminal (`getTerminalRelaunchSettings`): its Remote Control name, its API key.
+pub fn launch_settings(id: &str) -> (Option<String>, Option<String>) {
+    term(id).map_or((None, None), |t| {
+        (t.remote_control.clone(), t.api_key.clone())
+    })
+}
+
+/// How many pieces of output a watcher may fall behind by; what comes after that it does not see.
+const UNREAD: usize = 256;
+
+/// False once nobody watches any more.
+fn hand(tx: &tokio::sync::mpsc::Sender<Vec<u8>>, bytes: &[u8]) -> bool {
+    use tokio::sync::mpsc::error::TrySendError;
+    !matches!(tx.try_send(bytes.to_vec()), Err(TrySendError::Closed(_)))
+}
+
+/// `tapTerminalOutput`.
+pub fn tap(id: &str) -> Option<tokio::sync::mpsc::Receiver<Vec<u8>>> {
+    let (tx, rx) = tokio::sync::mpsc::channel(UNREAD);
+    term(id)?.taps.lock().ok()?.push(tx);
+    Some(rx)
+}
+
+/// `getForegroundProcess` (node-pty's `process`): the program its terminal is showing. Blocks.
+pub fn foreground(id: &str) -> Option<String> {
+    term(id)?.pty.foreground()
+}
+
+/// `GET /api/terminals`.
+pub async fn list(State(node): State<Original>, req: Request) -> Response {
+    if !*SWITCHED || !crate::local::is_plain_local(&req) {
+        return original::proxy(State(node), req).await;
+    }
+    let mut open: Vec<(String, Listed, bool)> = TERMS
+        .lock()
+        .map(|t| {
+            let each = t.iter();
+            each.map(|(id, t)| (id.clone(), t.listed.clone(), t.ops))
+                .collect()
+        })
+        .unwrap_or_default();
+    open.sort_by_key(|(_, l, _)| l.seq);
+    let linked = STORE
+        .lock()
+        .map(|s| s.matching.linked.clone())
+        .unwrap_or_default();
+    let rows = open.into_iter().map(|(id, l, ops)| {
+        let mut row = Object::default();
+        let session = linked.get(&units(&id)).cloned();
+        for (key, value) in [
+            ("sessionId", session.map_or(Json::Null, Json::Str)),
+            ("host", Json::Str(units(&l.host))),
+            ("workingDir", Json::Str(units(&l.work_dir))),
+            ("command", Json::Str(units(&l.command))),
+            ("createdAt", Json::Num(l.created_at)),
+            ("isOps", Json::Bool(ops)),
+        ] {
+            if key == "sessionId" {
+                row.set(units("terminalId"), Json::Str(units(&id)));
+            }
+            row.set(units(key), value);
+        }
+        Json::Obj(row)
+    });
+    let mut out = Object::default();
+    out.set(units("terminals"), Json::Arr(rows.collect()));
+    json(String::from_utf16_lossy(&liteplus_jsjson::stringify(
+        &Json::Obj(out),
+    )))
 }
 
 /// `injectClaudeCommandsWhenReady` on a terminal already running: the output from now on.
 pub fn inject_when_ready(id: &str, command: &str, give_up: std::time::Duration) {
-    let Some(t) = term(id) else { return };
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
-    if let Ok(mut subs) = t.subs.lock() {
-        subs.push(tx);
-    }
+    let Some(mut rx) = tap(id) else { return };
     let (id, command) = (id.to_string(), command.to_string());
     tokio::spawn(async move {
         let banner = async {
             let mut buffer: Vec<u8> = Vec::new();
-            while let Some(frame) = rx.recv().await {
-                let Some(Json::Obj(m)) = parse(&units(&frame)) else {
-                    continue;
-                };
-                let data = str_field(&m, "data").unwrap_or_default();
-                buffer.extend(liteplus_server::pty::node_base64(&data));
+            while let Some(chunk) = rx.recv().await {
+                buffer.extend(chunk);
                 if buffer.len() > 16384 {
                     buffer.drain(..buffer.len() - 16384);
                 }
@@ -815,373 +985,9 @@ pub fn inject_when_ready(id: &str, command: &str, give_up: std::time::Duration) 
         drop(rx);
         tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
         if let Some(t) = term(&id) {
-            let _ = t.pty.write(format!("{command}\r").as_bytes());
+            let _ = t.pty.write(command_entered(&command).as_bytes());
         }
     });
-}
-
-/// The launch kinds Rust types itself: plain `claude` (`command` absent or `claude`), or a workspace
-/// restore's `command: ''` with a `startupCommand`, which Node types as it is (named, then tapped).
-/// A startup line Node would rewrite further (Codex and OpenCode launch flags, a central's MCP keys),
-/// one over the schema's 1024, one beside a resume (whose line is built from it) or a blank one stays Node's.
-fn launch_kind_is_plain(o: &Object) -> bool {
-    let startup = o.get(&units("startupCommand"));
-    match o.get(&units("command")) {
-        None => startup.is_none(),
-        Some(Json::Str(c)) if *c == units("claude") => startup.is_none(),
-        Some(Json::Str(c)) if c.is_empty() => {
-            let Some(Json::Str(line)) = startup else {
-                return false;
-            };
-            let text = String::from_utf16_lossy(line).to_lowercase();
-            !line.is_empty()
-                && line.len() <= 1024
-                && match o.get(&units("resumeSessionId")) {
-                    None => true,
-                    Some(Json::Str(r)) => r.is_empty(),
-                    Some(_) => false,
-                }
-                && !["codex", "opencode", "aasc_mcp_token", "mcp_servers."]
-                    .iter()
-                    .any(|w| text.contains(w))
-        }
-        _ => false,
-    }
-}
-
-/// The schema's checks on the folder, the names and the login; a body that fails one is Node's 400.
-fn fields_are_valid(o: &Object) -> bool {
-    let text = |k: &str, ok: &dyn Fn(&str) -> bool| match o.get(&units(k)) {
-        None => true,
-        Some(Json::Str(t)) => ok(&String::from_utf16_lossy(t)),
-        Some(_) => false,
-    };
-    let short = |max: usize| move |t: &str| t.encode_utf16().count() <= max;
-    let id = |t: &str| {
-        (1..=200).contains(&t.len())
-            && t.bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
-    };
-    text("host", &|t| ssh::no_shell_meta(t, 255))
-        && text("username", &ssh::valid_username)
-        && text("password", &short(256))
-        && text("privateKeyPath", &|_| true)
-        && text("authMethod", &|t| ["key", "password"].contains(&t))
-        && text("workingDir", &|t| {
-            t.encode_utf16().count() <= 1024
-                && ssh::no_shell_meta(t.strip_prefix('~').unwrap_or(t), usize::MAX)
-        })
-        && text("sessionTitle", &short(500))
-        && text("originalSessionId", &short(200))
-        && text("resumeSessionId", &id)
-        && match o.get(&units("port")) {
-            None => true,
-            Some(Json::Num(n)) => n.fract() == 0.0 && (1.0..=65535.0).contains(n),
-            Some(_) => false,
-        }
-        && ["forceNew", "requireExistingDir"]
-            .iter()
-            .all(|k| matches!(o.get(&units(k)), None | Some(Json::Bool(_))))
-}
-
-fn working_dir_absent(o: &Object) -> bool {
-    str_field(o, "workingDir").is_none_or(|d| d.is_empty())
-}
-
-fn quoted(text: &str) -> String {
-    String::from_utf16_lossy(&liteplus_jsjson::stringify(&Json::Str(units(text))))
-}
-
-/// `_lastUsedUsername`, or this computer's own.
-static LAST_USERNAME: Mutex<Option<String>> = Mutex::new(None);
-
-fn username_for(asked: Option<String>) -> String {
-    // `userInfo().username`: the account, whatever `$USER` says.
-    let own = || liteplus_server::ssh::account().unwrap_or_else(|| "local".into());
-    let Ok(mut last) = LAST_USERNAME.lock() else {
-        return asked.unwrap_or_else(own);
-    };
-    let name = asked.or_else(|| last.clone()).unwrap_or_else(own);
-    *last = Some(name.clone());
-    name
-}
-
-/// `POST /api/terminals` for a plain `claude` launch, here or over SSH, in switched mode.
-pub async fn create(State(node): State<Original>, req: Request) -> Response {
-    if !*SWITCHED || !crate::local::is_plain_local(&req) {
-        return original::proxy(State(node), req).await;
-    }
-    let (parts, body) = req.into_parts();
-    let Ok(bytes) = crate::gate::read(body, MAX_BODY).await else {
-        return (
-            axum::http::StatusCode::PAYLOAD_TOO_LARGE,
-            "payload too large",
-        )
-            .into_response();
-    };
-    let parsed = crate::closing::json_text(&parts.headers, &bytes).and_then(|t| parse(&units(t)));
-    let plain = match &parsed {
-        Some(Json::Obj(o)) => {
-            o.iter()
-                .all(|(k, _)| HANDLED.iter().any(|h| units(h) == *k))
-                && launch_kind_is_plain(o)
-                && fields_are_valid(o)
-                // `useTmux: z.boolean()`; `tmuxSession` in `[a-zA-Z0-9_.-]+` and, for createTerminal, at most 128.
-                && matches!(o.get(&units("useTmux")), None | Some(Json::Bool(_)))
-                && match o.get(&units("tmuxSession")) {
-                    None => true,
-                    Some(Json::Str(t)) => {
-                        let t = String::from_utf16_lossy(t);
-                        !t.is_empty()
-                            && t.len() <= 128
-                            && t.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
-                    }
-                    Some(_) => false,
-                }
-                // Zod's `permissionMode: z.string().max(100)`: anything else is Node's 400.
-                && match o.get(&units("permissionMode")) {
-                    None => true,
-                    Some(Json::Str(t)) => t.len() <= 100,
-                    Some(_) => false,
-                }
-                // Zod's remoteControlName: a string of at most 100, `[a-zA-Z0-9_.-]+`; anything else is a 400.
-                && match o.get(&units("remoteControlName")) {
-                    None => true,
-                    Some(Json::Str(t)) => {
-                        let t = String::from_utf16_lossy(t);
-                        !t.is_empty()
-                            && t.len() <= 100
-                            && t.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
-                    }
-                    Some(_) => false,
-                }
-        }
-        _ => false,
-    };
-    let Some(Json::Obj(body)) = parsed.filter(|_| plain) else {
-        return original::proxy(State(node), Request::from_parts(parts, Body::from(bytes))).await;
-    };
-    if let Err(why) = capacity(1, 0) {
-        let body = format!("{{\"success\":false,\"error\":{}}}", quoted(&why));
-        return (axum::http::StatusCode::TOO_MANY_REQUESTS, json(body)).into_response();
-    }
-    let host = str_field(&body, "host").filter(|h| !ssh::is_this_computer(h));
-    let remote = host.is_some();
-    let working_dir = str_field(&body, "workingDir")
-        .filter(|d| !d.is_empty())
-        .unwrap_or_else(|| "~".into());
-    let home = home();
-    let work_dir = match working_dir.strip_prefix('~') {
-        Some(rest) => format!("{home}{rest}"),
-        None => working_dir.clone(),
-    };
-    if matches!(
-        body.get(&units("requireExistingDir")),
-        Some(Json::Bool(true))
-    ) && !remote
-        && !working_dir_absent(&body)
-        && !std::path::Path::new(&work_dir).is_dir()
-    {
-        return (
-            axum::http::StatusCode::BAD_REQUEST,
-            json(format!(
-                "{{\"success\":false,\"error\":{}}}",
-                quoted(&format!("Directory not found: {working_dir}"))
-            )),
-        )
-            .into_response();
-    }
-    let login = Login {
-        host: host.unwrap_or_else(|| "localhost".into()),
-        port: match body.get(&units("port")) {
-            Some(Json::Num(n)) => *n,
-            _ => 22.0,
-        },
-        username: username_for(str_field(&body, "username")),
-        auth_method: str_field(&body, "authMethod").unwrap_or_else(|| "key".into()),
-        key_path: str_field(&body, "privateKeyPath"),
-    };
-    let title = str_field(&body, "sessionTitle").filter(|t| !t.is_empty());
-    // The schema's `.catch(undefined)`: an effort outside the enum, or a model outside its charset, is dropped.
-    let effort = str_field(&body, "effortLevel").filter(|e| {
-        [
-            "minimal",
-            "low",
-            "medium",
-            "high",
-            "xhigh",
-            "max",
-            "ultracode",
-        ]
-        .contains(&e.as_str())
-    });
-    let model = str_field(&body, "model").filter(|m| {
-        m.encode_utf16().count() <= 100
-            && !m.is_empty()
-            && m.bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
-    });
-    let permission_mode = str_field(&body, "permissionMode").filter(|p| !p.is_empty());
-    let force = matches!(body.get(&units("forceNew")), Some(Json::Bool(true)));
-    let original = str_field(&body, "originalSessionId").filter(|o| !o.is_empty());
-    let resume = str_field(&body, "resumeSessionId").filter(|r| !r.is_empty());
-    if !force
-        && let Some(orig) = &original
-        && let Some((id, has_terminal)) = live_by_id(orig)
-    {
-        // `getSession(originalSessionId)` (aliases followed): a live card is reused.
-        let id = String::from_utf16_lossy(&id);
-        return json(format!(
-            "{{\"ok\":true,\"terminalId\":\"{id}\",\"deduplicated\":true,\"hasTerminal\":{has_terminal}}}"
-        ));
-    }
-    if !force
-        && original.is_none()
-        && let Some((id, has_terminal)) =
-            active_by_config(&work_dir, &login.host, "claude", title.as_deref())
-    {
-        let id = String::from_utf16_lossy(&id);
-        return json(format!(
-            "{{\"ok\":true,\"terminalId\":\"{id}\",\"deduplicated\":true,\"hasTerminal\":{has_terminal}}}"
-        ));
-    }
-    let id = format!("term-{}-{}", now_ms() as u64, random_tail());
-    let flags = Flags {
-        permission_mode: permission_mode.as_deref(),
-        model: model.as_deref(),
-        effort: effort.as_deref(),
-    };
-    // `stripCentralLaunch(sanitizeModelInCommand(startupCommand))`: the strip is a no-op here, as lines
-    // naming a central's keys went to Node.
-    let startup = str_field(&body, "startupCommand")
-        .map(|c| liteplus_server::launch_line::sanitize_model_in_command(&c));
-    let line = launch_line(
-        startup.as_deref(),
-        resume.as_deref(),
-        title.as_deref(),
-        &work_dir,
-        &home,
-        &flags,
-    );
-    // A fresh launch runs in tmux when asked (`buildLaunchCmd`); a restore's typed line never does.
-    let tmux_session = str_field(&body, "tmuxSession");
-    let use_tmux = matches!(body.get(&units("useTmux")), Some(Json::Bool(true)));
-    let fresh = startup.is_none() && resume.is_none();
-    let line = if remote && fresh {
-        ssh::launch_line(
-            &line,
-            &id,
-            &work_dir,
-            tmux_session.as_deref(),
-            use_tmux,
-            now_ms() as u64,
-        )
-    } else if remote {
-        format!("{}{line}", ssh::prefix(&id, &working_dir, Quoting::Escaped))
-    } else if fresh {
-        let line = tapped(line, &home);
-        liteplus_server::launch_line::local_tmux_line(
-            &line,
-            &id,
-            tmux_session.as_deref(),
-            use_tmux,
-            now_ms() as u64,
-        )
-    } else {
-        tapped(line, &home)
-    };
-    // A fresh launch: createTerminal's own step (`baseCommand` is `claude`), given up 30 s after it was typed. A resume
-    // spawns blank and types its line later, so only `maybeInjectUltracode` runs: `/effort ultracode` alone,
-    // given up after 30 s without the banner.
-    let remote_control = str_field(&body, "remoteControlName");
-    let after_start = AfterStart {
-        commands: if startup.is_some() {
-            Vec::new()
-        } else {
-            liteplus_server::launch_line::after_start_commands(
-                "claude",
-                effort.as_deref(),
-                if resume.is_some() {
-                    None
-                } else {
-                    remote_control.as_deref()
-                },
-            )
-        },
-        give_up: Some(std::time::Duration::from_secs(30)),
-        from_gate: fresh,
-        tmux: tmux_session.is_some() || use_tmux,
-        remote_control: remote_control.clone(),
-        lite: false,
-        ops: false,
-        login: remote.then(|| login.clone()),
-        password: str_field(&body, "password"),
-    };
-    let _ = RUNTIME.set(tokio::runtime::Handle::current());
-    // `restoreBatch` paces only the lines a restore types (a resume or a startup command).
-    let paced = matches!(body.get(&units("restoreBatch")), Some(Json::Bool(true)))
-        && (startup.is_some() || resume.is_some());
-    let (gate_tx, gate) = match paced {
-        true => {
-            let (tx, rx) = tokio::sync::oneshot::channel();
-            (Some(tx), Some(rx))
-        }
-        false => (None, None),
-    };
-    if let Err(e) = spawn(&id, &work_dir, &line, after_start, gate) {
-        eprintln!("[front door] terminal {id} failed: {e}");
-        return (
-            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-            json("{\"success\":false,\"error\":\"Failed to create terminal\"}".into()),
-        )
-            .into_response();
-    }
-    let card = TerminalCard {
-        terminal_id: id.clone(),
-        host: login.host,
-        username: login.username,
-        port: login.port,
-        auth_method: login.auth_method,
-        key_path: login.key_path,
-        working_dir,
-        work_dir,
-        home,
-        title: title.as_deref().map(units),
-        // `effectiveCommand`: `command || startupCommand || 'claude'`.
-        command: startup.clone().unwrap_or_else(|| "claude".into()),
-        startup_command: startup.clone(),
-        fork_of: None,
-        floating: false,
-        character_model: None,
-        permission_mode: permission_mode.clone(),
-        model: model.clone(),
-        effort_level: effort.clone(),
-    };
-    // `addPendingLink`: of the command's agent; a resume's blank shell names none.
-    let cli = match (&startup, &resume) {
-        (Some(line), _) => liteplus_server::session_store::agent_kind_of_command(line),
-        (None, Some(_)) => None,
-        (None, None) => Some("claude"),
-    };
-    crate::copies::register(&card, Some(cli.map(units)));
-    if let Some(orig) = &original
-        && let Ok(mut aliases) = crate::native::ALIASES.lock()
-    {
-        aliases.insert(orig.clone(), id.clone());
-    }
-    // `setLaunchResumeId`: the card remembers which conversation its launch resumed.
-    if let Some(r) = resume.filter(|r| *r != id) {
-        if let Ok(mut store) = STORE.lock()
-            && let Some(o) = store.get_mut(&units(&id))
-        {
-            o.set(units("launchResumeId"), Json::Str(units(&r)));
-        }
-        crate::broadcast::now(&units(&id));
-    }
-    if let Some(tx) = gate_tx {
-        start_launches(restore_queue(|q| q.enqueue(&id, tx)));
-    }
-    json(format!("{{\"ok\":true,\"terminalId\":\"{id}\"}}"))
 }
 
 /// `POST /api/config/terminal-buffer`: Node checks and clamps it (it still opens the other CLIs'
@@ -1207,72 +1013,92 @@ pub async fn set_buffer(State(node): State<Original>, req: Request) -> Response 
     Response::from_parts(head, Body::from(bytes))
 }
 
-/// A browser frame for a Rust-owned terminal, handled here; `false` sends it on to Node.
-/// `to_browser` is that socket's own outgoing queue.
-pub fn browser_frame(text: &str, to_browser: &UnboundedSender<String>) -> bool {
-    if !*SWITCHED {
-        return false;
-    }
-    let Some(Json::Obj(m)) = parse(&units(text)) else {
-        return false;
-    };
-    let (Some(kind), Some(id)) = (str_field(&m, "type"), str_field(&m, "terminalId")) else {
-        return false;
-    };
-    let Some(t) = term(&id) else { return false };
-    let subscribed = t
-        .subs
-        .lock()
-        .is_ok_and(|subs| subs.iter().any(|s| s.same_channel(to_browser)));
-    match kind.as_str() {
-        "terminal_subscribe" => {
-            let _ = to_browser.send(format!(
-                "{{\"type\":\"terminal_ready\",\"terminalId\":\"{id}\"}}"
+impl Term {
+    /// `flushOutputProbe`: how long the keystroke took, just before what it printed.
+    fn answer_probe(&self, id: &str) {
+        let waiting = self.probe.lock().ok().and_then(|mut p| p.take());
+        let Some((tx, number, typed)) = waiting else {
+            return;
+        };
+        let took = typed.elapsed().as_secs_f64() * 1000.0;
+        if took <= PROBE_MS {
+            let _ = tx.send(format!(
+                "{{\"type\":\"terminal_probe\",\"terminalId\":\"{id}\",\"id\":{number},\"serverMs\":{took}}}"
             ));
-            let replay = t.pty.snapshot();
-            if !replay.is_empty() {
-                let _ = to_browser.send(output_frame(&id, &replay));
-            }
-            if let Ok(mut subs) = t.subs.lock()
-                && !subscribed
-            {
-                subs.push(to_browser.clone());
-            }
-            // A restored card still waiting for its launch slot starts now that someone is looking at it.
-            if let Some(started) = restore_queue(|q| q.promote(&id)) {
-                start_launches(vec![started]);
-            }
-            true
         }
-        "terminal_disconnect" => {
-            if let Ok(mut subs) = t.subs.lock() {
-                subs.retain(|s| !s.same_channel(to_browser));
-            }
-            true
-        }
-        // Only for a socket subscribed to the terminal.
-        "terminal_input" => {
-            let data = str_field(&m, "data").filter(|d| d.encode_utf16().count() <= 262_144);
-            if let Some(data) = data.filter(|_| subscribed) {
-                write_input(&id, &data);
-                crate::dialogs::note_input(&id, &data);
-            }
-            true
-        }
-        "terminal_resize" => {
-            let n = |k: &str, max: f64| match m.get(&units(k)) {
-                Some(Json::Num(v)) if *v >= 1.0 && *v <= max && v.fract() == 0.0 && subscribed => {
-                    Some(*v as u16)
-                }
-                _ => None,
-            };
-            if let (Some(c), Some(r)) = (n("cols", 500.0), n("rows", 200.0)) {
-                let _ = t.pty.resize(c, r);
-            }
-            true
-        }
-        _ => false,
     }
+}
+
+/// `noteInputProbe`.
+pub fn probe(id: &str, tx: &UnboundedSender<String>, number: f64) {
+    if let Some(t) = term(id)
+        && let Ok(mut p) = t.probe.lock()
+    {
+        *p = Some((tx.clone(), number, std::time::Instant::now()));
+    }
+}
+
+/// `setWsClient`: the terminal is ready, then what it printed so far. False when there is no such terminal.
+pub fn subscribe(id: &str, tx: &UnboundedSender<String>) -> bool {
+    let Some(t) = term(id) else { return false };
+    let Ok(mut subs) = t.subs.lock() else {
+        return false;
+    };
+    // Its end is, or was, told to those already here.
+    if t.pty.has_exited() && !subs.iter().any(|s| s.tx.same_channel(tx)) {
+        return false;
+    }
+    let (replay, from) = t.pty.snapshot_at();
+    let _ = tx.send(format!(
+        "{{\"type\":\"terminal_ready\",\"terminalId\":\"{id}\"}}"
+    ));
+    if !replay.is_empty() {
+        let _ = tx.send(output_frame(id, &replay));
+    }
+    match subs.iter_mut().find(|s| s.tx.same_channel(tx)) {
+        Some(s) => s.from = from,
+        None => subs.push(Sub {
+            tx: tx.clone(),
+            from,
+        }),
+    }
+    true
+}
+
+/// `removeWsClient`.
+pub fn unsubscribe(id: &str, tx: &UnboundedSender<String>) {
+    if let Some(t) = term(id)
+        && let Ok(mut subs) = t.subs.lock()
+    {
+        subs.retain(|s| !s.tx.same_channel(tx));
+    }
+}
+
+/// A restored card still waiting for its launch slot starts now that someone is looking at it.
+pub fn promote(id: &str) {
+    if let Some(started) = restore_queue(|q| q.promote(id)) {
+        start_launches(vec![started]);
+    }
+}
+
+/// `resizeTerminal`.
+pub fn resize(id: &str, cols: u16, rows: u16) -> Result<(), String> {
+    let t = term(id).ok_or("terminal not found")?;
+    t.pty.resize(cols, rows)
+}
+
+/// `clearTerminalOutput`: what was printed so far is gone, and `told` says so before anything newer is sent.
+pub fn clear(id: &str, told: impl FnOnce()) -> bool {
+    let Some(t) = term(id) else { return false };
+    let Ok(mut subs) = t.subs.lock() else {
+        return false;
+    };
+    let from = t.pty.clear();
+    for s in subs.iter_mut() {
+        s.from = from;
+    }
+    told();
+    true
 }
 
 /// Closes every Rust-owned terminal (the front door is stopping).

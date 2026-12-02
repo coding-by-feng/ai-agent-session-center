@@ -4,7 +4,7 @@
 //! the shell's child process groups before the shell (the agent runs in its own group, so killing
 //! only the shell would orphan it). Signals only ever go to this PTY's own descendants.
 use std::io::{Read, Write};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -63,6 +63,16 @@ pub fn launch_env(
         if !env.iter().any(|(key, _)| key == k) {
             env.push((k.into(), v.into()));
         }
+    }
+    // Without one, bash's line editor takes the bytes of a letter for its keys.
+    let says = |k: &str| env.iter().any(|(key, v)| key == k && !v.is_empty());
+    if !["LC_ALL", "LC_CTYPE", "LANG"].into_iter().any(says) {
+        let locale = if cfg!(target_os = "macos") {
+            "en_US.UTF-8"
+        } else {
+            "C.UTF-8"
+        };
+        env.push(("LC_CTYPE".into(), locale.into()));
     }
     if let Some(token) = mcp_token {
         env.push((MCP_TOKEN_ENV.into(), token.into()));
@@ -125,18 +135,54 @@ pub struct Pty {
     /// To the thread that writes: a program that reads nothing blocks that thread and nobody else.
     input: std::sync::mpsc::Sender<Vec<u8>>,
     master: Mutex<Box<dyn MasterPty + Send>>,
-    child: Mutex<Box<dyn Child + Send + Sync>>,
+    child: Arc<Mutex<Box<dyn Child + Send + Sync>>>,
     ring: Arc<Mutex<Ring>>,
+    /// How many bytes it has printed; changed with the ring held.
+    printed: Arc<AtomicU64>,
     geometry: Mutex<(u16, u16)>,
     exited: Arc<AtomicBool>,
 }
 
+const OPEN_TRIES: u32 = 3;
+const OPEN_WAIT_MS: u64 = 25;
+const REAP_MS: u64 = 100;
+
+/// Text out of a stream of bytes: a character split between two reads is given with the second.
+#[derive(Default)]
+pub struct Decoder(Vec<u8>);
+
+impl Decoder {
+    pub fn push(&mut self, bytes: &[u8]) -> String {
+        self.0.extend_from_slice(bytes);
+        let whole = match std::str::from_utf8(&self.0) {
+            // Only an end that more bytes could complete waits.
+            Err(e) if e.error_len().is_none() => e.valid_up_to(),
+            Ok(_) => self.0.len(),
+            Err(_) => {
+                let tail = self.0.utf8_chunks().last().map_or(0, |c| {
+                    let cut = c.invalid();
+                    let open = std::str::from_utf8(cut).is_err_and(|e| e.error_len().is_none());
+                    if open {
+                        cut.len()
+                    } else {
+                        0
+                    }
+                });
+                self.0.len() - tail
+            }
+        };
+        let rest = self.0.split_off(whole);
+        let text = String::from_utf8_lossy(&std::mem::replace(&mut self.0, rest)).into_owned();
+        text
+    }
+}
+
 impl Pty {
     /// Starts it (`xterm-256color`, the environment exactly as given). Output goes to the ring,
-    /// then to `on_output`, on a reader thread; `on_exit` runs once when the PTY closes.
+    /// then to `on_output` with how many bytes were printed by its end, on a reader thread; `on_exit` runs once when the PTY closes.
     pub fn spawn(
         launch: Launch,
-        on_output: impl Fn(&[u8]) + Send + 'static,
+        on_output: impl Fn(&[u8], u64) + Send + 'static,
         on_exit: impl FnOnce() + Send + 'static,
     ) -> std::io::Result<Pty> {
         let io = |e: Box<dyn std::error::Error + Send + Sync>| std::io::Error::other(e.to_string());
@@ -146,9 +192,16 @@ impl Pty {
             pixel_width: 0,
             pixel_height: 0,
         };
-        let pair = native_pty_system()
-            .openpty(size)
-            .map_err(|e| io(e.into()))?;
+        // macOS refuses one now and then (ENXIO) while other programs open theirs.
+        let mut tries = 0;
+        let pair = loop {
+            match native_pty_system().openpty(size) {
+                Ok(pair) => break pair,
+                Err(e) if tries == OPEN_TRIES => return Err(io(e.into())),
+                Err(_) => tries += 1,
+            }
+            std::thread::sleep(Duration::from_millis(OPEN_WAIT_MS));
+        };
         let mut cmd = CommandBuilder::new(&launch.program);
         cmd.args(&launch.args);
         cmd.cwd(&launch.cwd);
@@ -176,37 +229,77 @@ impl Pty {
         });
         let ring = Arc::new(Mutex::new(Ring::new(launch.ring_bytes)));
         let exited = Arc::new(AtomicBool::new(false));
+        let pid = child.process_id();
+        let child = Arc::new(Mutex::new(child));
+        let child2 = Arc::clone(&child);
         let (ring2, exited2) = (Arc::clone(&ring), Arc::clone(&exited));
+        let printed = Arc::new(AtomicU64::new(0));
+        let printed2 = Arc::clone(&printed);
         std::thread::spawn(move || {
             let mut buf = [0u8; 16 * 1024];
             loop {
                 match reader.read(&mut buf) {
                     Ok(0) | Err(_) => break,
                     Ok(n) => {
+                        let mut end = 0;
                         if let Ok(mut r) = ring2.lock() {
                             r.write(&buf[..n]);
+                            end = printed2.fetch_add(n as u64, Ordering::SeqCst) + n as u64;
                         }
-                        on_output(&buf[..n]);
+                        on_output(&buf[..n], end);
                     }
                 }
             }
             exited2.store(true, Ordering::SeqCst);
             on_exit();
+            // A shell that ended by itself is collected here; `close` collects its own.
+            while child2
+                .lock()
+                .is_ok_and(|mut c| matches!(c.try_wait(), Ok(None)))
+            {
+                std::thread::sleep(Duration::from_millis(REAP_MS));
+            }
         });
         Ok(Pty {
-            pid: child.process_id(),
+            pid,
             input,
             master: Mutex::new(pair.master),
-            child: Mutex::new(child),
+            child,
             ring,
+            printed,
             geometry: Mutex::new((launch.cols, launch.rows)),
             exited,
         })
     }
 
+    /// Does the kernel still edit what is typed, line by line (no line editor has started)? It drops what a line has
+    /// beyond 1,024 bytes, its Enter too.
+    pub fn edits_lines(&self) -> bool {
+        let icanon = nix::sys::termios::LocalFlags::ICANON.bits();
+        let master = self.master.lock().ok();
+        let state = master.and_then(|m| m.get_termios());
+        state.is_some_and(|t| t.local_flags.bits() & icanon != 0)
+    }
+
     /// The shell's pid.
     pub fn pid(&self) -> Option<u32> {
         self.pid
+    }
+
+    /// node-pty's `process`: the name of the program in front. Blocks.
+    pub fn foreground(&self) -> Option<String> {
+        let leader = self.master.lock().ok()?.process_group_leader()?;
+        if cfg!(target_os = "linux") {
+            let line = std::fs::read(format!("/proc/{leader}/cmdline")).ok()?;
+            let name = line.split(|b| *b == 0).next()?;
+            return Some(String::from_utf8_lossy(name).into_owned());
+        }
+        // `p_comm`, which the kernel keeps to 16 bytes.
+        let mut ps = std::process::Command::new("/bin/ps");
+        let out = ps.args(["-o", "ucomm=", "-p", &leader.to_string()]);
+        let out = out.stderr(std::process::Stdio::null()).output().ok()?;
+        let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        (!name.is_empty()).then_some(name)
     }
 
     /// Queues it, in order (`pty.write`, which never waits for the program to read).
@@ -241,6 +334,23 @@ impl Pty {
         self.ring
             .lock()
             .map_or_else(|_| Vec::new(), |r| r.snapshot())
+    }
+
+    /// The same, with how many bytes were printed by then.
+    pub fn snapshot_at(&self) -> (Vec<u8>, u64) {
+        let ring = self.ring.lock();
+        let at = self.printed.load(Ordering::SeqCst);
+        (ring.map_or_else(|_| Vec::new(), |r| r.snapshot()), at)
+    }
+
+    /// `clearTerminalOutput`: nothing printed so far is replayed; how many bytes that was.
+    pub fn clear(&self) -> u64 {
+        let ring = self.ring.lock();
+        if let Ok(mut r) = ring {
+            r.reset(&[]);
+            return self.printed.load(Ordering::SeqCst);
+        }
+        0
     }
 
     pub fn has_exited(&self) -> bool {
@@ -392,6 +502,18 @@ pub fn own_uid() -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_split_character_waits_for_its_end() {
+        let mut d = Decoder::default();
+        let prompt = "a \u{203a} b".as_bytes();
+        assert_eq!(d.push(&prompt[..3]), "a ");
+        assert_eq!(d.push(&prompt[3..]), "\u{203a} b");
+        assert_eq!(d.push(b"x\xffy\xe2\x80"), "x\u{fffd}y");
+        assert_eq!(d.push(b"\xba"), "\u{203a}");
+        assert_eq!(d.push(b"\xe2("), "\u{fffd}(");
+    }
+
     use std::sync::mpsc;
 
     fn sh(script: &str, out: mpsc::Sender<Vec<u8>>) -> Pty {
@@ -417,7 +539,7 @@ mod tests {
         };
         Pty::spawn(
             launch,
-            move |b| {
+            move |b, _| {
                 let _ = out.send(b.to_vec());
             },
             || {},

@@ -11,6 +11,8 @@ struct Team {
     children: Vec<Units>,
     name: Json,
     created_at: f64,
+    /// In the order they were made.
+    seq: u64,
     /// When the ended team goes (Node's 15 s timer).
     due: Option<f64>,
 }
@@ -27,6 +29,7 @@ pub type TeamConfig = Box<dyn Fn(&str) -> Option<String> + Send>;
 pub struct Teams {
     teams: HashMap<Units, Team>,
     of_session: HashMap<Units, Units>,
+    made: u64,
     pending: Vec<PendingSubagent>,
     pub config: Option<TeamConfig>,
 }
@@ -79,7 +82,24 @@ impl Teams {
 
     /// `serializeTeam` of the session's team.
     pub fn of(&self, session: &Units) -> Option<Json> {
-        let id = self.of_session.get(session)?;
+        self.one(self.of_session.get(session)?)
+    }
+
+    /// `getAllTeams`.
+    pub fn all(&mut self, now: f64) -> Object {
+        self.expire(now);
+        let mut ids: Vec<&Units> = self.teams.keys().collect();
+        ids.sort_by_key(|id| self.teams.get(*id).map(|t| t.seq));
+        let mut out = Object::default();
+        for id in ids {
+            if let Some(team) = self.one(id) {
+                out.set(id.clone(), team);
+            }
+        }
+        out
+    }
+
+    fn one(&self, id: &Units) -> Option<Json> {
         let t = self.teams.get(id)?;
         Some(obj(vec![
             ("teamId", Json::Str(id.clone())),
@@ -107,7 +127,9 @@ impl Store {
                 put(o, "teamRole", s("leader"));
                 self.teams.of_session.insert(parent.clone(), id.clone());
             }
+            self.teams.made += 1;
             let team = Team {
+                seq: self.teams.made,
                 parent: parent.clone(),
                 children: Vec::new(),
                 name,

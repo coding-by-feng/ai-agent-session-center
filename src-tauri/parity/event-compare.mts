@@ -95,7 +95,7 @@ const hook = (): any => {
   if (chance(0.85)) h.tty_path = pick(['/dev/ttys1', '/dev/ttys1', '/dev/ttys1', null]);
   if (chance(0.4)) h.claude_pid = pick([11, 12]);
   if (chance(0.6)) h.cli_source = pick(['claude', 'codex', 'antigravity', '']);
-  if (chance(0.1)) h.startup_command = pick(['claude --model opus', "claude --model 'opus[1m]'", 'codex resume x']);
+  if (chance(0.1)) h.startup_command = pick(['claude --model opus', "claude --model 'opus[1m]'", 'codex resume 11111111-2222-4333-8444-555555555555']);
   if (chance(0.3)) h.permission_mode = pick(['default', 'plan', 'bypassPermissions']);
   if (chance(0.15)) h.parent_session_id = pick(IDS);
   if (chance(0.2)) h.agent_type = 'reviewer';

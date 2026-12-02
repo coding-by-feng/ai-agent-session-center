@@ -65,6 +65,9 @@ fn stored_revision() -> Option<f64> {
 }
 
 pub async fn read(State(node): State<Original>, req: Request) -> Response {
+    if crate::queue_routes::ours(&req) {
+        return crate::queue_routes::saved(State(node), req).await;
+    }
     let answer = (crate::queues::live() && crate::local::is_plain_local(&req))
         .then(|| {
             COPY.lock()
@@ -81,6 +84,9 @@ pub async fn read(State(node): State<Original>, req: Request) -> Response {
 /// Any change (save, rename, use, delete, import): Node answers it, held until the copy has the
 /// revision the answer names (at most a second).
 pub async fn write(State(node): State<Original>, req: Request) -> Response {
+    if crate::queue_routes::ours(&req) {
+        return crate::queue_routes::saved(State(node), req).await;
+    }
     let res = original::proxy(State(node), req).await;
     if !res.status().is_success() || !crate::queues::live() {
         return res;

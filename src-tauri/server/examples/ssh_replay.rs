@@ -1,6 +1,7 @@
 //! For the remote-launch comparison: each stdin line is `{config, chunks, id, now}`; prints what is
 //! spawned and what is typed, when, on a clock that starts at the launch.
 use liteplus_jsjson::{parse, stringify, units, Json, Object};
+use liteplus_server::launch_kinds as kinds;
 use liteplus_server::launch_line::{append_session_name, apply_claude_launch_flags};
 use liteplus_server::pty::launch_env;
 use liteplus_server::ssh::{self, Login, PasswordWatch, ReadyWatch};
@@ -46,10 +47,16 @@ fn main() {
             None => dir,
         };
         let command = apply_claude_launch_flags(
-            &append_session_name("claude", text(c, "sessionTitle").as_deref()),
+            &append_session_name(
+                text(c, "command").as_deref().unwrap_or("claude"),
+                text(c, "sessionTitle").as_deref(),
+            ),
             text(c, "model").as_deref(),
             text(c, "effortLevel").as_deref(),
         );
+        let command = kinds::strip_central(&command);
+        let key = text(c, "apiKey").filter(|k| !k.is_empty());
+        let key = key.as_deref().map(|k| (kinds::api_key_env(&command), k));
         let line = (text(c, "command").as_deref() != Some("")).then(|| {
             ssh::launch_line(
                 &command,
@@ -57,6 +64,7 @@ fn main() {
                 &work_dir,
                 text(c, "tmuxSession").as_deref(),
                 matches!(c.get(&units("useTmux")), Some(Json::Bool(true))),
+                key,
                 num(&case, "now") as u64,
             )
         });

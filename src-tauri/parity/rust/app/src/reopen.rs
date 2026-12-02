@@ -1,19 +1,20 @@
-//! Switched mode's resume of a Claude session that is only in the history (`resumeFromHistory`), for plainly
+//! Switched mode's resume of a session that is only in the history (`resumeFromHistory`), for plainly
 //! local requests.
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 
 use axum::response::Response;
-use liteplus_jsjson::{Json, parse, units};
+use liteplus_jsjson::{Json, Units, parse, units};
 use liteplus_server::db::Val;
 use liteplus_server::history_resume::{self as history, Plan};
 use liteplus_server::relaunch;
-use liteplus_server::session_store::TerminalCard;
+use liteplus_server::session_store::{Restore, TerminalCard};
 use liteplus_server::ssh::Quoting;
 
 use crate::closing::{error, text};
 use crate::native::{DB, json};
 use crate::original::Original;
+use crate::terminals::Keeps;
 use crate::{copies, restart, terminals};
 
 fn refuse(status: u16, why: &str) -> Response {
@@ -36,8 +37,8 @@ fn row(id: &str) -> Option<(String, Option<String>)> {
     }
 }
 
-/// `None` when it is Node's to answer: its conversation is a Codex one.
-pub async fn from_history(node: &Original, id: String) -> Option<Response> {
+/// `None` when it is Node's to answer: it holds the card.
+pub async fn from_history(node: &Original, id: String, creator: Units) -> Option<Response> {
     // A card Node holds is Node's, as a list that cannot be had must be taken to be.
     let cards = node.get_text("/api/sessions").await;
     match cards.and_then(|t| parse(&units(&t))) {
@@ -52,19 +53,22 @@ pub async fn from_history(node: &Original, id: String) -> Option<Response> {
         return Some(refuse(409, "This session is being resumed"));
     };
     let read = move || {
-        let plan = history::plan(&asked, &folder, &restart::home());
-        let rollout = plan.is_none() && crate::runtime_watch::find_rollout(&asked).is_some();
-        (plan, rollout)
+        let rollout = || crate::runtime_watch::find_rollout(&asked).map(Into::into);
+        history::plan(&asked, &folder, &restart::home(), rollout)
     };
     let found = tokio::task::spawn_blocking(read).await.ok();
-    match found.unwrap_or((None, false)) {
+    match found.flatten() {
         // The reading took its time: a hook may have given the session a card meanwhile.
-        (Some(_), _) if crate::closing::resolve(&id).is_some() => {
+        Some(_) if crate::closing::resolve(&id).is_some() => {
             Some(refuse(409, "This session is already open"))
         }
-        (Some(plan), _) => Some(open(&id, plan, project, title)),
-        (None, true) => None,
-        (None, false) => Some(refuse(
+        Some(plan) => {
+            let opened =
+                tokio::task::spawn_blocking(move || open(&id, plan, project, title, &creator))
+                    .await;
+            Some(opened.unwrap_or_else(|_| refuse(500, "Failed to create new terminal")))
+        }
+        None => Some(refuse(
             409,
             "No saved Claude or Codex conversation for this session, so there is nothing to resume.",
         )),
@@ -91,7 +95,7 @@ impl Drop for Reading {
     }
 }
 
-fn open(id: &str, plan: Plan, project: String, title: Option<String>) -> Response {
+fn open(id: &str, plan: Plan, project: String, title: Option<String>, creator: &Units) -> Response {
     let home = restart::home();
     let dir = plan.working_dir.clone().filter(|d| !d.is_empty());
     let project = Some(project).filter(|p| !p.is_empty());
@@ -100,12 +104,13 @@ fn open(id: &str, plan: Plan, project: String, title: Option<String>) -> Respons
     if !std::path::Path::new(&dir).exists() {
         return refuse(409, &format!("Its project folder no longer exists: {dir}"));
     }
+    let _opening = terminals::opening();
     if let Err(why) = terminals::capacity(1, 0) {
         return refuse(429, &why);
     }
     let card = history::card(&plan, title.as_deref());
     let line = relaunch::resume_line(&card, id, &home);
-    let opened = line.and_then(|l| restart::open_in(&dir, &card, None, &l, false, Quoting::Raw));
+    let opened = restart::open_in(&dir, &card, &line, Keeps::default(), Quoting::Raw);
     let Some(opened) = opened else {
         return refuse(500, "Failed to create new terminal");
     };
@@ -120,7 +125,7 @@ fn open(id: &str, plan: Plan, project: String, title: Option<String>) -> Respons
         working_dir: dir,
         home: home.to_string_lossy().into_owned(),
         title: title.as_deref().map(units),
-        command: "claude".into(),
+        command: plan.command.clone(),
         startup_command: None,
         fork_of: None,
         floating: false,
@@ -128,14 +133,20 @@ fn open(id: &str, plan: Plan, project: String, title: Option<String>) -> Respons
         permission_mode: None,
         model: plan.model,
         effort_level: plan.effort,
+        restore: Restore::default(),
     };
     copies::register(&new, Some(None));
     // Until the CLI's SessionStart re-keys the card to this id, the id names the new card.
     if let Ok(mut aliases) = crate::native::ALIASES.lock() {
         aliases.insert(id.into(), opened.id.clone());
     }
+    crate::hub::note(&units(&opened.id), creator, true);
+    let cli = match plan.command.starts_with("codex") {
+        true => "codex",
+        false => "claude",
+    };
     let terminal = opened.type_it();
     json(format!(
-        "{{\"ok\":true,\"terminalId\":\"{terminal}\",\"cli\":\"claude\",\"newTerminal\":true}}"
+        "{{\"ok\":true,\"terminalId\":\"{terminal}\",\"cli\":\"{cli}\",\"newTerminal\":true}}"
     ))
 }

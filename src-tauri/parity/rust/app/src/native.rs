@@ -330,6 +330,7 @@ pub fn apply_hook(
         if let Ok(mut aliases) = ALIASES.lock() {
             aliases.insert(String::from_utf16_lossy(old), id.clone());
         }
+        crate::hub::migrate(old, &persist.session_id);
     }
     if let (Some(db), Some(session)) = (DB.as_ref(), store.get(&persist.session_id))
         && let Ok(mut db) = db.lock()
@@ -351,6 +352,9 @@ pub fn apply_hook(
         _ => None,
     });
     let known = found.is_some();
+    if known {
+        crate::hub::event();
+    }
     drop(store);
     crate::plan_files::hooked(persist.plan, &event(hook));
     if event(hook) == "UserPromptSubmit" {
@@ -674,7 +678,9 @@ pub fn router() -> Router<Original> {
         )
         .route(
             "/api/terminals",
-            axum::routing::post(crate::terminals::create).fallback(original::proxy),
+            get(crate::terminals::list)
+                .post(crate::launch::create)
+                .fallback(original::proxy),
         )
         .route(
             "/api/sessions/{id}/{action}",
@@ -687,6 +693,16 @@ pub fn router() -> Router<Original> {
         .route(
             "/api/daily-review/{day}/summary",
             axum::routing::post(crate::daily::summarize).fallback(original::proxy),
+        )
+        .route(
+            "/api/sessions/{id}/queue/items",
+            axum::routing::post(crate::queues::write).fallback(original::proxy),
+        )
+        .route(
+            "/api/sessions/{id}/queue/sent",
+            get(crate::queue_routes::sent)
+                .post(crate::queue_routes::sent)
+                .fallback(original::proxy),
         )
         .route(
             "/api/sessions/{id}/queue",
@@ -730,7 +746,35 @@ pub fn router() -> Router<Original> {
         )
         .route(
             "/api/sessions/clear-all",
-            axum::routing::post(crate::edits::session_edit).fallback(original::proxy),
+            axum::routing::post(crate::edits::clear_all).fallback(original::proxy),
+        )
+        .route(
+            "/api/workspace/restore-claim",
+            axum::routing::post(crate::desk::restore_claim).fallback(original::proxy),
+        )
+        .route(
+            "/api/workspace/restore-claim/release",
+            axum::routing::post(crate::desk::restore_release).fallback(original::proxy),
+        )
+        .route(
+            "/api/workspace/save",
+            axum::routing::post(crate::desk::save).fallback(original::proxy),
+        )
+        .route(
+            "/api/workspace/load",
+            get(crate::desk::load).fallback(original::proxy),
+        )
+        .route(
+            "/api/presence",
+            get(crate::desk::devices).fallback(original::proxy),
+        )
+        .route(
+            "/api/presence/control/{action}",
+            axum::routing::post(crate::desk::control).fallback(original::proxy),
+        )
+        .route(
+            "/api/rooms/ops",
+            axum::routing::post(crate::rooms::ops).fallback(original::proxy),
         )
         .route(
             "/api/sessions/share-all",

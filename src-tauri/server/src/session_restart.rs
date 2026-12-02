@@ -4,7 +4,10 @@
 use liteplus_jsjson::{units, Json, Object, Units};
 
 use crate::session_matcher::archive;
-use crate::session_store::{arr, field, num, obj, put, runs_of, s, text, truthy, Store};
+use crate::session_store::{
+    agent_kind_of_command, arr, field, launch_command, num, obj, put, runs_of, s, text, truthy,
+    Store,
+};
 
 const RESTARTED_TERMINAL_TTL_MS: f64 = 2.0 * 60_000.0;
 const PENDING_RESUME_TTL_MS: f64 = 120_000.0;
@@ -165,16 +168,26 @@ impl Store {
         if archived {
             push_archive(o, id);
         }
-        self.await_resume(terminal, id, now);
+        // A plain shell sends no hooks: it waits for none.
+        let command = match launch_command(o) {
+            c if c.is_empty() => "claude".into(),
+            c => c,
+        };
+        let known = text(o, "cliSource").is_some_and(|c| !c.is_empty());
+        let awaits = known || agent_kind_of_command(&command).is_some();
+        if awaits {
+            self.await_resume(terminal, id, now);
+        }
         let Some(o) = self.sessions.get_mut(id) else {
             return false;
         };
+        let pick = |agent, shell| if awaits { agent } else { shell };
         for (k, v) in [
             ("terminalId", Json::Str(terminal.clone())),
             ("lastTerminalId", Json::Str(terminal.clone())),
-            ("status", s("connecting")),
-            ("animationState", s("Walking")),
-            ("emote", s("Wave")),
+            ("status", s(pick("connecting", "idle"))),
+            ("animationState", s(pick("Walking", "Idle"))),
+            ("emote", if awaits { s("Wave") } else { Json::Null }),
             ("isHistorical", Json::Bool(false)),
             ("endedAt", Json::Null),
         ] {
@@ -183,7 +196,10 @@ impl Store {
         o.remove(&units("asleepAt"));
         put(o, "lastActivityAt", Json::Num(now));
         let head = String::from_utf16_lossy(&terminal[..terminal.len().min(8)]);
-        let detail = format!("New terminal {head} for agent reconnect");
+        let detail = format!(
+            "New terminal {head} for {} reconnect",
+            pick("agent", "shell")
+        );
         event(o, "ResumeNewTerminal", &detail, now);
         true
     }

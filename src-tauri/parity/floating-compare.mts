@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { z } from 'zod';
 import { buildForkCommand, buildLaunchCommand, resolveOriginCli } from '../../server/floatingSessionSpawner.js';
 import { buildPrompt, customFloatLabel, floatLabel } from '../../server/floatingPrompt.js';
-import { readClaudeLastAssistant, resolveResumableClaudeSessionId } from '../../server/extractPreviousAnswer.js';
+import { readClaudeLastAssistant, readCodexLastAssistant, resolveResumableClaudeSessionId } from '../../server/extractPreviousAnswer.js';
 import { applyClaudeLaunchFlags, reconstructPermissionFlags, sanitizeModelId } from '../../server/config.js';
 import { resumableIdOf } from '../../server/sessionStore.js';
 
@@ -18,11 +18,13 @@ const home = process.env.HOME as string;
 const ID = ['11111111-2222-4333-8444-555555555555', 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', 'term-1-abc', "it's", '../-work-b-c/x', ''];
 const text = (): string => Array.from({ length: rnd(9) }, () => pick(['a', 'word ', ' ', '\n', '\t', "'", '"', '$(x)', '{n}', '{l}', '标题', '😀', ' ', '﻿', '\u0085', '`', '\\', '--model x', ' --effort high', '-n z', 'x'.repeat(23), '—', ' ', '--permission-mode plan', '--dangerously-skip-permissions', '[1m', '\u001b[1m'])).join('');
 // Transcripts: every record shape the reader meets, whole files and broken ones.
-const block = (): unknown => pick<() => unknown>([() => ({ type: 'text', text: text() }), () => ({ type: 'tool_use', name: 'x' }), () => ({ text: text() }), () => ({ type: 'text' }), () => ({ type: 'text', text: 5 }), () => 5, () => 'str', () => null, () => []])();
+const block = (): unknown => pick<() => unknown>([() => ({ type: 'text', text: text() }), () => ({ type: 'tool_use', name: 'x' }), () => ({ text: text() }), () => ({ text: `${text()}<oai-mem-citation>${text()}</oai-mem-citation>` }), () => ({ type: 'text' }), () => ({ type: 'text', text: 5 }), () => 5, () => 'str', () => null, () => []])();
 const content = (): unknown => pick<() => unknown>([text, text, () => Array.from({ length: rnd(4) }, block), () => undefined, () => null, () => 7, () => ({})])();
 const record = (): string => pick<() => string>([
   () => JSON.stringify({ type: pick(['assistant', 'assistant', 'user', 'system']), message: pick<() => unknown>([() => ({ role: pick(['assistant', 'user', undefined]), content: content() }), () => null, () => 'm', () => undefined])(), content: some(20, content) }),
   () => JSON.stringify({ role: 'assistant', content: content() }), () => JSON.stringify({ message: { role: 'assistant', content: content() } }),
+  () => JSON.stringify({ type: pick(['response_item', 'response_item', 'x']), payload: { type: pick(['message', 'message', 'reasoning']), role: pick(['assistant', 'assistant', 'user']), content: pick<() => unknown>([() => Array.from({ length: rnd(4) }, block), () => 'x', () => undefined])() } }),
+  () => JSON.stringify({ type: pick(['event_msg', 'event_msg', 'x']), payload: { type: pick(['agent_message', 'agent_message', 'x']), message: pick<() => unknown>([text, text, () => `${text()}<oai-mem-citation>x</oai-mem-citation>${text()}`, () => 5, () => '<oai-mem-citation>x</oai-mem-citation>'])() } }), () => JSON.stringify({ payload: pick([null, 5, 'x', []]) }),
   () => '', () => '  ', () => '{bad', () => '[]', () => '5', () => '"s"', () => '  ' + JSON.stringify({ type: 'assistant', message: { content: 'padded' } }), () => (rnd(8) ? '{}' : 'null'),
 ])();
 const dirs = ['-work-a', 'work-b.c', '-work-b-c'];
@@ -59,7 +61,7 @@ const expected = ({ body: b, card: c, parent: p }: { body: any; card: any; paren
   const parsed = Schema.safeParse(b);
   if (!parsed.success) return [null];
   const a = parsed.data;
-  const answer = readClaudeLastAssistant(c.sessionId || null, c.projectPath || '', c.transcriptPath || null);
+  const answer = resolveOriginCli(c) === 'codex' ? (c.transcriptPath ? readCodexLastAssistant(c.transcriptPath) : null) : readClaudeLastAssistant(c.sessionId || null, c.projectPath || '', c.transcriptPath || null);
   const prompt = buildPrompt(a, answer);
   const label = a.mode === 'custom' ? customFloatLabel(a.customPrompt || '') : floatLabel(a.mode, a.nativeLanguage, a.learningLanguage);
   const out: unknown[] = [resolveOriginCli(c) === 'claude', answer, prompt, label];
@@ -68,22 +70,29 @@ const expected = ({ body: b, card: c, parent: p }: { body: any; card: any; paren
   const id = resumableIdOf(parent);
   const internal = id.startsWith('term-') || !/^[a-zA-Z0-9_\-]+$/.test(id);
   const far = parent.sshConfig?.username && parent.sshConfig.host && parent.sshConfig.host !== 'localhost';
-  const resumeId = internal || far ? id : resolveResumableClaudeSessionId(id, parent.projectPath || '', parent.transcriptPath || null);
+  const cli = resolveOriginCli(c);
+  const resumeId = cli === 'codex' || internal || far ? id : resolveResumableClaudeSessionId(id, parent.projectPath || '', parent.transcriptPath || null);
   const inherit = a.inheritContext !== false && (parent.promptHistory?.length ?? 0) > 0 && !!resumeId;
-  const line = inherit ? buildForkCommand('claude', resumeId || id, prompt) : buildLaunchCommand('claude', prompt);
-  return [...out, applyClaudeLaunchFlags(reconstructPermissionFlags(line, c.permissionMode), model, effort), sanitizeModelId(model) || null, effort ?? null];
+  // Node edits the line with the prompt already in it, so a prompt with flags in it loses them, or its quotes: here the
+  // flags are put on around a stand-in, and the prompt is put in last, without what a line editor acts on.
+  const STAND = 'aasc-prompt';
+  const line = inherit ? buildForkCommand(cli as 'claude', resumeId || id, STAND) : buildLaunchCommand(cli, STAND);
+  const flagged = applyClaudeLaunchFlags(cli === 'claude' ? reconstructPermissionFlags(line, c.permissionMode) : line, model, effort);
+  if (flagged.split(`'${STAND}'`).length !== 2) throw new Error(flagged);
+  const typed = Array.from(prompt.replace(/\r\n?/g, '\n').replace(/\t/g, '    ')).filter((ch) => ch === '\n' || !/[\x00-\x1f\x7f-\x9f]/.test(ch)).join('');
+  return [...out, flagged.replace(`'${STAND}'`, () => `'${typed.replace(/'/g, `'"'"'`)}'`), sanitizeModelId(model) || null, effort ?? null];
 };
 const run = spawnSync(bin, { input: inputs.map((i) => JSON.stringify(i)).join('\n'), maxBuffer: 1 << 30, encoding: 'utf8', env: process.env });
 if (run.status !== 0) console.log(run.stderr.slice(0, 600));
 const lines = run.stdout.split('\n').filter(Boolean);
-let same = 0, shown = 0, refused = 0, answered = 0, inherited = 0, built = 0;
+let same = 0, shown = 0, refused = 0, answered = 0, inherited = 0, built = 0, codexes = 0;
 inputs.forEach((input, i) => {
   // Through JSON once: a lone surrogate reaches the shell (and the reader's file) as U+FFFD either way.
   const want = JSON.stringify(expected(input));
   const w = JSON.parse(want);
-  if (w[0] === null) refused++; if (w[1]) answered++; if (w[4]) built++; if (String(w[4]).includes('--fork-session \'')) inherited++;
+  if (w[0] === null) refused++; if (w[1]) answered++; if (w[4]) built++; if (/--fork-session '|^codex.* fork /.test(String(w[4]))) inherited++; if (String(w[4]).startsWith('codex')) codexes++;
   if (want === lines[i]) same++;
   else if (shown++ < 4) console.log(`${JSON.stringify(input).slice(0, 1500)}\n node ${want}\n rust ${lines[i]}`);
 });
-console.log(`${same}/${inputs.length} cases match (${refused} refused, ${answered} with an answer, ${built} lines, ${inherited} forked)`);
+console.log(`${same}/${inputs.length} cases match (${refused} refused, ${answered} with an answer, ${built} lines, ${inherited} forked, ${codexes} Codex)`);
 process.exit(same === inputs.length ? 0 : 1);

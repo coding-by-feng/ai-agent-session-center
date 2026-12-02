@@ -2,12 +2,13 @@
 //! workspace snapshot's rooms until then), its revision, and the copy this machine sees. A pushed
 //! list is read as zod reads it: keys in schema order, unknown fields dropped, `collapsed` and
 //! `createdAt` defaulted, an unknown alert level dropped. String lengths are UTF-16 units.
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use liteplus_jsjson::{parse, stringify, units, Json, Object, Units};
 
 use crate::session_edits::ALERT_LEVELS;
+use crate::text16::trim;
 
 pub const MAX_ROOMS: usize = 200;
 pub const MAX_NAME: usize = 100;
@@ -17,6 +18,9 @@ pub const MAX_SESSION_ID: usize = 200;
 pub const MAX_SESSIONS_TOTAL: usize = 5_000;
 const MAX_COLOR: usize = 64;
 const MAX_ROOM_INDEX: f64 = 1_000_000.0;
+/// `ROOM_OPS_PER_WINDOW`, `ROOM_OPS_WINDOW_MS`.
+const OPS_PER_WINDOW: u32 = 20;
+const OPS_WINDOW_MS: f64 = 10_000.0;
 
 fn text(v: Option<&Json>, min: usize, max: usize) -> Option<Units> {
     match v {
@@ -195,6 +199,207 @@ pub fn local_view(rooms: &[Json], current_id: &dyn Fn(&Units) -> Option<Units>) 
             Json::Obj(out)
         })
         .collect()
+}
+
+/// `ROOM_COLOR_PALETTE`.
+const PALETTE: [&str; 8] = [
+    "var(--accent-orange)",
+    "#4a9eff",
+    "var(--accent-green)",
+    "var(--accent-purple)",
+    "var(--accent-yellow)",
+    "#ff69b4",
+    "var(--accent-cyan)",
+    "#ff7043",
+];
+
+/// `opNameSchema`: trimmed, one line, not empty.
+fn op_name(v: Option<&Json>) -> Option<Units> {
+    let Some(Json::Str(name)) = v else {
+        return None;
+    };
+    let name = trim(name);
+    let is_control = |u: &u16| *u < 0x20 || (0x7f..=0x9f).contains(u);
+    let fits = (1..=MAX_NAME).contains(&name.len()) && !name.iter().any(is_control);
+    fits.then(|| name.to_vec())
+}
+
+/// The value itself, when it is null or one of these words.
+fn one_of(v: Option<&Json>, words: &[&str]) -> Option<Json> {
+    match v {
+        Some(Json::Null) => Some(Json::Null),
+        Some(Json::Str(t)) if words.iter().any(|w| units(w) == *t) => v.cloned(),
+        _ => None,
+    }
+}
+
+/// `parseRoomOp`: one room change from another device; no field but its own.
+pub fn parse_room_op(body: &Json) -> Option<Object> {
+    let Json::Obj(b) = body else { return None };
+    let get = |k: &str| b.get(&units(k));
+    let Some(Json::Str(kind)) = get("type") else {
+        return None;
+    };
+    let kind = String::from_utf16(kind).ok()?;
+    let room = || text(get("roomId"), 1, MAX_ID).map(Json::Str);
+    let session = || text(get("sessionId"), 1, MAX_SESSION_ID).map(Json::Str);
+    let fields: Vec<(&str, Json)> = match kind.as_str() {
+        "create" => {
+            let mut fields = vec![("name", Json::Str(op_name(get("name"))?))];
+            if get("sessionId").is_some() {
+                fields.push(("sessionId", session()?));
+            }
+            fields
+        }
+        "rename" => vec![
+            ("roomId", room()?),
+            ("name", Json::Str(op_name(get("name"))?)),
+        ],
+        "color" => vec![
+            ("roomId", room()?),
+            ("color", one_of(get("color"), &PALETTE)?),
+        ],
+        "alert-level" => vec![
+            ("roomId", room()?),
+            ("level", one_of(get("level"), &ALERT_LEVELS)?),
+        ],
+        "delete" => vec![("roomId", room()?)],
+        "move" => {
+            let to = match get("roomId") {
+                Some(Json::Null) => Json::Null,
+                _ => room()?,
+            };
+            vec![("sessionId", session()?), ("roomId", to)]
+        }
+        "reorder" => {
+            let Some(Json::Arr(list)) = get("roomIds") else {
+                return None;
+            };
+            let ids: Option<Vec<Units>> = list.iter().map(|v| text(Some(v), 1, MAX_ID)).collect();
+            let ids = ids.filter(|ids| (1..=MAX_ROOMS).contains(&ids.len()))?;
+            let mut seen = HashSet::new();
+            if !ids.iter().all(|id| seen.insert(id)) {
+                return None;
+            }
+            let ids = ids.into_iter().map(Json::Str).collect();
+            vec![("roomIds", Json::Arr(ids))]
+        }
+        _ => return None,
+    };
+    if b.iter().count() != fields.len() + 1 {
+        return None;
+    }
+    let mut op = Object::default();
+    op.set(units("type"), Json::Str(units(&kind)));
+    for (key, value) in fields {
+        op.set(units(key), value);
+    }
+    Some(op)
+}
+
+/// A session by any id it has gone by: its current id, and whether it is shared.
+pub type Lookup<'a> = &'a dyn Fn(&Units) -> Option<(Units, bool)>;
+
+/// `cutRoom`, for a remote device: the sessions shared with it, and how many are not.
+fn cut(room: &Object, lookup: Lookup) -> (Vec<Units>, usize) {
+    let (mut ids, mut hidden) = (Vec::<Units>::new(), 0);
+    let Some(Json::Arr(list)) = room.get(&units("sessionIds")) else {
+        return (ids, hidden);
+    };
+    for id in list {
+        let Json::Str(id) = id else { continue };
+        match lookup(id) {
+            Some((id, true)) if ids.contains(&id) => {}
+            Some((id, true)) => ids.push(id),
+            _ => hidden += 1,
+        }
+    }
+    (ids, hidden)
+}
+
+/// `roomsViewFor(rooms, false, getSession)`: no room whose sessions are all hidden from the device.
+pub fn remote_view(rooms: &[Json], lookup: Lookup) -> Vec<Json> {
+    let one = |r: &Json| {
+        let Json::Obj(r) = r else { return None };
+        let (ids, hidden) = cut(r, lookup);
+        if hidden > 0 && ids.is_empty() {
+            return None;
+        }
+        let mut out = r.clone();
+        let ids = ids.into_iter().map(Json::Str).collect();
+        out.set(units("sessionIds"), Json::Arr(ids));
+        Some(Json::Obj(out))
+    };
+    rooms.iter().filter_map(one).collect()
+}
+
+/// `hiddenSessionCount`, for a remote device.
+pub fn hidden_count(room: &Object, lookup: Lookup) -> usize {
+    cut(room, lookup).1
+}
+
+/// `overOpBudget`: how many changes a device asked for in its window of 10 seconds.
+#[derive(Default)]
+pub struct Budget(HashMap<String, (f64, u32)>);
+
+impl Budget {
+    pub fn is_over(&mut self, key: &str, now: f64) -> bool {
+        self.0.retain(|_, (began, _)| now - *began < OPS_WINDOW_MS);
+        let window = self.0.entry(key.into()).or_insert((now, 0));
+        window.1 += 1;
+        window.1 > OPS_PER_WINDOW
+    }
+}
+
+/// Where a change names what the caller may not see, or reaches what is hidden from it.
+pub enum Refusal {
+    Session,
+    Room,
+    Hidden,
+}
+
+/// The change as it is handed to the writer (its session under its current id), or why it is not.
+pub fn check_op(
+    op: &Object,
+    rooms: &[Json],
+    is_local: bool,
+    lookup: Lookup,
+) -> Result<Object, Refusal> {
+    let get = |k: &str| op.get(&units(k));
+    let is = |k: &str| get("type") == Some(&Json::Str(units(k)));
+    let mut forwarded = op.clone();
+    if let (true, Some(Json::Str(id))) = (is("move") || is("create"), get("sessionId")) {
+        let seen = lookup(id).filter(|(_, shared)| is_local || *shared);
+        let (id, _) = seen.ok_or(Refusal::Session)?;
+        forwarded.set(units("sessionId"), Json::Str(id));
+    }
+    let view = match is_local {
+        true => rooms.to_vec(),
+        false => remote_view(rooms, lookup),
+    };
+    let named = |rooms: &[Json], id: &Json| {
+        let of = |r: &Json| match r {
+            Json::Obj(r) if r.get(&units("id")) == Some(id) => Some(r.clone()),
+            _ => None,
+        };
+        rooms.iter().find_map(of)
+    };
+    if let (true, Some(Json::Arr(ids))) = (is("reorder"), get("roomIds")) {
+        if !ids.iter().all(|id| named(&view, id).is_some()) {
+            return Err(Refusal::Room);
+        }
+    }
+    let room = get("roomId").filter(|id| **id != Json::Null);
+    if let Some(id) = room.filter(|_| !is("create") && !is("reorder")) {
+        if named(&view, id).is_none() {
+            return Err(Refusal::Room);
+        }
+        let whole = || named(rooms, id).is_none_or(|r| hidden_count(&r, lookup) == 0);
+        if (is("delete") || is("alert-level")) && !is_local && !whole() {
+            return Err(Refusal::Hidden);
+        }
+    }
+    Ok(forwarded)
 }
 
 #[cfg(test)]

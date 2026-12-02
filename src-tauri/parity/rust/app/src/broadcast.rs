@@ -1,18 +1,17 @@
-//! Switched mode's `session_update`s for Rust-owned cards, sent on the relayed sockets of plainly
-//! local dashboards only (a remote socket gets none from Rust: session visibility is not ported,
-//! so it fails closed). A hook's update is held 250 ms per session and merged, keeping the
-//! one-shot `replacesId` (`scheduleBroadcast` + `coalesceSessionUpdate`).
+//! Switched mode's `session_update`s for Rust-owned cards, to the plainly local dashboards (`hub.rs`; a remote
+//! socket gets none from Rust: session visibility is not ported, so it fails closed). A hook's update is held
+//! 250 ms per session and merged, keeping the one-shot `replacesId` (`scheduleBroadcast` +
+//! `coalesceSessionUpdate`).
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
 use liteplus_jsjson::{Json, Units, stringify, units};
-use tokio::sync::mpsc::UnboundedSender;
 
+use crate::hub;
 use crate::native::STORE;
 
 const THROTTLE: std::time::Duration = std::time::Duration::from_millis(250);
 
-static CLIENTS: LazyLock<Mutex<Vec<UnboundedSender<String>>>> = LazyLock::new(Default::default);
 /// The `replacesId` and the team a held update carries.
 type Held = (Option<Units>, Option<Json>);
 /// Sessions with an update waiting out its 250 ms.
@@ -21,17 +20,9 @@ static PENDING: LazyLock<Mutex<HashMap<Units, Held>>> = LazyLock::new(Default::d
 /// Held from reading a card to sending it, so what is sent last is what was true last. Taken before STORE.
 static SENDING: Mutex<()> = Mutex::new(());
 
-/// A plainly local dashboard socket's outgoing queue.
-pub fn register(tx: UnboundedSender<String>) {
-    if let Ok(mut c) = CLIENTS.lock() {
-        c.push(tx);
-    }
-}
-
-fn send_all(text: &str) {
-    if let Ok(mut c) = CLIENTS.lock() {
-        c.retain(|tx| tx.send(text.to_string()).is_ok());
-    }
+/// While it is held nothing is sent about any card.
+pub fn sending() -> std::sync::MutexGuard<'static, ()> {
+    SENDING.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// `{type:'session_update', session}` with the session as it is now.
@@ -58,7 +49,7 @@ pub fn now(id: &[u16]) {
 pub fn now_replacing(id: &[u16], replaces: Option<&Units>) {
     let _sending = SENDING.lock();
     if let Some(m) = message(id, replaces, None) {
-        send_all(&m);
+        hub::send_all(&m);
     }
 }
 
@@ -66,7 +57,7 @@ pub fn now_replacing(id: &[u16], replaces: Option<&Units>) {
 pub fn card(session: liteplus_jsjson::Object) {
     let _sending = SENDING.lock();
     let body = String::from_utf16_lossy(&stringify(&Json::Obj(session)));
-    send_all(&format!(
+    hub::send_all(&format!(
         "{{\"type\":\"session_update\",\"session\":{body}}}"
     ));
 }
@@ -75,7 +66,7 @@ pub fn card(session: liteplus_jsjson::Object) {
 pub fn removed(id: &[u16]) {
     let _sending = SENDING.lock();
     let id = String::from_utf16_lossy(&stringify(&Json::Str(id.to_vec())));
-    send_all(&format!(
+    hub::send_all(&format!(
         "{{\"type\":\"session_removed\",\"sessionId\":{id}}}"
     ));
 }
@@ -83,7 +74,7 @@ pub fn removed(id: &[u16]) {
 /// `{type:'chat_grew', sessionId}`.
 pub fn chat_grew(id: &[u16]) {
     let id = String::from_utf16_lossy(&stringify(&Json::Str(id.to_vec())));
-    send_all(&format!("{{\"type\":\"chat_grew\",\"sessionId\":{id}}}"));
+    hub::send_all(&format!("{{\"type\":\"chat_grew\",\"sessionId\":{id}}}"));
 }
 
 /// After 250 ms, merged with any other update for the session meanwhile.
@@ -109,10 +100,10 @@ pub fn schedule(id: Units, replaces: Option<Units>, team: Option<Json>) {
         let team = team.map(|t| String::from_utf16_lossy(&stringify(&t)));
         let _sending = SENDING.lock();
         if let Some(m) = message(&id, replaces.as_ref(), team.as_deref()) {
-            send_all(&m);
+            hub::send_all(&m);
         }
         if let Some(t) = team {
-            send_all(&format!("{{\"type\":\"team_update\",\"team\":{t}}}"));
+            hub::send_all(&format!("{{\"type\":\"team_update\",\"team\":{t}}}"));
         }
     });
 }
