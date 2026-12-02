@@ -370,12 +370,15 @@ out; running subagents end; a `null` card, a pendingResume entry of `null`, or `
 map stops it where Node throws, keeping the cards already restored. The event counter continues the saved one. At a
 clean quit each card's live screen goes to `liteplus-scrollback/<sessionId>.bin` (folder 0700, files 0600, written to a
 temporary name and renamed; files of cards no longer there removed); the restore's clear hands it out once (a live ring
-wins and the file is always taken), and closing the card deletes it. Own file names beside Node's, as the original
+wins and the file is always taken), and closing the card deletes it. At the quit signal, as Node's
+graceful shutdown does, the periodic save and the hook reader stop first, then the cards (their queue offset read under
+the reader's lock, so no hook lands between the two) and the screens are saved, and only then do open connections get 2 s
+and the terminals close. Own file names beside Node's, as the original
 still saves its own snapshot in that folder until P5. Accepted differences: the title counters are written in name order
 (Node: first-use order), and a pendingResume entry keeps only `oldSessionId` and its time (Node keeps any extra field;
-Node never writes one). Checks: `offline-compare.sh snapshot` (5,000 random files a run, incl. broken JSON, wrong
+Node never writes one), and a card with no `sessionId` gets no saved screen (Node saves it as `undefined.bin`). Checks: `offline-compare.sh snapshot` (5,000 random files a run, incl. broken JSON, wrong
 versions, junk cards, key/sessionId mismatches, duplicate ended cards, living and dead pids; 22,000 over five seeds
 match) and `restart-live.sh` (front door quit and started on one data folder: the cards and both screens saved, the
 terminal card back idle, a hook queued while down read after the start, a closed card's screen gone, the restore given
-the saved screen once; 14 match). Not checked live: a crash (nothing is saved, as in Node) and an unclean queue
+the saved screen once, a quit with a dashboard connected not held; 14 match). Not checked live: a crash (nothing is saved, as in Node) and an unclean queue
 truncation between save and start.

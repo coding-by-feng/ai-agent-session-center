@@ -92,13 +92,23 @@ async fn main() {
     let listener = listener.tap_io(|tcp| {
         let _ = tcp.set_nodelay(true);
     });
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await
-        .expect("serving");
-    // What the next start shows: the cards, then each one's screen (only a clean quit saves them).
-    snapshot::save();
-    snapshot::save_screens();
+    // At the signal, first what the next start shows: the cards, then each one's screen (only a clean quit saves
+    // them). Then open connections get 2 s to finish, as Node gives them, so a stream from the original cannot hold
+    // the quit until the launcher kills it.
+    let quitting = std::sync::Arc::new(tokio::sync::Notify::new());
+    let told = quitting.clone();
+    let serving = axum::serve(listener, app).with_graceful_shutdown(async move {
+        shutdown_signal().await;
+        let _ = tokio::task::spawn_blocking(snapshot::save_for_quit).await;
+        told.notify_one();
+    });
+    tokio::select! {
+        served = serving => served.expect("serving"),
+        _ = async {
+            quitting.notified().await;
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        } => eprintln!("[server] Connections still open after 2 s: closing them"),
+    }
     terminals::close_all();
     original.stop();
 }

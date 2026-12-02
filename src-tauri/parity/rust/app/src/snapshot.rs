@@ -8,6 +8,7 @@ use std::fs;
 use std::io::Write;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use liteplus_jsjson::{Json, units};
@@ -16,6 +17,8 @@ use liteplus_server::session_snapshot;
 use crate::native::{STORE, now_ms};
 
 const EVERY: Duration = Duration::from_secs(10);
+/// `stopPeriodicSave`: set before the last save, so no periodic one runs beside or after it.
+static STOPPED: AtomicBool = AtomicBool::new(false);
 
 fn data_dir() -> Option<PathBuf> {
     if !*crate::terminals::SWITCHED {
@@ -51,9 +54,18 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     }
 }
 
-/// `isPidAlive`: only a whole number can be signalled.
+/// `isPidAlive`, as `process.kill` reads a pid: a value equal (`==`) to its `| 0` is signalled, a string included.
 fn alive(pid: &Json) -> bool {
-    matches!(pid, Json::Num(n) if n.fract() == 0.0 && liteplus_server::pty::process_alive(*n as i64))
+    let n = match pid {
+        Json::Num(n) => *n,
+        Json::Str(t) => liteplus_server::notes::js_number(&String::from_utf16_lossy(t)),
+        _ => return false,
+    };
+    n.is_finite()
+        && n.fract() == 0.0
+        && n >= f64::from(i32::MIN)
+        && n <= f64::from(i32::MAX)
+        && liteplus_server::pty::process_alive(n as i64)
 }
 
 /// `loadSnapshot`, into the empty store at start. Returns where the hook queue resumes (`None`: from its end).
@@ -97,20 +109,44 @@ pub fn start() {
     std::thread::spawn(|| {
         loop {
             std::thread::sleep(EVERY);
+            if STOPPED.load(Ordering::SeqCst) {
+                return;
+            }
             save();
         }
     });
 }
 
-/// `saveSnapshot(getMqOffset())`.
-pub fn save() {
+/// What a quit does first (Node's `gracefulShutdown`): the periodic save and the hook queue stop, then the cards and
+/// each one's screen are saved, before any terminal closes.
+pub fn save_for_quit() {
+    STOPPED.store(true, Ordering::SeqCst);
+    crate::queue::stop();
+    save_now();
+    save_screens();
+}
+
+fn save() {
+    if !STOPPED.load(Ordering::SeqCst) {
+        save_now();
+    }
+}
+
+/// One writer at a time: the periodic save and the quit's share a temporary file name.
+static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// `saveSnapshot(getMqOffset())`: the offset and the cards read together.
+fn save_now() {
     let Some(file) = snapshot_file() else { return };
-    let offset = crate::queue::offset();
+    let _one = WRITING.lock();
     let events = crate::hub::events() as f64;
-    let text = match STORE.lock() {
-        Ok(store) => session_snapshot::save(&store, events, offset, now_ms()),
-        Err(_) => return,
-    };
+    let text = crate::queue::holding(|offset| {
+        STORE
+            .lock()
+            .ok()
+            .map(|store| session_snapshot::save(&store, events, offset, now_ms()))
+    });
+    let Some(text) = text else { return };
     if let Err(e) = write_private(&file, text.as_bytes()) {
         eprintln!("[session] Snapshot save failed: {e}");
     }
@@ -127,7 +163,7 @@ fn screen_file(dir: &Path, id: &str) -> Option<PathBuf> {
 }
 
 /// `saveScrollbackForRestart`: every card's live screen; the files of cards the server no longer has go.
-pub fn save_screens() {
+fn save_screens() {
     let Some(dir) = screens_dir() else { return };
     let cards: Vec<(String, Option<String>)> = match STORE.lock() {
         Ok(store) => store

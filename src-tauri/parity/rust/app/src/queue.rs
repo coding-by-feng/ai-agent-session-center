@@ -57,9 +57,20 @@ pub fn stats() -> Option<Json> {
 }
 
 /// Starts the reader when `LITEPLUS_QUEUE_DIR` is set.
-/// Where the reader is in the queue file (`getMqOffset`).
-pub fn offset() -> f64 {
-    READER.lock().map_or(0.0, |r| r.offset as f64)
+/// `f(getMqOffset())` with the reader held, so no hook lands in the store meanwhile (the reader takes the store under
+/// this lock, in that order).
+pub fn holding<T>(f: impl FnOnce(f64) -> T) -> T {
+    match READER.lock() {
+        Ok(r) => f(r.offset as f64),
+        Err(_) => f(0.0),
+    }
+}
+
+/// `stopMqReader`: no line is read after this.
+pub fn stop() {
+    if let Ok(mut r) = READER.lock() {
+        r.running = false;
+    }
 }
 
 /// `startMqReader`: from the saved offset (no further than the file's end), else from the end.
@@ -126,7 +137,7 @@ fn read_new_lines() -> Vec<String> {
     let Ok(mut r) = READER.lock() else {
         return Vec::new();
     };
-    let Some(path) = r.file.clone() else {
+    let Some(path) = r.file.clone().filter(|_| r.running) else {
         return Vec::new();
     };
     let Ok(mut file) = File::open(&path) else {

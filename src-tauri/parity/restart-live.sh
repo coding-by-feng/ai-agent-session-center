@@ -33,7 +33,11 @@ stop() {
 export RUST=http://127.0.0.1:$RP DATA=$SP/data MQ=$SP/mq/queue.jsonl HOME_DIR=$SP/home WS=$root/node_modules/ws/wrapper.mjs
 start || exit 1
 STEP=1 node $here/restart-live.mjs > $SP/step1.json; code=$?
-[ $code -eq 0 ] && { stop || code=1; }
+# Quit with a dashboard still connected: the saves come first and the quit is not held open by it.
+node -e "const {WebSocket}=await import(process.env.WS); const w=new WebSocket(process.env.RUST.replace('http','ws')+'/?clientId=held&label=held'); w.on('error',()=>{}); setTimeout(()=>{},60000)" --input-type=module &
+held=$!; sleep 2
+if [ $code -eq 0 ]; then t0=$(date +%s); stop || code=1; took=$(( $(date +%s) - t0 )); echo "quit with a client connected took ${took}s"; [ $took -le 10 ] || { echo "NOT REACHED: the quit took over 10 s"; code=1; }; fi
+kill $held 2>/dev/null
 [ $code -eq 0 ] && { STEP=down node $here/restart-live.mjs < $SP/step1.json || code=1; }
 [ $code -eq 0 ] && { start || code=1; }
 [ $code -eq 0 ] && { STEP=2 node $here/restart-live.mjs < $SP/step1.json; code=$?; }
