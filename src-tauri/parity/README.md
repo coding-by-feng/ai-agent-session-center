@@ -382,3 +382,16 @@ match) and `restart-live.sh` (front door quit and started on one data folder: th
 terminal card back idle, a hook queued while down read after the start, a closed card's screen gone, the restore given
 the saved screen once, a quit with a dashboard connected not held; 14 match). Not checked live: a crash (nothing is saved, as in Node) and an unclean queue
 truncation between save and start.
+
+Model lists (`model_catalog.rs` in the server crate, `models.rs` in the app): in switched mode `GET /api/claude/models`
+and `GET /api/codex/models` are answered by Rust for a plainly local request. Each asks its CLI through a login shell
+as Node does: `claude -p --input-format stream-json …` (Node's probe flags: no settings, hooks, MCP or session file; the
+temp folder as cwd; Claude session markers stripped) answers an `initialize` control request, `codex app-server` answers
+`initialize` then `model/list`. Rows as Node normalizes them, cached 30 min (Claude) or 5 min (Codex); callers that
+arrive during a probe share it; a failed or timed-out probe (15 s, 8 s) gives the last list marked
+`stale-memory-cache`, or the same 503 body with nothing cached; `Cache-Control: no-store` on both. Node's readline
+also ends a line at CR, U+2028 and U+2029, so a reply with one raw inside a string is cut and never read: kept. Not
+matched: the log line's wording, and Node's stdout banner tolerance applies to lines that parse as JSON objects only
+(the same). Checks: `offline-compare.sh models` (the two normalizers and Node's real `queryClaudeCli` fed one probe line
+through a fake child), 4 seeds × 20,000 match; `models-live.sh` (fake `claude` and `codex` that list, fail, print a
+banner first, stay silent or exit; clock moved past each cache's life) 22 checks match on both servers.

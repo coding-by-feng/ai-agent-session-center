@@ -59,6 +59,8 @@ chmodSync(join(scratch, 'bin', 'ssh'), 0o755);
 // session would to $PARITY_HOOK_URL: SessionStart (resume with --resume <id>), then for each typed
 // line UserPromptSubmit + Stop, and SessionEnd on /exit.
 writeFileSync(join(scratch, 'bin', 'claude'), `#!/bin/sh
+# The model-list probe (-p --input-format stream-json) goes to a fake that answers it, when a check names one.
+[ -n "$PARITY_CLAUDE_MODELS" ] && [ "$1" = "-p" ] && [ "$3" = "stream-json" ] && exec "$PARITY_CLAUDE_MODELS" "$@"
 for a in "$@"; do [ "$a" = "-p" ] && { IN=$(cat); sleep "\${PARITY_CLAUDE_DELAY:-1}"; case "$IN" in *PARITY-P-FAIL*) exit 1;; *PARITY-P-EMPTY*) exit 0;; *"--- SESSION"*) printf '%s\\n' "1. Given $(printf '%s' "$IN" | cksum)" "$(for x in "$@"; do printf '[%s]' "$x"; done)" '' '* last';  exit 0;; esac; printf 'Here is the day:\\n- Worked on the parity check\\n2) Wrote the stub\\n'; exit 0; }; done
 ARGS=$(for a in "$@"; do printf '[%s]' "$a"; done)
 SID="" SRC=startup

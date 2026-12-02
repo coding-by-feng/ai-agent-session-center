@@ -594,6 +594,14 @@ pub fn router() -> Router<Original> {
             get(crate::idle::disk).fallback(original::proxy),
         )
         .route("/api/commands", get(crate::lists::command_list))
+        .route(
+            "/api/claude/models",
+            get(crate::models::claude).fallback(original::proxy),
+        )
+        .route(
+            "/api/codex/models",
+            get(crate::models::codex).fallback(original::proxy),
+        )
         .route("/api/known-projects", get(crate::lists::known_projects))
         .route(
             "/api/agenda",

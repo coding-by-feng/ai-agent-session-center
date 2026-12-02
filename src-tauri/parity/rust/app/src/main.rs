@@ -20,6 +20,7 @@ mod keep_awake;
 mod launch;
 mod lists;
 mod local;
+mod models;
 mod native;
 mod notes;
 mod original;
