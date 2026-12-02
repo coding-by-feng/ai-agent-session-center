@@ -36,6 +36,7 @@ mod rooms;
 mod runtime_watch;
 mod setters;
 mod settings;
+mod snapshot;
 mod snippets;
 mod terminals;
 mod units;
@@ -52,7 +53,9 @@ async fn main() {
     original::report_fallbacks();
     let original = original::Original::start().await;
     local::ask_about_sign_in(&original).await;
-    queue::start(original.clone());
+    let resume = snapshot::restore();
+    queue::start(original.clone(), resume);
+    snapshot::start();
     queues::start(original.clone());
     native::start_auto_idle();
     native::start_matching();
@@ -93,6 +96,9 @@ async fn main() {
         .with_graceful_shutdown(shutdown_signal())
         .await
         .expect("serving");
+    // What the next start shows: the cards, then each one's screen (only a clean quit saves them).
+    snapshot::save();
+    snapshot::save_screens();
     terminals::close_all();
     original.stop();
 }

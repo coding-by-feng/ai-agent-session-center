@@ -674,6 +674,16 @@ impl Store {
         true
     }
 
+    /// Replaces every session with these, in this order (a restart's saved cards).
+    pub fn load_ordered(&mut self, cards: Vec<(Units, Object)>) {
+        self.order.clear();
+        self.sessions.clear();
+        for (id, o) in cards {
+            self.order.push(id.clone());
+            self.sessions.insert(id, o);
+        }
+    }
+
     /// Replaces every session (the auto-idle comparison feeds recorded states).
     pub fn load(&mut self, sessions: &Object) {
         self.order.clear();

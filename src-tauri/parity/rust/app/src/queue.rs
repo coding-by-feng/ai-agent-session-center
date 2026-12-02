@@ -57,7 +57,13 @@ pub fn stats() -> Option<Json> {
 }
 
 /// Starts the reader when `LITEPLUS_QUEUE_DIR` is set.
-pub fn start(node: Original) {
+/// Where the reader is in the queue file (`getMqOffset`).
+pub fn offset() -> f64 {
+    READER.lock().map_or(0.0, |r| r.offset as f64)
+}
+
+/// `startMqReader`: from the saved offset (no further than the file's end), else from the end.
+pub fn start(node: Original, resume: Option<f64>) {
     let Some(dir) = std::env::var_os("LITEPLUS_QUEUE_DIR").map(PathBuf::from) else {
         return;
     };
@@ -70,7 +76,11 @@ pub fn start(node: Original) {
         .mode(0o600)
         .open(&file);
     if let Ok(mut r) = READER.lock() {
-        r.offset = fs::metadata(&file).map_or(0, |m| m.len());
+        let size = fs::metadata(&file).map_or(0, |m| m.len());
+        r.offset = match resume.filter(|o| *o >= 0.0) {
+            Some(o) => (o as u64).min(size),
+            None => size,
+        };
         (r.file, r.started_at, r.running) = (Some(file), Some(now_ms()), true);
     }
     tokio::spawn(async move {

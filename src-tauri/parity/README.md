@@ -331,7 +331,7 @@ folder of a remote resume, reconnect, fork or clone is quoted; `--resume '<id>'`
 does not take the flag behind it; an id that is more than letters, digits, `-` and `_` is not typed; the Codex trust check
 also reads quoted and attached flags. As Node does it: an SSH password and an API key are typed after a prompt or its time
 limit, an ops shell has the API key, and any loopback port counts as same-origin. Until the switch-over: the terminal list
-and limit do not see Node's terminals, the last username is each server's own, and scrollback is not kept over a restart.
+and limit do not see Node's terminals, the last username is each server's own (scrollback over a restart: see Restart memory below).
 
 Reading the screen (`vt/`, `interruption.rs`, `btw.rs`, `suggestion.rs`, `input_box.rs`, `screen_marks.rs` in the server
 crate; `readers.rs` in the app): the terminal emulator (the pieces of xterm.js 5.5 Node renders with) and what is read off
@@ -360,3 +360,22 @@ removal (on the keep-awake thread, never under the caller's locks) and once a mi
 /api/config/keep-awake` answer for a plainly local request; a body that is not a JSON object or list is the
 original's to refuse. Each accepted mode is also sent to the original, which runs beside Rust and read the same saved mode at its start: else it would hold the computer awake after Rust let go. Check: `keepawake-live.sh` (32 match) with a fake `caffeinate` first on PATH: the script
 refuses to run otherwise, and stops only the holders it logged.
+
+Restart memory (`session_snapshot.rs` in the server crate, `snapshot.rs` in the app): in switched mode the cards are
+saved every 10 s and at a clean quit (SIGTERM or Ctrl-C), in Node's snapshot shape, to `liteplus-sessions.json` in the
+data folder, and loaded at start before the hook queue is read, which resumes at the saved offset (no further than the
+file's end) instead of at its end. The load is Node's `loadSnapshot` step for step: only dashboard-terminal cards
+(`source: 'ssh'`) come back, idle, their terminal gone and a `ServerRestart` event added; floating popups and forks stay
+out; running subagents end; a `null` card, a pendingResume entry of `null`, or `events`/`subagents` it cannot push to or
+map stops it where Node throws, keeping the cards already restored. The event counter continues the saved one. At a
+clean quit each card's live screen goes to `liteplus-scrollback/<sessionId>.bin` (folder 0700, files 0600, written to a
+temporary name and renamed; files of cards no longer there removed); the restore's clear hands it out once (a live ring
+wins and the file is always taken), and closing the card deletes it. Own file names beside Node's, as the original
+still saves its own snapshot in that folder until P5. Accepted differences: the title counters are written in name order
+(Node: first-use order), and a pendingResume entry keeps only `oldSessionId` and its time (Node keeps any extra field;
+Node never writes one). Checks: `offline-compare.sh snapshot` (5,000 random files a run, incl. broken JSON, wrong
+versions, junk cards, key/sessionId mismatches, duplicate ended cards, living and dead pids; 22,000 over five seeds
+match) and `restart-live.sh` (front door quit and started on one data folder: the cards and both screens saved, the
+terminal card back idle, a hook queued while down read after the start, a closed card's screen gone, the restore given
+the saved screen once; 14 match). Not checked live: a crash (nothing is saved, as in Node) and an unclean queue
+truncation between save and start.

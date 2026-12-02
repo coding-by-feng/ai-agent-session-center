@@ -201,6 +201,8 @@ pub async fn delete(State(node): State<Original>, req: Request) -> Response {
         Ok(mut store) => store.delete_session(&units(&id), now_ms()),
         Err(_) => false,
     };
+    // A closed card's screen saved at the last quit must not outlive it.
+    crate::snapshot::forget_screen(&id);
     if let Ok(mut aliases) = ALIASES.lock() {
         let all = aliases.clone();
         aliases.retain(|alias, _| {

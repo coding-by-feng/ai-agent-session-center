@@ -60,6 +60,7 @@ pub mod session_edits;
 pub mod session_matcher;
 pub mod session_restart;
 pub mod session_runtime;
+pub mod session_snapshot;
 pub mod session_store;
 pub mod session_title;
 pub mod session_trim;

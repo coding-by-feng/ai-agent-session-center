@@ -53,6 +53,16 @@ pub fn event() {
     EVENTS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 }
 
+/// `eventSeq`, for the saved snapshot.
+pub fn events() -> u64 {
+    EVENTS.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// A restart continues the saved `eventSeq`.
+pub fn set_events(n: u64) {
+    EVENTS.store(n, std::sync::atomic::Ordering::SeqCst);
+}
+
 fn hub() -> Option<MutexGuard<'static, Hub>> {
     HUB.lock().ok()
 }

@@ -315,7 +315,11 @@ fn clear() -> (usize, Vec<Json>) {
 /// A card's screen, under what names it after a restore: its title and its folder as it was asked for.
 fn output(card: &Object) -> Option<Json> {
     use base64::Engine;
-    let bytes = terminals::snapshot(&text(card, "terminalId")?).filter(|b| !b.is_empty())?;
+    // After a restart a card has no terminal yet: its screen is the one saved at the last quit. Always taken: a
+    // live ring is newer, and a saved one is never handed out twice.
+    let saved = text(card, "sessionId").and_then(|id| crate::snapshot::take_screen(&id));
+    let live = text(card, "terminalId").and_then(|t| terminals::snapshot(&t));
+    let bytes = live.filter(|b| !b.is_empty()).or(saved)?;
     let dir = match card.get(&units("sshConfig")) {
         Some(Json::Obj(c)) => text(c, "workingDir"),
         _ => None,
