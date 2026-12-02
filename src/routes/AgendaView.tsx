@@ -11,6 +11,7 @@ import { useAgendaKeys } from '@/hooks/useAgendaKeys';
 import AgendaFilterBar from '@/components/agenda/AgendaFilterBar';
 import AgendaFocusSection from '@/components/agenda/AgendaFocusSection';
 import AgendaQueueDialog, { AGENDA_QUEUE_MODAL } from '@/components/agenda/AgendaQueueDialog';
+import AgendaLinkDialog, { AGENDA_LINK_MODAL } from '@/components/agenda/AgendaLinkDialog';
 import AgendaTaskCard from '@/components/agenda/AgendaTaskCard';
 import AgendaTaskEditor, { AGENDA_EDITOR_MODAL } from '@/components/agenda/AgendaTaskEditor';
 import AddTaskForm from '@/components/agenda/AddTaskForm';
@@ -58,7 +59,7 @@ export default function AgendaView() {
   // Left by Back or by a narrow window: a dialog nobody draws would keep every key dead.
   useEffect(() => () => {
     const ui = useUiStore.getState();
-    if (ui.activeModal === AGENDA_EDITOR_MODAL || ui.activeModal === AGENDA_QUEUE_MODAL) ui.closeModal();
+    if (ui.activeModal === AGENDA_EDITOR_MODAL || ui.activeModal === AGENDA_QUEUE_MODAL || ui.activeModal === AGENDA_LINK_MODAL) ui.closeModal();
   }, []);
 
   const board = useMemo(
@@ -75,6 +76,7 @@ export default function AgendaView() {
   }, [openModal, setDialogTask]);
   const onEdit = useCallback((id: string) => openDialog(AGENDA_EDITOR_MODAL, id), [openDialog]);
   const onQueue = useCallback((id: string) => openDialog(AGENDA_QUEUE_MODAL, id), [openDialog]);
+  const onLink = useCallback((id: string) => openDialog(AGENDA_LINK_MODAL, id), [openDialog]);
   const onAdd = useCallback(() => addRef.current?.focus(), []);
   const onSearch = useCallback(() => searchRef.current?.focus(), []);
   useAgendaKeys({ onAdd, onSearch, onEdit, onQueue });
@@ -94,7 +96,7 @@ export default function AgendaView() {
     // role="list": Safari/VoiceOver drops list semantics once list-style is none.
     <ul id={id} className={layout === 'list' ? styles.taskRows : styles.taskList} role="list">
       {items.map((task) => (
-        <li key={task.id}><AgendaTaskCard task={task} now={now} layout={layout} onEdit={onEdit} onQueue={onQueue} /></li>
+        <li key={task.id}><AgendaTaskCard task={task} now={now} layout={layout} onEdit={onEdit} onQueue={onQueue} onLink={onLink} /></li>
       ))}
     </ul>
   );
@@ -167,6 +169,7 @@ export default function AgendaView() {
       </div>
       {dialogTask && dialogTask.id === dialogTaskId && activeModal === AGENDA_EDITOR_MODAL && <AgendaTaskEditor key={dialogTask.id} task={dialogTask} />}
       {dialogTask && dialogTask.id === dialogTaskId && activeModal === AGENDA_QUEUE_MODAL && <AgendaQueueDialog key={dialogTask.id} task={dialogTask} />}
+      {dialogTask && dialogTask.id === dialogTaskId && activeModal === AGENDA_LINK_MODAL && <AgendaLinkDialog key={dialogTask.id} task={dialogTask} />}
     </div>
   );
 }

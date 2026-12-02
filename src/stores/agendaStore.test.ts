@@ -275,3 +275,41 @@ describe('re-reading', () => {
     expect(S().tasks.size).toBe(1);
   });
 });
+
+// Session links (Dec 2 2026): shown at once, sent one at a time as a link or an unlink, never as the whole list.
+describe('session links', () => {
+  const sent = (n: number) => JSON.parse(String(fetchMock.mock.calls[n][1].body));
+
+  it('a link shows now and sends only that link', async () => {
+    const saved = t('a', { sessions: [{ sessionId: 's1', title: 'Fix', linkedAt: 'x' }] });
+    const answer = deferred();
+    fetchMock.mockReturnValueOnce(answer.promise);
+    const done = S().linkSession('a', { sessionId: 's1', title: 'Fix' });
+    expect(S().tasks.get('a')?.sessions).toEqual([expect.objectContaining({ sessionId: 's1', title: 'Fix' })]);
+    expect(sent(0)).toEqual({ linkSession: { sessionId: 's1', title: 'Fix' } });
+    answer.resolve(ok(saved));
+    expect(await done).toBe(true);
+    expect(S().tasks.get('a')?.sessions).toEqual(saved.sessions);
+  });
+
+  it('two links in a row both stay, each sent on its own', async () => {
+    fetchMock
+      .mockResolvedValueOnce(ok(t('a', { sessions: [{ sessionId: 's1', title: 'A', linkedAt: 'x' }] })))
+      .mockResolvedValueOnce(ok(t('a', { sessions: [{ sessionId: 's1', title: 'A', linkedAt: 'x' }, { sessionId: 's2', title: 'B', linkedAt: 'y' }] })));
+    const one = S().linkSession('a', { sessionId: 's1', title: 'A' });
+    const two = S().linkSession('a', { sessionId: 's2', title: 'B' });
+    expect(S().tasks.get('a')?.sessions?.map((l) => l.sessionId)).toEqual(['s1', 's2']);
+    await Promise.all([one, two]);
+    expect(sent(1)).toEqual({ linkSession: { sessionId: 's2', title: 'B' } });
+    expect(S().tasks.get('a')?.sessions?.map((l) => l.sessionId)).toEqual(['s1', 's2']);
+  });
+
+  it('an unlink that fails puts the link back and offers Retry', async () => {
+    useAgendaStore.setState({ tasks: new Map([['a', t('a', { sessions: [{ sessionId: 's1', title: 'A', linkedAt: 'x' }] })]]) });
+    fetchMock.mockResolvedValueOnce(bad());
+    expect(await S().unlinkSession('a', 's1')).toBe(false);
+    expect(sent(0)).toEqual({ unlinkSession: 's1' });
+    expect(S().tasks.get('a')?.sessions).toHaveLength(1);
+    expect(lastAction()).toMatchObject({ label: 'Retry' });
+  });
+});

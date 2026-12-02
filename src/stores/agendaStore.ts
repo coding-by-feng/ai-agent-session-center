@@ -11,7 +11,12 @@ import type { AgendaTask, AgendaFilter } from '@/types';
 export type NewAgendaTask = Omit<AgendaTask, 'id' | 'completed' | 'completedAt' | 'focusedAt' | 'createdAt' | 'updatedAt'>;
 /** `dueDate: null` clears the date (the server's update schema takes null to mean "none"). */
 export type AgendaTaskEdit = Partial<Pick<AgendaTask, 'title' | 'description' | 'priority' | 'tags'>> & { dueDate?: string | null };
-type ServerEdit = AgendaTaskEdit & { completed?: boolean; focused?: boolean };
+type ServerEdit = AgendaTaskEdit & {
+  completed?: boolean;
+  focused?: boolean;
+  linkSession?: { sessionId: string; title: string };
+  unlinkSession?: string;
+};
 
 interface AgendaState {
   tasks: Map<string, AgendaTask>;
@@ -34,6 +39,9 @@ interface AgendaState {
   deleteTask: (id: string, opts?: { immediate?: boolean }) => Promise<void>;
   toggleTask: (id: string) => Promise<void>;
   setFocused: (id: string, focused: boolean) => Promise<void>;
+  /** Link a session to the task (Dec 2 2026), or rename its link. Resolves to whether it was saved. */
+  linkSession: (id: string, session: { sessionId: string; title: string }) => Promise<boolean>;
+  unlinkSession: (id: string, sessionId: string) => Promise<boolean>;
   exitFocus: () => Promise<void>;
   setFilter: (partial: Partial<AgendaFilter>) => void;
 }
@@ -47,6 +55,8 @@ const DEFAULT_FILTER: AgendaFilter = {
 };
 
 export const UNDO_MS = 6000;
+/** = server MAX_AGENDA_SESSION_LINKS: the oldest link goes first. */
+const MAX_SESSION_LINKS = 20;
 const ERROR_MS = 8000;
 const REMOTE_DEBOUNCE_MS = 150;
 const TEMP_PREFIX = 'temp-';
@@ -272,6 +282,29 @@ export const useAgendaStore = create<AgendaState>((set, get) => {
       const dueDate = data.dueDate === null ? undefined : data.dueDate ?? prev.dueDate;
       const optimistic = { ...data, dueDate, updatedAt: new Date().toISOString() };
       return !!await edit(id, optimistic, data, () => void get().updateTask(id, data), opts?.quiet);
+    },
+
+    linkSession: async (id, session) => {
+      const prev = get().tasks.get(id);
+      if (!prev) return false;
+      const now = new Date().toISOString();
+      const list = prev.sessions ?? [];
+      const sessions = list.some((l) => l.sessionId === session.sessionId)
+        ? list.map((l) => (l.sessionId === session.sessionId ? { ...l, title: session.title } : l))
+        : [...list, { ...session, linkedAt: now }].slice(-MAX_SESSION_LINKS);
+      return !!await edit(id, { sessions }, { linkSession: session }, () => void get().linkSession(id, session));
+    },
+
+    unlinkSession: async (id, sessionId) => {
+      const prev = get().tasks.get(id);
+      if (!prev) return false;
+      const rest = (prev.sessions ?? []).filter((l) => l.sessionId !== sessionId);
+      return !!await edit(
+        id,
+        { sessions: rest.length > 0 ? rest : undefined },
+        { unlinkSession: sessionId },
+        () => void get().unlinkSession(id, sessionId),
+      );
     },
 
     deleteTask: async (id, opts) => {

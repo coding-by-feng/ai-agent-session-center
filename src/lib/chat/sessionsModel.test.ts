@@ -492,11 +492,13 @@ describe('a session whose background shells still run', () => {
     expect(matchesFilter(row, 'working')).toBe(false);
   });
 
-  it('outranks the proceed reminder until the shells end', () => {
+  // Dec 2 2026: the owed reply outranks running shells; only a compaction hides the P.
+  it('ranks under the proceed reminder: it still needs you', () => {
     const owing = { status: 'idle' as const, pendingProceedAt: 5 };
-    expect(statusSection(mk('a', { ...owing, ...shells }))).toBe('working');
-    expect(matchesFilter(mk('a', { ...owing, ...shells }), 'needs-you')).toBe(false);
-    expect(statusSection(mk('a', { ...owing }))).toBe('needs-you');
+    expect(statusSection(mk('a', { ...owing, ...shells }))).toBe('needs-you');
+    expect(matchesFilter(mk('a', { ...owing, ...shells }), 'needs-you')).toBe(true);
+    expect(matchesFilter(mk('a', { ...owing, ...shells }), 'working')).toBe(false);
+    expect(statusSection(mk('a', { ...owing, ...shells, compacting: { since: Date.now(), trigger: 'auto' as const } }))).toBe('working');
   });
 });
 

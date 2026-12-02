@@ -344,6 +344,25 @@ describe('SessionSwitcher — queue hint badge', () => {
     });
   });
 
+  // Dec 2 2026: "Reply proceed…" with "1 shell still running" showed the ↻, and the P was lost.
+  describe('while background shells still run', () => {
+    const shells = { backgroundTaskCount: 1, backgroundTasks: { items: [], agents: 0, shells: 1, activeShells: 1, at: Date.now() } } as Partial<Session>;
+    const cardOf = (title: string) => screen.getAllByText(title)[0].closest('button') as HTMLElement;
+
+    it('the proceed reminder outranks them, and its name says the shells are still running', () => {
+      renderWithCard(makeSession({ sessionId: 's2', title: 'Busy Agent', status: 'waiting', pendingProceedAt: Date.now(), ...shells }));
+      const p = within(cardOf('Busy Agent')).getByTestId('session-tab-proceed');
+      expect(p.getAttribute('aria-label')).toMatch(/^Asks you to proceed.* · background shells still running\. Click/);
+      expect(within(cardOf('Busy Agent')).queryByRole('img', { name: 'Working in the background' })).toBeNull();
+    });
+
+    it('show the background mark when no reply is owed', () => {
+      renderWithCard(makeSession({ sessionId: 's2', title: 'Busy Agent', status: 'waiting', ...shells }));
+      expect(within(cardOf('Busy Agent')).queryByTestId('session-tab-proceed')).toBeNull();
+      expect(within(cardOf('Busy Agent')).getByRole('img', { name: 'Working in the background' })).toBeInTheDocument();
+    });
+  });
+
   describe('while compacting', () => {
     const compacting = { since: Date.now() - 5_000, trigger: 'auto' as const };
     const cardOf = (title: string) => screen.getAllByText(title)[0].closest('button') as HTMLElement;
@@ -2463,14 +2482,21 @@ describe('SessionSwitcher — start a session without leaving the panel', () => 
     expect(screen.queryByRole('button', { name: 'Recent directories' })).toBeNull();
   });
 
-  it('in the left rail, « sits in the launch group right after ＋ New', () => {
+  // Dec 2 2026: the panel's own buttons (« · PINNED · −) moved from the View / ＋ New row to the usage line.
+  it('in the left rail, « leads the panel buttons on the usage line, and ＋ New stands alone', () => {
     const prev = useUiStore.getState().navPosition;
     useUiStore.setState({ navPosition: 'left' });
     try {
-      const { container } = renderSwitcher();
+      const { container } = render(
+        <SessionSwitcher currentSession={session} sessions={new Map([[session.sessionId, session]])} onSwitch={vi.fn()} onClose={vi.fn()} />,
+      );
       const launch = container.querySelector('[class*="switcherLaunch"]')!;
-      const names = [...launch.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'));
-      expect(names).toEqual(['New session or room', 'Collapse session panel']);
+      expect([...launch.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))).toEqual(['New session or room']);
+      const usage = container.querySelector('[class*="switcherUsageLine"] [class*="switcherPanelButtons"]')!;
+      const names = [...usage.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'));
+      expect(names[0]).toBe('Collapse session panel');
+      expect(names[names.length - 1]).toBe('Minimize session panel');
+      expect(screen.getAllByRole('button', { name: 'Minimize session panel' })).toHaveLength(1);
       expect(screen.getAllByRole('button', { name: 'Collapse session panel' })).toHaveLength(1);
     } finally {
       act(() => useUiStore.setState({ navPosition: prev }));

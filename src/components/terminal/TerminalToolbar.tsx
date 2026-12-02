@@ -447,7 +447,8 @@ export default function TerminalToolbar({
         />
       </Tooltip>
 
-      <Tooltip {...tooltips.termSendEsc}>
+      {/* The wrapper is hidden with its key: an empty Tooltip span still took a flex gap on a desktop. */}
+      <Tooltip {...tooltips.termSendEsc} triggerClassName={styles.touchOnlyBtn}>
         <button
           className={`${styles.toolbarBtn} ${styles.touchOnlyBtn}`}
           onClick={onSendEscape}
@@ -457,7 +458,7 @@ export default function TerminalToolbar({
         </button>
       </Tooltip>
 
-      <Tooltip {...tooltips.termPaste}>
+      <Tooltip {...tooltips.termPaste} triggerClassName={styles.touchOnlyBtn}>
         <button
           className={`${styles.toolbarBtn} ${styles.touchOnlyBtn}`}
           onClick={onPaste}
@@ -467,7 +468,7 @@ export default function TerminalToolbar({
         </button>
       </Tooltip>
 
-      <Tooltip {...tooltips.termSendUp}>
+      <Tooltip {...tooltips.termSendUp} triggerClassName={styles.touchOnlyBtn}>
         <button
           className={`${styles.toolbarBtn} ${styles.touchOnlyBtn}`}
           onClick={onSendArrowUp}
@@ -477,7 +478,7 @@ export default function TerminalToolbar({
         </button>
       </Tooltip>
 
-      <Tooltip {...tooltips.termSendDown}>
+      <Tooltip {...tooltips.termSendDown} triggerClassName={styles.touchOnlyBtn}>
         <button
           className={`${styles.toolbarBtn} ${styles.touchOnlyBtn}`}
           onClick={onSendArrowDown}
@@ -487,7 +488,7 @@ export default function TerminalToolbar({
         </button>
       </Tooltip>
 
-      <Tooltip {...tooltips.termSendEnter}>
+      <Tooltip {...tooltips.termSendEnter} triggerClassName={styles.touchOnlyBtn}>
         <button
           className={`${styles.toolbarBtn} ${styles.touchOnlyBtn}`}
           onClick={onSendEnter}

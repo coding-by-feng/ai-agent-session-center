@@ -44,11 +44,15 @@ describe('the session rail on a touch screen', () => {
     expect(rule).toMatch(/flex-wrap:\s*wrap/);
   });
 
-  it('ends the View row after « so starting a session gets its own row', () => {
-    const touch = coarse(panel);
-    expect(touch).toMatch(/\.switcherMeta::after\s*\{[^}]*order:\s*8[^}]*flex:\s*0 0 100%/);
-    expect(touch).toMatch(/\.switcherMinimizeBtn,\s*\.switcherBarVertical \.switcherCollapseBtn\s*\{[^}]*order:\s*7/);
-    expect(touch).toMatch(/\.switcherLaunch,\s*\.switcherBarVertical \.switcherPinnedToggle\s*\{[^}]*order:\s*9/);
+  // Dec 2 2026: «, PINNED and − moved to the usage line; on a touch screen it wraps them under the chips.
+  it('lets the usage line wrap the panel buttons under the chips', () => {
+    expect(coarse(panel)).toMatch(/\.switcherBarVertical \.switcherUsageLine\s*\{[^}]*flex-wrap:\s*wrap/);
+  });
+
+  it('ends the settings row so View and ＋ New get their own row', () => {
+    expect(panel).toMatch(/\.switcherBarVertical \.switcherMeta::after\s*\{[^}]*order:\s*7[^}]*flex:\s*0 0 100%/);
+    expect(panel).toMatch(/\.switcherBarVertical \.switcherViewMenu\s*\{\s*order:\s*8/);
+    expect(panel).toMatch(/\.switcherBarVertical \.switcherLaunch\s*\{[^}]*order:\s*9[^}]*margin-left:\s*auto/);
   });
 
   it('keeps the folded strip wider than its 44px expand button, over the 38px rule', () => {

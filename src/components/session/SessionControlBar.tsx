@@ -192,8 +192,10 @@ export default function SessionControlBar({ session }: SessionControlBarProps) {
           <AlertLevelPicker session={session} />
         )}
         <Tooltip {...(session.remoteVisible ? tooltips.ctrlRemoteVisibleOn : tooltips.ctrlRemoteVisibleOff)}>
-          <Button size="sm" icon={<ShareIcon />} pressed={!!session.remoteVisible} onClick={handleToggleRemoteVisible}>
-            Share
+          {/* The word is hidden in the left rail only (Dec 2 2026), where it stays the button's name;
+              the pressed state and the tooltip say on or off there. */}
+          <Button size="sm" icon={<ShareIcon />} pressed={!!session.remoteVisible} onClick={handleToggleRemoteVisible} className={styles.ctrlShareBtn}>
+            <span className={styles.ctrlShareLabel}>Share</span>
           </Button>
         </Tooltip>
         {IS_LITE && (

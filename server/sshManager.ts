@@ -28,6 +28,7 @@ import { fanOutToSockets, type SubscriberSocket } from './ptySubscribers.js';
 import { hookLevelExport, withHookLevelEnv } from './sessionHookLevel.js';
 import { flushOutputProbe } from './typingProbe.js';
 import { scanChunk, clearFaultState } from './interruptionDetector.js';
+import { scanUpdateBanner, forgetUpdateBanner } from './updateBannerDetector.js';
 import { noteTerminalOutput, forgetTerminalOutput } from './terminalActivity.js';
 import type { FaultMatch } from './interruptionDetector.js';
 import { noteBtwChunk, clearBtwState, type BtwCaptureDeps } from './btwCapture.js';
@@ -89,6 +90,11 @@ function notifyTerminalExit(terminalId: string): void {
 // Callback type for notifying the session store that a terminal printed a
 // transient-failure banner (API 5xx / rate limit / connection error).
 type OnTerminalFaultCallback = (terminalId: string, fault: FaultMatch) => void;
+/** Claude Code printed "Update installed · /restart to apply" (updateBannerDetector.ts), once per terminal. */
+let onTerminalUpdateBannerCallback: ((terminalId: string) => void) | null = null;
+export function registerTerminalUpdateBannerCallback(cb: (terminalId: string) => void): void {
+  onTerminalUpdateBannerCallback = cb;
+}
 let onTerminalFaultCallback: OnTerminalFaultCallback | null = null;
 
 /**
@@ -183,6 +189,7 @@ function notePtyOutput(terminalId: string, data: string): void {
       const fault = scanChunk(terminalId, data);
       if (fault) onTerminalFaultCallback(terminalId, fault);
     }
+    if (onTerminalUpdateBannerCallback && scanUpdateBanner(terminalId, data)) onTerminalUpdateBannerCallback(terminalId);
     if (onTerminalBtwCallback) noteBtwChunk(terminalId, data, btwDeps);
     if (onTerminalSuggestionCallback) noteSuggestionChunk(terminalId, data, suggestionDeps);
     outputTaps.get(terminalId)?.forEach((tap) => tap(data));
@@ -1591,6 +1598,7 @@ function cleanup(terminalId: string): void {
   // Terminal ids can be reused across a resume; a stale carry/dedupe entry
   // would make the new terminal's first banner look like a redraw of the old.
   clearFaultState(terminalId);
+  forgetUpdateBanner(terminalId);
   clearBtwState(terminalId);
   clearSuggestionState(terminalId);
   forgetTerminalOutput(terminalId);

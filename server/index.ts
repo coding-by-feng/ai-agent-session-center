@@ -33,9 +33,12 @@ import { closeDb, markStaleSessionsEnded, getPromptUsesSince, getSkillCallsSince
 import { createSessionMemory } from './sessionMemory.js';
 import { createDiskUsageRouter } from './diskUsage.js';
 import { createSessionSleepRouter, startSessionSleep } from './sessionSleep.js';
+import { createCliUpdateRestartRouter, startCliUpdateRestart } from './cliUpdateRestart.js';
 import { createCloseSuggestionsRouter } from './closeSuggestions.js';
 import { terminalLastOutputAt } from './terminalActivity.js';
-import apiRouter, { hookRateLimitMiddleware, requireVisibleSession, clientIdFromRequest, currentRooms } from './apiRouter.js';
+import apiRouter, { hookRateLimitMiddleware, requireVisibleSession, clientIdFromRequest, currentRooms, restartForCliUpdate } from './apiRouter.js';
+import { isSessionRestarting } from './sessionRestart.js';
+import { hasTypedSinceEnter, isSendPending } from './inputBoxCapture.js';
 import { createRequestAnswerRouter } from './requestAnswer.js';
 import { refreshPendingSessionUpdate } from './hookProcessor.js';
 import * as presence from './presenceManager.js';
@@ -971,6 +974,16 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     markAsleep: (sessionId, at) => { setSessionAsleep(sessionId, at); },
     closeTerminal: closeTerminalAndWait,
   });
+  // Claude Code updated itself (Dec 2 2026): a session that printed "Update installed · /restart to apply"
+  // is restarted through the toolbar Restart path once it is idle (cliUpdateRestart.ts).
+  const stopCliUpdateRestart = startCliUpdateRestart({
+    getSession: (id) => getSession(id) ?? undefined,
+    terminalRestartable: (terminalId) => openTerminalIds().has(terminalId) && !isTmuxBackedTerminal(terminalId),
+    lastOutputAt: terminalLastOutputAt,
+    hasUnsentInput: (terminalId) => hasTypedSinceEnter(terminalId) || isSendPending(terminalId),
+    isRestarting: isSessionRestarting,
+    restart: restartForCliUpdate,
+  });
   // "Sessions to close" (Nov 17 2026): the header memory chip's list of idle and unused sessions. It only
   // suggests; closing goes through the ordinary kill route. This Mac only.
   const closeSuggestionsRouter = createCloseSuggestionsRouter({
@@ -984,7 +997,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     sessions: () => Object.values(getAllSessions()),
     broadcastLocal: (message) => broadcastByLocality(message, null),
   }));
-  app.use('/api', authMiddleware, phoneProfile, skillNoteFavorites, phoneCloudRouter, phoneResourcesRouter, chatRouter, requestAnswer, promptRouter, voice.router, folderRouter, cliVersionsRouter, cliAuthRouter, createCentralSettingRouter(), sessionMemory.router, diskUsageRouter, createSessionSleepRouter(), closeSuggestionsRouter, centralsRouter, phoneConfirms, skillNoteOps, apiRouter);
+  app.use('/api', authMiddleware, phoneProfile, skillNoteFavorites, phoneCloudRouter, phoneResourcesRouter, chatRouter, requestAnswer, promptRouter, voice.router, folderRouter, cliVersionsRouter, cliAuthRouter, createCentralSettingRouter(), sessionMemory.router, diskUsageRouter, createSessionSleepRouter(), createCliUpdateRestartRouter(), closeSuggestionsRouter, centralsRouter, phoneConfirms, skillNoteOps, apiRouter);
   app.get('/api/sessions', authMiddleware, (_req, res) => {
     log.debug('api', 'GET /api/sessions');
     res.json(getAllSessions());
@@ -1382,6 +1395,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
       try { centralsRouter.close(); } catch { /* best effort */ }
       try { voice.close(); } catch { /* best effort */ }
       try { stopSessionSleep(); } catch { /* best effort */ }
+      try { stopCliUpdateRestart(); } catch { /* best effort */ }
       try { phoneConfirms.close(); } catch { /* best effort */ }
       try { mcpDeliver?.close(); } catch { /* best effort */ }
       const httpClosed = new Promise<void>((resolve) => {

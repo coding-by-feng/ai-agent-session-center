@@ -4,6 +4,13 @@
 
 export type AgendaPriority = 'low' | 'medium' | 'high' | 'urgent';
 
+export interface AgendaSessionLink {
+  sessionId: string;
+  title: string;
+  /** ISO timestamp. */
+  linkedAt: string;
+}
+
 export interface AgendaTask {
   id: string;
   title: string;
@@ -15,6 +22,9 @@ export interface AgendaTask {
   completedAt?: string;   // ISO timestamp
   /** When it was put in Focus; absent = not focused. A completed task never has one. */
   focusedAt?: string;
+  /** The sessions it was linked to, oldest first (Dec 2 2026); absent = none. The title is kept because a session id
+   *  outlives its card: an ended session's link still has a name. */
+  sessions?: AgendaSessionLink[];
   createdAt: string;      // ISO timestamp
   updatedAt: string;      // ISO timestamp
 }

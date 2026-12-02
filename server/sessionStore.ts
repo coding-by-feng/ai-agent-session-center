@@ -27,7 +27,8 @@ import { matchSession, detectHookSource, findSplitTwin, foldSplitPair } from './
 import { startApprovalTimer, clearApprovalTimer, hasChildProcesses, toolCallInFlight } from './approvalDetector.js';
 import { withBtwAnswer } from './btwCapture.js';
 import { toBackgroundTasks, FINISHED_TASK_STATUSES } from './backgroundTasks.js';
-import { closeTerminal, registerTerminalExitCallback, registerTerminalFaultCallback, registerTerminalBtwCallback, registerTerminalSuggestionCallback, watchTerminalForSuggestion, getTerminalOutputBuffer, getTerminalOutputTail, getTerminals, getTerminalByPtyPid, getForegroundProcess, tapTerminalOutput } from './sshManager.js';
+import { closeTerminal, registerTerminalExitCallback, registerTerminalFaultCallback, registerTerminalUpdateBannerCallback, registerTerminalBtwCallback, registerTerminalSuggestionCallback, watchTerminalForSuggestion, getTerminalOutputBuffer, getTerminalOutputTail, getTerminals, getTerminalByPtyPid, getForegroundProcess, tapTerminalOutput } from './sshManager.js';
+import { markUpdatePending } from './cliUpdateRestart.js';
 import { createCodexTrust } from './codexTrust.js';
 import { watchCodexReady, type CodexReadyWatch } from './codexReadyWatch.js';
 import { forgetTerminalHeard, noteTerminalHeard, terminalHeard } from './heardTerminals.js';
@@ -2840,6 +2841,19 @@ registerTerminalFaultCallback((terminalId: string, fault) => {
     log.info('session', `INTERRUPTION ${fault.kind} on ${id.slice(0, 8)}: ${fault.line.slice(0, 80)}`);
     invalidateSessionsCache();
     void broadcastSessionUpdate(session);
+    return;
+  }
+});
+
+// ---- Claude Code updated itself (updateBannerDetector.ts) -------------------
+// The running CLI keeps the old binary until it is restarted; cliUpdateRestart.ts restarts the card
+// once it is safe. Marked here, restarted by its sweep.
+registerTerminalUpdateBannerCallback((terminalId: string) => {
+  for (const [id, session] of sessions) {
+    if (session.terminalId !== terminalId) continue;
+    if (session.status === SESSION_STATUS.ENDED) continue;
+    markUpdatePending(id, terminalId);
+    log.info('session', `CLI update installed on ${id.slice(0, 8)}: restart pending`);
     return;
   }
 });

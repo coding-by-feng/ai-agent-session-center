@@ -12,6 +12,7 @@ import { focusCard } from '@/lib/agendaCards';
 import { openSessionPanel } from '@/lib/liveSession';
 import { appendPromptToQueue, canQueuePromptFor } from '@/lib/queueAppend';
 import { queueMoveTargets } from '@/lib/queueMoveTargets';
+import { useAgendaStore } from '@/stores/agendaStore';
 import { useAgendaViewStore } from '@/stores/agendaViewStore';
 import { DEFAULT_AUTOMATION, useQueueStore } from '@/stores/queueStore';
 import { useSessionStore } from '@/stores/sessionStore';
@@ -47,6 +48,8 @@ export default function AgendaQueueDialog({ task }: { task: AgendaTask }) {
     e.preventDefault();
     if (!target || !text.trim()) return;
     appendPromptToQueue(target.id, text.trim());
+    // Queueing hands the task to that session: link it, so the card says where it went (Dec 2 2026).
+    void useAgendaStore.getState().linkSession(task.id, { sessionId: target.id, title: target.name });
     dropDraft(key);
     useUiStore.getState().closeModal();
     showToast(`Queued in ${target.name}`, 'success', 6000, { label: 'Open', onClick: () => openSessionPanel(target.id) });

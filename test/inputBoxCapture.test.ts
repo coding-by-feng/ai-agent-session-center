@@ -335,3 +335,22 @@ describe('image files typed into a terminal since its last Enter', () => {
     expect(typedImagePaths('t1', ROOTS)).toEqual(['/tmp/claude-terminal-files-501/1-a/clipboard-9.webp']);
   });
 });
+
+// Dec 2 2026: the CLI-update restart (cliUpdateRestart.ts) must not throw away a half-written prompt.
+describe('hasTypedSinceEnter', () => {
+  it('is true for typed text still in the box, false once it is sent or deleted', async () => {
+    const { noteTypedInput, hasTypedSinceEnter, forgetTypedInput } = await import('../server/inputBoxCapture.js');
+    forgetTypedInput();
+    expect(hasTypedSinceEnter('t1')).toBe(false);
+    noteTypedInput('t1', 'fix the');
+    expect(hasTypedSinceEnter('t1')).toBe(true);
+    noteTypedInput('t1', '\r');
+    expect(hasTypedSinceEnter('t1')).toBe(false);
+    noteTypedInput('t1', 'ab');
+    noteTypedInput('t1', '\x7f\x7f');
+    expect(hasTypedSinceEnter('t1')).toBe(false);
+    noteTypedInput('t1', '\x1b[A');
+    expect(hasTypedSinceEnter('t1')).toBe(false);
+    forgetTypedInput();
+  });
+});

@@ -25,6 +25,8 @@ const actions = {
   setFocused: vi.fn(async () => {}),
   exitFocus: vi.fn(async () => {}),
   createTask: vi.fn(async () => true),
+  linkSession: vi.fn(async () => true),
+  unlinkSession: vi.fn(async () => true),
 };
 
 function show(tasks: AgendaTask[], extra: Partial<ReturnType<typeof useAgendaStore.getState>> = {}) {
@@ -347,6 +349,8 @@ describe('queue in session', () => {
     expect(add).toHaveBeenCalledWith('s1', expect.objectContaining({ text: 'Do it', type: 'once' }));
     expect(actions.toggleTask).not.toHaveBeenCalled();
     expect(actions.updateTask).not.toHaveBeenCalled();
+    // Queueing hands it to that session: the card links it (Dec 2 2026).
+    expect(actions.linkSession).toHaveBeenCalledWith('a', { sessionId: 's1', title: 'api' });
   });
   it('closing keeps a rewritten prompt', () => {
     const d = open();
@@ -358,6 +362,34 @@ describe('queue in session', () => {
   it('with no session running, says so', () => {
     useSessionStore.setState({ sessions: new Map() });
     expect(open().getByText(/No session is running/)).toBeTruthy();
+  });
+});
+
+// Linked sessions (Dec 2 2026): the card's chips, and Link session… from the ⋯ menu.
+describe('linked sessions', () => {
+  beforeEach(() => {
+    actions.linkSession.mockClear();
+    useSessionStore.setState({ lastSelectedSessionId: null, sessions: new Map([
+      ['s1', { sessionId: 's1', status: 'idle', title: 'api', projectName: 'api' } as Session],
+      ['s3', { sessionId: 's3', status: 'idle', title: 'web' } as Session],
+    ]) });
+  });
+  it('the card shows a chip per linked session; a task with none has no row', () => {
+    show([task('a', { sessions: [{ sessionId: 's1', title: 'api', linkedAt: iso(0) }] }), task('b')]);
+    expect(within(card('a')).getByRole('list', { name: 'Linked sessions' })).toBeTruthy();
+    expect(within(card('b')).queryByRole('list', { name: 'Linked sessions' })).toBeNull();
+  });
+  it('Link session… offers the sessions not linked yet and links the one chosen', () => {
+    show([task('a', { sessions: [{ sessionId: 's1', title: 'api', linkedAt: iso(0) }] })]);
+    fireEvent.click(within(card('a')).getByRole('button', { name: 'More' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Link session…' }));
+    const d = within(screen.getByRole('dialog', { name: 'Link session' }));
+    expect(d.queryByRole('option', { name: /^api/ })).toBeNull();
+    expect(d.getByRole('button', { name: 'Link' })).toBeDisabled();
+    fireEvent.change(d.getByRole('combobox', { name: 'Session' }), { target: { value: 's3' } });
+    fireEvent.click(d.getByRole('button', { name: 'Link' }));
+    expect(actions.linkSession).toHaveBeenCalledWith('a', { sessionId: 's3', title: 'web' });
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
 

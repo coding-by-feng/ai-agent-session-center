@@ -22,7 +22,7 @@ import { roomsInListOrder } from '@/lib/roomOrder';
 import { roomColor } from '@/lib/roomColor';
 import { numberedSessions } from '@/lib/sessionSort';
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
-import { busyMark, owesProceed } from '@/lib/sessionStatusStyle';
+import { busyMark, proceedShown } from '@/lib/sessionStatusStyle';
 
 export type SessionsFilter = 'all' | 'needs-you' | 'working';
 /** `activity`: one list, most recently active first: the desktop strip's Recent activity view (Oct 20 2026). */
@@ -65,19 +65,20 @@ export function isUnreadFinish(session: SectionFields, reads: ReadMap): boolean 
 
 export function statusSection(session: SectionFields, reads: ReadMap = {}): StatusSection {
   if (needsYou(session)) return 'needs-you';
+  // Its last answer asks you to reply "proceed" (Oct 23 2026): under Idle it would fold away. Ahead of
+  // background shells since Dec 2 2026; only a compaction hides it (proceedShown).
+  if (proceedShown(session)) return 'needs-you';
   // Compacting (Nov 3 2026) or background shells still running (Nov 17 2026): its ring spins, so it
-  // is busy whatever its status says; a P comes back after.
+  // is busy whatever its status says.
   if (busyMark(session)) return 'working';
-  // Its last answer asks you to reply "proceed" (Oct 23 2026): under Idle it would fold away.
-  if (owesProceed(session)) return 'needs-you';
   if (session.status === 'working' || session.status === 'prompting') return 'working';
   if (isUnreadFinish(session, reads)) return 'finished';
   return 'idle';
 }
 
 export function matchesFilter(session: SectionFields, filter: SessionsFilter): boolean {
-  if (filter === 'needs-you') return needsYou(session) || (owesProceed(session) && !busyMark(session));
-  if (filter === 'working') return !needsYou(session) && (session.status === 'working' || session.status === 'prompting' || !!busyMark(session));
+  if (filter === 'needs-you') return needsYou(session) || proceedShown(session);
+  if (filter === 'working') return !needsYou(session) && !proceedShown(session) && (session.status === 'working' || session.status === 'prompting' || !!busyMark(session));
   return true;
 }
 

@@ -193,3 +193,18 @@ describe('TerminalToolbar — Attach files (Nov 26 2026)', () => {
     expect(screen.queryByTestId('terminal-attach-input')).toBeNull();
   });
 });
+
+// Dec 2 2026: on a desktop the touch-only keys are display:none, but their Tooltip <span> stayed in the
+// flex row and each still took a 6px gap: ~36px of dead space between the theme picker and the first icon.
+describe('TerminalToolbar — touch-only keys leave no gap on a desktop', () => {
+  it('hides each touch-only key\'s Tooltip wrapper along with the key', () => {
+    render(<TerminalToolbar {...base} />);
+    const names = ['Send Escape', 'Paste from clipboard', 'Send Up arrow', 'Send Down arrow', 'Send Enter'];
+    for (const name of names) {
+      const btn = screen.getByRole('button', { name });
+      const touchClass = [...btn.classList].find((c) => /touchOnly/.test(c));
+      expect(touchClass, `${name} is touch-only`).toBeDefined();
+      expect(btn.parentElement?.classList.contains(touchClass!), `${name}'s wrapper`).toBe(true);
+    }
+  });
+});

@@ -2,7 +2,7 @@
 // shared by the panel's rail and the LIVE board so a status reads the same on
 // both (they list the same sessions side by side in a user's head).
 import { describe, it, expect } from 'vitest';
-import { BACKGROUND, BACKGROUND_WORK_STALE_MS, COMPACTING, COMPACTING_STALE_MS, LIMIT, PROCEED, isUsageLimited, limitLabel, usageLimitReset, STATUS_COLORS, STATUS_LEGEND, busyMark, displayStatus, owesProceed, showsBackgroundWork, showsCompacting, statusColor, statusLabel, statusOrCompacting } from './sessionStatusStyle';
+import { BACKGROUND, BACKGROUND_WORK_STALE_MS, COMPACTING, COMPACTING_STALE_MS, LIMIT, PROCEED, isUsageLimited, limitLabel, usageLimitReset, STATUS_COLORS, STATUS_LEGEND, busyMark, displayStatus, owesProceed, showsBackgroundWork, showsCompacting, statusColor, statusLabel, statusOrCompacting, proceedShown } from './sessionStatusStyle';
 import { STATUS_ORDER } from './sessionSort';
 
 describe('session status names and colours', () => {
@@ -151,12 +151,16 @@ describe('background shells still running', () => {
     expect(showsBackgroundWork(stopped({ backgroundTasks: null, lastActivityAt: NOW - BACKGROUND_WORK_STALE_MS }), NOW)).toBe(false);
   });
 
-  it('ranks under asleep and a compaction, and over the proceed reminder', () => {
+  // Dec 2 2026: a turn ending "Reply proceed…" with "1 shell still running" lost its P to the ↻.
+  it('ranks under asleep, a compaction and the proceed reminder', () => {
     const live = stopped({ backgroundTasks: { at: Date.now() }, lastActivityAt: Date.now() });
     expect(displayStatus({ ...live, asleepAt: 1 })).toBe('asleep');
     expect(displayStatus({ ...live, compacting: { since: Date.now() } })).toBe(COMPACTING);
-    expect(displayStatus({ ...live, pendingProceedAt: 5 })).toBe(BACKGROUND);
-    expect(displayStatus({ ...live, backgroundTaskCount: 0, pendingProceedAt: 5 })).toBe(PROCEED);
+    expect(displayStatus({ ...live, pendingProceedAt: 5 })).toBe(PROCEED);
+    expect(displayStatus({ ...live, pendingProceedAt: 5, compacting: { since: Date.now() } })).toBe(COMPACTING);
+    expect(displayStatus(live)).toBe(BACKGROUND);
+    expect(proceedShown({ ...live, pendingProceedAt: 5 })).toBe(true);
+    expect(proceedShown({ ...live, pendingProceedAt: 5, compacting: { since: Date.now() } })).toBe(false);
   });
 });
 

@@ -905,11 +905,21 @@
 .switcherBarVertical .switcherControls .ctrlBar {
   display: contents;
 }
+/* Dec 2 2026 — the rows, by job:
+
+     ✳ 16%  ▭ 16 GB ………… [«][⌂][−]      usage · the panel's own buttons (.switcherUsageLine)
+     ✓ Waiting · 24h 14m                status · how long
+     [⬡ Opus 5.5 │⚡ max │◔ 42%]        what it runs on
+     [room ▾…………][🔔 NORMAL ▾][📡]      where it lives · alert level · share
+     [View ▾] ……………………………… [+ New]      showing and starting sessions
+
+   The room select left the status line, where it squeezed the status; Share is
+   icon-only here (its word stays its accessible name). */
 .switcherBarVertical .switcherStatus { order: 1; }
 .switcherBarVertical .detailDuration { order: 2; }
-.switcherBarVertical .ctrlBar > * { order: 5; }
+.switcherBarVertical .ctrlBar > * { order: 6; }
 .switcherBarVertical .roomSelect {
-  order: 3;
+  order: 5;
   flex: 1 1 72px;
   min-width: 72px;
 }
@@ -938,29 +948,49 @@
   min-width: 0;
 }
 .switcherBarVertical .ctrlToggles {
-  flex: 1 0 100%;
+  flex: none;
 }
-.switcherBarVertical .switcherViewMenu { order: 6; }
-.switcherBarVertical .switcherLaunch { order: 7; }
-/* Same slot, after the launch group in DOM order: ＋ New · « · Pinned room (« took the
-   recent-directories folder's place, Nov 18 2026). */
-.switcherBarVertical .switcherPinnedToggle { order: 7; }
-.switcherBarVertical .switcherMinimizeBtn {
-  order: 8;
+/* A zero-height full-width item ends the settings row, so View starts its own. */
+.switcherBarVertical .switcherMeta::after {
+  content: '';
+  order: 7;
+  flex: 0 0 100%;
+  height: 0;
+}
+.switcherBarVertical .switcherViewMenu { order: 8; }
+.switcherBarVertical .switcherLaunch {
+  order: 9;
   margin-left: auto;
 }
-.switcherBarVertical .switcherCollapseBtn { order: 9; }
+/* Share's word, visually hidden but still its name (the srOnly pattern). */
+.switcherBarVertical .ctrlShareLabel {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+/* The usage line's right end: « fold · PINNED frame · − minimize. */
+.switcherPanelButtons {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+.switcherPanelButtons:empty {
+  display: none;
+}
 
 /* The rail on a touch screen (iPad, Nov 2 2026). Every icon button is a 44px target
    there (Button.module.css), and at 230px the title row (5 × 44 + the kill's 8px) ran
    39px past the rail's edge while − and « fell onto a line of their own. So, touch only:
 
      [⚲][✎][⌂][▤] [☠]                  5 × 44 + 8 = 228 ≤ 239 (256 − 1 − 2 × 8)
-     [View ▾]                    [−]    the panel itself
-     [+ New][«][⌂]                      starting a session, folding the rail, the PINNED frame
+     ✳ 16%  ▭ 16 GB  /  ……… [«][⌂][−]   the panel's buttons wrap under the chips
+     [View ▾] ……………………………… [+ New]
 
-   One panel row would need 63 + 4 + 5 × 44 = 287px, a 304px rail; two rows by job keep
-   it at 256. The glyphs grow to 16px (data-touch-icons, set on .switcherToggle). A mouse
+   (Dec 2 2026: «, ⌂ and − moved from the View row to the usage line.) The glyphs grow to 16px (data-touch-icons, set on .switcherToggle). A mouse
    keeps the 230px rail and the single panel row above. */
 @media (pointer: coarse) {
   .switcherBarVertical {
@@ -983,20 +1013,11 @@
   .switcherBarVertical .roomSelect {
     flex-basis: 100%;
   }
-  .switcherBarVertical .switcherMinimizeBtn,
-  .switcherBarVertical .switcherCollapseBtn {
-    order: 7;
-  }
-  /* A zero-height full-width item ends the View row after «. */
-  .switcherBarVertical .switcherMeta::after {
-    content: '';
-    order: 8;
-    flex: 0 0 100%;
-    height: 0;
-  }
-  .switcherBarVertical .switcherLaunch,
-  .switcherBarVertical .switcherPinnedToggle {
-    order: 9;
+  /* Three 44px buttons beside the two chips need ~260px: they wrap to the line's
+     right end under the chips instead of running past the rail. */
+  .switcherBarVertical .switcherUsageLine {
+    flex-wrap: wrap;
+    row-gap: 0;
   }
   /* The folded strip holds a 44px expand button. Three classes: the 38px rule below is two. */
   .switcherBar.switcherBarVertical.switcherBarCollapsed {

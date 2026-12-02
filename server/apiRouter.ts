@@ -1,5 +1,5 @@
 // apiRouter.ts — Express router for all API endpoints
-import { applyAgendaToggle, applyAgendaUpdate } from './agendaTaskChanges.js';
+import { agendaForClient, applyAgendaToggle, applyAgendaUpdate } from './agendaTaskChanges.js';
 import { Router } from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
@@ -782,6 +782,9 @@ const agendaUpdateSchema = z.object({
   dueDate: z.string().nullable().optional(),
   completed: z.boolean().optional(),
   focused: z.boolean().optional(),
+  // Session links (Dec 2 2026), one at a time: see agendaTaskChanges.ts.
+  linkSession: z.object({ sessionId: z.string().min(1).max(200), title: z.string().min(1).max(120) }).strict().optional(),
+  unlinkSession: z.string().min(1).max(200).optional(),
 });
 
 /** Helper: validate body with a Zod schema, send 400 on failure */
@@ -1757,6 +1760,25 @@ router.post('/sessions/:id/restart-terminal', async (req: Request, res: Response
     res.status(500).json({ ok: false, error: 'Failed to restart the session' });
   }
 });
+
+/**
+ * Restart a card to apply a Claude Code update (cliUpdateRestart.ts, Dec 2 2026): the toolbar Restart's
+ * path, asked for by this Mac. Claude cards with a real session id only, like the route above.
+ */
+export async function restartForCliUpdate(sessionId: string): Promise<boolean> {
+  const session = getSession(sessionId);
+  if (!session || !/^[a-zA-Z0-9_-]+$/.test(session.sessionId)) return false;
+  const resumeId = resumableIdOf(session);
+  const launchCommand = session.startupCommand || session.sshCommand || session.sshConfig?.command || '';
+  if (!commandStartsWithCli(launchCommand, 'claude') || !CLAUDE_SESSION_UUID_RE.test(resumeId)) return false;
+  const outcome = await restartSessionTerminal(session.sessionId, buildResumeCommand(session, resumeId), {
+    isLocal: true,
+    roomExists: (roomId) => roomsService.current().some((room) => room.id === roomId),
+    isTerminalLive,
+  });
+  if (!outcome.ok) log.warn('update-restart', `Restart of ${sessionId.slice(0, 8)} refused: ${outcome.error}`);
+  return outcome.ok;
+}
 
 // Fork a Claude/Codex session in the same working directory.
 router.post('/sessions/:id/fork', async (req: Request, res: Response) => {
@@ -4922,7 +4944,7 @@ router.get('/agenda', (_req: Request, res: Response) => {
     const completedParam = str(_req.query.completed);
     const completed = completedParam === 'true' ? true : completedParam === 'false' ? false : undefined;
     const tasks = db.getAllAgendaTasks(completed);
-    res.json({ ok: true, data: tasks });
+    res.json({ ok: true, data: agendaForClient(tasks, requestIsLocal(_req), (id) => canSeeSession(false, getSession(id))) });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     log.error('api', `Failed to list agenda tasks: ${msg}`);
@@ -4936,7 +4958,7 @@ router.post('/agenda', (req: Request, res: Response) => {
   try {
     const already = body.id ? db.getAgendaTaskById(body.id) : null;
     if (already) {
-      res.json({ ok: true, data: already });
+      res.json({ ok: true, data: agendaForClient([already], requestIsLocal(req), (sid) => canSeeSession(false, getSession(sid)))[0] });
       return;
     }
     const now = new Date().toISOString();
@@ -4964,6 +4986,12 @@ router.post('/agenda', (req: Request, res: Response) => {
 router.put('/agenda/:id', (req: Request, res: Response) => {
   const body = validateBody(agendaUpdateSchema, req.body, res);
   if (!body) return;
+  const isLocal = requestIsLocal(req);
+  // A remote device reads only the links it may see, and links nothing: the phone shows them read-only.
+  if (!isLocal && (body.linkSession !== undefined || body.unlinkSession !== undefined)) {
+    res.status(403).json({ success: false, error: 'Session links are changed on this computer only' });
+    return;
+  }
   try {
     const id = str(req.params.id);
     const existing = db.getAgendaTaskById(id);
@@ -4975,7 +5003,7 @@ router.put('/agenda/:id', (req: Request, res: Response) => {
     const updated = applyAgendaUpdate(existing, body, now);
     db.upsertAgendaTask(updated);
     announceAgendaChange();
-    res.json({ ok: true, data: updated });
+    res.json({ ok: true, data: agendaForClient([updated], isLocal, (sid) => canSeeSession(false, getSession(sid)))[0] });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     log.error('api', `Failed to update agenda task: ${msg}`);
@@ -5013,7 +5041,7 @@ router.patch('/agenda/:id/toggle', (req: Request, res: Response) => {
     const toggled = applyAgendaToggle(existing, now);
     db.upsertAgendaTask(toggled);
     announceAgendaChange();
-    res.json({ ok: true, data: toggled });
+    res.json({ ok: true, data: agendaForClient([toggled], requestIsLocal(req), (sid) => canSeeSession(false, getSession(sid)))[0] });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     log.error('api', `Failed to toggle agenda task: ${msg}`);

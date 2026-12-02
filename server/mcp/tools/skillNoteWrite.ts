@@ -14,6 +14,7 @@ import { z } from 'zod';
 import type { InternalResponse } from '../client.js';
 import type { ToolContext, ToolDef, ToolResult } from '../registry.js';
 import { ToolError } from '../types.js';
+import { MAX_TAGS } from '../../../src/lib/skillNotes.js';
 import { defineTool, isRecord, plain, unwrap } from './define.js';
 
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_:.-]{0,99}$/;
@@ -22,7 +23,8 @@ const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_:.-]{0,99}$/;
 const TAG_RE = /^(?!.*--)[a-z0-9_](?:[a-z0-9_-]{0,22}[a-z0-9_])?$/;
 const TAG_CHARS_MAX = 24;
 const ABBR_RE = /^[a-z0-9_-]{1,20}$/;
-const TAGS_MAX = 10;
+// The window's own cap (src/lib/skillNotes.ts): 10 here once refused a list the window keeps (Dec 2 2026).
+const TAGS_MAX = MAX_TAGS;
 
 const AGENT = z.enum(['claude', 'codex', 'shared']).describe('Whose skill: claude, codex, or shared (the note applies to both).');
 const NAME = z

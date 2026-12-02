@@ -51,13 +51,26 @@ const ROW_OPEN = '[data-row-open]';
 export default function HistoryView() {
   const queryClient = useQueryClient();
   const [filters, setFilters] = useState<Filters>(INITIAL_FILTERS);
-  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
+  // `/history?session=<id>`: see the effect below.
+  const [linkedSession] = useState(() => new URLSearchParams(window.location.search).get('session'));
+  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(linkedSession);
   // The row button that opened the detail: focus goes back to it on close.
   const openerRef = useRef<HTMLElement | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<HTMLDivElement>(null);
   const activeModal = useUiStore((s) => s.activeModal);
   const openModal = useUiStore((s) => s.openModal);
+
+  // `/history?session=<id>` (an agenda task's link to an ended session, Dec 2 2026) opens that session's detail once;
+  // the parameter is then dropped, so a reload does not open it again. Read from the address itself: the tab mounts
+  // fresh when a link brings it here, and it renders with or without a router.
+  useEffect(() => {
+    if (!linkedSession) return;
+    openModal(DETAIL_MODAL_ID);
+    const url = new URL(window.location.href);
+    url.searchParams.delete('session');
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+  }, [linkedSession, openModal]);
 
   // Leaving the tab must not strand the modal id with no dialog behind it.
   useEffect(() => () => {

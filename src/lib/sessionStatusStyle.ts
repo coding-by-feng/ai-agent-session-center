@@ -151,8 +151,8 @@ export function showsBackgroundWork(session: BackgroundWorkFields, now = Date.no
 
 /**
  * The display status of a session that is busy whatever its status says: `COMPACTING`, or
- * `BACKGROUND` while its shells run; null when its own status stands. Outranks the proceed
- * reminder and the rail's ✓, which come back after.
+ * `BACKGROUND` while its shells run; null when its own status stands. Outranks the rail's ✓; of the
+ * two, only a compaction outranks the proceed reminder (`proceedShown`).
  */
 export function busyMark(
   session: BackgroundWorkFields & { compacting?: CompactingMark | null },
@@ -177,9 +177,19 @@ export function owesProceed(session: { status: string; pendingProceedAt?: number
 }
 
 /**
+ * Should the P be drawn (Dec 2 2026)? A reply is owed and the CLI can take it: only a compaction hides it.
+ * Background shells do not: a turn that ends "Reply proceed…" with "1 shell still running" lost its P to
+ * "Working in the background", though the reply was what the person owed. The shells only inform (the
+ * queue's own hold keeps prompts back for them), so the P outranks them on every surface.
+ */
+export function proceedShown(session: BackgroundWorkFields & { pendingProceedAt?: number | null; compacting?: CompactingMark | null }, now = Date.now()): boolean {
+  return owesProceed(session) && !showsCompacting(session, now);
+}
+
+/**
  * The status to draw: `ASLEEP` while asleep, `LIMIT` while stopped on the usage limit, `COMPACTING`
- * while compacting, `BACKGROUND` while its shells still run, `PROCEED` while a reply is owed, else the
- * session's own.
+ * while compacting, `PROCEED` while a reply is owed, `BACKGROUND` while its shells still run, else the
+ * session's own (the P outranks background shells since Dec 2 2026, `proceedShown`).
  */
 export function displayStatus(session: BackgroundWorkFields & {
   pendingProceedAt?: number | null;
@@ -189,7 +199,8 @@ export function displayStatus(session: BackgroundWorkFields & {
 }): string {
   if (session.asleepAt) return ASLEEP;
   if (isUsageLimited(session)) return LIMIT;
-  return busyMark(session) ?? (owesProceed(session) ? PROCEED : session.status);
+  if (proceedShown(session)) return PROCEED;
+  return busyMark(session) ?? session.status;
 }
 
 /** The status in words; an unknown status is shown as it is. */

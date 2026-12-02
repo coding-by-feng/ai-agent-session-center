@@ -781,3 +781,24 @@ describe('HistoryView — detail dialog', () => {
     expect(useUiStore.getState().activeModal).toBe('settings');
   });
 });
+
+// An agenda task's link to an ended session (Dec 2 2026): `/history?session=<id>` opens its detail once.
+describe('a link to one session', () => {
+  afterEach(() => window.history.replaceState(null, '', '/'));
+
+  it('opens that session\'s detail and drops the parameter', async () => {
+    window.history.replaceState(null, '', '/history?session=s1');
+    renderView();
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+    expect(useUiStore.getState().activeModal).toBe('history-session-detail');
+    expect(window.location.search).toBe('');
+    expect(vi.mocked(authFetch).mock.calls.some(([input]) => String(input).includes('/api/db/sessions/s1'))).toBe(true);
+  });
+
+  it('opens nothing without one', async () => {
+    window.history.replaceState(null, '', '/history');
+    renderView();
+    await openButton();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});

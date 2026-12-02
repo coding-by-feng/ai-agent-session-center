@@ -113,7 +113,10 @@
 
 /* Touch/mobile-only buttons — hidden on desktop (mouse) and Electron */
 @media (pointer: fine) {
-  .touchOnlyBtn {
+  /* `.toolbar .touchOnlyBtn` also hides the key's Tooltip wrapper, whose own `.trigger { display: inline-flex }`
+     ties a one-class rule and would win or lose by bundle order. An empty wrapper still took a 6px flex gap. */
+  .touchOnlyBtn,
+  .toolbar .touchOnlyBtn {
     display: none;
   }
 }

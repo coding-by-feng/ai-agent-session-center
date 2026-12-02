@@ -48,6 +48,7 @@ import ResourceCompare from './ResourceCompare';
 import { UninstallAction } from './UninstallControls';
 import SkillNotes, { FavToggle } from './SkillNotes';
 import ResourceUsageFacts from './ResourceUsageFacts';
+import HeaderTags from './HeaderTags';
 import type { LibraryUsage } from './useResourceUsage';
 import { totalUses, usesLabel } from '@/lib/resourceUsage';
 import CountBadge from '@/components/ui/CountBadge';
@@ -188,6 +189,8 @@ function DetailHeader({
           ))}
         </div>
       )}
+      {/* Tags right here (Dec 2 2026): before, only the NOTES tab could add one. */}
+      <HeaderTags resource={summary} />
       <ShortcutRows summary={summary} shortcuts={shortcuts} onSelect={onSelect} />
     </header>
   );

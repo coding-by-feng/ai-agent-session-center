@@ -132,6 +132,7 @@ export default function PhoneAgenda() {
             {due && <> · <span className={overdue ? styles.overdue : undefined}>{due}</span></>}
             {task.tags.length > 0 && ` · ${task.tags.map((t) => `#${t}`).join(' ')}`}
             {task.description && ' · Details'}
+            {task.sessions && task.sessions.length > 0 && ` · ${task.sessions.map((l) => `⌁ ${l.title}`).join(', ')}`}
           </span>
         </button>
       </li>

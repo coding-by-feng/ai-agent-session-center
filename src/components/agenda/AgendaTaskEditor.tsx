@@ -9,6 +9,8 @@ import Button from '@/components/ui/Button';
 import NativeSelect from '@/components/ui/NativeSelect';
 import TextArea from '@/components/ui/TextArea';
 import TextInput from '@/components/ui/TextInput';
+import AgendaSessionChips from '@/components/agenda/AgendaSessionChips';
+import { useAgendaLinkTargets } from '@/hooks/useAgendaLinkTargets';
 import { focusAfterRemoval, focusCard } from '@/lib/agendaCards';
 import { AGENDA_PRIORITY_OPTIONS, parseTags } from '@/lib/agendaTasks';
 import { useAgendaStore, type AgendaTaskEdit } from '@/stores/agendaStore';
@@ -156,6 +158,7 @@ export default function AgendaTaskEditor({ task }: { task: AgendaTask }) {
             <TextInput value={draft.tags} aria-invalid={tagsProblem || undefined} onChange={(e) => change({ tags: e.target.value })} />
             {tagsProblem && <span className={styles.problem}>At most 20 tags, 100 characters each.</span>}
           </label>
+          {current && <EditorSessions task={current} />}
           <label className={styles.formField}>
             <span>Details</span>
             <TextArea rows={6} value={draft.details} maxLength={5000} onChange={(e) => change({ details: e.target.value })} />
@@ -178,5 +181,29 @@ export default function AgendaTaskEditor({ task }: { task: AgendaTask }) {
         )}
       </form>
     </Modal>
+  );
+}
+
+/** The task's linked sessions, changed at once (not with Save), and a picker that links one more. */
+function EditorSessions({ task }: { task: AgendaTask }) {
+  const targets = useAgendaLinkTargets(task);
+  const linkSession = useAgendaStore((s) => s.linkSession);
+  if (!task.sessions?.length && targets.length === 0) return null;
+  return (
+    <div className={`${styles.formField} ${styles.editorLinks}`} role="group" aria-label="Sessions">
+      <span>Sessions</span>
+      <AgendaSessionChips task={task} />
+      {targets.length > 0 && (
+        <NativeSelect
+          aria-label="Link a session"
+          value=""
+          onChange={(id) => {
+            const t = targets.find((x) => x.id === id);
+            if (t) void linkSession(task.id, { sessionId: t.id, title: t.name });
+          }}
+          options={[{ value: '', label: 'Link a session…', disabled: true }, ...targets.map((t) => ({ value: t.id, label: t.project ? `${t.name} · ${t.project}` : t.name }))]}
+        />
+      )}
+    </div>
   );
 }

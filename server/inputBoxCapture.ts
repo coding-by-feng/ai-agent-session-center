@@ -221,6 +221,23 @@ export function typedImagePaths(terminalId: string, roots: readonly string[]): s
   return typed.match(re) ?? [];
 }
 
+/**
+ * Is there typed text since the last Enter that is still in the box (Dec 2 2026: the CLI-update restart
+ * must not throw away a half-written prompt)? Escape sequences are dropped and backspaces applied, so
+ * text typed and then deleted does not count; a paste counts as text.
+ */
+export function hasTypedSinceEnter(terminalId: string): boolean {
+  const typed = typedSinceEnter.get(terminalId);
+  if (!typed) return false;
+  const plain = typed.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '').replace(/\x1b./g, '');
+  let left = 0;
+  for (const ch of plain) {
+    if (ch === '\x7f' || ch === '\b') left = Math.max(0, left - 1);
+    else if (ch >= ' ') left += 1;
+  }
+  return left > 0;
+}
+
 /** Forget a terminal's typed input (closed, or its box was taken) or everything (tests). */
 export function forgetTypedInput(terminalId?: string): void {
   if (terminalId === undefined) typedSinceEnter.clear();

@@ -17,6 +17,7 @@ import AgentCliSettings from './AgentCliSettings';
 import CentralSessionsSetting from './CentralSessionsSetting';
 import VoiceCallSetting from './VoiceCallSetting';
 import SessionSleepSetting from './SessionSleepSetting';
+import CliUpdateRestartSetting from './CliUpdateRestartSetting';
 import { isNativeMobileApp } from '@/lib/platform';
 import { APP_BUILD, APP_VERSION, versionSummary } from '@/lib/appVersion';
 import { IS_LITE, LITE_SETTINGS_TABS } from '@/lib/edition';
@@ -121,6 +122,8 @@ export default function SettingsPanel() {
           {activeTab === 'appearance' && <ThemeSettings />}
           {/* Lite has no ADVANCED tab, and "Always" acts on its own: its off switch lives here. */}
           {activeTab === 'appearance' && IS_LITE && <KeepAwakeControl />}
+          {/* The CLI-update restart acts on its own too (Dec 2 2026): Lite's off switch is here as well. */}
+          {activeTab === 'appearance' && IS_LITE && <CliUpdateRestartSetting />}
           {activeTab === 'sound' && <SoundSettings />}
           {activeTab === 'hooks' && <HookSettings />}
           {activeTab === 'apikeys' && <ApiKeySettings />}
@@ -388,6 +391,7 @@ function AdvancedSettings({
       <KeepAwakeControl />
       <AgentCliSettings />
       <SessionSleepSetting />
+      <CliUpdateRestartSetting />
       <CentralSessionsSetting />
       <VoiceCallSetting />
 

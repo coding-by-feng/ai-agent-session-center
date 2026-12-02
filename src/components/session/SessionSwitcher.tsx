@@ -67,7 +67,7 @@ import Tooltip from '@/components/ui/Tooltip';
 import SessionPromptPeek from './SessionPromptPeek';
 import { PEEK_HOVER_DELAY_MS } from '@/lib/promptPeek';
 import { tooltips } from '@/lib/tooltips';
-import { ASLEEP, LIMIT, PROCEED, STATUS_COLORS, STATUS_LEGEND, busyMark, isUsageLimited, limitLabel, owesProceed, statusColor, statusLabel as statusWords, statusOrCompacting } from '@/lib/sessionStatusStyle';
+import { ASLEEP, BACKGROUND, LIMIT, PROCEED, STATUS_COLORS, STATUS_LEGEND, busyMark, isUsageLimited, limitLabel, proceedShown, statusColor, statusLabel as statusWords, statusOrCompacting } from '@/lib/sessionStatusStyle';
 import { detectAgentKind } from '@/lib/cliDetect';
 import { launcherForKind } from '@/components/layout/cliLaunchers';
 import StatusGlyph from './StatusGlyph';
@@ -561,6 +561,32 @@ export default function SessionSwitcher({
     );
   }
 
+  // Hide or reshow the built-in PINNED frame: Rooms view only, not while maximized (the strip
+  // is hidden); it stays when nothing is pinned, so the setting can be changed.
+  const pinnedToggle = showPinnedToggle ? (
+    <span className={styles.switcherPinnedToggle}>
+      <IconButton
+        size="sm"
+        label={pinnedCopy.label}
+        description={pinnedCopy.description}
+        pressed={!pinnedRoomHidden}
+        onClick={togglePinnedRoomHidden}
+      >
+        <PinnedFrameIcon />
+      </IconButton>
+    </span>
+  ) : null;
+  const minimizeButton = onClose ? (
+    // switcherMinimizeBtn: the phone breakpoint pulls it to the FRONT of the
+    // wrap order (it is how you get back to the session list). On the wrapper:
+    // Tooltip wraps the button in a span, and that span is the flex item.
+    <span className={styles.switcherMinimizeBtn}>
+      <IconButton size="sm" label="Minimize" ariaLabel="Minimize session panel" onClick={onClose}>
+        <MinimizeIcon />
+      </IconButton>
+    </span>
+  ) : null;
+
   return (
     <div className={`${styles.switcherBar}${isVertical ? ` ${styles.switcherBarVertical}` : ''}`}>
       {/* ── Top row: current session name + meta controls ── */}
@@ -578,6 +604,14 @@ export default function SessionSwitcher({
               <PlanUsageChip session={currentSession} />
               {/* The disk this session works on (Nov 26 2026): room left, amber when low, red near full. */}
               {!IS_LITE && <DiskChip sessionId={currentSession.sessionId} />}
+              {/* The panel's own buttons (Dec 2 2026): « fold · PINNED frame · − minimize, at the
+                  line's right end. They shared the View / ＋ New row with the session's controls;
+                  up here they use the half of the line the two chips leave empty. */}
+              <span className={styles.switcherPanelButtons}>
+                {collapseRail}
+                {pinnedToggle}
+                {minimizeButton}
+              </span>
             </div>
           ) : (
             <>
@@ -827,38 +861,15 @@ export default function SessionSwitcher({
           {!isPopoutWindow() && (
             <div className={styles.switcherLaunch}>
               <NewButton />
-              {collapseRail}
             </div>
           )}
           {/* Hide or reshow the built-in PINNED frame. Rooms view only (the other
               views draw no built-in frames), and not while maximized (the strip
               is hidden). It stays when nothing is pinned, so the setting can be
               changed. Outside the launch pair: a popped-out window has the strip too. */}
-          {showPinnedToggle && (
-            <span className={styles.switcherPinnedToggle}>
-              <IconButton
-                size="sm"
-                label={pinnedCopy.label}
-                description={pinnedCopy.description}
-                pressed={!pinnedRoomHidden}
-                onClick={togglePinnedRoomHidden}
-              >
-                <PinnedFrameIcon />
-              </IconButton>
-            </span>
-          )}
-          {onClose && (
-            // switcherMinimizeBtn: the phone breakpoint pulls it to the FRONT of the
-            // wrap order (it is how you get back to the session list). On the wrapper:
-            // Tooltip wraps the button in a span, and that span is the flex item.
-            <span className={styles.switcherMinimizeBtn}>
-              <IconButton size="sm" label="Minimize" ariaLabel="Minimize session panel" onClick={onClose}>
-                <MinimizeIcon />
-              </IconButton>
-            </span>
-          )}
-          {/* A popped-out window has no launch group: « keeps its own place at the end there. */}
-          {isPopoutWindow() && collapseRail}
+          {/* In the rail these two sit on the usage line instead, after « (Dec 2 2026). */}
+          {!isVertical && pinnedToggle}
+          {!isVertical && minimizeButton}
         </div>
       </div>
 
@@ -1150,9 +1161,10 @@ export default function SessionSwitcher({
 }
 
 /** The rail P's name (Oct 23 2026): what is owed, and since when. */
-function proceedTitle(at: number | null | undefined): string {
+function proceedTitle(at: number | null | undefined, shellsRunning = false): string {
   const since = at ? ` (since ${new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })})` : '';
-  return `Asks you to proceed${since}. Click to send “proceed”`;
+  // The P hides the background ↻ (Dec 2 2026), so its name keeps that fact.
+  return `Asks you to proceed${since}${shellsRunning ? ' · background shells still running' : ''}. Click to send “proceed”`;
 }
 
 function SessionTabCard({
@@ -1184,6 +1196,8 @@ function SessionTabCard({
   const busy = busyMark(session);
   // Stopped on the plan's usage limit (Nov 18 2026): the hourglass outranks the busy marks, the P and the ✓.
   const limited = isUsageLimited(session);
+  // The P outranks background shells, not a compaction (Dec 2 2026): the reply is what is owed.
+  const proceed = !limited && !session.asleepAt && proceedShown(session);
   const color = limited ? statusColor(LIMIT) : busy ? statusColor(busy) : STATUS_COLORS[session.status] ?? 'var(--text-dim)';
   const railStatus = session.asleepAt ? ASLEEP : limited ? LIMIT : busy ?? session.status;
   const statusTitle = session.asleepAt
@@ -1311,7 +1325,7 @@ function SessionTabCard({
           shows the green ✓ "completed" badge; otherwise it shows a distinct
           per-status glyph (approval "!", input "?", working spinner, etc.) so
           statuses are tellable apart by icon, not colour alone. */}
-      {!busy && !limited && owesProceed(session) ? (
+      {proceed ? (
         // Its last answer asks you to reply "proceed" (Oct 23 2026): outranks the ✓, and shows on
         // the current card too, since looking at it is not the reply.
         <span
@@ -1319,8 +1333,8 @@ function SessionTabCard({
           onClick={handleProceedClick}
           data-testid="session-tab-proceed"
           role="img"
-          aria-label={proceedTitle(session.pendingProceedAt)}
-          title={proceedTitle(session.pendingProceedAt)}
+          aria-label={proceedTitle(session.pendingProceedAt, busy === BACKGROUND)}
+          title={proceedTitle(session.pendingProceedAt, busy === BACKGROUND)}
         >
           <StatusGlyph status={PROCEED} />
         </span>

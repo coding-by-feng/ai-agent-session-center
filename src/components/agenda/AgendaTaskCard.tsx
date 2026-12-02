@@ -11,6 +11,7 @@ import Chip from '@/components/ui/Chip';
 import IconButton from '@/components/ui/IconButton';
 import Menu, { type MenuSection } from '@/components/ui/Menu';
 import { MoreActionsIcon } from '@/components/ui/icons';
+import AgendaSessionChips from '@/components/agenda/AgendaSessionChips';
 import TaskText from '@/components/agenda/TaskText';
 import { FocusIcon, QueueInIcon } from '@/components/agenda/agendaIcons';
 import { ageLabel, formatDueDate, localDate } from '@/lib/agendaBoard';
@@ -39,7 +40,7 @@ function DueChip({ task, now }: { task: AgendaTask; now: Date }) {
   );
 }
 
-function menuSections(task: AgendaTask, now: Date): MenuSection[] {
+function menuSections(task: AgendaTask, now: Date, onLink: (id: string) => void): MenuSection[] {
   const { updateTask, deleteTask } = useAgendaStore.getState();
   const day = (offset: number) => localDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset));
   const due = (id: string, label: string, dueDate: string | null) => ({
@@ -58,6 +59,7 @@ function menuSections(task: AgendaTask, now: Date): MenuSection[] {
       })),
     },
     { id: 'due', title: 'Due', items: [due('today', 'Today', day(0)), due('tomorrow', 'Tomorrow', day(1)), due('week', 'In a week', day(7)), due('none', 'No date', null)] },
+    { id: 'link', items: [{ id: 'link', label: 'Link session…', kind: 'action', onSelect: () => onLink(task.id) }] },
     {
       id: 'delete',
       items: [{
@@ -73,9 +75,11 @@ interface AgendaTaskCardProps {
   layout?: 'cards' | 'list';
   onEdit: (id: string) => void;
   onQueue: (id: string) => void;
+  /** Opens Link session (AgendaLinkDialog). */
+  onLink: (id: string) => void;
 }
 
-function AgendaTaskCard({ task, now, layout = 'cards', onEdit, onQueue }: AgendaTaskCardProps) {
+function AgendaTaskCard({ task, now, layout = 'cards', onEdit, onQueue, onLink }: AgendaTaskCardProps) {
   const toggleTask = useAgendaStore((s) => s.toggleTask);
   const setFocused = useAgendaStore((s) => s.setFocused);
   const unsaved = isUnsavedTask(task.id);
@@ -113,6 +117,7 @@ function AgendaTaskCard({ task, now, layout = 'cards', onEdit, onQueue }: Agenda
         <div className={styles.text}>
           <div className={styles.title}><TaskText text={task.title} /></div>
           {task.description && <div className={styles.description}><TaskText text={task.description} /></div>}
+          {!unsaved && <AgendaSessionChips task={task} />}
         </div>
       </div>
       <div className={styles.cardFoot}>
@@ -140,7 +145,7 @@ function AgendaTaskCard({ task, now, layout = 'cards', onEdit, onQueue }: Agenda
                 </IconButton>
               </>
             )}
-            <Menu label={`Actions for ${named}`} triggerLabel="More" triggerIcon={<MoreActionsIcon />} size="md" align="end" sections={menuSections(task, now)} />
+            <Menu label={`Actions for ${named}`} triggerLabel="More" triggerIcon={<MoreActionsIcon />} size="md" align="end" sections={menuSections(task, now, onLink)} />
           </div>
         )}
       </div>
