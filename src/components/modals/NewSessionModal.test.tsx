@@ -309,6 +309,7 @@ describe('NewSessionModal — Central session', () => {
     useMcpStore.setState({ centrals: new Map(rows.map((r) => [r.centralId, r])) });
   });
   const picker = () => screen.queryByRole('combobox', { name: 'Central session' }) as HTMLSelectElement | null;
+  const named = (name: string) => fireEvent.change(screen.getByLabelText('Name'), { target: { value: name } });
   const choose = (value: string) => fireEvent.change(picker() as HTMLSelectElement, { target: { value } });
   const labels = () => Array.from((picker() as HTMLSelectElement).options).map((o) => o.textContent);
   const terminalBody = () => {
@@ -366,11 +367,13 @@ describe('NewSessionModal — Central session', () => {
     expect(body.workingDir).toBe('/work/app');
   });
 
-  it('sends { kind: "global" } for Global', async () => {
+  it('sends a global central with its name, and cannot create one without', async () => {
     open();
     choose('global');
+    expect(screen.getByRole('button', { name: 'CREATE' })).toBeDisabled();
+    named('Research');
 
-    expect((await create()).central).toEqual({ kind: 'global' });
+    expect((await create()).central).toEqual({ kind: 'global', name: 'Research' });
   });
 
   it('offers This project for the working folder, and sends that folder', async () => {
@@ -415,10 +418,10 @@ describe('NewSessionModal — Central session', () => {
 
   it('sends no `central` for a scope a central took while the form was open', async () => {
     open();
-    choose('global');
-    running({ centralId: 'c1', kind: 'global', scopeRef: null, cli: 'claude', sessionId: null, toolsets: [], createdAt: 1, workerCount: 0 });
+    choose('project');
+    running({ centralId: 'c1', kind: 'project', scopeRef: '/work/app', cli: 'claude', sessionId: null, toolsets: [], createdAt: 1, workerCount: 0 });
 
-    expect(Array.from((picker() as HTMLSelectElement).options).find((o) => o.value === 'global')?.disabled).toBe(true);
+    expect(Array.from((picker() as HTMLSelectElement).options).find((o) => o.value === 'project')?.disabled).toBe(true);
     expect(picker()?.value).toBe('off');
     expect(await create()).not.toHaveProperty('central');
   });
@@ -438,6 +441,7 @@ describe('NewSessionModal — Central session', () => {
   it('keeps the rest of the launch as it was', async () => {
     open();
     choose('global');
+    named('Research');
 
     const body = await create();
     expect(body).toMatchObject({ workingDir: '/work/app', command: 'claude', forceNew: true, central: { kind: 'global' } });
@@ -446,6 +450,7 @@ describe('NewSessionModal — Central session', () => {
   it('does not seed a title for a central: the first prompt still names the card', async () => {
     open();
     choose('global');
+    named('Research');
 
     const body = await create();
     expect(body).not.toHaveProperty('sessionTitle');

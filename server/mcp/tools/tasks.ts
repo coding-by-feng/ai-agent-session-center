@@ -71,12 +71,12 @@ const answerChars = (t: TaskRecord): number | null =>
 const taskFence = (t: TaskRecord, kind: string, text: string): string => fence(`task:${t.taskId}`, kind, text);
 
 /** A task in full: for task_get and task_wait. Its text and format are fenced, its answer already is. */
-function fullView(t: TaskRecord) {
+function fullView(ctx: ToolContext, t: TaskRecord) {
   const text = clipText(t.task, TASK_ECHO_MAX);
   return {
     taskId: t.taskId,
     sessionId: t.sessionId,
-    shortId: shortIdOf(t.sessionId),
+    shortId: refOf(ctx)(t.sessionId),
     state: t.state,
     task: taskFence(t, 'task', text.text),
     taskTruncated: text.truncated,
@@ -102,11 +102,11 @@ function routeFacts(t: TaskRecord) {
 }
 
 /** A task as a list row: a one-line fenced title, and how long its answer is, but not the answer. */
-function rowView(t: TaskRecord) {
+function rowView(ctx: ToolContext, t: TaskRecord) {
   return {
     taskId: t.taskId,
     sessionId: t.sessionId,
-    shortId: shortIdOf(t.sessionId),
+    shortId: refOf(ctx)(t.sessionId),
     state: t.state,
     title: taskFence(t, 'task', oneLine(t.task, TITLE_MAX)),
     createdAt: t.createdAt,
@@ -183,11 +183,11 @@ interface DelegateResult {
 const isAuto = (ref: string): boolean => ref.trim().toLowerCase() === 'auto';
 
 /** A target that got no task, and why, as that target's result. */
-function notStarted(ref: string, session: Session | null, refusal: ToolError): DelegateResult {
+function notStarted(ctx: ToolContext, ref: string, session: Session | null, refusal: ToolError): DelegateResult {
   return {
     ref,
     sessionId: session?.sessionId ?? null,
-    shortId: session === null ? null : shortIdOf(session.sessionId),
+    shortId: session === null ? null : refOf(ctx)(session.sessionId),
     taskId: null,
     state: null,
     code: refusal.code,
@@ -211,7 +211,7 @@ function startTask(
       ...(args.answerFormat === undefined ? {} : { answerFormat: args.answerFormat }),
     });
     return {
-      result: { ref, sessionId: t.sessionId, shortId: shortIdOf(t.sessionId), taskId: t.taskId, state: t.state, code: null, error: null, hint: null },
+      result: { ref, sessionId: t.sessionId, shortId: refOf(ctx)(t.sessionId), taskId: t.taskId, state: t.state, code: null, error: null, hint: null },
       note: {
         summary: `Delegated ${t.taskId}.`,
         targetSessionId: t.sessionId,
@@ -270,7 +270,7 @@ export const taskDelegate: ToolDef = defineTool({
       const checked = checkSteerable(ctx, target);
       if (checked.refusal !== null) {
         if (lone) throw checked.refusal;
-        results.push(notStarted(checked.ref, checked.session, checked.refusal));
+        results.push(notStarted(ctx, checked.ref, checked.session, checked.refusal));
         if (!checked.logged) notes.push(refusalNote(checked.refusal));
         continue;
       }
@@ -278,7 +278,7 @@ export const taskDelegate: ToolDef = defineTool({
       if (begun instanceof ToolError) {
         // The ledger's own refusal (the lock lost to another central in a race): nobody has logged it yet.
         if (lone) throw begun;
-        results.push(notStarted(checked.ref, checked.session, begun));
+        results.push(notStarted(ctx, checked.ref, checked.session, begun));
         notes.push(refusalNote(begun));
         continue;
       }
@@ -349,7 +349,7 @@ export const taskWait: ToolDef = defineTool({
           ? `All ${records.length} tasks have settled.`
           : '';
     return {
-      data: { timedOut: pending.length > 0, waitedFor: records.length, tasks: records.map(fullView) },
+      data: { timedOut: pending.length > 0, waitedFor: records.length, tasks: records.map((t) => fullView(ctx, t)) },
       summary: [lead, ...records.map((t) => taskText(ctx, t))].filter((line) => line !== '').join('\n'),
     };
   },
@@ -367,7 +367,7 @@ export const taskGet: ToolDef = defineTool({
   input: { id: TASK_ID },
   async run(args, ctx) {
     const t = ownTask(ctx, args.id);
-    const view = fullView(t);
+    const view = fullView(ctx, t);
     return {
       data: view,
       summary: `${taskText(ctx, t)}\nLast change ${ago(ctx.now() - t.updatedAt)}. Its text:\n${view.task}`,
@@ -397,7 +397,7 @@ export const taskList: ToolDef = defineTool({
     });
     const all = [...oldestFirst].reverse();
     const shown = all.slice(0, args.limit ?? LIST_DEFAULT);
-    const rows = shown.map(rowView);
+    const rows = shown.map((t) => rowView(ctx, t));
     const data = { total: all.length, count: shown.length, tasks: rows };
     if (all.length === 0) return { data, summary: 'You have no tasks that match.' };
     const lead = shown.length < all.length ? `Showing ${shown.length} of ${plural(all.length, 'task')}, newest first.` : `${plural(all.length, 'task')}, newest first.`;
@@ -481,7 +481,7 @@ export const taskCancel: ToolDef = defineTool({
     const words = cancelWords(how, after, held, before.state === 'queued');
     return {
       // `heldBy`: the code of the rail that stopped the Esc (HANDS_OFF, HUMAN_ACTIVE…), for a central to act on.
-      data: { ...fullView(after), pressed: how === 'pressed', heldBy: how === 'held' ? (held?.code ?? null) : null },
+      data: { ...fullView(ctx, after), pressed: how === 'pressed', heldBy: how === 'held' ? (held?.code ?? null) : null },
       summary: words.summary,
       activity: [{ summary: words.row, targetSessionId: after.sessionId, taskId: after.taskId }],
     };

@@ -85,8 +85,8 @@ const agendaUpdate = defineTool({
   toolset: 'agenda',
   title: 'Change an agenda task',
   description:
-    'Changes a task of the person’s agenda: id as agenda_list shows it, and at least one of title, priority, tags or ' +
-    'dueDate (null clears the date). tags replaces the whole list (an empty list clears it); anything left out stays as ' +
+    'Changes a task of the person’s agenda: id as agenda_list shows it, and at least one of title, priority, tags, ' +
+    'dueDate (null clears the date) or focused (puts an open task in Focus, or takes it out). tags replaces the whole list (an empty list clears it); anything left out stays as ' +
     `it is. Use agenda_toggle to mark a task done or open. ${RULES}`,
   risk: 'write',
   phase: 3,
@@ -96,6 +96,7 @@ const agendaUpdate = defineTool({
     priority: PRIORITY.optional().describe('low, medium, high or urgent.'),
     tags: TAGS.optional().describe(`The tags the task should have, replacing its current ones (up to ${TAGS_MAX}).`),
     dueDate: DUE_DATE.nullable().optional().describe('The new due day as YYYY-MM-DD, or null to clear it.'),
+    focused: z.boolean().optional().describe('Put the task in Focus (true) or take it out (false).'),
   },
   async run(args, ctx) {
     const body = {
@@ -103,9 +104,10 @@ const agendaUpdate = defineTool({
       ...(args.priority === undefined ? {} : { priority: args.priority }),
       ...(args.tags === undefined ? {} : { tags: args.tags }),
       ...(args.dueDate === undefined ? {} : { dueDate: args.dueDate }),
+      ...(args.focused === undefined ? {} : { focused: args.focused }),
     };
     if (Object.keys(body).length === 0) {
-      throw new ToolError('INVALID', 'Give at least one of title, priority, tags or dueDate to change.', 'agenda_toggle marks a task done or open.');
+      throw new ToolError('INVALID', 'Give at least one of title, priority, tags, dueDate or focused to change.', 'agenda_toggle marks a task done or open.');
     }
     const answer = await ctx.client.put(`/agenda/${seg(args.id)}`, body);
     if (answer.status === 404) throw noSuchTask();

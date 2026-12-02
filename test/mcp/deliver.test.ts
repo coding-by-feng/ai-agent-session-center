@@ -110,6 +110,7 @@ describe('the context’s P2 members', () => {
       'mayEdit',
       'mayEnd',
       'mayRelaunch',
+      'mayTouch',
       'now',
       'resolveSessionId',
       'rooms',

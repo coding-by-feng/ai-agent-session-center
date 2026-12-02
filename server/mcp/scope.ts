@@ -5,6 +5,7 @@
 // `sessionsInScope` are for code that judges sessions outside a call (a saved workspace).
 //
 //   global   every session
+//   agenda   no session (the default below): its tools reach the person's task list only
 //   room     the sessions its room lists (`Room.sessionIds`), plus the workers the central itself opened, which the
 //            workspace writer may not have filed into the room yet (workers.ts, by terminal)
 //   project  sessions on this machine whose `projectPath` is the project's folder or anywhere below it
@@ -18,6 +19,7 @@ import { sep } from 'node:path';
 import { sessionDisplayTitle } from '../../src/lib/sessionDisplayTitle.js';
 import type { Room } from '../../src/types/room.js';
 import type { Session } from '../../src/types/session.js';
+import { stableIdOf } from '../stableIds.js';
 import { startPending } from '../heardTerminals.js';
 import { planCliOf } from '../planUsageCodec.js';
 import { normalizeFolder } from './paths.js';
@@ -99,14 +101,14 @@ function projectScope(folder: string | null): InScope {
  * call's `ToolContext.inScope` and `scopedSessions` are made of (callContext.ts), so the two cannot disagree.
  */
 export function scopePredicate(
-  central: SessionCentralMarker,
+  central: Pick<SessionCentralMarker, 'kind' | 'scopeRef'>,
   rooms: readonly Room[],
   ownWorker?: OwnWorkerTest,
 ): (s: Session) => boolean {
   return scopeOf(central, rooms, ownWorker);
 }
 
-function scopeOf(central: SessionCentralMarker, rooms: readonly Room[], ownWorker: OwnWorkerTest | undefined): InScope {
+function scopeOf(central: Pick<SessionCentralMarker, 'kind' | 'scopeRef'>, rooms: readonly Room[], ownWorker: OwnWorkerTest | undefined): InScope {
   switch (central.kind) {
     case 'global':
       return EVERYTHING;
@@ -126,7 +128,7 @@ function scopeOf(central: SessionCentralMarker, rooms: readonly Room[], ownWorke
  * in its folder, so its folder rule already covers them).
  */
 export function isInScope(
-  central: SessionCentralMarker,
+  central: Pick<SessionCentralMarker, 'kind' | 'scopeRef'>,
   s: Session,
   rooms: readonly Room[],
   ownWorker?: OwnWorkerTest,
@@ -136,7 +138,7 @@ export function isInScope(
 
 /** The sessions in the central's scope, in the order given, as a new array. */
 export function sessionsInScope(
-  central: SessionCentralMarker,
+  central: Pick<SessionCentralMarker, 'kind' | 'scopeRef'>,
   sessions: readonly Session[],
   rooms: readonly Room[],
   ownWorker?: OwnWorkerTest,
@@ -162,6 +164,8 @@ export interface SessionCard {
    * tool that takes a session accepts it, as long as it is the start of one id only.
    */
   shortId: string;
+  /** `W-…`: a worker a central opened, the same after every restart; null for any other session. */
+  stableId: string | null;
   /** What the strip calls it: the title, else the project name, else "Unnamed". */
   title: string;
   /** The session's status as AASC keeps it (`idle`, `working`, `approval`, ...). */
@@ -252,6 +256,7 @@ export function toSessionCard(s: Session, rooms: readonly Room[]): SessionCard {
   return {
     id: s.sessionId,
     shortId: shortIdOf(s.sessionId),
+    stableId: stableIdOf(s),
     title: sessionDisplayTitle(s),
     status: s.status,
     started: !startPending(s),

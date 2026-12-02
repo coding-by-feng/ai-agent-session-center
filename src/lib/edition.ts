@@ -31,7 +31,7 @@ export const LITE_SETTINGS_TABS: ReadonlySet<string> = new Set(['appearance', 's
  * gets CONVERSATION.
  */
 export function liteSessionTabs<T extends { id: string }>(tabs: readonly T[], hasTerminal = true): T[] {
-  const ids = ['terminal', 'commands', ...(hasTerminal ? [] : ['conversation']), 'project', 'aiPopups', 'queue'];
+  const ids = ['terminal', 'commands', ...(hasTerminal ? [] : ['conversation']), 'project', 'aiPopups'];
   return ids.flatMap((id) => tabs.filter((tab) => tab.id === id));
 }
 

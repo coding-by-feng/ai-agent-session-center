@@ -26,6 +26,8 @@ describe('showsCodexInput', () => {
     expect(showsCodexInput('› 1. Yes, continue\x1b[5;3H  2. No, quit')).toBe(false);
     expect(showsCodexInput('Try the new model\x1b[4;1H›\x1b[0m Press enter to continue')).toBe(false);
     expect(showsCodexInput('Loading…')).toBe(false);
+    expect(showsCodexInput('› Sign in  Press\x1b[5;8Henter')).toBe(false);
+    expect(showsCodexInput('› [x] apps')).toBe(false);
   });
 
   it('takes the last glyph: an input row drawn after a dismissed menu counts', () => {

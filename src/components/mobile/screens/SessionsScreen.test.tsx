@@ -139,11 +139,12 @@ describe('SessionsScreen', () => {
     try {
       render(<SessionsScreen />);
       const bar = within(screen.getByRole('banner'));
-      expect(bar.getAllByRole('button').slice(1).map((b) => b.getAttribute('aria-label'))) // [0] is the computer button.toEqual(['More actions', 'New session']);
+      expect(bar.getAllByRole('button').slice(1).map((b) => b.getAttribute('aria-label')))
+        .toEqual(['Search', 'More actions', 'New session']); // [0] is the computer button
       await user.click(bar.getByRole('button', { name: 'More actions' }));
       const menu = screen.getByRole('menu', { name: 'Session actions' });
       expect(within(menu).getAllByRole('menuitem').map((i) => i.textContent))
-        .toEqual(['Call AASC', 'Search']); // grouped by status here: no Rooms row; computers moved top left (Nov 28 2026)
+        .toEqual(['Call AASC']); // grouped by status here: no Rooms row; computers moved top left (Nov 28 2026)
     } finally {
       ua.mockRestore();
     }
@@ -208,6 +209,22 @@ describe('SessionsScreen', () => {
     expect(usePhoneNavStore.getState().stacks.sessions).toEqual(['/sessions', '/sessions/s3/chat']);
     // Stamped on the Mac's clock: the session's own last activity.
     expect(getSessionReads().s3).toBe(NOW - 60_000);
+  });
+
+  it('offers Call this session in a row menu in the app only (Dec 2 2026)', async () => {
+    const { unmount } = render(<SessionsScreen />);
+    fireEvent.contextMenu(screen.getByTestId('session-row-s3'));
+    await screen.findByRole('menuitem', { name: 'Mark read' });
+    expect(screen.queryByRole('menuitem', { name: /Call this session/ })).toBeNull();
+    unmount();
+    const ua = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 AASC-Mobile/1 (ios)');
+    try {
+      render(<SessionsScreen />);
+      fireEvent.contextMenu(screen.getByTestId('session-row-s3'));
+      expect(await screen.findByRole('menuitem', { name: /Call this session/ })).toBeTruthy();
+    } finally {
+      ua.mockRestore();
+    }
   });
 
   it('marks a finished turn read from the row menu, which moves it to Idle', async () => {
@@ -373,13 +390,14 @@ describe('SessionsScreen', () => {
     });
 
     // Nov 19 2026: in the title bar, no longer its own row under the chips. Nov 24 2026: behind the ⋯.
-    it('offers room management in the title bar\'s ⋯ menu, before Search', async () => {
+    it('offers room management in the title bar\'s ⋯ menu', async () => {
       const user = userEvent.setup();
       render(<SessionsScreen />);
       const bar = within(screen.getByRole('banner'));
-      expect(bar.getAllByRole('button').slice(1).map((b) => b.getAttribute('aria-label'))) // [0] is the computer button.toEqual(['More actions', 'New session']);
+      expect(bar.getAllByRole('button').slice(1).map((b) => b.getAttribute('aria-label')))
+        .toEqual(['Search', 'More actions', 'New session']); // [0] is the computer button
       await user.click(bar.getByRole('button', { name: 'More actions' }));
-      expect(within(screen.getByRole('menu')).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['New or manage rooms', 'Search']);
+      expect(within(screen.getByRole('menu')).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['New or manage rooms']);
     });
 
     it('opens the Rooms sheet from the ⋯ menu', async () => {
@@ -390,17 +408,17 @@ describe('SessionsScreen', () => {
       expect(await screen.findByRole('dialog', { name: /rooms/i })).toBeTruthy();
     });
 
-    it('opens Search from the ⋯ menu and marks the ⋯ while it is open', async () => {
+    it('opens Search from its own bar icon; its ✕ closes it and clears the text', async () => {
       const user = userEvent.setup();
       render(<SessionsScreen />);
-      const more = within(screen.getByRole('banner')).getByRole('button', { name: 'More actions' });
-      await user.click(more);
-      await user.click(screen.getByRole('menuitem', { name: 'Search' }));
-      expect(screen.getByRole('searchbox', { name: 'Search sessions' })).toBeTruthy();
-      expect(more).toHaveAttribute('data-pressed', '');
-      await user.click(more);
-      await user.click(screen.getByRole('menuitem', { name: 'Close search' }));
+      const search = within(screen.getByRole('banner')).getByRole('button', { name: 'Search' });
+      await user.click(search);
+      await user.type(screen.getByRole('searchbox', { name: 'Search sessions' }), 'zzz');
+      expect(search).toHaveAttribute('aria-pressed', 'true');
+      await user.click(screen.getByRole('button', { name: 'Close search' }));
       expect(screen.queryByRole('searchbox', { name: 'Search sessions' })).toBeNull();
+      await user.click(search);
+      expect(screen.getByRole('searchbox', { name: 'Search sessions' })).toHaveValue('');
     });
 
     it('opens by status when the Mac has no rooms', () => {
@@ -408,8 +426,9 @@ describe('SessionsScreen', () => {
       render(<SessionsScreen />);
       expect(screen.getByRole('button', { name: 'By status' })).toBeTruthy();
       expect(screen.queryByRole('button', { name: /New or manage rooms/ })).toBeNull();
-      // Search alone needs no menu: it stays its own icon.
-      expect(within(screen.getByRole('banner')).getAllByRole('button').slice(1).map((b) => b.getAttribute('aria-label'))) // [0] is the computer button.toEqual(['Search', 'New session']);
+      // Nothing is left for a ⋯ here.
+      expect(within(screen.getByRole('banner')).getAllByRole('button').slice(1).map((b) => b.getAttribute('aria-label')))
+        .toEqual(['Search', 'New session']); // [0] is the computer button
     });
 
     it('keeps the grouping this phone chose', async () => {
@@ -422,8 +441,9 @@ describe('SessionsScreen', () => {
       render(<SessionsScreen />);
       expect(screen.getByRole('button', { name: 'By status' })).toBeTruthy();
       expect(screen.queryByRole('button', { name: /New or manage rooms/ })).toBeNull();
-      // Search alone needs no menu: it stays its own icon.
-      expect(within(screen.getByRole('banner')).getAllByRole('button').slice(1).map((b) => b.getAttribute('aria-label'))) // [0] is the computer button.toEqual(['Search', 'New session']);
+      // Nothing is left for a ⋯ here.
+      expect(within(screen.getByRole('banner')).getAllByRole('button').slice(1).map((b) => b.getAttribute('aria-label')))
+        .toEqual(['Search', 'New session']); // [0] is the computer button
     });
   });
 

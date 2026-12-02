@@ -269,6 +269,7 @@ describe('what a read runs with', () => {
       'mayEdit',
       'mayEnd',
       'mayRelaunch',
+      'mayTouch',
       'now',
       'resolveSessionId',
       'rooms',

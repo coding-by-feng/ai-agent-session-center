@@ -159,8 +159,20 @@ export const tooltips = {
     description: 'Hold to read the most recent terminal output aloud via TTS. Hold Space when focused.',
   },
   termVoiceHold: {
-    label: 'Talk to Claude (hold)',
-    description: "Hold to dictate with Claude Code's own voice mode; release to stop. Needs voice on in Claude (/voice) and this Mac's microphone.",
+    label: 'Talk to Claude',
+    description: "Click to dictate with Claude Code's own voice mode; click again to stop. Needs voice on in Claude (/voice) and this Mac's microphone.",
+  },
+  termVoiceHoldStop: {
+    label: 'Stop talking to Claude',
+    description: 'Listening. Click to stop and let Claude type what you said.',
+  },
+  termCall: {
+    label: 'Call this session',
+    description: 'A voice call with this session: what you say goes to it as a prompt, and its answer is read aloud. Uses the OpenAI key in Settings → Voice.',
+  },
+  termCallEnd: {
+    label: 'End call',
+    description: 'Ends the voice call with this session.',
   },
   termVoiceStart: {
     label: 'Start Codex voice',

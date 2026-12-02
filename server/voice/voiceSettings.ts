@@ -20,7 +20,7 @@ export const VOICE_NAME_RE = /^[a-z][a-z0-9_-]{1,31}$/;
 export interface VoiceSettings {
   apiKey: string | null;
   voice: string;
-  /** The central that answers calls; null picks the only global central. */
+  /** The central that answers calls; null picks the only global central (none when several run). */
   brainCentralId: string | null;
 }
 

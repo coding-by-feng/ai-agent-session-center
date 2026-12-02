@@ -126,9 +126,9 @@ export const OWN_WORKERS_ONLY =
 export const originOf = (ctx: ToolContext): string => `${MCP_CLIENT_PREFIX}${ctx.central.centralId}`;
 
 /** The session `ref` names (scope-checked), after the steering rails agree. Throws their refusal, which is already logged. */
-export function steerTarget(ctx: ToolContext, ref: string): Session {
+export function steerTarget(ctx: ToolContext, ref: string, opts?: { probe: true }): Session {
   const session = resolveTarget(ctx, ref);
-  ctx.mayDrive(session);
+  ctx.mayDrive(session, opts);
   return session;
 }
 
@@ -351,7 +351,7 @@ export async function itemAnswer(a: ItemAnswer): Promise<ToolResult> {
   if (!isRecord(raw)) throw new Error('The prompt just written is not in the queue it was written to.');
   const { view, rows } = itemOf(id, raw, FULL);
   const open = await windowOpen(a.ctx);
-  const data = { id, shortId: shortIdOf(id), item: view, queue: countsOf(a.change.items), windowOpen: open, ...a.extra };
+  const data = { id, shortId: refOf(a.ctx)(id), item: view, queue: countsOf(a.change.items), windowOpen: open, ...a.extra };
   const lead = `${a.said} ${heldWords(a.change.items)}${windowWords(open)}`;
   return { data, summary: `${lead}\n${fence(sessionSource(id), 'queue', rows.join('\n'))}`, activity: [a.note] };
 }
@@ -360,7 +360,7 @@ export async function itemAnswer(a: ItemAnswer): Promise<ToolResult> {
 export async function removedAnswer(a: ItemAnswer): Promise<ToolResult> {
   const id = a.session.sessionId;
   const open = await windowOpen(a.ctx);
-  const data = { id, shortId: shortIdOf(id), removed: { itemId: a.itemId }, queue: countsOf(a.change.items), windowOpen: open, ...a.extra };
+  const data = { id, shortId: refOf(a.ctx)(id), removed: { itemId: a.itemId }, queue: countsOf(a.change.items), windowOpen: open, ...a.extra };
   return { data, summary: `${a.said} ${heldWords(a.change.items)}${windowWords(open)}`, activity: [a.note] };
 }
 
@@ -373,7 +373,7 @@ export async function automationAnswer(a: AnswerBase & { showResumePrompt?: bool
   const view = viewAutomation(id, a.change.automation);
   if (view === null) throw new Error('The automation just written is not in the queue record it was written to.');
   const open = await windowOpen(a.ctx);
-  const data = { id, shortId: shortIdOf(id), automation: view, windowOpen: open };
+  const data = { id, shortId: refOf(a.ctx)(id), automation: view, windowOpen: open };
   const lead = `${a.said} ${automationLine(view)}${windowWords(open)}`;
   const prompt = isRecord(a.change.automation) && typeof a.change.automation.resumePrompt === 'string' ? a.change.automation.resumePrompt : '';
   const block =

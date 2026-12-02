@@ -113,7 +113,7 @@ const chatRead = defineTool({
     return {
       data: {
         id: s.sessionId,
-        shortId: shortIdOf(s.sessionId),
+        shortId: refOf(ctx)(s.sessionId),
         cli: page.cli ?? null,
         count: rendered.count,
         omitted: rendered.omitted,
@@ -208,7 +208,7 @@ const chatTranscript = defineTool({
     const shown = all.slice(-(args.last ?? DEFAULT_TRANSCRIPT_ENTRIES));
     const rendered = renderConversationEntries(shown, all.length - shown.length + 1);
     const transcript = fence(sessionSource(s.sessionId), 'transcript', rendered.text);
-    const data = { id: s.sessionId, shortId: shortIdOf(s.sessionId), total: all.length, shown: rendered.count, omitted: rendered.omitted, transcript };
+    const data = { id: s.sessionId, shortId: refOf(ctx)(s.sessionId), total: all.length, shown: rendered.count, omitted: rendered.omitted, transcript };
     if (all.length === 0) {
       return {
         data,
@@ -244,7 +244,7 @@ const changesList = defineTool({
     const list = Array.isArray(changes.files) ? changes.files : [];
     const total = changes.total ?? { added: 0, removed: 0 };
     const files = list.map((f, index) => ({ index, path: f.path, added: f.added, removed: f.removed, lastAt: f.lastAt }));
-    const data = { id: s.sessionId, shortId: shortIdOf(s.sessionId), cli: changes.cli ?? null, total, truncated: changes.truncated === true, files };
+    const data = { id: s.sessionId, shortId: refOf(ctx)(s.sessionId), cli: changes.cli ?? null, total, truncated: changes.truncated === true, files };
     if (files.length === 0) return { data, summary: `No edits: session ${ref} has not changed any file AASC can see.` };
     const rows = files.map((f) => `#${f.index} ${f.path} +${f.added} -${f.removed} (${ago(ctx.now() - f.lastAt)})`);
     const lead = `${plural(files.length, 'file')} changed in ${ref} (+${total.added} -${total.removed}), newest edit first.`;
@@ -290,7 +290,7 @@ const changesDiff = defineTool({
     const cutByAasc = file.truncated === true;
     const data = {
       id: s.sessionId,
-      shortId: shortIdOf(s.sessionId),
+      shortId: refOf(ctx)(s.sessionId),
       index: args.fileIndex,
       path: file.path,
       added: file.added,

@@ -23,7 +23,7 @@ import type { CallReply } from './callProgress.js';
 import { createPendingList, type CallAttachment } from './callAttach.js';
 import { createTranscriptLog, type TranscriptLine } from './transcriptLog.js';
 import { createTurnGate, type TurnUpdate } from './turnGate.js';
-import { BRAIN_CONTEXT_MAX, brainPrompt, finishPrompt, splitScreen, toSpeakable } from './voiceText.js';
+import { BRAIN_CONTEXT_MAX, brainPrompt, finishPrompt, splitScreen, toSpeakable, type BrainPromptInput } from './voiceText.js';
 
 /** A call with no speech for this long hangs up: GPT-Live bills every minute, silence included. */
 export const IDLE_MS = 10 * 60_000;
@@ -68,6 +68,13 @@ export interface VoiceCallDeps {
   touched?(): ReadonlyMap<string, string | null>;
   /** Lines AASC tells the call without being asked (a model or effort change the CLI confirmed). */
   onNote?(listener: (text: string) => void): () => void;
+  /** The line typed for one request: brainPrompt (the Voice central) by default; a session call types sessionPrompt. */
+  compose?(input: BrainPromptInput): string;
+  /**
+   * A call to one session (Dec 2 2026): its own turns end with the answer being said, so "finished" is not announced
+   * while a question is with it or for this long after an answer. Unset: every finish is announced.
+   */
+  finishedQuietMs?: number;
   now?: () => number;
   idleMs?: number;
   /** Test seam for REATTACH_DELAYS_MS. */
@@ -122,6 +129,7 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
   let lastDelegationOffset = 0;
   let replies: CallReply[] = [];
   let busySince: number | null = null;
+  let answeredAt: number | null = null;
   let statuses = new Map(deps.sessions().map((s) => [s.sessionId, s.status]));
   let work: Promise<void> = Promise.resolve();
   let changeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -170,7 +178,11 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
     changesSince = null;
     if (!active) return;
     const next = deps.sessions();
-    const { finished, finishedIds, needsUser } = statusChanges(statuses, next);
+    const changes = statusChanges(statuses, next);
+    const quiet = deps.finishedQuietMs !== undefined
+      && (busySince !== null || (answeredAt !== null && now() - answeredAt < deps.finishedQuietMs));
+    const { finished, finishedIds } = quiet ? { finished: [], finishedIds: [] } : changes;
+    const { needsUser } = changes;
     statuses = new Map(next.map((s) => [s.sessionId, s.status]));
     sendDigest();
     if (finished.length > 0 || needsUser.length > 0) say({ kind: 'status', finished, needsUser });
@@ -254,7 +266,9 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
           // What was added on the call screen goes with this question, once (Nov 24 2026).
           withIt = added.take();
           busySince = now();
-          const answer = await deps.brain.ask((tag) => brainPrompt({ request, context, tag, briefing: brief, added: withIt }), { isLocal: deps.isLocal, signal: aborter.signal });
+          const compose = deps.compose ?? brainPrompt;
+          const answer = await deps.brain.ask((tag) => compose({ request, context, tag, briefing: brief, added: withIt }), { isLocal: deps.isLocal, signal: aborter.signal, request });
+          answeredAt = now();
           // Only the spoken part is said; the on-screen part (a table, code) goes to the call screen (Nov 23 2026).
           const { speech, screen } = splitScreen(answer);
           replies = [...replies, { at: now(), text: speech, ...(screen ? { screen } : {}) }].slice(-REPLIES_KEPT);

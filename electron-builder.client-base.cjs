@@ -40,6 +40,10 @@ module.exports = function clientConfig({ edition, productName, uiFolder, icon })
       // Full's list adds Apple Events and loading other people's libraries, which a window on another computer never needs.
       entitlements: 'electron/entitlements.client.mac.plist',
       entitlementsInherit: 'electron/entitlements.client.mac.plist',
+      extendInfo: {
+        ...base.mac.extendInfo,
+        NSMicrophoneUsageDescription: 'Voice calls with the sessions on your other computers use the microphone.',
+      },
     },
     win: { ...base.win, icon: `electron/icon/${icon}.ico` },
     linux: {

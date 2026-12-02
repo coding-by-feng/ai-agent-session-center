@@ -8,7 +8,7 @@
 // A test file that uses this must mock ../../server/logger.js itself. Nothing here reaches a terminal or a process.
 import { createLedger, ledgerFor, type Ledger } from '../../server/mcp/ledger.js';
 import { lockedByAnother } from '../../server/mcp/callContext.js';
-import { assertMayEditCard, assertMayEnd, assertMayHandOff, assertMayRelaunch, assertMaySteer } from '../../server/mcp/policy.js';
+import { assertMayEditCard, assertMayEnd, assertMayHandOff, assertMayRelaunch, assertMaySteer, assertMayTouch } from '../../server/mcp/policy.js';
 import type { DriveOptions, EditOptions, ToolContext } from '../../server/mcp/registry.js';
 import type { Session } from '../../src/types/session.js';
 import { fakeLedgerDeps, type FakeLedgerDeps } from './ledgerFixtures.js';
@@ -77,6 +77,7 @@ export function deliverCtx(opts: DeliverCtxOptions = {}): Harness & { f: FakeLed
     },
     mayEdit: (session: Session, edit?: EditOptions) => assertMayEditCard(central, session, railsOf(), edit),
     mayRelaunch: (session: Session) => assertMayRelaunch(central, session, railsOf()),
+    mayTouch: (session: Session) => assertMayTouch(central, session, railsOf()),
     mayEnd: (session: Session) =>
       assertMayEnd(central, session, { ...railsOf(), isLocked: (id: string) => lockedByAnother(ledger, id) }),
   };

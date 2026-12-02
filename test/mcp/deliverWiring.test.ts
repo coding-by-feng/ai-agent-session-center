@@ -65,6 +65,7 @@ vi.mock('../../server/mcp/workerDeps.js', () => ({
     home: '/a',
     realpath: async (p: string) => p,
     planWindowPct: () => null,
+    codexConfig: async () => ({ sandbox: null, approval: null, network: false, extraRoots: false, reviewer: 'user', projectCode: false }), codexTurn: async () => null, codexCwd: async () => null,
     now: Date.now,
   }),
   knownRootsOf: async () => [],

@@ -27,10 +27,12 @@
 // No POST carries a body: the routes read the card, and the cap is read from the cards, never from a request.
 // `data` is `{ sourceSessionId, terminalId, newTerminal, own }`; the words never repeat a title or a command.
 
+import { sessionOfStableId, STABLE_ID } from '../../stableIds.js';
 import { z } from 'zod';
 import type { Session } from '../../../src/types/session.js';
 import type { ActivityNote } from '../activity.js';
 import type { InternalResponse } from '../client.js';
+import type { CodexMode } from '../codexMode.js';
 import { openThroughRoute } from '../openWorker.js';
 import { effectiveModeOf } from '../permissionCap.js';
 import type { ToolContext, ToolDef, ToolResult } from '../registry.js';
@@ -39,6 +41,7 @@ import { shortIdOf, toSessionCard } from '../scope.js';
 import { titleRefusal } from '../titleRule.js';
 import { ToolError, type CliKind } from '../types.js';
 import { openWorkerDepsFor } from '../workerDeps.js';
+import { askHistoryResume, cardRunning, hasCard, HISTORY_ID, runHistoryResume, runningAnswer, type HistoryResumeArgs } from './historyResume.js';
 import { defineTool, isRecord, refOf, resolveTarget, seg, SESSION_REF } from './define.js';
 
 /** What every relaunch's description says of the rules it applies (Ruling 65). */
@@ -50,7 +53,7 @@ const COMMAND_RULE =
   '(the session’s mode and its stored command’s, set against your own card’s), and only when both the folder it ' +
   'works in and the folder it opens in are in your scope.';
 const OWN_RULE = 'The new session is one of your own sessions (at most your cap open, 8 unless set: scope_get shows it; 10 opens a minute).';
-const HISTORY_HINT = 'A history id is not a card: resume it from History in AASC, or call session_list for the card ids.';
+const HISTORY_HINT = 'Call session_list for the card ids; a session that is only in the history is named by its full id.';
 
 /** The card `id` names; for a resume, a miss says where a history row is resumed instead. */
 function cardFor(ctx: ToolContext, id: string, history: boolean): Session {
@@ -79,6 +82,23 @@ export function cliOf(s: Session, hint = 'Only Claude Code and Codex sessions ar
   return cli;
 }
 
+/**
+ * The stored command a Codex relaunch is judged by: the first, as the routes read them. The pin goes on every one, so a
+ * line that differs (as typed, and as ps printed it) runs no looser. INVALID when there is none, or one is no codex.
+ */
+export function codexCommandOf(s: Session, cli: CliKind): string | undefined {
+  const commands = [...new Set(storedCommandsOf(s))];
+  const codex = commands.filter((c) => c.trim().split(/\s+/, 1)[0] === 'codex');
+  if (cli !== 'codex' && codex.length === 0) return undefined;
+  if (cli !== 'codex' || codex.length === 0 || codex.length !== commands.length) {
+    throw new ToolError('INVALID', 'AASC does not know the Codex command that session was started with.', 'Ask the person to relaunch it in AASC.');
+  }
+  return codex[0];
+}
+
+/** The conversation a relaunch goes back to (sessionStore `resumableIdOf`, kept apart from its imports). */
+export const resumeIdOf = (s: Session): string => (/^(?:term|pty)-/.test(s.sessionId) && s.launchResumeId ? s.launchResumeId : s.sessionId);
+
 interface Relaunch {
   /** The route under /sessions/:id/. */
   route: 'resume' | 'reconnect-terminal' | 'fork' | 'clone';
@@ -103,8 +123,8 @@ function terminalStillOpen(res: InternalResponse<unknown>): boolean {
 
 /** The checks every open passes, then the route; answers what was opened. */
 async function relaunch(ctx: ToolContext, s: Session, r: Relaunch): Promise<{ terminalId: string; newTerminal: boolean }> {
-  const call = async (): Promise<InternalResponse<unknown>> => {
-    const res = await ctx.client.post(`/sessions/${seg(s.sessionId)}/${r.route}`);
+  const call = async (pin: CodexMode | null): Promise<InternalResponse<unknown>> => {
+    const res = await ctx.client.post(`/sessions/${seg(s.sessionId)}/${r.route}`, ...(pin === null ? [] : [{ codex: pin }]));
     if (terminalStillOpen(res)) {
       throw new ToolError(
         'UNAVAILABLE',
@@ -114,7 +134,9 @@ async function relaunch(ctx: ToolContext, s: Session, r: Relaunch): Promise<{ te
     }
     return res;
   };
-  return openThroughRoute(ctx, { cli: cliOf(s), ...foldersOf(s), own: r.own, mode: effectiveModeOf(s), call }, openWorkerDepsFor(ctx));
+  const cli = cliOf(s);
+  const thread = r.route === 'clone' ? {} : { codexThread: resumeIdOf(s) };
+  return openThroughRoute(ctx, { cli, codexCommand: codexCommandOf(s, cli), ...thread, ...foldersOf(s), own: r.own, mode: effectiveModeOf(s), call }, openWorkerDepsFor(ctx));
 }
 
 /** The answer of a relaunch: the ids in `data`, AASC's words in the summary and the row. */
@@ -140,6 +162,15 @@ function answer(
 // session_resume, session_reconnect
 // ---------------------------------------------------------------------------
 
+/** What a resume is of: a session only the history knows, the card that runs it, or a card that is resumed as one. */
+const conversationOf = (args: HistoryResumeArgs): HistoryResumeArgs =>
+  STABLE_ID.test(args.id) ? { ...args, id: sessionOfStableId(args.id) ?? args.id } : args;
+
+function fromHistory(args: HistoryResumeArgs, ctx: ToolContext): 'history' | 'card' | Session {
+  if (!HISTORY_ID.test(args.id)) return 'card';
+  return cardRunning(ctx, args.id) ?? (hasCard(ctx, args.id) ? 'card' : 'history');
+}
+
 const sessionResume = defineTool({
   name: 'session_resume',
   toolset: 'sessions',
@@ -149,12 +180,32 @@ const sessionResume = defineTool({
     'card carries on with its conversation; never into a terminal that is still open (UNAVAILABLE: ask the person, or ' +
     'close it first). Ended sessions only; not within a minute of the person driving it, nor ' +
     `while a central’s task holds it. ${KIND_RULE} ${COMMAND_RULE} It counts against your 10 opens a minute and stays ` +
-    'the person’s session, not one of yours. Takes a card id from session_list: a history id is not a card (resume it ' +
-    'from History in AASC).',
-  risk: 'write',
+    'the person’s session, not one of yours. Takes a card id from session_list, or the full id (or a worker’s stableId) of a session that is ' +
+    'only in the history: that one the person is asked about every time (NEEDS_CONFIRMATION, then confirm_wait), it ' +
+    'opens as a new card with its own conversation, tightened to your permission mode when it ran looser, and room, ' +
+    'pinned and remark are on the card from the start. Never one that was hands-off, a central, SSH or an AI popup, ' +
+    'nor one whose mode AASC does not know; NO_CONVERSATION when its conversation file is gone (nothing is started ' +
+    'instead). One that is running already is answered with its card (alreadyRunning).',
+  risk: 'ask',
   phase: 3,
-  input: { id: SESSION_REF },
-  async run(args, ctx) {
+  input: {
+    id: SESSION_REF,
+    room: z.string().min(1).max(200).optional().describe('From the history only: the room to file it into, by id or exact name.'),
+    pinned: z.boolean().optional().describe('From the history only: pin the new card.'),
+    remark: z.string().max(200).optional().describe('From the history only: the new card’s remark.'),
+  },
+  async confirm(given, ctx) {
+    const args = conversationOf(given);
+    return fromHistory(args, ctx) === 'history' ? askHistoryResume(args, ctx) : null;
+  },
+  async run(given, ctx) {
+    const args = conversationOf(given);
+    const from = fromHistory(args, ctx);
+    if (from === 'history') return runHistoryResume(args, ctx);
+    if (from !== 'card') return runningAnswer(ctx, args.id, from.sessionId);
+    if (args.room !== undefined || args.pinned !== undefined || args.remark !== undefined) {
+      throw new ToolError('INVALID', 'Room, pinned and remark are for a session that has no card.', 'Use room_ops, session_set_pinned and session_set_remark.');
+    }
     const s = cardFor(ctx, args.id, true);
     ctx.mayRelaunch(s);
     assertBareCommand(s);

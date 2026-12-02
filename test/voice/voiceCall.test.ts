@@ -231,6 +231,33 @@ describe('startVoiceCall', () => {
     expect(sb.ofType('session.thinking.append').length).toBe(2);
   });
 
+  describe('a call to one session (Dec 2 2026)', () => {
+    it('types its own line, passes the words to the brain, and does not announce the turn its answer ended', async () => {
+      const compose = vi.fn(() => 'SESSION LINE');
+      startVoiceCall({ ...deps, compose, finishedQuietMs: 15_000 });
+      sb.emit({ type: 'session.input_transcript.delta', delta: 'run the tests', start_ms: 0, end_ms: 900 });
+      sb.emit({ type: 'session.delegation.created', offset_ms: 1000, delegation: { id: 'd1', target: 'client' } });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(asked(0)).toBe('SESSION LINE');
+      expect(ask.mock.calls[0][1]).toMatchObject({ request: 'run the tests' });
+      sessions = [sess('a', 'waiting', 'Codex review')];
+      changed?.();
+      await vi.advanceTimersByTimeAsync(5_000 + QUIET_MS);
+      const said = sb.ofType('session.commentary.append').map((e) => String(e.content));
+      expect(said.some((t) => /finished/.test(t))).toBe(false);
+      expect(said).toContain('There are two sessions.');
+    });
+
+    it('still says when the session needs the person', async () => {
+      startVoiceCall({ ...deps, finishedQuietMs: 15_000 });
+      await vi.advanceTimersByTimeAsync(0);
+      sessions = [sess('a', 'approval', 'Codex review')];
+      changed?.();
+      await vi.advanceTimersByTimeAsync(5_000 + QUIET_MS);
+      expect(sb.ofType('session.commentary.append').map((e) => String(e.content)).join(' ')).toMatch(/Codex review/);
+    });
+  });
+
   describe('results, not just "finished" (Nov 23 2026)', () => {
     it('asks the Voice central what a session this call gave work to found, and says it after the status line', async () => {
       ask.mockImplementation(async () => 'Codex review fixed the **login redirect** and all 42 tests pass.');

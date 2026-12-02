@@ -41,13 +41,13 @@ const ROOM_ID = z.string().min(1).max(128).describe('A room’s id, as room_list
 export type RoomRight = 'any' | 'own' | 'denied';
 
 const RIGHTS: Readonly<Record<RoomOp['type'], Readonly<Record<CentralKind, RoomRight>>>> = {
-  create: { global: 'any', room: 'denied', project: 'any' },
-  rename: { global: 'any', room: 'own', project: 'denied' },
-  color: { global: 'any', room: 'own', project: 'denied' },
-  'alert-level': { global: 'any', room: 'own', project: 'denied' },
-  delete: { global: 'any', room: 'denied', project: 'denied' },
-  move: { global: 'any', room: 'own', project: 'any' },
-  reorder: { global: 'any', room: 'denied', project: 'denied' },
+  create: { global: 'any', room: 'denied', project: 'any', agenda: 'denied' },
+  rename: { global: 'any', room: 'own', project: 'denied', agenda: 'denied' },
+  color: { global: 'any', room: 'own', project: 'denied', agenda: 'denied' },
+  'alert-level': { global: 'any', room: 'own', project: 'denied', agenda: 'denied' },
+  delete: { global: 'any', room: 'denied', project: 'denied', agenda: 'denied' },
+  move: { global: 'any', room: 'own', project: 'any', agenda: 'denied' },
+  reorder: { global: 'any', room: 'denied', project: 'denied', agenda: 'denied' },
 };
 
 /**
@@ -312,6 +312,7 @@ const roomSetAlertLevel = defineTool({
     const room = visibleRoom(ctx, args.roomId);
     assertOwnRoom(ctx, right, room.id, 'set the alert level of a room other than its own');
     assertNoHandsOffCard(ctx, room.id);
+    for (const s of ctx.sessions()) if (room.sessionIds.includes(s.sessionId)) ctx.mayTouch(s);
     await sendOp(ctx, { type: 'alert-level', roomId: room.id, level: args.level });
     const id = plain(room.id, 128);
     const said = args.level === null ? 'the default alert level' : `the ${args.level} alert level`;
@@ -377,7 +378,7 @@ const roomMoveSession = defineTool({
     const ref = refOf(ctx)(session.sessionId);
     const where = roomId === null ? 'out of every room' : `into the room ${plain(roomId, 128)}`;
     return written(
-      { id: session.sessionId, shortId: shortIdOf(session.sessionId), roomId },
+      { id: session.sessionId, shortId: refOf(ctx)(session.sessionId), roomId },
       `Moved ${ref} ${where}.`,
       `Moved a session ${where}.`,
       { roomId },

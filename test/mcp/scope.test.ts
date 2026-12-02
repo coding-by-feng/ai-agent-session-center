@@ -398,6 +398,7 @@ describe('toSessionCard', () => {
       roomId: 'r1',
       model: 'gpt-5.5-codex',
       effort: 'high',
+      stableId: null,
       contextPct: 42,
       needsYou: true,
       queueCount: 3,
@@ -458,7 +459,7 @@ describe('toSessionCard', () => {
       expect(Object.keys(card).sort()).toEqual(
         [
           'id', 'shortId', 'title', 'status', 'started', 'cli', 'project', 'roomId', 'model', 'effort',
-          'contextPct', 'needsYou', 'queueCount', 'isCentral', 'lastActivityAt', 'handsOff',
+          'contextPct', 'needsYou', 'queueCount', 'isCentral', 'lastActivityAt', 'stableId', 'handsOff',
         ].sort(),
       );
       expect(JSON.stringify(card)).not.toContain('secret prompt');
@@ -671,7 +672,7 @@ describe('toSessionCard', () => {
     expect(Object.keys(card).sort()).toEqual(
       [
         'id', 'shortId', 'title', 'status', 'started', 'cli', 'project', 'roomId', 'model', 'effort',
-        'contextPct', 'needsYou', 'queueCount', 'isCentral', 'lastActivityAt',
+        'contextPct', 'needsYou', 'queueCount', 'isCentral', 'lastActivityAt', 'stableId',
       ].sort(),
     );
     expect(JSON.stringify(card)).not.toContain('secret prompt');

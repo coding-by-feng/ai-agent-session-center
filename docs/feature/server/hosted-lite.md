@@ -65,7 +65,7 @@ The browser phone stores its pairing key only in that tab's sessionStorage, comp
 - `server/hostedConfig.ts`: strict opt-in config.
 - `server/hostedAccess.ts`: tickets, durable owner/nonce ledger, cookie and hosted session/WS gates.
 - `server/hostedAuthority.ts`: signed live website authorization and bounded positive cache.
-- `server/hostedPairing.ts`: owner-only pairing adapter over existing `mobile/deviceAuth.ts`.
+- `server/hostedPairing.ts`: owner-only pairing adapter over existing `server/mobile/deviceAuth.ts`.
 - `server/index.ts`, `authManager.ts`, `requestLocality.ts`: production wiring, existing sessions, remote/local boundary.
 - `src/lib/hosted.ts`, `src/components/hosted/*`, `src/App.tsx`: hosted metadata gate, readiness, phone dialog and browser pairing.
 - `test/hostedAccess.test.ts`, `test/hostedAuthority.test.ts`, `src/components/hosted/HostedWorkspace.test.tsx`: real HTTP/WS exchange, proof/approval and frontend readiness.

@@ -30,6 +30,7 @@ interface Task {
   dueDate: string | null;
   completed: boolean;
   completedAt: string | null;
+  focused: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -47,6 +48,7 @@ function taskOf(raw: Record<string, unknown>): Task | null {
     dueDate: isoOrNull(raw.dueDate),
     completed: raw.completed === true,
     completedAt: nonEmptyString(raw.completedAt),
+    focused: nonEmptyString(raw.focusedAt) !== null,
     createdAt: str(raw.createdAt) ?? '',
     updatedAt: str(raw.updatedAt) ?? '',
   };
@@ -66,7 +68,7 @@ const agendaList = defineTool({
   title: 'List agenda tasks',
   description:
     'Lists the person’s agenda tasks: id, title, description (both fenced as untrusted data), priority, tags, due ' +
-    'date, whether it is done and when. Filter by done or not, priority, a tag, or a text in the title, ' +
+    'date, whether it is done and when, and whether it is in Focus. Filter by done or not, priority, a tag, or a text in the title, ' +
     'description or tags. 100 to a page, up to 500; pass nextCursor back as cursor.',
   risk: 'read',
   phase: 1,
@@ -105,6 +107,7 @@ const agendaList = defineTool({
           dueDate: t.dueDate,
           completed: t.completed,
           completedAt: t.completedAt,
+          focused: t.focused,
           createdAt: t.createdAt,
           updatedAt: t.updatedAt,
         };
@@ -117,6 +120,7 @@ const agendaList = defineTool({
       [
         `${t.completed ? '[x]' : '[ ]'} ${t.id}`,
         t.priority,
+        t.focused ? 'in Focus' : null,
         t.dueDate === null ? null : `due ${t.dueDate}`,
         JSON.stringify(oneLine(t.title, ROW_TEXT)),
         t.tags.length > 0 ? t.tags.map((tag) => `#${tag}`).join(' ') : null,

@@ -8,11 +8,13 @@
 // small file beside server-config.json (`central-sessions.json`, written atomically) and applies the
 // next time AASC starts, because /mcp and its runtime are built once at startup (index.ts).
 
-import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'fs';
-import { join, dirname } from 'path';
+import { realpathSync, readFileSync, writeFileSync, renameSync, mkdirSync } from 'fs';
+import { join, dirname, sep } from 'path';
 import { fileURLToPath } from 'url';
 import log from '../logger.js';
 import { config } from '../serverConfig.js';
+import type { BuiltinSeatId } from '../../src/types/central.js';
+import { normalizeFolder } from './paths.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -66,6 +68,28 @@ export function recordMcpPort(port: unknown): boolean {
 /** The port set by `setMcpPort`, or null while the server has not said what it listens on. */
 export function getMcpPort(): number | null {
   return mcpPort;
+}
+
+/** The folder a built-in session starts in: its own, so no project's instructions reach it. */
+export function builtinSeatFolder(seat: BuiltinSeatId): string {
+  return join(process.env.APP_USER_DATA ?? join(__dirname, '..', '..', 'data'), 'builtin', seat);
+}
+
+const realOr = (path: string): string => {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+};
+
+/** Is this the Agenda session's folder, or in it? Every launch there is limited (launch.ts), a fork or a resume too. */
+export function isAgendaFolder(folder: string | null | undefined): boolean {
+  if (!folder) return false;
+  const root = normalizeFolder(builtinSeatFolder('agenda'));
+  const at = normalizeFolder(folder);
+  const within = (a: string, b: string): boolean => a === b || a.startsWith(b + sep);
+  return within(at, root) || within(realOr(at), realOr(root));
 }
 
 function settingFile(): string {

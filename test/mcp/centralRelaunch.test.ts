@@ -474,13 +474,13 @@ describe('reconnect-terminal', () => {
   });
 
   it('when another central has taken its scope meanwhile: reconnects plain and clears the marker', async () => {
-    const { terminal, marker } = await liveCentral();
-    // Its terminal died (the lifecycle revoked its central), and another global central started.
+    const { terminal, marker } = await liveCentral({ central: { kind: 'room', scopeRef: ROOM_ID } });
+    // Its terminal died (the lifecycle revoked its central), and another central of that room started.
     live.delete(terminal);
     centrals.revoke(marker.centralId);
     const holder = centrals.mint({
-      kind: 'global',
-      scopeRef: null,
+      kind: 'room',
+      scopeRef: ROOM_ID,
       cli: 'claude',
       permissionMode: null,
     });
@@ -494,7 +494,7 @@ describe('reconnect-terminal', () => {
     expect(store.getSession(UUID)?.central).toBeUndefined();
     expect(centrals.list().map((r) => r.centralId)).toEqual([holder.centralId]);
     expect(centrals.byId(holder.centralId)?.token).toBe(holder.token);
-    expect(warnedAboutCard()).toContain('A global central is already running');
+    expect(warnedAboutCard()).toContain('A room central is already running');
     expect(warnedAboutCard()).not.toContain(holder.token);
   });
 

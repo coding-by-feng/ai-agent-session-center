@@ -1,3 +1,4 @@
+import { keptItemIds } from '@/lib/queueItemIds';
 import { create } from 'zustand';
 import { db } from '@/lib/db';
 import type { DbQueueAutomation } from '@/lib/db';
@@ -721,9 +722,10 @@ export const useQueueStore = create<QueueState>((set, get) => ({
       }
 
       let maxPos = toItems.length > 0 ? Math.max(...toItems.map((i) => i.position)) : -1;
-      for (const item of moving) {
+      const ids = keptItemIds([...toItems, ...moving], Date.now()).slice(toItems.length);
+      for (const [i, item] of moving.entries()) {
         maxPos++;
-        toItems.push({ ...item, sessionId: toSessionId, position: maxPos });
+        toItems.push({ ...item, id: ids[i], sessionId: toSessionId, position: maxPos });
       }
 
       next.set(fromSessionId, remaining);

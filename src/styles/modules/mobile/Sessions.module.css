@@ -98,6 +98,49 @@
   font-size: max(16px, var(--ph-size-body));
 }
 
+.searchField {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
+/* Ours is the only ✕, and it closes the search. */
+.search::-webkit-search-cancel-button { display: none; }
+
+.searchField .search { padding-right: var(--ph-target); }
+
+.searchClose {
+  appearance: none;
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--ph-target);
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ph-radius);
+  background: transparent;
+  color: var(--ph-text-secondary);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (hover: hover) {
+  .searchClose:hover { background: var(--ph-fill); }
+}
+
+.searchClose:active { background: var(--ph-fill-strong); }
+
+.searchClose:focus-visible {
+  outline: 2px solid var(--ph-focus);
+  outline-offset: -2px;
+}
+
 .search::placeholder { color: var(--ph-text-tertiary); }
 
 .search:focus-visible,

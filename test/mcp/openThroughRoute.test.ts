@@ -39,6 +39,7 @@ function setup(o: { central?: CentralRecord; centralMode?: string; workers?: Wor
     home: HOME,
     realpath: async (p) => p,
     planWindowPct: () => null,
+    codexConfig: async () => ({ sandbox: null, approval: null, network: false, extraRoots: false, reviewer: 'user', projectCode: false }), codexTurn: async () => null, codexCwd: async () => null,
     now: () => NOW,
     workers,
     ...o.deps,
@@ -169,10 +170,57 @@ describe('openThroughRoute', () => {
 
   it('records an own open as the central’s worker in the real folder, with its CLI', async () => {
     const s = setup({ deps: { realpath: async (p) => (p === `${KNOWN}/via-link` ? KNOWN : p) } });
-    const done = await openThroughRoute(s.ctx, route({ own: true, cli: 'codex', folder: `${KNOWN}/via-link` }), s.deps);
+    const done = await openThroughRoute(s.ctx, route({ own: true, cli: 'codex', codexCommand: 'codex -s read-only', folder: `${KNOWN}/via-link` }), s.deps);
 
     expect(s.workers.of(s.central.centralId)).toEqual([
       { centralId: s.central.centralId, terminalId: done.terminalId, openedAt: NOW, folder: KNOWN, cli: 'codex' },
     ]);
+  });
+});
+
+describe('a Codex relaunch (Dec 2026)', () => {
+  const LOOSE = { sandbox: 'danger-full-access', approval: 'never', network: false, extraRoots: false, reviewer: 'user', projectCode: false } as const;
+  const codex = (codexCommand: string | undefined, call = answering()) => ({ call, open: route({ cli: 'codex', codexCommand, call }) });
+
+  it('a bare codex runs as the config says: DENIED above the cap, whatever the card’s own mode reads', async () => {
+    for (const centralMode of ['plan', 'default', 'acceptEdits', 'auto', 'dontAsk']) {
+      const s = setup({ centralMode, deps: { codexConfig: async () => LOOSE } });
+      const { open, call } = codex('codex --model gpt-5');
+      expect((await refused(openThroughRoute(s.ctx, open, s.deps))).code, centralMode).toBe('DENIED');
+      expect(call).not.toHaveBeenCalled();
+    }
+  });
+
+  it('what the line names wins over the config, and the whole mode is handed to the route', async () => {
+    const s = setup({ centralMode: 'acceptEdits', deps: { codexConfig: async () => LOOSE } });
+    const { open, call } = codex('codex --sandbox workspace-write --ask-for-approval on-request');
+    await openThroughRoute(s.ctx, open, s.deps);
+    expect(call).toHaveBeenCalledWith({ sandbox: 'workspace-write', approval: 'on-request', network: false, extraRoots: false, reviewer: 'user' });
+  });
+
+  it('a conversation last used in another folder is refused: Codex would offer to open it there', async () => {
+    const moved = setup({ centralMode: 'bypassPermissions', deps: { codexConfig: async () => LOOSE, codexCwd: async () => '/home/u/other' } });
+    const { open, call } = codex('codex');
+    expect((await refused(openThroughRoute(moved.ctx, { ...open, codexThread: 'x' }, moved.deps))).code).toBe('UNAVAILABLE');
+    expect(call).not.toHaveBeenCalled();
+    // A clone starts afresh: it names no conversation.
+    await openThroughRoute(moved.ctx, open, moved.deps);
+    const same = setup({ centralMode: 'bypassPermissions', deps: { codexConfig: async () => LOOSE, codexCwd: async () => KNOWN } });
+    await openThroughRoute(same.ctx, { ...open, codexThread: 'x' }, same.deps);
+  });
+
+  it('a project that runs its own code is bypass', async () => {
+    const s = setup({ centralMode: 'auto', deps: { codexConfig: async () => ({ ...LOOSE, projectCode: true }) } });
+    expect((await refused(openThroughRoute(s.ctx, codex('codex -s read-only -a never').open, s.deps))).code).toBe('DENIED');
+  });
+
+  it('an unknown config, command or profile is refused and opens nothing', async () => {
+    const cases: Array<[string | undefined, typeof LOOSE | null]> = [['codex', null], [undefined, LOOSE], ['codex -p work', LOOSE], ['codex --full-auto', LOOSE]];
+    for (const [command, config] of cases) {
+      const s = setup({ centralMode: 'bypassPermissions', deps: { codexConfig: async () => config } });
+      const { open, call } = codex(command);
+      expect((await refused(openThroughRoute(s.ctx, open, s.deps))).code).toBe('UNAVAILABLE');
+      expect(call).not.toHaveBeenCalled();
+    }
   });
 });

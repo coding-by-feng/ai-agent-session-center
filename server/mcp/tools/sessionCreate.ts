@@ -14,6 +14,7 @@
 // Refusals come from openWorker in AASC's words (they never repeat the folder, the title or the room); runTool logs
 // each with its code. The activity rows are openWorker's note and the task's: ids and AASC's words only.
 
+import { stableIdOf } from '../../stableIds.js';
 import { basename } from 'node:path';
 import { z } from 'zod';
 import type { Session } from '../../../src/types/session.js';
@@ -22,6 +23,7 @@ import { newWorkerCard } from '../autoRoute.js';
 import { expandHomePath } from '../launchRule.js';
 import { TASK_TEXT_MAX } from '../ledger.js';
 import { isEffortFor, openWorker, openedWorkerNote } from '../openWorker.js';
+import { CODEX_APPROVALS, CODEX_SANDBOXES, codexModeName } from '../codexMode.js';
 import { assertNotShellLine } from '../policy.js';
 import { profileOf } from '../projectIndex.js';
 import type { ToolContext, ToolDef } from '../registry.js';
@@ -35,7 +37,7 @@ import { defineTool, plain, visibleRooms } from './define.js';
 const MODEL = /^[a-zA-Z0-9._-]{1,100}$/;
 
 /** The room the central named, by id or exact name among the rooms it sees; NOT_FOUND (never repeating it) otherwise. */
-function namedRoom(ctx: ToolContext, room: string): string {
+export function namedRoom(ctx: ToolContext, room: string): string {
   const rooms = visibleRooms(ctx);
   const found = rooms.find((r) => r.id === room) ?? rooms.find((r) => r.name === room);
   if (found === undefined) throw new ToolError('NOT_FOUND', 'You see no room with that id or name.', 'room_list shows the rooms.');
@@ -84,7 +86,7 @@ const sessionCreate: ToolDef = defineTool({
   description:
     'Opens a new Claude or Codex session of your own in a project folder, and files it into a room. What you leave ' +
     'out (model, effort, room) is copied from the folder’s newest session; a room central’s session always goes into ' +
-    'its own room. Never looser than your own permission mode; at most your cap of your own open (8 unless set; scope_get shows it), 10 opens a minute. A title ' +
+    'its own room. Never looser than your own permission mode: a Codex session is always started with its sandbox and approval named, whatever the person’s Codex config says, and refused (UNAVAILABLE) when AASC cannot tell them; at most your cap of your own open (8 unless set; scope_get shows it), 10 opens a minute. A title ' +
     'is plain words: no shell syntax, quotes, wildcards or line breaks, and no word starting with a dash (INVALID ' +
     'otherwise); the default one is cleaned of those. With firstTask, AASC hands it that task once it has started and ' +
     'gives the task id: task_wait for the answer.',
@@ -96,8 +98,13 @@ const sessionCreate: ToolDef = defineTool({
     model: z.string().min(1).max(100).optional().describe('The model it starts with, as the CLI takes it.'),
     effort: z.string().min(1).max(20).optional().describe('Its effort (Claude: low … max, ultracode; Codex: minimal … xhigh).'),
     permissionMode: z.string().min(1).max(40).optional().describe('plan, default, acceptEdits, auto, dontAsk or bypassPermissions; never looser than yours. Claude only.'),
+    sandbox: z.enum(CODEX_SANDBOXES).optional().describe('Codex only: what its commands may write. Never looser than your own mode; left out, the safe default (workspace-write for an acceptEdits or looser caller, else read-only).'),
+    approval: z.enum(CODEX_APPROVALS).optional().describe('Codex only: on-request (default; never for a plan caller) asks to leave the sandbox, never does not ask.'),
+    network: z.boolean().optional().describe('Codex workspace-write only: network inside the sandbox (off by default; counts as auto).'),
     title: z.string().min(1).max(500).optional().describe('Its title, plain words (by default the first task’s words, else the folder’s name).'),
     room: z.string().min(1).max(200).optional().describe('The room to file it into, by id or exact name.'),
+    pinned: z.boolean().optional().describe('Pin its card as it opens: the idle clean-up never closes a pinned one, and AASC brings it back after a restart.'),
+    remark: z.string().min(1).max(200).optional().describe('The remark on its card from the start (1 to 200 characters).'),
     firstTask: z.string().min(1).max(TASK_TEXT_MAX).optional().describe('A task to hand it once it has started (at most 60 000 characters).'),
   },
   async run(args, ctx) {
@@ -120,7 +127,12 @@ const sessionCreate: ToolDef = defineTool({
         folder: args.folder,
         title,
         ...settings,
+        ...(args.pinned === true ? { pinned: true } : {}),
+        ...(args.remark === undefined ? {} : { remark: args.remark }),
         ...(args.permissionMode === undefined ? {} : { permissionMode: args.permissionMode }),
+        ...(args.sandbox === undefined && args.approval === undefined && args.network === undefined
+          ? {}
+          : { codex: { sandbox: args.sandbox, approval: args.approval, network: args.network } }),
       },
       deps,
     );
@@ -135,14 +147,19 @@ const sessionCreate: ToolDef = defineTool({
       // The whole terminal id: every terminal opened in the same ~17 minutes starts `term-179`, and the card is
       // re-keyed to the CLI's own id once it starts, after which only the whole terminal id still names it (alias).
       shortId: w.terminalId,
+      // The one reference that still names it after a restart of AASC.
+      stableId: stableIdOf({ sessionId: w.terminalId }),
       folder: w.folder,
       cli: w.cli,
       model: w.model,
       effort: w.effort,
       permissionMode: w.permissionMode,
+      codex: w.codex === null ? null : { ...w.codex, rank: codexModeName(w.codex) },
       roomId: w.roomId,
       filed: w.filed,
       note: w.note,
+      pinned: args.pinned === true,
+      remark: args.remark ?? null,
       taskId: task?.taskId ?? null,
       taskState: task?.taskState ?? null,
       taskError: task?.refusal ? { code: task.refusal.code, message: task.refusal.message, hint: task.refusal.hint ?? null } : null,

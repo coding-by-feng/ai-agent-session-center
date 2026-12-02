@@ -122,3 +122,23 @@ describe('renderCall: ＋ Add (Nov 24 2026)', () => {
     expect(text(el.querySelector('.call-added-notice'))).toBe('big.mov is over 100 MB.');
   });
 });
+
+describe('renderCall: a call to one session (Dec 2 2026)', () => {
+  const session = { id: 's1', title: 'KTS review' };
+
+  it('is named after the session, and so are its replies and panel', () => {
+    const el = renderCall(call({
+      session,
+      central: { title: 'KTS review', state: 'working', step: null, since: 0 },
+      lines: [{ role: 'central', text: 'All tests pass.' }],
+    }), mac, ctx);
+    expect(text(el.querySelector('h1'))).toBe('Call with KTS review');
+    expect(el.querySelector('.call-progress')?.getAttribute('aria-label')).toBe('Session');
+    expect(text(el.querySelector('.call-central .call-who'))).toBe('KTS review');
+  });
+
+  it('says whom it is calling while it starts, also in the compact bar', () => {
+    expect(text(renderCall(call({ session, phase: 'starting' }), mac, ctx))).toContain('Calling KTS review on Mac mini…');
+    expect(text(renderCall(call({ session, phase: 'starting', minimized: true }), mac, ctx))).toContain('Calling KTS review on Mac mini…');
+  });
+});

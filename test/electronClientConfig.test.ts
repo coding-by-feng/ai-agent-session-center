@@ -113,7 +113,16 @@ describe('what a Client may ask of the system', () => {
     expect(config.mac.entitlements).toBe('electron/entitlements.client.mac.plist');
     expect(config.mac.entitlementsInherit).toBe('electron/entitlements.client.mac.plist');
     const keys = [...readFileSync(config.mac.entitlements, 'utf8').matchAll(/<key>([^<]+)<\/key>/g)].map((m) => m[1]);
-    expect(keys.sort()).toEqual(['com.apple.security.cs.allow-jit', 'com.apple.security.cs.allow-unsigned-executable-memory']);
+    // audio-input: a session call (Dec 2 2026) records silence without it under the hardened runtime.
+    expect(keys.sort()).toEqual([
+      'com.apple.security.cs.allow-jit', 'com.apple.security.cs.allow-unsigned-executable-memory', 'com.apple.security.device.audio-input',
+    ]);
+  });
+
+  it.each(both)('%s says the microphone is for calls, not terminals it has none of', (_name, config) => {
+    const why = config.mac.extendInfo.NSMicrophoneUsageDescription;
+    expect(why).toMatch(/call/i);
+    expect(why).not.toMatch(/terminal/i);
   });
 
   it('leaves Full\'s and Lite\'s entitlements alone', () => {

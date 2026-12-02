@@ -1,0 +1,277 @@
+// Saves that fail say so; a delete waits for its Undo; a re-read never undoes a save still on its way.
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import type { AgendaTask } from '@/types';
+import { showToast } from '@/components/ui/ToastContainer';
+import { UNDO_MS, useAgendaStore } from './agendaStore';
+
+vi.mock('@/components/ui/ToastContainer', () => ({ showToast: vi.fn() }));
+const toast = vi.mocked(showToast);
+
+const t = (id: string, over: Partial<AgendaTask> = {}): AgendaTask => ({
+  id, title: `Task ${id}`, priority: 'medium', tags: [], completed: false, createdAt: 'c', updatedAt: 'u', ...over,
+});
+const S = () => useAgendaStore.getState();
+const reply = (body: unknown) => ({ json: async () => body });
+const ok = (data?: unknown) => reply({ ok: true, data });
+const bad = () => reply({ success: false });
+const fetchMock = vi.fn();
+const lastAction = () => toast.mock.calls.at(-1)?.[3];
+
+function deferred() {
+  let resolve!: (v: unknown) => void;
+  const promise = new Promise((r) => { resolve = r; });
+  return { promise, resolve };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  fetchMock.mockReset();
+  toast.mockReset();
+  vi.stubGlobal('fetch', fetchMock);
+  useAgendaStore.setState({ tasks: new Map([['a', t('a')], ['b', t('b')]]), loading: false, loaded: true });
+});
+afterEach(async () => {
+  fetchMock.mockResolvedValue(ok());
+  await vi.runAllTimersAsync();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe('failed saves', () => {
+  it('put the task back, say so, and Retry sends it again', async () => {
+    fetchMock.mockResolvedValueOnce(bad());
+    await S().updateTask('a', { title: 'New' });
+    expect(S().tasks.get('a')?.title).toBe('Task a');
+    expect(toast).toHaveBeenCalledWith(expect.stringContaining('Not saved'), 'error', expect.any(Number), expect.objectContaining({ label: 'Retry' }));
+    fetchMock.mockResolvedValueOnce(ok(t('a', { title: 'New' })));
+    lastAction()?.onClick();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(S().tasks.get('a')?.title).toBe('New');
+  });
+  it('an add that fails reports it and leaves no ghost', async () => {
+    fetchMock.mockRejectedValueOnce(new Error('offline'));
+    expect(await S().createTask({ title: 'x', priority: 'low', tags: [] }, { quiet: true })).toBe(false);
+    expect(S().tasks.size).toBe(2);
+    expect(toast).not.toHaveBeenCalled();
+  });
+  it('saves of one task go one at a time; an older failure neither undoes a newer save nor offers to', async () => {
+    const first = deferred();
+    fetchMock.mockReturnValueOnce(first.promise).mockResolvedValueOnce(ok(t('a', { title: 'Two' })));
+    const one = S().updateTask('a', { title: 'One' });
+    const two = S().updateTask('a', { title: 'Two' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    first.resolve(bad());
+    expect(await one).toBe(false);
+    expect(await two).toBe(true);
+    expect(S().tasks.get('a')?.title).toBe('Two');
+    expect(toast.mock.calls.some((c) => c[3])).toBe(false);
+  });
+  it('two failures go back to the last saved copy, not to the first edit', async () => {
+    fetchMock.mockRejectedValue(new Error('offline'));
+    await Promise.all([S().updateTask('a', { title: 'One' }), S().updateTask('a', { title: 'Two' })]);
+    expect(S().tasks.get('a')?.title).toBe('Task a');
+  });
+  it('a failed load says so instead of looking empty', async () => {
+    useAgendaStore.setState({ tasks: new Map(), loaded: false });
+    fetchMock.mockResolvedValueOnce(bad());
+    await S().fetchTasks();
+    expect(S()).toMatchObject({ loadError: true, loaded: false, loading: false });
+  });
+});
+
+describe('delete', () => {
+  it('waits for the undo window, then is sent', async () => {
+    fetchMock.mockResolvedValue(ok());
+    await S().deleteTask('a');
+    expect(S().tasks.has('a')).toBe(false);
+    await vi.advanceTimersByTimeAsync(UNDO_MS - 1);
+    expect(fetchMock).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetchMock).toHaveBeenCalledWith('/api/agenda/a', expect.objectContaining({ method: 'DELETE' }));
+  });
+  it('Undo brings back the same task and sends nothing', async () => {
+    await S().deleteTask('a');
+    lastAction()?.onClick();
+    await vi.advanceTimersByTimeAsync(UNDO_MS);
+    expect(S().tasks.get('a')).toEqual(t('a'));
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false);
+  });
+  it('immediate sends it now, with no Undo (the phone asks first)', async () => {
+    fetchMock.mockResolvedValue(ok());
+    await S().deleteTask('a', { immediate: true });
+    expect(fetchMock).toHaveBeenCalledWith('/api/agenda/a', expect.objectContaining({ method: 'DELETE' }));
+    expect(toast).not.toHaveBeenCalled();
+  });
+  it('a re-read meanwhile does not bring it back', async () => {
+    await S().deleteTask('a');
+    fetchMock.mockResolvedValueOnce(ok([t('a'), t('b')]));
+    await S().fetchTasks();
+    expect([...S().tasks.keys()]).toEqual(['b']);
+  });
+});
+
+describe('delete races', () => {
+  it('a save answered after the delete does not bring the card back, and Undo has the saved copy', async () => {
+    const save = deferred();
+    fetchMock.mockReturnValueOnce(save.promise);
+    const p = S().updateTask('a', { title: 'New' });
+    await S().deleteTask('a');
+    const undo = lastAction();
+    save.resolve(ok(t('a', { title: 'New' })));
+    await p;
+    expect(S().tasks.has('a')).toBe(false);
+    undo?.onClick();
+    expect(S().tasks.get('a')?.title).toBe('New');
+  });
+  it('404 means it is already gone', async () => {
+    fetchMock.mockResolvedValueOnce({ ...bad(), status: 404 });
+    await S().deleteTask('a', { immediate: true });
+    expect(S().tasks.has('a')).toBe(false);
+    expect(toast).not.toHaveBeenCalled();
+  });
+  it('a delete that fails brings it back', async () => {
+    fetchMock.mockRejectedValueOnce(new Error('offline'));
+    await S().deleteTask('a', { immediate: true });
+    expect(S().tasks.has('a')).toBe(true);
+  });
+});
+
+describe('complete', () => {
+  it('sends the wanted state, so a Retry after a lost answer cannot reopen it', async () => {
+    fetchMock.mockRejectedValueOnce(new Error('answer lost'));
+    await S().toggleTask('a');
+    const retry = lastAction();
+    useAgendaStore.setState({ tasks: new Map([['a', t('a', { completed: true })]]) });
+    fetchMock.mockResolvedValue(ok(t('a', { completed: true })));
+    retry?.onClick();
+    await vi.advanceTimersByTimeAsync(0);
+    const bodies = fetchMock.mock.calls.filter(([, i]) => i?.body).map(([, i]) => JSON.parse(i.body));
+    expect(bodies).toEqual([{ completed: true }, { completed: true }]);
+  });
+  it('offers Undo, which restores Focus too', async () => {
+    useAgendaStore.setState({ tasks: new Map([['a', t('a', { focusedAt: 'f' })]]) });
+    fetchMock.mockResolvedValueOnce(ok(t('a', { completed: true })));
+    await S().toggleTask('a');
+    fetchMock.mockResolvedValueOnce(ok(t('a', { focusedAt: 'g' })));
+    lastAction()?.onClick();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ completed: false, focused: true });
+    expect(S().tasks.get('a')).toMatchObject({ completed: false, focusedAt: 'g' });
+  });
+  it('reopening a task needs no Undo', async () => {
+    useAgendaStore.setState({ tasks: new Map([['a', t('a', { completed: true })]]) });
+    fetchMock.mockResolvedValueOnce(ok(t('a')));
+    await S().toggleTask('a');
+    expect(toast).not.toHaveBeenCalled();
+  });
+});
+
+describe('Focus', () => {
+  it('moves at once and keeps the server stamp', async () => {
+    const r = deferred();
+    fetchMock.mockReturnValueOnce(r.promise);
+    const p = S().setFocused('a', true);
+    expect(S().tasks.get('a')?.focusedAt).toBeTruthy();
+    r.resolve(ok(t('a', { focusedAt: 'srv' })));
+    await p;
+    expect(S().tasks.get('a')?.focusedAt).toBe('srv');
+  });
+  it('an older server that ignores it gets an explanation', async () => {
+    fetchMock.mockResolvedValueOnce(ok(t('a')));
+    await S().setFocused('a', true);
+    expect(S().tasks.get('a')?.focusedAt).toBeUndefined();
+    expect(toast).toHaveBeenCalledWith(expect.stringContaining('does not support Focus'), 'error', expect.any(Number));
+  });
+  it('Exit clears every focused task', async () => {
+    useAgendaStore.setState({ tasks: new Map([['a', t('a', { focusedAt: '1' })], ['b', t('b', { focusedAt: '2' })], ['c', t('c')]]) });
+    fetchMock.mockImplementation(async (url: string) => ok(t(url.split('/').pop() ?? '')));
+    await S().exitFocus();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect([...S().tasks.values()].some((x) => x.focusedAt)).toBe(false);
+  });
+});
+
+describe('re-reading', () => {
+  it('keeps a save that is still on its way', async () => {
+    const save = deferred();
+    fetchMock.mockReturnValueOnce(save.promise).mockResolvedValueOnce(ok([t('a'), t('b')]));
+    const p = S().updateTask('a', { title: 'New' });
+    await S().fetchTasks();
+    expect(S().tasks.get('a')?.title).toBe('New');
+    save.resolve(ok(t('a', { title: 'New' })));
+    await p;
+  });
+  it('a list asked for before a save finished does not replace it', async () => {
+    const list = deferred();
+    fetchMock.mockReturnValueOnce(list.promise).mockResolvedValueOnce(ok(t('a', { title: 'New' })));
+    const p = S().fetchTasks();
+    await S().updateTask('a', { title: 'New' });
+    list.resolve(ok([t('a'), t('b')]));
+    await p;
+    expect(S().tasks.get('a')?.title).toBe('New');
+  });
+  it('drops a task deleted elsewhere', async () => {
+    fetchMock.mockResolvedValueOnce(ok([t('b')]));
+    await S().fetchTasks();
+    expect([...S().tasks.keys()]).toEqual(['b']);
+  });
+  it('an unchanged task keeps its object, so its card does not redraw', async () => {
+    const before = S().tasks.get('a');
+    fetchMock.mockResolvedValueOnce(ok([t('a'), t('b')]));
+    await S().fetchTasks();
+    expect(S().tasks.get('a')).toBe(before);
+  });
+  it('a live cue re-reads only a list that was loaded, once per burst', async () => {
+    fetchMock.mockResolvedValue(ok([t('a')]));
+    useAgendaStore.setState({ loaded: false });
+    S().noteRemoteChange();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fetchMock).not.toHaveBeenCalled();
+    useAgendaStore.setState({ loaded: true });
+    S().noteRemoteChange();
+    S().noteRemoteChange();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+  it('a read that skipped a task being saved is made again once it settles', async () => {
+    const save = deferred();
+    fetchMock.mockReturnValueOnce(save.promise).mockResolvedValueOnce(ok([t('a', { title: 'B later' }), t('b')]));
+    const p = S().updateTask('a', { title: 'A' });
+    await S().fetchTasks();
+    fetchMock.mockResolvedValueOnce(ok([t('a', { title: 'B later' }), t('b')]));
+    save.resolve(ok(t('a', { title: 'A' })));
+    await p;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(S().tasks.get('a')?.title).toBe('B later');
+  });
+  it('a cue retries a first read that failed', async () => {
+    useAgendaStore.setState({ loaded: false, loadError: true });
+    fetchMock.mockResolvedValue(ok([t('a')]));
+    S().noteRemoteChange();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(S().loaded).toBe(true);
+  });
+  it('a good older answer still counts when the newer read fails', async () => {
+    const older = deferred();
+    fetchMock.mockReturnValueOnce(older.promise).mockRejectedValueOnce(new Error('x'));
+    const p = S().fetchTasks();
+    await S().fetchTasks();
+    older.resolve(ok([t('z')]));
+    await p;
+    expect(S()).toMatchObject({ loadError: false, loading: false });
+    expect([...S().tasks.keys()]).toEqual(['z']);
+  });
+  it('an add shows once when the live read beats its own answer, and repeats keep one id', async () => {
+    const add = deferred();
+    fetchMock.mockReturnValueOnce(add.promise);
+    const p = S().createTask({ title: 'x', priority: 'low', tags: [] }, { id: '11111111-1111-4111-8111-111111111111' });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).id).toBe('11111111-1111-4111-8111-111111111111');
+    const saved = t('11111111-1111-4111-8111-111111111111');
+    fetchMock.mockResolvedValueOnce(ok([saved]));
+    await S().fetchTasks();
+    expect([...S().tasks.keys()]).toEqual([saved.id]);
+    add.resolve(ok(saved));
+    await p;
+    expect(S().tasks.size).toBe(1);
+  });
+});

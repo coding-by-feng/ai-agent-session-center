@@ -7,7 +7,8 @@
 import log from '../logger.js';
 import type { LiveSessionCreated, Sideband, CreateLiveInput } from './liveApi.js';
 import type { VoiceCall } from './voiceCall.js';
-import { frontInstructions } from './voiceText.js';
+import { frontInstructions, sessionInstructions } from './voiceText.js';
+import type { SessionTarget } from './sessionBrain.js';
 
 /** Who a call belongs to: this Mac, or the remote sign-in that started it. Only its owner may see or end it. */
 export interface CallOwner {
@@ -22,7 +23,7 @@ export interface CallManagerDeps {
   createSession(input: CreateLiveInput): Promise<LiveSessionCreated>;
   attach(apiKey: string, sessionId: string): Sideband;
   /** Starts the call on the attached sideband; the owner decides which sessions it may hear about and act on. */
-  startCall(input: { sideband: Sideband; reattach: () => Sideband; owner: CallOwner }): VoiceCall;
+  startCall(input: { sideband: Sideband; reattach: () => Sideband; owner: CallOwner; target: SessionTarget | null }): VoiceCall;
   newId(): string;
   now(): number;
 }
@@ -38,14 +39,16 @@ export interface ActiveCall {
   callId: string;
   startedAt: number;
   owner: CallOwner;
+  /** The one session this call talks to (Dec 2 2026); null for a call to the Voice central. */
+  target: SessionTarget | null;
 }
 
 export interface CallManager {
-  start(input: { sdp: string; owner: CallOwner }): Promise<{ callId: string; sdp: string }>;
+  start(input: { sdp: string; owner: CallOwner; target?: SessionTarget | null }): Promise<{ callId: string; sdp: string }>;
   end(callId: string, caller: CallOwner): boolean;
   active(): ActiveCall | null;
   /** The call with this id and when it started, when `caller` may control it (mayControl); else null. */
-  callFor(callId: string, caller: CallOwner): { call: VoiceCall; startedAt: number } | null;
+  callFor(callId: string, caller: CallOwner): { call: VoiceCall; startedAt: number; target: SessionTarget | null } | null;
   /** Ends any call (server shutdown) and refuses calls still being set up. */
   close(): void;
 }
@@ -67,21 +70,22 @@ export function createCallManager(deps: CallManagerDeps): CallManager {
   }
 
   return {
-    async start({ sdp, owner }) {
+    async start({ sdp, owner, target = null }) {
       const apiKey = deps.apiKey();
       if (apiKey === null) throw new Error('No OpenAI API key is set');
       if (starting) throw new CallBusyError();
       starting = true;
       try {
-        const created = await deps.createSession({ apiKey, sdp, instructions: frontInstructions(), voice: deps.voice() });
+        const instructions = target ? sessionInstructions(target.title) : frontInstructions();
+        const created = await deps.createSession({ apiKey, sdp, instructions, voice: deps.voice() });
         const reattach = (): Sideband => deps.attach(apiKey, created.sessionId);
-        const call = deps.startCall({ sideband: reattach(), reattach, owner });
+        const call = deps.startCall({ sideband: reattach(), reattach, owner, target });
         if (closed) {
           call.end();
           throw new Error('The server is shutting down');
         }
         endCurrent();
-        const entry = { callId: deps.newId(), startedAt: deps.now(), owner, call };
+        const entry = { callId: deps.newId(), startedAt: deps.now(), owner, target, call };
         current = entry;
         call.onEnded((reason) => {
           log.info('voice', `Call ${entry.callId} ended (${reason})`);
@@ -100,11 +104,11 @@ export function createCallManager(deps: CallManagerDeps): CallManager {
       return true;
     },
 
-    active: () => (current ? { callId: current.callId, startedAt: current.startedAt, owner: current.owner } : null),
+    active: () => (current ? { callId: current.callId, startedAt: current.startedAt, owner: current.owner, target: current.target } : null),
 
     callFor(callId, caller) {
       if (!current || current.callId !== callId || !mayControl(current, caller)) return null;
-      return { call: current.call, startedAt: current.startedAt };
+      return { call: current.call, startedAt: current.startedAt, target: current.target };
     },
 
     close() {

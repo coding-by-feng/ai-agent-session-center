@@ -4,6 +4,7 @@
 //
 // `ownIdleReason` answers null (no card) only when every one of these holds, and otherwise the first that fails:
 //   not-own           the card is the caller's own worker (workers.ts; a person who gave it input has adopted it)
+//   restored          no restart of AASC brought it back (workerRestore.ts)
 //   pinned            the person did not pin it
 //   hands-off         the person did not mark it hands-off
 //   a task            it holds no task (any central's: the ledger's lock)
@@ -23,7 +24,7 @@ import type { QueueItemLike } from './queueOps.js';
 import type { ToolContext } from './registry.js';
 
 /** Why ending this session needs the person's card; `ownIdleReason` answers null when it needs none. */
-export type CardReason = 'not-own' | 'pinned' | 'hands-off' | 'a task' | 'not-idle' | 'queued-work' | 'queue-unreadable';
+export type CardReason = 'not-own' | 'restored' | 'pinned' | 'hands-off' | 'a task' | 'not-idle' | 'queued-work' | 'queue-unreadable';
 
 /** Does the queue hold an item switched on (one without the `disabled` mark)? */
 export const hasEnabledItem = (items: readonly QueueItemLike[]): boolean => items.some((i) => i.disabled !== true);
@@ -46,6 +47,7 @@ export async function ownIdleReason(
   readQueue: (sessionId: string) => Promise<readonly QueueItemLike[]>,
 ): Promise<CardReason | null> {
   if (!ctx.workers.isOwn(ctx.central.centralId, s)) return 'not-own';
+  if (ctx.workers.isRestored(s)) return 'restored';
   const kept = keptByPerson(s, ctx.ledger);
   if (kept !== null) return kept;
   if (s.status !== 'idle' && s.status !== 'waiting') return 'not-idle';

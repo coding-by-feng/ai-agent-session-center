@@ -9,6 +9,7 @@ import { useRoomStore } from '@/stores/roomStore';
 import type { Room } from '@/stores/roomStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { canWriteWorkspace } from '@/stores/presenceStore';
+import { keptItemIds } from '@/lib/queueItemIds';
 import { useQueueStore } from '@/stores/queueStore';
 import type { QueueItem, QueueAutomationConfig } from '@/stores/queueStore';
 import { useFloatingSessionsStore } from '@/stores/floatingSessionsStore';
@@ -105,7 +106,10 @@ export interface SessionSnapshot {
       | 'firstFireOfDay'
       | 'disabled'
       | 'totalFires'
-    >
+    > & {
+      /** Its id, so a restored item is the same item (src/lib/queueItemIds.ts). Absent in an older snapshot. */
+      id?: number;
+    }
   >;
   /** Per-session queue automation (paused / quiet-hours / auto-send / auto-enter).
    *  Carried through restore so a session the user paused or silenced stays
@@ -231,6 +235,7 @@ export function buildSnapshot(
       : splitCard && queueState.queues.get(splitCard.sessionId);
     const queueItems = rawQueue && rawQueue.length > 0
       ? rawQueue.map((q) => ({
+          id: q.id,
           text: q.text,
           position: q.position,
           createdAt: q.createdAt,
@@ -1090,6 +1095,7 @@ export async function importSnapshot(
         // terminal, so the item comes back idle.
         if (sessionSnap.queueItems && sessionSnap.queueItems.length > 0) {
           const restoreNow = Date.now();
+          const ids = keptItemIds(sessionSnap.queueItems, restoreNow);
           const restoredItems: QueueItem[] = sessionSnap.queueItems.map((item, idx) => {
             const type = item.type ?? 'once';
             const safeInterval =
@@ -1103,7 +1109,7 @@ export async function importSnapshot(
                   ? item.runAt ?? restoreNow + 60_000
                   : 0;
             return {
-              id: restoreNow + idx,
+              id: ids[idx],
               sessionId: data.terminalId,
               text: item.text,
               position: item.position,

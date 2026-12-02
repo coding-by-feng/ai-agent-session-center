@@ -7,6 +7,7 @@ import { setupTray } from './tray.js'
 import { registerSetupHandlers } from './ipc/setupHandlers.js'
 import { registerAppHandlers } from './ipc/appHandlers.js'
 import { registerRemoteHandlers } from './ipc/remoteHandlers.js'
+import { TREAT_AS_SECURE_SWITCH, pairedSecureOriginsValue } from './remote/remoteWindow.js'
 import { registerNotifyHandlers } from './ipc/notifyHandlers.js'
 import { initCrashLogger, logMainError } from './crashLogger.js'
 import { isInternalAppUrl } from './internalUrl.js'
@@ -23,6 +24,10 @@ import type { PopoutKind, WindowBounds } from './popoutBounds.js'
 // Session events arrive via WebSocket (not user clicks), so without this flag
 // Chromium's autoplay policy silently blocks AudioContext.
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
+
+// A paired computer's window may call one of its sessions (Dec 2 2026), which needs a secure page; see remoteWindow.ts.
+const pairedSecureOrigins = pairedSecureOriginsValue(path.join(app.getPath('userData'), 'remote-computers.json'))
+if (pairedSecureOrigins) app.commandLine.appendSwitch(TREAT_AS_SECURE_SWITCH, pairedSecureOrigins)
 
 const isDev = !app.isPackaged
 const edition = readDesktopEdition(app.getAppPath())

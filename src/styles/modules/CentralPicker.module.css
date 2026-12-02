@@ -49,6 +49,8 @@
 /* A notice, not an error: the amber of the Chip's warning tone, with the same text recipe (the accent
    mixed into --text-primary, which that file's audit measured at 4.5:1 or better). */
 .picker .warning {
+  /* Clear of the focus ring of the field above it. */
+  margin-top: 4px;
   padding: 4px 8px;
   border-radius: 4px;
   background: color-mix(in srgb, var(--accent-orange) 14%, transparent);

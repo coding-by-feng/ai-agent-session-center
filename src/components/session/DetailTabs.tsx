@@ -1,7 +1,8 @@
 import { hostedUiPath } from '@/lib/hosted';
 /**
  * DetailTabs manages the tab bar and content switching for the detail panel.
- * Tabs: Project | Terminal | Commands | Conversation | AI Popups | Queue | Agents
+ * Tabs: Project | Terminal | Commands | Conversation | AI Popups | Agents
+ * (QUEUE left Dec 2 2026: the queue is the area under the terminal.)
  * (NOTES left the desktop tabs Nov 18 2026; the phone's Info › Notes still shows a session's notes.)
  * (+ Activity, last, for a central session only: the panel passes `activityContent` for one)
  *
@@ -17,7 +18,6 @@ import DetachIcon from '@/components/ui/DetachIcon';
 import { tooltips } from '@/lib/tooltips';
 import { activeProjectFile, postOpenFile } from '@/lib/projectPopoutFile';
 import { useSessionStore } from '@/stores/sessionStore';
-import { useQueueStore } from '@/stores/queueStore';
 import { IS_LITE, liteSessionTabs } from '@/lib/edition';
 import { countLiveAgents } from '@/lib/agentFlow';
 
@@ -34,7 +34,6 @@ interface DetailTabsProps {
   terminalContent: ReactNode;
   promptsContent: ReactNode;
   aiPopupsContent?: ReactNode;
-  queueContent: ReactNode;
   agentsContent?: ReactNode;
   /** A central session's log of what it did (server/mcp). Only a central has the ACTIVITY tab: leave it out for any other session. */
   activityContent?: ReactNode;
@@ -65,7 +64,6 @@ const BASE_TABS = [
   { id: 'commands', label: 'COMMANDS' },
   { id: 'conversation', label: 'CONVERSATION' },
   { id: 'aiPopups', label: 'AI POPUPS' },
-  { id: 'queue', label: 'QUEUE' },
   { id: 'agents', label: 'AGENTS' },
 ] as const;
 
@@ -73,9 +71,8 @@ const BASE_TABS = [
 const ACTIVITY_TAB = { id: 'activity', label: 'ACTIVITY' } as const;
 
 /** Hover/screen-reader text for a tab's count badge (the digit alone is mute). */
-function countTitle(tabId: string, count: number): string {
-  if (tabId === 'agents') return `${count} agent${count === 1 ? '' : 's'} working or waiting on you`;
-  return `${count} queued prompt${count === 1 ? '' : 's'}`;
+function countTitle(count: number): string {
+  return `${count} agent${count === 1 ? '' : 's'} working or waiting on you`;
 }
 
 // ---------------------------------------------------------------------------
@@ -301,7 +298,6 @@ export default function DetailTabs({
   terminalContent,
   promptsContent,
   aiPopupsContent,
-  queueContent,
   agentsContent,
   activityContent,
   projectContent,
@@ -331,8 +327,6 @@ export default function DetailTabs({
   // The open tab is remembered across sessions (one key for them all), so it may be ACTIVITY while the selected
   // session is no central and has no such tab: it shows the terminal then, and the choice is kept for the next
   // central rather than rewritten.
-  const queueCount = useQueueStore((s) =>
-    sessionId ? s.queues.get(sessionId)?.length ?? 0 : 0);
   const allTabs: ReadonlyArray<{ id: string; label: string }> = activityContent ? [...BASE_TABS, ACTIVITY_TAB] : BASE_TABS;
   const tabs = IS_LITE ? liteSessionTabs(allTabs, hasTerminal) : allTabs;
   // Same rule for a tab Lite doesn't show: a saved choice or a deep link may name one.
@@ -373,9 +367,6 @@ export default function DetailTabs({
   const projectPath = useSessionStore((s) =>
     sessionId ? s.sessions.get(sessionId)?.projectPath : undefined);
 
-  // The QUEUE count (queueCount, below) reads the client store so the number is live while the tab
-  // itself is unmounted — `session.queueCount` is never synced to the client (the
-  // update_queue_count WS message is unused).
   // Subagents working now plus teammates working or waiting on the user.
   const agentsCount = useSessionStore((s) =>
     sessionId ? countLiveAgents(s.sessions.get(sessionId), s.sessions) : 0);
@@ -540,7 +531,6 @@ export default function DetailTabs({
   const contentMap: Record<string, ReactNode> = {
     conversation: <div key="scroll-conversation" className={styles.tabScroll}>{promptsContent}</div>,
     aiPopups: <div key="scroll-aiPopups" className={styles.tabScroll}>{aiPopupsContent}</div>,
-    queue: <div key="scroll-queue" className={styles.tabScroll}>{queueContent}</div>,
     agents: <div key="scroll-agents" className={styles.tabScroll}>{agentsContent}</div>,
     ...(activityContent
       ? { activity: <div key="scroll-activity" className={styles.tabScroll}>{activityContent}</div> }
@@ -587,8 +577,7 @@ export default function DetailTabs({
           const isActive = combinedTermProj
             ? shownTab === 'terminal' || shownTab === 'project'
             : shownTab === tab.id;
-          const count = tab.id === 'queue' ? queueCount
-              : tab.id === 'agents' ? agentsCount : 0;
+          const count = tab.id === 'agents' ? agentsCount : 0;
 
           return (
             <button
@@ -604,8 +593,8 @@ export default function DetailTabs({
               {count > 0 && (
                 <span
                   className={styles.tabCount}
-                  title={countTitle(tab.id, count)}
-                  aria-label={countTitle(tab.id, count)}
+                  title={countTitle(count)}
+                  aria-label={countTitle(count)}
                 >
                   {count > 99 ? '99+' : count}
                 </span>

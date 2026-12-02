@@ -77,7 +77,7 @@ describe('voice routes', () => {
     const res = await request(a).post('/api/voice/call').send({ sdp: 'v=0 offer' });
     expect(res.status).toBe(201);
     expect(res.body).toEqual({ success: true, data: { callId: 'call-1', sdp: 'v=0 answer' } });
-    expect(deps.startCall).toHaveBeenCalledWith({ sdp: 'v=0 offer', owner: { isLocal: true, key: '' } });
+    expect(deps.startCall).toHaveBeenCalledWith({ sdp: 'v=0 offer', owner: { isLocal: true, key: '' }, target: null });
   });
 
   it('refuses a missing or oversized offer', async () => {
@@ -107,6 +107,27 @@ describe('voice routes', () => {
     expect(res.body.code).toBe('not_shared');
   });
 
+  it('POST /voice/call with a sessionId calls that session, needing no Voice central (Dec 2 2026)', async () => {
+    const sessionTarget = vi.fn(() => ({ ok: true as const, target: { sessionId: 's-kts', title: 'KTS' } }));
+    const { a, deps } = app({ brain: () => ({ state: 'no_central', centralId: null, title: null, shared: false }), sessionTarget });
+    const res = await request(a).post('/api/voice/call').send({ sdp: 'v=0 offer', sessionId: 's-kts' });
+    expect(res.status).toBe(201);
+    expect(sessionTarget).toHaveBeenCalledWith('s-kts', { isLocal: true, key: '' });
+    expect(deps.startCall).toHaveBeenCalledWith({ sdp: 'v=0 offer', owner: { isLocal: true, key: '' }, target: { sessionId: 's-kts', title: 'KTS' } });
+  });
+
+  it('refuses a session call the session check refuses, and on a server without session calls', async () => {
+    const { a, deps } = app({
+      sessionTarget: () => ({ ok: false, status: 404, code: 'not_found', error: 'That session is not here.' }),
+    }, false);
+    const res = await request(a).post('/api/voice/call').send({ sdp: 'v=0 offer', sessionId: 'hidden' });
+    expect(res.status).toBe(404);
+    expect(res.body).toMatchObject({ success: false, code: 'not_found' });
+    expect(deps.startCall).not.toHaveBeenCalled();
+    const bare = app();
+    expect((await request(bare.a).post('/api/voice/call').send({ sdp: 'v=0 offer', sessionId: 's' })).status).toBe(404);
+  });
+
   it('turns an OpenAI failure into a plain reason', async () => {
     const { a } = app({ startCall: vi.fn(async () => { throw new LiveApiError('access', 403, 'no access'); }) });
     const res = await request(a).post('/api/voice/call').send({ sdp: 'v=0' });
@@ -124,7 +145,7 @@ describe('voice routes', () => {
   it("a phone's start and end carry its sign-in, so only it (or this Mac) can end its call", async () => {
     const { a, deps } = app({}, false);
     await request(a).post('/api/voice/call').send({ sdp: 'v=0' });
-    expect(deps.startCall).toHaveBeenCalledWith({ sdp: 'v=0', owner: { isLocal: false, key: 'lineage-phone' } });
+    expect(deps.startCall).toHaveBeenCalledWith({ sdp: 'v=0', owner: { isLocal: false, key: 'lineage-phone' }, target: null });
     await request(a).post('/api/voice/call/call-1/end');
     expect(deps.endCall).toHaveBeenCalledWith('call-1', { isLocal: false, key: 'lineage-phone' });
   });

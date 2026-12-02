@@ -140,7 +140,7 @@ function world(o: WorldOptions = {}) {
     ...(o.isOpsTerminal ? { isOpsTerminal: o.isOpsTerminal } : {}),
     allowedByPerson: () => allowedBox.value,
   });
-  seam.open = { knownProjects: async () => [PROJ], home: HOME, realpath: async (p: string) => p, planWindowPct: () => null, now: () => NOW, workers };
+  seam.open = { knownProjects: async () => [PROJ], home: HOME, realpath: async (p: string) => p, planWindowPct: () => null, codexConfig: async () => ({ sandbox: null, approval: null, network: false, extraRoots: false, reviewer: 'user', projectCode: false }), codexTurn: async () => null, codexCwd: async () => null, now: () => NOW, workers };
   const writes = () => h.client.calls.filter((c) => c.method !== 'GET');
   /** A person types into the worker: it is theirs now (P4-3), long enough ago that the 60 s rail lets it through. */
   const adopt = (): void => {
@@ -305,6 +305,14 @@ describe('the card each tool decides', () => {
 });
 
 describe('session_interrupt', () => {
+  it('a worker a restart restored is asked about, and an Esc without that answer is refused', async () => {
+    const w = world({ card: worker({ status: 'working' }) });
+    w.workers.restore({ centralId: w.central.centralId, terminalId: w.card.terminalId ?? TERMINAL, openedAt: NOW - 600_000, folder: PROJ, cli: 'claude' });
+    expect(await confirmOf(w, 'session_interrupt')).not.toBeNull();
+    expect((await refusal(runOf(w, 'session_interrupt'))).message).toMatch(/confirm|changed|again/i);
+    expect(w.client.calls).toEqual([]);
+  });
+
   it('interrupt of an idle card is INVALID before any card', async () => {
     const w = world({ own: false });
     const e = await refusal(confirmOf(w, 'session_interrupt'));
@@ -506,6 +514,30 @@ describe('session_restart', () => {
     expect(e.code).toBe('INVALID');
     expect(wordsOf(e)).not.toContain('mcp-config');
     expect(w.client.calls).toEqual([]);
+  });
+
+  it('restart of a bare Codex card on a loose config is DENIED before the person is asked; a pinned one carries its mode', async () => {
+    const loose = { sandbox: 'danger-full-access', approval: 'never', network: false, extraRoots: false, reviewer: 'user' } as const;
+    const bare = world({ own: false, allowed: true, centralMode: 'auto', card: worker({ cliSource: 'codex', startupCommand: 'codex' }) });
+    seam.open = { ...(seam.open as object), codexConfig: async () => loose };
+    expect((await refusal(confirmOf(bare, 'session_restart'))).code).toBe('DENIED');
+    expect((await refusal(runOf(bare, 'session_restart'))).code).toBe('DENIED');
+    expect(bare.client.calls.filter((c) => c.method === 'POST')).toEqual([]);
+
+    const pinned = world({ own: false, allowed: true, card: worker({ cliSource: 'codex', startupCommand: 'codex -s read-only -a on-request' }), routes: { [`POST /sessions/${ID}/restart-terminal`]: ok({ ok: true, terminalId: 'term-r' }) } });
+    seam.open = { ...(seam.open as object), codexConfig: async () => loose };
+    await runOf(pinned, 'session_restart');
+    expect(pinned.client.calls.find((c) => c.path.endsWith('/restart-terminal'))?.body).toEqual({
+      confirm: true, codex: { sandbox: 'read-only', approval: 'on-request', network: false, extraRoots: false, reviewer: 'user' },
+    });
+  });
+
+  it('restart of a Codex conversation that last ran elsewhere is refused before the person is asked, and at run', async () => {
+    const w = world({ own: false, allowed: true, card: worker({ cliSource: 'codex', startupCommand: 'codex -s read-only -a on-request' }) });
+    seam.open = { ...(seam.open as object), codexCwd: async () => '/elsewhere' };
+    expect((await refusal(confirmOf(w, 'session_restart'))).code).toBe('UNAVAILABLE');
+    expect((await refusal(runOf(w, 'session_restart'))).code).toBe('UNAVAILABLE');
+    expect(w.client.calls.filter((c) => c.method === 'POST')).toEqual([]);
   });
 
   it('restart of an ended card points to session_resume', async () => {

@@ -25,7 +25,7 @@ function transcript(s: CallScreen): HTMLElement | null {
   if (s.lines.length === 0) return null;
   return h('ol', { class: 'call-transcript', attrs: { 'aria-label': 'Transcript', 'aria-live': 'polite' } },
     ...s.lines.map((l) => h('li', { class: `call-line call-${l.role}` },
-      h('span', { class: 'call-who' }, WHO[l.role]),
+      h('span', { class: 'call-who' }, l.role === 'central' && s.session ? s.session.title : WHO[l.role]),
       h('span', { class: 'call-text' }, l.text.trim()),
       // The Voice central's table, code or list for this reply: shown, never spoken (miniMarkdown.ts).
       l.role === 'central' && l.screen ? renderMiniMarkdown(l.screen) : null)));
@@ -74,7 +74,7 @@ function centralStateLine(s: CallScreen): string {
 function centralPanel(s: CallScreen): HTMLElement | null {
   const c = s.central;
   if (!c) return null;
-  return h('section', { class: 'call-progress', attrs: { 'aria-label': 'Voice central', 'data-state': c.state } },
+  return h('section', { class: 'call-progress', attrs: { 'aria-label': s.session ? 'Session' : 'Voice central', 'data-state': c.state } },
     h('p', { class: 'call-central-head' },
       h('span', { class: 'call-central-name' }, c.title),
       ' ',
@@ -102,6 +102,9 @@ export function renderCall(s: CallScreen, mac: SavedMac, ctx: ScreenContext): HT
         button(`Back to ${mac.name}`, a.endCall, 'secondary', { id: 'call-back' })));
   }
 
+  // A call to one session (Dec 2 2026) is named after it; a call to the Voice central is "AASC".
+  const callee = s.session?.title ?? 'AASC';
+  const calling = `Calling ${callee} on ${mac.name}…`;
   const state = s.paused ? 'Paused' : s.muted ? 'Muted' : 'Live';
   const clock = `${state} · ${formatDuration(s.now - (s.startedAt ?? s.now))}`;
   const live = s.phase === 'live';
@@ -109,9 +112,9 @@ export function renderCall(s: CallScreen, mac: SavedMac, ctx: ScreenContext): HT
   if (s.minimized) {
     // The compact bar: the clock and the three controls. Not a live region, like the clock line below.
     return h('main', { class: 'screen call-mini' },
-      h('p', { class: 'status call-clock', attrs: { id: 'screen-title', tabindex: -1 } }, live ? clock : `Calling AASC on ${mac.name}…`),
+      h('p', { class: 'status call-clock', attrs: { id: 'screen-title', tabindex: -1 } }, live ? clock : calling),
       s.central
-        ? h('p', { class: 'call-mini-central', attrs: { 'data-state': s.central.state } }, `Central: ${s.central.step ?? CENTRAL_WORDS[s.central.state]}`)
+        ? h('p', { class: 'call-mini-central', attrs: { 'data-state': s.central.state } }, `${s.session ? 'Session' : 'Central'}: ${s.central.step ?? CENTRAL_WORDS[s.central.state]}`)
         : null,
       h('div', { class: 'call-mini-actions' },
         live ? button(s.paused ? 'Resume' : 'Pause', a.togglePause, 'secondary', { id: 'call-pause', 'aria-pressed': s.paused ? 'true' : 'false' }) : null,
@@ -121,14 +124,16 @@ export function renderCall(s: CallScreen, mac: SavedMac, ctx: ScreenContext): HT
   }
 
   const line = s.phase === 'starting'
-    ? status(`Calling AASC on ${mac.name}…`, true)
+    ? status(calling, true)
     // Not a live region: it changes every second, and a screen reader would read each tick.
     : h('p', { class: 'status call-clock' }, clock);
 
-  return screen('Call with AASC', null,
+  return screen(`Call with ${callee}`, null,
     line,
     centralPanel(s),
-    s.phase === 'live' && s.lines.length === 0 ? para('Talk now. Ask about your sessions, or ask AASC to start one.', 'hint') : null,
+    s.phase === 'live' && s.lines.length === 0
+      ? para(s.session ? 'Talk now. What you ask goes to this session, as if you typed it.' : 'Talk now. Ask about your sessions, or ask AASC to start one.', 'hint')
+      : null,
     transcript(s),
     live ? addedPanel(s, a) : null,
     actions(

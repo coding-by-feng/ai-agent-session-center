@@ -248,6 +248,16 @@ function MicIcon({ active }: { active?: boolean }) {
   );
 }
 
+/** A phone handset: a voice call with this session (Dec 2 2026). */
+function CallIcon({ active }: { active?: boolean }) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"
+      fill={active ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z" />
+    </svg>
+  );
+}
+
 /** Microphone with sound arcs: the agent CLI's own voice input (distinct from the TTS mic). */
 function VoiceInputIcon({ active }: { active?: boolean }) {
   return (
@@ -364,8 +374,12 @@ interface TerminalToolbarProps {
   ttsActive?: boolean;
   onTtsPressStart?: () => void;
   onTtsPressEnd?: () => void;
-  /** The agent CLI's own voice input (lib/agentVoice.ts): Claude holds, Codex toggles. Hidden when null. */
+  /** The agent CLI's own voice input (lib/agentVoice.ts): one click starts, the next stops. Hidden when null. */
   agentVoice?: AgentVoiceKind | null;
+  /** A voice call with this session (Dec 2 2026): starts one, or ends the one in progress. Hidden when undefined. */
+  onCall?: () => void;
+  /** A call with this session is starting or live. */
+  callActive?: boolean;
   agentVoiceActive?: boolean;
   onAgentVoiceStart?: () => void;
   onAgentVoiceStop?: () => void;
@@ -408,6 +422,8 @@ export default function TerminalToolbar({
   onTtsPressStart,
   onTtsPressEnd,
   agentVoice = null,
+  onCall,
+  callActive = false,
   agentVoiceActive = false,
   onAgentVoiceStart,
   onAgentVoiceStop,
@@ -624,16 +640,14 @@ export default function TerminalToolbar({
       )}
 
       {agentVoice === 'hold' && onAgentVoiceStart && onAgentVoiceStop && (
-        <Tooltip {...tooltips.termVoiceHold}>
+        <Tooltip {...(agentVoiceActive ? tooltips.termVoiceHoldStop : tooltips.termVoiceHold)}>
           <button
             className={`${styles.toolbarBtn}${agentVoiceActive ? ` ${styles.autoScrollActiveBtn}` : ''}`}
-            onPointerDown={(e) => { e.preventDefault(); onAgentVoiceStart(); }}
-            onPointerUp={onAgentVoiceStop}
-            onPointerLeave={onAgentVoiceStop}
-            onPointerCancel={onAgentVoiceStop}
-            onBlur={onAgentVoiceStop}
+            // Keep the focus in the terminal: an Enter typed next is for Claude, not for this button.
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={agentVoiceActive ? onAgentVoiceStop : onAgentVoiceStart}
             aria-pressed={agentVoiceActive}
-            aria-label={tooltips.termVoiceHold.label}
+            aria-label={(agentVoiceActive ? tooltips.termVoiceHoldStop : tooltips.termVoiceHold).label}
           >
             <VoiceInputIcon active={agentVoiceActive} />
           </button>
@@ -649,6 +663,20 @@ export default function TerminalToolbar({
             aria-label={(agentVoiceActive ? tooltips.termVoiceStop : tooltips.termVoiceStart).label}
           >
             <VoiceInputIcon active={agentVoiceActive} />
+          </button>
+        </Tooltip>
+      )}
+
+      {onCall && (
+        <Tooltip {...(callActive ? tooltips.termCallEnd : tooltips.termCall)}>
+          <button
+            type="button"
+            className={`${styles.toolbarBtn}${callActive ? ` ${styles.autoScrollActiveBtn}` : ''}`}
+            onClick={onCall}
+            aria-pressed={callActive}
+            aria-label={(callActive ? tooltips.termCallEnd : tooltips.termCall).label}
+          >
+            <CallIcon active={callActive} />
           </button>
         </Tooltip>
       )}

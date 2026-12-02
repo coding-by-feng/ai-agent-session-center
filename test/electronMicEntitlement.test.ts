@@ -18,5 +18,7 @@ describe('desktop mic access for agent CLI voice', () => {
   it('says why it wants the microphone', () => {
     const cfg = JSON.parse(readFileSync(join(root, 'electron-builder.json'), 'utf8'));
     expect(cfg.mac.extendInfo.NSMicrophoneUsageDescription).toMatch(/voice/i);
+    // A session call from the desktop (Dec 2 2026) asks for it too.
+    expect(cfg.mac.extendInfo.NSMicrophoneUsageDescription).toMatch(/call/i);
   });
 });

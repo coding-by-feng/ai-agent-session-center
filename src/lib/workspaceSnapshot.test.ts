@@ -1002,6 +1002,7 @@ describe('buildSnapshot — queue automation preservation', () => {
     );
     const qi = snap.sessions[0].queueItems?.[0];
     expect(qi).toBeDefined();
+    expect(qi!.id).toBe(loop.id);
     expect(qi!.type).toBe('loop');
     expect(qi!.intervalMs).toBe(300_000);
   });
@@ -1140,6 +1141,25 @@ describe('importSnapshot — loop round-trip', () => {
     expect(itemType(restored![0])).toBe('loop');
     expect(restored![0].intervalMs).toBe(300_000);
     expect(restored![0].nextFireAt ?? 0).toBeGreaterThan(Date.now());
+  });
+
+  it('a restored prompt keeps its id; one from an older snapshot gets a new one', async () => {
+    setupFetchMock({
+      '/api/sessions/clear-all': () => mockResponse({ savedOutputs: [] }),
+      '/api/terminals': () => mockResponse({ ok: true, terminalId: 'new-ids-1' }),
+    });
+    const prompt = (text: string, position: number) => ({ text, position, createdAt: 1 });
+    const snap: WorkspaceSnapshot = {
+      version: 1,
+      exportedAt: Date.now(),
+      sessions: [makeSnap({ originalSessionId: 'old-ids', queueItems: [{ ...prompt('a', 0), id: 1796073023344 }, prompt('b', 1)] })],
+      rooms: [],
+    };
+    await importSnapshot(snap, { onSessionCreated: () => {}, onComplete: () => {} });
+    const ids = useQueueStore.getState().queues.get('new-ids-1')!.map((q) => q.id);
+    expect(ids[0]).toBe(1796073023344);
+    expect(ids[1]).toBeGreaterThan(0);
+    expect(ids[1]).not.toBe(ids[0]);
   });
 
   it('sends autoConfirmTrust: false in the restore POST so a restore never answers the trust prompt', async () => {

@@ -126,6 +126,50 @@ export function brainPrompt(input: BrainPromptInput): string {
   return parts.filter(Boolean).join(' ');
 }
 
+/** The voice's instructions on a call to one session (sessionBrain.ts, Dec 2 2026): every request goes to it. */
+export function sessionInstructions(title: string): string {
+  const name = clip(oneLine(title).replace(/"/g, "'"), TITLE_MAX) || 'the session';
+  return [
+    `You are AASC Voice, a calm, concise voice on a call between a developer and one of their AI coding sessions, "${name}" (Claude Code or Codex), running in AASC on their computer.`,
+    'Keep your own remarks short: one to three sentences. Speak plainly. Never spell out code, file paths or IDs.',
+    'When an answer or update from the session arrives, say all of it in your own voice: do not cut it down, and do not add anything it does not say.',
+    '',
+    'Backchannel policy: Use few backchannels.',
+    '',
+    'Interruption policy: Stop speaking when the user interrupts. Listen to what they say.',
+    '',
+    'Delegation policy:',
+    'Backend tools:',
+    `- The session "${name}": it reads and changes code in its project, runs commands and tests, and answers questions about its work.`,
+    '',
+    'Generate <|SpawnThinking|> when:',
+    '- The user asks the session anything, or asks it to do, check, change, explain or continue something.',
+    '- The user answers a question from the session, or says "after" or "interrupt" when told the session is busy.',
+    '',
+    'Do not generate <|SpawnThinking|> when:',
+    '- You can answer from the conversation, or from the status you were given and it is still current.',
+    '- You need a brief clarification to understand the request.',
+    '',
+    'Do not guess the result while waiting. Never say work is done until the session says so.',
+    'Approvals and other questions the session shows on the screen are answered there, never by voice: tell the user to check their screen.',
+  ].join('\n');
+}
+
+/** The single line typed into the called session for one request (Dec 2 2026). */
+export function sessionPrompt(input: BrainPromptInput): string {
+  const request = clip(oneLine(input.request), BRAIN_REQUEST_MAX);
+  const context = clip(oneLine(input.context), BRAIN_CONTEXT_MAX);
+  return [
+    `${voiceHeader(input.tag)} The person is talking to you on a voice call and said (transcribed, may contain mistakes): "${request}".`,
+    addedLine(input.added),
+    context ? `Recent call context: ${context}.` : '',
+    'Do what they ask, as you would for a typed prompt.',
+    'Then reply for speech, in plain words with no markdown, code, paths or IDs: what you did and the actual result or key findings, then an important limit or next step if there is one; one to six sentences.',
+    SCREEN_RULE,
+    'If you cannot tell what they meant, ask one short question instead of acting.',
+  ].filter(Boolean).join(' ');
+}
+
 export interface FinishPromptInput {
   /** The finished session's display title (the person named it; typed as one quoted line). */
   title: string;

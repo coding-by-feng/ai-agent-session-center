@@ -4,7 +4,7 @@
  * A compose card on top adds a plain prompt to any session; below it, one table
  * per session that has queued prompts, each row with Move (to another session)
  * and Remove. It is the simple cross-session list: no type pills, chains or
- * automation — those live in each session's own QUEUE tab (`QueueTab`).
+ * automation — those live in the queue under each session's terminal (`QueueTab`).
  *
  * Built from the shared primitives in `src/components/ui/`. The Move menu is the
  * portaled, viewport-placed `QueueMovePicker` the per-session tab uses, so it
@@ -382,7 +382,7 @@ export default function QueueView() {
         {sessionIds.length === 0 ? (
           <EmptyState
             title="No prompts in the queue"
-            hint="Add one above, or from a session's QUEUE tab."
+            hint="Add one above, or in the queue under a session's terminal."
           />
         ) : (
           sessionIds.map((sid) => (

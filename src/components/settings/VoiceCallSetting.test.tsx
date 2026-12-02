@@ -1,5 +1,6 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useMcpStore } from '@/stores/mcpStore';
 import VoiceCallSetting from './VoiceCallSetting';
 
 vi.mock('@/components/ui/ToastContainer', () => ({ showToast: vi.fn() }));
@@ -21,14 +22,17 @@ function mockFetch(routes: Record<string, Array<{ ok: boolean; body?: unknown }>
   return fn;
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  useMcpStore.setState({ centrals: new Map() });
+});
 
 describe('VoiceCallSetting', () => {
   it('shows that no key is set and what the Voice central needs', async () => {
     mockFetch({ 'GET /api/voice/settings': [{ ok: true, body: SETTINGS }], 'GET /api/voice/status': [{ ok: true, body: STATUS_NO_CENTRAL }] });
     render(<VoiceCallSetting />);
     expect(await screen.findByText(/no key set/i)).toBeInTheDocument();
-    expect(await screen.findByText(/exactly one global central session/i)).toBeInTheDocument();
+    expect(await screen.findByText(/start a global central session/i)).toBeInTheDocument();
   });
 
   it('saves a key to this Mac and shows only its last four characters', async () => {
@@ -48,6 +52,23 @@ describe('VoiceCallSetting', () => {
     expect((input as HTMLInputElement).value).toBe('');
   });
 
+  it('asks which of several global centrals answers calls, and saves it', async () => {
+    useMcpStore.setState({ centrals: new Map(['Main', 'Research'].map((name, i) => [name, { centralId: name, kind: 'global' as const, scopeRef: null, name, cli: 'claude' as const, sessionId: null, toolsets: [], createdAt: i, workerCount: 0 }])) });
+    const fetchFn = mockFetch({
+      'GET /api/voice/settings': [{ ok: true, body: SETTINGS }],
+      'GET /api/voice/status': [{ ok: true, body: { success: true, data: { ...STATUS_NO_CENTRAL.data, brain: { ...STATUS_NO_CENTRAL.data.brain, state: 'no_choice' } } } }],
+      'PUT /api/voice/settings': [{ ok: true, body: { success: true, data: { ...SETTINGS.data, brainCentralId: 'Research' } } }],
+    });
+    render(<VoiceCallSetting />);
+    expect(await screen.findByText(/choose a voice central above/i)).toBeInTheDocument();
+    const select = await screen.findByLabelText('Voice central');
+    expect(Array.from((select as HTMLSelectElement).options).map((o) => o.text)).toEqual(['None chosen', '★ Main', '★ Research']);
+    fireEvent.change(select, { target: { value: 'Research' } });
+    await waitFor(() => expect(fetchFn).toHaveBeenCalledWith('/api/voice/settings', expect.objectContaining({ body: '{"brainCentralId":"Research"}' })));
+    act(() => useMcpStore.setState({ centrals: new Map() }));
+    expect(screen.getByText('The chosen one (not running)')).toBeInTheDocument();
+  });
+
   it('changes the voice', async () => {
     const fetchFn = mockFetch({
       'GET /api/voice/settings': [{ ok: true, body: SETTINGS }],
@@ -55,7 +76,7 @@ describe('VoiceCallSetting', () => {
       'PUT /api/voice/settings': [{ ok: true, body: { success: true, data: { ...SETTINGS.data, voice: 'cinder' } } }],
     });
     render(<VoiceCallSetting />);
-    const select = await screen.findByLabelText(/voice/i, { selector: 'select' });
+    const select = await screen.findByLabelText('Voice', { selector: 'select' });
     fireEvent.change(select, { target: { value: 'cinder' } });
     await waitFor(() => expect(fetchFn).toHaveBeenCalledWith('/api/voice/settings', expect.objectContaining({ body: '{"voice":"cinder"}' })));
   });

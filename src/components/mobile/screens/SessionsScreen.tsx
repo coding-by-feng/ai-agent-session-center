@@ -42,6 +42,7 @@ import NewSessionSheet from './NewSessionSheet';
 import SessionSheets, { type SessionSheetKind } from './info/SessionSheets';
 import { forkBlocker, useSessionActions } from './info/useSessionActions';
 import { nativeShellCallUrl } from '@/lib/platform';
+import { sessionCallBlocker, sessionCallUrl } from '@/lib/voice/sessionCall';
 import { nativeShellSwitchUrl } from '@/lib/chat/thisPhone';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useWsStore } from '@/stores/wsStore';
@@ -498,8 +499,11 @@ export default function SessionsScreen() {
       { id: 'more', label: 'More', icon: <EllipsisIcon />, onAction: () => openSheet(id, 'actions') },
     ];
     const ended = s.status === 'ended';
+    // A voice call to this session (Dec 2 2026), in the app only.
+    const callOne = sessionCallUrl(s, `${window.location.pathname}${window.location.search}`);
     const menuItems: ContextMenuItem[] = [
       ...peekItems(s),
+      ...(callOne ? [{ id: 'call', label: 'Call this session', icon: <PhoneCallIcon />, disabledReason: sessionCallBlocker(s) ?? undefined, onSelect: () => window.location.assign(callOne) }] : []),
       { id: 'read', label: 'Mark read', disabledReason: unread ? undefined : 'Nothing new since you read it.', onSelect: () => markRead(s) },
       { id: 'mute', label: s.muted ? 'Turn notifications on' : 'Mute notifications', icon: <SpeakerIcon />, onSelect: () => setNotifications(s, !!s.muted) },
       // Out of Recent until midnight; it stays in its room (the desktop's RECENT put-down, Nov 24 2026).
@@ -630,32 +634,29 @@ export default function SessionsScreen() {
     if (searching) setQuery('');
   }, [searching]);
 
-  // Nov 24 2026: Call AASC, Rooms and Search fold behind one ⋯, so the title stays centred; ＋ (the
+  // Nov 24 2026: Call AASC and Rooms fold behind one ⋯, so the title stays centred; ＋ (the
   // screen's main action) stays out. Each keeps its old rule: Call in the app only (callUrl), Rooms
   // grouped by room once the Mac answered (rooms stay manageable with no session shared here).
-  // Search alone needs no menu: it stays its own icon.
+  // Search is its own icon (Dec 2 2026; it was in the ⋯).
   const folded: ContextMenuItem[] = [
     ...(callUrl ? [{ id: 'call', label: 'Call AASC', icon: <PhoneCallIcon />, onSelect: () => window.location.assign(callUrl) }] : []),
     // The app's list of computers moved to the bar's top-left button (Nov 28 2026; here from Nov 27).
     ...(snapshotReceived && byRoom ? [{ id: 'rooms', label: 'New or manage rooms', icon: <RoomIcon />, onSelect: () => setManageRooms(true) }] : []),
-    { id: 'search', label: searching ? 'Close search' : 'Search', icon: <SearchIcon />, onSelect: toggleSearch },
   ];
 
   const actions = (
     <>
-      {folded.length > 1 ? (
+      <button type="button" className={styles.navAction} onClick={toggleSearch} aria-label="Search" aria-pressed={searching}>
+        <SearchIcon />
+      </button>
+      {folded.length > 0 && (
         <MenuButton
           className={styles.navAction}
           label="More actions"
           menuLabel="Session actions"
           items={folded}
           icon={<MoreIcon />}
-          pressed={searching}
         />
-      ) : (
-        <button type="button" className={styles.navAction} onClick={toggleSearch} aria-label="Search" aria-pressed={searching}>
-          <SearchIcon />
-        </button>
       )}
       <button type="button" className={styles.navAction} onClick={openNew} aria-label="New session" aria-haspopup="dialog">
         <PlusIcon />
@@ -747,6 +748,7 @@ export default function SessionsScreen() {
         </div>
         {searching && (
           <div className={styles.searchRow}>
+            <div className={styles.searchField}>
             <input
               ref={searchRef}
               type="search"
@@ -757,6 +759,12 @@ export default function SessionsScreen() {
               aria-label="Search sessions"
               enterKeyHint="search"
             />
+              <button type="button" className={styles.searchClose} onClick={toggleSearch} aria-label="Close search">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                  <path d="M3.5 3.5l9 9m0-9l-9 9" />
+                </svg>
+              </button>
+            </div>
             <Button small variant="plain" onClick={() => void pull.refresh()} loading={pull.phase === 'refreshing'} loadingLabel="Refreshing">
               Refresh
             </Button>

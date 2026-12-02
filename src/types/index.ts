@@ -188,6 +188,7 @@ export type {
 
 // Central sessions (the marker a terminal config and a session card carry, the launch request, the live list)
 export type {
+  BuiltinSeatId,
   CentralKind,
   CentralLaunchRequest,
   CentralSummary,

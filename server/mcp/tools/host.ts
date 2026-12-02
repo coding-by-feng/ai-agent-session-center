@@ -28,8 +28,7 @@ import {
   projectFolder,
   sessionSource,
   unwrap,
-  writtenFolder,
-} from './define.js';
+  writtenFolder, refOf } from './define.js';
 import { scrubSecrets } from './scrub.js';
 import { ago, compactPath } from './views.js';
 
@@ -302,7 +301,7 @@ const aascWorkspace = defineTool({
       rooms: rooms.map((r) => ({ id: r.id, name: r.name, sessionIds: r.sessionIds })),
       sessions: saved.map((s) => ({
         id: s.id,
-        shortId: shortIdOf(s.id),
+        shortId: refOf(ctx)(s.id),
         title: fence(sessionSource(s.id), 'title', s.title),
         folder: s.folder,
         status: s.status ?? 'unknown',

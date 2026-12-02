@@ -13,6 +13,8 @@ export interface AgendaTask {
   dueDate?: string;      // ISO date string (YYYY-MM-DD)
   completed: boolean;
   completedAt?: string;   // ISO timestamp
+  /** When it was put in Focus; absent = not focused. A completed task never has one. */
+  focusedAt?: string;
   createdAt: string;      // ISO timestamp
   updatedAt: string;      // ISO timestamp
 }

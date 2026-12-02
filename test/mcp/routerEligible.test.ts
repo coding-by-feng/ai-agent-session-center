@@ -152,7 +152,7 @@ describe('steerRefusal', () => {
 
     expect(steerRefusal(s, { mayDrive })).toBeNull();
     expect(mayDrive).toHaveBeenCalledTimes(1);
-    expect(mayDrive).toHaveBeenCalledWith(s);
+    expect(mayDrive).toHaveBeenCalledWith(s, { probe: true });
   });
 
   it('is the code of the policy’s refusal', () => {

@@ -8,12 +8,12 @@
  * Every word here is AASC's own: a task's title and a row's summary are shown as they came from the server,
  * which wrote them (or scrubbed them) in its own words.
  */
-import { centralBadgeText, scopeName } from '@/lib/centralChoice';
+import { centralBadgeText, scopeName, type CentralWords } from '@/lib/centralChoice';
 import { sessionDisplayTitle, type TitledSession } from '@/lib/sessionDisplayTitle';
-import type { CentralKind, McpActivityOutcome, McpTaskState } from '@/types';
+import type { McpActivityOutcome, McpTaskState } from '@/types';
 
 /** What the words need to know about the central that sent a task. Unknown while its list has not arrived. */
-type Scope = { kind: CentralKind; scopeRef: string | null };
+type Scope = CentralWords;
 type TaskWords = { taskId: string; state: McpTaskState };
 
 // ---------------------------------------------------------------------------
@@ -85,7 +85,7 @@ export function taskStateHint(state: McpTaskState): string {
 /** Who sent the task, for a tooltip: `From the global central.` */
 function fromCentral(central: Scope | undefined, roomName?: string | null): string {
   if (central === undefined) return 'From a central session.';
-  if (central.kind === 'global') return 'From the global central.';
+  if (central.kind === 'global') return central.name?.trim() ? `From the global central “${central.name.trim()}”.` : 'From the global central.';
   if (central.kind === 'room') {
     return roomName?.trim() ? `From the room central for “${roomName.trim()}”.` : 'From a room central.';
   }

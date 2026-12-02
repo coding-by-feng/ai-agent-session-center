@@ -59,7 +59,7 @@ const terminalList = defineTool({
       .flatMap((t) => {
         const owner = scoped.find((s) => s.terminalId === t.terminalId) ?? scoped.find((s) => s.sessionId === t.sessionId);
         if (owner === undefined) return [];
-        return [{ terminalId: t.terminalId, sessionId: owner.sessionId, shortId: shortIdOf(owner.sessionId), workingDir: t.workingDir, createdAt: t.createdAt }];
+        return [{ terminalId: t.terminalId, sessionId: owner.sessionId, shortId: refOf(ctx)(owner.sessionId), workingDir: t.workingDir, createdAt: t.createdAt }];
       });
     if (terminals.length === 0) {
       return { data: { count: 0, terminals }, summary: 'No terminals in your scope.' };
@@ -111,7 +111,7 @@ const terminalOutput = defineTool({
     const output = fence(sessionSource(s.sessionId), 'terminal', shownText);
     const data = {
       id: s.sessionId,
-      shortId: shortIdOf(s.sessionId),
+      shortId: refOf(ctx)(s.sessionId),
       terminalId: s.terminalId,
       lines: shown.length,
       totalLines: all.length,

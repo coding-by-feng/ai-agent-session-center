@@ -1,4 +1,5 @@
 // apiRouter.ts — Express router for all API endpoints
+import { applyAgendaToggle, applyAgendaUpdate } from './agendaTaskChanges.js';
 import { Router } from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
@@ -13,7 +14,7 @@ function str(val: unknown): string {
   if (Array.isArray(val)) return String(val[0] ?? '');
   return val != null ? String(val) : '';
 }
-import { findClaudeProcess, killSession, archiveSession, setSessionTitle, setSessionRemark, setSessionPinned, setPinnedOrder, setSessionRecap, setSessionRemoteVisible, setSessionAiPopupEnabled, setSessionHookLevel, setSessionAlertLevel, setSessionAccentColor, setSessionCharacterModel, setSummary, getSession, getAllSessions, detectSessionSource, createTerminalSession, findActiveSessionByConfig, deleteSessionFromMemory, clearAllSessions, resumeSession, reconnectSessionTerminal, reconnectOpsTerminal, registerSessionAlias, resolveSessionId, resumeQueueAfterCancel, syncPlanUsage, getSessionIdByTerminalId, clearSessionCentral, healSplitCard, setLaunchResumeId, resumableIdOf } from './sessionStore.js';
+import { findClaudeProcess, killSession, archiveSession, setSessionTitle, setSessionRemark, setSessionPinned, setPinnedOrder, setSessionRecap, setSessionRemoteVisible, setSessionAiPopupEnabled, setSessionHookLevel, setSessionAlertLevel, setSessionAccentColor, setSessionCharacterModel, setSummary, getSession, getAllSessions, detectSessionSource, createTerminalSession, findActiveSessionByConfig, deleteSessionFromMemory, clearAllSessions, resumeSession, reconnectSessionTerminal, reconnectOpsTerminal, registerSessionAlias, resolveSessionId, resumeQueueAfterCancel, syncPlanUsage, getSessionIdByTerminalId, clearSessionCentral, hasSplitTwin, healSplitCard, setLaunchResumeId, resumableIdOf } from './sessionStore.js';
 import { config as serverConfig, CONFIG_PATH as SERVER_CONFIG_PATH } from './serverConfig.js';
 import { saveServerConfigKeys } from './mobile/accountEnrollSetting.js';
 import { getLocalIP } from './networkInfo.js';
@@ -23,8 +24,12 @@ import { isPasswordEnabled, getTokenLineage, isLineageAlive, extractToken } from
 import { createTerminal, closeTerminal, closeTerminalAndWait, isTmuxBackedTerminal, getTerminals, listSshKeys, listTmuxSessions, writeToTerminal, writeWhenReady, maybeInjectUltracode, attachToTmuxPane, consumePendingLink, prefillTerminalOutput, setReplayBufferBytes, getTerminalSessionId } from './sshManager.js';
 import { terminateProcessTree } from './processMonitor.js';
 import { restartSessionTerminal, isSessionRestarting, holdSessionClosing } from './sessionRestart.js';
+import type { BuiltinSeats } from './mcp/builtinSeats.js';
+import { isAgendaFolder } from './mcp/runtime.js';
+import { serverBuiltinSeats } from './mcp/builtinSeatsWiring.js';
 import { checkTerminalCapacity } from './terminalCapacity.js';
 import { findLiveCodexPidPeers } from './sessionKillPolicy.js';
+import { forkParentIdOf } from './forkParent.js';
 import { createRecapService } from './sessionRecap.js';
 import { createDailyReviewService } from './dailyReview.js';
 import { runPrint } from './claudePrint.js';
@@ -42,6 +47,7 @@ import type { PromptSubmitter } from './promptSubmit.js';
 import { centralEscBook } from './mcp/escHold.js';
 import { clearTerminalOutput, getForegroundProcess, readTerminalScreenCells } from './sshManager.js';
 import { isSendPending, noteTerminalWrite, noteTypedInput, takeInputBox, typedImagePaths, type TakeRefusal, type TakenImage } from './inputBoxCapture.js';
+import { readClaudeImage } from './claudeImageCache.js';
 import { isAgentProcessName } from './mobile/phoneProfile.js';
 import { terminalHeard } from './heardTerminals.js';
 import { QUEUE_IMAGES_DIR, queueImageId } from './queueImages.js';
@@ -71,14 +77,22 @@ import { reconstructPermissionFlags, appendSessionName, stripClaudeSessionName, 
 import { stripCentralLaunch } from './mcp/launch.js';
 import { recordQueuePut } from './mcp/queuePutRefusals.js';
 import { MCP_CLIENT_PREFIX } from './mcp/policy.js';
+import { pinCodexCommand, type CodexMode } from './mcp/codexMode.js';
+import { codexPinSchema, historyAskSchema, historyCommand, historyFolder, historyLine, processNames, type HistoryAsk } from './mcp/historyOpen.js';
+import { historyDeps } from './mcp/historyDeps.js';
+import { restoreWorker } from './mcp/workerRestore.js';
+import { workers } from './mcp/workers.js';
+import { disownSession, sessionLaunchOf } from './sessionLaunch.js';
 import { isMcpEnabled } from './mcp/runtime.js';
 import { relaunchLineOf, TERMINAL_OPEN_CODE } from './mcp/relaunchRule.js';
 import { noteTerminalCloser } from './mcp/closedBy.js';
 import {
-  CENTRAL_LOCAL_ONLY, bareCliCommand, centralLaunchRefusal, centralRequestSchema, prepareCentralLaunch,
+  CENTRAL_LOCAL_ONLY, bareCliCommand, centralLaunchRefusal, centralRequestSchema, inertAgendaMarker, prepareCentralLaunch,
   prepareCentralRelaunch, relaunchCentralOrPlain, spawnCentralTerminal, discardCentralTerminal, logCentralDropped,
   type CentralCaller, type CentralLaunchContext, type CentralLaunchInput,
 } from './mcp/centralLaunch.js';
+import { centrals } from './mcp/centrals.js';
+import { mayBringBack } from './centralBook.js';
 import type { SessionCentralMarker } from '../src/types/central.js';
 import type { Session } from '../src/types/session.js';
 import { stripCodexLaunchFlags } from './codexNoDaemon.js';
@@ -751,6 +765,8 @@ const noteMediaSchema = z.object({
 });
 
 const agendaCreateSchema = z.object({
+  /** Chosen by the client, so a second try after a lost answer does not add the task twice. */
+  id: z.string().uuid().optional(),
   title: z.string().min(1).max(500),
   description: z.string().max(5000).optional(),
   priority: z.enum(['low', 'medium', 'high', 'urgent']).default('medium'),
@@ -765,6 +781,7 @@ const agendaUpdateSchema = z.object({
   tags: z.array(z.string().max(100)).max(20).optional(),
   dueDate: z.string().nullable().optional(),
   completed: z.boolean().optional(),
+  focused: z.boolean().optional(),
 });
 
 /** Helper: validate body with a Zod schema, send 400 on failure */
@@ -1125,17 +1142,19 @@ router.post('/sessions/clear-all', async (req: Request, res: Response) => {
  * conversation last ran (`historyResume.ts`). The Mac only: `requireVisibleSession` already refused a
  * remote device, to which a session the live store doesn't hold is unknown.
  */
-async function resumeFromHistory(sessionId: string, req: Request, res: Response): Promise<void> {
+async function resumeFromHistory(sessionId: string, req: Request, res: Response, ask: HistoryAsk | null): Promise<void> {
   const row = db.getSessionRow(sessionId);
   if (!row) { res.status(404).json({ error: 'Session not found' }); return; }
 
   const plan = await planHistoryResume(sessionId, row.project_path || '');
   if (!plan) {
-    res.status(409).json({ error: 'No saved Claude or Codex conversation for this session, so there is nothing to resume.' });
+    res.status(409).json({ error: 'No saved Claude or Codex conversation for this session, so there is nothing to resume.', code: 'NO_CONVERSATION' });
     return;
   }
   // Where it was launched (the folder `claude --resume` finds it from), else its last folder.
-  const workingDir = plan.workingDir || row.project_path || homedir();
+  const workingDir = ask ? historyFolder(plan, row.project_path) : plan.workingDir || row.project_path || homedir();
+  const refusal = ask && (await historyAskRefusal(sessionId, ask, plan, workingDir, row.title ?? ''));
+  if (refusal) { res.status(409).json({ error: 'That session cannot be resumed as asked.', code: refusal }); return; }
   if (!existsSync(workingDir)) {
     res.status(409).json({ error: `Its project folder no longer exists: ${workingDir}` });
     return;
@@ -1144,16 +1163,25 @@ async function resumeFromHistory(sessionId: string, req: Request, res: Response)
   if (!capacity.ok) { res.status(429).json({ error: capacity.error }); return; }
 
   const title = row.title || undefined;
-  const resumeCmd = buildResumeCommand({
-    sshCommand: plan.command,
-    sshConfig: { command: plan.command },
-    permissionMode: plan.permissionMode,
-    title,
-    model: plan.model,
-    effortLevel: plan.effortLevel,
-  }, sessionId);
+  const command = ask ? historyCommand(ask.cli, ask.permissionMode, ask.codex) : plan.command;
+  const resumeCmd = ask
+    ? command && historyLine(sessionId, command, plan, row.title)
+    : buildResumeCommand({
+      sshCommand: plan.command,
+      sshConfig: { command: plan.command },
+      permissionMode: plan.permissionMode,
+      title,
+      model: plan.model,
+      effortLevel: plan.effortLevel,
+    }, sessionId);
+  if (!command || !resumeCmd) { res.status(400).json({ error: 'Invalid session ID or mode' }); return; }
   const config: TerminalConfig = {
-    host: 'localhost', workingDir, command: plan.command, sessionTitle: title, model: plan.model, effortLevel: plan.effortLevel,
+    host: 'localhost', workingDir, command, sessionTitle: title, model: plan.model, effortLevel: plan.effortLevel,
+    ...(wasHandsOff(sessionId) ? { handsOff: true } : {}),
+    ...(ask?.permissionMode ? { permissionMode: ask.permissionMode } : {}),
+    ...(ask?.pinned ? { pinned: true } : {}),
+    ...(ask?.remark ? { remark: ask.remark } : {}),
+    ...(ask?.autoConfirmTrust === false ? { autoConfirmTrust: false as const } : {}),
   };
 
   try {
@@ -1166,6 +1194,7 @@ async function resumeFromHistory(sessionId: string, req: Request, res: Response)
     // restore aliases `originalSessionId`): a second click finds it running instead of opening a second
     // copy of the same conversation.
     registerSessionAlias(sessionId, terminalId);
+    if (ask) setLaunchResumeId(terminalId, sessionId);
     const creator = clientIdFromRequest(req);
     if (creator) presence.noteControlActivity(terminalId, creator);
     writeWhenReady(terminalId, `${resumeCmd}\r`);
@@ -1179,13 +1208,133 @@ async function resumeFromHistory(sessionId: string, req: Request, res: Response)
   }
 }
 
+/** Was it hands-off when it last ran? Not known counts as not, for the person's own resume. */
+function wasHandsOff(sessionId: string): boolean {
+  try {
+    return sessionLaunchOf(sessionId)?.handsOff === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Why a central's resume, judged and allowed a moment ago, does not go ahead now; null when it does. */
+async function historyAskRefusal(
+  sessionId: string,
+  ask: HistoryAsk,
+  plan: NonNullable<Awaited<ReturnType<typeof planHistoryResume>>>,
+  workingDir: string,
+  title: string,
+): Promise<'REFUSED' | 'CHANGED' | 'RUNNING' | null> {
+  try {
+    const launch = sessionLaunchOf(sessionId);
+    if (launch && (launch.handsOff || launch.kind !== 'session')) return 'REFUSED';
+    if (await historyDeps().wasCentral(sessionId)) return 'REFUSED';
+  } catch {
+    return 'REFUSED';
+  }
+  if (plan.cli !== ask.cli || plan.fileId !== ask.fileId || workingDir !== ask.folder) return 'CHANGED';
+  if (title !== ask.title || (plan.model ?? null) !== ask.model || (plan.effortLevel ?? null) !== ask.effort) return 'CHANGED';
+  return (await processNames(sessionId)) === false ? null : 'RUNNING';
+}
+
+/** The card an open terminal resumed this conversation in, under another id (Session.launchResumeId). */
+function cardResuming(conversationId: string): Session | null {
+  const all = Object.values(getAllSessions());
+  return all.find((s) => s.launchResumeId === conversationId && s.status !== SESSION_STATUS.ENDED && s.terminalId && isTerminalLive(s.terminalId)) ?? null;
+}
+
+/** History resumes going on, by conversation: a second one waits for the first, then finds its card. */
+const historyResuming = new Map<string, Promise<void>>();
+
+/** A workspace restore brings this conversation back: a history resume waits until that request has ended. */
+function holdHistory(conversationId: string, res: Response): void {
+  if (historyResuming.has(conversationId)) return;
+  historyResuming.set(conversationId, new Promise<void>((done) => {
+    res.once('close', () => {
+      historyResuming.delete(conversationId);
+      done();
+    });
+  }));
+}
+
+async function resumeHistoryOnce(sessionId: string, req: Request, res: Response, ask: HistoryAsk | null): Promise<void> {
+  for (let before = historyResuming.get(sessionId); before; before = historyResuming.get(sessionId)) await before;
+  const card = getSession(sessionId) ?? cardResuming(sessionId);
+  if (card) { res.json({ ok: true, alreadyRunning: true, sessionId: card.sessionId }); return; }
+  const run = resumeFromHistory(sessionId, req, res, ask);
+  const settled = run.then(() => undefined, () => undefined);
+  historyResuming.set(sessionId, settled);
+  try {
+    await run;
+  } finally {
+    historyResuming.delete(sessionId);
+  }
+}
 
 // ---- Central sessions (server/mcp) through relaunches ----
+
+/** A built-in session has one agent: an older card of its seat is not relaunched beside it. */
+function refuseSeatHeld(session: Parameters<BuiltinSeats['heldElsewhere']>[0] | null | undefined, res: Response): boolean {
+  if (!session || serverBuiltinSeats().heldElsewhere(session) === null) return false;
+  res.status(409).json({ ok: false, error: 'This built-in session is already running in another card.' });
+  return true;
+}
 
 /** Whether a terminal is open now. */
 function isTerminalLive(terminalId: string): boolean {
   return getTerminals().some((t) => t.terminalId === terminalId);
 }
+
+/** A central's call (policy.ts), whose relaunches are judged before they reach a route. */
+const fromCentralCall = (req: Request): boolean => str(req.headers['x-aasc-client-id']).startsWith(MCP_CLIENT_PREFIX);
+
+/**
+ * A central judged the card it named; folding a split pair first would relaunch the twin's command, folder and mode
+ * instead. Refused: the person's own relaunch folds them.
+ */
+function refuseSplitCard(req: Request, id: string, res: Response): boolean {
+  if (!fromCentralCall(req) || !hasSplitTwin(id)) return false;
+  res.status(409).json({ ok: false, error: 'That session is split over two cards' });
+  return true;
+}
+
+/** undefined: not a central's call. 'none': a central's, with no mode, so no Codex line. null: one that does not read. */
+type CodexPin = CodexMode | 'none' | undefined | null;
+
+/**
+ * The Codex mode a central's relaunch names (server/mcp/codexMode.ts), put on every command the card stores: the line
+ * builders below start from those, so both sides of a `||` carry it. Undefined for any other caller; null (refuse)
+ * for a mode or a command that does not read.
+ */
+function codexPinOf(req: Request): CodexPin {
+  if (!fromCentralCall(req)) return undefined;
+  const asked: unknown = (req.body as { codex?: unknown } | undefined)?.codex;
+  if (asked === undefined) return 'none';
+  const parsed = codexPinSchema.safeParse(asked);
+  return parsed.success ? parsed.data : null;
+}
+
+/** The card with its stored commands pinned to `mode`; null when one cannot be. The card itself is left as it is. */
+function withCodexPin(session: Session, mode: CodexPin): Session | null {
+  if (mode === undefined) return session;
+  if (mode === null) return null;
+  if (mode === 'none') {
+    const commands = [session.startupCommand, session.sshCommand, session.sshConfig?.command];
+    const codex = session.cliSource === 'codex' || commands.some((c) => typeof c === 'string' && agentKindOfCommand(c) === 'codex');
+    return codex ? null : session;
+  }
+  const pin = (line: string | undefined): string | undefined | null => (line ? pinCodexCommand(line, mode) : line);
+  const [startup, ssh, cfg] = [pin(session.startupCommand), pin(session.sshCommand), pin(session.sshConfig?.command)];
+  if (startup === null || ssh === null || cfg === null || !(startup || ssh || cfg)) return null;
+  return {
+    ...session,
+    startupCommand: startup,
+    sshCommand: ssh,
+    ...(session.sshConfig ? { sshConfig: { ...session.sshConfig, command: cfg } } : {}),
+  } as Session;
+}
+
+const CODEX_PIN_REFUSED = { ok: false, error: 'That Codex session cannot be relaunched with the mode it was asked for' };
 
 /** Who asks for a central's launch: this Mac or not, and the rooms this Mac has (a room central needs one). */
 export function centralCaller(req: Request): CentralCaller {
@@ -1205,7 +1354,7 @@ type CentralAsk =
 /**
  * What a POST /terminals request that names a central asks for. Without an id, a NEW central (refused for a
  * remote device: only this Mac may start one). This Mac's own request may bring back any central id (a
- * restore: its snapshot can hold one the server no longer knows). A remote device's may bring back only the
+ * restore: its snapshot can hold one no card has any more), as long as this AASC ran it (centralBook.ts). A remote device's may bring back only the
  * central of the card it restores (`originalSessionId`), when that card is one it can see, carries that
  * central and has no live terminal, and under that card's own kind and scope: an id taken on its word would
  * let it create a central, widen one or take one from a live session (Ruling 18). Any other id from a remote
@@ -1219,7 +1368,11 @@ function centralAskOf(
 ): CentralAsk {
   const { centralId } = requested;
   if (centralId === undefined) return { kind: 'new', input: requested };
-  if (requestIsLocal(req)) return { kind: 'relaunch', input: { ...requested, centralId } };
+  if (requestIsLocal(req)) {
+    const held = centrals.byId(centralId) !== null || Object.values(getAllSessions()).some((s) => s.central?.centralId === centralId);
+    if (!held && !mayBringBack(centralId)) return { kind: 'plain', centralId, reason: 'this AASC never ran it' };
+    return { kind: 'relaunch', input: { ...requested, centralId } };
+  }
   const card = originalSessionId === undefined ? null : getSession(originalSessionId);
   if (!card || card.central?.centralId !== centralId || !canSeeSession(false, card)) {
     return { kind: 'plain', centralId, reason: 'no card this device restores and can see carries it' };
@@ -1251,10 +1404,19 @@ router.post('/sessions/:id/resume', async (req: Request, res: Response) => {
   }
 
   if (refuseWhileRestarting(requestedId, res)) return;
+  if (refuseSplitCard(req, requestedId, res)) return;
   // A split card resumes its twin's thread, as one card (sessionStore.healSplitCard).
   const sessionId = healSplitCard(requestedId);
   const session = getSession(sessionId);
-  if (!session) { await resumeFromHistory(sessionId, req, res); return; }
+  if (refuseSeatHeld(session, res)) return;
+  // A central judged a card: what the history holds for that id was not judged.
+  // Only with `history` in the body did a central judge, and the person allow, the history session.
+  const central = fromCentralCall(req);
+  const history: unknown = central ? (req.body as { history?: unknown } | undefined)?.history : undefined;
+  const ask = history === undefined ? null : historyAskSchema.safeParse(history);
+  if (ask?.success === false) { res.status(400).json({ error: 'Invalid history resume' }); return; }
+  if (!session && central && !ask) { res.status(404).json({ error: 'Session not found' }); return; }
+  if (!session) { await resumeHistoryOnce(sessionId, req, res, ask?.data ?? null); return; }
 
   const allTerminals = getTerminals();
   // Still running in its terminal: nothing to resume, and the line below would be typed into the
@@ -1266,7 +1428,12 @@ router.post('/sessions/:id/resume', async (req: Request, res: Response) => {
     return;
   }
 
-  const resumeCmd = buildResumeCommand(session, resumableIdOf(session));
+  // A card came up meanwhile: what was judged and allowed is the history session, not this card.
+  if (ask) { res.status(409).json({ error: 'That session has a card now', code: 'CHANGED' }); return; }
+
+  const pinned = withCodexPin(session, codexPinOf(req));
+  if (!pinned) { res.status(400).json(CODEX_PIN_REFUSED); return; }
+  const resumeCmd = buildResumeCommand(pinned, resumableIdOf(session));
   const terminalExists = session.lastTerminalId && allTerminals.some(t => t.terminalId === session.lastTerminalId);
 
   if (terminalExists) {
@@ -1280,6 +1447,10 @@ router.post('/sessions/:id/resume', async (req: Request, res: Response) => {
     const result = resumeSession(sessionId);
     if ('error' in result) { res.status(400).json({ error: result.error }); return; }
 
+    // The person resumed it: a central's worker no more, in the terminal it keeps too.
+    workers.release(result.terminalId, 'adopted');
+    disownSession(result.terminalId);
+
     // Empty the shell's input line first (Ctrl-U, kill-line in zsh and bash). A CLI that exited fast leaves
     // xterm's late replies to its colour / cursor queries there as text ("1R10;rgb:…;rgb:…", Nov 2 2026), and
     // the line typed after them was glued on and failed. Its own write: the launch hooks below read the
@@ -1289,7 +1460,7 @@ router.post('/sessions/:id/resume', async (req: Request, res: Response) => {
     // its MCP flags on the line: its token is still valid and still in that shell's environment, so nothing
     // is minted. Every other card's line is typed raw, as before: writeWhenReady would also add the
     // status-line tap and Codex's --no-daemon, which this branch has never typed.
-    if (session.central) writeWhenReady(result.terminalId, `${resumeCmd}\r`);
+    if (session.central || isAgendaFolder(session.projectPath)) writeWhenReady(result.terminalId, `${resumeCmd}\r`);
     else writeToTerminal(result.terminalId, `${resumeCmd}\r`);
     maybeInjectUltracode(result.terminalId, session.effortLevel, resumeCmd);
 
@@ -1384,7 +1555,7 @@ const reconnects = new Map<string, { promise: Promise<ReconnectOutcome>; settled
  * or the conversation a restored card resumed. The RECONNECT button, the workspace restore of a card that came back
  * without its PTY, and a phone prompt to a card whose agent isn't running all come here.
  */
-export function reconnectCardTerminal(askedId: string, caller: CentralCaller): Promise<ReconnectOutcome> {
+export function reconnectCardTerminal(askedId: string, caller: CentralCaller, codex?: CodexPin): Promise<ReconnectOutcome> {
   // Follow an old id (term-* before the CLI re-keyed it) to the card, so every caller joins under one key: the restore
   // may still hold a saved id while the prompt route uses the current one.
   const requestedId = resolveSessionId(askedId) ?? askedId;
@@ -1405,7 +1576,7 @@ export function reconnectCardTerminal(askedId: string, caller: CentralCaller): P
   const entry: { promise: Promise<ReconnectOutcome>; settledAt: number | null; outcome: ReconnectOutcome | null } = {
     promise: Promise.resolve({ ok: false, status: 500, body: {} }), settledAt: null, outcome: null,
   };
-  entry.promise = openCardTerminal(sessionId, sessionId !== requestedId, caller).then((outcome) => {
+  entry.promise = openCardTerminal(sessionId, sessionId !== requestedId, caller, codex).then((outcome) => {
     entry.settledAt = Date.now();
     entry.outcome = outcome;
     if (!outcome.ok) reconnects.delete(sessionId);
@@ -1416,9 +1587,11 @@ export function reconnectCardTerminal(askedId: string, caller: CentralCaller): P
   return entry.promise;
 }
 
-async function openCardTerminal(sessionId: string, healed: boolean, caller: CentralCaller): Promise<ReconnectOutcome> {
-  const session = getSession(sessionId);
-  if (!session) return { ok: false, status: 404, body: { error: 'Session not found' } };
+async function openCardTerminal(sessionId: string, healed: boolean, caller: CentralCaller, codex?: CodexPin): Promise<ReconnectOutcome> {
+  const stored = getSession(sessionId);
+  if (!stored) return { ok: false, status: 404, body: { error: 'Session not found' } };
+  const session = withCodexPin(stored, codex);
+  if (!session) return { ok: false, status: 400, body: CODEX_PIN_REFUSED };
   if (session.source !== 'ssh' && !session.startupCommand) {
     return { ok: false, status: 400, body: { error: 'Reconnect requires SSH config or a known startup command' } };
   }
@@ -1516,7 +1689,9 @@ async function openCardTerminal(sessionId: string, healed: boolean, caller: Cent
 // Works for SSH sessions (using stored sshConfig) and hook-detected sessions
 // that have a captured startupCommand.
 router.post('/sessions/:id/reconnect-terminal', async (req: Request, res: Response) => {
-  const outcome = await reconnectCardTerminal(str(req.params.id), centralCaller(req));
+  if (refuseSplitCard(req, resolveSessionId(str(req.params.id)) ?? str(req.params.id), res)) return;
+  if (refuseSeatHeld(getSession(str(req.params.id)), res)) return;
+  const outcome = await reconnectCardTerminal(str(req.params.id), centralCaller(req), codexPinOf(req));
   if (!outcome.ok) {
     res.status(outcome.status).json(outcome.body);
     return;
@@ -1537,6 +1712,7 @@ router.post('/sessions/:id/restart-terminal', async (req: Request, res: Response
   }
   const session = getSession(requestedId);
   if (!session) { res.status(404).json({ ok: false, error: 'Session not found' }); return; }
+  if (refuseSeatHeld(session, res)) return;
   // The id that is typed is the card's own (an alias may have been followed above), so check that one too.
   if (!/^[a-zA-Z0-9_-]+$/.test(session.sessionId)) {
     res.status(400).json({ ok: false, error: 'Invalid session ID format' });
@@ -1562,10 +1738,12 @@ router.post('/sessions/:id/restart-terminal', async (req: Request, res: Response
     return;
   }
 
+  const pinned = withCodexPin(session, codexPinOf(req));
+  if (!pinned) { res.status(400).json(CODEX_PIN_REFUSED); return; }
   try {
     const outcome = await restartSessionTerminal(
       session.sessionId,
-      buildResumeCommand(session, resumeId),
+      buildResumeCommand(pinned, resumeId),
       centralCaller(req),
     );
     if (!outcome.ok) {
@@ -1592,12 +1770,21 @@ router.post('/sessions/:id/fork', async (req: Request, res: Response) => {
     return;
   }
 
+  // A fork whose own conversation is unknown is refused: `--continue` would fork the folder's newest one.
+  const forkParentId = forkParentIdOf(session);
+  if (!forkParentId) {
+    res.status(409).json({ error: 'This copy hasn’t reported its own conversation yet, so forking it could continue the wrong one.' });
+    return;
+  }
+
   const newTitle = `Fork of ${session.title || session.projectName}`;
   // buildForkCommand produces a fresh `claude --resume ... --fork-session` template
   // (no `-n` flag). Append `-n "<newTitle>"` so the new fork has its own name
   // rather than inheriting the original session's name from the resumed state.
   // A restored card still keyed by its terminal id forks the session its restore resumed, not `fork --last`.
-  const forkCmd = appendSessionName(buildForkCommand(session, resumableIdOf(session)), newTitle);
+  const pinned = withCodexPin(session, codexPinOf(req));
+  if (!pinned) { res.status(400).json(CODEX_PIN_REFUSED); return; }
+  const forkCmd = appendSessionName(buildForkCommand(pinned, forkParentId), newTitle);
 
   try {
     const cfg = session.sshConfig;
@@ -1669,7 +1856,9 @@ router.post('/sessions/:id/clone', async (req: Request, res: Response) => {
   try {
     const cfg = session.sshConfig;
     const newTitle = `Clone of ${session.title || session.projectName}`;
-    const baseCmd = session.startupCommand || cfg?.command || 'claude';
+    const pinned = withCodexPin(session, codexPinOf(req));
+    if (!pinned) { res.status(400).json(CODEX_PIN_REFUSED); return; }
+    const baseCmd = pinned.startupCommand || pinned.sshConfig?.command || 'claude';
     // Strip session-specific flags (--resume, --continue, --fork-session; a Codex line's `resume <id>` /
     // `fork <id>`) so a resumed session's stored startupCommand doesn't bleed into the clone, then strip the
     // name so the clone gets its own title. A Codex line keeps its own approval flags: the permission
@@ -1924,18 +2113,9 @@ router.post('/sessions/:id/kill', async (req: Request, res: Response) => {
   // connected client schedule a pinnedRespawn that nothing can recall.
   if (mem.pinned) setSessionPinned(sessionId, false);
 
-  let processSurvived = false;
-  if (pid) {
-    const dead = await terminateProcessTree(pid);
-    if (!dead) {
-      processSurvived = true;
-      log.error('api', `PID ${pid} survived SIGKILL for session ${sessionId.slice(0, 8)}`);
-    }
-  }
-
-  // Always tear down the PTY/terminal record (closes the login shell + reaps any
-  // remaining descendant groups via reapPtyChildren inside closeTerminal).
-  // A central's kill is that close alone, and it waits: what ran in the terminal
+  // The terminal first (it closes the login shell and reaps its descendant groups via reapPtyChildren): a
+  // resumed card's shell runs `claude --resume x || claude`, so ending the agent while that shell lives
+  // starts the fallback, and the killed card takes over its session. A central's kill is that close alone, and it waits: what ran in the terminal
   // must be gone before the card says ENDED.
   if (fromCentral && terminalId) {
     if (!(await closeTerminalAndWait(terminalId))) {
@@ -1945,6 +2125,15 @@ router.post('/sessions/:id/kill', async (req: Request, res: Response) => {
     }
   } else if (terminalId) {
     closeTerminal(terminalId);
+  }
+
+  let processSurvived = false;
+  if (pid) {
+    const dead = await terminateProcessTree(pid);
+    if (!dead) {
+      processSurvived = true;
+      log.error('api', `PID ${pid} survived SIGKILL for session ${sessionId.slice(0, 8)}`);
+    }
   }
 
   // Don't lie: if we resolved a PID and it outlived even SIGKILL, report failure
@@ -2102,10 +2291,19 @@ router.put('/sessions/:id/title', (req: Request, res: Response) => {
 // Update the session's progress remark. Same shape as /title: setSessionRemark
 // mutates the in-memory session AND persists to SQLite; the value rides the next
 // SESSION_UPDATE broadcast so every open browser converges.
+/** Tells every window of a card's change: one that never hears of it leaves it out of the snapshot it saves. */
+async function announceCard(id: string): Promise<void> {
+  const session = getSession(resolveSessionId(id) ?? id);
+  if (!session) return;
+  const { broadcast } = await import('./wsManager.js');
+  broadcast({ type: WS_TYPES.SESSION_UPDATE, session });
+}
+
 router.put('/sessions/:id/remark', (req: Request, res: Response) => {
   const body = validateBody(remarkSchema, req.body, res);
   if (!body) return;
   setSessionRemark(str(req.params.id), body.remark);
+  void announceCard(str(req.params.id));
   res.json({ ok: true });
 });
 
@@ -2389,6 +2587,7 @@ router.put('/sessions/:id/pinned', (req: Request, res: Response) => {
   const body = validateBody(pinnedSchema, req.body, res);
   if (!body) return;
   setSessionPinned(str(req.params.id), body.pinned);
+  void announceCard(str(req.params.id));
   res.json({ ok: true });
 });
 
@@ -2572,6 +2771,10 @@ router.post('/terminals', async (req: Request, res: Response) => {
   const centralRequest = body.isFork || body.isFloating ? undefined : body.central;
   if (body.central && !centralRequest) log.warn('api', 'Dropped a central request for a fork or floating session');
   const centralAsk = centralRequest ? centralAskOf(req, centralRequest, body.originalSessionId) : null;
+  if (centralAsk?.kind === 'new' && centralRequest?.kind === 'agenda') {
+    res.status(400).json({ ok: false, error: 'The Agenda session is started from its own seat' });
+    return;
+  }
   if (centralAsk?.kind === 'new' && !requestIsLocal(req)) {
     res.status(403).json({ ok: false, error: CENTRAL_LOCAL_ONLY });
     return;
@@ -2671,6 +2874,17 @@ router.post('/terminals', async (req: Request, res: Response) => {
     // here": its id is not the device's to learn (AASC-28). It gets a new one.
     const isLocalCaller = requestIsLocal(req);
     const reusable = (s: Parameters<typeof canSeeSession>[1]): boolean => isLocalCaller || canSeeSession(false, s);
+    // A built-in seat that runs already is that session: a restore racing its Start must not open a second agent.
+    if (centralAsk?.kind === 'relaunch') {
+      const seats = serverBuiltinSeats();
+      await seats.settled(centralAsk.input.centralId);
+      const seated = seats.seatOf(centralAsk.input.centralId) === null ? null : seats.running(centralAsk.input.centralId);
+      const card = seated === null ? null : getSession(seated);
+      if (card && reusable(card)) {
+        res.json({ ok: true, terminalId: card.sessionId, deduplicated: true, hasTerminal: !!card.terminalId });
+        return;
+      }
+    }
     if (!body.forceNew) {
       // Priority 1: exact match by originalSessionId (workspace snapshot restart)
       // This correctly distinguishes multiple sessions sharing the same project path.
@@ -2701,6 +2915,7 @@ router.post('/terminals', async (req: Request, res: Response) => {
     // Workspace restore resume: rebuild Claude/Codex launch commands to resume
     // the actual conversation instead of blindly re-running sshConfig.command.
     const resumeId = body.resumeSessionId;
+    if (resumeId) holdHistory(resumeId, res);
     let resumeLaunchCmd: string | null = null;
     if (resumeId) {
       resumeLaunchCmd = buildResumeCommand(
@@ -2736,6 +2951,7 @@ router.post('/terminals', async (req: Request, res: Response) => {
     // or respawn sends the card's centralId and gets the same central back with a new token, or a plain
     // session when it cannot (Ruling 16: the card is never dropped over its central). A NEW central is
     // refused up front (400 / 409) when it could not be a working one.
+    if (centralAsk?.kind === 'plain' && centralRequest?.kind === 'agenda') config.central = inertAgendaMarker();
     if (centralAsk && centralAsk.kind !== 'plain') {
       const centralContext: CentralLaunchContext = {
         command: resumeLaunchCmd ?? startupLaunchCmd ?? config.command ?? '',
@@ -2745,6 +2961,7 @@ router.post('/terminals', async (req: Request, res: Response) => {
         roomExists: (roomId) => roomsService.current().some((room) => room.id === roomId),
         remoteHost: resolvedHost !== 'localhost',
         tmux: !!(config.useTmux || config.tmuxSession),
+        title: body.sessionTitle ?? null,
       };
       if (centralAsk.kind === 'relaunch') {
         // A new card: a central live in any terminal stays where it is (`own: null`).
@@ -2821,7 +3038,21 @@ router.post('/terminals', async (req: Request, res: Response) => {
       registerSessionAlias(body.originalSessionId, terminalId);
     }
     // Until a hook re-keys the card, this is how it knows its conversation (Session.launchResumeId).
-    if (resumeLaunchCmd && resumeId) setLaunchResumeId(terminalId, resumeId);
+    const conversationId = resumeLaunchCmd && resumeId ? resumeId : null;
+    const agent = /^(?:\S*\/)?(claude|codex)(?:\s|$)/.exec(config.command || config.startupCommand || '')?.[1] as 'claude' | 'codex' | undefined;
+    // Only the device that restores the workspace, on this Mac: a request elsewhere names any id it likes.
+    const restores = isLocalCaller && presence.holdsRestoreClaim(clientIdFromRequest(req));
+    if (restores && body.originalSessionId && agent && !clientIdFromRequest(req)?.startsWith(MCP_CLIENT_PREFIX) && !config.central && !config.isFloating) {
+      try {
+        restoreWorker(
+          { terminalId, conversationId, oldId: body.originalSessionId, handsOff: config.handsOff === true, folder: config.workingDir ?? '', cli: agent, now: Date.now() },
+          workers,
+        );
+      } catch (err) {
+        log.warn('mcp', `Restoring a worker's owner failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    if (conversationId) setLaunchResumeId(terminalId, conversationId);
 
     // Inject the resume command once the shell is ready.
     // For remote SSH sessions, prepend `cd` + AGENT_MANAGER_TERMINAL_ID export since
@@ -3020,7 +3251,14 @@ router.post('/terminals/:id/prefill-output', requireLocalOnly, (req: Request, re
  * an anonymous remote request is not arbitrated: it is refused (409, already sent).
  */
 function mayTypeInto(req: Request, res: Response, terminalId: string): boolean {
-  if (requestIsLocal(req)) return true;
+  if (requestIsLocal(req)) {
+    // A terminal client has no queue of its own: what it sends, a person typed.
+    if (clientRoleOf(req) === 'cli') {
+      workers.release(terminalId, 'adopted');
+      disownSession(terminalId);
+    }
+    return true;
+  }
   const clientId = clientIdFromRequest(req);
   const sessionId = sessionIdOfTerminal(terminalId);
   if (!clientId || !sessionId || !presence.noteControlActivity(sessionId, clientId)) {
@@ -3072,7 +3310,7 @@ const TAKE_REFUSALS: Record<TakeRefusal, { status: number; code: string; error: 
   'unknown-image': {
     status: 409,
     code: 'UNKNOWN_IMAGE',
-    error: "Claude's input box holds an image AASC didn't attach (pasted with Claude's own Ctrl+V, or removed since). Move that prompt by hand.",
+    error: "An image in Claude's input box can't be read. Remove it there and try again, or move that prompt by hand.",
   },
 };
 
@@ -3097,6 +3335,12 @@ async function loadTakenImage(path: string): Promise<TakenImage | null> {
   }
 }
 
+/** Image `n` of the local Claude conversation in this terminal, from Claude's own files. */
+async function claudeImageOf(terminalId: string, n: number): Promise<TakenImage | null> {
+  const card = Object.values(getAllSessions()).find((s) => s.terminalId === terminalId && s.status !== SESSION_STATUS.ENDED);
+  return card ? readClaudeImage(card.sessionId, n) : null;
+}
+
 router.post('/terminals/:id/take-input', requireVisibleTerminal, async (req: Request, res: Response) => {
   const terminalId = str(req.params.id);
   if (!mayTypeInto(req, res, terminalId)) return;
@@ -3109,6 +3353,7 @@ router.post('/terminals/:id/take-input', requireVisibleTerminal, async (req: Req
       sendPending: (id) => isSendPending(id),
       typedImages: (id) => typedImagePaths(id, TYPED_IMAGE_ROOTS),
       loadImage: loadTakenImage,
+      claudeImage: claudeImageOf,
     });
     if (!result.ok) {
       const refusal = TAKE_REFUSALS[result.reason];
@@ -4665,6 +4910,13 @@ function broadcastPresence(): void {
 
 // ---- Agenda Tasks ----
 
+/** Every device re-reads its list. The write is done by now, so a failure here never fails the request. */
+function announceAgendaChange(): void {
+  import('./wsManager.js')
+    .then(({ broadcast }) => broadcast({ type: WS_TYPES.AGENDA_UPDATE }))
+    .catch((err: unknown) => log.warn('api', `Agenda update not announced: ${err instanceof Error ? err.message : String(err)}`));
+}
+
 router.get('/agenda', (_req: Request, res: Response) => {
   try {
     const completedParam = str(_req.query.completed);
@@ -4682,9 +4934,14 @@ router.post('/agenda', (req: Request, res: Response) => {
   const body = validateBody(agendaCreateSchema, req.body, res);
   if (!body) return;
   try {
+    const already = body.id ? db.getAgendaTaskById(body.id) : null;
+    if (already) {
+      res.json({ ok: true, data: already });
+      return;
+    }
     const now = new Date().toISOString();
     const task = {
-      id: crypto.randomUUID(),
+      id: body.id ?? crypto.randomUUID(),
       title: body.title,
       description: body.description,
       priority: body.priority,
@@ -4695,6 +4952,7 @@ router.post('/agenda', (req: Request, res: Response) => {
       updatedAt: now,
     };
     db.upsertAgendaTask(task);
+    announceAgendaChange();
     res.json({ ok: true, data: task });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -4714,24 +4972,9 @@ router.put('/agenda/:id', (req: Request, res: Response) => {
       return;
     }
     const now = new Date().toISOString();
-    const updated = {
-      ...existing,
-      ...body,
-      id,
-      updatedAt: now,
-      // AgendaTask.dueDate is `string | undefined` — never `null` — but the
-      // update schema allows `dueDate: null` to explicitly clear it. Normalize
-      // here rather than widening the type: `rowToAgendaTask` already turns a
-      // NULL column back into `undefined` on the next read, so this just keeps
-      // the in-memory object consistent with what a re-fetch would produce.
-      dueDate: body.dueDate === null ? undefined : (body.dueDate ?? existing.dueDate),
-      completedAt: body.completed === true && !existing.completed
-        ? now
-        : body.completed === false
-          ? undefined
-          : existing.completedAt,
-    };
+    const updated = applyAgendaUpdate(existing, body, now);
     db.upsertAgendaTask(updated);
+    announceAgendaChange();
     res.json({ ok: true, data: updated });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -4749,6 +4992,7 @@ router.delete('/agenda/:id', (req: Request, res: Response) => {
       return;
     }
     db.deleteAgendaTask(id);
+    announceAgendaChange();
     res.json({ ok: true });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -4766,13 +5010,9 @@ router.patch('/agenda/:id/toggle', (req: Request, res: Response) => {
       return;
     }
     const now = new Date().toISOString();
-    const toggled = {
-      ...existing,
-      completed: !existing.completed,
-      completedAt: !existing.completed ? now : undefined,
-      updatedAt: now,
-    };
+    const toggled = applyAgendaToggle(existing, now);
     db.upsertAgendaTask(toggled);
+    announceAgendaChange();
     res.json({ ok: true, data: toggled });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);

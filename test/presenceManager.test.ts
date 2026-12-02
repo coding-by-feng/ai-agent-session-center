@@ -35,6 +35,7 @@ import {
   canControl,
   claimControl,
   noteControlActivity,
+  onSessionInput,
   releaseControl,
   releaseAllControls,
   migrateControl,
@@ -379,5 +380,20 @@ describe('presenceSnapshot', () => {
     expect(snap.controllers[0].online).toBe(true);
     expect(snap.restoreOwner).toBe(DESKTOP.clientId);
     expect(snap.workspaceWriter).toBe(DESKTOP.clientId);
+  });
+});
+
+describe('onSessionInput', () => {
+  it('is told of input only, and one that throws costs neither the key nor the next listener', () => {
+    const heard: string[] = [];
+    const stopBad = onSessionInput(() => { throw new Error('boom'); });
+    const stop = onSessionInput((id) => { heard.push(id); });
+    expect(noteControlActivity('s1', 'd1', false)).toBe(true);
+    expect(noteControlActivity('s1', 'd1')).toBe(true);
+    expect(heard).toEqual(['s1']);
+    stopBad();
+    stop();
+    noteControlActivity('s1', 'd1');
+    expect(heard).toEqual(['s1']);
   });
 });

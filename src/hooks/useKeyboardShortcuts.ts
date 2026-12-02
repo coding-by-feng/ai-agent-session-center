@@ -11,6 +11,7 @@ import { showToast } from '@/components/ui/ToastContainer';
 import { jumpToSessionNumber } from '@/lib/sessionJump';
 import { SESSION_SEARCH_FOCUS_EVENT } from '@/lib/sessionStrip';
 import { DEVICES_SWITCH_EVENT } from '@/lib/devicesSwitcher';
+import { AGENDA_TOGGLE_EVENT } from '@/lib/agendaToggle';
 import { IS_LITE } from '@/lib/edition';
 import { useQuickCreateStore } from '@/stores/quickCreateStore';
 import { isPopoutWindow } from '@/lib/windowRole';
@@ -101,7 +102,9 @@ export function useKeyboardShortcuts(): void {
       // (⌘K), which never reaches the shell. A bare Ctrl+letter stays the terminal's (Ctrl+K kills the line).
       if (isTyping(e)) {
         const inXterm = !!(e.target as HTMLElement)?.closest?.('.xterm');
-        if (!inXterm || !isTerminalPassThrough(e)) return;
+        // The AGENDA key works in text fields too: from the new-task box it is the way back.
+        const agendaKey = isTerminalPassThrough(e) && useShortcutStore.getState().findActionForEvent(e) === 'toggleAgenda';
+        if (!agendaKey && (!inXterm || !isTerminalPassThrough(e))) return;
         // fall through to shortcut lookup
       }
 
@@ -150,6 +153,11 @@ function dispatchAction(actionId: string): void {
       // a dialog, which would keep the focus the panel is about to take.
       if (useUiStore.getState().activeModal) return;
       document.dispatchEvent(new CustomEvent(DEVICES_SWITCH_EVENT));
+      break;
+    case 'toggleAgenda':
+      // useAgendaToggle (App.tsx, inside the router) navigates. A pop-out has no AGENDA.
+      if (useUiStore.getState().activeModal || isPopoutWindow()) return;
+      document.dispatchEvent(new CustomEvent(AGENDA_TOGGLE_EVENT));
       break;
     default:
       if (actionId.startsWith('fileBrowser')) {

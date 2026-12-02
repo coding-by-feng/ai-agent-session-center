@@ -11,6 +11,7 @@ import { allTools } from '../../server/mcp/registry.js';
 import type { CentralRecord } from '../../server/mcp/types.js';
 import { createWorkerRegistry, type WorkerRegistry } from '../../server/mcp/workers.js';
 import { fail, makeCentral, makeCtx, makeSession, NOW, ok, run, runRefused, type Answer, type CtxOptions } from './toolHarness.js';
+import { resumeIdOf } from '../../server/mcp/tools/sessionLife.js';
 
 vi.mock('../../server/logger.js', () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), debugJson: vi.fn(), isDebug: false },
@@ -91,7 +92,7 @@ function world(o: WorldOptions = {}) {
     ...o.routes,
   };
   const h = makeCtx({ central, sessions: [cardOf(central, o.centralMode ?? 'default'), card, ...(o.extra ?? [])], workers, routes, ...o.ctx });
-  seam.open = { knownProjects: async () => [PROJ], home: HOME, realpath: async (p: string) => p, planWindowPct: () => null, now: () => NOW, workers, ...o.deps };
+  seam.open = { knownProjects: async () => [PROJ], home: HOME, realpath: async (p: string) => p, planWindowPct: () => null, codexConfig: async () => ({ sandbox: null, approval: null, network: false, extraRoots: false, reviewer: 'user', projectCode: false }), codexTurn: async () => null, codexCwd: async () => null, now: () => NOW, workers, ...o.deps };
   const posts = () => h.client.calls.filter((c) => c.method === 'POST');
   return { ...h, central, workers, card, posts };
 }
@@ -127,13 +128,13 @@ describe('the four relaunches: happy paths', () => {
   it('they are phase-3 writes of the sessions toolset whose descriptions say the rules', () => {
     for (const name of TOOLS) {
       const tool = allTools().find((t) => t.name === name);
-      expect(tool, name).toMatchObject({ toolset: 'sessions', risk: 'write', phase: 3 });
+      expect(tool, name).toMatchObject({ toolset: 'sessions', risk: name === 'session_resume' ? 'ask' : 'write', phase: 3 });
       expect(tool?.description, name).toContain('never looser than your own permission mode');
     }
     const d = (n: string) => allTools().find((t) => t.name === n)?.description ?? '';
     expect(d('session_resume')).toMatch(/ended sessions only/i);
     expect(d('session_reconnect')).toMatch(/ended sessions only/i);
-    expect(d('session_resume')).toContain('History in AASC');
+    expect(d('session_resume')).toContain('only in the history');
     for (const n of ['session_fork', 'session_clone']) expect(d(n)).toContain('your own sessions (at most your cap open, 8 unless set: scope_get shows it; 10 opens a minute)');
   });
 });
@@ -241,7 +242,7 @@ describe('the rails', () => {
     const w = world();
     const err = await runRefused('session_resume', { id: 'hist-0000-unknown' }, w.ctx);
     expect(err.code).toBe('NOT_FOUND');
-    expect(err.hint).toContain('resume it from History in AASC');
+    expect(err.hint).toContain('full id');
     expect(err.hint).not.toContain('hist-0000');
   });
 
@@ -462,5 +463,40 @@ describe('session_fork title rule (Ruling P3-23)', () => {
     const result = await run('session_fork', { id: ID }, w.ctx);
     expect(w.client.calls.filter((c) => c.method === 'PUT')).toEqual([]);
     expect(result.data).not.toHaveProperty('titled');
+  });
+});
+
+describe('a Codex card (Dec 2026)', () => {
+  const LOOSE = { sandbox: 'danger-full-access', approval: 'never', network: false, extraRoots: false, reviewer: 'user' } as const;
+  it('a bare one on a never / full-access config is DENIED on each relaunch; a pinned one goes with its mode', async () => {
+    for (const tool of TOOLS) {
+      const bare = world({ centralMode: 'auto', card: ended({ cliSource: 'codex', startupCommand: 'codex' }), deps: { codexConfig: async () => LOOSE } });
+      expect((await runRefused(tool, { id: ID }, bare.ctx)).code, tool).toBe('DENIED');
+      expect(bare.posts(), tool).toEqual([]);
+      // Its card reads bypass, as the hook says for every `never`: the line is what decides.
+      const card = ended({ cliSource: 'codex', permissionMode: 'bypassPermissions', startupCommand: 'codex -s read-only -a never' });
+      const pinned = world({ centralMode: 'plan', card, deps: { codexConfig: async () => LOOSE } });
+      await run(tool, { id: ID }, pinned.ctx);
+      expect(pinned.posts()[0].body, tool).toEqual({ codex: { sandbox: 'read-only', approval: 'never', network: false, extraRoots: false, reviewer: 'user' } });
+    }
+  });
+  it('one whose conversation last ran in another folder is refused on each relaunch but a clone', async () => {
+    const asked: string[] = [];
+    const deps = { codexCwd: async (t: string) => { asked.push(t); return '/elsewhere'; } };
+    for (const tool of TOOLS) {
+      const w = world({ centralMode: 'bypassPermissions', card: ended({ cliSource: 'codex', startupCommand: 'codex -s read-only -a never' }), deps });
+      if (tool === 'session_clone') await run(tool, { id: ID }, w.ctx);
+      else expect((await runRefused(tool, { id: ID }, w.ctx)).code, tool).toBe('UNAVAILABLE');
+    }
+    expect(new Set(asked)).toEqual(new Set([ID]));
+    // A restored card is still keyed by its terminal: the conversation is the one its restore resumed.
+    expect(resumeIdOf({ ...ended(), sessionId: 'term-1', launchResumeId: 'thread' })).toBe('thread');
+    expect(resumeIdOf({ ...ended(), launchResumeId: 'thread' })).toBe(ID);
+  });
+  it('one with no command, or one that is no codex, is refused', async () => {
+    for (const over of [{ startupCommand: undefined }, { startupCommand: 'codex -s read-only', sshCommand: 'claude' }, { cliSource: 'claude' as const, startupCommand: 'claude', sshCommand: 'codex' }]) {
+      const w = world({ centralMode: 'bypassPermissions', card: ended({ cliSource: 'codex', source: 'ssh', ...over }) });
+      expect((await runRefused('session_fork', { id: ID }, w.ctx)).code).toBe('INVALID');
+    }
   });
 });

@@ -55,13 +55,14 @@ describe('scope_get', () => {
       centralId: 'central-room-1',
       kind: 'room',
       scopeRef: 'r1',
+      name: null,
       scopeName: 'Backend',
       cli: 'codex',
       permissionMode: 'default',
       toolsets: ['sessions', 'conversation', 'system'],
       inScopeCount: 2,
       liveCount: 1,
-      ownWorkers: { live: 0, max: 8, setting: 'mcp.maxLiveWorkers' },
+      ownWorkers: { live: 0, max: 8, setting: 'mcp.maxLiveWorkers', totalMax: 40 },
       playbook: centralInstructions('room', MCP_MAX_PHASE),
     });
   });
@@ -199,6 +200,7 @@ describe('central_list', () => {
       centralId: 'c-room',
       kind: 'room',
       scopeRef: 'r1',
+      name: null,
       scopeName: 'Backend',
       cli: 'codex',
       toolsets: ['sessions', 'rooms'],

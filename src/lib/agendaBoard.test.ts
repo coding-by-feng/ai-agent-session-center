@@ -1,0 +1,93 @@
+// The desktop board: the Focus section, the quick filters, the groupings, the age label, the links.
+import { describe, it, expect } from 'vitest';
+import type { AgendaFilter, AgendaTask } from '@/types';
+import { ageLabel, buildAgendaBoard, localDate, splitLinks, type AgendaBoardView } from './agendaBoard';
+
+const NOW = new Date(2026, 11, 1, 12);
+const t = (id: string, over: Partial<AgendaTask> = {}): AgendaTask => ({
+  id, title: `Task ${id}`, priority: 'medium', tags: [], completed: false,
+  createdAt: '2026-11-30T00:00:00Z', updatedAt: '2026-11-30T00:00:00Z', ...over,
+});
+const filter: AgendaFilter = { search: '', priority: 'all', tag: 'all', showCompleted: false, sortBy: 'priority' };
+const view: AgendaBoardView = { quick: 'all', groupBy: 'priority' };
+const build = (tasks: AgendaTask[], f: Partial<AgendaFilter> = {}, v: Partial<AgendaBoardView> = {}) =>
+  buildAgendaBoard(tasks, { ...filter, ...f }, { ...view, ...v }, NOW);
+const ids = (b: ReturnType<typeof build>) => b.groups.map((g) => [g.id, g.tasks.map((x) => x.id)]);
+
+describe('Focus', () => {
+  const tasks = [t('a', { focusedAt: '2026-12-01T02:00:00Z' }), t('b'), t('c', { focusedAt: '2026-12-01T01:00:00Z' })];
+  it('lists focused tasks in the order they were focused, and not below', () => {
+    const b = build(tasks);
+    expect(b.focused.map((x) => x.id)).toEqual(['c', 'a']);
+    expect(ids(b)).toEqual([['medium', ['b']]]);
+    expect(b.counts.all).toBe(1);
+  });
+  it('ignores every filter', () => {
+    const b = build(tasks, { search: 'zzz', tag: 'none' }, { quick: 'overdue' });
+    expect(b.focused).toHaveLength(2);
+    expect(b.groups).toEqual([]);
+  });
+  it('never holds a completed task', () => {
+    expect(build([t('a', { completed: true, focusedAt: 'x' })]).focused).toEqual([]);
+  });
+});
+
+describe('quick filters', () => {
+  const tasks = [
+    t('over', { dueDate: '2026-11-30' }), t('today', { dueDate: '2026-12-01' }),
+    t('old', { updatedAt: '2026-10-20T00:00:00Z' }), t('done', { completed: true, dueDate: '2026-11-01' }),
+  ];
+  it('counts open tasks', () => expect(build(tasks).counts).toEqual({ all: 3, today: 1, overdue: 1, stale: 1 }));
+  it.each([['today', 'today'], ['overdue', 'over'], ['stale', 'old']] as const)('%s', (quick, id) =>
+    expect(ids(build(tasks, {}, { quick }))).toEqual([['medium', [id]]]));
+  it('counts what search leaves, whichever quick filter is on', () =>
+    expect(build(tasks, { search: 'task over' }, { quick: 'stale' }).counts.overdue).toBe(1));
+  it('search reads tags', () =>
+    expect(build([t('a', { tags: ['Ops'] }), t('b')], { search: '#ops' }).counts.all).toBe(1));
+});
+
+describe('grouping', () => {
+  const tasks = [
+    t('a', { dueDate: '2026-11-30', tags: ['x', 'y'] }), t('b', { dueDate: '2026-12-01' }),
+    t('c', { dueDate: '2026-12-08', tags: ['y'] }), t('d', { dueDate: '2026-12-09' }), t('e', { priority: 'urgent' }),
+  ];
+  it('by due date', () =>
+    expect(ids(build(tasks, {}, { groupBy: 'due' }))).toEqual([['overdue', ['a']], ['today', ['b']], ['week', ['c']], ['later', ['d']], ['none', ['e']]]));
+  it('by first tag, so a task is listed once', () =>
+    expect(build(tasks, {}, { groupBy: 'tag' }).groups.map((g) => [g.label, g.tasks.length])).toEqual([['#x', 1], ['#y', 1], ['No tag', 3]]));
+  it('a filtered tag heads its own group', () =>
+    expect(build(tasks, { tag: 'y' }, { groupBy: 'tag' }).groups.map((g) => g.label)).toEqual(['#y']));
+  it('none is one list', () => expect(build(tasks, {}, { groupBy: 'none' }).groups.map((g) => g.tasks.length)).toEqual([5]));
+});
+
+describe('ageLabel', () => {
+  it('starts at 30 days', () => {
+    const ago = (days: number) => new Date(NOW.getTime() - days * 86_400_000).toISOString();
+    expect([ageLabel(ago(29), NOW), ageLabel(ago(30), NOW)]).toEqual([null, '30 d']);
+  });
+  it.each([['2026-11-20', null], ['2026-09-20', '2 mo'], ['2026-04-30', '7 mo'], ['2025-11-01', '1 y'], ['nonsense', null]])('%s → %s', (d, out) =>
+    expect(ageLabel(`${d}T00:00:00Z`, NOW)).toBe(out));
+});
+
+describe('localDate', () => it('is the local day', () => expect(localDate(new Date(2026, 0, 5, 23, 59))).toBe('2026-01-05')));
+
+describe('splitLinks', () => {
+  it('shortens a long address and keeps the real one', () => {
+    const url = 'https://www.example.com/a/very/long/path/to/some/page-name?x=1';
+    expect(splitLinks(`Read ${url}.`)).toEqual([{ text: 'Read ' }, { text: 'example.com/…/page-name', href: url }, { text: '.' }]);
+  });
+  it('stops at Chinese punctuation, and leaves other schemes as text', () => {
+    expect(splitLinks('看https://a.b/c，然后 javascript:alert(1)')).toEqual([{ text: '看' }, { text: 'a.b/c', href: 'https://a.b/c' }, { text: '，然后 javascript:alert(1)' }]);
+  });
+  it('keeps a balanced closing bracket', () =>
+    expect(splitLinks('(https://a.b/x_(y))').map((p) => p.href).filter(Boolean)).toEqual(['https://a.b/x_(y)']));
+  it('reads an encoded path, but never shows characters that could reorder it', () => {
+    expect(splitLinks('https://a.b/%E9%A2%84%E7%BA%A6')[0].text).toBe('a.b/预约');
+    expect(splitLinks('https://a.b/%E2%80%AEx')[0].text).toBe('a.b/%E2%80%AEx');
+    expect(splitLinks('https://a.b/100%')[0].text).toBe('a.b/100%');
+  });
+  it.each(['http://localhost:3333/x', 'http://127.0.0.1/', 'http://[::1]/'])('a local address stays text: %s', (text) => {
+    expect(splitLinks(text)).toEqual([{ text }]);
+  });
+  it('a bad address stays text', () => expect(splitLinks('http://')).toEqual([{ text: 'http://' }]));
+});

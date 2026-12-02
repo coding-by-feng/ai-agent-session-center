@@ -91,6 +91,8 @@ export interface DriveOptions {
   ownTaskId?: string;
   /** Ask only: a refusal is not written to the activity log (the caller says what it did instead). */
   quiet?: boolean;
+  /** Ask only, and write nothing after: the session is not held against other global centrals (globalHold.ts). */
+  probe?: boolean;
   /**
    * The session is this child central's own card, and the task is handed down to it (Ruling P4-8): the policy's
    * hand-off rails (policy.ts `assertMayHandOff`: a global caller, a room or project child) instead of a steer's.
@@ -186,6 +188,11 @@ export interface ToolContext {
    */
   mayEnd(session: Session): void;
   /**
+   * May this central write what hangs on this session (its notes, an alert about it, its room's level)? Refused only to a
+   * global central, for another global central's card and its own workers: hands-off and scope are each tool's.
+   */
+  mayTouch(session: Session): void;
+  /**
    * True only while this run carries out a confirmation the person allowed (within the gate's wait, or through
    * `confirm_wait`); false for a run whose `confirm` needed no card, and for every tool that does not wait. A tool with
    * a no-card exemption (P5-4) checks it at run time: an exempt call whose card needs asking now is refused.
@@ -238,16 +245,25 @@ export function allTools(): ToolDef[] {
   return ALL_TOOLSETS.flatMap((toolset) => [...toolsByToolset[toolset]]);
 }
 
+/** What the agenda central has beside the `agenda` toolset. */
+const AGENDA_EXTRA_TOOLS: ReadonlySet<string> = new Set(['scope_get', 'confirm_wait']);
+
 /**
  * The tools a central is given: those of its own toolsets whose phase is `maxPhase` or earlier, in the
  * order `tools` lists them. `tools` defaults to every registered tool; the endpoint passes its own list
  * (`McpDeps.tools`), which is how tests give a central stub tools.
  */
 export function toolsFor(
-  central: Pick<CentralRecord, 'toolsets'>,
+  central: Pick<CentralRecord, 'toolsets'> & { kind?: CentralRecord['kind'] },
   maxPhase: Phase,
   tools: readonly ToolDef[] = allTools(),
 ): ToolDef[] {
   const on = new Set<Toolset>(central.toolsets);
-  return tools.filter((tool) => on.has(tool.toolset) && tool.phase <= maxPhase);
+  return tools.filter(
+    (tool) =>
+      on.has(tool.toolset) &&
+      tool.phase <= maxPhase &&
+      // The Agenda session reads text anyone may have written: whatever toolsets it has, it gets these only.
+      (central.kind !== 'agenda' || tool.toolset === 'agenda' || AGENDA_EXTRA_TOOLS.has(tool.name)),
+  );
 }

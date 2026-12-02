@@ -58,6 +58,8 @@ const DEFAULTS: Record<ShortcutActionId, ShortcutDef> = {
   // types nothing for Ctrl+Shift+S, while on Linux it sends ESC + a control character for Ctrl+Alt+letter (measured:
   // Ctrl+Alt+S is 1b 13), and on Windows Ctrl+Alt is AltGr. S for Switch: Option+Cmd+D is the macOS Dock's own key.
   switchDevice:               { label: 'Switch computer',               section: 'Session Switch', combo: isMac ? { key: 's', shiftKey: true, metaKey: true } : { key: 's', shiftKey: true, ctrlKey: true } },
+  // A toggle: the second press goes back. Cmd/Ctrl+Shift for switchDevice's reason, so it works from a terminal too.
+  toggleAgenda:               { label: 'Open Agenda / go back',         section: 'Views',         combo: isMac ? { key: 'a', shiftKey: true, metaKey: true } : { key: 'a', shiftKey: true, ctrlKey: true } },
   switchSession1:             { label: 'Switch to session 1',           section: 'Session Switch', combo: sw('1') },
   switchSession2:             { label: 'Switch to session 2',           section: 'Session Switch', combo: sw('2') },
   switchSession3:             { label: 'Switch to session 3',           section: 'Session Switch', combo: sw('3') },
@@ -67,13 +69,13 @@ const DEFAULTS: Record<ShortcutActionId, ShortcutDef> = {
   switchSession7:             { label: 'Switch to session 7',           section: 'Session Switch', combo: sw('7') },
   switchSession8:             { label: 'Switch to session 8',           section: 'Session Switch', combo: sw('8') },
   switchSession9:             { label: 'Switch to session 9',           section: 'Session Switch', combo: sw('9') },
-  // Detail panel tabs: the digit is the tab's position (DetailTabs' BASE_TABS).
+  // Detail panel tabs: the digits keep the tabs' order; 6 is the queue under the terminal, no longer a tab.
   switchTabProject:           { label: 'Switch to Project tab',         section: 'Detail Tabs',    combo: tb('1') },
   switchTabTerminal:          { label: 'Switch to Terminal tab',        section: 'Detail Tabs',    combo: tb('2') },
   switchTabCommands:          { label: 'Switch to Commands tab',        section: 'Detail Tabs',    combo: tb('3') },
   switchTabPrompts:           { label: 'Switch to Conversation tab',    section: 'Detail Tabs',    combo: tb('4') },
   switchTabAiPopups:          { label: 'Switch to AI Popups tab',       section: 'Detail Tabs',    combo: tb('5') },
-  switchTabQueue:             { label: 'Switch to Queue tab',           section: 'Detail Tabs',    combo: tb('6') },
+  switchTabQueue:             { label: 'Open the queue area',           section: 'Detail Tabs',    combo: tb('6') },
   switchTabAgents:            { label: 'Switch to Agents tab',          section: 'Detail Tabs',    combo: tb('7') },
   // File Browser — all unbound by default
   fileBrowserSearch:          { label: 'Search files',                  section: 'File Browser',  combo: null },
@@ -103,6 +105,7 @@ export const ACTION_IDS: ShortcutActionId[] = [
   'jumpToSession',
   'searchSessions',
   'switchDevice',
+  'toggleAgenda',
   'switchSession1', 'switchSession2', 'switchSession3',
   'switchSession4', 'switchSession5', 'switchSession6',
   'switchSession7', 'switchSession8', 'switchSession9',
@@ -116,7 +119,7 @@ export const ACTION_IDS: ShortcutActionId[] = [
 ];
 
 /** Section display order. */
-export const SECTION_ORDER = ['Create', 'Session Switch', 'Detail Tabs', 'Terminal', 'Floating Window', 'File Browser'];
+export const SECTION_ORDER = ['Create', 'Views', 'Session Switch', 'Detail Tabs', 'Terminal', 'Floating Window', 'File Browser'];
 
 /** Build ShortcutBinding[] from defaults + optional overrides. */
 export function buildBindings(

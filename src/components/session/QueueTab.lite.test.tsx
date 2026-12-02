@@ -1,5 +1,5 @@
 // QueueTab.lite.test.tsx — the queue in the Lite build: the strip is one line while empty and opens on a click or
-// when prompts are queued; the QUEUE tab stays open. A pop-out window is not on Lite's list.
+// when prompts are queued. A pop-out window is not on Lite's list.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 
@@ -19,7 +19,8 @@ describe('QueueTab in the Lite build', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('offers no detach button and keeps the compose box', () => {
-    render(<QueueTab sessionId="s1" sessionStatus="waiting" terminalId="term-1" alwaysOpen />);
+    render(<QueueTab sessionId="s1" sessionStatus="waiting" terminalId="term-1" />);
+    fireEvent.click(screen.getByRole('button', { name: /Expand the queue/i }));
     expect(screen.queryByRole('button', { name: /Detach Queue/ })).not.toBeInTheDocument();
     expect(screen.getByPlaceholderText(/Add a prompt to the queue/i)).toBeInTheDocument();
   });
@@ -39,16 +40,5 @@ describe('QueueTab in the Lite build', () => {
     const { container } = render(<QueueTab sessionId="s1" sessionStatus="waiting" terminalId="term-1" />);
     const box = screen.getByPlaceholderText(/Add a prompt to the queue/i);
     expect(container.querySelector('[data-queue-compose="s1"]')?.contains(box)).toBe(true);
-  });
-
-  it('leaves the QUEUE tab\'s compose box out of it', () => {
-    const { container } = render(<QueueTab sessionId="s1" sessionStatus="waiting" terminalId="term-1" alwaysOpen />);
-    expect(container.querySelector('[data-queue-compose]')).toBeNull();
-  });
-
-  it('never folds the QUEUE tab, which has nothing else to show', () => {
-    const { container } = render(<QueueTab sessionId="s1" sessionStatus="waiting" terminalId="term-1" alwaysOpen />);
-    expect(container.querySelector('[data-queue-panel]')?.className).not.toMatch(/collapsed/);
-    expect(screen.queryByRole('button', { name: /(Expand|Collapse) the queue/i })).not.toBeInTheDocument();
   });
 });

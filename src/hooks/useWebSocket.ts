@@ -26,6 +26,7 @@ import { isCliVersionInfo } from '@/lib/cliVersionsApi';
 import { usePromptSnippetStore, type PromptSnippet } from '@/stores/promptSnippetStore';
 import { receiveRooms, handleRoomOpMessage, onRoomsSocketConnected } from '@/lib/roomSync';
 import { handleKeepAwakeOpMessage, handleSkillNoteOpMessage } from '@/lib/skillNoteOps';
+import { useAgendaStore } from '@/stores/agendaStore';
 import { fetchAlerts, useAttentionStore } from '@/stores/attentionStore';
 import { useProjectTransferStore } from '@/stores/projectTransferStore';
 
@@ -54,6 +55,8 @@ export function useWebSocket(token: string | null): WsClient | null {
     function handleMessage(msg: ServerMessage): void {
       switch (msg.type) {
         case 'snapshot': {
+          // Back after a drop: an agenda_update may have been missed.
+          useAgendaStore.getState().noteRemoteChange();
           // Fix 6: deduplicate by sessionId, keep most recent lastActivityAt
           const deduped = new Map<string, Session>();
           for (const [id, session] of Object.entries(msg.sessions)) {
@@ -276,6 +279,12 @@ export function useWebSocket(token: string | null): WsClient | null {
               snippets: m.snippets as PromptSnippet[],
             });
           }
+          break;
+        }
+
+        // The agenda changed, here or on another device (Dec 2026): re-read it if it is in use.
+        case 'agenda_update': {
+          useAgendaStore.getState().noteRemoteChange();
           break;
         }
 

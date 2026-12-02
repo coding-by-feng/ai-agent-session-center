@@ -90,7 +90,7 @@ function world(o: WorldOptions = {}) {
     h.sessions.push(s);
     h.f.setSession(s);
   };
-  const deps: OpenWorkerDeps = { knownProjects: async () => [AGENT], home: HOME, realpath: async (p) => p, planWindowPct: () => null, now: () => NOW, workers };
+  const deps: OpenWorkerDeps = { knownProjects: async () => [AGENT], home: HOME, realpath: async (p) => p, planWindowPct: () => null, codexConfig: async () => ({ sandbox: null, approval: null, network: false, extraRoots: false, reviewer: 'user', projectCode: false }), codexTurn: async () => null, codexCwd: async () => null, now: () => NOW, workers };
   seam.open = deps;
   const posts = (path: string) => h.client.calls.filter((c) => c.method === 'POST' && c.path === path);
   const deletes = () => h.client.calls.filter((c) => c.method === 'DELETE').map((c) => c.path);

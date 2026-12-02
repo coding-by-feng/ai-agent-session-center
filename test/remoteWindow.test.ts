@@ -1,12 +1,16 @@
 import { describe, it, expect, vi } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 // Only the pure helpers are under test; Electron itself never loads.
 vi.mock('electron', () => ({ BrowserWindow: class {}, session: {}, shell: {} }));
 
 const {
-  remoteWindowWebPreferences, remotePartition, classifyRemoteUrl, remotePermissionAllowed,
+  remoteWindowWebPreferences, remotePartition, classifyRemoteUrl, remotePermissionAllowed, remoteOriginsToTreatAsSecure, pairedSecureOriginsValue,
   mayOpenRemoteWindow, mayOpenExternal, remoteStartUrl, MAX_REMOTE_WINDOWS, EXTERNAL_OPEN_GAP_MS, isLocalAppSenderUrl, isPasteShortcut, attachPasteShortcut,
 } = await import('../electron/remote/remoteWindow.js');
+import type { RemoteTarget } from '../electron/remote/remoteClient.js';
 
 const ID = '1b4e28ba-2fa1-41d2-883f-0016d3cca427';
 const ORIGIN = 'http://192.168.1.20:3333';
@@ -113,6 +117,58 @@ describe('remotePermissionAllowed', () => {
     for (const p of ['clipboard-read', 'media', 'notifications', 'geolocation', 'openExternal', 'fullscreen', 'midi']) {
       expect(remotePermissionAllowed(p)).toBe(false);
     }
+  });
+
+  // A session call from a remote's window (Dec 2 2026): the microphone, never the camera.
+  it('allows the microphone alone for a call', () => {
+    expect(remotePermissionAllowed('media', { mediaTypes: ['audio'] })).toBe(true);
+    expect(remotePermissionAllowed('media', { mediaType: 'audio' })).toBe(true);
+    expect(remotePermissionAllowed('media', { mediaTypes: ['video'] })).toBe(false);
+    expect(remotePermissionAllowed('media', { mediaTypes: ['audio', 'video'] })).toBe(false);
+    expect(remotePermissionAllowed('media', { mediaTypes: [] })).toBe(false);
+    expect(remotePermissionAllowed('media', { mediaType: 'video' })).toBe(false);
+    expect(remotePermissionAllowed('media', { mediaType: 'unknown' })).toBe(false);
+    expect(remotePermissionAllowed('media', {})).toBe(false);
+    expect(remotePermissionAllowed('notifications', { mediaTypes: ['audio'] })).toBe(false);
+  });
+});
+
+describe('remoteOriginsToTreatAsSecure', () => {
+  const remote = (over: Partial<RemoteTarget>): RemoteTarget => ({ lan: null, tailnet: null, publicAddress: null, port: 3333, ...over });
+
+  it('names the home-network and Tailscale addresses of each paired computer', () => {
+    expect(remoteOriginsToTreatAsSecure([
+      remote({ lan: '192.168.4.20', tailnet: '100.64.1.2' }),
+      remote({ tailnet: '100.100.7.9', port: 4444 }),
+    ])).toEqual(['http://192.168.4.20:3333', 'http://100.64.1.2:3333', 'http://100.100.7.9:4444']);
+  });
+
+  it('never a public address, an https one (already secure) or a bad one', () => {
+    expect(remoteOriginsToTreatAsSecure([
+      remote({ publicAddress: '203.0.113.5' }),
+      remote({ httpsOrigin: 'https://x.aasc.work', port: 443 }),
+      remote({ lan: '8.8.8.8', tailnet: '10.0.0.1' }),
+      remote({ lan: '192.168.4.20', port: 0 }),
+    ])).toEqual([]);
+  });
+
+  it('reads the addresses from the store file at launch, with no keychain', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'aasc-secure-'));
+    try {
+      const file = join(dir, 'remote-computers.json');
+      expect(pairedSecureOriginsValue(file)).toBeNull();
+      const rec = { id: ID, name: 'Studio', deviceId: 'd', token: 'enc', lan: '192.168.4.20', tailnet: '100.64.1.2', port: 3333,
+        status: 'active', confirmCode: null, addedAt: 1, lastSeenAt: null };
+      writeFileSync(file, JSON.stringify({ version: 1, computers: [rec, { ...rec, id: 'bad' }] }));
+      expect(pairedSecureOriginsValue(file)).toBe('http://192.168.4.20:3333,http://100.64.1.2:3333');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('lists each origin once', () => {
+    expect(remoteOriginsToTreatAsSecure([remote({ lan: '192.168.4.20' }), remote({ lan: '192.168.4.20' })]))
+      .toEqual(['http://192.168.4.20:3333']);
   });
 });
 

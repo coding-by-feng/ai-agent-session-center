@@ -91,6 +91,8 @@ export interface ServerConfig {
      * (server/sessionSleep.ts), so 15 idle ones hold roughly 4–5 GB.
      */
     maxLiveWorkers?: number;
+    /** The most live workers all centrals together keep open (1 to 100, default 40). */
+    maxLiveWorkersTotal?: number;
     /**
      * A room central's own cap, keyed by room id (or by room name when no other room has it), over
      * `maxLiveWorkers`: e.g. `{ "Content Pipeline": 15 }`. Same range and memory cost; other rooms keep the default.

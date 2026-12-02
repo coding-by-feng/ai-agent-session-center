@@ -1,110 +1,94 @@
-/**
- * AddTaskForm — the new-task bar pinned under the Agenda list.
- * Title is required; priority defaults to medium; due date and tags are optional.
- */
-import { useState, useCallback } from 'react';
-import { useAgendaStore } from '@/stores/agendaStore';
+/** AddTaskForm — one line becomes a task (lib/agendaQuickAdd); what it was read as shows while typing. */
+import { useMemo, type FormEvent, type KeyboardEvent, type RefObject } from 'react';
 import Button from '@/components/ui/Button';
-import Field from '@/components/ui/Field';
-import NativeSelect, { type NativeSelectOption } from '@/components/ui/NativeSelect';
+import AskAgendaButton from './AskAgendaButton';
 import TextInput from '@/components/ui/TextInput';
-import type { AgendaPriority } from '@/types';
+import { showToast } from '@/components/ui/ToastContainer';
+import { PlusIcon } from '@/components/agenda/agendaIcons';
+import { formatDueDate } from '@/lib/agendaBoard';
+import { parseQuickAdd } from '@/lib/agendaQuickAdd';
+import { PRIORITY_LABELS } from '@/lib/agendaTasks';
+import { newAgendaId, useAgendaStore } from '@/stores/agendaStore';
+import { useAgendaViewStore } from '@/stores/agendaViewStore';
 import styles from '@/styles/modules/Agenda.module.css';
 
-const PRIORITY_OPTIONS: NativeSelectOption<AgendaPriority>[] = [
-  { value: 'urgent', label: 'Urgent' },
-  { value: 'high', label: 'High' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'low', label: 'Low' },
-];
+const TITLE_MAX = 500;
+const PREVIEW_ID = 'agenda-add-preview';
 
-function PlusGlyph() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
-      strokeLinecap="round" aria-hidden="true">
-      <line x1="12" y1="5" x2="12" y2="19" />
-      <line x1="5" y1="12" x2="19" y2="12" />
-    </svg>
-  );
-}
-
-export default function AddTaskForm() {
+export default function AddTaskForm({ inputRef, now }: { inputRef: RefObject<HTMLInputElement | null>; now: Date }) {
+  const draft = useAgendaViewStore((s) => s.draft);
+  const setDraft = useAgendaViewStore((s) => s.setDraft);
+  const failedAdds = useAgendaViewStore((s) => s.failedAdds);
+  const setFailedAdds = useAgendaViewStore((s) => s.setFailedAdds);
   const createTask = useAgendaStore((s) => s.createTask);
+  const parsed = useMemo(() => parseQuickAdd(draft, now), [draft, now]);
+  const tooLong = parsed.title.length > TITLE_MAX;
 
-  const [title, setTitle] = useState('');
-  const [priority, setPriority] = useState<AgendaPriority>('medium');
-  const [dueDate, setDueDate] = useState('');
-  const [tagsInput, setTagsInput] = useState('');
+  async function send(line: string, id: string): Promise<void> {
+    if (await createTask(parseQuickAdd(line, now), { quiet: true, id })) return;
+    const view = useAgendaViewStore.getState();
+    // Give the words back, unless the next task is already being typed over them.
+    if (view.draft === '') {
+      useAgendaViewStore.setState({ draft: line, draftId: id });
+      showToast('Not added. Your text is back in the box.', 'error', 6000);
+    } else {
+      view.setFailedAdds([...view.failedAdds, { id, line }]);
+    }
+  }
 
-  const handleSubmit = useCallback(
-    (e: React.FormEvent) => {
-      e.preventDefault();
-      const trimmedTitle = title.trim();
-      if (!trimmedTitle) return;
+  function submit(e: FormEvent): void {
+    e.preventDefault();
+    if (!parsed.title || tooLong) return;
+    const id = useAgendaViewStore.getState().draftId ?? newAgendaId();
+    setDraft('');
+    void send(draft, id);
+  }
 
-      const tags = tagsInput
-        .split(',')
-        .map((t) => t.trim())
-        .filter(Boolean);
+  const forget = (id: string) => setFailedAdds(useAgendaViewStore.getState().failedAdds.filter((f) => f.id !== id));
 
-      createTask({
-        title: trimmedTitle,
-        priority,
-        tags,
-        dueDate: dueDate || undefined,
-      });
+  function onKeyDown(e: KeyboardEvent<HTMLInputElement>): void {
+    // The Enter that picks a Chinese or Japanese candidate must not add the task (WebKit: keyCode 229).
+    if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault();
+    if (e.key === 'Escape') e.currentTarget.blur();
+  }
 
-      // Clear form
-      setTitle('');
-      setPriority('medium');
-      setDueDate('');
-      setTagsInput('');
-    },
-    [title, priority, dueDate, tagsInput, createTask],
-  );
+  const preview = [
+    PRIORITY_LABELS[parsed.priority],
+    ...parsed.tags.map((t) => `#${t}`),
+    ...(parsed.dueDate ? [formatDueDate(parsed.dueDate, now)] : []),
+  ].join(' · ');
 
   return (
-    <form className={styles.addForm} onSubmit={handleSubmit} aria-label="Add a task">
-      <TextInput
-        className={styles.addTitle}
-        placeholder="New task…"
-        aria-label="New task title"
-        value={title}
-        onChange={(e) => setTitle(e.target.value)}
-        required
-      />
-
-      {/* aria-labels keep the visible caption's words but name the field for
-          the NEW task — the toolbar above already has a "Priority" filter. */}
-      <Field label="Priority">
-        <NativeSelect
-          aria-label="New task priority"
-          value={priority}
-          onChange={setPriority}
-          options={PRIORITY_OPTIONS}
-        />
-      </Field>
-
-      <Field label="Due">
+    <form className={styles.addForm} onSubmit={submit} aria-label="Add a task">
+      <div className={styles.addLine}>
         <TextInput
-          type="date"
-          aria-label="Due date"
-          value={dueDate}
-          onChange={(e) => setDueDate(e.target.value)}
+          ref={inputRef}
+          className={styles.addInput}
+          placeholder="Add a task…   !high  #tag  ^fri"
+          aria-label="New task"
+          aria-describedby={draft ? PREVIEW_ID : undefined}
+          aria-invalid={tooLong || undefined}
+          data-agenda-add=""
+          autoComplete="off"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={onKeyDown}
         />
-      </Field>
-
-      <TextInput
-        className={styles.addTags}
-        placeholder="Tags, comma-separated"
-        aria-label="Tags, comma-separated"
-        value={tagsInput}
-        onChange={(e) => setTagsInput(e.target.value)}
-      />
-
-      <Button type="submit" variant="primary" icon={<PlusGlyph />} disabled={!title.trim()}>
-        Add task
-      </Button>
+        <Button type="submit" variant="primary" icon={<PlusIcon />} disabled={!parsed.title || tooLong}>Add</Button>
+        <AskAgendaButton />
+      </div>
+      {draft && (
+        <p id={PREVIEW_ID} className={styles.addPreview}>
+          {tooLong ? `The title is ${parsed.title.length - TITLE_MAX} characters too long.` : preview}
+        </p>
+      )}
+      {failedAdds.map(({ id, line }) => (
+        <p key={id} className={styles.failedAdd} role="status">
+          <span>{`Not added: ${line}`}</span>
+          <Button size="sm" onClick={() => { forget(id); void send(line, id); }}>Retry</Button>
+          <Button size="sm" variant="quiet" onClick={() => forget(id)}>Discard</Button>
+        </p>
+      ))}
     </form>
   );
 }

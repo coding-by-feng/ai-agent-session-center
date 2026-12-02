@@ -10,6 +10,7 @@
 //   pinned       the person pinned it
 //   hands-off    the person marked it so
 //   a task       it holds a task a central gave it (the ledger's lock)
+//   restored     a restart brought it back (workerRestore.ts)
 //   adopted      a person drove it since it opened (the registry releases it as it is asked)
 //   queued work  its queue holds an item switched on (read only: the queue store's `read`, never a write)
 // A queue that cannot be read keeps the worker open. The exclusions are ownIdle.ts's (`keptByPerson`, `hasEnabledItem`),
@@ -19,6 +20,7 @@
 
 import type { Session } from '../../src/types/session.js';
 import log from '../logger.js';
+import { noteSessionClosed } from '../sessionLaunch.js';
 import type { ActivityLog } from './activity.js';
 import { withoutToken } from './callContext.js';
 import type { CentralRegistry } from './centrals.js';
@@ -43,7 +45,7 @@ const MINUTE_MS = 60_000;
 const NEVER_STARTED_MS = NEW_WORKER_START_MS + 60_000;
 
 export interface CleanupDeps {
-  workers: Pick<WorkerRegistry, 'ownerOf' | 'release'>;
+  workers: Pick<WorkerRegistry, 'ownerOf' | 'release' | 'isRestored'>;
   sessions(): readonly Session[];
   centrals: Pick<CentralRegistry, 'byId'>;
   /** The /api client calling as this central (`mcp:<centralId>`). */
@@ -95,6 +97,7 @@ export function startIdleCleanup(deps: CleanupDeps): IdleCleanup {
     if (why === null) return null;
     const owner = deps.workers.ownerOf(s);
     const central = owner === null ? null : deps.centrals.byId(owner);
+    if (deps.workers.isRestored(s)) return null;
     if (central === null || keptByPerson(s, deps.ledger) !== null) return null;
     return { session: s, central, why };
   }
@@ -123,6 +126,7 @@ export function startIdleCleanup(deps: CleanupDeps): IdleCleanup {
       return false;
     }
     deps.workers.release(s.terminalId ?? '', 'closed');
+    noteSessionClosed(s.sessionId, { by: 'idle clean-up', centralId: central.centralId, why: d.why === 'idle' ? `idle ${minutes} min` : d.why, at: deps.now() });
     try {
       deps.activity.logActivity({
         centralId: central.centralId,

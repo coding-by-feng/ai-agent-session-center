@@ -48,7 +48,7 @@ const flush = async (): Promise<void> => {
 
 /** The worker opener's deps on a fake home, every folder real and known, recording into `workers`. */
 function openDeps(workers: WorkerRegistry, over: Partial<OpenWorkerDeps> = {}): OpenWorkerDeps {
-  return { knownProjects: async () => [PROJ], home: HOME, realpath: async (p) => p, planWindowPct: () => null, now: () => NOW, workers, ...over };
+  return { knownProjects: async () => [PROJ], home: HOME, realpath: async (p) => p, planWindowPct: () => null, codexConfig: async () => ({ sandbox: null, approval: null, network: false, extraRoots: false, reviewer: 'user', projectCode: false }), codexTurn: async () => null, codexCwd: async () => null, now: () => NOW, workers, ...over };
 }
 
 /** The central's own card, in default mode. */
@@ -110,7 +110,7 @@ describe('session_create', () => {
 
     const result = await run('session_create', { agent: 'codex', folder: PROJ }, w.ctx);
 
-    expect(w.posts('/terminals')[0].body).toMatchObject({ workingDir: PROJ, command: 'codex', model: 'gpt-5.1-codex', effortLevel: 'high' });
+    expect(w.posts('/terminals')[0].body).toMatchObject({ workingDir: PROJ, command: 'codex --sandbox read-only --ask-for-approval on-request -c sandbox_workspace_write.network_access=false -c approvals_reviewer=user', model: 'gpt-5.1-codex', effortLevel: 'high' });
     expect(w.posts('/rooms/ops')[0].body).toEqual({ type: 'move', sessionId: NEW, roomId: 'r7' });
     expect(result.data).toMatchObject({ sessionId: NEW, cli: 'codex', model: 'gpt-5.1-codex', effort: 'high', roomId: 'r7', filed: true, taskId: null });
     expect(w.workers.of(w.central.centralId).map((x) => x.terminalId)).toEqual([NEW]);
@@ -129,7 +129,7 @@ describe('session_create', () => {
     // A Codex profile whose effort Codex takes is copied unless the call says otherwise.
     const given = world({ sessions: [earlier] });
     await run('session_create', { agent: 'codex', folder: PROJ, model: 'o4', effort: 'low' }, given.ctx);
-    expect(given.posts('/terminals')[0].body).toMatchObject({ command: 'codex', model: 'o4', effortLevel: 'low', sessionTitle: 'app' });
+    expect(given.posts('/terminals')[0].body).toMatchObject({ command: 'codex --sandbox read-only --ask-for-approval on-request -c sandbox_workspace_write.network_access=false -c approvals_reviewer=user', model: 'o4', effortLevel: 'low', sessionTitle: 'app' });
   });
 
   it("a room central's worker goes into its room", async () => {
@@ -277,5 +277,17 @@ describe('session_create and the activity log', () => {
     const rows = w.activity.listActivity();
     expect(rows).toEqual([expect.objectContaining({ tool: 'session_create', outcome: 'ok', targetSessionId: NEW, summary: 'opened a claude session of its own' })]);
     expect(JSON.stringify(rows)).not.toMatch(/Secret plan|code\/app/);
+  });
+
+  it('pinned and remark are in the body that creates the card, so no clean-up can come first', async () => {
+    const w = world();
+    const r = await run('session_create', { agent: 'claude', folder: PROJ, pinned: true, remark: 'weekly channels' }, w.ctx);
+    expect(w.client.calls.find((c) => c.path === '/terminals')?.body).toMatchObject({ pinned: true, remark: 'weekly channels' });
+    expect(r.data).toMatchObject({ pinned: true, remark: 'weekly channels' });
+    const plainOne = world();
+    await run('session_create', { agent: 'claude', folder: PROJ }, plainOne.ctx);
+    const body = plainOne.client.calls.find((c) => c.path === '/terminals')?.body;
+    expect(body).not.toHaveProperty('pinned');
+    expect(body).not.toHaveProperty('remark');
   });
 });

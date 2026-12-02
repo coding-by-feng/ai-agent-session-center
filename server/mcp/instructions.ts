@@ -20,7 +20,26 @@ const SCOPE: Readonly<Record<CentralKind, string>> = {
   global: 'every session on this machine.',
   room: 'the sessions in your room.',
   project: 'the sessions in your project folder or below it.',
+  agenda: "the person's agenda, and no session.",
 };
+
+/** The Agenda session's playbook: it has no session tools, so none of the rules about driving sessions. */
+function agendaInstructions(): string {
+  return [
+    "You are the Agenda session in AASC: you keep the person's task list for them.",
+    '',
+    `Your scope: ${SCOPE.agenda}`,
+    '',
+    'How to work:',
+    '- Look first: agenda_list shows the tasks, their dates and which are in Focus.',
+    '- Add or change only what the person asked for. agenda_update also puts a task in Focus or takes it out.',
+    '- You cannot run a task, or reach another session, the files or the web. To run one, the person queues it from the AGENDA tab.',
+    P5_LINES.fence,
+    '- Deleting a task waits for the person: when it answers NEEDS_CONFIRMATION, say what you asked, then call confirm_wait.',
+    P5_LINES.refusal,
+    '- Report what you changed, by task title.',
+  ].join('\n');
+}
 
 /** P4's routing, as the playbook says it: auto, the dry run, auto switched off, low confidence. */
 function routeLines(kind: CentralKind, maxPhase: Phase): string[] {
@@ -112,6 +131,7 @@ function p5Instructions(kind: CentralKind, maxPhase: Phase): string {
 
 /** The playbook for a central of this kind, in a build that exposes tools up to `maxPhase`. */
 export function centralInstructions(kind: CentralKind, maxPhase: Phase): string {
+  if (kind === 'agenda') return agendaInstructions();
   if (maxPhase >= 5) return p5Instructions(kind, maxPhase);
   const lines = [
     'You are a central session in AASC (AI Agent Session Center). Through this server you see the ' +

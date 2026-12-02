@@ -33,7 +33,7 @@ const log = vi.hoisted(() => ({
 vi.mock('../../server/logger.js', () => ({ default: log }));
 
 /** The public fields of a row, and nothing else. */
-const ROW_FIELDS = ['centralId', 'cli', 'createdAt', 'kind', 'scopeRef', 'sessionId', 'toolsets', 'workerCount'];
+const ROW_FIELDS = ['centralId', 'cli', 'createdAt', 'kind', 'name', 'scopeRef', 'sessionId', 'toolsets', 'workerCount'];
 
 type Sent = [local: CentralsUpdateMessage, remote: null];
 
@@ -156,6 +156,7 @@ describe('GET /api/mcp/centrals', () => {
     expect(rows[0]).toEqual({
       centralId: global.centralId,
       kind: 'global',
+      name: 'Global',
       scopeRef: null,
       cli: 'claude',
       sessionId: null,

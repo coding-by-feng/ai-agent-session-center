@@ -7,8 +7,11 @@
  * Everything else (the registry record, the token) stays in server/mcp/types.ts.
  */
 
-/** What a central can reach: every session, one room's, or one project folder's. */
-export type CentralKind = 'global' | 'room' | 'project';
+/** What a central can reach: every session, one room's, one project folder's, or the person's agenda and no session. */
+export type CentralKind = 'global' | 'room' | 'project' | 'agenda';
+
+/** The two seats AASC provides itself (server/mcp/builtinSeats.ts), one of each. */
+export type BuiltinSeatId = 'global' | 'agenda';
 
 /**
  * What a session carries to say "I am a central". It survives the re-key from `term-*` to the
@@ -19,6 +22,8 @@ export interface SessionCentralMarker {
   centralId: string;
   kind: CentralKind;
   scopeRef: string | null;
+  /** A global central's own name (src/lib/centralName.ts); a card from before several could run has none. */
+  name?: string;
 }
 
 /**
@@ -30,6 +35,8 @@ export interface CentralLaunchRequest {
   kind: CentralKind;
   scopeRef?: string | null;
   centralId?: string;
+  /** A new global central's name; left out, the server picks a free one. */
+  name?: string;
 }
 
 /**
@@ -47,6 +54,10 @@ export interface CentralSummary {
   sessionId: string | null;
   toolsets: string[];
   createdAt: number;
+  /** The built-in seat this central holds; left out when it holds none. */
+  builtin?: BuiltinSeatId;
+  /** A global central's name; null for a room or project one, or from a server that has no names. */
+  name?: string | null;
   /** How many of the sessions this central opened itself are live (P4); 0 from a server older than P4. */
   workerCount: number;
 }

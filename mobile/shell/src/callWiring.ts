@@ -8,7 +8,7 @@ import type { CallLayer, ShellDeps } from './native.js';
 import { readMacCredentials, type SavedMac } from './savedMacs.js';
 import type { Actions, Screen } from './ui/screen.js';
 import {
-  addCentralReplies, addTranscript, callBubble, callEventEffect, centralOnScreen, CALL_MESSAGES, pageOn, requestCall, requestEnd, requestProgress, type CallLine,
+  addCentralReplies, addTranscript, callBubble, callEventEffect, centralOnScreen, CALL_MESSAGES, pageOn, requestCall, requestEnd, requestProgress, type CallLine, type CallSession,
 } from './voiceCall.js';
 import { createCallRtc, RtcError, type CallRtc, type RtcEnv } from './voiceRtc.js';
 import {
@@ -46,7 +46,7 @@ export interface CallHost {
 }
 
 export interface CallWiring {
-  start(mac: SavedMac, back: string): Promise<void>;
+  start(mac: SavedMac, back: string, session?: CallSession): Promise<void>;
   actions: CallActions;
   dispose(): void;
 }
@@ -158,7 +158,7 @@ export function createCallWiring(host: CallHost): CallWiring {
     surface(my, { phase: 'failed', message });
   }
 
-  async function start(mac: SavedMac, back: string): Promise<void> {
+  async function start(mac: SavedMac, back: string, session?: CallSession): Promise<void> {
     hangUp();
     void sink();
     page = null;
@@ -166,7 +166,7 @@ export function createCallWiring(host: CallHost): CallWiring {
     const my = gen;
     seenReplies = [];
     host.show({
-      name: 'call', macId: mac.id, back, phase: 'starting', message: null, muted: false, paused: false, minimized: false,
+      name: 'call', macId: mac.id, back, ...(session ? { session } : {}), phase: 'starting', message: null, muted: false, paused: false, minimized: false,
       lines: [], central: null, tasks: [], pending: [], adding: 0, addNotice: null, startedAt: null, now: host.now(),
     });
     centralCli = 'claude';
@@ -200,7 +200,7 @@ export function createCallWiring(host: CallHost): CallWiring {
     }
     if (!onCall(my)) { call.close(); return; }
 
-    const started = await requestCall(host.requester, opened.line, offer);
+    const started = await requestCall(host.requester, opened.line, offer, session?.id);
     if (!onCall(my)) {
       call.close();
       if (started.ok) void requestEnd(host.requester, opened.line, started.callId);
@@ -383,7 +383,7 @@ export function createCallWiring(host: CallHost): CallWiring {
       retryCall: () => {
         const s = host.screen();
         const mac = s.name === 'call' ? host.macs().find((m) => m.id === s.macId) : undefined;
-        if (s.name === 'call' && mac) void start(mac, s.back);
+        if (s.name === 'call' && mac) void start(mac, s.back, s.session);
       },
     },
     dispose: () => {

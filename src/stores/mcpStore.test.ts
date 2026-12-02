@@ -7,6 +7,7 @@ const row = (over: Partial<CentralSummary> = {}): CentralSummary => ({
   centralId: 'c1',
   kind: 'global',
   scopeRef: null,
+  name: null,
   cli: 'claude',
   sessionId: null,
   toolsets: ['sessions', 'system'],
@@ -23,6 +24,11 @@ const INITIAL = { centrals: new Map<string, CentralSummary>(), available: null, 
 describe('parseCentralRows', () => {
   it('keeps a well-formed row', () => {
     expect(parseCentralRows([row()])).toEqual([row()]);
+  });
+
+  it('keeps a global central’s name, and null from a server that has none or a bad one', () => {
+    const names = parseCentralRows([row({ name: 'Main' }), { ...row(), name: 7 }, { ...row(), name: undefined }])?.map((r) => r.name);
+    expect(names).toEqual(['Main', null, null]);
   });
 
   it('is null for something that is not a list', () => {

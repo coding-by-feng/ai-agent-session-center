@@ -109,7 +109,7 @@ describe('QueueView — empty state', () => {
   it('says nothing is queued and where prompts come from', () => {
     render(<QueueView />);
     expect(screen.getByText('No prompts in the queue')).toBeInTheDocument();
-    expect(screen.getByText("Add one above, or from a session's QUEUE tab.")).toBeInTheDocument();
+    expect(screen.getByText("Add one above, or in the queue under a session's terminal.")).toBeInTheDocument();
     expect(screen.queryByRole('table')).toBeNull();
   });
 });

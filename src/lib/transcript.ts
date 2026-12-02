@@ -24,7 +24,8 @@ export type SystemKind = 'plumbing' | 'skill' | 'reminder' | 'hook' | 'notificat
 
 /** One interleaved conversation entry. */
 export type ConversationEntry =
-  | { role: 'user'; text: string; timestamp: number }
+  // `by`: who wrote it, when Claude recorded that (server/extractPreviousAnswer.ts)
+  | { role: 'user'; text: string; timestamp: number; by?: 'person' | 'harness' }
   | { role: 'assistant'; text: string; timestamp: number }
   | { role: 'tool_use'; tool: string; input: string; timestamp: number; id?: string }
   | { role: 'tool_result'; tool?: string; output: string; timestamp: number; isError?: boolean; toolUseId?: string }

@@ -30,16 +30,18 @@ import type { InternalResponse } from '../client.js';
 import { changedRefusal } from '../confirm.js';
 import { isOpen } from '../ledgerParts.js';
 import { NOT_STARTED_ERROR, NOT_STARTED_HINT } from '../ledgerReroute.js';
-import { openThroughRoute } from '../openWorker.js';
+import type { CodexMode } from '../codexMode.js';
+import { expandHomePath } from '../launchRule.js';
+import { openThroughRoute, relaunchMode, type OpenWorkerDeps } from '../openWorker.js';
 import { ownIdleReason } from '../ownIdle.js';
-import { assertWithinCap, effectiveModeOf } from '../permissionCap.js';
+import { effectiveModeOf } from '../permissionCap.js';
 import type { QueueItemLike } from '../queueOps.js';
 import type { ConfirmAsk, ToolContext, ToolDef, ToolResult } from '../registry.js';
 import { shortIdOf } from '../scope.js';
 import { ToolError, type CliKind } from '../types.js';
 import { openWorkerDepsFor } from '../workerDeps.js';
 import { defineTool, isRecord, refOf, resolveTarget, seg, SESSION_REF, unwrap } from './define.js';
-import { assertBareCommand, cliOf, foldersOf } from './sessionLife.js';
+import { assertBareCommand, cliOf, codexCommandOf, foldersOf, resumeIdOf } from './sessionLife.js';
 
 // ---------------------------------------------------------------------------
 // What every description says (Ruling 65)
@@ -162,14 +164,14 @@ const sessionInterrupt = defineTool({
     'the turn to stop. At a dialog the Esc declines it. Only while a turn runs or a dialog is open (INVALID otherwise: ' +
     'nothing is running there), and only once the session has reported that it started. A turn that is your own task ' +
     'is refused (INVALID): task_cancel stops it and ends the task. No card on your own worker (one you opened and ' +
-    `nobody typed into); any other session asks the person. ${ASK_RULE} ${RAILS_RULE}`,
+    `nobody typed into, not one a restart restored); any other session asks the person. ${ASK_RULE} ${RAILS_RULE}`,
   risk: 'destructive',
   phase: 5,
   input: { id: SESSION_REF },
   confirm(args, ctx) {
     const s = endTarget(ctx, args.id);
     assertInterruptible(ctx, s);
-    if (isOwnWorker(ctx, s)) return null;
+    if (isOwnWorker(ctx, s) && !ctx.workers.isRestored(s)) return null;
     return {
       summary: `stop the running turn of session ${refOf(ctx)(s.sessionId)} (Esc; an open dialog is declined)`,
       targetSessionId: s.sessionId,
@@ -179,7 +181,7 @@ const sessionInterrupt = defineTool({
   async run(args, ctx) {
     const s = endTarget(ctx, args.id);
     assertInterruptible(ctx, s);
-    if (!ctx.allowedByPerson() && !isOwnWorker(ctx, s)) throw changedNow();
+    if (!ctx.allowedByPerson() && (!isOwnWorker(ctx, s) || ctx.workers.isRestored(s))) throw changedNow();
     const body = answerOf<{ pressed?: unknown }>(await ctx.client.post(`/sessions/${seg(s.sessionId)}/interrupt`, { confirm: true }));
     const pressed = body.pressed === true;
     const ref = refOf(ctx)(s.sessionId);
@@ -197,6 +199,9 @@ const sessionInterrupt = defineTool({
 // session_restart
 // ---------------------------------------------------------------------------
 
+/** The folder as Codex sees it (a link by where it leads); as written when it is not there: the run refuses that. */
+const codexFolder = (folder: string, deps: OpenWorkerDeps): Promise<string> => deps.realpath(expandHomePath(folder, deps.home) ?? folder).catch(() => folder);
+
 /** The restart's own checks (P5-9), before any card: not ended, a CLI session id, the relaunch rule, the cap. */
 function assertRestartable(ctx: ToolContext, s: Session): CliKind {
   if (s.status === 'ended') {
@@ -211,7 +216,6 @@ function assertRestartable(ctx: ToolContext, s: Session): CliKind {
     );
   }
   assertBareCommand(s, 'Ask the person to restart it in AASC, or pick another session.');
-  assertWithinCap(ctx, effectiveModeOf(s));
   return cli;
 }
 
@@ -231,7 +235,11 @@ const sessionRestart = defineTool({
   input: { id: SESSION_REF },
   async confirm(args, ctx): Promise<ConfirmAsk | null> {
     const s = endTarget(ctx, args.id);
-    assertRestartable(ctx, s);
+    const cli = assertRestartable(ctx, s);
+    // Judged before the person is asked, and again as it runs.
+    const codexCommand = codexCommandOf(s, cli);
+    const deps = openWorkerDepsFor(ctx);
+    await relaunchMode(ctx, { cli, mode: effectiveModeOf(s), codexCommand, codexThread: resumeIdOf(s) }, await codexFolder(foldersOf(s).folder, deps), deps);
     if (!(await needsCardUnlessOwnIdle(ctx, s))) return null;
     return {
       summary: `restart session ${refOf(ctx)(s.sessionId)} in a new terminal (its turn, if any, ends)`,
@@ -243,13 +251,13 @@ const sessionRestart = defineTool({
     const s = endTarget(ctx, args.id);
     const cli = assertRestartable(ctx, s);
     if (!ctx.allowedByPerson() && (await needsCardUnlessOwnIdle(ctx, s))) throw changedNow();
-    const call = async (): Promise<InternalResponse<unknown>> => {
-      const r = await ctx.client.post(`/sessions/${seg(s.sessionId)}/restart-terminal`, { confirm: true });
+    const call = async (pin: CodexMode | null): Promise<InternalResponse<unknown>> => {
+      const r = await ctx.client.post(`/sessions/${seg(s.sessionId)}/restart-terminal`, { confirm: true, ...(pin === null ? {} : { codex: pin }) });
       const refusal = r.ok ? null : routeRefusal(r);
       if (refusal !== null && refusal.code !== 'NOT_FOUND') throw refusal;
       return r;
     };
-    const opened = await openThroughRoute(ctx, { cli, ...foldersOf(s), own: false, mode: effectiveModeOf(s), call }, openWorkerDepsFor(ctx));
+    const opened = await openThroughRoute(ctx, { cli, codexCommand: codexCommandOf(s, cli), codexThread: resumeIdOf(s), ...foldersOf(s), own: false, mode: effectiveModeOf(s), call }, openWorkerDepsFor(ctx));
     return {
       data: { sessionId: s.sessionId, terminalId: opened.terminalId, own: false },
       summary:

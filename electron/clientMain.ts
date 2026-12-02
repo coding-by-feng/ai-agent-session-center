@@ -15,6 +15,7 @@ import { CLIENT_DATA_FOLDER, clientAppName, readClientEdition } from './clientEd
 import { initCrashLogger } from './crashLogger.js'
 import { keepOpenWindowsSignedIn, registerRemoteHandlers } from './ipc/remoteHandlers.js'
 import { CLIENT_HOME_SCHEME, CLIENT_HOME_URL, createHomeHandler, isClientHomeSenderUrl, serveBundledUi } from './remote/clientUi.js'
+import { TREAT_AS_SECURE_SWITCH, pairedSecureOriginsValue } from './remote/remoteWindow.js'
 import { claimSingleInstance, revealRunningWindow } from './singleInstance.js'
 
 // Before anything reads it. The packaged name already says this; an unpackaged run would otherwise take the repo's
@@ -22,6 +23,10 @@ import { claimSingleInstance, revealRunningWindow } from './singleInstance.js'
 if (!app.commandLine.hasSwitch('user-data-dir')) {
   app.setPath('userData', path.join(app.getPath('appData'), CLIENT_DATA_FOLDER))
 }
+
+// A computer's window may call one of its sessions (Dec 2 2026), which needs a secure page; see remoteWindow.ts.
+const pairedSecureOrigins = pairedSecureOriginsValue(path.join(app.getPath('userData'), 'remote-computers.json'))
+if (pairedSecureOrigins) app.commandLine.appendSwitch(TREAT_AS_SECURE_SWITCH, pairedSecureOrigins)
 
 const appName = clientAppName(readClientEdition(app.getAppPath()))
 const UI_ROOT = path.join(__dirname, '..', 'client')

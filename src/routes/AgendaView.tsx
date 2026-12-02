@@ -1,185 +1,172 @@
 /**
- * AgendaView — Personal task/todo management view.
- * Groups tasks by priority (urgent -> high -> medium -> low),
- * with completed tasks in a collapsible section at the bottom.
- *
- * Built from the shared primitives (src/components/ui): SectionHeader for the
- * collapsible groups, EmptyState for loading / empty / filtered-out / all-done.
+ * AgendaView — the AGENDA tab: quick add, the Focus section, the filters, then
+ * the open tasks in groups and the completed ones. What is drawn is
+ * lib/agendaBoard; the dialogs and the board's keys are opened from here.
  */
-import { useEffect, useMemo, useState, useCallback } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAgendaStore } from '@/stores/agendaStore';
+import { readAgendaPrefs, useAgendaViewStore } from '@/stores/agendaViewStore';
+import { useUiStore } from '@/stores/uiStore';
+import { useAgendaKeys } from '@/hooks/useAgendaKeys';
 import AgendaFilterBar from '@/components/agenda/AgendaFilterBar';
+import AgendaFocusSection from '@/components/agenda/AgendaFocusSection';
+import AgendaQueueDialog, { AGENDA_QUEUE_MODAL } from '@/components/agenda/AgendaQueueDialog';
 import AgendaTaskCard from '@/components/agenda/AgendaTaskCard';
+import AgendaTaskEditor, { AGENDA_EDITOR_MODAL } from '@/components/agenda/AgendaTaskEditor';
 import AddTaskForm from '@/components/agenda/AddTaskForm';
 import SectionHeader from '@/components/ui/SectionHeader';
 import EmptyState from '@/components/ui/EmptyState';
 import Button from '@/components/ui/Button';
-import { groupAgendaTasks } from '@/lib/agendaTasks';
+import { buildAgendaBoard, type AgendaBoardGroup } from '@/lib/agendaBoard';
 import type { AgendaTask } from '@/types';
 import styles from '@/styles/modules/Agenda.module.css';
 
-const COMPLETED_GROUP = '__completed__';
-
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
-// ---------------------------------------------------------------------------
-// Task group
-// ---------------------------------------------------------------------------
-
-function TaskGroup({
-  id,
-  label,
-  tasks,
-  collapsed,
-  onToggle,
-}: {
-  id: string;
-  label: string;
-  tasks: AgendaTask[];
-  collapsed: boolean;
-  onToggle: () => void;
-}) {
-  const regionId = `agenda-group-${id}`;
-  return (
-    <section className={styles.group}>
-      {/* h2: the groups are the page's top-level sections (no page title above
-          them). aria-controls only while the list it names is mounted. */}
-      <SectionHeader
-        level={2}
-        label={label}
-        count={tasks.length}
-        countLabel={plural(tasks.length, 'task', 'tasks')}
-        collapsed={collapsed}
-        onToggle={onToggle}
-        controls={collapsed ? undefined : regionId}
-      />
-      {/* role="list": Safari/VoiceOver drops list semantics once list-style is none. */}
-      {!collapsed && (
-        <ul id={regionId} className={styles.taskList} role="list">
-          {tasks.map((task) => (
-            <li key={task.id}>
-              <AgendaTaskCard task={task} />
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Component
-// ---------------------------------------------------------------------------
+/** Dates and ages are read against this; midnight arrives within a minute. */
+const NOW_TICK_MS = 60_000;
+const COMPLETED_GROUP = 'completed';
 
 /** The AGENDA tab. A phone has its own, in the phone app (More → Agenda). */
 export default function AgendaView() {
   const tasks = useAgendaStore((s) => s.tasks);
   const loading = useAgendaStore((s) => s.loading);
+  const loadError = useAgendaStore((s) => s.loadError);
   const filter = useAgendaStore((s) => s.filter);
   const fetchTasks = useAgendaStore((s) => s.fetchTasks);
   const setFilter = useAgendaStore((s) => s.setFilter);
+  const { quick, groupBy, layout, dialogTaskId, setPrefs, setDialogTask } = useAgendaViewStore();
+  const activeModal = useUiStore((s) => s.activeModal);
+  const openModal = useUiStore((s) => s.openModal);
 
-  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
+  const [now, setNow] = useState(() => new Date());
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const addRef = useRef<HTMLInputElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  // The task as it was when its dialog opened, so a delete elsewhere does not take the dialog's text with it.
+  const [dialogTask, setDialogTaskCopy] = useState<AgendaTask | null>(null);
 
   useEffect(() => {
-    fetchTasks();
-  }, [fetchTasks]);
+    const { sortBy, tag, showCompleted } = readAgendaPrefs();
+    setFilter({ sortBy, tag, showCompleted });
+    void fetchTasks();
+  }, [fetchTasks, setFilter]);
 
-  const toggleGroup = useCallback((groupId: string) => {
-    setCollapsedGroups((prev) => {
-      const next = new Set(prev);
-      if (next.has(groupId)) {
-        next.delete(groupId);
-      } else {
-        next.add(groupId);
-      }
-      return next;
-    });
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), NOW_TICK_MS);
+    return () => clearInterval(timer);
   }, []);
 
-  const { groups, completedTasks, totalIncomplete, totalCompleted } = useMemo(
-    () => groupAgendaTasks(tasks.values(), filter),
-    [tasks, filter],
+  // Left by Back or by a narrow window: a dialog nobody draws would keep every key dead.
+  useEffect(() => () => {
+    const ui = useUiStore.getState();
+    if (ui.activeModal === AGENDA_EDITOR_MODAL || ui.activeModal === AGENDA_QUEUE_MODAL) ui.closeModal();
+  }, []);
+
+  const board = useMemo(
+    () => buildAgendaBoard(tasks.values(), filter, { quick, groupBy }, now),
+    [tasks, filter, quick, groupBy, now],
   );
 
-  const filtersActive = filter.search !== '' || filter.priority !== 'all' || filter.tag !== 'all';
-  const showCompletedGroup = filter.showCompleted && completedTasks.length > 0;
-  const nothingVisible = groups.length === 0 && !showCompletedGroup;
+  const openDialog = useCallback((modal: string, id: string) => {
+    const task = useAgendaStore.getState().tasks.get(id);
+    if (!task) return;
+    setDialogTaskCopy(task);
+    setDialogTask(id);
+    openModal(modal);
+  }, [openModal, setDialogTask]);
+  const onEdit = useCallback((id: string) => openDialog(AGENDA_EDITOR_MODAL, id), [openDialog]);
+  const onQueue = useCallback((id: string) => openDialog(AGENDA_QUEUE_MODAL, id), [openDialog]);
+  const onAdd = useCallback(() => addRef.current?.focus(), []);
+  const onSearch = useCallback(() => searchRef.current?.focus(), []);
+  useAgendaKeys({ onAdd, onSearch, onEdit, onQueue });
 
-  function renderBody() {
-    // A refresh keeps the cached list on screen; the spinner is for a cold
-    // start only, so a tab switch never blanks the board for a round trip.
-    if (loading && tasks.size === 0) return <EmptyState busy fill title="Loading tasks…" />;
-    if (tasks.size === 0) {
-      return <EmptyState fill title="No tasks yet" hint="Add your first task below." />;
-    }
-    if (nothingVisible && completedTasks.length > 0 && !filtersActive) {
-      return (
-        <EmptyState
-          fill
-          title="All done"
-          hint="Every task is completed."
-          action={(
-            <Button onClick={() => setFilter({ showCompleted: true })}>
-              {`Show ${completedTasks.length} completed`}
-            </Button>
-          )}
-        />
-      );
-    }
-    if (nothingVisible) {
-      return (
-        <EmptyState
-          fill
-          title="No tasks match these filters"
-          action={(
-            <Button
-              variant="quiet"
-              onClick={() => setFilter({ search: '', priority: 'all', tag: 'all' })}
-            >
-              Clear filters
-            </Button>
-          )}
-        />
-      );
-    }
+  const toggleGroup = (id: string) => setCollapsed((prev) => {
+    const next = new Set(prev);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  });
+
+  const clearFilters = () => {
+    setFilter({ search: '', priority: 'all', tag: 'all' });
+    setPrefs({ quick: 'all', tag: 'all' });
+  };
+
+  const list = (items: AgendaTask[], id?: string) => (
+    // role="list": Safari/VoiceOver drops list semantics once list-style is none.
+    <ul id={id} className={layout === 'list' ? styles.taskRows : styles.taskList} role="list">
+      {items.map((task) => (
+        <li key={task.id}><AgendaTaskCard task={task} now={now} layout={layout} onEdit={onEdit} onQueue={onQueue} /></li>
+      ))}
+    </ul>
+  );
+
+  const section = ({ id, label, tasks: items }: AgendaBoardGroup) => {
+    const isCollapsed = collapsed.has(id);
+    const regionId = `agenda-group-${encodeURIComponent(id)}`;
     return (
-      <>
-        {groups.map((group) => (
-          <TaskGroup
-            key={group.id}
-            id={group.id}
-            label={group.label}
-            tasks={group.tasks}
-            collapsed={collapsedGroups.has(group.id)}
-            onToggle={() => toggleGroup(group.id)}
-          />
-        ))}
-        {showCompletedGroup && (
-          <TaskGroup
-            id="completed"
-            label="Completed"
-            tasks={completedTasks}
-            collapsed={collapsedGroups.has(COMPLETED_GROUP)}
-            onToggle={() => toggleGroup(COMPLETED_GROUP)}
-          />
+      <section key={id} className={styles.group}>
+        {/* aria-controls only while the list it names is mounted. */}
+        <SectionHeader
+          level={2}
+          label={label}
+          count={items.length}
+          countLabel={items.length === 1 ? '1 task' : `${items.length} tasks`}
+          collapsed={isCollapsed}
+          onToggle={() => toggleGroup(id)}
+          controls={isCollapsed ? undefined : regionId}
+        />
+        {!isCollapsed && list(items, regionId)}
+      </section>
+    );
+  };
+
+  const filtersActive = filter.search !== '' || filter.priority !== 'all' || filter.tag !== 'all' || quick !== 'all';
+  const showCompleted = filter.showCompleted && board.completedTasks.length > 0;
+  const nothingBelow = board.groups.length === 0 && !showCompleted;
+
+  function renderEmpty() {
+    if (tasks.size === 0 && loading) return <EmptyState busy fill title="Loading tasks…" />;
+    if (tasks.size === 0 && loadError) {
+      return <EmptyState fill title="Tasks could not be loaded" action={<Button onClick={() => void fetchTasks()}>Retry</Button>} />;
+    }
+    if (tasks.size === 0) return <EmptyState fill title="No tasks yet" hint="Add your first task above." />;
+    if (filtersActive) {
+      return <EmptyState fill title="No tasks match these filters" action={<Button variant="quiet" onClick={clearFilters}>Clear filters</Button>} />;
+    }
+    // Everything open is in Focus: the section above already says what is left.
+    if (board.focused.length > 0) return null;
+    return (
+      <EmptyState
+        fill
+        title="All done"
+        action={(
+          <Button onClick={() => { setFilter({ showCompleted: true }); setPrefs({ showCompleted: true }); }}>
+            {`Show ${board.completedTasks.length} completed`}
+          </Button>
         )}
-      </>
+      />
     );
   }
 
   return (
     <div className={styles.view} data-testid="agenda-view">
-      <header className={styles.header}>
-        <AgendaFilterBar />
-        <p className={styles.summary}>
-          {totalIncomplete} open · {totalCompleted} completed
-        </p>
-      </header>
-
-      <div className={styles.body}>{renderBody()}</div>
-
-      <AddTaskForm />
+      <AddTaskForm inputRef={addRef} now={now} />
+      {/* One scroller: a tall Focus section must not squeeze the list out of a short window. */}
+      <div className={styles.scroll}>
+        {board.focused.length > 0 && (
+          <AgendaFocusSection count={board.focused.length}>{list(board.focused)}</AgendaFocusSection>
+        )}
+        <AgendaFilterBar board={board} searchRef={searchRef} />
+        <div className={styles.body}>
+          {nothingBelow ? renderEmpty() : (
+            <>
+              {board.groups.map(section)}
+              {showCompleted && section({ id: COMPLETED_GROUP, label: 'Completed', tasks: board.completedTasks })}
+            </>
+          )}
+        </div>
+      </div>
+      {dialogTask && dialogTask.id === dialogTaskId && activeModal === AGENDA_EDITOR_MODAL && <AgendaTaskEditor key={dialogTask.id} task={dialogTask} />}
+      {dialogTask && dialogTask.id === dialogTaskId && activeModal === AGENDA_QUEUE_MODAL && <AgendaQueueDialog key={dialogTask.id} task={dialogTask} />}
     </div>
   );
 }

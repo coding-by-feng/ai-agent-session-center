@@ -376,6 +376,23 @@ export function claimControl(
   return { ok: true, controller: toView(next) };
 }
 
+const inputListeners = new Set<(sessionId: string) => void>();
+/** A listener that fails never costs the person their keystroke. */
+function tell(listener: (sessionId: string) => void, sessionId: string): void {
+  try {
+    listener(sessionId);
+  } catch (err) {
+    log.warn('presence', `An input listener failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+/** Told after each input a client gave a session. Returns the unsubscribe. */
+export function onSessionInput(listener: (sessionId: string) => void): () => void {
+  inputListeners.add(listener);
+  return () => {
+    inputListeners.delete(listener);
+  };
+}
+
 /**
  * Record that a device acted on a session: it becomes (or stays) the driver.
  * Never rejects a write any more (Oct 2026); the return stays for old callers.
@@ -386,9 +403,14 @@ export function noteControlActivity(sessionId: string, clientId: string, drives 
   const holder = controllers.get(sessionId);
   const at = now();
   const input = drives ? { lastInputAt: at } : {};
+  // After the change, so a listener reads who drives now.
+  const told = (): true => {
+    if (drives) for (const l of [...inputListeners]) tell(l, sessionId);
+    return true;
+  };
   if (holder && holder.clientId === clientId) {
     controllers.set(sessionId, { ...holder, lastActivityAt: at, ...input });
-    return true;
+    return told();
   }
   // The device that acts becomes the driver, whoever drove before.
   controllers.set(sessionId, {
@@ -399,7 +421,7 @@ export function noteControlActivity(sessionId: string, clientId: string, drives 
     lastActivityAt: at,
     ...input,
   });
-  return true;
+  return told();
 }
 
 /** Hand the baton back. Only the holder may release. */

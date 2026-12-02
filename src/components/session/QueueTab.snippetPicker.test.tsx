@@ -16,7 +16,7 @@ describe('QueueTab saved prompts button', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('opens the picker on every click, and closes it on the next', () => {
-    render(<QueueTab sessionId="s1" sessionStatus="waiting" terminalId="term-1" alwaysOpen />);
+    render(<QueueTab sessionId="s1" sessionStatus="waiting" terminalId="term-1" />);
     const trigger = screen.getByRole('button', { name: 'Insert a saved prompt' });
     const seen: boolean[] = [];
     for (let i = 0; i < 8; i++) {
@@ -31,7 +31,7 @@ describe('QueueTab saved prompts button', () => {
   // The same updater, forced to run after the click: a second state update already queued on the component means
   // React can't work it out on the spot. This is the shape that fails in a real window.
   it('opens the picker when the update runs after the click is over', () => {
-    render(<QueueTab sessionId="s1" sessionStatus="waiting" terminalId="term-1" alwaysOpen />);
+    render(<QueueTab sessionId="s1" sessionStatus="waiting" terminalId="term-1" />);
     const trigger = screen.getByRole('button', { name: 'Insert a saved prompt' });
     const box = screen.getByPlaceholderText(/Add a prompt to the queue/i);
     act(() => {

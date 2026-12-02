@@ -8,6 +8,7 @@
 // sees only part of it. What a session wrote (its title, summary, remark, prompts, answers) is fenced as untrusted in
 // `data`, and the rows in the text sit in one block; ids, folders, statuses, counts and times stay plain.
 
+import { closedOf } from '../../sessionLaunch.js';
 import { z } from 'zod';
 import type { SessionStatus } from '../../../src/types/session.js';
 import { SESSION_STATUS } from '../../constants.js';
@@ -190,7 +191,7 @@ const historyGet = defineTool({
   description:
     'Describes one kept session: its row, how many prompts, answers, tool calls, events and notes it holds, its ' +
     'newest 20 typed prompts (harness turns left out), newest 10 answers and notes (each cut short), and which ' +
-    'tools it used most. Use the id history_list gives. Everything a session wrote is fenced as untrusted data. ' +
+    'tools it used most. `closed` says why and when AASC’s idle clean-up closed it. Use the id history_list gives. Everything a session wrote is fenced as untrusted data. ' +
     'A project or room central may open a running session only if it is in its scope, and an ended one only if it ' +
     'ran in its own folders.',
   risk: 'read',
@@ -223,12 +224,15 @@ const historyGet = defineTool({
       events: records(detail.events).length,
       notes: notes.length,
     };
+    const closed = closedOf(args.id);
     const shownPrompts = typed.slice(0, PROMPTS_SHOWN);
     const shownResponses = responses.slice(0, RESPONSES_SHOWN);
     const shownNotes = notes.slice(0, NOTES_SHOWN);
     const data = {
       id: args.id,
       session: row,
+      // Why AASC closed it, when it did (its idle clean-up); the time is epoch ms.
+      closed,
       counts,
       prompts: shownPrompts.map((p) => {
         const text = fenced(source, 'prompt', p.text, BODY_MAX);
@@ -253,7 +257,7 @@ const historyGet = defineTool({
     ];
     const lead =
       `Session ${plain(args.id, 80)} from the history: ${plain(row?.status ?? '', 20) || 'no status'}, ` +
-      `${plural(counts.typedPrompts, 'typed prompt')}, ${plural(counts.responses, 'answer')}, ${plural(counts.toolCalls, 'tool call')}, ${plural(counts.notes, 'note')}.`;
+      `${plural(counts.typedPrompts, 'typed prompt')}, ${plural(counts.responses, 'answer')}, ${plural(counts.toolCalls, 'tool call')}, ${plural(counts.notes, 'note')}.${closed === null ? '' : ` Closed by AASC’s ${closed.by} (${closed.why}) ${isoTime(closed.at)}.`}`;
     return { data, summary: `${lead}\n${fence(source, 'history', rows.join('\n'))}` };
   },
 });

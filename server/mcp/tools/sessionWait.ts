@@ -100,7 +100,7 @@ function standing(ctx: ToolContext, watched: Iterable<string>): WaitedSession[] 
   const present = new Map(ctx.scopedSessions().map((s) => [s.sessionId, s]));
   return [...watched].map((id) => {
     const s = present.get(id);
-    return { id, shortId: shortIdOf(id), status: s?.status ?? 'removed', needsYou: s ? waitsOnPerson(s) : false };
+    return { id, shortId: refOf(ctx)(id), status: s?.status ?? 'removed', needsYou: s ? waitsOnPerson(s) : false };
   });
 }
 
@@ -135,7 +135,7 @@ function matchedView(ctx: ToolContext, id: string): CardView {
   const s = ctx.scopedSessions().find((x) => x.sessionId === id);
   if (s === undefined) {
     return {
-      id, shortId: shortIdOf(id), title: '', status: 'removed', cli: null, project: null, roomId: null, model: null,
+      id, shortId: refOf(ctx)(id), stableId: null, title: '', status: 'removed', cli: null, project: null, roomId: null, model: null,
       effort: null, contextPct: null, needsYou: false, queueCount: 0, isCentral: false, lastActivityAt: ctx.now(),
       started: false,
       roomName: null, guessedWait: false,

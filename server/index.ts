@@ -26,7 +26,7 @@ import { createSleepHolder } from './keepAwakeHolder.js';
 import { parseKeepAwakeMode } from './keepAwake.js';
 import { getPushSink } from './push/pushSink.js';
 import { canSeeSession, filterVisibleSessions } from './sessionVisibility.js';
-import { getAllSessions, getSession, getSessionIdByTerminalId, clearPendingRequest, loadSnapshot, saveSnapshot, startPeriodicSave, stopPeriodicSave, startPlanUsage, stopPlanUsage, startSessionRuntime, stopSessionRuntime, getSessionsForRespawn, reconnectSessionTerminal, clearSessionCentral, setSessionHandsOff, setSessionAsleep, healSplitCard } from './sessionStore.js';
+import { getAllSessions, getSession, getSessionIdByTerminalId, clearPendingRequest, loadSnapshot, saveSnapshot, startPeriodicSave, stopPeriodicSave, startPlanUsage, stopPlanUsage, startSessionRuntime, stopSessionRuntime, getSessionsForRespawn, reconnectSessionTerminal, clearSessionCentral, setSessionCentralName, setSessionHandsOff, setSessionAsleep, healSplitCard } from './sessionStore.js';
 import { createTerminal, consumePendingLink, writeWhenReady, isOpsTerminal, getForegroundProcess, getTerminalSessionId, getTerminals, getTerminalOutputTail, getTerminalOutputBuffer, writeToTerminal, onTerminalExit, closeTerminal, closeTerminalAndWait, isTmuxBackedTerminal, getTerminalShellPids, getTerminalGeometry, isLocalSshHost } from './sshManager.js';
 import { WS_TYPES } from './constants.js';
 import { closeDb, markStaleSessionsEnded, getPromptUsesSince, getSkillCallsSince, getSessionQueue, getProjectActivity } from './db.js';
@@ -124,14 +124,21 @@ import { cloudStateBase } from './cloud/paths.js';
 import { aliasJsonParser } from './cloud/aliasRouter.js';
 import { createRemoteAccess } from './cloud/remoteAccess.js';
 import type { CloudConnector, SecretEncryption } from './cloud/types.js';
-import { centrals } from './mcp/centrals.js';
+import { centrals, watchCentralNames } from './mcp/centrals.js';
+import { seedCentralBook } from './centralBook.js';
+import { databaseDirectory } from './dbPaths.js';
+import { useLimitsFrom } from './mcp/routerConfig.js';
+import { createLimitsReader } from './workerLimits.js';
 import { createEventHub } from './mcp/events.js';
 import { centralClient, createMcpRouter, mcpErrorHandler } from './mcp/index.js';
 import { createServerDeliver } from './mcp/deliverWiring.js';
 import { createCentralsRouter } from './mcp/http.js';
+import { serverBuiltinSeats } from './mcp/builtinSeatsWiring.js';
 import { createCentralSettingRouter } from './mcp/settingRoutes.js';
 import { startServerPhoneConfirms } from './mcp/phoneConfirmRoutes.js';
 import { createHandsOffSetter } from './mcp/handsOffSetter.js';
+import { workers } from './mcp/workers.js';
+import { watchPersonInput } from './mcp/personInput.js';
 import { watchCentralLifecycle } from './mcp/lifecycle.js';
 import { isMcpEnabled, recordMcpPort } from './mcp/runtime.js';
 import { bareCliCommand, discardCentralTerminal } from './mcp/centralLaunch.js';
@@ -346,7 +353,8 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     if (!hosted) res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('X-XSS-Protection', '1; mode=block');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    // microphone=(self): the page's own session call (desktop, Dec 2 2026) asks for it; frames never may.
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=()');
     // HSTS when behind TLS terminating proxy
     if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
@@ -380,6 +388,15 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
   // `mcp.enabled: false`) has its own gate (this Mac, naming itself, with a live central's token), so it
   // sits ahead of the /api auth stack, the static files and the SPA fallback.
   watchCentralLifecycle(centrals, onBroadcast, onTerminalExit);
+  // Before the window restores anything: the centrals that ran before there was a book.
+  seedCentralBook(() => JSON.parse(readFileSync(join(process.env.APP_USER_DATA ?? databaseDirectory(), 'workspace-snapshot.json'), 'utf8')) as unknown);
+  useLimitsFrom(createLimitsReader(CONFIG_PATH, config.mcp));
+  watchCentralNames(centrals, () => Object.values(getAllSessions()), (id, name) => {
+    const card = setSessionCentralName(id, name);
+    if (card) broadcast({ type: WS_TYPES.SESSION_UPDATE, session: card });
+  });
+  // A person's input ends a worker's ownership at once, with central sessions on or off.
+  watchPersonInput({ onInput: presence.onSessionInput, controller: presence.getController, cardOf: getSession, workers });
   // A restored launch whose terminal is gone frees its restore slot (launchQueue.ts).
   onTerminalExit(releaseRestoreLaunch);
   // P2's runtime: the task ledger, the activity log, presence and the alias map every write tool runs on. The
@@ -902,7 +919,9 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
   // this Mac's own windows): answered to this Mac only, and built from fields, never a token (server/mcp/http.ts).
   // The same router serves a central's activity log and its tasks (with the `mcp_activity` and `mcp_task_update`
   // feeds, local-only too) and the hands-off switch, which a central's own calls may not flip.
+  const builtinSeats = serverBuiltinSeats();
   const centralsRouter = createCentralsRouter({
+    seats: builtinSeats,
     registry: centrals,
     sessions: () => Object.values(getAllSessions()),
     broadcastByLocality,
@@ -1120,6 +1139,8 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     log.info('server', `Auto-respawning ${toRespawn.length} SSH terminal(s) from previous session...`);
 
     for (const { sessionId, session } of toRespawn) {
+      // A built-in session has one agent: an older card of its seat stays as it is.
+      if (builtinSeats.heldElsewhere(session) !== null) continue;
       const MAX_RETRIES = 3;
       const RETRY_DELAYS = [0, 3000, 10000]; // immediate, 3s, 10s
       let succeeded = false;

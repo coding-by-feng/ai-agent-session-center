@@ -1,20 +1,40 @@
+/**
+ * agendaStore — the agenda's tasks. Every write shows at once and is put back,
+ * with a toast, if the server refuses it. A list read from the server never
+ * replaces a task whose save is still on its way (or finished after the read
+ * began), so a live update can arrive at any moment.
+ */
 import { create } from 'zustand';
+import { showToast } from '@/components/ui/ToastContainer';
 import type { AgendaTask, AgendaFilter } from '@/types';
+
+export type NewAgendaTask = Omit<AgendaTask, 'id' | 'completed' | 'completedAt' | 'focusedAt' | 'createdAt' | 'updatedAt'>;
+/** `dueDate: null` clears the date (the server's update schema takes null to mean "none"). */
+export type AgendaTaskEdit = Partial<Pick<AgendaTask, 'title' | 'description' | 'priority' | 'tags'>> & { dueDate?: string | null };
+type ServerEdit = AgendaTaskEdit & { completed?: boolean; focused?: boolean };
 
 interface AgendaState {
   tasks: Map<string, AgendaTask>;
   loading: boolean;
+  /** The list has been read at least once. */
+  loaded: boolean;
+  /** The last read failed. */
+  loadError: boolean;
   filter: AgendaFilter;
 
   fetchTasks: () => Promise<void>;
-  createTask: (data: Omit<AgendaTask, 'id' | 'completed' | 'completedAt' | 'createdAt' | 'updatedAt'>) => Promise<void>;
-  /** `dueDate: null` clears the date (the server's update schema takes null to mean "none"). */
-  updateTask: (
-    id: string,
-    data: Partial<Pick<AgendaTask, 'title' | 'description' | 'priority' | 'tags'>> & { dueDate?: string | null },
-  ) => Promise<void>;
-  deleteTask: (id: string) => Promise<void>;
+  /** The server says the agenda changed (or the socket is back): re-read a list that is in use. */
+  noteRemoteChange: () => void;
+  /** Resolves to whether it was saved. `quiet`: the caller reports a failure itself.
+   *  `id`: the same one on a second try, so a lost answer never adds the task twice. */
+  createTask: (data: NewAgendaTask, opts?: { quiet?: boolean; id?: string }) => Promise<boolean>;
+  /** Resolves to whether it was saved. */
+  updateTask: (id: string, data: AgendaTaskEdit, opts?: { quiet?: boolean }) => Promise<boolean>;
+  /** Gone at once; sent after the undo window, or right away when the caller already asked. */
+  deleteTask: (id: string, opts?: { immediate?: boolean }) => Promise<void>;
   toggleTask: (id: string) => Promise<void>;
+  setFocused: (id: string, focused: boolean) => Promise<void>;
+  exitFocus: () => Promise<void>;
   setFilter: (partial: Partial<AgendaFilter>) => void;
 }
 
@@ -26,213 +46,287 @@ const DEFAULT_FILTER: AgendaFilter = {
   sortBy: 'priority',
 };
 
-export const useAgendaStore = create<AgendaState>((set, get) => ({
-  tasks: new Map(),
-  loading: false,
-  filter: { ...DEFAULT_FILTER },
+export const UNDO_MS = 6000;
+const ERROR_MS = 8000;
+const REMOTE_DEBOUNCE_MS = 150;
+const TEMP_PREFIX = 'temp-';
+const TITLE_IN_TOAST = 40;
 
-  fetchTasks: async () => {
-    set({ loading: true });
+/** A task the server has not answered for yet: there is no id to act on. */
+export const isUnsavedTask = (id: string): boolean => id.startsWith(TEMP_PREFIX);
+
+const short = (title: string) => (title.length > TITLE_IN_TOAST ? `${title.slice(0, TITLE_IN_TOAST - 1)}…` : title);
+
+const REQUEST_MS = 15_000;
+
+class NotFoundError extends Error {}
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  // A write that never answers would hold up every later save of its task.
+  const res = await (init ? fetch(url, { ...init, signal: AbortSignal.timeout(REQUEST_MS) }) : fetch(url));
+  if (res.status === 404) throw new NotFoundError('The task is gone');
+  const json = await res.json() as { ok?: boolean; data?: T };
+  if (!json.ok) throw new Error('The server refused the change');
+  return json.data as T;
+}
+
+/** Not `crypto.randomUUID`: a browser reaching the server over plain http on the LAN has none. */
+export function newAgendaId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16)).map((v, i) => (i === 6 ? (v & 0x0f) | 0x40 : i === 8 ? (v & 0x3f) | 0x80 : v));
+  const hex = [...bytes].map((v) => v.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function jsonBody(method: string, body: unknown): RequestInit {
+  return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+}
+
+// Write bookkeeping, outside the store: nothing draws it.
+let clock = 0;
+/** When the newest read that was applied, and the newest read of all, began. */
+let appliedRead = 0;
+let latestRead = 0;
+let remoteTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** The saves of one task, sent one at a time so the server sees them in order. */
+interface SaveLine {
+  count: number;
+  tail: Promise<unknown>;
+  /** The last copy the server is known to hold. */
+  confirmed: AgendaTask;
+  /** A read skipped this task meanwhile: read again once the line is empty. */
+  stale: boolean;
+}
+const lines = new Map<string, SaveLine>();
+/** When each task's newest write was answered. */
+const settledAt = new Map<string, number>();
+const pendingDeletes = new Set<string>();
+/** What Undo restores when a save was answered after the delete. */
+const deletedCopies = new Map<string, AgendaTask>();
+
+const same = (a: AgendaTask, b: AgendaTask) => JSON.stringify(a) === JSON.stringify(b);
+
+export const useAgendaStore = create<AgendaState>((set, get) => {
+  const put = (task: AgendaTask) => set((s) => ({ tasks: new Map(s.tasks).set(task.id, task) }));
+  const drop = (id: string) => set((s) => ({ tasks: new Map([...s.tasks].filter(([key]) => key !== id)) }));
+
+  /** One write of an existing task: shown now, sent when the task's earlier saves are answered. */
+  async function write(
+    id: string,
+    optimistic: AgendaTask,
+    send: () => Promise<AgendaTask>,
+    retry: () => void,
+    quiet = false,
+  ): Promise<AgendaTask | null> {
+    const prev = get().tasks.get(id);
+    if (!prev || isUnsavedTask(id)) return null;
+    const line: SaveLine = lines.get(id) ?? { count: 0, tail: Promise.resolve(), confirmed: prev, stale: false };
+    const waiting = line.count > 0 ? line.tail : null;
+    const turn = line.count + 1;
+    const job = waiting ? waiting.then(send, send) : send();
+    // The line is bookkeeping shared by its saves, not state: it is replaced by none of them.
+    lines.set(id, Object.assign(line, { count: turn, tail: job }));
+    put(optimistic);
+    const isLast = () => line.tail === job;
     try {
-      const res = await fetch('/api/agenda');
-      const json = await res.json();
-      if (json.ok && Array.isArray(json.data)) {
-        const next = new Map<string, AgendaTask>();
-        for (const task of json.data) {
-          next.set(task.id, task);
+      const saved = await job;
+      line.confirmed = saved;
+      return saved;
+    } catch {
+      if (isLast()) line.stale = true; // the answer may be what was lost: ask for the truth
+      if (!quiet) {
+        showToast(`Not saved: "${short(prev.title)}"`, 'error', ERROR_MS, isLast() ? { label: 'Retry', onClick: retry } : undefined);
+      }
+      return null;
+    } finally {
+      if (isLast()) {
+        lines.delete(id);
+        settledAt.set(id, ++clock);
+        if (!pendingDeletes.has(id) && get().tasks.has(id)) put(line.confirmed);
+        else if (pendingDeletes.has(id)) deletedCopies.set(id, line.confirmed);
+        if (line.stale) get().noteRemoteChange();
+      }
+    }
+  }
+
+  const edit = (id: string, optimistic: Partial<AgendaTask>, body: ServerEdit, retry: () => void, quiet = false) => {
+    const prev = get().tasks.get(id);
+    if (!prev) return Promise.resolve(null);
+    return write(id, { ...prev, ...optimistic }, () => request<AgendaTask>(`/api/agenda/${id}`, jsonBody('PUT', body)), retry, quiet);
+  };
+
+  async function reopen(id: string, focused: boolean): Promise<void> {
+    await edit(
+      id,
+      { completed: false, completedAt: undefined, focusedAt: focused ? new Date().toISOString() : undefined },
+      { completed: false, focused },
+      () => void reopen(id, focused),
+    );
+  }
+
+  /** The wanted state, never "the other one": a Retry after a lost answer must not flip it back. */
+  async function setCompleted(id: string, completed: boolean): Promise<void> {
+    const prev = get().tasks.get(id);
+    if (!prev) return;
+    const now = new Date().toISOString();
+    const saved = await edit(
+      id,
+      { completed, completedAt: completed ? now : undefined, focusedAt: undefined, updatedAt: now },
+      { completed },
+      () => void setCompleted(id, completed),
+    );
+    if (saved?.completed) {
+      showToast(`Completed "${short(prev.title)}"`, 'success', UNDO_MS, {
+        label: 'Undo',
+        onClick: () => void reopen(id, !!prev.focusedAt),
+      });
+    }
+  }
+
+  async function sendDelete(task: AgendaTask): Promise<void> {
+    await lines.get(task.id)?.tail.catch(() => undefined);
+    try {
+      await request(`/api/agenda/${task.id}`, { method: 'DELETE' });
+      drop(task.id);
+    } catch (err) {
+      if (!(err instanceof NotFoundError)) { // 404: someone else deleted it first
+        put(deletedCopies.get(task.id) ?? task);
+        showToast(`Not deleted: "${short(task.title)}"`, 'error', ERROR_MS, {
+          label: 'Retry',
+          onClick: () => void get().deleteTask(task.id),
+        });
+        get().noteRemoteChange();
+      }
+    } finally {
+      pendingDeletes.delete(task.id);
+      deletedCopies.delete(task.id);
+      settledAt.set(task.id, ++clock);
+    }
+  }
+
+  return {
+    tasks: new Map(),
+    loading: false,
+    loaded: false,
+    loadError: false,
+    filter: { ...DEFAULT_FILTER },
+
+    fetchTasks: async () => {
+      const began = ++clock;
+      latestRead = began;
+      set({ loading: true });
+      try {
+        const list = await request<AgendaTask[]>('/api/agenda');
+        if (appliedRead > began) return; // a newer read has answered
+        if (!Array.isArray(list)) throw new Error('Unexpected agenda list');
+        appliedRead = began;
+        set(({ tasks }) => {
+          const isOurs = (id: string) => lines.has(id) || pendingDeletes.has(id) || (settledAt.get(id) ?? 0) > began;
+          lines.forEach((line) => { line.stale = true; });
+          const listed = new Set(list.map((t) => TEMP_PREFIX + t.id));
+          const ours = [...tasks].filter(([id]) => isOurs(id) || (isUnsavedTask(id) && !listed.has(id)));
+          const theirs = list.filter((t) => !isOurs(t.id)).map((t): [string, AgendaTask] => {
+            const held = tasks.get(t.id);
+            return [t.id, held && same(held, t) ? held : t];
+          });
+          return { tasks: new Map([...ours, ...theirs]), loading: false, loaded: true, loadError: false };
+        });
+      } catch {
+        if (latestRead === began && appliedRead < began) set({ loading: false, loadError: true });
+      }
+    },
+
+    noteRemoteChange: () => {
+      if ((!get().loaded && !get().loadError) || remoteTimer) return;
+      remoteTimer = setTimeout(() => {
+        remoteTimer = null;
+        void get().fetchTasks();
+      }, REMOTE_DEBOUNCE_MS);
+    },
+
+    createTask: async (data, opts) => {
+      const id = opts?.id ?? newAgendaId();
+      const tempId = TEMP_PREFIX + id;
+      const now = new Date().toISOString();
+      put({ ...data, id: tempId, completed: false, createdAt: now, updatedAt: now });
+      try {
+        const saved = await request<AgendaTask>('/api/agenda', jsonBody('POST', { ...data, id }));
+        settledAt.set(saved.id, ++clock);
+        set((s) => ({ tasks: new Map([...s.tasks].filter(([key]) => key !== tempId)).set(saved.id, saved) }));
+        return true;
+      } catch {
+        drop(tempId);
+        if (!opts?.quiet) {
+          showToast(`Not added: "${short(data.title)}"`, 'error', ERROR_MS, {
+            label: 'Retry',
+            onClick: () => void get().createTask(data, { id }),
+          });
         }
-        set({ tasks: next, loading: false });
-      } else {
-        set({ loading: false });
+        return false;
       }
-    } catch {
-      set({ loading: false });
-    }
-  },
+    },
 
-  createTask: async (data) => {
-    // Optimistic: generate a temp ID
-    const tempId = `temp-${Date.now()}`;
-    const now = new Date().toISOString();
-    const optimistic: AgendaTask = {
-      id: tempId,
-      title: data.title,
-      description: data.description,
-      priority: data.priority,
-      tags: data.tags,
-      dueDate: data.dueDate,
-      completed: false,
-      createdAt: now,
-      updatedAt: now,
-    };
+    updateTask: async (id, data, opts) => {
+      const prev = get().tasks.get(id);
+      if (!prev) return false;
+      const dueDate = data.dueDate === null ? undefined : data.dueDate ?? prev.dueDate;
+      const optimistic = { ...data, dueDate, updatedAt: new Date().toISOString() };
+      return !!await edit(id, optimistic, data, () => void get().updateTask(id, data), opts?.quiet);
+    },
 
-    set((state) => {
-      const next = new Map(state.tasks);
-      next.set(tempId, optimistic);
-      return { tasks: next };
-    });
-
-    try {
-      const res = await fetch('/api/agenda', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
-      });
-      const json = await res.json();
-      if (json.ok && json.data) {
-        // Replace temp with real
-        set((state) => {
-          const next = new Map(state.tasks);
-          next.delete(tempId);
-          next.set(json.data.id, json.data);
-          return { tasks: next };
-        });
-      } else {
-        // Revert
-        set((state) => {
-          const next = new Map(state.tasks);
-          next.delete(tempId);
-          return { tasks: next };
-        });
+    deleteTask: async (id, opts) => {
+      const task = get().tasks.get(id);
+      if (!task || isUnsavedTask(id)) return;
+      pendingDeletes.add(id);
+      drop(id);
+      if (opts?.immediate) {
+        await sendDelete(task);
+        return;
       }
-    } catch {
-      // Revert
-      set((state) => {
-        const next = new Map(state.tasks);
-        next.delete(tempId);
-        return { tasks: next };
+      // Closing the app inside the window keeps the task: nothing was sent.
+      let sent = false;
+      const timer = setTimeout(() => {
+        sent = true;
+        void sendDelete(task);
+      }, UNDO_MS);
+      showToast(`Deleted "${short(task.title)}"`, 'info', UNDO_MS, {
+        label: 'Undo',
+        onClick: () => {
+          if (sent) {
+            showToast('Too late to undo: the task was already deleted', 'warning');
+            return;
+          }
+          clearTimeout(timer);
+          pendingDeletes.delete(id);
+          put(deletedCopies.get(id) ?? task);
+          deletedCopies.delete(id);
+          get().noteRemoteChange();
+        },
       });
-    }
-  },
+    },
 
-  updateTask: async (id, data) => {
-    const prev = get().tasks.get(id);
-    if (!prev) return;
+    toggleTask: async (id) => {
+      const prev = get().tasks.get(id);
+      if (prev) await setCompleted(id, !prev.completed);
+    },
 
-    // Optimistic
-    const updated: AgendaTask = {
-      ...prev,
-      ...data,
-      dueDate: data.dueDate === null ? undefined : (data.dueDate ?? prev.dueDate),
-      updatedAt: new Date().toISOString(),
-    };
-    set((state) => {
-      const next = new Map(state.tasks);
-      next.set(id, updated);
-      return { tasks: next };
-    });
-
-    try {
-      const res = await fetch(`/api/agenda/${id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
-      });
-      const json = await res.json();
-      if (json.ok && json.data) {
-        set((state) => {
-          const next = new Map(state.tasks);
-          next.set(id, json.data);
-          return { tasks: next };
-        });
-      } else {
-        // Revert
-        set((state) => {
-          const next = new Map(state.tasks);
-          next.set(id, prev);
-          return { tasks: next };
-        });
+    setFocused: async (id, focused) => {
+      const saved = await edit(
+        id,
+        { focusedAt: focused ? new Date().toISOString() : undefined },
+        { focused },
+        () => void get().setFocused(id, focused),
+      );
+      if (saved && focused && !saved.focusedAt && !saved.completed) {
+        showToast('This AASC server does not support Focus yet. Update it first.', 'error', ERROR_MS);
       }
-    } catch {
-      // Revert
-      set((state) => {
-        const next = new Map(state.tasks);
-        next.set(id, prev);
-        return { tasks: next };
-      });
-    }
-  },
+    },
 
-  deleteTask: async (id) => {
-    const prev = get().tasks.get(id);
-    if (!prev) return;
+    exitFocus: async () => {
+      const focused = [...get().tasks.values()].filter((t) => t.focusedAt);
+      await Promise.all(focused.map((t) => get().setFocused(t.id, false)));
+    },
 
-    // Optimistic
-    set((state) => {
-      const next = new Map(state.tasks);
-      next.delete(id);
-      return { tasks: next };
-    });
-
-    try {
-      const res = await fetch(`/api/agenda/${id}`, { method: 'DELETE' });
-      const json = await res.json();
-      if (!json.ok) {
-        // Revert
-        set((state) => {
-          const next = new Map(state.tasks);
-          next.set(id, prev);
-          return { tasks: next };
-        });
-      }
-    } catch {
-      // Revert
-      set((state) => {
-        const next = new Map(state.tasks);
-        next.set(id, prev);
-        return { tasks: next };
-      });
-    }
-  },
-
-  toggleTask: async (id) => {
-    const prev = get().tasks.get(id);
-    if (!prev) return;
-
-    const now = new Date().toISOString();
-    const toggled: AgendaTask = {
-      ...prev,
-      completed: !prev.completed,
-      completedAt: !prev.completed ? now : undefined,
-      updatedAt: now,
-    };
-
-    // Optimistic
-    set((state) => {
-      const next = new Map(state.tasks);
-      next.set(id, toggled);
-      return { tasks: next };
-    });
-
-    try {
-      const res = await fetch(`/api/agenda/${id}/toggle`, { method: 'PATCH' });
-      const json = await res.json();
-      if (json.ok && json.data) {
-        set((state) => {
-          const next = new Map(state.tasks);
-          next.set(id, json.data);
-          return { tasks: next };
-        });
-      } else {
-        // Revert
-        set((state) => {
-          const next = new Map(state.tasks);
-          next.set(id, prev);
-          return { tasks: next };
-        });
-      }
-    } catch {
-      // Revert
-      set((state) => {
-        const next = new Map(state.tasks);
-        next.set(id, prev);
-        return { tasks: next };
-      });
-    }
-  },
-
-  setFilter: (partial) =>
-    set((state) => ({
-      filter: { ...state.filter, ...partial },
-    })),
-}));
+    setFilter: (partial) => set((state) => ({ filter: { ...state.filter, ...partial } })),
+  };
+});

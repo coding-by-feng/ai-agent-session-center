@@ -14,9 +14,11 @@ interface ModalProps {
    * dialog in the middle of work that closing would not stop (the person would read it as a cancel).
    */
   locked?: boolean;
+  /** Asked before any way of closing it; false keeps it open (unsaved edits, say). */
+  beforeClose?: () => boolean;
 }
 
-export default function Modal({ modalId, children, title, onClose, panelClassName, locked = false }: ModalProps) {
+export default function Modal({ modalId, children, title, onClose, panelClassName, locked = false, beforeClose }: ModalProps) {
   const activeModal = useUiStore((s) => s.activeModal);
   const closeModal = useUiStore((s) => s.closeModal);
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -25,10 +27,10 @@ export default function Modal({ modalId, children, title, onClose, panelClassNam
   const isOpen = activeModal === modalId;
 
   const handleClose = useCallback(() => {
-    if (locked) return;
+    if (locked || beforeClose?.() === false) return;
     closeModal();
     onClose?.();
-  }, [closeModal, onClose, locked]);
+  }, [closeModal, onClose, locked, beforeClose]);
   // In the phone app, Android's back closes the dialog, not the screen under it (AASC-48).
   useBackLayer(isOpen, handleClose);
 

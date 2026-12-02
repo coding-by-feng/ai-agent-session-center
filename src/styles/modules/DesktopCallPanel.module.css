@@ -1,0 +1,118 @@
+/* DesktopCallPanel — the desktop's voice call to one session (Dec 2 2026). Fixed bottom-right, above panels
+   (z-index: the scale's overlay tier), under modals and toasts. */
+.panel {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 30;
+  width: min(360px, calc(100vw - 32px));
+  max-height: min(420px, calc(100vh - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  box-sizing: border-box;
+  background: var(--bg-panel, #130330);
+  color: var(--text-primary, #e0e0ff);
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+  border-radius: 8px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.close {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-secondary, #a0a0c0);
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.close:hover { background: var(--bg-subtle, rgba(255, 255, 255, 0.06)); color: var(--text-primary, #e0e0ff); }
+.close:active { transform: scale(0.95); }
+.close:focus-visible { outline: 2px solid var(--accent-cyan, #00ffff); outline-offset: 2px; }
+
+@media (pointer: coarse) {
+  .close { width: 44px; height: 44px; }
+}
+
+.status,
+.hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-secondary, #a0a0c0);
+  font-variant-numeric: tabular-nums;
+}
+
+.message {
+  margin: 0;
+  font-size: 12px;
+  color: var(--accent-red, #ff4466);
+}
+
+.transcript {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.line {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.who {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-dim, #8888aa);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.line[data-role='central'] .who { color: var(--accent-cyan, #00ffff); }
+
+.text {
+  overflow-wrap: break-word;
+  white-space: pre-wrap;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .close:active { transform: none; }
+}

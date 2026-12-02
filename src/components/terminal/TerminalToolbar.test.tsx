@@ -106,16 +106,24 @@ describe('TerminalToolbar — Find in terminal', () => {
 });
 
 describe('TerminalToolbar — agent CLI voice', () => {
-  it('Claude: holding the button starts, releasing or leaving stops', () => {
+  it('Claude: one click starts, the next stops; releasing or leaving does nothing', () => {
     const start = vi.fn();
     const stop = vi.fn();
-    render(<TerminalToolbar {...base} agentVoice="hold" onAgentVoiceStart={start} onAgentVoiceStop={stop} />);
-    const btn = screen.getByRole('button', { name: 'Talk to Claude (hold)' });
-    fireEvent.pointerDown(btn);
-    expect(start).toHaveBeenCalledTimes(1);
+    const { rerender } = render(<TerminalToolbar {...base} agentVoice="hold" onAgentVoiceStart={start} onAgentVoiceStop={stop} />);
+    const btn = screen.getByRole('button', { name: 'Talk to Claude' });
+    // The terminal keeps the focus, so a key typed next goes to Claude and not to this button.
+    expect(fireEvent.mouseDown(btn)).toBe(false);
     fireEvent.pointerUp(btn);
     fireEvent.pointerLeave(btn);
-    expect(stop).toHaveBeenCalledTimes(2);
+    fireEvent.click(btn);
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(stop).not.toHaveBeenCalled();
+    rerender(<TerminalToolbar {...base} agentVoice="hold" agentVoiceActive onAgentVoiceStart={start} onAgentVoiceStop={stop} />);
+    const on = screen.getByRole('button', { name: 'Stop talking to Claude' });
+    expect(on.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(on);
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledTimes(1);
   });
 
   it('Codex: one click toggles, and the name says what the next click does', () => {

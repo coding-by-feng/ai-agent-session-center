@@ -21,7 +21,7 @@
 // not have. Only a bare `claude` or `codex` command word counts, the same rule as `applyStatusLineTap`
 // and `applyCodexNoDaemon`.
 
-import { simpleCommands, type ShellWord } from '../config.js';
+import { STATUS_LINE_TAP_FLAG, simpleCommands, type ShellWord } from '../config.js';
 import log from '../logger.js';
 import { centrals } from './centrals.js';
 import { getMcpPort, isMcpEnabled, isTcpPort } from './runtime.js';
@@ -294,13 +294,75 @@ export function applyCentralLaunch(line: string, opts: { port: number }): string
  * token variable or a `mcp_servers.aasc.` key. A command that has none of ours comes back exactly as it
  * was, a person's own `--mcp-config` included. Idempotent.
  */
-export function stripCentralLaunch(line: string): string {
+export function stripCentralLaunch(given: string): string {
+  const line = given.replace(AGENDA_FLAGS_RE, '');
   // Every flag either pass removes names the token variable or an `aasc` key, so a line that names
   // neither has none of ours: it goes back as it came. Checked first because the text pass's pattern
   // costs time quadratic in a run of blanks, and a stored command (the hook's capture) can be long.
   if (!line.includes(MCP_TOKEN_ENV) && !line.includes(CODEX_KEY_PREFIX)) return line;
   return rewrite(removeExactFlags(line), null);
 }
+
+// ---------------------------------------------------------------------------
+// The Agenda session's limits
+// ---------------------------------------------------------------------------
+
+/**
+ * What leaves the Agenda session with AASC's tools and nothing else. `--tools` is an allow-list: `TodoWrite` is named
+ * because an empty value would be lost when `ps` prints the line. `--strict-mcp-config` drops the person's own MCP
+ * servers, and `--allowedTools` lets AASC's run unasked (AASC asks the person itself). No quote in it: `ps` shows it as typed.
+ */
+const AGENDA_FLAGS = ' --tools=TodoWrite --strict-mcp-config --allowedTools=mcp__aasc';
+const AGENDA_FLAGS_RE = new RegExp(escapeRegExp(AGENDA_FLAGS), 'g');
+
+/** The only other flags an Agenda line keeps, each with the one value after it. */
+const AGENDA_KEEPS: ReadonlySet<string> = new Set(['--model', '--effort', '-n', '--name', '--resume', '-r', '--session-id']);
+/** Kept without a value: a fork that lost its flag would write into the conversation it was forked from. */
+const AGENDA_KEEPS_ALONE: ReadonlySet<string> = new Set(['--continue', '-c', '--fork-session']);
+
+/** May this flag stay? The two that can load anything stay only as AASC's own: its MCP config, its status-line tap. */
+function agendaKeeps(flag: string, value: string): boolean {
+  if (flag === '--mcp-config') return EXACT_CLAUDE_CONFIG.test(value);
+  if (flag === '--settings') return ` ${flag} ${value}` === STATUS_LINE_TAP_FLAG;
+  return AGENDA_KEEPS.has(flag);
+}
+const EXACT_CLAUDE_CONFIG = new RegExp(`^'${patternOf(claudeConfigJson(urlFor(PORT_MARK)))}'$`);
+
+/**
+ * The line an Agenda launch types: `claude`, its limits, and the few flags it needs. Built from an allow-list, so a
+ * stored command cannot widen it, and a line that is not plainly `claude` (a wrapper, another CLI, shell syntax) is
+ * replaced by a fresh one. Applied to the typed line only, and even when the MCP flags are missing (central sessions
+ * off): the Agenda session must never come back as an unlimited agent.
+ */
+export function restrictAgendaLaunch(line: string): string {
+  const end = /[\r\n]+$/.exec(line)?.[0] ?? '';
+  const body = line.slice(0, line.length - end.length).replace(/(^|\|\|)(\s*)[^\s'"|;&$`\\]*\/claude(?=\s|$)/g, '$1$2claude');
+  if (body.trim() === '') return line;
+  const commands = simpleCommands(body);
+  const fresh = `claude${AGENDA_FLAGS}`;
+  if (commands.length === 0 || commands.some(([first]) => !first || wordText(body, first) !== 'claude')) return fresh + end;
+  const built: string[] = [];
+  for (const [, ...args] of commands) {
+    let out = fresh;
+    for (let i = 0; i < args.length; i++) {
+      const flag = wordText(body, args[i]);
+      const value = i + 1 < args.length ? wordText(body, args[i + 1]) : '';
+      // The question a popup asks: the shell acts on nothing in single quotes.
+      if (QUOTED_PROMPT.test(flag)) out += ` ${flag}`;
+      if (AGENDA_KEEPS_ALONE.has(flag)) out += ` ${flag}`;
+      if (!flag.startsWith('-') || AGENDA_KEEPS_ALONE.has(flag) || value === '' || value.startsWith('-')) continue;
+      // A value is one plain or fully quoted word: what a shell would expand is not passed on.
+      if (agendaKeeps(flag, value) && (flag === '--mcp-config' || flag === '--settings' || PLAIN_VALUE.test(value))) out += ` ${flag} ${value}`;
+      i++;
+    }
+    built.push(out);
+  }
+  return built.join(' || ') + end;
+}
+/** Nothing a shell acts on: bare safe characters, single quotes, or double quotes without `$`, backtick or backslash. */
+const PLAIN_VALUE = /^(?:[\w.:@%+,/][\w.:@%+,/-]*|'(?!-)[^']*'|"(?!-)[^"$`\\]*")$/;
+/** Text in single quotes, an apostrophe in it written `'\\''`. Never one that reads as a flag. */
+const QUOTED_PROMPT = /^'(?!-)(?!'\\''-)[^']+(?:'\\''[^']*)*'$/;
 
 // ---------------------------------------------------------------------------
 // Which launches carry them

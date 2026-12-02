@@ -45,7 +45,7 @@ describe('createCallManager', () => {
     expect(d.createSession).toHaveBeenCalledWith(expect.objectContaining({ apiKey: 'sk-key-1234567890abcdefghij', sdp: 'offer', voice: 'marin' }));
     expect(d.attach).toHaveBeenCalledWith('sk-key-1234567890abcdefghij', 'live_1');
     expect(d.startCall).toHaveBeenCalledWith(expect.objectContaining({ owner: MAC, reattach: expect.any(Function) }));
-    expect(m.active()).toEqual({ callId: 'call-1', startedAt: 42, owner: MAC });
+    expect(m.active()).toEqual({ callId: 'call-1', startedAt: 42, owner: MAC, target: null });
   });
 
   it('ends the call in progress before starting another', async () => {
@@ -86,13 +86,23 @@ describe('createCallManager', () => {
     expect(m.end('call-2', MAC)).toBe(true);
   });
 
+  it('a call to one session is told about that session, not the Voice central (Dec 2 2026)', async () => {
+    const { d } = deps();
+    const m = createCallManager(d);
+    const target = { sessionId: 's-kts', title: 'KTS' };
+    await m.start({ sdp: 'offer', owner: MAC, target });
+    expect(d.createSession).toHaveBeenCalledWith(expect.objectContaining({ instructions: expect.stringContaining('"KTS"') }));
+    expect(d.startCall).toHaveBeenCalledWith(expect.objectContaining({ target }));
+    expect(m.active()).toMatchObject({ target });
+  });
+
   it('callFor gives the call and its start only to whoever may control it (Nov 22 2026)', async () => {
     const { d, calls } = deps();
     const m = createCallManager(d);
     expect(m.callFor('call-1', PHONE)).toBeNull();
     await m.start({ sdp: 'a', owner: PHONE });
-    expect(m.callFor('call-1', PHONE)).toEqual({ call: calls[0], startedAt: 42 });
-    expect(m.callFor('call-1', MAC)).toEqual({ call: calls[0], startedAt: 42 });
+    expect(m.callFor('call-1', PHONE)).toEqual({ call: calls[0], startedAt: 42, target: null });
+    expect(m.callFor('call-1', MAC)).toEqual({ call: calls[0], startedAt: 42, target: null });
     expect(m.callFor('call-1', OTHER_PHONE)).toBeNull();
     expect(m.callFor('call-9', PHONE)).toBeNull();
     calls[0].fireEnded('remote_hangup');

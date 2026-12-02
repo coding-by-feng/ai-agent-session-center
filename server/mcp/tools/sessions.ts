@@ -5,10 +5,13 @@
 // Scope: `session_list` reads `ctx.scopedSessions()`; every other tool names its session through
 // `resolveTarget`.
 
+import { startPending } from '../../heardTerminals.js';
 import { z } from 'zod';
 import type { Session, SessionStatus } from '../../../src/types/session.js';
 import { SESSION_STATUS } from '../../constants.js';
+import { codexReportOf } from '../codexReport.js';
 import { normalizeFolder } from '../paths.js';
+import { openWorkerDepsFor } from '../workerDeps.js';
 import type { ToolContext, ToolDef } from '../registry.js';
 import { isWithin, toSessionCard, type SessionCard } from '../scope.js';
 import { describeAlertLevel, roomAlertLevelOf } from '../../../src/lib/attention.js';
@@ -81,7 +84,7 @@ function listBase(ctx: ToolContext, f: ListFilter): Session[] {
 }
 
 /** A list row: the card, and whether the caller opened it itself (its own worker, P4-3) — `cleanup` closes only these. */
-type ListView = CardView & { own: boolean };
+type ListView = CardView & { own: boolean; restored: boolean };
 
 function listSummary(
   views: readonly ListView[],
@@ -108,7 +111,8 @@ const sessionList = defineTool({
     'model, effort, context %, queue count, and whether it waits on you. A session with `handsOff: true` (shown ' +
     'as `hands-off` in the rows) is one the person keeps to themselves: you may read it, but every write to it is ' +
     'refused. `own: true` (`yours` in the rows) marks a session you opened yourself and nobody has typed into since: ' +
-    'your own worker. Ended sessions and AI popups are left out unless asked for. Start here; every other tool takes the ' +
+    'your own worker; with `restored: true` AASC restarted since, and closing or restarting it asks the person. ' +
+    '`stableId` (W-…) names a worker in every tool and stays the same after a restart, when ids and short ids change. Ended sessions and AI popups are left out unless asked for. Start here; every other tool takes the ' +
     'id or short id this gives.',
   risk: 'read',
   phase: 1,
@@ -137,6 +141,7 @@ const sessionList = defineTool({
           roomName: card.roomId === null ? null : (names.get(card.roomId) ?? null),
           guessedWait: isGuessedWait(s),
           own: ctx.workers.isOwn(ctx.central.centralId, s),
+          restored: ctx.workers.isRestored(s),
         };
       })
       .filter((view) => matchesFilter(view, filter, projectRoot))
@@ -188,6 +193,23 @@ function describeSummary(s: Session, card: SessionCard, roomName: string | null,
   return lines.join('\n');
 }
 
+/** Has the CLI reported in, does the card carry on a conversation, and what makes it report (the words are AASC's). */
+function startOf(s: Session, codexCard: boolean): { state: 'started' | 'connecting' | 'not-started' | 'no-terminal'; conversationKept: boolean; startsWhen: string | null } {
+  // A card still under its terminal's id has only the conversation its line resumed.
+  const conversationKept = !/^(?:term|pty)-/.test(s.sessionId) || !!s.launchResumeId;
+  if (!s.terminalId) return { state: 'no-terminal', conversationKept, startsWhen: 'The person or session_resume or session_reconnect opens a terminal for it.' };
+  if (s.status === 'connecting') return { state: 'connecting', conversationKept, startsWhen: 'Its CLI is opening.' };
+  if (!startPending(s)) return { state: 'started', conversationKept, startsWhen: null };
+  const codex = codexCard;
+  return {
+    state: 'not-started',
+    conversationKept,
+    startsWhen: codex
+      ? 'Codex reports in at its first prompt. AASC counts it as started once its input row shows in a folder Codex trusts; if it stays like this it may be at a question, so ask the person to look.'
+      : 'Claude reports in as it opens. If it stays like this it may be at a question (trust this folder), so ask the person to look.',
+  };
+}
+
 const sessionGet = defineTool({
   name: 'session_get',
   toolset: 'sessions',
@@ -198,7 +220,9 @@ const sessionGet = defineTool({
     '(pinned, muted, shared with the phone, external, has a terminal) and its alert level. Its card says ' +
     '`handsOff: true` when the ' +
     'person keeps the session to themselves: you may read it, but every write to it is refused. `started: false` ' +
-    'means it has not reported in yet: prompts to it are refused and tasks wait.',
+    'means it has not reported in yet: prompts to it are refused and tasks wait; `start` says whether its ' +
+    'conversation is kept and what starts it. For Codex, `codex` gives its real ' +
+    'sandbox, approval and network, their rank among the permission modes, and how many allow rules run outside them.',
   risk: 'read',
   phase: 1,
   input: { id: SESSION_REF },
@@ -224,6 +248,8 @@ const sessionGet = defineTool({
       backgroundShells: s.backgroundTaskCount ?? 0,
       subagents: { running: subagents.filter((r) => r.status === 'working').length, total: subagents.length },
       permissionMode: s.permissionMode ?? null,
+      start: startOf(s, card.cli === 'codex'),
+      codex: card.cli === 'codex' ? await codexReportOf(s, openWorkerDepsFor(ctx)) : null,
       startedAt: s.startedAt,
       endedAt: s.endedAt,
       flags: {

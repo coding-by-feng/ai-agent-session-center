@@ -15,7 +15,8 @@
  * desktop.
  */
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type FormEvent } from 'react';
-import { useAgendaStore } from '@/stores/agendaStore';
+import { showToast } from '@/components/ui/ToastContainer';
+import { isUnsavedTask, useAgendaStore } from '@/stores/agendaStore';
 import {
   AGENDA_PRIORITY_FILTER_OPTIONS,
   AGENDA_PRIORITY_OPTIONS,
@@ -98,8 +99,10 @@ export default function PhoneAgenda() {
     () => setFilter({ priority: 'all', tag: 'all', showCompleted: false }),
     [setFilter],
   );
+  const [opened, setOpened] = useState<AgendaTask | null>(null);
   const closeSheet = useCallback(() => setEditing(null), []);
-  const editingTask = editing && editing !== 'new' ? tasks.get(editing) : undefined;
+  // As it was when opened: a live update that deletes it must not close the sheet mid-typing.
+  const editingTask = editing && editing !== 'new' ? tasks.get(editing) ?? (opened?.id === editing ? opened : undefined) : undefined;
   const showCompletedGroup = filter.showCompleted && completedTasks.length > 0;
   const nothingVisible = groups.length === 0 && !showCompletedGroup;
 
@@ -120,7 +123,7 @@ export default function PhoneAgenda() {
           type="button"
           className={`${styles.rowButton} ${styles.rowAccent}`}
           style={{ '--row-accent': PRIORITY_ACCENT[task.priority] } as CSSProperties}
-          onClick={() => setEditing(task.id)}
+          onClick={() => { if (!isUnsavedTask(task.id)) { setEditing(task.id); setOpened(task); } }}
           data-task-id={task.id}
         >
           <span className={`${styles.rowTitle}${task.completed ? ` ${styles.done}` : ''}`}>{task.title}</span>
@@ -239,6 +242,10 @@ function TaskSheet({ task, onClose }: { task?: AgendaTask; onClose: () => void }
     e.preventDefault();
     const trimmed = title.trim();
     if (!trimmed) return;
+    if (task && !useAgendaStore.getState().tasks.has(task.id)) {
+      showToast('This task was deleted on another device. Your text is still here to copy.', 'error', 6000);
+      return;
+    }
     if (task) {
       void updateTask(task.id, {
         title: trimmed,
@@ -307,7 +314,7 @@ function TaskSheet({ task, onClose }: { task?: AgendaTask; onClose: () => void }
           message={`"${task.title}" is removed from your agenda. This cannot be undone.`}
           confirmLabel="Delete"
           danger
-          onConfirm={() => { void deleteTask(task.id); setConfirmDelete(false); onClose(); }}
+          onConfirm={() => { void deleteTask(task.id, { immediate: true }); setConfirmDelete(false); onClose(); }}
           onCancel={cancelDelete}
         />
       )}

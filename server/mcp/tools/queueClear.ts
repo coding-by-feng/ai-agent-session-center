@@ -26,7 +26,7 @@ import { clearItems, inOrder, queueItemIds, typedText, type QueueItemLike } from
 import type { ConfirmAsk, ToolContext, ToolDef, ToolResult } from '../registry.js';
 import { shortIdOf } from '../scope.js';
 import { ToolError } from '../types.js';
-import { defineTool, isRecord, plural, SESSION_REF } from './define.js';
+import { defineTool, isRecord, plural, SESSION_REF, refOf } from './define.js';
 import type { QueueWriteDeps } from './queueWriteKit.js';
 
 /** The write kit, loaded when a tool runs: it imports queue.ts, which imports this file (see the header). */
@@ -127,7 +127,7 @@ async function clearedAnswer(ctx: ToolContext, s: Session, cleared: number, left
   const open = await windowOpen(ctx);
   const data = {
     id,
-    shortId: shortIdOf(id),
+    shortId: refOf(ctx)(id),
     cleared,
     queue: { count: prompts.length, enabled: prompts.filter(isOn).length },
     windowOpen: open,
@@ -169,7 +169,8 @@ export function createQueueClearTool(deps?: QueueWriteDeps): ToolDef {
     input: { id: SESSION_REF },
     async confirm(args, ctx): Promise<ConfirmAsk | null> {
       const { nameOf, steerTarget } = await kit();
-      const s = steerTarget(ctx, args.id);
+      // Asking holds nothing: the run does.
+      const s = steerTarget(ctx, args.id, { probe: true });
       const store = await (await depsOf()).store();
       const prompts = promptsOf(store.read(s.sessionId).items);
       if (prompts.length === 0) {

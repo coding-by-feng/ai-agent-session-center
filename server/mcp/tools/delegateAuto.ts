@@ -11,6 +11,7 @@
 // re-router (rerouter.ts, Ruling P4-7). The answer carries the decision, the project and its confidence, the reasons
 // and the runners-up in `data` (Ruling 66); the activity row explains the decision in AASC's words and ids only.
 
+import { stableIdOf } from '../../stableIds.js';
 import type { Session } from '../../../src/types/session.js';
 import type { ActivityNote } from '../activity.js';
 import { rememberRouteAsk, routeRecord, withClosedWorker, workerFor, type RouteAsk } from '../autoRoute.js';
@@ -47,9 +48,9 @@ function handoffSession(ctx: ToolContext, centralId: string): Session {
 }
 
 /** The worker a create opened, as `data` carries it (as session_create's does); null for a reuse or a hand-off. */
-function openedView(w: OpenedWorker | null) {
+function openedView(ctx: ToolContext, w: OpenedWorker | null) {
   if (w === null) return null;
-  return { sessionId: w.sessionId, terminalId: w.terminalId, shortId: shortIdOf(w.sessionId), roomId: w.roomId, filed: w.filed, note: w.note };
+  return { sessionId: w.sessionId, terminalId: w.terminalId, shortId: refOf(ctx)(w.sessionId), stableId: stableIdOf({ sessionId: w.terminalId }), roomId: w.roomId, filed: w.filed, note: w.note };
 }
 
 /** The decision as an activity note: AASC's words and ids (the explanation), the decision and the confidence. */
@@ -93,12 +94,12 @@ export async function delegateAuto(ctx: ToolContext, args: AutoArgs): Promise<To
 
   const view = routeView(result);
   const notes = [...(target.opened ? [openedWorkerNote(target.opened)] : []), routedNote(result, t.taskId, t.sessionId, args.task.length)];
-  const task = { ref: 'auto', sessionId: t.sessionId, shortId: shortIdOf(t.sessionId), taskId: t.taskId, state: t.state, code: null, error: null, hint: null };
+  const task = { ref: 'auto', sessionId: t.sessionId, shortId: refOf(ctx)(t.sessionId), taskId: t.taskId, state: t.state, code: null, error: null, hint: null };
   const where = decision.kind === 'handoff' ? `central #${shortIdOf(decision.centralId)}` : refOf(ctx)(t.sessionId);
   const wait = target.opened ? ' It waits for the new session to start, then AASC types it in.' : '';
   const guess = view.lowConfidence ? ` ${NAME_THE_PROJECT}` : '';
   return {
-    data: { requested: 1, started: 1, tasks: [task], route: view, opened: openedView(target.opened) },
+    data: { requested: 1, started: 1, tasks: [task], route: view, opened: openedView(ctx, target.opened) },
     summary:
       `Task ${t.taskId} handed to ${where}: AASC ${view.explanation}.${wait}${guess}` +
       ` Call task_wait with ids ${JSON.stringify([t.taskId])} for the answer.`,

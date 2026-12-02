@@ -41,7 +41,9 @@ import { dbHandle } from '../db.js';
 import { runPrint } from '../claudePrint.js';
 import type { SqlDatabase } from '../mcp/activity.js';
 import type { SettingChange } from '../mcp/runtimeChange.js';
-import { settingNote } from './voiceText.js';
+import { sessionPrompt, settingNote } from './voiceText.js';
+import { createSessionBrain, type SessionTarget } from './sessionBrain.js';
+import type { SessionCallCheck } from './voiceRouter.js';
 import { createCallMemory, memoryBlock } from './callMemory.js';
 import { extractFromCall, EXTRACT_CLAUDE_ARGS, EXTRACT_TIMEOUT_MS } from './callMemoryExtract.js';
 import { createMemoryRouter } from './memoryRouter.js';
@@ -90,9 +92,9 @@ function brainDeps(): BrainDeps {
   };
 }
 
-function digestSessions(isLocal: boolean): DigestSession[] {
+function digestSessions(isLocal: boolean, only?: string): DigestSession[] {
   return allSessions()
-    .filter((s) => canSeeSession(isLocal, s))
+    .filter((s) => canSeeSession(isLocal, s) && (only === undefined || s.sessionId === only))
     .map((s) => ({
       sessionId: s.sessionId,
       title: sessionDisplayTitle(s),
@@ -143,6 +145,29 @@ function catalogSkills(): SkillEntry[] {
     }
   }
   return [...byName.values()];
+}
+
+/** After a session call's answer, its turn ending is not announced again for this long (voiceCall.ts). */
+const SESSION_CALL_FINISHED_QUIET_MS = 15_000;
+
+/** May this caller call that session (Dec 2 2026)? A hidden one is "not here", as on every other remote read. */
+function checkSessionTarget(sessionId: string, owner: { isLocal: boolean }): SessionCallCheck {
+  const s = getSession(sessionId);
+  if (!s || !canSeeSession(owner.isLocal, s)) return { ok: false, status: 404, code: 'not_found', error: 'That session is not here.' };
+  if (s.status === 'ended' || !s.terminalId) {
+    return { ok: false, status: 409, code: 'not_running', error: 'That session is not running: open it to resume it, then call.' };
+  }
+  const cli = toSessionCard(s, []).cli;
+  if (cli !== 'claude' && cli !== 'codex') {
+    return { ok: false, status: 409, code: 'not_callable', error: 'Only Claude Code and Codex sessions can be called.' };
+  }
+  return { ok: true, target: { sessionId: s.sessionId, title: sessionDisplayTitle(s) } };
+}
+
+/** A session as the brain reads it, followed by id (the store follows re-keys). */
+function sessionAsBrain(sessionId: string): BrainSession | null {
+  const s = getSession(sessionId);
+  return s ? toBrainSession(s, '') : null;
 }
 
 const SESSION_MESSAGES: ReadonlySet<string> = new Set([WS_TYPES.SESSION_UPDATE, WS_TYPES.SESSION_REMOVED, WS_TYPES.SNAPSHOT]);
@@ -242,6 +267,32 @@ export function createServerVoice(options: ServerVoiceOptions = {}): ServerVoice
     });
   };
 
+  const onSessionsChanged = (listener: () => void) => onBroadcast((m) => {
+    if (SESSION_MESSAGES.has((m as { type?: string }).type ?? '')) listener();
+  });
+
+  /** A call to one session (Dec 2 2026): its own brain, its status only, no central briefing, memory or notes. */
+  const startSessionCall = (input: {
+    sideband: Parameters<typeof startVoiceCall>[0]['sideband'];
+    reattach: () => Parameters<typeof startVoiceCall>[0]['sideband'];
+    owner: { isLocal: boolean };
+    target: SessionTarget;
+  }): VoiceCall => {
+    const { submit, onTerminalHook: hook, readEntries: read, sleep } = bDeps;
+    const sessionBrain = createSessionBrain({ submit, onTerminalHook: hook, readEntries: read, sleep, session: sessionAsBrain }, input.target);
+    return startVoiceCall({
+      sideband: input.sideband,
+      reattach: input.reattach,
+      brain: sessionBrain,
+      isLocal: input.owner.isLocal,
+      asksPerMinute: input.owner.isLocal ? undefined : PHONE_PROMPTS_PER_MINUTE,
+      sessions: () => digestSessions(input.owner.isLocal, input.target.sessionId),
+      compose: sessionPrompt,
+      finishedQuietMs: SESSION_CALL_FINISHED_QUIET_MS,
+      onSessionsChanged,
+    });
+  };
+
   const calls: CallManager = createCallManager({
     apiKey: () => readVoiceSettings().apiKey,
     voice: () => readVoiceSettings().voice,
@@ -251,7 +302,8 @@ export function createServerVoice(options: ServerVoiceOptions = {}): ServerVoice
       sessionId,
       connect: (url, headers) => new WebSocket(url, { headers }) as unknown as SidebandSocketLike,
     }),
-    startCall: ({ sideband, reattach, owner }) => {
+    startCall: ({ sideband, reattach, owner, target }) => {
+      if (target) return startSessionCall({ sideband, reattach, owner, target });
       const startedAt = Date.now();
       const call = startVoiceCall({
       sideband,
@@ -282,6 +334,7 @@ export function createServerVoice(options: ServerVoiceOptions = {}): ServerVoice
     saveSettings: (patch) => saveVoiceSettings(patch),
     brain: brainStatus,
     startCall: (input) => calls.start(input),
+    sessionTarget: (sessionId, owner) => checkSessionTarget(sessionId, owner),
     endCall: (id, caller) => calls.end(id, caller),
     activeCall: () => calls.active(),
     // The call screen's ＋ Add (Nov 24 2026): only the device that may control the call adds to it.
@@ -289,13 +342,17 @@ export function createServerVoice(options: ServerVoiceOptions = {}): ServerVoice
     callProgress: (callId, caller) => {
       const found = calls.callFor(callId, caller);
       if (!found) return null;
-      const brainNow = isMcpEnabled() ? findBrain(bDeps) : null;
+      const brainNow = found.target === null && isMcpEnabled() ? findBrain(bDeps) : null;
+      // A session call shows its session in the central's place, and has no tasks.
+      const central = found.target !== null
+        ? { centralId: '', sessionId: found.target.sessionId }
+        : brainNow && 'centralId' in brainNow ? { centralId: brainNow.centralId, sessionId: brainNow.session.sessionId } : null;
       return collectCallProgress<ProgressSession>({
         call: found.call,
         startedAt: found.startedAt,
         now: Date.now(),
-        central: brainNow && 'centralId' in brainNow ? { centralId: brainNow.centralId, sessionId: brainNow.session.sessionId } : null,
-        tasks: (centralId) => options.tasks?.(centralId) ?? [],
+        central,
+        tasks: (centralId) => (centralId === '' ? [] : options.tasks?.(centralId) ?? []),
         getSession: (id) => {
           const s = getSession(id);
           return s ? toProgressSession(s) : null;

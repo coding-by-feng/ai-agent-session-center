@@ -175,7 +175,7 @@
 
 /* API Key */
 .apiKeyRow { display: flex; gap: 6px; align-items: center; }
-.apiKeyInput { flex: 1; font-family: var(--font-mono); font-size: 12px; padding: 6px 10px; background: var(--bg-primary, #0a0a1a); color: var(--text-primary, #e0e0e0); border: 1px solid var(--border-accent, #1a1a3a); border-radius: 4px; outline: none; }
+.apiKeyInput { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 12px; padding: 6px 10px; background: var(--bg-primary, #0a0a1a); color: var(--text-primary, #e0e0e0); border: 1px solid var(--border-accent, #1a1a3a); border-radius: 4px; outline: none; }
 .apiKeyInput:focus { border-color: var(--accent-cyan, #00e5ff); }
 .apiKeyToggle { font-family: var(--font-mono); font-size: 10px; letter-spacing: 1px; padding: 6px 10px; background: transparent; color: var(--text-secondary, #888); border: 1px solid var(--border-accent, #1a1a3a); border-radius: 4px; cursor: pointer; }
 .apiKeyToggle:hover { color: var(--text-primary, #e0e0e0); border-color: var(--text-secondary, #888); }

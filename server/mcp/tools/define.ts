@@ -18,6 +18,7 @@ import type { Room } from '../../../src/types/room.js';
 import type { Session } from '../../../src/types/session.js';
 import type { InternalResponse } from '../client.js';
 import type { ConfirmAsk, ToolContext, ToolDef, ToolResult } from '../registry.js';
+import { STABLE_ID, stableIdOf } from '../../stableIds.js';
 import { normalizeFolder } from '../paths.js';
 import { isWithin, shortIdOf } from '../scope.js';
 import { ToolError, type Phase, type Risk, type Toolset } from '../types.js';
@@ -63,7 +64,7 @@ export const SESSION_REF = z
   .string()
   .min(1)
   .max(200)
-  .describe('A session: its id, or the start of its id (6 or more characters; session_list shows the short id).');
+  .describe('A session: its id, or the start of its id (6 or more characters; session_list shows the short id), or a worker’s stableId (W-…).');
 
 // ---------------------------------------------------------------------------
 // Route paths
@@ -221,16 +222,26 @@ const REF_MAX = 80;
  * whole id can be used as a reference. Anything an id is not made of shows as `_` (see `plain`), so a hook's odd
  * id cannot put raw text into the words around an answer.
  */
+/** Ids that name a terminal or a process: only the whole one still names the card once the CLI gives it its own. */
+const TEMPORARY_ID = /^(?:term|pty|external)-/;
+
 export function refsFor(sessions: readonly Session[]): (sessionId: string) => string {
-  const starts = new Map<string, number>();
-  for (const s of sessions) {
-    const short = shortIdOf(s.sessionId);
-    starts.set(short, (starts.get(short) ?? 0) + 1);
-  }
+  const sorted = [...new Set(sessions.map((s) => s.sessionId))].sort();
+  // In a sorted list the ids that share most with this one are its neighbours.
+  const shared = (a: string, b: string | undefined): number => {
+    let n = 0;
+    while (b !== undefined && n < a.length && a[n] === b[n]) n += 1;
+    return n;
+  };
+  const refs = new Map(
+    sorted.map((id, i) => {
+      const unique = Math.max(shortIdOf(id).length, shared(id, sorted[i - 1]) + 1, shared(id, sorted[i + 1]) + 1);
+      return [id, unique > shortIdOf(id).length && TEMPORARY_ID.test(id) ? id : id.slice(0, unique)] as const;
+    }),
+  );
   return (sessionId) => {
-    const short = shortIdOf(sessionId);
-    const namesOne = (starts.get(short) ?? 0) <= 1 && sessionId.startsWith(short);
-    return plain(namesOne ? short : sessionId, REF_MAX);
+    const short = refs.get(sessionId) ?? sessionId.slice(0, shortIdOf(sessionId).length);
+    return plain(/^[A-Za-z0-9_.:-]*$/.test(short) ? short : sessionId, REF_MAX);
   };
 }
 
@@ -265,9 +276,11 @@ export function resolveTarget(ctx: ToolContext, ref: string): Session {
   }
   const all = ctx.sessions();
   const current = ctx.resolveSessionId(wanted);
+  // A stable id first: a card filed under an id that looks like one never hides the worker it names.
+  const stable = STABLE_ID.test(wanted) ? all.filter((s) => stableIdOf(s) === wanted) : [];
   const exact =
     (current === null ? undefined : all.find((s) => s.sessionId === current)) ?? all.find((s) => s.sessionId === wanted);
-  const matches = exact !== undefined ? [exact] : prefixMatches(all, wanted);
+  const matches = stable.length > 0 ? stable : exact !== undefined ? [exact] : prefixMatches(all, wanted);
   if (matches.length === 0) {
     throw new ToolError('NOT_FOUND', 'No session matches that reference.', 'Call session_list for the ids.');
   }

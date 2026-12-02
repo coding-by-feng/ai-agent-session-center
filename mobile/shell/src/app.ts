@@ -619,7 +619,7 @@ export function createShellApp(
     if (callAsk) {
       // The Mac's page asked for a call: on the Mac it showed, back to the same page afterwards.
       const mac = await lastOrOnlyMac(d);
-      if (mac && call) await call.start(mac, callAsk.back);
+      if (mac && call) await call.start(mac, callAsk.back, callAsk.session);
       else show(homeScreen(null));
       return;
     }

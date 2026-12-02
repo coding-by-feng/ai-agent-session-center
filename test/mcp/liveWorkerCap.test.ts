@@ -117,6 +117,7 @@ function harness(central: CentralRecord, workers: WorkerRegistry = createWorkerR
     home: HOME,
     realpath: async (p) => p,
     planWindowPct: () => null,
+    codexConfig: async () => ({ sandbox: null, approval: null, network: false, extraRoots: false, reviewer: 'user', projectCode: false }), codexTurn: async () => null, codexCwd: async () => null,
     now: () => clock,
     workers,
   };
@@ -193,6 +194,28 @@ describe('the cap when a central opens its own sessions', () => {
   });
 });
 
+describe('the ceiling all centrals share', () => {
+  it('counts another central’s live workers and refuses naming its setting', async () => {
+    fileConfig.mcp = { maxLiveWorkersTotal: 2 };
+    const h = harness(roomCentral(PIPELINE, 'central-pipeline'));
+    h.workers.add({ centralId: 'someone-else', terminalId: 'term-other', openedAt: NOW, folder: KNOWN, cli: 'claude' });
+    h.sessions.push(makeSession('term-other', { terminalId: 'term-other', status: 'waiting' }));
+    Object.assign(h.ctx, { centrals: () => [roomCentral(OTHER, 'someone-else'), roomCentral(PIPELINE, 'central-pipeline')] });
+    await h.openOne();
+    const err = await refusal(h.openOne());
+    expect(err).toMatchObject({ code: 'BUDGET', message: 'All centrals together keep at most 2 sessions open (setting mcp.maxLiveWorkersTotal = 2).' });
+  });
+
+  it('two centrals at its last slot cannot both pass', async () => {
+    fileConfig.mcp = { maxLiveWorkersTotal: 1 };
+    const h = harness(roomCentral(PIPELINE, 'central-pipeline'));
+    const other = harness(roomCentral(OTHER, 'central-other'));
+    const open = (x: typeof h, n: string) => openWorker(x.ctx, { cli: 'claude', folder: KNOWN, title: n }, h.deps);
+    const [a, b] = await Promise.allSettled([open(h, 'one'), open(other, 'two')]);
+    expect([a.status, b.status]).toEqual(['fulfilled', 'rejected']);
+  });
+});
+
 describe('scope_get shows the cap', () => {
   interface OwnWorkers {
     ownWorkers: { live: number; max: number; setting: string };
@@ -203,7 +226,7 @@ describe('scope_get shows the cap', () => {
     const h = harness(roomCentral(PIPELINE, 'central-pipeline'));
     for (let i = 0; i < 3; i += 1) await h.openOne();
     const data = await dataOf<OwnWorkers>('scope_get', {}, h.ctx);
-    expect(data.ownWorkers).toEqual({ live: 3, max: 15, setting: 'mcp.roomMaxLiveWorkers' });
+    expect(data.ownWorkers).toEqual({ live: 3, max: 15, setting: 'mcp.roomMaxLiveWorkers', totalMax: 40 });
     expect((await run('scope_get', {}, h.ctx)).summary).toContain('Your own sessions open: 3 of at most 15 (mcp.roomMaxLiveWorkers).');
   });
 
@@ -211,7 +234,7 @@ describe('scope_get shows the cap', () => {
     fileConfig.mcp = { maxLiveWorkers: 6, roomMaxLiveWorkers: { [PIPELINE]: 15 } };
     for (const central of [roomCentral(OTHER, 'central-other'), makeCentral('global', null, { terminalId: 'term-g' })]) {
       const data = await dataOf<OwnWorkers>('scope_get', {}, harness(central).ctx);
-      expect(data.ownWorkers).toEqual({ live: 0, max: 6, setting: 'mcp.maxLiveWorkers' });
+      expect(data.ownWorkers).toEqual({ live: 0, max: 6, setting: 'mcp.maxLiveWorkers', totalMax: 40 });
     }
   });
 });

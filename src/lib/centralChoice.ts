@@ -5,15 +5,16 @@
  * a central's badge and tooltip use. The picker, the two creation modals and the badge all read these, so
  * what the select shows, what the request carries and what the card says cannot drift apart.
  *
- * A central is one per scope: one global, one per room, one per project folder (the server refuses a
- * second with 409). The picker knows which scopes are held from the live list (`mcpStore`), so it greys
+ * A room or project central is one per scope (the server refuses a second with 409). Several global ones run
+ * at once, each under its own name. The picker knows which scopes are held from the live list (`mcpStore`), so it greys
  * them out instead of letting the launch fail; the server stays the judge, and its refusal is shown as it
  * comes.
  */
+import { centralName, centralNameKey } from '@/lib/centralName';
 import type { CentralKind, CentralLaunchRequest, CentralSummary } from '@/types';
 
 /** What the picker's select holds: no central, or the scope the new session will have. */
-export type CentralChoice = 'off' | CentralKind;
+export type CentralChoice = 'off' | Exclude<CentralKind, 'agenda'>;
 
 /** What the picker needs to know about the session being created, and about the centrals running now. */
 export interface CentralContext {
@@ -21,6 +22,8 @@ export interface CentralContext {
   roomId?: string | null;
   /** The folder it starts in. A project central needs one. */
   folder?: string | null;
+  /** The name typed for a new global central. */
+  name?: string | null;
   /** The live centrals. A scope that has one cannot have a second. */
   centrals: ReadonlyMap<string, CentralSummary>;
 }
@@ -64,8 +67,8 @@ function held(
   return false;
 }
 
-export function choiceAvailability(kind: CentralKind, ctx: CentralContext): ChoiceAvailability {
-  if (kind === 'global') return held(ctx.centrals, 'global', () => true) ? 'taken' : 'open';
+export function choiceAvailability(kind: Exclude<CentralChoice, 'off'>, ctx: CentralContext): ChoiceAvailability {
+  if (kind === 'global') return 'open';
   if (kind === 'room') {
     if (!hasText(ctx.roomId)) return 'absent';
     const wantedRoom = ctx.roomId.trim();
@@ -74,6 +77,26 @@ export function choiceAvailability(kind: CentralKind, ctx: CentralContext): Choi
   if (!hasText(ctx.folder)) return 'absent';
   const wanted = folderKey(ctx.folder);
   return held(ctx.centrals, 'project', (ref) => ref !== null && folderKey(ref) === wanted) ? 'taken' : 'open';
+}
+
+/** The global centrals running now, oldest first. */
+export function globalCentrals(centrals: ReadonlyMap<string, CentralSummary>): CentralSummary[] {
+  return [...centrals.values()].filter((c) => c.kind === 'global').sort((a, b) => a.createdAt - b.createdAt);
+}
+
+/** The line that names the globals running now, or null when there is none: `Running: ★ Main, ★ Research`. */
+export function runningGlobalsLine(centrals: ReadonlyMap<string, CentralSummary>): string | null {
+  const names = globalCentrals(centrals).map((c) => `★ ${hasText(c.name) ? c.name : 'unnamed'}`);
+  return names.length === 0 ? null : `Running: ${names.join(', ')}`;
+}
+
+/** Why the name typed for a new global central can't be used, or null when it can. An empty one is simply missing. */
+export function centralNameProblem(typed: string, centrals: ReadonlyMap<string, CentralSummary>): string | null {
+  if (typed.trim() === '') return 'Give the global central a name.';
+  const name = centralName(typed);
+  if (name === null) return 'Use 1 to 40 letters, numbers and simple punctuation.';
+  const key = centralNameKey(name);
+  return globalCentrals(centrals).some((c) => hasText(c.name) && centralNameKey(c.name) === key) ? `★ ${name} is already running.` : null;
 }
 
 /**
@@ -92,7 +115,10 @@ export function effectiveChoice(choice: CentralChoice, ctx: CentralContext): Cen
  */
 export function centralRequestFor(choice: CentralChoice, ctx: CentralContext): CentralLaunchRequest | undefined {
   const made = effectiveChoice(choice, ctx);
-  if (made === 'global') return { kind: 'global' };
+  if (made === 'global') {
+    const name = centralName(ctx.name);
+    return name === null ? { kind: 'global' } : { kind: 'global', name };
+  }
   // `effectiveChoice` has seen the room and the folder; the checks here are for the type, not the case.
   if (made === 'room' && hasText(ctx.roomId)) return { kind: 'room', scopeRef: ctx.roomId.trim() };
   if (made === 'project' && hasText(ctx.folder)) return { kind: 'project', scopeRef: ctx.folder.trim() };
@@ -103,20 +129,27 @@ export function centralRequestFor(choice: CentralChoice, ctx: CentralContext): C
 // Words
 // ---------------------------------------------------------------------------
 
-/** The scope in words, without the star: `global`, `room Backend` (`room` when its name is not known), `project app`. */
-export function scopeName(central: { kind: CentralKind; scopeRef: string | null }, roomName?: string | null): string {
-  if (central.kind === 'global') return 'global';
+/** What the words need: `name` is a global central's (none from a server or card that has no names). */
+export type CentralWords = { kind: CentralKind; scopeRef: string | null; name?: string | null };
+
+/** The scope in words, without the star: `global Content` (`global` with no name), `room Backend` (`room` when its name is not known), `project app`. */
+export function scopeName(central: CentralWords, roomName?: string | null): string {
+  if (central.kind === 'global') return hasText(central.name) ? `global ${central.name}` : 'global';
+  if (central.kind === 'agenda') return 'agenda';
   if (central.kind === 'room') return hasText(roomName) ? `room ${roomName}` : 'room';
   const name = hasText(central.scopeRef) ? folderName(central.scopeRef) : '';
   return name === '' ? 'project' : `project ${name}`;
 }
 
-/** What a card's badge says: `★ global`, `★ room Backend` (`★ room` when its name is not known), `★ project app`. */
+/** The mark a central's card carries: the Agenda session has its own, it drives nothing. */
+export const centralGlyph = (kind: CentralKind): string => (kind === 'agenda' ? '☑' : '★');
+
+/** What a card's badge says: `★ global Content`, `★ room Backend` (`★ room` when its name is not known), `★ project app`. */
 export function centralBadgeText(
-  central: { kind: CentralKind; scopeRef: string | null },
+  central: CentralWords,
   roomName?: string | null,
 ): string {
-  return `★ ${scopeName(central, roomName)}`;
+  return `${centralGlyph(central.kind)} ${scopeName(central, roomName)}`;
 }
 
 /** A central's live own workers in words (P4): `1 worker`, `3 workers`; empty for none. */
@@ -127,7 +160,7 @@ export function workersText(count: number): string {
 
 /** The badge's name for a screen reader when it shows the star alone: `Central session: project app`. */
 export function centralLabel(
-  central: { kind: CentralKind; scopeRef: string | null },
+  central: CentralWords,
   roomName?: string | null,
 ): string {
   return `Central session: ${scopeName(central, roomName)}`;
@@ -135,10 +168,13 @@ export function centralLabel(
 
 /** The badge's tooltip: the full scope, which the badge itself may have cut short. */
 export function centralTooltip(
-  central: { kind: CentralKind; scopeRef: string | null },
+  central: CentralWords,
   roomName?: string | null,
 ): string {
-  if (central.kind === 'global') return 'Global central: can reach every session.';
+  if (central.kind === 'global') {
+    return hasText(central.name) ? `Global central "${central.name}": can reach every session.` : 'Global central: can reach every session.';
+  }
+  if (central.kind === 'agenda') return 'Agenda session: can read and change your agenda, and reach no other session.';
   if (central.kind === 'room') {
     return hasText(roomName)
       ? `Room central for "${roomName}": can reach the sessions in that room.`

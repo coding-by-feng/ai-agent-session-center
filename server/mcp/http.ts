@@ -31,7 +31,7 @@
 
 import express, { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
-import type { CentralSummary } from '../../src/types/central.js';
+import type { BuiltinSeatId, CentralSummary } from '../../src/types/central.js';
 import {
   MCP_ACTIVITY,
   MCP_TASK_UPDATE,
@@ -70,7 +70,16 @@ export interface DashboardDeliver {
   ledger: Pick<Ledger, 'list'>;
 }
 
+/** What the dashboard asks of the built-in seats (builtinSeats.ts). */
+export interface DashboardSeats {
+  seatOf: (centralId: string) => BuiltinSeatId | null;
+  running: (centralId: string) => string | null;
+  start: (seat: BuiltinSeatId) => Promise<string>;
+}
+
 export interface CentralsRouterDeps {
+  /** The built-in seats. Without them no row names one and the start route answers 404. */
+  seats?: DashboardSeats;
   /** The registry the server runs on: read for the rows, listened to for the feed. */
   registry: Pick<CentralRegistry, 'list' | 'onChange'>;
   /** Every session card, to find the one each central runs in. */
@@ -116,11 +125,18 @@ export function centralSummaries(
   registry: Pick<CentralRegistry, 'list'>,
   sessions: readonly Session[],
   workers: Pick<WorkerRegistry, 'liveCount'> = serverWorkers,
+  seats?: Pick<DashboardSeats, 'seatOf'>,
 ): CentralSummary[] {
+  const builtinOf = (id: string): Pick<CentralSummary, 'builtin'> => {
+    const seat = seats?.seatOf(id) ?? null;
+    return seat === null ? {} : { builtin: seat };
+  };
   return registry.list().map((record) => ({
+    ...builtinOf(record.centralId),
     centralId: record.centralId,
     kind: record.kind,
     scopeRef: record.scopeRef,
+    name: record.name,
     cli: record.cli,
     sessionId: resolveCentralSession(record.centralId, sessions)?.sessionId ?? null,
     toolsets: [...record.toolsets],
@@ -253,7 +269,7 @@ export function createCentralsRouter(deps: CentralsRouterDeps): CentralsRouter {
     };
 
   router.get('/mcp/centrals', gate, notForCentral('read the list of centrals'), (_req, res) => {
-    res.json({ ok: true, centrals: centralSummaries(registry, sessions(), workers) });
+    res.json({ ok: true, centrals: centralSummaries(registry, sessions(), workers, deps.seats) });
   });
 
   router.get('/mcp/activity', gate, notForCentral('read the activity log'), (req, res) => {
@@ -294,6 +310,25 @@ export function createCentralsRouter(deps: CentralsRouterDeps): CentralsRouter {
   // The body is read here so that a body that is not JSON gets this fixed answer, not Express's page; in the
   // running server the app's own parser has read it already and this is a no-op.
   const readJson = express.json({ limit: '1kb' });
+  // A JSON body is required: a body-less POST is one any web page could send without a preflight.
+  router.post('/mcp/builtin/:seat/start', gate, notForCentral('start a built-in session'), readJson, async (req: Request, res: Response) => {
+    const seat = req.params.seat;
+    if (!deps.seats || (seat !== 'global' && seat !== 'agenda')) {
+      res.status(404).json({ ok: false, error: 'Not found' });
+      return;
+    }
+    if (!z.object({ start: z.literal(true) }).safeParse(req.body).success) {
+      res.status(400).json({ ok: false, error: 'The body must be JSON: { "start": true }.' });
+      return;
+    }
+    try {
+      res.json({ ok: true, sessionId: await deps.seats.start(seat) });
+    } catch (err) {
+      log.warn('mcp', `Starting the ${seat} session failed: ${describe(err)}`);
+      res.status(500).json({ ok: false, error: describe(err).slice(0, 300) });
+    }
+  });
+
   router.put(
     '/mcp/sessions/:id/hands-off',
     gate,
@@ -345,7 +380,7 @@ export function createCentralsRouter(deps: CentralsRouterDeps): CentralsRouter {
 
   const sendCentrals = (): void =>
     send(
-      () => ({ type: WS_TYPES.CENTRALS_UPDATE, centrals: centralSummaries(registry, sessions(), workers) }),
+      () => ({ type: WS_TYPES.CENTRALS_UPDATE, centrals: centralSummaries(registry, sessions(), workers, deps.seats) }),
       'the list of centrals',
     );
   // A central that left the registry (revoked, its terminal gone) can no longer carry out what it asked: its pending

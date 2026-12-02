@@ -83,7 +83,9 @@ export type Phase = 1 | 2 | 3 | 4 | 5 | 6;
 export const MCP_MAX_PHASE: Phase = 6;
 
 /** A live central: its marker plus how it was launched and the token it calls /mcp with. */
-export interface CentralRecord extends SessionCentralMarker {
+export interface CentralRecord extends Omit<SessionCentralMarker, 'name'> {
+  /** A global central's, unique among them; null for a room or project one. */
+  name: string | null;
   cli: CliKind;
   permissionMode: string | null;
   toolsets: Toolset[];
@@ -107,6 +109,7 @@ export type ToolErrorCode =
   | 'NEEDS_CONFIRMATION'
   | 'DENIED'
   | 'NOT_FOUND'
+  | 'NO_CONVERSATION'
   | 'INVALID'
   | 'UPSTREAM'
   | 'UNAVAILABLE';

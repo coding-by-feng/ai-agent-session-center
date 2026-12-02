@@ -100,7 +100,7 @@ interface McpState {
   loadActivity: (centralId?: string) => Promise<boolean>;
 }
 
-const KINDS: ReadonlySet<string> = new Set<CentralKind>(['global', 'room', 'project']);
+const KINDS: ReadonlySet<string> = new Set<CentralKind>(['global', 'room', 'project', 'agenda']);
 const CLIS: ReadonlySet<string> = new Set(['claude', 'codex']);
 
 /** A row's count of live own workers: a whole number from 0 up, and 0 when a server older than P4 sends none. */
@@ -121,11 +121,13 @@ function toRow(value: unknown): CentralSummary | null {
     centralId: r.centralId,
     kind: r.kind as CentralKind,
     scopeRef: r.scopeRef,
+    name: typeof r.name === 'string' ? r.name : null,
     cli: r.cli as CentralSummary['cli'],
     sessionId: r.sessionId,
     toolsets: [...(r.toolsets as string[])],
     createdAt: r.createdAt,
     workerCount: workerCountOf(r.workerCount),
+    ...(r.builtin === 'global' || r.builtin === 'agenda' ? { builtin: r.builtin } : {}),
   };
 }
 

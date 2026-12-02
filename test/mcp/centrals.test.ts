@@ -135,6 +135,7 @@ describe('createCentralRegistry · mint', () => {
       centralId: expect.stringMatching(UUID),
       kind: 'room',
       scopeRef: 'r1',
+      name: null,
       cli: 'codex',
       permissionMode: 'plan',
       toolsets: defaultToolsets('room', 'codex'),
@@ -180,18 +181,6 @@ describe('createCentralRegistry · mint', () => {
 });
 
 describe('createCentralRegistry · one central per scope', () => {
-  it('one global central', () => {
-    const reg = createCentralRegistry();
-    const first = reg.mint(globalInput());
-
-    const error = caught(() => reg.mint(globalInput({ cli: 'codex' })));
-
-    expect(error).toBeInstanceOf(CentralScopeTakenError);
-    expect((error as CentralScopeTakenError).existing.centralId).toBe(first.centralId);
-    expect((error as CentralScopeTakenError).message).toMatch(/global/);
-    expect(reg.list()).toHaveLength(1);
-  });
-
   it('one central per room and per project folder', () => {
     const reg = createCentralRegistry();
     const roomOne = reg.mint(roomInput('r1'));
@@ -231,9 +220,9 @@ describe('createCentralRegistry · one central per scope', () => {
 
   it("never hands out the existing central's token with the error", () => {
     const reg = createCentralRegistry();
-    const first = reg.mint(globalInput());
+    const first = reg.mint(roomInput('r1'));
 
-    const { existing } = caught(() => reg.mint(globalInput())) as CentralScopeTakenError;
+    const { existing } = caught(() => reg.mint(roomInput('r1'))) as CentralScopeTakenError;
 
     expect(existing.token).toBe('');
     expect(JSON.stringify(existing)).not.toContain(first.token);
@@ -246,7 +235,8 @@ describe('createCentralRegistry · one central per scope', () => {
     const room = reg.mint(roomInput('r1'));
     const project = reg.mint(projectInput('/a/proj'));
 
-    expect(reg.findByScope('global', null)?.centralId).toBe(global.centralId);
+    expect(global.kind).toBe('global');
+    expect(reg.findByScope('global', null)).toBeNull();
     expect(reg.findByScope('room', 'r1')?.centralId).toBe(room.centralId);
     expect(reg.findByScope('project', '/a/proj/')?.centralId).toBe(project.centralId);
     expect(reg.findByScope('room', 'r2')).toBeNull();
@@ -397,7 +387,6 @@ describe('createCentralRegistry · lookups and copies', () => {
       reg.byId(minted.centralId),
       reg.byToken(minted.token),
       reg.byTerminal('term-1'),
-      reg.findByScope('global', null),
       reg.list()[0],
       reg.rotate(minted.centralId),
     ];
@@ -592,10 +581,10 @@ describe('createCentralRegistry · rotate, revoke, onChange', () => {
 
 describe('centrals (the shared registry)', () => {
   it('is one registry that works like any other', () => {
-    const record = centrals.mint(globalInput());
+    const record = centrals.mint(roomInput('r-shared'));
     try {
       expect(centrals.byToken(record.token)?.centralId).toBe(record.centralId);
-      expect(caught(() => centrals.mint(globalInput()))).toBeInstanceOf(CentralScopeTakenError);
+      expect(caught(() => centrals.mint(roomInput('r-shared')))).toBeInstanceOf(CentralScopeTakenError);
     } finally {
       centrals.revoke(record.centralId);
     }

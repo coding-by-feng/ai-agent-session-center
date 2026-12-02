@@ -49,7 +49,8 @@ export function matchesFilter(
     const q = search.toLowerCase();
     const titleMatch = task.title.toLowerCase().includes(q);
     const descMatch = (task.description ?? '').toLowerCase().includes(q);
-    if (!titleMatch && !descMatch) return false;
+    const tagMatch = task.tags.some((t) => `#${t}`.toLowerCase().includes(q));
+    if (!titleMatch && !descMatch && !tagMatch) return false;
   }
   return true;
 }

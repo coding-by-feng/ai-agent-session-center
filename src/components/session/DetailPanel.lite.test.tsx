@@ -18,14 +18,14 @@ vi.mock('./ConversationView', () => ({ default: () => null }));
 vi.mock('./AiPopupHistory', () => ({ default: () => null }));
 vi.mock('./NotesTab', () => ({ default: () => null }));
 vi.mock('./QueueTab', () => ({
-  default: ({ alwaysOpen }: { alwaysOpen?: boolean }) => <div data-testid={alwaysOpen ? 'queue-tab' : 'queue-strip'} />,
+  default: () => <div data-testid="queue-strip" />,
 }));
 vi.mock('./DetailTabs', () => ({
-  default: ({ terminalContent, queueContent, commandsContent, hasTerminal }: Record<string, React.ReactNode>) => (
+  default: ({ terminalContent, commandsContent, hasTerminal, externalActiveTab }: Record<string, React.ReactNode>) => (
     <div>
       {terminalContent}
-      {queueContent}
       {commandsContent ? <div data-testid="commands">{commandsContent}</div> : null}
+      <div data-testid="external-tab">{externalActiveTab}</div>
       <div data-testid="has-terminal">{String(hasTerminal)}</div>
     </div>
   ),
@@ -88,10 +88,14 @@ describe('DetailPanel in the Lite build', () => {
     expect(strip.parentElement?.style.height).not.toBe('');
   });
 
-  it('keeps the QUEUE tab open, because folding it would leave a bare header', async () => {
+  it('the Queue shortcut opens the folded area, on the TERMINAL tab', async () => {
     queue(0);
     render(<DetailPanel />);
-    expect(await screen.findByTestId('queue-tab')).toBeInTheDocument();
+    const strip = await screen.findByTestId('queue-strip');
+    expect(strip.parentElement?.style.height).toBe('');
+    act(() => { document.dispatchEvent(new CustomEvent('detailTabs:switchTab', { detail: { tabId: 'queue' } })); });
+    expect(strip.parentElement?.style.height).not.toBe('');
+    expect(screen.getByTestId('external-tab').textContent).toBe('terminal');
   });
 
   it('tells the tabs whether this session has a terminal', async () => {

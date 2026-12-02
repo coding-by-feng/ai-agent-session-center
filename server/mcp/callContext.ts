@@ -17,12 +17,14 @@
 // phone may answer too (phoneAnswerable.ts, P5-25). `allowedByPerson` reads a box only runTool's gate sets:
 // true while the call carries out a confirmation the person allowed, false in every context the gate did not build.
 
+import { keptCentral } from '../centralBook.js';
 import type { Room } from '../../src/types/room.js';
 import type { Session } from '../../src/types/session.js';
 import { canSeeSession } from '../sessionVisibility.js';
 import { resolveCentralSession } from './centrals.js';
 import { confirms as serverConfirms } from './confirm.js';
 import { unwired, unwiredLedger, type DeliverRuntime } from './deliver.js';
+import { holdsOf } from './globalHold.js';
 import { ledgerFor, type Ledger } from './ledger.js';
 import { isOpen } from './ledgerParts.js';
 import { phoneMayAnswer, type PhoneAnswerDeps } from './phoneAnswerable.js';
@@ -31,6 +33,7 @@ import {
   assertMayEnd,
   assertMayHandOff,
   assertMayRelaunch,
+  assertMayTouch,
   assertMaySteer,
   type SteerContext,
 } from './policy.js';
@@ -69,7 +72,10 @@ const exactIdOnly =
     deps.sessions().some((s) => s.sessionId === id) ? id : null;
 
 /** The policy's rails for one call: `mayDrive`, P3's `mayEdit` and `mayRelaunch`, and P5's `mayEnd`. */
-type Steering = Pick<ToolContext, 'mayDrive' | 'mayEdit' | 'mayRelaunch' | 'mayEnd'>;
+/** How long after a worker is restored its global central may still be on its way. */
+const RESTORE_GRACE_MS = 5 * 60_000;
+
+type Steering = Pick<ToolContext, 'mayDrive' | 'mayEdit' | 'mayRelaunch' | 'mayEnd' | 'mayTouch'>;
 
 /**
  * Does the session hold a task other than one of the central's own (`ledger` is the central's view, whose `list` is its
@@ -99,6 +105,30 @@ function steering(
   const now = deps.now ?? Date.now;
   const isOpsTerminal = (terminalId: string): boolean =>
     deliver.isOpsTerminal(terminalId) || deps.sessions().some((s) => s.opsTerminalId === terminalId);
+  // Only between global centrals: a room or project one is asked the rails it always was.
+  const holds = holdsOf(deps.registry);
+  const live = (id: string): CentralRecord | null => deps.registry.byId(id);
+  // A restore brings the sessions back one by one: a worker whose global central is still to come stays that central's.
+  const comingBack = (owner: string | null, s: Session): { why: 'owner'; name: string } | null => {
+    if (owner === null || live(owner) !== null) return null;
+    const kept = keptCentral(owner);
+    const w = (deps.workers ?? serverWorkers).of(owner).find((x) => x.terminalId === s.terminalId);
+    if (kept?.kind !== 'global' || w?.restored !== true || now() - w.openedAt >= RESTORE_GRACE_MS) return null;
+    return { why: 'owner', name: kept.name ?? 'unnamed' };
+  };
+  const otherGlobal = (s: Session): { why: 'owner' | 'hold'; name: string } | null => {
+    if (central.kind !== 'global') return null;
+    const other = (id: string | null, why: 'owner' | 'hold'): { why: 'owner' | 'hold'; name: string } | null => {
+      const record = id === null || id === central.centralId ? null : live(id);
+      return record?.kind === 'global' ? { why, name: record.name ?? 'unnamed' } : null;
+    };
+    const owner = (deps.workers ?? serverWorkers).ownerOf(s);
+    return (
+      other(owner, 'owner') ??
+      comingBack(owner, s) ??
+      other(holds.holder(s, now(), (id) => live(id) !== null), 'hold')
+    );
+  };
   // The lock is the ledger's, with `ownTaskId` left out; `mayEnd` hands in its own (every own task left out).
   const railsFor = (
     ownTaskId?: string,
@@ -108,6 +138,7 @@ function steering(
     controller: (sessionId) => deliver.controller(sessionId),
     isLocked,
     isOpsTerminal,
+    otherGlobal,
     centralEscAt: (sessionId, terminalId) => deliver.centralEscAt?.(sessionId, terminalId) ?? null,
     now,
   });
@@ -119,6 +150,9 @@ function steering(
       throw err;
     }
   };
+  const hold = (s: Session): void => {
+    if (central.kind === 'global') holds.take(s, central.centralId, now());
+  };
   return {
     mayDrive: (session, opts = {}) =>
       logged(
@@ -127,15 +161,22 @@ function steering(
           const rails = railsFor(opts.ownTaskId);
           if (opts.handOffTo) assertMayHandOff(central, opts.handOffTo, session, rails);
           else assertMaySteer(central, session, rails);
+          // In the same step as the check: a second global central that asks now is refused.
+          if (opts.probe !== true) hold(session);
         },
         opts.quiet === true,
       ),
     mayEdit: (session, opts = {}) => logged(session, () => assertMayEditCard(central, session, railsFor(), opts)),
-    mayRelaunch: (session) => logged(session, () => assertMayRelaunch(central, session, railsFor())),
+    mayRelaunch: (session) => logged(session, () => {
+        assertMayRelaunch(central, session, railsFor());
+        hold(session);
+      }),
     mayEnd: (session) =>
-      logged(session, () =>
-        assertMayEnd(central, session, railsFor(undefined, (sessionId) => lockedByAnother(ledger, sessionId))),
-      ),
+      logged(session, () => {
+        assertMayEnd(central, session, railsFor(undefined, (sessionId) => lockedByAnother(ledger, sessionId)));
+        hold(session);
+      }),
+    mayTouch: (session) => logged(session, () => assertMayTouch(central, session, railsFor())),
   };
 }
 
@@ -151,6 +192,9 @@ const unwiredSteering: Steering = {
     throw unwired();
   },
   mayEnd: () => {
+    throw unwired();
+  },
+  mayTouch: () => {
     throw unwired();
   },
 };

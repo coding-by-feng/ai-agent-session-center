@@ -147,11 +147,8 @@ interface QueueTabProps {
   terminalId?: string | null;
   /** Send a WS message to update queue count on the server */
   onQueueCountChange?: (sessionId: string, count: number) => void;
-  /** Opt-in for the dedicated QUEUE tab mount, which sits inside DetailTabs'
-   *  `.tabScroll` and has a full tab's height to spare. Unset (default) keeps
-   *  the always-on strip below the terminal at its existing compact size —
-   *  that mount deliberately stays short so the terminal above it isn't
-   *  squeezed, and must NOT pass this. See `.queuePanelFull` in
+  /** Fill the height the parent gives: the area under the terminal, the pop-out, the
+   *  phone's Info → Queue. Unset keeps the compact size. See `.queuePanelFull` in
    *  Terminal.module.css. */
   fullHeight?: boolean;
   /** This is the copy rendered INSIDE the queue's own pop-out window
@@ -160,9 +157,6 @@ interface QueueTabProps {
    *  shared by every window of the app and a pop-out must neither inherit nor
    *  rewrite the docked strip's; and an inert header for the same reason. */
   floating?: boolean;
-  /** Never fold this copy, because it fills its whole tab and folding would leave a bare header.
-   *  Lite's QUEUE tab, whose strip folds on its own while the queue is empty. */
-  alwaysOpen?: boolean;
 }
 
 export default function QueueTab({
@@ -172,7 +166,6 @@ export default function QueueTab({
   onQueueCountChange,
   fullHeight,
   floating = false,
-  alwaysOpen = false,
 }: QueueTabProps) {
   const items = useQueueStore((s) => s.queues.get(sessionId) ?? EMPTY_QUEUE);
   const activeCount = items.filter((it) => !it.disabled).length;
@@ -341,7 +334,7 @@ export default function QueueTab({
   // On a phone the QUEUE tab is the queue's only home (no strip under the
   // terminal, AASC-18), so it is never folded either — the stored flag belongs
   // to the docked strip of a desktop window.
-  const fixedOpen = floating || isMobile || alwaysOpen;
+  const fixedOpen = floating || isMobile;
   const collapsed = fixedOpen ? false : dockedCollapsed;
   /** A float is a desktop-window workflow: not offered inside the float itself, nor on a phone. */
   const canFloat = !IS_LITE && !floating && !isMobile;

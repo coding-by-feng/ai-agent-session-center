@@ -14,8 +14,9 @@
 //       Claude: `--model`, `--effort`, `--permission-mode`, `--dangerously-skip-permissions`, `--resume [id]`,
 //               `--continue`, `--fork-session`, and `-n`/`--name` with exactly one word (Ruling P3-36: a `ps`-printed
 //               title of more words would come back as positionals, and `claude -n x mcp add …` runs `mcp add`);
-//       Codex:  `--model`/`-m`, `-c`/`--config` with `model_reasoning_effort=<level>` only, `--sandbox`/`-s`,
-//               `--ask-for-approval`/`-a`, `--full-auto`, `--dangerously-bypass-approvals-and-sandbox`, `--yolo`,
+//       Codex:  `--model`/`-m`, `-c`/`--config` with `model_reasoning_effort=<level>` or one of codexMode.ts's
+//               two pins only, `--sandbox`/`-s`,
+//               `--ask-for-approval`/`-a`, `--dangerously-bypass-approvals-and-sandbox`, `--yolo`,
 //               `--no-daemon`, `--no-alt-screen`, and one `resume` or `fork` subcommand with an id or `--last`.
 //     Any other word that starts with `-` (`--allowedTools`, `--add-dir`, `--mcp-config`, `--settings`, Codex's
 //     `--profile`, a `-c` with another key) is refused, and so is any other positional word (an initial prompt).
@@ -47,13 +48,17 @@ const PLAIN = /^[A-Za-z0-9._:][A-Za-z0-9._:-]*$/;
 
 const CODEX_EFFORTS = '(?:minimal|low|medium|high|xhigh)';
 /** The one `-c` override AASC types (`-c 'model_reasoning_effort="high"'`), with its double quotes or without (ps). */
-const CODEX_EFFORT_OVERRIDE = new RegExp(`^model_reasoning_effort=(?:"${CODEX_EFFORTS}"|${CODEX_EFFORTS})$`);
+export const CODEX_EFFORT_OVERRIDE = new RegExp(`^model_reasoning_effort=(?:"${CODEX_EFFORTS}"|${CODEX_EFFORTS})$`);
 const CODEX_SANDBOXES: ReadonlySet<string> = new Set(['read-only', 'workspace-write', 'danger-full-access']);
-const CODEX_APPROVALS: ReadonlySet<string> = new Set(['untrusted', 'on-failure', 'on-request', 'never']);
+const CODEX_APPROVALS: ReadonlySet<string> = new Set(['on-request', 'never']);
 
 type ValueRule = (value: string) => boolean;
 const plain: ValueRule = (v) => PLAIN.test(v);
 const oneOf = (set: ReadonlySet<string>): ValueRule => (v) => set.has(v);
+
+/** The overrides codexMode.ts pins a worker with; every one is free of shell syntax, so a ps-printed line keeps it. */
+const CODEX_PIN_OVERRIDE = /^(?:sandbox_workspace_write\.network_access=(?:true|false)|approvals_reviewer=user)$/;
+const codexOverride: ValueRule = (v) => CODEX_EFFORT_OVERRIDE.test(v) || CODEX_PIN_OVERRIDE.test(v);
 
 /** The flags each CLI may carry: a value rule, or null for a switch that takes none. */
 const CLAUDE_FLAGS: ReadonlyMap<string, ValueRule | null> = new Map([
@@ -67,13 +72,12 @@ const CLAUDE_FLAGS: ReadonlyMap<string, ValueRule | null> = new Map([
 const CODEX_FLAGS: ReadonlyMap<string, ValueRule | null> = new Map([
   ['--model', plain],
   ['-m', plain],
-  ['-c', (v: string) => CODEX_EFFORT_OVERRIDE.test(v)],
-  ['--config', (v: string) => CODEX_EFFORT_OVERRIDE.test(v)],
+  ['-c', codexOverride],
+  ['--config', codexOverride],
   ['--sandbox', oneOf(CODEX_SANDBOXES)],
   ['-s', oneOf(CODEX_SANDBOXES)],
   ['--ask-for-approval', oneOf(CODEX_APPROVALS)],
   ['-a', oneOf(CODEX_APPROVALS)],
-  ['--full-auto', null],
   ['--dangerously-bypass-approvals-and-sandbox', null],
   ['--yolo', null],
   ['--no-daemon', null],
@@ -215,6 +219,13 @@ function codexArgsPass(args: readonly string[]): boolean {
     }
   }
   return true;
+}
+
+/** The words of a bare `codex` line with no shell syntax in it; null for any other line (codexMode.ts reads them). */
+export function codexWords(command: string): string[] | null {
+  const line = stripCentralLaunch(command).trim();
+  if (SHELL_SYNTAX.test(line) || line.split(/\s+/, 1)[0] !== 'codex') return null;
+  return wordsOf(line);
 }
 
 /** Why a central may not relaunch a card stored with `command`; null when it may. */

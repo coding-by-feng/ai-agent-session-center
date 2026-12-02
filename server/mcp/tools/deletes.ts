@@ -169,6 +169,7 @@ export const noteDeleteTool = defineTool({
   input: { sessionId: SESSION_REF, noteId: NOTE_ID },
   async confirm(args, ctx): Promise<ConfirmAsk> {
     const s = resolveTarget(ctx, args.sessionId);
+    ctx.mayTouch(s);
     const held = records(unwrap<unknown>(await ctx.client.get(`/db/sessions/${seg(s.sessionId)}/notes`)));
     const note = held.find((n) => num(n.id) === args.noteId);
     if (note === undefined) throw noSuchNote();
@@ -181,11 +182,12 @@ export const noteDeleteTool = defineTool({
   },
   async run(args, ctx) {
     const s = resolveTarget(ctx, args.sessionId);
+    ctx.mayTouch(s);
     const answer = await ctx.client.del(`/db/notes/${args.noteId}`);
     if (answer.status === 404) throw noSuchNote();
     unwrap<unknown>(answer);
     return {
-      data: { id: s.sessionId, shortId: shortIdOf(s.sessionId), noteId: args.noteId, deleted: true },
+      data: { id: s.sessionId, shortId: refOf(ctx)(s.sessionId), noteId: args.noteId, deleted: true },
       summary: `Note ${args.noteId} of session ${plain(shortIdOf(s.sessionId), 20)} deleted.`,
       activity: [{ summary: `deleted note ${args.noteId}`, targetSessionId: s.sessionId, detail: { noteId: args.noteId } }],
     };

@@ -11,7 +11,8 @@
 //                 Ruling P4-23, so a browser showing a new card never restarts the minute), or the
 //                 person stopped it with Esc and has not prompted it since (`userCancelledAt`, Ruling 47; the stamp
 //                 a central's own Esc causes is not the person's: escHold.ts, `centralEscAt`)
-//   BUSY          it holds a task a central gave it (the ledger's lock, which spans every central)
+//   DENIED        it is another global central's own worker, and the caller is a global central (Dec 2026)
+//   BUSY          another global central is writing to it (globalHold.ts), or it holds a task a central gave it (the ledger's lock, which spans every central)
 //
 // The one exception to "never another central" (Ruling P4-8): a global central may hand a task down to a room or
 // project central, into that central's own card (`assertMayHandOff`). INVALID for any other pair, or for a session that
@@ -66,6 +67,11 @@ export interface SteerContext {
    * cancel stamp on the session holds it.
    */
   centralEscAt?(sessionId: string, terminalId: string | null): number | null;
+  /**
+   * For a global caller: the other global central whose own worker the session is, or that holds it now
+   * (globalHold.ts), by name. Left out, or null: none.
+   */
+  otherGlobal?(session: Session): { why: 'owner' | 'hold'; name: string } | null;
   now(): number;
 }
 
@@ -180,7 +186,17 @@ export function assertMayEditCard(
   }
   const kind = kindRefusal(central, session, ctx, 'edits');
   if (kind !== null) refuse('INVALID', kind.message, kind.hint);
-  if (opts.asSource !== true && session.handsOff === true) refuse('HANDS_OFF', HANDS_OFF_WORDS, HANDS_OFF_HINT);
+  if (opts.asSource === true) return;
+  if (session.handsOff === true) refuse('HANDS_OFF', HANDS_OFF_WORDS, HANDS_OFF_HINT);
+  if (ctx.otherGlobal?.(session)?.why === 'owner') refuse('DENIED', OTHERS_WORDS, OTHERS_HINT);
+}
+
+/** May `central` write what hangs on `session` (a note, an alert, its room's level)? Not another global's, for a global. */
+export function assertMayTouch(central: CentralRecord, session: Session, ctx: SteerContext): void {
+  if (central.kind !== 'global') return;
+  const marker = session.central;
+  const othersCard = marker?.kind === 'global' && marker.centralId !== central.centralId;
+  if (othersCard || ctx.otherGlobal?.(session)?.why === 'owner') refuserFor(session)('DENIED', OTHERS_OR_CARD, OTHERS_HINT);
 }
 
 /**
@@ -243,6 +259,9 @@ export function assertMayHandOff(caller: CentralRecord, child: CentralRecord, ch
 }
 
 const HANDS_OFF_WORDS = 'That session is hands-off: centrals may read it, never type into it or give it work.';
+const OTHERS_WORDS = 'That session is another global central’s own worker: you may read it, not act on it.';
+const OTHERS_OR_CARD = 'That session is another global central, or one of its own workers: you may read it, not act on it.';
+const OTHERS_HINT = 'Pick another session, open your own (session_create), or ask the person.';
 const HANDS_OFF_HINT = 'Pick another session; only the person can take hands-off away.';
 
 /**
@@ -276,6 +295,11 @@ function assertPersonRails(session: Session, ctx: SteerContext): void {
       'The person stopped that session with Esc; it waits for them.',
       'Pick another session; it is free again once the person prompts it.',
     );
+  }
+  const other = ctx.otherGlobal?.(session) ?? null;
+  if (other?.why === 'owner') refuse('DENIED', OTHERS_WORDS, OTHERS_HINT);
+  if (other !== null) {
+    refuse('BUSY', `Another global central (${other.name}) is working in that session.`, 'Try again when its turn has ended, or pick another session.');
   }
   if (ctx.isLocked(session.sessionId)) {
     refuse(

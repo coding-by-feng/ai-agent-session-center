@@ -10,9 +10,10 @@
 import { centralInstructions } from '../instructions.js';
 import type { ToolContext, ToolDef } from '../registry.js';
 import { liveWorkerCapOf } from '../openWorker.js';
+import { totalWorkerCap } from '../routerConfig.js';
 import { shortIdOf } from '../scope.js';
 import { MCP_MAX_PHASE, type CentralKind } from '../types.js';
-import { defineTool, fence, plural, visibleRooms } from './define.js';
+import { defineTool, fence, plural, visibleRooms, refOf } from './define.js';
 import { ago } from './views.js';
 
 /** What a central's scope is called: its room's name, its project folder, or nothing for a global one. */
@@ -28,9 +29,10 @@ const roomNamesOf = (ctx: ToolContext): Map<string, string> => new Map(visibleRo
 // ---------------------------------------------------------------------------
 
 const REACH: Record<CentralKind, string> = {
-  global: 'You are the global central: you can see and reach every session.',
+  global: 'You are a global central: you can see and reach every session. Another global central and its own workers are yours to read, not to act on.',
   room: 'You are a room central: you can see and reach only the sessions of your own room.',
   project: 'You are a project central: you can see and reach only the sessions whose folder is your project folder or below it.',
+  agenda: 'You are the Agenda session: you can read and change the person’s agenda, and reach no session.',
 };
 
 const scopeGet = defineTool({
@@ -38,15 +40,15 @@ const scopeGet = defineTool({
   toolset: 'system',
   title: 'My scope',
   description:
-    'Says what this central is and what it can reach: its kind (global, room or project), its room or folder, its ' +
+    'Says what this central is and what it can reach: its kind (global, room or project), its name (a global one’s), its room or folder, its ' +
     'toolsets, how many sessions are in its scope now, and how many of its own sessions it has open against its cap ' +
-    '(ownWorkers: live, max and the setting max comes from). Sessions outside it answer NOT_IN_SCOPE. Its data also ' +
+    '(ownWorkers: live, max, the setting max comes from, and totalMax, the most all centrals together keep open). Sessions outside it answer NOT_IN_SCOPE. Its data also ' +
     'includes how to work as a central (playbook): read it when you start.',
   risk: 'read',
   phase: 1,
   input: {},
   async run(_args, ctx) {
-    const { centralId, kind, scopeRef, cli, permissionMode, toolsets } = ctx.central;
+    const { centralId, kind, name, scopeRef, cli, permissionMode, toolsets } = ctx.central;
     const inScope = ctx.scopedSessions().filter((s) => !s.isFloating);
     const live = inScope.filter((s) => s.status !== 'ended');
     const scopeName = scopeNameOf(kind, scopeRef, roomNamesOf(ctx));
@@ -55,6 +57,7 @@ const scopeGet = defineTool({
     const data = {
       centralId,
       kind,
+      name,
       scopeRef,
       scopeName,
       cli,
@@ -62,12 +65,13 @@ const scopeGet = defineTool({
       toolsets: [...toolsets],
       inScopeCount: inScope.length,
       liveCount: live.length,
-      ownWorkers: { live: ownLive, max: cap.max, setting: cap.setting },
+      ownWorkers: { live: ownLive, max: cap.max, setting: cap.setting, totalMax: totalWorkerCap() },
       playbook: centralInstructions(kind, MCP_MAX_PHASE),
     };
     const named = scopeName === null ? [] : [`Your ${kind === 'room' ? 'room' : 'folder'}: ${fence('aasc', 'scope-name', scopeName)}`];
     const lines = [
       REACH[kind],
+      ...(name === null ? [] : [`Your name: ${fence('aasc', 'central-name', name)}`]),
       ...named,
       `${plural(inScope.length, 'session')} in scope now (${live.length} live).`,
       `Your own sessions open: ${ownLive} of at most ${cap.max} (${cap.setting}).`,
@@ -86,7 +90,7 @@ const centralList = defineTool({
   toolset: 'system',
   title: 'List centrals',
   description:
-    'Lists the centrals that run now, oldest first: kind, room or folder, CLI, toolsets, when each started and ' +
+    'Lists the centrals that run now, oldest first: kind, name (a global one’s), room or folder, CLI, toolsets, when each started and ' +
     'the session it runs in. A global central sees them all; a room or project central sees only itself.',
   risk: 'read',
   phase: 1,
@@ -102,6 +106,7 @@ const centralList = defineTool({
       return {
         centralId: c.centralId,
         kind: c.kind,
+        name: c.name,
         scopeRef: c.scopeRef,
         scopeName: scopeNameOf(c.kind, c.scopeRef, names),
         cli: c.cli,
@@ -109,7 +114,7 @@ const centralList = defineTool({
         permissionMode: c.permissionMode,
         createdAt: c.createdAt,
         sessionId: card?.sessionId ?? null,
-        shortId: card === undefined ? null : shortIdOf(card.sessionId),
+        shortId: card === undefined ? null : refOf(ctx)(card.sessionId),
         isYou: c.centralId === you,
       };
     });
@@ -117,11 +122,11 @@ const centralList = defineTool({
     if (centrals.length === 0) return { data, summary: 'No central is running.' };
     const now = ctx.now();
     const rows = centrals.map((c) => {
-      const scope = c.kind === 'global' ? 'everything' : JSON.stringify(c.scopeName ?? c.scopeRef ?? 'unknown');
+      const scope = c.kind === 'global' ? JSON.stringify(c.name ?? 'unnamed') : JSON.stringify(c.scopeName ?? c.scopeRef ?? 'unknown');
       const card = c.shortId === null ? 'no session yet' : `session ${c.shortId}`;
       return `${c.kind} central · ${scope} · ${c.cli} · ${plural(c.toolsets.length, 'toolset')} · started ${ago(now - c.createdAt)} · ${card}${c.isYou ? ' · you' : ''}`;
     });
-    const lead = `${plural(centrals.length, 'central')} ${centrals.length === 1 ? 'is' : 'are'} running (you are the ${ctx.central.kind} central).`;
+    const lead = `${plural(centrals.length, 'central')} ${centrals.length === 1 ? 'is' : 'are'} running (you are ${ctx.central.kind === 'global' ? 'a' : 'the'} ${ctx.central.kind} central).`;
     return { data, summary: `${lead}\n${fence('aasc', 'session-cards', rows.join('\n'))}` };
   },
 });

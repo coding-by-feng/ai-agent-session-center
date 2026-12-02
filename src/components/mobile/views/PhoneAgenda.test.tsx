@@ -80,7 +80,7 @@ describe('PhoneAgenda', () => {
     expect(actions.deleteTask).not.toHaveBeenCalled();
     const confirm = await screen.findByRole('dialog', { name: 'Delete this task?' });
     await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
-    expect(actions.deleteTask).toHaveBeenCalledWith('l');
+    expect(actions.deleteTask).toHaveBeenCalledWith('l', { immediate: true });
   });
 
   it('adds a task from +', async () => {

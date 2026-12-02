@@ -20,6 +20,7 @@ import { SESSION_SEARCH_FOCUS_EVENT, stripSessionOrder } from '@/lib/sessionStri
 import SearchInput from '@/components/ui/SearchInput';
 import { useCompletionAttention, useSessionStrip } from '@/hooks/useSessionStrip';
 import LabelPicker, { LabelChip } from './LabelPicker';
+import BuiltinSeats from './BuiltinSeats';
 import CentralBadge from './CentralBadge';
 import WorkerBadge from './WorkerBadge';
 import HandsOffToggle from './HandsOffToggle';
@@ -894,6 +895,7 @@ export default function SessionSwitcher({
                   onToggleCollapse={toggleCentralRoomCollapsed}
                   count={item.sessions.length}
                 >
+                  <BuiltinSeats onOpen={handleSwitch} />
                   {copyCards(item.sessions)}
                 </BuiltinFrame>
               );

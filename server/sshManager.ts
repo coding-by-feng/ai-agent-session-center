@@ -13,7 +13,8 @@ import { reapPtyChildren, listChildPids, terminateProcessTree } from './processM
 import { appendSessionName, applyClaudeLaunchFlags, applyStatusLineTap, isStatusLineTapEnabled, isStatusLineTapInstalled, withClaudeTuiEnvDefaults, stripInheritedClaudeSessionEnv } from './config.js';
 import { applyCodexLaunchFlags, CODEX_LAUNCH_FLAGS, codexLaunchFlagSupport, hasCodexLaunch, isCodexLaunchFlagEnabled } from './codexNoDaemon.js';
 import { centrals } from './mcp/centrals.js';
-import { MCP_TOKEN_ENV, applyCentralLaunch, centralWiringFor, stripCentralLaunch, type CentralWiring, type LaunchPlace } from './mcp/launch.js';
+import { isAgendaFolder } from './mcp/runtime.js';
+import { MCP_TOKEN_ENV, applyCentralLaunch, centralWiringFor, restrictAgendaLaunch, stripCentralLaunch, type CentralWiring, type LaunchPlace } from './mcp/launch.js';
 import type { Terminal, TerminalConfig, TerminalInfo, TmuxSessionInfo, SshKeyInfo } from '../src/types/terminal.js';
 import { DEFAULT_TERMINAL_REPLAY_BUFFER_BYTES, clampReplayBufferBytes } from '../src/types/terminal.js';
 import {
@@ -475,8 +476,10 @@ function launchPlace(config: Pick<TerminalConfig, 'host' | 'useTmux' | 'tmuxSess
  * paths (createTerminal's auto-launch, writeWhenReady for the deferred ones). The token is not in the
  * line: it is in the PTY's environment (createTerminal).
  */
-function withCentralLaunch(wiring: CentralWiring | null, line: string): string {
-  return wiring ? applyCentralLaunch(line, { port: wiring.port }) : stripCentralLaunch(line);
+function withCentralLaunch(wiring: CentralWiring | null, line: string, config: Pick<TerminalConfig, 'central' | 'workingDir'> | undefined): string {
+  const wired = wiring ? applyCentralLaunch(line, { port: wiring.port }) : stripCentralLaunch(line);
+  // By folder too: a fork, a popup or a HISTORY resume of the Agenda conversation carries no marker.
+  return config?.central?.kind === 'agenda' || isAgendaFolder(config?.workingDir) ? restrictAgendaLaunch(wired) : wired;
 }
 
 /**
@@ -617,6 +620,7 @@ export function createTerminal(config: TerminalConfig, wsClient: WebSocket | nul
           config.effortLevel,
         ),
       ),
+      config,
     );
     const skipAutoLaunch = config.command === '';
 
@@ -1097,7 +1101,7 @@ export async function writeWhenReady(terminalId: string, data: string, { raw = f
   if (!termNow || !termNow.pty) return false;
   // Decided now, at the moment of typing: the central must still be the one this PTY's environment has a token for.
   const wiring = centralWiringFor(termNow.config?.central, launchPlace(termNow.config), { terminalId });
-  termNow.pty.write(withCentralLaunch(wiring, typed));
+  termNow.pty.write(withCentralLaunch(wiring, typed, raw ? undefined : termNow.config));
   return true;
 }
 

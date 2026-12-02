@@ -21,7 +21,6 @@ const AgentsTab = lazy(() => import('./AgentsTab'));
 // ACTIVITY (a central session's log of what it did) exists for central sessions only.
 const CentralActivity = lazy(() => import('./CentralActivity'));
 import QueueTab from './QueueTab';
-import { IS_LITE } from '@/lib/edition';
 import { useQueueStripCollapsed } from '@/hooks/useQueueStripCollapsed';
 import { useFloatingSessionsStore } from '@/stores/floatingSessionsStore';
 import SessionControlBar from './SessionControlBar';
@@ -142,7 +141,15 @@ const TerminalContent = memo(function TerminalContent({
   // to the terminal (queueHeight is kept for when it expands) and the divider
   // goes, since there is nothing to resize. Without this the row kept its height
   // and the header sat over ~220px of nothing.
-  const [queueCollapsed] = useQueueStripCollapsed(sessionId);
+  const [queueCollapsed, setQueueCollapsed] = useQueueStripCollapsed(sessionId);
+  // The Switch to Queue shortcut: the panel shows TERMINAL, and the queue under it unfolds.
+  useEffect(() => {
+    const open = (e: Event) => {
+      if ((e as CustomEvent<{ tabId?: string }>).detail?.tabId === 'queue') setQueueCollapsed(false);
+    };
+    document.addEventListener('detailTabs:switchTab', open);
+    return () => document.removeEventListener('detailTabs:switchTab', open);
+  }, [setQueueCollapsed]);
 
   const handleResizeStart = useCallback((e: React.PointerEvent) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
@@ -240,9 +247,11 @@ const TerminalContent = memo(function TerminalContent({
           if (room) {
             useRoomStore.getState().addSession(room.id, data.terminalId);
           }
+        } else {
+          showToast(data.error || "Couldn't fork the session", 'error');
         }
       })
-      .catch(() => {});
+      .catch(() => showToast("Network error: couldn't fork the session", 'error'));
   }, [sessionId]);
 
   const handleClone = useCallback(() => {
@@ -298,8 +307,7 @@ const TerminalContent = memo(function TerminalContent({
       )}
       <div className={styles.bottomRow} style={queueCollapsed ? undefined : { height: queueHeight }}>
         {/* `fullHeight` makes the panel fill the height the divider produced
-            rather than the old hard-coded 250px cap. It is the same mechanism
-            the QUEUE tab uses — the class is defined in Terminal.module.css,
+            rather than the old hard-coded 250px cap. The class is defined in Terminal.module.css,
             so it cannot be reached from this file's own stylesheet. */}
         <QueueTab
           sessionId={sessionId}
@@ -743,7 +751,7 @@ export default function DetailPanel() {
     const handler = (e: Event) => {
       const tabId = (e as CustomEvent<{ tabId?: string }>).detail?.tabId;
       if (!tabId) return;
-      setExternalTab(tabId);
+      setExternalTab(tabId === 'queue' ? 'terminal' : tabId);
       if (clearId) clearTimeout(clearId);
       clearId = setTimeout(() => setExternalTab(null), 50);
     };
@@ -901,15 +909,6 @@ export default function DetailPanel() {
                 <CentralActivity centralId={displaySession.central.centralId} />
               </Suspense>
             ) : undefined
-          }
-          queueContent={
-            <QueueTab
-              sessionId={displaySession.sessionId}
-              sessionStatus={displaySession.status}
-              terminalId={displaySession.terminalId}
-              fullHeight
-              alwaysOpen={IS_LITE}
-            />
           }
           projectContent={
             displaySession.projectPath

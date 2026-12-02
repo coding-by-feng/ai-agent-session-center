@@ -21,6 +21,7 @@ import FileOpenChooser from '@/components/session/FileOpenChooser';
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
 import { useProceedNotifications } from '@/hooks/useProceedNotifications';
 import { useAlertNotifications } from '@/hooks/useAlertNotifications';
+import { useAgendaToggle } from '@/hooks/useAgendaToggle';
 import { useUrgentRepeat } from '@/hooks/useUrgentRepeat';
 import { useAlertConfigSync } from '@/hooks/useAlertConfigSync';
 import { useAuth } from '@/hooks/useAuth';
@@ -33,6 +34,7 @@ import TitleBar from '@/components/layout/TitleBar';
 import SavingOverlay from '@/components/ui/SavingOverlay';
 import WorkspaceLoadingOverlay from '@/components/ui/WorkspaceLoadingOverlay';
 import RestorePickerModal from '@/components/modals/RestorePickerModal';
+import DesktopCallHost from '@/components/voice/DesktopCallHost';
 import { useSessionStore } from '@/stores/sessionStore';
 import { isNativeMobileApp, useIsMobile } from '@/lib/platform';
 import { PROJECT_BROWSER_PATH, showsPhoneApp } from '@/lib/phoneAppGate';
@@ -118,6 +120,8 @@ function AppLayout() {
   // The alert level table (Nov 25 2026), and the reminders of a repeating level (Urgent) until a moment is handled.
   useAlertConfigSync();
   useUrgentRepeat();
+  // AGENDA's key and its NavBar count, from the start rather than from the tab's first visit (Dec 2026).
+  useAgendaToggle();
 
   // A popped-out session's "back to main" button focuses this window and sends
   // this signal — deselect back to the session list, mirroring FloatingTerminalRoot's
@@ -178,6 +182,7 @@ function AppLayout() {
       <FloatingTerminalRoot />
       <FileOpenChooser />
       <IncomingTransferHost />
+      <DesktopCallHost />
       {window.electronAPI?.updates && (
         <Suspense fallback={null}>
           <UpdateReadyBanner />

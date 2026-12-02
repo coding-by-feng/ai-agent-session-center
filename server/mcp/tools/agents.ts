@@ -93,7 +93,7 @@ const subagentsList = defineTool({
     const running = runs.filter((r) => r.status === 'working').length;
     const data = {
       id: s.sessionId,
-      shortId: shortIdOf(s.sessionId),
+      shortId: refOf(ctx)(s.sessionId),
       count: runs.length,
       running,
       subagents: runs.map((r) => runView(s.sessionId, r)),
@@ -176,7 +176,7 @@ const subagentTranscript = defineTool({
     if (page === null) {
       return {
         data: {
-          id: s.sessionId, shortId: shortIdOf(s.sessionId), agentId: args.agentId, task: null, taskTruncated: false, taskChars: 0,
+          id: s.sessionId, shortId: refOf(ctx)(s.sessionId), agentId: args.agentId, task: null, taskTruncated: false, taskChars: 0,
           transcript: null, count: 0, start: null, hasEarlier: false,
         },
         summary: `Subagent ${args.agentId} of ${ref} has no transcript file (yet).`,
@@ -200,7 +200,7 @@ const subagentTranscript = defineTool({
     return {
       data: {
         id: s.sessionId,
-        shortId: shortIdOf(s.sessionId),
+        shortId: refOf(ctx)(s.sessionId),
         agentId: args.agentId,
         task,
         taskTruncated: taskClip?.truncated === true,

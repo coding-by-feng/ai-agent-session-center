@@ -95,6 +95,7 @@ const alertRaise = defineTool({
       target = own;
     } else {
       target = resolveTarget(ctx, args.id);
+      ctx.mayTouch(target);
       if (target.sessionId !== own?.sessionId && target.handsOff === true) {
         throw new ToolError(
           'HANDS_OFF',
@@ -181,6 +182,14 @@ const alertDismiss = defineTool({
         : rows.find((r) => r.alert.id === args.id);
     if (!found) {
       throw new ToolError('NOT_FOUND', 'No open alert you can see matches that.', 'Call alert_list for the open alerts.');
+    }
+    if (!found.mine) {
+      const about = sessionOf(ctx, found.alert);
+      if (about !== undefined) ctx.mayTouch(about);
+      const theirs = ctx.centrals().some((c) => c.centralId === found.alert.centralId && c.kind === 'global');
+      if (ctx.central.kind === 'global' && theirs) {
+        throw new ToolError('DENIED', 'Another global central raised that alert: it, or the person, dismisses it.', 'Leave it open.');
+      }
     }
     unwrap(await ctx.client.post(`/alerts/${seg(found.alert.id)}/dismiss`, {}));
     return {

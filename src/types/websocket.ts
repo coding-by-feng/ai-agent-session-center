@@ -209,6 +209,11 @@ export interface ChatGrewMessage {
   sessionId: string;
 }
 
+/** An agenda task was added, changed or deleted (Dec 2026): the cue to re-read the list. */
+export interface AgendaUpdateMessage {
+  type: 'agenda_update';
+}
+
 /** The saved-prompt library changed on the Mac (AASC-20): the whole list. */
 export interface SnippetsUpdateMessage {
   type: 'snippets_update';
@@ -275,6 +280,7 @@ export type ServerMessage =
   | CliUpdateMessage
   | QueueSentMessage
   | ChatGrewMessage
+  | AgendaUpdateMessage
   | SnippetsUpdateMessage
   | RoomsUpdateMessage
   | RoomOpMessage

@@ -22,6 +22,10 @@ interface JsonlLine {
   content?: unknown;
   timestamp?: string;
   message?: { role?: string; content?: unknown };
+  isMeta?: boolean;
+  isCompactSummary?: boolean;
+  origin?: { kind?: string } | null;
+  attachment?: { type?: string; commandMode?: string; prompt?: unknown; origin?: { kind?: string } | null };
 }
 
 interface ContentBlock {
@@ -44,7 +48,8 @@ interface ContentBlock {
 
 /** One interleaved conversation entry parsed from the Claude JSONL transcript. */
 export type ConversationEntry =
-  | { role: 'user'; text: string; timestamp: number }
+  /** `by`: who wrote it, when Claude recorded that. Only `readClaudeTranscript` sets it. */
+  | { role: 'user'; text: string; timestamp: number; by?: 'person' | 'harness' }
   | { role: 'assistant'; text: string; timestamp: number }
   | { role: 'tool_use'; tool: string; input: string; timestamp: number; id?: string }
   | { role: 'tool_result'; tool?: string; output: string; timestamp: number; isError?: boolean; toolUseId?: string }
@@ -345,6 +350,25 @@ export function transcriptLineEntries(line: unknown, timestamp: number): Convers
   return out;
 }
 
+/** Who wrote a user line, by Claude's own record (2.1.333); undefined when it recorded nothing (older versions). */
+function authorOf(line: JsonlLine): 'person' | 'harness' | undefined {
+  if (line.isMeta || line.isCompactSummary) return 'harness';
+  const kind = line.origin?.kind;
+  if (!kind) return undefined;
+  return kind === 'human' ? 'person' : 'harness';
+}
+
+/**
+ * A prompt the person sent while Claude worked. Claude keeps it as an attachment and writes no user line for it
+ * (Dec 2 2026); notifications and other sessions' messages queue the same way, under another origin.
+ */
+function midTurnPrompt(line: JsonlLine, timestamp: number): ConversationEntry[] {
+  const a = line.attachment;
+  if (line.type !== 'attachment' || a?.type !== 'queued_command' || a.commandMode !== 'prompt' || a.origin?.kind !== 'human') return [];
+  const text = typeof a.prompt === 'string' ? a.prompt : extractText(a.prompt) ?? '';
+  return text.trim() ? [{ role: 'user', text, timestamp, by: 'person' }] : [];
+}
+
 /**
  * Parse a whole Claude Code JSONL transcript into an ordered list of interleaved
  * conversation entries (user text, assistant text, tool calls, tool results).
@@ -385,11 +409,16 @@ export function readClaudeTranscript(
         continue;
       }
       // Skip non-conversation records (their times don't carry to the next entry).
-      if (obj.type === 'system' || obj.type === 'summary') continue;
+      // An api-request-blob is a copy of what Claude sent to the API: every message in it has its own line.
+      if (obj.type === 'system' || obj.type === 'summary' || obj.type === 'api-request-blob') continue;
       const own = transcriptLineTimestamp(obj);
       const timestamp = Number.isFinite(own) ? own : lastTs;
       lastTs = timestamp;
-      entries.push(...transcriptLineEntries(obj, timestamp));
+      const by = authorOf(obj);
+      entries.push(
+        ...transcriptLineEntries(obj, timestamp).map((e) => (by && e.role === 'user' ? { ...e, by } : e)),
+        ...midTurnPrompt(obj, timestamp),
+      );
     }
   } catch (err) {
     log.warn('floating-spawn', `Failed to read transcript ${file}: ${err instanceof Error ? err.message : String(err)}`);

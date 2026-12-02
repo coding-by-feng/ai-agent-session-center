@@ -1,0 +1,182 @@
+/**
+ * agendaBoard — what the desktop AGENDA board draws: the Focus section, the
+ * quick filters with their counts, and the groups. Filtering and sorting are
+ * agendaTasks.ts, shared with the phone.
+ */
+import type { AgendaFilter, AgendaTask } from '@/types';
+import { PRIORITY_LABELS, PRIORITY_ORDER, matchesFilter, sortTasks } from '@/lib/agendaTasks';
+
+export const AGENDA_QUICK_FILTERS = ['all', 'today', 'overdue', 'stale'] as const;
+export const AGENDA_GROUPINGS = ['priority', 'due', 'tag', 'none'] as const;
+export type AgendaQuickFilter = (typeof AGENDA_QUICK_FILTERS)[number];
+export type AgendaGrouping = (typeof AGENDA_GROUPINGS)[number];
+
+export interface AgendaBoardView {
+  quick: AgendaQuickFilter;
+  groupBy: AgendaGrouping;
+}
+
+export interface AgendaBoardGroup {
+  id: string;
+  label: string;
+  tasks: AgendaTask[];
+}
+
+export interface AgendaBoard {
+  /** Open focused tasks, in the order they were focused. No filter touches them. */
+  focused: AgendaTask[];
+  groups: AgendaBoardGroup[];
+  completedTasks: AgendaTask[];
+  /** Open, unfocused tasks each quick filter would show. */
+  counts: Record<AgendaQuickFilter, number>;
+}
+
+const DAY_MS = 86_400_000;
+/** A task unchanged for this long is stale, and its card shows its age. */
+export const STALE_DAYS = 30;
+const WEEK_DAYS = 7;
+
+/** A local calendar day as YYYY-MM-DD, which is what `dueDate` holds. */
+export function localDate(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+export function formatDueDate(dueDate: string, now: Date): string {
+  const date = new Date(`${dueDate}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return dueDate; // stored as free text by another client
+  return date.toLocaleDateString('en-US', date.getFullYear() === now.getFullYear()
+    ? { weekday: 'short', month: 'short', day: 'numeric' }
+    : { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function ageDays(iso: string, now: Date): number {
+  const days = Math.floor((now.getTime() - Date.parse(iso)) / DAY_MS);
+  return Number.isFinite(days) ? days : 0;
+}
+
+/** "30 d", "7 mo", "1 y"; null while the task is not stale. */
+export function ageLabel(iso: string, now: Date): string | null {
+  const days = ageDays(iso, now);
+  if (days < STALE_DAYS) return null;
+  if (days < 60) return `${days} d`;
+  if (days < 365) return `${Math.floor(days / 30.44)} mo`;
+  return `${Math.floor(days / 365)} y`;
+}
+
+function matchesQuick(task: AgendaTask, quick: AgendaQuickFilter, today: string, now: Date): boolean {
+  if (quick === 'today') return task.dueDate === today;
+  if (quick === 'overdue') return !!task.dueDate && task.dueDate < today;
+  if (quick === 'stale') return ageDays(task.updatedAt, now) >= STALE_DAYS;
+  return true;
+}
+
+const DUE_LABELS = { overdue: 'Overdue', today: 'Today', week: 'Next 7 days', later: 'Later', none: 'No date' } as const;
+
+function groupTasks(tasks: AgendaTask[], by: AgendaGrouping, activeTag: string, now: Date): AgendaBoardGroup[] {
+  if (by === 'none') return tasks.length > 0 ? [{ id: 'all', label: 'Tasks', tasks }] : [];
+  if (by === 'tag') {
+    // One group per task, so a card (and its keyboard place) is never drawn twice.
+    const tagOf = (t: AgendaTask) => (activeTag !== 'all' ? activeTag : t.tags[0] ?? '');
+    return [...new Set(tasks.map(tagOf))]
+      .sort((a, b) => Number(a === '') - Number(b === '') || a.localeCompare(b))
+      .map((tag) => ({ id: `tag:${tag}`, label: tag ? `#${tag}` : 'No tag', tasks: tasks.filter((t) => tagOf(t) === tag) }));
+  }
+  if (by === 'priority') {
+    return PRIORITY_ORDER
+      .map((p) => ({ id: p as string, label: PRIORITY_LABELS[p], tasks: tasks.filter((t) => t.priority === p) }))
+      .filter((g) => g.tasks.length > 0);
+  }
+  const today = localDate(now);
+  const weekEnd = localDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + WEEK_DAYS));
+  const dueOf = (t: AgendaTask): keyof typeof DUE_LABELS => {
+    if (!t.dueDate) return 'none';
+    if (t.dueDate < today) return 'overdue';
+    if (t.dueDate === today) return 'today';
+    return t.dueDate <= weekEnd ? 'week' : 'later';
+  };
+  return (Object.keys(DUE_LABELS) as Array<keyof typeof DUE_LABELS>)
+    .map((id) => ({ id: id as string, label: DUE_LABELS[id], tasks: tasks.filter((t) => dueOf(t) === id) }))
+    .filter((g) => g.tasks.length > 0);
+}
+
+export function buildAgendaBoard(
+  all: Iterable<AgendaTask>,
+  filter: AgendaFilter,
+  view: AgendaBoardView,
+  now: Date,
+): AgendaBoard {
+  const tasks = [...all];
+  const isFocused = (t: AgendaTask) => !t.completed && !!t.focusedAt;
+  const matching = tasks.filter((t) => !isFocused(t) && matchesFilter(t, filter.search, filter.priority, filter.tag));
+  const open = sortTasks(matching.filter((t) => !t.completed), filter.sortBy);
+  const today = localDate(now);
+  const count = (quick: AgendaQuickFilter) => open.filter((t) => matchesQuick(t, quick, today, now)).length;
+  return {
+    focused: tasks.filter(isFocused).sort((a, b) => (a.focusedAt ?? '').localeCompare(b.focusedAt ?? '')),
+    groups: groupTasks(open.filter((t) => matchesQuick(t, view.quick, today, now)), view.groupBy, filter.tag, now),
+    completedTasks: sortTasks(matching.filter((t) => t.completed), filter.sortBy),
+    counts: { all: count('all'), today: count('today'), overdue: count('overdue'), stale: count('stale') },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Links in a task's text
+// ---------------------------------------------------------------------------
+
+export interface TextPart {
+  text: string;
+  href?: string;
+}
+
+const URL_RE = /https?:\/\/[^\s<>"'，。；：！？、（）「」《》【】]+/gi;
+const SHORT_URL = 40;
+
+/** Sentence punctuation, or a bracket the address never opened, is not part of it. */
+function trimUrl(raw: string): string {
+  let url = raw;
+  for (;;) {
+    const last = url.at(-1) ?? '';
+    const unbalanced = last === ')' && url.split(')').length > url.split('(').length;
+    if (!/[.,;:!?\]]/.test(last) && !unbalanced) return url;
+    url = url.slice(0, -1);
+  }
+}
+
+function isLocalHost(host: string): boolean {
+  return host === 'localhost' || host.endsWith('.localhost') || host.startsWith('127.') || host === '0.0.0.0' || host.startsWith('[');
+}
+
+/** The path as a person reads it; left encoded if it is malformed or would hide or reorder text. */
+function readablePath(path: string): string {
+  try {
+    const decoded = decodeURI(path);
+    return /[\p{C}\p{Z}]/u.test(decoded) ? path : decoded;
+  } catch {
+    return path; // a lone % is valid in an address
+  }
+}
+
+function shortUrl(url: URL): string {
+  const host = url.host.replace(/^www\./, '');
+  const path = readablePath(url.pathname.replace(/\/$/, ''));
+  const whole = `${host}${path}${url.search}`;
+  if (whole.length <= SHORT_URL) return whole;
+  const last = path.split('/').filter(Boolean).at(-1);
+  return last && last.length <= SHORT_URL ? `${host}/…/${last}` : `${host}/…`;
+}
+
+export function splitLinks(text: string): TextPart[] {
+  const parts: TextPart[] = [];
+  let at = 0;
+  for (const match of text.matchAll(URL_RE)) {
+    const raw = trimUrl(match[0]);
+    // A local address opens inside the app, with its privileges: never from a task's text.
+    if (!URL.canParse(raw) || isLocalHost(new URL(raw).hostname)) continue;
+    if (match.index > at) parts.push({ text: text.slice(at, match.index) });
+    parts.push({ text: shortUrl(new URL(raw)), href: raw });
+    at = match.index + raw.length;
+  }
+  if (at < text.length) parts.push({ text: text.slice(at) });
+  return parts;
+}

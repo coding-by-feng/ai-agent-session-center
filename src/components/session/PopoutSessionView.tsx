@@ -26,6 +26,7 @@ import ToastContainer from '@/components/ui/ToastContainer';
 import DetailPanel from './DetailPanel';
 import FileOpenChooser from './FileOpenChooser';
 import styles from '@/styles/modules/PopoutSessionView.module.css';
+import DesktopCallHost from '@/components/voice/DesktopCallHost';
 
 export default function PopoutSessionView() {
   useSettingsInit();
@@ -68,6 +69,8 @@ export default function PopoutSessionView() {
           this every toast the panel raises in this window (a launch from a project frame, a control
           bar action…) was dropped. PopoutQueueView mounts its own for the same reason. */}
       <ToastContainer />
+      {/* A call started from this window's terminal toolbar (Dec 2 2026). */}
+      <DesktopCallHost />
     </>
   );
 }

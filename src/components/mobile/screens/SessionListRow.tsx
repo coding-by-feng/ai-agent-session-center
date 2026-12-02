@@ -36,7 +36,7 @@ import { LIMIT, displayStatus, limitLabel } from '@/lib/sessionStatusStyle';
 import { formatAge, nowLine } from '@/lib/chat/sessionsModel';
 import { roomColor } from '@/lib/roomColor';
 import { detectAgentKind } from '@/lib/cliDetect';
-import { centralLabel } from '@/lib/centralChoice';
+import { centralGlyph, centralLabel } from '@/lib/centralChoice';
 import { useClock } from '@/lib/chat/clock';
 import { parsePhonePath } from '@/lib/chat/phoneRoutes';
 import { usePhoneNavStore } from '@/stores/phoneNavStore';
@@ -144,7 +144,7 @@ export default function SessionListRow({
       <span className={styles.text}>
         <span className={styles.top}>
           {central && (
-            <span className={styles.central} aria-hidden="true" data-testid={`session-central-${session.sessionId}`}>★</span>
+            <span className={styles.central} aria-hidden="true" data-testid={`session-central-${session.sessionId}`}>{centralGlyph(central.kind)}</span>
           )}
           <span className={styles.title}>{title}</span>
           {queued > 0 && (

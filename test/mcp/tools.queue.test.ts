@@ -175,13 +175,15 @@ describe('queue_get', () => {
     expect(lacking.summary).toContain('auto-send off, auto-enter off, idle guard off, skip while prompting off, auto-resume off');
   });
 
-  it('says when no automation is stored that the window keeps its own, and a central cannot change it yet', async () => {
+  it('says when no automation is stored what the window does, that this is assumed, and that a central cannot change it yet', async () => {
     const { ctx } = makeCtx({ sessions: [s1], routes: { 'GET /sessions/s1/queue': ok(record('s1', [plainItem], null)) } });
 
     const result = await run('queue_get', { id: 's1' }, ctx);
 
     expect((result.data as QueueData).automation).toBeNull();
-    expect(result.summary).toContain('No automation settings are stored yet: the AASC window uses its own');
+    expect(result.summary).toContain('so the AASC window uses its defaults: not paused, and auto-send');
+    expect(result.summary).toContain('This is assumed');
+    expect(result.data).toMatchObject({ automationAssumed: { assumed: true, paused: false, autoSend: true, autoEnter: true, idleGuard: true } });
     expect(result.summary).toContain('until a person changes one queue switch in AASC');
     expect(result.summary).not.toMatch(/defaults apply/);
   });

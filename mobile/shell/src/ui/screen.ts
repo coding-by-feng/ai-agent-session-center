@@ -87,6 +87,8 @@ export type Screen =
       name: 'call';
       macId: string;
       back: string;
+      /** A call to this one session (Dec 2 2026); absent for a call to the Voice central. */
+      session?: { id: string; title: string };
       phase: 'starting' | 'live' | 'ended' | 'failed';
       message: string | null;
       muted: boolean;

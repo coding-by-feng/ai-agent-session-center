@@ -237,16 +237,19 @@ describe('resolveTarget', () => {
     expect(thrown(() => resolveTarget(ctx, '   ')).code).toBe('INVALID');
   });
 
-  it('refuses an ambiguous prefix and lists the candidates; these two share a short id, so by whole id', () => {
+  it('refuses an ambiguous prefix and lists the candidates; these two share a short id, so by more of it', () => {
     const { ctx } = makeCtx({ sessions });
 
     const err = thrown(() => resolveTarget(ctx, 'aaaa11'));
 
     expect(err.code).toBe('INVALID');
     const said = `${err.message} ${err.hint ?? ''}`;
-    // 'aaaa1111' names both of them, so it cannot be offered as a reference: each is named by its whole id.
-    expect(said).toContain(ID_A);
-    expect(said).toContain(ID_B);
+    // 'aaaa1111' names both of them, so it cannot be offered as a reference: each is named by the start that names it alone.
+    const ref = refsFor(sessions);
+    for (const id of [ID_A, ID_B]) {
+      expect(said).toContain(ref(id));
+      expect(resolveTarget(ctx, ref(id)).sessionId).toBe(id);
+    }
     expect(said).not.toContain(ID_C);
     expect(said).not.toContain('aaaa11 ');
   });
@@ -455,7 +458,7 @@ describe('how plain words name a session', () => {
       rooms: [makeRoom('r1', ['shared-1-aaa'])],
     });
 
-    expect(refsFor(ctx.sessions())('shared-1-aaa')).toBe('shared-1-aaa');
+    expect(refsFor(ctx.sessions())('shared-1-aaa')).toBe('shared-1-a');
   });
 
   it('is the id itself for an id shorter than 8 characters', () => {

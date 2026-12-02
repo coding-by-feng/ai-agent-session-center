@@ -44,8 +44,9 @@
  * what was typed since the last Enter, and the take pairs the box's placeholders with the image paths
  * found there, by count and order. Claude numbers images per conversation (#5 in a fresh box), so #N
  * is not an index. The images come back as attachments and the placeholders leave the text. When the
- * counts differ (an image deleted in Claude, or one pasted with Claude's own Ctrl+V) or a file is gone,
- * it refuses as before. `[Pasted text #N]` is always refused: AASC can't recover that text.
+ * counts differ or a file is gone, it refuses. Since Dec 2 2026 that pairing is only the fallback: Claude
+ * keeps each image under its #N (claudeImageCache.ts), which holds after a deleted image, an Enter that only
+ * picked a command, a recalled prompt, and Claude's own Ctrl+V. Those all used to refuse. `[Pasted text #N]` is always refused: AASC can't recover that text.
  */
 import type { ScreenCell } from './headlessScreen.js';
 import { PROMPT_RE, RULE_RE, TOP_RULE_RE } from './claudeInputBoxRules.js';
@@ -200,6 +201,8 @@ function submits(data: string): boolean {
 
 /** Record input typed into a terminal (socket keystrokes and pastes, and POST /terminals/:id/write). */
 export function noteTypedInput(terminalId: string, data: string): void {
+  // The held Space of a dictation: thousands of them would push an image's path out of the cap.
+  if (/^ +$/.test(data)) return;
   if (submits(data)) {
     typedSinceEnter.delete(terminalId);
     return;
@@ -241,6 +244,8 @@ export interface InputBoxDeps {
   typedImages(terminalId: string): string[];
   /** One of those files as a queue attachment, or null when it is gone or not allowed. */
   loadImage(path: string): Promise<TakenImage | null>;
+  /** Image `n` of the conversation in this terminal, from Claude's own files (claudeImageCache.ts). */
+  claudeImage?(terminalId: string, n: number): Promise<TakenImage | null>;
 }
 
 /** An image moved with the text: the queue box's attachment shape (`QueueImageAttachment`). */
@@ -260,8 +265,12 @@ export type TakeInputResult =
  * A typed path still shown literally in the box is text, not a placeholder, so it is left out.
  */
 async function imagesFor(terminalId: string, text: string, deps: InputBoxDeps): Promise<TakenImage[] | null> {
-  const placeholders = text.match(IMAGE_RE)?.length ?? 0;
+  const numbers = (text.match(IMAGE_RE) ?? []).map((m) => Number(/\d+/.exec(m)?.[0]));
+  const placeholders = numbers.length;
   if (placeholders === 0) return [];
+  // Claude's own file for the number shown: exact. All or none, so the two sources are never mixed.
+  const own = await Promise.all(numbers.map(async (n) => (await deps.claudeImage?.(terminalId, n)) ?? null));
+  if (own.every((i): i is TakenImage => i !== null)) return own;
   const paths = deps.typedImages(terminalId).filter((p) => !text.includes(p));
   if (paths.length !== placeholders) return null;
   const images = await Promise.all(paths.map((p) => deps.loadImage(p)));

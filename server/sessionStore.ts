@@ -22,13 +22,14 @@ import {
 } from './constants.js';
 
 // Sub-module imports
+import { noteSessionHandsOff, noteSessionLaunch } from './sessionLaunch.js';
 import { matchSession, detectHookSource, findSplitTwin, foldSplitPair } from './sessionMatcher.js';
 import { startApprovalTimer, clearApprovalTimer, hasChildProcesses, toolCallInFlight } from './approvalDetector.js';
 import { withBtwAnswer } from './btwCapture.js';
 import { toBackgroundTasks, FINISHED_TASK_STATUSES } from './backgroundTasks.js';
 import { closeTerminal, registerTerminalExitCallback, registerTerminalFaultCallback, registerTerminalBtwCallback, registerTerminalSuggestionCallback, watchTerminalForSuggestion, getTerminalOutputBuffer, getTerminalOutputTail, getTerminals, getTerminalByPtyPid, getForegroundProcess, tapTerminalOutput } from './sshManager.js';
 import { createCodexTrust } from './codexTrust.js';
-import { watchCodexReady } from './codexReadyWatch.js';
+import { watchCodexReady, type CodexReadyWatch } from './codexReadyWatch.js';
 import { forgetTerminalHeard, noteTerminalHeard, terminalHeard } from './heardTerminals.js';
 import { isAgentProcessName } from './mobile/phoneProfile.js';
 import { checkTurnInterrupted, readTranscriptTail, TYPED_PROMPT_MARKER_MS, type StoppedTurn } from './transcriptInterrupt.js';
@@ -97,7 +98,7 @@ export { terminalHeard };
  * a card the prompt route takes. `current` is the hook's own card (its delta carries the change); any other card of
  * the terminal (a duplicate left by an adoption) is broadcast here.
  */
-function hearTerminal(terminalId: string | null | undefined, current: Session): void {
+function hearTerminal(terminalId: string | null | undefined, current: Session | null): void {
   if (!terminalId) return;
   noteTerminalHeard(terminalId);
   for (const s of sessions.values()) {
@@ -273,6 +274,7 @@ export function loadSnapshot(): { mqOffset: number } | null {
       // running reopens its run on its next tool call (subagentTracker.ts).
       if (session.subagents?.length) session.subagents = endAllRuns(session.subagents, Date.now());
 
+      noteSessionLaunch(session);
       // Skip sessions that were already ended
       if (session.status === SESSION_STATUS.ENDED) {
         ended++;
@@ -1683,6 +1685,7 @@ export function setLaunchResumeId(sessionId: string, resumeId: string): void {
   if (!session || session.sessionId === resumeId) return;
   const updated = { ...session, launchResumeId: resumeId };
   sessions.set(sessionId, updated);
+  noteSessionLaunch(updated);
   invalidateSessionsCache();
   // The workspace auto-save reads it off the client's copy, which may hear nothing else until a prompt.
   broadcastAsync({ type: WS_TYPES.SESSION_UPDATE, session: { ...updated } }).catch(() => { /* the next update carries it */ });
@@ -1893,15 +1896,23 @@ export async function createTerminalSession(terminalId: string, config: Terminal
   // keep the process up or surface as an unhandled rejection (Ruling P4-44).
   const local = LOCAL_TERMINAL_HOSTS.has(config.host || 'localhost');
   const localFolder = local ? workDir : null;
-  const leave = (reason: string): void => {
-    leaveConnecting(terminalId, command, agentCli, localFolder, reason).catch((err: unknown) => {
+  const leave = (reason: string, atItsInput = true): void => {
+    leaveConnecting(terminalId, command, agentCli, localFolder, reason, atItsInput).catch((err: unknown) => {
       log.error('session', `Leaving connecting (${reason}) for ${terminalId} failed: ${err instanceof Error ? err.message : String(err)}`);
     });
   };
-  let codexWatch: (() => void) | null = null;
-  const timer = setTimeout(() => {
+  let codexWatch: CodexReadyWatch | null = null;
+  const watch = { settled: (): boolean => codexWatch?.showsInput() ?? true };
+  const openedAt = Date.now();
+  const codexUnheard = (): boolean => codexWatch !== null && sessions.get(terminalId)?.startHeard === false;
+  const stopWatch = (): void => {
     if (codexWatch) stopCodexReadyWatch(terminalId, codexWatch);
-    leave('connecting timeout');
+  };
+  const timer = setTimeout(() => {
+    // A Codex the timeout marks unheard is watched on: a restore starts its CLIs a few at a time, so this one may not
+    // have opened yet, and Codex reports in only at its first prompt.
+    leave('connecting timeout', watch.settled());
+    if (!codexUnheard()) stopWatch();
   }, agentCli ? 30_000 : 3_000);
   timer.unref?.();
   // A terminal id can be reused (a resume, `/terminals/register`): an older card's watch must not judge this one.
@@ -1910,13 +1921,18 @@ export async function createTerminalSession(terminalId: string, config: Terminal
   // A trusted local Codex leaves as soon as its input row is drawn and settled, not at 30 s (codexReadyWatch.ts).
   if (CODEX_COMMAND_RE.test(command) && localFolder !== null) {
     const cancel = watchCodexReady({
-      stillConnecting: () => sessions.get(terminalId)?.status === (SESSION_STATUS.CONNECTING as string),
+      stillConnecting: () => {
+        const waiting = Date.now() - openedAt < CODEX_WATCH_MAX_MS && (sessions.get(terminalId)?.status === (SESSION_STATUS.CONNECTING as string) || codexUnheard());
+        if (!waiting) stopWatch();
+        return waiting;
+      },
       atInput: () => codexAtItsInput(terminalId, command, localFolder),
       tapOutput: (listener) => tapTerminalOutput(terminalId, listener),
       onReady: () => {
         stopCodexReadyWatch(terminalId, cancel);
         clearTimeout(timer);
-        leave('its Codex input settled');
+        if (codexUnheard()) hearTerminal(terminalId, null);
+        else leave('its Codex input settled');
       },
     });
     codexWatch = cancel;
@@ -1933,13 +1949,14 @@ export async function createTerminalSession(terminalId: string, config: Terminal
  * Codex too (it sends its first hook only at its first prompt), except where it waits at its input (Ruling P4-46).
  * A plain shell never hooks and is never marked.
  */
-async function leaveConnecting(terminalId: string, command: string, agentCli: boolean, localFolder: string | null, reason: string): Promise<void> {
+async function leaveConnecting(terminalId: string, command: string, agentCli: boolean, localFolder: string | null, reason: string, atItsInput: boolean): Promise<void> {
   const s = sessions.get(terminalId);
   if (!s || s.status !== (SESSION_STATUS.CONNECTING as string)) return;
   s.status = SESSION_STATUS.IDLE;
   if (agentCli && !terminalHeard(terminalId)) {
     // Codex at its input in a folder it trusts is heard by its trust record (Ruling P4-52); anything else waits.
-    if (codexAtItsInput(terminalId, command, localFolder)) noteTerminalHeard(terminalId);
+    // `atItsInput` false: its screen shows something else (an update menu), whatever the folder.
+    if (atItsInput && codexAtItsInput(terminalId, command, localFolder)) noteTerminalHeard(terminalId);
     else s.startHeard = false;
   }
   s.animationState = ANIMATION_STATE.IDLE;
@@ -1961,6 +1978,8 @@ async function leaveConnecting(terminalId: string, command: string, agentCli: bo
 
 /** Hosts whose folders are this Mac's: only there is the owner's Codex trust record the one that applies. */
 const LOCAL_TERMINAL_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '::1']);
+/** How long a Codex that has not reported in is watched for its input row. */
+const CODEX_WATCH_MAX_MS = 10 * 60_000;
 const CODEX_COMMAND_RE = /^(?:\S*\/)?codex(?:\s|$)/;
 /** The early-leave watch of each new Codex card still connecting, by terminal id. */
 const codexReadyWatches = new Map<string, () => void>();
@@ -2178,9 +2197,13 @@ export function setSummary(sessionId: string, summary: string): Session | null {
  * column) and write the column directly. An empty string clears the remark.
  */
 export function setSessionRemark(sessionId: string, remark: string): Session | null {
-  const session = sessions.get(sessionId);
-  if (session) { session.remark = remark; invalidateSessionsCache(); dbUpdateRemark(sessionId, remark); }
-  return session ? { ...session } : null;
+  // By any id the card had: a central still holds the one it was opened under.
+  const session = sessions.get(resolveSessionId(sessionId) ?? sessionId);
+  if (!session) return null;
+  session.remark = remark;
+  invalidateSessionsCache();
+  dbUpdateRemark(session.sessionId, remark);
+  return { ...session };
 }
 
 /**
@@ -2201,7 +2224,7 @@ export function setSessionAsleep(sessionId: string, at: number): Session | null 
 }
 
 export function setSessionPinned(sessionId: string, pinned: boolean): void {
-  const session = sessions.get(sessionId);
+  const session = sessions.get(resolveSessionId(sessionId) ?? sessionId);
   if (!session) return;
   // A new pin goes to the bottom of PINNED; unpinning gives up the place (server/pinOrder.ts).
   if (pinned && !session.pinned) session.pinOrder = nextPinOrder(sessions.values());
@@ -2334,6 +2357,7 @@ export function setSessionHandsOff(sessionId: string, on: boolean): Session | nu
   // swapped-in copy would leave them writing the Esc hold onto a card nobody reads.
   if (on) session.handsOff = true;
   else delete session.handsOff;
+  noteSessionHandsOff(session, on);
   invalidateSessionsCache();
   dropPendingSessionUpdates(session.sessionId);
   void broadcastAsync({ type: WS_TYPES.SESSION_UPDATE, session: { ...session } });
@@ -2402,6 +2426,12 @@ export function resumeSession(sessionId: string): { error: string } | { ok: true
   log.info('session', `RESUME: session ${sessionId?.slice(0,8)} → connecting (terminal=${session.lastTerminalId?.slice(0,8)})`);
 
   return { ok: true, terminalId: session.lastTerminalId, session: { ...session } };
+}
+
+/** Would a relaunch of this card fold it with a twin first (`healSplitCard`)? */
+export function hasSplitTwin(sessionId: string): boolean {
+  const card = sessions.get(sessionId);
+  return card !== undefined && findSplitTwin(card, sessions) !== null;
 }
 
 /**
@@ -2484,6 +2514,8 @@ export function reconnectSessionTerminal(
     detail: `New terminal ${newTerminalId?.slice(0, 8)} for ${awaitsHooks ? 'agent reconnect' : 'shell reconnect'}`,
   });
 
+  // Who owned it before is on record by its terminal: written now, not at the next hook (Codex's comes with a prompt).
+  noteSessionLaunch(session);
   invalidateSessionsCache();
   log.info('session', `RECONNECT: session ${sessionId?.slice(0, 8)} → new terminal ${newTerminalId?.slice(0, 8)}`);
 
@@ -2509,6 +2541,16 @@ export function clearSessionCentral(sessionId: string): Session | null {
   sessions.set(sessionId, plain);
   invalidateSessionsCache();
   return { ...plain };
+}
+
+/** A global central's name on its card, when a relaunch gave it one (from before names) or a number after it. */
+export function setSessionCentralName(sessionId: string, name: string): Session | null {
+  const session = sessions.get(sessionId);
+  if (!session?.central || session.central.name === name) return null;
+  const named = { ...session, central: { ...session.central, name } };
+  sessions.set(sessionId, named);
+  invalidateSessionsCache();
+  return { ...named };
 }
 
 /**

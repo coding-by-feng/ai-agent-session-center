@@ -4,6 +4,7 @@
  *
  *   Terminal ›   (AASC-56: the terminal left the tabs; not on the terminal itself)
  *   Search this chat   (Oct 21 2026: a Claude / Codex session; the bar no longer opens by scrolling)
+ *   Call this session  (Dec 2 2026: the app only; a voice call that talks to this session, not the Voice central)
  *   Restart (Resume once it has ended) · Fork · Mute / Turn notifications on
  *   Info ›
  *   Kill session (red)
@@ -19,6 +20,7 @@ import { usePhoneNavStore } from '@/stores/phoneNavStore';
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import { infoPath } from '@/lib/chat/phoneRoutes';
 import { restartBlocker } from '@/lib/chat/sessionInfoModel';
+import { sessionCallBlocker, sessionCallUrl } from '@/lib/voice/sessionCall';
 
 const FIT = ['fit'] as const;
 
@@ -48,6 +50,8 @@ export default function SessionMenuSheet({ sessionId, onClose, onTerminal, onSea
   const restartWhyNot = restartBlocker(session);
   const forkWhyNot = forkBlocker(session);
   const busyReason = busy ? 'Working on it…' : undefined;
+  // Null in a phone browser: the call needs the app's own page for the microphone.
+  const callUrl = sessionCallUrl(session, `${window.location.pathname}${window.location.search}`);
   const thenClose = (action: () => void) => () => {
     onClose();
     action();
@@ -66,6 +70,14 @@ export default function SessionMenuSheet({ sessionId, onClose, onTerminal, onSea
             />
           )}
           {onSearch && <ListRow title="Search this chat" subtitle="Find words in this conversation" onClick={thenClose(onSearch)} />}
+          {callUrl && (
+            <ListRow
+              title="Call this session"
+              subtitle="Talk to it by voice"
+              disabledReason={sessionCallBlocker(session) ?? undefined}
+              onClick={thenClose(() => window.location.assign(callUrl))}
+            />
+          )}
           {ended ? (
             <ListRow
               title={busy === 'resume' ? 'Resuming…' : 'Resume'}

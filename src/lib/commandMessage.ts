@@ -41,6 +41,28 @@ const RE_REINVOCATION = /^\s*\(Re-invocation of (\/\S+)/;
 // The expanded body of a shortcut command such as /raab or /rar.
 const RE_SKILL_REQUEST = /^\s*Use the `([^`]+)` skill on the request below/;
 
+// A task or notice one AASC session types into another (server/mcp envelopes). Claude records it as typed.
+const RE_AASC_ENVELOPE = /^\s*(?:<pasted_content[^>]*>\s*)?\[AASC · (?:task|notice)\b/;
+/** Plain-text lines Claude Code adds as the user, for a transcript that doesn't record the author. */
+const ADDED_LINES: ReadonlyArray<{ re: RegExp; kind: SystemKind; label: string }> = [
+  { re: /^\s*This session is being continued from a previous conversation/, kind: 'plumbing', label: 'compaction summary' },
+  { re: /^\s*\[Image: (?:source:|original )/, kind: 'plumbing', label: 'image note' },
+  { re: /^\s*Tool loaded\.\s*$/, kind: 'plumbing', label: 'tool loaded' },
+  { re: /^\s*\[Request interrupted by user/, kind: 'plumbing', label: 'interrupted' },
+  { re: /^\s*(?:Another Claude session sent a message:|\[Cross-session |\[MESSAGE FROM NON-USER SOURCE)/, kind: 'notification', label: 'another session' },
+  { re: /^\s*[A-Za-z]+ hook feedback:/, kind: 'hook', label: 'hook feedback' },
+  { re: /^\s*<bash-(?:stdout|stderr)>/, kind: 'plumbing', label: 'shell output' },
+];
+
+/** The system row for a user line the person did NOT write, or null for a prompt (or a command to be read). */
+function notThePersons(text: string, by: 'person' | 'harness' | undefined): { kind: SystemKind; label: string } | null {
+  if (RE_AASC_ENVELOPE.test(text)) return { kind: 'notification', label: 'AASC task' };
+  if (by === 'person') return null;
+  const known = classifyInjection(text) ?? ADDED_LINES.find((l) => l.re.test(text));
+  if (known) return { kind: known.kind, label: known.label };
+  return by === 'harness' && !hasHarnessTag(text) ? { kind: 'plumbing', label: 'added by Claude Code' } : null;
+}
+
 /** Cheap pre-check so non-command messages skip all regex work. */
 function hasHarnessTag(text: string): boolean {
   return RE_ANY_TAG.test(text);
@@ -93,11 +115,11 @@ export function transformEntries(entries: ConversationEntry[]): ConversationEntr
       continue;
     }
 
-    const { text, timestamp } = entry;
+    const { text, timestamp, by } = entry;
 
     // Non-tagged injected content (skill body, system-reminder, hook context):
     // not typed by the user → demote to a labelled, collapsible system row.
-    const injection = classifyInjection(text);
+    const injection = notThePersons(text, by);
     if (injection) {
       out.push({ role: 'system', text: text.trim(), timestamp, kind: injection.kind, label: injection.label });
       continue;

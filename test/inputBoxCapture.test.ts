@@ -240,6 +240,21 @@ describe('takeInputBox', () => {
     expect(write).not.toHaveBeenCalled();
   });
 
+  it('reads each image by its number from Claude first, whatever AASC remembers typing (Dec 2 2026)', async () => {
+    const asked: number[] = [];
+    const { d } = deps(screens([...box('[Image #3] then [Image #2]'), FOOTER], EMPTY), {
+      typedImages: () => [],
+      claudeImage: async (_t, n) => { asked.push(n); return { name: `${n}.png`, dataUrl: 'data:image/png;base64,AA' }; },
+    });
+    expect(await takeInputBox('t1', d)).toMatchObject({ ok: true, text: 'then', images: [{ name: '3.png' }, { name: '2.png' }] });
+    expect(asked).toEqual([3, 2]);
+  });
+
+  it('falls back to what AASC typed when Claude no longer has one of them', async () => {
+    const { d } = deps(screens([...box('see [Image #2]'), FOOTER], EMPTY), { typedImages: () => ['/tmp/q/a.png'], claudeImage: async () => null });
+    expect(await takeInputBox('t1', d)).toMatchObject({ ok: true, images: [{ name: 'a.png' }] });
+  });
+
   it('leaves a typed path that is still literal text in the box as text (it is not a placeholder)', async () => {
     const p = '/tmp/q/raw.png';
     const { d } = deps(screens([...box(`look ${p} and [Image #4]`), FOOTER], EMPTY), { typedImages: () => [p, '/tmp/q/real.png'] });
@@ -306,6 +321,12 @@ describe('image files typed into a terminal since its last Enter', () => {
     noteTypedInput('t1', '/etc/passwd.png /tmp/claude-queue-images/notes.txt /tmp/claude-queue-images-evil/x.png');
     noteTypedInput('t2', '/tmp/claude-queue-images/queue-img-3-z.png');
     expect(typedImagePaths('t1', ROOTS)).toEqual([]);
+  });
+
+  it('a long dictation (Space, over and over) does not push an image out', () => {
+    noteTypedInput('t1', '/tmp/claude-queue-images/a.png ');
+    for (let i = 0; i < 20_000; i++) noteTypedInput('t1', ' ');
+    expect(typedImagePaths('t1', ROOTS)).toEqual(['/tmp/claude-queue-images/a.png']);
   });
 
   it('a path split across two writes still counts (sends are chunked)', () => {

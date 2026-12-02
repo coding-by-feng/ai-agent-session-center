@@ -51,7 +51,7 @@ import { editedFiles, hasTaskWords, hasWordMatch, scoreSession, type SessionScor
 import { ROUTER_DEFAULTS, routerSettings, type RouterSettings } from './routerConfig.js';
 import { isLocalSession, isWithin, shortIdOf, toSessionCard } from './scope.js';
 import { cleanTitle } from './titleRule.js';
-import { notInScope, oneLine } from './tools/define.js';
+import { notInScope, oneLine, refOf } from './tools/define.js';
 import { waitsOnPerson } from './tools/views.js';
 import { ToolError, type CentralRecord, type CliKind } from './types.js';
 import { knownRootsOf } from './workerDeps.js';
@@ -155,14 +155,17 @@ export function steerRefusal(
   opts?: Pick<DriveOptions, 'handOffTo'>,
 ): string | null {
   try {
-    if (opts === undefined) ctx.mayDrive(session);
-    else ctx.mayDrive(session, opts);
+    // Only asks: a dry run, or a candidate not picked, holds nothing (globalHold.ts).
+    ctx.mayDrive(session, { ...opts, probe: true });
     return null;
   } catch (err) {
     if (err instanceof ToolError) return err.code;
     throw err;
   }
 }
+
+/** Why a session another central opened is passed over. */
+const SPOKEN_FOR = 'another central’s own worker';
 
 /** What a session is that no central gives work to, or null. The policy refuses the same sessions; this says why, quietly. */
 function kindRefusal(s: Session): string | null {
@@ -181,7 +184,7 @@ function screenRefusal(s: Session, want: EligibleWant): string | null {
   if (want.exclude?.has(s.sessionId)) return 'excluded (re-route)';
   const kind = kindRefusal(s);
   if (kind !== null) return kind;
-  if (want.spokenFor?.(s) === true) return 'another central’s own worker';
+  if (want.spokenFor?.(s) === true) return SPOKEN_FOR;
   if (want.folder && !isWithin(normalizeFolder(s.projectPath), normalizeFolder(want.folder))) return 'outside the project';
   const card = toSessionCard(s, []);
   if (want.cli !== undefined && card.cli !== want.cli) return card.cli === null ? 'runs an unknown CLI' : `runs ${card.cli}`;
@@ -421,11 +424,11 @@ function spellingFor(folder: string, realpath: (p: string) => string | null): (s
   };
 }
 
-const asCandidate = (e: Entry, policy: ReadonlyMap<string, string>): Candidate => {
+const asCandidate = (e: Entry, policy: ReadonlyMap<string, string>, ref: (sessionId: string) => string): Candidate => {
   const skipped = e.screen ?? policy.get(e.session.sessionId);
   return {
     sessionId: e.session.sessionId,
-    shortId: shortIdOf(e.session.sessionId),
+    shortId: ref(e.session.sessionId),
     score: e.score,
     reasons: e.reasons,
     ...(skipped === undefined ? {} : { skipped }),
@@ -519,7 +522,8 @@ export async function route(ctx: ToolContext, input: RouteInput, deps: RouteDeps
       refused.set(entry.session.sessionId, refusal);
     }
   }
-  const runnersUp = ranked.filter((e) => e !== winner).map((e) => asCandidate(e, refused)).slice(0, settings.runnersUp);
+  const ref = refOf(ctx);
+  const runnersUp = ranked.filter((e) => e !== winner).map((e) => asCandidate(e, refused, ref)).slice(0, settings.runnersUp);
   if (winner !== null) {
     const reasons = [...winner.reasons, ...passedOver];
     const reuse: RouteDecision = { kind: 'reuse', sessionId: winner.session.sessionId, score: winner.score, reasons };
@@ -534,7 +538,9 @@ export async function route(ctx: ToolContext, input: RouteInput, deps: RouteDeps
       : ranked.length === 0
         ? 'no session in the project'
         : best === undefined
-          ? 'every session in the project is busy or unavailable'
+          ? ranked.some((e) => e.screen === SPOKEN_FOR)
+            ? 'another central’s own worker fits, and the other sessions in the project are busy or unavailable'
+            : 'every session in the project is busy or unavailable'
           : `the best session in the project scored ${best.score} (a reuse needs ${settings.reuseThreshold})`;
   const created = createDecision(ctx, input, { folder, task, why, profile: await profile(), home, known, env });
   return { decision: { ...created, reasons: [...created.reasons, ...passedOver] }, runnersUp, confidence, project };

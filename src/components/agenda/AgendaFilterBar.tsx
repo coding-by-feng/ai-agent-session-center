@@ -1,62 +1,40 @@
-/**
- * AgendaFilterBar — Search, priority filter, tag filter, sort, and the
- * completed toggle for the Agenda task list, on the shared toolbar primitives
- * (SearchInput `field`, Field + NativeSelect, a pressed Button).
- */
-import { useCallback, useMemo } from 'react';
+/** AgendaFilterBar — search, the quick filters with their counts, grouping, sort, tag, layout and completed. */
+import { useMemo, type RefObject } from 'react';
 import SearchInput from '@/components/ui/SearchInput';
 import Field from '@/components/ui/Field';
 import NativeSelect, { type NativeSelectOption } from '@/components/ui/NativeSelect';
 import Button from '@/components/ui/Button';
+import IconButton from '@/components/ui/IconButton';
+import { CardsIcon, ListIcon } from '@/components/agenda/agendaIcons';
+import { AGENDA_QUICK_FILTERS, STALE_DAYS, type AgendaBoard, type AgendaGrouping, type AgendaQuickFilter } from '@/lib/agendaBoard';
+import { AGENDA_PRIORITY_FILTER_OPTIONS, AGENDA_SORT_OPTIONS, agendaTagOptions } from '@/lib/agendaTasks';
 import { useAgendaStore } from '@/stores/agendaStore';
-import type { AgendaFilter } from '@/types';
+import { useAgendaViewStore } from '@/stores/agendaViewStore';
 import styles from '@/styles/modules/Agenda.module.css';
 
-const PRIORITY_OPTIONS: NativeSelectOption<AgendaFilter['priority']>[] = [
-  { value: 'all', label: 'All' },
-  { value: 'urgent', label: 'Urgent' },
-  { value: 'high', label: 'High' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'low', label: 'Low' },
-];
-
-// Captioned "Sort by" — a bare "Priority" select beside the priority FILTER
-// read as a second priority filter (Oct 2026 screenshot).
-const SORT_OPTIONS: NativeSelectOption<AgendaFilter['sortBy']>[] = [
+const QUICK_LABELS: Record<AgendaQuickFilter, string> = { all: 'All', today: 'Today', overdue: 'Overdue', stale: 'Stale' };
+const GROUP_OPTIONS: NativeSelectOption<AgendaGrouping>[] = [
   { value: 'priority', label: 'Priority' },
-  { value: 'dueDate', label: 'Due date' },
-  { value: 'createdAt', label: 'Newest' },
+  { value: 'due', label: 'Due date' },
+  { value: 'tag', label: 'Tag' },
+  { value: 'none', label: 'None' },
 ];
 
-export default function AgendaFilterBar() {
+interface AgendaFilterBarProps {
+  board: AgendaBoard;
+  searchRef: RefObject<HTMLInputElement | null>;
+}
+
+export default function AgendaFilterBar({ board, searchRef }: AgendaFilterBarProps) {
   const filter = useAgendaStore((s) => s.filter);
   const setFilter = useAgendaStore((s) => s.setFilter);
   const tasks = useAgendaStore((s) => s.tasks);
+  const { quick, groupBy, layout, setPrefs } = useAgendaViewStore();
 
-  const availableTags = useMemo(() => {
-    const tagSet = new Set<string>();
-    for (const task of tasks.values()) {
-      for (const tag of task.tags) {
-        if (tag) tagSet.add(tag);
-      }
-    }
-    return [...tagSet].sort((a, b) => a.localeCompare(b));
-  }, [tasks]);
-
-  // The tag filter only appears once a tag exists — but an ACTIVE tag filter
-  // always stays visible (and listed), even after its last task is deleted,
-  // or the list would be filtered by a control nobody can see to reset.
-  const tagOptions = useMemo<NativeSelectOption[]>(() => {
-    const tags = filter.tag !== 'all' && !availableTags.includes(filter.tag)
-      ? [...availableTags, filter.tag]
-      : availableTags;
-    return [{ value: 'all', label: 'All' }, ...tags.map((t) => ({ value: t, label: `#${t}` }))];
-  }, [availableTags, filter.tag]);
-  const showTagFilter = availableTags.length > 0 || filter.tag !== 'all';
-
-  const handleSearch = useCallback(
-    (search: string) => setFilter({ search }),
-    [setFilter],
+  // Shown once a tag exists, and while one is filtered on even if its last task is gone.
+  const tagOptions = useMemo(
+    () => [{ value: 'all', label: 'All' }, ...agendaTagOptions(tasks.values(), filter.tag).map((t) => ({ value: t, label: `#${t}` }))],
+    [tasks, filter.tag],
   );
 
   return (
@@ -65,43 +43,60 @@ export default function AgendaFilterBar() {
         variant="field"
         ariaLabel="Search tasks"
         value={filter.search}
-        onChange={handleSearch}
+        onChange={(search) => setFilter({ search })}
         placeholder="Search tasks…"
-        debounceMs={200}
+        debounceMs={150}
         className={styles.search}
+        inputRef={searchRef}
+        onKeyDown={(e) => { if (e.key === 'Escape') e.currentTarget.blur(); }}
       />
-
-      <Field label="Priority">
+      <div className={styles.quick} role="group" aria-label="Show">
+        {AGENDA_QUICK_FILTERS.map((id) => (
+          <Button
+            key={id}
+            pressed={quick === id}
+            onClick={() => setPrefs({ quick: id })}
+            title={id === 'stale' ? `Unchanged for ${STALE_DAYS} days or more` : undefined}
+          >
+            {`${QUICK_LABELS[id]} ${board.counts[id]}`}
+          </Button>
+        ))}
+      </div>
+      <Field label="Group">
+        <NativeSelect value={groupBy} onChange={(next) => setPrefs({ groupBy: next })} options={GROUP_OPTIONS} />
+      </Field>
+      <Field label="Sort">
         <NativeSelect
-          value={filter.priority}
-          onChange={(priority) => setFilter({ priority })}
-          options={PRIORITY_OPTIONS}
+          value={filter.sortBy}
+          onChange={(sortBy) => { setFilter({ sortBy }); setPrefs({ sortBy }); }}
+          options={AGENDA_SORT_OPTIONS}
         />
       </Field>
-
-      {showTagFilter && (
+      {tagOptions.length > 1 && (
         <Field label="Tag">
           <NativeSelect
+            className={styles.tagSelect}
             value={filter.tag}
-            onChange={(tag) => setFilter({ tag })}
+            onChange={(tag) => { setFilter({ tag }); setPrefs({ tag }); }}
             options={tagOptions}
           />
         </Field>
       )}
-
-      <Field label="Sort by">
-        <NativeSelect
-          value={filter.sortBy}
-          onChange={(sortBy) => setFilter({ sortBy })}
-          options={SORT_OPTIONS}
-        />
-      </Field>
-
+      {/* Only the phone layout sets it: without this, a window made wider would hide tasks for no visible reason. */}
+      {filter.priority !== 'all' && (
+        <Field label="Priority">
+          <NativeSelect value={filter.priority} onChange={(priority) => setFilter({ priority })} options={AGENDA_PRIORITY_FILTER_OPTIONS} />
+        </Field>
+      )}
+      <div className={styles.quick} role="group" aria-label="Layout">
+        <IconButton label="Cards" pressed={layout === 'cards'} onClick={() => setPrefs({ layout: 'cards' })}><CardsIcon /></IconButton>
+        <IconButton label="List" pressed={layout === 'list'} onClick={() => setPrefs({ layout: 'list' })}><ListIcon /></IconButton>
+      </div>
       <Button
         pressed={filter.showCompleted}
-        onClick={() => setFilter({ showCompleted: !filter.showCompleted })}
+        onClick={() => { setFilter({ showCompleted: !filter.showCompleted }); setPrefs({ showCompleted: !filter.showCompleted }); }}
       >
-        Show completed
+        {`Done ${board.completedTasks.length}`}
       </Button>
     </div>
   );

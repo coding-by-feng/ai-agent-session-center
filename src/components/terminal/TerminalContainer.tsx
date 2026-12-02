@@ -15,6 +15,7 @@ import LocalEchoOverlay from './LocalEchoOverlay';
 import TerminalSearchBar, { type TerminalSearchState } from './TerminalSearchBar';
 import { detectCli } from '@/lib/cliDetect';
 import { agentVoiceKind } from '@/lib/agentVoice';
+import { useSessionCall } from '@/hooks/useSessionCall';
 import { useAgentVoice } from '@/hooks/useAgentVoice';
 import { useSelectionPopup } from '@/hooks/useSelectionPopup';
 import { useSessionStore } from '@/stores/sessionStore';
@@ -231,7 +232,16 @@ export default memo(function TerminalContainer({
         sshHost: terminalSshHost,
         isPhone,
       });
-  const agentVoice = useAgentVoice(voiceKind, terminalId, sendKeys);
+  // Not while Claude asks something: the Spaces of a dictation would answer its dialog.
+  const canTalk = useSessionStore((st) => {
+    for (const s of st.sessions.values()) {
+      if (s.terminalId === terminalId && s.status !== 'ended') return s.status !== 'approval' && s.status !== 'input' && !s.pendingRequest;
+    }
+    return false;
+  });
+  const agentVoice = useAgentVoice(voiceKind, terminalId, sendKeys, canTalk);
+  // A voice call with this terminal's session (Dec 2 2026): the computer's microphone, never a phone's.
+  const sessionCall = useSessionCall(terminalId, isPhone);
 
   // ---- Hold-to-speak (TTS) ----
   const ttsEnabledSetting = useSettingsStore((s) => s.ttsEnabled);
@@ -637,6 +647,8 @@ export default memo(function TerminalContainer({
         onTtsPressStart={startTts}
         onTtsPressEnd={stopTts}
         agentVoice={voiceKind}
+        onCall={sessionCall.onCall}
+        callActive={sessionCall.active}
         agentVoiceActive={agentVoice.active}
         onAgentVoiceStart={agentVoice.start}
         onAgentVoiceStop={agentVoice.stop}
@@ -784,6 +796,8 @@ export default memo(function TerminalContainer({
               isFullscreen={isFullscreen}
               showReconnect={showReconnect}
               agentVoice={voiceKind}
+              onCall={sessionCall.onCall}
+              callActive={sessionCall.active}
               agentVoiceActive={agentVoice.active}
               onAgentVoiceStart={agentVoice.start}
               onAgentVoiceStop={agentVoice.stop}

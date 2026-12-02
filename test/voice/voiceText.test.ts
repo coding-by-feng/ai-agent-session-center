@@ -154,3 +154,22 @@ describe('the on-screen part of an answer (Nov 23 2026)', () => {
     }
   });
 });
+
+describe('session calls (Dec 2 2026)', () => {
+  it('the voice delegates everything to the named session and never answers a dialog by voice', async () => {
+    const { sessionInstructions } = await import('../../server/voice/voiceText.js');
+    const text = sessionInstructions('KTS "main"');
+    expect(text).toContain(`"KTS 'main'"`);
+    expect(text).toMatch(/<\|SpawnThinking\|>/);
+    expect(text).toMatch(/never by voice/);
+  });
+
+  it('the typed line is one line, tagged, asks for a spoken reply', async () => {
+    const { sessionPrompt } = await import('../../server/voice/voiceText.js');
+    const line = sessionPrompt({ request: 'run the\ntests', context: '', tag: 'q1' });
+    expect(line).not.toMatch(/[\n\r]/);
+    expect(line.startsWith('[AASC · voice q1] The person is talking to you on a voice call')).toBe(true);
+    expect(line).toContain('"run the tests"');
+    expect(line).toMatch(/plain words with no markdown/);
+  });
+});

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 import CentralPicker, { type CentralPickerProps } from './CentralPicker';
 import { useMcpStore } from '@/stores/mcpStore';
@@ -140,21 +140,32 @@ describe('CentralPicker', () => {
   });
 
   describe('a scope that already has a central', () => {
-    it('disables Global, with a hint, while a global central runs', () => {
-      running(central({ kind: 'global' }));
-      const { select } = renderPicker();
-
-      expect(option(select, 'global').disabled).toBe(true);
-      const hint = screen.getByText('A global central is already running.');
-      expect(select.getAttribute('aria-describedby')?.split(' ')).toContain(hint.id);
-    });
-
-    it('leaves Global open, with no hint, while none does', () => {
-      running(central({ kind: 'room', scopeRef: 'room-1' }));
-      const { select } = renderPicker();
+    it('leaves Global open while global centrals run, and names them, oldest first', () => {
+      running(central({ centralId: 'g2', kind: 'global', name: 'Research', createdAt: 2 }), central({ centralId: 'g1', kind: 'global', name: 'Main', createdAt: 1 }));
+      const { select } = renderPicker({ value: 'global' });
 
       expect(option(select, 'global').disabled).toBe(false);
-      expect(screen.queryByText('A global central is already running.')).toBeNull();
+      expect(select.value).toBe('global');
+      expect(screen.getByText('Running: ★ Main, ★ Research')).toBeInTheDocument();
+    });
+
+    it('asks a global central’s name, and says when a running one has it; no field without a handler (Lite)', () => {
+      running(central({ kind: 'global', name: 'Main' }));
+      const onNameChange = vi.fn();
+      const view = renderPicker({ value: 'global', name: '', onNameChange });
+      const field = screen.getByLabelText('Name');
+      expect(screen.queryByRole('alert')).toBeNull();
+      fireEvent.change(field, { target: { value: 'main' } });
+      expect(onNameChange).toHaveBeenCalledWith('main');
+      view.unmount();
+      renderPicker({ value: 'global', name: ' main ', onNameChange });
+      expect(screen.getByRole('alert')).toHaveTextContent('★ main is already running.');
+      cleanup();
+      renderPicker({ value: 'global' });
+      expect(screen.queryByLabelText('Name')).toBeNull();
+      cleanup();
+      renderPicker({ value: 'room', roomId: 'room-1', name: 'x', onNameChange });
+      expect(screen.queryByLabelText('Name')).toBeNull();
     });
 
     it('disables This room for a room that has a central, with a hint', () => {
@@ -198,20 +209,20 @@ describe('CentralPicker', () => {
     });
 
     it('shows Off when the chosen scope has been taken since (what will be sent is what is shown)', () => {
-      running(central({ kind: 'global' }));
-      const { select } = renderPicker({ value: 'global' });
+      running(central({ kind: 'room', scopeRef: 'room-1' }));
+      const { select } = renderPicker({ value: 'room', roomId: 'room-1' });
 
       expect(select.value).toBe('off');
     });
 
     it('follows the store: a central that starts while the form is open closes its scope', () => {
-      const { select } = renderPicker();
-      expect(option(select, 'global').disabled).toBe(false);
+      const { select } = renderPicker({ roomId: 'room-1' });
+      expect(option(select, 'room').disabled).toBe(false);
 
-      act(() => running(central({ kind: 'global' })));
+      act(() => running(central({ kind: 'room', scopeRef: 'room-1' })));
 
-      expect(option(select, 'global').disabled).toBe(true);
-      expect(screen.getByText('A global central is already running.')).toBeInTheDocument();
+      expect(option(select, 'room').disabled).toBe(true);
+      expect(screen.getByText('A central is already running for this room.')).toBeInTheDocument();
     });
   });
 

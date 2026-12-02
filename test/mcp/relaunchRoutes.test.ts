@@ -74,7 +74,7 @@ vi.mock('../../server/sessionStore.js', async () => {
   const actual = await vi.importActual<typeof import('../../server/sessionStore.js')>(
     '../../server/sessionStore.js',
   );
-  return { ...actual, findClaudeProcess: mocks.findClaudeProcess };
+  return { ...actual, findClaudeProcess: mocks.findClaudeProcess, hasSplitTwin: vi.fn(() => false) };
 });
 vi.mock('../../server/processMonitor.js', async () => {
   const actual = await vi.importActual<typeof import('../../server/processMonitor.js')>(
@@ -333,6 +333,79 @@ describe('the lines the relaunch routes type pass the relaunch rule (Ruling P3-2
     const [line] = typedLines();
     expect(line).toMatch(/^codex .* resume /);
     expect(relaunchCommandRefusal(psFormOf(line)), psFormOf(line)).toBeNull();
+  });
+});
+
+describe('a central’s Codex relaunch carries the mode it named (Dec 2026)', () => {
+  const codex = { sandbox: 'read-only', approval: 'on-request', network: false, extraRoots: false, reviewer: 'user' };
+  const PIN = /^codex (?:.* )?--sandbox read-only --ask-for-approval on-request -c sandbox_workspace_write\.network_access=false -c approvals_reviewer=user\b/;
+  const ROUTES = ['resume', 'reconnect-terminal', 'fork', 'clone', 'restart-terminal'] as const;
+  const call = async (route: (typeof ROUTES)[number], body: Record<string, unknown>, headers?: Record<string, string>) => {
+    const terminal = await plainCard('codex --yolo --model gpt-5', { command: 'codex --yolo', model: 'gpt-5' });
+    if (route !== 'restart-terminal') live.delete(terminal);
+    return api.call('POST', `/sessions/${UUID}/${route}`, { ...(route === 'restart-terminal' ? { confirm: true } : {}), ...body }, headers);
+  };
+
+  it.each(ROUTES)('%s: every command typed, both sides of a fallback, names it', async (route) => {
+    const { status } = await call(route, { codex }, FROM_CENTRAL);
+    expect(status).toBe(200);
+    const typed = [...typedLines(), ...mocks.writeToTerminal.mock.calls.map(([, l]) => String(l))].filter((l) => l.includes('codex'));
+    expect(typed).toHaveLength(1);
+    for (const part of typed[0].split(' || ')) {
+      expect(part).toMatch(PIN);
+      expect(part).not.toContain('--yolo');
+    }
+    if (route === 'resume' || route === 'restart-terminal') expect(typed[0].split(' || ')).toHaveLength(2);
+    expect(store.getSession(UUID)?.startupCommand).toBe('codex --yolo --model gpt-5');
+  });
+
+  it.each(ROUTES)('%s: a mode that does not read opens nothing', async (route) => {
+    const { status } = await call(route, { codex: { ...codex, sandbox: 'other' } }, FROM_CENTRAL);
+    expect(status).toBe(400);
+    expect(typedLines()).toEqual([]);
+  });
+
+  it.each(ROUTES)('%s: a central’s Codex relaunch with no mode opens nothing', async (route) => {
+    const { status } = await call(route, {}, FROM_CENTRAL);
+    expect(status).toBe(400);
+    expect(typedLines()).toEqual([]);
+  });
+
+  it('a central never resumes from the history through a card’s route', async () => {
+    const { status } = await api.call('POST', `/sessions/${uuidFor(9_999)}/resume`, {}, FROM_CENTRAL);
+    expect(status).toBe(404);
+    expect(typedLines()).toEqual([]);
+  });
+
+  it.each(['resume', 'reconnect-terminal'])('%s: a card a fold would swap for its twin is refused to a central, and not folded', async (route) => {
+    const terminal = await plainCard('claude');
+    live.delete(terminal);
+    vi.mocked(store.hasSplitTwin).mockReturnValue(true);
+    const { status } = await api.call('POST', `/sessions/${UUID}/${route}`, {}, FROM_CENTRAL);
+    expect(status).toBe(409);
+    expect(typedLines()).toEqual([]);
+    // The person's own relaunch is as it was.
+    expect((await api.call('POST', `/sessions/${UUID}/${route}`, {})).status).toBe(200);
+    vi.mocked(store.hasSplitTwin).mockReturnValue(false);
+  });
+
+  it('hasSplitTwin sees the pair a relaunch would fold, and no lone card', async () => {
+    const { hasSplitTwin } = await vi.importActual<typeof import('../../server/sessionStore.js')>('../../server/sessionStore.js');
+    const terminal = await plainCard('claude');
+    expect(hasSplitTwin(UUID)).toBe(false);
+    expect(hasSplitTwin('no-such-card')).toBe(false);
+    const split = `term-split-${terminal}`;
+    await store.createTerminalSession(split, { host: 'localhost', port: 22, username: 'u', workingDir: DIR, command: 'claude' } as never);
+    expect(hasSplitTwin(split)).toBe(false);
+    store.reconnectSessionTerminal(split, terminal);
+    expect(store.getSession(split)?.sessionId).toBe(split);
+    expect(hasSplitTwin(split)).toBe(true);
+  });
+
+  it.each(ROUTES)('%s: any other caller’s line is as it was', async (route) => {
+    await call(route, { codex });
+    expect(typedLines().join()).toContain('--yolo');
+    expect(typedLines().join()).not.toContain('--sandbox');
   });
 });
 

@@ -1,7 +1,8 @@
 /**
  * CentralPicker — the "Central session" field of the two New Session forms: Off, or the scope the new
  * session's central will have (server/mcp). A central is an agent that reads (and later drives) other
- * sessions through AASC's MCP server; one per scope.
+ * sessions through AASC's MCP server; a room or project
+ * has one, and several global ones run at once, each with its own name.
  *
  *   Off · Global (every session) · This room (the room picked in the form) · This project (its folder)
  *
@@ -16,15 +17,18 @@
 import { useId } from 'react';
 import Field from '@/components/ui/Field';
 import NativeSelect, { type NativeSelectOption } from '@/components/ui/NativeSelect';
+import TextInput from '@/components/ui/TextInput';
+import { CENTRAL_NAME_MAX } from '@/lib/centralName';
 import { useMcpStore } from '@/stores/mcpStore';
 import { useRoomStore } from '@/stores/roomStore';
 import {
   centralChoiceHint,
+  centralNameProblem,
+  runningGlobalsLine,
   choiceAvailability,
   effectiveChoice,
   type CentralChoice,
 } from '@/lib/centralChoice';
-import type { CentralKind } from '@/types';
 import styles from '@/styles/modules/CentralPicker.module.css';
 
 export interface CentralPickerProps {
@@ -38,6 +42,9 @@ export interface CentralPickerProps {
   passwordEnabled?: boolean | null;
   /** For the form the picker sits in (its spacing). */
   className?: string;
+  /** A global central's name. Left out (the Lite form): no field, and the server names it. */
+  name?: string;
+  onNameChange?: (name: string) => void;
 }
 
 const LABELS: Record<CentralChoice, string> = {
@@ -47,8 +54,7 @@ const LABELS: Record<CentralChoice, string> = {
   project: 'This project',
 };
 
-const TAKEN_HINTS: Record<CentralKind, string> = {
-  global: 'A global central is already running.',
+const TAKEN_HINTS: Record<Exclude<CentralChoice, 'off' | 'global'>, string> = {
   room: 'A central is already running for this room.',
   project: 'A central is already running for this project.',
 };
@@ -56,7 +62,7 @@ const TAKEN_HINTS: Record<CentralKind, string> = {
 /** Said without a password: the picker does not hide the setting, it names it. */
 export const NO_PASSWORD_WARNING = 'No dashboard password: a central can also reach /api directly.';
 
-const SCOPES: readonly CentralKind[] = ['global', 'room', 'project'];
+const SCOPES: readonly Exclude<CentralChoice, 'off'>[] = ['global', 'room', 'project'];
 
 export default function CentralPicker({
   value,
@@ -65,6 +71,8 @@ export default function CentralPicker({
   folder,
   passwordEnabled,
   className,
+  name,
+  onNameChange,
 }: CentralPickerProps) {
   const id = useId();
   const centrals = useMcpStore((s) => s.centrals);
@@ -80,7 +88,11 @@ export default function CentralPicker({
       .filter(([, state]) => state !== 'absent')
       .map(([kind, state]) => ({ value: kind, label: LABELS[kind], disabled: state === 'taken' })),
   ];
-  const taken = availability.filter(([, state]) => state === 'taken').map(([kind]) => kind);
+  // Several global centrals run at once: a global scope is never taken.
+  const taken = availability.flatMap(([kind, state]) => (state === 'taken' && kind !== 'global' ? [kind] : []));
+  const asksName = shown === 'global' && onNameChange !== undefined;
+  const problem = asksName && (name ?? '').trim() !== '' ? centralNameProblem(name ?? '', centrals) : null;
+  const running = shown === 'global' ? runningGlobalsLine(centrals) : null;
   const hint = centralChoiceHint(shown, { roomName, folder });
 
   const hintId = `${id}-hint`;
@@ -105,6 +117,22 @@ export default function CentralPicker({
           aria-describedby={describedBy}
         />
       </Field>
+      {asksName && (
+        <Field label="Name" className={styles.field}>
+          <TextInput
+            value={name ?? ''}
+            onChange={(e) => onNameChange?.(e.target.value)}
+            maxLength={CENTRAL_NAME_MAX}
+            required
+            placeholder="Research"
+            className={styles.select}
+            aria-invalid={problem !== null}
+            aria-describedby={problem !== null ? `${id}-name` : undefined}
+          />
+        </Field>
+      )}
+      {problem && <p id={`${id}-name`} role="alert" className={styles.warning}>{problem}</p>}
+      {running && !problem && <p className={styles.hint}>{running}</p>}
       {hint && (
         <p id={hintId} className={styles.hint}>
           {hint}

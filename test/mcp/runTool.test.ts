@@ -91,6 +91,7 @@ describe('runTool', () => {
       'mayEdit',
       'mayEnd',
       'mayRelaunch',
+      'mayTouch',
       'now',
       'resolveSessionId',
       'rooms',

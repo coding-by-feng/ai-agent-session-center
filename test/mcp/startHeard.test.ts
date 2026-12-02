@@ -398,8 +398,28 @@ describe('a trusted local Codex leaves connecting once its input has settled (co
       expect(getSession(TERM)?.status, label).toBe('connecting');
       await vi.advanceTimersByTimeAsync(1_000);
       expect(getSession(TERM)?.status, label).toBe('idle');
+      // One it marked as not reported in is watched on, up to ten minutes; the others are done.
+      const unheard = label === 'a menu' || label === 'untrusted' || label === 'shell in front';
+      expect(getSession(TERM)?.startHeard === false, label).toBe(unheard);
+      expect(mocks.taps.has(TERM), label).toBe(unheard);
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
       expect(mocks.taps.has(TERM), label).toBe(false);
+      expect(getSession(TERM)?.startHeard === false, label).toBe(unheard);
     }
+  });
+
+  it('a Codex that opens after the timeout (a restore starts a few CLIs at a time) counts as started at its input', async () => {
+    mocks.codex.text = trusting(DIR);
+    mocks.foreground.mockReturnValue('zsh');
+    await createTerminalSession(TERM, { host: 'localhost', workingDir: DIR, command: 'codex' });
+    await vi.advanceTimersByTimeAsync(CONNECTING_MS + 60_000);
+    expect(getSession(TERM)?.startHeard).toBe(false);
+    mocks.foreground.mockReturnValue('codex');
+    paint();
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(getSession(TERM)?.startHeard).toBeUndefined();
+    expect(terminalHeard(TERM)).toBe(true);
+    expect(mocks.taps.has(TERM)).toBe(false);
   });
 
   it('never watches a Claude card or a card on another host', async () => {
