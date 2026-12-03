@@ -31,6 +31,7 @@ import { checkTerminalCapacity } from './terminalCapacity.js';
 import { findLiveCodexPidPeers } from './sessionKillPolicy.js';
 import { forkParentIdOf } from './forkParent.js';
 import { createRecapService } from './sessionRecap.js';
+import { createStepExplainRouter, createStepExplainService, readSubagentContext, EXPLAIN_TIMEOUT_MS } from './stepExplain.js';
 import { createDailyReviewService } from './dailyReview.js';
 import { runPrint } from './claudePrint.js';
 import { getTeam, readTeamConfig } from './teamManager.js';
@@ -2725,6 +2726,14 @@ router.post('/sessions/:id/recap', (req: Request, res: Response) => {
   }
   res.status(202).json({ ok: true, state: outcome.state });
 });
+
+// POST /sessions/:id/explain — ✦ Explain in the AGENTS tab (stepExplain.ts): one step or one subagent in plain
+// words. Under the /sessions/:id visibility gate; the same tool-less, MCP-less `claude -p` as the recap.
+router.use(createStepExplainRouter(createStepExplainService({
+  getSession,
+  runModel: (prompt) => runPrint('claude', SUMMARIZE_CLAUDE_ARGS, prompt, EXPLAIN_TIMEOUT_MS),
+  readSubagent: readSubagentContext,
+})));
 
 // ── SSH Keys ──
 

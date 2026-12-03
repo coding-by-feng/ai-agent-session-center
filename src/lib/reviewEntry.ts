@@ -37,6 +37,7 @@ export const MODE_LABELS: Record<DbTranslationLog['mode'], string> = {
   'translate-answer': 'Translate answer',
   'translate-file': 'Translate file',
   'custom': 'Custom prompt',
+  'explain-step': 'Agent step explained',
 };
 
 /**
@@ -45,7 +46,8 @@ export const MODE_LABELS: Record<DbTranslationLog['mode'], string> = {
  * name the native language on every entry, so an English explanation read "→ 简体中文".
  */
 export function reviewEntryLanguage(row: Pick<DbTranslationLog, 'mode' | 'nativeLanguage' | 'learningLanguage'>): string | null {
-  if (row.mode === 'custom') return null;
+  // An agent step's explanation is in English, whatever the Translation settings say.
+  if (row.mode === 'custom' || row.mode === 'explain-step') return null;
   return row.mode.endsWith('-learning') ? row.learningLanguage : row.nativeLanguage;
 }
 
@@ -58,6 +60,7 @@ export const MODE_ICONS: Record<DbTranslationLog['mode'], string> = {
   'translate-answer': '⤴',
   'translate-file': '📝',
   'custom': '✦',
+  'explain-step': '🤖',
 };
 
 // Every mode, from the label map. The list used to skip the two live

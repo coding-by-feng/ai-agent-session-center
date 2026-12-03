@@ -33,7 +33,7 @@ export default function SessionAgentsSegment({ sessionId }: { sessionId: string 
       {/* The phone's dress for a desktop component (phone font, no forced capitals), as Info's pages wear it. */}
       <div className={`${infoStyles.tab} ${dress.dress}`}>
         <Suspense fallback={<EmptyState live title="Loading…" />}>
-          <AgentsTab sessionId={sessionId} onOpenTeammate={openTeammate} backLayer={backLayer} />
+          <AgentsTab sessionId={sessionId} onOpenTeammate={openTeammate} backLayer={backLayer} explainable={false} />
         </Suspense>
       </div>
     </div>

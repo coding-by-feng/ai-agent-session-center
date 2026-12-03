@@ -172,3 +172,60 @@ export async function deleteLog(uuidValue: string): Promise<void> {
   if (!row || row.id === undefined) return;
   await db.translationLogs.delete(row.id);
 }
+
+// ---------------------------------------------------------------------------
+// ✦ Explain in the AGENTS tab (Dec 3 2026)
+// ---------------------------------------------------------------------------
+// An explanation is saved as mode 'explain-step', complete in one write: no floating session to wait for.
+// `prompt` holds the step's explain key (lib/stepExplain `explainKey`), so the same step at the same depth
+// is shown from here instead of being asked, and paid for, again.
+
+/** The newest saved explanation with this key in this session, if any. */
+export async function findExplanation(originSessionId: string, key: string): Promise<DbTranslationLog | undefined> {
+  const rows = await db.translationLogs
+    .where('originSessionId')
+    .equals(originSessionId)
+    .filter((row) => row.mode === 'explain-step' && row.prompt === key)
+    .toArray();
+  return rows.reduce<DbTranslationLog | undefined>((newest, row) => (!newest || row.createdAt > newest.createdAt ? row : newest), undefined);
+}
+
+export interface NewExplanation {
+  key: string;
+  /** What was explained, headed by its label: REVIEW's Source. */
+  selection: string;
+  response: string;
+  originSessionId: string;
+  originProjectName: string;
+  originSessionTitle: string;
+}
+
+/** Save an explanation; returns its uuid (REVIEW's `?uuid=` link). */
+export async function saveExplanation(input: NewExplanation): Promise<string> {
+  const now = Date.now();
+  const id = uuid();
+  await db.translationLogs.add({
+    uuid: id,
+    mode: 'explain-step',
+    nativeLanguage: '',
+    learningLanguage: '',
+    selection: input.selection,
+    contextLine: '',
+    filePath: '',
+    fileContent: '',
+    prompt: input.key,
+    response: input.response.slice(0, RESPONSE_CAP_BYTES),
+    originSessionId: input.originSessionId,
+    originProjectName: input.originProjectName,
+    originSessionTitle: input.originSessionTitle,
+    floatTerminalId: '',
+    notes: '',
+    archived: 0,
+    favorite: 0,
+    alias: '',
+    sourceFilePath: '',
+    createdAt: now,
+    updatedAt: now,
+  });
+  return id;
+}

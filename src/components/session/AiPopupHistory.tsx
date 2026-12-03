@@ -36,6 +36,7 @@ const MODE_LABELS: Record<DbTranslationLog['mode'], string> = {
   'translate-answer': 'Translate answer',
   'translate-file': 'Translate file',
   custom: 'Custom prompt',
+  'explain-step': 'Agent step explained',
 };
 
 const MODE_ICONS: Record<DbTranslationLog['mode'], string> = {
@@ -47,6 +48,7 @@ const MODE_ICONS: Record<DbTranslationLog['mode'], string> = {
   'translate-answer': '⤴',
   'translate-file': '📝',
   custom: '✦',
+  'explain-step': '🤖',
 };
 
 function formatDate(ts: number): string {

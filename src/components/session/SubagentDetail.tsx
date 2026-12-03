@@ -135,11 +135,13 @@ interface SubagentDetailProps {
   version: string;
   now: number;
   onBack: () => void;
+  /** ✦ Explain this subagent (AgentsTab owns the popup); absent where it can't be asked (the phone). */
+  onExplain?: (anchor: HTMLElement) => void;
   /** Shown when the run has no transcript: its rows from the activity log (null when it has none). */
   fallback: ReactNode;
 }
 
-export default function SubagentDetail({ sessionId, node, version, now, onBack, fallback }: SubagentDetailProps) {
+export default function SubagentDetail({ sessionId, node, version, now, onBack, onExplain, fallback }: SubagentDetailProps) {
   const titleId = useId();
   const taskId = useId();
   const rootRef = useRef<HTMLElement>(null);
@@ -263,6 +265,11 @@ export default function SubagentDetail({ sessionId, node, version, now, onBack, 
     <section ref={rootRef} tabIndex={-1} className={styles.root} aria-labelledby={titleId} onKeyDown={onKeyDown}>
       <div className={styles.topBar}>
         <Button ref={backRef} size="sm" icon="←" onClick={onBack} aria-label="Back to all agents">Agents</Button>
+        {onExplain && (
+          <Button size="sm" icon="✦" onClick={(e) => onExplain(e.currentTarget)} aria-label={`Explain ${node.name}`}>
+            Explain
+          </Button>
+        )}
       </div>
 
       <header className={styles.head}>

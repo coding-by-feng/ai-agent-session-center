@@ -98,6 +98,12 @@
   line-height: 1.4;
 }
 .cardMeta { display: block; margin-top: 4px; font-size: 11px; color: var(--text-secondary); }
+/* A subagent card's bottom line keeps the corner free for ✦ Explain (.cardExplain), which sits over the card
+   left of its ›: 24px tall, like the button. .cardWrap is the card's own size (the grid cell may be taller). */
+.cardMetaRoom { display: flex; align-items: center; min-height: 24px; padding-right: 56px; }
+.cardWrap { position: relative; }
+.cardExplain { position: absolute; right: 28px; bottom: 8px; display: flex; }
+@media (pointer: coarse) { .cardMetaRoom { min-height: 44px; padding-right: 76px; } }
 
 /* An openable card (a subagent: its messages; a teammate: its session). The
    whole card is the <button>; its content is spans, so the markup stays valid. */
@@ -271,6 +277,8 @@
   gap: 8px;
   margin-bottom: 6px;
 }
+/* ✦ Explain, then Copy: one group, wrapping as a unit under a long meta line. */
+.logDetailActions { display: inline-flex; flex: none; align-items: center; gap: 8px; }
 .logDetailMeta { min-width: 0; color: var(--text-primary); overflow-wrap: anywhere; }
 .logDetailText {
   margin: 0;

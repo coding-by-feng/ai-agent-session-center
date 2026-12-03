@@ -17,4 +17,8 @@ describe('reviewEntryLanguage', () => {
   it('names none for a custom prompt', () => {
     expect(reviewEntryLanguage(row('custom'))).toBeNull();
   });
+
+  it('names none for an explained agent step (always English, whatever the settings)', () => {
+    expect(reviewEntryLanguage(row('explain-step'))).toBeNull();
+  });
 });

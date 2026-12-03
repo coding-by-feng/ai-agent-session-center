@@ -6,24 +6,35 @@
  * card switches to the teammate's session (`onOpenTeammate`: the phone's Agents
  * tab opens its screen instead of selecting it).
  *
+ * ✦ Explain (Dec 3 2026): an opened log row, a subagent card and a subagent's
+ * detail each offer a popup that says in plain words what that step or
+ * subagent is doing or did (ExplainPopover, lazy). `explainable` is false on
+ * the phone, whose route allow-list has no explain route.
+ *
  * All shaping lives in `lib/agentFlow.ts`; this file only lays it out. The
  * connectors are CSS: a spine from the leader, a bus per row of cards and a
  * stub into each card, dashed lines that flow while that agent is working
  * (still under prefers-reduced-motion).
  */
-import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useSessionStore } from '@/stores/sessionStore';
 import { formatDuration } from '@/lib/format';
 import {
-  buildAgentFlow, teammatesOf, columnsFor, chunkRows, subagentNode, subagentLog,
+  buildAgentFlow, teammatesOf, columnsFor, chunkRows, subagentNode, subagentLog, explainTargetOf,
   AGENT_STATE_GLYPH, AGENT_STATE_LABEL,
   type AgentNode, type AgentState, type FlowLogRow,
 } from '@/lib/agentFlow';
+import { explainKey, type ExplainSubject } from '@/lib/stepExplain';
+import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import type { Session } from '@/types';
+import Button from '@/components/ui/Button';
+import IconButton from '@/components/ui/IconButton';
 import CopyTextButton from './CopyTextButton';
 import SubagentDetail from './SubagentDetail';
 import styles from '@/styles/modules/AgentsTab.module.css';
+
+const ExplainPopover = lazy(() => import('./ExplainPopover'));
 
 /** Card columns the CSS has rules for (`data-cols`). */
 const MAX_COLS = 6;
@@ -92,9 +103,11 @@ interface AgentCardProps {
   /** Makes the card a button (subagents and teammates; the leader is the session itself). */
   onOpen?: (node: AgentNode) => void;
   buttonRef?: (el: HTMLButtonElement | null) => void;
+  /** Keeps the bottom-right corner free for the ✦ Explain button drawn over it. */
+  explainRoom?: boolean;
 }
 
-function AgentCard({ node, now, onOpen, buttonRef }: AgentCardProps) {
+function AgentCard({ node, now, onOpen, buttonRef, explainRoom }: AgentCardProps) {
   const elapsed = formatDuration((node.endedAt ?? now) - node.startedAt);
   const label = `${node.name}, ${node.kind}, ${AGENT_STATE_LABEL[node.state]}`;
   // Spans only: the same content sits inside a <button> for an openable card.
@@ -116,7 +129,7 @@ function AgentCard({ node, now, onOpen, buttonRef }: AgentCardProps) {
         </span>
       )}
       {node.description && <span className={styles.cardDesc} title={node.description}>{node.description}</span>}
-      <span className={styles.cardMeta}>{plural(node.toolCount, 'tool')}</span>
+      <span className={`${styles.cardMeta}${explainRoom ? ` ${styles.cardMetaRoom}` : ''}`}>{plural(node.toolCount, 'tool')}</span>
     </>
   );
   if (!onOpen) {
@@ -146,7 +159,10 @@ const FULL_TIME_FORMAT: Intl.DateTimeFormatOptions = {
 /** The server ends a `detail` it had to cut with this (`toolInputDetail` in server/sessionTrim.ts). */
 const CUT_MARK = '…';
 
-function LogDetail({ row }: { row: FlowLogRow }) {
+/** ✦ Explain was asked for a row (or a card): the button is where the popup goes. */
+type ExplainRow = (row: FlowLogRow, anchor: HTMLElement) => void;
+
+function LogDetail({ row, onExplain }: { row: FlowLogRow; onExplain?: ExplainRow }) {
   // `detail` is the fuller text the server kept for the newest calls; agents'
   // start/finish rows show the target itself.
   const shown = row.detail ?? row.target;
@@ -159,7 +175,12 @@ function LogDetail({ row }: { row: FlowLogRow }) {
         <span className={styles.logDetailMeta}>
           {row.action} · {row.agent} · {new Date(row.at).toLocaleString([], FULL_TIME_FORMAT)}
         </span>
-        <CopyTextButton text={text} />
+        <span className={styles.logDetailActions}>
+          {onExplain && explainTargetOf(row) && (
+            <Button size="sm" icon="✦" onClick={(e) => onExplain(row, e.currentTarget)}>Explain</Button>
+          )}
+          <CopyTextButton text={text} />
+        </span>
       </div>
       <pre className={styles.logDetailText}>{shown}</pre>
       {cut && <p className={styles.logDetailNote}>Showing the first {text.length.toLocaleString('en-US')} characters.</p>}
@@ -168,7 +189,7 @@ function LogDetail({ row }: { row: FlowLogRow }) {
   );
 }
 
-function LogTable({ rows }: { rows: FlowLogRow[] }) {
+function LogTable({ rows, onExplain }: { rows: FlowLogRow[]; onExplain?: ExplainRow }) {
   const idBase = useId();
   // Opened rows by key. Rows are keyed by the call, not by their place in the
   // capped tool log (agentFlow.toolKeys), so a row stays open as the log rolls.
@@ -226,7 +247,7 @@ function LogTable({ rows }: { rows: FlowLogRow[] }) {
               </tr>
               {isOpen && (
                 <tr id={detailId} className={styles.logDetailRow}>
-                  <td colSpan={4} className={styles.logDetailCell}><LogDetail row={r} /></td>
+                  <td colSpan={4} className={styles.logDetailCell}><LogDetail row={r} onExplain={onExplain} /></td>
                 </tr>
               )}
             </Fragment>
@@ -243,9 +264,14 @@ export interface AgentsTabProps {
   onOpenTeammate?: (sessionId: string) => void;
   /** While a subagent is open, hand its close to the host's Back (the phone's back layers); returns the undo. */
   backLayer?: (close: () => void) => () => void;
+  /** ✦ Explain on rows and subagents. False on the phone (its route allow-list has no explain route). */
+  explainable?: boolean;
 }
 
-export default function AgentsTab({ sessionId, onOpenTeammate, backLayer }: AgentsTabProps) {
+/** The time a step happened, as its row shows it. */
+const stepTime = (at: number) => new Date(at).toLocaleTimeString([], TIME_FORMAT);
+
+export default function AgentsTab({ sessionId, onOpenTeammate, backLayer, explainable = true }: AgentsTabProps) {
   const leader = useSessionStore((s) => s.sessions.get(sessionId));
   // Shallow-compared, so another session's update doesn't rebuild the flow.
   const teammates = useSessionStore(useShallow((s) => {
@@ -293,6 +319,61 @@ export default function AgentsTab({ sessionId, onOpenTeammate, backLayer }: Agen
     }
   };
 
+  // ✦ Explain: what is being explained, kept as it was when clicked (a new click is a new question), and
+  // the button it was asked from. Showing another session closes it.
+  const [explaining, setExplaining] = useState<{ subject: ExplainSubject; anchor: HTMLElement } | null>(null);
+  // Dropped, not just hidden: coming back, its button would be gone (the log remounts per session).
+  const [explainSession, setExplainSession] = useState(sessionId);
+  if (explainSession !== sessionId) {
+    setExplainSession(sessionId);
+    setExplaining(null);
+  }
+  const shownExplain = explaining?.subject.sessionId === sessionId ? explaining : null;
+  const closeExplain = useCallback(() => setExplaining(null), []);
+  const toggleExplain = useCallback((subject: ExplainSubject, anchor: HTMLElement) => {
+    setExplaining((cur) => (cur?.anchor === anchor ? null : { subject, anchor }));
+  }, []);
+  const subagentSubject = useCallback((agentId: string): ExplainSubject | null => {
+    const run = leader?.subagents?.find((r) => r.agentId === agentId);
+    if (!leader || !run) return null;
+    return {
+      sessionId, projectName: leader.projectName ?? '', sessionTitle: sessionDisplayTitle(leader),
+      // A subagent that has moved on since it was explained is asked about again.
+      target: { kind: 'subagent', agentId, version: `${run.status}:${run.toolCount}` },
+      title: `${run.agentType} subagent`,
+      text: run.description ?? '',
+    };
+  }, [leader, sessionId]);
+  const explainRow = useCallback((row: FlowLogRow, anchor: HTMLElement) => {
+    const target = explainTargetOf(row);
+    if (!leader || !target) return;
+    if (target.kind === 'subagent') {
+      const subject = subagentSubject(target.agentId);
+      if (subject) toggleExplain(subject, anchor);
+      return;
+    }
+    const detail = row.detail?.endsWith(CUT_MARK) ? row.detail.slice(0, -CUT_MARK.length) : row.detail;
+    toggleExplain({
+      sessionId, projectName: leader.projectName ?? '', sessionTitle: sessionDisplayTitle(leader),
+      target, title: `${row.action} · ${row.agent} · ${stepTime(row.at)}`, text: detail ?? row.target,
+    }, anchor);
+  }, [leader, sessionId, subagentSubject, toggleExplain]);
+  const explainAgent = useCallback((agentId: string, anchor: HTMLElement) => {
+    const subject = subagentSubject(agentId);
+    if (subject) toggleExplain(subject, anchor);
+  }, [subagentSubject, toggleExplain]);
+  const onExplainRow = explainable ? explainRow : undefined;
+  const popover = shownExplain && (
+    <Suspense fallback={null}>
+      <ExplainPopover
+        key={explainKey(shownExplain.subject.sessionId, shownExplain.subject.target, 'simple')}
+        subject={shownExplain.subject}
+        anchor={shownExplain.anchor}
+        onClose={closeExplain}
+      />
+    </Suspense>
+  );
+
   if (!flow) return null;
 
   if (openNode) {
@@ -305,8 +386,10 @@ export default function AgentsTab({ sessionId, onOpenTeammate, backLayer }: Agen
           version={openVersion}
           now={now}
           onBack={closeDetail}
-          fallback={fallbackRows.length > 0 ? <LogTable rows={fallbackRows} /> : null}
+          onExplain={explainable ? (anchor) => explainAgent(openNode.id, anchor) : undefined}
+          fallback={fallbackRows.length > 0 ? <LogTable rows={fallbackRows} onExplain={onExplainRow} /> : null}
         />
+        {popover}
       </div>
     );
   }
@@ -353,7 +436,26 @@ export default function AgentsTab({ sessionId, onOpenTeammate, backLayer }: Agen
                       aria-hidden="true"
                     />
                     <span className={styles.stub} data-stub={node.id} data-active={isWorking(node)} aria-hidden="true" />
-                    <AgentCard node={node} now={now} onOpen={openCard} buttonRef={cardRef(node.id)} />
+                    {explainable && node.kind === 'subagent' ? (
+                      // ✦ sits over the card, not in it (the card is a <button>, which can't hold one), in a box
+                      // the card's size: the grid cell grows to the row's tallest card.
+                      <div className={styles.cardWrap}>
+                        <AgentCard node={node} now={now} onOpen={openCard} buttonRef={cardRef(node.id)} explainRoom />
+                        <span className={styles.cardExplain}>
+                          <IconButton
+                            size="sm"
+                            label="Explain this subagent"
+                            ariaLabel={`Explain ${node.name}`}
+                            description="What it was asked to do and what it has done, in plain words"
+                            onClick={(e) => explainAgent(node.id, e.currentTarget)}
+                          >
+                            <span aria-hidden="true">✦</span>
+                          </IconButton>
+                        </span>
+                      </div>
+                    ) : (
+                      <AgentCard node={node} now={now} onOpen={openCard} buttonRef={cardRef(node.id)} />
+                    )}
                   </div>
                 ))}
               </div>
@@ -373,7 +475,8 @@ export default function AgentsTab({ sessionId, onOpenTeammate, backLayer }: Agen
       </section>
 
       {/* Keyed by session: opened rows belong to the session they were opened in. */}
-      <LogTable key={sessionId} rows={flow.log} />
+      <LogTable key={sessionId} rows={flow.log} onExplain={onExplainRow} />
+      {popover}
     </div>
   );
 }

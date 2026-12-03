@@ -14,7 +14,7 @@
 /* Focusable only from script (tabindex -1), to keep Esc in reach: no ring. */
 .root:focus { outline: none; }
 
-.topBar { display: flex; }
+.topBar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 
 /* ---- Who it is ---- */
 .head {
