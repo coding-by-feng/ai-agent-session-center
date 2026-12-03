@@ -18,6 +18,7 @@ pub mod context;
 pub mod conversation;
 pub mod daily_review;
 pub mod db;
+pub mod devices;
 pub mod dialog_close;
 pub mod diff;
 pub mod discovery;
