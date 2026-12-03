@@ -10,7 +10,7 @@ use std::time::Duration;
 use axum::extract::{Request, State};
 use axum::response::Response;
 use futures_util::StreamExt;
-use liteplus_jsjson::{Json, parse, units};
+use liteplus_jsjson::{Json, Units, parse, stringify, units};
 use liteplus_server::queue_mirror;
 use tokio_tungstenite::tungstenite::Message;
 
@@ -99,8 +99,32 @@ pub fn start(node: Original) {
 }
 
 fn answered(req: &Request) -> bool {
-    crate::queue_routes::ours(req)
-        || LIVE.load(Ordering::SeqCst) && crate::local::is_plain_local(req)
+    let served = DB.is_some() && *crate::terminals::SWITCHED && crate::local::is_served(req);
+    served || LIVE.load(Ordering::SeqCst) && crate::local::is_served(req)
+}
+
+/// A remote client sees only the queues of sessions shared with it.
+fn visible_only(body: Units) -> Units {
+    let Some(Json::Obj(mut o)) = parse(&body) else {
+        return body;
+    };
+    if let Some(Json::Arr(rows)) = o.get(&units("queues")) {
+        let kept = rows
+            .iter()
+            .filter(|r| match r {
+                Json::Obj(r) => match r.get(&units("sessionId")) {
+                    Some(Json::Str(id)) => {
+                        crate::visibility::can_see(&String::from_utf16_lossy(id))
+                    }
+                    _ => false,
+                },
+                _ => false,
+            })
+            .cloned()
+            .collect();
+        o.set(units("queues"), Json::Arr(kept));
+    }
+    stringify(&Json::Obj(o))
 }
 
 pub async fn one(State(node): State<Original>, req: Request) -> Response {
@@ -124,13 +148,15 @@ pub async fn one(State(node): State<Original>, req: Request) -> Response {
 }
 
 pub async fn list(State(node): State<Original>, req: Request) -> Response {
+    let remote = crate::local::is_gated_remote(&req);
     let body = answered(&req)
         .then(|| {
             DB.as_ref()
                 .and_then(|db| db.lock().ok())
                 .and_then(|db| queue_mirror::all(&db).ok())
         })
-        .flatten();
+        .flatten()
+        .map(|b| if remote { visible_only(b) } else { b });
     match body {
         Some(b) => json(String::from_utf16_lossy(&b)),
         None => original::proxy(State(node), req).await,

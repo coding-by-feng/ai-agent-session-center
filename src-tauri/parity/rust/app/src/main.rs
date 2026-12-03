@@ -49,6 +49,7 @@ mod snippets;
 mod terminals;
 mod units;
 mod uploads;
+mod visibility;
 mod ws;
 
 use std::future::IntoFuture as _;

@@ -1,9 +1,9 @@
 #!/bin/zsh
-# offline-compare.sh files|commands|uploads|conversation|sleep|presence|launch|ready|queue|readers|vt|hookstats|snapshot|models|cliauth|auth|access|lan|devices|network|folders [cases] [seed]: builds that replay and runs its compare
+# offline-compare.sh files|commands|uploads|conversation|sleep|presence|launch|ready|queue|readers|vt|hookstats|snapshot|models|cliauth|auth|access|lan|devices|network|folders|phonefilters [cases] [seed]: builds that replay and runs its compare
 # on a scratch HOME and data folder.
 set -eu
 here=${0:A:h}; root=${REPO:-${here:h:h}}; what=$1; shift
-case $what in files|commands|uploads|sleep|presence|launch|ready|queue|readers|hookstats) cases=20000 ;; conversation|vt) cases=1000 ;; snapshot) cases=5000 ;; models|cliauth|auth|access) cases=20000 ;; lan) cases=300 ;; devices) cases=3000 ;; network) cases=20000 ;; folders) cases=3000 ;; *) echo "files, commands, uploads, conversation, sleep, presence, launch, ready, queue, readers, vt, hookstats, snapshot, models, cliauth, auth, access, lan, devices, network or folders"; exit 1 ;; esac
+case $what in files|commands|uploads|sleep|presence|launch|ready|queue|readers|hookstats) cases=20000 ;; conversation|vt) cases=1000 ;; snapshot) cases=5000 ;; models|cliauth|auth|access) cases=20000 ;; lan) cases=300 ;; devices) cases=3000 ;; network) cases=20000 ;; folders) cases=3000 ;; phonefilters) cases=20000 ;; *) echo "files, commands, uploads, conversation, sleep, presence, launch, ready, queue, readers, vt, hookstats, snapshot, models, cliauth, auth, access, lan, devices, network, folders or phonefilters"; exit 1 ;; esac
 (cd $here/../server && cargo build -q --example ${what}_replay)
 bin=$(cd $here/../server && cargo metadata --format-version 1 --no-deps | sed 's/.*"target_directory":"\([^"]*\)".*/\1/')/debug/examples/${what}_replay
 S=$(mktemp -d "${SCRATCH_DIR:-${TMPDIR:-/tmp}}/aasc-$what-XXXXXX"); K=

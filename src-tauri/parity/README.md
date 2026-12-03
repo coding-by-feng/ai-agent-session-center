@@ -455,3 +455,21 @@ path must pass, and a phone lists at most 60 a minute (429 `PHONE_RATE_LIMITED`)
 reads it, the door doesn't). Checks: `offline-compare.sh folders` (a made-up home with hidden, secret, linked, looping,
 numbered and accented folders and one past the scan limit; every case reached) 4 seeds × 3000 match; `mobile-live.sh`
 now lists folders as the phone and the desktop and runs the phone into the budget: 132 checks match.
+
+**Phone reads (plan S5a, `LITEPLUS_AUTH=1` only).** A remote client the gate let through (a paired phone, or a browser
+signed in with the password from another machine) now meets Node's visibility gates in the front door
+(`liteplus-server::remote_guard` says which: the chat router's, `requireVisibleSession` with its fixed
+`/sessions/<name>` routes, `requireVisibleTerminal`, `requireLocalOnly`, the disk route's, the history gates, the note and
+upload owners'; `app/src/visibility.rs` looks the ids up, `remoteVisible` with aliases followed), and these routes answer
+it themselves instead of handing it to the original (which refuses every remote caller): `/sessions` (shared only),
+`/terminals` and `/queues` (of shared sessions), `/presence` (shared holders), `/known-projects` (a phone gets
+`filterPhoneKnownProjects`), the model lists, `/db/sessions/:id`, and a shared session's source, transcript, chat,
+changes, changed file, context, usage, queue and subagent transcript. For a phone, `liteplus-server::phone_filters`
+(`phoneChatFilter.ts`) hides what touched a secret file in the chat, transcripts and changes. The phone table's
+`terminal` rule (never an ops shell) is ported. Still the original's for remote callers: writes, prompts, answers,
+launches, files, uploads, notes, rooms, alerts and the live socket (S5b–S5d). Checks: `offline-compare.sh
+phonefilters` 3 seeds × 20,000 match, every branch reached; `SCRIPT=phone-reads-live.mts mobile-live.sh` (two fake claude
+sessions a side with the same transcript, one shared; a phone, then a password browser, read lists, the shared session
+and the hidden one, the history and the Mac-only routes; the phone's chat shows the secret call hidden, the browser's
+the text) 88 checks match. `phone-harness.mts` holds what both phone live checks share; auth, access, lan and mobile live
+still match.

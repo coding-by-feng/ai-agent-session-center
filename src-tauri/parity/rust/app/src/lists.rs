@@ -62,7 +62,24 @@ async fn local<F>(node: Original, req: Request, work: F) -> Response
 where
     F: FnOnce(Query) -> Option<Response> + Send + 'static,
 {
-    if mine(&req) && DB.is_some() {
+    let ours = mine(&req);
+    answer_with(ours, node, req, work).await
+}
+
+/// `local` for a route ported for remote clients too.
+async fn served<F>(node: Original, req: Request, work: F) -> Response
+where
+    F: FnOnce(Query) -> Option<Response> + Send + 'static,
+{
+    let ours = *crate::terminals::SWITCHED && crate::local::is_served(&req);
+    answer_with(ours, node, req, work).await
+}
+
+async fn answer_with<F>(ours: bool, node: Original, req: Request, work: F) -> Response
+where
+    F: FnOnce(Query) -> Option<Response> + Send + 'static,
+{
+    if ours && DB.is_some() {
         let query = Query::of(&req);
         match tokio::task::spawn_blocking(move || work(query)).await {
             Ok(Some(answer)) => return answer,
@@ -207,7 +224,9 @@ fn live() -> Vec<known::Activity> {
 
 /// `GET /api/known-projects`.
 pub async fn known_projects(State(node): State<Original>, req: Request) -> Response {
-    let answer = |_: Query| {
+    // A phone sees only the folders it may start a session in (phoneProfile's `filterPhoneKnownProjects`).
+    let phone = crate::local::phone_of(&req).is_some();
+    let answer = move |_: Query| {
         let since = now_ms() - known::WINDOW_MS;
         let mut activity = search::activity(&*DB.as_ref()?.lock().ok()?, since);
         activity.extend(live());
@@ -215,9 +234,14 @@ pub async fn known_projects(State(node): State<Original>, req: Request) -> Respo
         let paths = Json::Arr(paths.iter().map(|p| Json::Str(units(p))).collect());
         let mut o = Object::default();
         o.set(units("paths"), paths);
-        Some(said(&Json::Obj(o)))
+        let body = Json::Obj(o);
+        let body = match phone {
+            true => liteplus_server::phone_filters::known_projects(&body, &HOME),
+            false => body,
+        };
+        Some(said(&body))
     };
-    local(node, req, answer).await
+    served(node, req, answer).await
 }
 
 // ---- the history -----------------------------------------------------------------
@@ -281,5 +305,6 @@ pub async fn session(State(node): State<Original>, req: Request) -> Response {
             Err(_) => failed(),
         })
     };
-    local(node, req, answer).await
+    // A remote client reaches it only for a shared session (crate::visibility).
+    served(node, req, answer).await
 }

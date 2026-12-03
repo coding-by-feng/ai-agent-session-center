@@ -135,6 +135,11 @@ fn term(id: &str) -> Option<Arc<Term>> {
     TERMS.lock().ok()?.get(id).cloned()
 }
 
+/// `isOpsTerminal`: a session's ops shell (a plain command prompt, no agent).
+pub fn is_ops(id: &str) -> bool {
+    term(id).is_some_and(|t| t.ops)
+}
+
 pub fn exists(id: &str) -> bool {
     term(id).is_some()
 }
@@ -935,9 +940,11 @@ pub fn foreground(id: &str) -> Option<String> {
 
 /// `GET /api/terminals`.
 pub async fn list(State(node): State<Original>, req: Request) -> Response {
-    if !*SWITCHED || !crate::local::is_plain_local(&req) {
+    if !*SWITCHED || !crate::local::is_served(&req) {
         return original::proxy(State(node), req).await;
     }
+    // A remote client lists only the terminals of sessions shared with it (AASC-25).
+    let remote = crate::local::is_gated_remote(&req);
     let mut open: Vec<(String, Listed, bool)> = TERMS
         .lock()
         .map(|t| {
@@ -947,6 +954,12 @@ pub async fn list(State(node): State<Original>, req: Request) -> Response {
         })
         .unwrap_or_default();
     open.sort_by_key(|(_, l, _)| l.seq);
+    if remote {
+        open.retain(|(id, _, _)| {
+            crate::visibility::session_of_terminal(id)
+                .is_some_and(|s| crate::visibility::can_see(&s))
+        });
+    }
     let linked = STORE
         .lock()
         .map(|s| s.matching.linked.clone())

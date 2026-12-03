@@ -18,7 +18,7 @@ use liteplus_server::conversation::{Homes, Reader, answer, is_ours, source as so
 use liteplus_server::subagent_page;
 use liteplus_server::text16::{object, put};
 
-use crate::closing::{card, error, mine, resolve};
+use crate::closing::{card, error, resolve};
 use crate::native::json;
 use crate::notes::param;
 use crate::original::{self, Original};
@@ -144,7 +144,9 @@ async fn with_card<F>(node: Original, req: Request, work: F) -> Response
 where
     F: FnOnce(&str, &Object, Query) -> Response + Send + 'static,
 {
-    let asked = param(&req, 3).filter(|_| mine(&req));
+    let served = *crate::terminals::SWITCHED && crate::local::is_served(&req);
+    let filter = crate::local::phone_of(&req).and(phone_filter(req.uri().path()));
+    let asked = param(&req, 3).filter(|_| served);
     let found = asked.and_then(|asked| Some((card(&resolve(&asked)?)?, asked)));
     let Some((card, asked)) = found.filter(|(card, _)| is_ours(card)) else {
         return original::proxy(State(node), req).await;
@@ -160,9 +162,51 @@ where
     });
     match answer.await {
         Ok(_) if !crate::local::is_open() => failed(401, "Authentication required"),
-        Ok(answer) => answer,
+        Ok(answer) => match filter {
+            Some(f) => filtered(answer, f).await,
+            None => answer,
+        },
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
+}
+
+type Filter = fn(&Json) -> Json;
+
+/// phoneProfile's `chatRoute`: what a phone sees of the chat, its changes and the transcripts (a secret file's
+/// content never). Node matches the path as written.
+fn phone_filter(path: &str) -> Option<Filter> {
+    use liteplus_server::phone_filters as f;
+    static ROUTE: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"^/api/sessions/[^/]+/(chat|changes|transcript|subagents/[^/]+/transcript)(?:/[^/]+)?/?$")
+            .expect("fixed pattern")
+    });
+    let kind = ROUTE.captures(path)?.get(1)?.as_str();
+    Some(match kind {
+        "chat" => f::chat,
+        "transcript" => f::transcript,
+        "changes" => f::changes,
+        _ => f::subagent_transcript,
+    })
+}
+
+/// The JSON answer through a phone's filter (`res.json` wrapped), any status.
+async fn filtered(answer: Response, filter: Filter) -> Response {
+    let (parts, body) = answer.into_parts();
+    let Ok(bytes) = axum::body::to_bytes(body, usize::MAX).await else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let parsed = std::str::from_utf8(&bytes)
+        .ok()
+        .and_then(|t| liteplus_jsjson::parse(&units(t)));
+    let body = match parsed {
+        Some(j) => axum::body::Body::from(String::from_utf16_lossy(&liteplus_jsjson::stringify(
+            &filter(&j),
+        ))),
+        None => axum::body::Body::from(bytes),
+    };
+    let mut parts = parts;
+    parts.headers.remove(axum::http::header::CONTENT_LENGTH);
+    Response::from_parts(parts, body)
 }
 
 // ---- The routes --------------------------------------------------------------------

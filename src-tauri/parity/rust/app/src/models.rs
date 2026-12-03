@@ -206,7 +206,7 @@ async fn probe(cli: Cli) -> Result<Vec<Json>, String> {
 }
 
 fn mine(req: &Request) -> bool {
-    *crate::terminals::SWITCHED && crate::local::is_plain_local(req)
+    *crate::terminals::SWITCHED && crate::local::is_served(req)
 }
 
 async fn answer(cli: Cli, node: Original, req: Request) -> Response {

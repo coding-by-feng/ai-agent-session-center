@@ -117,6 +117,17 @@ fn phone_refusal(req: &Request, phone: &str) -> Option<Response> {
     match phone_rule_for(req.method().as_str(), rest) {
         Some(PhoneRule::Allow) => None,
         Some(PhoneRule::Folders) => folders_refusal(req, phone),
+        // `terminal`: never an ops shell (`decodeURIComponent(req.path.split('/')[2])`).
+        Some(PhoneRule::Terminal) => {
+            let id = rest.split('/').nth(2).unwrap_or_default();
+            let id = liteplus_server::remote_guard::decode(id);
+            crate::terminals::is_ops(&id).then(|| {
+                answer(
+                    StatusCode::NOT_FOUND,
+                    "{\"error\":\"Not found\",\"code\":\"PHONE_NOT_ALLOWED\"}",
+                )
+            })
+        }
         _ => Some(answer(
             StatusCode::NOT_FOUND,
             "{\"error\":\"Not found\",\"code\":\"PHONE_NOT_ALLOWED\"}",
@@ -266,6 +277,13 @@ pub async fn gate(mut req: Request, next: Next) -> Response {
         && let Some(refused) = phone_refusal(&req, caller.device.as_deref().unwrap_or(""))
     {
         return refused;
+    }
+    // Node's visibility gates (apiRouter.ts and the routers before it), for a phone and a remote browser alike.
+    if !caller.local {
+        req = match crate::visibility::check(req).await {
+            Ok(req) => req,
+            Err(refused) => return *refused,
+        };
     }
     req.extensions_mut().insert(caller);
     next.run(req).await

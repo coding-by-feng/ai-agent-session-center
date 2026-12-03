@@ -141,10 +141,15 @@ pub async fn restore_release(State(node): State<Original>, req: Request) -> Resp
 
 /// `GET /api/presence`.
 pub async fn devices(State(node): State<Original>, req: Request) -> Response {
-    if !mine(&req) {
+    if !(*crate::terminals::SWITCHED && crate::local::is_served(&req)) {
         return original::proxy(State(node), req).await;
     }
-    let now = hub::presence(|p| p.snapshot(|_| true)).unwrap_or_default();
+    // Remote clients don't learn hidden sessions' ids from the baton list (AASC-27).
+    let remote = crate::local::is_gated_remote(&req);
+    let now = hub::presence(|p| {
+        p.snapshot(|id| !remote || crate::visibility::can_see(&String::from_utf16_lossy(id)))
+    })
+    .unwrap_or_default();
     answer(ok([("data", Json::Obj(now))]))
 }
 

@@ -26,7 +26,7 @@ for i in $(seq 1 60); do grep -q "server on" $SP/node.log && curl -s -m 2 127.0.
   HOME=$SP/home LITEPLUS_AUTH=1 LITEPLUS_SWITCHED=1 LITEPLUS_DB=$SP/rust.db LITEPLUS_TMP=$SP/tmp LITEPLUS_DATA_DIR=$SP/data PARITY_HOOK_URL=http://127.0.0.1:$RP/api/hooks TZ=UTC PORT=$RP RUST_ANYTHING_FALLBACK_LOG=$SP/fallback.log $DOOR > $SP/door.log 2>&1 &)
 for i in $(seq 1 60); do curl -s -m 2 127.0.0.1:$RP/api/health-check >/dev/null && break; sleep 1; done
 code=0
-NODE=$NP RUST=$RP LAN=$LAN ROOT=$root $root/node_modules/.bin/tsx $here/mobile-live.mts || code=1
+NODE=$NP RUST=$RP LAN=$LAN ROOT=$root $root/node_modules/.bin/tsx $here/${SCRIPT:-mobile-live.mts} || code=1
 echo "listening: node $(lsof -nP -iTCP:$NP -sTCP:LISTEN | awk 'NR>1{print $9}' | sort -u | tr '\n' ' ')| door $(lsof -nP -iTCP:$RP -sTCP:LISTEN | awk 'NR>1{print $9}' | sort -u | tr '\n' ' ')"
 echo "door's original on: $(lsof -nP -a -p $(pgrep -P $(lsof -ti tcp:$RP -sTCP:LISTEN | head -1) | head -1) -iTCP -sTCP:LISTEN 2>/dev/null | awk 'NR>1{print $9}' | sort -u | tr '\n' ' ')"
 echo "door rows: $(sqlite3 $SP/rust.db 'select status, count(*) from mobile_devices group by status' 2>&1 | tr '\n' ' ')"

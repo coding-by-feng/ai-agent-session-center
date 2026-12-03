@@ -4,81 +4,10 @@
 // waits for Allow, signs in, proves the Mac, asks for its paths, is renamed, signed out, unpaired and revoked; a
 // password change unpairs the rest; then the limiter. Random values (codes, ids, tokens, times, the TLS pin, the
 // port) are masked; each proof is checked against what Node's own deviceProofs.ts computes from that side's values.
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, symlinkSync } from 'node:fs';
 
-const { NODE, RUST, LAN, ROOT } = process.env as Record<string, string>;
-const P = await import(`${ROOT}/server/mobile/deviceProofs.ts`);
-const STRONG = 'Correct-horse-9!battery';
-const NEWER = 'Another-horse-7!staple';
-
-type Side = { port: string; cookie: string; vars: Record<string, string>; pin: string | null; link: string };
-const sides: Side[] = [NODE, RUST].map((port) => ({ port, cookie: '', vars: {}, pin: null, link: '' }));
-let bad = 0, checks = 0, known = 0;
-
-/** One request: to 127.0.0.1 (`local`) or the home-network address; JSON in, status/body/cookie out. */
-async function ask(side: Side, path: string, o: { method?: string; body?: unknown; raw?: string; type?: string; local?: boolean; headers?: Record<string, string>; cookie?: boolean; bearer?: string } = {}) {
-  const host = o.local ? '127.0.0.1' : LAN;
-  const headers: Record<string, string> = { ...(o.headers ?? {}) };
-  if (o.body !== undefined || o.raw !== undefined) headers['content-type'] = o.type ?? 'application/json';
-  if (o.cookie && side.cookie) headers.cookie = `auth_token=${side.cookie}`;
-  if (o.bearer) headers.authorization = `Bearer ${o.bearer}`;
-  const res = await fetch(`http://${host}:${side.port}${path}`, {
-    method: o.method ?? 'GET',
-    headers,
-    body: o.raw ?? (o.body === undefined ? undefined : JSON.stringify(o.body)),
-  });
-  const text = await res.text();
-  let body: any = text;
-  try { body = JSON.parse(text); } catch { /* a page */ }
-  return { status: res.status, body, setCookie: res.headers.get('set-cookie') };
-}
-
-/** Random values out, by the name each first appeared under on that side. */
-function mask(side: Side, v: unknown): unknown {
-  let text = JSON.stringify(v);
-  for (const [name, value] of Object.entries(side.vars)) if (value) text = text.split(value).join(`<${name}>`);
-  text = text
-    .replace(/"port":\d+/g, '"port":0')
-    .replace(/"codeRef":"[0-9a-f]{32}"/g, '"codeRef":"<a ref>"')
-    .replace(/"confirmCode":"\d{6}"/g, '"confirmCode":"<a confirm code>"')
-    .replace(/\b[A-HJ-NP-Z2-9]{10}\b/g, '<a code>')
-    .replace(new RegExp(`\\b${side.port}\\b`, 'g'), '<port>')
-    .replace(/"(expiresAt|createdAt|approvedAt|lastSeenAt|retryAfter)":\d+(\.\d+)?/g, '"$1":0')
-    .replace(/\b[0-9a-f]{64}\b/g, '<hex64>');
-  if (side.pin) text = text.split(side.pin).join('<pin>');
-  return JSON.parse(text);
-}
-
-function same(what: string, v: unknown[]) {
-  checks++;
-  const [a, b] = v.map((x, i) => JSON.stringify(mask(sides[i], x)));
-  if (process.env.SHOW) console.log(`${what}: ${a.slice(0, 300)}`);
-  if (a !== b) { bad++; console.log(`DIFFER ${what}\n node ${a.slice(0, 600)}\n rust ${b.slice(0, 600)}`); }
-}
-
-/** The same step on both sides; `keep` names the values to remember from each side's answer. */
-async function step(what: string, f: (s: Side) => Promise<any>, keep?: (s: Side, r: any) => void) {
-  const got = await Promise.all(sides.map(async (s) => { const r = await f(s); keep?.(s, r); return r; }));
-  // Express's error page: the stack in development, "Bad Request" packaged; the front door sends the packaged one.
-  const page = (b: unknown) => (typeof b === 'string' && b.startsWith('<!DOCTYPE html>') ? '<an error page>' : b);
-  same(what, got.map((r) => ({ status: r.status, body: page(r.body), cookie: r.setCookie?.replace(/auth_token=[0-9a-f]+/, 'auth_token=<t>') ?? null })));
-  return got;
-}
-
-/** A difference the plan chose (left-out features): shown, not counted. */
-async function knownDiff(what: string, f: (s: Side) => Promise<any>) {
-  const got = await Promise.all(sides.map(f));
-  known++;
-  console.log(`KNOWN ${what}\n node ${JSON.stringify(mask(sides[0], { status: got[0].status, body: got[0].body })).slice(0, 300)}\n rust ${JSON.stringify(mask(sides[1], { status: got[1].status, body: got[1].body })).slice(0, 300)}`);
-}
-
-function truth(what: string, f: (s: Side) => boolean) {
-  same(what, sides.map(f));
-  if (!f(sides[0])) { bad++; console.log(`FALSE on both? ${what}`); }
-}
-
-const hex = () => randomBytes(32).toString('hex');
+import { LAN, NEWER, P, STRONG, type Side, ask, finish, hex, knownDiff, sides, step, truth } from './phone-harness.mts';
 let password = STRONG;
 /** A right password from the phone's address: its limiter bucket starts over (Node's login clears it). */
 const relieve = (why: string) => step(`login from the phone (${why})`, (s) => ask(s, '/api/auth/login', { method: 'POST', body: { password } }));
@@ -288,5 +217,4 @@ for (let i = 1; i <= 6; i++) await step(`wrong code ${i}`, (s) => ask(s, '/api/m
 await step('blocked: unpair', (s) => ask(s, '/api/mobile/unpair', { method: 'POST', body: {} }));
 await step('blocked: the desktop still pairs', (s) => ask(s, '/api/mobile/pairing', { method: 'POST', local: true, cookie: true }));
 
-console.log(bad ? `${bad} of ${checks} DIFFER` : `${checks} match (${known} known differences shown)`);
-process.exit(bad ? 1 : 0);
+finish();

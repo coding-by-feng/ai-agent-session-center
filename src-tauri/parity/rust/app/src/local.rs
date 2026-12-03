@@ -131,6 +131,30 @@ pub fn is_plain_local(req: &Request) -> bool {
     is_open() && is_from_here(req)
 }
 
+/// With `LITEPLUS_AUTH=1`: a remote client the gate let through (signed in, past the phone table and the
+/// visibility gates), with a body Rust can read.
+pub fn is_gated_remote(req: &Request) -> bool {
+    crate::signin::on()
+        && is_plain_text(req.headers())
+        && req
+            .extensions()
+            .get::<crate::remote_gate::Caller>()
+            .is_some_and(|c| !c.local)
+}
+
+/// A route ported for remote clients answers this request: plainly local, or a gated remote client.
+pub fn is_served(req: &Request) -> bool {
+    is_plain_local(req) || is_gated_remote(req)
+}
+
+/// The paired phone a gated remote request came from (the phone table and its filters apply), if any.
+pub fn phone_of(req: &Request) -> Option<String> {
+    req.extensions()
+        .get::<crate::remote_gate::Caller>()
+        .filter(|c| !c.local)
+        .and_then(|c| c.device.clone())
+}
+
 /// Its body is as it was sent, in UTF-8: one that is packed or in another charset is Node's to read.
 fn is_plain_text(h: &HeaderMap) -> bool {
     let plain = |v: &str| v.trim().eq_ignore_ascii_case("identity");
