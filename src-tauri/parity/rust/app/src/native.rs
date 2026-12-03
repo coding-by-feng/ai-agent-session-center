@@ -710,6 +710,10 @@ pub fn router() -> Router<Original> {
             axum::routing::post(crate::recaps::summarize).fallback(original::proxy),
         )
         .route(
+            "/api/sessions/{id}/requests/{request}/answer",
+            axum::routing::post(crate::answers::answer).fallback(original::proxy),
+        )
+        .route(
             "/api/sessions/{id}/prompt",
             axum::routing::post(crate::prompts::prompt).fallback(original::proxy),
         )

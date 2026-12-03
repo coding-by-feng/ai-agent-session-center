@@ -391,6 +391,23 @@ const COMPACTION_ENDS: [&str; 7] = [
 ];
 
 impl Store {
+    /// `clearPendingRequest`: the card no longer waits on this request; false when it waits on another or none.
+    pub fn clear_pending_request(&mut self, id: &[u16], request: &[u16]) -> bool {
+        let Some(o) = self.sessions.get_mut(id) else {
+            return false;
+        };
+        let waits = match o.get(&units("pendingRequest")) {
+            Some(Json::Obj(p)) => matches!(p.get(&units("id")), Some(Json::Str(r)) if r == request),
+            _ => false,
+        };
+        if waits {
+            put(o, "pendingRequest", Json::Null);
+            // Node's WeakMap entry goes with the object it was keyed on.
+            self.requests.remove(id);
+        }
+        waits
+    }
+
     /// `terminalHeard`: a hook has come from this terminal.
     pub fn is_heard(&self, terminal: &[u16]) -> bool {
         self.heard.contains(terminal)

@@ -515,4 +515,20 @@ phone table's `prompt` rule counts 20 a minute per phone (429 `PHONE_PROMPT_LIMI
 so both servers see an agent in front) sends bad bodies, a picker, the hidden and an unknown session, a missing image,
 no device id, taken prompts from the phone, a browser and the Mac, a repeated and a reused key, a slash command, an
 answer-first refusal and an interrupt, reads each key's state, checks the terminals and runs out the phone's minute;
-47 checks match. Not yet: the request answer route, interrupt/keys, and the remote live socket.
+47 checks match.
+
+**Phone writes, part 2c: answers (plan S5b, `LITEPLUS_AUTH=1` only).** `POST /sessions/:id/requests/:requestId/answer`
+(`requestAnswer.ts`, `answerKeys/`) is now the front door's for this Mac and a remote client the gate let through. The
+pure rules (`server/src/answer_rules.rs`: the strict `AnswerSchema`, `cleanTypedAnswer`, and the Claude and Codex key
+maps for permissions, single, tabbed and multi-select questions and typed answers) pick the keys; the route answers in
+Node's order: 400 `Invalid answer`, 404, 429 `rate_limited` past thirty a minute per device (the phone, else the
+sign-in, else the address; this Mac is one), 409 `stale` for another request or a gone card, and for a spinner in the
+terminal's tail (the request is dropped for every device), 423 `control_held` for a remote device with no id, 422
+`unknown_prompt` / `input_truncated`, 409 `no_terminal`; then it types the keys a step at a time 400 ms apart, clears the
+request and announces the card. The phone table's `answer` rule refuses a hidden session (404) and a terminal whose
+foreground program is not an agent (409 `AGENT_NOT_RUNNING`). Checks: `offline-compare.sh answers` (Node's own
+`answerKeysFor` and `cleanTypedAnswer`, zod 4 with the schema text guarded) 6 seeds × 20,000 match; `AGENT_NAMED=1
+SCRIPT=phone-answer-live.mts mobile-live.sh` (the fake claude gained `/permalways` and `/question`) answers a
+permission, a question with a typed answer and an always-allowable permission from the phone, a browser and the Mac,
+with the refusals above, checks the keys that reached the agent and runs out the phone's minute; 47 checks match. Not
+yet: interrupt/keys and the remote live socket.

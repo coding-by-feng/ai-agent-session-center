@@ -87,7 +87,8 @@ fn js_space(c: char) -> bool {
     u16::try_from(u32::from(c)).is_ok_and(is_js_space)
 }
 
-fn trim(t: &[u16]) -> &[u16] {
+/// `String.prototype.trim`.
+pub fn trim(t: &[u16]) -> &[u16] {
     let start = t.iter().position(|c| !is_js_space(*c)).unwrap_or(t.len());
     let end = t
         .iter()

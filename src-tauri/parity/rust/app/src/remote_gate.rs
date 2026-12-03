@@ -126,6 +126,33 @@ async fn phone_refusal(method: &str, uri: &axum::http::Uri, phone: &str) -> Opti
                 ),
             )
         }),
+        // `answer`: only a shared session, whose own terminal runs an agent.
+        Some(PhoneRule::Answer) => {
+            let id = rest.split('/').nth(2).unwrap_or_default();
+            let id = liteplus_server::remote_guard::decode(id);
+            if !crate::visibility::can_see(&id) {
+                return Some(answer(
+                    StatusCode::NOT_FOUND,
+                    "{\"error\":\"Not found\",\"code\":\"PHONE_NOT_ALLOWED\"}",
+                ));
+            }
+            let terminal = crate::closing::resolve(&id)
+                .and_then(|id| crate::closing::card(&id))
+                .and_then(|c| match c.get(&liteplus_jsjson::units("terminalId")) {
+                    Some(liteplus_jsjson::Json::Str(t)) if !t.is_empty() => Some(String::from_utf16_lossy(t)),
+                    _ => None,
+                });
+            let running = match terminal {
+                Some(t) => agent_in_front(t).await,
+                None => false,
+            };
+            (!running).then(|| {
+                answer(
+                    StatusCode::CONFLICT,
+                    "{\"error\":\"A phone can answer only while the agent is running\",\"code\":\"AGENT_NOT_RUNNING\"}",
+                )
+            })
+        }
         // `terminal`: never an ops shell (`decodeURIComponent(req.path.split('/')[2])`); `type` also only while the
         // terminal's foreground program is an agent.
         Some(rule @ (PhoneRule::Terminal | PhoneRule::Type)) => {

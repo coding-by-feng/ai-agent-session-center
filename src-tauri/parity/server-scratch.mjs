@@ -97,6 +97,8 @@ while IFS= read -r line; do
     /die) exit 1;;
     /noop) continue;;
     /perm) hook PermissionRequest ',"tool_name":"Read","tool_input":{"file_path":"/f"}'; continue;;
+    /permalways) hook PermissionRequest ',"tool_name":"Bash","tool_input":{"command":"ls"},"permission_suggestions":[{"type":"addRules"}]'; continue;;
+    /question) hook PermissionRequest ',"tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Pick","options":[{"label":"Red"},{"label":"Blue"}]}]}'; continue;;
     /permspin) hook PermissionRequest ',"tool_name":"Read","tool_input":{"file_path":"/f"}'; sleep 0.3; echo "* Working (5s - 12 tokens - esc to interrupt)"; continue;;
     /late) sleep 3; echo "* Working (5s - 12 tokens - esc to interrupt)"; continue;;
     /flash) while [ ! -e "$PWD/.flash1" ]; do sleep 0.02; done; echo "* Working (5s - 12 tokens - esc to interrupt)"; while [ ! -e "$PWD/.flash2" ]; do sleep 0.02; done; echo "Do you want to proceed?"; continue;;

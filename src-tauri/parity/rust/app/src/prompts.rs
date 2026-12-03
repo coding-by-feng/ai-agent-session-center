@@ -117,7 +117,7 @@ fn reachable(token: Option<String>) -> MayDrive {
 }
 
 /// The 423 a remote device gets when it is not recognised.
-fn not_recognised(session: &str) -> Response {
+pub fn not_recognised(session: &str) -> Response {
     let holder = crate::hub::presence(|p| p.controller(&units(session))).flatten();
     let driver = match holder {
         Some(h) => {
