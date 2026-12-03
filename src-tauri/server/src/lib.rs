@@ -1,6 +1,7 @@
 //! The Lite Plus server's pure parts, ported from `server/*.ts`. No I/O here.
 #![forbid(unsafe_code)]
 
+pub mod access;
 pub mod agenda;
 pub mod auth;
 pub mod background_tasks;
@@ -9,6 +10,7 @@ pub mod changes;
 pub mod chat;
 pub mod chat_page;
 pub mod claude_print;
+pub mod cli_auth;
 pub mod codex_ready;
 pub mod command_index;
 pub mod command_usage;
@@ -36,7 +38,6 @@ pub mod launch_kinds;
 pub mod launch_line;
 pub mod launch_queue;
 pub mod memory;
-pub mod cli_auth;
 pub mod model_catalog;
 pub mod notes;
 pub mod pending_requests;
