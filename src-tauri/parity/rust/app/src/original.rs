@@ -68,15 +68,20 @@ impl Original {
             .map(|a| a.port())
             .expect("a free port");
         let (program, rest) = RUN.split_first().expect("the original's command");
-        let mut child = Command::new(resolve(program, port))
+        let mut command = Command::new(resolve(program, port));
+        command
             .args(rest.iter().map(|w| resolve(w, port)))
             .args(std::env::args_os().skip(1))
             .current_dir(ROOT)
             .env("PORT", port.to_string())
             .env_remove(FALLBACK_LOG)
-            .stdin(Stdio::null())
-            .spawn()
-            .expect("starting the original");
+            .stdin(Stdio::null());
+        if crate::signin::on() {
+            // The remote-only listener is the front door's (remote_gate.rs): "0" is a port Node refuses, and the
+            // variable wins over server-config.json's remoteListenerPort.
+            command.env("AASC_REMOTE_LISTENER_PORT", "0");
+        }
+        let mut child = command.spawn().expect("starting the original");
         let pid = child.id();
         crate::discovery::NODE_PID.store(pid, std::sync::atomic::Ordering::Relaxed);
         let deadline = Instant::now().checked_add(Duration::from_secs(90));

@@ -2,10 +2,26 @@
 // each, from no password through set, wrong passwords and the block, refresh, change and logout, with the clock
 // moved on by $SKEW. Compared: status, body, Retry-After, Cache-Control and the cookie's attributes (tokens masked).
 import { writeFileSync } from 'node:fs';
+import http from 'node:http';
 const { NODE, RUST, SKEW } = process.env;
 const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 let skew = 0, bad = 0, checks = 0;
 const later = async (ms) => { skew += ms; writeFileSync(SKEW, String(skew)); await tick(200); };
+// node:http, not fetch: fetch drops a Host header it is given.
+const request = (url, { method, headers, body }) => new Promise((resolve, reject) => {
+  const req = http.request(url, { method, headers }, (res) => {
+    const chunks = [];
+    res.on('data', (c) => chunks.push(c));
+    res.on('end', () => {
+      const text = Buffer.concat(chunks).toString('utf8');
+      const cookie = [res.headers['set-cookie'] ?? []].flat().join(', ');
+      const get = (n) => (n === 'set-cookie' ? (cookie || null) : (res.headers[n] ?? null));
+      resolve({ status: res.statusCode, text: async () => text, headers: { get } });
+    });
+  });
+  req.on('error', reject);
+  req.end(body);
+});
 const cookieOf = (r) => (r.headers.get('set-cookie') ?? '').match(/auth_token=([^;]*)/)?.[1] ?? null;
 const shape = async (r) => {
   const text = await r.text();
@@ -19,7 +35,7 @@ const side = (base) => {
     if (body !== undefined) h['content-type'] = type;
     if (as && jar[as]) h.cookie = `auth_token=${jar[as]}`;
     if (as && jar[as] === '') h.cookie = 'auth_token=gone';
-    const r = await fetch(`${base}${path}`, { method, headers: h, body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body) });
+    const r = await request(`${base}${path}`, { method, headers: h, body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body) });
     const c = cookieOf(r);
     return { r, c };
   };

@@ -32,6 +32,7 @@ mod queue_routes;
 mod queues;
 mod readers;
 mod recaps;
+mod remote_gate;
 mod reopen;
 mod restart;
 mod rooms;
@@ -84,6 +85,7 @@ async fn main() {
     let app = axum::Router::new()
         .fallback_service(app)
         .layer(axum::middleware::from_fn(gate::kept))
+        .layer(axum::middleware::from_fn(remote_gate::gate))
         .layer(axum::middleware::from_fn(gate::gate))
         .layer(axum::middleware::from_fn(native::finish));
     let port = std::env::var("PORT")
@@ -96,6 +98,33 @@ async fn main() {
     let listener = listener.tap_io(|tcp| {
         let _ = tcp.set_nodelay(true);
     });
+    // With LITEPLUS_AUTH=1, the remote-only listener (remoteListener.ts): 127.0.0.1 only, the same app, every
+    // request marked remote. Tunnels point here.
+    let remote_port = signin::on()
+        .then(|| {
+            remote_gate::remote_listener_port(
+                std::env::var("AASC_REMOTE_LISTENER_PORT").ok().as_deref(),
+                signin::config_remote_port(),
+                port,
+            )
+        })
+        .flatten();
+    if let Some(remote_port) = remote_port {
+        let remote_app = app
+            .clone()
+            .layer(axum::middleware::from_fn(remote_gate::mark_remote));
+        match tokio::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], remote_port))).await {
+            Ok(remote) => {
+                eprintln!(
+                    "[remote-listener] Remote-only listener on 127.0.0.1:{remote_port} (every request is treated as remote)"
+                );
+                tokio::spawn(async move {
+                    let _ = axum::serve(remote, remote_app).await;
+                });
+            }
+            Err(e) => eprintln!("[remote-listener] Remote-only listener failed to start: {e}"),
+        }
+    }
     // At the signal, first what the next start shows: the cards, then each one's screen (only a clean quit saves
     // them). Then open connections get 2 s to finish, as Node gives them, so a stream from the original cannot hold
     // the quit until the launcher kills it.

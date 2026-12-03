@@ -78,6 +78,20 @@ fn read_hash() -> Hash {
     }
 }
 
+/// `config.remoteListenerPort` from server-config.json: its number, NaN for a value of another type (Node then
+/// refuses it as invalid), none when absent or null.
+pub fn config_remote_port() -> Option<f64> {
+    let text = config_path().and_then(|p| std::fs::read_to_string(p).ok())?;
+    let Some(Json::Obj(o)) = parse(&units(&text)) else {
+        return None;
+    };
+    match o.get(&units("remoteListenerPort")) {
+        None | Some(Json::Null) => None,
+        Some(Json::Num(n)) => Some(*n),
+        Some(_) => Some(f64::NAN),
+    }
+}
+
 /// Starts the quarter-hourly cleanup of expired tokens and login buckets.
 pub fn start() {
     if !on() {
@@ -96,6 +110,14 @@ pub fn start() {
             }
         }
     });
+}
+
+/// `getTokenDeviceId(token)`: the paired phone a valid token belongs to, if any.
+pub fn device_of(token: Option<&str>) -> Option<String> {
+    STATE
+        .lock()
+        .ok()
+        .and_then(|mut s| s.tokens.device_id(token, now_ms()))
 }
 
 /// `isPasswordEnabled()`.

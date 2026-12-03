@@ -127,7 +127,8 @@ fn base64(bytes: &[u8]) -> String {
 
 /// `GET /api/health-check` (`server/apiRouter.ts`): `{ status: 'ok', uptime: process.uptime() }`.
 async fn health_check(State(node): State<Original>, req: Request) -> Response {
-    if !crate::local::is_plain_local(&req) {
+    // Nothing here is a session's: a remote client the gate let through gets the same answer.
+    if !crate::local::is_plain_local(&req) && !crate::remote_gate::is_remote_caller(&req) {
         return original::proxy(State(node), req).await;
     }
     let uptime = STARTED.elapsed().as_secs_f64();
@@ -467,17 +468,21 @@ async fn hooks(State(node): State<Original>, req: Request) -> Response {
     res
 }
 
-/// `GET /api/sessions`: `getAllSessions()` for a plainly local request. A remote client gets only
-/// shared sessions (`filterVisibleSessions`), which needs session visibility: not ported, so the
-/// original answers those (from its own store, fed the same hooks).
+/// `GET /api/sessions`: `getAllSessions()` for a plainly local request, and with `LITEPLUS_AUTH=1` only the shared
+/// ones (`filterVisibleSessions`) for a remote client the gate let through. Otherwise the original answers.
 async fn sessions(State(node): State<Original>, req: Request) -> Response {
-    if !crate::local::is_plain_local(&req) {
+    let remote = crate::remote_gate::is_remote_caller(&req);
+    if !remote && !crate::local::is_plain_local(&req) {
         return original::proxy(State(node), req).await;
     }
     let all = STORE
         .lock()
         .map(|s| s.all())
         .unwrap_or(Json::Obj(Default::default()));
+    let all = match all {
+        Json::Obj(o) if remote => Json::Obj(liteplus_server::access::filter_visible(false, &o)),
+        other => other,
+    };
     json(String::from_utf16_lossy(&stringify(&all)))
 }
 

@@ -117,7 +117,17 @@ pub fn is_own_origin(h: &HeaderMap) -> bool {
     host.is_some() && host.as_deref() == header(h, "host")
 }
 
+/// Rust may answer it as this machine's own request. With `LITEPLUS_AUTH=1` that is the gate's verdict
+/// (`remote_gate.rs`: signed in or no password needed, and local); off, only an open original and a request with
+/// no credentials. Either way its body must be plain UTF-8 for Rust's readers.
 pub fn is_plain_local(req: &Request) -> bool {
+    if crate::signin::on() {
+        return is_plain_text(req.headers())
+            && req
+                .extensions()
+                .get::<crate::remote_gate::Caller>()
+                .is_some_and(|c| c.local);
+    }
     is_open() && is_from_here(req)
 }
 
