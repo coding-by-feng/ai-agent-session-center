@@ -413,3 +413,14 @@ cliauth` (both parsers and the settings reading) 5 seeds × 20,000 match; `cliau
 `codex login`: signed in, out, API key, unknown, missing, a run that never ends; three settings files) 15 checks match.
 Also left out, no Lite caller: `POST /api/tmux-sessions` and `POST /api/terminals/register` (its only caller, the
 Electron PTY host, is gone).
+
+**Home-network HTTPS (plan S3, `LITEPLUS_AUTH=1` only).** With sign-in on, the front door serves TLS on its own port
+as Node does (`lanTls.ts`): the first byte of each connection decides (0x16 is a handshake), 30 s for that byte, ALPN
+`http/1.1`, TLS 1.2 and 1.3. It uses `lan-tls-{key,cert}.pem` in `$LITEPLUS_DATA_DIR` as they are (Node's files, so the
+phone's pin stays), and makes a new P-256 pair there (key 0600, cert 0644) when they are missing, damaged or within 30
+days of their end; `AASC_LAN_TLS=0` turns it off. Each request also knows its peer address: a peer that isn't
+127.0.0.1 or ::1 is remote. With sign-in off the listener is the old one. Not matched: a record of no known type ends
+the connection on both, OpenSSL with an alert, rustls without; a byte flipped inside a certificate's DER (OpenSSL and
+x509-parser reject different things). Checks: `offline-compare.sh lan` (pins, keep-or-replace on real files, the shape
+of a new certificate) seeds 1–3 × 300 pairs + 600 trials match; `lan-live.sh` (handshakes, ALPN, old TLS, the same
+answers and gates over http and https, sockets, junk, silence) 23 checks match.

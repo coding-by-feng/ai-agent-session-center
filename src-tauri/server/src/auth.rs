@@ -68,8 +68,10 @@ pub struct Throws;
 fn node_hex(text: &str) -> Vec<u8> {
     let digit = |c: u8| (c as char).to_digit(16);
     text.as_bytes()
-        .chunks_exact(2)
-        .map_while(|p| Some((digit(p[0])? * 16 + digit(p[1])?) as u8))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map_while(|[hi, lo]| Some((digit(*hi)? * 16 + digit(*lo)?) as u8))
         .collect()
 }
 

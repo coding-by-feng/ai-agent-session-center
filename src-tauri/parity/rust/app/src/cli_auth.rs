@@ -48,7 +48,7 @@ fn enabled() -> Result<Vec<&'static str>, rules::Throws> {
     rules::enabled_clis(text.as_deref())
 }
 
-fn host() -> String {
+pub(crate) fn host() -> String {
     let name = libc_hostname();
     name.unwrap_or_default()
 }

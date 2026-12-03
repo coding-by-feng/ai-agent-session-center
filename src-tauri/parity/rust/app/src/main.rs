@@ -18,6 +18,7 @@ mod hook_counts;
 mod hub;
 mod idle;
 mod keep_awake;
+mod lan_tls;
 mod launch;
 mod lists;
 mod local;
@@ -47,6 +48,7 @@ mod units;
 mod uploads;
 mod ws;
 
+use std::future::IntoFuture as _;
 use std::net::SocketAddr;
 
 use axum::serve::ListenerExt;
@@ -95,9 +97,6 @@ async fn main() {
     let listener = tokio::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], port)))
         .await
         .expect("binding the port");
-    let listener = listener.tap_io(|tcp| {
-        let _ = tcp.set_nodelay(true);
-    });
     // With LITEPLUS_AUTH=1, the remote-only listener (remoteListener.ts): 127.0.0.1 only, the same app, every
     // request marked remote. Tunnels point here.
     let remote_port = signin::on()
@@ -119,7 +118,8 @@ async fn main() {
                     "[remote-listener] Remote-only listener on 127.0.0.1:{remote_port} (every request is treated as remote)"
                 );
                 tokio::spawn(async move {
-                    let _ = axum::serve(remote, remote_app).await;
+                    let served = remote_app.into_make_service_with_connect_info::<SocketAddr>();
+                    let _ = axum::serve(remote, served).await;
                 });
             }
             Err(e) => eprintln!("[remote-listener] Remote-only listener failed to start: {e}"),
@@ -130,11 +130,37 @@ async fn main() {
     // the quit until the launcher kills it.
     let quitting = std::sync::Arc::new(tokio::sync::Notify::new());
     let told = quitting.clone();
-    let serving = axum::serve(listener, app).with_graceful_shutdown(async move {
+    let shutdown = async move {
         shutdown_signal().await;
         let _ = tokio::task::spawn_blocking(snapshot::save_for_quit).await;
         told.notify_one();
-    });
+    };
+    type Serving = std::pin::Pin<Box<dyn std::future::Future<Output = std::io::Result<()>> + Send>>;
+    let serving: Serving = if signin::on() {
+        // With LITEPLUS_AUTH=1: home-network HTTPS on the same port (lan_tls.rs), and each request knows its peer.
+        let data = std::env::var_os("LITEPLUS_DATA_DIR").map(std::path::PathBuf::from);
+        let tls = lan_tls::set_up(data.as_deref());
+        if let Some((_, pin)) = &tls {
+            eprintln!("[lan-tls] Home-network HTTPS on port {port}, pin {pin}");
+        }
+        let sniffing = lan_tls::Sniffing::new(listener, tls.map(|(acceptor, _)| acceptor))
+            .expect("the listener's address");
+        let served = app.into_make_service_with_connect_info::<lan_tls::Peer>();
+        Box::pin(
+            axum::serve(sniffing, served)
+                .with_graceful_shutdown(shutdown)
+                .into_future(),
+        )
+    } else {
+        let listener = listener.tap_io(|tcp| {
+            let _ = tcp.set_nodelay(true);
+        });
+        Box::pin(
+            axum::serve(listener, app)
+                .with_graceful_shutdown(shutdown)
+                .into_future(),
+        )
+    };
     tokio::select! {
         served = serving => served.expect("serving"),
         _ = async {

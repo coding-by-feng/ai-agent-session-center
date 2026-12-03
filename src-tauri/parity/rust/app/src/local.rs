@@ -184,6 +184,18 @@ pub fn is_local(req: &Request) -> bool {
     if req.extensions().get::<RemoteOnly>().is_some() {
         return false;
     }
+    // `isLoopbackAddress(peer)`: known once the listener records it (LITEPLUS_AUTH=1); else the loopback listener's.
+    let ext = req.extensions();
+    let peer = ext
+        .get::<axum::extract::ConnectInfo<crate::lan_tls::Peer>>()
+        .map(|c| c.0.0.ip())
+        .or_else(|| {
+            ext.get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+                .map(|c| c.0.ip())
+        });
+    if peer.is_some_and(|ip| !is_loopback(ip)) {
+        return false;
+    }
     if FORWARDING_HEADERS.iter().any(|n| h.contains_key(*n)) {
         return false;
     }
@@ -200,6 +212,15 @@ pub fn is_local(req: &Request) -> bool {
         }
     }
     node_header(h, "sec-fetch-site").is_none_or(|s| s.to_lowercase() != "cross-site")
+}
+
+/// `isLoopbackAddress`: exactly 127.0.0.1 or ::1 (also as ::ffff:127.0.0.1), as Node compares the text.
+fn is_loopback(ip: std::net::IpAddr) -> bool {
+    let home = std::net::Ipv4Addr::LOCALHOST;
+    match ip {
+        std::net::IpAddr::V4(v4) => v4 == home,
+        std::net::IpAddr::V6(v6) => v6.is_loopback() || v6.to_ipv4_mapped() == Some(home),
+    }
 }
 
 /// Express's `req.is('application/json')`: a body is there and its type is exactly that.

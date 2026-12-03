@@ -34,6 +34,7 @@ pub mod iso_date;
 pub mod jsonl;
 pub mod keep_awake;
 pub mod known_projects;
+pub mod lan_tls;
 pub mod launch_kinds;
 pub mod launch_line;
 pub mod launch_queue;
