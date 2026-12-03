@@ -38,6 +38,7 @@ mod rooms;
 mod runtime_watch;
 mod setters;
 mod settings;
+mod signin;
 mod snapshot;
 mod snippets;
 mod terminals;
@@ -71,6 +72,7 @@ async fn main() {
     conversation::start();
     idle::start();
     keep_awake::start();
+    signin::start();
     let app = native::router()
         .merge(units::router())
         .layer(axum::middleware::from_fn_with_state(

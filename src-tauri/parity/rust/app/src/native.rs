@@ -595,6 +595,26 @@ pub fn router() -> Router<Original> {
         )
         .route("/api/commands", get(crate::lists::command_list))
         .route(
+            "/api/auth/status",
+            get(crate::signin::status).fallback(original::proxy),
+        )
+        .route(
+            "/api/auth/login",
+            axum::routing::post(crate::signin::login).fallback(original::proxy),
+        )
+        .route(
+            "/api/auth/refresh",
+            axum::routing::post(crate::signin::refresh).fallback(original::proxy),
+        )
+        .route(
+            "/api/auth/logout",
+            axum::routing::post(crate::signin::logout).fallback(original::proxy),
+        )
+        .route(
+            "/api/auth/password",
+            axum::routing::post(crate::signin::set_password).fallback(original::proxy),
+        )
+        .route(
             "/api/cli-auth",
             get(crate::cli_auth::check).fallback(original::proxy),
         )

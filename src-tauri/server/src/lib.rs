@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub mod agenda;
+pub mod auth;
 pub mod background_tasks;
 pub mod btw;
 pub mod changes;

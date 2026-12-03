@@ -140,6 +140,65 @@ fn is_plain_text(h: &HeaderMap) -> bool {
     })
 }
 
+/// Marks a request the remote-only listener accepted (S2): never this machine, whatever it says.
+#[derive(Clone, Copy)]
+pub struct RemoteOnly;
+
+/// `hostHeaderName`: `name`, `name:port` or `[v6]:port`, lowercased; none when malformed.
+fn host_name(host: &str) -> Option<String> {
+    static HOST: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"(?i)^(\[[0-9a-f:.]+\]|[^:\[\]\s]+)(?::[0-9]{1,5})?$").expect("fixed pattern")
+    });
+    HOST.captures(host).map(|c| c[1].to_lowercase())
+}
+
+/// Node's header as Express sees it: Host keeps the first value, Origin and Sec-Fetch-Site join theirs with ", ".
+fn node_header(h: &HeaderMap, name: &str) -> Option<String> {
+    let all: Vec<String> = h
+        .get_all(name)
+        .iter()
+        .map(|v| String::from_utf8_lossy(v.as_bytes()).into_owned())
+        .collect();
+    match (name, all.is_empty()) {
+        (_, true) => None,
+        ("host", false) => all.into_iter().next(),
+        _ => Some(all.join(", ")),
+    }
+}
+
+/// `isLocalRequest(req)`: the remote-only listener, a forwarding header, a peer off loopback (the front door
+/// listens on loopback), a Host, Origin or Sec-Fetch-Site naming anything but this machine: all remote.
+pub fn is_local(req: &Request) -> bool {
+    let h = req.headers();
+    if req.extensions().get::<RemoteOnly>().is_some() {
+        return false;
+    }
+    if FORWARDING_HEADERS.iter().any(|n| h.contains_key(*n)) {
+        return false;
+    }
+    let host = node_header(h, "host").and_then(|v| host_name(&v));
+    if !host.is_some_and(|n| LOOPBACK.contains(&n.as_str())) {
+        return false;
+    }
+    if let Some(origin) = node_header(h, "origin") {
+        let named = reqwest::Url::parse(&origin)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_lowercase));
+        if !named.is_some_and(|n| LOOPBACK.contains(&n.as_str())) {
+            return false;
+        }
+    }
+    node_header(h, "sec-fetch-site").is_none_or(|s| s.to_lowercase() != "cross-site")
+}
+
+/// Express's `req.is('application/json')`: a body is there and its type is exactly that.
+pub fn is_json_kind(h: &HeaderMap) -> bool {
+    let has_body = h.contains_key("transfer-encoding")
+        || header(h, "content-length").is_some_and(|n| n.trim() != "0");
+    let kind = header(h, "content-type").unwrap_or("");
+    has_body && kind.split(';').next().is_some_and(|k| k.trim().eq_ignore_ascii_case("application/json"))
+}
+
 /// The same for a route that never asks for a sign-in (the hooks').
 pub fn is_from_here(req: &Request) -> bool {
     let h = req.headers();
@@ -183,6 +242,18 @@ mod tests {
             b = b.header(*k, *v);
         }
         b.body(axum::body::Body::empty()).unwrap_or_default()
+    }
+
+    #[test]
+    fn is_local_reads_host_like_node() {
+        assert_eq!(host_name("LocalHost:3333").as_deref(), Some("localhost"));
+        assert_eq!(host_name("[::1]:80").as_deref(), Some("[::1]"));
+        assert_eq!(host_name("a b"), None);
+        assert_eq!(host_name("x:123456"), None);
+        assert!(is_local(&req(&[("host", "127.0.0.1:3333")])));
+        assert!(!is_local(&req(&[("host", "evil.test")])));
+        assert!(!is_local(&req(&[("host", "localhost"), ("sec-fetch-site", "cross-site")])));
+        assert!(!is_local(&req(&[("host", "localhost"), ("origin", "http://evil.test")])));
     }
 
     #[test]

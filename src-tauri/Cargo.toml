@@ -14,3 +14,13 @@ lto = true
 opt-level = "s"
 panic = "abort"
 strip = true
+
+# scrypt runs once per sign-in: unoptimized it takes about a second, so the compares and tests build it optimized.
+[profile.dev.package.scrypt]
+opt-level = 3
+[profile.dev.package.salsa20]
+opt-level = 3
+[profile.dev.package.pbkdf2]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3

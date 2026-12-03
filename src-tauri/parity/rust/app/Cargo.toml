@@ -26,5 +26,16 @@ notify = "8"
 reqwest = { version = "0.12", default-features = false, features = ["stream"] }
 tokio = { version = "1", features = ["fs", "io-util", "process", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 percent-encoding = "2.3.2"
+regex = "1"
 
 [workspace]
+
+# The password hash (scrypt) is far too slow unoptimized: the sign-in compares time out and the lock clock drifts.
+[profile.dev.package.scrypt]
+opt-level = 3
+[profile.dev.package.salsa20]
+opt-level = 3
+[profile.dev.package.pbkdf2]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3

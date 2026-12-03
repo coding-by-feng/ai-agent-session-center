@@ -1,9 +1,9 @@
 #!/bin/zsh
-# offline-compare.sh files|commands|uploads|conversation|sleep|presence|launch|ready|queue|readers|vt|hookstats|snapshot|models|cliauth [cases] [seed]: builds that replay and runs its compare
+# offline-compare.sh files|commands|uploads|conversation|sleep|presence|launch|ready|queue|readers|vt|hookstats|snapshot|models|cliauth|auth [cases] [seed]: builds that replay and runs its compare
 # on a scratch HOME and data folder.
 set -eu
 here=${0:A:h}; root=${REPO:-${here:h:h}}; what=$1; shift
-case $what in files|commands|uploads|sleep|presence|launch|ready|queue|readers|hookstats) cases=20000 ;; conversation|vt) cases=1000 ;; snapshot) cases=5000 ;; models|cliauth) cases=20000 ;; *) echo "files, commands, uploads, conversation, sleep, presence, launch, ready, queue, readers, vt, hookstats, snapshot, models or cliauth"; exit 1 ;; esac
+case $what in files|commands|uploads|sleep|presence|launch|ready|queue|readers|hookstats) cases=20000 ;; conversation|vt) cases=1000 ;; snapshot) cases=5000 ;; models|cliauth|auth) cases=20000 ;; *) echo "files, commands, uploads, conversation, sleep, presence, launch, ready, queue, readers, vt, hookstats, snapshot, models, cliauth or auth"; exit 1 ;; esac
 (cd $here/../server && cargo build -q --example ${what}_replay)
 bin=$(cd $here/../server && cargo metadata --format-version 1 --no-deps | sed 's/.*"target_directory":"\([^"]*\)".*/\1/')/debug/examples/${what}_replay
 S=$(mktemp -d "${SCRATCH_DIR:-${TMPDIR:-/tmp}}/aasc-$what-XXXXXX"); K=
