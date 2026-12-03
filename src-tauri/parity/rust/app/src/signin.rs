@@ -57,7 +57,8 @@ pub fn on() -> bool {
 }
 
 fn config_path() -> Option<std::path::PathBuf> {
-    std::env::var_os("LITEPLUS_DATA_DIR").map(|d| std::path::PathBuf::from(d).join("server-config.json"))
+    std::env::var_os("LITEPLUS_DATA_DIR")
+        .map(|d| std::path::PathBuf::from(d).join("server-config.json"))
 }
 
 /// `config.passwordHash` as Node reads it at its start: `{ ...DEFAULTS, ...file }`, truthy or not.
@@ -104,17 +105,24 @@ pub fn password_enabled() -> bool {
 
 /// `validateToken(token)`.
 pub fn valid(token: Option<&str>) -> bool {
-    STATE.lock().is_ok_and(|mut s| s.tokens.validate(token, now_ms()))
+    STATE
+        .lock()
+        .is_ok_and(|mut s| s.tokens.validate(token, now_ms()))
 }
 
 /// `extractToken(req)`: the cookie (all cookie headers, joined as Node joins them), Bearer, then `?token=`.
 pub fn request_token(h: &HeaderMap, url: &str) -> Option<String> {
     let cookie = joined_cookie(h);
-    extract_token(cookie.as_deref(), header_text(h, "authorization").as_deref(), url)
+    extract_token(
+        cookie.as_deref(),
+        header_text(h, "authorization").as_deref(),
+        url,
+    )
 }
 
 fn header_text(h: &HeaderMap, name: &str) -> Option<String> {
-    h.get(name).map(|v| String::from_utf8_lossy(v.as_bytes()).into_owned())
+    h.get(name)
+        .map(|v| String::from_utf8_lossy(v.as_bytes()).into_owned())
 }
 
 fn joined_cookie(h: &HeaderMap) -> Option<String> {
@@ -190,11 +198,11 @@ fn with_cookie(mut res: Response, token: &str, h: &HeaderMap) -> Response {
 }
 
 /// `express.json()`: a JSON body (object or array) or none; `Err` where Express answers its 400 page.
-async fn body(req: Request) -> Result<Option<Object>, Response> {
+async fn body(req: Request) -> Result<Option<Object>, Box<Response>> {
     let (parts, body) = req.into_parts();
-    let bytes = to_bytes(body, BODY_LIMIT)
-        .await
-        .map_err(|_| (StatusCode::PAYLOAD_TOO_LARGE, "Payload Too Large").into_response())?;
+    let bytes = to_bytes(body, BODY_LIMIT).await.map_err(|_| {
+        Box::new((StatusCode::PAYLOAD_TOO_LARGE, "Payload Too Large").into_response())
+    })?;
     let is_json = parts
         .headers
         .get(header::CONTENT_TYPE)
@@ -217,11 +225,11 @@ async fn body(req: Request) -> Result<Option<Object>, Response> {
         )
             .into_response()
     };
-    let text = std::str::from_utf8(&bytes).map_err(|_| bad())?;
+    let text = std::str::from_utf8(&bytes).map_err(|_| Box::new(bad()))?;
     match parse(&units(text)) {
         Some(Json::Obj(o)) => Ok(Some(o)),
         Some(Json::Arr(_)) => Ok(None),
-        _ => Err(bad()),
+        _ => Err(Box::new(bad())),
     }
 }
 
@@ -262,17 +270,25 @@ pub async fn login(State(node): State<Original>, req: Request) -> Response {
     if !password_enabled() {
         return answer(StatusCode::OK, obj(vec![("success", Json::Bool(true))]));
     }
-    let wait = STATE.lock().map(|s| s.limiter.check(&ip, now_ms())).unwrap_or(0.0);
+    let wait = STATE
+        .lock()
+        .map(|s| s.limiter.check(&ip, now_ms()))
+        .unwrap_or(0.0);
     if wait > 0.0 {
         return locked(wait, vec![]);
     }
     let sent = match body(req).await {
         Ok(b) => b,
-        Err(res) => return res,
+        Err(res) => return *res,
     };
     let password = match sent.as_ref().and_then(|o| o.get(&units("password"))) {
         Some(Json::Str(p)) if !p.is_empty() => String::from_utf16_lossy(p),
-        _ => return answer(StatusCode::BAD_REQUEST, obj(vec![("error", text("Password is required"))])),
+        _ => {
+            return answer(
+                StatusCode::BAD_REQUEST,
+                obj(vec![("error", text("Password is required"))]),
+            );
+        }
     };
     let hash = STATE.lock().map(|s| s.hash.clone()).unwrap_or(Hash::Odd);
     let stored = match hash {
@@ -280,7 +296,8 @@ pub async fn login(State(node): State<Original>, req: Request) -> Response {
         _ => return thrown(),
     };
     // scrypt takes tens of milliseconds: not on the async workers.
-    let checked = tokio::task::spawn_blocking(move || rules::verify_password(&password, &stored)).await;
+    let checked =
+        tokio::task::spawn_blocking(move || rules::verify_password(&password, &stored)).await;
     let right = match checked {
         Ok(Ok(right)) => right,
         _ => return thrown(),
@@ -323,7 +340,10 @@ pub async fn refresh(State(node): State<Original>, req: Request) -> Response {
     let h = req.headers().clone();
     let url = req.uri().to_string();
     let old = cookie_token(joined_cookie(&h).as_deref()).or_else(|| request_token(&h, &url));
-    let fresh = STATE.lock().ok().and_then(|mut s| s.tokens.refresh(old.as_deref(), now_ms()));
+    let fresh = STATE
+        .lock()
+        .ok()
+        .and_then(|mut s| s.tokens.refresh(old.as_deref(), now_ms()));
     let Some(token) = fresh else {
         let why = "Token expired or invalid — please login again";
         return answer(StatusCode::UNAUTHORIZED, obj(vec![("error", text(why))]));
@@ -346,7 +366,8 @@ pub async fn logout(State(node): State<Original>, req: Request) -> Response {
     }
     let mut res = answer(StatusCode::OK, obj(vec![("success", Json::Bool(true))]));
     let clear = "auth_token=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0";
-    res.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_static(clear));
+    res.headers_mut()
+        .insert(header::SET_COOKIE, HeaderValue::from_static(clear));
     res
 }
 
@@ -380,7 +401,10 @@ fn save_hash(hash: &str) -> Result<(), String> {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     let tmp = path.with_file_name(format!("server-config.json.{}.tmp", std::process::id()));
-    let body = format!("{}\n", String::from_utf16_lossy(&stringify_pretty(&Json::Obj(next))));
+    let body = format!(
+        "{}\n",
+        String::from_utf16_lossy(&stringify_pretty(&Json::Obj(next)))
+    );
     let mut f = std::fs::OpenOptions::new()
         .write(true)
         .create(true)
@@ -402,18 +426,32 @@ pub async fn set_password(State(node): State<Original>, req: Request) -> Respons
     let ip = client_ip(&req);
     if !crate::local::is_local(&req) {
         let why = "The dashboard password can only be set on the computer itself.";
-        return fail(StatusCode::FORBIDDEN, why, vec![("code", text("LOCAL_ONLY"))]);
+        return fail(
+            StatusCode::FORBIDDEN,
+            why,
+            vec![("code", text("LOCAL_ONLY"))],
+        );
     }
-    let site = header_text(&h, "sec-fetch-site").unwrap_or_default().to_lowercase();
+    let site = header_text(&h, "sec-fetch-site")
+        .unwrap_or_default()
+        .to_lowercase();
     if !site.is_empty() && site != "same-origin" {
-        return fail(StatusCode::FORBIDDEN, "Same-origin request required", vec![]);
+        return fail(
+            StatusCode::FORBIDDEN,
+            "Same-origin request required",
+            vec![],
+        );
     }
     if !crate::local::is_json_kind(&h) {
-        return fail(StatusCode::UNSUPPORTED_MEDIA_TYPE, "Content-Type must be application/json", vec![]);
+        return fail(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "Content-Type must be application/json",
+            vec![],
+        );
     }
     let sent = match body(req).await {
         Ok(b) => b,
-        Err(res) => return res,
+        Err(res) => return *res,
     };
     let Some((current, password)) = sent.as_ref().and_then(password_body) else {
         let why = "Send the new password (and the current one to change it).";
@@ -426,14 +464,19 @@ pub async fn set_password(State(node): State<Original>, req: Request) -> Respons
         if !valid(caller.as_deref()) {
             return fail(StatusCode::UNAUTHORIZED, "Sign in first.", vec![]);
         }
-        let wait = STATE.lock().map(|s| s.limiter.check(&ip, now_ms())).unwrap_or(0.0);
+        let wait = STATE
+            .lock()
+            .map(|s| s.limiter.check(&ip, now_ms()))
+            .unwrap_or(0.0);
         if wait > 0.0 {
             return no_store(locked(wait, vec![("success", Json::Bool(false))]));
         }
         let right = match (&hash, current) {
             (Hash::Text(stored), Some(cur)) => {
                 let stored = stored.clone();
-                match tokio::task::spawn_blocking(move || rules::verify_password(&cur, &stored)).await {
+                match tokio::task::spawn_blocking(move || rules::verify_password(&cur, &stored))
+                    .await
+                {
                     Ok(Ok(r)) => r,
                     _ => return thrown(),
                 }
@@ -446,12 +489,21 @@ pub async fn set_password(State(node): State<Original>, req: Request) -> Respons
         };
         if !right {
             let tried = s.limiter.record(&ip, now_ms());
-            eprintln!("[auth] Wrong current password when changing the dashboard password from IP {ip}");
+            eprintln!(
+                "[auth] Wrong current password when changing the dashboard password from IP {ip}"
+            );
             if tried.locked_for > 0.0 {
-                return no_store(locked(tried.locked_for, vec![("success", Json::Bool(false))]));
+                return no_store(locked(
+                    tried.locked_for,
+                    vec![("success", Json::Bool(false))],
+                ));
             }
             let left = vec![("attemptsLeft", num(f64::from(tried.attempts_left)))];
-            return fail(StatusCode::UNAUTHORIZED, "The current password is wrong.", left);
+            return fail(
+                StatusCode::UNAUTHORIZED,
+                "The current password is wrong.",
+                left,
+            );
         }
         s.limiter.clear(&ip);
     }
@@ -461,7 +513,8 @@ pub async fn set_password(State(node): State<Original>, req: Request) -> Respons
         let list = Json::Arr(problems.iter().map(|p| text(p)).collect());
         return fail(StatusCode::BAD_REQUEST, &why, vec![("requirements", list)]);
     }
-    let Ok(new_hash) = tokio::task::spawn_blocking(move || rules::hash_password(&password)).await else {
+    let Ok(new_hash) = tokio::task::spawn_blocking(move || rules::hash_password(&password)).await
+    else {
         return thrown();
     };
     if let Err(why) = save_hash(&new_hash) {

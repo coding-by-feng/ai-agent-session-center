@@ -43,8 +43,10 @@ pub fn random_hex(bytes: usize) -> String {
 fn scrypt_hex(password: &str, salt: &str) -> String {
     let mut out = [0u8; SCRYPT_KEYLEN];
     // INFALLIBLE: fixed, valid parameters and output length.
-    let params = scrypt::Params::new(SCRYPT_LOG_N, 8, 1, SCRYPT_KEYLEN).expect("fixed scrypt parameters");
-    scrypt::scrypt(password.as_bytes(), salt.as_bytes(), &params, &mut out).expect("fixed output length");
+    let params =
+        scrypt::Params::new(SCRYPT_LOG_N, 8, 1, SCRYPT_KEYLEN).expect("fixed scrypt parameters");
+    scrypt::scrypt(password.as_bytes(), salt.as_bytes(), &params, &mut out)
+        .expect("fixed output length");
     hex::encode(out)
 }
 
@@ -289,7 +291,13 @@ pub struct Tokens {
 }
 
 impl Tokens {
-    fn issue(&mut self, token: String, lineage: String, device_id: Option<String>, now: f64) -> String {
+    fn issue(
+        &mut self,
+        token: String,
+        lineage: String,
+        device_id: Option<String>,
+        now: f64,
+    ) -> String {
         let entry = Entry {
             created_at: now,
             lineage,
@@ -312,7 +320,13 @@ impl Tokens {
     }
 
     /// `createToken(deviceId?)` with the token and (for a password sign-in) the lineage given.
-    pub fn create_with(&mut self, device_id: Option<&str>, token: String, lineage: String, now: f64) -> String {
+    pub fn create_with(
+        &mut self,
+        device_id: Option<&str>,
+        token: String,
+        lineage: String,
+        now: f64,
+    ) -> String {
         let lineage = match device_id {
             Some(id) => format!("device:{id}"),
             None => lineage,
@@ -356,7 +370,10 @@ impl Tokens {
 
     /// `getTokenTTL`: milliseconds left, 0 when none (an expired token is not removed here).
     pub fn ttl(&self, token: Option<&str>, now: f64) -> f64 {
-        let Some(e) = token.filter(|t| !t.is_empty()).and_then(|t| self.map.get(t)) else {
+        let Some(e) = token
+            .filter(|t| !t.is_empty())
+            .and_then(|t| self.map.get(t))
+        else {
             return 0.0;
         };
         (TOKEN_TTL_MS - (now - e.created_at)).max(0.0)
@@ -393,7 +410,8 @@ impl Tokens {
     /// `revokeTokensForDevice`: how many sessions ended.
     pub fn revoke_device(&mut self, device_id: &str) -> usize {
         let before = self.map.len();
-        self.map.retain(|_, e| e.device_id.as_deref() != Some(device_id));
+        self.map
+            .retain(|_, e| e.device_id.as_deref() != Some(device_id));
         before - self.map.len()
     }
 
@@ -448,7 +466,11 @@ pub fn bearer(authorization: Option<&str>) -> Option<String> {
 }
 
 /// `extractToken(req)`: the cookie, else the Bearer header, else `?token=` (a socket's).
-pub fn extract_token(cookie: Option<&str>, authorization: Option<&str>, url: &str) -> Option<String> {
+pub fn extract_token(
+    cookie: Option<&str>,
+    authorization: Option<&str>,
+    url: &str,
+) -> Option<String> {
     if let Some(t) = cookie_token(cookie) {
         return Some(t);
     }
@@ -491,7 +513,10 @@ mod tests {
         assert_eq!(l.record("a", 0.0).locked_for, 900.0);
         assert_eq!(l.check("a", 60_000.0), 840.0);
         assert_eq!(l.check("a", 900_000.0), 0.0);
-        assert_eq!(locked_message(61.0), "Too many wrong passwords. Try again in 2 minutes.");
+        assert_eq!(
+            locked_message(61.0),
+            "Too many wrong passwords. Try again in 2 minutes."
+        );
     }
 
     #[test]
@@ -505,7 +530,13 @@ mod tests {
         let mine = t.create(None, 0.0);
         assert!(t.validate(Some(&mine), TOKEN_TTL_MS));
         assert!(!t.validate(Some(&mine), TOKEN_TTL_MS + 1.0));
-        assert_eq!(cookie_token(Some("a=1;  auth_token=xyz; b")), Some("xyz".into()));
-        assert_eq!(extract_token(None, None, "/ws?a=1&token=a%20b+c"), Some("a b c".into()));
+        assert_eq!(
+            cookie_token(Some("a=1;  auth_token=xyz; b")),
+            Some("xyz".into())
+        );
+        assert_eq!(
+            extract_token(None, None, "/ws?a=1&token=a%20b+c"),
+            Some("a b c".into())
+        );
     }
 }

@@ -147,7 +147,8 @@ pub struct RemoteOnly;
 /// `hostHeaderName`: `name`, `name:port` or `[v6]:port`, lowercased; none when malformed.
 fn host_name(host: &str) -> Option<String> {
     static HOST: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r"(?i)^(\[[0-9a-f:.]+\]|[^:\[\]\s]+)(?::[0-9]{1,5})?$").expect("fixed pattern")
+        regex::Regex::new(r"(?i)^(\[[0-9a-f:.]+\]|[^:\[\]\s]+)(?::[0-9]{1,5})?$")
+            .expect("fixed pattern")
     });
     HOST.captures(host).map(|c| c[1].to_lowercase())
 }
@@ -196,7 +197,11 @@ pub fn is_json_kind(h: &HeaderMap) -> bool {
     let has_body = h.contains_key("transfer-encoding")
         || header(h, "content-length").is_some_and(|n| n.trim() != "0");
     let kind = header(h, "content-type").unwrap_or("");
-    has_body && kind.split(';').next().is_some_and(|k| k.trim().eq_ignore_ascii_case("application/json"))
+    has_body
+        && kind
+            .split(';')
+            .next()
+            .is_some_and(|k| k.trim().eq_ignore_ascii_case("application/json"))
 }
 
 /// The same for a route that never asks for a sign-in (the hooks').
@@ -252,8 +257,14 @@ mod tests {
         assert_eq!(host_name("x:123456"), None);
         assert!(is_local(&req(&[("host", "127.0.0.1:3333")])));
         assert!(!is_local(&req(&[("host", "evil.test")])));
-        assert!(!is_local(&req(&[("host", "localhost"), ("sec-fetch-site", "cross-site")])));
-        assert!(!is_local(&req(&[("host", "localhost"), ("origin", "http://evil.test")])));
+        assert!(!is_local(&req(&[
+            ("host", "localhost"),
+            ("sec-fetch-site", "cross-site")
+        ])));
+        assert!(!is_local(&req(&[
+            ("host", "localhost"),
+            ("origin", "http://evil.test")
+        ])));
     }
 
     #[test]

@@ -5,7 +5,8 @@
 //! - `["hash", password]`: a fresh `salt:hash` for Node to verify.
 use liteplus_jsjson::{parse, stringify, units, Json};
 use liteplus_server::auth::{
-    cookie_token, extract_token, hash_password, locked_message, password_problems, verify_password, Limiter, Tokens,
+    cookie_token, extract_token, hash_password, locked_message, password_problems, verify_password,
+    Limiter, Tokens,
 };
 
 fn s(j: Option<&Json>) -> Option<String> {
@@ -72,7 +73,13 @@ fn run(ops: &[Json]) -> Json {
             "alive" => Json::Bool(tokens.lineage_alive(&token.unwrap_or_default(), now)),
             "device" => opt(tokens.device_id(token.as_deref(), now)),
             "revokeDevice" => Json::Num(tokens.revoke_device(&token.unwrap_or_default()) as f64),
-            "revokePw" => Json::Arr(tokens.revoke_password_sessions(token.as_deref()).iter().map(|l| text(l)).collect()),
+            "revokePw" => Json::Arr(
+                tokens
+                    .revoke_password_sessions(token.as_deref())
+                    .iter()
+                    .map(|l| text(l))
+                    .collect(),
+            ),
             "sweep" => {
                 tokens.sweep(now);
                 limiter.sweep(now);
@@ -81,7 +88,10 @@ fn run(ops: &[Json]) -> Json {
             "check" => Json::Num(limiter.check(&token.unwrap_or_default(), now)),
             "record" => {
                 let r = limiter.record(&token.unwrap_or_default(), now);
-                Json::Arr(vec![Json::Num(f64::from(r.attempts_left)), Json::Num(r.locked_for)])
+                Json::Arr(vec![
+                    Json::Num(f64::from(r.attempts_left)),
+                    Json::Num(r.locked_for),
+                ])
             }
             "clear" => {
                 limiter.clear(&token.unwrap_or_default());
@@ -96,8 +106,17 @@ fn run(ops: &[Json]) -> Json {
             }
             "buckets" => Json::Num(limiter.len() as f64),
             "cookie" => opt(cookie_token(token.as_deref())),
-            "extract" => opt(extract_token(token.as_deref(), s(op.get(2)).as_deref(), &s(op.get(3)).unwrap_or_default())),
-            "problems" => Json::Arr(password_problems(&token.unwrap_or_default()).iter().map(|p| text(p)).collect()),
+            "extract" => opt(extract_token(
+                token.as_deref(),
+                s(op.get(2)).as_deref(),
+                &s(op.get(3)).unwrap_or_default(),
+            )),
+            "problems" => Json::Arr(
+                password_problems(&token.unwrap_or_default())
+                    .iter()
+                    .map(|p| text(p))
+                    .collect(),
+            ),
             "locked" => text(&locked_message(n(a))),
             _ => text("?"),
         };
@@ -117,7 +136,10 @@ fn main() {
                 _ => Json::Null,
             },
             Some("verify") => {
-                let (pw, stored) = (s(case.get(1)).unwrap_or_default(), s(case.get(2)).unwrap_or_default());
+                let (pw, stored) = (
+                    s(case.get(1)).unwrap_or_default(),
+                    s(case.get(2)).unwrap_or_default(),
+                );
                 match verify_password(&pw, &stored) {
                     Ok(b) => Json::Bool(b),
                     Err(_) => text("throws"),
