@@ -174,42 +174,68 @@ pub struct Sniffing {
 }
 
 impl Sniffing {
-    pub fn new(listener: TcpListener, tls: Option<TlsAcceptor>) -> io::Result<Self> {
-        let local = listener.local_addr()?;
+    /// Every listener's connections, sorted and handed over through one queue (the bind address and its loopback
+    /// companion serve one app). The first listener's address is the one `local_addr` names.
+    pub fn new(listeners: Vec<TcpListener>, tls: Option<TlsAcceptor>) -> io::Result<Self> {
+        let first = listeners
+            .first()
+            .ok_or_else(|| io::Error::other("no listener"))?;
+        let local = first.local_addr()?;
         let (tx, ready) = mpsc::channel(64);
+        for listener in listeners {
+            let here = listener.local_addr()?;
+            tokio::spawn(accept_loop(listener, here, tx.clone(), tls.clone()));
+        }
+        Ok(Self { ready, local })
+    }
+}
+
+async fn accept_loop(
+    listener: TcpListener,
+    bound: SocketAddr,
+    tx: mpsc::Sender<(Conn, Peer)>,
+    tls: Option<TlsAcceptor>,
+) {
+    loop {
+        let (tcp, peer) = match listener.accept().await {
+            Ok(c) => c,
+            // Too many open files and the like: wait, as axum's own listener does.
+            Err(_) => {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                continue;
+            }
+        };
+        let _ = tcp.set_nodelay(true);
+        let here = tcp.local_addr().unwrap_or(bound);
+        let (tx, tls) = (tx.clone(), tls.clone());
         tokio::spawn(async move {
-            loop {
-                let (tcp, peer) = match listener.accept().await {
-                    Ok(c) => c,
-                    // Too many open files and the like: wait, as axum's own listener does.
-                    Err(_) => {
-                        tokio::time::sleep(Duration::from_secs(1)).await;
-                        continue;
-                    }
-                };
-                let _ = tcp.set_nodelay(true);
-                let (tx, tls) = (tx.clone(), tls.clone());
-                tokio::spawn(async move {
-                    let mut first = [0u8; 1];
-                    match tokio::time::timeout(FIRST_BYTE_TIMEOUT, tcp.peek(&mut first)).await {
-                        Ok(Ok(1)) => {}
+            let mut first = [0u8; 1];
+            match tokio::time::timeout(FIRST_BYTE_TIMEOUT, tcp.peek(&mut first)).await {
+                Ok(Ok(1)) => {}
+                _ => return,
+            }
+            let conn = match tls {
+                Some(tls) if first[0] == TLS_HANDSHAKE => {
+                    // A hang-up or another pin mid-handshake ends only this connection.
+                    match tokio::time::timeout(FIRST_BYTE_TIMEOUT, tls.accept(tcp)).await {
+                        Ok(Ok(s)) => Conn::Tls(Box::new(s)),
                         _ => return,
                     }
-                    let conn = match tls {
-                        Some(tls) if first[0] == TLS_HANDSHAKE => {
-                            // A hang-up or another pin mid-handshake ends only this connection.
-                            match tokio::time::timeout(FIRST_BYTE_TIMEOUT, tls.accept(tcp)).await {
-                                Ok(Ok(s)) => Conn::Tls(Box::new(s)),
-                                _ => return,
-                            }
-                        }
-                        _ => Conn::Plain(tcp),
-                    };
-                    let _ = tx.send((conn, Peer(peer))).await;
-                });
-            }
+                }
+                _ => Conn::Plain(tcp),
+            };
+            let tls = matches!(conn, Conn::Tls(_));
+            let _ = tx
+                .send((
+                    conn,
+                    Peer {
+                        addr: peer,
+                        local: here,
+                        tls,
+                    },
+                ))
+                .await;
         });
-        Ok(Self { ready, local })
     }
 }
 
@@ -226,13 +252,22 @@ impl axum::serve::Listener for Sniffing {
     }
 
     fn local_addr(&self) -> io::Result<Peer> {
-        Ok(Peer(self.local))
+        Ok(Peer {
+            addr: self.local,
+            local: self.local,
+            tls: false,
+        })
     }
 }
 
-/// The address a connection came from, as each request on it sees it (`ConnectInfo<Peer>`).
+/// A connection as each request on it sees it (`ConnectInfo<Peer>`): the address it came from, this machine's own
+/// address and port it reached (`req.socket.localAddress` / `localPort`), and whether it is TLS (`req.secure`).
 #[derive(Clone, Copy, Debug)]
-pub struct Peer(pub SocketAddr);
+pub struct Peer {
+    pub addr: SocketAddr,
+    pub local: SocketAddr,
+    pub tls: bool,
+}
 
 impl axum::extract::connect_info::Connected<axum::serve::IncomingStream<'_, Sniffing>> for Peer {
     fn connect_info(stream: axum::serve::IncomingStream<'_, Sniffing>) -> Self {

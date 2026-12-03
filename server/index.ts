@@ -1207,6 +1207,8 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
   /** Bonjour, so a paired phone finds this Mac again after its address changes (lanAdvertiser.ts). At start, and
    *  when a first password is set from the devices panel (Nov 27 2026). */
   function startLanAdvertiserIfWanted(): void {
+    // Lite Plus's front door advertises its own port and runs this server on loopback behind it (src-tauri/parity/rust/app/src/bind.rs).
+    if (process.env.AASC_LAN_ADVERTISER === '0') return;
     if (lanAdvertiser || !phonesCouldUse()) return;
     lanAdvertiser = startLanAdvertiser({
       name: hostname().replace(/\.local$/, ''),

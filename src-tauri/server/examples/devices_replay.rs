@@ -62,26 +62,7 @@ fn record(r: &Record) -> Json {
 }
 
 fn view(r: &Record) -> Json {
-    obj(vec![
-        ("id", s(&r.id)),
-        ("label", s(&r.label)),
-        ("platform", s(&r.platform)),
-        ("status", s(r.status.as_str())),
-        (
-            "confirmCode",
-            if r.status == Status::Pending {
-                s(&r.confirm_code)
-            } else {
-                Json::Null
-            },
-        ),
-        ("origin", s(&r.origin)),
-        ("accountEmail", os(&r.account_email)),
-        ("createdAt", Json::Num(r.created_at)),
-        ("approvedAt", on(r.approved_at)),
-        ("lastSeenAt", on(r.last_seen_at)),
-        ("access", s(PHONE_ACCESS)),
-    ])
+    view_json(r)
 }
 
 fn from_json(j: &Json) -> Option<Record> {
@@ -124,22 +105,6 @@ fn target(j: Option<&Json>) -> Target {
         public_address: opt_text(g("publicAddress")),
         tls_fingerprint: opt_text(g("tlsFingerprint")),
     }
-}
-
-fn target_json(t: &Target) -> Json {
-    let mut pairs = vec![
-        ("name", s(&t.name)),
-        ("port", Json::Num(t.port as f64)),
-        ("lan", os(&t.lan)),
-        ("tailnet", os(&t.tailnet)),
-    ];
-    if let Some(p) = &t.public_address {
-        pairs.push(("publicAddress", s(p)));
-    }
-    if let Some(f) = &t.tls_fingerprint {
-        pairs.push(("tlsFingerprint", s(f)));
-    }
-    obj(pairs)
 }
 
 fn refusal(r: Refusal) -> Json {

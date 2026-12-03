@@ -1,4 +1,5 @@
 mod agenda;
+mod bind;
 mod broadcast;
 mod cli_auth;
 mod closing;
@@ -22,6 +23,8 @@ mod lan_tls;
 mod launch;
 mod lists;
 mod local;
+mod mobile;
+mod mobile_net;
 mod models;
 mod native;
 mod notes;
@@ -76,6 +79,7 @@ async fn main() {
     idle::start();
     keep_awake::start();
     signin::start();
+    mobile::start();
     let app = native::router()
         .merge(units::router())
         .layer(axum::middleware::from_fn_with_state(
@@ -94,9 +98,16 @@ async fn main() {
         .ok()
         .and_then(|p| p.parse().ok())
         .unwrap_or(8080);
-    let listener = tokio::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], port)))
-        .await
-        .expect("binding the port");
+    // With LITEPLUS_AUTH=1 the door listens where Node would (bind.rs); else on loopback, the original's own job.
+    let listeners = if signin::on() {
+        bind::listen(port).await
+    } else {
+        vec![
+            tokio::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], port)))
+                .await
+                .expect("binding the port"),
+        ]
+    };
     // With LITEPLUS_AUTH=1, the remote-only listener (remoteListener.ts): 127.0.0.1 only, the same app, every
     // request marked remote. Tunnels point here.
     let remote_port = signin::on()
@@ -118,7 +129,10 @@ async fn main() {
                     "[remote-listener] Remote-only listener on 127.0.0.1:{remote_port} (every request is treated as remote)"
                 );
                 tokio::spawn(async move {
-                    let served = remote_app.into_make_service_with_connect_info::<SocketAddr>();
+                    let Ok(remote) = lan_tls::Sniffing::new(vec![remote], None) else {
+                        return;
+                    };
+                    let served = remote_app.into_make_service_with_connect_info::<lan_tls::Peer>();
                     let _ = axum::serve(remote, served).await;
                 });
             }
@@ -142,8 +156,9 @@ async fn main() {
         let tls = lan_tls::set_up(data.as_deref());
         if let Some((_, pin)) = &tls {
             eprintln!("[lan-tls] Home-network HTTPS on port {port}, pin {pin}");
+            let _ = mobile_net::TLS_PIN.set(pin.clone());
         }
-        let sniffing = lan_tls::Sniffing::new(listener, tls.map(|(acceptor, _)| acceptor))
+        let sniffing = lan_tls::Sniffing::new(listeners, tls.map(|(acceptor, _)| acceptor))
             .expect("the listener's address");
         let served = app.into_make_service_with_connect_info::<lan_tls::Peer>();
         Box::pin(
@@ -152,6 +167,7 @@ async fn main() {
                 .into_future(),
         )
     } else {
+        let listener = listeners.into_iter().next().expect("the loopback listener");
         let listener = listener.tap_io(|tcp| {
             let _ = tcp.set_nodelay(true);
         });

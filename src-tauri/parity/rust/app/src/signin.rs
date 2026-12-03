@@ -92,6 +92,15 @@ pub fn config_remote_port() -> Option<f64> {
     }
 }
 
+/// One key of server-config.json as it is now (none: no file, not an object, or no such key).
+pub fn config_value(key: &str) -> Option<Json> {
+    let text = config_path().and_then(|p| std::fs::read_to_string(p).ok())?;
+    match parse(&units(&text)) {
+        Some(Json::Obj(o)) => o.get(&units(key)).cloned(),
+        _ => None,
+    }
+}
+
 /// Starts the quarter-hourly cleanup of expired tokens and login buckets.
 pub fn start() {
     if !on() {
@@ -156,10 +165,59 @@ fn joined_cookie(h: &HeaderMap) -> Option<String> {
     (!all.is_empty()).then(|| all.join("; "))
 }
 
-/// `rateLimitAddress(req)`: the peer. The front door listens on loopback only until S2 adds the remote listener,
-/// where a trusted proxy's `X-Forwarded-For` will key its own buckets.
-fn client_ip(_req: &Request) -> String {
-    "127.0.0.1".into()
+fn client_ip(req: &Request) -> String {
+    crate::local::client_ip(req)
+}
+
+/// `createToken(deviceId)`: a paired phone's one-hour session.
+pub fn create_device_session(device_id: &str) -> Option<String> {
+    STATE
+        .lock()
+        .ok()
+        .map(|mut s| s.tokens.create(Some(device_id), now_ms()))
+}
+
+/// `revokeTokensForDevice`: every session the device holds ends.
+pub fn revoke_device(device_id: &str) {
+    if let Ok(mut s) = STATE.lock() {
+        s.tokens.revoke_device(device_id);
+    }
+}
+
+/// `bearerSession`: by the Bearer header only; none for no valid session, else the phone it belongs to (none for a
+/// password sign-in).
+pub fn bearer_session(h: &HeaderMap) -> Option<Option<String>> {
+    let token = rules::bearer(header_text(h, "authorization").as_deref());
+    let mut s = STATE.lock().ok()?;
+    let now = now_ms();
+    if !s.tokens.validate(token.as_deref(), now) {
+        return None;
+    }
+    Some(s.tokens.device_id(token.as_deref(), now))
+}
+
+/// The login limiter's wait for this address, in seconds (0: none).
+pub fn limiter_wait(ip: &str) -> f64 {
+    STATE
+        .lock()
+        .map(|s| s.limiter.check(ip, now_ms()))
+        .unwrap_or(0.0)
+}
+
+/// A failed attempt from this address.
+pub fn limiter_strike(ip: &str) {
+    if let Ok(mut s) = STATE.lock() {
+        s.limiter.record(ip, now_ms());
+    }
+}
+
+/// The fingerprint a device token is bound to: the first 16 hex of SHA-256 of the stored password hash, none while
+/// no password is set (index.ts `credentialEpoch`).
+pub fn epoch() -> Option<String> {
+    match &STATE.lock().ok()?.hash {
+        Hash::Text(h) => Some(liteplus_server::devices::hash_secret(h)[..16].to_string()),
+        _ => None,
+    }
 }
 
 fn answer(status: StatusCode, body: Object) -> Response {
@@ -200,13 +258,13 @@ fn locked(seconds: f64, extra: Vec<(&str, Json)>) -> Response {
     res
 }
 
-/// `req.secure || x-forwarded-proto === 'https'`: the TLS listener comes with S3.
+/// `x-forwarded-proto === 'https'` (`req.secure`, a TLS connection, is the caller's: `crate::local::is_tls`).
 fn secure(h: &HeaderMap) -> bool {
     header_text(h, "x-forwarded-proto").as_deref() == Some("https")
 }
 
-fn with_cookie(mut res: Response, token: &str, h: &HeaderMap) -> Response {
-    let suffix = match secure(h) {
+pub(crate) fn with_cookie(mut res: Response, token: &str, h: &HeaderMap, tls: bool) -> Response {
+    let suffix = match tls || secure(h) {
         true => "; Secure",
         false => "",
     };
@@ -284,6 +342,7 @@ pub async fn status(State(node): State<Original>, req: Request) -> Response {
 
 /// `POST /api/auth/login`.
 pub async fn login(State(node): State<Original>, req: Request) -> Response {
+    let tls = crate::local::is_tls(&req);
     if !on() {
         return original::proxy(State(node), req).await;
     }
@@ -348,11 +407,12 @@ pub async fn login(State(node): State<Original>, req: Request) -> Response {
         ("success", Json::Bool(true)),
         ("expiresIn", num(TOKEN_TTL_SECONDS as f64)),
     ]);
-    with_cookie(answer(StatusCode::OK, body), &token, &headers)
+    with_cookie(answer(StatusCode::OK, body), &token, &headers, tls)
 }
 
 /// `POST /api/auth/refresh`.
 pub async fn refresh(State(node): State<Original>, req: Request) -> Response {
+    let tls = crate::local::is_tls(&req);
     if !on() {
         return original::proxy(State(node), req).await;
     }
@@ -374,7 +434,7 @@ pub async fn refresh(State(node): State<Original>, req: Request) -> Response {
         ("success", Json::Bool(true)),
         ("expiresIn", num(TOKEN_TTL_SECONDS as f64)),
     ]);
-    with_cookie(answer(StatusCode::OK, body), &token, &h)
+    with_cookie(answer(StatusCode::OK, body), &token, &h, tls)
 }
 
 /// `POST /api/auth/logout`.
@@ -405,8 +465,13 @@ fn no_store(mut res: Response) -> Response {
     res
 }
 
-/// `saveServerConfigKeys(path, { passwordHash })`: the other keys kept, atomic, 0600, two-space JSON.
+/// `saveServerConfigKeys(path, { passwordHash })`.
 fn save_hash(hash: &str) -> Result<(), String> {
+    save_config_keys(&[("passwordHash", text(hash))])
+}
+
+/// `saveServerConfigKeys(path, patch)`: the other keys kept, atomic, 0600, two-space JSON.
+pub(crate) fn save_config_keys(patch: &[(&str, Json)]) -> Result<(), String> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
     let path = config_path().ok_or("no data folder")?;
@@ -418,7 +483,9 @@ fn save_hash(hash: &str) -> Result<(), String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Object::default(),
         Err(e) => return Err(e.to_string()),
     };
-    next.set(units("passwordHash"), text(hash));
+    for (k, v) in patch {
+        next.set(units(k), v.clone());
+    }
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
@@ -440,6 +507,7 @@ fn save_hash(hash: &str) -> Result<(), String> {
 
 /// `POST /api/auth/password`: set the first password, or change it with the current one. This computer only.
 pub async fn set_password(State(node): State<Original>, req: Request) -> Response {
+    let tls = crate::local::is_tls(&req);
     if !on() {
         return original::proxy(State(node), req).await;
     }
@@ -564,6 +632,8 @@ pub async fn set_password(State(node): State<Original>, req: Request) -> Respons
     };
     let token = token.unwrap_or_else(|| s.tokens.create(None, now));
     drop(s);
+    // `onPasswordSet`: phones paired under the old password are unpaired; Bonjour once a phone could use this Mac.
+    crate::mobile::password_set(changing);
     let said = match changing {
         true => "Dashboard password changed from this computer",
         false => "Dashboard password set from this computer",
@@ -575,7 +645,7 @@ pub async fn set_password(State(node): State<Original>, req: Request) -> Respons
         ("changed", Json::Bool(changing)),
         ("expiresIn", num(TOKEN_TTL_SECONDS as f64)),
     ]);
-    no_store(with_cookie(answer(StatusCode::OK, body), &token, &h))
+    no_store(with_cookie(answer(StatusCode::OK, body), &token, &h, tls))
 }
 
 /// `z.object({ current?: string ≤ 256, password: string 1..256 }).strict()`.

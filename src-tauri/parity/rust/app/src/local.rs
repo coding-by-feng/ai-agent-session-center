@@ -185,14 +185,7 @@ pub fn is_local(req: &Request) -> bool {
         return false;
     }
     // `isLoopbackAddress(peer)`: known once the listener records it (LITEPLUS_AUTH=1); else the loopback listener's.
-    let ext = req.extensions();
-    let peer = ext
-        .get::<axum::extract::ConnectInfo<crate::lan_tls::Peer>>()
-        .map(|c| c.0.0.ip())
-        .or_else(|| {
-            ext.get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
-                .map(|c| c.0.ip())
-        });
+    let peer = peer_of(req).map(|p| p.addr.ip());
     if peer.is_some_and(|ip| !is_loopback(ip)) {
         return false;
     }
@@ -223,10 +216,67 @@ fn is_loopback(ip: std::net::IpAddr) -> bool {
     }
 }
 
-/// Express's `req.is('application/json')`: a body is there and its type is exactly that.
+/// The connection a request came on, when the listener records it (LITEPLUS_AUTH=1).
+pub fn peer_of(req: &Request) -> Option<crate::lan_tls::Peer> {
+    req.extensions()
+        .get::<axum::extract::ConnectInfo<crate::lan_tls::Peer>>()
+        .map(|c| c.0)
+}
+
+/// `req.secure`: the connection is TLS (home-network HTTPS, lan_tls.rs).
+pub fn is_tls(req: &Request) -> bool {
+    peer_of(req).is_some_and(|p| p.tls)
+}
+
+/// `AASC_TRUST_PROXY=1` / `0` over `"trustForwardedFor": true` in server-config.json, read once at the start.
+fn trust_forwarded_for() -> bool {
+    use liteplus_jsjson::{Json, parse, units};
+    static TRUST: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+        match std::env::var("AASC_TRUST_PROXY").as_deref() {
+            Ok("1") => return true,
+            Ok("0") => return false,
+            _ => {}
+        }
+        let file = std::env::var_os("LITEPLUS_DATA_DIR").and_then(|d| {
+            std::fs::read_to_string(std::path::Path::new(&d).join("server-config.json")).ok()
+        });
+        match file.and_then(|t| parse(&units(&t))) {
+            Some(Json::Obj(o)) => {
+                matches!(o.get(&units("trustForwardedFor")), Some(Json::Bool(true)))
+            }
+            _ => false,
+        }
+    });
+    *TRUST
+}
+
+/// `rateLimitAddress`: the peer; on the remote-only listener behind a trusted proxy, the last `X-Forwarded-For`
+/// entry (the one the proxy appended), marked as such.
+pub fn client_ip(req: &Request) -> String {
+    let peer = peer_of(req).map_or_else(|| "127.0.0.1".to_string(), |p| p.addr.ip().to_string());
+    if !trust_forwarded_for() || req.extensions().get::<RemoteOnly>().is_none() {
+        return peer;
+    }
+    let joined: Vec<&str> = req
+        .headers()
+        .get_all("x-forwarded-for")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .collect();
+    let joined = joined.join(", ");
+    let last = joined.rsplit(',').next().unwrap_or("").trim();
+    match last.parse::<std::net::IpAddr>() {
+        Ok(_) => format!("{}{last}", liteplus_server::auth::PROXIED_KEY_PREFIX),
+        Err(_) => peer,
+    }
+}
+
+/// Express's `req.is('application/json')`: a body is there (type-is `hasbody`: a Transfer-Encoding, or a
+/// Content-Length `Number()` reads, 0 included) and its type is exactly that.
 pub fn is_json_kind(h: &HeaderMap) -> bool {
     let has_body = h.contains_key("transfer-encoding")
-        || header(h, "content-length").is_some_and(|n| n.trim() != "0");
+        || header(h, "content-length")
+            .is_some_and(|n| n.trim().is_empty() || n.trim().parse::<f64>().is_ok());
     let kind = header(h, "content-type").unwrap_or("");
     has_body
         && kind

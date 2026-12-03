@@ -6,6 +6,7 @@
 //! Account enroll (plan 17/18) and hosted identities are left out of Lite Plus (plan Q2); account rows another build
 //! left in the table are still swept and approved as Node does.
 use indexmap::IndexMap;
+use liteplus_jsjson::{units, Json, Object};
 use sha2::{Digest, Sha256};
 
 use crate::launch_line::{is_js_space, js_trim};
@@ -194,7 +195,55 @@ impl Refusal {
 }
 
 /// A view the desktop may see: never a hash or a token (`toView`).
-pub struct View<'a>(pub &'a Record);
+pub fn view_json(r: &Record) -> Json {
+    let s = |t: &str| Json::Str(units(t));
+    let os = |t: &Option<String>| t.as_deref().map_or(Json::Null, s);
+    let on = |n: Option<f64>| n.map_or(Json::Null, Json::Num);
+    let confirm = match r.status {
+        Status::Pending => s(&r.confirm_code),
+        _ => Json::Null,
+    };
+    object(vec![
+        ("id", s(&r.id)),
+        ("label", s(&r.label)),
+        ("platform", s(&r.platform)),
+        ("status", s(r.status.as_str())),
+        ("confirmCode", confirm),
+        ("origin", s(&r.origin)),
+        ("accountEmail", os(&r.account_email)),
+        ("createdAt", Json::Num(r.created_at)),
+        ("approvedAt", on(r.approved_at)),
+        ("lastSeenAt", on(r.last_seen_at)),
+        ("access", s(PHONE_ACCESS)),
+    ])
+}
+
+/// A pairing target as Node sends it: `publicAddress` and `tlsFingerprint` only when there is one.
+pub fn target_json(t: &Target) -> Json {
+    let s = |v: &str| Json::Str(units(v));
+    let os = |v: &Option<String>| v.as_deref().map_or(Json::Null, s);
+    let mut pairs = vec![
+        ("name", s(&t.name)),
+        ("port", Json::Num(f64::from(t.port))),
+        ("lan", os(&t.lan)),
+        ("tailnet", os(&t.tailnet)),
+    ];
+    if let Some(p) = &t.public_address {
+        pairs.push(("publicAddress", s(p)));
+    }
+    if let Some(f) = &t.tls_fingerprint {
+        pairs.push(("tlsFingerprint", s(f)));
+    }
+    object(pairs)
+}
+
+fn object(pairs: Vec<(&str, Json)>) -> Json {
+    let mut o = Object::default();
+    for (k, v) in pairs {
+        o.set(units(k), v);
+    }
+    Json::Obj(o)
+}
 
 struct CodeEntry {
     expires_at: f64,

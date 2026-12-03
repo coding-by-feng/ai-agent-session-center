@@ -424,3 +424,24 @@ the connection on both, OpenSSL with an alert, rustls without; a byte flipped in
 x509-parser reject different things). Checks: `offline-compare.sh lan` (pins, keep-or-replace on real files, the shape
 of a new certificate) seeds 1–3 × 300 pairs + 600 trials match; `lan-live.sh` (handshakes, ALPN, old TLS, the same
 answers and gates over http and https, sockets, junk, silence) 23 checks match.
+
+**Phone pairing (plan S4a and S4b, `LITEPLUS_AUTH=1` only).** With sign-in on, the front door answers `/api/mobile`
+itself (`mobileRouter.ts`): the desktop's pairing codes, device list, Allow, Deny, Revoke, rename and sign-out; and the
+phone's pair, challenge, session, identify, paths and unpair, with Node's gates (this machine's own page for the
+desktop's routes; cross-site 403, JSON only, the password, the login limiter for the phone's). The rules are
+`liteplus-server::devices` (`deviceAuth.ts`, `deviceProofs.ts`: codes, pending expiry, single-use challenges, HMAC
+proofs, credential epoch) and `::network` (`networkInfo.ts`, `publicAddress.ts`, the Tailscale status parse,
+`bindAddress.ts`). Rows go in `mobile_devices` of `$LITEPLUS_DB` with db.ts's DDL; a phone session is the front door's
+own token, so its gate lets the phone in. The door then listens where Node would (`AASC_BIND_ADDRESS` / `bindAddress`,
+else every interface; a specific address gets a 127.0.0.1 companion; not an IP: exit 78), runs the original on
+127.0.0.1 only with its Bonjour off (`AASC_LAN_ADVERTISER=0`, a switch added to `index.ts` for this), and advertises its
+own port by `dns-sd -R` under Node's watchdog while a phone could use it. The QR's addresses come from the interfaces
+in Node's order, the Tailscale CLI (cached 5 s) and the TLS pin of S3. Left out (plan Q2, paired computers): pairing as
+`platform: desktop` (400), the AASC Cloud account (`/enroll` answers `NOT_THIS_MAC` as Node does with no cloud; the
+account switch and its no-cloud status are kept), cloud phones and backend codes (`NO_CLOUD`), published addresses
+(`/identify` binds to the address the phone reached, or `unbound` behind a forwarded port). Not matched: `online` is
+always false and Node's phone path log stays empty (phone sockets are still relayed to the original); Express's
+development error page (the door sends the packaged one). Checks: `offline-compare.sh devices` (3000 steps a seed,
+interactive, every outcome reached) and `network` 3 seeds × 20,000 match; `mobile-live.sh` (a fake phone on the
+home-network address against both servers: pair, Allow, sign in, proofs checked with Node's own `deviceProofs.ts`,
+rename, sign-out, unpair, deny, revoke, a password change, the limiter) 112 checks match, 1 known difference shown.

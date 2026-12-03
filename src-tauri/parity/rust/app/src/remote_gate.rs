@@ -22,7 +22,7 @@ pub struct Caller {
 }
 
 /// `REMOTE_REQUIRES_PASSWORD` (authManager.ts), with `setPasswordCommand()` of a desktop edition.
-const REMOTE_REQUIRES_PASSWORD: &str = "This dashboard is not reachable from other devices until a password is set. \
+pub(crate) const REMOTE_REQUIRES_PASSWORD: &str = "This dashboard is not reachable from other devices until a password is set. \
      Run `npm run set-password` on the host machine to configure one.";
 
 fn answer(status: StatusCode, body: &str) -> Response {
@@ -69,7 +69,7 @@ fn without_phone_profile(path: &str) -> bool {
 }
 
 /// `authMiddleware` for a request it covers: who it is, or the answer that refuses it.
-fn judge(req: &Request) -> Result<Caller, Box<Response>> {
+pub(crate) fn judge(req: &Request) -> Result<Caller, Box<Response>> {
     let local = crate::local::is_local(req);
     if !crate::signin::password_enabled() {
         if !local {

@@ -80,6 +80,10 @@ impl Original {
             // The remote-only listener is the front door's (remote_gate.rs): "0" is a port Node refuses, and the
             // variable wins over server-config.json's remoteListenerPort.
             command.env("AASC_REMOTE_LISTENER_PORT", "0");
+            // Only the door is reachable from other devices (bind.rs); the original answers it on loopback.
+            command.env("AASC_BIND_ADDRESS", "127.0.0.1");
+            // Bonjour names the door's port (mobile.rs), not this one.
+            command.env("AASC_LAN_ADVERTISER", "0");
         }
         let mut child = command.spawn().expect("starting the original");
         let pid = child.id();
