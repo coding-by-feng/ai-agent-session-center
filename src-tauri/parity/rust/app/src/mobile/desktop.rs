@@ -121,7 +121,8 @@ pub(super) fn devices() -> Response {
                 Json::Obj(o) => o,
                 _ => Object::default(),
             };
-            v.set(units("online"), Json::Bool(false));
+            let online = crate::hub::phone_online(&d.id);
+            v.set(units("online"), Json::Bool(online));
             Json::Obj(v)
         })
         .collect();

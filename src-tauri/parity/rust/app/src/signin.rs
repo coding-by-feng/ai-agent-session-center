@@ -666,6 +666,8 @@ pub async fn set_password(State(node): State<Original>, req: Request) -> Respons
     };
     if changing {
         let ended = s.tokens.revoke_password_sessions(lineage.as_deref());
+        // Their sockets the hub serves close with 4001 (`passwordSockets`).
+        crate::hub::close_sign_ins(&ended);
         let _ = ENDED.send(ended);
     }
     let token = match &lineage {

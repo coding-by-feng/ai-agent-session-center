@@ -213,8 +213,9 @@ pub async fn apply(
                 }
                 Edit::RemoteVisible(on) => {
                     crate::rooms::republish();
+                    // Un-sharing cuts remote devices off at once (`revokeRemoteSessionAccess`, then the presence).
                     if !on {
-                        crate::hub::tell_presence();
+                        crate::hub::revoke_session(&units(&found));
                     }
                     format!("{{\"success\":true,\"remoteVisible\":{on}}}")
                 }

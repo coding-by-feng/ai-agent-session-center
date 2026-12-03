@@ -287,6 +287,19 @@ fn socket_refusal(req: &Request) -> Option<(u16, &'static str)> {
         .then_some((4003, "Forbidden: set a password to allow remote devices"))
 }
 
+/// The token a socket signs in with: the cookie's, else the request's (`parseCookieToken(…) ?? extractToken(req)`).
+pub fn socket_token(req: &Request) -> Option<String> {
+    let h = req.headers();
+    let cookie = h
+        .get_all("cookie")
+        .iter()
+        .map(|v| String::from_utf8_lossy(v.as_bytes()).into_owned())
+        .collect::<Vec<_>>()
+        .join("; ");
+    liteplus_server::auth::cookie_token(Some(&cookie).filter(|c| !c.is_empty()).map(|c| c.as_str()))
+        .or_else(|| token_of(h, &req.uri().to_string()))
+}
+
 /// Accepts the socket, then closes it with Node's code, as Node does.
 async fn close_socket(req: Request, code: u16, reason: &'static str) -> Response {
     let (mut parts, _) = req.into_parts();

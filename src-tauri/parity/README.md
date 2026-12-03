@@ -532,5 +532,19 @@ SCRIPT=phone-answer-live.mts mobile-live.sh` (the fake claude gained `/permalway
 permission, a question with a typed answer and an always-allowable permission from the phone, a browser and the Mac,
 with the refusals above, checks the keys that reached the agent and runs out the phone's minute. A central's
 `/sessions/:id/interrupt` and `/keys` stay this Mac's (the original's); a remote caller the gate let through now gets
-their own 403 `This Mac only` (after the JSON parse) from the door, checked in the same run: 57 checks match. Not yet:
-the remote live socket.
+their own 403 `This Mac only` (after the JSON parse) from the door, checked in the same run: 57 checks match.
+
+**Remote live sockets (plan S5b part 3, `LITEPLUS_AUTH=1` only).** A remote device's socket that the gate let in is now
+the hub's own member, with no socket to the original (which refuses every remote device). As `wsManager.ts` does: its
+id is dropped when it is this Mac's device's or another sign-in's (it then watches but never types); its snapshot holds
+only the shared cards and `hiddenCount`; `presence_update` names only the shared sessions' drivers; a broadcast about
+a card, or a queue, sent prompt or busy chat of a session, reaches it only while that session is shared; it subscribes
+only to a shared session's terminal (a phone never to an ops shell); it types, resizes and clears only under its own id
+while the session is still shared, and a phone types only while an agent runs (else a throttled `terminal_error`); its
+queue counts land only on shared cards. Un-sharing sends it `terminal_closed` (`hidden`) and `session_removed` and
+re-sends the presence (`revokeRemoteSessionAccess`); revoking or signing out its phone ends the socket at once
+(`disconnectDevice`); a password change closes the other sign-ins' sockets with 4001; the device list's `online` is
+true while the phone has a socket. Rooms and alerts, which Node cuts per device, are not sent to remote members yet
+(S5c). Checks: `AGENT_NAMED=1 SCRIPT=phone-socket-live.mts mobile-live.sh` (`SHOW=1` prints each side's answers)
+opens sockets as the phone, a browser, a borrowed id, an anonymous browser and the Mac's own window, and checks each
+rule above; 33 checks match.

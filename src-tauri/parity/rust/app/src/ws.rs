@@ -49,10 +49,22 @@ fn is_upgrade(headers: &HeaderMap) -> bool {
         .is_some_and(|v| v.eq_ignore_ascii_case("websocket"))
 }
 
-/// A layer before every route: upgrade requests are relayed, the rest go on.
+/// A layer before every route: upgrade requests are relayed, the rest go on. With LITEPLUS_AUTH=1 a remote device
+/// the gate let in is the hub's own member, with no socket to the original (which refuses every remote device).
 pub async fn relay_layer(State(node): State<Original>, req: Request, next: Next) -> Response {
     if !is_upgrade(req.headers()) {
         return next.run(req).await;
+    }
+    let remote = req
+        .extensions()
+        .get::<crate::remote_gate::Caller>()
+        .is_some_and(|c| !c.local);
+    if remote
+        && *crate::terminals::SWITCHED
+        && crate::signin::on()
+        && ["/", "/ws"].contains(&req.uri().path())
+    {
+        return remote_member(node, req).await;
     }
     let target = req
         .uri()
@@ -331,4 +343,112 @@ impl Rate {
         self.1 += 1;
         self.1 > MAX_PER_SECOND
     }
+}
+
+/// A remote device's socket, served by the hub alone.
+async fn remote_member(node: Original, req: Request) -> Response {
+    let query = req.uri().query().map(str::to_string);
+    let token = crate::remote_gate::socket_token(&req);
+    let address = crate::local::client_ip(&req);
+    let who = hub::remote_identity(req.headers(), query.as_deref(), token.as_deref(), &address);
+    let headers = req.headers().clone();
+    let (mut parts, _) = req.into_parts();
+    let upgrade = match WebSocketUpgrade::from_request_parts(&mut parts, &node).await {
+        Ok(u) => u,
+        Err(rejection) => return rejection.into_response(),
+    };
+    let protocols: Vec<String> = headers
+        .get("sec-websocket-protocol")
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.split(',').map(|p| p.trim().to_string()).collect())
+        .unwrap_or_default();
+    upgrade
+        .protocols(protocols)
+        .max_message_size(MAX_FRAME)
+        .on_upgrade(move |socket| remote_pump(socket, who))
+}
+
+/// What a remote member's socket does: the hub's snapshot and broadcasts out, its frames in, pinged every half minute.
+async fn remote_pump(socket: WebSocket, who: hub::Identity) {
+    let (mut tx, mut rx) = socket.split();
+    let (own_tx, mut own_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let Some(seq) = hub::join(who, own_tx) else {
+        let frame = CloseFrame {
+            code: TOO_MANY.0,
+            reason: TOO_MANY.1.into(),
+        };
+        let _ = tx.send(Browser::Close(Some(frame))).await;
+        return;
+    };
+    let member = Member {
+        who: Mutex::new(None),
+        seq: AtomicU64::new(seq),
+        alive: AtomicBool::new(true),
+    };
+    let mut rate = Rate::new();
+    let mut beat = tokio::time::interval(HEARTBEAT);
+    beat.tick().await;
+    // `None`: it went away; `Some(None)`: end it with no close frame (a revoked phone); else this close.
+    let why: Option<Option<(u16, String)>> = loop {
+        tokio::select! {
+            m = rx.next() => {
+                let Some(Ok(m)) = m else { break None };
+                let text = match &m {
+                    Browser::Ping(_) | Browser::Pong(_) => {
+                        member.alive.store(true, Ordering::SeqCst);
+                        continue;
+                    }
+                    Browser::Close(_) => break None,
+                    Browser::Text(t) => String::from(t.as_str()),
+                    Browser::Binary(b) => String::from_utf8_lossy(b).into_owned(),
+                };
+                if rate.is_over() {
+                    break Some(Some((RATE_LIMIT.0, RATE_LIMIT.1.into())));
+                }
+                if text.len() > MAX_PAYLOAD {
+                    break Some(Some((TOO_BIG.0, TOO_BIG.1.into())));
+                }
+                // What only the original has is nothing to a remote device.
+                hub::frame(seq, &text);
+            }
+            Some(text) = own_rx.recv() => {
+                if let Some(close) = text.strip_prefix(hub::CLOSE) {
+                    let (code, reason) = close.split_once(' ').unwrap_or((close, ""));
+                    let code = code.parse::<u16>().unwrap_or(1000);
+                    break Some((code != 1006).then(|| (code, reason.to_string())));
+                }
+                if tx.send(Browser::Text(text.into())).await.is_err() {
+                    break None;
+                }
+            }
+            _ = beat.tick() => {
+                if !member.alive.swap(false, Ordering::SeqCst) {
+                    break None;
+                }
+                if tx.send(Browser::Ping(Default::default())).await.is_err() {
+                    break None;
+                }
+            }
+        }
+    };
+    drop(member);
+    drop(own_rx);
+    let _ = tokio::time::timeout(CLOSING, async {
+        match why {
+            Some(Some((code, reason))) => {
+                let frame = CloseFrame {
+                    code,
+                    reason: reason.into(),
+                };
+                let _ = tx.send(Browser::Close(Some(frame))).await;
+                let _ = tx.close().await;
+            }
+            // `terminate()`: no close frame.
+            Some(None) => {}
+            None => {
+                let _ = tx.close().await;
+            }
+        }
+    })
+    .await;
 }

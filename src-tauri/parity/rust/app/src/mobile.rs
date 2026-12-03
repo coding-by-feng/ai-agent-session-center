@@ -5,8 +5,8 @@
 //! Left out (plan Q2 and the paired-computer decision): pairing through the AASC Cloud account (`/enroll` answers
 //! as Node does with no cloud connection; the account switch is kept and its status says there is no cloud), cloud phones and backend
 //! codes (no cloud: `NO_CLOUD`), a computer pairing (`platform: desktop` is refused) and the Mac's published
-//! addresses (none without a cloud, so `/identify` binds to the address the phone reached). `online` is false: the
-//! phone's socket is still the original's.
+//! addresses (none without a cloud, so `/identify` binds to the address the phone reached). `online`: the phone has a
+//! socket open with the hub.
 use std::sync::{LazyLock, Mutex};
 
 use axum::body::to_bytes;
@@ -40,7 +40,10 @@ fn with_auth<T>(f: impl FnOnce(&mut DeviceAuth<SqlStore>) -> T) -> T {
     };
     for e in events {
         match e {
-            Event::Revoked(r) | Event::SignedOut(r) => crate::signin::revoke_device(&r.id),
+            Event::Revoked(r) | Event::SignedOut(r) => {
+                crate::signin::revoke_device(&r.id);
+                crate::hub::disconnect_device(&r.id);
+            }
             Event::RemovedByOwner(..) => {}
         }
     }
