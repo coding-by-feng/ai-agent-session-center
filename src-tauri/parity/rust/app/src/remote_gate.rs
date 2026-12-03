@@ -110,29 +110,45 @@ fn quoted(text: &str) -> String {
 
 /// `phoneProfile`: a phone's request off the table, or on it with a rule not ported yet, answers like a
 /// missing route.
-fn phone_refusal(req: &Request, phone: &str) -> Option<Response> {
+async fn phone_refusal(method: &str, uri: &axum::http::Uri, phone: &str) -> Option<Response> {
     // `req.path` below the `/api` mount.
-    let rest = &req.uri().path()["/api".len()..];
+    let rest = &uri.path()["/api".len()..];
     let rest = if rest.is_empty() { "/" } else { rest };
-    match phone_rule_for(req.method().as_str(), rest) {
+    match phone_rule_for(method, rest) {
         Some(PhoneRule::Allow) => None,
-        Some(PhoneRule::Folders) => folders_refusal(req, phone),
-        // `terminal`: never an ops shell (`decodeURIComponent(req.path.split('/')[2])`).
-        Some(PhoneRule::Terminal) => {
+        Some(PhoneRule::Folders) => folders_refusal(uri, phone),
+        // `terminal`: never an ops shell (`decodeURIComponent(req.path.split('/')[2])`); `type` also only while the
+        // terminal's foreground program is an agent.
+        Some(rule @ (PhoneRule::Terminal | PhoneRule::Type)) => {
             let id = rest.split('/').nth(2).unwrap_or_default();
             let id = liteplus_server::remote_guard::decode(id);
-            crate::terminals::is_ops(&id).then(|| {
-                answer(
+            if crate::terminals::is_ops(&id) {
+                return Some(answer(
                     StatusCode::NOT_FOUND,
                     "{\"error\":\"Not found\",\"code\":\"PHONE_NOT_ALLOWED\"}",
-                )
-            })
+                ));
+            }
+            if rule == PhoneRule::Type && !agent_in_front(id).await {
+                return Some(answer(
+                    StatusCode::CONFLICT,
+                    "{\"error\":\"A phone can type only while the agent is running\",\"code\":\"AGENT_NOT_RUNNING\"}",
+                ));
+            }
+            None
         }
         _ => Some(answer(
             StatusCode::NOT_FOUND,
             "{\"error\":\"Not found\",\"code\":\"PHONE_NOT_ALLOWED\"}",
         )),
     }
+}
+
+/// `isAgentProcessName(getForegroundProcess(id))`.
+async fn agent_in_front(terminal: String) -> bool {
+    let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
+    let asked = tokio::task::spawn_blocking(move || crate::terminals::foreground(&terminal));
+    let name = asked.await.ok().flatten();
+    name.is_some_and(|n| liteplus_server::codex_ready::is_agent_process(&n, &home))
 }
 
 /// `PHONE_FOLDER_LISTS_PER_MINUTE`, counted per phone over `BUDGET_WINDOW_MS`.
@@ -160,9 +176,8 @@ fn over_budget(phone: &str, limit: u32) -> bool {
 
 /// The `folders` rule: the path as written must be a folder under the home that is not hidden or private (the
 /// route checks where it really leads), and a phone lists at most 60 a minute.
-fn folders_refusal(req: &Request, phone: &str) -> Option<Response> {
-    let requested = req
-        .uri()
+fn folders_refusal(uri: &axum::http::Uri, phone: &str) -> Option<Response> {
+    let requested = uri
         .query()
         .and_then(|q| form_urlencoded::parse(q.as_bytes()).find(|(k, _)| k == "path"))
         .map(|(_, v)| v.into_owned())
@@ -274,7 +289,12 @@ pub async fn gate(mut req: Request, next: Next) -> Response {
     };
     if caller.device.is_some()
         && !without_phone_profile(&path)
-        && let Some(refused) = phone_refusal(&req, caller.device.as_deref().unwrap_or(""))
+        && let Some(refused) = phone_refusal(
+            req.method().as_ref(),
+            &req.uri().clone(),
+            caller.device.as_deref().unwrap_or(""),
+        )
+        .await
     {
         return json_first(req, refused).await;
     }

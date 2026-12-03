@@ -6,7 +6,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-import { type Side, STRONG, ask, finish, launch, pairPhone, sessions, sides, step, truth } from './phone-harness.mts';
+import { type Side, STRONG, ask, finish, launch, mask, pairPhone, sessions, sides, step, truth } from './phone-harness.mts';
 
 await pairPhone();
 
@@ -38,13 +38,13 @@ for (const k of ['a', 'b']) await step(`queue for ${k}`, (s) => ask(s, `/api/ses
 await step('share the first', (s) => ask(s, `/api/sessions/${s.vars.a}/remote-visible`, { method: 'PUT', local: true, cookie: true, body: { remoteVisible: true } }));
 
 /** The visible part of a list: the ids it names, masked. */
-const ids = (body: unknown) => JSON.stringify(body).match(/"(?:sessionId|terminalId)":"[^"]*"/g)?.sort() ?? [];
+const ids = (s: Side, body: unknown) => (mask(s, JSON.stringify(body).match(/"(?:sessionId|terminalId)":"[^"]*"/g) ?? []) as string[]).sort();
 async function reads(who: string, as: (s: Side) => { bearer?: string; cookie?: boolean }) {
   const get = (s: Side, path: string) => ask(s, path, as(s));
   await step(`${who}: sessions`, async (s) => { const r = await get(s, '/api/sessions'); return { status: r.status, body: Object.keys(r.body ?? {}).sort() }; });
-  await step(`${who}: terminals`, async (s) => { const r = await get(s, '/api/terminals'); return { status: r.status, body: ids(r.body) }; });
-  await step(`${who}: queues`, async (s) => { const r = await get(s, '/api/queues'); return { status: r.status, body: ids(r.body) }; });
-  await step(`${who}: presence`, async (s) => { const r = await get(s, '/api/presence'); return { status: r.status, body: ids(r.body) }; });
+  await step(`${who}: terminals`, async (s) => { const r = await get(s, '/api/terminals'); return { status: r.status, body: ids(s, r.body) }; });
+  await step(`${who}: queues`, async (s) => { const r = await get(s, '/api/queues'); return { status: r.status, body: ids(s, r.body) }; });
+  await step(`${who}: presence`, async (s) => { const r = await get(s, '/api/presence'); return { status: r.status, body: ids(s, r.body) }; });
   await step(`${who}: known projects`, (s) => get(s, '/api/known-projects'));
   await step(`${who}: claude models`, async (s) => { const r = await get(s, '/api/claude/models'); return { status: r.status, body: Object.keys(r.body ?? {}) }; });
   for (const [what, path] of [['chat', 'chat'], ['transcript', 'transcript'], ['changes', 'changes'], ['changed file 0', 'changes/0'], ['changed file 1', 'changes/1'], ['context', 'context-breakdown'], ['source', 'source'], ['queue', 'queue'], ['subagent', 'subagents/agent-x/transcript']]) {
@@ -64,7 +64,7 @@ async function reads(who: string, as: (s: Side) => { bearer?: string; cookie?: b
   await step(`${who}: disk`, (s) => get(s, `/api/sessions/${s.vars.a}/disk`));
 }
 
-await step('Mac: queues', async (s) => { const r = await ask(s, '/api/queues', { local: true, cookie: true }); return { status: r.status, body: ids(r.body) }; });
+await step('Mac: queues', async (s) => { const r = await ask(s, '/api/queues', { local: true, cookie: true }); return { status: r.status, body: ids(s, r.body) }; });
 await reads('phone', (s) => ({ bearer: s.vars.session }));
 await step('browser signs in from the home network', (s) => ask(s, '/api/auth/login', { method: 'POST', body: { password: STRONG } }), (s, r) => {
   s.vars.browser = /auth_token=([0-9a-f]+)/.exec(r.setCookie ?? '')?.[1] ?? r.body?.token ?? '';

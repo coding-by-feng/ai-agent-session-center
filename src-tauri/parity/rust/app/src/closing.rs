@@ -264,8 +264,9 @@ pub async fn output(State(node): State<Original>, req: Request) -> Response {
 
 /// `POST /api/terminals/:id/write` and `/prefill-output`: a non-empty `data` string.
 pub async fn input(State(node): State<Original>, req: Request) -> Response {
-    let id = path_id(&req).filter(|id| mine(&req) && terminals::exists(id));
     let prefill = req.uri().path().ends_with("/prefill-output");
+    let remote = crate::local::is_gated_remote(&req) && !prefill;
+    let id = path_id(&req).filter(|id| (mine(&req) || remote) && terminals::exists(id));
     let (parts, body) = req.into_parts();
     let Ok(bytes) = crate::gate::read(body, MAX_BODY).await else {
         return axum::http::StatusCode::PAYLOAD_TOO_LARGE.into_response();
@@ -273,6 +274,18 @@ pub async fn input(State(node): State<Original>, req: Request) -> Response {
     let Some(id) = id else {
         return original::proxy(State(node), Request::from_parts(parts, Body::from(bytes))).await;
     };
+    // `mayTypeInto`: a remote device types only as itself, and drives the session from then on.
+    if remote {
+        let client = crate::hub::remote_client_id(&parts.headers, &parts.uri.to_string());
+        let session = crate::visibility::session_of_terminal(&id);
+        let Some(session) = session.filter(|_| !client.is_empty()) else {
+            return error(
+                409,
+                "{\"error\":\"This device was not recognised. Reload it and try again.\",\"code\":\"CONTROL_HELD\"}",
+            );
+        };
+        crate::hub::note(&units(&session), &client, true);
+    }
     let parsed = json_text(&parts.headers, &bytes);
     let data = match parsed.and_then(|t| parse(&units(t))) {
         Some(Json::Obj(o)) => match o.get(&units("data")) {

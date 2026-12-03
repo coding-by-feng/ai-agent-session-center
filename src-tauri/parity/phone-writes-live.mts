@@ -86,6 +86,34 @@ await step('the copies are shared', async (s) => {
   return { status: 200, body: copies.map((c) => (c ? { remoteVisible: c.remoteVisible ?? null, title: c.title } : null)) };
 });
 
+// Typing into a terminal: a phone only while the agent is in front; a remote device only as itself.
+const write = (s: Side, terminal: string, bearer: string, body: unknown, client?: string) =>
+  ask(s, `/api/terminals/${terminal}/write`, { method: 'POST', bearer, body, headers: client ? { 'x-aasc-client-id': client } : {} });
+await step('phone: type into the shared terminal', (s) => write(s, s.vars.ta, s.vars.session, { data: 'hi' }, 'phone-1'));
+await step('phone: type into the hidden terminal', (s) => write(s, s.vars.tb, s.vars.session, { data: 'hi' }, 'phone-1'));
+await step('browser: type without a device id', (s) => write(s, s.vars.ta, s.vars.browser, { data: 'hi' }));
+await step('browser: type as itself', (s) => write(s, s.vars.ta, s.vars.browser, { data: 'echo typed\r' }, 'browser-1'));
+await step('browser: type nothing', (s) => write(s, s.vars.ta, s.vars.browser, { data: '' }, 'browser-1'));
+await step('browser: type into the hidden terminal', (s) => write(s, s.vars.tb, s.vars.browser, { data: 'hi' }, 'browser-1'));
+await step('browser: type into no terminal', (s) => write(s, 'term-none', s.vars.browser, { data: 'hi' }, 'browser-1'));
+await step('the browser drives the shared session', async (s) => {
+  const r = await ask(s, '/api/presence', { local: true, cookie: true });
+  return { status: r.status, body: (r.body?.data?.controllers ?? []).map((c: any) => [c.sessionId, c.clientId, c.label]) };
+});
+await step('a second browser signs in', (s) => ask(s, '/api/auth/login', { method: 'POST', body: { password: STRONG } }), (s, r) => {
+  s.vars.browser2 = /auth_token=([0-9a-f]+)/.exec(r.setCookie ?? '')?.[1] ?? '';
+});
+await step('it types as the first browser', (s) => write(s, s.vars.ta, s.vars.browser2, { data: 'hi' }, 'browser-1'));
+await step('it types as itself', (s) => write(s, s.vars.ta, s.vars.browser2, { data: 'hi' }, 'browser-2'));
+const typed = new Map<Side, boolean>();
+await step('the Mac sees the typing', async (s) => {
+  await sleep(800);
+  const r = await ask(s, `/api/terminals/${s.vars.ta}/output`, { local: true, cookie: true });
+  typed.set(s, Buffer.from(r.body?.output ?? '', 'base64').toString().includes('echo typed'));
+  return { status: r.status, body: typed.get(s) };
+});
+truth('the typing reached the terminal', (s) => typed.get(s) === true);
+
 // Last: what ends a session.
 const phone = (s: Side) => s.vars.session;
 await step('phone: restart the hidden terminal', (s) => ask(s, `/api/sessions/${s.vars.b}/restart-terminal`, { method: 'POST', bearer: phone(s), body: {} }));

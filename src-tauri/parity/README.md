@@ -489,3 +489,12 @@ part 2), and S5c–S5d. Checks: `offline-compare.sh setters` 3 seeds × 20,000 m
 mobile-live.sh` (two fake claude sessions a side, one shared; a phone, then a password browser, write to both, copy the
 shared one, then restart, kill and remove) 108 checks match, the Mac sees the same card and queue. phone-reads, mobile,
 auth, access, lan, restart, lists, hub and readers live still match.
+
+**Phone writes, part 2a: typing (plan S5b, `LITEPLUS_AUTH=1` only).** `POST /terminals/:id/write` now serves a remote
+client the gate let through: the phone table's `type` rule (never an ops shell, 404; only while the terminal's foreground
+program is an agent, else 409 `AGENT_NOT_RUNNING`), then `mayTypeInto` (a remote device types only under its own
+`x-aasc-client-id`, bound to the sign-in that first used it as `clientBinding.ts` does, and drives the session from
+then on; else 409 `CONTROL_HELD`). Checks: `phone-writes-live.mts` now also types as the phone (refused: the fake
+claude is no agent process), as a browser with no id, its own id and another sign-in's, into the hidden terminal and a
+missing one; the Mac's presence shows the browser driving and the typed text reaches the terminal on both sides; 121
+checks match.

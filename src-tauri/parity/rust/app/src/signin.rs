@@ -129,6 +129,33 @@ pub fn device_of(token: Option<&str>) -> Option<String> {
         .and_then(|mut s| s.tokens.device_id(token, now_ms()))
 }
 
+/// Which sign-in first used each remote device id (`clientBinding.ts`).
+static BINDINGS: LazyLock<Mutex<std::collections::HashMap<String, String>>> =
+    LazyLock::new(Default::default);
+
+/// `bindRemoteClientId(clientId, getTokenLineage(token), isLineageAlive)`: the id is this sign-in's, now or from
+/// before; false when another live sign-in holds it.
+pub fn bind_client(client: &str, token: Option<&str>) -> bool {
+    let Ok(mut s) = STATE.lock() else {
+        return false;
+    };
+    let now = now_ms();
+    let Some(lineage) = s.tokens.lineage(token, now).filter(|_| !client.is_empty()) else {
+        return false;
+    };
+    let Ok(mut bindings) = BINDINGS.lock() else {
+        return false;
+    };
+    let free = match bindings.get(client) {
+        None => true,
+        Some(owner) => *owner == lineage || !s.tokens.lineage_alive(owner, now),
+    };
+    if free {
+        bindings.insert(client.to_string(), lineage);
+    }
+    free
+}
+
 /// `isPasswordEnabled()`.
 pub fn password_enabled() -> bool {
     STATE.lock().is_ok_and(|s| s.hash != Hash::None)

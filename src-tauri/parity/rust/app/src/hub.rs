@@ -83,6 +83,21 @@ pub fn client_id(headers: &HeaderMap) -> Units {
     first(header(headers, "x-aasc-client-id"), MAX_CLIENT_ID)
 }
 
+/// `clientIdFromRequest` for a remote client: its id, unless it is this Mac's device's or another sign-in's ('').
+pub fn remote_client_id(headers: &HeaderMap, url: &str) -> Units {
+    let client = client_id(headers);
+    if client.is_empty() {
+        return client;
+    }
+    let local = presence(|p| p.device(&client).is_some_and(|d| d.is_local)).unwrap_or(false);
+    let token = crate::signin::request_token(headers, url);
+    let text = String::from_utf16_lossy(&client);
+    match !local && crate::signin::bind_client(&text, token.as_deref()) {
+        true => client,
+        false => Units::new(),
+    }
+}
+
 /// `clientLabelFromRequest`.
 pub fn client_label(headers: &HeaderMap) -> Units {
     presence::label(&header(headers, "x-aasc-client-label"))
