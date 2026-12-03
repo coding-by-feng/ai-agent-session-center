@@ -41,6 +41,7 @@ pub mod launch_line;
 pub mod launch_queue;
 pub mod memory;
 pub mod model_catalog;
+pub mod network;
 pub mod notes;
 pub mod pending_requests;
 pub mod plan_usage;
