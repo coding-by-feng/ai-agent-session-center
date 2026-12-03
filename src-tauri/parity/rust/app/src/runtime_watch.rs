@@ -16,7 +16,7 @@ use liteplus_jsjson::{Units, parse, units};
 use liteplus_server::session_runtime;
 use liteplus_server::turns::{Check, Outcome, Said};
 
-use crate::closing::{mine, path_id, resolve};
+use crate::closing::{path_id, resolve};
 use crate::native::{DB, STORE, json, now_ms};
 use crate::original::{self, Original};
 
@@ -132,7 +132,7 @@ pub async fn resume_queue(State(node): State<Original>, req: Request) -> Respons
         let held = STORE.lock();
         held.is_ok_and(|mut s| s.resume_after_cancel(&units(id)))
     };
-    if let Some(id) = id.as_deref().filter(|_| mine(&req)) {
+    if let Some(id) = id.as_deref().filter(|_| crate::closing::served(&req)) {
         let resumed = resume(id);
         if resumed {
             announce(&units(id));

@@ -112,3 +112,18 @@ export async function pairPhone(): Promise<void> {
 }
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** The Mac's card list. */
+export const sessions = async (s: Side): Promise<Record<string, any>> => (await ask(s, '/api/sessions', { local: true, cookie: true })).body ?? {};
+
+/** A fake claude started from the Mac in `s.vars.work`, once its card is past connecting. */
+export async function launch(s: Side, title: string): Promise<{ id: string; terminal: string; transcript: string }> {
+  const r = await ask(s, '/api/terminals', { method: 'POST', local: true, cookie: true, body: { workingDir: s.vars.work, command: 'claude', sessionTitle: title, forceNew: true } });
+  const terminal = r.body?.terminalId ?? '';
+  for (let i = 0; i < 80; i++) {
+    const card = Object.values(await sessions(s)).find((c: any) => c.terminalId === terminal && c.status !== 'connecting') as any;
+    if (card) return { id: card.sessionId, terminal, transcript: card.transcriptPath ?? '' };
+    await sleep(250);
+  }
+  return { id: '', terminal, transcript: '' };
+}

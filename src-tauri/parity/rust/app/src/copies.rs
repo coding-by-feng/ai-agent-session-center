@@ -10,7 +10,7 @@ use liteplus_server::session_store::{
 };
 use liteplus_server::ssh::Quoting;
 
-use crate::closing::{card, error, mine, path_id, resolve, text};
+use crate::closing::{card, error, path_id, resolve, text};
 use crate::native::{DB, STORE, json, now_ms};
 use crate::original::{self, Original};
 use crate::restart;
@@ -119,7 +119,9 @@ pub fn card_like(
 }
 
 async fn copy(node: Original, req: Request, kind: &str, failed: &str) -> Response {
-    let asked = path_id(&req).filter(|_| mine(&req));
+    let asked = path_id(&req).filter(|_| crate::closing::served(&req));
+    // A fork or clone a remote client asks for is shared with it (AASC-28).
+    let shared = crate::local::is_gated_remote(&req);
     let found = asked.and_then(|a| Some((card(&resolve(&a)?)?, a)));
     let copied = found.map(|(mem, asked)| {
         let title = relaunch::copy_title(kind, &mem);
@@ -143,20 +145,30 @@ async fn copy(node: Original, req: Request, kind: &str, failed: &str) -> Respons
     }
     // Opening a terminal blocks.
     let failed = failed.to_string();
-    let done = move || open_copy(mem, line, title, asked, &failed);
+    let done = move || open_copy(mem, line, title, asked, &failed, shared);
     match tokio::task::spawn_blocking(done).await {
         Ok(answer) => answer,
         Err(_) => error(500, "{\"error\":\"Failed to create new terminal\"}"),
     }
 }
 
-fn open_copy(mem: Object, line: String, title: String, asked: String, failed: &str) -> Response {
+fn open_copy(
+    mem: Object,
+    line: String,
+    title: String,
+    asked: String,
+    failed: &str,
+    shared: bool,
+) -> Response {
     let dir = restart::relaunch_dir(&mem);
     let Some(opened) = restart::open_in(&dir, &mem, &line, Keeps::default(), Quoting::Raw) else {
         return error(500, &format!("{{\"error\":\"{failed}\"}}"));
     };
     restart::consume_link(&dir);
-    let new = card_like(&mem, &opened.id, dir, line, units(&title), asked);
+    let mut new = card_like(&mem, &opened.id, dir, line, units(&title), asked);
+    if shared {
+        new.restore.remote_visible = Some(true);
+    }
     register(&new, None);
     let terminal = opened.type_it();
     json(format!("{{\"ok\":true,\"terminalId\":\"{terminal}\"}}"))

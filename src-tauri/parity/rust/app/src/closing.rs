@@ -45,6 +45,12 @@ pub fn json_text<'a>(headers: &axum::http::HeaderMap, bytes: &'a [u8]) -> Option
 pub fn mine(req: &Request) -> bool {
     *terminals::SWITCHED && crate::local::is_plain_local(req)
 }
+
+/// `mine`, or (`LITEPLUS_AUTH=1`) a remote client the gate let through: for routes whose Node handler treats both
+/// alike (the visibility gates ran in `crate::visibility`).
+pub fn served(req: &Request) -> bool {
+    *terminals::SWITCHED && crate::local::is_served(req)
+}
 pub fn text(o: &Object, key: &str) -> Option<String> {
     match o.get(&units(key)) {
         Some(Json::Str(t)) if !t.is_empty() => Some(String::from_utf16_lossy(t)),
@@ -77,15 +83,28 @@ pub async fn kill(State(node): State<Original>, req: Request) -> Response {
         .get("x-aasc-client-id")
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| v.starts_with("mcp:"));
-    let found = path_id(&req).filter(|_| mine(&req) && !central);
+    let found = path_id(&req).filter(|_| served(&req) && !central);
     let found = found.and_then(|asked| Some((resolve(&asked)?, asked)));
+    let remote = crate::local::is_gated_remote(&req);
     let (parts, body) = req.into_parts();
     let Ok(bytes) = crate::gate::read(body, MAX_BODY).await else {
         return axum::http::StatusCode::PAYLOAD_TOO_LARGE.into_response();
     };
-    let parsed = json_text(&parts.headers, &bytes);
-    let confirmed = matches!(parsed.and_then(|t| parse(&units(t))), Some(Json::Obj(o))
-        if o.get(&units("confirm")) == Some(&Json::Bool(true)) && o.get(&units("expectTerminalId")).is_none());
+    let parsed = json_text(&parts.headers, &bytes).and_then(|t| parse(&units(t)));
+    // A remote client's body is judged here (the gate read it as Express does); the original refuses it.
+    if remote {
+        let express = match crate::local::express_body(&parts.headers, &bytes) {
+            Ok(body) => body,
+            Err(page) => return *page,
+        };
+        if let Some((status, refusal)) = session_edits::body_refusal("kill", express.as_ref()) {
+            return error(status, &String::from_utf16_lossy(&stringify(&refusal)));
+        }
+    }
+    // Not a central's: the terminal it names changes nothing (Node reads it for a central only).
+    let confirmed = matches!(&parsed, Some(Json::Obj(o))
+        if o.get(&units("confirm")) == Some(&Json::Bool(true))
+            && (remote || o.get(&units("expectTerminalId")).is_none()));
     let outside = found.as_ref().map(|(id, _)| id.clone());
     let outside = outside.filter(|id| {
         id.starts_with("external-") && card(id).is_some_and(|c| text(&c, "terminalId").is_none())
@@ -183,7 +202,7 @@ pub async fn kill(State(node): State<Original>, req: Request) -> Response {
 
 /// `DELETE /api/sessions/:id`.
 pub async fn delete(State(node): State<Original>, req: Request) -> Response {
-    let found = path_id(&req).filter(|_| mine(&req));
+    let found = path_id(&req).filter(|_| served(&req));
     let Some((id, asked)) = found.and_then(|asked| Some((resolve(&asked)?, asked))) else {
         return crate::edits::session_edit(State(node), req).await;
     };
@@ -221,7 +240,7 @@ pub async fn delete(State(node): State<Original>, req: Request) -> Response {
 
 /// `DELETE /api/terminals/:id`.
 pub async fn close_terminal(State(node): State<Original>, req: Request) -> Response {
-    match path_id(&req).filter(|id| mine(&req) && terminals::exists(id)) {
+    match path_id(&req).filter(|id| served(&req) && terminals::exists(id)) {
         Some(id) => {
             terminals::close(&id);
             json("{\"ok\":true}".into())
@@ -232,7 +251,7 @@ pub async fn close_terminal(State(node): State<Original>, req: Request) -> Respo
 
 /// `GET /api/terminals/:id/output`.
 pub async fn output(State(node): State<Original>, req: Request) -> Response {
-    let id = path_id(&req).filter(|id| mine(&req) && terminals::exists(id));
+    let id = path_id(&req).filter(|id| served(&req) && terminals::exists(id));
     let Some(bytes) = id.and_then(|id| terminals::snapshot(&id)) else {
         return original::proxy(State(node), req).await;
     };

@@ -270,23 +270,56 @@ pub async fn gate(mut req: Request, next: Next) -> Response {
     }
     let caller = match judge(&req) {
         Ok(c) => c,
-        Err(refused) => return *refused,
+        Err(refused) => return json_first(req, *refused).await,
     };
     if caller.device.is_some()
         && !without_phone_profile(&path)
         && let Some(refused) = phone_refusal(&req, caller.device.as_deref().unwrap_or(""))
     {
-        return refused;
+        return json_first(req, refused).await;
     }
     // Node's visibility gates (apiRouter.ts and the routers before it), for a phone and a remote browser alike.
     if !caller.local {
-        req = match crate::visibility::check(req).await {
+        // A JSON body is read first, to be looked at again when the gate refuses.
+        let json = crate::local::is_json_kind(req.headers());
+        let (parts, body) = req.into_parts();
+        let (asked, kept) = match json {
+            true => match crate::gate::read(body, 50 * 1024 * 1024).await {
+                Ok(bytes) => {
+                    let again = (parts.clone(), bytes.clone());
+                    let body = axum::body::Body::from(bytes);
+                    (Request::from_parts(parts, body), Some(again))
+                }
+                Err(()) => return StatusCode::PAYLOAD_TOO_LARGE.into_response(),
+            },
+            false => (Request::from_parts(parts, body), None),
+        };
+        req = match crate::visibility::check(asked).await {
             Ok(req) => req,
-            Err(refused) => return *refused,
+            Err(refused) => match kept {
+                Some((parts, bytes)) => {
+                    let again = Request::from_parts(parts, axum::body::Body::from(bytes));
+                    return json_first(again, *refused).await;
+                }
+                None => return *refused,
+            },
         };
     }
     req.extensions_mut().insert(caller);
     next.run(req).await
+}
+
+/// A refusal, unless the body is JSON that Express can't read: `express.json()` runs before every gate, and answers
+/// that with its 400 page first.
+async fn json_first(req: Request, refused: Response) -> Response {
+    let headers = req.headers().clone();
+    match crate::gate::read(req.into_body(), 50 * 1024 * 1024).await {
+        Ok(bytes) => match crate::local::express_body(&headers, &bytes) {
+            Ok(_) => refused,
+            Err(page) => *page,
+        },
+        Err(()) => refused,
+    }
 }
 
 /// With `LITEPLUS_AUTH=1`: a remote client the gate let through (signed in). Only routes that answer remote

@@ -11,15 +11,15 @@ use liteplus_server::db::{Db, Error};
 use liteplus_server::queue_write::{self, Done};
 use liteplus_server::snippets::{self, Revision};
 
-use crate::desk::taken;
+use crate::desk::taken_if;
 use crate::native::{ALIASES, DB, STORE, json, now_ms};
 use crate::original::Original;
 
 static REVISION: LazyLock<Mutex<Revision>> = LazyLock::new(Default::default);
 
-/// Rust answers it: switched, plainly local, with a database.
+/// Rust answers it: switched, with a database, plainly local or a remote client the gate let through.
 pub fn ours(req: &Request) -> bool {
-    DB.is_some() && crate::closing::mine(req)
+    DB.is_some() && crate::closing::served(req)
 }
 
 /// `GET` and `POST …/queue/sent`.
@@ -75,7 +75,7 @@ fn now_called() -> impl Fn(&str) -> String {
 
 /// `PUT …/queue`, `POST …/queue/items`, `GET` and `POST …/queue/sent`.
 pub async fn queue(State(node): State<Original>, req: Request) -> Response {
-    let (parts, _, body) = match taken(node, req).await {
+    let (parts, _, body) = match taken_if(node, req, true).await {
         Ok(taken) => taken,
         Err(answer) => return *answer,
     };
@@ -112,7 +112,7 @@ async fn blocking(work: impl FnOnce() -> Response + Send + 'static) -> Response 
 
 /// The saved prompts: `GET` and `POST /api/snippets`, `PATCH` and `DELETE …/:id`, `POST …/:id/use`, `…/import`.
 pub async fn saved(State(node): State<Original>, req: Request) -> Response {
-    let (parts, _, body) = match taken(node, req).await {
+    let (parts, _, body) = match taken_if(node, req, true).await {
         Ok(taken) => taken,
         Err(answer) => return *answer,
     };

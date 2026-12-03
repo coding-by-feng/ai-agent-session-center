@@ -11,16 +11,18 @@ use crate::original::Original;
 use crate::terminals::SWITCHED;
 
 /// What `express.json()` leaves in `req.body`; `None` when it refuses the request.
-fn read_body(headers: &HeaderMap, bytes: &[u8]) -> Option<Object> {
+fn is_json(headers: &HeaderMap) -> bool {
     let kind = headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
-    let is_json = kind
-        .split(';')
+    kind.split(';')
         .next()
-        .is_some_and(|k| k.trim().eq_ignore_ascii_case("application/json"));
-    if !is_json || bytes.is_empty() {
+        .is_some_and(|k| k.trim().eq_ignore_ascii_case("application/json"))
+}
+
+fn read_body(headers: &HeaderMap, bytes: &[u8]) -> Option<Object> {
+    if !is_json(headers) || bytes.is_empty() {
         return Some(Object::default());
     }
     match parse(&units(std::str::from_utf8(bytes).ok()?))? {
@@ -134,9 +136,28 @@ pub async fn apply(
     id: &str,
     action: &str,
     bytes: &[u8],
+    remote: bool,
 ) -> Option<Response> {
     if !*SWITCHED {
         return None;
+    }
+    // Only the Mac changes what is shared; Node says so before it looks at the card or the body.
+    if remote && action == "remote-visible" {
+        return Some(crate::closing::error(
+            403,
+            "{\"error\":\"Only the host machine can change remote visibility\"}",
+        ));
+    }
+    if remote {
+        // Express's body as Node's schemas see it: none without a JSON body, its 400 page for one that isn't JSON.
+        let express = match crate::local::express_body(headers, bytes) {
+            Ok(body) => body,
+            Err(page) => return Some(*page),
+        };
+        if let Some((status, refusal)) = session_edits::body_refusal(action, express.as_ref()) {
+            let text = String::from_utf16_lossy(&stringify(&refusal));
+            return Some(crate::closing::error(status, &text));
+        }
     }
     let body = read_body(headers, bytes)?;
     if !accepts(action, &body) {
@@ -151,12 +172,20 @@ pub async fn apply(
         return Some(json(format!("{{\"ok\":true,\"shared\":{}}}", share_all())));
     }
     if action == "pinned-order" {
-        let Some(Edit::PinnedOrder(ids, _)) = session_edits::from_route(action, &body, false)
+        let Some(Edit::PinnedOrder(ids, _)) = session_edits::from_route(action, &body, remote)
         else {
             return None;
         };
+        // A remote client names only sessions it can see, and its order places only those (Nov 18 2026).
+        let named = |i: &Units| crate::visibility::can_see(&String::from_utf16_lossy(i));
+        if remote && !ids.iter().all(named) {
+            return Some(crate::closing::error(
+                404,
+                "{\"ok\":false,\"error\":\"Session not found\"}",
+            ));
+        }
         let changed = match STORE.lock() {
-            Ok(mut s) => session_edits::set_pinned_order(&mut s, &ids, false),
+            Ok(mut s) => session_edits::set_pinned_order(&mut s, &ids, remote),
             Err(_) => Vec::new(),
         };
         for id in &changed {

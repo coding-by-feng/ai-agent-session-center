@@ -11,7 +11,7 @@ use liteplus_server::relaunch;
 use liteplus_server::session_edits::{self, Edit};
 use liteplus_server::ssh::{self, Quoting};
 
-use crate::closing::{card, error, mine, path_id, resolve, text};
+use crate::closing::{card, error, path_id, resolve, text};
 use crate::native::{STORE, json, now_ms};
 use crate::original::{self, Original};
 use crate::terminals::{self, Keeps, Opened};
@@ -180,7 +180,7 @@ fn plain_id(id: &str) -> bool {
 
 /// `POST /api/sessions/:id/resume`.
 pub async fn resume(State(node): State<Original>, req: Request) -> Response {
-    let asked = path_id(&req).filter(|id| mine(&req) && plain_id(id));
+    let asked = path_id(&req).filter(|id| crate::closing::served(&req) && plain_id(id));
     if let Some(busy) = asked.as_deref().and_then(refuse_while_restarting) {
         return busy;
     }
@@ -293,7 +293,7 @@ fn reconnects() -> std::sync::MutexGuard<'static, Reconnects> {
 
 /// `POST /api/sessions/:id/reconnect-terminal`.
 pub async fn reconnect(State(node): State<Original>, req: Request) -> Response {
-    let asked = path_id(&req).filter(|_| mine(&req));
+    let asked = path_id(&req).filter(|_| crate::closing::served(&req));
     if let Some(busy) = asked.as_deref().and_then(refuse_while_restarting) {
         return busy;
     }
@@ -357,7 +357,7 @@ fn reconnect_card(mem: Object, healed: bool, id: String) -> Response {
 
 /// `POST /api/sessions/:id/restart-terminal` (`{confirm: true}`).
 pub async fn restart(State(node): State<Original>, req: Request) -> Response {
-    let asked = path_id(&req).filter(|id| mine(&req) && plain_id(id));
+    let asked = path_id(&req).filter(|id| crate::closing::served(&req) && plain_id(id));
     let (parts, body) = req.into_parts();
     let Ok(bytes) = crate::gate::read(body, MAX_BODY).await else {
         return axum::http::StatusCode::PAYLOAD_TOO_LARGE.into_response();

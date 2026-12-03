@@ -46,6 +46,8 @@ pub async fn clear_all(state: State<Original>, req: Request) -> Response {
 
 pub async fn session_edit(State(node): State<Original>, req: Request) -> Response {
     let remote = !crate::local::is_plain_local(&req);
+    // A remote client the gate let through: Rust's cards answer it here, with Node's remote rules.
+    let gated = crate::local::is_gated_remote(&req);
     let is_delete = req.method() == axum::http::Method::DELETE;
     let path = req.uri().path().to_string();
     let (parts, body) = req.into_parts();
@@ -53,10 +55,11 @@ pub async fn session_edit(State(node): State<Original>, req: Request) -> Respons
         return (StatusCode::PAYLOAD_TOO_LARGE, "payload too large").into_response();
     };
     // The original's own checks come first in what it refuses; the Rust cards it does not have are set here.
-    if !remote
+    if (!remote || gated)
         && !is_delete
         && let Some((id, action)) = target(&path)
-        && let Some(res) = crate::setters::apply(&node, &parts.headers, &id, &action, &bytes).await
+        && let Some(res) =
+            crate::setters::apply(&node, &parts.headers, &id, &action, &bytes, gated).await
     {
         return res;
     }

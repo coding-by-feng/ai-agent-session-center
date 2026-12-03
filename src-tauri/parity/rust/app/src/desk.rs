@@ -52,7 +52,17 @@ const LARGE: usize = 256 * 1024;
 
 /// A request that is ours, with its body; or the answer it gets instead.
 pub async fn taken(node: Original, req: Request) -> Result<(Parts, Bytes, Json), Box<Response>> {
-    if !mine(&req) {
+    let ours = mine(&req);
+    taken_if(node, req, ours).await
+}
+
+/// `taken`, for a route that decided itself whether the request is its own.
+pub async fn taken_if(
+    node: Original,
+    req: Request,
+    ours: bool,
+) -> Result<(Parts, Bytes, Json), Box<Response>> {
+    if !ours {
         return Err(original::proxy(State(node), req).await.into());
     }
     let (parts, body) = req.into_parts();

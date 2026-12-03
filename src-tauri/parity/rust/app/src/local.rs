@@ -142,6 +142,38 @@ pub fn is_gated_remote(req: &Request) -> bool {
             .is_some_and(|c| !c.local)
 }
 
+/// Express's finalhandler page for a body-parser SyntaxError, as the packaged (production) Node sends it.
+pub fn bad_json() -> axum::response::Response {
+    use axum::response::IntoResponse;
+    (
+        axum::http::StatusCode::BAD_REQUEST,
+        [
+            (axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (axum::http::header::CONTENT_SECURITY_POLICY, "default-src 'none'"),
+            (axum::http::header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Error</title>\n</head>\n<body>\n<pre>Bad Request</pre>\n</body>\n</html>\n",
+    )
+        .into_response()
+}
+
+/// `req.body` as `express.json()` leaves it: none without a JSON body, its 400 page for one that is not an object or
+/// an array.
+pub fn express_body(
+    headers: &HeaderMap,
+    bytes: &[u8],
+) -> Result<Option<liteplus_jsjson::Json>, Box<axum::response::Response>> {
+    use liteplus_jsjson::Json;
+    if !is_json_kind(headers) || bytes.is_empty() {
+        return Ok(None);
+    }
+    let text = std::str::from_utf8(bytes).ok();
+    match text.and_then(|t| liteplus_jsjson::parse(&liteplus_jsjson::units(t))) {
+        Some(j @ (Json::Obj(_) | Json::Arr(_))) => Ok(Some(j)),
+        _ => Err(Box::new(bad_json())),
+    }
+}
+
 /// A route ported for remote clients answers this request: plainly local, or a gated remote client.
 pub fn is_served(req: &Request) -> bool {
     is_plain_local(req) || is_gated_remote(req)

@@ -331,9 +331,136 @@ pub fn from_route(action: &str, body: &Object, remote: bool) -> Option<Edit> {
     })
 }
 
+/// `validateBody`'s join: `<path>: <message>; …`.
+fn joined(issues: Vec<String>) -> Option<String> {
+    (!issues.is_empty()).then(|| issues.join("; "))
+}
+
+/// zod's `z.object({ <key>: <check> })` on a body that may be no object at all.
+fn object_issues(
+    body: Option<&Json>,
+    check: impl FnOnce(&Object, &mut Vec<String>),
+) -> Vec<String> {
+    let mut out = Vec::new();
+    match body {
+        Some(Json::Obj(o)) => check(o, &mut out),
+        other => out.push(crate::zod::expected("", "object", other)),
+    }
+    out
+}
+
+/// What Node answers a setter route whose body its schema refuses (`validateBody` 400 `{success:false}`, the alert
+/// routes' 400 `{ok:false}`), for a body as Express read it (`None`: no JSON body). None: the body is taken.
+pub fn body_refusal(action: &str, body: Option<&Json>) -> Option<(u16, Json)> {
+    let field = |o: &Object, k: &str| o.get(&units(k)).cloned();
+    let text = |key: &'static str, min: Option<usize>, max: usize| {
+        object_issues(body, move |o, out| {
+            crate::zod::string(key, field(o, key).as_ref(), min, max, out)
+        })
+    };
+    let flag = |key: &'static str| {
+        object_issues(body, move |o, out| {
+            let v = field(o, key);
+            if !matches!(v, Some(Json::Bool(_))) {
+                out.push(crate::zod::expected(key, "boolean", v.as_ref()));
+            }
+        })
+    };
+    let issues = match action {
+        "title" => text("title", None, 500),
+        "remark" => text("remark", None, 200),
+        "accent-color" => text("color", Some(1), 50),
+        "character-model" => text("model", Some(1), 50),
+        "pinned" => flag("pinned"),
+        "pinned-order" => object_issues(body, |o, out| {
+            let v = field(o, "sessionIds");
+            match &v {
+                Some(Json::Arr(ids)) => {
+                    for (i, id) in ids.iter().enumerate() {
+                        crate::zod::string(&format!("sessionIds.{i}"), Some(id), Some(1), 200, out);
+                    }
+                }
+                other => out.push(crate::zod::expected("sessionIds", "array", other.as_ref())),
+            }
+            if let Some(v) = &v {
+                crate::zod::length_issues("sessionIds", v, Some(1), 500, out);
+            }
+        }),
+        // `killSessionSchema`.
+        "kill" => object_issues(body, |o, out| {
+            if field(o, "confirm") != Some(Json::Bool(true)) {
+                out.push("confirm: Invalid input: expected true".into());
+            }
+            if let Some(v) = field(o, "expectTerminalId") {
+                crate::zod::string("expectTerminalId", Some(&v), Some(1), 200, out);
+            }
+        }),
+        "muted" | "alerted" | "alert-level" => {
+            let o = match body {
+                Some(Json::Obj(o)) => Some(o),
+                _ => None,
+            };
+            let ok = match (action, o) {
+                ("alert-level", Some(o)) => match o.get(&units("level")) {
+                    Some(Json::Str(s)) => ALERT_LEVELS.iter().any(|l| units(l) == *s),
+                    v => v == Some(&Json::Null),
+                },
+                (_, Some(o)) => matches!(o.get(&units(action)), Some(Json::Bool(_))),
+                _ => false,
+            };
+            if ok {
+                return None;
+            }
+            let msg = match action {
+                "alert-level" => {
+                    format!("level must be one of {}, or null", ALERT_LEVELS.join(", "))
+                }
+                a => format!("{a} must be true or false"),
+            };
+            let mut o = Object::default();
+            o.set(units("ok"), Json::Bool(false));
+            o.set(units("error"), Json::Str(units(&msg)));
+            return Some((400, Json::Obj(o)));
+        }
+        _ => Vec::new(),
+    };
+    let msg = joined(issues)?;
+    let mut o = Object::default();
+    o.set(units("success"), Json::Bool(false));
+    o.set(units("error"), Json::Str(units(&msg)));
+    Some((400, Json::Obj(o)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refuses_bodies_like_zod() {
+        let text = |r: Option<(u16, Json)>| {
+            r.map(|(s, b)| (s, String::from_utf16_lossy(&liteplus_jsjson::stringify(&b))))
+        };
+        let j = |t: &str| liteplus_jsjson::parse(&units(t)).expect("json");
+        assert_eq!(
+            text(body_refusal("title", None)),
+            Some((400, r#"{"success":false,"error":": Invalid input: expected object, received undefined"}"#.into()))
+        );
+        assert_eq!(
+            text(body_refusal("kill", Some(&j(r#"{"expectTerminalId":""}"#)))),
+            Some((400, r#"{"success":false,"error":"confirm: Invalid input: expected true; expectTerminalId: Too small: expected string to have >=1 characters"}"#.into()))
+        );
+        assert_eq!(
+            text(body_refusal("muted", Some(&j("[]")))),
+            Some((
+                400,
+                r#"{"ok":false,"error":"muted must be true or false"}"#.into()
+            ))
+        );
+        assert_eq!(
+            text(body_refusal("pinned", Some(&j(r#"{"pinned":false}"#)))),
+            None
+        );
+    }
 
     #[test]
     fn switches_pick_a_level() {

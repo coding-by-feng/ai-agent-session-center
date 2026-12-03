@@ -473,3 +473,19 @@ sessions a side with the same transcript, one shared; a phone, then a password b
 and the hidden one, the history and the Mac-only routes; the phone's chat shows the secret call hidden, the browser's
 the text) 88 checks match. `phone-harness.mts` holds what both phone live checks share; auth, access, lan and mobile live
 still match.
+
+**Phone writes, part 1 (plan S5b, `LITEPLUS_AUTH=1` only).** For a remote client the gate let through, the front door now
+answers a shared session's writes itself: title, remark, muted, alerted, pinned, accent colour, character model, AI
+popup, the pin order (a remote client names only shared sessions, 404 otherwise, and places only those), the queue,
+sent prompts, saved prompts, queue resume, recap, fork and clone (the copy is shared with the client that asked, as
+Node's AASC-28), resume, restart and reconnect, kill, removing the card and closing its terminal. Changing what is
+shared is the Mac's (403, as Node). A body Node's schema refuses gets Node's 400 (`liteplus-server::session_edits::
+body_refusal`: zod 4's messages for the setter and kill schemas, the alert routes' own), and a body that isn't JSON
+gets Express's 400 page before any gate refuses, as `express.json()` runs first (`remote_gate.rs` `json_first`,
+`local.rs` `express_body`). Still the original's for remote callers: the kill of a card AASC did not start (an outside
+agent, a cached pid), typing into a terminal, prompts, answers, launches, presence control and the live socket (S5b
+part 2), and S5c–S5d. Checks: `offline-compare.sh setters` 3 seeds × 20,000 match against zod with the route's schemas
+(the run stops if the sources no longer hold them), all 21 outcomes reached; `SCRIPT=phone-writes-live.mts
+mobile-live.sh` (two fake claude sessions a side, one shared; a phone, then a password browser, write to both, copy the
+shared one, then restart, kill and remove) 108 checks match, the Mac sees the same card and queue. phone-reads, mobile,
+auth, access, lan, restart, lists, hub and readers live still match.

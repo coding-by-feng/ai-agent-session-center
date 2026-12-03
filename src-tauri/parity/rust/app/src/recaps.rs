@@ -12,7 +12,7 @@ use liteplus_server::claude_print::{self, Failed};
 use liteplus_server::db::Val;
 use liteplus_server::recap;
 
-use crate::closing::{card, error, json_text, mine, path_id, resolve};
+use crate::closing::{card, error, json_text, path_id, resolve};
 use crate::native::{DB, STORE, json, now_ms};
 use crate::original::{self, Original};
 
@@ -74,7 +74,7 @@ fn set_recap(id: &str, recap: Recap) {
 
 /// `POST /api/sessions/:id/recap`: 202 at once, the answer arrives on the card.
 pub async fn recap(State(node): State<Original>, req: Request) -> Response {
-    let asked = path_id(&req).filter(|_| mine(&req));
+    let asked = path_id(&req).filter(|_| crate::closing::served(&req));
     let found = asked.and_then(|a| Some((card(&resolve(&a)?)?, a)));
     let Some((mem, asked)) = found else {
         return original::proxy(State(node), req).await;
@@ -205,7 +205,7 @@ fn summary_prompt(body: &Object, central: bool) -> Option<Units> {
 
 /// `POST /api/sessions/:id/summarize`: keeps the summary on the card and archives it.
 pub async fn summarize(State(node): State<Original>, req: Request) -> Response {
-    let asked = path_id(&req).filter(|a| mine(&req) && resolve(a).is_some());
+    let asked = path_id(&req).filter(|a| crate::closing::served(&req) && resolve(a).is_some());
     let (parts, body) = req.into_parts();
     let Ok(bytes) = crate::gate::read(body, MAX_BODY).await else {
         return axum::http::StatusCode::PAYLOAD_TOO_LARGE.into_response();

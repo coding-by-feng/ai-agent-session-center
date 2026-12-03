@@ -6,21 +6,9 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-import { type Side, STRONG, ask, finish, pairPhone, sides, sleep, step, truth } from './phone-harness.mts';
+import { type Side, STRONG, ask, finish, launch, pairPhone, sessions, sides, step, truth } from './phone-harness.mts';
 
 await pairPhone();
-
-const sessions = async (s: Side) => (await ask(s, '/api/sessions', { local: true, cookie: true })).body ?? {};
-async function launch(s: Side, title: string): Promise<{ id: string; terminal: string; transcript: string }> {
-  const r = await ask(s, '/api/terminals', { method: 'POST', local: true, cookie: true, body: { workingDir: s.vars.work, command: 'claude', sessionTitle: title, forceNew: true } });
-  const terminal = r.body?.terminalId ?? '';
-  for (let i = 0; i < 80; i++) {
-    const card = Object.values(await sessions(s)).find((c: any) => c.terminalId === terminal && c.status !== 'connecting') as any;
-    if (card) return { id: card.sessionId, terminal, transcript: card.transcriptPath ?? '' };
-    await sleep(250);
-  }
-  return { id: '', terminal, transcript: '' };
-}
 
 for (const s of sides) {
   const home = (await ask(s, '/api/folders?path=~', { bearer: s.vars.session })).body?.data?.home ?? '';
