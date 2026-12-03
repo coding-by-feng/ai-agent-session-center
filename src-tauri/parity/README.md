@@ -530,5 +530,7 @@ foreground program is not an agent (409 `AGENT_NOT_RUNNING`). Checks: `offline-c
 `answerKeysFor` and `cleanTypedAnswer`, zod 4 with the schema text guarded) 6 seeds × 20,000 match; `AGENT_NAMED=1
 SCRIPT=phone-answer-live.mts mobile-live.sh` (the fake claude gained `/permalways` and `/question`) answers a
 permission, a question with a typed answer and an always-allowable permission from the phone, a browser and the Mac,
-with the refusals above, checks the keys that reached the agent and runs out the phone's minute; 47 checks match. Not
-yet: interrupt/keys and the remote live socket.
+with the refusals above, checks the keys that reached the agent and runs out the phone's minute. A central's
+`/sessions/:id/interrupt` and `/keys` stay this Mac's (the original's); a remote caller the gate let through now gets
+their own 403 `This Mac only` (after the JSON parse) from the door, checked in the same run: 57 checks match. Not yet:
+the remote live socket.

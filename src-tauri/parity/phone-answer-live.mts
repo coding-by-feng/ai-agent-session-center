@@ -109,4 +109,15 @@ await step('phone: answers past its minute', async (s) => {
 });
 truth('the phone was held back', (s) => limited.get(s) === 429);
 await step('the Mac still may', (s) => answer(s, null, { choice: 'deny' }));
+
+// A central's interrupt and keys: this Mac's only.
+for (const route of ['interrupt', 'keys']) {
+  const post = (s: Side, bearer: string, session: string, o: { body?: unknown; raw?: string } = {}) =>
+    ask(s, `/api/sessions/${session}/${route}`, { method: 'POST', bearer, ...o });
+  await step(`browser: ${route}`, (s) => post(s, browser(s), s.vars.a, { body: { confirm: true, key: 'esc' } }));
+  await step(`browser: ${route}, no body`, (s) => post(s, browser(s), s.vars.a));
+  await step(`browser: ${route}, not JSON`, (s) => post(s, browser(s), s.vars.a, { raw: '{x' }));
+  await step(`browser: ${route} the hidden session`, (s) => post(s, browser(s), s.vars.b, { body: { confirm: true } }));
+  await step(`phone: ${route}`, (s) => post(s, phone(s), s.vars.a, { body: { confirm: true } }));
+}
 finish();

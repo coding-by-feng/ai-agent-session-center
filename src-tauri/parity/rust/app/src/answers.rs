@@ -227,3 +227,22 @@ pub async fn answer(State(node): State<Original>, req: Request) -> Response {
     clear(&card.id, &request);
     error(202, "{\"success\":true,\"data\":{\"accepted\":true}}")
 }
+
+/// `POST /api/sessions/:id/interrupt` and `/keys` (`sessionInterruptRouter.ts`, `sessionKeysRouter.ts`): a central's,
+/// on this Mac only. A remote caller the gate let through gets their 403 after Express's JSON parse; this Mac's call
+/// is still the original's.
+pub async fn mac_only(State(node): State<Original>, req: Request) -> Response {
+    if !crate::local::is_gated_remote(&req) {
+        return original::proxy(State(node), req).await;
+    }
+    let (parts, body) = req.into_parts();
+    let Ok(bytes) = crate::gate::read(body, 50 * 1024 * 1024).await else {
+        return axum::response::IntoResponse::into_response(
+            axum::http::StatusCode::PAYLOAD_TOO_LARGE,
+        );
+    };
+    if let Err(page) = crate::local::express_body(&parts.headers, &bytes) {
+        return *page;
+    }
+    error(403, "{\"ok\":false,\"error\":\"This Mac only\"}")
+}
