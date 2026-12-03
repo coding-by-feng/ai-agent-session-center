@@ -110,17 +110,65 @@ fn quoted(text: &str) -> String {
 
 /// `phoneProfile`: a phone's request off the table, or on it with a rule not ported yet, answers like a
 /// missing route.
-fn phone_refusal(req: &Request) -> Option<Response> {
+fn phone_refusal(req: &Request, phone: &str) -> Option<Response> {
     // `req.path` below the `/api` mount.
     let rest = &req.uri().path()["/api".len()..];
     let rest = if rest.is_empty() { "/" } else { rest };
     match phone_rule_for(req.method().as_str(), rest) {
         Some(PhoneRule::Allow) => None,
+        Some(PhoneRule::Folders) => folders_refusal(req, phone),
         _ => Some(answer(
             StatusCode::NOT_FOUND,
             "{\"error\":\"Not found\",\"code\":\"PHONE_NOT_ALLOWED\"}",
         )),
     }
+}
+
+/// `PHONE_FOLDER_LISTS_PER_MINUTE`, counted per phone over `BUDGET_WINDOW_MS`.
+const PHONE_FOLDER_LISTS_PER_MINUTE: u32 = 60;
+const BUDGET_WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
+static FOLDER_LISTS: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, u32)>>,
+> = std::sync::LazyLock::new(Default::default);
+
+/// `overBudget`: one more in this phone's current minute; true past the limit.
+fn over_budget(phone: &str, limit: u32) -> bool {
+    let mut buckets = FOLDER_LISTS.lock().unwrap_or_else(|p| p.into_inner());
+    let now = std::time::Instant::now();
+    match buckets.get_mut(phone) {
+        Some((start, count)) if now.duration_since(*start) < BUDGET_WINDOW => {
+            *count += 1;
+            *count > limit
+        }
+        _ => {
+            buckets.insert(phone.to_string(), (now, 1));
+            false
+        }
+    }
+}
+
+/// The `folders` rule: the path as written must be a folder under the home that is not hidden or private (the
+/// route checks where it really leads), and a phone lists at most 60 a minute.
+fn folders_refusal(req: &Request, phone: &str) -> Option<Response> {
+    let requested = req
+        .uri()
+        .query()
+        .and_then(|q| form_urlencoded::parse(q.as_bytes()).find(|(k, _)| k == "path"))
+        .map(|(_, v)| v.into_owned())
+        .unwrap_or_default();
+    let home = std::env::var("HOME").unwrap_or_default();
+    if liteplus_server::folders::written_folder(&requested, &home).is_none() {
+        return Some(answer(
+            StatusCode::NOT_FOUND,
+            "{\"error\":\"Not found\",\"code\":\"PHONE_NOT_ALLOWED\"}",
+        ));
+    }
+    over_budget(phone, PHONE_FOLDER_LISTS_PER_MINUTE).then(|| {
+        answer(
+            StatusCode::TOO_MANY_REQUESTS,
+            "{\"error\":\"Too many folder lists from this phone; try again in a minute\",\"code\":\"PHONE_RATE_LIMITED\"}",
+        )
+    })
 }
 
 /// The socket gate: an Origin naming another host, then the password (4001) or, without one, a remote device
@@ -215,7 +263,7 @@ pub async fn gate(mut req: Request, next: Next) -> Response {
     };
     if caller.device.is_some()
         && !without_phone_profile(&path)
-        && let Some(refused) = phone_refusal(&req)
+        && let Some(refused) = phone_refusal(&req, caller.device.as_deref().unwrap_or(""))
     {
         return refused;
     }

@@ -24,6 +24,7 @@ pub mod diff;
 pub mod discovery;
 pub mod file_index;
 pub mod floating;
+pub mod folders;
 pub mod frames;
 pub mod history_resume;
 pub mod hook_queue;

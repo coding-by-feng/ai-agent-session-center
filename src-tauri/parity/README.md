@@ -445,3 +445,13 @@ development error page (the door sends the packaged one). Checks: `offline-compa
 interactive, every outcome reached) and `network` 3 seeds × 20,000 match; `mobile-live.sh` (a fake phone on the
 home-network address against both servers: pair, Allow, sign in, proofs checked with Node's own `deviceProofs.ts`,
 rename, sign-out, unpair, deny, revoke, a password change, the limiter) 112 checks match, 1 known difference shown.
+
+**Folder picker (plan S4c, `LITEPLUS_AUTH=1` only).** The front door answers `GET /api/folders?path=` itself
+(`folderRouter.ts`, `homeFolders.ts`): `liteplus-server::folders` resolves the path under the home without and then with
+its links, refuses hidden folders, `~/Library` and secret-looking names (`secretPaths.ts`) either way, lists at most 500
+subfolders of the first 5000 entries in Node's order (`Intl.Collator` numeric, base strength, through ICU) and answers
+404 for anything else or a path over 1024 units. A phone's request first meets the gate's `folders` rule: the written
+path must pass, and a phone lists at most 60 a minute (429 `PHONE_RATE_LIMITED`). Not matched: a `path[]=` query (qs
+reads it, the door doesn't). Checks: `offline-compare.sh folders` (a made-up home with hidden, secret, linked, looping,
+numbered and accented folders and one past the scan limit; every case reached) 4 seeds × 3000 match; `mobile-live.sh`
+now lists folders as the phone and the desktop and runs the phone into the budget: 132 checks match.

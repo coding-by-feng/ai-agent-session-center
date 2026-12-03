@@ -619,6 +619,10 @@ pub fn router() -> Router<Original> {
             "/api/auth/password",
             axum::routing::post(crate::signin::set_password).fallback(original::proxy),
         )
+        .route(
+            "/api/folders",
+            get(crate::mobile::folders).fallback(original::proxy),
+        )
         .route("/api/mobile", axum::routing::any(crate::mobile::route))
         .route(
             "/api/mobile/{*rest}",

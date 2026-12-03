@@ -370,3 +370,39 @@ fn no_cloud() -> Response {
         Some("NO_CLOUD"),
     )
 }
+
+/// `GET /api/folders?path=` (`folderRouter.ts`), the phone's folder picker; behind the `/api` gate and the phone
+/// table like Node's. With sign-in off, the original's.
+pub async fn folders(State(node): State<Original>, req: Request) -> Response {
+    if !crate::signin::on() {
+        return original::proxy(State(node), req).await;
+    }
+    // Express's query parser: the first `path` when it is repeated, '' when missing.
+    let requested = req
+        .uri()
+        .query()
+        .and_then(|q| form_urlencoded::parse(q.as_bytes()).find(|(k, _)| k == "path"))
+        .map(|(_, v)| v.into_owned())
+        .unwrap_or_default();
+    let home = std::env::var("HOME").unwrap_or_default();
+    let listing =
+        tokio::task::spawn_blocking(move || liteplus_server::folders::answer(&requested, &home))
+            .await
+            .ok()
+            .flatten();
+    let mut res = match listing {
+        Some(data) => ok(Some(data)),
+        None => send(
+            StatusCode::NOT_FOUND,
+            obj(vec![
+                ("success", Json::Bool(false)),
+                ("error", s("This folder can’t be browsed from here")),
+            ]),
+        ),
+    };
+    res.headers_mut().insert(
+        header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-store"),
+    );
+    res
+}

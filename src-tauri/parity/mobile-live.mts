@@ -5,6 +5,7 @@
 // password change unpairs the rest; then the limiter. Random values (codes, ids, tokens, times, the TLS pin, the
 // port) are masked; each proof is checked against what Node's own deviceProofs.ts computes from that side's values.
 import { randomBytes, randomUUID } from 'node:crypto';
+import { mkdirSync, symlinkSync } from 'node:fs';
 
 const { NODE, RUST, LAN, ROOT } = process.env as Record<string, string>;
 const P = await import(`${ROOT}/server/mobile/deviceProofs.ts`);
@@ -179,6 +180,40 @@ truth('the TLS proof is over the pin served', (s) => {
   const d = paths[sides.indexOf(s)].body?.data ?? {};
   return d.tlsFingerprint === s.pin && d.tlsProof === P.challengeProof(P.hashSecret(s.vars.token), `${P.TLS_PROOF_PREFIX}${pathsNonce}:${s.pin}`);
 });
+// The folder picker (plan S4c): the same tree under each side's home, listed by the phone and the desktop.
+for (const s of sides) {
+  const r = await ask(s, '/api/folders?path=~', { bearer: s.vars.session });
+  s.vars.home = r.body?.data?.home ?? '';
+  for (const d of ['pick/a10', 'pick/a2', 'pick/B', 'pick/.hidden', 'pick/keys.pem', 'pick/Library', 'Library/x', 'pick/deep/er'])
+    mkdirSync(`${s.vars.home}/${d}`, { recursive: true });
+  symlinkSync(`${s.vars.home}/Library`, `${s.vars.home}/pick/lib-link`);
+  symlinkSync('/etc', `${s.vars.home}/pick/out-link`);
+}
+truth('each side named its home', (s) => s.vars.home.length > 1);
+await step('folders, signed out', (s) => ask(s, '/api/folders?path=~/pick'));
+await step('folders, phone', (s) => ask(s, '/api/folders?path=~/pick', { bearer: s.vars.session }));
+await step('folders, phone, plus and repeat', (s) => ask(s, '/api/folders?path=~/pick/deep&path=~', { bearer: s.vars.session }));
+await step('folders, phone, absolute', (s) => ask(s, `/api/folders?path=${encodeURIComponent(s.vars.home + '/pick/deep/')}`, { bearer: s.vars.session }));
+await step('folders, phone, Library', (s) => ask(s, '/api/folders?path=~/Library', { bearer: s.vars.session }));
+await step('folders, phone, hidden', (s) => ask(s, '/api/folders?path=~/pick/.hidden', { bearer: s.vars.session }));
+await step('folders, phone, link out', (s) => ask(s, '/api/folders?path=~/pick/out-link', { bearer: s.vars.session }));
+await step('folders, phone, link to Library', (s) => ask(s, '/api/folders?path=~/pick/lib-link', { bearer: s.vars.session }));
+await step('folders, phone, missing', (s) => ask(s, '/api/folders?path=~/pick/none', { bearer: s.vars.session }));
+await step('folders, phone, outside', (s) => ask(s, '/api/folders?path=/etc', { bearer: s.vars.session }));
+await step('folders, phone, too long', (s) => ask(s, `/api/folders?path=~/${'x'.repeat(1030)}`, { bearer: s.vars.session }));
+await step('folders, desktop, too long', (s) => ask(s, `/api/folders?path=~/${'x'.repeat(1030)}`, { local: true, cookie: true }));
+await step('folders, desktop, outside', (s) => ask(s, '/api/folders?path=/etc', { local: true, cookie: true }));
+await step('folders, desktop', (s) => ask(s, '/api/folders?path=~/pick', { local: true, cookie: true }));
+await step('folders, phone, POST', (s) => ask(s, '/api/folders', { method: 'POST', body: {}, bearer: s.vars.session }));
+// The budget: 60 lists a minute per phone, the refused ones above included.
+await step('folders, phone, up to the budget', async (s) => {
+  const got: number[] = [];
+  for (let i = 0; i < 60; i++) got.push((await ask(s, '/api/folders?path=~/pick/deep', { bearer: s.vars.session })).status);
+  return { status: 200, body: { first429: got.indexOf(429), refused: got.filter((c) => c === 429).length, listed: got.filter((c) => c === 200).length } };
+});
+await step('folders, phone, over the budget', (s) => ask(s, '/api/folders?path=~/pick', { bearer: s.vars.session }));
+await step('folders, phone, refused path over the budget', (s) => ask(s, '/api/folders?path=/etc', { bearer: s.vars.session }));
+await step('folders, desktop, no budget', (s) => ask(s, '/api/folders?path=~/pick/deep', { local: true, cookie: true }));
 await step('backend code, password session', (s) => ask(s, '/api/mobile/backend-code', { method: 'POST', body: {}, bearer: s.vars.pwtoken }));
 await step('backend code, extra key', (s) => ask(s, '/api/mobile/backend-code', { method: 'POST', body: { x: 1 }, bearer: s.vars.session }));
 await step('backend code', (s) => ask(s, '/api/mobile/backend-code', { method: 'POST', raw: '', bearer: s.vars.session }));
