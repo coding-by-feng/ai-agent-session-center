@@ -117,6 +117,15 @@ async fn phone_refusal(method: &str, uri: &axum::http::Uri, phone: &str) -> Opti
     match phone_rule_for(method, rest) {
         Some(PhoneRule::Allow) => None,
         Some(PhoneRule::Folders) => folders_refusal(uri, phone),
+        Some(PhoneRule::Prompt) => over_budget(&PROMPTS, phone, PHONE_PROMPTS_PER_MINUTE).then(|| {
+            let wait = retry_after(&PROMPTS, phone);
+            answer(
+                StatusCode::TOO_MANY_REQUESTS,
+                &format!(
+                    "{{\"error\":\"This phone sent a lot of prompts in the last minute. Wait a moment and try again.\",\"code\":\"PHONE_PROMPT_LIMIT\",\"retryAfter\":{wait}}}"
+                ),
+            )
+        }),
         // `terminal`: never an ops shell (`decodeURIComponent(req.path.split('/')[2])`); `type` also only while the
         // terminal's foreground program is an agent.
         Some(rule @ (PhoneRule::Terminal | PhoneRule::Type)) => {
@@ -154,13 +163,27 @@ async fn agent_in_front(terminal: String) -> bool {
 /// `PHONE_FOLDER_LISTS_PER_MINUTE`, counted per phone over `BUDGET_WINDOW_MS`.
 const PHONE_FOLDER_LISTS_PER_MINUTE: u32 = 60;
 const BUDGET_WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
-static FOLDER_LISTS: std::sync::LazyLock<
+/// `PHONE_PROMPTS_PER_MINUTE`.
+const PHONE_PROMPTS_PER_MINUTE: u32 = 20;
+type Buckets = std::sync::LazyLock<
     std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, u32)>>,
-> = std::sync::LazyLock::new(Default::default);
+>;
+static FOLDER_LISTS: Buckets = std::sync::LazyLock::new(Default::default);
+static PROMPTS: Buckets = std::sync::LazyLock::new(Default::default);
+
+/// `retryAfter`: whole seconds until this phone's budget starts over (at least one).
+fn retry_after(buckets: &Buckets, phone: &str) -> u64 {
+    let buckets = buckets.lock().unwrap_or_else(|p| p.into_inner());
+    let Some((start, _)) = buckets.get(phone) else {
+        return 0;
+    };
+    let left = BUDGET_WINDOW.saturating_sub(start.elapsed()).as_millis() as u64;
+    left.div_ceil(1000).max(1)
+}
 
 /// `overBudget`: one more in this phone's current minute; true past the limit.
-fn over_budget(phone: &str, limit: u32) -> bool {
-    let mut buckets = FOLDER_LISTS.lock().unwrap_or_else(|p| p.into_inner());
+fn over_budget(buckets: &Buckets, phone: &str, limit: u32) -> bool {
+    let mut buckets = buckets.lock().unwrap_or_else(|p| p.into_inner());
     let now = std::time::Instant::now();
     match buckets.get_mut(phone) {
         Some((start, count)) if now.duration_since(*start) < BUDGET_WINDOW => {
@@ -189,7 +212,7 @@ fn folders_refusal(uri: &axum::http::Uri, phone: &str) -> Option<Response> {
             "{\"error\":\"Not found\",\"code\":\"PHONE_NOT_ALLOWED\"}",
         ));
     }
-    over_budget(phone, PHONE_FOLDER_LISTS_PER_MINUTE).then(|| {
+    over_budget(&FOLDER_LISTS, phone, PHONE_FOLDER_LISTS_PER_MINUTE).then(|| {
         answer(
             StatusCode::TOO_MANY_REQUESTS,
             "{\"error\":\"Too many folder lists from this phone; try again in a minute\",\"code\":\"PHONE_RATE_LIMITED\"}",

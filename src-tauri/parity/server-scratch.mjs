@@ -66,6 +66,8 @@ writeFileSync(join(scratch, 'bin', 'claude'), `#!/bin/sh
 # claude auth … goes to a fake that answers as a check says, when one is named.
 [ -n "$PARITY_CLAUDE_AUTH" ] && [ "$1" = auth ] && exec "$PARITY_CLAUDE_AUTH" "$@"
 for a in "$@"; do [ "$a" = "-p" ] && { IN=$(cat); sleep "\${PARITY_CLAUDE_DELAY:-1}"; case "$IN" in *PARITY-P-FAIL*) exit 1;; *PARITY-P-EMPTY*) exit 0;; *"--- SESSION"*) printf '%s\\n' "1. Given $(printf '%s' "$IN" | cksum)" "$(for x in "$@"; do printf '[%s]' "$x"; done)" '' '* last';  exit 0;; esac; printf 'Here is the day:\\n- Worked on the parity check\\n2) Wrote the stub\\n'; exit 0; }; done
+# PARITY_AGENT_EXE (a copy of bash named claude): run as that, so the terminal's foreground program reads as an agent.
+[ -n "$PARITY_AGENT_EXE" ] && [ -z "$PARITY_AS_AGENT" ] && PARITY_AS_AGENT=1 exec "$PARITY_AGENT_EXE" "$0" "$@"
 ARGS=$(for a in "$@"; do printf '[%s]' "$a"; done)
 SID="" SRC=startup
 HOLD="" TRUST="" NOSTART=""

@@ -393,6 +393,10 @@ fn look_at_transcripts(seen: &mut HashMap<PathBuf, Seen>) {
                 save(&id);
             }
             announce(&id);
+            // The user's Esc ended the turn: a prompt waiting on this terminal hears its Stop (`emitTerminalHook`).
+            if saved {
+                crate::prompt_send::emit("Stop", &id);
+            }
         }
     }
 }

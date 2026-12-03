@@ -437,6 +437,14 @@ async fn hooks(State(node): State<Original>, req: Request) -> Response {
             let req = Request::from_parts(parts, Body::from(bytes));
             return original::proxy(State(node), req).await;
         };
+        // `hookData.hook_event_name || 'unknown'`.
+        let event = match &hook {
+            Json::Obj(o) => match o.get(&units("hook_event_name")) {
+                Some(Json::Str(t)) if !t.is_empty() => String::from_utf16_lossy(t),
+                _ => "unknown".to_string(),
+            },
+            _ => "unknown".to_string(),
+        };
         let applied = match hook_queue::validate(&hook) {
             Ok(hook) if crate::queue::is_codex_internal(hook) => None,
             Ok(hook) => crate::hook_counts::apply(hook, received),
@@ -448,7 +456,10 @@ async fn hooks(State(node): State<Original>, req: Request) -> Response {
             }
         };
         if let Some(persist) = applied {
+            let id = persist.session_id.clone();
             crate::broadcast::schedule(persist.session_id, persist.replaces, persist.team);
+            // Unthrottled: a prompt typed into this terminal waits on it (`emitTerminalHook`).
+            crate::prompt_send::emit(&event, &id);
         }
         return json("{\"ok\":true}".into());
     }
@@ -697,6 +708,14 @@ pub fn router() -> Router<Original> {
         .route(
             "/api/sessions/{id}/summarize",
             axum::routing::post(crate::recaps::summarize).fallback(original::proxy),
+        )
+        .route(
+            "/api/sessions/{id}/prompt",
+            axum::routing::post(crate::prompts::prompt).fallback(original::proxy),
+        )
+        .route(
+            "/api/sessions/{id}/prompt/{key}",
+            get(crate::prompts::state).fallback(original::proxy),
         )
         .route(
             "/api/sessions/{id}/fork",

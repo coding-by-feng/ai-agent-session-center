@@ -51,6 +51,7 @@ pub mod presence;
 pub mod proceed_request;
 pub mod process_monitor;
 pub mod project_files;
+pub mod prompt_rules;
 pub mod prompt_search;
 pub mod pty;
 pub mod pty_ring;

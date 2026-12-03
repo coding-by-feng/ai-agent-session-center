@@ -391,6 +391,11 @@ const COMPACTION_ENDS: [&str; 7] = [
 ];
 
 impl Store {
+    /// `terminalHeard`: a hook has come from this terminal.
+    pub fn is_heard(&self, terminal: &[u16]) -> bool {
+        self.heard.contains(terminal)
+    }
+
     /// The terminal-exit callback: the card that owns the terminal (its id is the terminal's), else
     /// the first card using it as its agent or ops terminal, lets it go. Returns that card's id.
     pub fn terminal_exited(&mut self, terminal_id: &str) -> Option<Units> {

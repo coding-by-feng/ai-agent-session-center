@@ -156,6 +156,21 @@ pub fn bind_client(client: &str, token: Option<&str>) -> bool {
     free
 }
 
+/// `getTokenLineage(token)`.
+pub fn lineage_of(token: Option<&str>) -> Option<String> {
+    STATE
+        .lock()
+        .ok()
+        .and_then(|mut s| s.tokens.lineage(token, now_ms()))
+}
+
+/// `isLineageAlive`.
+pub fn lineage_alive(lineage: &str) -> bool {
+    STATE
+        .lock()
+        .is_ok_and(|s| s.tokens.lineage_alive(lineage, now_ms()))
+}
+
 /// `isPasswordEnabled()`.
 pub fn password_enabled() -> bool {
     STATE.lock().is_ok_and(|s| s.hash != Hash::None)

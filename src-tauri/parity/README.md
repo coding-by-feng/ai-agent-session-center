@@ -498,3 +498,21 @@ then on; else 409 `CONTROL_HELD`). Checks: `phone-writes-live.mts` now also type
 claude is no agent process), as a browser with no id, its own id and another sign-in's, into the hidden terminal and a
 missing one; the Mac's presence shows the browser driving and the typed text reaches the terminal on both sides; 121
 checks match.
+
+**Phone writes, part 2b: prompts (plan S5b, `LITEPLUS_AUTH=1` only).** `POST /sessions/:id/prompt` and `GET
+/sessions/:id/prompt/:key` (`promptRouter.ts`, `promptSubmit.ts`) are now the front door's for this Mac and for a remote
+client the gate let through; a central's prompt (an `mcp:` client id) is still the original's. The pure rules
+(`server/src/prompt_rules.rs`: the zod body, text cleaning, bare pickers, the request digests, the retry and Enter-delay
+timings, the unknown-command test, the key cache) answer the route in Node's order: 400s, the key's 409 or a repeat's
+202, a missing image, then 409 `AGENT_NOT_RUNNING` / `agent_not_ready` / `awaiting_answer` / `busy`, a card that is
+starting (or can be started) holds the prompt, and a remote device without its id gets 423 `control_held`. The door's
+`prompt_send.rs` types it: hooks reach the prompt waiting on their terminal (`emitTerminalHook`, also on the user's Esc
+Stop), at most two prompts stand in a terminal's line, an interrupt sends Esc and waits for the turn's end, the Enter is
+retried while the agent sits idle and a busy agent parks it, and a slash command is watched for "Unknown command". The
+phone table's `prompt` rule counts 20 a minute per phone (429 `PHONE_PROMPT_LIMIT` with `retryAfter`). Checks:
+`offline-compare.sh prompts` (Node's own functions and zod 4, the schema text guarded) 5 seeds × 20,000 match;
+`AGENT_NAMED=1 SCRIPT=phone-prompt-live.mts mobile-live.sh` (the fake claude runs as a re-signed bash copy named claude,
+so both servers see an agent in front) sends bad bodies, a picker, the hidden and an unknown session, a missing image,
+no device id, taken prompts from the phone, a browser and the Mac, a repeated and a reused key, a slash command, an
+answer-first refusal and an interrupt, reads each key's state, checks the terminals and runs out the phone's minute;
+47 checks match. Not yet: the request answer route, interrupt/keys, and the remote live socket.

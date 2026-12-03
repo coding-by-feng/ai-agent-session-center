@@ -312,6 +312,21 @@ pub async fn reconnect(State(node): State<Original>, req: Request) -> Response {
     }
 }
 
+/// `reconnectCardTerminal` for a held prompt: true once the card's terminal is open again. Blocks.
+pub fn reconnect_now(asked: &str) -> bool {
+    if refuse_while_restarting(asked).is_some() {
+        return false;
+    }
+    let Some(was) = resolve(asked) else {
+        return false;
+    };
+    let id = crate::idle::heal(&was);
+    let Some(mem) = card(&id) else {
+        return false;
+    };
+    reconnect_card(mem, id != was, id).status().is_success()
+}
+
 fn reconnect_card(mem: Object, healed: bool, id: String) -> Response {
     // Held to the end: a second ask meanwhile waits, then joins the terminal this one opened.
     let mut recent = reconnects();

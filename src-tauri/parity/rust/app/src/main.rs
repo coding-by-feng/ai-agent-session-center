@@ -31,6 +31,8 @@ mod notes;
 mod original;
 mod plan_files;
 mod popups;
+mod prompt_send;
+mod prompts;
 mod queue;
 mod queue_routes;
 mod queues;

@@ -14,6 +14,8 @@ export PARITY_PROCS=$SP/procs SCRATCH_DIR=$SP/scratch AASC_RUNTIME_DIR=$SP/queue
 ln -s $(command -v node) $SP/bin/node
 export PATH=$SP/bin:$PATH PARITY_SKEW=$SP/skew LITEPLUS_SKEW=$SP/skew
 echo 0 > $SP/skew
+# AGENT_NAMED=1: the fake claude runs as a bash copy named claude, so both servers see an agent in front.
+[ -n "${AGENT_NAMED:-}" ] && { mkdir -p $SP/agent && cp /bin/bash $SP/agent/claude && chmod u+w $SP/agent/claude && codesign -f -s - $SP/agent/claude 2>/dev/null && export PARITY_AGENT_EXE=$SP/agent/claude; }
 # Both servers: only this address and loopback, no Bonjour, no other pairing settings from the environment.
 export AASC_BIND_ADDRESS=$LAN AASC_LAN_ADVERTISER=0
 unset AASC_PHONE_PAIRING AASC_PUBLIC_ADDRESS AASC_TRUST_PROXY
