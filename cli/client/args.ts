@@ -1,7 +1,7 @@
 /** `aasc`'s argument parsing: positionals plus a fixed set of flags; anything else is a usage error. */
 import { CliError, EXIT } from './exitCodes.js';
 
-const VALUE_FLAGS = new Set(['name', 'ssh', 'port', 'remote-data-dir']);
+const VALUE_FLAGS = new Set(['name', 'ssh', 'port', 'remote-data-dir', 'release', 'tarball']);
 const BOOL_FLAGS = new Set(['json', 'force', 'insecure', 'notify', 'help', 'version']);
 
 export interface ParsedArgs {

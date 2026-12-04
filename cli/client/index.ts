@@ -13,6 +13,7 @@ import { cmdAdd, cmdRemove, cmdServers } from './serverCommands.js';
 import { cmdAttach, cmdLs, cmdQueue, cmdSend } from './sessionCommands.js';
 import { cmdWatch } from './watchCommand.js';
 import { cmdOpen } from './openCommand.js';
+import { cmdRemote } from './remoteSetup.js';
 import { cleanText } from './sanitize.js';
 
 declare const __AASC_VERSION__: string | undefined;
@@ -25,6 +26,10 @@ Usage:
                                   pair as a computer; waits for Allow on the server
   aasc add --ssh you@host[:port] [--name vps] [--port 3333] [--remote-data-dir DIR]
                                   owner mode over SSH: no pairing, every session
+  aasc remote setup you@host[:port] [--name vps] [--release X.Y.Z] [--tarball F.tgz]
+                                  install aasc-server on a Linux machine over SSH (Node 22,
+                                  jq; asks for its dashboard password there), run it as a
+                                  service, then add it here as with add --ssh. Again: upgrade
   aasc servers [--json]           the servers added here
   aasc remove <server>            unpair and forget a server
   aasc ls [<server>] [--json]     sessions and their status
@@ -61,6 +66,7 @@ const COMMANDS: Record<string, Command> = {
   queue: cmdQueue,
   watch: cmdWatch,
   open: cmdOpen,
+  remote: cmdRemote,
 };
 
 /** Run one `aasc` command; resolves with its exit code. Never throws. */

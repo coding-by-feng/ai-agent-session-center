@@ -55,7 +55,12 @@ export function cliBuildOptions(overrides = {}) {
     minify: false,
     legalComments: 'inline',
     banner: { js: '#!/usr/bin/env node' },
-    define: { __AASC_VERSION__: JSON.stringify(root.version) },
+    define: {
+      __AASC_VERSION__: JSON.stringify(root.version),
+      // `aasc remote setup` uploads these two to the server it installs (cli/client/remoteSetup.ts).
+      __AASC_INSTALL_REMOTE_SH__: JSON.stringify(readFileSync(join(ROOT, 'scripts', 'install-remote.sh'), 'utf8')),
+      __AASC_INSTALL_SERVER_SH__: JSON.stringify(readFileSync(join(ROOT, 'scripts', 'install-server.sh'), 'utf8')),
+    },
     plugins: [stubOptionalNative],
     logLevel: 'warning',
     ...overrides,

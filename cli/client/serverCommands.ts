@@ -96,7 +96,8 @@ async function addPaired(ctx: Ctx, args: ParsedArgs): Promise<number> {
   return waitForAllow(ctx, server, paired.deviceToken);
 }
 
-async function addSsh(ctx: Ctx, args: ParsedArgs, rawTarget: string): Promise<number> {
+/** `aasc add --ssh` (also the last step of `aasc remote setup`). */
+export async function addSsh(ctx: Ctx, args: ParsedArgs, rawTarget: string): Promise<number> {
   const target = parseSshTarget(rawTarget);
   if (!target) throw new CliError(EXIT.USAGE, '--ssh needs user@host or user@host:port (letters, digits, . _ - only).');
   const remoteDataDir = flagString(args, 'remote-data-dir');
