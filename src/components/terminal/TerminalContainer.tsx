@@ -176,6 +176,7 @@ export default memo(function TerminalContainer({
     revealLine,
     getXtermSelection,
     hasXtermSelection,
+    getSelectionSeq,
     setInputTap,
     getCaretRect,
     getSearchAddon,
@@ -530,8 +531,17 @@ export default memo(function TerminalContainer({
     const next = !readerOn;
     writeReaderMode(readerSessionId, next);
     setReaderFor({ id: readerSessionId, on: next });
-  }, [readerSessionId, readerOn]);
+    // Back to the live terminal: the caret goes back to its ❯ box once the Formatted view has gone (Dec 4 2026).
+    if (!next) requestAnimationFrame(() => focusTerminal());
+  }, [readerSessionId, readerOn, focusTerminal]);
   const showReader = readerAvailable && readerOn && !isFullscreen;
+  // 🔍 while the Formatted view is up searches the chat (its own "Search this chat" bar): the terminal's
+  // bar sits under the view, so the button used to light up and show nothing (Dec 4 2026). The chat store
+  // belongs to the phone chunk, so it loads at the click.
+  const searchChat = useCallback(() => {
+    if (!readerSessionId) return;
+    void import('@/stores/chatStore').then((m) => m.useChatStore.getState().requestSearch(readerSessionId));
+  }, [readerSessionId]);
   // A character typed on the Reader's chat: back to the live terminal, with it typed there.
   const typeToTerminal = useCallback((key: string) => {
     if (!readerSessionId) return;
@@ -550,6 +560,8 @@ export default memo(function TerminalContainer({
     // distraction-free mode, leaving `rootRef`'s subtree — scope to '.xterm' so
     // the select-to-translate popup still fires there. See useSelectionPopup.
     scopeSelector: '.xterm',
+    // Only a selection this gesture made opens it, never one left over in xterm (Dec 4 2026).
+    selectionKey: getSelectionSeq,
   });
 
   // Keyboard-shortcut bridge: a 'terminal:action' event (dispatched by
@@ -636,8 +648,8 @@ export default memo(function TerminalContainer({
         onRestart={onRestart}
         restartPending={restartPending}
         onPopOut={liteDesktop ? undefined : onPopOut}
-        onToggleSearch={toggleSearch}
-        searchOpen={search.open}
+        onToggleSearch={showReader ? searchChat : toggleSearch}
+        searchOpen={!showReader && search.open}
         onToggleReader={readerAvailable ? toggleReader : undefined}
         readerOpen={showReader}
         isFullscreen={isFullscreen}

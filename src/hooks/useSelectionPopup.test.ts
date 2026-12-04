@@ -87,4 +87,48 @@ describe('useSelectionPopup', () => {
     expect(extract).not.toHaveBeenCalled();
     expect(hook.result.current.active).toBeNull();
   });
+
+  describe('selectionKey: only a selection this gesture made (Dec 4 2026)', () => {
+    function setupKeyed(key: { value: number }) {
+      const containerRef = { current: container };
+      const extract = vi.fn((): ExtractedSelection | null => SEL);
+      const hook = renderHook(() =>
+        useSelectionPopup({ enabled: true, trigger: 'auto', containerRef, extract, selectionKey: () => key.value }),
+      );
+      return { hook, extract };
+    }
+
+    it('a drag that changed nothing (a scrollbar drag over a leftover selection) opens nothing', () => {
+      const key = { value: 3 };
+      const { hook, extract } = setupKeyed(key);
+      act(() => {
+        dispatchMouse('mousedown', container, { x: 10, y: 10 });
+        dispatchMouse('mouseup', container, { x: 10, y: 200, detail: 1 });
+      });
+      expect(extract).not.toHaveBeenCalled();
+      expect(hook.result.current.active).toBeNull();
+    });
+
+    it('a drag that changed the selection opens it', () => {
+      const key = { value: 3 };
+      const { hook } = setupKeyed(key);
+      act(() => {
+        dispatchMouse('mousedown', container, { x: 10, y: 10 });
+        key.value += 2; // xterm cleared, then selected
+        dispatchMouse('mouseup', container, { x: 120, y: 80, detail: 1 });
+      });
+      expect(hook.result.current.active).toEqual(SEL);
+    });
+
+    it('a double-click that selects the same word again still opens it (a counter, not the text)', () => {
+      const key = { value: 7 };
+      const { hook } = setupKeyed(key);
+      act(() => {
+        dispatchMouse('mousedown', container, { x: 10, y: 10 });
+        key.value += 1;
+        dispatchMouse('mouseup', container, { x: 11, y: 10, detail: 2 });
+      });
+      expect(hook.result.current.active).toEqual(SEL);
+    });
+  });
 });

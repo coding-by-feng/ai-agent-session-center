@@ -11,6 +11,7 @@ import { ASK_WAIT_MS, CONFIRM_TTL_MS, createConfirmBook, needsConfirmation, type
 import { createEventHub } from '../../server/mcp/events.js';
 import { allTools, confirmRuleViolations, type ToolDef } from '../../server/mcp/registry.js';
 import { runTool } from '../../server/mcp/runTool.js';
+import type { GrantStore } from '../../server/mcp/grants.js';
 import type { McpDeps } from '../../server/mcp/server.js';
 import { systemWriteTools } from '../../server/mcp/tools/systemWrite.js';
 import { ToolError } from '../../server/mcp/types.js';
@@ -61,7 +62,7 @@ function askTool(confirm: ToolDef['confirm'] = (args) => ({ summary: 'rename a s
   };
 }
 
-function world(o: { presence?: Answer; ask?: AskStub; book?: ConfirmBook } = {}) {
+function world(o: { presence?: Answer; ask?: AskStub; book?: ConfirmBook; grants?: GrantStore } = {}) {
   const registry = createCentralRegistry();
   const central = registry.mint(globalInput());
   const other = registry.mint(roomInput('r1'));
@@ -82,12 +83,24 @@ function world(o: { presence?: Answer; ask?: AskStub; book?: ConfirmBook } = {})
     now: () => NOW,
     deliver: t.deliver,
     confirms: book,
+    grants: o.grants ?? memoryGrants(),
     tools: () => [ask.def, ...systemWriteTools],
   };
   const call = (def: ToolDef, args: Record<string, unknown>, centralId = central.centralId, signal = neverAborted) =>
     runTool(def, args, { centralId, deps, signal, via: 'call' });
   const rows = () => t.activity.listActivity().reverse();
   return { call, rows, book, ask, client, central, other, t, deps };
+}
+
+/** An in-memory grant store: nothing on disk. */
+function memoryGrants(initial: Array<[string, string]> = []): GrantStore {
+  const held = new Set(initial.map(([c, t]) => `${c}|${t}`));
+  return {
+    has: (c, t) => held.has(`${c}|${t}`),
+    add: ({ centralId, tool, risk }) => (risk === 'outward' ? false : (held.add(`${centralId}|${tool}`), true)),
+    remove: (c, t) => held.delete(`${c}|${t}`),
+    list: () => [],
+  };
 }
 
 const failureOf = async (p: Promise<unknown>): Promise<ToolError> => {
@@ -463,6 +476,41 @@ describe('the gate', () => {
     w.book.answer(w.book.pending()[0].cardId, 'deny');
     expect((await failureOf(asked)).code).toBe('DENIED');
     expect(other.runs).toEqual([]);
+  });
+});
+
+describe('Always allow: a standing grant (Dec 4 2026)', () => {
+  it("runs the granted central's call with no card, writes a row saying so, and needs no open window", async () => {
+    const grants = memoryGrants();
+    const g = world({ presence: macClosed(), grants });
+    grants.add({ centralId: g.central.centralId, tool: 'demo_ask', risk: 'ask' });
+    const result = await g.call(g.ask.def, { id: 'w1' });
+    expect(result.data).toEqual({ done: true, id: 'w1', allowedByPerson: { answeredOn: null } });
+    expect(g.ask.runs).toEqual([{ id: 'w1' }]);
+    expect(g.book.pending()).toEqual([]);
+    expect(g.rows().some((r) => r.summary.startsWith('allowed by a standing grant (Always allow): rename a snippet'))).toBe(true);
+  });
+
+  it('asks as usual for another central, and for another tool of the same central', async () => {
+    const grants = memoryGrants();
+    const g = world({ grants });
+    grants.add({ centralId: g.other.centralId, tool: 'demo_ask', risk: 'ask' });
+    grants.add({ centralId: g.central.centralId, tool: 'some_other_tool', risk: 'ask' });
+    const p = g.call(g.ask.def, { id: 'w1' });
+    await settle(p);
+    expect(g.book.pending()).toHaveLength(1);
+    expect(g.ask.runs).toEqual([]);
+  });
+
+  it('never skips the card for an outward tool, even with a grant on record', async () => {
+    const ask = askTool();
+    const outward = { ...ask, def: { ...ask.def, risk: 'outward' as const } };
+    const grants: GrantStore = { has: () => true, add: () => false, remove: () => false, list: () => [] };
+    const g = world({ ask: outward, grants });
+    const p = g.call(g.ask.def, { id: 'w1' });
+    await settle(p);
+    expect(g.book.pending()).toHaveLength(1);
+    expect(outward.runs).toEqual([]);
   });
 });
 

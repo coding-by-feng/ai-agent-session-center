@@ -43,6 +43,7 @@ Commands:
   share-default       share sessions started on this box with paired devices · on|off|status
   transfers           projects other computers want to send here · allow|decline <id> · forget <computer>
   keep-awake          keep this box from sleeping · off|busy|always|status
+  central-grants      centrals' "Always allow" grants · list|remove <centralId> <tool>
   help                show this help
 `;
 

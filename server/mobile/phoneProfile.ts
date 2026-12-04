@@ -115,7 +115,7 @@ export const PHONE_ROUTES: readonly PhoneRoute[] = [
   route('GET', '/sessions/:id/subagents/[^/]+/transcript', 'allow'),
   // The phone chat (AASC-41) and what a session edited (AASC-44): the chat router's own
   // /sessions/:id gate answers 404 for a session that isn't shared.
-  route('GET', '/sessions/:id/(chat|changes|context-breakdown)', 'allow'),
+  route('GET', '/sessions/:id/(chat|changes|context-breakdown|prompt-images)', 'allow'),
   route('GET', '/sessions/:id/changes/\\d+', 'allow'),
   // Pinned (Nov 2 2026, reversing AASC-50): a shared session's PINNED flag, so the Mac brings it back if it
   // ends. No more than Restart or Resume already let a phone do to the same session; kill still unpins first.

@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import TerminalContainer from './TerminalContainer';
+import { useSessionStore } from '@/stores/sessionStore';
 
 // Mock the useTerminal hook
 const mockAttach = vi.fn();
@@ -72,6 +73,7 @@ vi.mock('./TerminalToolbar', () => ({
     restartPending,
     onToggleSearch,
     searchOpen,
+    onToggleReader,
   }: {
     themeName: string;
     onFullscreen: () => void;
@@ -83,12 +85,14 @@ vi.mock('./TerminalToolbar', () => ({
     restartPending?: boolean;
     onToggleSearch?: () => void;
     searchOpen?: boolean;
+    onToggleReader?: () => void;
   }) => (
     <div data-testid="terminal-toolbar" data-theme={themeName}>
       <button data-testid="escape-btn" onClick={onSendEscape}>ESC</button>
       <button data-testid="fullscreen-btn" onClick={onFullscreen}>Fullscreen</button>
       {onClearOutput && <button data-testid="clear-btn" onClick={onClearOutput}>Clear</button>}
       {onRestart && <button data-testid="restart-btn" onClick={onRestart} disabled={restartPending}>Restart</button>}
+      {onToggleReader && <button data-testid="reader-btn" onClick={onToggleReader}>Formatted</button>}
       {onToggleSearch && <button data-testid="search-btn" aria-pressed={!!searchOpen} onClick={onToggleSearch}>Find</button>}
       {showReconnect && onReconnect && (
         <button data-testid="reconnect-btn" onClick={onReconnect}>Reconnect</button>
@@ -99,6 +103,9 @@ vi.mock('./TerminalToolbar', () => ({
 
 // Mock xterm CSS
 vi.mock('@xterm/xterm/css/xterm.css', () => ({}));
+// The Formatted view itself (lazy): a stand-in is enough to see it come and go.
+vi.mock('./TerminalReader', () => ({ default: () => <div data-testid="terminal-reader" /> }));
+vi.mock('./TerminalCommandMenu', () => ({ default: () => null }));
 
 describe('TerminalContainer', () => {
   beforeEach(() => {
@@ -267,5 +274,37 @@ describe('TerminalContainer', () => {
 
     render(<TerminalContainer terminalId="term-1" ws={mockWs} />);
     expect(mockWs.addEventListener).toHaveBeenCalledWith('message', expect.any(Function));
+  });
+
+  it('turning the Formatted view off puts the caret back in the live terminal (Dec 4 2026)', async () => {
+    localStorage.removeItem('aasc.readerMode.s-reader');
+    useSessionStore.setState({
+      sessions: new Map([['s-reader', { sessionId: 's-reader', terminalId: 'term-1', status: 'idle', cliSource: 'codex' } as never]]),
+    });
+    render(<TerminalContainer terminalId="term-1" ws={null} controlSessionId="s-reader" />);
+    expect(await screen.findByTestId('terminal-reader')).toBeInTheDocument(); // on by default
+    mockFocusTerminal.mockClear();
+    act(() => { screen.getAllByTestId('reader-btn')[0].click(); });
+    expect(screen.queryByTestId('terminal-reader')).toBeNull();
+    await act(async () => { await new Promise((r) => requestAnimationFrame(() => r(null))); });
+    expect(mockFocusTerminal).toHaveBeenCalled();
+    useSessionStore.setState({ sessions: new Map() });
+  });
+
+  it('🔍 in the Formatted view opens the chat\'s search, not the hidden terminal bar (Dec 4 2026)', async () => {
+    const { useChatStore } = await import('@/stores/chatStore');
+    useChatStore.setState({ searchRequest: null });
+    localStorage.removeItem('aasc.terminalReader.s-find');
+    useSessionStore.setState({
+      sessions: new Map([['s-find', { sessionId: 's-find', terminalId: 'term-1', status: 'idle', cliSource: 'codex' } as never]]),
+    });
+    render(<TerminalContainer terminalId="term-1" ws={null} controlSessionId="s-find" />);
+    expect(await screen.findByTestId('terminal-reader')).toBeInTheDocument();
+    const find = screen.getAllByTestId('search-btn')[0];
+    act(() => { find.click(); });
+    await waitFor(() => expect(useChatStore.getState().searchRequest).toEqual({ sessionId: 's-find' }));
+    expect(find).toHaveAttribute('aria-pressed', 'false'); // never lit over nothing
+    useChatStore.setState({ searchRequest: null });
+    useSessionStore.setState({ sessions: new Map() });
   });
 });

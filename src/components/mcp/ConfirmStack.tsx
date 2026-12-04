@@ -5,7 +5,9 @@
  * lands here as a card in the bottom-right corner of the dashboard window (the feed is `mcpConfirmStore`).
  * Each card names who asks (the central's scope: global, room "<name>", project "<folder>"), says what in AASC's
  * own words, names the card the call is about, and shows whatever the central itself wrote, verbatim, as text.
- * **Allow once** and **Deny** answer it; an unanswered card expires on its own and counts as denied.
+ * **Allow once** and **Deny** answer it; an unanswered card expires on its own and counts as denied. **Always allow**
+ * (Dec 4 2026) allows it and lets this central call this tool without a card from now on (server/mcp/grants.ts:
+ * removed in Settings → Advanced → Central sessions); it is not offered for an outward tool, and it arms with Allow once.
  *
  * Four things keep a stray action from answering for the person: nothing takes focus when a card appears,
  * Escape does nothing here, the central's text is only ever rendered as text (React escapes it; there is no
@@ -23,7 +25,7 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Button from '@/components/ui/Button';
 import { scopeName } from '@/lib/centralChoice';
-import { useMcpConfirmStore } from '@/stores/mcpConfirmStore';
+import { useMcpConfirmStore, type ConfirmDecision } from '@/stores/mcpConfirmStore';
 import { useMcpStore } from '@/stores/mcpStore';
 import { useRoomStore } from '@/stores/roomStore';
 import { useSessionStore } from '@/stores/sessionStore';
@@ -77,7 +79,7 @@ function ConfirmCard({ confirm, now }: ConfirmCardProps) {
   const targetTitle = useSessionStore((s) =>
     confirm.targetSessionId ? s.sessions.get(confirm.targetSessionId)?.title : undefined,
   );
-  const [deciding, setDeciding] = useState<'allow' | 'deny' | null>(null);
+  const [deciding, setDeciding] = useState<ConfirmDecision | null>(null);
   const [failed, setFailed] = useState(false);
   // Armed once the card has been up for ALLOW_DELAY_MS; the card mounts when it first shows (one past the visible
   // limit mounts later, when it takes a place), so each card gets its own delay.
@@ -89,7 +91,7 @@ function ConfirmCard({ confirm, now }: ConfirmCardProps) {
 
   const who = central ? `★ ${scopeName(central, roomName)}` : 'A central';
 
-  const decide = async (decision: 'allow' | 'deny'): Promise<void> => {
+  const decide = async (decision: ConfirmDecision): Promise<void> => {
     setDeciding(decision);
     setFailed(false);
     const outcome = await answer(confirm.cardId, decision);
@@ -132,6 +134,17 @@ function ConfirmCard({ confirm, now }: ConfirmCardProps) {
         >
           Allow once
         </Button>
+        {confirm.risk !== 'outward' && (
+          <Button
+            className={styles.action}
+            disabled={deciding !== null || !armed}
+            onClick={() => void decide('always')}
+            title={`Allow this, and let ${who.replace(/^★ /, '')} use ${confirm.tool} without asking from now on. Remove it in Settings → Advanced → Central sessions.`}
+            aria-label={`Always allow ${confirm.tool} for ${who.replace(/^★ /, '')}`}
+          >
+            Always allow
+          </Button>
+        )}
         <Button className={styles.action} disabled={deciding !== null} onClick={() => void decide('deny')}>
           Deny
         </Button>

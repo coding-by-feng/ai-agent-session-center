@@ -59,6 +59,7 @@ import {
   getPromptsForSession as dbGetPrompts,
   insertFullPrompt as dbInsertFullPrompt,
 } from './db.js';
+import { savePromptImages } from './promptImages.js';
 import { toArchivedSession, pushPrompt, trimCurrentPrompt, toolInputDetail, dropStaleToolDetail } from './sessionTrim.js';
 import { nextPendingRequest, guessPendingRequest, requestCliOf } from './pendingRequests.js';
 import { nextCompacting } from './compactingState.js';
@@ -1188,6 +1189,8 @@ export function handleEvent(hookData: HookPayload): HandleEventResult | null {
       // writing the original here means the OR IGNORE dedup keeps the full row.
       // Same timestamp on both, or the UNIQUE(session_id, timestamp) key misses.
       dbInsertFullPrompt(session.sessionId, promptText, promptAt);
+      // Its images live only in Claude's temp cache: AASC keeps a copy for the queue's History (promptImages.ts).
+      void savePromptImages(session.sessionId, promptText, promptAt);
       // Enforces the 50-entry cap AND a total character budget — a single pasted
       // file could otherwise make one session's history a megabyte on its own.
       pushPrompt(session.promptHistory, { text: promptText, timestamp: promptAt });

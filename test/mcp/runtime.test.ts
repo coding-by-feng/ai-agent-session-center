@@ -10,6 +10,7 @@ import {
   centralSessionsSetting,
   getMcpPort,
   isMcpEnabled,
+  centralSessionsDefault,
   recordMcpPort,
   setCentralSessionsEnabled,
   setMcpPort,
@@ -136,14 +137,23 @@ describe('isMcpEnabled', () => {
     else config.mcp = original;
   });
 
-  it('is off when the config does not mention mcp (off by default since Oct 28 2026)', () => {
+  it('is on when the config does not mention mcp (on by default since Dec 4 2026)', () => {
     delete config.mcp;
-    expect(isMcpEnabled()).toBe(false);
+    expect(isMcpEnabled()).toBe(true);
   });
 
-  it('is off when mcp does not say', () => {
+  it('is on when mcp does not say', () => {
     config.mcp = {};
-    expect(isMcpEnabled()).toBe(false);
+    expect(isMcpEnabled()).toBe(true);
+  });
+
+  it('stays off by default in the Lite desktop app, which has no ADVANCED tab to turn it off', () => {
+    delete config.mcp;
+    expect(centralSessionsDefault({ AASC_DESKTOP_EDITION: 'lite' })).toBe(false);
+    expect(centralSessionsDefault({ AASC_DESKTOP_EDITION: 'full' })).toBe(true);
+    expect(centralSessionsDefault({})).toBe(true);
+    config.mcp = { enabled: true };
+    expect(centralSessionsDefault({ AASC_DESKTOP_EDITION: 'lite' })).toBe(true);
   });
 
   it('is on when mcp.enabled is true', () => {
@@ -171,7 +181,7 @@ describe('isMcpEnabled', () => {
 
   it('ignores a settings file that does not hold a boolean', () => {
     writeFileSync(settingFile, JSON.stringify({ enabled: 'yes' }));
-    delete config.mcp;
+    config.mcp = { enabled: false };
     expect(isMcpEnabled()).toBe(false);
   });
 });
@@ -184,7 +194,7 @@ describe('the Settings switch', () => {
   });
 
   it('saves the choice to its file and applies it only at the next start', () => {
-    delete config.mcp;
+    config.mcp = { enabled: false };
     expect(centralSessionsSetting()).toEqual({ enabled: false, nextStart: false });
 
     setCentralSessionsEnabled(true);
@@ -199,9 +209,9 @@ describe('the Settings switch', () => {
   });
 
   it('turning it back before a restart owes no restart', () => {
-    delete config.mcp;
-    setCentralSessionsEnabled(true);
+    delete config.mcp; // on by default
     setCentralSessionsEnabled(false);
-    expect(centralSessionsSetting()).toEqual({ enabled: false, nextStart: false });
+    setCentralSessionsEnabled(true);
+    expect(centralSessionsSetting()).toEqual({ enabled: true, nextStart: true });
   });
 });

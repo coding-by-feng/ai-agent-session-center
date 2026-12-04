@@ -128,4 +128,27 @@ describe('History → Sent to this session', () => {
     expect(screen.getByText(/No saved items yet/)).toBeTruthy();
     expect(screen.queryByTestId('sent-prompts')).toBeNull();
   });
+
+  it('shows the images a prompt carried, and Queue again attaches them without the placeholders (Dec 4 2026)', async () => {
+    const { __clearPromptImageCache } = await import('@/lib/sentPromptImages');
+    __clearPromptImageCache();
+    const PNG = 'data:image/png;base64,AAAA';
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.includes('/prompt-images')) {
+        expect(url).toBe('/api/sessions/s1/prompt-images?ts=3000');
+        return new Response(JSON.stringify({ success: true, data: { images: [{ n: 2, name: '3000-2.png', dataUrl: PNG }] } }));
+      }
+      return new Response(JSON.stringify({ prompts: [], total: 0, page: 1, pageSize: 50 }));
+    }));
+    useSessionStore.setState({
+      sessions: new Map([['s1', { sessionId: 's1', title: 'AASC', status: 'waiting', promptHistory: [{ text: '[Image #2] fix this layout', timestamp: 3000 }] } as unknown as Session]]),
+    });
+    open();
+    expect(await screen.findByRole('img', { name: 'Image 1 sent with this prompt' })).toHaveAttribute('src', PNG);
+    fireEvent.click(screen.getByRole('button', { name: 'Queue again' }));
+    await waitFor(() => expect(useQueueStore.getState().queues.get('s1')).toHaveLength(1));
+    const item = useQueueStore.getState().queues.get('s1')?.[0];
+    expect(item?.text).toBe('fix this layout');
+    expect(item?.images).toEqual([{ name: '3000-2.png', dataUrl: PNG }]);
+  });
 });

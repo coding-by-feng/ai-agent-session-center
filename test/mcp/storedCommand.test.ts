@@ -67,7 +67,7 @@ vi.mock('../../server/sshManager.js', async () => {
 });
 
 /** Anything in a stored command that names the flag, the server or the variable. */
-const NAMES_US = /mcp-config|mcp_servers\.aasc|AASC_MCP_TOKEN/;
+const NAMES_US = /mcp-config|mcp_servers\.aasc|AASC_MCP_TOKEN|allowedTools=mcp__aasc/;
 
 const FAKE_TOKEN = 'aasc_mcp_FAKE_TOKEN_THAT_MUST_NOT_REACH_ARGV';
 
@@ -181,7 +181,7 @@ describe.skipIf(process.platform === 'win32')('the hook capture (sessionStore)',
         const { buildResumeCommand } = await import('../../server/apiRouter.js');
         const sessionId = uuidFor(100 + n);
         const ps = psRendering(centralClaudeLine(title));
-        expect(ps).toContain(`-n ${title} --mcp-config {`);
+        expect(ps).toContain(`-n ${title} --allowedTools=mcp__aasc --mcp-config {`);
 
         handleEvent({
           hook_event_name: 'SessionStart',

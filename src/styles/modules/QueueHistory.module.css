@@ -673,3 +673,25 @@
     flex: 0 0 auto;
   }
 }
+
+/* Sent tab: the images a prompt carried (Dec 4 2026, SentPromptsList SentRowImages) */
+.sentImages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 8px;
+}
+.sentImage {
+  display: block;
+  width: 56px;
+  height: 56px;
+  border-radius: 4px;
+  overflow: hidden;
+  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.15));
+}
+.sentImage img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}

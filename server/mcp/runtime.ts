@@ -119,11 +119,18 @@ function startChoice(): boolean | null {
 }
 
 /**
- * Is the central-session feature on in this run? The Settings choice AASC started with, else
- * `mcp.enabled` in `server-config.json`; off unless one of them says `true`.
+ * With no choice made: `mcp.enabled` in `server-config.json` when it says, else on (Dec 4 2026; off by
+ * default from Oct 28 2026), except in the Lite desktop app, whose Settings has no ADVANCED tab to turn it
+ * off (electron/main.ts sets AASC_DESKTOP_EDITION).
  */
+export function centralSessionsDefault(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (typeof config.mcp?.enabled === 'boolean') return config.mcp.enabled;
+  return env.AASC_DESKTOP_EDITION !== 'lite';
+}
+
+/** Is the central-session feature on in this run? The Settings choice AASC started with, else the default. */
 export function isMcpEnabled(): boolean {
-  return startChoice() ?? config.mcp?.enabled === true;
+  return startChoice() ?? centralSessionsDefault();
 }
 
 /** For Settings: on in this run, and on after the next start (they differ until a restart). */

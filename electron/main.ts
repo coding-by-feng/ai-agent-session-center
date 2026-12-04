@@ -31,6 +31,8 @@ if (pairedSecureOrigins) app.commandLine.appendSwitch(TREAT_AS_SECURE_SWITCH, pa
 
 const isDev = !app.isPackaged
 const edition = readDesktopEdition(app.getAppPath())
+// The embedded server reads it: Lite keeps central sessions off by default (server/mcp/runtime.ts).
+process.env.AASC_DESKTOP_EDITION = edition
 
 // Packaged only: `electron:dev` keeps working beside the installed app, as it always has.
 // app.exit before `ready` only takes effect once the message loop starts, so whenReady checks this too.

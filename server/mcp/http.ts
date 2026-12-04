@@ -47,6 +47,7 @@ import { isLocalRequest } from '../requestLocality.js';
 import { scrubDetail, scrubText, type ActivityLog } from './activity.js';
 import { resolveCentralSession, type CentralRegistry } from './centrals.js';
 import { confirms as serverConfirms, type ConfirmBook } from './confirm.js';
+import type { GrantStore } from './grants.js';
 import { mountConfirmRoutes, type ConfirmFeedMessage } from './confirmRoutes.js';
 import { toTaskView, type DeliverRuntime } from './deliver.js';
 import type { Ledger, TaskState } from './ledger.js';
@@ -107,6 +108,8 @@ export interface CentralsRouterDeps {
   workers?: CentralWorkers;
   /** The confirmations the person answers here (confirm.ts, confirmRoutes.ts); the server's book by default. */
   confirms?: ConfirmBook;
+  /** The person's "Always allow" grants (grants.ts); the server's store by default. */
+  grants?: GrantStore;
 }
 
 /** What the rows read of the workers registry: the count of each central's live own workers, and its changes. */
@@ -397,7 +400,14 @@ export function createCentralsRouter(deps: CentralsRouterDeps): CentralsRouter {
   const stops: Array<() => void> = [
     registry.onChange(onRegistryChange),
     workers.onChange(sendCentrals),
-    mountConfirmRoutes(router, { confirms, gate, notForCentral, send }),
+    mountConfirmRoutes(router, {
+      confirms,
+      gate,
+      notForCentral,
+      send,
+      grants: deps.grants,
+      centralName: (id) => registry.list().find((c) => c.centralId === id)?.name ?? null,
+    }),
   ];
   if (deliver) {
     stops.push(

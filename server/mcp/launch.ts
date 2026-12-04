@@ -143,6 +143,16 @@ const flagPattern = (flag: string, values: readonly string[]): RegExp =>
   );
 
 const CLAUDE_FLAG_RE = flagPattern('--mcp-config', [claudeConfigJson(urlFor(PORT_MARK))]);
+
+/**
+ * Dec 4 2026: a Claude central also gets an allow rule for the `aasc` server's tools, so Claude Code's own permission
+ * layer (a prompt, or auto mode's safety check, which refused a central's `session_close` as destructive) never stands
+ * between a central and AASC. AASC's own gate decides instead: scope, the ending rails, and the confirmation card
+ * (runTool.ts, with Always allow, grants.ts). One word with `=`, so it takes no value from what follows; it goes in
+ * front of `--mcp-config`, which stays last. Removed with the config wherever that is (`removeExactFlags`).
+ */
+export const CLAUDE_ALLOW_FLAG = `--allowedTools=mcp__${MCP_SERVER_NAME}`;
+const CLAUDE_ALLOW_RE = new RegExp(`(?:^|[ \\t]+)${escapeRegExp(CLAUDE_ALLOW_FLAG)}(?=$|[\\s;&|)])`, 'g');
 const CODEX_FLAG_RE = flagPattern(
   '(?:-c|--config)',
   codexSettings(urlFor(PORT_MARK)).map(
@@ -156,7 +166,7 @@ const CODEX_FLAG_RE = flagPattern(
  * `codex` or the path `ps` prints for Codex's native binary.
  */
 function removeExactFlags(line: string): string {
-  return line.replace(CLAUDE_FLAG_RE, '').replace(CODEX_FLAG_RE, '');
+  return line.replace(CLAUDE_FLAG_RE, '').replace(CODEX_FLAG_RE, '').replace(CLAUDE_ALLOW_RE, '');
 }
 
 // ---------------------------------------------------------------------------
@@ -276,7 +286,7 @@ function rewrite(line: string, flags: Readonly<Record<Cli, string>> | null): str
  */
 export function applyCentralLaunch(line: string, opts: { port: number }): string {
   return rewrite(removeExactFlags(line), {
-    claude: ` --mcp-config ${singleQuote(claudeMcpConfigJson(opts.port))}`,
+    claude: ` ${CLAUDE_ALLOW_FLAG} --mcp-config ${singleQuote(claudeMcpConfigJson(opts.port))}`,
     codex: ` ${codexMcpFlags(opts.port).join(' ')}`,
   });
 }

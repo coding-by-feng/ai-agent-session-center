@@ -54,6 +54,7 @@ import { terminalHeard } from './heardTerminals.js';
 import { QUEUE_IMAGES_DIR, queueImageId } from './queueImages.js';
 import { createQueueMediaRouter } from './queueMediaRouter.js';
 import { createTerminalFilesRouter, defaultTerminalFilesDir } from './terminalFilesRouter.js';
+import { createPromptImagesRouter } from './promptImagesRouter.js';
 import { createRoomsService } from './roomsRouter.js';
 import { alertStore } from './alerts/alertStore.js';
 import { createAlertsService } from './alerts/alertsRouter.js';
@@ -3258,6 +3259,9 @@ router.use(createQueueMediaRouter());
 
 // POST /api/terminal-files — a file pasted into, or picked for, a terminal's prompt (Nov 26 2026).
 router.use(createTerminalFilesRouter());
+
+// GET /api/sessions/:id/prompt-images — the images a prompt was sent with, kept by AASC (Dec 4 2026).
+router.use(createPromptImagesRouter(requireVisibleSession));
 
 // Prefill a terminal's output ring buffer with saved data (base64).
 // Used during workspace import to restore previous terminal scrollback.

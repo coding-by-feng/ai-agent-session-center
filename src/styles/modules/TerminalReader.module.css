@@ -127,3 +127,12 @@
   padding: var(--ph-space-6);
   color: var(--ph-text-secondary);
 }
+
+/* Tables narrow before they scroll (Dec 4 2026). The phone's rule (ChatMarkdown .md table) sizes a table at
+   its widest (each cell up to its 16em cap), so a table 40px wider than the panel hid its last column behind
+   a sideways scroller. Here the columns narrow first, wrapping at spaces (the cells keep whole words), and
+   the table scrolls only once a column's longest word no longer fits. Two classes: beats `.md table`
+   whatever order the bundles load in. The phone keeps its rule. */
+.reader .column table {
+  width: auto;
+}

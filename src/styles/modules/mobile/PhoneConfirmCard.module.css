@@ -137,5 +137,9 @@
   gap: var(--ph-space-2);
   min-height: calc(var(--ph-target) + var(--ph-space-1) + var(--ph-line-caption));
 }
+/* Deny · Always allow · Allow once (Dec 4 2026): three columns, each still a full touch target. */
+.actions[data-three] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
 
 .deny { color: var(--ph-danger); }

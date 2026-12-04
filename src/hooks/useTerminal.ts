@@ -37,6 +37,7 @@ import type { CaretContext, CaretRect } from '@/lib/terminalCommandTrigger';
 import { grantEchoCredit, takeEchoCredit, type EchoCredit } from '@/lib/echoFastPath';
 import { createTypingProbe, isTypingProbeEnabled, type TypingProbe } from '@/lib/typingProbe';
 import { markView, restoreView } from '@/lib/terminalViewport';
+import { holdTerminal, releaseTerminal } from '@/lib/terminalSocketHolds';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -158,6 +159,8 @@ interface UseTerminalReturn {
   getXtermSelection: () => string | null;
   /** True when xterm currently has a non-empty selection. */
   hasXtermSelection: () => boolean;
+  /** How many times xterm's selection has changed: equal before and after a gesture means it left it alone. */
+  getSelectionSeq: () => number;
   /** Route typed input through `tap` first (the terminal's `/` list); null removes it. */
   setInputTap: (tap: TerminalInputTap | null) => void;
   /** The caret cell on screen, or null when it is scrolled out of view or nothing is attached. */
@@ -654,6 +657,9 @@ function forceCanvasRepaint(
 export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFindRequest, sshHost = null }: UseTerminalOptions): UseTerminalReturn {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const activeRef = useRef<ActiveTerminal | null>(null);
+  // Bumped on every xterm selection change (Dec 4 2026): the AI popup opens only when a gesture changed it,
+  // never on a selection left over from earlier (useSelectionPopup `selectionKey`).
+  const selectionSeqRef = useRef(0);
   // Read at key time: the key handler is installed once per xterm.
   const onFindRequestRef = useRef(onFindRequest);
   useEffect(() => { onFindRequestRef.current = onFindRequest; }, [onFindRequest]);
@@ -736,6 +742,8 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
   const subscribedTerminalIdRef = useRef<string | null>(null);
   /** The socket whose replay the current xterm already received. */
   const subscribedSocketRef = useRef<WebSocket | null>(null);
+  /** This xterm's identity in the per-socket holder registry (lib/terminalSocketHolds.ts). */
+  const socketHolderRef = useRef<object>({});
   /** RAF handle for batched output writes (#76) */
   const outputRafRef = useRef<number | null>(null);
   // Fallback flush handle used when the window is hidden and rAF is throttled
@@ -793,8 +801,12 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
     // Each subscribe replays the whole scrollback: send one per (socket, xterm).
     if (subscribedSocketRef.current === ws && subscribedTerminalIdRef.current === terminalId) return;
     if (subscribedTerminalIdRef.current && subscribedTerminalIdRef.current !== terminalId) {
-      ws.send(JSON.stringify({ type: 'terminal_disconnect', terminalId: subscribedTerminalIdRef.current }));
+      // Only the last holder on this socket disconnects (lib/terminalSocketHolds.ts).
+      if (releaseTerminal(ws, subscribedTerminalIdRef.current, socketHolderRef.current)) {
+        ws.send(JSON.stringify({ type: 'terminal_disconnect', terminalId: subscribedTerminalIdRef.current }));
+      }
     }
+    holdTerminal(ws, terminalId, socketHolderRef.current);
     ws.send(JSON.stringify({ type: 'terminal_subscribe', terminalId }));
     subscribedTerminalIdRef.current = terminalId;
     subscribedSocketRef.current = ws;
@@ -899,8 +911,11 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
       subscribedSocketRef.current = null; // a fresh xterm needs its own replay
       if (wsRef.current && wsRef.current.readyState === 1) {
         if (subscribedTerminalIdRef.current && subscribedTerminalIdRef.current !== terminalId) {
-          wsRef.current.send(JSON.stringify({ type: 'terminal_disconnect', terminalId: subscribedTerminalIdRef.current }));
+          if (releaseTerminal(wsRef.current, subscribedTerminalIdRef.current, socketHolderRef.current)) {
+            wsRef.current.send(JSON.stringify({ type: 'terminal_disconnect', terminalId: subscribedTerminalIdRef.current }));
+          }
         }
+        holdTerminal(wsRef.current, terminalId, socketHolderRef.current);
         wsRef.current.send(JSON.stringify({ type: 'terminal_subscribe', terminalId }));
         subscribedTerminalIdRef.current = terminalId;
         subscribedSocketRef.current = wsRef.current;
@@ -1256,6 +1271,7 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
         // would type every mouse move into the shell; see terminalMouseReset.ts.
         // Its parser handlers go with the terminal, so it needs no dispose here.
         const mouseGuard = installAltScreenMouseReset(term);
+        term.onSelectionChange(() => { selectionSeqRef.current += 1; });
         term.onData((raw) => {
           const data = mouseGuard.filterInput(raw);
           if (data === null) return;
@@ -2101,6 +2117,7 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
       const t = activeRef.current?.term;
       return !!(t && t.hasSelection());
     },
+    getSelectionSeq: () => selectionSeqRef.current,
     setInputTap,
     getCaretRect,
     getSearchAddon: () => activeRef.current?.searchAddon ?? null,

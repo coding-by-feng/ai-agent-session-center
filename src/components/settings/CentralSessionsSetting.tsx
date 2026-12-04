@@ -1,11 +1,12 @@
 /**
  * CentralSessionsSetting — Settings → ADVANCED "Central sessions (MCP)" (Oct 28 2026, by request).
- * Off by default: no `/mcp` endpoint, no `aasc` MCP server on any launch, no Central picker. The
+ * On by default since Dec 4 2026 (off in Lite); off means no `/mcp` endpoint, no `aasc` MCP server on any launch, no Central picker. The
  * choice is saved at once and applies the next time AASC starts (server/mcp/runtime.ts), so the
  * section says when a restart is still owed. This Mac only: any other device gets 404 and sees nothing.
  */
 import { useCallback, useEffect, useState } from 'react';
 import { showToast } from '@/components/ui/ToastContainer';
+import CentralGrantsList from './CentralGrantsList';
 import styles from '@/styles/modules/Settings.module.css';
 
 interface CentralSetting {
@@ -58,8 +59,8 @@ export default function CentralSessionsSetting() {
     <div className={styles.section}>
       <h4>Central sessions (MCP)</h4>
       <p className={styles.settingsHint}>
-        A central session gets AASC’s own MCP server, so it can see and drive your other sessions. Off by
-        default: it adds a background runtime most setups never use.
+        A central session gets AASC’s own MCP server, so it can see and drive your other sessions. On by
+        default; turn it off to save the background runtime it adds.
       </p>
       <label className={styles.toggleLabel}>
         <input
@@ -76,6 +77,7 @@ export default function CentralSessionsSetting() {
           Restart AASC to {setting.nextStart ? 'turn them on' : 'turn them off'}.
         </p>
       )}
+      {setting?.enabled && <CentralGrantsList />}
     </div>
   );
 }

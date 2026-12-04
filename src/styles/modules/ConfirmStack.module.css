@@ -105,6 +105,7 @@
 
 .actions {
   display: flex;
+  flex-wrap: wrap; /* three buttons (Dec 4 2026): in a narrow card they wrap together, never clip */
   gap: var(--space-2);
   margin-top: var(--space-1);
 }
@@ -112,7 +113,7 @@
    label is centred explicitly because a <button> in the Electron app (Chromium 132) defaults to flex-start. */
 .actions .action {
   flex: 1 1 0;
-  min-width: 0;
+  min-width: 96px;
   min-height: 44px;
   align-items: center;
   justify-content: center;

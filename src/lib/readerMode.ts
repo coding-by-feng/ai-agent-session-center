@@ -6,19 +6,23 @@
  */
 const KEY_PREFIX = 'aasc.terminalReader.';
 
+/**
+ * Formatted is the default (Dec 3 2026): a session with nothing stored opens Formatted, and only
+ * turning it off is stored ('0'). A '1' stored before then still reads as on.
+ */
 export function readReaderMode(sessionId: string | null | undefined): boolean {
   if (!sessionId) return false;
   try {
-    return localStorage.getItem(KEY_PREFIX + sessionId) === '1';
+    return localStorage.getItem(KEY_PREFIX + sessionId) !== '0';
   } catch {
-    return false;
+    return true;
   }
 }
 
 export function writeReaderMode(sessionId: string, on: boolean): void {
   try {
-    if (on) localStorage.setItem(KEY_PREFIX + sessionId, '1');
-    else localStorage.removeItem(KEY_PREFIX + sessionId);
+    if (on) localStorage.removeItem(KEY_PREFIX + sessionId);
+    else localStorage.setItem(KEY_PREFIX + sessionId, '0');
   } catch {
     // Storage full or blocked: the toggle still works for this view.
   }

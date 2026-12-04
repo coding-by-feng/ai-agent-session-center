@@ -1,7 +1,7 @@
 // phoneConfirmRoutes.ts — a paired phone answers a central's confirmation (Ruling P5-15, Ruling P5-20):
 //
 //   GET  /api/phone-confirms           the cards waiting that this phone may answer, and this Mac's time (`now`)
-//   POST /api/phone-confirms/:cardId   its answer: { "decision": "allow" | "deny" }
+//   POST /api/phone-confirms/:cardId   its answer: { "decision": "allow" | "always" | "deny" } (always: grants.ts)
 //
 // and the feed to remote devices: `mcp_phone_confirm` (a card to show) and `mcp_phone_confirm_resolved` (it was
 // answered, expired or withdrawn), sent through `broadcastByLocality(null, message)`: this Mac's own windows have
@@ -45,6 +45,7 @@ import type { PushSink } from '../push/pushNotifier.js';
 import { canSeeSession } from '../sessionVisibility.js';
 import { resolveCentralSession } from './centrals.js';
 import { CONFIRM_KEEP_MS, CONFIRM_TTL_MS, confirms, type ConfirmBook, type PendingConfirm } from './confirm.js';
+import { answerCard, grants as serverGrants, type GrantStore } from './grants.js';
 import { startConfirmPush } from './confirmPush.js';
 import { confirmView } from './confirmRoutes.js';
 import type { BroadcastSubscribe } from './events.js';
@@ -63,6 +64,10 @@ export interface PhoneConfirmDeps extends PhoneAnswerDeps {
   /** `mcp.enabled` (runtime.ts `isMcpEnabled`). */
   enabled(): boolean;
   book: ConfirmBook;
+  /** "Always allow" grants (grants.ts); the server's own store when left out. */
+  grants?: GrantStore;
+  /** A central's name for a grant's Settings row; null when unknown. */
+  centralName?(centralId: string): string | null;
 }
 
 /** The phone router, plus the way to stop its listener on the book. */
@@ -71,8 +76,8 @@ export type PhoneConfirmRouter = Router & { close(): void };
 /** A card id is a UUID; anything much longer is none. */
 const CARD_ID_MAX = 64;
 const NOT_FOUND = { ok: false, error: 'Not found' } as const;
-const BAD_BODY = 'The body must be JSON: { "decision": "allow" } or { "decision": "deny" }.';
-const answerBody = z.object({ decision: z.enum(['allow', 'deny']) });
+const BAD_BODY = 'The body must be JSON: { "decision": "allow" }, { "decision": "always" } or { "decision": "deny" }.';
+const answerBody = z.object({ decision: z.enum(['allow', 'always', 'deny']) });
 /** How much of a phone's device id an answer's log line keeps: enough to tell two phones apart, never a token. */
 const DEVICE_LOG_CHARS = 8;
 
@@ -149,7 +154,11 @@ export function createPhoneConfirmRouter(deps: PhoneConfirmDeps): PhoneConfirmRo
         res.status(404).json(NOT_FOUND);
         return;
       }
-      const result = book.answer(cardId, body.data.decision, 'phone');
+      const result = answerCard(book, deps.grants ?? serverGrants, cardId, body.data.decision, 'phone', deps.centralName ?? (() => null));
+      if (result === 'not-grantable') {
+        res.status(400).json({ ok: false, error: 'not-grantable' });
+        return;
+      }
       if (result === 'gone') {
         res.status(404).json(NOT_FOUND);
         return;
@@ -263,6 +272,7 @@ export function startServerPhoneConfirms(deps: ServerPhoneConfirmDeps): PhoneCon
     isCentral: isCentralRequest,
     enabled: isMcpEnabled,
     book: confirms,
+    centralName: (centralId) => answerDeps.centralCard(centralId)?.title || null,
   });
   const stopFeed = startPhoneConfirmFeed(confirms, {
     ...answerDeps,
