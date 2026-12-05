@@ -26,6 +26,26 @@ beforeEach(() => {
 });
 
 describe('DesktopCallPanel', () => {
+  it('the called session’s agent mark leads the title and its own lines; none for an unknown session', () => {
+    useSessionStore.setState({ sessions: new Map([['s1', session({ cliSource: 'codex' })]]) });
+    useVoiceCallStore.setState({
+      phase: 'live', target: TARGET, startedAt: Date.now(),
+      lines: [{ role: 'you', text: 'run the tests' }, { role: 'central', text: 'All 12 tests pass.' }],
+    });
+    const { unmount } = render(<DesktopCallPanel />);
+    const panel = screen.getByRole('region', { name: 'Call with KTS review' });
+    const marks = within(panel).getAllByRole('img', { name: 'Codex' });
+    expect(marks).toHaveLength(2);
+    expect(marks[0].nextElementSibling?.tagName).toBe('H2');
+    const items = within(panel).getAllByRole('listitem');
+    expect(items[1].contains(marks[1])).toBe(true);
+    expect(within(items[0]).queryByRole('img')).toBeNull();
+    unmount();
+    useSessionStore.setState({ sessions: new Map() });
+    render(<DesktopCallPanel />);
+    expect(within(screen.getByRole('region', { name: 'Call with KTS review' })).queryByRole('img')).toBeNull();
+  });
+
   it('shows a live call: the session’s name, state, its replies under its name, Mute and End', async () => {
     const user = userEvent.setup();
     const end = vi.fn();

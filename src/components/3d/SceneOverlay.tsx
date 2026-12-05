@@ -91,12 +91,16 @@ function RoomPanel() {
             Overview
           </button>
 
+          {/* The rooms scroll between Overview and + New Room (Dec 5 2026): 16 rooms as
+              two-line 46px cards made the panel almost full height. */}
+          <div className={styles.roomScroll} data-testid="room-scroll">
           {sortedRooms.map((room) => {
             const activeCount = room.sessionIds.filter((id) => {
               const s = sessions.get(id);
               return s && s.status !== 'ended';
             }).length;
             const editing = editingId === room.id;
+            const countLabel = `${activeCount} session${activeCount !== 1 ? 's' : ''}`;
 
             return (
               <div key={room.id} className={styles.room}>
@@ -116,13 +120,13 @@ function RoomPanel() {
                   <button
                     type="button"
                     className={styles.roomName}
-                    aria-label={`Show room ${room.name}`}
+                    aria-label={activeCount > 0 ? `Show room ${room.name} (${countLabel})` : `Show room ${room.name}`}
                     onClick={() => { if (room.roomIndex != null) handleFocusRoom(room.roomIndex); }}
                   >
                     <span className={styles.roomLabel}>{room.name}</span>
                     {activeCount > 0 && (
-                      <span className={styles.roomCount}>
-                        {activeCount} session{activeCount !== 1 ? 's' : ''}
+                      <span className={styles.roomCount} title={countLabel}>
+                        {activeCount}
                       </span>
                     )}
                   </button>
@@ -153,6 +157,8 @@ function RoomPanel() {
               </div>
             );
           })}
+
+          </div>
 
           {rooms.length === 0 && <div className={styles.empty}>No rooms yet</div>}
 
