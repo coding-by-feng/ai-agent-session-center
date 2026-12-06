@@ -58,3 +58,17 @@ it('leaves ordinary native and desktop UIs untouched when hosted metadata is abs
   expect(container).toBeEmptyDOMElement();
   expect(fetch).not.toHaveBeenCalled();
 });
+it('an admin session also restores the pinned Claude and Codex sessions after a restart', async () => {
+  const calls: string[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    calls.push(String(url));
+    return new Response(JSON.stringify(String(url).includes('default-sessions')
+      ? { sessions: {} }
+      : { websiteOrigin: 'https://xclaude.dev', owner: false }), { status: 200 });
+  }));
+  render(<HostedWorkspace needsLogin={false} />);
+  act(() => { useWsStore.setState({ connected: true, snapshotReceived: true }); useContinuationState.setState({ready:true}); });
+  await waitFor(() => expect(calls.some(u => u.includes('/api/hosted/default-sessions'))).toBe(true));
+  // Pairing stays the owner's.
+  expect(useHostedControls.getState().pair).toBeNull();
+});

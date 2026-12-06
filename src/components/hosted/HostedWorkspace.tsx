@@ -244,7 +244,8 @@ export default function HostedWorkspace({ needsLogin }: { needsLogin: boolean })
     }
   }, [parent, authenticated, connected, snapshot, continuationReady]);
   useEffect(() => {
-    if (!authenticated || !owner || !connected || !snapshot || !continuationReady) return;
+    // Owner and admin alike: after a restart the pinned Claude / Codex sessions reattach.
+    if (!authenticated || !connected || !snapshot || !continuationReady) return;
     let active = true;
     setSetupError('');
     void api('/api/hosted/default-sessions', 'POST').then(data => {
@@ -254,7 +255,7 @@ export default function HostedWorkspace({ needsLogin }: { needsLogin: boolean })
       }
     }).catch(() => { if (active) setSetupError('Claude / Codex 会话启动失败。终端连接仍可使用。'); });
     return () => { active = false; };
-  }, [authenticated, owner, connected, snapshot, continuationReady, setupAttempt]);
+  }, [authenticated, connected, snapshot, continuationReady, setupAttempt]);
   useEffect(() => {
     useHostedControls.setState({ pair: authenticated && owner && !needsLogin ? () => setPairing(true) : null,
       switchEdition: authenticated && continuationReady && !needsLogin ? async edition => {
