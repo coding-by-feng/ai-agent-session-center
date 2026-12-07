@@ -24,7 +24,7 @@
  * - Sending is the Mac's confirmed send, polled until it lands (usePromptSender).
  * - While another device drives, the box is off and says who, with Take control.
  */
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type DragEvent, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 import type { Session } from '@/types';
 import { ConfirmSheet, ListRow, ListSection, Sheet } from '../kit';
 import { ChevronRightIcon, CloseIcon, InfoIcon } from '../kit/kitIcons';
@@ -44,6 +44,9 @@ import { insertDictation } from '@/lib/phoneDictation';
 import { usePhoneDictation } from '@/hooks/usePhoneDictation';
 import { readQueueImages } from '@/lib/queueImageAttach';
 import { splitMediaFiles, withVideoPaths } from '@/lib/chat/videoAttach';
+import { filesOf, sortComposerFiles, withFilePaths } from '@/lib/chat/composerFiles';
+import { isTerminalOnlyCommand } from '@/lib/terminalOnlyCommands';
+import { uploadTerminalFiles } from '@/lib/terminalFiles';
 import { resolveRuntimeDisplay } from '@/lib/sessionRuntime';
 import { describeUsage } from '@/lib/chat/usageModel';
 import { useClock } from '@/lib/chat/clock';
@@ -80,6 +83,17 @@ export interface ComposerProps {
   /** The waiting card on show, if any (it changes what Send means). */
   card: WaitingCard | null;
   inputRef: RefObject<HTMLTextAreaElement | null>;
+  /**
+   * The desktop Formatted view (Dec 4 2026): this window sends the queue, so no "Sent when AASC is open on
+   * your Mac" note; pasted or dropped files upload to this Mac; and a command that opens the CLI's own
+   * screen (`/mcp`) goes to the terminal, which the view switches to.
+   */
+  desktop?: ComposerDesktop;
+}
+
+export interface ComposerDesktop {
+  /** Type `command` into the terminal and show the terminal. */
+  runInTerminal: (command: string) => void;
 }
 
 type OpenSheet =
@@ -102,7 +116,7 @@ const HOLD_MS = 500;
 const PLUS_DETENTS = ['fit'] as const;
 const PHOTO_DETENTS = ['large'] as const;
 
-export default function Composer({ session, card, inputRef }: ComposerProps) {
+export default function Composer({ session, card, inputRef, desktop }: ComposerProps) {
   const sessionId = session.sessionId;
   const cli = detectCli(session);
   const cliName = cli === 'codex' ? 'Codex' : cli === 'claude' ? 'Claude' : 'the agent';
@@ -110,6 +124,17 @@ export default function Composer({ session, card, inputRef }: ComposerProps) {
   const setDraft = useComposerDraftStore((s) => s.setDraft);
   const appendToDraft = useComposerDraftStore((s) => s.appendToDraft);
   const [images, setImages] = useState<QueueImageAttachment[]>([]);
+  // Images handed over with a draft (Dec 3 2026: the desktop Formatted view's take from Claude's input
+  // box). Taken off the store at once, so a second run of this effect can't add them twice.
+  useEffect(() => {
+    const take = (req: { sessionId: string; images: QueueImageAttachment[] } | null) => {
+      if (!req || req.sessionId !== sessionId) return;
+      useComposerDraftStore.getState().clearImagesRequest();
+      queueMicrotask(() => setImages((now) => [...now, ...req.images].slice(0, MAX_PROMPT_IMAGES)));
+    };
+    take(useComposerDraftStore.getState().imagesRequest);
+    return useComposerDraftStore.subscribe((st) => take(st.imagesRequest));
+  }, [sessionId]);
   /** The attached photo open full screen (tap a thumbnail), or null. */
   const [viewing, setViewing] = useState<QueueImageAttachment | null>(null);
   // Videos upload to the Mac as they are picked; the message carries their paths (lib/chat/videoAttach).
@@ -120,7 +145,8 @@ export default function Composer({ session, card, inputRef }: ComposerProps) {
   const received = usePresenceStore((s) => s.received);
   const workspaceWriter = usePresenceStore((s) => s.workspaceWriter);
   const devices = usePresenceStore((s) => s.devices);
-  const windowOpen = macWindowOpen({ received, workspaceWriter, devices }, getClientId());
+  // The desktop window is the Mac's own: it fires the queue (presenceManager's workspace writer).
+  const windowOpen = !!desktop || macWindowOpen({ received, workspaceWriter, devices }, getClientId());
   const queueItems = useQueueStore((s) => s.queues.get(sessionId) ?? NO_ITEMS);
   // Working, compacting or finishing up: the status chip leads the chips row and ■ Stop sits
   // beside the send button (Nov 13 2026: they replaced the working strip above the box).
@@ -290,11 +316,17 @@ export default function Composer({ session, card, inputRef }: ComposerProps) {
       setSheet({ type: 'model', focus: picker });
       return;
     }
+    // `/mcp`, `/config`…: the CLI answers with a screen of its own, which only the terminal shows.
+    if (desktop && images.length === 0 && media.videos.length === 0 && isTerminalOnlyCommand(text, cli)) {
+      setDraft(sessionId, '');
+      desktop.runInTerminal(text.trim());
+      return;
+    }
     const message: OutgoingMessage = { text: withVideoPaths(text, media.takePaths()), images };
     setDraft(sessionId, '');
     setImages([]);
     void deliver(message, how);
-  }, [decision.action, decision.canSend, sending, fieldOff, hasContent, text, cli, images, media, sessionId, setDraft, deliver]);
+  }, [decision.action, decision.canSend, sending, fieldOff, hasContent, text, cli, images, media, sessionId, setDraft, deliver, desktop]);
 
   // While another device drives, or the session has ended or is still starting,
   // the Mac would refuse a /model too: the chip is off and says why.
@@ -342,9 +374,7 @@ export default function Composer({ session, card, inputRef }: ComposerProps) {
     }
   };
 
-  const onPhotos = useCallback((e: ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files ?? []);
-    e.target.value = '';
+  const addMedia = useCallback((files: File[]) => {
     if (files.length === 0) return;
     // Photos and videos share the 10 a message; videos upload now, photos ride the message.
     const { images: photoFiles, videos: videoFiles } = splitMediaFiles(files);
@@ -365,6 +395,46 @@ export default function Composer({ session, card, inputRef }: ComposerProps) {
       else if (message) showToast(message, 'warning');
     });
   }, [images, attached, media]);
+
+  const onPhotos = useCallback((e: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = '';
+    addMedia(files);
+  }, [addMedia]);
+
+  // Files pasted (⌘V) or dropped on the box (Dec 4 2026): photos and videos attach as if picked; on the
+  // desktop any other file uploads to this Mac and its path goes into the message.
+  const addFiles = useCallback((files: File[]) => {
+    const { media: mediaFiles, other } = sortComposerFiles(files);
+    addMedia(mediaFiles);
+    if (other.length === 0) return;
+    if (!desktop) {
+      showToast('Only photos and videos can be attached here.', 'warning');
+      return;
+    }
+    void uploadTerminalFiles(other).then(({ paths, errors }) => {
+      if (paths.length > 0) {
+        const now = useComposerDraftStore.getState().drafts[sessionId] ?? '';
+        setDraft(sessionId, withFilePaths(now, paths));
+      }
+      if (errors.length > 0) showToast(errors.join(' · '), 'warning');
+    });
+  }, [addMedia, desktop, sessionId, setDraft]);
+  const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = filesOf(e.clipboardData);
+    if (files.length === 0) return;
+    e.preventDefault();
+    addFiles(files);
+  };
+  const onDragOver = (e: DragEvent<HTMLDivElement>) => {
+    if (!fieldOff && Array.from(e.dataTransfer.types).includes('Files')) e.preventDefault();
+  };
+  const onDrop = (e: DragEvent<HTMLDivElement>) => {
+    const files = filesOf(e.dataTransfer);
+    if (fieldOff || files.length === 0) return;
+    e.preventDefault();
+    addFiles(files);
+  };
 
   // ---- Hold the main button for its other way to send ----
 
@@ -518,13 +588,14 @@ export default function Composer({ session, card, inputRef }: ComposerProps) {
           <span aria-hidden="true">↳</span> Use suggestion
         </button>
       )}
-      <div className={styles.field} data-off={fieldOff ? '' : undefined}>
+      <div className={styles.field} data-off={fieldOff ? '' : undefined} onDragOver={onDragOver} onDrop={onDrop}>
         <textarea
           ref={boxRef}
           className={styles.input}
           value={draft}
           onChange={onChange}
           onKeyDown={onKeyDown}
+          onPaste={onPaste}
           placeholder={decision.fieldDisabledReason ?? suggestion ?? decision.placeholder}
           aria-label={`Message to ${cliName}`}
           disabled={fieldOff}

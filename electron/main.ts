@@ -7,6 +7,7 @@ import { setupTray } from './tray.js'
 import { registerSetupHandlers } from './ipc/setupHandlers.js'
 import { registerAppHandlers } from './ipc/appHandlers.js'
 import { registerRemoteHandlers } from './ipc/remoteHandlers.js'
+import { closeRemoteRelays, registerRemoteRelayHandlers } from './ipc/remoteRelayHandlers.js'
 import { TREAT_AS_SECURE_SWITCH, pairedSecureOriginsValue } from './remote/remoteWindow.js'
 import { registerNotifyHandlers } from './ipc/notifyHandlers.js'
 import { initCrashLogger, logMainError } from './crashLogger.js'
@@ -543,6 +544,8 @@ app.whenReady().then(async () => {
   registerSetupHandlers()
   registerAppHandlers()
   registerRemoteHandlers()
+  // Another computer's shared session in this window, over one socket per computer (Dec 3 2026). Full only.
+  registerRemoteRelayHandlers()
   registerNotifyHandlers(() => mainWindowRef)
   registerPopoutHandler()
   registerDirectoryPickerHandler()
@@ -747,6 +750,7 @@ function gracefulShutdown(): Promise<void> {
 
 async function runShutdown(): Promise<void> {
   isQuitting = true
+  closeRemoteRelays()
 
   // Tell renderer to save workspace — wait up to 5s for it to finish
   const windows = BrowserWindow.getAllWindows()

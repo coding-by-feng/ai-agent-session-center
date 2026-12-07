@@ -3,6 +3,9 @@
 //   GET  /voice/memory              { items, projects }: every item but those still `watching`, and the projects the
 //                                   caller may scope one to. This Mac sees all; a paired phone global items and the
 //                                   projects of sessions it can see (callMemory.visibleTo)
+//   POST /voice/memory/correction   { heard, meant } → { item } kept at once (Dec 8 2026): the person fixing a word on
+//                                   the call screen. It is their own act, so it needs no review; a global correction
+//                                   that every call's vocabulary and briefing then use (contextPack.ts)
 //   POST /voice/memory/:id          { action: keep | skip | retire, scope?, meant?, supersedes? } → { item }
 //   POST /voice/memory              this Mac only (a central's memory_propose): { kind, heard, meant, scope } during a
 //                                   call → { item } proposed (never kept), { item, duplicate } when already asked about,
@@ -14,7 +17,7 @@
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import log from '../logger.js';
-import { MEANT_MAX, MEMORY_KINDS, checkScope, memoryKey, visibleTo, type CallMemory, type MemoryDecision } from './callMemory.js';
+import { HEARD_MAX, MEANT_MAX, MEMORY_KINDS, checkScope, memoryKey, visibleTo, type CallMemory, type MemoryDecision } from './callMemory.js';
 import { saidByPerson } from './callMemoryExtract.js';
 import type { TranscriptLine } from './transcriptLog.js';
 
@@ -39,6 +42,11 @@ const proposeBody = z.object({
   heard: z.string().trim().min(1).max(400),
   meant: z.string().trim().min(1).max(MEANT_MAX),
   scope: z.string().max(1100),
+}).strict();
+
+const correctionBody = z.object({
+  heard: z.string().trim().min(1).max(HEARD_MAX),
+  meant: z.string().trim().min(1).max(MEANT_MAX),
 }).strict();
 
 function refuse(res: Response, status: number, code: string, error: string): void {
@@ -73,6 +81,25 @@ export function createMemoryRouter(deps: MemoryRouterDeps): Router {
     if (item) { res.json({ success: true, data: { item } }); return; }
     const existing = deps.memory.byKey(memoryKey(body));
     res.json({ success: true, data: existing?.status === 'watching' ? { item: null, watching: true } : { item: existing, duplicate: true } });
+  });
+
+  // Before /:id, which would take "correction" for an id.
+  router.post('/voice/memory/correction', (req: Request, res: Response) => {
+    const parsed = correctionBody.safeParse(req.body);
+    if (!parsed.success) { refuse(res, 400, 'invalid', 'heard (what was written) and meant (what you said)'); return; }
+    const { heard, meant } = parsed.data;
+    if (heard.toLowerCase() === meant.toLowerCase()) { refuse(res, 400, 'invalid', 'Change the words first'); return; }
+    const candidate = { kind: 'correction' as const, heard, meant, scope: 'global' };
+    try {
+      const existing = deps.memory.byKey(memoryKey(candidate));
+      const [proposed] = existing ? [existing] : deps.memory.propose([candidate], deps.liveCall()?.callId ?? 'call-screen');
+      const item = proposed ? deps.memory.decide(proposed.id, { action: 'keep', meant }) : null;
+      if (!item) { refuse(res, 400, 'invalid', 'Could not save that'); return; }
+      res.json({ success: true, data: { item } });
+    } catch (err) {
+      log.warn('voice', `Saving a correction failed: ${err instanceof Error ? err.message : String(err)}`);
+      refuse(res, 400, 'invalid', 'Could not save that');
+    }
   });
 
   router.post('/voice/memory/:id', (req: Request, res: Response) => {

@@ -50,7 +50,8 @@ export function directoryOf(...machines: AccountMachine[]): AccountDirectory {
   return { state: 'ok', machines };
 }
 
-type Mocked = { [K in keyof Required<RemoteComputersAPI>]: ReturnType<typeof vi.fn> };
+// The in-window relay (an object, not a call) is left out: these windows open computers in their own window.
+type Mocked = { [K in Exclude<keyof Required<RemoteComputersAPI>, 'relay'>]: ReturnType<typeof vi.fn> };
 
 /** What the fake main process holds; a test changes it and the next call answers from it. */
 export interface World {

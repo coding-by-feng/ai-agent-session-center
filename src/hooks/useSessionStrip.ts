@@ -69,6 +69,7 @@ export function useSessionStrip(
   searchQuery = '',
 ): SessionStrip {
   const sessionSortMode = useUiStore((s) => s.sessionSortMode);
+  const projectOrder = useUiStore((s) => s.projectOrder);
   const selectedRoomIds = useUiStore((s) => s.selectedRoomIds);
   const pinnedRoomHidden = useUiStore((s) => s.pinnedRoomHidden);
   const recentExpanded = useUiStore((s) => s.recentRoomExpanded);
@@ -212,8 +213,9 @@ export function useSessionStrip(
       keepCentral: seatsOffered && !searching,
       globalSeatId,
       keepRecent: recentPutDown.length > 0 && !searching,
+      projectOrder,
     }),
-    [matchedSessions, sortedSessions, rooms, sessionSortMode, recentIdsKey, pinnedRoomHidden, showCentral, seatsOffered, globalSeatId, searching, recentPutDown.length],
+    [matchedSessions, sortedSessions, rooms, sessionSortMode, recentIdsKey, pinnedRoomHidden, showCentral, seatsOffered, globalSeatId, searching, recentPutDown.length, projectOrder],
   );
 
   return {

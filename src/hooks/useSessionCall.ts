@@ -6,6 +6,9 @@
  * the microphone (pageCanCall), only for a running Claude Code or Codex session (sessionCallBlocker). Lite has no
  * Voice settings, so it shows the button only once this computer has an OpenAI key for calls (`/api/voice/status`).
  * The server makes the real checks.
+ *
+ * Not while Codex's own voice (`/voice`, 🎙) is on anywhere on this page (Dec 3 2026): both take this Mac's microphone and
+ * both speak. The button then stays, dimmed, and `blockedBy` names the session to turn it off in.
  */
 import { useCallback, useEffect, useState } from 'react';
 import { useSessionStore } from '@/stores/sessionStore';
@@ -14,6 +17,7 @@ import { sessionCallBlocker } from '@/lib/voice/sessionCall';
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import { pageCanCall } from '@/lib/voice/desktopCall';
 import { IS_LITE } from '@/lib/edition';
+import { codexVoiceSessionTitle, useAgentVoiceStore } from '@/stores/agentVoiceStore';
 
 let configuredOnce: Promise<boolean> | null = null;
 
@@ -31,7 +35,14 @@ export function resetVoiceConfigured(): void {
   configuredOnce = null;
 }
 
-export function useSessionCall(terminalId: string | null | undefined, isPhone: boolean): { onCall?: () => void; active: boolean } {
+export interface SessionCallControls {
+  onCall?: () => void;
+  active: boolean;
+  /** The session whose Codex voice holds the microphone, while it blocks a new call; else null. */
+  blockedBy: string | null;
+}
+
+export function useSessionCall(terminalId: string | null | undefined, isPhone: boolean): SessionCallControls {
   // Primitives only: a selector that built an object would re-render on every store change.
   const sessionId = useSessionStore((st) => {
     if (!terminalId) return null;
@@ -47,6 +58,9 @@ export function useSessionCall(terminalId: string | null | undefined, isPhone: b
     return !!s && sessionCallBlocker(s) === null;
   });
   const active = useVoiceCallStore((s) => (s.phase === 'starting' || s.phase === 'live') && s.target?.sessionId === sessionId);
+  const codexOn = useAgentVoiceStore((s) => s.codexOn);
+  const codexTitle = useSessionStore((st) => codexVoiceSessionTitle(codexOn, st.sessions));
+  const blockedBy = active ? null : codexTitle;
   const [liteReady, setLiteReady] = useState(false);
   const wanted = !isPhone && callable && pageCanCall();
 
@@ -61,9 +75,9 @@ export function useSessionCall(terminalId: string | null | undefined, isPhone: b
     if (!sessionId) return;
     const store = useVoiceCallStore.getState();
     if (active) store.end();
-    else void store.start({ sessionId, title });
-  }, [active, sessionId, title]);
+    else if (!blockedBy) void store.start({ sessionId, title });
+  }, [active, blockedBy, sessionId, title]);
 
   const offered = wanted && (!IS_LITE || liteReady);
-  return { onCall: offered || active ? onCall : undefined, active };
+  return { onCall: offered || active ? onCall : undefined, active, blockedBy };
 }

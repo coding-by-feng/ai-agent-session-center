@@ -284,7 +284,44 @@ export interface RemoteComputersAPI {
   projectTransferCancel?(transferId: string, discard: boolean): Promise<RemoteResult<null>>
   /** Progress of every running transfer. Returns how to stop listening. */
   onProjectTransferProgress?(listener: (progress: TransferProgress) => void): () => void
+  /**
+   * Another computer's shared session in this window (Dec 3 2026), over one socket per computer that main holds
+   * (electron/remote/remoteRelay.ts). Absent in the Client editions.
+   */
+  relay?: RemoteRelayAPI
 }
+
+export interface RemoteRelayAPI {
+  /** Show that computer: connect, or join the connection. Its state and sessions follow as events. */
+  open(id: string): Promise<boolean>
+  /** Stop showing it; the socket closes a minute after the last one. */
+  close(id: string): Promise<boolean>
+  /** One terminal message (subscribe, disconnect, input, resize); anything else is dropped in main. */
+  send(id: string, data: string): void
+  onEvent(listener: (event: RemoteRelayEvent) => void): () => void
+}
+
+export type RemoteRelayState = 'connecting' | 'open' | 'offline' | 'pending' | 'revoked' | 'error'
+
+/** Another computer's shared session as the in-window panel shows it: never a path, prompt or command. */
+export interface RemoteRelaySession {
+  sessionId: string
+  title: string
+  projectName: string
+  status: string
+  terminalId: string | null
+  /** `claude`, `codex`, … as that computer reports it, or null. */
+  cliSource: string | null
+  lastActivityAt: number | null
+}
+
+export type RemoteRelayEvent =
+  | { id: string; kind: 'state'; state: RemoteRelayState; message: string | null }
+  | { id: string; kind: 'sessions'; sessions: RemoteRelaySession[] }
+  | { id: string; kind: 'session'; session: RemoteRelaySession }
+  | { id: string; kind: 'removed'; sessionId: string }
+  /** One terminal frame (or a control_denied), as JSON: what a WebSocket message event would carry. */
+  | { id: string; kind: 'frame'; data: string }
 
 declare global {
   interface Window {

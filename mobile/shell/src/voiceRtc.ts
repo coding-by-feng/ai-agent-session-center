@@ -180,13 +180,23 @@ export function createCallRtc(env: RtcEnv): CallRtc {
 }
 
 /**
+ * The call's microphone (Dec 8 2026): echo cancellation keeps AASC's own voice from the speaker out of "You", noise
+ * suppression and gain control keep speech level in a noisy room, and one channel is all speech needs. Asked for
+ * explicitly, since a WebView's defaults for `audio: true` differ by platform. GPT-Live offers no noise reduction of
+ * its own (its session audio settings hold only the output), so this is the only clean-up the audio gets.
+ */
+export const MIC_CONSTRAINTS = {
+  audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+} as const;
+
+/**
  * The real browser parts, or null where WebRTC or the microphone API is missing. The remote audio element sits on
  * <body>, outside the app root the screens redraw, and is removed when the call stops.
  */
 export function browserRtcEnv(): RtcEnv | null {
   if (typeof RTCPeerConnection === 'undefined' || typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) return null;
   return {
-    getMicrophone: () => navigator.mediaDevices.getUserMedia({ audio: true }) as Promise<MediaStreamLike>,
+    getMicrophone: () => navigator.mediaDevices.getUserMedia(MIC_CONSTRAINTS) as Promise<MediaStreamLike>,
     createPeer: () => new RTCPeerConnection() as unknown as PeerLike,
     playRemote: (stream) => {
       const audio = document.createElement('audio');

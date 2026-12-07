@@ -50,6 +50,7 @@ import { refreshSessionList } from '@/lib/sessionRefresh';
 import { getSessionReads, resetSessionReadsForTest } from '@/lib/chat/sessionReads';
 import { useCentralFeatureStore } from '@/stores/centralFeatureStore';
 import { useRecentPutDownStore } from '@/stores/recentPutDownStore';
+import { useAgendaStore } from '@/stores/agendaStore';
 
 // The feature switch's answer is known up front, so no test sees its one GET /api/config among the calls it counts.
 beforeEach(() => useCentralFeatureStore.setState({ on: true }));
@@ -87,6 +88,8 @@ beforeEach(() => {
   useRoomStore.setState({ rooms: [room('r1', 'Mobile', ['s1', 's3'], 0), room('r2', 'Backend', ['s2'], 1)] });
   useLabelStore.setState({ labels: { s4: 'IMPORTANT' } });
   usePhoneNavStore.setState({ tab: 'sessions', stacks: defaultStacks() });
+  // Tasks already read, so the Agenda button's one read (SessionsScreen.agenda.test.tsx) is not among the calls counted here.
+  useAgendaStore.setState({ loaded: true, loading: false });
   vi.mocked(requestSessionKill).mockClear();
   vi.mocked(showToast).mockClear();
   vi.mocked(launchSession).mockClear();
@@ -140,7 +143,7 @@ describe('SessionsScreen', () => {
       render(<SessionsScreen />);
       const bar = within(screen.getByRole('banner'));
       expect(bar.getAllByRole('button').slice(1).map((b) => b.getAttribute('aria-label')))
-        .toEqual(['Search', 'More actions', 'New session']); // [0] is the computer button
+        .toEqual(['Agenda', 'Search', 'More actions', 'New session']); // [0] is the computer button
       await user.click(bar.getByRole('button', { name: 'More actions' }));
       const menu = screen.getByRole('menu', { name: 'Session actions' });
       expect(within(menu).getAllByRole('menuitem').map((i) => i.textContent))
@@ -395,7 +398,7 @@ describe('SessionsScreen', () => {
       render(<SessionsScreen />);
       const bar = within(screen.getByRole('banner'));
       expect(bar.getAllByRole('button').slice(1).map((b) => b.getAttribute('aria-label')))
-        .toEqual(['Search', 'More actions', 'New session']); // [0] is the computer button
+        .toEqual(['Agenda', 'Search', 'More actions', 'New session']); // [0] is the computer button
       await user.click(bar.getByRole('button', { name: 'More actions' }));
       expect(within(screen.getByRole('menu')).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['New or manage rooms']);
     });
@@ -428,7 +431,7 @@ describe('SessionsScreen', () => {
       expect(screen.queryByRole('button', { name: /New or manage rooms/ })).toBeNull();
       // Nothing is left for a ⋯ here.
       expect(within(screen.getByRole('banner')).getAllByRole('button').slice(1).map((b) => b.getAttribute('aria-label')))
-        .toEqual(['Search', 'New session']); // [0] is the computer button
+        .toEqual(['Agenda', 'Search', 'New session']); // [0] is the computer button
     });
 
     it('keeps the grouping this phone chose', async () => {
@@ -443,7 +446,7 @@ describe('SessionsScreen', () => {
       expect(screen.queryByRole('button', { name: /New or manage rooms/ })).toBeNull();
       // Nothing is left for a ⋯ here.
       expect(within(screen.getByRole('banner')).getAllByRole('button').slice(1).map((b) => b.getAttribute('aria-label')))
-        .toEqual(['Search', 'New session']); // [0] is the computer button
+        .toEqual(['Agenda', 'Search', 'New session']); // [0] is the computer button
     });
   });
 

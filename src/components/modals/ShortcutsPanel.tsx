@@ -3,10 +3,15 @@
  * Triggered by pressing "?" or clicking the shortcuts button.
  * Reads bindings dynamically from the shortcut store.
  */
+import { useId } from 'react';
+import { useInRouterContext, useNavigate } from 'react-router';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import { useUiStore } from '@/stores/uiStore';
 import { useShortcutStore } from '@/stores/shortcutStore';
+import { useFirstRunGuideStore } from '@/stores/firstRunGuideStore';
+import { useSessionStore } from '@/stores/sessionStore';
+import { useSettingsStore } from '@/stores/settingsStore';
 import { SECTION_ORDER, keyComboToString } from '@/lib/shortcutKeys';
 import { IS_LITE } from '@/lib/edition';
 import styles from '@/styles/modules/Modal.module.css';
@@ -40,12 +45,44 @@ const EXTRA_SHORTCUTS: { section: string; items: { key: string; description: str
   },
 ];
 
+/**
+ * Brings the LIVE board's Getting started guide back (lib/firstRunGuide.ts),
+ * steps from the start: closes any session panel and goes to LIVE, where it
+ * is drawn. Off while the 3D scene is on, which has no board. Needs the router,
+ * so the panel renders it only inside one.
+ */
+function GettingStartedButton() {
+  const navigate = useNavigate();
+  const closeModal = useUiStore((s) => s.closeModal);
+  const scene3dOn = useSettingsStore((s) => s.scene3dEnabled) && !IS_LITE;
+  const noteId = useId();
+  const reopen = () => {
+    useSessionStore.getState().deselectSession();
+    useFirstRunGuideStore.getState().reopen();
+    closeModal();
+    navigate('/');
+  };
+  return (
+    <>
+      <Button size="sm" onClick={reopen} disabled={scene3dOn} aria-describedby={scene3dOn ? noteId : undefined}>
+        Getting started guide
+      </Button>
+      {scene3dOn && (
+        <span id={noteId} className={styles.shortcutsNote}>
+          Shown on the LIVE page with the 3D scene off.
+        </span>
+      )}
+    </>
+  );
+}
+
 /** Session-switch action IDs that should be collapsed into one row. */
 const SESSION_SWITCH_RE = /^switchSession\d$/;
 
 export default function ShortcutsPanel() {
   const bindings = useShortcutStore((s) => s.bindings);
   const openModal = useUiStore((s) => s.openModal);
+  const inRouter = useInRouterContext();
 
   // Group store bindings by section, collapsing session-switch into one row
   const sections = SECTION_ORDER.map((section) => {
@@ -103,11 +140,14 @@ export default function ShortcutsPanel() {
             </div>
           ))}
           {/* The shared kit (AASC-11): it was inline styles with a JS hover, no focus ring. */}
-          {!IS_LITE && (
-            <Button size="sm" className={styles.shortcutsCustomize} onClick={() => openModal('shortcut-settings')}>
-              Customize…
-            </Button>
-          )}
+          <div className={styles.shortcutsActions}>
+            {!IS_LITE && (
+              <Button size="sm" onClick={() => openModal('shortcut-settings')}>
+                Customize…
+              </Button>
+            )}
+            {inRouter && <GettingStartedButton />}
+          </div>
         </div>
       </div>
     </Modal>

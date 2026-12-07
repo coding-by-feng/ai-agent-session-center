@@ -3,6 +3,7 @@
 // modules it joins so each of them stays testable without the server.
 
 import { randomBytes } from 'crypto';
+import log from '../logger.js';
 import WebSocket from 'ws';
 import { Router } from 'express';
 import type { Session } from '../../src/types/session.js';
@@ -47,6 +48,12 @@ import type { SessionCallCheck } from './voiceRouter.js';
 import { createCallMemory, memoryBlock } from './callMemory.js';
 import { extractFromCall, EXTRACT_CLAUDE_ARGS, EXTRACT_TIMEOUT_MS } from './callMemoryExtract.js';
 import { createMemoryRouter } from './memoryRouter.js';
+import { visibleTo } from './callMemory.js';
+import { LEXICON_DAYS, LEXICON_PROMPTS_MAX, LEXICON_PROMPT_CHARS, mineLexicon, readWordList } from './lexicon.js';
+import {
+  DICTATION_PROMPT_MAX, INSTRUCTIONS_VOCAB_MAX, briefingLexicon, dictationPrompt, instructionsVocabulary, packTerms,
+  type PackSources,
+} from './contextPack.js';
 
 const markerOf = (s: Session): SessionCentralMarker | undefined => (s as Session & { central?: SessionCentralMarker }).central;
 
@@ -170,6 +177,46 @@ function sessionAsBrain(sessionId: string): BrainSession | null {
   return s ? toBrainSession(s, '') : null;
 }
 
+/** A mined lexicon is reused this long: typing habits move slowly, and mining reads thousands of prompts. */
+const LEXICON_TTL_MS = 10 * 60_000;
+const lexiconCache = new Map<string, { at: number; terms: string[] }>();
+
+/** The prompts the person typed lately: all of them on this Mac; for a remote caller only those of sessions it can see. */
+function typedPrompts(isLocal: boolean, visibleIds: readonly string[]): string[] {
+  const since = Date.now() - LEXICON_DAYS * 86_400_000;
+  const base = `SELECT substr(text, 1, ${LEXICON_PROMPT_CHARS}) AS text FROM prompts WHERE timestamp >= ? AND text NOT LIKE '<%'`;
+  const db = dbHandle();
+  const rows = isLocal
+    ? db.prepare(`${base} ORDER BY timestamp DESC LIMIT ?`).all(since, LEXICON_PROMPTS_MAX)
+    : db.prepare(`${base} AND session_id IN (SELECT value FROM json_each(?)) ORDER BY timestamp DESC LIMIT ?`)
+      .all(since, JSON.stringify(visibleIds), LEXICON_PROMPTS_MAX);
+  return (rows as Array<{ text: unknown }>).map((r) => (typeof r.text === 'string' ? r.text : '')).filter(Boolean);
+}
+
+/** lexicon.ts for this caller, cached; [] when the person turned it off or the database can't be read. */
+function lexiconFor(isLocal: boolean): string[] {
+  if (!readVoiceSettings().vocabularyFromPrompts) return [];
+  const visibleIds = isLocal ? [] : allSessions().filter((s) => canSeeSession(false, s)).map((s) => s.sessionId).sort();
+  const key = isLocal ? 'local' : `remote:${visibleIds.join(',')}`;
+  const hit = lexiconCache.get(key);
+  if (hit && Date.now() - hit.at < LEXICON_TTL_MS) return hit.terms;
+  let terms: string[] = [];
+  try {
+    if (isLocal || visibleIds.length > 0) {
+      const isWord = readWordList() ?? (() => true);
+      terms = mineLexicon(typedPrompts(isLocal, visibleIds), isWord).map((t) => t.term);
+    }
+  } catch (err) {
+    log.warn('voice', `Reading the typed vocabulary failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  if (lexiconCache.size > 20) lexiconCache.clear();
+  lexiconCache.set(key, { at: Date.now(), terms });
+  return terms;
+}
+
+/** A kept correction short enough to be a word or name, not an explanation. */
+const CORRECTION_TERM_MAX = 48;
+
 const SESSION_MESSAGES: ReadonlySet<string> = new Set([WS_TYPES.SESSION_UPDATE, WS_TYPES.SESSION_REMOVED, WS_TYPES.SNAPSHOT]);
 
 export interface ServerVoice {
@@ -214,11 +261,43 @@ export function createServerVoice(options: ServerVoiceOptions = {}): ServerVoice
   // What calls taught, kept only once the person says so (callMemory.ts); on the server's own database.
   const memory = createCallMemory({ db: () => dbHandle() as unknown as SqlDatabase });
 
-  /** The briefing for one request, with what the person kept that fits it. */
+  /** The briefing for one request, with what the person kept that fits it and the words they often type. */
   const briefingFor = (request: string, isLocal: boolean): string => {
     const kept = memoryBlock(memory.kept(), request, visibleProjects(isLocal));
     if (kept.used.length > 0) memory.touch(kept.used);
-    return briefing({ request, sessions: contextSessions(isLocal), skills: catalogSkills(), now: Date.now(), memory: kept.text });
+    return briefing({
+      request, sessions: contextSessions(isLocal), skills: catalogSkills(), now: Date.now(), memory: kept.text,
+      lexicon: briefingLexicon(lexiconFor(isLocal)),
+    });
+  };
+
+  /** Everything contextPack ranks, for this caller only; a called session's own names first. */
+  const packSources = (isLocal: boolean, target: { sessionId: string } | null): PackSources => {
+    const projects = visibleProjects(isLocal);
+    const visible = allSessions()
+      .filter((s) => canSeeSession(isLocal, s) && markerOf(s) === undefined)
+      .sort((a, b) => Number(b.sessionId === target?.sessionId) - Number(a.sessionId === target?.sessionId) || b.lastActivityAt - a.lastActivityAt);
+    const names = visible.flatMap((s) => [sessionDisplayTitle(s), s.projectName ?? '']).filter(Boolean);
+    const corrections = memory.kept()
+      .filter((i) => i.kind === 'correction' && visibleTo(i, { isLocal, projects }) && i.meant.length <= CORRECTION_TERM_MAX)
+      .map((i) => i.meant);
+    return { corrections, names, lexicon: lexiconFor(isLocal), skills: catalogSkills().map((k) => k.name) };
+  };
+
+  /** The voice's vocabulary lines for a call (callManager adds them to its instructions). */
+  const callVocabulary = (isLocal: boolean, target: { sessionId: string } | null): string =>
+    instructionsVocabulary(packTerms(packSources(isLocal, target), INSTRUCTIONS_VOCAB_MAX), readVoiceSettings().language);
+
+  /** A dictation with this caller's glossary and pinned language; a vocabulary failure costs only the glossary. */
+  const transcribeFor = (input: Parameters<typeof transcribeAudio>[0], isLocal: boolean): Promise<string> => {
+    const { language } = readVoiceSettings();
+    let prompt = '';
+    try {
+      prompt = dictationPrompt(packTerms(packSources(isLocal, null), DICTATION_PROMPT_MAX));
+    } catch (err) {
+      log.warn('voice', `The dictation glossary failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    return transcribeAudio({ ...input, ...(prompt ? { prompt } : {}), ...(language !== 'auto' ? { language } : {}) });
   };
 
   /** The Voice central now, or null. */
@@ -297,6 +376,7 @@ export function createServerVoice(options: ServerVoiceOptions = {}): ServerVoice
     apiKey: () => readVoiceSettings().apiKey,
     voice: () => readVoiceSettings().voice,
     createSession: (input) => createLiveSession(input),
+    vocabulary: (owner, target) => callVocabulary(owner.isLocal, target),
     attach: (apiKey, sessionId) => attachSideband({
       apiKey,
       sessionId,
@@ -360,7 +440,7 @@ export function createServerVoice(options: ServerVoiceOptions = {}): ServerVoice
         canSee: (s) => canSeeSession(caller.isLocal, s.card),
       });
     },
-    transcribe: (input) => transcribeAudio(input),
+    transcribe: (input, owner) => transcribeFor(input, owner.isLocal),
   });
 
   const all = Router();

@@ -8,6 +8,7 @@
 import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
+import { LANGUAGES, type Language } from './contextPack.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -22,6 +23,10 @@ export interface VoiceSettings {
   voice: string;
   /** The central that answers calls; null picks the only global central (none when several run). */
   brainCentralId: string | null;
+  /** The language the person speaks on calls and in dictation (Dec 8 2026); auto lets the models detect it. */
+  language: Language;
+  /** Whether words mined from the prompts they typed help speech-to-text (lexicon.ts, Dec 8 2026); on by default. */
+  vocabularyFromPrompts: boolean;
 }
 
 export type VoiceSettingsPatch = Partial<VoiceSettings>;
@@ -31,6 +36,8 @@ export interface PublicVoiceSettings {
   keyHint: string | null;
   voice: string;
   brainCentralId: string | null;
+  language: Language;
+  vocabularyFromPrompts: boolean;
 }
 
 export function voiceSettingsFile(): string {
@@ -40,7 +47,7 @@ export function voiceSettingsFile(): string {
     : join(__dirname, '..', '..', 'data', 'voice.json');
 }
 
-const DEFAULTS: VoiceSettings = { apiKey: null, voice: DEFAULT_VOICE, brainCentralId: null };
+const DEFAULTS: VoiceSettings = { apiKey: null, voice: DEFAULT_VOICE, brainCentralId: null, language: 'auto', vocabularyFromPrompts: true };
 
 function fromStored(raw: unknown): VoiceSettings {
   if (!raw || typeof raw !== 'object') return DEFAULTS;
@@ -49,6 +56,8 @@ function fromStored(raw: unknown): VoiceSettings {
     apiKey: typeof r.apiKey === 'string' && r.apiKey.length > 0 ? r.apiKey : null,
     voice: typeof r.voice === 'string' && VOICE_NAME_RE.test(r.voice) ? r.voice : DEFAULT_VOICE,
     brainCentralId: typeof r.brainCentralId === 'string' && r.brainCentralId.length > 0 ? r.brainCentralId : null,
+    language: LANGUAGES.includes(r.language as Language) ? (r.language as Language) : 'auto',
+    vocabularyFromPrompts: r.vocabularyFromPrompts !== false,
   };
 }
 
@@ -78,5 +87,7 @@ export function publicVoiceSettings(s: VoiceSettings): PublicVoiceSettings {
     keyHint: key !== null && key.length >= 12 ? `…${key.slice(-4)}` : null,
     voice: s.voice,
     brainCentralId: s.brainCentralId,
+    language: s.language,
+    vocabularyFromPrompts: s.vocabularyFromPrompts,
   };
 }

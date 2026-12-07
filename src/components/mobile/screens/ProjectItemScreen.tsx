@@ -11,9 +11,10 @@
  *                 To push 2 commits · To pull Nothing · GitHub account kason
  *
  * It reads the same answer as the Projects tab (the Mac keeps it), so opening one costs no new
- * check. Read-only, like the tab.
+ * check. Since Dec 7 2026 (plan 16, P2) it also takes the desktop row's actions: Clone, Pull or
+ * Push, and Check (resources/ProjectActions.tsx), when the Mac's answer names its connection.
  */
-import type { ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import { Button, EmptyState, ListRow, ListSection, Screen } from '../kit';
 import { usePhoneNavStore } from '@/stores/phoneNavStore';
 import { useClock } from '@/lib/chat/clock';
@@ -22,6 +23,7 @@ import { checkoutFacts, projectStateWords } from '@/lib/chat/phoneResourcesModel
 import { CLOUD_CONNECT_HINT, CLOUD_RECONNECT_HINT, agoWords } from '@/lib/chat/cloudBrowseModel';
 import type { PhoneProject, PhoneProjects } from '@/types/phoneResources';
 import { PROJECTS_READ_ONLY_NOTE } from './resources/ProjectsPanel';
+import ProjectActions from './resources/ProjectActions';
 import { useCloudRead } from './useCloudRead';
 import styles from '@/styles/modules/mobile/Resources.module.css';
 import cloudStyles from '@/styles/modules/mobile/Cloud.module.css';
@@ -55,7 +57,7 @@ function ProjectBody({ project }: { project: PhoneProject }) {
         ) : (
           <ListRow
             title={local ? 'Not on this Mac' : 'Couldn’t check'}
-            subtitle={local ? 'Clone it on your Mac: RESOURCES → Projects.' : 'Your Mac couldn’t read this checkout just now.'}
+            subtitle={local ? 'It hasn’t been cloned on your Mac.' : 'Your Mac couldn’t read this checkout just now.'}
             tall
             testId="project-folder"
           />
@@ -70,7 +72,11 @@ export default function ProjectItemScreen({ id }: { id: string }) {
   const now = useClock();
   const answer = useCloudRead<PhoneProjects>(readProjects);
   const data = answer.data;
-  const project = data?.projects.find((p) => p.id === id) ?? null;
+  // A finished action's project, as the Mac re-read it; the next read of the list replaces it.
+  const [fresh, setFresh] = useState<{ base: PhoneProjects; project: PhoneProject } | null>(null);
+  const onProject = useCallback((p: PhoneProject) => { if (data) setFresh({ base: data, project: p }); }, [data]);
+  const listed = data?.projects.find((p) => p.id === id) ?? null;
+  const project = fresh && fresh.base === data && fresh.project.id === id ? fresh.project : listed;
   const tryAgain = <Button variant="primary" onClick={() => void answer.refresh()}>Try again</Button>;
 
   let body: ReactNode;
@@ -93,8 +99,9 @@ export default function ProjectItemScreen({ id }: { id: string }) {
     body = (
       <>
         <ProjectBody project={project} />
+        {data.binding && <ProjectActions project={project} binding={data.binding} onProject={onProject} />}
         <p className={styles.note}>
-          {data.readAt ? `Read ${agoWords(data.readAt, now)}. ` : ''}{PROJECTS_READ_ONLY_NOTE}
+          {data.readAt ? `Read ${agoWords(data.readAt, now)}. ` : ''}{data.binding ? '' : PROJECTS_READ_ONLY_NOTE}
         </p>
       </>
     );

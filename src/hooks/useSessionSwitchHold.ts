@@ -45,7 +45,7 @@ import { isMac } from '@/lib/shortcutKeys';
 import { IS_LITE } from '@/lib/edition';
 import { remoteSwitchItems, type SwitchItem } from '@/lib/sessionSwitchItems';
 import { useRemoteChecksStore } from '@/stores/remoteChecksStore';
-import { openRemoteSession } from '@/components/session/openRemoteSession';
+import { showRemoteSession } from '@/components/session/showRemoteSession';
 
 /**
  * Other computers' shared sessions, desktop Full only (the paired computers live in the desktop app's main
@@ -96,7 +96,7 @@ export function useSessionSwitchHold(): SessionSwitchHoldState {
     if (target?.kind === 'local') {
       useSessionStore.getState().selectSession(target.session.sessionId);
     } else if (target) {
-      void openRemoteSession(target.computerId, target.computerName, target.session.id);
+      showRemoteSession(target.computerId, target.computerName, target.session.id);
     }
   }, [close]);
 

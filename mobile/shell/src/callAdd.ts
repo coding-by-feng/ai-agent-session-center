@@ -176,6 +176,37 @@ export async function decideMemory(http: HttpRequester, line: CallLine, id: stri
   }
 }
 
+/**
+ * A fixed call line (Dec 8 2026): the words that changed between the line as written and the person's edit, with the
+ * words around them trimmed, so "open agent manger now" → "open agent-manager now" keeps heard "agent manger", meant
+ * "agent-manager". Null when nothing changed or the edit only removed words.
+ */
+export function changedWords(written: string, edited: string): { heard: string; meant: string } | null {
+  const a = written.trim().split(/\s+/).filter(Boolean);
+  const b = edited.trim().split(/\s+/).filter(Boolean);
+  const same = (x: string, y: string) => x.toLowerCase() === y.toLowerCase();
+  let start = 0;
+  while (start < a.length && start < b.length && same(a[start], b[start])) start += 1;
+  let endA = a.length;
+  let endB = b.length;
+  while (endA > start && endB > start && same(a[endA - 1], b[endB - 1])) { endA -= 1; endB -= 1; }
+  const heard = a.slice(start, endA).join(' ');
+  const meant = b.slice(start, endB).join(' ');
+  return heard && meant ? { heard, meant } : null;
+}
+
+/** Keep a fixed word as a correction on the Mac (POST /api/voice/memory/correction); false when it wasn't saved. */
+export async function saveCorrection(http: HttpRequester, line: CallLine, heard: string, meant: string): Promise<boolean> {
+  try {
+    const res = await http.request({
+      method: 'POST', url: `${line.origin}/api/voice/memory/correction`, headers: jsonHeaders(line.token), body: { heard, meant }, timeoutMs: 10_000,
+    });
+    return res.status === 200;
+  } catch {
+    return false;
+  }
+}
+
 /** A picked file's bytes as base64 (FileReader's data URL, its prefix dropped). */
 export function fileToBase64(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {

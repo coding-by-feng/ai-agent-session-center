@@ -369,6 +369,31 @@ details.manual > form { padding: 4px 16px 16px; }
 /* Unpairing from the list (Oct 20 2026): the row asking turns red, so it's plain which
    of two same-named Macs goes. */
 .mac[data-unpairing] { border-color: var(--danger-border); }
+/* Dec 4 2026: the computer's sessions under its row (allSessions.ts): one tap opens a session on any computer. */
+.mac-sessions { display: flex; flex: 1 0 100%; flex-direction: column; margin: 0; padding: 0; border-top: 1px solid var(--border); list-style: none; }
+.mac-sessions li + li { border-top: 1px solid var(--border); }
+.mac-session {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 16px 8px 48px; /* under the name, past the laptop icon */
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.mac-session:hover:not(:disabled) { background: var(--surface-2); }
+.mac-session:active:not(:disabled) { background: var(--border); }
+.mac-session:disabled { opacity: 0.55; cursor: not-allowed; }
+.mac-session:focus-visible { outline-offset: -3px; }
+.mac-session-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mac-session-status { display: inline-flex; flex-shrink: 0; align-items: center; gap: 4px; color: var(--text-muted); font-size: 0.875rem; }
+.mac-session-status.urgent { color: var(--warn); font-weight: 600; }
+.mac-sessions-note { flex: 1 0 100%; margin: 0; padding: 8px 16px 12px 48px; border-top: 1px solid var(--border); color: var(--text-muted); font-size: 0.875rem; }
 .icon-btn[aria-expanded='true'] { color: var(--danger); }
 .mac-unpair {
   display: flex;
@@ -447,6 +472,11 @@ select.input { appearance: auto; }
 .call-mini-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .call-who { font-size: 0.8em; font-weight: 600; color: var(--text-muted); }
 .call-text { color: var(--text); }
+/* ✎ Fix misheard words on your own lines (Dec 8 2026): a 44px target that doesn't grow the name row. */
+.call-you .call-who { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.call-fix { width: 44px; min-height: 44px; margin: -12px -8px -12px 0; padding: 0; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.call-fix .icon { width: 16px; height: 16px; }
+.call-fix-text { width: 100%; min-height: 88px; resize: vertical; font: inherit; }
 /* The Voice central (Nov 22 2026): its panel above the transcript, its line in the compact bar, its own replies. */
 .call-progress { margin: 16px 0 0; padding: 8px 12px; border-radius: 8px; background: var(--info-bg); border: 1px solid var(--info-border); display: flex; flex-direction: column; gap: 4px; }
 .call-progress p { margin: 0; }

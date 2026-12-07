@@ -208,3 +208,28 @@ describe('TerminalToolbar — touch-only keys leave no gap on a desktop', () => 
     }
   });
 });
+
+// Dec 3 2026: Codex voice and an AASC call share this Mac's one microphone, so one dims the other.
+describe('TerminalToolbar — one microphone', () => {
+  it('📞 is dimmed while Codex voice is on, keeps its tooltip, and a click starts nothing', () => {
+    const onCall = vi.fn();
+    render(<TerminalToolbar {...base} onCall={onCall} callBlockedBy="Textpier" />);
+    const btn = screen.getByRole('button', { name: "Can't call while Codex voice is on" });
+    expect(btn.getAttribute('aria-disabled')).toBe('true');
+    expect(btn.hasAttribute('disabled')).toBe(false);
+    fireEvent.click(btn);
+    expect(onCall).not.toHaveBeenCalled();
+  });
+
+  it('🎙 can\'t start during a call, but a Codex voice already on can still be stopped', () => {
+    const toggle = vi.fn();
+    const { rerender } = render(<TerminalToolbar {...base} agentVoice="toggle" onAgentVoiceToggle={toggle} voiceBlockedBy="KTS review" />);
+    const blocked = screen.getByRole('button', { name: "Can't use voice during a call" });
+    expect(blocked.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(blocked);
+    expect(toggle).not.toHaveBeenCalled();
+    rerender(<TerminalToolbar {...base} agentVoice="toggle" agentVoiceActive onAgentVoiceToggle={toggle} voiceBlockedBy="KTS review" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Stop Codex voice' }));
+    expect(toggle).toHaveBeenCalledTimes(1);
+  });
+});

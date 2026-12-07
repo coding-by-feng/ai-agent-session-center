@@ -3,7 +3,9 @@
 // call screen that the app redraws every second, so the filter box keeps its caret (and a Chinese IME its
 // composition), the lists keep their scroll, and the file inputs survive until the picker answers.
 // What is added goes to the Mac, which holds it for the person's next question (callAdd.ts).
-import type { CommandChoice, MemoryRow } from '../callAdd.js';
+// Dec 8 2026: opened from ✎ on one of your transcript lines, it shows Fix misheard words: edit the sentence, and the
+// words you changed are kept on the Mac as a correction later calls and dictation expect (callAdd.changedWords).
+import { changedWords, type CommandChoice, type MemoryRow } from '../callAdd.js';
 import { h, icon } from './dom.js';
 
 export interface CallAddHandlers {
@@ -12,6 +14,8 @@ export interface CallAddHandlers {
   pickCommand(token: string): void;
   loadMemory(): Promise<MemoryRow[] | null>;
   decideMemory(id: string, action: 'keep' | 'skip' | 'retire'): Promise<boolean>;
+  /** Keep a fixed word on the Mac (Dec 8 2026); false when it wasn't saved. */
+  saveCorrection?(heard: string, meant: string): Promise<boolean>;
   /** After the sheet closed, however it closed (focus goes back to ＋ Add). */
   onClosed(): void;
 }
@@ -32,7 +36,12 @@ const INPUTS: Record<Source, { accept: string; capture?: string; multiple?: bool
 
 const KIND_WORDS: Record<string, string> = { preference: 'Preference', correction: 'Correction', pattern: 'Habit' };
 
-export function openCallAddSheet(handlers: CallAddHandlers): CallAddSheet {
+/** Open straight on Fix misheard words for this transcript line, instead of the Add menu. */
+export interface CallSheetStart {
+  fix: string;
+}
+
+export function openCallAddSheet(handlers: CallAddHandlers, start?: CallSheetStart): CallAddSheet {
   let open = true;
   let gen = 0;
   const body = h('div', { class: 'call-sheet-body' });
@@ -78,7 +87,7 @@ export function openCallAddSheet(handlers: CallAddHandlers): CallAddSheet {
     }
     if (e.key !== 'Tab') return;
     // Keep Tab inside the sheet.
-    const focusable = Array.from(panel.querySelectorAll<HTMLElement>('button:not([hidden]), input[type="search"]'))
+    const focusable = Array.from(panel.querySelectorAll<HTMLElement>('button:not([hidden]), input[type="search"], textarea'))
       .filter((el) => !el.closest('[hidden]'));
     if (focusable.length === 0) return;
     const first = focusable[0];
@@ -205,8 +214,36 @@ export function openCallAddSheet(handlers: CallAddHandlers): CallAddSheet {
     view('Memory', true, list, empty);
   }
 
+  function showFix(written: string): void {
+    const box = h('textarea', {
+      class: 'input call-fix-text',
+      attrs: { 'aria-label': 'What you said', rows: 3, autocapitalize: 'off', spellcheck: 'false' },
+    });
+    box.value = written;
+    const note = h('p', { class: 'call-memory-note', attrs: { role: 'status' } });
+    const save = h('button', { class: 'btn btn-primary', attrs: { type: 'button' } }, 'Save');
+    save.addEventListener('click', () => void (async () => {
+      const change = changedWords(written, box.value);
+      if (!change) { note.textContent = 'Change the wrong words to what you said first.'; return; }
+      if (!handlers.saveCorrection) return;
+      save.disabled = true;
+      note.textContent = '';
+      const ok = await handlers.saveCorrection(change.heard, change.meant);
+      if (!open) return;
+      save.disabled = false;
+      note.textContent = ok ? `Saved. Calls will expect “${change.meant}”.` : 'Couldn’t save that. Try again.';
+    })());
+    view('Fix misheard words', false,
+      h('p', { class: 'hint call-sheet-hint' }, 'Change what was written to what you said. AASC expects those words on later calls.'),
+      box,
+      h('div', { class: 'call-memory-actions' }, save),
+      note);
+    box.focus({ preventScroll: true });
+  }
+
   document.addEventListener('keydown', onKey, true);
   document.body.append(layer);
-  showMenu();
+  if (start?.fix && handlers.saveCorrection) showFix(start.fix);
+  else showMenu();
   return { close };
 }

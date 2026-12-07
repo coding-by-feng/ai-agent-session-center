@@ -182,6 +182,15 @@ export const tooltips = {
     label: 'Stop Codex voice',
     description: 'Ends the Codex voice conversation (/voice stop).',
   },
+  // One microphone (Dec 3 2026): Codex voice and an AASC call never run together. The description names the session.
+  termCallBlocked: {
+    label: "Can't call while Codex voice is on",
+    description: 'Codex voice is using the microphone.',
+  },
+  termVoiceBlocked: {
+    label: "Can't use voice during a call",
+    description: 'A call is using the microphone.',
+  },
   termReconnect: {
     label: 'Reconnect terminal',
     description: 'Re-establish the PTY/SSH connection if it dropped. Buffer is restored on reconnect.',
@@ -324,6 +333,10 @@ export const tooltips = {
   projCopyPath: {
     label: 'Copy file path',
     description: 'Copy the absolute path of the current file to the clipboard.',
+  },
+  projDownload: {
+    label: 'Download file',
+    description: 'Save a copy of the current file to your computer.',
   },
   projFormat: {
     label: 'Format file',

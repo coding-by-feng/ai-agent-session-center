@@ -1,0 +1,44 @@
+/**
+ * fileDownload — the PROJECT tab's Download button (Dec 7 2026): save the open file as a copy.
+ *
+ * Served from the Mac (`/api/files/stream`): `&download=1` makes the server answer as an
+ * attachment, so the browser (or Electron's Save dialog) saves the real bytes, whatever the type
+ * and size, without reading the file into this page. From a local folder (the File System Access
+ * provider has no URL) it saves the blob the viewer already holds, or the text it shows.
+ */
+
+export interface DownloadSource {
+  /** The provider's stream URL for the file; empty for a local folder. */
+  streamUrl: string;
+  /** A blob: URL the viewer already made (local folder). */
+  blobUrl?: string;
+  /** The text the viewer shows, when nothing else is available. */
+  content?: string;
+}
+
+export type DownloadTarget = { href: string; temporary: boolean } | null;
+
+/** Where to save the file from; `temporary` means the caller revokes the URL after the click. */
+export function downloadTarget(src: DownloadSource): DownloadTarget {
+  if (src.streamUrl) return { href: `${src.streamUrl}&download=1`, temporary: false };
+  if (src.blobUrl) return { href: src.blobUrl, temporary: false };
+  if (src.content !== undefined) {
+    return { href: URL.createObjectURL(new Blob([src.content], { type: 'text/plain' })), temporary: true };
+  }
+  return null;
+}
+
+/** Save `name` from the source. False when there is nothing to save. */
+export function downloadFile(src: DownloadSource, name: string): boolean {
+  const target = downloadTarget(src);
+  if (!target) return false;
+  const a = document.createElement('a');
+  a.href = target.href;
+  a.download = name;
+  a.rel = 'noopener';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  if (target.temporary) setTimeout(() => URL.revokeObjectURL(target.href), 0);
+  return true;
+}

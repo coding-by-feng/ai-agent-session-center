@@ -82,6 +82,11 @@ interface UseTerminalOptions {
   onFindRequest?: () => void;
   /** The SSH host of this terminal's session, if any: files are refused on another host (lib/terminalFiles.ts). */
   sshHost?: string | null;
+  /**
+   * Another computer's terminal, in this window's remote panel (Dec 3 2026). Its file paths and any file pasted in
+   * belong to that computer, so paths don't link and pasted files or images aren't uploaded here; text pastes as usual.
+   */
+  remote?: boolean;
 }
 
 interface UseTerminalReturn {
@@ -654,7 +659,7 @@ function forceCanvasRepaint(
 // Hook
 // ---------------------------------------------------------------------------
 
-export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFindRequest, sshHost = null }: UseTerminalOptions): UseTerminalReturn {
+export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFindRequest, sshHost = null, remote = false }: UseTerminalOptions): UseTerminalReturn {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const activeRef = useRef<ActiveTerminal | null>(null);
   // Bumped on every xterm selection change (Dec 4 2026): the AI popup opens only when a gesture changed it,
@@ -666,6 +671,8 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
   // Read when files are pasted or picked: the host can change while the terminal stays attached.
   const sshHostRef = useRef(sshHost);
   useEffect(() => { sshHostRef.current = sshHost; }, [sshHost]);
+  const remoteRef = useRef(remote);
+  useEffect(() => { remoteRef.current = remote; }, [remote]);
   // True while a paste (text or file paths) is going out through term.paste: the `/` list never follows a paste.
   const pastingRef = useRef(false);
   // Phones render at the PTY's width and pan; everything else fits its
@@ -1147,7 +1154,8 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
 
         // File path link provider (lib/terminalFileLinks.ts): clicking opens the FileOpenChooser popover
         // (open in app / default app / reveal in Finder); a path split across two lines links as one.
-        term.registerLinkProvider(fileLinkProvider(term, {
+        // Not in another computer's terminal: its paths are on that computer.
+        if (!remoteRef.current) term.registerLinkProvider(fileLinkProvider(term, {
           projectPath: () => projectPathRef.current || '',
           open: (target, event) => {
             const pp = projectPathRef.current || '';
@@ -1254,7 +1262,7 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
           inputTapRef.current?.onReset();
           const { text, files } = readPasteData(e.clipboardData);
           void (async () => {
-            if (files.length > 0) {
+            if (files.length > 0 && !remoteRef.current) {
               const paths = await attachTerminalFiles(files, { sshHost: sshHostRef.current });
               if (paths.length > 0) {
                 pasteText(paths.join(' '));
@@ -1720,7 +1728,7 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
     // Strategy 1: Full Clipboard API (supports text + images)
     try {
       const { text, imageBlobs } = await readClipboard();
-      if (imageBlobs.length > 0) {
+      if (imageBlobs.length > 0 && !remoteRef.current) {
         const images = imageBlobs.map((blob, i) =>
           new File([blob], `clipboard-${Date.now()}-${i}.${blob.type.split('/')[1] || 'png'}`, { type: blob.type }));
         const paths = await attachTerminalFiles(images, { sshHost: sshHostRef.current });
@@ -1767,7 +1775,7 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
   }, []);
 
   const attachFiles = useCallback(async (files: File[]) => {
-    if (!activeRef.current || files.length === 0) return;
+    if (!activeRef.current || files.length === 0 || remoteRef.current) return;
     inputTapRef.current?.onReset();
     const paths = await attachTerminalFiles(files, { sshHost: sshHostRef.current });
     const term = activeRef.current?.term;

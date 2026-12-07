@@ -1,7 +1,8 @@
 /**
  * LiveBoard — the LIVE page on a desktop with the 3D scene off, once there
  * are sessions: a card per session, each opening its session panel, filters
- * for "what is busy" and "what is waiting on me", and the one-time tip above.
+ * for "what is busy" and "what is waiting on me", and above them the one-time
+ * tip or, on a new device, the Getting started guide (FirstRunGuide).
  *
  * Which sessions and in what order is lib/liveBoard.ts (the rail's order, so
  * nothing shuffles between the two); titles go through sessionDisplayTitle
@@ -37,7 +38,7 @@ import { formatMemory } from '@/lib/memoryFormat';
 import { useSessionMemoryStore } from '@/stores/sessionMemoryStore';
 import { detectCli } from '@/lib/cliDetect';
 import { openSessionPanel } from '@/lib/liveSession';
-import { useBoardClock, useLiveHint } from '@/hooks/useLiveBoard';
+import { useBoardClock, useFirstRunGuideVisible, useLiveHint } from '@/hooks/useLiveBoard';
 import { tooltips } from '@/lib/tooltips';
 import { useRoomStore } from '@/stores/roomStore';
 import { useUiStore, SESSION_KILL_MODAL_ID } from '@/stores/uiStore';
@@ -48,6 +49,7 @@ import IconButton from '@/components/ui/IconButton';
 import NativeSelect from '@/components/ui/NativeSelect';
 import { SkullIcon } from '@/components/ui/icons';
 import LiveHintCallout from './LiveHintCallout';
+import FirstRunGuide from './FirstRunGuide';
 import styles from '@/styles/modules/LiveBoard.module.css';
 
 const CLI_NAMES = { claude: 'Claude', codex: 'Codex' } as const;
@@ -101,6 +103,8 @@ function BoardCard({ session, room, now, onOpen, onKill }: BoardCardProps) {
       <button
         type="button"
         className={styles.card}
+        // The Getting started guide's Show me rings the first card (lib/guideHighlight.ts).
+        data-guide="card"
         data-session-id={session.sessionId}
         data-status={session.status}
         data-needs-you={needsYou(shown) ? 'true' : undefined}
@@ -189,6 +193,7 @@ export default function LiveBoard({ sessions }: LiveBoardProps) {
   };
   const hint = useLiveHint(true);
   const { dismiss } = hint;
+  const guideVisible = useFirstRunGuideVisible();
 
   // A card click is one of the three things the tip teaches, so it retires it.
   const open = useCallback((sessionId: string) => {
@@ -198,6 +203,7 @@ export default function LiveBoard({ sessions }: LiveBoardProps) {
 
   return (
     <section className={styles.board} aria-labelledby={headingId}>
+      {guideVisible && <FirstRunGuide firstSessionId={shown[0]?.sessionId ?? sessions[0]?.sessionId ?? null} />}
       {hint.visible && <LiveHintCallout onDismiss={dismiss} />}
 
       <header className={styles.header}>

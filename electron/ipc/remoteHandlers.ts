@@ -30,6 +30,10 @@ import {
   remoteSessionToken, signBackIn,
 } from '../remote/remoteWindow.js'
 import { logMainError } from '../crashLogger.js'
+import {
+  forgetComputer, heldSecondsLeft, heldSession, holdSession, releaseSession, HELD_MIN_LEFT_S,
+} from '../remote/heldSessions.js'
+import type { RelaySignIn } from '../remote/remoteRelay.js'
 
 const MAX_LINK = 2048
 const MAX_NAME = 80
@@ -205,10 +209,11 @@ function countsOf(counts: SharedSnapshot | null): Pick<RemoteComputerCheck, 'sha
  * will revive it (this is how the row learns the remote removed this computer), or the remote has no password.
  */
 async function checkOpenWindow(
-  r: RemoteComputer, windowOrigin: string, creds: RemoteCredentials,
+  r: RemoteComputer, windowOrigin: string, creds: RemoteCredentials, heldToken?: string,
 ): Promise<RemoteResult<RemoteComputerCheck> | null> {
   const target = targetOf(r)
-  const token = await remoteSessionToken(r.id, windowOrigin)
+  // The in-window relay's session counts like an open window's (heldSessions.ts): asking with it mints nothing.
+  const token = heldToken ?? await remoteSessionToken(r.id, windowOrigin)
   // new URL drops :80, so an address is compared by what it parses to, not how the plan spells it.
   const plan = addressPlan(target).map(({ via, origin }) => ({ via, origin: new URL(origin).origin }))
   const origins = [windowOrigin, ...plan.map((address) => address.origin).filter((origin) => origin !== windowOrigin)]
@@ -263,7 +268,10 @@ async function check(id: unknown): Promise<RemoteResult<RemoteComputerCheck>> {
   const creds = s.credentials(id)
   if (!r || !creds) return fail(NOT_PAIRED)
   const openAt = openRemoteOrigin(id)
-  const answered = openAt ? await checkOpenWindow(r, openAt, creds) : null
+  const held = openAt ? null : heldSession(id)
+  const answered = openAt
+    ? await checkOpenWindow(r, openAt, creds)
+    : held ? await checkOpenWindow(r, held.origin, creds, held.token) : null
   if (answered) return answered
   const result = await signIn(clientDeps, targetOf(r), creds, proofRule(r))
   recordSignIn(id, result, Date.now())
@@ -306,6 +314,18 @@ async function open(id: unknown, sessionId?: unknown): Promise<RemoteResult<null
   const r = s.get(id)
   const creds = s.credentials(id)
   if (!r || !creds) return fail(NOT_PAIRED)
+  const cleanSessionId = typeof sessionId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(sessionId) ? sessionId : undefined
+  // The in-window relay already holds a session here: the window shares it rather than push one more out.
+  const held = heldSession(id)
+  const left = held ? heldSecondsLeft(held, Date.now()) : null
+  if (held && left !== null && left >= HELD_MIN_LEFT_S) {
+    await openRemoteWindow({
+      id, name: r.name, origin: held.origin, token: held.token, expiresIn: left,
+      beforeLoad: handlerOptions.beforeLoad, sessionId: cleanSessionId,
+    })
+    handlerOptions.onOpened?.(id)
+    return { ok: true, data: null }
+  }
   const result = await signIn(clientDeps, targetOf(r), creds, proofRule(r))
   recordSignIn(id, result, Date.now())
   switch (result.state) {
@@ -318,7 +338,7 @@ async function open(id: unknown, sessionId?: unknown): Promise<RemoteResult<null
         expiresIn: result.expiresIn,
         beforeLoad: handlerOptions.beforeLoad,
         // remoteStartUrl checks it again; only a session id ever reaches the address.
-        sessionId: typeof sessionId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(sessionId) ? sessionId : undefined,
+        sessionId: cleanSessionId,
       })
       handlerOptions.onOpened?.(id)
       return { ok: true, data: null }
@@ -356,6 +376,7 @@ async function remove(id: unknown): Promise<RemoteResult<{ unpairedRemotely: boo
   // Tell the remote when it answers (and, for a record made through the account, proves itself); forget it here either way.
   const unpairedRemotely = creds ? await unpair(clientDeps, targetOf(r), creds, proofRule(r)) : false
   await forgetRemoteWindow(id)
+  forgetComputer(id)
   s.remove(id)
   return { ok: true, data: { unpairedRemotely } }
 }
@@ -620,6 +641,60 @@ async function projectTransferCancel(transferId: unknown, discard: unknown): Pro
   if (!(await discardRemote(transferDeps, remote, transferId))) return fail(`${remote.name} did not answer. What it received stays there until you try again.`)
   transferTargets.delete(transferId)
   return { ok: true, data: null }
+}
+
+// ---- The in-window relay's sign-in (Dec 3 2026, electron/remote/remoteRelay.ts) ----
+
+/** This computer's name on the others, as pairing sent it. */
+export function relayLabel(): string {
+  return thisComputerLabel()
+}
+
+/** Is this IPC from this app's own dashboard page? (The relay's channels use the same rule as the others.) */
+export function isFromLocalApp(e: { senderFrame?: { url: string } | null }): boolean {
+  return (handlerOptions.isAppSender ?? isLocalAppSenderUrl)(e.senderFrame?.url ?? '')
+}
+
+/**
+ * A session for the relay: the one it already holds, else an open dashboard window's (still signed in), else a new
+ * sign-in, which is then held. `fresh` skips the first two: the computer just refused that session.
+ */
+export async function relaySignIn(id: string, fresh: boolean): Promise<RelaySignIn> {
+  if (!validId(id)) return { ok: false, state: 'error', message: NOT_PAIRED }
+  const s = remoteStore()
+  const r = s.get(id)
+  const creds = s.credentials(id)
+  if (!r || !creds) return { ok: false, state: 'error', message: NOT_PAIRED }
+  if (!fresh) {
+    const held = heldSession(id)
+    if (held) return { ok: true, origin: held.origin, token: held.token }
+    const windowOrigin = openRemoteOrigin(id)
+    const windowToken = windowOrigin ? await remoteSessionToken(id, windowOrigin) : null
+    if (windowOrigin && windowToken && await remoteSessionState(clientDeps, windowOrigin, windowToken) === 'signed-in') {
+      holdSession(id, { origin: windowOrigin, token: windowToken, expiresIn: null, issuedAt: Date.now() })
+      return { ok: true, origin: windowOrigin, token: windowToken }
+    }
+  }
+  releaseSession(id)
+  const result = await signIn(clientDeps, targetOf(r), creds, proofRule(r))
+  recordSignIn(id, result, Date.now())
+  switch (result.state) {
+    case 'ok': {
+      const origin = new URL(result.origin).origin
+      holdSession(id, { origin, token: result.token, expiresIn: result.expiresIn, issuedAt: Date.now() })
+      return { ok: true, origin, token: result.token }
+    }
+    case 'pending':
+      return { ok: false, state: 'pending', message: pendingMessage(r) }
+    case 'revoked':
+      return { ok: false, state: 'revoked', message: revokedMessage(r) }
+    case 'unverified':
+      return { ok: false, state: 'error', message: r.status === 'active' ? impostorMessage(r) : unprovedMessage(r) }
+    case 'offline':
+      return { ok: false, state: 'offline', message: result.message || unreachableMessage(targetOf(r)) }
+    case 'error':
+      return { ok: false, state: 'error', message: result.message }
+  }
 }
 
 export function registerRemoteHandlers(options: RemoteHandlerOptions = {}): void {

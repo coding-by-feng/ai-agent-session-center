@@ -22,6 +22,7 @@ import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
 import { useProceedNotifications } from '@/hooks/useProceedNotifications';
 import { useAlertNotifications } from '@/hooks/useAlertNotifications';
 import { useAgendaToggle } from '@/hooks/useAgendaToggle';
+import { useFirstRunGuideTracking } from '@/hooks/useFirstRunGuideTracking';
 import { useUrgentRepeat } from '@/hooks/useUrgentRepeat';
 import { useAlertConfigSync } from '@/hooks/useAlertConfigSync';
 import { useAuth } from '@/hooks/useAuth';
@@ -45,6 +46,7 @@ import { useRoomSync } from '@/hooks/useRoomSync';
 import { useUiStore } from '@/stores/uiStore';
 import { getInterruptedOffer, subscribeInterrupted } from '@/lib/interruptedRestore';
 import { IS_LITE } from '@/lib/edition';
+import BootMark from '@/components/ui/BootMark';
 import appLayout from '@/styles/modules/AppLayout.module.css';
 import { hostedParent, hostedBase } from '@/lib/hosted';
 import { useQuickCreateStore } from '@/stores/quickCreateStore';
@@ -122,6 +124,8 @@ function AppLayout() {
   useUrgentRepeat();
   // AGENDA's key and its NavBar count, from the start rather than from the tab's first visit (Dec 2026).
   useAgendaToggle();
+  // The LIVE board's Getting started guide ticks a step when the user does it, panel open or not (Dec 2026).
+  useFirstRunGuideTracking();
 
   // A popped-out session's "back to main" button focuses this window and sends
   // this signal — deselect back to the session list, mirroring FloatingTerminalRoot's
@@ -269,7 +273,7 @@ function Dashboard({ token }: { token: string | null }) {
       )}
       <WorkspaceLoadingOverlay />
       {phoneApp ? (
-        <Suspense fallback={<div className={appLayout.bootScreen}>Loading…</div>}>
+        <Suspense fallback={<BootMark label="Loading…" />}>
           <PhoneAppFrame />
         </Suspense>
       ) : (
@@ -315,11 +319,7 @@ function AuthGate() {
   const { token, loading, needsLogin, lockedFor, login } = useAuth();
 
   if (loading) {
-    return (
-      <div className={appLayout.bootScreen}>
-        Connecting…
-      </div>
-    );
+    return <BootMark label="Connecting…" />;
   }
 
   if (needsLogin) {
@@ -349,9 +349,7 @@ export default function App() {
     return (
       <>
         <TitleBar />
-        <div className={appLayout.bootScreen}>
-          Loading...
-        </div>
+        <BootMark label="Loading…" />
       </>
     );
   }

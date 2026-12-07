@@ -8,8 +8,8 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 
 type Open = (path: string, options?: { kind?: 'dir'; outside?: boolean; anchor?: { x: number; y: number } }) => void;
 vi.mock('@/components/mobile/chat/ChatView', () => ({
-  default: ({ composer, onOpenFile, openOutsideFiles }: { composer?: boolean; onOpenFile?: Open; openOutsideFiles?: boolean }) => (
-    <div data-testid="chat-view" data-composer={composer ? 'on' : 'off'} data-outside={openOutsideFiles ? 'on' : 'off'}>
+  default: ({ composer, onOpenFile, openOutsideFiles, hideQueued }: { composer?: boolean; onOpenFile?: Open; openOutsideFiles?: boolean; hideQueued?: boolean }) => (
+    <div data-testid="chat-view" data-composer={composer ? 'on' : 'off'} data-outside={openOutsideFiles ? 'on' : 'off'} data-hide-queued={hideQueued ? 'on' : 'off'}>
       <button type="button" onClick={() => onOpenFile?.('/docs/plan.md', { anchor: { x: 40, y: 50 } })}>inside file</button>
       <button type="button" onClick={() => onOpenFile?.('/docs', { kind: 'dir', anchor: { x: 1, y: 2 } })}>inside folder</button>
       <button type="button" onClick={() => onOpenFile?.('/elsewhere/x.md', { outside: true, anchor: { x: 1, y: 2 } })}>outside file</button>
@@ -17,7 +17,12 @@ vi.mock('@/components/mobile/chat/ChatView', () => ({
   ),
 }));
 vi.mock('@/components/mobile/chat/ChatFooter', () => ({
-  default: () => <textarea data-testid="chat-footer-box" />,
+  default: ({ desktop }: { desktop?: { runInTerminal: (command: string) => void } }) => (
+    <>
+      <textarea data-testid="chat-footer-box" />
+      <button type="button" onClick={() => desktop?.runInTerminal('/mcp')}>run mcp</button>
+    </>
+  ),
 }));
 
 import TerminalReader from './TerminalReader';
@@ -105,5 +110,13 @@ describe('TerminalReader — files the chat names', () => {
     renderReader();
     fireEvent.click(await screen.findByText('outside file'));
     expect(useUiStore.getState().pendingFileChooser).toMatchObject({ filePath: 'x.md', projectPath: '/elsewhere', hostProjectPath: '/Users/me/proj' });
+  });
+
+  it('hides queued rows and hands /mcp to the terminal (Dec 4 2026)', async () => {
+    const onRunInTerminal = vi.fn();
+    render(<TerminalReader sessionId={SID} onTerminal={vi.fn()} onRunInTerminal={onRunInTerminal} />);
+    expect((await screen.findByTestId('chat-view')).dataset.hideQueued).toBe('on');
+    fireEvent.click(await screen.findByRole('button', { name: 'run mcp' }));
+    expect(onRunInTerminal).toHaveBeenCalledWith('/mcp');
   });
 });

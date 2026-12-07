@@ -429,3 +429,44 @@ describe('DetailTabs — the ACTIVITY tab of a central session', () => {
     expect(screen.queryByText('Activity Content')).toBeNull();
   });
 });
+
+describe('DetailTabs — CALL tab (Dec 3 2026)', () => {
+  const props = {
+    terminalContent: <div>Terminal Content</div>,
+    promptsContent: <div>Prompts Content</div>,
+    projectContent: <div>Project Content</div>,
+  };
+
+  beforeEach(() => {
+    try { localStorage.removeItem('active-tab'); } catch { /* ignore */ }
+  });
+
+  it('is there only for the session in a call, last in the row, with a dot while live', () => {
+    const { rerender } = render(<DetailTabs {...props} />);
+    expect(screen.queryByText('CALL')).toBeNull();
+    rerender(<DetailTabs {...props} callContent={<div>Call Content</div>} callLive />);
+    const strip = document.querySelector('[data-tab-strip]')!;
+    const ids = Array.from(strip.querySelectorAll('[data-tab]')).map((b) => b.getAttribute('data-tab'));
+    expect(ids[ids.length - 1]).toBe('call');
+    expect(screen.getByLabelText('Call live')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('CALL'));
+    expect(screen.getByText('Call Content')).toBeInTheDocument();
+    rerender(<DetailTabs {...props} callContent={<div>Call Content</div>} callLive={false} />);
+    expect(screen.queryByLabelText('Call live')).toBeNull();
+  });
+
+  it('is never saved as the remembered tab, so a later call does not open on it', () => {
+    localStorage.setItem('active-tab', 'conversation');
+    render(<DetailTabs {...props} callContent={<div>Call Content</div>} />);
+    fireEvent.click(screen.getByText('CALL'));
+    expect(localStorage.getItem('active-tab')).toBe('conversation');
+  });
+
+  it('falls back to the terminal once the call is gone', () => {
+    const { rerender } = render(<DetailTabs {...props} callContent={<div>Call Content</div>} />);
+    fireEvent.click(screen.getByText('CALL'));
+    rerender(<DetailTabs {...props} />);
+    expect(screen.queryByText('Call Content')).toBeNull();
+    expect(screen.getByText('Terminal Content')).toBeVisible();
+  });
+});

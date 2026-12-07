@@ -4,7 +4,11 @@ const base = require('./electron-builder.json');
 
 // The local app's own modules, which a Client never loads. tsc builds them all into dist/electron. ptyHost, ptyRing and
 // ipc/terminalHandlers were removed in Nov 2026; they stay listed so a stale build output in dist/electron never ships.
-const LOCAL_MODULES = ['main', 'preload', 'ptyHost', 'tray', 'ptyRing', 'portPreflight', 'edition', 'popoutBounds', 'internalUrl', 'ipc/setupHandlers', 'ipc/appHandlers', 'ipc/terminalHandlers'];
+// The in-window relay (Dec 3 2026) is the Full app's: its IPC module needs `ws`, which a Client doesn't carry.
+const LOCAL_MODULES = [
+  'main', 'preload', 'ptyHost', 'tray', 'ptyRing', 'portPreflight', 'edition', 'popoutBounds', 'internalUrl',
+  'ipc/setupHandlers', 'ipc/appHandlers', 'ipc/terminalHandlers', 'ipc/remoteRelayHandlers', 'remote/remoteRelay', 'remote/relayRules',
+];
 
 module.exports = function clientConfig({ edition, productName, uiFolder, icon }) {
   const packageName = `ai-agent-session-center-${edition}`;

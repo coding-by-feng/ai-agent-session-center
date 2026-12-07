@@ -203,6 +203,13 @@ describe('voice routes', () => {
     expect((await request(a).put('/api/voice/settings').send({ voice: 'cedar' })).status).toBe(404);
   });
 
+  it('PUT /voice/settings takes the language and the typed-words switch, and refuses another language (Dec 8 2026)', async () => {
+    const { a, deps: d } = app();
+    expect((await request(a).put('/api/voice/settings').send({ language: 'zh', vocabularyFromPrompts: false })).status).toBe(200);
+    expect(d.saveSettings).toHaveBeenCalledWith({ language: 'zh', vocabularyFromPrompts: false });
+    expect((await request(a).put('/api/voice/settings').send({ language: 'fr' })).status).toBe(400);
+  });
+
   it('GET /voice/settings never returns the key', async () => {
     const { a } = app();
     const res = await request(a).get('/api/voice/settings');

@@ -14,6 +14,7 @@ import { useUiStore } from '@/stores/uiStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useWsStore } from '@/stores/wsStore';
 import { useRoomStore, type Room } from '@/stores/roomStore';
+import { useFirstRunGuideStore } from '@/stores/firstRunGuideStore';
 import { ROOM_COLOR_PALETTE } from '@/lib/roomColor';
 
 // The kill confirm toasts its result; nothing here needs the toast container.
@@ -55,6 +56,8 @@ beforeEach(() => {
   useSettingsStore.setState({ scene3dEnabled: false } as never);
   useWsStore.setState({ snapshotReceived: true });
   useRoomStore.setState({ rooms: [] });
+  // An existing install: no Getting started guide, so the one-time tip can show (the guide has its own suite below).
+  useFirstRunGuideStore.setState({ closed: true, done: new Set() });
 });
 
 describe('LiveBoard — the cards', () => {
@@ -246,6 +249,39 @@ describe('LiveBoard — the one-time tip', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Working/ }));
     expect(useUiStore.getState().liveHintDismissed).toBe(false);
     expect(screen.getByRole('note', { name: /tip/i })).toBeInTheDocument();
+  });
+});
+
+describe('LiveBoard — the Getting started guide (a new device)', () => {
+  beforeEach(() => {
+    useFirstRunGuideStore.setState({ closed: false, done: new Set(['start']) });
+  });
+  const guide = () => screen.queryByRole('region', { name: /getting started/i });
+
+  it('sits above the board in place of the tip, which says the same thing', () => {
+    renderBoard([s('a')]);
+    expect(guide()).toBeInTheDocument();
+    expect(guide()).toHaveTextContent(/1 of 5/);
+    expect(screen.queryByRole('note', { name: /tip/i })).toBeNull();
+  });
+
+  it('hides under an open session panel and comes back when it is minimized', () => {
+    renderBoard([s('a')], 'a');
+    expect(guide()).toBeNull();
+    act(() => useUiStore.setState({ detailPanelMinimized: true }));
+    expect(guide()).toBeInTheDocument();
+  });
+
+  it('once closed, the tip can take over', () => {
+    renderBoard([s('a')]);
+    fireEvent.click(screen.getByRole('button', { name: /close the getting-started guide/i }));
+    expect(guide()).toBeNull();
+    expect(screen.getByRole('note', { name: /tip/i })).toBeInTheDocument();
+  });
+
+  it('every card is marked for its Show me', () => {
+    renderBoard([s('a'), s('b')]);
+    for (const card of cards()) expect(card).toHaveAttribute('data-guide', 'card');
   });
 });
 

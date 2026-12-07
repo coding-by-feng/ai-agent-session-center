@@ -1,9 +1,11 @@
 // macScreens.ts — Your computers (was Your Macs until Nov 27 2026, when it also became the switcher), and one
 // computer's settings (home network, unpair) (AASC-17).
+import { needsYou, type MacSessions } from '../allSessions.js';
 import type { DeviceNoun } from '../formFactor.js';
 import type { Reach } from '../macReach.js';
 import { isFingerprint } from '../pairingLink.js';
 import type { SavedMac } from '../savedMacs.js';
+import type { SessionLite, SessionStatus } from '../sessions.js';
 import { renderAccountSection } from './accountScreens.js';
 import { h, icon } from './dom.js';
 import { actions, alert, button, notice, para, pathRow, pathSummary, screen, status, toggle } from './parts.js';
@@ -43,6 +45,42 @@ export function reachDot(reach: Reach | undefined): HTMLElement | null {
   return h('span', { class: 'mac-reach', attrs: { role: 'img', 'aria-label': REACH_WORDS[reach], 'data-reach': reach } });
 }
 
+const STATUS_WORDS: Record<SessionStatus, string> = {
+  connecting: 'Starting', idle: 'Idle', prompting: 'Working', working: 'Working',
+  approval: 'Needs approval', input: 'Needs an answer', waiting: 'Done', ended: 'Ended',
+};
+
+function sessionRow(mac: SavedMac, s: SessionLite, a: Actions, disabled: boolean): HTMLLIElement {
+  const urgent = needsYou(s);
+  const words = STATUS_WORDS[s.status];
+  return h('li', {},
+    h('button', {
+      class: 'mac-session',
+      // A stable id: each computer that answers draws the list again, and focus comes back to the row it was on.
+      attrs: { type: 'button', id: `session-${mac.id}-${s.sessionId}`, disabled, 'data-session': s.sessionId, 'data-status': s.status, 'aria-label': `${s.title}, ${words}, on ${mac.name}` },
+      on: { click: () => a.openSession(mac.id, s.sessionId) },
+    },
+    h('span', { class: 'mac-session-title' }, s.title),
+    h('span', { class: `mac-session-status${urgent ? ' urgent' : ''}` }, urgent ? icon('warning', 'icon icon-sm') : null, words)));
+}
+
+/**
+ * Dec 4 2026: the computer's sessions under its row, so one on another computer opens in one tap. Offline and
+ * waiting-for-approval say nothing here: the row's dot and its line already do.
+ */
+function sessionsBlock(mac: SavedMac, view: MacSessions | undefined, a: Actions, busy: boolean): HTMLElement | null {
+  if (!view || view.state === 'offline') return null;
+  // No live region: every answer redraws the list, and a status per computer would be announced again each time.
+  if (view.state === 'loading') return h('p', { class: 'mac-sessions-note' }, 'Loading sessions…');
+  if (view.state === 'unavailable') {
+    if (view.reason === 'pending') return null;
+    return h('p', { class: 'mac-sessions-note' }, view.reason === 'signed-out' ? 'Open it to see its sessions.' : 'Couldn’t list its sessions.');
+  }
+  if (view.sessions.length === 0) return h('p', { class: 'mac-sessions-note' }, 'No sessions shared with this device.');
+  return h('ul', { class: 'mac-sessions', attrs: { 'aria-label': `Sessions on ${mac.name}` } },
+    ...view.sessions.map((s) => sessionRow(mac, s, a, busy)));
+}
+
 function macRow(mac: SavedMac, ctx: ScreenContext, s: MacsScreen): HTMLLIElement {
   const a = ctx.actions;
   const asking = s.unpair;
@@ -58,7 +96,7 @@ function macRow(mac: SavedMac, ctx: ScreenContext, s: MacsScreen): HTMLLIElement
   return h('li', { class: 'mac', attrs: { 'data-unpairing': step ? 'true' : null, 'data-current': current ? 'true' : null } },
     h('button', {
       class: 'mac-open',
-      attrs: { type: 'button', 'data-mac': mac.id, disabled: busy, 'aria-current': current ? 'true' : null },
+      attrs: { type: 'button', id: `open-${mac.id}`, 'data-mac': mac.id, disabled: busy, 'aria-current': current ? 'true' : null },
       on: { click: () => a.open(mac.id) },
     },
     reachDot(ctx.reach.get(mac.id)),
@@ -80,7 +118,8 @@ function macRow(mac: SavedMac, ctx: ScreenContext, s: MacsScreen): HTMLLIElement
       attrs: { type: 'button', id: `unpair-${mac.id}`, 'aria-label': `Unpair from ${mac.name}`, 'aria-expanded': step ? 'true' : 'false', disabled: busy },
       on: { click: () => a.askUnpair(mac.id) },
     }, icon('trash')),
-    step ? unpairQuestion(mac, step, a, 'mac-unpair', ctx.device) : null);
+    step ? unpairQuestion(mac, step, a, 'mac-unpair', ctx.device) : null,
+    pending ? null : sessionsBlock(mac, ctx.sessions.get(mac.id), a, busy));
 }
 
 export function renderMacs(s: Extract<Screen, { name: 'macs' }>, ctx: ScreenContext): HTMLElement {

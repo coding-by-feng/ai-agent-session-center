@@ -106,7 +106,8 @@
   color: var(--text-primary, #e0e0e0);
   border-color: rgba(128, 128, 128, 0.5);
 }
-.toolbarBtn:disabled {
+.toolbarBtn:disabled,
+.toolbarBtn[aria-disabled='true'] {
   opacity: 0.45;
   cursor: not-allowed;
 }

@@ -1,0 +1,211 @@
+/* CallTranscript — a voice call's transcript as a chat, in the session's CALL tab (Dec 3 2026).
+   Tints are color-mix over the theme's own accents, so every theme (light ones too) keeps its contrast:
+   the text itself stays --text-primary. */
+.root {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+  min-width: 0;
+}
+
+.title {
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary, #e0e0ff);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status {
+  font-size: 12px;
+  color: var(--text-secondary, #a0a0c0);
+  font-variant-numeric: tabular-nums;
+}
+
+.status[data-live]::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--accent-green, #00ff88);
+  vertical-align: 0;
+}
+
+.status[data-live][data-muted]::before { background: var(--accent-red, #ff4466); }
+
+.empty {
+  margin: 0;
+  padding: 24px 16px;
+  font-size: 13px;
+  color: var(--text-secondary, #a0a0c0);
+}
+
+.list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  /* Bottom room for the corner call panel (DesktopCallPanel), so it never sits over the newest bubble. */
+  padding: 16px 16px 160px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+}
+
+.row {
+  display: flex;
+  min-width: 0;
+}
+
+.row[data-role='you'] { justify-content: flex-end; }
+
+.bubble {
+  max-width: min(72%, 720px);
+  min-width: 0;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+  background: var(--bg-card, rgba(255, 255, 255, 0.04));
+  color: var(--text-primary, #e0e0ff);
+}
+
+.row[data-role='you'] .bubble {
+  border-bottom-right-radius: 4px;
+  border-color: color-mix(in srgb, var(--accent-cyan, #00e5ff) 40%, transparent);
+  background: color-mix(in srgb, var(--accent-cyan, #00e5ff) 12%, var(--bg-card, transparent));
+}
+
+.row[data-role='central'] .bubble {
+  border-bottom-left-radius: 4px;
+  border-color: color-mix(in srgb, var(--accent-green, #00ff88) 35%, transparent);
+  background: color-mix(in srgb, var(--accent-green, #00ff88) 8%, var(--bg-card, transparent));
+}
+
+.row[data-role='aasc'] .bubble { border-bottom-left-radius: 4px; }
+
+.meta {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 4px;
+  min-width: 0;
+}
+
+.who {
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-secondary, #a0a0c0);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row[data-role='you'] .who { color: var(--accent-text, var(--accent-cyan, #00e5ff)); }
+
+.time {
+  flex-shrink: 0;
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-dim, #8888aa);
+  font-variant-numeric: tabular-nums;
+}
+
+.text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.screen {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+  font-size: 13px;
+  overflow-x: auto;
+}
+
+.jump {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  padding: 4px 12px;
+  min-height: 32px;
+  border: 1px solid var(--border-accent, var(--accent-cyan, #00e5ff));
+  border-radius: 16px;
+  background: var(--bg-panel, #130330);
+  color: var(--text-primary, #e0e0ff);
+  font-size: 12px;
+  cursor: pointer;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+}
+
+.jump:hover { background: var(--bg-subtle-strong, var(--bg-subtle, rgba(255, 255, 255, 0.1))); }
+.jump:active { transform: scale(0.97); }
+.jump:focus-visible { outline: 2px solid var(--accent-cyan, #00e5ff); outline-offset: 2px; }
+
+/* ✎ Fix misheard words on your lines (FixWords, Dec 8 2026). */
+.fixWrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.fix {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(320px, 100%);
+  align-self: stretch;
+}
+
+.fixField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary, #a0a0c0);
+}
+
+.fixActions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.fixNote {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-secondary, #a0a0c0);
+}
+
+.fixNote[role='alert'] { color: var(--accent-red, #ff4466); }
+
+@media (pointer: coarse) {
+  .jump { min-height: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jump:active { transform: none; }
+}

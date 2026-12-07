@@ -21,6 +21,7 @@ import { useUiStore } from '@/stores/uiStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useWsStore } from '@/stores/wsStore';
 import { usePresenceStore } from '@/stores/presenceStore';
+import { useFirstRunGuideStore } from '@/stores/firstRunGuideStore';
 
 const T = Date.now();
 
@@ -47,6 +48,8 @@ beforeEach(() => {
   useUiStore.setState({ detailPanelMinimized: false });
   // The host machine: HISTORY is a local-only tab.
   usePresenceStore.setState({ devices: [{ clientId: 'me', isLocal: true }] } as never);
+  // An existing install: no Getting started guide holding the tip back.
+  useFirstRunGuideStore.setState({ closed: true, done: new Set() });
 });
 
 describe('NavBar — the LIVE tab opens the session panel', () => {
@@ -100,6 +103,16 @@ describe('NavBar — the LIVE tab opens the session panel', () => {
 // marks the LIVE tab with a dot, so the word LIVE in the tip has something to
 // point at. LIVE is already the active tab, so its highlight alone reads as
 // "you are here", not "click me".
+describe('NavBar — the Getting started guide rings the other tabs', () => {
+  it('marks every tab but LIVE for its Show me', () => {
+    renderNav('/');
+    expect(screen.getByRole('link', { name: /^LIVE/ })).not.toHaveAttribute('data-guide');
+    for (const name of ['AGENDA', 'HISTORY', 'QUEUE']) {
+      expect(screen.getByRole('link', { name: new RegExp(`^${name}`) })).toHaveAttribute('data-guide', 'tab');
+    }
+  });
+});
+
 describe('NavBar — the LIVE tab carries the tip mark', () => {
   beforeEach(() => {
     useUiStore.setState({ liveHintDismissed: false, detailPanelMinimized: false });
@@ -129,6 +142,7 @@ describe('NavBar — the LIVE tab carries the tip mark', () => {
     ['with the 3D scene on', () => { setSessions(s('a')); useSettingsStore.setState({ scene3dEnabled: true } as never); }, '/'],
     ['once the tip is dismissed', () => { setSessions(s('a')); useUiStore.setState({ liveHintDismissed: true }); }, '/'],
     ['before the session list has loaded', () => { setSessions(s('a')); useWsStore.setState({ snapshotReceived: false }); }, '/'],
+    ['while the Getting started guide is up (it holds the tip back)', () => { setSessions(s('a')); useFirstRunGuideStore.setState({ closed: false }); }, '/'],
   ])('no mark %s', (_why, arrange, path) => {
     arrange();
     renderNav(path);

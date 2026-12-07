@@ -25,7 +25,7 @@
   --ph-space-3: 12px;
   --ph-space-4: 16px;
   --ph-space-6: 24px;
-  --ph-gutter: 24px;
+  --ph-gutter: 16px; /* Dec 5 2026: 24px → 16px, so the chat gets the panel's width (the phone keeps its own) */
 
   --ph-radius-sm: 6px;
   --ph-radius: 8px;
@@ -106,12 +106,12 @@
   outline: none; /* focused by a click on the chat (type-through), never by Tab */
 }
 
-/* A readable line length; the rows' own tables scroll sideways when wider. */
+/* The panel's whole width (Dec 3 2026: the 820px cap left wide empty sides on a desktop panel);
+   the rows keep their own gutter, and wide tables still scroll sideways. */
 .column {
   display: flex;
   flex-direction: column;
   width: 100%;
-  max-width: 820px;
   min-height: 0;
 }
 

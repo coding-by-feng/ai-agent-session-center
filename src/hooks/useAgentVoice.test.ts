@@ -2,9 +2,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { useAgentVoice } from './useAgentVoice';
 import { CLAUDE_TALK_MAX_MS, CLAUDE_TALK_REPEAT_MS, CODEX_VOICE_ENTER_MS } from '@/lib/agentVoice';
+import { useAgentVoiceStore } from '@/stores/agentVoiceStore';
 
 describe('useAgentVoice', () => {
-  beforeEach(() => vi.useFakeTimers());
+  beforeEach(() => {
+    vi.useFakeTimers();
+    useAgentVoiceStore.setState({ codexOn: {} });
+  });
   afterEach(() => vi.useRealTimers());
 
   it('hold: writes Space at once and at key-repeat cadence until released', () => {
@@ -73,7 +77,7 @@ describe('useAgentVoice', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('switching terminal ends a hold and forgets a toggle', () => {
+  it('switching terminal ends a hold, and a new terminal\'s Codex voice starts off', () => {
     const send = vi.fn();
     const { result, rerender } = renderHook(({ id, kind }) => useAgentVoice(kind, id, send), {
       initialProps: { id: 't1', kind: 'hold' as 'hold' | 'toggle' },
@@ -89,6 +93,26 @@ describe('useAgentVoice', () => {
     rerender({ id: 't3', kind: 'toggle' });
     act(() => result.current.toggle());
     expect(send).toHaveBeenLastCalledWith('/voice');
+  });
+
+  // Dec 3 2026: on a Codex still listening, switching session and back showed 🎙 off, and its next click typed
+  // `/voice` again instead of `/voice stop`.
+  it('toggle: a Codex still listening shows on after switching session and back, and the next click stops it', () => {
+    const send = vi.fn();
+    const { result, rerender, unmount } = renderHook(({ id }) => useAgentVoice('toggle', id, send), { initialProps: { id: 't1' } });
+    act(() => result.current.toggle());
+    act(() => { vi.advanceTimersByTime(CODEX_VOICE_ENTER_MS); });
+    rerender({ id: 't2' });
+    expect(result.current.active).toBe(false);
+    rerender({ id: 't1' });
+    expect(result.current.active).toBe(true);
+    // Remounted too (the panel closed and opened again).
+    unmount();
+    const again = renderHook(() => useAgentVoice('toggle', 't1', send));
+    expect(again.result.current.active).toBe(true);
+    act(() => again.result.current.toggle());
+    expect(send).toHaveBeenLastCalledWith('/voice stop');
+    expect(useAgentVoiceStore.getState().codexOn).toEqual({});
   });
 
   it('unmount stops a held stream', () => {

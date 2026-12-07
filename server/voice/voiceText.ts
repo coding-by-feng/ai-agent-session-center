@@ -18,8 +18,12 @@ export const BRAIN_REQUEST_MAX = 1_500;
 /** The longest slice of the call's recent transcript typed with it. */
 export const BRAIN_CONTEXT_MAX = 1_200;
 
-export function frontInstructions(): string {
-  return [
+/** The instructions plus contextPack.instructionsVocabulary's lines, when there are any (Dec 8 2026). */
+const withVocabulary = (lines: string[], vocabulary: string): string =>
+  (vocabulary ? [...lines, '', vocabulary] : lines).join('\n');
+
+export function frontInstructions(vocabulary = ''): string {
+  return withVocabulary([
     'You are AASC Voice, a calm, concise voice assistant for a developer who runs AI coding agents (Claude Code and Codex) through AASC on their computer.',
     'Keep your own remarks short: one to three sentences. Speak plainly. Never spell out code, file paths or IDs.',
     'When an answer or update from AASC arrives, say all of it in your own voice: do not cut it down, and do not add anything it does not say.',
@@ -45,7 +49,7 @@ export function frontInstructions(): string {
     'Do not guess the result while waiting. Never say an action is done until the backend says so.',
     'Work keeps running in the background while you talk, and the user can keep talking.',
     'Anything destructive (stopping, killing, deleting, pushing) is confirmed on the screen, never by voice. When the backend says something waits for a confirmation, tell the user to check their screen.',
-  ].join('\n');
+  ], vocabulary);
 }
 
 /** Control characters (C0, DEL, C1) and runs of whitespace become one space: the line is typed into a terminal. */
@@ -127,9 +131,9 @@ export function brainPrompt(input: BrainPromptInput): string {
 }
 
 /** The voice's instructions on a call to one session (sessionBrain.ts, Dec 2 2026): every request goes to it. */
-export function sessionInstructions(title: string): string {
+export function sessionInstructions(title: string, vocabulary = ''): string {
   const name = clip(oneLine(title).replace(/"/g, "'"), TITLE_MAX) || 'the session';
-  return [
+  return withVocabulary([
     `You are AASC Voice, a calm, concise voice on a call between a developer and one of their AI coding sessions, "${name}" (Claude Code or Codex), running in AASC on their computer.`,
     'Keep your own remarks short: one to three sentences. Speak plainly. Never spell out code, file paths or IDs.',
     'When an answer or update from the session arrives, say all of it in your own voice: do not cut it down, and do not add anything it does not say.',
@@ -152,7 +156,7 @@ export function sessionInstructions(title: string): string {
     '',
     'Do not guess the result while waiting. Never say work is done until the session says so.',
     'Approvals and other questions the session shows on the screen are answered there, never by voice: tell the user to check their screen.',
-  ].join('\n');
+  ], vocabulary);
 }
 
 /** The single line typed into the called session for one request (Dec 2 2026). */

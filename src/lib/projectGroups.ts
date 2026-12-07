@@ -247,3 +247,27 @@ export function groupSessionsByProject(
 
   return { groups, ungrouped };
 }
+
+/**
+ * The project frames in the order the user dragged or ▲▼-moved them to (Dec 3 2026).
+ * Keys in `savedOrder` come first, in that order; a project never moved (or new since)
+ * follows in the alphabetical order the groups arrive in. A saved key with no group
+ * is skipped, not dropped from the saved list: an empty project keeps its slot for
+ * when its sessions return.
+ */
+export function orderProjectGroups<T extends { key: string }>(groups: readonly T[], savedOrder: readonly string[]): T[] {
+  if (savedOrder.length === 0) return [...groups];
+  const rank = new Map(savedOrder.map((key, i) => [key, i]));
+  const saved = groups.filter((g) => rank.has(g.key)).sort((a, b) => rank.get(a.key)! - rank.get(b.key)!);
+  return [...saved, ...groups.filter((g) => !rank.has(g.key))];
+}
+
+/**
+ * The saved order after the shown frames were rearranged to `shownOrder`: the shown
+ * keys in their new order, then the saved keys that are not shown now (a room filter
+ * or search hides them), so a move never forgets where a hidden project was.
+ */
+export function mergeProjectOrder(shownOrder: readonly string[], savedOrder: readonly string[]): string[] {
+  const shown = new Set(shownOrder);
+  return [...shownOrder, ...savedOrder.filter((key) => !shown.has(key))];
+}

@@ -179,6 +179,12 @@
 .apiKeyInput:focus { border-color: var(--accent-cyan, #00e5ff); }
 .apiKeyToggle { font-family: var(--font-mono); font-size: 10px; letter-spacing: 1px; padding: 6px 10px; background: transparent; color: var(--text-secondary, #888); border: 1px solid var(--border-accent, #1a1a3a); border-radius: 4px; cursor: pointer; }
 .apiKeyToggle:hover { color: var(--text-primary, #e0e0e0); border-color: var(--text-secondary, #888); }
+/* Voice calls (Dec 5 2026): each field is its label above its control, with room before the next one. A label
+   beside a select sat high (its 10px bottom margin) and the rows touched; a voice name needs no full-width box. */
+.voiceField { display: flex; flex-direction: column; gap: 4px; margin-bottom: 16px; }
+.voiceLabel { font-size: 11px; color: var(--text-secondary); line-height: 1.5; }
+.voiceSelect { flex: 0 1 auto; align-self: flex-start; width: auto; min-width: 200px; max-width: 100%; cursor: pointer; }
+.voiceSelect:disabled { cursor: not-allowed; opacity: 0.6; }
 
 /* ---- Responsive ----------------------------------------------------------
  * The settings modal already sized itself with `95vw` / `90vh`, so it fit a

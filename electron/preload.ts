@@ -99,6 +99,17 @@ const api: ElectronAPI = {
       ipcRenderer.on('remote:projectTransferProgress', handler)
       return () => { ipcRenderer.removeListener('remote:projectTransferProgress', handler) }
     },
+    // Another computer's shared session in this window (Dec 3 2026): one socket per computer, held by main.
+    relay: {
+      open:  (id) => ipcRenderer.invoke('remote:relayOpen', id),
+      close: (id) => ipcRenderer.invoke('remote:relayClose', id),
+      send:  (id, data) => ipcRenderer.send('remote:relaySend', id, data),
+      onEvent: (listener) => {
+        const handler = (_: unknown, event: Parameters<typeof listener>[0]) => listener(event)
+        ipcRenderer.on('remote:relayEvent', handler)
+        return () => { ipcRenderer.removeListener('remote:relayEvent', handler) }
+      },
+    },
   },
 }
 

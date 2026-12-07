@@ -529,3 +529,39 @@
    .dialog, so the cap beats Button's own rule whichever chunk loads last. */
 .accountButton.accountButton { max-width: 28ch; }
 .accountName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Save to cloud's review (CloudReview.tsx; restored Dec 7 2026 with the Library bulk bar): one line
+   per resource, hairlines between them, and the "save without the blocked ones" checkbox. */
+.reviewList {
+  margin: 8px 0 16px;
+  padding: 0;
+  list-style: none;
+}
+.reviewList > li {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 0;
+}
+.reviewList > li + li {
+  border-top: 1px solid var(--border-subtle);
+}
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-height: 32px;
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.check input {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--accent-text);
+}
+.check input:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}

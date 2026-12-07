@@ -857,7 +857,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     cloud,
     cloudJobs: () => getCloudJobs?.() ?? null,
     cloudProjects: () => getCloudProjects?.() ?? null,
-  }), isLocalRequest);
+  }), isLocalRequest, (req) => getTokenDeviceId(extractToken(req)));
   // A prompt the Mac types and confirms (AASC-42). In front of apiRouter, behind the
   // phone profile; it runs apiRouter's /sessions/:id visibility gate itself.
   const promptRouter = createServerPromptRouter();

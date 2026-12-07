@@ -11,6 +11,7 @@ import {
   typedImagePaths,
   noteTerminalWrite,
   parseInputBox,
+  peekInputBox,
   SEND_PENDING_MS,
   takeInputBox,
   type InputBoxDeps,
@@ -352,5 +353,21 @@ describe('hasTypedSinceEnter', () => {
     noteTypedInput('t1', '\x1b[A');
     expect(hasTypedSinceEnter('t1')).toBe(false);
     forgetTypedInput();
+  });
+});
+
+describe('peekInputBox', () => {
+  it('reads the typed text and writes nothing', async () => {
+    const screen = [row('header'), ...box('hihihi'), FOOTER];
+    const deps = { readScreen: vi.fn(async () => screen), agentInFront: () => true };
+    await expect(peekInputBox('t1', deps)).resolves.toBe('hihihi');
+    expect(Object.keys(deps)).not.toContain('write');
+  });
+
+  it("leaves out Claude's dim suggestion, and is empty when the agent isn't in front or no box shows", async () => {
+    const dimSuggestion = [row(RULE), row('❯ merge to main and deploy', (i) => i > 1), row(RULE), FOOTER];
+    await expect(peekInputBox('t1', { readScreen: async () => dimSuggestion, agentInFront: () => true })).resolves.toBe('');
+    await expect(peekInputBox('t1', { readScreen: async () => [...box('x'), FOOTER], agentInFront: () => false })).resolves.toBe('');
+    await expect(peekInputBox('t1', { readScreen: async () => null, agentInFront: () => true })).resolves.toBe('');
   });
 });

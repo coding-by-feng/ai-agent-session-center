@@ -9,6 +9,8 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { openRemoteSession } from './openRemoteSession';
+import { showRemoteSession } from './showRemoteSession';
+import { useRemoteViewStore } from '@/stores/remoteViewStore';
 import IconButton from '@/components/ui/IconButton';
 import DetachIcon from '@/components/ui/DetachIcon';
 import { launcherForKind } from '@/components/layout/cliLaunchers';
@@ -134,12 +136,15 @@ function RemoteSessionCard({ session, computerId, computerName, now, vertical }:
   const mark = launcherForKind(session.agent && isAgentKind(session.agent) ? session.agent : null);
   const age = session.lastActivityAt === null ? null : frameAge(now - session.lastActivityAt);
   const status = statusLabel(session.status);
+  const shown = useRemoteViewStore((s) => s.shown?.computerId === computerId && s.shown.sessionId === session.id);
   return (
     <button
       type="button"
       className={`${styles.card}${vertical ? ` ${styles.cardRow}` : ''}`}
-      onClick={() => void openRemoteSession(computerId, computerName, session.id)}
-      aria-label={`${session.title}, ${status}, on ${computerName}. Opens its window`}
+      // In this window's panel (Dec 3 2026); the frame's ⧉ still opens the whole dashboard in its own window.
+      onClick={() => showRemoteSession(computerId, computerName, session.id)}
+      aria-current={shown ? 'true' : undefined}
+      aria-label={`${session.title}, ${status}, on ${computerName}`}
       title={`${session.title} · ${status} · on ${computerName}`}
       data-testid={`remote-card-${session.id}`}
     >

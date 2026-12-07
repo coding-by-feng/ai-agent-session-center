@@ -411,6 +411,17 @@ export function MinimizeIcon(props: IconProps) {
   );
 }
 
+/** A checklist — open the AGENDA tab (Dec 5 2026): two ticked rows and an open one. */
+export function AgendaIcon(props: IconProps) {
+  return (
+    <svg {...svg(14, '0 0 14 14', props)}>
+      <path d="M2 3.5l1 1 1.8-2M2 7.5l1 1 1.8-2" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+      <rect x="2" y="10" width="2.6" height="2.6" rx="0.6" stroke="currentColor" strokeWidth="1.2" />
+      <path d="M7 3.5h5M7 7.5h5M7 11.3h5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 // ---- Phone navigation (AASC-18) ------------------------------------------------------
 
 /** Magnifier — search every session's prompts, replies and tool calls. */

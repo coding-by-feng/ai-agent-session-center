@@ -24,10 +24,12 @@ export interface LiveHintInputs {
   boardShown: boolean;
   /** A session panel covers the page (selected and not minimized). */
   panelOpen: boolean;
+  /** The Getting started guide is up (lib/firstRunGuide.ts): its Open step says the same thing. */
+  guideActive: boolean;
 }
 
 export function shouldShowLiveHint(i: LiveHintInputs): boolean {
-  return !i.dismissed && i.onLiveRoute && !i.scene3dEnabled && i.boardShown && !i.panelOpen;
+  return !i.dismissed && i.onLiveRoute && !i.scene3dEnabled && i.boardShown && !i.panelOpen && !i.guideActive;
 }
 
 /** How far into the bubble the caret sits when nothing pushes it. */

@@ -9,7 +9,7 @@
  * drawer (AASC-18), so a session sits in the same frame, in the same place, on
  * both, and the phone's swipe walks the list the drawer shows.
  */
-import { groupSessionsByProject, type ProjectGroup } from '@/lib/projectGroups';
+import { groupSessionsByProject, orderProjectGroups, type ProjectGroup } from '@/lib/projectGroups';
 import { ROOM_COLOR_PALETTE, roomColor } from '@/lib/roomColor';
 import { roomsInListOrder } from '@/lib/roomOrder';
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
@@ -113,6 +113,8 @@ export interface StripItemsInput {
   /** Draw RECENT even when it lists nothing: sessions are put down from it today and its header puts them back
    *  (Nov 23 2026). */
   keepRecent?: boolean;
+  /** Projects view: the frames' saved order by key (uiStore `projectOrder`); unmoved ones follow alphabetically. */
+  projectOrder?: readonly string[];
 }
 
 /**
@@ -167,6 +169,7 @@ export function centralCard(sessions: Iterable<Session>, centralId: string): Ses
  */
 export function buildStripItems({
   filtered, all, rooms, mode, recentIds, showPinned = false, showCentral = false, keepCentral = false, globalSeatId, keepRecent = false,
+  projectOrder = [],
 }: StripItemsInput): StripItem[] {
   if (mode === 'activity') {
     return filtered.map((session) => ({ type: 'session', session }));
@@ -178,7 +181,7 @@ export function buildStripItems({
     const { groups, ungrouped } = groupSessionsByProject(filtered, ROOM_COLOR_PALETTE.length, all);
     return [
       ...builtinFrames(filtered, recentIds, showPinned, keepRecent),
-      ...groups.map((group): StripItem => ({ type: 'project', group, color: ROOM_COLOR_PALETTE[group.colorIndex] })),
+      ...orderProjectGroups(groups, projectOrder).map((group): StripItem => ({ type: 'project', group, color: ROOM_COLOR_PALETTE[group.colorIndex] })),
       ...ungrouped.map((session): StripItem => ({ type: 'session', session })),
     ];
   }

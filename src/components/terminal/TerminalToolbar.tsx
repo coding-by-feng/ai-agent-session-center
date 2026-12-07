@@ -380,6 +380,10 @@ interface TerminalToolbarProps {
   onCall?: () => void;
   /** A call with this session is starting or live. */
   callActive?: boolean;
+  /** The session whose Codex voice holds the microphone: 📞 is dimmed and says so. */
+  callBlockedBy?: string | null;
+  /** The session a call is live with: 🎙 can't start, and says so (it can still stop). */
+  voiceBlockedBy?: string | null;
   agentVoiceActive?: boolean;
   onAgentVoiceStart?: () => void;
   onAgentVoiceStop?: () => void;
@@ -424,11 +428,24 @@ export default function TerminalToolbar({
   agentVoice = null,
   onCall,
   callActive = false,
+  callBlockedBy = null,
+  voiceBlockedBy = null,
   agentVoiceActive = false,
   onAgentVoiceStart,
   onAgentVoiceStop,
   onAgentVoiceToggle,
 }: TerminalToolbarProps) {
+  // One microphone (Dec 3 2026): the blocked button stays, dimmed (aria-disabled keeps its tooltip), and names why.
+  const callBlocked = !callActive && !!callBlockedBy;
+  const callBlockedTip = {
+    ...tooltips.termCallBlocked,
+    description: `Codex voice is on in ${callBlockedBy ?? 'a session'}. Turn it off with 🎙 there to start a call.`,
+  };
+  const voiceBlocked = !agentVoiceActive && !!voiceBlockedBy;
+  const voiceBlockedTip = {
+    ...tooltips.termVoiceBlocked,
+    description: `A call is live with ${voiceBlockedBy ?? 'a session'}. End it to use voice input here.`,
+  };
   const themeOptions = useMemo<SelectOption[]>(() => [
     { value: 'auto', label: 'Auto' },
     ...getThemeNames().map((name) => ({
@@ -641,14 +658,15 @@ export default function TerminalToolbar({
       )}
 
       {agentVoice === 'hold' && onAgentVoiceStart && onAgentVoiceStop && (
-        <Tooltip {...(agentVoiceActive ? tooltips.termVoiceHoldStop : tooltips.termVoiceHold)}>
+        <Tooltip {...(voiceBlocked ? voiceBlockedTip : agentVoiceActive ? tooltips.termVoiceHoldStop : tooltips.termVoiceHold)}>
           <button
             className={`${styles.toolbarBtn}${agentVoiceActive ? ` ${styles.autoScrollActiveBtn}` : ''}`}
             // Keep the focus in the terminal: an Enter typed next is for Claude, not for this button.
             onMouseDown={(e) => e.preventDefault()}
-            onClick={agentVoiceActive ? onAgentVoiceStop : onAgentVoiceStart}
+            onClick={voiceBlocked ? undefined : agentVoiceActive ? onAgentVoiceStop : onAgentVoiceStart}
             aria-pressed={agentVoiceActive}
-            aria-label={(agentVoiceActive ? tooltips.termVoiceHoldStop : tooltips.termVoiceHold).label}
+            aria-disabled={voiceBlocked || undefined}
+            aria-label={voiceBlocked ? voiceBlockedTip.label : (agentVoiceActive ? tooltips.termVoiceHoldStop : tooltips.termVoiceHold).label}
           >
             <VoiceInputIcon active={agentVoiceActive} />
           </button>
@@ -656,12 +674,13 @@ export default function TerminalToolbar({
       )}
 
       {agentVoice === 'toggle' && onAgentVoiceToggle && (
-        <Tooltip {...(agentVoiceActive ? tooltips.termVoiceStop : tooltips.termVoiceStart)}>
+        <Tooltip {...(voiceBlocked ? voiceBlockedTip : agentVoiceActive ? tooltips.termVoiceStop : tooltips.termVoiceStart)}>
           <button
             className={`${styles.toolbarBtn}${agentVoiceActive ? ` ${styles.autoScrollActiveBtn}` : ''}`}
-            onClick={onAgentVoiceToggle}
+            onClick={voiceBlocked ? undefined : onAgentVoiceToggle}
             aria-pressed={agentVoiceActive}
-            aria-label={(agentVoiceActive ? tooltips.termVoiceStop : tooltips.termVoiceStart).label}
+            aria-disabled={voiceBlocked || undefined}
+            aria-label={voiceBlocked ? voiceBlockedTip.label : (agentVoiceActive ? tooltips.termVoiceStop : tooltips.termVoiceStart).label}
           >
             <VoiceInputIcon active={agentVoiceActive} />
           </button>
@@ -669,13 +688,14 @@ export default function TerminalToolbar({
       )}
 
       {onCall && (
-        <Tooltip {...(callActive ? tooltips.termCallEnd : tooltips.termCall)}>
+        <Tooltip {...(callBlocked ? callBlockedTip : callActive ? tooltips.termCallEnd : tooltips.termCall)}>
           <button
             type="button"
             className={`${styles.toolbarBtn}${callActive ? ` ${styles.autoScrollActiveBtn}` : ''}`}
-            onClick={onCall}
+            onClick={callBlocked ? undefined : onCall}
             aria-pressed={callActive}
-            aria-label={(callActive ? tooltips.termCallEnd : tooltips.termCall).label}
+            aria-disabled={callBlocked || undefined}
+            aria-label={callBlocked ? callBlockedTip.label : (callActive ? tooltips.termCallEnd : tooltips.termCall).label}
           >
             <CallIcon active={callActive} />
           </button>

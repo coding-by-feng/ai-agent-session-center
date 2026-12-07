@@ -283,7 +283,9 @@
 }
 
 /* The shortcuts panel's Customize… button, centred under the list. */
-.shortcutsCustomize { align-self: center; }
+/* Customize… and Getting started guide, one row that wraps as a unit; the note under it says why the guide button is off. */
+.shortcutsActions { align-self: center; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
+.shortcutsNote { flex-basis: 100%; text-align: center; font-size: 11px; color: var(--text-primary); }
 /* A checkbox row is its own label, so the whole row is the touch target. */
 @media (pointer: coarse) {
   .opsCheckboxRow { min-height: 44px; }

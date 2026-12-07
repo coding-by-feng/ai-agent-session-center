@@ -6,7 +6,8 @@
  * Nobody holds a key, so a hold also ends by itself: `canTalk` turns false (Claude asks something: a Space would
  * answer it), a key is typed in the terminal, the window is hidden (its timers slow down, which reads as releases
  * and types Spaces), or CLAUDE_TALK_MAX_MS pass.
- * Switching terminal or unmounting ends a hold and forgets a toggle.
+ * Switching terminal or unmounting ends a hold. A toggle is remembered per terminal (agentVoiceStore, Dec 3 2026):
+ * back on a Codex still listening, 🎙 shows on and its next click stops it.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
@@ -18,6 +19,7 @@ import {
   CODEX_VOICE_STOP,
   type AgentVoiceKind,
 } from '@/lib/agentVoice';
+import { useAgentVoiceStore } from '@/stores/agentVoiceStore';
 
 export interface AgentVoiceControls {
   active: boolean;
@@ -32,10 +34,13 @@ export function useAgentVoice(
   sendKeys: (data: string) => void,
   canTalk = true,
 ): AgentVoiceControls {
-  const [active, setActive] = useState(false);
+  const [holding, setActive] = useState(false);
+  const codexOn = useAgentVoiceStore((s) => (terminalId ? s.codexOn[terminalId] === true : false));
+  const active = kind === 'toggle' ? codexOn : holding;
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const toggleOnRef = useRef(false);
   const enterRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The terminal whose `/voice` line waits for its Enter. */
+  const pendingRef = useRef<string | null>(null);
   const sendRef = useRef(sendKeys);
   useEffect(() => {
     sendRef.current = sendKeys;
@@ -89,16 +94,18 @@ export function useAgentVoice(
   }, [kind, active, stop]);
 
   const toggle = useCallback(() => {
-    if (kind !== 'toggle' || !canTalk || enterRef.current !== null) return;
-    const on = toggleOnRef.current;
+    if (kind !== 'toggle' || !canTalk || !terminalId || enterRef.current !== null) return;
+    const voice = useAgentVoiceStore.getState();
+    const on = voice.codexOn[terminalId] === true;
     sendRef.current(on ? CODEX_VOICE_STOP : CODEX_VOICE_START);
+    pendingRef.current = terminalId;
     enterRef.current = setTimeout(() => {
       enterRef.current = null;
+      pendingRef.current = null;
       sendRef.current('\r');
     }, CODEX_VOICE_ENTER_MS);
-    toggleOnRef.current = !on;
-    setActive(!on);
-  }, [kind, canTalk]);
+    voice.setCodexOn(terminalId, !on);
+  }, [kind, canTalk, terminalId]);
 
   useLayoutEffect(() => {
     if (kind !== 'toggle' || !canTalk) return;
@@ -106,17 +113,20 @@ export function useAgentVoice(
       if (enterRef.current === null) return;
       clearTimeout(enterRef.current);
       enterRef.current = null;
-      // The command never ran: back to the state before the click.
-      toggleOnRef.current = !toggleOnRef.current;
-      setActive(toggleOnRef.current);
+      // The command never ran: that terminal goes back to the state before the click.
+      const id = pendingRef.current;
+      pendingRef.current = null;
+      if (id) {
+        const voice = useAgentVoiceStore.getState();
+        voice.setCodexOn(id, voice.codexOn[id] !== true);
+      }
     };
   }, [kind, canTalk, terminalId]);
 
-  // A new terminal (or CLI) starts from rest; never keep writing into one we left.
+  // A new terminal (or CLI) ends a hold; never keep writing into one we left.
   useEffect(() => {
     return () => {
       clearTimer();
-      toggleOnRef.current = false;
       setActive(false);
     };
   }, [terminalId, kind, clearTimer]);

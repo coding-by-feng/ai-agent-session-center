@@ -152,6 +152,15 @@ describe('ChatView', () => {
     expect(useComposerDraftStore.getState().drafts.s1).toBe('then commit');
   });
 
+  it('shows no queued rows in the desktop Formatted view, where the QUEUE strip lists them (Dec 4 2026)', async () => {
+    fetchChatPage.mockResolvedValue(claudePage());
+    useQueueStore.setState({ queues: new Map([['s1', [{ id: 7, sessionId: 's1', text: 'then commit', position: 0, createdAt: 1 }]]]) });
+    render(<ChatView session={session()} onTerminal={() => {}} hideQueued />);
+    await screen.findByText('Centre the minimize bar');
+    expect(screen.queryByText('then commit')).toBeNull();
+    expect(screen.queryByText(/Queued · 1st/)).toBeNull();
+  });
+
   // Oct 23 2026: a chat with nothing in it yet shows the session's terminal, live, so a prompt
   // sent from the phone shows what the CLI prints at once.
   /** Terminal bytes as the server sends them: UTF-8, base64. */

@@ -10,10 +10,12 @@ import { useMemo, useCallback, useState, useRef, useEffect } from 'react';
 import type { Session } from '@/types';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useUiStore, type SessionSortMode } from '@/stores/uiStore';
+import { useRemoteViewStore } from '@/stores/remoteViewStore';
 import { useRoomStore } from '@/stores/roomStore';
 import { useLabelStore } from '@/stores/labelStore';
 import { useQueueStore } from '@/stores/queueStore';
 import { useRoomDragReorder } from '@/hooks/useRoomDragReorder';
+import { mergeProjectOrder } from '@/lib/projectGroups';
 import type { RoomDragRect } from '@/lib/roomDragReorder';
 import { RECENT_EXPANDED_LIMIT, RECENT_LIMIT } from '@/lib/recentSessions';
 import { SESSION_SEARCH_FOCUS_EVENT, stripSessionOrder } from '@/lib/sessionStrip';
@@ -42,6 +44,7 @@ import { useRecentPutDownStore } from '@/stores/recentPutDownStore';
 import NewButton from './NewButton';
 import BuiltinFrame from './BuiltinFrame';
 import { FrameCollapseIcon, PutDownIcon } from './SessionFrameIcons';
+import AgendaPanelButton from './AgendaPanelButton';
 import DetachIcon from '@/components/ui/DetachIcon';
 import IconButton from '@/components/ui/IconButton';
 import {
@@ -64,6 +67,7 @@ import { useShortcutStore } from '@/stores/shortcutStore';
 import { keyComboToGlyphs, keyComboToString } from '@/lib/shortcutKeys';
 import chipStyles from '@/styles/modules/Chip.module.css';
 import Tooltip from '@/components/ui/Tooltip';
+import ProjectPathLine from './ProjectPathLine';
 import SessionPromptPeek from './SessionPromptPeek';
 import { PEEK_HOVER_DELAY_MS } from '@/lib/promptPeek';
 import { tooltips } from '@/lib/tooltips';
@@ -129,7 +133,11 @@ export default function SessionSwitcher({
     // The current session is listed too. Re-selecting it would record it as
     // its own "previous session" (selectSession stores the outgoing id), which
     // silently breaks the switch-to-previous shortcut — so it is a no-op.
-    if (id === currentSession.sessionId) return;
+    if (id === currentSession.sessionId) {
+      // …but it does leave another computer's session shown in its place (selectSession would have).
+      useRemoteViewStore.getState().clear();
+      return;
+    }
     acknowledgeAttention(id);
     onSwitch(id);
   }, [onSwitch, currentSession.sessionId, acknowledgeAttention]);
@@ -298,6 +306,40 @@ export default function SessionSwitcher({
   }, []);
   const getPinnedEl = useCallback((id: string) => pinnedElsRef.current.get(id), []);
   const pinnedDrag = useRoomDragReorder(pinnedIds, getPinnedRects, commitPinnedOrder, getPinnedEl);
+
+  // ---- Drag / ▲▼ to reorder PROJECT frames (Dec 3 2026) ----
+  // The room gesture and carry preview, on the project frames. The order is this device's
+  // (uiStore `projectOrder`); a move saves every shown frame's key, keeping hidden ones' slots.
+  const projectOrder = useUiStore((s) => s.projectOrder);
+  const setProjectOrder = useUiStore((s) => s.setProjectOrder);
+  const visibleProjectKeys = useMemo(
+    () => tabRenderItems.flatMap((i) => (i.type === 'project' ? [i.group.key] : [])),
+    [tabRenderItems],
+  );
+  const projectElsRef = useRef<Map<string, HTMLElement>>(new Map());
+  const registerProjectEl = useCallback((key: string, el: HTMLElement | null) => {
+    if (el) projectElsRef.current.set(key, el);
+    else projectElsRef.current.delete(key);
+  }, []);
+  const getProjectRects = useCallback((): RoomDragRect[] => visibleProjectKeys.flatMap((id) => {
+    const el = projectElsRef.current.get(id);
+    if (!el) return [];
+    const r = el.getBoundingClientRect();
+    return [{ id, top: r.top, bottom: r.bottom }];
+  }), [visibleProjectKeys]);
+  const commitProjectOrder = useCallback((keys: string[]) => {
+    setProjectOrder(mergeProjectOrder(keys, projectOrder));
+  }, [setProjectOrder, projectOrder]);
+  const getProjectEl = useCallback((key: string) => projectElsRef.current.get(key), []);
+  const projectDrag = useRoomDragReorder(visibleProjectKeys, getProjectRects, commitProjectOrder, getProjectEl);
+  const moveProject = useCallback((key: string, direction: -1 | 1) => {
+    const idx = visibleProjectKeys.indexOf(key);
+    const swapIdx = idx + direction;
+    if (idx === -1 || swapIdx < 0 || swapIdx >= visibleProjectKeys.length) return;
+    const next = [...visibleProjectKeys];
+    [next[idx], next[swapIdx]] = [next[swapIdx], next[idx]];
+    commitProjectOrder(next);
+  }, [visibleProjectKeys, commitProjectOrder]);
 
   const moveRoom = useCallback((roomId: string, direction: -1 | 1) => {
     const idx = visibleRoomIds.indexOf(roomId);
@@ -484,6 +526,8 @@ export default function SessionSwitcher({
       </IconButton>
     </span>
   ) : null;
+  // Only where useAgendaToggle answers the button: no AGENDA in Lite or in a pop-out window.
+  const showAgendaButton = !IS_LITE && !isPopoutWindow();
   const canPopOutSession = !IS_LITE && typeof window !== 'undefined' && !!window.electronAPI?.openSessionWindow;
   const handleDetachSession = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
@@ -608,6 +652,8 @@ export default function SessionSwitcher({
                   line's right end. They shared the View / ＋ New row with the session's controls;
                   up here they use the half of the line the two chips leave empty. */}
               <span className={styles.switcherPanelButtons}>
+                {/* Agenda (Dec 5 2026): app-level, so it sits with the panel's own buttons, not the session's. */}
+                {showAgendaButton && <AgendaPanelButton />}
                 {collapseRail}
                 {pinnedToggle}
                 {minimizeButton}
@@ -766,9 +812,13 @@ export default function SessionSwitcher({
           {currentSession.central && (
             <CentralBadge central={currentSession.central} className={styles.switcherCentral} />
           )}
-          {secondaryName && (
+          {/* The project folder (Dec 3 2026): hover or focus shows its full path, a click shows it here. Keyed by
+              session, so switching session shows the name again. */}
+          {secondaryName && (currentSession.projectPath ? (
+            <ProjectPathLine key={currentSession.sessionId} name={secondaryName} path={currentSession.projectPath} />
+          ) : (
             <span className={styles.switcherProject}>{secondaryName}</span>
-          )}
+          ))}
         </div>
 
         {/* ── Progress remark — under the title, above the controls ──
@@ -951,11 +1001,17 @@ export default function SessionSwitcher({
               const { group } = item;
               // A search opens every frame: a match must not hide in a folded one.
               const collapsed = collapsedProjects.has(group.key) && !searching;
+              const projectIdx = visibleProjectKeys.indexOf(group.key);
+              const projectShift = projectDrag.shifts.get(group.key);
               return (
                 <div
                   key={group.key}
-                  className={`${styles.sessionTabRoomGroup} ${styles.projectGroup}${collapsed ? ` ${styles.sessionTabRoomGroupCollapsed}` : ''}`}
-                  style={{ '--room-color': item.color } as React.CSSProperties}
+                  ref={(el) => registerProjectEl(group.key, el)}
+                  className={`${styles.sessionTabRoomGroup} ${styles.projectGroup}${collapsed ? ` ${styles.sessionTabRoomGroupCollapsed}` : ''}${projectDrag.draggingId === group.key ? ` ${styles.roomGroupDragging}` : ''}`}
+                  style={{
+                    '--room-color': item.color,
+                    '--room-shift': projectShift ? `${projectShift}px` : undefined,
+                  } as React.CSSProperties}
                   title={group.local ? group.path : `${group.host}:${group.path}`}
                   role="group"
                   aria-label={`Project ${group.label}`}
@@ -966,6 +1022,13 @@ export default function SessionSwitcher({
                     collapsed={collapsed}
                     onToggleCollapse={() => toggleProjectCollapsed(group.key)}
                     foldable={!searching}
+                    reorder={searching ? undefined : {
+                      // Rail only, as for rooms: the drop maths compares Y.
+                      onDragPointerDown: isVertical ? (e) => projectDrag.onPointerDown(e, group.key) : undefined,
+                      canMoveUp: projectIdx > 0,
+                      canMoveDown: projectIdx >= 0 && projectIdx < visibleProjectKeys.length - 1,
+                      onMove: (direction) => moveProject(group.key, direction),
+                    }}
                   />
                   {!collapsed &&
                     group.sessions.map((s) => (

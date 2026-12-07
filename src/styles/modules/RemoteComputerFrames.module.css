@@ -100,6 +100,12 @@
   outline-offset: 2px;
 }
 
+/* The one shown in this window's panel (Dec 3 2026): a solid edge where the others are dotted. */
+.card[aria-current='true'] {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--accent-cyan) 50%, var(--text-secondary));
+}
+
 /* In the left rail a card spans the rail as one row, like this computer's own cards there. */
 .cardRow {
   flex-direction: row;

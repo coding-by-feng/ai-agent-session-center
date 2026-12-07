@@ -7,10 +7,12 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const take = vi.hoisted(() => vi.fn());
+const peek = vi.hoisted(() => vi.fn(async () => ''));
 const toast = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/takeTerminalInput', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/takeTerminalInput')>()),
   takeTerminalInput: take,
+  peekTerminalInput: peek,
 }));
 vi.mock('@/components/ui/ToastContainer', () => ({ showToast: toast }));
 vi.mock('./QueueItemEditModal', () => ({ default: () => null }));
@@ -35,6 +37,8 @@ function seed(cliSource: string) {
 describe('QueueTab — take the text from Claude\'s input box', () => {
   beforeEach(() => {
     take.mockReset();
+    peek.mockReset();
+    peek.mockResolvedValue('');
     toast.mockReset();
     useQueueStore.setState({ queues: new Map(), automation: new Map(), composeDrafts: new Map() });
   });
@@ -104,5 +108,30 @@ describe('QueueTab — take the text from Claude\'s input box', () => {
     await waitFor(() => expect(useQueueStore.getState().composeDrafts.get(SID)?.images).toEqual([img]));
     expect(screen.getByPlaceholderText(/Add a prompt to the queue/i)).toHaveValue('look at this');
     expect(useQueueStore.getState().queues.get(SID) ?? []).toEqual([]);
+  });
+
+  it("offers what was typed in Claude's box while the queue box is focused and empty; Tab moves it (Dec 4 2026)", async () => {
+    seed('claude');
+    peek.mockResolvedValue('hihihi');
+    take.mockResolvedValue({ kind: 'text', text: 'hihihi', cleared: true, images: [] });
+    const user = userEvent.setup();
+    render(<QueueTab sessionId={SID} sessionStatus="working" terminalId="term-1" />);
+    const box = screen.getByPlaceholderText(/Add a prompt to the queue/i);
+    expect(peek).not.toHaveBeenCalled();
+    await user.click(box);
+    await waitFor(() => expect(box).toHaveAttribute('placeholder', expect.stringContaining('hihihi')));
+    expect(peek).toHaveBeenCalledWith('term-1');
+    await user.keyboard('{Tab}');
+    await waitFor(() => expect(box).toHaveValue('hihihi'));
+    expect(take).toHaveBeenCalledWith('term-1');
+    expect(useQueueStore.getState().queues.get(SID) ?? []).toEqual([]);
+  });
+
+  it('reads nothing on a Codex card', async () => {
+    seed('codex');
+    const user = userEvent.setup();
+    render(<QueueTab sessionId={SID} sessionStatus="working" terminalId="term-1" />);
+    await user.click(screen.getByPlaceholderText(/Add a prompt to the queue/i));
+    expect(peek).not.toHaveBeenCalled();
   });
 });

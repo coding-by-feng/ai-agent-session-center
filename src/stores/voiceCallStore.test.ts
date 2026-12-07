@@ -1,7 +1,7 @@
 // voiceCallStore.test.ts — the desktop's voice call (Dec 2 2026). The microphone, peer and server are fakes:
 // nothing here opens a real device or reaches a server.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { useVoiceCallStore, setVoiceCallEnv, DESKTOP_PROGRESS_POLL_MS } from './voiceCallStore';
+import { useVoiceCallStore, setVoiceCallEnv, stampLines, DESKTOP_PROGRESS_POLL_MS, DESKTOP_TRANSCRIPT_LINES } from './voiceCallStore';
 import type { RtcEnv, PeerLike, ChannelLike, MediaStreamLike } from '../../mobile/shell/src/voiceRtc';
 import type { HttpRequest } from '../../mobile/shell/src/http';
 
@@ -98,5 +98,40 @@ describe('useVoiceCallStore', () => {
     await vi.advanceTimersByTimeAsync(DESKTOP_PROGRESS_POLL_MS * 2);
     expect(sent.length).toBe(before);
     expect(useVoiceCallStore.getState().phase).toBe('ended');
+  });
+
+  it('stamps each line with when it began, and a line that grows keeps its first time (Dec 3 2026)', async () => {
+    let clock = 100;
+    const rtc = fakeRtc();
+    setVoiceCallEnv({ rtcEnv: () => rtc.env, http: fakeHttp(ok).http, origin: () => '', now: () => clock });
+    await useVoiceCallStore.getState().start(TARGET);
+    rtc.emit({ type: 'session.input_transcript.delta', delta: 'run ' });
+    clock = 200;
+    rtc.emit({ type: 'session.input_transcript.delta', delta: 'the tests' });
+    clock = 300;
+    rtc.emit({ type: 'session.output_transcript.delta', delta: 'Asking.' });
+    expect(useVoiceCallStore.getState().lines.map((l) => [l.text, l.at])).toEqual([['run the tests', 100], ['Asking.', 300]]);
+  });
+});
+
+describe('stampLines', () => {
+  it('keeps the time of unchanged lines and gives new ones now; the desktop keeps far more than the phone’s 40', () => {
+    const prev = [{ role: 'you' as const, text: 'a', at: 1 }];
+    expect(stampLines(prev, [prev[0], { role: 'central', text: 'b' }], 9)).toEqual([prev[0], { role: 'central', text: 'b', at: 9 }]);
+    expect(DESKTOP_TRANSCRIPT_LINES).toBeGreaterThan(40);
+  });
+});
+
+describe('minimized (Dec 3 2026)', () => {
+  it('End opens a folded panel again, and a new call starts open', async () => {
+    const rtc = fakeRtc();
+    setVoiceCallEnv({ rtcEnv: () => rtc.env, http: fakeHttp(ok).http, origin: () => '', now: () => 0 });
+    await useVoiceCallStore.getState().start(TARGET);
+    useVoiceCallStore.getState().setMinimized(true);
+    useVoiceCallStore.getState().end();
+    expect(useVoiceCallStore.getState()).toMatchObject({ phase: 'ended', minimized: false });
+    useVoiceCallStore.getState().setMinimized(true);
+    await useVoiceCallStore.getState().start(TARGET);
+    expect(useVoiceCallStore.getState().minimized).toBe(false);
   });
 });

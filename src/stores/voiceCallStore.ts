@@ -12,11 +12,37 @@ import {
 } from '../../mobile/shell/src/voiceCall';
 import type { HttpRequester } from '../../mobile/shell/src/http';
 import { pageLine, pageRequester } from '@/lib/voice/desktopCall';
+import { useAgentVoiceStore } from '@/stores/agentVoiceStore';
+
+/** Shown when a call is asked for while Codex voice holds the microphone. */
+export const CODEX_VOICE_ON_MESSAGE = "Codex voice is on. Turn it off with 🎙 to start a call.";
 
 export type DesktopCallPhase = 'idle' | 'starting' | 'live' | 'ended' | 'failed';
 
 /** How often a live call asks the server for the session's state and replies (the phone's PROGRESS_POLL_MS). */
 export const DESKTOP_PROGRESS_POLL_MS = 2_000;
+
+/** Lines a desktop call keeps: the CALL tab shows the whole call (Dec 3 2026), the phone's screen only its last 40. */
+export const DESKTOP_TRANSCRIPT_LINES = 400;
+
+/** A transcript line with the time it began (ms), for the CALL tab's bubbles. Stamped here, on the desktop only. */
+export type DesktopCallLine = CallTranscriptLine & { at: number };
+
+/**
+ * Carries each line's time over from `prev` to `next`: a line kept as is, or the last line grown by a delta, keeps its
+ * time; a new line gets `now`. The shared helpers (addTranscript, addCentralReplies) know nothing of `at`.
+ */
+export function stampLines(prev: readonly DesktopCallLine[], next: readonly CallTranscriptLine[], now: number): DesktopCallLine[] {
+  const last = prev[prev.length - 1];
+  return next.map((line) => {
+    const kept = prev.find((p) => p === line);
+    if (kept) return kept;
+    if (last && line.role === last.role && line.text.startsWith(last.text) && next[next.length - 1] === line) {
+      return { ...line, at: last.at };
+    }
+    return { ...line, at: now };
+  });
+}
 
 /** Desktop wording where the phone's says "the Mac" or "this phone". */
 const DESKTOP_MESSAGES = {
@@ -45,7 +71,11 @@ interface VoiceCallState {
   message: string | null;
   muted: boolean;
   startedAt: number | null;
-  lines: readonly CallTranscriptLine[];
+  lines: readonly DesktopCallLine[];
+  /** True while a CALL tab shows this call's transcript, so the corner panel doesn't repeat it. */
+  transcriptShown: boolean;
+  /** The corner panel is folded into its bot button (Dec 3 2026). Every new call, end and failure opens it again. */
+  minimized: boolean;
   /** The session's state as the server last said (working, needs you, …); null until the first read. */
   sessionState: CentralState | null;
   start(target: CallTarget): Promise<void>;
@@ -53,6 +83,8 @@ interface VoiceCallState {
   toggleMute(): void;
   /** Hides the panel of a call that is over. */
   dismiss(): void;
+  setTranscriptShown(shown: boolean): void;
+  setMinimized(minimized: boolean): void;
 }
 
 /** What the store runs on: replaced in tests, so no test reaches a real microphone, peer or server. */
@@ -98,7 +130,7 @@ export const useVoiceCallStore = create<VoiceCallState>((set, get) => {
     const { callId } = get();
     hangUp();
     if (callId) void requestEnd(env.http, pageLine(env.origin()), callId);
-    set({ phase: 'failed', message, callId: null });
+    set({ phase: 'failed', message, callId: null, minimized: false });
   };
 
   const schedulePoll = (my: number): void => {
@@ -109,9 +141,9 @@ export const useVoiceCallStore = create<VoiceCallState>((set, get) => {
       const progress = await requestProgress(env.http, pageLine(env.origin()), callId);
       if (my !== gen) return;
       if (progress) {
-        const added = addCentralReplies(get().lines, seen, progress.replies);
+        const added = addCentralReplies(get().lines, seen, progress.replies, DESKTOP_TRANSCRIPT_LINES);
         seen = added.seen;
-        set({ lines: added.lines, sessionState: progress.central?.state ?? null });
+        set({ lines: stampLines(get().lines, added.lines, env.now()), sessionState: progress.central?.state ?? null });
       }
       schedulePoll(my);
     }, DESKTOP_PROGRESS_POLL_MS);
@@ -125,15 +157,22 @@ export const useVoiceCallStore = create<VoiceCallState>((set, get) => {
     muted: false,
     startedAt: null,
     lines: [],
+    transcriptShown: false,
+    minimized: false,
     sessionState: null,
 
     async start(target) {
+      // One microphone: never while Codex's own voice is on (agentVoiceStore). The 📞 button is dimmed then too.
+      if (Object.keys(useAgentVoiceStore.getState().codexOn).length > 0) {
+        set({ phase: 'failed', target, callId: null, message: CODEX_VOICE_ON_MESSAGE, minimized: false });
+        return;
+      }
       const before = get();
       if (before.phase === 'starting' || before.phase === 'live') get().end();
       gen += 1;
       const my = gen;
       seen = [];
-      set({ phase: 'starting', target, callId: null, message: null, muted: false, startedAt: null, lines: [], sessionState: null });
+      set({ phase: 'starting', target, callId: null, message: null, muted: false, startedAt: null, lines: [], sessionState: null, minimized: false });
       const rtcEnv = env.rtcEnv();
       if (!rtcEnv) { fail(my, DESKTOP_MESSAGES.failed); return; }
       const call = createCallRtc(rtcEnv);
@@ -141,10 +180,11 @@ export const useVoiceCallStore = create<VoiceCallState>((set, get) => {
       call.onEvent((event) => {
         if (my !== gen) return;
         const effect = callEventEffect(event);
-        if (effect?.kind === 'transcript') set({ lines: addTranscript(get().lines, effect.role, effect.delta) });
-        else if (effect?.kind === 'closed') {
+        if (effect?.kind === 'transcript') {
+          set({ lines: stampLines(get().lines, addTranscript(get().lines, effect.role, effect.delta, DESKTOP_TRANSCRIPT_LINES), env.now()) });
+        } else if (effect?.kind === 'closed') {
           hangUp();
-          set({ phase: 'ended', callId: null, message: effect.reason === 'expired' ? 'The call reached its time limit.' : null });
+          set({ phase: 'ended', callId: null, message: effect.reason === 'expired' ? 'The call reached its time limit.' : null, minimized: false });
         }
       });
       call.onDropped(() => fail(my, DESKTOP_MESSAGES.dropped));
@@ -182,7 +222,7 @@ export const useVoiceCallStore = create<VoiceCallState>((set, get) => {
       gen += 1;
       hangUp();
       if (callId) void requestEnd(env.http, pageLine(env.origin()), callId);
-      if (phase === 'starting' || phase === 'live') set({ phase: 'ended', callId: null, message: null });
+      if (phase === 'starting' || phase === 'live') set({ phase: 'ended', callId: null, message: null, minimized: false });
     },
 
     toggleMute() {
@@ -194,6 +234,14 @@ export const useVoiceCallStore = create<VoiceCallState>((set, get) => {
     dismiss() {
       if (get().phase === 'starting' || get().phase === 'live') return;
       set({ phase: 'idle', target: null, message: null, lines: [], sessionState: null });
+    },
+
+    setMinimized(minimized) {
+      if (get().minimized !== minimized) set({ minimized });
+    },
+
+    setTranscriptShown(shown) {
+      if (get().transcriptShown !== shown) set({ transcriptShown: shown });
     },
   };
 });

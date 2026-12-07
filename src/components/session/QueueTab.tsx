@@ -36,6 +36,7 @@ import {
 import { IS_LITE } from '@/lib/edition';
 import { detectCli } from '@/lib/cliDetect';
 import { insertAtCaret, takeTerminalInput } from '@/lib/takeTerminalInput';
+import { useTerminalDraft } from '@/hooks/useTerminalDraft';
 import { parseHHMM } from '@/lib/timePicker';
 import { sendPromptToTerminal, submitDelayFor } from '@/lib/terminalSend';
 import { recordQueueSent } from '@/stores/queueSentStore';
@@ -344,6 +345,9 @@ export default function QueueTab({
    * cards with a terminal only; desktop Full (a phone has its own Composer; Lite has not opted in).
    */
   const canTakeInput = !IS_LITE && !isMobile && !!terminalId && !!currentSession && detectCli(currentSession) === 'claude';
+  // Text the user typed in Claude's ❯ box (Dec 4 2026), offered while this box is focused and empty; Tab moves it
+  // here with the take above. It wins over Claude's own suggested next prompt: it is what the user wrote.
+  const terminalDraft = useTerminalDraft(canTakeInput ? terminalId ?? null : null, composeTextarea, composeText === '');
   // The session this tab shows now: the tab is reused across session switches, and a take can finish
   // after one.
   const shownSessionRef = useRef(sessionId);
@@ -1440,7 +1444,9 @@ export default function QueueTab({
           <AutocompleteTextarea
             className={styles.queueTextarea}
             placeholder={
-              suggestion
+              terminalDraft
+                ? `${terminalDraft}  ⇥ Tab to take it from the terminal`
+                : suggestion
                 ? `${suggestion}  ⇥ Tab to use`
                 : isMobile
                   ? 'Add a prompt to the queue… (/ commands, @ files)'
@@ -1456,6 +1462,9 @@ export default function QueueTab({
               if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
                 e.preventDefault();
                 handleAdd();
+              } else if (e.key === 'Tab' && !e.shiftKey && terminalDraft && composeText === '') {
+                e.preventDefault();
+                void handleTakeInput();
               } else if (e.key === 'Tab' && !e.shiftKey && suggestion) {
                 e.preventDefault();
                 setComposeText(suggestion);

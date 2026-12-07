@@ -5,6 +5,7 @@ import { hostedUiPath } from '@/lib/hosted';
  * (QUEUE left Dec 2 2026: the queue is the area under the terminal.)
  * (NOTES left the desktop tabs Nov 18 2026; the phone's Info › Notes still shows a session's notes.)
  * (+ Activity, last, for a central session only: the panel passes `activityContent` for one)
+ * (+ Call, after it, only on the session in a desktop voice call: the panel passes `callContent` (Dec 3 2026))
  *
  * Split-view: On wide screens the PROJECT tab has a merge icon that shows
  * Terminal (left) + Project (right) side-by-side with a draggable divider.
@@ -37,6 +38,10 @@ interface DetailTabsProps {
   agentsContent?: ReactNode;
   /** A central session's log of what it did (server/mcp). Only a central has the ACTIVITY tab: leave it out for any other session. */
   activityContent?: ReactNode;
+  /** The transcript of a voice call with this session. Only the called session has the CALL tab: leave it out otherwise. */
+  callContent?: ReactNode;
+  /** The call is live: the CALL tab shows a green dot. */
+  callLive?: boolean;
   projectContent: ReactNode;
   commandsContent?: ReactNode;
   onTabChange?: (tabId: string) => void;
@@ -69,6 +74,9 @@ const BASE_TABS = [
 
 /** The tab only a central session has (DetailTabs shows it when it is given `activityContent`). */
 const ACTIVITY_TAB = { id: 'activity', label: 'ACTIVITY' } as const;
+
+/** The tab only the session in a voice call has (Dec 3 2026). Never saved as the remembered tab: it goes with the call. */
+const CALL_TAB = { id: 'call', label: 'CALL' } as const;
 
 /** Hover/screen-reader text for a tab's count badge (the digit alone is mute). */
 function countTitle(count: number): string {
@@ -300,6 +308,8 @@ export default function DetailTabs({
   aiPopupsContent,
   agentsContent,
   activityContent,
+  callContent,
+  callLive = false,
   projectContent,
   commandsContent,
   onTabChange,
@@ -327,7 +337,11 @@ export default function DetailTabs({
   // The open tab is remembered across sessions (one key for them all), so it may be ACTIVITY while the selected
   // session is no central and has no such tab: it shows the terminal then, and the choice is kept for the next
   // central rather than rewritten.
-  const allTabs: ReadonlyArray<{ id: string; label: string }> = activityContent ? [...BASE_TABS, ACTIVITY_TAB] : BASE_TABS;
+  const allTabs: ReadonlyArray<{ id: string; label: string }> = [
+    ...BASE_TABS,
+    ...(activityContent ? [ACTIVITY_TAB] : []),
+    ...(callContent ? [CALL_TAB] : []),
+  ];
   const tabs = IS_LITE ? liteSessionTabs(allTabs, hasTerminal) : allTabs;
   // Same rule for a tab Lite doesn't show: a saved choice or a deep link may name one.
   const shownTab = tabs.some((tab) => tab.id === activeTab) ? activeTab : 'terminal';
@@ -336,7 +350,7 @@ export default function DetailTabs({
   useEffect(() => {
     if (externalActiveTab) {
       setActiveTab(externalActiveTab);
-      try { localStorage.setItem(STORAGE_KEY, externalActiveTab); } catch { /* ignore */ }
+      try { if (externalActiveTab !== CALL_TAB.id) localStorage.setItem(STORAGE_KEY, externalActiveTab); } catch { /* ignore */ }
     }
   }, [externalActiveTab]);
 
@@ -418,7 +432,7 @@ export default function DetailTabs({
     (tabId: string) => {
       setActiveTab(tabId);
       try {
-        localStorage.setItem(STORAGE_KEY, tabId);
+        if (tabId !== CALL_TAB.id) localStorage.setItem(STORAGE_KEY, tabId);
       } catch {
         // ignore
       }
@@ -535,6 +549,9 @@ export default function DetailTabs({
     ...(activityContent
       ? { activity: <div key="scroll-activity" className={styles.tabScroll}>{activityContent}</div> }
       : {}),
+    ...(callContent
+      ? { call: <div key="scroll-call" className={styles.tabScroll}>{callContent}</div> }
+      : {}),
     split: (
       <DraggableSplitView
         left={terminalContent}
@@ -588,6 +605,9 @@ export default function DetailTabs({
               onClick={() => handleTabClick(tab.id)}
               data-tab={tab.id}
             >
+              {tab.id === CALL_TAB.id && callLive && (
+                <span className={styles.tabLiveDot} aria-label="Call live" />
+              )}
               {tab.label}
               {/* Count badge — hidden entirely at 0 so an empty tab shows no chip */}
               {count > 0 && (

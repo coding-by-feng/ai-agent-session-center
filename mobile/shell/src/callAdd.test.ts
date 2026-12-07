@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
-  CALL_FILE_MAX_BYTES, addSkillToCall, commandChoices, decideMemory, parseMemory, parsePending, removeFromCall, requestCommands, requestMemory,
+  CALL_FILE_MAX_BYTES, addSkillToCall, changedWords, commandChoices, saveCorrection, decideMemory, parseMemory, parsePending, removeFromCall, requestCommands, requestMemory,
   uploadToCall,
 } from './callAdd.js';
 import type { HttpRequest, HttpRequester } from './http.js';
@@ -111,5 +111,26 @@ describe('call memory', () => {
     const decide = requester(200, { success: true });
     expect(await decideMemory(decide, line, 'm2', 'keep')).toBe(true);
     expect(decide.last()).toMatchObject({ method: 'POST', url: 'http://100.64.0.2:3334/api/voice/memory/m2', body: { action: 'keep' } });
+  });
+});
+
+describe('fixing a misheard word (Dec 8 2026)', () => {
+  it('keeps only the words that changed', () => {
+    expect(changedWords('open agent manger now', 'open agent-manager now')).toEqual({ heard: 'agent manger', meant: 'agent-manager' });
+    expect(changedWords('run the ASC tests', 'run the AASC tests')).toEqual({ heard: 'ASC', meant: 'AASC' });
+    expect(changedWords('check cyber drome', 'check cyberdrome')).toEqual({ heard: 'cyber drome', meant: 'cyberdrome' });
+  });
+
+  it('is nothing when nothing changed, only case changed, or words were only removed', () => {
+    expect(changedWords('open it', 'open it')).toBeNull();
+    expect(changedWords('Open It', 'open it')).toBeNull();
+    expect(changedWords('open the thing', 'open thing')).toBeNull();
+  });
+
+  it('saves the correction on the Mac', async () => {
+    const http = requester(200, { success: true, data: { item: { id: 'm1' } } });
+    expect(await saveCorrection(http, line, 'ASC', 'AASC')).toBe(true);
+    expect(http.last()).toMatchObject({ method: 'POST', url: 'http://100.64.0.2:3334/api/voice/memory/correction', body: { heard: 'ASC', meant: 'AASC' } });
+    expect(await saveCorrection(requester(400, {}), line, 'a', 'b')).toBe(false);
   });
 });

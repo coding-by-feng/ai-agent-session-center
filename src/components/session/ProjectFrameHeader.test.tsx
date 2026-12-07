@@ -7,6 +7,7 @@ import type { ProjectGroup } from '@/lib/projectGroups';
 import { usePresenceStore } from '@/stores/presenceStore';
 import { useRoomStore, type Room } from '@/stores/roomStore';
 import { useUiStore } from '@/stores/uiStore';
+import { useEnabledAgentsStore } from '@/stores/enabledAgentsStore';
 import { getClientId } from '@/lib/deviceIdentity';
 import type { DevicePresence } from '@/types/websocket';
 
@@ -272,6 +273,82 @@ describe('ProjectFrameHeader', () => {
       expect(claudeBtn()).not.toHaveAttribute('aria-disabled');
       await press(claudeBtn());
       expect(launchSession).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('moving the frame, as a room moves (Dec 3 2026)', () => {
+    const reorder = (over = {}) => ({ canMoveUp: true, canMoveDown: true, onMove: vi.fn(), onDragPointerDown: vi.fn(), ...over });
+
+    it('has the drag handle and ▲▼ of a room, and moves the way asked', () => {
+      const r = reorder();
+      const { container } = render(<ProjectFrameHeader group={group()} collapsed={false} onToggleCollapse={vi.fn()} reorder={r} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Move project agent-manager up' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Move project agent-manager down' }));
+      expect(r.onMove.mock.calls).toEqual([[-1], [1]]);
+      fireEvent.pointerDown(container.querySelector('[title="Drag to reorder agent-manager"]')!);
+      expect(r.onDragPointerDown).toHaveBeenCalledTimes(1);
+    });
+
+    it('turns off ▲ on the first frame and ▼ on the last', () => {
+      render(<ProjectFrameHeader group={group()} collapsed={false} onToggleCollapse={vi.fn()} reorder={reorder({ canMoveUp: false })} />);
+      expect(screen.getByRole('button', { name: 'Move project agent-manager up' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Move project agent-manager down' })).toBeEnabled();
+    });
+
+    it('draws no move controls without `reorder` (a search hides frames), and no handle off the rail', () => {
+      const { container, rerender } = render(<ProjectFrameHeader group={group()} collapsed={false} onToggleCollapse={vi.fn()} />);
+      expect(screen.queryByRole('button', { name: /Move project/ })).toBeNull();
+      rerender(<ProjectFrameHeader group={group()} collapsed={false} onToggleCollapse={vi.fn()} reorder={reorder({ onDragPointerDown: undefined })} />);
+      expect(screen.getAllByRole('button', { name: /Move project/ })).toHaveLength(2);
+      expect(container.querySelector('[title^="Drag to reorder"]')).toBeNull();
+    });
+  });
+
+  describe('Antigravity', () => {
+    afterEach(() => useEnabledAgentsStore.setState({ enabledClis: null }));
+    const agyBtn = () => screen.getByRole('button', { name: 'New Antigravity session in agent-manager' });
+
+    it('is offered but held while it is off in Settings → Hooks, and says how to turn it on', () => {
+      useEnabledAgentsStore.setState({ enabledClis: ['claude'] });
+      render(<ProjectFrameHeader group={group()} collapsed={false} onToggleCollapse={vi.fn()} />);
+      expect(agyBtn()).toHaveAttribute('aria-disabled', 'true');
+      expect(agyBtn().getAttribute('title')).toMatch(/Settings → Hooks/);
+      fireEvent.click(agyBtn());
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+
+    it('launches `agy` in the project once it is on', async () => {
+      useEnabledAgentsStore.setState({ enabledClis: ['claude', 'antigravity'] });
+      render(<ProjectFrameHeader group={group()} collapsed={false} onToggleCollapse={vi.fn()} />);
+      expect(agyBtn()).not.toHaveAttribute('aria-disabled', 'true');
+      await press(agyBtn());
+      expect(launchSession).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(vi.mocked(launchSession).mock.calls[0])).toContain('agy');
+    });
+  });
+
+  describe('New… (the full New session dialog)', () => {
+    afterEach(() => useUiStore.setState({ activeModal: null, newSessionDir: null }));
+    const newBtn = () => screen.getByRole('button', { name: 'New session in agent-manager…' });
+
+    it("opens the dialog on the project's folder, without launching anything", () => {
+      render(<ProjectFrameHeader group={group({ launchPath: '/Users/me/agent-manager ' })} collapsed={false} onToggleCollapse={vi.fn()} />);
+      fireEvent.click(newBtn());
+      expect(useUiStore.getState().activeModal).toBe('new-session');
+      expect(useUiStore.getState().newSessionDir).toBe('/Users/me/agent-manager ');
+      expect(launchSession).not.toHaveBeenCalled();
+    });
+
+    it('is held for a path the server would refuse', () => {
+      render(<ProjectFrameHeader group={group({ path: '/Users/me/site (old)', launchPath: '/Users/me/site (old)' })} collapsed={false} onToggleCollapse={vi.fn()} />);
+      fireEvent.click(newBtn());
+      expect(newBtn()).toHaveAttribute('aria-disabled', 'true');
+      expect(useUiStore.getState().activeModal).not.toBe('new-session');
+    });
+
+    it('is not offered where the launch buttons are not (another machine)', () => {
+      render(<ProjectFrameHeader group={group({ local: false, host: 'mini' })} collapsed={false} onToggleCollapse={vi.fn()} />);
+      expect(screen.queryByRole('button', { name: /New session in/ })).toBeNull();
     });
   });
 

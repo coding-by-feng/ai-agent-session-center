@@ -1,6 +1,7 @@
 /**
  * callMemoryClient — the browser side of call memory (server/voice/callMemory.ts, Nov 22 2026).
- * GET /api/voice/memory lists what calls proposed and what was kept; POST /api/voice/memory/:id decides one.
+ * GET /api/voice/memory lists what calls proposed and what was kept; POST /api/voice/memory/:id decides one;
+ * POST /api/voice/memory/correction keeps a word the person fixed on the call screen.
  */
 
 export type CallMemoryKind = 'preference' | 'correction' | 'pattern';
@@ -46,6 +47,21 @@ export async function decideCallMemory(id: string, decision: CallMemoryDecision)
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(decision),
+  });
+  const body = (await res.json().catch(() => ({}))) as { data?: { item?: CallMemoryItem }; error?: string };
+  if (!res.ok || !body.data?.item) throw new Error(body.error ?? 'Could not save that');
+  return body.data.item;
+}
+
+/**
+ * Fix a misheard word from a call's transcript (Dec 8 2026): `heard` is what was written, `meant` what was said. Kept
+ * at once as a global correction, so later calls and dictation expect the word (server contextPack.ts).
+ */
+export async function saveCorrection(heard: string, meant: string): Promise<CallMemoryItem> {
+  const res = await fetch(`${CALL_MEMORY_URL}/correction`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ heard, meant }),
   });
   const body = (await res.json().catch(() => ({}))) as { data?: { item?: CallMemoryItem }; error?: string };
   if (!res.ok || !body.data?.item) throw new Error(body.error ?? 'Could not save that');

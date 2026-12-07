@@ -117,10 +117,16 @@ const ProjectsSchema = z.object({
       ahead: z.number().int().nonnegative().nullable(),
       behind: z.number().int().nonnegative().nullable(),
       account: z.string().max(64).nullable(),
+      agentActive: z.boolean().optional(),
     }).nullable(),
   })).max(1000),
   truncated: z.boolean(),
+  // Plan 16 P2 (Dec 7 2026): the connection's name a project action carries back; absent from an older Mac.
+  binding: z.string().regex(/^[a-f0-9]{32}$/).nullable().optional().catch(undefined),
 });
+
+/** One project of the list, as checked here (the action calls check theirs against it). */
+export const PhoneProjectSchema = ProjectsSchema.shape.projects.element;
 
 /**
  * One GET, checked. `item`: a resource or one of its files, where a 404 means "no such item here"

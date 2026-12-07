@@ -5,7 +5,8 @@ import { act, render, renderHook, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import type { Session } from '@/types';
 import DesktopCallPanel from './DesktopCallPanel';
-import { useVoiceCallStore } from '@/stores/voiceCallStore';
+import { CODEX_VOICE_ON_MESSAGE, useVoiceCallStore } from '@/stores/voiceCallStore';
+import { useAgentVoiceStore } from '@/stores/agentVoiceStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useSessionCall } from '@/hooks/useSessionCall';
 import { pageCanCall, pageRequester } from '@/lib/voice/desktopCall';
@@ -22,48 +23,99 @@ const session = (over: Partial<Session> = {}) => ({
 }) as unknown as Session;
 
 beforeEach(() => {
-  useVoiceCallStore.setState({ phase: 'idle', target: null, callId: null, message: null, muted: false, startedAt: null, lines: [], sessionState: null });
+  useVoiceCallStore.setState({ phase: 'idle', target: null, callId: null, message: null, muted: false, startedAt: null, lines: [], sessionState: null, transcriptShown: false, minimized: false });
 });
 
 describe('DesktopCallPanel', () => {
-  it('the called session’s agent mark leads the title and its own lines; none for an unknown session', () => {
-    useSessionStore.setState({ sessions: new Map([['s1', session({ cliSource: 'codex' })]]) });
-    useVoiceCallStore.setState({
-      phase: 'live', target: TARGET, startedAt: Date.now(),
-      lines: [{ role: 'you', text: 'run the tests' }, { role: 'central', text: 'All 12 tests pass.' }],
-    });
-    const { unmount } = render(<DesktopCallPanel />);
-    const panel = screen.getByRole('region', { name: 'Call with KTS review' });
-    const marks = within(panel).getAllByRole('img', { name: 'Codex' });
-    expect(marks).toHaveLength(2);
-    expect(marks[0].nextElementSibling?.tagName).toBe('H2');
-    const items = within(panel).getAllByRole('listitem');
-    expect(items[1].contains(marks[1])).toBe(true);
-    expect(within(items[0]).queryByRole('img')).toBeNull();
-    unmount();
-    useSessionStore.setState({ sessions: new Map() });
-    render(<DesktopCallPanel />);
-    expect(within(screen.getByRole('region', { name: 'Call with KTS review' })).queryByRole('img')).toBeNull();
-  });
-
-  it('shows a live call: the session’s name, state, its replies under its name, Mute and End', async () => {
+  it('shows a live call: the session’s name, state, its latest line under its name, Mute and End', async () => {
     const user = userEvent.setup();
     const end = vi.fn();
     const toggleMute = vi.fn();
     useVoiceCallStore.setState({
       phase: 'live', target: TARGET, startedAt: Date.now(), sessionState: 'working', end, toggleMute,
-      lines: [{ role: 'you', text: 'run the tests' }, { role: 'central', text: 'All 12 tests pass.' }],
+      lines: [{ role: 'you', text: 'run the tests', at: 1 }, { role: 'central', text: 'All 12 tests pass.', at: 2 }],
     });
     render(<DesktopCallPanel />);
     const panel = screen.getByRole('region', { name: 'Call with KTS review' });
     expect(within(panel).getByText(/^Live · 0:0\d · Working$/)).toBeTruthy();
-    expect(within(panel).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Yourun the tests', 'KTS reviewAll 12 tests pass.']);
+    // The latest line only: the whole call is the session's CALL tab.
+    expect(within(panel).getByLabelText('Latest line').textContent).toBe('KTS reviewAll 12 tests pass.');
+    expect(within(panel).queryByText('run the tests')).toBeNull();
     await user.click(within(panel).getByRole('button', { name: 'Mute' }));
     await user.click(within(panel).getByRole('button', { name: 'End call' }));
     expect(toggleMute).toHaveBeenCalled();
     expect(end).toHaveBeenCalled();
     // Portaled to <body>, so no column paints over it.
     expect(panel.parentElement).toBe(document.body);
+  });
+
+  it('Open transcript opens the called session on its CALL tab', async () => {
+    const user = userEvent.setup();
+    const switched: string[] = [];
+    const onSwitch = (e: Event) => switched.push((e as CustomEvent<{ tabId: string }>).detail.tabId);
+    document.addEventListener('detailTabs:switchTab', onSwitch);
+    const selectSession = vi.fn();
+    useSessionStore.setState({ selectedSessionId: 'other', selectSession });
+    useVoiceCallStore.setState({ phase: 'live', target: TARGET, startedAt: Date.now(), lines: [{ role: 'you', text: 'hi', at: 1 }] });
+    try {
+      render(<DesktopCallPanel />);
+      await user.click(screen.getByRole('button', { name: 'Open transcript ›' }));
+      expect(selectSession).toHaveBeenCalledWith('s1');
+      expect(switched).toEqual(['call']);
+    } finally {
+      document.removeEventListener('detailTabs:switchTab', onSwitch);
+    }
+  });
+
+  it('while the CALL tab shows the transcript, the panel keeps only its status and buttons', () => {
+    useVoiceCallStore.setState({
+      phase: 'live', target: TARGET, startedAt: Date.now(), transcriptShown: true, lines: [{ role: 'you', text: 'hi', at: 1 }],
+    });
+    render(<DesktopCallPanel />);
+    expect(screen.queryByLabelText('Latest line')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open transcript ›' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'End call' })).toBeTruthy();
+  });
+
+  it('– folds a live call into the bot button, which shows the time and opens the panel again', async () => {
+    const user = userEvent.setup();
+    useVoiceCallStore.setState({ phase: 'live', target: TARGET, startedAt: Date.now() - 65_000, sessionState: 'working' });
+    render(<DesktopCallPanel />);
+    await user.click(screen.getByRole('button', { name: 'Minimize call panel' }));
+    expect(screen.queryByRole('region', { name: 'Call with KTS review' })).toBeNull();
+    const bot = screen.getByRole('button', { name: /^Call with KTS review · Live · 1:0\d · Working · Open call panel$/ });
+    expect(bot.textContent).toMatch(/^1:0\d$/);
+    expect(bot.querySelector('svg')).toBeTruthy();
+    await user.click(bot);
+    expect(screen.getByRole('region', { name: 'Call with KTS review' })).toBeTruthy();
+  });
+
+  it('the bot says when it is muted, and a call that ends while folded opens the panel', () => {
+    useVoiceCallStore.setState({ phase: 'live', target: TARGET, startedAt: Date.now(), muted: true, minimized: true });
+    const { rerender } = render(<DesktopCallPanel />);
+    expect(screen.getByRole('button', { name: /Muted/ }).getAttribute('data-muted')).toBe('true');
+    act(() => useVoiceCallStore.setState({ phase: 'ended' }));
+    rerender(<DesktopCallPanel />);
+    expect(screen.getByText('Call ended')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Close call panel' })).toBeTruthy();
+  });
+
+  it('the called session’s agent mark leads the title and its own line; none for an unknown session', () => {
+    useSessionStore.setState({ sessions: new Map([['s1', session({ cliSource: 'codex' })]]) });
+    useVoiceCallStore.setState({
+      phase: 'live', target: TARGET, startedAt: Date.now(),
+      lines: [{ role: 'central', text: 'All 12 tests pass.', at: 2 }],
+    });
+    const { unmount } = render(<DesktopCallPanel />);
+    const panel = screen.getByRole('region', { name: 'Call with KTS review' });
+    const marks = within(panel).getAllByRole('img', { name: 'Codex' });
+    expect(marks).toHaveLength(2);
+    expect(marks[0].nextElementSibling?.tagName).toBe('H2');
+    expect(within(panel).getByLabelText('Latest line').contains(marks[1])).toBe(true);
+    unmount();
+    useSessionStore.setState({ sessions: new Map() });
+    render(<DesktopCallPanel />);
+    expect(within(screen.getByRole('region', { name: 'Call with KTS review' })).queryByRole('img')).toBeNull();
   });
 
   it('a failed call says why and offers Call again and ✕, not End', () => {
@@ -78,6 +130,24 @@ describe('DesktopCallPanel', () => {
 });
 
 describe('useSessionCall (the toolbar 📞)', () => {
+  // Dec 3 2026: Codex's own voice and a call share this Mac's one microphone.
+  it('is blocked while Codex voice is on in any session, and names it; the store refuses too', async () => {
+    const start = vi.fn(async () => {});
+    useVoiceCallStore.setState({ start });
+    useSessionStore.setState({ sessions: new Map([['s1', session()], ['s2', session({ sessionId: 's2', title: 'Textpier', terminalId: 'term-2', cliSource: 'codex' })]]) });
+    useAgentVoiceStore.setState({ codexOn: { 'term-2': true } });
+    const { result } = renderHook(() => useSessionCall('term-1', false));
+    expect(result.current.blockedBy).toBe('Textpier');
+    act(() => result.current.onCall?.());
+    expect(start).not.toHaveBeenCalled();
+    useAgentVoiceStore.setState({ codexOn: {} });
+    useVoiceCallStore.setState({ start: useVoiceCallStore.getInitialState().start });
+    useAgentVoiceStore.setState({ codexOn: { 'term-2': true } });
+    await useVoiceCallStore.getState().start(TARGET);
+    expect(useVoiceCallStore.getState()).toMatchObject({ phase: 'failed', message: CODEX_VOICE_ON_MESSAGE });
+    useAgentVoiceStore.setState({ codexOn: {} });
+  });
+
   it('is offered for a running Claude/Codex session on the desktop, and starts or ends its call', () => {
     const start = vi.fn(async () => {});
     const end = vi.fn();

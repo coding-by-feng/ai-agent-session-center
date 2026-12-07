@@ -180,6 +180,8 @@ export const PHONE_ROUTES: readonly PhoneRoute[] = [
   route('DELETE', '/voice/call/:id/attach/[^/]+', 'allow'),
   // Call memory review (Nov 22 2026): the routes show a phone only global items and its visible projects'.
   route('GET', '/voice/memory', 'allow'),
+  // Fixing a misheard word on the call screen (Dec 8 2026): kept at once as a global correction.
+  route('POST', '/voice/memory/correction', 'allow'),
   route('POST', '/voice/memory/:id', 'allow'),
   // Hold-to-talk dictation (Nov 16 2026): a clip in, text out; the route limits each device itself.
   route('POST', '/voice/dictate', 'allow'),
@@ -201,6 +203,11 @@ export const PHONE_ROUTES: readonly PhoneRoute[] = [
   // uses over shared sessions only; /resources stays Mac-only.
   route('GET', '/phone-resources/(library|sync|projects)', 'allow'),
   route('GET', '/phone-resources/item/[a-f0-9]{16}(/file)?', 'allow'),
+  // Its project actions (Dec 7 2026, plan 16 P2): Check, Pull, Push and Clone through the desktop's
+  // own project jobs, and reading back a job the phone started. The router checks the connection,
+  // and Clone's folder against the phone's home-folder rule, before the desktop's checks run.
+  route('POST', '/phone-resources/projects/[0-9a-f-]{36}/(check|pull|push|clone)', 'allow'),
+  route('GET', '/phone-resources/jobs/[0-9a-f-]{36}', 'allow'),
   // The Mac's agent CLIs (Oct 25 2026): their versions, and starting `claude update` / `codex update`.
   // The command lines are fixed; the router limits a phone to one update per CLI per 10 minutes.
   route('GET', '/cli-versions', 'allow'),

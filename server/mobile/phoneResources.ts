@@ -19,8 +19,13 @@
 //   PHONE_RESOURCES_TTL_MS, so a phone can't make the Mac hammer AASC Cloud or run git in a loop.
 //   A failed read keeps the last answer and says what went wrong in AASC's fixed words.
 //
-// P1 reads only. The writes (plan 16, P2 and P3) come later.
+// P1 read only. P2 (Dec 7 2026) adds the project actions the desktop's Projects rows take: Check,
+// Pull, Push and Clone, through the same `ProjectJobs` calls. Each carries the `binding` name its
+// read returned (a changed connection is refused, 409); the phone reads back only the jobs it
+// started; a finished action re-reads that one project's checkout into the kept answer. Cloud
+// sync and Library writes (the rest of P2, and P3) come later.
 
+import { createHash } from 'crypto';
 import { homedir } from 'os';
 import { isAbsolute, relative, resolve, sep } from 'path';
 import { ResourceLookupError, type ResourceCatalogService } from '../resourceCatalog.js';
@@ -28,12 +33,15 @@ import { USAGE_WINDOW_DAYS, usageById, type ResourceUsageCounter } from '../reso
 import type { ResourceJobs } from '../cloud/resourceJobs.js';
 import type { ProjectJobs } from '../cloud/projectJobs.js';
 import type { CloudBinding } from '../cloud/binding.js';
-import type { CloudConnector } from '../cloud/types.js';
-import type { GithubAccounts, ProjectRecord } from '../../src/types/cloudProjects.js';
+import { CloudError, type CloudConnector } from '../cloud/types.js';
+import type { GithubAccounts, LocalProject, ProjectRecord } from '../../src/types/cloudProjects.js';
+import type { CloudJob } from '../../src/types/cloudResources.js';
 import type { ResourceCatalog, ResourceDetail, ResourceFileContent, ResourceSummary } from '../../src/types/resources.js';
 import type {
-  PhoneCloudLink, PhoneLibrary, PhoneProject, PhoneProjectLocal, PhoneProjects, PhoneSync,
+  PhoneCloudLink, PhoneLibrary, PhoneProject, PhoneProjectAction, PhoneProjectActionResult, PhoneProjectJob,
+  PhoneProjectLocal, PhoneProjects, PhoneSync,
 } from '../../src/types/phoneResources.js';
+import { browsableFolder } from './homeFolders.js';
 import { phoneCloudProblem } from './phoneCloud.js';
 import {
   createOpenProjects, openPathGate, redactDetail, redactSummary, redactSyncItem, visibleWith, type PhoneViewer,
@@ -46,6 +54,18 @@ export const PHONE_RESOURCES_REFRESH_MIN_MS = 10_000;
 export const PHONE_PROJECTS_LIMIT = 200;
 const PROJECT_PAGES = 10;
 const LOCAL_READS_AT_ONCE = 4;
+/** Jobs a phone started and may read back; the oldest is forgotten past this. */
+export const PHONE_JOBS_KEPT = 100;
+const PROJECT_JOB_KINDS: ReadonlySet<string> = new Set(['get-project', 'pull-project', 'push-project']);
+const ENDED_JOB_STATES: ReadonlySet<string> = new Set(['complete', 'partial', 'failed', 'cancelled', 'interrupted']);
+
+/** The connection's opaque name a phone carries back with an action (never its parts). */
+export function bindingName(binding: CloudBinding): string {
+  return createHash('sha256')
+    .update(JSON.stringify([binding.backendOrigin, binding.accountId, binding.generation]))
+    .digest('hex')
+    .slice(0, 32);
+}
 
 export type { PhoneViewer };
 
@@ -77,6 +97,13 @@ export interface PhoneResources {
   file(viewer: PhoneViewer, id: string, path: string): Promise<ResourceFileContent | null>;
   sync(viewer: PhoneViewer, options?: { refresh?: boolean }): Promise<PhoneSync>;
   projects(options?: { refresh?: boolean }): Promise<PhoneProjects>;
+  /** Check (answers the project), Pull or Push (answers the job), as the desktop's row does. */
+  /** `who`: the phone (or this Mac) asking, so it reads back only its own jobs. */
+  projectAction(id: string, action: PhoneProjectAction, binding: string, who: string): Promise<PhoneProjectActionResult>;
+  /** Clone into a folder under home that a phone may browse. */
+  cloneProject(id: string, input: { parentPath: string; directoryName: string }, binding: string, who: string): Promise<PhoneProjectActionResult>;
+  /** A job this phone started; null for any other. */
+  projectJob(jobId: string, binding: string, who: string): Promise<PhoneProjectActionResult | null>;
 }
 
 const EMPTY_ACCOUNTS: GithubAccounts = Object.freeze({ installed: false, accounts: [] });
@@ -125,8 +152,12 @@ function createKeptRead<T>(now: () => number) {
     await promise;
     return answer(identity);
   }
+  /** Change the kept answer for this account in place (a finished action's project). */
+  function patch(identity: string, change: (value: T) => T): void {
+    if (kept?.identity === identity) kept = { ...kept, value: change(kept.value) };
+  }
   /** The last answer for this account, without reading. */
-  return { read, peek: answer };
+  return { read, peek: answer, patch };
 }
 
 export function createPhoneResources(deps: PhoneResourcesDeps): PhoneResources {
@@ -182,20 +213,68 @@ export function createPhoneResources(deps: PhoneResourcesDeps): PhoneResources {
     return { ...base, problem, readAt: at === null ? null : new Date(at).toISOString() };
   }
 
+  function phoneLocal(local: LocalProject): PhoneProjectLocal {
+    return {
+      state: local.state,
+      branch: local.branch,
+      path: local.path === null ? null : displayPath(local.path, home),
+      ahead: local.ahead,
+      behind: local.behind,
+      account: local.account,
+      ...(local.agentActive ? { agentActive: true } : {}),
+    };
+  }
+
   async function localOf(jobs: ProjectJobs, id: string, binding: CloudBinding): Promise<PhoneProjectLocal | null> {
     try {
-      const local = await jobs.localProject(id, binding);
-      return {
-        state: local.state,
-        branch: local.branch,
-        path: local.path === null ? null : displayPath(local.path, home),
-        ahead: local.ahead,
-        behind: local.behind,
-        account: local.account,
-      };
+      return phoneLocal(await jobs.localProject(id, binding));
     } catch {
       return null;
     }
+  }
+
+  // Jobs started from a phone (id → project and who started it), oldest first.
+  const phoneJobs = new Map<string, { projectId: string; who: string }>();
+  function remember(job: CloudJob, projectId: string, who: string): void {
+    phoneJobs.set(job.id, { projectId, who });
+    while (phoneJobs.size > PHONE_JOBS_KEPT) phoneJobs.delete(phoneJobs.keys().next().value as string);
+  }
+
+  function phoneJob(job: CloudJob): PhoneProjectJob {
+    return {
+      id: job.id,
+      kind: job.kind as PhoneProjectJob['kind'],
+      state: job.state,
+      steps: job.steps.map((s) => ({ label: s.label, state: s.state, ...(s.error ? { error: s.error } : {}) })),
+    };
+  }
+
+  // Check in flight or just done, per account and project (a Check's own throttle).
+  const checks = new Map<string, { run: Promise<PhoneProjectLocal>; done: number | null }>();
+
+  /** The current connection, if it is the one the phone's read named; else the desktop's 409. */
+  function boundFor(name: string): { binding: CloudBinding; identity: string } {
+    const { binding, identity } = link();
+    if (!binding || !identity)
+      throw new CloudError('not_connected', 'This Mac isn’t connected to AASC Cloud.', 409);
+    if (name !== bindingName(binding))
+      throw new CloudError('connection_changed', 'The cloud connection changed. Refresh and try again.', 409);
+    return { binding, identity };
+  }
+
+  async function projectJobs(): Promise<ProjectJobs> {
+    const jobs = await deps.cloudProjects();
+    if (!jobs) throw new CloudError('offline', 'Projects aren’t available on this Mac right now.', 503);
+    return jobs;
+  }
+
+  /** Put a re-read checkout into the kept list and answer the project as the phone shows it. */
+  function settle(identity: string, id: string, local: PhoneProjectLocal | null): PhoneProject | null {
+    keptProjects.patch(identity, (v) => ({
+      ...v,
+      projects: v.projects.map((p) => (p.id === id ? { ...p, local } : p)),
+    }));
+    return keptProjects.peek(identity).value?.projects.find((p) => p.id === id) ?? null;
   }
 
   async function readProjects(binding: CloudBinding) {
@@ -291,7 +370,54 @@ export function createPhoneResources(deps: PhoneResourcesDeps): PhoneResources {
       const empty = { accounts: EMPTY_ACCOUNTS, projects: [], truncated: false };
       if (!binding || !identity) return { ...linkWords(base, null, null), ...empty };
       const read = await keptProjects.read(identity, options.refresh === true, () => readProjects(binding));
-      return { ...linkWords(base, read.failure, read.at), ...(read.value ?? empty) };
+      return { ...linkWords(base, read.failure, read.at), ...(read.value ?? empty), binding: bindingName(binding) };
+    },
+
+    async projectAction(id, action, name, who) {
+      const { binding, identity } = boundFor(name);
+      const jobs = await projectJobs();
+      if (action === 'check') {
+        // One fetch per project at a time, and none again within PHONE_RESOURCES_REFRESH_MIN_MS:
+        // a phone tapping Check can't make the Mac run git (or ask for an SSH key) in a loop.
+        const k = `${identity}\n${id}`;
+        const last = checks.get(k);
+        const fresh = last && (last.done === null || now() - last.done < PHONE_RESOURCES_REFRESH_MIN_MS);
+        const run = fresh ? last.run : jobs.checkProject(id, binding).then((l) => phoneLocal(l));
+        if (!fresh) {
+          const entry: { run: Promise<PhoneProjectLocal>; done: number | null } = { run, done: null };
+          checks.set(k, entry);
+          run.then(() => { entry.done = now(); }, () => { checks.delete(k); });
+        }
+        return { job: null, project: settle(identity, id, await run) };
+      }
+      const job = action === 'pull' ? await jobs.pullProject(id, binding) : await jobs.pushProject(id, binding);
+      remember(job, id, who);
+      return { job: phoneJob(job), project: null };
+    },
+
+    async cloneProject(id, input, name, who) {
+      const { binding } = boundFor(name);
+      // The phone's own folder rule first (under home, nothing private), then the desktop's.
+      const parent = browsableFolder(input.parentPath, home);
+      if (!parent.ok) throw new CloudError('invalid_request', 'Choose a folder in your home folder.', 400);
+      const jobs = await projectJobs();
+      const job = await jobs.getProject(id, { parentPath: parent.path, directoryName: input.directoryName }, binding);
+      remember(job, id, who);
+      return { job: phoneJob(job), project: null };
+    },
+
+    async projectJob(jobId, name, who) {
+      const started = phoneJobs.get(jobId);
+      if (!started || started.who !== who) return null;
+      const { projectId } = started;
+      const { binding, identity } = boundFor(name);
+      const resourceJobs = await deps.cloudJobs();
+      if (!resourceJobs) throw new CloudError('offline', 'Projects aren’t available on this Mac right now.', 503);
+      const job = resourceJobs.accountJob(jobId, binding);
+      if (!PROJECT_JOB_KINDS.has(job.kind)) return null;
+      if (!ENDED_JOB_STATES.has(job.state)) return { job: phoneJob(job), project: null };
+      const local = await localOf(await projectJobs(), projectId, binding);
+      return { job: phoneJob(job), project: settle(identity, projectId, local) };
     },
   };
 }

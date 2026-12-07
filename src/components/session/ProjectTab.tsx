@@ -45,6 +45,7 @@ import {
   type ImageView,
 } from './imageViewport';
 import { getFileSystemProvider } from '@/lib/fileSystemProvider';
+import { downloadFile } from '@/lib/fileDownload';
 import { normalizeForSearch } from '@/lib/searchNormalize';
 import { showToast } from '@/components/ui/ToastContainer';
 import { resolveMarkdownLink } from '@/lib/markdownLinkTarget';
@@ -217,6 +218,15 @@ function IconCopy() {
     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
       <rect x="5" y="5" width="9" height="9" rx="1" />
       <path d="M3 11V3a1 1 0 0 1 1-1h7" />
+    </svg>
+  );
+}
+function IconDownload() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M8 2v8" />
+      <path d="M4.5 6.5L8 10l3.5-3.5" />
+      <path d="M2.5 12v1.5h11V12" />
     </svg>
   );
 }
@@ -1803,6 +1813,17 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
     }
   }, [projectPath, file]);
 
+  // Save a copy of the open file (Dec 7 2026; lib/fileDownload.ts).
+  const handleDownloadFile = useCallback(() => {
+    if (!file) return;
+    const rel = file.path.replace(/^\/+/, '');
+    const saved = downloadFile(
+      { streamUrl: provider.streamUrl(projectPath, rel), blobUrl: file.blobUrl, content: file.binary ? undefined : file.content },
+      file.name,
+    );
+    if (!saved) showToast('This file can’t be downloaded from here.', 'error');
+  }, [provider, projectPath, file]);
+
   // Format the currently viewed file (JSON / XML / SVG)
   const handleFormatFile = useCallback(() => {
     if (!file || file.binary || !file.content) return;
@@ -2455,6 +2476,17 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
               <IconCopy />
             </button>
           </Tooltip>
+          {file && (
+            <Tooltip {...tooltips.projDownload}>
+              <button
+                className={styles.iconBtn}
+                onClick={handleDownloadFile}
+                aria-label={tooltips.projDownload.label}
+              >
+                <IconDownload />
+              </button>
+            </Tooltip>
+          )}
         </div>
       )}
 
@@ -2651,6 +2683,15 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
                   aria-label={tooltips.projCopyPath.label}
                 >
                   <IconCopy />
+                </button>
+              </Tooltip>
+              <Tooltip {...tooltips.projDownload}>
+                <button
+                  className={styles.iconBtn}
+                  onClick={handleDownloadFile}
+                  aria-label={tooltips.projDownload.label}
+                >
+                  <IconDownload />
                 </button>
               </Tooltip>
             </div>

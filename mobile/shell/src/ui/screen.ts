@@ -2,6 +2,7 @@
 import type { AccountMac } from '../accountMacs.js';
 import type { Candidate } from '../connectionPlan.js';
 import type { DeviceNoun } from '../formFactor.js';
+import type { MacSessions } from '../allSessions.js';
 import type { Reach } from '../macReach.js';
 import type { ManualEntry } from '../manualEntry.js';
 import type { RawShare } from '../native.js';
@@ -126,6 +127,8 @@ export interface Actions {
   cancelApproval(macId: string): void;
   checkAgain(macId: string): void;
   open(macId: string): void;
+  /** Dec 4 2026: open `sessionId` on that computer (its Chat), from the list's session rows. */
+  openSession(macId: string, sessionId: string): void;
   retry(): void;
   showMacs(): void;
   showPair(): void;
@@ -167,6 +170,8 @@ export interface Actions {
   /** Nov 24 2026: the ＋ Add sheet (callAddSheet.ts), and taking one added thing back. */
   openCallAdd(): void;
   removeCallItem(id: string): void;
+  /** Dec 8 2026: ✎ on one of your transcript lines: fix the words speech-to-text got wrong. */
+  fixCallLine(text: string): void;
 }
 
 /** Plan 17: the signed-in AASC Cloud account, as the screens show it (nothing secret). */
@@ -204,4 +209,6 @@ export interface ScreenContext {
   canSignIn: boolean;
   /** Nov 27 2026: which rows of the list answered (macReach.ts); a row not in it has no answer yet. */
   reach: ReadonlyMap<string, Reach>;
+  /** Dec 4 2026: each saved computer's sessions (allSessions.ts); a computer not in it isn't being asked. */
+  sessions: ReadonlyMap<string, MacSessions>;
 }

@@ -329,6 +329,11 @@ export async function signInAndOpen(
   }
   await saveMacs(deps.store, next);
   await deps.store.set(LAST_MAC_KEY, opened.id);
+  // Dec 4 2026: this key just signed in here, so a refusal the session list (allSessions.ts) saved for it at this
+  // address no longer holds; left in place, that computer's sessions would never be listed again.
+  const own = `${opened.id} ${reached.origin}`;
+  const refusals = await loadUnknownTwins(deps.store).catch(() => [] as string[]);
+  if (refusals.includes(own)) await saveUnknownTwins(deps.store, refusals.filter((k) => k !== own)).catch(() => undefined);
   return { kind: 'navigate', url, mac: opened, macs: next, backendLinked: backend.kind === 'linked', retired: released.length > 0 };
 }
 

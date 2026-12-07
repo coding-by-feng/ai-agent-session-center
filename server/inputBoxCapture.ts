@@ -321,3 +321,17 @@ export async function takeInputBox(terminalId: string, deps: InputBoxDeps): Prom
   const text = images.length ? box.text.replace(IMAGE_RUN_RE, ' ').trim() : box.text;
   return { ok: true, text, cleared, images };
 }
+
+/**
+ * Peek at the input box without touching it (Dec 4 2026): the queue box offers its text as a suggestion
+ * (Tab takes it, through `takeInputBox`). '' when the box is empty or not Claude's on screen.
+ */
+export async function peekInputBox(
+  terminalId: string,
+  deps: Pick<InputBoxDeps, 'readScreen' | 'agentInFront'>,
+): Promise<string> {
+  if (!deps.agentInFront(terminalId)) return '';
+  const screen = await deps.readScreen(terminalId);
+  const box = screen ? parseInputBox(screen) : null;
+  return box?.text ?? '';
+}

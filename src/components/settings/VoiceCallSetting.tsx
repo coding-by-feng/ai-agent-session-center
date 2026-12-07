@@ -18,7 +18,14 @@ interface VoiceSettingsView {
   keyHint: string | null;
   voice: string;
   brainCentralId?: string | null;
+  /** Dec 8 2026: how the person speaks, and whether their typed words help speech-to-text. */
+  language?: SpeechLanguage;
+  vocabularyFromPrompts?: boolean;
 }
+
+type SpeechLanguage = 'auto' | 'en' | 'zh';
+
+const LANGUAGE_WORDS: Record<SpeechLanguage, string> = { auto: 'Detect it', en: 'English', zh: 'Chinese (with English terms)' };
 
 type BrainState = 'ready' | 'no_central' | 'no_choice' | 'not_running' | 'centrals_off';
 
@@ -89,7 +96,10 @@ export default function VoiceCallSetting() {
     return () => { cancelled = true; };
   }, []);
 
-  const save = useCallback(async (patch: { apiKey?: string | null; voice?: string; brainCentralId?: string | null }, done: string) => {
+  const save = useCallback(async (
+    patch: { apiKey?: string | null; voice?: string; brainCentralId?: string | null; language?: SpeechLanguage; vocabularyFromPrompts?: boolean },
+    done: string,
+  ) => {
     setBusy(true);
     try {
       const res = await fetch(SETTINGS, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
@@ -120,38 +130,40 @@ export default function VoiceCallSetting() {
         Call AASC from the phone app (Sessions → the call button). OpenAI’s GPT-Live voice listens and talks; your Voice central
         does the work. OpenAI bills about $0.05 a minute to this key.
       </p>
-      <label className={styles.settingsHint} htmlFor="voice-api-key">
-        OpenAI API key · {settings.configured ? `set (${settings.keyHint ?? 'saved'})` : 'no key set'}
-      </label>
-      <div className={styles.apiKeyRow}>
-        <input
-          id="voice-api-key"
-          type="password"
-          autoComplete="off"
-          className={styles.apiKeyInput}
-          placeholder={settings.configured ? 'Paste a new key to replace it' : 'sk-…'}
-          value={keyDraft}
-          onChange={(e) => setKeyDraft(e.target.value)}
-        />
-        <button
-          type="button"
-          className={styles.fontBtn}
-          disabled={busy || draft.length < 20}
-          onClick={() => void save({ apiKey: draft }, 'Key saved on this Mac')}
-        >
-          Save key
-        </button>
-        {settings.configured && (
-          <button type="button" className={styles.fontBtn} disabled={busy} onClick={() => void save({ apiKey: null }, 'Key removed')}>
-            Remove
+      <div className={styles.voiceField}>
+        <label className={styles.voiceLabel} htmlFor="voice-api-key">
+          OpenAI API key · {settings.configured ? `set (${settings.keyHint ?? 'saved'})` : 'no key set'}
+        </label>
+        <div className={styles.apiKeyRow}>
+          <input
+            id="voice-api-key"
+            type="password"
+            autoComplete="off"
+            className={styles.apiKeyInput}
+            placeholder={settings.configured ? 'Paste a new key to replace it' : 'sk-…'}
+            value={keyDraft}
+            onChange={(e) => setKeyDraft(e.target.value)}
+          />
+          <button
+            type="button"
+            className={styles.fontBtn}
+            disabled={busy || draft.length < 20}
+            onClick={() => void save({ apiKey: draft }, 'Key saved on this Mac')}
+          >
+            Save key
           </button>
-        )}
+          {settings.configured && (
+            <button type="button" className={styles.fontBtn} disabled={busy} onClick={() => void save({ apiKey: null }, 'Key removed')}>
+              Remove
+            </button>
+          )}
+        </div>
       </div>
-      <div className={styles.apiKeyRow}>
-        <label className={styles.settingsHint} htmlFor="voice-name">Voice</label>
+      <div className={styles.voiceField}>
+        <label className={styles.voiceLabel} htmlFor="voice-name">Voice</label>
         <select
           id="voice-name"
-          className={styles.apiKeyInput}
+          className={`${styles.apiKeyInput} ${styles.voiceSelect}`}
           value={settings.voice}
           disabled={busy}
           onChange={(e) => void save({ voice: e.target.value }, 'Voice saved')}
@@ -161,12 +173,40 @@ export default function VoiceCallSetting() {
           ))}
         </select>
       </div>
+      <div className={styles.voiceField}>
+        <label className={styles.voiceLabel} htmlFor="voice-language">Language you speak</label>
+        <select
+          id="voice-language"
+          className={`${styles.apiKeyInput} ${styles.voiceSelect}`}
+          value={settings.language ?? 'auto'}
+          disabled={busy}
+          onChange={(e) => void save({ language: e.target.value as SpeechLanguage }, 'Language saved')}
+        >
+          {(Object.keys(LANGUAGE_WORDS) as SpeechLanguage[]).map((l) => (
+            <option key={l} value={l}>{LANGUAGE_WORDS[l]}</option>
+          ))}
+        </select>
+      </div>
+      <label className={styles.toggleLabel}>
+        <input
+          type="checkbox"
+          checked={settings.vocabularyFromPrompts !== false}
+          disabled={busy}
+          onChange={(e) => void save({ vocabularyFromPrompts: e.target.checked }, e.target.checked ? 'Using your typed words' : 'Not using your typed words')}
+        />
+        <span className={styles.toggleSwitch} />
+        <span>Hear my project words: learn them from the prompts I type</span>
+      </label>
+      <p className={styles.settingsHint}>
+        Calls and dictation expect your session and project names, kept corrections and the words you often type. Only
+        the words go to OpenAI, never your prompts.
+      </p>
       {askWhich && (
-        <div className={styles.apiKeyRow}>
-          <label className={styles.settingsHint} htmlFor="voice-central">Voice central</label>
+        <div className={styles.voiceField}>
+          <label className={styles.voiceLabel} htmlFor="voice-central">Voice central</label>
           <select
             id="voice-central"
-            className={styles.apiKeyInput}
+            className={`${styles.apiKeyInput} ${styles.voiceSelect}`}
             value={chosen}
             disabled={busy}
             onChange={(e) => void save({ brainCentralId: e.target.value || null }, 'Voice central saved')}

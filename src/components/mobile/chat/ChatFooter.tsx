@@ -14,16 +14,18 @@ import { useSoftKeyboardOpen } from '../app/useSoftKeyboardOpen';
 import { waitingCardModel } from '@/lib/chat/waitingCardModel';
 import { useVisibleHeight } from './useVisibleHeight';
 import WaitingCard from './WaitingCard';
-import Composer from './Composer';
+import Composer, { type ComposerDesktop } from './Composer';
 import styles from '@/styles/modules/mobile/Composer.module.css';
 
 export interface ChatFooterProps {
   session: Session;
   /** Open the session's terminal (a screen pushed over the chat, AASC-56). */
   onTerminal: () => void;
+  /** The desktop Formatted view's composer extras (Composer `desktop`). */
+  desktop?: ComposerDesktop;
 }
 
-export default function ChatFooter({ session, onTerminal }: ChatFooterProps) {
+export default function ChatFooter({ session, onTerminal, desktop }: ChatFooterProps) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const keyboardOpen = useSoftKeyboardOpen();
   const card = useMemo(() => waitingCardModel(session), [session]);
@@ -45,7 +47,7 @@ export default function ChatFooter({ session, onTerminal }: ChatFooterProps) {
           />
         </div>
       )}
-      <Composer key={session.sessionId} session={session} card={card} inputRef={inputRef} />
+      <Composer key={session.sessionId} session={session} card={card} inputRef={inputRef} desktop={desktop} />
     </div>
   );
 }

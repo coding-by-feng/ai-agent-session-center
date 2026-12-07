@@ -7,6 +7,23 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <link rel="apple-touch-icon" href="/apple-touch-icon.svg">
     <meta name="theme-color" content="#ece9d8">
+    <!-- The boot mark (Dec 3 2026): shown inside #root until React's first render replaces it, so the page is never
+         blank while the entry script loads (a phone over LAN/Tailscale waits seconds). Same look as
+         src/components/ui/BootMark.tsx; test/bootMark.test.ts keeps the two in step. Fallback colours are the
+         windows-xp default below, for the moment before the theme CSS applies. -->
+    <style>
+      body { margin: 0; }
+      .aasc-boot { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+        height: 100vh; height: 100dvh; margin: 0; background: var(--bg-primary, #ece9d8);
+        color: var(--text-secondary, #4a4a5a); font-family: var(--font-mono, ui-monospace, Menlo, monospace); }
+      .aasc-boot-ring { position: relative; display: grid; place-items: center; width: 64px; height: 64px; }
+      .aasc-boot-ring::before { content: ''; position: absolute; inset: 0; border-radius: 50%;
+        border: 3px solid color-mix(in srgb, var(--accent-cyan, #0b6bcb) 20%, transparent);
+        border-top-color: var(--accent-cyan, #0b6bcb); animation: aasc-boot-spin 1s linear infinite; }
+      .aasc-boot-label { font-size: 13px; }
+      @keyframes aasc-boot-spin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { .aasc-boot-ring::before { animation: none; } }
+    </style>
   </head>
   <!-- Must match `defaultSettings.themeName` in src/stores/settingsStore.ts.
        base.css `:root` is the dark command-center palette, and applyTheme only
@@ -14,7 +31,29 @@
        every launch flashes before settling on the light default. A user with a
        different persisted theme still gets swapped after load, as before. -->
   <body data-theme="windows-xp">
-    <div id="root"></div>
+    <div id="root"><div class="aasc-boot" role="status" aria-live="polite" data-boot-mark>
+      <span class="aasc-boot-ring" aria-hidden="true">
+        <svg width="40" height="40" viewBox="4 3 24 26" fill="none" focusable="false">
+          <g stroke="var(--accent-cyan, #0b6bcb)" stroke-linecap="round">
+            <circle cx="16" cy="13" r="7" stroke-width="2" />
+            <path d="M13 16 Q16 19 19 16" stroke-width="1.2" />
+            <line x1="16" y1="7" x2="16" y2="5.5" stroke-width="1.5" />
+          </g>
+          <g fill="var(--accent-cyan, #0b6bcb)">
+            <circle cx="13.5" cy="12" r="1.5" />
+            <circle cx="18.5" cy="12" r="1.5" />
+            <rect x="14.5" y="3.5" width="3" height="3" rx="1" />
+          </g>
+          <g stroke="var(--accent-orange, #ff9100)" stroke-linecap="round">
+            <rect x="9" y="22" width="14" height="6" rx="2" stroke-width="1.5" />
+            <line x1="12" y1="24" x2="12" y2="26" stroke-width="1" />
+            <line x1="16" y1="24" x2="16" y2="26" stroke-width="1" />
+            <line x1="20" y1="24" x2="20" y2="26" stroke-width="1" />
+          </g>
+        </svg>
+      </span>
+      <span class="aasc-boot-label">Starting AASC…</span>
+    </div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

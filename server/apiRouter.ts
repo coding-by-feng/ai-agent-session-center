@@ -47,7 +47,7 @@ import { createSessionInterruptRouter } from './sessionInterruptRouter.js';
 import type { PromptSubmitter } from './promptSubmit.js';
 import { centralEscBook } from './mcp/escHold.js';
 import { clearTerminalOutput, getForegroundProcess, readTerminalScreenCells } from './sshManager.js';
-import { isSendPending, noteTerminalWrite, noteTypedInput, takeInputBox, typedImagePaths, type TakeRefusal, type TakenImage } from './inputBoxCapture.js';
+import { isSendPending, noteTerminalWrite, noteTypedInput, peekInputBox, takeInputBox, typedImagePaths, type TakeRefusal, type TakenImage } from './inputBoxCapture.js';
 import { readClaudeImage } from './claudeImageCache.js';
 import { isAgentProcessName } from './mobile/phoneProfile.js';
 import { terminalHeard } from './heardTerminals.js';
@@ -3375,6 +3375,22 @@ async function claudeImageOf(terminalId: string, n: number): Promise<TakenImage 
   const card = Object.values(getAllSessions()).find((s) => s.terminalId === terminalId && s.status !== SESSION_STATUS.ENDED);
   return card ? readClaudeImage(card.sessionId, n) : null;
 }
+
+// What Claude's input box holds, read off the screen and left as it is (Dec 4 2026): the queue box offers it
+// as a suggestion, and Tab moves it with take-input. Read-only, so it needs only a visible terminal.
+router.get('/terminals/:id/input-box', requireVisibleTerminal, async (req: Request, res: Response) => {
+  const terminalId = str(req.params.id);
+  try {
+    const text = await peekInputBox(terminalId, {
+      readScreen: readTerminalScreenCells,
+      agentInFront: (id) => isAgentProcessName(getForegroundProcess(id)),
+    });
+    res.json({ success: true, data: { text } });
+  } catch (err) {
+    log.error('input-box', err instanceof Error ? err.message : String(err));
+    res.status(500).json({ success: false, error: "Couldn't read Claude's input box" });
+  }
+});
 
 router.post('/terminals/:id/take-input', requireVisibleTerminal, async (req: Request, res: Response) => {
   const terminalId = str(req.params.id);

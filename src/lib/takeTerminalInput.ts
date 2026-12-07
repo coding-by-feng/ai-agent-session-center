@@ -66,3 +66,18 @@ export function insertAtCaret(
   const value = `${before}${lead}${addition}${trail}${after}`;
   return { value, caret: before.length + lead.length + addition.length };
 }
+
+/**
+ * GET /api/terminals/:id/input-box: the text in Claude's input box, left where it is (Dec 4 2026), for the
+ * queue box's suggestion. '' when it is empty, not on screen, or the read fails. Never throws.
+ */
+export async function peekTerminalInput(terminalId: string, fetchImpl: typeof fetch = fetch): Promise<string> {
+  try {
+    const res = await fetchImpl(`/api/terminals/${encodeURIComponent(terminalId)}/input-box`);
+    if (!res.ok) return '';
+    const body = (await res.json().catch(() => ({}))) as { data?: { text?: unknown } };
+    return typeof body.data?.text === 'string' ? body.data.text.trim() : '';
+  } catch {
+    return '';
+  }
+}

@@ -2013,6 +2013,27 @@ describe('SessionSwitcher — project view', () => {
     });
   });
 
+  describe('moving a frame (Dec 3 2026)', () => {
+    afterEach(() => useUiStore.setState({ projectOrder: [] }));
+
+    it('▼ moves a project below the next one, keeps the order on this device, and the room drag handle is there', () => {
+      const { container } = renderProjects([kts, queueFloat, deploy]);
+      expect(projectFrames(container).map(labelOf)).toEqual(['agent-manager', 'api@build-box', 'kts']);
+      expect(within(frameLabeled(container, 'kts')).getByRole('button', { name: 'Move project kts down' })).toBeDisabled();
+      expect(frameLabeled(container, 'kts').querySelector('[title="Drag to reorder kts"]')).not.toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Move project agent-manager down' }));
+      expect(projectFrames(container).map(labelOf)).toEqual(['api@build-box', 'agent-manager', 'kts']);
+      expect(JSON.parse(localStorage.getItem('project-order')!)).toHaveLength(3);
+    });
+
+    it('offers no move controls while a search hides frames', () => {
+      useUiStore.setState({ projectOrder: [] });
+      const { container } = renderProjects([kts, queueFloat]);
+      fireEvent.change(screen.getByRole('textbox', { name: /search sessions/i }), { target: { value: 'kts' } });
+      expect(container.querySelector('[aria-label^="Move project"]')).toBeNull();
+    });
+  });
+
   describe('the frames', () => {
     it('draws one frame per project, alphabetical, each named for its project', () => {
       const { container } = renderProjects([kts, queueFloat, deploy]);
@@ -2483,7 +2504,7 @@ describe('SessionSwitcher — start a session without leaving the panel', () => 
   });
 
   // Dec 2 2026: the panel's own buttons (« · PINNED · −) moved from the View / ＋ New row to the usage line.
-  it('in the left rail, « leads the panel buttons on the usage line, and ＋ New stands alone', () => {
+  it('in the left rail, Agenda then « lead the panel buttons on the usage line, and ＋ New stands alone', () => {
     const prev = useUiStore.getState().navPosition;
     useUiStore.setState({ navPosition: 'left' });
     try {
@@ -2494,7 +2515,9 @@ describe('SessionSwitcher — start a session without leaving the panel', () => 
       expect([...launch.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))).toEqual(['New session or room']);
       const usage = container.querySelector('[class*="switcherUsageLine"] [class*="switcherPanelButtons"]')!;
       const names = [...usage.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'));
-      expect(names[0]).toBe('Collapse session panel');
+      // Dec 5 2026: Agenda (app-level) leads the panel's own buttons, then «.
+      expect(names[0]).toMatch(/^Agenda/);
+      expect(names[1]).toBe('Collapse session panel');
       expect(names[names.length - 1]).toBe('Minimize session panel');
       expect(screen.getAllByRole('button', { name: 'Minimize session panel' })).toHaveLength(1);
       expect(screen.getAllByRole('button', { name: 'Collapse session panel' })).toHaveLength(1);

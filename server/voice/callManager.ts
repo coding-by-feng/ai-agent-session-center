@@ -21,6 +21,8 @@ export interface CallManagerDeps {
   apiKey(): string | null;
   voice(): string;
   createSession(input: CreateLiveInput): Promise<LiveSessionCreated>;
+  /** contextPack.instructionsVocabulary for this caller (and the called session), added to the voice's instructions. */
+  vocabulary?(owner: CallOwner, target: SessionTarget | null): string;
   attach(apiKey: string, sessionId: string): Sideband;
   /** Starts the call on the attached sideband; the owner decides which sessions it may hear about and act on. */
   startCall(input: { sideband: Sideband; reattach: () => Sideband; owner: CallOwner; target: SessionTarget | null }): VoiceCall;
@@ -76,7 +78,12 @@ export function createCallManager(deps: CallManagerDeps): CallManager {
       if (starting) throw new CallBusyError();
       starting = true;
       try {
-        const instructions = target ? sessionInstructions(target.title) : frontInstructions();
+        // The words this caller is likely to say (contextPack.ts): a failure costs the vocabulary, never the call.
+        let vocabulary = '';
+        try { vocabulary = deps.vocabulary?.(owner, target) ?? ''; } catch (err) {
+          log.warn('voice', `The call vocabulary failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+        const instructions = target ? sessionInstructions(target.title, vocabulary) : frontInstructions(vocabulary);
         const created = await deps.createSession({ apiKey, sdp, instructions, voice: deps.voice() });
         const reattach = (): Sideband => deps.attach(apiKey, created.sessionId);
         const call = deps.startCall({ sideband: reattach(), reattach, owner, target });

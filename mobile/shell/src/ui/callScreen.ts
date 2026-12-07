@@ -7,7 +7,7 @@ import type { SavedMac } from '../savedMacs.js';
 import { renderMiniMarkdown } from './miniMarkdown.js';
 import { formatDuration, type CentralState, type TaskState } from '../voiceCall.js';
 import type { AddedItem } from '../callAdd.js';
-import { h } from './dom.js';
+import { h, icon } from './dom.js';
 import { actions, alert, button, para, screen, status } from './parts.js';
 import type { Screen, ScreenContext } from './screen.js';
 
@@ -21,11 +21,22 @@ const TASK_WORDS: Record<TaskState, string> = {
   working: 'Working', needs_you: 'Needs you', stalled: 'Stalled', finished: 'Finished', failed: 'Failed', cancelled: 'Cancelled',
 };
 
-function transcript(s: CallScreen): HTMLElement | null {
+/** ✎ on your own lines while the call is live (Dec 8 2026): opens Fix misheard words (callAddSheet.ts). */
+function fixButton(text: string, i: number, fix: ((text: string) => void) | undefined): HTMLElement | null {
+  if (!fix || !text.trim()) return null;
+  return h('button', {
+    class: 'btn btn-quiet call-fix',
+    attrs: { type: 'button', id: `call-fix-${i}`, 'aria-label': 'Fix misheard words', title: 'Fix misheard words' },
+    on: { click: () => fix(text.trim()) },
+  }, icon('pencil'));
+}
+
+function transcript(s: CallScreen, fix?: (text: string) => void): HTMLElement | null {
   if (s.lines.length === 0) return null;
   return h('ol', { class: 'call-transcript', attrs: { 'aria-label': 'Transcript', 'aria-live': 'polite' } },
-    ...s.lines.map((l) => h('li', { class: `call-line call-${l.role}` },
-      h('span', { class: 'call-who' }, l.role === 'central' && s.session ? s.session.title : WHO[l.role]),
+    ...s.lines.map((l, i) => h('li', { class: `call-line call-${l.role}` },
+      h('span', { class: 'call-who' }, l.role === 'central' && s.session ? s.session.title : WHO[l.role],
+        l.role === 'you' ? fixButton(l.text, i, fix) : null),
       h('span', { class: 'call-text' }, l.text.trim()),
       // The Voice central's table, code or list for this reply: shown, never spoken (miniMarkdown.ts).
       l.role === 'central' && l.screen ? renderMiniMarkdown(l.screen) : null)));
@@ -134,7 +145,7 @@ export function renderCall(s: CallScreen, mac: SavedMac, ctx: ScreenContext): HT
     s.phase === 'live' && s.lines.length === 0
       ? para(s.session ? 'Talk now. What you ask goes to this session, as if you typed it.' : 'Talk now. Ask about your sessions, or ask AASC to start one.', 'hint')
       : null,
-    transcript(s),
+    transcript(s, live ? a.fixCallLine : undefined),
     live ? addedPanel(s, a) : null,
     actions(
       button('End call', a.endCall, 'danger', { id: 'call-end' }),

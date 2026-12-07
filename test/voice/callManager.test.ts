@@ -96,6 +96,19 @@ describe('createCallManager', () => {
     expect(m.active()).toMatchObject({ target });
   });
 
+  it('adds this caller\'s vocabulary to the instructions, and a failing vocabulary costs only the vocabulary (Dec 8 2026)', async () => {
+    const vocabulary = vi.fn(() => 'Words and names the user often says: AASC.');
+    const { d } = deps({ vocabulary });
+    const m = createCallManager(d);
+    const target = { sessionId: 's-kts', title: 'KTS' };
+    await m.start({ sdp: 'offer', owner: PHONE, target });
+    expect(vocabulary).toHaveBeenCalledWith(PHONE, target);
+    expect(d.createSession).toHaveBeenCalledWith(expect.objectContaining({ instructions: expect.stringMatching(/"KTS"[\s\S]*often says: AASC\.$/) }));
+
+    const broken = deps({ vocabulary: () => { throw new Error('db gone'); } });
+    await expect(createCallManager(broken.d).start({ sdp: 'offer', owner: MAC })).resolves.toMatchObject({ sdp: 'answer' });
+  });
+
   it('callFor gives the call and its start only to whoever may control it (Nov 22 2026)', async () => {
     const { d, calls } = deps();
     const m = createCallManager(d);

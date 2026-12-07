@@ -10,6 +10,7 @@ import { useUiStore } from '@/stores/uiStore';
 import { useWsStore } from '@/stores/wsStore';
 import { useRoomStore } from '@/stores/roomStore';
 import { useMcpStore } from '@/stores/mcpStore';
+import { useVoiceCallStore } from '@/stores/voiceCallStore';
 import { useWakeAsleepSession } from '@/hooks/useWakeAsleepSession';
 import ResizablePanel from '@/components/ui/ResizablePanel';
 import DetailTabs from './DetailTabs';
@@ -20,6 +21,10 @@ const AiPopupHistory = lazy(() => import('./AiPopupHistory'));
 const AgentsTab = lazy(() => import('./AgentsTab'));
 // ACTIVITY (a central session's log of what it did) exists for central sessions only.
 const CentralActivity = lazy(() => import('./CentralActivity'));
+// The CALL tab's chat (Dec 3 2026): lazy, it carries the Markdown renderer.
+const CallTranscript = lazy(() => import('@/components/voice/CallTranscript'));
+// Another computer's shared session in this panel (Dec 3 2026): desktop Full only, so out of the panel's own chunk.
+const RemoteSessionPanel = lazy(() => import('./RemoteSessionPanel'));
 import QueueTab from './QueueTab';
 import { useQueueStripCollapsed } from '@/hooks/useQueueStripCollapsed';
 import { useFloatingSessionsStore } from '@/stores/floatingSessionsStore';
@@ -45,6 +50,8 @@ import { openTerminalPopupFallback } from '@/lib/popoutTerminalWindow';
 import { restartNeedsConfirm, restartConfirmMessage, requestSessionRestart } from '@/lib/restartSession';
 import { showToast } from '@/components/ui/ToastContainer';
 import { isNativeMobileApp } from '@/lib/platform';
+import { useRemoteViewStore } from '@/stores/remoteViewStore';
+import { useProjectTabOnFileOpen } from '@/hooks/useProjectTabOnFileOpen';
 import styles from '@/styles/modules/DetailPanel.module.css';
 
 // The phone app's COMMANDS notice (AASC-18), when the app gets this layout on a
@@ -305,7 +312,8 @@ const TerminalContent = memo(function TerminalContent({
           title="Drag to resize the queue — double-click to reset"
         />
       )}
-      <div className={styles.bottomRow} style={queueCollapsed ? undefined : { height: queueHeight }}>
+      {/* data-guide: the Getting started guide's Queue step rings it (lib/guideHighlight.ts). */}
+      <div className={styles.bottomRow} data-guide="queue" style={queueCollapsed ? undefined : { height: queueHeight }}>
         {/* `fullHeight` makes the panel fill the height the divider produced
             rather than the old hard-coded 250px cap. The class is defined in Terminal.module.css,
             so it cannot be reached from this file's own stylesheet. */}
@@ -543,6 +551,12 @@ export default function DetailPanel() {
   // May this window see what a central does? (This Mac, central sessions on: the same answer the Central picker
   // and the Hands off switch go by.) A central's ACTIVITY tab is offered only where its log can be read.
   const canSeeCentralActivity = useMcpStore((s) => s.available === true);
+  // The session a desktop voice call is with (or was, until its panel is closed): it alone has the CALL tab.
+  const callSessionId = useVoiceCallStore((s) => (s.phase !== 'idle' ? s.target?.sessionId ?? null : null));
+  const callLive = useVoiceCallStore((s) => s.phase === 'live');
+  // Another computer's session shown here instead of this one's (remoteViewStore). This computer's tabs stay mounted
+  // underneath, hidden, so coming back finds its terminal, scroll and project tree as they were.
+  const remote = useRemoteViewStore((s) => s.shown);
 
   // Recently-visited sessions whose ProjectTabContainers stay mounted, ordered
   // least- → most-recently-used (Map preserves insertion order; the active
@@ -733,17 +747,18 @@ export default function DetailPanel() {
     try { return localStorage.getItem('active-tab') || 'terminal'; } catch { return 'terminal'; }
   });
 
-  // Switch to project tab when a file link is clicked in the terminal
-  const pendingFileOpen = useUiStore((s) => s.pendingFileOpen);
+  // Switch to project tab when a file link is opened in the app. A subscription, not an effect on the
+  // value: ProjectTabContainer clears outside-folder and folder requests before React renders (Dec 4 2026).
   const [externalTab, setExternalTab] = useState<string | null>(null);
-  useEffect(() => {
-    if (pendingFileOpen) {
-      setExternalTab('project');
-      // Clear after a tick so the tab switch takes effect
-      const id = setTimeout(() => setExternalTab(null), 50);
-      return () => clearTimeout(id);
-    }
-  }, [pendingFileOpen]);
+  const fileOpenClearRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const switchToProjectTab = useCallback(() => {
+    setExternalTab('project');
+    // Clear after a tick so the tab switch takes effect (and a second click switches again)
+    if (fileOpenClearRef.current) clearTimeout(fileOpenClearRef.current);
+    fileOpenClearRef.current = setTimeout(() => setExternalTab(null), 50);
+  }, []);
+  useProjectTabOnFileOpen(switchToProjectTab);
+  useEffect(() => () => { if (fileOpenClearRef.current) clearTimeout(fileOpenClearRef.current); }, []);
 
   // Keyboard shortcuts dispatch detailTabs:switchTab to jump between tabs
   useEffect(() => {
@@ -811,7 +826,25 @@ export default function DetailPanel() {
     });
   }, [searchMatchCount]);
 
-  if (!displaySession) return null;
+  const remotePanel = remote ? (
+    <Suspense fallback={<div className={styles.tabEmpty}>Loading…</div>}>
+      <RemoteSessionPanel key={remote.computerId} view={remote} />
+    </Suspense>
+  ) : null;
+
+  if (!displaySession) {
+    // ⌘E can show another computer's session before any of this one's was ever opened.
+    if (!remotePanel) return null;
+    return (
+      <div className={styles.detailOverlay}>
+        <ResizablePanel fullscreen>
+          <div className={styles.panelInner}>
+            <div className={styles.mainCol}>{remotePanel}</div>
+          </div>
+        </ResizablePanel>
+      </div>
+    );
+  }
 
   const durText = formatDuration(Date.now() - displaySession.startedAt);
   const statusLabel = getStatusLabel(displaySession.status);
@@ -849,21 +882,26 @@ export default function DetailPanel() {
       onClose={minimizeDetailPanel}
       model={displaySession.model}
       controls={
-        <SessionControlBar
-          session={displaySession}
-        />
+        // This session's own controls (kill, restart, share…) would act on it, not on the one shown from another computer.
+        remote ? undefined : (
+          <SessionControlBar
+            session={displaySession}
+          />
+        )
       }
     />
   );
 
   return (
-    <div className={styles.detailOverlay} style={!session ? { display: 'none' } : undefined}>
+    <div className={styles.detailOverlay} style={!session && !remote ? { display: 'none' } : undefined}>
       <ResizablePanel fullscreen>
         <div className={`${styles.panelInner}${navLeft ? ` ${styles.panelInnerLeft}` : ''}`}>
         {sessionHeader}
 
         {/* Tabs and content */}
         <div className={styles.mainCol}>
+        {remotePanel}
+        <div className={styles.localTabs} hidden={!!remote}>
         <DetailTabs
           hasTerminal={!!displaySession.terminalId}
           terminalContent={
@@ -910,6 +948,14 @@ export default function DetailPanel() {
               </Suspense>
             ) : undefined
           }
+          callContent={
+            callSessionId !== null && callSessionId === displaySession.sessionId ? (
+              <Suspense fallback={<div className={styles.tabEmpty}>Loading…</div>}>
+                <CallTranscript projectPath={displaySession.projectPath} />
+              </Suspense>
+            ) : undefined
+          }
+          callLive={callLive}
           projectContent={
             displaySession.projectPath
               ? <div style={{ position: 'relative', flex: 1, minHeight: 0, overflow: 'hidden', height: '100%' }}>
@@ -960,6 +1006,7 @@ export default function DetailPanel() {
           onSearchNext={() => navigateMatch('next')}
           searchInputRef={searchInputRef}
         />
+        </div>
         </div>
 
         {/* Modals — only mount when their modal is active to avoid unnecessary

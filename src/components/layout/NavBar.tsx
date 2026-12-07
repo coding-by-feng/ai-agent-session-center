@@ -91,6 +91,8 @@ export default function NavBar() {
           }
           // LiveHintCallout measures this tab to point its caret at it.
           data-live-tab={item.to === '/' ? '' : undefined}
+          // The Getting started guide's Tabs step rings every other tab (lib/guideHighlight.ts).
+          data-guide={item.to === '/' ? undefined : 'tab'}
         >
           {item.label}
           {item.to === '/' && liveHint.visible && (

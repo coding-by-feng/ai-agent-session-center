@@ -12,11 +12,11 @@ import {
 } from './voiceCall.js';
 import { createCallRtc, RtcError, type CallRtc, type RtcEnv } from './voiceRtc.js';
 import {
-  addSkillToCall, CALL_FILE_MAX_BYTES, decideMemory, fileToBase64, removeFromCall, requestCommands, requestMemory, uploadToCall, type AddResult,
+  addSkillToCall, CALL_FILE_MAX_BYTES, decideMemory, fileToBase64, removeFromCall, requestCommands, requestMemory, saveCorrection, uploadToCall, type AddResult,
 } from './callAdd.js';
 import { openCallAddSheet, type CallAddSheet } from './ui/callAddSheet.js';
 
-export type CallActions = Pick<Actions, 'endCall' | 'toggleMute' | 'togglePause' | 'toggleMinimize' | 'retryCall' | 'openCallAdd' | 'removeCallItem'>;
+export type CallActions = Pick<Actions, 'endCall' | 'toggleMute' | 'togglePause' | 'toggleMinimize' | 'retryCall' | 'openCallAdd' | 'removeCallItem' | 'fixCallLine'>;
 
 type CallScreen = Extract<Screen, { name: 'call' }>;
 
@@ -326,7 +326,9 @@ export function createCallWiring(host: CallHost): CallWiring {
     }
   }
 
-  function openCallAdd(): void {
+  /** ＋ Add's sheet; with `fix`, opened on Fix misheard words for that transcript line instead (Dec 8 2026). */
+  function openCallAdd(fixText?: string): void {
+    const fix = fixText ? { fix: fixText } : undefined;
     const now = liveNow();
     if (!now || sheet) return;
     const { on } = now;
@@ -339,11 +341,21 @@ export function createCallWiring(host: CallHost): CallWiring {
       },
       loadMemory: () => requestMemory(host.requester, on.line),
       decideMemory: (id, action) => decideMemory(host.requester, on.line, id, action),
+      saveCorrection: (heard, meant) => saveCorrection(host.requester, on.line, heard, meant),
       onClosed: () => {
         sheet = null;
-        globalThis.document?.getElementById('call-add')?.focus();
+        globalThis.document?.getElementById(fixing ?? 'call-add')?.focus();
+        fixing = null;
       },
-    });
+    }, fix);
+  }
+
+  /** The ✎ that opened the sheet on Fix misheard words, for focus when it closes. */
+  let fixing: string | null = null;
+
+  function fixCallLine(text: string): void {
+    fixing = (globalThis.document?.activeElement as HTMLElement | null)?.id || null;
+    openCallAdd(text);
   }
 
   function removeCallItem(id: string): void {
@@ -358,8 +370,9 @@ export function createCallWiring(host: CallHost): CallWiring {
   return {
     start,
     actions: {
-      openCallAdd,
+      openCallAdd: () => openCallAdd(),
       removeCallItem,
+      fixCallLine,
       endCall: leave,
       toggleMute: () => {
         const s = host.screen();

@@ -73,6 +73,11 @@ export interface ChatViewProps {
    * Absent (full-screen Chat, or the chat alone) means the strip shows: never no Stop at all.
    */
   composer?: boolean;
+  /**
+   * No queued-prompt rows ("Queued · 4th · Pull back"): the desktop Formatted view (Dec 4 2026), where the
+   * QUEUE strip under the terminal already lists them. A phone keeps them: its chat is where it sees the queue.
+   */
+  hideQueued?: boolean;
 }
 
 const EMPTY_QUEUE: never[] = [];
@@ -107,13 +112,14 @@ function openMembersOf(item: ChatItem, opened: Record<string, boolean>): string 
   return item.members.filter((m) => opened[m.key]).map((m) => m.key).join(',');
 }
 
-export default function ChatView({ session, onTerminal, onPullBack, popup, onOpenFile, openOutsideFiles = false, composer = false }: ChatViewProps) {
+export default function ChatView({ session, onTerminal, onPullBack, popup, onOpenFile, openOutsideFiles = false, composer = false, hideQueued = false }: ChatViewProps) {
   const { sessionId } = session;
   useChatLive(session);
   const data = useChatStore((s) => s.sessions[sessionId]);
   const loadOlderAction = useChatStore((s) => s.loadOlder);
   const rememberView = useChatStore((s) => s.rememberView);
-  const queue = useQueueStore((s) => s.queues.get(sessionId) ?? EMPTY_QUEUE);
+  const storedQueue = useQueueStore((s) => s.queues.get(sessionId) ?? EMPTY_QUEUE);
+  const queue = hideQueued ? EMPTY_QUEUE : storedQueue;
   const working = isWorking(session.status);
   const awaiting = isAwaiting(session.status);
   // A compaction shows the strip too, idle or not (the phone's "Compacting" hint), and so do

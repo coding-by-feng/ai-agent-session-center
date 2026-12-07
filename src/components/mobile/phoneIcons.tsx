@@ -79,6 +79,18 @@ export const CameraIcon = (p: IconProps) => (
   </Svg>
 );
 
+/** A checklist — the Sessions bar's way to the Agenda (Dec 5 2026). */
+export const AgendaIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <polyline points="3 6 4.5 7.5 7 4.5" />
+    <polyline points="3 12 4.5 13.5 7 10.5" />
+    <rect x="3" y="16.5" width="4" height="4" rx="1" />
+    <line x1="11" y1="6" x2="21" y2="6" />
+    <line x1="11" y1="12" x2="21" y2="12" />
+    <line x1="11" y1="18.5" x2="21" y2="18.5" />
+  </Svg>
+);
+
 export const PlusIcon = (p: IconProps) => (
   <Svg {...p}>
     <line x1="12" y1="5" x2="12" y2="19" />

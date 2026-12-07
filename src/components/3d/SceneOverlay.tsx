@@ -77,6 +77,8 @@ function RoomPanel() {
       <button
         type="button"
         className={styles.roomsToggle}
+        // The Getting started guide's Room step rings it (lib/guideHighlight.ts).
+        data-guide="rooms"
         onClick={() => setExpanded(!expanded)}
         aria-expanded={expanded}
       >

@@ -134,3 +134,28 @@ describe('openCallAddSheet', () => {
     expect(h.onClosed).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('openCallAddSheet: Fix misheard words (Dec 8 2026)', () => {
+  it('opens on the line, and saves only the words you changed', async () => {
+    const saveCorrection = vi.fn(async () => true);
+    openCallAddSheet(handlers({ saveCorrection }), { fix: 'open agent manger now' });
+    expect(document.querySelector('#call-sheet-title')?.textContent).toBe('Fix misheard words');
+    const box = document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea');
+    expect(box?.value).toBe('open agent manger now');
+    expect(document.activeElement).toBe(box);
+    buttonNamed('Save')?.click();
+    await flush();
+    expect(saveCorrection).not.toHaveBeenCalled();
+    expect(document.querySelector('.call-memory-note')?.textContent).toContain('Change the wrong words');
+    box!.value = 'open agent-manager now';
+    buttonNamed('Save')?.click();
+    await flush();
+    expect(saveCorrection).toHaveBeenCalledWith('agent manger', 'agent-manager');
+    expect(document.querySelector('.call-memory-note')?.textContent).toBe('Saved. Calls will expect “agent-manager”.');
+  });
+
+  it('opens the Add menu when there is no way to save a correction', () => {
+    openCallAddSheet(handlers(), { fix: 'open it' });
+    expect(document.querySelector('#call-sheet-title')?.textContent).toBe('Add to the call');
+  });
+});

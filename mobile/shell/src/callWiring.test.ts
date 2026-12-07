@@ -401,6 +401,18 @@ describe('＋ Add on a live call (Nov 24 2026)', () => {
     expect(t.screen()).toMatchObject({ pending: [], adding: 0, addNotice: null });
   });
 
+  it('✎ on a line opens the sheet on Fix misheard words, and saves through this call\'s line (Dec 8 2026)', async () => {
+    const t = setup({ respond: (req) => (req.url.endsWith('/voice/memory/correction') ? { status: 200, data: { success: true, data: { item: { id: 'm1' } } } } : undefined) });
+    t.wiring.actions.fixCallLine('open agent manger');
+    expect(t.sheets).toHaveLength(0);
+    await t.wiring.start(mac, '/');
+    t.wiring.actions.fixCallLine('open agent manger');
+    const open = t.host.openAddSheet as unknown as { mock: { calls: unknown[][] } };
+    expect(open.mock.calls[0][1]).toEqual({ fix: 'open agent manger' });
+    await expect(t.sheets[0].saveCorrection?.('agent manger', 'agent-manager')).resolves.toBe(true);
+    expect(t.requests.find((r) => r.url === 'http://mac:3334/api/voice/memory/correction')).toMatchObject({ body: { heard: 'agent manger', meant: 'agent-manager' } });
+  });
+
   it('opens the sheet only while live', async () => {
     const t = setup();
     t.wiring.actions.openCallAdd();

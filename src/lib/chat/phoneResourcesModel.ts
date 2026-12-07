@@ -73,12 +73,34 @@ export function repoWords(p: Pick<PhoneProject, 'owner' | 'repo' | 'branch'>): s
   return `github.com/${p.owner}/${p.repo} · ${p.branch}`;
 }
 
-/** What a project's row says about its checkout on the Mac (the desktop's `projectStatus`). */
-export function projectStateWords(p: PhoneProject): { label: string; tone: SyncTone; hint?: string } {
-  if (!p.local) return { label: 'Couldn’t check', tone: 'neutral', hint: 'Your Mac couldn’t read this checkout just now.' };
-  // The phone only reads: a live agent changes nothing it can do, so it never says so.
-  const { label, tone, hint } = projectStatus({ ...p.local, openUrl: null, localProjectId: null, agentActive: false }, p.branch);
-  return { label, tone: tone === 'accent' ? 'info' : tone, ...(hint ? { hint } : {}) };
+/** The one action a project's screen offers (the desktop row's button); Open stays on the Mac. */
+export type PhoneProjectPrimary = 'clone' | 'pull' | 'push';
+
+export interface PhoneProjectStateWords {
+  label: string;
+  tone: SyncTone;
+  hint?: string;
+  /** Clone, Pull or Push, as the desktop's row offers it; null when its button would be Open or none. */
+  action: PhoneProjectPrimary | null;
+  /** "Check for changes now" applies: a checkout on its branch. */
+  check: boolean;
+  /** An agent works in the folder: Pull and Push wait for it (the Mac refuses them). */
+  waits: boolean;
+}
+
+/** What a project's row says about its checkout on the Mac, and what can be done (the desktop's `projectStatus`). */
+export function projectStateWords(p: PhoneProject): PhoneProjectStateWords {
+  if (!p.local) return { label: 'Couldn’t check', tone: 'neutral', hint: 'Your Mac couldn’t read this checkout just now.', action: null, check: false, waits: false };
+  const status = projectStatus({ ...p.local, openUrl: null, localProjectId: null, agentActive: !!p.local.agentActive }, p.branch);
+  const action = status.primary === 'clone' || status.primary === 'pull' || status.primary === 'push' ? status.primary : null;
+  return {
+    label: status.label,
+    tone: status.tone === 'accent' ? 'info' : status.tone,
+    ...(status.hint ? { hint: status.hint } : {}),
+    action,
+    check: status.check,
+    waits: status.waits,
+  };
 }
 
 /** A project's detail rows about its checkout on the Mac; empty when the Mac has none to read. */

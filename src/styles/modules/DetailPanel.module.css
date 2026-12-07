@@ -821,6 +821,16 @@
   min-height: 0;
 }
 
+/* This computer's tabs, hidden (still mounted) while another computer's session is shown (Dec 3 2026). `contents`
+   keeps the tabs laid out exactly as when they sat directly in .mainCol. */
+.localTabs {
+  display: contents;
+}
+
+.localTabs[hidden] {
+  display: none;
+}
+
 /* ---- Vertical (left-rail) session bar ---- */
 .switcherBarVertical {
   display: flex;
@@ -980,6 +990,32 @@
 }
 .switcherPanelButtons:empty {
   display: none;
+}
+/* The Agenda button (Dec 5 2026) carries the open-task count as a small pill on its corner, so the button
+   keeps the size of « ⌂ − beside it. The wrapper is the flex item (Tooltip wraps the button in a span). */
+.switcherAgendaBtn {
+  display: inline-flex;
+}
+.switcherAgendaBtn button {
+  position: relative;
+}
+.switcherAgendaCount {
+  position: absolute;
+  top: -2px;
+  right: -4px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 7px;
+  background: var(--accent-cyan);
+  color: var(--bg-primary);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
 }
 
 /* The rail on a touch screen (iPad, Nov 2 2026). Every icon button is a 44px target
@@ -1337,6 +1373,76 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The project line as a button (ProjectPathLine, Dec 3 2026): hover or focus shows the full path in a tooltip, a click
+   shows it in place. The tooltip's wrapper keeps .switcherProject's slot in the row; the text inside the button does
+   the ellipsis, so the slot no longer clips and the focus ring shows whole. */
+.switcherProjectSlot {
+  overflow: visible;
+}
+
+.switcherProjectButton {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* A larger target than the 10px line, without making the row any taller. */
+.switcherProjectButton::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+}
+
+.switcherProjectText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.switcherProjectButton:hover {
+  color: var(--text-primary);
+}
+
+.switcherProjectButton:hover .switcherProjectText {
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
+
+.switcherProjectButton:active {
+  opacity: 0.7;
+}
+
+.switcherProjectButton:focus-visible {
+  outline: 2px solid var(--accent-text, var(--accent-cyan));
+  outline-offset: 2px;
+}
+
+.switcherProjectOpen .switcherProjectText {
+  font-family: var(--font-mono);
+}
+
+/* In the rail the full path takes a row of its own and wraps only at the <wbr> after each separator, so it never
+   squeezes the label chip and never splits a folder name (unless one alone is wider than the row). The top bar is
+   one fixed-height line: there it stays on that line, cut off with "…", and the tooltip has all of it. */
+.switcherBarVertical .switcherProject.switcherProjectOpen {
+  flex-basis: 100%;
+}
+
+.switcherBarVertical .switcherProjectOpen .switcherProjectText {
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 
 .switcherLabel {
@@ -3318,4 +3424,36 @@
 @media (pointer: coarse) {
   .noteEditorTab,
   .saveNote { min-height: 44px; }
+}
+
+/* "New" beside the project frame's launch buttons (Dec 3 2026): opens the full
+   New session dialog on the project's folder. */
+.projectNewLabel {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+/* A project frame's header carries move controls + up to four launch buttons
+   (Dec 3 2026): on a narrow rail the launch group wraps below as one unit. */
+.projectGroup .roomHeaderRow {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.projectLaunchGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* The CALL tab's dot while a voice call with this session is live (Dec 3 2026). */
+.tabLiveDot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--accent-green, #00ff88);
+  vertical-align: 1px;
 }

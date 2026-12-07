@@ -1,10 +1,12 @@
-/* DesktopCallPanel — the desktop's voice call to one session (Dec 2 2026). Fixed bottom-right, above panels
-   (z-index: the scale's overlay tier), under modals and toasts. */
+/* DesktopCallPanel — the desktop's voice call to one session (Dec 2 2026). Fixed bottom-right, on top of every
+   panel and full-screen layer: the floating terminal (8500), a full-screen terminal and the loading overlays
+   (10000–10020). Dec 5 2026: was 30, under the header (1000) and every one of those. Menus and pickers
+   (10050+) still open over it: they are short-lived and anchored to what you clicked. */
 .panel {
   position: fixed;
   right: 16px;
   bottom: 16px;
-  z-index: 30;
+  z-index: 10040;
   width: min(360px, calc(100vw - 32px));
   max-height: min(420px, calc(100vh - 32px));
   display: flex;
@@ -62,6 +64,7 @@
 
 @media (pointer: coarse) {
   .close { width: 44px; height: 44px; }
+  .openLink { min-height: 44px; }
 }
 
 .status,
@@ -78,23 +81,14 @@
   color: var(--accent-red, #ff4466);
 }
 
-.transcript {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  overflow-y: auto;
-  min-height: 0;
-}
-
 .line {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  margin: 0;
   font-size: 12px;
   line-height: 1.4;
+  min-width: 0;
 }
 
 .who {
@@ -122,10 +116,33 @@
 
 .line[data-role='central'] .who { color: var(--accent-cyan, #00ffff); }
 
+/* The latest line only: three lines at most, the whole call is the CALL tab. */
 .text {
   overflow-wrap: break-word;
   white-space: pre-wrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
+
+.openLink {
+  align-self: flex-end;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--accent-text, var(--accent-cyan, #00ffff));
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.openLink:hover { background: var(--bg-subtle, rgba(255, 255, 255, 0.06)); }
+.openLink:active { transform: scale(0.97); }
+.openLink:focus-visible { outline: 2px solid var(--accent-cyan, #00ffff); outline-offset: 2px; }
 
 .actions {
   display: flex;
@@ -135,5 +152,93 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .close:active { transform: none; }
+  .close:active,
+  .openLink:active { transform: none; }
+}
+
+/* Minimized: the call as a round bot button in the same corner (Dec 3 2026). The time sits in a pill to its left. */
+.bot {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 10040;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.botTime {
+  padding: 4px 8px;
+  border-radius: 12px;
+  background: var(--bg-panel, #130330);
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+  color: var(--text-primary, #e0e0ff);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+}
+
+.botFace {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--bg-panel, #130330);
+  border: 2px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  transition: transform 150ms ease, border-color 150ms ease;
+}
+
+.bot[data-phase='live'] .botFace {
+  border-color: var(--accent-green, #00ff88);
+  animation: botPulse 2s ease-in-out infinite;
+}
+
+.bot[data-muted] .botFace { border-color: var(--accent-red, #ff4466); animation: none; }
+
+/* Muted: a red dot with a slash on the bot's shoulder. */
+.botMuted {
+  position: absolute;
+  right: -2px;
+  top: -2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--accent-red, #ff4466);
+  border: 2px solid var(--bg-panel, #130330);
+}
+
+.botMuted::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 2px;
+  bottom: 2px;
+  width: 2px;
+  margin-left: -1px;
+  background: #fff;
+  transform: rotate(45deg);
+}
+
+.bot:hover .botFace { transform: scale(1.06); }
+.bot:active .botFace { transform: scale(0.95); }
+.bot:focus-visible { outline: none; }
+.bot:focus-visible .botFace { outline: 2px solid var(--accent-cyan, #00ffff); outline-offset: 2px; }
+
+@keyframes botPulse {
+  0%, 100% { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), 0 0 0 0 color-mix(in srgb, var(--accent-green, #00ff88) 45%, transparent); }
+  50% { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), 0 0 0 6px color-mix(in srgb, var(--accent-green, #00ff88) 0%, transparent); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bot[data-phase='live'] .botFace { animation: none; }
+  .bot:hover .botFace,
+  .bot:active .botFace { transform: none; }
 }

@@ -25,7 +25,7 @@ import type { Session } from '@/types';
 import { Button, Chip, EmptyState, ListRow, ListSection, MenuButton, Screen, Sheet } from '../kit';
 import type { ContextMenuItem, SwipeAction } from '../kit';
 import { EllipsisIcon, SessionsTabIcon } from '../kit/kitIcons';
-import { CloneIcon, ComputersIcon, ForkIcon, KillIcon, MoreIcon, PinIcon, PhoneCallIcon, PlusIcon, RenameIcon, RestartIcon, SparkIcon, SpeakerIcon } from '../phoneIcons';
+import { AgendaIcon, CloneIcon, ComputersIcon, ForkIcon, KillIcon, MoreIcon, PinIcon, PhoneCallIcon, PlusIcon, RenameIcon, RestartIcon, SparkIcon, SpeakerIcon } from '../phoneIcons';
 import { pinnedMoveOrder } from '@/lib/pinMove';
 import { SearchIcon } from '../projectIcons';
 import { ManageRoomsSheet, RoomIcon } from '../RoomSheets';
@@ -56,6 +56,8 @@ import { putDownToday } from '@/lib/recentPutDown';
 import { isAlerting } from '@/lib/alertNotify';
 import { sessionAlertOf } from '@/lib/sessionAlertLevel';
 import { PutDownIcon } from '@/components/session/PutDownIcon';
+import { agendaButtonLabel, countOpenTasks, openTaskBadge } from '@/lib/agendaCount';
+import { useAgendaStore } from '@/stores/agendaStore';
 import { usePullToRefresh, type PullPhase } from '@/hooks/usePullToRefresh';
 import { showToast } from '@/components/ui/ToastContainer';
 import { refreshSessionList } from '@/lib/sessionRefresh';
@@ -64,7 +66,7 @@ import type { RoomDragRect } from '@/lib/roomDragReorder';
 import { requestRoomChange, useIsRoomWriter } from '@/lib/roomSync';
 import { reorderOpFor, sessionDropOp, type RoomGroupRect } from '@/lib/chat/roomsListModel';
 import { projectOrderAfterDrag } from '@/lib/chat/projectsListModel';
-import { defaultSegment, infoPath, sessionHasChat, sessionPath } from '@/lib/chat/phoneRoutes';
+import { defaultSegment, infoPath, morePath, sessionHasChat, sessionPath } from '@/lib/chat/phoneRoutes';
 import { detectCli } from '@/lib/cliDetect';
 import { restartBlocker } from '@/lib/chat/sessionInfoModel';
 import { markSessionRead, readStamp, useSessionReads } from '@/lib/chat/sessionReads';
@@ -356,6 +358,13 @@ export default function SessionsScreen() {
   // In the iPad's split view the list opens into the right pane (listPane.ts).
   const push = useOpenScreen();
   const openTerminal = useOpenTerminalScreen();
+  // The Agenda button (Dec 5 2026): the open-task count, read once per visit so it shows before Agenda is
+  // opened. Once only: a failed read must not re-arm itself (it looped when keyed on loaded/loading).
+  const openTasks = useAgendaStore((s) => countOpenTasks(s.tasks.values()));
+  useEffect(() => {
+    const agenda = useAgendaStore.getState();
+    if (!agenda.loaded && !agenda.loading) void agenda.fetchTasks();
+  }, []);
   const reads = useSessionReads();
   const now = useClock();
   const { copy, setNotifications, setPinned, markRead } = useSessionActions();
@@ -646,6 +655,10 @@ export default function SessionsScreen() {
 
   const actions = (
     <>
+      <button type="button" className={`${styles.navAction} ${styles.navActionBadged}`} onClick={() => push(morePath('agenda'))} aria-label={agendaButtonLabel(openTasks)}>
+        <AgendaIcon />
+        {openTasks > 0 && <span className={styles.navActionCount} aria-hidden="true">{openTaskBadge(openTasks)}</span>}
+      </button>
       <button type="button" className={styles.navAction} onClick={toggleSearch} aria-label="Search" aria-pressed={searching}>
         <SearchIcon />
       </button>

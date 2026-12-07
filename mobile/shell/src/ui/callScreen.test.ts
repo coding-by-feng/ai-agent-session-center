@@ -142,3 +142,22 @@ describe('renderCall: a call to one session (Dec 2 2026)', () => {
     expect(text(renderCall(call({ session, phase: 'starting', minimized: true }), mac, ctx))).toContain('Calling KTS review on Mac mini…');
   });
 });
+
+describe('renderCall: fixing a misheard word (Dec 8 2026)', () => {
+  it('puts ✎ on your own lines while live, and it opens the fix for that line', () => {
+    const fixCallLine = vi.fn();
+    const live = { actions: new Proxy({ fixCallLine }, { get: (t, k) => (k === 'fixCallLine' ? fixCallLine : vi.fn()) }) } as unknown as ScreenContext;
+    const el = renderCall(call({ lines: [{ role: 'you', text: ' open agent manger ' }, { role: 'aasc', text: 'Opening it.' }] }), mac, live);
+    const fixes = el.querySelectorAll<HTMLButtonElement>('.call-fix');
+    expect(fixes).toHaveLength(1);
+    expect(fixes[0].getAttribute('aria-label')).toBe('Fix misheard words');
+    expect(fixes[0].id).toBe('call-fix-0');
+    fixes[0].click();
+    expect(fixCallLine).toHaveBeenCalledWith('open agent manger');
+  });
+
+  it('has no ✎ once the call ended', () => {
+    const el = renderCall(call({ phase: 'ended', lines: [{ role: 'you', text: 'open agent manger' }] }), mac, ctx);
+    expect(el.querySelector('.call-fix')).toBeNull();
+  });
+});

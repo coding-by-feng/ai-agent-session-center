@@ -10,7 +10,7 @@
 //   POST /voice/call/:id/skill { name }  a /command or $skill for the next question
 //   DELETE /voice/call/:id/attach/:attachId  take one back before the question
 //   GET  /voice/settings          this Mac only: the settings, never the key
-//   PUT  /voice/settings          this Mac only: { apiKey?, voice?, brainCentralId? }
+//   PUT  /voice/settings          this Mac only: { apiKey?, voice?, brainCentralId?, language?, vocabularyFromPrompts? }
 //   POST /voice/dictate { audio, mime }  a held-🎙 clip from the phone app → { text } (dictation.ts). It needs the
 //                                 key but no Voice central: the text goes back to the page's own input box, and
 //                                 the routes that send a prompt check the session as they always do.
@@ -31,6 +31,7 @@ import {
   type CallAttachment,
 } from './callAttach.js';
 import { LiveApiError, type LiveFailure } from './liveApi.js';
+import { LANGUAGES, type Language } from './contextPack.js';
 import { DICTATION_MIME_TYPES, type TranscribeInput } from './dictation.js';
 import {
   publicVoiceSettings, VOICE_NAME_RE, type VoiceSettings, type VoiceSettingsPatch,
@@ -85,8 +86,8 @@ export interface VoiceRouterDeps {
   activeCall(): ActiveCall | null;
   /** The progress of that call for this caller (callProgress.ts), or null when there is none they may see. */
   callProgress?(callId: string, caller: CallOwner): CallProgressView | null;
-  /** A clip's words, through OpenAI (dictation.ts); throws LiveApiError. */
-  transcribe(input: TranscribeInput): Promise<string>;
+  /** A clip's words, through OpenAI (dictation.ts), with this caller's vocabulary; throws LiveApiError. */
+  transcribe(input: TranscribeInput, owner: CallOwner): Promise<string>;
   /** What that call holds for its next question, for this caller (callAttach.ts), or null for another call or device. */
   callAttachments?(callId: string, caller: CallOwner): CallAttachments | null;
   /** Where attached files are saved; the prompt-media folder by default. */
@@ -125,6 +126,8 @@ const settingsBody = z.object({
   apiKey: z.string().trim().min(20).max(300).regex(/^\S+$/).nullable().optional(),
   voice: z.string().regex(VOICE_NAME_RE).optional(),
   brainCentralId: z.string().min(1).max(128).nullable().optional(),
+  language: z.enum(LANGUAGES as [Language, ...Language[]]).optional(),
+  vocabularyFromPrompts: z.boolean().optional(),
 }).strict();
 
 const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
@@ -284,7 +287,7 @@ export function createVoiceRouter(deps: VoiceRouterDeps): Router {
       return;
     }
     try {
-      const text = await deps.transcribe({ apiKey, audio: clip, mime });
+      const text = await deps.transcribe({ apiKey, audio: clip, mime }, owner);
       res.json({ success: true, data: { text } });
     } catch (err) {
       if (err instanceof LiveApiError) {
@@ -374,7 +377,7 @@ export function createVoiceRouter(deps: VoiceRouterDeps): Router {
   router.put('/voice/settings', (req: Request, res: Response) => {
     if (!deps.isLocal(req)) { refuse(res, 404, 'not_found', 'Not found'); return; }
     const parsed = settingsBody.safeParse(req.body);
-    if (!parsed.success) { refuse(res, 400, 'invalid', 'apiKey (20–300 characters, or null), voice (a voice name) or brainCentralId'); return; }
+    if (!parsed.success) { refuse(res, 400, 'invalid', 'apiKey (20–300 characters, or null), voice (a voice name), brainCentralId, language (auto, en or zh) or vocabularyFromPrompts'); return; }
     try {
       const saved = deps.saveSettings(parsed.data as VoiceSettingsPatch);
       res.json({ success: true, data: publicVoiceSettings(saved) });
