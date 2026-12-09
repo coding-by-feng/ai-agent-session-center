@@ -27,6 +27,7 @@ import { roomTools } from './rooms.js';
 import { routingTools } from './routing.js';
 import { sessionCreateTools } from './sessionCreate.js';
 import { sessionTools } from './sessions.js';
+import { computerTools } from './computers.js';
 import { skillNoteTools } from './skillNotes.js';
 import { snippetTools } from './snippets.js';
 import { systemTools } from './system.js';
@@ -35,7 +36,7 @@ import { centralRuntimeTools } from './centralRuntime.js';
 import { taskTools } from './tasks.js';
 
 export const toolsByToolset: Readonly<Record<Toolset, readonly ToolDef[]>> = Object.freeze({
-  sessions: [...sessionTools, ...sessionCreateTools],
+  sessions: [...sessionTools, ...sessionCreateTools, ...computerTools],
   conversation: conversationTools,
   prompts: promptTools,
   tasks: [...taskTools, ...routingTools],

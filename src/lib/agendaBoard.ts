@@ -5,6 +5,7 @@
  */
 import type { AgendaFilter, AgendaTask } from '@/types';
 import { PRIORITY_LABELS, PRIORITY_ORDER, matchesFilter, sortTasks } from '@/lib/agendaTasks';
+import { sortByAgendaOrder } from '@/lib/agendaOrder';
 
 export const AGENDA_QUICK_FILTERS = ['all', 'today', 'overdue', 'stale'] as const;
 export const AGENDA_GROUPINGS = ['priority', 'due', 'tag', 'none'] as const;
@@ -23,7 +24,7 @@ export interface AgendaBoardGroup {
 }
 
 export interface AgendaBoard {
-  /** Open focused tasks, in the order they were focused. No filter touches them. */
+  /** Open focused tasks, in the order they were dragged into, else focused (lib/agendaOrder). No filter touches them. */
   focused: AgendaTask[];
   groups: AgendaBoardGroup[];
   completedTasks: AgendaTask[];
@@ -62,6 +63,16 @@ export function ageLabel(iso: string, now: Date): string | null {
   if (days < 60) return `${days} d`;
   if (days < 365) return `${Math.floor(days / 30.44)} mo`;
   return `${Math.floor(days / 365)} y`;
+}
+
+/** "In progress · 12m": how long it has been in progress, from the minute tick the board already redraws on. */
+export function inProgressLabel(startedAt: string, now: Date): string {
+  const minutes = Math.max(0, Math.floor((now.getTime() - Date.parse(startedAt)) / 60_000));
+  if (!Number.isFinite(minutes) || minutes < 1) return 'In progress';
+  if (minutes < 60) return `In progress · ${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return `In progress · ${hours}h${minutes % 60 ? ` ${minutes % 60}m` : ''}`;
+  return `In progress · ${Math.floor(hours / 24)} d`;
 }
 
 function matchesQuick(task: AgendaTask, quick: AgendaQuickFilter, today: string, now: Date): boolean {
@@ -113,7 +124,7 @@ export function buildAgendaBoard(
   const today = localDate(now);
   const count = (quick: AgendaQuickFilter) => open.filter((t) => matchesQuick(t, quick, today, now)).length;
   return {
-    focused: tasks.filter(isFocused).sort((a, b) => (a.focusedAt ?? '').localeCompare(b.focusedAt ?? '')),
+    focused: sortByAgendaOrder(tasks.filter(isFocused), 'focus'),
     groups: groupTasks(open.filter((t) => matchesQuick(t, view.quick, today, now)), view.groupBy, filter.tag, now),
     completedTasks: sortTasks(matching.filter((t) => t.completed), filter.sortBy),
     counts: { all: count('all'), today: count('today'), overdue: count('overdue'), stale: count('stale') },

@@ -11,6 +11,7 @@
  */
 import { create } from 'zustand';
 import {
+  activeGuideStepIds,
   GUIDE_STORAGE_KEY,
   isGuideComplete,
   readGuideRecord,
@@ -18,7 +19,9 @@ import {
   type GuideRecord,
   type GuideStepId,
 } from '@/lib/firstRunGuide';
+import { IS_LITE } from '@/lib/edition';
 import { LIVE_HINT_STORAGE_KEY } from '@/lib/liveHint';
+import { skillsStepOffered } from '@/lib/skillSuites';
 import { isListedSession } from '@/lib/sessionSort';
 import { useQueueStore } from './queueStore';
 import { useRoomStore } from './roomStore';
@@ -70,7 +73,8 @@ export const useFirstRunGuideStore = create<FirstRunGuideState>((set) => ({
     set((s) => {
       if (s.closed || s.done.has(id)) return s;
       const done = new Set(s.done).add(id);
-      const closed = isGuideComplete(done);
+      // Only the steps this guide shows (Dec 8 2026: Skills, once a suite ships).
+      const closed = isGuideComplete(done, activeGuideStepIds(skillsStepOffered(IS_LITE)));
       save({ closed, done: [...done] });
       return { done, closed };
     }),

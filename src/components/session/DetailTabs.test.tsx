@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { useState } from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 
 import DetailTabs from './DetailTabs';
@@ -468,5 +469,74 @@ describe('DetailTabs — CALL tab (Dec 3 2026)', () => {
     rerender(<DetailTabs {...props} />);
     expect(screen.queryByText('Call Content')).toBeNull();
     expect(screen.getByText('Terminal Content')).toBeVisible();
+  });
+});
+
+describe('DetailTabs: BROWSER tab (Dec 8 2026)', () => {
+  const props = {
+    terminalContent: <div>Terminal Content</div>,
+    promptsContent: <div>Prompts Content</div>,
+    projectContent: <div>Project Content</div>,
+    sessionId: 's1',
+  };
+  beforeEach(() => {
+    try { localStorage.clear(); } catch { /* ignore */ }
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1400 });
+  });
+
+  const tabIds = () => Array.from(document.querySelectorAll('[data-tab]')).map((el) => el.getAttribute('data-tab'));
+
+  it('is there only when the panel gives it content, right after TERMINAL', () => {
+    const { unmount } = render(<DetailTabs {...props} />);
+    expect(tabIds()).not.toContain('browser');
+    unmount();
+    render(<DetailTabs {...props} browserContent={<div>Browser Content</div>} />);
+    expect(tabIds().slice(0, 3)).toEqual(['project', 'terminal', 'browser']);
+    fireEvent.click(screen.getByText('BROWSER'));
+    expect(screen.getByText('Browser Content')).toBeInTheDocument();
+  });
+
+  it('the split pairs TERMINAL with the BROWSER once it was opened, and PROJECT again when that is opened', () => {
+    render(<DetailTabs {...props} browserContent={<div>Browser Content</div>} />);
+    fireEvent.click(screen.getByText('BROWSER'));
+    const browserTab = document.querySelector('[data-tab="browser"]')!;
+    fireEvent.click(browserTab.querySelector('[aria-label="Merge with Terminal"]')!);
+    expect(screen.getByText('Terminal Content')).toBeInTheDocument();
+    expect(screen.getByText('Browser Content')).toBeInTheDocument();
+    expect(localStorage.getItem('split-pair:s1')).toBe('browser');
+
+    // On PROJECT the merge icon moves the split there instead of ending it.
+    const projectTab = document.querySelector('[data-tab="project"]')!;
+    fireEvent.click(projectTab.querySelector('[aria-label="Merge with Terminal"]')!);
+    expect(localStorage.getItem('split-pair:s1')).toBe('project');
+    expect(screen.getByText('Project Content')).toBeInTheDocument();
+    // BROWSER stays mounted (hidden) once opened, so its page isn't reloaded: exactly one copy.
+    expect(screen.getAllByText('Browser Content')).toHaveLength(1);
+    expect(localStorage.getItem('split-terminal-project:s1')).toBe('1');
+  });
+
+  it('PROJECT keeps its state (an unsaved draft) through split toggles and pair changes', () => {
+    function Draft() {
+      const [text, setText] = useState('');
+      return <textarea aria-label="draft" value={text} onChange={(e) => setText(e.target.value)} />;
+    }
+    render(<DetailTabs {...props} projectContent={<Draft />} browserContent={<div>Browser Content</div>} />);
+    fireEvent.click(screen.getByText('PROJECT'));
+    fireEvent.change(screen.getByLabelText('draft'), { target: { value: 'unsaved' } });
+    const projectTab = () => document.querySelector('[data-tab="project"]')!;
+    const browserTab = () => document.querySelector('[data-tab="browser"]')!;
+    fireEvent.click(projectTab().querySelector('[aria-label="Merge with Terminal"]')!); // split on, PROJECT in it
+    expect((screen.getByLabelText('draft') as HTMLTextAreaElement).value).toBe('unsaved');
+    fireEvent.click(screen.getByText('BROWSER')); // BROWSER takes the split
+    fireEvent.click(browserTab().querySelector('[aria-label="Separate tabs"]')!); // split off
+    fireEvent.click(screen.getByText('PROJECT'));
+    expect((screen.getByLabelText('draft') as HTMLTextAreaElement).value).toBe('unsaved');
+    expect(screen.getAllByLabelText('draft')).toHaveLength(1);
+  });
+
+  it('only PROJECT has the detach-into-a-window icon', () => {
+    render(<DetailTabs {...props} browserContent={<div>Browser Content</div>} />);
+    const browserTab = document.querySelector('[data-tab="browser"]')!;
+    expect(browserTab.querySelector('[aria-label="Detach Project into its own window"]')).toBeNull();
   });
 });

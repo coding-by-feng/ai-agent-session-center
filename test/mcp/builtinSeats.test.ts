@@ -33,7 +33,9 @@ function world() {
   };
   let n = 0;
   const launch = vi.fn(async (l: SeatLaunch) => {
-    const record = registry.mint({ centralId: l.centralId, kind: l.seat, scopeRef: null, cli: l.cli, permissionMode: null });
+    // As the wiring does: Cleanup is a global central with its own name.
+    const kind = l.seat === 'cleanup' ? 'global' as const : l.seat;
+    const record = registry.mint({ centralId: l.centralId, kind, scopeRef: null, cli: l.cli, permissionMode: null, ...(l.seat === 'cleanup' ? { name: 'Cleanup' } : {}) });
     await Promise.resolve();
     registry.attachTerminal(record.centralId, `term-${++n}`);
     return { centralId: record.centralId, sessionId: addCard(record.centralId).sessionId };
@@ -247,3 +249,56 @@ describe('a seat being changed', () => {
     expect(seats.heldElsewhere({ sessionId: 'x' } as Session)).toBeNull();
   });
 });
+
+// Dec 8 2026: the agent is chosen on Start, and a third seat, Cleanup, is a global central of its own.
+describe('choosing the agent, and the Cleanup seat', () => {
+  it('starts Global with Codex when asked, keeps it, and drops the Claude model', async () => {
+    const w = world();
+    const seats = w.make();
+    await seats.start('global', { cli: 'codex' });
+    expect(w.launch.mock.calls[0][0]).toMatchObject({ seat: 'global', cli: 'codex', model: undefined, effort: undefined });
+    expect(JSON.parse(readFileSync(file, 'utf8')).global).toMatchObject({ cli: 'codex' });
+  });
+
+  it('switching back to Claude after a stop relaunches the same central with Claude\'s defaults', async () => {
+    const w = world();
+    const seats = w.make();
+    await seats.start('global', { cli: 'codex' });
+    const first = w.launch.mock.calls[0][0];
+    w.dead.add('term-1');
+    await seats.start('global', { cli: 'claude' });
+    const second = w.launch.mock.calls[1][0];
+    expect(second).toMatchObject({ cli: 'claude', model: 'sonnet', effort: 'medium' });
+    expect(second.centralId).toBe(w.registry.list().find((c) => c.cli === 'claude')?.centralId);
+    expect(first.seat).toBe('global');
+  });
+
+  it('a running seat is opened, not restarted, whatever agent is asked for', async () => {
+    const w = world();
+    const seats = w.make();
+    const id = await seats.start('global');
+    expect(await seats.start('global', { cli: 'codex' })).toBe(id);
+    expect(w.launch).toHaveBeenCalledTimes(1);
+  });
+
+  it('Agenda stays Claude even when Codex is asked for', async () => {
+    const w = world();
+    const seats = w.make();
+    await seats.start('agenda', { cli: 'codex' });
+    expect(w.launch.mock.calls[0][0]).toMatchObject({ seat: 'agenda', cli: 'claude' });
+  });
+
+  it('Cleanup is never adopted from a global central, and Global never adopts Cleanup\'s', async () => {
+    const w = world();
+    const seats = w.make();
+    const cleanupSession = await seats.start('cleanup');
+    const cleanupId = w.registry.list().find((c) => c.name === 'Cleanup')!.centralId;
+    expect(seats.seatOf(cleanupId)).toBe('cleanup');
+    expect(seats.running(cleanupId)).toBe(cleanupSession);
+    // Global is empty: a new global central is adopted, Cleanup's is not.
+    const g = w.registry.mint(globalInput());
+    expect(seats.seatOf(g.centralId)).toBe('global');
+    expect(w.make().seatOf(cleanupId)).toBe('cleanup');
+  });
+});
+

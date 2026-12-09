@@ -51,6 +51,8 @@ import { createCloudAliases, type CloudAliasesService } from './cloud/aliases.js
 import { createCloudAliasesRouter } from './cloud/aliasRouter.js';
 import { createRemoteAccessRouter } from './cloud/remoteAccessRouter.js';
 import { createMachinesRouter, type MachinesRoutesDeps } from './cloud/machinesRouter.js';
+import { createAgendaSyncRouter } from './cloud/agendaSyncRouter.js';
+import type { AgendaSync } from './cloud/agendaSync.js';
 import { createAccountDevicesRouter } from './cloud/accountDevicesRouter.js';
 import { USAGE_WINDOW_DAYS, usageById, type TokenUse } from './resourceUsage.js';
 import type { RemoteAccess } from './cloud/remoteAccess.js';
@@ -67,6 +69,8 @@ export interface ResourceRouterDeps {
   remoteAccess?: RemoteAccess;
   /** Plan 18, stage 2: the account's computers, access tickets and this computer's account settings (/cloud/machines). */
   cloudMachines?: MachinesRoutesDeps;
+  /** Agenda cloud sync (Dec 8 2026): its status and switch at /cloud/agenda. */
+  cloudAgenda?: Pick<AgendaSync, 'status' | 'enable' | 'disable' | 'syncNow'>;
   /**
    * Plan 18, "Manage devices": called with the backend device id after DELETE /cloud/account/devices/:id succeeded,
    * so this machine drops its own record of that device at once (mobile/accountDeviceReconcile.ts).
@@ -257,6 +261,10 @@ export function createResourceRouter(deps: ResourceRouterDeps): Router {
   // Plan 18, stage 2: before the cloud block too, so nothing under /cloud/machines reaches the generic routers.
   if (deps.cloudMachines) {
     router.use('/cloud/machines', createMachinesRouter(deps.cloudMachines, isSameOriginWrite));
+  }
+  // Agenda sync (Dec 8 2026): ahead of the cloud block for the same reason.
+  if (deps.cloudAgenda) {
+    router.use('/cloud/agenda', createAgendaSyncRouter(deps.cloudAgenda, isSameOriginWrite));
   }
   if (deps.cloud) {
     const cloud = deps.cloud;

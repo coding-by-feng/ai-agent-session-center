@@ -91,6 +91,8 @@ export interface ElectronAPI {
    *  AI Popups/Notes/Queue) out into its own native window, draggable to another
    *  monitor. De-duped by sessionId. Electron-only. */
   openSessionWindow?(opts: { sessionId: string; label?: string }): Promise<{ ok: boolean }>
+  /** The session BROWSER tab's page in its own window: no preload, the browser's own partition (Dec 8 2026). Electron-only. */
+  openBrowserWindow?(opts: { url: string }): Promise<{ ok: boolean }>
   /** Called FROM a popped-out session window: focuses the main window, tells it
    *  to return to the session list (deselects the session), then closes the
    *  calling popout. Electron-only. */

@@ -3108,13 +3108,24 @@ function declinedOpenDialog(session: Session, stopped: StoppedTurn): boolean {
   return callTurns.get(session)?.get(toolUseId) === stopped.turnId;
 }
 
+/**
+ * The stopped turn is the running prompt under the new id Claude gave it: a prompt submitted while
+ * Claude was still busy (its Stop hooks) is queued, and runs under a NEW promptId, so its
+ * UserPromptSubmit's id never matches the marker (Dec 8 2026: Stop "did nothing"). Its first entry
+ * was written after that submit; an older turn's was written before it.
+ */
+function renamedRunningTurn(stopped: StoppedTurn, promptedAt: number | undefined): boolean {
+  return promptedAt !== undefined && typeof stopped.turnStartedAt === 'number' && stopped.turnStartedAt >= promptedAt;
+}
+
 function endTurnStoppedByUser(session: Session, stopped: StoppedTurn): void {
   if (!STOPPABLE_STATUSES.has(session.status)) return;
   const running = turnIds.get(session);
-  if (running && stopped.turnId && stopped.turnId !== running && !declinedOpenDialog(session, stopped)) return;
   // Stamped as its prompt arrived: the marker Claude writes for a prompt typed into a busy
   // turn, in whichever order it reached the file.
   const promptedAt = turnPromptedAt.get(session);
+  if (running && stopped.turnId && stopped.turnId !== running
+    && !declinedOpenDialog(session, stopped) && !renamedRunningTurn(stopped, promptedAt)) return;
   if (stopped.at !== null && promptedAt !== undefined && Math.abs(stopped.at - promptedAt) <= TYPED_PROMPT_MARKER_MS) return;
   // A subagent's open dialog keeps the card in approval, and every later write re-reads the marker.
   const turn = stopped.turnId ?? running ?? '';

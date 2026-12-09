@@ -242,3 +242,37 @@
   .bot:hover .botFace,
   .bot:active .botFace { transform: none; }
 }
+
+/* Dec 8 2026: the bot is dragged by an offset from its corner (useDragPosition), and paused calls look still. */
+.bot {
+  translate: var(--drag-x, 0px) var(--drag-y, 0px);
+  touch-action: none;
+  cursor: grab;
+}
+.bot:active { cursor: grabbing; }
+
+.bot[data-paused] .botFace { border-color: var(--text-secondary, #8888aa); animation: none; }
+
+/* Paused: two bars on the bot's shoulder, where Muted puts its red dot. */
+.botPaused {
+  position: absolute;
+  right: -2px;
+  top: -2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--text-secondary, #8888aa);
+  border: 2px solid var(--bg-panel, #130330);
+}
+
+.botPaused::before,
+.botPaused::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  width: 2px;
+  background: #fff;
+}
+.botPaused::before { left: 3px; }
+.botPaused::after { right: 3px; }

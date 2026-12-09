@@ -7,6 +7,7 @@
 //
 // Never acts on a link without a tap: a scanned, pasted, typed or opened link
 // only ever leads to "Pair with <Mac>?".
+import { requestedComputer, withComputerList } from './computerList.js';
 import { isAuthCallback } from './accountSignIn.js';
 import { createAccountWiring } from './accountWiring.js';
 import type { Candidate } from './connectionPlan.js';
@@ -454,7 +455,8 @@ export function createShellApp(
 
   function leaveFor(out: Extract<OpenOutcome, { kind: 'navigate' }>): void {
     show({ name: 'connecting', macId: out.mac.id, back: '/', reauth: false, status: `Loading ${out.mac.name}…` });
-    deps?.navigator.go(out.url);
+    // Dec 9 2026: the page's devices switcher needs this phone's computers (names only: computerList.ts).
+    deps?.navigator.go(withComputerList(out.url, out.macs, out.mac.id));
   }
 
   /** Save the home-network choice for `mac` and let the WebView reach its addresses accordingly. */
@@ -725,6 +727,12 @@ export function createShellApp(
     if (asked.get('tap') === '1') {
       // Nov 27 2026: `switch=1` (the Sessions host line, More → Switch AASC): the page was the computer used last,
       // so its row says "Using now" and the bar goes back to it.
+      // Dec 9 2026: a chip of the page's devices switcher asks for one computer; a saved, approved one opens at once.
+      const wanted = requestedComputer(asked, macs);
+      if (wanted) {
+        await connect(wanted, '/', false);
+        return;
+      }
       if (asked.get('switch') === '1') {
         const from = find((await d.store.get(LAST_MAC_KEY)) ?? '');
         switchFrom = from?.status === 'active' ? from.id : null;

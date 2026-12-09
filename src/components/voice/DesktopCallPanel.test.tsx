@@ -23,7 +23,7 @@ const session = (over: Partial<Session> = {}) => ({
 }) as unknown as Session;
 
 beforeEach(() => {
-  useVoiceCallStore.setState({ phase: 'idle', target: null, callId: null, message: null, muted: false, startedAt: null, lines: [], sessionState: null, transcriptShown: false, minimized: false });
+  useVoiceCallStore.setState({ phase: 'idle', target: null, callId: null, message: null, muted: false, paused: false, panelClosed: false, startedAt: null, lines: [], sessionState: null, transcriptShown: false, minimized: false });
 });
 
 describe('DesktopCallPanel', () => {
@@ -192,3 +192,64 @@ describe('pageRequester', () => {
     expect(init.headers).not.toHaveProperty('Authorization');
   });
 });
+
+describe('DesktopCallPanel ＋ Add (Dec 8 2026)', () => {
+  const chip = (key: string, state: 'ready' | 'failed') => ({ key, name: `${key}.png`, kind: null, state, id: null, message: null, preview: null, readyAt: null });
+
+  it('offers ＋ Add and says how many things wait, while the CALL tab is not showing', () => {
+    useVoiceCallStore.setState({ phase: 'live', target: TARGET, callId: 'c1', startedAt: Date.now(), added: [chip('a', 'ready'), chip('b', 'ready'), chip('c', 'failed')] });
+    render(<DesktopCallPanel />);
+    const panel = screen.getByRole('region', { name: 'Call with KTS review' });
+    expect(within(panel).getByRole('button', { name: '＋ Add' })).toBeTruthy();
+    expect(within(panel).getByRole('button', { name: /2 things go with your next question · 1 couldn’t be added/ })).toBeTruthy();
+  });
+
+  it('leaves both to the CALL tab while it shows, and says nothing while nothing is added', () => {
+    useVoiceCallStore.setState({ phase: 'live', target: TARGET, callId: 'c1', startedAt: Date.now(), added: [], transcriptShown: false });
+    const { unmount } = render(<DesktopCallPanel />);
+    expect(screen.queryByText(/with your next question/)).toBeNull();
+    unmount();
+    useVoiceCallStore.setState({ transcriptShown: true, added: [chip('a', 'ready')] });
+    render(<DesktopCallPanel />);
+    expect(screen.queryByRole('button', { name: '＋ Add' })).toBeNull();
+    expect(screen.queryByText(/with your next question/)).toBeNull();
+  });
+});
+
+// Dec 8 2026: Pause, and a finished call's ✕ hides the panel only.
+describe('DesktopCallPanel: Pause and closing a finished call', () => {
+  it('Pause / Resume beside Mute; paused, the status says so and Mute waits', async () => {
+    const user = userEvent.setup();
+    const togglePause = vi.fn(() => useVoiceCallStore.setState({ paused: !useVoiceCallStore.getState().paused }));
+    useVoiceCallStore.setState({ phase: 'live', target: TARGET, startedAt: Date.now(), togglePause });
+    render(<DesktopCallPanel />);
+    await user.click(screen.getByRole('button', { name: 'Pause' }));
+    expect(togglePause).toHaveBeenCalled();
+    expect(screen.getByText(/^Paused · /)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Resume' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Mute' })).toBeDisabled();
+  });
+
+  it('the folded bot shows a paused call', () => {
+    useVoiceCallStore.setState({ phase: 'live', target: TARGET, startedAt: Date.now(), paused: true, minimized: true });
+    render(<DesktopCallPanel />);
+    expect(screen.getByRole('button', { name: /Paused/ }).getAttribute('data-paused')).toBe('true');
+  });
+
+  it('a finished call whose panel was closed draws nothing (its CALL tab keeps the transcript)', () => {
+    useVoiceCallStore.setState({ phase: 'ended', target: TARGET, panelClosed: true, lines: [{ role: 'you', text: 'hi', at: 1 }] });
+    render(<DesktopCallPanel />);
+    expect(screen.queryByRole('region')).toBeNull();
+  });
+});
+
+describe('DesktopCallPanel: Call AASC (Dec 9 2026)', () => {
+  it('a call with no session offers no transcript link: there is no session tab to open', () => {
+    useVoiceCallStore.setState({ phase: 'live', target: { sessionId: null, title: 'AASC' }, startedAt: Date.now(), lines: [{ role: 'central', text: 'Two sessions need you.', at: 1 }] });
+    render(<DesktopCallPanel />);
+    expect(screen.getByRole('region', { name: 'Call with AASC' })).toBeTruthy();
+    expect(screen.getByText('Two sessions need you.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Open transcript/ })).toBeNull();
+  });
+});
+

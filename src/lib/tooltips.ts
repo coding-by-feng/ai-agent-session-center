@@ -30,6 +30,23 @@ export const tooltips = {
     label: 'Separate tabs',
     description: 'Stop the stacked view and return Terminal and Project to individual tabs.',
   },
+  // The same layouts with the BROWSER tab in Project's place (Dec 8 2026).
+  mergeBrowserTerminal: {
+    label: 'Merge with Terminal',
+    description: 'Show Terminal and Browser side-by-side in this tab with a draggable divider.',
+  },
+  splitBrowserTerminal: {
+    label: 'Separate tabs',
+    description: 'Stop the side-by-side view and return Terminal and Browser to individual tabs.',
+  },
+  stackBrowserTerminal: {
+    label: 'Stack under Terminal',
+    description: 'Show Terminal on top and Browser below in this tab, split by a draggable horizontal divider.',
+  },
+  unstackBrowserTerminal: {
+    label: 'Separate tabs',
+    description: 'Stop the stacked view and return Terminal and Browser to individual tabs.',
+  },
   floatProject: {
     label: 'Detach Project into its own window',
     description: 'Open the Project browser in a separate OS window you can drag to another monitor.',
@@ -174,6 +191,15 @@ export const tooltips = {
     label: 'End call',
     description: 'Ends the voice call with this session.',
   },
+  // Dec 9 2026: the header's Call AASC (the Voice central, as on the phone) and the LIVE card's 📞.
+  callAasc: {
+    label: 'Call AASC',
+    description: 'A voice call with AASC: ask about or hand work to any session. Your Voice central does the work (Settings → ADVANCED). Uses the OpenAI key in Settings → Voice.',
+  },
+  callAascEnd: {
+    label: 'End call with AASC',
+    description: 'Ends the voice call with AASC.',
+  },
   termVoiceStart: {
     label: 'Start Codex voice',
     description: "Starts Codex's own spoken conversation (/voice) on this Mac's microphone and speakers.",
@@ -317,6 +343,10 @@ export const tooltips = {
   projNewFolder: {
     label: 'New folder',
     description: 'Create a new folder in the currently selected folder.',
+  },
+  projUpload: {
+    label: 'Upload files',
+    description: 'Send files from this device into the selected folder. You can also drop files or whole folders on the tree.',
   },
   projOpenInTab: {
     label: 'Open project in new tab',

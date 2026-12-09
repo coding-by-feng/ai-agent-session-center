@@ -1,4 +1,5 @@
-// builtinSeats.ts — the two sessions AASC provides itself: the Global central and the Agenda session.
+// builtinSeats.ts — the sessions AASC provides itself: the Global central, the Agenda session and (Dec 8 2026) the
+// Cleanup central, a global-scope central whose job is proposing which sessions to close.
 //
 // A seat is a central id kept in a small file, with the CLI, model and effort it last ran with. It starts when the
 // person asks; a running one comes back with the workspace like any card, under the same id. The file never holds a
@@ -13,7 +14,11 @@ import log from '../logger.js';
 import { resolveCentralSession, type CentralRegistry } from './centrals.js';
 import type { CliKind } from './types.js';
 
-const SEATS: readonly BuiltinSeatId[] = ['global', 'agenda'];
+const SEATS: readonly BuiltinSeatId[] = ['global', 'agenda', 'cleanup'];
+/** The seats that may run Codex (Dec 8 2026: chosen on Start). Agenda stays Claude: it runs with Claude's tool limits. */
+const CODEX_SEATS: ReadonlySet<BuiltinSeatId> = new Set(['global', 'cleanup']);
+/** The seats an empty seat fills from the first live central of that kind (Global only: Cleanup is never adopted). */
+const ADOPTING: ReadonlySet<BuiltinSeatId> = new Set(['global', 'agenda']);
 const EFFORTS: ReadonlySet<string> = new Set(['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultracode']);
 /** Both go into a launch line unquoted. */
 const MODEL = /^[a-zA-Z0-9._-]{1,100}$/;
@@ -47,8 +52,11 @@ export interface BuiltinSeats {
   seatOf(centralId: string): BuiltinSeatId | null;
   /** The card of a central that runs in a live terminal, or null. */
   running(centralId: string): string | null;
-  /** The seat's session, started when it is not running. */
-  start(seat: BuiltinSeatId): Promise<string>;
+  /**
+   * The seat's session, started when it is not running. `cli` (Dec 8 2026): the agent to start it with, kept for
+   * the next start; ignored while it runs and for a seat that runs Claude only.
+   */
+  start(seat: BuiltinSeatId, opts?: { cli?: CliKind }): Promise<string>;
   /** The session that holds this card's seat when it is not the card itself: the card must not be relaunched. */
   heldElsewhere(card: Pick<Session, 'sessionId' | 'central'>): string | null;
   /** When the start of this central's seat, if one is under way, is over. Never rejects. */
@@ -61,7 +69,7 @@ const fresh = (): Seat => ({ cli: 'claude', model: 'sonnet', effort: 'medium' })
 function seatFrom(raw: unknown, id: BuiltinSeatId): Seat {
   if (!raw || typeof raw !== 'object') return fresh();
   const r = raw as Record<string, unknown>;
-  const cli: CliKind = r.cli === 'codex' && id === 'global' ? 'codex' : 'claude';
+  const cli: CliKind = r.cli === 'codex' && CODEX_SEATS.has(id) ? 'codex' : 'claude';
   const base: Seat = cli === 'claude' ? fresh() : { cli };
   return {
     ...base,
@@ -82,11 +90,13 @@ export function createBuiltinSeats(deps: BuiltinSeatsDeps): BuiltinSeats {
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') log.warn('mcp', 'The built-in seats file cannot be read: starting without it');
     }
-    return { global: seatFrom(raw.global, 'global'), agenda: seatFrom(raw.agenda, 'agenda') };
+    return { global: seatFrom(raw.global, 'global'), agenda: seatFrom(raw.agenda, 'agenda'), cleanup: seatFrom(raw.cleanup, 'cleanup') };
   }
 
   let seats = read();
   const starting = new Map<BuiltinSeatId, Promise<string>>();
+  /** Seats whose launch is under way, marked before it mints (the mint announces the central at once). */
+  const launching = new Set<BuiltinSeatId>();
 
   function save(next: Record<BuiltinSeatId, Seat>): void {
     if (JSON.stringify(next) === JSON.stringify(seats)) return;
@@ -107,7 +117,11 @@ export function createBuiltinSeats(deps: BuiltinSeatsDeps): BuiltinSeats {
     let next = seats;
     for (const id of SEATS) {
       const known = next[id].centralId;
-      const centralId = known ?? live.find((c) => c.kind === id)?.centralId;
+      // Never another seat's central: Cleanup's is a global central too.
+      const held = new Set(SEATS.flatMap((other) => (other !== id && next[other].centralId ? [next[other].centralId] : [])));
+      // While Cleanup starts, its new global central is announced before its id is written down: adopt nothing then.
+      const mayAdopt = ADOPTING.has(id) && !(id === 'global' && launching.has('cleanup'));
+      const centralId = known ?? (mayAdopt ? live.find((c) => c.kind === id && !held.has(c.centralId))?.centralId : undefined);
       if (centralId === undefined) continue;
       const record = live.find((c) => c.centralId === centralId);
       const card = resolveCentralSession(centralId, sessions());
@@ -144,17 +158,27 @@ export function createBuiltinSeats(deps: BuiltinSeatsDeps): BuiltinSeats {
     return made.sessionId;
   }
 
-  function start(id: BuiltinSeatId): Promise<string> {
+  function start(id: BuiltinSeatId, opts: { cli?: CliKind } = {}): Promise<string> {
     const under = starting.get(id);
     if (under) return under;
     observe();
     const held = seats[id].centralId;
     const card = held === undefined ? null : running(held);
     if (card !== null) return Promise.resolve(card);
+    // The agent asked for, after `observe` read the last one: another CLI knows none of the last one's models.
+    const cli = opts.cli === 'codex' && !CODEX_SEATS.has(id) ? undefined : opts.cli;
+    if (cli !== undefined && cli !== seats[id].cli) {
+      const { centralId } = seats[id];
+      save({ ...seats, [id]: { ...(cli === 'claude' ? fresh() : { cli }), ...(centralId === undefined ? {} : { centralId }) } });
+    }
     if (held !== undefined && sessions().some((s) => s.central?.centralId === held && deps.isRestarting?.(s.sessionId))) {
       return Promise.reject(new Error('It is restarting. Try again in a moment.'));
     }
-    const going = launch(id).finally(() => starting.delete(id));
+    launching.add(id);
+    const going = launch(id).finally(() => {
+      starting.delete(id);
+      launching.delete(id);
+    });
     starting.set(id, going);
     return going;
   }

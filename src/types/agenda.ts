@@ -7,6 +7,12 @@ export type AgendaPriority = 'low' | 'medium' | 'high' | 'urgent';
 export interface AgendaSessionLink {
   sessionId: string;
   title: string;
+  /**
+   * Another paired AASC computer's session (Dec 8 2026): that computer's id (remote-computers.md) and its name when
+   * linked. Absent for a session on this computer. A link is identified by computer + session id.
+   */
+  computerId?: string;
+  computer?: string;
   /** ISO timestamp. */
   linkedAt: string;
 }
@@ -22,6 +28,11 @@ export interface AgendaTask {
   completedAt?: string;   // ISO timestamp
   /** When it was put in Focus; absent = not focused. A completed task never has one. */
   focusedAt?: string;
+  /** When work on it started (Dec 8 2026, the card's ▶ In progress); absent = not in progress. Completing clears it. */
+  startedAt?: string;
+  /** Its place when dragged (Dec 8 2026): lower comes first, within FOCUS or the list's Manual sort. Absent = never
+   *  dragged, placed by `agendaOrderKey`. Entering or leaving FOCUS clears it: the two sections are ordered apart. */
+  order?: number;
   /** The sessions it was linked to, oldest first (Dec 2 2026); absent = none. The title is kept because a session id
    *  outlives its card: an ended session's link still has a name. */
   sessions?: AgendaSessionLink[];
@@ -34,5 +45,5 @@ export interface AgendaFilter {
   priority: AgendaPriority | 'all';
   tag: string | 'all';
   showCompleted: boolean;
-  sortBy: 'priority' | 'dueDate' | 'createdAt';
+  sortBy: 'priority' | 'dueDate' | 'createdAt' | 'manual';
 }

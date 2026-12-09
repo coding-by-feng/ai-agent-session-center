@@ -1,0 +1,61 @@
+// POST /api/mcp/builtin/:seat/start (server/mcp/http.ts), Dec 8 2026: the Cleanup seat, and the agent a seat starts
+// with. Mounted on a real Express app with the real gate; the seats are a fake, so no terminal or process is reached.
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import express from 'express';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createCentralRegistry } from '../../server/mcp/centrals.js';
+import { createCentralsRouter } from '../../server/mcp/http.js';
+import { testDeliver } from './deliverFixtures.js';
+
+vi.mock('../../server/logger.js', () => ({ default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), debugJson: vi.fn(), isDebug: false } }));
+
+let server: Server | undefined;
+afterEach(async () => {
+  if (server) {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server?.close(() => resolve()));
+    server = undefined;
+  }
+});
+
+async function rig() {
+  const start = vi.fn(async () => 'sess-1');
+  const router = createCentralsRouter({
+    registry: createCentralRegistry(),
+    sessions: () => [],
+    broadcastByLocality: () => {},
+    deliver: testDeliver().deliver,
+    seats: { seatOf: () => null, running: () => null, start },
+  });
+  const app = express();
+  app.use(express.json());
+  app.use('/api', router);
+  server = createServer(app);
+  await new Promise<void>((resolve) => server?.listen(0, '127.0.0.1', resolve));
+  const port = (server.address() as AddressInfo).port;
+  const post = (seat: string, body: unknown) =>
+    fetch(`http://127.0.0.1:${port}/api/mcp/builtin/${seat}/start`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+  return { start, post };
+}
+
+describe('starting a built-in seat', () => {
+  it('starts Cleanup, and passes the chosen agent on', async () => {
+    const r = await rig();
+    expect((await r.post('cleanup', { start: true })).status).toBe(200);
+    expect(r.start).toHaveBeenLastCalledWith('cleanup', {});
+    expect(await (await r.post('global', { start: true, cli: 'codex' })).json()).toEqual({ ok: true, sessionId: 'sess-1' });
+    expect(r.start).toHaveBeenLastCalledWith('global', { cli: 'codex' });
+  });
+
+  it('refuses Codex for Agenda, an unknown agent, an unknown key and an unknown seat', async () => {
+    const r = await rig();
+    expect((await r.post('agenda', { start: true, cli: 'codex' })).status).toBe(400);
+    expect((await r.post('global', { start: true, cli: 'opencode' })).status).toBe(400);
+    expect((await r.post('global', { start: true, extra: 1 })).status).toBe(400);
+    expect((await r.post('tidy', { start: true })).status).toBe(404);
+    expect(r.start).not.toHaveBeenCalled();
+  });
+});

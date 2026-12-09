@@ -302,12 +302,13 @@ describe('registration', () => {
     // The phase 1 tools: a later phase's tools (send, delegate, answer...) are filed in the same toolsets.
     const names = (set: keyof typeof toolsByToolset) => toolsByToolset[set].filter((t) => t.phase === 1).map((t) => t.name);
 
-    expect(names('sessions')).toEqual(P1_TOOLS.slice(0, 4));
+    // Peer control's three reads (Dec 8 2026) are filed under sessions too, for a global central only.
+    expect(names('sessions')).toEqual([...P1_TOOLS.slice(0, 4), 'computer_list', 'computer_session_list', 'computer_session_get']);
     expect(names('conversation')).toEqual(P1_TOOLS.slice(4, 15));
     expect(names('prompts')).toEqual(['command_list']);
     expect(names('requests')).toEqual(['request_list']);
     expect(names('system')).toEqual(P1_TOOLS.slice(17));
-    const task8 = allTools().filter((t) => t.phase === 1 && TASK_8_TOOLSETS.includes(t.toolset));
+    const task8 = allTools().filter((t) => t.phase === 1 && TASK_8_TOOLSETS.includes(t.toolset) && !t.name.startsWith('computer_'));
     expect(task8.map((t) => t.name).sort()).toEqual([...P1_TOOLS].sort());
     expect(task8).toHaveLength(28);
   });
@@ -374,7 +375,8 @@ describe('registration', () => {
 
     // Its phase 1 tools: the later phases' tools of the same toolsets (send, delegate, the queue's writes) come on top.
     const phase1 = new Set(allTools().filter((t) => t.phase === 1).map((t) => t.name));
-    for (const [central, count] of [[asGlobal, 31], [asRoom, 32], [asProject, 42]] as const) {
+    // A global one also the 3 computer_* reads (peer control, Dec 8 2026).
+    for (const [central, count] of [[asGlobal, 34], [asRoom, 32], [asProject, 42]] as const) {
       const names = (await central.client.listTools()).tools.map((t) => t.name).filter((name) => phase1.has(name));
       expect(names, central.record.kind).toHaveLength(count);
       expect(P1_TOOLS.every((name) => names.includes(name)), central.record.kind).toBe(true);

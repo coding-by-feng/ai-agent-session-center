@@ -52,6 +52,9 @@ import PairingAddressChoice from './PairingAddressChoice';
 import { pairedDeviceKind, pairedDeviceNoun } from '@/lib/deviceKind';
 import { findReplaceCandidates, type ReplaceCandidate } from '@/lib/phoneReplaceCandidates';
 import DeviceKindIcon from '@/components/layout/DeviceKindIcon';
+import { IS_LITE } from '@/lib/edition';
+import { loadPeerLevels, type PeerComputer } from '@/lib/peerControlApi';
+import PeerControlToggle from './PeerControlToggle';
 import styles from '@/styles/modules/PhonePairing.module.css';
 
 /** How often the list refreshes while the panel is open. */
@@ -233,6 +236,9 @@ export default function PhonePairing() {
   const [choice, setChoice] = useState<PairingAddressKind[]>(readPairingChoice);
   /** The device ids listed when the open card was made: any other one means its code was used. */
   const openedWith = useRef<Set<string> | null>(null);
+  /** What each paired computer's centrals may read here (peer control, Full only); null from another device or an older server. */
+  const [peerLevels, setPeerLevels] = useState<Map<string, PeerComputer> | null>(null);
+  const [peerReload, setPeerReload] = useState(0);
 
   const refreshCloud = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -291,6 +297,17 @@ export default function PhonePairing() {
       clearInterval(timer);
     };
   }, [refreshCloud]);
+
+  // Loaded when the set of active paired computers changes and after a switch is flipped, not on the 2-second poll.
+  const computerIds = phones.filter((p) => p.platform === 'desktop' && p.status === 'active').map((p) => p.id).join(' ');
+  useEffect(() => {
+    if (IS_LITE || computerIds === '') return undefined;
+    const controller = new AbortController();
+    void loadPeerLevels(controller.signal).then((found) => {
+      if (!controller.signal.aborted) setPeerLevels(found);
+    });
+    return () => controller.abort();
+  }, [computerIds, peerReload]);
 
   const remaining = pairing ? secondsLeft(pairing.expiresAt, now) : 0;
   const pairingLive = pairing !== null && remaining > 0;
@@ -503,6 +520,14 @@ export default function PhonePairing() {
                   {[p.approvedAt ? `paired ${shortDate(p.approvedAt)}` : null, `last seen ${relative(p.lastSeenAt)}`]
                     .filter(Boolean).join(' · ')}
                 </span>
+                {p.platform === 'desktop' && p.status === 'active' && peerLevels?.get(p.id) && (
+                  <PeerControlToggle
+                    computer={peerLevels.get(p.id) as PeerComputer}
+                    now={now}
+                    onChanged={() => setPeerReload((n) => n + 1)}
+                    onError={setError}
+                  />
+                )}
                 {editing?.id !== p.id && (
                   <span className={`${styles.actions} ${styles.phoneActions}`}>
                     {confirmRevoke === p.id ? (

@@ -23,3 +23,8 @@
 .word, .failed { flex: none; font-weight: 600; }
 .failed { color: color-mix(in srgb, var(--accent-red) 60%, var(--text-primary)); }
 @media (pointer: coarse) { .seat { min-height: 44px; } }
+
+/* Dec 8 2026: Start and the agent ▾ as one row; the start button keeps the width. */
+.seatRow { display: flex; align-items: stretch; gap: 4px; min-width: 0; }
+.seatRow > .seat { flex: 1 1 auto; }
+.agentMenu { flex: none; }

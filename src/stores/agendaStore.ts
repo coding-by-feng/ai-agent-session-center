@@ -8,15 +8,29 @@ import { create } from 'zustand';
 import { showToast } from '@/components/ui/ToastContainer';
 import type { AgendaTask, AgendaFilter } from '@/types';
 
-export type NewAgendaTask = Omit<AgendaTask, 'id' | 'completed' | 'completedAt' | 'focusedAt' | 'createdAt' | 'updatedAt'>;
+export type NewAgendaTask = Omit<AgendaTask, 'id' | 'completed' | 'completedAt' | 'focusedAt' | 'startedAt' | 'order' | 'createdAt' | 'updatedAt'>;
 /** `dueDate: null` clears the date (the server's update schema takes null to mean "none"). */
 export type AgendaTaskEdit = Partial<Pick<AgendaTask, 'title' | 'description' | 'priority' | 'tags'>> & { dueDate?: string | null };
 type ServerEdit = AgendaTaskEdit & {
   completed?: boolean;
   focused?: boolean;
-  linkSession?: { sessionId: string; title: string };
-  unlinkSession?: string;
+  started?: boolean;
+  order?: number | null;
+  linkSession?: AgendaLinkTarget;
+  unlinkSession?: string | { sessionId: string; computerId: string };
 };
+
+/** A session to link (Dec 8 2026: `computerId` / `computer` for another paired computer's). */
+export interface AgendaLinkTarget {
+  sessionId: string;
+  title: string;
+  computerId?: string;
+  computer?: string;
+}
+
+/** The same session id on two computers is two sessions (server/agendaTaskChanges.ts `agendaLinkKey`). */
+const sameLink = (a: { sessionId: string; computerId?: string }, b: { sessionId: string; computerId?: string }): boolean =>
+  a.sessionId === b.sessionId && (a.computerId ?? '') === (b.computerId ?? '');
 
 interface AgendaState {
   tasks: Map<string, AgendaTask>;
@@ -38,10 +52,17 @@ interface AgendaState {
   /** Gone at once; sent after the undo window, or right away when the caller already asked. */
   deleteTask: (id: string, opts?: { immediate?: boolean }) => Promise<void>;
   toggleTask: (id: string) => Promise<void>;
+  /** Sets completion outright (idempotent, unlike toggleTask): agenda sync's Undo. */
+  setCompleted: (id: string, completed: boolean) => Promise<void>;
   setFocused: (id: string, focused: boolean) => Promise<void>;
+  /** ▶ In progress (Dec 8 2026): on stamps `startedAt`, off clears it. */
+  setStarted: (id: string, started: boolean) => Promise<void>;
+  /** A dragged card's new place (Dec 8 2026; lib/agendaOrder.orderForMove). */
+  moveTask: (id: string, order: number) => Promise<void>;
   /** Link a session to the task (Dec 2 2026), or rename its link. Resolves to whether it was saved. */
-  linkSession: (id: string, session: { sessionId: string; title: string }) => Promise<boolean>;
-  unlinkSession: (id: string, sessionId: string) => Promise<boolean>;
+  linkSession: (id: string, session: AgendaLinkTarget) => Promise<boolean>;
+  /** `computerId`: the link is to that paired computer's session. */
+  unlinkSession: (id: string, sessionId: string, computerId?: string) => Promise<boolean>;
   exitFocus: () => Promise<void>;
   setFilter: (partial: Partial<AgendaFilter>) => void;
 }
@@ -181,7 +202,7 @@ export const useAgendaStore = create<AgendaState>((set, get) => {
     const now = new Date().toISOString();
     const saved = await edit(
       id,
-      { completed, completedAt: completed ? now : undefined, focusedAt: undefined, updatedAt: now },
+      { completed, completedAt: completed ? now : undefined, focusedAt: undefined, startedAt: completed ? undefined : prev.startedAt, updatedAt: now },
       { completed },
       () => void setCompleted(id, completed),
     );
@@ -289,21 +310,21 @@ export const useAgendaStore = create<AgendaState>((set, get) => {
       if (!prev) return false;
       const now = new Date().toISOString();
       const list = prev.sessions ?? [];
-      const sessions = list.some((l) => l.sessionId === session.sessionId)
-        ? list.map((l) => (l.sessionId === session.sessionId ? { ...l, title: session.title } : l))
+      const sessions = list.some((l) => sameLink(l, session))
+        ? list.map((l) => (sameLink(l, session) ? { ...l, ...session } : l))
         : [...list, { ...session, linkedAt: now }].slice(-MAX_SESSION_LINKS);
       return !!await edit(id, { sessions }, { linkSession: session }, () => void get().linkSession(id, session));
     },
 
-    unlinkSession: async (id, sessionId) => {
+    unlinkSession: async (id, sessionId, computerId) => {
       const prev = get().tasks.get(id);
       if (!prev) return false;
-      const rest = (prev.sessions ?? []).filter((l) => l.sessionId !== sessionId);
+      const rest = (prev.sessions ?? []).filter((l) => !sameLink(l, { sessionId, computerId }));
       return !!await edit(
         id,
         { sessions: rest.length > 0 ? rest : undefined },
-        { unlinkSession: sessionId },
-        () => void get().unlinkSession(id, sessionId),
+        { unlinkSession: computerId ? { sessionId, computerId } : sessionId },
+        () => void get().unlinkSession(id, sessionId, computerId),
       );
     },
 
@@ -343,15 +364,41 @@ export const useAgendaStore = create<AgendaState>((set, get) => {
       if (prev) await setCompleted(id, !prev.completed);
     },
 
+    setCompleted: (id, completed) => setCompleted(id, completed),
+
     setFocused: async (id, focused) => {
+      const prev = get().tasks.get(id);
+      // Entering or leaving FOCUS drops the dragged place: the two sections are ordered apart (the server does the same).
+      const moved = !!prev && !!prev.focusedAt !== focused;
       const saved = await edit(
         id,
-        { focusedAt: focused ? new Date().toISOString() : undefined },
+        { focusedAt: focused ? prev?.focusedAt ?? new Date().toISOString() : undefined, ...(moved ? { order: undefined } : {}) },
         { focused },
         () => void get().setFocused(id, focused),
       );
       if (saved && focused && !saved.focusedAt && !saved.completed) {
         showToast('This AASC server does not support Focus yet. Update it first.', 'error', ERROR_MS);
+      }
+    },
+
+    setStarted: async (id, started) => {
+      const prev = get().tasks.get(id);
+      if (!prev) return;
+      const saved = await edit(
+        id,
+        { startedAt: started ? prev.startedAt ?? new Date().toISOString() : undefined },
+        { started },
+        () => void get().setStarted(id, started),
+      );
+      if (saved && started && !saved.startedAt && !saved.completed) {
+        showToast('This AASC server does not support In progress yet. Update it first.', 'error', ERROR_MS);
+      }
+    },
+
+    moveTask: async (id, order) => {
+      const saved = await edit(id, { order }, { order }, () => void get().moveTask(id, order));
+      if (saved && saved.order === undefined) {
+        showToast('This AASC server does not keep a dragged order yet. Update it first.', 'error', ERROR_MS);
       }
     },
 

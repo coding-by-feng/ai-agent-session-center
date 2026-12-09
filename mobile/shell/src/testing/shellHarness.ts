@@ -54,6 +54,8 @@ export function createHarness(opts: HarnessOptions = {}) {
   const cookies: Array<{ origin: string; token: string; maxAgeSeconds: number }> = [];
   const cleared: string[] = [];
   const navigations: string[] = [];
+  /** Dec 9 2026: the devices-switcher list each navigation carried (computerList.ts), kept apart so URL checks stay plain. */
+  const computerLists: Array<string | null> = [];
   const allowed: string[][] = [];
   /** The pins sent with each allowOrigins call (Nov 28 2026). */
   const pinned: Array<Record<string, string>> = [];
@@ -164,7 +166,9 @@ export function createHarness(opts: HarnessOptions = {}) {
         pinned.push({ ...(pins ?? {}) });
       },
       go: (url) => {
-        navigations.push(url);
+        const at = url.indexOf('#aasc-computers=');
+        navigations.push(at < 0 ? url : url.slice(0, at));
+        computerLists.push(at < 0 ? null : decodeURIComponent(url.slice(at + '#aasc-computers='.length)));
       },
       search: () => opts.search ?? '',
       launchUrl: async () => opts.launchUrl ?? null,
@@ -204,7 +208,7 @@ export function createHarness(opts: HarnessOptions = {}) {
   document.body.append(root);
   const app: ShellApp = createShellApp(root, deps, opts.timing ?? { pollMs: 5, pollMaxMs: 60_000 });
 
-  return { app, root, mac, deps, vault, store, faults, cookies, cleared, navigations, allowed, pinned, extras, openLink: (url: string) => linkListener?.(url) };
+  return { app, root, mac, deps, vault, store, faults, cookies, cleared, navigations, computerLists, allowed, pinned, extras, openLink: (url: string) => linkListener?.(url) };
 }
 
 export type Harness = ReturnType<typeof createHarness>;

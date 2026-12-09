@@ -5,6 +5,7 @@
  */
 import type { NativeSelectOption } from '@/components/ui/NativeSelect';
 import type { AgendaFilter, AgendaPriority, AgendaTask } from '@/types';
+import { sortByAgendaOrder } from '@/lib/agendaOrder';
 
 export const PRIORITY_ORDER: AgendaPriority[] = ['urgent', 'high', 'medium', 'low'];
 
@@ -35,6 +36,7 @@ export const AGENDA_SORT_OPTIONS: NativeSelectOption<AgendaFilter['sortBy']>[] =
   { value: 'priority', label: 'Priority' },
   { value: 'dueDate', label: 'Due date' },
   { value: 'createdAt', label: 'Newest' },
+  { value: 'manual', label: 'Manual' },
 ];
 
 export function matchesFilter(
@@ -57,8 +59,10 @@ export function matchesFilter(
 
 export function sortTasks(
   tasks: AgendaTask[],
-  sortBy: 'priority' | 'dueDate' | 'createdAt',
+  sortBy: AgendaFilter['sortBy'],
 ): AgendaTask[] {
+  // Manual (Dec 8 2026): the order cards were dragged into (lib/agendaOrder).
+  if (sortBy === 'manual') return sortByAgendaOrder(tasks, 'list');
   return [...tasks].sort((a, b) => {
     if (sortBy === 'priority') {
       const pa = PRIORITY_WEIGHT[a.priority];

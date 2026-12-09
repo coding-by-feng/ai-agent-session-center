@@ -47,7 +47,8 @@ import KillConfirmModal from '@/components/session/KillConfirmModal';
 import Field from '@/components/ui/Field';
 import IconButton from '@/components/ui/IconButton';
 import NativeSelect from '@/components/ui/NativeSelect';
-import { SkullIcon } from '@/components/ui/icons';
+import { PhoneIcon, SkullIcon } from '@/components/ui/icons';
+import { useSessionCall } from '@/hooks/useSessionCall';
 import LiveHintCallout from './LiveHintCallout';
 import FirstRunGuide from './FirstRunGuide';
 import styles from '@/styles/modules/LiveBoard.module.css';
@@ -85,6 +86,8 @@ function BoardCard({ session, room, now, onOpen, onKill }: BoardCardProps) {
   const cli = detectCli(session);
   const quiet = quietFor(session, now);
   const note = boardNote(session);
+  // 📞 (Dec 9 2026): the terminal toolbar's call, offered for the sessions that can be called.
+  const call = useSessionCall(session.terminalId, false);
   // What this session's terminal holds (server/sessionMemory.ts); absent while asleep or unread.
   const memoryBytes = useSessionMemoryStore((s) => s.sample?.bySession[session.sessionId]);
   // The name leads with the title and carries the status, project, room and age
@@ -99,7 +102,7 @@ function BoardCard({ session, room, now, onOpen, onKill }: BoardCardProps) {
     memoryBytes !== undefined && `using ${formatMemory(memoryBytes)} of memory`,
   ].filter(Boolean).join(' — ');
   return (
-    <li className={styles.cell}>
+    <li className={styles.cell} data-callable={call.onCall ? '' : undefined}>
       <button
         type="button"
         className={styles.card}
@@ -147,6 +150,20 @@ function BoardCard({ session, room, now, onOpen, onKill }: BoardCardProps) {
       {/* Beside the card, not in it: a button inside a button is invalid, and its
           click would open the panel too. Always shown, so a finger can reach it. */}
       <span className={styles.cardKill}>
+        {call.onCall && (
+          <IconButton
+            size="sm"
+            label={call.blockedBy ? tooltips.termCallBlocked.label : call.active ? tooltips.termCallEnd.label : tooltips.termCall.label}
+            ariaLabel={`${call.active ? tooltips.termCallEnd.label : tooltips.termCall.label} ${title}`}
+            description={call.blockedBy ? `Codex voice is on in ${call.blockedBy}. Turn it off with 🎙 there to call.` : call.active ? tooltips.termCallEnd.description : tooltips.termCall.description}
+            pressed={call.active}
+            aria-disabled={call.blockedBy ? true : undefined}
+            className={call.active ? styles.callLive : undefined}
+            onClick={call.blockedBy ? undefined : call.onCall}
+          >
+            <PhoneIcon filled={call.active} />
+          </IconButton>
+        )}
         <IconButton
           size="sm"
           tone="danger"

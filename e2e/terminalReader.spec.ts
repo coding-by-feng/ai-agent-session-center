@@ -254,4 +254,29 @@ test.describe('Formatted view', () => {
     await card.click();
     await expect(page.getByTestId('terminal-reader-toggle')).toHaveAttribute('aria-pressed', 'false');
   });
+
+  // Dec 8 2026: the sheets opened UNDER the session panel (their z-index token was 40 on <body>, the panel is 100),
+  // so ＋ / @, the model chip and the rest looked dead. Each must open on top and close with Escape.
+  test('the composer\'s ＋ / @ and model sheets open on top, and Stop writes Esc', async ({ page, request }) => {
+    await openTerminal(page, f);
+    await openReader(page);
+    await hook(request, f, 'UserPromptSubmit', { prompt: 'go' });
+    for (const name of ['Add a photo or video, saved prompt, command or file', 'Commands and skills', 'Mention a file', /^Model .*: change$/]) {
+      await page.getByRole('button', { name, exact: typeof name === 'string' }).click();
+      const sheet = page.getByRole('dialog').last();
+      await expect(sheet).toBeVisible();
+      // Measured once its rise animation is over, or the box is where it slid from.
+      await sheet.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((x) => x.finished)));
+      const box = await sheet.boundingBox();
+      const onTop = await page.evaluate(([x, y]) => {
+        const sheets = document.querySelectorAll('[role="dialog"]');
+        return !!sheets[sheets.length - 1]?.contains(document.elementFromPoint(x, y));
+      }, [box!.x + box!.width / 2, box!.y + Math.min(box!.height / 2, 120)]);
+      expect(onTop, `${String(name)}: its sheet is painted on top`).toBe(true);
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    }
+    await page.getByRole('button', { name: 'Stop the agent (Esc)' }).click();
+    expect(await terminalGot(f, '\x1b')).toContain('\x1b');
+  });
 });

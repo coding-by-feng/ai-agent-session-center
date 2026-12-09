@@ -1,6 +1,7 @@
 // extras.ts — the shell's AASC-19 / AASC-21 parts wired into the app: share to a session's queue,
 // the biometric lock, push (inert without the Firebase config) and this phone's settings.
 // app.ts owns the screens and the boot order; this owns what those parts need between screens.
+import { withComputerList } from './computerList.js';
 import { isAllowedNavigation } from './connectionPlan.js';
 import { createLockGate, type LockGate } from './lockGate.js';
 import type { RawShare, ShellDeps } from './native.js';
@@ -55,7 +56,7 @@ export function createExtras(host: ExtrasHost) {
     const mac = macs.find((m) => m.id === outcome.serverId);
     if (!mac || !isAllowedNavigation(outcome.url, macs)) return;
     host.show({ name: 'connecting', macId: mac.id, back: '/', reauth: false, status: outcome.message ?? `Loading ${mac.name}…` });
-    void deps.navigator.allowOrigins(allowedOrigins(macs), allowedPins(macs)).then(() => deps.navigator.go(outcome.url), () => undefined);
+    void deps.navigator.allowOrigins(allowedOrigins(macs), allowedPins(macs)).then(() => deps.navigator.go(withComputerList(outcome.url, macs, mac.id)), () => undefined);
   }
 
   function lockScreen(then: () => void): void {

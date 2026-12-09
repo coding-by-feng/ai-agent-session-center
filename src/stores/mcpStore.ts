@@ -127,7 +127,7 @@ function toRow(value: unknown): CentralSummary | null {
     toolsets: [...(r.toolsets as string[])],
     createdAt: r.createdAt,
     workerCount: workerCountOf(r.workerCount),
-    ...(r.builtin === 'global' || r.builtin === 'agenda' ? { builtin: r.builtin } : {}),
+    ...(r.builtin === 'global' || r.builtin === 'agenda' || r.builtin === 'cleanup' ? { builtin: r.builtin } : {}),
   };
 }
 

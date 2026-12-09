@@ -75,7 +75,7 @@ export interface DashboardDeliver {
 export interface DashboardSeats {
   seatOf: (centralId: string) => BuiltinSeatId | null;
   running: (centralId: string) => string | null;
-  start: (seat: BuiltinSeatId) => Promise<string>;
+  start: (seat: BuiltinSeatId, opts?: { cli?: 'claude' | 'codex' }) => Promise<string>;
 }
 
 export interface CentralsRouterDeps {
@@ -316,16 +316,18 @@ export function createCentralsRouter(deps: CentralsRouterDeps): CentralsRouter {
   // A JSON body is required: a body-less POST is one any web page could send without a preflight.
   router.post('/mcp/builtin/:seat/start', gate, notForCentral('start a built-in session'), readJson, async (req: Request, res: Response) => {
     const seat = req.params.seat;
-    if (!deps.seats || (seat !== 'global' && seat !== 'agenda')) {
+    if (!deps.seats || (seat !== 'global' && seat !== 'agenda' && seat !== 'cleanup')) {
       res.status(404).json({ ok: false, error: 'Not found' });
       return;
     }
-    if (!z.object({ start: z.literal(true) }).safeParse(req.body).success) {
-      res.status(400).json({ ok: false, error: 'The body must be JSON: { "start": true }.' });
+    // `cli` (Dec 8 2026): start it with this agent, kept for the next start. Agenda runs Claude only.
+    const body = z.object({ start: z.literal(true), cli: z.enum(['claude', 'codex']).optional() }).strict().safeParse(req.body);
+    if (!body.success || (seat === 'agenda' && body.data.cli === 'codex')) {
+      res.status(400).json({ ok: false, error: 'The body must be JSON: { "start": true }, with an optional "cli": "claude" or "codex" (Agenda: claude).' });
       return;
     }
     try {
-      res.json({ ok: true, sessionId: await deps.seats.start(seat) });
+      res.json({ ok: true, sessionId: await deps.seats.start(seat, body.data.cli === undefined ? {} : { cli: body.data.cli }) });
     } catch (err) {
       log.warn('mcp', `Starting the ${seat} session failed: ${describe(err)}`);
       res.status(500).json({ ok: false, error: describe(err).slice(0, 300) });

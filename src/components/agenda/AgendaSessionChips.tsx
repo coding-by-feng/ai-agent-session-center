@@ -4,15 +4,24 @@
  * phone) draws names only: links are changed on the computer.
  *
  * A live session shows its name now; an ended one the name it had when linked (or last linked).
+ *
+ * Another paired computer's session (Dec 8 2026, `link.computerId`) is named with its computer, and opens in this
+ * window's panel (showRemoteSession) while that computer's last check lists it; otherwise it reads
+ * "(not reachable)", muted, and opens nothing.
  */
 import { useNavigate } from 'react-router';
 import IconButton from '@/components/ui/IconButton';
 import { historySessionUrl } from '@/lib/agendaSessionLinks';
+import { useClock } from '@/lib/chat/clock';
 import { openSessionPanel } from '@/lib/liveSession';
+import { remoteLinkedSession } from '@/hooks/useAgendaLinkTargets';
+import { showRemoteSession } from '@/components/session/showRemoteSession';
+import { useRemoteChecksStore } from '@/stores/remoteChecksStore';
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import { useAgendaStore } from '@/stores/agendaStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import type { AgendaTask } from '@/types';
+import type { AgendaSessionLink } from '@/types/agenda';
 import styles from '@/styles/modules/Agenda.module.css';
 
 function LinkIcon() {
@@ -31,12 +40,48 @@ interface AgendaSessionChipsProps {
 export default function AgendaSessionChips({ task, readOnly = false }: AgendaSessionChipsProps) {
   const sessions = useSessionStore((s) => s.sessions);
   const unlinkSession = useAgendaStore((s) => s.unlinkSession);
+  const computers = useRemoteChecksStore((s) => s.computers);
+  const checks = useRemoteChecksStore((s) => s.checks);
+  const now = useClock();
   const navigate = useNavigate();
   if (!task.sessions || task.sessions.length === 0) return null;
+
+  const remoteChip = (link: AgendaSessionLink & { computerId: string }) => {
+    const there = remoteLinkedSession(computers, checks, now, link.computerId, link.sessionId);
+    const computerName = there?.computerName ?? link.computer ?? 'another computer';
+    const name = there?.title || link.title;
+    const label = there ? `${name} · ${computerName}` : `${name} · ${computerName} (not reachable)`;
+    const key = `${link.computerId}:${link.sessionId}`;
+    if (readOnly) {
+      return (
+        <li key={key} className={`${styles.sessionLink}${there ? '' : ` ${styles.sessionEnded}`}`}>
+          <span className={styles.sessionStatic}><LinkIcon /><span className={styles.sessionName}>{label}</span></span>
+        </li>
+      );
+    }
+    return (
+      <li key={key} className={`${styles.sessionLink}${there ? '' : ` ${styles.sessionEnded}`}`}>
+        <button
+          type="button"
+          className={styles.sessionOpen}
+          title={there ? `Open ${name} on ${computerName}` : `${computerName} isn't reachable from here right now`}
+          aria-disabled={there ? undefined : true}
+          onClick={() => { if (there) showRemoteSession(link.computerId, computerName, link.sessionId); }}
+        >
+          <LinkIcon />
+          <span className={styles.sessionName}>{label}</span>
+        </button>
+        <IconButton size="sm" label="Unlink" ariaLabel={`Unlink ${name}`} className={styles.sessionRemove} onClick={() => void unlinkSession(task.id, link.sessionId, link.computerId)}>
+          ✕
+        </IconButton>
+      </li>
+    );
+  };
 
   return (
     <ul className={styles.sessionLinks} aria-label="Linked sessions">
       {task.sessions.map((link) => {
+        if (link.computerId) return remoteChip({ ...link, computerId: link.computerId });
         const live = sessions.get(link.sessionId);
         const ended = !live || live.status === 'ended';
         const name = live ? sessionDisplayTitle(live) || link.title : link.title;

@@ -1,0 +1,141 @@
+/* CallAdd — ＋ Add on a desktop voice call (Dec 8 2026): the CALL tab's strip of what goes with the next question,
+   and the drop highlight both call surfaces share. Theme variables only, so every theme (light ones too) keeps its
+   contrast. */
+
+.strip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+  min-width: 0;
+}
+
+.label {
+  margin: 0;
+  font-size: 11px;
+  color: var(--text-secondary, #a0a0c0);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.hint {
+  flex: 1 1 200px;
+  min-width: 0;
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-secondary, #a0a0c0);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 280px;
+  min-width: 0;
+  padding: 4px 4px 4px 8px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+  border-radius: 8px;
+  background: var(--bg-subtle, rgba(255, 255, 255, 0.05));
+  color: var(--text-primary, #e0e0ff);
+  font-size: 12px;
+}
+
+.chip[data-state='failed'] {
+  border-color: color-mix(in srgb, var(--accent-red, #ff5577) 60%, transparent);
+}
+
+.thumb {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  object-fit: cover;
+}
+
+.glyph {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  color: var(--text-secondary, #a0a0c0);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note {
+  font-size: 11px;
+  color: var(--text-secondary, #a0a0c0);
+}
+
+.error {
+  font-size: 11px;
+  color: var(--accent-red, #ff5577);
+  overflow-wrap: anywhere;
+}
+
+.spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid color-mix(in srgb, var(--text-secondary, #a0a0c0) 40%, transparent);
+  border-top-color: var(--accent-cyan, #00e5ff);
+  border-radius: 50%;
+  animation: spin 900ms linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+/* The always-mounted live region that announces the count (a region mounted with its text is not announced). */
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A call surface while files are dragged over it (CallTranscript's root, DesktopCallPanel). */
+.dropTarget:focus {
+  outline: none;
+}
+
+.dropTarget[data-dragging] {
+  outline: 2px dashed var(--accent-cyan, #00e5ff);
+  outline-offset: -4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation: none; }
+}

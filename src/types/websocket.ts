@@ -8,6 +8,7 @@ import type { McpActivityMessage, McpTaskUpdateMessage } from './mcpEvents.js';
 import type { McpConfirmMessage, McpConfirmResolvedMessage } from './mcpConfirm.js';
 import type { McpPhoneConfirmMessage, McpPhoneConfirmResolvedMessage } from './mcpPhoneConfirm.js';
 import type { SkillNoteOpMessage } from './skillNoteOps.js';
+import type { AgendaSyncConflict } from './agendaSync.js';
 import type { Session } from './session.js';
 import type { TeamSerialized } from './team.js';
 import type { Room, RoomOp } from './room.js';
@@ -212,6 +213,8 @@ export interface ChatGrewMessage {
 /** An agenda task was added, changed or deleted (Dec 2026): the cue to re-read the list. */
 export interface AgendaUpdateMessage {
   type: 'agenda_update';
+  /** Agenda cloud sync (Dec 8 2026): edits made here that lost to another computer's, for the Undo toast. */
+  conflicts?: AgendaSyncConflict[];
 }
 
 /** The saved-prompt library changed on the Mac (AASC-20): the whole list. */

@@ -2,8 +2,8 @@
 // "Set model to `Opus 5.5` …" reads as a sentence with the name in code, not as a monospace box with raw backticks.
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import type { CommandItem } from '@/lib/chat/buildChatItems';
-import { CommandRow } from './EventRows';
+import type { CommandItem, NoticeItem } from '@/lib/chat/buildChatItems';
+import { CommandRow, NoticeRow } from './EventRows';
 
 const item = (output?: string): CommandItem => ({ kind: 'command', key: 'c1', name: 'model', args: 'opus', ...(output !== undefined ? { output } : {}) } as CommandItem);
 
@@ -33,5 +33,28 @@ describe('CommandRow', () => {
     expect(screen.getByText('/model opus')).toBeTruthy();
     expect(screen.queryByRole('note')).toBeNull();
     expect(container.querySelector('pre')).toBeNull();
+  });
+});
+
+// Claude's informational lines (Dec 9 2026): `level: "notice"` read as a warning in a box inside a box.
+const notice = (label: string, text: string): NoticeItem => ({ kind: 'notice', key: 'n', timestamp: 0, label, text, sig: '', searchText: '' });
+
+describe('NoticeRow', () => {
+  it('an informational one-liner is a plain sentence under a capitalised label, not a warning', () => {
+    const { container } = render(<NoticeRow item={notice('notice', 'Compacted while idle · turn off with `idleCompaction`')} />);
+    const row = screen.getByRole('note');
+    expect(row).toHaveAttribute('data-tone', 'info');
+    expect(screen.getByText('Notice')).toBeInTheDocument();
+    expect(screen.getByText('idleCompaction').tagName).toBe('CODE');
+    expect(container.querySelector('pre')).toBeNull();
+  });
+
+  it('an error or warning keeps the warning tone, and several lines keep the box', () => {
+    render(<NoticeRow item={notice('API error', 'line one\nline two')} />);
+    expect(screen.getByRole('note')).toHaveAttribute('data-tone', 'warning');
+    expect(screen.getByText('API error')).toBeInTheDocument();
+    expect(screen.queryByText('line one', { exact: false })).not.toBeNull();
+    render(<NoticeRow item={notice('warning', 'Disk almost full')} />);
+    expect(screen.getAllByRole('note')[1]).toHaveAttribute('data-tone', 'warning');
   });
 });

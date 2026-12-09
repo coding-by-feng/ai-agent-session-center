@@ -76,3 +76,43 @@ describe('agendaForClient', () => {
     expect(agendaForClient([base], false, seen)).toEqual([base]);
   });
 });
+
+// Another paired computer's session (Dec 8 2026): a link names its computer, and the same session id on two
+// computers is two links.
+describe('links to another computer\'s session', () => {
+  const AIR = '0b1c2d3e-0000-4000-8000-00000000a1a1';
+
+  it('keeps the computer, and tells it apart from this computer\'s session with the same id', () => {
+    const one = applyAgendaUpdate(base, { linkSession: { sessionId: 's1', title: 'Here' } }, 'then');
+    const two = applyAgendaUpdate(one, { linkSession: { sessionId: 's1', title: 'There', computerId: AIR, computer: 'MacBook-Air' } }, NOW);
+    expect(two.sessions).toEqual([
+      { sessionId: 's1', title: 'Here', linkedAt: 'then' },
+      { sessionId: 's1', title: 'There', computerId: AIR, computer: 'MacBook-Air', linkedAt: NOW },
+    ]);
+    // Linking it again renames that one only.
+    expect(applyAgendaUpdate(two, { linkSession: { sessionId: 's1', title: 'Renamed', computerId: AIR, computer: 'Air' } }, NOW).sessions)
+      .toEqual([two.sessions![0], { ...two.sessions![1], title: 'Renamed', computer: 'Air' }]);
+  });
+
+  it('unlinks the one named: a bare id is this computer\'s, { sessionId, computerId } the other\'s', () => {
+    const t = { ...base, sessions: [
+      { sessionId: 's1', title: 'Here', linkedAt: 'x' },
+      { sessionId: 's1', title: 'There', computerId: AIR, computer: 'Air', linkedAt: 'y' },
+    ] };
+    expect(applyAgendaUpdate(t, { unlinkSession: 's1' }, NOW).sessions).toEqual([t.sessions[1]]);
+    expect(applyAgendaUpdate(t, { unlinkSession: { sessionId: 's1', computerId: AIR } }, NOW).sessions).toEqual([t.sessions[0]]);
+  });
+
+  it('reads back from the column with its computer; a computer name without an id is dropped', () => {
+    expect(parseAgendaSessions(JSON.stringify([{ sessionId: 's1', title: 'T', computerId: AIR, computer: 'Air', linkedAt: 'x' }])))
+      .toEqual([{ sessionId: 's1', title: 'T', computerId: AIR, computer: 'Air', linkedAt: 'x' }]);
+    expect(parseAgendaSessions(JSON.stringify([{ sessionId: 's1', title: 'T', computer: 'Air', linkedAt: 'x' }])))
+      .toEqual([{ sessionId: 's1', title: 'T', linkedAt: 'x' }]);
+  });
+
+  it('is never sent to a remote device, even when a session there has the same id', () => {
+    const t = { ...base, sessions: [{ sessionId: 'shared', title: 'There', computerId: AIR, computer: 'Air', linkedAt: 'x' }] };
+    expect(agendaForClient([t], false, () => true)[0]).not.toHaveProperty('sessions');
+    expect(agendaForClient([t], true, () => false)).toEqual([t]);
+  });
+});

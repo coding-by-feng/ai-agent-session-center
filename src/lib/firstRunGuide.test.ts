@@ -3,7 +3,9 @@
 // step it shows next.
 import { describe, it, expect } from 'vitest';
 import {
+  BASE_GUIDE_STEP_IDS,
   GUIDE_STEP_IDS,
+  activeGuideStepIds,
   GUIDE_STORAGE_KEY,
   guideSteps,
   isGuideComplete,
@@ -18,7 +20,8 @@ import {
 describe('guideSteps', () => {
   it('walks the main features in order: start, open, queue, rooms, the other tabs', () => {
     expect(guideSteps(false).map((s) => s.id)).toEqual(['start', 'open', 'queue', 'room', 'tabs']);
-    expect(GUIDE_STEP_IDS).toEqual(['start', 'open', 'queue', 'room', 'tabs']);
+    expect(BASE_GUIDE_STEP_IDS).toEqual(['start', 'open', 'queue', 'room', 'tabs']);
+    expect(GUIDE_STEP_IDS).toEqual([...BASE_GUIDE_STEP_IDS, 'skills']);
   });
 
   it('points each step at a real control', () => {
@@ -114,3 +117,23 @@ describe('ringsEveryTarget', () => {
     expect(ringsEveryTarget('card')).toBe(false);
   });
 });
+
+// Dec 8 2026: a sixth step, Skills, once AASC ships a skill suite (lib/skillSuites.ts).
+describe('the Skills step', () => {
+  const done = (...ids: Parameters<typeof isGuideComplete>[0] extends ReadonlySet<infer T> ? T[] : never) => new Set(ids);
+  it('is shown only when asked for, last, and opens the suites', () => {
+    expect(guideSteps(false).some((s) => s.id === 'skills')).toBe(false);
+    const steps = guideSteps(false, { skills: true });
+    expect(steps.at(-1)).toMatchObject({ id: 'skills', chip: 'Skills', target: 'skills' });
+    expect(activeGuideStepIds(true)).toEqual([...BASE_GUIDE_STEP_IDS, 'skills']);
+  });
+
+  it('a hidden Skills step never holds the guide open; a shown one must be done', () => {
+    const five = done('start', 'open', 'queue', 'room', 'tabs');
+    expect(isGuideComplete(five)).toBe(true);
+    expect(isGuideComplete(five, activeGuideStepIds(false))).toBe(true);
+    expect(isGuideComplete(five, activeGuideStepIds(true))).toBe(false);
+    expect(isGuideComplete(new Set([...five, 'skills' as const]), activeGuideStepIds(true))).toBe(true);
+  });
+});
+

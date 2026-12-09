@@ -2,7 +2,8 @@
  * The chat's quieter rows (AASC-41):
  *   DividerRow  a session event as a thin centred line: compacted, stopped, model,
  *               resumed, background task, added context (opens when it has text)
- *   NoticeRow   a notice from the CLI (an API error, a warning)
+ *   NoticeRow   a notice from the CLI: an API error or warning (⚠, amber), or an informational line such as
+ *               Claude's `level: "notice"` (ⓘ, neutral; Dec 9 2026). One short line reads as a sentence
  *   CommandRow  a slash command you ran, with what it printed: one short line (/model's "Set model to `Opus 5.5`
  *               …", Nov 23 2026) reads as a sentence with its `names` in code; longer output keeps the
  *               monospace box
@@ -10,7 +11,7 @@
 import { useId } from 'react';
 import type { CommandItem, DividerItem, NoticeItem } from '@/lib/chat/buildChatItems';
 import OutputBlock from './OutputBlock';
-import { WarningIcon } from '../../kit/kitIcons';
+import { InfoIcon, WarningIcon } from '../../kit/kitIcons';
 import styles from '@/styles/modules/mobile/ChatItems.module.css';
 
 export interface DividerRowProps {
@@ -50,13 +51,21 @@ export function DividerRow({ item, expanded, onToggle }: DividerRowProps) {
   );
 }
 
+/** A notice is a warning only when its label says so ("API error", "warning", "error"); Claude's "notice" is not. */
+const WARNING_LABEL_RE = /warn|error/i;
+
 export function NoticeRow({ item }: { item: NoticeItem }) {
+  const warning = WARNING_LABEL_RE.test(item.label);
+  const text = item.text.trim();
+  const oneLine = text !== '' && !text.includes('\n') && text.length <= ONE_LINE_MAX;
+  const label = item.label.charAt(0).toUpperCase() + item.label.slice(1);
   return (
-    <div className={styles.notice} role="note">
-      <span className={styles.noticeIcon}><WarningIcon size={18} /></span>
+    <div className={`${styles.notice}${warning ? '' : ` ${styles.noticeInfo}`}`} role="note" data-tone={warning ? 'warning' : 'info'}>
+      <span className={styles.noticeIcon}>{warning ? <WarningIcon size={18} /> : <InfoIcon size={18} />}</span>
       <div className={styles.noticeBody}>
-        <span className={styles.noticeLabel}>{item.label}</span>
-        {item.text && <OutputBlock text={item.text} prose lines={6} />}
+        <span className={styles.noticeLabel}>{label}</span>
+        {oneLine && <p className={styles.noticeText}>{withInlineCode(text)}</p>}
+        {text !== '' && !oneLine && <OutputBlock text={item.text} prose lines={6} />}
       </div>
     </div>
   );

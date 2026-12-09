@@ -72,7 +72,17 @@ describe('toolsFor', () => {
   });
 
   it('reads the registered tools when it is given none', () => {
-    expect(toolsFor({ toolsets: [...ALL_TOOLSETS] }, 6)).toEqual(allTools());
+    expect(toolsFor({ toolsets: [...ALL_TOOLSETS], kind: 'global' }, 6)).toEqual(allTools());
+  });
+
+  // Peer control (Dec 8 2026): the person's other computers are a global central's only. A record with no kind
+  // (a test's) gets none either: the rule fails closed.
+  it('gives the computer_* tools to a global central only', () => {
+    const peer = ['computer_list', 'computer_session_list', 'computer_session_get'];
+    const has = (kind?: 'global' | 'room' | 'project' | 'agenda') =>
+      toolsFor({ toolsets: [...ALL_TOOLSETS], kind }, 6).map((t) => t.name).filter((n) => peer.includes(n));
+    expect(has('global')).toEqual(peer);
+    for (const kind of ['room', 'project', 'agenda', undefined] as const) expect(has(kind), String(kind)).toEqual([]);
   });
 });
 
@@ -133,13 +143,14 @@ describe('the tool registry', () => {
     for (const t of waiting) expect(typeof t.confirm, t.name).toBe('function');
   });
 
-  it('a Claude central lists 173 tools for every kind; a Codex central lists 92 (global), 100 (room) and 109 (project)', () => {
-    for (const kind of ['global', 'room', 'project'] as const) {
-      expect(toolsFor({ toolsets: defaultToolsets(kind, 'claude') }, MCP_MAX_PHASE), kind).toHaveLength(173);
+  // Dec 8 2026: a global central also gets peer control's 3 computer_* reads (173 → 176, Codex 92 → 95).
+  it('a Claude central lists 176 tools as global and 173 as room or project; a Codex central lists 95 (global), 100 (room) and 109 (project)', () => {
+    for (const [kind, count] of [['global', 176], ['room', 173], ['project', 173]] as const) {
+      expect(toolsFor({ toolsets: defaultToolsets(kind, 'claude'), kind }, MCP_MAX_PHASE), kind).toHaveLength(count);
     }
-    expect(toolsFor({ toolsets: defaultToolsets('global', 'codex') }, MCP_MAX_PHASE)).toHaveLength(92);
-    expect(toolsFor({ toolsets: defaultToolsets('room', 'codex') }, MCP_MAX_PHASE)).toHaveLength(100);
-    expect(toolsFor({ toolsets: defaultToolsets('project', 'codex') }, MCP_MAX_PHASE)).toHaveLength(109);
+    expect(toolsFor({ toolsets: defaultToolsets('global', 'codex'), kind: 'global' }, MCP_MAX_PHASE)).toHaveLength(95);
+    expect(toolsFor({ toolsets: defaultToolsets('room', 'codex'), kind: 'room' }, MCP_MAX_PHASE)).toHaveLength(100);
+    expect(toolsFor({ toolsets: defaultToolsets('project', 'codex'), kind: 'project' }, MCP_MAX_PHASE)).toHaveLength(109);
   });
 
   it('a Codex central with the cloud toolset on lists 128', () => {

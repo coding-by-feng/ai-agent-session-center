@@ -10,7 +10,7 @@ import NativeSelect from '@/components/ui/NativeSelect';
 import TextArea from '@/components/ui/TextArea';
 import TextInput from '@/components/ui/TextInput';
 import AgendaSessionChips from '@/components/agenda/AgendaSessionChips';
-import { useAgendaLinkTargets } from '@/hooks/useAgendaLinkTargets';
+import { hasLinkTargets, linkOptions, linkTargetFor, useAgendaLinkTargets } from '@/hooks/useAgendaLinkTargets';
 import { focusAfterRemoval, focusCard } from '@/lib/agendaCards';
 import { AGENDA_PRIORITY_OPTIONS, parseTags } from '@/lib/agendaTasks';
 import { useAgendaStore, type AgendaTaskEdit } from '@/stores/agendaStore';
@@ -188,20 +188,20 @@ export default function AgendaTaskEditor({ task }: { task: AgendaTask }) {
 function EditorSessions({ task }: { task: AgendaTask }) {
   const targets = useAgendaLinkTargets(task);
   const linkSession = useAgendaStore((s) => s.linkSession);
-  if (!task.sessions?.length && targets.length === 0) return null;
+  if (!task.sessions?.length && !hasLinkTargets(targets)) return null;
   return (
     <div className={`${styles.formField} ${styles.editorLinks}`} role="group" aria-label="Sessions">
       <span>Sessions</span>
       <AgendaSessionChips task={task} />
-      {targets.length > 0 && (
+      {hasLinkTargets(targets) && (
         <NativeSelect
           aria-label="Link a session"
           value=""
-          onChange={(id) => {
-            const t = targets.find((x) => x.id === id);
-            if (t) void linkSession(task.id, { sessionId: t.id, title: t.name });
+          onChange={(value) => {
+            const t = linkTargetFor(targets, value);
+            if (t) void linkSession(task.id, t);
           }}
-          options={[{ value: '', label: 'Link a session…', disabled: true }, ...targets.map((t) => ({ value: t.id, label: t.project ? `${t.name} · ${t.project}` : t.name }))]}
+          options={[{ value: '', label: 'Link a session…', disabled: true }, ...linkOptions(targets)]}
         />
       )}
     </div>

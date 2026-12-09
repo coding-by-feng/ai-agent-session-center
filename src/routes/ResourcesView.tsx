@@ -73,6 +73,7 @@ import CloudAccountButton, { CLOUD_ACCOUNT_MODAL_ID } from '@/components/resourc
 import { useResourceUsage } from '@/components/resources/useResourceUsage';
 import { isUsageCounted, readResourceSort, sortByUses } from '@/lib/resourceUsage';
 import { RESTORE_WINDOW_MS, UNINSTALL_MODAL_ID, UninstallDialog } from '@/components/resources/UninstallControls';
+import SkillSuitesDialog, { SKILL_SUITES_MODAL } from '@/components/resources/SkillSuitesDialog';
 import styles from '@/styles/modules/Resources.module.css';
 import lib from '@/styles/modules/ResourceLibrary.module.css';
 
@@ -433,6 +434,8 @@ function ResourcesScreen() {
           <SectionTabs baseId={baseId} section={params.section} badges={NO_BADGES} onSelect={goSection} />
           <div className={styles.titleActions}>
             <CloudAccountButton onClose={closeAccount} />
+            {/* Dec 8 2026: starter skill sets by topic (lib/skillSuites.ts). */}
+            <Button onClick={() => openModal(SKILL_SUITES_MODAL)}>Skill suites…</Button>
             <Button
               icon={<RefreshListIcon />}
               disabled={!catalog || busy}
@@ -604,6 +607,7 @@ function ResourcesScreen() {
         )}
       </div>
       {catalog && <CloudActionDialogs catalog={catalog} />}
+      {activeModal === SKILL_SUITES_MODAL && <SkillSuitesDialog />}
       {uninstallTarget && activeModal === UNINSTALL_MODAL_ID && (
         <UninstallDialog
           // A fresh dialog (empty name field) for every resource it is opened for.

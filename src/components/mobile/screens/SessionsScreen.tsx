@@ -89,6 +89,8 @@ import roomStyles from '@/styles/modules/mobile/SessionRooms.module.css';
 import ConversationHits, { CONTENT_HITS_SHOWN } from './ConversationHits';
 import { searchSessionContent } from '@/lib/sessionContentSearch';
 import { useMoreToTheRight } from '@/hooks/useMoreToTheRight';
+import { readShellComputers } from '@/lib/chat/shellComputers';
+import DeviceSwitcher from './DeviceSwitcher';
 import { recapAction, recapStale, requestRecap } from '@/hooks/useSessionRecap';
 import { typedPrompts } from '@/lib/promptPeek';
 
@@ -402,6 +404,9 @@ export default function SessionsScreen() {
   const { order: projectOrder, save: saveProjectOrder } = useProjectOrder();
   const searchRef = useRef<HTMLInputElement>(null);
   const [chipsRef, moreChips] = useMoreToTheRight<HTMLDivElement>();
+  // Dec 9 2026: the phone app's computers, as a row at the top (DeviceSwitcher); null outside the app or with one.
+  const [computers] = useState(readShellComputers);
+  const manageUrl = nativeShellSwitchUrl();
 
   const setGroupBy = useCallback((next: SessionsGroupBy) => {
     setGroupChoice(next);
@@ -650,15 +655,26 @@ export default function SessionsScreen() {
   const folded: ContextMenuItem[] = [
     ...(callUrl ? [{ id: 'call', label: 'Call AASC', icon: <PhoneCallIcon />, onSelect: () => window.location.assign(callUrl) }] : []),
     // The app's list of computers moved to the bar's top-left button (Nov 28 2026; here from Nov 27).
+    // Dec 9 2026: with the devices row on the page, managing them (settings, unpair, pair) is here.
+    ...(computers && manageUrl ? [{ id: 'computers', label: 'Manage computers', icon: <ComputersIcon />, onSelect: () => window.location.assign(manageUrl) }] : []),
     ...(snapshotReceived && byRoom ? [{ id: 'rooms', label: 'New or manage rooms', icon: <RoomIcon />, onSelect: () => setManageRooms(true) }] : []),
   ];
 
-  const actions = (
+  // Dec 9 2026: Agenda moved to the bar's left, after the computer button: four buttons on the right overflowed their
+  // half of the bar and pressed the count against the centred title. Search, ⋯ and ＋ stay right, ＋ last.
+  const leading = (
     <>
+      {/* Dec 9 2026: the devices row replaces it when the app sent its computers (an older app keeps the button). */}
+      {!computers && <ComputerButton />}
       <button type="button" className={`${styles.navAction} ${styles.navActionBadged}`} onClick={() => push(morePath('agenda'))} aria-label={agendaButtonLabel(openTasks)}>
         <AgendaIcon />
         {openTasks > 0 && <span className={styles.navActionCount} aria-hidden="true">{openTaskBadge(openTasks)}</span>}
       </button>
+    </>
+  );
+
+  const actions = (
+    <>
       <button type="button" className={styles.navAction} onClick={toggleSearch} aria-label="Search" aria-pressed={searching}>
         <SearchIcon />
       </button>
@@ -744,7 +760,7 @@ export default function SessionsScreen() {
   }
 
   return (
-    <Screen title="Sessions" banner={<><ConnectionBanner /><CliLoginBanner />{callUrl && <CallMemoryBanner />}</>} actions={actions} leading={<ComputerButton />} testId="phone-sessions">
+    <Screen title="Sessions" banner={<><ConnectionBanner /><CliLoginBanner />{callUrl && <CallMemoryBanner />}</>} actions={actions} leading={leading} testId="phone-sessions">
       <div
         ref={pullHost}
         className={styles.pullHost}
@@ -759,6 +775,7 @@ export default function SessionsScreen() {
             </span>
           )}
         </div>
+        {computers && <DeviceSwitcher computers={computers} />}
         {searching && (
           <div className={styles.searchRow}>
             <div className={styles.searchField}>

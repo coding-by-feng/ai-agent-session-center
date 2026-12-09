@@ -52,9 +52,12 @@
 
   --ph-z-bar: 20;
   --ph-z-swipe: 30;
-  --ph-z-sheet: 40;
-  --ph-z-menu: 40;
-  --ph-z-toast: 50;
+  /* Dec 8 2026: these were 40/40/50, and on <body> that put every composer sheet (＋ / @ P, model, usage)
+     under the session panel (`.detailOverlay`, 100) and a full-screen terminal (10000): it opened, unseen and
+     unclickable, so "the buttons do nothing". The phone's band (phoneTokens.css), under the menus at 10050+. */
+  --ph-z-sheet: 10030;
+  --ph-z-menu: 10040;
+  --ph-z-toast: 10045;
 
   /* Colour: the desktop theme. */
   --ph-bg: var(--bg-panel, var(--bg-primary));

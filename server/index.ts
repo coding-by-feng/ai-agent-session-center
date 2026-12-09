@@ -29,7 +29,10 @@ import { canSeeSession, filterVisibleSessions } from './sessionVisibility.js';
 import { getAllSessions, getSession, getSessionIdByTerminalId, clearPendingRequest, loadSnapshot, saveSnapshot, startPeriodicSave, stopPeriodicSave, startPlanUsage, stopPlanUsage, startSessionRuntime, stopSessionRuntime, getSessionsForRespawn, reconnectSessionTerminal, clearSessionCentral, setSessionCentralName, setSessionHandsOff, setSessionAsleep, healSplitCard } from './sessionStore.js';
 import { createTerminal, consumePendingLink, writeWhenReady, isOpsTerminal, getForegroundProcess, getTerminalSessionId, getTerminals, getTerminalOutputTail, getTerminalOutputBuffer, writeToTerminal, onTerminalExit, closeTerminal, closeTerminalAndWait, isTmuxBackedTerminal, getTerminalShellPids, getTerminalGeometry, isLocalSshHost } from './sshManager.js';
 import { WS_TYPES } from './constants.js';
-import { closeDb, markStaleSessionsEnded, getPromptUsesSince, getSkillCallsSince, getSessionQueue, getProjectActivity } from './db.js';
+import { closeDb, markStaleSessionsEnded, getPromptUsesSince, getSkillCallsSince, getSessionQueue, getProjectActivity, dbHandle, getAgendaTaskById, getAllAgendaTasks, upsertAgendaTask, deleteAgendaTask } from './db.js';
+import { createAgendaSync, type AgendaSync } from './cloud/agendaSync.js';
+import { createAgendaSyncStore } from './cloud/agendaSyncStore.js';
+import { setAgendaSyncSink } from './agendaSyncHooks.js';
 import { createSessionMemory } from './sessionMemory.js';
 import { createDiskUsageRouter } from './diskUsage.js';
 import { createSessionSleepRouter, startSessionSleep } from './sessionSleep.js';
@@ -121,6 +124,8 @@ import { startNoteMediaSweeper } from './noteMedia.js';
 import { cloudJsonParser } from './cloud/router.js';
 import { workingProjectPaths } from './cloud/agentWork.js';
 import { createProjectTransferWiring } from './projectTransfer/wiring.js';
+import { createPeerControlWiring } from './peerControl/wiring.js';
+import { setPeerAccess, type PeerAccess } from './peers/peerAccess.js';
 import { createCloudConnection } from './cloud/connection.js';
 import { createEncryptedSecretStore, createFileSecretStore } from './cloud/secretStore.js';
 import { cloudStateBase } from './cloud/paths.js';
@@ -204,6 +209,11 @@ export interface ServerOptions {
    * about itself. Without it the version comes from package.json and the build reads as Full.
    */
   appInfo?: { version: string; lite: boolean };
+  /**
+   * The desktop app's paired computers (peer control, Dec 8 2026): a list without secrets and a signed-in session.
+   * Without it this server's centrals reach no other computer (server/peers/peerAccess.ts).
+   */
+  peers?: PeerAccess;
 }
 
 /**
@@ -241,6 +251,7 @@ async function openCloudConnection(options: ServerOptions): Promise<{ cloud: Clo
 }
 
 export async function startServer(port?: number, options: ServerOptions = {}): Promise<number> {
+  setPeerAccess(options.peers ?? null);
   const hosted = getHostedConfig(); // Validate before startup side effects; incomplete configuration is fatal.
   let hostedOwnerChanged = (): void => {};
   const hostedAccess = hosted ? createHostedAccess(hosted, () => hostedOwnerChanged(), {
@@ -752,6 +763,22 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
         log: { warn: (m) => log.warn('remote-access', m), debug: (m) => log.debug('remote-access', m) },
       })
     : null;
+  // Agenda cloud sync (Dec 8 2026): off until the owner turns it on in the Cloud account dialog. Started in onReady().
+  let agendaSync: AgendaSync | null = null;
+  if (cloud) {
+    try {
+      agendaSync = createAgendaSync({
+        cloud,
+        store: createAgendaSyncStore(dbHandle()),
+        tasks: { get: getAgendaTaskById, all: () => getAllAgendaTasks(), upsert: upsertAgendaTask, remove: deleteAgendaTask },
+        onChanged: (conflicts) => broadcast({ type: WS_TYPES.AGENDA_UPDATE, ...(conflicts.length > 0 ? { conflicts } : {}) }),
+        log: { warn: (m) => log.warn('agenda-sync', m), debug: (m) => log.debug('agenda-sync', m) },
+      });
+      setAgendaSyncSink(agendaSync);
+    } catch (err) {
+      log.warn('agenda-sync', `Agenda sync unavailable: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
   const remoteAccess = createRemoteAccess({
     probe: tailscaleProbe,
     ...(macPathsPublisher ? { publisher: macPathsPublisher } : {}),
@@ -787,6 +814,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
           // Plan 18: the same connector, with this computer's directory entry following a sign-in and a sign-out.
           cloud: machineAccountWiring.connector ?? cloudSetup.cloud,
           onAccountDeviceSignedOut: (backendDeviceId: string) => { accountDeviceReconcile?.signedOut(backendDeviceId); },
+          ...(agendaSync ? { cloudAgenda: agendaSync } : {}),
           cloudMachines: {
             cloud: cloudSetup.cloud,
             settings: machineAccountWiring.settings,
@@ -996,6 +1024,12 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
   app.use('/api/project-transfer', authMiddleware, createProjectTransferWiring({
     sessions: () => Object.values(getAllSessions()),
     broadcastLocal: (message) => broadcastByLocality(message, null),
+  }));
+  // Peer control (Dec 8 2026, docs/feature/server/peer-control.md): what a paired computer's centrals may read here.
+  // Loopback for the owner's switches; a paired computer's Bearer session, at the level the owner set, for the rest.
+  app.use('/api/peer-control', authMiddleware, createPeerControlWiring({
+    sessions: () => Object.values(getAllSessions()),
+    rooms: currentRooms,
   }));
   app.use('/api', authMiddleware, phoneProfile, skillNoteFavorites, phoneCloudRouter, phoneResourcesRouter, chatRouter, requestAnswer, promptRouter, voice.router, folderRouter, cliVersionsRouter, cliAuthRouter, createCentralSettingRouter(), sessionMemory.router, diskUsageRouter, createSessionSleepRouter(), createCliUpdateRestartRouter(), closeSuggestionsRouter, centralsRouter, phoneConfirms, skillNoteOps, apiRouter);
   app.get('/api/sessions', authMiddleware, (_req, res) => {
@@ -1263,6 +1297,8 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     machineAccountWiring.publisher?.start();
     // Plan 18: looks once now if there is a saved connection and a record made through the account, else asks nothing.
     accountDeviceReconcile?.start();
+    // Agenda sync: a round at once when it is on, then one a minute; nothing at all while it is off.
+    agendaSync?.start();
     const localIP = getLocalIP();
     log.info('server', 'AI Agent Session Center');
     log.info('server', `Local:   http://localhost:${PORT}`);
@@ -1388,6 +1424,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
       try { macPathsPublisher?.stop(); } catch { /* best effort */ }
       try { machineAccountWiring.publisher?.stop(); } catch { /* best effort */ }
       try { accountDeviceReconcile?.stop(); } catch { /* best effort */ }
+      try { agendaSync?.stop(); setAgendaSyncSink(null); } catch { /* best effort */ }
       // MCP sessions hold event streams open: ending them first spares server.close() its 2s force-close.
       const mcpClosed = mcpRouter?.close();
       // Then the dashboard's feeds and P2's runtime (its prune timer and the ledger's wiring): best effort, the

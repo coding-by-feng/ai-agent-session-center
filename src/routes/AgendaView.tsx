@@ -13,6 +13,8 @@ import AgendaFocusSection from '@/components/agenda/AgendaFocusSection';
 import AgendaQueueDialog, { AGENDA_QUEUE_MODAL } from '@/components/agenda/AgendaQueueDialog';
 import AgendaLinkDialog, { AGENDA_LINK_MODAL } from '@/components/agenda/AgendaLinkDialog';
 import AgendaTaskCard from '@/components/agenda/AgendaTaskCard';
+import AgendaReorderList from '@/components/agenda/AgendaReorderList';
+import type { AgendaOrderSection } from '@/lib/agendaOrder';
 import AgendaTaskEditor, { AGENDA_EDITOR_MODAL } from '@/components/agenda/AgendaTaskEditor';
 import AddTaskForm from '@/components/agenda/AddTaskForm';
 import SectionHeader from '@/components/ui/SectionHeader';
@@ -92,13 +94,18 @@ export default function AgendaView() {
     setPrefs({ quick: 'all', tag: 'all' });
   };
 
-  const list = (items: AgendaTask[], id?: string) => (
-    // role="list": Safari/VoiceOver drops list semantics once list-style is none.
-    <ul id={id} className={layout === 'list' ? styles.taskRows : styles.taskList} role="list">
-      {items.map((task) => (
-        <li key={task.id}><AgendaTaskCard task={task} now={now} layout={layout} onEdit={onEdit} onQueue={onQueue} onLink={onLink} /></li>
-      ))}
-    </ul>
+  // Dec 8 2026: FOCUS is always in the dragged order; the list only in the Manual sort (else the sort would undo a drop).
+  const list = (items: AgendaTask[], id?: string, section?: AgendaOrderSection) => (
+    <AgendaReorderList
+      id={id}
+      tasks={items}
+      section={section}
+      layout={layout}
+      className={layout === 'list' ? styles.taskRows : styles.taskList}
+      renderTask={(task, draggable) => (
+        <AgendaTaskCard task={task} now={now} layout={layout} draggable={draggable} onEdit={onEdit} onQueue={onQueue} onLink={onLink} />
+      )}
+    />
   );
 
   const section = ({ id, label, tasks: items }: AgendaBoardGroup) => {
@@ -116,7 +123,7 @@ export default function AgendaView() {
           onToggle={() => toggleGroup(id)}
           controls={isCollapsed ? undefined : regionId}
         />
-        {!isCollapsed && list(items, regionId)}
+        {!isCollapsed && list(items, regionId, id !== COMPLETED_GROUP && filter.sortBy === 'manual' ? 'list' : undefined)}
       </section>
     );
   };
@@ -155,7 +162,7 @@ export default function AgendaView() {
       {/* One scroller: a tall Focus section must not squeeze the list out of a short window. */}
       <div className={styles.scroll}>
         {board.focused.length > 0 && (
-          <AgendaFocusSection count={board.focused.length}>{list(board.focused)}</AgendaFocusSection>
+          <AgendaFocusSection count={board.focused.length}>{list(board.focused, undefined, 'focus')}</AgendaFocusSection>
         )}
         <AgendaFilterBar board={board} searchRef={searchRef} />
         <div className={styles.body}>

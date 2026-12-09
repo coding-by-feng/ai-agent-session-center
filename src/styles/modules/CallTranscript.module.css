@@ -209,3 +209,6 @@
 @media (prefers-reduced-motion: reduce) {
   .jump:active { transform: none; }
 }
+
+/* Dec 8 2026: Close, once the call is over, at the end of the header row. */
+.close { margin-left: auto; }

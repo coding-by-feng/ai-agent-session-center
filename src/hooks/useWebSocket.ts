@@ -27,6 +27,7 @@ import { usePromptSnippetStore, type PromptSnippet } from '@/stores/promptSnippe
 import { receiveRooms, handleRoomOpMessage, onRoomsSocketConnected } from '@/lib/roomSync';
 import { handleKeepAwakeOpMessage, handleSkillNoteOpMessage } from '@/lib/skillNoteOps';
 import { useAgendaStore } from '@/stores/agendaStore';
+import { showAgendaSyncConflicts } from '@/lib/agendaSyncConflicts';
 import { fetchAlerts, useAttentionStore } from '@/stores/attentionStore';
 import { useProjectTransferStore } from '@/stores/projectTransferStore';
 
@@ -285,6 +286,8 @@ export function useWebSocket(token: string | null): WsClient | null {
         // The agenda changed, here or on another device (Dec 2026): re-read it if it is in use.
         case 'agenda_update': {
           useAgendaStore.getState().noteRemoteChange();
+          // Agenda cloud sync kept another computer's value over an edit here: offer it back.
+          if (msg.conflicts?.length) showAgendaSyncConflicts(msg.conflicts);
           break;
         }
 

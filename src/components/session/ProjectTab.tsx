@@ -45,7 +45,7 @@ import {
   type ImageView,
 } from './imageViewport';
 import { getFileSystemProvider } from '@/lib/fileSystemProvider';
-import { downloadFile } from '@/lib/fileDownload';
+import { downloadFile, downloadFolder } from '@/lib/fileDownload';
 import { normalizeForSearch } from '@/lib/searchNormalize';
 import { showToast } from '@/components/ui/ToastContainer';
 import { resolveMarkdownLink } from '@/lib/markdownLinkTarget';
@@ -58,6 +58,9 @@ import { IS_LITE } from '@/lib/edition';
 import { extractDomSelection } from '@/lib/selectionExtractors';
 import { useSettingsStore } from '@/stores/settingsStore';
 import styles from '@/styles/modules/ProjectTab.module.css';
+import UploadQueue from './UploadQueue';
+import { useUploadQueueStore } from '@/stores/uploadQueueStore';
+import { collectDropped, joinRel } from '@/lib/droppedFiles';
 
 interface ProjectTabProps {
   projectPath: string;
@@ -201,6 +204,14 @@ function IconNewFolder() {
       <path d="M1 3h5l2 2h7v9H1V3z" />
       <line x1="8" y1="8" x2="8" y2="12" />
       <line x1="6" y1="10" x2="10" y2="10" />
+    </svg>
+  );
+}
+function IconUpload() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M8 11V2.5M4.5 6L8 2.5 11.5 6" />
+      <path d="M2 11v2.5h12V11" />
     </svg>
   );
 }
@@ -1589,32 +1600,20 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
   // Paste / drop file upload
   const [dragOver, setDragOver] = useState(false);
 
-  const uploadFiles = useCallback(async (files: FileList | File[]) => {
-    const fileArr = Array.from(files);
-    if (fileArr.length === 0) return;
-
+  // Uploads go through the shared queue (Dec 9 2026): raw bytes, progress, cancel, and an existing
+  // file is never replaced without asking (UploadQueue at the bottom of the tree).
+  const uploadFiles = useCallback((files: FileList | File[]) => {
     const targetDir = currentDirPath;
-    let uploaded = 0;
-    let failed = 0;
-
-    for (const file of fileArr) {
-      const relPath = targetDir === '/' ? '/' + file.name : targetDir + '/' + file.name;
-      try {
-        await provider.uploadFile(projectPath, relPath, file);
-        uploaded++;
-      } catch {
-        failed++;
-      }
-    }
-
-    document.dispatchEvent(new CustomEvent('filetree:refresh'));
-
-    if (failed === 0) {
-      showToast(`Uploaded ${uploaded} file${uploaded > 1 ? 's' : ''}`, 'success');
-    } else {
-      showToast(`Uploaded ${uploaded}, failed ${failed}`, 'warning');
-    }
+    const items = Array.from(files).map((file) => ({ file, relPath: joinRel(targetDir, file.name) }));
+    useUploadQueueStore.getState().enqueue(projectPath, items, provider);
   }, [currentDirPath, projectPath, provider]);
+
+  const uploadInputRef = useRef<HTMLInputElement>(null);
+  const handleUploadPicked = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (files && files.length > 0) uploadFiles(files);
+    e.target.value = '';
+  }, [uploadFiles]);
 
   const handlePaste = useCallback((e: React.ClipboardEvent) => {
     const files = e.clipboardData?.files;
@@ -1641,11 +1640,12 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
     e.preventDefault();
     e.stopPropagation();
     setDragOver(false);
-    const files = e.dataTransfer?.files;
-    if (files && files.length > 0) {
-      uploadFiles(files);
-    }
-  }, [uploadFiles]);
+    if (!e.dataTransfer || e.dataTransfer.files.length === 0) return;
+    // Folders are walked (droppedFiles.ts); the entries are taken before the first await.
+    void collectDropped(e.dataTransfer, currentDirPath).then((items) => {
+      useUploadQueueStore.getState().enqueue(projectPath, items, provider);
+    }, (err: unknown) => showToast(`Could not read what was dropped: ${err instanceof Error ? err.message : String(err)}`, 'warning'));
+  }, [currentDirPath, projectPath, provider]);
 
   // Delete file or folder — keyed by full rel path (supports FileTree + context menu)
   interface DeleteTarget { relPath: string; name: string; isDir: boolean; }
@@ -1823,6 +1823,11 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
     );
     if (!saved) showToast('This file can’t be downloaded from here.', 'error');
   }, [provider, projectPath, file]);
+
+  // A folder from the tree as a .zip (Dec 9 2026; GET /api/files/archive).
+  const handleDownloadFolder = useCallback((relPath: string) => {
+    downloadFolder(projectPath, relPath);
+  }, [projectPath]);
 
   // Format the currently viewed file (JSON / XML / SVG)
   const handleFormatFile = useCallback(() => {
@@ -2341,6 +2346,15 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
               <IconNewFolder />
             </button>
           </Tooltip>
+          <Tooltip {...tooltips.projUpload}>
+            <button
+              className={styles.iconBtn}
+              onClick={() => { setTreePanelCollapsed(false); uploadInputRef.current?.click(); }}
+              aria-label={tooltips.projUpload.label}
+            >
+              <IconUpload />
+            </button>
+          </Tooltip>
           <Tooltip {...tooltips.projOpenInTab}>
             <button className={styles.iconBtn} onClick={handleOpenProjectView} aria-label={tooltips.projOpenInTab.label}>
               <IconOpenProjectView />
@@ -2635,7 +2649,10 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
               }}
               activeFilePath={activeTabPath}
               onRequestDelete={handleRequestDelete}
+              onRequestDownload={provider.kind === 'api' ? handleDownloadFolder : undefined}
             />
+            <UploadQueue />
+            <input ref={uploadInputRef} type="file" multiple hidden onChange={handleUploadPicked} data-testid="project-upload-input" />
           </div>
           )}
         </div>

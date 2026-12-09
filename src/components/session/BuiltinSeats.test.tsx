@@ -27,9 +27,10 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('BuiltinSeats', () => {
-  it('shows both when neither runs, and none where a central cannot be started', () => {
+  it('shows every seat when none runs (Dec 8 2026: Cleanup too), and none where a central cannot be started', () => {
     setup();
-    expect(screen.getAllByRole('button')).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: /^Start .* session$/ }).map((b) => b.getAttribute('aria-label')))
+      .toEqual(['Start Global session', 'Start Agenda session', 'Start Cleanup session']);
   });
 
   it('is not offered to a window that may not start one', () => {
@@ -42,7 +43,8 @@ describe('BuiltinSeats', () => {
     useMcpStore.getState().applyCentrals([row('g', 'global'), row('a', 'agenda')]);
     useSessionStore.setState({ sessions: new Map([['1', card('1', 'g', 'global')], ['2', card('2', 'a', 'agenda', 'ended')]]) });
     setup();
-    expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Start Agenda session']);
+    expect(screen.getAllByRole('button', { name: /^Start .* session$/ }).map((b) => b.getAttribute('aria-label')))
+      .toEqual(['Start Agenda session', 'Start Cleanup session']);
   });
 
   it('starts once however often it is pressed, then opens the session', async () => {
@@ -89,3 +91,32 @@ describe('the CENTRAL frame', () => {
     expect(item?.type === 'central' && item.sessions.map((s) => s.sessionId)).toEqual(['g', 'a', 'r', 'x']);
   });
 });
+
+// Dec 8 2026: Global and Cleanup start with the agent chosen from their ▾; Agenda has none.
+describe('BuiltinSeats: choosing the agent', () => {
+  it('Global and Cleanup have a ▾, Agenda none', () => {
+    setup();
+    expect(screen.getByRole('button', { name: 'Start Global with another agent' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start Cleanup with another agent' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Start Agenda with another agent' })).toBeNull();
+  });
+
+  it('picking Codex starts Global with Codex and opens it', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true, sessionId: 'term-7' })));
+    vi.stubGlobal('fetch', fetchMock);
+    const onOpen = setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Start Global with another agent' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Codex' }));
+    await waitFor(() => expect(onOpen).toHaveBeenCalledWith('term-7'));
+    expect(fetchMock).toHaveBeenCalledWith('/api/mcp/builtin/global/start', expect.objectContaining({ body: JSON.stringify({ start: true, cli: 'codex' }) }));
+  });
+
+  it('ticks the agent the seat last ran with', () => {
+    useMcpStore.getState().applyCentrals([{ ...row('c', 'global'), cli: 'codex', builtin: 'cleanup' as never }]);
+    setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Start Cleanup with another agent' }));
+    expect(screen.getByRole('menuitemradio', { name: 'Codex' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('button', { name: 'Start Cleanup session' }).getAttribute('title')).toBe('Start Cleanup session with Codex');
+  });
+});
+

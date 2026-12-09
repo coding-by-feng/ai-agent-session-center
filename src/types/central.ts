@@ -11,7 +11,8 @@
 export type CentralKind = 'global' | 'room' | 'project' | 'agenda';
 
 /** The two seats AASC provides itself (server/mcp/builtinSeats.ts), one of each. */
-export type BuiltinSeatId = 'global' | 'agenda';
+/** Dec 8 2026: `cleanup`, a global-scope central whose job is tidying sessions (server/mcp/builtinSeats.ts). */
+export type BuiltinSeatId = 'global' | 'agenda' | 'cleanup';
 
 /**
  * What a session carries to say "I am a central". It survives the re-key from `term-*` to the

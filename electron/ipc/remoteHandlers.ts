@@ -643,6 +643,13 @@ async function projectTransferCancel(transferId: unknown, discard: unknown): Pro
   return { ok: true, data: null }
 }
 
+// ---- Peer control (Dec 8 2026, electron/remote/peerAccess.ts): the server's view of the paired computers ----
+
+/** The paired computers, without secrets (the store never returns a token from `list`). */
+export function listRemotes(): RemoteComputer[] {
+  return remoteStore().list()
+}
+
 // ---- The in-window relay's sign-in (Dec 3 2026, electron/remote/remoteRelay.ts) ----
 
 /** This computer's name on the others, as pairing sent it. */

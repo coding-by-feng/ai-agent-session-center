@@ -8,16 +8,18 @@ const STATE_WORDS: Record<CentralState, string> = { working: 'Working', needs_yo
 export interface CallStatusInput {
   phase: DesktopCallPhase;
   muted: boolean;
+  /** Dec 8 2026: Pause leads the line, the time still runs (the call stays connected). */
+  paused?: boolean;
   startedAt: number | null;
   sessionState: CentralState | null;
   now: number;
 }
 
-/** "Calling…", "Live · 1:08 · Working", "Muted · 1:08", "Call failed" or "Call ended". */
-export function callStatusText({ phase, muted, startedAt, sessionState, now }: CallStatusInput): string {
+/** "Calling…", "Live · 1:08 · Working", "Muted · 1:08", "Paused · 1:08", "Call failed" or "Call ended". */
+export function callStatusText({ phase, muted, paused = false, startedAt, sessionState, now }: CallStatusInput): string {
   if (phase === 'starting') return 'Calling…';
   if (phase === 'live') {
-    return [muted ? 'Muted' : 'Live', formatDuration(now - (startedAt ?? now)), sessionState ? STATE_WORDS[sessionState] : null]
+    return [paused ? 'Paused' : muted ? 'Muted' : 'Live', formatDuration(now - (startedAt ?? now)), sessionState ? STATE_WORDS[sessionState] : null]
       .filter(Boolean)
       .join(' · ');
   }

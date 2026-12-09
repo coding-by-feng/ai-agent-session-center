@@ -7,11 +7,15 @@
  * only, and the room this project's sessions already use). Typing filters the rows; Enter starts the agent used
  * last in the highlighted folder and Alt+Enter the other one. Portaled to <body> and fixed, placed under the
  * visible ＋ New button and clamped inside the window; with no button on screen it sits near the top centre.
+ *
+ * Every installed agent is offered (Dec 8 2026), not only those on in Settings → Hooks: one still off asks first in
+ * the footer ("Turn on OpenCode?"), turns it on (installs its hooks: without them its session never links to a card),
+ * then starts it. Past two agents the buttons show the mark only; the name is in the tooltip and the label.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useLaunchers } from '@/stores/enabledAgentsStore';
-import type { LauncherCommand } from '@/components/layout/cliLaunchers';
+import { enableAgentCli, useOfferedLaunchers } from '@/stores/installedAgentsStore';
+import type { Launcher, LauncherCommand } from '@/components/layout/cliLaunchers';
 import { useKnownProjects } from '@/hooks/useKnownProjects';
 import { launchInProjectGroup } from '@/lib/projectLaunch';
 import { normalizeProjectPath, projectKey } from '@/lib/projectGroups';
@@ -57,7 +61,10 @@ export default function QuickCreateMenu() {
 }
 
 function QuickCreateBody() {
-  const launchers = useLaunchers();
+  const offered = useOfferedLaunchers();
+  const compact = offered.length > 2;
+  /** An agent still off that the person picked: the footer asks before turning it on. */
+  const [enabling, setEnabling] = useState<{ row: QuickCreateRow; launcher: Launcher; busy: boolean; error: string | null } | null>(null);
   const close = useQuickCreateStore((s) => s.close);
   const currentDir = useSessionStore((s) => localProjectDir(s.selectedSessionId ? s.sessions.get(s.selectedSessionId) : undefined));
   const knownProjects = useKnownProjects();
@@ -200,26 +207,56 @@ function QuickCreateBody() {
                   <span className={styles.path}>{row.dir}</span>
                 </div>
                 <div className={styles.launchers}>
-                  {launchers.map(({ command, label, Icon }) => (
-                    <button
-                      key={command}
-                      type="button"
-                      className={styles.launch}
-                      onClick={() => void launch(row, command)}
-                      title={`New ${label} session in ${row.name}`}
-                      aria-label={`New ${label} session in ${row.name}`}
-                    >
-                      <Icon />
-                      <span>{label}</span>
-                    </button>
-                  ))}
+                  {offered.map(({ launcher, needsEnable }) => {
+                    const { command, label, Icon } = launcher;
+                    const name = needsEnable ? `Turn on ${label} and start a session in ${row.name}` : `New ${label} session in ${row.name}`;
+                    return (
+                      <button
+                        key={command}
+                        type="button"
+                        className={`${styles.launch}${compact ? ` ${styles.launchCompact}` : ''}`}
+                        onClick={() => (needsEnable ? setEnabling({ row, launcher, busy: false, error: null }) : void launch(row, command))}
+                        title={name}
+                        aria-label={name}
+                        data-needs-enable={needsEnable ? '' : undefined}
+                      >
+                        <Icon />
+                        {!compact && <span>{label}</span>}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             </div>
           );
         })}
       </div>
-      {roomName === null ? (
+      {enabling ? (
+        <div className={styles.footer} role="group" aria-label={`Turn on ${enabling.launcher.label}`}>
+          <span className={styles.enableText}>
+            Turn on {enabling.launcher.label}? AASC adds its hooks so it can follow {enabling.launcher.label} sessions.
+            {enabling.error && <span className={styles.enableError} role="alert"> {enabling.error}</span>}
+          </span>
+          <button
+            type="button"
+            className={styles.footerBtn}
+            disabled={enabling.busy}
+            onClick={async () => {
+              const { row, launcher } = enabling;
+              setEnabling({ ...enabling, busy: true, error: null });
+              const error = await enableAgentCli(launcher.kind);
+              if (error) {
+                setEnabling({ row, launcher, busy: false, error });
+                return;
+              }
+              void launch(row, launcher.command);
+            }}
+          >
+            {enabling.busy ? 'Turning on…' : 'Turn on and start'}
+          </button>
+          <button type="button" className={styles.footerBtn} onClick={() => setEnabling(null)}>Cancel</button>
+        </div>
+      ) : roomName === null ? (
         <div className={styles.footer}>
           <button type="button" className={styles.footerBtn} onClick={() => setRoomName('')}>New room…</button>
           <button

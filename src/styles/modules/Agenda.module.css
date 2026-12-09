@@ -237,3 +237,102 @@
   .sessionRemove.sessionRemove { width: 44px; height: 44px; min-width: 44px; }
 }
 .editorLinks { display: flex; flex-direction: column; gap: 8px; }
+
+/* ── In progress (Dec 8 2026): ▶ on a card. The edge takes the accent and a light runs along the top. ── */
+.card.inProgress {
+  border-color: color-mix(in srgb, var(--ag-accent) 70%, var(--border-subtle-strong));
+  box-shadow: inset 3px 0 0 var(--prio-dot), 0 0 0 1px color-mix(in srgb, var(--ag-accent) 35%, transparent);
+}
+.card.inProgress::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 8px;
+  right: 8px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent 0%, var(--ag-accent) 50%, transparent 100%) 0 0 / 40% 100% no-repeat,
+    color-mix(in srgb, var(--ag-accent) 25%, transparent);
+  pointer-events: none;
+  animation: agendaProgressSweep 2400ms linear infinite;
+}
+@keyframes agendaProgressSweep {
+  from { background-position: -40% 0, 0 0; }
+  to { background-position: 140% 0, 0 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card.inProgress::after { animation: none; background: var(--ag-accent); }
+}
+.progressChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ag-accent) 16%, var(--bg-card));
+  color: var(--text-primary);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.progressChip::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ag-accent);
+}
+
+/* ── Drag to reorder (Dec 8 2026): the ⠿ handle, the card being moved, the drop line. ── */
+.canDrag .cardBody { padding-right: 32px; }
+.dragHandle {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--ag-icon);
+  cursor: grab;
+  opacity: 0;
+  touch-action: none;
+}
+.dragHandle svg { width: 16px; height: 16px; }
+.card:hover .dragHandle,
+.card:focus-within .dragHandle,
+.dragHandle:focus-visible { opacity: 1; }
+.dragHandle:hover { background: color-mix(in srgb, var(--text-primary) 8%, transparent); color: var(--text-primary); }
+.dragHandle:active { cursor: grabbing; background: color-mix(in srgb, var(--text-primary) 14%, transparent); }
+.dragHandle:focus-visible { outline: 2px solid var(--ag-accent); outline-offset: 1px; }
+.row .dragHandle { position: static; flex: 0 0 24px; }
+.row.canDrag .cardBody { padding-right: 8px; }
+@media (hover: none), (pointer: coarse) {
+  .dragHandle { opacity: 1; }
+  .dragHandle { top: 0; right: 0; width: 44px; height: 44px; }
+  .row .dragHandle { flex-basis: 44px; }
+  .canDrag .cardBody { padding-right: 40px; }
+  .row.canDrag .cardBody { padding-right: 8px; }
+}
+.dragSource { opacity: 0.45; }
+.dropBefore,
+.dropAfter { position: relative; }
+.dropBefore::before,
+.dropAfter::before {
+  content: '';
+  position: absolute;
+  z-index: 2;
+  border-radius: 2px;
+  background: var(--ag-accent);
+  pointer-events: none;
+}
+/* Cards side by side: a vertical line in the gap; rows: a horizontal one. */
+[data-reorder-layout='cards'] > .dropBefore::before { top: 0; bottom: 0; left: -10px; width: 3px; }
+[data-reorder-layout='cards'] > .dropAfter::before { top: 0; bottom: 0; right: -10px; width: 3px; }
+[data-reorder-layout='list'] > .dropBefore::before { left: 0; right: 0; top: -4px; height: 3px; }
+[data-reorder-layout='list'] > .dropAfter::before { left: 0; right: 0; bottom: -4px; height: 3px; }

@@ -390,3 +390,12 @@
     transition: none;
   }
 }
+
+/* Dec 9 2026: a 📞 before the ☠ on a callable session's card; the ☠ stays 8px apart (the destructive one). */
+.cardKill { gap: 8px; }
+.cell[data-callable] .cardTop { padding-right: 56px; }
+.callLive { color: var(--accent-green, #00ff88); }
+@media (pointer: coarse) {
+  /* Two 44px targets and the gap: the top line clears 2 + 44 + 8 + 44 − the card's 16px padding. */
+  .cell[data-callable] .cardTop { padding-right: 80px; }
+}

@@ -1,5 +1,5 @@
 // CallTranscript.test.tsx — the CALL tab's chat (Dec 3 2026). The store is set directly: no microphone, peer or server.
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import CallTranscript from './CallTranscript';
 import { useVoiceCallStore } from '@/stores/voiceCallStore';
@@ -53,3 +53,25 @@ describe('CallTranscript', () => {
     expect(screen.getByText('Call ended')).toBeTruthy();
   });
 });
+
+// Dec 8 2026: the transcript outlives the call; Close here drops it.
+describe('CallTranscript after the call', () => {
+  it('a finished call keeps its lines and offers Close, which drops the call; a live one has no Close', () => {
+    const clearCall = vi.fn();
+    useVoiceCallStore.setState({ phase: 'live', target: TARGET, startedAt: Date.now(), lines: [{ role: 'you', text: 'hi', at: 1 }], clearCall });
+    const { rerender } = render(<CallTranscript />);
+    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
+    useVoiceCallStore.setState({ phase: 'ended', panelClosed: true });
+    rerender(<CallTranscript />);
+    expect(screen.getByText('hi')).toBeTruthy();
+    screen.getByRole('button', { name: 'Close' }).click();
+    expect(clearCall).toHaveBeenCalled();
+  });
+
+  it('says Paused while the call is paused', () => {
+    useVoiceCallStore.setState({ phase: 'live', target: TARGET, startedAt: Date.now(), paused: true, lines: [] });
+    render(<CallTranscript />);
+    expect(screen.getByText(/^Paused · /)).toBeTruthy();
+  });
+});
+

@@ -145,3 +145,10 @@
   color: var(--accent-red, #ff4444);
   background: rgba(255, 68, 68, 0.12);
 }
+
+/* A folder's ⤓ (save as .zip, Dec 9 2026): sits before the trash, which then needs no auto margin. */
+.downloadBtn + .deleteBtn { margin-left: 0; }
+.deleteBtn.downloadBtn:hover {
+  color: var(--accent-cyan);
+  background: var(--bg-subtle);
+}

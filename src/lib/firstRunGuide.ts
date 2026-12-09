@@ -18,11 +18,22 @@
 export const GUIDE_STORAGE_KEY = 'first-run-guide';
 const RECORD_VERSION = 1;
 
-export const GUIDE_STEP_IDS = ['start', 'open', 'queue', 'room', 'tabs'] as const;
+export const GUIDE_STEP_IDS = ['start', 'open', 'queue', 'room', 'tabs', 'skills'] as const;
 export type GuideStepId = (typeof GUIDE_STEP_IDS)[number];
 
-/** The `data-guide` value Show me looks for. */
-export type GuideTarget = 'new' | 'card' | 'queue' | 'rooms' | 'tab';
+/**
+ * The steps every guide has. `skills` (Dec 8 2026) is a sixth, shown only in the Full edition and only once AASC
+ * ships a skill suite (lib/skillSuites.ts): `guideSteps(lite, { skills })`, `isGuideComplete(done, ids)`.
+ */
+export const BASE_GUIDE_STEP_IDS: readonly GuideStepId[] = ['start', 'open', 'queue', 'room', 'tabs'];
+
+/** The step ids a guide shows. */
+export function activeGuideStepIds(skills: boolean): readonly GuideStepId[] {
+  return skills ? [...BASE_GUIDE_STEP_IDS, 'skills'] : BASE_GUIDE_STEP_IDS;
+}
+
+/** The `data-guide` value Show me looks for; `skills` opens the Skill suites dialog instead of ringing a control. */
+export type GuideTarget = 'new' | 'card' | 'queue' | 'rooms' | 'tab' | 'skills';
 
 export interface GuideStep {
   id: GuideStepId;
@@ -36,7 +47,16 @@ export interface GuideStep {
 }
 
 /** The five steps. Lite says only what Lite has: HISTORY is its one other tab, and a terminal session has no CONVERSATION tab there. */
-export function guideSteps(lite: boolean): readonly GuideStep[] {
+export function guideSteps(lite: boolean, opts: { skills?: boolean } = {}): readonly GuideStep[] {
+  const skills: GuideStep[] = opts.skills
+    ? [{
+        id: 'skills',
+        chip: 'Skills',
+        lead: 'Skills for your agents',
+        text: 'add a starter set of skills by topic. An agent installs them while you watch.',
+        target: 'skills',
+      }]
+    : [];
   return [
     {
       id: 'start',
@@ -75,6 +95,7 @@ export function guideSteps(lite: boolean): readonly GuideStep[] {
         : 'the tabs above hold your history, prompts, queues, tasks and agent resources.',
       target: 'tab',
     },
+    ...skills,
   ];
 }
 
@@ -117,8 +138,9 @@ export function nextGuideStep(steps: readonly GuideStep[], done: ReadonlySet<Gui
   return steps.find((s) => !done.has(s.id)) ?? null;
 }
 
-export function isGuideComplete(done: ReadonlySet<GuideStepId>): boolean {
-  return GUIDE_STEP_IDS.every((id) => done.has(id));
+/** Every step the guide shows is done (`ids`: the shown ones; a hidden Skills step never holds it open). */
+export function isGuideComplete(done: ReadonlySet<GuideStepId>, ids: readonly GuideStepId[] = BASE_GUIDE_STEP_IDS): boolean {
+  return ids.every((id) => done.has(id));
 }
 
 export interface GuideVisibilityInputs {

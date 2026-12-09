@@ -34,3 +34,20 @@ describe('terminal link handling', () => {
     expect(TERMINAL_LINK_HANDLER.allowNonHttpProtocols).toBe(false);
   });
 });
+
+describe('localhost links and the session BROWSER tab (Dec 8 2026)', () => {
+  it('a localhost link goes to the open BROWSER tab; other links, or no tab, still open the browser', async () => {
+    const { setBrowserTabOpener } = await import('./browserUrl');
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    expect(openTerminalUrl('http://localhost:5173/')).toBe(true);
+    expect(open).toHaveBeenCalledTimes(1);
+
+    const opener = vi.fn();
+    const clear = setBrowserTabOpener(opener);
+    expect(openTerminalUrl('http://localhost:5173/')).toBe(true);
+    expect(opener).toHaveBeenCalledWith('http://localhost:5173/');
+    expect(openTerminalUrl('https://example.com/')).toBe(true);
+    expect(open).toHaveBeenCalledTimes(2);
+    clear();
+  });
+});

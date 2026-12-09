@@ -61,6 +61,8 @@ interface FileTreeProps {
    * expected to confirm with the user before calling the delete API.
    */
   onRequestDelete?: (relPath: string, name: string, isDir: boolean) => void;
+  /** A folder row's ⤓: save the folder as a .zip (Dec 9 2026). Absent: no button. */
+  onRequestDownload?: (relPath: string) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -159,9 +161,18 @@ function TrashIcon() {
   );
 }
 
+function DownloadIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M8 2v8.5M4.5 7L8 10.5 11.5 7" />
+      <path d="M2.5 13.5h11" />
+    </svg>
+  );
+}
+
 type DeleteRequester = (relPath: string, name: string, isDir: boolean) => void;
 
-function makeNodeRenderer(onRequestDelete?: DeleteRequester) {
+function makeNodeRenderer(onRequestDelete?: DeleteRequester, onRequestDownload?: (relPath: string) => void) {
   return function Node({ node, style, dragHandle }: NodeRendererProps<TreeNode>) {
     const data = node.data;
     const isActive = node.isSelected;
@@ -182,6 +193,22 @@ function makeNodeRenderer(onRequestDelete?: DeleteRequester) {
         <FileTypeIcon name={data.name} isDir={data.isDir} className={styles.icon} />
         <span className={styles.name} title={data.name}>{data.name}</span>
         {data.isLoading && <span className={styles.spinner}>...</span>}
+        {onRequestDownload && data.isDir && (
+          <button
+            type="button"
+            className={`${styles.deleteBtn} ${styles.downloadBtn}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onRequestDownload(node.id);
+            }}
+            onMouseDown={(e) => e.stopPropagation()}
+            title={`Download ${data.name} as .zip`}
+            aria-label={`Download ${data.name} as .zip`}
+            tabIndex={-1}
+          >
+            <DownloadIcon />
+          </button>
+        )}
         {onRequestDelete && (
           <button
             type="button"
@@ -216,6 +243,7 @@ const FileTree = forwardRef<FileTreeHandle, FileTreeProps>(function FileTree({
   activeFilePath,
   searchTerm,
   onRequestDelete,
+  onRequestDownload,
 }, ref) {
   const [treeData, setTreeData] = useState<TreeNode[]>([]);
   const [loading, setLoading] = useState(true);
@@ -688,8 +716,8 @@ const FileTree = forwardRef<FileTreeHandle, FileTreeProps>(function FileTree({
 
   // Bind onRequestDelete into the Node renderer so per-row trash buttons work.
   const nodeRenderer = useMemo(
-    () => makeNodeRenderer(onRequestDelete),
-    [onRequestDelete],
+    () => makeNodeRenderer(onRequestDelete, onRequestDownload),
+    [onRequestDelete, onRequestDownload],
   );
 
   // Cmd/Ctrl + Delete (or Backspace on macOS) on the focused row fires the

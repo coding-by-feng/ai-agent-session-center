@@ -386,7 +386,7 @@ describe('linked sessions', () => {
     const d = within(screen.getByRole('dialog', { name: 'Link session' }));
     expect(d.queryByRole('option', { name: /^api/ })).toBeNull();
     expect(d.getByRole('button', { name: 'Link' })).toBeDisabled();
-    fireEvent.change(d.getByRole('combobox', { name: 'Session' }), { target: { value: 's3' } });
+    fireEvent.change(d.getByRole('combobox', { name: 'Session' }), { target: { value: 'local:s3' } });
     fireEvent.click(d.getByRole('button', { name: 'Link' }));
     expect(actions.linkSession).toHaveBeenCalledWith('a', { sessionId: 's3', title: 'web' });
     expect(screen.queryByRole('dialog')).toBeNull();

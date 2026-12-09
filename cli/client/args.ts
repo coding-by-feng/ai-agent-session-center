@@ -2,7 +2,7 @@
 import { CliError, EXIT } from './exitCodes.js';
 
 const VALUE_FLAGS = new Set(['name', 'ssh', 'port', 'remote-data-dir', 'release', 'tarball']);
-const BOOL_FLAGS = new Set(['json', 'force', 'insecure', 'notify', 'help', 'version']);
+const BOOL_FLAGS = new Set(['json', 'force', 'insecure', 'notify', 'help', 'version', 'recursive']);
 
 export interface ParsedArgs {
   command: string | null;
@@ -19,6 +19,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
     const arg = argv[i++];
     if (rest || !arg.startsWith('--') || arg === '-') {
       if (arg === '-h') { flags.help = true; continue; }
+      if (arg === '-r' && !rest) { flags.recursive = true; continue; } // aasc cp -r (Dec 9 2026)
       positionals.push(arg);
       continue;
     }

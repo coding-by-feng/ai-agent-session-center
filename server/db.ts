@@ -27,7 +27,7 @@ import type {
   DistinctProject,
 } from '../src/types/analytics.js';
 import type { AgendaTask } from '../src/types/agenda.js';
-import { addAgendaFocusColumn, addAgendaSessionsColumn, parseAgendaSessions } from './agendaTaskChanges.js';
+import { addAgendaFocusColumn, addAgendaProgressColumns, addAgendaSessionsColumn, parseAgendaSessions } from './agendaTaskChanges.js';
 import type { DailyPromptRow } from '../src/lib/dailyReview.js';
 import type { StoredDailySummary } from './dailyReview.js';
 
@@ -229,6 +229,7 @@ try {
 // Before `stmts`: the agenda upsert names these columns.
 addAgendaFocusColumn(db);
 addAgendaSessionsColumn(db);
+addAgendaProgressColumns(db);
 
 // ---- One-time data cleanup: sanitize contaminated model ids ----
 // Older sessions (and the forks/popups that inherited from them) stored a model
@@ -399,11 +400,11 @@ const stmts = {
 
   // Agenda tasks
   upsertAgendaTask: db.prepare(`
-    INSERT INTO agenda_tasks (id, title, description, priority, tags, due_date, completed, completed_at, focused_at, sessions, created_at, updated_at)
-    VALUES (@id, @title, @description, @priority, @tags, @due_date, @completed, @completed_at, @focused_at, @sessions, @created_at, @updated_at)
+    INSERT INTO agenda_tasks (id, title, description, priority, tags, due_date, completed, completed_at, focused_at, sessions, started_at, sort_order, created_at, updated_at)
+    VALUES (@id, @title, @description, @priority, @tags, @due_date, @completed, @completed_at, @focused_at, @sessions, @started_at, @sort_order, @created_at, @updated_at)
     ON CONFLICT(id) DO UPDATE SET
       title = @title, description = @description, priority = @priority, tags = @tags,
-      due_date = @due_date, completed = @completed, completed_at = @completed_at, focused_at = @focused_at, sessions = @sessions, updated_at = @updated_at
+      due_date = @due_date, completed = @completed, completed_at = @completed_at, focused_at = @focused_at, sessions = @sessions, started_at = @started_at, sort_order = @sort_order, updated_at = @updated_at
   `),
   getAllAgendaTasks: db.prepare('SELECT * FROM agenda_tasks ORDER BY created_at DESC'),
   getAgendaTasksByCompleted: db.prepare('SELECT * FROM agenda_tasks WHERE completed = ? ORDER BY created_at DESC'),
@@ -961,6 +962,9 @@ interface AgendaTaskRow {
   completed_at: string | null;
   focused_at: string | null;
   sessions: string | null;
+  /** Dec 8 2026: absent on a row read before the migration ran. */
+  started_at?: string | null;
+  sort_order?: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -978,6 +982,8 @@ function rowToAgendaTask(row: AgendaTaskRow): AgendaTask {
     completedAt: row.completed_at ?? undefined,
     focusedAt: row.focused_at ?? undefined,
     ...(sessions ? { sessions } : {}),
+    ...(row.started_at ? { startedAt: row.started_at } : {}),
+    ...(typeof row.sort_order === 'number' && Number.isFinite(row.sort_order) ? { order: row.sort_order } : {}),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -1007,6 +1013,8 @@ export function upsertAgendaTask(task: AgendaTask): void {
     completed_at: task.completedAt ?? null,
     focused_at: task.focusedAt ?? null,
     sessions: task.sessions && task.sessions.length > 0 ? JSON.stringify(task.sessions) : null,
+    started_at: task.startedAt ?? null,
+    sort_order: task.order ?? null,
     created_at: task.createdAt,
     updated_at: task.updatedAt,
   });

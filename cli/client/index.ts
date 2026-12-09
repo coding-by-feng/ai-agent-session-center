@@ -11,6 +11,7 @@ import { CliError, EXIT } from './exitCodes.js';
 import { createStore } from './store.js';
 import { cmdAdd, cmdRemove, cmdServers } from './serverCommands.js';
 import { cmdAttach, cmdLs, cmdQueue, cmdSend } from './sessionCommands.js';
+import { cmdCp } from './cp.js';
 import { cmdWatch } from './watchCommand.js';
 import { cmdOpen } from './openCommand.js';
 import { cmdRemote } from './remoteSetup.js';
@@ -37,6 +38,11 @@ Usage:
                                   Ctrl-] twice types one Ctrl-]
   aasc send <session> "text"      type the prompt and press Enter [--force]
   aasc queue <session> "text"     add a paused item to the session's queue
+  aasc cp [-r] [--force] <from> <to>
+                                  copy files to or from a session's project, one side
+                                  as <session>:<path> (3:docs/, vps:2:out/a.pdf, 3: for
+                                  its top folder). -r: a folder (downloaded as .zip).
+                                  An existing file is kept unless --force
   aasc watch [<server>] [--notify]
                                   status changes as they happen; bell on approval/input
   aasc open [<server>]            the server's web UI in your browser; with an --ssh
@@ -64,6 +70,7 @@ const COMMANDS: Record<string, Command> = {
   attach: cmdAttach,
   send: cmdSend,
   queue: cmdQueue,
+  cp: cmdCp,
   watch: cmdWatch,
   open: cmdOpen,
   remote: cmdRemote,

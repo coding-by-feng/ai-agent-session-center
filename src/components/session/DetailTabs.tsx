@@ -6,11 +6,13 @@ import { hostedUiPath } from '@/lib/hosted';
  * (NOTES left the desktop tabs Nov 18 2026; the phone's Info › Notes still shows a session's notes.)
  * (+ Activity, last, for a central session only: the panel passes `activityContent` for one)
  * (+ Call, after it, only on the session in a desktop voice call: the panel passes `callContent` (Dec 3 2026))
+ * (+ Browser, after Terminal, when the panel passes `browserContent` (Dec 8 2026, Full desktop/browser only). The
+ *  split and stacked views pair Terminal with whichever of Project or Browser was opened last (`split-pair:<id>`).)
  *
  * Split-view: On wide screens the PROJECT tab has a merge icon that shows
  * Terminal (left) + Project (right) side-by-side with a draggable divider.
  */
-import { useState, useCallback, useRef, useEffect, type ReactNode } from 'react';
+import { useState, useCallback, useRef, useEffect, useLayoutEffect, type ReactNode } from 'react';
 import { isNativeMobileApp } from '@/lib/platform';
 import { createPortal } from 'react-dom';
 import styles from '@/styles/modules/DetailPanel.module.css';
@@ -27,6 +29,17 @@ const SPLIT_KEY = 'split-terminal-project';
 const SPLIT_RATIO_KEY = 'split-ratio';
 const STACKED_KEY = 'split-stacked-terminal-project';
 const STACKED_RATIO_KEY = 'split-stacked-ratio';
+/** Which tab shares the split with TERMINAL, per session: 'project' (default) or 'browser'. */
+const PAIR_KEY = 'split-pair';
+type PairTab = 'project' | 'browser';
+
+function loadPair(sessionId?: string): PairTab {
+  try {
+    return sessionId && localStorage.getItem(`${PAIR_KEY}:${sessionId}`) === 'browser' ? 'browser' : 'project';
+  } catch {
+    return 'project';
+  }
+}
 
 /** Minimum panel width (px) at which the split icon is shown. */
 const SPLIT_MIN_WIDTH = 700;
@@ -42,6 +55,8 @@ interface DetailTabsProps {
   callContent?: ReactNode;
   /** The call is live: the CALL tab shows a green dot. */
   callLive?: boolean;
+  /** The session's embedded web page (BrowserTab). Leave it out where there is no BROWSER tab (Lite, the phone). */
+  browserContent?: ReactNode;
   projectContent: ReactNode;
   commandsContent?: ReactNode;
   onTabChange?: (tabId: string) => void;
@@ -77,6 +92,9 @@ const ACTIVITY_TAB = { id: 'activity', label: 'ACTIVITY' } as const;
 
 /** The tab only the session in a voice call has (Dec 3 2026). Never saved as the remembered tab: it goes with the call. */
 const CALL_TAB = { id: 'call', label: 'CALL' } as const;
+
+/** The session's embedded web page (Dec 8 2026), right after TERMINAL. */
+const BROWSER_TAB = { id: 'browser', label: 'BROWSER' } as const;
 
 /** Hover/screen-reader text for a tab's count badge (the digit alone is mute). */
 function countTitle(count: number): string {
@@ -310,6 +328,7 @@ export default function DetailTabs({
   activityContent,
   callContent,
   callLive = false,
+  browserContent,
   projectContent,
   commandsContent,
   onTabChange,
@@ -338,7 +357,7 @@ export default function DetailTabs({
   // session is no central and has no such tab: it shows the terminal then, and the choice is kept for the next
   // central rather than rewritten.
   const allTabs: ReadonlyArray<{ id: string; label: string }> = [
-    ...BASE_TABS,
+    ...BASE_TABS.flatMap((tab): Array<{ id: string; label: string }> => (tab.id === 'terminal' && browserContent ? [tab, BROWSER_TAB] : [tab])),
     ...(activityContent ? [ACTIVITY_TAB] : []),
     ...(callContent ? [CALL_TAB] : []),
   ];
@@ -346,13 +365,26 @@ export default function DetailTabs({
   // Same rule for a tab Lite doesn't show: a saved choice or a deep link may name one.
   const shownTab = tabs.some((tab) => tab.id === activeTab) ? activeTab : 'terminal';
 
+  // Which of PROJECT / BROWSER shares the split with TERMINAL: the one opened last.
+  // Kept with the session it belongs to and read during render, so the first render after a session switch never
+  // uses the previous session's pair (which would mount and drop a BrowserTab for nothing).
+  const [pairState, setPairState] = useState<{ sessionId?: string; pair: PairTab }>(() => ({ sessionId, pair: loadPair(sessionId) }));
+  const pairTab: PairTab = pairState.sessionId === sessionId ? pairState.pair : loadPair(sessionId);
+  const pair: PairTab = browserContent ? pairTab : 'project';
+  const choosePair = useCallback((tabId: string) => {
+    if (tabId !== 'project' && tabId !== 'browser') return;
+    setPairState({ sessionId, pair: tabId });
+    try { if (sessionId) localStorage.setItem(`${PAIR_KEY}:${sessionId}`, tabId); } catch { /* ignore */ }
+  }, [sessionId]);
+
   // Allow external callers to switch tabs programmatically
   useEffect(() => {
     if (externalActiveTab) {
       setActiveTab(externalActiveTab);
+      choosePair(externalActiveTab);
       try { if (externalActiveTab !== CALL_TAB.id) localStorage.setItem(STORAGE_KEY, externalActiveTab); } catch { /* ignore */ }
     }
-  }, [externalActiveTab]);
+  }, [externalActiveTab, choosePair]);
 
   const [splitView, setSplitView] = useState<boolean>(() => {
     try {
@@ -431,6 +463,7 @@ export default function DetailTabs({
   const handleTabClick = useCallback(
     (tabId: string) => {
       setActiveTab(tabId);
+      choosePair(tabId);
       try {
         if (tabId !== CALL_TAB.id) localStorage.setItem(STORAGE_KEY, tabId);
       } catch {
@@ -438,7 +471,7 @@ export default function DetailTabs({
       }
       onTabChange?.(tabId);
     },
-    [onTabChange],
+    [onTabChange, choosePair],
   );
 
   // Persist a per-session layout flag and return the value (helper for toggles).
@@ -519,7 +552,7 @@ export default function DetailTabs({
 
   // When split or stacked is active on the project or terminal tab, show the
   // combined view instead of the individual tab content.
-  const isTermOrProj = shownTab === 'terminal' || shownTab === 'project';
+  const isTermOrProj = shownTab === 'terminal' || shownTab === pair;
   let effectiveTab: string;
   if (isSplit && isTermOrProj) {
     effectiveTab = 'split';
@@ -529,12 +562,36 @@ export default function DetailTabs({
     effectiveTab = shownTab;
   }
 
-  // projectContent is portaled into a stable always-mounted host so the file
-  // tree, open files, and edit-mode state survive tab/layout switches.
+  // projectContent is portaled into ONE box for the panel's life, and the box itself is moved between the hidden
+  // always-mounted host and the split/stacked pane. A portal whose container changes is remounted by React, so
+  // portaling to the host and rendering inline in the split lost the file tree and unsaved drafts on every split
+  // toggle, and (with BROWSER) on every pair change (review, Dec 8 2026).
+  const [projectBox] = useState<HTMLDivElement>(() => {
+    const box = document.createElement('div');
+    box.className = styles.alwaysTabActive;
+    return box;
+  });
   const [projectHostEl, setProjectHostEl] = useState<HTMLDivElement | null>(null);
   const setProjectHostRef = useCallback((el: HTMLDivElement | null) => {
     setProjectHostEl(el);
   }, []);
+  const [projectPaneEl, setProjectPaneEl] = useState<HTMLDivElement | null>(null);
+  const setProjectPaneRef = useCallback((el: HTMLDivElement | null) => {
+    setProjectPaneEl(el);
+  }, []);
+  const projectInPane = (isSplit || isStacked) && isTermOrProj && pair === 'project';
+  useLayoutEffect(() => {
+    const target = projectInPane ? projectPaneEl : projectHostEl;
+    if (target && projectBox.parentNode !== target) target.appendChild(projectBox);
+  }, [projectInPane, projectPaneEl, projectHostEl, projectBox]);
+  const projectPane = <div ref={setProjectPaneRef} className={styles.alwaysTabActive} />;
+  // BROWSER stays mounted once opened, hidden on other tabs, so going back to it keeps the page (scroll, form
+  // input). In the split it renders inside the pane instead: a moved <webview> would reload its first `src`.
+  // Per session: switching sessions doesn't load the next one's page in the background until its BROWSER is opened.
+  const [browserVisitedFor, setBrowserVisitedFor] = useState<string | undefined>(undefined);
+  const browserVisited = browserVisitedFor === (sessionId ?? '');
+  const browserInPane = (isSplit || isStacked) && isTermOrProj && pair === 'browser';
+  if (browserContent && !browserVisited && (shownTab === 'browser' || browserInPane)) setBrowserVisitedFor(sessionId ?? '');
 
   // Each scrollable tab gets a unique key so React creates a separate DOM node per tab.
   // Without this, all text tabs share the same div.tabScroll DOM node, meaning scroll
@@ -555,24 +612,19 @@ export default function DetailTabs({
     split: (
       <DraggableSplitView
         left={terminalContent}
-        right={projectContent}
+        right={pair === 'browser' ? browserContent : projectPane}
         ratioKey={sessionId ? `${SPLIT_RATIO_KEY}:${sessionId}` : SPLIT_RATIO_KEY}
       />
     ),
     stacked: (
       <StackedSplitView
         top={terminalContent}
-        bottom={projectContent}
+        bottom={pair === 'browser' ? browserContent : projectPane}
         ratioKey={sessionId ? `${STACKED_RATIO_KEY}:${sessionId}` : STACKED_RATIO_KEY}
       />
     ),
   };
 
-  // Portal projectContent into the always-mounted host (visible only when the
-  // project tab is active). Skipped during split/stacked, which render their own
-  // inline copy of projectContent.
-  const portalTarget: HTMLDivElement | null = projectHostEl;
-  const shouldPortalProject = !isSplit && !isStacked && portalTarget !== null;
 
   const hasMatches = (searchMatchCount ?? 0) > 0;
   const countLabel = searchQuery
@@ -589,10 +641,10 @@ export default function DetailTabs({
         data-tab-strip
       >
         {tabs.map((tab) => {
-          const tabIsTermOrProj = tab.id === 'terminal' || tab.id === 'project';
+          const tabIsTermOrProj = tab.id === 'terminal' || tab.id === pair;
           const combinedTermProj = (isSplit || isStacked) && tabIsTermOrProj;
           const isActive = combinedTermProj
-            ? shownTab === 'terminal' || shownTab === 'project'
+            ? shownTab === 'terminal' || shownTab === pair
             : shownTab === tab.id;
           const count = tab.id === 'agents' ? agentsCount : 0;
 
@@ -619,46 +671,54 @@ export default function DetailTabs({
                   {count > 99 ? '99+' : count}
                 </span>
               )}
-              {/* Show merge/split + float toggle icons on PROJECT tab (wide screens only) */}
-              {tab.id === 'project' && panelWideEnough && (
+              {/* Merge/split + stack toggles on PROJECT and BROWSER (wide screens only): each pairs its own tab with
+                  TERMINAL. On the tab not in the split, the icon moves the split to it rather than ending it. */}
+              {(tab.id === 'project' || tab.id === 'browser') && panelWideEnough && (() => {
+                const here = tab.id === pair;
+                const splitHere = splitView && here;
+                const stackedHere = stackedView && here;
+                const tip = tab.id === 'browser'
+                  ? { split: tooltips.splitBrowserTerminal, merge: tooltips.mergeBrowserTerminal, unstack: tooltips.unstackBrowserTerminal, stack: tooltips.stackBrowserTerminal }
+                  : { split: tooltips.splitProjectTerminal, merge: tooltips.mergeProjectTerminal, unstack: tooltips.unstackProjectTerminal, stack: tooltips.stackProjectTerminal };
+                const layoutClick = (on: boolean, toggle: () => void) => {
+                  if (on && !here) { handleTabClick(tab.id); return; }
+                  toggle();
+                  if (!on && activeTab !== 'terminal' && activeTab !== tab.id) handleTabClick(tab.id);
+                  else choosePair(tab.id);
+                };
+                return (
                 <>
-                  <Tooltip {...(splitView ? tooltips.splitProjectTerminal : tooltips.mergeProjectTerminal)}>
+                  <Tooltip {...(splitHere ? tip.split : tip.merge)}>
                     <span
                       className={styles.splitToggle}
                       onClick={(e) => {
                         e.stopPropagation();
-                        toggleSplit();
-                        if (!splitView && activeTab !== 'terminal' && activeTab !== 'project') {
-                          handleTabClick('project');
-                        }
+                        layoutClick(splitView, toggleSplit);
                       }}
                       role="button"
                       tabIndex={0}
-                      aria-label={(splitView ? tooltips.splitProjectTerminal : tooltips.mergeProjectTerminal).label}
+                      aria-label={(splitHere ? tip.split : tip.merge).label}
                     >
-                      {splitView ? <SplitIcon /> : <MergeIcon />}
+                      {splitHere ? <SplitIcon /> : <MergeIcon />}
                     </span>
                   </Tooltip>
-                  <Tooltip {...(stackedView ? tooltips.unstackProjectTerminal : tooltips.stackProjectTerminal)}>
+                  <Tooltip {...(stackedHere ? tip.unstack : tip.stack)}>
                     <span
                       className={styles.splitToggle}
                       onClick={(e) => {
                         e.stopPropagation();
-                        toggleStacked();
-                        if (!stackedView && activeTab !== 'terminal' && activeTab !== 'project') {
-                          handleTabClick('project');
-                        }
+                        layoutClick(stackedView, toggleStacked);
                       }}
                       role="button"
                       tabIndex={0}
-                      aria-label={(stackedView ? tooltips.unstackProjectTerminal : tooltips.stackProjectTerminal).label}
+                      aria-label={(stackedHere ? tip.unstack : tip.stack).label}
                     >
-                      {stackedView ? <UnstackIcon /> : <StackIcon />}
+                      {stackedHere ? <UnstackIcon /> : <StackIcon />}
                     </span>
                   </Tooltip>
                   {/* Detach is an ACTION, not a third layout mode — the rule
                       keeps it from reading as one. */}
-                  {!IS_LITE && (
+                  {!IS_LITE && tab.id === 'project' && (
                     <>
                       <span className={styles.toggleDivider} aria-hidden="true" />
                       <Tooltip {...tooltips.floatProject}>
@@ -678,7 +738,8 @@ export default function DetailTabs({
                     </>
                   )}
                 </>
-              )}
+                );
+              })()}
             </button>
           );
         })}
@@ -746,11 +807,16 @@ export default function DetailTabs({
               : styles.alwaysTabHidden
           }
         />
-        {/* Portal projectContent into the resolved host. Single fiber position
-            preserves component state when the DOM target switches. */}
-        {shouldPortalProject && createPortal(projectContent, portalTarget!)}
+        {/* Portal projectContent into its one box (moved between the host and the split pane above). */}
+        {createPortal(projectContent, projectBox)}
+        {/* BROWSER: mounted once opened, then kept (hidden elsewhere), except while it sits in the split. */}
+        {browserContent && browserVisited && !browserInPane && (
+          <div className={effectiveTab === 'browser' ? styles.alwaysTabActive : styles.alwaysTabHidden}>
+            {browserContent}
+          </div>
+        )}
         {/* Other tabs (incl. split view): mounted on demand */}
-        {effectiveTab !== 'terminal' && effectiveTab !== 'commands' && effectiveTab !== 'project' &&
+        {effectiveTab !== 'terminal' && effectiveTab !== 'commands' && effectiveTab !== 'project' && effectiveTab !== 'browser' &&
           contentMap[effectiveTab]}
       </div>
     </>

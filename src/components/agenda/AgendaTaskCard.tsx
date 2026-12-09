@@ -5,6 +5,9 @@
  * the focus ring around the card (it takes no clicks, so text stays selectable).
  *
  * The left edge is the priority's colour. Keys: hooks/useAgendaKeys.
+ *
+ * Dec 8 2026: ▶ In progress (`startedAt`) lights the card's edge and adds an "In progress · 12m" chip; ⏸ stops it.
+ * With `draggable`, a ⠿ handle before the checkbox moves the card (AgendaReorderList does the dragging).
  */
 import { memo, type MouseEvent } from 'react';
 import Chip from '@/components/ui/Chip';
@@ -13,8 +16,8 @@ import Menu, { type MenuSection } from '@/components/ui/Menu';
 import { MoreActionsIcon } from '@/components/ui/icons';
 import AgendaSessionChips from '@/components/agenda/AgendaSessionChips';
 import TaskText from '@/components/agenda/TaskText';
-import { FocusIcon, QueueInIcon } from '@/components/agenda/agendaIcons';
-import { ageLabel, formatDueDate, localDate } from '@/lib/agendaBoard';
+import { FocusIcon, GripIcon, QueueInIcon, StartIcon, StopIcon } from '@/components/agenda/agendaIcons';
+import { ageLabel, formatDueDate, inProgressLabel, localDate } from '@/lib/agendaBoard';
 import { focusAfterRemoval } from '@/lib/agendaCards';
 import { PRIORITY_LABELS, PRIORITY_ORDER } from '@/lib/agendaTasks';
 import { isUnsavedTask, useAgendaStore } from '@/stores/agendaStore';
@@ -77,11 +80,15 @@ interface AgendaTaskCardProps {
   onQueue: (id: string) => void;
   /** Opens Link session (AgendaLinkDialog). */
   onLink: (id: string) => void;
+  /** Shows the ⠿ handle (AgendaReorderList moves the card). */
+  draggable?: boolean;
 }
 
-function AgendaTaskCard({ task, now, layout = 'cards', onEdit, onQueue, onLink }: AgendaTaskCardProps) {
+function AgendaTaskCard({ task, now, layout = 'cards', onEdit, onQueue, onLink, draggable = false }: AgendaTaskCardProps) {
   const toggleTask = useAgendaStore((s) => s.toggleTask);
   const setFocused = useAgendaStore((s) => s.setFocused);
+  const setStarted = useAgendaStore((s) => s.setStarted);
+  const started = !task.completed && !!task.startedAt;
   const unsaved = isUnsavedTask(task.id);
   const named = `"${task.title}"`;
   const age = task.completed ? null : ageLabel(task.updatedAt, now);
@@ -97,13 +104,26 @@ function AgendaTaskCard({ task, now, layout = 'cards', onEdit, onQueue, onLink }
 
   const className = [
     styles.card, PRIORITY_CLASS[task.priority], layout === 'list' && styles.row,
-    task.completed && styles.completed, unsaved && styles.unsaved,
+    task.completed && styles.completed, unsaved && styles.unsaved, started && styles.inProgress,
+    draggable && !unsaved && styles.canDrag,
   ].filter(Boolean).join(' ');
 
   return (
     <div className={className} data-task-id={task.id} aria-busy={unsaved || undefined} onClick={onClick}>
       <button type="button" className={styles.open} data-agenda-open="" disabled={unsaved} aria-label={`Edit ${named}`} onClick={() => onEdit(task.id)} />
       <div className={styles.cardBody}>
+        {draggable && !unsaved && (
+          <button
+            type="button"
+            className={styles.dragHandle}
+            data-drag-handle=""
+            aria-label={`Move ${named}`}
+            aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight"
+            title="Drag to move, or use the arrow keys"
+          >
+            <GripIcon />
+          </button>
+        )}
         <label className={styles.check}>
           <input
             type="checkbox"
@@ -122,6 +142,7 @@ function AgendaTaskCard({ task, now, layout = 'cards', onEdit, onQueue, onLink }
       </div>
       <div className={styles.cardFoot}>
         <div className={styles.meta} data-task-meta="">
+          {started && task.startedAt && <span className={styles.progressChip}>{inProgressLabel(task.startedAt, now)}</span>}
           <span className={styles.srOnly}>{`${PRIORITY_LABELS[task.priority]} priority`}</span>
           <DueChip task={task} now={now} />
           {task.tags.map((tag) => <span key={tag} className={styles.tag}>#{tag}</span>)}
@@ -131,6 +152,14 @@ function AgendaTaskCard({ task, now, layout = 'cards', onEdit, onQueue, onLink }
           <div className={styles.cardActions}>
             {!task.completed && (
               <>
+                <IconButton
+                  label={started ? 'Stop: no longer in progress' : 'In progress'}
+                  ariaLabel={`${started ? 'Stop' : 'Start'}: ${task.title}`}
+                  pressed={started}
+                  onClick={() => void setStarted(task.id, !started)}
+                >
+                  {started ? <StopIcon /> : <StartIcon />}
+                </IconButton>
                 <IconButton
                   label={focused ? 'Remove from Focus' : 'Focus'}
                   ariaLabel={`${focused ? 'Remove from Focus' : 'Focus'}: ${task.title}`}

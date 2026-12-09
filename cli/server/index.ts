@@ -8,6 +8,8 @@
  *   transfers                                 answer Project Transfer requests, forget a computer (Nov 27 2026)
  *   keep-awake                                keep the box from sleeping: off, busy, always (Nov 27 2026)
  *   central-grants                            list or remove centrals' "Always allow" grants (Dec 4 2026)
+ *   peer-control                              let a paired computer's centrals read the shared sessions (Dec 8 2026)
+ *   agenda-sync                               sync the agenda with the AASC Cloud account: status, on, off, now (Dec 8 2026)
  *
  * The API commands authenticate with <data>/owner.token (http.ts); nothing here reads a token from
  * argv or the environment. Exit codes follow §8.1 (http.ts EXIT).
@@ -29,6 +31,8 @@ import { runPair, type AddressKind } from './pair.js';
 import { runDevices } from './devices.js';
 import { runShareDefault } from './shareDefault.js';
 import { runTransfers } from './transfers.js';
+import { runPeerControl } from './peerControl.js';
+import { runAgendaSync } from './agendaSync.js';
 import { runCentralGrants } from './centralGrants.js';
 import { runKeepAwake } from './keepAwake.js';
 import { runStatus } from './status.js';
@@ -41,7 +45,7 @@ const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const HEALTH_TIMEOUT_MS = 15_000;
 const COMMAND_TIMEOUT_MS = 30_000;
 
-const COMMANDS = ['install-service', 'uninstall-service', 'pair', 'devices', 'status', 'doctor', 'logs', 'share-default', 'transfers', 'keep-awake', 'central-grants'] as const;
+const COMMANDS = ['install-service', 'uninstall-service', 'pair', 'devices', 'status', 'doctor', 'logs', 'share-default', 'transfers', 'keep-awake', 'central-grants', 'peer-control', 'agenda-sync'] as const;
 
 const ArgsSchema = z.object({
   command: z.enum(COMMANDS),
@@ -266,6 +270,16 @@ async function main(): Promise<number> {
     case 'transfers': {
       const { client } = adminClient(args);
       return runTransfers({ client, args: args.rest, json: args.json, out, now: Date.now });
+    }
+
+    case 'peer-control': {
+      const { client } = adminClient(args);
+      return runPeerControl({ client, args: args.rest, json: args.json, out, now: Date.now });
+    }
+
+    case 'agenda-sync': {
+      const { client } = adminClient(args);
+      return runAgendaSync({ client, args: args.rest, json: args.json, out, now: Date.now });
     }
 
     case 'status': {

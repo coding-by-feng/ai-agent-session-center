@@ -41,6 +41,11 @@
   gap: var(--ph-space-1);
 }
 
+/* Dec 9 2026: more than one leading button (Sessions: the computer and Agenda) keeps the trailing side's gap. */
+.leading {
+  gap: var(--ph-space-1);
+}
+
 .center {
   display: flex;
   flex-direction: column;

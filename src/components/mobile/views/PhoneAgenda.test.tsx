@@ -42,11 +42,13 @@ describe('PhoneAgenda', () => {
     expect(actions.fetchTasks).toHaveBeenCalled();
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Urgent · 1', 'Low · 1']);
     const ship = screen.getByRole('button', { name: /Ship it/ });
-    expect(ship.textContent).toContain('Urgent');
+    // Grouped by priority, the URGENT heading says it: the row doesn't repeat it (Dec 9 2026).
+    expect(ship.textContent).not.toContain('Urgent');
     expect(ship.textContent).toContain('Overdue');
     expect(ship.textContent).toContain('#work');
     expect(screen.queryByText('Done one')).toBeNull();
-    expect(screen.getByText('2 open · 1 completed')).toBeTruthy();
+    // The desktop's quick filters replace the count line: All counts the open tasks.
+    expect(screen.getByRole('button', { name: 'All 2' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('completes a task from its checkbox', async () => {
@@ -101,7 +103,7 @@ describe('PhoneAgenda', () => {
     const user = userEvent.setup();
     render(<PhoneAgenda />);
     await user.click(screen.getByRole('button', { name: 'Filters' }));
-    await user.click(within(await screen.findByRole('dialog', { name: 'Filters' })).getByRole('button', { name: 'Show completed' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'Filters' })).getByRole('button', { name: 'Show 1 completed' }));
     expect(useAgendaStore.getState().filter.showCompleted).toBe(true);
     expect(screen.getByRole('heading', { name: 'Completed · 1' })).toBeTruthy();
   });

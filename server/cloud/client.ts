@@ -93,7 +93,12 @@ const MACHINES_ROUTES: ReadonlyArray<readonly [string, RegExp]> = [
   ['POST', exact('/v1/machines/tickets')],
   ['POST', exact(MACHINES_REDEEM_PATH)],
 ];
-const EXACT_ROUTES = [...RESOURCE_ROUTES, ...MAC_PATHS_ROUTES, ...ENROLL_ROUTES, ...ACCOUNT_ROUTES, ...MACHINES_ROUTES];
+/** Agenda sync (Dec 8 2026, agendaSync.ts): the account's task feed and its batch write, nothing else. */
+const AGENDA_ROUTES: ReadonlyArray<readonly [string, RegExp]> = [
+  ['GET', exact('/v1/agenda')],
+  ['POST', exact('/v1/agenda/batch')],
+];
+const EXACT_ROUTES = [...RESOURCE_ROUTES, ...MAC_PATHS_ROUTES, ...ENROLL_ROUTES, ...ACCOUNT_ROUTES, ...MACHINES_ROUTES, ...AGENDA_ROUTES];
 export function allowedCloudRoute(method: string, path: string): boolean {
   const [pathname] = path.split('?');
   return (

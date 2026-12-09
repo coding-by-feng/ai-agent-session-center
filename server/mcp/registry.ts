@@ -17,6 +17,7 @@ import type { ConfirmState } from './confirm.js';
 import type { EventHub } from './events.js';
 import type { Ledger } from './ledger.js';
 import { toolsByToolset } from './tools/index.js';
+import { GLOBAL_ONLY_TOOLS } from './tools/computers.js';
 import { ALL_TOOLSETS, WAITS_FOR_PERSON, type CentralRecord, type Phase, type Risk, type Toolset } from './types.js';
 import type { WorkersView } from './workers.js';
 import type { RuntimeChangeBox } from './runtimeChange.js';
@@ -264,6 +265,8 @@ export function toolsFor(
       on.has(tool.toolset) &&
       tool.phase <= maxPhase &&
       // The Agenda session reads text anyone may have written: whatever toolsets it has, it gets these only.
-      (central.kind !== 'agenda' || tool.toolset === 'agenda' || AGENDA_EXTRA_TOOLS.has(tool.name)),
+      (central.kind !== 'agenda' || tool.toolset === 'agenda' || AGENDA_EXTRA_TOOLS.has(tool.name)) &&
+      // The person's other computers (peer control, Dec 8 2026) are a global central's only.
+      (central.kind === 'global' || !GLOBAL_ONLY_TOOLS.has(tool.name)),
   );
 }

@@ -191,6 +191,49 @@ describe('Focus', () => {
   });
 });
 
+describe('In progress and the dragged place (Dec 8 2026)', () => {
+  it('▶ shows at once, sends started, and keeps the server stamp', async () => {
+    const r = deferred();
+    fetchMock.mockReturnValueOnce(r.promise);
+    const p = S().setStarted('a', true);
+    expect(S().tasks.get('a')?.startedAt).toBeTruthy();
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ started: true });
+    r.resolve(ok(t('a', { startedAt: 'srv' })));
+    await p;
+    expect(S().tasks.get('a')?.startedAt).toBe('srv');
+  });
+  it('⏸ clears it, and completing a task ends it', async () => {
+    useAgendaStore.setState({ tasks: new Map([['a', t('a', { startedAt: 's' })]]) });
+    fetchMock.mockResolvedValueOnce(ok(t('a')));
+    await S().setStarted('a', false);
+    expect(S().tasks.get('a')?.startedAt).toBeUndefined();
+    useAgendaStore.setState({ tasks: new Map([['a', t('a', { startedAt: 's' })]]) });
+    const r = deferred();
+    fetchMock.mockReturnValueOnce(r.promise);
+    const p = S().toggleTask('a');
+    expect(S().tasks.get('a')?.startedAt).toBeUndefined();
+    r.resolve(ok(t('a', { completed: true })));
+    await p;
+  });
+  it('an older server that ignores ▶ gets an explanation', async () => {
+    fetchMock.mockResolvedValueOnce(ok(t('a')));
+    await S().setStarted('a', true);
+    expect(toast).toHaveBeenCalledWith(expect.stringContaining('does not support In progress'), 'error', expect.any(Number));
+  });
+  it('a drop sends the new place; entering Focus drops it', async () => {
+    fetchMock.mockResolvedValueOnce(ok(t('a', { order: 15 })));
+    await S().moveTask('a', 15);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ order: 15 });
+    expect(S().tasks.get('a')?.order).toBe(15);
+    const r = deferred();
+    fetchMock.mockReturnValueOnce(r.promise);
+    const p = S().setFocused('a', true);
+    expect(S().tasks.get('a')?.order).toBeUndefined();
+    r.resolve(ok(t('a', { focusedAt: 'f' })));
+    await p;
+  });
+});
+
 describe('re-reading', () => {
   it('keeps a save that is still on its way', async () => {
     const save = deferred();
@@ -311,5 +354,19 @@ describe('session links', () => {
     expect(sent(0)).toEqual({ unlinkSession: 's1' });
     expect(S().tasks.get('a')?.sessions).toHaveLength(1);
     expect(lastAction()).toMatchObject({ label: 'Retry' });
+  });
+
+  it('another computer\'s session (Dec 8 2026): linked with its computer, unlinked by session and computer only', async () => {
+    const here = { sessionId: 's1', title: 'Here', linkedAt: 'x' };
+    const there = { sessionId: 's1', title: 'There', computerId: 'air', computer: 'MacBook-Air', linkedAt: 'y' };
+    useAgendaStore.setState({ tasks: new Map([['a', t('a', { sessions: [here] })]]) });
+    fetchMock.mockResolvedValueOnce(ok(t('a', { sessions: [here, there] })));
+    await S().linkSession('a', { sessionId: 's1', title: 'There', computerId: 'air', computer: 'MacBook-Air' });
+    expect(sent(0)).toEqual({ linkSession: { sessionId: 's1', title: 'There', computerId: 'air', computer: 'MacBook-Air' } });
+    fetchMock.mockResolvedValueOnce(ok(t('a', { sessions: [here] })));
+    const done = S().unlinkSession('a', 's1', 'air');
+    expect(S().tasks.get('a')?.sessions).toEqual([here]);
+    await done;
+    expect(sent(1)).toEqual({ unlinkSession: { sessionId: 's1', computerId: 'air' } });
   });
 });

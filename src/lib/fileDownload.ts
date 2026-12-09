@@ -42,3 +42,23 @@ export function downloadFile(src: DownloadSource, name: string): boolean {
   if (target.temporary) setTimeout(() => URL.revokeObjectURL(target.href), 0);
   return true;
 }
+
+/** Pure: the address of a project folder as a .zip (`GET /api/files/archive`, Dec 9 2026). */
+export function folderArchiveUrl(root: string, relPath: string): string {
+  return `/api/files/archive?${new URLSearchParams({ root, path: relPath || '/' }).toString()}`;
+}
+
+/**
+ * Save a project folder as `<name>.zip`. The server streams it as an attachment, so the browser
+ * (or Electron's Save dialog; a Client window allows its own origin, `isOwnDownload`) saves it
+ * without this page holding it.
+ */
+export function downloadFolder(root: string, relPath: string): void {
+  const a = document.createElement('a');
+  a.href = folderArchiveUrl(root, relPath);
+  a.rel = 'noopener';
+  a.download = '';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}

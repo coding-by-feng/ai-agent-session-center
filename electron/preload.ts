@@ -53,6 +53,8 @@ const api: ElectronAPI = {
 
   // ── Pop a whole session out into its own native window ──
   openSessionWindow: (opts) => ipcRenderer.invoke('window:open-session', opts),
+  // ── The session BROWSER tab's page in its own window (no preload, own partition: browserPane.ts) ──
+  openBrowserWindow: (opts) => ipcRenderer.invoke('window:open-browser', opts),
   returnToMain: () => ipcRenderer.invoke('window:return-to-main'),
   onReturnToList: (cb) => {
     const handler = () => cb()

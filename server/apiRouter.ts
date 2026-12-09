@@ -1,5 +1,6 @@
 // apiRouter.ts — Express router for all API endpoints
 import { agendaForClient, applyAgendaToggle, applyAgendaUpdate } from './agendaTaskChanges.js';
+import { noteAgendaDelete, noteAgendaWrite } from './agendaSyncHooks.js';
 import { Router } from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
@@ -67,6 +68,7 @@ import { saveNoteMedia, resolveNoteMedia, deleteNoteMediaForSession, MAX_MEDIA_B
 import { getMqStats } from './mqReader.js';
 import * as presence from './presenceManager.js';
 import { execFile } from 'child_process';
+import { createAgentCliProbe } from './agentCliProbe.js';
 import { createReadStream, readFileSync, writeFileSync, readdirSync, existsSync, statSync, mkdirSync, rmSync } from 'fs';
 import { readFile as readFileAsync, realpath as realpathAsync, stat as statAsync } from 'fs/promises';
 import { pipeline } from 'stream';
@@ -102,6 +104,7 @@ import log from './logger.js';
 import { enqueueRestoreLaunch } from './launchQueue.js';
 import { searchFiles, invalidateCache, listTopEntries } from './fileIndexCache.js';
 import { attachmentDisposition, parseByteRange, refusesStreamSize } from './fileStreamPolicy.js';
+import { createFileTransferRouter } from './fileTransfer.js';
 import { getCommandIndex } from './commandIndex.js';
 import { createCommandUsage, usageForEntries, usageScope } from './commandUsage.js';
 import { getCodexModelCatalog } from './codexModelCatalog.js';
@@ -776,6 +779,8 @@ const agendaCreateSchema = z.object({
   dueDate: z.string().optional(),
 });
 
+/** A paired computer's id in an agenda link (remote-computers.md): plain text, capped. */
+const AGENDA_COMPUTER_ID = z.string().regex(/^[A-Za-z0-9_.:-]{1,128}$/);
 const agendaUpdateSchema = z.object({
   title: z.string().min(1).max(500).optional(),
   description: z.string().max(5000).optional(),
@@ -784,9 +789,21 @@ const agendaUpdateSchema = z.object({
   dueDate: z.string().nullable().optional(),
   completed: z.boolean().optional(),
   focused: z.boolean().optional(),
+  // In progress and the dragged place (Dec 8 2026): see agendaTaskChanges.ts.
+  started: z.boolean().optional(),
+  order: z.number().finite().nullable().optional(),
   // Session links (Dec 2 2026), one at a time: see agendaTaskChanges.ts.
-  linkSession: z.object({ sessionId: z.string().min(1).max(200), title: z.string().min(1).max(120) }).strict().optional(),
-  unlinkSession: z.string().min(1).max(200).optional(),
+  // Another paired computer's session (Dec 8 2026): its computer's id and name come with it.
+  linkSession: z.object({
+    sessionId: z.string().min(1).max(200),
+    title: z.string().min(1).max(120),
+    computerId: AGENDA_COMPUTER_ID.optional(),
+    computer: z.string().min(1).max(120).optional(),
+  }).strict().optional(),
+  unlinkSession: z.union([
+    z.string().min(1).max(200),
+    z.object({ sessionId: z.string().min(1).max(200), computerId: AGENDA_COMPUTER_ID.optional() }).strict(),
+  ]).optional(),
 });
 
 /** Helper: validate body with a Zod schema, send 400 on failure */
@@ -4152,6 +4169,9 @@ router.post('/files/write', (req: Request, res: Response) => {
   }
 });
 
+// PUT /api/files/upload (raw bytes, no base64) and GET /api/files/archive (a folder as .zip), Dec 9 2026.
+router.use(createFileTransferRouter({ isAllowedRoot: isAllowedProjectRoot, resolvePath: resolveProjectPath, onWritten: invalidateCache }));
+
 /** POST /api/files/mkdir — create a directory */
 const mkdirSchema = z.object({
   root: z.string().min(1),
@@ -4555,6 +4575,18 @@ router.post('/files/open-external', (req: Request, res: Response) => {
 
 router.get('/health-check', (_req: Request, res: Response) => {
   res.json({ status: 'ok', uptime: process.uptime() });
+});
+
+// The agent CLIs a login shell finds on this computer (Dec 8 2026): the + NEW menu offers an installed agent
+// even when it is off in Settings, and turns it on (its hooks) first. This computer only.
+const agentCliProbe = createAgentCliProbe();
+router.get('/agents/installed', requireLocalOnly, async (_req: Request, res: Response) => {
+  try {
+    res.json({ ok: true, installed: await agentCliProbe.installed() });
+  } catch (err: unknown) {
+    log.warn('api', `agents/installed: ${err instanceof Error ? err.message : String(err)}`);
+    res.json({ ok: true, installed: [] });
+  }
 });
 
 router.get('/config', (_req: Request, res: Response) => {
@@ -5003,6 +5035,7 @@ router.post('/agenda', (req: Request, res: Response) => {
       updatedAt: now,
     };
     db.upsertAgendaTask(task);
+    noteAgendaWrite(task.id);
     announceAgendaChange();
     res.json({ ok: true, data: task });
   } catch (err: unknown) {
@@ -5031,6 +5064,7 @@ router.put('/agenda/:id', (req: Request, res: Response) => {
     const now = new Date().toISOString();
     const updated = applyAgendaUpdate(existing, body, now);
     db.upsertAgendaTask(updated);
+    noteAgendaWrite(updated.id);
     announceAgendaChange();
     res.json({ ok: true, data: agendaForClient([updated], isLocal, (sid) => canSeeSession(false, getSession(sid)))[0] });
   } catch (err: unknown) {
@@ -5049,6 +5083,7 @@ router.delete('/agenda/:id', (req: Request, res: Response) => {
       return;
     }
     db.deleteAgendaTask(id);
+    noteAgendaDelete(id);
     announceAgendaChange();
     res.json({ ok: true });
   } catch (err: unknown) {
@@ -5069,6 +5104,7 @@ router.patch('/agenda/:id/toggle', (req: Request, res: Response) => {
     const now = new Date().toISOString();
     const toggled = applyAgendaToggle(existing, now);
     db.upsertAgendaTask(toggled);
+    noteAgendaWrite(toggled.id);
     announceAgendaChange();
     res.json({ ok: true, data: agendaForClient([toggled], requestIsLocal(req), (sid) => canSeeSession(false, getSession(sid)))[0] });
   } catch (err: unknown) {

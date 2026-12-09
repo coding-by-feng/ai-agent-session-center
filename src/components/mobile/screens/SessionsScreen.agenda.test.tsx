@@ -54,3 +54,23 @@ describe('Sessions bar: Agenda', () => {
     expect(screen.getByRole('button', { name: 'Agenda' })).toBeTruthy();
   });
 });
+
+// Dec 9 2026: the bar is balanced: the computer and Agenda on the left, Search, ⋯ and ＋ on the right (＋ last).
+describe('Sessions bar: layout', () => {
+  it('puts Agenda after the computer button, on the left; the right ends with New session', () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
+    useAgendaStore.setState({ loaded: true, loading: false, tasks: new Map([['a', task('a', false)]]) });
+    const { container } = render(<SessionsScreen />);
+    const agenda = screen.getByRole('button', { name: 'Agenda, 1 open task' });
+    const title = container.querySelector('header h1');
+    expect(title).toBeTruthy();
+    // Agenda comes before the title, so it sits on the bar's left.
+    expect(agenda.compareDocumentPosition(title!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const search = screen.getByRole('button', { name: 'Search' });
+    const plus = screen.getByRole('button', { name: 'New session' });
+    expect(title!.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(search.compareDocumentPosition(plus) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(search.parentElement?.lastElementChild).toBe(plus);
+  });
+});
+

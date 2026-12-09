@@ -1,0 +1,131 @@
+/* BrowserTab — a web page inside the session panel (Dec 8 2026). Theme variables only. */
+
+.root {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+  min-width: 0;
+}
+
+.address {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.reload {
+  display: inline-block;
+}
+
+.reload[data-loading] {
+  animation: spin 900ms linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.refusal {
+  margin: 0;
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--accent-red, #ff5577);
+}
+
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  /* A page paints its own background; this shows only before it does. */
+  background: var(--bg-primary, #0a0a1a);
+}
+
+/* Electron sizes a <webview> by its own display:flex host: it needs a real width and height. */
+.view {
+  display: flex;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+}
+
+.empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+  text-align: center;
+}
+
+.emptyText {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary, #a0a0c0);
+}
+
+.recent {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A long recent URL (path, query) stays inside a narrow panel: the label ellipsizes, the full URL is the title. */
+.recentItem {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.recentButton {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.recentLabel {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.failure {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+  text-align: center;
+  background: var(--bg-primary, #0a0a1a);
+}
+
+.failureText {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-primary, #e0e0ff);
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reload[data-loading] { animation: none; }
+}

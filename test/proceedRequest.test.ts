@@ -123,3 +123,57 @@ describe('lastAnswerAsksForProceed (transcript, for a resumed session)', () => {
     expect(lastAnswerAsksForProceed([])).toBe(false);
   });
 });
+
+// Dec 9 2026: the same asks in other languages (the agent often answers in the person's language).
+describe('asksForProceed in other languages', () => {
+  it.each([
+    ['zh', '确认后请回复「继续」。'],
+    ['zh', '回复 开始 即可动手。'],
+    ['zh', '要我现在开始实施吗？'],
+    ['zh', '需要我继续吗？'],
+    ['zh', '是否开始实施这个方案？'],
+    ['zh', '确认后我就开始实施。'],
+    ['zh-Hant', '要我開始實施嗎？'],
+    ['ja', '続行しますか？'],
+    ['ja', 'この方針で進めてよろしいですか？'],
+    ['ja', '「proceed」と返信してください。'],
+    ['ko', '이대로 진행할까요?'],
+    ['ko', '"proceed"라고 답해 주세요.'],
+    ['es', '¿Procedo?'],
+    ['es', '¿Quieres que continúe con la migración?'],
+    ['es', 'Responde «continuar» y empiezo.'],
+    ['fr', 'Dois-je continuer avec ce plan ?'],
+    ['fr', 'Voulez-vous que je procède ?'],
+    ['fr', 'Répondez « continuer » pour lancer la construction.'],
+    ['de', 'Soll ich fortfahren?'],
+    ['de', 'Möchtest du, dass ich weitermache?'],
+    ['de', 'Antworte mit „weiter“, dann lege ich los.'],
+    ['pt', 'Devo prosseguir com a migração?'],
+    ['pt', 'Quer que eu continue?'],
+    ['pt', 'Responda prosseguir para eu começar.'],
+  ])('asks (%s): %s', (_lang, text) => {
+    expect(asksForProceed(`Here is the plan.\n\n${text}`)).toBe(true);
+  });
+
+  it.each([
+    ['zh', '我会继续实施，完成后告诉你。'],
+    ['zh', '不用回复继续，它已经运行了。'],
+    ['zh', '无需输入开始：已经完成。'],
+    ['zh', '我可以继续吗？可以，密钥也能用。'],
+    ['ja', '続行しました。テストは通りました。'],
+    ['ko', '진행했습니다. 테스트가 통과했습니다.'],
+    ['es', 'Continúo con la siguiente tarea.'],
+    ['es', 'No hace falta responder continuar: ya terminó.'],
+    ['fr', 'Pas besoin de répondre continuer : c\'est fait.'],
+    ['fr', 'Puis-je continuer sans mot de passe ? Oui.'],
+    ['de', 'Ich fahre mit dem nächsten Schritt fort.'],
+    ['pt', 'Não precisa responder prosseguir: já terminou.'],
+  ])('does not ask (%s): %s', (_lang, text) => {
+    expect(asksForProceed(text)).toBe(false);
+  });
+
+  it('only the end counts in any language: an ask quoted earlier, then a long finished answer', () => {
+    expect(asksForProceed(`要我开始实施吗？\n\n${'完成了。'.repeat(200)}`)).toBe(false);
+  });
+});
+

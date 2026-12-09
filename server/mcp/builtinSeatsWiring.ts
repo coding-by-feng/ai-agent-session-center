@@ -1,6 +1,6 @@
 // builtinSeatsWiring.ts — the built-in seats on the running server: their file, folders and launch.
 
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,7 +14,32 @@ import { isSessionRestarting } from '../sessionRestart.js';
 import { builtinSeatFolder } from './runtime.js';
 import { centrals } from './centrals.js';
 
-const TITLES = { global: 'Global Central', agenda: 'Agenda' } as const;
+const TITLES = { global: 'Global Central', agenda: 'Agenda', cleanup: 'Cleanup' } as const;
+
+/**
+ * The Cleanup seat's standing brief (Dec 8 2026), written into its own folder as CLAUDE.md and AGENTS.md at every
+ * start, so Claude and Codex both read it. It proposes; the person decides: every close or kill goes through AASC's
+ * confirm card, and the brief tells it to leave pinned and hands-off sessions alone.
+ */
+export const CLEANUP_BRIEF = `# AASC Cleanup
+
+You are AASC's Cleanup session. Your one job: help the person tidy their AI agent sessions.
+
+1. List every session with the aasc tools (session_list, session_get). Include memory use where the list gives it.
+2. Propose closing only sessions that are clearly done or wasteful:
+   - ended sessions still listed,
+   - sessions idle for a long time (a day or more) with nothing queued,
+   - duplicates (the same folder and agent, the older one idle),
+   - sessions using a lot of memory while idle.
+3. Show the person a short table first: session, why (ended / idle for how long / duplicate of which / memory), and
+   what you suggest (close). Wait for them to choose.
+4. Close only what they agreed to, one session at a time, with session_close (or session_kill when close fails).
+   AASC shows its own confirm card for each: never try another way around a refusal.
+5. Never touch a pinned session, a hands-off session, a central (including yourself), or a session that is working
+   or waiting on the person. Never delete files, history or notes.
+
+Finish with one line: how many were closed and how much memory that freed, if you know.
+`;
 
 const dataDir = (): string =>
   process.env.APP_USER_DATA ?? join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'data');
@@ -25,8 +50,16 @@ async function launch(l: SeatLaunch): Promise<{ centralId: string; sessionId: st
   // A folder of its own, so no project's instructions reach the agent.
   const workingDir = builtinSeatFolder(l.seat);
   mkdirSync(workingDir, { recursive: true });
+  if (l.seat === 'cleanup') {
+    for (const name of ['CLAUDE.md', 'AGENTS.md']) writeFileSync(join(workingDir, name), CLEANUP_BRIEF, { mode: 0o600 });
+  }
+  // Cleanup is a global central (it sees every session) with its own name, so it never takes the Global seat.
   const central = prepareCentralLaunch(
-    { kind: l.seat, ...(l.centralId === undefined ? {} : { centralId: l.centralId }) },
+    {
+      kind: l.seat === 'cleanup' ? 'global' : l.seat,
+      ...(l.seat === 'cleanup' ? { name: 'Cleanup' } : {}),
+      ...(l.centralId === undefined ? {} : { centralId: l.centralId }),
+    },
     { command: l.cli, permissionMode: null, workingDir, isLocal: true, roomExists: () => false, title: TITLES[l.seat] },
   );
   const config: TerminalConfig = {

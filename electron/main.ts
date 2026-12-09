@@ -7,11 +7,13 @@ import { setupTray } from './tray.js'
 import { registerSetupHandlers } from './ipc/setupHandlers.js'
 import { registerAppHandlers } from './ipc/appHandlers.js'
 import { registerRemoteHandlers } from './ipc/remoteHandlers.js'
+import { createPeerAccess } from './remote/peerAccess.js'
 import { closeRemoteRelays, registerRemoteRelayHandlers } from './ipc/remoteRelayHandlers.js'
 import { TREAT_AS_SECURE_SWITCH, pairedSecureOriginsValue } from './remote/remoteWindow.js'
 import { registerNotifyHandlers } from './ipc/notifyHandlers.js'
 import { initCrashLogger, logMainError } from './crashLogger.js'
 import { isInternalAppUrl } from './internalUrl.js'
+import { installBrowserPane } from './browserPane.js'
 import { desktopAppName, readDesktopEdition } from './edition.js'
 import { chooseLitePort, portMovedMessage, resolveServerPort } from './portPreflight.js'
 import { claimSingleInstance, revealRunningWindow } from './singleInstance.js'
@@ -89,6 +91,8 @@ async function createWindow(): Promise<BrowserWindow> {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // The session BROWSER tab's <webview> (Dec 8 2026); browserPane.ts strips and sandboxes every one.
+      webviewTag: true,
     },
   })
 
@@ -407,6 +411,8 @@ function registerSessionWindowHandler() {
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
+        // The session BROWSER tab, as in the main window (browserPane.ts).
+        webviewTag: true,
       },
     })
 
@@ -551,6 +557,7 @@ app.whenReady().then(async () => {
   registerDirectoryPickerHandler()
   registerProjectWindowHandler()
   registerSessionWindowHandler()
+  installBrowserPane()
   registerQueueWindowHandler()
 
   // Create window immediately — shows loading screen in production
@@ -610,7 +617,7 @@ app.whenReady().then(async () => {
       // server-bundle.cjs is a CJS bundle produced by esbuild (npm run build:server)
       const serverPath = path.join(PROJECT_ROOT, 'dist', 'server-bundle.cjs')
       const serverModule = require(serverPath) as {
-        startServer: (port?: number, options?: { cloudEncryption: { isAvailable(): boolean; encrypt(value: string): Buffer; decrypt(value: Buffer): string }; appInfo?: { version: string; lite: boolean } }) => Promise<number>
+        startServer: (port?: number, options?: { cloudEncryption: { isAvailable(): boolean; encrypt(value: string): Buffer; decrypt(value: Buffer): string }; appInfo?: { version: string; lite: boolean }; peers?: ReturnType<typeof createPeerAccess> }) => Promise<number>
         shutdownServer: () => Promise<void>
         onKeepAwakeChange?: (listener: (awake: boolean) => void) => () => void
       }
@@ -638,6 +645,8 @@ app.whenReady().then(async () => {
         },
         // What this install tells its AASC Cloud account about itself (plan 18).
         appInfo: { version: app.getVersion(), lite: edition === 'lite' },
+        // Peer control (Dec 8 2026): the paired computers, without secrets, for a global central's computer_* tools.
+        peers: createPeerAccess(),
       })
       process.env.SERVER_PORT = String(port)
       sendLoadingUpdate(win, 95, 'Loading app')

@@ -13,6 +13,11 @@
  *                                    [↓ New lines]       only once you scrolled up
  *
  * Your lines carry ✎ Fix misheard words (FixWords, Dec 8 2026): a correction later calls and dictation expect.
+ * While live, ＋ Add (CallAddStrip, Dec 8 2026) sits under the header, and the whole tab takes a pasted screenshot or
+ * dropped files (useCallAddTarget) for the next question; click in the tab first so ⌘V reaches it.
+ *
+ * Dec 8 2026: the transcript stays after the call ends (the corner panel's ✕ hides only that panel); **Close** here,
+ * once the call is over, drops it and the tab (`clearCall`). A new call replaces it.
  *
  * Reached only through lazy() from DetailPanel: it pulls in NoteMarkdown (react-markdown), which must stay off the
  * boot path. While mounted it tells the store, so the corner panel doesn't repeat the lines.
@@ -23,7 +28,11 @@ import { useCallClock } from '@/hooks/useCallClock';
 import { callLineTime, callStatusText } from '@/lib/voice/callStatus';
 import NoteMarkdown from '@/components/session/NoteMarkdown';
 import FixWords from '@/components/voice/FixWords';
+import CallAddStrip from '@/components/voice/CallAddStrip';
+import { useCallAddTarget } from '@/hooks/useCallAddTarget';
+import Button from '@/components/ui/Button';
 import styles from '@/styles/modules/CallTranscript.module.css';
+import addStyles from '@/styles/modules/CallAdd.module.css';
 
 /** Within this many px of the bottom counts as "at the bottom": new lines then keep the view there. */
 const STICK_PX = 48;
@@ -38,9 +47,11 @@ export default function CallTranscript({ projectPath }: CallTranscriptProps) {
   const target = useVoiceCallStore((s) => s.target);
   const lines = useVoiceCallStore((s) => s.lines);
   const muted = useVoiceCallStore((s) => s.muted);
+  const paused = useVoiceCallStore((s) => s.paused);
   const startedAt = useVoiceCallStore((s) => s.startedAt);
   const sessionState = useVoiceCallStore((s) => s.sessionState);
   const now = useCallClock(phase === 'live');
+  const addTarget = useCallAddTarget();
   const listRef = useRef<HTMLOListElement>(null);
   const stuck = useRef(true);
   // Scrolled up, and lines came since: offer the jump. Both are set from the scroll handler, never an effect.
@@ -81,15 +92,30 @@ export default function CallTranscript({ projectPath }: CallTranscriptProps) {
   const behind = !atBottom && seenTail !== tail;
 
   if (!target) return null;
-  const status = callStatusText({ phase, muted, startedAt, sessionState, now });
+  const status = callStatusText({ phase, muted, paused, startedAt, sessionState, now });
+  const over = phase === 'ended' || phase === 'failed';
   const who = (role: string): string => (role === 'you' ? 'You' : role === 'central' ? target.title : 'AASC');
 
   return (
-    <section className={styles.root} aria-label={`Call transcript with ${target.title}`} data-phase={phase}>
+    <section
+      className={`${styles.root} ${addStyles.dropTarget}`}
+      aria-label={`Call transcript with ${target.title}`}
+      data-phase={phase}
+      data-dragging={addTarget.dragging || undefined}
+      // Focusable by click (not Tab), so ⌘V reaches the tab's paste handler.
+      tabIndex={-1}
+      {...addTarget.handlers}
+    >
       <header className={styles.head}>
         <span className={styles.title}>Call with {target.title}</span>
-        <span className={styles.status} data-live={phase === 'live' || undefined} data-muted={muted || undefined}>{status}</span>
+        <span className={styles.status} data-live={phase === 'live' || undefined} data-muted={muted || paused || undefined}>{status}</span>
+        {over && (
+          <Button size="sm" variant="quiet" className={styles.close} onClick={() => useVoiceCallStore.getState().clearCall()}>
+            Close
+          </Button>
+        )}
       </header>
+      {addTarget.live && <CallAddStrip />}
       {lines.length === 0 ? (
         <p className={styles.empty}>
           {phase === 'live' || phase === 'starting'

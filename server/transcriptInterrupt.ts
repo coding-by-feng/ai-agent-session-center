@@ -51,6 +51,13 @@ export interface StoppedTurn {
   /** When Claude wrote the marker (ms); null without a timestamp, and for Codex, whose abort names its turn exactly. */
   at: number | null;
   /**
+   * Claude: when the stopped turn's first entry was written (ms), within the tail read; null when unknown.
+   * A prompt Claude queued (behind a slow Stop hook) runs under a NEW promptId, so the hooks' id can't name
+   * it: a turn that started after the running prompt was submitted is that prompt (sessionStore.ts).
+   * Absent when the turn's first entry has no timestamp or lies outside the tail.
+   */
+  turnStartedAt?: number;
+  /**
    * Claude, after a declined tool ("… for tool use]"): the calls whose rejected
    * `tool_result` (is_error) came straight before the marker, in the same turn. A dialog
    * card is keyed on its call's id, so this names the dialog the Esc closed.
@@ -148,9 +155,27 @@ export function stoppedTurn(lines: readonly string[]): StoppedTurn | null {
     const turnId = idOf(e.promptId);
     if (turnId && isTypedPromptMarker(lines, i, turnId, e)) return null;
     const rejectedToolUseIds = rejectedCallsBefore(lines, i, e, turnId);
-    return { turnId, at: timeOf(e), ...(rejectedToolUseIds.length > 0 ? { rejectedToolUseIds } : {}) };
+    const turnStartedAt = turnId ? turnStart(lines, turnId) : null;
+    return {
+      turnId,
+      at: timeOf(e),
+      ...(turnStartedAt !== null ? { turnStartedAt } : {}),
+      ...(rejectedToolUseIds.length > 0 ? { rejectedToolUseIds } : {}),
+    };
   }
   return null;
+}
+
+/** When the first main-thread entry of `turnId` in `lines` was written (ms), or null. */
+function turnStart(lines: readonly string[], turnId: string): number | null {
+  let first: number | null = null;
+  for (const raw of lines) {
+    const e = parse(raw);
+    if (!e || !isMainUserEntry(e) || e.promptId !== turnId) continue;
+    first = timeOf(e);
+    break;
+  }
+  return first;
 }
 
 const DECLINED_TOOL_MARKER = '[Request interrupted by user for tool use]';

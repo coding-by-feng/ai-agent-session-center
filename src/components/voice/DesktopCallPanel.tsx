@@ -14,6 +14,13 @@
  * The called session's agent mark (Claude, Codex, OpenCode, Antigravity: the rail card's) leads the title and
  * its own lines (Dec 5 2026); none while the session is gone or its agent unknown.
  *
+ * ＋ Add (Dec 8 2026): while live it takes a pasted screenshot (click it first) or dropped files for the next question,
+ * and, while the CALL tab isn't showing (that tab has its own strip), says how many wait and offers ＋ Add.
+ *
+ * Dec 8 2026: the bot can be dragged anywhere in the window (useDragPosition; a short press still opens the panel, the
+ * spot is kept, arrow keys move it too). **Pause** / Resume beside Mute: mic off and AASC's voice silent, the call
+ * still connected. A finished call's ✕ hides this panel only: the CALL tab keeps the transcript until its own Close.
+ *
  * Fixed in the bottom-right corner and portaled to <body>, so no column or panel paints over it. Mounted (lazily)
  * only while a call exists; the store (voiceCallStore.ts) runs the call.
  */
@@ -30,12 +37,54 @@ import { useSessionStore } from '@/stores/sessionStore';
 import { detectAgentKind } from '@/lib/cliDetect';
 import { launcherForKind } from '@/components/layout/cliLaunchers';
 import type { AgentKind } from '@/lib/agentKinds';
+import { CallAddButton } from '@/components/voice/CallAddStrip';
+import { addedSummary } from '@/lib/voice/callAdd';
+import { useCallAddTarget } from '@/hooks/useCallAddTarget';
+import { useDragPosition } from '@/hooks/useDragPosition';
+
+/** Where the dragged call bot was left (localStorage). */
+export const CALL_BOT_POSITION_KEY = 'call-bot-position';
 import styles from '@/styles/modules/DesktopCallPanel.module.css';
+import addStyles from '@/styles/modules/CallAdd.module.css';
 
 /** Opens the called session's panel on its CALL tab (DetailTabs). */
 function openTranscript(sessionId: string): void {
   openSessionPanel(sessionId);
   document.dispatchEvent(new CustomEvent('detailTabs:switchTab', { detail: { tabId: 'call' } }));
+}
+
+interface CallBotProps {
+  phase: string;
+  muted: boolean;
+  paused: boolean;
+  time: string | null;
+  label: string;
+  onOpen: () => void;
+}
+
+/** The minimized call: the bot and its time, dragged anywhere (a short press opens the panel). */
+function CallBot({ phase, muted, paused, time, label, onOpen }: CallBotProps) {
+  const { attach, handlers } = useDragPosition<HTMLButtonElement>(CALL_BOT_POSITION_KEY);
+  return (
+    <button
+      type="button"
+      ref={attach}
+      className={styles.bot}
+      data-phase={phase}
+      data-muted={muted || undefined}
+      data-paused={paused || undefined}
+      onClick={onOpen}
+      {...handlers}
+      aria-label={`${label} · Open call panel`}
+      title={`${label} · drag (or arrow keys) to move`}
+    >
+      {time && <span className={styles.botTime} aria-hidden="true">{time}</span>}
+      <span className={styles.botFace}>
+        <BotLogo />
+        {paused ? <span className={styles.botPaused} aria-hidden="true" /> : muted && <span className={styles.botMuted} aria-hidden="true" />}
+      </span>
+    </button>
+  );
 }
 
 /** The agent's mark, as the session rail's cards draw it. */
@@ -54,15 +103,19 @@ export default function DesktopCallPanel() {
   const target = useVoiceCallStore((s) => s.target);
   const message = useVoiceCallStore((s) => s.message);
   const muted = useVoiceCallStore((s) => s.muted);
+  const paused = useVoiceCallStore((s) => s.paused);
+  const panelClosed = useVoiceCallStore((s) => s.panelClosed);
   const startedAt = useVoiceCallStore((s) => s.startedAt);
   const lines = useVoiceCallStore((s) => s.lines);
   const sessionState = useVoiceCallStore((s) => s.sessionState);
   const transcriptShown = useVoiceCallStore((s) => s.transcriptShown);
   const minimized = useVoiceCallStore((s) => s.minimized);
-  const { end, toggleMute, dismiss, start, setMinimized } = useVoiceCallStore.getState();
+  const added = useVoiceCallStore((s) => s.added);
+  const addTarget = useCallAddTarget();
+  const { end, toggleMute, togglePause, dismiss, start, setMinimized } = useVoiceCallStore.getState();
   // A string or null: re-renders when the session's agent changes, not on every session update.
   const agentKind = useSessionStore((s) => {
-    const session = target ? s.sessions.get(target.sessionId) : undefined;
+    const session = target?.sessionId ? s.sessions.get(target.sessionId) : undefined;
     return session ? detectAgentKind(session) : null;
   });
   const live = phase === 'live';
@@ -70,35 +123,38 @@ export default function DesktopCallPanel() {
 
   if (phase === 'idle' || !target) return null;
   const over = phase === 'ended' || phase === 'failed';
-  const status = callStatusText({ phase, muted, startedAt, sessionState, now });
-  // A pop-out window has no session tabs, so no CALL tab to open.
-  const canOpenTranscript = !transcriptShown && !isPopoutWindow();
+  // Closed after the call ended: the CALL tab still holds the transcript.
+  if (over && panelClosed) return null;
+  const status = callStatusText({ phase, muted, paused, startedAt, sessionState, now });
+  // A pop-out window has no session tabs, so no CALL tab to open; nor has a Call AASC (no session, Dec 9 2026).
+  const sessionId = target.sessionId;
+  const canOpenTranscript = !transcriptShown && !isPopoutWindow() && sessionId !== null;
   const latest = transcriptShown ? undefined : lines[lines.length - 1];
+  const addsLine = addedSummary(added);
 
   if (minimized && !over) {
-    const time = live ? formatDuration(now - (startedAt ?? now)) : null;
     return createPortal(
-      <button
-        type="button"
-        className={styles.bot}
-        data-phase={phase}
-        data-muted={muted || undefined}
-        onClick={() => setMinimized(false)}
-        aria-label={`Call with ${target.title} · ${status} · Open call panel`}
-        title={`Call with ${target.title} · ${status}`}
-      >
-        {time && <span className={styles.botTime} aria-hidden="true">{time}</span>}
-        <span className={styles.botFace}>
-          <BotLogo />
-          {muted && <span className={styles.botMuted} aria-hidden="true" />}
-        </span>
-      </button>,
+      <CallBot
+        phase={phase}
+        muted={muted}
+        paused={paused}
+        time={live ? formatDuration(now - (startedAt ?? now)) : null}
+        label={`Call with ${target.title} · ${status}`}
+        onOpen={() => setMinimized(false)}
+      />,
       document.body,
     );
   }
 
   return createPortal(
-    <section className={styles.panel} aria-label={`Call with ${target.title}`} data-phase={phase}>
+    <section
+      className={`${styles.panel} ${addStyles.dropTarget}`}
+      aria-label={`Call with ${target.title}`}
+      data-phase={phase}
+      data-dragging={addTarget.dragging || undefined}
+      tabIndex={-1}
+      {...addTarget.handlers}
+    >
       <header className={styles.head}>
         <AgentMark kind={agentKind} size={16} className={styles.titleMark} />
         <h2 className={styles.title}>Call with {target.title}</h2>
@@ -122,13 +178,22 @@ export default function DesktopCallPanel() {
           <span className={styles.text}>{latest.text.trim()}</span>
         </p>
       )}
+      {/* The list (and each ✕, and why one failed) is in the CALL tab: the line opens it where it can. */}
+      {live && !transcriptShown && addsLine && (canOpenTranscript ? (
+        <button type="button" className={styles.openLink} onClick={() => { if (sessionId) openTranscript(sessionId); }}>{addsLine} ›</button>
+      ) : (
+        <p className={styles.hint}>{addsLine}</p>
+      ))}
+      {live && !transcriptShown && <p className={addStyles.srOnly} aria-live="polite">{addsLine}</p>}
       {canOpenTranscript && lines.length > 0 && (
-        <button type="button" className={styles.openLink} onClick={() => openTranscript(target.sessionId)}>
+        <button type="button" className={styles.openLink} onClick={() => { if (sessionId) openTranscript(sessionId); }}>
           Open transcript ›
         </button>
       )}
       <div className={styles.actions}>
-        {live && <Button pressed={muted} onClick={toggleMute}>{muted ? 'Unmute' : 'Mute'}</Button>}
+        {live && !transcriptShown && <CallAddButton />}
+        {live && <Button pressed={paused} onClick={togglePause}>{paused ? 'Resume' : 'Pause'}</Button>}
+        {live && <Button pressed={muted} disabled={paused} onClick={toggleMute}>{muted ? 'Unmute' : 'Mute'}</Button>}
         {over
           ? <Button variant="primary" onClick={() => void start(target)}>Call again</Button>
           : <Button variant="danger" onClick={end}>End call</Button>}

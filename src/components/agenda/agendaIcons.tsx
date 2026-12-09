@@ -19,6 +19,25 @@ export function FocusIcon({ filled = false }: { filled?: boolean }) {
   );
 }
 
+/** ▶ In progress: off (Dec 8 2026). */
+export function StartIcon() {
+  return <Glyph><path d="M8 5.5v13l10-6.5z" /></Glyph>;
+}
+
+/** ⏸ In progress: on, press to stop. */
+export function StopIcon() {
+  return <Glyph><path d="M9 6v12M15 6v12" /></Glyph>;
+}
+
+/** ⠿ The drag handle. */
+export function GripIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      {[7, 12, 17].map((y) => [9, 15].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.6" />))}
+    </svg>
+  );
+}
+
 export function QueueInIcon() {
   return <Glyph><path d="M3 12h12M11 7l5 5-5 5M20 5v14" /></Glyph>;
 }
