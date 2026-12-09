@@ -16,6 +16,9 @@
  * While live, ＋ Add (CallAddStrip, Dec 8 2026) sits under the header, and the whole tab takes a pasted screenshot or
  * dropped files (useCallAddTarget) for the next question; click in the tab first so ⌘V reaches it.
  *
+ * Dec 9 2026: while the session works on what was asked (callThinking), the status dot pulses and a "… is working"
+ * bubble with three bouncing dots is the newest row; it goes the moment the state changes, or on mute, pause or end.
+ *
  * Dec 8 2026: the transcript stays after the call ends (the corner panel's ✕ hides only that panel); **Close** here,
  * once the call is over, drops it and the tab (`clearCall`). A new call replaces it.
  *
@@ -25,7 +28,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useVoiceCallStore } from '@/stores/voiceCallStore';
 import { useCallClock } from '@/hooks/useCallClock';
-import { callLineTime, callStatusText } from '@/lib/voice/callStatus';
+import { callLineTime, callStatusText, callThinking } from '@/lib/voice/callStatus';
 import NoteMarkdown from '@/components/session/NoteMarkdown';
 import FixWords from '@/components/voice/FixWords';
 import CallAddStrip from '@/components/voice/CallAddStrip';
@@ -89,6 +92,13 @@ export default function CallTranscript({ projectPath }: CallTranscriptProps) {
     setSeenTail(tail);
   }, [tail]);
 
+  const thinking = callThinking({ phase, muted, paused, sessionState });
+  // The thinking bubble comes and goes as the last row: follow it like a new line while at the bottom.
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    if (el && stuck.current) el.scrollTop = el.scrollHeight;
+  }, [thinking]);
+
   const behind = !atBottom && seenTail !== tail;
 
   if (!target) return null;
@@ -108,7 +118,7 @@ export default function CallTranscript({ projectPath }: CallTranscriptProps) {
     >
       <header className={styles.head}>
         <span className={styles.title}>Call with {target.title}</span>
-        <span className={styles.status} data-live={phase === 'live' || undefined} data-muted={muted || paused || undefined}>{status}</span>
+        <span className={styles.status} data-live={phase === 'live' || undefined} data-muted={muted || paused || undefined} data-thinking={thinking || undefined}>{status}</span>
         {over && (
           <Button size="sm" variant="quiet" className={styles.close} onClick={() => useVoiceCallStore.getState().clearCall()}>
             Close
@@ -116,7 +126,7 @@ export default function CallTranscript({ projectPath }: CallTranscriptProps) {
         )}
       </header>
       {addTarget.live && <CallAddStrip />}
-      {lines.length === 0 ? (
+      {lines.length === 0 && !thinking ? (
         <p className={styles.empty}>
           {phase === 'live' || phase === 'starting'
             ? 'Talk now. What you ask goes to this session, as if you typed it.'
@@ -141,11 +151,24 @@ export default function CallTranscript({ projectPath }: CallTranscriptProps) {
               </div>
             </li>
           ))}
+          {thinking && <ThinkingRow name={target.title} />}
         </ol>
       )}
       {behind && (
         <button type="button" className={styles.jump} onClick={jumpToLatest}>↓ New lines</button>
       )}
     </section>
+  );
+}
+
+/** The session at work (Dec 9 2026): the newest row, three dots bouncing in turn. Said once, not per bounce. */
+function ThinkingRow({ name }: { name: string }) {
+  return (
+    <li className={styles.row} data-role="aasc" data-thinking="true">
+      <div className={`${styles.bubble} ${styles.thinking}`} role="status">
+        <span className={styles.dots} aria-hidden="true"><span /><span /><span /></span>
+        <span className={styles.thinkingText}>{name} is working…</span>
+      </div>
+    </li>
   );
 }

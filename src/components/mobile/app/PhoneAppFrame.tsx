@@ -68,6 +68,7 @@ import { moveSessionRead } from '@/lib/chat/sessionReads';
 import { useComposerDraftStore } from '@/stores/composerDraftStore';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { PHONE_SPLIT_MEDIA_QUERY } from '@/lib/platform';
+import { useT } from '@/stores/languageStore';
 import '@/styles/modules/mobile/phoneTokens.css';
 import styles from '@/styles/modules/mobile/PhoneAppFrame.module.css';
 
@@ -83,11 +84,12 @@ declare global {
   }
 }
 
+// `label` is a message key (lib/i18n): the tab's spoken name, translated at render.
 const TABS = [
-  { id: 'sessions' as const, label: 'Sessions', icon: <SessionsTabIcon /> },
-  { id: 'inbox' as const, label: 'Inbox', icon: <InboxTabIcon />, badgeLabel: (n: number) => `${n} waiting for you` },
-  { id: 'queue' as const, label: 'Queue', icon: <QueueTabIcon /> },
-  { id: 'more' as const, label: 'More', icon: <MoreTabIcon /> },
+  { id: 'sessions' as const, label: 'phone.tab.sessions' as const, icon: <SessionsTabIcon /> },
+  { id: 'inbox' as const, label: 'phone.tab.inbox' as const, icon: <InboxTabIcon /> },
+  { id: 'queue' as const, label: 'phone.tab.queue' as const, icon: <QueueTabIcon /> },
+  { id: 'more' as const, label: 'phone.tab.more' as const, icon: <MoreTabIcon /> },
 ];
 
 /** What the split view's right pane says with nothing open. */
@@ -246,6 +248,7 @@ export default function PhoneAppFrame() {
   const confirmsWaiting = usePhoneConfirmStore((s) => s.confirms.length);
   const alertsWaiting = useInboxAlerts().length;
   const waiting = useSessionStore((s) => inboxCount(s.sessions)) + confirmsWaiting + alertsWaiting;
+  const t = useT();
   const keyboardOpen = useSoftKeyboardOpen();
 
   const scroller = useRef<HTMLElement | null>(null);
@@ -275,7 +278,12 @@ export default function PhoneAppFrame() {
   // In the split view the composer is in the right pane: the bar stays under the list.
   const tabBarHidden = keyboardOpen
     || (!split && (top?.kind === 'session' || top?.kind === 'session-info' || top?.kind === 'diff'));
-  const items = TABS.map((t) => (t.id === 'inbox' ? { ...t, badge: waiting } : t));
+  const items = TABS.map((tab) => {
+    const item = { ...tab, label: t(tab.label) };
+    return tab.id === 'inbox'
+      ? { ...item, badge: waiting, badgeLabel: (n: number) => t('phone.tab.waiting', { count: n }) }
+      : item;
+  });
 
   return (
     <MemoryRouter>

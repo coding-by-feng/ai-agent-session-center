@@ -274,3 +274,21 @@ describe('ACTION_CATEGORIES', () => {
     expect(allActions.length).toBe(unique.size);
   });
 });
+
+// Dec 9 2026: a voice call's quiet cues.
+describe('SoundEngine.playCallCue', () => {
+  let ctx: ReturnType<typeof createMockAudioContext>;
+  beforeEach(() => {
+    ctx = createMockAudioContext();
+    vi.stubGlobal('AudioContext', function AudioContext() { return ctx; });
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('plays the tick and the chime (two notes each) without waiting for the unlock', () => {
+    const engine = new SoundEngine();
+    engine.playCallCue('thinkTick');
+    expect(ctx.createOscillator).toHaveBeenCalledTimes(2);
+    engine.playCallCue('doneChime');
+    expect(ctx.createOscillator).toHaveBeenCalledTimes(4);
+  });
+});

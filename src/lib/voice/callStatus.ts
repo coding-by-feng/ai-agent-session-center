@@ -26,6 +26,23 @@ export function callStatusText({ phase, muted, paused = false, startedAt, sessio
   return phase === 'failed' ? 'Call failed' : 'Call ended';
 }
 
+/** What decides whether a call shows the session thinking (Dec 9 2026). */
+export type CallThinkingInput = Pick<CallStatusInput, 'phase' | 'muted' | 'paused' | 'sessionState'>;
+
+/**
+ * The called session is working on what was asked, and the call can show it (Dec 9 2026): live, not muted or paused.
+ * One rule for the CALL tab's thinking bubble, the pulsing dots and the call's sounds.
+ */
+export function callThinking({ phase, muted, paused = false, sessionState }: CallThinkingInput): boolean {
+  return phase === 'live' && !muted && !paused && sessionState === 'working';
+}
+
+/** The session stopped working with the call still on (idle or needs you), not an end, mute or pause: the "done" chime. */
+export function finishedThinking(prev: CallThinkingInput, next: CallThinkingInput): boolean {
+  return callThinking(prev) && !callThinking(next) && next.phase === 'live' && !next.muted && !next.paused
+    && (next.sessionState === 'idle' || next.sessionState === 'needs_you');
+}
+
 /** A line's time as the person's clock shows it, without seconds: "18:21" / "6:21 PM". */
 export function callLineTime(at: number): string {
   return new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });

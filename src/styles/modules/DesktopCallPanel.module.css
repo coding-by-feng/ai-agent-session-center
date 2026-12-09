@@ -276,3 +276,64 @@
 }
 .botPaused::before { left: 3px; }
 .botPaused::after { right: 3px; }
+
+/* Dec 9 2026: the session at work (callThinking): a pulsing dot leads the status, three dots bounce after it. */
+.status[data-live] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.status[data-live]::before {
+  content: '';
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent-green, #00ff88);
+}
+
+.status[data-live][data-muted]::before { background: var(--accent-red, #ff4466); }
+
+.status[data-thinking]::before {
+  background: var(--accent-cyan, #00ffff);
+  animation: thinkPulse 1.4s ease-in-out infinite;
+}
+
+.dots {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.dots > span {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent-cyan, #00ffff);
+  animation: thinkBounce 1.2s ease-in-out infinite;
+}
+
+.dots > span:nth-child(2) { animation-delay: 0.15s; }
+.dots > span:nth-child(3) { animation-delay: 0.3s; }
+
+@keyframes thinkBounce {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.45; }
+  30% { transform: translateY(-3px); opacity: 1; }
+}
+
+@keyframes thinkPulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-cyan, #00ffff) 55%, transparent); }
+  50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-cyan, #00ffff) 0%, transparent); }
+}
+
+/* The 🔔 call-sounds toggle: an icon button, square. */
+.soundToggle { min-width: 32px; padding-inline: 8px; }
+
+@media (pointer: coarse) {
+  .soundToggle { min-width: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status[data-thinking]::before,
+  .dots > span { animation: none; opacity: 0.8; }
+}

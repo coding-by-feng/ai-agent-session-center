@@ -1,6 +1,7 @@
 import { useEffect, useRef, useCallback, type ReactNode } from 'react';
 import { useUiStore } from '@/stores/uiStore';
 import { useBackLayer } from '@/lib/backLayers';
+import { useT } from '@/stores/languageStore';
 import styles from '@/styles/modules/Modal.module.css';
 
 interface ModalProps {
@@ -19,6 +20,7 @@ interface ModalProps {
 }
 
 export default function Modal({ modalId, children, title, onClose, panelClassName, locked = false, beforeClose }: ModalProps) {
+  const t = useT();
   const activeModal = useUiStore((s) => s.activeModal);
   const closeModal = useUiStore((s) => s.closeModal);
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -108,7 +110,7 @@ export default function Modal({ modalId, children, title, onClose, panelClassNam
         {title && (
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
             <h3>{title}</h3>
-            <button onClick={handleClose} aria-label="Close" className={styles.closeBtn} disabled={locked}>
+            <button onClick={handleClose} aria-label={t('ui.close')} className={styles.closeBtn} disabled={locked}>
               x
             </button>
           </div>

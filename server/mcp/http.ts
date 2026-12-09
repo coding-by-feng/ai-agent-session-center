@@ -76,6 +76,8 @@ export interface DashboardSeats {
   seatOf: (centralId: string) => BuiltinSeatId | null;
   running: (centralId: string) => string | null;
   start: (seat: BuiltinSeatId, opts?: { cli?: 'claude' | 'codex' }) => Promise<string>;
+  /** A seat now names another central: windows re-read which row is which seat. */
+  onChange?: (listener: () => void) => () => void;
 }
 
 export interface CentralsRouterDeps {
@@ -402,6 +404,7 @@ export function createCentralsRouter(deps: CentralsRouterDeps): CentralsRouter {
   const stops: Array<() => void> = [
     registry.onChange(onRegistryChange),
     workers.onChange(sendCentrals),
+    ...(deps.seats?.onChange ? [deps.seats.onChange(sendCentrals)] : []),
     mountConfirmRoutes(router, {
       confirms,
       gate,

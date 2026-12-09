@@ -61,6 +61,11 @@ export interface BuiltinSeats {
   heldElsewhere(card: Pick<Session, 'sessionId' | 'central'>): string | null;
   /** When the start of this central's seat, if one is under way, is over. Never rejects. */
   settled(centralId: string): Promise<void>;
+  /**
+   * Called when a seat's central changes (Dec 9 2026). A first Cleanup start mints its central, which windows hear
+   * about, before the seat records it: without this second word their Start row stays beside the running card.
+   */
+  onChange(listener: () => void): () => void;
 }
 
 const fresh = (): Seat => ({ cli: 'claude', model: 'sonnet', effort: 'medium' });
@@ -98,9 +103,21 @@ export function createBuiltinSeats(deps: BuiltinSeatsDeps): BuiltinSeats {
   /** Seats whose launch is under way, marked before it mints (the mint announces the central at once). */
   const launching = new Set<BuiltinSeatId>();
 
+  const listeners = new Set<() => void>();
+
   function save(next: Record<BuiltinSeatId, Seat>): void {
     if (JSON.stringify(next) === JSON.stringify(seats)) return;
+    const moved = SEATS.some((id) => next[id].centralId !== seats[id].centralId);
     seats = next;
+    if (moved) {
+      for (const l of [...listeners]) {
+        try {
+          l();
+        } catch (err) {
+          log.warn('mcp', `A built-in seats listener failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+    }
     try {
       mkdirSync(dirname(file), { recursive: true });
       const tmp = `${file}.${process.pid}.tmp`;
@@ -199,5 +216,10 @@ export function createBuiltinSeats(deps: BuiltinSeatsDeps): BuiltinSeats {
     return holder === card.sessionId ? null : holder;
   }
 
-  return { seatOf, running, start, heldElsewhere, settled };
+  function onChange(listener: () => void): () => void {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  }
+
+  return { seatOf, running, start, heldElsewhere, settled, onChange };
 }

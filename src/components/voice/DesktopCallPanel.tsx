@@ -21,6 +21,10 @@
  * spot is kept, arrow keys move it too). **Pause** / Resume beside Mute: mic off and AASC's voice silent, the call
  * still connected. A finished call's ✕ hides this panel only: the CALL tab keeps the transcript until its own Close.
  *
+ * Dec 9 2026: while the session works (callThinking) the status dot pulses and three dots bounce beside it; a soft tick
+ * plays every few seconds and a chime when it stops (useCallThinkingSound, mounted here: this panel exists for every
+ * call). 🔔 turns the call's sounds off and on (callSoundsStore).
+ *
  * Fixed in the bottom-right corner and portaled to <body>, so no column or panel paints over it. Mounted (lazily)
  * only while a call exists; the store (voiceCallStore.ts) runs the call.
  */
@@ -28,7 +32,9 @@ import { createPortal } from 'react-dom';
 import Button from '@/components/ui/Button';
 import { useVoiceCallStore } from '@/stores/voiceCallStore';
 import { useCallClock } from '@/hooks/useCallClock';
-import { callStatusText } from '@/lib/voice/callStatus';
+import { callStatusText, callThinking } from '@/lib/voice/callStatus';
+import { useCallThinkingSound } from '@/hooks/useCallThinkingSound';
+import { useCallSoundsStore } from '@/stores/callSoundsStore';
 import { openSessionPanel } from '@/lib/liveSession';
 import { isPopoutWindow } from '@/lib/windowRole';
 import { formatDuration } from '../../../mobile/shell/src/voiceCall';
@@ -120,6 +126,8 @@ export default function DesktopCallPanel() {
   });
   const live = phase === 'live';
   const now = useCallClock(live);
+  const soundsOn = useCallSoundsStore((s) => s.on);
+  useCallThinkingSound();
 
   if (phase === 'idle' || !target) return null;
   const over = phase === 'ended' || phase === 'failed';
@@ -131,6 +139,7 @@ export default function DesktopCallPanel() {
   const canOpenTranscript = !transcriptShown && !isPopoutWindow() && sessionId !== null;
   const latest = transcriptShown ? undefined : lines[lines.length - 1];
   const addsLine = addedSummary(added);
+  const thinking = callThinking({ phase, muted, paused, sessionState });
 
   if (minimized && !over) {
     return createPortal(
@@ -166,7 +175,12 @@ export default function DesktopCallPanel() {
       </header>
       {/* Not a live region while live: the clock changes every second. */}
       {/* A failure with a reason says only the reason: one message for one state. */}
-      {!(phase === 'failed' && message) && <p className={styles.status} aria-live={over ? 'polite' : undefined}>{status}</p>}
+      {!(phase === 'failed' && message) && (
+        <p className={styles.status} aria-live={over ? 'polite' : undefined} data-live={live || undefined} data-muted={(live && (muted || paused)) || undefined} data-thinking={thinking || undefined}>
+          {status}
+          {thinking && <span className={styles.dots} aria-hidden="true"><span /><span /><span /></span>}
+        </p>
+      )}
       {message && <p className={styles.message} role="alert">{message}</p>}
       {live && lines.length === 0 && !transcriptShown && <p className={styles.hint}>Talk now. What you ask goes to this session, as if you typed it.</p>}
       {latest && (
@@ -191,6 +205,17 @@ export default function DesktopCallPanel() {
         </button>
       )}
       <div className={styles.actions}>
+        {live && (
+          <Button
+            pressed={soundsOn}
+            className={styles.soundToggle}
+            onClick={() => useCallSoundsStore.getState().toggle()}
+            aria-label="Call sounds"
+            title={soundsOn ? 'Call sounds on: a soft tick while the session works' : 'Call sounds off'}
+          >
+            <span aria-hidden="true">{soundsOn ? '🔔' : '🔕'}</span>
+          </Button>
+        )}
         {live && !transcriptShown && <CallAddButton />}
         {live && <Button pressed={paused} onClick={togglePause}>{paused ? 'Resume' : 'Pause'}</Button>}
         {live && <Button pressed={muted} disabled={paused} onClick={toggleMute}>{muted ? 'Unmute' : 'Mute'}</Button>}

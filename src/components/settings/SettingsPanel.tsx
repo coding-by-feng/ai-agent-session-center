@@ -22,6 +22,9 @@ import { isNativeMobileApp } from '@/lib/platform';
 import { APP_BUILD, APP_VERSION, versionSummary } from '@/lib/appVersion';
 import { IS_LITE, LITE_SETTINGS_TABS } from '@/lib/edition';
 import KeepAwakeControl from './KeepAwakeControl';
+import LanguageSetting from './LanguageSetting';
+import { useT } from '@/stores/languageStore';
+import type { MessageKey } from '@/lib/i18n';
 import headerStyles from '@/styles/modules/Header.module.css';
 import styles from '@/styles/modules/Settings.module.css';
 
@@ -29,19 +32,20 @@ type SettingsTab = 'appearance' | 'sound' | 'hooks' | 'apikeys' | 'translation' 
 
 // `hideInNativeApp`: HOOKS installs hooks into this Mac's CLI settings and
 // SHORTCUTS needs a hardware keyboard; neither is a phone setting (AASC-17).
-const TABS: Array<{ id: SettingsTab; label: string; hideInNativeApp?: boolean }> = [
-  { id: 'appearance', label: 'APPEARANCE' },
-  { id: 'sound', label: 'SOUND' },
-  { id: 'hooks', label: 'HOOKS', hideInNativeApp: true },
-  { id: 'apikeys', label: 'API KEYS' },
-  { id: 'translation', label: 'TRANSLATION' },
-  { id: 'shortcuts', label: 'SHORTCUTS', hideInNativeApp: true },
-  { id: 'advanced', label: 'ADVANCED' },
+const TABS: Array<{ id: SettingsTab; label: MessageKey; hideInNativeApp?: boolean }> = [
+  { id: 'appearance', label: 'settings.tab.appearance' },
+  { id: 'sound', label: 'settings.tab.sound' },
+  { id: 'hooks', label: 'settings.tab.hooks', hideInNativeApp: true },
+  { id: 'apikeys', label: 'settings.tab.apikeys' },
+  { id: 'translation', label: 'settings.tab.translation' },
+  { id: 'shortcuts', label: 'settings.tab.shortcuts', hideInNativeApp: true },
+  { id: 'advanced', label: 'settings.tab.advanced' },
 ];
 
 // A phone has its own Settings in the phone app (More → Settings, AASC-47).
 export default function SettingsPanel() {
   const [activeTab, setActiveTab] = useState<SettingsTab>('appearance');
+  const t = useT();
   const autosaveVisible = useSettingsStore((s) => s.autosaveVisible);
   const resetDefaults = useSettingsStore((s) => s.resetDefaults);
   const importFileRef = useRef<HTMLInputElement>(null);
@@ -94,14 +98,14 @@ export default function SettingsPanel() {
   }
 
   return (
-    <Modal modalId="settings" title="Settings" panelClassName={styles.settingsModal}>
+    <Modal modalId="settings" title={t('settings.title')} panelClassName={styles.settingsModal}>
       <div className={styles.panel}>
         {/* Autosave indicator */}
         <div
           className={`${styles.autosaveIndicator}${autosaveVisible ? ` ${styles.visible}` : ''}`}
           style={{ marginBottom: '8px' }}
         >
-          SAVED
+          {t('settings.saved')}
         </div>
 
         {/* Tab Navigation */}
@@ -112,13 +116,15 @@ export default function SettingsPanel() {
               className={`${styles.tab}${activeTab === tab.id ? ` ${styles.active}` : ''}`}
               onClick={() => setActiveTab(tab.id)}
             >
-              {tab.label}
+              {t(tab.label)}
             </button>
           ))}
         </div>
 
         {/* Tab Content */}
         <div style={{ padding: '16px 0', overflowY: 'auto', maxHeight: '72vh' }}>
+          {/* Language leads Appearance (Dec 10 2026): Lite keeps this tab, so Lite gets it too. */}
+          {activeTab === 'appearance' && <LanguageSetting />}
           {activeTab === 'appearance' && <ThemeSettings />}
           {/* Lite has no ADVANCED tab, and "Always" acts on its own: its off switch lives here. */}
           {activeTab === 'appearance' && IS_LITE && <KeepAwakeControl />}
@@ -158,12 +164,13 @@ export default function SettingsPanel() {
 // Settings gear button to trigger the modal
 export function SettingsButton() {
   const openModal = useUiStore((s) => s.openModal);
+  const t = useT();
 
   return (
     <button
       onClick={() => openModal('settings')}
-      title="Settings"
-      aria-label="Settings"
+      title={t('header.settings')}
+      aria-label={t('header.settings')}
       className={headerStyles.headerIconBtn}
     >
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

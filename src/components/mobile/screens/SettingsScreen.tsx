@@ -28,19 +28,21 @@ import { nativeShellHomeUrl } from '@/lib/chat/thisPhone';
 import { useSessionActions } from './info/useSessionActions';
 import VoiceSettings from './VoiceSettings';
 import AgentClisSection from './AgentClisSection';
+import { useLanguageStore, useT } from '@/stores/languageStore';
+import { LANGUAGES, languageHeading, languageName, resolveLanguage, type LanguageChoice, type MessageKey } from '@/lib/i18n';
 import styles from '@/styles/modules/mobile/MoreScreens.module.css';
 
 const TranslationSettings = lazy(() => import('@/components/settings/TranslationSettings'));
 
 export type SettingsPage = 'settings' | 'appearance' | 'notifications' | 'voice' | 'translation' | 'advanced';
 
-const TITLES: Record<SettingsPage, string> = {
-  settings: 'Settings',
-  appearance: 'Appearance',
-  notifications: 'Notifications',
-  voice: 'Voice',
-  translation: 'Translation',
-  advanced: 'Advanced',
+const TITLES: Record<SettingsPage, MessageKey> = {
+  settings: 'phone.settings.settings',
+  appearance: 'phone.settings.appearance',
+  notifications: 'phone.settings.notifications',
+  voice: 'phone.settings.voice',
+  translation: 'phone.settings.translation',
+  advanced: 'phone.settings.advanced',
 };
 
 const SCALE_MIN = PHONE_TEXT_SCALES[0];
@@ -57,12 +59,46 @@ function ThemeSwatch({ name }: { name: ThemeName }) {
   );
 }
 
+/**
+ * Language (Dec 10 2026): this phone's own, like its theme. Each language is named in itself, and the
+ * header keeps the English word beside the translated one so a wrong pick can be undone.
+ */
+function LanguageSection() {
+  const t = useT();
+  const choice = useLanguageStore((s) => s.choice);
+  const language = useLanguageStore((s) => s.language);
+  const setChoice = useLanguageStore((s) => s.setChoice);
+  const header = languageHeading(t, language);
+  const rows: Array<{ value: LanguageChoice; title: string }> = [
+    { value: 'system', title: t('settings.language.system', { name: languageName(resolveLanguage('system')) }) },
+    ...LANGUAGES.map((l) => ({ value: l.id, title: l.name })),
+  ];
+  const selectedWord = t('phone.settings.selected');
+  return (
+    <ListSection header={header} footer={t('settings.language.hint')}>
+      {rows.map((row) => {
+        const selected = choice === row.value;
+        return (
+          <ListRow
+            key={row.value}
+            title={row.title}
+            value={selected ? selectedWord : undefined}
+            ariaLabel={`${row.title}${selected ? `, ${selectedWord}` : ''}`}
+            onClick={() => void setChoice(row.value)}
+          />
+        );
+      })}
+    </ListSection>
+  );
+}
+
 function AppearancePage() {
   const themeName = useSettingsStore((s) => s.themeName);
   const setThemeName = useSettingsStore((s) => s.setThemeName);
   const [scale, setScale] = usePhoneTextScale();
   return (
     <>
+      <LanguageSection />
       <ListSection header="Theme" footer="Colours for the whole app on this phone, its terminal included. Light or dark comes with the theme. Your Mac keeps its own.">
         {THEMES.map((t) => {
           const selected = themeName === t.name;
@@ -170,6 +206,7 @@ function AdvancedPage() {
 export default function SettingsScreen({ page = 'settings' }: { page?: SettingsPage }) {
   const pop = usePhoneNavStore((s) => s.pop);
   const autosaveVisible = useSettingsStore((s) => s.autosaveVisible);
+  const t = useT();
   let body;
   if (page === 'appearance') body = <AppearancePage />;
   else if (page === 'notifications') body = <NotificationsPage />;
@@ -192,7 +229,7 @@ export default function SettingsScreen({ page = 'settings' }: { page?: SettingsP
   }
   return (
     <Screen
-      title={TITLES[page]}
+      title={t(TITLES[page])}
       onBack={pop}
       backLabel={page === 'settings' ? 'Back to More' : 'Back'}
       testId={`phone-more-${page}`}

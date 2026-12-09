@@ -10,6 +10,7 @@ import { useAgentVoiceStore } from '@/stores/agentVoiceStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useSessionCall } from '@/hooks/useSessionCall';
 import { pageCanCall, pageRequester } from '@/lib/voice/desktopCall';
+import { CALL_SOUNDS_KEY, useCallSoundsStore } from '@/stores/callSoundsStore';
 
 vi.mock('@/lib/voice/desktopCall', async (orig) => ({
   ...(await orig<typeof import('@/lib/voice/desktopCall')>()),
@@ -253,3 +254,31 @@ describe('DesktopCallPanel: Call AASC (Dec 9 2026)', () => {
   });
 });
 
+
+describe('DesktopCallPanel: the session at work (Dec 9 2026)', () => {
+  beforeEach(() => {
+    localStorage.removeItem(CALL_SOUNDS_KEY);
+    useCallSoundsStore.setState({ on: true });
+  });
+
+  it('marks the status while working and offers 🔔 to turn the call sounds off, kept in localStorage', async () => {
+    const user = userEvent.setup();
+    useVoiceCallStore.setState({ phase: 'live', target: TARGET, startedAt: Date.now(), sessionState: 'working' });
+    const { rerender } = render(<DesktopCallPanel />);
+    expect(screen.getByText(/· Working$/).getAttribute('data-thinking')).toBe('true');
+    const bell = screen.getByRole('button', { name: 'Call sounds' });
+    expect(bell).toHaveAttribute('aria-pressed', 'true');
+    await user.click(bell);
+    expect(bell).toHaveAttribute('aria-pressed', 'false');
+    expect(localStorage.getItem(CALL_SOUNDS_KEY)).toBe('off');
+    useVoiceCallStore.setState({ muted: true });
+    rerender(<DesktopCallPanel />);
+    expect(screen.getByText(/^Muted · /).getAttribute('data-thinking')).toBeNull();
+  });
+
+  it('has no 🔔 once the call is over', () => {
+    useVoiceCallStore.setState({ phase: 'ended', target: TARGET, lines: [] });
+    render(<DesktopCallPanel />);
+    expect(screen.queryByRole('button', { name: 'Call sounds' })).toBeNull();
+  });
+});

@@ -9,11 +9,13 @@ import { IS_LITE, LITE_NAV_ROUTES } from '@/lib/edition';
 import CountBadge from '@/components/ui/CountBadge';
 import NewButton from '@/components/session/NewButton';
 import { isPopoutWindow } from '@/lib/windowRole';
+import { useT } from '@/stores/languageStore';
+import type { MessageKey } from '@/lib/i18n';
 import styles from '@/styles/modules/NavBar.module.css';
 
 interface NavItem {
   to: string;
-  label: string;
+  label: MessageKey;
   /**
    * Shown only on a device the SERVER has confirmed is on this machine
    * (presence `isLocal`). For tabs whose routes answer loopback only — a phone
@@ -24,18 +26,18 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { to: '/', label: 'LIVE' },
-  { to: '/agenda', label: 'AGENDA' },
+  { to: '/', label: 'nav.live' },
+  { to: '/agenda', label: 'nav.agenda' },
   // The session list and the cross-session prompt trace answer the host only
   // (403 HISTORY_HOST_ONLY, AASC-29): a Client app or LAN browser would open a
   // tab that can only show that refusal.
-  { to: '/history', label: 'HISTORY', localOnly: true },
-  { to: '/prompts', label: 'PROMPTS', localOnly: true },
-  { to: '/queue', label: 'QUEUE' },
-  { to: '/review', label: 'REVIEW' },
+  { to: '/history', label: 'nav.history', localOnly: true },
+  { to: '/prompts', label: 'nav.prompts', localOnly: true },
+  { to: '/queue', label: 'nav.queue' },
+  { to: '/review', label: 'nav.review' },
   // Every Claude Code / Codex resource on this machine — reads ~/.claude and
   // ~/.codex, so /api/resources answers loopback only.
-  { to: '/resources', label: 'RESOURCES', localOnly: true },
+  { to: '/resources', label: 'nav.resources', localOnly: true },
 ];
 
 // ---------------------------------------------------------------------------
@@ -45,6 +47,7 @@ const NAV_ITEMS: NavItem[] = [
 export default function NavBar() {
   const tasks = useAgendaStore((s) => s.tasks);
   const deselectSession = useSessionStore((s) => s.deselectSession);
+  const t = useT();
 
   const incompleteCount = Array.from(tasks.values()).filter((t) => !t.completed).length;
 
@@ -94,7 +97,7 @@ export default function NavBar() {
           // The Getting started guide's Tabs step rings every other tab (lib/guideHighlight.ts).
           data-guide={item.to === '/' ? undefined : 'tab'}
         >
-          {item.label}
+          {t(item.label)}
           {item.to === '/' && liveHint.visible && (
             <span className={styles.liveCueDot} data-live-cue="" aria-hidden="true" />
           )}
@@ -103,7 +106,7 @@ export default function NavBar() {
               count={incompleteCount}
               tone="accent"
               max={999}
-              label={`${incompleteCount} open task${incompleteCount === 1 ? '' : 's'}`}
+              label={t(incompleteCount === 1 ? 'nav.openTasks.one' : 'nav.openTasks', { count: incompleteCount })}
             />
           )}
         </NavLink>

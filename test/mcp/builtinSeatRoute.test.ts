@@ -59,3 +59,29 @@ describe('starting a built-in seat', () => {
     expect(r.start).not.toHaveBeenCalled();
   });
 });
+
+describe('a seat change reaches the windows (Dec 9 2026)', () => {
+  it('sends the centrals list again, tagged, when a seat records its central', () => {
+    const registry = createCentralRegistry();
+    const record = registry.mint({ kind: 'global', scopeRef: null, cli: 'claude', permissionMode: null, name: 'Cleanup' });
+    let seat: 'cleanup' | null = null;
+    let notify: () => void = () => {};
+    const sent: unknown[] = [];
+    createCentralsRouter({
+      registry,
+      sessions: () => [],
+      broadcastByLocality: (msg) => { sent.push(msg); },
+      deliver: testDeliver().deliver,
+      seats: {
+        seatOf: (id) => (id === record.centralId ? seat : null),
+        running: () => null,
+        start: async () => 's',
+        onChange: (l) => { notify = l; return () => {}; },
+      },
+    } as Parameters<typeof createCentralsRouter>[0]);
+    seat = 'cleanup';
+    notify();
+    const last = JSON.stringify(sent.at(-1));
+    expect(last).toContain('"builtin":"cleanup"');
+  });
+});

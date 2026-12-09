@@ -25,12 +25,14 @@ describe('CallTranscript', () => {
     render(<CallTranscript />);
     const list = screen.getByRole('list', { name: 'Transcript' });
     const rows = within(list).getAllByRole('listitem');
-    expect(rows.map((r) => r.getAttribute('data-role'))).toEqual(['you', 'aasc', 'central']);
+    // Dec 9 2026: the session is working, so the thinking row comes last.
+    expect(rows.map((r) => r.getAttribute('data-role'))).toEqual(['you', 'aasc', 'central', 'aasc']);
+    expect(rows[3].getAttribute('data-thinking')).toBe('true');
     expect(within(rows[0]).getByText('You')).toBeTruthy();
     expect(within(rows[1]).getByText('AASC')).toBeTruthy();
     expect(within(rows[2]).getByText('Content Central')).toBeTruthy();
     expect(within(rows[2]).getByText('r2').tagName).toBe('STRONG');
-    expect(rows.every((r) => r.querySelector('time'))).toBe(true);
+    expect(rows.slice(0, 3).every((r) => r.querySelector('time'))).toBe(true);
     expect(screen.getByText(/^Live · 0:0\d · Working$/)).toBeTruthy();
   });
 
@@ -75,3 +77,31 @@ describe('CallTranscript after the call', () => {
   });
 });
 
+
+// Dec 9 2026: the session at work shows as a thinking row and a pulsing status dot.
+describe('CallTranscript while the session works', () => {
+  const lines = [{ role: 'you' as const, text: 'run the tests', at: 1 }];
+  // The tests above leave Pause on: start each from an unpaused, unmuted call.
+  beforeEach(() => { useVoiceCallStore.setState({ muted: false, paused: false }); });
+
+  it('adds a "… is working" row last and marks the status, only while live, unmuted, unpaused and working', () => {
+    useVoiceCallStore.setState({ phase: 'live', target: TARGET, startedAt: Date.now(), sessionState: 'working', lines });
+    const { rerender } = render(<CallTranscript />);
+    const status = screen.getByRole('status');
+    expect(status.textContent).toBe('Content Central is working…');
+    expect(screen.getByText(/· Working$/).getAttribute('data-thinking')).toBe('true');
+
+    for (const change of [{ sessionState: 'idle' as const }, { sessionState: 'working' as const, muted: true }, { muted: false, paused: true }, { paused: false, phase: 'ended' as const }]) {
+      useVoiceCallStore.setState(change);
+      rerender(<CallTranscript />);
+      expect(screen.queryByText('Content Central is working…')).toBeNull();
+    }
+  });
+
+  it('shows the row even before anything was said, instead of the "Talk now" hint', () => {
+    useVoiceCallStore.setState({ phase: 'live', target: TARGET, startedAt: Date.now(), sessionState: 'working', lines: [] });
+    render(<CallTranscript />);
+    expect(screen.queryByText(/Talk now/)).toBeNull();
+    expect(screen.getByText('Content Central is working…')).toBeTruthy();
+  });
+});

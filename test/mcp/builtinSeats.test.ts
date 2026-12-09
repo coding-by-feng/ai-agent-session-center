@@ -46,6 +46,21 @@ function world() {
 }
 
 describe('built-in seats', () => {
+  it('tells its listeners once a first Cleanup start records the seat, after the mint announced the central', async () => {
+    const w = world();
+    const seats = w.make();
+    const seen: Array<string | null> = [];
+    // What a window learns on each registry change and each seat change: is the Cleanup central tagged yet?
+    const tag = (): string | null => {
+      const c = w.registry.list().find((r) => r.name === 'Cleanup');
+      return c ? seats.seatOf(c.centralId) : null;
+    };
+    w.registry.onChange(() => seen.push(tag()));
+    seats.onChange(() => seen.push(tag()));
+    await seats.start('cleanup');
+    expect(seen.at(-1)).toBe('cleanup');
+  });
+
   it('two starts at once launch one agent', async () => {
     const w = world();
     const seats = w.make();

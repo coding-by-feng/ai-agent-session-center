@@ -9,6 +9,7 @@ import { APP_DISPLAY_NAME, IS_LITE } from '@/lib/edition';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useRoomStore } from '@/stores/roomStore';
 import { useUiStore } from '@/stores/uiStore';
+import { useT } from '@/stores/languageStore';
 import { showToast } from '@/components/ui/ToastContainer';
 import {
   buildSnapshot,
@@ -26,6 +27,7 @@ import styles from '@/styles/modules/Header.module.css';
 // ---------------------------------------------------------------------------
 
 function WorkspaceButtons() {
+  const t = useT();
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [showImportMenu, setShowImportMenu] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -127,7 +129,7 @@ function WorkspaceButtons() {
       <div ref={exportRef} style={{ position: 'relative' }}>
         <button
           onClick={() => { setShowExportMenu((v) => !v); setShowImportMenu(false); }}
-          title="Export workspace"
+          title={t('header.exportWorkspace')}
           className={styles.headerIconBtn}
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -138,20 +140,20 @@ function WorkspaceButtons() {
         </button>
         {showExportMenu && (
           <div className={styles.workspaceMenu}>
-            <div className={styles.workspaceMenuTitle}>EXPORT WORKSPACE</div>
+            <div className={styles.workspaceMenuTitle}>{t('header.exportWorkspaceMenu')}</div>
             <button
               className={styles.workspaceMenuItem}
               onClick={() => handleExport('file')}
             >
               <span className={styles.workspaceMenuIcon}>&#128190;</span>
-              Save as JSON file
+              {t('header.saveJson')}
             </button>
             <button
               className={styles.workspaceMenuItem}
               onClick={() => handleExport('config')}
             >
               <span className={styles.workspaceMenuIcon}>&#9881;</span>
-              Save to AASC config
+              {t('header.saveConfig')}
             </button>
           </div>
         )}
@@ -161,7 +163,7 @@ function WorkspaceButtons() {
       <div ref={importRef} style={{ position: 'relative' }}>
         <button
           onClick={() => { setShowImportMenu((v) => !v); setShowExportMenu(false); }}
-          title="Import workspace"
+          title={t('header.importWorkspace')}
           className={styles.headerIconBtn}
           disabled={importing}
         >
@@ -173,20 +175,20 @@ function WorkspaceButtons() {
         </button>
         {showImportMenu && (
           <div className={styles.workspaceMenu}>
-            <div className={styles.workspaceMenuTitle}>IMPORT WORKSPACE</div>
+            <div className={styles.workspaceMenuTitle}>{t('header.importWorkspaceMenu')}</div>
             <button
               className={styles.workspaceMenuItem}
               onClick={() => handleImportSnapshot('file')}
             >
               <span className={styles.workspaceMenuIcon}>&#128193;</span>
-              Load from JSON file
+              {t('header.loadJson')}
             </button>
             <button
               className={styles.workspaceMenuItem}
               onClick={() => handleImportSnapshot('config')}
             >
               <span className={styles.workspaceMenuIcon}>&#9881;</span>
-              Load from AASC config
+              {t('header.loadConfig')}
             </button>
           </div>
         )}
@@ -217,12 +219,13 @@ function WorkspaceButtons() {
  */
 function ShortcutsButton() {
   const openModal = useUiStore((s) => s.openModal);
+  const t = useT();
   return (
     <button
       className={`${styles.headerIconBtn} ${styles.headerIconGlyph}`}
       onClick={() => openModal('shortcuts')}
-      title="Keyboard shortcuts (?)"
-      aria-label="Keyboard shortcuts"
+      title={t('header.shortcutsHint')}
+      aria-label={t('header.shortcuts')}
     >
       ?
     </button>
@@ -230,13 +233,14 @@ function ShortcutsButton() {
 }
 
 function ExitButton() {
+  const t = useT();
   if (!window.electronAPI) return null;
   return (
     <button
       className={`${styles.headerIconBtn} ${styles.exitBtn}`}
       onClick={() => window.electronAPI?.quitApp()}
-      title="Quit"
-      aria-label="Quit application"
+      title={t('header.quit')}
+      aria-label={t('header.quitApp')}
     >
       <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
         <path d="M8 2v5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>
