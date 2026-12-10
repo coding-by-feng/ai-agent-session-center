@@ -206,7 +206,7 @@ describe('toolbar', () => {
     expect(screen.queryByText('Task b')).toBeNull();
     fireEvent.change(screen.getByRole('combobox', { name: 'Group' }), { target: { value: 'due' } });
     expect(screen.getByRole('button', { name: /^No date\s*1/ })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'List' }));
+    fireEvent.click(screen.getByRole('button', { name: 'List view' }));
     expect(readAgendaPrefs()).toMatchObject({ quick: 'stale', groupBy: 'due', layout: 'list' });
   });
   it('remembers sort, tag and completed, never the search', () => {

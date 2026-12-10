@@ -29,7 +29,7 @@ import {
   __resetLaunchWarningsForTest,
   claudeMcpConfigJson,
 } from '../../server/mcp/launch.js';
-import { __resetMcpPortForTest, setMcpPort } from '../../server/mcp/runtime.js';
+import { __resetMcpPortForTest, setEverySessionEnabled, setMcpPort } from '../../server/mcp/runtime.js';
 import { ToolError } from '../../server/mcp/types.js';
 import { config } from '../../server/serverConfig.js';
 import {
@@ -115,12 +115,19 @@ describe.skipIf(process.platform === 'win32')(
       return { record, central: makeMarker(record.centralId) };
     };
 
+    let settingDir = '';
+
     beforeEach(() => {
       resetFakePtys();
       log.info.mockClear();
       log.warn.mockClear();
       __resetLaunchWarningsForTest();
       setMcpPort(PORT);
+      // This file is about centrals: a plain terminal's own seat (selfLaunch/selfTerminal tests) is off here, in a
+      // setting file of the test's own, never the repo's data/central-sessions.json.
+      settingDir = mkdtempSync(join(tmpdir(), 'aasc-central-setting-'));
+      process.env.AASC_CENTRAL_SESSIONS_FILE = join(settingDir, 'central-sessions.json');
+      setEverySessionEnabled(false);
       // No status-line tap unless a test installs one: the real home folder may have the script.
       process.env.AASC_DISABLE_STATUSLINE_TAP = '1';
       home = mkdtempSync(join(tmpdir(), 'aasc-central-home-'));
@@ -136,6 +143,8 @@ describe.skipIf(process.platform === 'win32')(
       __resetMcpPortForTest();
       config.mcp = { enabled: true }; // central sessions are off by default since Oct 28 2026
       delete process.env.AASC_DISABLE_STATUSLINE_TAP;
+      delete process.env.AASC_CENTRAL_SESSIONS_FILE;
+      rmSync(settingDir, { recursive: true, force: true });
       if (previousHome === undefined) delete process.env.HOME;
       else process.env.HOME = previousHome;
       rmSync(home, { recursive: true, force: true });
@@ -622,6 +631,42 @@ describe.skipIf(process.platform === 'win32')(
         await written;
 
         expect(lastPty().typed).toEqual([resumeLine]);
+      });
+    });
+
+    describe('a plain session’s own seat (Give every session AASC tools, Dec 10 2026)', () => {
+      const resumeLine = `claude --model opus -n "t" --resume 'abc' || claude --model opus -n "t"\r`;
+      beforeEach(() => setEverySessionEnabled(true));
+
+      it('gives a plain local launch the flags and its own token, scoped to its terminal', async () => {
+        const id = await createTerminal(localConfig(), null);
+        await settle();
+
+        const seat = centrals.byTerminal(id);
+        expect(seat).toMatchObject({ kind: 'self', scopeRef: id });
+        expect(lastPty().env[MCP_TOKEN_ENV]).toBe(seat?.token);
+        expect(lastPty().typed).toEqual([`${claude(' --dangerously-skip-permissions -n "T"')}\r`]);
+        expect(lastPty().typed.join('')).not.toContain(seat?.token ?? '-');
+        expect(centrals.list()).toEqual([]);
+      });
+
+      it('wires the resume line typed into a shell spawned first (resume, restore, restart)', async () => {
+        const id = await createTerminal(deferredConfig(), null);
+        const written = writeWhenReady(id, resumeLine);
+        await settle();
+        await written;
+
+        expect(lastPty().env[MCP_TOKEN_ENV]).toBe(centrals.byTerminal(id)?.token);
+        expect(lastPty().typed).toEqual([
+          `${claude(' --model opus -n "t" --resume \'abc\'')} || ${claude(' --model opus -n "t"')}\r`,
+        ]);
+      });
+
+      it('leaves a remote host, tmux and an ops shell plain', async () => {
+        await createTerminal(localConfig({ host: 'build.example.com', workingDir: '/srv' }), null);
+        await createTerminal(localConfig({ useTmux: true }), null);
+        await settle();
+        for (const pty of spawned) expect(pty.env[MCP_TOKEN_ENV]).toBeUndefined();
       });
     });
   },

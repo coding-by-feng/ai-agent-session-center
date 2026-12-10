@@ -14,7 +14,7 @@ import { appendSessionName, applyClaudeLaunchFlags, applyStatusLineTap, isStatus
 import { applyCodexLaunchFlags, CODEX_LAUNCH_FLAGS, codexLaunchFlagSupport, hasCodexLaunch, isCodexLaunchFlagEnabled } from './codexNoDaemon.js';
 import { centrals } from './mcp/centrals.js';
 import { isAgendaFolder } from './mcp/runtime.js';
-import { MCP_TOKEN_ENV, applyCentralLaunch, centralWiringFor, restrictAgendaLaunch, stripCentralLaunch, type CentralWiring, type LaunchPlace } from './mcp/launch.js';
+import { MCP_TOKEN_ENV, applyCentralLaunch, centralWiringFor, releaseSelfSeat, restrictAgendaLaunch, selfWiringFor, selfWiringOn, stripCentralLaunch, type CentralWiring, type LaunchPlace } from './mcp/launch.js';
 import type { Terminal, TerminalConfig, TerminalInfo, TmuxSessionInfo, SshKeyInfo } from '../src/types/terminal.js';
 import { DEFAULT_TERMINAL_REPLAY_BUFFER_BYTES, clampReplayBufferBytes } from '../src/types/terminal.js';
 import {
@@ -617,8 +617,10 @@ export function createTerminal(config: TerminalConfig, wsClient: WebSocket | nul
     const local = isLocal(config.host);
     // A central (server/mcp) carries its MCP flags on this line and its token in the environment below.
     const wiring = centralWiringFor(config.central, launchPlace(config), { isTerminalLive: (id) => terminals.has(id) });
+    // Every other local session gets its own `aasc` tools (a `self` seat, Dec 10 2026): same flags, its own token.
+    const mcpWiring = wiring ?? selfWiringFor(config, launchPlace(config), terminalId, config.command === '' ? '' : baseCommand);
     const command = withCentralLaunch(
-      wiring,
+      mcpWiring,
       withStatusLineTap(
         local,
         applyClaudeLaunchFlags(
@@ -663,7 +665,7 @@ export function createTerminal(config: TerminalConfig, wsClient: WebSocket | nul
       // central's shell) is that central's, not this terminal's — the same rule as the Claude session
       // markers stripped above.
       delete env[MCP_TOKEN_ENV];
-      if (wiring) env[MCP_TOKEN_ENV] = wiring.token;
+      if (mcpWiring) env[MCP_TOKEN_ENV] = mcpWiring.token;
 
       if (local) {
         shell = getDefaultShell();
@@ -961,6 +963,7 @@ export function createTerminal(config: TerminalConfig, wsClient: WebSocket | nul
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       log.error('pty', `Failed to create terminal: ${msg}`);
+      releaseSelfSeat(terminalId);
       reject(err);
     }
   });
@@ -1107,7 +1110,7 @@ export async function writeWhenReady(terminalId: string, data: string, { raw = f
   const termNow = terminals.get(terminalId);
   if (!termNow || !termNow.pty) return false;
   // Decided now, at the moment of typing: the central must still be the one this PTY's environment has a token for.
-  const wiring = centralWiringFor(termNow.config?.central, launchPlace(termNow.config), { terminalId });
+  const wiring = centralWiringFor(termNow.config?.central, launchPlace(termNow.config), { terminalId }) ?? selfWiringOn(terminalId);
   termNow.pty.write(withCentralLaunch(wiring, typed, raw ? undefined : termNow.config));
   return true;
 }

@@ -8,7 +8,9 @@
  */
 
 /** What a central can reach: every session, one room's, one project folder's, or the person's agenda and no session. */
-export type CentralKind = 'global' | 'room' | 'project' | 'agenda';
+export type CentralKind = 'global' | 'room' | 'project' | 'agenda' | 'self';
+// `self` (Dec 10 2026): not a central. Every plain agent session AASC launches gets one seat on its own terminal, so it
+// can queue for itself and read its own card (server/mcp/launch.ts `selfWiringFor`). Never listed, kept or shown.
 
 /** The two seats AASC provides itself (server/mcp/builtinSeats.ts), one of each. */
 /** Dec 8 2026: `cleanup`, a global-scope central whose job is tidying sessions (server/mcp/builtinSeats.ts). */

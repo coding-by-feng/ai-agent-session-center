@@ -5,12 +5,17 @@
  * with other devices and read one's last prompt, last answer and open request; nothing else, and never a session
  * that is not shared. When one last read here shows under the box. The same checkbox idiom and classes as the
  * account switch above it in this panel.
+ *
+ * R2 (Dec 10 2026): with reading on, a second box, "…and ask them questions" (level `ask`): those centrals may also send
+ * a shared session here a question or instruction, typed by this computer's own prompt rules, and read its answer.
+ * Hidden while reading is off (it needs it); turning reading off turns asking off too.
  */
 import { useId, useState } from 'react';
-import { setPeerLevel, type PeerComputer } from '@/lib/peerControlApi';
+import { setPeerLevel, type PeerComputer, type PeerLevel } from '@/lib/peerControlApi';
 import styles from '@/styles/modules/PhonePairing.module.css';
 
 export const PEER_TOGGLE_LABEL = 'Its centrals can read shared sessions';
+export const PEER_ASK_LABEL = '…and ask them questions';
 
 function lastRead(at: number | null, now: number): string | null {
   if (at === null) return null;
@@ -31,14 +36,15 @@ interface Props {
 export default function PeerControlToggle({ computer, now, onChanged, onError }: Props) {
   const [saving, setSaving] = useState(false);
   const detailId = useId();
-  const detail = computer.level === 'read' ? lastRead(computer.lastUsedAt, now) : null;
+  const reads = computer.level !== 'off';
+  const detail = reads ? lastRead(computer.lastUsedAt, now) : null;
 
-  const toggle = async (on: boolean) => {
+  const save = async (level: PeerLevel) => {
     if (saving) return;
     setSaving(true);
     onError(null);
     try {
-      await setPeerLevel(computer.computerId, on ? 'read' : 'off');
+      await setPeerLevel(computer.computerId, level);
       onChanged();
     } catch (err) {
       onError(err instanceof Error ? err.message : String(err));
@@ -52,14 +58,26 @@ export default function PeerControlToggle({ computer, now, onChanged, onError }:
       <label className={styles.accountEnrollRow}>
         <input
           type="checkbox"
-          checked={computer.level === 'read'}
+          checked={reads}
           aria-busy={saving}
           disabled={saving}
           aria-describedby={detail ? detailId : undefined}
-          onChange={(e) => void toggle(e.currentTarget.checked)}
+          onChange={(e) => void save(e.currentTarget.checked ? 'read' : 'off')}
         />
         <span>{PEER_TOGGLE_LABEL}</span>
       </label>
+      {reads && (
+        <label className={styles.accountEnrollRow}>
+          <input
+            type="checkbox"
+            checked={computer.level === 'ask'}
+            aria-busy={saving}
+            disabled={saving}
+            onChange={(e) => void save(e.currentTarget.checked ? 'ask' : 'read')}
+          />
+          <span>{PEER_ASK_LABEL}</span>
+        </label>
+      )}
       {detail && <span id={detailId} className={styles.accountEnrollDetail}>{detail}</span>}
     </span>
   );

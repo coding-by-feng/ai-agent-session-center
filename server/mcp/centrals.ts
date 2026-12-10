@@ -42,6 +42,8 @@ const TOKEN_BYTES = 32;
  */
 export function defaultToolsets(kind: CentralKind, cli: CliKind): Toolset[] {
   if (kind === 'agenda') return ['agenda', 'system'];
+  // A self seat's limit is the name allow-list in registry.ts `toolsFor` (SELF_TOOLS), whatever its toolsets.
+  if (kind === 'self') return [...ALL_TOOLSETS];
   if (cli === 'claude') return [...ALL_TOOLSETS];
   if (kind === 'room') return [...CORE_TOOLSETS, 'rooms'];
   if (kind === 'project') return [...CORE_TOOLSETS, 'resources', 'history'];
@@ -63,6 +65,10 @@ interface Scope {
 function scopeOf(kind: CentralKind, scopeRef: string | null): Scope | null {
   if (kind === 'global') return { key: null, scopeRef: null };
   if (kind === 'agenda') return { key: 'agenda', scopeRef: null };
+  if (kind === 'self') {
+    // One seat per terminal; the terminal id is the scope (scope.ts).
+    return typeof scopeRef === 'string' && scopeRef.trim() !== '' ? { key: `self:${scopeRef}`, scopeRef } : null;
+  }
   if (typeof scopeRef !== 'string' || scopeRef.trim() === '') return null;
   if (kind === 'room') return { key: `room:${scopeRef}`, scopeRef };
   if (kind === 'project') {
@@ -73,7 +79,7 @@ function scopeOf(kind: CentralKind, scopeRef: string | null): Scope | null {
 }
 
 function missingScope(kind: CentralKind): ToolError {
-  const what = kind === 'room' ? 'a room id' : 'a project folder';
+  const what = kind === 'room' ? 'a room id' : kind === 'self' ? 'its terminal id' : 'a project folder';
   return new ToolError('INVALID', `A ${kind} central needs ${what} as its scopeRef`);
 }
 
@@ -156,7 +162,7 @@ export interface CentralRegistry {
   rotate(id: string): CentralRecord;
   /** Remove a central, its token and its scope. An id the registry does not hold is ignored. */
   revoke(id: string): void;
-  /** Every central, oldest first. A central minted again keeps its place and its `createdAt`. */
+  /** Every central, oldest first, self seats left out. A central minted again keeps its place and its `createdAt`. */
   list(): CentralRecord[];
   /** Called after each change that happened (not for a no-op). Returns the unsubscribe. */
   onChange(l: () => void): () => void;
@@ -261,7 +267,8 @@ export function createCentralRegistry(opts: CentralRegistryOptions = {}): Centra
       createdAt: previous?.record.createdAt ?? now(),
     };
     entries.set(centralId, { record, scopeKey: scope.key });
-    keepCentral(centralId, { kind: record.kind, name: record.name });
+    // A self seat lives as long as its terminal: nothing to bring back after a restart.
+    if (record.kind !== 'self') keepCentral(centralId, { kind: record.kind, name: record.name });
     if (input.centralId === undefined && record.name !== null) {
       const running = [...entries.values()].flatMap((e) => (e.record.name === null ? [] : [centralNameKey(e.record.name)]));
       yieldName(record.name, centralId, new Set(running));
@@ -327,7 +334,8 @@ export function createCentralRegistry(opts: CentralRegistryOptions = {}): Centra
   }
 
   function list(): CentralRecord[] {
-    return [...entries.values()].map((entry) => copyOf(entry.record));
+    // Self seats (one per plain session) are no centrals: no list, picker, book or summary shows them.
+    return [...entries.values()].filter((entry) => entry.record.kind !== 'self').map((entry) => copyOf(entry.record));
   }
 
   function onChange(listener: () => void): () => void {

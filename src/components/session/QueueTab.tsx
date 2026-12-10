@@ -74,6 +74,7 @@ import BottomSheet, { ConfirmSheet } from '@/components/ui/BottomSheet';
 import Button from '@/components/ui/Button';
 import { AutoEnterIcon, AutoSendIcon, QueueGripIcon } from '@/components/ui/icons';
 import ImagePreview from '@/components/ui/ImagePreview';
+import ViewModeSwitch from '@/components/ui/ViewModeSwitch';
 import styles from '@/styles/modules/Terminal.module.css';
 import phoneStyles from '@/styles/modules/QueuePhone.module.css';
 
@@ -187,7 +188,7 @@ export default function QueueTab({
   /** List (rows, drag-to-reorder) vs Card (wrapping grid) layout. Persisted —
    *  see queueViewMode's doc comment in uiStore.ts. */
   const queueViewMode = useUiStore((s) => s.queueViewMode);
-  const toggleQueueViewMode = useUiStore((s) => s.toggleQueueViewMode);
+  const setQueueViewMode = useUiStore((s) => s.setQueueViewMode);
   /** Open state for the session-level quiet-hours sheet. */
   const [quietHoursOpen, setQuietHoursOpen] = useState(false);
   /** Open state for the global queue-history sheet. */
@@ -1221,48 +1222,13 @@ export default function QueueTab({
             phone, which has one layout; there the two switches take a line of
             their own under the count and History. */}
         {isMobile && <span className={styles.queuePhoneBreak} aria-hidden="true" />}
-        {!isMobile && <button
-          className={styles.queueHistoryBtn}
-          onClick={(e) => {
-            e.stopPropagation();
-            toggleQueueViewMode();
-          }}
-          title={queueViewMode === 'list' ? 'Switch to card view' : 'Switch to list view'}
-          aria-label={queueViewMode === 'list' ? 'Switch to card view' : 'Switch to list view'}
-        >
-          {queueViewMode === 'list' ? (
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <rect x="3" y="3" width="8" height="8" rx="1" />
-              <rect x="13" y="3" width="8" height="8" rx="1" />
-              <rect x="3" y="13" width="8" height="8" rx="1" />
-              <rect x="13" y="13" width="8" height="8" rx="1" />
-            </svg>
-          ) : (
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <line x1="4" y1="6" x2="20" y2="6" />
-              <line x1="4" y1="12" x2="20" y2="12" />
-              <line x1="4" y1="18" x2="20" y2="18" />
-            </svg>
-          )}
-        </button>}
+        {/* The shared List view / Card view control (Dec 10 2026; was one toggle showing the destination).
+            The header collapses the queue on a click, so the switch keeps its clicks to itself. */}
+        {!isMobile && (
+          <span className={styles.queueViewSwitch} onClick={(e) => e.stopPropagation()}>
+            <ViewModeSwitch size="sm" value={queueViewMode} onChange={setQueueViewMode} />
+          </span>
+        )}
         {/* Not on a phone: Auto-Enter is always on in the app (submitOnSend). */}
         {!isMobile && <button
           className={`${styles.autoEnterToggle} ${autoEnter ? styles.autoEnterOn : ''}`}

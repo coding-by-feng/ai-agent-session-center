@@ -80,7 +80,9 @@ function matchesFilter(view: CardView, f: ListFilter, projectRoot: string | null
 /** The sessions a list shows before the person's filters: in scope, no AI popups, no ended cards unless asked. */
 function listBase(ctx: ToolContext, f: ListFilter): Session[] {
   const withEnded = f.includeEnded || f.status === 'ended';
-  return ctx.scopedSessions().filter((s) => !s.isFloating && (withEnded || s.status !== 'ended'));
+  // A plain session's own seat (Dec 10 2026) lists every card read-only; every other tool still holds it to its own.
+  const pool = ctx.central.kind === 'self' ? ctx.sessions() : ctx.scopedSessions();
+  return pool.filter((s) => !s.isFloating && (withEnded || s.status !== 'ended'));
 }
 
 /** A list row: the card, and whether the caller opened it itself (its own worker, P4-3) — `cleanup` closes only these. */

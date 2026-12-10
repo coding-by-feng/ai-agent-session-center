@@ -203,11 +203,21 @@ export interface ListClaudeModelsResponse {
 }
 
 // GET /api/codex/models
+/** One reasoning level a Codex model offers (its `model/list` reply, Dec 10 2026). */
+export interface CodexEffortOption {
+  id: string;
+  description: string;
+}
+
 export interface CodexModelOption {
   id: string;
   displayName: string;
   description: string;
   isDefault: boolean;
+  /** This model's own levels, in Codex's order; absent when Codex sends none (older CLIs). */
+  efforts?: CodexEffortOption[];
+  /** The level Codex uses for this model unless told otherwise. */
+  defaultEffort?: string;
 }
 
 export interface ListCodexModelsResponse {

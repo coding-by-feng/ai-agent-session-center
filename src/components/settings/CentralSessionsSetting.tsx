@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { showToast } from '@/components/ui/ToastContainer';
 import CentralGrantsList from './CentralGrantsList';
+import EverySessionToolsSetting from './EverySessionToolsSetting';
 import styles from '@/styles/modules/Settings.module.css';
 
 interface CentralSetting {
@@ -77,6 +78,7 @@ export default function CentralSessionsSetting() {
           Restart AASC to {setting.nextStart ? 'turn them on' : 'turn them off'}.
         </p>
       )}
+      {setting?.enabled && <EverySessionToolsSetting />}
       {setting?.enabled && <CentralGrantsList />}
     </div>
   );

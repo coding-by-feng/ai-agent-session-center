@@ -1,6 +1,7 @@
 // tools/computers.ts — a global central's view of the person's OTHER computers (peer control R1, Dec 8 2026,
 // docs/feature/server/peer-control.md): which paired computers there are, the sessions each one shares, and one of
-// those sessions in detail. Read only.
+// those sessions in detail. R2 (Dec 10 2026) adds an ask: send one shared session there a question or instruction
+// (computer_session_ask, when that computer's owner allowed `ask`) and wait for its own answer (computer_ask_wait).
 //
 // The way in is the desktop app's paired-computer link (server/peers/peerAccess.ts → electron/remote/peerAccess.ts):
 // each computer is read at /api/peer-control with this computer's own signed-in session, and answers only when ITS
@@ -11,9 +12,11 @@
 // Given to global centrals only (registry.ts `toolsFor`), and each tool checks again. Everything another computer
 // wrote (names, titles, folders, prompts, answers) is fenced as untrusted, and a refusal is AASC's own fixed words.
 
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { peerAccess, type PeerAccess, type PeerInfo } from '../../peers/peerAccess.js';
-import { findPeer, peerGet, type PeerRefusal, type PeerResult } from '../../peers/peerClient.js';
+import { markAskReported, noteAsk } from '../../peers/askWatch.js';
+import { findPeer, peerGet, peerPost, type PeerRefusal, type PeerResult } from '../../peers/peerClient.js';
 import type { ToolContext, ToolDef } from '../registry.js';
 import { ToolError, type ToolErrorCode } from '../types.js';
 import { defineTool, fence, oneLine, plain, plural } from './define.js';
@@ -87,9 +90,29 @@ export function refusalWords(reason: PeerRefusal, self: string): string {
       return 'that start of an id matches more than one shared session there';
     case 'unknown':
       return 'no paired computer has that name';
+    case 'dialog':
+      return 'that session is waiting for an answer to a question or an approval, so nothing was sent; it needs the person there';
+    case 'busy':
+      return 'another prompt is already waiting to be typed into that session; nothing was sent, try again in a moment';
+    case 'not-running':
+      return 'its agent is not running or not ready, so nothing was sent';
+    case 'person-driving':
+      return 'someone is working in that session right now, so nothing was sent';
+    case 'key-reused':
+    case 'refused':
+      return 'that computer would not type it, so nothing was sent';
     case 'error':
       return 'something went wrong (the details are in the AASC log)';
   }
+}
+
+/** Why an ask was refused for want of the `ask` level: the words differ from a read's. */
+function askNotAllowed(self: string): string {
+  return (
+    `its owner has not allowed this computer's centrals to ask its sessions. On that computer, open the devices panel, ` +
+    `find ${JSON.stringify(oneLine(self, 60))} under paired computers and tick "…and ask them questions" ` +
+    `(on a headless server: aasc-server peer-control allow-ask <name>)`
+  );
 }
 
 const REFUSAL_CODES: Record<PeerRefusal, ToolErrorCode> = {
@@ -102,6 +125,12 @@ const REFUSAL_CODES: Record<PeerRefusal, ToolErrorCode> = {
   'not-found': 'NOT_FOUND',
   ambiguous: 'INVALID',
   unknown: 'NOT_FOUND',
+  dialog: 'BUSY',
+  busy: 'BUSY',
+  'not-running': 'UNAVAILABLE',
+  'person-driving': 'HUMAN_ACTIVE',
+  'key-reused': 'INVALID',
+  refused: 'DENIED',
   error: 'UPSTREAM',
 };
 
@@ -388,7 +417,191 @@ const computerSessionGet = defineTool({
   },
 });
 
-export const computerTools: readonly ToolDef[] = [computerList, computerSessionList, computerSessionGet];
+// ---------------------------------------------------------------------------
+// R2: computer_session_ask, computer_ask_wait
+// ---------------------------------------------------------------------------
+
+/** The longest one computer_ask_wait call waits; a call again keeps waiting. */
+export const ASK_WAIT_MAX_SEC = 50;
+/** How often a wait asks that computer (3 keys at this pace stay far under its 120 calls a minute). */
+export const ASK_POLL_MS = 4_000;
+/** The same ask from the same central within this window is the same ask: a retried call never types twice. */
+export const ASK_SAME_WINDOW_MS = 10 * 60_000;
+const ASK_KEY_RE = /^[A-Za-z0-9._:-]{8,40}$/;
+const ASK_END_STATES: ReadonlySet<string> = new Set(['answered', 'superseded', 'stopped', 'failed']);
+
+/** One ask's key: the central, the computer, the session, the text and a 10-minute window, hashed. */
+export function askKeyOf(centralId: string, peerId: string, sessionId: string, text: string, now: number): string {
+  const bucket = Math.floor(now / ASK_SAME_WINDOW_MS);
+  return `ask-${createHash('sha256').update(`${centralId}\u0000${peerId}\u0000${sessionId}\u0000${text.trim()}\u0000${bucket}`).digest('hex').slice(0, 24)}`;
+}
+
+const AskViewSchema = z.object({
+  key: z.string().regex(ASK_KEY_RE),
+  session: z.object({ id: z.string().regex(PEER_ID_RE), title: z.string().max(2_000).nullable().catch(null) }),
+  state: z.enum(['queued', 'delivered', 'answered', 'superseded', 'stopped', 'failed']),
+  deliveredAt: num,
+  answer: z.object({ text: z.string().max(8_000), at: z.number().finite() }).nullable().catch(null),
+  why: z.string().max(40).nullable().catch(null),
+});
+type AskView = z.infer<typeof AskViewSchema>;
+
+/** What the person hears for an ask's state (a voice central reads it out). */
+export function askStateWords(state: AskView['state'], why: string | null): string {
+  switch (state) {
+    case 'queued':
+      return 'sent to that computer; it is typing it in';
+    case 'delivered':
+      return 'delivered: the session took it and is still working on it';
+    case 'answered':
+      return 'answered';
+    case 'superseded':
+      return 'someone sent that session another prompt before it answered, so its answer is not to this question';
+    case 'stopped':
+      return why === 'not-shared' ? 'that session is no longer shared, so its answer cannot be read' : 'stopped there before it was sent (someone took the session, or it went hands-off)';
+    case 'failed':
+      return why === 'lost' ? 'that computer no longer knows this ask (AASC restarted there)' : 'it could not be typed into that session';
+  }
+}
+
+function askData(peer: PeerInfo, v: AskView) {
+  const src = `${source(peer)}:session:${plain(v.session.id.slice(0, 8), 12)}`;
+  return {
+    computer: peerName(peer),
+    computerId: peer.id,
+    key: v.key,
+    sessionId: v.session.id,
+    title: v.session.title === null ? null : fence(src, 'title', v.session.title),
+    state: v.state,
+    meaning: askStateWords(v.state, v.why),
+    deliveredAt: v.deliveredAt,
+    answer: v.answer ? { text: fence(src, 'answer', v.answer.text), at: v.answer.at } : null,
+  };
+}
+
+const computerSessionAsk = defineTool({
+  name: 'computer_session_ask',
+  toolset: 'sessions',
+  title: 'Ask a session on another computer',
+  description:
+    'Sends one question or instruction to a session another of the person’s computers shares, typed there as a prompt by that ' +
+    'computer’s own AASC (its rules hold: never into an open dialog, never while a person drives it, never into a hands-off ' +
+    'session). Needs that computer’s owner to have allowed asks. Returns a key at once: the ask is delivered when the session ' +
+    'takes it and answered when the session answers; computer_ask_wait waits for that. The same text to the same session ' +
+    'within 10 minutes is the same ask and is never typed twice. Find the session with computer_session_list first; if more than ' +
+    'one fits the person’s words, ask them which (name up to 3), never guess. An instruction (anything that changes work, as ' +
+    'opposed to a question) goes only after the person has heard it read back and said yes. Global centrals only.',
+  risk: 'steers',
+  phase: 2,
+  input: {
+    computer: COMPUTER_REF,
+    id: PEER_SESSION_REF,
+    text: z.string().min(1).max(4_000).describe('The question or instruction, in the person’s words; up to 4 000 characters.'),
+  },
+  async run(args, ctx) {
+    requireGlobal(ctx);
+    const access = requireAccess();
+    const peer = resolvePeer(access, args.computer);
+    const text = args.text.trim();
+    if (text === '') throw new ToolError('INVALID', 'There is nothing to ask.', 'Say what to ask the session.');
+    const key = askKeyOf(ctx.central.centralId, peer.id, args.id, text, ctx.now());
+    const r = await peerPost<unknown>({ access }, peer, `/sessions/${encodeURIComponent(args.id)}/ask`, { text, key }, centralName(ctx));
+    if (!r.ok) {
+      const self = access.selfName();
+      const words = r.reason === 'not-allowed' ? askNotAllowed(self) : r.reason === 'old-version' ? 'its AASC cannot take asks yet; update AASC there' : refusalWords(r.reason, self);
+      throw new ToolError(REFUSAL_CODES[r.reason], `Not sent. That computer: ${words}.`, LIST_HINT);
+    }
+    const parsed = AskViewSchema.safeParse(r.data);
+    if (!parsed.success) throw new ToolError('UPSTREAM', 'That computer took the ask but answered with nothing readable.', `computer_ask_wait with key ${key} may still read it.`);
+    const data = askData(peer, parsed.data);
+    noteAsk({
+      centralId: ctx.central.centralId,
+      peerId: peer.id,
+      computer: oneLine(peer.name, 60),
+      key: data.key,
+      sessionTitle: oneLine(parsed.data.session.title ?? 'a session', 80),
+      at: ctx.now(),
+    });
+    return {
+      data,
+      summary: `Sent to ${peer.name}: ${data.meaning}. Key ${data.key}; call computer_ask_wait with it for the session's answer.`,
+    };
+  },
+});
+
+const sleep = (ms: number, signal: AbortSignal): Promise<void> =>
+  new Promise((resolve) => {
+    if (signal.aborted) return resolve();
+    const t = setTimeout(() => {
+      signal.removeEventListener('abort', done);
+      resolve();
+    }, ms);
+    const done = (): void => {
+      clearTimeout(t);
+      resolve();
+    };
+    signal.addEventListener('abort', done, { once: true });
+  });
+
+const computerAskWait = defineTool({
+  name: 'computer_ask_wait',
+  toolset: 'sessions',
+  title: 'Wait for an answer from another computer',
+  description:
+    'Waits for asks sent with computer_session_ask to be answered, up to `timeoutSec` (at most 50; call again to keep waiting), ' +
+    'and returns each one’s state: queued, delivered (still working), answered (with the session’s own answer, cut to 4 000 ' +
+    'characters), superseded (someone else prompted it first), stopped or failed. Delivered is not answered: say which. ' +
+    'Global centrals only. Read only.',
+  risk: 'read',
+  phase: 2,
+  input: {
+    computer: COMPUTER_REF,
+    keys: z.array(z.string().regex(ASK_KEY_RE)).min(1).max(3).describe('The keys computer_session_ask returned, 1 to 3, all to that computer.'),
+    timeoutSec: z.number().int().min(0).max(ASK_WAIT_MAX_SEC).default(30).describe(`How long to wait, 0 to ${ASK_WAIT_MAX_SEC} seconds.`),
+  },
+  async run(args, ctx) {
+    requireGlobal(ctx);
+    const access = requireAccess();
+    const peer = resolvePeer(access, args.computer);
+    const deadline = ctx.now() + args.timeoutSec * 1_000;
+    const latest = new Map<string, ReturnType<typeof askData> | { key: string; state: 'unknown'; meaning: string }>();
+    for (;;) {
+      const open = args.keys.filter((k) => {
+        const v = latest.get(k);
+        return !v || !ASK_END_STATES.has(v.state) && v.state !== 'unknown';
+      });
+      for (const key of open) {
+        const r = await peerGet<unknown>({ access }, peer, `/asks/${encodeURIComponent(key)}`, centralName(ctx));
+        if (!r.ok) {
+          if (r.reason === 'not-found') latest.set(key, { key, state: 'unknown', meaning: 'that computer does not know this ask (AASC restarted there, or it was never sent)' });
+          else throw new ToolError(REFUSAL_CODES[r.reason], `That computer: ${refusalWords(r.reason, access.selfName())}.`, 'Call computer_ask_wait again later.');
+          continue;
+        }
+        const parsed = AskViewSchema.safeParse(r.data);
+        if (parsed.success) {
+          latest.set(key, askData(peer, parsed.data));
+          if (ASK_END_STATES.has(parsed.data.state)) markAskReported(peer.id, key);
+        }
+      }
+      const pending = args.keys.filter((k) => {
+        const v = latest.get(k);
+        return !v || (v.state !== 'unknown' && !ASK_END_STATES.has(v.state));
+      });
+      if (pending.length === 0 || ctx.now() >= deadline || ctx.signal.aborted) break;
+      await sleep(Math.min(ASK_POLL_MS, Math.max(0, deadline - ctx.now())), ctx.signal);
+    }
+    const asks = args.keys.map((k) => latest.get(k) ?? { key: k, state: 'unknown' as const, meaning: 'no readable answer from that computer yet' });
+    const still = asks.filter((a) => !ASK_END_STATES.has(a.state) && a.state !== 'unknown').length;
+    const lines = asks.map((a) => {
+      const answer = 'answer' in a && a.answer ? `\n${a.answer.text}` : '';
+      return `${a.key}: ${a.meaning}${answer}`;
+    });
+    const lead = still > 0 ? `${plural(still, 'ask')} still going after ${args.timeoutSec} s; call computer_ask_wait again to keep waiting.` : 'Done.';
+    return { data: { computer: peerName(peer), asks }, summary: [lead, ...lines].join('\n') };
+  },
+});
+
+export const computerTools: readonly ToolDef[] = [computerList, computerSessionList, computerSessionGet, computerSessionAsk, computerAskWait];
 
 /** The tools only a global central is given (registry.ts `toolsFor`). */
 export const GLOBAL_ONLY_TOOLS: ReadonlySet<string> = new Set(computerTools.map((t) => t.name));

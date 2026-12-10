@@ -79,6 +79,8 @@ export interface ServerConfig {
    */
   mcp?: {
     enabled?: boolean;
+    /** Give every plain local session its own `aasc` tools (a `self` seat, Dec 10 2026); unset = on. The Settings switch wins. */
+    everySession?: boolean;
     router?: McpRouterConfig;
     /** `task_delegate(to: "auto")` and `task_route`. Off unless `true` (P4-10: the replay check scored 41.9 %). */
     autoRouting?: boolean;

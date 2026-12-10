@@ -238,10 +238,21 @@
 }
 .editorLinks { display: flex; flex-direction: column; gap: 8px; }
 
-/* ── In progress (Dec 8 2026): ▶ on a card. The edge takes the accent and a light runs along the top. ── */
+/* ── In progress (Dec 8 2026): ▶ on a card. The edge takes the accent and a light runs along the top.
+   Dec 10 2026: it read as idle on muted themes (solarized's --ag-accent is 35% cyan). The glow, bar and
+   pulse use the raw --accent-cyan (decoration, not text); text keeps --ag-accent / --text-primary. ── */
 .card.inProgress {
-  border-color: color-mix(in srgb, var(--ag-accent) 70%, var(--border-subtle-strong));
-  box-shadow: inset 3px 0 0 var(--prio-dot), 0 0 0 1px color-mix(in srgb, var(--ag-accent) 35%, transparent);
+  --ag-live: var(--accent-cyan);
+  background: color-mix(in srgb, var(--ag-live) 7%, var(--bg-card));
+  border-color: color-mix(in srgb, var(--ag-live) 75%, var(--border-subtle-strong));
+  box-shadow:
+    inset 3px 0 0 var(--prio-dot),
+    0 0 0 1px color-mix(in srgb, var(--ag-live) 55%, transparent),
+    0 0 12px -2px color-mix(in srgb, var(--ag-live) 45%, transparent);
+}
+.card.inProgress:hover {
+  background: color-mix(in srgb, var(--ag-live) 10%, var(--bg-card-hover));
+  border-color: var(--ag-live);
 }
 .card.inProgress::after {
   content: '';
@@ -249,37 +260,47 @@
   top: 0;
   left: 8px;
   right: 8px;
-  height: 2px;
-  border-radius: 2px;
-  background: linear-gradient(90deg, transparent 0%, var(--ag-accent) 50%, transparent 100%) 0 0 / 40% 100% no-repeat,
-    color-mix(in srgb, var(--ag-accent) 25%, transparent);
+  height: 3px;
+  border-radius: 0 0 3px 3px;
+  background: linear-gradient(90deg, transparent 0%, var(--ag-live) 50%, transparent 100%) 0 0 / 45% 100% no-repeat,
+    color-mix(in srgb, var(--ag-live) 40%, transparent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--ag-live) 60%, transparent);
   pointer-events: none;
-  animation: agendaProgressSweep 2400ms linear infinite;
+  animation: agendaProgressSweep 1800ms linear infinite;
 }
 @keyframes agendaProgressSweep {
-  from { background-position: -40% 0, 0 0; }
-  to { background-position: 140% 0, 0 0; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .card.inProgress::after { animation: none; background: var(--ag-accent); }
+  from { background-position: -45% 0, 0 0; }
+  to { background-position: 145% 0, 0 0; }
 }
 .progressChip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
   padding: 0 8px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--ag-accent) 16%, var(--bg-card));
+  border: 1px solid color-mix(in srgb, var(--accent-cyan) 60%, transparent);
+  background: color-mix(in srgb, var(--accent-cyan) 18%, var(--bg-card));
   color: var(--text-primary);
   font-size: 11px;
+  font-weight: 600;
   white-space: nowrap;
 }
 .progressChip::before {
   content: '';
-  width: 6px;
-  height: 6px;
+  flex: none;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  background: var(--ag-accent);
+  background: var(--accent-cyan);
+  animation: agendaProgressPulse 1600ms ease-out infinite;
+}
+@keyframes agendaProgressPulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-cyan) 70%, transparent); }
+  100% { box-shadow: 0 0 0 6px transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card.inProgress::after { animation: none; background: var(--ag-live); }
+  .progressChip::before { animation: none; }
 }
 
 /* ── Drag to reorder (Dec 8 2026): the ⠿ handle, the card being moved, the drop line. ── */

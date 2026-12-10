@@ -139,15 +139,53 @@ export function centralSessionsSetting(): { enabled: boolean; nextStart: boolean
   return { enabled, nextStart: savedChoice ?? enabled };
 }
 
-/** Save the Settings choice (temp file, then rename). It applies the next time AASC starts. */
-export function setCentralSessionsEnabled(on: boolean): void {
-  startChoice(); // pin this run's choice before the file changes under it
+/** The setting file's fields as saved (unknown or broken: none). */
+function readSettingFile(): { enabled?: boolean; everySession?: boolean } {
+  try {
+    const raw = JSON.parse(readFileSync(settingFile(), 'utf8')) as Record<string, unknown>;
+    return {
+      ...(typeof raw.enabled === 'boolean' ? { enabled: raw.enabled } : {}),
+      ...(typeof raw.everySession === 'boolean' ? { everySession: raw.everySession } : {}),
+    };
+  } catch {
+    return {};
+  }
+}
+
+/** Write one field, keeping the other (temp file, then rename). */
+function writeSettingField(field: 'enabled' | 'everySession', on: boolean): void {
   const file = settingFile();
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify({ enabled: on })}\n`, { mode: 0o600 });
+  writeFileSync(tmp, `${JSON.stringify({ ...readSettingFile(), [field]: on })}\n`, { mode: 0o600 });
   renameSync(tmp, file);
+}
+
+/** Save the Settings choice (temp file, then rename). It applies the next time AASC starts. */
+export function setCentralSessionsEnabled(on: boolean): void {
+  startChoice(); // pin this run's choice before the file changes under it
+  writeSettingField('enabled', on);
   savedChoice = on;
+}
+
+/**
+ * "Give every session AASC tools" (Dec 10 2026): each plain local session gets a `self` seat (launch.ts
+ * `selfWiringFor`). Needs central sessions on in this run. Read at each launch, so a change applies to the next
+ * session started or restarted, with no AASC restart. Unset: `mcp.everySession` in server-config.json, else on.
+ */
+export function isEverySessionEnabled(): boolean {
+  if (!isMcpEnabled()) return false;
+  return readSettingFile().everySession ?? (typeof config.mcp?.everySession === 'boolean' ? config.mcp.everySession : true);
+}
+
+/** For Settings: the switch as it stands (it applies at once, so there is no "after the next start"). */
+export function everySessionSetting(): { enabled: boolean } {
+  return { enabled: isEverySessionEnabled() };
+}
+
+/** Save the switch; the next launch reads it. */
+export function setEverySessionEnabled(on: boolean): void {
+  writeSettingField('everySession', on);
 }
 
 /** @internal — test only: forget both choices, so the next read goes to the file. */

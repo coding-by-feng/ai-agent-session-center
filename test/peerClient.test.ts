@@ -2,7 +2,7 @@
 // held session. A fake fetch and a fake PeerAccess: nothing here reaches a network or a real pairing record.
 import { describe, expect, it, vi } from 'vitest';
 import type { PeerAccess, PeerInfo, PeerSession } from '../server/peers/peerAccess.js';
-import { findPeer, PEER_MAX_BYTES, peerGet, type FetchLike } from '../server/peers/peerClient.js';
+import { findPeer, PEER_MAX_BYTES, peerGet, peerPost, type FetchLike } from '../server/peers/peerClient.js';
 import { peerViaOf } from '../electron/remote/peerVia.js';
 
 const air: PeerInfo = { id: 'rec-air-1', name: 'MacBook-Air', status: 'active', origin: 'account', lastSeenAt: 1 };
@@ -121,6 +121,27 @@ describe('peerGet', () => {
   it('passes the sign-in’s own failure on as its reason', async () => {
     const r = await peerGet({ access: accessWith([{ ok: false, state: 'offline', message: 'No answer' }]), fetch: vi.fn<FetchLike>() }, air, '/x', 'c');
     expect(r).toEqual({ ok: false, reason: 'offline', message: 'No answer' });
+  });
+});
+
+describe('peerPost (R2 asks)', () => {
+  it('sends a Bearer JSON POST by the same rules, never following a redirect', async () => {
+    const fetch = vi.fn<FetchLike>(async () => json(202, { success: true, data: { state: 'queued' } }));
+    const r = await peerPost({ access: accessWith([signedIn()]), fetch }, air, '/sessions/abc/ask', { text: 'hi', key: 'k-12345678' }, 'c');
+    expect(r).toEqual({ ok: true, data: { state: 'queued' } });
+    const [url, init] = fetch.mock.calls[0];
+    expect(url).toBe('http://100.70.1.2:3333/api/peer-control/sessions/abc/ask');
+    expect(init).toMatchObject({ method: 'POST', redirect: 'error', body: JSON.stringify({ text: 'hi', key: 'k-12345678' }) });
+    expect(init.headers).toMatchObject({ 'Content-Type': 'application/json', Authorization: 'Bearer t1' });
+  });
+
+  it('names why the ask was not typed, and treats an AASC without asks as an older version', async () => {
+    const said = (error: string) => vi.fn<FetchLike>(async () => json(409, { success: false, error }));
+    for (const [error, reason] of [['dialog', 'dialog'], ['busy', 'busy'], ['person-driving', 'person-driving'], ['not-running', 'not-running']] as const) {
+      expect(await peerPost({ access: accessWith([signedIn()]), fetch: said(error) }, air, '/sessions/a/ask', {}, 'c')).toMatchObject({ ok: false, reason });
+    }
+    const bare404 = vi.fn<FetchLike>(async () => new Response('<html>', { status: 404 }));
+    expect(await peerPost({ access: accessWith([signedIn(), signedIn()]), fetch: bare404 }, air, '/sessions/a/ask', {}, 'c')).toMatchObject({ ok: false, reason: 'old-version' });
   });
 });
 

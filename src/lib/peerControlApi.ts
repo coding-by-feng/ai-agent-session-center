@@ -5,12 +5,13 @@
  */
 import { z } from 'zod';
 
-export type PeerLevel = 'off' | 'read';
+/** `ask` (R2, Dec 10 2026) includes `read`: its centrals may also send a shared session a question and read the answer. */
+export type PeerLevel = 'off' | 'read' | 'ask';
 
 const ComputerSchema = z.object({
   computerId: z.string(),
   label: z.string(),
-  level: z.enum(['off', 'read']),
+  level: z.enum(['off', 'read', 'ask']),
   lastSeenAt: z.number().nullable(),
   lastUsedAt: z.number().nullable(),
 });
@@ -36,5 +37,5 @@ export async function setPeerLevel(computerId: string, level: PeerLevel): Promis
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ level }),
   });
-  if (!res.ok) throw new Error('Could not change what that computer’s centrals may read. Try again.');
+  if (!res.ok) throw new Error('Could not change what that computer’s centrals may do here. Try again.');
 }

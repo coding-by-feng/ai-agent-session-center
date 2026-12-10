@@ -91,6 +91,19 @@ const ASK_PATTERNS: readonly RegExp[] = [
   ...INTL_ASK_PATTERNS,
 ];
 
+/**
+ * After an ask, later paragraphs may add at most this much (Dec 10 2026): "Nothing is committed." keeps the P, a
+ * closing summary paragraph does not, since then the ask was a status line about something else ("EE-147: still
+ * waiting for your proceed."). Text in the ask's own paragraph never counts against it.
+ */
+export const PROCEED_TRAILER_CHARS = 160;
+const PARAGRAPH_BREAK_RE = /\n[ \t]*\n/;
+
+function endsTheAnswer(after: string): boolean {
+  const brk = PARAGRAPH_BREAK_RE.exec(after);
+  return !brk || after.slice(brk.index).trim().length <= PROCEED_TRAILER_CHARS;
+}
+
 /** True when the end of `text` asks the user to reply "proceed". */
 export function asksForProceed(text: string): boolean {
   if (!text) return false;
@@ -103,7 +116,8 @@ export function asksForProceed(text: string): boolean {
     [...tail.matchAll(re)].some(
       (m) => {
         const before = tail.slice(Math.max(0, m.index - 40), m.index);
-        return !NEGATED_RE.test(before) && !NEGATED_INTL_RE.test(before);
+        return !NEGATED_RE.test(before) && !NEGATED_INTL_RE.test(before)
+          && endsTheAnswer(tail.slice(m.index + m[0].length));
       },
     ),
   );

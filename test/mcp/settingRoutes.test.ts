@@ -86,3 +86,37 @@ describe('central-sessions setting routes', () => {
     expect(await res.json()).toEqual({ ok: false, error: 'Could not save the setting' });
   });
 });
+
+describe('every-session setting routes (Give every session AASC tools, Dec 10 2026)', () => {
+  async function startEvery(local: boolean) {
+    const state = { enabled: true };
+    const saveEverySession = vi.fn((on: boolean) => { state.enabled = on; });
+    const app = express();
+    app.use(express.json());
+    app.use('/api', createCentralSettingRouter({ isLocal: () => local, readEverySession: () => ({ ...state }), saveEverySession }));
+    server = createServer(app);
+    await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve));
+    return { base: `http://127.0.0.1:${(server!.address() as AddressInfo).port}/api/every-session-setting`, saveEverySession };
+  }
+  const put = (base: string, body: unknown) =>
+    fetch(base, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+  it('reads and saves it on this Mac, applying at once', async () => {
+    const { base, saveEverySession } = await startEvery(true);
+    expect(await (await fetch(base)).json()).toEqual({ ok: true, enabled: true });
+    const res = await put(base, { enabled: false });
+    expect(saveEverySession).toHaveBeenCalledWith(false);
+    expect(await res.json()).toEqual({ ok: true, enabled: false });
+  });
+
+  it('is 404 to any other device, and 400 for a body that is not a boolean', async () => {
+    const remote = await startEvery(false);
+    expect((await fetch(remote.base)).status).toBe(404);
+    expect((await put(remote.base, { enabled: false })).status).toBe(404);
+    expect(remote.saveEverySession).not.toHaveBeenCalled();
+    await new Promise<void>((resolve) => server!.close(() => resolve()));
+    const local = await startEvery(true);
+    expect((await put(local.base, { enabled: 'no' })).status).toBe(400);
+    expect(local.saveEverySession).not.toHaveBeenCalled();
+  });
+});

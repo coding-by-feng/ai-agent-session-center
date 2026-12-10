@@ -7,8 +7,10 @@
  * here and the composer sends the command with its choice, as Claude's mobile
  * app does. Claude: the Mac's CLI's own `/model` list (`GET /api/claude/models`,
  * the static list until it arrives) and the effort levels.
- * Codex: its models from the Mac (`GET /api/codex/models`); Codex has no
- * /effort (its reasoning effort is part of its own /model menu), so a tap sends.
+ * Codex: its models from the Mac (`GET /api/codex/models`, live from Codex's own `model/list`),
+ * each with its own reasoning levels and default from the same reply, so a model or level Codex
+ * ships later shows up without an AASC update. Codex has no /effort: Apply sends one
+ * `/model <id> --reasoning=<level>` (Dec 10 2026). A model Codex lists no levels for is model-only.
  *
  * Claude (Oct 2026, by request): taps only select, so a model — every row names its
  * version — and an effort are picked in one visit; Apply sends what changed, model
@@ -23,7 +25,7 @@ import { SuccessIcon } from '../kit/kitIcons';
 import { detectCli } from '@/lib/cliDetect';
 import { formatModelLabel, modelLabelKey } from '@/lib/modelLabel';
 import { resolveRuntimeDisplay } from '@/lib/sessionRuntime';
-import { isModelAlias, modelStepText } from '@/lib/queueModel';
+import { codexModelStepText, isModelAlias, modelStepText } from '@/lib/queueModel';
 import { useClaudeModels } from '@/lib/claudeModels';
 import { EFFORT_STEP_LEVELS, effortLevelSavesDefault, effortStepText } from '@/lib/queueEffort';
 import type { EffortLevel } from '@/lib/queueEffort';
@@ -56,7 +58,23 @@ type CodexLoad = { models: CodexModelOption[] | null; failed: boolean };
 
 const EFFORT_LABELS: Record<string, string> = {
   low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max', ultracode: 'Ultracode',
+  minimal: 'Minimal', none: 'None', ultra: 'Ultra',
 };
+
+/** A level's name: ours when we know it, else Codex's own word, capitalised (a level shipped later). */
+const effortLabel = (level: string): string => EFFORT_LABELS[level] ?? level.charAt(0).toUpperCase() + level.slice(1);
+
+/**
+ * The level a Codex model would run at: the picked one when it offers it, else the current one
+ * when it offers that, else its own default.
+ */
+function codexEffortFor(model: CodexModelOption | undefined, picked: string | null, current: string): string {
+  const levels = model?.efforts ?? [];
+  const offers = (level: string) => levels.some((e) => e.id === level);
+  if (picked && offers(picked)) return picked;
+  if (current && offers(current)) return current;
+  return model?.defaultEffort ?? '';
+}
 
 function Check({ on }: { on: boolean }) {
   return on ? <span className={styles.check} aria-label="Current"><SuccessIcon /></span> : null;
@@ -85,7 +103,7 @@ export default function ModelEffortSheet({ open, onClose, session, focus = 'mode
 
   // Claude: what's picked so far (null = keep the current one). Reset each time the sheet opens.
   const [pickedModel, setPickedModel] = useState<string | null>(null);
-  const [pickedEffort, setPickedEffort] = useState<EffortLevel | null>(null);
+  const [pickedEffort, setPickedEffort] = useState<string | null>(null);
   // The fixed versions start open when the session runs one, so its tick is in view.
   const runsPinned = currentModel !== '' && !isModelAlias(currentModel);
   const [showPinned, setShowPinned] = useState(runsPinned);
@@ -95,32 +113,66 @@ export default function ModelEffortSheet({ open, onClose, session, focus = 'mode
     if (open) { setPickedModel(null); setPickedEffort(null); setShowPinned(runsPinned); }
   }
 
-  const choose = (command: string) => {
-    onClose();
-    onApply([command]);
-  };
-
   if (codex) {
     const models = codexLoad.models;
+    const listed = models && !codexLoad.failed && models.length > 0 ? models : null;
+    const model = pickedModel ?? currentModel;
+    const entry = listed?.find((m) => m.id === model);
+    const currentLevel = currentEffort ?? '';
+    const level = codexEffortFor(entry, pickedEffort, currentLevel);
+    const modelChanged = pickedModel !== null && pickedModel !== currentModel;
+    const levelChanged = level !== '' && level !== currentLevel;
+    const changed = modelChanged || levelChanged;
+    const applyCodex = () => {
+      if (!changed) return;
+      onClose();
+      // A new model carries its level along (Codex would otherwise keep or reset it on its own terms).
+      onApply([codexModelStepText(modelChanged ? model : null, level || null)]);
+    };
+    const codexFooter = listed ? (
+      <div className={styles.applyBar}>
+        <Button variant="primary" block onClick={applyCodex} disabledReason={changed ? undefined : 'Pick a model or an effort to change'}>
+          {changed ? `Apply · ${[entry?.displayName ?? model, level ? effortLabel(level) : ''].filter(Boolean).join(' · ')}` : 'Apply'}
+        </Button>
+      </div>
+    ) : undefined;
+    const running = resolveRuntimeDisplay(session);
+    const now = running ? `Now ${[running.model, running.effort ? `effort ${running.effort}` : ''].filter(Boolean).join(' · ')}` : null;
     return (
-      <Sheet open={open} onClose={onClose} title="Codex model" detents={DETENTS} testId="model-sheet">
+      <Sheet open={open} onClose={onClose} title={focus === 'effort' ? 'Effort and model' : 'Model and effort'} detents={DETENTS} initialDetent="large" testId="model-sheet" footer={codexFooter}>
         {!models ? (
           <EmptyState live title="Loading Codex’s models…" />
-        ) : codexLoad.failed || models.length === 0 ? (
+        ) : !listed ? (
           <EmptyState title="No models" message="Your Mac couldn’t list Codex’s models. Try again, or use the Terminal tab." />
         ) : (
-          <ListSection header="Model" footer="Codex sets its reasoning effort in its own /model menu: use the Terminal tab for that.">
-            {models.map((m) => (
-              <ListRow
-                key={m.id}
-                title={m.displayName}
-                subtitle={m.isDefault ? `Recommended${m.description ? ` · ${m.description}` : ''}` : m.description || undefined}
-                trailing={<Check on={m.id === currentModel} />}
-                onClick={() => choose(modelStepText(m.id))}
-                tall={!!m.description || m.isDefault}
-              />
-            ))}
-          </ListSection>
+          <>
+            {now && <p className={styles.note}>{now}</p>}
+            <ListSection header="Model">
+              {listed.map((m) => (
+                <ListRow
+                  key={m.id}
+                  title={m.displayName}
+                  subtitle={m.isDefault ? `Recommended${m.description ? ` · ${m.description}` : ''}` : m.description || undefined}
+                  trailing={<Check on={m.id === model} />}
+                  onClick={() => setPickedModel(m.id)}
+                  tall={!!m.description || m.isDefault}
+                />
+              ))}
+            </ListSection>
+            {entry?.efforts && entry.efforts.length > 0 && (
+              <ListSection header="Effort" footer="Higher effort thinks longer and uses more of your plan. Applies to this session only.">
+                {entry.efforts.map((e) => (
+                  <ListRow
+                    key={e.id}
+                    title={effortLabel(e.id)}
+                    subtitle={[e.id === entry.defaultEffort ? 'Default' : '', e.description].filter(Boolean).join(' · ') || undefined}
+                    trailing={<Check on={e.id === level} />}
+                    onClick={() => setPickedEffort(e.id)}
+                  />
+                ))}
+              </ListSection>
+            )}
+          </>
         )}
       </Sheet>
     );
@@ -135,12 +187,13 @@ export default function ModelEffortSheet({ open, onClose, session, focus = 'mode
   const effort = pickedEffort ?? currentEffort ?? '';
   const modelChanged = pickedModel !== null && pickedModel !== currentModel;
   const effortChanged = pickedEffort !== null && pickedEffort !== currentEffort;
+  const claudeEffort = pickedEffort as EffortLevel | null;
   const isModel = (m: string) => (isModelAlias(m) ? model === m : model !== '' && !isModelAlias(model) && modelLabelKey(m) === modelLabelKey(model));
 
   const apply = () => {
     const commands = [
       ...(modelChanged ? [modelStepText(pickedModel!)] : []),
-      ...(effortChanged ? [effortStepText(pickedEffort!)] : []),
+      ...(effortChanged ? [effortStepText(claudeEffort!)] : []),
     ];
     if (commands.length === 0) return;
     onClose();

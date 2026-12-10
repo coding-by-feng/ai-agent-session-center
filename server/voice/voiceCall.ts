@@ -23,7 +23,7 @@ import type { CallReply } from './callProgress.js';
 import { createPendingList, type CallAttachment } from './callAttach.js';
 import { createTranscriptLog, type TranscriptLine } from './transcriptLog.js';
 import { createTurnGate, type TurnUpdate } from './turnGate.js';
-import { BRAIN_CONTEXT_MAX, brainPrompt, finishPrompt, splitScreen, toSpeakable, type BrainPromptInput } from './voiceText.js';
+import { BRAIN_CONTEXT_MAX, brainPrompt, finishPrompt, remoteAnswerPrompt, remoteAskLine, splitScreen, toSpeakable, type BrainPromptInput, type RemoteAskEnd } from './voiceText.js';
 
 /** A call with no speech for this long hangs up: GPT-Live bills every minute, silence included. */
 export const IDLE_MS = 10 * 60_000;
@@ -68,6 +68,12 @@ export interface VoiceCallDeps {
   touched?(): ReadonlyMap<string, string | null>;
   /** Lines AASC tells the call without being asked (a model or effort change the CLI confirmed). */
   onNote?(listener: (text: string) => void): () => void;
+  /**
+   * Peer Control R2 (Dec 10 2026): asks the Voice central sent to sessions on other computers during this call that ended
+   * after it stopped waiting (server/peers/askWatch.ts). An answer is read and said by the Voice central; any other end
+   * is said in AASC's own words.
+   */
+  onRemoteAsk?(listener: (end: RemoteAskEnd) => void): () => void;
   /** The line typed for one request: brainPrompt (the Voice central) by default; a session call types sessionPrompt. */
   compose?(input: BrainPromptInput): string;
   /**
@@ -203,11 +209,22 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
 
   /** Asks the Voice central what a session this call gave work to did and found, and says it (held while the person talks). */
   function summarize(title: string, taskId: string | null): void {
+    askAndSay((tag) => finishPrompt({ title, taskId, tag }));
+  }
+
+  /** A remote ask ended: an answer is read by the Voice central; anything else is said as it is. */
+  function onRemoteAsk(end: RemoteAskEnd): void {
+    if (!active) return;
+    if (end.state === 'answered') askAndSay((tag) => remoteAnswerPrompt(end, tag));
+    else work = work.then(() => { if (active) say({ kind: 'note', content: remoteAskLine(end) }); });
+  }
+
+  function askAndSay(compose: (tag: string) => string): void {
     work = work.then(async () => {
       if (!active) return;
       try {
         busySince = now();
-        const answer = await deps.brain.ask((tag) => finishPrompt({ title, taskId, tag }), { isLocal: deps.isLocal, signal: aborter.signal });
+        const answer = await deps.brain.ask(compose, { isLocal: deps.isLocal, signal: aborter.signal });
         const { speech, screen } = splitScreen(answer);
         replies = [...replies, { at: now(), text: speech, ...(screen ? { screen } : {}) }].slice(-REPLIES_KEPT);
         if (active) say({ kind: 'note', content: toSpeakable(speech) });
@@ -356,6 +373,7 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
   const unsubscribers = [
     deps.onSessionsChanged(onSessionsChanged),
     ...(deps.onNote ? [deps.onNote((text) => { if (active && text.trim()) say({ kind: 'note', content: text }); })] : []),
+    ...(deps.onRemoteAsk ? [deps.onRemoteAsk(onRemoteAsk)] : []),
   ];
 
   /** Deletes the saved files of attachments that will never reach the central. */

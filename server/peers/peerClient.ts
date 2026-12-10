@@ -21,7 +21,14 @@ export type PeerRefusal =
   | 'not-allowed' // that computer's owner has not allowed this computer's centrals
   | 'not-found' // no shared session by that id there
   | 'ambiguous' // the id's start matches more than one shared session there
-  | 'old-version' // that computer's AASC has no peer control
+  | 'old-version' // that computer's AASC has no peer control (or, for an ask, no asks: before Dec 10 2026)
+  // R2 asks (Dec 10 2026): why that computer would not type the ask. Nothing was typed in any of these.
+  | 'dialog' // the session is waiting for an answer to a dialog
+  | 'busy' // another prompt is already waiting to be typed there
+  | 'not-running' // its agent is not running or not ready
+  | 'person-driving' // a person there is driving the session
+  | 'key-reused' // the ask's key was used for another ask (a client bug)
+  | 'refused' // refused for another reason
   | 'error';
 
 export type PeerResult<T> = { ok: true; data: T } | { ok: false; reason: PeerRefusal; message: string };
@@ -58,7 +65,19 @@ const REFUSALS: Record<string, PeerRefusal> = {
   'insecure-channel': 'insecure',
   'not-found': 'not-found',
   ambiguous: 'ambiguous',
+  dialog: 'dialog',
+  busy: 'busy',
+  'not-running': 'not-running',
+  'person-driving': 'person-driving',
+  'key-reused': 'key-reused',
+  refused: 'refused',
 };
+
+interface PeerRequest {
+  method: 'GET' | 'POST';
+  path: string;
+  body?: unknown;
+}
 
 function refusal(reason: PeerRefusal, message: string): PeerResult<never> {
   return { ok: false, reason, message };
@@ -66,7 +85,7 @@ function refusal(reason: PeerRefusal, message: string): PeerResult<never> {
 
 type Attempt<T> = PeerResult<T> | { retry: true };
 
-async function attempt<T>(deps: PeerClientDeps, peer: PeerInfo, path: string, central: string, fresh: boolean): Promise<Attempt<T>> {
+async function attempt<T>(deps: PeerClientDeps, peer: PeerInfo, request: PeerRequest, central: string, fresh: boolean): Promise<Attempt<T>> {
   const session = await deps.access.session(peer.id, fresh);
   if (!session.ok) {
     const reason: PeerRefusal = session.state === 'error' ? 'error' : session.state;
@@ -76,10 +95,13 @@ async function attempt<T>(deps: PeerClientDeps, peer: PeerInfo, path: string, ce
   const doFetch = deps.fetch ?? ((url, init) => fetch(url, init));
   let res: Response;
   try {
-    res = await doFetch(`${session.origin}/api/peer-control${path}`, {
-      method: 'GET',
+    const headers: Record<string, string> = { Authorization: `Bearer ${session.token}`, Accept: 'application/json', 'X-AASC-Central': encodeURIComponent(central) };
+    if (request.body !== undefined) headers['Content-Type'] = 'application/json';
+    res = await doFetch(`${session.origin}/api/peer-control${request.path}`, {
+      method: request.method,
       redirect: 'error',
-      headers: { Authorization: `Bearer ${session.token}`, Accept: 'application/json', 'X-AASC-Central': encodeURIComponent(central) },
+      headers,
+      ...(request.body !== undefined ? { body: JSON.stringify(request.body) } : {}),
       signal: AbortSignal.timeout(deps.timeoutMs ?? PEER_TIMEOUT_MS),
     });
   } catch (err) {
@@ -115,14 +137,26 @@ async function attempt<T>(deps: PeerClientDeps, peer: PeerInfo, path: string, ce
   return refusal('error', `answered ${res.status}`);
 }
 
-/** GET `/api/peer-control<path>` on one paired computer. */
-export async function peerGet<T>(deps: PeerClientDeps, peer: PeerInfo, path: string, central: string): Promise<PeerResult<T>> {
+async function send<T>(deps: PeerClientDeps, peer: PeerInfo, request: PeerRequest, central: string): Promise<PeerResult<T>> {
   if (peer.status === 'revoked') return refusal('revoked', 'removed there');
   if (peer.status === 'pending') return refusal('pending', 'waiting for Allow there');
-  const first = await attempt<T>(deps, peer, path, central, false);
+  const first = await attempt<T>(deps, peer, request, central, false);
   if (!('retry' in first)) return first;
-  const second = await attempt<T>(deps, peer, path, central, true);
+  const second = await attempt<T>(deps, peer, request, central, true);
   return 'retry' in second ? refusal('error', 'the sign-in was refused') : second;
+}
+
+/** GET `/api/peer-control<path>` on one paired computer. */
+export function peerGet<T>(deps: PeerClientDeps, peer: PeerInfo, path: string, central: string): Promise<PeerResult<T>> {
+  return send<T>(deps, peer, { method: 'GET', path }, central);
+}
+
+/**
+ * POST JSON to `/api/peer-control<path>` on one paired computer (R2 asks), by the same rules as `peerGet`. A retry after
+ * a refused sign-in sends the same body again; an ask carries its own key, so that computer types it at most once.
+ */
+export function peerPost<T>(deps: PeerClientDeps, peer: PeerInfo, path: string, body: unknown, central: string): Promise<PeerResult<T>> {
+  return send<T>(deps, peer, { method: 'POST', path, body }, central);
 }
 
 /** A paired computer by its name (any case) or the start of its record id; null when none or several match. */

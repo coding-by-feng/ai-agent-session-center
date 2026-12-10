@@ -9,6 +9,7 @@ import type { PairedPhone } from '@/lib/mobilePairingApi';
 vi.mock('@/components/ui/ToastContainer', () => ({ showToast: vi.fn() }));
 
 const LABEL = 'Its centrals can read shared sessions';
+const PEER_ASK_LABEL = '…and ask them questions';
 
 function json(status: number, body: unknown) {
   return Promise.resolve({ ok: status < 400, status, json: async () => body });
@@ -22,7 +23,7 @@ function device(overrides: Partial<PairedPhone>): PairedPhone {
   };
 }
 
-let levels: Record<string, 'off' | 'read'>;
+let levels: Record<string, 'off' | 'read' | 'ask'>;
 let peerStatus: number;
 let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -41,11 +42,11 @@ beforeEach(() => {
       if (peerStatus !== 200) return json(peerStatus, { success: false, error: 'Not found' });
       return json(200, {
         success: true,
-        data: { computers: [{ computerId: 'c1', label: 'MacBook-Air', level: levels.c1, lastSeenAt: null, lastUsedAt: levels.c1 === 'read' ? Date.now() - 5 * 60_000 : null }] },
+        data: { computers: [{ computerId: 'c1', label: 'MacBook-Air', level: levels.c1, lastSeenAt: null, lastUsedAt: levels.c1 !== 'off' ? Date.now() - 5 * 60_000 : null }] },
       });
     }
     if (url === '/api/peer-control/computers/c1' && init?.method === 'PUT') {
-      levels.c1 = (JSON.parse(String(init.body)) as { level: 'off' | 'read' }).level;
+      levels.c1 = (JSON.parse(String(init.body)) as { level: 'off' | 'read' | 'ask' }).level;
       return json(200, { success: true, data: { computerId: 'c1', level: levels.c1 } });
     }
     return json(404, { error: 'Not found' });
@@ -73,6 +74,22 @@ describe('PhonePairing — what a paired computer’s centrals may read here', (
     await waitFor(() => expect((screen.getByLabelText(LABEL) as HTMLInputElement).checked).toBe(true));
     expect(fetchMock).toHaveBeenCalledWith('/api/peer-control/computers/c1', expect.objectContaining({ method: 'PUT', body: '{"level":"read"}' }));
     expect(await screen.findByText('Last read 5 min ago')).toBeTruthy();
+  });
+
+  // Peer control R2 (Dec 10 2026): asking is a second box, shown only while reading is on.
+  it('shows "…and ask them questions" only once reading is on, and saves ask, then read again', async () => {
+    render(<PhonePairing />);
+    await screen.findByLabelText(LABEL);
+    expect(screen.queryByLabelText(PEER_ASK_LABEL)).toBeNull();
+    fireEvent.click(screen.getByLabelText(LABEL));
+    const ask = (await screen.findByLabelText(PEER_ASK_LABEL)) as HTMLInputElement;
+    expect(ask.checked).toBe(false);
+    fireEvent.click(ask);
+    await waitFor(() => expect((screen.getByLabelText(PEER_ASK_LABEL) as HTMLInputElement).checked).toBe(true));
+    expect(fetchMock).toHaveBeenCalledWith('/api/peer-control/computers/c1', expect.objectContaining({ method: 'PUT', body: '{"level":"ask"}' }));
+    fireEvent.click(screen.getByLabelText(LABEL));
+    await waitFor(() => expect(screen.queryByLabelText(PEER_ASK_LABEL)).toBeNull());
+    expect(levels.c1).toBe('off');
   });
 
   it('draws nothing when this server or device can’t say', async () => {

@@ -50,6 +50,7 @@ import { extractFromCall, EXTRACT_CLAUDE_ARGS, EXTRACT_TIMEOUT_MS } from './call
 import { createMemoryRouter } from './memoryRouter.js';
 import { visibleTo } from './callMemory.js';
 import { LEXICON_DAYS, LEXICON_PROMPTS_MAX, LEXICON_PROMPT_CHARS, mineLexicon, readWordList } from './lexicon.js';
+import { watchAsks } from '../peers/askWatch.js';
 import {
   DICTATION_PROMPT_MAX, INSTRUCTIONS_VOCAB_MAX, briefingLexicon, dictationPrompt, instructionsVocabulary, packTerms,
   type PackSources,
@@ -395,6 +396,11 @@ export function createServerVoice(options: ServerVoiceOptions = {}): ServerVoice
       sessions: () => digestSessions(owner.isLocal),
       briefing: (request) => briefingFor(request, owner.isLocal),
       touched: touchedSince(startedAt),
+      // Peer Control R2 (Dec 10 2026): an ask the Voice central sent to another computer, answered after it stopped waiting.
+      onRemoteAsk: (listener) => {
+        const centralId = brainCentral();
+        return centralId === null ? () => undefined : watchAsks(centralId, startedAt, listener);
+      },
       ...(options.settingChanges ? { onNote: settingNotes(owner.isLocal) } : {}),
       onSessionsChanged: (listener) => onBroadcast((m) => {
         if (SESSION_MESSAGES.has((m as { type?: string }).type ?? '')) listener();

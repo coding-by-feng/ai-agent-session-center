@@ -315,6 +315,27 @@ describe('startVoiceCall', () => {
     });
   });
 
+  describe('peer control R2 (Dec 10 2026): an ask to another computer that ended after the central stopped waiting', () => {
+    it('has the Voice central read an answer and say it; says any other end in AASC\'s words; stops listening at the end', async () => {
+      let remote: ((end: { computer: string; sessionTitle: string; key: string; state: string }) => void) | null = null;
+      ask.mockResolvedValue('The build session says the release is notarizing.');
+      const call = startVoiceCall({ ...deps, onRemoteAsk: (l) => { remote = l; return () => { remote = null; }; } });
+      await vi.advanceTimersByTimeAsync(0);
+      remote!({ computer: 'macmini', sessionTitle: 'Build', key: 'ask-0123456789abcdef', state: 'answered' });
+      await vi.advanceTimersByTimeAsync(QUIET_MS);
+      expect(asked(0)).toMatch(/"Build" on macmini answered[\s\S]*computer_ask_wait[\s\S]*ask-0123456789abcdef/);
+      remote!({ computer: 'macmini', sessionTitle: 'Build', key: 'ask-fedcba9876543210', state: 'no-answer' });
+      await vi.advanceTimersByTimeAsync(QUIET_MS);
+      const said = sb.ofType('session.commentary.append').map((e) => String(e.content));
+      expect(said.some((t) => /notarizing/.test(t))).toBe(true);
+      expect(said.some((t) => /No answer yet from Build on macmini after ten minutes/.test(t))).toBe(true);
+      expect(ask).toHaveBeenCalledTimes(1);
+      call.end();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(remote).toBeNull();
+    });
+  });
+
   describe('turn-taking (Nov 22 2026): no spoken update over the person', () => {
     const talk = (delta: string) => sb.emit({ type: 'session.input_transcript.delta', delta, start_ms: 0, end_ms: 1 });
 

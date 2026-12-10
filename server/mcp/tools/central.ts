@@ -33,6 +33,7 @@ const REACH: Record<CentralKind, string> = {
   room: 'You are a room central: you can see and reach only the sessions of your own room.',
   project: 'You are a project central: you can see and reach only the sessions whose folder is your project folder or below it.',
   agenda: 'You are the Agenda session: you can read and change the person’s agenda, and reach no session.',
+  self: 'These are this session’s own AASC tools: you can queue for and read this session only, and list the others read-only. Another session is a central’s to act on.',
 };
 
 const scopeGet = defineTool({

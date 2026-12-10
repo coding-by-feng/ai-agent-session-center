@@ -383,6 +383,26 @@ describe('HistoryView — rows', () => {
 // States
 // ---------------------------------------------------------------------------
 
+describe('HistoryView — List view / Card view (Dec 10 2026)', () => {
+  beforeEach(() => localStorage.removeItem('view-mode:history'));
+
+  it('opens on List (short, uniform rows), and Card view keeps one open button with Resume and Delete beside it', async () => {
+    renderView();
+    const open = await openButton();
+    const list = open.closest('ul')!;
+    const view = screen.getByRole('group', { name: 'View' });
+    expect(within(view).getByRole('button', { name: 'List view' })).toHaveAttribute('aria-pressed', 'true');
+    expect(list.className).not.toMatch(/cardGrid/);
+
+    fireEvent.click(within(view).getByRole('button', { name: 'Card view' }));
+    expect((await openButton()).closest('ul')!.className).toMatch(/cardGrid/);
+    expect(localStorage.getItem('view-mode:history')).toBe('card');
+    const card = await openButton();
+    expect(card).not.toContainElement(screen.getByRole('button', { name: 'Resume session' }));
+    expect(card).not.toContainElement(screen.getByRole('button', { name: 'Delete session' }));
+  });
+});
+
 describe('HistoryView — states', () => {
   it('says it is loading while the first page is in flight', () => {
     stubApi({ sessions: () => new Promise<Reply>(() => {}) });

@@ -320,11 +320,6 @@
   gap: 8px;
 }
 /* The List / Cards switch, between the filters and Add a GitHub link. */
-.viewSwitch {
-  display: inline-flex;
-  flex: none;
-  gap: 4px;
-}
 .repoLink {
   width: fit-content;
   color: var(--accent-text);

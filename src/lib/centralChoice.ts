@@ -14,7 +14,7 @@ import { centralName, centralNameKey } from '@/lib/centralName';
 import type { CentralKind, CentralLaunchRequest, CentralSummary } from '@/types';
 
 /** What the picker's select holds: no central, or the scope the new session will have. */
-export type CentralChoice = 'off' | Exclude<CentralKind, 'agenda'>;
+export type CentralChoice = 'off' | Exclude<CentralKind, 'agenda' | 'self'>;
 
 /** What the picker needs to know about the session being created, and about the centrals running now. */
 export interface CentralContext {

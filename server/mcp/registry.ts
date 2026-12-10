@@ -246,6 +246,22 @@ export function allTools(): ToolDef[] {
   return ALL_TOOLSETS.flatMap((toolset) => [...toolsByToolset[toolset]]);
 }
 
+/**
+ * Everything a `self` seat (a plain session's own tools, Dec 10 2026) is given: its own card and queue, its prompt
+ * status, the person's saved prompts, notes and agenda, and read-only summaries of the other cards. Nothing that types
+ * into a session, hands out a task, ends or opens one, starts unattended sending, deletes, or leaves the Mac; acting on
+ * another session is a central's job. Every tool still checks scope (its own terminal's card) and its own rails.
+ */
+export const SELF_TOOLS: ReadonlySet<string> = new Set([
+  'session_list', 'session_get', 'session_set_title', 'session_set_remark',
+  'prompt_status', 'command_list',
+  'queue_get', 'queue_sent', 'queue_add_item', 'queue_edit_item', 'queue_remove_item', 'queue_move_item', 'queue_set_paused',
+  'snippet_list', 'snippet_use',
+  'note_list', 'note_add', 'note_update',
+  'agenda_list', 'agenda_add',
+  'memory_list', 'scope_get', 'confirm_wait',
+]);
+
 /** What the agenda central has beside the `agenda` toolset. */
 const AGENDA_EXTRA_TOOLS: ReadonlySet<string> = new Set(['scope_get', 'confirm_wait']);
 
@@ -266,6 +282,8 @@ export function toolsFor(
       tool.phase <= maxPhase &&
       // The Agenda session reads text anyone may have written: whatever toolsets it has, it gets these only.
       (central.kind !== 'agenda' || tool.toolset === 'agenda' || AGENDA_EXTRA_TOOLS.has(tool.name)) &&
+      // A plain session's own seat: the allow-list, whatever its toolsets say.
+      (central.kind !== 'self' || SELF_TOOLS.has(tool.name)) &&
       // The person's other computers (peer control, Dec 8 2026) are a global central's only.
       (central.kind === 'global' || !GLOBAL_ONLY_TOOLS.has(tool.name)),
   );

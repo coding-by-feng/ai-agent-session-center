@@ -198,6 +198,51 @@ export function finishPrompt(input: FinishPromptInput): string {
   ].join(' ');
 }
 
+/** How an ask to a session on another computer ended (server/peers/askWatch.ts), as a voice call hears it. */
+export interface RemoteAskEnd {
+  computer: string;
+  sessionTitle: string;
+  key: string;
+  state: string;
+}
+
+const ASK_KEY = /^[A-Za-z0-9._:-]{8,40}$/;
+
+/**
+ * Peer Control R2 (Dec 10 2026): the line typed into the Voice central when a session on another computer answered an
+ * ask it sent during this call, after it had stopped waiting.
+ */
+export function remoteAnswerPrompt(end: RemoteAskEnd, tag?: string): string {
+  const computer = clip(oneLine(end.computer).replace(/"/g, "'"), 60) || 'another computer';
+  const title = clip(oneLine(end.sessionTitle).replace(/"/g, "'"), TITLE_MAX) || 'a session';
+  const key = ASK_KEY.test(end.key) ? end.key : '';
+  return [
+    `${voiceHeader(tag)} The session "${title}" on ${computer} answered what you asked it during this voice call.`,
+    `Read its answer with computer_ask_wait (computer "${computer}", keys ["${key}"], timeoutSec 0) and tell the person what it said.`,
+    'Plain words for speech, no markdown, code, paths or IDs; one to six sentences; only what the session actually said.',
+    SCREEN_RULE,
+    'Do not start new work.',
+  ].join(' ');
+}
+
+/** What the call says, without asking the Voice central, when an ask to another computer ended without an answer. */
+export function remoteAskLine(end: RemoteAskEnd): string {
+  const computer = clip(oneLine(end.computer), 60) || 'the other computer';
+  const title = clip(oneLine(end.sessionTitle), TITLE_MAX) || 'the session';
+  switch (end.state) {
+    case 'no-answer':
+      return `No answer yet from ${title} on ${computer} after ten minutes. It still has the question; ask me again later.`;
+    case 'superseded':
+      return `Someone gave ${title} on ${computer} another prompt before it answered, so I have no answer to your question.`;
+    case 'stopped':
+      return `Your question to ${title} on ${computer} was stopped there before it was answered.`;
+    case 'failed':
+      return `Your question could not be typed into ${title} on ${computer}.`;
+    default:
+      return `${computer} no longer knows your question to ${title}; AASC may have restarted there.`;
+  }
+}
+
 export interface SettingNoteInput {
   /** The Voice central's own session. */
   own: boolean;

@@ -177,3 +177,23 @@ describe('asksForProceed in other languages', () => {
   });
 });
 
+
+describe('asksForProceed: the ask must end the answer (Dec 10 2026)', () => {
+  const SUMMARY = 'The release docs now say production has run on the owner\'s MacBook Air since 10 December 2026. '
+    + 'It is released by the Mac\'s own GitHub runner, and it is only up while that user is logged in and the Mac is awake. '
+    + 'deploy-linux.sh now covers test, plus the stopped fallback on exmouth-prod. The release scripts still bundle the MCP download into the app.';
+
+  it('a status bullet about another item, then a closing summary, asks nothing', () => {
+    const text = `- Project guides: CLAUDE.md still says the old path; I left it alone.\n- 安装样式 (EE-147): still waiting for your **proceed**.\n\n${SUMMARY}`;
+    expect(asksForProceed(text)).toBe(false);
+  });
+
+  it('an ask followed by one short line still counts', () => {
+    expect(asksForProceed('Shall I proceed with the fix?\n\nNothing is committed.')).toBe(true);
+    expect(asksForProceed('Reply **proceed** to build both passes, or name the surfaces to add or drop (for example, leave HISTORY out).')).toBe(true);
+  });
+
+  it('a long ask paragraph still counts: the text after the ask is in the same paragraph', () => {
+    expect(asksForProceed(`${SUMMARY}\n\nI recommend covers.py with the 0:16 frame. If its output isn't better than the current cover, we revisit the sketch. Reply proceed and I'll try covers.py first and show you the result before touching publish, so nothing goes out before you have seen it and said yes to it.`)).toBe(true);
+  });
+});

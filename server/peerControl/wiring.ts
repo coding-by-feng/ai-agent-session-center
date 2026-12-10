@@ -12,7 +12,11 @@ import { isPrivateLanAddress, isTailnetAddress } from '../networkInfo.js';
 import { isLocalRequest } from '../requestLocality.js';
 import { canSeeSession } from '../sessionVisibility.js';
 import { createPeerActivityLog, createPeerLevelStore, peerControlDataDir } from './records.js';
-import { createPeerControlRouter, type PeerChannel } from './router.js';
+import { createPeerControlRouter, type PeerAskDeps, type PeerChannel } from './router.js';
+import { createAskBook, type PromptState } from './asks.js';
+import { createInternalClient, type InternalClient } from '../mcp/client.js';
+import { getMcpPort } from '../mcp/runtime.js';
+import { internalAuthToken } from '../mcp/internalAuth.js';
 
 export interface PeerControlWiring {
   sessions(): Session[];
@@ -49,6 +53,41 @@ export function computerOf(req: Request): { id: string; label: string } | null {
   return { id: record.id, label: record.label };
 }
 
+const PROMPT_STATES: ReadonlySet<string> = new Set(['pending', 'submitted', 'unconfirmed', 'unknown-command', 'stopped', 'gave-up', 'failed']);
+
+/**
+ * R2 asks through this server's own prompt route, over loopback, as a central's prompt: the client id
+ * `mcp:peer:<computerId>` brings the central rails (hands-off, a person driving, Esc) and no remote-device rules, which
+ * the router has already applied (shared sessions only). The request key makes a repeat replay, never type twice.
+ */
+export function createPeerAskDeps(): PeerAskDeps {
+  const clientFor = (computerKey: string): InternalClient =>
+    createInternalClient({
+      port: () => {
+        const port = getMcpPort();
+        if (port === null) throw new Error('AASC has not said which port it listens on yet');
+        return port;
+      },
+      clientId: `mcp:peer:${computerKey}`,
+      authToken: internalAuthToken,
+    });
+  const seg = encodeURIComponent;
+  return {
+    book: createAskBook(),
+    async deliver(sessionId, text, promptKey) {
+      const r = await clientFor(promptKey.split('.')[1] ?? 'peer').post(`/sessions/${seg(sessionId)}/prompt`, { text, mode: 'now', key: promptKey });
+      if (r.ok) return { ok: true };
+      const body = r.data as { code?: unknown } | null;
+      return { ok: false, code: typeof body?.code === 'string' ? body.code : r.status === 0 ? 'error' : `status-${r.status}` };
+    },
+    async promptState(sessionId, promptKey): Promise<PromptState> {
+      const r = await clientFor(promptKey.split('.')[1] ?? 'peer').get(`/sessions/${seg(sessionId)}/prompt/${seg(promptKey)}`);
+      const state = (r.data as { data?: { state?: unknown } } | null)?.data?.state;
+      return r.ok && typeof state === 'string' && PROMPT_STATES.has(state) ? (state as PromptState) : null;
+    },
+  };
+}
+
 export function createPeerControlWiring(wiring: PeerControlWiring): Router {
   const dir = peerControlDataDir();
   return createPeerControlRouter({
@@ -65,5 +104,6 @@ export function createPeerControlWiring(wiring: PeerControlWiring): Router {
         .map((d) => ({ id: d.id, label: d.label, lastSeenAt: d.lastSeenAt ?? null })),
     levels: createPeerLevelStore(dir),
     activity: createPeerActivityLog(dir),
+    asks: createPeerAskDeps(),
   });
 }

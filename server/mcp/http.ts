@@ -84,7 +84,7 @@ export interface CentralsRouterDeps {
   /** The built-in seats. Without them no row names one and the start route answers 404. */
   seats?: DashboardSeats;
   /** The registry the server runs on: read for the rows, listened to for the feed. */
-  registry: Pick<CentralRegistry, 'list' | 'onChange'>;
+  registry: Pick<CentralRegistry, 'list' | 'onChange' | 'byId'>;
   /** Every session card, to find the one each central runs in. */
   sessions: () => readonly Session[];
   /**
@@ -396,8 +396,8 @@ export function createCentralsRouter(deps: CentralsRouterDeps): CentralsRouter {
   const onRegistryChange = (): void => {
     const waiting = confirms.pending();
     if (waiting.length > 0) {
-      const live = new Set(registry.list().map((c) => c.centralId));
-      for (const id of new Set(waiting.map((r) => r.centralId))) if (!live.has(id)) confirms.forgetCentral(id);
+      // By id, not list(): a plain session's own seat (kind `self`) is never listed, and its confirmations stay.
+      for (const id of new Set(waiting.map((r) => r.centralId))) if (registry.byId(id) === null) confirms.forgetCentral(id);
     }
     sendCentrals();
   };

@@ -1294,7 +1294,10 @@ export function handleEvent(hookData: HookPayload): HandleEventResult | null {
       // text in the hook: the transcript says.
       if (responseText) {
         session.pendingProceedAt = asksForProceed(responseText) ? Date.now() : null;
+        // Dec 10 2026: a missing or false P could not be traced (nothing logged where it is decided).
+        log.debug('session', `proceed ${session.pendingProceedAt ? 'owed' : 'not owed'} on ${session.sessionId.slice(0, 8)} (Stop text, ${String(responseText).length} chars, ends ${JSON.stringify(String(responseText).slice(-80))})`);
       } else {
+        log.debug('session', `proceed: Stop on ${session.sessionId.slice(0, 8)} carried no answer text; reading the transcript`);
         session.pendingProceedAt = null;
         scheduleProceedCheck(
           session,

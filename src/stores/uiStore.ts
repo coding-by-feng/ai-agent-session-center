@@ -187,7 +187,7 @@ interface UiState {
   ) => void;
   clearFileChooser: () => void;
   toggleCardDisplayMode: () => void;
-  toggleQueueViewMode: () => void;
+  setQueueViewMode: (mode: QueueViewMode) => void;
   setProjectViewMode: (mode: ProjectViewMode) => void;
   setNavPosition: (pos: NavPosition) => void;
   toggleNavPosition: () => void;
@@ -237,7 +237,7 @@ function loadCardDisplayMode(): CardDisplayMode {
  *   'card'      → card
  *   'list'      → list   (an explicit choice, preserved — NOT overridden)
  *
- * `toggleQueueViewMode` persists both values, so a stored 'list' really does
+ * `setQueueViewMode` persists both values, so a stored 'list' really does
  * mean the user picked it. Defaulting by flipping the comparison keeps that
  * distinction; special-casing only 'card' would have silently forced everyone
  * who deliberately chose list back onto the new default.
@@ -480,15 +480,14 @@ export const useUiStore = create<UiState>((set) => ({
       }
       return { cardDisplayMode: next };
     }),
-  toggleQueueViewMode: () =>
-    set((s) => {
-      const next: QueueViewMode = s.queueViewMode === 'list' ? 'card' : 'list';
+  setQueueViewMode: (mode) =>
+    set(() => {
       try {
-        localStorage.setItem('queue-view-mode', next);
+        localStorage.setItem('queue-view-mode', mode);
       } catch {
         /* ignore */
       }
-      return { queueViewMode: next };
+      return { queueViewMode: mode };
     }),
   setProjectViewMode: (mode) =>
     set(() => {

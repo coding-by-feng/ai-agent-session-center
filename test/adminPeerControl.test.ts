@@ -82,6 +82,17 @@ describe('aasc-server peer-control', () => {
     expect(levels.levelOf('c1aa0000')).toBe('off');
   });
 
+  // R2 (Dec 10 2026): asking, on top of reading.
+  it('allow-ask lets that computer’s centrals ask too, and the list and activity say so', async () => {
+    expect((await run(['allow-ask', 'MacBook-Air'])).code).toBe(EXIT.OK);
+    expect(levels.levelOf('c1aa0000')).toBe('ask');
+    expect((await run([])).text).toContain('MacBook-Air  may read and ask');
+    activity.add({ computerId: 'c1aa0000', label: 'MacBook-Air', central: 'global central Voice', action: 'ask', sessionId: 'abcdef123', outcome: 'ok' }, NOW - 10_000);
+    expect((await run(['activity'])).text).toContain('global central Voice asked session abcdef12');
+    expect((await run(['allow', 'c1a'])).code).toBe(EXIT.OK);
+    expect(levels.levelOf('c1aa0000')).toBe('read');
+  });
+
   it('shows what centrals did here', async () => {
     activity.add({ computerId: 'c1aa0000', label: 'MacBook-Air', central: 'global central Voice', action: 'list', sessionId: null, outcome: 'ok' }, NOW - 60_000);
     activity.add({ computerId: 'c1aa0000', label: 'MacBook-Air', central: 'global central Voice', action: 'get', sessionId: 'abcdef123', outcome: 'not-allowed' }, NOW - 30_000);

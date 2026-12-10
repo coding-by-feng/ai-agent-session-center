@@ -134,6 +134,25 @@ function kindRefusal(central: CentralRecord, s: Session, ctx: SteerContext, act:
   return null;
 }
 
+/**
+ * A `self` seat (Dec 10 2026) acting on the one session in its scope: its own. The central rails don't fit it: "never
+ * itself" is its whole point, the person who typed a moment ago is the one who asked it, and hands-off keeps *other*
+ * agents off a card. What stays: a steer needs a live terminal and a session that has not ended, and the person's Esc
+ * hold still waits for them.
+ */
+function assertSelfMay(central: CentralRecord, session: Session, ctx: SteerContext, steer: boolean): void {
+  const refuse = refuserFor(session);
+  if (central.terminalId === null || session.terminalId !== central.terminalId) {
+    refuse('NOT_IN_SCOPE', 'A session’s own tools reach that session only.', 'Ask the person to use a central session for other sessions.');
+  }
+  if (!steer) return;
+  const live = liveRefusal(session);
+  if (live !== null) refuse('INVALID', live.message, live.hint);
+  if (isEscHeld(session.userCancelledAt, ctx.centralEscAt?.(session.sessionId, session.terminalId ?? null) ?? null)) {
+    refuse('HUMAN_ACTIVE', 'The person stopped this session with Esc; it waits for them.', 'Wait for the person to prompt it again.');
+  }
+}
+
 /** What a steer asks beyond the kind: a terminal to type into, and a session that has not ended. */
 function liveRefusal(s: Session): { message: string; hint: string } | null {
   if (!s.terminalId) {
@@ -153,6 +172,10 @@ export function assertMaySteer(central: CentralRecord, session: Session, ctx: St
   const refuse = refuserFor(session);
   if (!ctx.inScope(session)) {
     refuse('NOT_IN_SCOPE', 'That session is outside your scope.', 'Call session_list to see the sessions you can reach.');
+  }
+  if (central.kind === 'self') {
+    assertSelfMay(central, session, ctx, true);
+    return;
   }
   const kind = kindRefusal(central, session, ctx) ?? liveRefusal(session);
   if (kind !== null) refuse('INVALID', kind.message, kind.hint);
@@ -183,6 +206,10 @@ export function assertMayEditCard(
   const refuse = refuserFor(session);
   if (!ctx.inScope(session)) {
     refuse('NOT_IN_SCOPE', 'That session is outside your scope.', 'Call session_list to see the sessions you can reach.');
+  }
+  if (central.kind === 'self') {
+    assertSelfMay(central, session, ctx, false);
+    return;
   }
   const kind = kindRefusal(central, session, ctx, 'edits');
   if (kind !== null) refuse('INVALID', kind.message, kind.hint);

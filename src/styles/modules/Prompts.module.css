@@ -88,6 +88,29 @@
 }
 .row:hover { background: var(--bg-card-hover); }
 
+/* ---- Card view (Dec 10 2026, the shared List view / Card view switch) -------- */
+
+/* A wrapping grid per day; one column in a narrow window (min() keeps a 390px phone width unclipped). */
+.rows.cardGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  align-items: start;
+  gap: 8px;
+  padding: 8px 16px 16px;
+}
+.cardGrid .row {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--bg-card);
+}
+.cardGrid .row:hover { border-color: var(--border-strong, var(--border-subtle)); background: var(--bg-card-hover); }
+/* A clamped card opens on a click anywhere but its buttons. */
+.cardGrid .row[data-opens] { cursor: pointer; }
+.cardGrid .rowExpand { align-self: flex-start; }
+
 .rowMeta {
   display: flex;
   flex-wrap: wrap;

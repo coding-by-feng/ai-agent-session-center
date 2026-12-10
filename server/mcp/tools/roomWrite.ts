@@ -41,13 +41,13 @@ const ROOM_ID = z.string().min(1).max(128).describe('A room’s id, as room_list
 export type RoomRight = 'any' | 'own' | 'denied';
 
 const RIGHTS: Readonly<Record<RoomOp['type'], Readonly<Record<CentralKind, RoomRight>>>> = {
-  create: { global: 'any', room: 'denied', project: 'any', agenda: 'denied' },
-  rename: { global: 'any', room: 'own', project: 'denied', agenda: 'denied' },
-  color: { global: 'any', room: 'own', project: 'denied', agenda: 'denied' },
-  'alert-level': { global: 'any', room: 'own', project: 'denied', agenda: 'denied' },
-  delete: { global: 'any', room: 'denied', project: 'denied', agenda: 'denied' },
-  move: { global: 'any', room: 'own', project: 'any', agenda: 'denied' },
-  reorder: { global: 'any', room: 'denied', project: 'denied', agenda: 'denied' },
+  create: { global: 'any', room: 'denied', project: 'any', agenda: 'denied', self: 'denied' },
+  rename: { global: 'any', room: 'own', project: 'denied', agenda: 'denied', self: 'denied' },
+  color: { global: 'any', room: 'own', project: 'denied', agenda: 'denied', self: 'denied' },
+  'alert-level': { global: 'any', room: 'own', project: 'denied', agenda: 'denied', self: 'denied' },
+  delete: { global: 'any', room: 'denied', project: 'denied', agenda: 'denied', self: 'denied' },
+  move: { global: 'any', room: 'own', project: 'any', agenda: 'denied', self: 'denied' },
+  reorder: { global: 'any', room: 'denied', project: 'denied', agenda: 'denied', self: 'denied' },
 };
 
 /**

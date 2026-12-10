@@ -317,6 +317,13 @@
   color: color-mix(in srgb, var(--text-secondary, #888) 40%, var(--text-primary, #e0e0e0));
 }
 
+/* The queue header's List view / Card view switch (ViewModeSwitch, Dec 10 2026): one unit, never shrunk. */
+.queueViewSwitch {
+  display: inline-flex;
+  flex: none;
+  margin-right: 2px;
+}
+
 .queueHistoryBtn {
   position: relative;
   display: flex;

@@ -32,10 +32,37 @@ export function filesOf(data: DataTransfer | null): File[] {
   return out;
 }
 
-/** The message text with `paths` added at the end, one space apart. */
-export function withFilePaths(text: string, paths: readonly string[]): string {
-  if (paths.length === 0) return text;
-  const quoted = paths.map((p) => (/\s/.test(p) ? `"${p}"` : p)).join(' ');
-  const base = text.replace(/\s+$/, '');
-  return base ? `${base} ${quoted}` : quoted;
+/** Where the caret (or the selection) was in the box; null when it had no focus. */
+export interface ComposerSelection {
+  start: number;
+  end: number;
+}
+
+/**
+ * The message text with uploaded `paths` put in the way the terminal view puts them (Dec 10 2026): at the caret,
+ * replacing a selection, joined by one space (useTerminal pastes `paths.join(' ')`). A space is added on a side only
+ * where the paths would touch a word, and the caret lands right after them. With no caret they go at the end. No
+ * quoting: an uploaded path never holds a space (server/terminalFilesRouter.ts turns them into `-`).
+ */
+export function insertFilePaths(
+  text: string,
+  paths: readonly string[],
+  selection: ComposerSelection | null,
+): { text: string; caret: number } {
+  const joined = paths.join(' ');
+  if (selection === null) {
+    const base = text.replace(/\s+$/, '');
+    if (joined === '') return { text, caret: text.length };
+    const out = base ? `${base} ${joined}` : joined;
+    return { text: out, caret: out.length };
+  }
+  const start = Math.min(Math.max(0, selection.start), text.length);
+  const end = Math.min(Math.max(start, selection.end), text.length);
+  if (joined === '') return { text, caret: start };
+  const before = text.slice(0, start);
+  const after = text.slice(end);
+  const lead = before !== '' && !/\s$/.test(before) ? ' ' : '';
+  const trail = after !== '' && !/^\s/.test(after) ? ' ' : '';
+  const head = `${before}${lead}${joined}`;
+  return { text: `${head}${trail}${after}`, caret: head.length };
 }

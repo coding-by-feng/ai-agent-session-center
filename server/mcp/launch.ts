@@ -24,7 +24,7 @@
 import { STATUS_LINE_TAP_FLAG, simpleCommands, type ShellWord } from '../config.js';
 import log from '../logger.js';
 import { centrals } from './centrals.js';
-import { getMcpPort, isMcpEnabled, isTcpPort } from './runtime.js';
+import { getMcpPort, isAgendaFolder, isEverySessionEnabled, isMcpEnabled, isTcpPort } from './runtime.js';
 import type { SessionCentralMarker } from './types.js';
 
 /** The environment variable that carries a central's token into its PTY. */
@@ -465,6 +465,66 @@ export function centralWiringFor(
     return null;
   }
   return { port, token: record.token };
+}
+
+// ---------------------------------------------------------------------------
+// A plain session's own tools (`self` seats, Dec 10 2026)
+// ---------------------------------------------------------------------------
+
+/** The agent a launch line starts, by its first bare `claude` / `codex` command; null for none (a plain shell). */
+export function agentOfLine(line: string): 'claude' | 'codex' | null {
+  for (const [first] of simpleCommands(line)) {
+    if (!first) continue;
+    const word = wordText(line, first);
+    if (word === 'claude' || word === 'codex') return word;
+  }
+  return null;
+}
+
+/** What `selfWiringFor` reads of a terminal's config. */
+export interface SelfSeatConfig {
+  central?: SessionCentralMarker | null;
+  isOps?: boolean;
+  isFloating?: boolean;
+  workingDir?: string;
+}
+
+/**
+ * A `self` seat for a terminal about to be spawned: every local terminal that is not a central's, an ops shell, a
+ * floating popup or the Agenda folder's gets the `aasc` tools scoped to its own card, while "Give every session AASC
+ * tools" is on. Minted even for a shell whose agent line is typed later (resume, fork, restart spawn a shell first and
+ * type into it): the token has to be in the PTY's environment from the start. A plain shell that never runs an agent
+ * holds a token whose scope is a card that does not exist. One seat per terminal; the terminal's exit revokes it
+ * (lifecycle.ts). Not for tmux or a remote host, for the same reasons as a central.
+ */
+export function selfWiringFor(config: SelfSeatConfig, place: LaunchPlace, terminalId: string, line: string): CentralWiring | null {
+  if (config.central != null || config.isOps === true || config.isFloating === true) return null;
+  if (place !== 'local' || isAgendaFolder(config.workingDir) || !isEverySessionEnabled()) return null;
+  const port = getMcpPort();
+  if (port === null) return null;
+  const held = centrals.byTerminal(terminalId);
+  if (held !== null) return held.kind === 'self' ? { port, token: held.token } : null;
+  try {
+    const seat = centrals.mint({ kind: 'self', scopeRef: terminalId, cli: agentOfLine(line) ?? 'claude', permissionMode: null });
+    centrals.attachTerminal(seat.centralId, terminalId);
+    return { port, token: seat.token };
+  } catch (err) {
+    log.warn('mcp', `No AASC tools for terminal ${terminalId}: ${err instanceof Error ? err.message : String(err)}`);
+    return null;
+  }
+}
+
+/** The seat a line typed into this terminal later uses (`writeWhenReady`): its own, minted at spawn; null for none. */
+export function selfWiringOn(terminalId: string): CentralWiring | null {
+  const seat = centrals.byTerminal(terminalId);
+  const port = getMcpPort();
+  return seat !== null && seat.kind === 'self' && port !== null ? { port, token: seat.token } : null;
+}
+
+/** Revoke the terminal's own seat (a spawn that failed after the mint). A central's record is never touched. */
+export function releaseSelfSeat(terminalId: string): void {
+  const seat = centrals.byTerminal(terminalId);
+  if (seat !== null && seat.kind === 'self') centrals.revoke(seat.centralId);
 }
 
 /** @internal — test only: let the once-only warnings be heard again. */

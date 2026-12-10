@@ -35,6 +35,7 @@ vi.mock('../server/sshManager.js', () => ({
   consumePendingLink: vi.fn(),
   registerTerminalExitCallback: vi.fn(),
   registerTerminalFaultCallback: vi.fn(),
+  registerTerminalUpdateBannerCallback: vi.fn(),
   registerTerminalBtwCallback: vi.fn(),
   registerTerminalSuggestionCallback: vi.fn(),
   watchTerminalForSuggestion: vi.fn(),

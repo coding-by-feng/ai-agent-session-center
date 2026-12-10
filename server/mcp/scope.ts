@@ -116,6 +116,11 @@ function scopeOf(central: Pick<SessionCentralMarker, 'kind' | 'scopeRef'>, rooms
       return roomScope(central.scopeRef, rooms, ownWorker);
     case 'project':
       return projectScope(central.scopeRef);
+    case 'self': {
+      // The card on its own terminal, whatever id it has been re-keyed to.
+      const terminalId = central.scopeRef;
+      return terminalId ? (s) => s.terminalId === terminalId : NOTHING;
+    }
     default:
       return NOTHING;
   }

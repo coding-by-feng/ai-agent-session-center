@@ -12,7 +12,7 @@
  *  - Prompts are unbounded in length (thousands here exceed 4 KB), so rows
  *    clamp and expand on demand.
  */
-import { useCallback, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useId, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
@@ -30,6 +30,8 @@ import StaleNote from '@/components/ui/StaleNote';
 import TextInput from '@/components/ui/TextInput';
 import { showToast } from '@/components/ui/ToastContainer';
 import UnfoldIcon from '@/components/ui/UnfoldIcon';
+import ViewModeSwitch from '@/components/ui/ViewModeSwitch';
+import { useViewMode } from '@/hooks/useViewMode';
 import { useSessionStore } from '@/stores/sessionStore';
 import { usePromptSnippetStore } from '@/stores/promptSnippetStore';
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
@@ -121,8 +123,11 @@ function PromptRow({
   canQueue,
   onOpen,
   onQueue,
+  card = false,
 }: {
   row: PromptTraceRow;
+  /** Drawn as a card (Dec 10 2026): a click on a clamped card's surface opens it in full. */
+  card?: boolean;
   query: string;
   isLive: boolean;
   /** The session is live and not ended, so its queue can take this prompt (Oct 28 2026). */
@@ -183,8 +188,18 @@ function PromptRow({
     showToast(result.duplicate ? 'Already in your saved prompts' : 'Saved to your prompts', result.duplicate ? 'info' : 'success');
   }, [saveSnippet, text]);
 
+  // A card's surface opens a clamped prompt (Show all stays its keyboard control); a click on a button, or one
+  // that ends a text selection, is left alone.
+  const openFromSurface = card && truncated && !expanded
+    ? (e: MouseEvent<HTMLLIElement>) => {
+        if ((e.target as Element).closest('button, a, input, textarea')) return;
+        if (window.getSelection()?.toString()) return;
+        setExpanded(true);
+      }
+    : undefined;
+
   return (
-    <li className={styles.row}>
+    <li className={styles.row} data-opens={openFromSurface ? '' : undefined} onClick={openFromSurface}>
       <div className={styles.rowMeta}>
         {/* Minutes only; the exact time (seconds included) is on hover. */}
         <time id={`${metaId}-time`} className={styles.rowTime} title={clockExact}>{clock}</time>
@@ -243,6 +258,8 @@ function PromptRow({
 function PromptTraceList({ viewSwitch }: { viewSwitch: ReactNode }) {
   const navigate = useNavigate();
   const [filters, setFilters] = useState<Filters>(INITIAL_FILTERS);
+  // Cards by default: prompts are long text (Dec 10 2026, the shared List view / Card view switch).
+  const [layout, setLayout] = useViewMode('prompts', 'card');
   // The ids only, compared shallowly: reading the sessions Map re-rendered the
   // whole page of rows on every session event, though a row only asks "is my
   // session still live?".
@@ -390,6 +407,7 @@ function PromptTraceList({ viewSwitch }: { viewSwitch: ReactNode }) {
           {/* One unit: wrapping splits the toolbar between controls, and a lone
               Export under Refresh spends a whole row on one button. */}
           <div className={styles.actions}>
+            <ViewModeSwitch ariaLabel="Layout" value={layout} onChange={setLayout} />
             {/* Busy, never disabled: disabling the button you just pressed
                 drops keyboard focus to <body>. A press while busy is ignored. */}
             <Button
@@ -480,7 +498,7 @@ function PromptTraceList({ viewSwitch }: { viewSwitch: ReactNode }) {
                 label={group.day}
                 aside={`${group.rows.length} shown`}
               />
-              <ul className={styles.rows} role="list" aria-label={`Prompts on ${group.day}`}>
+              <ul className={layout === 'card' ? `${styles.rows} ${styles.cardGrid}` : styles.rows} role="list" aria-label={`Prompts on ${group.day}`}>
                 {group.rows.map((row) => (
                   <PromptRow
                     key={row.id}
@@ -490,6 +508,7 @@ function PromptTraceList({ viewSwitch }: { viewSwitch: ReactNode }) {
                     canQueue={queueable.has(row.session_id)}
                     onOpen={openSession}
                     onQueue={queuePrompt}
+                    card={layout === 'card'}
                   />
                 ))}
               </ul>

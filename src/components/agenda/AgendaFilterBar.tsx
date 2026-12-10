@@ -4,8 +4,7 @@ import SearchInput from '@/components/ui/SearchInput';
 import Field from '@/components/ui/Field';
 import NativeSelect, { type NativeSelectOption } from '@/components/ui/NativeSelect';
 import Button from '@/components/ui/Button';
-import IconButton from '@/components/ui/IconButton';
-import { CardsIcon, ListIcon } from '@/components/agenda/agendaIcons';
+import ViewModeSwitch from '@/components/ui/ViewModeSwitch';
 import { AGENDA_QUICK_FILTERS, STALE_DAYS, type AgendaBoard, type AgendaGrouping, type AgendaQuickFilter } from '@/lib/agendaBoard';
 import { AGENDA_PRIORITY_FILTER_OPTIONS, AGENDA_SORT_OPTIONS, agendaTagOptions } from '@/lib/agendaTasks';
 import { useAgendaStore } from '@/stores/agendaStore';
@@ -88,10 +87,8 @@ export default function AgendaFilterBar({ board, searchRef }: AgendaFilterBarPro
           <NativeSelect value={filter.priority} onChange={(priority) => setFilter({ priority })} options={AGENDA_PRIORITY_FILTER_OPTIONS} />
         </Field>
       )}
-      <div className={styles.quick} role="group" aria-label="Layout">
-        <IconButton label="Cards" pressed={layout === 'cards'} onClick={() => setPrefs({ layout: 'cards' })}><CardsIcon /></IconButton>
-        <IconButton label="List" pressed={layout === 'list'} onClick={() => setPrefs({ layout: 'list' })}><ListIcon /></IconButton>
-      </div>
+      {/* The shared List view / Card view control (Dec 10 2026); Agenda's store keeps its own 'cards' word. */}
+      <ViewModeSwitch value={layout === 'list' ? 'list' : 'card'} onChange={(mode) => setPrefs({ layout: mode === 'list' ? 'list' : 'cards' })} />
       <Button
         pressed={filter.showCompleted}
         onClick={() => { setFilter({ showCompleted: !filter.showCompleted }); setPrefs({ showCompleted: !filter.showCompleted }); }}

@@ -8,7 +8,7 @@
  *   transfers                                 answer Project Transfer requests, forget a computer (Nov 27 2026)
  *   keep-awake                                keep the box from sleeping: off, busy, always (Nov 27 2026)
  *   central-grants                            list or remove centrals' "Always allow" grants (Dec 4 2026)
- *   peer-control                              let a paired computer's centrals read the shared sessions (Dec 8 2026)
+ *   peer-control                              let a paired computer's centrals read (allow) or also ask (allow-ask) the shared sessions
  *   agenda-sync                               sync the agenda with the AASC Cloud account: status, on, off, now (Dec 8 2026)
  *
  * The API commands authenticate with <data>/owner.token (http.ts); nothing here reads a token from

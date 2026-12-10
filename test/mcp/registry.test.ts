@@ -78,7 +78,7 @@ describe('toolsFor', () => {
   // Peer control (Dec 8 2026): the person's other computers are a global central's only. A record with no kind
   // (a test's) gets none either: the rule fails closed.
   it('gives the computer_* tools to a global central only', () => {
-    const peer = ['computer_list', 'computer_session_list', 'computer_session_get'];
+    const peer = ['computer_list', 'computer_session_list', 'computer_session_get', 'computer_session_ask', 'computer_ask_wait'];
     const has = (kind?: 'global' | 'room' | 'project' | 'agenda') =>
       toolsFor({ toolsets: [...ALL_TOOLSETS], kind }, 6).map((t) => t.name).filter((n) => peer.includes(n));
     expect(has('global')).toEqual(peer);
@@ -143,12 +143,13 @@ describe('the tool registry', () => {
     for (const t of waiting) expect(typeof t.confirm, t.name).toBe('function');
   });
 
-  // Dec 8 2026: a global central also gets peer control's 3 computer_* reads (173 → 176, Codex 92 → 95).
-  it('a Claude central lists 176 tools as global and 173 as room or project; a Codex central lists 95 (global), 100 (room) and 109 (project)', () => {
-    for (const [kind, count] of [['global', 176], ['room', 173], ['project', 173]] as const) {
+  // Dec 8 2026: a global central also gets peer control's 3 computer_* reads (173 → 176, Codex 92 → 95); Dec 10 2026, R2's
+  // computer_session_ask and computer_ask_wait (→ 178, Codex → 97).
+  it('a Claude central lists 178 tools as global and 173 as room or project; a Codex central lists 97 (global), 100 (room) and 109 (project)', () => {
+    for (const [kind, count] of [['global', 178], ['room', 173], ['project', 173]] as const) {
       expect(toolsFor({ toolsets: defaultToolsets(kind, 'claude'), kind }, MCP_MAX_PHASE), kind).toHaveLength(count);
     }
-    expect(toolsFor({ toolsets: defaultToolsets('global', 'codex'), kind: 'global' }, MCP_MAX_PHASE)).toHaveLength(95);
+    expect(toolsFor({ toolsets: defaultToolsets('global', 'codex'), kind: 'global' }, MCP_MAX_PHASE)).toHaveLength(97);
     expect(toolsFor({ toolsets: defaultToolsets('room', 'codex'), kind: 'room' }, MCP_MAX_PHASE)).toHaveLength(100);
     expect(toolsFor({ toolsets: defaultToolsets('project', 'codex'), kind: 'project' }, MCP_MAX_PHASE)).toHaveLength(109);
   });

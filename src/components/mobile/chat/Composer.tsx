@@ -44,7 +44,7 @@ import { insertDictation } from '@/lib/phoneDictation';
 import { usePhoneDictation } from '@/hooks/usePhoneDictation';
 import { readQueueImages } from '@/lib/queueImageAttach';
 import { splitMediaFiles, withVideoPaths } from '@/lib/chat/videoAttach';
-import { filesOf, sortComposerFiles, withFilePaths } from '@/lib/chat/composerFiles';
+import { filesOf, insertFilePaths, sortComposerFiles } from '@/lib/chat/composerFiles';
 import { isTerminalOnlyCommand } from '@/lib/terminalOnlyCommands';
 import { uploadTerminalFiles } from '@/lib/terminalFiles';
 import { resolveRuntimeDisplay } from '@/lib/sessionRuntime';
@@ -403,7 +403,8 @@ export default function Composer({ session, card, inputRef, desktop }: ComposerP
   }, [addMedia]);
 
   // Files pasted (⌘V) or dropped on the box (Dec 4 2026): photos and videos attach as if picked; on the
-  // desktop any other file uploads to this Mac and its path goes into the message.
+  // desktop any other file uploads to this Mac and its path goes into the message, at the caret as in the terminal
+  // (Dec 10 2026); at the end when the box had no focus or the message changed during the upload.
   const addFiles = useCallback((files: File[]) => {
     const { media: mediaFiles, other } = sortComposerFiles(files);
     addMedia(mediaFiles);
@@ -412,14 +413,22 @@ export default function Composer({ session, card, inputRef, desktop }: ComposerP
       showToast('Only photos and videos can be attached here.', 'warning');
       return;
     }
+    const el = inputRef.current;
+    const focused = !!el && document.activeElement === el;
+    const at = focused ? { start: el.selectionStart, end: el.selectionEnd } : null;
+    const draftAtDrop = useComposerDraftStore.getState().drafts[sessionId] ?? '';
     void uploadTerminalFiles(other).then(({ paths, errors }) => {
       if (paths.length > 0) {
         const now = useComposerDraftStore.getState().drafts[sessionId] ?? '';
-        setDraft(sessionId, withFilePaths(now, paths));
+        const next = insertFilePaths(now, paths, now === draftAtDrop ? at : null);
+        setDraft(sessionId, next.text);
+        if (inputRef.current && document.activeElement === inputRef.current) {
+          requestAnimationFrame(() => inputRef.current?.setSelectionRange(next.caret, next.caret));
+        }
       }
       if (errors.length > 0) showToast(errors.join(' · '), 'warning');
     });
-  }, [addMedia, desktop, sessionId, setDraft]);
+  }, [addMedia, desktop, inputRef, sessionId, setDraft]);
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
     const files = filesOf(e.clipboardData);
     if (files.length === 0) return;

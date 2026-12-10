@@ -137,6 +137,39 @@ describe('Composer in the desktop Formatted view', () => {
     expect(calls.some((c) => c.url === '/api/terminal-files' && c.method === 'POST')).toBe(true);
   });
 
+  it('puts a pasted file’s path at the caret, as the terminal does, and the caret after it (Dec 10 2026)', async () => {
+    stubMac();
+    renderComposer(session(), { runInTerminal: vi.fn() });
+    type('review and fix');
+    const el = box() as HTMLTextAreaElement;
+    el.focus();
+    el.setSelectionRange(7, 7);
+    const pdf = new File([new Uint8Array([1])], 'notes.pdf', { type: 'application/pdf' });
+    fireEvent.paste(el, { clipboardData: { files: [pdf], items: [], getData: () => '' } });
+    const path = '/Users/me/.aasc/files/notes.pdf';
+    await waitFor(() => expect(useComposerDraftStore.getState().drafts.s1).toBe(`review ${path} and fix`));
+    await waitFor(() => expect(el.selectionStart).toBe(7 + path.length));
+  });
+
+  it('appends the path when the message changed while the file uploaded', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => { release = r; });
+    const calls = stubMac();
+    const realFetch = globalThis.fetch;
+    vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => { await gate; return realFetch(...args); });
+    renderComposer(session(), { runInTerminal: vi.fn() });
+    type('review and fix');
+    const el = box() as HTMLTextAreaElement;
+    el.focus();
+    el.setSelectionRange(7, 7);
+    const pdf = new File([new Uint8Array([1])], 'notes.pdf', { type: 'application/pdf' });
+    fireEvent.paste(el, { clipboardData: { files: [pdf], items: [], getData: () => '' } });
+    type('review and fix it now');
+    release();
+    await waitFor(() => expect(useComposerDraftStore.getState().drafts.s1).toBe('review and fix it now /Users/me/.aasc/files/notes.pdf'));
+    expect(calls.length).toBeGreaterThan(0);
+  });
+
   it('on a phone, refuses a non-media file rather than uploading it', async () => {
     const calls = stubMac();
     renderComposer(session());

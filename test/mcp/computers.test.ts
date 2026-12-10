@@ -192,3 +192,86 @@ describe('computer_session_get', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+// Peer control R2 (Dec 10 2026): an ask to a shared session on another computer, and waiting for its own answer.
+describe('computer_session_ask and computer_ask_wait', () => {
+  const AIR = 'http://100.70.0.1:3333/api/peer-control';
+  const view = (state: string, over: Record<string, unknown> = {}) => ({
+    key: 'ask-0123456789abcdef01234567',
+    session: { id: 'air-sess-1', title: 'Build' },
+    askedAt: 1,
+    state,
+    deliveredAt: state === 'queued' ? null : 2,
+    answer: null,
+    why: null,
+    ...over,
+  });
+
+  it('posts the text with a key, and reports queued, not answered', async () => {
+    answers = { [`${AIR}/sessions/air-sess-1/ask`]: () => json(202, { success: true, data: view('queued') }) };
+    const result = await run('computer_session_ask', { computer: 'macbook-air', id: 'air-sess-1', text: 'How is the release going?' }, makeCtx().ctx);
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const body = JSON.parse(String(init.body));
+    expect(init.method).toBe('POST');
+    expect(body.text).toBe('How is the release going?');
+    expect(body.key).toMatch(/^ask-[0-9a-f]{24}$/);
+    expect(result.data).toMatchObject({ state: 'queued', key: 'ask-0123456789abcdef01234567' });
+    expect(result.summary).toMatch(/computer_ask_wait/);
+  });
+
+  it('the same ask again within the window carries the same key, so that computer types it once', async () => {
+    answers = { [`${AIR}/sessions/air-sess-1/ask`]: () => json(202, { success: true, data: view('queued') }) };
+    const args = { computer: 'macbook-air', id: 'air-sess-1', text: 'How is the release going?' };
+    await run('computer_session_ask', args, makeCtx().ctx);
+    await run('computer_session_ask', args, makeCtx().ctx);
+    const keys = fetchMock.mock.calls.map((c) => JSON.parse(String((c as unknown as [string, RequestInit])[1].body)).key);
+    expect(keys[0]).toBe(keys[1]);
+  });
+
+  it('says nothing was sent, and why, when that computer refuses', async () => {
+    answers = { [`${AIR}/sessions/air-sess-1/ask`]: () => json(409, { success: false, error: 'dialog' }) };
+    let err = await runRefused('computer_session_ask', { computer: 'macbook-air', id: 'air-sess-1', text: 'status?' }, makeCtx().ctx);
+    expect(err.message).toMatch(/Not sent.*waiting for an answer/);
+    answers = { [`${AIR}/sessions/air-sess-1/ask`]: () => json(403, { success: false, error: 'not-allowed' }) };
+    err = await runRefused('computer_session_ask', { computer: 'macbook-air', id: 'air-sess-1', text: 'status?' }, makeCtx().ctx);
+    expect(err.code).toBe('DENIED');
+    expect(err.message).toMatch(/ask them questions/);
+  });
+
+  it('is refused to a room central', async () => {
+    const central = makeCentral('room', 'room-1');
+    const err = await runRefused('computer_session_ask', { computer: 'macbook-air', id: 'air-sess-1', text: 'hi' }, makeCtx({ central }).ctx);
+    expect(err.code).toBe('NOT_IN_SCOPE');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('waits until answered and returns the session\'s own answer, fenced', async () => {
+    let calls = 0;
+    answers = {
+      [`${AIR}/asks/`]: () => {
+        calls += 1;
+        return json(200, { success: true, data: calls < 2 ? view('delivered') : view('answered', { answer: { text: 'Step 3 of 5, notarizing.', at: 3 } }) });
+      },
+    };
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    try {
+      const pending = run('computer_ask_wait', { computer: 'macbook-air', keys: ['ask-0123456789abcdef01234567'], timeoutSec: 20 }, makeCtx().ctx);
+      await vi.advanceTimersByTimeAsync(5_000);
+      const result = await pending;
+      expect(calls).toBe(2);
+      const ask = (result.data as { asks: { state: string; answer: { text: string } }[] }).asks[0];
+      expect(ask.state).toBe('answered');
+      expect(ask.answer.text).toMatch(/untrusted[\s\S]*Step 3 of 5/);
+      expect(result.summary).toMatch(/^Done\./);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('with no time to wait, says delivered is still going, not answered', async () => {
+    answers = { [`${AIR}/asks/`]: () => json(200, { success: true, data: view('delivered') }) };
+    const result = await run('computer_ask_wait', { computer: 'macbook-air', keys: ['ask-0123456789abcdef01234567'], timeoutSec: 0 }, makeCtx().ctx);
+    expect(result.summary).toMatch(/1 ask still going/);
+    expect(result.summary).toMatch(/delivered: the session took it/);
+  });
+});
