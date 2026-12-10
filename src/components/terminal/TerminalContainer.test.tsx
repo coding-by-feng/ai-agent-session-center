@@ -291,6 +291,25 @@ describe('TerminalContainer', () => {
     useSessionStore.setState({ sessions: new Map() });
   });
 
+  it('a terminal switched to Terminal stays there when its session id changes under it (Dec 10 2026)', async () => {
+    for (const id of ['s-old', 's-new', 's-other']) localStorage.removeItem(`aasc.terminalReader.${id}`);
+    const row = (sessionId: string, terminalId: string) => [sessionId, { sessionId, terminalId, status: 'idle', cliSource: 'codex' } as never] as const;
+    useSessionStore.setState({ sessions: new Map([row('s-old', 'term-1'), row('s-new', 'term-1'), row('s-other', 'term-2')]) });
+    const { rerender } = render(<TerminalContainer terminalId="term-1" ws={null} controlSessionId="s-old" />);
+    expect(await screen.findByTestId('terminal-reader')).toBeInTheDocument();
+    act(() => { screen.getAllByTestId('reader-btn')[0].click(); });
+    expect(screen.queryByTestId('terminal-reader')).toBeNull();
+    // Same terminal, new session id (a re-key): no jump back to Formatted, and the choice is kept for the new id.
+    rerender(<TerminalContainer terminalId="term-1" ws={null} controlSessionId="s-new" />);
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByTestId('terminal-reader')).toBeNull();
+    expect(localStorage.getItem('aasc.terminalReader.s-new')).toBe('0');
+    // Another card's terminal reads its own choice (the default, Formatted).
+    rerender(<TerminalContainer terminalId="term-2" ws={null} controlSessionId="s-other" />);
+    expect(await screen.findByTestId('terminal-reader')).toBeInTheDocument();
+    useSessionStore.setState({ sessions: new Map() });
+  });
+
   it('🔍 in the Formatted view opens the chat\'s search, not the hidden terminal bar (Dec 4 2026)', async () => {
     const { useChatStore } = await import('@/stores/chatStore');
     useChatStore.setState({ searchRequest: null });

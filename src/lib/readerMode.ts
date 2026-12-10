@@ -28,6 +28,22 @@ export function writeReaderMode(sessionId: string, on: boolean): void {
   }
 }
 
+/**
+ * A session re-keyed (`replacesId`: a resume, `/clear`, a fork; Dec 10 2026) keeps its view: the choice moves
+ * to the new id. Without this the new id read as nothing stored, i.e. Formatted, and a terminal the user had
+ * switched to jumped back to Formatted on its own. Only a stored Terminal moves; Formatted is the default.
+ */
+export function migrateReaderMode(oldId: string, newId: string): void {
+  if (!oldId || !newId || oldId === newId) return;
+  try {
+    if (localStorage.getItem(KEY_PREFIX + oldId) !== '0') return;
+    localStorage.setItem(KEY_PREFIX + newId, '0');
+    localStorage.removeItem(KEY_PREFIX + oldId);
+  } catch {
+    // Storage blocked: the new id opens on the default.
+  }
+}
+
 /** On <body> while any Reader is open: the kit's portaled sheets and menus get the --ph-* tokens. */
 export const READER_BODY_CLASS = 'aasc-reader-tokens';
 

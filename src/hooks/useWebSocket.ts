@@ -17,6 +17,7 @@ import { db, migrateSessionId, persistSessionUpdate, deleteSessionChildrenBatch 
 import { isImportInProgress } from '@/lib/workspaceSnapshot';
 import { onSessionEnded } from '@/lib/pinnedRespawn';
 import { migrateOriginSessionId } from '@/lib/translationLog';
+import { migrateReaderMode } from '@/lib/readerMode';
 import type { Session, ServerMessage } from '@/types';
 import { handleEventSounds, checkAlarms } from '@/lib/alarmEngine';
 import { useQueueSentStore } from '@/stores/queueSentStore';
@@ -143,6 +144,8 @@ export function useWebSocket(token: string | null): WsClient | null {
             // (which lists by originSessionId) doesn't go empty for the resumed
             // session after a re-key.
             migrateOriginSessionId(session.replacesId, session.sessionId).catch(() => {});
+            // A terminal switched to the Terminal view stays there under the new id (Dec 10 2026).
+            migrateReaderMode(session.replacesId, session.sessionId);
 
             migrateSessionId(session.replacesId, session.sessionId)
               .then(() => db.sessions.delete(session.replacesId!))

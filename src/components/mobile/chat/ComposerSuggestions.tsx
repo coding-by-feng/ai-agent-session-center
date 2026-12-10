@@ -18,7 +18,7 @@
  *   owner re-renders it between the browser's input listeners, before React's own
  *   onChange, and the controlled value snaps back (every keystroke was lost).
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { parseTrigger } from '@/lib/autocompleteTrigger';
 import { entryToken } from '@/lib/commandIndex';
 import { chatSuggestionKinds, insertSuggestion, rankSuggestions } from '@/lib/phoneSuggestions';
@@ -55,26 +55,20 @@ export default function ComposerSuggestions({ cli, projectPath, text, textarea, 
   // Worked out each render: a filter and sort over a few hundred entries, and a useMemo
   // here can't be kept by the compiler (the Escape reset above sets state while rendering).
   const byToken = new Map(entries.map((e) => [entryToken(e), e]));
-  const matches = trigger && kinds ? rankSuggestions(entries, trigger.query, kinds, notes) : [];
+  // Every match, like the terminal's `/` list (Dec 10 2026: it stopped at 12); the box scrolls.
+  const matches = trigger && kinds ? rankSuggestions(entries, trigger.query, kinds, notes, Number.POSITIVE_INFINITY) : [];
   const start = trigger?.triggerStart ?? null;
   const showing = start !== null && matches.length > 0;
 
-  useEffect(() => {
-    if (!textarea || !showing || start === null) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.preventDefault();
-      setDismissedAt(start);
-    };
-    textarea.addEventListener('keydown', onKey);
-    return () => textarea.removeEventListener('keydown', onKey);
-  }, [textarea, showing, start]);
-
-  if (!showing || start === null) return null;
+  // The highlighted row (Dec 10 2026): ↑/↓ move it, Tab or Enter picks it. A new fragment or query starts at the top.
+  const listKey = trigger ? `${trigger.triggerStart}:${trigger.query}` : null;
+  const [activeFor, setActiveFor] = useState<{ key: string | null; index: number }>({ key: null, index: 0 });
+  const activeIndex = showing && activeFor.key === listKey ? Math.min(activeFor.index, matches.length - 1) : 0;
+  const listRef = useRef<HTMLUListElement>(null);
 
   const pick = (token: string) => {
     const entry = byToken.get(token);
-    if (!entry) return;
+    if (!entry || start === null) return;
     const picker = pickerSheetFor(entry);
     if (picker) {
       onPicker(picker, text.slice(0, start) + text.slice(pos));
@@ -89,18 +83,60 @@ export default function ComposerSuggestions({ cli, projectPath, text, textarea, 
     }, 0);
   };
 
+  // The box's keys while the list shows. A native listener on the box runs before the Composer's React onKeyDown,
+  // so a key taken here (preventDefault) never also becomes a new line. Modified keys (⌘↩ sends, ⇧↩) and IME
+  // composition stay the box's.
+  const onKeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  useEffect(() => {
+    onKeyRef.current = (e: KeyboardEvent) => {
+      if (start === null || matches.length === 0) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setDismissedAt(start);
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const n = matches.length;
+        setActiveFor({ key: listKey, index: (activeIndex + (e.key === 'ArrowDown' ? 1 : -1) + n) % n });
+      } else if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault();
+        pick(matches[activeIndex].token);
+      }
+    };
+  });
+  useEffect(() => {
+    if (!textarea || !showing) return;
+    const onKey = (e: KeyboardEvent) => onKeyRef.current(e);
+    textarea.addEventListener('keydown', onKey);
+    return () => textarea.removeEventListener('keydown', onKey);
+  }, [textarea, showing]);
+  // Keep the highlighted row in view as ↑/↓ scroll the list.
+  useEffect(() => {
+    if (!showing) return;
+    const row = listRef.current?.children[activeIndex] as HTMLElement | undefined;
+    row?.scrollIntoView?.({ block: 'nearest' });
+  }, [showing, activeIndex]);
+
+  if (!showing || start === null) return null;
+
   return (
     <section className={styles.suggestions} aria-label="Matching commands and skills" data-testid="composer-suggestions">
-      <ul className={styles.suggestionList}>
-        {matches.map((s) => {
+      <ul className={styles.suggestionList} ref={listRef}>
+        {matches.map((s, i) => {
           const description = byToken.get(s.token)?.description;
           return (
             <li key={s.token}>
               <button
                 type="button"
                 className={styles.suggestion}
+                aria-current={i === activeIndex ? 'true' : undefined}
+                data-active={i === activeIndex || undefined}
                 // Keep the box's focus (and the keyboard) where it is.
                 onMouseDown={(e) => e.preventDefault()}
+                // The pointer and the keys share one highlight, so two rows never look chosen.
+                onMouseMove={() => { if (i !== activeIndex) setActiveFor({ key: listKey, index: i }); }}
                 onClick={() => pick(s.token)}
               >
                 {s.fav && <span className={styles.suggestionFav} aria-label="favourite">♥</span>}

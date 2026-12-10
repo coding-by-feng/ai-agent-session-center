@@ -409,9 +409,9 @@
   transition: background-color var(--ph-motion-fast) ease;
 }
 
-@media (hover: hover) {
-  .suggestion:hover { background: var(--ph-fill); }
-}
+/* The highlighted row (Dec 10 2026): ↑/↓ and the pointer move it, Tab or Enter picks it. It replaces :hover,
+   so a resting pointer and the keys never light two rows. */
+.suggestion[data-active] { background: var(--ph-fill); }
 
 .suggestion:active { background: var(--ph-fill-strong); }
 .suggestion:focus-visible { outline: 2px solid var(--ph-focus); outline-offset: -2px; }

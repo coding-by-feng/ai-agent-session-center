@@ -530,10 +530,24 @@ export default memo(function TerminalContainer({
   // Markdown over the terminal, which stays mounted and laid out underneath.
   const readerSessionId = controlSessionId ?? originSessionId ?? null;
   const readerAvailable = !isPhone && !liteDesktop && !!terminalCli && !!readerSessionId;
-  const [readerFor, setReaderFor] = useState<{ id: string | null; on: boolean }>(
-    () => ({ id: readerSessionId, on: readReaderMode(readerSessionId) }),
+  const [readerFor, setReaderFor] = useState<{ id: string | null; terminal: string | null; on: boolean }>(
+    () => ({ id: readerSessionId, terminal: terminalId, on: readReaderMode(readerSessionId) }),
   );
-  const readerOn = readerFor.id === readerSessionId ? readerFor.on : readReaderMode(readerSessionId);
+  // Dec 10 2026: the session id changed under the same terminal (a re-key this window missed the
+  // `replacesId` of, e.g. while it was disconnected): a terminal switched to Terminal stays there, never
+  // jumping back to Formatted on its own. Another terminal (another card) reads its own stored choice.
+  const carryTerminal = readerFor.id !== readerSessionId && !!readerFor.id && !!readerSessionId
+    && !!terminalId && readerFor.terminal === terminalId && !readerFor.on;
+  if (readerFor.id !== readerSessionId) {
+    setReaderFor({ id: readerSessionId, terminal: terminalId, on: carryTerminal ? false : readReaderMode(readerSessionId) });
+  }
+  const readerOn = readerFor.id === readerSessionId
+    ? readerFor.on
+    : (carryTerminal ? false : readReaderMode(readerSessionId));
+  useEffect(() => {
+    // Keep a carried Terminal choice under the new id too, so a remount doesn't reopen Formatted.
+    if (readerSessionId && !readerOn && readReaderMode(readerSessionId)) writeReaderMode(readerSessionId, false);
+  }, [readerSessionId, readerOn]);
   // The composer and Claude's ❯ box are two views of one input (Dec 3 2026): switching views moves the
   // text to the one you switch to (lib/readerInputSync.ts, loaded only at a switch: it holds the phone
   // chunk's draft store). Claude Code only; never on opening a session, so another device's typing is safe.
@@ -542,7 +556,7 @@ export default memo(function TerminalContainer({
     if (!readerSessionId) return;
     const next = !readerOn;
     writeReaderMode(readerSessionId, next);
-    setReaderFor({ id: readerSessionId, on: next });
+    setReaderFor({ id: readerSessionId, terminal: terminalId, on: next });
     // Back to the live terminal: the caret goes back to its ❯ box once the Formatted view has gone (Dec 4 2026).
     if (!next) requestAnimationFrame(() => focusTerminal());
     if (!syncInput || !terminalId) return;
@@ -563,7 +577,7 @@ export default memo(function TerminalContainer({
   const typeToTerminal = useCallback((key: string) => {
     if (!readerSessionId) return;
     writeReaderMode(readerSessionId, false);
-    setReaderFor({ id: readerSessionId, on: false });
+    setReaderFor({ id: readerSessionId, terminal: terminalId, on: false });
     if (!syncInput || !terminalId) {
       focusTerminal();
       sendKeys(key);
@@ -590,11 +604,11 @@ export default memo(function TerminalContainer({
   const runInTerminal = useCallback((command: string) => {
     if (!readerSessionId) return;
     writeReaderMode(readerSessionId, false);
-    setReaderFor({ id: readerSessionId, on: false });
+    setReaderFor({ id: readerSessionId, terminal: terminalId, on: false });
     focusTerminal();
     sendKeys(command);
     setTimeout(() => sendKeys('\r'), RUN_IN_TERMINAL_ENTER_MS);
-  }, [readerSessionId, sendKeys, focusTerminal]);
+  }, [readerSessionId, sendKeys, focusTerminal, terminalId]);
 
   const popup = useSelectionPopup({
     enabled: translationEnabled && !!originSessionId && aiPopupEnabled,

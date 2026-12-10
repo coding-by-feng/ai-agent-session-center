@@ -143,3 +143,68 @@ describe('the Chat composer’s command and skill list', () => {
     await waitFor(() => expect(list()).toBeNull());
   });
 });
+
+// Dec 10 2026: the desktop Formatted view's composer is this one; its `/` list now works like the terminal's.
+describe('the command and skill list from the keyboard', () => {
+  const active = () => within(list()!).getAllByRole('button').find((b) => b.getAttribute('aria-current') === 'true')?.textContent?.split(/[A-Z]/)[0];
+
+  it('↓ / ↑ move the highlight (wrapping), Enter picks the highlighted row', async () => {
+    renderComposer(session());
+    typeAt('/krt');
+    await screen.findByRole('region', { name: 'Matching commands and skills' });
+    expect(active()).toBe('/krt-update'); // the first row, as soon as it opens
+    fireEvent.keyDown(box(), { key: 'ArrowDown' });
+    expect(active()).toBe('/krt-work');
+    fireEvent.keyDown(box(), { key: 'ArrowDown' });
+    expect(active()).toBe('/krt-update'); // wraps
+    fireEvent.keyDown(box(), { key: 'ArrowUp' });
+    expect(active()).toBe('/krt-work');
+    const kept = fireEvent.keyDown(box(), { key: 'Enter' });
+    expect(kept).toBe(false); // no new line, no send
+    expect(draft().trim()).toBe('/krt-work');
+    expect(list()).toBeNull();
+  });
+
+  it('Tab picks too, mid-prompt, keeping the rest of the line', async () => {
+    renderComposer(session());
+    typeAt('/krt-wor take EE-86', '/krt-wor'.length);
+    await screen.findByRole('region', { name: 'Matching commands and skills' });
+    expect(fireEvent.keyDown(box(), { key: 'Tab' })).toBe(false);
+    expect(draft()).toBe('/krt-work take EE-86');
+  });
+
+  it('with the list closed, Enter and the arrows are the box\'s own again', async () => {
+    renderComposer(session());
+    typeAt('/krt');
+    await screen.findByRole('region', { name: 'Matching commands and skills' });
+    fireEvent.keyDown(box(), { key: 'Escape' });
+    expect(list()).toBeNull();
+    expect(fireEvent.keyDown(box(), { key: 'Enter' })).toBe(true);
+    expect(fireEvent.keyDown(box(), { key: 'ArrowDown' })).toBe(true);
+    expect(draft()).toBe('/krt');
+  });
+
+  it('a modified Enter (⌘↩ sends) or one mid-IME is never taken by the list', async () => {
+    renderComposer(session());
+    typeAt('/krt');
+    await screen.findByRole('region', { name: 'Matching commands and skills' });
+    fireEvent.keyDown(box(), { key: 'Enter', shiftKey: true });
+    fireEvent.keyDown(box(), { key: 'Enter', isComposing: true });
+    expect(draft()).toBe('/krt');
+  });
+
+  it('lists every match, like the terminal, not only the first 12', async () => {
+    const many = Array.from({ length: 20 }, (_, i) => ({ name: `zz-${String(i).padStart(2, '0')}`, kind: 'skill', source: 'global', cli: 'claude', description: 'X' }));
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.startsWith('/api/commands')) return new Response(JSON.stringify({ entries: many }));
+      if (url === '/api/skill-notes/favorites') return new Response(JSON.stringify({ source: 'none', entries: [] }));
+      return new Response('{}');
+    }));
+    renderComposer(session());
+    typeAt('/zz');
+    await screen.findByRole('region', { name: 'Matching commands and skills' });
+    expect(rows()).toHaveLength(20);
+    for (let i = 0; i < 15; i += 1) fireEvent.keyDown(box(), { key: 'ArrowDown' });
+    expect(active()).toBe('/zz-15');
+  });
+});
