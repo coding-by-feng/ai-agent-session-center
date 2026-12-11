@@ -295,6 +295,7 @@ const TerminalContent = memo(function TerminalContent({
             onClone={handleClone}
             onRestart={isSSH && terminalId && !session?.isFork ? handleRestart : undefined}
             restartPending={restartPendingFor === sessionId}
+            switchAgentSessionId={!IS_LITE && isSSH && terminalId && !session?.isFork && !session?.isFloating && !session?.central ? sessionId : undefined}
             onPopOut={terminalId && !isNativeMobileApp() ? handlePopOut : undefined}
             projectPath={projectPath}
             originSessionId={sessionId}

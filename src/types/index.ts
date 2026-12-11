@@ -30,6 +30,7 @@ export type {
   PendingRequestQuestion,
   PromptSuggestion,
   Session,
+  AgentHistoryEntry,
   BufferedEvent,
   HandleEventResult,
   PendingResume,

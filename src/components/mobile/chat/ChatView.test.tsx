@@ -194,14 +194,44 @@ describe('ChatView', () => {
     expect(await within(panel).findByText('● It is EE-92.')).toBeInTheDocument();
   });
 
-  it('a new session reads "No messages yet" and shows the CLI starting up', async () => {
+  // Dec 11 2026: a new agent session shows a formatted start card, not the raw terminal.
+  it('a new session shows a start card: agent, version and folder from the banner, then Ready', async () => {
     const socket = connectSocket();
-    fetchChatPage.mockResolvedValue(emptyPage('claude'));
-    render(<ChatView session={session({ promptHistory: [] })} onTerminal={() => {}} />);
-    const panel = await screen.findByTestId('chat-terminal-start');
-    expect(within(panel).getByText('No messages yet')).toBeInTheDocument();
-    act(() => socket.push({ type: 'terminal_output', terminalId: 'term-1', data: b64('Welcome to Claude Code\r\n') }));
-    expect(await within(panel).findByText('Welcome to Claude Code')).toBeInTheDocument();
+    fetchChatPage.mockResolvedValue(emptyPage('codex'));
+    render(<ChatView session={session({ promptHistory: [], status: 'idle' })} onTerminal={() => {}} />);
+    const card = await screen.findByTestId('chat-start-card');
+    expect(within(card).getByText('Starting Codex…')).toBeInTheDocument();
+    expect(screen.queryByTestId('chat-terminal-start')).toBeNull();
+    act(() => socket.push({
+      type: 'terminal_output', terminalId: 'term-1',
+      data: b64('>_ OpenAI Codex (v0.175.0)\r\n   ~/Documents/claude/aasc/public/website\r\n'),
+    }));
+    expect(await within(card).findByText('Ready. Send a prompt below.')).toBeInTheDocument();
+    expect(within(card).getByText('v0.175.0')).toBeInTheDocument();
+    expect(within(card).getByText('~/Documents/claude/aasc/public/website')).toBeInTheDocument();
+    expect(within(card).queryByText(/OpenAI Codex \(/)).toBeNull();
+  });
+
+  it('a start-up error shows as an error with Restart, saying when AASC already retried', async () => {
+    const socket = connectSocket();
+    fetchChatPage.mockResolvedValue(emptyPage('codex'));
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ ok: true, terminalId: 'term-2' })));
+    render(<ChatView
+      session={session({
+        promptHistory: [], status: 'idle',
+        startupError: { line: 'Error: account/read failed: account/read failed: workspace routing discovery timed out (code -32603)', retried: true, at: 1 },
+      })}
+      onTerminal={() => {}}
+    />);
+    const card = await screen.findByTestId('chat-start-card');
+    act(() => socket.push({ type: 'terminal_output', terminalId: 'term-1', data: b64('>_ OpenAI Codex (v0.175.0)\r\n') }));
+    const alert = await within(card).findByRole('alert');
+    expect(within(alert).getByText('Codex couldn’t start')).toBeInTheDocument();
+    expect(within(alert).getByText('account/read failed: workspace routing discovery timed out (code -32603)')).toBeInTheDocument();
+    expect(within(alert).getByText('AASC relaunched it once, and it failed again.')).toBeInTheDocument();
+    await userEvent.click(within(alert).getByRole('button', { name: 'Restart session' }));
+    expect(fetchSpy).toHaveBeenCalledWith('/api/sessions/s1/restart-terminal', expect.objectContaining({ method: 'POST' }));
+    fetchSpy.mockRestore();
   });
 
   it('keeps one terminal subscription when the conversation replaces the panel', async () => {

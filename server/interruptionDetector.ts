@@ -21,7 +21,12 @@
  */
 import { stripAnsi } from '../src/lib/ansi.js';
 
-export type FaultKind = 'api_error' | 'rate_limit' | 'network' | 'usage_limit';
+/**
+ * `startup_failed` (Dec 11 2026): Codex stopped before it took a prompt (`account/read failed: … workspace routing
+ * discovery timed out (code -32603)`), often when a restore starts many at once. Never an `interruption`: the
+ * session store hands it to codexStartupRetry.ts, which relaunches the session once.
+ */
+export type FaultKind = 'api_error' | 'rate_limit' | 'network' | 'usage_limit' | 'startup_failed';
 
 export interface FaultMatch {
   kind: FaultKind;
@@ -50,6 +55,12 @@ const DEDUPE_MS = 60_000;
  * 429 that also says "API Error" is classified by its cause, not its shape.
  */
 const FAULT_PATTERNS: ReadonlyArray<{ kind: FaultKind; re: RegExp }> = [
+  {
+    // Codex's app-server failed one of its start-up calls (Dec 11 2026). Its JSON-RPC errors end in
+    // "(code -32xxx)"; the session store acts on it only for a Codex that has not started a turn.
+    kind: 'startup_failed',
+    re: /\b(?:account\/read|initialize|thread\/start) failed\b|\(code -32\d{3}\)\s*$/i,
+  },
   {
     // The plan's usage limit (Nov 18 2026): Claude Code's "You've hit your 5-hour | weekly | session limit
     // · resets 1:30pm (Pacific/Auckland)", Codex's "You've hit your usage limit. … try again in 2 days",

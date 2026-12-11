@@ -606,3 +606,103 @@ export function PhoneIcon({ filled = false, ...props }: IconProps & { filled?: b
     </svg>
   );
 }
+
+// ---- View-tab toolbars (Dec 11 2026: replaced the ♡ ☑ ★ ☆ ⟳ 🕐 🔖 text characters) --------
+
+/** Heart — a favourite (RESOURCES skills, projects, the Favourites filter). Filled when on.
+ *  Not "saved to history" in the queue: that is StarIcon. */
+export function HeartIcon({ filled = false, ...props }: IconProps & { filled?: boolean }) {
+  return (
+    <svg {...svg(13, '0 0 14 14', props)}>
+      <path
+        d="M7 12s-4.8-2.9-4.8-6.3A2.6 2.6 0 0 1 7 4.1a2.6 2.6 0 0 1 4.8 1.6C11.8 9.1 7 12 7 12Z"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinejoin="round"
+        fill={filled ? 'currentColor' : 'none'}
+      />
+    </svg>
+  );
+}
+
+/** Star — a queued prompt saved to history, so other sessions can reuse it. Filled when saved.
+ *  Not a favourite resource (HeartIcon) and not a pinned session (PinIcon). */
+export function StarIcon({ filled = false, ...props }: IconProps & { filled?: boolean }) {
+  return (
+    <svg {...svg(13, '0 0 14 14', props)}>
+      <path
+        d="M7 1.8l1.6 3.3 3.6.5-2.6 2.5.6 3.6L7 10l-3.2 1.7.6-3.6-2.6-2.5 3.6-.5L7 1.8Z"
+        stroke="currentColor"
+        strokeWidth="1.2"
+        strokeLinejoin="round"
+        fill={filled ? 'currentColor' : 'none'}
+      />
+    </svg>
+  );
+}
+
+/** Speech bubble — ask the built-in Agenda session (AGENDA's Ask Agenda). Not the AGENDA tab
+ *  itself: that is AgendaIcon's checklist. */
+export function AskIcon(props: IconProps) {
+  return (
+    <svg {...svg(14, '0 0 14 14', props)}>
+      <path
+        d="M2.3 3.6c0-.8.6-1.4 1.4-1.4h6.6c.8 0 1.4.6 1.4 1.4v4.6c0 .8-.6 1.4-1.4 1.4H6.2L3.6 11.7V9.6h0c-.7 0-1.3-.6-1.3-1.4V3.6Z"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinejoin="round"
+      />
+      <path d="M5 5.9h4" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** Arrow to a bar — a queue item that fires once. Not "send now". */
+export function OnceIcon(props: IconProps) {
+  return (
+    <svg {...svg(13, '0 0 14 14', props)}>
+      <path d="M2 7h7.5M7 4.3 9.7 7 7 9.7" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M12 3v8" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** Two chasing arrows in a circle — a looping queue item. Not RefreshListIcon (rescan a list). */
+export function LoopIcon(props: IconProps) {
+  return (
+    <svg {...svg(13, '0 0 14 14', props)}>
+      <path d="M11.5 7A4.5 4.5 0 0 1 3.6 9.9" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+      <path d="M2.5 7a4.5 4.5 0 0 1 7.9-2.9" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+      <path d="M10.6 1.9v2.4H8.2M3.4 12.1V9.7h2.4" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** Clock face — a scheduled queue item, or waiting on time. Not PlanUsageChip's reset clock. */
+export function ClockIcon(props: IconProps) {
+  return (
+    <svg {...svg(13, '0 0 14 14', props)}>
+      <circle cx="7" cy="7" r="5" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M7 4.2V7l1.9 1.3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** Two bars — paused automation. */
+export function PauseIcon(props: IconProps) {
+  return (
+    <svg {...svg(12, '0 0 14 14', props)}>
+      <path d="M5 3v8M9 3v8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** Three stacked layers — skill suites (RESOURCES). */
+export function SuitesIcon(props: IconProps) {
+  return (
+    <svg {...svg(14, '0 0 14 14', props)}>
+      <path d="M7 2 12 4.5 7 7 2 4.5 7 2Z" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
+      <path d="M2 7l5 2.5L12 7M2 9.5 7 12l5-2.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}

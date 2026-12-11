@@ -39,6 +39,7 @@ import type { PendingLink } from '../src/types/session.js';
 import type WebSocket from 'ws';
 import { inferCliSource, isOtherAgent } from './agentCli.js';
 import { agentKindOfCommand, withOpencodeStandalone } from '../src/lib/agentKinds.js';
+import { ensureCliHooksOnLaunch } from './cliHooksOnLaunch.js';
 
 // Callback type for notifying session store of terminal exit
 type OnTerminalExitCallback = (terminalId: string) => void;
@@ -522,6 +523,8 @@ async function withCodexLaunchFlags(local: boolean, line: string): Promise<strin
   // A local OpenCode TUI runs its agent in a private server on this PTY (agentKinds.ts withOpencodeStandalone):
   // on the shared background server its plugin would report another terminal's id, or none.
   if (local && agentKindOfCommand(line) === 'opencode') return withOpencodeStandalone(line);
+  // A Codex with no hooks never reports to its card (cliHooksOnLaunch.ts): turn them on before it starts.
+  if (local && hasCodexLaunch(line)) ensureCliHooksOnLaunch('codex');
   if (!local || process.platform === 'win32' || !hasCodexLaunch(line)) return line;
   const flags = CODEX_LAUNCH_FLAGS.filter((flag) => isCodexLaunchFlagEnabled(flag));
   if (flags.length === 0) return line;

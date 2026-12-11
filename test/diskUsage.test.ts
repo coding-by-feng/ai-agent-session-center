@@ -63,9 +63,39 @@ describe('GET /api/sessions/:id/disk', () => {
     expect(reads).toEqual(['/Users/me']);
   });
 
-  it('is 404 from another device, without reading anything', async () => {
-    const { get, reads } = await start({ local: false });
+  it('is 404 from another device for a session not shared with it, without reading anything', async () => {
+    const { get, reads } = await start({ local: false, sessions: { s1: { projectPath: '/work/proj' }, s2: { projectPath: '/work/b', remoteVisible: false } } });
     expect((await get('s1')).status).toBe(404);
+    expect((await get('s2')).status).toBe(404);
+    expect(reads).toEqual([]);
+  });
+
+  it('answers another device for a shared session (Dec 11 2026: a connected computer shows its own disk)', async () => {
+    const { get, reads } = await start({ local: false, sessions: { s1: { projectPath: '/work/proj', remoteVisible: true } } });
+    const res = await get('s1');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ok: true, freeBytes: 4e9, totalBytes: 5e11, path: '/work/proj' });
+    expect(reads).toEqual(['/work/proj']);
+  });
+
+  it('gives another device the same 404 for an unknown id as for a hidden one (no id oracle)', async () => {
+    const { get } = await start({ local: false, sessions: { hidden: { projectPath: '/w' } } });
+    const unknown = await get('nope');
+    const hidden = await get('hidden');
+    expect(unknown).toEqual(hidden);
+  });
+
+  it('never sends another device the home folder: a shared session without a project folder gets no path', async () => {
+    const { get, reads } = await start({ local: false, sessions: { s1: { projectPath: '', remoteVisible: true } } });
+    const res = await get('s1');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ok: true, freeBytes: 4e9, totalBytes: 5e11 });
+    expect(reads).toEqual(['/Users/me']);
+  });
+
+  it('is 404 from another device for a shared session on another SSH host', async () => {
+    const { get, reads } = await start({ local: false, sessions: { r: { projectPath: '/srv', sshHost: 'build-box', remoteVisible: true } } });
+    expect((await get('r')).status).toBe(404);
     expect(reads).toEqual([]);
   });
 

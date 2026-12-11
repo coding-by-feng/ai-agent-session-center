@@ -17,7 +17,9 @@ import { useWsStore } from '@/stores/wsStore';
 import { installAltScreenMouseReset } from '@/lib/terminalMouseReset';
 import { createPtyResizeSettler, type PtyResizeSettler } from '@/lib/ptyResizeSettle';
 import { fileLinkProvider } from '@/lib/terminalFileLinks';
-import { openTerminalUrl, TERMINAL_LINK_HANDLER } from '@/lib/terminalLinkHandler';
+import { createTerminalLinkHandler, openTerminalUrl, TERMINAL_LINK_HANDLER } from '@/lib/terminalLinkHandler';
+import { linkTarget, resolvedLinkTarget, type LinkTarget } from '@/lib/filePathLink';
+import { resolveFileRef } from '@/lib/fileRefResolve';
 import {
   resolveRenderCols,
   resolveFit,
@@ -967,6 +969,30 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
         // term.open() APPENDS to the container, so a stale call stacks a second
         // xterm on the live one and overwrites activeRef.
         if (isStale()) return;
+
+        // Where a clicked file link goes (both triggers below share it): the FileOpenChooser at the
+        // click; on a phone the app's viewer at once, since the chooser's other two choices (default
+        // app, Finder) act on the Mac and a paired phone may not call them (AASC-18).
+        const openLinkTarget = (target: LinkTarget, event: MouseEvent) => {
+          const pp = projectPathRef.current || '';
+          if (isMobileRef.current) {
+            const absolute = target.kind === 'dir' ? target.projectPath : `${target.projectPath.replace(/\/+$/, '')}/${target.filePath}`;
+            useUiStore.getState().openFileInProject(target.projectPath === pp ? target.filePath : absolute, pp, undefined, target.kind);
+            return;
+          }
+          useUiStore.getState().openFileChooser(target.filePath, target.projectPath, { x: event.clientX, y: event.clientY }, target.hostProjectPath, target.kind);
+        };
+        // A Codex file link (Dec 11 2026): an OSC 8 hyperlink to a local path, whose label is often a
+        // bare name. The Mac says whether it is a file or a folder (and expands ~); a path it can't
+        // confirm still opens the chooser, whose actions say what went wrong.
+        const openOsc8Path = (path: string, event: MouseEvent) => {
+          const pp = projectPathRef.current || '';
+          void resolveFileRef(path, 'dir', { projectPath: pp }).then((found) => {
+            if (found) openLinkTarget(resolvedLinkTarget(found, pp), event);
+            else if (path.startsWith('/')) openLinkTarget(linkTarget(path, pp), event);
+          });
+        };
+
         const term = new Terminal({
           cursorBlink: false,
           cursorStyle: 'bar',
@@ -979,9 +1005,11 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
           theme: paletteRef.current ?? resolveTheme(themeNameRef.current),
           allowProposedApi: true,
           // OSC 8 hyperlinks otherwise use xterm's built-in confirm() warning.
-          // Our handler accepts HTTP(S) only, then Electron routes the new-window
-          // request to the system browser through setWindowOpenHandler.
-          linkHandler: TERMINAL_LINK_HANDLER,
+          // HTTP(S) goes to the browser (Electron's setWindowOpenHandler routes
+          // the new window to the system browser). A local path (Codex's file
+          // links, Dec 11 2026) opens the FileOpenChooser; another computer's
+          // terminal keeps HTTP(S) only, since its paths are on that computer.
+          linkHandler: remoteRef.current ? TERMINAL_LINK_HANDLER : createTerminalLinkHandler(openOsc8Path),
           // How many lines this terminal retains. xterm allocates scrollback
           // lazily, but each retained line costs roughly cols × 12 bytes once
           // written and is never reclaimed while the terminal lives, so a busy
@@ -1157,17 +1185,7 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
         // Not in another computer's terminal: its paths are on that computer.
         if (!remoteRef.current) term.registerLinkProvider(fileLinkProvider(term, {
           projectPath: () => projectPathRef.current || '',
-          open: (target, event) => {
-            const pp = projectPathRef.current || '';
-            // A phone opens it in the app's viewer at once: the chooser's other two choices
-            // (default app, Finder) act on the Mac, and a paired phone may not call them (AASC-18).
-            if (isMobileRef.current) {
-              const absolute = target.kind === 'dir' ? target.projectPath : `${target.projectPath.replace(/\/+$/, '')}/${target.filePath}`;
-              useUiStore.getState().openFileInProject(target.projectPath === pp ? target.filePath : absolute, pp, undefined, target.kind);
-              return;
-            }
-            useUiStore.getState().openFileChooser(target.filePath, target.projectPath, { x: event.clientX, y: event.clientY }, target.hostProjectPath, target.kind);
-          },
+          open: openLinkTarget,
         }));
 
         term.open(container);

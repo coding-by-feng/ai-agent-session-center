@@ -3457,3 +3457,6 @@
   background: var(--accent-green, #00ff88);
   vertical-align: 1px;
 }
+
+/* The tab strip's ⋯ menu (Dec 11 2026): COMMANDS, AI POPUPS and an idle AGENTS, last in the strip. */
+.moreTabs { display: inline-flex; flex-shrink: 0; }

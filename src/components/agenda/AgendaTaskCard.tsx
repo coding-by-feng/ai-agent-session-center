@@ -17,7 +17,7 @@ import { MoreActionsIcon } from '@/components/ui/icons';
 import AgendaSessionChips from '@/components/agenda/AgendaSessionChips';
 import TaskText from '@/components/agenda/TaskText';
 import { FocusIcon, GripIcon, QueueInIcon, StartIcon, StopIcon } from '@/components/agenda/agendaIcons';
-import { ageLabel, formatDueDate, inProgressLabel, localDate } from '@/lib/agendaBoard';
+import { ageLabel, formatDueDate, inProgressLabel, inProgressParts, localDate } from '@/lib/agendaBoard';
 import { focusAfterRemoval } from '@/lib/agendaCards';
 import { PRIORITY_LABELS, PRIORITY_ORDER } from '@/lib/agendaTasks';
 import { isUnsavedTask, useAgendaStore } from '@/stores/agendaStore';
@@ -142,7 +142,7 @@ function AgendaTaskCard({ task, now, layout = 'cards', onEdit, onQueue, onLink, 
       </div>
       <div className={styles.cardFoot}>
         <div className={styles.meta} data-task-meta="">
-          {started && task.startedAt && <span className={styles.progressChip}>{inProgressLabel(task.startedAt, now)}</span>}
+          {started && task.startedAt && <ProgressChip startedAt={task.startedAt} now={now} />}
           <span className={styles.srOnly}>{`${PRIORITY_LABELS[task.priority]} priority`}</span>
           <DueChip task={task} now={now} />
           {task.tags.map((tag) => <span key={tag} className={styles.tag}>#{tag}</span>)}
@@ -179,6 +179,18 @@ function AgendaTaskCard({ task, now, layout = 'cards', onEdit, onQueue, onLink, 
         )}
       </div>
     </div>
+  );
+}
+
+/** Cut short in a narrow card: the words give way first ("In prog…"), the time never. */
+function ProgressChip({ startedAt, now }: { startedAt: string; now: Date }) {
+  const { label, time } = inProgressParts(startedAt, now);
+  const full = inProgressLabel(startedAt, now);
+  return (
+    <span className={styles.progressChip} title={full} aria-label={full}>
+      <span className={styles.progressLabel} aria-hidden="true">{label}</span>
+      {time && <span className={styles.progressTime} aria-hidden="true">{`· ${time}`}</span>}
+    </span>
   );
 }
 

@@ -18,7 +18,8 @@ export type DiskTone = 'ok' | 'low' | 'critical';
 export interface DiskReading {
   freeBytes: number;
   totalBytes: number;
-  path: string;
+  /** The folder read. Absent for another device when it would be the home folder (Dec 11 2026). */
+  path?: string;
 }
 
 export function diskTone(freeBytes: number, totalBytes: number): DiskTone {
@@ -53,7 +54,8 @@ export function parseDiskReply(body: unknown): DiskReading | null {
   const b = body as Record<string, unknown>;
   if (b.ok !== true) return null;
   const { freeBytes, totalBytes, path } = b;
-  if (typeof freeBytes !== 'number' || typeof totalBytes !== 'number' || typeof path !== 'string') return null;
+  if (typeof freeBytes !== 'number' || typeof totalBytes !== 'number') return null;
+  if (path !== undefined && typeof path !== 'string') return null;
   if (!Number.isFinite(freeBytes) || !Number.isFinite(totalBytes) || totalBytes <= 0) return null;
-  return { freeBytes, totalBytes, path };
+  return typeof path === 'string' ? { freeBytes, totalBytes, path } : { freeBytes, totalBytes };
 }

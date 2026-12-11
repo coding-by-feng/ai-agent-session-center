@@ -26,7 +26,7 @@ import { createSleepHolder } from './keepAwakeHolder.js';
 import { parseKeepAwakeMode } from './keepAwake.js';
 import { getPushSink } from './push/pushSink.js';
 import { canSeeSession, filterVisibleSessions } from './sessionVisibility.js';
-import { getAllSessions, getSession, getSessionIdByTerminalId, clearPendingRequest, loadSnapshot, saveSnapshot, startPeriodicSave, stopPeriodicSave, startPlanUsage, stopPlanUsage, startSessionRuntime, stopSessionRuntime, getSessionsForRespawn, reconnectSessionTerminal, clearSessionCentral, setSessionCentralName, setSessionHandsOff, setSessionAsleep, healSplitCard } from './sessionStore.js';
+import { getAllSessions, getSession, getSessionIdByTerminalId, clearPendingRequest, loadSnapshot, saveSnapshot, startPeriodicSave, stopPeriodicSave, startPlanUsage, stopPlanUsage, startSessionRuntime, stopSessionRuntime, getSessionsForRespawn, reconnectSessionTerminal, clearSessionCentral, setSessionCentralName, setSessionHandsOff, setSessionAsleep, healSplitCard, setCodexStartupRetry, markSessionStartupFailed } from './sessionStore.js';
 import { createTerminal, consumePendingLink, writeWhenReady, isOpsTerminal, getForegroundProcess, getTerminalSessionId, getTerminals, getTerminalOutputTail, getTerminalOutputBuffer, writeToTerminal, onTerminalExit, closeTerminal, closeTerminalAndWait, isTmuxBackedTerminal, getTerminalShellPids, getTerminalGeometry, isLocalSshHost } from './sshManager.js';
 import { WS_TYPES } from './constants.js';
 import { closeDb, markStaleSessionsEnded, getPromptUsesSince, getSkillCallsSince, getSessionQueue, getProjectActivity, dbHandle, getAgendaTaskById, getAllAgendaTasks, upsertAgendaTask, deleteAgendaTask } from './db.js';
@@ -39,7 +39,8 @@ import { createSessionSleepRouter, startSessionSleep } from './sessionSleep.js';
 import { createCliUpdateRestartRouter, startCliUpdateRestart } from './cliUpdateRestart.js';
 import { createCloseSuggestionsRouter } from './closeSuggestions.js';
 import { terminalLastOutputAt } from './terminalActivity.js';
-import apiRouter, { hookRateLimitMiddleware, requireVisibleSession, clientIdFromRequest, currentRooms, restartForCliUpdate } from './apiRouter.js';
+import apiRouter, { hookRateLimitMiddleware, requireVisibleSession, clientIdFromRequest, currentRooms, restartForCliUpdate, restartForCodexStartup } from './apiRouter.js';
+import { createCodexStartupRetry } from './codexStartupRetry.js';
 import { isSessionRestarting } from './sessionRestart.js';
 import { hasTypedSinceEnter, isSendPending } from './inputBoxCapture.js';
 import { createRequestAnswerRouter } from './requestAnswer.js';
@@ -1012,6 +1013,8 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     isRestarting: isSessionRestarting,
     restart: restartForCliUpdate,
   });
+  // A Codex that failed to start (Dec 11 2026) is relaunched once, then shown as failed (codexStartupRetry.ts).
+  setCodexStartupRetry(createCodexStartupRetry({ restart: restartForCodexStartup, markFailed: markSessionStartupFailed }));
   // "Sessions to close" (Nov 17 2026): the header memory chip's list of idle and unused sessions. It only
   // suggests; closing goes through the ordinary kill route. This Mac only.
   const closeSuggestionsRouter = createCloseSuggestionsRouter({

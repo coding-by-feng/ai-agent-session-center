@@ -1,7 +1,7 @@
 // The desktop board: the Focus section, the quick filters, the groupings, the age label, the links.
 import { describe, it, expect } from 'vitest';
 import type { AgendaFilter, AgendaTask } from '@/types';
-import { ageLabel, buildAgendaBoard, localDate, splitLinks, type AgendaBoardView } from './agendaBoard';
+import { ageLabel, buildAgendaBoard, inProgressLabel, inProgressParts, localDate, splitLinks, type AgendaBoardView } from './agendaBoard';
 
 const NOW = new Date(2026, 11, 1, 12);
 const t = (id: string, over: Partial<AgendaTask> = {}): AgendaTask => ({
@@ -90,4 +90,19 @@ describe('splitLinks', () => {
     expect(splitLinks(text)).toEqual([{ text }]);
   });
   it('a bad address stays text', () => expect(splitLinks('http://')).toEqual([{ text: 'http://' }]));
+});
+
+describe('inProgressParts', () => {
+  const start = '2026-12-10T00:00:00.000Z';
+  const at = (min: number) => new Date(Date.parse(start) + min * 60_000);
+  it('splits the words from the elapsed time', () => {
+    expect(inProgressParts(start, at(0))).toEqual({ label: 'In progress', time: null });
+    expect(inProgressParts(start, at(12))).toEqual({ label: 'In progress', time: '12m' });
+    expect(inProgressParts(start, at(17 * 60 + 28))).toEqual({ label: 'In progress', time: '17h 28m' });
+    expect(inProgressParts(start, at(3 * 24 * 60))).toEqual({ label: 'In progress', time: '3 d' });
+  });
+  it('keeps the joined label unchanged', () => {
+    expect(inProgressLabel(start, at(17 * 60 + 28))).toBe('In progress · 17h 28m');
+    expect(inProgressLabel(start, at(0))).toBe('In progress');
+  });
 });

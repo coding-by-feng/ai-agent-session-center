@@ -8,6 +8,7 @@
 import type { ReactNode } from 'react';
 import type { ProjectViewMode } from '@/stores/uiStore';
 import Button from '@/components/ui/Button';
+import { HeartIcon } from '@/components/ui/icons';
 import Menu from '@/components/ui/Menu';
 import SearchInput from '@/components/ui/SearchInput';
 import ViewModeSwitch from '@/components/ui/ViewModeSwitch';
@@ -61,8 +62,8 @@ export default function ProjectFilterBar({
           ariaLabel="Search projects"
         />
         {withMeta && (
-          <Button pressed={favOnly} onClick={onFav}>
-            <span aria-hidden="true">{favOnly ? '♥ ' : '♡ '}</span>Favourites
+          <Button pressed={favOnly} icon={<HeartIcon filled={favOnly} />} onClick={onFav}>
+            Favourites
           </Button>
         )}
         {withMeta && tagChoices.length > 0 && (

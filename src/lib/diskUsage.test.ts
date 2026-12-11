@@ -45,8 +45,11 @@ describe('parseDiskReply', () => {
   it('takes a well-formed reading', () => {
     expect(parseDiskReply({ ok: true, freeBytes: 1, totalBytes: 2, path: '/x' })).toEqual({ freeBytes: 1, totalBytes: 2, path: '/x' });
   });
+  it('takes a reading without a folder (another device, home folder left out)', () => {
+    expect(parseDiskReply({ ok: true, freeBytes: 1, totalBytes: 2 })).toEqual({ freeBytes: 1, totalBytes: 2 });
+  });
   it('refuses anything else', () => {
-    for (const body of [null, 'x', { ok: false }, { ok: true, freeBytes: '1', totalBytes: 2, path: '/x' }, { ok: true, freeBytes: 1, totalBytes: 0, path: '/x' }, { ok: true, freeBytes: 1, totalBytes: Infinity, path: '/x' }]) {
+    for (const body of [null, 'x', { ok: false }, { ok: true, freeBytes: 1, totalBytes: 2, path: 7 }, { ok: true, freeBytes: '1', totalBytes: 2, path: '/x' }, { ok: true, freeBytes: 1, totalBytes: 0, path: '/x' }, { ok: true, freeBytes: 1, totalBytes: Infinity, path: '/x' }]) {
       expect(parseDiskReply(body)).toBeNull();
     }
   });

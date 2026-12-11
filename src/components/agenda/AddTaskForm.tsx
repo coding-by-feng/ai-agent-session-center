@@ -2,6 +2,7 @@
 import { useMemo, type FormEvent, type KeyboardEvent, type RefObject } from 'react';
 import Button from '@/components/ui/Button';
 import AskAgendaButton from './AskAgendaButton';
+import AgendaCloudButton from './AgendaCloudButton';
 import TextInput from '@/components/ui/TextInput';
 import { showToast } from '@/components/ui/ToastContainer';
 import { PlusIcon } from '@/components/agenda/agendaIcons';
@@ -76,6 +77,7 @@ export default function AddTaskForm({ inputRef, now }: { inputRef: RefObject<HTM
         />
         <Button type="submit" variant="primary" icon={<PlusIcon />} disabled={!parsed.title || tooLong}>Add</Button>
         <AskAgendaButton />
+        <AgendaCloudButton />
       </div>
       {draft && (
         <p id={PREVIEW_ID} className={styles.addPreview}>

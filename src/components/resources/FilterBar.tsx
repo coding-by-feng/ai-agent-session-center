@@ -8,6 +8,7 @@ import { useMemo } from 'react';
 import type { ResourceProject } from '@/types/resources';
 import type { AgentFilter, ResourceViewParams, ScopeFilter } from '@/lib/resourceFilters';
 import Button from '@/components/ui/Button';
+import { HeartIcon } from '@/components/ui/icons';
 import Field from '@/components/ui/Field';
 import Menu, { type MenuSection } from '@/components/ui/Menu';
 import NativeSelect, { type NativeSelectOption } from '@/components/ui/NativeSelect';
@@ -138,8 +139,8 @@ export default function FilterBar({
             />
           </Field>
         )}
-        <Button pressed={favOnly} onClick={onFav}>
-          <span aria-hidden="true">{favOnly ? '♥ ' : '♡ '}</span>Favourites
+        <Button pressed={favOnly} icon={<HeartIcon filled={favOnly} />} onClick={onFav}>
+          Favourites
         </Button>
         <Menu
           label="More filters"

@@ -17,6 +17,7 @@ import { isNativeMobileApp } from '@/lib/platform';
 import { createPortal } from 'react-dom';
 import styles from '@/styles/modules/DetailPanel.module.css';
 import Tooltip from '@/components/ui/Tooltip';
+import Menu from '@/components/ui/Menu';
 import DetachIcon from '@/components/ui/DetachIcon';
 import { tooltips } from '@/lib/tooltips';
 import { activeProjectFile, postOpenFile } from '@/lib/projectPopoutFile';
@@ -78,11 +79,13 @@ interface DetailTabsProps {
   searchInputRef?: React.RefObject<HTMLInputElement | null>;
 }
 
+// Dec 11 2026: the order of use. TERMINAL, CONVERSATION, PROJECT (BROWSER after it), then the rarely-opened ones,
+// which sit behind the strip's ⋯ menu (OVERFLOW_TAB_IDS) unless open.
 const BASE_TABS = [
-  { id: 'project', label: 'PROJECT' },
   { id: 'terminal', label: 'TERMINAL' },
-  { id: 'commands', label: 'COMMANDS' },
   { id: 'conversation', label: 'CONVERSATION' },
+  { id: 'project', label: 'PROJECT' },
+  { id: 'commands', label: 'COMMANDS' },
   { id: 'aiPopups', label: 'AI POPUPS' },
   { id: 'agents', label: 'AGENTS' },
 ] as const;
@@ -95,6 +98,8 @@ const CALL_TAB = { id: 'call', label: 'CALL' } as const;
 
 /** The session's embedded web page (Dec 8 2026), right after TERMINAL. */
 const BROWSER_TAB = { id: 'browser', label: 'BROWSER' } as const;
+/** Tabs behind the ⋯ menu (Dec 11 2026) unless open; AGENTS stays out while it has agents running. */
+const OVERFLOW_TAB_IDS: ReadonlySet<string> = new Set(['commands', 'aiPopups', 'agents']);
 
 /** Hover/screen-reader text for a tab's count badge (the digit alone is mute). */
 function countTitle(count: number): string {
@@ -357,7 +362,7 @@ export default function DetailTabs({
   // session is no central and has no such tab: it shows the terminal then, and the choice is kept for the next
   // central rather than rewritten.
   const allTabs: ReadonlyArray<{ id: string; label: string }> = [
-    ...BASE_TABS.flatMap((tab): Array<{ id: string; label: string }> => (tab.id === 'terminal' && browserContent ? [tab, BROWSER_TAB] : [tab])),
+    ...BASE_TABS.flatMap((tab): Array<{ id: string; label: string }> => (tab.id === 'project' && browserContent ? [tab, BROWSER_TAB] : [tab])),
     ...(activityContent ? [ACTIVITY_TAB] : []),
     ...(callContent ? [CALL_TAB] : []),
   ];
@@ -633,6 +638,10 @@ export default function DetailTabs({
       : '0 results'
     : '';
 
+  const tucked = (id: string) => !IS_LITE && OVERFLOW_TAB_IDS.has(id) && id !== shownTab && !(id === 'agents' && agentsCount > 0);
+  const stripTabs = tabs.filter((tab) => !tucked(tab.id));
+  const moreTabs = tabs.filter((tab) => tucked(tab.id));
+
   return (
     <>
       <div
@@ -640,7 +649,7 @@ export default function DetailTabs({
         ref={tabStripRef}
         data-tab-strip
       >
-        {tabs.map((tab) => {
+        {stripTabs.map((tab) => {
           const tabIsTermOrProj = tab.id === 'terminal' || tab.id === pair;
           const combinedTermProj = (isSplit || isStacked) && tabIsTermOrProj;
           const isActive = combinedTermProj
@@ -743,6 +752,17 @@ export default function DetailTabs({
             </button>
           );
         })}
+        {moreTabs.length > 0 && (
+          <Menu
+            label="More tabs"
+            triggerLabel="More tabs"
+            triggerDescription={moreTabs.map((t) => t.label).join(' · ')}
+            align="end"
+            className={styles.moreTabs}
+            plainTrigger={{ className: styles.tab, content: <span aria-hidden="true">⋯</span>, title: 'More tabs' }}
+            sections={[{ id: 'more', items: moreTabs.map((t) => ({ kind: 'action' as const, id: t.id, label: t.label, onSelect: () => handleTabClick(t.id) })) }]}
+          />
+        )}
       </div>
       {/* Search bar — appears between tabs and content */}
       <div className={`${styles.searchBar}${searchOpen ? '' : ` ${styles.hidden}`}`}>

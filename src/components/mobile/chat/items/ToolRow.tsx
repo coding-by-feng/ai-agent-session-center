@@ -12,6 +12,7 @@
  */
 import { lazy, memo, Suspense, useId, useState, type ComponentType } from 'react';
 import type { ToolCall, ToolItem } from '@/lib/chat/buildChatItems';
+import { ThoughtMark } from './ThinkingRow';
 import type { ToolCategory } from '@/lib/chat/toolSummary';
 import { editFiles } from '@/lib/chat/editDiff';
 import { formatDuration } from '@/lib/chat/chatFormat';
@@ -189,6 +190,7 @@ function ToolRow({ item, expanded: controlled, onToggle }: ToolRowProps) {
         onClick={toggle}
       >
         <span className={styles.rowIcon}><Icon size={18} /></span>
+        <ThoughtMark thought={item.thought} />
         <span className={styles.rowText}>
           <span className={styles.verb}>{call.verb}</span>
           {call.target && <> <span className={`${styles.target}${call.mono ? ` ${styles.mono}` : ''}`}>{call.target}</span></>}

@@ -38,7 +38,7 @@
 
 .addForm { display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; padding-bottom: 8px; border-bottom: 1px solid var(--border-subtle); }
 .addLine { display: flex; gap: 8px; }
-.addInput { flex: 1 1 auto; }
+.addInput { flex: 1 1 auto; min-width: 0; }
 .addPreview { margin: 0; padding-left: 12px; color: color-mix(in srgb, var(--text-primary) 60%, var(--text-secondary)); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
 
 .failedAdd { display: flex; align-items: center; gap: 8px; margin: 0; padding: 4px 4px 4px 12px; border: 1px solid var(--accent-red); border-radius: 6px; color: var(--text-primary); font-size: 12px; }
@@ -147,11 +147,11 @@
 .link:focus-visible { outline: 2px solid var(--ag-accent); outline-offset: 1px; border-radius: 2px; }
 
 /* margin-top: auto lines the footers of one row of cards up. */
-.cardFoot { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 32px; margin-top: auto; }
-.meta { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; padding-left: 32px; }
+.cardFoot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; min-height: 32px; margin-top: auto; }
+.meta { display: flex; flex: 1 1 160px; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; padding-left: 32px; }
 .tag { min-width: 0; color: var(--ag-accent); font-size: 11px; overflow-wrap: anywhere; }
 .age { color: color-mix(in srgb, var(--text-primary) 60%, var(--text-secondary)); font-size: 11px; white-space: nowrap; }
-.cardActions { position: relative; display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.cardActions { position: relative; display: flex; align-items: center; gap: 4px; flex-shrink: 0; margin-left: auto; }
 /* Muted at rest; colour only, so nothing moves under a tap. Descendant: a Tooltip wraps each button. */
 .cardActions button { color: var(--ag-icon); }
 .cardActions button[aria-pressed='true'] { color: var(--ag-accent); }
@@ -276,6 +276,9 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   padding: 0 8px;
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--accent-cyan) 60%, transparent);
@@ -294,6 +297,9 @@
   background: var(--accent-cyan);
   animation: agendaProgressPulse 1600ms ease-out infinite;
 }
+/* Dec 11 2026: in a narrow card the words give way ("In prog…"), the time never; past that the actions wrap below. */
+.progressLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.progressTime { flex: none; margin-left: -4px; }
 @keyframes agendaProgressPulse {
   0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-cyan) 70%, transparent); }
   100% { box-shadow: 0 0 0 6px transparent; }

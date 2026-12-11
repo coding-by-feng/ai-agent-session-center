@@ -166,6 +166,12 @@ describe('a device id belongs to the sign-in that first used it', () => {
     phoneB.say({ type: 'terminal_subscribe', terminalId: 't-shared' });
     phoneB.say({ type: 'terminal_input', terminalId: 't-shared', data: 'b' });
     expect(pty.write).toHaveBeenCalledTimes(1);
+    // Dec 11 2026: it is told, so the browser takes a fresh id instead of typing into nothing, and its refused
+    // keystrokes say why.
+    const refusals = (s: FakeSocket) => s.send.mock.calls.filter(([raw]) => JSON.parse(raw).type === 'client_id_refused');
+    expect(refusals(phoneB)).toHaveLength(1);
+    expect(refusals(phoneA)).toHaveLength(0);
+    expect(phoneB.of('terminal_error').at(-1)?.error).toMatch(/Reload it to type again/);
   });
 
   it('survives the hourly token refresh, and passes to a new sign-in once the old one has expired', () => {

@@ -37,11 +37,20 @@ describe('DiskChip', () => {
     expect(chip).toHaveAccessibleName('Disk: 200 GB free of 500 GB · 60% used. Read it again.');
   });
 
-  it('renders nothing when the route answers 404 (another device, another SSH host)', async () => {
+  it('renders nothing when the route answers 404 (a hidden session, another SSH host)', async () => {
     const calls = stub({ status: 404, body: { ok: false } });
     const { container } = render(<DiskChip sessionId="s1" />);
     await waitFor(() => expect(calls).toHaveLength(1));
     expect(container.innerHTML).toBe('');
+  });
+
+  it('shows a shared session’s disk on another device, with no folder when the computer left it out', async () => {
+    stub({ status: 200, body: { ok: true, freeBytes: 38 * GB, totalBytes: 494 * GB } });
+    render(<DiskChip sessionId="s1" />);
+    const chip = await screen.findByTestId('disk-chip');
+    expect(chip.textContent).toBe('38 GB');
+    fireEvent.focus(chip);
+    expect(await screen.findByRole('tooltip')).not.toHaveTextContent('/');
   });
 
   it('reads the disk again on a click', async () => {

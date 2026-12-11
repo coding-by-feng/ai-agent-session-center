@@ -265,7 +265,7 @@ const CARD_IDENTITY_KEYS = [
   'title', 'remark', 'accentColor', 'characterModel', 'colorIndex', 'muted', 'pinned', 'pinOrder', 'alerted', 'alertLevel',
   'remoteVisible', 'aiPopupEnabled', 'central', 'handsOff', 'hookLevel', 'effortLevel', 'queueCount',
   'terminalId', 'opsTerminalId', 'hadOpsTerminal', 'sshHost', 'sshCommand', 'sshConfig',
-  'startupCommand', 'source', 'projectName', 'projectPath', 'previousSessions',
+  'startupCommand', 'source', 'projectName', 'projectPath', 'previousSessions', 'agentHistory',
 ] as const satisfies readonly (keyof Session)[];
 
 /**

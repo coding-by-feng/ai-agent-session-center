@@ -4,8 +4,10 @@
 //   GET /api/sessions/:id/disk → { ok, freeBytes, totalBytes, path }
 //
 // The server resolves the folder from the session (its project folder, else the home folder), so a caller never
-// names a path to probe. This Mac only, like /api/session-memory: another device gets 404 (a phone's profile has
-// no rule for it either). A session running over SSH on another host gets 404 too: this Mac's disk says nothing
+// names a path to probe. Since Dec 11 2026 a signed-in device that can see the session (`canSeeSession`: this Mac,
+// or a session shared with remote devices) gets it too, so a connected computer's window shows that computer's own
+// disk. Another device gets 404 for a hidden session exactly as for an unknown id, and never the home-folder path
+// (the reply leaves `path` out). A phone's profile has no rule for the route, so a phone still gets 404. A session running over SSH on another host gets 404 too: this Mac's disk says nothing
 // about that host's. Free space is what `statfs` calls available to this user (`bavail`); on APFS that leaves out
 // purgeable space, so Finder can show more. Readings are cached per folder for DISK_CACHE_MS.
 
@@ -14,12 +16,15 @@ import { homedir } from 'os';
 import { Router, type Request, type Response } from 'express';
 import log from './logger.js';
 import { isLocalRequest } from './requestLocality.js';
+import { canSeeSession } from './sessionVisibility.js';
 
 export const DISK_CACHE_MS = 30_000;
 
 export interface DiskSessionRef {
   projectPath?: string | null;
   sshHost?: string | null;
+  /** Shared with remote devices (session-visibility); absent = hidden. */
+  remoteVisible?: boolean | null;
 }
 
 export interface DiskReading {
@@ -60,18 +65,22 @@ export function createDiskUsageRouter(deps: DiskUsageDeps): Router {
 
   const router = Router();
   router.get('/sessions/:id/disk', async (req: Request, res: Response) => {
-    if (!isLocal(req)) { res.status(404).json({ ok: false, error: 'Not found' }); return; }
+    const local = isLocal(req);
     const id = typeof req.params.id === 'string' ? req.params.id : '';
     const session = deps.getSession(id);
+    // One answer for "hidden" and "no such session" off this Mac, or the route lists which ids exist.
+    if (!local && !canSeeSession(false, session)) { res.status(404).json({ ok: false, error: 'Not found' }); return; }
     if (!session) { res.status(404).json({ ok: false, error: 'Session not found' }); return; }
     if (!deps.isLocalHost(session.sshHost ?? undefined)) {
       res.status(404).json({ ok: false, error: 'The session runs on another host', reason: 'remote-host' });
       return;
     }
-    const path = session.projectPath && session.projectPath.startsWith('/') ? session.projectPath : home;
+    const ownFolder = Boolean(session.projectPath && session.projectPath.startsWith('/'));
+    const path = ownFolder ? (session.projectPath as string) : home;
     try {
       const { freeBytes, totalBytes } = await reading(path);
-      res.json({ ok: true, freeBytes, totalBytes, path });
+      // Another device already sees a shared session's project folder; the home folder it doesn't.
+      res.json(local || ownFolder ? { ok: true, freeBytes, totalBytes, path } : { ok: true, freeBytes, totalBytes });
     } catch (err) {
       log.debug('disk', `statfs ${path} failed: ${err instanceof Error ? err.message : String(err)}`);
       res.status(404).json({ ok: false, error: 'Disk reading unavailable', reason: 'unreadable' });

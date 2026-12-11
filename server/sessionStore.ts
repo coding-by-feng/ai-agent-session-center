@@ -37,6 +37,7 @@ import { checkTurnInterrupted, readTranscriptTail, TYPED_PROMPT_MARKER_MS, type 
 import { emitTerminalHook } from './hookSignals.js';
 import { asksForProceed, lastAnswerAsksForProceed } from './proceedRequest.js';
 import { isCodexSession } from './sessionKillPolicy.js';
+import type { CodexStartupRetry } from './codexStartupRetry.js';
 import { stripCodexMemoryCitation } from './codexMemoryCitation.js';
 import {
   findPendingSubagentMatch, handleTeamMemberEnd, addPendingSubagent,
@@ -1006,6 +1007,8 @@ export function handleEvent(hookData: HookPayload): HandleEventResult | null {
     log.debug('session', `Interruption cleared for ${session_id?.slice(0, 8)} by ${hook_event_name}`);
     session.interruption = null;
   }
+  // Any hook means the CLI is up: a start-up failure shown on the card is over (Dec 11 2026).
+  if (session.startupError) session.startupError = null;
 
   // Claude's suggested next prompt (promptSuggestionCapture.ts) answers the turn that just ended:
   // any hook of a new turn, the end of this one or a /clear makes it stale. A Stop watches again.
@@ -1696,6 +1699,34 @@ export function setLaunchResumeId(sessionId: string, resumeId: string): void {
   invalidateSessionsCache();
   // The workspace auto-save reads it off the client's copy, which may hear nothing else until a prompt.
   broadcastAsync({ type: WS_TYPES.SESSION_UPDATE, session: { ...updated } }).catch(() => { /* the next update carries it */ });
+}
+
+/**
+ * A Switch agent (agentSwitch.ts, Dec 11 2026): the card now runs `cliSource` from `startupCommand`. The previous
+ * agent's model, effort, runtime and transcript go (they were its own), and `agentHistory` gains the one it left.
+ * Set right after the restart opened the new terminal and before the new agent's first hook: Priority 3 adopts a
+ * CONNECTING card only for its own agent.
+ */
+export function setSessionAgent(sessionId: string, patch: { cliSource: string; startupCommand: string; agentHistory: NonNullable<Session['agentHistory']> }): Session | null {
+  const id = resolveSessionId(sessionId) ?? sessionId;
+  const session = sessions.get(id);
+  if (!session) return null;
+  const updated: Session = {
+    ...session,
+    cliSource: patch.cliSource,
+    startupCommand: patch.startupCommand,
+    agentHistory: patch.agentHistory,
+    model: '',
+    effortLevel: undefined,
+    runtime: undefined,
+    transcriptPath: undefined,
+    launchResumeId: undefined,
+  };
+  sessions.set(id, updated);
+  noteSessionLaunch(updated);
+  invalidateSessionsCache();
+  broadcastAsync({ type: WS_TYPES.SESSION_UPDATE, session: { ...updated } }).catch(() => { /* the next update carries it */ });
+  return { ...updated };
 }
 
 /**
@@ -2834,11 +2865,35 @@ registerTerminalExitCallback((terminalId: string) => {
 // Deliberately does NOT touch `session.status`: the turn really has ended, and
 // re-labelling it would confuse the queue's own gates. The interruption is a
 // separate, additive fact about WHY it ended.
+let codexStartupRetry: CodexStartupRetry | null = null;
+/** Wired by server/index.ts, which can reach the Restart path (apiRouter.ts) without an import cycle. */
+export function setCodexStartupRetry(retry: CodexStartupRetry | null): void {
+  codexStartupRetry = retry;
+}
+
+/** Show on the card that its Codex failed to start and was not (or no longer) relaunched. */
+export function markSessionStartupFailed(sessionId: string, line: string, retried: boolean): void {
+  const session = sessions.get(resolveSessionId(sessionId) ?? sessionId);
+  if (!session || session.status === SESSION_STATUS.ENDED) return;
+  session.startupError = { line, retried, at: Date.now() };
+  invalidateSessionsCache();
+  void broadcastSessionUpdate(session);
+}
+
 registerTerminalFaultCallback((terminalId: string, fault) => {
   for (const [id, session] of sessions) {
     // Ops shells are bare login shells — they never run an agent turn.
     if (session.terminalId !== terminalId) continue;
     if (session.status === SESSION_STATUS.ENDED) continue;
+    if (fault.kind === 'startup_failed') {
+      // A Codex that has not started a turn (Dec 11 2026): relaunched once (codexStartupRetry.ts). The same
+      // words in a working session are its turn's business, not a start-up failure.
+      const starting = session.status === SESSION_STATUS.IDLE || session.status === SESSION_STATUS.CONNECTING;
+      if (!starting || !isCodexSession(session) || !codexStartupRetry) return;
+      const outcome = codexStartupRetry.onFailure(id, fault.line);
+      log.info('session', `CODEX START FAILED on ${id.slice(0, 8)} (${outcome}): ${fault.line.slice(0, 80)}`);
+      return;
+    }
     session.interruption = {
       kind: fault.kind,
       line: fault.line,
@@ -3238,6 +3293,7 @@ export function beginSessionRestart(
   session.waitingDetail = null;
   session.pendingRequest = null;
   session.interruption = null;
+  session.startupError = null;
   session.userCancelledAt = null;
   session.subagentCount = 0;
   session.backgroundTaskCount = 0;

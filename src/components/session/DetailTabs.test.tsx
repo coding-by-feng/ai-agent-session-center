@@ -7,6 +7,17 @@ import { useSessionStore } from '@/stores/sessionStore';
 import { useNotesStore } from '@/stores/notesStore';
 import { useQueueStore } from '@/stores/queueStore';
 
+/**
+ * Opens a tab by its label (Dec 11 2026): from the strip, or from the ⋯ menu where COMMANDS, AI POPUPS and an idle
+ * AGENTS wait while closed.
+ */
+function openTab(label: string): void {
+  const inStrip = Array.from(document.querySelectorAll('[data-tab-strip] [data-tab]')).find((el) => el.textContent?.startsWith(label));
+  if (inStrip) { fireEvent.click(inStrip); return; }
+  fireEvent.click(screen.getByRole('button', { name: 'More tabs' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: label }));
+}
+
 describe('DetailTabs', () => {
   const defaultProps = {
     terminalContent: <div>Terminal Content</div>,
@@ -20,15 +31,12 @@ describe('DetailTabs', () => {
     try { localStorage.removeItem('active-tab'); } catch { /* ignore */ }
   });
 
-  it('renders all 7 tab buttons', () => {
+  it('shows TERMINAL, CONVERSATION and PROJECT, with COMMANDS, AI POPUPS and AGENTS under ⋯ (Dec 11 2026)', () => {
     render(<DetailTabs {...defaultProps} />);
-    expect(screen.getByText('PROJECT')).toBeInTheDocument();
-    expect(screen.getByText('TERMINAL')).toBeInTheDocument();
-    expect(screen.getByText('COMMANDS')).toBeInTheDocument();
-    expect(screen.getByText('CONVERSATION')).toBeInTheDocument();
-    expect(screen.getByText('AI POPUPS')).toBeInTheDocument();
-    expect(screen.getByText('AGENTS')).toBeInTheDocument();
-    expect(screen.getByText('AI POPUPS')).toBeInTheDocument();
+    const strip = Array.from(document.querySelectorAll('[data-tab-strip] [data-tab]')).map((el) => (el as HTMLElement).dataset.tab);
+    expect(strip).toEqual(['terminal', 'conversation', 'project']);
+    fireEvent.click(screen.getByRole('button', { name: 'More tabs' }));
+    expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual(['COMMANDS', 'AI POPUPS', 'AGENTS']);
     // NOTES left the desktop tabs (Nov 18 2026); the phone's Info › Notes keeps them.
     expect(screen.queryByText('NOTES')).toBeNull();
   });
@@ -46,20 +54,20 @@ describe('DetailTabs', () => {
 
   it('switches to AI popups tab on click', () => {
     render(<DetailTabs {...defaultProps} />);
-    fireEvent.click(screen.getByText('AI POPUPS'));
+    openTab('AI POPUPS');
     expect(screen.getByText('AI Popups Content')).toBeInTheDocument();
   });
 
   it('calls onTabChange callback when tab changes', () => {
     const onTabChange = vi.fn();
     render(<DetailTabs {...defaultProps} onTabChange={onTabChange} />);
-    fireEvent.click(screen.getByText('AI POPUPS'));
+    openTab('AI POPUPS');
     expect(onTabChange).toHaveBeenCalledWith('aiPopups');
   });
 
   it('persists active tab to localStorage', () => {
     render(<DetailTabs {...defaultProps} />);
-    fireEvent.click(screen.getByText('AI POPUPS'));
+    openTab('AI POPUPS');
     expect(localStorage.getItem('active-tab')).toBe('aiPopups');
   });
 
@@ -277,7 +285,7 @@ describe('DetailTabs — AGENTS tab', () => {
 
   it('shows the AGENTS tab content when clicked', () => {
     render(<DetailTabs {...defaultProps} sessionId="s1" />);
-    fireEvent.click(screen.getByText('AGENTS'));
+    openTab('AGENTS');
     expect(screen.getByText('Agents Content')).toBeInTheDocument();
   });
 
@@ -288,10 +296,12 @@ describe('DetailTabs — AGENTS tab', () => {
     expect(screen.getByLabelText('2 agents working or waiting on you')).toBeInTheDocument();
   });
 
-  it('shows no chip when no agent is working', () => {
+  it('moves under ⋯ with no chip when no agent is working (Dec 11 2026)', () => {
     seedSession([run('c', 'done')]);
     render(<DetailTabs {...defaultProps} sessionId="s1" />);
-    expect(document.querySelector('[data-tab="agents"]')?.textContent).toBe('AGENTS');
+    expect(document.querySelector('[data-tab="agents"]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'More tabs' }));
+    expect(screen.getByRole('menuitem', { name: 'AGENTS' })).toBeInTheDocument();
   });
 });
 
@@ -344,17 +354,17 @@ describe('DetailTabs — the ACTIVITY tab of a central session', () => {
     try { localStorage.clear(); } catch { /* ignore */ }
   });
 
-  it('is not a tab for a session that is no central: the strip stays the seven it had', () => {
+  it('is not a tab for a session that is no central: the strip stays as it was', () => {
     render(<DetailTabs {...baseProps} />);
 
-    expect(tabIds()).toEqual(['project', 'terminal', 'commands', 'conversation', 'aiPopups', 'agents']);
+    expect(tabIds()).toEqual(['terminal', 'conversation', 'project']);
     expect(screen.queryByText('ACTIVITY')).toBeNull();
   });
 
   it('is the last tab, after AGENTS, when the panel gives it content', () => {
     render(<DetailTabs {...withActivity} />);
 
-    expect(tabIds()).toEqual(['project', 'terminal', 'commands', 'conversation', 'aiPopups', 'agents', 'activity']);
+    expect(tabIds()).toEqual(['terminal', 'conversation', 'project', 'activity']);
     expect(screen.getByText('ACTIVITY')).toBeInTheDocument();
   });
 
@@ -423,9 +433,9 @@ describe('DetailTabs — the ACTIVITY tab of a central session', () => {
   it('leaves the other tabs as they were', () => {
     render(<DetailTabs {...withActivity} />);
 
-    fireEvent.click(screen.getByText('AI POPUPS'));
+    openTab('AI POPUPS');
     expect(screen.getByText('AI Popups Content')).toBeInTheDocument();
-    fireEvent.click(screen.getByText('AGENTS'));
+    openTab('AGENTS');
     expect(screen.getByText('Agents Content')).toBeInTheDocument();
     expect(screen.queryByText('Activity Content')).toBeNull();
   });
@@ -486,12 +496,12 @@ describe('DetailTabs: BROWSER tab (Dec 8 2026)', () => {
 
   const tabIds = () => Array.from(document.querySelectorAll('[data-tab]')).map((el) => el.getAttribute('data-tab'));
 
-  it('is there only when the panel gives it content, right after TERMINAL', () => {
+  it('is there only when the panel gives it content, right after PROJECT', () => {
     const { unmount } = render(<DetailTabs {...props} />);
     expect(tabIds()).not.toContain('browser');
     unmount();
     render(<DetailTabs {...props} browserContent={<div>Browser Content</div>} />);
-    expect(tabIds().slice(0, 3)).toEqual(['project', 'terminal', 'browser']);
+    expect(tabIds().slice(0, 4)).toEqual(['terminal', 'conversation', 'project', 'browser']);
     fireEvent.click(screen.getByText('BROWSER'));
     expect(screen.getByText('Browser Content')).toBeInTheDocument();
   });

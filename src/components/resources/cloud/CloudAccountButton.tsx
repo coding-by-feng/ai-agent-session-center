@@ -34,15 +34,18 @@ function accountWords(status: CloudStatus, loaded: boolean, failed: boolean): { 
 export default function CloudAccountButton({
   className,
   onClose,
+  label,
 }: {
   className?: string;
   /** After the dialog closes (ResourcesView drops an old Connection link from the URL). */
   onClose?: () => void;
+  /** What the button says instead of the device name (AGENDA says whether its tasks sync). */
+  label?: { text: string; spoken: string };
 }) {
   const { status, loaded, error } = useCloudSession();
   const activeModal = useUiStore((s) => s.activeModal);
   const openModal = useUiStore((s) => s.openModal);
-  const words = accountWords(status, loaded, Boolean(error));
+  const words = label ?? accountWords(status, loaded, Boolean(error));
   return (
     <>
       <Button

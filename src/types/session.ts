@@ -474,6 +474,16 @@ export interface SessionContextParts {
   output?: number;
 }
 
+/** One agent a card ran before it switched (Session.agentHistory). */
+export interface AgentHistoryEntry {
+  kind: string;
+  /** That agent's own session id, to resume it by. */
+  sessionId: string;
+  /** Its launch line, for its flags. */
+  command: string;
+  at: number;
+}
+
 export interface Session {
   sessionId: string;
   status: SessionStatus;
@@ -540,6 +550,12 @@ export interface Session {
    * auto-resume watchdog reads as "recovered". Absent on a healthy session.
    */
   interruption?: SessionInterruption | null;
+  /**
+   * Codex stopped before it took a prompt and AASC gave up relaunching it (server/codexStartupRetry.ts,
+   * Dec 11 2026): the line Codex printed, and whether AASC already retried once. Cleared by a restart
+   * or by the next hook. Live only.
+   */
+  startupError?: { line: string; retried: boolean; at: number } | null;
   /** The newest `/btw` exchanges seen in this session's terminal, oldest first (phone Chat). */
   btwAnswers?: BtwAnswer[];
   /** Claude's suggested next prompt for this session, while it still stands (Claude only; Oct 26 2026). */
@@ -636,6 +652,11 @@ export interface Session {
    * fresh CLI (Oct 30 2026). Read through `resumableIdOf` (server) / `savedIdentityOf` (snapshot).
    */
   launchResumeId?: string;
+  /**
+   * The agents this card ran before a Switch agent (Dec 11 2026, server/agentSwitch.ts), oldest first: switching back
+   * to one resumes its own conversation (`sessionId` + its launch `command`) instead of starting it fresh.
+   */
+  agentHistory?: AgentHistoryEntry[];
   previousSessions?: ArchivedSession[];
   isHistorical?: boolean;
 

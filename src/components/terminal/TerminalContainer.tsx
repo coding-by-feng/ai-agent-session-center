@@ -64,6 +64,8 @@ interface TerminalContainerProps {
   onRestart?: () => void;
   /** A restart is in flight: the toolbar button stays but cannot be pressed again. */
   restartPending?: boolean;
+  /** Switch agent (Dec 11 2026): the card the toolbar's Switch agent menu acts on. Hidden when omitted. */
+  switchAgentSessionId?: string;
   /** Pop this terminal out into its own OS window (Electron only). When omitted
    *  the toolbar pop-out button is hidden (e.g. floating forks / the popout view
    *  itself, which must not re-pop-out). */
@@ -97,6 +99,7 @@ export default memo(function TerminalContainer({
   onClone,
   onRestart,
   restartPending,
+  switchAgentSessionId,
   onPopOut,
   originSessionId,
   controlSessionId,
@@ -472,9 +475,11 @@ export default memo(function TerminalContainer({
           if (msg.terminalId === terminalId) {
             setIsClosed(true);
           }
-        } else if (isPhone && msg.type === 'terminal_error' && msg.terminalId === terminalId
-                   && typeof msg.error === 'string') {
-          setSocketNotice({ terminalId: msg.terminalId, message: msg.error });
+        } else if (msg.type === 'terminal_error' && msg.terminalId === terminalId && typeof msg.error === 'string') {
+          // The phone keeps it under its input box; a desktop (a remote computer's window) gets a toast, so
+          // keystrokes the server refused are never silent (Dec 11 2026).
+          if (isPhone) setSocketNotice({ terminalId: msg.terminalId, message: msg.error });
+          else showToast(msg.error, 'warning', 5000);
         }
       } catch {
         // not JSON or not terminal message
@@ -706,6 +711,7 @@ export default memo(function TerminalContainer({
         onClone={liteDesktop ? undefined : onClone}
         onRestart={onRestart}
         restartPending={restartPending}
+        switchAgentSessionId={switchAgentSessionId}
         onPopOut={liteDesktop ? undefined : onPopOut}
         onToggleSearch={showReader ? searchChat : toggleSearch}
         searchOpen={!showReader && search.open}
@@ -864,6 +870,7 @@ export default memo(function TerminalContainer({
               onFork={liteDesktop ? undefined : onFork}
               onRestart={onRestart}
               restartPending={restartPending}
+              switchAgentSessionId={switchAgentSessionId}
               onToggleSearch={toggleSearch}
               searchOpen={search.open}
               isFullscreen={isFullscreen}

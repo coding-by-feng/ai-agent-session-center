@@ -18,6 +18,7 @@
 import { lazy, Suspense, useState, type MouseEvent } from 'react';
 import type { AssistantItem } from '@/lib/chat/buildChatItems';
 import CopyButton from '../CopyButton';
+import { ThoughtMark } from './ThinkingRow';
 import ReadAloudButton from '../../ReadAloudButton';
 import { SparkIcon } from '../../phoneIcons';
 import { usePhoneAiScopeOn, usePhoneAiStore } from '@/stores/phoneAiStore';
@@ -52,6 +53,8 @@ export default function AssistantText({ item, sessionId }: AssistantTextProps) {
     : undefined;
   return (
     <div className={styles.assistant} data-ai-context="" onClick={reveal}>
+      {/* Floats at the start of the first line (Dec 11 2026): the thinking before this reply, without a row. */}
+      <ThoughtMark thought={item.thought} className={styles.thoughtFloat} />
       <Suspense fallback={<p className={styles.plainText}>{item.text}</p>}>
         <ChatMarkdown text={item.text} />
       </Suspense>
@@ -64,18 +67,20 @@ export default function AssistantText({ item, sessionId }: AssistantTextProps) {
         </button>
       )}
       {showActions && (
-        <div className={styles.answerActions}>
-          <CopyButton text={item.text} className={styles.answerBtn} label="Copy this answer" />
-          {canRead && <ReadAloudButton speakKey={speakKey} source={() => item.text} />}
+        // Icon buttons (Dec 11 2026): a row of labelled buttons under every answer was heavy. Each keeps its name
+        // as aria-label and tooltip, and its 44px target on touch.
+        <div className={`${styles.answerActions} ${styles.answerActionsCompact}`}>
+          <CopyButton text={item.text} className={`${styles.answerBtn} ${styles.answerIcon}`} label="Copy this answer" iconOnly />
+          {canRead && <ReadAloudButton speakKey={speakKey} source={() => item.text} iconOnly className={`${styles.answerBtn} ${styles.answerIcon}`} />}
           {canAsk && (
             <button
               type="button"
-              className={styles.answerBtn}
+              className={`${styles.answerBtn} ${styles.answerIcon}`}
               aria-label="Ask AI about this answer"
+              title="Ask AI about this answer"
               onClick={() => usePhoneAiStore.getState().ask(sessionId, { text: item.text })}
             >
               <SparkIcon />
-              <span>Ask AI</span>
             </button>
           )}
         </div>

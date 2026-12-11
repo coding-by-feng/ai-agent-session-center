@@ -335,6 +335,16 @@ describe('POST /api/sessions/:id/restart-terminal — what a restart must not ge
     expect(mocks.closeTerminalAndWait).not.toHaveBeenCalled();
   });
 
+  // Dec 11 2026: a Codex that failed to start never took a prompt, so a fresh relaunch loses nothing.
+  it('relaunches a Codex card with no id and no prompts as a fresh Codex', async () => {
+    await store.createTerminalSession(OLD_TERMINAL, { host: 'localhost', workingDir: DIR, command: 'codex' });
+    const { status } = await restart(OLD_TERMINAL);
+    expect(status).toBe(200);
+    const [, typed] = mocks.writeWhenReady.mock.calls[0] as [string, string];
+    expect(typed).toMatch(/^codex\b/);
+    expect(typed).not.toContain('resume');
+  });
+
   // Oct 30 2026: Codex sends no hook on `codex resume`, so a restored Codex card nobody prompted keeps its
   // terminal id. Its restart used to be refused; it resumes the thread its restore resumed instead.
   it('restarts a restored Codex card still keyed by its terminal id onto the thread its restore resumed', async () => {

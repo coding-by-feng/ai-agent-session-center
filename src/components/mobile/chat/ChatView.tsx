@@ -47,6 +47,9 @@ import { useChatLive } from './useChatLive';
 import { useChatScroll } from './useChatScroll';
 import { useSearchHighlight } from './useSearchHighlight';
 import { useTerminalPeek } from './useTerminalPeek';
+import ChatStartCard from './ChatStartCard';
+import { parseCliBanner, startupErrorOf } from '@/lib/chat/cliBanner';
+import { requestSessionRestart } from '@/lib/restartSession';
 import { ArrowDownIcon } from './chatViewIcons';
 import styles from '@/styles/modules/mobile/Chat.module.css';
 
@@ -176,6 +179,32 @@ export default function ChatView({ session, onTerminal, onPullBack, popup, onOpe
 
   if (nothingYet) {
     const fresh = data.cli !== null && (session.promptHistory?.length ?? 0) === 0;
+    // A Claude or Codex with no prompt yet, or one that failed to start: a formatted start card, not the raw
+    // terminal (Dec 11 2026). A shell, or a transcript still being found, keeps the terminal below.
+    const startupError = session.startupError ?? null;
+    if (session.terminalId && !popup && data.cli !== null && (fresh || startupError)) {
+      const banner = parseCliBanner(peek);
+      const shownError = startupError
+        ? {
+            line: startupErrorOf([startupError.line]) ?? startupError.line,
+            note: startupError.retried ? 'AASC relaunched it once, and it failed again.' : 'AASC couldn’t relaunch it on its own.',
+          }
+        : (() => { const line = startupErrorOf(peek); return line ? { line, note: null } : null; })();
+      return (
+        <ChatStartCard
+          agent={banner.agent ?? (data.cli === 'codex' ? 'Codex' : 'Claude Code')}
+          version={banner.version}
+          folder={banner.folder ?? session.projectPath ?? null}
+          state={banner.agent && session.status !== 'connecting' ? 'ready' : 'starting'}
+          error={shownError}
+          onTerminal={onTerminal}
+          onRestart={async () => {
+            const result = await requestSessionRestart(sessionId);
+            return result.ok ? null : result.error;
+          }}
+        />
+      );
+    }
     if (session.terminalId) {
       const [title, message] = popup
         ? ['Writing the answer…', 'It shows up here as the agent writes it. Until then, this is its terminal.']

@@ -9,6 +9,7 @@ import type { SelectOption } from '@/components/ui/Select';
 import type { TerminalWidthMode } from '@/lib/terminalGeometry';
 import type { AgentVoiceKind } from '@/lib/agentVoice';
 import Tooltip from '@/components/ui/Tooltip';
+import SwitchAgentMenu from './SwitchAgentMenu';
 import { tooltips } from '@/lib/tooltips';
 import styles from '@/styles/modules/Terminal.module.css';
 
@@ -359,6 +360,8 @@ interface TerminalToolbarProps {
   onRestart?: () => void;
   /** A restart is in flight: the button is shown but cannot be pressed again. */
   restartPending?: boolean;
+  /** Switch agent (Dec 11 2026): the card whose agent the menu after Restart switches. Hidden when omitted. */
+  switchAgentSessionId?: string;
   /** Pop this terminal out into its own OS window (Electron only). */
   onPopOut?: () => void;
   /** Open / close find-in-terminal (Nov 6 2026); no button without it. */
@@ -414,6 +417,7 @@ export default function TerminalToolbar({
   onClone,
   onRestart,
   restartPending = false,
+  switchAgentSessionId,
   onPopOut,
   onToggleSearch,
   searchOpen = false,
@@ -604,6 +608,7 @@ export default function TerminalToolbar({
           </button>
         </Tooltip>
       )}
+      {switchAgentSessionId && <SwitchAgentMenu sessionId={switchAgentSessionId} />}
 
       {onClone && (
         <Tooltip {...tooltips.termClone}>

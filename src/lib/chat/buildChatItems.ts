@@ -90,6 +90,11 @@ interface ItemBase {
   timestamp: number;
   sig: string;
   searchText: string;
+  /**
+   * The thinking that came right before this row, folded into it (Dec 11 2026): a "Thought" row has nothing to
+   * open and took a row before almost every step. `durationMs` when the CLI said how long.
+   */
+  thought?: { durationMs?: number };
 }
 
 export interface UserItem extends ItemBase { kind: 'user'; text: string; images: number; truncated: boolean }
@@ -418,6 +423,43 @@ function fold(flat: Flat[]): ChatItem[] {
   return out;
 }
 
+// ── Thinking folds into the row after it ─────────────────────────────────────
+
+/** The rows a thought may sit on: the step it led to. */
+const THOUGHT_TARGETS: ReadonlySet<ChatItem['kind']> = new Set(['assistant', 'tool', 'tool-group']);
+
+/**
+ * A thinking row followed by an answer, a call or a group becomes that row's `thought` (Dec 11 2026). Thinking at
+ * the end (still going on) or before anything else (a question, the person's prompt) keeps its own row.
+ */
+function attachThoughts(items: ChatItem[]): ChatItem[] {
+  const out: ChatItem[] = [];
+  let pending: ThinkingItem | null = null;
+  for (const item of items) {
+    if (item.kind === 'thinking') {
+      if (pending) {
+        const before: ThinkingItem = pending;
+        const durationMs: number = (before.durationMs ?? 0) + (item.durationMs ?? 0);
+        pending = { ...before, length: before.length + item.length, ...(durationMs > 0 ? { durationMs } : {}) };
+      } else {
+        pending = item;
+      }
+      continue;
+    }
+    if (pending && THOUGHT_TARGETS.has(item.kind)) {
+      const thought = pending.durationMs ? { durationMs: pending.durationMs } : {};
+      out.push({ ...item, thought, sig: `${item.sig}|t${pending.durationMs ?? 0}` } as ChatItem);
+      pending = null;
+      continue;
+    }
+    if (pending) out.push(pending);
+    pending = null;
+    out.push(item);
+  }
+  if (pending) out.push(pending);
+  return out;
+}
+
 // ── Finishing touches: answers, the latest plan, signatures, the queue ───────
 
 function finish(items: ChatItem[], live: boolean): ChatItem[] {
@@ -440,7 +482,7 @@ function finish(items: ChatItem[], live: boolean): ChatItem[] {
   return out.map((item) => {
     if (item.kind === 'tool' || item.kind === 'tool-group' || item.kind === 'subagent' || item.kind === 'question') return item;
     if (item.kind === 'todo') return { ...item, sig: `${item.latest}|${item.done}/${item.total}` };
-    if (item.kind === 'assistant') return { ...item, sig: `${item.isAnswer}|${item.latestAnswer}|${item.text.length}` };
+    if (item.kind === 'assistant') return { ...item, sig: `${item.isAnswer}|${item.latestAnswer}|${item.text.length}|t${item.thought ? item.thought.durationMs ?? 0 : '-'}` };
     if (item.kind === 'thinking') return { ...item, sig: `${item.length}|${item.durationMs ?? 0}` };
     if (item.kind === 'divider') return { ...item, sig: item.label };
     return { ...item, sig: item.key };
@@ -465,7 +507,7 @@ function queued(queue: readonly QueueLike[]): QueuedItem[] {
 }
 
 export function buildChatItems(entries: readonly ChatEntry[], options: BuildOptions = {}): ChatItem[] {
-  const items = finish(fold(flatten(entries, !!options.live, !!options.awaiting)), !!options.live && !options.awaiting);
+  const items = finish(attachThoughts(fold(flatten(entries, !!options.live, !!options.awaiting))), !!options.live && !options.awaiting);
   return options.queue?.length ? [...items, ...queued(options.queue)] : items;
 }
 

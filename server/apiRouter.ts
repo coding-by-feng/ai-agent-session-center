@@ -15,8 +15,9 @@ function str(val: unknown): string {
   if (Array.isArray(val)) return String(val[0] ?? '');
   return val != null ? String(val) : '';
 }
-import { findClaudeProcess, killSession, archiveSession, setSessionTitle, setSessionRemark, setSessionPinned, setPinnedOrder, setSessionRecap, setSessionRemoteVisible, setSessionAiPopupEnabled, setSessionHookLevel, setSessionAlertLevel, setSessionAccentColor, setSessionCharacterModel, setSummary, getSession, getAllSessions, detectSessionSource, createTerminalSession, findActiveSessionByConfig, deleteSessionFromMemory, clearAllSessions, resumeSession, reconnectSessionTerminal, reconnectOpsTerminal, registerSessionAlias, resolveSessionId, resumeQueueAfterCancel, syncPlanUsage, getSessionIdByTerminalId, clearSessionCentral, hasSplitTwin, healSplitCard, setLaunchResumeId, resumableIdOf } from './sessionStore.js';
-import { config as serverConfig, CONFIG_PATH as SERVER_CONFIG_PATH } from './serverConfig.js';
+import { findClaudeProcess, killSession, archiveSession, setSessionTitle, setSessionRemark, setSessionPinned, setPinnedOrder, setSessionRecap, setSessionRemoteVisible, setSessionAiPopupEnabled, setSessionHookLevel, setSessionAlertLevel, setSessionAccentColor, setSessionCharacterModel, setSummary, getSession, getAllSessions, detectSessionSource, createTerminalSession, findActiveSessionByConfig, deleteSessionFromMemory, clearAllSessions, resumeSession, reconnectSessionTerminal, reconnectOpsTerminal, registerSessionAlias, resolveSessionId, resumeQueueAfterCancel, syncPlanUsage, getSessionIdByTerminalId, clearSessionCentral, hasSplitTwin, healSplitCard, setLaunchResumeId, resumableIdOf, setSessionAgent } from './sessionStore.js';
+import { planSwitch, prepareHandoff, switchRefusal } from './agentSwitch.js';
+import { config as serverConfig, CONFIG_PATH as SERVER_CONFIG_PATH, CONFIG_DIR as SERVER_DATA_DIR } from './serverConfig.js';
 import { saveServerConfigKeys } from './mobile/accountEnrollSetting.js';
 import { getLocalIP } from './networkInfo.js';
 import { isShareNewSessionsOn, setShareNewSessions } from './shareDefault.js';
@@ -678,6 +679,11 @@ const killSessionSchema = z.object({
  */
 const restartSessionSchema = z.object({
   confirm: z.literal(true),
+});
+
+/** Switch agent (agentSwitch.ts): the CLI the card runs next. A JSON body, so it needs a preflight, like restart. */
+const switchAgentSchema = z.object({
+  to: z.enum(['claude', 'codex', 'opencode', 'antigravity']),
 });
 
 const titleSchema = z.object({
@@ -1752,7 +1758,11 @@ router.post('/sessions/:id/restart-terminal', async (req: Request, res: Response
     ? extraAgentResumeLine(restartKind, resumeId) === null
     : (commandStartsWithCli(launchCommand, 'claude') || commandStartsWithCli(launchCommand, 'codex'))
       && !CLAUDE_SESSION_UUID_RE.test(resumeId);
-  if (noResumableId) {
+  // A Codex with no prompts yet has no conversation to lose (its first prompt sends a hook), so a fresh relaunch is
+  // the same session (Dec 11 2026: the Formatted view's start card restarts a Codex that failed to start). A Claude
+  // card without hooks may still hold one AASC never heard about, so it stays refused.
+  const freshCodex = commandStartsWithCli(launchCommand, 'codex') && (session.promptHistory?.length ?? 0) === 0;
+  if (noResumableId && !freshCodex) {
     res.status(409).json({
       ok: false,
       error: 'This session has not reported its Claude session id yet (no hook has arrived), so a restart could not bring its conversation back',
@@ -1780,6 +1790,30 @@ router.post('/sessions/:id/restart-terminal', async (req: Request, res: Response
   }
 });
 
+// Switch agent (Dec 11 2026, agentSwitch.ts): restart the card's terminal on another CLI. The handoff file is written
+// first (from the card as it is now), and its one-line prompt comes back for the client to send once the agent is up.
+router.post('/sessions/:id/switch-agent', async (req: Request, res: Response) => {
+  const body = validateBody(switchAgentSchema, req.body, res);
+  if (!body) return;
+  const session = getSession(str(req.params.id));
+  if (!session) { res.status(404).json({ ok: false, error: 'Session not found' }); return; }
+  if (refuseSeatHeld(session, res)) return;
+  const refused = switchRefusal(session, body.to, readEnabledClis());
+  if (refused) { res.status(refused.status).json({ ok: false, error: refused.error }); return; }
+  try {
+    const plan = planSwitch(session, body.to, resumableIdOf(session), buildResumeCommand);
+    const handoff = prepareHandoff(session, plan, SERVER_DATA_DIR);
+    const outcome = await restartSessionTerminal(session.sessionId, plan.line, centralCaller(req));
+    if (!outcome.ok) { res.status(outcome.status).json({ ok: false, error: outcome.error }); return; }
+    setSessionAgent(session.sessionId, { cliSource: plan.to, startupCommand: plan.startupCommand, agentHistory: plan.agentHistory });
+    log.info('api', `Switched ${session.sessionId.slice(0, 8)} from ${plan.from} to ${plan.to}${plan.resumed ? ' (resumed its earlier conversation)' : ''}`);
+    res.json({ ok: true, terminalId: outcome.terminalId, prompt: handoff.prompt, resumed: plan.resumed });
+  } catch (err: unknown) {
+    log.error('api', `Switch agent failed: ${err instanceof Error ? err.message : String(err)}`);
+    res.status(500).json({ ok: false, error: 'Failed to switch the agent' });
+  }
+});
+
 /**
  * Restart a card to apply a Claude Code update (cliUpdateRestart.ts, Dec 2 2026): the toolbar Restart's
  * path, asked for by this Mac. Claude cards with a real session id only, like the route above.
@@ -1796,6 +1830,27 @@ export async function restartForCliUpdate(sessionId: string): Promise<boolean> {
     isTerminalLive,
   });
   if (!outcome.ok) log.warn('update-restart', `Restart of ${sessionId.slice(0, 8)} refused: ${outcome.error}`);
+  return outcome.ok;
+}
+
+/**
+ * Relaunch a Codex that failed to start (codexStartupRetry.ts, Dec 11 2026): the toolbar Restart's path, asked
+ * for by this Mac. With a known conversation id it resumes it; without one it relaunches only a card that has
+ * no prompts yet, since a fresh Codex is then the same thing (a card with history would lose its conversation).
+ */
+export async function restartForCodexStartup(sessionId: string): Promise<boolean> {
+  const session = getSession(sessionId);
+  if (!session || !/^[a-zA-Z0-9_-]+$/.test(session.sessionId)) return false;
+  const resumeId = resumableIdOf(session);
+  const launchCommand = session.startupCommand || session.sshCommand || session.sshConfig?.command || '';
+  if (!commandStartsWithCli(launchCommand, 'codex')) return false;
+  if (!CLAUDE_SESSION_UUID_RE.test(resumeId) && (session.promptHistory?.length ?? 0) > 0) return false;
+  const outcome = await restartSessionTerminal(session.sessionId, buildResumeCommand(session, resumeId), {
+    isLocal: true,
+    roomExists: (roomId) => roomsService.current().some((room) => room.id === roomId),
+    isTerminalLive,
+  });
+  if (!outcome.ok) log.warn('codex-start', `Relaunch of ${sessionId.slice(0, 8)} refused: ${outcome.error}`);
   return outcome.ok;
 }
 

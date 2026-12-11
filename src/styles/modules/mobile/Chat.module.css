@@ -612,3 +612,122 @@
   justify-content: flex-end;
   padding-top: var(--ph-space-2);
 }
+
+/* ---- Start card: a new agent session before its first prompt (Dec 11 2026, ChatStartCard) ---- */
+
+.startCard {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ph-space-2);
+  margin: var(--ph-space-3);
+  padding: var(--ph-space-3);
+  border: 1px solid var(--ph-separator, var(--ph-fill));
+  border-radius: var(--ph-radius-sm);
+  background: var(--ph-fill);
+  font-family: var(--ph-font);
+  min-width: 0;
+}
+
+.startCardHead {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ph-space-2);
+  min-width: 0;
+}
+
+.startCardAgent {
+  font-size: calc(17px * var(--ph-text-scale));
+  font-weight: 600;
+  color: var(--ph-text);
+}
+
+.startCardVersion,
+.startCardFolder {
+  font-family: var(--ph-font-mono);
+  font-size: calc(12px * var(--ph-text-scale));
+  color: var(--ph-text-secondary);
+}
+
+.startCardFolder {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+
+.startCardStatus {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ph-space-2);
+}
+
+.startCardDotReady,
+.startCardDotStarting {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--ph-status-finished);
+}
+
+.startCardDotStarting {
+  background: var(--ph-status-working);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .startCardDotStarting { animation: startCardPulse 1200ms ease-in-out infinite; }
+}
+
+@keyframes startCardPulse {
+  50% { opacity: 0.35; }
+}
+
+.startCardStatusText {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: calc(14px * var(--ph-text-scale));
+  color: var(--ph-text);
+}
+
+.startCardError {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ph-space-1);
+  padding: var(--ph-space-2) var(--ph-space-3);
+  border-radius: var(--ph-radius-sm);
+  border-left: 3px solid var(--ph-danger);
+  background: var(--ph-danger-tint);
+}
+
+.startCardErrorTitle {
+  margin: 0;
+  font-size: calc(14px * var(--ph-text-scale));
+  font-weight: 600;
+  color: var(--ph-text);
+}
+
+.startCardErrorLine {
+  margin: 0;
+  font-family: var(--ph-font-mono);
+  font-size: calc(12px * var(--ph-text-scale));
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  color: var(--ph-text);
+}
+
+.startCardErrorNote {
+  margin: 0;
+  font-size: calc(13px * var(--ph-text-scale));
+  color: var(--ph-text-secondary);
+}
+
+.startCardActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ph-space-2);
+  margin-top: var(--ph-space-1);
+}

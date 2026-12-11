@@ -3058,3 +3058,14 @@
   .autoEnterToggle::after,
   .autoSendToggle::after { content: ''; position: absolute; inset: -10px; }
 }
+
+/* A queue label with a drawn icon before its text (Dec 11 2026: replaced ★ ⟳ 🕐 ⏸ ⏳). */
+.queueGlyphLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.queueGlyphLabel > svg {
+  flex-shrink: 0;
+}

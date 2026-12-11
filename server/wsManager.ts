@@ -180,6 +180,10 @@ export function handleConnection(ws: WebSocket, identity?: ClientIdentity): void
       && !bindRemoteClientId(client._clientId, identity?.lineage ?? null, isLineageAlive)) {
     log.warn('ws', 'Remote socket presented a device id owned by another sign-in; connecting it anonymously');
     client._clientId = '';
+    // A browser that signed in again (a second tab, a re-login) keeps its stored id, which the earlier sign-in
+    // still owns: told so, it picks a fresh id and reconnects, instead of watching a terminal it can't type into
+    // (Dec 11 2026). The id stays bound to the sign-in that first used it.
+    try { client.send(JSON.stringify({ type: 'client_id_refused' })); } catch { /* closed mid-handshake */ }
   }
   client._lastDenyAt = new Map();
   if (client._clientId) {
@@ -512,7 +516,10 @@ function holdsControl(client: WsClient, terminalId: string, drives = true): bool
   // must still be shared NOW. Un-sharing doesn't wait for the device to
   // resubscribe; every write re-checks.
   if (!client._isLocal) {
-    if (!client._clientId) return false;
+    if (!client._clientId) {
+      if (drives) noticeTerminal(client, `anon:${terminalId}`, terminalId, 'This window can’t type here: its sign-in wasn’t recognised. Reload it to type again.');
+      return false;
+    }
     if (!canSubscribeToTerminal(client, terminalId)) return false;
   }
   // An unidentified LOCAL socket (an old cached client, or a non-browser
@@ -543,15 +550,19 @@ function holdsControl(client: WsClient, terminalId: string, drives = true): bool
   return false;
 }
 
-/** Tell a phone, at most every few seconds, why its keystrokes went nowhere. */
-function noticeAgentNotRunning(client: WsClient, terminalId: string): void {
-  const key = `agent:${terminalId}`;
+/** Tell a client, at most every few seconds per `key`, why its keystrokes went nowhere. */
+function noticeTerminal(client: WsClient, key: string, terminalId: string, error: string): void {
   const now = Date.now();
   if (now - (client._lastDenyAt.get(key) ?? 0) < CONTROL_DENY_NOTICE_MS || client.readyState !== 1) return;
   client._lastDenyAt.set(key, now);
   try {
-    client.send(JSON.stringify({ type: 'terminal_error', terminalId, error: 'A phone can type only while the agent is running' }));
+    client.send(JSON.stringify({ type: 'terminal_error', terminalId, error }));
   } catch { /* client vanished mid-send */ }
+}
+
+/** Tell a phone, at most every few seconds, why its keystrokes went nowhere. */
+function noticeAgentNotRunning(client: WsClient, terminalId: string): void {
+  noticeTerminal(client, `agent:${terminalId}`, terminalId, 'A phone can type only while the agent is running');
 }
 
 /**

@@ -118,6 +118,13 @@
   background: rgba(0, 229, 255, 0.1);
 }
 
+/* A toolbar button with a drawn icon (★ Pinned → PinIcon, Dec 11 2026). */
+.toolBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 /* ---- List ---- */
 .scrollBody {
   min-height: 0;

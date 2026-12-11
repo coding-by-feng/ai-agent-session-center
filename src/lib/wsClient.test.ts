@@ -365,3 +365,32 @@ describe('WsClient', () => {
     });
   });
 });
+
+describe('client_id_refused (Dec 11 2026)', () => {
+  it('takes a fresh device id and reconnects with it, once a minute at most', () => {
+    vi.useFakeTimers();
+    const onMessage = vi.fn();
+    const client = new WsClient({ url: '/ws', onMessage, onStatus: vi.fn() });
+    client.connect();
+    const first = lastCreatedWs;
+    first.simulateOpen();
+    const oldId = new URL(first.url).searchParams.get('clientId');
+
+    first.simulateMessage({ type: 'client_id_refused' });
+    expect(onMessage).not.toHaveBeenCalled();
+    expect(first.readyState).toBe(MockWebSocket.CLOSED);
+    first.simulateClose(1000);
+    vi.advanceTimersByTime(30_000);
+    const second = lastCreatedWs;
+    expect(second).not.toBe(first);
+    const newId = new URL(second.url).searchParams.get('clientId');
+    expect(newId).toBeTruthy();
+    expect(newId).not.toBe(oldId);
+
+    second.simulateOpen();
+    second.simulateMessage({ type: 'client_id_refused' });
+    expect(second.readyState).toBe(MockWebSocket.OPEN); // a second refusal inside a minute doesn't loop
+    client.dispose();
+    vi.useRealTimers();
+  });
+});

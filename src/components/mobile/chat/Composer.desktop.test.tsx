@@ -178,3 +178,16 @@ describe('Composer in the desktop Formatted view', () => {
     expect(calls.some((c) => c.url === '/api/terminal-files')).toBe(false);
   });
 });
+
+describe('status chips in the box’s toolbar (Dec 11 2026)', () => {
+  it('puts the model chip beside Send on the desktop, and under the box on the phone', () => {
+    const s = session();
+    const { unmount } = renderComposer(s, { runInTerminal: vi.fn() });
+    const chip = screen.getByRole('button', { name: /^Model .*: change$/ });
+    expect(sendButton().parentElement?.contains(chip)).toBe(true);
+    unmount();
+    renderComposer(s);
+    const phoneChip = screen.getByRole('button', { name: /^Model .*: change$/ });
+    expect(sendButton().parentElement?.contains(phoneChip)).toBe(false);
+  });
+});

@@ -1106,3 +1106,36 @@
 @media (prefers-reduced-motion: reduce) {
   .answerBtn { transition: none; }
 }
+
+/* Thinking folded into the next row (Dec 11 2026): a small bulb + time instead of its own "Thought" row. */
+.thoughtMark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  color: var(--ph-text-secondary);
+  font-size: var(--ph-size-secondary);
+  line-height: var(--ph-line-secondary);
+  font-variant-numeric: tabular-nums;
+}
+/* On a reply: at the start of its first line, the text flowing on beside it. */
+.thoughtFloat {
+  float: left;
+  margin: 2px 8px 0 0;
+}
+
+/* An answer's actions as icon buttons, at its end on the right (Dec 11 2026). */
+.answerActionsCompact {
+  justify-content: flex-end;
+  gap: 4px;
+  margin-top: 4px;
+  clear: both;
+}
+.answerIcon {
+  gap: 4px;
+  padding: 0 8px;
+}
+@media (hover: hover) and (pointer: fine) {
+  /* A mouse needs no 44px target: 32px keeps the row short on the desktop Formatted view. */
+  .answerIcon { min-width: 32px; min-height: 32px; }
+}

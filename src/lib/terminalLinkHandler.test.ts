@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { openTerminalUrl, TERMINAL_LINK_HANDLER } from './terminalLinkHandler';
+import { createTerminalLinkHandler, openTerminalUrl, osc8FilePath, TERMINAL_LINK_HANDLER } from './terminalLinkHandler';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -49,5 +49,44 @@ describe('localhost links and the session BROWSER tab (Dec 8 2026)', () => {
     expect(openTerminalUrl('https://example.com/')).toBe(true);
     expect(open).toHaveBeenCalledTimes(2);
     clear();
+  });
+});
+
+describe('Codex file links: OSC 8 hyperlinks to local paths (Dec 11 2026)', () => {
+  const range = { start: { x: 1, y: 1 }, end: { x: 10, y: 1 } };
+
+  it('reads a plain path, ~ and file:// targets, dropping a line suffix', () => {
+    expect(osc8FilePath('/Users/k/Movies/renders/x-v2.mp4')).toBe('/Users/k/Movies/renders/x-v2.mp4');
+    expect(osc8FilePath('/abs/path/app.py:12')).toBe('/abs/path/app.py');
+    expect(osc8FilePath('/abs/path/app.py:12:3')).toBe('/abs/path/app.py');
+    expect(osc8FilePath('/abs/doc.md#L40')).toBe('/abs/doc.md');
+    expect(osc8FilePath('~/notes/plan.md')).toBe('~/notes/plan.md');
+    expect(osc8FilePath('file:///Users/k/My%20Project/%E5%AE%A2%E6%88%B7.md')).toBe('/Users/k/My Project/客户.md');
+    expect(osc8FilePath('file://localhost/tmp/a.txt')).toBe('/tmp/a.txt');
+  });
+
+  it('opens nothing for other schemes or another host', () => {
+    for (const url of ['vscode://file/x', 'mailto:a@b.c', 'javascript:alert(1)', 'file://other-host/x', 'relative/x.md', '/', 'not a URL']) {
+      expect(osc8FilePath(url)).toBeNull();
+    }
+  });
+
+  it('hands a path link to openPath, keeps http on the browser path, and ignores the rest', () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const openPath = vi.fn();
+    const handler = createTerminalLinkHandler(openPath);
+    expect(handler.allowNonHttpProtocols).toBe(true);
+    const click = new MouseEvent('click', { clientX: 40, clientY: 50 });
+
+    handler.activate(click, '/Users/k/renders/x.mp4:7', range);
+    expect(openPath).toHaveBeenCalledWith('/Users/k/renders/x.mp4', click);
+
+    handler.activate(click, 'https://example.com/', range);
+    expect(open).toHaveBeenCalledWith('https://example.com/', '_blank', 'noopener,noreferrer');
+
+    handler.activate(click, 'javascript:alert(1)', range);
+    handler.activate(click, 'vscode://file/x', range);
+    expect(openPath).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledTimes(1);
   });
 });

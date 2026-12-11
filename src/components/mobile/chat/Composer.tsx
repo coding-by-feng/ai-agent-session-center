@@ -547,6 +547,55 @@ export default function Composer({ session, card, inputRef, desktop }: ComposerP
   const dismissable = failed || sender.state.phase === 'unsure';
   const longLabel = decision.label.length > 8;
 
+  // The working line, queue, agents, model and usage (Oct 30 2026: under the box). On the desktop Formatted view
+  // they sit in the box's own toolbar instead (Dec 11 2026): the row under the box was a whole row for a few chips.
+  const statusChips = (busy || queued > 0 || agents.total > 0 || modelLabel || usage.chip) ? (
+    <>
+      <WorkingChip session={session} />
+      {queued > 0 && (
+        // The count alone (Oct 20 2026: three chips share the row); its name says the rest.
+        <button type="button" className={`${styles.chip} ${styles.queueChip}`} onClick={openQueue} aria-label={`${queued} queued: open this session’s queue`}>
+          <QueueIcon /> <span>{queued}</span> <ChevronRightIcon />
+        </button>
+      )}
+      {agents.total > 0 && <AgentsChip progress={agents} onOpen={openAgents} />}
+      {modelLabel && (
+        <button
+          type="button"
+          className={`${styles.chip} ${styles.modelChip}`}
+          onClick={() => { if (!blocked) setSheet({ type: 'model', focus: 'model' }); }}
+          aria-label={`Model ${modelLabel}: change`}
+          aria-disabled={blocked ? true : undefined}
+          aria-describedby={blocked ? chipReasonId : undefined}
+        >
+          <span className={styles.modelText}>{modelLabel}</span>
+          {blocked && <span id={chipReasonId} className={styles.srOnly}>{blocked}</span>}
+        </button>
+      )}
+      {usage.chip && (
+        <button
+          type="button"
+          className={`${styles.chip} ${styles.usageChip}`}
+          onClick={() => setSheet({ type: 'usage' })}
+          aria-label={`${usage.ariaLabel} Show details.`}
+          aria-haspopup="dialog"
+        >
+          {usage.chip.context && (
+            <span className={styles.context} data-level={usage.chip.context.level}>
+              <ContextRing pct={usage.chip.context.pct} /> {usage.chip.context.pctText}
+            </span>
+          )}
+          {usage.chip.context && usage.chip.planText && <span aria-hidden="true">·</span>}
+          {usage.chip.planText && (
+            <span className={styles.planPart}>
+              {usage.chip.planText}{usage.chip.planHigh && <span aria-hidden="true"> ▲</span>}
+            </span>
+          )}
+        </button>
+      )}
+    </>
+  ) : null;
+
   return (
     <div className={styles.composer} data-testid="composer">
       {/* While a card waits it says who drives, and its answer takes control: no second banner. */}
@@ -653,7 +702,9 @@ export default function Composer({ session, card, inputRef, desktop }: ComposerP
           <span id={`${sessionId}-quick-hint`} className={styles.srOnly}>
             {quickBlocked ? `${quickBlocked}. ` : ''}{quickPending ? 'The last answer asks you to proceed. ' : ''}Hold to change what it sends.
           </span>
-          <span className={styles.spacer} />
+          {desktop && statusChips
+            ? <div className={styles.toolbarChips}>{statusChips}</div>
+            : <span className={styles.spacer} />}
           <DictateButton dictation={dictation} disabled={fieldOff} className={`${styles.tool} ${styles.mic}`} />
           <StopButton session={session} onError={setStopError} />
           <button
@@ -694,52 +745,7 @@ export default function Composer({ session, card, inputRef, desktop }: ComposerP
       {/* Under the box (Oct 30 2026): queue count, model and usage sit in the strip above the
           home indicator instead of between the working line and the box. Since Nov 13 2026 the
           working status leads it, in the bottom-left corner the model chip leaves free. */}
-      {(busy || queued > 0 || agents.total > 0 || modelLabel || usage.chip) && (
-        <div className={styles.chips}>
-          <WorkingChip session={session} />
-          {queued > 0 && (
-            // The count alone (Oct 20 2026: three chips share the row); its name says the rest.
-            <button type="button" className={`${styles.chip} ${styles.queueChip}`} onClick={openQueue} aria-label={`${queued} queued: open this session’s queue`}>
-              <QueueIcon /> <span>{queued}</span> <ChevronRightIcon />
-            </button>
-          )}
-          {agents.total > 0 && <AgentsChip progress={agents} onOpen={openAgents} />}
-          {modelLabel && (
-            <button
-              type="button"
-              className={`${styles.chip} ${styles.modelChip}`}
-              onClick={() => { if (!blocked) setSheet({ type: 'model', focus: 'model' }); }}
-              aria-label={`Model ${modelLabel}: change`}
-              aria-disabled={blocked ? true : undefined}
-              aria-describedby={blocked ? chipReasonId : undefined}
-            >
-              <span className={styles.modelText}>{modelLabel}</span>
-              {blocked && <span id={chipReasonId} className={styles.srOnly}>{blocked}</span>}
-            </button>
-          )}
-          {usage.chip && (
-            <button
-              type="button"
-              className={`${styles.chip} ${styles.usageChip}`}
-              onClick={() => setSheet({ type: 'usage' })}
-              aria-label={`${usage.ariaLabel} Show details.`}
-              aria-haspopup="dialog"
-            >
-              {usage.chip.context && (
-                <span className={styles.context} data-level={usage.chip.context.level}>
-                  <ContextRing pct={usage.chip.context.pct} /> {usage.chip.context.pctText}
-                </span>
-              )}
-              {usage.chip.context && usage.chip.planText && <span aria-hidden="true">·</span>}
-              {usage.chip.planText && (
-                <span className={styles.planPart}>
-                  {usage.chip.planText}{usage.chip.planHigh && <span aria-hidden="true"> ▲</span>}
-                </span>
-              )}
-            </button>
-          )}
-        </div>
-      )}
+      {!desktop && statusChips && <div className={styles.chips}>{statusChips}</div>}
 
       <input ref={photoInput} type="file" accept="image/*,video/*" multiple hidden onChange={onPhotos} data-testid="composer-photo-input" />
       <input ref={cameraInput} type="file" accept="image/*" capture="environment" hidden onChange={onPhotos} data-testid="composer-camera-input" />

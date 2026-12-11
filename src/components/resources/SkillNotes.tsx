@@ -29,6 +29,7 @@ import {
 import Button from '@/components/ui/Button';
 import CloudAliasControls from './CloudAliasControls';
 import IconButton from '@/components/ui/IconButton';
+import { HeartIcon } from '@/components/ui/icons';
 import TextInput from '@/components/ui/TextInput';
 import styles from '@/styles/modules/SkillNotes.module.css';
 
@@ -51,7 +52,7 @@ export function FavToggle({ resource }: { resource: ResourceSummary }) {
       tooltip={false}
       onClick={() => toggleFav(key)}
     >
-      <span aria-hidden="true">{fav ? '♥' : '♡'}</span>
+      <HeartIcon filled={fav} />
     </IconButton>
   );
 }

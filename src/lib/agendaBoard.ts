@@ -66,13 +66,20 @@ export function ageLabel(iso: string, now: Date): string | null {
 }
 
 /** "In progress · 12m": how long it has been in progress, from the minute tick the board already redraws on. */
-export function inProgressLabel(startedAt: string, now: Date): string {
+/** The in-progress chip's two parts: the words, which may be cut short, and the elapsed time (null under a minute). */
+export function inProgressParts(startedAt: string, now: Date): { label: string; time: string | null } {
+  const label = 'In progress';
   const minutes = Math.max(0, Math.floor((now.getTime() - Date.parse(startedAt)) / 60_000));
-  if (!Number.isFinite(minutes) || minutes < 1) return 'In progress';
-  if (minutes < 60) return `In progress · ${minutes}m`;
+  if (!Number.isFinite(minutes) || minutes < 1) return { label, time: null };
+  if (minutes < 60) return { label, time: `${minutes}m` };
   const hours = Math.floor(minutes / 60);
-  if (hours < 48) return `In progress · ${hours}h${minutes % 60 ? ` ${minutes % 60}m` : ''}`;
-  return `In progress · ${Math.floor(hours / 24)} d`;
+  if (hours < 48) return { label, time: `${hours}h${minutes % 60 ? ` ${minutes % 60}m` : ''}` };
+  return { label, time: `${Math.floor(hours / 24)} d` };
+}
+
+export function inProgressLabel(startedAt: string, now: Date): string {
+  const { label, time } = inProgressParts(startedAt, now);
+  return time ? `${label} · ${time}` : label;
 }
 
 function matchesQuick(task: AgendaTask, quick: AgendaQuickFilter, today: string, now: Date): boolean {

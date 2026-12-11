@@ -72,7 +72,8 @@ import QueueHistorySheet from './QueueHistorySheet';
 import LoopExcludeWindowsModal from './LoopExcludeWindowsModal';
 import BottomSheet, { ConfirmSheet } from '@/components/ui/BottomSheet';
 import Button from '@/components/ui/Button';
-import { AutoEnterIcon, AutoSendIcon, QueueGripIcon } from '@/components/ui/icons';
+import { AutoEnterIcon, AutoSendIcon, ClockIcon, LoopIcon, PauseIcon, QueueGripIcon, StarIcon } from '@/components/ui/icons';
+import QueueTypeLabel from './QueueTypeLabel';
 import ImagePreview from '@/components/ui/ImagePreview';
 import ViewModeSwitch from '@/components/ui/ViewModeSwitch';
 import styles from '@/styles/modules/Terminal.module.css';
@@ -911,8 +912,9 @@ export default function QueueTab({
     // next-fire (it has no cadence, it drains on demand).
     if (t === 'once' && !chained && !item.disabled) return null;
     const chipClass = t === 'loop' ? styles.queueTypeChipLoop : styles.queueTypeChipSchedule;
-    const chipLabel =
-      t === 'loop' ? `⟳ ${item.intervalMs ? formatInterval(item.intervalMs) : 'loop'}` : '🕐 sched';
+    const chipLabel = t === 'loop'
+      ? <><LoopIcon width={10} height={10} />{item.intervalMs ? formatInterval(item.intervalMs) : 'loop'}</>
+      : <><ClockIcon width={10} height={10} />sched</>;
     const total = totalChainSteps(item);
     const cur = currentChainStep(item);
     // Loops silenced by per-item or session-level quiet hours get
@@ -1005,7 +1007,7 @@ export default function QueueTab({
               }
               aria-label="Toggle favorite"
             >
-              {item.historyId != null ? '★' : '☆'}
+              <StarIcon filled={item.historyId != null} />
             </button>
           </>
         )}
@@ -1591,7 +1593,7 @@ export default function QueueTab({
                           : 'Fire once at a specific date/time'
                   }
                 >
-                  {t === 'once' ? '★ Once' : t === 'loop' ? '⟳ Loop' : '🕐 Schedule'}
+                  <QueueTypeLabel type={t} />
                 </button>
               );
             })}
@@ -1843,16 +1845,16 @@ export default function QueueTab({
             const statusSuffix = suffixParts.length > 0 ? ` (${suffixParts.join(', ')})` : '';
             return (
               <div className={styles.queueStatusRow}>
-                <span>
+                <span className={styles.queueGlyphLabel}>
                   {automationConfig.paused
-                    ? '⏸ Paused'
+                    ? <><PauseIcon width={10} height={10} />Paused</>
                     : blockedByPrompting
-                      ? '⏳ Holding fire — session is mid-prompt (skip-prompting on)'
+                      ? <><ClockIcon width={10} height={10} />Holding fire — session is mid-prompt (skip-prompting on)</>
                       : blockedByIdleGuard
-                        ? `⏳ Waiting for session to be idle (status: ${sessionStatus})`
+                        ? <><ClockIcon width={10} height={10} />{`Waiting for session to be idle (status: ${sessionStatus})`}</>
                         : items.some((it) => itemType(it) === 'loop')
-                          ? `⟳ Loop active${statusSuffix}`
-                          : `🕐 Scheduler armed${statusSuffix}`}
+                          ? <><LoopIcon width={10} height={10} />{`Loop active${statusSuffix}`}</>
+                          : <><ClockIcon width={10} height={10} />{`Scheduler armed${statusSuffix}`}</>}
                 </span>
                 <button
                   className={`${styles.queueStatusToggle}${automationConfig.paused ? ` ${styles.queueStatusToggleOn}` : ''}`}

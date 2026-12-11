@@ -2,8 +2,9 @@
  * DiskChip — the room left on the disk this session works on (Nov 26 2026), in the session panel's top-left usage
  * line beside the plan chip: a disk mark and the free space. Amber when it runs low, red near full (thresholds:
  * src/lib/diskUsage.ts); the tone is also said in words in the tooltip and the label, never colour alone. Hovering or
- * focusing it shows free, total, % used and the folder; a click reads it again. Nothing renders on another device
- * or for a session on another SSH host (the route answers 404 there). Full only.
+ * focusing it shows free, total, % used and the folder; a click reads it again. Since Dec 11 2026 it also shows on
+ * another device for a shared session (the computer running it reports its own disk; no folder when that would be
+ * its home folder). Nothing renders for a hidden session or one on another SSH host (the route answers 404). Full only.
  */
 import Tooltip from '@/components/ui/Tooltip';
 import { useSessionDisk } from '@/hooks/useSessionDisk';
@@ -34,7 +35,7 @@ export default function DiskChip({ sessionId }: { sessionId: string }) {
     <Tooltip
       label="Disk"
       description={`${TONE_WORD[tone]}${summary}. Click to read it again.`}
-      content={<span className={styles.path}>{disk.path}</span>}
+      content={disk.path ? <span className={styles.path}>{disk.path}</span> : undefined}
       placement="bottom"
     >
       <button

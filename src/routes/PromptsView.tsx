@@ -22,6 +22,7 @@ import Chip from '@/components/ui/Chip';
 import EmptyState from '@/components/ui/EmptyState';
 import Field from '@/components/ui/Field';
 import IconButton from '@/components/ui/IconButton';
+import { BookmarkIcon } from '@/components/session/PromptSnippetPicker';
 import NativeSelect from '@/components/ui/NativeSelect';
 import Pagination from '@/components/ui/Pagination';
 import SearchInput from '@/components/ui/SearchInput';
@@ -226,7 +227,7 @@ function PromptRow({
             <CopyGlyph />
           </IconButton>
           <IconButton size="sm" label="Save to your prompts" aria-describedby={describedBy} onClick={handleSaveSnippet}>
-            🔖
+            <BookmarkIcon />
           </IconButton>
         </div>
       </div>

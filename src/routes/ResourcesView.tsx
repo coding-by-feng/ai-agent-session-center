@@ -50,7 +50,7 @@ import { showToast } from '@/components/ui/ToastContainer';
 import Button from '@/components/ui/Button';
 import CountBadge from '@/components/ui/CountBadge';
 import EmptyState from '@/components/ui/EmptyState';
-import { RefreshListIcon } from '@/components/ui/icons';
+import { RefreshListIcon, SuitesIcon } from '@/components/ui/icons';
 import { useUiStore } from '@/stores/uiStore';
 import { buildResourceShortcuts } from '@/lib/commandShortcuts';
 import { useSkillNotesStore } from '@/stores/skillNotesStore';
@@ -435,7 +435,7 @@ function ResourcesScreen() {
           <div className={styles.titleActions}>
             <CloudAccountButton onClose={closeAccount} />
             {/* Dec 8 2026: starter skill sets by topic (lib/skillSuites.ts). */}
-            <Button onClick={() => openModal(SKILL_SUITES_MODAL)}>Skill suites…</Button>
+            <Button icon={<SuitesIcon />} onClick={() => openModal(SKILL_SUITES_MODAL)}>Skill suites…</Button>
             <Button
               icon={<RefreshListIcon />}
               disabled={!catalog || busy}

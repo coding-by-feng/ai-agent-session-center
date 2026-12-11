@@ -737,3 +737,16 @@
    AGENTS tab. */
 [data-desktop-reader] .queueChip,
 [data-desktop-reader] .agentsChip { display: none; }
+
+/* Desktop Formatted view (Dec 11 2026): the status chips sit in the box's toolbar, right-aligned before the mic,
+   stop and send buttons, and wrap there as a group on a narrow panel instead of pushing Send out. */
+.toolbarChips {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+.toolbarChips .chip { min-height: 32px; }

@@ -39,6 +39,7 @@ import PromptSnippetPicker, {
   BookmarkStackIcon,
   SNIPPET_TRIGGER_ATTR,
 } from './PromptSnippetPicker';
+import QueueTypeLabel from './QueueTypeLabel';
 import EffortStepPicker, { EffortIcon } from './EffortStepPicker';
 import ModelStepPicker, { ModelIcon } from './ModelStepPicker';
 import { appendSnippet } from '@/lib/promptSnippetInsert';
@@ -616,7 +617,7 @@ export default function QueueItemEditModal({
                     disabled={disabled}
                     title={disabled ? 'Auto-send is OFF — enable it on the queue header to use this mode' : undefined}
                   >
-                    {t === 'once' ? '★ Once' : t === 'loop' ? '⟳ Loop' : '🕐 Schedule'}
+                    <QueueTypeLabel type={t} />
                   </button>
                 );
               })}

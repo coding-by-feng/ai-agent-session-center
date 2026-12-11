@@ -99,7 +99,7 @@ describe('▶ In progress on a card', () => {
     rerender(<AgendaTaskCard task={{ ...tasks[0], startedAt: '2026-12-08T11:48:00Z' }} now={NOW} onEdit={vi.fn()} onQueue={vi.fn()} onLink={vi.fn()} />);
     const stop = screen.getByRole('button', { name: 'Stop: Task a' });
     expect(stop.getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByText('In progress · 12m')).toBeTruthy();
+    expect(screen.getByLabelText('In progress · 12m')).toBeTruthy();
     expect((container.firstChild as HTMLElement).className).toMatch(/inProgress/);
     fireEvent.click(stop);
     expect(setStarted).toHaveBeenLastCalledWith('a', false);
