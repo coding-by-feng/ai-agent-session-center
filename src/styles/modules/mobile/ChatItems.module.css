@@ -1139,3 +1139,18 @@
   /* A mouse needs no 44px target: 32px keeps the row short on the desktop Formatted view. */
   .answerIcon { min-width: 32px; min-height: 32px; }
 }
+
+/* The live compacting row's spinner (CompactingRow). */
+.compactingSpinner {
+  display: inline-block;
+  width: 0.8em;
+  height: 0.8em;
+  margin-right: 6px;
+  vertical-align: -0.1em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: compactingSpin 900ms linear infinite;
+}
+@keyframes compactingSpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .compactingSpinner { animation: none; } }

@@ -66,6 +66,9 @@ The browser phone stores its pairing key only in that tab's sessionStorage, comp
 - `server/hostedAccess.ts`: tickets, durable owner/nonce ledger, cookie and hosted session/WS gates.
 - `server/hostedAuthority.ts`: signed live website authorization and bounded positive cache.
 - `server/hostedPairing.ts`: owner-only pairing adapter over existing `server/mobile/deviceAuth.ts`.
+- `server/hostedUi.ts`: `mountHostedUi` serves `dist/hosted/{lite,full}` under `/ui/<edition>` (injects `aasc-hosted-parent` / `aasc-ui-base` meta, `no-store`; 503 text when an interface is missing); `hostedUiReadiness` checks each `index.html` and its local `assets/` JS/CSS for the admin status.
+- `server/hostedContinuation.ts`: `createHostedContinuationRouter` mounts the workspace-continuation router at `/api/workspace/continuation`, scoped per order + owner sub + owner epoch (or admin), `null` scope otherwise.
+- `server/hostedDefaults.ts`: `defaultSessionInitializer` serializes default Claude/Codex session provisioning across windows (one in-flight promise).
 - `server/index.ts`, `authManager.ts`, `requestLocality.ts`: production wiring, existing sessions, remote/local boundary.
 - `src/lib/hosted.ts`, `src/components/hosted/*`, `src/App.tsx`: hosted metadata gate, readiness, phone dialog and browser pairing.
 - `test/hostedAccess.test.ts`, `test/hostedAuthority.test.ts`, `src/components/hosted/HostedWorkspace.test.tsx`: real HTTP/WS exchange, proof/approval and frontend readiness.

@@ -382,6 +382,14 @@ describe('ChatView', () => {
     render(<ChatView session={session({ status: 'idle', compacting: { since: Date.now() - 60 * 60_000, trigger: null } })} onTerminal={() => {}} />);
     await waitFor(() => expect(fetchChatPage).toHaveBeenCalled());
     expect(screen.queryByTestId('chat-status-strip')).toBeNull();
+    expect(screen.queryByTestId('chat-compacting')).toBeNull();
+  });
+
+  it('while compacting, the conversation ends in a live Compacting row', async () => {
+    fetchChatPage.mockResolvedValue(claudePage());
+    render(<ChatView session={session({ status: 'working', compacting: { since: Date.now() - 23_000, trigger: 'auto' } })} onTerminal={() => {}} />);
+    const row = await screen.findByTestId('chat-compacting');
+    expect(row).toHaveTextContent(/^Compacting context · auto · 0:2\d/);
   });
 
   it('while Claude still runs its Stop hooks after the answer: the strip says Finishing up', async () => {

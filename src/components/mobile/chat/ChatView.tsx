@@ -22,7 +22,7 @@
  * yet, a shell) the chat shows the session's terminal, live (ChatTerminalStart, Oct 23 2026).
  * Selecting text offers Ask AI (PhoneConversationAi) and Read aloud.
  */
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@/types';
 import { useChatStore, type ChatViewMemory } from '@/stores/chatStore';
 import { useQueueStore } from '@/stores/queueStore';
@@ -36,6 +36,7 @@ import { matchesQuery, normalizeQuery } from '@/lib/textHighlight';
 import { showToast } from '@/components/ui/ToastContainer';
 import { Button, EmptyState, useScreenSlot } from '../kit';
 import ChatItemView from './items/ChatItemView';
+import CompactingRow from './items/CompactingRow';
 import ChatSearchBar from './ChatSearchBar';
 import ChatTerminalStart from './ChatTerminalStart';
 import PeekPanel from './PeekPanel';
@@ -377,6 +378,9 @@ function ChatBody({
   }, [sessionId, openSearch]);
 
   const shown = items.slice(scroll.start);
+  // While compacting, a live row goes after the conversation and before queued prompts.
+  const firstQueued = shown.findIndex((item) => item.kind === 'queued');
+  const compactingAt = isCompacting(session) ? (firstQueued === -1 ? shown.length : firstQueued) : -1;
   const rendered = useMemo(() => ({ start: scroll.start, items, opened }), [scroll.start, items, opened]);
   useSearchHighlight(listRef, query, currentKey, rendered);
 
@@ -411,7 +415,9 @@ function ChatBody({
             {olderError && <span role="alert">{olderError}</span>}
           </div>
           <div ref={listRef} className={styles.list} aria-label="Conversation">
-            {shown.map((item) => (
+            {shown.map((item, i) => (
+              <Fragment key={item.key}>
+              {compactingAt === i && <CompactingRow session={session} />}
               <ChatItemView
                 key={item.key}
                 item={item}
@@ -422,7 +428,9 @@ function ChatBody({
                 onToggle={toggle}
                 onPullBack={pullBack}
               />
+              </Fragment>
             ))}
+            {compactingAt === shown.length && <CompactingRow session={session} />}
           </div>
           {refreshError && (
             <div className={styles.stale} role="status">
