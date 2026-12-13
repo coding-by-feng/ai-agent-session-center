@@ -706,3 +706,32 @@ export function SuitesIcon(props: IconProps) {
     </svg>
   );
 }
+
+/** Ticked box beside lines — choose several queued prompts (QUEUE's Select, Dec 14 2026). */
+export function SelectItemsIcon(props: IconProps) {
+  return (
+    <svg {...svg(14, '0 0 14 14', props)}>
+      <rect x="1.5" y="2" width="4.5" height="4.5" rx="1" stroke="currentColor" strokeWidth="1.2" fill="none" />
+      <path d="M2.6 4.3l1 1 1.6-1.9" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+      <rect x="1.5" y="8" width="4.5" height="4.5" rx="1" stroke="currentColor" strokeWidth="1.2" fill="none" />
+      <path d="M8 4.2h4.5M8 10.2h4.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** Two lines joining into one — merge the selected queued prompts into one (Dec 14 2026). */
+export function MergeIcon(props: IconProps) {
+  return (
+    <svg {...svg(13, '0 0 14 14', props)}>
+      <path
+        d="M3 1.5v2.5c0 2 4 2.5 4 5v3.5M11 1.5v2.5c0 2-4 2.5-4 5"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        fill="none"
+      />
+      <path d="M5 10.6L7 12.6l2-2" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+    </svg>
+  );
+}

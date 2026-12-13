@@ -122,7 +122,7 @@ describe('the tool registry', () => {
       'central_set_runtime', 'confirm_wait', 'key_send',
       'memory_retire', 'note_add',
       'note_attach_media', 'note_update', 'project_resolve', 'queue_ask_enable', 'resource_alias_add', 'resource_alias_remove',
-      'resource_rescan', 'room_create', 'room_delete', 'room_move_session', 'room_rename', 'room_reorder',
+      'resource_rescan', 'room_create', 'room_delete', 'room_move_session', 'room_nest', 'room_rename', 'room_reorder',
       'room_set_alert_level', 'room_set_color', 'session_clone', 'session_create', 'session_fork', 'session_reconnect', 'session_resume',
       'session_set_accent_color', 'session_set_ai_popup', 'session_set_alert_level', 'session_set_alerted', 'session_set_character_model',
       'session_set_effort', 'session_set_model', 'session_set_muted', 'session_set_pinned', 'session_set_remark',
@@ -144,13 +144,14 @@ describe('the tool registry', () => {
   });
 
   // Dec 8 2026: a global central also gets peer control's 3 computer_* reads (173 → 176, Codex 92 → 95); Dec 10 2026, R2's
-  // computer_session_ask and computer_ask_wait (→ 178, Codex → 97).
-  it('a Claude central lists 178 tools as global and 173 as room or project; a Codex central lists 97 (global), 100 (room) and 109 (project)', () => {
-    for (const [kind, count] of [['global', 178], ['room', 173], ['project', 173]] as const) {
+  // computer_session_ask and computer_ask_wait (→ 178, Codex → 97). Dec 14 2026: room_nest (rooms toolset: 179, 174,
+  // 174; Codex room 101). Dec 14 2026: the browser toolset's 16 (Claude 195 / 190; Codex default has no browser toolset).
+  it('a Claude central lists 195 tools as global and 190 as room or project; a Codex central lists 97 (global), 101 (room) and 109 (project)', () => {
+    for (const [kind, count] of [['global', 195], ['room', 190], ['project', 190]] as const) {
       expect(toolsFor({ toolsets: defaultToolsets(kind, 'claude'), kind }, MCP_MAX_PHASE), kind).toHaveLength(count);
     }
     expect(toolsFor({ toolsets: defaultToolsets('global', 'codex'), kind: 'global' }, MCP_MAX_PHASE)).toHaveLength(97);
-    expect(toolsFor({ toolsets: defaultToolsets('room', 'codex'), kind: 'room' }, MCP_MAX_PHASE)).toHaveLength(100);
+    expect(toolsFor({ toolsets: defaultToolsets('room', 'codex'), kind: 'room' }, MCP_MAX_PHASE)).toHaveLength(101);
     expect(toolsFor({ toolsets: defaultToolsets('project', 'codex'), kind: 'project' }, MCP_MAX_PHASE)).toHaveLength(109);
   });
 

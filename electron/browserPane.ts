@@ -70,7 +70,15 @@ export function installBrowserPane(): void {
     })
     if (contents.getType() === 'webview') guardPage(contents)
   })
-  const ses = session.fromPartition(BROWSER_PARTITION)
+  hardenBrowserSession(session.fromPartition(BROWSER_PARTITION))
+  ipcMain.handle('window:open-browser', (_e, opts: { url?: unknown } | undefined) => openBrowserWindow(opts?.url))
+}
+
+/**
+ * The rules every browser partition gets: the shared BROWSER one, and each session's own (browserInstances.ts, Dec 14
+ * 2026): no device permissions, http(s) requests only, no file:, and a download only right after a real click or key.
+ */
+export function hardenBrowserSession(ses: Electron.Session): void {
   ses.setPermissionRequestHandler((_wc, permission, callback) => callback(browserPermissionAllowed(permission)))
   ses.setPermissionCheckHandler((_wc, permission) => browserPermissionAllowed(permission))
   ses.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !isAllowedRequestUrl(details.url) }))
@@ -79,5 +87,9 @@ export function installBrowserPane(): void {
   ses.on('will-download', (event, _item, contents) => {
     if (!contents || !gates.get(contents)?.take()) event.preventDefault()
   })
-  ipcMain.handle('window:open-browser', (_e, opts: { url?: unknown } | undefined) => openBrowserWindow(opts?.url))
+}
+
+/** A session browser's page joins the download rule above with its own gesture gate. */
+export function registerGestureGate(contents: WebContents, gate: ReturnType<typeof createGestureGate>): void {
+  gates.set(contents, gate)
 }

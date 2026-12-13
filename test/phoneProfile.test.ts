@@ -957,6 +957,11 @@ describe('a paired phone through the API', () => {
     const rename = await call('POST', '/rooms/ops', PHONE, { type: 'rename', roomId: 'r-whole', name: 'Renamed' });
     expect(rename.status).toBe(409);
     expect(rename.json.error).toBe('no-writer');
+
+    // Dec 14 2026: a nest (the room sheet's "Put inside a room…" / "Move out of …") passes the profile too.
+    const nest = await call('POST', '/rooms/ops', PHONE, { type: 'nest', roomId: 'r-whole', parentId: null });
+    expect(nest.json.code).not.toBe('PHONE_NOT_ALLOWED');
+    expect(nest.json.error).toBe('no-writer');
   });
 
   it('has an upload budget per minute', async () => {

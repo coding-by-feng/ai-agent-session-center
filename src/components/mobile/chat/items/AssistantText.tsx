@@ -80,7 +80,7 @@ export default function AssistantText({ item, sessionId }: AssistantTextProps) {
               title="Ask AI about this answer"
               onClick={() => usePhoneAiStore.getState().ask(sessionId, { text: item.text })}
             >
-              <SparkIcon />
+              <SparkIcon width={16} height={16} />
             </button>
           )}
         </div>

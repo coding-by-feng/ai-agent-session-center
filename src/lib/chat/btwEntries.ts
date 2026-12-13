@@ -38,3 +38,35 @@ export function withBtwEntries(
   while (i < extra.length) out.push(extra[i++]);
   return out;
 }
+
+/** A list item, numbered step or quote: it starts a line of its own, never continues the one before. */
+const OWN_LINE_RE = /^\s*(?:[-*•+]\s|\d+[.)]\s|>\s|#)/;
+/** Up to this many characters short of the widest line still counts as run to the panel's edge (a word wrapped). */
+const WRAP_SLACK = 15;
+/** Narrower answers than this were not wrapped by the terminal. */
+const MIN_WRAP_WIDTH = 40;
+
+/**
+ * A `/btw` answer with the terminal's soft wraps undone (Dec 14 2026). It is read off the screen, so every wrap at
+ * the panel's width became a line break: on a phone that reads ragged, and a copied prompt pastes broken. A line that
+ * ran to the widest line's length (within `WRAP_SLACK`) joins the next, unless the next is blank or starts its own
+ * line (a list item, step, quote or heading). Short lines keep their breaks: they were the answer's own.
+ */
+export function reflowTerminalText(text: string): string {
+  const lines = text.split('\n');
+  const width = Math.max(0, ...lines.map((l) => l.trimEnd().length));
+  if (width < MIN_WRAP_WIDTH) return text;
+  const out: string[] = [];
+  let joinNext = false;
+  for (const raw of lines) {
+    const line = raw.trimEnd();
+    const blank = line.trim() === '';
+    if (joinNext && !blank && !OWN_LINE_RE.test(line) && out.length > 0) {
+      out[out.length - 1] = `${out[out.length - 1]} ${line.trimStart()}`;
+    } else {
+      out.push(line);
+    }
+    joinNext = !blank && line.length >= width - WRAP_SLACK;
+  }
+  return out.join('\n');
+}

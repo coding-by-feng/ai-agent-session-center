@@ -50,6 +50,7 @@ import { trackSubagentEvent, forgetSubagentSession, subagentIdentity, endAllRuns
 import type { DiscoveredProcess } from './processMonitor.js';
 import { startAutoIdle, stopAutoIdle, startPendingResumeCleanup, stopPendingResumeCleanup } from './autoIdleManager.js';
 import { migrateControl, dropControl } from './presenceManager.js';
+import { rekeyBrowser } from './browserControl.js';
 import {
   upsertSession as dbUpsertSession,
   updateSessionTitle as dbUpdateTitle,
@@ -1549,6 +1550,8 @@ export function handleEvent(hookData: HookPayload): HandleEventResult | null {
     // that no longer exists — silently demoting the device that just launched
     // the session to a spectator on it.
     migrateControl(session.replacesId, session_id);
+    // Its own browser (Dec 14 2026) follows too: its tabs and sign-ins stay with the card.
+    rekeyBrowser(session.replacesId, session_id);
   }
   // Clean up one-time re-key flag
   delete session.replacesId;
@@ -2496,6 +2499,7 @@ export function healSplitCard(sessionId: string): string {
   sessionAliases.set(sessionId, realId);
   dbMigrateSessionId(sessionId, realId);
   migrateControl(sessionId, realId);
+  rekeyBrowser(sessionId, realId);
   invalidateSessionsCache();
   broadcastAsync({ type: WS_TYPES.SESSION_UPDATE, session: { ...merged } }).catch(() => { /* the relaunch broadcasts again */ });
   delete merged.replacesId;

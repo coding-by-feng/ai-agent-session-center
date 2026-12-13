@@ -149,3 +149,19 @@ describe('the level table', () => {
     expect(alertLevelSummary(levels.urgent)).toBe('Loud sound · notification · phone push · glowing card · again every 5 min');
   });
 });
+
+describe('roomAlertLevelOf: sub-rooms (Dec 14 2026)', () => {
+  it('a sub-room with no level follows its parent; its own level wins', async () => {
+    const { roomAlertLevelOf } = await import('./attention');
+    const rooms = [
+      { id: 'p', sessionIds: ['a'], alertLevel: 'loud' as const },
+      { id: 'c', sessionIds: ['b'], parentId: 'p' },
+      { id: 'd', sessionIds: ['c'], parentId: 'p', alertLevel: 'quiet' as const },
+      { id: 'o', sessionIds: ['d'] },
+    ];
+    expect(roomAlertLevelOf('b', rooms)).toBe('loud');
+    expect(roomAlertLevelOf('c', rooms)).toBe('quiet');
+    expect(roomAlertLevelOf('d', rooms)).toBeUndefined();
+    expect(roomAlertLevelOf('x', rooms)).toBeUndefined();
+  });
+});

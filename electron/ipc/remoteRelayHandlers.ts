@@ -5,6 +5,7 @@
  *   remote:relayClose(id)       that panel went (the relay closes a minute after the last one)
  *   remote:relaySend(id, msg)   one terminal message (fire-and-forget: keystrokes)
  *   remote:relayEvent           → the page: state, sessions, frames of the terminals it watches
+ *   remote:relayCommands(id, sessionId, cli)   that computer's `/` list for one shared session (Dec 14 2026)
  *
  * Registered by the Full app's main.ts only: this module imports `ws`, which the Client editions don't ship
  * (electron-builder.client-base.cjs leaves node_modules out), and they have no in-window panel.
@@ -15,6 +16,7 @@ import { randomUUID } from 'crypto'
 import { WebSocket } from 'ws'
 import type { RemoteRelayEvent } from '../../src/types/electron.js'
 import { createRelayHub, type RelayHub, type RelaySocketLike } from '../remote/remoteRelay.js'
+import { createRemoteCommands } from '../remote/remoteCommands.js'
 import { releaseSession, whenForgotten } from '../remote/heldSessions.js'
 import { isFromLocalApp, relayLabel, relaySignIn } from './remoteHandlers.js'
 
@@ -93,6 +95,18 @@ export function registerRemoteRelayHandlers(): void {
     else ids.set(id, count - 1)
     hub?.close(id)
     return true
+  })
+
+  const commandsFor = createRemoteCommands({
+    signIn: relaySignIn,
+    projectPathOf: (id, sessionId) => hub?.projectPathOf(id, sessionId),
+  })
+  ipcMain.handle('remote:relayCommands', async (e, id: unknown, sessionId: unknown, cli: unknown) => {
+    if (!isFromLocalApp(e) || typeof id !== 'string' || !UUID.test(id)) return null
+    // Only a page showing this computer may ask about its sessions.
+    if (!opened.get(e.sender)?.get(id)) return null
+    const result = await commandsFor(id, sessionId, cli)
+    return 'catalog' in result ? result.catalog : null
   })
 
   ipcMain.on('remote:relaySend', (e, id: unknown, data: unknown) => {

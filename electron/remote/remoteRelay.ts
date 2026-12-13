@@ -57,6 +57,8 @@ interface Relay {
   state: RemoteRelayState
   message: string | null
   sessions: Map<string, RemoteRelaySession>
+  /** Each shared session's project folder, for the `/` list's catalog lookup: never sent to the page. */
+  paths: Map<string, string | null>
   /** Terminals the page subscribed to on this socket: only their frames pass. */
   watched: Set<string>
   attempt: number
@@ -77,6 +79,11 @@ export interface RelayHub {
   /** The computer was removed here: close at once. */
   forget(id: string): void
   closeAll(): void
+  /**
+   * The project folder of a session this computer shares, for its `/` list (Dec 14 2026): null when it reported
+   * none, undefined when the relay doesn't know that session (not open, not shared, or gone).
+   */
+  projectPathOf(id: string, sessionId: string): string | null | undefined
   /** Tests only. */
   stateOf(id: string): RemoteRelayState | null
 }
@@ -106,14 +113,17 @@ export function createRelayHub(deps: RelayDeps): RelayHub {
     switch (inbound.kind) {
       case 'snapshot':
         r.sessions = new Map(inbound.sessions.map((s) => [s.sessionId, s]))
+        r.paths = new Map(inbound.paths)
         deps.emit({ id: r.id, kind: 'sessions', sessions: [...r.sessions.values()] })
         return
       case 'session':
         r.sessions.set(inbound.session.sessionId, inbound.session)
+        r.paths.set(inbound.session.sessionId, inbound.path)
         deps.emit({ id: r.id, kind: 'session', session: inbound.session })
         return
       case 'removed':
         r.sessions.delete(inbound.sessionId)
+        r.paths.delete(inbound.sessionId)
         deps.emit({ id: r.id, kind: 'removed', sessionId: inbound.sessionId })
         return
       case 'terminal':
@@ -205,7 +215,7 @@ export function createRelayHub(deps: RelayDeps): RelayHub {
       let r = relays.get(id)
       if (!r) {
         r = {
-          id, refs: 0, socket: null, connecting: false, state: 'connecting', message: null, sessions: new Map(),
+          id, refs: 0, socket: null, connecting: false, state: 'connecting', message: null, sessions: new Map(), paths: new Map(),
           watched: new Set(), attempt: 0, fresh: false, retryTimer: null, idleTimer: null, closed: false,
         }
         relays.set(id, r)
@@ -253,6 +263,11 @@ export function createRelayHub(deps: RelayDeps): RelayHub {
     },
     closeAll() {
       for (const r of [...relays.values()]) teardown(r)
+    },
+    projectPathOf(id, sessionId) {
+      const r = relays.get(id)
+      if (!r || r.closed || !r.sessions.has(sessionId)) return undefined
+      return r.paths.get(sessionId) ?? null
     },
     stateOf(id) {
       return relays.get(id)?.state ?? null

@@ -61,7 +61,8 @@ interface QueueItemEditModalProps {
   item: QueueItem;
   onClose: () => void;
   onSave: (patch: Partial<QueueItem>) => void;
-  onDelete: () => void;
+  /** Absent for a draft that isn't an item yet (QUEUE's Merge): no Delete button then. */
+  onDelete?: () => void;
   /** Whether Auto-send is currently enabled on the parent session. When OFF,
    *  Loop and Schedule types are disabled because they wouldn't fire. */
   autoSendEnabled: boolean;
@@ -857,12 +858,16 @@ export default function QueueItemEditModal({
         </div>
 
         <div className={styles.chainModalFooter}>
-          <button
-            className={`${styles.chainBtn} ${styles.chainBtnDanger}`}
-            onClick={isMobile ? () => setConfirmingDelete(true) : onDelete}
-          >
-            Delete item
-          </button>
+          {onDelete ? (
+            <button
+              className={`${styles.chainBtn} ${styles.chainBtnDanger}`}
+              onClick={isMobile ? () => setConfirmingDelete(true) : onDelete}
+            >
+              Delete item
+            </button>
+          ) : (
+            <span />
+          )}
           <div className={styles.chainModalFooterRight}>
             <button className={styles.chainBtn} onClick={onClose}>
               Cancel
@@ -935,7 +940,7 @@ export default function QueueItemEditModal({
           onCancel={() => setConfirmingDelete(false)}
           onConfirm={() => {
             setConfirmingDelete(false);
-            onDelete();
+            onDelete?.();
           }}
         />
       )}

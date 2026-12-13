@@ -19,6 +19,7 @@ import styles from '@/styles/modules/DetailPanel.module.css';
 import Tooltip from '@/components/ui/Tooltip';
 import Menu from '@/components/ui/Menu';
 import DetachIcon from '@/components/ui/DetachIcon';
+import { loadBrowserUrl } from '@/lib/browserUrl';
 import { tooltips } from '@/lib/tooltips';
 import { activeProjectFile, postOpenFile } from '@/lib/projectPopoutFile';
 import { useSessionStore } from '@/stores/sessionStore';
@@ -522,6 +523,18 @@ export default function DetailTabs({
   // real window: Electron opens a native BrowserWindow on the second monitor;
   // the browser falls back to window.open on the standalone route. De-duped by
   // path (a second click focuses the existing window).
+  // BROWSER's detach (Dec 14 2026): the session's page (BrowserTab saves it on every navigation) in the
+  // hardened pop-out (electron/browserPane.ts). Desktop app only; with no page yet, it shows the BROWSER tab.
+  const canDetachBrowser = typeof window !== 'undefined' && typeof window.electronAPI?.openBrowserWindow === 'function';
+  const openBrowserWindow = useCallback(() => {
+    const page = sessionId ? loadBrowserUrl(sessionId) : null;
+    if (!page) {
+      handleTabClick('browser');
+      return;
+    }
+    void window.electronAPI?.openBrowserWindow?.({ url: page });
+  }, [sessionId, handleTabClick]);
+
   const openProjectWindow = useCallback(() => {
     if (!projectPath) return;
     // The file open in the docked tab goes with it: a new window gets it as
@@ -740,6 +753,32 @@ export default function DetailTabs({
                           role="button"
                           tabIndex={0}
                           aria-label={tooltips.floatProject.label}
+                        >
+                          <DetachIcon />
+                        </span>
+                      </Tooltip>
+                    </>
+                  )}
+                  {!IS_LITE && tab.id === 'browser' && canDetachBrowser && (
+                    <>
+                      <span className={styles.toggleDivider} aria-hidden="true" />
+                      <Tooltip {...tooltips.floatBrowser}>
+                        <span
+                          className={styles.splitToggle}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openBrowserWindow();
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              openBrowserWindow();
+                            }
+                          }}
+                          role="button"
+                          tabIndex={0}
+                          aria-label={tooltips.floatBrowser.label}
                         >
                           <DetachIcon />
                         </span>

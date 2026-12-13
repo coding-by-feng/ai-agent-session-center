@@ -29,7 +29,7 @@ import { ToolError } from '../types.js';
 import { clipText, defineTool, fence, oneLine, plural, refOf, resolveTarget, SESSION_REF } from './define.js';
 import { limitInput } from './shape.js';
 import { checkSteerable, refusalNote, resolveTargets, sessionRefs } from './steer.js';
-import { delegateAuto } from './delegateAuto.js';
+import { delegateAuto, delegateToCentral } from './delegateAuto.js';
 import { ROUTE_INPUTS } from './routing.js';
 import { ago } from './views.js';
 
@@ -235,7 +235,10 @@ export const taskDelegate: ToolDef = defineTool({
     'refused with BUSY). Gives a task id for each; then task_wait for the answers before you report. Same rails as ' +
     'prompt_send (scope, hands-off, the 60-second rule, a person’s Esc); a task that starts with ! is refused. Never ' +
     'ask a session to approve something on the person’s behalf: the person answers through request_list and the tools ' +
-    'that wait for them. to: "auto" (alone) lets AASC pick: it reuses an idle session in the project, opens a new one ' +
+    'that wait for them. A live central’s id (alone) hands the task down into that central’s own card, auto routing ' +
+    'or not: a global central to a room or project central, a room central to its sub-room’s central; a session in ' +
+    'a sub-room with its own room central is refused (DENIED) to its parent’s central, which hands down instead. ' +
+    'to: "auto" (alone) lets AASC pick: it reuses an idle session in the project, opens a new one ' +
     'of your own, or hands the task down to a room or project central, and says why; cli, project, model and newOnly ' +
     'steer it. Auto routing may be off in this AASC (UNAVAILABLE): then task_route and name the sessions by id. When ' +
     'the answer says confidence is low, name the project (project:) next time. answerFormat says how the answer should look.',
@@ -256,6 +259,14 @@ export const taskDelegate: ToolDef = defineTool({
         throw new ToolError('INVALID', '"auto" must be the only target.', 'Pass to: "auto" alone, or name the sessions by id.');
       }
       return delegateAuto(ctx, args);
+    }
+    // A live central's id, alone (Dec 14 2026): a hand-down into that central's card, auto routing or not.
+    const centralRef = refs.length === 1 ? refs[0].trim() : null;
+    if (centralRef !== null && ctx.centrals().some((c) => c.centralId === centralRef && c.centralId !== ctx.central.centralId)) {
+      if (args.cli !== undefined || args.project !== undefined || args.model !== undefined || args.newOnly !== undefined) {
+        throw new ToolError('INVALID', 'cli, project, model and newOnly are for to: "auto" only.', 'Leave them out when you name a central.');
+      }
+      return delegateToCentral(ctx, centralRef, args);
     }
     if (args.cli !== undefined || args.project !== undefined || args.model !== undefined || args.newOnly !== undefined) {
       throw new ToolError('INVALID', 'cli, project, model and newOnly are for to: "auto" only.', 'Leave them out when you name the sessions.');

@@ -27,6 +27,7 @@ const TOOLSET_NAMES = [
   'agenda',
   'cloud',
   'system',
+  'browser',
 ] as const;
 
 /** A group of tools a central can be given. Every tool belongs to exactly one. */

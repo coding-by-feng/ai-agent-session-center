@@ -113,13 +113,20 @@ export function resolveAlertLevel(
   return describeAlertLevel(session, roomLevel, defaultLevel).level;
 }
 
-/** The level of the room that holds the session, if it has one (a session is in one room at most). */
+/**
+ * The level of the room that holds the session, if it has one (a session is in one room at most); a sub-room with
+ * none of its own follows its parent room's (Dec 14 2026).
+ */
 export function roomAlertLevelOf(
   sessionId: string,
-  rooms: readonly { sessionIds: readonly string[]; alertLevel?: AlertLevel }[],
+  rooms: readonly { id?: string; sessionIds: readonly string[]; alertLevel?: AlertLevel; parentId?: string }[],
 ): AlertLevel | undefined {
-  const level = rooms.find((r) => r.sessionIds.includes(sessionId))?.alertLevel;
-  return isAlertLevel(level) ? level : undefined;
+  const room = rooms.find((r) => r.sessionIds.includes(sessionId));
+  if (room === undefined) return undefined;
+  if (isAlertLevel(room.alertLevel)) return room.alertLevel;
+  if (room.parentId === undefined) return undefined;
+  const parentLevel = rooms.find((r) => r.id === room.parentId)?.alertLevel;
+  return isAlertLevel(parentLevel) ? parentLevel : undefined;
 }
 
 // ---------------------------------------------------------------------------

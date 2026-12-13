@@ -57,4 +57,27 @@ describe('RoomManagerModal', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     expect(useRoomStore.getState().rooms.map((r) => r.name)).toEqual(['Empty']);
   });
+
+  it('adds a sub-room inside a room and moves a room in and out (Dec 14 2026)', () => {
+    render(<RoomManagerModal />);
+    fireEvent.change(screen.getByRole('textbox', { name: 'New room name' }), { target: { value: 'Payments' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Where the new room goes' }), { target: { value: 'r1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add room' }));
+    const made = useRoomStore.getState().rooms.find((r) => r.name === 'Payments')!;
+    expect(made.parentId).toBe('r1');
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Where room Payments sits' }), { target: { value: '' } });
+    expect(useRoomStore.getState().rooms.find((r) => r.name === 'Payments')!.parentId).toBeUndefined();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Where room Empty sits' }), { target: { value: 'r1' } });
+    expect(useRoomStore.getState().rooms.find((r) => r.id === 'r2')!.parentId).toBe('r1');
+    // r1 now has a sub-room, so it can't become one itself.
+    expect(screen.queryByRole('combobox', { name: 'Where room AASC sits' })).toBeNull();
+  });
+
+  it('says a parent’s sub-rooms become rooms of their own before deleting it', () => {
+    useRoomStore.setState({ rooms: [room('r1', 'AASC'), { ...room('r2', 'Child'), parentId: 'r1' }] });
+    render(<RoomManagerModal />);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete room AASC' }));
+    expect(screen.getByText(/Its sub-room becomes a room of its own/)).toBeInTheDocument();
+  });
 });

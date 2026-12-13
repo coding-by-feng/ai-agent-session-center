@@ -18,7 +18,7 @@ import type { CentralKind, Phase } from './types.js';
 /** What each kind of central can reach, as the playbook says it. */
 const SCOPE: Readonly<Record<CentralKind, string>> = {
   global: 'every session on this machine.',
-  room: 'the sessions in your room.',
+  room: 'the sessions in your room and its sub-rooms.',
   project: 'the sessions in your project folder or below it.',
   agenda: "the person's agenda, and no session.",
   self: 'this session only: its own card and queue.',
@@ -37,6 +37,8 @@ function selfInstructions(): string {
     '- session_get shows this session as AASC sees it; session_list lists the other sessions, read-only.',
     '- snippet_list and snippet_use reach the person’s saved prompts; note_add and agenda_add keep notes and tasks.',
     '- To type into, queue for or start another session, tell the person to ask a central session: you cannot.',
+    '- You have your own browser (AASC’s BROWSER tab): it keeps its tabs and sign-ins. browser_tabs first; browser_open with a short',
+    '  name; browser_snapshot, then browser_click / browser_type by ref. Sign-ins and passwords are the person’s.',
     P5_LINES.fence,
     P5_LINES.refusal,
   ].join('\n');

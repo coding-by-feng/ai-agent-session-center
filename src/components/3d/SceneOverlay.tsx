@@ -13,6 +13,7 @@ import { useRoomStore, type Room } from '@/stores/roomStore';
 import { useCameraStore, DEFAULT_CAMERA_POSITION, DEFAULT_CAMERA_TARGET } from '@/stores/cameraStore';
 import { computeRoomCameraTarget } from '@/lib/roomGrid';
 import { soundEngine } from '@/lib/soundEngine';
+import { slotRoomOf } from '@/lib/roomTree';
 import styles from '@/styles/modules/SceneOverlay.module.css';
 
 // ---------------------------------------------------------------------------
@@ -123,7 +124,11 @@ function RoomPanel() {
                     type="button"
                     className={styles.roomName}
                     aria-label={activeCount > 0 ? `Show room ${room.name} (${countLabel})` : `Show room ${room.name}`}
-                    onClick={() => { if (room.roomIndex != null) handleFocusRoom(room.roomIndex); }}
+                    onClick={() => {
+                      // A sub-room stands in its parent's 3D room (Dec 14 2026).
+                      const slot = slotRoomOf(rooms, room).roomIndex;
+                      if (slot != null) handleFocusRoom(slot);
+                    }}
                   >
                     <span className={styles.roomLabel}>{room.name}</span>
                     {activeCount > 0 && (

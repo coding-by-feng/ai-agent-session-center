@@ -39,6 +39,7 @@ import {
 } from './policy.js';
 import type { ToolConfirms, ToolContext, ToolResult } from './registry.js';
 import { scopePredicate } from './scope.js';
+import { parentRoomIdOf, subRoomCentralOf } from './subRoomCentral.js';
 import type { McpDeps } from './server.js';
 import { ToolError, type CentralRecord } from './types.js';
 import { workers as serverWorkers, workersFor } from './workers.js';
@@ -140,6 +141,9 @@ function steering(
     isOpsTerminal,
     otherGlobal,
     centralEscAt: (sessionId, terminalId) => deliver.centralEscAt?.(sessionId, terminalId) ?? null,
+    // Sub-rooms (Dec 14 2026): a sub-room's own central drives it; a parent room central hands work down to it.
+    subRoomCentral: (s) => subRoomCentralOf(central, s, deps.rooms(), deps.registry.list()),
+    parentRoomId: (roomId) => parentRoomIdOf(deps.rooms(), roomId),
     now,
   });
   const logged = (session: Session, check: () => void, quiet = false): void => {

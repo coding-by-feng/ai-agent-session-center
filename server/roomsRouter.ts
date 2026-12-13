@@ -4,7 +4,7 @@
 //   GET  /rooms      the list, cut for the caller (a remote device: shared sessions only)
 //   PUT  /rooms      the workspace writer's whole list (409 not-workspace-writer for anyone else)
 //   POST /rooms/ops  one change asked for by another device, handed to the writer over its socket
-//                    (create, rename, color, delete, move, and reorder: list order only, AASC-55)
+//                    (create, rename, color, delete, move, nest: sub-rooms, and reorder: list order only, AASC-55)
 //
 // The Mac stays the owner of rooms: nothing here changes the list on another
 // device's behalf. An op is checked against what the caller may see, then sent
@@ -19,6 +19,7 @@ import {
   createRoomsMirror, hiddenSessionCount, parseRoomList, parseRoomOp, roomsViewFor,
   type RoomSessionRef,
 } from './roomsMirror.js';
+import { nestProblem } from '../src/lib/roomTree.js';
 import type { Room, RoomOp } from '../src/types/room.js';
 
 /** Room changes one device may ask for per window. A person tapping through sheets makes a few. */
@@ -160,6 +161,21 @@ export function createRoomsService(deps: RoomsServiceDeps): RoomsService {
     const visibleIds = new Set(viewFor(isLocal).map((r) => r.id));
     if (op.type === 'reorder' && !op.roomIds.every((id) => visibleIds.has(id))) {
       respondNotFound(res, 'Room');
+      return;
+    }
+    // Sub-rooms (Dec 14 2026): the parent is a room the caller sees, and the nest keeps the tree one level deep.
+    const parentId = op.type === 'nest' || op.type === 'create' ? op.parentId ?? null : null;
+    if (parentId !== null && !visibleIds.has(parentId)) {
+      respondNotFound(res, 'Room');
+      return;
+    }
+    const whole = mirror.get().rooms;
+    if (op.type === 'nest' && nestProblem(whole, op.roomId, op.parentId) !== null && visibleIds.has(op.roomId)) {
+      res.status(409).json({ ok: false, error: 'nest-refused' });
+      return;
+    }
+    if (op.type === 'create' && parentId !== null && whole.find((r) => r.id === parentId)?.parentId !== undefined) {
+      res.status(409).json({ ok: false, error: 'nest-refused' });
       return;
     }
     const roomId = op.type === 'create' || op.type === 'reorder' ? null : op.roomId;

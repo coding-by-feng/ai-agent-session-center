@@ -221,6 +221,7 @@ describe('ReviewView — toolbar', () => {
       'Translate answer',
       'Translate file',
       'Custom prompt',
+      'Agent step explained',
     ]);
     expect(within(show).getAllByRole('option').map((o) => o.textContent)).toEqual([
       'Active only',

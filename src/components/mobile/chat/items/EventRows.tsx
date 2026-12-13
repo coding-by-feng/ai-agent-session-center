@@ -6,11 +6,13 @@
  *               Claude's `level: "notice"` (ⓘ, neutral; Dec 9 2026). One short line reads as a sentence
  *   CommandRow  a slash command you ran, with what it printed: one short line (/model's "Set model to `Opus 5.5`
  *               …", Nov 23 2026) reads as a sentence with its `names` in code; longer output keeps the
- *               monospace box
+ *               monospace box. A `/btw` answer (BtwRow, Dec 14 2026) reads as reflowed prose with Copy
  */
 import { useId } from 'react';
 import type { CommandItem, DividerItem, NoticeItem } from '@/lib/chat/buildChatItems';
 import OutputBlock from './OutputBlock';
+import CopyButton from '../CopyButton';
+import { reflowTerminalText } from '@/lib/chat/btwEntries';
 import { InfoIcon, WarningIcon } from '../../kit/kitIcons';
 import styles from '@/styles/modules/mobile/ChatItems.module.css';
 
@@ -84,6 +86,7 @@ function withInlineCode(text: string) {
 export function CommandRow({ item }: { item: CommandItem }) {
   const name = item.name.startsWith('/') ? item.name : `/${item.name}`;
   const output = item.output?.trim() ?? '';
+  if (item.name === 'btw' && output !== '') return <BtwRow item={item} answer={output} />;
   const oneLine = output !== '' && !output.includes('\n') && output.length <= ONE_LINE_MAX;
   return (
     <div className={styles.command}>
@@ -98,6 +101,26 @@ export function CommandRow({ item }: { item: CommandItem }) {
           <OutputBlock text={item.output ?? ''} wrap lines={4} label={`What ${name} printed`} />
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * A `/btw` side answer (Dec 14 2026): read as prose, not terminal output. It came off the screen
+ * (server/btwCapture.ts), so the terminal's wraps are undone first (reflowTerminalText); Copy takes that same text,
+ * since a /btw answer is often something to paste elsewhere (a prompt, a command).
+ */
+function BtwRow({ item, answer }: { item: CommandItem; answer: string }) {
+  const text = reflowTerminalText(answer);
+  return (
+    <div className={styles.command}>
+      <span className={styles.commandPill}>{['/btw', item.args].filter(Boolean).join(' ')}</span>
+      <div className={styles.btwAnswer} data-ai-context="">
+        <p className={styles.btwText} data-testid="btw-answer">{text}</p>
+        <div className={`${styles.answerActions} ${styles.answerActionsCompact}`}>
+          <CopyButton text={text} className={`${styles.answerBtn} ${styles.answerIcon}`} label="Copy this answer" iconOnly />
+        </div>
+      </div>
     </div>
   );
 }

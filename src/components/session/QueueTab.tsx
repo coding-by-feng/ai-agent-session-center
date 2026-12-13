@@ -72,7 +72,8 @@ import QueueHistorySheet from './QueueHistorySheet';
 import LoopExcludeWindowsModal from './LoopExcludeWindowsModal';
 import BottomSheet, { ConfirmSheet } from '@/components/ui/BottomSheet';
 import Button from '@/components/ui/Button';
-import { AutoEnterIcon, AutoSendIcon, ClockIcon, LoopIcon, PauseIcon, QueueGripIcon, StarIcon } from '@/components/ui/icons';
+import { AutoEnterIcon, AutoSendIcon, CheckIcon, ClockIcon, LoopIcon, MergeIcon, PauseIcon, QueueGripIcon, SelectItemsIcon, StarIcon } from '@/components/ui/icons';
+import { mergeQueueDraft, unmergeableReason } from '@/lib/queueMergeDraft';
 import QueueTypeLabel from './QueueTypeLabel';
 import ImagePreview from '@/components/ui/ImagePreview';
 import ViewModeSwitch from '@/components/ui/ViewModeSwitch';
@@ -177,6 +178,7 @@ export default function QueueTab({
   const reorder = useQueueStore((s) => s.reorder);
   const moveToSession = useQueueStore((s) => s.moveToSession);
   const updateItem = useQueueStore((s) => s.updateItem);
+  const mergeItems = useQueueStore((s) => s.mergeItems);
   /** Automation config for this session. Falls back to a frozen sentinel so
    *  the selector returns a stable reference and doesn't trigger a
    *  re-render loop when no entry exists yet (default state for most
@@ -324,6 +326,10 @@ export default function QueueTab({
   /** Item id open in the edit modal. EDIT on any row (once / loop / schedule)
    *  sets this — there is no separate inline-edit mode. */
   const [chainEditId, setChainEditId] = useState<number | null>(null);
+  // Select → Merge (Dec 14 2026, queueMergeDraft.ts): choose prompts, review one merged draft, save it in their place.
+  const [selecting, setSelecting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<number>>(() => new Set());
+  const [mergeDraft, setMergeDraft] = useState<{ ids: number[]; item: QueueItem } | null>(null);
   /** The compose row's "saved prompts" trigger, while its picker is open. */
   const [snippetAnchor, setSnippetAnchor] = useState<HTMLElement | null>(null);
   // Shared, not local: DetailPanel sizes the strip's row from it (collapsed, the
@@ -449,6 +455,46 @@ export default function QueueTab({
       return next;
     });
   }, []);
+
+  // ---- Select → Merge ----
+  // Selected prompts in queue order; an id whose item left the queue simply drops out.
+  const selectedItems = useMemo(() => items.filter((it) => selectedIds.has(it.id)), [items, selectedIds]);
+  const exitSelecting = useCallback(() => {
+    setSelecting(false);
+    setSelectedIds(new Set());
+  }, []);
+  const toggleSelected = useCallback((item: QueueItem) => {
+    const reason = unmergeableReason(item);
+    if (reason) {
+      showToast(reason, 'info', 2200);
+      return;
+    }
+    setSelectedIds((previous) => {
+      const next = new Set(previous);
+      if (next.has(item.id)) next.delete(item.id);
+      else next.add(item.id);
+      return next;
+    });
+  }, []);
+  const startMerge = useCallback(() => {
+    const draft = mergeQueueDraft(selectedItems);
+    if (!draft.ok) {
+      showToast(draft.reason, 'warning', 3000);
+      return;
+    }
+    setMergeDraft({
+      ids: selectedItems.map((it) => it.id),
+      item: { id: -1, sessionId, text: draft.text, images: draft.images, position: 0, createdAt: Date.now(), type: 'once' },
+    });
+  }, [selectedItems, sessionId]);
+  useEffect(() => {
+    if (!selecting || mergeDraft) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') exitSelecting();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selecting, mergeDraft, exitSelecting]);
 
   // ---- Snap composeType back to Once when Auto-send turns OFF ----
   // Loop/Schedule items can't fire without Auto-send. If the user toggles
@@ -972,6 +1018,35 @@ export default function QueueTab({
   // carries the frequent ones only: SEND|⚡ NOW, EDIT, MOVE, DEL and a "More"
   // sheet with ▲ ▼ and ★ (a long press is the phone's way to reorder). DEL asks
   // first — a stray tap must not cost a prompt. Same handlers as the desktop row.
+  /** While selecting, a whole row/card is one checkbox: click, Space or Enter toggles it (or says why it can't merge). */
+  const selectProps = (item: QueueItem) => {
+    if (!selecting) return {};
+    const reason = unmergeableReason(item);
+    return {
+      role: 'checkbox' as const,
+      'aria-checked': selectedIds.has(item.id),
+      'aria-disabled': reason !== null || undefined,
+      tabIndex: 0,
+      title: reason ?? undefined,
+      onClick: () => toggleSelected(item),
+      onKeyDown: (e: React.KeyboardEvent) => {
+        if (e.key === ' ' || e.key === 'Enter') {
+          e.preventDefault();
+          toggleSelected(item);
+        }
+      },
+    };
+  };
+  const selectClass = (item: QueueItem) =>
+    !selecting
+      ? ''
+      : ` ${styles.queueSelectable}${selectedIds.has(item.id) ? ` ${styles.queueSelected}` : ''}${unmergeableReason(item) ? ` ${styles.queueUnselectable}` : ''}`;
+  const selectBox = (item: QueueItem) => (
+    <span className={`${styles.queueSelectBox}${selectedIds.has(item.id) ? ` ${styles.queueSelectBoxOn}` : ''}`} aria-hidden="true">
+      {selectedIds.has(item.id) && <CheckIcon />}
+    </span>
+  );
+
   const renderItemActions = (item: QueueItem, idx: number) => (
     <>
       <div className={styles.queueActions}>
@@ -1218,6 +1293,24 @@ export default function QueueTab({
           {isMobile && <span className={styles.queuePhoneControlLabel}>History</span>}
           {historyCount > 0 && <span className={styles.queueHistoryBadge}>{historyCount}</span>}
         </button>
+        {/* Select → Merge (queueMergeDraft.ts): on while choosing prompts to merge into one. */}
+        {items.length >= 2 && !collapsed && (
+          <button
+            type="button"
+            className={`${styles.queueHistoryBtn}${selecting ? ` ${styles.queueSelectOn}` : ''}${isMobile ? ` ${styles.queuePhoneControl}` : ''}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (selecting) exitSelecting();
+              else setSelecting(true);
+            }}
+            aria-pressed={selecting}
+            aria-label="Select prompts to merge"
+            title={selecting ? 'Stop selecting' : 'Select prompts to merge into one'}
+          >
+            <SelectItemsIcon />
+            {isMobile && <span className={styles.queuePhoneControlLabel}>Select</span>}
+          </button>
+        )}
         {/* Icon shows the DESTINATION view (grid glyph while in List mode,
             list glyph while in Card mode) — same "click to switch to X"
             convention as the rest of the header's icon buttons. Not on a
@@ -1348,6 +1441,26 @@ export default function QueueTab({
 
       {/* Body */}
       <div className={styles.queueBody} data-queue-body="">
+        {selecting && (
+          <div className={styles.queueSelectBar} role="toolbar" aria-label="Merge selected prompts">
+            <span className={styles.queueSelectCount}>
+              {selectedItems.length === 0 ? 'Choose the prompts to merge' : `${selectedItems.length} selected`}
+            </span>
+            <button
+              type="button"
+              className={styles.queueSelectMerge}
+              onClick={startMerge}
+              disabled={selectedItems.length < 2}
+              title={selectedItems.length < 2 ? 'Select at least two prompts' : `Merge ${selectedItems.length} prompts into one`}
+            >
+              <MergeIcon />
+              <span>Merge{selectedItems.length >= 2 ? ` ${selectedItems.length}` : ''}</span>
+            </button>
+            <button type="button" className={styles.queueSelectCancel} onClick={exitSelecting}>
+              Cancel
+            </button>
+          </div>
+        )}
         {/* Auto-send-off warning: shown whenever Auto-send is OFF so the user
             always sees WHY the Loop/Schedule pills are disabled — even before
             they've added any timed items. The wording shifts based on whether
@@ -1677,37 +1790,44 @@ export default function QueueTab({
                   <div
                     key={item.id}
                     ref={(el) => registerItemEl(item.id, el)}
-                    className={`${styles.queueItem}${drag.draggingId === item.id ? ` ${styles.dragging}` : ''}${item.disabled ? ` ${styles.queueItemDisabled}` : ''}${expandedIds.has(item.id) ? ` ${styles.queueItemExpanded}` : ''}`}
+                    className={`${styles.queueItem}${drag.draggingId === item.id ? ` ${styles.dragging}` : ''}${item.disabled ? ` ${styles.queueItemDisabled}` : ''}${expandedIds.has(item.id) ? ` ${styles.queueItemExpanded}` : ''}${selectClass(item)}`}
                     style={drag.shifts.has(item.id) ? ({ '--queue-shift': `${drag.shifts.get(item.id)}px` } as CSSProperties) : undefined}
-                    onPointerDown={(e) => drag.onPointerDown(e, item.id)}
+                    onPointerDown={selecting ? undefined : (e) => drag.onPointerDown(e, item.id)}
                     data-queue-item={item.id}
+                    {...selectProps(item)}
                   >
-                    <QueueDragGrip />
-                    <button
-                      className={`${styles.queueToggleBtn}${item.disabled ? ` ${styles.queueToggleBtnOff}` : ` ${styles.queueToggleBtnOn}`}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleToggleEnabled(item);
-                      }}
-                      title={
-                        item.disabled ? 'Paused — click to enable' : 'Enabled — click to pause'
-                      }
-                      aria-label={item.disabled ? 'Enable item' : 'Pause item'}
-                    >
-                      <svg
-                        width="12"
-                        height="12"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <path d="M18.36 6.64a9 9 0 1 1-12.73 0" />
-                        <line x1="12" y1="2" x2="12" y2="12" />
-                      </svg>
-                    </button>
+                    {selecting ? (
+                      selectBox(item)
+                    ) : (
+                      <>
+                        <QueueDragGrip />
+                        <button
+                          className={`${styles.queueToggleBtn}${item.disabled ? ` ${styles.queueToggleBtnOff}` : ` ${styles.queueToggleBtnOn}`}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleToggleEnabled(item);
+                          }}
+                          title={
+                            item.disabled ? 'Paused — click to enable' : 'Enabled — click to pause'
+                          }
+                          aria-label={item.disabled ? 'Enable item' : 'Pause item'}
+                        >
+                          <svg
+                            width="12"
+                            height="12"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2.5"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          >
+                            <path d="M18.36 6.64a9 9 0 1 1-12.73 0" />
+                            <line x1="12" y1="2" x2="12" y2="12" />
+                          </svg>
+                        </button>
+                      </>
+                    )}
                     <span className={styles.queuePos}>{idx + 1}</span>
 
                     <div className={styles.queueTextCol}>
@@ -1724,7 +1844,7 @@ export default function QueueTab({
 
                     {renderItemMeta(item)}
 
-                    {renderItemActions(item, idx)}
+                    {!selecting && renderItemActions(item, idx)}
                   </div>
                 ))}
           </div>
@@ -1738,10 +1858,11 @@ export default function QueueTab({
                   <div
                     key={item.id}
                     ref={(el) => registerItemEl(item.id, el)}
-                    className={`${styles.queueCard}${drag.draggingId === item.id ? ` ${styles.dragging}` : ''}${item.disabled ? ` ${styles.queueItemDisabled}` : ''}`}
+                    className={`${styles.queueCard}${drag.draggingId === item.id ? ` ${styles.dragging}` : ''}${item.disabled ? ` ${styles.queueItemDisabled}` : ''}${selectClass(item)}`}
                     style={shift ? ({ '--queue-shift-x': `${shift.x}px`, '--queue-shift-y': `${shift.y}px` } as CSSProperties) : undefined}
-                    onPointerDown={(e) => drag.onPointerDown(e, item.id)}
+                    onPointerDown={selecting ? undefined : (e) => drag.onPointerDown(e, item.id)}
                     data-queue-item={item.id}
+                    {...selectProps(item)}
                   >
                     {/* Drag to reorder (useQueueDragReorder): cards had no drag at
                       first (a wrapping grid was said to have no clear drop
@@ -1749,32 +1870,38 @@ export default function QueueTab({
                       held card is carried both ways and the cards it passes step
                       aside, as List rows do. ▲/▼ remain for keyboard and precision. */}
                     <div className={styles.queueCardHeader}>
-                      <QueueDragGrip />
-                      <button
-                        className={`${styles.queueToggleBtn}${item.disabled ? ` ${styles.queueToggleBtnOff}` : ` ${styles.queueToggleBtnOn}`}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleToggleEnabled(item);
-                        }}
-                        title={
-                          item.disabled ? 'Paused — click to enable' : 'Enabled — click to pause'
-                        }
-                        aria-label={item.disabled ? 'Enable item' : 'Pause item'}
-                      >
-                        <svg
-                          width="12"
-                          height="12"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2.5"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        >
-                          <path d="M18.36 6.64a9 9 0 1 1-12.73 0" />
-                          <line x1="12" y1="2" x2="12" y2="12" />
-                        </svg>
-                      </button>
+                      {selecting ? (
+                        selectBox(item)
+                      ) : (
+                        <>
+                          <QueueDragGrip />
+                          <button
+                            className={`${styles.queueToggleBtn}${item.disabled ? ` ${styles.queueToggleBtnOff}` : ` ${styles.queueToggleBtnOn}`}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleToggleEnabled(item);
+                            }}
+                            title={
+                              item.disabled ? 'Paused — click to enable' : 'Enabled — click to pause'
+                            }
+                            aria-label={item.disabled ? 'Enable item' : 'Pause item'}
+                          >
+                            <svg
+                              width="12"
+                              height="12"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2.5"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            >
+                              <path d="M18.36 6.64a9 9 0 1 1-12.73 0" />
+                              <line x1="12" y1="2" x2="12" y2="12" />
+                            </svg>
+                          </button>
+                        </>
+                      )}
                       <span className={styles.queuePos}>{idx + 1}</span>
                     </div>
 
@@ -1792,7 +1919,7 @@ export default function QueueTab({
 
                     {renderItemMeta(item)}
 
-                    {renderItemActions(item, idx)}
+                    {!selecting && renderItemActions(item, idx)}
                   </div>
                 );
               })}
@@ -1944,6 +2071,22 @@ export default function QueueTab({
             />
           );
         })()}
+      {mergeDraft && (
+        <QueueItemEditModal
+          item={mergeDraft.item}
+          title={`Merge ${mergeDraft.ids.length} prompts`}
+          autoSendEnabled={autoSend}
+          sessionId={sessionId}
+          projectPath={currentProjectPath}
+          onClose={() => setMergeDraft(null)}
+          onSave={(patch) => {
+            mergeItems(sessionId, mergeDraft.ids, { ...patch, text: patch.text ?? mergeDraft.item.text });
+            setMergeDraft(null);
+            exitSelecting();
+            showToast(`Merged ${mergeDraft.ids.length} prompts into one`, 'success', 1800);
+          }}
+        />
+      )}
       <QueueHistorySheet
         open={historyOpen}
         onClose={() => setHistoryOpen(false)}

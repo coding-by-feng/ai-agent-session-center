@@ -21,11 +21,12 @@ import { useCallback, useRef, useState, type CSSProperties, type PointerEvent, t
 import { ConfirmSheet, ListRow, ListSection, Sheet } from '../kit';
 import { EllipsisIcon } from '../kit/kitIcons';
 import { PlusIcon } from '../phoneIcons';
-import { DeleteRoomConfirm, RoomEditSheet } from '../RoomSheets';
+import { DeleteRoomConfirm, NewSubRoomSheet, RoomEditSheet } from '../RoomSheets';
 import { showToast } from '@/components/ui/ToastContainer';
 import { useRoomStore, type Room } from '@/stores/roomStore';
 import { useSessionStore } from '@/stores/sessionStore';
-import { stepRoom } from '@/lib/roomOrder';
+import { roomsInListOrder, stepRoom } from '@/lib/roomOrder';
+import { childRoomsOf, parentRoomOf, subtreeSessionIds, topLevelRooms } from '@/lib/roomTree';
 import { requestRoomChange, useIsRoomWriter } from '@/lib/roomSync';
 import { reorderOpFor } from '@/lib/chat/roomsListModel';
 import { killSharedRoomSessions, roomKillSummary, sharedRoomTargets } from '@/lib/chat/phoneRoomKill';
@@ -97,8 +98,9 @@ export interface RoomGroupHeaderProps {
   collapsed: boolean;
   onToggle: (roomId: string) => void;
   onMenu: (roomId: string) => void;
-  /** Starts the room's reorder drag (useRoomDragReorder's onPointerDown). */
-  onGripDown: (e: PointerEvent, roomId: string) => void;
+  /** Starts the room's reorder drag (useRoomDragReorder's onPointerDown). Left out for a sub-room (Dec 14 2026),
+   *  which follows its parent: no ≡, its place kept so the chevrons line up. */
+  onGripDown?: (e: PointerEvent, roomId: string) => void;
 }
 
 /** ≡ ▾ ■ NAME · N, then the header's one action: what a room and a project share. */
@@ -109,14 +111,14 @@ function DraggableGroupHeader({ gripTestId, title, count, color, collapsed, onTo
   color?: string;
   collapsed: boolean;
   onToggle: () => void;
-  onGripDown: (e: PointerEvent) => void;
+  onGripDown?: (e: PointerEvent) => void;
   children?: ReactNode;
 }) {
   return (
     <div className={styles.header}>
       {/* Not a button: the drag hook ignores presses on buttons. A room's keyboard
           and one-handed path is Move up / Move down in its ⋯ sheet. */}
-      <span
+      {onGripDown === undefined ? <span className={styles.roomGrip} aria-hidden="true" /> : <span
         className={styles.roomGrip}
         aria-hidden="true"
         data-testid={gripTestId}
@@ -128,7 +130,7 @@ function DraggableGroupHeader({ gripTestId, title, count, color, collapsed, onTo
         onContextMenu={(e) => e.preventDefault()}
       >
         <GripIcon />
-      </span>
+      </span>}
       <h2 className={styles.title}>
         <button
           type="button"
@@ -156,7 +158,7 @@ export function RoomGroupHeader({ room, title, count, color, collapsed, onToggle
       color={color}
       collapsed={collapsed}
       onToggle={() => onToggle(room.id)}
-      onGripDown={(e) => onGripDown(e, room.id)}
+      onGripDown={onGripDown ? (e) => onGripDown(e, room.id) : undefined}
     >
       <button
         type="button"
@@ -346,6 +348,9 @@ export interface RoomGroupSheetsProps {
   remote: boolean;
 }
 
+/** The room and its sub-rooms' sessions, as one room-shaped value (Dec 14 2026). */
+const subtreeOf = (rooms: readonly Room[], roomId: string): Pick<Room, 'sessionIds'> => ({ sessionIds: [...subtreeSessionIds(rooms, roomId)] });
+
 /** Ask for a room change and toast the outcome. */
 async function changeRooms(op: RoomOp, isWriter: boolean, done: string): Promise<boolean> {
   const outcome = await requestRoomChange(op, isWriter);
@@ -363,6 +368,13 @@ export function RoomGroupSheets({ menuRoomId, onCloseMenu, visibleRoomIds, remot
   const [killId, setKillId] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id: string; mode: 'rename' | 'color' } | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  // Sub-rooms (Dec 14 2026): the room a new sub-room goes in, and the room being put inside another.
+  const [subParentId, setSubParentId] = useState<string | null>(null);
+  const [nestingId, setNestingId] = useState<string | null>(null);
+  const subParent = rooms.find((r) => r.id === subParentId) ?? null;
+  const nesting = rooms.find((r) => r.id === nestingId) ?? null;
+  const endSubRoom = useCallback(() => setSubParentId(null), []);
+  const endNesting = useCallback(() => setNestingId(null), []);
   const killRoom = rooms.find((r) => r.id === killId) ?? null;
   const deleting = rooms.find((r) => r.id === deletingId) ?? null;
   const [killing, setKilling] = useState(false);
@@ -382,7 +394,7 @@ export function RoomGroupSheets({ menuRoomId, onCloseMenu, visibleRoomIds, remot
   const runKill = async () => {
     const room = useRoomStore.getState().rooms.find((r) => r.id === killId);
     if (killingRef.current) return;
-    const targets = room ? sharedRoomTargets(room, useSessionStore.getState().sessions, remote) : [];
+    const targets = room ? sharedRoomTargets(subtreeOf(useRoomStore.getState().rooms, room.id), useSessionStore.getState().sessions, remote) : [];
     if (!room || targets.length === 0) {
       setKillId(null);
       return;
@@ -400,8 +412,17 @@ export function RoomGroupSheets({ menuRoomId, onCloseMenu, visibleRoomIds, remot
   };
 
   const at = menuRoom ? visibleRoomIds.indexOf(menuRoom.id) : -1;
-  const menuTargets = menuRoom ? sharedRoomTargets(menuRoom, sessions, remote) : [];
-  const killTargets = killRoom ? sharedRoomTargets(killRoom, sessions, remote) : [];
+  // A parent's kill reaches its sub-rooms' sessions too (Dec 14 2026).
+  const menuTargets = menuRoom ? sharedRoomTargets(subtreeOf(rooms, menuRoom.id), sessions, remote) : [];
+  const killTargets = killRoom ? sharedRoomTargets(subtreeOf(rooms, killRoom.id), sessions, remote) : [];
+  const menuParent = menuRoom ? parentRoomOf(rooms, menuRoom) : undefined;
+  const menuHasSubs = menuRoom ? childRoomsOf(rooms, menuRoom.id).length > 0 : false;
+  const nestChoices = nesting ? roomsInListOrder(topLevelRooms(rooms)).filter((r) => r.id !== nesting.id) : [];
+  const nest = async (room: Room, parentId: string | null, done: string) => {
+    setNestingId(null);
+    onCloseMenu();
+    await changeRooms({ type: 'nest', roomId: room.id, parentId }, isWriter, done);
+  };
   const killNames = killTargets.slice(0, KILL_NAME_CAP).map(sessionDisplayTitle);
   const sharedWord = remote ? ' shared with this phone' : '';
 
@@ -410,9 +431,28 @@ export function RoomGroupSheets({ menuRoomId, onCloseMenu, visibleRoomIds, remot
       <Sheet open={menuRoom !== null} onClose={onCloseMenu} title={menuRoom ? `Room “${menuRoom.name}”` : 'Room'} detents={FIT} testId="room-menu-sheet">
         {menuRoom && (
           <>
+            {!menuParent && (
             <ListSection label="Order" footer="Or hold ≡ beside a room’s name and drag it. Your Mac shows the same order.">
               <ListRow title="Move up" disabledReason={at <= 0 ? 'It is first already.' : undefined} onClick={() => void step(menuRoom, -1)} />
               <ListRow title="Move down" disabledReason={at === -1 || at >= visibleRoomIds.length - 1 ? 'It is last already.' : undefined} onClick={() => void step(menuRoom, 1)} />
+            </ListSection>
+            )}
+            <ListSection label="Sub-rooms">
+              {menuParent ? (
+                <ListRow
+                  title={`Move out of “${menuParent.name}”`}
+                  onClick={() => void nest(menuRoom, null, `“${menuRoom.name}” is a room of its own`)}
+                />
+              ) : (
+                <>
+                  <ListRow title="New sub-room…" onClick={() => { setSubParentId(menuRoom.id); onCloseMenu(); }} />
+                  <ListRow
+                    title="Put inside a room…"
+                    disabledReason={menuHasSubs ? 'It has sub-rooms of its own.' : topLevelRooms(rooms).length < 2 ? 'There is no other room.' : undefined}
+                    onClick={() => { setNestingId(menuRoom.id); onCloseMenu(); }}
+                  />
+                </>
+              )}
             </ListSection>
             <ListSection label="Room">
               <ListRow title="Rename…" onClick={() => { setEditing({ id: menuRoom.id, mode: 'rename' }); onCloseMenu(); }} />
@@ -452,6 +492,16 @@ export function RoomGroupSheets({ menuRoomId, onCloseMenu, visibleRoomIds, remot
         onConfirm={() => void runKill()}
         onCancel={cancelKill}
       />
+      <Sheet open={nesting !== null} onClose={endNesting} title={nesting ? `Put “${nesting.name}” inside…` : 'Put inside…'} detents={FIT} testId="room-nest-sheet">
+        {nesting && (
+          <ListSection label="Rooms" footer="A sub-room is listed under its room, and its robots stand in that room in 3D.">
+            {nestChoices.map((r) => (
+              <ListRow key={r.id} title={r.name} onClick={() => void nest(nesting, r.id, `“${nesting.name}” is now inside “${r.name}”`)} />
+            ))}
+          </ListSection>
+        )}
+      </Sheet>
+      <NewSubRoomSheet parent={subParent} onClose={endSubRoom} />
       <RoomEditSheet roomId={editing?.id ?? null} mode={editing?.mode ?? 'rename'} onClose={closeEdit} />
       <DeleteRoomConfirm room={deleting} onDone={endDelete} />
     </>

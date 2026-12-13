@@ -11,7 +11,7 @@ import { useRoomStore } from '@/stores/roomStore';
 import type { Session } from '@/types';
 import Button from '@/components/ui/Button';
 import styles from '@/styles/modules/Modal.module.css';
-import { killRoomSessions, liveRoomSessions } from '@/lib/roomKill';
+import { killRoomSessions, liveSubtreeSessions } from '@/lib/roomKill';
 
 /** How many session names to list before collapsing the rest into "+N more". */
 const NAME_LIST_CAP = 8;
@@ -36,7 +36,8 @@ export default function RoomKillConfirmModal() {
   // Only live sessions are killable: skip ids no longer in the store and any
   // already-ended card. The modal — not the icon — is the source of truth for
   // what gets killed, independent of the room filter.
-  const liveSessions = liveRoomSessions(room, sessions);
+  // A parent room's kill reaches its sub-rooms too (Dec 14 2026).
+  const { sessions: liveSessions, rooms: roomCount } = liveSubtreeSessions(rooms, room.id, sessions);
 
   const count = liveSessions.length;
 
@@ -72,7 +73,8 @@ export default function RoomKillConfirmModal() {
         ) : (
           <>
             <p>
-              This will terminate {count} live session{count === 1 ? '' : 's'} (SIGTERM
+              This will terminate {count} live session{count === 1 ? '' : 's'}
+              {roomCount > 1 ? ` in ${roomCount} rooms (with its sub-rooms)` : ''} (SIGTERM
               then SIGKILL). Ended sessions are skipped.
             </p>
             <ul style={{ margin: '0 0 4px', paddingLeft: 18, fontSize: '12px', lineHeight: 1.6 }}>

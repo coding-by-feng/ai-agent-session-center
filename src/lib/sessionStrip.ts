@@ -12,6 +12,7 @@
 import { groupSessionsByProject, orderProjectGroups, type ProjectGroup } from '@/lib/projectGroups';
 import { ROOM_COLOR_PALETTE, roomColor } from '@/lib/roomColor';
 import { roomsInListOrder } from '@/lib/roomOrder';
+import { childRoomsOf, subtreeSessionIds, topLevelRooms } from '@/lib/roomTree';
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import type { Room } from '@/stores/roomStore';
 import type { SessionSortMode } from '@/stores/uiStore';
@@ -19,7 +20,9 @@ import type { Session } from '@/types';
 
 export type StripItem =
   | { type: 'session'; session: Session }
-  | { type: 'room'; room: Room; sessions: Session[]; color: string }
+  // `sub`: a sub-room's frame (Dec 14 2026), drawn right after its parent's and indented; it takes no part in room
+  // reordering (it follows its parent). `subtreeCount`: a parent's sessions plus its sub-rooms' (what its header counts).
+  | { type: 'room'; room: Room; sessions: Session[]; color: string; sub?: boolean; subtreeCount?: number }
   // The built-in RECENT frame. Not a Room: nothing stores it, and it is not
   // part of room reordering (only type 'room' is).
   | { type: 'recent'; sessions: Session[] }
@@ -44,10 +47,8 @@ export function filterByRooms(
 ): Session[] {
   if (selectedRoomIds.size === 0) return sorted;
   const allowedIds = new Set<string>();
-  for (const roomId of selectedRoomIds) {
-    const room = rooms.find((r) => r.id === roomId);
-    if (room) room.sessionIds.forEach((id) => allowedIds.add(id));
-  }
+  // Picking a parent room shows its sub-rooms' sessions too (Dec 14 2026).
+  for (const roomId of selectedRoomIds) subtreeSessionIds(rooms, roomId).forEach((id) => allowedIds.add(id));
   return sorted.filter((s) => allowedIds.has(s.sessionId));
 }
 
@@ -210,12 +211,21 @@ export function buildStripItems({
   // world-space room slot; see Room.roomIndex). Falling back to roomIndex, then
   // array order, keeps existing rooms in their visible order until the user
   // first reorders one.
-  const orderedRooms = roomsInListOrder(rooms);
-
-  for (const room of orderedRooms) {
-    const roomSessions = filtered.filter((s) => room.sessionIds.includes(s.sessionId));
-    if (roomSessions.length === 0) continue;
-    items.push({ type: 'room', room, sessions: roomSessions, color: roomColor(room) });
+  // Sub-rooms (Dec 14 2026) follow their parent's frame, in their own list order; a parent shows when it or one of its
+  // sub-rooms has a session to list. A sub-room with no colour of its own takes its parent's.
+  const inRoom = (room: Room): Session[] => filtered.filter((s) => room.sessionIds.includes(s.sessionId));
+  for (const room of roomsInListOrder(topLevelRooms(rooms))) {
+    const own = inRoom(room);
+    const subs = roomsInListOrder(childRoomsOf(rooms, room.id))
+      .map((sub) => ({ sub, sessions: inRoom(sub) }))
+      .filter((x) => x.sessions.length > 0);
+    if (own.length === 0 && subs.length === 0) continue;
+    const color = roomColor(room);
+    const subtreeCount = own.length + subs.reduce((n, x) => n + x.sessions.length, 0);
+    items.push({ type: 'room', room, sessions: own, color, subtreeCount });
+    for (const { sub, sessions } of subs) {
+      items.push({ type: 'room', room: sub, sessions, color: sub.color ?? color, sub: true });
+    }
   }
 
   for (const session of filtered) {

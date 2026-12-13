@@ -2,7 +2,8 @@
  * BrowserTab — a web page inside the session panel (Dec 8 2026), usually the project's dev server, so the person
  * watches the agent change it without switching to Chrome.
  *
- *   ‹  ›  ⟳  [ http://localhost:5173/                    ]  ↗  ⧉
+ *   ‹  ›  ⟳  [ http://localhost:5173/                    ]  ↗
+ *   (its own window: the ⧉ beside the BROWSER tab's name, DetailTabs.tsx, Dec 14 2026)
  *   ┌──────────────────────────────────────────────────────────┐
  *   │ the live page                                             │
  *   └──────────────────────────────────────────────────────────┘
@@ -14,8 +15,11 @@
  *
  * Each session remembers its last page (browserUrl.ts). A localhost link clicked in the terminal arrives as a
  * `browserTab:navigate` event (DetailPanel's opener). Reached only through lazy() from DetailPanel; Full only.
+ *
+ * Dec 14 2026: in the desktop app each session has its own browser with tabs instead (BrowserTabNative.tsx,
+ * electron/browserInstances.ts); this single-page view stays for browser dashboards.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { WebviewElement } from '@/types/webview';
 import IconButton from '@/components/ui/IconButton';
 import Button from '@/components/ui/Button';
@@ -25,6 +29,8 @@ import {
 } from '@/lib/browserUrl';
 import styles from '@/styles/modules/BrowserTab.module.css';
 
+const BrowserTabNative = lazy(() => import('./BrowserTabNative'));
+
 const hostOf = (url: string): string => {
   try { return new URL(url).host; } catch { return url; }
 };
@@ -33,7 +39,23 @@ interface BrowserTabProps {
   sessionId: string;
 }
 
+/**
+ * The desktop app with per-session browsers (Dec 14 2026) shows this session's OWN browser, with tabs, that its agent
+ * drives too (BrowserTabNative). Elsewhere (a browser dashboard, an older desktop build) the single-page view below.
+ */
 export default function BrowserTab({ sessionId }: BrowserTabProps) {
+  const api = typeof window !== 'undefined' ? window.electronAPI?.browserTabs : undefined;
+  if (api) {
+    return (
+      <Suspense fallback={null}>
+        <BrowserTabNative sessionId={sessionId} api={api} />
+      </Suspense>
+    );
+  }
+  return <SinglePageBrowser sessionId={sessionId} />;
+}
+
+function SinglePageBrowser({ sessionId }: BrowserTabProps) {
   const useWebview = useMemo(() => canUseWebview(), []);
   // The page the view was last pointed at by this tab (not every link clicked inside it).
   const [url, setUrl] = useState<string | null>(() => loadBrowserUrl(sessionId));
@@ -89,11 +111,6 @@ export default function BrowserTab({ sessionId }: BrowserTabProps) {
     const page = currentPage();
     // Electron's window-open policy sends an external page to the system browser; a browser opens a tab.
     if (page) window.open(page, '_blank', 'noopener,noreferrer');
-  }, [currentPage]);
-
-  const popOut = useCallback(() => {
-    const page = currentPage();
-    if (page) void window.electronAPI?.openBrowserWindow?.({ url: page });
   }, [currentPage]);
 
   // A localhost link from the terminal, for this session.
@@ -170,9 +187,6 @@ export default function BrowserTab({ sessionId }: BrowserTabProps) {
           autoCorrect="off"
         />
         <IconButton size="sm" label="Open in your browser" disabled={!mounted} onClick={openOutside}>↗</IconButton>
-        {useWebview && window.electronAPI?.openBrowserWindow && (
-          <IconButton size="sm" label="Open in its own window" disabled={!mounted} onClick={popOut}>⧉</IconButton>
-        )}
       </form>
       {refusal && <p className={styles.refusal} role="alert">{refusal}</p>}
       <div className={styles.stage}>

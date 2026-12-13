@@ -211,6 +211,9 @@ interface QueueState {
   remove: (sessionId: string, itemId: number) => void;
   reorder: (sessionId: string, orderedIds: number[]) => void;
   moveToSession: (itemIds: number[], fromSessionId: string, toSessionId: string) => void;
+  /** Replace the items `itemIds` with one item built from `merged` (a Once item unless the editor chose
+   *  otherwise), at the first one's place (queueMergeDraft.ts). One write, so no device sees the merge half done. */
+  mergeItems: (sessionId: string, itemIds: number[], merged: Partial<QueueItem> & Pick<QueueItem, 'text'>) => void;
   setQueue: (sessionId: string, items: QueueItem[]) => void;
   /** Apply a partial patch to a single queue item. */
   updateItem: (sessionId: string, itemId: number, patch: Partial<QueueItem>) => void;
@@ -730,6 +733,31 @@ export const useQueueStore = create<QueueState>((set, get) => ({
 
       next.set(fromSessionId, remaining);
       next.set(toSessionId, toItems);
+      return { queues: next };
+    }),
+
+  mergeItems: (sessionId, itemIds, merged) =>
+    set((state) => {
+      const items = state.queues.get(sessionId) ?? [];
+      const ids = new Set(itemIds);
+      const first = items.find((i) => ids.has(i.id));
+      if (!first || ids.size < 2) return state;
+      const { images, ...rest } = merged;
+      const kept: QueueItem = {
+        type: 'once',
+        nextFireAt: 0,
+        ...rest,
+        ...(images && images.length > 0 ? { images: [...images] } : {}),
+        id: first.id,
+        sessionId,
+        position: first.position,
+        createdAt: first.createdAt,
+      };
+      const result = items
+        .filter((i) => i === first || !ids.has(i.id))
+        .map((i, idx) => ({ ...(i === first ? kept : i), position: idx }));
+      const next = new Map(state.queues);
+      next.set(sessionId, result);
       return { queues: next };
     }),
 

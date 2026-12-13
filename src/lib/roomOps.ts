@@ -52,10 +52,20 @@ export function readRoomOp(value: unknown): RoomOp | null {
   if (!value || typeof value !== 'object') return null;
   const op = value as Record<string, unknown>;
   switch (op.type) {
-    case 'create':
+    case 'create': {
       if (!isString(op.name)) return null;
-      return op.sessionId === undefined ? { type: 'create', name: op.name }
-        : isString(op.sessionId) ? { type: 'create', name: op.name, sessionId: op.sessionId } : null;
+      if (op.sessionId !== undefined && !isString(op.sessionId)) return null;
+      if (op.parentId !== undefined && !isString(op.parentId)) return null;
+      return {
+        type: 'create',
+        name: op.name,
+        ...(op.sessionId === undefined ? {} : { sessionId: op.sessionId as string }),
+        ...(op.parentId === undefined ? {} : { parentId: op.parentId as string }),
+      };
+    }
+    case 'nest':
+      if (!isString(op.roomId)) return null;
+      return op.parentId === null || isString(op.parentId) ? { type: 'nest', roomId: op.roomId, parentId: op.parentId } : null;
     case 'rename':
       return isString(op.roomId) && isString(op.name) ? { type: 'rename', roomId: op.roomId, name: op.name } : null;
     case 'color':
@@ -85,7 +95,7 @@ export function applyRoomOp(op: RoomOp): void {
   const store = useRoomStore.getState();
   switch (op.type) {
     case 'create': {
-      const id = store.createRoom(op.name);
+      const id = store.createRoom(op.name, op.parentId);
       if (op.sessionId) moveSessionToRoom(op.sessionId, id);
       return;
     }
@@ -103,6 +113,10 @@ export function applyRoomOp(op: RoomOp): void {
       return;
     case 'move':
       if (op.roomId === null || hasRoom(op.roomId)) moveSessionToRoom(op.sessionId, op.roomId);
+      return;
+    case 'nest':
+      // Refused quietly when the list changed under it (nestProblem): the next push shows what stands.
+      if (hasRoom(op.roomId)) store.setRoomParent(op.roomId, op.parentId);
       return;
     case 'reorder': {
       // listOrder only, dense over every room; rooms the asker can't see keep
@@ -124,6 +138,7 @@ function refusal(status: number, error: unknown, op: RoomOp): string {
     const change = op.type === 'alert-level' ? 'Set its alert level' : 'Delete it';
     return `This room holds sessions not shared with this device. ${change} on your Mac.`;
   }
+  if (error === 'nest-refused') return 'A sub-room can’t hold sub-rooms, and a room with sub-rooms can’t become one.';
   if (status === 404) return 'That room or session is no longer here.';
   if (status === 429) return 'Too many room changes. Try again in a moment.';
   return 'Couldn’t change rooms. Try again.';

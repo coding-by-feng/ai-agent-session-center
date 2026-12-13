@@ -259,3 +259,39 @@ describe('filterBySearch (the strip search box)', () => {
     expect(filterBySearch(list, '', { numberOf: () => undefined, labelOf: () => undefined })).toBe(list);
   });
 });
+
+describe('sub-rooms in the strip (Dec 14 2026)', () => {
+  const all = [s('a'), s('b'), s('c'), s('d')];
+  const rooms = [
+    room('P', ['a'], { listOrder: 0, roomIndex: 0 }),
+    room('Q', ['d'], { listOrder: 1, roomIndex: 1 }),
+    room('P2', ['c'], { listOrder: 1, parentId: 'P' }),
+    room('P1', ['b'], { listOrder: 0, parentId: 'P', color: '#123456' }),
+  ];
+
+  it('draws sub-rooms right after their parent, in list order, with the parent counting its subtree', () => {
+    const items = buildStripItems({ filtered: all, all, rooms, mode: 'room', recentIds: [] });
+    const rows = items.filter((i) => i.type === 'room').map((i) => i.type === 'room' && [i.room.id, !!i.sub, i.subtreeCount]);
+    expect(rows).toEqual([['P', false, 3], ['P1', true, undefined], ['P2', true, undefined], ['Q', false, 1]]);
+    const p1 = items.find((i) => i.type === 'room' && i.room.id === 'P1');
+    const p2 = items.find((i) => i.type === 'room' && i.room.id === 'P2');
+    const p = items.find((i) => i.type === 'room' && i.room.id === 'P');
+    expect(p1?.type === 'room' && p1.color).toBe('#123456');
+    expect(p2?.type === 'room' && p?.type === 'room' && p2.color === p.color).toBe(true);
+  });
+
+  it('shows a parent with no sessions of its own when a sub-room has one', () => {
+    const items = buildStripItems({ filtered: [s('b')], all, rooms, mode: 'room', recentIds: [] });
+    expect(items.filter((i) => i.type === 'room').map((i) => i.type === 'room' && i.room.id)).toEqual(['P', 'P1']);
+  });
+
+  it('the room filter on a parent lets its sub-rooms’ sessions through', () => {
+    expect(ids(filterByRooms(all, new Set(['P']), rooms))).toEqual(['a', 'b', 'c']);
+    expect(ids(filterByRooms(all, new Set(['P1']), rooms))).toEqual(['b']);
+  });
+
+  it('stripSessionOrder walks the parent, then its sub-rooms', () => {
+    const items = buildStripItems({ filtered: all, all, rooms, mode: 'room', recentIds: [] });
+    expect(stripSessionOrder(items)).toEqual(['a', 'b', 'c', 'd']);
+  });
+});

@@ -72,6 +72,13 @@ export interface SteerContext {
    * (globalHold.ts), by name. Left out, or null: none.
    */
   otherGlobal?(session: Session): { why: 'owner' | 'hold'; name: string } | null;
+  /**
+   * For a room caller: the live central of the sub-room of its room that lists the session (subRoomCentral.ts), which
+   * owns typing there (Dec 14 2026). Left out, or null: none.
+   */
+  subRoomCentral?(session: Session): CentralRecord | null;
+  /** The parent room of a room, or null when it is top-level (Dec 14 2026). Left out: every room is top-level. */
+  parentRoomId?(roomId: string): string | null;
   now(): number;
 }
 
@@ -179,7 +186,22 @@ export function assertMaySteer(central: CentralRecord, session: Session, ctx: St
   }
   const kind = kindRefusal(central, session, ctx) ?? liveRefusal(session);
   if (kind !== null) refuse('INVALID', kind.message, kind.hint);
+  assertNotSubRoomCentrals(session, ctx);
   assertPersonRails(session, ctx);
+}
+
+/**
+ * A session in a sub-room with its own live room central is that central's to drive (Dec 14 2026): its parent room's
+ * central hands the task down to it with task_delegate instead, whatever mcp.autoRouting says.
+ */
+function assertNotSubRoomCentrals(session: Session, ctx: SteerContext): void {
+  const owner = ctx.subRoomCentral?.(session) ?? null;
+  if (owner === null) return;
+  refuserFor(session)(
+    'DENIED',
+    'That session is in a sub-room whose own room central drives it.',
+    `Hand the task down to that central: task_delegate with to: "${owner.centralId}".`,
+  );
 }
 
 /** How `assertMayEditCard` asks. */
@@ -277,8 +299,20 @@ function cardRefusal(child: CentralRecord, s: Session): string | null {
  */
 export function assertMayHandOff(caller: CentralRecord, child: CentralRecord, childSession: Session, ctx: SteerContext): void {
   const refuse = refuserFor(childSession);
-  if (caller.kind !== 'global' || child.kind === 'global' || caller.centralId === child.centralId) {
-    refuse('INVALID', 'Only a global central hands a task down, and only to a room or project central.', PICK_ANOTHER);
+  // Dec 14 2026: a room central also hands down, to the central of one of its own room's sub-rooms.
+  const parentToSub =
+    caller.kind === 'room' &&
+    child.kind === 'room' &&
+    caller.scopeRef !== null &&
+    child.scopeRef !== null &&
+    ctx.parentRoomId?.(child.scopeRef) === caller.scopeRef;
+  const globalDown = caller.kind === 'global' && child.kind !== 'global';
+  if (!(globalDown || parentToSub) || caller.centralId === child.centralId) {
+    refuse(
+      'INVALID',
+      'Only a global central hands a task down, to a room or project central; or a room central, to its sub-room’s central.',
+      PICK_ANOTHER,
+    );
   }
   const card = cardRefusal(child, childSession);
   if (card !== null) refuse('INVALID', card, 'Pick the room or project central’s own session (session_list shows them).');

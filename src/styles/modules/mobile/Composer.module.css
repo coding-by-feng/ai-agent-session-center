@@ -198,10 +198,25 @@
 .suggest:focus-visible { outline: 2px solid var(--ph-focus); outline-offset: -2px; }
 
 .modelChip {
+  position: relative;
   flex: 0 1 auto;
   min-width: 0;
   margin-left: auto;
   color: var(--ph-text-secondary);
+}
+
+/* The model and the usage read as one runtime line on the right (Dec 14 2026): with both chips' own padding and
+   the row gap between them, the model floated ~24px off on its own. Their facing padding goes and a · joins them;
+   both stay 44px tall and meet edge to edge, so each still owns its own tap area. */
+.chips > .modelChip:has(+ .usageChip) { padding-right: 0; }
+.chips > .modelChip:has(+ .usageChip)::after {
+  content: '·';
+  margin-left: var(--ph-space-1);
+  color: var(--ph-text-tertiary);
+}
+.chips > .modelChip + .usageChip {
+  margin-left: calc(-1 * var(--ph-space-2) + var(--ph-space-1));
+  padding-left: 0;
 }
 
 .modelText {

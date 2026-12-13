@@ -18,7 +18,7 @@ import { needsYou, waitingLine } from './inboxModel';
 import { buildStripItems } from '@/lib/sessionStrip';
 import { pickRecentSessions, RECENT_EXPANDED_LIMIT, RECENT_LIMIT } from '@/lib/recentSessions';
 import { applyProjectOrder } from './projectsListModel';
-import { roomsInListOrder } from '@/lib/roomOrder';
+import { roomsInTreeOrder } from '@/lib/roomOrder';
 import { roomColor } from '@/lib/roomColor';
 import { numberedSessions } from '@/lib/sessionSort';
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
@@ -163,6 +163,10 @@ export interface SessionGroup {
   section?: StatusSection;
   /** Room groups: the room (its menu kills its live sessions). */
   room?: Room;
+  /** A sub-room's group (Dec 14 2026): drawn right after its parent's, set in; it follows its parent's order and fold. */
+  sub?: boolean;
+  /** A parent room's group: its sessions plus its sub-rooms' listed ones, what its header counts. */
+  subtreeCount?: number;
   /** Room and project groups: the frame colour. */
   color?: string;
   /** Project groups: `host|path`, what this phone's fold and order are kept by. */
@@ -244,14 +248,19 @@ export function groupSessions({ sessions, groupBy, filter, query, rooms, reads, 
   const items = buildStripItems({ filtered: listed, all: listed, rooms, mode: groupBy, recentIds, showPinned: byRoom, showCentral: byRoom && showCentral, keepRecent });
   const groups: SessionGroup[] = [];
   const loose: Session[] = [];
-  const roomGroup = (room: Room, list: Session[], color: string): SessionGroup =>
-    ({ key: `room:${room.id}`, kind: 'room', title: room.name, sessions: list, room, color });
+  const roomGroup = (room: Room, list: Session[], color: string): SessionGroup => {
+    const parent = room.parentId === undefined ? undefined : rooms.find((r) => r.id === room.parentId);
+    return parent
+      ? { key: `room:${room.id}`, kind: 'room', title: room.name, sessions: list, room, color: room.color ?? roomColor(parent), sub: true }
+      : { key: `room:${room.id}`, kind: 'room', title: room.name, sessions: list, room, color };
+  };
   // AASC-55: unfiltered, every room has a group, an empty one too — something
   // to drop a session into, and to reorder, fold or kill like any other. The
   // desktop strip leaves empty rooms out; filtered or searched, so does the phone.
   const showEmptyRooms = groupBy === 'room' && filter === 'all' && !query.trim();
   const framed = new Set(items.flatMap((item) => (item.type === 'room' ? [item.room.id] : [])));
-  const ordered = showEmptyRooms ? roomsInListOrder(rooms) : [];
+  // Tree order (Dec 14 2026): an empty sub-room sits under its parent, after the parent's other sub-rooms in list order.
+  const ordered = showEmptyRooms ? roomsInTreeOrder(rooms) : [];
   const emptyRooms = ordered.filter((r) => !framed.has(r.id));
   const rank = (r: Room) => ordered.indexOf(r);
   const placeEmptyBefore = (room: Room | null) => {
@@ -270,7 +279,8 @@ export function groupSessions({ sessions, groupBy, filter, query, rooms, reads, 
       groups.push({ key: 'recent', kind: 'recent', title: 'Recent', sessions: item.sessions, recentHasMore });
     } else if (item.type === 'room') {
       placeEmptyBefore(item.room);
-      groups.push(roomGroup(item.room, item.sessions, item.color));
+      const g = roomGroup(item.room, item.sessions, item.color);
+      groups.push(item.subtreeCount !== undefined && item.subtreeCount !== item.sessions.length ? { ...g, subtreeCount: item.subtreeCount } : g);
     } else if (item.type === 'project') {
       const { group } = item;
       groups.push({

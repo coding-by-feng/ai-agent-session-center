@@ -7,7 +7,7 @@ const base = require('./electron-builder.json');
 // The in-window relay (Dec 3 2026) is the Full app's: its IPC module needs `ws`, which a Client doesn't carry.
 const LOCAL_MODULES = [
   'main', 'preload', 'ptyHost', 'tray', 'ptyRing', 'portPreflight', 'edition', 'popoutBounds', 'internalUrl',
-  'ipc/setupHandlers', 'ipc/appHandlers', 'ipc/terminalHandlers', 'ipc/remoteRelayHandlers', 'remote/remoteRelay', 'remote/relayRules',
+  'ipc/setupHandlers', 'ipc/appHandlers', 'ipc/terminalHandlers', 'ipc/remoteRelayHandlers', 'remote/remoteRelay', 'remote/relayRules', 'remote/remoteCommands',
 ];
 
 module.exports = function clientConfig({ edition, productName, uiFolder, icon }) {

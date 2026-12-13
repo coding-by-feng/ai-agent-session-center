@@ -9,8 +9,10 @@
  * `remotes.relay.open/close` while shown, state and frames as events. A RemoteRelaySocket per connection stands in
  * for the WebSocket, so `useTerminal` drives that terminal as it drives this computer's own. Only the terminal comes
  * across: ⧉ opens that computer's whole dashboard in its own window, as the strip's frame button does.
+ * Typing `/` after prompt text opens the terminal command list with THAT computer's skills and commands
+ * (`remotes.relay.commands`, Dec 14 2026), never this one's; nothing opens when it can't answer.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTerminal } from '@/hooks/useTerminal';
 import { RemoteRelaySocket } from '@/lib/remoteRelaySocket';
 import { statusColor, statusLabel } from '@/lib/sessionStatusStyle';
@@ -20,6 +22,8 @@ import DetachIcon from '@/components/ui/DetachIcon';
 import Button from '@/components/ui/Button';
 import { openRemoteSession } from './openRemoteSession';
 import { remoteNotice } from '@/lib/remoteSessionNotice';
+import { fetchRemoteCommandIndex } from '@/lib/commandIndex';
+import TerminalCommandMenu from '@/components/terminal/TerminalCommandMenu';
 import type { RemoteRelayAPI, RemoteRelaySession, RemoteRelayState } from '@/types/electron';
 import term from '@/styles/modules/Terminal.module.css';
 import styles from '@/styles/modules/RemoteSessionPanel.module.css';
@@ -147,7 +151,7 @@ export default function RemoteSessionPanel({ view, relay: relayProp }: Props) {
   const clear = useRemoteViewStore((s) => s.clear);
 
   const {
-    containerRef, attach, detach, focusTerminal,
+    containerRef, attach, detach, focusTerminal, setInputTap, getCaretRect, sendKeys,
     handleTerminalOutput, handleTerminalReady, handleTerminalClosed, handleTerminalGeometry, handleTerminalCleared,
   } = useTerminal({ ws: socket as unknown as WebSocket | null, themeName, remote: true });
 
@@ -188,6 +192,17 @@ export default function RemoteSessionPanel({ view, relay: relayProp }: Props) {
     socket.addEventListener('message', handler);
     return () => socket.removeEventListener('message', handler);
   }, [socket, handleTerminalOutput, handleTerminalGeometry, handleTerminalCleared, handleTerminalReady, handleTerminalClosed]);
+
+  // The `/` list: that computer's catalog for this session, through the relay (an older preload has no call).
+  const cli = session?.cliSource === 'claude' || session?.cliSource === 'codex' ? session.cliSource : null;
+  const loadCommands = relay?.commands;
+  const loadEntries = useCallback(
+    (c: 'claude' | 'codex') =>
+      loadCommands
+        ? fetchRemoteCommandIndex(computerId, sessionId, c, () => loadCommands(computerId, sessionId, c))
+        : Promise.resolve([]),
+    [loadCommands, computerId, sessionId],
+  );
 
   const title = session?.title || session?.projectName || 'Session';
   const notice = remoteNotice({
@@ -232,6 +247,16 @@ export default function RemoteSessionPanel({ view, relay: relayProp }: Props) {
       )}
       <div className={styles.body}>
         <div ref={containerRef} className={`${term.container} ${styles.terminal}`} hidden={!terminalId} />
+        {terminalId && cli && loadCommands && (
+          <TerminalCommandMenu
+            key={`${computerId}:${terminalId}`}
+            cli={cli}
+            setInputTap={setInputTap}
+            getCaretRect={getCaretRect}
+            sendKeys={sendKeys}
+            loadEntries={loadEntries}
+          />
+        )}
         {notice && (
           <div className={styles.notice} role={state === 'connecting' ? 'status' : 'alert'}>
             <span>{notice}</span>

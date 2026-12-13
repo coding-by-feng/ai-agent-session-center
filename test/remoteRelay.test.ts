@@ -104,6 +104,21 @@ describe('createRelayHub', () => {
     f.hub.closeAll();
   });
 
+  it("keeps a shared session's folder for the `/` list without sending it to the page (Dec 14 2026)", async () => {
+    const f = makeHub();
+    expect(f.hub.projectPathOf(ID, 's1')).toBeUndefined();
+    f.hub.open(ID);
+    await until(() => f.events.some((e) => e.kind === 'sessions'));
+    expect(f.hub.projectPathOf(ID, 's1')).toBe('/secret');
+    expect(f.hub.projectPathOf(ID, 'not-shared')).toBeUndefined();
+    serverSockets[0].send(JSON.stringify({ type: 'session_removed', sessionId: 's1' }));
+    await until(() => f.events.some((e) => e.kind === 'removed'));
+    expect(f.hub.projectPathOf(ID, 's1')).toBeUndefined();
+    expect(JSON.stringify(f.events)).not.toContain('/secret');
+    f.hub.closeAll();
+    expect(f.hub.projectPathOf(ID, 's1')).toBeUndefined();
+  });
+
   it('sends only allowed messages, and passes frames only for terminals it watches', async () => {
     const f = makeHub();
     f.hub.open(ID);
@@ -194,7 +209,8 @@ describe('the relay stays out of the Client editions', () => {
     const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
     expect(read('electron/main.ts')).toMatch(/registerRemoteRelayHandlers\(\)/);
     expect(read('electron/clientMain.ts')).not.toMatch(/remoteRelayHandlers/);
-    for (const p of ['electron/ipc/remoteHandlers.ts', 'electron/remote/heldSessions.ts', 'electron/remote/remoteRelay.ts', 'electron/remote/relayRules.ts']) {
+    expect(read('electron-builder.client-base.cjs')).toMatch(/'remote\/remoteCommands'/);
+    for (const p of ['electron/ipc/remoteHandlers.ts', 'electron/remote/heldSessions.ts', 'electron/remote/remoteRelay.ts', 'electron/remote/relayRules.ts', 'electron/remote/remoteCommands.ts']) {
       const src = read(p);
       expect(src, p).not.toMatch(/from 'ws'|require\('ws'\)|remoteRelayHandlers/);
       expect(src.replace(/^import type .*$/gm, ''), p).not.toMatch(/from '\.\.\/remote\/remoteRelay\.js'/);

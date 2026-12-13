@@ -91,8 +91,9 @@ export const RELAY_TERMINAL_FRAMES = new Set([
 ])
 
 export type RelayInbound =
-  | { kind: 'snapshot'; sessions: RelaySession[] }
-  | { kind: 'session'; session: RelaySession }
+  /** `paths` stay in the main process (the hub's `/` list lookups): the page never sees a path. */
+  | { kind: 'snapshot'; sessions: RelaySession[]; paths: Array<[string, string | null]> }
+  | { kind: 'session'; session: RelaySession; path: string | null }
   | { kind: 'removed'; sessionId: string }
   /** A frame for one terminal, passed on as the computer sent it. */
   | { kind: 'terminal'; terminalId: string; raw: string }
@@ -119,11 +120,19 @@ export function readInbound(raw: string): RelayInbound | null {
   switch (type) {
     case 'snapshot': {
       const all = msg.sessions && typeof msg.sessions === 'object' ? Object.values(msg.sessions as Record<string, unknown>) : []
-      return { kind: 'snapshot', sessions: all.map(slimSession).filter((s): s is RelaySession => s !== null) }
+      const sessions: RelaySession[] = []
+      const paths: Array<[string, string | null]> = []
+      for (const raw of all) {
+        const s = slimSession(raw)
+        if (!s) continue
+        sessions.push(s)
+        paths.push([s.sessionId, sessionProjectPath(raw)])
+      }
+      return { kind: 'snapshot', sessions, paths }
     }
     case 'session_update': {
       const session = slimSession(msg.session)
-      return session ? { kind: 'session', session } : null
+      return session ? { kind: 'session', session, path: sessionProjectPath(msg.session) } : null
     }
     case 'session_removed':
       return typeof msg.sessionId === 'string' && RELAY_TERMINAL_ID.test(msg.sessionId) ? { kind: 'removed', sessionId: msg.sessionId } : null
@@ -153,4 +162,73 @@ export function relaySocketUrl(origin: string, clientId: string, label: string):
 
 export function relayBackoff(attempt: number): number {
   return RELAY_BACKOFF_MS[Math.min(Math.max(attempt, 0), RELAY_BACKOFF_MS.length - 1)]
+}
+
+const MAX_PATH = 4096
+
+/** A shared session's project folder as that computer reports it: absolute, no control characters, else null. */
+export function sessionProjectPath(raw: unknown): string | null {
+  if (!raw || typeof raw !== 'object') return null
+  const p = (raw as Record<string, unknown>).projectPath
+  if (typeof p !== 'string' || p.length === 0 || p.length > MAX_PATH || /[\x00-\x1F\x7F]/.test(p)) return null
+  return p.startsWith('/') || /^[A-Za-z]:[\\/]/.test(p) ? p : null
+}
+
+/**
+ * The terminal `/` list for a session shown in the panel (Dec 14 2026): that computer's own catalog
+ * (`GET /api/commands`), checked here before the page gets it. Only the fields the list draws: never `sourcePath`.
+ */
+export interface RelayCommandEntry {
+  name: string
+  description: string
+  cli: 'claude' | 'codex'
+  kind: 'command' | 'skill'
+  source: 'project' | 'global' | 'plugin' | 'builtin'
+  pluginName?: string
+}
+
+export interface RelayCommandCatalog {
+  entries: RelayCommandEntry[]
+  /** Typed token (`/raab`, `$krt-work`) → prompts that used it there. */
+  usage: Record<string, number>
+}
+
+export const RELAY_MAX_COMMANDS = 2000
+/** The catalog's body cap, in bytes: a few thousand entries with descriptions is well under it. */
+export const RELAY_MAX_CATALOG_BYTES = 2_000_000
+const COMMAND_NAME = /^[A-Za-z0-9][A-Za-z0-9_.:@+-]{0,127}$/
+const COMMAND_TOKEN = /^[/$][A-Za-z0-9][A-Za-z0-9_.:@+-]{0,200}$/
+const KINDS = new Set(['command', 'skill'])
+const SOURCES = new Set(['project', 'global', 'plugin', 'builtin'])
+
+/** That computer's `/api/commands` answer, cut to what the list draws; entries for another CLI are dropped. */
+export function readCommandCatalog(raw: unknown, cli: 'claude' | 'codex'): RelayCommandCatalog {
+  const body = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
+  const entries: RelayCommandEntry[] = []
+  for (const e of Array.isArray(body.entries) ? body.entries : []) {
+    if (entries.length >= RELAY_MAX_COMMANDS) break
+    if (!e || typeof e !== 'object') continue
+    const x = e as Record<string, unknown>
+    if (typeof x.name !== 'string' || !COMMAND_NAME.test(x.name)) continue
+    if (x.cli !== cli || !KINDS.has(x.kind as string) || !SOURCES.has(x.source as string)) continue
+    const entry: RelayCommandEntry = {
+      name: x.name,
+      description: text(x.description, 500),
+      cli,
+      kind: x.kind as RelayCommandEntry['kind'],
+      source: x.source as RelayCommandEntry['source'],
+    }
+    if (typeof x.pluginName === 'string' && COMMAND_NAME.test(x.pluginName)) entry.pluginName = x.pluginName
+    entries.push(entry)
+  }
+  const usage: Record<string, number> = {}
+  const rawUsage = body.usage && typeof body.usage === 'object' && !Array.isArray(body.usage) ? (body.usage as Record<string, unknown>) : {}
+  let kept = 0
+  for (const [token, n] of Object.entries(rawUsage)) {
+    if (kept >= RELAY_MAX_COMMANDS) break
+    if (!COMMAND_TOKEN.test(token) || typeof n !== 'number' || !Number.isFinite(n) || n <= 0) continue
+    usage[token] = Math.min(Math.floor(n), 1_000_000)
+    kept += 1
+  }
+  return { entries, usage }
 }

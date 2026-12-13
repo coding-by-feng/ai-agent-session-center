@@ -51,6 +51,52 @@ export interface AppUpdatesAPI {
   onState(cb: (state: AppUpdateState) => void): () => void
 }
 
+/** One tab of a session's own browser (electron/browserInstances.ts, Dec 14 2026). */
+export interface BrowserTabInfo {
+  id: string
+  url: string
+  title: string
+  name: string | null
+  nameBy: 'person' | 'agent' | 'ai' | null
+  aiNaming: boolean
+  active: boolean
+  loading: boolean
+  naming: boolean
+  /** Can the tab go back / forward (false until its page has been created). */
+  back?: boolean
+  forward?: boolean
+}
+
+export interface BrowserTabsState {
+  key: string
+  tabs: BrowserTabInfo[]
+  activeId: string | null
+  max: number
+}
+
+export type BrowserTabsResult<T> = { ok: true; data: T } | { ok: false; code: string; error: string }
+
+/** Bounds in CSS pixels of the calling window's page. */
+export interface BrowserStageBounds { x: number; y: number; width: number; height: number }
+
+export interface BrowserTabsApi {
+  state(key: string): Promise<BrowserTabsResult<BrowserTabsState>>
+  attach(key: string, bounds: BrowserStageBounds): Promise<BrowserTabsResult<BrowserTabsState>>
+  bounds(key: string, bounds: BrowserStageBounds): Promise<BrowserTabsResult<boolean>>
+  detach(key: string): Promise<BrowserTabsResult<boolean>>
+  open(key: string, url: string): Promise<BrowserTabsResult<BrowserTabsState>>
+  switchTo(key: string, tabId: string): Promise<BrowserTabsResult<BrowserTabsState>>
+  close(key: string, tabId: string): Promise<BrowserTabsResult<BrowserTabsState>>
+  navigate(key: string, tabId: string, url: string): Promise<BrowserTabsResult<BrowserTabsState>>
+  go(key: string, tabId: string, where: 'back' | 'forward' | 'reload' | 'stop'): Promise<BrowserTabsResult<{ back: boolean; forward: boolean }>>
+  rename(key: string, tabId: string, name: string | null): Promise<BrowserTabsResult<BrowserTabsState>>
+  setAiNaming(key: string, tabId: string, on: boolean): Promise<BrowserTabsResult<BrowserTabsState>>
+  copyUrl(key: string, tabId: string): Promise<BrowserTabsResult<string>>
+  onChanged(cb: (state: BrowserTabsState) => void): () => void
+  /** ⌘T pressed inside a page: the BROWSER tab focuses its address bar for a new tab. */
+  onCommand(cb: (c: { key: string; command: 'new-tab' }) => void): () => void
+}
+
 export interface ElectronAPI {
   platform: 'darwin' | 'win32'
 
@@ -93,6 +139,8 @@ export interface ElectronAPI {
   openSessionWindow?(opts: { sessionId: string; label?: string }): Promise<{ ok: boolean }>
   /** The session BROWSER tab's page in its own window: no preload, the browser's own partition (Dec 8 2026). Electron-only. */
   openBrowserWindow?(opts: { url: string }): Promise<{ ok: boolean }>
+  /** Each session's own browser (Dec 14 2026, electron/browserInstances.ts): its tabs, shown over the BROWSER tab. Full desktop only. */
+  browserTabs?: BrowserTabsApi
   /** Called FROM a popped-out session window: focuses the main window, tells it
    *  to return to the session list (deselects the session), then closes the
    *  calling popout. Electron-only. */
@@ -300,7 +348,25 @@ export interface RemoteRelayAPI {
   close(id: string): Promise<boolean>
   /** One terminal message (subscribe, disconnect, input, resize); anything else is dropped in main. */
   send(id: string, data: string): void
+  /**
+   * That computer's skills and commands for one of its shared sessions (the terminal `/` list, Dec 14 2026), or null
+   * when it can't say (offline, not shared, an agent without a list). Optional: an older preload has no such call.
+   */
+  commands?(id: string, sessionId: string, cli: 'claude' | 'codex'): Promise<RemoteCommandCatalog | null>
   onEvent(listener: (event: RemoteRelayEvent) => void): () => void
+}
+
+/** Another computer's `/` list, checked in main: never a file path. */
+export interface RemoteCommandCatalog {
+  entries: Array<{
+    name: string
+    description: string
+    cli: 'claude' | 'codex'
+    kind: 'command' | 'skill'
+    source: 'project' | 'global' | 'plugin' | 'builtin'
+    pluginName?: string
+  }>
+  usage: Record<string, number>
 }
 
 export type RemoteRelayState = 'connecting' | 'open' | 'offline' | 'pending' | 'revoked' | 'error'

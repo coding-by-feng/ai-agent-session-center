@@ -3069,3 +3069,112 @@
 .queueGlyphLabel > svg {
   flex-shrink: 0;
 }
+
+/* ── QUEUE Select → Merge (Dec 14 2026, lib/queueMergeDraft.ts) ── */
+.queueHistoryBtn.queueSelectOn {
+  color: var(--accent-text, var(--accent-cyan));
+  background: color-mix(in srgb, var(--accent-cyan) 16%, transparent);
+}
+.queueHistoryBtn:focus-visible,
+.queueSelectMerge:focus-visible,
+.queueSelectCancel:focus-visible,
+.queueSelectable:focus-visible {
+  outline: 2px solid var(--accent-cyan);
+  outline-offset: 2px;
+}
+.queueSelectBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  margin-bottom: 8px;
+  border: 1px solid color-mix(in srgb, var(--accent-cyan) 35%, transparent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent-cyan) 6%, transparent);
+  font-size: 11px;
+}
+.queueSelectCount {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-secondary);
+}
+.queueSelectMerge,
+.queueSelectCancel {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  font: inherit;
+  cursor: pointer;
+  transition: background 150ms ease, transform 150ms ease;
+}
+.queueSelectMerge {
+  border: 1px solid var(--accent-cyan);
+  background: color-mix(in srgb, var(--accent-cyan) 18%, transparent);
+  color: var(--accent-text, var(--accent-cyan));
+}
+.queueSelectMerge:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-cyan) 30%, transparent);
+}
+.queueSelectCancel {
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+  background: none;
+  color: var(--text-secondary);
+}
+.queueSelectCancel:hover {
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}
+.queueSelectMerge:active:not(:disabled),
+.queueSelectCancel:active {
+  transform: scale(0.97);
+}
+.queueSelectMerge:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.queueSelectable {
+  cursor: pointer;
+}
+.queueSelectable:hover {
+  border-color: color-mix(in srgb, var(--accent-cyan) 40%, transparent);
+}
+.queueSelected,
+.queueSelected:hover {
+  border-color: var(--accent-cyan);
+  box-shadow: inset 0 0 0 1px var(--accent-cyan);
+}
+.queueUnselectable {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.queueSelectBox {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--text-secondary);
+  border-radius: 3px;
+  color: var(--bg-panel, #0d1117);
+}
+.queueSelectBoxOn {
+  border-color: var(--accent-cyan);
+  background: var(--accent-cyan);
+}
+@media (pointer: coarse) {
+  .queueSelectMerge,
+  .queueSelectCancel {
+    min-height: 44px;
+    padding: 0 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .queueSelectMerge,
+  .queueSelectCancel {
+    transition: none;
+  }
+}

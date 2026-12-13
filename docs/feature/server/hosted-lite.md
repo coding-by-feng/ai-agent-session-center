@@ -72,6 +72,7 @@ The browser phone stores its pairing key only in that tab's sessionStorage, comp
 - `server/index.ts`, `authManager.ts`, `requestLocality.ts`: production wiring, existing sessions, remote/local boundary.
 - `src/lib/hosted.ts`, `src/components/hosted/*`, `src/App.tsx`: hosted metadata gate, readiness, phone dialog and browser pairing.
 - `test/hostedAccess.test.ts`, `test/hostedAuthority.test.ts`, `src/components/hosted/HostedWorkspace.test.tsx`: real HTTP/WS exchange, proof/approval and frontend readiness.
+- `scripts/verify-chat-readiness.mjs`, `scripts/verify-mobile-restore.mjs`, `scripts/verify-mobile-zoom.mjs`: Playwright (system Chrome) checks of the compiled `dist/hosted/{lite,full}` UI on phone viewports, with mocked `/api` and WebSocket (no live data), served by a local static server under `/ui/<edition>`; screenshots go to `output/`. Chat readiness: a session that needs recovery blocks a send from reaching the API. Restore: the Restore workspace dialog fits the viewport at 320–1280 px across themes, marks plain terminals as not fresh and opens no keyboard. Zoom: no session row blocks browser pinch zoom. Run after `npm run build:hosted`.
 
 Connected domains: authentication, session visibility, multi-device presence, phone pairing/access profile, frontend auth/WebSocket startup and Lite edition. The existing ignored manifest/index is absent from this isolated Git checkout, so no unrelated generated manifest or project rules were copied or edited.
 

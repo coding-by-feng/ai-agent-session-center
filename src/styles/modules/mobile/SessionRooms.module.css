@@ -10,6 +10,12 @@
   border-radius: var(--ph-radius-card);
 }
 
+/* A sub-room's group (Dec 14 2026): drawn right after its parent's and set in by 16px, so it reads as part of the
+   room above. It has no ≡ (it follows its parent's order) and folds away with its parent. */
+.subRoomGroup {
+  margin-left: 16px;
+}
+
 /* While a room is carried, every group gets a translate (0 for the ones that
    stay): the passed ones slide aside by --room-shift (set from the drag hook's
    shifts), the lifted one follows the finger by --room-drag-dy (written by the

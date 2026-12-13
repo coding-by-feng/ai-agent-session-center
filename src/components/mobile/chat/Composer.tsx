@@ -53,7 +53,7 @@ import { useClock } from '@/lib/chat/clock';
 import { formatModelLabel } from '@/lib/modelLabel';
 import { parsePhonePath } from '@/lib/chat/phoneRoutes';
 import { MAX_PROMPT_IMAGES } from '@/lib/chat/promptApi';
-import { composerAction, macWindowOpen, pickerSheetFor, pickerSheetForText } from '@/lib/chat/composerAction';
+import { composerAction, isBtwText, macWindowOpen, pickerSheetFor, pickerSheetForText } from '@/lib/chat/composerAction';
 import { queueWaiting } from '@/lib/chat/queueWaiting';
 import type { WaitingCard } from '@/lib/chat/waitingCardModel';
 import { showToast } from '@/components/ui/ToastContainer';
@@ -204,6 +204,7 @@ export default function Composer({ session, card, inputRef, desktop }: ComposerP
     card: card ? { kind: card.kind } : null,
     macWindowOpen: windowOpen,
     queueWaiting: waiting,
+    btw: isBtwText(text, cli),
   };
   // A photo is a prompt on its own (Nov 8 2026): it types just the image path. Videos still need text.
   const hasContent = text.trim() !== '' || images.length > 0;

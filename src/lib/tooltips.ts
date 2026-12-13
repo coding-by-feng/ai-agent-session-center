@@ -51,6 +51,10 @@ export const tooltips = {
     label: 'Detach Project into its own window',
     description: 'Open the Project browser in a separate OS window you can drag to another monitor.',
   },
+  floatBrowser: {
+    label: 'Detach Browser into its own window',
+    description: "Open this session's page in a separate OS window you can drag to another monitor. With no page open yet, it shows the Browser tab.",
+  },
   floatQueue: {
     label: 'Detach Queue into its own window',
     description: "Open this session's queue in a separate OS window you can drag to another monitor. The queue here folds down to its header.",

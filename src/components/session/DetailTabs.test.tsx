@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 
 import DetailTabs from './DetailTabs';
+import { saveBrowserUrl } from '@/lib/browserUrl';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useNotesStore } from '@/stores/notesStore';
 import { useQueueStore } from '@/stores/queueStore';
@@ -101,6 +102,33 @@ describe('DetailTabs — open Project in a native window', () => {
     useSessionStore.setState({ sessions: new Map() });
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  it('detaches BROWSER: the session\'s saved page opens in its own window (Dec 14 2026)', () => {
+    const openBrowserWindow = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal('electronAPI', { openBrowserWindow });
+    saveBrowserUrl('s1', 'http://localhost:5173/');
+    render(<DetailTabs {...defaultProps} browserContent={<div>Browser Content</div>} sessionId="s1" />);
+    fireEvent.click(screen.getByLabelText('Detach Browser into its own window'));
+    expect(openBrowserWindow).toHaveBeenCalledWith({ url: 'http://localhost:5173/' });
+    localStorage.removeItem('browser-url:s1');
+  });
+
+  it('detaching BROWSER with no page yet shows the Browser tab instead', () => {
+    const openBrowserWindow = vi.fn();
+    vi.stubGlobal('electronAPI', { openBrowserWindow });
+    localStorage.removeItem('browser-url:s2');
+    render(<DetailTabs {...defaultProps} browserContent={<div>Browser Content</div>} sessionId="s2" />);
+    expect(localStorage.getItem('active-tab')).not.toBe('browser');
+    fireEvent.click(screen.getByLabelText('Detach Browser into its own window'));
+    expect(openBrowserWindow).not.toHaveBeenCalled();
+    expect(localStorage.getItem('active-tab')).toBe('browser');
+  });
+
+  it('offers no BROWSER detach outside the desktop app', () => {
+    vi.stubGlobal('electronAPI', undefined);
+    render(<DetailTabs {...defaultProps} browserContent={<div>Browser Content</div>} sessionId="s1" />);
+    expect(screen.queryByLabelText('Detach Browser into its own window')).toBeNull();
   });
 
   it('opens the native project window (Electron) with the session path', () => {

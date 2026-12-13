@@ -127,6 +127,8 @@ import { workingProjectPaths } from './cloud/agentWork.js';
 import { createProjectTransferWiring } from './projectTransfer/wiring.js';
 import { createPeerControlWiring } from './peerControl/wiring.js';
 import { setPeerAccess, type PeerAccess } from './peers/peerAccess.js';
+import { setBrowserControl, type BrowserControl } from './browserControl.js';
+import { startTabNaming } from './browserNaming.js';
 import { createCloudConnection } from './cloud/connection.js';
 import { createEncryptedSecretStore, createFileSecretStore } from './cloud/secretStore.js';
 import { cloudStateBase } from './cloud/paths.js';
@@ -215,6 +217,11 @@ export interface ServerOptions {
    * Without it this server's centrals reach no other computer (server/peers/peerAccess.ts).
    */
   peers?: PeerAccess;
+  /**
+   * The desktop app's per-session browsers (Dec 14 2026, electron/browserInstances.ts) for the browser_* tools and AI tab
+   * names. Without it every browser_* tool answers UNAVAILABLE (server/browserControl.ts).
+   */
+  browser?: BrowserControl;
 }
 
 /**
@@ -253,6 +260,8 @@ async function openCloudConnection(options: ServerOptions): Promise<{ cloud: Clo
 
 export async function startServer(port?: number, options: ServerOptions = {}): Promise<number> {
   setPeerAccess(options.peers ?? null);
+  setBrowserControl(options.browser ?? null);
+  if (options.browser) startTabNaming(options.browser, { getSession });
   const hosted = getHostedConfig(); // Validate before startup side effects; incomplete configuration is fatal.
   let hostedOwnerChanged = (): void => {};
   const hostedAccess = hosted ? createHostedAccess(hosted, () => hostedOwnerChanged(), {

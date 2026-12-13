@@ -272,12 +272,12 @@ function GroupSection({ group, foldable, groupBy, now, folded, onToggleFold, row
     <RoomGroupHeader
       room={group.room}
       title={group.title}
-      count={count}
+      count={group.subtreeCount ?? count}
       color={group.color}
       collapsed={frameFolded}
       onToggle={rooms.onToggleRoom}
       onMenu={rooms.onRoomMenu}
-      onGripDown={rooms.onRoomGripDown}
+      onGripDown={group.sub ? undefined : rooms.onRoomGripDown}
     />
   ) : projects && projectKey ? (
     <ProjectGroupHeader
@@ -300,6 +300,8 @@ function GroupSection({ group, foldable, groupBy, now, folded, onToggleFold, row
       )}
     </div>
   );
+  // A sub-room folds away with its parent on this phone (Dec 14 2026).
+  if (group.sub && rooms && group.room?.parentId && rooms.collapsed.has(group.room.parentId)) return null;
   const drag = builtin ? null : rooms?.sessionDrag ?? null;
   const frameId = roomId ?? projectKey;
   const frameShift = frameId ? (rooms?.roomShifts ?? projects?.shifts)?.get(frameId) : undefined;
@@ -307,7 +309,7 @@ function GroupSection({ group, foldable, groupBy, now, folded, onToggleFold, row
   return (
     <div
       ref={groupRef}
-      className={`${styles.group} ${rooms || projects ? roomStyles.roomGroup : ''}${builtin ? ` ${roomStyles.recentGroup}` : ''}`}
+      className={`${styles.group} ${rooms || projects ? roomStyles.roomGroup : ''}${builtin ? ` ${roomStyles.recentGroup}` : ''}${group.sub ? ` ${roomStyles.subRoomGroup}` : ''}`}
       data-room-lifted={lifted ? '' : undefined}
       data-folded={frameFolded ? '' : undefined}
       data-drop-target={drag && drag.overRoomId === roomId && drag.fromRoomId !== roomId ? '' : undefined}
@@ -557,7 +559,8 @@ export default function SessionsScreen() {
   const byProject = groupBy === 'project';
   // The room groups on screen, in order: what a room drag and Move up / down reorder.
   const visibleRoomIds = useMemo(
-    () => (byRoom ? groups.flatMap((g) => (g.room ? [g.room.id] : [])) : []),
+    // A sub-room's group follows its parent (Dec 14 2026): not a frame of its own to reorder.
+    () => (byRoom ? groups.flatMap((g) => (g.room && !g.sub ? [g.room.id] : [])) : []),
     [byRoom, groups],
   );
   const visibleProjectKeys = useMemo(

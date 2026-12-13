@@ -45,6 +45,7 @@ import {
 } from '@/lib/cyberdromeScene';
 import { PALETTE } from '@/lib/robot3DGeometry';
 import { isSceneRobotSession } from '@/lib/sessionSort';
+import { slotRoomOf } from '@/lib/roomTree';
 
 // ---------------------------------------------------------------------------
 // Scene Theme Sync — receives theme as props (no store subscription)
@@ -376,8 +377,10 @@ export default function CyberdromeScene() {
   const roomAssignments = useMemo(() => {
     const map = new Map<string, number | undefined>();
     for (const room of storeRooms) {
+      // A sub-room's sessions stand in its parent's room (Dec 14 2026).
+      const slot = slotRoomOf(storeRooms, room).roomIndex;
       for (const sid of room.sessionIds) {
-        map.set(sid, room.roomIndex);
+        map.set(sid, slot);
       }
     }
     return map;

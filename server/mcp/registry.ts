@@ -260,6 +260,10 @@ export const SELF_TOOLS: ReadonlySet<string> = new Set([
   'note_list', 'note_add', 'note_update',
   'agenda_list', 'agenda_add',
   'memory_list', 'scope_get', 'confirm_wait',
+  // Its own browser (Dec 14 2026, tools/browser.ts): every browser_* tool acts on the caller's own session's browser.
+  'browser_tabs', 'browser_open', 'browser_switch', 'browser_close', 'browser_navigate', 'browser_back', 'browser_forward',
+  'browser_reload', 'browser_snapshot', 'browser_text', 'browser_screenshot', 'browser_click', 'browser_type', 'browser_press',
+  'browser_copy', 'browser_rename',
 ]);
 
 /** What the agenda central has beside the `agenda` toolset. */

@@ -328,7 +328,7 @@ export function visibleRooms(ctx: ToolContext): Room[] {
   const visible = new Set(ctx.scopedSessions().map((s) => s.sessionId));
   const keep =
     kind === 'room'
-      ? (r: Room): boolean => r.id === scopeRef
+      ? (r: Room): boolean => r.id === scopeRef || (r.parentId !== undefined && r.parentId === scopeRef)
       : (r: Room): boolean => r.sessionIds.some((id) => visible.has(id));
   return rooms
     .filter(keep)

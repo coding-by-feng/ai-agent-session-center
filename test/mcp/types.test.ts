@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { ALL_TOOLSETS, CORE_TOOLSETS, ToolError, type Toolset } from '../../server/mcp/types.js';
 
 describe('toolset constants', () => {
-  it('ALL_TOOLSETS lists the fifteen toolsets once each', () => {
+  it('ALL_TOOLSETS lists the sixteen toolsets once each', () => {
     expect([...ALL_TOOLSETS]).toEqual([
       'sessions',
       'conversation',
@@ -20,6 +20,7 @@ describe('toolset constants', () => {
       'agenda',
       'cloud',
       'system',
+      'browser',
     ]);
     expect(new Set(ALL_TOOLSETS).size).toBe(ALL_TOOLSETS.length);
   });

@@ -74,7 +74,8 @@ export type PhoneRule =
  * (Nov 25 2026): it reaches every session in the room and the phone has no level controls yet. A new kind of room
  * change reaches a phone only once it is added here.
  */
-export const PHONE_ROOM_OPS: ReadonlySet<RoomOp['type']> = new Set<RoomOp['type']>(['create', 'rename', 'color', 'delete', 'move', 'reorder']);
+// Dec 14 2026: 'nest' — the room sheet's "Put inside a room…" and "Move out of …" (sub-rooms).
+export const PHONE_ROOM_OPS: ReadonlySet<RoomOp['type']> = new Set<RoomOp['type']>(['create', 'rename', 'color', 'delete', 'move', 'nest', 'reorder']);
 
 interface PhoneRoute {
   method: RegExp;

@@ -16,6 +16,7 @@
 // this build does not know) sees nothing: an unclear scope never widens to "everything".
 
 import { sep } from 'node:path';
+import { subtreeSessionIds } from '../../src/lib/roomTree.js';
 import { sessionDisplayTitle } from '../../src/lib/sessionDisplayTitle.js';
 import type { Room } from '../../src/types/room.js';
 import type { Session } from '../../src/types/session.js';
@@ -83,8 +84,9 @@ export function isWithin(folder: string, root: string): boolean {
 export type OwnWorkerTest = (s: Session) => boolean;
 
 function roomScope(roomId: string | null, rooms: readonly Room[], ownWorker: OwnWorkerTest | undefined): InScope {
-  if (isBlank(roomId)) return NOTHING;
-  const members = new Set(rooms.find((r) => r.id === roomId)?.sessionIds ?? []);
+  if (roomId === null || isBlank(roomId)) return NOTHING;
+  // The room and its sub-rooms (Dec 14 2026); a sub-room's own central sees its sub-room only (its subtree is itself).
+  const members = subtreeSessionIds(rooms, roomId);
   return (s) => members.has(s.sessionId) || (ownWorker?.(s) ?? false);
 }
 

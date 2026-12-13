@@ -517,3 +517,22 @@ describe('groupSessions — By recent (Nov 27 2026)', () => {
     expect(group.sessions.map((s) => s.sessionId)).toEqual(['now', '2m', 'pin-2h-b', 'pin-2h', 'never']);
   });
 });
+
+describe('groupSessions by room: sub-rooms (Dec 14 2026)', () => {
+  const sub = (id: string, name: string, sessionIds: string[], parentId: string, listOrder?: number): Room =>
+    ({ id, name, sessionIds, collapsed: false, createdAt: 0, listOrder, parentId }) as unknown as Room;
+
+  it('draws a sub-room after its parent, marked sub, and an empty sub-room in tree order', () => {
+    const rooms = [
+      room('p', 'Parent', ['a'], 0),
+      room('q', 'Other', ['c'], 1),
+      sub('c2', 'Empty child', [], 'p', 1),
+      sub('c1', 'Child', ['b'], 'p', 0),
+    ];
+    const groups = groupSessions(input([mk('a'), mk('b'), mk('c')], { groupBy: 'room', rooms, showCentral: false }))
+      .filter((g) => g.kind === 'room');
+    expect(groups.map((g) => [g.room?.id, !!g.sub])).toEqual([
+      ['p', false], ['c1', true], ['c2', true], ['q', false],
+    ]);
+  });
+});

@@ -12,6 +12,7 @@ import { useSessionStore } from '@/stores/sessionStore';
 import { useUiStore, type SessionSortMode } from '@/stores/uiStore';
 import { useRemoteViewStore } from '@/stores/remoteViewStore';
 import { useRoomStore } from '@/stores/roomStore';
+import { subtreeSessionIds } from '@/lib/roomTree';
 import { useLabelStore } from '@/stores/labelStore';
 import { useQueueStore } from '@/stores/queueStore';
 import { useRoomDragReorder } from '@/hooks/useRoomDragReorder';
@@ -170,6 +171,7 @@ export default function SessionSwitcher({
   // Folded-to-a-sliver state only applies to the left rail.
   const isRailCollapsed = isVertical && navRailCollapsed;
   const toggleRoomCollapse = useRoomStore((s) => s.toggleCollapse);
+  const allRooms = useRoomStore((s) => s.rooms);
   const setRoomListOrder = useRoomStore((s) => s.setListOrder);
 
   const selectedRoomIds = useUiStore((s) => s.selectedRoomIds);
@@ -247,7 +249,8 @@ export default function SessionSwitcher({
   // array, or a click on ▼ could jump over an invisible room with no
   // observable effect.
   const visibleRoomIds = useMemo(
-    () => tabRenderItems.filter((i) => i.type === 'room').map((i) => i.room.id),
+    // Sub-room frames follow their parent (Dec 14 2026): they take no part in room reordering.
+    () => tabRenderItems.filter((i) => i.type === 'room' && !i.sub).map((i) => (i.type === 'room' ? i.room.id : '')),
     [tabRenderItems],
   );
 
@@ -1047,10 +1050,13 @@ export default function SessionSwitcher({
             }
             if (item.type === 'room') {
               const collapsed = item.room.collapsed && !searching;
-              // Live (killable) sessions in this room, independent of the room
-              // filter — ended cards and dropped ids don't count. The kill icon
+              // A sub-room's frame (Dec 14 2026) folds away with its parent's.
+              const isSub = item.sub === true;
+              if (isSub && !searching && allRooms.find((r) => r.id === item.room.parentId)?.collapsed) return null;
+              // Live (killable) sessions in this room and its sub-rooms, independent of the
+              // room filter — ended cards and dropped ids don't count. The kill icon
               // is hidden when there's nothing to kill.
-              const roomLiveCount = item.room.sessionIds.reduce((n, id) => {
+              const roomLiveCount = [...subtreeSessionIds(allRooms, item.room.id)].reduce((n, id) => {
                 const s = sessions.get(id);
                 return s && s.status !== 'ended' ? n + 1 : n;
               }, 0);
@@ -1065,12 +1071,14 @@ export default function SessionSwitcher({
                 <div
                   key={item.room.id}
                   ref={(el) => registerRoomEl(item.room.id, el)}
-                  className={`${styles.sessionTabRoomGroup}${collapsed ? ` ${styles.sessionTabRoomGroupCollapsed}` : ''}${roomDrag.draggingId === item.room.id ? ` ${styles.roomGroupDragging}` : ''}`}
+                  className={`${styles.sessionTabRoomGroup}${isSub ? ` ${styles.subRoomGroup}` : ''}${collapsed ? ` ${styles.sessionTabRoomGroupCollapsed}` : ''}${roomDrag.draggingId === item.room.id ? ` ${styles.roomGroupDragging}` : ''}`}
                   style={{
                     '--room-color': item.color,
                     '--room-shift': roomShift ? `${roomShift}px` : undefined,
                   } as React.CSSProperties}
                   title={item.room.name}
+                  role="group"
+                  aria-label={isSub ? `Sub-room ${item.room.name}` : `Room ${item.room.name}`}
                 >
                   <span className={styles.sessionTabRoomGroupLabel}>{item.room.name}</span>
                   {/* Header controls live in one flex row so the drag handle,
@@ -1098,7 +1106,7 @@ export default function SessionSwitcher({
                         would visibly break the row. ▲▼ still reorder there. */}
                     {/* No reordering while a search hides rooms: ▲▼ would hop over
                         the hidden ones and renumber only the rooms shown. */}
-                    {isVertical && !searching && (
+                    {isVertical && !searching && !isSub && (
                       <span
                         className={styles.roomDragHandle}
                         title="Drag to reorder this room"
@@ -1125,6 +1133,8 @@ export default function SessionSwitcher({
                     >
                       <FrameCollapseIcon collapsed={collapsed} />
                     </button>
+                    {!isSub && (
+                    <>
                     <span className={styles.roomHeaderDivider} aria-hidden="true" />
                     <button
                       type="button"
@@ -1152,6 +1162,8 @@ export default function SessionSwitcher({
                     >
                       <MoveRoomDownIcon />
                     </button>
+                    </>
+                    )}
                     </>
                     )}
                     {roomLiveCount > 0 && (
@@ -1186,7 +1198,7 @@ export default function SessionSwitcher({
                       </>
                     )}
                     {collapsed && (
-                      <span className={styles.roomCollapsedCount}>{item.sessions.length}</span>
+                      <span className={styles.roomCollapsedCount}>{item.subtreeCount ?? item.sessions.length}</span>
                     )}
                   </div>
                   {!collapsed &&

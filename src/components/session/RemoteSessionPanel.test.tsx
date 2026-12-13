@@ -9,6 +9,8 @@ const terminal = vi.hoisted(() => ({
   detach: vi.fn(),
   output: vi.fn(),
   closed: vi.fn(),
+  tap: null as import('@/hooks/useTerminal').TerminalInputTap | null,
+  sendKeys: vi.fn(),
 }));
 vi.mock('@/hooks/useTerminal', () => ({
   useTerminal: (opts: { ws: unknown; remote?: boolean }) => {
@@ -18,6 +20,9 @@ vi.mock('@/hooks/useTerminal', () => ({
       attach: terminal.attach,
       detach: terminal.detach,
       focusTerminal: () => {},
+      setInputTap: (t: import('@/hooks/useTerminal').TerminalInputTap | null) => { terminal.tap = t; },
+      getCaretRect: () => ({ left: 100, top: 500, bottom: 518 }),
+      sendKeys: terminal.sendKeys,
       handleTerminalOutput: terminal.output,
       handleTerminalReady: vi.fn(),
       handleTerminalClosed: terminal.closed,
@@ -58,6 +63,7 @@ const lastWs = () => terminal.options[terminal.options.length - 1]?.ws as { send
 
 beforeEach(() => {
   terminal.options = [];
+  terminal.tap = null;
   vi.clearAllMocks();
   useRemoteViewStore.setState({ shown: VIEW });
 });
@@ -138,5 +144,56 @@ describe('remoteNotice', () => {
     expect(noticeFor({ ...base, sessionsLoaded: false })).toBe('Connecting to Studio…');
     expect(noticeFor({ ...base, state: 'offline', message: null })).toBe('Can’t reach Studio.');
     expect(noticeFor({ ...base, hasRelay: false })).toBe('This edition opens other computers in their own window.');
+  });
+
+  describe('the `/` list (Dec 14 2026)', () => {
+    const midPrompt = { charBefore: ' ', lineBefore: '❯ make a collection ' };
+    const typeInto = async (data: string) => {
+      await act(async () => { for (const ch of data) terminal.tap!.onData(ch, midPrompt); });
+    };
+    const catalog = {
+      entries: [{ name: 'punctuation-drill', description: 'On Studio Mac', cli: 'claude' as const, kind: 'skill' as const, source: 'project' as const }],
+      usage: {},
+    };
+
+    it("lists that computer's skills for the session, asked through the relay, and types the pick there", async () => {
+      const { relay, emit } = fakeRelay();
+      const commands = vi.fn(async () => catalog);
+      render(<RemoteSessionPanel view={VIEW} relay={{ ...relay, commands }} />);
+      emit({ id: ID, kind: 'state', state: 'open', message: null });
+      emit({ id: ID, kind: 'sessions', sessions: [SESSION] });
+      expect(terminal.tap).not.toBeNull();
+      await typeInto('/punc');
+      expect(await screen.findByText('/punctuation-drill')).toBeInTheDocument();
+      expect(commands).toHaveBeenCalledWith(ID, 's1', 'claude');
+      act(() => { terminal.tap!.onKey({ key: 'Tab', type: 'keydown', shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, isComposing: false } as KeyboardEvent); });
+      expect(terminal.sendKeys).toHaveBeenCalledWith('tuation-drill ');
+    });
+
+    it('opens nothing when that computer has no answer, and has no list without the relay call or for other agents', async () => {
+      const { relay, emit } = fakeRelay();
+      const commands = vi.fn(async () => null);
+      const { unmount } = render(<RemoteSessionPanel view={{ ...VIEW, sessionId: 's2' }} relay={{ ...relay, commands }} />);
+      emit({ id: ID, kind: 'state', state: 'open', message: null });
+      emit({ id: ID, kind: 'sessions', sessions: [{ ...SESSION, sessionId: 's2' }] });
+      await typeInto('/punc');
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+      expect(screen.queryByRole('listbox')).toBeNull();
+      unmount();
+
+      terminal.tap = null;
+      const plain = fakeRelay();
+      const { unmount: off } = render(<RemoteSessionPanel view={VIEW} relay={plain.relay} />);
+      plain.emit({ id: ID, kind: 'state', state: 'open', message: null });
+      plain.emit({ id: ID, kind: 'sessions', sessions: [SESSION] });
+      expect(terminal.tap).toBeNull();
+      off();
+
+      const other = fakeRelay();
+      render(<RemoteSessionPanel view={VIEW} relay={{ ...other.relay, commands }} />);
+      other.emit({ id: ID, kind: 'state', state: 'open', message: null });
+      other.emit({ id: ID, kind: 'sessions', sessions: [{ ...SESSION, cliSource: 'opencode' }] });
+      expect(terminal.tap).toBeNull();
+    });
   });
 });

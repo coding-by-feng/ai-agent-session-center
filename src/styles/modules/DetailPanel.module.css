@@ -147,7 +147,9 @@
 /* #60 — Horizontal scrollable tabs on mobile */
 .tabs { display: flex; border-bottom: 1px solid var(--border-subtle); padding: 0 20px; overflow-x: auto; flex-wrap: nowrap; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
 .tabs::-webkit-scrollbar { display: none; }
-.tab { background: none; border: none; color: var(--text-secondary); font-family: var(--font-mono); font-size: 11px; font-weight: 500; letter-spacing: 1px; padding: 10px 16px; cursor: pointer; border-bottom: 2px solid transparent; transition: color 0.2s, border-color 0.2s; white-space: nowrap; flex-shrink: 0; }
+/* inline-flex + center (Dec 14 2026): PROJECT/BROWSER carry icon toggles, which raised their line box and set
+   their label ~5px below TERMINAL's; centred rows keep every label on one line. */
+.tab { display: inline-flex; align-items: center; background: none; border: none; color: var(--text-secondary); font-family: var(--font-mono); font-size: 11px; font-weight: 500; letter-spacing: 1px; padding: 10px 16px; cursor: pointer; border-bottom: 2px solid transparent; transition: color 0.2s, border-color 0.2s; white-space: nowrap; flex-shrink: 0; }
 .tab:hover { color: var(--text-primary); }
 .tab.active { color: var(--accent-text, var(--accent-cyan)); border-bottom-color: var(--accent-cyan); }
 
@@ -2183,6 +2185,19 @@
 .sessionTabRoomGroupCollapsed {
   gap: 4px;
   padding: 8px 8px 6px;
+}
+
+/* A sub-room's frame (Dec 14 2026): drawn right after its parent's, set in by 8px with a thinner dashed border in the
+   same colour, so it reads as part of the room above. Its label stays the room colour. */
+.subRoomGroup {
+  margin-left: 8px;
+  border-width: 1px;
+  border-style: dashed;
+  background: color-mix(in srgb, var(--room-color, transparent) 4%, transparent);
+  box-shadow: none;
+}
+.subRoomGroup:hover {
+  box-shadow: 0 0 6px color-mix(in srgb, var(--room-color, transparent) 26%, transparent);
 }
 
 /* The built-in RECENT frame (SessionSwitcher, first in room mode). Dashed and
