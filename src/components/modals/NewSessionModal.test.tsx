@@ -309,7 +309,6 @@ describe('NewSessionModal — Central session', () => {
     useMcpStore.setState({ centrals: new Map(rows.map((r) => [r.centralId, r])) });
   });
   const picker = () => screen.queryByRole('combobox', { name: 'Central session' }) as HTMLSelectElement | null;
-  const named = (name: string) => fireEvent.change(screen.getByLabelText('Name'), { target: { value: name } });
   const choose = (value: string) => fireEvent.change(picker() as HTMLSelectElement, { target: { value } });
   const labels = () => Array.from((picker() as HTMLSelectElement).options).map((o) => o.textContent);
   const terminalBody = () => {
@@ -367,13 +366,13 @@ describe('NewSessionModal — Central session', () => {
     expect(body.workingDir).toBe('/work/app');
   });
 
-  it('sends a global central with its name, and cannot create one without', async () => {
+  it('creates a global central straight away: no name to type, the server names it', async () => {
     open();
     choose('global');
-    expect(screen.getByRole('button', { name: 'CREATE' })).toBeDisabled();
-    named('Research');
+    expect(screen.queryByLabelText('Name')).toBeNull();
+    expect(screen.getByRole('button', { name: 'CREATE' })).toBeEnabled();
 
-    expect((await create()).central).toEqual({ kind: 'global', name: 'Research' });
+    expect((await create()).central).toEqual({ kind: 'global' });
   });
 
   it('offers This project for the working folder, and sends that folder', async () => {
@@ -441,7 +440,6 @@ describe('NewSessionModal — Central session', () => {
   it('keeps the rest of the launch as it was', async () => {
     open();
     choose('global');
-    named('Research');
 
     const body = await create();
     expect(body).toMatchObject({ workingDir: '/work/app', command: 'claude', forceNew: true, central: { kind: 'global' } });
@@ -450,7 +448,6 @@ describe('NewSessionModal — Central session', () => {
   it('does not seed a title for a central: the first prompt still names the card', async () => {
     open();
     choose('global');
-    named('Research');
 
     const body = await create();
     expect(body).not.toHaveProperty('sessionTitle');

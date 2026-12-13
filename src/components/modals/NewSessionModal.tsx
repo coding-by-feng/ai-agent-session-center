@@ -41,12 +41,11 @@ import { useRoomStore } from '@/stores/roomStore';
 import { useMcpStore } from '@/stores/mcpStore';
 import { useLaunchers } from '@/stores/enabledAgentsStore';
 import { useKnownProjects } from '@/hooks/useKnownProjects';
-import { IS_LITE } from '@/lib/edition';
 import { useCentralChoice } from '@/hooks/useCentralChoice';
 import { getCommandSuggestions, saveCommand } from '@/lib/commandSuggestions';
 import { isKnownFolder } from '@/lib/folderBrowser';
 import { sendRoomOp } from '@/lib/roomOps';
-import { centralNameProblem, centralRequestFor, effectiveChoice } from '@/lib/centralChoice';
+import { centralRequestFor } from '@/lib/centralChoice';
 import { useClaudeModels } from '@/lib/claudeModels';
 import {
   deriveRemoteControlName,
@@ -144,7 +143,6 @@ export default function NewSessionModal() {
   const [roomId, setRoomId] = useState('');
   // Central session (server/mcp). Off at every opening: see the module note.
   const [central, setCentral] = useCentralChoice('new-session');
-  const [centralName, setCentralName] = useState('');
   const [sessionPrefs] = useState(() => loadSessionPrefs());
   const [effortLevel, setEffortLevel] = useState(normalizeEffortLevel(sessionPrefs.effortLevel));
   const [claudeModel, setClaudeModel] = useState(sessionPrefs.model || '');
@@ -263,14 +261,7 @@ export default function NewSessionModal() {
   // #33: Client-side form validation — required fields
   const workingDirValid = workingDir.trim().length > 0;
   const commandValid = command.trim().length > 0;
-  // A new global central needs a name no running one has. Said of the choice that will be made, as the picker shows it.
-  const centrals = useMcpStore((s) => s.centrals);
-  const centralNameValid =
-    !centralOffered
-    || IS_LITE
-    || effectiveChoice(central, { roomId, folder: workingDir, centrals }) !== 'global'
-    || centralNameProblem(centralName, centrals) === null;
-  const formValid = workingDirValid && commandValid && centralNameValid;
+  const formValid = workingDirValid && commandValid;
 
   async function handleSubmit(newFolderConfirmed = false) {
     // Mark all required fields as touched so validation errors show
@@ -306,7 +297,7 @@ export default function NewSessionModal() {
       requireExistingDir: phoneApp || undefined,
       // The live list is read now, not at the last render: a scope taken since is left out, not refused.
       central: centralOffered
-        ? centralRequestFor(central, { name: centralName, roomId, folder: workingDir, centrals: useMcpStore.getState().centrals })
+        ? centralRequestFor(central, { roomId, folder: workingDir, centrals: useMcpStore.getState().centrals })
         : undefined,
     };
 
@@ -440,11 +431,7 @@ export default function NewSessionModal() {
         {centralOffered && (
           <CentralPicker
             value={central}
-            onChange={(choice) => {
-              setCentral(choice);
-              setCentralName('');
-            }}
-            {...(IS_LITE ? {} : { name: centralName, onNameChange: setCentralName })}
+            onChange={setCentral}
             roomId={roomId}
             folder={workingDir}
             passwordEnabled={passwordEnabled}

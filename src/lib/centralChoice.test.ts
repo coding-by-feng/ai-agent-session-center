@@ -2,11 +2,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 import {
   centralBadgeText,
-  centralChoiceHint,
   centralLabel,
-  centralNameProblem,
   centralRequestFor,
-  runningGlobalsLine,
   centralTooltip,
   choiceAvailability,
   effectiveChoice,
@@ -278,37 +275,7 @@ describe('centralTooltip', () => {
   });
 });
 
-describe('centralChoiceHint', () => {
-  it('says what each choice reaches', () => {
-    expect(centralChoiceHint('global', {})).toBe('Can reach every session on this Mac.');
-    expect(centralChoiceHint('room', { roomName: 'Backend' })).toBe('Can reach the sessions in room "Backend".');
-    expect(centralChoiceHint('project', { folder: '/work/app' })).toBe('Can reach the sessions in /work/app and below.');
-  });
-
-  it('says nothing for Off, or for a choice with no subject to name', () => {
-    expect(centralChoiceHint('off', {})).toBeNull();
-    expect(centralChoiceHint('room', {})).toBeNull();
-    expect(centralChoiceHint('project', { folder: '' })).toBeNull();
-  });
-});
-
 describe('several global centrals', () => {
-  const two = running(central({ centralId: 'b', name: 'Research', createdAt: 2 }), central({ centralId: 'a', name: 'Main', createdAt: 1 }));
-
-  it.each([
-    ['', 'Give the global central a name.'],
-    ['★ x', 'Use 1 to 40 letters, numbers and simple punctuation.'],
-    ['ＭＡＩＮ', '★ ＭＡＩＮ is already running.'],
-    ['Other', null],
-  ])('%s: %s', (typed, want) => {
-    expect(centralNameProblem(typed, two)).toBe(want);
-  });
-
-  it('names the running ones, oldest first, and says nothing for none', () => {
-    expect(runningGlobalsLine(two)).toBe('Running: ★ Main, ★ Research');
-    expect(runningGlobalsLine(running(central({ kind: 'room', scopeRef: 'r' })))).toBeNull();
-  });
-
   it('puts the name in the badge, its label and its tooltip', () => {
     const c = { kind: 'global' as const, scopeRef: null, name: 'Main' };
     expect(centralBadgeText(c)).toBe('★ global Main');

@@ -10,7 +10,7 @@
  * them out instead of letting the launch fail; the server stays the judge, and its refusal is shown as it
  * comes.
  */
-import { centralName, centralNameKey } from '@/lib/centralName';
+import { centralName } from '@/lib/centralName';
 import type { CentralKind, CentralLaunchRequest, CentralSummary } from '@/types';
 
 /** What the picker's select holds: no central, or the scope the new session will have. */
@@ -82,21 +82,6 @@ export function choiceAvailability(kind: Exclude<CentralChoice, 'off'>, ctx: Cen
 /** The global centrals running now, oldest first. */
 export function globalCentrals(centrals: ReadonlyMap<string, CentralSummary>): CentralSummary[] {
   return [...centrals.values()].filter((c) => c.kind === 'global').sort((a, b) => a.createdAt - b.createdAt);
-}
-
-/** The line that names the globals running now, or null when there is none: `Running: ★ Main, ★ Research`. */
-export function runningGlobalsLine(centrals: ReadonlyMap<string, CentralSummary>): string | null {
-  const names = globalCentrals(centrals).map((c) => `★ ${hasText(c.name) ? c.name : 'unnamed'}`);
-  return names.length === 0 ? null : `Running: ${names.join(', ')}`;
-}
-
-/** Why the name typed for a new global central can't be used, or null when it can. An empty one is simply missing. */
-export function centralNameProblem(typed: string, centrals: ReadonlyMap<string, CentralSummary>): string | null {
-  if (typed.trim() === '') return 'Give the global central a name.';
-  const name = centralName(typed);
-  if (name === null) return 'Use 1 to 40 letters, numbers and simple punctuation.';
-  const key = centralNameKey(name);
-  return globalCentrals(centrals).some((c) => hasText(c.name) && centralNameKey(c.name) === key) ? `★ ${name} is already running.` : null;
 }
 
 /**
@@ -183,19 +168,4 @@ export function centralTooltip(
   return hasText(central.scopeRef)
     ? `Project central for ${central.scopeRef}: can reach the sessions in that folder and below.`
     : 'Project central: can reach the sessions in its folder and below.';
-}
-
-/** The picker's line under the select: what the chosen scope reaches, or null when there is nothing to say. */
-export function centralChoiceHint(
-  choice: CentralChoice,
-  subject: { roomName?: string | null; folder?: string | null },
-): string | null {
-  if (choice === 'global') return 'Can reach every session on this Mac.';
-  if (choice === 'room') {
-    return hasText(subject.roomName) ? `Can reach the sessions in room "${subject.roomName}".` : null;
-  }
-  if (choice === 'project') {
-    return hasText(subject.folder) ? `Can reach the sessions in ${subject.folder.trim()} and below.` : null;
-  }
-  return null;
 }
