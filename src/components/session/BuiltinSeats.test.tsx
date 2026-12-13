@@ -29,8 +29,9 @@ afterEach(() => vi.unstubAllGlobals());
 describe('BuiltinSeats', () => {
   it('shows every seat when none runs (Dec 8 2026: Cleanup too), and none where a central cannot be started', () => {
     setup();
-    expect(screen.getAllByRole('button', { name: /^Start .* session$/ }).map((b) => b.getAttribute('aria-label')))
-      .toEqual(['Start Global session', 'Start Agenda session', 'Start Cleanup session']);
+    expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Start Global with Claude', 'Start Global with Codex', 'Start Agenda session', 'Start Cleanup with Claude', 'Start Cleanup with Codex',
+    ]);
   });
 
   it('is not offered to a window that may not start one', () => {
@@ -43,8 +44,8 @@ describe('BuiltinSeats', () => {
     useMcpStore.getState().applyCentrals([row('g', 'global'), row('a', 'agenda')]);
     useSessionStore.setState({ sessions: new Map([['1', card('1', 'g', 'global')], ['2', card('2', 'a', 'agenda', 'ended')]]) });
     setup();
-    expect(screen.getAllByRole('button', { name: /^Start .* session$/ }).map((b) => b.getAttribute('aria-label')))
-      .toEqual(['Start Agenda session', 'Start Cleanup session']);
+    expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label')))
+      .toEqual(['Start Agenda session', 'Start Cleanup with Claude', 'Start Cleanup with Codex']);
   });
 
   it('starts once however often it is pressed, then opens the session', async () => {
@@ -63,8 +64,9 @@ describe('BuiltinSeats', () => {
   it('says why it did not start and offers Retry', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'At capacity' }), { status: 500 })));
     const onOpen = setup();
-    fireEvent.click(screen.getByRole('button', { name: 'Start Global session' }));
-    expect(await screen.findByRole('button', { name: 'Retry Global session' })).toHaveAttribute('title', expect.stringContaining('At capacity'));
+    fireEvent.click(screen.getByRole('button', { name: 'Start Global with Claude' }));
+    expect(await screen.findByRole('button', { name: 'Retry Global with Claude' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Start Global session' })).toHaveAttribute('title', expect.stringContaining('At capacity'));
     expect(onOpen).not.toHaveBeenCalled();
   });
 });
@@ -92,31 +94,40 @@ describe('the CENTRAL frame', () => {
   });
 });
 
-// Dec 8 2026: Global and Cleanup start with the agent chosen from their ▾; Agenda has none.
+// Dec 13 2026: Global and Cleanup show one start button per agent; each sends its own `cli`, so what is clicked is
+// what starts (a bare Start once launched the server's remembered Codex under a "with Claude" tooltip).
 describe('BuiltinSeats: choosing the agent', () => {
-  it('Global and Cleanup have a ▾, Agenda none', () => {
+  it('Global and Cleanup offer Claude and Codex as buttons, Agenda a single Start, and no ▾ anywhere', () => {
     setup();
-    expect(screen.getByRole('button', { name: 'Start Global with another agent' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Start Cleanup with another agent' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Start Agenda with another agent' })).toBeNull();
+    expect(screen.getByRole('group', { name: 'Start Global session' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Start Cleanup session' })).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Start Agenda session' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /another agent/ })).toBeNull();
   });
 
-  it('picking Codex starts Global with Codex and opens it', async () => {
+  it.each([['Claude', 'claude'], ['Codex', 'codex']] as const)('the %s button starts Global with %s and opens it', async (label, cli) => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true, sessionId: 'term-7' })));
     vi.stubGlobal('fetch', fetchMock);
     const onOpen = setup();
-    fireEvent.click(screen.getByRole('button', { name: 'Start Global with another agent' }));
-    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Codex' }));
+    fireEvent.click(screen.getByRole('button', { name: `Start Global with ${label}` }));
     await waitFor(() => expect(onOpen).toHaveBeenCalledWith('term-7'));
-    expect(fetchMock).toHaveBeenCalledWith('/api/mcp/builtin/global/start', expect.objectContaining({ body: JSON.stringify({ start: true, cli: 'codex' }) }));
+    expect(fetchMock).toHaveBeenCalledWith('/api/mcp/builtin/global/start', expect.objectContaining({ body: JSON.stringify({ start: true, cli }) }));
   });
 
-  it('ticks the agent the seat last ran with', () => {
+  it('both buttons wait while one start is under way', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})));
+    setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Start Global with Codex' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start Global with Claude' })).toBeDisabled());
+    expect(screen.getByRole('button', { name: 'Start Global with Codex' })).toBeDisabled();
+  });
+
+  it('marks the agent the seat last ran with, and none when it is not known', () => {
     useMcpStore.getState().applyCentrals([{ ...row('c', 'global'), cli: 'codex', builtin: 'cleanup' as never }]);
     setup();
-    fireEvent.click(screen.getByRole('button', { name: 'Start Cleanup with another agent' }));
-    expect(screen.getByRole('menuitemradio', { name: 'Codex' })).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByRole('button', { name: 'Start Cleanup session' }).getAttribute('title')).toBe('Start Cleanup session with Codex');
+    expect(screen.getByRole('button', { name: 'Start Cleanup with Codex' })).toHaveAttribute('title', 'Start Cleanup with Codex (last used)');
+    expect(screen.getByRole('button', { name: 'Start Cleanup with Claude' })).toHaveAttribute('title', 'Start Cleanup with Claude');
+    expect(screen.getByRole('button', { name: 'Start Global with Claude' })).toHaveAttribute('title', 'Start Global with Claude');
+    expect(screen.getByRole('button', { name: 'Start Global with Codex' })).toHaveAttribute('title', 'Start Global with Codex');
   });
 });
-
