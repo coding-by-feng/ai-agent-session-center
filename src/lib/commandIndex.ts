@@ -71,6 +71,40 @@ export async function fetchCommandIndex(
   return promise;
 }
 
+/** What the Electron relay answers for another computer's session (`remotes.relay.commands`). */
+export type RemoteCatalogLoader = () => Promise<{ entries: Omit<CommandEntry, 'uses'>[]; usage: unknown } | null>;
+
+/**
+ * Another computer's catalog for one of its shared sessions (Dec 14 2026): the terminal `/` list in this
+ * window's remote panel. Cached apart from this Mac's own (keyed by computer + session + CLI) for the same 30
+ * seconds; a null answer (offline, not shared) is never cached, so the next `/` asks again.
+ */
+export async function fetchRemoteCommandIndex(
+  computerId: string,
+  sessionId: string,
+  cli: 'claude' | 'codex',
+  load: RemoteCatalogLoader,
+): Promise<CommandEntry[]> {
+  const key = `remote|${computerId}|${sessionId}|${cli}`;
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.ts < TTL_MS) return hit.entries;
+  const existing = inflight.get(key);
+  if (existing) return existing;
+  const promise = load()
+    .then((catalog) => {
+      inflight.delete(key);
+      if (!catalog) return [] as CommandEntry[];
+      const entries = withUses(catalog.entries.map((e) => ({ ...e, cli })), catalog.usage);
+      cache.set(key, { ts: Date.now(), entries });
+      return entries;
+    }, () => {
+      inflight.delete(key);
+      return [] as CommandEntry[];
+    });
+  inflight.set(key, promise);
+  return promise;
+}
+
 /** Drop the cached entry for a CLI+project, forcing the next fetch to refresh. */
 export function invalidateCommandIndex(
   cli: 'claude' | 'codex',

@@ -19,6 +19,27 @@ describe('frontInstructions', () => {
 });
 
 describe('brainPrompt', () => {
+  // Nov 24 2026: what the person added on the call screen goes with their next question.
+  it('lists the call screen\'s photos, files and skill after the words, on the same line', () => {
+    const text = brainPrompt({
+      request: 'what is on this receipt',
+      context: '',
+      added: [
+        { id: 'a1', kind: 'photo', name: 'receipt.jpg', path: '/tmp/claude-queue-images/queue-img-1-abc.jpg' },
+        { id: 'a2', kind: 'file', name: 'notes\n"x".pdf', path: '/tmp/claude-queue-images/queue-img-2-def.pdf' },
+        { id: 'a3', kind: 'skill', name: '/expense-log' },
+      ],
+    });
+    expect(text).not.toMatch(/[\r\n]/);
+    expect(text).toContain('They added on the call screen: photo receipt.jpg at /tmp/claude-queue-images/queue-img-1-abc.jpg; file notes "x".pdf at /tmp/claude-queue-images/queue-img-2-def.pdf.');
+    expect(text).toContain('Use /expense-log.');
+    expect(text.indexOf('receipt.jpg')).toBeGreaterThan(text.indexOf('what is on this receipt'));
+  });
+
+  it('says nothing of the call screen when nothing was added', () => {
+    expect(brainPrompt({ request: 'hi', context: '', added: [] })).not.toContain('They added on the call screen');
+  });
+
   it('is one line marked as a voice request, quoting what the person said', () => {
     const text = brainPrompt({ request: 'check the AASC project\nplease', context: 'You: hi' });
     expect(text.startsWith('[AASC · voice]')).toBe(true);
@@ -131,5 +152,24 @@ describe('the on-screen part of an answer (Nov 23 2026)', () => {
       expect(text).toContain(SCREEN_MARKER);
       expect(text).toMatch(/never spoken/);
     }
+  });
+});
+
+describe('session calls (Dec 2 2026)', () => {
+  it('the voice delegates everything to the named session and never answers a dialog by voice', async () => {
+    const { sessionInstructions } = await import('../../server/voice/voiceText.js');
+    const text = sessionInstructions('KTS "main"');
+    expect(text).toContain(`"KTS 'main'"`);
+    expect(text).toMatch(/<\|SpawnThinking\|>/);
+    expect(text).toMatch(/never by voice/);
+  });
+
+  it('the typed line is one line, tagged, asks for a spoken reply', async () => {
+    const { sessionPrompt } = await import('../../server/voice/voiceText.js');
+    const line = sessionPrompt({ request: 'run the\ntests', context: '', tag: 'q1' });
+    expect(line).not.toMatch(/[\n\r]/);
+    expect(line.startsWith('[AASC · voice q1] The person is talking to you on a voice call')).toBe(true);
+    expect(line).toContain('"run the tests"');
+    expect(line).toMatch(/plain words with no markdown/);
   });
 });

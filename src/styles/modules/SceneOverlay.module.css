@@ -151,10 +151,22 @@
   margin-top: 6px;
 }
 
+.roomScroll {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  /* About eight rows, then the rows scroll; Overview and + New Room stay put. */
+  max-height: 248px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 .room {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
+  padding-right: 4px;
   border: 1px solid var(--border-accent);
   border-radius: 3px;
   background: var(--bg-accent);
@@ -166,11 +178,11 @@
 .roomName {
   display: flex;
   flex: 1;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
-  padding: 6px 8px;
+  min-height: 28px;
+  padding: 4px 8px;
   border: none;
   background: none;
   color: var(--text-primary);
@@ -187,14 +199,17 @@
 }
 
 .roomLabel {
-  max-width: 100%;
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .roomCount {
+  flex-shrink: 0;
   font-size: 9px;
+  font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
 }
 
@@ -203,13 +218,14 @@
   gap: 2px;
 }
 
-/* 44px targets (the glyphs are small; a finger is not). */
+/* 24px on a mouse, so a room is one 28px line; 44px on touch (below). */
 .roomIcon {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 44px;
-  min-height: 44px;
+  min-width: 24px;
+  min-height: 24px;
+  border-radius: 2px;
   border: none;
   background: none;
   color: var(--text-secondary);
@@ -218,6 +234,10 @@
 }
 .roomIcon:hover {
   color: var(--text-primary);
+  background: var(--bg-accent-strong);
+}
+.roomIcon:active {
+  background: color-mix(in srgb, var(--accent-cyan) 24%, transparent);
 }
 .roomIconDanger {
   color: color-mix(in srgb, var(--accent-red) 55%, var(--text-primary));
@@ -262,4 +282,6 @@
 @media (pointer: coarse) {
   .hudButton,
   .roomsToggle { min-height: 44px; }
+  /* A finger needs the full target. */
+  .roomIcon { min-width: 44px; min-height: 44px; }
 }

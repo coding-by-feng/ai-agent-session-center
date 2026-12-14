@@ -1,5 +1,6 @@
 // statusScreens.ts — Approve on your Mac, Opening…, and Can't reach (AASC-17).
 import { candidates } from '../connectionPlan.js';
+import { isFingerprint } from '../pairingLink.js';
 import type { SavedMac } from '../savedMacs.js';
 import { h } from './dom.js';
 import { actions, alert, button, candidateRow, para, pathRow, screen, status } from './parts.js';
@@ -19,7 +20,7 @@ export function renderApprove(s: ApproveScreen, ctx: ScreenContext): HTMLElement
   const a = ctx.actions;
   const { mac } = s;
   if (s.state === 'refused') {
-    return screen('Not allowed', { label: 'Your Macs', onClick: a.showMacs },
+    return screen('Not allowed', { label: 'Your computers', onClick: a.showMacs },
       para(`${mac.name} refused this ${ctx.device}, or the request expired. Requests last 10 minutes.`),
       para('Press Pair a phone or computer on the Mac again to start over.', 'hint'),
       actions(button('Pair again', a.showPair, 'primary')));
@@ -69,16 +70,16 @@ export function renderOffline(s: OfflineScreen, mac: SavedMac, ctx: ScreenContex
 
   const list = h('ul', { class: 'paths', attrs: { 'aria-label': 'Paths tried' } },
     ...tried.map((c) => candidateRow(c, mac.port, 'no answer')),
-    lanUnused && mac.lan ? pathRow('lan', mac.lan, mac.port, 'not allowed') : null);
+    lanUnused && mac.lan ? pathRow('lan', mac.lan, mac.port, 'not allowed', isFingerprint(mac.tlsFingerprint)) : null);
 
   const title = s.message ? `Couldn’t open ${mac.name}` : `Can’t reach ${mac.name}`;
-  return screen(title, { label: 'Your Macs', onClick: a.showMacs },
+  return screen(title, { label: 'Your computers', onClick: a.showMacs },
     alert(s.message),
     tried.length || lanUnused ? h('h2', {}, tried.length ? 'Tried' : 'Paths') : null,
     list,
     tried.length === 0 ? para('This Mac has no Tailscale address and the home network isn’t allowed for it.', 'lead') : null,
     s.message ? null : para('Check that Tailscale is on for both devices and AASC is running on the Mac.', 'hint'),
-    lanUnused ? para('At home? Allowing the home network for this Mac may reach it (unencrypted).', 'hint') : null,
+    lanUnused ? para(`At home? Allowing the home network for this Mac may reach it${isFingerprint(mac.tlsFingerprint) ? '' : ' (unencrypted)'}.`, 'hint') : null,
     actions(
       button('Try again', a.retry, 'primary'),
       lanUnused ? button('Allow the home network…', () => a.showSettings(mac.id), 'secondary') : button('Mac settings', () => a.showSettings(mac.id), 'secondary')));

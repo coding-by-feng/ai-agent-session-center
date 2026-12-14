@@ -15,6 +15,8 @@ import LocalEchoOverlay from './LocalEchoOverlay';
 import TerminalSearchBar, { type TerminalSearchState } from './TerminalSearchBar';
 import { detectCli } from '@/lib/cliDetect';
 import { agentVoiceKind } from '@/lib/agentVoice';
+import { useSessionCall } from '@/hooks/useSessionCall';
+import { useVoiceCallStore } from '@/stores/voiceCallStore';
 import { useAgentVoice } from '@/hooks/useAgentVoice';
 import { useSelectionPopup } from '@/hooks/useSelectionPopup';
 import { useSessionStore } from '@/stores/sessionStore';
@@ -29,10 +31,15 @@ import { bookmarkLabel, type TerminalBookmark } from '@/lib/terminalBookmarks';
 import { fetchLatestAnswer } from '@/lib/latestAnswer';
 import { readReaderMode, writeReaderMode } from '@/lib/readerMode';
 import { showToast } from '@/components/ui/ToastContainer';
+import { holdTypeAhead } from '@/lib/typeAhead';
 import styles from '@/styles/modules/Terminal.module.css';
 import '@xterm/xterm/css/xterm.css';
 
 const TerminalReader = lazy(() => import('./TerminalReader'));
+/** The pause between a command typed from the Formatted view and its Enter. */
+const RUN_IN_TERMINAL_ENTER_MS = 150;
+/** Longest the keys typed on the chat wait for the draft's write before they go anyway. */
+const TYPE_AHEAD_MAX_MS = 2000;
 
 // A phone's input, actions sheet and full-screen bar (AASC-18/20) load on a phone
 // only (AASC-31): imported statically, they and everything they draw with sat in
@@ -57,6 +64,8 @@ interface TerminalContainerProps {
   onRestart?: () => void;
   /** A restart is in flight: the toolbar button stays but cannot be pressed again. */
   restartPending?: boolean;
+  /** Switch agent (Dec 11 2026): the card the toolbar's Switch agent menu acts on. Hidden when omitted. */
+  switchAgentSessionId?: string;
   /** Pop this terminal out into its own OS window (Electron only). When omitted
    *  the toolbar pop-out button is hidden (e.g. floating forks / the popout view
    *  itself, which must not re-pop-out). */
@@ -90,6 +99,7 @@ export default memo(function TerminalContainer({
   onClone,
   onRestart,
   restartPending,
+  switchAgentSessionId,
   onPopOut,
   originSessionId,
   controlSessionId,
@@ -130,6 +140,14 @@ export default memo(function TerminalContainer({
     setSearch((cur) => ({ ...cur, ...patch }));
   }, []);
 
+  // The SSH host of this terminal's session: agent voice needs a local one, and files are refused on another host.
+  const terminalSshHost = useSessionStore((st) => {
+    if (!terminalId) return null;
+    for (const s of st.sessions.values()) {
+      if (s.terminalId === terminalId && s.status !== 'ended') return s.sshConfig?.host ?? s.sshHost ?? null;
+    }
+    return null;
+  });
   const {
     containerRef,
     attach,
@@ -143,6 +161,7 @@ export default memo(function TerminalContainer({
     sendEnter,
     sendKeys,
     pasteToTerminal,
+    attachFiles,
     refitTerminal,
     setTheme,
     handleTerminalOutput,
@@ -166,6 +185,7 @@ export default memo(function TerminalContainer({
     revealLine,
     getXtermSelection,
     hasXtermSelection,
+    getSelectionSeq,
     setInputTap,
     getCaretRect,
     getSearchAddon,
@@ -173,7 +193,7 @@ export default memo(function TerminalContainer({
     focusTerminal,
     clearXtermSelection,
     activeTerminalId,
-  } = useTerminal({ ws, themeName, projectPath, onFindRequest: isPhone ? undefined : openSearch });
+  } = useTerminal({ ws, themeName, projectPath, onFindRequest: isPhone ? undefined : openSearch, sshHost: terminalSshHost });
 
   useEffect(() => { selectionForSearchRef.current = getXtermSelection; }, [getXtermSelection]);
   const closeSearch = useCallback(() => {
@@ -214,13 +234,6 @@ export default memo(function TerminalContainer({
 
   // ---- The agent CLI's own voice input (Claude hold-to-talk, Codex /voice) ----
   // The CLI records from the machine it runs on, so only a loopback page on a local terminal.
-  const terminalSshHost = useSessionStore((st) => {
-    if (!terminalId) return null;
-    for (const s of st.sessions.values()) {
-      if (s.terminalId === terminalId && s.status !== 'ended') return s.sshConfig?.host ?? s.sshHost ?? null;
-    }
-    return null;
-  });
   const voiceKind = liteDesktop
     ? null
     : agentVoiceKind({
@@ -229,7 +242,18 @@ export default memo(function TerminalContainer({
         sshHost: terminalSshHost,
         isPhone,
       });
-  const agentVoice = useAgentVoice(voiceKind, terminalId, sendKeys);
+  // Not while Claude asks something: the Spaces of a dictation would answer its dialog.
+  const canTalk = useSessionStore((st) => {
+    for (const s of st.sessions.values()) {
+      if (s.terminalId === terminalId && s.status !== 'ended') return s.status !== 'approval' && s.status !== 'input' && !s.pendingRequest;
+    }
+    return false;
+  });
+  const agentVoice = useAgentVoice(voiceKind, terminalId, sendKeys, canTalk);
+  // A voice call with this terminal's session (Dec 2 2026): the computer's microphone, never a phone's.
+  const sessionCall = useSessionCall(terminalId, isPhone);
+  // A live call anywhere takes the microphone: 🎙 can't start then (it can still stop). Codex voice blocks 📞 the other way.
+  const callWith = useVoiceCallStore((s) => (s.phase === 'starting' || s.phase === 'live' ? s.target?.title ?? 'a session' : null));
 
   // ---- Hold-to-speak (TTS) ----
   const ttsEnabledSetting = useSettingsStore((s) => s.ttsEnabled);
@@ -451,9 +475,11 @@ export default memo(function TerminalContainer({
           if (msg.terminalId === terminalId) {
             setIsClosed(true);
           }
-        } else if (isPhone && msg.type === 'terminal_error' && msg.terminalId === terminalId
-                   && typeof msg.error === 'string') {
-          setSocketNotice({ terminalId: msg.terminalId, message: msg.error });
+        } else if (msg.type === 'terminal_error' && msg.terminalId === terminalId && typeof msg.error === 'string') {
+          // The phone keeps it under its input box; a desktop (a remote computer's window) gets a toast, so
+          // keystrokes the server refused are never silent (Dec 11 2026).
+          if (isPhone) setSocketNotice({ terminalId: msg.terminalId, message: msg.error });
+          else showToast(msg.error, 'warning', 5000);
         }
       } catch {
         // not JSON or not terminal message
@@ -509,25 +535,85 @@ export default memo(function TerminalContainer({
   // Markdown over the terminal, which stays mounted and laid out underneath.
   const readerSessionId = controlSessionId ?? originSessionId ?? null;
   const readerAvailable = !isPhone && !liteDesktop && !!terminalCli && !!readerSessionId;
-  const [readerFor, setReaderFor] = useState<{ id: string | null; on: boolean }>(
-    () => ({ id: readerSessionId, on: readReaderMode(readerSessionId) }),
+  const [readerFor, setReaderFor] = useState<{ id: string | null; terminal: string | null; on: boolean }>(
+    () => ({ id: readerSessionId, terminal: terminalId, on: readReaderMode(readerSessionId) }),
   );
-  const readerOn = readerFor.id === readerSessionId ? readerFor.on : readReaderMode(readerSessionId);
+  // Dec 10 2026: the session id changed under the same terminal (a re-key this window missed the
+  // `replacesId` of, e.g. while it was disconnected): a terminal switched to Terminal stays there, never
+  // jumping back to Formatted on its own. Another terminal (another card) reads its own stored choice.
+  const carryTerminal = readerFor.id !== readerSessionId && !!readerFor.id && !!readerSessionId
+    && !!terminalId && readerFor.terminal === terminalId && !readerFor.on;
+  if (readerFor.id !== readerSessionId) {
+    setReaderFor({ id: readerSessionId, terminal: terminalId, on: carryTerminal ? false : readReaderMode(readerSessionId) });
+  }
+  const readerOn = readerFor.id === readerSessionId
+    ? readerFor.on
+    : (carryTerminal ? false : readReaderMode(readerSessionId));
+  useEffect(() => {
+    // Keep a carried Terminal choice under the new id too, so a remount doesn't reopen Formatted.
+    if (readerSessionId && !readerOn && readReaderMode(readerSessionId)) writeReaderMode(readerSessionId, false);
+  }, [readerSessionId, readerOn]);
+  // The composer and Claude's ❯ box are two views of one input (Dec 3 2026): switching views moves the
+  // text to the one you switch to (lib/readerInputSync.ts, loaded only at a switch: it holds the phone
+  // chunk's draft store). Claude Code only; never on opening a session, so another device's typing is safe.
+  const syncInput = terminalCli === 'claude' && !!terminalId;
   const toggleReader = useCallback(() => {
     if (!readerSessionId) return;
     const next = !readerOn;
     writeReaderMode(readerSessionId, next);
-    setReaderFor({ id: readerSessionId, on: next });
-  }, [readerSessionId, readerOn]);
+    setReaderFor({ id: readerSessionId, terminal: terminalId, on: next });
+    // Back to the live terminal: the caret goes back to its ❯ box once the Formatted view has gone (Dec 4 2026).
+    if (!next) requestAnimationFrame(() => focusTerminal());
+    if (!syncInput || !terminalId) return;
+    void import('@/lib/readerInputSync').then((m) => (
+      next ? m.takeIntoDraft(terminalId, readerSessionId) : m.draftToTerminal(terminalId, readerSessionId)
+    ));
+  }, [readerSessionId, readerOn, syncInput, terminalId, focusTerminal]);
   const showReader = readerAvailable && readerOn && !isFullscreen;
-  // A character typed on the Reader's chat: back to the live terminal, with it typed there.
+  // 🔍 while the Formatted view is up searches the chat (its own "Search this chat" bar): the terminal's
+  // bar sits under the view, so the button used to light up and show nothing (Dec 4 2026). The chat store
+  // belongs to the phone chunk, so it loads at the click.
+  const searchChat = useCallback(() => {
+    if (!readerSessionId) return;
+    void import('@/stores/chatStore').then((m) => m.useChatStore.getState().requestSearch(readerSessionId));
+  }, [readerSessionId]);
+  // A character typed on the Reader's chat: back to the live terminal, with it typed there (after the
+  // composer's draft, which moves to the ❯ box first).
   const typeToTerminal = useCallback((key: string) => {
     if (!readerSessionId) return;
     writeReaderMode(readerSessionId, false);
-    setReaderFor({ id: readerSessionId, on: false });
-    sendKeys(key);
+    setReaderFor({ id: readerSessionId, terminal: terminalId, on: false });
+    if (!syncInput || !terminalId) {
+      focusTerminal();
+      sendKeys(key);
+      return;
+    }
+    // Dec 5 2026: xterm gets focus only once this key has gone. The keys typed while the draft is written are
+    // held (lib/typeAhead.ts) and follow it in order; focused at once, they reached the PTY first ("ypedt").
+    const hold = holdTypeAhead(window);
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      sendKeys(key + hold.release());
+      focusTerminal();
+    };
+    setTimeout(finish, TYPE_AHEAD_MAX_MS); // never hold the keyboard on a write that hangs
+    void import('@/lib/readerInputSync')
+      .then((m) => m.draftToTerminal(terminalId, readerSessionId))
+      .finally(finish);
+  }, [readerSessionId, sendKeys, focusTerminal, syncInput, terminalId]);
+  // A command whose answer is a screen of the CLI's own (`/mcp`, lib/terminalOnlyCommands.ts), sent from the
+  // Formatted view's composer: back to the live terminal, typed there. Enter follows a beat later, as a queue
+  // send's does, so Claude's `/` list has settled on the command before it is chosen.
+  const runInTerminal = useCallback((command: string) => {
+    if (!readerSessionId) return;
+    writeReaderMode(readerSessionId, false);
+    setReaderFor({ id: readerSessionId, terminal: terminalId, on: false });
     focusTerminal();
-  }, [readerSessionId, sendKeys, focusTerminal]);
+    sendKeys(command);
+    setTimeout(() => sendKeys('\r'), RUN_IN_TERMINAL_ENTER_MS);
+  }, [readerSessionId, sendKeys, focusTerminal, terminalId]);
 
   const popup = useSelectionPopup({
     enabled: translationEnabled && !!originSessionId && aiPopupEnabled,
@@ -538,6 +624,8 @@ export default memo(function TerminalContainer({
     // distraction-free mode, leaving `rootRef`'s subtree — scope to '.xterm' so
     // the select-to-translate popup still fires there. See useSelectionPopup.
     scopeSelector: '.xterm',
+    // Only a selection this gesture made opens it, never one left over in xterm (Dec 4 2026).
+    selectionKey: getSelectionSeq,
   });
 
   // Keyboard-shortcut bridge: a 'terminal:action' event (dispatched by
@@ -608,6 +696,7 @@ export default memo(function TerminalContainer({
         onSendArrowDown={sendArrowDown}
         onSendEnter={sendEnter}
         onPaste={pasteToTerminal}
+        onAttachFiles={attachFiles}
         onReconnect={onReconnect}
         onScrollToBottom={scrollToBottom}
         onRefreshOutput={liteDesktop ? undefined : refreshOutput}
@@ -622,9 +711,10 @@ export default memo(function TerminalContainer({
         onClone={liteDesktop ? undefined : onClone}
         onRestart={onRestart}
         restartPending={restartPending}
+        switchAgentSessionId={switchAgentSessionId}
         onPopOut={liteDesktop ? undefined : onPopOut}
-        onToggleSearch={toggleSearch}
-        searchOpen={search.open}
+        onToggleSearch={showReader ? searchChat : toggleSearch}
+        searchOpen={!showReader && search.open}
         onToggleReader={readerAvailable ? toggleReader : undefined}
         readerOpen={showReader}
         isFullscreen={isFullscreen}
@@ -634,6 +724,10 @@ export default memo(function TerminalContainer({
         onTtsPressStart={startTts}
         onTtsPressEnd={stopTts}
         agentVoice={voiceKind}
+        onCall={sessionCall.onCall}
+        callActive={sessionCall.active}
+        callBlockedBy={sessionCall.blockedBy}
+        voiceBlockedBy={callWith}
         agentVoiceActive={agentVoice.active}
         onAgentVoiceStart={agentVoice.start}
         onAgentVoiceStop={agentVoice.stop}
@@ -680,7 +774,7 @@ export default memo(function TerminalContainer({
         {!isFullscreen && !showReader && searchBar}
         {showReader && readerSessionId && (
           <Suspense fallback={null}>
-            <TerminalReader sessionId={readerSessionId} onTerminal={toggleReader} onTypeToTerminal={typeToTerminal} />
+            <TerminalReader sessionId={readerSessionId} onTerminal={toggleReader} onTypeToTerminal={typeToTerminal} onRunInTerminal={runInTerminal} />
           </Suspense>
         )}
         <div className={styles.terminalRow}>
@@ -762,6 +856,7 @@ export default memo(function TerminalContainer({
               onSendArrowDown={sendArrowDown}
               onSendEnter={sendEnter}
               onPaste={pasteToTerminal}
+              onAttachFiles={attachFiles}
               onReconnect={onReconnect}
               onScrollToBottom={scrollToBottom}
               onRefreshOutput={liteDesktop ? undefined : refreshOutput}
@@ -775,11 +870,16 @@ export default memo(function TerminalContainer({
               onFork={liteDesktop ? undefined : onFork}
               onRestart={onRestart}
               restartPending={restartPending}
+              switchAgentSessionId={switchAgentSessionId}
               onToggleSearch={toggleSearch}
               searchOpen={search.open}
               isFullscreen={isFullscreen}
               showReconnect={showReconnect}
               agentVoice={voiceKind}
+              onCall={sessionCall.onCall}
+              callActive={sessionCall.active}
+              callBlockedBy={sessionCall.blockedBy}
+              voiceBlockedBy={callWith}
               agentVoiceActive={agentVoice.active}
               onAgentVoiceStart={agentVoice.start}
               onAgentVoiceStop={agentVoice.stop}

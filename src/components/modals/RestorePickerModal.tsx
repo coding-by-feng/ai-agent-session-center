@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { WorkspaceSnapshot, SessionSnapshot } from '@/lib/workspaceSnapshot';
 import { detectCli } from '@/lib/cliDetect';
+import { PinIcon } from '@/components/ui/icons';
 import type { Room } from '@/stores/roomStore';
 import styles from '@/styles/modules/RestorePickerModal.module.css';
 
@@ -305,7 +306,7 @@ export default function RestorePickerModal() {
           />
           <button type="button" className={styles.toolBtn} onClick={selectAll}>All</button>
           <button type="button" className={styles.toolBtn} onClick={selectNone}>None</button>
-          <button type="button" className={styles.toolBtn} onClick={selectPinned}>★ Pinned</button>
+          <button type="button" className={styles.toolBtn} onClick={selectPinned}><PinIcon filled /> Pinned</button>
         </div>
 
         <div className={styles.scrollBody}>

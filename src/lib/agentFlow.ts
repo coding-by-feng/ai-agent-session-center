@@ -220,6 +220,25 @@ function toolKeys(prefix: string, log: readonly ToolLogEntry[]): string[] {
   });
 }
 
+/** What ✦ Explain asks the server about for a log row (`POST /sessions/:id/explain`). */
+export type RowExplainTarget =
+  | { kind: 'step'; at: number; tool: string; nth: number }
+  | { kind: 'subagent'; agentId: string };
+
+/**
+ * The step or subagent a row of THIS session's log stands for: its own calls (and its subagents'), keyed
+ * `L<timestamp>:<tool>#<n>` by toolKeys, and its subagents' start and finish rows. A teammate's rows are
+ * null: their calls are in the teammate's session, not this one.
+ */
+export function explainTargetOf(row: FlowLogRow): RowExplainTarget | null {
+  const step = /^L\d+:.*#(\d+)$/.exec(row.key);
+  if (step) return { kind: 'step', at: row.at, tool: row.action, nth: Number(step[1]) };
+  if (row.agentId && (row.key === `S${row.agentId}` || row.key === `E${row.agentId}`)) {
+    return { kind: 'subagent', agentId: row.agentId };
+  }
+  return null;
+}
+
 function buildLog(
   leader: Session,
   runs: readonly SubagentRun[],

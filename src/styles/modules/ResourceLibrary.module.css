@@ -147,3 +147,43 @@
 /* UninstallControls places its button with margin-left: auto for the old row; inside this group the
    group does the placing. */
 .detailActions > button:last-child { margin-left: 0; }
+
+/* ---- Bulk bar: "3 selected · Save to cloud · Sync now · Clear" (restored Dec 7 2026) ---- */
+
+.bulkBar {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid var(--border-accent-strong);
+  border-radius: 8px;
+  background: var(--bg-card);
+  box-shadow: 0 -4px 12px color-mix(in srgb, var(--bg-primary) 70%, transparent);
+}
+.bulkTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.bulkActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.bulkCount {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.bulkNote {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}

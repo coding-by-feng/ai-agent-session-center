@@ -7,19 +7,22 @@
  * reaches the store or the network. Every answer is `{ ok, data } | { ok: false, error }`
  * with a plain sentence: never a stack, a device token or a session token.
  */
-import { app, ipcMain, safeStorage, type IpcMainInvokeEvent, type Session } from 'electron'
-import { randomBytes } from 'crypto'
+import { app, ipcMain, safeStorage, shell, type IpcMainInvokeEvent, type Session } from 'electron'
+import { randomBytes, randomUUID } from 'crypto'
+import { stat } from 'fs/promises'
 import os from 'os'
 import path from 'path'
 import type { AccountDirectory, RemoteComputer, RemoteComputerCheck, RemoteResult } from '../../src/types/electron.js'
+import type { TransferStartArgs, TransferStartResult } from '../../src/types/projectTransfer.js'
+import { createTransferClient, discardRemote, TransferFailed, type TransferDeps } from '../remote/projectTransfer.js'
 import {
   connectThroughAccount, readAccountDirectory, type AccountTarget, type DirectoryMachine, type LocalServer,
 } from '../remote/accountDirectory.js'
 import { readRemotePairingLink } from '../remote/pairingLinkRules.js'
 import {
-  addressPlan, fetchPaths, machineProved, pair, remoteSessionState, sharedCounts, signIn, unpair, unreachableMessage,
+  addressPlan, fetchPaths, machineProved, pair, remoteSessionState, sharedSnapshot, signIn, unpair, unreachableMessage,
   type FetchLike, type ProofRule, type ProvedSignInResult, type RemoteClientDeps, type RemoteCredentials, type RemoteTarget,
-  type SharedCounts, type Via,
+  type SharedSnapshot, type Via,
 } from '../remote/remoteClient.js'
 import { createRemoteStore, BACKEND_DEVICE_ID, NO_KEYCHAIN, REMOTE_ID, type RemoteStore } from '../remote/remoteStore.js'
 import {
@@ -27,6 +30,10 @@ import {
   remoteSessionToken, signBackIn,
 } from '../remote/remoteWindow.js'
 import { logMainError } from '../crashLogger.js'
+import {
+  forgetComputer, heldSecondsLeft, heldSession, holdSession, releaseSession, HELD_MIN_LEFT_S,
+} from '../remote/heldSessions.js'
+import type { RelaySignIn } from '../remote/remoteRelay.js'
 
 const MAX_LINK = 2048
 const MAX_NAME = 80
@@ -181,12 +188,15 @@ async function add(link: unknown): Promise<RemoteResult<RemoteComputer>> {
   }, paired.deviceToken)
 }
 
-/** No list of shared sessions was read: neither count is known. */
-const NO_COUNTS = { sharedSessions: null, needsYou: null } as const
+/** No list of shared sessions was read: neither count, nor any session, is known. */
+const NO_COUNTS = { sharedSessions: null, needsYou: null, sessions: null } as const
 
-/** The two counts of a check answer: how many sessions the remote shares, and how many of them wait on the person. */
-function countsOf(counts: SharedCounts | null): Pick<RemoteComputerCheck, 'sharedSessions' | 'needsYou'> {
-  return counts ? { sharedSessions: counts.sharedSessions, needsYou: counts.needsYou } : NO_COUNTS
+/**
+ * What a check answer says of the shared sessions: how many, how many wait on the person, and (Nov 29 2026) the slim
+ * summaries the session strip lists, all from one read so the switcher and the strip agree.
+ */
+function countsOf(counts: SharedSnapshot | null): Pick<RemoteComputerCheck, 'sharedSessions' | 'needsYou' | 'sessions'> {
+  return counts ? { sharedSessions: counts.sharedSessions, needsYou: counts.needsYou, sessions: counts.sessions } : NO_COUNTS
 }
 
 /**
@@ -199,10 +209,11 @@ function countsOf(counts: SharedCounts | null): Pick<RemoteComputerCheck, 'share
  * will revive it (this is how the row learns the remote removed this computer), or the remote has no password.
  */
 async function checkOpenWindow(
-  r: RemoteComputer, windowOrigin: string, creds: RemoteCredentials,
+  r: RemoteComputer, windowOrigin: string, creds: RemoteCredentials, heldToken?: string,
 ): Promise<RemoteResult<RemoteComputerCheck> | null> {
   const target = targetOf(r)
-  const token = await remoteSessionToken(r.id, windowOrigin)
+  // The in-window relay's session counts like an open window's (heldSessions.ts): asking with it mints nothing.
+  const token = heldToken ?? await remoteSessionToken(r.id, windowOrigin)
   // new URL drops :80, so an address is compared by what it parses to, not how the plan spells it.
   const plan = addressPlan(target).map(({ via, origin }) => ({ via, origin: new URL(origin).origin }))
   const origins = [windowOrigin, ...plan.map((address) => address.origin).filter((origin) => origin !== windowOrigin)]
@@ -213,7 +224,7 @@ async function checkOpenWindow(
     if (state === 'no-answer') continue
     if (state === 'no-password' || (state === 'signed-out' && !handlerOptions.keepSignedIn)) return null
     const via = plan.find((address) => address.origin === origin)?.via ?? null
-    const counts = state === 'signed-in' && token ? await sharedCounts(clientDeps, origin, token) : null
+    const counts = state === 'signed-in' && token ? await sharedSnapshot(clientDeps, origin, token) : null
     return { ok: true, data: { state: 'online', via, ...countsOf(counts), message: null } }
   }
   return { ok: true, data: { state: 'offline', via: null, ...NO_COUNTS, message: unreachableMessage(target) } }
@@ -257,7 +268,10 @@ async function check(id: unknown): Promise<RemoteResult<RemoteComputerCheck>> {
   const creds = s.credentials(id)
   if (!r || !creds) return fail(NOT_PAIRED)
   const openAt = openRemoteOrigin(id)
-  const answered = openAt ? await checkOpenWindow(r, openAt, creds) : null
+  const held = openAt ? null : heldSession(id)
+  const answered = openAt
+    ? await checkOpenWindow(r, openAt, creds)
+    : held ? await checkOpenWindow(r, held.origin, creds, held.token) : null
   if (answered) return answered
   const result = await signIn(clientDeps, targetOf(r), creds, proofRule(r))
   recordSignIn(id, result, Date.now())
@@ -266,7 +280,7 @@ async function check(id: unknown): Promise<RemoteResult<RemoteComputerCheck>> {
       // A Tailscale address counts only with the remote's proof; a missing one keeps the old.
       const paths = await fetchPaths(clientDeps, result.origin, result.token, creds)
       if (paths?.tailnet && paths.tailnet !== r.tailnet) s.update(id, { tailnet: paths.tailnet })
-      const counts = await sharedCounts(clientDeps, result.origin, result.token)
+      const counts = await sharedSnapshot(clientDeps, result.origin, result.token)
       return { ok: true, data: { state: 'online', via: result.via, ...countsOf(counts), message: null } }
     }
     case 'pending':
@@ -289,7 +303,7 @@ async function check(id: unknown): Promise<RemoteResult<RemoteComputerCheck>> {
   }
 }
 
-async function open(id: unknown): Promise<RemoteResult<null>> {
+async function open(id: unknown, sessionId?: unknown): Promise<RemoteResult<null>> {
   if (!validId(id)) return fail(NOT_PAIRED)
   if (focusRemoteWindow(id)) {
     await revive(id)
@@ -300,6 +314,18 @@ async function open(id: unknown): Promise<RemoteResult<null>> {
   const r = s.get(id)
   const creds = s.credentials(id)
   if (!r || !creds) return fail(NOT_PAIRED)
+  const cleanSessionId = typeof sessionId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(sessionId) ? sessionId : undefined
+  // The in-window relay already holds a session here: the window shares it rather than push one more out.
+  const held = heldSession(id)
+  const left = held ? heldSecondsLeft(held, Date.now()) : null
+  if (held && left !== null && left >= HELD_MIN_LEFT_S) {
+    await openRemoteWindow({
+      id, name: r.name, origin: held.origin, token: held.token, expiresIn: left,
+      beforeLoad: handlerOptions.beforeLoad, sessionId: cleanSessionId,
+    })
+    handlerOptions.onOpened?.(id)
+    return { ok: true, data: null }
+  }
   const result = await signIn(clientDeps, targetOf(r), creds, proofRule(r))
   recordSignIn(id, result, Date.now())
   switch (result.state) {
@@ -311,6 +337,8 @@ async function open(id: unknown): Promise<RemoteResult<null>> {
         token: result.token,
         expiresIn: result.expiresIn,
         beforeLoad: handlerOptions.beforeLoad,
+        // remoteStartUrl checks it again; only a session id ever reaches the address.
+        sessionId: cleanSessionId,
       })
       handlerOptions.onOpened?.(id)
       return { ok: true, data: null }
@@ -330,11 +358,11 @@ async function open(id: unknown): Promise<RemoteResult<null>> {
 const opening = new Map<string, Promise<RemoteResult<null>>>()
 
 /** A second ask while one is under way joins it: both would pass the focus check and open two windows. */
-function openOnce(id: unknown): Promise<RemoteResult<null>> {
+function openOnce(id: unknown, sessionId?: unknown): Promise<RemoteResult<null>> {
   if (!validId(id)) return Promise.resolve(fail(NOT_PAIRED))
   const running = opening.get(id)
   if (running) return running
-  const run = open(id).finally(() => opening.delete(id))
+  const run = open(id, sessionId).finally(() => opening.delete(id))
   opening.set(id, run)
   return run
 }
@@ -348,6 +376,7 @@ async function remove(id: unknown): Promise<RemoteResult<{ unpairedRemotely: boo
   // Tell the remote when it answers (and, for a record made through the account, proves itself); forget it here either way.
   const unpairedRemotely = creds ? await unpair(clientDeps, targetOf(r), creds, proofRule(r)) : false
   await forgetRemoteWindow(id)
+  forgetComputer(id)
   s.remove(id)
   return { ok: true, data: { unpairedRemotely } }
 }
@@ -510,6 +539,171 @@ function local<T>(e: IpcMainInvokeEvent, run: () => Promise<RemoteResult<T>>): P
   return fromLocalApp(e) ? run() : Promise.resolve(fail(NOT_THIS_APP))
 }
 
+// ---- Copy / Move a project to a paired computer (docs/plans/project-transfer.md) ----
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+const NOT_SECURE = (name: string): string =>
+  `Projects are sent only over Tailscale or HTTPS, and ${name} has no Tailscale address here. Turn Tailscale on on both computers, then try again.`
+
+/** Running transfers, and which computer each one (running or failed) went to, for Cancel and Discard. */
+const runningTransfers = new Map<string, AbortController>()
+const transferTargets = new Map<string, string>()
+
+const transferDeps: TransferDeps = {
+  fetch: (url, init) => fetch(url, init as RequestInit),
+  trash: (p) => shell.trashItem(p),
+  exists: (p) => stat(p).then(() => true, () => false),
+  sleep: (ms, signal) => new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, ms)
+    signal.addEventListener('abort', () => { clearTimeout(timer); reject(new TransferFailed('Stopped.', 'cancelled', true)) }, { once: true })
+  }),
+  now: () => Date.now(),
+}
+
+/** Signed in to the computer over Tailscale or HTTPS only: never its home-network or public HTTP address. */
+async function secureSession(remoteId: string): Promise<{ origin: string; token: string; name: string } | { error: string }> {
+  const s = remoteStore()
+  const r = s.get(remoteId)
+  const creds = s.credentials(remoteId)
+  if (!r || !creds || r.status === 'revoked') return { error: NOT_PAIRED }
+  const secure: RemoteTarget = { ...targetOf(r), lan: null, publicAddress: null }
+  if (addressPlan(secure).length === 0) return { error: NOT_SECURE(r.name) }
+  const result = await signIn(clientDeps, secure, creds, proofRule(r))
+  recordSignIn(remoteId, result, Date.now())
+  switch (result.state) {
+    case 'ok':
+      return result.via === 'tailnet' || result.via === 'https'
+        ? { origin: result.origin, token: result.token, name: r.name }
+        : { error: NOT_SECURE(r.name) }
+    case 'pending': return { error: pendingMessage(r) }
+    case 'revoked': return { error: revokedMessage(r) }
+    case 'unverified': return { error: impostorMessage(r) }
+    case 'offline': return { error: result.message }
+    case 'error': return { error: result.message }
+  }
+}
+
+function validTransferArgs(raw: unknown): TransferStartArgs | null {
+  if (!raw || typeof raw !== 'object') return null
+  const a = raw as Record<string, unknown>
+  if (!validId(a.remoteId) || typeof a.planId !== 'string' || !UUID_RE.test(a.planId)) return null
+  if (typeof a.destination !== 'string' || !a.destination.startsWith('~/') || a.destination.length > 4096 || a.destination.includes('\0')) return null
+  if (a.mode !== 'copy' && a.mode !== 'move') return null
+  if (a.transferId !== undefined && (typeof a.transferId !== 'string' || !UUID_RE.test(a.transferId))) return null
+  return { remoteId: a.remoteId, planId: a.planId, destination: a.destination, mode: a.mode, transferId: a.transferId as string | undefined }
+}
+
+async function projectTransferStart(e: IpcMainInvokeEvent, raw: unknown): Promise<TransferStartResult> {
+  const args = validTransferArgs(raw)
+  if (!args) return { ok: false, error: 'That transfer is missing something. Close the dialog and try again.' }
+  const transferId = args.transferId ?? randomUUID()
+  if (runningTransfers.has(transferId)) return { ok: false, error: 'That transfer is already running.' }
+  const failure = (error: string, code: string, resumable: boolean): TransferStartResult =>
+    ({ ok: false, error, failure: { transferId, error, code, resumable } })
+  const controller = new AbortController()
+  runningTransfers.set(transferId, controller)
+  transferTargets.set(transferId, args.remoteId)
+  try {
+    const remote = await secureSession(args.remoteId)
+    if ('error' in remote) return failure(remote.error, 'sign_in', true)
+    const { port, sessionToken } = await localServer(e)
+    if (!Number.isInteger(port) || port < 1 || port > 65535) return failure('This computer’s AASC server isn’t running.', 'local', false)
+    const client = createTransferClient(transferDeps, {
+      transferId,
+      local: { origin: `http://127.0.0.1:${port}`, sessionToken },
+      remote,
+      planId: args.planId,
+      destination: args.destination,
+      mode: args.mode,
+      signal: controller.signal,
+      onProgress: (progress) => { if (!e.sender.isDestroyed()) e.sender.send('remote:projectTransferProgress', progress) },
+    })
+    const outcome = await client.runAll()
+    transferTargets.delete(transferId)
+    return { ok: true, data: outcome }
+  } catch (err) {
+    if (err instanceof TransferFailed) return failure(err.message, err.code, err.resumable)
+    logMainError(`remote:projectTransferStart failed: ${err instanceof Error ? err.message : String(err)}`)
+    return failure(SOMETHING_WENT_WRONG, 'internal', true)
+  } finally {
+    runningTransfers.delete(transferId)
+  }
+}
+
+async function projectTransferCancel(transferId: unknown, discard: unknown): Promise<RemoteResult<null>> {
+  if (typeof transferId !== 'string' || !UUID_RE.test(transferId)) return fail('No such transfer.')
+  runningTransfers.get(transferId)?.abort()
+  if (discard !== true) return { ok: true, data: null }
+  const remoteId = transferTargets.get(transferId)
+  if (!remoteId) return { ok: true, data: null }
+  const remote = await secureSession(remoteId)
+  if ('error' in remote) return fail(remote.error)
+  if (!(await discardRemote(transferDeps, remote, transferId))) return fail(`${remote.name} did not answer. What it received stays there until you try again.`)
+  transferTargets.delete(transferId)
+  return { ok: true, data: null }
+}
+
+// ---- Peer control (Dec 8 2026, electron/remote/peerAccess.ts): the server's view of the paired computers ----
+
+/** The paired computers, without secrets (the store never returns a token from `list`). */
+export function listRemotes(): RemoteComputer[] {
+  return remoteStore().list()
+}
+
+// ---- The in-window relay's sign-in (Dec 3 2026, electron/remote/remoteRelay.ts) ----
+
+/** This computer's name on the others, as pairing sent it. */
+export function relayLabel(): string {
+  return thisComputerLabel()
+}
+
+/** Is this IPC from this app's own dashboard page? (The relay's channels use the same rule as the others.) */
+export function isFromLocalApp(e: { senderFrame?: { url: string } | null }): boolean {
+  return (handlerOptions.isAppSender ?? isLocalAppSenderUrl)(e.senderFrame?.url ?? '')
+}
+
+/**
+ * A session for the relay: the one it already holds, else an open dashboard window's (still signed in), else a new
+ * sign-in, which is then held. `fresh` skips the first two: the computer just refused that session.
+ */
+export async function relaySignIn(id: string, fresh: boolean): Promise<RelaySignIn> {
+  if (!validId(id)) return { ok: false, state: 'error', message: NOT_PAIRED }
+  const s = remoteStore()
+  const r = s.get(id)
+  const creds = s.credentials(id)
+  if (!r || !creds) return { ok: false, state: 'error', message: NOT_PAIRED }
+  if (!fresh) {
+    const held = heldSession(id)
+    if (held) return { ok: true, origin: held.origin, token: held.token }
+    const windowOrigin = openRemoteOrigin(id)
+    const windowToken = windowOrigin ? await remoteSessionToken(id, windowOrigin) : null
+    if (windowOrigin && windowToken && await remoteSessionState(clientDeps, windowOrigin, windowToken) === 'signed-in') {
+      holdSession(id, { origin: windowOrigin, token: windowToken, expiresIn: null, issuedAt: Date.now() })
+      return { ok: true, origin: windowOrigin, token: windowToken }
+    }
+  }
+  releaseSession(id)
+  const result = await signIn(clientDeps, targetOf(r), creds, proofRule(r))
+  recordSignIn(id, result, Date.now())
+  switch (result.state) {
+    case 'ok': {
+      const origin = new URL(result.origin).origin
+      holdSession(id, { origin, token: result.token, expiresIn: result.expiresIn, issuedAt: Date.now() })
+      return { ok: true, origin, token: result.token }
+    }
+    case 'pending':
+      return { ok: false, state: 'pending', message: pendingMessage(r) }
+    case 'revoked':
+      return { ok: false, state: 'revoked', message: revokedMessage(r) }
+    case 'unverified':
+      return { ok: false, state: 'error', message: r.status === 'active' ? impostorMessage(r) : unprovedMessage(r) }
+    case 'offline':
+      return { ok: false, state: 'offline', message: result.message || unreachableMessage(targetOf(r)) }
+    case 'error':
+      return { ok: false, state: 'error', message: result.message }
+  }
+}
+
 export function registerRemoteHandlers(options: RemoteHandlerOptions = {}): void {
   handlerOptions = options
   ipcMain.handle('remote:list', (e) => {
@@ -523,9 +717,13 @@ export function registerRemoteHandlers(options: RemoteHandlerOptions = {}): void
   })
   ipcMain.handle('remote:add', (e, link: unknown) => local(e, () => guarded('add', () => add(link))))
   ipcMain.handle('remote:check', (e, id: unknown) => local(e, () => guarded('check', () => check(id))))
-  ipcMain.handle('remote:open', (e, id: unknown) => local(e, () => guarded('open', () => openOnce(id))))
+  ipcMain.handle('remote:open', (e, id: unknown, sessionId?: unknown) => local(e, () => guarded('open', () => openOnce(id, sessionId))))
   ipcMain.handle('remote:remove', (e, id: unknown) => local(e, () => guarded('remove', () => remove(id))))
   ipcMain.handle('remote:rename', (e, id: unknown, name: unknown) => local(e, () => guarded('rename', () => rename(id, name))))
   ipcMain.handle('remote:accountMachines', (e) => withLocalServer(e, () => guarded('accountMachines', () => accountMachines(e))))
   ipcMain.handle('remote:accountConnect', (e, machineId: unknown) => withLocalServer(e, () => accountConnectOnce(e, machineId)))
+  ipcMain.handle('remote:projectTransferStart', (e, args: unknown) =>
+    withLocalServer(e, () => projectTransferStart(e, args)) as Promise<TransferStartResult>)
+  ipcMain.handle('remote:projectTransferCancel', (e, transferId: unknown, discard: unknown) =>
+    local(e, () => guarded('projectTransferCancel', () => projectTransferCancel(transferId, discard))))
 }

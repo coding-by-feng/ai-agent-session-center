@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 import type { Room } from '@/types';
+import type { AlertLevel } from '@/lib/attention';
+import { nestProblem, roomsAfterDelete } from '@/lib/roomTree';
 
 // The shape lives in src/types so the server's room mirror (AASC-20) shares it.
 export type { Room };
@@ -16,6 +18,19 @@ function loadFromLocalStorage(): Room[] {
   return [];
 }
 
+/** Rooms that became top-level with no 3D slot (a sub-room made as one, then promoted) take the next free slots, as
+ *  `createRoom` gives one; every other room is returned as it was. */
+function withSlotsForTopLevel(rooms: Room[], promoted: ReadonlySet<string>): Room[] {
+  const used = new Set(rooms.map((r) => r.roomIndex).filter((ri) => ri != null));
+  let next = 0;
+  return rooms.map((r) => {
+    if (!promoted.has(r.id) || r.roomIndex != null || r.parentId !== undefined) return r;
+    while (used.has(next)) next++;
+    used.add(next);
+    return { ...r, roomIndex: next };
+  });
+}
+
 function saveToLocalStorage(rooms: Room[]) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(rooms));
@@ -27,9 +42,14 @@ function saveToLocalStorage(rooms: Room[]) {
 interface RoomState {
   rooms: Room[];
 
-  createRoom: (name: string) => string;
+  /** With `parentId`, a sub-room of that top-level room (src/lib/roomTree.ts): no 3D slot of its own. */
+  createRoom: (name: string, parentId?: string) => string;
   renameRoom: (roomId: string, name: string) => void;
+  /** Deleting a parent promotes its sub-rooms to top-level rooms; their sessions stay. */
   deleteRoom: (roomId: string) => void;
+  /** Put a room inside a top-level room, or back to top level (null). Refused (false) by `nestProblem`. Never
+   *  touches `roomIndex`. */
+  setRoomParent: (roomId: string, parentId: string | null) => boolean;
   addSession: (roomId: string, sessionId: string) => void;
   removeSession: (roomId: string, sessionId: string) => void;
   moveSession: (sessionId: string, fromRoomId: string, toRoomId: string) => void;
@@ -43,6 +63,8 @@ interface RoomState {
   setListOrders: (orders: ReadonlyMap<string, number>) => void;
   /** The room's own colour (a ROOM_COLOR_PALETTE entry); undefined = its slot colour. */
   setRoomColor: (roomId: string, color: string | undefined) => void;
+  /** The room's alert level (src/lib/attention.ts); undefined: its sessions follow the default. */
+  setRoomAlertLevel: (roomId: string, level: AlertLevel | undefined) => void;
   migrateSession: (oldSessionId: string, newSessionId: string) => void;
   getRoomForSession: (sessionId: string) => Room | undefined;
   loadFromStorage: () => void;
@@ -70,21 +92,22 @@ interface RoomState {
 export const useRoomStore = create<RoomState>((set, get) => ({
   rooms: loadFromLocalStorage(),
 
-  createRoom: (name) => {
+  createRoom: (name, parentId) => {
     const id = `room-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    // Auto-assign next available room index (no limit)
     const currentRooms = get().rooms;
-    const usedRooms = new Set(currentRooms.map((r) => r.roomIndex).filter((ri) => ri != null));
-    let roomIndex = 0;
-    while (usedRooms.has(roomIndex)) roomIndex++;
-    const room: Room = {
-      id,
-      name,
-      sessionIds: [],
-      collapsed: false,
-      createdAt: Date.now(),
-      roomIndex,
-    };
+    // A sub-room stands in its parent's 3D room, so it takes no slot. A parent that is gone or is itself a sub-room
+    // makes a top-level room instead (one level only).
+    const parent = parentId === undefined ? undefined : currentRooms.find((r) => r.id === parentId && r.parentId === undefined);
+    let room: Room;
+    if (parent) {
+      room = { id, name, sessionIds: [], collapsed: false, createdAt: Date.now(), parentId: parent.id };
+    } else {
+      // Auto-assign next available room index (no limit)
+      const usedRooms = new Set(currentRooms.map((r) => r.roomIndex).filter((ri) => ri != null));
+      let roomIndex = 0;
+      while (usedRooms.has(roomIndex)) roomIndex++;
+      room = { id, name, sessionIds: [], collapsed: false, createdAt: Date.now(), roomIndex };
+    }
     set((state) => {
       const rooms = [...state.rooms, room];
       saveToLocalStorage(rooms);
@@ -102,10 +125,27 @@ export const useRoomStore = create<RoomState>((set, get) => ({
 
   deleteRoom: (roomId) =>
     set((state) => {
-      const rooms = state.rooms.filter((r) => r.id !== roomId);
+      const promoted = new Set(state.rooms.filter((r) => r.parentId === roomId).map((r) => r.id));
+      const rooms = withSlotsForTopLevel(roomsAfterDelete(state.rooms, roomId), promoted);
       saveToLocalStorage(rooms);
       return { rooms };
     }),
+
+  setRoomParent: (roomId, parentId) => {
+    const current = get().rooms;
+    if (nestProblem(current, roomId, parentId) !== null) return false;
+    const nested = current.map((r) => {
+      if (r.id !== roomId) return r;
+      const next: Room = { ...r, parentId: parentId ?? undefined };
+      if (parentId === null) delete next.parentId;
+      return next;
+    });
+    // Out of its parent, a room made as a sub-room needs a 3D slot of its own; nesting never touches one.
+    const rooms = parentId === null ? withSlotsForTopLevel(nested, new Set([roomId])) : nested;
+    saveToLocalStorage(rooms);
+    set({ rooms });
+    return true;
+  },
 
   addSession: (roomId, sessionId) =>
     set((state) => {
@@ -189,6 +229,19 @@ export const useRoomStore = create<RoomState>((set, get) => ({
         const next: Room = { ...r, color };
         // Back to the slot colour: no `color` key at all, as before one was picked.
         if (color === undefined) delete next.color;
+        return next;
+      });
+      saveToLocalStorage(rooms);
+      return { rooms };
+    }),
+
+  setRoomAlertLevel: (roomId, level) =>
+    set((state) => {
+      const rooms = state.rooms.map((r) => {
+        if (r.id !== roomId || r.alertLevel === level) return r;
+        const next: Room = { ...r, alertLevel: level };
+        // Back to the default: no `alertLevel` key at all, as before one was picked.
+        if (level === undefined) delete next.alertLevel;
         return next;
       });
       saveToLocalStorage(rooms);

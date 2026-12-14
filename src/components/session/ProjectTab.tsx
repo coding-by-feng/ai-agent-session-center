@@ -45,8 +45,10 @@ import {
   type ImageView,
 } from './imageViewport';
 import { getFileSystemProvider } from '@/lib/fileSystemProvider';
+import { downloadFile, downloadFolder } from '@/lib/fileDownload';
 import { normalizeForSearch } from '@/lib/searchNormalize';
 import { showToast } from '@/components/ui/ToastContainer';
+import { resolveMarkdownLink } from '@/lib/markdownLinkTarget';
 import FileTypeIcon from '@/components/ui/FileTypeIcon';
 import Tooltip from '@/components/ui/Tooltip';
 import { tooltips } from '@/lib/tooltips';
@@ -56,6 +58,9 @@ import { IS_LITE } from '@/lib/edition';
 import { extractDomSelection } from '@/lib/selectionExtractors';
 import { useSettingsStore } from '@/stores/settingsStore';
 import styles from '@/styles/modules/ProjectTab.module.css';
+import UploadQueue from './UploadQueue';
+import { useUploadQueueStore } from '@/stores/uploadQueueStore';
+import { collectDropped, joinRel } from '@/lib/droppedFiles';
 
 interface ProjectTabProps {
   projectPath: string;
@@ -202,6 +207,14 @@ function IconNewFolder() {
     </svg>
   );
 }
+function IconUpload() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M8 11V2.5M4.5 6L8 2.5 11.5 6" />
+      <path d="M2 11v2.5h12V11" />
+    </svg>
+  );
+}
 function IconOpenProjectView() {
   return (
     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
@@ -216,6 +229,15 @@ function IconCopy() {
     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
       <rect x="5" y="5" width="9" height="9" rx="1" />
       <path d="M3 11V3a1 1 0 0 1 1-1h7" />
+    </svg>
+  );
+}
+function IconDownload() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M8 2v8" />
+      <path d="M4.5 6.5L8 10l3.5-3.5" />
+      <path d="M2.5 12v1.5h11V12" />
     </svg>
   );
 }
@@ -972,6 +994,7 @@ function ImageViewer({ src, alt, filePath, caption, fullscreen }: ImageViewerPro
 
 export default function ProjectTab({ projectPath, initialPath, initialIsFile, preferInitialFile, navigateToFile, persistId, onOpenBrowserTab, onPathChange, originSessionId }: ProjectTabProps) {
   const [currentPath, setCurrentPath] = useState(initialPath || '/');
+  const [currentPathIsFile, setCurrentPathIsFile] = useState(Boolean(initialPath && initialIsFile));
   const [entries, setEntries] = useState<DirEntry[]>([]);
   const [file, setFile] = useState<FileContent | null>(null);
   const [loading, setLoading] = useState(false);
@@ -1248,6 +1271,7 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
       if (dirVersionRef.current !== version) return;
       setEntries(data.items);
       setCurrentPath(relPath);
+      setCurrentPathIsFile(false);
       onPathChange?.(relPath, false);
     } catch {
       // Silently ignore — "Not a directory" and other errors are non-fatal
@@ -1316,6 +1340,7 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
       cacheFile(relPath, data);
       setFile(data);
       setCurrentPath(relPath);
+      setCurrentPathIsFile(true);
       onPathChange?.(relPath, true);
 
       // Add to tabs if not already open
@@ -1434,6 +1459,7 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
       touchCachedFile(tab.path);
       setFile(cached);
       setCurrentPath(tab.path);
+      setCurrentPathIsFile(true);
       setActiveTabPath(tab.path);
       setError(null);
       setEditingNewFile(null);
@@ -1460,6 +1486,7 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
             touchCachedFile(last.path);
             setFile(fallback);
             setCurrentPath(last.path);
+            setCurrentPathIsFile(true);
             setActiveTabPath(last.path);
             onPathChange?.(last.path, true);
           } else {
@@ -1485,15 +1512,15 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
     }
   }, [loadDir, loadFile]);
 
-  // Derive the current directory path (parent of file if viewing a file)
+  // Selection kind survives draft editing and is independent of the preview.
   const currentDirPath = useMemo(() => {
-    if (file) {
+    if (currentPathIsFile) {
       const parts = currentPath.split('/').filter(Boolean);
       parts.pop();
       return '/' + parts.join('/');
     }
     return currentPath;
-  }, [currentPath, file]);
+  }, [currentPath, currentPathIsFile]);
 
   // New file
   const handleNewFile = useCallback(async (name: string) => {
@@ -1502,7 +1529,7 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
     setEditingNewFile(newPath);
     setNewFileContent('');
     setFile(null);
-  }, [currentPath]);
+  }, [currentDirPath]);
 
   const handleSaveNewFile = useCallback(async () => {
     if (!editingNewFile) return;
@@ -1573,32 +1600,20 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
   // Paste / drop file upload
   const [dragOver, setDragOver] = useState(false);
 
-  const uploadFiles = useCallback(async (files: FileList | File[]) => {
-    const fileArr = Array.from(files);
-    if (fileArr.length === 0) return;
-
+  // Uploads go through the shared queue (Dec 9 2026): raw bytes, progress, cancel, and an existing
+  // file is never replaced without asking (UploadQueue at the bottom of the tree).
+  const uploadFiles = useCallback((files: FileList | File[]) => {
     const targetDir = currentDirPath;
-    let uploaded = 0;
-    let failed = 0;
-
-    for (const file of fileArr) {
-      const relPath = targetDir === '/' ? '/' + file.name : targetDir + '/' + file.name;
-      try {
-        await provider.uploadFile(projectPath, relPath, file);
-        uploaded++;
-      } catch {
-        failed++;
-      }
-    }
-
-    document.dispatchEvent(new CustomEvent('filetree:refresh'));
-
-    if (failed === 0) {
-      showToast(`Uploaded ${uploaded} file${uploaded > 1 ? 's' : ''}`, 'success');
-    } else {
-      showToast(`Uploaded ${uploaded}, failed ${failed}`, 'warning');
-    }
+    const items = Array.from(files).map((file) => ({ file, relPath: joinRel(targetDir, file.name) }));
+    useUploadQueueStore.getState().enqueue(projectPath, items, provider);
   }, [currentDirPath, projectPath, provider]);
+
+  const uploadInputRef = useRef<HTMLInputElement>(null);
+  const handleUploadPicked = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (files && files.length > 0) uploadFiles(files);
+    e.target.value = '';
+  }, [uploadFiles]);
 
   const handlePaste = useCallback((e: React.ClipboardEvent) => {
     const files = e.clipboardData?.files;
@@ -1625,11 +1640,12 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
     e.preventDefault();
     e.stopPropagation();
     setDragOver(false);
-    const files = e.dataTransfer?.files;
-    if (files && files.length > 0) {
-      uploadFiles(files);
-    }
-  }, [uploadFiles]);
+    if (!e.dataTransfer || e.dataTransfer.files.length === 0) return;
+    // Folders are walked (droppedFiles.ts); the entries are taken before the first await.
+    void collectDropped(e.dataTransfer, currentDirPath).then((items) => {
+      useUploadQueueStore.getState().enqueue(projectPath, items, provider);
+    }, (err: unknown) => showToast(`Could not read what was dropped: ${err instanceof Error ? err.message : String(err)}`, 'warning'));
+  }, [currentDirPath, projectPath, provider]);
 
   // Delete file or folder — keyed by full rel path (supports FileTree + context menu)
   interface DeleteTarget { relPath: string; name: string; isDir: boolean; }
@@ -1796,6 +1812,22 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
       showToast(`Copy failed: ${msg}`, 'error');
     }
   }, [projectPath, file]);
+
+  // Save a copy of the open file (Dec 7 2026; lib/fileDownload.ts).
+  const handleDownloadFile = useCallback(() => {
+    if (!file) return;
+    const rel = file.path.replace(/^\/+/, '');
+    const saved = downloadFile(
+      { streamUrl: provider.streamUrl(projectPath, rel), blobUrl: file.blobUrl, content: file.binary ? undefined : file.content },
+      file.name,
+    );
+    if (!saved) showToast('This file can’t be downloaded from here.', 'error');
+  }, [provider, projectPath, file]);
+
+  // A folder from the tree as a .zip (Dec 9 2026; GET /api/files/archive).
+  const handleDownloadFolder = useCallback((relPath: string) => {
+    downloadFolder(projectPath, relPath);
+  }, [projectPath]);
 
   // Format the currently viewed file (JSON / XML / SVG)
   const handleFormatFile = useCallback(() => {
@@ -2149,21 +2181,28 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
 
   // Shared ReactMarkdown components — used by inline + fullscreen viewers.
   const mdComponents = useMemo(() => ({
+    // A link to a project file opens it in its own file tab, whatever its type (Nov 24 2026: was
+    // .md only, so a video or PDF link opened a blank browser window); a folder link reveals it in
+    // the tree. Web, mail and #heading links stay with the browser. See lib/markdownLinkTarget.ts.
     a: ({ children, href, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => {
-      if (href && /\.mdx?($|#)/.test(href) && !href.startsWith('http://') && !href.startsWith('https://') && !href.startsWith('//')) {
-        const hrefPath = href.split('#')[0];
-        const dir = (currentPath || '').includes('/') ? (currentPath || '').slice(0, (currentPath || '').lastIndexOf('/')) : '';
-        const joined = dir ? `${dir}/${hrefPath}` : hrefPath;
-        const parts = joined.split('/');
-        const resolved: string[] = [];
-        for (const part of parts) {
-          if (part === '..') resolved.pop();
-          else if (part !== '.') resolved.push(part);
-        }
-        const resolvedPath = resolved.join('/');
-        return <a {...props} href="#" onClick={(e) => { e.preventDefault(); loadFile(resolvedPath); }}>{children}</a>;
+      const target = resolveMarkdownLink(href, currentPath);
+      if (target.kind === 'external') {
+        return <a {...props} href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
       }
-      return <a {...props} href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
+      const open = (e: React.MouseEvent) => {
+        e.preventDefault();
+        if (target.kind === 'file') {
+          void loadFile(target.path);
+        } else if (target.kind === 'folder') {
+          setTreePanelCollapsed(false);
+          setMobileTreeOpen(true);
+          // A collapsed tree mounts on this commit, so its handle exists only on the next frame.
+          requestAnimationFrame(() => fileTreeRef.current?.revealDir(target.path));
+        } else {
+          showToast('This link points outside the project', 'error');
+        }
+      };
+      return <a {...props} href={href} onClick={open}>{children}</a>;
     },
     img: ({ src, alt, ...props }: React.ImgHTMLAttributes<HTMLImageElement>) => {
       if (!src || typeof src !== 'string') return <img {...props} src={src} alt={alt} />;
@@ -2307,6 +2346,15 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
               <IconNewFolder />
             </button>
           </Tooltip>
+          <Tooltip {...tooltips.projUpload}>
+            <button
+              className={styles.iconBtn}
+              onClick={() => { setTreePanelCollapsed(false); uploadInputRef.current?.click(); }}
+              aria-label={tooltips.projUpload.label}
+            >
+              <IconUpload />
+            </button>
+          </Tooltip>
           <Tooltip {...tooltips.projOpenInTab}>
             <button className={styles.iconBtn} onClick={handleOpenProjectView} aria-label={tooltips.projOpenInTab.label}>
               <IconOpenProjectView />
@@ -2442,6 +2490,17 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
               <IconCopy />
             </button>
           </Tooltip>
+          {file && (
+            <Tooltip {...tooltips.projDownload}>
+              <button
+                className={styles.iconBtn}
+                onClick={handleDownloadFile}
+                aria-label={tooltips.projDownload.label}
+              >
+                <IconDownload />
+              </button>
+            </Tooltip>
+          )}
         </div>
       )}
 
@@ -2583,13 +2642,17 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
               }}
               onDirSelect={(relPath) => {
                 setCurrentPath(relPath);
+                setCurrentPathIsFile(false);
                 onPathChange?.(relPath, false);
                 // Expanding a directory is NOT a terminal action — the user is
                 // still navigating, so the overlay deliberately stays open.
               }}
               activeFilePath={activeTabPath}
               onRequestDelete={handleRequestDelete}
+              onRequestDownload={provider.kind === 'api' ? handleDownloadFolder : undefined}
             />
+            <UploadQueue />
+            <input ref={uploadInputRef} type="file" multiple hidden onChange={handleUploadPicked} data-testid="project-upload-input" />
           </div>
           )}
         </div>
@@ -2637,6 +2700,15 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
                   aria-label={tooltips.projCopyPath.label}
                 >
                   <IconCopy />
+                </button>
+              </Tooltip>
+              <Tooltip {...tooltips.projDownload}>
+                <button
+                  className={styles.iconBtn}
+                  onClick={handleDownloadFile}
+                  aria-label={tooltips.projDownload.label}
+                >
+                  <IconDownload />
                 </button>
               </Tooltip>
             </div>

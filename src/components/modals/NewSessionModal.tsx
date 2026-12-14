@@ -28,7 +28,7 @@ import type {
 } from '@/types/api';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
-import { ALL_LAUNCHERS, CLI_LAUNCHERS } from '@/components/layout/cliLaunchers';
+import { ALL_LAUNCHERS } from '@/components/layout/cliLaunchers';
 import { isNativeMobileApp } from '@/lib/platform';
 import Combobox from '@/components/ui/Combobox';
 import Select from '@/components/ui/Select';
@@ -39,6 +39,7 @@ import { useUiStore } from '@/stores/uiStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useRoomStore } from '@/stores/roomStore';
 import { useMcpStore } from '@/stores/mcpStore';
+import { useLaunchers } from '@/stores/enabledAgentsStore';
 import { useKnownProjects } from '@/hooks/useKnownProjects';
 import { useCentralChoice } from '@/hooks/useCentralChoice';
 import { getCommandSuggestions, saveCommand } from '@/lib/commandSuggestions';
@@ -127,6 +128,8 @@ export default function NewSessionModal() {
   // The phone app: a CLI choice instead of a command, and no home-folder default
   // (a phone may start a session only in a known project folder).
   const [phoneApp] = useState(() => isNativeMobileApp());
+  // Claude, Codex, and each extra agent enabled in Settings → Hooks: what a phone may start.
+  const launchers = useLaunchers();
   const [workingDir, setWorkingDir] = useState(() => (
     phoneApp && (!saved.workingDir || saved.workingDir === '~') ? '' : saved.workingDir || '~'
   ));
@@ -375,12 +378,12 @@ export default function NewSessionModal() {
           )}
         </div>
 
-        {/* Command — in the phone app, Claude or Codex (all a phone may start) */}
+        {/* Command — in the phone app, a choice of the agents a phone may start */}
         {phoneApp ? (
           <div className={styles.sshField}>
             <span className={styles.phoneFieldLabel} id="new-session-cli">CLI</span>
             <div className={styles.cliChoice} role="group" aria-labelledby="new-session-cli">
-              {CLI_LAUNCHERS.map(({ command: cli, label, Icon }) => (
+              {launchers.map(({ command: cli, label, Icon }) => (
                 <Button key={cli} pressed={command === cli} icon={<Icon size={16} />} onClick={() => setCommand(cli)}>
                   {label}
                 </Button>

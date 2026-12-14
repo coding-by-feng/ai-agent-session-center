@@ -18,6 +18,7 @@ import PhoneFolderBrowser from '../PhoneFolderBrowser';
 import { launchSession } from '@/lib/launchSession';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useUiStore } from '@/stores/uiStore';
+import { useEnabledAgentsStore } from '@/stores/enabledAgentsStore';
 
 const HOME = '/Users/me';
 const TREE: Record<string, string[]> = {
@@ -46,6 +47,7 @@ beforeEach(() => {
   vi.mocked(launchSession).mockClear();
   known.ranked = ['/Users/me/code/known'];
   useSessionStore.setState({ sessions: new Map() });
+  useEnabledAgentsStore.setState({ enabledClis: ['claude', 'codex'] });
 });
 
 afterEach(() => {
@@ -170,5 +172,36 @@ describe('NewSessionSheet layout and order', () => {
     const recent = screen.getByRole('region', { name: 'Recent projects' });
     expect(browse.compareDocumentPosition(recent) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(more.compareDocumentPosition(recent) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+// Nov 29 2026: icon-only agent buttons, and OpenCode / Antigravity once enabled on the Mac.
+describe('NewSessionSheet agent buttons', () => {
+  const rowButtons = () => within(screen.getByRole('region', { name: 'Recent projects' })).getAllByRole('button');
+
+  it('shows Claude and Codex as icons, named for a screen reader', () => {
+    render(<NewSessionSheet open onClose={vi.fn()} />);
+    const buttons = rowButtons();
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['New Claude session in known', 'New Codex session in known']);
+    for (const b of buttons) expect(b.textContent).toBe('');
+  });
+
+  it('adds OpenCode and Antigravity only when enabled, and starts them by their commands', async () => {
+    useEnabledAgentsStore.setState({ enabledClis: ['claude', 'opencode', 'antigravity'] });
+    const user = userEvent.setup();
+    render(<NewSessionSheet open onClose={vi.fn()} />);
+    expect(rowButtons().map((b) => b.getAttribute('aria-label'))).toEqual([
+      'New Claude session in known', 'New Codex session in known',
+      'New OpenCode session in known', 'New Antigravity session in known',
+    ]);
+    await user.click(screen.getByRole('button', { name: 'New Antigravity session in known' }));
+    await waitFor(() => expect(launchSession).toHaveBeenCalledWith(expect.objectContaining({ command: 'agy' })));
+  });
+
+  it('says why the row can’t start once, not under every icon', () => {
+    render(<NewSessionSheet open onClose={vi.fn()} blocker="Reconnecting to your Mac…" />);
+    const recent = screen.getByRole('region', { name: 'Recent projects' });
+    for (const b of within(recent).getAllByRole('button')) expect(b).toHaveAttribute('aria-disabled', 'true');
+    expect(within(recent).getAllByText('Reconnecting to your Mac…').filter((el) => el.getAttribute('aria-hidden') === 'true')).toHaveLength(1);
   });
 });

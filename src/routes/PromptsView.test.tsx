@@ -476,6 +476,32 @@ describe('PromptsView — row actions', () => {
     expect(screen.queryByText(LONG)).not.toBeInTheDocument();
   });
 
+  describe('List view / Card view (Dec 10 2026)', () => {
+    beforeEach(() => localStorage.removeItem('view-mode:prompts'));
+    const rowsList = () => screen.getAllByRole('list').find((l) => l.getAttribute('aria-label')?.startsWith('Prompts on'))!;
+
+    it('opens on cards (prompts are long text), and remembers List view', async () => {
+      const user = userEvent.setup();
+      await renderLoaded();
+      const view = screen.getByRole('group', { name: 'Layout' });
+      expect(within(view).getByRole('button', { name: 'Card view' })).toHaveAttribute('aria-pressed', 'true');
+      expect(rowsList().className).toMatch(/cardGrid/);
+      await user.click(within(view).getByRole('button', { name: 'List view' }));
+      expect(rowsList().className).not.toMatch(/cardGrid/);
+      expect(localStorage.getItem('view-mode:prompts')).toBe('list');
+    });
+
+    it('a click on a clamped card opens it in full; a click on its buttons does not', async () => {
+      promptsReply = () => reply(200, page([row(1, LONG)]));
+      const user = userEvent.setup();
+      await renderLoaded();
+      await user.click(screen.getByRole('button', { name: 'Save to your prompts' }));
+      expect(screen.queryByText(LONG)).not.toBeInTheDocument();
+      await user.click(within(rowsList()).getByRole('listitem'));
+      expect(screen.getByText(LONG)).toBeInTheDocument();
+    });
+  });
+
   it('has no Show all for a prompt that fits', async () => {
     await renderLoaded();
     expect(screen.queryByRole('button', { name: /Show all|Show less/ })).not.toBeInTheDocument();

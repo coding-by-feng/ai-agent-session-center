@@ -6,7 +6,8 @@ export const PORT = 3333;
 
 export const CLAUDE_JSON =
   '{"mcpServers":{"aasc":{"type":"http","url":"http://127.0.0.1:3333/mcp","headers":{"Authorization":"Bearer ${AASC_MCP_TOKEN}"}}}}';
-export const CLAUDE_FLAG = ` --mcp-config '${CLAUDE_JSON}'`;
+// Dec 4 2026: the allow rule for AASC's tools comes first (launch.ts CLAUDE_ALLOW_FLAG); the config stays last.
+export const CLAUDE_FLAG = ` --allowedTools=mcp__aasc --mcp-config '${CLAUDE_JSON}'`;
 
 export const CODEX_FLAGS = [
   `-c 'mcp_servers.aasc.url="http://127.0.0.1:3333/mcp"'`,

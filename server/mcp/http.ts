@@ -31,7 +31,7 @@
 
 import express, { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
-import type { CentralSummary } from '../../src/types/central.js';
+import type { BuiltinSeatId, CentralSummary } from '../../src/types/central.js';
 import {
   MCP_ACTIVITY,
   MCP_TASK_UPDATE,
@@ -47,6 +47,7 @@ import { isLocalRequest } from '../requestLocality.js';
 import { scrubDetail, scrubText, type ActivityLog } from './activity.js';
 import { resolveCentralSession, type CentralRegistry } from './centrals.js';
 import { confirms as serverConfirms, type ConfirmBook } from './confirm.js';
+import type { GrantStore } from './grants.js';
 import { mountConfirmRoutes, type ConfirmFeedMessage } from './confirmRoutes.js';
 import { toTaskView, type DeliverRuntime } from './deliver.js';
 import type { Ledger, TaskState } from './ledger.js';
@@ -70,9 +71,20 @@ export interface DashboardDeliver {
   ledger: Pick<Ledger, 'list'>;
 }
 
+/** What the dashboard asks of the built-in seats (builtinSeats.ts). */
+export interface DashboardSeats {
+  seatOf: (centralId: string) => BuiltinSeatId | null;
+  running: (centralId: string) => string | null;
+  start: (seat: BuiltinSeatId, opts?: { cli?: 'claude' | 'codex' }) => Promise<string>;
+  /** A seat now names another central: windows re-read which row is which seat. */
+  onChange?: (listener: () => void) => () => void;
+}
+
 export interface CentralsRouterDeps {
+  /** The built-in seats. Without them no row names one and the start route answers 404. */
+  seats?: DashboardSeats;
   /** The registry the server runs on: read for the rows, listened to for the feed. */
-  registry: Pick<CentralRegistry, 'list' | 'onChange'>;
+  registry: Pick<CentralRegistry, 'list' | 'onChange' | 'byId'>;
   /** Every session card, to find the one each central runs in. */
   sessions: () => readonly Session[];
   /**
@@ -98,6 +110,8 @@ export interface CentralsRouterDeps {
   workers?: CentralWorkers;
   /** The confirmations the person answers here (confirm.ts, confirmRoutes.ts); the server's book by default. */
   confirms?: ConfirmBook;
+  /** The person's "Always allow" grants (grants.ts); the server's store by default. */
+  grants?: GrantStore;
 }
 
 /** What the rows read of the workers registry: the count of each central's live own workers, and its changes. */
@@ -116,11 +130,18 @@ export function centralSummaries(
   registry: Pick<CentralRegistry, 'list'>,
   sessions: readonly Session[],
   workers: Pick<WorkerRegistry, 'liveCount'> = serverWorkers,
+  seats?: Pick<DashboardSeats, 'seatOf'>,
 ): CentralSummary[] {
+  const builtinOf = (id: string): Pick<CentralSummary, 'builtin'> => {
+    const seat = seats?.seatOf(id) ?? null;
+    return seat === null ? {} : { builtin: seat };
+  };
   return registry.list().map((record) => ({
+    ...builtinOf(record.centralId),
     centralId: record.centralId,
     kind: record.kind,
     scopeRef: record.scopeRef,
+    name: record.name,
     cli: record.cli,
     sessionId: resolveCentralSession(record.centralId, sessions)?.sessionId ?? null,
     toolsets: [...record.toolsets],
@@ -253,7 +274,7 @@ export function createCentralsRouter(deps: CentralsRouterDeps): CentralsRouter {
     };
 
   router.get('/mcp/centrals', gate, notForCentral('read the list of centrals'), (_req, res) => {
-    res.json({ ok: true, centrals: centralSummaries(registry, sessions(), workers) });
+    res.json({ ok: true, centrals: centralSummaries(registry, sessions(), workers, deps.seats) });
   });
 
   router.get('/mcp/activity', gate, notForCentral('read the activity log'), (req, res) => {
@@ -294,6 +315,27 @@ export function createCentralsRouter(deps: CentralsRouterDeps): CentralsRouter {
   // The body is read here so that a body that is not JSON gets this fixed answer, not Express's page; in the
   // running server the app's own parser has read it already and this is a no-op.
   const readJson = express.json({ limit: '1kb' });
+  // A JSON body is required: a body-less POST is one any web page could send without a preflight.
+  router.post('/mcp/builtin/:seat/start', gate, notForCentral('start a built-in session'), readJson, async (req: Request, res: Response) => {
+    const seat = req.params.seat;
+    if (!deps.seats || (seat !== 'global' && seat !== 'agenda' && seat !== 'cleanup')) {
+      res.status(404).json({ ok: false, error: 'Not found' });
+      return;
+    }
+    // `cli` (Dec 8 2026): start it with this agent, kept for the next start. Agenda runs Claude only.
+    const body = z.object({ start: z.literal(true), cli: z.enum(['claude', 'codex']).optional() }).strict().safeParse(req.body);
+    if (!body.success || (seat === 'agenda' && body.data.cli === 'codex')) {
+      res.status(400).json({ ok: false, error: 'The body must be JSON: { "start": true }, with an optional "cli": "claude" or "codex" (Agenda: claude).' });
+      return;
+    }
+    try {
+      res.json({ ok: true, sessionId: await deps.seats.start(seat, body.data.cli === undefined ? {} : { cli: body.data.cli }) });
+    } catch (err) {
+      log.warn('mcp', `Starting the ${seat} session failed: ${describe(err)}`);
+      res.status(500).json({ ok: false, error: describe(err).slice(0, 300) });
+    }
+  });
+
   router.put(
     '/mcp/sessions/:id/hands-off',
     gate,
@@ -345,7 +387,7 @@ export function createCentralsRouter(deps: CentralsRouterDeps): CentralsRouter {
 
   const sendCentrals = (): void =>
     send(
-      () => ({ type: WS_TYPES.CENTRALS_UPDATE, centrals: centralSummaries(registry, sessions(), workers) }),
+      () => ({ type: WS_TYPES.CENTRALS_UPDATE, centrals: centralSummaries(registry, sessions(), workers, deps.seats) }),
       'the list of centrals',
     );
   // A central that left the registry (revoked, its terminal gone) can no longer carry out what it asked: its pending
@@ -354,15 +396,23 @@ export function createCentralsRouter(deps: CentralsRouterDeps): CentralsRouter {
   const onRegistryChange = (): void => {
     const waiting = confirms.pending();
     if (waiting.length > 0) {
-      const live = new Set(registry.list().map((c) => c.centralId));
-      for (const id of new Set(waiting.map((r) => r.centralId))) if (!live.has(id)) confirms.forgetCentral(id);
+      // By id, not list(): a plain session's own seat (kind `self`) is never listed, and its confirmations stay.
+      for (const id of new Set(waiting.map((r) => r.centralId))) if (registry.byId(id) === null) confirms.forgetCentral(id);
     }
     sendCentrals();
   };
   const stops: Array<() => void> = [
     registry.onChange(onRegistryChange),
     workers.onChange(sendCentrals),
-    mountConfirmRoutes(router, { confirms, gate, notForCentral, send }),
+    ...(deps.seats?.onChange ? [deps.seats.onChange(sendCentrals)] : []),
+    mountConfirmRoutes(router, {
+      confirms,
+      gate,
+      notForCentral,
+      send,
+      grants: deps.grants,
+      centralName: (id) => registry.list().find((c) => c.centralId === id)?.name ?? null,
+    }),
   ];
   if (deliver) {
     stops.push(

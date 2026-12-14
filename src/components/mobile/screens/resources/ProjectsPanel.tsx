@@ -12,7 +12,8 @@
  *   (the desktop's hint, when the state has one)                ›
  *
  * A row opens the project (ProjectItemScreen): the lines it cuts, in full.
- * P1 reads only: Clone, Pull, Push and Check run on the Mac for now.
+ * Its actions (Clone, Pull, Push, Check) are on the project's own screen (plan 16, P2); an older
+ * Mac without them gets PROJECTS_READ_ONLY_NOTE.
  */
 import { useEffect } from 'react';
 import { Banner, Button, EmptyState, ListRow, ListSection } from '../../kit';
@@ -30,6 +31,8 @@ import styles from '@/styles/modules/mobile/Resources.module.css';
 const readProjects = ({ refresh, signal }: { refresh: boolean; signal: AbortSignal }) => fetchPhoneProjects({ refresh, signal });
 
 export const PROJECTS_READ_ONLY_NOTE = 'Clone, Pull, Push and Check run on your Mac: RESOURCES → Projects.';
+/** Said under the list when the Mac takes the actions from a phone. */
+export const PROJECTS_ACTIONS_NOTE = 'Open a project to clone, pull, push or check it.';
 
 export default function ProjectsPanel({ register }: { register: RegisterRefresh }) {
   const now = useClock();
@@ -101,7 +104,7 @@ export default function ProjectsPanel({ register }: { register: RegisterRefresh 
         </ListSection>
       )}
       <p className={styles.note}>
-        {data.readAt ? `Read ${agoWords(data.readAt, now)}. ` : ''}{PROJECTS_READ_ONLY_NOTE}
+        {data.readAt ? `Read ${agoWords(data.readAt, now)}. ` : ''}{data.binding ? PROJECTS_ACTIONS_NOTE : PROJECTS_READ_ONLY_NOTE}
       </p>
     </>
   );

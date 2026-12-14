@@ -21,6 +21,8 @@
 import { z } from 'zod';
 import { canSeeSession, type VisibilityCandidate } from './sessionVisibility.js';
 import { ROOM_COLOR_PALETTE } from '../src/lib/roomColor.js';
+import { ALERT_LEVELS } from '../src/lib/attention.js';
+import { normalizeRoomTree } from '../src/lib/roomTree.js';
 import type { Room, RoomOp } from '../src/types/room.js';
 
 export const ROOM_LIMITS = {
@@ -63,6 +65,9 @@ const roomSchema = z.object({
   roomIndex: z.number().int().min(-1_000_000).max(1_000_000).optional(),
   listOrder: z.number().finite().optional(),
   color: z.string().max(64).optional(),
+  alertLevel: z.enum(ALERT_LEVELS).optional().catch(undefined),
+  // Sub-rooms (Dec 14 2026): one level deep, cleaned by normalizeRoomTree after parsing.
+  parentId: roomIdSchema.optional().catch(undefined),
 });
 
 const roomListSchema = z.object({ rooms: z.array(roomSchema).max(ROOM_LIMITS.rooms) })
@@ -72,11 +77,13 @@ const roomListSchema = z.object({ rooms: z.array(roomSchema).max(ROOM_LIMITS.roo
 const paletteColor = z.string().refine((c) => ROOM_COLOR_PALETTE.includes(c), 'a palette colour');
 
 const roomOpSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('create'), name: opNameSchema, sessionId: sessionIdSchema.optional() }).strict(),
+  z.object({ type: z.literal('create'), name: opNameSchema, sessionId: sessionIdSchema.optional(), parentId: roomIdSchema.optional() }).strict(),
   z.object({ type: z.literal('rename'), roomId: roomIdSchema, name: opNameSchema }).strict(),
   z.object({ type: z.literal('color'), roomId: roomIdSchema, color: paletteColor.nullable() }).strict(),
+  z.object({ type: z.literal('alert-level'), roomId: roomIdSchema, level: z.enum(ALERT_LEVELS).nullable() }).strict(),
   z.object({ type: z.literal('delete'), roomId: roomIdSchema }).strict(),
   z.object({ type: z.literal('move'), sessionId: sessionIdSchema, roomId: roomIdSchema.nullable() }).strict(),
+  z.object({ type: z.literal('nest'), roomId: roomIdSchema, parentId: roomIdSchema.nullable() }).strict(),
   // AASC-55: the rooms' LIST order (listOrder), never their 3D slot (roomIndex).
   z.object({
     type: z.literal('reorder'),
@@ -88,7 +95,7 @@ const roomOpSchema = z.discriminatedUnion('type', [
 /** A pushed room list (`{ rooms }`), or null when it is malformed or over a limit. Unknown fields are dropped. */
 export function parseRoomList(body: unknown): Room[] | null {
   const parsed = roomListSchema.safeParse(body);
-  return parsed.success ? parsed.data.rooms.map(stripUndefined) : null;
+  return parsed.success ? [...normalizeRoomTree(parsed.data.rooms.map(stripUndefined))] : null;
 }
 
 /** One room change from another device, or null. Never carries `roomIndex`: that is a 3D slot (a reorder is list order only). */
@@ -128,13 +135,12 @@ function cutRoom(room: Room, isLocal: boolean, lookup: RoomSessionLookup): RoomC
  * whose sessions are all hidden from it. Never changes `rooms`.
  */
 export function roomsViewFor(rooms: readonly Room[], isLocal: boolean, lookup: RoomSessionLookup): Room[] {
-  const out: Room[] = [];
-  for (const room of rooms) {
-    const cut = cutRoom(room, isLocal, lookup);
-    if (cut.hidden > 0 && cut.room.sessionIds.length === 0) continue;
-    out.push(cut.room);
-  }
-  return out;
+  const cuts = rooms.map((room) => cutRoom(room, isLocal, lookup));
+  const dropped = (c: RoomCut): boolean => c.hidden > 0 && c.room.sessionIds.length === 0;
+  // A parent whose own sessions are all hidden still shows when one of its sub-rooms does (Dec 14 2026): its name is
+  // the frame the shared sub-room sits in. A sub-room whose parent is dropped reads as top-level (roomTree.ts).
+  const keptParents = new Set(cuts.filter((c) => !dropped(c) && c.room.parentId !== undefined).map((c) => c.room.parentId));
+  return cuts.filter((c) => !dropped(c) || keptParents.has(c.room.id)).map((c) => c.room);
 }
 
 /** How many of a room's sessions a client may not see (0 for this machine). */

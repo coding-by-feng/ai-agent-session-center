@@ -115,6 +115,47 @@
   letter-spacing: 0.03em;
 }
 
+/* ---- Other computers' shared sessions (desktop) ----
+   A header above each computer's first row; it is not a row, so E and the
+   arrows never stop on it. */
+.groupHeader {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 8px 10px 4px;
+  border-top: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--text-secondary, #888) 10%, var(--text-primary, #e4e4f0));
+}
+
+.groupHeader > span:last-child {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.groupName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.mark {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.opensWindow {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--accent-cyan, #00e5ff);
+}
+
 /* ---- "Go to session #" box (SessionJumpOverlay) ----
    Shares .overlay/.panel/.header/.row with the switcher above so the two
    read as one family. */

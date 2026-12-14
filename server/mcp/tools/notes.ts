@@ -80,7 +80,7 @@ const noteList = defineTool({
     const ref = refOf(ctx)(s.sessionId);
     const data = {
       id: s.sessionId,
-      shortId: shortIdOf(s.sessionId),
+      shortId: refOf(ctx)(s.sessionId),
       count: all.length,
       shown: shown.length,
       notes: shown.map((n) => {
@@ -139,7 +139,7 @@ const noteMediaGet = defineTool({
     const data = {
       id: args.id,
       sessionId: owner,
-      shortId: shortIdOf(owner),
+      shortId: refOf(ctx)(owner),
       name: name === null || name === '' ? null : name,
       mime,
       kind,

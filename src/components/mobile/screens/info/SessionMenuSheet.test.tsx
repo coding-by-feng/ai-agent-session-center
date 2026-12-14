@@ -2,7 +2,7 @@
 // resume, fork, mute, Info and kill; restart and kill confirm first. The
 // request helpers are mocked: nothing here reaches a real process.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Session } from '@/types';
 
@@ -175,5 +175,37 @@ describe('SessionMenuSheet', () => {
     const { sheet } = setup();
     await user.click(within(sheet).getByRole('button', { name: /^Info/ }));
     expect(usePhoneNavStore.getState().stacks.sessions.at(-1)).toBe('/sessions/s1/info');
+  });
+
+  describe('Call this session (Dec 2 2026)', () => {
+    const APP_UA = 'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 AASC-Mobile/1 (ios)';
+
+    it('is offered in the app only, and opens the shell call page for this session', async () => {
+      const user = userEvent.setup();
+      expect(within(setup().sheet).queryByRole('button', { name: /Call this session/ })).toBeNull();
+      cleanup();
+      const ua = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(APP_UA);
+      const assign = vi.fn();
+      vi.stubGlobal('location', { ...window.location, pathname: '/sessions/s1/chat', search: '', assign });
+      try {
+        const { sheet, onClose } = setup();
+        await user.click(within(sheet).getByRole('button', { name: /Call this session/ }));
+        expect(onClose).toHaveBeenCalled();
+        expect(assign).toHaveBeenCalledWith('capacitor://localhost/?call=1&back=%2Fsessions%2Fs1%2Fchat&session=s1&title=web');
+      } finally {
+        ua.mockRestore();
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('says why an ended or non-Claude/Codex session cannot be called', () => {
+      const ua = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(APP_UA);
+      try {
+        const row = within(setup({ cliSource: 'opencode' }).sheet).getByRole('button', { name: /Call this session/ });
+        expect(row).toHaveAttribute('aria-disabled', 'true');
+      } finally {
+        ua.mockRestore();
+      }
+    });
   });
 });

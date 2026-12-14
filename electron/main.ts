@@ -7,9 +7,14 @@ import { setupTray } from './tray.js'
 import { registerSetupHandlers } from './ipc/setupHandlers.js'
 import { registerAppHandlers } from './ipc/appHandlers.js'
 import { registerRemoteHandlers } from './ipc/remoteHandlers.js'
+import { createPeerAccess } from './remote/peerAccess.js'
+import { closeRemoteRelays, registerRemoteRelayHandlers } from './ipc/remoteRelayHandlers.js'
+import { TREAT_AS_SECURE_SWITCH, pairedSecureOriginsValue } from './remote/remoteWindow.js'
 import { registerNotifyHandlers } from './ipc/notifyHandlers.js'
 import { initCrashLogger, logMainError } from './crashLogger.js'
 import { isInternalAppUrl } from './internalUrl.js'
+import { installBrowserPane } from './browserPane.js'
+import { browserControlForServer, installBrowserInstances } from './browserInstances.js'
 import { desktopAppName, readDesktopEdition } from './edition.js'
 import { chooseLitePort, portMovedMessage, resolveServerPort } from './portPreflight.js'
 import { claimSingleInstance, revealRunningWindow } from './singleInstance.js'
@@ -24,8 +29,14 @@ import type { PopoutKind, WindowBounds } from './popoutBounds.js'
 // Chromium's autoplay policy silently blocks AudioContext.
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
 
+// A paired computer's window may call one of its sessions (Dec 2 2026), which needs a secure page; see remoteWindow.ts.
+const pairedSecureOrigins = pairedSecureOriginsValue(path.join(app.getPath('userData'), 'remote-computers.json'))
+if (pairedSecureOrigins) app.commandLine.appendSwitch(TREAT_AS_SECURE_SWITCH, pairedSecureOrigins)
+
 const isDev = !app.isPackaged
 const edition = readDesktopEdition(app.getAppPath())
+// The embedded server reads it: Lite keeps central sessions off by default (server/mcp/runtime.ts).
+process.env.AASC_DESKTOP_EDITION = edition
 
 // Packaged only: `electron:dev` keeps working beside the installed app, as it always has.
 // app.exit before `ready` only takes effect once the message loop starts, so whenReady checks this too.
@@ -81,6 +92,8 @@ async function createWindow(): Promise<BrowserWindow> {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // The session BROWSER tab's <webview> (Dec 8 2026); browserPane.ts strips and sandboxes every one.
+      webviewTag: true,
     },
   })
 
@@ -399,6 +412,8 @@ function registerSessionWindowHandler() {
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
+        // The session BROWSER tab, as in the main window (browserPane.ts).
+        webviewTag: true,
       },
     })
 
@@ -536,11 +551,16 @@ app.whenReady().then(async () => {
   registerSetupHandlers()
   registerAppHandlers()
   registerRemoteHandlers()
+  // Another computer's shared session in this window, over one socket per computer (Dec 3 2026). Full only.
+  registerRemoteRelayHandlers()
   registerNotifyHandlers(() => mainWindowRef)
   registerPopoutHandler()
   registerDirectoryPickerHandler()
   registerProjectWindowHandler()
   registerSessionWindowHandler()
+  installBrowserPane()
+  // Each session's own browser (Dec 14 2026): the BROWSER tab's tabs and the browser_* tools. Full only, like the tab.
+  if (edition !== 'lite') installBrowserInstances()
   registerQueueWindowHandler()
 
   // Create window immediately — shows loading screen in production
@@ -600,7 +620,7 @@ app.whenReady().then(async () => {
       // server-bundle.cjs is a CJS bundle produced by esbuild (npm run build:server)
       const serverPath = path.join(PROJECT_ROOT, 'dist', 'server-bundle.cjs')
       const serverModule = require(serverPath) as {
-        startServer: (port?: number, options?: { cloudEncryption: { isAvailable(): boolean; encrypt(value: string): Buffer; decrypt(value: Buffer): string }; appInfo?: { version: string; lite: boolean } }) => Promise<number>
+        startServer: (port?: number, options?: { cloudEncryption: { isAvailable(): boolean; encrypt(value: string): Buffer; decrypt(value: Buffer): string }; appInfo?: { version: string; lite: boolean }; peers?: ReturnType<typeof createPeerAccess>; browser?: ReturnType<typeof browserControlForServer> }) => Promise<number>
         shutdownServer: () => Promise<void>
         onKeepAwakeChange?: (listener: (awake: boolean) => void) => () => void
       }
@@ -628,6 +648,10 @@ app.whenReady().then(async () => {
         },
         // What this install tells its AASC Cloud account about itself (plan 18).
         appInfo: { version: app.getVersion(), lite: edition === 'lite' },
+        // Peer control (Dec 8 2026): the paired computers, without secrets, for a global central's computer_* tools.
+        peers: createPeerAccess(),
+        // Each session's own browser for its browser_* tools and AI tab names (Dec 14 2026); null in Lite.
+        browser: browserControlForServer() ?? undefined,
       })
       process.env.SERVER_PORT = String(port)
       sendLoadingUpdate(win, 95, 'Loading app')
@@ -740,6 +764,7 @@ function gracefulShutdown(): Promise<void> {
 
 async function runShutdown(): Promise<void> {
   isQuitting = true
+  closeRemoteRelays()
 
   // Tell renderer to save workspace — wait up to 5s for it to finish
   const windows = BrowserWindow.getAllWindows()

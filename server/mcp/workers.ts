@@ -16,11 +16,14 @@
 //   hands-off the person turned hands-off on for it (handsOffSetter.ts, Ruling P4-30): it is theirs now
 //   closed    AASC closed it (the idle clean-up)
 //
-// In memory only: a central's workers end with the process, as the central does. Records go in and out as copies.
+// Records go in and out as copies. The server's registry also keeps each worker in the session's own record
+// (sessionLaunch.ts): a restart restores it (`restore`), an exit or a revoke leaves it there (both happen as AASC quits),
+// and adopted, hands-off or closed takes it out for good.
 
 import type { Session } from '../../src/types/session.js';
 import log from '../logger.js';
 import { getController } from '../presenceManager.js';
+import { disownSession, noteSessionOpened } from '../sessionLaunch.js';
 import type { CentralRegistry } from './centrals.js';
 import { MCP_CLIENT_PREFIX, type SessionController } from './policy.js';
 
@@ -31,6 +34,8 @@ export interface OwnWorker {
   openedAt: number;
   folder: string;
   cli: 'claude' | 'codex';
+  /** Back from a restart (workerRestore.ts): never closed or restarted without the person. */
+  restored?: true;
 }
 
 /** Why a worker stopped being its central's own. */
@@ -38,6 +43,9 @@ export type ReleaseReason = 'exited' | 'adopted' | 'revoked' | 'hands-off' | 'cl
 
 export interface WorkerRegistry {
   add(w: OwnWorker): void;
+  /** A worker a restart brought back: no open is counted. */
+  restore(w: OwnWorker): void;
+  isRestored(session: Session): boolean;
   /** The central whose own worker this session is (by its terminal), or null. A person who drove it since releases it. */
   ownerOf(session: Session): string | null;
   isOwn(centralId: string, session: Session): boolean;
@@ -45,6 +53,8 @@ export interface WorkerRegistry {
   of(centralId: string): readonly OwnWorker[];
   /** How many of the central's own workers are live in `sessions` (a card that has ended is not), one per terminal. */
   liveCount(centralId: string, sessions: readonly Session[]): number;
+  /** The same over every central. */
+  liveTotal(sessions: readonly Session[], running: (centralId: string) => boolean): number;
   release(terminalId: string, why: ReleaseReason): void;
   /** Every worker of the central, when it is revoked; answers the workers it released, as copies. */
   releaseCentral(centralId: string): readonly OwnWorker[];
@@ -60,7 +70,7 @@ export interface WorkerRegistry {
 }
 
 /** What a call sees of the registry (`ToolContext.workers`): bound to the calling central. */
-export type WorkersView = Pick<WorkerRegistry, 'isOwn' | 'of' | 'liveCount'>;
+export type WorkersView = Pick<WorkerRegistry, 'isOwn' | 'of' | 'liveCount' | 'isRestored'>;
 
 /** Who holds a session's baton, and when they last gave it input (absent: never; presence's `lastInputAt`). */
 export type WorkerController = SessionController & { lastInputAt?: number };
@@ -68,6 +78,9 @@ export type WorkerController = SessionController & { lastInputAt?: number };
 export interface WorkerRegistryOptions {
   /** Who drove a session last; defaults to presence (presenceManager.ts). */
   controller?: (sessionId: string) => WorkerController | null;
+  /** Keep it beyond this process, and end that for good. */
+  opened?: (w: OwnWorker) => void;
+  ended?: (terminalId: string) => void;
 }
 
 /**
@@ -91,6 +104,7 @@ export function createWorkerRegistry(opts: WorkerRegistryOptions = {}): WorkerRe
 
   function release(terminalId: string, why: ReleaseReason): void {
     if (!byTerminal.delete(terminalId)) return;
+    if (why === 'adopted' || why === 'hands-off' || why === 'closed') opts.ended?.(terminalId);
     log.debug('mcp', `A worker in terminal ${terminalId.slice(0, 12)} is no longer its central's own (${why})`);
     notify();
   }
@@ -119,12 +133,22 @@ export function createWorkerRegistry(opts: WorkerRegistryOptions = {}): WorkerRe
     add(w) {
       byTerminal.set(w.terminalId, copyOf(w));
       recordOpen(w.centralId, w.openedAt);
+      opts.opened?.(w);
       notify();
     },
+    restore(w) {
+      byTerminal.set(w.terminalId, { ...w, restored: true });
+      notify();
+    },
+    isRestored: (session) => byTerminal.get(session.terminalId ?? '')?.restored === true,
     noteOpen: recordOpen,
     ownerOf,
     isOwn: (centralId, session) => ownerOf(session) === centralId,
     of: (centralId) => [...byTerminal.values()].filter((w) => w.centralId === centralId).map(copyOf),
+    liveTotal(sessions, running) {
+      const counts = (owner: string | null): boolean => owner !== null && running(owner);
+      return new Set(sessions.filter((s) => s.status !== 'ended' && counts(ownerOf(s))).map((s) => s.terminalId)).size;
+    },
     liveCount(centralId, sessions) {
       const live = sessions.filter((s) => s.status !== 'ended' && ownerOf(s) === centralId);
       return new Set(live.map((s) => s.terminalId)).size;
@@ -155,6 +179,7 @@ export function workersFor(registry: WorkerRegistry, centralId: string): Workers
   return {
     isOwn: (id, session) => mine(id) && registry.isOwn(id, session),
     of: (id) => (mine(id) ? registry.of(id) : []),
+    isRestored: (session) => registry.isOwn(centralId, session) && registry.isRestored(session),
     liveCount: (id, sessions) => (mine(id) ? registry.liveCount(id, sessions) : 0),
   };
 }
@@ -193,4 +218,7 @@ export function wireWorkerReleases(registry: WorkerRegistry, feeds: WorkerReleas
 }
 
 /** The registry the server runs on. */
-export const workers: WorkerRegistry = createWorkerRegistry();
+export const workers: WorkerRegistry = createWorkerRegistry({
+  opened: (w) => noteSessionOpened(w.terminalId, w.centralId),
+  ended: disownSession,
+});

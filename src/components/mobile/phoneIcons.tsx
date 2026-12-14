@@ -79,6 +79,18 @@ export const CameraIcon = (p: IconProps) => (
   </Svg>
 );
 
+/** A checklist — the Sessions bar's way to the Agenda (Dec 5 2026). */
+export const AgendaIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <polyline points="3 6 4.5 7.5 7 4.5" />
+    <polyline points="3 12 4.5 13.5 7 10.5" />
+    <rect x="3" y="16.5" width="4" height="4" rx="1" />
+    <line x1="11" y1="6" x2="21" y2="6" />
+    <line x1="11" y1="12" x2="21" y2="12" />
+    <line x1="11" y1="18.5" x2="21" y2="18.5" />
+  </Svg>
+);
+
 export const PlusIcon = (p: IconProps) => (
   <Svg {...p}>
     <line x1="12" y1="5" x2="12" y2="19" />
@@ -227,5 +239,22 @@ export const MicIcon = ({ filled, ...p }: IconProps & { filled?: boolean }) => (
 export const PhoneCallIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z" />
+  </Svg>
+);
+
+/** A laptop — Switch or manage computers, in the Sessions ⋯ menu (Nov 27 2026). */
+export const ComputersIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="4" y="5" width="16" height="11" rx="1.5" />
+    <path d="M2 19h20" />
+  </Svg>
+);
+
+/** ⋯ — the Sessions title bar's folded actions (Nov 24 2026). */
+export const MoreIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="5" cy="12" r="1.6" fill="currentColor" />
+    <circle cx="12" cy="12" r="1.6" fill="currentColor" />
+    <circle cx="19" cy="12" r="1.6" fill="currentColor" />
   </Svg>
 );

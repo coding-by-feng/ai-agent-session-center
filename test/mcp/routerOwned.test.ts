@@ -22,6 +22,13 @@ describe('auto routing and another central’s own worker (Ruling P4-56)', () =>
     expect(r.runnersUp).toEqual([expect.objectContaining({ sessionId: A, skipped: 'another central’s own worker' })]);
   });
 
+  it('with nothing else it opens the caller’s own, and says why', async () => {
+    const r = await go({ central: GLOBAL, sessions: [worker(A, AGENT, { ...better, status: 'idle' })] }, {}, routeDeps({ ownerOf: ownerOf({ [`t-${A}`]: OTHER }) })).result;
+
+    expect(r.decision.kind).toBe('create');
+    expect(r.decision.reasons[0]).toContain('another central’s own worker fits');
+  });
+
   it('the caller’s own worker is still reused', async () => {
     const sessions = [worker(A, AGENT, { ...better, status: 'idle' }), worker(B, AGENT)];
     const r = await go({ central: GLOBAL, sessions }, {}, routeDeps({ ownerOf: ownerOf({ [`t-${A}`]: GLOBAL.centralId }) })).result;

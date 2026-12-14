@@ -25,6 +25,7 @@
 import { randomUUID } from 'crypto';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
+import { MAX_TAGS } from '../src/lib/skillNotes.js';
 import { SKILL_NOTE_OP, type SkillNoteOpMessage, type SkillNoteOpResult } from '../src/types/skillNoteOps.js';
 import { KEEP_AWAKE_OP, type KeepAwakeOpMessage } from '../src/types/websocket.js';
 
@@ -43,7 +44,7 @@ const ABBR = z.string().regex(/^[a-z0-9_-]{1,20}$/);
 const changeSchema = z
   .strictObject({
     fav: z.boolean().optional(),
-    tags: z.array(TAG).max(10).optional(),
+    tags: z.array(TAG).max(MAX_TAGS).optional(),
     abbr: ABBR.nullable().optional(),
   })
   .refine((c) => c.fav !== undefined || c.tags !== undefined || c.abbr !== undefined, { message: 'nothing to change' });

@@ -17,11 +17,12 @@
  * Only this id's own file ever counts, never "the newest conversation in the folder" (AASC-49),
  * which would reopen somebody else's session.
  */
-import { createReadStream, existsSync, readdirSync } from 'node:fs';
+import { createReadStream, existsSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { claudeProjectsRoot, projectDirCandidates } from './extractPreviousAnswer.js';
 import { codexHome, findCodexRollout } from './codexRollout.js';
+import { turnModeOf, type CodexMode } from './mcp/codexMode.js';
 import { readingFromTranscript } from './sessionRuntime.js';
 
 export type HistoryResumeCli = 'claude' | 'codex';
@@ -37,6 +38,12 @@ export interface HistoryResumePlan {
   /** A `--model` value the user chose (`/model`, or Codex's per-turn model); a reply never pins one. */
   model?: string;
   effortLevel?: string;
+  /** The conversation's file, as what a central's confirmation is about: another file under the same id is another. */
+  fileId: string;
+  /** Codex only: the policy its last turn ran with; null when it is not known. */
+  codexMode: CodexMode | null;
+  /** Codex only: the folder its last turn ran in. `codex resume` from another offers to open it there. */
+  lastDir?: string;
 }
 
 export interface HistoryResumeRoots {
@@ -46,6 +53,8 @@ export interface HistoryResumeRoots {
 
 /** A CLI conversation id. It becomes a file name and a shell argument, so nothing else is accepted. */
 const CONVERSATION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** A record whose type is written with escapes (`turn_\u0063ontext`): valid JSON to the CLI, so it is read too. */
+const ESCAPED_TYPE_RE = /"type"\s*:\s*"[^"]{0,80}\\u/;
 const PERMISSION_MODE_RE = /^[a-zA-Z-]{1,40}$/;
 const CODEX_BYPASS_FLAG = '--dangerously-bypass-approvals-and-sandbox';
 
@@ -72,6 +81,8 @@ interface ConversationScan {
   launchDir?: string;
   permissionMode?: string;
   codexBypass: boolean;
+  codexMode: CodexMode | null;
+  lastDir?: string;
   /** The lines `readingFromTranscript` reads, cut down to the fields it uses (replies can be large). */
   runtimeLines: string[];
 }
@@ -87,13 +98,13 @@ function parse(line: string): ConversationLine | null {
 
 /** One pass over the file; only lines that can matter are parsed. */
 async function scanConversation(file: string): Promise<ConversationScan> {
-  const scan: ConversationScan = { codexBypass: false, runtimeLines: [] };
+  const scan: ConversationScan = { codexBypass: false, codexMode: null, runtimeLines: [] };
   const lines = createInterface({ input: createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity });
   for await (const line of lines) {
     if (line.charCodeAt(0) !== 123 /* { */) continue;
     const wantsCwd = scan.launchDir === undefined && line.includes('"cwd":"');
     const wantsMode = line.includes('"permissionMode":"');
-    const runtime = line.includes('"turn_context"') || line.includes('"local_command"') || line.includes('"type":"assistant"');
+    const runtime = line.includes('"turn_context"') || ESCAPED_TYPE_RE.test(line) || line.includes('"local_command"') || line.includes('"type":"assistant"');
     if (!wantsCwd && !wantsMode && !runtime) continue;
     const entry = parse(line);
     if (!entry) continue;
@@ -107,6 +118,8 @@ async function scanConversation(file: string): Promise<ConversationScan> {
       scan.permissionMode = entry.permissionMode;
     }
     if (entry.type === 'turn_context') {
+      scan.codexMode = turnModeOf(entry.payload);
+      scan.lastDir = typeof entry.payload?.cwd === 'string' ? entry.payload.cwd : undefined;
       scan.codexBypass = entry.payload?.approval_policy === 'never' && entry.payload?.sandbox_policy?.type === 'danger-full-access';
       scan.runtimeLines.push(JSON.stringify({
         type: 'turn_context', timestamp: entry.timestamp, payload: { model: entry.payload?.model, effort: entry.payload?.effort },
@@ -176,7 +189,10 @@ export async function planHistoryResume(
   if (!file) return null;
 
   let scan: ConversationScan;
+  let fileId: string;
   try {
+    const { dev, ino, birthtimeMs } = statSync(file);
+    fileId = `${dev}:${ino}:${Math.trunc(birthtimeMs)}`;
     scan = await scanConversation(file);
   } catch {
     return null;
@@ -191,6 +207,8 @@ export async function planHistoryResume(
       model: reading.launchModel,
       // Claude writes an effort only for an explicit `/effort`; anything else is the launch default.
       effortLevel: reading.effortSet && reading.effort ? reading.effort : undefined,
+      fileId,
+      codexMode: null,
     };
   }
   return {
@@ -199,5 +217,8 @@ export async function planHistoryResume(
     workingDir: scan.launchDir ?? (projectPath || undefined),
     model: reading.launchModel,
     effortLevel: reading.effort ?? undefined,
+    fileId,
+    codexMode: scan.codexMode,
+    lastDir: scan.lastDir,
   };
 }

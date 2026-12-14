@@ -76,8 +76,8 @@ describe('spawnRespawnTerminal', () => {
       deps,
     );
 
-    expect(central).toEqual(GLOBAL);
-    expect(createTerminal).toHaveBeenCalledExactlyOnceWith({ ...CONFIG, central: GLOBAL });
+    expect(central).toMatchObject(GLOBAL);
+    expect(createTerminal).toHaveBeenCalledExactlyOnceWith({ ...CONFIG, central });
     expect(centrals.byId(CENTRAL_ID)).toMatchObject({ cli: 'claude', terminalId });
     expect(clearSessionCentral).not.toHaveBeenCalled();
   });

@@ -47,6 +47,22 @@ async function call(method: string, path: string, body?: unknown, remote = false
 }
 
 describe('the call memory routes (Nov 22 2026)', () => {
+  it('keeps a word the person fixed on the call screen at once, for a phone too (Dec 8 2026)', async () => {
+    const res = await call('POST', '/voice/memory/correction', { heard: 'agent manger', meant: 'agent-manager' }, true);
+    expect(res.status).toBe(200);
+    expect(res.json.data?.item).toMatchObject({ status: 'kept', scope: 'global', meant: 'agent-manager' });
+    expect(memory.kept().map((i) => i.meant)).toContain('agent-manager');
+    // The same misheard words fixed again replace the meaning, not a second row.
+    await call('POST', '/voice/memory/correction', { heard: 'agent manger', meant: 'agent-manager app' });
+    expect(memory.kept().filter((i) => i.heard === 'agent manger').map((i) => i.meant)).toEqual(['agent-manager app']);
+  });
+
+  it('refuses a correction that changes nothing or is missing a side', async () => {
+    expect((await call('POST', '/voice/memory/correction', { heard: 'AASC', meant: 'aasc' })).status).toBe(400);
+    expect((await call('POST', '/voice/memory/correction', { heard: 'x' })).status).toBe(400);
+    expect((await call('POST', '/voice/memory/correction', { heard: 'a', meant: 'b', scope: 'global' })).status).toBe(400);
+  });
+
   it('lists everything on this Mac, with the projects it may scope to', async () => {
     const res = await call('GET', '/voice/memory');
     expect(res.status).toBe(200);

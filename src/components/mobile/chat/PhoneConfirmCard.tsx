@@ -6,7 +6,7 @@
  *   Target: agent-manager-2 · 1a2b3c4d
  *   Written by the central
  *   ┌ the central's own words, as text ┐
- *   [ Deny ] [ Allow once ]
+ *   [ Deny ] [ Always allow ] [ Allow once ]   (Always allow: Dec 4 2026, server/mcp/grants.ts; not for outward tools)
  *
  * A central steers other sessions through AASC's /mcp tools, and anything that is the person's to decide waits
  * as a card (server/mcp/confirm.ts). The server sends the phone only the cards it could already act on itself,
@@ -25,6 +25,7 @@ import { Button } from '../kit';
 import { WarningIcon } from './chatIcons';
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import { usePhoneConfirmStore } from '@/stores/phoneConfirmStore';
+import type { ConfirmDecision } from '@/stores/mcpConfirmStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import type { McpConfirmView } from '@/types/mcpConfirm';
 import styles from '@/styles/modules/mobile/PhoneConfirmCard.module.css';
@@ -67,7 +68,7 @@ export interface PhoneConfirmCardProps {
 export default function PhoneConfirmCard({ confirm, now }: PhoneConfirmCardProps) {
   const answer = usePhoneConfirmStore((s) => s.answer);
   const target = useSessionStore((s) => (confirm.targetSessionId ? s.sessions.get(confirm.targetSessionId) : undefined));
-  const [deciding, setDeciding] = useState<'allow' | 'deny' | null>(null);
+  const [deciding, setDeciding] = useState<ConfirmDecision | null>(null);
   const [failed, setFailed] = useState(false);
   // Armed once the card has been up for ALLOW_DELAY_MS; each card mounts when it first shows, so each gets its own.
   const [armed, setArmed] = useState(false);
@@ -76,7 +77,7 @@ export default function PhoneConfirmCard({ confirm, now }: PhoneConfirmCardProps
     return () => clearTimeout(timer);
   }, []);
 
-  const decide = async (decision: 'allow' | 'deny'): Promise<void> => {
+  const decide = async (decision: ConfirmDecision): Promise<void> => {
     if (deciding !== null) return;
     setDeciding(decision);
     setFailed(false);
@@ -88,8 +89,10 @@ export default function PhoneConfirmCard({ confirm, now }: PhoneConfirmCardProps
     }
   };
 
-  const allowReason = deciding === 'deny' ? 'Sending your answer…' : !armed ? 'Allow unlocks in a moment' : undefined;
-  const denyReason = deciding === 'allow' ? 'Sending your answer…' : undefined;
+  const allowReason = deciding !== null && deciding !== 'allow' ? 'Sending your answer…' : !armed ? 'Allow unlocks in a moment' : undefined;
+  const alwaysReason = deciding !== null && deciding !== 'always' ? 'Sending your answer…' : !armed ? 'Allow unlocks in a moment' : undefined;
+  const denyReason = deciding !== null && deciding !== 'deny' ? 'Sending your answer…' : undefined;
+  const grantable = confirm.risk !== 'outward';
 
   return (
     <article
@@ -121,7 +124,7 @@ export default function PhoneConfirmCard({ confirm, now }: PhoneConfirmCardProps
         </div>
       )}
       {failed && <p className={styles.error} role="alert">The answer could not be delivered. Try again.</p>}
-      <div className={styles.actions}>
+      <div className={styles.actions} data-three={grantable ? '' : undefined}>
         <Button
           small
           className={styles.deny}
@@ -131,6 +134,17 @@ export default function PhoneConfirmCard({ confirm, now }: PhoneConfirmCardProps
         >
           Deny
         </Button>
+        {grantable && (
+          <Button
+            small
+            disabledReason={alwaysReason}
+            loading={deciding === 'always'}
+            onClick={() => void decide('always')}
+            aria-label={`Always allow ${confirm.tool} for this central`}
+          >
+            Always allow
+          </Button>
+        )}
         <Button
           small
           variant="primary"

@@ -32,6 +32,7 @@ import {
   type ConfirmBook,
   type PendingConfirm,
 } from './confirm.js';
+import { grantableRisk, grants as serverGrants, type GrantStore } from './grants.js';
 import { unwired } from './deliver.js';
 import { phoneMayAnswer, shareable } from './phoneAnswerable.js';
 import { allTools, MCP_MAX_PHASE, toolsFor, type ToolContext, type ToolDef, type ToolResult } from './registry.js';
@@ -110,6 +111,8 @@ interface Audit extends CallAudit {
   allowed(record: PendingConfirm): void;
   /** The person said no (or the card ended unanswered): a refused row, saying where they answered when they did. */
   answerRefused(err: ToolError, record: PendingConfirm): void;
+  /** No card: the person's standing grant ("Always allow", grants.ts) let this call through. */
+  granted(summary: string, targetSessionId: string | null): void;
 }
 
 /** Where the person answered, as an activity row's detail: AASC's words only; nothing when nobody answered. */
@@ -183,6 +186,9 @@ function auditFor(tool: ToolDef, run: Pick<ToolRun, 'centralId' | 'deps'>): Audi
       });
     },
     answerRefused: (err, record) => writeRefusal(err, record.targetSessionId ?? '', 'refused', answeredDetail(record)),
+    granted(summary, targetSessionId) {
+      write({ targetSessionId, taskId: null, summary: `allowed by a standing grant (Always allow): ${summary}`, outcome: 'ok' });
+    },
   };
 }
 
@@ -203,6 +209,7 @@ export function logArgumentRefusal(tool: ToolDef, refusal: ToolError, centralId:
 // ---------------------------------------------------------------------------
 
 const bookOf = (deps: McpDeps): ConfirmBook => deps.confirms ?? serverConfirms;
+const grantsOf = (deps: McpDeps): GrantStore => deps.grants ?? serverGrants;
 
 /** GET /presence's snapshot (unwrapped), or null when it cannot be read: then no window and no phone is open. */
 async function presenceNow(ctx: ToolContext): Promise<unknown> {
@@ -312,6 +319,14 @@ async function gate(
   }
   const ask = await confirm(args, ctx);
   if (ask === null) return;
+  // "Always allow" (grants.ts): the person said yes to this central calling this tool, for good. Only the card is
+  // skipped; the tool's own rails already ran or run as for any call. Never for an outward tool.
+  if (grantableRisk(tool.risk) && grantsOf(run.deps).has(run.centralId, tool.name)) {
+    audit.granted(ask.summary, ask.targetSessionId ?? null);
+    person.allowed = true;
+    person.answeredOn = null;
+    return;
+  }
   const phoneDeps = phoneAnswerDepsOf(run.deps);
   const snapshot = await presenceNow(ctx);
   const phoneCard = { tool: tool.name, centralId: run.centralId, targetSessionId: ask.targetSessionId ?? null };

@@ -37,6 +37,7 @@ import type { CentralRegistry } from './centrals.js';
 import type { InternalClient } from './client.js';
 import { sessionCompleter } from './completion.js';
 import type { ConfirmBook } from './confirm.js';
+import type { GrantStore } from './grants.js';
 import type { DeliverRuntime } from './deliver.js';
 import type { EventHub } from './events.js';
 import { centralInstructions } from './instructions.js';
@@ -80,6 +81,8 @@ export interface McpDeps {
   workers?: WorkerRegistry;
   /** The confirmations `ask` tools wait on; defaults to the server's own book (confirm.ts). */
   confirms?: ConfirmBook;
+  /** The person's "Always allow" grants; defaults to the server's own store (grants.ts). */
+  grants?: GrantStore;
 }
 
 /**

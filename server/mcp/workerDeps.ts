@@ -16,6 +16,8 @@ import { homedir } from 'node:os';
 import { z } from 'zod';
 import type { Session } from '../../src/types/session.js';
 import { bodyOf, rowsOf } from './apiBody.js';
+import { readCodexConfig } from './codexConfigRead.js';
+import { codexCwdOf, codexTurnOf } from './codexTurn.js';
 import type { OpenWorkerDeps } from './openWorker.js';
 import type { ToolContext } from './registry.js';
 import type { RouteDeps } from './router.js';
@@ -48,6 +50,15 @@ export function planWindowPct(sessions: readonly Session[], cli: CliKind, now: n
   return window.usedPercent;
 }
 
+/** Reads of one folder's config at the same moment share one Codex process. */
+const reading = new Map<string, ReturnType<typeof readCodexConfig>>();
+
+function sharedConfig(folder: string): ReturnType<typeof readCodexConfig> {
+  const started = reading.get(folder) ?? readCodexConfig(folder).finally(() => reading.delete(folder));
+  reading.set(folder, started);
+  return started;
+}
+
 /** The worker opener's dependencies for a call by this context's central. */
 export function openWorkerDepsFor(ctx: ToolContext): OpenWorkerDeps {
   return {
@@ -56,6 +67,9 @@ export function openWorkerDepsFor(ctx: ToolContext): OpenWorkerDeps {
     realpath: (p) => realpath(p),
     planWindowPct: (cli) => planWindowPct(ctx.sessions(), cli, ctx.now()),
     now: () => ctx.now(),
+    codexConfig: (folder) => sharedConfig(folder),
+    codexTurn: (sessionId) => codexTurnOf(sessionId),
+    codexCwd: (threadId) => codexCwdOf(threadId),
   };
 }
 

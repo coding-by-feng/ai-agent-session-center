@@ -25,6 +25,8 @@ beforeEach(() => useCentralFeatureStore.setState({ on: true }));
 // fetch would otherwise resolve outside act() after every test here. One stable
 // array: a fresh literal per call re-runs the menu's effect forever.
 const { KNOWN_PROJECTS } = vi.hoisted(() => ({ KNOWN_PROJECTS: [] as string[] }));
+// The disk chip reads its own route (DiskChip.test.tsx); here it would add fetches the call counts below don't expect.
+vi.mock('./DiskChip', () => ({ default: () => null }));
 vi.mock('@/hooks/useKnownProjects', () => ({ useKnownProjects: () => KNOWN_PROJECTS }));
 const sendProceed = vi.fn<(id: string) => Promise<boolean>>(async () => true);
 vi.mock('@/lib/chat/sendProceed', () => ({ sendProceed: (id: string) => sendProceed(id) }));
@@ -339,6 +341,25 @@ describe('SessionSwitcher — queue hint badge', () => {
       expect(within(cardOf('Same Name')).queryByRole('img', { name: 'Claude' })).toBeNull();
       rerender(view(makeSession({ ...base, cliSource: 'claude' } as Partial<Session>)));
       expect(within(cardOf('Same Name')).getByRole('img', { name: 'Claude' })).toBeInTheDocument();
+    });
+  });
+
+  // Dec 2 2026: "Reply proceed…" with "1 shell still running" showed the ↻, and the P was lost.
+  describe('while background shells still run', () => {
+    const shells = { backgroundTaskCount: 1, backgroundTasks: { items: [], agents: 0, shells: 1, activeShells: 1, at: Date.now() } } as Partial<Session>;
+    const cardOf = (title: string) => screen.getAllByText(title)[0].closest('button') as HTMLElement;
+
+    it('the proceed reminder outranks them, and its name says the shells are still running', () => {
+      renderWithCard(makeSession({ sessionId: 's2', title: 'Busy Agent', status: 'waiting', pendingProceedAt: Date.now(), ...shells }));
+      const p = within(cardOf('Busy Agent')).getByTestId('session-tab-proceed');
+      expect(p.getAttribute('aria-label')).toMatch(/^Asks you to proceed.* · background shells still running\. Click/);
+      expect(within(cardOf('Busy Agent')).queryByRole('img', { name: 'Working in the background' })).toBeNull();
+    });
+
+    it('show the background mark when no reply is owed', () => {
+      renderWithCard(makeSession({ sessionId: 's2', title: 'Busy Agent', status: 'waiting', ...shells }));
+      expect(within(cardOf('Busy Agent')).queryByTestId('session-tab-proceed')).toBeNull();
+      expect(within(cardOf('Busy Agent')).getByRole('img', { name: 'Working in the background' })).toBeInTheDocument();
     });
   });
 
@@ -756,9 +777,9 @@ describe('SessionSwitcher — room reorder', () => {
 
     const row = container.querySelector('[class*="roomHeaderRow"]')!;
     const dividers = row.querySelectorAll('[class*="roomHeaderDivider"]');
-    // One between [grip collapse] and [up down]; one before the kill skull,
-    // which only renders while the room has live sessions.
-    expect(dividers.length).toBe(2);
+    // One between [grip collapse] and [up down]; one before the room Alert bell and one before the kill skull,
+    // both of which only render while the room has live sessions.
+    expect(dividers.length).toBe(3);
 
     const kids = [...row.children];
     const collapseIdx = kids.indexOf(screen.getByLabelText('Collapse room Alpha'));
@@ -845,6 +866,41 @@ describe('SessionSwitcher — room reorder', () => {
 
     expect(useUiStore.getState().activeModal).toBe(ROOM_KILL_MODAL_ID);
     expect(useUiStore.getState().roomKillTargetId).toBe('room-a');
+  });
+
+  // Full has the room's alert level here (RoomAlertLevelPicker.test.tsx covers what it does); Lite keeps the
+  // one-shot room Alert (RoomAlertToggle.test.tsx).
+  describe('the room alert level', () => {
+    const levelButton = () => screen.queryByRole('button', { name: /^Alert level for Alpha:/ });
+
+    it('sits before the skull, each behind its own divider', () => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) }));
+      const sessions = [
+        makeSession({ sessionId: 'cur' }),
+        makeSession({ sessionId: 'a' }),
+        makeSession({ sessionId: 'b', status: 'working' }),
+        makeSession({ sessionId: 'c', status: 'ended' }),
+      ];
+      useSessionStore.setState({ sessions: new Map(sessions.map((s) => [s.sessionId, s])) } as never);
+      renderWithRooms([makeRoom({ id: 'room-a', name: 'Alpha', sessionIds: ['a', 'b', 'c'] })], sessions);
+      const bell = levelButton()!;
+      const skull = screen.getByLabelText(/^Kill all 2 sessions in room Alpha$/);
+
+      expect(bell).toHaveAccessibleName('Alert level for Alpha: Normal');
+      expect(bell.compareDocumentPosition(skull) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      // The picker sits in a click-stopping wrapper; the dividers are the wrapper's neighbours.
+      const slot = bell.closest('[class*="roomAlertWrap"]')!;
+      expect(slot.previousElementSibling?.className).toMatch(/roomHeaderDivider/);
+      expect(slot.nextElementSibling?.className).toMatch(/roomHeaderDivider/);
+      vi.unstubAllGlobals();
+    });
+
+    it('is absent, like the skull, when the room has no live session', () => {
+      const sessions = [makeSession({ sessionId: 'cur' }), makeSession({ sessionId: 'x', status: 'ended' })];
+      renderWithRooms([makeRoom({ id: 'room-a', name: 'Alpha', sessionIds: ['x'] })], sessions);
+      expect(levelButton()).toBeNull();
+      expect(screen.queryByLabelText(/^Kill all/)).toBeNull();
+    });
   });
 
   // NOTE: this test logs a benign "not wrapped in act()" warning despite every
@@ -1333,13 +1389,13 @@ describe('SessionSwitcher — built-in RECENT frame', () => {
   const roomAasc = makeRoom({ id: 'room-aasc', name: 'AASC', sessionIds: ['qa', 'b'], roomIndex: 2 });
   const allRooms = [roomSms, roomExm, roomAasc];
 
-  function renderSwitcher(sessions: Session[], rooms: Room[] = allRooms) {
+  function renderSwitcher(sessions: Session[], rooms: Room[] = allRooms, onSwitch = vi.fn()) {
     useRoomStore.setState({ rooms });
     return render(
       <SessionSwitcher
         currentSession={sessions[0]}
         sessions={new Map(sessions.map((s) => [s.sessionId, s]))}
-        onSwitch={vi.fn()}
+        onSwitch={onSwitch}
       />,
     );
   }
@@ -1353,6 +1409,11 @@ describe('SessionSwitcher — built-in RECENT frame', () => {
     [...frame.querySelectorAll('[class*="sessionTabTitle"]')].map((el) => el.textContent);
   const roomFrame = (container: HTMLElement, name: string) =>
     framesOf(container).find((f) => f.getAttribute('title') === name) as HTMLElement;
+  /** A RECENT card's Put down: a sibling of the card's own button, in the card's host. */
+  const putDownOf = (frame: HTMLElement, title: string) => {
+    const host = within(frame).getByText(title).closest('[class*="sessionTabPutDownHost"]') as HTMLElement;
+    return within(host).getByRole('button', { name: 'Put down from Recent for today' });
+  };
 
   beforeEach(() => {
     vi.useFakeTimers({ now: NOW });
@@ -1415,8 +1476,7 @@ describe('SessionSwitcher — built-in RECENT frame', () => {
     const recent = () => recentOf(container)!;
     // The put-down control is only on RECENT's copies, never on the room cards.
     expect(within(roomFrame(container, 'AASC')).queryAllByLabelText('Put down from Recent for today')).toHaveLength(0);
-    const card = within(recent()).getByText('AASC Codex Builder').closest('button')!;
-    fireEvent.click(within(card).getByLabelText('Put down from Recent for today'));
+    fireEvent.click(putDownOf(recent(), 'AASC Codex Builder'));
     expect(titlesIn(recent())).toEqual(['AASC Q & A', 'SMS Fixing']);
     expect(titlesIn(roomFrame(container, 'AASC'))).toContain('AASC Codex Builder');
     // The header counts it and puts it back.
@@ -1424,6 +1484,25 @@ describe('SessionSwitcher — built-in RECENT frame', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'AASC Codex Builder' }));
     expect(titlesIn(recent())).toEqual(['AASC Q & A', 'AASC Codex Builder', 'SMS Fixing']);
     expect(within(recent()).queryByRole('button', { name: /put down from Recent/ })).toBeNull();
+  });
+
+  it('Put down is its own keyboard button beside the card, not inside it, and does not open the card (Nov 24 2026)', () => {
+    act(() => { useRecentPutDownStore.getState().putBackAll(); });
+    const onSwitch = vi.fn();
+    const { container } = renderSwitcher([qa, builder, sms, exm], allRooms, onSwitch);
+    const control = putDownOf(recentOf(container)!, 'AASC Codex Builder');
+    // A real button, reachable by Tab, never nested in the card's own <button>.
+    expect(control.tagName).toBe('BUTTON');
+    expect(control).toHaveAttribute('type', 'button');
+    expect(control.parentElement!.closest('button')).toBeNull();
+    // The hint comes from the shared Tooltip on focus too, not a native title.
+    expect(control).not.toHaveAttribute('title');
+    act(() => { control.focus(); });
+    expect(document.activeElement).toBe(control);
+    fireEvent.click(control);
+    expect(onSwitch).not.toHaveBeenCalled();
+    expect(titlesIn(recentOf(container)!)).toEqual(['AASC Q & A', 'SMS Fixing']);
+    act(() => { useRecentPutDownStore.getState().putBackAll(); });
   });
 
   it('Alert on: a card that needs you rings; not the open card, not one without Alert (Nov 23 2026)', () => {
@@ -1934,6 +2013,27 @@ describe('SessionSwitcher — project view', () => {
     });
   });
 
+  describe('moving a frame (Dec 3 2026)', () => {
+    afterEach(() => useUiStore.setState({ projectOrder: [] }));
+
+    it('▼ moves a project below the next one, keeps the order on this device, and the room drag handle is there', () => {
+      const { container } = renderProjects([kts, queueFloat, deploy]);
+      expect(projectFrames(container).map(labelOf)).toEqual(['agent-manager', 'api@build-box', 'kts']);
+      expect(within(frameLabeled(container, 'kts')).getByRole('button', { name: 'Move project kts down' })).toBeDisabled();
+      expect(frameLabeled(container, 'kts').querySelector('[title="Drag to reorder kts"]')).not.toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Move project agent-manager down' }));
+      expect(projectFrames(container).map(labelOf)).toEqual(['api@build-box', 'agent-manager', 'kts']);
+      expect(JSON.parse(localStorage.getItem('project-order')!)).toHaveLength(3);
+    });
+
+    it('offers no move controls while a search hides frames', () => {
+      useUiStore.setState({ projectOrder: [] });
+      const { container } = renderProjects([kts, queueFloat]);
+      fireEvent.change(screen.getByRole('textbox', { name: /search sessions/i }), { target: { value: 'kts' } });
+      expect(container.querySelector('[aria-label^="Move project"]')).toBeNull();
+    });
+  });
+
   describe('the frames', () => {
     it('draws one frame per project, alphabetical, each named for its project', () => {
       const { container } = renderProjects([kts, queueFloat, deploy]);
@@ -2318,13 +2418,15 @@ describe('SessionSwitcher — plan usage chip', () => {
     expect(line.firstElementChild?.className).toMatch(/planUsageSlot/);
   });
 
-  it('shares its rail line with the model · effort chip, which leaves the meta row (Nov 18 2026)', () => {
+  it('keeps the model · effort chip off its rail line: it sits with the session state in the meta row (Nov 29 2026)', () => {
+    // Beside the plan and disk chips the 213px line left the model name 0px; the chip now has a line of its own.
     useUiStore.setState({ navPosition: 'left' });
     const { container } = renderSwitcher(makeSession({ planUsage: usage(), model: 'claude-opus-4-1', runtime: { model: 'claude-opus-4-1', modelAt: 1, effort: 'high', effortAt: 1 } } as never));
     const line = nameRow(container).firstElementChild!;
-    expect(line.querySelector('[class*="runtimeChip"]')).toBeTruthy();
+    expect(line.className).toMatch(/switcherUsageLine/);
+    expect(line.querySelector('[class*="runtimeChip"]')).toBeNull();
     expect(container.querySelectorAll('[class*="runtimeChip"]')).toHaveLength(1);
-    expect(container.querySelector('[class*="switcherMeta"] [class*="runtimeChip"]')).toBeNull();
+    expect(container.querySelector('[class*="switcherMeta"] [class*="runtimeChip"]')).toBeTruthy();
   });
 
   it('keeps the model · effort chip in the meta row in the top bar', () => {
@@ -2401,14 +2503,23 @@ describe('SessionSwitcher — start a session without leaving the panel', () => 
     expect(screen.queryByRole('button', { name: 'Recent directories' })).toBeNull();
   });
 
-  it('in the left rail, « sits in the launch group right after ＋ New', () => {
+  // Dec 2 2026: the panel's own buttons (« · PINNED · −) moved from the View / ＋ New row to the usage line.
+  it('in the left rail, Agenda then « lead the panel buttons on the usage line, and ＋ New stands alone', () => {
     const prev = useUiStore.getState().navPosition;
     useUiStore.setState({ navPosition: 'left' });
     try {
-      const { container } = renderSwitcher();
+      const { container } = render(
+        <SessionSwitcher currentSession={session} sessions={new Map([[session.sessionId, session]])} onSwitch={vi.fn()} onClose={vi.fn()} />,
+      );
       const launch = container.querySelector('[class*="switcherLaunch"]')!;
-      const names = [...launch.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'));
-      expect(names).toEqual(['New session or room', 'Collapse session panel']);
+      expect([...launch.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))).toEqual(['New session or room']);
+      const usage = container.querySelector('[class*="switcherUsageLine"] [class*="switcherPanelButtons"]')!;
+      const names = [...usage.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'));
+      // Dec 5 2026: Agenda (app-level) leads the panel's own buttons, then «.
+      expect(names[0]).toMatch(/^Agenda/);
+      expect(names[1]).toBe('Collapse session panel');
+      expect(names[names.length - 1]).toBe('Minimize session panel');
+      expect(screen.getAllByRole('button', { name: 'Minimize session panel' })).toHaveLength(1);
       expect(screen.getAllByRole('button', { name: 'Collapse session panel' })).toHaveLength(1);
     } finally {
       act(() => useUiStore.setState({ navPosition: prev }));
@@ -2581,7 +2692,7 @@ describe('SessionSwitcher — model · effort badge', () => {
 
   it('shows what the CLI reports it runs on now, in place of the launch model id', () => {
     renderWith(makeSession({ runtime: { model: 'Haiku 4.5', modelAt: 2, effort: 'low', effortAt: 2 } }));
-    expect(screen.getByRole('status', { name: 'Model Haiku 4.5, effort low' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Model Haiku 4.5, effort low. Context details' })).toBeInTheDocument();
     expect(screen.queryByText('claude-opus-5-5')).toBeNull();
   });
 
@@ -2591,7 +2702,7 @@ describe('SessionSwitcher — model · effort badge', () => {
     rerender(
       <SessionSwitcher currentSession={next} sessions={new Map([[next.sessionId, next]])} onSwitch={vi.fn()} model={next.model} />,
     );
-    expect(screen.getByRole('status', { name: 'Model Sonnet 5.5, effort max' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Model Sonnet 5.5, effort max. Context details' })).toBeInTheDocument();
   });
 
   it('a Codex session keeps its launch model as plain text', () => {

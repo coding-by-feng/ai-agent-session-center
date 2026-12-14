@@ -4,7 +4,11 @@ const base = require('./electron-builder.json');
 
 // The local app's own modules, which a Client never loads. tsc builds them all into dist/electron. ptyHost, ptyRing and
 // ipc/terminalHandlers were removed in Nov 2026; they stay listed so a stale build output in dist/electron never ships.
-const LOCAL_MODULES = ['main', 'preload', 'ptyHost', 'tray', 'ptyRing', 'portPreflight', 'edition', 'popoutBounds', 'internalUrl', 'ipc/setupHandlers', 'ipc/appHandlers', 'ipc/terminalHandlers'];
+// The in-window relay (Dec 3 2026) is the Full app's: its IPC module needs `ws`, which a Client doesn't carry.
+const LOCAL_MODULES = [
+  'main', 'preload', 'ptyHost', 'tray', 'ptyRing', 'portPreflight', 'edition', 'popoutBounds', 'internalUrl',
+  'ipc/setupHandlers', 'ipc/appHandlers', 'ipc/terminalHandlers', 'ipc/remoteRelayHandlers', 'remote/remoteRelay', 'remote/relayRules', 'remote/remoteCommands',
+];
 
 module.exports = function clientConfig({ edition, productName, uiFolder, icon }) {
   const packageName = `ai-agent-session-center-${edition}`;
@@ -40,6 +44,10 @@ module.exports = function clientConfig({ edition, productName, uiFolder, icon })
       // Full's list adds Apple Events and loading other people's libraries, which a window on another computer never needs.
       entitlements: 'electron/entitlements.client.mac.plist',
       entitlementsInherit: 'electron/entitlements.client.mac.plist',
+      extendInfo: {
+        ...base.mac.extendInfo,
+        NSMicrophoneUsageDescription: 'Voice calls with the sessions on your other computers use the microphone.',
+      },
     },
     win: { ...base.win, icon: `electron/icon/${icon}.ico` },
     linux: {

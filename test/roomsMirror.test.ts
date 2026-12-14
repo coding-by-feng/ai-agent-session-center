@@ -59,6 +59,14 @@ describe('parseRoomOp', () => {
     expect(parseRoomOp({ type: 'move', sessionId: 's', roomId: null })).toEqual({ type: 'move', sessionId: 's', roomId: null });
   });
 
+  it('takes a room\'s alert level (Nov 25 2026), on the list and as an op; null follows the default', () => {
+    expect(parseRoomList({ rooms: [{ ...room('r1', ['a']), alertLevel: 'urgent' }] })).toEqual([{ ...room('r1', ['a']), alertLevel: 'urgent' }]);
+    // A level this build does not know is dropped, not the whole list refused.
+    expect(parseRoomList({ rooms: [{ ...room('r1', ['a']), alertLevel: 'deafening' }] })).toEqual([room('r1', ['a'])]);
+    expect(parseRoomOp({ type: 'alert-level', roomId: 'r1', level: 'quiet' })).toEqual({ type: 'alert-level', roomId: 'r1', level: 'quiet' });
+    expect(parseRoomOp({ type: 'alert-level', roomId: 'r1', level: null })).toEqual({ type: 'alert-level', roomId: 'r1', level: null });
+  });
+
   it('takes a reorder (AASC-55): room ids in their new list order', () => {
     expect(parseRoomOp({ type: 'reorder', roomIds: ['r2', 'r1'] })).toEqual({ type: 'reorder', roomIds: ['r2', 'r1'] });
     const most = Array.from({ length: ROOM_LIMITS.rooms }, (_, i) => `r${i}`);
@@ -71,6 +79,8 @@ describe('parseRoomOp', () => {
     [{ type: 'create', name: 'two\nlines' }],
     [{ type: 'rename', roomId: '', name: 'x' }],
     [{ type: 'color', roomId: 'r1', color: 'red; background:url(x)' }],
+    [{ type: 'alert-level', roomId: 'r1', level: 'deafening' }],
+    [{ type: 'alert-level', roomId: 'r1' }],
     [{ type: 'move', sessionId: 's' }],
     [{ type: 'move', sessionId: 's', roomId: 'r1', roomIndex: 3 }],
     [{ type: 'setRoomIndex', roomId: 'r1', roomIndex: 2 }],
@@ -396,7 +406,32 @@ describe('POST /rooms/ops', () => {
     expect((await call('POST', '/rooms/ops', PHONE, { type: 'rename', roomId: 'mixed', name: 'y' })).status).toBe(202);
   });
 
+  it("a remote device may not set the alert level of a room that holds sessions hidden from it: the level reaches them", async () => {
+    for (const level of ['silent', null]) {
+      const res = await call('POST', '/rooms/ops', PHONE, { type: 'alert-level', roomId: 'mixed', level });
+      expect(res.status, String(level)).toBe(409);
+      expect(res.json.error).toBe('room-has-hidden-sessions');
+    }
+    expect(h.sent).toEqual([]);
+    // A room whose every session it can see is its to set.
+    expect((await call('POST', '/rooms/ops', PHONE, { type: 'alert-level', roomId: 'target', level: 'loud' })).status).toBe(202);
+    expect(h.sent[0].msg.op).toEqual({ type: 'alert-level', roomId: 'target', level: 'loud' });
+  });
+
+  // Dec 14 2026 review: a sub-room with no level of its own follows its parent's, so the parent's level reaches it.
+  it("counts a sub-room's hidden sessions when its level follows the parent's", async () => {
+    const withSub = (over: Partial<Room> = {}) => [...MAC_ROOMS, room('sub', ['hidden'], { parentId: 'target', ...over })];
+    expect((await call('PUT', '/rooms', MAC, { rooms: withSub() })).status).toBe(200);
+    const refused = await call('POST', '/rooms/ops', PHONE, { type: 'alert-level', roomId: 'target', level: 'loud' });
+    expect(refused.status).toBe(409);
+    expect(refused.json.error).toBe('room-has-hidden-sessions');
+    // A sub-room with its own level keeps it: the parent's level no longer reaches it.
+    expect((await call('PUT', '/rooms', MAC, { rooms: withSub({ alertLevel: 'quiet' }) })).status).toBe(200);
+    expect((await call('POST', '/rooms/ops', PHONE, { type: 'alert-level', roomId: 'target', level: 'loud' })).status).toBe(202);
+  });
+
   it('this machine may act on any room, hidden sessions or not', async () => {
+    expect((await call('POST', '/rooms/ops', LAN_TAB, { type: 'alert-level', roomId: 'mixed', level: 'urgent' })).status).toBe(202);
     expect((await call('POST', '/rooms/ops', LAN_TAB, { type: 'delete', roomId: 'secret' })).status).toBe(202);
     expect((await call('POST', '/rooms/ops', LAN_TAB, { type: 'move', sessionId: 'hidden', roomId: 'empty' })).status).toBe(202);
     expect((await call('POST', '/rooms/ops', LAN_TAB, { type: 'rename', roomId: 'no-such-room', name: 'x' })).status).toBe(404);
@@ -416,5 +451,66 @@ describe('POST /rooms/ops', () => {
     expect(res.status).toBe(429);
     // Another device is not held up by it.
     expect((await call('POST', '/rooms/ops', LAN_TAB, { type: 'rename', roomId: 'empty', name: 'x' })).status).toBe(202);
+  });
+});
+
+// ── Sub-rooms (Dec 14 2026) ──────────────────────────────────────────────────────────────────────────────
+
+describe('sub-rooms: the list and the cut', () => {
+  it('keeps a valid parentId and drops one that would nest two levels or name itself', () => {
+    const rooms = parseRoomList({ rooms: [
+      room('p', []), room('c', [], { parentId: 'p' }), room('g', [], { parentId: 'c' }), room('s', [], { parentId: 's' }),
+    ] })!;
+    expect(rooms.map((r) => r.parentId)).toEqual([undefined, 'p', undefined, undefined]);
+  });
+
+  it('takes a nest and a create under a parent as ops', () => {
+    expect(parseRoomOp({ type: 'nest', roomId: 'c', parentId: 'p' })).toEqual({ type: 'nest', roomId: 'c', parentId: 'p' });
+    expect(parseRoomOp({ type: 'nest', roomId: 'c', parentId: null })).toEqual({ type: 'nest', roomId: 'c', parentId: null });
+    expect(parseRoomOp({ type: 'create', name: 'X', parentId: 'p' })).toEqual({ type: 'create', name: 'X', parentId: 'p' });
+    expect(parseRoomOp({ type: 'nest', roomId: 'c' })).toBeNull();
+  });
+
+  it('shows a remote device a parent whose own sessions are hidden when one of its sub-rooms is shared', () => {
+    const rooms = [room('p', ['hidden']), room('c', ['shared'], { parentId: 'p' }), room('q', ['hidden2'])];
+    expect(roomsViewFor(rooms, false, lookup).map((r) => [r.id, r.sessionIds])).toEqual([
+      ['p', []],
+      ['c', ['shared']],
+    ]);
+  });
+});
+
+describe('POST /rooms/ops: sub-rooms', () => {
+  beforeEach(async () => {
+    const rooms = [...MAC_ROOMS, room('sub', ['shared2'], { parentId: 'target' })];
+    expect((await call('PUT', '/rooms', MAC, { rooms })).status).toBe(200);
+  });
+
+  it('hands a valid nest and a create under a parent to the writer', async () => {
+    expect((await call('POST', '/rooms/ops', PHONE, { type: 'nest', roomId: 'empty', parentId: 'target' })).status).toBe(202);
+    expect((await call('POST', '/rooms/ops', PHONE, { type: 'create', name: 'Child', parentId: 'target' })).status).toBe(202);
+    expect(h.sent.map((s) => s.msg.op)).toEqual([
+      { type: 'nest', roomId: 'empty', parentId: 'target' },
+      { type: 'create', name: 'Child', parentId: 'target' },
+    ]);
+  });
+
+  it('refuses a nest two levels deep, into itself, or of a room that has sub-rooms', async () => {
+    for (const op of [
+      { type: 'nest', roomId: 'empty', parentId: 'sub' },
+      { type: 'nest', roomId: 'target', parentId: 'target' },
+      { type: 'nest', roomId: 'target', parentId: 'empty' },
+      { type: 'create', name: 'Deep', parentId: 'sub' },
+    ]) {
+      const res = await call('POST', '/rooms/ops', MAC, op);
+      expect(res.status).toBe(409);
+      expect(res.json.error).toBe('nest-refused');
+    }
+    expect(h.sent).toEqual([]);
+  });
+
+  it('a parent the caller can not see is not found', async () => {
+    const res = await call('POST', '/rooms/ops', PHONE, { type: 'nest', roomId: 'empty', parentId: 'secret' });
+    expect(res.status).toBe(404);
   });
 });

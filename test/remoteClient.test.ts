@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
-  addressPlan, deviceProof, fetchPaths, pair, remoteSessionState, sharedCounts, signIn, unpair,
+  addressPlan, deviceProof, fetchPaths, pair, remoteSessionState, sharedCounts, sharedSnapshot, signIn, unpair,
+  REMOTE_SESSIONS_MAX,
   NEEDS_YOU_STATUSES, PATHS_PROOF_PREFIX, HANDSHAKE_MAX_BYTES, SESSIONS_MAX_BYTES, type FetchLike, type RemoteClientDeps,
 } from '../electron/remote/remoteClient.js';
 // The statuses a session can have, as the remote's own code names them.
@@ -417,5 +418,66 @@ describe('sharedCounts', () => {
     ['JSON null', { status: 200, body: 'null' }],
   ])('is null, for both counts, on %s', async (_name, answer) => {
     expect(await sharedCounts(deps(fakeFetch(() => answer).fetch), LAN, SESSION_TOKEN)).toBeNull();
+  });
+});
+
+// Nov 29 2026: the session strip lists another computer's shared sessions, from the same read the counts come from.
+describe('sharedSnapshot', () => {
+  const NOW = 1_800_000_000_000;
+
+  it('gives the counts and a slim summary of each listed session, newest first', async () => {
+    const body = {
+      a: { sessionId: 'a', title: 'API refactor', projectName: 'api', status: 'working', cliSource: 'claude', lastActivityAt: NOW - 120_000 },
+      b: { sessionId: 'b', title: '', projectName: 'deploy', status: 'approval', startupCommand: '/opt/homebrew/bin/codex --no-daemon', lastActivityAt: NOW },
+      c: { sessionId: 'c', title: 'old', status: 'ended', cliSource: 'claude', lastActivityAt: NOW },
+      d: { sessionId: 'd', title: 'popup', status: 'working', isFloating: true, lastActivityAt: NOW },
+      e: { sessionId: 'e', status: 'idle', startupCommand: 'agy', lastActivityAt: NOW - 1 },
+    };
+    const { fetch, calls } = fakeFetch(() => ({ status: 200, body }));
+    const out = await sharedSnapshot(deps(fetch), LAN, SESSION_TOKEN);
+    expect(calls).toHaveLength(1);
+    expect(out).toEqual({
+      sharedSessions: 5,
+      needsYou: 1,
+      sessions: [
+        { id: 'b', title: 'deploy', status: 'approval', agent: 'codex', lastActivityAt: NOW },
+        { id: 'e', title: 'Untitled session', status: 'idle', agent: 'antigravity', lastActivityAt: NOW - 1 },
+        { id: 'a', title: 'API refactor', status: 'working', agent: 'claude', lastActivityAt: NOW - 120_000 },
+      ],
+    });
+  });
+
+  it('carries nothing beyond what a card draws: no paths, prompts or commands', async () => {
+    const body = { a: {
+      sessionId: 'a', title: 'x', status: 'working', cwd: '/Users/someone/secret', projectPath: '/Users/someone/secret',
+      startupCommand: 'claude --api-key sk-secret', prompts: [{ text: 'private prompt' }], lastActivityAt: NOW,
+    } };
+    const { fetch } = fakeFetch(() => ({ status: 200, body }));
+    const out = await sharedSnapshot(deps(fetch), LAN, SESSION_TOKEN);
+    expect(Object.keys(out?.sessions[0] ?? {}).sort()).toEqual(['agent', 'id', 'lastActivityAt', 'status', 'title']);
+    expect(JSON.stringify(out)).not.toMatch(/secret|private|api-key/);
+  });
+
+  it('drops a session whose id could not be a session id, and caps the list', async () => {
+    const many = Object.fromEntries(Array.from({ length: REMOTE_SESSIONS_MAX + 10 }, (_, i) => [`s${i}`, { sessionId: `s${i}`, status: 'idle', lastActivityAt: i }]));
+    const bad = { 'x y': { sessionId: 'x y', status: 'idle' }, z: { sessionId: 7, status: 'idle' } };
+    const { fetch } = fakeFetch(() => ({ status: 200, body: { ...many, ...bad } }));
+    const out = await sharedSnapshot(deps(fetch), LAN, SESSION_TOKEN);
+    expect(out?.sessions).toHaveLength(REMOTE_SESSIONS_MAX);
+    expect(out?.sessions.some((s) => s.id === 'x y')).toBe(false);
+    expect(out?.sessions[0].id).toBe(`s${REMOTE_SESSIONS_MAX + 9}`);
+  });
+
+  it('cuts a long title and reads an unknown status or agent as unknown', async () => {
+    const body = { a: { sessionId: 'a', title: 'T'.repeat(500), status: 7, cliSource: 'gemini', lastActivityAt: 'soon' } };
+    const { fetch } = fakeFetch(() => ({ status: 200, body }));
+    const [s] = (await sharedSnapshot(deps(fetch), LAN, SESSION_TOKEN))?.sessions ?? [];
+    expect(s.title.length).toBeLessThanOrEqual(120);
+    expect(s).toMatchObject({ status: 'unknown', agent: null, lastActivityAt: null });
+  });
+
+  it('is null when the remote does not answer as expected, like the counts', async () => {
+    const { fetch } = fakeFetch(() => ({ status: 401, body: {} }));
+    expect(await sharedSnapshot(deps(fetch), LAN, SESSION_TOKEN)).toBeNull();
   });
 });

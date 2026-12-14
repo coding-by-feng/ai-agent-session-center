@@ -11,6 +11,7 @@
  * Phone-only (src/__tests__/phoneChunkBoundary.test.ts).
  */
 import { create } from 'zustand';
+import type { QueueImageAttachment } from '@/stores/queueStore';
 
 const STORAGE_KEY = 'aasc.composerDrafts';
 
@@ -46,6 +47,13 @@ interface ComposerDraftState {
    * out the way the composer sends it). The composer clears it when it opens it.
    */
   sheetRequest: ComposerSheetRequest | null;
+  /**
+   * Images for a session's composer to attach (Dec 3 2026: the desktop Formatted view takes the
+   * images AASC typed into Claude's input box along with its text). The composer takes them and clears it.
+   */
+  imagesRequest: { sessionId: string; images: QueueImageAttachment[] } | null;
+  offerImages: (sessionId: string, images: QueueImageAttachment[]) => void;
+  clearImagesRequest: () => void;
   requestSheet: (sessionId: string, sheet: ComposerSheetRequest['sheet']) => void;
   clearSheetRequest: () => void;
 }
@@ -91,6 +99,14 @@ export const useComposerDraftStore = create<ComposerDraftState>((set) => ({
       return { drafts };
     }),
   sheetRequest: null,
+  imagesRequest: null,
+  offerImages: (sessionId, images) =>
+    set((s) => {
+      if (images.length === 0) return s;
+      const earlier = s.imagesRequest?.sessionId === sessionId ? s.imagesRequest.images : [];
+      return { imagesRequest: { sessionId, images: [...earlier, ...images] } };
+    }),
+  clearImagesRequest: () => set({ imagesRequest: null }),
   requestSheet: (sessionId, sheet) => set({ sheetRequest: { sessionId, sheet } }),
   clearSheetRequest: () => set({ sheetRequest: null }),
 }));

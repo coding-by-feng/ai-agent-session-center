@@ -1,0 +1,6 @@
+/* ViewModeSwitch: the List view / Card view pair, never shrunk or split across lines. */
+.root {
+  display: inline-flex;
+  flex: none;
+  gap: 4px;
+}

@@ -48,7 +48,12 @@ describe('findBrain', () => {
 
   it('answers no_central when no central can be chosen', () => {
     expect(findBrain(deps({ centrals: () => [] }))).toEqual({ problem: 'no_central' });
-    expect(findBrain(deps({ centrals: () => [central('a'), central('b')] }))).toEqual({ problem: 'no_central' });
+    expect(findBrain(deps({ centrals: () => [central('a'), central('b')] }))).toEqual({ problem: 'no_choice' });
+    expect(new BrainError('no_choice').spoken).toContain('Choose a Voice central in Settings');
+  });
+
+  it('never answers with another central than the chosen one, gone or not', () => {
+    expect(findBrain(deps({ preferredCentralId: () => 'gone', centrals: () => [central('a')] }))).toEqual({ problem: 'not_running' });
   });
 
   it('answers not_running when the central has no live terminal', () => {

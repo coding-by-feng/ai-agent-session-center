@@ -12,6 +12,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRoomStore, type Room } from '@/stores/roomStore';
 import { useUiStore } from '@/stores/uiStore';
+import { useBuiltinSeatsOffered } from '@/hooks/useBuiltinSeat';
+import { useMcpStore } from '@/stores/mcpStore';
 import { useCentralSessionsShown } from '@/stores/centralFeatureStore';
 import { detectCli } from '@/lib/cliDetect';
 import { isListedSession, numberedSessions, sortSessionsByActivity } from '@/lib/sessionSort';
@@ -67,11 +69,14 @@ export function useSessionStrip(
   searchQuery = '',
 ): SessionStrip {
   const sessionSortMode = useUiStore((s) => s.sessionSortMode);
+  const projectOrder = useUiStore((s) => s.projectOrder);
   const selectedRoomIds = useUiStore((s) => s.selectedRoomIds);
   const pinnedRoomHidden = useUiStore((s) => s.pinnedRoomHidden);
   const recentExpanded = useUiStore((s) => s.recentRoomExpanded);
   // No CENTRAL frame while central sessions are off (centralFeatureStore).
   const showCentral = useCentralSessionsShown();
+  const seatsOffered = useBuiltinSeatsOffered();
+  const globalSeatId = useMcpStore((s) => [...s.centrals.values()].find((c) => c.builtin === 'global')?.centralId);
   const rooms = useRoomStore((s) => s.rooms);
   const sortByActivity = sessionSortMode === 'activity';
 
@@ -205,9 +210,12 @@ export function useSessionStrip(
       recentIds: recentIdsKey && !searching ? recentIdsKey.split('\n') : [],
       showPinned: !pinnedRoomHidden && !searching,
       showCentral: showCentral && !searching,
+      keepCentral: seatsOffered && !searching,
+      globalSeatId,
       keepRecent: recentPutDown.length > 0 && !searching,
+      projectOrder,
     }),
-    [matchedSessions, sortedSessions, rooms, sessionSortMode, recentIdsKey, pinnedRoomHidden, showCentral, searching, recentPutDown.length],
+    [matchedSessions, sortedSessions, rooms, sessionSortMode, recentIdsKey, pinnedRoomHidden, showCentral, seatsOffered, globalSeatId, searching, recentPutDown.length, projectOrder],
   );
 
   return {

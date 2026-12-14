@@ -1,0 +1,182 @@
+/* The phone Agenda's desktop features (Dec 9 2026): quick filters, Focus, in progress, the task sheet's
+   actions, links, session chips and pickers. The shared list and sheet look is PhoneViews.module.css. */
+
+/* All · Today · Overdue · Stale, with counts: one row that scrolls sideways rather than squeeze. */
+.quick {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin: 0 -4px;
+  padding: 0 4px;
+}
+.quick::-webkit-scrollbar { display: none; }
+
+.quickChip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--border-subtle-strong, var(--border-subtle));
+  border-radius: 22px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background-color 150ms, border-color 150ms;
+}
+.quickChip:active { background: var(--bg-subtle); }
+.quickChip:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 2px; }
+.quickChip[aria-pressed='true'] {
+  border-color: var(--accent-text, var(--accent-cyan));
+  background: color-mix(in srgb, var(--accent-cyan) 14%, transparent);
+  font-weight: 600;
+}
+.quickCount { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+
+/* FOCUS heads the list and folds. */
+.focusHeading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  border: 0;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+}
+.focusHeading:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: -2px; }
+
+/* An in-progress row: an accent line along its top, as the desktop card's sweep (static here). */
+.started { box-shadow: inset 0 2px 0 var(--accent-text, var(--accent-cyan)); }
+
+.progress { color: var(--accent-text, var(--accent-cyan)); font-weight: 600; }
+.overdue { color: color-mix(in srgb, var(--accent-red) 70%, var(--text-primary)); font-weight: 600; }
+.muted { color: var(--text-secondary); }
+
+.notice {
+  margin: 8px 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* The task sheet: Start / Focus / Move up / Move down, one row that wraps as one unit. */
+.actions,
+.sheetButtons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+/* The kit Button is 32px tall, sized for a mouse; on the phone every sheet button is a 44px target. */
+.actions > button,
+.sheetButtons > button,
+.tall { min-height: 44px; }
+/* Unlink: a 44px square, so the chip keeps one height. */
+.unlink { min-width: 44px; min-height: 44px; border-radius: 22px; }
+
+.block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.blockLabel {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.links {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.link {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  overflow: hidden;
+  color: var(--accent-text, var(--accent-cyan));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chips {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border-subtle-strong, var(--border-subtle));
+  border-radius: 22px;
+}
+.chip[data-ended] { opacity: 0.7; }
+
+.chipOpen {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 4px 0 14px;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.chipOpen[aria-disabled='true'] { cursor: default; color: var(--text-secondary); }
+.chipOpen:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: -2px; border-radius: 22px; }
+
+/* Link a session: one 44px row per live session. */
+.pickList {
+  margin: 0;
+  padding: 0 0 8px;
+  list-style: none;
+}
+
+.pick {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.pick:active { background: var(--bg-subtle); }
+.pick:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: -2px; }
+.pickName { font-size: 15px; }
+.pickMeta { color: var(--text-secondary); font-size: 12px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .quickChip { transition: none; }
+}

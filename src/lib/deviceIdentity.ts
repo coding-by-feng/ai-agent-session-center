@@ -132,6 +132,16 @@ export function getClientId(): string {
   return memoryClientId;
 }
 
+/**
+ * A fresh id, stored for this profile, when the server refused the old one: another sign-in owns it
+ * (server clientBinding.ts, `client_id_refused`). Other open tabs keep the id they hold in memory.
+ */
+export function renewClientId(): string {
+  memoryClientId = randomId();
+  writeStorage(CLIENT_ID_KEY, memoryClientId);
+  return memoryClientId;
+}
+
 /** One per window (JS context). Never persisted: a new window is a new identity. */
 let windowNonce: string | null = null;
 

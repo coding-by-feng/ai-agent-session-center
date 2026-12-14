@@ -52,6 +52,28 @@
 
 .navAction:active { background: var(--ph-fill-strong); }
 
+/* The Sessions bar's Agenda button (Dec 5 2026): the open-task count on its corner, so the button keeps
+   the bar's target size. */
+.navActionBadged { position: relative; }
+.navActionCount {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: var(--ph-radius-pill);
+  background: var(--ph-accent);
+  color: var(--ph-on-accent);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
 .navAction:focus-visible {
   outline: 2px solid var(--ph-focus);
   outline-offset: -2px;

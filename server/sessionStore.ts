@@ -22,19 +22,22 @@ import {
 } from './constants.js';
 
 // Sub-module imports
+import { noteSessionHandsOff, noteSessionLaunch } from './sessionLaunch.js';
 import { matchSession, detectHookSource, findSplitTwin, foldSplitPair } from './sessionMatcher.js';
 import { startApprovalTimer, clearApprovalTimer, hasChildProcesses, toolCallInFlight } from './approvalDetector.js';
 import { withBtwAnswer } from './btwCapture.js';
 import { toBackgroundTasks, FINISHED_TASK_STATUSES } from './backgroundTasks.js';
-import { closeTerminal, registerTerminalExitCallback, registerTerminalFaultCallback, registerTerminalBtwCallback, registerTerminalSuggestionCallback, watchTerminalForSuggestion, getTerminalOutputBuffer, getTerminalOutputTail, getTerminals, getTerminalByPtyPid, getForegroundProcess, tapTerminalOutput } from './sshManager.js';
+import { closeTerminal, registerTerminalExitCallback, registerTerminalFaultCallback, registerTerminalUpdateBannerCallback, registerTerminalBtwCallback, registerTerminalSuggestionCallback, watchTerminalForSuggestion, getTerminalOutputBuffer, getTerminalOutputTail, getTerminals, getTerminalByPtyPid, getForegroundProcess, tapTerminalOutput } from './sshManager.js';
+import { markUpdatePending } from './cliUpdateRestart.js';
 import { createCodexTrust } from './codexTrust.js';
-import { watchCodexReady } from './codexReadyWatch.js';
+import { watchCodexReady, type CodexReadyWatch } from './codexReadyWatch.js';
 import { forgetTerminalHeard, noteTerminalHeard, terminalHeard } from './heardTerminals.js';
 import { isAgentProcessName } from './mobile/phoneProfile.js';
 import { checkTurnInterrupted, readTranscriptTail, TYPED_PROMPT_MARKER_MS, type StoppedTurn } from './transcriptInterrupt.js';
 import { emitTerminalHook } from './hookSignals.js';
 import { asksForProceed, lastAnswerAsksForProceed } from './proceedRequest.js';
 import { isCodexSession } from './sessionKillPolicy.js';
+import type { CodexStartupRetry } from './codexStartupRetry.js';
 import { stripCodexMemoryCitation } from './codexMemoryCitation.js';
 import {
   findPendingSubagentMatch, handleTeamMemberEnd, addPendingSubagent,
@@ -47,6 +50,7 @@ import { trackSubagentEvent, forgetSubagentSession, subagentIdentity, endAllRuns
 import type { DiscoveredProcess } from './processMonitor.js';
 import { startAutoIdle, stopAutoIdle, startPendingResumeCleanup, stopPendingResumeCleanup } from './autoIdleManager.js';
 import { migrateControl, dropControl } from './presenceManager.js';
+import { rekeyBrowser } from './browserControl.js';
 import {
   upsertSession as dbUpsertSession,
   updateSessionTitle as dbUpdateTitle,
@@ -57,6 +61,7 @@ import {
   getPromptsForSession as dbGetPrompts,
   insertFullPrompt as dbInsertFullPrompt,
 } from './db.js';
+import { savePromptImages } from './promptImages.js';
 import { toArchivedSession, pushPrompt, trimCurrentPrompt, toolInputDetail, dropStaleToolDetail } from './sessionTrim.js';
 import { nextPendingRequest, guessPendingRequest, requestCliOf } from './pendingRequests.js';
 import { nextCompacting } from './compactingState.js';
@@ -72,8 +77,11 @@ import type { HookPayload } from '../src/types/hook.js';
 import type { TerminalConfig } from '../src/types/terminal.js';
 import type { TeamSerialized } from '../src/types/team.js';
 import { initialRemoteVisible, isShareNewSessionsOn } from './shareDefault.js';
+import { scrollbackStore } from './scrollbackStore.js';
+import { releaseRestoreLaunch } from './launchQueue.js';
 import { inferCliSource } from './agentCli.js';
 import { nextPinOrder, placeVisiblePins, planPinnedOrder } from '../src/lib/pinOrder.js';
+import { legacyFlags, ownAlertLevel, type AlertLevel } from '../src/lib/attention.js';
 
 const sessions = new Map<string, Session>();
 const projectSessionCounters = new Map<string, number>();
@@ -94,7 +102,7 @@ export { terminalHeard };
  * a card the prompt route takes. `current` is the hook's own card (its delta carries the change); any other card of
  * the terminal (a duplicate left by an adoption) is broadcast here.
  */
-function hearTerminal(terminalId: string | null | undefined, current: Session): void {
+function hearTerminal(terminalId: string | null | undefined, current: Session | null): void {
   if (!terminalId) return;
   noteTerminalHeard(terminalId);
   for (const s of sessions.values()) {
@@ -270,6 +278,7 @@ export function loadSnapshot(): { mqOffset: number } | null {
       // running reopens its run on its next tool call (subagentTracker.ts).
       if (session.subagents?.length) session.subagents = endAllRuns(session.subagents, Date.now());
 
+      noteSessionLaunch(session);
       // Skip sessions that were already ended
       if (session.status === SESSION_STATUS.ENDED) {
         ended++;
@@ -999,6 +1008,8 @@ export function handleEvent(hookData: HookPayload): HandleEventResult | null {
     log.debug('session', `Interruption cleared for ${session_id?.slice(0, 8)} by ${hook_event_name}`);
     session.interruption = null;
   }
+  // Any hook means the CLI is up: a start-up failure shown on the card is over (Dec 11 2026).
+  if (session.startupError) session.startupError = null;
 
   // Claude's suggested next prompt (promptSuggestionCapture.ts) answers the turn that just ended:
   // any hook of a new turn, the end of this one or a /clear makes it stale. A Stop watches again.
@@ -1072,6 +1083,15 @@ export function handleEvent(hookData: HookPayload): HandleEventResult | null {
   if ('transcript_path' in hookData && hookData.transcript_path && hookData.transcript_path !== session.transcriptPath) {
     session.transcriptPath = hookData.transcript_path;
   }
+
+  // Every hook carries the session's permission mode, and Shift+Tab changes it mid-session (Nov 25 2026): read at
+  // SessionStart and PermissionRequest only, a central switched to `auto` kept a null mode, `centralCap` answered
+  // `default`, and the worker card it asked for was refused. An event without one keeps the mode. `plan` is a passing
+  // stop, never recorded here, so a restart does not reopen in it (a session STARTED in plan still records it below).
+  const eventMode = 'permission_mode' in hookData && typeof hookData.permission_mode === 'string' ? hookData.permission_mode : '';
+  if (eventMode !== '' && eventMode !== 'plan' && eventMode !== session.permissionMode) session.permissionMode = eventMode;
+  // A restored launch holds one of the few restore slots until its CLI reports (launchQueue.ts, Nov 25 2026).
+  if (session.terminalId) releaseRestoreLaunch(session.terminalId);
 
   const statusBefore = session.status;
   switch (hook_event_name) {
@@ -1173,6 +1193,8 @@ export function handleEvent(hookData: HookPayload): HandleEventResult | null {
       // writing the original here means the OR IGNORE dedup keeps the full row.
       // Same timestamp on both, or the UNIQUE(session_id, timestamp) key misses.
       dbInsertFullPrompt(session.sessionId, promptText, promptAt);
+      // Its images live only in Claude's temp cache: AASC keeps a copy for the queue's History (promptImages.ts).
+      void savePromptImages(session.sessionId, promptText, promptAt);
       // Enforces the 50-entry cap AND a total character budget — a single pasted
       // file could otherwise make one session's history a megabyte on its own.
       pushPrompt(session.promptHistory, { text: promptText, timestamp: promptAt });
@@ -1276,7 +1298,10 @@ export function handleEvent(hookData: HookPayload): HandleEventResult | null {
       // text in the hook: the transcript says.
       if (responseText) {
         session.pendingProceedAt = asksForProceed(responseText) ? Date.now() : null;
+        // Dec 10 2026: a missing or false P could not be traced (nothing logged where it is decided).
+        log.debug('session', `proceed ${session.pendingProceedAt ? 'owed' : 'not owed'} on ${session.sessionId.slice(0, 8)} (Stop text, ${String(responseText).length} chars, ends ${JSON.stringify(String(responseText).slice(-80))})`);
       } else {
+        log.debug('session', `proceed: Stop on ${session.sessionId.slice(0, 8)} carried no answer text; reading the transcript`);
         session.pendingProceedAt = null;
         scheduleProceedCheck(
           session,
@@ -1361,7 +1386,7 @@ export function handleEvent(hookData: HookPayload): HandleEventResult | null {
       session.waitingDetail = ('tool_input' in hookData && hookData.tool_input)
         ? `Approve ${permTool}: ${summarizeToolInput(hookData.tool_input as Record<string, unknown>, permTool)}`
         : `Approve ${permTool}`;
-      session.permissionMode = ('permission_mode' in hookData ? hookData.permission_mode : undefined) || null;
+      // The mode itself is recorded above, for every event; a request without one keeps it rather than blanking it.
       eventEntry.detail = `Permission request: ${permTool}`;
       break;
     }
@@ -1525,6 +1550,8 @@ export function handleEvent(hookData: HookPayload): HandleEventResult | null {
     // that no longer exists — silently demoting the device that just launched
     // the session to a spectator on it.
     migrateControl(session.replacesId, session_id);
+    // Its own browser (Dec 14 2026) follows too: its tabs and sign-ins stay with the card.
+    rekeyBrowser(session.replacesId, session_id);
   }
   // Clean up one-time re-key flag
   delete session.replacesId;
@@ -1671,9 +1698,38 @@ export function setLaunchResumeId(sessionId: string, resumeId: string): void {
   if (!session || session.sessionId === resumeId) return;
   const updated = { ...session, launchResumeId: resumeId };
   sessions.set(sessionId, updated);
+  noteSessionLaunch(updated);
   invalidateSessionsCache();
   // The workspace auto-save reads it off the client's copy, which may hear nothing else until a prompt.
   broadcastAsync({ type: WS_TYPES.SESSION_UPDATE, session: { ...updated } }).catch(() => { /* the next update carries it */ });
+}
+
+/**
+ * A Switch agent (agentSwitch.ts, Dec 11 2026): the card now runs `cliSource` from `startupCommand`. The previous
+ * agent's model, effort, runtime and transcript go (they were its own), and `agentHistory` gains the one it left.
+ * Set right after the restart opened the new terminal and before the new agent's first hook: Priority 3 adopts a
+ * CONNECTING card only for its own agent.
+ */
+export function setSessionAgent(sessionId: string, patch: { cliSource: string; startupCommand: string; agentHistory: NonNullable<Session['agentHistory']> }): Session | null {
+  const id = resolveSessionId(sessionId) ?? sessionId;
+  const session = sessions.get(id);
+  if (!session) return null;
+  const updated: Session = {
+    ...session,
+    cliSource: patch.cliSource,
+    startupCommand: patch.startupCommand,
+    agentHistory: patch.agentHistory,
+    model: '',
+    effortLevel: undefined,
+    runtime: undefined,
+    transcriptPath: undefined,
+    launchResumeId: undefined,
+  };
+  sessions.set(id, updated);
+  noteSessionLaunch(updated);
+  invalidateSessionsCache();
+  broadcastAsync({ type: WS_TYPES.SESSION_UPDATE, session: { ...updated } }).catch(() => { /* the next update carries it */ });
+  return { ...updated };
 }
 
 /**
@@ -1833,12 +1889,13 @@ export async function createTerminalSession(terminalId: string, config: Terminal
   if (config.pinned) session.pinned = config.pinned;
   // Its place in PINNED, else the end: a restored pin keeps its slot, a new one goes last.
   if (config.pinned) session.pinOrder = config.pinOrder ?? nextPinOrder(sessions.values());
-  if (config.muted) session.muted = config.muted;
-  // Hands-off (server/mcp) survives a restore like muted does, and is on the first broadcast.
+  // The alert level (src/lib/attention.ts): a restore's own level, else its older switches as one, with the
+  // switches kept as its mirror, so older clients read the same thing.
+  applyAlertLevel(session, ownAlertLevel(config) ?? null);
+  // Hands-off (server/mcp) survives a restore like the level does, and is on the first broadcast.
   if (config.handsOff) session.handsOff = true;
   // The Automation mark is on the card from its first broadcast, so the next auto-save keeps it.
   if (config.hookLevel === 'lite') session.hookLevel = 'lite';
-  if (config.alerted) session.alerted = config.alerted;
   if (config.accentColor) session.accentColor = config.accentColor;
   if (config.characterModel) session.characterModel = config.characterModel;
   // A central (server/mcp) is a property of its card from the first broadcast: the registry finds the
@@ -1880,15 +1937,23 @@ export async function createTerminalSession(terminalId: string, config: Terminal
   // keep the process up or surface as an unhandled rejection (Ruling P4-44).
   const local = LOCAL_TERMINAL_HOSTS.has(config.host || 'localhost');
   const localFolder = local ? workDir : null;
-  const leave = (reason: string): void => {
-    leaveConnecting(terminalId, command, agentCli, localFolder, reason).catch((err: unknown) => {
+  const leave = (reason: string, atItsInput = true): void => {
+    leaveConnecting(terminalId, command, agentCli, localFolder, reason, atItsInput).catch((err: unknown) => {
       log.error('session', `Leaving connecting (${reason}) for ${terminalId} failed: ${err instanceof Error ? err.message : String(err)}`);
     });
   };
-  let codexWatch: (() => void) | null = null;
-  const timer = setTimeout(() => {
+  let codexWatch: CodexReadyWatch | null = null;
+  const watch = { settled: (): boolean => codexWatch?.showsInput() ?? true };
+  const openedAt = Date.now();
+  const codexUnheard = (): boolean => codexWatch !== null && sessions.get(terminalId)?.startHeard === false;
+  const stopWatch = (): void => {
     if (codexWatch) stopCodexReadyWatch(terminalId, codexWatch);
-    leave('connecting timeout');
+  };
+  const timer = setTimeout(() => {
+    // A Codex the timeout marks unheard is watched on: a restore starts its CLIs a few at a time, so this one may not
+    // have opened yet, and Codex reports in only at its first prompt.
+    leave('connecting timeout', watch.settled());
+    if (!codexUnheard()) stopWatch();
   }, agentCli ? 30_000 : 3_000);
   timer.unref?.();
   // A terminal id can be reused (a resume, `/terminals/register`): an older card's watch must not judge this one.
@@ -1897,13 +1962,18 @@ export async function createTerminalSession(terminalId: string, config: Terminal
   // A trusted local Codex leaves as soon as its input row is drawn and settled, not at 30 s (codexReadyWatch.ts).
   if (CODEX_COMMAND_RE.test(command) && localFolder !== null) {
     const cancel = watchCodexReady({
-      stillConnecting: () => sessions.get(terminalId)?.status === (SESSION_STATUS.CONNECTING as string),
+      stillConnecting: () => {
+        const waiting = Date.now() - openedAt < CODEX_WATCH_MAX_MS && (sessions.get(terminalId)?.status === (SESSION_STATUS.CONNECTING as string) || codexUnheard());
+        if (!waiting) stopWatch();
+        return waiting;
+      },
       atInput: () => codexAtItsInput(terminalId, command, localFolder),
       tapOutput: (listener) => tapTerminalOutput(terminalId, listener),
       onReady: () => {
         stopCodexReadyWatch(terminalId, cancel);
         clearTimeout(timer);
-        leave('its Codex input settled');
+        if (codexUnheard()) hearTerminal(terminalId, null);
+        else leave('its Codex input settled');
       },
     });
     codexWatch = cancel;
@@ -1920,13 +1990,14 @@ export async function createTerminalSession(terminalId: string, config: Terminal
  * Codex too (it sends its first hook only at its first prompt), except where it waits at its input (Ruling P4-46).
  * A plain shell never hooks and is never marked.
  */
-async function leaveConnecting(terminalId: string, command: string, agentCli: boolean, localFolder: string | null, reason: string): Promise<void> {
+async function leaveConnecting(terminalId: string, command: string, agentCli: boolean, localFolder: string | null, reason: string, atItsInput: boolean): Promise<void> {
   const s = sessions.get(terminalId);
   if (!s || s.status !== (SESSION_STATUS.CONNECTING as string)) return;
   s.status = SESSION_STATUS.IDLE;
   if (agentCli && !terminalHeard(terminalId)) {
     // Codex at its input in a folder it trusts is heard by its trust record (Ruling P4-52); anything else waits.
-    if (codexAtItsInput(terminalId, command, localFolder)) noteTerminalHeard(terminalId);
+    // `atItsInput` false: its screen shows something else (an update menu), whatever the folder.
+    if (atItsInput && codexAtItsInput(terminalId, command, localFolder)) noteTerminalHeard(terminalId);
     else s.startHeard = false;
   }
   s.animationState = ANIMATION_STATE.IDLE;
@@ -1948,6 +2019,8 @@ async function leaveConnecting(terminalId: string, command: string, agentCli: bo
 
 /** Hosts whose folders are this Mac's: only there is the owner's Codex trust record the one that applies. */
 const LOCAL_TERMINAL_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '::1']);
+/** How long a Codex that has not reported in is watched for its input row. */
+const CODEX_WATCH_MAX_MS = 10 * 60_000;
 const CODEX_COMMAND_RE = /^(?:\S*\/)?codex(?:\s|$)/;
 /** The early-leave watch of each new Codex card still connecting, by terminal id. */
 const codexReadyWatches = new Map<string, () => void>();
@@ -2061,6 +2134,8 @@ export function deleteSessionFromMemory(sessionId: string): boolean {
   dropControl(resolvedId);
   sessions.delete(resolvedId);
   invalidateSessionsCache();
+  // A killed or closed card's output saved at the last quit must not outlive it (scrollbackStore.ts).
+  scrollbackStore.forget(resolvedId);
   return true;
 }
 
@@ -2101,9 +2176,13 @@ export function clearAllSessions(): { removed: number; savedOutputs: SavedTermin
     const session = sessions.get(id);
     if (!session) continue;
 
-    // Capture terminal output buffer BEFORE killing the terminal
-    if (session.terminalId) {
-      const buf = getTerminalOutputBuffer(session.terminalId);
+    // Capture terminal output buffer BEFORE killing the terminal. After a server restart a session
+    // has no terminal yet: its output is the ring saved at the last quit (scrollbackStore.ts, Nov 25 2026).
+    {
+      const live = session.terminalId ? getTerminalOutputBuffer(session.terminalId) : null;
+      // Always consumed: a live ring is newer than the file, and a file must never be handed out twice.
+      const saved = scrollbackStore.take(session.sessionId);
+      const buf = live ?? saved?.toString('base64') ?? null;
       if (buf) {
         // Key by the RAW sshConfig.workingDir, not the resolved projectPath:
         // the client's workspace snapshot carries cfg.workingDir verbatim
@@ -2120,7 +2199,7 @@ export function clearAllSessions(): { removed: number; savedOutputs: SavedTermin
         // session's scrollback into another's fresh PTY.
         savedOutputs.push({ key, sessionId: session.sessionId, data: buf });
       }
-      closeTerminal(session.terminalId);
+      if (session.terminalId) closeTerminal(session.terminalId);
     }
     if (session.opsTerminalId) {
       closeTerminal(session.opsTerminalId);
@@ -2159,9 +2238,13 @@ export function setSummary(sessionId: string, summary: string): Session | null {
  * column) and write the column directly. An empty string clears the remark.
  */
 export function setSessionRemark(sessionId: string, remark: string): Session | null {
-  const session = sessions.get(sessionId);
-  if (session) { session.remark = remark; invalidateSessionsCache(); dbUpdateRemark(sessionId, remark); }
-  return session ? { ...session } : null;
+  // By any id the card had: a central still holds the one it was opened under.
+  const session = sessions.get(resolveSessionId(sessionId) ?? sessionId);
+  if (!session) return null;
+  session.remark = remark;
+  invalidateSessionsCache();
+  dbUpdateRemark(session.sessionId, remark);
+  return { ...session };
 }
 
 /**
@@ -2182,7 +2265,7 @@ export function setSessionAsleep(sessionId: string, at: number): Session | null 
 }
 
 export function setSessionPinned(sessionId: string, pinned: boolean): void {
-  const session = sessions.get(sessionId);
+  const session = sessions.get(resolveSessionId(sessionId) ?? sessionId);
   if (!session) return;
   // A new pin goes to the bottom of PINNED; unpinning gives up the place (server/pinOrder.ts).
   if (pinned && !session.pinned) session.pinOrder = nextPinOrder(sessions.values());
@@ -2260,9 +2343,36 @@ export function setSessionHookLevel(sessionId: string, hookLevel: SessionHookLev
   return { ...session };
 }
 
-export function setSessionMuted(sessionId: string, muted: boolean): void {
-  const session = sessions.get(sessionId);
-  if (session) { session.muted = muted; invalidateSessionsCache(); }
+/**
+ * A session's own alert level on the card, and the older switches as its mirror (Silent is `muted`, Loud and Urgent
+ * are `alerted`), so a Client edition or an older phone build reads the same thing. Null clears it: the session follows
+ * its room's level, else the default (src/lib/attention.ts). In place, like every setter here.
+ */
+function applyAlertLevel(session: Session, level: AlertLevel | null): void {
+  const flags = legacyFlags(level);
+  if (level) session.alertLevel = level;
+  else delete session.alertLevel;
+  if (flags.muted) session.muted = true;
+  else delete session.muted;
+  if (flags.alerted) session.alerted = true;
+  else delete session.alerted;
+}
+
+/**
+ * Set a session's own alert level, or with null let it follow its room and the default (server/alertLevelRouter.ts,
+ * which also maps the older Mute and Alert routes onto it). Every window is told with a `session_update`, and one
+ * waiting in the 20 ms batch is dropped (the new card holds everything it did). Follows a re-keyed id. Returns the
+ * card as it now is, or null when there is none.
+ */
+export function setSessionAlertLevel(sessionId: string, level: AlertLevel | null): Session | null {
+  const id = resolveSessionId(sessionId);
+  const session = id === null ? undefined : sessions.get(id);
+  if (id === null || !session) return null;
+  applyAlertLevel(session, level);
+  invalidateSessionsCache();
+  dropPendingSessionUpdates(session.sessionId);
+  void broadcastAsync({ type: WS_TYPES.SESSION_UPDATE, session: { ...session } });
+  return { ...session };
 }
 
 /**
@@ -2288,15 +2398,11 @@ export function setSessionHandsOff(sessionId: string, on: boolean): Session | nu
   // swapped-in copy would leave them writing the Esc hold onto a card nobody reads.
   if (on) session.handsOff = true;
   else delete session.handsOff;
+  noteSessionHandsOff(session, on);
   invalidateSessionsCache();
   dropPendingSessionUpdates(session.sessionId);
   void broadcastAsync({ type: WS_TYPES.SESSION_UPDATE, session: { ...session } });
   return { ...session };
-}
-
-export function setSessionAlerted(sessionId: string, alerted: boolean): void {
-  const session = sessions.get(sessionId);
-  if (session) { session.alerted = alerted; invalidateSessionsCache(); }
 }
 
 export function setSessionAccentColor(sessionId: string, color: string): void {
@@ -2363,6 +2469,12 @@ export function resumeSession(sessionId: string): { error: string } | { ok: true
   return { ok: true, terminalId: session.lastTerminalId, session: { ...session } };
 }
 
+/** Would a relaunch of this card fold it with a twin first (`healSplitCard`)? */
+export function hasSplitTwin(sessionId: string): boolean {
+  const card = sessions.get(sessionId);
+  return card !== undefined && findSplitTwin(card, sessions) !== null;
+}
+
 /**
  * Fold a split pair into one card before a relaunch, and return the id to relaunch.
  * A card whose first hook was lost stays keyed by its terminal id while a twin under the real
@@ -2387,6 +2499,7 @@ export function healSplitCard(sessionId: string): string {
   sessionAliases.set(sessionId, realId);
   dbMigrateSessionId(sessionId, realId);
   migrateControl(sessionId, realId);
+  rekeyBrowser(sessionId, realId);
   invalidateSessionsCache();
   broadcastAsync({ type: WS_TYPES.SESSION_UPDATE, session: { ...merged } }).catch(() => { /* the relaunch broadcasts again */ });
   delete merged.replacesId;
@@ -2443,6 +2556,8 @@ export function reconnectSessionTerminal(
     detail: `New terminal ${newTerminalId?.slice(0, 8)} for ${awaitsHooks ? 'agent reconnect' : 'shell reconnect'}`,
   });
 
+  // Who owned it before is on record by its terminal: written now, not at the next hook (Codex's comes with a prompt).
+  noteSessionLaunch(session);
   invalidateSessionsCache();
   log.info('session', `RECONNECT: session ${sessionId?.slice(0, 8)} → new terminal ${newTerminalId?.slice(0, 8)}`);
 
@@ -2468,6 +2583,16 @@ export function clearSessionCentral(sessionId: string): Session | null {
   sessions.set(sessionId, plain);
   invalidateSessionsCache();
   return { ...plain };
+}
+
+/** A global central's name on its card, when a relaunch gave it one (from before names) or a number after it. */
+export function setSessionCentralName(sessionId: string, name: string): Session | null {
+  const session = sessions.get(sessionId);
+  if (!session?.central || session.central.name === name) return null;
+  const named = { ...session, central: { ...session.central, name } };
+  sessions.set(sessionId, named);
+  invalidateSessionsCache();
+  return { ...named };
 }
 
 /**
@@ -2744,11 +2869,35 @@ registerTerminalExitCallback((terminalId: string) => {
 // Deliberately does NOT touch `session.status`: the turn really has ended, and
 // re-labelling it would confuse the queue's own gates. The interruption is a
 // separate, additive fact about WHY it ended.
+let codexStartupRetry: CodexStartupRetry | null = null;
+/** Wired by server/index.ts, which can reach the Restart path (apiRouter.ts) without an import cycle. */
+export function setCodexStartupRetry(retry: CodexStartupRetry | null): void {
+  codexStartupRetry = retry;
+}
+
+/** Show on the card that its Codex failed to start and was not (or no longer) relaunched. */
+export function markSessionStartupFailed(sessionId: string, line: string, retried: boolean): void {
+  const session = sessions.get(resolveSessionId(sessionId) ?? sessionId);
+  if (!session || session.status === SESSION_STATUS.ENDED) return;
+  session.startupError = { line, retried, at: Date.now() };
+  invalidateSessionsCache();
+  void broadcastSessionUpdate(session);
+}
+
 registerTerminalFaultCallback((terminalId: string, fault) => {
   for (const [id, session] of sessions) {
     // Ops shells are bare login shells — they never run an agent turn.
     if (session.terminalId !== terminalId) continue;
     if (session.status === SESSION_STATUS.ENDED) continue;
+    if (fault.kind === 'startup_failed') {
+      // A Codex that has not started a turn (Dec 11 2026): relaunched once (codexStartupRetry.ts). The same
+      // words in a working session are its turn's business, not a start-up failure.
+      const starting = session.status === SESSION_STATUS.IDLE || session.status === SESSION_STATUS.CONNECTING;
+      if (!starting || !isCodexSession(session) || !codexStartupRetry) return;
+      const outcome = codexStartupRetry.onFailure(id, fault.line);
+      log.info('session', `CODEX START FAILED on ${id.slice(0, 8)} (${outcome}): ${fault.line.slice(0, 80)}`);
+      return;
+    }
     session.interruption = {
       kind: fault.kind,
       line: fault.line,
@@ -2757,6 +2906,19 @@ registerTerminalFaultCallback((terminalId: string, fault) => {
     log.info('session', `INTERRUPTION ${fault.kind} on ${id.slice(0, 8)}: ${fault.line.slice(0, 80)}`);
     invalidateSessionsCache();
     void broadcastSessionUpdate(session);
+    return;
+  }
+});
+
+// ---- Claude Code updated itself (updateBannerDetector.ts) -------------------
+// The running CLI keeps the old binary until it is restarted; cliUpdateRestart.ts restarts the card
+// once it is safe. Marked here, restarted by its sweep.
+registerTerminalUpdateBannerCallback((terminalId: string) => {
+  for (const [id, session] of sessions) {
+    if (session.terminalId !== terminalId) continue;
+    if (session.status === SESSION_STATUS.ENDED) continue;
+    markUpdatePending(id, terminalId);
+    log.info('session', `CLI update installed on ${id.slice(0, 8)}: restart pending`);
     return;
   }
 });
@@ -3008,13 +3170,24 @@ function declinedOpenDialog(session: Session, stopped: StoppedTurn): boolean {
   return callTurns.get(session)?.get(toolUseId) === stopped.turnId;
 }
 
+/**
+ * The stopped turn is the running prompt under the new id Claude gave it: a prompt submitted while
+ * Claude was still busy (its Stop hooks) is queued, and runs under a NEW promptId, so its
+ * UserPromptSubmit's id never matches the marker (Dec 8 2026: Stop "did nothing"). Its first entry
+ * was written after that submit; an older turn's was written before it.
+ */
+function renamedRunningTurn(stopped: StoppedTurn, promptedAt: number | undefined): boolean {
+  return promptedAt !== undefined && typeof stopped.turnStartedAt === 'number' && stopped.turnStartedAt >= promptedAt;
+}
+
 function endTurnStoppedByUser(session: Session, stopped: StoppedTurn): void {
   if (!STOPPABLE_STATUSES.has(session.status)) return;
   const running = turnIds.get(session);
-  if (running && stopped.turnId && stopped.turnId !== running && !declinedOpenDialog(session, stopped)) return;
   // Stamped as its prompt arrived: the marker Claude writes for a prompt typed into a busy
   // turn, in whichever order it reached the file.
   const promptedAt = turnPromptedAt.get(session);
+  if (running && stopped.turnId && stopped.turnId !== running
+    && !declinedOpenDialog(session, stopped) && !renamedRunningTurn(stopped, promptedAt)) return;
   if (stopped.at !== null && promptedAt !== undefined && Math.abs(stopped.at - promptedAt) <= TYPED_PROMPT_MARKER_MS) return;
   // A subagent's open dialog keeps the card in approval, and every later write re-reads the marker.
   const turn = stopped.turnId ?? running ?? '';
@@ -3124,6 +3297,7 @@ export function beginSessionRestart(
   session.waitingDetail = null;
   session.pendingRequest = null;
   session.interruption = null;
+  session.startupError = null;
   session.userCancelledAt = null;
   session.subagentCount = 0;
   session.backgroundTaskCount = 0;

@@ -1,30 +1,26 @@
 /**
  * CentralPicker — the "Central session" field of the two New Session forms: Off, or the scope the new
  * session's central will have (server/mcp). A central is an agent that reads (and later drives) other
- * sessions through AASC's MCP server; one per scope.
+ * sessions through AASC's MCP server; a room or project
+ * has one, and several global ones run at once, each with its own name.
  *
  *   Off · Global (every session) · This room (the room picked in the form) · This project (its folder)
  *
  * "This room" and "This project" are offered only when the form has a room or a folder, and a scope that
- * already has a central is greyed out with a hint instead of failing at launch (the live list comes from
- * `mcpStore`). The select shows `effectiveChoice`, so a choice the form no longer supports, or a scope
+ * already has a central is greyed out and marked "(running)" instead of failing at launch (the live list comes
+ * from `mcpStore`). The select shows `effectiveChoice`, so a choice the form no longer supports, or a scope
  * taken since, reads Off, which is what `centralRequestFor` will send. Without a dashboard password, a
  * central can also reach /api directly (the server's rules only bind /mcp), and the field says so.
  *
- * The room's name comes from the room store; the form owns which room and folder it is for.
+ * Dec 13 2026: the field is the select alone. No name field (a global central takes the session's title, as
+ * the server already did for an unnamed one) and no lines repeating what the choice says (what it reaches,
+ * which globals run, which scope is taken). The no-password warning stays: it is a disclosure.
  */
 import { useId } from 'react';
 import Field from '@/components/ui/Field';
 import NativeSelect, { type NativeSelectOption } from '@/components/ui/NativeSelect';
 import { useMcpStore } from '@/stores/mcpStore';
-import { useRoomStore } from '@/stores/roomStore';
-import {
-  centralChoiceHint,
-  choiceAvailability,
-  effectiveChoice,
-  type CentralChoice,
-} from '@/lib/centralChoice';
-import type { CentralKind } from '@/types';
+import { choiceAvailability, effectiveChoice, type CentralChoice } from '@/lib/centralChoice';
 import styles from '@/styles/modules/CentralPicker.module.css';
 
 export interface CentralPickerProps {
@@ -47,16 +43,10 @@ const LABELS: Record<CentralChoice, string> = {
   project: 'This project',
 };
 
-const TAKEN_HINTS: Record<CentralKind, string> = {
-  global: 'A global central is already running.',
-  room: 'A central is already running for this room.',
-  project: 'A central is already running for this project.',
-};
-
 /** Said without a password: the picker does not hide the setting, it names it. */
 export const NO_PASSWORD_WARNING = 'No dashboard password: a central can also reach /api directly.';
 
-const SCOPES: readonly CentralKind[] = ['global', 'room', 'project'];
+const SCOPES: readonly Exclude<CentralChoice, 'off'>[] = ['global', 'room', 'project'];
 
 export default function CentralPicker({
   value,
@@ -68,31 +58,21 @@ export default function CentralPicker({
 }: CentralPickerProps) {
   const id = useId();
   const centrals = useMcpStore((s) => s.centrals);
-  const roomName = useRoomStore((s) => (roomId ? s.rooms.find((r) => r.id === roomId)?.name : undefined));
 
   const ctx = { roomId, folder, centrals };
   const shown = effectiveChoice(value, ctx);
-  const availability = SCOPES.map((kind) => [kind, choiceAvailability(kind, ctx)] as const);
-
+  // Several global centrals run at once: a global scope is never taken.
   const options: NativeSelectOption<CentralChoice>[] = [
     { value: 'off', label: LABELS.off },
-    ...availability
+    ...SCOPES.map((kind) => [kind, choiceAvailability(kind, ctx)] as const)
       .filter(([, state]) => state !== 'absent')
-      .map(([kind, state]) => ({ value: kind, label: LABELS[kind], disabled: state === 'taken' })),
+      .map(([kind, state]) => ({
+        value: kind,
+        label: state === 'taken' ? `${LABELS[kind]} (running)` : LABELS[kind],
+        disabled: state === 'taken',
+      })),
   ];
-  const taken = availability.filter(([, state]) => state === 'taken').map(([kind]) => kind);
-  const hint = centralChoiceHint(shown, { roomName, folder });
-
-  const hintId = `${id}-hint`;
   const warningId = `${id}-warning`;
-  const describedBy =
-    [
-      hint ? hintId : null,
-      ...taken.map((kind) => `${id}-taken-${kind}`),
-      passwordEnabled === false ? warningId : null,
-    ]
-      .filter((part): part is string => part !== null)
-      .join(' ') || undefined;
 
   return (
     <div className={className ? `${styles.picker} ${className}` : styles.picker}>
@@ -102,19 +82,9 @@ export default function CentralPicker({
           onChange={onChange}
           options={options}
           className={styles.select}
-          aria-describedby={describedBy}
+          aria-describedby={passwordEnabled === false ? warningId : undefined}
         />
       </Field>
-      {hint && (
-        <p id={hintId} className={styles.hint}>
-          {hint}
-        </p>
-      )}
-      {taken.map((kind) => (
-        <p key={kind} id={`${id}-taken-${kind}`} className={styles.hint}>
-          {TAKEN_HINTS[kind]}
-        </p>
-      ))}
       {passwordEnabled === false && (
         <p id={warningId} className={styles.warning}>
           {NO_PASSWORD_WARNING}

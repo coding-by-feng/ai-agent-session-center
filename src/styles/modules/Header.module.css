@@ -467,3 +467,12 @@
     margin-left: 0;
   }
 }
+
+/* Dec 9 2026: Call AASC — lit while its call is live, dim while Codex voice holds the microphone. */
+.headerIconBtn[data-active] {
+  color: var(--accent-green, #00ff88);
+  border-color: var(--accent-green, #00ff88);
+}
+.headerIconBtn[aria-disabled='true'] { opacity: 0.4; cursor: not-allowed; }
+.headerIconBtn:active:not(:disabled):not([aria-disabled='true']) { transform: scale(0.95); }
+.headerIconBtn:focus-visible { outline: 2px solid var(--accent-cyan, #00e5ff); outline-offset: 1px; }

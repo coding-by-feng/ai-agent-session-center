@@ -6,21 +6,41 @@
  */
 const KEY_PREFIX = 'aasc.terminalReader.';
 
+/**
+ * Formatted is the default (Dec 3 2026): a session with nothing stored opens Formatted, and only
+ * turning it off is stored ('0'). A '1' stored before then still reads as on.
+ */
 export function readReaderMode(sessionId: string | null | undefined): boolean {
   if (!sessionId) return false;
   try {
-    return localStorage.getItem(KEY_PREFIX + sessionId) === '1';
+    return localStorage.getItem(KEY_PREFIX + sessionId) !== '0';
   } catch {
-    return false;
+    return true;
   }
 }
 
 export function writeReaderMode(sessionId: string, on: boolean): void {
   try {
-    if (on) localStorage.setItem(KEY_PREFIX + sessionId, '1');
-    else localStorage.removeItem(KEY_PREFIX + sessionId);
+    if (on) localStorage.removeItem(KEY_PREFIX + sessionId);
+    else localStorage.setItem(KEY_PREFIX + sessionId, '0');
   } catch {
     // Storage full or blocked: the toggle still works for this view.
+  }
+}
+
+/**
+ * A session re-keyed (`replacesId`: a resume, `/clear`, a fork; Dec 10 2026) keeps its view: the choice moves
+ * to the new id. Without this the new id read as nothing stored, i.e. Formatted, and a terminal the user had
+ * switched to jumped back to Formatted on its own. Only a stored Terminal moves; Formatted is the default.
+ */
+export function migrateReaderMode(oldId: string, newId: string): void {
+  if (!oldId || !newId || oldId === newId) return;
+  try {
+    if (localStorage.getItem(KEY_PREFIX + oldId) !== '0') return;
+    localStorage.setItem(KEY_PREFIX + newId, '0');
+    localStorage.removeItem(KEY_PREFIX + oldId);
+  } catch {
+    // Storage blocked: the new id opens on the default.
   }
 }
 

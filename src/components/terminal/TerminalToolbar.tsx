@@ -2,13 +2,14 @@
  * TerminalToolbar shows theme selector, ESC, paste icon, expand/collapse,
  * fullscreen toggle, and reconnect.
  */
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import { getThemeNames } from './themes';
 import Select from '@/components/ui/Select';
 import type { SelectOption } from '@/components/ui/Select';
 import type { TerminalWidthMode } from '@/lib/terminalGeometry';
 import type { AgentVoiceKind } from '@/lib/agentVoice';
 import Tooltip from '@/components/ui/Tooltip';
+import SwitchAgentMenu from './SwitchAgentMenu';
 import { tooltips } from '@/lib/tooltips';
 import styles from '@/styles/modules/Terminal.module.css';
 
@@ -248,6 +249,16 @@ function MicIcon({ active }: { active?: boolean }) {
   );
 }
 
+/** A phone handset: a voice call with this session (Dec 2 2026). */
+function CallIcon({ active }: { active?: boolean }) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"
+      fill={active ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z" />
+    </svg>
+  );
+}
+
 /** Microphone with sound arcs: the agent CLI's own voice input (distinct from the TTS mic). */
 function VoiceInputIcon({ active }: { active?: boolean }) {
   return (
@@ -281,6 +292,44 @@ const ReaderIcon = () => (
   </svg>
 );
 
+const PaperclipIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+  </svg>
+);
+
+/** 📎: a hidden multi-file picker behind an icon button. The picker is cleared after each pick, so the same file can
+ *  be picked again. */
+function AttachFilesButton({ onAttachFiles }: { onAttachFiles: (files: File[]) => void }) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <Tooltip {...tooltips.termAttach}>
+        <button
+          type="button"
+          className={styles.toolbarBtn}
+          onClick={() => inputRef.current?.click()}
+          aria-label={tooltips.termAttach.label}
+        >
+          <PaperclipIcon />
+        </button>
+      </Tooltip>
+      <input
+        ref={inputRef}
+        type="file"
+        multiple
+        hidden
+        data-testid="terminal-attach-input"
+        onChange={(e) => {
+          const files = Array.from(e.currentTarget.files ?? []);
+          e.currentTarget.value = '';
+          if (files.length > 0) onAttachFiles(files);
+        }}
+      />
+    </>
+  );
+}
+
 interface TerminalToolbarProps {
   themeName: string;
   onThemeChange: (theme: string) => void;
@@ -290,6 +339,8 @@ interface TerminalToolbarProps {
   onSendArrowDown: () => void;
   onSendEnter: () => void;
   onPaste: () => void;
+  /** Upload the picked files and type their paths (Nov 26 2026); no 📎 button without it. */
+  onAttachFiles?: (files: File[]) => void;
   onReconnect?: () => void;
   onScrollToBottom?: () => void;
   onRefreshOutput?: () => void;
@@ -309,6 +360,8 @@ interface TerminalToolbarProps {
   onRestart?: () => void;
   /** A restart is in flight: the button is shown but cannot be pressed again. */
   restartPending?: boolean;
+  /** Switch agent (Dec 11 2026): the card whose agent the menu after Restart switches. Hidden when omitted. */
+  switchAgentSessionId?: string;
   /** Pop this terminal out into its own OS window (Electron only). */
   onPopOut?: () => void;
   /** Open / close find-in-terminal (Nov 6 2026); no button without it. */
@@ -324,8 +377,16 @@ interface TerminalToolbarProps {
   ttsActive?: boolean;
   onTtsPressStart?: () => void;
   onTtsPressEnd?: () => void;
-  /** The agent CLI's own voice input (lib/agentVoice.ts): Claude holds, Codex toggles. Hidden when null. */
+  /** The agent CLI's own voice input (lib/agentVoice.ts): one click starts, the next stops. Hidden when null. */
   agentVoice?: AgentVoiceKind | null;
+  /** A voice call with this session (Dec 2 2026): starts one, or ends the one in progress. Hidden when undefined. */
+  onCall?: () => void;
+  /** A call with this session is starting or live. */
+  callActive?: boolean;
+  /** The session whose Codex voice holds the microphone: 📞 is dimmed and says so. */
+  callBlockedBy?: string | null;
+  /** The session a call is live with: 🎙 can't start, and says so (it can still stop). */
+  voiceBlockedBy?: string | null;
   agentVoiceActive?: boolean;
   onAgentVoiceStart?: () => void;
   onAgentVoiceStop?: () => void;
@@ -341,6 +402,7 @@ export default function TerminalToolbar({
   onSendArrowDown,
   onSendEnter,
   onPaste,
+  onAttachFiles,
   onReconnect,
   onScrollToBottom,
   onRefreshOutput,
@@ -355,6 +417,7 @@ export default function TerminalToolbar({
   onClone,
   onRestart,
   restartPending = false,
+  switchAgentSessionId,
   onPopOut,
   onToggleSearch,
   searchOpen = false,
@@ -367,11 +430,26 @@ export default function TerminalToolbar({
   onTtsPressStart,
   onTtsPressEnd,
   agentVoice = null,
+  onCall,
+  callActive = false,
+  callBlockedBy = null,
+  voiceBlockedBy = null,
   agentVoiceActive = false,
   onAgentVoiceStart,
   onAgentVoiceStop,
   onAgentVoiceToggle,
 }: TerminalToolbarProps) {
+  // One microphone (Dec 3 2026): the blocked button stays, dimmed (aria-disabled keeps its tooltip), and names why.
+  const callBlocked = !callActive && !!callBlockedBy;
+  const callBlockedTip = {
+    ...tooltips.termCallBlocked,
+    description: `Codex voice is on in ${callBlockedBy ?? 'a session'}. Turn it off with 🎙 there to start a call.`,
+  };
+  const voiceBlocked = !agentVoiceActive && !!voiceBlockedBy;
+  const voiceBlockedTip = {
+    ...tooltips.termVoiceBlocked,
+    description: `A call is live with ${voiceBlockedBy ?? 'a session'}. End it to use voice input here.`,
+  };
   const themeOptions = useMemo<SelectOption[]>(() => [
     { value: 'auto', label: 'Auto' },
     ...getThemeNames().map((name) => ({
@@ -390,7 +468,8 @@ export default function TerminalToolbar({
         />
       </Tooltip>
 
-      <Tooltip {...tooltips.termSendEsc}>
+      {/* The wrapper is hidden with its key: an empty Tooltip span still took a flex gap on a desktop. */}
+      <Tooltip {...tooltips.termSendEsc} triggerClassName={styles.touchOnlyBtn}>
         <button
           className={`${styles.toolbarBtn} ${styles.touchOnlyBtn}`}
           onClick={onSendEscape}
@@ -400,7 +479,7 @@ export default function TerminalToolbar({
         </button>
       </Tooltip>
 
-      <Tooltip {...tooltips.termPaste}>
+      <Tooltip {...tooltips.termPaste} triggerClassName={styles.touchOnlyBtn}>
         <button
           className={`${styles.toolbarBtn} ${styles.touchOnlyBtn}`}
           onClick={onPaste}
@@ -410,7 +489,7 @@ export default function TerminalToolbar({
         </button>
       </Tooltip>
 
-      <Tooltip {...tooltips.termSendUp}>
+      <Tooltip {...tooltips.termSendUp} triggerClassName={styles.touchOnlyBtn}>
         <button
           className={`${styles.toolbarBtn} ${styles.touchOnlyBtn}`}
           onClick={onSendArrowUp}
@@ -420,7 +499,7 @@ export default function TerminalToolbar({
         </button>
       </Tooltip>
 
-      <Tooltip {...tooltips.termSendDown}>
+      <Tooltip {...tooltips.termSendDown} triggerClassName={styles.touchOnlyBtn}>
         <button
           className={`${styles.toolbarBtn} ${styles.touchOnlyBtn}`}
           onClick={onSendArrowDown}
@@ -430,7 +509,7 @@ export default function TerminalToolbar({
         </button>
       </Tooltip>
 
-      <Tooltip {...tooltips.termSendEnter}>
+      <Tooltip {...tooltips.termSendEnter} triggerClassName={styles.touchOnlyBtn}>
         <button
           className={`${styles.toolbarBtn} ${styles.touchOnlyBtn}`}
           onClick={onSendEnter}
@@ -439,6 +518,9 @@ export default function TerminalToolbar({
           <EnterIcon />
         </button>
       </Tooltip>
+
+      {/* After the touch-only keys, so on a desktop (where they are hidden) it sits evenly beside the next button. */}
+      {onAttachFiles && <AttachFilesButton onAttachFiles={onAttachFiles} />}
 
       {onToggleAiPopup && (
         <Tooltip {...(aiPopupEnabled ? tooltips.termAiPopupOn : tooltips.termAiPopupOff)}>
@@ -526,6 +608,7 @@ export default function TerminalToolbar({
           </button>
         </Tooltip>
       )}
+      {switchAgentSessionId && <SwitchAgentMenu sessionId={switchAgentSessionId} />}
 
       {onClone && (
         <Tooltip {...tooltips.termClone}>
@@ -580,16 +663,15 @@ export default function TerminalToolbar({
       )}
 
       {agentVoice === 'hold' && onAgentVoiceStart && onAgentVoiceStop && (
-        <Tooltip {...tooltips.termVoiceHold}>
+        <Tooltip {...(voiceBlocked ? voiceBlockedTip : agentVoiceActive ? tooltips.termVoiceHoldStop : tooltips.termVoiceHold)}>
           <button
             className={`${styles.toolbarBtn}${agentVoiceActive ? ` ${styles.autoScrollActiveBtn}` : ''}`}
-            onPointerDown={(e) => { e.preventDefault(); onAgentVoiceStart(); }}
-            onPointerUp={onAgentVoiceStop}
-            onPointerLeave={onAgentVoiceStop}
-            onPointerCancel={onAgentVoiceStop}
-            onBlur={onAgentVoiceStop}
+            // Keep the focus in the terminal: an Enter typed next is for Claude, not for this button.
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={voiceBlocked ? undefined : agentVoiceActive ? onAgentVoiceStop : onAgentVoiceStart}
             aria-pressed={agentVoiceActive}
-            aria-label={tooltips.termVoiceHold.label}
+            aria-disabled={voiceBlocked || undefined}
+            aria-label={voiceBlocked ? voiceBlockedTip.label : (agentVoiceActive ? tooltips.termVoiceHoldStop : tooltips.termVoiceHold).label}
           >
             <VoiceInputIcon active={agentVoiceActive} />
           </button>
@@ -597,14 +679,30 @@ export default function TerminalToolbar({
       )}
 
       {agentVoice === 'toggle' && onAgentVoiceToggle && (
-        <Tooltip {...(agentVoiceActive ? tooltips.termVoiceStop : tooltips.termVoiceStart)}>
+        <Tooltip {...(voiceBlocked ? voiceBlockedTip : agentVoiceActive ? tooltips.termVoiceStop : tooltips.termVoiceStart)}>
           <button
             className={`${styles.toolbarBtn}${agentVoiceActive ? ` ${styles.autoScrollActiveBtn}` : ''}`}
-            onClick={onAgentVoiceToggle}
+            onClick={voiceBlocked ? undefined : onAgentVoiceToggle}
             aria-pressed={agentVoiceActive}
-            aria-label={(agentVoiceActive ? tooltips.termVoiceStop : tooltips.termVoiceStart).label}
+            aria-disabled={voiceBlocked || undefined}
+            aria-label={voiceBlocked ? voiceBlockedTip.label : (agentVoiceActive ? tooltips.termVoiceStop : tooltips.termVoiceStart).label}
           >
             <VoiceInputIcon active={agentVoiceActive} />
+          </button>
+        </Tooltip>
+      )}
+
+      {onCall && (
+        <Tooltip {...(callBlocked ? callBlockedTip : callActive ? tooltips.termCallEnd : tooltips.termCall)}>
+          <button
+            type="button"
+            className={`${styles.toolbarBtn}${callActive ? ` ${styles.autoScrollActiveBtn}` : ''}`}
+            onClick={callBlocked ? undefined : onCall}
+            aria-pressed={callActive}
+            aria-disabled={callBlocked || undefined}
+            aria-label={callBlocked ? callBlockedTip.label : (callActive ? tooltips.termCallEnd : tooltips.termCall).label}
+          >
+            <CallIcon active={callActive} />
           </button>
         </Tooltip>
       )}

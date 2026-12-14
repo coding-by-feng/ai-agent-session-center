@@ -1,0 +1,65 @@
+.seat {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-height: 32px;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px dashed color-mix(in srgb, var(--text-secondary) 45%, transparent);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+.seat:hover:not(:disabled) { border-color: var(--accent-cyan); background: color-mix(in srgb, var(--accent-cyan) 10%, transparent); }
+.seat:active:not(:disabled) { background: color-mix(in srgb, var(--accent-cyan) 20%, transparent); }
+.seat:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 1px; }
+.seat:disabled { opacity: 0.6; cursor: not-allowed; }
+.name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.word, .failed { flex: none; font-weight: 600; }
+.failed { color: color-mix(in srgb, var(--accent-red) 60%, var(--text-primary)); }
+@media (pointer: coarse) { .seat { min-height: 44px; } }
+
+/* Dec 13 2026: a seat that runs Claude or Codex: its name, then one start button per agent. The two buttons are
+   one unit: in a narrow frame they wrap together under the name, never one by one. */
+.choiceRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 4px 4px 4px 8px;
+  border: 1px dashed color-mix(in srgb, var(--text-secondary) 45%, transparent);
+  border-radius: 6px;
+  color: var(--text-primary);
+  font-size: 11px;
+}
+.choiceName { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; }
+.choices { display: flex; gap: 4px; flex: none; margin-left: auto; }
+.choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  min-height: 24px;
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, var(--text-secondary) 45%, transparent);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.choice:hover:not(:disabled) { border-color: var(--accent-cyan); background: color-mix(in srgb, var(--accent-cyan) 10%, transparent); }
+.choice:active:not(:disabled) { background: color-mix(in srgb, var(--accent-cyan) 20%, transparent); }
+.choice:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 1px; }
+.choice:disabled { opacity: 0.6; cursor: not-allowed; }
+/* The agent the seat last ran with: filled, so it reads as the usual choice. */
+.choice.lastUsed { border-color: var(--accent-cyan); background: color-mix(in srgb, var(--accent-cyan) 16%, transparent); }
+@media (pointer: coarse) { .choice { min-height: 44px; } }

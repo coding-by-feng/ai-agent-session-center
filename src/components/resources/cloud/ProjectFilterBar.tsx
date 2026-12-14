@@ -8,13 +8,12 @@
 import type { ReactNode } from 'react';
 import type { ProjectViewMode } from '@/stores/uiStore';
 import Button from '@/components/ui/Button';
-import IconButton from '@/components/ui/IconButton';
+import { HeartIcon } from '@/components/ui/icons';
 import Menu from '@/components/ui/Menu';
 import SearchInput from '@/components/ui/SearchInput';
-import { CompactModeIcon, DetailedModeIcon } from '@/components/ui/icons';
+import ViewModeSwitch from '@/components/ui/ViewModeSwitch';
 import res from '@/styles/modules/Resources.module.css';
 import lib from '@/styles/modules/ResourceLibrary.module.css';
-import styles from '@/styles/modules/CloudResources.module.css';
 
 export default function ProjectFilterBar({
   empty,
@@ -63,8 +62,8 @@ export default function ProjectFilterBar({
           ariaLabel="Search projects"
         />
         {withMeta && (
-          <Button pressed={favOnly} onClick={onFav}>
-            <span aria-hidden="true">{favOnly ? '♥ ' : '♡ '}</span>Favourites
+          <Button pressed={favOnly} icon={<HeartIcon filled={favOnly} />} onClick={onFav}>
+            Favourites
           </Button>
         )}
         {withMeta && tagChoices.length > 0 && (
@@ -89,14 +88,7 @@ export default function ProjectFilterBar({
             ]}
           />
         )}
-        <span className={styles.viewSwitch} role="group" aria-label="View">
-          <IconButton label="List view" pressed={view === 'list'} onClick={() => onView('list')}>
-            <CompactModeIcon />
-          </IconButton>
-          <IconButton label="Card view" pressed={view === 'card'} onClick={() => onView('card')}>
-            <DetailedModeIcon />
-          </IconButton>
-        </span>
+        <ViewModeSwitch value={view} onChange={onView} />
         {children}
       </div>
       {withMeta && tags.length > 0 && (

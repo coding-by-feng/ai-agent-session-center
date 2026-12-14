@@ -49,6 +49,8 @@ import { launchSession } from '@/lib/launchSession';
 import { refreshSessionList } from '@/lib/sessionRefresh';
 import { getSessionReads, resetSessionReadsForTest } from '@/lib/chat/sessionReads';
 import { useCentralFeatureStore } from '@/stores/centralFeatureStore';
+import { useRecentPutDownStore } from '@/stores/recentPutDownStore';
+import { useAgendaStore } from '@/stores/agendaStore';
 
 // The feature switch's answer is known up front, so no test sees its one GET /api/config among the calls it counts.
 beforeEach(() => useCentralFeatureStore.setState({ on: true }));
@@ -86,6 +88,8 @@ beforeEach(() => {
   useRoomStore.setState({ rooms: [room('r1', 'Mobile', ['s1', 's3'], 0), room('r2', 'Backend', ['s2'], 1)] });
   useLabelStore.setState({ labels: { s4: 'IMPORTANT' } });
   usePhoneNavStore.setState({ tab: 'sessions', stacks: defaultStacks() });
+  // Tasks already read, so the Agenda button's one read (SessionsScreen.agenda.test.tsx) is not among the calls counted here.
+  useAgendaStore.setState({ loaded: true, loading: false });
   vi.mocked(requestSessionKill).mockClear();
   vi.mocked(showToast).mockClear();
   vi.mocked(launchSession).mockClear();
@@ -97,25 +101,53 @@ const region = (name: string) => screen.getByRole('region', { name });
 const names = (el: HTMLElement) => within(el).getAllByTestId(/^session-row-/).map((r) => r.getAttribute('data-testid')!.replace('session-row-', ''));
 
 describe('SessionsScreen', () => {
-  it('says in one line whether the Mac is online, how it is reached and which Mac (Oct 19 2026: no card)', () => {
+  // Nov 28 2026: the host line under the bar and the ⋯ menu's computers item became one button, top left.
+  it('puts the computer button top left: a phone browser hears and is shown the old host line', async () => {
+    const user = userEvent.setup();
     render(<SessionsScreen />);
-    const strip = screen.getByRole('region', { name: 'Your Mac' });
-    expect(strip.textContent).toMatch(/^Online · .+ · .+$/);
-    // The counts are the chips' (All N, Needs you N); the ＋ is the nav bar's.
-    expect(strip.textContent).not.toContain('live');
-    expect(within(strip).queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Your Mac' })).toBeNull();
+    const bar = within(screen.getByRole('banner'));
+    const computer = bar.getByRole('button', { name: /^Your Mac: Online · .+ · .+$/ });
+    expect(bar.getAllByRole('button')[0]).toBe(computer); // first in the bar: the left slot
+    expect(computer.getAttribute('data-online')).toBe('');
+    await user.click(computer);
+    expect(showToast).toHaveBeenCalledWith(expect.stringMatching(/^Online · .+ · .+$/), 'info'); // no switcher here: it says the line
     expect(screen.getByRole('button', { name: 'New session' })).toBeTruthy();
   });
 
-  it('puts Call AASC in the title bar in the app only (Nov 22 2026: moved from More)', () => {
+  it('opens the app’s list of computers from the top-left button, in the phone app', async () => {
+    const user = userEvent.setup();
+    const ua = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 AASC-Mobile/1 (ios)');
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, hostname: window.location.hostname, assign });
+    try {
+      render(<SessionsScreen />);
+      const button = within(screen.getByRole('banner')).getByRole('button', { name: /^Switch computer: Online · .+ · .+$/ });
+      await user.click(button);
+      expect(assign).toHaveBeenCalledWith('capacitor://localhost/?tap=1&switch=1');
+    } finally {
+      ua.mockRestore();
+    }
+  });
+
+  // Nov 24 2026: Call AASC, Rooms and Search fold behind one ⋯ in the title bar; ＋ stays out.
+  it('offers Call AASC in the title bar\'s ⋯ menu, in the app only (Nov 22 2026: moved from More)', async () => {
+    const user = userEvent.setup();
     const { unmount } = render(<SessionsScreen />);
     expect(screen.queryByRole('button', { name: 'Call AASC' })).toBeNull(); // a phone browser has no shell
+    expect(screen.queryByRole('menuitem', { name: 'Call AASC' })).toBeNull();
     unmount();
 
     const ua = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(`Mozilla/5.0 (iPhone) ${NATIVE_APP_UA_TOKEN}`);
     try {
       render(<SessionsScreen />);
-      expect(screen.getByRole('button', { name: 'Call AASC' })).toBeTruthy();
+      const bar = within(screen.getByRole('banner'));
+      expect(bar.getAllByRole('button').slice(1).map((b) => b.getAttribute('aria-label')))
+        .toEqual(['Agenda', 'Search', 'More actions', 'New session']); // [0] is the computer button
+      await user.click(bar.getByRole('button', { name: 'More actions' }));
+      const menu = screen.getByRole('menu', { name: 'Session actions' });
+      expect(within(menu).getAllByRole('menuitem').map((i) => i.textContent))
+        .toEqual(['Call AASC']); // grouped by status here: no Rooms row; computers moved top left (Nov 28 2026)
     } finally {
       ua.mockRestore();
     }
@@ -180,6 +212,22 @@ describe('SessionsScreen', () => {
     expect(usePhoneNavStore.getState().stacks.sessions).toEqual(['/sessions', '/sessions/s3/chat']);
     // Stamped on the Mac's clock: the session's own last activity.
     expect(getSessionReads().s3).toBe(NOW - 60_000);
+  });
+
+  it('offers Call this session in a row menu in the app only (Dec 2 2026)', async () => {
+    const { unmount } = render(<SessionsScreen />);
+    fireEvent.contextMenu(screen.getByTestId('session-row-s3'));
+    await screen.findByRole('menuitem', { name: 'Mark read' });
+    expect(screen.queryByRole('menuitem', { name: /Call this session/ })).toBeNull();
+    unmount();
+    const ua = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 AASC-Mobile/1 (ios)');
+    try {
+      render(<SessionsScreen />);
+      fireEvent.contextMenu(screen.getByTestId('session-row-s3'));
+      expect(await screen.findByRole('menuitem', { name: /Call this session/ })).toBeTruthy();
+    } finally {
+      ua.mockRestore();
+    }
   });
 
   it('marks a finished turn read from the row menu, which moves it to Idle', async () => {
@@ -337,30 +385,43 @@ describe('SessionsScreen', () => {
     it('opens grouped by room, with room management, when the Mac has rooms', () => {
       render(<SessionsScreen />);
       expect(screen.getByRole('button', { name: 'By room' })).toBeTruthy();
-      expect(screen.getByRole('button', { name: /New or manage rooms/ })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'More actions' })).toBeTruthy();
       // Recent first, as the desktop rail's RECENT frame (s1 and s2 have a turn running).
       expect(headings()).toEqual(['Recent · 2', 'Mobile · 2', 'Backend · 1', 'No room · 1']);
       // Not a choice this phone made: nothing is saved until it picks one.
       expect(localStorage.getItem('aasc.phoneSessionsGroup')).toBeNull();
     });
 
-    // Nov 19 2026: an icon in the title bar beside Search and +, no longer its own row under the chips.
-    it('offers room management as an icon in the title bar, before Search', () => {
-      render(<SessionsScreen />);
-      const bar = within(screen.getByRole('banner'));
-      const names = bar.getAllByRole('button').map((b) => b.getAttribute('aria-label'));
-      expect(names).toEqual(['New or manage rooms', 'Search', 'New session']);
-      const rooms = bar.getByRole('button', { name: 'New or manage rooms' });
-      expect(rooms.textContent).toBe('');
-      expect(rooms).toHaveAttribute('aria-haspopup', 'dialog');
-      expect(screen.getAllByRole('button', { name: 'New or manage rooms' })).toHaveLength(1);
-    });
-
-    it('opens the Rooms sheet from the title bar icon', async () => {
+    // Nov 19 2026: in the title bar, no longer its own row under the chips. Nov 24 2026: behind the ⋯.
+    it('offers room management in the title bar\'s ⋯ menu', async () => {
       const user = userEvent.setup();
       render(<SessionsScreen />);
-      await user.click(within(screen.getByRole('banner')).getByRole('button', { name: 'New or manage rooms' }));
+      const bar = within(screen.getByRole('banner'));
+      expect(bar.getAllByRole('button').slice(1).map((b) => b.getAttribute('aria-label')))
+        .toEqual(['Agenda', 'Search', 'More actions', 'New session']); // [0] is the computer button
+      await user.click(bar.getByRole('button', { name: 'More actions' }));
+      expect(within(screen.getByRole('menu')).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['New or manage rooms']);
+    });
+
+    it('opens the Rooms sheet from the ⋯ menu', async () => {
+      const user = userEvent.setup();
+      render(<SessionsScreen />);
+      await user.click(within(screen.getByRole('banner')).getByRole('button', { name: 'More actions' }));
+      await user.click(screen.getByRole('menuitem', { name: 'New or manage rooms' }));
       expect(await screen.findByRole('dialog', { name: /rooms/i })).toBeTruthy();
+    });
+
+    it('opens Search from its own bar icon; its ✕ closes it and clears the text', async () => {
+      const user = userEvent.setup();
+      render(<SessionsScreen />);
+      const search = within(screen.getByRole('banner')).getByRole('button', { name: 'Search' });
+      await user.click(search);
+      await user.type(screen.getByRole('searchbox', { name: 'Search sessions' }), 'zzz');
+      expect(search).toHaveAttribute('aria-pressed', 'true');
+      await user.click(screen.getByRole('button', { name: 'Close search' }));
+      expect(screen.queryByRole('searchbox', { name: 'Search sessions' })).toBeNull();
+      await user.click(search);
+      expect(screen.getByRole('searchbox', { name: 'Search sessions' })).toHaveValue('');
     });
 
     it('opens by status when the Mac has no rooms', () => {
@@ -368,6 +429,9 @@ describe('SessionsScreen', () => {
       render(<SessionsScreen />);
       expect(screen.getByRole('button', { name: 'By status' })).toBeTruthy();
       expect(screen.queryByRole('button', { name: /New or manage rooms/ })).toBeNull();
+      // Nothing is left for a ⋯ here.
+      expect(within(screen.getByRole('banner')).getAllByRole('button').slice(1).map((b) => b.getAttribute('aria-label')))
+        .toEqual(['Agenda', 'Search', 'New session']); // [0] is the computer button
     });
 
     it('keeps the grouping this phone chose', async () => {
@@ -380,6 +444,9 @@ describe('SessionsScreen', () => {
       render(<SessionsScreen />);
       expect(screen.getByRole('button', { name: 'By status' })).toBeTruthy();
       expect(screen.queryByRole('button', { name: /New or manage rooms/ })).toBeNull();
+      // Nothing is left for a ⋯ here.
+      expect(within(screen.getByRole('banner')).getAllByRole('button').slice(1).map((b) => b.getAttribute('aria-label')))
+        .toEqual(['Agenda', 'Search', 'New session']); // [0] is the computer button
     });
   });
 
@@ -430,10 +497,12 @@ describe('SessionsScreen', () => {
 
     // Found on a real iPhone (Oct 2026): with no session shared, rooms couldn't be made, renamed
     // or deleted from the phone at all (a test room was left on the Mac).
-    it('still offers New or manage rooms when no session is shared with this phone', () => {
+    it('still offers New or manage rooms when no session is shared with this phone', async () => {
+      const user = userEvent.setup();
       useSessionStore.setState({ sessions: new Map() });
       render(<SessionsScreen />);
-      expect(screen.getByRole('button', { name: 'New or manage rooms' })).toBeTruthy();
+      await user.click(screen.getByRole('button', { name: 'More actions' }));
+      expect(screen.getByRole('menuitem', { name: 'New or manage rooms' })).toBeTruthy();
     });
 
     it('offers no room kill when none of its live sessions is shared with this phone', async () => {
@@ -481,6 +550,76 @@ describe('SessionsScreen', () => {
         render(<SessionsScreen />);
         expect(screen.queryByTestId('room-group-recent')).toBeNull();
         expect(screen.queryByRole('heading', { name: /^Recent/ })).toBeNull();
+      });
+
+      // The desktop card's Alert ring, on the phone (Nov 24 2026): Alert on and it needs you or finished unseen.
+      it('rings an alerted session that needs you, not one without Alert, and says so', () => {
+        const sessions = fixtures();
+        sessions.set('s1', { ...sessions.get('s1')!, alerted: true } as Session); // approval
+        sessions.set('s2', { ...sessions.get('s2')!, alerted: true } as Session); // working: nothing to ring for
+        act(() => useSessionStore.setState({ sessions }));
+        render(<SessionsScreen />);
+        const avatarOf = (id: string) => screen.getAllByTestId(`session-row-${id}`)[0].querySelector('[data-alerting]');
+        expect(avatarOf('s1')).not.toBeNull();
+        expect(screen.getAllByTestId('session-row-s1')[0].getAttribute('aria-label')).toMatch(/, alert,/);
+        expect(avatarOf('s2')).toBeNull();
+        expect(avatarOf('s3')).toBeNull(); // waiting but no Alert
+      });
+
+      // The desktop rail's Put down / Put back, on the phone (Nov 24 2026).
+      describe('Put down', () => {
+        beforeEach(() => act(() => { useRecentPutDownStore.getState().putBackAll(); }));
+        afterEach(() => act(() => { useRecentPutDownStore.getState().putBackAll(); }));
+
+        const menuOf = async (scope: HTMLElement, id: string) => {
+          fireEvent.contextMenu(within(scope).getByTestId(`session-row-${id}`));
+          return screen.findByRole('menu');
+        };
+
+        it('is offered on Recent\'s copy only, and hides it from Recent while it stays in its room', { timeout: 30_000 }, async () => {
+          const user = userEvent.setup();
+          render(<SessionsScreen />);
+          const roomMenu = await menuOf(screen.getByTestId('room-group-r1'), 's1');
+          expect(within(roomMenu).queryByRole('menuitem', { name: /Put down/ })).toBeNull();
+          await user.keyboard('{Escape}');
+
+          const recentMenu = await menuOf(screen.getByTestId('room-group-recent'), 's1');
+          await user.click(within(recentMenu).getByRole('menuitem', { name: /Put down for today/ }));
+          expect(names(screen.getByTestId('room-group-recent'))).toEqual(['s2']);
+          expect(names(screen.getByTestId('room-group-r1'))).toEqual(['s1', 's3']);
+        });
+
+        it('swipes to Put down in Mute\'s place on Recent rows; Mute stays on room rows', () => {
+          render(<SessionsScreen />);
+          const recentRow = within(screen.getByTestId('room-group-recent')).getByTestId('session-row-s2').closest('li')!;
+          const roomRow = within(screen.getByTestId('room-group-r2')).getByTestId('session-row-s2').closest('li')!;
+          const swipeLabels = (row: HTMLElement) => [...row.querySelectorAll('button')].map((b) => b.textContent?.trim()).filter(Boolean);
+          expect(swipeLabels(recentRow)).toEqual(expect.arrayContaining(['Put down']));
+          expect(swipeLabels(recentRow)).not.toEqual(expect.arrayContaining(['Mute']));
+          expect(swipeLabels(roomRow)).toEqual(expect.arrayContaining(['Mute']));
+        });
+
+        it('keeps Recent with its Put back chip while all are put down, and puts each back from the sheet', { timeout: 30_000 }, async () => {
+          const user = userEvent.setup();
+          act(() => {
+            useRecentPutDownStore.getState().putDownSession('s1');
+            useRecentPutDownStore.getState().putDownSession('s2');
+          });
+          render(<SessionsScreen />);
+          const recent = screen.getByTestId('room-group-recent');
+          expect(within(recent).queryAllByTestId(/^session-row-/)).toHaveLength(0);
+          expect(within(recent).getByText('All put down for today.')).toBeTruthy();
+
+          await user.click(within(recent).getByRole('button', { name: '2 put down from Recent today' }));
+          const sheet = await screen.findByRole('dialog', { name: 'Put back in Recent' });
+          await user.click(within(sheet).getByRole('button', { name: 'Put Approve me back in Recent' }));
+          expect(names(screen.getByTestId('room-group-recent'))).toEqual(['s1']);
+
+          await user.click(within(screen.getByTestId('room-group-recent')).getByRole('button', { name: '1 put down from Recent today' }));
+          await user.click(within(await screen.findByRole('dialog', { name: 'Put back in Recent' })).getByRole('button', { name: 'Put Working one back in Recent' }));
+          expect(names(screen.getByTestId('room-group-recent'))).toEqual(['s1', 's2']);
+          expect(within(screen.getByTestId('room-group-recent')).queryByRole('button', { name: /put down from Recent today/ })).toBeNull();
+        });
       });
     });
 
@@ -869,8 +1008,9 @@ describe('SessionsScreen', () => {
     useWsStore.setState({ connected: false });
     render(<SessionsScreen />);
     expect(screen.getByTestId('session-row-s1')).toBeTruthy();
-    const strip = screen.getByRole('region', { name: 'Your Mac' });
-    expect(strip.textContent).toMatch(/^Reconnecting… · /);
+    const computer = screen.getByTestId('computer-button');
+    expect(computer.getAttribute('aria-label')).toMatch(/^Your Mac: Reconnecting… · /);
+    expect(computer.getAttribute('data-online')).toBeNull();
   });
 
   describe('desktop parity (Oct 20 2026)', () => {
@@ -915,5 +1055,57 @@ describe('SessionsScreen', () => {
       await user.click(hit);
       expect(usePhoneNavStore.getState().stacks.sessions.at(-1)).toBe('/sessions/s3/chat');
     });
+  });
+});
+
+describe('the desktop peek in the row menu (Nov 27 2026)', () => {
+  const withPrompts = () => {
+    const sessions = fixtures();
+    sessions.set('s2', session('s2', 'Working one', 'working', {
+      promptHistory: [{ text: 'fix the queue badge', timestamp: NOW - 120_000 }] as never,
+    }));
+    useSessionStore.setState({ sessions });
+  };
+
+  it('starts with Recent prompts… and Summarize; Recent prompts opens the sheet for that session', async () => {
+    withPrompts();
+    const user = userEvent.setup();
+    render(<SessionsScreen />);
+    fireEvent.contextMenu(screen.getByTestId('session-row-s2'));
+    const menu = await screen.findByRole('menu', { name: 'Actions for Working one' });
+    const items = within(menu).getAllByRole('menuitem').map((i) => i.textContent ?? '');
+    expect(items[0]).toMatch(/^Recent prompts…/);
+    expect(items[1]).toMatch(/^Summarize/);
+    await user.click(within(menu).getByRole('menuitem', { name: /Recent prompts/ }));
+    const sheet = await screen.findByTestId('recent-prompts-sheet');
+    expect(within(sheet).getByText('fix the queue badge')).toBeTruthy();
+  });
+
+  it('Summarize asks the Mac and opens the sheet where the summary arrives', async () => {
+    withPrompts();
+    const fetchMock = vi.fn(async () => new Response('{"ok":true,"state":"running"}', { status: 202 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+    render(<SessionsScreen />);
+    fireEvent.contextMenu(screen.getByTestId('session-row-s2'));
+    await user.click(await screen.findByRole('menuitem', { name: /^Summarize/ }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/sessions/s2/recap', { method: 'POST' }));
+    expect(await screen.findByTestId('recent-prompts-sheet')).toBeTruthy();
+  });
+
+  it('names Summarize for the summary there is, and holds it off with nothing typed', async () => {
+    const sessions = fixtures();
+    sessions.set('s2', session('s2', 'Working one', 'working', {
+      promptHistory: [{ text: 'fix it', timestamp: NOW - 120_000 }] as never,
+      recap: { state: 'done', text: '• fixed', at: NOW - 60_000, promptAt: NOW - 120_000 },
+    }));
+    useSessionStore.setState({ sessions });
+    render(<SessionsScreen />);
+    fireEvent.contextMenu(screen.getByTestId('session-row-s2'));
+    expect(await screen.findByRole('menuitem', { name: /^Resummarize/ })).toBeTruthy();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    fireEvent.contextMenu(screen.getByTestId('session-row-s4'));
+    const summarize = await screen.findByRole('menuitem', { name: /^Summarize/ });
+    expect(summarize).toHaveAttribute('aria-disabled', 'true');
   });
 });

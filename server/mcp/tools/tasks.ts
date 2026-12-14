@@ -29,7 +29,7 @@ import { ToolError } from '../types.js';
 import { clipText, defineTool, fence, oneLine, plural, refOf, resolveTarget, SESSION_REF } from './define.js';
 import { limitInput } from './shape.js';
 import { checkSteerable, refusalNote, resolveTargets, sessionRefs } from './steer.js';
-import { delegateAuto } from './delegateAuto.js';
+import { delegateAuto, delegateToCentral } from './delegateAuto.js';
 import { ROUTE_INPUTS } from './routing.js';
 import { ago } from './views.js';
 
@@ -71,12 +71,12 @@ const answerChars = (t: TaskRecord): number | null =>
 const taskFence = (t: TaskRecord, kind: string, text: string): string => fence(`task:${t.taskId}`, kind, text);
 
 /** A task in full: for task_get and task_wait. Its text and format are fenced, its answer already is. */
-function fullView(t: TaskRecord) {
+function fullView(ctx: ToolContext, t: TaskRecord) {
   const text = clipText(t.task, TASK_ECHO_MAX);
   return {
     taskId: t.taskId,
     sessionId: t.sessionId,
-    shortId: shortIdOf(t.sessionId),
+    shortId: refOf(ctx)(t.sessionId),
     state: t.state,
     task: taskFence(t, 'task', text.text),
     taskTruncated: text.truncated,
@@ -102,11 +102,11 @@ function routeFacts(t: TaskRecord) {
 }
 
 /** A task as a list row: a one-line fenced title, and how long its answer is, but not the answer. */
-function rowView(t: TaskRecord) {
+function rowView(ctx: ToolContext, t: TaskRecord) {
   return {
     taskId: t.taskId,
     sessionId: t.sessionId,
-    shortId: shortIdOf(t.sessionId),
+    shortId: refOf(ctx)(t.sessionId),
     state: t.state,
     title: taskFence(t, 'task', oneLine(t.task, TITLE_MAX)),
     createdAt: t.createdAt,
@@ -183,11 +183,11 @@ interface DelegateResult {
 const isAuto = (ref: string): boolean => ref.trim().toLowerCase() === 'auto';
 
 /** A target that got no task, and why, as that target's result. */
-function notStarted(ref: string, session: Session | null, refusal: ToolError): DelegateResult {
+function notStarted(ctx: ToolContext, ref: string, session: Session | null, refusal: ToolError): DelegateResult {
   return {
     ref,
     sessionId: session?.sessionId ?? null,
-    shortId: session === null ? null : shortIdOf(session.sessionId),
+    shortId: session === null ? null : refOf(ctx)(session.sessionId),
     taskId: null,
     state: null,
     code: refusal.code,
@@ -211,7 +211,7 @@ function startTask(
       ...(args.answerFormat === undefined ? {} : { answerFormat: args.answerFormat }),
     });
     return {
-      result: { ref, sessionId: t.sessionId, shortId: shortIdOf(t.sessionId), taskId: t.taskId, state: t.state, code: null, error: null, hint: null },
+      result: { ref, sessionId: t.sessionId, shortId: refOf(ctx)(t.sessionId), taskId: t.taskId, state: t.state, code: null, error: null, hint: null },
       note: {
         summary: `Delegated ${t.taskId}.`,
         targetSessionId: t.sessionId,
@@ -235,7 +235,10 @@ export const taskDelegate: ToolDef = defineTool({
     'refused with BUSY). Gives a task id for each; then task_wait for the answers before you report. Same rails as ' +
     'prompt_send (scope, hands-off, the 60-second rule, a person’s Esc); a task that starts with ! is refused. Never ' +
     'ask a session to approve something on the person’s behalf: the person answers through request_list and the tools ' +
-    'that wait for them. to: "auto" (alone) lets AASC pick: it reuses an idle session in the project, opens a new one ' +
+    'that wait for them. A live central’s id (alone) hands the task down into that central’s own card, auto routing ' +
+    'or not: a global central to a room or project central, a room central to its sub-room’s central; a session in ' +
+    'a sub-room with its own room central is refused (DENIED) to its parent’s central, which hands down instead. ' +
+    'to: "auto" (alone) lets AASC pick: it reuses an idle session in the project, opens a new one ' +
     'of your own, or hands the task down to a room or project central, and says why; cli, project, model and newOnly ' +
     'steer it. Auto routing may be off in this AASC (UNAVAILABLE): then task_route and name the sessions by id. When ' +
     'the answer says confidence is low, name the project (project:) next time. answerFormat says how the answer should look.',
@@ -257,6 +260,14 @@ export const taskDelegate: ToolDef = defineTool({
       }
       return delegateAuto(ctx, args);
     }
+    // A live central's id, alone (Dec 14 2026): a hand-down into that central's card, auto routing or not.
+    const centralRef = refs.length === 1 ? refs[0].trim() : null;
+    if (centralRef !== null && ctx.centrals().some((c) => c.centralId === centralRef && c.centralId !== ctx.central.centralId)) {
+      if (args.cli !== undefined || args.project !== undefined || args.model !== undefined || args.newOnly !== undefined) {
+        throw new ToolError('INVALID', 'cli, project, model and newOnly are for to: "auto" only.', 'Leave them out when you name a central.');
+      }
+      return delegateToCentral(ctx, centralRef, args);
+    }
     if (args.cli !== undefined || args.project !== undefined || args.model !== undefined || args.newOnly !== undefined) {
       throw new ToolError('INVALID', 'cli, project, model and newOnly are for to: "auto" only.', 'Leave them out when you name the sessions.');
     }
@@ -270,7 +281,7 @@ export const taskDelegate: ToolDef = defineTool({
       const checked = checkSteerable(ctx, target);
       if (checked.refusal !== null) {
         if (lone) throw checked.refusal;
-        results.push(notStarted(checked.ref, checked.session, checked.refusal));
+        results.push(notStarted(ctx, checked.ref, checked.session, checked.refusal));
         if (!checked.logged) notes.push(refusalNote(checked.refusal));
         continue;
       }
@@ -278,7 +289,7 @@ export const taskDelegate: ToolDef = defineTool({
       if (begun instanceof ToolError) {
         // The ledger's own refusal (the lock lost to another central in a race): nobody has logged it yet.
         if (lone) throw begun;
-        results.push(notStarted(checked.ref, checked.session, begun));
+        results.push(notStarted(ctx, checked.ref, checked.session, begun));
         notes.push(refusalNote(begun));
         continue;
       }
@@ -349,7 +360,7 @@ export const taskWait: ToolDef = defineTool({
           ? `All ${records.length} tasks have settled.`
           : '';
     return {
-      data: { timedOut: pending.length > 0, waitedFor: records.length, tasks: records.map(fullView) },
+      data: { timedOut: pending.length > 0, waitedFor: records.length, tasks: records.map((t) => fullView(ctx, t)) },
       summary: [lead, ...records.map((t) => taskText(ctx, t))].filter((line) => line !== '').join('\n'),
     };
   },
@@ -367,7 +378,7 @@ export const taskGet: ToolDef = defineTool({
   input: { id: TASK_ID },
   async run(args, ctx) {
     const t = ownTask(ctx, args.id);
-    const view = fullView(t);
+    const view = fullView(ctx, t);
     return {
       data: view,
       summary: `${taskText(ctx, t)}\nLast change ${ago(ctx.now() - t.updatedAt)}. Its text:\n${view.task}`,
@@ -397,7 +408,7 @@ export const taskList: ToolDef = defineTool({
     });
     const all = [...oldestFirst].reverse();
     const shown = all.slice(0, args.limit ?? LIST_DEFAULT);
-    const rows = shown.map(rowView);
+    const rows = shown.map((t) => rowView(ctx, t));
     const data = { total: all.length, count: shown.length, tasks: rows };
     if (all.length === 0) return { data, summary: 'You have no tasks that match.' };
     const lead = shown.length < all.length ? `Showing ${shown.length} of ${plural(all.length, 'task')}, newest first.` : `${plural(all.length, 'task')}, newest first.`;
@@ -481,7 +492,7 @@ export const taskCancel: ToolDef = defineTool({
     const words = cancelWords(how, after, held, before.state === 'queued');
     return {
       // `heldBy`: the code of the rail that stopped the Esc (HANDS_OFF, HUMAN_ACTIVE…), for a central to act on.
-      data: { ...fullView(after), pressed: how === 'pressed', heldBy: how === 'held' ? (held?.code ?? null) : null },
+      data: { ...fullView(ctx, after), pressed: how === 'pressed', heldBy: how === 'held' ? (held?.code ?? null) : null },
       summary: words.summary,
       activity: [{ summary: words.row, targetSessionId: after.sessionId, taskId: after.taskId }],
     };

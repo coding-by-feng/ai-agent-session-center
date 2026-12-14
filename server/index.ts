@@ -18,18 +18,31 @@ import { execFile } from 'child_process';
 import hookRouter from './hookRouter.js';
 import { handleConnection, stopHeartbeat, broadcast, broadcastByLocality, disconnectDevice, onBroadcast, isPhoneDeviceOnline, isPairedComputerOnline, sendToClientId, isPairedPhoneClient } from './wsManager.js';
 import { createPushNotifier } from './push/pushNotifier.js';
+import { alertLevelOf, alertOutputsOf, getAlertConfig } from './alertConfig.js';
+import { alertStore } from './alerts/alertStore.js';
+import { raisedAlertLevel } from '../src/lib/raisedAlerts.js';
 import { keepAwake } from './keepAwakeService.js';
+import { createSleepHolder } from './keepAwakeHolder.js';
+import { parseKeepAwakeMode } from './keepAwake.js';
 import { getPushSink } from './push/pushSink.js';
 import { canSeeSession, filterVisibleSessions } from './sessionVisibility.js';
-import { getAllSessions, getSession, getSessionIdByTerminalId, clearPendingRequest, loadSnapshot, saveSnapshot, startPeriodicSave, stopPeriodicSave, startPlanUsage, stopPlanUsage, startSessionRuntime, stopSessionRuntime, getSessionsForRespawn, reconnectSessionTerminal, clearSessionCentral, setSessionHandsOff, setSessionAsleep, healSplitCard } from './sessionStore.js';
-import { createTerminal, consumePendingLink, writeWhenReady, isOpsTerminal, getForegroundProcess, getTerminalSessionId, getTerminals, getTerminalOutputTail, writeToTerminal, onTerminalExit, closeTerminal, closeTerminalAndWait, isTmuxBackedTerminal, getTerminalShellPids } from './sshManager.js';
+import { getAllSessions, getSession, getSessionIdByTerminalId, clearPendingRequest, loadSnapshot, saveSnapshot, startPeriodicSave, stopPeriodicSave, startPlanUsage, stopPlanUsage, startSessionRuntime, stopSessionRuntime, getSessionsForRespawn, reconnectSessionTerminal, clearSessionCentral, setSessionCentralName, setSessionHandsOff, setSessionAsleep, healSplitCard, setCodexStartupRetry, markSessionStartupFailed } from './sessionStore.js';
+import { createTerminal, consumePendingLink, writeWhenReady, isOpsTerminal, getForegroundProcess, getTerminalSessionId, getTerminals, getTerminalOutputTail, getTerminalOutputBuffer, writeToTerminal, onTerminalExit, closeTerminal, closeTerminalAndWait, isTmuxBackedTerminal, getTerminalShellPids, getTerminalGeometry, isLocalSshHost } from './sshManager.js';
 import { WS_TYPES } from './constants.js';
-import { closeDb, markStaleSessionsEnded, getPromptUsesSince, getSkillCallsSince, getSessionQueue, getProjectActivity } from './db.js';
+import { closeDb, markStaleSessionsEnded, getPromptUsesSince, getSkillCallsSince, getSessionQueue, getProjectActivity, dbHandle, getAgendaTaskById, getAllAgendaTasks, upsertAgendaTask, deleteAgendaTask } from './db.js';
+import { createAgendaSync, type AgendaSync } from './cloud/agendaSync.js';
+import { createAgendaSyncStore } from './cloud/agendaSyncStore.js';
+import { setAgendaSyncSink } from './agendaSyncHooks.js';
 import { createSessionMemory } from './sessionMemory.js';
+import { createDiskUsageRouter } from './diskUsage.js';
 import { createSessionSleepRouter, startSessionSleep } from './sessionSleep.js';
+import { createCliUpdateRestartRouter, startCliUpdateRestart } from './cliUpdateRestart.js';
 import { createCloseSuggestionsRouter } from './closeSuggestions.js';
 import { terminalLastOutputAt } from './terminalActivity.js';
-import apiRouter, { hookRateLimitMiddleware, requireVisibleSession, clientIdFromRequest, currentRooms } from './apiRouter.js';
+import apiRouter, { hookRateLimitMiddleware, requireVisibleSession, clientIdFromRequest, currentRooms, restartForCliUpdate, restartForCodexStartup } from './apiRouter.js';
+import { createCodexStartupRetry } from './codexStartupRetry.js';
+import { isSessionRestarting } from './sessionRestart.js';
+import { hasTypedSinceEnter, isSendPending } from './inputBoxCapture.js';
 import { createRequestAnswerRouter } from './requestAnswer.js';
 import { refreshPendingSessionUpdate } from './hookProcessor.js';
 import * as presence from './presenceManager.js';
@@ -44,6 +57,8 @@ import { createAfterDelete } from './cloud/afterDelete.js';
 import { createGoogleCallbackRouter } from './cloud/googleCallbackRouter.js';
 import { startMqReader, stopMqReader, getMqOffset } from './mqReader.js';
 import log from './logger.js';
+import { scrollbackStore } from './scrollbackStore.js';
+import { releaseRestoreLaunch } from './launchQueue.js';
 import { ensureSpawnHelperExecutable } from './ptySpawnHelper.js';
 import { respawnTerminalConfig } from './respawnConfig.js';
 import { config, CONFIG_DIR, CONFIG_PATH } from './serverConfig.js';
@@ -93,6 +108,7 @@ import { createChatRouter } from './chat/chatRouter.js';
 import { createTranscriptWatch } from './chat/transcriptWatch.js';
 import { isLocalRequest, rateLimitAddress, setTrustForwardedFor, resolveTrustForwardedFor } from './requestLocality.js';
 import { resolveRemoteListenerPort, startRemoteListener } from './remoteListener.js';
+import { acceptTlsOnSamePort, loadOrCreateLanTlsIdentity } from './lanTls.js';
 import { resolveBindAddress, needsLoopbackCompanion, startLoopbackCompanion } from './bindAddress.js';
 import { writeOwnerToken, removeOwnerToken, ownerTokenWanted, discardOwnerToken } from './ownerToken.js';
 import { clientRoleOf } from './clientRole.js';
@@ -104,23 +120,36 @@ import {
   localhostOnlyMiddleware, TOKEN_TTL_SECONDS, getTokenLineage, getTokenDeviceId, getTokenComputerId, revokeTokensForDevice, createComputerToken,
   bearerSession, isOwnerRequest, getTokenHostedIdentity, revokeHostedTokens,
 } from './authManager.js';
+import { createPasswordRouter } from './authPassword.js';
 import { startNoteMediaSweeper } from './noteMedia.js';
 import { cloudJsonParser } from './cloud/router.js';
 import { workingProjectPaths } from './cloud/agentWork.js';
+import { createProjectTransferWiring } from './projectTransfer/wiring.js';
+import { createPeerControlWiring } from './peerControl/wiring.js';
+import { setPeerAccess, type PeerAccess } from './peers/peerAccess.js';
+import { setBrowserControl, type BrowserControl } from './browserControl.js';
+import { startTabNaming } from './browserNaming.js';
 import { createCloudConnection } from './cloud/connection.js';
 import { createEncryptedSecretStore, createFileSecretStore } from './cloud/secretStore.js';
 import { cloudStateBase } from './cloud/paths.js';
 import { aliasJsonParser } from './cloud/aliasRouter.js';
 import { createRemoteAccess } from './cloud/remoteAccess.js';
 import type { CloudConnector, SecretEncryption } from './cloud/types.js';
-import { centrals } from './mcp/centrals.js';
+import { centrals, watchCentralNames } from './mcp/centrals.js';
+import { seedCentralBook } from './centralBook.js';
+import { databaseDirectory } from './dbPaths.js';
+import { useLimitsFrom } from './mcp/routerConfig.js';
+import { createLimitsReader } from './workerLimits.js';
 import { createEventHub } from './mcp/events.js';
 import { centralClient, createMcpRouter, mcpErrorHandler } from './mcp/index.js';
 import { createServerDeliver } from './mcp/deliverWiring.js';
 import { createCentralsRouter } from './mcp/http.js';
+import { serverBuiltinSeats } from './mcp/builtinSeatsWiring.js';
 import { createCentralSettingRouter } from './mcp/settingRoutes.js';
 import { startServerPhoneConfirms } from './mcp/phoneConfirmRoutes.js';
 import { createHandsOffSetter } from './mcp/handsOffSetter.js';
+import { workers } from './mcp/workers.js';
+import { watchPersonInput } from './mcp/personInput.js';
 import { watchCentralLifecycle } from './mcp/lifecycle.js';
 import { isMcpEnabled, recordMcpPort } from './mcp/runtime.js';
 import { bareCliCommand, discardCentralTerminal } from './mcp/centralLaunch.js';
@@ -130,6 +159,20 @@ import { mountHostedUi } from './hostedUi.js';
 import { createHostedContinuationRouter } from './hostedContinuation.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
+
+/** Turn on home-network HTTPS for `server`; the pin, or null when it is off or couldn't start. */
+function setUpLanTls(server: ReturnType<typeof createServer>): string | null {
+  if (process.env.AASC_LAN_TLS === '0') return null;
+  try {
+    const dir = process.env.APP_USER_DATA ?? join(__dirname, '..', 'data');
+    const identity = loadOrCreateLanTlsIdentity(dir, { name: hostname().replace(/\.local$/, '') });
+    acceptTlsOnSamePort(server, identity);
+    return identity.fingerprint;
+  } catch (err) {
+    log.warn('lan-tls', `Home-network HTTPS is off: ${err instanceof Error ? err.message : String(err)}`);
+    return null;
+  }
+}
 
 // Auto-open browser
 function openBrowser(url: string, noOpen: boolean): void {
@@ -169,6 +212,16 @@ export interface ServerOptions {
    * about itself. Without it the version comes from package.json and the build reads as Full.
    */
   appInfo?: { version: string; lite: boolean };
+  /**
+   * The desktop app's paired computers (peer control, Dec 8 2026): a list without secrets and a signed-in session.
+   * Without it this server's centrals reach no other computer (server/peers/peerAccess.ts).
+   */
+  peers?: PeerAccess;
+  /**
+   * The desktop app's per-session browsers (Dec 14 2026, electron/browserInstances.ts) for the browser_* tools and AI tab
+   * names. Without it every browser_* tool answers UNAVAILABLE (server/browserControl.ts).
+   */
+  browser?: BrowserControl;
 }
 
 /**
@@ -206,6 +259,9 @@ async function openCloudConnection(options: ServerOptions): Promise<{ cloud: Clo
 }
 
 export async function startServer(port?: number, options: ServerOptions = {}): Promise<number> {
+  setPeerAccess(options.peers ?? null);
+  setBrowserControl(options.browser ?? null);
+  if (options.browser) startTabNaming(options.browser, { getSession });
   const hosted = getHostedConfig(); // Validate before startup side effects; incomplete configuration is fatal.
   let hostedOwnerChanged = (): void => {};
   const hostedAccess = hosted ? createHostedAccess(hosted, () => hostedOwnerChanged(), {
@@ -274,7 +330,17 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
 
   const app = express();
   const server = createServer(app);
+  // Home-network HTTPS on this same port (lanTls.ts, Nov 28 2026): a phone that has this certificate's pin (from
+  // the QR or a key-proved /paths answer) uses https://<lan>; everything else keeps plain HTTP. AASC_LAN_TLS=0 turns
+  // it off. A failure here costs only the encryption: phones then stay on plain HTTP as before.
+  const lanTlsFingerprint = setUpLanTls(server);
   const hostedSockets = new Map<string, Set<WebSocket>>();
+  /** Open sockets of password sign-ins, by lineage: a password change closes them (authPassword.ts). */
+  const passwordSockets = new Map<string, Set<WebSocket>>();
+  /** Sockets let in with no token because no password was set: the first password closes them (authPassword.ts). */
+  const noPasswordSockets = new Set<WebSocket>();
+  /** Close code that makes a client reconnect (any but 4001); the reconnect must then show a session. */
+  const WS_RECONNECT_WITH_SESSION = 1012;
   const hostedLaunchSockets = new Map<string, Set<WebSocket>>();
   let hostedAccessRevoked = (): void => {};
   // Keep the current AASC frame limit and compression for hosted and local clients.
@@ -311,7 +377,8 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     if (!hosted) res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('X-XSS-Protection', '1; mode=block');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    // microphone=(self): the page's own session call (desktop, Dec 2 2026) asks for it; frames never may.
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=()');
     // HSTS when behind TLS terminating proxy
     if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
@@ -345,6 +412,17 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
   // `mcp.enabled: false`) has its own gate (this Mac, naming itself, with a live central's token), so it
   // sits ahead of the /api auth stack, the static files and the SPA fallback.
   watchCentralLifecycle(centrals, onBroadcast, onTerminalExit);
+  // Before the window restores anything: the centrals that ran before there was a book.
+  seedCentralBook(() => JSON.parse(readFileSync(join(process.env.APP_USER_DATA ?? databaseDirectory(), 'workspace-snapshot.json'), 'utf8')) as unknown);
+  useLimitsFrom(createLimitsReader(CONFIG_PATH, config.mcp));
+  watchCentralNames(centrals, () => Object.values(getAllSessions()), (id, name) => {
+    const card = setSessionCentralName(id, name);
+    if (card) broadcast({ type: WS_TYPES.SESSION_UPDATE, session: card });
+  });
+  // A person's input ends a worker's ownership at once, with central sessions on or off.
+  watchPersonInput({ onInput: presence.onSessionInput, controller: presence.getController, cardOf: getSession, workers });
+  // A restored launch whose terminal is gone frees its restore slot (launchQueue.ts).
+  onTerminalExit(releaseRestoreLaunch);
   // P2's runtime: the task ledger, the activity log, presence and the alias map every write tool runs on. The
   // router gets it as `deliver`; without it every non-read tool answers UNAVAILABLE and nothing is steered.
   // The dashboard's router reads the activity log and the tasks from the same one.
@@ -452,6 +530,30 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     res.json({ success: true });
   });
 
+  // Set or change the dashboard password from the devices panel (Nov 27 2026); this computer only.
+  app.use('/api/auth/password', createPasswordRouter({
+    configPath: CONFIG_PATH,
+    isLocal: (req) => isLocalRequest(req),
+    isHosted: () => hosted !== null,
+    clientIp: loginClientIp,
+    onSessionsEnded: (lineages) => {
+      for (const lineage of lineages) for (const ws of passwordSockets.get(lineage) ?? []) ws.close(4001, 'Password changed');
+    },
+    onPasswordSet: (changed) => {
+      // What a restart with the new password would do (phone-pairing.md, Password binding).
+      if (changed) revokePhonesFromOldPassword(deviceAuth, (message) => log.info('mobile', message));
+      startLanAdvertiserIfWanted();
+      void machineAccountWiring.publisher?.check();
+      // A socket let in before there was a password keeps no session: make it reconnect, which now needs one. Not at
+      // once, so the window that set it has its new cookie (sent with this answer) before its socket comes back.
+      if (!changed) {
+        const toClose = [...noPasswordSockets];
+        noPasswordSockets.clear();
+        setTimeout(() => { for (const ws of toClose) ws.close(WS_RECONNECT_WITH_SESSION, 'Password set'); }, 500).unref();
+      }
+    },
+  }));
+
   // -- Static files (Vite-built React SPA) --
   const clientDir = join(__dirname, '..', 'dist', hosted ? 'client-lite' : 'client');
   const sendIndex = (_req: express.Request, res: express.Response): void => {
@@ -471,13 +573,32 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
   const pushNotifier = createPushNotifier({
     getSession,
     canNotify: (session) => canSeeSession(false, session),
+    // The session's alert level decides (Silent and Quiet never push), from the Mac's rooms and the level table.
+    pushAllowed: (session) => alertOutputsOf(session, currentRooms()).push,
     // A test sink when one is set, else the cloud connection while it is connected.
     sink: () => getPushSink() ?? phoneCloud.pushSink(),
     onError: (message) => log.warn('push', message),
   });
   onBroadcast((data) => pushNotifier.onBroadcast(data));
+  // An alert a central raised (Nov 26 2026) pushes when its level does: the level it asked for, under the session's own.
+  alertStore.onChange((change) => {
+    if (change.type !== 'raised' || !change.created) return;
+    const session = getSession(change.alert.sessionId);
+    if (!session) return;
+    const level = raisedAlertLevel(change.alert.level, alertLevelOf(session, currentRooms()));
+    if (getAlertConfig().levels[level].push) pushNotifier.notifyAlert(session.sessionId);
+  });
 
   // -- Keep-awake (AASC-16, optional): re-check whenever a session changes --
+  // Electron subscribed before this ran and holds its own blocker; a server with no window holds the
+  // platform's (keepAwakeHolder.ts). Then the saved mode (server-config.json `keepAwake`, Nov 27 2026).
+  if (!keepAwake.hasListener()) {
+    const holder = createSleepHolder({ log });
+    keepAwake.onChange((awake) => holder.set(awake));
+    // So status reports a helper that stopped on its own (refused, killed) instead of "holding".
+    keepAwake.setHoldCheck(holder.isHolding);
+  }
+  keepAwake.setMode(parseKeepAwakeMode(config.keepAwake) ?? 'off');
   onBroadcast((data) => {
     if (data.type === WS_TYPES.SESSION_UPDATE || data.type === 'session_removed') keepAwake.evaluate();
   });
@@ -514,6 +635,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     probe: tailscaleProbe,
     // The "Public IP" choice (Oct 28 2026): AASC_PUBLIC_ADDRESS, server-config.json "publicAddress", or the NIC's.
     publicAddress: () => pairingPublicAddress(config, process.env, getPublicInterfaceIP),
+    tlsFingerprint: () => lanTlsFingerprint,
   });
   // Plan 18, stage 2: one account, all devices. This computer tells its AASC Cloud account where it can be tried
   // ("Show this computer to my account", on once signed in; AASC_SHOW_ON_ACCOUNT) and lets the account's computers
@@ -651,6 +773,22 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
         log: { warn: (m) => log.warn('remote-access', m), debug: (m) => log.debug('remote-access', m) },
       })
     : null;
+  // Agenda cloud sync (Dec 8 2026): off until the owner turns it on in the Cloud account dialog. Started in onReady().
+  let agendaSync: AgendaSync | null = null;
+  if (cloud) {
+    try {
+      agendaSync = createAgendaSync({
+        cloud,
+        store: createAgendaSyncStore(dbHandle()),
+        tasks: { get: getAgendaTaskById, all: () => getAllAgendaTasks(), upsert: upsertAgendaTask, remove: deleteAgendaTask },
+        onChanged: (conflicts) => broadcast({ type: WS_TYPES.AGENDA_UPDATE, ...(conflicts.length > 0 ? { conflicts } : {}) }),
+        log: { warn: (m) => log.warn('agenda-sync', m), debug: (m) => log.debug('agenda-sync', m) },
+      });
+      setAgendaSyncSink(agendaSync);
+    } catch (err) {
+      log.warn('agenda-sync', `Agenda sync unavailable: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
   const remoteAccess = createRemoteAccess({
     probe: tailscaleProbe,
     ...(macPathsPublisher ? { publisher: macPathsPublisher } : {}),
@@ -686,6 +824,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
           // Plan 18: the same connector, with this computer's directory entry following a sign-in and a sign-out.
           cloud: machineAccountWiring.connector ?? cloudSetup.cloud,
           onAccountDeviceSignedOut: (backendDeviceId: string) => { accountDeviceReconcile?.signedOut(backendDeviceId); },
+          ...(agendaSync ? { cloudAgenda: agendaSync } : {}),
           cloudMachines: {
             cloud: cloudSetup.cloud,
             settings: machineAccountWiring.settings,
@@ -738,6 +877,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     sessionOfTerminal: (terminalId) => getTerminalSessionId(terminalId) ?? getSessionIdByTerminalId(terminalId),
     terminalOfSession: (sessionId) => getSession(sessionId)?.terminalId ?? null,
     foregroundProcess: getForegroundProcess,
+    enabledClis: () => config.enabledClis ?? [],
   });
   // What the Mac reads from the cloud for phones, through its own connection: skill-note
   // favourites for the autocomplete (AASC-20, M9) and the read-only cloud browse (AASC-51).
@@ -755,7 +895,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     cloud,
     cloudJobs: () => getCloudJobs?.() ?? null,
     cloudProjects: () => getCloudProjects?.() ?? null,
-  }), isLocalRequest);
+  }), isLocalRequest, (req) => getTokenDeviceId(extractToken(req)));
   // A prompt the Mac types and confirms (AASC-42). In front of apiRouter, behind the
   // phone profile; it runs apiRouter's /sessions/:id visibility gate itself.
   const promptRouter = createServerPromptRouter();
@@ -790,7 +930,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
   const transcriptWatch = createTranscriptWatch({
     onGrow: (sessionId) => broadcast({ type: WS_TYPES.CHAT_GREW, sessionId }),
   });
-  const chatRouter = createChatRouter({ getSession, watchTranscript: transcriptWatch.touch });
+  const chatRouter = createChatRouter({ getSession, watchTranscript: transcriptWatch.touch, terminalGeometry: getTerminalGeometry });
   // The phone's folder browser for a new session (AASC-54): folder names under the home folder.
   const folderRouter = createFolderRouter();
   // The agent CLIs' versions and one-click update (Settings ▸ ADVANCED ▸ Agent CLIs, Oct 25 2026).
@@ -820,7 +960,9 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
   // this Mac's own windows): answered to this Mac only, and built from fields, never a token (server/mcp/http.ts).
   // The same router serves a central's activity log and its tasks (with the `mcp_activity` and `mcp_task_update`
   // feeds, local-only too) and the hands-off switch, which a central's own calls may not flip.
+  const builtinSeats = serverBuiltinSeats();
   const centralsRouter = createCentralsRouter({
+    seats: builtinSeats,
     registry: centrals,
     sessions: () => Object.values(getAllSessions()),
     broadcastByLocality,
@@ -843,6 +985,8 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     terminals: getTerminalShellPids,
     sessions: () => Object.values(getAllSessions()),
   });
+  // The disk a session works on (Nov 26 2026): the session panel's disk chip. This Mac only.
+  const diskUsageRouter = createDiskUsageRouter({ getSession: (id) => getSession(id), isLocalHost: isLocalSshHost });
   const openTerminalIds = () => new Set(getTerminals().map((t) => t.terminalId));
   const foldedFrom = new Map<string, string>(); // real id -> the terminal id a folded split card was keyed by
   // A folded card's queue can still be stored under the card's terminal id (foldedFrom, below).
@@ -868,6 +1012,18 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     markAsleep: (sessionId, at) => { setSessionAsleep(sessionId, at); },
     closeTerminal: closeTerminalAndWait,
   });
+  // Claude Code updated itself (Dec 2 2026): a session that printed "Update installed · /restart to apply"
+  // is restarted through the toolbar Restart path once it is idle (cliUpdateRestart.ts).
+  const stopCliUpdateRestart = startCliUpdateRestart({
+    getSession: (id) => getSession(id) ?? undefined,
+    terminalRestartable: (terminalId) => openTerminalIds().has(terminalId) && !isTmuxBackedTerminal(terminalId),
+    lastOutputAt: terminalLastOutputAt,
+    hasUnsentInput: (terminalId) => hasTypedSinceEnter(terminalId) || isSendPending(terminalId),
+    isRestarting: isSessionRestarting,
+    restart: restartForCliUpdate,
+  });
+  // A Codex that failed to start (Dec 11 2026) is relaunched once, then shown as failed (codexStartupRetry.ts).
+  setCodexStartupRetry(createCodexStartupRetry({ restart: restartForCodexStartup, markFailed: markSessionStartupFailed }));
   // "Sessions to close" (Nov 17 2026): the header memory chip's list of idle and unused sessions. It only
   // suggests; closing goes through the ordinary kill route. This Mac only.
   const closeSuggestionsRouter = createCloseSuggestionsRouter({
@@ -875,7 +1031,19 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     hasArmedQueue,
   });
   if (hosted) app.use('/api/workspace/continuation', authMiddleware, phoneProfile, createHostedContinuationRouter(hosted, (_req, id) => canSeeSession(false, getSession(id))));
-  app.use('/api', authMiddleware, phoneProfile, skillNoteFavorites, phoneCloudRouter, phoneResourcesRouter, chatRouter, requestAnswer, promptRouter, voice.router, folderRouter, cliVersionsRouter, cliAuthRouter, createCentralSettingRouter(), sessionMemory.router, createSessionSleepRouter(), closeSuggestionsRouter, centralsRouter, phoneConfirms, skillNoteOps, apiRouter);
+  // Copy / Move a project to another computer (docs/plans/project-transfer.md). Its own gates: loopback for this
+  // computer's routes, a paired computer's Bearer session over Tailscale or HTTPS for /incoming.
+  app.use('/api/project-transfer', authMiddleware, createProjectTransferWiring({
+    sessions: () => Object.values(getAllSessions()),
+    broadcastLocal: (message) => broadcastByLocality(message, null),
+  }));
+  // Peer control (Dec 8 2026, docs/feature/server/peer-control.md): what a paired computer's centrals may read here.
+  // Loopback for the owner's switches; a paired computer's Bearer session, at the level the owner set, for the rest.
+  app.use('/api/peer-control', authMiddleware, createPeerControlWiring({
+    sessions: () => Object.values(getAllSessions()),
+    rooms: currentRooms,
+  }));
+  app.use('/api', authMiddleware, phoneProfile, skillNoteFavorites, phoneCloudRouter, phoneResourcesRouter, chatRouter, requestAnswer, promptRouter, voice.router, folderRouter, cliVersionsRouter, cliAuthRouter, createCentralSettingRouter(), sessionMemory.router, diskUsageRouter, createSessionSleepRouter(), createCliUpdateRestartRouter(), closeSuggestionsRouter, centralsRouter, phoneConfirms, skillNoteOps, apiRouter);
   app.get('/api/sessions', authMiddleware, (_req, res) => {
     log.debug('api', 'GET /api/sessions');
     res.json(getAllSessions());
@@ -941,6 +1109,12 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
       wsLineage = getTokenLineage(token);
       wsDeviceId = getTokenDeviceId(token);
       wsPairedId = wsDeviceId ?? getTokenComputerId(token);
+      if (!hosted && wsLineage && !wsPairedId) {
+        const lineage = wsLineage;
+        const sockets = passwordSockets.get(lineage) ?? new Set<WebSocket>();
+        sockets.add(ws); passwordSockets.set(lineage, sockets);
+        ws.once('close', () => { sockets.delete(ws); if (!sockets.size) passwordSockets.delete(lineage); });
+      }
     } else if (wsIsRemote) {
       // No password configured: loopback still connects freely (the desktop
       // app), but a remote device is refused. 4003 "Forbidden" rather than
@@ -949,6 +1123,9 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
       log.warn('auth', `Blocked remote WebSocket (no password configured) from ${wsAddress}`);
       ws.close(4003, 'Forbidden: set a password to allow remote devices');
       return;
+    } else {
+      noPasswordSockets.add(ws);
+      ws.once('close', () => noPasswordSockets.delete(ws));
     }
     if (hosted) {
       const token = extractToken(req)!;
@@ -1021,6 +1198,8 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     log.info('server', `Auto-respawning ${toRespawn.length} SSH terminal(s) from previous session...`);
 
     for (const { sessionId, session } of toRespawn) {
+      // A built-in session has one agent: an older card of its seat stays as it is.
+      if (builtinSeats.heldElsewhere(session) !== null) continue;
       const MAX_RETRIES = 3;
       const RETRY_DELAYS = [0, 3000, 10000]; // immediate, 3s, 10s
       let succeeded = false;
@@ -1105,20 +1284,24 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     }
   }
 
+  /** Bonjour, so a paired phone finds this Mac again after its address changes (lanAdvertiser.ts). At start, and
+   *  when a first password is set from the devices panel (Nov 27 2026). */
+  function startLanAdvertiserIfWanted(): void {
+    if (lanAdvertiser || !phonesCouldUse()) return;
+    lanAdvertiser = startLanAdvertiser({
+      name: hostname().replace(/\.local$/, ''),
+      port: PORT,
+      log: { info: (m) => log.info('mobile', m), warn: (m) => log.warn('mobile', m), debug: (m) => log.debug('mobile', m) },
+    });
+  }
+
   function onReady(): void {
     if (REMOTE_LISTENER_PORT !== null && !remoteServer) {
       startRemoteListener(app, wss, REMOTE_LISTENER_PORT)
         .then((srv) => { remoteServer = srv; })
         .catch((err: Error) => log.warn('remote-listener', `Remote-only listener failed to start: ${err.message}`));
     }
-    // Bonjour, so a paired phone finds this Mac again after its address changes (lanAdvertiser.ts).
-    if (!lanAdvertiser && phonesCouldUse()) {
-      lanAdvertiser = startLanAdvertiser({
-        name: hostname().replace(/\.local$/, ''),
-        port: PORT,
-        log: { info: (m) => log.info('mobile', m), warn: (m) => log.warn('mobile', m), debug: (m) => log.debug('mobile', m) },
-      });
-    }
+    startLanAdvertiserIfWanted();
     // Tell the cloud account where this Mac is on Tailscale: a check at once, then one a minute. Its timer never keeps
     // the process alive, and cloud.stop() at shutdown aborts a request in flight.
     macPathsPublisher?.start();
@@ -1126,6 +1309,8 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     machineAccountWiring.publisher?.start();
     // Plan 18: looks once now if there is a saved connection and a record made through the account, else asks nothing.
     accountDeviceReconcile?.start();
+    // Agenda sync: a round at once when it is on, then one a minute; nothing at all while it is off.
+    agendaSync?.start();
     const localIP = getLocalIP();
     log.info('server', 'AI Agent Session Center');
     log.info('server', `Local:   http://localhost:${PORT}`);
@@ -1215,6 +1400,16 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
   // Returns a promise so Electron can await full cleanup before quitting.
   // Every caller (SIGTERM, SIGINT, Electron's quit) shares ONE shutdown promise.
   let shutdownPromise: Promise<void> | null = null;
+  function saveScrollbackForRestart(): void {
+    const all = Object.values(getAllSessions());
+    const entries = all.flatMap((s) => {
+      const b64 = s.terminalId ? getTerminalOutputBuffer(s.terminalId) : null;
+      return b64 ? [{ sessionId: s.sessionId, data: Buffer.from(b64, 'base64') }] : [];
+    });
+    const saved = scrollbackStore.saveAll(entries, all.map((s) => s.sessionId));
+    log.info('server', `Saved the terminal output of ${saved} session(s) for the next start`);
+  }
+
   function gracefulShutdown(signal: string): Promise<void> {
     if (shutdownPromise) return shutdownPromise;
     // Published before cleanup begins, so a reentrant caller waits for the same work.
@@ -1233,12 +1428,15 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
       stopTokenCleanup();
       // Save final snapshot before exiting
       try { saveSnapshot(getMqOffset()); } catch { /* best effort */ }
+      // Each terminal's screen, so the next start shows it before its CLI resumes (scrollbackStore.ts).
+      try { saveScrollbackForRestart(); } catch { /* best effort */ }
       try { remoteServer?.close(); } catch { /* best effort */ }
       try { loopbackCompanion?.close(); } catch { /* best effort */ }
       try { lanAdvertiser?.stop(); } catch { /* best effort */ }
       try { macPathsPublisher?.stop(); } catch { /* best effort */ }
       try { machineAccountWiring.publisher?.stop(); } catch { /* best effort */ }
       try { accountDeviceReconcile?.stop(); } catch { /* best effort */ }
+      try { agendaSync?.stop(); setAgendaSyncSink(null); } catch { /* best effort */ }
       // MCP sessions hold event streams open: ending them first spares server.close() its 2s force-close.
       const mcpClosed = mcpRouter?.close();
       // Then the dashboard's feeds and P2's runtime (its prune timer and the ledger's wiring): best effort, the
@@ -1246,6 +1444,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
       try { centralsRouter.close(); } catch { /* best effort */ }
       try { voice.close(); } catch { /* best effort */ }
       try { stopSessionSleep(); } catch { /* best effort */ }
+      try { stopCliUpdateRestart(); } catch { /* best effort */ }
       try { phoneConfirms.close(); } catch { /* best effort */ }
       try { mcpDeliver?.close(); } catch { /* best effort */ }
       const httpClosed = new Promise<void>((resolve) => {

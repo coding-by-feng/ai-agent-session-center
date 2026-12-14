@@ -43,7 +43,7 @@ function builtLines(): string[] {
     workerCommandFor('codex', null),
     applyClaudeLaunchFlags('codex', 'gpt-5', 'high'),
     applyClaudeLaunchFlags('codex --dangerously-bypass-approvals-and-sandbox', 'gpt-5.1-codex', 'minimal'),
-    applyClaudeLaunchFlags('codex --full-auto', 'o3', 'xhigh', { replace: true }),
+    applyClaudeLaunchFlags('codex --sandbox read-only -a never', 'o3', 'xhigh', { replace: true }),
     applyClaudeLaunchFlags('codex -s workspace-write -a on-request', null, 'low'),
     `${applyClaudeLaunchFlags('codex', 'gpt-5', 'medium')} resume '${ID}'`,
     `${applyClaudeLaunchFlags('codex', 'gpt-5', null)} fork '${ID}'`,

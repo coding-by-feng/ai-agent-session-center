@@ -8,8 +8,10 @@ import { useSessionStore } from '@/stores/sessionStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useUiStore } from '@/stores/uiStore';
 import { useWsStore } from '@/stores/wsStore';
+import { useFirstRunGuideStore } from '@/stores/firstRunGuideStore';
 import { BOARD_TICK_MS, liveFlatState, type FlatState } from '@/lib/liveBoard';
 import { shouldShowLiveHint } from '@/lib/liveHint';
+import { shouldShowGuide } from '@/lib/firstRunGuide';
 import { isListedSession, isSceneRobotSession } from '@/lib/sessionSort';
 import { isNativeMobileApp } from '@/lib/platform';
 import type { Session } from '@/types';
@@ -64,6 +66,7 @@ export function useLiveHint(onLiveRoute: boolean): { visible: boolean; dismiss: 
   const minimized = useUiStore((s) => s.detailPanelMinimized);
   const selected = useSessionStore((s) => s.selectedSessionId !== null);
   const scene3dEnabled = useSettingsStore((s) => s.scene3dEnabled);
+  const guideActive = useFirstRunGuideStore((s) => !s.closed) && !isNativeMobileApp();
   const flatState = useLiveFlatState();
   const visible = shouldShowLiveHint({
     dismissed,
@@ -71,8 +74,20 @@ export function useLiveHint(onLiveRoute: boolean): { visible: boolean; dismiss: 
     scene3dEnabled,
     boardShown: flatState === 'board',
     panelOpen: selected && !minimized,
+    guideActive,
   });
   return { visible, dismiss };
+}
+
+/**
+ * Is the Getting started card up? The LIVE board asks: it is drawn only there,
+ * so the route, the 3D scene and the board state are already settled.
+ */
+export function useFirstRunGuideVisible(): boolean {
+  const closed = useFirstRunGuideStore((s) => s.closed);
+  const minimized = useUiStore((s) => s.detailPanelMinimized);
+  const selected = useSessionStore((s) => s.selectedSessionId !== null);
+  return shouldShowGuide({ closed, panelOpen: selected && !minimized, nativeApp: isNativeMobileApp() });
 }
 
 /**

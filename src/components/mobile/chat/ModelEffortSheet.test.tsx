@@ -98,3 +98,81 @@ describe('ModelEffortSheet', () => {
     expect(onApply).toHaveBeenCalledWith(['/model claude-opus-4-8']);
   });
 });
+
+// Codex (Dec 10 2026): each model's own effort levels come from Codex's model/list; taps select,
+// Apply sends one `/model <id> --reasoning=<level>` (probed on Codex 0.174: "for this session only").
+describe('ModelEffortSheet — Codex effort', () => {
+  const lv = (id: string, description = '') => ({ id, description });
+  const codexModels = [
+    { id: 'gpt-new', displayName: 'GPT New', description: 'Newest', isDefault: true,
+      efforts: [lv('low', 'Fast responses'), lv('high'), lv('ultra', 'With delegation')], defaultEffort: 'low' },
+    { id: 'gpt-cur', displayName: 'GPT Cur', description: '', isDefault: false,
+      efforts: [lv('low'), lv('medium'), lv('high')], defaultEffort: 'medium' },
+    { id: 'gpt-old', displayName: 'GPT Old', description: '', isDefault: false },
+  ];
+  const codexSession = (over: Partial<Session> = {}) => session({
+    sshCommand: 'codex', startupCommand: 'codex', model: 'gpt-cur', effortLevel: undefined,
+    runtime: { model: 'gpt-cur', effort: 'high', effortAt: 1 },
+    ...over,
+  } as Partial<Session>);
+  const stubModels = (models: unknown[] = codexModels) =>
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ models }) })));
+  afterEach(() => { vi.unstubAllGlobals(); });
+  const effortRegion = () => within(sheet()).getByRole('region', { name: 'Effort' });
+
+  it('shows the running model’s own levels with the current one ticked, and sends nothing on a tap', async () => {
+    stubModels();
+    const onApply = renderSheet(vi.fn(), codexSession());
+    await within(sheet()).findByText('GPT Cur');
+    expect(within(effortRegion()).getAllByRole('button')).toHaveLength(3);
+    expect(within(effortRegion()).getByRole('button', { name: /^High/ })).toContainElement(within(effortRegion()).getByLabelText('Current'));
+    fireEvent.click(row(/^GPT New/));
+    expect(onApply).not.toHaveBeenCalled();
+  });
+
+  it('switching model shows that model’s levels (Codex’s descriptions) and Apply sends model and level in one line', async () => {
+    stubModels();
+    const onApply = renderSheet(vi.fn(), codexSession());
+    fireEvent.click(await within(sheet()).findByRole('button', { name: /^GPT New/ }));
+    expect(within(effortRegion()).getByRole('button', { name: /^Ultra/ })).toHaveTextContent('With delegation');
+    expect(within(effortRegion()).queryByRole('button', { name: /^Medium/ })).toBeNull();
+    fireEvent.click(within(effortRegion()).getByRole('button', { name: /^Ultra/ }));
+    fireEvent.click(apply());
+    expect(onApply).toHaveBeenCalledWith(['/model gpt-new --reasoning=ultra']);
+  });
+
+  it('keeps the current level on a model switch when the new model has it', async () => {
+    stubModels();
+    const onApply = renderSheet(vi.fn(), codexSession());
+    fireEvent.click(await within(sheet()).findByRole('button', { name: /^GPT New/ }));
+    fireEvent.click(apply());
+    expect(onApply).toHaveBeenCalledWith(['/model gpt-new --reasoning=high']);
+  });
+
+  it('falls back to the new model’s default when it lacks the picked level', async () => {
+    stubModels();
+    const onApply = renderSheet(vi.fn(), codexSession({ runtime: { model: 'gpt-cur', effort: 'medium', effortAt: 1 } } as Partial<Session>));
+    fireEvent.click(await within(sheet()).findByRole('button', { name: /^GPT New/ }));
+    expect(within(effortRegion()).getByRole('button', { name: /^Low/ })).toContainElement(within(effortRegion()).getByLabelText('Current'));
+    fireEvent.click(apply());
+    expect(onApply).toHaveBeenCalledWith(['/model gpt-new --reasoning=low']);
+  });
+
+  it('an effort-only change keeps the model', async () => {
+    stubModels();
+    const onApply = renderSheet(vi.fn(), codexSession());
+    await within(sheet()).findByText('GPT Cur');
+    fireEvent.click(within(effortRegion()).getByRole('button', { name: /^Low/ }));
+    fireEvent.click(apply());
+    expect(onApply).toHaveBeenCalledWith(['/model --reasoning=low']);
+  });
+
+  it('a model Codex lists no levels for gets no Effort section, and Apply sends the model alone', async () => {
+    stubModels();
+    const onApply = renderSheet(vi.fn(), codexSession());
+    fireEvent.click(await within(sheet()).findByRole('button', { name: /^GPT Old/ }));
+    expect(within(sheet()).queryByRole('region', { name: 'Effort' })).toBeNull();
+    fireEvent.click(apply());
+    expect(onApply).toHaveBeenCalledWith(['/model gpt-old']);
+  });
+});

@@ -26,10 +26,22 @@ const checksumFile = (folder: string): string => {
   return at < 0 ? `SHA256SUMS-${folder}.txt` : `SHA256SUMS-${folder.slice(at + 1)}-${folder.slice(0, at)}.txt`;
 };
 
-function prepare(missing?: string) {
+const SERVER_TGZ = 'test-app-1.2.3-node22-linux-x64.tgz';
+
+function prepare(missing?: string, serverSha?: string) {
   const root = mkdtempSync(join(tmpdir(), 'electron-release-'));
   mkdirSync(join(root, 'scripts'));
-  copyFileSync(join(process.cwd(), 'scripts/verify-electron-artifacts.mjs'), join(root, 'scripts/verify-electron-artifacts.mjs'));
+  for (const file of ['verify-electron-artifacts.mjs', 'install-server.sh', 'install-remote.sh']) {
+    copyFileSync(join(process.cwd(), 'scripts', file), join(root, 'scripts', file));
+  }
+  // CI's server artifact keeps its repo layout (dist/pack/…), so it is found at any depth.
+  const pack = join(root, 'builds', 'server', 'dist', 'pack');
+  mkdirSync(pack, { recursive: true });
+  if (missing !== SERVER_TGZ) {
+    writeFileSync(join(pack, SERVER_TGZ), 'server bytes');
+    const sha = serverSha ?? createHash('sha256').update('server bytes').digest('hex');
+    writeFileSync(join(pack, `${SERVER_TGZ}.sha256`), `${sha}  ${SERVER_TGZ}\n`);
+  }
   writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'test-app', version: '1.2.3' }));
   writeFileSync(join(root, 'electron-builder.json'), JSON.stringify({ productName: 'Test App' }));
   for (const [platform, files] of Object.entries(names)) {
@@ -41,14 +53,15 @@ function prepare(missing?: string) {
 }
 
 describe('complete four-edition, three-platform release asset staging', () => {
-  it('requires twenty binaries and stages thirty-four assets with public filenames and matching checksums', () => {
+  it('requires twenty binaries and stages thirty-eight assets with public filenames and matching checksums', () => {
     const { root, result } = prepare();
     try {
       expect(result.status, result.stderr).toBe(0);
       const upload = join(root, 'builds', 'upload');
       const assets = readdirSync(upload);
-      // 20 binaries + 12 checksum files + latest-mac.yml + lite-mac.yml (the Clients have no auto-updater).
-      expect(assets).toHaveLength(34);
+      // 20 binaries + 12 checksum files + latest-mac.yml + lite-mac.yml (the Clients have no auto-updater)
+      // + the Linux server tarball, its .sha256, install-server.sh and install-remote.sh.
+      expect(assets).toHaveLength(38);
       expect(assets.filter((name) => name.endsWith('-mac.yml')).sort()).toEqual(['latest-mac.yml', 'lite-mac.yml']);
       for (const [folder, files] of Object.entries(names)) {
         const checksums = readFileSync(join(upload, checksumFile(folder)), 'utf8');
@@ -76,6 +89,32 @@ describe('complete four-edition, three-platform release asset staging', () => {
         expect(yml).toContain(`path: ${zip}\nsha512: ${digest}\n`);
         expect(yml).not.toMatch(/url: .* /); // a space in the name would 404 on GitHub
       }
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
+  it('stages the Linux server tarball, its checksum and both installers, with this version baked in', () => {
+    const { root, result } = prepare();
+    try {
+      expect(result.status, result.stderr).toBe(0);
+      const upload = join(root, 'builds', 'upload');
+      expect(readFileSync(join(upload, SERVER_TGZ), 'utf8')).toBe('server bytes');
+      expect(readFileSync(join(upload, `${SERVER_TGZ}.sha256`), 'utf8'))
+        .toBe(`${createHash('sha256').update('server bytes').digest('hex')}  ${SERVER_TGZ}\n`);
+      const remote = readFileSync(join(upload, 'install-remote.sh'), 'utf8');
+      expect(remote).toContain('BAKED_VERSION="1.2.3"');
+      expect(remote).not.toContain('__AASC_RELEASE_VERSION__');
+      expect(readFileSync(join(upload, 'install-server.sh'), 'utf8')).toBe(readFileSync(join(process.cwd(), 'scripts/install-server.sh'), 'utf8'));
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
+  it.each([
+    ['the server tarball is missing', SERVER_TGZ, undefined],
+    ['its checksum does not match', undefined, 'f'.repeat(64)],
+  ])('does not stage a release when %s', (_why, missing, sha) => {
+    const { root, result } = prepare(missing, sha);
+    try {
+      expect(result.status).not.toBe(0);
+      expect(() => readdirSync(join(root, 'builds', 'upload'))).toThrow();
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 

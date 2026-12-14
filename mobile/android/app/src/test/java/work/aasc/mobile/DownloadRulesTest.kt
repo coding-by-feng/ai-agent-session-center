@@ -21,6 +21,16 @@ class DownloadRulesTest {
         assertFalse(DownloadRules.accepts(null, "$mac/", shell))
     }
 
+    // A Mac's pinned https origin: the same route on the page's own origin, never the other scheme's.
+    @Test
+    fun aPinnedHttpsPageDownloadsFromItsOwnOrigin() {
+        val tls = "https://192.168.1.20:3333"
+        val tlsGood = good.replace(mac, tls)
+        assertTrue(DownloadRules.accepts(tlsGood, "$tls/?m=/sessions", shell))
+        assertFalse(DownloadRules.accepts(good, "$tls/", shell))
+        assertFalse(DownloadRules.accepts(tlsGood, "$mac/", shell))
+    }
+
     @Test
     fun theNameComesFromTheUtf8FilenameFirst() {
         val header = "attachment; filename=\"__.md\"; filename*=UTF-8''%E7%AC%94%E8%AE%B0%20a%2Bb.md"

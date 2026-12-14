@@ -106,16 +106,24 @@ describe('TerminalToolbar — Find in terminal', () => {
 });
 
 describe('TerminalToolbar — agent CLI voice', () => {
-  it('Claude: holding the button starts, releasing or leaving stops', () => {
+  it('Claude: one click starts, the next stops; releasing or leaving does nothing', () => {
     const start = vi.fn();
     const stop = vi.fn();
-    render(<TerminalToolbar {...base} agentVoice="hold" onAgentVoiceStart={start} onAgentVoiceStop={stop} />);
-    const btn = screen.getByRole('button', { name: 'Talk to Claude (hold)' });
-    fireEvent.pointerDown(btn);
-    expect(start).toHaveBeenCalledTimes(1);
+    const { rerender } = render(<TerminalToolbar {...base} agentVoice="hold" onAgentVoiceStart={start} onAgentVoiceStop={stop} />);
+    const btn = screen.getByRole('button', { name: 'Talk to Claude' });
+    // The terminal keeps the focus, so a key typed next goes to Claude and not to this button.
+    expect(fireEvent.mouseDown(btn)).toBe(false);
     fireEvent.pointerUp(btn);
     fireEvent.pointerLeave(btn);
-    expect(stop).toHaveBeenCalledTimes(2);
+    fireEvent.click(btn);
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(stop).not.toHaveBeenCalled();
+    rerender(<TerminalToolbar {...base} agentVoice="hold" agentVoiceActive onAgentVoiceStart={start} onAgentVoiceStop={stop} />);
+    const on = screen.getByRole('button', { name: 'Stop talking to Claude' });
+    expect(on.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(on);
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledTimes(1);
   });
 
   it('Codex: one click toggles, and the name says what the next click does', () => {
@@ -149,5 +157,79 @@ describe('TerminalToolbar — Formatted view', () => {
   it('is not offered without a handler', () => {
     render(<TerminalToolbar {...base} />);
     expect(screen.queryByRole('button', { name: 'Formatted view' })).toBeNull();
+  });
+});
+
+describe('TerminalToolbar — Attach files (Nov 26 2026)', () => {
+  it('is an icon button after the touch-only keys (Paste … Enter) that opens a file picker for several files', () => {
+    render(<TerminalToolbar {...base} onAttachFiles={vi.fn()} />);
+    const names = screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'));
+    expect(names[names.indexOf('Send Enter') + 1]).toBe('Attach files');
+    const attach = screen.getByRole('button', { name: 'Attach files' });
+    expect(attach.textContent).toBe('');
+    expect(attach.querySelector('svg')).not.toBeNull();
+    const input = screen.getByTestId('terminal-attach-input') as HTMLInputElement;
+    expect(input.type).toBe('file');
+    expect(input.multiple).toBe(true);
+    const click = vi.spyOn(input, 'click');
+    fireEvent.click(attach);
+    expect(click).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands the picked files over, then clears the picker so the same file can be picked again', () => {
+    const onAttachFiles = vi.fn();
+    render(<TerminalToolbar {...base} onAttachFiles={onAttachFiles} />);
+    const input = screen.getByTestId('terminal-attach-input') as HTMLInputElement;
+    const a = new File(['a'], 'a.pdf');
+    const b = new File(['b'], 'b.txt');
+    fireEvent.change(input, { target: { files: [a, b] } });
+    expect(onAttachFiles).toHaveBeenCalledWith([a, b]);
+    expect(input.value).toBe('');
+  });
+
+  it('is not offered without a handler', () => {
+    render(<TerminalToolbar {...base} />);
+    expect(screen.queryByRole('button', { name: 'Attach files' })).toBeNull();
+    expect(screen.queryByTestId('terminal-attach-input')).toBeNull();
+  });
+});
+
+// Dec 2 2026: on a desktop the touch-only keys are display:none, but their Tooltip <span> stayed in the
+// flex row and each still took a 6px gap: ~36px of dead space between the theme picker and the first icon.
+describe('TerminalToolbar — touch-only keys leave no gap on a desktop', () => {
+  it('hides each touch-only key\'s Tooltip wrapper along with the key', () => {
+    render(<TerminalToolbar {...base} />);
+    const names = ['Send Escape', 'Paste from clipboard', 'Send Up arrow', 'Send Down arrow', 'Send Enter'];
+    for (const name of names) {
+      const btn = screen.getByRole('button', { name });
+      const touchClass = [...btn.classList].find((c) => /touchOnly/.test(c));
+      expect(touchClass, `${name} is touch-only`).toBeDefined();
+      expect(btn.parentElement?.classList.contains(touchClass!), `${name}'s wrapper`).toBe(true);
+    }
+  });
+});
+
+// Dec 3 2026: Codex voice and an AASC call share this Mac's one microphone, so one dims the other.
+describe('TerminalToolbar — one microphone', () => {
+  it('📞 is dimmed while Codex voice is on, keeps its tooltip, and a click starts nothing', () => {
+    const onCall = vi.fn();
+    render(<TerminalToolbar {...base} onCall={onCall} callBlockedBy="Textpier" />);
+    const btn = screen.getByRole('button', { name: "Can't call while Codex voice is on" });
+    expect(btn.getAttribute('aria-disabled')).toBe('true');
+    expect(btn.hasAttribute('disabled')).toBe(false);
+    fireEvent.click(btn);
+    expect(onCall).not.toHaveBeenCalled();
+  });
+
+  it('🎙 can\'t start during a call, but a Codex voice already on can still be stopped', () => {
+    const toggle = vi.fn();
+    const { rerender } = render(<TerminalToolbar {...base} agentVoice="toggle" onAgentVoiceToggle={toggle} voiceBlockedBy="KTS review" />);
+    const blocked = screen.getByRole('button', { name: "Can't use voice during a call" });
+    expect(blocked.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(blocked);
+    expect(toggle).not.toHaveBeenCalled();
+    rerender(<TerminalToolbar {...base} agentVoice="toggle" agentVoiceActive onAgentVoiceToggle={toggle} voiceBlockedBy="KTS review" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Stop Codex voice' }));
+    expect(toggle).toHaveBeenCalledTimes(1);
   });
 });

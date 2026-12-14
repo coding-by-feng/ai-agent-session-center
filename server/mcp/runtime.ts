@@ -8,11 +8,13 @@
 // small file beside server-config.json (`central-sessions.json`, written atomically) and applies the
 // next time AASC starts, because /mcp and its runtime are built once at startup (index.ts).
 
-import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'fs';
-import { join, dirname } from 'path';
+import { realpathSync, readFileSync, writeFileSync, renameSync, mkdirSync } from 'fs';
+import { join, dirname, sep } from 'path';
 import { fileURLToPath } from 'url';
 import log from '../logger.js';
 import { config } from '../serverConfig.js';
+import type { BuiltinSeatId } from '../../src/types/central.js';
+import { normalizeFolder } from './paths.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -68,6 +70,28 @@ export function getMcpPort(): number | null {
   return mcpPort;
 }
 
+/** The folder a built-in session starts in: its own, so no project's instructions reach it. */
+export function builtinSeatFolder(seat: BuiltinSeatId): string {
+  return join(process.env.APP_USER_DATA ?? join(__dirname, '..', '..', 'data'), 'builtin', seat);
+}
+
+const realOr = (path: string): string => {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+};
+
+/** Is this the Agenda session's folder, or in it? Every launch there is limited (launch.ts), a fork or a resume too. */
+export function isAgendaFolder(folder: string | null | undefined): boolean {
+  if (!folder) return false;
+  const root = normalizeFolder(builtinSeatFolder('agenda'));
+  const at = normalizeFolder(folder);
+  const within = (a: string, b: string): boolean => a === b || a.startsWith(b + sep);
+  return within(at, root) || within(realOr(at), realOr(root));
+}
+
 function settingFile(): string {
   if (process.env.AASC_CENTRAL_SESSIONS_FILE) return process.env.AASC_CENTRAL_SESSIONS_FILE;
   return process.env.APP_USER_DATA
@@ -95,11 +119,18 @@ function startChoice(): boolean | null {
 }
 
 /**
- * Is the central-session feature on in this run? The Settings choice AASC started with, else
- * `mcp.enabled` in `server-config.json`; off unless one of them says `true`.
+ * With no choice made: `mcp.enabled` in `server-config.json` when it says, else on (Dec 4 2026; off by
+ * default from Oct 28 2026), except in the Lite desktop app, whose Settings has no ADVANCED tab to turn it
+ * off (electron/main.ts sets AASC_DESKTOP_EDITION).
  */
+export function centralSessionsDefault(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (typeof config.mcp?.enabled === 'boolean') return config.mcp.enabled;
+  return env.AASC_DESKTOP_EDITION !== 'lite';
+}
+
+/** Is the central-session feature on in this run? The Settings choice AASC started with, else the default. */
 export function isMcpEnabled(): boolean {
-  return startChoice() ?? config.mcp?.enabled === true;
+  return startChoice() ?? centralSessionsDefault();
 }
 
 /** For Settings: on in this run, and on after the next start (they differ until a restart). */
@@ -108,15 +139,53 @@ export function centralSessionsSetting(): { enabled: boolean; nextStart: boolean
   return { enabled, nextStart: savedChoice ?? enabled };
 }
 
-/** Save the Settings choice (temp file, then rename). It applies the next time AASC starts. */
-export function setCentralSessionsEnabled(on: boolean): void {
-  startChoice(); // pin this run's choice before the file changes under it
+/** The setting file's fields as saved (unknown or broken: none). */
+function readSettingFile(): { enabled?: boolean; everySession?: boolean } {
+  try {
+    const raw = JSON.parse(readFileSync(settingFile(), 'utf8')) as Record<string, unknown>;
+    return {
+      ...(typeof raw.enabled === 'boolean' ? { enabled: raw.enabled } : {}),
+      ...(typeof raw.everySession === 'boolean' ? { everySession: raw.everySession } : {}),
+    };
+  } catch {
+    return {};
+  }
+}
+
+/** Write one field, keeping the other (temp file, then rename). */
+function writeSettingField(field: 'enabled' | 'everySession', on: boolean): void {
   const file = settingFile();
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify({ enabled: on })}\n`, { mode: 0o600 });
+  writeFileSync(tmp, `${JSON.stringify({ ...readSettingFile(), [field]: on })}\n`, { mode: 0o600 });
   renameSync(tmp, file);
+}
+
+/** Save the Settings choice (temp file, then rename). It applies the next time AASC starts. */
+export function setCentralSessionsEnabled(on: boolean): void {
+  startChoice(); // pin this run's choice before the file changes under it
+  writeSettingField('enabled', on);
   savedChoice = on;
+}
+
+/**
+ * "Give every session AASC tools" (Dec 10 2026): each plain local session gets a `self` seat (launch.ts
+ * `selfWiringFor`). Needs central sessions on in this run. Read at each launch, so a change applies to the next
+ * session started or restarted, with no AASC restart. Unset: `mcp.everySession` in server-config.json, else on.
+ */
+export function isEverySessionEnabled(): boolean {
+  if (!isMcpEnabled()) return false;
+  return readSettingFile().everySession ?? (typeof config.mcp?.everySession === 'boolean' ? config.mcp.everySession : true);
+}
+
+/** For Settings: the switch as it stands (it applies at once, so there is no "after the next start"). */
+export function everySessionSetting(): { enabled: boolean } {
+  return { enabled: isEverySessionEnabled() };
+}
+
+/** Save the switch; the next launch reads it. */
+export function setEverySessionEnabled(on: boolean): void {
+  writeSettingField('everySession', on);
 }
 
 /** @internal — test only: forget both choices, so the next read goes to the file. */

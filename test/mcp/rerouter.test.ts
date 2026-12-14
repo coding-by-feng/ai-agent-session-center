@@ -69,7 +69,7 @@ function world(
     h.sessions.push(s);
     h.f.setSession(s);
   };
-  const deps: OpenWorkerDeps = { knownProjects: async () => [AGENT], home: HOME, realpath: async (p) => p, planWindowPct: () => null, now: () => NOW, workers };
+  const deps: OpenWorkerDeps = { knownProjects: async () => [AGENT], home: HOME, realpath: async (p) => p, planWindowPct: () => null, codexConfig: async () => ({ sandbox: null, approval: null, network: false, extraRoots: false, reviewer: 'user', projectCode: false }), codexTurn: async () => null, codexCwd: async () => null, now: () => NOW, workers };
   seam.open = deps;
   const rows: ActivityInput[] = [];
   const stop = startRerouter({

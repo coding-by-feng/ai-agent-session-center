@@ -18,6 +18,7 @@
  */
 import type { SVGProps } from 'react';
 import FileTypeIcon from '@/components/ui/FileTypeIcon';
+import type { AlertLevel } from '@/lib/attention';
 
 type IconProps = SVGProps<SVGSVGElement>;
 
@@ -130,6 +131,23 @@ export function AlertIcon(props: IconProps) {
     <svg {...svg(12, '0 0 16 16', props)}>
       <path d="M4 11V7a4 4 0 0 1 8 0v4l1.2 1.5H2.8L4 11Z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
       <path d="M6.5 14a1.6 1.6 0 0 0 3 0" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** A bell at five volumes — the session's alert level (Nov 25 2026, lib/attention.ts): slashed (Silent), plain
+ *  (Quiet), ringing (Normal), ringing twice (Loud), filled and ringing twice (Urgent). Not the Lite Alert switch's
+ *  AlertIcon, which never shows beside it (Full has no Alert switch; Lite has no levels). */
+export function AlertLevelIcon({ level, ...props }: IconProps & { level: AlertLevel }) {
+  const rings = level === 'normal' || level === 'loud' || level === 'urgent';
+  const twice = level === 'loud' || level === 'urgent';
+  return (
+    <svg {...svg(12, '0 0 16 16', props)} stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4.2 6a3.8 3.8 0 0 1 7.6 0c0 4.2 1.7 5.6 1.7 5.6h-11S4.2 10.2 4.2 6" fill={level === 'urgent' ? 'currentColor' : 'none'} />
+      <path d="M6.9 14a1.3 1.3 0 0 0 2.2 0" />
+      {rings && <path d="M2.6 1.6C1.8 2.7 1.3 4 1.3 5.5M14.7 5.5c0-1.5-.5-2.8-1.3-3.9" />}
+      {twice && <path d="M3.9 3.2c-.4.6-.6 1.3-.6 2.1M12.7 5.3c0-.8-.2-1.5-.6-2.1" />}
+      {level === 'silent' && <path d="M2 2l12 12" />}
     </svg>
   );
 }
@@ -393,6 +411,17 @@ export function MinimizeIcon(props: IconProps) {
   );
 }
 
+/** A checklist — open the AGENDA tab (Dec 5 2026): two ticked rows and an open one. */
+export function AgendaIcon(props: IconProps) {
+  return (
+    <svg {...svg(14, '0 0 14 14', props)}>
+      <path d="M2 3.5l1 1 1.8-2M2 7.5l1 1 1.8-2" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+      <rect x="2" y="10" width="2.6" height="2.6" rx="0.6" stroke="currentColor" strokeWidth="1.2" />
+      <path d="M7 3.5h5M7 7.5h5M7 11.3h5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 // ---- Phone navigation (AASC-18) ------------------------------------------------------
 
 /** Magnifier — search every session's prompts, replies and tool calls. */
@@ -558,6 +587,151 @@ export function QueueBadgeIcon(props: IconProps) {
       <line x1="4" y1="6" x2="20" y2="6" />
       <line x1="4" y1="12" x2="20" y2="12" />
       <line x1="4" y1="18" x2="20" y2="18" />
+    </svg>
+  );
+}
+
+/** Phone handset — a voice call (Dec 9 2026: the LIVE card's and the header's 📞). Filled while that call is live. */
+export function PhoneIcon({ filled = false, ...props }: IconProps & { filled?: boolean }) {
+  return (
+    <svg {...svg(13, '0 0 24 24', props)}>
+      <path
+        d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"
+        fill={filled ? 'currentColor' : 'none'}
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+// ---- View-tab toolbars (Dec 11 2026: replaced the ♡ ☑ ★ ☆ ⟳ 🕐 🔖 text characters) --------
+
+/** Heart — a favourite (RESOURCES skills, projects, the Favourites filter). Filled when on.
+ *  Not "saved to history" in the queue: that is StarIcon. */
+export function HeartIcon({ filled = false, ...props }: IconProps & { filled?: boolean }) {
+  return (
+    <svg {...svg(13, '0 0 14 14', props)}>
+      <path
+        d="M7 12s-4.8-2.9-4.8-6.3A2.6 2.6 0 0 1 7 4.1a2.6 2.6 0 0 1 4.8 1.6C11.8 9.1 7 12 7 12Z"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinejoin="round"
+        fill={filled ? 'currentColor' : 'none'}
+      />
+    </svg>
+  );
+}
+
+/** Star — a queued prompt saved to history, so other sessions can reuse it. Filled when saved.
+ *  Not a favourite resource (HeartIcon) and not a pinned session (PinIcon). */
+export function StarIcon({ filled = false, ...props }: IconProps & { filled?: boolean }) {
+  return (
+    <svg {...svg(13, '0 0 14 14', props)}>
+      <path
+        d="M7 1.8l1.6 3.3 3.6.5-2.6 2.5.6 3.6L7 10l-3.2 1.7.6-3.6-2.6-2.5 3.6-.5L7 1.8Z"
+        stroke="currentColor"
+        strokeWidth="1.2"
+        strokeLinejoin="round"
+        fill={filled ? 'currentColor' : 'none'}
+      />
+    </svg>
+  );
+}
+
+/** Speech bubble — ask the built-in Agenda session (AGENDA's Ask Agenda). Not the AGENDA tab
+ *  itself: that is AgendaIcon's checklist. */
+export function AskIcon(props: IconProps) {
+  return (
+    <svg {...svg(14, '0 0 14 14', props)}>
+      <path
+        d="M2.3 3.6c0-.8.6-1.4 1.4-1.4h6.6c.8 0 1.4.6 1.4 1.4v4.6c0 .8-.6 1.4-1.4 1.4H6.2L3.6 11.7V9.6h0c-.7 0-1.3-.6-1.3-1.4V3.6Z"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinejoin="round"
+      />
+      <path d="M5 5.9h4" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** Arrow to a bar — a queue item that fires once. Not "send now". */
+export function OnceIcon(props: IconProps) {
+  return (
+    <svg {...svg(13, '0 0 14 14', props)}>
+      <path d="M2 7h7.5M7 4.3 9.7 7 7 9.7" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M12 3v8" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** Two chasing arrows in a circle — a looping queue item. Not RefreshListIcon (rescan a list). */
+export function LoopIcon(props: IconProps) {
+  return (
+    <svg {...svg(13, '0 0 14 14', props)}>
+      <path d="M11.5 7A4.5 4.5 0 0 1 3.6 9.9" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+      <path d="M2.5 7a4.5 4.5 0 0 1 7.9-2.9" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+      <path d="M10.6 1.9v2.4H8.2M3.4 12.1V9.7h2.4" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** Clock face — a scheduled queue item, or waiting on time. Not PlanUsageChip's reset clock. */
+export function ClockIcon(props: IconProps) {
+  return (
+    <svg {...svg(13, '0 0 14 14', props)}>
+      <circle cx="7" cy="7" r="5" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M7 4.2V7l1.9 1.3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** Two bars — paused automation. */
+export function PauseIcon(props: IconProps) {
+  return (
+    <svg {...svg(12, '0 0 14 14', props)}>
+      <path d="M5 3v8M9 3v8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** Three stacked layers — skill suites (RESOURCES). */
+export function SuitesIcon(props: IconProps) {
+  return (
+    <svg {...svg(14, '0 0 14 14', props)}>
+      <path d="M7 2 12 4.5 7 7 2 4.5 7 2Z" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
+      <path d="M2 7l5 2.5L12 7M2 9.5 7 12l5-2.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** Ticked box beside lines — choose several queued prompts (QUEUE's Select, Dec 14 2026). */
+export function SelectItemsIcon(props: IconProps) {
+  return (
+    <svg {...svg(14, '0 0 14 14', props)}>
+      <rect x="1.5" y="2" width="4.5" height="4.5" rx="1" stroke="currentColor" strokeWidth="1.2" fill="none" />
+      <path d="M2.6 4.3l1 1 1.6-1.9" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+      <rect x="1.5" y="8" width="4.5" height="4.5" rx="1" stroke="currentColor" strokeWidth="1.2" fill="none" />
+      <path d="M8 4.2h4.5M8 10.2h4.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** Two lines joining into one — merge the selected queued prompts into one (Dec 14 2026). */
+export function MergeIcon(props: IconProps) {
+  return (
+    <svg {...svg(13, '0 0 14 14', props)}>
+      <path
+        d="M3 1.5v2.5c0 2 4 2.5 4 5v3.5M11 1.5v2.5c0 2-4 2.5-4 5"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        fill="none"
+      />
+      <path d="M5 10.6L7 12.6l2-2" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" fill="none" />
     </svg>
   );
 }

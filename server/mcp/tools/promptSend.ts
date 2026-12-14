@@ -198,10 +198,10 @@ export interface SendOutcome {
   sent: number;
 }
 
-const refusedResult = (target: Target & { refusal: ToolError }): SendResult => ({
+const refusedResult = (ctx: ToolContext, target: Target & { refusal: ToolError }): SendResult => ({
   ref: target.ref,
   sessionId: target.session?.sessionId ?? null,
-  shortId: target.session === null ? null : shortIdOf(target.session.sessionId),
+  shortId: target.session === null ? null : refOf(ctx)(target.session.sessionId),
   key: null,
   accepted: false,
   code: target.refusal.code,
@@ -225,7 +225,7 @@ async function sendOne(
     key,
   };
   const answer = await ctx.client.post(`/sessions/${seg(session.sessionId)}/prompt`, body);
-  const base = { ref, sessionId: session.sessionId, shortId: shortIdOf(session.sessionId) };
+  const base = { ref, sessionId: session.sessionId, shortId: refOf(ctx)(session.sessionId) };
   if (answer.ok) {
     return {
       result: { ...base, key, accepted: true, code: null, reason: null, error: null, hint: null },
@@ -265,7 +265,7 @@ export async function sendPrompts(ctx: ToolContext, req: SendRequest): Promise<S
     const checked = checkSteerable(ctx, target);
     if (checked.refusal !== null) {
       if (lone) throw checked.refusal;
-      results.push(refusedResult(checked));
+      results.push(refusedResult(ctx, checked));
       if (!checked.logged) notes.push(refusalNote(checked.refusal));
       continue;
     }
@@ -398,7 +398,7 @@ export const promptStatus: ToolDef = defineTool({
     const stoppedBy = state === 'stopped' && isRecord(body) && (body.stoppedBy === 'hands-off' || body.stoppedBy === 'person') ? body.stoppedBy : null;
     const why = stoppedBy === null ? '' : ` ${stoppedWords({ state: 'stopped', stoppedBy }).error}`;
     return {
-      data: { id: s.sessionId, shortId: shortIdOf(s.sessionId), key: args.key, state, ...(stoppedBy === null ? {} : { stoppedBy }) },
+      data: { id: s.sessionId, shortId: refOf(ctx)(s.sessionId), key: args.key, state, ...(stoppedBy === null ? {} : { stoppedBy }) },
       summary: `Prompt ${args.key} for ${refOf(ctx)(s.sessionId)}: ${state}. ${STATE_WORDS[state]}${why}`,
     };
   },

@@ -24,12 +24,12 @@ describe('edition', () => {
 });
 
 describe('liteSessionTabs', () => {
-  it('opens with TERMINAL and COMMANDS, then PROJECT, AI POPUPS and QUEUE, and leaves the rest out', () => {
-    expect(liteSessionTabs(TABS).map((t) => t.id)).toEqual(['terminal', 'commands', 'project', 'aiPopups', 'queue']);
+  it('opens with TERMINAL and COMMANDS, then PROJECT and AI POPUPS, and leaves the rest out', () => {
+    expect(liteSessionTabs(TABS).map((t) => t.id)).toEqual(['terminal', 'commands', 'project', 'aiPopups']);
   });
 
   it('adds CONVERSATION for a session with no terminal, which has nothing else to read', () => {
-    expect(liteSessionTabs(TABS, false).map((t) => t.id)).toEqual(['terminal', 'commands', 'conversation', 'project', 'aiPopups', 'queue']);
+    expect(liteSessionTabs(TABS, false).map((t) => t.id)).toEqual(['terminal', 'commands', 'conversation', 'project', 'aiPopups']);
   });
 });
 

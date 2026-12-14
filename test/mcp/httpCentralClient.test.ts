@@ -55,6 +55,7 @@ async function rig(over: Partial<CentralsRouterDeps> = {}): Promise<Rig> {
         return registry.list();
       },
       onChange: (listener) => registry.onChange(listener),
+      byId: (id) => registry.byId(id),
     },
     sessions: () => [],
     broadcastByLocality: () => undefined,

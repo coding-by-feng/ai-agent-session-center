@@ -261,7 +261,7 @@ describe('a dialog declined under a turn id the hooks never named', () => {
 
   // Known gap (Nov 5 2026): with no dialog open, a plain Esc of a prompt Claude renamed at
   // dequeue is still dropped, since the marker's turn id matches no hook's UserPromptSubmit.
-  it.todo('a plain Esc of a prompt Claude renamed when it dequeued it ends the turn');
+  // A plain Esc of a prompt Claude renamed when it dequeued it: 'a prompt Claude queued behind its Stop hooks…' below.
 
   it('REGRESSION GUARD: another turn\'s declined call that is not the open request stops nothing', async () => {
     const id = 'esc-claude-q002';
@@ -326,6 +326,44 @@ describe('only the turn that was stopped', () => {
     const file = claudeTurn(id, 'p-7');
     handleEvent({ session_id: id, hook_event_name: EVENT_TYPES.USER_PROMPT_SUBMIT, prompt: 'and this', prompt_id: 'p-7b', transcript_path: file });
     appendFileSync(file, claudeToolResult('p-7b') + claudeMarkerAt('p-7b', Date.now()));
+    await settled();
+    expect(getSession(id)?.status).toBe('prompting');
+    expect(getSession(id)?.userCancelledAt ?? null).toBeNull();
+  });
+
+  it('a prompt Claude queued behind its Stop hooks runs under a new id, and an Esc still stops it', async () => {
+    const id = 'esc-claude-0011';
+    // Real 2.1.339 shape (Dec 8 2026): the prompt's hook fires as Claude QUEUES it (id p-11q); when it
+    // runs, the transcript stamps it p-11r, with a marker of its own as it leaves the queue.
+    const file = join(dir, `${id}.jsonl`);
+    const before = Date.now() - 60_000;
+    writeFileSync(file, line({ type: 'user', promptId: 'p-11a', timestamp: new Date(before).toISOString(), message: { role: 'user', content: 'first' } }) + claudeThinking());
+    handleEvent({ session_id: id, hook_event_name: EVENT_TYPES.SESSION_START, transcript_path: file });
+    handleEvent({ session_id: id, hook_event_name: EVENT_TYPES.USER_PROMPT_SUBMIT, prompt: 'first', prompt_id: 'p-11a', transcript_path: file });
+    handleEvent({ session_id: id, hook_event_name: EVENT_TYPES.STOP, prompt_id: 'p-11a', transcript_path: file });
+    handleEvent({ session_id: id, hook_event_name: EVENT_TYPES.USER_PROMPT_SUBMIT, prompt: 'write a story', prompt_id: 'p-11q', transcript_path: file });
+    await sleep(20);
+    const ran = Date.now();
+    appendFileSync(file, claudeMarkerAt('p-11r', ran)
+      + line({ type: 'user', promptId: 'p-11r', timestamp: new Date(ran + 6).toISOString(), message: { role: 'user', content: 'write a story' } })
+      + claudeThinking());
+    await settled();
+    expect(getSession(id)?.status).toBe('prompting'); // leaving the queue stops nothing
+    appendFileSync(file, claudeMarkerAt('p-11r', Date.now()));
+    expect(await waitFor(() => getSession(id)?.status === 'waiting')).toBe(true);
+    expect(getSession(id)?.userCancelledAt).toBeTypeOf('number');
+  });
+
+  it('REGRESSION GUARD: a marker from a turn that started before the running prompt was sent stops nothing', async () => {
+    const id = 'esc-claude-0012';
+    const file = join(dir, `${id}.jsonl`);
+    const old = Date.now() - 60_000;
+    writeFileSync(file, line({ type: 'user', promptId: 'p-12', timestamp: new Date(old).toISOString(), message: { role: 'user', content: 'old' } })
+      + claudeThinking() + claudeMarkerAt('p-12', old + 5_000));
+    handleEvent({ session_id: id, hook_event_name: EVENT_TYPES.SESSION_START, transcript_path: file });
+    handleEvent({ session_id: id, hook_event_name: EVENT_TYPES.USER_PROMPT_SUBMIT, prompt: 'next', prompt_id: 'p-12b', transcript_path: file });
+    await settled();
+    appendFileSync(file, claudeThinking());
     await settled();
     expect(getSession(id)?.status).toBe('prompting');
     expect(getSession(id)?.userCancelledAt ?? null).toBeNull();

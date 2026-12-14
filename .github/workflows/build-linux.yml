@@ -3,7 +3,7 @@ name: Build Linux
 on:
   # Build branches work before this new workflow exists on the default branch.
   push:
-    branches: ['codex/electron-build-*']
+    branches: ['build/electron-full-*']
   workflow_dispatch:
 
 permissions:

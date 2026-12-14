@@ -118,6 +118,12 @@ describe('the bundled UI', () => {
     expect(Object.fromEntries(Object.entries(UI_SECURITY_HEADERS).map(([k, v]) => [k.toLowerCase(), v])))
       .toEqual(Object.fromEntries(found));
   });
+
+  // A desktop or Client call (Dec 2 2026) asks for the microphone from the page itself; `microphone=()` refuses it with
+  // NotAllowedError before any permission handler is asked. Frames stay refused.
+  it('lets the page itself, and no frame, use the microphone', () => {
+    expect(UI_SECURITY_HEADERS['Permissions-Policy']).toBe('camera=(), microphone=(self), geolocation=()');
+  });
 });
 
 // Electron's protocol.handle rebuilds every request's headers and throws on a non-ASCII value, so that request fails

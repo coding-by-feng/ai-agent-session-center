@@ -7,6 +7,7 @@
 //
 // Never acts on a link without a tap: a scanned, pasted, typed or opened link
 // only ever leads to "Pair with <Mac>?".
+import { requestedComputer, withComputerList } from './computerList.js';
 import { isAuthCallback } from './accountSignIn.js';
 import { createAccountWiring } from './accountWiring.js';
 import type { Candidate } from './connectionPlan.js';
@@ -20,8 +21,11 @@ import { parseReauthRequest } from './reauth.js';
 import { parseCallRequest } from './voiceCall.js';
 import { browserRtcEnv } from './voiceRtc.js';
 import { createCallWiring, openCallLine } from './callWiring.js';
-import { allowedOrigins, LAST_MAC_KEY, loadMacs, saveMacs, withMac, type SavedMac } from './savedMacs.js';
-import { pairNewMac, SESSION_COOKIE_MAX_AGE, signInAndOpen, unpairMac, type OpenOutcome } from './shellFlows.js';
+import { allowedOrigins, allowedPins, LAST_MAC_KEY, loadMacs, loadUnknownTwins, saveMacs, saveUnknownTwins, withMac, type SavedMac } from './savedMacs.js';
+import { pairNewMac, probeWith, SESSION_COOKIE_MAX_AGE, signInAndOpen, unpairMac, type OpenOutcome } from './shellFlows.js';
+import { reachOne, reachTargets, type Reach } from './macReach.js';
+import { listableMacs, loadMacSessionsFully, refusalKey, withinListTime, type MacSessions } from './allSessions.js';
+import { deepLinkPath } from './notificationTap.js';
 import { cleanLabel } from './text.js';
 import { renderAccountDelete, renderAccountMatch } from './ui/accountScreens.js';
 import { renderMacs, renderSettings } from './ui/macScreens.js';
@@ -110,6 +114,20 @@ export function createShellApp(
   let chain: Promise<unknown> = Promise.resolve();
   /** The opening the home-network offer holds back ("Not now" goes on with it). */
   let offeredLeave: Extract<OpenOutcome, { kind: 'navigate' }> | null = null;
+  /** Nov 27 2026: opened as the switcher (`?tap=1&switch=1`) from this computer's page (the one used last). */
+  let switchFrom: string | null = null;
+  /** Which rows of the list answered (macReach.ts), probed once each time the list opens. */
+  let reach: ReadonlyMap<string, Reach> = new Map();
+  let reachStarted = new Set<string>();
+  let reachRound = 0;
+  /** Dec 4 2026: each computer's sessions on the list, loaded once each time the list opens (allSessions.ts). */
+  let macSessions: ReadonlyMap<string, MacSessions> = new Map();
+  let sessionsStarted = new Set<string>();
+  /** Computers that didn't know this phone's key this run: not signed in to again in the background (each failed
+   *  proof costs that Mac a login-limit strike); opening one sorts it out. */
+  const sessionsRefused = new Set<string>();
+  /** Each computer's listing still running, kept across openings: a reopened list waits on it, never signs in twice. */
+  const sessionsInFlight = new Map<string, Promise<MacSessions>>();
 
   const serial = <T>(fn: () => Promise<T>): Promise<T> => {
     const run = chain.then(fn, fn);
@@ -118,7 +136,9 @@ export function createShellApp(
   };
   const find = (id: string) => macs.find((m) => m.id === id);
   // Plan 17: signed in to AASC Cloud, the list is home even with nothing saved yet (it shows the account's Macs).
-  const homeScreen = (notice: string | null = null): Screen => (macs.length || account?.signedIn() ? { name: 'macs', notice } : pairScreen(notice));
+  const homeScreen = (notice: string | null = null): Screen => (macs.length || account?.signedIn()
+    ? { name: 'macs', notice, ...(switchFrom ? { switchFrom } : {}) }
+    : pairScreen(notice));
   const defaultPhoneName = () => defaultDeviceName(deps?.os ?? 'web', deps?.formFactor);
 
   // AASC-19 / AASC-21: share, lock, push, this phone's settings.
@@ -194,8 +214,94 @@ export function createShellApp(
   function show(next: Screen): void {
     gen += 1;
     stopPoll();
+    if (next.name === 'macs' && screen.name !== 'macs') {
+      // The list opened (again): every row is asked afresh; answers from an earlier opening are dropped.
+      reachRound += 1;
+      reach = new Map();
+      reachStarted = new Set();
+      macSessions = new Map();
+      sessionsStarted = new Set();
+    }
     screen = withoutStaleUnpair(account?.settle(next) ?? next);
     render(true);
+  }
+
+  /**
+   * Nov 27 2026: ask each row of the list not asked yet this opening whether it answers (the account's rows come
+   * later, once AASC Cloud lists them). Each answer draws the list again; nothing waits for it.
+   */
+  function startReach(): void {
+    if (!deps || screen.name !== 'macs') return;
+    const probe = probeWith(deps);
+    const round = reachRound;
+    for (const target of reachTargets(macs, account?.view()?.macs ?? [])) {
+      if (reachStarted.has(target.key)) continue;
+      reachStarted.add(target.key);
+      void reachOne(probe, target).then((answer) => {
+        if (round !== reachRound) return;
+        reach = new Map(reach).set(target.key, answer);
+        if (screen.name === 'macs') render(false);
+      });
+    }
+  }
+
+  /**
+   * Dec 4 2026: list each paired computer's sessions under its row, so a session on another computer opens in one
+   * tap. Each computer is asked on its own and draws the list again when it answers; nothing waits for it.
+   */
+  function startSessions(): void {
+    if (!deps || screen.name !== 'macs' || sessionsStarted.has('*')) return;
+    const d = deps;
+    const round = reachRound;
+    sessionsStarted.add('*'); // one pass per opening; the pass reads the store first
+    void (async () => {
+      const [lastId, refused] = await Promise.all([
+        d.store.get(LAST_MAC_KEY).catch(() => null),
+        loadUnknownTwins(d.store).catch(() => [] as string[]),
+      ]);
+      if (round !== reachRound || screen.name !== 'macs') return;
+      const targets = listableMacs(macs, lastId, refused).filter((m) => !sessionsStarted.has(m.id) && !sessionsRefused.has(m.id));
+      if (targets.length === 0) return;
+      for (const mac of targets) {
+        sessionsStarted.add(mac.id);
+        macSessions = new Map(macSessions).set(mac.id, { state: 'loading' });
+        const full = sessionsInFlight.get(mac.id) ?? startListing(d, mac, refused);
+        const draw = (answer: MacSessions) => {
+          if (round !== reachRound) return;
+          macSessions = new Map(macSessions).set(mac.id, answer);
+          if (screen.name === 'macs') render(false);
+        };
+        void withinListTime(full).then((answer) => {
+          draw(answer);
+          // Cut off as Offline: draw the real answer too when it comes, while this opening lasts.
+          if (answer.state === 'offline') void full.then((late) => { if (late.state !== 'offline') draw(late); });
+        });
+      }
+      if (screen.name === 'macs') render(false); // "Loading sessions…" under the rows that just started
+    })();
+  }
+
+  /**
+   * One computer's listing, run to the end whoever is still waiting: a refusal is saved the moment it happens (in
+   * the sign-in's own `serial` turn), even after the list stopped waiting or closed, so it is never proved again.
+   */
+  function startListing(d: ShellDeps, mac: SavedMac, refused: readonly string[]): Promise<MacSessions> {
+    const full = loadMacSessionsFully(d, mac, refused, (origin) => {
+      sessionsRefused.add(mac.id);
+      const key = refusalKey(mac.id, origin);
+      void serial(async () => {
+        const now = await loadUnknownTwins(d.store).catch(() => [] as string[]);
+        if (!now.includes(key)) await saveUnknownTwins(d.store, [...now, key]);
+      }).catch(() => undefined);
+    }).then((answer) => {
+      if (answer.state === 'unavailable' && answer.reason === 'signed-out') sessionsRefused.add(mac.id);
+      return answer;
+    });
+    sessionsInFlight.set(mac.id, full);
+    void full.finally(() => {
+      if (sessionsInFlight.get(mac.id) === full) sessionsInFlight.delete(mac.id);
+    });
+    return full;
   }
 
   /** The lock shows the screen from before it again: an unpair that finished meanwhile no longer says "Telling …". */
@@ -218,6 +324,8 @@ export function createShellApp(
     root.dataset.screen = screen.name;
     const again = !moved && focusedId ? root.querySelector<HTMLElement>(`#${focusedId}`) : null;
     (again ?? root.querySelector<HTMLElement>('#screen-title'))?.focus({ preventScroll: !moved });
+    startReach();
+    startSessions();
   }
 
   function draw(): HTMLElement {
@@ -230,6 +338,8 @@ export function createShellApp(
       device: deviceNoun(deps?.os ?? 'web', deps?.formFactor),
       account: account?.view() ?? null,
       canSignIn: account?.canSignIn() ?? false,
+      reach,
+      sessions: macSessions,
     };
     const s = screen;
     switch (s.name) {
@@ -345,7 +455,8 @@ export function createShellApp(
 
   function leaveFor(out: Extract<OpenOutcome, { kind: 'navigate' }>): void {
     show({ name: 'connecting', macId: out.mac.id, back: '/', reauth: false, status: `Loading ${out.mac.name}…` });
-    deps?.navigator.go(out.url);
+    // Dec 9 2026: the page's devices switcher needs this phone's computers (names only: computerList.ts).
+    deps?.navigator.go(withComputerList(out.url, out.macs, out.mac.id));
   }
 
   /** Save the home-network choice for `mac` and let the WebView reach its addresses accordingly. */
@@ -356,7 +467,7 @@ export function createShellApp(
     await serial(async () => {
       macs = withMac(macs, next);
       await saveMacs(d.store, macs);
-      await d.navigator.allowOrigins(allowedOrigins(macs));
+      await d.navigator.allowOrigins(allowedOrigins(macs), allowedPins(macs));
     });
     return next;
   }
@@ -479,6 +590,11 @@ export function createShellApp(
       const mac = find(macId);
       if (mac) await connect(mac, '/', false);
     })(),
+    openSession: (macId, sessionId) => guard(async () => {
+      const mac = find(macId);
+      // Dec 4 2026: straight to that session's Chat on its computer (the deep link the Mac's page reads).
+      if (mac) await connect(mac, deepLinkPath(sessionId, 'conversation'), false);
+    })(),
     retry: guard(async () => {
       if (screen.name !== 'offline') return;
       const mac = find(screen.macId);
@@ -561,7 +677,7 @@ export function createShellApp(
       signInWithGoogle: noop, confirmAccountMatch: noop, cancelAccountMatch: noop, signOutAccount: noop, toggleAccountMenu: noop, refreshAccount: noop, enrollMac: noop,
       askDeleteAccount: noop, confirmDeleteAccount: noop, cancelDeleteAccount: noop,
     }),
-    ...(call?.actions ?? { endCall: noop, toggleMute: noop, togglePause: noop, toggleMinimize: noop, retryCall: noop }),
+    ...(call?.actions ?? { endCall: noop, toggleMute: noop, togglePause: noop, toggleMinimize: noop, retryCall: noop, openCallAdd: noop, removeCallItem: noop, fixCallLine: noop }),
   };
 
   function openLink(url: string): void {
@@ -583,7 +699,7 @@ export function createShellApp(
     if (callAsk) {
       // The Mac's page asked for a call: on the Mac it showed, back to the same page afterwards.
       const mac = await lastOrOnlyMac(d);
-      if (mac && call) await call.start(mac, callAsk.back);
+      if (mac && call) await call.start(mac, callAsk.back, callAsk.session);
       else show(homeScreen(null));
       return;
     }
@@ -607,7 +723,20 @@ export function createShellApp(
     // The phone sent the app back for a notification tap (AASC-19, MainActivity): the tap, held
     // until push starts listening, picks the session. Opening a Mac here would race it. The Mac's
     // page sends it here too (More → Switch AASC, thisPhone.ts), to pick another Mac or pair one.
-    if (new URLSearchParams(search).get('tap') === '1') {
+    const asked = new URLSearchParams(search);
+    if (asked.get('tap') === '1') {
+      // Nov 27 2026: `switch=1` (the Sessions host line, More → Switch AASC): the page was the computer used last,
+      // so its row says "Using now" and the bar goes back to it.
+      // Dec 9 2026: a chip of the page's devices switcher asks for one computer; a saved, approved one opens at once.
+      const wanted = requestedComputer(asked, macs);
+      if (wanted) {
+        await connect(wanted, '/', false);
+        return;
+      }
+      if (asked.get('switch') === '1') {
+        const from = find((await d.store.get(LAST_MAC_KEY)) ?? '');
+        switchFrom = from?.status === 'active' ? from.id : null;
+      }
       show(homeScreen(null));
       return;
     }

@@ -13,7 +13,8 @@ import styles from '@/styles/modules/mobile/Button.module.css';
 export type ButtonVariant = 'primary' | 'secondary' | 'plain' | 'destructive';
 
 export interface ButtonProps {
-  children: ReactNode;
+  /** The visible label; left out by an `iconOnly` button, whose `aria-label` names it. */
+  children?: ReactNode;
   onClick?: (e: MouseEvent<HTMLButtonElement>) => void;
   variant?: ButtonVariant;
   /** 44px instead of 48px, for inline actions (a banner, a row). */
@@ -31,6 +32,11 @@ export interface ButtonProps {
   'aria-label'?: string;
   /** A toggle (a multi-select answer's tick): sets `aria-pressed`. Leave out for a plain button. */
   pressed?: boolean;
+  /**
+   * A square button showing only `icon`; give it an `aria-label`. Its `disabledReason` is spoken but not shown,
+   * so a row of icons says why once, itself (NewSessionSheet), instead of under every icon.
+   */
+  iconOnly?: boolean;
 }
 
 export default function Button({
@@ -47,6 +53,7 @@ export default function Button({
   className,
   'aria-label': ariaLabel,
   pressed,
+  iconOnly,
 }: ButtonProps) {
   const reasonId = useId();
   const inert = !!disabledReason || !!loading;
@@ -65,6 +72,7 @@ export default function Button({
         styles.button,
         styles[variant],
         small ? styles.small : '',
+        iconOnly ? styles.iconOnly : '',
         block && !disabledReason ? styles.block : '',
         !disabledReason ? className ?? '' : '',
       ].filter(Boolean).join(' ')}
@@ -77,7 +85,7 @@ export default function Button({
       data-loading={loading ? '' : undefined}
     >
       {loading ? <span className={styles.spinner} aria-hidden="true" /> : icon}
-      <span className={styles.label}>{children}</span>
+      {!iconOnly && <span className={styles.label}>{children}</span>}
     </button>
   );
 
@@ -85,7 +93,7 @@ export default function Button({
   return (
     <span className={[styles.withReason, block ? styles.block : '', className ?? ''].filter(Boolean).join(' ')}>
       {button}
-      <span id={reasonId} className={styles.reason}>{disabledReason}</span>
+      <span id={reasonId} className={iconOnly ? styles.visuallyHidden : styles.reason}>{disabledReason}</span>
     </span>
   );
 }

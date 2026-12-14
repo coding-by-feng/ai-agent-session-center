@@ -141,3 +141,50 @@ describe('QuickCreateMenu', () => {
     expect(rowNames()).toEqual(['sms-ops', 'site']);
   });
 });
+
+// Every installed agent (Dec 8 2026): one still off asks in the footer, is turned on, then starts.
+describe('QuickCreateMenu: installed agents', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    launchInProjectGroup.mockClear();
+    useSessionStore.setState({ sessions: new Map(), selectedSessionId: null });
+    const { useEnabledAgentsStore } = await import('@/stores/enabledAgentsStore');
+    const { useInstalledAgentsStore } = await import('@/stores/installedAgentsStore');
+    useEnabledAgentsStore.setState({ enabledClis: ['claude', 'codex'] });
+    useInstalledAgentsStore.setState({ installed: ['claude', 'codex', 'opencode'] });
+  });
+  afterEach(() => {
+    act(() => useQuickCreateStore.setState({ open: false }));
+    vi.unstubAllGlobals();
+  });
+
+  it('offers an installed agent that is still off, marks only the mark, and asks before turning it on', async () => {
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      calls.push(url);
+      if (url === '/api/hooks/status') return new Response(JSON.stringify({ density: 'medium', enabledClis: ['claude', 'codex'] }));
+      if (url === '/api/config') return new Response(JSON.stringify({ enabledClis: ['claude', 'codex', 'opencode'] }));
+      return new Response(JSON.stringify({ ok: true }));
+    }));
+    openMenu();
+    const start = screen.getAllByRole('button', { name: /^Turn on OpenCode and start a session in / })[0];
+    expect(start.textContent).toBe(''); // three agents: the mark only
+    fireEvent.click(start);
+    expect(launchInProjectGroup).not.toHaveBeenCalled();
+    expect(screen.getByRole('group', { name: 'Turn on OpenCode' })).toHaveTextContent('AASC adds its hooks');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Turn on and start' })); });
+    expect(calls).toContain('/api/hooks/install');
+    expect(launchInProjectGroup).toHaveBeenCalledWith(expect.anything(), 'opencode');
+  });
+
+  it('Cancel starts nothing and installs nothing', () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    openMenu();
+    fireEvent.click(screen.getAllByRole('button', { name: /^Turn on OpenCode/ })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('group', { name: 'Turn on OpenCode' })).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalledWith('/api/hooks/install', expect.anything());
+    expect(launchInProjectGroup).not.toHaveBeenCalled();
+  });
+});

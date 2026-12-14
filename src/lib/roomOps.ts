@@ -16,6 +16,7 @@
 import { useRoomStore } from '@/stores/roomStore';
 import { ROOM_COLOR_PALETTE } from '@/lib/roomColor';
 import { listOrdersAfterReorder } from '@/lib/roomOrder';
+import { isAlertLevel } from '@/lib/attention';
 import type { RoomOp } from '@/types';
 
 /** What a phone says when no Mac window is connected to apply a change. */
@@ -51,16 +52,30 @@ export function readRoomOp(value: unknown): RoomOp | null {
   if (!value || typeof value !== 'object') return null;
   const op = value as Record<string, unknown>;
   switch (op.type) {
-    case 'create':
+    case 'create': {
       if (!isString(op.name)) return null;
-      return op.sessionId === undefined ? { type: 'create', name: op.name }
-        : isString(op.sessionId) ? { type: 'create', name: op.name, sessionId: op.sessionId } : null;
+      if (op.sessionId !== undefined && !isString(op.sessionId)) return null;
+      if (op.parentId !== undefined && !isString(op.parentId)) return null;
+      return {
+        type: 'create',
+        name: op.name,
+        ...(op.sessionId === undefined ? {} : { sessionId: op.sessionId as string }),
+        ...(op.parentId === undefined ? {} : { parentId: op.parentId as string }),
+      };
+    }
+    case 'nest':
+      if (!isString(op.roomId)) return null;
+      return op.parentId === null || isString(op.parentId) ? { type: 'nest', roomId: op.roomId, parentId: op.parentId } : null;
     case 'rename':
       return isString(op.roomId) && isString(op.name) ? { type: 'rename', roomId: op.roomId, name: op.name } : null;
     case 'color':
       if (!isString(op.roomId)) return null;
       if (op.color === null) return { type: 'color', roomId: op.roomId, color: null };
       return isString(op.color) && ROOM_COLOR_PALETTE.includes(op.color) ? { type: 'color', roomId: op.roomId, color: op.color } : null;
+    case 'alert-level':
+      if (!isString(op.roomId)) return null;
+      if (op.level === null) return { type: 'alert-level', roomId: op.roomId, level: null };
+      return isAlertLevel(op.level) ? { type: 'alert-level', roomId: op.roomId, level: op.level } : null;
     case 'delete':
       return isString(op.roomId) ? { type: 'delete', roomId: op.roomId } : null;
     case 'move':
@@ -80,7 +95,7 @@ export function applyRoomOp(op: RoomOp): void {
   const store = useRoomStore.getState();
   switch (op.type) {
     case 'create': {
-      const id = store.createRoom(op.name);
+      const id = store.createRoom(op.name, op.parentId);
       if (op.sessionId) moveSessionToRoom(op.sessionId, id);
       return;
     }
@@ -90,11 +105,18 @@ export function applyRoomOp(op: RoomOp): void {
     case 'color':
       if (hasRoom(op.roomId)) store.setRoomColor(op.roomId, op.color ?? undefined);
       return;
+    case 'alert-level':
+      if (hasRoom(op.roomId)) store.setRoomAlertLevel(op.roomId, op.level ?? undefined);
+      return;
     case 'delete':
       if (hasRoom(op.roomId)) store.deleteRoom(op.roomId);
       return;
     case 'move':
       if (op.roomId === null || hasRoom(op.roomId)) moveSessionToRoom(op.sessionId, op.roomId);
+      return;
+    case 'nest':
+      // Refused quietly when the list changed under it (nestProblem): the next push shows what stands.
+      if (hasRoom(op.roomId)) store.setRoomParent(op.roomId, op.parentId);
       return;
     case 'reorder': {
       // listOrder only, dense over every room; rooms the asker can't see keep
@@ -109,11 +131,14 @@ export function applyRoomOp(op: RoomOp): void {
 export type RoomOpOutcome = { ok: true } | { ok: false; message: string };
 
 /** Words for a refused change, from the server's answer. */
-function refusal(status: number, error: unknown): string {
+function refusal(status: number, error: unknown, op: RoomOp): string {
   if (error === 'no-writer') return NO_WRITER_MESSAGE;
   if (error === 'room-has-hidden-sessions') {
-    return 'This room holds sessions not shared with this device. Delete it on your Mac.';
+    // A delete or a room's alert level reaches the sessions this device can't see (server/roomsRouter.ts).
+    const change = op.type === 'alert-level' ? 'Set its alert level' : 'Delete it';
+    return `This room holds sessions not shared with this device. ${change} on your Mac.`;
   }
+  if (error === 'nest-refused') return 'A sub-room can’t hold sub-rooms, and a room with sub-rooms can’t become one.';
   if (status === 404) return 'That room or session is no longer here.';
   if (status === 429) return 'Too many room changes. Try again in a moment.';
   return 'Couldn’t change rooms. Try again.';
@@ -129,7 +154,7 @@ export async function sendRoomOp(op: RoomOp): Promise<RoomOpOutcome> {
     });
     if (res.ok) return { ok: true };
     const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
-    return { ok: false, message: refusal(res.status, body?.error) };
+    return { ok: false, message: refusal(res.status, body?.error, op) };
   } catch {
     return { ok: false, message: 'Couldn’t reach your Mac. Rooms not changed.' };
   }

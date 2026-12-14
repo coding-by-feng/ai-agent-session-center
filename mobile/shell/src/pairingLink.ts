@@ -16,6 +16,15 @@ export interface PairingLink {
   tailnet: string | null;
   port: number;
   macCode: string;
+  /** SHA-256 of the Mac's home-network TLS certificate (`fp=`, Nov 28 2026): with it, the home network is https. */
+  tlsFingerprint?: string | null;
+}
+
+/** A TLS pin: SHA-256 of a certificate's DER bytes, 64 lowercase hex (= the Mac's lanTls.ts, the native rules). */
+export const FINGERPRINT = /^[0-9a-f]{64}$/;
+
+export function isFingerprint(value: unknown): value is string {
+  return typeof value === 'string' && FINGERPRINT.test(value);
 }
 
 const LINK_ORIGIN = 'https://aasc.work';
@@ -96,10 +105,12 @@ export function readPairingLink(input: string): PairingLinkRead {
   const tailnet = p.get('ts');
   const port = Number(p.get('p'));
   const macCode = p.get('mc') ?? '';
+  const fp = p.get('fp');
 
   if (!name) return notALink;
   if (!Number.isInteger(port) || port < 1 || port > 65535) return notALink;
   if (!MAC_CODE.test(macCode)) return notALink;
+  if (fp !== null && !isFingerprint(fp)) return notALink; // a broken pin is refused, never dropped: it would mean plain HTTP
   const lanOk = lan !== null && isPrivateLanAddress(lan);
   const tsOk = tailnet !== null && isTailnetAddress(tailnet);
   // A bad address is not ignored, it's refused: the whole link.
@@ -107,7 +118,10 @@ export function readPairingLink(input: string): PairingLinkRead {
   if (tailnet !== null && !tsOk) return { ok: false, why: 'no-usable-address', address: tailnet.slice(0, 64) };
   if (!lanOk && !tsOk) return { ok: false, why: 'no-usable-address', address: null };
 
-  return { ok: true, link: { version: 2, name, lan: lanOk ? lan : null, tailnet: tsOk ? tailnet : null, port, macCode } };
+  return {
+    ok: true,
+    link: { version: 2, name, lan: lanOk ? lan : null, tailnet: tsOk ? tailnet : null, port, macCode, ...(fp !== null ? { tlsFingerprint: fp } : {}) },
+  };
 }
 
 /** What the pair screen says about a link it refused. */

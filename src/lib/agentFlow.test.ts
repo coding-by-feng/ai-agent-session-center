@@ -13,6 +13,7 @@ import {
   MAX_FINISHED_CARDS,
   subagentNode,
   subagentLog,
+  explainTargetOf,
 } from './agentFlow';
 import { TOOL_DETAIL_KEEP } from '../../server/sessionTrim';
 
@@ -434,5 +435,43 @@ describe('helper-fork ghosts (unknown type, 0 tools, no task)', () => {
     ];
     const flow = buildAgentFlow(makeSession('L', { subagents: runs }), []);
     expect(flow.agents.map((a) => a.id).sort()).toEqual(['live', 'task', 'tools']);
+  });
+});
+
+describe('explainTargetOf (✦ Explain, Dec 3 2026)', () => {
+  it('a call of this session (or its subagent) is that step; same-millisecond calls of one tool count up', () => {
+    const leader = makeSession('L', {
+      subagents: [makeRun({ status: 'done', endedAt: T0 + 90 })],
+      toolLog: [
+        { tool: 'Read', input: 'a.ts', timestamp: T0 + 20 },
+        { tool: 'Read', input: 'b.ts', timestamp: T0 + 20 },
+        { tool: 'mcp__aasc__ask', input: 'q', timestamp: T0 + 30, agentId: 'a1' },
+      ],
+    });
+    const rows = buildAgentFlow(leader, []).log;
+    const target = (input: string) => explainTargetOf(rows.find((r) => r.target === input)!);
+    expect(target('a.ts')).toEqual({ kind: 'step', at: T0 + 20, tool: 'Read', nth: 0 });
+    expect(target('b.ts')).toEqual({ kind: 'step', at: T0 + 20, tool: 'Read', nth: 1 });
+    expect(target('q')).toEqual({ kind: 'step', at: T0 + 30, tool: 'mcp__aasc__ask', nth: 0 });
+  });
+
+  it('a subagent’s start and finish rows are that subagent', () => {
+    const leader = makeSession('L', { subagents: [makeRun({ status: 'done', endedAt: T0 + 90 })] });
+    const rows = buildAgentFlow(leader, []).log;
+    expect(rows.map(explainTargetOf)).toEqual([
+      { kind: 'subagent', agentId: 'a1' },
+      { kind: 'subagent', agentId: 'a1' },
+    ]);
+  });
+
+  it('a teammate’s rows are not this session’s steps', () => {
+    const leader = makeSession('L', { teamId: 't', teamRole: 'leader' });
+    const mate = makeSession('M', {
+      teamId: 't', teamRole: 'member', agentName: 'reviewer',
+      toolLog: [{ tool: 'Bash', input: 'npm run lint', timestamp: T0 + 5 }],
+    });
+    const row = buildAgentFlow(leader, [mate]).log.find((r) => r.target === 'npm run lint')!;
+    expect(row.kind).toBe('teammate');
+    expect(explainTargetOf(row)).toBeNull();
   });
 });

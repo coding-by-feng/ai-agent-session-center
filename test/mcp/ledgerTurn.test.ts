@@ -60,8 +60,9 @@ describe('the envelope', () => {
     );
   });
 
-  it('gives a global central no label, whatever it is handed', () => {
-    expect(buildEnvelope('T1', central, 'Backend', 'a', null)).toBe(`[AASC · task T1 from ★ global] a\n\n${CLOSING}`);
+  it('gives a global central its name, and none when it has none', () => {
+    expect(buildEnvelope('T1', central, 'Content', 'a', null)).toBe(`[AASC · task T1 from ★ global "Content"] a\n\n${CLOSING}`);
+    expect(buildEnvelope('T1', central, '', 'a', null)).toBe(`[AASC · task T1 from ★ global] a\n\n${CLOSING}`);
   });
 
   it('keeps a label on one line and inside its quotes', () => {

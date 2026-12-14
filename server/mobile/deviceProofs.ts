@@ -44,6 +44,13 @@ export const MAC_PROOF_PREFIX = 'aasc-mac:';
  */
 export const PATHS_PROOF_PREFIX = 'aasc-paths:';
 
+/**
+ * Home-network HTTPS (lanTls.ts, Nov 28 2026): the same /paths answer also proves this Mac's TLS pin, over
+ * TLS_PROOF_PREFIX + the phone's nonce + ':' + the 64-hex fingerprint. A fourth prefix, so this proof is never one
+ * for the address message above, which phones from before keep checking unchanged.
+ */
+export const TLS_PROOF_PREFIX = 'aasc-tls:';
+
 export function sameHash(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
   return timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));

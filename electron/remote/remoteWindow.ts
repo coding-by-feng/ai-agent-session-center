@@ -12,6 +12,8 @@
  * test/remoteWindow.test.ts.
  */
 import { BrowserWindow, session, shell, type Session, type WebPreferences } from 'electron'
+import { addressPlan, type RemoteTarget } from './remoteClient.js'
+import { createRemoteStore } from './remoteStore.js'
 
 /** One partition per remote: its sign-in cookie and storage stay there. */
 export function remotePartition(id: string): string {
@@ -65,9 +67,53 @@ export function classifyRemoteUrl(url: string, origin: string): RemoteUrlClass {
   return THIS_COMPUTER_HOST.test(parsed.hostname) ? 'drop' : 'external'
 }
 
-/** Only writing to the clipboard (the UI's copy buttons); no camera, mic, notifications, location… */
-export function remotePermissionAllowed(permission: string): boolean {
-  return permission === 'clipboard-sanitized-write'
+/** What Electron says a `media` request or check wants: `mediaTypes` on a request, `mediaType` on a check. */
+export interface MediaAsk {
+  mediaTypes?: readonly string[]
+  mediaType?: string
+}
+
+/**
+ * Writing to the clipboard (the UI's copy buttons), and the microphone alone for a session call (Dec 2 2026): never
+ * the camera, notifications, location… Electron still asks macOS, which asks the person once.
+ */
+export function remotePermissionAllowed(permission: string, media?: MediaAsk): boolean {
+  if (permission === 'clipboard-sanitized-write') return true
+  if (permission !== 'media' || !media) return false
+  if (media.mediaTypes !== undefined) return media.mediaTypes.length > 0 && media.mediaTypes.every((t) => t === 'audio')
+  return media.mediaType === 'audio'
+}
+
+/**
+ * The paired computers' plain-http addresses a window may treat as secure, so a call there can reach the microphone
+ * (Dec 2 2026): Chromium offers none to an http page that isn't this computer. Only the home network and Tailscale
+ * (WireGuard-encrypted): a public address is plain HTTP across the Internet, and an https one is secure already.
+ * Read once at launch (`unsafely-treat-insecure-origin-as-secure` is a startup switch), so a computer paired or moved
+ * since shows no call button until the app starts again.
+ */
+export function remoteOriginsToTreatAsSecure(remotes: readonly RemoteTarget[]): string[] {
+  const out = new Set<string>()
+  for (const r of remotes) {
+    if (r.httpsOrigin) continue
+    for (const a of addressPlan(r)) if (a.via === 'lan' || a.via === 'tailnet') out.add(a.origin)
+  }
+  return [...out]
+}
+
+/** The Chromium switch that makes `remoteOriginsToTreatAsSecure` take effect. */
+export const TREAT_AS_SECURE_SWITCH = 'unsafely-treat-insecure-origin-as-secure'
+
+/**
+ * The switch's value from `<userData>/remote-computers.json` as it is at launch, or null when there is none. Only the
+ * addresses are read (never a token, so no keychain), through the store's own record checks.
+ */
+export function pairedSecureOriginsValue(file: string): string | null {
+  const noKeys = { isAvailable: () => false, encrypt: (): Buffer => { throw new Error('no keys here') }, decrypt: (): string => { throw new Error('no keys here') } }
+  const remotes = createRemoteStore({ file, crypto: noKeys }).list()
+  const origins = remoteOriginsToTreatAsSecure(remotes.map((r) => ({
+    lan: r.lan, tailnet: r.tailnet, publicAddress: r.publicAddress ?? null, httpsOrigin: r.httpsOrigin ?? null, port: r.port,
+  })))
+  return origins.length > 0 ? origins.join(',') : null
 }
 
 /** The keys `isPasteShortcut` reads off Electron's `before-input-event` input. */
@@ -128,8 +174,8 @@ const lastExternalAt = new Map<string, number>()
 function prepareSession(ses: Session): void {
   if (preparedSessions.has(ses)) return
   preparedSessions.add(ses)
-  ses.setPermissionRequestHandler((_wc, permission, callback) => callback(remotePermissionAllowed(permission)))
-  ses.setPermissionCheckHandler((_wc, permission) => remotePermissionAllowed(permission))
+  ses.setPermissionRequestHandler((_wc, permission, callback, details) => callback(remotePermissionAllowed(permission, details as MediaAsk)))
+  ses.setPermissionCheckHandler((_wc, permission, _origin, details) => remotePermissionAllowed(permission, details as MediaAsk))
   // No USB, HID, serial or Bluetooth device, ever. Unhandled, Electron picks the first one found.
   ses.setDevicePermissionHandler(() => false)
   ses.on('select-hid-device', (event, _details, callback) => { event.preventDefault(); callback() })
@@ -224,6 +270,17 @@ export function focusRemoteWindow(id: string): boolean {
   return true
 }
 
+/** A session id as the remote makes them (src/lib/deepLink.ts): nothing else goes into the address. */
+const START_SESSION_ID = /^[A-Za-z0-9_-]{1,64}$/
+
+/**
+ * Where a new window of this remote starts: its dashboard, or (Nov 29 2026, a session strip card) the dashboard at one
+ * session through its `?session=` deep link, which the remote's `useSessionDeepLink` selects and then strips.
+ */
+export function remoteStartUrl(origin: string, sessionId?: string): string {
+  return sessionId && START_SESSION_ID.test(sessionId) ? `${origin}/?session=${sessionId}` : `${origin}/`
+}
+
 export interface OpenRemoteOptions {
   id: string
   name: string
@@ -233,6 +290,8 @@ export interface OpenRemoteOptions {
   now?: () => number
   /** Runs on this remote's session before the first request. A Client edition serves its own UI from here. */
   beforeLoad?: (ses: Session, origin: string) => void | Promise<void>
+  /** Open at this session (`remoteStartUrl`); a window already open is only focused. */
+  sessionId?: string
 }
 
 const AUTH_COOKIE = 'auth_token'
@@ -268,7 +327,7 @@ export async function openRemoteWindow(opts: OpenRemoteOptions): Promise<void> {
   win.on('closed', () => {
     if (remoteWindows.get(opts.id) === win) remoteWindows.delete(opts.id)
   })
-  await win.loadURL(`${opts.origin}/`)
+  await win.loadURL(remoteStartUrl(opts.origin, opts.sessionId))
 }
 
 /** The address this remote's open windows show, or null when none is open or has loaded yet. Asks the server nothing. */

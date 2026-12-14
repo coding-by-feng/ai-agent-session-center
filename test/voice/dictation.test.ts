@@ -51,6 +51,17 @@ describe('transcribeAudio', () => {
     expect(Buffer.from(await file.arrayBuffer()).equals(AUDIO)).toBe(true);
   });
 
+  it('sends the glossary and a pinned language, and neither when there are none (Dec 8 2026)', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse(200, { text: 'run e2e on AASC' }));
+    await transcribeAudio({ apiKey: KEY, audio: AUDIO, mime: 'audio/mp4', prompt: 'Glossary: AASC, e2e.', language: 'en' }, fetchImpl);
+    await transcribeAudio({ apiKey: KEY, audio: AUDIO, mime: 'audio/mp4' }, fetchImpl);
+    const [withBoth, without] = fetchImpl.mock.calls.map((c) => (c as unknown as [string, RequestInit])[1].body as FormData);
+    expect(withBoth.get('prompt')).toBe('Glossary: AASC, e2e.');
+    expect(withBoth.get('language')).toBe('en');
+    expect(without.get('prompt')).toBeNull();
+    expect(without.get('language')).toBeNull();
+  });
+
   it('answers an empty string when nothing was heard', async () => {
     const fetchImpl = vi.fn(async () => jsonResponse(200, { text: '   ' }));
     expect(await transcribeAudio({ apiKey: KEY, audio: AUDIO, mime: 'audio/mp4' }, fetchImpl)).toBe('');

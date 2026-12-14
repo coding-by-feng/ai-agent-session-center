@@ -18,13 +18,13 @@ import type { HostedIdentity } from '../hostedAuthority.js';
 
 import { randomBytes, randomInt, randomUUID } from 'crypto';
 import {
-  challengeProof, hashSecret, machineProver, sameHash, PATHS_PROOF_PREFIX, WHO_TAG_PREFIX, type MachineProver,
+  challengeProof, hashSecret, machineProver, sameHash, PATHS_PROOF_PREFIX, TLS_PROOF_PREFIX, WHO_TAG_PREFIX, type MachineProver,
 } from './deviceProofs.js';
 import { PHONE_ACCESS, type PhoneAccess } from './phoneProfile.js';
 
 // The proofs themselves live in deviceProofs.ts; importers of this module keep finding them here.
 export {
-  challengeProof, hashSecret, proofForToken, MAC_PROOF_PREFIX, PATHS_PROOF_PREFIX, WHO_TAG_PREFIX,
+  challengeProof, hashSecret, proofForToken, MAC_PROOF_PREFIX, PATHS_PROOF_PREFIX, TLS_PROOF_PREFIX, WHO_TAG_PREFIX,
 } from './deviceProofs.js';
 
 /** 'desktop': another computer's AASC, paired like a phone (Oct 28 2026). */
@@ -667,6 +667,16 @@ export function createDeviceAuth(opts: DeviceAuthOptions) {
       const rec = store.get(deviceId);
       if (!rec || rec.status !== 'active' || rec.credentialEpoch !== currentEpoch()) return null;
       return challengeProof(rec.tokenHash, `${PATHS_PROOF_PREFIX}${nonce}:${tailnet ?? '-'}:${port}`);
+    },
+
+    /**
+     * The same, for this Mac's home-network TLS pin (lanTls.ts): the phone uses `https://<lan>` with this
+     * fingerprint only if the proof is the one it computes. Null on the same terms as pathsProof's.
+     */
+    tlsProof(deviceId: string, nonce: string, fingerprint: string): string | null {
+      const rec = store.get(deviceId);
+      if (!rec || rec.status !== 'active' || rec.credentialEpoch !== currentEpoch()) return null;
+      return challengeProof(rec.tokenHash, `${TLS_PROOF_PREFIX}${nonce}:${fingerprint}`);
     },
 
     /**

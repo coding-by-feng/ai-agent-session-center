@@ -12,6 +12,8 @@
 import type { ToolDef } from '../registry.js';
 import type { Toolset } from '../types.js';
 import { agendaTools } from './agenda.js';
+import { browserTools } from './browser.js';
+import { alertTools } from './alerts.js';
 import { cloudTools } from './cloud.js';
 import { conversationTools } from './conversation.js';
 import { historyTools } from './history.js';
@@ -26,6 +28,7 @@ import { roomTools } from './rooms.js';
 import { routingTools } from './routing.js';
 import { sessionCreateTools } from './sessionCreate.js';
 import { sessionTools } from './sessions.js';
+import { computerTools } from './computers.js';
 import { skillNoteTools } from './skillNotes.js';
 import { snippetTools } from './snippets.js';
 import { systemTools } from './system.js';
@@ -34,11 +37,11 @@ import { centralRuntimeTools } from './centralRuntime.js';
 import { taskTools } from './tasks.js';
 
 export const toolsByToolset: Readonly<Record<Toolset, readonly ToolDef[]>> = Object.freeze({
-  sessions: [...sessionTools, ...sessionCreateTools],
+  sessions: [...sessionTools, ...sessionCreateTools, ...computerTools],
   conversation: conversationTools,
   prompts: promptTools,
   tasks: [...taskTools, ...routingTools],
-  requests: requestTools,
+  requests: [...requestTools, ...alertTools],
   queue: [...queueTools, ...queueWriteTools, queueAskEnable],
   rooms: roomTools,
   resources: resourceTools,
@@ -49,4 +52,5 @@ export const toolsByToolset: Readonly<Record<Toolset, readonly ToolDef[]>> = Obj
   agenda: agendaTools,
   cloud: cloudTools,
   system: [...systemTools, ...memoryTools, ...centralRuntimeTools],
+  browser: browserTools,
 });

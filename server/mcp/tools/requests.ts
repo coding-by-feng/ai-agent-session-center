@@ -66,7 +66,7 @@ const requestList = defineTool({
         const since = s.pendingRequest?.raisedAt ?? s.lastActivityAt;
         const item: WaitingItem = {
           id: card.id,
-          shortId: card.shortId,
+          shortId: refOf(ctx)(card.id),
           title: fence(sessionSource(s.sessionId), 'title', card.title),
           status: card.status,
           cli: card.cli,
@@ -196,7 +196,7 @@ const requestAnswer = defineTool({
     const said = choice === 'allow_once' ? 'allow once' : choice === 'deny' ? 'deny' : `option ${(index ?? 0) + 1}`;
     const ref = refOf(ctx)(session.sessionId);
     return {
-      data: { id: session.sessionId, shortId: shortIdOf(session.sessionId), answered: true, choice, ...(index === undefined ? {} : { optionIndex: index }) },
+      data: { id: session.sessionId, shortId: refOf(ctx)(session.sessionId), answered: true, choice, ...(index === undefined ? {} : { optionIndex: index }) },
       summary: `Answered the request of ${ref}: ${said}.${ownTask === null ? '' : ` It is the dialog of your task ${ownTask}.`} AASC typed the answer; the session goes on from its dialog.`,
       activity: [
         {

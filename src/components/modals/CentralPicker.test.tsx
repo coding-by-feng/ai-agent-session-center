@@ -140,29 +140,24 @@ describe('CentralPicker', () => {
   });
 
   describe('a scope that already has a central', () => {
-    it('disables Global, with a hint, while a global central runs', () => {
-      running(central({ kind: 'global' }));
-      const { select } = renderPicker();
-
-      expect(option(select, 'global').disabled).toBe(true);
-      const hint = screen.getByText('A global central is already running.');
-      expect(select.getAttribute('aria-describedby')?.split(' ')).toContain(hint.id);
-    });
-
-    it('leaves Global open, with no hint, while none does', () => {
-      running(central({ kind: 'room', scopeRef: 'room-1' }));
-      const { select } = renderPicker();
+    it('leaves Global open while global centrals run, with no name field and no list of them', () => {
+      running(central({ centralId: 'g2', kind: 'global', name: 'Research', createdAt: 2 }), central({ centralId: 'g1', kind: 'global', name: 'Main', createdAt: 1 }));
+      const { select, container } = renderPicker({ value: 'global', passwordEnabled: true });
 
       expect(option(select, 'global').disabled).toBe(false);
-      expect(screen.queryByText('A global central is already running.')).toBeNull();
+      expect(option(select, 'global').textContent).toBe('Global');
+      expect(select.value).toBe('global');
+      expect(screen.queryByLabelText('Name')).toBeNull();
+      expect(screen.queryByRole('textbox')).toBeNull();
+      expect(container.querySelectorAll('p')).toHaveLength(0);
     });
 
-    it('disables This room for a room that has a central, with a hint', () => {
+    it('disables This room for a room that has a central, marked (running) in the option itself', () => {
       running(central({ kind: 'room', scopeRef: 'room-1' }));
       const { select } = renderPicker({ roomId: 'room-1' });
 
       expect(option(select, 'room').disabled).toBe(true);
-      expect(screen.getByText('A central is already running for this room.')).toBeInTheDocument();
+      expect(option(select, 'room').textContent).toBe('This room (running)');
       expect(option(select, 'global').disabled).toBe(false);
     });
 
@@ -171,15 +166,15 @@ describe('CentralPicker', () => {
       const { select } = renderPicker({ roomId: 'room-1' });
 
       expect(option(select, 'room').disabled).toBe(false);
-      expect(screen.queryByText('A central is already running for this room.')).toBeNull();
+      expect(option(select, 'room').textContent).toBe('This room');
     });
 
-    it('disables This project for a folder that has a central, with a hint', () => {
+    it('disables This project for a folder that has a central, marked (running)', () => {
       running(central({ kind: 'project', scopeRef: '/work/app' }));
       const { select } = renderPicker({ folder: '/work/app/' });
 
       expect(option(select, 'project').disabled).toBe(true);
-      expect(screen.getByText('A central is already running for this project.')).toBeInTheDocument();
+      expect(option(select, 'project').textContent).toBe('This project (running)');
     });
 
     it('leaves This project open for another folder', () => {
@@ -189,29 +184,29 @@ describe('CentralPicker', () => {
       expect(option(select, 'project').disabled).toBe(false);
     });
 
-    it('says nothing about a room or folder it does not offer', () => {
+    it('does not offer a room or folder the form has none of', () => {
       running(central({ kind: 'room', scopeRef: 'room-1' }), central({ centralId: 'c2', kind: 'project', scopeRef: '/work/app' }));
-      renderPicker();
+      const { select } = renderPicker();
 
-      expect(screen.queryByText('A central is already running for this room.')).toBeNull();
-      expect(screen.queryByText('A central is already running for this project.')).toBeNull();
+      expect(select.querySelector('option[value="room"]')).toBeNull();
+      expect(select.querySelector('option[value="project"]')).toBeNull();
     });
 
     it('shows Off when the chosen scope has been taken since (what will be sent is what is shown)', () => {
-      running(central({ kind: 'global' }));
-      const { select } = renderPicker({ value: 'global' });
+      running(central({ kind: 'room', scopeRef: 'room-1' }));
+      const { select } = renderPicker({ value: 'room', roomId: 'room-1' });
 
       expect(select.value).toBe('off');
     });
 
     it('follows the store: a central that starts while the form is open closes its scope', () => {
-      const { select } = renderPicker();
-      expect(option(select, 'global').disabled).toBe(false);
+      const { select } = renderPicker({ roomId: 'room-1' });
+      expect(option(select, 'room').disabled).toBe(false);
 
-      act(() => running(central({ kind: 'global' })));
+      act(() => running(central({ kind: 'room', scopeRef: 'room-1' })));
 
-      expect(option(select, 'global').disabled).toBe(true);
-      expect(screen.getByText('A global central is already running.')).toBeInTheDocument();
+      expect(option(select, 'room').disabled).toBe(true);
+      expect(option(select, 'room').textContent).toBe('This room (running)');
     });
   });
 
@@ -227,36 +222,16 @@ describe('CentralPicker', () => {
     });
   });
 
-  describe('what the choice reaches', () => {
-    it('says nothing for Off', () => {
-      const { container } = renderPicker({ value: 'off', passwordEnabled: true });
+  describe('no lines under the select', () => {
+    it.each([
+      ['off', {}],
+      ['global', {}],
+      ['room', { roomId: 'room-1' }],
+      ['project', { folder: '/work/app' }],
+    ] as const)('says nothing more for %s once a password is set', (value, extra) => {
+      const { container, select } = renderPicker({ value, passwordEnabled: true, ...extra });
       expect(container.querySelectorAll('p')).toHaveLength(0);
-    });
-
-    it('says Global reaches every session', () => {
-      renderPicker({ value: 'global' });
-      expect(screen.getByText('Can reach every session on this Mac.')).toBeInTheDocument();
-    });
-
-    it('names the room, from the room store', () => {
-      renderPicker({ value: 'room', roomId: 'room-1' });
-      expect(screen.getByText('Can reach the sessions in room "Backend".')).toBeInTheDocument();
-    });
-
-    it('names the folder', () => {
-      renderPicker({ value: 'project', folder: '/work/app' });
-      expect(screen.getByText('Can reach the sessions in /work/app and below.')).toBeInTheDocument();
-    });
-
-    it('describes the select too', () => {
-      const { select } = renderPicker({ value: 'global' });
-      const hint = screen.getByText('Can reach every session on this Mac.');
-      expect(select.getAttribute('aria-describedby')?.split(' ')).toContain(hint.id);
-    });
-
-    it('does not describe a room it cannot name', () => {
-      renderPicker({ value: 'room', roomId: 'room-unknown' });
-      expect(screen.queryByText(/Can reach the sessions in room/)).toBeNull();
+      expect(select.getAttribute('aria-describedby')).toBeNull();
     });
   });
 });

@@ -22,7 +22,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: var(--ph-space-1);
   min-width: var(--ph-target);
   min-height: var(--ph-tabbar);
   margin: 0;
@@ -59,12 +59,15 @@
   display: inline-flex;
 }
 
-.label {
-  font-size: var(--ph-size-tab);
-  line-height: 16px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
+/* The current tab, beyond its colour: a short bar under the icon. */
+.activeMarker {
+  width: 16px;
+  height: 3px;
+  border-radius: var(--ph-radius-pill);
+  background: transparent;
 }
+
+.tab[aria-current='page'] .activeMarker { background: currentColor; }
 
 .badge {
   position: absolute;

@@ -72,7 +72,17 @@ describe('toolsFor', () => {
   });
 
   it('reads the registered tools when it is given none', () => {
-    expect(toolsFor({ toolsets: [...ALL_TOOLSETS] }, 6)).toEqual(allTools());
+    expect(toolsFor({ toolsets: [...ALL_TOOLSETS], kind: 'global' }, 6)).toEqual(allTools());
+  });
+
+  // Peer control (Dec 8 2026): the person's other computers are a global central's only. A record with no kind
+  // (a test's) gets none either: the rule fails closed.
+  it('gives the computer_* tools to a global central only', () => {
+    const peer = ['computer_list', 'computer_session_list', 'computer_session_get', 'computer_session_ask', 'computer_ask_wait'];
+    const has = (kind?: 'global' | 'room' | 'project' | 'agenda') =>
+      toolsFor({ toolsets: [...ALL_TOOLSETS], kind }, 6).map((t) => t.name).filter((n) => peer.includes(n));
+    expect(has('global')).toEqual(peer);
+    for (const kind of ['room', 'project', 'agenda', undefined] as const) expect(has(kind), String(kind)).toEqual([]);
   });
 });
 
@@ -108,12 +118,13 @@ describe('the tool registry', () => {
         .map((t) => t.name)
         .sort(),
     ).toEqual([
-      'aasc_set_keep_awake', 'agenda_add', 'agenda_toggle', 'agenda_update', 'central_set_runtime', 'confirm_wait', 'key_send',
+      'aasc_set_keep_awake', 'agenda_add', 'agenda_toggle', 'agenda_update', 'alert_dismiss', 'alert_list', 'alert_raise',
+      'central_set_runtime', 'confirm_wait', 'key_send',
       'memory_retire', 'note_add',
       'note_attach_media', 'note_update', 'project_resolve', 'queue_ask_enable', 'resource_alias_add', 'resource_alias_remove',
-      'resource_rescan', 'room_create', 'room_delete', 'room_move_session', 'room_rename', 'room_reorder',
-      'room_set_color', 'session_clone', 'session_create', 'session_fork', 'session_reconnect', 'session_resume',
-      'session_set_accent_color', 'session_set_ai_popup', 'session_set_alerted', 'session_set_character_model',
+      'resource_rescan', 'room_create', 'room_delete', 'room_move_session', 'room_nest', 'room_rename', 'room_reorder',
+      'room_set_alert_level', 'room_set_color', 'session_clone', 'session_create', 'session_fork', 'session_reconnect', 'session_resume',
+      'session_set_accent_color', 'session_set_ai_popup', 'session_set_alert_level', 'session_set_alerted', 'session_set_character_model',
       'session_set_effort', 'session_set_model', 'session_set_muted', 'session_set_pinned', 'session_set_remark',
       'session_set_shared', 'session_set_title', 'session_summarize', 'skillnote_set_abbr', 'skillnote_set_favorite',
       'skillnote_set_tags', 'snippet_create', 'snippet_rename', 'task_route', 'terminal_clear',
@@ -132,17 +143,20 @@ describe('the tool registry', () => {
     for (const t of waiting) expect(typeof t.confirm, t.name).toBe('function');
   });
 
-  it('a Claude central lists 168 tools for every kind; a Codex central lists 88 (global), 95 (room) and 105 (project)', () => {
-    for (const kind of ['global', 'room', 'project'] as const) {
-      expect(toolsFor({ toolsets: defaultToolsets(kind, 'claude') }, MCP_MAX_PHASE), kind).toHaveLength(168);
+  // Dec 8 2026: a global central also gets peer control's 3 computer_* reads (173 → 176, Codex 92 → 95); Dec 10 2026, R2's
+  // computer_session_ask and computer_ask_wait (→ 178, Codex → 97). Dec 14 2026: room_nest (rooms toolset: 179, 174,
+  // 174; Codex room 101). Dec 14 2026: the browser toolset's 16 (Claude 195 / 190; Codex default has no browser toolset).
+  it('a Claude central lists 195 tools as global and 190 as room or project; a Codex central lists 97 (global), 101 (room) and 109 (project)', () => {
+    for (const [kind, count] of [['global', 195], ['room', 190], ['project', 190]] as const) {
+      expect(toolsFor({ toolsets: defaultToolsets(kind, 'claude'), kind }, MCP_MAX_PHASE), kind).toHaveLength(count);
     }
-    expect(toolsFor({ toolsets: defaultToolsets('global', 'codex') }, MCP_MAX_PHASE)).toHaveLength(88);
-    expect(toolsFor({ toolsets: defaultToolsets('room', 'codex') }, MCP_MAX_PHASE)).toHaveLength(95);
-    expect(toolsFor({ toolsets: defaultToolsets('project', 'codex') }, MCP_MAX_PHASE)).toHaveLength(105);
+    expect(toolsFor({ toolsets: defaultToolsets('global', 'codex'), kind: 'global' }, MCP_MAX_PHASE)).toHaveLength(97);
+    expect(toolsFor({ toolsets: defaultToolsets('room', 'codex'), kind: 'room' }, MCP_MAX_PHASE)).toHaveLength(101);
+    expect(toolsFor({ toolsets: defaultToolsets('project', 'codex'), kind: 'project' }, MCP_MAX_PHASE)).toHaveLength(109);
   });
 
-  it('a Codex central with the cloud toolset on lists 124', () => {
-    expect(toolsFor({ toolsets: [...defaultToolsets('global', 'codex'), 'cloud'] }, MCP_MAX_PHASE)).toHaveLength(124);
+  it('a Codex central with the cloud toolset on lists 128', () => {
+    expect(toolsFor({ toolsets: [...defaultToolsets('global', 'codex'), 'cloud'] }, MCP_MAX_PHASE)).toHaveLength(128);
   });
 
   it('has a list for every toolset, and nothing else', () => {

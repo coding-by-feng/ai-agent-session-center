@@ -51,6 +51,8 @@ export interface PhoneProjectLocal {
   ahead: number | null;
   behind: number | null;
   account: string | null;
+  /** An agent works in the folder: the Mac refuses Pull and Push until it stops. */
+  agentActive?: boolean;
 }
 
 export interface PhoneProject {
@@ -68,4 +70,28 @@ export interface PhoneProjects extends PhoneCloudLink {
   projects: PhoneProject[];
   /** More projects than one answer carries. */
   truncated: boolean;
+  /**
+   * An opaque name for the Mac's cloud connection this answer was read with (plan 16, P2). A
+   * project action carries it back, and the Mac refuses (409) when the connection has changed.
+   * Absent from an older Mac, which takes no actions.
+   */
+  binding?: string | null;
+}
+
+/** The project actions a phone can take (plan 16, P2, Dec 7 2026). */
+export type PhoneProjectAction = 'check' | 'pull' | 'push';
+
+/** A Clone, Pull or Push the phone started, as the desktop's job card shows it. */
+export interface PhoneProjectJob {
+  id: string;
+  kind: 'get-project' | 'pull-project' | 'push-project';
+  state: 'queued' | 'running' | 'complete' | 'partial' | 'failed' | 'cancelled' | 'interrupted';
+  steps: { label: string; state: 'pending' | 'running' | 'complete' | 'failed' | 'skipped'; error?: string }[];
+}
+
+/** What an action or a job read answers: the job (none for Check) and the project as it is now. */
+export interface PhoneProjectActionResult {
+  job: PhoneProjectJob | null;
+  /** Re-read on the Mac once the action finished; null while a job still runs. */
+  project: PhoneProject | null;
 }

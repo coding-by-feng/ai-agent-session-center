@@ -6,10 +6,13 @@
 //   INVALID       a session a central never steers: itself, another central, an ops shell, a subagent, a floating
 //                 fork, an external card, an SSH session, one with no terminal, one that has ended
 //   HANDS_OFF     the person marked it hands-off (`session.handsOff`)
-//   HUMAN_ACTIVE  a person drove it less than 60 s ago (its presence controller is not an `mcp:` client), or the
+//   HUMAN_ACTIVE  a person gave it input less than 60 s ago (its presence controller is not an `mcp:` client and its
+//                 `lastInputAt` is that recent: a resize, a focus report or the terminal's own replies are not input,
+//                 Ruling P4-23, so a browser showing a new card never restarts the minute), or the
 //                 person stopped it with Esc and has not prompted it since (`userCancelledAt`, Ruling 47; the stamp
 //                 a central's own Esc causes is not the person's: escHold.ts, `centralEscAt`)
-//   BUSY          it holds a task a central gave it (the ledger's lock, which spans every central)
+//   DENIED        it is another global central's own worker, and the caller is a global central (Dec 2026)
+//   BUSY          another global central is writing to it (globalHold.ts), or it holds a task a central gave it (the ledger's lock, which spans every central)
 //
 // The one exception to "never another central" (Ruling P4-8): a global central may hand a task down to a room or
 // project central, into that central's own card (`assertMayHandOff`). INVALID for any other pair, or for a session that
@@ -45,6 +48,8 @@ export const MCP_CLIENT_PREFIX = 'mcp:';
 export interface SessionController {
   clientId: string;
   lastActivityAt: number;
+  /** When the driver last gave the session input (typed, sent a prompt, answered a request); absent: never. */
+  lastInputAt?: number;
 }
 
 /** What the policy is told about the world, by the context of one call. */
@@ -62,6 +67,18 @@ export interface SteerContext {
    * cancel stamp on the session holds it.
    */
   centralEscAt?(sessionId: string, terminalId: string | null): number | null;
+  /**
+   * For a global caller: the other global central whose own worker the session is, or that holds it now
+   * (globalHold.ts), by name. Left out, or null: none.
+   */
+  otherGlobal?(session: Session): { why: 'owner' | 'hold'; name: string } | null;
+  /**
+   * For a room caller: the live central of the sub-room of its room that lists the session (subRoomCentral.ts), which
+   * owns typing there (Dec 14 2026). Left out, or null: none.
+   */
+  subRoomCentral?(session: Session): CentralRecord | null;
+  /** The parent room of a room, or null when it is top-level (Dec 14 2026). Left out: every room is top-level. */
+  parentRoomId?(roomId: string): string | null;
   now(): number;
 }
 
@@ -124,6 +141,25 @@ function kindRefusal(central: CentralRecord, s: Session, ctx: SteerContext, act:
   return null;
 }
 
+/**
+ * A `self` seat (Dec 10 2026) acting on the one session in its scope: its own. The central rails don't fit it: "never
+ * itself" is its whole point, the person who typed a moment ago is the one who asked it, and hands-off keeps *other*
+ * agents off a card. What stays: a steer needs a live terminal and a session that has not ended, and the person's Esc
+ * hold still waits for them.
+ */
+function assertSelfMay(central: CentralRecord, session: Session, ctx: SteerContext, steer: boolean): void {
+  const refuse = refuserFor(session);
+  if (central.terminalId === null || session.terminalId !== central.terminalId) {
+    refuse('NOT_IN_SCOPE', 'A session’s own tools reach that session only.', 'Ask the person to use a central session for other sessions.');
+  }
+  if (!steer) return;
+  const live = liveRefusal(session);
+  if (live !== null) refuse('INVALID', live.message, live.hint);
+  if (isEscHeld(session.userCancelledAt, ctx.centralEscAt?.(session.sessionId, session.terminalId ?? null) ?? null)) {
+    refuse('HUMAN_ACTIVE', 'The person stopped this session with Esc; it waits for them.', 'Wait for the person to prompt it again.');
+  }
+}
+
 /** What a steer asks beyond the kind: a terminal to type into, and a session that has not ended. */
 function liveRefusal(s: Session): { message: string; hint: string } | null {
   if (!s.terminalId) {
@@ -144,9 +180,28 @@ export function assertMaySteer(central: CentralRecord, session: Session, ctx: St
   if (!ctx.inScope(session)) {
     refuse('NOT_IN_SCOPE', 'That session is outside your scope.', 'Call session_list to see the sessions you can reach.');
   }
+  if (central.kind === 'self') {
+    assertSelfMay(central, session, ctx, true);
+    return;
+  }
   const kind = kindRefusal(central, session, ctx) ?? liveRefusal(session);
   if (kind !== null) refuse('INVALID', kind.message, kind.hint);
+  assertNotSubRoomCentrals(session, ctx);
   assertPersonRails(session, ctx);
+}
+
+/**
+ * A session in a sub-room with its own live room central is that central's to drive (Dec 14 2026): its parent room's
+ * central hands the task down to it with task_delegate instead, whatever mcp.autoRouting says.
+ */
+function assertNotSubRoomCentrals(session: Session, ctx: SteerContext): void {
+  const owner = ctx.subRoomCentral?.(session) ?? null;
+  if (owner === null) return;
+  refuserFor(session)(
+    'DENIED',
+    'That session is in a sub-room whose own room central drives it.',
+    `Hand the task down to that central: task_delegate with to: "${owner.centralId}".`,
+  );
 }
 
 /** How `assertMayEditCard` asks. */
@@ -174,9 +229,23 @@ export function assertMayEditCard(
   if (!ctx.inScope(session)) {
     refuse('NOT_IN_SCOPE', 'That session is outside your scope.', 'Call session_list to see the sessions you can reach.');
   }
+  if (central.kind === 'self') {
+    assertSelfMay(central, session, ctx, false);
+    return;
+  }
   const kind = kindRefusal(central, session, ctx, 'edits');
   if (kind !== null) refuse('INVALID', kind.message, kind.hint);
-  if (opts.asSource !== true && session.handsOff === true) refuse('HANDS_OFF', HANDS_OFF_WORDS, HANDS_OFF_HINT);
+  if (opts.asSource === true) return;
+  if (session.handsOff === true) refuse('HANDS_OFF', HANDS_OFF_WORDS, HANDS_OFF_HINT);
+  if (ctx.otherGlobal?.(session)?.why === 'owner') refuse('DENIED', OTHERS_WORDS, OTHERS_HINT);
+}
+
+/** May `central` write what hangs on `session` (a note, an alert, its room's level)? Not another global's, for a global. */
+export function assertMayTouch(central: CentralRecord, session: Session, ctx: SteerContext): void {
+  if (central.kind !== 'global') return;
+  const marker = session.central;
+  const othersCard = marker?.kind === 'global' && marker.centralId !== central.centralId;
+  if (othersCard || ctx.otherGlobal?.(session)?.why === 'owner') refuserFor(session)('DENIED', OTHERS_OR_CARD, OTHERS_HINT);
 }
 
 /**
@@ -230,8 +299,20 @@ function cardRefusal(child: CentralRecord, s: Session): string | null {
  */
 export function assertMayHandOff(caller: CentralRecord, child: CentralRecord, childSession: Session, ctx: SteerContext): void {
   const refuse = refuserFor(childSession);
-  if (caller.kind !== 'global' || child.kind === 'global' || caller.centralId === child.centralId) {
-    refuse('INVALID', 'Only a global central hands a task down, and only to a room or project central.', PICK_ANOTHER);
+  // Dec 14 2026: a room central also hands down, to the central of one of its own room's sub-rooms.
+  const parentToSub =
+    caller.kind === 'room' &&
+    child.kind === 'room' &&
+    caller.scopeRef !== null &&
+    child.scopeRef !== null &&
+    ctx.parentRoomId?.(child.scopeRef) === caller.scopeRef;
+  const globalDown = caller.kind === 'global' && child.kind !== 'global';
+  if (!(globalDown || parentToSub) || caller.centralId === child.centralId) {
+    refuse(
+      'INVALID',
+      'Only a global central hands a task down, to a room or project central; or a room central, to its sub-room’s central.',
+      PICK_ANOTHER,
+    );
   }
   const card = cardRefusal(child, childSession);
   if (card !== null) refuse('INVALID', card, 'Pick the room or project central’s own session (session_list shows them).');
@@ -239,23 +320,34 @@ export function assertMayHandOff(caller: CentralRecord, child: CentralRecord, ch
 }
 
 const HANDS_OFF_WORDS = 'That session is hands-off: centrals may read it, never type into it or give it work.';
+const OTHERS_WORDS = 'That session is another global central’s own worker: you may read it, not act on it.';
+const OTHERS_OR_CARD = 'That session is another global central, or one of its own workers: you may read it, not act on it.';
+const OTHERS_HINT = 'Pick another session, open your own (session_create), or ask the person.';
 const HANDS_OFF_HINT = 'Pick another session; only the person can take hands-off away.';
+
+/**
+ * How long ago a person (a driver that is not an `mcp:` client) last gave the session input; null when no person
+ * ever has. Only input counts (`lastInputAt`): the baton's `lastActivityAt` also moves on a resize, a clear, a focus
+ * report and the terminal's own replies (wsManager `holdsControl`, drives = false), which a browser sends whenever it
+ * shows or re-fits a card, so counting them kept a central's fresh, untouched worker refused for good.
+ */
+function personInputAgo(driver: SessionController | null, now: number): number | null {
+  if (driver === null || driver.clientId.startsWith(MCP_CLIENT_PREFIX)) return null;
+  return typeof driver.lastInputAt === 'number' ? now - driver.lastInputAt : null;
+}
 
 /** HANDS_OFF, HUMAN_ACTIVE (60 s, then the person's Esc hold) and BUSY, in that order: what any steer asks last. */
 function assertPersonRails(session: Session, ctx: SteerContext): void {
   const refuse = refuserFor(session);
   if (session.handsOff === true) refuse('HANDS_OFF', HANDS_OFF_WORDS, HANDS_OFF_HINT);
-  const driver = ctx.controller(session.sessionId);
-  if (driver !== null && !driver.clientId.startsWith(MCP_CLIENT_PREFIX)) {
-    const idle = ctx.now() - driver.lastActivityAt;
-    if (idle < HUMAN_ACTIVE_MS) {
-      const seconds = Math.max(1, Math.ceil((HUMAN_ACTIVE_MS - idle) / 1_000));
-      refuse(
-        'HUMAN_ACTIVE',
-        'A person drove that session less than a minute ago.',
-        `Try again in ${seconds} s, or pick another session.`,
-      );
-    }
+  const idle = personInputAgo(ctx.controller(session.sessionId), ctx.now());
+  if (idle !== null && idle < HUMAN_ACTIVE_MS) {
+    const seconds = Math.max(1, Math.ceil((HUMAN_ACTIVE_MS - idle) / 1_000));
+    refuse(
+      'HUMAN_ACTIVE',
+      'A person drove that session less than a minute ago.',
+      `Try again in ${seconds} s, or pick another session.`,
+    );
   }
   const centralEsc = ctx.centralEscAt?.(session.sessionId, session.terminalId ?? null) ?? null;
   if (isEscHeld(session.userCancelledAt, centralEsc)) {
@@ -264,6 +356,11 @@ function assertPersonRails(session: Session, ctx: SteerContext): void {
       'The person stopped that session with Esc; it waits for them.',
       'Pick another session; it is free again once the person prompts it.',
     );
+  }
+  const other = ctx.otherGlobal?.(session) ?? null;
+  if (other?.why === 'owner') refuse('DENIED', OTHERS_WORDS, OTHERS_HINT);
+  if (other !== null) {
+    refuse('BUSY', `Another global central (${other.name}) is working in that session.`, 'Try again when its turn has ended, or pick another session.');
   }
   if (ctx.isLocked(session.sessionId)) {
     refuse(

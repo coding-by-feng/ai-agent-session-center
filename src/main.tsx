@@ -6,6 +6,7 @@ import App from '@/App';
 import { useQueueStore } from '@/stores/queueStore';
 import { useQueueHistoryStore } from '@/stores/queueHistoryStore';
 import { usePromptSnippetStore } from '@/stores/promptSnippetStore';
+import { languageReady } from '@/stores/languageStore';
 import { installClientIdentityHeaders } from '@/lib/presenceClient';
 import { resolveWindowRole } from '@/lib/windowRole';
 import { APP_DISPLAY_NAME, IS_LITE } from '@/lib/edition';
@@ -83,7 +84,9 @@ function hydrateQueueStores(): Promise<unknown> {
 }
 
 async function bootstrap(): Promise<void> {
-  await hydrateQueueStores();
+  // The saved language's chunk loads alongside the queues, so the first paint is already in it
+  // (languageReady never rejects: a chunk that fails leaves English).
+  await Promise.all([hydrateQueueStores(), languageReady()]);
   // Reconcile with the SERVER's shared queue after the local IndexedDB load,
   // never before: syncFromServer seeds any session the server hasn't heard of
   // from local state, so it has to see the hydrated local queues to know what

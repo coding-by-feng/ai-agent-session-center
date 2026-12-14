@@ -2,12 +2,15 @@
 import type { AccountMac } from '../accountMacs.js';
 import type { Candidate } from '../connectionPlan.js';
 import type { DeviceNoun } from '../formFactor.js';
+import type { MacSessions } from '../allSessions.js';
+import type { Reach } from '../macReach.js';
 import type { ManualEntry } from '../manualEntry.js';
 import type { RawShare } from '../native.js';
 import type { PairingLink } from '../pairingLink.js';
 import type { SavedMac } from '../savedMacs.js';
 import type { ShareTarget } from '../shareToQueue.js';
 import type { CallProgress, CallTranscriptLine, CentralOnScreen } from '../voiceCall.js';
+import type { AddedItem } from '../callAdd.js';
 
 export type ApproveState = 'waiting' | 'unreachable' | 'stalled' | 'refused' | 'error' | 'cancelling';
 export type UnpairStep = 'idle' | 'confirm' | 'busy' | 'unreachable';
@@ -44,6 +47,11 @@ export type Screen =
       accountMenu?: boolean;
       /** Plan 17: connecting to one of the account's Macs; `message` is the status line or what went wrong. */
       enroll?: { deviceId: string; step: EnrollStep; message: string | null } | null;
+      /**
+       * Nov 27 2026: opened as the switcher (`?tap=1&switch=1`) from this saved computer's page: its row says "Using now"
+       * and the bar goes back to it.
+       */
+      switchFrom?: string | null;
     }
   | { name: 'settings'; macId: string; step: UnpairStep; notice: string | null }
   | { name: 'connecting'; macId: string; back: string; reauth: boolean; status: string }
@@ -80,6 +88,8 @@ export type Screen =
       name: 'call';
       macId: string;
       back: string;
+      /** A call to this one session (Dec 2 2026); absent for a call to the Voice central. */
+      session?: { id: string; title: string };
       phase: 'starting' | 'live' | 'ended' | 'failed';
       message: string | null;
       muted: boolean;
@@ -92,6 +102,12 @@ export type Screen =
       central: CentralOnScreen | null;
       /** The sessions it handed work to during this call, newest first. */
       tasks: CallProgress['tasks'];
+      /** Nov 24 2026: what ＋ Add put on the Mac for the person's next question (the Mac's list). */
+      pending: AddedItem[];
+      /** Files being sent to the Mac now. */
+      adding: number;
+      /** Why the last thing added didn't make it, or null. */
+      addNotice: string | null;
       startedAt: number | null;
       now: number;
     };
@@ -111,6 +127,8 @@ export interface Actions {
   cancelApproval(macId: string): void;
   checkAgain(macId: string): void;
   open(macId: string): void;
+  /** Dec 4 2026: open `sessionId` on that computer (its Chat), from the list's session rows. */
+  openSession(macId: string, sessionId: string): void;
   retry(): void;
   showMacs(): void;
   showPair(): void;
@@ -149,6 +167,11 @@ export interface Actions {
   togglePause(): void;
   toggleMinimize(): void;
   retryCall(): void;
+  /** Nov 24 2026: the ＋ Add sheet (callAddSheet.ts), and taking one added thing back. */
+  openCallAdd(): void;
+  removeCallItem(id: string): void;
+  /** Dec 8 2026: ✎ on one of your transcript lines: fix the words speech-to-text got wrong. */
+  fixCallLine(text: string): void;
 }
 
 /** Plan 17: the signed-in AASC Cloud account, as the screens show it (nothing secret). */
@@ -184,4 +207,8 @@ export interface ScreenContext {
   account: AccountView | null;
   /** Plan 17: this build has the sign-in sheet and no account is signed in. */
   canSignIn: boolean;
+  /** Nov 27 2026: which rows of the list answered (macReach.ts); a row not in it has no answer yet. */
+  reach: ReadonlyMap<string, Reach>;
+  /** Dec 4 2026: each saved computer's sessions (allSessions.ts); a computer not in it isn't being asked. */
+  sessions: ReadonlyMap<string, MacSessions>;
 }

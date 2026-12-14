@@ -60,3 +60,43 @@ describe('normalizeCodexModelList', () => {
     expect(normalizeCodexModelList({ data: 'not-an-array' })).toEqual([]);
   });
 });
+
+describe('normalizeCodexModelList: reasoning efforts (Dec 10 2026)', () => {
+  it('keeps each model’s own effort levels, descriptions and default, in Codex’s order', () => {
+    const [model] = normalizeCodexModelList({
+      data: [{
+        id: 'gpt-new', displayName: 'GPT New', hidden: false,
+        supportedReasoningEfforts: [
+          { reasoningEffort: 'low', description: 'Fast responses' },
+          { reasoningEffort: 'ultra', description: 'Maximum reasoning with delegation' },
+        ],
+        defaultReasoningEffort: 'low',
+      }],
+    });
+    expect(model.efforts).toEqual([
+      { id: 'low', description: 'Fast responses' },
+      { id: 'ultra', description: 'Maximum reasoning with delegation' },
+    ]);
+    expect(model.defaultEffort).toBe('low');
+  });
+
+  it('drops unsafe or duplicate levels and a default the model does not list', () => {
+    const [model] = normalizeCodexModelList({
+      data: [{
+        id: 'gpt-new', hidden: false,
+        supportedReasoningEfforts: [
+          { reasoningEffort: 'high' }, { reasoningEffort: 'high' }, { reasoningEffort: 'x; rm -rf' }, 'medium', null,
+        ],
+        defaultReasoningEffort: 'medium',
+      }],
+    });
+    expect(model.efforts).toEqual([{ id: 'high', description: '' }]);
+    expect(model.defaultEffort).toBeUndefined();
+  });
+
+  it('leaves both fields off when Codex sends no levels (an older Codex)', () => {
+    const [model] = normalizeCodexModelList({ data: [{ id: 'gpt-old', hidden: false }] });
+    expect(model).not.toHaveProperty('efforts');
+    expect(model).not.toHaveProperty('defaultEffort');
+  });
+});

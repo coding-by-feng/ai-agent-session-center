@@ -22,7 +22,7 @@ import Tooltip from '@/components/ui/Tooltip';
 import { useMcpStore } from '@/stores/mcpStore';
 import { useCentralSessionsShown } from '@/stores/centralFeatureStore';
 import { useRoomStore } from '@/stores/roomStore';
-import { centralBadgeText, centralLabel, centralTooltip, workersText } from '@/lib/centralChoice';
+import { centralBadgeText, centralGlyph, centralLabel, centralTooltip, workersText } from '@/lib/centralChoice';
 import type { SessionCentralMarker } from '@/types';
 import styles from '@/styles/modules/CentralBadge.module.css';
 
@@ -55,7 +55,7 @@ export default function CentralBadge({ central, compact = false, className, bare
         role="img"
         aria-label={name}
       >
-        ★
+        {centralGlyph(central.kind)}
       </span>
     );
   }
@@ -68,7 +68,7 @@ export default function CentralBadge({ central, compact = false, className, bare
             role="img"
             aria-label={name}
           >
-            ★
+            {centralGlyph(central.kind)}
           </span>
         ) : (
           <span className={styles.badge}>{workers ? `${text} · ${workers}` : text}</span>

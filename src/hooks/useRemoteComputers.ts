@@ -19,6 +19,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { showToast } from '@/components/ui/ToastContainer';
 import { withRecord } from '@/lib/remoteComputerRows';
+import { checkShared, useRemoteChecksStore } from '@/stores/remoteChecksStore';
 import type { RemoteComputer, RemoteComputerCheck, RemoteComputersAPI } from '@/types/electron';
 
 /** How often every row is re-checked while the list is mounted. */
@@ -126,7 +127,8 @@ export function useRemoteComputers(api: RemoteComputersAPI, options: RemoteCompu
     let next: RemoteComputerCheck;
     let refused: string | null = null;
     try {
-      const res = await api.check(id);
+      // Joined with the session strip's check of the same computer (Nov 29 2026): one sign-in, one answer.
+      const res = await checkShared(api, id);
       if (!res.ok) refused = res.error;
       next = res.ok ? res.data : { state: 'offline', via: null, sharedSessions: null, message: res.error };
     } catch (err) {
@@ -146,6 +148,7 @@ export function useRemoteComputers(api: RemoteComputersAPI, options: RemoteCompu
   const forgetAnswers = useCallback((id: string) => {
     generation.current.set(id, (generation.current.get(id) ?? 0) + 1);
     listEpoch.current += 1;
+    useRemoteChecksStore.getState().forget(id);
     setChecks((prev) => without(prev, id));
     setCheckErrors((prev) => without(prev, id));
   }, []);

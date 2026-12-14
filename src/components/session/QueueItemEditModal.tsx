@@ -39,6 +39,7 @@ import PromptSnippetPicker, {
   BookmarkStackIcon,
   SNIPPET_TRIGGER_ATTR,
 } from './PromptSnippetPicker';
+import QueueTypeLabel from './QueueTypeLabel';
 import EffortStepPicker, { EffortIcon } from './EffortStepPicker';
 import ModelStepPicker, { ModelIcon } from './ModelStepPicker';
 import { appendSnippet } from '@/lib/promptSnippetInsert';
@@ -60,7 +61,8 @@ interface QueueItemEditModalProps {
   item: QueueItem;
   onClose: () => void;
   onSave: (patch: Partial<QueueItem>) => void;
-  onDelete: () => void;
+  /** Absent for a draft that isn't an item yet (QUEUE's Merge): no Delete button then. */
+  onDelete?: () => void;
   /** Whether Auto-send is currently enabled on the parent session. When OFF,
    *  Loop and Schedule types are disabled because they wouldn't fire. */
   autoSendEnabled: boolean;
@@ -616,7 +618,7 @@ export default function QueueItemEditModal({
                     disabled={disabled}
                     title={disabled ? 'Auto-send is OFF — enable it on the queue header to use this mode' : undefined}
                   >
-                    {t === 'once' ? '★ Once' : t === 'loop' ? '⟳ Loop' : '🕐 Schedule'}
+                    <QueueTypeLabel type={t} />
                   </button>
                 );
               })}
@@ -856,12 +858,16 @@ export default function QueueItemEditModal({
         </div>
 
         <div className={styles.chainModalFooter}>
-          <button
-            className={`${styles.chainBtn} ${styles.chainBtnDanger}`}
-            onClick={isMobile ? () => setConfirmingDelete(true) : onDelete}
-          >
-            Delete item
-          </button>
+          {onDelete ? (
+            <button
+              className={`${styles.chainBtn} ${styles.chainBtnDanger}`}
+              onClick={isMobile ? () => setConfirmingDelete(true) : onDelete}
+            >
+              Delete item
+            </button>
+          ) : (
+            <span />
+          )}
           <div className={styles.chainModalFooterRight}>
             <button className={styles.chainBtn} onClick={onClose}>
               Cancel
@@ -934,7 +940,7 @@ export default function QueueItemEditModal({
           onCancel={() => setConfirmingDelete(false)}
           onConfirm={() => {
             setConfirmingDelete(false);
-            onDelete();
+            onDelete?.();
           }}
         />
       )}

@@ -9,7 +9,7 @@
 
 import { EVENT_TYPES, SESSION_STATUS } from '../constants.js';
 import type { HookSignal } from '../hookSignals.js';
-import type { PromptRequest, PromptResult } from '../promptSubmit.js';
+import type { PromptMode, PromptRequest, PromptResult } from '../promptSubmit.js';
 import { voiceHeader } from './voiceText.js';
 
 /** How long one Voice-central turn may run before the call is told it timed out. */
@@ -73,39 +73,47 @@ export interface BrainDeps {
   sleep(ms: number): Promise<void>;
 }
 
-export type BrainProblem = 'no_central' | 'not_running';
+export type BrainProblem = 'no_central' | 'no_choice' | 'not_running';
 
-export type BrainErrorCode = BrainProblem | 'not_shared' | 'not_taken' | 'timeout' | 'no_answer' | 'cancelled';
+export type BrainErrorCode =
+  | BrainProblem | 'not_shared' | 'not_taken' | 'timeout' | 'no_answer' | 'cancelled'
+  // A call to one session (sessionBrain.ts, Dec 2 2026).
+  | 'busy' | 'at_dialog';
 
 const SPOKEN: Record<BrainErrorCode, string> = {
   no_central: 'No Voice central is set up in AASC, so I cannot do that yet.',
+  no_choice: 'Several global centrals are running and none is chosen for calls. Choose a Voice central in Settings in AASC.',
   not_running: 'The Voice central is not running. Start it in AASC and ask me again.',
   not_shared: 'The Voice central is no longer shared with this phone, so I cannot ask it.',
   not_taken: 'The Voice central did not take the request. It may be waiting on a dialog in AASC.',
   timeout: 'The Voice central is still working on that. I will not wait any longer for it.',
   no_answer: 'The Voice central finished but I could not read its answer.',
   cancelled: 'The call ended before the Voice central was asked.',
+  busy: 'It is still working on its turn.',
+  at_dialog: 'It is waiting on a question on the screen. Answer it there.',
 };
 
 export class BrainError extends Error {
   /** What the voice says when this happens. */
   readonly spoken: string;
-  constructor(readonly code: BrainErrorCode, detail?: string) {
+  constructor(readonly code: BrainErrorCode, detail?: string, spoken?: string) {
     super(detail ? `${code}: ${detail}` : code);
     this.name = 'BrainError';
-    this.spoken = SPOKEN[code];
+    this.spoken = spoken ?? SPOKEN[code];
   }
 }
 
-/** The central that answers calls: the chosen one, else the only global one. */
+/**
+ * The central that answers calls: the one chosen in Settings (never another in its place), else the only global one.
+ * With several and none chosen nobody is picked: which one answers is the person's to say.
+ */
 export function findBrain(deps: Pick<BrainDeps, 'centrals' | 'preferredCentralId' | 'sessionOfCentral'>):
   { centralId: string; session: BrainSession } | { problem: BrainProblem } {
   const all = deps.centrals();
   const preferred = deps.preferredCentralId();
   const globals = all.filter((c) => c.kind === 'global');
-  const chosen = (preferred !== null ? all.find((c) => c.centralId === preferred) : undefined)
-    ?? (globals.length === 1 ? globals[0] : undefined);
-  if (!chosen) return { problem: 'no_central' };
+  const chosen = preferred !== null ? all.find((c) => c.centralId === preferred) : globals.length === 1 ? globals[0] : undefined;
+  if (!chosen) return { problem: preferred !== null ? 'not_running' : globals.length > 1 ? 'no_choice' : 'no_central' };
   const session = deps.sessionOfCentral(chosen.centralId);
   if (!session || !session.terminalId || session.status === SESSION_STATUS.ENDED) return { problem: 'not_running' };
   return { centralId: chosen.centralId, session };
@@ -116,6 +124,10 @@ export interface AskOptions {
   isLocal: boolean;
   /** Aborted when the call ends: a question still waiting is dropped, one in progress stops being waited on. */
   signal?: AbortSignal;
+  /** What the person said, as transcribed (a session call reads "interrupt" or "after" in it). */
+  request?: string;
+  /** How the prompt is sent: `now` (the default; a busy CLI holds it until its turn ends) or `interrupt`. */
+  mode?: PromptMode;
 }
 
 export interface Brain {
@@ -126,8 +138,18 @@ export interface Brain {
   ask(compose: (tag: string) => string, opts: AskOptions): Promise<string>;
 }
 
-export function createBrain(deps: BrainDeps, opts: { turnTimeoutMs?: number } = {}): Brain {
+export interface BrainOptions {
+  turnTimeoutMs?: number;
+  /** Which session answers: the Voice central (findBrain) by default; a session call names its own. */
+  find?: () => { centralId: string; session: BrainSession } | { problem: BrainProblem };
+  /** The words for a failure, where they differ from the Voice central's. */
+  spoken?: Partial<Record<BrainErrorCode, string>>;
+}
+
+export function createBrain(deps: BrainDeps, opts: BrainOptions = {}): Brain {
   const turnTimeoutMs = opts.turnTimeoutMs ?? TURN_TIMEOUT_MS;
+  const find = opts.find ?? (() => findBrain(deps));
+  const fail = (code: BrainErrorCode, detail?: string): BrainError => new BrainError(code, detail, opts.spoken?.[code]);
   let line: Promise<unknown> = Promise.resolve();
   let asked = 0;
   const run = Math.random().toString(36).slice(2, 6);
@@ -139,16 +161,16 @@ export function createBrain(deps: BrainDeps, opts: { turnTimeoutMs?: number } = 
       const reply = entries ? replyAfter(entries, header) : null;
       if (reply) return reply;
     }
-    throw new BrainError('no_answer');
+    throw fail('no_answer');
   }
 
   async function askNow(compose: (tag: string) => string, ask: AskOptions): Promise<string> {
-    if (ask.signal?.aborted) throw new BrainError('cancelled');
-    const found = findBrain(deps);
-    if ('problem' in found) throw new BrainError(found.problem);
+    if (ask.signal?.aborted) throw fail('cancelled');
+    const found = find();
+    if ('problem' in found) throw fail(found.problem);
     const { session } = found;
     // Checked again for every question, not only when the call started: unsharing the central stops a phone's call.
-    if (!ask.isLocal && !session.remoteVisible) throw new BrainError('not_shared');
+    if (!ask.isLocal && !session.remoteVisible) throw fail('not_shared');
     const terminalId = session.terminalId as string;
     asked += 1;
     const tag = `q${run}${asked.toString(36)}`;
@@ -165,14 +187,14 @@ export function createBrain(deps: BrainDeps, opts: { turnTimeoutMs?: number } = 
     });
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const result = await deps.submit({ sessionId: session.sessionId, terminalId, text: compose(tag), mode: 'now' });
-      if (result.outcome !== 'submitted') throw new BrainError('not_taken', result.outcome);
+      const result = await deps.submit({ sessionId: session.sessionId, terminalId, text: compose(tag), mode: ask.mode ?? 'now' });
+      if (result.outcome !== 'submitted') throw fail('not_taken', result.outcome);
       submitted = true;
       const timeout = new Promise<'timeout'>((resolve) => { timer = setTimeout(() => resolve('timeout'), turnTimeoutMs); });
       const how = await Promise.race([turnOver, timeout]);
-      if (how === 'timeout') throw new BrainError('timeout');
-      if (how === 'ended') throw new BrainError('not_running');
-      if (how === 'cancelled') throw new BrainError('cancelled');
+      if (how === 'timeout') throw fail('timeout');
+      if (how === 'ended') throw fail('not_running');
+      if (how === 'cancelled') throw fail('cancelled');
       return await readAnswer(session, voiceHeader(tag));
     } finally {
       clearTimeout(timer);

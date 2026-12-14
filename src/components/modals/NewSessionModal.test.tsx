@@ -366,9 +366,11 @@ describe('NewSessionModal — Central session', () => {
     expect(body.workingDir).toBe('/work/app');
   });
 
-  it('sends { kind: "global" } for Global', async () => {
+  it('creates a global central straight away: no name to type, the server names it', async () => {
     open();
     choose('global');
+    expect(screen.queryByLabelText('Name')).toBeNull();
+    expect(screen.getByRole('button', { name: 'CREATE' })).toBeEnabled();
 
     expect((await create()).central).toEqual({ kind: 'global' });
   });
@@ -415,10 +417,10 @@ describe('NewSessionModal — Central session', () => {
 
   it('sends no `central` for a scope a central took while the form was open', async () => {
     open();
-    choose('global');
-    running({ centralId: 'c1', kind: 'global', scopeRef: null, cli: 'claude', sessionId: null, toolsets: [], createdAt: 1, workerCount: 0 });
+    choose('project');
+    running({ centralId: 'c1', kind: 'project', scopeRef: '/work/app', cli: 'claude', sessionId: null, toolsets: [], createdAt: 1, workerCount: 0 });
 
-    expect(Array.from((picker() as HTMLSelectElement).options).find((o) => o.value === 'global')?.disabled).toBe(true);
+    expect(Array.from((picker() as HTMLSelectElement).options).find((o) => o.value === 'project')?.disabled).toBe(true);
     expect(picker()?.value).toBe('off');
     expect(await create()).not.toHaveProperty('central');
   });

@@ -135,3 +135,61 @@ describe('roomStore — setRoomColor (AASC-20)', () => {
     expect(JSON.parse(localStorage.getItem('session-rooms') ?? '[]')[0].color).toBeUndefined();
   });
 });
+
+describe('roomStore sub-rooms (Dec 14 2026)', () => {
+  beforeEach(() => {
+    clearLocalStorage();
+    useRoomStore.setState({ rooms: [] });
+  });
+
+  it('a sub-room gets the parent id and no 3D slot of its own', () => {
+    const parent = useRoomStore.getState().createRoom('Exmouth');
+    const child = useRoomStore.getState().createRoom('Payments', parent);
+    const made = useRoomStore.getState().rooms.find((r) => r.id === child)!;
+    expect(made.parentId).toBe(parent);
+    expect(made.roomIndex).toBeUndefined();
+    // The next top-level room still takes the next free slot.
+    const next = useRoomStore.getState().createRoom('Other');
+    expect(useRoomStore.getState().rooms.find((r) => r.id === next)!.roomIndex).toBe(1);
+  });
+
+  it('a sub-room of a sub-room is made top-level instead (one level)', () => {
+    const parent = useRoomStore.getState().createRoom('P');
+    const child = useRoomStore.getState().createRoom('C', parent);
+    const grand = useRoomStore.getState().createRoom('G', child);
+    expect(useRoomStore.getState().rooms.find((r) => r.id === grand)!.parentId).toBeUndefined();
+  });
+
+  it('nests and un-nests without touching roomIndex, and refuses a bad nest', () => {
+    const a = useRoomStore.getState().createRoom('A');
+    const b = useRoomStore.getState().createRoom('B');
+    expect(useRoomStore.getState().setRoomParent(b, a)).toBe(true);
+    let room = useRoomStore.getState().rooms.find((r) => r.id === b)!;
+    expect(room.parentId).toBe(a);
+    expect(room.roomIndex).toBe(1);
+    expect(useRoomStore.getState().setRoomParent(a, b)).toBe(false); // b is a sub-room
+    expect(useRoomStore.getState().setRoomParent(b, null)).toBe(true);
+    room = useRoomStore.getState().rooms.find((r) => r.id === b)!;
+    expect('parentId' in room).toBe(false);
+  });
+
+  it('deleting a parent promotes its sub-rooms and keeps their sessions', () => {
+    const a = useRoomStore.getState().createRoom('A');
+    const c = useRoomStore.getState().createRoom('C', a);
+    useRoomStore.getState().addSession(c, 's1');
+    useRoomStore.getState().deleteRoom(a);
+    const { rooms } = useRoomStore.getState();
+    expect(rooms).toHaveLength(1);
+    expect(rooms[0].id).toBe(c);
+    expect(rooms[0].parentId).toBeUndefined();
+    expect(rooms[0].sessionIds).toEqual(['s1']);
+    expect(rooms[0].roomIndex).toBe(0); // a promoted sub-room takes a free 3D slot
+  });
+
+  it('a sub-room made as one gets a free 3D slot when taken out of its parent', () => {
+    const a = useRoomStore.getState().createRoom('A');
+    const c = useRoomStore.getState().createRoom('C', a);
+    useRoomStore.getState().setRoomParent(c, null);
+    expect(useRoomStore.getState().rooms.find((r) => r.id === c)!.roomIndex).toBe(1);
+  });
+});

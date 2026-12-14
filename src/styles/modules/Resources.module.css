@@ -380,6 +380,51 @@
 .detailPath { margin: 0; font-size: 12px; overflow-wrap: anywhere; }
 .linkArrow { color: var(--res-accent); }
 .variantRow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
+/* The header's tags (HeaderTags.tsx, Dec 2 2026): chips that read as the item's own marks, each with ✕. */
+.headerTags { display: contents; list-style: none; margin: 0; padding: 0; }
+.headerTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 24px;
+  padding: 0 2px 0 8px;
+  background: var(--bg-accent);
+  border-radius: 12px;
+  color: var(--res-accent);
+  font-size: 11px;
+}
+.headerTagRemove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+.headerTagRemove:hover { background: var(--bg-subtle); }
+.headerTagRemove:active { background: var(--border-subtle-strong); }
+.headerTagRemove:focus-visible { outline: 2px solid var(--res-accent); outline-offset: 1px; }
+.headerTagRemove:disabled, .chipButton:disabled { opacity: 0.45; cursor: not-allowed; }
+.headerTagForm { display: inline-flex; }
+.headerTagInput {
+  min-height: 24px;
+  width: 160px;
+  max-width: 100%;
+  padding: 0 8px;
+  border: 1px solid var(--res-accent);
+  border-radius: 12px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 11px;
+}
+.headerTagInput:focus-visible { outline: 2px solid var(--res-accent); outline-offset: 1px; }
 .detailPanel { min-width: 0; }
 
 /* Code panes: redefine the variable, never the family (see file header). */
@@ -693,7 +738,10 @@
   .fileButton,
   .findingButton,
   .checkSummary,
-  .chipButton { min-height: 44px; }
+  .chipButton,
+  .headerTagInput { min-height: 44px; }
+  .headerTag { min-height: 44px; }
+  .headerTagRemove { width: 40px; height: 40px; }
 }
 
 /* ---- Narrow desktop: the rail becomes a strip above list | detail ------------ */

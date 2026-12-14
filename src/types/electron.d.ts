@@ -1,4 +1,5 @@
 // src/types/electron.d.ts
+import type { TransferProgress, TransferStartArgs, TransferStartResult } from './projectTransfer.js'
 // Shared IPC contract between Electron main process and React renderer.
 // Both electron-main (IPC handlers) and frontend (wizard UI) implement against this.
 
@@ -14,6 +15,8 @@ export interface SetupConfig {
   hookDensity: 'high' | 'medium' | 'low'
   debug: boolean
   sessionHistoryHours: number
+  /** Keep this computer awake (Nov 27 2026): asked at setup, saved as server-config.json `keepAwake`. */
+  keepAwake?: 'off' | 'busy' | 'always'
   passwordHash?: string
   /**
    * Plaintext, write-only, and never persisted: `setup:save-config` hashes it
@@ -46,6 +49,52 @@ export interface AppUpdatesAPI {
   /** Ask to restart and install a downloaded update; Later leaves it for the next quit. */
   install(): Promise<void>
   onState(cb: (state: AppUpdateState) => void): () => void
+}
+
+/** One tab of a session's own browser (electron/browserInstances.ts, Dec 14 2026). */
+export interface BrowserTabInfo {
+  id: string
+  url: string
+  title: string
+  name: string | null
+  nameBy: 'person' | 'agent' | 'ai' | null
+  aiNaming: boolean
+  active: boolean
+  loading: boolean
+  naming: boolean
+  /** Can the tab go back / forward (false until its page has been created). */
+  back?: boolean
+  forward?: boolean
+}
+
+export interface BrowserTabsState {
+  key: string
+  tabs: BrowserTabInfo[]
+  activeId: string | null
+  max: number
+}
+
+export type BrowserTabsResult<T> = { ok: true; data: T } | { ok: false; code: string; error: string }
+
+/** Bounds in CSS pixels of the calling window's page. */
+export interface BrowserStageBounds { x: number; y: number; width: number; height: number }
+
+export interface BrowserTabsApi {
+  state(key: string): Promise<BrowserTabsResult<BrowserTabsState>>
+  attach(key: string, bounds: BrowserStageBounds): Promise<BrowserTabsResult<BrowserTabsState>>
+  bounds(key: string, bounds: BrowserStageBounds): Promise<BrowserTabsResult<boolean>>
+  detach(key: string): Promise<BrowserTabsResult<boolean>>
+  open(key: string, url: string): Promise<BrowserTabsResult<BrowserTabsState>>
+  switchTo(key: string, tabId: string): Promise<BrowserTabsResult<BrowserTabsState>>
+  close(key: string, tabId: string): Promise<BrowserTabsResult<BrowserTabsState>>
+  navigate(key: string, tabId: string, url: string): Promise<BrowserTabsResult<BrowserTabsState>>
+  go(key: string, tabId: string, where: 'back' | 'forward' | 'reload' | 'stop'): Promise<BrowserTabsResult<{ back: boolean; forward: boolean }>>
+  rename(key: string, tabId: string, name: string | null): Promise<BrowserTabsResult<BrowserTabsState>>
+  setAiNaming(key: string, tabId: string, on: boolean): Promise<BrowserTabsResult<BrowserTabsState>>
+  copyUrl(key: string, tabId: string): Promise<BrowserTabsResult<string>>
+  onChanged(cb: (state: BrowserTabsState) => void): () => void
+  /** ⌘T pressed inside a page: the BROWSER tab focuses its address bar for a new tab. */
+  onCommand(cb: (c: { key: string; command: 'new-tab' }) => void): () => void
 }
 
 export interface ElectronAPI {
@@ -88,6 +137,10 @@ export interface ElectronAPI {
    *  AI Popups/Notes/Queue) out into its own native window, draggable to another
    *  monitor. De-duped by sessionId. Electron-only. */
   openSessionWindow?(opts: { sessionId: string; label?: string }): Promise<{ ok: boolean }>
+  /** The session BROWSER tab's page in its own window: no preload, the browser's own partition (Dec 8 2026). Electron-only. */
+  openBrowserWindow?(opts: { url: string }): Promise<{ ok: boolean }>
+  /** Each session's own browser (Dec 14 2026, electron/browserInstances.ts): its tabs, shown over the BROWSER tab. Full desktop only. */
+  browserTabs?: BrowserTabsApi
   /** Called FROM a popped-out session window: focuses the main window, tells it
    *  to return to the session list (deselects the session), then closes the
    *  calling popout. Electron-only. */
@@ -160,6 +213,11 @@ export interface RemoteComputerCheck {
    * `sharedSessions` is null; 0 is a real answer. The main process always sets it.
    */
   needsYou?: number | null
+  /**
+   * The shared sessions the session strip lists (Nov 29 2026), from the same read as the counts: not ended, not an AI
+   * popup's, newest first, at most 50. Null whenever `sharedSessions` is null; absent from an older main process.
+   */
+  sessions?: RemoteSessionSummary[] | null
   /** A short reason when offline or refused. */
   message: string | null
   /**
@@ -168,6 +226,18 @@ export interface RemoteComputerCheck {
    * Never for a record waiting for Allow, one paired by link, plain offline (nothing answered) or online / revoked.
    */
   unproved?: true
+}
+
+/** What the session strip draws of another computer's shared session: never a path, a prompt or a command. */
+export interface RemoteSessionSummary {
+  id: string
+  /** The session's display title (title, else project name, else "Untitled session"), at most 120 characters. */
+  title: string
+  /** The remote's status word, or `unknown`. */
+  status: string
+  /** `claude`, `codex`, `opencode`, `antigravity`, or null. */
+  agent: string | null
+  lastActivityAt: number | null
 }
 
 export type RemoteResult<T> = { ok: true; data: T } | { ok: false; error: string }
@@ -209,9 +279,10 @@ export interface AccountMachine {
 export interface AccountDirectory {
   /**
    * ok · signed-out: this computer is in no AASC Cloud account · needs-sign-in: it signed in before plan 18 and must
-   * sign in again to list its computers · unreachable: AASC Cloud (or this computer's own server) gave no usable answer.
+   * sign in again to list its computers · unsupported: AASC Cloud answered, but its backend has no machines service
+   * yet · unreachable: AASC Cloud (or this computer's own server) gave no usable answer.
    */
-  state: 'ok' | 'signed-out' | 'needs-sign-in' | 'unreachable'
+  state: 'ok' | 'signed-out' | 'needs-sign-in' | 'unsupported' | 'unreachable'
   /** Empty unless `ok`. */
   machines: AccountMachine[]
 }
@@ -222,8 +293,11 @@ export interface RemoteComputersAPI {
   add(link: string): Promise<RemoteResult<RemoteComputer>>
   /** Sign in (or ask while pending) and report; updates status, tailnet and lastSeenAt. With its window open and signed in, asks with that window's session and updates nothing. */
   check(id: string): Promise<RemoteResult<RemoteComputerCheck>>
-  /** Sign in and open the remote's own UI in its own window. */
-  open(id: string): Promise<RemoteResult<null>>
+  /**
+   * Sign in and open the remote's own UI in its own window; with `sessionId` (a session strip card, Nov 29 2026) a new
+   * window starts at that session. A window already open is only focused, never reloaded.
+   */
+  open(id: string, sessionId?: string): Promise<RemoteResult<null>>
   /** Unpair on the remote when it answers, then forget it here either way. */
   remove(id: string): Promise<RemoteResult<{ unpairedRemotely: boolean }>>
   rename(id: string, name: string): Promise<RemoteResult<RemoteComputer>>
@@ -248,7 +322,74 @@ export interface RemoteComputersAPI {
    * Absent in the Client editions.
    */
   accountConnect?(machineId: string): Promise<RemoteResult<RemoteComputer>>
+  /**
+   * Copy or Move a project to this paired computer (Nov 27 2026, docs/plans/project-transfer.md). The plan comes
+   * from this computer's own server (`POST /api/project-transfer/plan`); main signs in to the computer, waits for its
+   * owner's Allow the first time, sends the files, and asks it to commit. Refused unless the computer answers over
+   * Tailscale or HTTPS. Resolves when the transfer ends; progress arrives through `onProjectTransferProgress`.
+   * A failure carries the transfer id, so `transferId` in a second call resumes it. Absent in the Client editions.
+   */
+  projectTransferStart?(args: TransferStartArgs): Promise<TransferStartResult>
+  /** Stop a running transfer; `discard` also asks the computer to delete what it staged. */
+  projectTransferCancel?(transferId: string, discard: boolean): Promise<RemoteResult<null>>
+  /** Progress of every running transfer. Returns how to stop listening. */
+  onProjectTransferProgress?(listener: (progress: TransferProgress) => void): () => void
+  /**
+   * Another computer's shared session in this window (Dec 3 2026), over one socket per computer that main holds
+   * (electron/remote/remoteRelay.ts). Absent in the Client editions.
+   */
+  relay?: RemoteRelayAPI
 }
+
+export interface RemoteRelayAPI {
+  /** Show that computer: connect, or join the connection. Its state and sessions follow as events. */
+  open(id: string): Promise<boolean>
+  /** Stop showing it; the socket closes a minute after the last one. */
+  close(id: string): Promise<boolean>
+  /** One terminal message (subscribe, disconnect, input, resize); anything else is dropped in main. */
+  send(id: string, data: string): void
+  /**
+   * That computer's skills and commands for one of its shared sessions (the terminal `/` list, Dec 14 2026), or null
+   * when it can't say (offline, not shared, an agent without a list). Optional: an older preload has no such call.
+   */
+  commands?(id: string, sessionId: string, cli: 'claude' | 'codex'): Promise<RemoteCommandCatalog | null>
+  onEvent(listener: (event: RemoteRelayEvent) => void): () => void
+}
+
+/** Another computer's `/` list, checked in main: never a file path. */
+export interface RemoteCommandCatalog {
+  entries: Array<{
+    name: string
+    description: string
+    cli: 'claude' | 'codex'
+    kind: 'command' | 'skill'
+    source: 'project' | 'global' | 'plugin' | 'builtin'
+    pluginName?: string
+  }>
+  usage: Record<string, number>
+}
+
+export type RemoteRelayState = 'connecting' | 'open' | 'offline' | 'pending' | 'revoked' | 'error'
+
+/** Another computer's shared session as the in-window panel shows it: never a path, prompt or command. */
+export interface RemoteRelaySession {
+  sessionId: string
+  title: string
+  projectName: string
+  status: string
+  terminalId: string | null
+  /** `claude`, `codex`, … as that computer reports it, or null. */
+  cliSource: string | null
+  lastActivityAt: number | null
+}
+
+export type RemoteRelayEvent =
+  | { id: string; kind: 'state'; state: RemoteRelayState; message: string | null }
+  | { id: string; kind: 'sessions'; sessions: RemoteRelaySession[] }
+  | { id: string; kind: 'session'; session: RemoteRelaySession }
+  | { id: string; kind: 'removed'; sessionId: string }
+  /** One terminal frame (or a control_denied), as JSON: what a WebSocket message event would carry. */
+  | { id: string; kind: 'frame'; data: string }
 
 declare global {
   interface Window {

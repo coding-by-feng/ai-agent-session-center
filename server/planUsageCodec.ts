@@ -311,15 +311,45 @@ function instanceLevel(
   };
 }
 
+/** The reading that most recently LEARNED its numbers: the newest fresh one, else the newest write. */
+function newerLearned(a: PlanObservation, b: PlanObservation): boolean {
+  const fa = a.freshAt ?? Number.NEGATIVE_INFINITY;
+  const fb = b.freshAt ?? Number.NEGATIVE_INFINITY;
+  return fa !== fb ? fa > fb : a.asOf > b.asOf;
+}
+
+/**
+ * Which instance of window `w` is current. A window whose reset has passed (by the newest
+ * write's clock) is over. Of those still running, on ONE account there is only one instance;
+ * two mean two logins (an account switch), and the current login is the one whose reading most
+ * recently learned its numbers — the newest fresh reply, else the newest write — never the one
+ * whose window happens to end later (that kept an old account's 18% for six hours, Nov 29 2026).
+ * A fresh-first pick also stops an old session's re-render from flipping the chip back.
+ * With nothing still running (or no reset time known), the latest reset wins, as before.
+ */
+function currentInstance(w: PlanUsageWindow, now: number, recent: readonly PlanObservation[]): PlanUsageWindow {
+  let pick: { window: PlanUsageWindow; from: PlanObservation } | null = null;
+  let latest = w;
+  for (const o of recent) {
+    for (const c of o.windows) {
+      if (c.minutes !== w.minutes) continue;
+      if ((c.resetsAt ?? -1) > (latest.resetsAt ?? -1)) latest = c;
+      if (c.resetsAt !== null && c.resetsAt > now && (pick === null || newerLearned(o, pick.from))) pick = { window: c, from: o };
+    }
+  }
+  return pick?.window ?? latest;
+}
+
 /**
  * Claude's `asOf` is when a session WROTE its snapshot, not when it learned the
  * numbers: a session that merely re-rendered its status line (a mode toggle, say)
  * stamps the numbers of its last reply with a new time. So the newest write decides
  * WHICH windows exist and the time, but each window is worked out by instance:
  *
- *  - the current instance is the one with the latest reset among readings written
- *    within `MERGE_HORIZON_MS` of the newest (so another login's numbers stop being
- *    compared once it goes quiet);
+ *  - the current instance is picked by `currentInstance` among readings written
+ *    within `MERGE_HORIZON_MS` of the newest: of the windows still running, the one
+ *    whose reading most recently learned its numbers (an account switch takes effect
+ *    with the new login's first reply);
  *  - its percent is the fullest reading of that instance whatever the reading's age —
  *    usage only grows inside one window, so an old reading can only raise it, and
  *    that is what stops a stale re-render after a quiet night from undercutting what
@@ -344,12 +374,7 @@ function reconcileByInstance(
   const resets: EarlyReset[] = [];
 
   const windows = winner.windows.map((w) => {
-    let anchor = w;
-    for (const o of recent) {
-      for (const c of o.windows) {
-        if (c.minutes === w.minutes && (c.resetsAt ?? -1) > (anchor.resetsAt ?? -1)) anchor = c;
-      }
-    }
+    const anchor = currentInstance(w, winner.asOf, recent);
     const readings: InstanceReading[] = [];
     for (const o of peers) {
       for (const c of o.windows) {

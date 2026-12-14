@@ -2,6 +2,8 @@
 // Rooms — shared by the browser's room store and the server's room mirror
 // ---------------------------------------------------------------------------
 
+import type { AlertLevel } from '../lib/attention.js';
+
 export interface Room {
   id: string;
   name: string;
@@ -29,6 +31,13 @@ export interface Room {
    *  colour. Picking a colour never touches `roomIndex`, so it can never move
    *  the room in the 3D scene. */
   color?: string;
+  /** The alert level of the room's sessions that have none of their own (src/lib/attention.ts, Nov 25 2026).
+   *  Undefined = they follow the default level. */
+  alertLevel?: AlertLevel;
+  /** Sub-rooms (Dec 14 2026, src/lib/roomTree.ts): the top-level room this one sits in, one level deep. Undefined =
+   *  a top-level room. A sub-room has no 3D slot of its own (its robots stand in the parent's room), so nesting never
+   *  writes `roomIndex`. */
+  parentId?: string;
 }
 
 /**
@@ -36,22 +45,26 @@ export interface Room {
  * The server checks it and hands it to the workspace writer (the Mac), which
  * applies it with its room store; the result reaches everyone as `rooms_update`.
  *
- *  - create  a new room; with `sessionId`, the session moves into it
+ *  - create  a new room; with `sessionId`, the session moves into it; with `parentId`, a sub-room of that room
  *  - rename  a room's name
  *  - color   a palette colour, or null for the room's slot colour
+ *  - alert-level  the room's alert level, or null to follow the default
  *  - delete  the room; its sessions stay open and leave it
  *  - move    a session into a room, or out of every room (null)
+ *  - nest    put a room inside a top-level room (`parentId`), or back to top level (null); one level only
  *  - reorder the rooms' LIST order (`listOrder`, AASC-55): `roomIds` in their new
  *            order. A device names only the rooms it can see; the writer puts
  *            them in the slots they hold and leaves every other room where it
  *            is. Never `roomIndex` (the 3D slot).
  */
 export type RoomOp =
-  | { type: 'create'; name: string; sessionId?: string }
+  | { type: 'create'; name: string; sessionId?: string; parentId?: string }
   | { type: 'rename'; roomId: string; name: string }
   | { type: 'color'; roomId: string; color: string | null }
+  | { type: 'alert-level'; roomId: string; level: AlertLevel | null }
   | { type: 'delete'; roomId: string }
   | { type: 'move'; sessionId: string; roomId: string | null }
+  | { type: 'nest'; roomId: string; parentId: string | null }
   | { type: 'reorder'; roomIds: string[] };
 
 /** The rooms as one device may see them, with the revision they were cut at. */

@@ -497,15 +497,96 @@ export interface SharedCounts {
  * Null when it doesn't answer as expected. Never throws.
  */
 export async function sharedCounts(deps: RemoteClientDeps, origin: string, sessionToken: string): Promise<SharedCounts | null> {
+  const snapshot = await sharedSnapshot(deps, origin, sessionToken)
+  return snapshot ? { sharedSessions: snapshot.sharedSessions, needsYou: snapshot.needsYou } : null
+}
+
+/** The most sessions of one computer the session strip lists (Nov 29 2026): the newest ones. */
+export const REMOTE_SESSIONS_MAX = 50
+
+/** A session id as the remote makes them (the push / deep-link rule, src/lib/deepLink.ts). */
+const REMOTE_SESSION_ID = /^[A-Za-z0-9_-]{1,64}$/
+
+const TITLE_MAX = 120
+
+/** = sessionDisplayTitle's fallback (src/lib/sessionDisplayTitle.ts). */
+const UNTITLED = 'Untitled session'
+
+/** = AGENT_KINDS (src/lib/agentKinds.ts): `cliSource` names, and the command each starts with. */
+const AGENT_BY_SOURCE: ReadonlySet<string> = new Set(['claude', 'codex', 'opencode', 'antigravity'])
+const AGENT_BY_COMMAND: ReadonlyMap<string, string> = new Map([['claude', 'claude'], ['codex', 'codex'], ['opencode', 'opencode'], ['agy', 'antigravity']])
+
+/**
+ * What the session strip draws of another computer's shared session: never a path, a prompt or a command. The agent is
+ * read from `cliSource` or the launch line's first word, then only its kind leaves; `status` is the remote's word or
+ * `unknown`.
+ */
+export interface RemoteSessionSummary {
+  id: string
+  title: string
+  status: string
+  agent: string | null
+  lastActivityAt: number | null
+}
+
+/** The counts and, from the same read, the listed sessions (not ended, not an AI popup's), newest first. */
+export interface SharedSnapshot extends SharedCounts {
+  sessions: RemoteSessionSummary[]
+}
+
+function agentOf(session: unknown): string | null {
+  const source = field(session, ['cliSource'])
+  if (typeof source === 'string' && AGENT_BY_SOURCE.has(source.toLowerCase())) return source.toLowerCase()
+  const command = field(session, ['startupCommand'])
+  if (typeof command !== 'string') return null
+  const first = command.trim().split(/\s+/)[0] ?? ''
+  return AGENT_BY_COMMAND.get(first.slice(first.lastIndexOf('/') + 1).toLowerCase()) ?? null
+}
+
+function titleOf(session: unknown): string {
+  for (const key of ['title', 'projectName']) {
+    const value = field(session, [key])
+    if (typeof value === 'string' && value.trim()) return value.trim().slice(0, TITLE_MAX)
+  }
+  return UNTITLED
+}
+
+/** One listed session's summary, or null for one the strip doesn't list or whose id isn't a session id. */
+function summaryOf(session: unknown): RemoteSessionSummary | null {
+  const id = field(session, ['sessionId'])
+  if (typeof id !== 'string' || !REMOTE_SESSION_ID.test(id)) return null
+  const status = field(session, ['status'])
+  if (status === 'ended' || field(session, ['isFloating']) === true) return null
+  const at = field(session, ['lastActivityAt'])
+  return {
+    id,
+    title: titleOf(session),
+    status: typeof status === 'string' ? status : 'unknown',
+    agent: agentOf(session),
+    lastActivityAt: typeof at === 'number' && Number.isFinite(at) ? at : null,
+  }
+}
+
+/**
+ * `sharedCounts` plus the summaries the session strip lists (Nov 29 2026), from the one GET /api/sessions: the devices
+ * switcher's counts and the strip's frames come from the same answer, so they never disagree. Null exactly when
+ * `sharedCounts` would be. Never throws.
+ */
+export async function sharedSnapshot(deps: RemoteClientDeps, origin: string, sessionToken: string): Promise<SharedSnapshot | null> {
   try {
     const a = await call(deps, 'GET', `${origin}/api/sessions`, { bearer: sessionToken, timeoutMs: SESSIONS_TIMEOUT_MS, maxBytes: SESSIONS_MAX_BYTES })
     if (a.status !== 200 || !a.data || typeof a.data !== 'object') return null
-    const sessions: unknown[] = Array.isArray(a.data) ? a.data : Object.values(a.data)
-    const needsYou = sessions.filter((session) => {
+    const raw: unknown[] = Array.isArray(a.data) ? a.data : Object.values(a.data)
+    const needsYou = raw.filter((session) => {
       const status = field(session, ['status'])
       return typeof status === 'string' && NEEDS_YOU_STATUSES.has(status)
     }).length
-    return { sharedSessions: sessions.length, needsYou }
+    const sessions = raw
+      .map(summaryOf)
+      .filter((s): s is RemoteSessionSummary => s !== null)
+      .sort((x, y) => (y.lastActivityAt ?? 0) - (x.lastActivityAt ?? 0) || x.id.localeCompare(y.id))
+      .slice(0, REMOTE_SESSIONS_MAX)
+    return { sharedSessions: raw.length, needsYou, sessions }
   } catch {
     return null
   }

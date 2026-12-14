@@ -254,7 +254,9 @@ export interface DbTranslationLog {
     | 'translate-selection-native'
     | 'translate-answer'
     | 'translate-file'
-    | 'custom';
+    | 'custom'
+    /** ✦ Explain in the AGENTS tab (Dec 3 2026): one step or subagent, answered by a one-shot run, no float. */
+    | 'explain-step';
   nativeLanguage: string;
   learningLanguage: string;
   /** Selected text (modes 1, 2, 3). For translate-file this is empty. */

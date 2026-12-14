@@ -26,6 +26,15 @@ export function modelStepText(model: string): string {
   return `/model ${model}`;
 }
 
+/**
+ * A Codex model/effort switch as one line (Dec 10 2026; probed on Codex 0.174, which applies it
+ * "for this session only" and refuses a bare level: "Use '--reasoning=<level>'").
+ * Model only → `/model gpt-x`; effort only → `/model --reasoning=high`; both → one line.
+ */
+export function codexModelStepText(model: string | null, effort: string | null): string {
+  return ['/model', model, effort ? `--reasoning=${effort}` : null].filter(Boolean).join(' ');
+}
+
 /** A tier alias (`opus`) follows the newest model in its tier; a full ID is pinned. */
 export function isModelAlias(model: string): boolean {
   return !model.startsWith('claude-');

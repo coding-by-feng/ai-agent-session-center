@@ -24,7 +24,7 @@
  * - Sending is the Mac's confirmed send, polled until it lands (usePromptSender).
  * - While another device drives, the box is off and says who, with Take control.
  */
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type ClipboardEvent, type DragEvent, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 import type { Session } from '@/types';
 import { ConfirmSheet, ListRow, ListSection, Sheet } from '../kit';
 import { ChevronRightIcon, CloseIcon, InfoIcon } from '../kit/kitIcons';
@@ -44,13 +44,16 @@ import { insertDictation } from '@/lib/phoneDictation';
 import { usePhoneDictation } from '@/hooks/usePhoneDictation';
 import { readQueueImages } from '@/lib/queueImageAttach';
 import { splitMediaFiles, withVideoPaths } from '@/lib/chat/videoAttach';
+import { filesOf, insertFilePaths, sortComposerFiles } from '@/lib/chat/composerFiles';
+import { isTerminalOnlyCommand } from '@/lib/terminalOnlyCommands';
+import { uploadTerminalFiles } from '@/lib/terminalFiles';
 import { resolveRuntimeDisplay } from '@/lib/sessionRuntime';
 import { describeUsage } from '@/lib/chat/usageModel';
 import { useClock } from '@/lib/chat/clock';
 import { formatModelLabel } from '@/lib/modelLabel';
 import { parsePhonePath } from '@/lib/chat/phoneRoutes';
 import { MAX_PROMPT_IMAGES } from '@/lib/chat/promptApi';
-import { composerAction, macWindowOpen, pickerSheetFor, pickerSheetForText } from '@/lib/chat/composerAction';
+import { composerAction, isBtwText, macWindowOpen, pickerSheetFor, pickerSheetForText } from '@/lib/chat/composerAction';
 import { queueWaiting } from '@/lib/chat/queueWaiting';
 import type { WaitingCard } from '@/lib/chat/waitingCardModel';
 import { showToast } from '@/components/ui/ToastContainer';
@@ -80,6 +83,17 @@ export interface ComposerProps {
   /** The waiting card on show, if any (it changes what Send means). */
   card: WaitingCard | null;
   inputRef: RefObject<HTMLTextAreaElement | null>;
+  /**
+   * The desktop Formatted view (Dec 4 2026): this window sends the queue, so no "Sent when AASC is open on
+   * your Mac" note; pasted or dropped files upload to this Mac; and a command that opens the CLI's own
+   * screen (`/mcp`) goes to the terminal, which the view switches to.
+   */
+  desktop?: ComposerDesktop;
+}
+
+export interface ComposerDesktop {
+  /** Type `command` into the terminal and show the terminal. */
+  runInTerminal: (command: string) => void;
 }
 
 type OpenSheet =
@@ -102,7 +116,7 @@ const HOLD_MS = 500;
 const PLUS_DETENTS = ['fit'] as const;
 const PHOTO_DETENTS = ['large'] as const;
 
-export default function Composer({ session, card, inputRef }: ComposerProps) {
+export default function Composer({ session, card, inputRef, desktop }: ComposerProps) {
   const sessionId = session.sessionId;
   const cli = detectCli(session);
   const cliName = cli === 'codex' ? 'Codex' : cli === 'claude' ? 'Claude' : 'the agent';
@@ -110,6 +124,17 @@ export default function Composer({ session, card, inputRef }: ComposerProps) {
   const setDraft = useComposerDraftStore((s) => s.setDraft);
   const appendToDraft = useComposerDraftStore((s) => s.appendToDraft);
   const [images, setImages] = useState<QueueImageAttachment[]>([]);
+  // Images handed over with a draft (Dec 3 2026: the desktop Formatted view's take from Claude's input
+  // box). Taken off the store at once, so a second run of this effect can't add them twice.
+  useEffect(() => {
+    const take = (req: { sessionId: string; images: QueueImageAttachment[] } | null) => {
+      if (!req || req.sessionId !== sessionId) return;
+      useComposerDraftStore.getState().clearImagesRequest();
+      queueMicrotask(() => setImages((now) => [...now, ...req.images].slice(0, MAX_PROMPT_IMAGES)));
+    };
+    take(useComposerDraftStore.getState().imagesRequest);
+    return useComposerDraftStore.subscribe((st) => take(st.imagesRequest));
+  }, [sessionId]);
   /** The attached photo open full screen (tap a thumbnail), or null. */
   const [viewing, setViewing] = useState<QueueImageAttachment | null>(null);
   // Videos upload to the Mac as they are picked; the message carries their paths (lib/chat/videoAttach).
@@ -120,7 +145,8 @@ export default function Composer({ session, card, inputRef }: ComposerProps) {
   const received = usePresenceStore((s) => s.received);
   const workspaceWriter = usePresenceStore((s) => s.workspaceWriter);
   const devices = usePresenceStore((s) => s.devices);
-  const windowOpen = macWindowOpen({ received, workspaceWriter, devices }, getClientId());
+  // The desktop window is the Mac's own: it fires the queue (presenceManager's workspace writer).
+  const windowOpen = !!desktop || macWindowOpen({ received, workspaceWriter, devices }, getClientId());
   const queueItems = useQueueStore((s) => s.queues.get(sessionId) ?? NO_ITEMS);
   // Working, compacting or finishing up: the status chip leads the chips row and ■ Stop sits
   // beside the send button (Nov 13 2026: they replaced the working strip above the box).
@@ -178,6 +204,7 @@ export default function Composer({ session, card, inputRef }: ComposerProps) {
     card: card ? { kind: card.kind } : null,
     macWindowOpen: windowOpen,
     queueWaiting: waiting,
+    btw: isBtwText(text, cli),
   };
   // A photo is a prompt on its own (Nov 8 2026): it types just the image path. Videos still need text.
   const hasContent = text.trim() !== '' || images.length > 0;
@@ -290,11 +317,17 @@ export default function Composer({ session, card, inputRef }: ComposerProps) {
       setSheet({ type: 'model', focus: picker });
       return;
     }
+    // `/mcp`, `/config`…: the CLI answers with a screen of its own, which only the terminal shows.
+    if (desktop && images.length === 0 && media.videos.length === 0 && isTerminalOnlyCommand(text, cli)) {
+      setDraft(sessionId, '');
+      desktop.runInTerminal(text.trim());
+      return;
+    }
     const message: OutgoingMessage = { text: withVideoPaths(text, media.takePaths()), images };
     setDraft(sessionId, '');
     setImages([]);
     void deliver(message, how);
-  }, [decision.action, decision.canSend, sending, fieldOff, hasContent, text, cli, images, media, sessionId, setDraft, deliver]);
+  }, [decision.action, decision.canSend, sending, fieldOff, hasContent, text, cli, images, media, sessionId, setDraft, deliver, desktop]);
 
   // While another device drives, or the session has ended or is still starting,
   // the Mac would refuse a /model too: the chip is off and says why.
@@ -342,9 +375,7 @@ export default function Composer({ session, card, inputRef }: ComposerProps) {
     }
   };
 
-  const onPhotos = useCallback((e: ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files ?? []);
-    e.target.value = '';
+  const addMedia = useCallback((files: File[]) => {
     if (files.length === 0) return;
     // Photos and videos share the 10 a message; videos upload now, photos ride the message.
     const { images: photoFiles, videos: videoFiles } = splitMediaFiles(files);
@@ -365,6 +396,55 @@ export default function Composer({ session, card, inputRef }: ComposerProps) {
       else if (message) showToast(message, 'warning');
     });
   }, [images, attached, media]);
+
+  const onPhotos = useCallback((e: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = '';
+    addMedia(files);
+  }, [addMedia]);
+
+  // Files pasted (⌘V) or dropped on the box (Dec 4 2026): photos and videos attach as if picked; on the
+  // desktop any other file uploads to this Mac and its path goes into the message, at the caret as in the terminal
+  // (Dec 10 2026); at the end when the box had no focus or the message changed during the upload.
+  const addFiles = useCallback((files: File[]) => {
+    const { media: mediaFiles, other } = sortComposerFiles(files);
+    addMedia(mediaFiles);
+    if (other.length === 0) return;
+    if (!desktop) {
+      showToast('Only photos and videos can be attached here.', 'warning');
+      return;
+    }
+    const el = inputRef.current;
+    const focused = !!el && document.activeElement === el;
+    const at = focused ? { start: el.selectionStart, end: el.selectionEnd } : null;
+    const draftAtDrop = useComposerDraftStore.getState().drafts[sessionId] ?? '';
+    void uploadTerminalFiles(other).then(({ paths, errors }) => {
+      if (paths.length > 0) {
+        const now = useComposerDraftStore.getState().drafts[sessionId] ?? '';
+        const next = insertFilePaths(now, paths, now === draftAtDrop ? at : null);
+        setDraft(sessionId, next.text);
+        if (inputRef.current && document.activeElement === inputRef.current) {
+          requestAnimationFrame(() => inputRef.current?.setSelectionRange(next.caret, next.caret));
+        }
+      }
+      if (errors.length > 0) showToast(errors.join(' · '), 'warning');
+    });
+  }, [addMedia, desktop, inputRef, sessionId, setDraft]);
+  const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = filesOf(e.clipboardData);
+    if (files.length === 0) return;
+    e.preventDefault();
+    addFiles(files);
+  };
+  const onDragOver = (e: DragEvent<HTMLDivElement>) => {
+    if (!fieldOff && Array.from(e.dataTransfer.types).includes('Files')) e.preventDefault();
+  };
+  const onDrop = (e: DragEvent<HTMLDivElement>) => {
+    const files = filesOf(e.dataTransfer);
+    if (fieldOff || files.length === 0) return;
+    e.preventDefault();
+    addFiles(files);
+  };
 
   // ---- Hold the main button for its other way to send ----
 
@@ -468,6 +548,55 @@ export default function Composer({ session, card, inputRef }: ComposerProps) {
   const dismissable = failed || sender.state.phase === 'unsure';
   const longLabel = decision.label.length > 8;
 
+  // The working line, queue, agents, model and usage (Oct 30 2026: under the box). On the desktop Formatted view
+  // they sit in the box's own toolbar instead (Dec 11 2026): the row under the box was a whole row for a few chips.
+  const statusChips = (busy || queued > 0 || agents.total > 0 || modelLabel || usage.chip) ? (
+    <>
+      <WorkingChip session={session} />
+      {queued > 0 && (
+        // The count alone (Oct 20 2026: three chips share the row); its name says the rest.
+        <button type="button" className={`${styles.chip} ${styles.queueChip}`} onClick={openQueue} aria-label={`${queued} queued: open this session’s queue`}>
+          <QueueIcon /> <span>{queued}</span> <ChevronRightIcon />
+        </button>
+      )}
+      {agents.total > 0 && <AgentsChip progress={agents} onOpen={openAgents} />}
+      {modelLabel && (
+        <button
+          type="button"
+          className={`${styles.chip} ${styles.modelChip}`}
+          onClick={() => { if (!blocked) setSheet({ type: 'model', focus: 'model' }); }}
+          aria-label={`Model ${modelLabel}: change`}
+          aria-disabled={blocked ? true : undefined}
+          aria-describedby={blocked ? chipReasonId : undefined}
+        >
+          <span className={styles.modelText}>{modelLabel}</span>
+          {blocked && <span id={chipReasonId} className={styles.srOnly}>{blocked}</span>}
+        </button>
+      )}
+      {usage.chip && (
+        <button
+          type="button"
+          className={`${styles.chip} ${styles.usageChip}`}
+          onClick={() => setSheet({ type: 'usage' })}
+          aria-label={`${usage.ariaLabel} Show details.`}
+          aria-haspopup="dialog"
+        >
+          {usage.chip.context && (
+            <span className={styles.context} data-level={usage.chip.context.level}>
+              <ContextRing pct={usage.chip.context.pct} /> {usage.chip.context.pctText}
+            </span>
+          )}
+          {usage.chip.context && usage.chip.planText && <span aria-hidden="true">·</span>}
+          {usage.chip.planText && (
+            <span className={styles.planPart}>
+              {usage.chip.planText}{usage.chip.planHigh && <span aria-hidden="true"> ▲</span>}
+            </span>
+          )}
+        </button>
+      )}
+    </>
+  ) : null;
+
   return (
     <div className={styles.composer} data-testid="composer">
       {/* While a card waits it says who drives, and its answer takes control: no second banner. */}
@@ -518,13 +647,14 @@ export default function Composer({ session, card, inputRef }: ComposerProps) {
           <span aria-hidden="true">↳</span> Use suggestion
         </button>
       )}
-      <div className={styles.field} data-off={fieldOff ? '' : undefined}>
+      <div className={styles.field} data-off={fieldOff ? '' : undefined} onDragOver={onDragOver} onDrop={onDrop}>
         <textarea
           ref={boxRef}
           className={styles.input}
           value={draft}
           onChange={onChange}
           onKeyDown={onKeyDown}
+          onPaste={onPaste}
           placeholder={decision.fieldDisabledReason ?? suggestion ?? decision.placeholder}
           aria-label={`Message to ${cliName}`}
           disabled={fieldOff}
@@ -573,7 +703,9 @@ export default function Composer({ session, card, inputRef }: ComposerProps) {
           <span id={`${sessionId}-quick-hint`} className={styles.srOnly}>
             {quickBlocked ? `${quickBlocked}. ` : ''}{quickPending ? 'The last answer asks you to proceed. ' : ''}Hold to change what it sends.
           </span>
-          <span className={styles.spacer} />
+          {desktop && statusChips
+            ? <div className={styles.toolbarChips}>{statusChips}</div>
+            : <span className={styles.spacer} />}
           <DictateButton dictation={dictation} disabled={fieldOff} className={`${styles.tool} ${styles.mic}`} />
           <StopButton session={session} onError={setStopError} />
           <button
@@ -614,52 +746,7 @@ export default function Composer({ session, card, inputRef }: ComposerProps) {
       {/* Under the box (Oct 30 2026): queue count, model and usage sit in the strip above the
           home indicator instead of between the working line and the box. Since Nov 13 2026 the
           working status leads it, in the bottom-left corner the model chip leaves free. */}
-      {(busy || queued > 0 || agents.total > 0 || modelLabel || usage.chip) && (
-        <div className={styles.chips}>
-          <WorkingChip session={session} />
-          {queued > 0 && (
-            // The count alone (Oct 20 2026: three chips share the row); its name says the rest.
-            <button type="button" className={`${styles.chip} ${styles.queueChip}`} onClick={openQueue} aria-label={`${queued} queued: open this session’s queue`}>
-              <QueueIcon /> <span>{queued}</span> <ChevronRightIcon />
-            </button>
-          )}
-          {agents.total > 0 && <AgentsChip progress={agents} onOpen={openAgents} />}
-          {modelLabel && (
-            <button
-              type="button"
-              className={`${styles.chip} ${styles.modelChip}`}
-              onClick={() => { if (!blocked) setSheet({ type: 'model', focus: 'model' }); }}
-              aria-label={`Model ${modelLabel}: change`}
-              aria-disabled={blocked ? true : undefined}
-              aria-describedby={blocked ? chipReasonId : undefined}
-            >
-              <span className={styles.modelText}>{modelLabel}</span>
-              {blocked && <span id={chipReasonId} className={styles.srOnly}>{blocked}</span>}
-            </button>
-          )}
-          {usage.chip && (
-            <button
-              type="button"
-              className={`${styles.chip} ${styles.usageChip}`}
-              onClick={() => setSheet({ type: 'usage' })}
-              aria-label={`${usage.ariaLabel} Show details.`}
-              aria-haspopup="dialog"
-            >
-              {usage.chip.context && (
-                <span className={styles.context} data-level={usage.chip.context.level}>
-                  <ContextRing pct={usage.chip.context.pct} /> {usage.chip.context.pctText}
-                </span>
-              )}
-              {usage.chip.context && usage.chip.planText && <span aria-hidden="true">·</span>}
-              {usage.chip.planText && (
-                <span className={styles.planPart}>
-                  {usage.chip.planText}{usage.chip.planHigh && <span aria-hidden="true"> ▲</span>}
-                </span>
-              )}
-            </button>
-          )}
-        </div>
-      )}
+      {!desktop && statusChips && <div className={styles.chips}>{statusChips}</div>}
 
       <input ref={photoInput} type="file" accept="image/*,video/*" multiple hidden onChange={onPhotos} data-testid="composer-photo-input" />
       <input ref={cameraInput} type="file" accept="image/*" capture="environment" hidden onChange={onPhotos} data-testid="composer-camera-input" />

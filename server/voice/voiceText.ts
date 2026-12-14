@@ -1,6 +1,7 @@
 // voiceText.ts — the words of a voice call: the GPT-Live voice's instructions, the line typed into the Voice central,
 // and a central's markdown answer turned into something the voice can say.
 
+import type { CallAttachment } from './callAttach.js';
 import { formatModelLabel } from '../../src/lib/modelLabel.js';
 //
 // The voice (gpt-live-1, client delegation) never acts: it hands every AASC request to the Voice central through a
@@ -17,8 +18,12 @@ export const BRAIN_REQUEST_MAX = 1_500;
 /** The longest slice of the call's recent transcript typed with it. */
 export const BRAIN_CONTEXT_MAX = 1_200;
 
-export function frontInstructions(): string {
-  return [
+/** The instructions plus contextPack.instructionsVocabulary's lines, when there are any (Dec 8 2026). */
+const withVocabulary = (lines: string[], vocabulary: string): string =>
+  (vocabulary ? [...lines, '', vocabulary] : lines).join('\n');
+
+export function frontInstructions(vocabulary = ''): string {
+  return withVocabulary([
     'You are AASC Voice, a calm, concise voice assistant for a developer who runs AI coding agents (Claude Code and Codex) through AASC on their computer.',
     'Keep your own remarks short: one to three sentences. Speak plainly. Never spell out code, file paths or IDs.',
     'When an answer or update from AASC arrives, say all of it in your own voice: do not cut it down, and do not add anything it does not say.',
@@ -44,7 +49,7 @@ export function frontInstructions(): string {
     'Do not guess the result while waiting. Never say an action is done until the backend says so.',
     'Work keeps running in the background while you talk, and the user can keep talking.',
     'Anything destructive (stopping, killing, deleting, pushing) is confirmed on the screen, never by voice. When the backend says something waits for a confirmation, tell the user to check their screen.',
-  ].join('\n');
+  ], vocabulary);
 }
 
 /** Control characters (C0, DEL, C1) and runs of whitespace become one space: the line is typed into a terminal. */
@@ -65,6 +70,23 @@ export interface BrainPromptInput {
   tag?: string;
   /** voiceContext.ts `briefing`: AASC's vocabulary, the visible sessions, the skills that fit, how to act. */
   briefing?: string;
+  /** What the person added on the call screen since their last question (callAttach.ts, Nov 24 2026). */
+  added?: readonly CallAttachment[];
+}
+
+const ADDED_NAME_MAX = 80;
+
+/** "They added on the call screen: photo a.jpg at /…; file b.pdf at /…. Use /skill." ('' for nothing). */
+function addedLine(added: readonly CallAttachment[] = []): string {
+  const files = added.filter((a) => a.kind !== 'skill' && a.path);
+  const picks = added.filter((a) => a.kind === 'skill');
+  const parts: string[] = [];
+  if (files.length > 0) {
+    const list = files.map((a) => `${a.kind} ${clip(oneLine(a.name), ADDED_NAME_MAX)} at ${oneLine(a.path ?? '')}`).join('; ');
+    parts.push(`They added on the call screen: ${list}. Open what you need before answering.`);
+  }
+  for (const p of picks) parts.push(`Use ${oneLine(p.name)}.`);
+  return parts.join(' ');
 }
 
 /**
@@ -98,6 +120,7 @@ export function brainPrompt(input: BrainPromptInput): string {
   const context = clip(oneLine(input.context), BRAIN_CONTEXT_MAX);
   const parts = [
     `${voiceHeader(input.tag)} The person is on a voice call and said (transcribed, may contain mistakes): "${request}".`,
+    addedLine(input.added),
     context ? `Recent call context: ${context}.` : '',
     input.briefing ? oneLine(input.briefing) : '',
     'Do what they ask with your AASC tools. Do not wait for long work: start it and reply; AASC tells the person when a session finishes.',
@@ -105,6 +128,50 @@ export function brainPrompt(input: BrainPromptInput): string {
     'If you cannot tell what they meant, ask one short question instead of acting.',
   ];
   return parts.filter(Boolean).join(' ');
+}
+
+/** The voice's instructions on a call to one session (sessionBrain.ts, Dec 2 2026): every request goes to it. */
+export function sessionInstructions(title: string, vocabulary = ''): string {
+  const name = clip(oneLine(title).replace(/"/g, "'"), TITLE_MAX) || 'the session';
+  return withVocabulary([
+    `You are AASC Voice, a calm, concise voice on a call between a developer and one of their AI coding sessions, "${name}" (Claude Code or Codex), running in AASC on their computer.`,
+    'Keep your own remarks short: one to three sentences. Speak plainly. Never spell out code, file paths or IDs.',
+    'When an answer or update from the session arrives, say all of it in your own voice: do not cut it down, and do not add anything it does not say.',
+    '',
+    'Backchannel policy: Use few backchannels.',
+    '',
+    'Interruption policy: Stop speaking when the user interrupts. Listen to what they say.',
+    '',
+    'Delegation policy:',
+    'Backend tools:',
+    `- The session "${name}": it reads and changes code in its project, runs commands and tests, and answers questions about its work.`,
+    '',
+    'Generate <|SpawnThinking|> when:',
+    '- The user asks the session anything, or asks it to do, check, change, explain or continue something.',
+    '- The user answers a question from the session, or says "after" or "interrupt" when told the session is busy.',
+    '',
+    'Do not generate <|SpawnThinking|> when:',
+    '- You can answer from the conversation, or from the status you were given and it is still current.',
+    '- You need a brief clarification to understand the request.',
+    '',
+    'Do not guess the result while waiting. Never say work is done until the session says so.',
+    'Approvals and other questions the session shows on the screen are answered there, never by voice: tell the user to check their screen.',
+  ], vocabulary);
+}
+
+/** The single line typed into the called session for one request (Dec 2 2026). */
+export function sessionPrompt(input: BrainPromptInput): string {
+  const request = clip(oneLine(input.request), BRAIN_REQUEST_MAX);
+  const context = clip(oneLine(input.context), BRAIN_CONTEXT_MAX);
+  return [
+    `${voiceHeader(input.tag)} The person is talking to you on a voice call and said (transcribed, may contain mistakes): "${request}".`,
+    addedLine(input.added),
+    context ? `Recent call context: ${context}.` : '',
+    'Do what they ask, as you would for a typed prompt.',
+    'Then reply for speech, in plain words with no markdown, code, paths or IDs: what you did and the actual result or key findings, then an important limit or next step if there is one; one to six sentences.',
+    SCREEN_RULE,
+    'If you cannot tell what they meant, ask one short question instead of acting.',
+  ].filter(Boolean).join(' ');
 }
 
 export interface FinishPromptInput {
@@ -129,6 +196,51 @@ export function finishPrompt(input: FinishPromptInput): string {
     SCREEN_RULE,
     'Do not start new work.',
   ].join(' ');
+}
+
+/** How an ask to a session on another computer ended (server/peers/askWatch.ts), as a voice call hears it. */
+export interface RemoteAskEnd {
+  computer: string;
+  sessionTitle: string;
+  key: string;
+  state: string;
+}
+
+const ASK_KEY = /^[A-Za-z0-9._:-]{8,40}$/;
+
+/**
+ * Peer Control R2 (Dec 10 2026): the line typed into the Voice central when a session on another computer answered an
+ * ask it sent during this call, after it had stopped waiting.
+ */
+export function remoteAnswerPrompt(end: RemoteAskEnd, tag?: string): string {
+  const computer = clip(oneLine(end.computer).replace(/"/g, "'"), 60) || 'another computer';
+  const title = clip(oneLine(end.sessionTitle).replace(/"/g, "'"), TITLE_MAX) || 'a session';
+  const key = ASK_KEY.test(end.key) ? end.key : '';
+  return [
+    `${voiceHeader(tag)} The session "${title}" on ${computer} answered what you asked it during this voice call.`,
+    `Read its answer with computer_ask_wait (computer "${computer}", keys ["${key}"], timeoutSec 0) and tell the person what it said.`,
+    'Plain words for speech, no markdown, code, paths or IDs; one to six sentences; only what the session actually said.',
+    SCREEN_RULE,
+    'Do not start new work.',
+  ].join(' ');
+}
+
+/** What the call says, without asking the Voice central, when an ask to another computer ended without an answer. */
+export function remoteAskLine(end: RemoteAskEnd): string {
+  const computer = clip(oneLine(end.computer), 60) || 'the other computer';
+  const title = clip(oneLine(end.sessionTitle), TITLE_MAX) || 'the session';
+  switch (end.state) {
+    case 'no-answer':
+      return `No answer yet from ${title} on ${computer} after ten minutes. It still has the question; ask me again later.`;
+    case 'superseded':
+      return `Someone gave ${title} on ${computer} another prompt before it answered, so I have no answer to your question.`;
+    case 'stopped':
+      return `Your question to ${title} on ${computer} was stopped there before it was answered.`;
+    case 'failed':
+      return `Your question could not be typed into ${title} on ${computer}.`;
+    default:
+      return `${computer} no longer knows your question to ${title}; AASC may have restarted there.`;
+  }
 }
 
 export interface SettingNoteInput {

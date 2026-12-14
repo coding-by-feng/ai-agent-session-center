@@ -1,7 +1,9 @@
 // confirmRoutes.ts — the person's side of a confirmation (confirm.ts), mounted by http.ts's router:
 //
 //   GET  /api/mcp/confirms           the cards waiting for the person (a window that opened late)
-//   POST /api/mcp/confirm/:cardId    the person's answer: { "decision": "allow" | "deny" }
+//   POST /api/mcp/confirm/:cardId    the person's answer: { "decision": "allow" | "always" | "deny" }
+//   GET  /api/mcp/grants             the person's "Always allow" grants (grants.ts), for Settings
+//   DELETE /api/mcp/grants           { centralId, tool }: remove one
 //
 // and the two feeds to this Mac's windows: `mcp_confirm` (a card to show) and `mcp_confirm_resolved` (it was
 // answered, expired or withdrawn).
@@ -24,6 +26,7 @@ import {
 import log from '../logger.js';
 import { scrubText } from './activity.js';
 import { CONFIRM_DETAIL_MAX, CONFIRM_SUMMARY_MAX, type ConfirmBook, type PendingConfirm } from './confirm.js';
+import { answerCard, grants as serverGrants, type GrantStore } from './grants.js';
 
 /** What the confirm feeds send. */
 export type ConfirmFeedMessage = McpConfirmMessage | McpConfirmResolvedMessage;
@@ -36,12 +39,17 @@ export interface ConfirmRouteDeps {
   notForCentral(what: string): RequestHandler;
   /** http.ts's one way to this Mac's windows: never throws. */
   send(build: () => ConfirmFeedMessage, what: string): void;
+  /** "Always allow" grants (grants.ts); the server's own store when left out. */
+  grants?: GrantStore;
+  /** A central's name for a grant's Settings row; null when unknown. */
+  centralName?(centralId: string): string | null;
 }
 
 /** A card id is a UUID; anything much longer is none. */
 const CARD_ID_MAX = 64;
-const BAD_BODY = 'The body must be JSON: { "decision": "allow" } or { "decision": "deny" }.';
-const answerBody = z.object({ decision: z.enum(['allow', 'deny']) });
+const BAD_BODY = 'The body must be JSON: { "decision": "allow" }, { "decision": "always" } or { "decision": "deny" }.';
+const answerBody = z.object({ decision: z.enum(['allow', 'always', 'deny']) });
+const grantBody = z.object({ centralId: z.string().min(1).max(128), tool: z.string().min(1).max(64) });
 
 /**
  * A confirmation as this Mac's windows see it: its public fields, built one by one, its words scrubbed again (a
@@ -64,6 +72,8 @@ export function confirmView(r: PendingConfirm): McpConfirmView {
 /** Mounts the two routes on `router` and starts the feeds; answers the way to stop them. */
 export function mountConfirmRoutes(router: Router, deps: ConfirmRouteDeps): () => void {
   const { confirms, gate, notForCentral, send } = deps;
+  const store = deps.grants ?? serverGrants;
+  const nameOf = deps.centralName ?? (() => null);
 
   router.get('/mcp/confirms', gate, notForCentral('read the confirmations'), (_req, res) => {
     res.json({ ok: true, confirms: confirms.pending().map(confirmView) });
@@ -92,7 +102,13 @@ export function mountConfirmRoutes(router: Router, deps: ConfirmRouteDeps): () =
         return;
       }
       const cardId = String(req.params.cardId ?? '');
-      const answered = cardId === '' || cardId.length > CARD_ID_MAX ? 'gone' : confirms.answer(cardId, body.data.decision);
+      const answered = cardId === '' || cardId.length > CARD_ID_MAX
+        ? 'gone'
+        : answerCard(confirms, store, cardId, body.data.decision, 'mac', nameOf);
+      if (answered === 'not-grantable') {
+        res.status(400).json({ ok: false, error: 'not-grantable' });
+        return;
+      }
       if (answered === 'gone') {
         res.status(404).json({ ok: false, error: 'Confirmation not found' });
         return;
@@ -105,6 +121,20 @@ export function mountConfirmRoutes(router: Router, deps: ConfirmRouteDeps): () =
       res.json({ ok: true, state: answered.state });
     },
   );
+
+  router.get('/mcp/grants', gate, notForCentral('read the grants'), (_req, res) => {
+    res.json({ ok: true, grants: store.list() });
+  });
+  router.delete('/mcp/grants', gate, notForCentral('remove a grant'), express.json({ limit: '1kb' }), (req: Request, res: Response) => {
+    const body = grantBody.safeParse(req.body);
+    if (!body.success) {
+      res.status(400).json({ ok: false, error: 'The body must be JSON: { "centralId": "…", "tool": "…" }.' });
+      return;
+    }
+    const removed = store.remove(body.data.centralId, body.data.tool);
+    if (removed) log.info('mcp', `The person removed a standing grant for ${body.data.tool}`);
+    res.json({ ok: true, removed });
+  });
 
   return confirms.onChange((e) => {
     if (e.kind === 'opened') {

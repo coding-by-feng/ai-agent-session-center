@@ -56,6 +56,10 @@
   border-bottom: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.1));
 }
 
+.subRow {
+  padding-left: 16px;
+}
+
 .row:last-child {
   border-bottom: none;
 }

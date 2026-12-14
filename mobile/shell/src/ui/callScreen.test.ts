@@ -15,7 +15,7 @@ const ctx = {
 
 const call = (over: Partial<CallScreen> = {}): CallScreen => ({
   name: 'call', macId: 'm1', back: '/', phase: 'live', message: null, muted: false, paused: false, minimized: false,
-  lines: [], central: null, tasks: [], startedAt: 0, now: 68_000,
+  lines: [], central: null, tasks: [], pending: [], adding: 0, addNotice: null, startedAt: 0, now: 68_000,
   ...over,
 });
 
@@ -90,5 +90,74 @@ describe('renderCall: a Central line with an on-screen part (Nov 23 2026)', () =
     expect(central?.querySelector('.call-md pre code')?.textContent).toBe('npm run build');
     expect(el.querySelector('.call-you .call-md')).toBeNull();
     expect(text(el.querySelector('.call-you .call-text'))).toBe('**not markdown** | a |');
+  });
+});
+
+describe('renderCall: ＋ Add (Nov 24 2026)', () => {
+  it('offers ＋ Add on a live call only, between Mute and Minimize', () => {
+    const live = renderCall(call(), mac, ctx);
+    const ids = Array.from(live.querySelectorAll('.actions button')).map((b) => b.id);
+    expect(ids).toEqual(['call-end', 'call-pause', 'call-mute', 'call-add', 'call-minimize']);
+    expect(live.querySelector('#call-add')?.getAttribute('aria-haspopup')).toBe('dialog');
+    expect(renderCall(call({ phase: 'starting' }), mac, ctx).querySelector('#call-add')).toBeNull();
+    expect(renderCall(call({ minimized: true }), mac, ctx).querySelector('#call-add')).toBeNull();
+  });
+
+  it('lists what goes with the next question, each with its own ✕, and a file still being sent', () => {
+    const removeCallItem = vi.fn();
+    const local = { actions: new Proxy({ removeCallItem }, { get: (t, k) => (k in t ? (t as Record<string, unknown>)[k as string] : vi.fn()) }) } as unknown as ScreenContext;
+    const el = renderCall(call({ pending: [{ id: 'att1', kind: 'photo', name: 'receipt.jpg' }, { id: 'att2', kind: 'skill', name: '/expense-log' }], adding: 1 }), mac, local);
+    const panel = el.querySelector('.call-added');
+    expect(panel?.getAttribute('aria-label')).toBe('Goes with the next thing you say');
+    expect(Array.from(panel?.querySelectorAll('.call-added-item') ?? []).map(text)).toEqual([
+      'Photo receipt.jpg ✕', 'Use /expense-log ✕', 'Sending 1 file to the Mac…',
+    ]);
+    (el.querySelector('[aria-label="Remove receipt.jpg"]') as HTMLButtonElement).click();
+    expect(removeCallItem).toHaveBeenCalledWith('att1');
+  });
+
+  it('shows nothing when nothing was added, and says why an add failed', () => {
+    expect(renderCall(call(), mac, ctx).querySelector('.call-added')).toBeNull();
+    const el = renderCall(call({ addNotice: 'big.mov is over 100 MB.' }), mac, ctx);
+    expect(text(el.querySelector('.call-added-notice'))).toBe('big.mov is over 100 MB.');
+  });
+});
+
+describe('renderCall: a call to one session (Dec 2 2026)', () => {
+  const session = { id: 's1', title: 'KTS review' };
+
+  it('is named after the session, and so are its replies and panel', () => {
+    const el = renderCall(call({
+      session,
+      central: { title: 'KTS review', state: 'working', step: null, since: 0 },
+      lines: [{ role: 'central', text: 'All tests pass.' }],
+    }), mac, ctx);
+    expect(text(el.querySelector('h1'))).toBe('Call with KTS review');
+    expect(el.querySelector('.call-progress')?.getAttribute('aria-label')).toBe('Session');
+    expect(text(el.querySelector('.call-central .call-who'))).toBe('KTS review');
+  });
+
+  it('says whom it is calling while it starts, also in the compact bar', () => {
+    expect(text(renderCall(call({ session, phase: 'starting' }), mac, ctx))).toContain('Calling KTS review on Mac mini…');
+    expect(text(renderCall(call({ session, phase: 'starting', minimized: true }), mac, ctx))).toContain('Calling KTS review on Mac mini…');
+  });
+});
+
+describe('renderCall: fixing a misheard word (Dec 8 2026)', () => {
+  it('puts ✎ on your own lines while live, and it opens the fix for that line', () => {
+    const fixCallLine = vi.fn();
+    const live = { actions: new Proxy({ fixCallLine }, { get: (t, k) => (k === 'fixCallLine' ? fixCallLine : vi.fn()) }) } as unknown as ScreenContext;
+    const el = renderCall(call({ lines: [{ role: 'you', text: ' open agent manger ' }, { role: 'aasc', text: 'Opening it.' }] }), mac, live);
+    const fixes = el.querySelectorAll<HTMLButtonElement>('.call-fix');
+    expect(fixes).toHaveLength(1);
+    expect(fixes[0].getAttribute('aria-label')).toBe('Fix misheard words');
+    expect(fixes[0].id).toBe('call-fix-0');
+    fixes[0].click();
+    expect(fixCallLine).toHaveBeenCalledWith('open agent manger');
+  });
+
+  it('has no ✎ once the call ended', () => {
+    const el = renderCall(call({ phase: 'ended', lines: [{ role: 'you', text: 'open agent manger' }] }), mac, ctx);
+    expect(el.querySelector('.call-fix')).toBeNull();
   });
 });

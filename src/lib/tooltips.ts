@@ -30,9 +30,30 @@ export const tooltips = {
     label: 'Separate tabs',
     description: 'Stop the stacked view and return Terminal and Project to individual tabs.',
   },
+  // The same layouts with the BROWSER tab in Project's place (Dec 8 2026).
+  mergeBrowserTerminal: {
+    label: 'Merge with Terminal',
+    description: 'Show Terminal and Browser side-by-side in this tab with a draggable divider.',
+  },
+  splitBrowserTerminal: {
+    label: 'Separate tabs',
+    description: 'Stop the side-by-side view and return Terminal and Browser to individual tabs.',
+  },
+  stackBrowserTerminal: {
+    label: 'Stack under Terminal',
+    description: 'Show Terminal on top and Browser below in this tab, split by a draggable horizontal divider.',
+  },
+  unstackBrowserTerminal: {
+    label: 'Separate tabs',
+    description: 'Stop the stacked view and return Terminal and Browser to individual tabs.',
+  },
   floatProject: {
     label: 'Detach Project into its own window',
     description: 'Open the Project browser in a separate OS window you can drag to another monitor.',
+  },
+  floatBrowser: {
+    label: 'Detach Browser into its own window',
+    description: "Open this session's page in a separate OS window you can drag to another monitor. With no page open yet, it shows the Browser tab.",
   },
   floatQueue: {
     label: 'Detach Queue into its own window',
@@ -57,6 +78,11 @@ export const tooltips = {
   sessionUnpin: {
     label: 'Unpin session',
     description: 'Stop keeping this session fixed and auto-recreating it.',
+  },
+  // RECENT's Put down on each card (Nov 23 2026; shared Tooltip since Nov 24 so it shows on focus too).
+  recentPutDown: {
+    label: 'Put down for today',
+    description: 'Hide it from Recent until midnight. It stays in its room.',
   },
   // The strip toolbar's toggle for the built-in PINNED frame. One label, the
   // pressed state says which: a toggle's name stays put. Empty = on, but the
@@ -107,6 +133,10 @@ export const tooltips = {
     label: 'Paste from clipboard',
     description: 'Paste the system clipboard into the terminal at the cursor.',
   },
+  termAttach: {
+    label: 'Attach files',
+    description: 'Pick files to upload; their saved paths are typed at the prompt. You can also paste files.',
+  },
   termSendUp: {
     label: 'Send Up arrow',
     description: 'Step backward through the shell history without leaving the mouse.',
@@ -150,8 +180,29 @@ export const tooltips = {
     description: 'Hold to read the most recent terminal output aloud via TTS. Hold Space when focused.',
   },
   termVoiceHold: {
-    label: 'Talk to Claude (hold)',
-    description: "Hold to dictate with Claude Code's own voice mode; release to stop. Needs voice on in Claude (/voice) and this Mac's microphone.",
+    label: 'Talk to Claude',
+    description: "Click to dictate with Claude Code's own voice mode; click again to stop. Needs voice on in Claude (/voice) and this Mac's microphone.",
+  },
+  termVoiceHoldStop: {
+    label: 'Stop talking to Claude',
+    description: 'Listening. Click to stop and let Claude type what you said.',
+  },
+  termCall: {
+    label: 'Call this session',
+    description: 'A voice call with this session: what you say goes to it as a prompt, and its answer is read aloud. Uses the OpenAI key in Settings → Voice.',
+  },
+  termCallEnd: {
+    label: 'End call',
+    description: 'Ends the voice call with this session.',
+  },
+  // Dec 9 2026: the header's Call AASC (the Voice central, as on the phone) and the LIVE card's 📞.
+  callAasc: {
+    label: 'Call AASC',
+    description: 'A voice call with AASC: ask about or hand work to any session. Your Voice central does the work (Settings → ADVANCED). Uses the OpenAI key in Settings → Voice.',
+  },
+  callAascEnd: {
+    label: 'End call with AASC',
+    description: 'Ends the voice call with AASC.',
   },
   termVoiceStart: {
     label: 'Start Codex voice',
@@ -160,6 +211,15 @@ export const tooltips = {
   termVoiceStop: {
     label: 'Stop Codex voice',
     description: 'Ends the Codex voice conversation (/voice stop).',
+  },
+  // One microphone (Dec 3 2026): Codex voice and an AASC call never run together. The description names the session.
+  termCallBlocked: {
+    label: "Can't call while Codex voice is on",
+    description: 'Codex voice is using the microphone.',
+  },
+  termVoiceBlocked: {
+    label: "Can't use voice during a call",
+    description: 'A call is using the microphone.',
   },
   termReconnect: {
     label: 'Reconnect terminal',
@@ -288,6 +348,10 @@ export const tooltips = {
     label: 'New folder',
     description: 'Create a new folder in the currently selected folder.',
   },
+  projUpload: {
+    label: 'Upload files',
+    description: 'Send files from this device into the selected folder. You can also drop files or whole folders on the tree.',
+  },
   projOpenInTab: {
     label: 'Open project in new tab',
     description: 'Open the project root in the standalone Project Browser view.',
@@ -303,6 +367,10 @@ export const tooltips = {
   projCopyPath: {
     label: 'Copy file path',
     description: 'Copy the absolute path of the current file to the clipboard.',
+  },
+  projDownload: {
+    label: 'Download file',
+    description: 'Save a copy of the current file to your computer.',
   },
   projFormat: {
     label: 'Format file',

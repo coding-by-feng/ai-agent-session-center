@@ -692,7 +692,7 @@ describe('the machine proves itself before its session is used', () => {
     it('says so on a check, and asks for nothing else', async () => {
       const id = await connected();
       behindRelay();
-      expect(await check(id)).toEqual({ ok: true, data: { state: 'offline', via: null, sharedSessions: null, needsYou: null, message: SOMETHING_ELSE, unproved: true } });
+      expect(await check(id)).toEqual({ ok: true, data: { state: 'offline', via: null, sharedSessions: null, needsYou: null, sessions: null, message: SOMETHING_ELSE, unproved: true } });
       expect(seenAt(LAN)).toEqual([IDENTIFY]);
     });
 
@@ -716,7 +716,7 @@ describe('the machine proves itself before its session is used', () => {
       const out = await connect();
       const id = out.ok ? out.data.id : '';
       w.net.calls.length = 0;
-      expect(await check(id)).toEqual({ ok: true, data: { state: 'pending', via: null, sharedSessions: null, needsYou: null, message: WAITING } });
+      expect(await check(id)).toEqual({ ok: true, data: { state: 'pending', via: null, sharedSessions: null, needsYou: null, sessions: null, message: WAITING } });
       expect(await open(id)).toEqual({ ok: false, error: WAITING });
       // Not allowed yet, so not vouched for: no challenge was asked, at either address, by the check or the open.
       expect(w.net.calls.map((c) => c.path)).toEqual([IDENTIFY, IDENTIFY, IDENTIFY, IDENTIFY]);
@@ -732,7 +732,7 @@ describe('the machine proves itself before its session is used', () => {
       const id = out.ok ? out.data.id : '';
       w.lan.devices.length = 0; // removed in "Phones & computers" there
       w.net.calls.length = 0;
-      expect(await check(id)).toEqual({ ok: true, data: { state: 'offline', via: null, sharedSessions: null, needsYou: null, message: SOMETHING_ELSE, unproved: true } });
+      expect(await check(id)).toEqual({ ok: true, data: { state: 'offline', via: null, sharedSessions: null, needsYou: null, sessions: null, message: SOMETHING_ELSE, unproved: true } });
       expect(await open(id)).toEqual({ ok: false, error: SOMETHING_ELSE });
       expect(w.net.calls.map((c) => c.path)).toEqual([IDENTIFY, IDENTIFY, IDENTIFY, IDENTIFY]);
       expect(windows.openRemoteWindow).not.toHaveBeenCalled();
@@ -758,10 +758,11 @@ describe('the machine proves itself before its session is used', () => {
   });
 
   // `needsYou`: how many of the shared sessions wait on the person (status approval or input), read from the list
-  // the check already fetches for `sharedSessions`. No request is added; nothing of a session is kept but the counts.
+  // the check already fetches for `sharedSessions`. No request is added. Since Nov 29 2026 the session strip's slim
+  // summaries (id, title, status, agent, age) come from the same read; never a path, a prompt or a command.
   describe('the check counts the sessions that need the person', () => {
     const SESSIONS = {
-      a: { sessionId: 'a', status: 'approval', title: 'a private title' }, b: { status: 'input' }, c: { status: 'working' },
+      a: { sessionId: 'a', status: 'approval', title: 'a shown title', cwd: '/Users/someone/secret-path' }, b: { status: 'input' }, c: { status: 'working' },
       d: { status: 'waiting' }, e: { status: 'idle' }, f: {},
     };
     const requests = () => w.net.calls.splice(0).map((c) => `${c.method} ${c.url}`);
@@ -779,22 +780,23 @@ describe('the machine proves itself before its session is used', () => {
       it('counts them from the list it already reads, with no request added', async () => {
         const id = await connected();
         share(SESSIONS);
-        expect(await data(id)).toEqual({ state: 'online', via: 'lan', sharedSessions: 6, needsYou: 2, message: null });
+        expect(await data(id)).toEqual({ state: 'online', via: 'lan', sharedSessions: 6, needsYou: 2, sessions: expect.any(Array), message: null });
         expect(requests()).toEqual([
           `POST ${LAN}${IDENTIFY}`, `POST ${LAN}/api/mobile/challenge`, `POST ${LAN}/api/mobile/session`,
           `POST ${LAN}/api/mobile/paths`, `GET ${LAN}/api/sessions`,
         ]);
-        // Only the counts leave the main process, and nothing of a session is logged.
-        expect(JSON.stringify(answers)).not.toContain('a private title');
+        // Only the counts and the slim summaries leave the main process, and nothing of a session is logged.
+        expect(JSON.stringify(answers)).not.toContain('secret-path');
+        expect((await data(id))?.sessions).toEqual([{ id: 'a', title: 'a shown title', status: 'approval', agent: null, lastActivityAt: null }]);
         expect(logged.lines).toEqual([]);
       });
 
       it('says 0 when none of them waits', async () => {
         const id = await connected();
         share({ a: { status: 'working' }, b: { status: 'waiting' } });
-        expect(await data(id)).toEqual({ state: 'online', via: 'lan', sharedSessions: 2, needsYou: 0, message: null });
+        expect(await data(id)).toEqual({ state: 'online', via: 'lan', sharedSessions: 2, needsYou: 0, sessions: expect.any(Array), message: null });
         share({});
-        expect(await data(id)).toEqual({ state: 'online', via: 'lan', sharedSessions: 0, needsYou: 0, message: null });
+        expect(await data(id)).toEqual({ state: 'online', via: 'lan', sharedSessions: 0, needsYou: 0, sessions: expect.any(Array), message: null });
       });
 
       it.each<[string, unknown]>([
@@ -804,12 +806,12 @@ describe('the machine proves itself before its session is used', () => {
       ])('says null for both counts when the list is %s', async (_name, body) => {
         const id = await connected();
         share(body);
-        expect(await data(id)).toEqual({ state: 'online', via: 'lan', sharedSessions: null, needsYou: null, message: null });
+        expect(await data(id)).toEqual({ state: 'online', via: 'lan', sharedSessions: null, needsYou: null, sessions: null, message: null });
       });
 
       it('says null for both when the machine refuses the list', async () => {
         const id = await connected(); // the fixture's machine answers /api/sessions with a 404
-        expect(await data(id)).toEqual({ state: 'online', via: 'lan', sharedSessions: null, needsYou: null, message: null });
+        expect(await data(id)).toEqual({ state: 'online', via: 'lan', sharedSessions: null, needsYou: null, sessions: null, message: null });
       });
 
       it('with its window open, counts them with the window’s own session, again with no request added', async () => {
@@ -818,7 +820,7 @@ describe('the machine proves itself before its session is used', () => {
         windows.remoteSessionToken.mockResolvedValue('window-session-token-0123456789');
         w.net.at(LAN, sharing(async (req) => (req.path === '/api/auth/status'
           ? { status: 200, body: { passwordRequired: true, authenticated: true } } : w.lan.box(req)), SESSIONS));
-        expect(await data(id)).toEqual({ state: 'online', via: 'lan', sharedSessions: 6, needsYou: 2, message: null });
+        expect(await data(id)).toEqual({ state: 'online', via: 'lan', sharedSessions: 6, needsYou: 2, sessions: expect.any(Array), message: null });
         expect(requests()).toEqual([`GET ${LAN}/api/auth/status`, `GET ${LAN}/api/sessions`]);
       });
 
@@ -851,7 +853,7 @@ describe('the machine proves itself before its session is used', () => {
 
       it('counts them the same way, with the requests it made before', async () => {
         share(SESSIONS);
-        expect(await data(LINK_ID)).toEqual({ state: 'online', via: 'lan', sharedSessions: 6, needsYou: 2, message: null });
+        expect(await data(LINK_ID)).toEqual({ state: 'online', via: 'lan', sharedSessions: 6, needsYou: 2, sessions: expect.any(Array), message: null });
         expect(requests()).toEqual([
           `POST ${LAN}/api/mobile/challenge`, `POST ${LAN}/api/mobile/session`, `POST ${LAN}/api/mobile/paths`, `GET ${LAN}/api/sessions`,
         ]);
@@ -862,14 +864,14 @@ describe('the machine proves itself before its session is used', () => {
         windows.remoteSessionToken.mockResolvedValue('window-session-token-0123456789');
         w.net.at(LAN, sharing(async (req) => (req.path === '/api/auth/status'
           ? { status: 200, body: { passwordRequired: true, authenticated: true } } : w.lan.box(req)), SESSIONS));
-        expect(await data(LINK_ID)).toEqual({ state: 'online', via: 'lan', sharedSessions: 6, needsYou: 2, message: null });
+        expect(await data(LINK_ID)).toEqual({ state: 'online', via: 'lan', sharedSessions: 6, needsYou: 2, sessions: expect.any(Array), message: null });
         expect(requests()).toEqual([`GET ${LAN}/api/auth/status`, `GET ${LAN}/api/sessions`]);
       });
 
       it('says null for a record that is waiting for Allow, removed there, or offline', async () => {
         share(SESSIONS);
         linked().status = 'pending';
-        expect(await data(LINK_ID)).toEqual({ state: 'pending', via: 'lan', sharedSessions: null, needsYou: null, message: expect.stringMatching(/^Waiting for Allow on Old NUC/) });
+        expect(await data(LINK_ID)).toEqual({ state: 'pending', via: 'lan', sharedSessions: null, needsYou: null, sessions: null, message: expect.stringMatching(/^Waiting for Allow on Old NUC/) });
         linked().status = 'revoked';
         expect(await data(LINK_ID)).toMatchObject({ state: 'revoked', sharedSessions: null, needsYou: null });
         w.net.at(LAN, null);
@@ -880,7 +882,7 @@ describe('the machine proves itself before its session is used', () => {
 
       it('says null for both counts when the list can’t be read', async () => {
         share('<html>');
-        expect(await data(LINK_ID)).toEqual({ state: 'online', via: 'lan', sharedSessions: null, needsYou: null, message: null });
+        expect(await data(LINK_ID)).toEqual({ state: 'online', via: 'lan', sharedSessions: null, needsYou: null, sessions: null, message: null });
       });
     });
   });
@@ -901,7 +903,7 @@ describe('the machine proves itself before its session is used', () => {
     ])('sets it for an active account record when %s', async (_name, arrange) => {
       const id = await connected();
       arrange();
-      expect(await data(id)).toEqual({ state: 'offline', via: null, sharedSessions: null, needsYou: null, message: SOMETHING_ELSE, unproved: true });
+      expect(await data(id)).toEqual({ state: 'offline', via: null, sharedSessions: null, needsYou: null, sessions: null, message: SOMETHING_ELSE, unproved: true });
       // It is what Connect goes by: the same record now enrolls again.
       expect((await list())[0]).toMatchObject({ id, status: 'active' });
     });
@@ -909,7 +911,7 @@ describe('the machine proves itself before its session is used', () => {
     it('never sets it for a record still waiting for Allow, though nothing verifies for it either', async () => {
       const out = await connect();
       const id = out.ok ? out.data.id : '';
-      expect(await data(id)).toEqual({ state: 'pending', via: null, sharedSessions: null, needsYou: null, message: WAITING });
+      expect(await data(id)).toEqual({ state: 'pending', via: null, sharedSessions: null, needsYou: null, sessions: null, message: WAITING });
       expect(await data(id)).not.toHaveProperty('unproved');
       // Also with a box in the machine's place: a waiting record reads as waiting.
       behindRelay();
@@ -968,7 +970,7 @@ describe('the machine proves itself before its session is used', () => {
 
       it('revoked, which a link record still hears from the machine', async () => {
         linked().status = 'revoked';
-        expect(await data(LINK_ID)).toEqual({ state: 'revoked', via: 'lan', sharedSessions: null, needsYou: null, message: 'Old NUC removed this computer. Remove it here and pair again.' });
+        expect(await data(LINK_ID)).toEqual({ state: 'revoked', via: 'lan', sharedSessions: null, needsYou: null, sessions: null, message: 'Old NUC removed this computer. Remove it here and pair again.' });
         expect(await data(LINK_ID)).not.toHaveProperty('unproved');
       });
 
@@ -1045,7 +1047,7 @@ describe('the machine proves itself before its session is used', () => {
       w.net.at(LAN, (req) => (req.path === '/api/auth/status'
         ? { status: 200, body: { passwordRequired: true, authenticated: true } }
         : req.path === '/api/sessions' ? { status: 200, body: { a: {} } } : { status: 404, body: { error: 'Not found' } }));
-      expect(await check(LINK_ID)).toEqual({ ok: true, data: { state: 'online', via: 'lan', sharedSessions: 1, needsYou: 0, message: null } });
+      expect(await check(LINK_ID)).toEqual({ ok: true, data: { state: 'online', via: 'lan', sharedSessions: 1, needsYou: 0, sessions: expect.any(Array), message: null } });
       expect(calls('/api/mobile/identify')).toEqual([]);
     });
 
@@ -1082,7 +1084,7 @@ describe('the machine proves itself before its session is used', () => {
       w.net.at(LAN, async (req) => (req.path === '/api/auth/status'
         ? { status: 200, body: { passwordRequired: true, authenticated: true } }
         : req.path === '/api/sessions' ? { status: 200, body: { a: {}, b: {} } } : w.lan.box(req)));
-      expect(await check(id)).toEqual({ ok: true, data: { state: 'online', via: 'lan', sharedSessions: 2, needsYou: 0, message: null } });
+      expect(await check(id)).toEqual({ ok: true, data: { state: 'online', via: 'lan', sharedSessions: 2, needsYou: 0, sessions: expect.any(Array), message: null } });
     });
 
     it('does not sign a dead window back in at an address that fails the proof', async () => {

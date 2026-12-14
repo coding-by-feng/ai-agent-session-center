@@ -3,6 +3,7 @@
 // POST /skill-notes/ops/:opId/result; only that window may answer it. POST /keep-awake/ops does the same with
 // `keep_awake_op`. The router is mounted on a real Express app on
 // an ephemeral port with fake deps. The AASC server is never started and no socket or window is real.
+import { MAX_TAGS } from '../../src/lib/skillNotes.js';
 import { createServer, request, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import express, { type Request } from 'express';
@@ -167,7 +168,7 @@ describe('POST /skill-notes/ops', () => {
       { agent: 'claude', name: '../etc', set: { fav: true } },
       { agent: 'claude', name: 'ok', set: {} },
       { agent: 'claude', name: 'ok', set: { fav: 'yes' } },
-      { agent: 'claude', name: 'ok', set: { tags: Array.from({ length: 11 }, (_, i) => `t${i}`) } },
+      { agent: 'claude', name: 'ok', set: { tags: Array.from({ length: MAX_TAGS + 1 }, (_, i) => `t${i}`) } },
       { agent: 'claude', name: 'ok', set: { tags: ['UPPER-secret-5d1e'] } },
       { agent: 'claude', name: 'ok', set: { tags: ['x'.repeat(25)] } },
       { agent: 'claude', name: 'ok', set: { abbr: 'x'.repeat(21) } },

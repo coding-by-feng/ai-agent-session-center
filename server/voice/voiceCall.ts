@@ -14,14 +14,16 @@
 // cancel anything: work already handed to the Voice central keeps running. Ending the call drops the questions
 // still waiting (their AbortSignal), so a new call never waits behind an old one's.
 
+import { rmSync } from 'fs';
 import log from '../logger.js';
 import { buildDigest, statusChanges, type DigestSession } from './digest.js';
 import type { AskOptions } from './brain.js';
 import type { LiveEvent, Sideband } from './liveApi.js';
 import type { CallReply } from './callProgress.js';
+import { createPendingList, type CallAttachment } from './callAttach.js';
 import { createTranscriptLog, type TranscriptLine } from './transcriptLog.js';
 import { createTurnGate, type TurnUpdate } from './turnGate.js';
-import { BRAIN_CONTEXT_MAX, brainPrompt, finishPrompt, splitScreen, toSpeakable } from './voiceText.js';
+import { BRAIN_CONTEXT_MAX, brainPrompt, finishPrompt, remoteAnswerPrompt, remoteAskLine, splitScreen, toSpeakable, type BrainPromptInput, type RemoteAskEnd } from './voiceText.js';
 
 /** A call with no speech for this long hangs up: GPT-Live bills every minute, silence included. */
 export const IDLE_MS = 10 * 60_000;
@@ -66,6 +68,19 @@ export interface VoiceCallDeps {
   touched?(): ReadonlyMap<string, string | null>;
   /** Lines AASC tells the call without being asked (a model or effort change the CLI confirmed). */
   onNote?(listener: (text: string) => void): () => void;
+  /**
+   * Peer Control R2 (Dec 10 2026): asks the Voice central sent to sessions on other computers during this call that ended
+   * after it stopped waiting (server/peers/askWatch.ts). An answer is read and said by the Voice central; any other end
+   * is said in AASC's own words.
+   */
+  onRemoteAsk?(listener: (end: RemoteAskEnd) => void): () => void;
+  /** The line typed for one request: brainPrompt (the Voice central) by default; a session call types sessionPrompt. */
+  compose?(input: BrainPromptInput): string;
+  /**
+   * A call to one session (Dec 2 2026): its own turns end with the answer being said, so "finished" is not announced
+   * while a question is with it or for this long after an answer. Unset: every finish is announced.
+   */
+  finishedQuietMs?: number;
   now?: () => number;
   idleMs?: number;
   /** Test seam for REATTACH_DELAYS_MS. */
@@ -81,6 +96,15 @@ export interface VoiceCall {
   replies(): readonly CallReply[];
   /** When the question now with the Voice central was handed over; null when none is. */
   busySince(): number | null;
+  /**
+   * Holds a photo, video, file or skill the person added on the call screen until their next question takes it
+   * to the Voice central (Nov 24 2026); null once the call ended or the list is full (callAttach.ts).
+   */
+  attach(item: Omit<CallAttachment, 'id'>): CallAttachment | null;
+  /** Takes one back before it was asked about; false when it is not held. */
+  detach(id: string): boolean;
+  /** What the next question will carry. */
+  pending(): readonly CallAttachment[];
 }
 
 /** Replies kept per call; older ones are dropped. */
@@ -111,6 +135,7 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
   let lastDelegationOffset = 0;
   let replies: CallReply[] = [];
   let busySince: number | null = null;
+  let answeredAt: number | null = null;
   let statuses = new Map(deps.sessions().map((s) => [s.sessionId, s.status]));
   let work: Promise<void> = Promise.resolve();
   let changeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -121,6 +146,7 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   let closeTimer: ReturnType<typeof setTimeout> | undefined;
   const gate = createTurnGate();
+  const added = createPendingList();
   let gateTimer: ReturnType<typeof setTimeout> | undefined;
 
   const send = (event: LiveEvent): void => {
@@ -158,7 +184,11 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
     changesSince = null;
     if (!active) return;
     const next = deps.sessions();
-    const { finished, finishedIds, needsUser } = statusChanges(statuses, next);
+    const changes = statusChanges(statuses, next);
+    const quiet = deps.finishedQuietMs !== undefined
+      && (busySince !== null || (answeredAt !== null && now() - answeredAt < deps.finishedQuietMs));
+    const { finished, finishedIds } = quiet ? { finished: [], finishedIds: [] } : changes;
+    const { needsUser } = changes;
     statuses = new Map(next.map((s) => [s.sessionId, s.status]));
     sendDigest();
     if (finished.length > 0 || needsUser.length > 0) say({ kind: 'status', finished, needsUser });
@@ -179,11 +209,22 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
 
   /** Asks the Voice central what a session this call gave work to did and found, and says it (held while the person talks). */
   function summarize(title: string, taskId: string | null): void {
+    askAndSay((tag) => finishPrompt({ title, taskId, tag }));
+  }
+
+  /** A remote ask ended: an answer is read by the Voice central; anything else is said as it is. */
+  function onRemoteAsk(end: RemoteAskEnd): void {
+    if (!active) return;
+    if (end.state === 'answered') askAndSay((tag) => remoteAnswerPrompt(end, tag));
+    else work = work.then(() => { if (active) say({ kind: 'note', content: remoteAskLine(end) }); });
+  }
+
+  function askAndSay(compose: (tag: string) => string): void {
     work = work.then(async () => {
       if (!active) return;
       try {
         busySince = now();
-        const answer = await deps.brain.ask((tag) => finishPrompt({ title, taskId, tag }), { isLocal: deps.isLocal, signal: aborter.signal });
+        const answer = await deps.brain.ask(compose, { isLocal: deps.isLocal, signal: aborter.signal });
         const { speech, screen } = splitScreen(answer);
         replies = [...replies, { at: now(), text: speech, ...(screen ? { screen } : {}) }].slice(-REPLIES_KEPT);
         if (active) say({ kind: 'note', content: toSpeakable(speech) });
@@ -233,13 +274,18 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
       const request = log_.userSince(since);
       const context = log_.recent(BRAIN_CONTEXT_MAX);
       let content: string;
+      let withIt: readonly CallAttachment[] = [];
       try {
         if (!takeAsk()) {
           content = 'That is a lot of requests in one minute. Wait a moment and ask me again.';
         } else {
           const brief = briefingFor(request);
+          // What was added on the call screen goes with this question, once (Nov 24 2026).
+          withIt = added.take();
           busySince = now();
-          const answer = await deps.brain.ask((tag) => brainPrompt({ request, context, tag, briefing: brief }), { isLocal: deps.isLocal, signal: aborter.signal });
+          const compose = deps.compose ?? brainPrompt;
+          const answer = await deps.brain.ask((tag) => compose({ request, context, tag, briefing: brief, added: withIt }), { isLocal: deps.isLocal, signal: aborter.signal, request });
+          answeredAt = now();
           // Only the spoken part is said; the on-screen part (a table, code) goes to the call screen (Nov 23 2026).
           const { speech, screen } = splitScreen(answer);
           replies = [...replies, { at: now(), text: speech, ...(screen ? { screen } : {}) }].slice(-REPLIES_KEPT);
@@ -248,6 +294,9 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
       } catch (err) {
         log.warn('voice', `A delegation failed: ${err instanceof Error ? err.message : String(err)}`);
         content = spokenFailure(err);
+        // The central never answered: what was added waits for the next question instead of being lost.
+        // (A call that ended meanwhile deletes them: nothing will take them now.)
+        removeFiles(active ? added.putBack(withIt) : withIt);
       } finally {
         busySince = null;
       }
@@ -324,11 +373,18 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
   const unsubscribers = [
     deps.onSessionsChanged(onSessionsChanged),
     ...(deps.onNote ? [deps.onNote((text) => { if (active && text.trim()) say({ kind: 'note', content: text }); })] : []),
+    ...(deps.onRemoteAsk ? [deps.onRemoteAsk(onRemoteAsk)] : []),
   ];
+
+  /** Deletes the saved files of attachments that will never reach the central. */
+  function removeFiles(items: readonly CallAttachment[]): void {
+    for (const a of items) if (a.path) rmSync(a.path, { force: true });
+  }
 
   function finish(reason: string): void {
     if (!active) return;
     active = false;
+    removeFiles(added.take());
     aborter.abort();
     clearTimeout(changeTimer);
     clearTimeout(idleTimer);
@@ -360,5 +416,21 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
     transcript: () => log_.lines(),
     replies: () => replies,
     busySince: () => busySince,
+    attach(item) {
+      if (!active) return null;
+      const held = added.add(item);
+      // The voice can't see it; it should hand it to AASC with the next request rather than say it can't.
+      if (held) {
+        const what = held.kind === 'skill' ? `the command ${held.name}` : `a ${held.kind} (${held.name})`;
+        send({
+          type: 'session.thinking.append',
+          delegation_id: null,
+          content: `The user just added ${what} on the call screen. You cannot see it; AASC gets it with their next request, so delegate that request as usual.`,
+        });
+      }
+      return held;
+    },
+    detach: (id) => active && added.remove(id),
+    pending: () => added.items(),
   };
 }

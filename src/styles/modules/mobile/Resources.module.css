@@ -156,3 +156,11 @@
   display: block;
   white-space: normal;
 }
+
+/* A project's actions (ProjectActions.tsx): the row's button, then Check, stacked full width. */
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ph-space-2);
+  padding: var(--ph-space-2) var(--ph-space-4);
+}

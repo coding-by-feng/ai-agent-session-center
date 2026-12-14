@@ -23,7 +23,10 @@
 }
 
 .navAction:active,
-.navAction[aria-pressed='true'] { background: var(--ph-fill-strong); }
+.navAction[aria-pressed='true'],
+/* The ⋯ while Search (opened from its menu) is on, or while its menu is open (Nov 24 2026). */
+.navAction[data-pressed],
+.navAction[aria-expanded='true'] { background: var(--ph-fill-strong); }
 
 .navAction:focus-visible {
   outline: 2px solid var(--ph-focus);
@@ -95,6 +98,49 @@
   font-size: max(16px, var(--ph-size-body));
 }
 
+.searchField {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
+/* Ours is the only ✕, and it closes the search. */
+.search::-webkit-search-cancel-button { display: none; }
+
+.searchField .search { padding-right: var(--ph-target); }
+
+.searchClose {
+  appearance: none;
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--ph-target);
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ph-radius);
+  background: transparent;
+  color: var(--ph-text-secondary);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (hover: hover) {
+  .searchClose:hover { background: var(--ph-fill); }
+}
+
+.searchClose:active { background: var(--ph-fill-strong); }
+
+.searchClose:focus-visible {
+  outline: 2px solid var(--ph-focus);
+  outline-offset: -2px;
+}
+
 .search::placeholder { color: var(--ph-text-tertiary); }
 
 .search:focus-visible,
@@ -103,37 +149,27 @@
   outline-offset: 0;
 }
 
-/* ---- The Mac, in one line (was a card until Oct 19 2026) ---- */
+/* ---- The computer button, top left of the bar (Nov 28 2026) ----
+   The host line under the bar (Oct 19 – Nov 27 2026) and the ⋯ menu's
+   "Switch or manage computers", merged: a laptop with a status dot at its
+   top right, ringed in the bar's colour so it reads apart from the glyph. */
 
-.hostStrip {
-  display: flex;
-  align-items: center;
-  gap: var(--ph-space-2);
-  min-height: 32px;
-  margin: 0 var(--ph-gutter) var(--ph-space-2);
-  font-family: var(--ph-font);
-}
+.computerButton { position: relative; }
 
-.hostLine {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  font-size: var(--ph-size-secondary);
-  line-height: var(--ph-line-secondary);
-  color: var(--ph-text-secondary);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.dot {
-  flex: none;
+.computerDot {
+  position: absolute;
+  top: 9px;
+  right: 7px;
   width: 8px;
   height: 8px;
+  /* The bar's own colour, so the ring cuts the glyph, not a dark or light disc around the dot. */
+  border: 2px solid var(--ph-bar-bg, var(--ph-bg));
   border-radius: 50%;
+  box-sizing: content-box;
   background: var(--ph-status-approval);
 }
 
-.hostStrip[data-online] .dot { background: var(--ph-status-finished); }
+.computerButton[data-online] .computerDot { background: var(--ph-status-finished); }
 
 /* ---- Filter chips (scroll sideways, never the page) ---- */
 
@@ -170,6 +206,10 @@
 .group {
   margin-bottom: var(--ph-space-4);
 }
+
+/* A folded frame is one header row: folded frames stack without the gap an open
+   one keeps below its card (Nov 28 2026; three folded built-ins sat 60px apart). */
+.group[data-folded] { margin-bottom: 0; }
 
 .group > .groupList { margin-bottom: 0; }
 
@@ -308,6 +348,28 @@
   display: inline-flex;
   flex: none;
   margin-top: 2px;
+}
+
+/* An alerted session that finished unseen or needs you (Nov 24 2026, the desktop card's ring): the status ring
+   pulses in the approval colour. Reduced motion keeps a steady ring. The ring is on top of the status glyph,
+   which still says which moment it is (never colour alone). */
+.avatar[data-alerting]::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 2px solid var(--ph-status-approval);
+  pointer-events: none;
+  animation: alertRingPulse 1.2s ease-in-out infinite;
+}
+
+@keyframes alertRingPulse {
+  0%, 100% { opacity: 1; box-shadow: 0 0 0 0 color-mix(in srgb, var(--ph-status-approval) 55%, transparent); }
+  50% { opacity: 0.75; box-shadow: 0 0 8px 2px color-mix(in srgb, var(--ph-status-approval) 70%, transparent); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .avatar[data-alerting]::after { animation: none; }
 }
 
 .cli {
@@ -490,6 +552,15 @@
   flex: none;
   flex-wrap: wrap;
   gap: var(--ph-space-2);
+}
+
+/* Why a row can't start, once under its icon buttons (each icon only speaks it). */
+.projectWhy {
+  flex-basis: 100%;
+  color: var(--ph-text-secondary);
+  font-family: var(--ph-font);
+  font-size: var(--ph-size-caption);
+  line-height: var(--ph-line-caption);
 }
 
 .sheetLead {

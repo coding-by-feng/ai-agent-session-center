@@ -11,7 +11,7 @@
  * the input is left to the CLI's own list).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { fetchCommandIndex } from '@/lib/commandIndex';
+import { fetchCommandIndex, type CommandEntry } from '@/lib/commandIndex';
 import { buildCommandMenu, terminalMenuKinds, type CommandMenuItem, type CommandMenuGroupSpan } from '@/lib/commandMenu';
 import {
   advanceToken,
@@ -33,6 +33,11 @@ interface TerminalCommandMenuProps {
   setInputTap: (tap: TerminalInputTap | null) => void;
   getCaretRect: () => CaretRect | null;
   sendKeys: (data: string) => void;
+  /**
+   * Where the entries come from: this Mac's `/api/commands` unless given. Another computer's session in the
+   * remote panel passes its own loader, so the list is that computer's skills, never this one's (Dec 14 2026).
+   */
+  loadEntries?: (cli: 'claude' | 'codex', projectPath: string | null) => Promise<CommandEntry[]>;
 }
 
 interface OpenMenu {
@@ -52,6 +57,7 @@ export default function TerminalCommandMenu({
   setInputTap,
   getCaretRect,
   sendKeys,
+  loadEntries = fetchCommandIndex,
 }: TerminalCommandMenuProps) {
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   // The tap runs outside React (xterm's handlers), so it reads refs, never state.
@@ -63,10 +69,10 @@ export default function TerminalCommandMenu({
   const swallowRef = useRef<string | null>(null);
   /** The character typed last and when, for keystrokes that beat their echo. */
   const lastTypedRef = useRef<{ ch: string; at: number } | null>(null);
-  const propsRef = useRef({ cli, projectPath, getCaretRect, sendKeys });
+  const propsRef = useRef({ cli, projectPath, getCaretRect, sendKeys, loadEntries });
   useEffect(() => {
-    propsRef.current = { cli, projectPath, getCaretRect, sendKeys };
-  }, [cli, projectPath, getCaretRect, sendKeys]);
+    propsRef.current = { cli, projectPath, getCaretRect, sendKeys, loadEntries };
+  }, [cli, projectPath, getCaretRect, sendKeys, loadEntries]);
 
   const show = useCallback((next: OpenMenu | null) => {
     menuRef.current = next;
@@ -80,10 +86,10 @@ export default function TerminalCommandMenu({
   }, [show]);
 
   const refresh = useCallback(async (token: TerminalToken) => {
-    const { cli: c, projectPath: path } = propsRef.current;
+    const { cli: c, projectPath: path, loadEntries: load } = propsRef.current;
     let entries;
     try {
-      entries = await fetchCommandIndex(c, path ?? null);
+      entries = await load(c, path ?? null);
     } catch {
       return; // the index is a convenience; typing goes on without it
     }

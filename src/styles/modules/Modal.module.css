@@ -283,7 +283,9 @@
 }
 
 /* The shortcuts panel's Customize… button, centred under the list. */
-.shortcutsCustomize { align-self: center; }
+/* Customize… and Getting started guide, one row that wraps as a unit; the note under it says why the guide button is off. */
+.shortcutsActions { align-self: center; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
+.shortcutsNote { flex-basis: 100%; text-align: center; font-size: 11px; color: var(--text-primary); }
 /* A checkbox row is its own label, so the whole row is the touch target. */
 @media (pointer: coarse) {
   .opsCheckboxRow { min-height: 44px; }
@@ -313,5 +315,6 @@
 
 /* The phone app's CLI choice (Claude / Codex) in the new-session form. */
 .phoneFieldLabel { font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-primary); }
-.cliChoice { display: flex; gap: 8px; }
-.cliChoice > button { flex: 1 1 0; min-height: 44px; text-transform: none; letter-spacing: 0; font-size: 14px; }
+/* Up to four agents (Nov 29 2026): they wrap two to a row rather than squeeze a label. */
+.cliChoice { display: flex; flex-wrap: wrap; gap: 8px; }
+.cliChoice > button { flex: 1 1 128px; min-height: 44px; text-transform: none; letter-spacing: 0; font-size: 14px; }

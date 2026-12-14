@@ -19,6 +19,7 @@ function roomOf(raw: Record<string, unknown>): Room | null {
   if (id === null || id === '') return null;
   const listOrder = num(raw.listOrder);
   const color = str(raw.color);
+  const parentId = str(raw.parentId);
   return {
     id,
     name: str(raw.name) ?? '',
@@ -27,6 +28,7 @@ function roomOf(raw: Record<string, unknown>): Room | null {
     createdAt: num(raw.createdAt) ?? 0,
     ...(listOrder === null ? {} : { listOrder }),
     ...(color === null || color === '' ? {} : { color }),
+    ...(parentId === null || parentId === '' ? {} : { parentId }),
   };
 }
 
@@ -36,7 +38,8 @@ const roomList = defineTool({
   title: 'List rooms',
   description:
     'Lists the rooms in your scope with their id, name, colour and the sessions in each (ids you can pass to any ' +
-    'session tool). A global central sees every room; a room central its own room; a project central the rooms ' +
+    'session tool), and a sub-room’s parentId. A global central sees every room; a room central its own room and ' +
+    'its sub-rooms; a project central the rooms ' +
     'that hold a session of its project. A room shows only the member sessions you can see.',
   risk: 'read',
   phase: 1,
@@ -61,13 +64,16 @@ const roomList = defineTool({
         listOrder: r.listOrder ?? null,
         sessionCount: r.sessionIds.length,
         sessionIds: [...r.sessionIds],
+        // A sub-room names its parent room (Dec 14 2026); a top-level room has no key.
+        ...(r.parentId === undefined ? {} : { parentId: r.parentId }),
       })),
     };
     if (rooms.length === 0) return { data, summary: 'No rooms in your scope.' };
     const ref = refOf(ctx);
     const rows = rooms.map((r) => {
       const members = r.sessionIds.length === 0 ? '' : `: ${r.sessionIds.map(ref).join(', ')}`;
-      return `${JSON.stringify(r.name)} (${r.id}) · ${plural(r.sessionIds.length, 'session')}${members}`;
+      const inside = r.parentId === undefined ? '' : ` · sub-room of ${r.parentId}`;
+      return `${JSON.stringify(r.name)} (${r.id})${inside} · ${plural(r.sessionIds.length, 'session')}${members}`;
     });
     return { data, summary: `${plural(rooms.length, 'room')} in your scope.\n${fence('aasc', 'rooms', rows.join('\n'))}` };
   },

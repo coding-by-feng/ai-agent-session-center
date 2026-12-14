@@ -90,7 +90,7 @@ function world(o: WorldOptions = {}) {
     h.sessions.push(s);
     h.f.setSession(s);
   };
-  const deps: OpenWorkerDeps = { knownProjects: async () => [AGENT], home: HOME, realpath: async (p) => p, planWindowPct: () => null, now: () => NOW, workers };
+  const deps: OpenWorkerDeps = { knownProjects: async () => [AGENT], home: HOME, realpath: async (p) => p, planWindowPct: () => null, codexConfig: async () => ({ sandbox: null, approval: null, network: false, extraRoots: false, reviewer: 'user', projectCode: false }), codexTurn: async () => null, codexCwd: async () => null, now: () => NOW, workers };
   seam.open = deps;
   const posts = (path: string) => h.client.calls.filter((c) => c.method === 'POST' && c.path === path);
   const deletes = () => h.client.calls.filter((c) => c.method === 'DELETE').map((c) => c.path);
@@ -318,5 +318,33 @@ describe('the descriptions (Ruling 65)', () => {
     expect(description).toMatch(/"auto"/);
     expect(description).toMatch(/auto routing (may be|is) off/i);
     expect(description).toMatch(/low.*name the project/i);
+  });
+});
+
+describe('task_delegate to a central id (Dec 14 2026): a hand-down that needs no auto routing', () => {
+  it('types the task into the child central’s own card, with auto routing off', async () => {
+    config.mcp = { ...config.mcp, autoRouting: false };
+    const child = childCentral('room', 'r1', 'room-central');
+    const w = world({ sessions: [child.card, worker(A, AGENT)], centrals: [GLOBAL, child.record] });
+
+    const result = await run('task_delegate', { to: 'room-central', task: TASK }, w.ctx);
+    await flush();
+
+    const data = result.data as AutoData;
+    expect(data.tasks[0]).toMatchObject({ taskId: 'T1', sessionId: child.card.sessionId });
+    expect(w.f.submits.map((s) => s.sessionId)).toEqual([child.card.sessionId]);
+    expect(result.summary).toContain('central #room-cen');
+  });
+
+  it('is held to the hand-off rails: a hands-off child central is refused', async () => {
+    config.mcp = { ...config.mcp, autoRouting: false };
+    const child = childCentral('room', 'r1', 'room-central', { handsOff: true });
+    const w = world({ sessions: [child.card], centrals: [GLOBAL, child.record] });
+
+    const err = await runRefused('task_delegate', { to: 'room-central', task: TASK }, w.ctx);
+    await flush();
+
+    expect(err.code).toBe('HANDS_OFF');
+    expect(w.f.submits).toEqual([]);
   });
 });

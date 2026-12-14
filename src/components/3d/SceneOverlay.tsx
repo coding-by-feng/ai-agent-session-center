@@ -13,6 +13,7 @@ import { useRoomStore, type Room } from '@/stores/roomStore';
 import { useCameraStore, DEFAULT_CAMERA_POSITION, DEFAULT_CAMERA_TARGET } from '@/stores/cameraStore';
 import { computeRoomCameraTarget } from '@/lib/roomGrid';
 import { soundEngine } from '@/lib/soundEngine';
+import { slotRoomOf } from '@/lib/roomTree';
 import styles from '@/styles/modules/SceneOverlay.module.css';
 
 // ---------------------------------------------------------------------------
@@ -77,6 +78,8 @@ function RoomPanel() {
       <button
         type="button"
         className={styles.roomsToggle}
+        // The Getting started guide's Room step rings it (lib/guideHighlight.ts).
+        data-guide="rooms"
         onClick={() => setExpanded(!expanded)}
         aria-expanded={expanded}
       >
@@ -91,12 +94,16 @@ function RoomPanel() {
             Overview
           </button>
 
+          {/* The rooms scroll between Overview and + New Room (Dec 5 2026): 16 rooms as
+              two-line 46px cards made the panel almost full height. */}
+          <div className={styles.roomScroll} data-testid="room-scroll">
           {sortedRooms.map((room) => {
             const activeCount = room.sessionIds.filter((id) => {
               const s = sessions.get(id);
               return s && s.status !== 'ended';
             }).length;
             const editing = editingId === room.id;
+            const countLabel = `${activeCount} session${activeCount !== 1 ? 's' : ''}`;
 
             return (
               <div key={room.id} className={styles.room}>
@@ -116,13 +123,17 @@ function RoomPanel() {
                   <button
                     type="button"
                     className={styles.roomName}
-                    aria-label={`Show room ${room.name}`}
-                    onClick={() => { if (room.roomIndex != null) handleFocusRoom(room.roomIndex); }}
+                    aria-label={activeCount > 0 ? `Show room ${room.name} (${countLabel})` : `Show room ${room.name}`}
+                    onClick={() => {
+                      // A sub-room stands in its parent's 3D room (Dec 14 2026).
+                      const slot = slotRoomOf(rooms, room).roomIndex;
+                      if (slot != null) handleFocusRoom(slot);
+                    }}
                   >
                     <span className={styles.roomLabel}>{room.name}</span>
                     {activeCount > 0 && (
-                      <span className={styles.roomCount}>
-                        {activeCount} session{activeCount !== 1 ? 's' : ''}
+                      <span className={styles.roomCount} title={countLabel}>
+                        {activeCount}
                       </span>
                     )}
                   </button>
@@ -153,6 +164,8 @@ function RoomPanel() {
               </div>
             );
           })}
+
+          </div>
 
           {rooms.length === 0 && <div className={styles.empty}>No rooms yet</div>}
 

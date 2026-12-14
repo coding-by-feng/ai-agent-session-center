@@ -249,17 +249,17 @@ describe('groupSessions', () => {
     ];
     const byRoom = (over: Partial<GroupInput> = {}) => groupSessions(input(list, { groupBy: 'room', rooms, now: N, ...over }));
 
-    it('lists the most recently worked live sessions: pinned first, then newest prompt', () => {
+    it('lists the most recently worked live sessions, newest work first (Nov 26 2026: running turns first, pinned in place)', () => {
       const recent = byRoom().find((g) => g.kind === 'recent')!;
       expect(recent).toMatchObject({ key: 'recent', kind: 'recent', title: 'Recent' });
-      expect(recent.sessions.map((s) => s.sessionId)).toEqual(['pin', 'fresh', 'run', 'quiet', 'loose']);
+      expect(recent.sessions.map((s) => s.sessionId)).toEqual(['run', 'loose', 'fresh', 'pin', 'quiet']);
     });
 
     it('keeps each of them in its own room as well', () => {
       const groups = byRoom();
       expect(groups.map((g) => [g.title, g.sessions.map((s) => s.sessionId)])).toEqual([
         ['Pinned', ['pin']],
-        ['Recent', ['pin', 'fresh', 'run', 'quiet', 'loose']],
+        ['Recent', ['run', 'loose', 'fresh', 'pin', 'quiet']],
         ['First', ['pin', 'run', 'fresh', 'quiet']], // the room's own order: pinned first
         ['No room', ['loose']],
       ]);
@@ -267,7 +267,7 @@ describe('groupSessions', () => {
 
     it('keeps quiet sessions however long ago they worked, never an ended one (RECENT_LIMIT, Nov 2)', () => {
       const later = byRoom({ now: N + 600 * MIN }).find((g) => g.kind === 'recent')!.sessions.map((s) => s.sessionId);
-      expect(later).toEqual(['pin', 'fresh', 'run', 'quiet', 'loose']);
+      expect(later).toEqual(['run', 'loose', 'fresh', 'pin', 'quiet']);
       expect(later).not.toContain('gone');
     });
 
@@ -296,6 +296,32 @@ describe('groupSessions', () => {
 
       it('has nothing more to offer when 10 or fewer qualify', () => {
         expect(byRoom().find((g) => g.kind === 'recent')!.recentHasMore).toBe(false);
+      });
+    });
+
+    // The desktop rail's Put down, on the phone (Nov 24 2026): out of Recent for today, still in its room.
+    describe('put down', () => {
+      it('leaves a put-down session out of Recent but keeps it in its room', () => {
+        const groups = byRoom({ putDown: ['fresh'] });
+        expect(groups.find((g) => g.kind === 'recent')!.sessions.map((s) => s.sessionId)).toEqual(['run', 'loose', 'pin', 'quiet']);
+        expect(groups.find((g) => g.title === 'First')!.sessions.map((s) => s.sessionId)).toContain('fresh');
+      });
+
+      it('lets the next most recent take its slot before the cut', () => {
+        const many = Array.from({ length: 11 }, (_, i) => mk(`s${String(i).padStart(2, '0')}`, { status: 'waiting', ...prompted(N - (i + 1) * MIN) }));
+        const recent = groupSessions(input(many, { groupBy: 'room', rooms: [], now: N, putDown: ['s00'] })).find((g) => g.kind === 'recent')!;
+        expect(recent.sessions).toHaveLength(10);
+        expect(recent.sessions.map((s) => s.sessionId)).toContain('s10');
+        expect(recent.recentHasMore).toBe(false);
+      });
+
+      it('keeps an empty Recent while a live session is put down, so it can be put back', () => {
+        const solo = [mk('only', { status: 'waiting', ...prompted(N - 5 * MIN) })];
+        const groups = groupSessions(input(solo, { groupBy: 'room', rooms: [], now: N, putDown: ['only'] }));
+        expect(groups.find((g) => g.kind === 'recent')).toMatchObject({ sessions: [] });
+        // An id that is no longer a live session keeps nothing.
+        const none = groupSessions(input(solo, { groupBy: 'room', rooms: [], now: N, putDown: ['gone-long-ago'] }));
+        expect(none.find((g) => g.kind === 'recent')!.sessions.map((s) => s.sessionId)).toEqual(['only']);
       });
     });
 
@@ -466,10 +492,47 @@ describe('a session whose background shells still run', () => {
     expect(matchesFilter(row, 'working')).toBe(false);
   });
 
-  it('outranks the proceed reminder until the shells end', () => {
+  // Dec 2 2026: the owed reply outranks running shells; only a compaction hides the P.
+  it('ranks under the proceed reminder: it still needs you', () => {
     const owing = { status: 'idle' as const, pendingProceedAt: 5 };
-    expect(statusSection(mk('a', { ...owing, ...shells }))).toBe('working');
-    expect(matchesFilter(mk('a', { ...owing, ...shells }), 'needs-you')).toBe(false);
-    expect(statusSection(mk('a', { ...owing }))).toBe('needs-you');
+    expect(statusSection(mk('a', { ...owing, ...shells }))).toBe('needs-you');
+    expect(matchesFilter(mk('a', { ...owing, ...shells }), 'needs-you')).toBe(true);
+    expect(matchesFilter(mk('a', { ...owing, ...shells }), 'working')).toBe(false);
+    expect(statusSection(mk('a', { ...owing, ...shells, compacting: { since: Date.now(), trigger: 'auto' as const } }))).toBe('working');
+  });
+});
+
+describe('groupSessions — By recent (Nov 27 2026)', () => {
+  it('lists newest activity first, pinned or not, so the order matches each row’s age', () => {
+    const NOW = 1_800_000_000_000;
+    const sessions = [
+      mk('pin-2h', { title: 'Text Pier', pinned: true, pinOrder: 0, lastActivityAt: NOW - 7_200_000 }),
+      mk('now', { title: 'AASC', pinned: true, pinOrder: 1, lastActivityAt: NOW }),
+      mk('pin-2h-b', { title: 'Blog', pinned: true, pinOrder: 2, lastActivityAt: NOW - 7_200_000 }),
+      mk('2m', { title: 'CC Lesson', lastActivityAt: NOW - 120_000 }),
+      mk('never', { title: 'Zed', lastActivityAt: undefined }),
+    ];
+    const [group] = groupSessions(input(sessions, { groupBy: 'activity', now: NOW }));
+    expect(group).toMatchObject({ key: 'activity', title: 'Recent activity' });
+    expect(group.sessions.map((s) => s.sessionId)).toEqual(['now', '2m', 'pin-2h-b', 'pin-2h', 'never']);
+  });
+});
+
+describe('groupSessions by room: sub-rooms (Dec 14 2026)', () => {
+  const sub = (id: string, name: string, sessionIds: string[], parentId: string, listOrder?: number): Room =>
+    ({ id, name, sessionIds, collapsed: false, createdAt: 0, listOrder, parentId }) as unknown as Room;
+
+  it('draws a sub-room after its parent, marked sub, and an empty sub-room in tree order', () => {
+    const rooms = [
+      room('p', 'Parent', ['a'], 0),
+      room('q', 'Other', ['c'], 1),
+      sub('c2', 'Empty child', [], 'p', 1),
+      sub('c1', 'Child', ['b'], 'p', 0),
+    ];
+    const groups = groupSessions(input([mk('a'), mk('b'), mk('c')], { groupBy: 'room', rooms, showCentral: false }))
+      .filter((g) => g.kind === 'room');
+    expect(groups.map((g) => [g.room?.id, !!g.sub])).toEqual([
+      ['p', false], ['c1', true], ['c2', true], ['q', false],
+    ]);
   });
 });

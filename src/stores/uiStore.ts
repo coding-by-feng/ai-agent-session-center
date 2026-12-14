@@ -136,6 +136,10 @@ interface UiState {
    *  frames are not Rooms, so there is no room.collapsed to keep this on.
    *  Persisted to localStorage['collapsed-projects'] as a JSON array. */
   collapsedProjects: Set<string>;
+  /** Project frames' order, by `projectKey`, once one was dragged or ▲▼-moved (Dec 3 2026);
+   *  unmoved ones follow alphabetically (`orderProjectGroups`). This device only:
+   *  localStorage['project-order']. */
+  projectOrder: string[];
   workspaceLoad: WorkspaceLoadState;
   /** Room filter: persisted across session switches */
   selectedRoomIds: Set<string>;
@@ -183,7 +187,7 @@ interface UiState {
   ) => void;
   clearFileChooser: () => void;
   toggleCardDisplayMode: () => void;
-  toggleQueueViewMode: () => void;
+  setQueueViewMode: (mode: QueueViewMode) => void;
   setProjectViewMode: (mode: ProjectViewMode) => void;
   setNavPosition: (pos: NavPosition) => void;
   toggleNavPosition: () => void;
@@ -201,6 +205,7 @@ interface UiState {
   setSessionSortMode: (mode: SessionSortMode) => void;
   setLiveBoardSort: (sort: LiveBoardSort) => void;
   toggleProjectCollapsed: (projectKey: string) => void;
+  setProjectOrder: (keys: string[]) => void;
   startWorkspaceLoad: (total: number) => void;
   advanceWorkspaceLoad: (done: number, currentTitle: string) => void;
   finishWorkspaceLoad: () => void;
@@ -232,7 +237,7 @@ function loadCardDisplayMode(): CardDisplayMode {
  *   'card'      → card
  *   'list'      → list   (an explicit choice, preserved — NOT overridden)
  *
- * `toggleQueueViewMode` persists both values, so a stored 'list' really does
+ * `setQueueViewMode` persists both values, so a stored 'list' really does
  * mean the user picked it. Defaulting by flipping the comparison keeps that
  * distinction; special-casing only 'card' would have silently forced everyone
  * who deliberately chose list back onto the new default.
@@ -364,6 +369,25 @@ function saveCollapsedProjects(keys: Set<string>): void {
   }
 }
 
+function loadProjectOrder(): string[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem('project-order') ?? '[]');
+    if (Array.isArray(parsed)) return parsed.filter((key): key is string => typeof key === 'string');
+  } catch {
+    /* ignore */
+  }
+  return [];
+}
+
+function saveProjectOrder(keys: string[]): void {
+  try {
+    if (keys.length === 0) localStorage.removeItem('project-order');
+    else localStorage.setItem('project-order', JSON.stringify(keys));
+  } catch {
+    /* ignore */
+  }
+}
+
 function loadRoomFilter(): Set<string> {
   try {
     const raw = localStorage.getItem('room-filter');
@@ -421,6 +445,7 @@ export const useUiStore = create<UiState>((set) => ({
   sessionSortMode: loadSessionSortMode(),
   liveBoardSort: loadLiveBoardSort(),
   collapsedProjects: loadCollapsedProjects(),
+  projectOrder: loadProjectOrder(),
   workspaceLoad: { active: false, total: 0, done: 0, currentTitle: '' },
   selectedRoomIds: loadRoomFilter(),
   liveHintDismissed: loadLiveHintDismissed(),
@@ -455,15 +480,14 @@ export const useUiStore = create<UiState>((set) => ({
       }
       return { cardDisplayMode: next };
     }),
-  toggleQueueViewMode: () =>
-    set((s) => {
-      const next: QueueViewMode = s.queueViewMode === 'list' ? 'card' : 'list';
+  setQueueViewMode: (mode) =>
+    set(() => {
       try {
-        localStorage.setItem('queue-view-mode', next);
+        localStorage.setItem('queue-view-mode', mode);
       } catch {
         /* ignore */
       }
-      return { queueViewMode: next };
+      return { queueViewMode: mode };
     }),
   setProjectViewMode: (mode) =>
     set(() => {
@@ -572,6 +596,11 @@ export const useUiStore = create<UiState>((set) => ({
       saveCollapsedProjects(next);
       return { collapsedProjects: next };
     }),
+  setProjectOrder: (keys) => {
+    const next = [...new Set(keys)];
+    saveProjectOrder(next);
+    set({ projectOrder: next });
+  },
   startWorkspaceLoad: (total) =>
     set({ workspaceLoad: { active: true, total, done: 0, currentTitle: '' } }),
   advanceWorkspaceLoad: (done, currentTitle) =>

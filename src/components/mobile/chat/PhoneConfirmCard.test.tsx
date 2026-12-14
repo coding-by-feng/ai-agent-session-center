@@ -155,4 +155,14 @@ describe('PhoneConfirmCard', () => {
     const { container } = render(<PhoneConfirmList confirms={[]} />);
     expect(container).toBeEmptyDOMElement();
   });
+
+  it('Always allow answers with always, and is not offered for an outward tool', async () => {
+    render(<PhoneConfirmList confirms={[view({ cardId: 'c-7' })]} />);
+    act(() => { vi.advanceTimersByTime(ALLOW_DELAY_MS); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Always allow/ })); });
+    expect(answer).toHaveBeenCalledWith('c-7', 'always');
+    cleanup();
+    render(<PhoneConfirmList confirms={[view({ cardId: 'c-8', risk: 'outward' })]} />);
+    expect(screen.queryByRole('button', { name: /^Always allow/ })).toBeNull();
+  });
 });

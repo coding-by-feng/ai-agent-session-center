@@ -18,11 +18,11 @@ import { needsYou, waitingLine } from './inboxModel';
 import { buildStripItems } from '@/lib/sessionStrip';
 import { pickRecentSessions, RECENT_EXPANDED_LIMIT, RECENT_LIMIT } from '@/lib/recentSessions';
 import { applyProjectOrder } from './projectsListModel';
-import { roomsInListOrder } from '@/lib/roomOrder';
+import { roomsInTreeOrder } from '@/lib/roomOrder';
 import { roomColor } from '@/lib/roomColor';
-import { numberedSessions, sortSessionsByActivity } from '@/lib/sessionSort';
+import { numberedSessions } from '@/lib/sessionSort';
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
-import { busyMark, owesProceed } from '@/lib/sessionStatusStyle';
+import { busyMark, proceedShown } from '@/lib/sessionStatusStyle';
 
 export type SessionsFilter = 'all' | 'needs-you' | 'working';
 /** `activity`: one list, most recently active first: the desktop strip's Recent activity view (Oct 20 2026). */
@@ -65,19 +65,20 @@ export function isUnreadFinish(session: SectionFields, reads: ReadMap): boolean 
 
 export function statusSection(session: SectionFields, reads: ReadMap = {}): StatusSection {
   if (needsYou(session)) return 'needs-you';
+  // Its last answer asks you to reply "proceed" (Oct 23 2026): under Idle it would fold away. Ahead of
+  // background shells since Dec 2 2026; only a compaction hides it (proceedShown).
+  if (proceedShown(session)) return 'needs-you';
   // Compacting (Nov 3 2026) or background shells still running (Nov 17 2026): its ring spins, so it
-  // is busy whatever its status says; a P comes back after.
+  // is busy whatever its status says.
   if (busyMark(session)) return 'working';
-  // Its last answer asks you to reply "proceed" (Oct 23 2026): under Idle it would fold away.
-  if (owesProceed(session)) return 'needs-you';
   if (session.status === 'working' || session.status === 'prompting') return 'working';
   if (isUnreadFinish(session, reads)) return 'finished';
   return 'idle';
 }
 
 export function matchesFilter(session: SectionFields, filter: SessionsFilter): boolean {
-  if (filter === 'needs-you') return needsYou(session) || (owesProceed(session) && !busyMark(session));
-  if (filter === 'working') return !needsYou(session) && (session.status === 'working' || session.status === 'prompting' || !!busyMark(session));
+  if (filter === 'needs-you') return needsYou(session) || proceedShown(session);
+  if (filter === 'working') return !needsYou(session) && !proceedShown(session) && (session.status === 'working' || session.status === 'prompting' || !!busyMark(session));
   return true;
 }
 
@@ -162,6 +163,10 @@ export interface SessionGroup {
   section?: StatusSection;
   /** Room groups: the room (its menu kills its live sessions). */
   room?: Room;
+  /** A sub-room's group (Dec 14 2026): drawn right after its parent's, set in; it follows its parent's order and fold. */
+  sub?: boolean;
+  /** A parent room's group: its sessions plus its sub-rooms' listed ones, what its header counts. */
+  subtreeCount?: number;
   /** Room and project groups: the frame colour. */
   color?: string;
   /** Project groups: `host|path`, what this phone's fold and order are kept by. */
@@ -188,21 +193,27 @@ export interface GroupInput {
   projectOrder?: readonly string[];
   /** Recent lists up to RECENT_EXPANDED_LIMIT instead of RECENT_LIMIT (this phone's ⌄⌄, Nov 18 2026). */
   recentExpanded?: boolean;
+  /** Sessions put down from Recent today on this device (recentPutDown.ts, Nov 24 2026): left out before the cut. */
+  putDown?: readonly string[];
 }
 
 const byRecent = (a: Session, b: Session) =>
   (b.lastActivityAt ?? 0) - (a.lastActivityAt ?? 0) || a.sessionId.localeCompare(b.sessionId);
+/** By recent: newest activity first, then A to Z by the shown title, then id, so equal times keep one order. */
+const byNewestActivity = (a: Session, b: Session) =>
+  (b.lastActivityAt ?? 0) - (a.lastActivityAt ?? 0)
+  || sessionDisplayTitle(a).localeCompare(sessionDisplayTitle(b))
+  || a.sessionId.localeCompare(b.sessionId);
 const byLongestWaiting = (a: Session, b: Session) =>
   (a.lastActivityAt ?? 0) - (b.lastActivityAt ?? 0) || a.sessionId.localeCompare(b.sessionId);
 
 const SECTION_ORDER: readonly StatusSection[] = ['needs-you', 'working', 'finished', 'idle'];
 
 /** The listed groups, in the order they are drawn; empty groups are left out. */
-export function groupSessions({ sessions, groupBy, filter, query, rooms, reads, now, showCentral = true, projectOrder = [], recentExpanded = false }: GroupInput): SessionGroup[] {
+export function groupSessions({ sessions, groupBy, filter, query, rooms, reads, now, showCentral = true, projectOrder = [], recentExpanded = false, putDown = [] }: GroupInput): SessionGroup[] {
   // Live, never a floating AI popup (it shows over its own session), filtered and searched.
-  const listed = numberedSessions(sessions).filter(
-    (s) => !s.isFloating && matchesFilter(s, filter) && matchesSearch(s, query),
-  );
+  const live = numberedSessions(sessions).filter((s) => !s.isFloating);
+  const listed = live.filter((s) => matchesFilter(s, filter) && matchesSearch(s, query));
 
   if (groupBy === 'status') {
     const buckets = new Map<StatusSection, Session[]>(SECTION_ORDER.map((k) => [k, []]));
@@ -216,8 +227,9 @@ export function groupSessions({ sessions, groupBy, filter, query, rooms, reads, 
   }
 
   if (groupBy === 'activity') {
-    // The desktop's own ordering for this view (sessionSort), so both list the same order.
-    return listed.length > 0 ? [{ key: 'activity', kind: 'none', title: 'Recent activity', sessions: sortSessionsByActivity(listed) }] : [];
+    // Newest activity first, pinned or not (Nov 27 2026): each row shows its age, so a pinned 2h session
+    // above a 2m one read as unsorted. Pins have their own place in By room.
+    return listed.length > 0 ? [{ key: 'activity', kind: 'none', title: 'Recent activity', sessions: [...listed].sort(byNewestActivity) }] : [];
   }
 
   // By room, Central, Pinned then Recent go first, as the desktop rail's CENTRAL, PINNED and
@@ -226,20 +238,29 @@ export function groupSessions({ sessions, groupBy, filter, query, rooms, reads, 
   // stays in its room.
   const byRoom = groupBy === 'room';
   // Picked with the real limit, never sliced from the 20: the list is ordered pinned-first after the cut.
-  const wideRecent = byRoom ? pickRecentSessions(listed, now, RECENT_EXPANDED_LIMIT) : [];
+  // A session put down today is left out first, so the next most recent takes its slot, as on the desktop.
+  const recentPool = putDown.length > 0 ? listed.filter((s) => !putDown.includes(s.sessionId)) : listed;
+  const wideRecent = byRoom ? pickRecentSessions(recentPool, now, RECENT_EXPANDED_LIMIT) : [];
   const recentHasMore = wideRecent.length > RECENT_LIMIT;
-  const recentIds = (recentExpanded || !recentHasMore ? wideRecent : pickRecentSessions(listed, now)).map((s) => s.sessionId);
-  const items = buildStripItems({ filtered: listed, all: listed, rooms, mode: groupBy, recentIds, showPinned: byRoom, showCentral: byRoom && showCentral });
+  const recentIds = (recentExpanded || !recentHasMore ? wideRecent : pickRecentSessions(recentPool, now)).map((s) => s.sessionId);
+  // While a live session is put down Recent is drawn even when empty, or nothing could put it back.
+  const keepRecent = byRoom && live.some((s) => putDown.includes(s.sessionId));
+  const items = buildStripItems({ filtered: listed, all: listed, rooms, mode: groupBy, recentIds, showPinned: byRoom, showCentral: byRoom && showCentral, keepRecent });
   const groups: SessionGroup[] = [];
   const loose: Session[] = [];
-  const roomGroup = (room: Room, list: Session[], color: string): SessionGroup =>
-    ({ key: `room:${room.id}`, kind: 'room', title: room.name, sessions: list, room, color });
+  const roomGroup = (room: Room, list: Session[], color: string): SessionGroup => {
+    const parent = room.parentId === undefined ? undefined : rooms.find((r) => r.id === room.parentId);
+    return parent
+      ? { key: `room:${room.id}`, kind: 'room', title: room.name, sessions: list, room, color: room.color ?? roomColor(parent), sub: true }
+      : { key: `room:${room.id}`, kind: 'room', title: room.name, sessions: list, room, color };
+  };
   // AASC-55: unfiltered, every room has a group, an empty one too — something
   // to drop a session into, and to reorder, fold or kill like any other. The
   // desktop strip leaves empty rooms out; filtered or searched, so does the phone.
   const showEmptyRooms = groupBy === 'room' && filter === 'all' && !query.trim();
   const framed = new Set(items.flatMap((item) => (item.type === 'room' ? [item.room.id] : [])));
-  const ordered = showEmptyRooms ? roomsInListOrder(rooms) : [];
+  // Tree order (Dec 14 2026): an empty sub-room sits under its parent, after the parent's other sub-rooms in list order.
+  const ordered = showEmptyRooms ? roomsInTreeOrder(rooms) : [];
   const emptyRooms = ordered.filter((r) => !framed.has(r.id));
   const rank = (r: Room) => ordered.indexOf(r);
   const placeEmptyBefore = (room: Room | null) => {
@@ -258,7 +279,8 @@ export function groupSessions({ sessions, groupBy, filter, query, rooms, reads, 
       groups.push({ key: 'recent', kind: 'recent', title: 'Recent', sessions: item.sessions, recentHasMore });
     } else if (item.type === 'room') {
       placeEmptyBefore(item.room);
-      groups.push(roomGroup(item.room, item.sessions, item.color));
+      const g = roomGroup(item.room, item.sessions, item.color);
+      groups.push(item.subtreeCount !== undefined && item.subtreeCount !== item.sessions.length ? { ...g, subtreeCount: item.subtreeCount } : g);
     } else if (item.type === 'project') {
       const { group } = item;
       groups.push({

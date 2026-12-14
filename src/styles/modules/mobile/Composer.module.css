@@ -198,10 +198,25 @@
 .suggest:focus-visible { outline: 2px solid var(--ph-focus); outline-offset: -2px; }
 
 .modelChip {
+  position: relative;
   flex: 0 1 auto;
   min-width: 0;
   margin-left: auto;
   color: var(--ph-text-secondary);
+}
+
+/* The model and the usage read as one runtime line on the right (Dec 14 2026): with both chips' own padding and
+   the row gap between them, the model floated ~24px off on its own. Their facing padding goes and a · joins them;
+   both stay 44px tall and meet edge to edge, so each still owns its own tap area. */
+.chips > .modelChip:has(+ .usageChip) { padding-right: 0; }
+.chips > .modelChip:has(+ .usageChip)::after {
+  content: '·';
+  margin-left: var(--ph-space-1);
+  color: var(--ph-text-tertiary);
+}
+.chips > .modelChip + .usageChip {
+  margin-left: calc(-1 * var(--ph-space-2) + var(--ph-space-1));
+  padding-left: 0;
 }
 
 .modelText {
@@ -409,9 +424,9 @@
   transition: background-color var(--ph-motion-fast) ease;
 }
 
-@media (hover: hover) {
-  .suggestion:hover { background: var(--ph-fill); }
-}
+/* The highlighted row (Dec 10 2026): ↑/↓ and the pointer move it, Tab or Enter picks it. It replaces :hover,
+   so a resting pointer and the keys never light two rows. */
+.suggestion[data-active] { background: var(--ph-fill); }
 
 .suggestion:active { background: var(--ph-fill-strong); }
 .suggestion:focus-visible { outline: 2px solid var(--ph-focus); outline-offset: -2px; }
@@ -483,7 +498,9 @@
   display: flex;
   align-items: center;
   gap: var(--ph-space-1);
-  padding: 0 var(--ph-space-1) var(--ph-space-1);
+  /* Nov 28 2026: 8px right and bottom (was 4px), so the filled ■ and send button sit inset
+     like ＋ on the left rather than against the field's edge. */
+  padding: 0 var(--ph-space-2) var(--ph-space-2) var(--ph-space-1);
 }
 
 .spacer { flex: 1; }
@@ -512,10 +529,10 @@
 }
 
 @media (hover: hover) {
-  .tool:hover:not(:disabled) { background: var(--ph-fill); }
+  .tool:hover:not(:disabled) { background-color: var(--ph-fill); }
 }
 
-.tool:active:not(:disabled) { background: var(--ph-fill-strong); }
+.tool:active:not(:disabled) { background-color: var(--ph-fill-strong); }
 .tool:focus-visible { outline: 2px solid var(--ph-focus); outline-offset: -2px; }
 .tool:disabled { opacity: 0.4; cursor: not-allowed; }
 /* The last answer asks you to proceed (Oct 23 2026): P lit in the approval amber, a reply away. */
@@ -547,7 +564,7 @@
 
 /* The quick reply stays holdable while it can't send (a hold edits it), so it is aria-disabled. */
 .tool[aria-disabled='true'] { opacity: 0.4; cursor: not-allowed; }
-.tool[aria-disabled='true']:active { background: transparent; }
+.tool[aria-disabled='true']:active { background-color: transparent; }
 
 /* ■ Stop beside the send button needs the room on a narrow phone (Nov 13 2026): / and @
    stay in ＋, which lists commands and files too. */
@@ -580,10 +597,13 @@
   min-width: var(--ph-target);
   min-height: var(--ph-target);
   margin: 0;
-  padding: 0 var(--ph-space-3) 0 var(--ph-space-4);
-  border: 0;
+  /* A 36px pill in a 44px tap box (Nov 28 2026): the transparent 4px border is the rest of the
+     target, and the background stops at it. */
+  padding: 0 var(--ph-space-2) 0 var(--ph-space-3);
+  border: 4px solid transparent;
   border-radius: 22px;
   background: var(--ph-accent);
+  background-clip: padding-box;
   color: var(--ph-on-accent);
   font: inherit;
   font-family: var(--ph-font);
@@ -599,7 +619,9 @@
 }
 
 .primary[data-action='deny-and-tell'] {
-  background: var(--ph-danger);
+  /* background-color, not the shorthand: the shorthand resets background-clip and the fill
+     would grow back to the 44px tap box. Same for the state rules below and on .tool. */
+  background-color: var(--ph-danger);
   color: var(--ph-on-danger);
 }
 
@@ -608,10 +630,10 @@
 }
 
 .primary:active:not([aria-disabled='true']) { transform: scale(0.97); }
-.primary:focus-visible { outline: 2px solid var(--ph-focus); outline-offset: 2px; }
+.primary:focus-visible { outline: 2px solid var(--ph-focus); outline-offset: -2px; }
 
 .primary[aria-disabled='true'] {
-  background: var(--ph-fill-strong);
+  background-color: var(--ph-fill-strong);
   color: var(--ph-text-secondary);
   cursor: not-allowed;
 }
@@ -689,7 +711,10 @@
 
 /* ■ beside the send button: the phone's one Stop, a tap away. */
 .stop {
+  /* A 36px circle in the 44px tap box, like the send pill beside it (Nov 28 2026). */
+  border: 4px solid transparent;
   background: var(--ph-fill);
+  background-clip: padding-box;
   color: var(--ph-accent);
 }
 
@@ -727,3 +752,16 @@
    AGENTS tab. */
 [data-desktop-reader] .queueChip,
 [data-desktop-reader] .agentsChip { display: none; }
+
+/* Desktop Formatted view (Dec 11 2026): the status chips sit in the box's toolbar, right-aligned before the mic,
+   stop and send buttons, and wrap there as a group on a narrow panel instead of pushing Send out. */
+.toolbarChips {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+.toolbarChips .chip { min-height: 32px; }

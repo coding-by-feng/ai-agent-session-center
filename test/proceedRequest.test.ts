@@ -40,6 +40,27 @@ describe('asksForProceed', () => {
     expect(asksForProceed(text)).toBe(false);
   });
 
+  it('an imperative reply ending in "and proceed" asks (Nov 30 2026: the rail showed no P)', () => {
+    expect(asksForProceed(
+      'Two paths are open.\n\nReply with the key (or "WeChat only for now") and **proceed** to run the recommended path, or tell me what to change.',
+    )).toBe(true);
+    expect(asksForProceed('Everything is staged. Type the folder name and proceed.')).toBe(true);
+    expect(asksForProceed('Answer the two questions above and proceed when ready.')).toBe(true);
+  });
+
+  it('"… and proceed" is not an ask when it is not the user being told to reply', () => {
+    // The agent's own plan, not an instruction to the user.
+    expect(asksForProceed('Next I will reply to the reviewer and proceed with the merge.')).toBe(false);
+    expect(asksForProceed("I'll reply to the reviewer and proceed with the merge.")).toBe(false);
+    // The agent proceeds, not the user.
+    expect(asksForProceed("Reply with any changes and I'll proceed.")).toBe(false);
+    // Negated, and a question back to the user.
+    expect(asksForProceed('No need to reply with anything and proceed; it runs on its own.')).toBe(false);
+    expect(asksForProceed('Can I proceed?')).toBe(false);
+    // Too far apart to be one instruction.
+    expect(asksForProceed(`Reply with ${'a very long explanation of every option that keeps going '.repeat(3)}and proceed.`)).toBe(false);
+  });
+
   it('only reads the end of the answer: an early mention does not count', () => {
     const early = 'Earlier you said: reply proceed to build.\n\n' + 'Then I built it. '.repeat(80) + '\nAll done.';
     expect(early.length).toBeGreaterThan(PROCEED_TAIL_CHARS);
@@ -100,5 +121,79 @@ describe('lastAnswerAsksForProceed (transcript, for a resumed session)', () => {
   it('false when the last answer does not ask, or there is no answer', () => {
     expect(lastAnswerAsksForProceed([user('go'), assistant([text('All done.')])])).toBe(false);
     expect(lastAnswerAsksForProceed([])).toBe(false);
+  });
+});
+
+// Dec 9 2026: the same asks in other languages (the agent often answers in the person's language).
+describe('asksForProceed in other languages', () => {
+  it.each([
+    ['zh', '确认后请回复「继续」。'],
+    ['zh', '回复 开始 即可动手。'],
+    ['zh', '要我现在开始实施吗？'],
+    ['zh', '需要我继续吗？'],
+    ['zh', '是否开始实施这个方案？'],
+    ['zh', '确认后我就开始实施。'],
+    ['zh-Hant', '要我開始實施嗎？'],
+    ['ja', '続行しますか？'],
+    ['ja', 'この方針で進めてよろしいですか？'],
+    ['ja', '「proceed」と返信してください。'],
+    ['ko', '이대로 진행할까요?'],
+    ['ko', '"proceed"라고 답해 주세요.'],
+    ['es', '¿Procedo?'],
+    ['es', '¿Quieres que continúe con la migración?'],
+    ['es', 'Responde «continuar» y empiezo.'],
+    ['fr', 'Dois-je continuer avec ce plan ?'],
+    ['fr', 'Voulez-vous que je procède ?'],
+    ['fr', 'Répondez « continuer » pour lancer la construction.'],
+    ['de', 'Soll ich fortfahren?'],
+    ['de', 'Möchtest du, dass ich weitermache?'],
+    ['de', 'Antworte mit „weiter“, dann lege ich los.'],
+    ['pt', 'Devo prosseguir com a migração?'],
+    ['pt', 'Quer que eu continue?'],
+    ['pt', 'Responda prosseguir para eu começar.'],
+  ])('asks (%s): %s', (_lang, text) => {
+    expect(asksForProceed(`Here is the plan.\n\n${text}`)).toBe(true);
+  });
+
+  it.each([
+    ['zh', '我会继续实施，完成后告诉你。'],
+    ['zh', '不用回复继续，它已经运行了。'],
+    ['zh', '无需输入开始：已经完成。'],
+    ['zh', '我可以继续吗？可以，密钥也能用。'],
+    ['ja', '続行しました。テストは通りました。'],
+    ['ko', '진행했습니다. 테스트가 통과했습니다.'],
+    ['es', 'Continúo con la siguiente tarea.'],
+    ['es', 'No hace falta responder continuar: ya terminó.'],
+    ['fr', 'Pas besoin de répondre continuer : c\'est fait.'],
+    ['fr', 'Puis-je continuer sans mot de passe ? Oui.'],
+    ['de', 'Ich fahre mit dem nächsten Schritt fort.'],
+    ['pt', 'Não precisa responder prosseguir: já terminou.'],
+  ])('does not ask (%s): %s', (_lang, text) => {
+    expect(asksForProceed(text)).toBe(false);
+  });
+
+  it('only the end counts in any language: an ask quoted earlier, then a long finished answer', () => {
+    expect(asksForProceed(`要我开始实施吗？\n\n${'完成了。'.repeat(200)}`)).toBe(false);
+  });
+});
+
+
+describe('asksForProceed: the ask must end the answer (Dec 10 2026)', () => {
+  const SUMMARY = 'The release docs now say production has run on the owner\'s MacBook Air since 10 December 2026. '
+    + 'It is released by the Mac\'s own GitHub runner, and it is only up while that user is logged in and the Mac is awake. '
+    + 'deploy-linux.sh now covers test, plus the stopped fallback on exmouth-prod. The release scripts still bundle the MCP download into the app.';
+
+  it('a status bullet about another item, then a closing summary, asks nothing', () => {
+    const text = `- Project guides: CLAUDE.md still says the old path; I left it alone.\n- 安装样式 (EE-147): still waiting for your **proceed**.\n\n${SUMMARY}`;
+    expect(asksForProceed(text)).toBe(false);
+  });
+
+  it('an ask followed by one short line still counts', () => {
+    expect(asksForProceed('Shall I proceed with the fix?\n\nNothing is committed.')).toBe(true);
+    expect(asksForProceed('Reply **proceed** to build both passes, or name the surfaces to add or drop (for example, leave HISTORY out).')).toBe(true);
+  });
+
+  it('a long ask paragraph still counts: the text after the ask is in the same paragraph', () => {
+    expect(asksForProceed(`${SUMMARY}\n\nI recommend covers.py with the 0:16 frame. If its output isn't better than the current cover, we revisit the sketch. Reply proceed and I'll try covers.py first and show you the result before touching publish, so nothing goes out before you have seen it and said yes to it.`)).toBe(true);
   });
 });

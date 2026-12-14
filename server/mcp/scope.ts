@@ -5,6 +5,7 @@
 // `sessionsInScope` are for code that judges sessions outside a call (a saved workspace).
 //
 //   global   every session
+//   agenda   no session (the default below): its tools reach the person's task list only
 //   room     the sessions its room lists (`Room.sessionIds`), plus the workers the central itself opened, which the
 //            workspace writer may not have filed into the room yet (workers.ts, by terminal)
 //   project  sessions on this machine whose `projectPath` is the project's folder or anywhere below it
@@ -15,9 +16,11 @@
 // this build does not know) sees nothing: an unclear scope never widens to "everything".
 
 import { sep } from 'node:path';
+import { subtreeSessionIds } from '../../src/lib/roomTree.js';
 import { sessionDisplayTitle } from '../../src/lib/sessionDisplayTitle.js';
 import type { Room } from '../../src/types/room.js';
 import type { Session } from '../../src/types/session.js';
+import { stableIdOf } from '../stableIds.js';
 import { startPending } from '../heardTerminals.js';
 import { planCliOf } from '../planUsageCodec.js';
 import { normalizeFolder } from './paths.js';
@@ -81,8 +84,9 @@ export function isWithin(folder: string, root: string): boolean {
 export type OwnWorkerTest = (s: Session) => boolean;
 
 function roomScope(roomId: string | null, rooms: readonly Room[], ownWorker: OwnWorkerTest | undefined): InScope {
-  if (isBlank(roomId)) return NOTHING;
-  const members = new Set(rooms.find((r) => r.id === roomId)?.sessionIds ?? []);
+  if (roomId === null || isBlank(roomId)) return NOTHING;
+  // The room and its sub-rooms (Dec 14 2026); a sub-room's own central sees its sub-room only (its subtree is itself).
+  const members = subtreeSessionIds(rooms, roomId);
   return (s) => members.has(s.sessionId) || (ownWorker?.(s) ?? false);
 }
 
@@ -99,14 +103,14 @@ function projectScope(folder: string | null): InScope {
  * call's `ToolContext.inScope` and `scopedSessions` are made of (callContext.ts), so the two cannot disagree.
  */
 export function scopePredicate(
-  central: SessionCentralMarker,
+  central: Pick<SessionCentralMarker, 'kind' | 'scopeRef'>,
   rooms: readonly Room[],
   ownWorker?: OwnWorkerTest,
 ): (s: Session) => boolean {
   return scopeOf(central, rooms, ownWorker);
 }
 
-function scopeOf(central: SessionCentralMarker, rooms: readonly Room[], ownWorker: OwnWorkerTest | undefined): InScope {
+function scopeOf(central: Pick<SessionCentralMarker, 'kind' | 'scopeRef'>, rooms: readonly Room[], ownWorker: OwnWorkerTest | undefined): InScope {
   switch (central.kind) {
     case 'global':
       return EVERYTHING;
@@ -114,6 +118,11 @@ function scopeOf(central: SessionCentralMarker, rooms: readonly Room[], ownWorke
       return roomScope(central.scopeRef, rooms, ownWorker);
     case 'project':
       return projectScope(central.scopeRef);
+    case 'self': {
+      // The card on its own terminal, whatever id it has been re-keyed to.
+      const terminalId = central.scopeRef;
+      return terminalId ? (s) => s.terminalId === terminalId : NOTHING;
+    }
     default:
       return NOTHING;
   }
@@ -126,7 +135,7 @@ function scopeOf(central: SessionCentralMarker, rooms: readonly Room[], ownWorke
  * in its folder, so its folder rule already covers them).
  */
 export function isInScope(
-  central: SessionCentralMarker,
+  central: Pick<SessionCentralMarker, 'kind' | 'scopeRef'>,
   s: Session,
   rooms: readonly Room[],
   ownWorker?: OwnWorkerTest,
@@ -136,7 +145,7 @@ export function isInScope(
 
 /** The sessions in the central's scope, in the order given, as a new array. */
 export function sessionsInScope(
-  central: SessionCentralMarker,
+  central: Pick<SessionCentralMarker, 'kind' | 'scopeRef'>,
   sessions: readonly Session[],
   rooms: readonly Room[],
   ownWorker?: OwnWorkerTest,
@@ -162,6 +171,8 @@ export interface SessionCard {
    * tool that takes a session accepts it, as long as it is the start of one id only.
    */
   shortId: string;
+  /** `W-…`: a worker a central opened, the same after every restart; null for any other session. */
+  stableId: string | null;
   /** What the strip calls it: the title, else the project name, else "Unnamed". */
   title: string;
   /** The session's status as AASC keeps it (`idle`, `working`, `approval`, ...). */
@@ -252,6 +263,7 @@ export function toSessionCard(s: Session, rooms: readonly Room[]): SessionCard {
   return {
     id: s.sessionId,
     shortId: shortIdOf(s.sessionId),
+    stableId: stableIdOf(s),
     title: sessionDisplayTitle(s),
     status: s.status,
     started: !startPending(s),

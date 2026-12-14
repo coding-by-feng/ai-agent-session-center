@@ -107,7 +107,7 @@ const keySend = defineTool({
     if (!answer.ok) throw keyRouteFailure(answer);
     const ref = refOf(ctx)(session.sessionId);
     return {
-      data: { id: session.sessionId, shortId: shortIdOf(session.sessionId), key: args.key, sent: true },
+      data: { id: session.sessionId, shortId: refOf(ctx)(session.sessionId), key: args.key, sent: true },
       summary: `Pressed ${args.key} in ${ref}. Watch the session (session_get, terminal_read) for what it did.`,
       activity: [{ summary: `Pressed ${args.key}.`, targetSessionId: session.sessionId, detail: { key: args.key } }],
     };
@@ -134,7 +134,7 @@ const terminalClear = defineTool({
     if (!answer.ok) throw keyRouteFailure(answer);
     const ref = refOf(ctx)(session.sessionId);
     return {
-      data: { id: session.sessionId, shortId: shortIdOf(session.sessionId), terminalId, cleared: true },
+      data: { id: session.sessionId, shortId: refOf(ctx)(session.sessionId), terminalId, cleared: true },
       summary: `Cleared the terminal output of ${ref}.`,
       activity: [{ summary: 'Cleared a terminal’s output.', targetSessionId: session.sessionId }],
     };

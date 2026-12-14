@@ -16,6 +16,7 @@ const eligible: LiveHintInputs = {
   scene3dEnabled: false,
   boardShown: true,
   panelOpen: false,
+  guideActive: false,
 };
 
 describe('shouldShowLiveHint', () => {
@@ -29,6 +30,7 @@ describe('shouldShowLiveHint', () => {
     ['with the 3D scene on, where there is no board', { scene3dEnabled: true }],
     ['while there is no board: loading, or no sessions yet', { boardShown: false }],
     ['while a session panel covers the page', { panelOpen: true }],
+    ['while the Getting started guide is up: its Open step says the same', { guideActive: true }],
   ])('hides %s', (_why, over) => {
     expect(shouldShowLiveHint({ ...eligible, ...over })).toBe(false);
   });

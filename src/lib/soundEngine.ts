@@ -32,6 +32,9 @@ export type SoundName =
 /** The sounds an alerted session makes: a siren for approval, bells for completion. */
 export type LoudSoundName = 'siren' | 'bells';
 
+/** A voice call's quiet cues (Dec 9 2026): a soft tick while the called session works, a chime when it stops. */
+export type CallCueName = 'thinkTick' | 'doneChime';
+
 /** One frequency step of a voice: `at` seconds after the voice starts, glide (linearly) to `hz`. */
 interface FreqStep { at: number; hz: number }
 
@@ -443,6 +446,24 @@ export class SoundEngine {
     const out = this.loudOut();
     if (name === 'siren') this.siren(out, 1);
     else this.bells(out, 1);
+  }
+
+  /**
+   * A voice call's cue (Dec 9 2026), kept very quiet (about 15% of the volume slider) so the call's microphone
+   * hardly hears it. Like `preview`, it doesn't wait for the unlock: the person clicked Call to start the call.
+   */
+  playCallCue(name: CallCueName): void {
+    const out = this.getCtx().destination;
+    const level = this.volume * 0.15;
+    if (name === 'thinkTick') {
+      // "tick-tock": two short, soft sine taps, 120 ms in all.
+      this.voice(out, level, 'sine', 0, 0.05, [{ at: 0, hz: 880 }], true);
+      this.voice(out, level * 0.8, 'sine', 0.07, 0.05, [{ at: 0, hz: 660 }], true);
+    } else {
+      // Two rising notes, left to ring out.
+      this.voice(out, level * 1.4, 'triangle', 0, 0.25, [{ at: 0, hz: 784 }], true);
+      this.voice(out, level * 1.4, 'triangle', 0.12, 0.35, [{ at: 0, hz: 1175 }], true);
+    }
   }
 
   /** Tear down the AudioContext. */

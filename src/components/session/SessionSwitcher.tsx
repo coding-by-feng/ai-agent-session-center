@@ -10,21 +10,26 @@ import { useMemo, useCallback, useState, useRef, useEffect } from 'react';
 import type { Session } from '@/types';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useUiStore, type SessionSortMode } from '@/stores/uiStore';
+import { useRemoteViewStore } from '@/stores/remoteViewStore';
 import { useRoomStore } from '@/stores/roomStore';
+import { subtreeSessionIds } from '@/lib/roomTree';
 import { useLabelStore } from '@/stores/labelStore';
 import { useQueueStore } from '@/stores/queueStore';
 import { useRoomDragReorder } from '@/hooks/useRoomDragReorder';
+import { mergeProjectOrder } from '@/lib/projectGroups';
 import type { RoomDragRect } from '@/lib/roomDragReorder';
 import { RECENT_EXPANDED_LIMIT, RECENT_LIMIT } from '@/lib/recentSessions';
 import { SESSION_SEARCH_FOCUS_EVENT, stripSessionOrder } from '@/lib/sessionStrip';
 import SearchInput from '@/components/ui/SearchInput';
 import { useCompletionAttention, useSessionStrip } from '@/hooks/useSessionStrip';
 import LabelPicker, { LabelChip } from './LabelPicker';
+import BuiltinSeats from './BuiltinSeats';
 import CentralBadge from './CentralBadge';
 import WorkerBadge from './WorkerBadge';
 import HandsOffToggle from './HandsOffToggle';
 import AutomationToggle from './AutomationToggle';
 import PlanUsageChip from './PlanUsageChip';
+import DiskChip from './DiskChip';
 import { IS_LITE } from '@/lib/edition';
 import SessionRuntimeChip from './SessionRuntimeChip';
 import { resolveRuntimeDisplay } from '@/lib/sessionRuntime';
@@ -32,11 +37,15 @@ import ProjectFrameHeader from './ProjectFrameHeader';
 import SessionViewMenu from './SessionViewMenu';
 import RecentLimitToggle from './RecentLimitToggle';
 import RecentPutDownMenu from './RecentPutDownMenu';
+import RoomAlertToggle from './RoomAlertToggle';
+import RoomAlertLevelPicker from './RoomAlertLevelPicker';
 import { isAlerting } from '@/lib/alertNotify';
+import { useSessionAlert } from '@/lib/sessionAlertLevel';
 import { useRecentPutDownStore } from '@/stores/recentPutDownStore';
 import NewButton from './NewButton';
 import BuiltinFrame from './BuiltinFrame';
 import { FrameCollapseIcon, PutDownIcon } from './SessionFrameIcons';
+import AgendaPanelButton from './AgendaPanelButton';
 import DetachIcon from '@/components/ui/DetachIcon';
 import IconButton from '@/components/ui/IconButton';
 import {
@@ -59,15 +68,20 @@ import { useShortcutStore } from '@/stores/shortcutStore';
 import { keyComboToGlyphs, keyComboToString } from '@/lib/shortcutKeys';
 import chipStyles from '@/styles/modules/Chip.module.css';
 import Tooltip from '@/components/ui/Tooltip';
+import ProjectPathLine from './ProjectPathLine';
 import SessionPromptPeek from './SessionPromptPeek';
 import { PEEK_HOVER_DELAY_MS } from '@/lib/promptPeek';
 import { tooltips } from '@/lib/tooltips';
-import { ASLEEP, LIMIT, PROCEED, STATUS_COLORS, STATUS_LEGEND, busyMark, isUsageLimited, limitLabel, owesProceed, statusColor, statusLabel as statusWords, statusOrCompacting } from '@/lib/sessionStatusStyle';
+import { ASLEEP, BACKGROUND, LIMIT, PROCEED, STATUS_COLORS, STATUS_LEGEND, busyMark, isUsageLimited, limitLabel, proceedShown, statusColor, statusLabel as statusWords, statusOrCompacting } from '@/lib/sessionStatusStyle';
 import { detectAgentKind } from '@/lib/cliDetect';
 import { launcherForKind } from '@/components/layout/cliLaunchers';
 import StatusGlyph from './StatusGlyph';
 import StatusBadge from './StatusBadge';
 import { isPopoutWindow } from '@/lib/windowRole';
+import RemoteComputerFrames from './RemoteComputerFrames';
+import { useRemoteStripData } from '@/hooks/useRemoteStripData';
+import { useComputerFilterStore } from '@/stores/remoteChecksStore';
+import { buildRemoteFrames, resolveComputerFilter, showsLocal } from '@/lib/remoteStrip';
 import styles from '@/styles/modules/DetailPanel.module.css';
 
 const RECENT_FRAME_KEY = 'builtin:recent';
@@ -120,7 +134,11 @@ export default function SessionSwitcher({
     // The current session is listed too. Re-selecting it would record it as
     // its own "previous session" (selectSession stores the outgoing id), which
     // silently breaks the switch-to-previous shortcut — so it is a no-op.
-    if (id === currentSession.sessionId) return;
+    if (id === currentSession.sessionId) {
+      // …but it does leave another computer's session shown in its place (selectSession would have).
+      useRemoteViewStore.getState().clear();
+      return;
+    }
     acknowledgeAttention(id);
     onSwitch(id);
   }, [onSwitch, currentSession.sessionId, acknowledgeAttention]);
@@ -153,6 +171,7 @@ export default function SessionSwitcher({
   // Folded-to-a-sliver state only applies to the left rail.
   const isRailCollapsed = isVertical && navRailCollapsed;
   const toggleRoomCollapse = useRoomStore((s) => s.toggleCollapse);
+  const allRooms = useRoomStore((s) => s.rooms);
   const setRoomListOrder = useRoomStore((s) => s.setListOrder);
 
   const selectedRoomIds = useUiStore((s) => s.selectedRoomIds);
@@ -179,6 +198,19 @@ export default function SessionSwitcher({
     recentHasMore,
     recentPutDown,
   } = useSessionStrip(sessions, currentSession.sessionId, stripQuery);
+
+  // Other computers' shared sessions, after this computer's frames (Nov 29 2026). Full only, main window only, and
+  // asked only while the list is on screen.
+  const remote = useRemoteStripData(!IS_LITE && !maximized && !isPopoutWindow());
+  const storedComputerFilter = useComputerFilterStore((s) => s.filter);
+  const setComputerFilter = useComputerFilterStore((s) => s.setFilter);
+  const remoteComputers = useMemo(() => remote.computers.filter((c) => c.status === 'active'), [remote.computers]);
+  const computerFilter = resolveComputerFilter(storedComputerFilter, remoteComputers.map((c) => c.id));
+  const remoteFrames = useMemo(
+    () => buildRemoteFrames(remoteComputers, remote.checks, computerFilter, stripQuery),
+    [remoteComputers, remote.checks, computerFilter, stripQuery],
+  );
+  const showLocalSessions = showsLocal(computerFilter);
 
   // The `searchSessions` shortcut (`/`): bring the list back if it is folded or
   // hidden behind a maximized panel, then focus the box once it is drawn.
@@ -217,7 +249,8 @@ export default function SessionSwitcher({
   // array, or a click on ▼ could jump over an invisible room with no
   // observable effect.
   const visibleRoomIds = useMemo(
-    () => tabRenderItems.filter((i) => i.type === 'room').map((i) => i.room.id),
+    // Sub-room frames follow their parent (Dec 14 2026): they take no part in room reordering.
+    () => tabRenderItems.filter((i) => i.type === 'room' && !i.sub).map((i) => (i.type === 'room' ? i.room.id : '')),
     [tabRenderItems],
   );
 
@@ -277,6 +310,40 @@ export default function SessionSwitcher({
   const getPinnedEl = useCallback((id: string) => pinnedElsRef.current.get(id), []);
   const pinnedDrag = useRoomDragReorder(pinnedIds, getPinnedRects, commitPinnedOrder, getPinnedEl);
 
+  // ---- Drag / ▲▼ to reorder PROJECT frames (Dec 3 2026) ----
+  // The room gesture and carry preview, on the project frames. The order is this device's
+  // (uiStore `projectOrder`); a move saves every shown frame's key, keeping hidden ones' slots.
+  const projectOrder = useUiStore((s) => s.projectOrder);
+  const setProjectOrder = useUiStore((s) => s.setProjectOrder);
+  const visibleProjectKeys = useMemo(
+    () => tabRenderItems.flatMap((i) => (i.type === 'project' ? [i.group.key] : [])),
+    [tabRenderItems],
+  );
+  const projectElsRef = useRef<Map<string, HTMLElement>>(new Map());
+  const registerProjectEl = useCallback((key: string, el: HTMLElement | null) => {
+    if (el) projectElsRef.current.set(key, el);
+    else projectElsRef.current.delete(key);
+  }, []);
+  const getProjectRects = useCallback((): RoomDragRect[] => visibleProjectKeys.flatMap((id) => {
+    const el = projectElsRef.current.get(id);
+    if (!el) return [];
+    const r = el.getBoundingClientRect();
+    return [{ id, top: r.top, bottom: r.bottom }];
+  }), [visibleProjectKeys]);
+  const commitProjectOrder = useCallback((keys: string[]) => {
+    setProjectOrder(mergeProjectOrder(keys, projectOrder));
+  }, [setProjectOrder, projectOrder]);
+  const getProjectEl = useCallback((key: string) => projectElsRef.current.get(key), []);
+  const projectDrag = useRoomDragReorder(visibleProjectKeys, getProjectRects, commitProjectOrder, getProjectEl);
+  const moveProject = useCallback((key: string, direction: -1 | 1) => {
+    const idx = visibleProjectKeys.indexOf(key);
+    const swapIdx = idx + direction;
+    if (idx === -1 || swapIdx < 0 || swapIdx >= visibleProjectKeys.length) return;
+    const next = [...visibleProjectKeys];
+    [next[idx], next[swapIdx]] = [next[swapIdx], next[idx]];
+    commitProjectOrder(next);
+  }, [visibleProjectKeys, commitProjectOrder]);
+
   const moveRoom = useCallback((roomId: string, direction: -1 | 1) => {
     const idx = visibleRoomIds.indexOf(roomId);
     const swapIdx = idx + direction;
@@ -309,7 +376,7 @@ export default function SessionSwitcher({
 
   // The built-in frames (CENTRAL, PINNED, RECENT) list second copies of cards that are
   // also in their own rooms (see BuiltinFrame).
-  // RECENT's copies also carry ⤓ Put down (Nov 23 2026, recentPutDown.ts): out of RECENT for the rest of today.
+  // RECENT's copies also carry Put down (Nov 23 2026, recentPutDown.ts): out of RECENT for the rest of today.
   const copyCards = (list: Session[], { putDown = false } = {}) =>
     list.map((s) => (
       <SessionTabCard
@@ -462,6 +529,8 @@ export default function SessionSwitcher({
       </IconButton>
     </span>
   ) : null;
+  // Only where useAgendaToggle answers the button: no AGENDA in Lite or in a pop-out window.
+  const showAgendaButton = !IS_LITE && !isPopoutWindow();
   const canPopOutSession = !IS_LITE && typeof window !== 'undefined' && !!window.electronAPI?.openSessionWindow;
   const handleDetachSession = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
@@ -539,6 +608,32 @@ export default function SessionSwitcher({
     );
   }
 
+  // Hide or reshow the built-in PINNED frame: Rooms view only, not while maximized (the strip
+  // is hidden); it stays when nothing is pinned, so the setting can be changed.
+  const pinnedToggle = showPinnedToggle ? (
+    <span className={styles.switcherPinnedToggle}>
+      <IconButton
+        size="sm"
+        label={pinnedCopy.label}
+        description={pinnedCopy.description}
+        pressed={!pinnedRoomHidden}
+        onClick={togglePinnedRoomHidden}
+      >
+        <PinnedFrameIcon />
+      </IconButton>
+    </span>
+  ) : null;
+  const minimizeButton = onClose ? (
+    // switcherMinimizeBtn: the phone breakpoint pulls it to the FRONT of the
+    // wrap order (it is how you get back to the session list). On the wrapper:
+    // Tooltip wraps the button in a span, and that span is the flex item.
+    <span className={styles.switcherMinimizeBtn}>
+      <IconButton size="sm" label="Minimize" ariaLabel="Minimize session panel" onClick={onClose}>
+        <MinimizeIcon />
+      </IconButton>
+    </span>
+  ) : null;
+
   return (
     <div className={`${styles.switcherBar}${isVertical ? ` ${styles.switcherBarVertical}` : ''}`}>
       {/* ── Top row: current session name + meta controls ── */}
@@ -547,15 +642,31 @@ export default function SessionSwitcher({
         <div className={styles.switcherNameDisplay}>
           {/* The CLI's plan limits — first, so it is the top-left corner. Never in
               .switcherMeta below: that row's icon count is what the rail is sized for.
-              The left rail (Nov 18 2026) seats the model · effort · context chip beside it on
-              one usage line; the top bar keeps that chip in .switcherMeta. */}
+              The left rail's usage line holds the account and machine readings (plan, disk).
+              The model · effort · context chip sat on it Nov 18–29 2026, but beside the disk
+              chip the 213px line left its model name 0px; it now sits with the session's
+              state in .switcherMeta, as in the top bar. */}
           {isVertical ? (
             <div className={styles.switcherUsageLine}>
               <PlanUsageChip session={currentSession} />
-              {hasRuntimeChip && <SessionRuntimeChip session={currentSession} />}
+              {/* The disk this session works on (Nov 26 2026): room left, amber when low, red near full. */}
+              {!IS_LITE && <DiskChip sessionId={currentSession.sessionId} />}
+              {/* The panel's own buttons (Dec 2 2026): « fold · PINNED frame · − minimize, at the
+                  line's right end. They shared the View / ＋ New row with the session's controls;
+                  up here they use the half of the line the two chips leave empty. */}
+              <span className={styles.switcherPanelButtons}>
+                {/* Agenda (Dec 5 2026): app-level, so it sits with the panel's own buttons, not the session's. */}
+                {showAgendaButton && <AgendaPanelButton />}
+                {collapseRail}
+                {pinnedToggle}
+                {minimizeButton}
+              </span>
             </div>
           ) : (
-            <PlanUsageChip session={currentSession} />
+            <>
+              <PlanUsageChip session={currentSession} />
+              {!IS_LITE && <DiskChip sessionId={currentSession.sessionId} />}
+            </>
           )}
           {/* The session's number — the badge its card carries, and what the switch
               shortcuts use. The status dot that sat beside it repeated the status
@@ -704,9 +815,13 @@ export default function SessionSwitcher({
           {currentSession.central && (
             <CentralBadge central={currentSession.central} className={styles.switcherCentral} />
           )}
-          {secondaryName && (
+          {/* The project folder (Dec 3 2026): hover or focus shows its full path, a click shows it here. Keyed by
+              session, so switching session shows the name again. */}
+          {secondaryName && (currentSession.projectPath ? (
+            <ProjectPathLine key={currentSession.sessionId} name={secondaryName} path={currentSession.projectPath} />
+          ) : (
             <span className={styles.switcherProject}>{secondaryName}</span>
-          )}
+          ))}
         </div>
 
         {/* ── Progress remark — under the title, above the controls ──
@@ -759,7 +874,7 @@ export default function SessionSwitcher({
           {/* Claude: the model · effort it runs on NOW, following /model and /effort live.
               Others (Codex) report neither, so they keep the launch model as plain text. */}
           {hasRuntimeChip ? (
-            !isVertical && <SessionRuntimeChip session={currentSession} />
+            <SessionRuntimeChip session={currentSession} />
           ) : model && (
             /* title: the badge is clamped to one ellipsised line (see
                .detailModel), so hover is the only way to read a long id. */
@@ -782,6 +897,9 @@ export default function SessionSwitcher({
             selectedRoomIds={selectedRoomIds}
             onToggleRoom={toggleRoom}
             onClearRooms={clearRoomFilter}
+            computers={remoteComputers}
+            computerFilter={computerFilter}
+            onComputerFilterChange={setComputerFilter}
             compact={isCompact}
             onToggleCompact={toggleCardDisplayMode}
             navPosition={navPosition}
@@ -796,38 +914,15 @@ export default function SessionSwitcher({
           {!isPopoutWindow() && (
             <div className={styles.switcherLaunch}>
               <NewButton />
-              {collapseRail}
             </div>
           )}
           {/* Hide or reshow the built-in PINNED frame. Rooms view only (the other
               views draw no built-in frames), and not while maximized (the strip
               is hidden). It stays when nothing is pinned, so the setting can be
               changed. Outside the launch pair: a popped-out window has the strip too. */}
-          {showPinnedToggle && (
-            <span className={styles.switcherPinnedToggle}>
-              <IconButton
-                size="sm"
-                label={pinnedCopy.label}
-                description={pinnedCopy.description}
-                pressed={!pinnedRoomHidden}
-                onClick={togglePinnedRoomHidden}
-              >
-                <PinnedFrameIcon />
-              </IconButton>
-            </span>
-          )}
-          {onClose && (
-            // switcherMinimizeBtn: the phone breakpoint pulls it to the FRONT of the
-            // wrap order (it is how you get back to the session list). On the wrapper:
-            // Tooltip wraps the button in a span, and that span is the flex item.
-            <span className={styles.switcherMinimizeBtn}>
-              <IconButton size="sm" label="Minimize" ariaLabel="Minimize session panel" onClick={onClose}>
-                <MinimizeIcon />
-              </IconButton>
-            </span>
-          )}
-          {/* A popped-out window has no launch group: « keeps its own place at the end there. */}
-          {isPopoutWindow() && collapseRail}
+          {/* In the rail these two sit on the usage line instead, after « (Dec 2 2026). */}
+          {!isVertical && pinnedToggle}
+          {!isVertical && minimizeButton}
         </div>
       </div>
 
@@ -844,7 +939,7 @@ export default function SessionSwitcher({
       {!maximized && filteredSessions.length > 0 && isVertical && stripSearchBox}
 
       {/* ── Session tab strip ── (hidden when the panel is maximized) */}
-      {!maximized && filteredSessions.length > 0 && (
+      {!maximized && (filteredSessions.length > 0 || remoteFrames.length > 0) && (
         <div className={`${styles.sessionTabStrip}${roomDrag.draggingId || pinnedDrag.draggingId ? ` ${styles.roomDragActive}` : ''}`}>
           {!isVertical && stripSearchBox}
           {searching && matchedSessions.length === 0 && (
@@ -852,7 +947,7 @@ export default function SessionSwitcher({
               No session matches “{stripQuery.trim()}”{selectedRoomIds.size > 0 ? ' in the rooms shown' : ''}.
             </p>
           )}
-          {tabRenderItems.map((item) => {
+          {showLocalSessions && tabRenderItems.map((item) => {
             if (item.type === 'central') {
               return (
                 <BuiltinFrame
@@ -864,6 +959,7 @@ export default function SessionSwitcher({
                   onToggleCollapse={toggleCentralRoomCollapsed}
                   count={item.sessions.length}
                 >
+                  <BuiltinSeats onOpen={handleSwitch} />
                   {copyCards(item.sessions)}
                 </BuiltinFrame>
               );
@@ -908,11 +1004,17 @@ export default function SessionSwitcher({
               const { group } = item;
               // A search opens every frame: a match must not hide in a folded one.
               const collapsed = collapsedProjects.has(group.key) && !searching;
+              const projectIdx = visibleProjectKeys.indexOf(group.key);
+              const projectShift = projectDrag.shifts.get(group.key);
               return (
                 <div
                   key={group.key}
-                  className={`${styles.sessionTabRoomGroup} ${styles.projectGroup}${collapsed ? ` ${styles.sessionTabRoomGroupCollapsed}` : ''}`}
-                  style={{ '--room-color': item.color } as React.CSSProperties}
+                  ref={(el) => registerProjectEl(group.key, el)}
+                  className={`${styles.sessionTabRoomGroup} ${styles.projectGroup}${collapsed ? ` ${styles.sessionTabRoomGroupCollapsed}` : ''}${projectDrag.draggingId === group.key ? ` ${styles.roomGroupDragging}` : ''}`}
+                  style={{
+                    '--room-color': item.color,
+                    '--room-shift': projectShift ? `${projectShift}px` : undefined,
+                  } as React.CSSProperties}
                   title={group.local ? group.path : `${group.host}:${group.path}`}
                   role="group"
                   aria-label={`Project ${group.label}`}
@@ -923,6 +1025,13 @@ export default function SessionSwitcher({
                     collapsed={collapsed}
                     onToggleCollapse={() => toggleProjectCollapsed(group.key)}
                     foldable={!searching}
+                    reorder={searching ? undefined : {
+                      // Rail only, as for rooms: the drop maths compares Y.
+                      onDragPointerDown: isVertical ? (e) => projectDrag.onPointerDown(e, group.key) : undefined,
+                      canMoveUp: projectIdx > 0,
+                      canMoveDown: projectIdx >= 0 && projectIdx < visibleProjectKeys.length - 1,
+                      onMove: (direction) => moveProject(group.key, direction),
+                    }}
                   />
                   {!collapsed &&
                     group.sessions.map((s) => (
@@ -941,10 +1050,13 @@ export default function SessionSwitcher({
             }
             if (item.type === 'room') {
               const collapsed = item.room.collapsed && !searching;
-              // Live (killable) sessions in this room, independent of the room
-              // filter — ended cards and dropped ids don't count. The kill icon
+              // A sub-room's frame (Dec 14 2026) folds away with its parent's.
+              const isSub = item.sub === true;
+              if (isSub && !searching && allRooms.find((r) => r.id === item.room.parentId)?.collapsed) return null;
+              // Live (killable) sessions in this room and its sub-rooms, independent of the
+              // room filter — ended cards and dropped ids don't count. The kill icon
               // is hidden when there's nothing to kill.
-              const roomLiveCount = item.room.sessionIds.reduce((n, id) => {
+              const roomLiveCount = [...subtreeSessionIds(allRooms, item.room.id)].reduce((n, id) => {
                 const s = sessions.get(id);
                 return s && s.status !== 'ended' ? n + 1 : n;
               }, 0);
@@ -959,12 +1071,14 @@ export default function SessionSwitcher({
                 <div
                   key={item.room.id}
                   ref={(el) => registerRoomEl(item.room.id, el)}
-                  className={`${styles.sessionTabRoomGroup}${collapsed ? ` ${styles.sessionTabRoomGroupCollapsed}` : ''}${roomDrag.draggingId === item.room.id ? ` ${styles.roomGroupDragging}` : ''}`}
+                  className={`${styles.sessionTabRoomGroup}${isSub ? ` ${styles.subRoomGroup}` : ''}${collapsed ? ` ${styles.sessionTabRoomGroupCollapsed}` : ''}${roomDrag.draggingId === item.room.id ? ` ${styles.roomGroupDragging}` : ''}`}
                   style={{
                     '--room-color': item.color,
                     '--room-shift': roomShift ? `${roomShift}px` : undefined,
                   } as React.CSSProperties}
                   title={item.room.name}
+                  role="group"
+                  aria-label={isSub ? `Sub-room ${item.room.name}` : `Room ${item.room.name}`}
                 >
                   <span className={styles.sessionTabRoomGroupLabel}>{item.room.name}</span>
                   {/* Header controls live in one flex row so the drag handle,
@@ -974,7 +1088,7 @@ export default function SessionSwitcher({
                       stack each icon onto its own row. The session cards
                       render as siblings below and keep their column stacking.
                       Order is deliberate: grab (drag) → structural (collapse)
-                      → reorder (▲▼) → destructive (skull) LAST, so the two
+                      → reorder (▲▼) → room Alert (bell) → destructive (skull) LAST, so the two
                       reorder buttons never sit immediately next to the
                       one-click "kill all" action.
                       The hairline dividers are load-bearing, not decoration:
@@ -992,7 +1106,7 @@ export default function SessionSwitcher({
                         would visibly break the row. ▲▼ still reorder there. */}
                     {/* No reordering while a search hides rooms: ▲▼ would hop over
                         the hidden ones and renumber only the rooms shown. */}
-                    {isVertical && !searching && (
+                    {isVertical && !searching && !isSub && (
                       <span
                         className={styles.roomDragHandle}
                         title="Drag to reorder this room"
@@ -1019,6 +1133,8 @@ export default function SessionSwitcher({
                     >
                       <FrameCollapseIcon collapsed={collapsed} />
                     </button>
+                    {!isSub && (
+                    <>
                     <span className={styles.roomHeaderDivider} aria-hidden="true" />
                     <button
                       type="button"
@@ -1048,8 +1164,24 @@ export default function SessionSwitcher({
                     </button>
                     </>
                     )}
+                    </>
+                    )}
                     {roomLiveCount > 0 && (
                       <>
+                      {/* The room's alert level (Full, RoomAlertLevelPicker, Nov 25 2026); Lite keeps the one-shot
+                          room Alert (roomAlert.ts). Its own cluster, before the skull, which stays last behind its
+                          own divider. */}
+                      <span className={styles.roomHeaderDivider} aria-hidden="true" />
+                      {IS_LITE ? (
+                        <RoomAlertToggle roomName={item.room.name} sessionIds={item.room.sessionIds} sessions={sessions} />
+                      ) : (
+                        <RoomAlertLevelPicker
+                          roomId={item.room.id}
+                          roomName={item.room.name}
+                          sessionIds={item.room.sessionIds}
+                          sessions={sessions}
+                        />
+                      )}
                       <span className={styles.roomHeaderDivider} aria-hidden="true" />
                       <button
                         type="button"
@@ -1066,7 +1198,7 @@ export default function SessionSwitcher({
                       </>
                     )}
                     {collapsed && (
-                      <span className={styles.roomCollapsedCount}>{item.sessions.length}</span>
+                      <span className={styles.roomCollapsedCount}>{item.subtreeCount ?? item.sessions.length}</span>
                     )}
                   </div>
                   {!collapsed &&
@@ -1096,6 +1228,7 @@ export default function SessionSwitcher({
               />
             );
           })}
+          <RemoteComputerFrames frames={remoteFrames} vertical={isVertical} divider={showLocalSessions} />
         </div>
       )}
     </div>
@@ -1103,9 +1236,10 @@ export default function SessionSwitcher({
 }
 
 /** The rail P's name (Oct 23 2026): what is owed, and since when. */
-function proceedTitle(at: number | null | undefined): string {
+function proceedTitle(at: number | null | undefined, shellsRunning = false): string {
   const since = at ? ` (since ${new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })})` : '';
-  return `Asks you to proceed${since}. Click to send “proceed”`;
+  // The P hides the background ↻ (Dec 2 2026), so its name keeps that fact.
+  return `Asks you to proceed${since}${shellsRunning ? ' · background shells still running' : ''}. Click to send “proceed”`;
 }
 
 function SessionTabCard({
@@ -1125,7 +1259,7 @@ function SessionTabCard({
    *  session. It looks the same, but leaves aria-current to the copy in the
    *  session's own room: one list should announce one current item. */
   isCopy?: boolean;
-  /** A RECENT copy: shows ⤓ Put down (hides it from RECENT for the rest of today). */
+  /** A RECENT copy: shows Put down (hides it from RECENT for the rest of today). */
   canPutDown?: boolean;
   onSwitch: (id: string) => void;
   isCompact: boolean;
@@ -1137,6 +1271,8 @@ function SessionTabCard({
   const busy = busyMark(session);
   // Stopped on the plan's usage limit (Nov 18 2026): the hourglass outranks the busy marks, the P and the ✓.
   const limited = isUsageLimited(session);
+  // The P outranks background shells, not a compaction (Dec 2 2026): the reply is what is owed.
+  const proceed = !limited && !session.asleepAt && proceedShown(session);
   const color = limited ? statusColor(LIMIT) : busy ? statusColor(busy) : STATUS_COLORS[session.status] ?? 'var(--text-dim)';
   const railStatus = session.asleepAt ? ASLEEP : limited ? LIMIT : busy ?? session.status;
   const statusTitle = session.asleepAt
@@ -1216,13 +1352,15 @@ function SessionTabCard({
 
   // The rail runs down the left, so the peek opens beside it; the top strip's opens below.
   const peekPlacement = useUiStore((s) => (s.navPosition === 'left' && !s.maximized ? 'right' : 'bottom'));
-  // Alert on (Nov 23 2026, lib/alertNotify.ts): the card rings while it finished unseen or needs you.
-  const alerting = isAlerting(session, { isCurrent, finishedUnseen: !!needsAttention });
+  // Alert on (Nov 23 2026, lib/alertNotify.ts): the card rings while it finished unseen or needs you, when its alert
+  // level glows (Nov 25 2026, lib/sessionAlertLevel.ts).
+  const { outputs: alertOutputs } = useSessionAlert(session);
+  const alerting = isAlerting(session, { isCurrent, finishedUnseen: !!needsAttention, glow: alertOutputs.glow });
 
   // Hover peeks at the session (Oct 23 2026): its name, where it runs, your remark and
   // the last prompts you typed, in place of the native "title · project · status" title.
   // The prompts are whole (Oct 29), so the pointer may move in to scroll a long one.
-  return (
+  const card = (
     <Tooltip
       label={title}
       content={<SessionPromptPeek session={session} />}
@@ -1258,23 +1396,11 @@ function SessionTabCard({
       >
         &#x1F4CC;
       </span>
-      {canPutDown && (
-        // Beside the pin, drawn the same way: absolute, so showing it on hover moves nothing in the row.
-        <span
-          className={styles.sessionTabPutDown}
-          onClick={handlePutDownClick}
-          title="Put down for today — hide from Recent until midnight (it stays in its room)"
-          aria-label="Put down from Recent for today"
-        >
-          <PutDownIcon />
-        </span>
-      )}
-
       {/* Top-right corner badge. When the session has just finished work it
           shows the green ✓ "completed" badge; otherwise it shows a distinct
           per-status glyph (approval "!", input "?", working spinner, etc.) so
           statuses are tellable apart by icon, not colour alone. */}
-      {!busy && !limited && owesProceed(session) ? (
+      {proceed ? (
         // Its last answer asks you to reply "proceed" (Oct 23 2026): outranks the ✓, and shows on
         // the current card too, since looking at it is not the reply.
         <span
@@ -1282,8 +1408,8 @@ function SessionTabCard({
           onClick={handleProceedClick}
           data-testid="session-tab-proceed"
           role="img"
-          aria-label={proceedTitle(session.pendingProceedAt)}
-          title={proceedTitle(session.pendingProceedAt)}
+          aria-label={proceedTitle(session.pendingProceedAt, busy === BACKGROUND)}
+          title={proceedTitle(session.pendingProceedAt, busy === BACKGROUND)}
         >
           <StatusGlyph status={PROCEED} />
         </span>
@@ -1405,5 +1531,25 @@ function SessionTabCard({
       )}
     </button>
     </Tooltip>
+  );
+  if (!canPutDown) return card;
+
+  // RECENT's Put down (Nov 24 2026): its own button BESIDE the card's, never inside it (a button may not hold a
+  // button, and the card's peek would open over this hint). The host is the card's box: absolute, so showing the
+  // control on hover or focus moves nothing in the row before a click lands.
+  return (
+    <div className={styles.sessionTabPutDownHost}>
+      {card}
+      <Tooltip {...tooltips.recentPutDown} placement="top" triggerClassName={styles.sessionTabPutDownSlot}>
+        <button
+          type="button"
+          className={styles.sessionTabPutDown}
+          onClick={handlePutDownClick}
+          aria-label="Put down from Recent for today"
+        >
+          <PutDownIcon />
+        </button>
+      </Tooltip>
+    </div>
   );
 }

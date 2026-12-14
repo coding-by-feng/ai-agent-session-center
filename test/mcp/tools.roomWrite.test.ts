@@ -59,6 +59,7 @@ describe('roomRight: the rights table of Ruling P3-12', () => {
       create: { global: 'any', room: 'denied', project: 'any' },
       rename: { global: 'any', room: 'own', project: 'denied' },
       color: { global: 'any', room: 'own', project: 'denied' },
+      'alert-level': { global: 'any', room: 'own', project: 'denied' },
       delete: { global: 'any', room: 'denied', project: 'denied' },
       move: { global: 'any', room: 'own', project: 'any' },
       reorder: { global: 'any', room: 'denied', project: 'denied' },
@@ -95,6 +96,8 @@ describe('the op each tool sends', () => {
     await run('room_rename', { roomId: 'r1', name: ' API ' }, h.ctx);
     await run('room_set_color', { roomId: 'r1', color: '#4a9eff' }, h.ctx);
     await run('room_set_color', { roomId: 'r1', color: null }, h.ctx);
+    await run('room_set_alert_level', { roomId: 'r1', level: 'urgent' }, h.ctx);
+    await run('room_set_alert_level', { roomId: 'r1', level: null }, h.ctx);
     await run('room_delete', { roomId: 'r2' }, h.ctx);
     await run('room_move_session', { sessionId: 's1', roomId: 'r2' }, h.ctx);
     await run('room_move_session', { sessionId: 's1', roomId: null }, h.ctx);
@@ -104,6 +107,8 @@ describe('the op each tool sends', () => {
       { type: 'rename', roomId: 'r1', name: 'API' },
       { type: 'color', roomId: 'r1', color: '#4a9eff' },
       { type: 'color', roomId: 'r1', color: null },
+      { type: 'alert-level', roomId: 'r1', level: 'urgent' },
+      { type: 'alert-level', roomId: 'r1', level: null },
       { type: 'delete', roomId: 'r2' },
       { type: 'move', sessionId: 's1', roomId: 'r2' },
       { type: 'move', sessionId: 's1', roomId: null },
@@ -325,6 +330,24 @@ describe('the card rails and the route’s answers', () => {
     expect(opsSent(h)).toEqual([]);
   });
 
+  // Nov 25 2026 (security review): a room's level reaches every card in it that has none of its own, so a central
+  // that may not change a hands-off card's level (session_set_alert_level) may not change it through the room either.
+  it('room_set_alert_level on a room holding a hands-off card is HANDS_OFF', async () => {
+    const h = world({ sessions: [makeSession('s1', { terminalId: 'term-s1', handsOff: true }), s2, other] });
+
+    expect((await runRefused('room_set_alert_level', { roomId: 'r1', level: 'silent' }, h.ctx)).code).toBe('HANDS_OFF');
+    await run('room_set_alert_level', { roomId: 'r2', level: 'silent' }, h.ctx);
+    expect(opsSent(h)).toEqual([{ type: 'alert-level', roomId: 'r2', level: 'silent' }]);
+  });
+
+  it('a room central meets the same rule in its own room', async () => {
+    const hands = makeSession('s1', { terminalId: 'term-s1', handsOff: true });
+    const h = world({ kind: 'room', scopeRef: 'r1', sessions: [hands, s2, other] });
+
+    expect((await runRefused('room_set_alert_level', { roomId: 'r1', level: 'quiet' }, h.ctx)).code).toBe('HANDS_OFF');
+    expect(opsSent(h)).toEqual([]);
+  });
+
   it('never files a central’s own card or an ops shell', async () => {
     const own = makeSession('c1', { terminalId: 'term-central' });
     const ops = makeSession('ops1', { terminalId: 'term-ops' });
@@ -386,5 +409,98 @@ describe('the card rails and the route’s answers', () => {
     expect(JSON.stringify(renamed.activity)).not.toContain('Totally new name');
     expect(renamed.activity?.[0]).toMatchObject({ detail: { roomId: 'r1' } });
     expect(moved.activity?.[0]).toMatchObject({ targetSessionId: 's1', detail: { roomId: 'r2' } });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Sub-rooms (Dec 14 2026)
+// ---------------------------------------------------------------------------
+
+describe('sub-rooms', () => {
+  const withSub = (): Room[] => [...baseRooms(), { ...makeRoom('r1a', [], 'Backend API'), parentId: 'r1' }];
+
+  it('room_create sends parentId for a sub-room of a top-level room', async () => {
+    const h = world();
+    await run('room_create', { name: 'API', parentId: 'r1' }, h.ctx);
+    expect(opsSent(h)).toEqual([{ type: 'create', name: 'API', parentId: 'r1' }]);
+  });
+
+  it('room_create refuses a parent that is itself a sub-room, or one the central cannot see', async () => {
+    const h = world({ rooms: withSub() });
+    expect((await runRefused('room_create', { name: 'Deep', parentId: 'r1a' }, h.ctx)).code).toBe('INVALID');
+    expect((await runRefused('room_create', { name: 'Ghost', parentId: 'nope' }, h.ctx)).code).toBe('NOT_FOUND');
+    expect(opsSent(h)).toEqual([]);
+  });
+
+  it('a room central creates a sub-room in its own room only', async () => {
+    const own = world({ kind: 'room', scopeRef: 'r1' });
+    await run('room_create', { name: 'API', parentId: 'r1' }, own.ctx);
+    expect(opsSent(own)).toEqual([{ type: 'create', name: 'API', parentId: 'r1' }]);
+    const elsewhere = world({ kind: 'room', scopeRef: 'r1' });
+    expect((await runRefused('room_create', { name: 'API', parentId: 'r2' }, elsewhere.ctx)).code).toBe('NOT_FOUND');
+    expect((await runRefused('room_create', { name: 'Top' }, elsewhere.ctx)).code).toBe('DENIED');
+  });
+
+  // Dec 14 2026: a room central could make a sub-room but put nothing in it, and its refusal of a top-level room
+  // never named parentId, so a central asked for sub-rooms gave up.
+  it('a room\'s alert level is HANDS_OFF while a sub-room that follows it holds a hands-off card', async () => {
+    const hands = makeSession('hx', { terminalId: 'term-hx', handsOff: true });
+    const rooms = (level?: 'quiet'): Room[] => [makeRoom('r1', ['s1'], 'Content'), { ...makeRoom('r1a', ['hx'], 'Radar'), parentId: 'r1', ...(level ? { alertLevel: level } : {}) }];
+    const h = world({ rooms: rooms(), sessions: [s1, s2, other, hands] });
+    expect((await runRefused('room_set_alert_level', { roomId: 'r1', level: 'loud' }, h.ctx)).code).toBe('HANDS_OFF');
+    const own = world({ rooms: rooms('quiet'), sessions: [s1, s2, other, hands] });
+    await run('room_set_alert_level', { roomId: 'r1', level: 'loud' }, own.ctx);
+    expect(opsSent(own)).toHaveLength(1);
+  });
+
+  it('a room central refused a top-level room is told to pass its room as parentId', async () => {
+    const h = world({ kind: 'room', scopeRef: 'r1' });
+    const err = await runRefused('room_create', { name: 'Radar' }, h.ctx);
+    expect(err.code).toBe('DENIED');
+    expect(err.hint).toContain('parentId');
+    expect(err.hint).toContain('r1');
+  });
+
+  it('a room central files, renames and recolours in its own sub-rooms, never another room\'s', async () => {
+    const rooms = (): Room[] => [
+      makeRoom('r1', ['s1', 's2'], 'Content'),
+      { ...makeRoom('r1a', [], 'Radar'), parentId: 'r1' },
+      makeRoom('r2', [], 'Other'),
+      { ...makeRoom('r2a', [], 'Other sub'), parentId: 'r2' },
+    ];
+    const h = world({ kind: 'room', scopeRef: 'r1', rooms: rooms() });
+    await run('room_move_session', { sessionId: 's2', roomId: 'r1a' }, h.ctx);
+    await run('room_move_session', { sessionId: 's2', roomId: 'r1' }, h.ctx);
+    await run('room_rename', { roomId: 'r1a', name: 'Radar 2' }, h.ctx);
+    await run('room_set_color', { roomId: 'r1a', color: null }, h.ctx);
+    expect(opsSent(h)).toEqual([
+      { type: 'move', sessionId: 's2', roomId: 'r1a' },
+      { type: 'move', sessionId: 's2', roomId: 'r1' },
+      { type: 'rename', roomId: 'r1a', name: 'Radar 2' },
+      { type: 'color', roomId: 'r1a', color: null },
+    ]);
+    const k = world({ kind: 'room', scopeRef: 'r1', rooms: rooms() });
+    expect((await runRefused('room_move_session', { sessionId: 's2', roomId: 'r2a' }, k.ctx)).code).toBe('DENIED');
+    expect((await runRefused('room_move_session', { sessionId: 's2', roomId: 'r2' }, k.ctx)).code).toBe('DENIED');
+  });
+
+  it('room_nest puts a room inside another, and takes it out (parentId null)', async () => {
+    const h = world({ rooms: withSub() });
+    await run('room_nest', { roomId: 'r2', parentId: 'r1' }, h.ctx);
+    await run('room_nest', { roomId: 'r1a', parentId: null }, h.ctx);
+    expect(opsSent(h)).toEqual([
+      { type: 'nest', roomId: 'r2', parentId: 'r1' },
+      { type: 'nest', roomId: 'r1a', parentId: null },
+    ]);
+  });
+
+  it('room_nest refuses one level deeper, a room with sub-rooms, itself, and any central but a global one', async () => {
+    const h = world({ rooms: withSub() });
+    expect((await runRefused('room_nest', { roomId: 'r2', parentId: 'r1a' }, h.ctx)).code).toBe('INVALID');
+    expect((await runRefused('room_nest', { roomId: 'r1', parentId: 'r2' }, h.ctx)).code).toBe('INVALID');
+    expect((await runRefused('room_nest', { roomId: 'r2', parentId: 'r2' }, h.ctx)).code).toBe('INVALID');
+    const room = world({ kind: 'room', scopeRef: 'r1', rooms: withSub() });
+    expect((await runRefused('room_nest', { roomId: 'r1a', parentId: null }, room.ctx)).code).toBe('DENIED');
+    expect(opsSent(h)).toEqual([]);
   });
 });

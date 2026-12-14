@@ -10,6 +10,12 @@
   border-radius: var(--ph-radius-card);
 }
 
+/* A sub-room's group (Dec 14 2026): drawn right after its parent's and set in by 16px, so it reads as part of the
+   room above. It has no ≡ (it follows its parent's order) and folds away with its parent. */
+.subRoomGroup {
+  margin-left: 16px;
+}
+
 /* While a room is carried, every group gets a translate (0 for the ones that
    stay): the passed ones slide aside by --room-shift (set from the drag hook's
    shifts), the lifted one follows the finger by --room-drag-dy (written by the
@@ -43,21 +49,31 @@
 
 /* The built-in Recent group (By room, Oct 20 2026), the desktop rail's RECENT
    frame, and Pinned (Oct 22 2026, its PINNED frame), which wears the same class:
-   views, not rooms. Dashed like the desktop's frame; the space where a
-   room's ≡ sits keeps its title in line with the rooms' titles. */
+   views, not rooms. Dashed like the desktop's frame; its icon sits where a
+   room's ≡ sits, so its chevron lines up with the rooms' chevrons. */
 .recentGroup > section > ul {
   border: 1px dashed var(--ph-text-tertiary);
 }
 
-.gripSpace {
-  flex: none;
-  width: var(--ph-target);
-}
-
 .recentIcon {
-  /* A room swatch's 10px, so "Recent" starts where the room names do. */
   flex: none;
   color: var(--ph-text-secondary);
+}
+
+/* A built-in group's toggle (Central, Pinned, Recent; Nov 28 2026) starts at the
+   header's edge: its icon fills the 44px column where a room's ≡ sits, and the
+   column's right margin plus the gap put its chevron where a room's chevron is
+   (≡ 44 + header gap 4 + toggle padding 8). */
+/* Two classes: `.toggle`, later in this file, sets the padding. */
+.toggle.builtinToggle { padding-left: 0; }
+
+.builtinIcon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--ph-target);
+  margin-right: var(--ph-space-1);
 }
 
 /* ---- Header: ≡ ▾ ■ NAME · N ⋯ ---- */
@@ -104,6 +120,7 @@
 
 .toggle,
 .menuButton,
+.putDownChip,
 .grip {
   appearance: none;
   margin: 0;
@@ -168,18 +185,39 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Recent's put-down count (Nov 24 2026): eye-off + N, a full target, opening the Put back sheet. */
+.putDownChip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ph-space-1);
+  min-width: var(--ph-target);
+  height: var(--ph-target);
+  padding: 0 var(--ph-space-2);
+  border-radius: var(--ph-radius);
+  color: var(--ph-text-secondary);
+  font-size: var(--ph-size-secondary);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
 @media (hover: hover) {
   .toggle:hover,
   .menuButton:hover,
+  .putDownChip:hover,
   .grip:hover { background: var(--ph-fill); }
 }
 
 .toggle:active,
 .menuButton:active,
+.putDownChip:active,
 .grip:active { background: var(--ph-fill-strong); }
 
 .toggle:focus-visible,
 .menuButton:focus-visible,
+.putDownChip:focus-visible,
 .grip:focus-visible {
   outline: 2px solid var(--ph-focus);
   outline-offset: -2px;

@@ -15,12 +15,15 @@
  * strip is down, and the lines are current the moment it comes back.
  *
  * Leaving unsubscribes only this socket (`terminal_disconnect`): other devices keep
- * their terminal (wsClients is a set, multi-device-presence.md). The full terminal
+ * their terminal (wsClients is a set, multi-device-presence.md). On the desktop the
+ * Formatted view shares the socket with a live xterm, so subscribe and disconnect go
+ * through lib/terminalSocketHolds.ts: the xterm keeps its stream when the chat closes. The full terminal
  * mounts only on the Terminal segment, never at the same time as the chat.
  */
 import { useEffect, useRef, useState } from 'react';
 import { useWsStore } from '@/stores/wsStore';
 import { PeekScreen } from '@/lib/chat/peekScreen';
+import { holdTerminal, isTerminalHeld, releaseTerminal } from '@/lib/terminalSocketHolds';
 
 const FLUSH_MS = 250;
 /** The empty chat's terminal shows up to 40 lines; the working strip's peek, its last 3 or 12. */
@@ -83,12 +86,21 @@ export function useTerminalPeek(terminalId: string | null, subscribed: boolean, 
       if (shownRef.current) schedule(FLUSH_MS);
     };
     ws.addEventListener('message', onMessage);
-    ws.send(JSON.stringify({ type: 'terminal_subscribe', terminalId }));
+    // The desktop Formatted view sits over a live xterm on this same socket (Dec 4 2026): when it already
+    // holds the terminal, the stream is flowing here and a second subscribe would replay the scrollback
+    // into the xterm again. And only the last holder disconnects, or closing the chat would cut the
+    // xterm off: no output, every key dropped (lib/terminalSocketHolds.ts).
+    const holder = {};
+    const alreadyHeld = isTerminalHeld(ws, terminalId);
+    holdTerminal(ws, terminalId, holder);
+    if (!alreadyHeld) ws.send(JSON.stringify({ type: 'terminal_subscribe', terminalId }));
     return () => {
       refresh.current = null;
       ws.removeEventListener('message', onMessage);
       if (timer) clearTimeout(timer);
-      if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'terminal_disconnect', terminalId }));
+      if (releaseTerminal(ws, terminalId, holder) && ws.readyState === 1) {
+        ws.send(JSON.stringify({ type: 'terminal_disconnect', terminalId }));
+      }
     };
   }, [subscribed, terminalId, ws, connected]);
 

@@ -48,7 +48,8 @@ export const envelopeHead = (taskId: string): string => `[AASC · task ${taskId}
 /**
  * What AASC types into the worker: `[AASC · task T<n> from ★ <kind><label>] <task>`, a blank line, and
  * `Your final answer goes back to the central that sent this.`; with an answer format, a blank line and
- * `Answer format: <format>` after it. `label` is the bare room or folder name (quoted here); a global central has none.
+ * `Answer format: <format>` after it. `label` is the bare room or folder name, or the global central's own
+ * name (quoted here).
  */
 export function buildEnvelope(
   taskId: string,
@@ -57,15 +58,16 @@ export function buildEnvelope(
   task: string,
   answerFormat: string | null,
 ): string {
-  const name = central.kind === 'global' ? '' : cleanLabel(label);
+  const name = cleanLabel(label);
   const from = `★ ${central.kind}${name === '' ? '' : ` "${name}"`}`;
   const envelope = `${envelopeHead(taskId)}${from}] ${task}\n\n${CLOSING_LINE}`;
   return answerFormat ? `${envelope}\n\nAnswer format: ${answerFormat}` : envelope;
 }
 
-/** The label of a room central (its room's name) or a project central (its folder's name); '' for a global one. */
-export function envelopeLabel(central: Pick<CentralRecord, 'kind' | 'scopeRef'>, rooms: readonly Room[]): string {
+/** The label of a room central (its room's name) or a project central (its folder's name) or a global one (its own). */
+export function envelopeLabel(central: Pick<CentralRecord, 'kind' | 'scopeRef'> & { name?: string | null }, rooms: readonly Room[]): string {
   const ref = central.scopeRef;
+  if (central.kind === 'global') return central.name ?? '';
   if (central.kind === 'room') return rooms.find((r) => r.id === ref)?.name ?? '';
   if (central.kind === 'project' && typeof ref === 'string' && ref.trim() !== '') return basename(normalizeFolder(ref));
   return '';

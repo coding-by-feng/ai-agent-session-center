@@ -262,4 +262,25 @@ describe('RoomKillConfirmModal', () => {
     const { container } = render(<RoomKillConfirmModal />);
     expect(container).toBeEmptyDOMElement();
   });
+
+  it('a parent room kills its sub-rooms’ sessions too and says how many rooms (Dec 14 2026)', async () => {
+    const fetchMock = stubFetch();
+    vi.stubGlobal('fetch', fetchMock);
+    useSessionStore.setState({
+      sessions: new Map([mk({ sessionId: 'a' }), mk({ sessionId: 'b' }), mk({ sessionId: 'z' })].map((s) => [s.sessionId, s])),
+    } as never);
+    useRoomStore.setState({
+      rooms: [
+        { id: 'p', name: 'Parent', sessionIds: ['a'], collapsed: false, createdAt: 0, roomIndex: 0 },
+        { id: 'c', name: 'Child', sessionIds: ['b'], collapsed: false, createdAt: 0, parentId: 'p' },
+        { id: 'o', name: 'Other', sessionIds: ['z'], collapsed: false, createdAt: 0, roomIndex: 1 },
+      ],
+    });
+    openModalForRoom('p');
+    render(<RoomKillConfirmModal />);
+    expect(screen.getByText(/in 2 rooms/)).toBeInTheDocument();
+    await clickAndSettle('KILL 2');
+    const killed = fetchMock.mock.calls.filter(([, o]) => (o as RequestInit)?.method === 'POST').map(([u]) => u as string);
+    expect(killed).toEqual(['/api/sessions/a/kill', '/api/sessions/b/kill']);
+  });
 });

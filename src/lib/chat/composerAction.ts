@@ -17,6 +17,7 @@
  *                                   (Nov 12 2026; it was refused); the model chip and the
  *                                   command sheet wait, saying why
  *   ended               nothing to send to, and why
+ *   a Claude /btw       Ask         typed at once, mid-turn too (Dec 14 2026); a waiting card still comes first
  */
 import type { DevicePresence, SessionEvent } from '@/types';
 import type { CommandEntry } from '@/lib/commandIndex';
@@ -42,6 +43,8 @@ export interface ComposerInput {
   macWindowOpen: boolean;
   /** Prompts the session's queue will still send by itself (queueWaiting). */
   queueWaiting?: number;
+  /** The box holds a Claude `/btw <question>` (isBtwText): asked at once, even mid-turn. */
+  btw?: boolean;
 }
 
 export interface ComposerDecision {
@@ -65,6 +68,15 @@ export interface ComposerDecision {
 export const NO_MAC_WINDOW_NOTE = 'Sent when AASC is open on your Mac';
 
 const BUSY = new Set(['working', 'prompting']);
+
+/**
+ * A Claude `/btw <question>` (Dec 14 2026): a side question Claude answers WHILE it works, without touching the
+ * turn. Queued, it would wait for the very turn it was meant to run beside, so the main button asks it at once.
+ * Codex has no `/btw`. A bare `/btw` is not one (nothing to ask).
+ */
+export function isBtwText(text: string, cli: 'claude' | 'codex' | null): boolean {
+  return cli === 'claude' && /^\/btw\s+\S/.test(text.trimStart());
+}
 
 export function composerAction(input: ComposerInput): ComposerDecision {
   const name = input.cli === 'codex' ? 'Codex' : input.cli === 'claude' ? 'Claude' : null;
@@ -99,6 +111,14 @@ export function composerAction(input: ComposerInput): ComposerDecision {
       canSend: input.hasContent,
       placeholder: question ? 'Answer in your own words…' : `Tell ${name ?? 'the agent'} what to do instead…`,
       holdAction: 'queue',
+    };
+  }
+  if (input.btw) {
+    // Typed now even mid-turn: Claude answers a /btw beside the running turn (server: mode `now` types into the box).
+    const placeholder = BUSY.has(input.status) && name ? `Queue a message for ${name}…` : reply;
+    return {
+      action: 'send', label: 'Ask', canSend: input.hasContent, placeholder, holdAction: null,
+      ...(input.status === 'connecting' ? { chipsBlockedReason: 'The agent is still starting' } : {}),
     };
   }
   if (BUSY.has(input.status)) {

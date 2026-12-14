@@ -12,7 +12,7 @@
 //  - masked config values render as ****** whatever the payload says;
 //  - previews are inert, and the markdown renderer stays behind React.lazy.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, within, fireEvent, act, waitFor } from '@testing-library/react';
+import { render, screen, within, fireEvent, act, waitFor, cleanup } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router';
 import ResourcesView from './ResourcesView';
 import { useUiStore } from '@/stores/uiStore';
@@ -64,15 +64,32 @@ describe('ResourcesView — shell', () => {
 
   // Nov 13 2026: Cloud sync (AASC-62) was removed. No tab, no row chip, no Save to cloud, no
   // Select mode (it existed only for the cloud's bulk bar), and no read of the sync list.
-  it('cloud_sync_is_gone: no tab, no Library cloud actions, no sync reads', async () => {
-    const mock = stubApi(); renderView(); await ready();
+  // Dec 7 2026: the Cloud sync tab stays gone, but the Skills list has Select again (Save to cloud /
+  // Sync now for a selection); the sync list is read only once Select is pressed.
+  it('cloud_sync_is_gone: no tab, no detail cloud actions, no sync reads until Select', async () => {
+    const mock = stubApi(); renderView('/resources?type=skill'); await ready();
     expect(screen.queryByRole('tab', { name: /cloud sync/i })).not.toBeInTheDocument();
     expect(screen.queryByText(/cloud sync/i)).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Select' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Select' })).toBeInTheDocument();
     fireEvent.click(row(/^tdd Codex/));
     await within(detail()).findByRole('heading', { name: 'TDD', level: 1 }, LAZY);
     expect(screen.queryByRole('button', { name: /save to cloud/i })).not.toBeInTheDocument();
     expect(urlsCalled(mock).some((url) => /\/(sync-status|sync-now|sync-control|publish-plans)(?:[/?]|$)/.test(url))).toBe(false);
+  });
+
+  it('Skills: Select checks rows and shows the bulk bar; another type has no Select', async () => {
+    stubApi(); renderView('/resources?type=skill'); await ready();
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+    const boxes = screen.getAllByRole('checkbox', { name: /^Select .+ \(/ });
+    expect(boxes.length).toBeGreaterThan(0);
+    fireEvent.click(boxes[0]);
+    const bar = screen.getByRole('region', { name: 'Selected resources' });
+    expect(within(bar).getByText('1 selected')).toBeInTheDocument();
+    fireEvent.click(within(bar).getByRole('button', { name: 'Clear' }));
+    expect(screen.queryByRole('region', { name: 'Selected resources' })).not.toBeInTheDocument();
+    cleanup();
+    stubApi(); renderView('/resources?type=command'); await ready();
+    expect(screen.queryByRole('button', { name: 'Select' })).not.toBeInTheDocument();
   });
 
   it.each([

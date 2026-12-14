@@ -28,6 +28,8 @@ import NativeSelect from '@/components/ui/NativeSelect';
 import type { NativeSelectOption } from '@/components/ui/NativeSelect';
 import Pagination from '@/components/ui/Pagination';
 import SearchInput from '@/components/ui/SearchInput';
+import ViewModeSwitch, { type ViewMode } from '@/components/ui/ViewModeSwitch';
+import { useViewMode } from '@/hooks/useViewMode';
 import TextInput from '@/components/ui/TextInput';
 import TrashIcon from '@/components/ui/TrashIcon';
 import { showToast } from '@/components/ui/ToastContainer';
@@ -49,15 +51,30 @@ const ROW_OPEN = '[data-row-open]';
 
 /** The HISTORY tab. A phone has its own, in the phone app (More → History). */
 export default function HistoryView() {
+  // List by default: a session is a few short, uniform facts (Dec 10 2026, the shared List view / Card view switch).
+  const [layout, setLayout] = useViewMode('history', 'list');
   const queryClient = useQueryClient();
   const [filters, setFilters] = useState<Filters>(INITIAL_FILTERS);
-  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
+  // `/history?session=<id>`: see the effect below.
+  const [linkedSession] = useState(() => new URLSearchParams(window.location.search).get('session'));
+  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(linkedSession);
   // The row button that opened the detail: focus goes back to it on close.
   const openerRef = useRef<HTMLElement | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<HTMLDivElement>(null);
   const activeModal = useUiStore((s) => s.activeModal);
   const openModal = useUiStore((s) => s.openModal);
+
+  // `/history?session=<id>` (an agenda task's link to an ended session, Dec 2 2026) opens that session's detail once;
+  // the parameter is then dropped, so a reload does not open it again. Read from the address itself: the tab mounts
+  // fresh when a link brings it here, and it renders with or without a router.
+  useEffect(() => {
+    if (!linkedSession) return;
+    openModal(DETAIL_MODAL_ID);
+    const url = new URL(window.location.href);
+    url.searchParams.delete('session');
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+  }, [linkedSession, openModal]);
 
   // Leaving the tab must not strand the modal id with no dialog behind it.
   useEffect(() => () => {
@@ -212,7 +229,7 @@ export default function HistoryView() {
       <>
         {isError && <StaleNote onRetry={canRetry(error) ? () => refetch() : undefined} />}
         {/* role="list": Safari/VoiceOver drops list semantics once list-style is none. */}
-        <ul className={styles.list} role="list">
+        <ul className={layout === 'card' ? `${styles.list} ${styles.cardGrid}` : styles.list} role="list">
         {sessions.map((s) => (
           <SessionRow
             key={s.id}
@@ -235,6 +252,8 @@ export default function HistoryView() {
         projectOptions={projectOptions}
         summary={searchResult ? summaryLine(total, filters.page, sessions.length) : ''}
         onChange={updateFilter}
+        layout={layout}
+        onLayout={setLayout}
       />
 
       <div ref={bodyRef} className={styles.body}>{renderResults()}</div>
@@ -266,9 +285,11 @@ interface HistoryHeaderProps {
   projectOptions: readonly NativeSelectOption[];
   summary: string;
   onChange: <K extends keyof Filters>(key: K, value: Filters[K]) => void;
+  layout: ViewMode;
+  onLayout: (mode: ViewMode) => void;
 }
 
-function HistoryHeader({ filters, projectOptions, summary, onChange }: HistoryHeaderProps) {
+function HistoryHeader({ filters, projectOptions, summary, onChange, layout, onLayout }: HistoryHeaderProps) {
   const descending = filters.sortDir === 'desc';
   return (
     <header className={styles.header}>
@@ -332,6 +353,7 @@ function HistoryHeader({ filters, projectOptions, summary, onChange }: HistoryHe
           >
             {descending ? 'Desc' : 'Asc'}
           </Button>
+          <ViewModeSwitch value={layout} onChange={onLayout} />
         </div>
       </div>
       <p className={styles.summary}>{summary}</p>

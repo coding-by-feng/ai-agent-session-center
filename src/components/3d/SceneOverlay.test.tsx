@@ -68,6 +68,32 @@ describe('SceneOverlay — the LIVE HUD', () => {
     expect(within(row).getByRole('button', { name: 'Rename room AASC' })).toBeInTheDocument();
     expect(within(row).getByRole('button', { name: 'Delete room AASC' })).toBeInTheDocument();
   });
+
+  // Dec 5 2026: each room is one line (the count is a number beside the name, its
+  // words in the name), and the rows scroll between Overview and + New Room.
+  it('a room is one line: the count is a number, read out as sessions, and the rows scroll between Overview and + New Room', async () => {
+    const { useSessionStore } = await import('@/stores/sessionStore');
+    useSessionStore.setState({ sessions: new Map([
+      ['s1', { sessionId: 's1', status: 'working' }],
+      ['s2', { sessionId: 's2', status: 'idle' }],
+      ['s3', { sessionId: 's3', status: 'ended' }],
+    ]) } as never);
+    useRoomStore.setState({ rooms: [
+      { id: 'r1', name: 'AASC', sessionIds: ['s1', 's2', 's3'], collapsed: false, createdAt: 1, roomIndex: 0 },
+      { id: 'r2', name: 'Thesis', sessionIds: [], collapsed: false, createdAt: 2, roomIndex: 1 },
+    ] });
+    render(<SceneOverlay sessionCount={2} />);
+    fireEvent.click(screen.getByRole('button', { name: /Rooms \(2\)/ }));
+
+    const aasc = screen.getByRole('button', { name: 'Show room AASC (2 sessions)' });
+    expect(aasc).toHaveTextContent(/^AASC2$/);
+    expect(screen.getByRole('button', { name: 'Show room Thesis' })).toHaveTextContent(/^Thesis$/);
+
+    const scroll = screen.getByTestId('room-scroll');
+    expect(within(scroll).getAllByRole('button', { name: /^Show room/ })).toHaveLength(2);
+    expect(within(scroll).queryByRole('button', { name: 'Overview' })).toBeNull();
+    expect(within(scroll).queryByRole('button', { name: /New Room/ })).toBeNull();
+  });
 });
 
 // Review of AASC-11: with the rooms list open the HUD grows up to 100vh - 80px,

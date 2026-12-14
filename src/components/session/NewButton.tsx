@@ -37,6 +37,8 @@ export default function NewButton({ className }: NewButtonProps) {
       aria-label="New session or room"
       aria-expanded={open}
       aria-haspopup="dialog"
+      // The Getting started guide's Start step rings it (lib/guideHighlight.ts).
+      data-guide="new"
       {...{ [QUICK_CREATE_ANCHOR_ATTR]: '' }}
     >
       New

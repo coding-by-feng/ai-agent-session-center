@@ -53,6 +53,33 @@ const api: ElectronAPI = {
 
   // ── Pop a whole session out into its own native window ──
   openSessionWindow: (opts) => ipcRenderer.invoke('window:open-session', opts),
+  // ── The session BROWSER tab's page in its own window (no preload, own partition: browserPane.ts) ──
+  openBrowserWindow: (opts) => ipcRenderer.invoke('window:open-browser', opts),
+  // ── Each session's own browser (Dec 14 2026, browserInstances.ts) ──
+  browserTabs: {
+    state:       (key)                 => ipcRenderer.invoke('browserTabs:state', key),
+    attach:      (key, bounds)         => ipcRenderer.invoke('browserTabs:attach', key, bounds),
+    bounds:      (key, bounds)         => ipcRenderer.invoke('browserTabs:bounds', key, bounds),
+    detach:      (key)                 => ipcRenderer.invoke('browserTabs:detach', key),
+    open:        (key, url)            => ipcRenderer.invoke('browserTabs:open', key, url),
+    switchTo:    (key, tabId)          => ipcRenderer.invoke('browserTabs:switch', key, tabId),
+    close:       (key, tabId)          => ipcRenderer.invoke('browserTabs:close', key, tabId),
+    navigate:    (key, tabId, url)     => ipcRenderer.invoke('browserTabs:navigate', key, tabId, url),
+    go:          (key, tabId, where)   => ipcRenderer.invoke('browserTabs:go', key, tabId, where),
+    rename:      (key, tabId, name)    => ipcRenderer.invoke('browserTabs:rename', key, tabId, name),
+    setAiNaming: (key, tabId, on)      => ipcRenderer.invoke('browserTabs:aiNaming', key, tabId, on),
+    copyUrl:     (key, tabId)          => ipcRenderer.invoke('browserTabs:copyUrl', key, tabId),
+    onChanged: (cb) => {
+      const handler = (_: unknown, state: Parameters<typeof cb>[0]) => cb(state)
+      ipcRenderer.on('browserTabs:changed', handler)
+      return () => { ipcRenderer.removeListener('browserTabs:changed', handler) }
+    },
+    onCommand: (cb) => {
+      const handler = (_: unknown, c: Parameters<typeof cb>[0]) => cb(c)
+      ipcRenderer.on('browserTabs:command', handler)
+      return () => { ipcRenderer.removeListener('browserTabs:command', handler) }
+    },
+  },
   returnToMain: () => ipcRenderer.invoke('window:return-to-main'),
   onReturnToList: (cb) => {
     const handler = () => cb()
@@ -85,12 +112,32 @@ const api: ElectronAPI = {
     list:   ()         => ipcRenderer.invoke('remote:list'),
     add:    (link)     => ipcRenderer.invoke('remote:add', link),
     check:  (id)       => ipcRenderer.invoke('remote:check', id),
-    open:   (id)       => ipcRenderer.invoke('remote:open', id),
+    open:   (id, sessionId) => ipcRenderer.invoke('remote:open', id, sessionId),
     remove: (id)       => ipcRenderer.invoke('remote:remove', id),
     rename: (id, name) => ipcRenderer.invoke('remote:rename', id, name),
     // Plan 18: the computers on this computer's AASC Cloud account, and connecting to one without a link.
     accountMachines: ()          => ipcRenderer.invoke('remote:accountMachines'),
     accountConnect:  (machineId) => ipcRenderer.invoke('remote:accountConnect', machineId),
+    // Copy / Move a project to a paired computer (docs/plans/project-transfer.md).
+    projectTransferStart:  (args) => ipcRenderer.invoke('remote:projectTransferStart', args),
+    projectTransferCancel: (transferId, discard) => ipcRenderer.invoke('remote:projectTransferCancel', transferId, discard),
+    onProjectTransferProgress: (listener) => {
+      const handler = (_: unknown, progress: Parameters<typeof listener>[0]) => listener(progress)
+      ipcRenderer.on('remote:projectTransferProgress', handler)
+      return () => { ipcRenderer.removeListener('remote:projectTransferProgress', handler) }
+    },
+    // Another computer's shared session in this window (Dec 3 2026): one socket per computer, held by main.
+    relay: {
+      open:  (id) => ipcRenderer.invoke('remote:relayOpen', id),
+      close: (id) => ipcRenderer.invoke('remote:relayClose', id),
+      send:  (id, data) => ipcRenderer.send('remote:relaySend', id, data),
+      commands: (id, sessionId, cli) => ipcRenderer.invoke('remote:relayCommands', id, sessionId, cli),
+      onEvent: (listener) => {
+        const handler = (_: unknown, event: Parameters<typeof listener>[0]) => listener(event)
+        ipcRenderer.on('remote:relayEvent', handler)
+        return () => { ipcRenderer.removeListener('remote:relayEvent', handler) }
+      },
+    },
   },
 }
 

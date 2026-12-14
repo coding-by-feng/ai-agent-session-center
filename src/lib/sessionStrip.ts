@@ -9,9 +9,10 @@
  * drawer (AASC-18), so a session sits in the same frame, in the same place, on
  * both, and the phone's swipe walks the list the drawer shows.
  */
-import { groupSessionsByProject, type ProjectGroup } from '@/lib/projectGroups';
+import { groupSessionsByProject, orderProjectGroups, type ProjectGroup } from '@/lib/projectGroups';
 import { ROOM_COLOR_PALETTE, roomColor } from '@/lib/roomColor';
 import { roomsInListOrder } from '@/lib/roomOrder';
+import { childRoomsOf, subtreeSessionIds, topLevelRooms } from '@/lib/roomTree';
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import type { Room } from '@/stores/roomStore';
 import type { SessionSortMode } from '@/stores/uiStore';
@@ -19,7 +20,9 @@ import type { Session } from '@/types';
 
 export type StripItem =
   | { type: 'session'; session: Session }
-  | { type: 'room'; room: Room; sessions: Session[]; color: string }
+  // `sub`: a sub-room's frame (Dec 14 2026), drawn right after its parent's and indented; it takes no part in room
+  // reordering (it follows its parent). `subtreeCount`: a parent's sessions plus its sub-rooms' (what its header counts).
+  | { type: 'room'; room: Room; sessions: Session[]; color: string; sub?: boolean; subtreeCount?: number }
   // The built-in RECENT frame. Not a Room: nothing stores it, and it is not
   // part of room reordering (only type 'room' is).
   | { type: 'recent'; sessions: Session[] }
@@ -44,10 +47,8 @@ export function filterByRooms(
 ): Session[] {
   if (selectedRoomIds.size === 0) return sorted;
   const allowedIds = new Set<string>();
-  for (const roomId of selectedRoomIds) {
-    const room = rooms.find((r) => r.id === roomId);
-    if (room) room.sessionIds.forEach((id) => allowedIds.add(id));
-  }
+  // Picking a parent room shows its sub-rooms' sessions too (Dec 14 2026).
+  for (const roomId of selectedRoomIds) subtreeSessionIds(rooms, roomId).forEach((id) => allowedIds.add(id));
   return sorted.filter((s) => allowedIds.has(s.sessionId));
 }
 
@@ -106,9 +107,15 @@ export interface StripItemsInput {
   /** Draw the CENTRAL frame (Rooms view only). The desktop strip and the phone's
    *  list (By room) both draw it. */
   showCentral?: boolean;
+  /** Draw CENTRAL even with no central in it: its built-in seats have a Start there. */
+  keepCentral?: boolean;
+  /** The central that holds the global seat: first in CENTRAL. */
+  globalSeatId?: string;
   /** Draw RECENT even when it lists nothing: sessions are put down from it today and its header puts them back
    *  (Nov 23 2026). */
   keepRecent?: boolean;
+  /** Projects view: the frames' saved order by key (uiStore `projectOrder`); unmoved ones follow alphabetically. */
+  projectOrder?: readonly string[];
 }
 
 /**
@@ -135,6 +142,17 @@ function builtinFrames(filtered: Session[], recentIds: readonly string[], showPi
   return frames;
 }
 
+/** The card of a central: of several with its id, one with a terminal and not ended, then the newest. */
+export function centralCard(sessions: Iterable<Session>, centralId: string): Session | undefined {
+  const live = (s: Session): number => (s.status !== 'ended' ? 2 : 0) + (s.terminalId ? 1 : 0);
+  let best: Session | undefined;
+  for (const s of sessions) {
+    if (s.central?.centralId !== centralId) continue;
+    if (!best || live(s) > live(best) || (live(s) === live(best) && (s.startedAt ?? 0) > (best.startedAt ?? 0))) best = s;
+  }
+  return best;
+}
+
 /**
  * Group same-room sessions into a room-coloured frame. Room frames appear in
  * their list order (`listOrder`, falling back to `roomIndex`) so they don't
@@ -151,7 +169,8 @@ function builtinFrames(filtered: Session[], recentIds: readonly string[], showPi
  * room-less one does.
  */
 export function buildStripItems({
-  filtered, all, rooms, mode, recentIds, showPinned = false, showCentral = false, keepRecent = false,
+  filtered, all, rooms, mode, recentIds, showPinned = false, showCentral = false, keepCentral = false, globalSeatId, keepRecent = false,
+  projectOrder = [],
 }: StripItemsInput): StripItem[] {
   if (mode === 'activity') {
     return filtered.map((session) => ({ type: 'session', session }));
@@ -163,7 +182,7 @@ export function buildStripItems({
     const { groups, ungrouped } = groupSessionsByProject(filtered, ROOM_COLOR_PALETTE.length, all);
     return [
       ...builtinFrames(filtered, recentIds, showPinned, keepRecent),
-      ...groups.map((group): StripItem => ({ type: 'project', group, color: ROOM_COLOR_PALETTE[group.colorIndex] })),
+      ...orderProjectGroups(groups, projectOrder).map((group): StripItem => ({ type: 'project', group, color: ROOM_COLOR_PALETTE[group.colorIndex] })),
       ...ungrouped.map((session): StripItem => ({ type: 'session', session })),
     ];
   }
@@ -178,8 +197,12 @@ export function buildStripItems({
   // CENTRAL goes first: the sessions that steer the others. Like PINNED and
   // RECENT, its sessions stay in their own rooms below and the room filter narrows it.
   if (showCentral) {
-    const centrals = filtered.filter((s) => s.central);
-    if (centrals.length > 0) items.push({ type: 'central', sessions: centrals });
+    // The global seat, then the Agenda session, then the rest in the strip's order.
+    const rank = (s: Session): number =>
+      s.central?.centralId === globalSeatId ? 0 : s.central?.kind === 'agenda' ? 1 : 2;
+    // A card left from before a restart carries the same central: one of them stands for it.
+    const centrals = filtered.filter((s) => s.central && centralCard(filtered, s.central.centralId) === s).sort((a, b) => rank(a) - rank(b));
+    if (centrals.length > 0 || keepCentral) items.push({ type: 'central', sessions: centrals });
   }
 
   items.push(...builtinFrames(filtered, recentIds, showPinned, keepRecent));
@@ -188,12 +211,21 @@ export function buildStripItems({
   // world-space room slot; see Room.roomIndex). Falling back to roomIndex, then
   // array order, keeps existing rooms in their visible order until the user
   // first reorders one.
-  const orderedRooms = roomsInListOrder(rooms);
-
-  for (const room of orderedRooms) {
-    const roomSessions = filtered.filter((s) => room.sessionIds.includes(s.sessionId));
-    if (roomSessions.length === 0) continue;
-    items.push({ type: 'room', room, sessions: roomSessions, color: roomColor(room) });
+  // Sub-rooms (Dec 14 2026) follow their parent's frame, in their own list order; a parent shows when it or one of its
+  // sub-rooms has a session to list. A sub-room with no colour of its own takes its parent's.
+  const inRoom = (room: Room): Session[] => filtered.filter((s) => room.sessionIds.includes(s.sessionId));
+  for (const room of roomsInListOrder(topLevelRooms(rooms))) {
+    const own = inRoom(room);
+    const subs = roomsInListOrder(childRoomsOf(rooms, room.id))
+      .map((sub) => ({ sub, sessions: inRoom(sub) }))
+      .filter((x) => x.sessions.length > 0);
+    if (own.length === 0 && subs.length === 0) continue;
+    const color = roomColor(room);
+    const subtreeCount = own.length + subs.reduce((n, x) => n + x.sessions.length, 0);
+    items.push({ type: 'room', room, sessions: own, color, subtreeCount });
+    for (const { sub, sessions } of subs) {
+      items.push({ type: 'room', room: sub, sessions, color: sub.color ?? color, sub: true });
+    }
   }
 
   for (const session of filtered) {

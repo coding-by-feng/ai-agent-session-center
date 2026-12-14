@@ -5,6 +5,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 
+vi.mock('@/lib/chat/clipboard', () => ({ copyText: vi.fn(async () => true) }));
 vi.mock('@/lib/ttsEngine', () => ({ ttsEngine: { speak: vi.fn(() => new Promise<void>(() => {})), stop: vi.fn() } }));
 import AssistantText from './AssistantText';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -58,5 +59,23 @@ describe('AssistantText actions', () => {
     fireEvent.click(screen.getByText('The tests pass now.'));
     expect(screen.queryByRole('button', { name: 'Copy this answer' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Actions for this answer' })).toBeNull();
+  });
+});
+
+describe('AssistantText, Dec 11 2026', () => {
+  it('shows the thinking before the reply as a mark, with its time for a screen reader', () => {
+    render(<AssistantText item={answer({ thought: { durationMs: 2000 } })} sessionId="s1" />);
+    const mark = screen.getByTestId('thought-mark');
+    expect(mark).toHaveAttribute('title', 'Thought for 2 s');
+    expect(mark).toHaveTextContent('Thought for 2 s');
+  });
+
+  it('draws Copy as an icon button: its name in the tooltip, "Copied" still shown', async () => {
+    render(<AssistantText item={answer()} sessionId="s1" />);
+    const copy = screen.getByRole('button', { name: 'Copy this answer' });
+    expect(copy).toHaveAttribute('title', 'Copy this answer');
+    expect(copy.textContent).toBe('');
+    await act(async () => { fireEvent.click(copy); });
+    expect(copy).toHaveTextContent('Copied');
   });
 });

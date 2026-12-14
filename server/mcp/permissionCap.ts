@@ -15,7 +15,9 @@
 
 import type { Session } from '../../src/types/session.js';
 import { resolveCentralSession } from './centrals.js';
+import { codexCapName, codexModeName, codexWithin, type CodexMode } from './codexMode.js';
 import type { ToolContext } from './registry.js';
+import { toSessionCard } from './scope.js';
 import { ToolError } from './types.js';
 
 /** How loose each permission mode is; `auto` and `dontAsk` are as loose as each other. */
@@ -80,13 +82,45 @@ export function centralCap(ctx: Pick<ToolContext, 'central' | 'sessions'>): stri
   return known(own) ? own : DEFAULT_MODE;
 }
 
+/** A Codex conversation's latest real policy (codexTurn.ts), or null when it is not known. */
+export type CodexTurnReader = (sessionId: string) => Promise<CodexMode | null>;
+
+/** A central's cap, and a Codex central's own mode: its Codex workers are compared with it part by part. */
+export interface Cap {
+  mode: string;
+  codex: CodexMode | null;
+}
+
+/**
+ * The cap of a call. A Codex hook reports one mode for every `never` approval, a read-only one too, so a Codex
+ * central's card can read looser than what it may do: its latest turn decides, never looser than the card, and
+ * one whose turn is not known caps at `plan`.
+ */
+export async function capOf(ctx: Pick<ToolContext, 'central' | 'sessions'>, codexTurn: CodexTurnReader): Promise<Cap> {
+  const cap = centralCap(ctx);
+  const card = resolveCentralSession(ctx.central.centralId, ctx.sessions());
+  if (ctx.central.cli !== 'codex' && (card === null || card === undefined || toSessionCard(card, []).cli !== 'codex')) return { mode: cap, codex: null };
+  const turn = card ? await codexTurn(card.sessionId) : null;
+  const real = turn === null ? 'plan' : codexCapName(turn);
+  return { mode: MODE_RANK[real] < MODE_RANK[cap] ? real : cap, codex: turn };
+}
+
+/** DENIED when a Codex session in `mode` would be looser than the cap, by rank or in any part of a Codex central's own. */
+export function assertCodexWithin(ctx: Pick<ToolContext, 'central' | 'sessions'>, mode: CodexMode, cap: Cap): void {
+  if (cap.codex !== null && !codexWithin(mode, cap.codex)) throw looserThanCap();
+  assertWithinCap(ctx, codexModeName(mode), cap.mode);
+}
+
+const looserThanCap = (): ToolError =>
+  new ToolError(
+    'DENIED',
+    'A central opens or relaunches sessions no looser than its own permission mode.',
+    'Pick a session that runs in your own mode or a stricter one, or ask the person.',
+  );
+
 /** DENIED when `mode` is looser than the central's cap. The words never repeat the mode. */
-export function assertWithinCap(ctx: Pick<ToolContext, 'central' | 'sessions'>, mode: string): void {
-  if (rankOf(mode) > MODE_RANK[centralCap(ctx)]) {
-    throw new ToolError(
-      'DENIED',
-      'A central opens or relaunches sessions no looser than its own permission mode.',
-      'Pick a session that runs in your own mode or a stricter one, or ask the person.',
-    );
+export function assertWithinCap(ctx: Pick<ToolContext, 'central' | 'sessions'>, mode: string, cap: string = centralCap(ctx)): void {
+  if (rankOf(mode) > MODE_RANK[cap]) {
+    throw looserThanCap();
   }
 }

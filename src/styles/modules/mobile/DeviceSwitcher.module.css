@@ -1,0 +1,93 @@
+/* DeviceSwitcher — the phone app's computers at the top of Sessions (Dec 9 2026). Outlined pills, so they never read
+   as a second row of filters; the computer in use is bold with its connection dot. Scrolls sideways, never the page. */
+
+.row {
+  display: flex;
+  gap: var(--ph-space-2);
+  min-width: 0;
+  margin: 0 0 var(--ph-space-1);
+  padding: 0 var(--ph-gutter);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.row::-webkit-scrollbar { display: none; }
+
+/* More computers past the right edge: the cut chip fades, as the filters below do. */
+.row[data-more] {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+}
+
+/* The 44px target around a 32px pill, as the kit Chip. */
+.chip {
+  appearance: none;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-width: var(--ph-target);
+  min-height: var(--ph-target);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-family: var(--ph-font);
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+button.chip { cursor: pointer; }
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ph-space-1);
+  max-width: 200px;
+  min-height: 32px;
+  padding: 0 var(--ph-space-3);
+  border: 1px solid var(--ph-separator, var(--ph-fill-strong));
+  border-radius: var(--ph-radius-pill);
+  background: transparent;
+  color: var(--ph-text);
+  font-size: var(--ph-size-secondary);
+  font-weight: 500;
+  line-height: var(--ph-line-secondary);
+  white-space: nowrap;
+  transition: background-color var(--ph-motion-fast) ease;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chip[aria-current='true'] .pill {
+  border-color: var(--ph-text-secondary);
+  font-weight: 700;
+}
+
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ph-status-approval);
+}
+.dot[data-online] { background: var(--ph-status-finished); }
+
+@media (hover: hover) {
+  button.chip:hover .pill { background: var(--ph-fill); }
+}
+button.chip:active .pill { background: var(--ph-fill-strong); }
+.chip[aria-busy='true'] .pill { color: var(--ph-text-secondary); }
+
+.chip:focus-visible { outline: none; }
+.chip:focus-visible .pill {
+  outline: 2px solid var(--ph-focus);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pill { transition: none; }
+}

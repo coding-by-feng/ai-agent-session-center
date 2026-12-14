@@ -50,13 +50,20 @@ import { showToast } from '@/components/ui/ToastContainer';
 import Button from '@/components/ui/Button';
 import CountBadge from '@/components/ui/CountBadge';
 import EmptyState from '@/components/ui/EmptyState';
-import { RefreshListIcon } from '@/components/ui/icons';
+import { RefreshListIcon, SuitesIcon } from '@/components/ui/icons';
 import { useUiStore } from '@/stores/uiStore';
 import { buildResourceShortcuts } from '@/lib/commandShortcuts';
 import { useSkillNotesStore } from '@/stores/skillNotesStore';
 import { isNotable, readNoteParams, resourceNoteKey, tagsInUse } from '@/lib/skillNotes';
 import ResourceTypeRail from '@/components/resources/ResourceTypeRail';
-import ResourceList from '@/components/resources/ResourceList';
+import ResourceList, { type RowCloudState } from '@/components/resources/ResourceList';
+import BulkBar from '@/components/resources/BulkBar';
+import CloudActionDialogs from '@/components/resources/cloud/CloudActionDialogs';
+import { useCloudSession } from '@/components/resources/cloud/cloudSession';
+import { cacheKey } from '@/components/resources/cloud/cloudCache';
+import { useSyncStatus } from '@/components/resources/cloud/syncStatusStore';
+import { useSyncAutoload } from '@/components/resources/cloud/useSyncAutoload';
+import { resourceIsSelected, withResourceSelection, type ResourceSelection } from '@/types/resourceSelection';
 import ResourceDetail, { type DetailTab } from '@/components/resources/ResourceDetail';
 import SectionTabs from '@/components/resources/SectionTabs';
 import FilterBar from '@/components/resources/FilterBar';
@@ -66,6 +73,7 @@ import CloudAccountButton, { CLOUD_ACCOUNT_MODAL_ID } from '@/components/resourc
 import { useResourceUsage } from '@/components/resources/useResourceUsage';
 import { isUsageCounted, readResourceSort, sortByUses } from '@/lib/resourceUsage';
 import { RESTORE_WINDOW_MS, UNINSTALL_MODAL_ID, UninstallDialog } from '@/components/resources/UninstallControls';
+import SkillSuitesDialog, { SKILL_SUITES_MODAL } from '@/components/resources/SkillSuitesDialog';
 import styles from '@/styles/modules/Resources.module.css';
 import lib from '@/styles/modules/ResourceLibrary.module.css';
 
@@ -344,6 +352,40 @@ function ResourcesScreen() {
     [updateParams, params.checks],
   );
   const openAccount = useCallback(() => openModal(CLOUD_ACCOUNT_MODAL_ID), [openModal]);
+
+  // ---- Skills: Select, then Save to cloud or Sync now (Dec 7 2026; the v2.10.78 bulk bar, restored
+  // for skills only). The sync list is read only while Select is on, and its rows show their state.
+  const [selecting, setSelecting] = useState(false);
+  const [selection, setSelection] = useState<ResourceSelection>([]);
+  const selectable = type === 'skill';
+  // Another type, or Select off, drops the selection: nothing stays chosen out of sight.
+  const [selectionType, setSelectionType] = useState(type);
+  if (selectionType !== type) {
+    setSelectionType(type);
+    setSelecting(false);
+    setSelection([]);
+  }
+  const showSelect = selecting && selectable;
+  const cloudSession = useCloudSession();
+  const sync = useSyncStatus(cacheKey(cloudSession.status.connection));
+  useSyncAutoload(catalog?.scannedAt ?? null, showSelect);
+  const selectionIds = useMemo(
+    () => new Set(resources.filter((r) => r.type === 'skill' && resourceIsSelected(r, selection)).map((r) => r.id)),
+    [resources, selection],
+  );
+  const selected = useMemo(() => resources.filter((r) => selectionIds.has(r.id)), [resources, selectionIds]);
+  const rowCloud = useMemo(() => {
+    const map = new Map<string, RowCloudState>();
+    for (const [catalogId, item] of sync.byCatalog)
+      map.set(catalogId, { state: item.state, moving: sync.moving.has(item.resourceId) || sync.moving.has(catalogId) });
+    // A first save in flight has no item yet: it shows as moving.
+    for (const id of sync.moving) if (!map.has(id) && byId.has(id)) map.set(id, { state: 'synced', moving: true });
+    return map;
+  }, [sync.byCatalog, sync.moving, byId]);
+  const toggleSelecting = useCallback(() => {
+    if (selecting) setSelection([]);
+    setSelecting(!selecting);
+  }, [selecting]);
   // An old Connection link (or `account=1`) opens the account dialog once; closing it spends the link.
   // Not where RESOURCES is unavailable: that screen has no account button to draw the dialog, and a
   // modal id with no dialog blocks every "no modal open" check (the interrupted-sessions prompt …).
@@ -392,6 +434,8 @@ function ResourcesScreen() {
           <SectionTabs baseId={baseId} section={params.section} badges={NO_BADGES} onSelect={goSection} />
           <div className={styles.titleActions}>
             <CloudAccountButton onClose={closeAccount} />
+            {/* Dec 8 2026: starter skill sets by topic (lib/skillSuites.ts). */}
+            <Button icon={<SuitesIcon />} onClick={() => openModal(SKILL_SUITES_MODAL)}>Skill suites…</Button>
             <Button
               icon={<RefreshListIcon />}
               disabled={!catalog || busy}
@@ -522,6 +566,18 @@ function ResourcesScreen() {
               usage={usage}
               sort={sort}
               onSort={(next) => updateParams({ sort: next === 'uses' ? 'uses' : null }, true)}
+              {...(selectable ? {
+                selectionIds: showSelect ? selectionIds : undefined,
+                onResourceSelect: (id: string, include: boolean) =>
+                  setSelection((s) => withResourceSelection(s, [{ resourceId: id, include }])),
+                onToggleSelecting: toggleSelecting,
+                onSelectAll: (ids: readonly string[], include: boolean) =>
+                  setSelection((s) => withResourceSelection(s, ids.map((resourceId) => ({ resourceId, include })))),
+                cloud: showSelect ? rowCloud : undefined,
+                footer: showSelect && selected.length > 0
+                  ? <BulkBar selected={selected} onClear={() => setSelection([])} onConnect={openAccount} />
+                  : undefined,
+              } : {})}
             />
             {params.id ? (
               <ResourceDetail
@@ -550,6 +606,8 @@ function ResourcesScreen() {
           </div>
         )}
       </div>
+      {catalog && <CloudActionDialogs catalog={catalog} />}
+      {activeModal === SKILL_SUITES_MODAL && <SkillSuitesDialog />}
       {uninstallTarget && activeModal === UNINSTALL_MODAL_ID && (
         <UninstallDialog
           // A fresh dialog (empty name field) for every resource it is opened for.

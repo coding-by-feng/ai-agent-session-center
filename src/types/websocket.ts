@@ -8,10 +8,13 @@ import type { McpActivityMessage, McpTaskUpdateMessage } from './mcpEvents.js';
 import type { McpConfirmMessage, McpConfirmResolvedMessage } from './mcpConfirm.js';
 import type { McpPhoneConfirmMessage, McpPhoneConfirmResolvedMessage } from './mcpPhoneConfirm.js';
 import type { SkillNoteOpMessage } from './skillNoteOps.js';
+import type { AgendaSyncConflict } from './agendaSync.js';
 import type { Session } from './session.js';
 import type { TeamSerialized } from './team.js';
 import type { Room, RoomOp } from './room.js';
 import type { CliUpdateMessage } from './cliVersions.js';
+import type { IncomingTransferRequest } from './projectTransfer.js';
+import type { AlertsUpdateMessage } from './alert.js';
 
 // ---------------------------------------------------------------------------
 // Hook Stats (broadcast via HookStatsMessage)
@@ -207,6 +210,13 @@ export interface ChatGrewMessage {
   sessionId: string;
 }
 
+/** An agenda task was added, changed or deleted (Dec 2026): the cue to re-read the list. */
+export interface AgendaUpdateMessage {
+  type: 'agenda_update';
+  /** Agenda cloud sync (Dec 8 2026): edits made here that lost to another computer's, for the Undo toast. */
+  conflicts?: AgendaSyncConflict[];
+}
+
 /** The saved-prompt library changed on the Mac (AASC-20): the whole list. */
 export interface SnippetsUpdateMessage {
   type: 'snippets_update';
@@ -259,13 +269,25 @@ export interface CentralsUpdateMessage {
   centrals: CentralSummary[];
 }
 
+/**
+ * Pending Allow requests from other computers sending a project here (Nov 27 2026,
+ * server/projectTransfer/wiring.ts): the full list each time, to this computer's own windows.
+ */
+export interface ProjectTransferRequestsMessage {
+  type: 'project_transfer_requests';
+  requests: IncomingTransferRequest[];
+}
+
 export type ServerMessage =
+  | ProjectTransferRequestsMessage
   | CliUpdateMessage
   | QueueSentMessage
   | ChatGrewMessage
+  | AgendaUpdateMessage
   | SnippetsUpdateMessage
   | RoomsUpdateMessage
   | RoomOpMessage
+  | AlertsUpdateMessage
   | CentralsUpdateMessage
   | McpActivityMessage
   | McpTaskUpdateMessage

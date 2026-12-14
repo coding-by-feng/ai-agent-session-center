@@ -13,7 +13,8 @@ import { reapPtyChildren, listChildPids, terminateProcessTree } from './processM
 import { appendSessionName, applyClaudeLaunchFlags, applyStatusLineTap, isStatusLineTapEnabled, isStatusLineTapInstalled, withClaudeTuiEnvDefaults, stripInheritedClaudeSessionEnv } from './config.js';
 import { applyCodexLaunchFlags, CODEX_LAUNCH_FLAGS, codexLaunchFlagSupport, hasCodexLaunch, isCodexLaunchFlagEnabled } from './codexNoDaemon.js';
 import { centrals } from './mcp/centrals.js';
-import { MCP_TOKEN_ENV, applyCentralLaunch, centralWiringFor, stripCentralLaunch, type CentralWiring, type LaunchPlace } from './mcp/launch.js';
+import { isAgendaFolder } from './mcp/runtime.js';
+import { MCP_TOKEN_ENV, applyCentralLaunch, centralWiringFor, releaseSelfSeat, restrictAgendaLaunch, selfWiringFor, selfWiringOn, stripCentralLaunch, type CentralWiring, type LaunchPlace } from './mcp/launch.js';
 import type { Terminal, TerminalConfig, TerminalInfo, TmuxSessionInfo, SshKeyInfo } from '../src/types/terminal.js';
 import { DEFAULT_TERMINAL_REPLAY_BUFFER_BYTES, clampReplayBufferBytes } from '../src/types/terminal.js';
 import {
@@ -27,6 +28,7 @@ import { fanOutToSockets, type SubscriberSocket } from './ptySubscribers.js';
 import { hookLevelExport, withHookLevelEnv } from './sessionHookLevel.js';
 import { flushOutputProbe } from './typingProbe.js';
 import { scanChunk, clearFaultState } from './interruptionDetector.js';
+import { scanUpdateBanner, forgetUpdateBanner } from './updateBannerDetector.js';
 import { noteTerminalOutput, forgetTerminalOutput } from './terminalActivity.js';
 import type { FaultMatch } from './interruptionDetector.js';
 import { noteBtwChunk, clearBtwState, type BtwCaptureDeps } from './btwCapture.js';
@@ -37,6 +39,7 @@ import type { PendingLink } from '../src/types/session.js';
 import type WebSocket from 'ws';
 import { inferCliSource, isOtherAgent } from './agentCli.js';
 import { agentKindOfCommand, withOpencodeStandalone } from '../src/lib/agentKinds.js';
+import { ensureCliHooksOnLaunch } from './cliHooksOnLaunch.js';
 
 // Callback type for notifying session store of terminal exit
 type OnTerminalExitCallback = (terminalId: string) => void;
@@ -88,6 +91,11 @@ function notifyTerminalExit(terminalId: string): void {
 // Callback type for notifying the session store that a terminal printed a
 // transient-failure banner (API 5xx / rate limit / connection error).
 type OnTerminalFaultCallback = (terminalId: string, fault: FaultMatch) => void;
+/** Claude Code printed "Update installed · /restart to apply" (updateBannerDetector.ts), once per terminal. */
+let onTerminalUpdateBannerCallback: ((terminalId: string) => void) | null = null;
+export function registerTerminalUpdateBannerCallback(cb: (terminalId: string) => void): void {
+  onTerminalUpdateBannerCallback = cb;
+}
 let onTerminalFaultCallback: OnTerminalFaultCallback | null = null;
 
 /**
@@ -182,6 +190,7 @@ function notePtyOutput(terminalId: string, data: string): void {
       const fault = scanChunk(terminalId, data);
       if (fault) onTerminalFaultCallback(terminalId, fault);
     }
+    if (onTerminalUpdateBannerCallback && scanUpdateBanner(terminalId, data)) onTerminalUpdateBannerCallback(terminalId);
     if (onTerminalBtwCallback) noteBtwChunk(terminalId, data, btwDeps);
     if (onTerminalSuggestionCallback) noteSuggestionChunk(terminalId, data, suggestionDeps);
     outputTaps.get(terminalId)?.forEach((tap) => tap(data));
@@ -435,6 +444,11 @@ function isLocal(host: string | undefined): boolean {
   return !host || localAddresses.has(host);
 }
 
+/** Whether an SSH host is this machine (no host, a loopback name, or one of its own addresses). */
+export function isLocalSshHost(host: string | undefined): boolean {
+  return isLocal(host);
+}
+
 /**
  * Point a Claude launch line at the status-line tap, which is how the dashboard learns the
  * plan limits Claude reports nowhere else (see applyStatusLineTap). Only for a LOCAL terminal
@@ -470,8 +484,10 @@ function launchPlace(config: Pick<TerminalConfig, 'host' | 'useTmux' | 'tmuxSess
  * paths (createTerminal's auto-launch, writeWhenReady for the deferred ones). The token is not in the
  * line: it is in the PTY's environment (createTerminal).
  */
-function withCentralLaunch(wiring: CentralWiring | null, line: string): string {
-  return wiring ? applyCentralLaunch(line, { port: wiring.port }) : stripCentralLaunch(line);
+function withCentralLaunch(wiring: CentralWiring | null, line: string, config: Pick<TerminalConfig, 'central' | 'workingDir'> | undefined): string {
+  const wired = wiring ? applyCentralLaunch(line, { port: wiring.port }) : stripCentralLaunch(line);
+  // By folder too: a fork, a popup or a HISTORY resume of the Agenda conversation carries no marker.
+  return config?.central?.kind === 'agenda' || isAgendaFolder(config?.workingDir) ? restrictAgendaLaunch(wired) : wired;
 }
 
 /**
@@ -507,6 +523,8 @@ async function withCodexLaunchFlags(local: boolean, line: string): Promise<strin
   // A local OpenCode TUI runs its agent in a private server on this PTY (agentKinds.ts withOpencodeStandalone):
   // on the shared background server its plugin would report another terminal's id, or none.
   if (local && agentKindOfCommand(line) === 'opencode') return withOpencodeStandalone(line);
+  // A Codex with no hooks never reports to its card (cliHooksOnLaunch.ts): turn them on before it starts.
+  if (local && hasCodexLaunch(line)) ensureCliHooksOnLaunch('codex');
   if (!local || process.platform === 'win32' || !hasCodexLaunch(line)) return line;
   const flags = CODEX_LAUNCH_FLAGS.filter((flag) => isCodexLaunchFlagEnabled(flag));
   if (flags.length === 0) return line;
@@ -602,8 +620,10 @@ export function createTerminal(config: TerminalConfig, wsClient: WebSocket | nul
     const local = isLocal(config.host);
     // A central (server/mcp) carries its MCP flags on this line and its token in the environment below.
     const wiring = centralWiringFor(config.central, launchPlace(config), { isTerminalLive: (id) => terminals.has(id) });
+    // Every other local session gets its own `aasc` tools (a `self` seat, Dec 10 2026): same flags, its own token.
+    const mcpWiring = wiring ?? selfWiringFor(config, launchPlace(config), terminalId, config.command === '' ? '' : baseCommand);
     const command = withCentralLaunch(
-      wiring,
+      mcpWiring,
       withStatusLineTap(
         local,
         applyClaudeLaunchFlags(
@@ -612,6 +632,7 @@ export function createTerminal(config: TerminalConfig, wsClient: WebSocket | nul
           config.effortLevel,
         ),
       ),
+      config,
     );
     const skipAutoLaunch = config.command === '';
 
@@ -647,7 +668,7 @@ export function createTerminal(config: TerminalConfig, wsClient: WebSocket | nul
       // central's shell) is that central's, not this terminal's — the same rule as the Claude session
       // markers stripped above.
       delete env[MCP_TOKEN_ENV];
-      if (wiring) env[MCP_TOKEN_ENV] = wiring.token;
+      if (mcpWiring) env[MCP_TOKEN_ENV] = mcpWiring.token;
 
       if (local) {
         shell = getDefaultShell();
@@ -945,6 +966,7 @@ export function createTerminal(config: TerminalConfig, wsClient: WebSocket | nul
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       log.error('pty', `Failed to create terminal: ${msg}`);
+      releaseSelfSeat(terminalId);
       reject(err);
     }
   });
@@ -1091,8 +1113,8 @@ export async function writeWhenReady(terminalId: string, data: string, { raw = f
   const termNow = terminals.get(terminalId);
   if (!termNow || !termNow.pty) return false;
   // Decided now, at the moment of typing: the central must still be the one this PTY's environment has a token for.
-  const wiring = centralWiringFor(termNow.config?.central, launchPlace(termNow.config), { terminalId });
-  termNow.pty.write(withCentralLaunch(wiring, typed));
+  const wiring = centralWiringFor(termNow.config?.central, launchPlace(termNow.config), { terminalId }) ?? selfWiringOn(terminalId);
+  termNow.pty.write(withCentralLaunch(wiring, typed, raw ? undefined : termNow.config));
   return true;
 }
 
@@ -1517,6 +1539,10 @@ export function getTerminalOutputTail(terminalId: string, maxBytes = 2048): stri
   return snap.subarray(Math.max(0, snap.length - maxBytes)).toString('utf8');
 }
 
+/** Written between a restored screen and the new terminal's output (Nov 25 2026). Resets attributes first:
+ *  the saved bytes may end inside a colour. */
+export const RESTORED_OUTPUT_DIVIDER = Buffer.from('\x1b[0m\r\n\x1b[2m──── restored output above · this session continues below ────\x1b[0m\r\n', 'utf8');
+
 /**
  * Prepend saved output (base64) into a terminal's ring buffer.
  * Used during workspace import to restore previous terminal scrollback.
@@ -1527,7 +1553,10 @@ export function prefillTerminalOutput(terminalId: string, base64Data: string): b
   if (!term) return false;
   const saved = Buffer.from(base64Data, 'base64');
   const existing = ringSnapshot(term);
-  const combined = Buffer.concat([saved, existing]);
+  // The restored screen ends here: the CLI's own resume reprints part of the same history below it.
+  const combined = saved.length > 0
+    ? Buffer.concat([saved, RESTORED_OUTPUT_DIVIDER, existing])
+    : existing;
   // Trim to this terminal's own ring capacity (set when it was created — which
   // may differ from the current global setting). Must read `.cap`, NOT
   // `.buf.length`: the ring grows lazily, so its current allocation is usually
@@ -1575,6 +1604,7 @@ function cleanup(terminalId: string): void {
   // Terminal ids can be reused across a resume; a stale carry/dedupe entry
   // would make the new terminal's first banner look like a redraw of the old.
   clearFaultState(terminalId);
+  forgetUpdateBanner(terminalId);
   clearBtwState(terminalId);
   clearSuggestionState(terminalId);
   forgetTerminalOutput(terminalId);

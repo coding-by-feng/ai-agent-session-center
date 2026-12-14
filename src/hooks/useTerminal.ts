@@ -17,7 +17,9 @@ import { useWsStore } from '@/stores/wsStore';
 import { installAltScreenMouseReset } from '@/lib/terminalMouseReset';
 import { createPtyResizeSettler, type PtyResizeSettler } from '@/lib/ptyResizeSettle';
 import { fileLinkProvider } from '@/lib/terminalFileLinks';
-import { openTerminalUrl, TERMINAL_LINK_HANDLER } from '@/lib/terminalLinkHandler';
+import { createTerminalLinkHandler, openTerminalUrl, TERMINAL_LINK_HANDLER } from '@/lib/terminalLinkHandler';
+import { linkTarget, resolvedLinkTarget, type LinkTarget } from '@/lib/filePathLink';
+import { resolveFileRef } from '@/lib/fileRefResolve';
 import {
   resolveRenderCols,
   resolveFit,
@@ -30,12 +32,14 @@ import {
 import { useIsMobile, useIsNativeMobileApp } from '@/lib/platform';
 import { logicalLineAt, locateBookmark, rowAtOffset } from '@/lib/terminalBookmarks';
 import { isPasteKey, readPasteData, stripTrailingNewlines } from '@/lib/terminalPaste';
+import { attachTerminalFiles } from '@/lib/terminalFiles';
 import { isMac } from '@/lib/shortcutKeys';
 import { TERMINAL_SEARCH_HIGHLIGHT_LIMIT, isTerminalFindKey } from '@/lib/terminalSearch';
 import type { CaretContext, CaretRect } from '@/lib/terminalCommandTrigger';
 import { grantEchoCredit, takeEchoCredit, type EchoCredit } from '@/lib/echoFastPath';
 import { createTypingProbe, isTypingProbeEnabled, type TypingProbe } from '@/lib/typingProbe';
 import { markView, restoreView } from '@/lib/terminalViewport';
+import { holdTerminal, releaseTerminal } from '@/lib/terminalSocketHolds';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -78,6 +82,13 @@ interface UseTerminalOptions {
   projectPath?: string;
   /** ⌘F (Ctrl+F off a Mac) pressed inside this terminal: open its find bar. */
   onFindRequest?: () => void;
+  /** The SSH host of this terminal's session, if any: files are refused on another host (lib/terminalFiles.ts). */
+  sshHost?: string | null;
+  /**
+   * Another computer's terminal, in this window's remote panel (Dec 3 2026). Its file paths and any file pasted in
+   * belong to that computer, so paths don't link and pasted files or images aren't uploaded here; text pastes as usual.
+   */
+  remote?: boolean;
 }
 
 interface UseTerminalReturn {
@@ -97,6 +108,8 @@ interface UseTerminalReturn {
    *  bar (AASC-18), where focusing xterm would raise the on-screen keyboard. */
   sendKeys: (data: string) => void;
   pasteToTerminal: () => void;
+  /** Upload files (the toolbar's 📎) and type their saved paths at the prompt (Nov 26 2026). */
+  attachFiles: (files: File[]) => Promise<void>;
   refitTerminal: () => void;
   setTheme: (themeName: string) => void;
   handleTerminalOutput: (terminalId: string, base64Data: string) => void;
@@ -153,6 +166,8 @@ interface UseTerminalReturn {
   getXtermSelection: () => string | null;
   /** True when xterm currently has a non-empty selection. */
   hasXtermSelection: () => boolean;
+  /** How many times xterm's selection has changed: equal before and after a gesture means it left it alone. */
+  getSelectionSeq: () => number;
   /** Route typed input through `tap` first (the terminal's `/` list); null removes it. */
   setInputTap: (tap: TerminalInputTap | null) => void;
   /** The caret cell on screen, or null when it is scrolled out of view or nothing is attached. */
@@ -339,36 +354,6 @@ async function readClipboard(): Promise<{ text: string | null; imageBlobs: Blob[
   }
 
   return { text, imageBlobs };
-}
-
-/**
- * Upload image blobs to the server and return saved file paths.
- */
-async function uploadClipboardImages(blobs: Blob[]): Promise<string[]> {
-  const images: { name: string; dataUrl: string }[] = [];
-  for (const blob of blobs) {
-    const ext = blob.type.split('/')[1] || 'png';
-    const name = `clipboard-${Date.now()}.${ext}`;
-    const dataUrl = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = reject;
-      reader.readAsDataURL(blob);
-    });
-    images.push({ name, dataUrl });
-  }
-  if (images.length === 0) return [];
-  try {
-    const resp = await fetch('/api/queue-images', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ images }),
-    });
-    const data = await resp.json();
-    return data.paths ?? [];
-  } catch {
-    return [];
-  }
 }
 
 // A PTY narrower than this is never a real layout — it means fitAddon.fit()
@@ -676,12 +661,22 @@ function forceCanvasRepaint(
 // Hook
 // ---------------------------------------------------------------------------
 
-export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFindRequest }: UseTerminalOptions): UseTerminalReturn {
+export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFindRequest, sshHost = null, remote = false }: UseTerminalOptions): UseTerminalReturn {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const activeRef = useRef<ActiveTerminal | null>(null);
+  // Bumped on every xterm selection change (Dec 4 2026): the AI popup opens only when a gesture changed it,
+  // never on a selection left over from earlier (useSelectionPopup `selectionKey`).
+  const selectionSeqRef = useRef(0);
   // Read at key time: the key handler is installed once per xterm.
   const onFindRequestRef = useRef(onFindRequest);
   useEffect(() => { onFindRequestRef.current = onFindRequest; }, [onFindRequest]);
+  // Read when files are pasted or picked: the host can change while the terminal stays attached.
+  const sshHostRef = useRef(sshHost);
+  useEffect(() => { sshHostRef.current = sshHost; }, [sshHost]);
+  const remoteRef = useRef(remote);
+  useEffect(() => { remoteRef.current = remote; }, [remote]);
+  // True while a paste (text or file paths) is going out through term.paste: the `/` list never follows a paste.
+  const pastingRef = useRef(false);
   // Phones render at the PTY's width and pan; everything else fits its
   // container as before. Held in a ref because the FitAddon is installed once
   // per terminal but these values change afterwards (mode toggle, PTY resize).
@@ -756,6 +751,8 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
   const subscribedTerminalIdRef = useRef<string | null>(null);
   /** The socket whose replay the current xterm already received. */
   const subscribedSocketRef = useRef<WebSocket | null>(null);
+  /** This xterm's identity in the per-socket holder registry (lib/terminalSocketHolds.ts). */
+  const socketHolderRef = useRef<object>({});
   /** RAF handle for batched output writes (#76) */
   const outputRafRef = useRef<number | null>(null);
   // Fallback flush handle used when the window is hidden and rAF is throttled
@@ -813,8 +810,12 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
     // Each subscribe replays the whole scrollback: send one per (socket, xterm).
     if (subscribedSocketRef.current === ws && subscribedTerminalIdRef.current === terminalId) return;
     if (subscribedTerminalIdRef.current && subscribedTerminalIdRef.current !== terminalId) {
-      ws.send(JSON.stringify({ type: 'terminal_disconnect', terminalId: subscribedTerminalIdRef.current }));
+      // Only the last holder on this socket disconnects (lib/terminalSocketHolds.ts).
+      if (releaseTerminal(ws, subscribedTerminalIdRef.current, socketHolderRef.current)) {
+        ws.send(JSON.stringify({ type: 'terminal_disconnect', terminalId: subscribedTerminalIdRef.current }));
+      }
     }
+    holdTerminal(ws, terminalId, socketHolderRef.current);
     ws.send(JSON.stringify({ type: 'terminal_subscribe', terminalId }));
     subscribedTerminalIdRef.current = terminalId;
     subscribedSocketRef.current = ws;
@@ -919,8 +920,11 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
       subscribedSocketRef.current = null; // a fresh xterm needs its own replay
       if (wsRef.current && wsRef.current.readyState === 1) {
         if (subscribedTerminalIdRef.current && subscribedTerminalIdRef.current !== terminalId) {
-          wsRef.current.send(JSON.stringify({ type: 'terminal_disconnect', terminalId: subscribedTerminalIdRef.current }));
+          if (releaseTerminal(wsRef.current, subscribedTerminalIdRef.current, socketHolderRef.current)) {
+            wsRef.current.send(JSON.stringify({ type: 'terminal_disconnect', terminalId: subscribedTerminalIdRef.current }));
+          }
         }
+        holdTerminal(wsRef.current, terminalId, socketHolderRef.current);
         wsRef.current.send(JSON.stringify({ type: 'terminal_subscribe', terminalId }));
         subscribedTerminalIdRef.current = terminalId;
         subscribedSocketRef.current = wsRef.current;
@@ -965,6 +969,30 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
         // term.open() APPENDS to the container, so a stale call stacks a second
         // xterm on the live one and overwrites activeRef.
         if (isStale()) return;
+
+        // Where a clicked file link goes (both triggers below share it): the FileOpenChooser at the
+        // click; on a phone the app's viewer at once, since the chooser's other two choices (default
+        // app, Finder) act on the Mac and a paired phone may not call them (AASC-18).
+        const openLinkTarget = (target: LinkTarget, event: MouseEvent) => {
+          const pp = projectPathRef.current || '';
+          if (isMobileRef.current) {
+            const absolute = target.kind === 'dir' ? target.projectPath : `${target.projectPath.replace(/\/+$/, '')}/${target.filePath}`;
+            useUiStore.getState().openFileInProject(target.projectPath === pp ? target.filePath : absolute, pp, undefined, target.kind);
+            return;
+          }
+          useUiStore.getState().openFileChooser(target.filePath, target.projectPath, { x: event.clientX, y: event.clientY }, target.hostProjectPath, target.kind);
+        };
+        // A Codex file link (Dec 11 2026): an OSC 8 hyperlink to a local path, whose label is often a
+        // bare name. The Mac says whether it is a file or a folder (and expands ~); a path it can't
+        // confirm still opens the chooser, whose actions say what went wrong.
+        const openOsc8Path = (path: string, event: MouseEvent) => {
+          const pp = projectPathRef.current || '';
+          void resolveFileRef(path, 'dir', { projectPath: pp }).then((found) => {
+            if (found) openLinkTarget(resolvedLinkTarget(found, pp), event);
+            else if (path.startsWith('/')) openLinkTarget(linkTarget(path, pp), event);
+          });
+        };
+
         const term = new Terminal({
           cursorBlink: false,
           cursorStyle: 'bar',
@@ -977,9 +1005,11 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
           theme: paletteRef.current ?? resolveTheme(themeNameRef.current),
           allowProposedApi: true,
           // OSC 8 hyperlinks otherwise use xterm's built-in confirm() warning.
-          // Our handler accepts HTTP(S) only, then Electron routes the new-window
-          // request to the system browser through setWindowOpenHandler.
-          linkHandler: TERMINAL_LINK_HANDLER,
+          // HTTP(S) goes to the browser (Electron's setWindowOpenHandler routes
+          // the new window to the system browser). A local path (Codex's file
+          // links, Dec 11 2026) opens the FileOpenChooser; another computer's
+          // terminal keeps HTTP(S) only, since its paths are on that computer.
+          linkHandler: remoteRef.current ? TERMINAL_LINK_HANDLER : createTerminalLinkHandler(openOsc8Path),
           // How many lines this terminal retains. xterm allocates scrollback
           // lazily, but each retained line costs roughly cols × 12 bytes once
           // written and is never reclaimed while the terminal lives, so a busy
@@ -1152,19 +1182,10 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
 
         // File path link provider (lib/terminalFileLinks.ts): clicking opens the FileOpenChooser popover
         // (open in app / default app / reveal in Finder); a path split across two lines links as one.
-        term.registerLinkProvider(fileLinkProvider(term, {
+        // Not in another computer's terminal: its paths are on that computer.
+        if (!remoteRef.current) term.registerLinkProvider(fileLinkProvider(term, {
           projectPath: () => projectPathRef.current || '',
-          open: (target, event) => {
-            const pp = projectPathRef.current || '';
-            // A phone opens it in the app's viewer at once: the chooser's other two choices
-            // (default app, Finder) act on the Mac, and a paired phone may not call them (AASC-18).
-            if (isMobileRef.current) {
-              const absolute = target.kind === 'dir' ? target.projectPath : `${target.projectPath.replace(/\/+$/, '')}/${target.filePath}`;
-              useUiStore.getState().openFileInProject(target.projectPath === pp ? target.filePath : absolute, pp, undefined, target.kind);
-              return;
-            }
-            useUiStore.getState().openFileChooser(target.filePath, target.projectPath, { x: event.clientX, y: event.clientY }, target.hostProjectPath, target.kind);
-          },
+          open: openLinkTarget,
         }));
 
         term.open(container);
@@ -1243,13 +1264,12 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
         // root, so its textarea's paste handler never runs and nothing is typed twice.
         // `term.paste` goes out through onData below (bracketed when the app asked for it, \n → \r, chunked),
         // and the `/` list never follows a paste.
-        let pasting = false;
         const pasteText = (text: string): void => {
-          pasting = true;
+          pastingRef.current = true;
           try {
             term.paste(text);
           } finally {
-            pasting = false;
+            pastingRef.current = false;
           }
         };
         // Every paste (⌘V, the Edit menu, a phone's long-press) arrives here first. Capture phase on xterm's own
@@ -1258,10 +1278,10 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
           e.preventDefault();
           e.stopImmediatePropagation();
           inputTapRef.current?.onReset();
-          const { text, images } = readPasteData(e.clipboardData);
+          const { text, files } = readPasteData(e.clipboardData);
           void (async () => {
-            if (images.length > 0) {
-              const paths = await uploadClipboardImages(images);
+            if (files.length > 0 && !remoteRef.current) {
+              const paths = await attachTerminalFiles(files, { sshHost: sshHostRef.current });
               if (paths.length > 0) {
                 pasteText(paths.join(' '));
                 return;
@@ -1277,11 +1297,12 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
         // would type every mouse move into the shell; see terminalMouseReset.ts.
         // Its parser handlers go with the terminal, so it needs no dispose here.
         const mouseGuard = installAltScreenMouseReset(term);
+        term.onSelectionChange(() => { selectionSeqRef.current += 1; });
         term.onData((raw) => {
           const data = mouseGuard.filterInput(raw);
           if (data === null) return;
           const tap = inputTapRef.current;
-          if (tap && !pasting) tap.onData(data, readCaretContext(term));
+          if (tap && !pastingRef.current) tap.onData(data, readCaretContext(term));
           if (!wsRef.current || wsRef.current.readyState !== 1) return;
           if (data.length <= CHUNK_SIZE) {
             // A typed key (not a paste): its echo may skip the frame batch.
@@ -1725,8 +1746,10 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
     // Strategy 1: Full Clipboard API (supports text + images)
     try {
       const { text, imageBlobs } = await readClipboard();
-      if (imageBlobs.length > 0) {
-        const paths = await uploadClipboardImages(imageBlobs);
+      if (imageBlobs.length > 0 && !remoteRef.current) {
+        const images = imageBlobs.map((blob, i) =>
+          new File([blob], `clipboard-${Date.now()}-${i}.${blob.type.split('/')[1] || 'png'}`, { type: blob.type }));
+        const paths = await attachTerminalFiles(images, { sshHost: sshHostRef.current });
         if (paths.length > 0) {
           await sendText(paths.join(' '));
           activeRef.current?.term.focus();
@@ -1767,6 +1790,21 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
       await sendText(fallbackText);
     }
     activeRef.current?.term.focus();
+  }, []);
+
+  const attachFiles = useCallback(async (files: File[]) => {
+    if (!activeRef.current || files.length === 0 || remoteRef.current) return;
+    inputTapRef.current?.onReset();
+    const paths = await attachTerminalFiles(files, { sshHost: sshHostRef.current });
+    const term = activeRef.current?.term;
+    if (!term || paths.length === 0) return;
+    pastingRef.current = true;
+    try {
+      term.paste(paths.join(' '));
+    } finally {
+      pastingRef.current = false;
+    }
+    term.focus();
   }, []);
 
   const refitTerminal = useCallback(() => {
@@ -2075,6 +2113,7 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
     sendEnter,
     sendKeys,
     pasteToTerminal,
+    attachFiles,
     refitTerminal,
     setTheme: setThemeFn,
     handleTerminalOutput,
@@ -2104,6 +2143,7 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
       const t = activeRef.current?.term;
       return !!(t && t.hasSelection());
     },
+    getSelectionSeq: () => selectionSeqRef.current,
     setInputTap,
     getCaretRect,
     getSearchAddon: () => activeRef.current?.searchAddon ?? null,

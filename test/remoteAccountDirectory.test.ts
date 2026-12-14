@@ -104,6 +104,8 @@ describe('readAccountDirectory', () => {
     ['the backend not answering', { status: 502, body: { success: false, error: { code: 'cloud_unavailable', message: 'x' } } }, 'unreachable'],
     ['a dashboard that wants a sign-in', { status: 401, body: { error: 'Unauthorized' } }, 'unreachable'],
     ['a server from before plan 18', { status: 404, body: { error: 'Not found' } }, 'unreachable'],
+    // The cloud answers, but its backend predates the machines service: Retry can't change that, a deploy can.
+    ['a backend with no machines service', { status: 404, body: { success: false, error: { code: 'unsupported', message: 'x' } } }, 'unsupported'],
     ['an answer that is no JSON', { status: 200, body: '<html>' }, 'unreachable'],
     ['a list of the wrong shape', { status: 200, body: { success: true, data: { machines: 'none' } } }, 'unreachable'],
     ['no answer at all', 'network-error', 'unreachable'],
@@ -532,8 +534,8 @@ describe('connectThroughAccount', () => {
       ['a computer the account doesn’t list', [machine({ deviceId: OTHER_MACHINE_ID })], /no longer on your AASC Cloud account/],
       ['this computer itself', [machine({ current: true })], /this computer/i],
       ['a computer that can’t redeem a ticket', [machine({ connectable: false })], /Sign in to AASC Cloud again on Mac mini/],
-      ['a computer that shows no address', [machine({ paths: null })], /Mac mini shows no address/],
-      ['a computer whose addresses are all of the wrong kind', [machine({ paths: { lan: '8.8.8.8', tailnet: null, public: '10.0.0.1', port: 3333, updatedAt: 'x' } })], /Mac mini shows no address/],
+      ['a computer that shows no address', [machine({ paths: null })], /Mac mini isn’t sharing an address with your account\. On Mac mini, set a dashboard password/],
+      ['a computer whose addresses are all of the wrong kind', [machine({ paths: { lan: '8.8.8.8', tailnet: null, public: '10.0.0.1', port: 3333, updatedAt: 'x' } })], /Mac mini isn’t sharing an address with your account\. On Mac mini, set a dashboard password/],
     ])('refuses %s, and asks for no ticket', async (_name, machines, message) => {
       const { net } = world({ machines });
       const out = await connectThroughAccount(deps(net), local, MACHINE_ID);
@@ -547,6 +549,7 @@ describe('connectThroughAccount', () => {
       ['signed out', { status: 409, body: { success: false, error: { code: 'not_connected', message: 'x' } } }, /Sign in to AASC Cloud on this computer first/],
       ['signed in before this release', { status: 403, body: { success: false, error: { code: 'needs_sign_in', message: 'x' } } }, /Sign in to AASC Cloud again on this computer/],
       ['the cloud out of reach', 'network-error', /Can’t reach AASC Cloud/],
+      ['on a backend with no machines service', { status: 404, body: { success: false, error: { code: 'unsupported', message: 'x' } } }, /AASC Cloud can’t list your account’s computers yet/],
     ])('says so when this computer is %s', async (_name, answer, message) => {
       const { net } = world({ local: { machines: answer } });
       const out = await connectThroughAccount(deps(net), local, MACHINE_ID);

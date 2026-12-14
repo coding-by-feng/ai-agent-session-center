@@ -1,5 +1,5 @@
-// tools/roomWrite.ts — the rooms toolset's writes (P3, Task 12): room_create, room_rename, room_set_color, room_delete,
-// room_move_session and room_reorder. Each sends one op of src/types/room.ts `RoomOp` to `POST /rooms/ops`, which
+// tools/roomWrite.ts — the rooms toolset's writes (P3, Task 12): room_create, room_rename, room_set_color,
+// room_set_alert_level (Nov 25 2026), room_delete, room_move_session, room_nest (Dec 14 2026) and room_reorder. Each sends one op of src/types/room.ts `RoomOp` to `POST /rooms/ops`, which
 // checks what the caller may see and hands the op to the workspace writer (the Mac's window); the window applies it
 // and its next PUT shows the result in the mirror (`ctx.rooms()`).
 //
@@ -10,7 +10,9 @@
 //     character, no `<`, `>` or backtick, and no other room the central can see may have it (any case);
 //   * a session goes through `resolveTarget`, then `ctx.mayEdit` (scope; not a central's card, an ops shell, a
 //     subagent, a floating popup, an external or SSH card; not hands-off). Nothing is typed, so the 60 s rule is not
-//     asked (Ruling P3-7).
+//     asked (Ruling P3-7);
+//   * a room's alert level reaches every card in it, so it is HANDS_OFF while the room holds a hands-off card
+//     (Nov 25 2026), the answer session_set_alert_level gives for that card itself.
 // The route answers 202 once the window has the op. A create carries no id: the window assigns it, so room_create
 // watches the mirror for a new room of that name, every 250 ms for up to 10 s, and answers `pending` after that.
 // No window is NO_WINDOW, a room with sessions the caller cannot see is DENIED (delete), past 20 ops in 10 s BUDGET.
@@ -18,6 +20,8 @@
 
 import { z } from 'zod';
 import { ROOM_COLOR_PALETTE } from '../../../src/lib/roomColor.js';
+import { ALERT_LEVELS, sessionsReachedByRoomLevel } from '../../../src/lib/attention.js';
+import { NEST_PROBLEM_TEXT, nestProblem } from '../../../src/lib/roomTree.js';
 import type { Room, RoomOp } from '../../../src/types/room.js';
 import type { InternalResponse } from '../client.js';
 import type { ToolContext, ToolDef, ToolResult } from '../registry.js';
@@ -38,12 +42,14 @@ const ROOM_ID = z.string().min(1).max(128).describe('A room’s id, as room_list
 export type RoomRight = 'any' | 'own' | 'denied';
 
 const RIGHTS: Readonly<Record<RoomOp['type'], Readonly<Record<CentralKind, RoomRight>>>> = {
-  create: { global: 'any', room: 'denied', project: 'any' },
-  rename: { global: 'any', room: 'own', project: 'denied' },
-  color: { global: 'any', room: 'own', project: 'denied' },
-  delete: { global: 'any', room: 'denied', project: 'denied' },
-  move: { global: 'any', room: 'own', project: 'any' },
-  reorder: { global: 'any', room: 'denied', project: 'denied' },
+  create: { global: 'any', room: 'denied', project: 'any', agenda: 'denied', self: 'denied' },
+  rename: { global: 'any', room: 'own', project: 'denied', agenda: 'denied', self: 'denied' },
+  color: { global: 'any', room: 'own', project: 'denied', agenda: 'denied', self: 'denied' },
+  'alert-level': { global: 'any', room: 'own', project: 'denied', agenda: 'denied', self: 'denied' },
+  delete: { global: 'any', room: 'denied', project: 'denied', agenda: 'denied', self: 'denied' },
+  move: { global: 'any', room: 'own', project: 'any', agenda: 'denied', self: 'denied' },
+  nest: { global: 'any', room: 'denied', project: 'denied', agenda: 'denied', self: 'denied' },
+  reorder: { global: 'any', room: 'denied', project: 'denied', agenda: 'denied', self: 'denied' },
 };
 
 /**
@@ -79,9 +85,29 @@ function visibleRoom(ctx: ToolContext, roomId: string): Room {
   return room;
 }
 
-/** A room central's own room only, for an `own` right. */
+/**
+ * A room's level reaches every card in it that has none of its own, so a central changes it only while no hands-off
+ * card is in the room: it may not change that card's level (session_set_alert_level), through its room neither.
+ */
+function assertNoHandsOffCard(ctx: ToolContext, roomId: string): void {
+  // Its sub-rooms with no level of their own follow it too (Dec 14 2026 review).
+  const ids = sessionsReachedByRoomLevel(ctx.rooms(), roomId);
+  if (ctx.sessions().some((s) => ids.has(s.sessionId) && s.handsOff === true)) {
+    throw new ToolError(
+      'HANDS_OFF',
+      'That room holds a hands-off session, and the room’s alert level would reach it: only the person sets it.',
+      'Ask the person to set the room’s level in AASC, or give other sessions their own level with session_set_alert_level.',
+    );
+  }
+}
+
+/** A room central's own room or a sub-room of it, for an `own` right. */
 function assertOwnRoom(ctx: ToolContext, right: RoomRight, roomId: string | null, what: string): void {
-  if (right === 'own' && roomId !== ctx.central.scopeRef) throw denied(what);
+  if (right !== 'own') return;
+  const own = ctx.central.scopeRef;
+  // Its own room, or a sub-room of it (Dec 14 2026): it may make sub-rooms there, so it files and names in them too.
+  const ownSubRoom = roomId !== null && ctx.rooms().some((r) => r.id === roomId && r.parentId === own);
+  if (roomId !== own && !ownSubRoom) throw denied(what);
 }
 
 /** Control and format characters (bidi overrides, zero-width spaces), line and paragraph separators, and the three that could start markup or code. */
@@ -181,7 +207,8 @@ const roomCreate = defineTool({
   description:
     'Creates a room, and with firstSession files that session into it. A global or a project central may; a room ' +
     `central may not. The name is 1 to ${ROOM_NAME_MAX} characters after trimming, on one line, without <, > or a ` +
-    'backtick, and no room you can see may have it already (any case). A project central sees only rooms that hold ' +
+    'backtick, and no room you can see may have it already (any case). parentId makes it a sub-room of a top-level ' +
+    'room (one level only); a room central may make a sub-room of its own room. A project central sees only rooms that hold ' +
     'one of its sessions, so give it firstSession. A hands-off card, a central’s card, an ops shell, a subagent or ' +
     'an external card is not filed. The Mac’s AASC window makes the room: AASC waits up to 10 s for it and answers ' +
     'its roomId, or pending: true (room_list shows it later). NO_WINDOW when no window is open.',
@@ -190,13 +217,35 @@ const roomCreate = defineTool({
   input: {
     name: z.string().min(1).max(200).describe(`The room’s name (1 to ${ROOM_NAME_MAX} characters after trimming).`),
     firstSession: SESSION_REF.optional().describe('A session to file into the new room: its id or short id.'),
+    parentId: ROOM_ID.optional().describe('Makes it a sub-room of this top-level room (one level only).'),
   },
   async run(args, ctx) {
-    assertRight(ctx, 'create', 'create rooms');
+    // Dec 14 2026: a room central may make a sub-room of its own room, though it creates no other room.
+    const ownSubRoom = ctx.central.kind === 'room' && args.parentId !== undefined && args.parentId === ctx.central.scopeRef;
+    if (!ownSubRoom) {
+      if (ctx.central.kind === 'room' && args.parentId !== undefined) throw roomNotFound();
+      if (ctx.central.kind === 'room') {
+        throw new ToolError(
+          'DENIED',
+          'A room central makes sub-rooms of its own room only, never a top-level room.',
+          `Pass parentId: "${plain(ctx.central.scopeRef ?? '', 128)}" (your room) to make it a sub-room; a top-level room needs the person or a global central.`,
+        );
+      }
+      assertRight(ctx, 'create', 'create rooms');
+    }
+    const parent = args.parentId === undefined ? null : visibleRoom(ctx, args.parentId);
+    if (parent !== null && parent.parentId !== undefined) {
+      throw new ToolError('INVALID', NEST_PROBLEM_TEXT['parent-is-sub-room'], 'Pick a top-level room as the parent (room_list shows parentId).');
+    }
     const name = roomName(ctx, args.name);
     const session = args.firstSession === undefined ? null : cardOf(ctx, args.firstSession);
     const before = new Set(ctx.rooms().map((r) => r.id));
-    await sendOp(ctx, { type: 'create', name, ...(session === null ? {} : { sessionId: session.sessionId }) });
+    await sendOp(ctx, {
+      type: 'create',
+      name,
+      ...(session === null ? {} : { sessionId: session.sessionId }),
+      ...(parent === null ? {} : { parentId: parent.id }),
+    });
     const roomId = await awaitNewRoom(ctx, before, name);
     const filed = session === null ? '' : ` with ${refOf(ctx)(session.sessionId)} in it`;
     const summary =
@@ -222,7 +271,7 @@ const roomRename = defineTool({
   toolset: 'rooms',
   title: 'Rename a room',
   description:
-    'Renames a room. A global central renames any room; a room central its own room only; a project central none. ' +
+    'Renames a room. A global central renames any room; a room central its own room or one of its sub-rooms; a project central none. ' +
     `The name is 1 to ${ROOM_NAME_MAX} characters after trimming, on one line, without <, > or a backtick, and no ` +
     'other room you can see may have it (any case). NO_WINDOW when no AASC window is open on the Mac.',
   risk: 'write',
@@ -249,7 +298,7 @@ const roomSetColor = defineTool({
   title: 'Set a room’s colour',
   description:
     'Sets a room’s colour to one of AASC’s palette, or null for the colour of its slot. A global central sets any ' +
-    'room’s; a room central its own room’s only; a project central none. The palette: ' +
+    'room’s; a room central its own room’s or a sub-room’s of it; a project central none. The palette: ' +
     `${ROOM_COLOR_PALETTE.join(', ')}. NO_WINDOW when no AASC window is open on the Mac.`,
   risk: 'write',
   phase: 3,
@@ -269,6 +318,41 @@ const roomSetColor = defineTool({
     const id = plain(room.id, 128);
     const said = args.color === null ? 'its slot colour' : 'a palette colour';
     return written({ roomId: room.id, color: args.color }, `Set the room ${id} to ${said}.`, `Set the colour of the room ${id}.`, { roomId: room.id });
+  },
+});
+
+const roomSetAlertLevel = defineTool({
+  name: 'room_set_alert_level',
+  toolset: 'rooms',
+  title: 'Set a room’s alert level',
+  description:
+    'Sets the alert level of a room’s sessions that have none of their own: silent, quiet, normal, loud or urgent, or ' +
+    'null to follow AASC’s default. A session’s own level (session_set_alert_level) wins. A global central sets any ' +
+    'room’s; a room central its own room’s or a sub-room’s of it; a project central none. HANDS_OFF while the room holds a hands-off ' +
+    'session. NO_WINDOW when no AASC window is open on the Mac.',
+  risk: 'write',
+  phase: 3,
+  idempotent: true,
+  input: {
+    roomId: ROOM_ID,
+    level: z.enum(ALERT_LEVELS).nullable().describe('silent, quiet, normal, loud or urgent; null to follow the default.'),
+  },
+  async run(args, ctx) {
+    const right = assertRight(ctx, 'alert-level', 'set rooms’ alert levels');
+    const room = visibleRoom(ctx, args.roomId);
+    assertOwnRoom(ctx, right, room.id, 'set the alert level of a room other than its own');
+    assertNoHandsOffCard(ctx, room.id);
+    const reached = sessionsReachedByRoomLevel(ctx.rooms(), room.id);
+    for (const s of ctx.sessions()) if (reached.has(s.sessionId)) ctx.mayTouch(s);
+    await sendOp(ctx, { type: 'alert-level', roomId: room.id, level: args.level });
+    const id = plain(room.id, 128);
+    const said = args.level === null ? 'the default alert level' : `the ${args.level} alert level`;
+    return written(
+      { roomId: room.id, alertLevel: args.level },
+      `Set the room ${id} to ${said}.`,
+      `Set the alert level of the room ${id}.`,
+      { roomId: room.id, level: args.level },
+    );
   },
 });
 
@@ -305,7 +389,7 @@ const roomMoveSession = defineTool({
   title: 'Move a session into a room',
   description:
     'Files a session into a room, or out of every room (roomId null). A global central moves any session in its ' +
-    'scope into any room or none; a room central moves a session only into its own room; a project central moves ' +
+    'scope into any room or none; a room central moves a session only into its own room or one of its sub-rooms; a project central moves ' +
     'its own sessions into a room it can see, or none. A hands-off card is HANDS_OFF; a central’s card, an ops ' +
     'shell, a subagent, a floating popup and an external or SSH card are never filed. NO_WINDOW when no AASC window ' +
     'is open on the Mac.',
@@ -325,7 +409,7 @@ const roomMoveSession = defineTool({
     const ref = refOf(ctx)(session.sessionId);
     const where = roomId === null ? 'out of every room' : `into the room ${plain(roomId, 128)}`;
     return written(
-      { id: session.sessionId, shortId: shortIdOf(session.sessionId), roomId },
+      { id: session.sessionId, shortId: refOf(ctx)(session.sessionId), roomId },
       `Moved ${ref} ${where}.`,
       `Moved a session ${where}.`,
       { roomId },
@@ -365,4 +449,35 @@ const roomReorder = defineTool({
   },
 });
 
-export const roomWriteTools: readonly ToolDef[] = [roomCreate, roomRename, roomSetColor, roomDelete, roomMoveSession, roomReorder];
+const roomNest = defineTool({
+  name: 'room_nest',
+  toolset: 'rooms',
+  title: 'Put a room inside another',
+  description:
+    'Makes a room a sub-room of a top-level room, or (parentId null) a room of its own again. One level only: the ' +
+    'parent may not be a sub-room, and a room that has sub-rooms may not become one (INVALID). A sub-room is listed ' +
+    'under its parent, and its robots stand in the parent’s room in 3D; its own room central, if any, keeps driving ' +
+    'its sessions. A global central only. NO_WINDOW when no AASC window is open on the Mac.',
+  risk: 'write',
+  phase: 3,
+  idempotent: true,
+  input: {
+    roomId: ROOM_ID,
+    parentId: ROOM_ID.nullable().describe('The top-level room to put it in, as room_list shows it; null takes it out.'),
+  },
+  async run(args, ctx) {
+    assertRight(ctx, 'nest', 'put rooms inside other rooms');
+    const room = visibleRoom(ctx, args.roomId);
+    const parentId = args.parentId === null ? null : visibleRoom(ctx, args.parentId).id;
+    const problem = nestProblem(ctx.rooms(), room.id, parentId);
+    if (problem !== null) throw new ToolError('INVALID', NEST_PROBLEM_TEXT[problem], 'room_list shows each room’s parentId.');
+    await sendOp(ctx, { type: 'nest', roomId: room.id, parentId });
+    const id = plain(room.id, 128);
+    const where = parentId === null ? 'a room of its own' : `inside the room ${plain(parentId, 128)}`;
+    return written({ roomId: room.id, parentId }, `Made the room ${id} ${where}.`, `Made the room ${id} ${where}.`, { roomId: room.id, parentId });
+  },
+});
+
+export const roomWriteTools: readonly ToolDef[] = [
+  roomCreate, roomRename, roomSetColor, roomSetAlertLevel, roomDelete, roomMoveSession, roomNest, roomReorder,
+];

@@ -5,10 +5,12 @@
  * The native traffic-light buttons (OS-level) render above even this overlay.
  */
 import { APP_DISPLAY_NAME } from '@/lib/edition';
+import { useT } from '@/stores/languageStore';
 import styles from '@/styles/modules/TitleBar.module.css';
 
 export default function TitleBar() {
   const isElectron = !!window.electronAPI;
+  const t = useT();
 
   function handleExit() {
     window.electronAPI?.quitApp();
@@ -21,8 +23,8 @@ export default function TitleBar() {
         <button
           className={styles.exitBtn}
           onClick={handleExit}
-          title="Save &amp; Quit"
-          aria-label="Save and quit"
+          title={t('titlebar.saveQuit')}
+          aria-label={t('titlebar.saveQuit')}
         >
           {/* Power / exit icon */}
           <svg width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg">

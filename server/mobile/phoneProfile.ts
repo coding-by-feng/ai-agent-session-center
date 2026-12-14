@@ -29,6 +29,7 @@ import { existsSync } from 'fs';
 import { homedir } from 'os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'path';
 import type { Request, Response, NextFunction, RequestHandler } from 'express';
+import type { RoomOp } from '../../src/types/room.js';
 import log from '../logger.js';
 import { databaseDirectory } from '../dbPaths.js';
 import { browsableFolder, expandHome, inside, realOrNull, touchesSecret, writtenFolder } from './homeFolders.js';
@@ -59,11 +60,22 @@ export type PhoneAccess = typeof PHONE_ACCESS;
  * - folders   the folder browser: a folder under home that isn't hidden or private (AASC-54)
  * - origin    an AI popup: from a shared session, asked from a shared session's terminal, and a
  *             file it names (a file popup, AASC-57) one the phone may read
+ * - room-op   a room change of a kind the phone's own screens make (PHONE_ROOM_OPS); the rooms
+ *             router still checks which rooms and sessions it may see
  * On top of the rule, every route that opens a new agent terminal (opensTerminal)
  * counts against the phone's per-minute terminal budget (AASC-32).
  */
 export type PhoneRule =
-  | 'allow' | 'terminal' | 'type' | 'prompt' | 'answer' | 'files' | 'commands' | 'upload' | 'launch' | 'folders' | 'origin';
+  | 'allow' | 'terminal' | 'type' | 'prompt' | 'answer' | 'files' | 'commands' | 'upload' | 'launch' | 'folders' | 'origin'
+  | 'room-op';
+
+/**
+ * The room changes a phone's screens make (RoomSheets, SessionsScreen, RoomGroupParts). Not a room's alert level
+ * (Nov 25 2026): it reaches every session in the room and the phone has no level controls yet. A new kind of room
+ * change reaches a phone only once it is added here.
+ */
+// Dec 14 2026: 'nest' — the room sheet's "Put inside a room…" and "Move out of …" (sub-rooms).
+export const PHONE_ROOM_OPS: ReadonlySet<RoomOp['type']> = new Set<RoomOp['type']>(['create', 'rename', 'color', 'delete', 'move', 'nest', 'reorder']);
 
 interface PhoneRoute {
   method: RegExp;
@@ -104,7 +116,7 @@ export const PHONE_ROUTES: readonly PhoneRoute[] = [
   route('GET', '/sessions/:id/subagents/[^/]+/transcript', 'allow'),
   // The phone chat (AASC-41) and what a session edited (AASC-44): the chat router's own
   // /sessions/:id gate answers 404 for a session that isn't shared.
-  route('GET', '/sessions/:id/(chat|changes|context-breakdown)', 'allow'),
+  route('GET', '/sessions/:id/(chat|changes|context-breakdown|prompt-images)', 'allow'),
   route('GET', '/sessions/:id/changes/\\d+', 'allow'),
   // Pinned (Nov 2 2026, reversing AASC-50): a shared session's PINNED flag, so the Mac brings it back if it
   // ends. No more than Restart or Resume already let a phone do to the same session; kill still unpins first.
@@ -113,6 +125,9 @@ export const PHONE_ROUTES: readonly PhoneRoute[] = [
   // sessions from a remote device and leaves the pins it can't see where they are.
   route('PUT', '/pinned-order', 'allow'),
   route('POST', '/sessions/:id/(queue/resume|kill|resume|restart-terminal|reconnect-terminal|fork|clone)', 'allow'),
+  // The long-press menu's Summarize and the Recent prompts sheet (Nov 27 2026): the desktop peek's AI Summary.
+  // Spends a short `claude -p` on the Mac; the route's /sessions/:id visibility gate still runs.
+  route('POST', '/sessions/:id/recap', 'allow'),
   route('DELETE', '/sessions/:id', 'allow'),
   // An AI popup (AASC-20): a floating fork of a shared session, started from its
   // Conversation text. The API's own gate checks the same thing; this keeps the
@@ -120,6 +135,7 @@ export const PHONE_ROUTES: readonly PhoneRoute[] = [
   route('POST', '/sessions/spawn-floating', 'origin'),
   route('POST', '/queue-images', 'upload'),
   route('POST', '/queue-media', 'upload'), // a prompt's video (Oct 27 2026)
+  route('POST', '/terminal-files', 'upload'), // a file for the terminal's prompt (Nov 26 2026)
   // Shared from the Mac (AASC-20): a paused append, the QUEUE badge record, saved prompts.
   route('POST', '/sessions/:id/queue/items', 'upload'), // may carry shared images
   route('GET|POST', '/sessions/:id/queue/sent', 'allow'),
@@ -127,9 +143,13 @@ export const PHONE_ROUTES: readonly PhoneRoute[] = [
   route('PATCH|DELETE', '/snippets/:id', 'allow'),
   route('POST', '/snippets/:id/use', 'allow'),
   // Rooms come from the Mac (AASC-20): read the cut it may see, and ask the Mac
-  // for a change. Never PUT /rooms: only the Mac's window sets the list.
+  // for a change its screens make. Never PUT /rooms: only the Mac's window sets the list.
   route('GET', '/rooms', 'allow'),
-  route('POST', '/rooms/ops', 'allow'),
+  route('POST', '/rooms/ops', 'room-op'),
+  // Alerts centrals raise (Nov 26 2026): the phone's Inbox lists and dismisses the ones on sessions it may see (the
+  // alerts router cuts them and 404s a hidden one). Raising (POST /alerts) stays this Mac's centrals': no rule.
+  route('GET', '/alerts', 'allow'),
+  route('POST', '/alerts/:id/dismiss', 'allow'),
   // Notes and history of a shared session (the history and note gates check the owner).
   route('GET', '/db/sessions/:id', 'allow'),
   route('GET|POST', '/db/sessions/:id/notes', 'allow'),
@@ -154,8 +174,15 @@ export const PHONE_ROUTES: readonly PhoneRoute[] = [
   route('POST', '/voice/call/:id/end', 'allow'),
   // What the Voice central is doing for that call (Nov 22 2026): the route answers only the call's own device.
   route('GET', '/voice/call/:id/progress', 'allow'),
+  // The call screen's ＋ Add (Nov 24 2026): a file or a picked skill counts against the phone's upload budget (each
+  // one also tells the paid voice session); the routes answer only the call's own device.
+  route('POST', '/voice/call/:id/attach', 'upload'),
+  route('POST', '/voice/call/:id/skill', 'upload'),
+  route('DELETE', '/voice/call/:id/attach/[^/]+', 'allow'),
   // Call memory review (Nov 22 2026): the routes show a phone only global items and its visible projects'.
   route('GET', '/voice/memory', 'allow'),
+  // Fixing a misheard word on the call screen (Dec 8 2026): kept at once as a global correction.
+  route('POST', '/voice/memory/correction', 'allow'),
   route('POST', '/voice/memory/:id', 'allow'),
   // Hold-to-talk dictation (Nov 16 2026): a clip in, text out; the route limits each device itself.
   route('POST', '/voice/dictate', 'allow'),
@@ -177,6 +204,11 @@ export const PHONE_ROUTES: readonly PhoneRoute[] = [
   // uses over shared sessions only; /resources stays Mac-only.
   route('GET', '/phone-resources/(library|sync|projects)', 'allow'),
   route('GET', '/phone-resources/item/[a-f0-9]{16}(/file)?', 'allow'),
+  // Its project actions (Dec 7 2026, plan 16 P2): Check, Pull, Push and Clone through the desktop's
+  // own project jobs, and reading back a job the phone started. The router checks the connection,
+  // and Clone's folder against the phone's home-folder rule, before the desktop's checks run.
+  route('POST', '/phone-resources/projects/[0-9a-f-]{36}/(check|pull|push|clone)', 'allow'),
+  route('GET', '/phone-resources/jobs/[0-9a-f-]{36}', 'allow'),
   // The Mac's agent CLIs (Oct 25 2026): their versions, and starting `claude update` / `codex update`.
   // The command lines are fixed; the router limits a phone to one update per CLI per 10 minutes.
   route('GET', '/cli-versions', 'allow'),
@@ -212,6 +244,13 @@ export function phoneProjectRoot(projectPath: string, home: string): string | nu
   return touchesSecret(relative(realHome, real)) ? null : real;
 }
 
+/** Is `p` the home folder itself (links followed)? */
+function isHomeFolder(p: string, home: string): boolean {
+  if (!isAbsolute(p)) return false;
+  const real = realOrNull(p);
+  return real !== null && real === realOrNull(home);
+}
+
 /** The real path a request points at; a missing file resolves through its folder. */
 function realTarget(p: string): string | null {
   return realOrNull(p) ?? (() => {
@@ -242,7 +281,7 @@ export function phoneMayRead(target: string, sharedProjects: readonly string[], 
 // ── Typing ───────────────────────────────────────────────────────────────────
 
 /** Foreground programs that are an agent, not a shell (node-pty reports the process name). */
-const AGENT_PROCESS_NAMES = new Set(['claude', 'codex', 'gemini', 'node']);
+const AGENT_PROCESS_NAMES = new Set(['claude', 'codex', 'gemini', 'node', 'opencode', 'agy']);
 
 /**
  * Claude Code's native installer runs `~/.local/share/claude/versions/<version>`, so the
@@ -359,6 +398,24 @@ export function filterPhoneSearchAnswer(body: unknown, root: string, shared: rea
 export const PHONE_CLIS: ReadonlySet<string> = new Set(['claude', 'codex']);
 
 /**
+ * The extra agents a phone may start (Nov 29 2026), by launch command → agent kind (src/lib/agentKinds.ts).
+ * Each only while enabled in Settings → Hooks (`enabledClis`): without its hooks the phone would start a
+ * session whose card never shows it working, the same reason the desktop menus hide it.
+ */
+const PHONE_EXTRA_CLIS: ReadonlyMap<string, string> = new Map([['opencode', 'opencode'], ['agy', 'antigravity']]);
+
+/** The commands a phone may start, given the Mac's enabled agents, in launcher order. */
+export function phoneClisFor(enabledClis: readonly string[] = []): string[] {
+  const enabled = new Set(enabledClis);
+  return [...PHONE_CLIS, ...[...PHONE_EXTRA_CLIS].filter(([, kind]) => enabled.has(kind)).map(([command]) => command)];
+}
+
+/** `claude or codex`, `claude, codex or opencode`. */
+function orList(items: readonly string[]): string {
+  return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} or ${items[items.length - 1]}`;
+}
+
+/**
  * What a phone's launch may carry: the quick-launch request plus the new-session
  * form's name, model and effort. Anything else is refused, among them a startup
  * command, an ops shell, SSH or tmux settings, an API key, Remote Control, a resume
@@ -397,13 +454,15 @@ export function phoneLaunchDecision(
   allowedDirs: readonly string[],
   home: string,
   trustedDirs: readonly string[] = allowedDirs,
+  enabledClis: readonly string[] = [],
 ): PhoneLaunchDecision {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, reason: 'Choose a project folder and a CLI' };
   const fields = body as Record<string, unknown>;
   const extra = Object.keys(fields).filter((k) => fields[k] !== undefined && !PHONE_LAUNCH_FIELDS.has(k));
   if (extra.length > 0) return { ok: false, reason: `A phone can’t set ${extra.sort().join(', ')} when starting a session` };
-  if (typeof fields.command !== 'string' || !PHONE_CLIS.has(fields.command)) {
-    return { ok: false, reason: 'A phone can start only claude or codex' };
+  const clis = phoneClisFor(enabledClis);
+  if (typeof fields.command !== 'string' || !clis.includes(fields.command)) {
+    return { ok: false, reason: `A phone can start only ${orList(clis)}` };
   }
   if (typeof fields.workingDir !== 'string' || fields.workingDir.trim() === '') return { ok: false, reason: 'Choose a project folder' };
   const requested = expandHome(fields.workingDir.trim(), home);
@@ -419,8 +478,13 @@ export function phoneLaunchDecision(
 }
 
 /** Why a phone may not start this session, or null when it may. */
-export function phoneLaunchRefusal(body: unknown, allowedDirs: readonly string[], home: string): string | null {
-  const decision = phoneLaunchDecision(body, allowedDirs, home);
+export function phoneLaunchRefusal(
+  body: unknown,
+  allowedDirs: readonly string[],
+  home: string,
+  enabledClis: readonly string[] = [],
+): string | null {
+  const decision = phoneLaunchDecision(body, allowedDirs, home, allowedDirs, enabledClis);
   return decision.ok ? null : decision.reason;
 }
 
@@ -472,6 +536,8 @@ export interface PhoneProfileDeps {
   terminalOfSession(sessionId: string): string | null;
   /** The terminal's foreground program (node-pty's process name), or null when unknown. */
   foregroundProcess(terminalId: string): string | null;
+  /** The agents enabled in Settings → Hooks (`enabledClis`), read per launch; absent means Claude and Codex only. */
+  enabledClis?(): readonly string[];
   home?: string;
   now?: () => number;
 }
@@ -529,7 +595,13 @@ export function createPhoneProfile(deps: PhoneProfileDeps): RequestHandler {
       }
       case 'commands': {
         const projectPath = one(req.query.projectPath);
-        return !projectPath || phoneMayRead(projectPath, deps.sharedProjectPaths(), home) ? null : 'outside shared projects';
+        if (!projectPath) return null;
+        const shared = deps.sharedProjectPaths();
+        // A session in the home folder itself (a Global or Codex central, Nov 25 2026): its catalog is the
+        // commands and skills under ~/.claude, ~/.codex and the plugins enabled for home. That is names and
+        // descriptions only; the phone still reads no file there (phoneMayRead never accepts the home folder).
+        if (isHomeFolder(projectPath, home) && shared.some((p) => isHomeFolder(p, home))) return null;
+        return phoneMayRead(projectPath, shared, home) ? null : 'outside shared projects';
       }
       case 'upload':
         return overUploadBudget(phone) ? 'too many uploads' : null;
@@ -542,7 +614,7 @@ export function createPhoneProfile(deps: PhoneProfileDeps): RequestHandler {
       }
       case 'launch': {
         const known = deps.knownProjectPaths();
-        const decision = phoneLaunchDecision(req.body, [...known, ...deps.sharedProjectPaths()], home, known);
+        const decision = phoneLaunchDecision(req.body, [...known, ...deps.sharedProjectPaths()], home, known, deps.enabledClis?.() ?? []);
         if (!decision.ok) return decision.reason;
         // Start in the folder that was checked (`~` expanded, links followed), and only there:
         // never the home-folder fallback if it is gone by the time the terminal opens.
@@ -560,6 +632,10 @@ export function createPhoneProfile(deps: PhoneProfileDeps): RequestHandler {
         return phoneFloatingRefusal(req.body, deps, (p) => phoneMayRead(p, deps.sharedProjectPaths(), home))
           ? 'not from a shared session, or a file outside shared projects'
           : null;
+      case 'room-op': {
+        const type = (req.body as { type?: unknown } | undefined)?.type;
+        return typeof type === 'string' && (PHONE_ROOM_OPS as ReadonlySet<string>).has(type) ? null : 'not a room change the phone makes';
+      }
     }
   }
 

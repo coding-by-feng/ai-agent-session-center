@@ -182,6 +182,8 @@ export const WS_TYPES = {
   /** Server -> clients: a session's transcript grew while a phone reads its chat (Oct 22 2026).
    *  Carries only the `sessionId`: the cue to re-read, gated like queue_update. */
   CHAT_GREW: 'chat_grew',
+  /** The agenda changed (Dec 2026): a cue to re-read it, with no task text in it. */
+  AGENDA_UPDATE: 'agenda_update',
   /** The saved-prompt library changed (AASC-20): the whole list with its revision. */
   SNIPPETS_UPDATE: 'snippets_update',
   /** The Mac's room list changed (AASC-20): the whole list, cut per device for

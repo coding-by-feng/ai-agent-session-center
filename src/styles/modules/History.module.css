@@ -265,6 +265,35 @@
   .rowStatus { justify-self: end; }
 }
 
+/* ---- Card view (Dec 10 2026, the shared List view / Card view switch) ------
+   The same open button and the same two actions; the facts restack as a card
+   and none is hidden at any width (two classes beat the width rules above). */
+.list.cardGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  gap: 8px;
+}
+.cardGrid .row { align-items: flex-start; padding: 4px 4px 4px 0; }
+.cardGrid .rowOpen {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'title title'
+    'project status'
+    'date duration'
+    'prompts tools';
+  row-gap: 4px;
+  border-radius: 5px;
+}
+.cardGrid .rowTitle { grid-area: title; white-space: normal; }
+.cardGrid .rowProject { grid-area: project; display: block; }
+.cardGrid .rowStatus { grid-area: status; justify-self: end; }
+.cardGrid .rowDate { grid-area: date; display: block; }
+.cardGrid .rowDuration { grid-area: duration; display: block; text-align: right; }
+.cardGrid .rowPrompts { grid-area: prompts; display: block; text-align: left; }
+.cardGrid .rowTools { grid-area: tools; display: block; }
+/* Delete set 8px from Resume (the row's gap is 4px). */
+.cardGrid .row > :last-child { margin-left: 4px; }
+
 @media (max-width: 480px), (max-height: 480px) and (pointer: coarse) {
   .view { padding: 8px 16px; }
   .search { flex-basis: 100%; }

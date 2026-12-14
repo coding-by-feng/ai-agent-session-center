@@ -19,7 +19,7 @@ import { z } from 'zod';
 import { shortIdOf } from '../scope.js';
 import type { ToolDef } from '../registry.js';
 import { ToolError } from '../types.js';
-import { defineTool, isRecord, plain, resolveTarget, seg, SESSION_REF, unwrap } from './define.js';
+import { defineTool, isRecord, plain, resolveTarget, seg, SESSION_REF, unwrap, refOf } from './define.js';
 import { type MediaType, readHomeMedia } from './imageUpload.js';
 import { num, records, str, whole } from './shape.js';
 
@@ -94,11 +94,12 @@ const noteAdd = defineTool({
   },
   async run(args, ctx) {
     const s = resolveTarget(ctx, args.sessionId);
+    ctx.mayTouch(s);
     const body = unwrap<unknown>(await ctx.client.post(`/db/sessions/${seg(s.sessionId)}/notes`, { text: args.markdown.trim() }));
     const note = noteOf(body);
     if (note === null) throw new ToolError('UPSTREAM', 'AASC saved the note but did not say which.', 'note_list shows the session’s notes.');
     return {
-      data: { id: s.sessionId, shortId: shortIdOf(s.sessionId), noteId: note.id, createdAt: note.createdAt, updatedAt: note.updatedAt },
+      data: { id: s.sessionId, shortId: refOf(ctx)(s.sessionId), noteId: note.id, createdAt: note.createdAt, updatedAt: note.updatedAt },
       summary: `Note ${note.id} added to session ${plain(shortIdOf(s.sessionId), 20)}.`,
       activity: [{ summary: `added note ${note.id}`, targetSessionId: s.sessionId, detail: { noteId: note.id } }],
     };
@@ -122,6 +123,7 @@ const noteUpdate = defineTool({
   },
   async run(args, ctx) {
     const s = resolveTarget(ctx, args.sessionId);
+    ctx.mayTouch(s);
     const held = records(unwrap<unknown>(await ctx.client.get(`/db/sessions/${seg(s.sessionId)}/notes`)));
     if (!held.some((n) => num(n.id) === args.noteId)) {
       throw new ToolError('NOT_FOUND', 'That session has no note with that id.', 'note_list shows the session’s notes and their ids.');
@@ -129,7 +131,7 @@ const noteUpdate = defineTool({
     const body = unwrap<unknown>(await ctx.client.put(`/db/notes/${args.noteId}`, { text: args.markdown.trim() }));
     const note = noteOf(body);
     return {
-      data: { id: s.sessionId, shortId: shortIdOf(s.sessionId), noteId: args.noteId, updatedAt: note?.updatedAt ?? null },
+      data: { id: s.sessionId, shortId: refOf(ctx)(s.sessionId), noteId: args.noteId, updatedAt: note?.updatedAt ?? null },
       summary: `Note ${args.noteId} of session ${plain(shortIdOf(s.sessionId), 20)} rewritten.`,
       activity: [{ summary: `rewrote note ${args.noteId}`, targetSessionId: s.sessionId, detail: { noteId: args.noteId } }],
     };
@@ -155,6 +157,7 @@ const noteAttachMedia = defineTool({
   },
   async run(args, ctx) {
     const s = resolveTarget(ctx, args.sessionId);
+    ctx.mayTouch(s);
     takeUploadSlot(ctx.central.centralId, ctx.now());
     const media = await readHomeMedia(args.path, { maxBytes: MEDIA_MAX_BYTES, types: MEDIA_TYPES });
     const dataUrl = `data:${MEDIA_MIME[media.type]};base64,${media.bytes.toString('base64')}`;

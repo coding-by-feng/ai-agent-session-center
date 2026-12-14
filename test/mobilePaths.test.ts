@@ -127,6 +127,19 @@ describe('deviceAuth.pathsProof', () => {
   });
 });
 
+describe('deviceAuth.tlsProof', () => {
+  it('proves the pin over "aasc-tls:" + nonce + fingerprint, only for an approved phone', () => {
+    const auth = createDeviceAuth({ store: memoryStore(), now: () => 1, credentialEpoch: () => 'e' });
+    const p = pairPhone(auth);
+    const FP = 'ef'.repeat(32);
+    expect(auth.tlsProof(p.deviceId, N64, FP)).toBe(hmac(p.deviceToken, `aasc-tls:${N64}:${FP}`));
+    expect(auth.tlsProof(p.deviceId, N64, FP)).not.toBe(auth.pathsProof(p.deviceId, N64, null, MAC_PORT));
+    const pending = pairPhone(auth, false);
+    expect(auth.tlsProof(pending.deviceId, N64, FP)).toBeNull();
+    expect(auth.tlsProof('nobody', N64, FP)).toBeNull();
+  });
+});
+
 describe('createPhonePathLog', () => {
   it('knows nothing about a phone it has not heard from', () => {
     expect(createPhonePathLog().view('nobody')).toEqual(NO_PATHS);
@@ -296,6 +309,30 @@ describe('POST /api/mobile/paths', () => {
     expect(res.body.data).toEqual({
       tailnet: '100.101.102.103', port: 3334, proof: hmac(p.deviceToken, `aasc-paths:${N64}:100.101.102.103:3334`),
     });
+  });
+
+  it('adds the home-network TLS pin with its own key proof when the Mac serves TLS (Nov 28 2026)', async () => {
+    const FP = 'ab'.repeat(32);
+    routerDeps.pairingTarget = () => ({ name: 'Test-Mac', port: MAC_PORT, lan: '192.168.1.20', tailnet: TAILNET, tlsFingerprint: FP });
+    const p = pairPhone(auth);
+    const res = await asks(p.deviceId);
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual({
+      tailnet: TAILNET,
+      port: MAC_PORT,
+      proof: hmac(p.deviceToken, `aasc-paths:${N64}:${TAILNET}:${MAC_PORT}`), // unchanged, for phones from before
+      tlsFingerprint: FP,
+      tlsProof: hmac(p.deviceToken, `aasc-tls:${N64}:${FP}`),
+    });
+    expect(res.body.data.tlsProof).not.toBe(res.body.data.proof);
+  });
+
+  it('names no pin for a phone it would not prove one to', async () => {
+    routerDeps.pairingTarget = () => ({ name: 'Test-Mac', port: MAC_PORT, lan: null, tailnet: TAILNET, tlsFingerprint: 'cd'.repeat(32) });
+    const p = pairPhone(auth, false); // never approved
+    const res = await asks(p.deviceId);
+    expect(res.status).toBe(401);
+    expect(res.body.data).toBeUndefined();
   });
 
   it('waits for a pairing target that is still being worked out, and signs what it names', async () => {

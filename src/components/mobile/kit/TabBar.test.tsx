@@ -43,6 +43,16 @@ describe('TabBar', () => {
     expect(screen.queryByTestId('tab-badge-inbox')).toBeNull();
   });
 
+  // Nov 29 2026: icons only, to save height; the name stays on the button.
+  it('shows icons without visible labels, and marks the current tab beyond colour', () => {
+    render(<TabBar items={items()} active="queue" onSelect={() => {}} />);
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    expect(nav.textContent).toBe('');
+    const current = screen.getByRole('button', { name: 'Queue' });
+    expect(current.querySelectorAll('[data-active-marker]')).toHaveLength(1);
+    expect(nav.querySelectorAll('[data-active-marker]')).toHaveLength(1);
+  });
+
   it('leaves the page (and the accessibility tree) when hidden', () => {
     render(<TabBar items={items()} active="sessions" onSelect={() => {}} hidden />);
     expect(screen.queryByRole('navigation')).toBeNull();

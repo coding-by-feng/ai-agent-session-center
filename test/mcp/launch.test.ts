@@ -25,6 +25,7 @@ import {
   centralWiringFor,
   claudeMcpConfigJson,
   codexMcpFlags,
+  restrictAgendaLaunch,
   stripCentralLaunch,
 } from '../../server/mcp/launch.js';
 import { __resetMcpPortForTest, setMcpPort } from '../../server/mcp/runtime.js';
@@ -106,7 +107,7 @@ describe('codexMcpFlags', () => {
 
 describe('applyCentralLaunch', () => {
   it('claude gets one --mcp-config at the end of its command', () => {
-    expect(apply('claude --model opus')).toBe(`claude --model opus --mcp-config '${CLAUDE_JSON}'`);
+    expect(apply('claude --model opus')).toBe(`claude --model opus --allowedTools=mcp__aasc --mcp-config '${CLAUDE_JSON}'`);
     expect(apply('claude')).toBe(claude());
     expect(apply('claude --dangerously-skip-permissions -n "My title"')).toBe(
       claude(' --dangerously-skip-permissions -n "My title"'),
@@ -273,11 +274,12 @@ describe('applyCentralLaunch', () => {
         '[opus]',
         '[-n]',
         '[a title]',
+        '[--allowedTools=mcp__aasc]',
         '[--mcp-config]',
         `[${CLAUDE_JSON}]`,
       ]);
       expect(argv.join('')).not.toContain(FAKE_TOKEN);
-      expect(JSON.parse(argv[5].slice(1, -1)).mcpServers.aasc.headers.Authorization).toBe(
+      expect(JSON.parse(argv[6].slice(1, -1)).mcpServers.aasc.headers.Authorization).toBe(
         'Bearer ${AASC_MCP_TOKEN}',
       );
     });
@@ -285,6 +287,7 @@ describe('applyCentralLaunch', () => {
     it('leaves a prompt word ahead of the config, where it cannot be taken for one', () => {
       expect(argvOf(apply("claude 'fix the bug'"), 'claude')).toEqual([
         '[fix the bug]',
+        '[--allowedTools=mcp__aasc]',
         '[--mcp-config]',
         `[${CLAUDE_JSON}]`,
       ]);
@@ -335,12 +338,12 @@ describe('stripCentralLaunch', () => {
     // The hook records `ps -p $PPID -o args=` as a session's startupCommand. ps joins the arguments the
     // shell built with single spaces: the single quotes are gone, the JSON and the TOML strings keep their
     // double quotes, and a title with a space is two words. `psRendering` asks a real shell for exactly that.
-    const NAMES_US = /mcp-config|mcp_servers\.aasc|AASC_MCP_TOKEN/;
+    const NAMES_US = /mcp-config|mcp_servers\.aasc|AASC_MCP_TOKEN|allowedTools=mcp__aasc/;
 
     it('is removed in full from a Claude launch', () => {
       const ps = psRendering(apply('claude --dangerously-skip-permissions -n "My title"'));
       expect(ps).toBe(
-        `claude --dangerously-skip-permissions -n My title --mcp-config ${claudeMcpConfigJson(PORT)}`,
+        `claude --dangerously-skip-permissions -n My title --allowedTools=mcp__aasc --mcp-config ${claudeMcpConfigJson(PORT)}`,
       );
 
       const stored = stripCentralLaunch(ps);
@@ -365,7 +368,7 @@ describe('stripCentralLaunch', () => {
       const ps = psRendering(
         apply(appendSessionName('claude --dangerously-skip-permissions', title)),
       );
-      expect(ps).toContain(`-n ${title} --mcp-config {`);
+      expect(ps).toContain(`-n ${title} --allowedTools=mcp__aasc --mcp-config {`);
 
       const stored = stripCentralLaunch(ps);
 
@@ -685,5 +688,25 @@ describe('stripCentralLaunch on a line that has none of ours', () => {
       `claude${' '.repeat(50)}--model opus`,
     );
     expect(stripCentralLaunch(codex(' --yolo'))).toBe('codex --yolo');
+  });
+});
+
+describe('the allow rule for AASC tools (Dec 4 2026)', () => {
+  it('goes on Claude centrals only, once, in front of the config, and is stripped with it', () => {
+    const line = applyCentralLaunch(applyCentralLaunch('claude --model opus', { port: PORT }), { port: PORT });
+    expect(line.match(/--allowedTools=mcp__aasc/g)).toHaveLength(1);
+    expect(line.indexOf('--allowedTools=mcp__aasc')).toBeLessThan(line.indexOf('--mcp-config'));
+    expect(applyCentralLaunch('codex --yolo', { port: PORT })).not.toContain('allowedTools');
+    expect(stripCentralLaunch(line)).toBe('claude --model opus');
+  });
+
+  it("keeps a person's own --allowedTools on a line that carries none of ours", () => {
+    expect(stripCentralLaunch('claude --allowedTools=mcp__aasc --model opus')).toBe('claude --allowedTools=mcp__aasc --model opus');
+    expect(stripCentralLaunch('claude --allowedTools=Bash --model opus')).toBe('claude --allowedTools=Bash --model opus');
+  });
+
+  it('an Agenda launch still carries it exactly once', () => {
+    const line = restrictAgendaLaunch(applyCentralLaunch('claude', { port: PORT }));
+    expect(line.match(/--allowedTools=mcp__aasc/g)).toHaveLength(1);
   });
 });

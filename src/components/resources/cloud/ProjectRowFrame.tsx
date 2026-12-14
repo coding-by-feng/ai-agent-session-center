@@ -19,6 +19,7 @@ import Button from '@/components/ui/Button';
 import { buttonClass } from '@/components/ui/buttonClass';
 import Chip from '@/components/ui/Chip';
 import IconButton from '@/components/ui/IconButton';
+import { HeartIcon } from '@/components/ui/icons';
 import { displayPath } from './projectList';
 import type { ProjectAction, ProjectStatus } from './projectState';
 import styles from '@/styles/modules/CloudResources.module.css';
@@ -55,7 +56,7 @@ export function FavToggle({
       disabled={disabled}
       onClick={() => onFav(!favorite)}
     >
-      <span aria-hidden="true">{favorite ? '♥' : '♡'}</span>
+      <HeartIcon filled={favorite} />
     </IconButton>
   );
 }

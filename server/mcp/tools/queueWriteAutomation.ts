@@ -27,7 +27,7 @@ import {
 import { shortIdOf } from '../scope.js';
 import { ToolError } from '../types.js';
 import { loosensAutomation, onlyAddsQuietHours, raisesResumeRetries, turnsOnUnattended, type UnattendedChange } from '../unattended.js';
-import { defineTool, plural, resolveTarget, seg, SESSION_REF, unwrap } from './define.js';
+import { defineTool, plural, resolveTarget, seg, SESSION_REF, unwrap, refOf } from './define.js';
 import {
   assertMayQueueText,
   automationAnswer,
@@ -207,7 +207,7 @@ const resumeTool = (deps: QueueWriteDeps): ToolDef =>
         ? `Released the hold on the queue of session ${name}: a person had cancelled a turn there, and its queued prompts may send again.`
         : `The queue of session ${name} was not held by a cancel: there was nothing to release.`;
       return {
-        data: { id: s.sessionId, shortId: shortIdOf(s.sessionId), resumed, windowOpen: open },
+        data: { id: s.sessionId, shortId: refOf(ctx)(s.sessionId), resumed, windowOpen: open },
         summary: `${said}${windowWords(open)}`,
         activity: [
           {

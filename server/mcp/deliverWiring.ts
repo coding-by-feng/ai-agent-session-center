@@ -223,7 +223,7 @@ export function createServerDeliver(
       stopRerouter();
       cleanup.close();
       stopReleases();
-      stopHandsOff();
+        stopHandsOff();
       ledger.close();
       runtime.close();
     },

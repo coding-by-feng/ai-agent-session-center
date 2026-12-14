@@ -31,6 +31,18 @@ describe('parseCallRequest', () => {
   });
 });
 
+describe('parseCallRequest: a call to one session (Dec 2 2026)', () => {
+  it('reads the session id and title', () => {
+    expect(parseCallRequest('?call=1&back=%2Fsessions&session=term-1&title=KTS%20review'))
+      .toEqual({ back: '/sessions', session: { id: 'term-1', title: 'KTS review' } });
+  });
+
+  it('ignores an id with control characters, and names an untitled session', () => {
+    expect(parseCallRequest('?call=1&session=a%0Ab')).toEqual({ back: '/' });
+    expect(parseCallRequest('?call=1&session=s1')).toEqual({ back: '/', session: { id: 's1', title: 'this session' } });
+  });
+});
+
 describe('requestCall', () => {
   it('posts the offer with the session token and answers the call id and SDP', async () => {
     const http = requester(201, { success: true, data: { callId: 'call_1', sdp: 'v=0 answer' } });
@@ -41,6 +53,12 @@ describe('requestCall', () => {
       headers: { Authorization: 'Bearer tok', 'Content-Type': 'application/json' },
       body: { sdp: 'v=0 offer' },
     });
+  });
+
+  it('sends the session id for a call to one session (Dec 2 2026)', async () => {
+    const http = requester(201, { success: true, data: { callId: 'call_1', sdp: 'v=0 answer' } });
+    await requestCall(http, line, 'v=0 offer', 'term-1');
+    expect(http.last()).toMatchObject({ body: { sdp: 'v=0 offer', sessionId: 'term-1' } });
   });
 
   it("passes on the Mac's own reason for a refusal", async () => {
@@ -107,9 +125,10 @@ describe('formatDuration', () => {
 
 describe('requestProgress (Nov 22 2026)', () => {
   const view = {
-    central: { title: 'Voice', state: 'working', step: 'Checking your sessions', elapsedMs: 5 },
+    central: { title: 'Voice', state: 'working', step: 'Checking your sessions', elapsedMs: 5, cli: 'codex' },
     tasks: [{ title: 'AASC docs', state: 'working' }],
     replies: [{ at: 9, text: 'Done.' }],
+    pending: [{ id: 'att1', kind: 'photo', name: 'receipt.jpg' }],
   };
 
   it('reads the call’s progress with the session token', async () => {
@@ -132,13 +151,16 @@ describe('parseProgress', () => {
       central: { title: 'Voice', state: 'sleeping', step: 3, elapsedMs: -4 },
       tasks: [{ title: 'ok', state: 'finished' }, { title: 5, state: 'working' }, { title: 'bad', state: 'nope' }],
       replies: [{ at: 1, text: 'hi' }, { at: 'x', text: 'no' }],
+      pending: [{ id: 'a', kind: 'photo', name: 'x.jpg' }, { id: 'b', kind: 'other', name: 'y' }],
     })).toEqual({
       central: { title: 'Voice', state: 'working', step: null, elapsedMs: null },
       tasks: [{ title: 'ok', state: 'finished' }],
       replies: [{ at: 1, text: 'hi' }],
+      pending: [{ id: 'a', kind: 'photo', name: 'x.jpg' }],
     });
     expect(parseProgress(null)).toBeNull();
-    expect(parseProgress({ central: null, tasks: [], replies: [] })).toEqual({ central: null, tasks: [], replies: [] });
+    // An older Mac sends no `pending`: nothing waits.
+    expect(parseProgress({ central: null, tasks: [], replies: [] })).toEqual({ central: null, tasks: [], replies: [], pending: [] });
   });
 });
 

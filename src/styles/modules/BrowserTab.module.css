@@ -1,0 +1,230 @@
+/* BrowserTab — a web page inside the session panel (Dec 8 2026). Theme variables only. */
+
+.root {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+  min-width: 0;
+}
+
+.address {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.reload {
+  display: inline-block;
+}
+
+.reload[data-loading] {
+  animation: spin 900ms linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.refusal {
+  margin: 0;
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--accent-red, #ff5577);
+}
+
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  /* A page paints its own background; this shows only before it does. */
+  background: var(--bg-primary, #0a0a1a);
+}
+
+/* Electron sizes a <webview> by its own display:flex host: it needs a real width and height. */
+.view {
+  display: flex;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+}
+
+.empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+  text-align: center;
+}
+
+.emptyText {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary, #a0a0c0);
+}
+
+.recent {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A long recent URL (path, query) stays inside a narrow panel: the label ellipsizes, the full URL is the title. */
+.recentItem {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.recentButton {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.recentLabel {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.failure {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+  text-align: center;
+  background: var(--bg-primary, #0a0a1a);
+}
+
+.failureText {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-primary, #e0e0ff);
+  overflow-wrap: anywhere;
+}
+
+/* The session's own browser (Dec 14 2026, BrowserTabNative): its tabs above the toolbar. One row; it scrolls
+   sideways when the panel is narrow rather than wrapping into a second row. */
+.tabStrip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px 0;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.tabChip {
+  display: flex;
+  align-items: center;
+  flex: 0 1 180px;
+  min-width: 96px;
+  max-width: 220px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+  border-bottom: 0;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+}
+
+.tabChip[data-active] {
+  background: var(--bg-secondary, rgba(255, 255, 255, 0.06));
+  border-color: var(--accent-cyan, #00e5ff);
+}
+
+.tabButton {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: var(--text-secondary, #a0a0c0);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tabChip[data-active] .tabButton {
+  color: var(--text-primary, #e0e0ff);
+}
+
+.tabButton:hover {
+  color: var(--text-primary, #e0e0ff);
+}
+
+.tabButton:active {
+  opacity: 0.8;
+}
+
+.tabButton:focus-visible {
+  outline: 2px solid var(--accent-cyan, #00e5ff);
+  outline-offset: -2px;
+}
+
+.tabLabel {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tabAi {
+  flex: none;
+  color: var(--accent-purple, #b388ff);
+  font-size: 10px;
+}
+
+.tabSpinner {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--accent-purple, #b388ff);
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 900ms linear infinite;
+}
+
+.tabRename {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  font-size: 12px;
+}
+
+@media (pointer: coarse) {
+  .tabButton { min-height: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reload[data-loading] { animation: none; }
+  .tabSpinner { animation: none; }
+}

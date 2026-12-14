@@ -51,6 +51,12 @@ describe('native app detection', () => {
     expect(nativeShellCallUrl('/x', SAFARI_UA)).toBeNull();
   });
 
+  it('names the session for a call to one session (Dec 2 2026)', () => {
+    expect(nativeShellCallUrl('/sessions', IOS_UA, { id: 'term-1&x', title: 'KTS review' }))
+      .toBe('capacitor://localhost/?call=1&back=%2Fsessions&session=term-1%26x&title=KTS%20review');
+    expect(nativeShellCallUrl('/sessions', SAFARI_UA, { id: 's', title: 't' })).toBeNull();
+  });
+
   // The strings the shells really send (seen on an iPhone 17, Oct 2026): no "(ios)"/"(android)" suffix,
   // whatever capacitor.config.ts says. The platform must come from the rest of the user agent.
   it('reads the platform from a real WebView user agent that has no platform suffix', () => {

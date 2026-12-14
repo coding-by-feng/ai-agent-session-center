@@ -16,13 +16,16 @@
 // does not count for a relaunch (Ruling 18): a paired phone's Restart keeps a central a central. The checks
 // mirror what `createTerminal` needs to wire one (launch.ts): this Mac, no tmux, a bare `claude` or `codex`.
 
+import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { parse, sep } from 'node:path';
 import { z } from 'zod';
 import type { Session } from '../../src/types/session.js';
 import { simpleCommands } from '../config.js';
+import { centralName } from '../../src/lib/centralName.js';
+import { keepCentral, keptCentral } from '../centralBook.js';
 import log from '../logger.js';
-import { CentralScopeTakenError, centrals, resolveCentralSession } from './centrals.js';
+import { CentralNameTakenError, CentralScopeTakenError, centrals, resolveCentralSession } from './centrals.js';
 import { normalizeFolder } from './paths.js';
 import { isMcpEnabled } from './runtime.js';
 import {
@@ -44,9 +47,11 @@ import {
  * logs and request headers, so nothing else is accepted.
  */
 export const centralRequestSchema = z.object({
-  kind: z.enum(['global', 'room', 'project']),
+  kind: z.enum(['global', 'room', 'project', 'agenda']),
   scopeRef: z.string().max(1024).nullish(),
   centralId: z.uuid().optional(),
+  // Any text a card's marker could hold: whether it is a name is judged at the mint, so a restore is never refused.
+  name: z.string().max(200).optional(),
 });
 
 export interface CentralLaunchInput {
@@ -59,6 +64,7 @@ export interface CentralLaunchInput {
    * would let it create a central (Ruling 18).
    */
   centralId?: string;
+  name?: string;
 }
 
 export interface CentralLaunchContext {
@@ -74,6 +80,8 @@ export interface CentralLaunchContext {
   remoteHost?: boolean;
   /** The agent would run in tmux (a new session or an attach). */
   tmux?: boolean;
+  /** The card's title, for a global central that has no name yet. */
+  title?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -124,7 +132,7 @@ export function centralCliOf(line: string): CliKind | null {
 function scopeRefOf(input: CentralLaunchInput, ctx: CentralLaunchContext): string | null {
   const given =
     typeof input.scopeRef === 'string' && input.scopeRef.trim() !== '' ? input.scopeRef : null;
-  if (input.kind === 'global') return null;
+  if (input.kind === 'global' || input.kind === 'agenda') return null;
   if (input.kind === 'room') {
     if (given === null) {
       throw new CentralLaunchError(400, 'A room central needs the id of its room');
@@ -191,6 +199,9 @@ export function prepareCentralLaunch(
   if (!ctx.isLocal && input.centralId === undefined) {
     throw new CentralLaunchError(403, CENTRAL_LOCAL_ONLY);
   }
+  if (input.centralId?.startsWith(INERT)) {
+    throw new CentralLaunchError(400, 'It is a limited copy of the Agenda session, not the session');
+  }
   if (ctx.remoteHost) {
     throw new CentralLaunchError(
       400,
@@ -211,6 +222,9 @@ export function prepareCentralLaunch(
       `A central session must launch a bare claude or codex command, not ${word === '' ? 'an empty one' : `"${word}"`}`,
     );
   }
+  if (input.kind === 'agenda' && cli !== 'claude') {
+    throw new CentralLaunchError(400, 'The Agenda session must launch claude: codex keeps its own shell and file tools');
+  }
   const scopeRef = scopeRefOf(input, ctx);
   if (!isMcpEnabled()) {
     if (input.centralId === undefined) {
@@ -219,7 +233,9 @@ export function prepareCentralLaunch(
         'Central sessions are off on this Mac. Turn them on in Settings → ADVANCED and restart AASC',
       );
     }
-    return { centralId: input.centralId, kind: input.kind, scopeRef };
+    // Still written down, so it is known to have run here when they are on again.
+    if (keptCentral(input.centralId) === null) keepCentral(input.centralId, { kind: input.kind, name: centralName(input.name) });
+    return { centralId: input.centralId, kind: input.kind, scopeRef, ...(input.name === undefined ? {} : { name: input.name }) };
   }
   const record = centrals.mint({
     centralId: input.centralId,
@@ -227,8 +243,16 @@ export function prepareCentralLaunch(
     scopeRef,
     cli,
     permissionMode: ctx.permissionMode,
+    name: input.name,
+    title: ctx.title,
   });
-  return { centralId: record.centralId, kind: record.kind, scopeRef: record.scopeRef };
+  return markerOf(record);
+}
+
+/** What a card and a terminal carry of a central: never its token. */
+function markerOf(record: CentralRecord): SessionCentralMarker {
+  const { centralId, kind, scopeRef, name } = record;
+  return { centralId, kind, scopeRef, ...(name === null ? {} : { name }) };
 }
 
 /** Who asked for a relaunch, as far as a central is concerned. */
@@ -297,8 +321,18 @@ export function relaunchCentralOrPlain(
   } catch (err: unknown) {
     const dropped = err instanceof Error ? err.message : String(err);
     logCentralDropped(sessionId, input.centralId, dropped);
+    // The Agenda session never comes back as an unlimited agent: it is launched with its limits and no token.
+    if (input.kind === 'agenda') return { central: inertAgendaMarker() };
     return { central: undefined, dropped };
   }
+}
+
+/** What an inert marker's id starts with, so one saved with a workspace is still known for what it is. */
+const INERT = '00000000-';
+
+/** An Agenda marker no registry holds: the launch gets its limits (launch.ts), and no /mcp. */
+export function inertAgendaMarker(): SessionCentralMarker {
+  return { centralId: INERT + randomUUID().slice(INERT.length), kind: 'agenda', scopeRef: null };
 }
 
 /** The one log line for a session launched plain instead of as its central (never a token). */
@@ -316,6 +350,7 @@ export function logCentralDropped(sessionId: string, centralId: string, reason: 
  */
 export function prepareCentralRelaunch(
   session: Pick<Session, 'sessionId' | 'central' | 'permissionMode'> & {
+    title?: string;
     terminalId?: string | null;
   },
   launch: CentralRelaunch,
@@ -324,7 +359,7 @@ export function prepareCentralRelaunch(
   const marker = session.central;
   if (!marker) return { central: undefined };
   return relaunchCentralOrPlain(
-    { kind: marker.kind, scopeRef: marker.scopeRef, centralId: marker.centralId },
+    { ...marker },
     {
       command: launch.command,
       permissionMode: session.permissionMode ?? null,
@@ -333,6 +368,7 @@ export function prepareCentralRelaunch(
       roomExists: caller.roomExists,
       remoteHost: launch.remoteHost,
       tmux: launch.tmux ?? false,
+      title: session.title ?? null,
     },
     session.sessionId,
     // A restart replaces the card's own terminal, so its central may be attached there.
@@ -438,6 +474,11 @@ export function centralLaunchRefusal(
         existing,
       },
     };
+  }
+  if (err instanceof CentralNameTakenError) {
+    const { token: _blank, ...existing } = err.existing;
+    void _blank;
+    return { status: 409, body: { ok: false, error: `${err.message}. Pick another name.`, existing } };
   }
   if (err instanceof CentralLaunchError)
     return { status: err.status, body: { ok: false, error: err.message } };

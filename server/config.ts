@@ -468,7 +468,7 @@ export const STATUS_LINE_TAP_SETTINGS = JSON.stringify({
   statusLine: { type: 'command', command: STATUS_LINE_TAP_COMMAND },
 });
 
-const STATUS_LINE_TAP_FLAG = ` --settings '${STATUS_LINE_TAP_SETTINGS}'`;
+export const STATUS_LINE_TAP_FLAG = ` --settings '${STATUS_LINE_TAP_SETTINGS}'`;
 
 /**
  * The opt-out. The tap replaces a session's own status line (it chains to it), which is a

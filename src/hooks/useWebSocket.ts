@@ -17,6 +17,7 @@ import { db, migrateSessionId, persistSessionUpdate, deleteSessionChildrenBatch 
 import { isImportInProgress } from '@/lib/workspaceSnapshot';
 import { onSessionEnded } from '@/lib/pinnedRespawn';
 import { migrateOriginSessionId } from '@/lib/translationLog';
+import { migrateReaderMode } from '@/lib/readerMode';
 import type { Session, ServerMessage } from '@/types';
 import { handleEventSounds, checkAlarms } from '@/lib/alarmEngine';
 import { useQueueSentStore } from '@/stores/queueSentStore';
@@ -26,6 +27,10 @@ import { isCliVersionInfo } from '@/lib/cliVersionsApi';
 import { usePromptSnippetStore, type PromptSnippet } from '@/stores/promptSnippetStore';
 import { receiveRooms, handleRoomOpMessage, onRoomsSocketConnected } from '@/lib/roomSync';
 import { handleKeepAwakeOpMessage, handleSkillNoteOpMessage } from '@/lib/skillNoteOps';
+import { useAgendaStore } from '@/stores/agendaStore';
+import { showAgendaSyncConflicts } from '@/lib/agendaSyncConflicts';
+import { fetchAlerts, useAttentionStore } from '@/stores/attentionStore';
+import { useProjectTransferStore } from '@/stores/projectTransferStore';
 
 export function useWebSocket(token: string | null): WsClient | null {
   const clientRef = useRef<WsClient | null>(null);
@@ -52,6 +57,8 @@ export function useWebSocket(token: string | null): WsClient | null {
     function handleMessage(msg: ServerMessage): void {
       switch (msg.type) {
         case 'snapshot': {
+          // Back after a drop: an agenda_update may have been missed.
+          useAgendaStore.getState().noteRemoteChange();
           // Fix 6: deduplicate by sessionId, keep most recent lastActivityAt
           const deduped = new Map<string, Session>();
           for (const [id, session] of Object.entries(msg.sessions)) {
@@ -137,6 +144,8 @@ export function useWebSocket(token: string | null): WsClient | null {
             // (which lists by originSessionId) doesn't go empty for the resumed
             // session after a re-key.
             migrateOriginSessionId(session.replacesId, session.sessionId).catch(() => {});
+            // A terminal switched to the Terminal view stays there under the new id (Dec 10 2026).
+            migrateReaderMode(session.replacesId, session.sessionId);
 
             migrateSessionId(session.replacesId, session.sessionId)
               .then(() => db.sessions.delete(session.replacesId!))
@@ -277,10 +286,30 @@ export function useWebSocket(token: string | null): WsClient | null {
           break;
         }
 
+        // The agenda changed, here or on another device (Dec 2026): re-read it if it is in use.
+        case 'agenda_update': {
+          useAgendaStore.getState().noteRemoteChange();
+          // Agenda cloud sync kept another computer's value over an edit here: offer it back.
+          if (msg.conflicts?.length) showAgendaSyncConflicts(msg.conflicts);
+          break;
+        }
+
         // The Mac's room list changed (AASC-20): the whole list, cut for what
         // this device may see. The Mac's own window ignores it (it is the source).
         case 'rooms_update': {
           receiveRooms({ revision: msg.revision, rooms: msg.rooms });
+          break;
+        }
+
+        // The alerts centrals raised (Nov 26 2026), cut for this device: the header bell's list.
+        case 'alerts_update': {
+          useAttentionStore.getState().setAlerts(msg.alerts);
+          break;
+        }
+
+        // Other computers asking to send a project here (Nov 27 2026): the whole pending list.
+        case 'project_transfer_requests': {
+          useProjectTransferStore.getState().setRequests(msg.requests);
           break;
         }
 
@@ -377,6 +406,9 @@ export function useWebSocket(token: string | null): WsClient | null {
       // Every window reads the room list on each (re)connect: a paired phone may
       // not read the workspace snapshot, and the server may have restarted.
       if (status === 'connected') onRoomsSocketConnected();
+      // The raised alerts too (an `alerts_update` sent while the socket was down is not replayed): the desktop bell
+      // and, since Nov 26 2026, the phone's Inbox. Not a pop-out, which shows neither.
+      if (status === 'connected' && !popout) void fetchAlerts();
       // The live centrals are read on each (re)connect too: a `centrals_update` sent while the
       // socket was down is never replayed. Only the dashboard window uses them (the New Session
       // form lives there; a phone may not start a central, and its read would only be refused).

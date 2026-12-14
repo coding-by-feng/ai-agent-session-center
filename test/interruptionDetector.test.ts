@@ -11,6 +11,12 @@ const BANNER_529 =
   'API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check';
 
 describe('matchFault', () => {
+  it('classifies Codex’s start-up failure as startup_failed, not network (Dec 11 2026)', () => {
+    const m = matchFault('› Error: account/read failed: account/read failed: workspace routing discovery timed out (code -32603)\n');
+    expect(m?.kind).toBe('startup_failed');
+    expect(m?.line).toContain('account/read failed');
+  });
+
   it('classifies the real 529 Overloaded banner as an api_error', () => {
     const m = matchFault(`\n⏺ ${BANNER_529}\nhttps://status.claude.com.\n`);
     expect(m?.kind).toBe('api_error');

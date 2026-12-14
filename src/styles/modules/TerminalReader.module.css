@@ -25,7 +25,7 @@
   --ph-space-3: 12px;
   --ph-space-4: 16px;
   --ph-space-6: 24px;
-  --ph-gutter: 24px;
+  --ph-gutter: 16px; /* Dec 5 2026: 24px → 16px, so the chat gets the panel's width (the phone keeps its own) */
 
   --ph-radius-sm: 6px;
   --ph-radius: 8px;
@@ -52,9 +52,12 @@
 
   --ph-z-bar: 20;
   --ph-z-swipe: 30;
-  --ph-z-sheet: 40;
-  --ph-z-menu: 40;
-  --ph-z-toast: 50;
+  /* Dec 8 2026: these were 40/40/50, and on <body> that put every composer sheet (＋ / @ P, model, usage)
+     under the session panel (`.detailOverlay`, 100) and a full-screen terminal (10000): it opened, unseen and
+     unclickable, so "the buttons do nothing". The phone's band (phoneTokens.css), under the menus at 10050+. */
+  --ph-z-sheet: 10030;
+  --ph-z-menu: 10040;
+  --ph-z-toast: 10045;
 
   /* Colour: the desktop theme. */
   --ph-bg: var(--bg-panel, var(--bg-primary));
@@ -106,12 +109,12 @@
   outline: none; /* focused by a click on the chat (type-through), never by Tab */
 }
 
-/* A readable line length; the rows' own tables scroll sideways when wider. */
+/* The panel's whole width (Dec 3 2026: the 820px cap left wide empty sides on a desktop panel);
+   the rows keep their own gutter, and wide tables still scroll sideways. */
 .column {
   display: flex;
   flex-direction: column;
   width: 100%;
-  max-width: 820px;
   min-height: 0;
 }
 
@@ -126,4 +129,13 @@
 .note {
   padding: var(--ph-space-6);
   color: var(--ph-text-secondary);
+}
+
+/* Tables narrow before they scroll (Dec 4 2026). The phone's rule (ChatMarkdown .md table) sizes a table at
+   its widest (each cell up to its 16em cap), so a table 40px wider than the panel hid its last column behind
+   a sideways scroller. Here the columns narrow first, wrapping at spaces (the cells keep whole words), and
+   the table scrolls only once a column's longest word no longer fits. Two classes: beats `.md table`
+   whatever order the bundles load in. The phone keeps its rule. */
+.reader .column table {
+  width: auto;
 }

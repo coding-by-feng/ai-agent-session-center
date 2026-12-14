@@ -4,11 +4,21 @@ import { createInterface } from 'readline';
 export const CODEX_MODEL_CACHE_TTL_MS = 5 * 60 * 1000;
 export const CODEX_MODEL_QUERY_TIMEOUT_MS = 8_000;
 
+/** One reasoning level a Codex model offers, as its `model/list` reply names it. */
+export interface CodexEffortOption {
+  id: string;
+  description: string;
+}
+
 export interface CodexModelOption {
   id: string;
   displayName: string;
   description: string;
   isDefault: boolean;
+  /** This model's own levels, in Codex's order; absent when Codex sends none (older CLIs). */
+  efforts?: CodexEffortOption[];
+  /** The level Codex uses for this model unless told otherwise (only when it is in `efforts`). */
+  defaultEffort?: string;
 }
 
 export interface CodexModelCatalog {
@@ -24,6 +34,8 @@ interface CachedCatalog {
 }
 
 const SAFE_MODEL_ID_RE = /^[a-zA-Z0-9._-]+$/;
+/** A level is typed into the PTY (`/model <id> --reasoning=<level>`): plain words only. */
+const SAFE_EFFORT_RE = /^[a-z][a-z0-9_-]{0,23}$/;
 const INITIALIZE_REQUEST_ID = 1;
 const MODEL_LIST_REQUEST_ID = 2;
 
@@ -32,6 +44,21 @@ let refreshInFlight: Promise<CodexModelCatalog> | null = null;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** A model's `supportedReasoningEfforts` → safe, unique levels; `[]` when it sends none. */
+function normalizeEfforts(raw: unknown): CodexEffortOption[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const efforts: CodexEffortOption[] = [];
+  for (const entry of raw) {
+    if (!isRecord(entry)) continue;
+    const id = typeof entry.reasoningEffort === 'string' ? entry.reasoningEffort.trim() : '';
+    if (!SAFE_EFFORT_RE.test(id) || seen.has(id)) continue;
+    seen.add(id);
+    efforts.push({ id, description: typeof entry.description === 'string' ? entry.description.trim() : '' });
+  }
+  return efforts;
 }
 
 /** Normalize the stable app-server `model/list` result into renderer-safe data. */
@@ -46,6 +73,8 @@ export function normalizeCodexModelList(result: unknown): CodexModelOption[] {
     if (!id || !SAFE_MODEL_ID_RE.test(id) || seen.has(id)) continue;
 
     seen.add(id);
+    const efforts = normalizeEfforts(raw.supportedReasoningEfforts);
+    const defaultEffort = typeof raw.defaultReasoningEffort === 'string' ? raw.defaultReasoningEffort.trim() : '';
     models.push({
       id,
       displayName:
@@ -54,6 +83,8 @@ export function normalizeCodexModelList(result: unknown): CodexModelOption[] {
           : id,
       description: typeof raw.description === 'string' ? raw.description.trim() : '',
       isDefault: raw.isDefault === true,
+      ...(efforts.length > 0 ? { efforts } : {}),
+      ...(efforts.some((e) => e.id === defaultEffort) ? { defaultEffort } : {}),
     });
   }
   return models;

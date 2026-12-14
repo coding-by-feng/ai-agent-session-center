@@ -13,6 +13,7 @@ import { useSettingsInit } from '@/hooks/useSettingsInit';
 import { useWsStore } from '@/stores/wsStore';
 import TerminalContainer from '@/components/terminal/TerminalContainer';
 import FileOpenChooser from '@/components/session/FileOpenChooser';
+import DesktopCallHost from '@/components/voice/DesktopCallHost';
 import styles from '@/styles/modules/PopoutTerminalView.module.css';
 
 interface Props {
@@ -54,6 +55,8 @@ export default function PopoutTerminalView({ terminalId, originSessionId, label 
         />
       </div>
       <FileOpenChooser />
+      {/* A call started from this window's toolbar (Dec 2 2026). */}
+      <DesktopCallHost />
     </div>
   );
 }

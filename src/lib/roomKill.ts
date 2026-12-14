@@ -10,6 +10,7 @@
  */
 import { useSessionStore } from '@/stores/sessionStore';
 import type { Room } from '@/stores/roomStore';
+import { subtreeRoomIds, subtreeSessionIds } from '@/lib/roomTree';
 import { showToast } from '@/components/ui/ToastContainer';
 import { closeManagedTerminal } from '@/lib/terminalTransport';
 import type { ApiResponse, KillSessionResponse, Session } from '@/types';
@@ -27,6 +28,21 @@ export function liveRoomSessions(room: Pick<Room, 'sessionIds'>, sessions: Reado
   return room.sessionIds
     .map((id) => sessions.get(id))
     .filter((s): s is Session => !!s && s.status !== 'ended');
+}
+
+/**
+ * A room's killable sessions with its sub-rooms' (Dec 14 2026): killing a parent kills its subtree. `rooms` says how
+ * many rooms that reaches, for the confirm ("in 3 rooms").
+ */
+export function liveSubtreeSessions(
+  rooms: readonly Room[],
+  roomId: string,
+  sessions: ReadonlyMap<string, Session>,
+): { sessions: Session[]; rooms: number } {
+  return {
+    sessions: liveRoomSessions({ sessionIds: [...subtreeSessionIds(rooms, roomId)] }, sessions),
+    rooms: subtreeRoomIds(rooms, roomId).length,
+  };
 }
 
 /** Kill one session, mirroring KillConfirmModal. Resolves to whether it died. */

@@ -17,9 +17,11 @@ export interface CopyButtonProps {
   /** What is copied, for a screen reader ("Copy code"). */
   label?: string;
   children?: string;
+  /** An icon button (Dec 11 2026, under a chat answer): "Copy" goes to the tooltip; "Copied" still shows. */
+  iconOnly?: boolean;
 }
 
-export default function CopyButton({ text, className, label, children = 'Copy' }: CopyButtonProps) {
+export default function CopyButton({ text, className, label, children = 'Copy', iconOnly = false }: CopyButtonProps) {
   const [outcome, setOutcome] = useState<Outcome>('idle');
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
@@ -35,9 +37,9 @@ export default function CopyButton({ text, className, label, children = 'Copy' }
 
   const word = outcome === 'copied' ? 'Copied' : outcome === 'failed' ? 'Couldn’t copy' : children;
   return (
-    <button type="button" className={className} onClick={() => void copy()} aria-label={outcome === 'idle' ? label : undefined}>
+    <button type="button" className={className} onClick={() => void copy()} aria-label={outcome === 'idle' ? label : undefined} title={iconOnly ? label ?? children : undefined}>
       {outcome === 'copied' ? <CheckIcon size={16} /> : <CopyIcon size={16} />}
-      <span aria-live="polite">{word}</span>
+      <span aria-live="polite">{iconOnly && outcome === 'idle' ? '' : word}</span>
     </button>
   );
 }

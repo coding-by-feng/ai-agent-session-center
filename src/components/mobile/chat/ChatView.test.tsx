@@ -152,6 +152,15 @@ describe('ChatView', () => {
     expect(useComposerDraftStore.getState().drafts.s1).toBe('then commit');
   });
 
+  it('shows no queued rows in the desktop Formatted view, where the QUEUE strip lists them (Dec 4 2026)', async () => {
+    fetchChatPage.mockResolvedValue(claudePage());
+    useQueueStore.setState({ queues: new Map([['s1', [{ id: 7, sessionId: 's1', text: 'then commit', position: 0, createdAt: 1 }]]]) });
+    render(<ChatView session={session()} onTerminal={() => {}} hideQueued />);
+    await screen.findByText('Centre the minimize bar');
+    expect(screen.queryByText('then commit')).toBeNull();
+    expect(screen.queryByText(/Queued · 1st/)).toBeNull();
+  });
+
   // Oct 23 2026: a chat with nothing in it yet shows the session's terminal, live, so a prompt
   // sent from the phone shows what the CLI prints at once.
   /** Terminal bytes as the server sends them: UTF-8, base64. */
@@ -185,14 +194,44 @@ describe('ChatView', () => {
     expect(await within(panel).findByText('● It is EE-92.')).toBeInTheDocument();
   });
 
-  it('a new session reads "No messages yet" and shows the CLI starting up', async () => {
+  // Dec 11 2026: a new agent session shows a formatted start card, not the raw terminal.
+  it('a new session shows a start card: agent, version and folder from the banner, then Ready', async () => {
     const socket = connectSocket();
-    fetchChatPage.mockResolvedValue(emptyPage('claude'));
-    render(<ChatView session={session({ promptHistory: [] })} onTerminal={() => {}} />);
-    const panel = await screen.findByTestId('chat-terminal-start');
-    expect(within(panel).getByText('No messages yet')).toBeInTheDocument();
-    act(() => socket.push({ type: 'terminal_output', terminalId: 'term-1', data: b64('Welcome to Claude Code\r\n') }));
-    expect(await within(panel).findByText('Welcome to Claude Code')).toBeInTheDocument();
+    fetchChatPage.mockResolvedValue(emptyPage('codex'));
+    render(<ChatView session={session({ promptHistory: [], status: 'idle' })} onTerminal={() => {}} />);
+    const card = await screen.findByTestId('chat-start-card');
+    expect(within(card).getByText('Starting Codex…')).toBeInTheDocument();
+    expect(screen.queryByTestId('chat-terminal-start')).toBeNull();
+    act(() => socket.push({
+      type: 'terminal_output', terminalId: 'term-1',
+      data: b64('>_ OpenAI Codex (v0.175.0)\r\n   ~/Documents/claude/aasc/public/website\r\n'),
+    }));
+    expect(await within(card).findByText('Ready. Send a prompt below.')).toBeInTheDocument();
+    expect(within(card).getByText('v0.175.0')).toBeInTheDocument();
+    expect(within(card).getByText('~/Documents/claude/aasc/public/website')).toBeInTheDocument();
+    expect(within(card).queryByText(/OpenAI Codex \(/)).toBeNull();
+  });
+
+  it('a start-up error shows as an error with Restart, saying when AASC already retried', async () => {
+    const socket = connectSocket();
+    fetchChatPage.mockResolvedValue(emptyPage('codex'));
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ ok: true, terminalId: 'term-2' })));
+    render(<ChatView
+      session={session({
+        promptHistory: [], status: 'idle',
+        startupError: { line: 'Error: account/read failed: account/read failed: workspace routing discovery timed out (code -32603)', retried: true, at: 1 },
+      })}
+      onTerminal={() => {}}
+    />);
+    const card = await screen.findByTestId('chat-start-card');
+    act(() => socket.push({ type: 'terminal_output', terminalId: 'term-1', data: b64('>_ OpenAI Codex (v0.175.0)\r\n') }));
+    const alert = await within(card).findByRole('alert');
+    expect(within(alert).getByText('Codex couldn’t start')).toBeInTheDocument();
+    expect(within(alert).getByText('account/read failed: workspace routing discovery timed out (code -32603)')).toBeInTheDocument();
+    expect(within(alert).getByText('AASC relaunched it once, and it failed again.')).toBeInTheDocument();
+    await userEvent.click(within(alert).getByRole('button', { name: 'Restart session' }));
+    expect(fetchSpy).toHaveBeenCalledWith('/api/sessions/s1/restart-terminal', expect.objectContaining({ method: 'POST' }));
+    fetchSpy.mockRestore();
   });
 
   it('keeps one terminal subscription when the conversation replaces the panel', async () => {
@@ -343,6 +382,14 @@ describe('ChatView', () => {
     render(<ChatView session={session({ status: 'idle', compacting: { since: Date.now() - 60 * 60_000, trigger: null } })} onTerminal={() => {}} />);
     await waitFor(() => expect(fetchChatPage).toHaveBeenCalled());
     expect(screen.queryByTestId('chat-status-strip')).toBeNull();
+    expect(screen.queryByTestId('chat-compacting')).toBeNull();
+  });
+
+  it('while compacting, the conversation ends in a live Compacting row', async () => {
+    fetchChatPage.mockResolvedValue(claudePage());
+    render(<ChatView session={session({ status: 'working', compacting: { since: Date.now() - 23_000, trigger: 'auto' } })} onTerminal={() => {}} />);
+    const row = await screen.findByTestId('chat-compacting');
+    expect(row).toHaveTextContent(/^Compacting context · auto · 0:2\d/);
   });
 
   it('while Claude still runs its Stop hooks after the answer: the strip says Finishing up', async () => {

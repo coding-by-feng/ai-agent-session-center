@@ -1,0 +1,128 @@
+/* The Files tab's upload list (Dec 9 2026): sticky at the bottom of the scrolling tree panel. */
+.queue {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  max-height: 40%;
+  overflow-y: auto;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+  font-size: 12px;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 28px;
+  padding: 0 4px 0 8px;
+  color: var(--text-primary);
+}
+
+.line[data-state='failed'] .status { color: var(--accent-red); }
+/* A failure's reason is the one thing to read: it wraps under the name instead of being cut. */
+.line[data-state='failed'] { padding-block: 4px; }
+.line[data-state='failed'] .text { flex-wrap: wrap; row-gap: 2px; }
+.line[data-state='failed'] .status { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.line[data-state='done'] .status { color: var(--text-dim); }
+
+.text {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status {
+  flex: none;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.bar {
+  flex: none;
+  width: 56px;
+  height: 4px;
+  appearance: none;
+  border: 0;
+  border-radius: 2px;
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+.bar::-webkit-progress-bar { background: var(--bg-subtle); border-radius: 2px; }
+.bar::-webkit-progress-value { background: var(--accent-cyan); border-radius: 2px; }
+.bar::-moz-progress-bar { background: var(--accent-cyan); }
+
+.x,
+.choice {
+  flex: none;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 150ms, color 150ms;
+}
+
+.x {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  line-height: 1;
+}
+
+.x:hover,
+.choice:hover { background: var(--bg-subtle); color: var(--text-primary); }
+.x:active,
+.choice:active { background: var(--bg-accent); }
+.x:focus-visible,
+.choice:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 1px; }
+
+/* "notes.md already exists" wraps above its three choices as one unit when the panel is narrow. */
+.ask {
+  flex-wrap: wrap;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+.ask .text { flex-basis: 100%; white-space: normal; }
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.choice {
+  padding: 2px 8px;
+  border-color: var(--border-subtle);
+}
+
+@media (pointer: coarse) {
+  .line { min-height: 44px; }
+  .x { width: 44px; height: 44px; }
+  .choice { min-height: 44px; padding: 0 12px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .x,
+  .choice { transition: none; }
+}

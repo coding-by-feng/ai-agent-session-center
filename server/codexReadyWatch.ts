@@ -23,8 +23,8 @@ export const CODEX_READY_QUIET_MS = 1_500;
 export const CODEX_READY_KEEP_CHARS = 8_192;
 
 const ANSI_RE = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-_]/g;
-/** A menu row: `› 1. Update now`. */
-const MENU_OPTION_RE = /^\s*\d+\./;
+/** A menu row: `› 1. Update now`, or a box to tick. */
+const MENU_OPTION_RE = /^\s*(?:\d+\.|\[[ xX✓]?\])/;
 
 /**
  * Does this output end on Codex's input row? The last `›` must not mark a numbered menu option (an update,
@@ -35,7 +35,7 @@ export function showsCodexInput(output: string): boolean {
   const at = text.lastIndexOf(CODEX_INPUT_GLYPH);
   if (at < 0) return false;
   const after = text.slice(at + CODEX_INPUT_GLYPH.length);
-  return !MENU_OPTION_RE.test(after) && !/press enter/i.test(after);
+  return !MENU_OPTION_RE.test(after) && !/press\s*(?:enter|space|esc)/i.test(after);
 }
 
 export interface CodexReadyWatchDeps {
@@ -51,8 +51,11 @@ export interface CodexReadyWatchDeps {
   quietMs?: number;
 }
 
+/** The cancel function, and whether the output so far ends on Codex's input row (true before any output). */
+export type CodexReadyWatch = (() => void) & { showsInput(): boolean };
+
 /** Start watching. Returns a cancel function; the watch also ends by itself once it fires or the card moves on. */
-export function watchCodexReady(deps: CodexReadyWatchDeps): () => void {
+export function watchCodexReady(deps: CodexReadyWatchDeps): CodexReadyWatch {
   const now = deps.now ?? Date.now;
   const quietMs = deps.quietMs ?? CODEX_READY_QUIET_MS;
   let seen = '';
@@ -78,5 +81,5 @@ export function watchCodexReady(deps: CodexReadyWatchDeps): () => void {
     clearInterval(timer);
     untap();
   }
-  return stop;
+  return Object.assign(stop, { showsInput: () => seen === '' || showsCodexInput(seen) });
 }

@@ -33,7 +33,7 @@ const log = vi.hoisted(() => ({
 vi.mock('../../server/logger.js', () => ({ default: log }));
 
 /** The public fields of a row, and nothing else. */
-const ROW_FIELDS = ['centralId', 'cli', 'createdAt', 'kind', 'scopeRef', 'sessionId', 'toolsets', 'workerCount'];
+const ROW_FIELDS = ['centralId', 'cli', 'createdAt', 'kind', 'name', 'scopeRef', 'sessionId', 'toolsets', 'workerCount'];
 
 type Sent = [local: CentralsUpdateMessage, remote: null];
 
@@ -156,6 +156,7 @@ describe('GET /api/mcp/centrals', () => {
     expect(rows[0]).toEqual({
       centralId: global.centralId,
       kind: 'global',
+      name: 'Global',
       scopeRef: null,
       cli: 'claude',
       sessionId: null,
@@ -417,5 +418,21 @@ describe('the centrals_update feed', () => {
     r.registry.mint(globalInput());
 
     expect(r.sent).toHaveLength(0);
+  });
+});
+
+describe('a plain session’s own seat (`self`, Dec 10 2026) and pending confirmations', () => {
+  it('keeps a live self seat’s card when the registry changes, and withdraws it once the seat is revoked', async () => {
+    const { createConfirmBook } = await import('../../server/mcp/confirm.js');
+    const confirms = createConfirmBook();
+    const r = await rig({ confirms });
+    const seat = r.registry.mint({ kind: 'self', scopeRef: 'term-a', cli: 'claude', permissionMode: null });
+    const card = confirms.open({ centralId: seat.centralId, tool: 'queue_remove_item', risk: 'ask', args: { id: 's1' }, summary: 'remove a queued prompt' });
+
+    r.registry.mint(globalInput()); // any registry change
+    expect(confirms.forCentral(card.confirmId, seat.centralId)).toMatchObject({ state: 'pending' });
+
+    r.registry.revoke(seat.centralId);
+    expect(confirms.forCentral(card.confirmId, seat.centralId)).toMatchObject({ state: 'denied', withdrawn: true });
   });
 });

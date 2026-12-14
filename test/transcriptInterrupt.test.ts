@@ -184,7 +184,19 @@ describe('stoppedTurn', () => {
 
   it('a stop half a second after its prompt is the user\'s (the quickest real one seen: 514 ms)', () => {
     expect(stoppedTurn([stamped(prompt(P), 0), marker(P, undefined, { timestamp: at(514) })]))
-      .toEqual({ turnId: P, at: Date.parse(at(514)) });
+      .toEqual({ turnId: P, at: Date.parse(at(514)), turnStartedAt: Date.parse(at(0)) });
+  });
+
+  it('names when the stopped turn started: its first entry, a queued prompt\'s leaving-the-queue marker included', () => {
+    // Dec 8 2026 (2.1.339): a prompt Claude queued runs under a new id; its first entry is the marker it writes
+    // as the prompt leaves the queue, then the prompt, then the user's real stop.
+    expect(stoppedTurn([
+      stamped(prompt(P2), 0), stamped(marker(P), 100), stamped(prompt(P), 106), marker(P, undefined, { timestamp: at(9_000) }),
+    ])).toMatchObject({ turnId: P, turnStartedAt: Date.parse(at(100)) });
+  });
+
+  it('leaves out the start when the turn\'s first entry has no timestamp', () => {
+    expect(stoppedTurn([prompt(P), marker(P, undefined, { timestamp: at(9_000) })])).not.toHaveProperty('turnStartedAt');
   });
 
   it('REGRESSION GUARD: Claude 2.1.312 stamps the cut-off tool\'s result and the marker with the new prompt\'s id; the message it interrupted is the old turn\'s', () => {

@@ -375,6 +375,7 @@ describe('the tool context', () => {
       'mayEdit',
       'mayEnd',
       'mayRelaunch',
+      'mayTouch',
       'now',
       'resolveSessionId',
       'rooms',

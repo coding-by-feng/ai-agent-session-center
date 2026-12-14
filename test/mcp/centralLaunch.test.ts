@@ -50,7 +50,7 @@ import { CentralScopeTakenError, centrals } from '../../server/mcp/centrals.js';
 import { ToolError } from '../../server/mcp/types.js';
 import { config } from '../../server/serverConfig.js';
 import type { Session } from '../../src/types/session.js';
-import { globalInput, makeMarker } from './centralFixtures.js';
+import { globalInput, makeMarker, roomInput } from './centralFixtures.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const ROOM = 'room-ops';
@@ -117,6 +117,7 @@ describe('prepareCentralLaunch', () => {
       centralId: expect.stringMatching(UUID_RE),
       kind: 'global',
       scopeRef: null,
+      name: 'Global',
     });
     expect(centrals.byId(marker.centralId)).toMatchObject({
       kind: 'global',
@@ -249,7 +250,7 @@ describe('prepareCentralLaunch', () => {
       ctx({ isLocal: false }),
     );
 
-    expect(marker).toEqual(makeMarker(record.centralId));
+    expect(marker).toEqual({ ...makeMarker(record.centralId), name: 'Global' });
     expect(centrals.byId(record.centralId)?.token).not.toBe(record.token);
   });
 
@@ -291,8 +292,8 @@ describe('prepareCentralLaunch', () => {
   });
 
   it('lets CentralScopeTakenError through when another central holds the scope', () => {
-    centrals.mint(globalInput());
-    expect(() => prepareCentralLaunch({ kind: 'global' }, ctx())).toThrow(CentralScopeTakenError);
+    centrals.mint(roomInput(ROOM));
+    expect(() => prepareCentralLaunch({ kind: 'room', scopeRef: ROOM }, ctx())).toThrow(CentralScopeTakenError);
   });
 
   it('with central sessions switched off: refuses a new central, keeps a known one as a marker without minting', () => {
@@ -367,7 +368,7 @@ describe('prepareCentralRelaunch', () => {
 
     const plan = prepareCentralRelaunch(card, launch, { ...caller, isLocal: false });
 
-    expect(plan).toEqual({ central: card.central });
+    expect(plan).toEqual({ central: { ...card.central, name: 'Global' } });
     expect(centrals.byId(record.centralId)?.token).not.toBe(record.token);
     expect(log.warn).not.toHaveBeenCalled();
   });
@@ -391,12 +392,12 @@ describe('prepareCentralRelaunch', () => {
     });
 
     it('a scope another central now holds: that central and its token are left alone', () => {
-      const holder = centrals.mint(globalInput());
-      const card = { sessionId: SESSION, central: makeMarker(OTHER_ID), permissionMode: null };
+      const holder = centrals.mint(roomInput(ROOM));
+      const card = { sessionId: SESSION, central: { ...makeMarker(OTHER_ID), kind: 'room' as const, scopeRef: ROOM }, permissionMode: null };
 
       const plan = prepareCentralRelaunch(card, launch, caller);
 
-      expect(plan).toEqual({ central: undefined, dropped: 'A global central is already running' });
+      expect(plan).toEqual({ central: undefined, dropped: `A room central is already running for ${ROOM}` });
       expect(centrals.list().map((r) => r.centralId)).toEqual([holder.centralId]);
       expect(centrals.byId(holder.centralId)?.token).toBe(holder.token);
       expect(warned()).not.toContain(holder.token);
@@ -481,7 +482,7 @@ describe('prepareCentralRelaunch', () => {
       permissionMode: null,
     };
 
-    expect(prepareCentralRelaunch(card, launch, caller)).toEqual({ central: card.central });
+    expect(prepareCentralRelaunch(card, launch, caller)).toEqual({ central: { ...card.central, name: 'Global' } });
     expect(centrals.byId(record.centralId)?.token).not.toBe(record.token);
   });
 });
@@ -498,7 +499,7 @@ describe('relaunchCentralOrPlain: a restore or respawn that names its central', 
       newCard,
     );
 
-    expect(plan).toEqual({ central: { centralId: saved, kind: 'global', scopeRef: null } });
+    expect(plan).toEqual({ central: { centralId: saved, kind: 'global', scopeRef: null, name: 'Global' } });
     expect(centrals.byId(saved)).toMatchObject({ kind: 'global', terminalId: null });
   });
 
@@ -583,11 +584,11 @@ describe('centralLaunchRefusal: the answer a route gives', () => {
     }) as unknown as Session;
 
   it("answers 409 naming the card the scope's central runs in, without its token", () => {
-    const record = centrals.mint(globalInput());
+    const record = centrals.mint(roomInput(ROOM));
     centrals.attachTerminal(record.centralId, 'term-9');
     let thrown: unknown;
     try {
-      centrals.mint(globalInput());
+      centrals.mint(roomInput(ROOM));
     } catch (err) {
       thrown = err;
     }
@@ -597,11 +598,11 @@ describe('centralLaunchRefusal: the answer a route gives', () => {
     ]);
     expect(refusal?.status).toBe(409);
     expect(refusal?.body.error).toBe(
-      'A global central is already running (#11111111-2222-4333-8444-555555555555)',
+      'A room central is already running (#11111111-2222-4333-8444-555555555555)',
     );
     expect(refusal?.body.existing).toMatchObject({
       centralId: record.centralId,
-      kind: 'global',
+      kind: 'room',
       terminalId: 'term-9',
     });
     expect(refusal?.body.existing).not.toHaveProperty('token');

@@ -255,7 +255,7 @@ describe('POST /api/mcp/confirm/:cardId', () => {
   it('a bad body is 400 with fixed words', async () => {
     const r = await rig();
     const a = open(r);
-    const words = 'The body must be JSON: { "decision": "allow" } or { "decision": "deny" }.';
+    const words = 'The body must be JSON: { "decision": "allow" }, { "decision": "always" } or { "decision": "deny" }.';
 
     for (const body of ['{not json', JSON.stringify({ decision: 'allow_always' }), JSON.stringify({}), JSON.stringify({ decision: SECRET_ARG })]) {
       const got = await call(r.port, 'POST', `/api/mcp/confirm/${a.cardId}`, body);
@@ -318,5 +318,61 @@ describe('the confirm feeds', () => {
     r.book.answer(a.cardId, 'allow');
 
     expect(r.sent.length).toBe(before);
+  });
+});
+
+describe('Always allow (Dec 4 2026)', () => {
+  const memory = () => {
+    const rows: Array<{ centralId: string; tool: string; centralName: string | null; grantedAt: number }> = [];
+    return {
+      rows,
+      store: {
+        has: (c: string, t: string) => rows.some((g) => g.centralId === c && g.tool === t),
+        add: ({ centralId, tool, risk, centralName = null }: { centralId: string; tool: string; risk: string; centralName?: string | null }) =>
+          risk === 'outward' ? false : (rows.push({ centralId, tool, centralName, grantedAt: 1 }), true),
+        remove: (c: string, t: string) => {
+          const i = rows.findIndex((g) => g.centralId === c && g.tool === t);
+          if (i < 0) return false;
+          rows.splice(i, 1);
+          return true;
+        },
+        list: () => [...rows],
+      },
+    };
+  };
+
+  it('allows the card and saves a grant with the central\'s name; lists and removes it', async () => {
+    const m = memory();
+    const r = await rig({ grants: m.store });
+    const central = r.registry.mint(globalInput());
+    const card = open(r, central.centralId);
+    const res = await answer(r, card.cardId, 'always');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ok: true, state: 'allowed' });
+    expect(m.rows).toMatchObject([{ centralId: central.centralId, tool: 'snippet_delete', centralName: central.name }]);
+
+    const listed = await call(r.port, 'GET', '/api/mcp/grants');
+    expect(listed.body.grants).toHaveLength(1);
+    const del = JSON.stringify({ centralId: central.centralId, tool: 'snippet_delete' });
+    // Node sends a DELETE body without a length unless told (a browser always sends one).
+    const removed = await call(r.port, 'DELETE', '/api/mcp/grants', del, { 'content-length': String(Buffer.byteLength(del)) });
+    expect(removed.body).toEqual({ ok: true, removed: true });
+    expect(m.rows).toEqual([]);
+  });
+
+  it("refuses always on an outward tool's card (400) and leaves it waiting", async () => {
+    const m = memory();
+    const r = await rig({ grants: m.store });
+    const card = r.book.open({ centralId: 'central-1', tool: 'cloud_publish', risk: 'outward', args: {}, summary: 'publish' });
+    const res = await answer(r, card.cardId, 'always');
+    expect(res.status).toBe(400);
+    expect(r.book.pending().map((p) => p.cardId)).toContain(card.cardId);
+    expect(m.rows).toEqual([]);
+  });
+
+  it("refuses a central's own call to the grant routes", async () => {
+    const r = await rig({ grants: memory().store });
+    const res = await call(r.port, 'GET', '/api/mcp/grants', undefined, { 'x-aasc-client-id': 'mcp:central-1' });
+    expect([403, 404]).toContain(res.status);
   });
 });

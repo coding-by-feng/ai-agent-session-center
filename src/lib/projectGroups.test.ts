@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
   groupSessionsByProject,
+  mergeProjectOrder,
   normalizeProjectPath,
+  orderProjectGroups,
   projectColorIndex,
   projectKey,
 } from './projectGroups';
@@ -370,5 +372,25 @@ describe('colours', () => {
     const { groups } = groupSessionsByProject([project(1)], 8, []);
     expect(groups[0].colorIndex).toBeGreaterThanOrEqual(0);
     expect(groups[0].colorIndex).toBeLessThan(8);
+  });
+});
+
+describe('project frame order (Dec 3 2026)', () => {
+  const g = (...keys: string[]) => keys.map((key) => ({ key }));
+
+  it('keeps the incoming (alphabetical) order when nothing was moved', () => {
+    expect(orderProjectGroups(g('a', 'b', 'c'), []).map((x) => x.key)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('puts moved projects first in their saved order, the rest after alphabetically', () => {
+    expect(orderProjectGroups(g('a', 'b', 'c', 'd'), ['c', 'a']).map((x) => x.key)).toEqual(['c', 'a', 'b', 'd']);
+  });
+
+  it('skips a saved project that has no frame now', () => {
+    expect(orderProjectGroups(g('a', 'b'), ['gone', 'b']).map((x) => x.key)).toEqual(['b', 'a']);
+  });
+
+  it('keeps the slots of hidden projects when the shown ones are rearranged', () => {
+    expect(mergeProjectOrder(['b', 'a'], ['a', 'hidden', 'b'])).toEqual(['b', 'a', 'hidden']);
   });
 });

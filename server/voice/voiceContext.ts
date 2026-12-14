@@ -203,6 +203,8 @@ export interface BriefingInput {
   now: number;
   /** callMemory.ts memoryBlock(): what the person kept that fits this request; '' or left out for nothing. */
   memory?: string;
+  /** contextPack.briefingLexicon(): words this person often types (Dec 8 2026); '' or left out for none. */
+  lexicon?: string;
 }
 
 /** A progress question, or a timing request the queue tools answer: no skill fits those ("loop" offered ralph-loop). */
@@ -215,7 +217,7 @@ export const wantsSkill = (request: string): boolean => !STATUS_ASK.test(request
 /** The one-line briefing typed after the person's words. */
 export function briefing(input: BriefingInput): string {
   const skills = wantsSkill(input.request) ? matchSkills(input.request, input.skills) : [];
-  const head = [GLOSSARY, input.memory ?? '', RECIPES, skillsBlock(skills)].filter(Boolean).join(' ');
+  const head = [GLOSSARY, input.memory ?? '', input.lexicon ?? '', RECIPES, skillsBlock(skills)].filter(Boolean).join(' ');
   // The sessions get the room that is left, so the fence always closes inside BRIEFING_MAX.
   const sessions = sessionsBlock(pickSessions(input.sessions, input.request), input.now, BRIEFING_MAX - head.length - 1);
   const text = (sessions ? `${head} ${sessions}` : head).replace(/\s+/g, ' ').trim();

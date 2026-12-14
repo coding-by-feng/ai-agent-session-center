@@ -36,6 +36,7 @@ import {
 import { IS_LITE } from '@/lib/edition';
 import { detectCli } from '@/lib/cliDetect';
 import { insertAtCaret, takeTerminalInput } from '@/lib/takeTerminalInput';
+import { useTerminalDraft } from '@/hooks/useTerminalDraft';
 import { parseHHMM } from '@/lib/timePicker';
 import { sendPromptToTerminal, submitDelayFor } from '@/lib/terminalSend';
 import { recordQueueSent } from '@/stores/queueSentStore';
@@ -44,6 +45,7 @@ import { useQueueStripCollapsed } from '@/hooks/useQueueStripCollapsed';
 import { useUiStore } from '@/stores/uiStore';
 import { useIsStartReleased } from '@/stores/startReleaseStore';
 import QueueHoldBanner from './QueueHoldBanner';
+import QueueWaitNote from './QueueWaitNote';
 import { useQueueHistoryStore } from '@/stores/queueHistoryStore';
 import { usePromptSnippetStore } from '@/stores/promptSnippetStore';
 import { showToast } from '@/components/ui/ToastContainer';
@@ -70,8 +72,11 @@ import QueueHistorySheet from './QueueHistorySheet';
 import LoopExcludeWindowsModal from './LoopExcludeWindowsModal';
 import BottomSheet, { ConfirmSheet } from '@/components/ui/BottomSheet';
 import Button from '@/components/ui/Button';
-import { AutoEnterIcon, AutoSendIcon, QueueGripIcon } from '@/components/ui/icons';
+import { AutoEnterIcon, AutoSendIcon, CheckIcon, ClockIcon, LoopIcon, MergeIcon, PauseIcon, QueueGripIcon, SelectItemsIcon, StarIcon } from '@/components/ui/icons';
+import { mergeQueueDraft, unmergeableReason } from '@/lib/queueMergeDraft';
+import QueueTypeLabel from './QueueTypeLabel';
 import ImagePreview from '@/components/ui/ImagePreview';
+import ViewModeSwitch from '@/components/ui/ViewModeSwitch';
 import styles from '@/styles/modules/Terminal.module.css';
 import phoneStyles from '@/styles/modules/QueuePhone.module.css';
 
@@ -79,6 +84,7 @@ import phoneStyles from '@/styles/modules/QueuePhone.module.css';
 // phone only (AASC-31).
 const PhoneSuggestionBar = lazy(() => import('@/components/mobile/PhoneSuggestionBar'));
 const QueuePhotoButtons = lazy(() => import('@/components/mobile/QueuePhotoButtons'));
+const QueueDictation = lazy(() => import('@/components/mobile/QueueDictation'));
 const QueueMoveSheet = lazy(() => import('./QueueMoveSheet'));
 
 // ---------------------------------------------------------------------------
@@ -145,11 +151,8 @@ interface QueueTabProps {
   terminalId?: string | null;
   /** Send a WS message to update queue count on the server */
   onQueueCountChange?: (sessionId: string, count: number) => void;
-  /** Opt-in for the dedicated QUEUE tab mount, which sits inside DetailTabs'
-   *  `.tabScroll` and has a full tab's height to spare. Unset (default) keeps
-   *  the always-on strip below the terminal at its existing compact size —
-   *  that mount deliberately stays short so the terminal above it isn't
-   *  squeezed, and must NOT pass this. See `.queuePanelFull` in
+  /** Fill the height the parent gives: the area under the terminal, the pop-out, the
+   *  phone's Info → Queue. Unset keeps the compact size. See `.queuePanelFull` in
    *  Terminal.module.css. */
   fullHeight?: boolean;
   /** This is the copy rendered INSIDE the queue's own pop-out window
@@ -158,9 +161,6 @@ interface QueueTabProps {
    *  shared by every window of the app and a pop-out must neither inherit nor
    *  rewrite the docked strip's; and an inert header for the same reason. */
   floating?: boolean;
-  /** Never fold this copy, because it fills its whole tab and folding would leave a bare header.
-   *  Lite's QUEUE tab, whose strip folds on its own while the queue is empty. */
-  alwaysOpen?: boolean;
 }
 
 export default function QueueTab({
@@ -170,7 +170,6 @@ export default function QueueTab({
   onQueueCountChange,
   fullHeight,
   floating = false,
-  alwaysOpen = false,
 }: QueueTabProps) {
   const items = useQueueStore((s) => s.queues.get(sessionId) ?? EMPTY_QUEUE);
   const activeCount = items.filter((it) => !it.disabled).length;
@@ -179,6 +178,7 @@ export default function QueueTab({
   const reorder = useQueueStore((s) => s.reorder);
   const moveToSession = useQueueStore((s) => s.moveToSession);
   const updateItem = useQueueStore((s) => s.updateItem);
+  const mergeItems = useQueueStore((s) => s.mergeItems);
   /** Automation config for this session. Falls back to a frozen sentinel so
    *  the selector returns a stable reference and doesn't trigger a
    *  re-render loop when no entry exists yet (default state for most
@@ -191,7 +191,7 @@ export default function QueueTab({
   /** List (rows, drag-to-reorder) vs Card (wrapping grid) layout. Persisted —
    *  see queueViewMode's doc comment in uiStore.ts. */
   const queueViewMode = useUiStore((s) => s.queueViewMode);
-  const toggleQueueViewMode = useUiStore((s) => s.toggleQueueViewMode);
+  const setQueueViewMode = useUiStore((s) => s.setQueueViewMode);
   /** Open state for the session-level quiet-hours sheet. */
   const [quietHoursOpen, setQuietHoursOpen] = useState(false);
   /** Open state for the global queue-history sheet. */
@@ -326,6 +326,11 @@ export default function QueueTab({
   /** Item id open in the edit modal. EDIT on any row (once / loop / schedule)
    *  sets this — there is no separate inline-edit mode. */
   const [chainEditId, setChainEditId] = useState<number | null>(null);
+  // Select → Merge (Dec 14 2026, queueMergeDraft.ts): choose prompts, review one merged draft, save it in their place.
+  const [selecting, setSelecting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<number>>(() => new Set());
+  // `sources` and `sessionId` are the draft's own: saving re-checks those items, in that session (Dec 14 2026).
+  const [mergeDraft, setMergeDraft] = useState<{ ids: number[]; sources: QueueItem[]; sessionId: string; item: QueueItem } | null>(null);
   /** The compose row's "saved prompts" trigger, while its picker is open. */
   const [snippetAnchor, setSnippetAnchor] = useState<HTMLElement | null>(null);
   // Shared, not local: DetailPanel sizes the strip's row from it (collapsed, the
@@ -339,7 +344,7 @@ export default function QueueTab({
   // On a phone the QUEUE tab is the queue's only home (no strip under the
   // terminal, AASC-18), so it is never folded either — the stored flag belongs
   // to the docked strip of a desktop window.
-  const fixedOpen = floating || isMobile || alwaysOpen;
+  const fixedOpen = floating || isMobile;
   const collapsed = fixedOpen ? false : dockedCollapsed;
   /** A float is a desktop-window workflow: not offered inside the float itself, nor on a phone. */
   const canFloat = !IS_LITE && !floating && !isMobile;
@@ -349,6 +354,9 @@ export default function QueueTab({
    * cards with a terminal only; desktop Full (a phone has its own Composer; Lite has not opted in).
    */
   const canTakeInput = !IS_LITE && !isMobile && !!terminalId && !!currentSession && detectCli(currentSession) === 'claude';
+  // Text the user typed in Claude's ❯ box (Dec 4 2026), offered while this box is focused and empty; Tab moves it
+  // here with the take above. It wins over Claude's own suggested next prompt: it is what the user wrote.
+  const terminalDraft = useTerminalDraft(canTakeInput ? terminalId ?? null : null, composeTextarea, composeText === '');
   // The session this tab shows now: the tab is reused across session switches, and a take can finish
   // after one.
   const shownSessionRef = useRef(sessionId);
@@ -377,6 +385,13 @@ export default function QueueTab({
     const caret = stillShown && composeTextarea && document.activeElement === composeTextarea ? composeTextarea.selectionStart : null;
     const next = insertAtCaret(latest, out.text, caret);
     setComposeDraftPatch(sid, { text: next.value });
+    // Images AASC attached in the terminal ([Image #N] there) join this session's queue box, within its caps.
+    if (out.images.length > 0) {
+      const prevImages = useQueueStore.getState().composeDrafts.get(sid)?.images ?? [];
+      const fit = addImagesToPrompt(prevImages, out.images);
+      setComposeDraftPatch(sid, { images: fit.images });
+      if (fit.message) showToast(fit.message, 'warning');
+    }
     if (stillShown) {
       requestAnimationFrame(() => {
         if (!composeTextarea) return;
@@ -441,6 +456,48 @@ export default function QueueTab({
       return next;
     });
   }, []);
+
+  // ---- Select → Merge ----
+  // Selected prompts in queue order; an id whose item left the queue simply drops out.
+  const selectedItems = useMemo(() => items.filter((it) => selectedIds.has(it.id)), [items, selectedIds]);
+  const exitSelecting = useCallback(() => {
+    setSelecting(false);
+    setSelectedIds(new Set());
+  }, []);
+  const toggleSelected = useCallback((item: QueueItem) => {
+    const reason = unmergeableReason(item);
+    if (reason) {
+      showToast(reason, 'info', 2200);
+      return;
+    }
+    setSelectedIds((previous) => {
+      const next = new Set(previous);
+      if (next.has(item.id)) next.delete(item.id);
+      else next.add(item.id);
+      return next;
+    });
+  }, []);
+  const startMerge = useCallback(() => {
+    const draft = mergeQueueDraft(selectedItems);
+    if (!draft.ok) {
+      showToast(draft.reason, 'warning', 3000);
+      return;
+    }
+    setMergeDraft({
+      ids: selectedItems.map((it) => it.id),
+      sources: [...selectedItems],
+      sessionId,
+      item: { id: -1, sessionId, text: draft.text, images: draft.images, position: 0, createdAt: Date.now(), type: 'once' },
+    });
+  }, [selectedItems, sessionId]);
+  useEffect(() => {
+    if (!selecting || mergeDraft) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') exitSelecting();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selecting, mergeDraft, exitSelecting]);
 
   // ---- Snap composeType back to Once when Auto-send turns OFF ----
   // Loop/Schedule items can't fire without Auto-send. If the user toggles
@@ -904,8 +961,9 @@ export default function QueueTab({
     // next-fire (it has no cadence, it drains on demand).
     if (t === 'once' && !chained && !item.disabled) return null;
     const chipClass = t === 'loop' ? styles.queueTypeChipLoop : styles.queueTypeChipSchedule;
-    const chipLabel =
-      t === 'loop' ? `⟳ ${item.intervalMs ? formatInterval(item.intervalMs) : 'loop'}` : '🕐 sched';
+    const chipLabel = t === 'loop'
+      ? <><LoopIcon width={10} height={10} />{item.intervalMs ? formatInterval(item.intervalMs) : 'loop'}</>
+      : <><ClockIcon width={10} height={10} />sched</>;
     const total = totalChainSteps(item);
     const cur = currentChainStep(item);
     // Loops silenced by per-item or session-level quiet hours get
@@ -963,6 +1021,35 @@ export default function QueueTab({
   // carries the frequent ones only: SEND|⚡ NOW, EDIT, MOVE, DEL and a "More"
   // sheet with ▲ ▼ and ★ (a long press is the phone's way to reorder). DEL asks
   // first — a stray tap must not cost a prompt. Same handlers as the desktop row.
+  /** While selecting, a whole row/card is one checkbox: click, Space or Enter toggles it (or says why it can't merge). */
+  const selectProps = (item: QueueItem) => {
+    if (!selecting) return {};
+    const reason = unmergeableReason(item);
+    return {
+      role: 'checkbox' as const,
+      'aria-checked': selectedIds.has(item.id),
+      'aria-disabled': reason !== null || undefined,
+      tabIndex: 0,
+      title: reason ?? undefined,
+      onClick: () => toggleSelected(item),
+      onKeyDown: (e: React.KeyboardEvent) => {
+        if (e.key === ' ' || e.key === 'Enter') {
+          e.preventDefault();
+          toggleSelected(item);
+        }
+      },
+    };
+  };
+  const selectClass = (item: QueueItem) =>
+    !selecting
+      ? ''
+      : ` ${styles.queueSelectable}${selectedIds.has(item.id) ? ` ${styles.queueSelected}` : ''}${unmergeableReason(item) ? ` ${styles.queueUnselectable}` : ''}`;
+  const selectBox = (item: QueueItem) => (
+    <span className={`${styles.queueSelectBox}${selectedIds.has(item.id) ? ` ${styles.queueSelectBoxOn}` : ''}`} aria-hidden="true">
+      {selectedIds.has(item.id) && <CheckIcon />}
+    </span>
+  );
+
   const renderItemActions = (item: QueueItem, idx: number) => (
     <>
       <div className={styles.queueActions}>
@@ -998,7 +1085,7 @@ export default function QueueTab({
               }
               aria-label="Toggle favorite"
             >
-              {item.historyId != null ? '★' : '☆'}
+              <StarIcon filled={item.historyId != null} />
             </button>
           </>
         )}
@@ -1209,54 +1296,37 @@ export default function QueueTab({
           {isMobile && <span className={styles.queuePhoneControlLabel}>History</span>}
           {historyCount > 0 && <span className={styles.queueHistoryBadge}>{historyCount}</span>}
         </button>
+        {/* Select → Merge (queueMergeDraft.ts): on while choosing prompts to merge into one. */}
+        {items.length >= 2 && !collapsed && (
+          <button
+            type="button"
+            className={`${styles.queueHistoryBtn}${selecting ? ` ${styles.queueSelectOn}` : ''}${isMobile ? ` ${styles.queuePhoneControl}` : ''}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (selecting) exitSelecting();
+              else setSelecting(true);
+            }}
+            aria-pressed={selecting}
+            aria-label="Select prompts to merge"
+            title={selecting ? 'Stop selecting' : 'Select prompts to merge into one'}
+          >
+            <SelectItemsIcon />
+            {isMobile && <span className={styles.queuePhoneControlLabel}>Select</span>}
+          </button>
+        )}
         {/* Icon shows the DESTINATION view (grid glyph while in List mode,
             list glyph while in Card mode) — same "click to switch to X"
             convention as the rest of the header's icon buttons. Not on a
             phone, which has one layout; there the two switches take a line of
             their own under the count and History. */}
         {isMobile && <span className={styles.queuePhoneBreak} aria-hidden="true" />}
-        {!isMobile && <button
-          className={styles.queueHistoryBtn}
-          onClick={(e) => {
-            e.stopPropagation();
-            toggleQueueViewMode();
-          }}
-          title={queueViewMode === 'list' ? 'Switch to card view' : 'Switch to list view'}
-          aria-label={queueViewMode === 'list' ? 'Switch to card view' : 'Switch to list view'}
-        >
-          {queueViewMode === 'list' ? (
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <rect x="3" y="3" width="8" height="8" rx="1" />
-              <rect x="13" y="3" width="8" height="8" rx="1" />
-              <rect x="3" y="13" width="8" height="8" rx="1" />
-              <rect x="13" y="13" width="8" height="8" rx="1" />
-            </svg>
-          ) : (
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <line x1="4" y1="6" x2="20" y2="6" />
-              <line x1="4" y1="12" x2="20" y2="12" />
-              <line x1="4" y1="18" x2="20" y2="18" />
-            </svg>
-          )}
-        </button>}
+        {/* The shared List view / Card view control (Dec 10 2026; was one toggle showing the destination).
+            The header collapses the queue on a click, so the switch keeps its clicks to itself. */}
+        {!isMobile && (
+          <span className={styles.queueViewSwitch} onClick={(e) => e.stopPropagation()}>
+            <ViewModeSwitch size="sm" value={queueViewMode} onChange={setQueueViewMode} />
+          </span>
+        )}
         {/* Not on a phone: Auto-Enter is always on in the app (submitOnSend). */}
         {!isMobile && <button
           className={`${styles.autoEnterToggle} ${autoEnter ? styles.autoEnterOn : ''}`}
@@ -1374,6 +1444,26 @@ export default function QueueTab({
 
       {/* Body */}
       <div className={styles.queueBody} data-queue-body="">
+        {selecting && (
+          <div className={styles.queueSelectBar} role="toolbar" aria-label="Merge selected prompts">
+            <span className={styles.queueSelectCount}>
+              {selectedItems.length === 0 ? 'Choose the prompts to merge' : `${selectedItems.length} selected`}
+            </span>
+            <button
+              type="button"
+              className={styles.queueSelectMerge}
+              onClick={startMerge}
+              disabled={selectedItems.length < 2}
+              title={selectedItems.length < 2 ? 'Select at least two prompts' : `Merge ${selectedItems.length} prompts into one`}
+            >
+              <MergeIcon />
+              <span>Merge{selectedItems.length >= 2 ? ` ${selectedItems.length}` : ''}</span>
+            </button>
+            <button type="button" className={styles.queueSelectCancel} onClick={exitSelecting}>
+              Cancel
+            </button>
+          </div>
+        )}
         {/* Auto-send-off warning: shown whenever Auto-send is OFF so the user
             always sees WHY the Loop/Schedule pills are disabled — even before
             they've added any timed items. The wording shifts based on whether
@@ -1410,6 +1500,20 @@ export default function QueueTab({
             runningBackground={runningBackground}
           />
         )}
+        {/* Why a plain queue isn't sending right now (Nov 28 2026): mid-turn, an approval, every
+            prompt switched off, or a phone app with no Mac window to send. */}
+        <QueueWaitNote
+          items={items}
+          autoSend={autoSend}
+          automationPaused={automationConfig.paused}
+          held={!!queueHold}
+          sessionStatus={sessionStatus}
+          cliName={(() => {
+            const cli = currentSession ? detectCli(currentSession) : null;
+            return cli === 'codex' ? 'Codex' : cli === 'claude' ? 'Claude' : 'the agent';
+          })()}
+          phone={isMobile}
+        />
         {/* Compose */}
         <div
           className={`${styles.queueCompose}${dragOver ? ` ${styles.queueComposeDragOver}` : ''}`}
@@ -1424,7 +1528,9 @@ export default function QueueTab({
           <AutocompleteTextarea
             className={styles.queueTextarea}
             placeholder={
-              suggestion
+              terminalDraft
+                ? `${terminalDraft}  ⇥ Tab to take it from the terminal`
+                : suggestion
                 ? `${suggestion}  ⇥ Tab to use`
                 : isMobile
                   ? 'Add a prompt to the queue… (/ commands, @ files)'
@@ -1440,6 +1546,9 @@ export default function QueueTab({
               if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
                 e.preventDefault();
                 handleAdd();
+              } else if (e.key === 'Tab' && !e.shiftKey && terminalDraft && composeText === '') {
+                e.preventDefault();
+                void handleTakeInput();
               } else if (e.key === 'Tab' && !e.shiftKey && suggestion) {
                 e.preventDefault();
                 setComposeText(suggestion);
@@ -1528,6 +1637,13 @@ export default function QueueTab({
                   count={composeImages.length}
                   buttonClassName={`${styles.toolbarBtn} ${styles.queueAttachBtn}`}
                 />
+                {/* Keyed per session: a switch unmounts it, which cancels a recording, so the words never land in another draft. */}
+                <QueueDictation
+                  key={sessionId}
+                  sessionId={sessionId}
+                  textarea={composeTextarea}
+                  buttonClassName={`${styles.toolbarBtn} ${styles.queueAttachBtn}`}
+                />
               </Suspense>
             ) : (
             <button
@@ -1593,7 +1709,7 @@ export default function QueueTab({
                           : 'Fire once at a specific date/time'
                   }
                 >
-                  {t === 'once' ? '★ Once' : t === 'loop' ? '⟳ Loop' : '🕐 Schedule'}
+                  <QueueTypeLabel type={t} />
                 </button>
               );
             })}
@@ -1677,37 +1793,44 @@ export default function QueueTab({
                   <div
                     key={item.id}
                     ref={(el) => registerItemEl(item.id, el)}
-                    className={`${styles.queueItem}${drag.draggingId === item.id ? ` ${styles.dragging}` : ''}${item.disabled ? ` ${styles.queueItemDisabled}` : ''}${expandedIds.has(item.id) ? ` ${styles.queueItemExpanded}` : ''}`}
+                    className={`${styles.queueItem}${drag.draggingId === item.id ? ` ${styles.dragging}` : ''}${item.disabled ? ` ${styles.queueItemDisabled}` : ''}${expandedIds.has(item.id) ? ` ${styles.queueItemExpanded}` : ''}${selectClass(item)}`}
                     style={drag.shifts.has(item.id) ? ({ '--queue-shift': `${drag.shifts.get(item.id)}px` } as CSSProperties) : undefined}
-                    onPointerDown={(e) => drag.onPointerDown(e, item.id)}
+                    onPointerDown={selecting ? undefined : (e) => drag.onPointerDown(e, item.id)}
                     data-queue-item={item.id}
+                    {...selectProps(item)}
                   >
-                    <QueueDragGrip />
-                    <button
-                      className={`${styles.queueToggleBtn}${item.disabled ? ` ${styles.queueToggleBtnOff}` : ` ${styles.queueToggleBtnOn}`}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleToggleEnabled(item);
-                      }}
-                      title={
-                        item.disabled ? 'Paused — click to enable' : 'Enabled — click to pause'
-                      }
-                      aria-label={item.disabled ? 'Enable item' : 'Pause item'}
-                    >
-                      <svg
-                        width="12"
-                        height="12"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2.5"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <path d="M18.36 6.64a9 9 0 1 1-12.73 0" />
-                        <line x1="12" y1="2" x2="12" y2="12" />
-                      </svg>
-                    </button>
+                    {selecting ? (
+                      selectBox(item)
+                    ) : (
+                      <>
+                        <QueueDragGrip />
+                        <button
+                          className={`${styles.queueToggleBtn}${item.disabled ? ` ${styles.queueToggleBtnOff}` : ` ${styles.queueToggleBtnOn}`}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleToggleEnabled(item);
+                          }}
+                          title={
+                            item.disabled ? 'Paused — click to enable' : 'Enabled — click to pause'
+                          }
+                          aria-label={item.disabled ? 'Enable item' : 'Pause item'}
+                        >
+                          <svg
+                            width="12"
+                            height="12"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2.5"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          >
+                            <path d="M18.36 6.64a9 9 0 1 1-12.73 0" />
+                            <line x1="12" y1="2" x2="12" y2="12" />
+                          </svg>
+                        </button>
+                      </>
+                    )}
                     <span className={styles.queuePos}>{idx + 1}</span>
 
                     <div className={styles.queueTextCol}>
@@ -1724,7 +1847,7 @@ export default function QueueTab({
 
                     {renderItemMeta(item)}
 
-                    {renderItemActions(item, idx)}
+                    {!selecting && renderItemActions(item, idx)}
                   </div>
                 ))}
           </div>
@@ -1738,10 +1861,11 @@ export default function QueueTab({
                   <div
                     key={item.id}
                     ref={(el) => registerItemEl(item.id, el)}
-                    className={`${styles.queueCard}${drag.draggingId === item.id ? ` ${styles.dragging}` : ''}${item.disabled ? ` ${styles.queueItemDisabled}` : ''}`}
+                    className={`${styles.queueCard}${drag.draggingId === item.id ? ` ${styles.dragging}` : ''}${item.disabled ? ` ${styles.queueItemDisabled}` : ''}${selectClass(item)}`}
                     style={shift ? ({ '--queue-shift-x': `${shift.x}px`, '--queue-shift-y': `${shift.y}px` } as CSSProperties) : undefined}
-                    onPointerDown={(e) => drag.onPointerDown(e, item.id)}
+                    onPointerDown={selecting ? undefined : (e) => drag.onPointerDown(e, item.id)}
                     data-queue-item={item.id}
+                    {...selectProps(item)}
                   >
                     {/* Drag to reorder (useQueueDragReorder): cards had no drag at
                       first (a wrapping grid was said to have no clear drop
@@ -1749,32 +1873,38 @@ export default function QueueTab({
                       held card is carried both ways and the cards it passes step
                       aside, as List rows do. ▲/▼ remain for keyboard and precision. */}
                     <div className={styles.queueCardHeader}>
-                      <QueueDragGrip />
-                      <button
-                        className={`${styles.queueToggleBtn}${item.disabled ? ` ${styles.queueToggleBtnOff}` : ` ${styles.queueToggleBtnOn}`}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleToggleEnabled(item);
-                        }}
-                        title={
-                          item.disabled ? 'Paused — click to enable' : 'Enabled — click to pause'
-                        }
-                        aria-label={item.disabled ? 'Enable item' : 'Pause item'}
-                      >
-                        <svg
-                          width="12"
-                          height="12"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2.5"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        >
-                          <path d="M18.36 6.64a9 9 0 1 1-12.73 0" />
-                          <line x1="12" y1="2" x2="12" y2="12" />
-                        </svg>
-                      </button>
+                      {selecting ? (
+                        selectBox(item)
+                      ) : (
+                        <>
+                          <QueueDragGrip />
+                          <button
+                            className={`${styles.queueToggleBtn}${item.disabled ? ` ${styles.queueToggleBtnOff}` : ` ${styles.queueToggleBtnOn}`}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleToggleEnabled(item);
+                            }}
+                            title={
+                              item.disabled ? 'Paused — click to enable' : 'Enabled — click to pause'
+                            }
+                            aria-label={item.disabled ? 'Enable item' : 'Pause item'}
+                          >
+                            <svg
+                              width="12"
+                              height="12"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2.5"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            >
+                              <path d="M18.36 6.64a9 9 0 1 1-12.73 0" />
+                              <line x1="12" y1="2" x2="12" y2="12" />
+                            </svg>
+                          </button>
+                        </>
+                      )}
                       <span className={styles.queuePos}>{idx + 1}</span>
                     </div>
 
@@ -1792,7 +1922,7 @@ export default function QueueTab({
 
                     {renderItemMeta(item)}
 
-                    {renderItemActions(item, idx)}
+                    {!selecting && renderItemActions(item, idx)}
                   </div>
                 );
               })}
@@ -1845,16 +1975,16 @@ export default function QueueTab({
             const statusSuffix = suffixParts.length > 0 ? ` (${suffixParts.join(', ')})` : '';
             return (
               <div className={styles.queueStatusRow}>
-                <span>
+                <span className={styles.queueGlyphLabel}>
                   {automationConfig.paused
-                    ? '⏸ Paused'
+                    ? <><PauseIcon width={10} height={10} />Paused</>
                     : blockedByPrompting
-                      ? '⏳ Holding fire — session is mid-prompt (skip-prompting on)'
+                      ? <><ClockIcon width={10} height={10} />Holding fire — session is mid-prompt (skip-prompting on)</>
                       : blockedByIdleGuard
-                        ? `⏳ Waiting for session to be idle (status: ${sessionStatus})`
+                        ? <><ClockIcon width={10} height={10} />{`Waiting for session to be idle (status: ${sessionStatus})`}</>
                         : items.some((it) => itemType(it) === 'loop')
-                          ? `⟳ Loop active${statusSuffix}`
-                          : `🕐 Scheduler armed${statusSuffix}`}
+                          ? <><LoopIcon width={10} height={10} />{`Loop active${statusSuffix}`}</>
+                          : <><ClockIcon width={10} height={10} />{`Scheduler armed${statusSuffix}`}</>}
                 </span>
                 <button
                   className={`${styles.queueStatusToggle}${automationConfig.paused ? ` ${styles.queueStatusToggleOn}` : ''}`}
@@ -1944,6 +2074,28 @@ export default function QueueTab({
             />
           );
         })()}
+      {mergeDraft && (
+        <QueueItemEditModal
+          item={mergeDraft.item}
+          title={`Merge ${mergeDraft.ids.length} prompts`}
+          autoSendEnabled={autoSend}
+          sessionId={sessionId}
+          projectPath={currentProjectPath}
+          onClose={() => setMergeDraft(null)}
+          onSave={(patch) => {
+            const merged = mergeItems(
+              mergeDraft.sessionId,
+              mergeDraft.ids,
+              { ...patch, text: patch.text ?? mergeDraft.item.text },
+              mergeDraft.sources,
+            );
+            setMergeDraft(null);
+            exitSelecting();
+            if (merged) showToast(`Merged ${mergeDraft.ids.length} prompts into one`, 'success', 1800);
+            else showToast('Not merged: one of those prompts was sent, edited or removed meanwhile', 'warning', 3500);
+          }}
+        />
+      )}
       <QueueHistorySheet
         open={historyOpen}
         onClose={() => setHistoryOpen(false)}

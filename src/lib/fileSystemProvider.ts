@@ -5,6 +5,7 @@
  *   ApiProvider  — fetches from /api/files/* (works always, required for remote)
  *   LocalProvider — uses File System Access API (Chromium only, localhost)
  */
+import { keepBothName, UploadError, uploadToServer, type UploadOptions, type UploadResult } from './fileUpload';
 
 // File System Access API type augmentation (Chromium only)
 declare global {
@@ -66,8 +67,11 @@ export interface FileSystemProvider {
   /** Returns a URL for streaming binary content (PDF, images, video, audio). */
   streamUrl(projectRoot: string, relPath: string): string;
   writeFile(projectRoot: string, relPath: string, content: string): Promise<void>;
-  /** Upload a File object (handles both text and binary). */
-  uploadFile(projectRoot: string, relPath: string, file: File): Promise<void>;
+  /**
+   * Upload a File object, text or binary. An existing file is kept unless `opts.exists` is 'replace'
+   * ('fail', the default, throws `UploadError` code 'exists'; 'rename' saves "name (2).ext").
+   */
+  uploadFile(projectRoot: string, relPath: string, file: File, opts?: UploadOptions): Promise<UploadResult>;
   mkdir(projectRoot: string, relPath: string): Promise<void>;
   deleteEntry(projectRoot: string, relPath: string): Promise<void>;
   searchFiles(projectRoot: string, query: string): Promise<{ results: Array<{ path: string; name: string; type: 'dir' | 'file' }>; indexing: boolean }>;
@@ -162,28 +166,9 @@ export class ApiFileSystemProvider implements FileSystemProvider {
     }
   }
 
-  async uploadFile(projectRoot: string, relPath: string, file: File) {
-    if (isTextByName(file.name)) {
-      const text = await file.text();
-      return this.writeFile(projectRoot, relPath, text);
-    }
-    // Binary file — read as base64
-    const buf = await file.arrayBuffer();
-    const bytes = new Uint8Array(buf);
-    let binary = '';
-    for (let i = 0; i < bytes.length; i++) {
-      binary += String.fromCharCode(bytes[i]);
-    }
-    const base64 = btoa(binary);
-    const res = await fetch('/api/files/write', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ root: projectRoot, path: relPath, content: base64, encoding: 'base64' }),
-    });
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({ error: 'Upload failed' }));
-      throw new Error(data.error || 'Upload failed');
-    }
+  /** Raw bytes to `PUT /api/files/upload` (Dec 9 2026; base64 JSON before, capped near 37 MB). */
+  uploadFile(projectRoot: string, relPath: string, file: File, opts?: UploadOptions) {
+    return uploadToServer(projectRoot, relPath, file, opts);
   }
 
   async mkdir(projectRoot: string, relPath: string) {
@@ -394,17 +379,29 @@ export class LocalFileSystemProvider implements FileSystemProvider {
     await writable.close();
   }
 
-  async uploadFile(projectRoot: string, relPath: string, file: File) {
+  async uploadFile(projectRoot: string, relPath: string, file: File, opts: UploadOptions = {}) {
     const root = this.getHandle(projectRoot);
     const parts = relPath.replace(/^\/+/, '').split('/').filter(Boolean);
     let dir = root;
     for (let i = 0; i < parts.length - 1; i++) {
       dir = await dir.getDirectoryHandle(parts[i], { create: true });
     }
-    const fileHandle = await dir.getFileHandle(parts[parts.length - 1], { create: true });
+    let name = parts[parts.length - 1];
+    const existing = await dir.getFileHandle(name).then((h) => h.getFile(), () => null);
+    const policy = opts.exists ?? 'fail';
+    if (existing && policy === 'fail') throw new UploadError('A file has that name', 'exists', 409, existing.size);
+    if (existing && policy === 'rename') {
+      const taken = new Set<string>();
+      for await (const key of (dir as unknown as { keys(): AsyncIterable<string> }).keys()) taken.add(key.toLowerCase());
+      name = keepBothName(name, (n) => taken.has(n.toLowerCase()));
+    }
+    if (opts.signal?.aborted) throw new UploadError('Cancelled', 'aborted');
+    const fileHandle = await dir.getFileHandle(name, { create: true });
     const writable = await fileHandle.createWritable();
     await writable.write(file);
     await writable.close();
+    opts.onProgress?.(file.size, file.size);
+    return { path: '/' + [...parts.slice(0, -1), name].join('/'), size: file.size };
   }
 
   async mkdir(projectRoot: string, relPath: string) {

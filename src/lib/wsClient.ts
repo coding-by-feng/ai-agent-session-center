@@ -1,6 +1,6 @@
 import type { ClientMessage, ServerMessage } from '@/types';
 import { isNativeMobileApp } from '@/lib/platform';
-import { getClientId, getClientLabel } from './deviceIdentity';
+import { getClientId, getClientLabel, renewClientId } from './deviceIdentity';
 
 type MessageHandler = (msg: ServerMessage) => void;
 type StatusHandler = (status: 'connected' | 'disconnected' | 'reconnecting') => void;
@@ -19,6 +19,7 @@ export class WsClient {
   private ws: WebSocket | null = null;
   private options: WsClientOptions;
   private reconnectAttempt = 0;
+  private lastIdRenewAt = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
   private lastSeq = 0;
@@ -80,6 +81,18 @@ export class WsClient {
     this.ws.onmessage = (event) => {
       try {
         const msg = JSON.parse(event.data as string) as ServerMessage;
+
+        // The server connected this socket anonymously (it can watch, never type): its device id belongs to an
+        // earlier sign-in. Take a fresh id and reconnect, at most once a minute so a refusal can't loop.
+        if ((msg as { type: string }).type === 'client_id_refused') {
+          const now = Date.now();
+          if (now - this.lastIdRenewAt >= 60_000) {
+            this.lastIdRenewAt = now;
+            renewClientId();
+            this.ws?.close();
+          }
+          return;
+        }
 
         // Track sequence number from snapshots
         if (msg.type === 'snapshot' && 'seq' in msg) {

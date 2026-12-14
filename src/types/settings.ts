@@ -38,6 +38,11 @@ export interface ServerConfig {
   /** Write <data>/owner.token on this server too (aasc-server always does). AASC_OWNER_TOKEN=1/0 wins. */
   ownerToken?: boolean;
   /**
+   * Keep this computer awake (Nov 27 2026; server/keepAwake.ts): `off`, `busy` (while an agent is busy) or
+   * `always` (while AASC runs). Absent = off. Asked at setup; Settings → ADVANCED and `aasc-server keep-awake` write it.
+   */
+  keepAwake?: 'off' | 'busy' | 'always';
+  /**
    * Offer "Pair a phone" on the desktop. Absent means on; `false` turns it off
    * (it was off until the phone app shipped, AASC-30). `AASC_PHONE_PAIRING=1` / `0`
    * overrides it. Phones paired before are listed and revocable either way.
@@ -69,16 +74,32 @@ export interface ServerConfig {
    * The switch for central sessions (server/mcp). Off unless `{ "enabled": true }` (Oct 28 2026); off leaves
    * `/mcp` unmounted and launches carry no MCP flags or token. The Settings → ADVANCED choice
    * (`central-sessions.json`, server/mcp/runtime.ts) wins over this when one was saved.
-   * `router`, `autoRouting` and `idleWorkerMinutes` tune P4's automatic routing (server/mcp/routerConfig.ts);
+   * `router`, `autoRouting`, `idleWorkerMinutes`, `maxLiveWorkers` and `roomMaxLiveWorkers` tune P4 (server/mcp/routerConfig.ts);
    * all are read once at start, so a change needs a restart.
    */
   mcp?: {
     enabled?: boolean;
+    /** Give every plain local session its own `aasc` tools (a `self` seat, Dec 10 2026); unset = on. The Settings switch wins. */
+    everySession?: boolean;
     router?: McpRouterConfig;
     /** `task_delegate(to: "auto")` and `task_route`. Off unless `true` (P4-10: the replay check scored 41.9 %). */
     autoRouting?: boolean;
     /** Minutes an idle worker a central opened is left before AASC closes it; 0 turns clean-up off (default 30). */
     idleWorkerMinutes?: number;
+    /**
+     * How many live sessions of its own a central keeps open (default 8; whole sessions, 1-50). `session_create`
+     * and the own opens of fork and clone are refused (BUDGET) past it; the limit of 10 opens a minute stays.
+     * Memory: each open session, idle or not, is a live CLI of about 250–310 MB plus its MCP servers
+     * (server/sessionSleep.ts), so 15 idle ones hold roughly 4–5 GB.
+     */
+    maxLiveWorkers?: number;
+    /** The most live workers all centrals together keep open (1 to 100, default 40). */
+    maxLiveWorkersTotal?: number;
+    /**
+     * A room central's own cap, keyed by room id (or by room name when no other room has it), over
+     * `maxLiveWorkers`: e.g. `{ "Content Pipeline": 15 }`. Same range and memory cost; other rooms keep the default.
+     */
+    roomMaxLiveWorkers?: Record<string, number>;
     /**
      * P5's typed notices (server/mcp/notices.ts): one `[AASC · notice]` line typed into an idle central about its
      * ended tasks and late-answered confirmations. Off unless `true` (Ruling P5-19): each notice starts a model turn.

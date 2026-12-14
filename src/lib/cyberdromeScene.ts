@@ -17,6 +17,8 @@ export {
   computeRoomCenter, computeRoomCameraTarget,
 } from './roomGrid';
 import { ROOM_GAP, ROOM_HALF, ROOM_COLS, computeRoomCenter } from './roomGrid';
+import { isSubRoom } from './roomTree';
+
 export const WALL_H = 2.0;
 export const DOOR_GAP = 1.5;        // doorway width
 
@@ -182,8 +184,10 @@ export function getRoomCenter(roomIndex: number): [number, number, number] {
 // ---------------------------------------------------------------------------
 
 export function computeRoomConfigs(rooms: Room[]): RoomConfig[] {
+  // A sub-room (Dec 14 2026) has no walls of its own: its robots stand in the parent's room, even when it kept the
+  // slot it had before it was nested.
   return rooms
-    .filter((r) => r.roomIndex != null)
+    .filter((r) => r.roomIndex != null && !isSubRoom(rooms, r))
     .map((r) => ({
       index: r.roomIndex!,
       roomId: r.id,

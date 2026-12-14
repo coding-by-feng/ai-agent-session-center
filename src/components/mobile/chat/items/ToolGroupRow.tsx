@@ -8,7 +8,7 @@ import { memo, useId } from 'react';
 import type { ToolGroupItem } from '@/lib/chat/buildChatItems';
 import { formatDuration } from '@/lib/chat/chatFormat';
 import ToolRow from './ToolRow';
-import ThinkingRow from './ThinkingRow';
+import ThinkingRow, { ThoughtMark } from './ThinkingRow';
 import { CheckIcon, ChevronIcon, StackIcon } from '../chatViewIcons';
 import styles from '@/styles/modules/mobile/ChatItems.module.css';
 
@@ -36,6 +36,7 @@ function ToolGroupRow({ item, expanded, onToggle, openMembers, onToggleMember }:
         onClick={() => onToggle(item.key)}
       >
         <span className={styles.rowIcon}><StackIcon size={18} /></span>
+        <ThoughtMark thought={item.thought} />
         <span className={`${styles.rowText} ${styles.target}`}>{item.summary}</span>
         <span className={styles.statusOk}>
           <CheckIcon size={14} />

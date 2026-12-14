@@ -219,6 +219,7 @@ describe('POST /api/terminals with a central', () => {
       centralId: expect.stringMatching(UUID_RE),
       kind: 'global',
       scopeRef: null,
+      name: expect.any(String),
     });
     expect(centrals.byId(cfg.central!.centralId)).toMatchObject({
       kind: 'global',
@@ -252,17 +253,17 @@ describe('POST /api/terminals with a central', () => {
   });
 
   it('a new central request for a taken scope still answers 409', async () => {
-    const first = await create({ central: { kind: 'global' } });
+    const first = await create({ central: { kind: 'room', scopeRef: ROOM_ID } });
     const firstId = createConfigs()[0].central!.centralId;
     const tokenBefore = centrals.byId(firstId)?.token;
 
-    const second = await create({ central: { kind: 'global' }, workingDir: `${DIR}-b` });
+    const second = await create({ central: { kind: 'room', scopeRef: ROOM_ID }, workingDir: `${DIR}-b` });
 
     expect(second.status).toBe(409);
     expect(second.json).toEqual({
       ok: false,
-      error: `A global central is already running (#${String(first.json.terminalId)})`,
-      existing: expect.objectContaining({ centralId: firstId, kind: 'global', scopeRef: null }),
+      error: `A room central is already running (#${String(first.json.terminalId)})`,
+      existing: expect.objectContaining({ centralId: firstId, kind: 'room', scopeRef: ROOM_ID }),
     });
     expect(second.json.existing).not.toHaveProperty('token');
     expect(mocks.createTerminal).toHaveBeenCalledTimes(1);
@@ -470,7 +471,7 @@ describe('POST /api/terminals with a central', () => {
     });
 
     it('restore when another central holds the scope launches plain', async () => {
-      const first = await create({ central: { kind: 'global' } });
+      const first = await create({ central: { kind: 'room', scopeRef: ROOM_ID } });
       const holder = createConfigs()[0].central!;
       const tokenBefore = centrals.byId(holder.centralId)?.token;
       const uuid = uuidFor(n);
@@ -478,7 +479,7 @@ describe('POST /api/terminals with a central', () => {
 
       const { status, json } = await restore(
         uuid,
-        { centralId: saved, kind: 'global', scopeRef: null },
+        { centralId: saved, kind: 'room', scopeRef: ROOM_ID },
         { workingDir: `${DIR}-b` },
       );
 
@@ -491,7 +492,7 @@ describe('POST /api/terminals with a central', () => {
         token: tokenBefore,
         terminalId: first.json.terminalId,
       });
-      expect(warnedAbout(uuid)).toContain('A global central is already running');
+      expect(warnedAbout(uuid)).toContain('A room central is already running');
       expect(warnedAbout(uuid)).not.toContain(String(tokenBefore));
     });
   });
@@ -639,6 +640,7 @@ describe('POST /api/terminals with a central', () => {
       centralId: saved,
       kind: 'global',
       scopeRef: null,
+      name: expect.any(String),
     });
     expect(centrals.byId(saved)).toMatchObject({ cli: 'codex', terminalId: json.terminalId });
     expect(mocks.writeWhenReady).toHaveBeenCalledWith(

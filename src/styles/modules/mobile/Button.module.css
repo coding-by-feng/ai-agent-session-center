@@ -32,6 +32,26 @@
 
 .block { width: 100%; }
 
+/* Square: as wide as it is tall (48px, or 44px with .small). */
+.iconOnly {
+  width: var(--ph-button);
+  padding: 0;
+}
+
+.small.iconOnly { width: var(--ph-target); }
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .label {
   min-width: 0;
   overflow-wrap: anywhere;

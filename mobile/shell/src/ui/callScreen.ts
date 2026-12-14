@@ -6,7 +6,8 @@
 import type { SavedMac } from '../savedMacs.js';
 import { renderMiniMarkdown } from './miniMarkdown.js';
 import { formatDuration, type CentralState, type TaskState } from '../voiceCall.js';
-import { h } from './dom.js';
+import type { AddedItem } from '../callAdd.js';
+import { h, icon } from './dom.js';
 import { actions, alert, button, para, screen, status } from './parts.js';
 import type { Screen, ScreenContext } from './screen.js';
 
@@ -20,14 +21,56 @@ const TASK_WORDS: Record<TaskState, string> = {
   working: 'Working', needs_you: 'Needs you', stalled: 'Stalled', finished: 'Finished', failed: 'Failed', cancelled: 'Cancelled',
 };
 
-function transcript(s: CallScreen): HTMLElement | null {
+/** ✎ on your own lines while the call is live (Dec 8 2026): opens Fix misheard words (callAddSheet.ts). */
+function fixButton(text: string, i: number, fix: ((text: string) => void) | undefined): HTMLElement | null {
+  if (!fix || !text.trim()) return null;
+  return h('button', {
+    class: 'btn btn-quiet call-fix',
+    attrs: { type: 'button', id: `call-fix-${i}`, 'aria-label': 'Fix misheard words', title: 'Fix misheard words' },
+    on: { click: () => fix(text.trim()) },
+  }, icon('pencil'));
+}
+
+function transcript(s: CallScreen, fix?: (text: string) => void): HTMLElement | null {
   if (s.lines.length === 0) return null;
   return h('ol', { class: 'call-transcript', attrs: { 'aria-label': 'Transcript', 'aria-live': 'polite' } },
-    ...s.lines.map((l) => h('li', { class: `call-line call-${l.role}` },
-      h('span', { class: 'call-who' }, WHO[l.role]),
+    ...s.lines.map((l, i) => h('li', { class: `call-line call-${l.role}` },
+      h('span', { class: 'call-who' }, l.role === 'central' && s.session ? s.session.title : WHO[l.role],
+        l.role === 'you' ? fixButton(l.text, i, fix) : null),
       h('span', { class: 'call-text' }, l.text.trim()),
       // The Voice central's table, code or list for this reply: shown, never spoken (miniMarkdown.ts).
       l.role === 'central' && l.screen ? renderMiniMarkdown(l.screen) : null)));
+}
+
+const ADDED_WORDS: Record<AddedItem['kind'], string> = { photo: 'Photo', video: 'Video', file: 'File', skill: 'Use' };
+
+/**
+ * What ＋ Add put on the Mac for the next question (Nov 24 2026), each with ✕ to take it back, and a file still
+ * being sent. Under the transcript, beside the controls that added it.
+ */
+function addedPanel(s: CallScreen, a: ScreenContext['actions']): HTMLElement | null {
+  if (s.pending.length === 0 && s.adding === 0 && !s.addNotice) return null;
+  return h('section', { class: 'call-added', attrs: { 'aria-label': 'Goes with the next thing you say' } },
+    s.pending.length > 0 || s.adding > 0 ? h('p', { class: 'call-added-head' }, 'Goes with the next thing you say') : null,
+    s.pending.length > 0 || s.adding > 0
+      ? h('ul', { class: 'call-added-list' },
+        ...s.pending.map((item) => h('li', { class: 'call-added-item', attrs: { 'data-kind': item.kind } },
+          h('span', { class: 'call-added-kind' }, ADDED_WORDS[item.kind]),
+          ' ',
+          h('span', { class: 'call-added-name' }, item.name),
+          ' ',
+          h('button', {
+            class: 'btn btn-quiet call-added-remove',
+            attrs: { type: 'button', id: `call-remove-${item.id}`, 'aria-label': `Remove ${item.name}`, title: `Remove ${item.name}` },
+            on: { click: () => a.removeCallItem(item.id) },
+          }, '✕'))),
+        s.adding > 0
+          ? h('li', { class: 'call-added-item call-added-sending', attrs: { role: 'status' } },
+            h('span', { class: 'spinner', attrs: { 'aria-hidden': 'true' } }),
+            s.adding === 1 ? 'Sending 1 file to the Mac…' : `Sending ${s.adding} files to the Mac…`)
+          : null)
+      : null,
+    s.addNotice ? h('p', { class: 'alert call-added-notice', attrs: { role: 'alert' } }, s.addNotice) : null);
 }
 
 /** "Working · 0:52": the clock only while it is on this call's question. */
@@ -42,7 +85,7 @@ function centralStateLine(s: CallScreen): string {
 function centralPanel(s: CallScreen): HTMLElement | null {
   const c = s.central;
   if (!c) return null;
-  return h('section', { class: 'call-progress', attrs: { 'aria-label': 'Voice central', 'data-state': c.state } },
+  return h('section', { class: 'call-progress', attrs: { 'aria-label': s.session ? 'Session' : 'Voice central', 'data-state': c.state } },
     h('p', { class: 'call-central-head' },
       h('span', { class: 'call-central-name' }, c.title),
       ' ',
@@ -70,6 +113,9 @@ export function renderCall(s: CallScreen, mac: SavedMac, ctx: ScreenContext): HT
         button(`Back to ${mac.name}`, a.endCall, 'secondary', { id: 'call-back' })));
   }
 
+  // A call to one session (Dec 2 2026) is named after it; a call to the Voice central is "AASC".
+  const callee = s.session?.title ?? 'AASC';
+  const calling = `Calling ${callee} on ${mac.name}…`;
   const state = s.paused ? 'Paused' : s.muted ? 'Muted' : 'Live';
   const clock = `${state} · ${formatDuration(s.now - (s.startedAt ?? s.now))}`;
   const live = s.phase === 'live';
@@ -77,9 +123,9 @@ export function renderCall(s: CallScreen, mac: SavedMac, ctx: ScreenContext): HT
   if (s.minimized) {
     // The compact bar: the clock and the three controls. Not a live region, like the clock line below.
     return h('main', { class: 'screen call-mini' },
-      h('p', { class: 'status call-clock', attrs: { id: 'screen-title', tabindex: -1 } }, live ? clock : `Calling AASC on ${mac.name}…`),
+      h('p', { class: 'status call-clock', attrs: { id: 'screen-title', tabindex: -1 } }, live ? clock : calling),
       s.central
-        ? h('p', { class: 'call-mini-central', attrs: { 'data-state': s.central.state } }, `Central: ${s.central.step ?? CENTRAL_WORDS[s.central.state]}`)
+        ? h('p', { class: 'call-mini-central', attrs: { 'data-state': s.central.state } }, `${s.session ? 'Session' : 'Central'}: ${s.central.step ?? CENTRAL_WORDS[s.central.state]}`)
         : null,
       h('div', { class: 'call-mini-actions' },
         live ? button(s.paused ? 'Resume' : 'Pause', a.togglePause, 'secondary', { id: 'call-pause', 'aria-pressed': s.paused ? 'true' : 'false' }) : null,
@@ -89,18 +135,23 @@ export function renderCall(s: CallScreen, mac: SavedMac, ctx: ScreenContext): HT
   }
 
   const line = s.phase === 'starting'
-    ? status(`Calling AASC on ${mac.name}…`, true)
+    ? status(calling, true)
     // Not a live region: it changes every second, and a screen reader would read each tick.
     : h('p', { class: 'status call-clock' }, clock);
 
-  return screen('Call with AASC', null,
+  return screen(`Call with ${callee}`, null,
     line,
     centralPanel(s),
-    s.phase === 'live' && s.lines.length === 0 ? para('Talk now. Ask about your sessions, or ask AASC to start one.', 'hint') : null,
-    transcript(s),
+    s.phase === 'live' && s.lines.length === 0
+      ? para(s.session ? 'Talk now. What you ask goes to this session, as if you typed it.' : 'Talk now. Ask about your sessions, or ask AASC to start one.', 'hint')
+      : null,
+    transcript(s, live ? a.fixCallLine : undefined),
+    live ? addedPanel(s, a) : null,
     actions(
       button('End call', a.endCall, 'danger', { id: 'call-end' }),
       live ? button(s.paused ? 'Resume' : 'Pause', a.togglePause, 'secondary', { id: 'call-pause', 'aria-pressed': s.paused ? 'true' : 'false' }) : null,
       live ? button(s.muted ? 'Unmute' : 'Mute', a.toggleMute, 'secondary', { id: 'call-mute', 'aria-pressed': s.muted ? 'true' : 'false' }) : null,
+      // Nov 24 2026: a photo, video, file, skill or command for the next question; the call memory.
+      live ? button('＋ Add', a.openCallAdd, 'secondary', { id: 'call-add', 'aria-haspopup': 'dialog' }) : null,
       button('Minimize', a.toggleMinimize, 'quiet', { id: 'call-minimize' })));
 }

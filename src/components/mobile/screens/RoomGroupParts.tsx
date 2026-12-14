@@ -21,17 +21,20 @@ import { useCallback, useRef, useState, type CSSProperties, type PointerEvent, t
 import { ConfirmSheet, ListRow, ListSection, Sheet } from '../kit';
 import { EllipsisIcon } from '../kit/kitIcons';
 import { PlusIcon } from '../phoneIcons';
-import { DeleteRoomConfirm, RoomEditSheet } from '../RoomSheets';
+import { DeleteRoomConfirm, NewSubRoomSheet, RoomEditSheet } from '../RoomSheets';
 import { showToast } from '@/components/ui/ToastContainer';
 import { useRoomStore, type Room } from '@/stores/roomStore';
 import { useSessionStore } from '@/stores/sessionStore';
-import { stepRoom } from '@/lib/roomOrder';
+import { roomsInListOrder, stepRoom } from '@/lib/roomOrder';
+import { childRoomsOf, parentRoomOf, subtreeSessionIds, topLevelRooms } from '@/lib/roomTree';
 import { requestRoomChange, useIsRoomWriter } from '@/lib/roomSync';
 import { reorderOpFor } from '@/lib/chat/roomsListModel';
 import { killSharedRoomSessions, roomKillSummary, sharedRoomTargets } from '@/lib/chat/phoneRoomKill';
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import { RECENT_EXPANDED_LIMIT, RECENT_LIMIT } from '@/lib/recentSessions';
-import type { RoomOp } from '@/types';
+import { useRecentPutDownStore } from '@/stores/recentPutDownStore';
+import { PutDownIcon } from '@/components/session/PutDownIcon';
+import type { RoomOp, Session } from '@/types';
 import styles from '@/styles/modules/mobile/SessionRooms.module.css';
 
 const FIT = ['fit'] as const;
@@ -48,26 +51,26 @@ function ChevronIcon({ open }: { open: boolean }) {
 
 function ClockIcon() {
   return (
-    <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
       className={styles.recentIcon}>
       <circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" />
     </svg>
   );
 }
 
-/** A star, the size of a room swatch: what a central's card shows (CentralBadge's ★), at header scale. */
+/** A star: what a central's card shows (CentralBadge's ★), at header scale. */
 function StarGlyph() {
   return (
-    <svg viewBox="0 0 12 12" width="10" height="10" fill="currentColor" aria-hidden="true" className={styles.recentIcon}>
+    <svg viewBox="0 0 12 12" width="14" height="14" fill="currentColor" aria-hidden="true" className={styles.recentIcon}>
       <path d="M6 .8l1.55 3.3 3.6.42-2.66 2.47.7 3.56L6 8.77l-3.19 1.78.7-3.56L.85 4.52l3.6-.42Z" />
     </svg>
   );
 }
 
-/** A filled pin, the size of a room swatch: what a pinned card shows (PinIcon), at header scale. */
+/** A filled pin: what a pinned card shows (PinIcon), at header scale. */
 function PinGlyph() {
   return (
-    <svg viewBox="0 0 12 12" width="10" height="10" fill="currentColor" aria-hidden="true" className={styles.recentIcon}>
+    <svg viewBox="0 0 12 12" width="14" height="14" fill="currentColor" aria-hidden="true" className={styles.recentIcon}>
       <path d="M6 1.2c-1.6 0-2.8 1.2-2.8 2.7 0 1.2.8 2.2 1.8 2.6L6 10.8l1-4.3c1-.4 1.8-1.4 1.8-2.6 0-1.5-1.2-2.7-2.8-2.7Z" />
     </svg>
   );
@@ -95,8 +98,9 @@ export interface RoomGroupHeaderProps {
   collapsed: boolean;
   onToggle: (roomId: string) => void;
   onMenu: (roomId: string) => void;
-  /** Starts the room's reorder drag (useRoomDragReorder's onPointerDown). */
-  onGripDown: (e: PointerEvent, roomId: string) => void;
+  /** Starts the room's reorder drag (useRoomDragReorder's onPointerDown). Left out for a sub-room (Dec 14 2026),
+   *  which follows its parent: no ≡, its place kept so the chevrons line up. */
+  onGripDown?: (e: PointerEvent, roomId: string) => void;
 }
 
 /** ≡ ▾ ■ NAME · N, then the header's one action: what a room and a project share. */
@@ -107,14 +111,14 @@ function DraggableGroupHeader({ gripTestId, title, count, color, collapsed, onTo
   color?: string;
   collapsed: boolean;
   onToggle: () => void;
-  onGripDown: (e: PointerEvent) => void;
+  onGripDown?: (e: PointerEvent) => void;
   children?: ReactNode;
 }) {
   return (
     <div className={styles.header}>
       {/* Not a button: the drag hook ignores presses on buttons. A room's keyboard
           and one-handed path is Move up / Move down in its ⋯ sheet. */}
-      <span
+      {onGripDown === undefined ? <span className={styles.roomGrip} aria-hidden="true" /> : <span
         className={styles.roomGrip}
         aria-hidden="true"
         data-testid={gripTestId}
@@ -126,7 +130,7 @@ function DraggableGroupHeader({ gripTestId, title, count, color, collapsed, onTo
         onContextMenu={(e) => e.preventDefault()}
       >
         <GripIcon />
-      </span>
+      </span>}
       <h2 className={styles.title}>
         <button
           type="button"
@@ -154,7 +158,7 @@ export function RoomGroupHeader({ room, title, count, color, collapsed, onToggle
       color={color}
       collapsed={collapsed}
       onToggle={() => onToggle(room.id)}
-      onGripDown={(e) => onGripDown(e, room.id)}
+      onGripDown={onGripDown ? (e) => onGripDown(e, room.id) : undefined}
     >
       <button
         type="button"
@@ -204,33 +208,75 @@ export function ProjectGroupHeader({ projectKey, title, count, color, collapsed,
 
 /**
  * The built-in Recent group's header (By room, Oct 20 2026): the desktop rail's
- * RECENT frame. It folds like a room but is not one, so no ≡ and no ⋯; the space
- * where ≡ sits keeps its title in line with the rooms' titles.
+ * RECENT frame. It folds like a room but is not one, so no ≡ and no ⋯; its clock
+ * sits where ≡ sits, so its chevron lines up with the rooms' chevrons.
+ *
+ * Put back (Nov 24 2026, the desktop's RECENT put-down on the phone): while any
+ * session is put down today, an eye-off + N chip opens a sheet that puts each back,
+ * or all. The put-down list is this device's own (recentPutDownStore).
  */
-export function RecentGroupHeader({ count, collapsed, onToggle, limit }: {
+export function RecentGroupHeader({ count, collapsed, onToggle, limit, putDown = [] }: {
   count: number;
   collapsed: boolean;
   onToggle: () => void;
   /** The 10 ↔ 20 toggle (Nov 18 2026), given only when more than 10 qualify; shown while open. */
   limit?: { expanded: boolean; onToggle: () => void };
+  /** The live sessions put down from Recent today, newest put down last. */
+  putDown?: readonly Session[];
 }) {
   const shown = limit?.expanded ? RECENT_EXPANDED_LIMIT : RECENT_LIMIT;
   const name = limit?.expanded ? `Show only the ${RECENT_LIMIT} most recent` : `Show the ${RECENT_EXPANDED_LIMIT} most recent`;
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const putBack = useRecentPutDownStore((st) => st.putBackSession);
+  const putBackAll = useRecentPutDownStore((st) => st.putBackAll);
+  const downCount = putDown.length;
+  const chipName = `${downCount} put down from Recent today`;
+  // Closes on the last put-back, so the sheet never stays open over nothing.
+  const back = (id: string) => {
+    putBack(id);
+    if (downCount <= 1) setSheetOpen(false);
+  };
   return (
-    <BuiltinGroupHeader
-      title="Recent"
-      icon={<ClockIcon />}
-      count={count}
-      collapsed={collapsed}
-      onToggle={onToggle}
-      describe={`the ${shown} most recently active`}
-    >
-      {limit && !collapsed && (
-        <button type="button" className={styles.menuButton} onClick={limit.onToggle} aria-label={name} aria-pressed={limit.expanded}>
-          <RecentLimitGlyph expanded={limit.expanded} />
-        </button>
-      )}
-    </BuiltinGroupHeader>
+    <>
+      <BuiltinGroupHeader
+        title="Recent"
+        icon={<ClockIcon />}
+        count={count}
+        collapsed={collapsed}
+        onToggle={onToggle}
+        describe={`the ${shown} most recently active`}
+      >
+        {downCount > 0 && (
+          <button
+            type="button"
+            className={styles.putDownChip}
+            onClick={() => setSheetOpen(true)}
+            aria-label={chipName}
+            aria-haspopup="dialog"
+          >
+            <PutDownIcon size={16} />
+            <span>{downCount}</span>
+          </button>
+        )}
+        {limit && !collapsed && (
+          <button type="button" className={styles.menuButton} onClick={limit.onToggle} aria-label={name} aria-pressed={limit.expanded}>
+            <RecentLimitGlyph expanded={limit.expanded} />
+          </button>
+        )}
+      </BuiltinGroupHeader>
+      <Sheet open={sheetOpen && downCount > 0} onClose={() => setSheetOpen(false)} title="Put back in Recent" detents={FIT} testId="recent-put-back-sheet">
+        <ListSection label="Put down today" footer="Put-down sessions stay in their rooms and come back at midnight.">
+          {putDown.map((s) => (
+            <ListRow key={s.sessionId} title={sessionDisplayTitle(s)} value="Put back" ariaLabel={`Put ${sessionDisplayTitle(s)} back in Recent`} onClick={() => back(s.sessionId)} />
+          ))}
+        </ListSection>
+        {downCount > 1 && (
+          <ListSection label="All">
+            <ListRow title="Put all back" onClick={() => { putBackAll(); setSheetOpen(false); }} />
+          </ListSection>
+        )}
+      </Sheet>
+    </>
   );
 }
 
@@ -268,17 +314,18 @@ function BuiltinGroupHeader({ title, icon, count, collapsed, onToggle, describe,
 }) {
   return (
     <div className={styles.header}>
-      <span className={styles.gripSpace} aria-hidden="true" />
+      {/* The group's icon sits where a room's ≡ sits (Nov 28 2026; that column was empty and the header looked indented),
+          inside the toggle, so the whole row folds. */}
       <h2 className={styles.title}>
         <button
           type="button"
-          className={styles.toggle}
+          className={`${styles.toggle} ${styles.builtinToggle}`}
           onClick={onToggle}
           aria-expanded={!collapsed}
           aria-label={`${title}, ${count} ${count === 1 ? 'session' : 'sessions'} ${describe}, also in their rooms, ${collapsed ? 'folded' : 'open'}`}
         >
+          <span className={styles.builtinIcon}>{icon}</span>
           <ChevronIcon open={!collapsed} />
-          {icon}
           <span className={styles.titleText}>{title} · {count}</span>
         </button>
       </h2>
@@ -301,6 +348,9 @@ export interface RoomGroupSheetsProps {
   remote: boolean;
 }
 
+/** The room and its sub-rooms' sessions, as one room-shaped value (Dec 14 2026). */
+const subtreeOf = (rooms: readonly Room[], roomId: string): Pick<Room, 'sessionIds'> => ({ sessionIds: [...subtreeSessionIds(rooms, roomId)] });
+
 /** Ask for a room change and toast the outcome. */
 async function changeRooms(op: RoomOp, isWriter: boolean, done: string): Promise<boolean> {
   const outcome = await requestRoomChange(op, isWriter);
@@ -318,6 +368,13 @@ export function RoomGroupSheets({ menuRoomId, onCloseMenu, visibleRoomIds, remot
   const [killId, setKillId] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id: string; mode: 'rename' | 'color' } | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  // Sub-rooms (Dec 14 2026): the room a new sub-room goes in, and the room being put inside another.
+  const [subParentId, setSubParentId] = useState<string | null>(null);
+  const [nestingId, setNestingId] = useState<string | null>(null);
+  const subParent = rooms.find((r) => r.id === subParentId) ?? null;
+  const nesting = rooms.find((r) => r.id === nestingId) ?? null;
+  const endSubRoom = useCallback(() => setSubParentId(null), []);
+  const endNesting = useCallback(() => setNestingId(null), []);
   const killRoom = rooms.find((r) => r.id === killId) ?? null;
   const deleting = rooms.find((r) => r.id === deletingId) ?? null;
   const [killing, setKilling] = useState(false);
@@ -337,7 +394,7 @@ export function RoomGroupSheets({ menuRoomId, onCloseMenu, visibleRoomIds, remot
   const runKill = async () => {
     const room = useRoomStore.getState().rooms.find((r) => r.id === killId);
     if (killingRef.current) return;
-    const targets = room ? sharedRoomTargets(room, useSessionStore.getState().sessions, remote) : [];
+    const targets = room ? sharedRoomTargets(subtreeOf(useRoomStore.getState().rooms, room.id), useSessionStore.getState().sessions, remote) : [];
     if (!room || targets.length === 0) {
       setKillId(null);
       return;
@@ -355,8 +412,17 @@ export function RoomGroupSheets({ menuRoomId, onCloseMenu, visibleRoomIds, remot
   };
 
   const at = menuRoom ? visibleRoomIds.indexOf(menuRoom.id) : -1;
-  const menuTargets = menuRoom ? sharedRoomTargets(menuRoom, sessions, remote) : [];
-  const killTargets = killRoom ? sharedRoomTargets(killRoom, sessions, remote) : [];
+  // A parent's kill reaches its sub-rooms' sessions too (Dec 14 2026).
+  const menuTargets = menuRoom ? sharedRoomTargets(subtreeOf(rooms, menuRoom.id), sessions, remote) : [];
+  const killTargets = killRoom ? sharedRoomTargets(subtreeOf(rooms, killRoom.id), sessions, remote) : [];
+  const menuParent = menuRoom ? parentRoomOf(rooms, menuRoom) : undefined;
+  const menuHasSubs = menuRoom ? childRoomsOf(rooms, menuRoom.id).length > 0 : false;
+  const nestChoices = nesting ? roomsInListOrder(topLevelRooms(rooms)).filter((r) => r.id !== nesting.id) : [];
+  const nest = async (room: Room, parentId: string | null, done: string) => {
+    setNestingId(null);
+    onCloseMenu();
+    await changeRooms({ type: 'nest', roomId: room.id, parentId }, isWriter, done);
+  };
   const killNames = killTargets.slice(0, KILL_NAME_CAP).map(sessionDisplayTitle);
   const sharedWord = remote ? ' shared with this phone' : '';
 
@@ -365,9 +431,28 @@ export function RoomGroupSheets({ menuRoomId, onCloseMenu, visibleRoomIds, remot
       <Sheet open={menuRoom !== null} onClose={onCloseMenu} title={menuRoom ? `Room “${menuRoom.name}”` : 'Room'} detents={FIT} testId="room-menu-sheet">
         {menuRoom && (
           <>
+            {!menuParent && (
             <ListSection label="Order" footer="Or hold ≡ beside a room’s name and drag it. Your Mac shows the same order.">
               <ListRow title="Move up" disabledReason={at <= 0 ? 'It is first already.' : undefined} onClick={() => void step(menuRoom, -1)} />
               <ListRow title="Move down" disabledReason={at === -1 || at >= visibleRoomIds.length - 1 ? 'It is last already.' : undefined} onClick={() => void step(menuRoom, 1)} />
+            </ListSection>
+            )}
+            <ListSection label="Sub-rooms">
+              {menuParent ? (
+                <ListRow
+                  title={`Move out of “${menuParent.name}”`}
+                  onClick={() => void nest(menuRoom, null, `“${menuRoom.name}” is a room of its own`)}
+                />
+              ) : (
+                <>
+                  <ListRow title="New sub-room…" onClick={() => { setSubParentId(menuRoom.id); onCloseMenu(); }} />
+                  <ListRow
+                    title="Put inside a room…"
+                    disabledReason={menuHasSubs ? 'It has sub-rooms of its own.' : topLevelRooms(rooms).length < 2 ? 'There is no other room.' : undefined}
+                    onClick={() => { setNestingId(menuRoom.id); onCloseMenu(); }}
+                  />
+                </>
+              )}
             </ListSection>
             <ListSection label="Room">
               <ListRow title="Rename…" onClick={() => { setEditing({ id: menuRoom.id, mode: 'rename' }); onCloseMenu(); }} />
@@ -407,6 +492,16 @@ export function RoomGroupSheets({ menuRoomId, onCloseMenu, visibleRoomIds, remot
         onConfirm={() => void runKill()}
         onCancel={cancelKill}
       />
+      <Sheet open={nesting !== null} onClose={endNesting} title={nesting ? `Put “${nesting.name}” inside…` : 'Put inside…'} detents={FIT} testId="room-nest-sheet">
+        {nesting && (
+          <ListSection label="Rooms" footer="A sub-room is listed under its room, and its robots stand in that room in 3D.">
+            {nestChoices.map((r) => (
+              <ListRow key={r.id} title={r.name} onClick={() => void nest(nesting, r.id, `“${nesting.name}” is now inside “${r.name}”`)} />
+            ))}
+          </ListSection>
+        )}
+      </Sheet>
+      <NewSubRoomSheet parent={subParent} onClose={endSubRoom} />
       <RoomEditSheet roomId={editing?.id ?? null} mode={editing?.mode ?? 'rename'} onClose={closeEdit} />
       <DeleteRoomConfirm room={deleting} onDone={endDelete} />
     </>

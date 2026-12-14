@@ -184,3 +184,27 @@
     min-height: 44px;
   }
 }
+
+/* Dec 8 2026: more than two agents → the mark only, a square button the row's height. */
+.launchCompact {
+  justify-content: center;
+  min-width: 28px;
+  padding: 4px;
+}
+
+/* An installed agent still off in Settings → Hooks: dashed, until it is turned on. */
+.launch[data-needs-enable] {
+  border-style: dashed;
+}
+
+/* The "Turn on …?" question in the footer: the whole line, buttons after it. */
+.enableText {
+  flex: 1 1 100%;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.enableError {
+  color: var(--accent-red, #ff4d6a);
+}

@@ -22,7 +22,7 @@
  * yet, a shell) the chat shows the session's terminal, live (ChatTerminalStart, Oct 23 2026).
  * Selecting text offers Ask AI (PhoneConversationAi) and Read aloud.
  */
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@/types';
 import { useChatStore, type ChatViewMemory } from '@/stores/chatStore';
 import { useQueueStore } from '@/stores/queueStore';
@@ -36,6 +36,7 @@ import { matchesQuery, normalizeQuery } from '@/lib/textHighlight';
 import { showToast } from '@/components/ui/ToastContainer';
 import { Button, EmptyState, useScreenSlot } from '../kit';
 import ChatItemView from './items/ChatItemView';
+import CompactingRow from './items/CompactingRow';
 import ChatSearchBar from './ChatSearchBar';
 import ChatTerminalStart from './ChatTerminalStart';
 import PeekPanel from './PeekPanel';
@@ -47,6 +48,9 @@ import { useChatLive } from './useChatLive';
 import { useChatScroll } from './useChatScroll';
 import { useSearchHighlight } from './useSearchHighlight';
 import { useTerminalPeek } from './useTerminalPeek';
+import ChatStartCard from './ChatStartCard';
+import { parseCliBanner, startupErrorOf } from '@/lib/chat/cliBanner';
+import { requestSessionRestart } from '@/lib/restartSession';
 import { ArrowDownIcon } from './chatViewIcons';
 import styles from '@/styles/modules/mobile/Chat.module.css';
 
@@ -73,6 +77,11 @@ export interface ChatViewProps {
    * Absent (full-screen Chat, or the chat alone) means the strip shows: never no Stop at all.
    */
   composer?: boolean;
+  /**
+   * No queued-prompt rows ("Queued · 4th · Pull back"): the desktop Formatted view (Dec 4 2026), where the
+   * QUEUE strip under the terminal already lists them. A phone keeps them: its chat is where it sees the queue.
+   */
+  hideQueued?: boolean;
 }
 
 const EMPTY_QUEUE: never[] = [];
@@ -107,13 +116,14 @@ function openMembersOf(item: ChatItem, opened: Record<string, boolean>): string 
   return item.members.filter((m) => opened[m.key]).map((m) => m.key).join(',');
 }
 
-export default function ChatView({ session, onTerminal, onPullBack, popup, onOpenFile, openOutsideFiles = false, composer = false }: ChatViewProps) {
+export default function ChatView({ session, onTerminal, onPullBack, popup, onOpenFile, openOutsideFiles = false, composer = false, hideQueued = false }: ChatViewProps) {
   const { sessionId } = session;
   useChatLive(session);
   const data = useChatStore((s) => s.sessions[sessionId]);
   const loadOlderAction = useChatStore((s) => s.loadOlder);
   const rememberView = useChatStore((s) => s.rememberView);
-  const queue = useQueueStore((s) => s.queues.get(sessionId) ?? EMPTY_QUEUE);
+  const storedQueue = useQueueStore((s) => s.queues.get(sessionId) ?? EMPTY_QUEUE);
+  const queue = hideQueued ? EMPTY_QUEUE : storedQueue;
   const working = isWorking(session.status);
   const awaiting = isAwaiting(session.status);
   // A compaction shows the strip too, idle or not (the phone's "Compacting" hint), and so do
@@ -170,6 +180,32 @@ export default function ChatView({ session, onTerminal, onPullBack, popup, onOpe
 
   if (nothingYet) {
     const fresh = data.cli !== null && (session.promptHistory?.length ?? 0) === 0;
+    // A Claude or Codex with no prompt yet, or one that failed to start: a formatted start card, not the raw
+    // terminal (Dec 11 2026). A shell, or a transcript still being found, keeps the terminal below.
+    const startupError = session.startupError ?? null;
+    if (session.terminalId && !popup && data.cli !== null && (fresh || startupError)) {
+      const banner = parseCliBanner(peek);
+      const shownError = startupError
+        ? {
+            line: startupErrorOf([startupError.line]) ?? startupError.line,
+            note: startupError.retried ? 'AASC relaunched it once, and it failed again.' : 'AASC couldn’t relaunch it on its own.',
+          }
+        : (() => { const line = startupErrorOf(peek); return line ? { line, note: null } : null; })();
+      return (
+        <ChatStartCard
+          agent={banner.agent ?? (data.cli === 'codex' ? 'Codex' : 'Claude Code')}
+          version={banner.version}
+          folder={banner.folder ?? session.projectPath ?? null}
+          state={banner.agent && session.status !== 'connecting' ? 'ready' : 'starting'}
+          error={shownError}
+          onTerminal={onTerminal}
+          onRestart={async () => {
+            const result = await requestSessionRestart(sessionId);
+            return result.ok ? null : result.error;
+          }}
+        />
+      );
+    }
     if (session.terminalId) {
       const [title, message] = popup
         ? ['Writing the answer…', 'It shows up here as the agent writes it. Until then, this is its terminal.']
@@ -342,6 +378,9 @@ function ChatBody({
   }, [sessionId, openSearch]);
 
   const shown = items.slice(scroll.start);
+  // While compacting, a live row goes after the conversation and before queued prompts.
+  const firstQueued = shown.findIndex((item) => item.kind === 'queued');
+  const compactingAt = isCompacting(session) ? (firstQueued === -1 ? shown.length : firstQueued) : -1;
   const rendered = useMemo(() => ({ start: scroll.start, items, opened }), [scroll.start, items, opened]);
   useSearchHighlight(listRef, query, currentKey, rendered);
 
@@ -376,7 +415,9 @@ function ChatBody({
             {olderError && <span role="alert">{olderError}</span>}
           </div>
           <div ref={listRef} className={styles.list} aria-label="Conversation">
-            {shown.map((item) => (
+            {shown.map((item, i) => (
+              <Fragment key={item.key}>
+              {compactingAt === i && <CompactingRow session={session} />}
               <ChatItemView
                 key={item.key}
                 item={item}
@@ -387,7 +428,9 @@ function ChatBody({
                 onToggle={toggle}
                 onPullBack={pullBack}
               />
+              </Fragment>
             ))}
+            {compactingAt === shown.length && <CompactingRow session={session} />}
           </div>
           {refreshError && (
             <div className={styles.stale} role="status">

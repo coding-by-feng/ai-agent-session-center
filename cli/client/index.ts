@@ -11,8 +11,10 @@ import { CliError, EXIT } from './exitCodes.js';
 import { createStore } from './store.js';
 import { cmdAdd, cmdRemove, cmdServers } from './serverCommands.js';
 import { cmdAttach, cmdLs, cmdQueue, cmdSend } from './sessionCommands.js';
+import { cmdCp } from './cp.js';
 import { cmdWatch } from './watchCommand.js';
 import { cmdOpen } from './openCommand.js';
+import { cmdRemote } from './remoteSetup.js';
 import { cleanText } from './sanitize.js';
 
 declare const __AASC_VERSION__: string | undefined;
@@ -25,6 +27,10 @@ Usage:
                                   pair as a computer; waits for Allow on the server
   aasc add --ssh you@host[:port] [--name vps] [--port 3333] [--remote-data-dir DIR]
                                   owner mode over SSH: no pairing, every session
+  aasc remote setup you@host[:port] [--name vps] [--release X.Y.Z] [--tarball F.tgz]
+                                  install aasc-server on a Linux machine over SSH (Node 22,
+                                  jq; asks for its dashboard password there), run it as a
+                                  service, then add it here as with add --ssh. Again: upgrade
   aasc servers [--json]           the servers added here
   aasc remove <server>            unpair and forget a server
   aasc ls [<server>] [--json]     sessions and their status
@@ -32,6 +38,11 @@ Usage:
                                   Ctrl-] twice types one Ctrl-]
   aasc send <session> "text"      type the prompt and press Enter [--force]
   aasc queue <session> "text"     add a paused item to the session's queue
+  aasc cp [-r] [--force] <from> <to>
+                                  copy files to or from a session's project, one side
+                                  as <session>:<path> (3:docs/, vps:2:out/a.pdf, 3: for
+                                  its top folder). -r: a folder (downloaded as .zip).
+                                  An existing file is kept unless --force
   aasc watch [<server>] [--notify]
                                   status changes as they happen; bell on approval/input
   aasc open [<server>]            the server's web UI in your browser; with an --ssh
@@ -59,8 +70,10 @@ const COMMANDS: Record<string, Command> = {
   attach: cmdAttach,
   send: cmdSend,
   queue: cmdQueue,
+  cp: cmdCp,
   watch: cmdWatch,
   open: cmdOpen,
+  remote: cmdRemote,
 };
 
 /** Run one `aasc` command; resolves with its exit code. Never throws. */

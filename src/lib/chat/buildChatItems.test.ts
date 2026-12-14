@@ -52,7 +52,7 @@ describe('buildChatItems — a Claude session', () => {
 
   it('lays the turn out in order, folding consecutive calls but not edits or failures', () => {
     expect(kinds(items)).toEqual([
-      'user', 'thinking', 'assistant',
+      'user', 'assistant', // the thinking before it is folded in (Dec 11 2026)
       'tool-group', // Read + Grep
       'tool', // Edit (an edit always shows)
       'tool', // npm test
@@ -66,39 +66,39 @@ describe('buildChatItems — a Claude session', () => {
     expect(items[0]).toMatchObject({ kind: 'user', text: 'Centre the minimize icon’s bar', images: 1 });
   });
 
-  it('merges back-to-back thinking into one “Thought for 12 s” row', () => {
-    expect(items[1]).toMatchObject({ kind: 'thinking', durationMs: 12_000, length: 500 });
+  it('merges back-to-back thinking and folds it into the reply after it', () => {
+    expect(items[1]).toMatchObject({ kind: 'assistant', thought: { durationMs: 12_000 } });
   });
 
   it('pairs each call with its result and summarises a group', () => {
-    const group = items[3] as ToolGroupItem;
+    const group = items[2] as ToolGroupItem;
     expect(group.summary).toBe('Read 1 file, searched once');
     expect(group.calls.map((c) => c.call.id)).toEqual(['t1', 't2']);
     expect(group.key).toBe(`group:${group.calls[0].key}`);
     expect(group.calls[1].call).toMatchObject({ status: 'done', verb: 'Searched', target: '“MinimizeIcon”', meta: '4 files' });
-    expect((items[7] as ToolGroupItem).summary).toBe('Ran 2 commands');
+    expect((items[6] as ToolGroupItem).summary).toBe('Ran 2 commands');
   });
 
   it('shows an edit with its file and counts', () => {
-    expect((items[4] as ToolItem).call).toMatchObject({ verb: 'Edited', target: 'icons.tsx', meta: '+1 −1', category: 'edit' });
+    expect((items[3] as ToolItem).call).toMatchObject({ verb: 'Edited', target: 'icons.tsx', meta: '+1 −1', category: 'edit' });
   });
 
   it('times a command from its call to its result', () => {
-    expect((items[5] as ToolItem).call).toMatchObject({ verb: 'Ran', target: 'npm test', status: 'done', durationMs: 42_000 });
+    expect((items[4] as ToolItem).call).toMatchObject({ verb: 'Ran', target: 'npm test', status: 'done', durationMs: 42_000 });
   });
 
   it('keeps a failed call visible on its own', () => {
-    expect((items[6] as ToolItem).call).toMatchObject({ status: 'failed', target: 'npm run lint' });
-    expect((items[6] as ToolItem).call.result?.output).toBe('1 error');
+    expect((items[5] as ToolItem).call).toMatchObject({ status: 'failed', target: 'npm run lint' });
+    expect((items[5] as ToolItem).call.result?.output).toBe('1 error');
   });
 
   it('marks the latest plan and counts what is done', () => {
-    expect(items[8]).toMatchObject({ kind: 'todo', latest: true, done: 2, total: 3 });
+    expect(items[7]).toMatchObject({ kind: 'todo', latest: true, done: 2, total: 3 });
   });
 
   it('gives a subagent its report', () => {
-    expect(items[9]).toMatchObject({ kind: 'subagent', description: 'Explore the phone UI', agentType: 'Explore', status: 'done' });
-    expect(items[9].kind === 'subagent' && items[9].report?.output).toContain('src/components/mobile');
+    expect(items[8]).toMatchObject({ kind: 'subagent', description: 'Explore the phone UI', agentType: 'Explore', status: 'done' });
+    expect(items[8].kind === 'subagent' && items[8].report?.output).toContain('src/components/mobile');
   });
 
   it('marks only the last reply of a turn as the answer', () => {
@@ -107,9 +107,9 @@ describe('buildChatItems — a Claude session', () => {
   });
 
   it('turns session events into dividers with plain words', () => {
-    expect(items[10]).toMatchObject({ kind: 'divider', label: 'Context compacted · auto' });
-    expect(items[13]).toMatchObject({ kind: 'divider', label: 'You stopped this turn' });
-    expect(items[12]).toMatchObject({ kind: 'command', name: '/model', args: 'opus', output: 'Set model to opus' });
+    expect(items[9]).toMatchObject({ kind: 'divider', label: 'Context compacted · auto' });
+    expect(items[12]).toMatchObject({ kind: 'divider', label: 'You stopped this turn' });
+    expect(items[11]).toMatchObject({ kind: 'command', name: '/model', args: 'opus', output: 'Set model to opus' });
   });
 
   it('only marks the newest of several plans as the latest', () => {
@@ -144,26 +144,26 @@ describe('buildChatItems — a Codex session', () => {
   ));
 
   it('lays out a Codex turn the same way', () => {
-    expect(kinds(items)).toEqual(['divider', 'divider', 'user', 'thinking', 'tool', 'tool-group', 'tool', 'todo', 'assistant', 'divider']);
+    expect(kinds(items)).toEqual(['divider', 'divider', 'user', 'tool', 'tool-group', 'tool', 'todo', 'assistant', 'divider']);
   });
 
   it('folds back-to-back context into one divider and drops a repeated model row', () => {
     expect(items[0]).toMatchObject({ kind: 'divider', system: 'context', label: 'Added context · AGENTS.md, environment_context' });
     expect(items[1]).toMatchObject({ label: 'Model · gpt-5.5 · high' });
-    expect(items[9]).toMatchObject({ label: 'Model · gpt-5.5 · medium' });
+    expect(items[8]).toMatchObject({ label: 'Model · gpt-5.5 · medium' });
   });
 
   it('reads a shell argv as the command it ran', () => {
-    expect((items[4] as ToolItem).call).toMatchObject({ verb: 'Ran', target: 'npm test', status: 'failed' });
-    expect((items[5] as ToolGroupItem).summary).toBe('Ran 2 commands');
+    expect((items[3] as ToolItem).call).toMatchObject({ verb: 'Ran', target: 'npm test', status: 'failed' });
+    expect((items[4] as ToolGroupItem).summary).toBe('Ran 2 commands');
   });
 
   it('shows apply_patch as an edit of its file', () => {
-    expect((items[6] as ToolItem).call).toMatchObject({ verb: 'Edited', target: 'a.ts', meta: '+1 −1' });
+    expect((items[5] as ToolItem).call).toMatchObject({ verb: 'Edited', target: 'a.ts', meta: '+1 −1' });
   });
 
-  it('says “Thought” when the CLI kept the length and duration to itself', () => {
-    expect(items[3]).toMatchObject({ kind: 'thinking', length: 0 });
+  it('folds a thought with no length or duration into the call after it', () => {
+    expect(items[3]).toMatchObject({ kind: 'tool', thought: {} });
   });
 });
 
@@ -393,5 +393,28 @@ describe('findMatches', () => {
     expect(findMatches(items, 'centred').length).toBe(1);
     expect(findMatches(items, 'minimize').length).toBeGreaterThanOrEqual(2);
     expect(findMatches(items, '   ')).toEqual([]);
+  });
+});
+
+describe('buildChatItems — thinking folded into the next row (Dec 11 2026)', () => {
+  it('keeps thinking at the live end as its own row', () => {
+    const items = buildChatItems(stream({ kind: 'user', text: 'go' }, { kind: 'thinking', length: 10, durationMs: 3000 }), { live: true });
+    expect(kinds(items)).toEqual(['user', 'thinking']);
+  });
+  it('keeps thinking before a prompt or a divider as its own row', () => {
+    const items = buildChatItems(stream({ kind: 'thinking', length: 10 }, { kind: 'user', text: 'next' }));
+    expect(kinds(items)).toEqual(['thinking', 'user']);
+  });
+  it('folds into a group and changes its signature, so the row redraws', () => {
+    const entries = stream(
+      { kind: 'thinking', length: 5, durationMs: 2000 },
+      { kind: 'tool_use', id: 'a', name: 'Read', input: { file_path: '/p/a.ts' } },
+      { kind: 'tool_result', toolUseId: 'a', isError: false, output: 'x', truncated: false },
+      { kind: 'tool_use', id: 'b', name: 'Read', input: { file_path: '/p/b.ts' } },
+      { kind: 'tool_result', toolUseId: 'b', isError: false, output: 'y', truncated: false },
+    );
+    const [group] = buildChatItems(entries);
+    expect(group).toMatchObject({ kind: 'tool-group', thought: { durationMs: 2000 } });
+    expect(group.sig).toMatch(/\|t2000$/);
   });
 });

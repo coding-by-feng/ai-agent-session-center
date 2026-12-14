@@ -144,4 +144,39 @@ describe('transformEntries', () => {
       label: 'foo-bar',
     });
   });
+
+  it.each([
+    ['a compaction summary', 'This session is being continued from a previous conversation that ran out of context.'],
+    ['an image source note', '[Image: source: /tmp/a/image.png]'],
+    ['an image scaling note', '[Image: original 2940x1760, displayed at 2479x1484. Multiply'],
+    ['a tool load note', 'Tool loaded.'],
+    ['a message from another session', 'Another Claude session sent a message:\n<agent-message from="a">'],
+    ['an interruption', '[Request interrupted by user for tool use]'],
+    ['hook feedback', 'Stop hook feedback:\nFeature docs are behind'],
+    ['shell output', '<bash-stdout></bash-stdout><bash-stderr></bash-stderr>'],
+    ['an AASC task from another session', '[AASC · task T104 from ★ room "Content"] Build it'],
+    ['the same, pasted', '\n\n<pasted_content id="f8b3">\n[AASC · task T104 from ★ room "Content"] Build it'],
+  ])('is not a prompt even with no author on record: %s', (_n, text) => {
+    expect(transformEntries([{ role: 'user', text, timestamp: 1 }])[0].role).toBe('system');
+  });
+
+  it('keeps a prompt that only mentions one of these', () => {
+    for (const text of ['why does it say Tool loaded. here?', 'look [Image: source: x]', 'explain "[AASC · task T1 from"']) {
+      expect(transformEntries([{ role: 'user', text, timestamp: 1 }])[0].role).toBe('user');
+    }
+  });
+
+  it('believes the recorded author over the wording', () => {
+    expect(transformEntries([{ role: 'user', text: 'Deploy via SSH.', timestamp: 1, by: 'harness' }])[0]).toMatchObject({ role: 'system', label: 'added by Claude Code' });
+    expect(transformEntries([{ role: 'user', text: 'Tool loaded.', timestamp: 1, by: 'person' }])[0].role).toBe('user');
+  });
+
+  it('but a task AASC typed for another session is not the person\'s, though Claude records it so', () => {
+    expect(transformEntries([{ role: 'user', text: '[AASC · task T1 from ★ room] go', timestamp: 1, by: 'person' }])[0].role).toBe('system');
+  });
+
+  it('keeps a typed /command a command', () => {
+    const text = '<command-message>dogfood</command-message>\n<command-name>/dogfood</command-name>';
+    expect(transformEntries([{ role: 'user', text, timestamp: 1, by: 'person' }])[0]).toMatchObject({ role: 'command', name: '/dogfood' });
+  });
 });

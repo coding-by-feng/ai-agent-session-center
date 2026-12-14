@@ -3,6 +3,9 @@ import { startVoiceCall, type VoiceCallDeps } from '../../server/voice/voiceCall
 import { QUIET_MS } from '../../server/voice/turnGate.js';
 import type { Sideband, LiveEvent } from '../../server/voice/liveApi.js';
 import type { DigestSession } from '../../server/voice/digest.js';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
 
 class FakeSideband implements Sideband {
   sent: LiveEvent[] = [];
@@ -78,6 +81,66 @@ describe('startVoiceCall', () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(briefing).toHaveBeenCalledWith('make a concept diagram');
     expect(asked(0)).toContain('/concept-to-diagram for make a concept diagram');
+  });
+
+  // Nov 24 2026: what the person adds on the call screen waits for their next question.
+  it('takes what was added on the call screen to the next question only, and tells the voice it is there', async () => {
+    const call = startVoiceCall(deps);
+    await vi.advanceTimersByTimeAsync(0);
+    const photo = call.attach({ kind: 'photo', name: 'receipt.jpg', path: '/tmp/claude-queue-images/queue-img-1-abc.jpg' });
+    const skill = call.attach({ kind: 'skill', name: '/expense-log' });
+    expect(photo).not.toBeNull();
+    expect(call.pending().map((a) => a.name)).toEqual(['receipt.jpg', '/expense-log']);
+    expect(call.detach(skill!.id)).toBe(true);
+    // The voice can't see it, but knows to hand it over with the next request.
+    const note = sb.ofType('session.thinking.append').map((e) => String(e.content)).find((c) => c.includes('receipt.jpg'));
+    expect(note).toMatch(/next request/);
+    expect(ask).not.toHaveBeenCalled(); // nothing goes to the central on its own
+
+    sb.emit({ type: 'session.input_transcript.delta', delta: 'what is on this receipt', start_ms: 0, end_ms: 900 });
+    sb.emit({ type: 'session.delegation.created', offset_ms: 1000, delegation: { id: 'd1', target: 'client' } });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(asked(0)).toContain('photo receipt.jpg at /tmp/claude-queue-images/queue-img-1-abc.jpg');
+    expect(asked(0)).not.toContain('/expense-log');
+    expect(call.pending()).toEqual([]);
+
+    sb.emit({ type: 'session.input_transcript.delta', delta: 'thanks', start_ms: 2000, end_ms: 2500 });
+    sb.emit({ type: 'session.delegation.created', offset_ms: 2600, delegation: { id: 'd2', target: 'client' } });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(asked(1)).not.toContain('receipt.jpg');
+  });
+
+  it('keeps what was added for the next question when the central never got this one', async () => {
+    ask.mockRejectedValueOnce(new Error('not_running'));
+    const call = startVoiceCall(deps);
+    await vi.advanceTimersByTimeAsync(0);
+    call.attach({ kind: 'photo', name: 'receipt.jpg', path: '/tmp/claude-queue-images/queue-img-1-abc.jpg' });
+    sb.emit({ type: 'session.input_transcript.delta', delta: 'what is on this receipt', start_ms: 0, end_ms: 900 });
+    sb.emit({ type: 'session.delegation.created', offset_ms: 1000, delegation: { id: 'd1', target: 'client' } });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(asked(0)).toContain('receipt.jpg');
+    expect(call.pending().map((a) => a.name)).toEqual(['receipt.jpg']);
+  });
+
+  it('deletes the files still waiting when the call ends', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'voice-call-end-'));
+    try {
+      const file = join(dir, 'queue-img-1-abc.jpg');
+      writeFileSync(file, 'x');
+      const call = startVoiceCall(deps);
+      await vi.advanceTimersByTimeAsync(0);
+      call.attach({ kind: 'photo', name: 'receipt.jpg', path: file });
+      sb.close();
+      expect(existsSync(file)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('adds nothing once the call has ended', () => {
+    const call = startVoiceCall(deps);
+    sb.close();
+    expect(call.attach({ kind: 'skill', name: '/x' })).toBeNull();
   });
 
   it('keeps each reply word for word, and when the question in progress was handed over (Nov 22 2026)', async () => {
@@ -168,6 +231,33 @@ describe('startVoiceCall', () => {
     expect(sb.ofType('session.thinking.append').length).toBe(2);
   });
 
+  describe('a call to one session (Dec 2 2026)', () => {
+    it('types its own line, passes the words to the brain, and does not announce the turn its answer ended', async () => {
+      const compose = vi.fn(() => 'SESSION LINE');
+      startVoiceCall({ ...deps, compose, finishedQuietMs: 15_000 });
+      sb.emit({ type: 'session.input_transcript.delta', delta: 'run the tests', start_ms: 0, end_ms: 900 });
+      sb.emit({ type: 'session.delegation.created', offset_ms: 1000, delegation: { id: 'd1', target: 'client' } });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(asked(0)).toBe('SESSION LINE');
+      expect(ask.mock.calls[0][1]).toMatchObject({ request: 'run the tests' });
+      sessions = [sess('a', 'waiting', 'Codex review')];
+      changed?.();
+      await vi.advanceTimersByTimeAsync(5_000 + QUIET_MS);
+      const said = sb.ofType('session.commentary.append').map((e) => String(e.content));
+      expect(said.some((t) => /finished/.test(t))).toBe(false);
+      expect(said).toContain('There are two sessions.');
+    });
+
+    it('still says when the session needs the person', async () => {
+      startVoiceCall({ ...deps, finishedQuietMs: 15_000 });
+      await vi.advanceTimersByTimeAsync(0);
+      sessions = [sess('a', 'approval', 'Codex review')];
+      changed?.();
+      await vi.advanceTimersByTimeAsync(5_000 + QUIET_MS);
+      expect(sb.ofType('session.commentary.append').map((e) => String(e.content)).join(' ')).toMatch(/Codex review/);
+    });
+  });
+
   describe('results, not just "finished" (Nov 23 2026)', () => {
     it('asks the Voice central what a session this call gave work to found, and says it after the status line', async () => {
       ask.mockImplementation(async () => 'Codex review fixed the **login redirect** and all 42 tests pass.');
@@ -222,6 +312,27 @@ describe('startVoiceCall', () => {
       call.end();
       await vi.advanceTimersByTimeAsync(10_000);
       expect(note).toBeNull();
+    });
+  });
+
+  describe('peer control R2 (Dec 10 2026): an ask to another computer that ended after the central stopped waiting', () => {
+    it('has the Voice central read an answer and say it; says any other end in AASC\'s words; stops listening at the end', async () => {
+      let remote: ((end: { computer: string; sessionTitle: string; key: string; state: string }) => void) | null = null;
+      ask.mockResolvedValue('The build session says the release is notarizing.');
+      const call = startVoiceCall({ ...deps, onRemoteAsk: (l) => { remote = l; return () => { remote = null; }; } });
+      await vi.advanceTimersByTimeAsync(0);
+      remote!({ computer: 'macmini', sessionTitle: 'Build', key: 'ask-0123456789abcdef', state: 'answered' });
+      await vi.advanceTimersByTimeAsync(QUIET_MS);
+      expect(asked(0)).toMatch(/"Build" on macmini answered[\s\S]*computer_ask_wait[\s\S]*ask-0123456789abcdef/);
+      remote!({ computer: 'macmini', sessionTitle: 'Build', key: 'ask-fedcba9876543210', state: 'no-answer' });
+      await vi.advanceTimersByTimeAsync(QUIET_MS);
+      const said = sb.ofType('session.commentary.append').map((e) => String(e.content));
+      expect(said.some((t) => /notarizing/.test(t))).toBe(true);
+      expect(said.some((t) => /No answer yet from Build on macmini after ten minutes/.test(t))).toBe(true);
+      expect(ask).toHaveBeenCalledTimes(1);
+      call.end();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(remote).toBeNull();
     });
   });
 

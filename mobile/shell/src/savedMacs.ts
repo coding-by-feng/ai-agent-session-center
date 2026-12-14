@@ -8,7 +8,7 @@
 //   - DeviceVault: the Mac device token and the backend token, per Mac.
 import { candidates, type PairedServer, type PathKind } from './connectionPlan.js';
 import type { MacCredentials } from './pairingClient.js';
-import { isPrivateLanAddress, isTailnetAddress } from './pairingLink.js';
+import { isFingerprint, isPrivateLanAddress, isTailnetAddress } from './pairingLink.js';
 import type { BackendCredential, KeyValueStore } from './pushRegistration.js';
 import type { DeviceVault } from './native.js';
 import { cleanLabel } from './text.js';
@@ -67,6 +67,7 @@ export function parseSavedMac(raw: unknown): SavedMac | null {
     tailnet,
     lanAllowed: m.lanAllowed === true,
     backendDeviceId: typeof m.backendDeviceId === 'string' && MAC_DEVICE_ID.test(m.backendDeviceId) ? m.backendDeviceId : null,
+    ...(isFingerprint(m.tlsFingerprint) ? { tlsFingerprint: m.tlsFingerprint } : {}),
     status: m.status,
     confirmCode: m.status === 'pending' && typeof m.confirmCode === 'string' && CONFIRM_CODE.test(m.confirmCode) ? m.confirmCode : null,
     phoneName: cleanLabel(m.phoneName, NAME_MAX),
@@ -118,9 +119,18 @@ export function withoutMac(macs: readonly SavedMac[], id: string): SavedMac[] {
   return macs.filter((m) => m.id !== id);
 }
 
-/** Every plain-HTTP origin the WebView may load: the paths of every paired Mac. */
+/** Every origin the WebView may load: the paths of every paired Mac (http, or https for a pinned home network). */
 export function allowedOrigins(macs: readonly SavedMac[]): string[] {
   return [...new Set(macs.flatMap((m) => candidates(m).map((c) => c.origin)))];
+}
+
+/** The pin of every https origin in allowedOrigins: the only certificates the WebView will accept there. */
+export function allowedPins(macs: readonly SavedMac[]): Record<string, string> {
+  const pins: Record<string, string> = {};
+  for (const m of macs) {
+    for (const c of candidates(m)) if (c.origin.startsWith('https://') && isFingerprint(m.tlsFingerprint)) pins[c.origin] = m.tlsFingerprint;
+  }
+  return pins;
 }
 
 // ── Vault ────────────────────────────────────────────────────────────────

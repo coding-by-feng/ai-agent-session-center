@@ -20,6 +20,10 @@
  * The row ⋯ menu is portaled to <body>, so the panel's outside-click test skips `[data-menu-popover]` and this
  * module's CSS lifts it over the panel, as RemoteComputers does.
  *
+ * Since Nov 29 2026 it speaks the session strip's language: each section is a `SwitcherFrame` (title on the border,
+ * a fold toggle kept in localStorage, a search unfolds every frame it matches in) and each computer a card
+ * (`RemoteComputerRow card`): a click anywhere on it opens the computer, while Connect and Dismiss stay buttons.
+ *
  * Search (plan 18 §5.4): with more than seven computer rows (account and link; this computer is not one) a field
  * filters them by name. A section with no row left is not drawn, this computer's row stays, and with no match one
  * line says so. The field's text counts only while the field is shown. From the keyboard: `useSwitcherKeys`.
@@ -30,20 +34,28 @@ import { buttonClass } from '@/components/ui/buttonClass';
 import SearchInput from '@/components/ui/SearchInput';
 import { APP_UNREACHABLE, useAccountDirectory } from '@/hooks/useAccountDirectory';
 import { useRemoteComputers } from '@/hooks/useRemoteComputers';
-import { useSwitcherKeys } from '@/hooks/useSwitcherKeys';
+import { useSwitcherCollapse } from '@/hooks/useSwitcherCollapse';
+import { PRIMARY_ACTION, useSwitcherKeys } from '@/hooks/useSwitcherKeys';
 import { DEVICES_SWITCH_EVENT } from '@/lib/devicesSwitcher';
+import { rowBadges } from '@/lib/remoteComputerBadges';
+import { CloudApiError, cloudApi } from '@/lib/cloudApi';
 import { IS_LITE } from '@/lib/edition';
+import { focusSiblingAfterRemoval } from '@/lib/focusAfterRemoval';
 import {
   accountRowDetail, accountRows, countOnline, linkRecords, matchesName, needsConnect, searchShown, type AccountRow,
 } from '@/lib/remoteComputerRows';
+import { keyComboToGlyphs } from '@/lib/shortcutKeys';
 import { useShortcutStore } from '@/stores/shortcutStore';
 import type { RemoteComputer, RemoteComputersAPI, RemoteResult } from '@/types/electron';
 import rows from '@/styles/modules/RemoteComputers.module.css';
 import styles from '@/styles/modules/DevicesSwitcher.module.css';
 import { DirectoryNotice, ThisComputerRow, UnconnectedRow } from './DevicesSwitcherParts';
 import RemoteComputerRow from './RemoteComputerRow';
+import SwitcherFrame from './SwitcherFrame';
 import { AddComputer, WaitingCard } from './RemoteComputers';
 
+/** Remove… on an account computer, when this computer has no account connection to sign it out with. */
+const REMOVE_SIGNED_OUT = 'Sign in to AASC Cloud on this computer first.';
 const ONLY_THIS_ONE = 'Sign in on another computer with the same Google account and it shows up here.';
 /** RESOURCES → Machines, where "Devices on your account" lists every device and signs one out. */
 const MACHINES_PATH = '/resources?section=machines';
@@ -81,6 +93,8 @@ function Switcher({ api, onLeave, focusOnOpen }: { api: RemoteComputersAPI; onLe
   const refocus = useRef<string | null>(null);
   /** False once the panel has closed: a Connect that answers after that starts no check and no read. */
   const open = useRef(true);
+  /** Machines Remove… signed out of the account: gone at once, before the directory's next read confirms it. */
+  const [signedOut, setSignedOut] = useState<ReadonlySet<string>>(() => new Set());
   useEffect(() => {
     open.current = true;
     return () => {
@@ -91,7 +105,8 @@ function Switcher({ api, onLeave, focusOnOpen }: { api: RemoteComputersAPI; onLe
   const { view } = directory;
   const machines = view.state === 'ok' ? view.machines : null;
   const here = machines?.find((m) => m.current) ?? null;
-  const mine = accountRows(machines, remotes.computers);
+  const mine = accountRows(machines, remotes.computers)
+    .filter((row) => row.record !== null || row.machineId === null || !signedOut.has(row.machineId));
   const byLink = linkRecords(remotes.computers);
   /** Link pairings waiting for Allow: each has its card. An account computer's own row says it waits. */
   const linkWaiting = remotes.waiting.filter((w) => !w.quiet);
@@ -104,7 +119,12 @@ function Switcher({ api, onLeave, focusOnOpen }: { api: RemoteComputersAPI; onLe
   const shownMine = named(mine);
   const shownLinks = named(byLink);
   const shownWaiting = named(linkWaiting);
-  const noMatch = query !== '' && shownMine.length + shownLinks.length + shownWaiting.length === 0;
+  const shownCount = shownMine.length + shownLinks.length + shownWaiting.length;
+  const noMatch = query !== '' && shownCount === 0;
+  const totalCount = mine.length + byLink.length + linkWaiting.length;
+  // A frame folds like the strip's; a search unfolds every frame it has matches in, so no match hides behind a fold.
+  const { collapsed, toggle } = useSwitcherCollapse();
+  const fold = (id: string) => ({ collapsed: query === '' && collapsed.has(id), onToggle: () => toggle(id) });
 
   const onKeyDown = useSwitcherKeys({
     rootRef,
@@ -163,6 +183,28 @@ function Switcher({ api, onLeave, focusOnOpen }: { api: RemoteComputersAPI; onLe
     directory.refresh();
   };
 
+  /**
+   * Remove… on an account computer never connected to: signs it out of the account, under the connection this
+   * computer holds now (the call Manage devices → Sign out… makes). Resolves to why it failed, or null once it is gone.
+   */
+  const removeFromAccount = async (row: AccountRow): Promise<string | null> => {
+    const id = row.machineId;
+    if (id === null) return 'That computer is no longer on your AASC Cloud account.';
+    try {
+      const { connection } = await cloudApi.status();
+      if (connection === null) return REMOVE_SIGNED_OUT;
+      const { backendOrigin, accountId, generation } = connection;
+      await cloudApi.signOutAccountDevice(id, { backendOrigin, accountId, generation });
+    } catch (err) {
+      return err instanceof CloudApiError ? err.message : `Couldn’t remove ${row.name}. Try again.`;
+    }
+    if (!open.current) return null;
+    focusSiblingAfterRemoval(rowElement(row.key), `[${PRIMARY_ACTION}]:not([disabled])`, addButtonRef.current, rootRef.current);
+    setSignedOut((prev) => new Set(prev).add(id));
+    directory.refresh();
+    return null;
+  };
+
   /** Dismiss or Remove: the record is gone. A machine the account still lists keeps its row, back at Connect. */
   const forget = (row: AccountRow, id: string) => {
     remotes.removed(id);
@@ -175,37 +217,46 @@ function Switcher({ api, onLeave, focusOnOpen }: { api: RemoteComputersAPI; onLe
     // The box takes no key itself: ↑ ↓ Home End bubble here from the search field and the rows' actions.
     <div ref={rootRef} className={styles.switcher} onKeyDown={onKeyDown}>
       {searching && (
-        <SearchInput
-          variant="field"
-          value={text}
-          onChange={setText}
-          debounceMs={0}
-          placeholder="Search computers"
-          ariaLabel="Search computers"
-          inputRef={searchRef}
-          onKeyDown={onSearchKey}
-        />
+        <div className={styles.search} role="search">
+          <SearchInput
+            variant="field"
+            className={styles.searchField}
+            value={text}
+            onChange={setText}
+            debounceMs={0}
+            placeholder="Search computers"
+            ariaLabel="Search computers"
+            inputRef={searchRef}
+            onKeyDown={onSearchKey}
+          />
+          {query !== '' && (
+            <span className={styles.searchCount} aria-live="polite">
+              <span aria-hidden="true">{shownCount}/{totalCount}</span>
+              <span className={styles.srOnly}>{shownCount} of {totalCount} computers match</span>
+            </span>
+          )}
+        </div>
       )}
 
       <DirectoryNotice view={view} retrying={directory.retrying} onRetry={directory.retry} onLeave={onLeave} />
 
       {here && (
-        <section className={styles.group} aria-label="This computer">
-          <span className={rows.title}>This computer</span>
+        <SwitcherFrame title="This computer" kind="here">
           <ul className={rows.list}>
             <ThisComputerRow name={here.name} />
           </ul>
-        </section>
+        </SwitcherFrame>
       )}
 
       {noMatch && <p className={`${rows.note} ${styles.noMatch}`} role="status">No computer matches “{query}”.</p>}
 
       {shownMine.length > 0 && (
-        <section className={styles.group} aria-label="My computers">
-          <div className={styles.groupHead}>
-            <span className={rows.title}>My computers</span>
-            <span className={styles.aside}>{countOnline(mine, remotes.checks)} of {mine.length} online</span>
-          </div>
+        <SwitcherFrame
+          title="My computers"
+          kind="account"
+          aside={`${countOnline(mine, remotes.checks)} of ${mine.length} online`}
+          collapse={fold('mine')}
+        >
           <ul className={rows.list}>
             {shownMine.map((row) => {
               const c = row.record;
@@ -219,6 +270,7 @@ function Switcher({ api, onLeave, focusOnOpen }: { api: RemoteComputersAPI; onLe
                     running={isRunning}
                     error={connectError}
                     onConnect={() => void connect(row)}
+                    onRemove={row.machineId === null ? undefined : () => removeFromAccount(row)}
                   />
                 );
               }
@@ -236,6 +288,8 @@ function Switcher({ api, onLeave, focusOnOpen }: { api: RemoteComputersAPI; onLe
                   onRecheck={() => void remotes.checkOne(c.id).then(() => remotes.reload())}
                   onRemoved={(id) => forget(row, id)}
                   arrowKeys
+                  card
+                  badges={rowBadges(c, check, { account: true, connecting: isRunning, checkFailed: checkError !== null })}
                   account={{
                     rowKey: row.key,
                     detail: isRunning ? 'Connecting…' : accountRowDetail(c, check, checkError !== null),
@@ -246,14 +300,18 @@ function Switcher({ api, onLeave, focusOnOpen }: { api: RemoteComputersAPI; onLe
               );
             })}
           </ul>
-        </section>
+        </SwitcherFrame>
       )}
 
       {view.state === 'ok' && mine.length === 0 && !query && <p className={rows.note}>{ONLY_THIS_ONE}</p>}
 
       {(shownLinks.length > 0 || shownWaiting.length > 0) && (
-        <section className={styles.group} aria-label="Paired by link">
-          <span className={rows.title}>Paired by link</span>
+        <SwitcherFrame
+          title="Paired by link"
+          kind="link"
+          aside={byLink.length + linkWaiting.length === 1 ? '1 computer' : `${byLink.length + linkWaiting.length} computers`}
+          collapse={fold('link')}
+        >
           {shownWaiting.map((w) => (
             <WaitingCard key={w.id} waiting={w} check={remotes.checks[w.id]} onDismiss={() => remotes.dismissWaiting(w.id)} />
           ))}
@@ -270,11 +328,13 @@ function Switcher({ api, onLeave, focusOnOpen }: { api: RemoteComputersAPI; onLe
                   onRecheck={() => void remotes.checkOne(c.id).then(() => remotes.reload())}
                   onRemoved={remotes.removed}
                   arrowKeys
+                  card
+                  badges={rowBadges(c, remotes.checks[c.id])}
                 />
               ))}
             </ul>
           )}
-        </section>
+        </SwitcherFrame>
       )}
 
       <div className={styles.group}>
@@ -293,6 +353,22 @@ function Switcher({ api, onLeave, focusOnOpen }: { api: RemoteComputersAPI; onLe
       </div>
 
       {remotes.loadError && <p className={rows.error} role="alert">{remotes.loadError}</p>}
+
+      <SwitchKeyHint />
     </div>
+  );
+}
+
+/**
+ * The part's keys, last (Nov 27 2026), so the `switchDevice` key is found where it is used: its combo as bound now,
+ * so a rebound key shows as rebound. Nothing where the key has no binding.
+ */
+function SwitchKeyHint() {
+  const combo = useShortcutStore((s) => s.bindings.find((b) => b.actionId === 'switchDevice')?.combo ?? null);
+  if (combo === null) return null;
+  return (
+    <p className={styles.keys} aria-hidden="true">
+      <kbd>↑</kbd><kbd>↓</kbd> move · <kbd>Enter</kbd> opens · <kbd>{keyComboToGlyphs(combo)}</kbd> closes
+    </p>
   );
 }

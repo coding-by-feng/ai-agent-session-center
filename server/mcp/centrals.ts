@@ -1,4 +1,5 @@
-// centrals.ts — the registry of live centrals: token <-> record, and one central per scope.
+// centrals.ts — the registry of live centrals: token <-> record. One central per room and per project folder;
+// any number of global ones, each under a name of its own (src/lib/centralName.ts).
 //
 // A central is a session AASC launched with an MCP token (types.ts). The registry holds one record
 // for each, in memory only: a token is never written to disk or to a workspace snapshot, and every
@@ -10,8 +11,10 @@
 
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { Session } from '../../src/types/session.js';
+import { DEFAULT_CENTRAL_NAME, centralName, centralNameFrom, centralNameKey, freeCentralName } from '../../src/lib/centralName.js';
 import { SESSION_STATUS } from '../constants.js';
 import log from '../logger.js';
+import { keepCentral, keptCentral, yieldName } from '../centralBook.js';
 import { normalizeFolder } from './paths.js';
 import {
   ALL_TOOLSETS,
@@ -38,6 +41,9 @@ const TOKEN_BYTES = 32;
  * adds `rooms`, a project central `resources` and `history`.
  */
 export function defaultToolsets(kind: CentralKind, cli: CliKind): Toolset[] {
+  if (kind === 'agenda') return ['agenda', 'system'];
+  // A self seat's limit is the name allow-list in registry.ts `toolsFor` (SELF_TOOLS), whatever its toolsets.
+  if (kind === 'self') return [...ALL_TOOLSETS];
   if (cli === 'claude') return [...ALL_TOOLSETS];
   if (kind === 'room') return [...CORE_TOOLSETS, 'rooms'];
   if (kind === 'project') return [...CORE_TOOLSETS, 'resources', 'history'];
@@ -49,15 +55,20 @@ export function defaultToolsets(kind: CentralKind, cli: CliKind): Toolset[] {
 // ---------------------------------------------------------------------------
 
 interface Scope {
-  /** What two centrals must not share: `global`, `room:<id>` or `project:<normalized folder>`. */
-  key: string;
+  /** What two centrals must not share: `room:<id>` or `project:<normalized folder>`; null for a global one. */
+  key: string | null;
   /** What the record stores as its `scopeRef`: null, the room id, or the normalized folder. */
   scopeRef: string | null;
 }
 
 /** The scope a central of this kind would hold, or null when it needs a `scopeRef` it was not given. */
 function scopeOf(kind: CentralKind, scopeRef: string | null): Scope | null {
-  if (kind === 'global') return { key: 'global', scopeRef: null };
+  if (kind === 'global') return { key: null, scopeRef: null };
+  if (kind === 'agenda') return { key: 'agenda', scopeRef: null };
+  if (kind === 'self') {
+    // One seat per terminal; the terminal id is the scope (scope.ts).
+    return typeof scopeRef === 'string' && scopeRef.trim() !== '' ? { key: `self:${scopeRef}`, scopeRef } : null;
+  }
   if (typeof scopeRef !== 'string' || scopeRef.trim() === '') return null;
   if (kind === 'room') return { key: `room:${scopeRef}`, scopeRef };
   if (kind === 'project') {
@@ -68,7 +79,7 @@ function scopeOf(kind: CentralKind, scopeRef: string | null): Scope | null {
 }
 
 function missingScope(kind: CentralKind): ToolError {
-  const what = kind === 'room' ? 'a room id' : 'a project folder';
+  const what = kind === 'room' ? 'a room id' : kind === 'self' ? 'its terminal id' : 'a project folder';
   return new ToolError('INVALID', `A ${kind} central needs ${what} as its scopeRef`);
 }
 
@@ -90,11 +101,20 @@ export class CentralScopeTakenError extends Error {
 
   constructor(existing: CentralRecord) {
     super(
-      existing.kind === 'global'
-        ? 'A global central is already running'
-        : `A ${existing.kind} central is already running for ${existing.scopeRef}`,
+      `A ${existing.kind} central is already running${existing.scopeRef === null ? '' : ` for ${existing.scopeRef}`}`,
     );
     this.name = 'CentralScopeTakenError';
+    this.existing = { ...copyOf(existing), token: '' };
+  }
+}
+
+/** Thrown by `mint` when a running global central has the name. `existing` carries no token. */
+export class CentralNameTakenError extends Error {
+  readonly existing: CentralRecord;
+
+  constructor(existing: CentralRecord) {
+    super(`A global central named "${existing.name}" is already running`);
+    this.name = 'CentralNameTakenError';
     this.existing = { ...copyOf(existing), token: '' };
   }
 }
@@ -111,6 +131,10 @@ export interface MintInput {
   scopeRef: string | null;
   cli: CliKind;
   permissionMode: string | null;
+  /** A new global central's name; a relaunch keeps its own (the registry's, then the book's). */
+  name?: string;
+  /** What a global central nobody named, or one from before names, is named after: its card's title. */
+  title?: string | null;
   /** Defaults to `defaultToolsets(kind, cli)`. */
   toolsets?: Toolset[];
 }
@@ -121,8 +145,9 @@ export interface CentralRegistry {
    * that record is minted again: same id, new token, nothing attached to a terminal yet, the
    * `createdAt` it already had, and its launch details taken from `i`. With an id it does not hold
    * (a restore after AASC restarted), the record is created under that id.
-   * Throws `CentralScopeTakenError` when another central holds the scope, and `ToolError('INVALID')`
-   * for a room or project central with no scope. A failed mint changes nothing.
+   * Throws `CentralScopeTakenError` when another central holds the room or folder, `CentralNameTakenError` for a new
+   * global one whose name is taken, and `ToolError('INVALID')` for a scope or name that is none, or another kind
+   * than the central has. A relaunch whose name was taken since gets a number after it. A failed mint changes nothing.
    */
   mint(i: MintInput): CentralRecord;
   /** Record the terminal the central runs in. Throws `ToolError` for an unknown central, a blank terminal id, or a terminal another central holds. */
@@ -131,13 +156,13 @@ export interface CentralRegistry {
   byToken(token: string): CentralRecord | null;
   byId(id: string): CentralRecord | null;
   byTerminal(terminalId: string): CentralRecord | null;
-  /** The holder of a scope; a project folder is normalized first. */
+  /** The holder of a room or project folder (normalized first); null for `global`, which has no one holder. */
   findByScope(kind: CentralKind, scopeRef: string | null): CentralRecord | null;
   /** A new token for the same central: the old one stops working at once. Throws `ToolError('NOT_FOUND')` for an unknown id. */
   rotate(id: string): CentralRecord;
   /** Remove a central, its token and its scope. An id the registry does not hold is ignored. */
   revoke(id: string): void;
-  /** Every central, oldest first. A central minted again keeps its place and its `createdAt`. */
+  /** Every central, oldest first, self seats left out. A central minted again keeps its place and its `createdAt`. */
   list(): CentralRecord[];
   /** Called after each change that happened (not for a no-op). Returns the unsubscribe. */
   onChange(l: () => void): () => void;
@@ -151,7 +176,7 @@ export interface CentralRegistryOptions {
 
 interface Entry {
   record: CentralRecord;
-  scopeKey: string;
+  scopeKey: string | null;
 }
 
 export function createCentralRegistry(opts: CentralRegistryOptions = {}): CentralRegistry {
@@ -161,8 +186,8 @@ export function createCentralRegistry(opts: CentralRegistryOptions = {}): Centra
   const entries = new Map<string, Entry>();
   const listeners = new Set<() => void>();
 
-  const entryForScope = (scopeKey: string): Entry | undefined =>
-    [...entries.values()].find((entry) => entry.scopeKey === scopeKey);
+  const entryForScope = (scopeKey: string | null): Entry | undefined =>
+    scopeKey === null ? undefined : [...entries.values()].find((entry) => entry.scopeKey === scopeKey);
 
   const entryForTerminal = (terminalId: string): Entry | undefined =>
     [...entries.values()].find((entry) => entry.record.terminalId === terminalId);
@@ -196,11 +221,33 @@ export function createCentralRegistry(opts: CentralRegistryOptions = {}): Centra
     return token;
   }
 
+  /** The name a global central is minted under, the same in one synchronous step as the check that it is free. */
+  function nameFor(input: MintInput, centralId: string): string | null {
+    if (input.kind !== 'global') return null;
+    const others = [...entries.values()].map((e) => e.record).filter((r) => r.name !== null && r.centralId !== centralId);
+    const taken = new Set(others.map((r) => centralNameKey(r.name as string)));
+    if (input.centralId === undefined) {
+      if (input.name === undefined) return freeCentralName(centralNameFrom(input.title) ?? DEFAULT_CENTRAL_NAME, taken);
+      const name = centralName(input.name);
+      if (name === null) {
+        throw new ToolError('INVALID', 'A central’s name is 1 to 40 letters, digits, spaces and . _ - & + , ( ), starting with a letter or digit');
+      }
+      const holder = others.find((r) => centralNameKey(r.name as string) === centralNameKey(name));
+      if (holder !== undefined) throw new CentralNameTakenError(holder);
+      return name;
+    }
+    const own = entries.get(centralId)?.record.name ?? keptCentral(centralId)?.name ?? null;
+    const wanted = centralName(own) ?? centralName(input.name) ?? centralNameFrom(input.title) ?? DEFAULT_CENTRAL_NAME;
+    return freeCentralName(wanted, taken);
+  }
+
   function mint(input: MintInput): CentralRecord {
     const scope = scopeOf(input.kind, input.scopeRef);
     if (scope === null) throw missingScope(input.kind);
     const centralId = input.centralId ?? randomUUID();
     if (centralId.trim() === '') throw new ToolError('INVALID', 'A central id cannot be blank');
+    const kind = entries.get(centralId)?.record.kind ?? keptCentral(centralId)?.kind ?? input.kind;
+    if (kind !== input.kind) throw new ToolError('INVALID', `That central is a ${kind} central, and stays one`);
     const holder = entryForScope(scope.key);
     if (holder !== undefined && holder.record.centralId !== centralId) {
       throw new CentralScopeTakenError(holder.record);
@@ -211,6 +258,7 @@ export function createCentralRegistry(opts: CentralRegistryOptions = {}): Centra
       centralId,
       kind: input.kind,
       scopeRef: scope.scopeRef,
+      name: nameFor(input, centralId),
       cli: input.cli,
       permissionMode: input.permissionMode,
       toolsets: input.toolsets ? [...input.toolsets] : defaultToolsets(input.kind, input.cli),
@@ -219,6 +267,12 @@ export function createCentralRegistry(opts: CentralRegistryOptions = {}): Centra
       createdAt: previous?.record.createdAt ?? now(),
     };
     entries.set(centralId, { record, scopeKey: scope.key });
+    // A self seat lives as long as its terminal: nothing to bring back after a restart.
+    if (record.kind !== 'self') keepCentral(centralId, { kind: record.kind, name: record.name });
+    if (input.centralId === undefined && record.name !== null) {
+      const running = [...entries.values()].flatMap((e) => (e.record.name === null ? [] : [centralNameKey(e.record.name)]));
+      yieldName(record.name, centralId, new Set(running));
+    }
     notify();
     return copyOf(record);
   }
@@ -280,7 +334,8 @@ export function createCentralRegistry(opts: CentralRegistryOptions = {}): Centra
   }
 
   function list(): CentralRecord[] {
-    return [...entries.values()].map((entry) => copyOf(entry.record));
+    // Self seats (one per plain session) are no centrals: no list, picker, book or summary shows them.
+    return [...entries.values()].filter((entry) => entry.record.kind !== 'self').map((entry) => copyOf(entry.record));
   }
 
   function onChange(listener: () => void): () => void {
@@ -308,6 +363,20 @@ export function createCentralRegistry(opts: CentralRegistryOptions = {}): Centra
 
 /** The registry the server runs on. */
 export const centrals: CentralRegistry = createCentralRegistry();
+
+/** Writes each named central's name on its card when the two differ: a card from before names, or a name a restart had to number. */
+export function watchCentralNames(
+  registry: Pick<CentralRegistry, 'list' | 'onChange'>,
+  sessions: () => readonly Session[],
+  setName: (sessionId: string, name: string) => void,
+): () => void {
+  return registry.onChange(() => {
+    for (const { centralId, name } of registry.list()) {
+      const card = name === null ? null : resolveCentralSession(centralId, sessions());
+      if (name !== null && card !== null && card.central?.name !== name) setName(card.sessionId, name);
+    }
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Finding a central's session

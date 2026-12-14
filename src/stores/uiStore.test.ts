@@ -204,27 +204,18 @@ describe('uiStore', () => {
     });
   });
 
-  describe('toggleQueueViewMode', () => {
+  describe('setQueueViewMode (the shared ViewModeSwitch, Dec 10 2026)', () => {
     beforeEach(() => {
       localStorage.removeItem('queue-view-mode');
       useUiStore.setState({ queueViewMode: 'list' });
     });
 
-    it('toggles from list to card', () => {
-      useUiStore.getState().toggleQueueViewMode();
+    it('sets the picked mode and persists it under the old key', () => {
+      useUiStore.getState().setQueueViewMode('card');
       expect(useUiStore.getState().queueViewMode).toBe('card');
-    });
-
-    it('toggles back from card to list on a second call', () => {
-      useUiStore.getState().toggleQueueViewMode();
-      useUiStore.getState().toggleQueueViewMode();
-      expect(useUiStore.getState().queueViewMode).toBe('list');
-    });
-
-    it('persists the mode to localStorage', () => {
-      useUiStore.getState().toggleQueueViewMode();
       expect(localStorage.getItem('queue-view-mode')).toBe('card');
-      useUiStore.getState().toggleQueueViewMode();
+      useUiStore.getState().setQueueViewMode('list');
+      expect(useUiStore.getState().queueViewMode).toBe('list');
       expect(localStorage.getItem('queue-view-mode')).toBe('list');
     });
   });

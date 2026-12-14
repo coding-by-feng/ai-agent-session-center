@@ -126,4 +126,33 @@ describe('planHistoryResume', () => {
     expect(await planHistoryResume(CLAUDE_ID, '', roots)).toMatchObject({ cli: 'claude', workingDir: PROJECT });
     expect(await planHistoryResume(CODEX_ID, '', roots)).toMatchObject({ cli: 'codex', workingDir: PROJECT });
   });
+
+  it('Codex: the policy and folder of the last turn, not the first; the file is identified', async () => {
+    const id = '01a152a6-0000-7000-8000-000000000001';
+    const turn = (cwd: string, sandbox: string) => ({ type: 'turn_context', payload: { cwd, approval_policy: 'never', sandbox_policy: { type: sandbox } } });
+    writeFileSync(join(roots.codex, 'sessions', '2026', '10', '19', `rollout-2026-10-19T22-00-00-${id}.jsonl`), jsonl(
+      { type: 'session_meta', payload: { id, cwd: PROJECT } }, turn(PROJECT, 'read-only'), turn(`${PROJECT}/api`, 'danger-full-access'),
+    ));
+    const plan = await planHistoryResume(id, PROJECT, roots);
+    expect(plan).toMatchObject({ workingDir: PROJECT, lastDir: `${PROJECT}/api`, codexMode: { sandbox: 'danger-full-access', approval: 'never' } });
+    expect(plan?.fileId).toMatch(/^\d+:\d+:\d+$/);
+  });
+
+  it('Codex: a last turn that does not read is no mode, whatever came before', async () => {
+    const id = '01a152a6-0000-7000-8000-000000000002';
+    writeFileSync(join(roots.codex, 'sessions', '2026', '10', '19', `rollout-2026-10-19T22-00-01-${id}.jsonl`), jsonl(
+      { type: 'session_meta', payload: { id, cwd: PROJECT } },
+      { type: 'turn_context', payload: { cwd: PROJECT, approval_policy: 'never', sandbox_policy: { type: 'read-only' } } },
+      { type: 'turn_context', payload: { cwd: PROJECT, approval_policy: 'untrusted-new', sandbox_policy: { type: 'read-only' } } },
+    ));
+    expect((await planHistoryResume(id, PROJECT, roots))?.codexMode).toBeNull();
+  });
+
+  it('Codex: a turn written with an escaped type is read, as Codex reads it', async () => {
+    const id = '01a152a6-0000-7000-8000-000000000003';
+    const turn = (sandbox: string) => JSON.stringify({ type: 'turn_context', payload: { cwd: PROJECT, approval_policy: 'never', sandbox_policy: { type: sandbox } } });
+    writeFileSync(join(roots.codex, 'sessions', '2026', '10', '19', `rollout-2026-10-19T22-00-02-${id}.jsonl`),
+      `${JSON.stringify({ type: 'session_meta', payload: { id, cwd: PROJECT } })}\n${turn('read-only')}\n${turn('danger-full-access').replace('turn_context', 'turn_\\u0063ontext')}\n`);
+    expect((await planHistoryResume(id, PROJECT, roots))?.codexMode).toMatchObject({ sandbox: 'danger-full-access' });
+  });
 });

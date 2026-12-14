@@ -8,10 +8,14 @@
  * RestorePickerModal — visibility is entirely owned by useSessionSwitchHold,
  * this component just renders whatever it reports.
  */
-import { useEffect, useRef } from 'react';
+import { Fragment, useEffect, useRef } from 'react';
 import { useSessionSwitchHold } from '@/hooks/useSessionSwitchHold';
 import { isMac } from '@/lib/shortcutKeys';
-import { statusColor, statusOrCompacting } from '@/lib/sessionStatusStyle';
+import { statusColor, statusLabel, statusOrCompacting } from '@/lib/sessionStatusStyle';
+import { frameAge } from '@/lib/remoteStrip';
+import { isAgentKind } from '@/lib/agentKinds';
+import { switchItemKey, type RemoteSwitchItem } from '@/lib/sessionSwitchItems';
+import { launcherForKind } from '@/components/layout/cliLaunchers';
 import type { Session } from '@/types';
 import styles from '@/styles/modules/SessionSwitchOverlay.module.css';
 
@@ -32,8 +36,40 @@ function sessionName(s: Session): string {
   return s.title || s.projectName || s.sessionId.slice(0, 8);
 }
 
+/** Another computer's shared session: letting go opens that computer's window at it. */
+function RemoteRow({ item, now, highlighted, setRef, onCommit }: {
+  item: RemoteSwitchItem;
+  now: number;
+  highlighted: boolean;
+  setRef: (el: HTMLButtonElement | null) => void;
+  onCommit: () => void;
+}) {
+  const { session, computerName } = item;
+  const mark = launcherForKind(session.agent && isAgentKind(session.agent) ? session.agent : null);
+  const age = session.lastActivityAt === null ? null : frameAge(now - session.lastActivityAt);
+  const color = statusColor(session.status);
+  return (
+    <button
+      ref={setRef}
+      type="button"
+      className={`${styles.row}${highlighted ? ` ${styles.rowHighlighted}` : ''}`}
+      onClick={onCommit}
+      onMouseDown={(e) => e.stopPropagation()}
+      aria-label={`Open ${session.title} on ${computerName} (opens its window)`}
+      aria-current={highlighted}
+    >
+      <span className={styles.dot} style={{ background: color, boxShadow: `0 0 5px ${color}` }} aria-hidden="true" />
+      {mark && <span className={styles.mark} aria-hidden="true"><mark.Icon size={12} /></span>}
+      <span className={styles.title}>{session.title}</span>
+      {age && <span className={styles.project}>{age}</span>}
+      <span className={styles.status}>{statusLabel(session.status)}</span>
+      <span className={styles.opensWindow} aria-hidden="true" title="Opens that computer's window">↗</span>
+    </button>
+  );
+}
+
 export default function SessionSwitchOverlay() {
-  const { open, items, highlightedIndex, commit, cancel } = useSessionSwitchHold();
+  const { open, items, openedAt, highlightedIndex, commit, cancel } = useSessionSwitchHold();
   const rowRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   // Keep the highlighted row visible: the list is viewport-capped and
@@ -54,15 +90,32 @@ export default function SessionSwitchOverlay() {
           <span className={styles.hint}>hold {isMac ? '⌘' : 'Ctrl'} &middot; tap E or ↑↓</span>
         </div>
         <div className={styles.list}>
-          {items.map((session, index) => {
+          {items.map((item, index) => {
             const highlighted = index === highlightedIndex;
+            const setRef = (el: HTMLButtonElement | null) => { rowRefs.current[index] = el; };
+            if (item.kind === 'remote') {
+              const prev = items[index - 1];
+              const firstOfComputer = prev?.kind !== 'remote' || prev.computerId !== item.computerId;
+              return (
+                <Fragment key={switchItemKey(item)}>
+                  {firstOfComputer && (
+                    <div className={styles.groupHeader} aria-hidden="true">
+                      <span className={styles.groupName}>{item.computerName}</span>
+                      <span>{items.filter((i) => i.kind === 'remote' && i.computerId === item.computerId).length} shared</span>
+                    </div>
+                  )}
+                  <RemoteRow item={item} now={openedAt} highlighted={highlighted} setRef={setRef} onCommit={() => commit(index)} />
+                </Fragment>
+              );
+            }
+            const session = item.session;
             const shown = statusOrCompacting(session);
             const color = statusColor(shown);
             const name = sessionName(session);
             return (
               <button
-                key={session.sessionId}
-                ref={(el) => { rowRefs.current[index] = el; }}
+                key={switchItemKey(item)}
+                ref={setRef}
                 type="button"
                 className={`${styles.row}${highlighted ? ` ${styles.rowHighlighted}` : ''}`}
                 onClick={() => commit(index)}

@@ -1,10 +1,23 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { useState } from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 
 import DetailTabs from './DetailTabs';
+import { saveBrowserUrl } from '@/lib/browserUrl';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useNotesStore } from '@/stores/notesStore';
 import { useQueueStore } from '@/stores/queueStore';
+
+/**
+ * Opens a tab by its label (Dec 11 2026): from the strip, or from the ⋯ menu where COMMANDS, AI POPUPS and an idle
+ * AGENTS wait while closed.
+ */
+function openTab(label: string): void {
+  const inStrip = Array.from(document.querySelectorAll('[data-tab-strip] [data-tab]')).find((el) => el.textContent?.startsWith(label));
+  if (inStrip) { fireEvent.click(inStrip); return; }
+  fireEvent.click(screen.getByRole('button', { name: 'More tabs' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: label }));
+}
 
 describe('DetailTabs', () => {
   const defaultProps = {
@@ -12,7 +25,6 @@ describe('DetailTabs', () => {
     promptsContent: <div>Prompts Content</div>,
     aiPopupsContent: <div>AI Popups Content</div>,
     projectContent: <div>Project Content</div>,
-    queueContent: <div>Queue Content</div>,
   };
 
   beforeEach(() => {
@@ -20,15 +32,12 @@ describe('DetailTabs', () => {
     try { localStorage.removeItem('active-tab'); } catch { /* ignore */ }
   });
 
-  it('renders all 7 tab buttons', () => {
+  it('shows TERMINAL, CONVERSATION and PROJECT, with COMMANDS, AI POPUPS and AGENTS under ⋯ (Dec 11 2026)', () => {
     render(<DetailTabs {...defaultProps} />);
-    expect(screen.getByText('PROJECT')).toBeInTheDocument();
-    expect(screen.getByText('TERMINAL')).toBeInTheDocument();
-    expect(screen.getByText('COMMANDS')).toBeInTheDocument();
-    expect(screen.getByText('CONVERSATION')).toBeInTheDocument();
-    expect(screen.getByText('AI POPUPS')).toBeInTheDocument();
-    expect(screen.getByText('AGENTS')).toBeInTheDocument();
-    expect(screen.getByText('QUEUE')).toBeInTheDocument();
+    const strip = Array.from(document.querySelectorAll('[data-tab-strip] [data-tab]')).map((el) => (el as HTMLElement).dataset.tab);
+    expect(strip).toEqual(['terminal', 'conversation', 'project']);
+    fireEvent.click(screen.getByRole('button', { name: 'More tabs' }));
+    expect(screen.getAllByRole('menuitem').map((el) => el.textContent)).toEqual(['COMMANDS', 'AI POPUPS', 'AGENTS']);
     // NOTES left the desktop tabs (Nov 18 2026); the phone's Info › Notes keeps them.
     expect(screen.queryByText('NOTES')).toBeNull();
   });
@@ -46,33 +55,27 @@ describe('DetailTabs', () => {
 
   it('switches to AI popups tab on click', () => {
     render(<DetailTabs {...defaultProps} />);
-    fireEvent.click(screen.getByText('AI POPUPS'));
+    openTab('AI POPUPS');
     expect(screen.getByText('AI Popups Content')).toBeInTheDocument();
-  });
-
-  it('switches to queue tab on click', () => {
-    render(<DetailTabs {...defaultProps} />);
-    fireEvent.click(screen.getByText('QUEUE'));
-    expect(screen.getByText('Queue Content')).toBeInTheDocument();
   });
 
   it('calls onTabChange callback when tab changes', () => {
     const onTabChange = vi.fn();
     render(<DetailTabs {...defaultProps} onTabChange={onTabChange} />);
-    fireEvent.click(screen.getByText('QUEUE'));
-    expect(onTabChange).toHaveBeenCalledWith('queue');
+    openTab('AI POPUPS');
+    expect(onTabChange).toHaveBeenCalledWith('aiPopups');
   });
 
   it('persists active tab to localStorage', () => {
     render(<DetailTabs {...defaultProps} />);
-    fireEvent.click(screen.getByText('QUEUE'));
-    expect(localStorage.getItem('active-tab')).toBe('queue');
+    openTab('AI POPUPS');
+    expect(localStorage.getItem('active-tab')).toBe('aiPopups');
   });
 
   it('restores active tab from localStorage', () => {
-    localStorage.setItem('active-tab', 'queue');
+    localStorage.setItem('active-tab', 'aiPopups');
     render(<DetailTabs {...defaultProps} />);
-    expect(screen.getByText('Queue Content')).toBeInTheDocument();
+    expect(screen.getByText('AI Popups Content')).toBeInTheDocument();
   });
 
   it('a stored NOTES tab (removed Nov 18 2026) opens TERMINAL instead', () => {
@@ -88,7 +91,6 @@ describe('DetailTabs — open Project in a native window', () => {
     promptsContent: <div>Prompts Content</div>,
     aiPopupsContent: <div>AI Popups Content</div>,
     projectContent: <div>Project Content</div>,
-    queueContent: <div>Queue Content</div>,
   };
   const seedSession = (projectPath?: string) => {
     useSessionStore.setState({
@@ -100,6 +102,33 @@ describe('DetailTabs — open Project in a native window', () => {
     useSessionStore.setState({ sessions: new Map() });
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  it('detaches BROWSER: the session\'s saved page opens in its own window (Dec 14 2026)', () => {
+    const openBrowserWindow = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal('electronAPI', { openBrowserWindow });
+    saveBrowserUrl('s1', 'http://localhost:5173/');
+    render(<DetailTabs {...defaultProps} browserContent={<div>Browser Content</div>} sessionId="s1" />);
+    fireEvent.click(screen.getByLabelText('Detach Browser into its own window'));
+    expect(openBrowserWindow).toHaveBeenCalledWith({ url: 'http://localhost:5173/' });
+    localStorage.removeItem('browser-url:s1');
+  });
+
+  it('detaching BROWSER with no page yet shows the Browser tab instead', () => {
+    const openBrowserWindow = vi.fn();
+    vi.stubGlobal('electronAPI', { openBrowserWindow });
+    localStorage.removeItem('browser-url:s2');
+    render(<DetailTabs {...defaultProps} browserContent={<div>Browser Content</div>} sessionId="s2" />);
+    expect(localStorage.getItem('active-tab')).not.toBe('browser');
+    fireEvent.click(screen.getByLabelText('Detach Browser into its own window'));
+    expect(openBrowserWindow).not.toHaveBeenCalled();
+    expect(localStorage.getItem('active-tab')).toBe('browser');
+  });
+
+  it('offers no BROWSER detach outside the desktop app', () => {
+    vi.stubGlobal('electronAPI', undefined);
+    render(<DetailTabs {...defaultProps} browserContent={<div>Browser Content</div>} sessionId="s1" />);
+    expect(screen.queryByLabelText('Detach Browser into its own window')).toBeNull();
   });
 
   it('opens the native project window (Electron) with the session path', () => {
@@ -203,12 +232,7 @@ describe('DetailTabs — QUEUE count badge', () => {
     promptsContent: <div>Prompts Content</div>,
     aiPopupsContent: <div>AI Popups Content</div>,
     projectContent: <div>Project Content</div>,
-    queueContent: <div>Queue Content</div>,
   };
-
-  const tabText = (tabId: string) =>
-    document.querySelector(`[data-tab="${tabId}"]`)?.textContent ?? '';
-
 
   const seedQueue = (sessionId: string, count: number) => {
     useQueueStore.setState({
@@ -234,44 +258,14 @@ describe('DetailTabs — QUEUE count badge', () => {
     vi.restoreAllMocks();
   });
 
-  it('badges the QUEUE tab with its count', () => {
+  it('has no QUEUE tab: the queue is the area under the terminal (Dec 2 2026)', () => {
     seedQueue('s1', 2);
-
+    localStorage.setItem('active-tab', 'queue');
     render(<DetailTabs {...defaultProps} sessionId="s1" />);
-
-    expect(tabText('queue')).toBe('QUEUE2');
-  });
-
-  it('shows no chip when the queue is empty', () => {
-    seedQueue('s1', 0);
-
-    render(<DetailTabs {...defaultProps} sessionId="s1" />);
-
-    expect(tabText('queue')).toBe('QUEUE');
-  });
-
-  it('counts only the displayed session', () => {
-    seedQueue('other', 5);
-
-    render(<DetailTabs {...defaultProps} sessionId="s1" />);
-
-    expect(tabText('queue')).toBe('QUEUE');
-  });
-
-  it('caps the badge at 99+ so a long count cannot stretch the tab bar', () => {
-    seedQueue('s1', 120);
-
-    render(<DetailTabs {...defaultProps} sessionId="s1" />);
-
-    expect(tabText('queue')).toBe('QUEUE99+');
-  });
-
-  it('labels the count for screen readers instead of a bare digit', () => {
-    seedQueue('s1', 4);
-
-    render(<DetailTabs {...defaultProps} sessionId="s1" />);
-
-    expect(screen.getByLabelText('4 queued prompts')).toBeInTheDocument();
+    expect(document.querySelector('[data-tab="queue"]')).toBeNull();
+    expect(screen.queryByText('QUEUE')).toBeNull();
+    // A saved choice of it shows the terminal.
+    expect(document.querySelector('[data-tab="terminal"]')?.className).toMatch(/active/);
   });
 
   it('no longer fetches notes: there is no NOTES tab to badge', () => {
@@ -293,7 +287,6 @@ describe('DetailTabs — AGENTS tab', () => {
     promptsContent: <div>Prompts Content</div>,
     aiPopupsContent: <div>AI Popups Content</div>,
     projectContent: <div>Project Content</div>,
-    queueContent: <div>Queue Content</div>,
     agentsContent: <div>Agents Content</div>,
   };
 
@@ -320,7 +313,7 @@ describe('DetailTabs — AGENTS tab', () => {
 
   it('shows the AGENTS tab content when clicked', () => {
     render(<DetailTabs {...defaultProps} sessionId="s1" />);
-    fireEvent.click(screen.getByText('AGENTS'));
+    openTab('AGENTS');
     expect(screen.getByText('Agents Content')).toBeInTheDocument();
   });
 
@@ -331,17 +324,19 @@ describe('DetailTabs — AGENTS tab', () => {
     expect(screen.getByLabelText('2 agents working or waiting on you')).toBeInTheDocument();
   });
 
-  it('shows no chip when no agent is working', () => {
+  it('moves under ⋯ with no chip when no agent is working (Dec 11 2026)', () => {
     seedSession([run('c', 'done')]);
     render(<DetailTabs {...defaultProps} sessionId="s1" />);
-    expect(document.querySelector('[data-tab="agents"]')?.textContent).toBe('AGENTS');
+    expect(document.querySelector('[data-tab="agents"]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'More tabs' }));
+    expect(screen.getByRole('menuitem', { name: 'AGENTS' })).toBeInTheDocument();
   });
 });
 
 describe('DetailTabs — active tab stays in view', () => {
   const props = {
     terminalContent: <div />, promptsContent: <div />, aiPopupsContent: <div />, projectContent: <div />,
-    queueContent: <div />, agentsContent: <div>Agents Content</div>,
+    agentsContent: <div>Agents Content</div>,
   };
 
   afterEach(() => {
@@ -375,7 +370,6 @@ describe('DetailTabs — the ACTIVITY tab of a central session', () => {
     promptsContent: <div>Prompts Content</div>,
     aiPopupsContent: <div>AI Popups Content</div>,
     projectContent: <div>Project Content</div>,
-    queueContent: <div>Queue Content</div>,
     agentsContent: <div>Agents Content</div>,
   };
   const withActivity = { ...baseProps, activityContent: <div>Activity Content</div> };
@@ -388,17 +382,17 @@ describe('DetailTabs — the ACTIVITY tab of a central session', () => {
     try { localStorage.clear(); } catch { /* ignore */ }
   });
 
-  it('is not a tab for a session that is no central: the strip stays the seven it had', () => {
+  it('is not a tab for a session that is no central: the strip stays as it was', () => {
     render(<DetailTabs {...baseProps} />);
 
-    expect(tabIds()).toEqual(['project', 'terminal', 'commands', 'conversation', 'aiPopups', 'queue', 'agents']);
+    expect(tabIds()).toEqual(['terminal', 'conversation', 'project']);
     expect(screen.queryByText('ACTIVITY')).toBeNull();
   });
 
   it('is the last tab, after AGENTS, when the panel gives it content', () => {
     render(<DetailTabs {...withActivity} />);
 
-    expect(tabIds()).toEqual(['project', 'terminal', 'commands', 'conversation', 'aiPopups', 'queue', 'agents', 'activity']);
+    expect(tabIds()).toEqual(['terminal', 'conversation', 'project', 'activity']);
     expect(screen.getByText('ACTIVITY')).toBeInTheDocument();
   });
 
@@ -467,10 +461,120 @@ describe('DetailTabs — the ACTIVITY tab of a central session', () => {
   it('leaves the other tabs as they were', () => {
     render(<DetailTabs {...withActivity} />);
 
-    fireEvent.click(screen.getByText('QUEUE'));
-    expect(screen.getByText('Queue Content')).toBeInTheDocument();
-    fireEvent.click(screen.getByText('AGENTS'));
+    openTab('AI POPUPS');
+    expect(screen.getByText('AI Popups Content')).toBeInTheDocument();
+    openTab('AGENTS');
     expect(screen.getByText('Agents Content')).toBeInTheDocument();
     expect(screen.queryByText('Activity Content')).toBeNull();
+  });
+});
+
+describe('DetailTabs — CALL tab (Dec 3 2026)', () => {
+  const props = {
+    terminalContent: <div>Terminal Content</div>,
+    promptsContent: <div>Prompts Content</div>,
+    projectContent: <div>Project Content</div>,
+  };
+
+  beforeEach(() => {
+    try { localStorage.removeItem('active-tab'); } catch { /* ignore */ }
+  });
+
+  it('is there only for the session in a call, last in the row, with a dot while live', () => {
+    const { rerender } = render(<DetailTabs {...props} />);
+    expect(screen.queryByText('CALL')).toBeNull();
+    rerender(<DetailTabs {...props} callContent={<div>Call Content</div>} callLive />);
+    const strip = document.querySelector('[data-tab-strip]')!;
+    const ids = Array.from(strip.querySelectorAll('[data-tab]')).map((b) => b.getAttribute('data-tab'));
+    expect(ids[ids.length - 1]).toBe('call');
+    expect(screen.getByLabelText('Call live')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('CALL'));
+    expect(screen.getByText('Call Content')).toBeInTheDocument();
+    rerender(<DetailTabs {...props} callContent={<div>Call Content</div>} callLive={false} />);
+    expect(screen.queryByLabelText('Call live')).toBeNull();
+  });
+
+  it('is never saved as the remembered tab, so a later call does not open on it', () => {
+    localStorage.setItem('active-tab', 'conversation');
+    render(<DetailTabs {...props} callContent={<div>Call Content</div>} />);
+    fireEvent.click(screen.getByText('CALL'));
+    expect(localStorage.getItem('active-tab')).toBe('conversation');
+  });
+
+  it('falls back to the terminal once the call is gone', () => {
+    const { rerender } = render(<DetailTabs {...props} callContent={<div>Call Content</div>} />);
+    fireEvent.click(screen.getByText('CALL'));
+    rerender(<DetailTabs {...props} />);
+    expect(screen.queryByText('Call Content')).toBeNull();
+    expect(screen.getByText('Terminal Content')).toBeVisible();
+  });
+});
+
+describe('DetailTabs: BROWSER tab (Dec 8 2026)', () => {
+  const props = {
+    terminalContent: <div>Terminal Content</div>,
+    promptsContent: <div>Prompts Content</div>,
+    projectContent: <div>Project Content</div>,
+    sessionId: 's1',
+  };
+  beforeEach(() => {
+    try { localStorage.clear(); } catch { /* ignore */ }
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1400 });
+  });
+
+  const tabIds = () => Array.from(document.querySelectorAll('[data-tab]')).map((el) => el.getAttribute('data-tab'));
+
+  it('is there only when the panel gives it content, right after PROJECT', () => {
+    const { unmount } = render(<DetailTabs {...props} />);
+    expect(tabIds()).not.toContain('browser');
+    unmount();
+    render(<DetailTabs {...props} browserContent={<div>Browser Content</div>} />);
+    expect(tabIds().slice(0, 4)).toEqual(['terminal', 'conversation', 'project', 'browser']);
+    fireEvent.click(screen.getByText('BROWSER'));
+    expect(screen.getByText('Browser Content')).toBeInTheDocument();
+  });
+
+  it('the split pairs TERMINAL with the BROWSER once it was opened, and PROJECT again when that is opened', () => {
+    render(<DetailTabs {...props} browserContent={<div>Browser Content</div>} />);
+    fireEvent.click(screen.getByText('BROWSER'));
+    const browserTab = document.querySelector('[data-tab="browser"]')!;
+    fireEvent.click(browserTab.querySelector('[aria-label="Merge with Terminal"]')!);
+    expect(screen.getByText('Terminal Content')).toBeInTheDocument();
+    expect(screen.getByText('Browser Content')).toBeInTheDocument();
+    expect(localStorage.getItem('split-pair:s1')).toBe('browser');
+
+    // On PROJECT the merge icon moves the split there instead of ending it.
+    const projectTab = document.querySelector('[data-tab="project"]')!;
+    fireEvent.click(projectTab.querySelector('[aria-label="Merge with Terminal"]')!);
+    expect(localStorage.getItem('split-pair:s1')).toBe('project');
+    expect(screen.getByText('Project Content')).toBeInTheDocument();
+    // BROWSER stays mounted (hidden) once opened, so its page isn't reloaded: exactly one copy.
+    expect(screen.getAllByText('Browser Content')).toHaveLength(1);
+    expect(localStorage.getItem('split-terminal-project:s1')).toBe('1');
+  });
+
+  it('PROJECT keeps its state (an unsaved draft) through split toggles and pair changes', () => {
+    function Draft() {
+      const [text, setText] = useState('');
+      return <textarea aria-label="draft" value={text} onChange={(e) => setText(e.target.value)} />;
+    }
+    render(<DetailTabs {...props} projectContent={<Draft />} browserContent={<div>Browser Content</div>} />);
+    fireEvent.click(screen.getByText('PROJECT'));
+    fireEvent.change(screen.getByLabelText('draft'), { target: { value: 'unsaved' } });
+    const projectTab = () => document.querySelector('[data-tab="project"]')!;
+    const browserTab = () => document.querySelector('[data-tab="browser"]')!;
+    fireEvent.click(projectTab().querySelector('[aria-label="Merge with Terminal"]')!); // split on, PROJECT in it
+    expect((screen.getByLabelText('draft') as HTMLTextAreaElement).value).toBe('unsaved');
+    fireEvent.click(screen.getByText('BROWSER')); // BROWSER takes the split
+    fireEvent.click(browserTab().querySelector('[aria-label="Separate tabs"]')!); // split off
+    fireEvent.click(screen.getByText('PROJECT'));
+    expect((screen.getByLabelText('draft') as HTMLTextAreaElement).value).toBe('unsaved');
+    expect(screen.getAllByLabelText('draft')).toHaveLength(1);
+  });
+
+  it('only PROJECT has the detach-into-a-window icon', () => {
+    render(<DetailTabs {...props} browserContent={<div>Browser Content</div>} />);
+    const browserTab = document.querySelector('[data-tab="browser"]')!;
+    expect(browserTab.querySelector('[aria-label="Detach Project into its own window"]')).toBeNull();
   });
 });

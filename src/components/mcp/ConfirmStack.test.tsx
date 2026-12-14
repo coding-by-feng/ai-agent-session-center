@@ -266,4 +266,19 @@ describe('ConfirmStack', () => {
     act(() => vi.advanceTimersByTime(ALLOW_DELAY_MS));
     expect(allowOf(/Ask b/)).toBeEnabled();
   });
+
+  it("Always allow arms with Allow once, then calls answer(cardId,'always'); never offered for an outward tool", () => {
+    render(<ConfirmStack />);
+    show(view());
+    const always = screen.getByRole('button', { name: /^Always allow/ });
+    expect(always).toBeDisabled();
+    act(() => vi.advanceTimersByTime(ALLOW_DELAY_MS));
+    fireEvent.click(always);
+    expect(answer).toHaveBeenCalledWith('card-1', 'always');
+    cleanup();
+    render(<ConfirmStack />);
+    show(view({ cardId: 'card-2', risk: 'outward' }));
+    expect(screen.queryByRole('button', { name: /^Always allow/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Allow once' })).toBeInTheDocument();
+  });
 });

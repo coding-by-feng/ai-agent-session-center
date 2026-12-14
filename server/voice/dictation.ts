@@ -41,6 +41,10 @@ export interface TranscribeInput {
   apiKey: string;
   audio: Buffer;
   mime: string;
+  /** contextPack.dictationPrompt: the words to spell the way this person does (Dec 8 2026); left out when empty. */
+  prompt?: string;
+  /** An ISO-639-1 code when the person pinned their language; left out to let the model detect it. */
+  language?: string;
 }
 
 type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
@@ -59,6 +63,8 @@ export async function transcribeAudio(input: TranscribeInput, fetchImpl: FetchLi
   form.append('file', new File([new Uint8Array(input.audio)], name, { type: input.mime }));
   form.append('model', TRANSCRIBE_MODEL);
   form.append('response_format', 'json');
+  if (input.prompt) form.append('prompt', input.prompt);
+  if (input.language) form.append('language', input.language);
   let res: Response;
   try {
     res = await fetchImpl(TRANSCRIBE_URL, {

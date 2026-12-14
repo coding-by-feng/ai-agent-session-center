@@ -714,6 +714,24 @@
 
 .noticeLabel { font-weight: 600; }
 
+/* Claude's informational lines ("notice"): neutral, not the warning tint (Dec 9 2026). */
+.noticeInfo { background: var(--ph-fill); }
+.noticeInfo .noticeIcon { color: var(--ph-text-secondary); }
+
+.noticeText {
+  margin: 0;
+  color: var(--ph-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.noticeText code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--ph-fill-strong);
+  font-family: var(--ph-font-mono);
+  font-size: 0.92em;
+}
+
 /* ---- Slash commands ---- */
 
 .command {
@@ -758,6 +776,23 @@
   color: var(--ph-text);
   font-family: var(--ph-font-mono);
   font-size: 0.86em;
+}
+
+/* A /btw side answer (Dec 14 2026): prose under its pill, the CLI's own line breaks kept (pre-wrap) once the
+   terminal's soft wraps are undone, with the answer's Copy glyph under it. */
+.btwAnswer {
+  align-self: stretch;
+  min-width: 0;
+}
+
+.btwText {
+  margin: 0;
+  color: var(--ph-text);
+  font-family: var(--ph-font);
+  font-size: var(--ph-size-body);
+  line-height: var(--ph-line-body);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* ---- Question: an agent's multiple-choice question, answered in the chat (Nov 2 2026) ---- */
@@ -1088,3 +1123,66 @@
 @media (prefers-reduced-motion: reduce) {
   .answerBtn { transition: none; }
 }
+
+/* Thinking folded into the next row (Dec 11 2026): a small bulb + time instead of its own "Thought" row. */
+.thoughtMark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  color: var(--ph-text-secondary);
+  font-size: var(--ph-size-secondary);
+  line-height: var(--ph-line-secondary);
+  font-variant-numeric: tabular-nums;
+}
+/* On a reply: at the start of its first line, the text flowing on beside it. */
+.thoughtFloat {
+  float: left;
+  margin: 2px 8px 0 0;
+}
+
+/* An answer's actions as icon buttons, at its end on the right (Dec 11 2026). */
+.answerActionsCompact {
+  justify-content: flex-end;
+  /* 32px drawn + 12px gap = 44px apart, so the touch areas below meet without overlapping. */
+  gap: 12px;
+  margin-top: 4px;
+  clear: both;
+}
+/* Light glyphs, not bordered cards (Dec 14 2026): two 44px white boxes under every answer outweighed the text.
+   The drawn button is 32px with a fill only on hover/press; on touch, ::before keeps the 44px target. */
+.answerIcon {
+  position: relative;
+  gap: 4px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0 6px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--ph-text-secondary);
+}
+/* Copy's label span is empty until it says "Copied": hidden, it adds no gap, so the glyph sits square. */
+.answerIcon > span:empty { display: none; }
+.answerIcon::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .answerIcon::before { display: none; }
+}
+
+/* The live compacting row's spinner (CompactingRow). */
+.compactingSpinner {
+  display: inline-block;
+  width: 0.8em;
+  height: 0.8em;
+  margin-right: 6px;
+  vertical-align: -0.1em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: compactingSpin 900ms linear infinite;
+}
+@keyframes compactingSpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .compactingSpinner { animation: none; } }

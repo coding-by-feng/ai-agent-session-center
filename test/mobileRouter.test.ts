@@ -539,6 +539,14 @@ describe('buildPairingLink', () => {
     expect(params.get('pub')).toBe('45.63.31.79');
   });
 
+  it('names the home-network TLS pin as fp= before p= (Nov 28 2026)', () => {
+    const fp = '0123456789abcdef'.repeat(4);
+    const link = buildPairingLink({ name: 'Mac', port: 3333, lan: '192.168.1.2', tailnet: null, tlsFingerprint: fp }, 'MACCODE234');
+    const params = new URLSearchParams(link.split('#')[1]);
+    expect([...params.keys()]).toEqual(['v', 'name', 'lan', 'fp', 'p', 'mc']);
+    expect(params.get('fp')).toBe(fp);
+  });
+
   it('names none when no public address is set', () => {
     const link = buildPairingLink({ name: 'Mac', port: 3333, lan: '192.168.1.2', tailnet: null, publicAddress: null }, 'MACCODE234');
     expect(new URLSearchParams(link.split('#')[1]).has('pub')).toBe(false);

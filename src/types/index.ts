@@ -30,6 +30,7 @@ export type {
   PendingRequestQuestion,
   PromptSuggestion,
   Session,
+  AgentHistoryEntry,
   BufferedEvent,
   HandleEventResult,
   PendingResume,
@@ -188,6 +189,7 @@ export type {
 
 // Central sessions (the marker a terminal config and a session card carry, the launch request, the live list)
 export type {
+  BuiltinSeatId,
   CentralKind,
   CentralLaunchRequest,
   CentralSummary,
@@ -273,3 +275,5 @@ export type {
   ResourceCompare,
   ResourcesApiResponse,
 } from './resources.js';
+
+export type { RaisedAlert, AlertsUpdateMessage } from './alert.js';

@@ -34,13 +34,47 @@
 /* Centred splash used before the dashboard mounts (auth check, boot error). */
 .bootScreen {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 16px;
   height: 100vh;
   height: 100dvh;
   background: var(--bg-primary);
   color: var(--text-secondary);
   font-family: var(--font-mono);
+}
+
+/* The boot mark (BootMark.tsx; index.html carries a static copy with the same sizes): the bot inside a ring whose
+   accent arc turns once a second. Reduced motion keeps the ring still; the label alone says it is loading. */
+.bootRing {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+}
+
+.bootRing::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 3px solid color-mix(in srgb, var(--accent-cyan, #00e5ff) 20%, transparent);
+  border-top-color: var(--accent-cyan, #00e5ff);
+  animation: bootSpin 1s linear infinite;
+}
+
+.bootLabel {
+  font-size: 13px;
+}
+
+@keyframes bootSpin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bootRing::before { animation: none; }
 }
 
 /* Suspense fallback for the lazily-loaded dashboard shell. */

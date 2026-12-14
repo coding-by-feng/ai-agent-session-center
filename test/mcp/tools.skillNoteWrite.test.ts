@@ -1,6 +1,7 @@
 // test/mcp/tools.skillNoteWrite.test.ts — the skill-notes toolset's P3 writes (server/mcp/tools/skillNoteWrite.ts):
 // `skillnote_set_favorite`, `skillnote_set_tags` and `skillnote_set_abbr`, each one POST /skill-notes/ops on a fake
 // client. The route itself is in skillNoteOpsRouter.test.ts; the window's side is src/lib/skillNoteOps.ts.
+import { MAX_TAGS } from '../../src/lib/skillNotes.js';
 import { describe, expect, it, vi } from 'vitest';
 import { allTools } from '../../server/mcp/registry.js';
 import { fail, makeCtx, ok, run, runRefused } from './toolHarness.js';
@@ -101,7 +102,9 @@ describe('the skill-note tools', () => {
     expect(tags.tags.safeParse(['x'.repeat(25)]).success).toBe(false);
     for (const folded of ['a--b', '-a', 'a-']) expect(tags.tags.safeParse([folded]).success, folded).toBe(false);
     expect(tags.tags.safeParse(['a', '_x', 'a-b-c']).success).toBe(true);
-    expect(tags.tags.safeParse(Array.from({ length: 11 }, (_, i) => `t${i}`)).success).toBe(false);
+    // The window's own cap (MAX_TAGS, 12): a full list is kept, one more is refused (Dec 2 2026; was 10).
+    expect(tags.tags.safeParse(Array.from({ length: MAX_TAGS }, (_, i) => `t${i}`)).success).toBe(true);
+    expect(tags.tags.safeParse(Array.from({ length: MAX_TAGS + 1 }, (_, i) => `t${i}`)).success).toBe(false);
     expect(tags.tags.safeParse(Array.from({ length: 10 }, (_, i) => `t${i}`)).success).toBe(true);
 
     const abbr = fieldsOf('skillnote_set_abbr');

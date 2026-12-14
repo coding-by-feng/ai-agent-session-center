@@ -1,11 +1,16 @@
 // voiceRouter.ts — the voice call's routes (mounted under /api, after authMiddleware and the phone allow-list).
 //
 //   GET  /voice/status            can a call start: key set, Voice central ready (and shared), a call in progress
-//   POST /voice/call  { sdp }     start a call from the device's WebRTC SDP offer → { callId, sdp: answer }
+//   POST /voice/call  { sdp, sessionId? }  start a call from the device's WebRTC SDP offer → { callId, sdp: answer };
+//                                 with sessionId, a call to that one session (sessionBrain.ts, Dec 2 2026), no central
 //   POST /voice/call/:id/end      end that call (this Mac: any call; a remote device: only its own)
 //   GET  /voice/call/:id/progress what the Voice central is doing for that call (callProgress.ts), same owner rule
+//   POST /voice/call/:id/attach   a photo, video or file from the call screen's ＋ Add (raw bytes, Nov 24 2026),
+//                                 held for the person's next question (callAttach.ts); same owner rule
+//   POST /voice/call/:id/skill { name }  a /command or $skill for the next question
+//   DELETE /voice/call/:id/attach/:attachId  take one back before the question
 //   GET  /voice/settings          this Mac only: the settings, never the key
-//   PUT  /voice/settings          this Mac only: { apiKey?, voice?, brainCentralId? }
+//   PUT  /voice/settings          this Mac only: { apiKey?, voice?, brainCentralId?, language?, vocabularyFromPrompts? }
 //   POST /voice/dictate { audio, mime }  a held-🎙 clip from the phone app → { text } (dictation.ts). It needs the
 //                                 key but no Voice central: the text goes back to the page's own input box, and
 //                                 the routes that send a prompt check the session as they always do.
@@ -14,12 +19,19 @@
 // can name any session, and a phone can already read a shared central's chat, so sharing it is the consent.
 
 import express, { Router } from 'express';
+import { rmSync } from 'fs';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { z } from 'zod';
 import log from '../logger.js';
 import { CallBusyError, mayControl, type ActiveCall, type CallOwner } from './callManager.js';
+import type { SessionTarget } from './sessionBrain.js';
 import type { CallProgressView } from './callProgress.js';
+import {
+  CALL_ATTACH_MAX_BYTES, attachmentKind, cleanFileName, extensionFor, saveCallUpload, skillPick, MAX_CALL_ATTACHMENTS,
+  type CallAttachment,
+} from './callAttach.js';
 import { LiveApiError, type LiveFailure } from './liveApi.js';
+import { LANGUAGES, type Language } from './contextPack.js';
 import { DICTATION_MIME_TYPES, type TranscribeInput } from './dictation.js';
 import {
   publicVoiceSettings, VOICE_NAME_RE, type VoiceSettings, type VoiceSettingsPatch,
@@ -50,7 +62,7 @@ export const DICTATIONS_PER_MINUTE = 20;
 /** Remote callers counted apart; past this many, the oldest count is dropped. */
 const DICTATION_CALLERS_MAX = 64;
 
-export type BrainState = 'ready' | 'no_central' | 'not_running' | 'centrals_off';
+export type BrainState = 'ready' | 'no_central' | 'no_choice' | 'not_running' | 'centrals_off';
 
 export interface BrainStatus {
   state: BrainState;
@@ -67,22 +79,55 @@ export interface VoiceRouterDeps {
   settings(): VoiceSettings;
   saveSettings(patch: VoiceSettingsPatch): VoiceSettings;
   brain(): BrainStatus;
-  startCall(input: { sdp: string; owner: CallOwner }): Promise<{ callId: string; sdp: string }>;
+  startCall(input: { sdp: string; owner: CallOwner; target?: SessionTarget | null }): Promise<{ callId: string; sdp: string }>;
+  /** May this caller call that session (Dec 2 2026)? Its target, or why not. */
+  sessionTarget?(sessionId: string, owner: CallOwner): SessionCallCheck;
   endCall(callId: string, caller: CallOwner): boolean;
   activeCall(): ActiveCall | null;
   /** The progress of that call for this caller (callProgress.ts), or null when there is none they may see. */
   callProgress?(callId: string, caller: CallOwner): CallProgressView | null;
-  /** A clip's words, through OpenAI (dictation.ts); throws LiveApiError. */
-  transcribe(input: TranscribeInput): Promise<string>;
+  /** A clip's words, through OpenAI (dictation.ts), with this caller's vocabulary; throws LiveApiError. */
+  transcribe(input: TranscribeInput, owner: CallOwner): Promise<string>;
+  /** What that call holds for its next question, for this caller (callAttach.ts), or null for another call or device. */
+  callAttachments?(callId: string, caller: CallOwner): CallAttachments | null;
+  /** Where attached files are saved; the prompt-media folder by default. */
+  attachDir?: string;
   now?(): number;
 }
 
-const callBody = z.object({ sdp: z.string().min(1).max(SDP_MAX) }).strict();
+export type SessionCallCheck =
+  | { ok: true; target: SessionTarget }
+  | { ok: false; status: number; code: string; error: string };
+
+/** The part of a live call the ＋ Add routes use (voiceCall.ts). */
+export interface CallAttachments {
+  attach(item: Omit<CallAttachment, 'id'>): CallAttachment | null;
+  detach(id: string): boolean;
+  pending(): readonly CallAttachment[];
+}
+
+const skillBody = z.object({ name: z.string().min(2).max(81) }).strict();
+
+const shown = ({ id, kind, name }: CallAttachment) => ({ id, kind, name });
+
+/** A header's value, URL-decoded when it can be. */
+function headerText(req: Request, name: string): string {
+  const raw = req.headers[name];
+  const v = Array.isArray(raw) ? raw[0] ?? '' : raw ?? '';
+  try { return decodeURIComponent(v); } catch { return v; }
+}
+
+const callBody = z.object({
+  sdp: z.string().min(1).max(SDP_MAX),
+  sessionId: z.string().min(1).max(256).optional(),
+}).strict();
 
 const settingsBody = z.object({
   apiKey: z.string().trim().min(20).max(300).regex(/^\S+$/).nullable().optional(),
   voice: z.string().regex(VOICE_NAME_RE).optional(),
   brainCentralId: z.string().min(1).max(128).nullable().optional(),
+  language: z.enum(LANGUAGES as [Language, ...Language[]]).optional(),
+  vocabularyFromPrompts: z.boolean().optional(),
 }).strict();
 
 const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
@@ -94,7 +139,8 @@ const dictateBody = z.object({
 }).strict();
 
 const BRAIN_REFUSAL: Record<Exclude<BrainState, 'ready'>, string> = {
-  no_central: 'No Voice central: keep exactly one global central session running in AASC.',
+  no_central: 'No Voice central: start a global central session in AASC.',
+  no_choice: 'Choose a Voice central in Settings → ADVANCED: several global centrals are running.',
   not_running: 'The Voice central is not running: reconnect it in AASC.',
   centrals_off: 'Central sessions are off: turn them on in Settings → ADVANCED and restart AASC.',
 };
@@ -177,16 +223,25 @@ export function createVoiceRouter(deps: VoiceRouterDeps): Router {
     const parsed = callBody.safeParse(req.body);
     if (!parsed.success) { refuse(res, 400, 'invalid', `sdp is required, at most ${SDP_MAX} characters`); return; }
     if (deps.settings().apiKey === null) { refuse(res, 409, 'no_key', 'Add an OpenAI API key in Settings → Voice on this Mac.'); return; }
-    const brain = deps.brain();
-    if (brain.state !== 'ready') { refuse(res, 409, brain.state, BRAIN_REFUSAL[brain.state]); return; }
     const owner = ownerOf(req);
-    if (!owner.isLocal && !brain.shared) {
-      refuse(res, 403, 'not_shared', 'Share the Voice central with remote devices (📡 on its card) to call it from this device.');
-      return;
+    let target: SessionTarget | null = null;
+    if (parsed.data.sessionId !== undefined) {
+      // A call to one session needs no Voice central (Dec 2 2026).
+      const check = deps.sessionTarget?.(parsed.data.sessionId, owner)
+        ?? { ok: false as const, status: 404, code: 'not_found', error: 'That session is not here.' };
+      if (!check.ok) { refuse(res, check.status, check.code, check.error); return; }
+      target = check.target;
+    } else {
+      const brain = deps.brain();
+      if (brain.state !== 'ready') { refuse(res, 409, brain.state, BRAIN_REFUSAL[brain.state]); return; }
+      if (!owner.isLocal && !brain.shared) {
+        refuse(res, 403, 'not_shared', 'Share the Voice central with remote devices (📡 on its card) to call it from this device.');
+        return;
+      }
     }
     if (!takeStart()) { refuse(res, 429, 'rate_limited', 'Too many calls in a minute: wait a moment and call again.'); return; }
     try {
-      const call = await deps.startCall({ sdp: parsed.data.sdp, owner });
+      const call = await deps.startCall({ sdp: parsed.data.sdp, owner, target });
       res.status(201).json({ success: true, data: call });
     } catch (err) {
       if (err instanceof CallBusyError) { refuse(res, 409, 'busy', 'Another call is starting: try again in a moment.'); return; }
@@ -232,7 +287,7 @@ export function createVoiceRouter(deps: VoiceRouterDeps): Router {
       return;
     }
     try {
-      const text = await deps.transcribe({ apiKey, audio: clip, mime });
+      const text = await deps.transcribe({ apiKey, audio: clip, mime }, owner);
       res.json({ success: true, data: { text } });
     } catch (err) {
       if (err instanceof LiveApiError) {
@@ -257,6 +312,63 @@ export function createVoiceRouter(deps: VoiceRouterDeps): Router {
     res.json({ success: true, data: view });
   });
 
+  router.post('/voice/call/:id/attach', async (req: Request, res: Response) => {
+    const call = deps.callAttachments?.(String(req.params.id ?? ''), ownerOf(req)) ?? null;
+    const done = (status: number, code: string, error: string): void => { refuse(res, status, code, error); req.resume(); };
+    if (!call) { done(404, 'not_found', 'No such call'); return; }
+    // Raw bytes only: the global JSON parser has already eaten a JSON body, so a file's own type rides x-file-type.
+    if (!(req.headers['content-type'] ?? '').toLowerCase().startsWith('application/octet-stream')) {
+      done(415, 'unsupported_type', 'Send the file as application/octet-stream');
+      return;
+    }
+    if (call.pending().length >= MAX_CALL_ATTACHMENTS) {
+      done(409, 'full', `Your next question already carries ${MAX_CALL_ATTACHMENTS} things`);
+      return;
+    }
+    const declared = Number(req.headers['content-length']);
+    if (Number.isFinite(declared) && declared > CALL_ATTACH_MAX_BYTES) { done(413, 'too_large', 'That file is too large: keep it under 100 MB'); return; }
+    const name = cleanFileName(headerText(req, 'x-file-name'));
+    const type = headerText(req, 'x-file-type');
+    const saved = await saveCallUpload(req, { ext: extensionFor(name, type), dir: deps.attachDir });
+    if (!saved.ok) {
+      if (saved.code === 'too_large') done(413, 'too_large', 'That file is too large: keep it under 100 MB');
+      else if (saved.code === 'empty') done(400, 'empty', 'The file was empty');
+      else {
+        log.warn('voice', 'A call attachment could not be saved');
+        done(500, 'failed', 'The file could not be saved');
+      }
+      return;
+    }
+    const item = call.attach({ kind: attachmentKind(type), name, path: saved.path });
+    if (!item) {
+      // The call ended, or filled up, while the bytes arrived.
+      rmSync(saved.path, { force: true });
+      refuse(res, call.pending().length >= MAX_CALL_ATTACHMENTS ? 409 : 404, call.pending().length >= MAX_CALL_ATTACHMENTS ? 'full' : 'not_found', 'The call can no longer take it');
+      return;
+    }
+    res.status(201).json({ success: true, data: { item: shown(item) } });
+  });
+
+  router.post('/voice/call/:id/skill', (req: Request, res: Response) => {
+    const call = deps.callAttachments?.(String(req.params.id ?? ''), ownerOf(req)) ?? null;
+    if (!call) { refuse(res, 404, 'not_found', 'No such call'); return; }
+    const body = skillBody.safeParse(req.body);
+    const name = body.success ? skillPick(body.data.name) : null;
+    if (!name) { refuse(res, 400, 'invalid', 'Pick a /command or $skill'); return; }
+    const item = call.attach({ kind: 'skill', name });
+    if (!item) { refuse(res, 409, 'full', `Your next question already carries ${MAX_CALL_ATTACHMENTS} things`); return; }
+    res.status(201).json({ success: true, data: { item: shown(item) } });
+  });
+
+  router.delete('/voice/call/:id/attach/:attachId', (req: Request, res: Response) => {
+    const call = deps.callAttachments?.(String(req.params.id ?? ''), ownerOf(req)) ?? null;
+    const id = String(req.params.attachId ?? '');
+    const held = call?.pending().find((a) => a.id === id);
+    if (!call || !held || !call.detach(id)) { refuse(res, 404, 'not_found', 'Nothing like that waits for your next question'); return; }
+    if (held.path) rmSync(held.path, { force: true });
+    res.json({ success: true, data: { removed: id } });
+  });
+
   router.get('/voice/settings', (req: Request, res: Response) => {
     if (!deps.isLocal(req)) { refuse(res, 404, 'not_found', 'Not found'); return; }
     res.json({ success: true, data: publicVoiceSettings(deps.settings()) });
@@ -265,7 +377,7 @@ export function createVoiceRouter(deps: VoiceRouterDeps): Router {
   router.put('/voice/settings', (req: Request, res: Response) => {
     if (!deps.isLocal(req)) { refuse(res, 404, 'not_found', 'Not found'); return; }
     const parsed = settingsBody.safeParse(req.body);
-    if (!parsed.success) { refuse(res, 400, 'invalid', 'apiKey (20–300 characters, or null), voice (a voice name) or brainCentralId'); return; }
+    if (!parsed.success) { refuse(res, 400, 'invalid', 'apiKey (20–300 characters, or null), voice (a voice name), brainCentralId, language (auto, en or zh) or vocabularyFromPrompts'); return; }
     try {
       const saved = deps.saveSettings(parsed.data as VoiceSettingsPatch);
       res.json({ success: true, data: publicVoiceSettings(saved) });

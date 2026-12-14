@@ -123,6 +123,17 @@ export interface AutomationView {
   loopExcludeWindows: WindowView[];
 }
 
+/** What a window uses for a session with no stored automation (src/stores/queueStore.ts DEFAULT_AUTOMATION). */
+export const ASSUMED_AUTOMATION = Object.freeze({
+  assumed: true,
+  paused: false,
+  autoSend: true,
+  autoEnter: true,
+  idleGuard: true,
+  skipWhenPrompting: true,
+  autoResume: true,
+} as const);
+
 interface QueueView {
   /** False when the server holds no queue for the session yet (not the same as an empty queue). */
   known: boolean;
@@ -132,6 +143,8 @@ interface QueueView {
   shown: number;
   omitted: number;
   automation: AutomationView | null;
+  /** With no automation stored: what the window does until a person changes a switch. Null once one is stored. */
+  automationAssumed: typeof ASSUMED_AUTOMATION | null;
   items: ItemView[];
 }
 
@@ -243,6 +256,7 @@ function queueOf(sessionId: string, record: unknown, caps: Caps): { view: QueueV
     shown: shown.length,
     omitted: built.length - shown.length,
     automation: automationOf(sessionId, body.automation),
+    automationAssumed: isRecord(body.automation) ? null : ASSUMED_AUTOMATION,
     items: shown.map((b) => b.view),
   };
   return { view, rows: shown.flatMap((b) => b.rows) };
@@ -254,7 +268,9 @@ function queueOf(sessionId: string, record: unknown, caps: Caps): { view: QueueV
 
 /** The words for a queue with no automation stored: the window keeps settings the server cannot see (Ruling 52). */
 const NO_AUTOMATION =
-  'No automation settings are stored yet: the AASC window uses its own, and a central can only pause the queue or turn ' +
+  'No automation settings are stored yet, so the AASC window uses its defaults: not paused, and auto-send, auto-enter, ' +
+  'the idle guard, skip while prompting and auto-resume on, so a queued prompt is sent once the session is idle and a ' +
+  'window is open. This is assumed: the server cannot see a window’s own settings. A central can only pause the queue or turn ' +
   'auto-send off until a person changes one queue switch in AASC.';
 
 function queueSummary(ref: string, sessionId: string, view: QueueView, rows: readonly string[], resumePrompt: string): string {
@@ -273,7 +289,8 @@ const queueGet = defineTool({
   description:
     'Shows what is queued for one session: each item by position with its id, type (once, loop or schedule), ' +
     'whether it is paused, its timing, its before and after chain steps and how many images it carries (never the ' +
-    'images), plus the queue’s automation flags (paused, auto-send, auto-enter, idle guard, auto-resume). Up to 100 ' +
+    'images), plus the queue’s automation flags (paused, auto-send, auto-enter, idle guard, auto-resume; automation is null when none is stored, and automationAssumed ' +
+    'then gives the window’s defaults). Up to 100 ' +
     'items; every text is fenced as untrusted data.',
   risk: 'read',
   phase: 1,
@@ -284,7 +301,7 @@ const queueGet = defineTool({
     const { view, rows } = queueOf(s.sessionId, record, FULL);
     const resume = isRecord(record) && isRecord(record.automation) ? (str(record.automation.resumePrompt) ?? '') : '';
     return {
-      data: { id: s.sessionId, shortId: shortIdOf(s.sessionId), ...view },
+      data: { id: s.sessionId, shortId: refOf(ctx)(s.sessionId), ...view },
       summary: queueSummary(refOf(ctx)(s.sessionId), s.sessionId, view, rows, resume),
     };
   },
@@ -326,7 +343,7 @@ const queueListAll = defineTool({
       empty: found.length - listed.length,
       queues: listed.map((q) => ({
         id: q.card.id,
-        shortId: q.card.shortId,
+        shortId: ref(q.card.id),
         title: fence(sessionSource(q.card.id), 'title', q.card.title),
         status: q.card.status,
         ...q.view,
@@ -368,7 +385,7 @@ const queueSent = defineTool({
     const ref = refOf(ctx)(s.sessionId);
     const data = {
       id: s.sessionId,
-      shortId: shortIdOf(s.sessionId),
+      shortId: refOf(ctx)(s.sessionId),
       count: all.length,
       shown: shown.length,
       sent: shown.map((r) => ({ text: fenced(sessionSource(s.sessionId), 'queue-sent', r.text, SENT_TEXT_MAX).value, sentAt: r.sentAt })),

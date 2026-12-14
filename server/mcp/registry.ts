@@ -17,6 +17,7 @@ import type { ConfirmState } from './confirm.js';
 import type { EventHub } from './events.js';
 import type { Ledger } from './ledger.js';
 import { toolsByToolset } from './tools/index.js';
+import { GLOBAL_ONLY_TOOLS } from './tools/computers.js';
 import { ALL_TOOLSETS, WAITS_FOR_PERSON, type CentralRecord, type Phase, type Risk, type Toolset } from './types.js';
 import type { WorkersView } from './workers.js';
 import type { RuntimeChangeBox } from './runtimeChange.js';
@@ -91,6 +92,8 @@ export interface DriveOptions {
   ownTaskId?: string;
   /** Ask only: a refusal is not written to the activity log (the caller says what it did instead). */
   quiet?: boolean;
+  /** Ask only, and write nothing after: the session is not held against other global centrals (globalHold.ts). */
+  probe?: boolean;
   /**
    * The session is this child central's own card, and the task is handed down to it (Ruling P4-8): the policy's
    * hand-off rails (policy.ts `assertMayHandOff`: a global caller, a room or project child) instead of a steer's.
@@ -186,6 +189,11 @@ export interface ToolContext {
    */
   mayEnd(session: Session): void;
   /**
+   * May this central write what hangs on this session (its notes, an alert about it, its room's level)? Refused only to a
+   * global central, for another global central's card and its own workers: hands-off and scope are each tool's.
+   */
+  mayTouch(session: Session): void;
+  /**
    * True only while this run carries out a confirmation the person allowed (within the gate's wait, or through
    * `confirm_wait`); false for a run whose `confirm` needed no card, and for every tool that does not wait. A tool with
    * a no-card exemption (P5-4) checks it at run time: an exempt call whose card needs asking now is refused.
@@ -239,15 +247,48 @@ export function allTools(): ToolDef[] {
 }
 
 /**
+ * Everything a `self` seat (a plain session's own tools, Dec 10 2026) is given: its own card and queue, its prompt
+ * status, the person's saved prompts, notes and agenda, and read-only summaries of the other cards. Nothing that types
+ * into a session, hands out a task, ends or opens one, starts unattended sending, deletes, or leaves the Mac; acting on
+ * another session is a central's job. Every tool still checks scope (its own terminal's card) and its own rails.
+ */
+export const SELF_TOOLS: ReadonlySet<string> = new Set([
+  'session_list', 'session_get', 'session_set_title', 'session_set_remark',
+  'prompt_status', 'command_list',
+  'queue_get', 'queue_sent', 'queue_add_item', 'queue_edit_item', 'queue_remove_item', 'queue_move_item', 'queue_set_paused',
+  'snippet_list', 'snippet_use',
+  'note_list', 'note_add', 'note_update',
+  'agenda_list', 'agenda_add',
+  'memory_list', 'scope_get', 'confirm_wait',
+  // Its own browser (Dec 14 2026, tools/browser.ts): every browser_* tool acts on the caller's own session's browser.
+  'browser_tabs', 'browser_open', 'browser_switch', 'browser_close', 'browser_navigate', 'browser_back', 'browser_forward',
+  'browser_reload', 'browser_snapshot', 'browser_text', 'browser_screenshot', 'browser_click', 'browser_type', 'browser_press',
+  'browser_copy', 'browser_rename',
+]);
+
+/** What the agenda central has beside the `agenda` toolset. */
+const AGENDA_EXTRA_TOOLS: ReadonlySet<string> = new Set(['scope_get', 'confirm_wait']);
+
+/**
  * The tools a central is given: those of its own toolsets whose phase is `maxPhase` or earlier, in the
  * order `tools` lists them. `tools` defaults to every registered tool; the endpoint passes its own list
  * (`McpDeps.tools`), which is how tests give a central stub tools.
  */
 export function toolsFor(
-  central: Pick<CentralRecord, 'toolsets'>,
+  central: Pick<CentralRecord, 'toolsets'> & { kind?: CentralRecord['kind'] },
   maxPhase: Phase,
   tools: readonly ToolDef[] = allTools(),
 ): ToolDef[] {
   const on = new Set<Toolset>(central.toolsets);
-  return tools.filter((tool) => on.has(tool.toolset) && tool.phase <= maxPhase);
+  return tools.filter(
+    (tool) =>
+      on.has(tool.toolset) &&
+      tool.phase <= maxPhase &&
+      // The Agenda session reads text anyone may have written: whatever toolsets it has, it gets these only.
+      (central.kind !== 'agenda' || tool.toolset === 'agenda' || AGENDA_EXTRA_TOOLS.has(tool.name)) &&
+      // A plain session's own seat: the allow-list, whatever its toolsets say.
+      (central.kind !== 'self' || SELF_TOOLS.has(tool.name)) &&
+      // The person's other computers (peer control, Dec 8 2026) are a global central's only.
+      (central.kind === 'global' || !GLOBAL_ONLY_TOOLS.has(tool.name)),
+  );
 }

@@ -383,6 +383,26 @@ describe('HistoryView — rows', () => {
 // States
 // ---------------------------------------------------------------------------
 
+describe('HistoryView — List view / Card view (Dec 10 2026)', () => {
+  beforeEach(() => localStorage.removeItem('view-mode:history'));
+
+  it('opens on List (short, uniform rows), and Card view keeps one open button with Resume and Delete beside it', async () => {
+    renderView();
+    const open = await openButton();
+    const list = open.closest('ul')!;
+    const view = screen.getByRole('group', { name: 'View' });
+    expect(within(view).getByRole('button', { name: 'List view' })).toHaveAttribute('aria-pressed', 'true');
+    expect(list.className).not.toMatch(/cardGrid/);
+
+    fireEvent.click(within(view).getByRole('button', { name: 'Card view' }));
+    expect((await openButton()).closest('ul')!.className).toMatch(/cardGrid/);
+    expect(localStorage.getItem('view-mode:history')).toBe('card');
+    const card = await openButton();
+    expect(card).not.toContainElement(screen.getByRole('button', { name: 'Resume session' }));
+    expect(card).not.toContainElement(screen.getByRole('button', { name: 'Delete session' }));
+  });
+});
+
 describe('HistoryView — states', () => {
   it('says it is loading while the first page is in flight', () => {
     stubApi({ sessions: () => new Promise<Reply>(() => {}) });
@@ -779,5 +799,26 @@ describe('HistoryView — detail dialog', () => {
 
     view.unmount();
     expect(useUiStore.getState().activeModal).toBe('settings');
+  });
+});
+
+// An agenda task's link to an ended session (Dec 2 2026): `/history?session=<id>` opens its detail once.
+describe('a link to one session', () => {
+  afterEach(() => window.history.replaceState(null, '', '/'));
+
+  it('opens that session\'s detail and drops the parameter', async () => {
+    window.history.replaceState(null, '', '/history?session=s1');
+    renderView();
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+    expect(useUiStore.getState().activeModal).toBe('history-session-detail');
+    expect(window.location.search).toBe('');
+    expect(vi.mocked(authFetch).mock.calls.some(([input]) => String(input).includes('/api/db/sessions/s1'))).toBe(true);
+  });
+
+  it('opens nothing without one', async () => {
+    window.history.replaceState(null, '', '/history');
+    renderView();
+    await openButton();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

@@ -28,6 +28,7 @@ import { ROOM_COLOR_PALETTE, roomColor } from '@/lib/roomColor';
 import { moveSessionToRoom, sendRoomOp } from '@/lib/roomOps';
 import { deleteRoomMessage } from '@/lib/roomDeleteMessage';
 import { roomsInListOrder } from '@/lib/roomOrder';
+import { childRoomsOf } from '@/lib/roomTree';
 import { useIsRoomWriter } from '@/lib/roomSync';
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import { useRoomStore, type Room } from '@/stores/roomStore';
@@ -260,6 +261,9 @@ export function ManageRoomsSheet({ open, onClose }: { open: boolean; onClose: ()
  */
 export function DeleteRoomConfirm({ room, onDone }: { room: Room | null; onDone: () => void }) {
   const isWriter = useIsRoomWriter();
+  // A parent's sub-rooms become rooms of their own (Dec 14 2026).
+  const subs = useRoomStore((st) => (room ? childRoomsOf(st.rooms, room.id).length : 0));
+  const subsLine = subs === 0 ? '' : subs === 1 ? ' Its sub-room becomes a room of its own.' : ` Its ${subs} sub-rooms become rooms of their own.`;
   const confirm = async () => {
     if (!room) return;
     onDone();
@@ -274,12 +278,66 @@ export function DeleteRoomConfirm({ room, onDone }: { room: Room | null; onDone:
     <ConfirmSheet
       open={room !== null}
       title={room ? `Delete room "${room.name}"?` : 'Delete room?'}
-      message={deleteRoomMessage(room?.sessionIds.length ?? 0)}
+      message={`${deleteRoomMessage(room?.sessionIds.length ?? 0)}${subsLine}`}
       confirmLabel="Delete room"
       danger
       onConfirm={() => void confirm()}
       onCancel={onDone}
     />
+  );
+}
+
+/**
+ * "New sub-room" in a room (Dec 14 2026; `parent` null = closed): a name, made inside that room. On the writer the
+ * store makes it; elsewhere the Mac is asked.
+ */
+export function NewSubRoomSheet({ parent, onClose }: { parent: Room | null; onClose: () => void }) {
+  const isWriter = useIsRoomWriter();
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  // Stable: the sheet re-runs its focus handling when its onClose changes, which would pull focus off the field.
+  const close = useCallback(() => {
+    setName('');
+    onClose();
+  }, [onClose]);
+  const create = async () => {
+    const trimmed = name.trim();
+    if (!trimmed || !parent) return;
+    if (isWriter) {
+      useRoomStore.getState().createRoom(trimmed, parent.id);
+      showToast(`Sub-room "${trimmed}" created in ${parent.name}`, 'info');
+      close();
+      return;
+    }
+    setBusy(true);
+    const sent = await askTheMac({ type: 'create', name: trimmed, parentId: parent.id }, `Making sub-room "${trimmed}"…`);
+    setBusy(false);
+    if (sent) close();
+  };
+  return (
+    <BottomSheet open={parent !== null} onClose={close} title={parent ? `New sub-room in “${parent.name}”` : 'New sub-room'}>
+      <div className={styles.sheet} data-testid="new-sub-room">
+        <form
+          className={styles.inlineForm}
+          onSubmit={(e) => {
+            e.preventDefault();
+            void create();
+          }}
+        >
+          <TextInput
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Sub-room name"
+            aria-label="Sub-room name"
+            maxLength={ROOM_NAME_MAX}
+            className={styles.grow}
+            autoFocus
+          />
+          <Button type="submit" variant="primary" disabled={!name.trim() || busy}>Create</Button>
+        </form>
+        <RoomsFromMacNote />
+      </div>
+    </BottomSheet>
   );
 }
 

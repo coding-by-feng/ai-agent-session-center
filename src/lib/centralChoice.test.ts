@@ -2,7 +2,6 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 import {
   centralBadgeText,
-  centralChoiceHint,
   centralLabel,
   centralRequestFor,
   centralTooltip,
@@ -47,9 +46,9 @@ describe('choiceAvailability', () => {
     expect(choiceAvailability('global', ctx({ roomId: null, folder: null }))).toBe('open');
   });
 
-  it('marks Global taken once a global central runs, whatever else does', () => {
+  it('offers Global while global centrals run: several may', () => {
     const centrals = running(central({ centralId: 'g' }), central({ centralId: 'r', kind: 'room', scopeRef: 'room-9' }));
-    expect(choiceAvailability('global', ctx({ centrals }))).toBe('taken');
+    expect(choiceAvailability('global', ctx({ centrals }))).toBe('open');
   });
 
   describe('This room', () => {
@@ -126,7 +125,8 @@ describe('effectiveChoice', () => {
   });
 
   it('falls back to Off for a scope that is now taken', () => {
-    expect(effectiveChoice('global', ctx({ centrals: running(central()) }))).toBe('off');
+    const centrals = running(central({ kind: 'room', scopeRef: 'room-1' }));
+    expect(effectiveChoice('room', ctx({ roomId: 'room-1', centrals }))).toBe('off');
   });
 
   it('keeps Off', () => {
@@ -143,6 +143,12 @@ describe('centralRequestFor', () => {
     expect(centralRequestFor('global', ctx())).toEqual({ kind: 'global' });
   });
 
+  it('carries a global central’s name, tidied, and none that is no name', () => {
+    expect(centralRequestFor('global', ctx({ name: '  Content   Ops ' }))).toEqual({ kind: 'global', name: 'Content Ops' });
+    expect(centralRequestFor('global', ctx({ name: '★' }))).toEqual({ kind: 'global' });
+    expect(centralRequestFor('room', ctx({ roomId: 'room-7', name: 'x' }))).toEqual({ kind: 'room', scopeRef: 'room-7' });
+  });
+
   it('names the room for This room', () => {
     expect(centralRequestFor('room', ctx({ roomId: 'room-7' }))).toEqual({ kind: 'room', scopeRef: 'room-7' });
   });
@@ -154,7 +160,7 @@ describe('centralRequestFor', () => {
   it('is nothing for a choice that is absent or taken, so the request can never ask for it', () => {
     expect(centralRequestFor('room', ctx({ roomId: '' }))).toBeUndefined();
     expect(centralRequestFor('project', ctx({ folder: null }))).toBeUndefined();
-    expect(centralRequestFor('global', ctx({ centrals: running(central()) }))).toBeUndefined();
+    expect(centralRequestFor('room', ctx({ roomId: 'room-1', centrals: running(central({ kind: 'room', scopeRef: 'room-1' })) }))).toBeUndefined();
   });
 
   it('never carries a centralId: a new central, not a relaunch', () => {
@@ -269,16 +275,11 @@ describe('centralTooltip', () => {
   });
 });
 
-describe('centralChoiceHint', () => {
-  it('says what each choice reaches', () => {
-    expect(centralChoiceHint('global', {})).toBe('Can reach every session on this Mac.');
-    expect(centralChoiceHint('room', { roomName: 'Backend' })).toBe('Can reach the sessions in room "Backend".');
-    expect(centralChoiceHint('project', { folder: '/work/app' })).toBe('Can reach the sessions in /work/app and below.');
-  });
-
-  it('says nothing for Off, or for a choice with no subject to name', () => {
-    expect(centralChoiceHint('off', {})).toBeNull();
-    expect(centralChoiceHint('room', {})).toBeNull();
-    expect(centralChoiceHint('project', { folder: '' })).toBeNull();
+describe('several global centrals', () => {
+  it('puts the name in the badge, its label and its tooltip', () => {
+    const c = { kind: 'global' as const, scopeRef: null, name: 'Main' };
+    expect(centralBadgeText(c)).toBe('★ global Main');
+    expect(centralLabel(c)).toBe('Central session: global Main');
+    expect(centralTooltip(c)).toContain('"Main"');
   });
 });

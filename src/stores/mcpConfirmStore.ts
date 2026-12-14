@@ -32,7 +32,8 @@ const ID_MAX = 200;
 
 const RISKS: ReadonlySet<string> = new Set<McpRisk>(['read', 'write', 'steers', 'ask', 'destructive', 'outward']);
 
-export type ConfirmDecision = 'allow' | 'deny';
+/** `always`: allow, and let this central call this tool without a card from now on (server/mcp/grants.ts). */
+export type ConfirmDecision = 'allow' | 'always' | 'deny';
 /** What an answer came to: taken, nothing left to answer, or not delivered. */
 export type ConfirmAnswer = 'ok' | 'gone' | 'failed';
 

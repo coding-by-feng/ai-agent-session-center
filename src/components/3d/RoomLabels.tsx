@@ -7,6 +7,7 @@ import { Text } from '@react-three/drei';
 import { computeRoomCenter, ROOM_HALF, type RoomConfig, type CasualArea } from '@/lib/cyberdromeScene';
 import type { Room } from '@/stores/roomStore';
 import type { Session } from '@/types/session';
+import { subtreeSessionIds } from '@/lib/roomTree';
 
 // Strip color → neon label color (matches wall strip colors in CyberdromeEnvironment)
 const STRIP_COLORS = ['#00f0ff', '#ff00aa'] as const;
@@ -28,12 +29,14 @@ export default function RoomLabels({ rooms: roomConfigs, casualAreas, storeRooms
       {roomConfigs.map((roomCfg) => {
         const [cx, , cz] = computeRoomCenter(roomCfg.index);
         const room = rooms.find((r) => r.id === roomCfg.roomId);
+        // The room's sessions with its sub-rooms' (Dec 14 2026): they stand in this room.
+        const ids = room ? [...subtreeSessionIds(rooms, room.id)] : [];
         const sessionCount = sessions
-          ? (room?.sessionIds.filter(id => {
+          ? ids.filter(id => {
               const s = sessions.get(id);
               return s && s.status !== 'ended';
-            }).length ?? 0)
-          : (room?.sessionIds.length ?? 0);
+            }).length
+          : ids.length;
         const color = STRIP_COLORS[roomCfg.stripColor] ?? STRIP_COLORS[0];
         const dimColor = STRIP_COLORS_DIM[roomCfg.stripColor] ?? STRIP_COLORS_DIM[0];
 

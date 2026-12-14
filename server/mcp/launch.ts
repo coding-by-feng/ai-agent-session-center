@@ -21,10 +21,10 @@
 // not have. Only a bare `claude` or `codex` command word counts, the same rule as `applyStatusLineTap`
 // and `applyCodexNoDaemon`.
 
-import { simpleCommands, type ShellWord } from '../config.js';
+import { STATUS_LINE_TAP_FLAG, simpleCommands, type ShellWord } from '../config.js';
 import log from '../logger.js';
 import { centrals } from './centrals.js';
-import { getMcpPort, isMcpEnabled, isTcpPort } from './runtime.js';
+import { getMcpPort, isAgendaFolder, isEverySessionEnabled, isMcpEnabled, isTcpPort } from './runtime.js';
 import type { SessionCentralMarker } from './types.js';
 
 /** The environment variable that carries a central's token into its PTY. */
@@ -143,6 +143,16 @@ const flagPattern = (flag: string, values: readonly string[]): RegExp =>
   );
 
 const CLAUDE_FLAG_RE = flagPattern('--mcp-config', [claudeConfigJson(urlFor(PORT_MARK))]);
+
+/**
+ * Dec 4 2026: a Claude central also gets an allow rule for the `aasc` server's tools, so Claude Code's own permission
+ * layer (a prompt, or auto mode's safety check, which refused a central's `session_close` as destructive) never stands
+ * between a central and AASC. AASC's own gate decides instead: scope, the ending rails, and the confirmation card
+ * (runTool.ts, with Always allow, grants.ts). One word with `=`, so it takes no value from what follows; it goes in
+ * front of `--mcp-config`, which stays last. Removed with the config wherever that is (`removeExactFlags`).
+ */
+export const CLAUDE_ALLOW_FLAG = `--allowedTools=mcp__${MCP_SERVER_NAME}`;
+const CLAUDE_ALLOW_RE = new RegExp(`(?:^|[ \\t]+)${escapeRegExp(CLAUDE_ALLOW_FLAG)}(?=$|[\\s;&|)])`, 'g');
 const CODEX_FLAG_RE = flagPattern(
   '(?:-c|--config)',
   codexSettings(urlFor(PORT_MARK)).map(
@@ -156,7 +166,7 @@ const CODEX_FLAG_RE = flagPattern(
  * `codex` or the path `ps` prints for Codex's native binary.
  */
 function removeExactFlags(line: string): string {
-  return line.replace(CLAUDE_FLAG_RE, '').replace(CODEX_FLAG_RE, '');
+  return line.replace(CLAUDE_FLAG_RE, '').replace(CODEX_FLAG_RE, '').replace(CLAUDE_ALLOW_RE, '');
 }
 
 // ---------------------------------------------------------------------------
@@ -276,7 +286,7 @@ function rewrite(line: string, flags: Readonly<Record<Cli, string>> | null): str
  */
 export function applyCentralLaunch(line: string, opts: { port: number }): string {
   return rewrite(removeExactFlags(line), {
-    claude: ` --mcp-config ${singleQuote(claudeMcpConfigJson(opts.port))}`,
+    claude: ` ${CLAUDE_ALLOW_FLAG} --mcp-config ${singleQuote(claudeMcpConfigJson(opts.port))}`,
     codex: ` ${codexMcpFlags(opts.port).join(' ')}`,
   });
 }
@@ -294,13 +304,75 @@ export function applyCentralLaunch(line: string, opts: { port: number }): string
  * token variable or a `mcp_servers.aasc.` key. A command that has none of ours comes back exactly as it
  * was, a person's own `--mcp-config` included. Idempotent.
  */
-export function stripCentralLaunch(line: string): string {
+export function stripCentralLaunch(given: string): string {
+  const line = given.replace(AGENDA_FLAGS_RE, '');
   // Every flag either pass removes names the token variable or an `aasc` key, so a line that names
   // neither has none of ours: it goes back as it came. Checked first because the text pass's pattern
   // costs time quadratic in a run of blanks, and a stored command (the hook's capture) can be long.
   if (!line.includes(MCP_TOKEN_ENV) && !line.includes(CODEX_KEY_PREFIX)) return line;
   return rewrite(removeExactFlags(line), null);
 }
+
+// ---------------------------------------------------------------------------
+// The Agenda session's limits
+// ---------------------------------------------------------------------------
+
+/**
+ * What leaves the Agenda session with AASC's tools and nothing else. `--tools` is an allow-list: `TodoWrite` is named
+ * because an empty value would be lost when `ps` prints the line. `--strict-mcp-config` drops the person's own MCP
+ * servers, and `--allowedTools` lets AASC's run unasked (AASC asks the person itself). No quote in it: `ps` shows it as typed.
+ */
+const AGENDA_FLAGS = ' --tools=TodoWrite --strict-mcp-config --allowedTools=mcp__aasc';
+const AGENDA_FLAGS_RE = new RegExp(escapeRegExp(AGENDA_FLAGS), 'g');
+
+/** The only other flags an Agenda line keeps, each with the one value after it. */
+const AGENDA_KEEPS: ReadonlySet<string> = new Set(['--model', '--effort', '-n', '--name', '--resume', '-r', '--session-id']);
+/** Kept without a value: a fork that lost its flag would write into the conversation it was forked from. */
+const AGENDA_KEEPS_ALONE: ReadonlySet<string> = new Set(['--continue', '-c', '--fork-session']);
+
+/** May this flag stay? The two that can load anything stay only as AASC's own: its MCP config, its status-line tap. */
+function agendaKeeps(flag: string, value: string): boolean {
+  if (flag === '--mcp-config') return EXACT_CLAUDE_CONFIG.test(value);
+  if (flag === '--settings') return ` ${flag} ${value}` === STATUS_LINE_TAP_FLAG;
+  return AGENDA_KEEPS.has(flag);
+}
+const EXACT_CLAUDE_CONFIG = new RegExp(`^'${patternOf(claudeConfigJson(urlFor(PORT_MARK)))}'$`);
+
+/**
+ * The line an Agenda launch types: `claude`, its limits, and the few flags it needs. Built from an allow-list, so a
+ * stored command cannot widen it, and a line that is not plainly `claude` (a wrapper, another CLI, shell syntax) is
+ * replaced by a fresh one. Applied to the typed line only, and even when the MCP flags are missing (central sessions
+ * off): the Agenda session must never come back as an unlimited agent.
+ */
+export function restrictAgendaLaunch(line: string): string {
+  const end = /[\r\n]+$/.exec(line)?.[0] ?? '';
+  const body = line.slice(0, line.length - end.length).replace(/(^|\|\|)(\s*)[^\s'"|;&$`\\]*\/claude(?=\s|$)/g, '$1$2claude');
+  if (body.trim() === '') return line;
+  const commands = simpleCommands(body);
+  const fresh = `claude${AGENDA_FLAGS}`;
+  if (commands.length === 0 || commands.some(([first]) => !first || wordText(body, first) !== 'claude')) return fresh + end;
+  const built: string[] = [];
+  for (const [, ...args] of commands) {
+    let out = fresh;
+    for (let i = 0; i < args.length; i++) {
+      const flag = wordText(body, args[i]);
+      const value = i + 1 < args.length ? wordText(body, args[i + 1]) : '';
+      // The question a popup asks: the shell acts on nothing in single quotes.
+      if (QUOTED_PROMPT.test(flag)) out += ` ${flag}`;
+      if (AGENDA_KEEPS_ALONE.has(flag)) out += ` ${flag}`;
+      if (!flag.startsWith('-') || AGENDA_KEEPS_ALONE.has(flag) || value === '' || value.startsWith('-')) continue;
+      // A value is one plain or fully quoted word: what a shell would expand is not passed on.
+      if (agendaKeeps(flag, value) && (flag === '--mcp-config' || flag === '--settings' || PLAIN_VALUE.test(value))) out += ` ${flag} ${value}`;
+      i++;
+    }
+    built.push(out);
+  }
+  return built.join(' || ') + end;
+}
+/** Nothing a shell acts on: bare safe characters, single quotes, or double quotes without `$`, backtick or backslash. */
+const PLAIN_VALUE = /^(?:[\w.:@%+,/][\w.:@%+,/-]*|'(?!-)[^']*'|"(?!-)[^"$`\\]*")$/;
+/** Text in single quotes, an apostrophe in it written `'\\''`. Never one that reads as a flag. */
+const QUOTED_PROMPT = /^'(?!-)(?!'\\''-)[^']+(?:'\\''[^']*)*'$/;
 
 // ---------------------------------------------------------------------------
 // Which launches carry them
@@ -393,6 +465,66 @@ export function centralWiringFor(
     return null;
   }
   return { port, token: record.token };
+}
+
+// ---------------------------------------------------------------------------
+// A plain session's own tools (`self` seats, Dec 10 2026)
+// ---------------------------------------------------------------------------
+
+/** The agent a launch line starts, by its first bare `claude` / `codex` command; null for none (a plain shell). */
+export function agentOfLine(line: string): 'claude' | 'codex' | null {
+  for (const [first] of simpleCommands(line)) {
+    if (!first) continue;
+    const word = wordText(line, first);
+    if (word === 'claude' || word === 'codex') return word;
+  }
+  return null;
+}
+
+/** What `selfWiringFor` reads of a terminal's config. */
+export interface SelfSeatConfig {
+  central?: SessionCentralMarker | null;
+  isOps?: boolean;
+  isFloating?: boolean;
+  workingDir?: string;
+}
+
+/**
+ * A `self` seat for a terminal about to be spawned: every local terminal that is not a central's, an ops shell, a
+ * floating popup or the Agenda folder's gets the `aasc` tools scoped to its own card, while "Give every session AASC
+ * tools" is on. Minted even for a shell whose agent line is typed later (resume, fork, restart spawn a shell first and
+ * type into it): the token has to be in the PTY's environment from the start. A plain shell that never runs an agent
+ * holds a token whose scope is a card that does not exist. One seat per terminal; the terminal's exit revokes it
+ * (lifecycle.ts). Not for tmux or a remote host, for the same reasons as a central.
+ */
+export function selfWiringFor(config: SelfSeatConfig, place: LaunchPlace, terminalId: string, line: string): CentralWiring | null {
+  if (config.central != null || config.isOps === true || config.isFloating === true) return null;
+  if (place !== 'local' || isAgendaFolder(config.workingDir) || !isEverySessionEnabled()) return null;
+  const port = getMcpPort();
+  if (port === null) return null;
+  const held = centrals.byTerminal(terminalId);
+  if (held !== null) return held.kind === 'self' ? { port, token: held.token } : null;
+  try {
+    const seat = centrals.mint({ kind: 'self', scopeRef: terminalId, cli: agentOfLine(line) ?? 'claude', permissionMode: null });
+    centrals.attachTerminal(seat.centralId, terminalId);
+    return { port, token: seat.token };
+  } catch (err) {
+    log.warn('mcp', `No AASC tools for terminal ${terminalId}: ${err instanceof Error ? err.message : String(err)}`);
+    return null;
+  }
+}
+
+/** The seat a line typed into this terminal later uses (`writeWhenReady`): its own, minted at spawn; null for none. */
+export function selfWiringOn(terminalId: string): CentralWiring | null {
+  const seat = centrals.byTerminal(terminalId);
+  const port = getMcpPort();
+  return seat !== null && seat.kind === 'self' && port !== null ? { port, token: seat.token } : null;
+}
+
+/** Revoke the terminal's own seat (a spawn that failed after the mint). A central's record is never touched. */
+export function releaseSelfSeat(terminalId: string): void {
+  const seat = centrals.byTerminal(terminalId);
+  if (seat !== null && seat.kind === 'self') centrals.revoke(seat.centralId);
 }
 
 /** @internal — test only: let the once-only warnings be heard again. */

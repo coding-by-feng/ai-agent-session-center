@@ -8,6 +8,7 @@
 import { bearer, field, jsonHeaders, type HttpRequester } from './http.js';
 import { parseReauthRequest } from './reauth.js';
 import type { CallBubble } from './native.js';
+import { parsePending, type AddedItem } from './callAdd.js';
 
 export const CALL_MESSAGES = {
   offline: 'Can’t reach the Mac right now.',
@@ -19,11 +20,29 @@ export const CALL_MESSAGES = {
   dropped: 'The call dropped.',
 } as const;
 
-/** The Mac's page asking for a call: `?call=1&back=/path`; `back` goes through the re-auth rule (a path, nothing else). */
-export function parseCallRequest(search: string): { back: string } | null {
+/** A call to one session (Dec 2 2026): its id for the Mac, its title for the call screen. */
+export interface CallSession {
+  id: string;
+  title: string;
+}
+
+const SESSION_ID_MAX = 256;
+const SESSION_TITLE_MAX = 120;
+
+/**
+ * The Mac's page asking for a call: `?call=1&back=/path`, plus `&session=<id>&title=<name>` for a call to one session;
+ * `back` goes through the re-auth rule (a path, nothing else). A session id with control characters is ignored (the
+ * call goes to the Voice central); the Mac checks the id itself.
+ */
+export function parseCallRequest(search: string): { back: string; session?: CallSession } | null {
   const p = new URLSearchParams(search);
   if (p.get('call') !== '1') return null;
-  return parseReauthRequest(`?reauth=1&back=${encodeURIComponent(p.get('back') ?? '/')}`);
+  const ok = parseReauthRequest(`?reauth=1&back=${encodeURIComponent(p.get('back') ?? '/')}`);
+  if (!ok) return null;
+  const id = p.get('session') ?? '';
+  if (!id || id.length > SESSION_ID_MAX || /[\u0000-\u001f\u007f]/.test(id)) return ok;
+  const title = (p.get('title') ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, SESSION_TITLE_MAX) || 'this session';
+  return { ...ok, session: { id, title } };
 }
 
 /** Where the call's requests go, signed in. */
@@ -34,11 +53,11 @@ export interface CallLine {
 
 export type CallStart = { ok: true; callId: string; sdp: string } | { ok: false; message: string };
 
-export async function requestCall(http: HttpRequester, line: CallLine, sdp: string): Promise<CallStart> {
+export async function requestCall(http: HttpRequester, line: CallLine, sdp: string, sessionId?: string): Promise<CallStart> {
   let res;
   try {
     res = await http.request({
-      method: 'POST', url: `${line.origin}/api/voice/call`, headers: jsonHeaders(line.token), body: { sdp }, timeoutMs: 20_000,
+      method: 'POST', url: `${line.origin}/api/voice/call`, headers: jsonHeaders(line.token), body: sessionId ? { sdp, sessionId } : { sdp }, timeoutMs: 20_000,
     });
   } catch {
     return { ok: false, message: CALL_MESSAGES.offline };
@@ -148,6 +167,8 @@ export interface CentralProgress {
   step: string | null;
   /** How long it has been on this call's question; null when it is not on one. A duration, not the Mac's clock. */
   elapsedMs: number | null;
+  /** The CLI it runs (Nov 24 2026): the ＋ Add command list asks for that one's commands. */
+  cli?: 'claude' | 'codex';
 }
 
 /** The central as the screen keeps it: `since` on this phone's clock (read time − elapsedMs). */
@@ -168,6 +189,8 @@ export interface CallProgress {
   central: CentralProgress | null;
   tasks: Array<{ title: string; state: TaskState }>;
   replies: Array<{ at: number; text: string; screen?: string }>;
+  /** What the person added on the call screen, waiting for their next question (Nov 24 2026). */
+  pending: AddedItem[];
 }
 
 const CENTRAL_STATES: readonly string[] = ['working', 'needs_you', 'idle', 'offline'];
@@ -186,6 +209,7 @@ export function parseProgress(data: unknown): CallProgress | null {
         state: CENTRAL_STATES.includes(String(c.state)) ? (c.state as CentralState) : 'working',
         step: typeof c.step === 'string' ? c.step : null,
         elapsedMs: isFiniteNum(c.elapsedMs) && c.elapsedMs >= 0 ? c.elapsedMs : null,
+        ...(c.cli === 'claude' || c.cli === 'codex' ? { cli: c.cli } : {}),
       }
     : null;
   const tasks = Array.isArray(data.tasks)
@@ -196,7 +220,7 @@ export function parseProgress(data: unknown): CallProgress | null {
     ? data.replies.filter((r): r is { at: number; text: string; screen?: unknown } => isObj(r) && isFiniteNum(r.at) && typeof r.text === 'string')
       .map((r) => ({ at: r.at, text: r.text, ...(typeof r.screen === 'string' && r.screen.trim() !== '' ? { screen: r.screen } : {}) }))
     : [];
-  return { central, tasks, replies };
+  return { central, tasks, replies, pending: parsePending(data.pending) };
 }
 
 /** What the Voice central is doing for this call, or null (an older Mac, a refusal, no network). Never throws. */

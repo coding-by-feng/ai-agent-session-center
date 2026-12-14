@@ -352,6 +352,16 @@ describe('QueueTab — float (pop out to its own window)', () => {
     try { localStorage.removeItem('queue-panel-collapsed'); } catch { /* ignore */ }
   });
 
+  it('switches List view / Card view with the shared switch, without collapsing the queue (Dec 10 2026)', async () => {
+    useUiStore.setState({ queuePanelCollapsed: false, queueViewMode: 'card' });
+    render(docked());
+    const group = screen.getByRole('group', { name: 'View' });
+    expect(within(group).getByRole('button', { name: 'Card view' })).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.setup().click(within(group).getByRole('button', { name: 'List view' }));
+    expect(useUiStore.getState().queueViewMode).toBe('list');
+    expect(panelRoot().className).not.toMatch(/collapsed/);
+  });
+
   it('offers a float button in the header', () => {
     render(docked());
     expect(screen.getByRole('button', FLOAT)).toBeInTheDocument();

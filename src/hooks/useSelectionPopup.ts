@@ -44,6 +44,12 @@ export interface UseSelectionPopupOptions {
    * across the move so select-to-translate keeps working in fullscreen.
    */
   scopeSelector?: string;
+  /**
+   * Optional: a value that changes whenever the surface's selection changes (the terminal's xterm selection counter,
+   * Dec 4 2026). Read at mousedown and again before `extract`; unchanged means the gesture selected nothing and what
+   * is selected is left over from earlier (a scrollbar drag, a click a TUI captured), so no popup opens.
+   */
+  selectionKey?: () => unknown;
 }
 
 export interface SelectionPopupState {
@@ -59,7 +65,7 @@ export interface SelectionPopupState {
 }
 
 export function useSelectionPopup(opts: UseSelectionPopupOptions): SelectionPopupState {
-  const { enabled, trigger = 'auto', containerRef, extract, scopeSelector } = opts;
+  const { enabled, trigger = 'auto', containerRef, extract, scopeSelector, selectionKey } = opts;
   const [active, setActive] = useState<ExtractedSelection | null>(null);
   const lastUpRef = useRef<number>(0);
 
@@ -87,9 +93,11 @@ export function useSelectionPopup(opts: UseSelectionPopupOptions): SelectionPopu
     // Track where the pointer went down so mouseup can tell a drag from a click.
     let downX = 0;
     let downY = 0;
+    let keyAtDown: unknown;
     const onMouseDown = (e: MouseEvent): void => {
       downX = e.clientX;
       downY = e.clientY;
+      keyAtDown = selectionKey?.();
     };
 
     const onMouseUp = (e: MouseEvent): void => {
@@ -127,6 +135,11 @@ export function useSelectionPopup(opts: UseSelectionPopupOptions): SelectionPopu
 
       // Defer one frame so the selection has finalized
       requestAnimationFrame(() => {
+        // A selection this gesture did not make is not the person's choice now: no popup.
+        if (selectionKey && selectionKey() === keyAtDown) {
+          setActive(null);
+          return;
+        }
         const sel = extract({ clientX: e.clientX, clientY: e.clientY, altKey: e.altKey });
         setActive(sel);
       });
@@ -156,7 +169,7 @@ export function useSelectionPopup(opts: UseSelectionPopupOptions): SelectionPopu
       document.removeEventListener('selectionchange', onSelectionChange);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [enabled, trigger, containerRef, extract, scopeSelector]);
+  }, [enabled, trigger, containerRef, extract, scopeSelector, selectionKey]);
 
   // Click-outside to close: registered separately so it doesn't depend on
   // the container ref being up to date.
