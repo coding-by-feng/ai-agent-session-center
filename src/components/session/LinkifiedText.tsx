@@ -98,6 +98,16 @@ function CheckedPathLink({ value, kind, projectPath, folders, children }: {
   return <PathLink label={value} target={() => resolvedLinkTarget(found, projectPath)}>{children}</PathLink>;
 }
 
+/**
+ * A relative path in text that names folders: a link at once (to the session folder, as before),
+ * retargeted to the file under a named folder once the Mac finds it there (Dec 14 2026).
+ */
+function RelativePathLink({ value, projectPath, folders, children }: { value: string; projectPath: string; folders: readonly string[]; children: ReactNode }) {
+  const found = useFileRef(value, 'rel', projectPath, folders);
+  const target = () => (found ? resolvedLinkTarget(found, projectPath) : linkTarget(value, projectPath));
+  return <PathLink label={value} target={target}>{children}</PathLink>;
+}
+
 export default function LinkifiedText({ text, projectPath, highlight }: LinkifiedTextProps) {
   const query = useMemo(() => normalizeQuery(highlight), [highlight]);
   const parts = useMemo(() => {
@@ -115,7 +125,11 @@ export default function LinkifiedText({ text, projectPath, highlight }: Linkifie
     return result;
   }, [text, projectPath]);
   // Where a bare name is looked for first: the folders this same text names.
-  const folders = useMemo(() => (parts?.some((p) => p.type === 'bare') ? messageFolders(text) : []), [parts, text]);
+  // Dec 14 2026: also where a relative path is looked for first ("All paths are under X").
+  const folders = useMemo(
+    () => (parts?.some((p) => p.type === 'bare' || (p.type === 'file' && !/^[~/]/.test(p.value))) ? messageFolders(text) : []),
+    [parts, text],
+  );
 
   if (!parts || !projectPath) return <Marked value={text} query={query} />;
 
@@ -124,6 +138,9 @@ export default function LinkifiedText({ text, projectPath, highlight }: Linkifie
       {parts.map((part, i) => {
         const marked = <Marked value={part.value} query={query} />;
         // "~/notes/x.md": only the Mac knows where ~ is, so it is checked like a folder.
+        if (part.type === 'file' && !/^[~/]/.test(part.value) && folders.length > 0) {
+          return <RelativePathLink key={i} value={part.value} projectPath={projectPath} folders={folders}>{marked}</RelativePathLink>;
+        }
         if (part.type === 'file' && !part.value.startsWith('~')) {
           return <PathLink key={i} label={part.value} target={() => linkTarget(part.value, projectPath)}>{marked}</PathLink>;
         }

@@ -4,11 +4,11 @@
  * caller draws plain text first and a link only when one is certain.
  */
 import { useEffect, useState } from 'react';
-import { peekFileRef, resolveFileRef, type ResolvedRef } from '@/lib/fileRefResolve';
+import { peekFileRef, resolveFileRef, type RefKind, type ResolvedRef } from '@/lib/fileRefResolve';
 
 export function useFileRef(
   text: string | null,
-  kind: 'dir' | 'bare' | null,
+  kind: RefKind | null,
   projectPath: string | null | undefined,
   folders?: readonly string[],
 ): ResolvedRef | null {

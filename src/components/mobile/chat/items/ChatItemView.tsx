@@ -15,6 +15,7 @@ import TodoCard from './TodoCard';
 import QuestionCard from './QuestionCard';
 import SubagentCard from './SubagentCard';
 import QueuedBubble from './QueuedBubble';
+import PendingBubble from './PendingBubble';
 import { CommandRow, DividerRow, NoticeRow } from './EventRows';
 import styles from '@/styles/modules/mobile/ChatItems.module.css';
 
@@ -49,6 +50,7 @@ function Body({ item, sessionId, expanded, openMembers, onToggle, onToggleMember
     case 'command': return <CommandRow item={item} />;
     case 'divider': return <DividerRow item={item} expanded={expanded} onToggle={onToggle} />;
     case 'notice': return <NoticeRow item={item} />;
+    case 'pending': return <PendingBubble item={item} />;
     case 'queued': return <QueuedBubble item={item} onPullBack={onPullBack} />;
     default: return null;
   }
