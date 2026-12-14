@@ -74,3 +74,15 @@ export function parseKeys(raw: string): KeyStroke | null {
   }
   return null
 }
+
+/** The keys browser_press may send while a password field has focus: those that leave or submit it (Dec 14 2026). */
+const PASSWORD_SAFE_KEYS: ReadonlySet<string> = new Set(['Tab', 'Escape', 'Enter'])
+
+/**
+ * May this stroke go to a focused password field? Only Tab (Shift too), Escape and Enter: a character, a paste
+ * (Meta/Control+V), a deletion or a select-all would type into, or change, a field AASC never types into.
+ */
+export function pressAllowedInPassword(k: KeyStroke): boolean {
+  const SHIFT = 8
+  return PASSWORD_SAFE_KEYS.has(k.key) && (k.modifiers & ~SHIFT) === 0
+}

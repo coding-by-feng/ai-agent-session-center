@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseKeys } from '../electron/browserKeys.js';
+import { parseKeys, pressAllowedInPassword } from '../electron/browserKeys.js';
 
 describe('parseKeys (browser_press)', () => {
   it('reads named keys, with the character they type', () => {
@@ -23,3 +23,16 @@ describe('parseKeys (browser_press)', () => {
     expect(parseKeys('')).toBeNull();
   });
 });
+
+// Dec 14 2026 review: browser_type refused a password field but browser_press typed into one, a key at a time (or
+// pasted with Meta+V). In a password field press now only leaves or submits it.
+describe('pressAllowedInPassword', () => {
+  it('lets Tab, Shift+Tab, Escape and Enter through', () => {
+    for (const k of ['Tab', 'Shift+Tab', 'Escape', 'Enter']) expect(pressAllowedInPassword(parseKeys(k)!), k).toBe(true);
+  });
+  it('refuses a character, a space, a paste or a cut', () => {
+    for (const k of ['a', 'Shift+A', '5', 'Space', 'Meta+V', 'Control+V', 'Backspace', 'Meta+A'])
+      expect(pressAllowedInPassword(parseKeys(k)!), k).toBe(false);
+  });
+});
+

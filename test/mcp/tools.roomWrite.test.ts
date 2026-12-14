@@ -441,6 +441,49 @@ describe('sub-rooms', () => {
     expect((await runRefused('room_create', { name: 'Top' }, elsewhere.ctx)).code).toBe('DENIED');
   });
 
+  // Dec 14 2026: a room central could make a sub-room but put nothing in it, and its refusal of a top-level room
+  // never named parentId, so a central asked for sub-rooms gave up.
+  it('a room\'s alert level is HANDS_OFF while a sub-room that follows it holds a hands-off card', async () => {
+    const hands = makeSession('hx', { terminalId: 'term-hx', handsOff: true });
+    const rooms = (level?: 'quiet'): Room[] => [makeRoom('r1', ['s1'], 'Content'), { ...makeRoom('r1a', ['hx'], 'Radar'), parentId: 'r1', ...(level ? { alertLevel: level } : {}) }];
+    const h = world({ rooms: rooms(), sessions: [s1, s2, other, hands] });
+    expect((await runRefused('room_set_alert_level', { roomId: 'r1', level: 'loud' }, h.ctx)).code).toBe('HANDS_OFF');
+    const own = world({ rooms: rooms('quiet'), sessions: [s1, s2, other, hands] });
+    await run('room_set_alert_level', { roomId: 'r1', level: 'loud' }, own.ctx);
+    expect(opsSent(own)).toHaveLength(1);
+  });
+
+  it('a room central refused a top-level room is told to pass its room as parentId', async () => {
+    const h = world({ kind: 'room', scopeRef: 'r1' });
+    const err = await runRefused('room_create', { name: 'Radar' }, h.ctx);
+    expect(err.code).toBe('DENIED');
+    expect(err.hint).toContain('parentId');
+    expect(err.hint).toContain('r1');
+  });
+
+  it('a room central files, renames and recolours in its own sub-rooms, never another room\'s', async () => {
+    const rooms = (): Room[] => [
+      makeRoom('r1', ['s1', 's2'], 'Content'),
+      { ...makeRoom('r1a', [], 'Radar'), parentId: 'r1' },
+      makeRoom('r2', [], 'Other'),
+      { ...makeRoom('r2a', [], 'Other sub'), parentId: 'r2' },
+    ];
+    const h = world({ kind: 'room', scopeRef: 'r1', rooms: rooms() });
+    await run('room_move_session', { sessionId: 's2', roomId: 'r1a' }, h.ctx);
+    await run('room_move_session', { sessionId: 's2', roomId: 'r1' }, h.ctx);
+    await run('room_rename', { roomId: 'r1a', name: 'Radar 2' }, h.ctx);
+    await run('room_set_color', { roomId: 'r1a', color: null }, h.ctx);
+    expect(opsSent(h)).toEqual([
+      { type: 'move', sessionId: 's2', roomId: 'r1a' },
+      { type: 'move', sessionId: 's2', roomId: 'r1' },
+      { type: 'rename', roomId: 'r1a', name: 'Radar 2' },
+      { type: 'color', roomId: 'r1a', color: null },
+    ]);
+    const k = world({ kind: 'room', scopeRef: 'r1', rooms: rooms() });
+    expect((await runRefused('room_move_session', { sessionId: 's2', roomId: 'r2a' }, k.ctx)).code).toBe('DENIED');
+    expect((await runRefused('room_move_session', { sessionId: 's2', roomId: 'r2' }, k.ctx)).code).toBe('DENIED');
+  });
+
   it('room_nest puts a room inside another, and takes it out (parentId null)', async () => {
     const h = world({ rooms: withSub() });
     await run('room_nest', { roomId: 'r2', parentId: 'r1' }, h.ctx);

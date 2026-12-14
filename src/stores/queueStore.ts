@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import type { DbQueueAutomation } from '@/lib/db';
 import { getWindowOriginId } from '@/lib/deviceIdentity';
 import { mergeAutomation, mergeQueueItems } from '@/lib/queueMerge';
+import { unmergeableReason } from '@/lib/queueMergeDraft';
 import { DEFAULT_MAX_RETRIES } from '@/lib/resumeWatchdog';
 
 export interface QueueImageAttachment {
@@ -213,7 +214,16 @@ interface QueueState {
   moveToSession: (itemIds: number[], fromSessionId: string, toSessionId: string) => void;
   /** Replace the items `itemIds` with one item built from `merged` (a Once item unless the editor chose
    *  otherwise), at the first one's place (queueMergeDraft.ts). One write, so no device sees the merge half done. */
-  mergeItems: (sessionId: string, itemIds: number[], merged: Partial<QueueItem> & Pick<QueueItem, 'text'>) => void;
+  /**
+   * Swaps `itemIds` for one merged item; false when nothing changed. With `sources` (the items the draft was built
+   * from) it also refuses when any of them is gone, edited, or started sending since (Dec 14 2026).
+   */
+  mergeItems: (
+    sessionId: string,
+    itemIds: number[],
+    merged: Partial<QueueItem> & Pick<QueueItem, 'text'>,
+    sources?: readonly QueueItem[],
+  ) => boolean;
   setQueue: (sessionId: string, items: QueueItem[]) => void;
   /** Apply a partial patch to a single queue item. */
   updateItem: (sessionId: string, itemId: number, patch: Partial<QueueItem>) => void;
@@ -671,6 +681,24 @@ if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', flushPendingPushes);
 }
 
+/**
+ * Every merge source is still queued, still mergeable, and holds what the draft was built from: the editor stays
+ * open while the scheduler sends and other devices edit, so a stale merge would send a prompt twice or drop an edit.
+ */
+function sourcesUnchanged(items: readonly QueueItem[], ids: ReadonlySet<number>, sources: readonly QueueItem[]): boolean {
+  if (sources.length !== ids.size) return false;
+  return sources.every((was) => {
+    const now = items.find((i) => i.id === was.id);
+    return (
+      !!now &&
+      ids.has(was.id) &&
+      unmergeableReason(now) === null &&
+      now.text === was.text &&
+      JSON.stringify(now.images ?? []) === JSON.stringify(was.images ?? [])
+    );
+  });
+}
+
 export const useQueueStore = create<QueueState>((set, get) => ({
   queues: new Map(),
   automation: new Map(),
@@ -736,12 +764,14 @@ export const useQueueStore = create<QueueState>((set, get) => ({
       return { queues: next };
     }),
 
-  mergeItems: (sessionId, itemIds, merged) =>
+  mergeItems: (sessionId, itemIds, merged, sources) => {
+    let done = false;
     set((state) => {
       const items = state.queues.get(sessionId) ?? [];
       const ids = new Set(itemIds);
       const first = items.find((i) => ids.has(i.id));
       if (!first || ids.size < 2) return state;
+      if (sources && !sourcesUnchanged(items, ids, sources)) return state;
       const { images, ...rest } = merged;
       const kept: QueueItem = {
         type: 'once',
@@ -758,8 +788,11 @@ export const useQueueStore = create<QueueState>((set, get) => ({
         .map((i, idx) => ({ ...(i === first ? kept : i), position: idx }));
       const next = new Map(state.queues);
       next.set(sessionId, result);
+      done = true;
       return { queues: next };
-    }),
+    });
+    return done;
+  },
 
   setQueue: (sessionId, items) =>
     set((state) => {

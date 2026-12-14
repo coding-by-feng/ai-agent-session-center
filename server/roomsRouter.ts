@@ -20,6 +20,7 @@ import {
   type RoomSessionRef,
 } from './roomsMirror.js';
 import { nestProblem } from '../src/lib/roomTree.js';
+import { sessionsReachedByRoomLevel } from '../src/lib/attention.js';
 import type { Room, RoomOp } from '../src/types/room.js';
 
 /** Room changes one device may ask for per window. A person tapping through sheets makes a few. */
@@ -186,9 +187,12 @@ export function createRoomsService(deps: RoomsServiceDeps): RoomsService {
       }
       // Deleting takes every session out of the room, the hidden ones too, and a room's alert level is
       // theirs as well (Nov 25 2026): a remote device does either only to a room it sees whole.
-      const room = mirror.get().rooms.find((r) => r.id === roomId);
+      const whole = mirror.get().rooms;
+      const room = whole.find((r) => r.id === roomId);
       const reachesHidden = op.type === 'delete' || op.type === 'alert-level';
-      if (reachesHidden && room && hiddenSessionCount(room, isLocal, deps.getSession) > 0) {
+      // A level also reaches its sub-rooms that have none of their own (Dec 14 2026 review).
+      const reach = room && op.type === 'alert-level' ? { ...room, sessionIds: [...sessionsReachedByRoomLevel(whole, room.id)] } : room;
+      if (reachesHidden && reach && hiddenSessionCount(reach, isLocal, deps.getSession) > 0) {
         res.status(409).json({ ok: false, error: 'room-has-hidden-sessions' });
         return;
       }

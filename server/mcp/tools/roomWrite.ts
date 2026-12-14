@@ -20,7 +20,7 @@
 
 import { z } from 'zod';
 import { ROOM_COLOR_PALETTE } from '../../../src/lib/roomColor.js';
-import { ALERT_LEVELS } from '../../../src/lib/attention.js';
+import { ALERT_LEVELS, sessionsReachedByRoomLevel } from '../../../src/lib/attention.js';
 import { NEST_PROBLEM_TEXT, nestProblem } from '../../../src/lib/roomTree.js';
 import type { Room, RoomOp } from '../../../src/types/room.js';
 import type { InternalResponse } from '../client.js';
@@ -90,7 +90,8 @@ function visibleRoom(ctx: ToolContext, roomId: string): Room {
  * card is in the room: it may not change that card's level (session_set_alert_level), through its room neither.
  */
 function assertNoHandsOffCard(ctx: ToolContext, roomId: string): void {
-  const ids = new Set(ctx.rooms().find((r) => r.id === roomId)?.sessionIds ?? []);
+  // Its sub-rooms with no level of their own follow it too (Dec 14 2026 review).
+  const ids = sessionsReachedByRoomLevel(ctx.rooms(), roomId);
   if (ctx.sessions().some((s) => ids.has(s.sessionId) && s.handsOff === true)) {
     throw new ToolError(
       'HANDS_OFF',
@@ -100,9 +101,13 @@ function assertNoHandsOffCard(ctx: ToolContext, roomId: string): void {
   }
 }
 
-/** A room central's own room only, for an `own` right. */
+/** A room central's own room or a sub-room of it, for an `own` right. */
 function assertOwnRoom(ctx: ToolContext, right: RoomRight, roomId: string | null, what: string): void {
-  if (right === 'own' && roomId !== ctx.central.scopeRef) throw denied(what);
+  if (right !== 'own') return;
+  const own = ctx.central.scopeRef;
+  // Its own room, or a sub-room of it (Dec 14 2026): it may make sub-rooms there, so it files and names in them too.
+  const ownSubRoom = roomId !== null && ctx.rooms().some((r) => r.id === roomId && r.parentId === own);
+  if (roomId !== own && !ownSubRoom) throw denied(what);
 }
 
 /** Control and format characters (bidi overrides, zero-width spaces), line and paragraph separators, and the three that could start markup or code. */
@@ -219,6 +224,13 @@ const roomCreate = defineTool({
     const ownSubRoom = ctx.central.kind === 'room' && args.parentId !== undefined && args.parentId === ctx.central.scopeRef;
     if (!ownSubRoom) {
       if (ctx.central.kind === 'room' && args.parentId !== undefined) throw roomNotFound();
+      if (ctx.central.kind === 'room') {
+        throw new ToolError(
+          'DENIED',
+          'A room central makes sub-rooms of its own room only, never a top-level room.',
+          `Pass parentId: "${plain(ctx.central.scopeRef ?? '', 128)}" (your room) to make it a sub-room; a top-level room needs the person or a global central.`,
+        );
+      }
       assertRight(ctx, 'create', 'create rooms');
     }
     const parent = args.parentId === undefined ? null : visibleRoom(ctx, args.parentId);
@@ -259,7 +271,7 @@ const roomRename = defineTool({
   toolset: 'rooms',
   title: 'Rename a room',
   description:
-    'Renames a room. A global central renames any room; a room central its own room only; a project central none. ' +
+    'Renames a room. A global central renames any room; a room central its own room or one of its sub-rooms; a project central none. ' +
     `The name is 1 to ${ROOM_NAME_MAX} characters after trimming, on one line, without <, > or a backtick, and no ` +
     'other room you can see may have it (any case). NO_WINDOW when no AASC window is open on the Mac.',
   risk: 'write',
@@ -286,7 +298,7 @@ const roomSetColor = defineTool({
   title: 'Set a room’s colour',
   description:
     'Sets a room’s colour to one of AASC’s palette, or null for the colour of its slot. A global central sets any ' +
-    'room’s; a room central its own room’s only; a project central none. The palette: ' +
+    'room’s; a room central its own room’s or a sub-room’s of it; a project central none. The palette: ' +
     `${ROOM_COLOR_PALETTE.join(', ')}. NO_WINDOW when no AASC window is open on the Mac.`,
   risk: 'write',
   phase: 3,
@@ -316,7 +328,7 @@ const roomSetAlertLevel = defineTool({
   description:
     'Sets the alert level of a room’s sessions that have none of their own: silent, quiet, normal, loud or urgent, or ' +
     'null to follow AASC’s default. A session’s own level (session_set_alert_level) wins. A global central sets any ' +
-    'room’s; a room central its own room’s only; a project central none. HANDS_OFF while the room holds a hands-off ' +
+    'room’s; a room central its own room’s or a sub-room’s of it; a project central none. HANDS_OFF while the room holds a hands-off ' +
     'session. NO_WINDOW when no AASC window is open on the Mac.',
   risk: 'write',
   phase: 3,
@@ -330,7 +342,8 @@ const roomSetAlertLevel = defineTool({
     const room = visibleRoom(ctx, args.roomId);
     assertOwnRoom(ctx, right, room.id, 'set the alert level of a room other than its own');
     assertNoHandsOffCard(ctx, room.id);
-    for (const s of ctx.sessions()) if (room.sessionIds.includes(s.sessionId)) ctx.mayTouch(s);
+    const reached = sessionsReachedByRoomLevel(ctx.rooms(), room.id);
+    for (const s of ctx.sessions()) if (reached.has(s.sessionId)) ctx.mayTouch(s);
     await sendOp(ctx, { type: 'alert-level', roomId: room.id, level: args.level });
     const id = plain(room.id, 128);
     const said = args.level === null ? 'the default alert level' : `the ${args.level} alert level`;
@@ -376,7 +389,7 @@ const roomMoveSession = defineTool({
   title: 'Move a session into a room',
   description:
     'Files a session into a room, or out of every room (roomId null). A global central moves any session in its ' +
-    'scope into any room or none; a room central moves a session only into its own room; a project central moves ' +
+    'scope into any room or none; a room central moves a session only into its own room or one of its sub-rooms; a project central moves ' +
     'its own sessions into a room it can see, or none. A hands-off card is HANDS_OFF; a central’s card, an ops ' +
     'shell, a subagent, a floating popup and an external or SSH card are never filed. NO_WINDOW when no AASC window ' +
     'is open on the Mac.',

@@ -129,6 +129,23 @@ export function roomAlertLevelOf(
   return isAlertLevel(parentLevel) ? parentLevel : undefined;
 }
 
+/**
+ * The sessions a room's alert level reaches, as `roomAlertLevelOf` reads it: the room's own, and those of its
+ * sub-rooms that have no level of their own. Guards on changing the level (hands-off cards, a remote device's hidden
+ * sessions, a central's mayTouch) must count all of them (Dec 14 2026 review).
+ */
+export function sessionsReachedByRoomLevel(
+  rooms: readonly { id?: string; sessionIds: readonly string[]; alertLevel?: AlertLevel; parentId?: string }[],
+  roomId: string,
+): Set<string> {
+  const out = new Set<string>();
+  for (const r of rooms) {
+    const reached = r.id === roomId || (r.parentId === roomId && !isAlertLevel(r.alertLevel));
+    if (reached) r.sessionIds.forEach((s) => out.add(s));
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // The older Mute and Alert switches
 // ---------------------------------------------------------------------------

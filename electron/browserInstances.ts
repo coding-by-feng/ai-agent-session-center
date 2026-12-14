@@ -17,9 +17,12 @@
 import { app, BrowserWindow, clipboard, ipcMain, nativeImage, session, WebContentsView, type WebContents } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
-import { createGestureGate, isBrowsableUrl } from './browserPanePolicy.js'
+import { createGestureGate, isSessionBrowsableUrl } from './browserPanePolicy.js'
+
+/** http(s) and never AASC's own dashboard (its port is set once the server is up). Dec 14 2026 review. */
+const sessionBrowsable = (url: string): boolean => isSessionBrowsableUrl(url, process.env.SERVER_PORT ?? '3333')
 import { hardenBrowserSession, registerGestureGate } from './browserPane.js'
-import { parseKeys } from './browserKeys.js'
+import { parseKeys, pressAllowedInPassword } from './browserKeys.js'
 import {
   FOCUSED_IS_PASSWORD_SCRIPT, PAGE_WORLD, SELECTION_SCRIPT, SNAPSHOT_SCRIPT, focusFieldScript, locateScript, textScript,
 } from './browserPageScripts.js'
@@ -215,7 +218,7 @@ function liveTab(key: string, tabId: string): Live {
   const entry: Live = { view, loading: false, naming: false }
   tabs.set(tabId, entry)
   wirePage(key, tabId, entry)
-  void view.webContents.loadURL(rec.url).catch(() => { /* did-fail-load reports it */ })
+  if (sessionBrowsable(rec.url)) void view.webContents.loadURL(rec.url).catch(() => { /* did-fail-load reports it */ })
   return entry
 }
 
@@ -240,7 +243,7 @@ function wirePage(firstKey: string, tabId: string, entry: Live): void {
   // A new window becomes a tab here, after a person's click or an agent's click (never on its own).
   wc.setWindowOpenHandler(({ url }) => {
     const agentClick = (agentClickUntil.get(wc) ?? 0) > Date.now()
-    if (isBrowsableUrl(url) && (gate.take() || agentClick)) {
+    if (sessionBrowsable(url) && (gate.take() || agentClick)) {
       const key = keyNow()
       const r = openTab(instance(key), url, { activate: true })
       if (r.ok) {
@@ -252,10 +255,10 @@ function wirePage(firstKey: string, tabId: string, entry: Live): void {
     return { action: 'deny' }
   })
   wc.on('will-navigate', (event, url) => {
-    if (!isBrowsableUrl(url)) event.preventDefault()
+    if (!sessionBrowsable(url)) event.preventDefault()
   })
   wc.on('did-start-navigation', (details) => {
-    if (details.isMainFrame && !isBrowsableUrl(details.url)) wc.stop()
+    if (details.isMainFrame && !sessionBrowsable(details.url)) wc.stop()
   })
   const changed = (page: { url?: string; title?: string }): void => {
     const key = keyNow()
@@ -412,7 +415,7 @@ const tabView = (key: string, tabId: string): BrowserTabView => {
 }
 
 async function loadPage(wc: WebContents, url: string): Promise<void> {
-  if (!isBrowsableUrl(url)) throw new BrowserError('INVALID', 'Only http(s) addresses open in the AASC browser.')
+  if (!sessionBrowsable(url)) throw new BrowserError('INVALID', 'Only http(s) addresses open in the AASC browser, and never AASC itself.')
   await Promise.race([wc.loadURL(url).catch(() => undefined), sleep(NAV_TIMEOUT_MS)])
 }
 
@@ -434,6 +437,7 @@ export function createBrowserControl() {
 
     async open(key: string, url: string, opts: { activate: boolean; name?: string | null }): Promise<BrowserTabView> {
       validKey(key)
+      if (!sessionBrowsable(url)) throw new BrowserError('INVALID', 'Only http(s) addresses open in the AASC browser, and never AASC itself.')
       const r = openTab(instance(key), url, { activate: opts.activate, name: opts.name ?? null, nameBy: 'agent' })
       if ('reason' in r) {
         throw r.reason === 'limit'
@@ -533,7 +537,14 @@ export function createBrowserControl() {
 
     async press(key: string, tabId: string | null, keys: string): Promise<BrowserTabView> {
       const { tab, wc } = pageOf(validKey(key), tabId)
-      await asAgent(wc, () => sendKey(wc, keys))
+      const stroke = parseKeys(keys)
+      await asAgent(wc, async () => {
+        // Typing, pasting or deleting in a password field is refused, as browser_type refuses it (Dec 14 2026).
+        if (stroke && !pressAllowedInPassword(stroke) && (await inPage<boolean>(wc, FOCUSED_IS_PASSWORD_SCRIPT))) {
+          throw new BrowserError('REFUSED', 'A password field has focus: AASC never types into one.')
+        }
+        await sendKey(wc, keys)
+      })
       await sleep(150)
       return tabView(key, tab.id)
     },
@@ -633,6 +644,7 @@ export function installBrowserInstances(): void {
   // The person's own actions: a tab they open has no name until they or AASC give it one.
   ipcMain.handle('browserTabs:open', safe((_e, key: unknown, url: unknown) => {
     const k = validKey(key)
+    if (!sessionBrowsable(str(url))) throw new BrowserError('INVALID', 'Only http(s) addresses, and never AASC itself.')
     const r = openTab(instance(k), str(url), { activate: true })
     if ('reason' in r) throw new BrowserError(r.reason === 'limit' ? 'LIMIT' : 'INVALID', r.reason === 'limit' ? `At most ${MAX_TABS} tabs.` : 'Only http(s) addresses.')
     put(r.instance)
@@ -645,7 +657,7 @@ export function installBrowserInstances(): void {
   ipcMain.handle('browserTabs:navigate', safe(async (_e, key: unknown, tabId: unknown, url: unknown) => {
     const k = validKey(key)
     const { wc } = pageOf(k, str(tabId) || null)
-    if (!isBrowsableUrl(str(url))) throw new BrowserError('INVALID', 'Only http(s) addresses.')
+    if (!sessionBrowsable(str(url))) throw new BrowserError('INVALID', 'Only http(s) addresses, and never AASC itself.')
     void wc.loadURL(str(url)).catch(() => undefined)
     return state(k)
   }))

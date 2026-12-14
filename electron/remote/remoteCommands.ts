@@ -5,8 +5,9 @@
  *        ◀────────────── readCommandCatalog ◀── GET <computer>/api/commands?cli&projectPath  (the relay's session)
  *
  * The list is that computer's skills and commands, never this one's. The page names a session, not a folder: the
- * folder comes from the relay's own snapshot, so a page can only ask about a session that computer shares (and that
- * computer checks again: its phone-profile `commands` rule allows a shared project or none). Electron-free: the
+ * folder comes from the relay's own snapshot, so a page can only ask about a session that computer shares. That
+ * computer does not check the folder again: its phone-profile `commands` rule binds phones only, not a paired
+ * computer's session, so this snapshot lookup is the only gate. Electron-free: the
  * sign-in, fetch and lookup are injected (test/remoteCommands.test.ts).
  */
 import { readCommandCatalog, RELAY_MAX_CATALOG_BYTES, RELAY_TERMINAL_ID, type RelayCommandCatalog } from './relayRules.js'

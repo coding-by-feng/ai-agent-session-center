@@ -418,6 +418,18 @@ describe('POST /rooms/ops', () => {
     expect(h.sent[0].msg.op).toEqual({ type: 'alert-level', roomId: 'target', level: 'loud' });
   });
 
+  // Dec 14 2026 review: a sub-room with no level of its own follows its parent's, so the parent's level reaches it.
+  it("counts a sub-room's hidden sessions when its level follows the parent's", async () => {
+    const withSub = (over: Partial<Room> = {}) => [...MAC_ROOMS, room('sub', ['hidden'], { parentId: 'target', ...over })];
+    expect((await call('PUT', '/rooms', MAC, { rooms: withSub() })).status).toBe(200);
+    const refused = await call('POST', '/rooms/ops', PHONE, { type: 'alert-level', roomId: 'target', level: 'loud' });
+    expect(refused.status).toBe(409);
+    expect(refused.json.error).toBe('room-has-hidden-sessions');
+    // A sub-room with its own level keeps it: the parent's level no longer reaches it.
+    expect((await call('PUT', '/rooms', MAC, { rooms: withSub({ alertLevel: 'quiet' }) })).status).toBe(200);
+    expect((await call('POST', '/rooms/ops', PHONE, { type: 'alert-level', roomId: 'target', level: 'loud' })).status).toBe(202);
+  });
+
   it('this machine may act on any room, hidden sessions or not', async () => {
     expect((await call('POST', '/rooms/ops', LAN_TAB, { type: 'alert-level', roomId: 'mixed', level: 'urgent' })).status).toBe(202);
     expect((await call('POST', '/rooms/ops', LAN_TAB, { type: 'delete', roomId: 'secret' })).status).toBe(202);

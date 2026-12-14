@@ -329,7 +329,8 @@ export default function QueueTab({
   // Select → Merge (Dec 14 2026, queueMergeDraft.ts): choose prompts, review one merged draft, save it in their place.
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<number>>(() => new Set());
-  const [mergeDraft, setMergeDraft] = useState<{ ids: number[]; item: QueueItem } | null>(null);
+  // `sources` and `sessionId` are the draft's own: saving re-checks those items, in that session (Dec 14 2026).
+  const [mergeDraft, setMergeDraft] = useState<{ ids: number[]; sources: QueueItem[]; sessionId: string; item: QueueItem } | null>(null);
   /** The compose row's "saved prompts" trigger, while its picker is open. */
   const [snippetAnchor, setSnippetAnchor] = useState<HTMLElement | null>(null);
   // Shared, not local: DetailPanel sizes the strip's row from it (collapsed, the
@@ -484,6 +485,8 @@ export default function QueueTab({
     }
     setMergeDraft({
       ids: selectedItems.map((it) => it.id),
+      sources: [...selectedItems],
+      sessionId,
       item: { id: -1, sessionId, text: draft.text, images: draft.images, position: 0, createdAt: Date.now(), type: 'once' },
     });
   }, [selectedItems, sessionId]);
@@ -2080,10 +2083,16 @@ export default function QueueTab({
           projectPath={currentProjectPath}
           onClose={() => setMergeDraft(null)}
           onSave={(patch) => {
-            mergeItems(sessionId, mergeDraft.ids, { ...patch, text: patch.text ?? mergeDraft.item.text });
+            const merged = mergeItems(
+              mergeDraft.sessionId,
+              mergeDraft.ids,
+              { ...patch, text: patch.text ?? mergeDraft.item.text },
+              mergeDraft.sources,
+            );
             setMergeDraft(null);
             exitSelecting();
-            showToast(`Merged ${mergeDraft.ids.length} prompts into one`, 'success', 1800);
+            if (merged) showToast(`Merged ${mergeDraft.ids.length} prompts into one`, 'success', 1800);
+            else showToast('Not merged: one of those prompts was sent, edited or removed meanwhile', 'warning', 3500);
           }}
         />
       )}

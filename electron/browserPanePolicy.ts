@@ -20,6 +20,29 @@ export function isBrowsableUrl(raw: string): boolean {
   }
 }
 
+const LOOPBACK_HOST = /^(?:localhost|[\w.-]+\.localhost|127(?:\.\d{1,3}){3}|\[::1\]|0\.0\.0\.0)$/i
+
+/**
+ * Is this AASC's own dashboard: a loopback name on the app's port (Dec 14 2026 review)? Shown in a session's browser
+ * it would be a second dashboard that every server gate takes for the Mac itself, which an agent could then drive
+ * past its MCP scope. `port` is the app's port as a string.
+ */
+export function isOwnAppAddress(raw: string, port: string): boolean {
+  try {
+    const url = new URL(raw)
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return false
+    const urlPort = url.port || (url.protocol === 'https:' ? '443' : '80')
+    return urlPort === port && LOOPBACK_HOST.test(url.hostname)
+  } catch {
+    return false
+  }
+}
+
+/** A page a session's browser may show: http(s), and never the app itself. */
+export function isSessionBrowsableUrl(raw: string, port: string): boolean {
+  return isBrowsableUrl(raw) && !isOwnAppAddress(raw, port)
+}
+
 /** Schemes a page's requests may use (webRequest gate): no file:, chrome:, devtools: or custom app schemes. */
 const REQUEST_SCHEMES: ReadonlySet<string> = new Set(['http:', 'https:', 'ws:', 'wss:', 'blob:', 'data:'])
 

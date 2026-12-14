@@ -36,4 +36,19 @@ describe('reflowTerminalText', () => {
   it('leaves short answers alone', () => {
     expect(reflowTerminalText('Yes.\nIt is.')).toBe('Yes.\nIt is.');
   });
+
+  // Dec 14 2026 review: code, tables and Chinese.
+  it('never joins lines inside a fenced code block, or table rows', () => {
+    const code = ['```', `${'a'.repeat(70)} --flag`, 'second command line', '```'].join('\n');
+    expect(reflowTerminalText(code)).toBe(code);
+    const table = [`| ${'x'.repeat(66)} |`, `| ${'y'.repeat(66)} |`].join('\n');
+    expect(reflowTerminalText(table)).toBe(table);
+  });
+
+  it('joins wrapped Chinese without a space, measuring wide characters as two cells', () => {
+    const line1 = '这是一个很长的中文回答'.repeat(4); // 44 characters = 88 cells: ran to the edge
+    const text = `${line1}\n继续这句话。`;
+    expect(reflowTerminalText(text)).toBe(`${line1}继续这句话。`);
+  });
 });
+

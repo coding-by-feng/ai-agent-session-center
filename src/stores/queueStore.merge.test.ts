@@ -41,4 +41,36 @@ describe('queueStore.mergeItems', () => {
     useQueueStore.getState().mergeItems('s1', [77, 78], { text: 'x' });
     expect(useQueueStore.getState().queues).toBe(before);
   });
+
+  // Dec 14 2026: the editor stays open while the scheduler and other devices keep working, so the sources are
+  // checked again at save time against what the draft was built from.
+  describe('with the sources the draft was built from', () => {
+    const sources = () => useQueueStore.getState().queues.get('s1')!.filter((i) => i.id === 1 || i.id === 3);
+
+    it('merges when they are unchanged, and says so', () => {
+      const ok = useQueueStore.getState().mergeItems('s1', [1, 3], { text: 'merged' }, sources());
+      expect(ok).toBe(true);
+      expect(useQueueStore.getState().queues.get('s1')!.map((i) => i.text)).toEqual(['merged', 'p2', 'p4']);
+    });
+
+    it('refuses when one started sending meanwhile (its text would go out twice)', () => {
+      const snap = sources();
+      const q = useQueueStore.getState().queues.get('s1')!;
+      useQueueStore.setState({ queues: new Map([['s1', q.map((i) => (i.id === 1 ? { ...i, execState: 'main' as const } : i))]]) });
+      const before = useQueueStore.getState().queues;
+      expect(useQueueStore.getState().mergeItems('s1', [1, 3], { text: 'merged' }, snap)).toBe(false);
+      expect(useQueueStore.getState().queues).toBe(before);
+    });
+
+    it('refuses when one was edited or removed elsewhere', () => {
+      const snap = sources();
+      const q = useQueueStore.getState().queues.get('s1')!;
+      useQueueStore.setState({ queues: new Map([['s1', q.map((i) => (i.id === 3 ? { ...i, text: 'edited on the phone' } : i))]]) });
+      expect(useQueueStore.getState().mergeItems('s1', [1, 3], { text: 'merged' }, snap)).toBe(false);
+      useQueueStore.setState({ queues: new Map([['s1', q.filter((i) => i.id !== 3)]]) });
+      expect(useQueueStore.getState().mergeItems('s1', [1, 3], { text: 'merged' }, snap)).toBe(false);
+      expect(useQueueStore.getState().queues.get('s1')!.map((i) => i.text)).toEqual(['p1', 'p2', 'p4']);
+    });
+  });
 });
+
