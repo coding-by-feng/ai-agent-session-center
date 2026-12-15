@@ -31,6 +31,8 @@ interface Task {
   completed: boolean;
   completedAt: string | null;
   focused: boolean;
+  /** Superfocus (Dec 15 2026): the one task being worked on now. */
+  superfocused: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -49,6 +51,7 @@ function taskOf(raw: Record<string, unknown>): Task | null {
     completed: raw.completed === true,
     completedAt: nonEmptyString(raw.completedAt),
     focused: nonEmptyString(raw.focusedAt) !== null,
+    superfocused: nonEmptyString(raw.superfocusedAt) !== null,
     createdAt: str(raw.createdAt) ?? '',
     updatedAt: str(raw.updatedAt) ?? '',
   };
@@ -108,6 +111,7 @@ const agendaList = defineTool({
           completed: t.completed,
           completedAt: t.completedAt,
           focused: t.focused,
+          superfocused: t.superfocused,
           createdAt: t.createdAt,
           updatedAt: t.updatedAt,
         };
@@ -120,7 +124,7 @@ const agendaList = defineTool({
       [
         `${t.completed ? '[x]' : '[ ]'} ${t.id}`,
         t.priority,
-        t.focused ? 'in Focus' : null,
+        t.superfocused ? 'Superfocus' : t.focused ? 'in Focus' : null,
         t.dueDate === null ? null : `due ${t.dueDate}`,
         JSON.stringify(oneLine(t.title, ROW_TEXT)),
         t.tags.length > 0 ? t.tags.map((tag) => `#${tag}`).join(' ') : null,

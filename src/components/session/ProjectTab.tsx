@@ -1085,6 +1085,12 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
     return null;
   });
 
+  // Was anything saved before this mount? Read now: the effect below saves an empty list before the load
+  // effect runs, which then took a new sub-tab for one whose files were all closed (Dec 15 2026).
+  const [hadSavedTabs] = useState(() => {
+    try { return fileTabsKey !== null && localStorage.getItem(fileTabsKey) !== null; } catch { return false; }
+  });
+
   // Persist file tabs to localStorage
   useEffect(() => {
     if (!fileTabsKey) return;
@@ -1381,12 +1387,9 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
     }
     // 3. initialPath is a file — but only if localStorage has no prior tab state.
     //    If the user previously closed all tabs, respect that choice.
-    if (initialIsFile && initialPath) {
-      const hasPersistedState = fileTabsKey && localStorage.getItem(fileTabsKey) !== null;
-      if (!hasPersistedState) {
-        loadFile(initialPath);
-        return;
-      }
+    if (initialIsFile && initialPath && !hadSavedTabs) {
+      loadFile(initialPath);
+      return;
     }
     // 4. No file to restore — show welcome message; the tree handles dir browsing
   // eslint-disable-next-line react-hooks/exhaustive-deps

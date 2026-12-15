@@ -106,6 +106,17 @@ describe('Task 8: the read tools, through the MCP server', () => {
   const sessions = [s1, s2, s3];
   const rooms = [makeRoom('r1', ['s1', 's2'], 'Backend'), makeRoom('r2', ['s3'], 'Other')];
 
+  it('session_list by room takes in its sub-rooms, and a sub-room alone gives its own (Dec 15 2026)', async () => {
+    const nested = [makeRoom('r1', ['s1'], 'Backend'), { ...makeRoom('r1a', ['s2'], 'Radar'), parentId: 'r1' }, makeRoom('r2', ['s3'], 'Other')];
+    const { call } = await connectAs('global', null, { sessions, rooms: nested });
+    const ids = async (room: string) =>
+      ((await call('session_list', { room })).structuredContent.data as { sessions: Array<{ id: string }> }).sessions.map((s) => s.id).sort();
+
+    expect(await ids('backend')).toEqual(['s1', 's2']);
+    expect(await ids('r1a')).toEqual(['s2']);
+    expect(await ids('nowhere')).toEqual([]);
+  });
+
   it('session_list returns cards in scope only', async () => {
     const { call } = await connectAs('room', 'r1', { sessions, rooms });
 

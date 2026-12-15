@@ -1,5 +1,5 @@
 // agendaTaskChanges.ts — what a write to one agenda task changes (PUT /agenda/:id and the toggle), and the
-// `focused_at`, `sessions`, `started_at` and `sort_order` columns' migrations. Completing a task always releases Focus
+// `focused_at`, `superfocused_at`, `sessions`, `started_at` and `sort_order` columns' migrations. Completing a task always releases Focus
 // and ends In progress, whoever completed it. Entering or leaving Focus drops the dragged place (`order`).
 //
 // Session links (Dec 2 2026) are written one at a time (`linkSession` / `unlinkSession`), never as a whole list, so two
@@ -15,6 +15,8 @@ export interface AgendaChanges extends Partial<Pick<AgendaTask, 'title' | 'descr
   /** null clears the date. */
   dueDate?: string | null;
   focused?: boolean;
+  /** Superfocus (Dec 15 2026): true makes it the one task (and puts it in Focus); false lets it go, back to Focus. */
+  superfocused?: boolean;
   /** In progress (Dec 8 2026): true starts it (keeping an earlier start), false ends it. */
   started?: boolean;
   /** The dragged place (Dec 8 2026); null forgets it. */
@@ -52,9 +54,13 @@ function nextSessions(existing: AgendaSessionLink[] | undefined, changes: Agenda
 }
 
 export function applyAgendaUpdate(existing: AgendaTask, changes: AgendaChanges, now: string): AgendaTask {
-  const { focused, started, order, dueDate, linkSession, unlinkSession, ...fields } = changes;
+  const { focused, superfocused, started, order, dueDate, linkSession, unlinkSession, ...fields } = changes;
   const completed = fields.completed ?? existing.completed;
-  const focusedAt = focused === undefined ? existing.focusedAt : focused ? existing.focusedAt ?? now : undefined;
+  // Superfocus is a kind of Focus: setting it focuses the task, leaving Focus lets it go.
+  const wantsFocus = superfocused === true ? true : focused;
+  const focusedAt = wantsFocus === undefined ? existing.focusedAt : wantsFocus ? existing.focusedAt ?? now : undefined;
+  const superfocusedAt = focusedAt === undefined ? undefined
+    : superfocused === undefined ? existing.superfocusedAt : superfocused ? existing.superfocusedAt ?? now : undefined;
   const startedAt = started === undefined ? existing.startedAt : started ? existing.startedAt ?? now : undefined;
   const sectionChanged = !completed && !!focusedAt !== !!existing.focusedAt;
   const place = order === null ? undefined : order ?? (sectionChanged ? undefined : existing.order);
@@ -62,7 +68,7 @@ export function applyAgendaUpdate(existing: AgendaTask, changes: AgendaChanges, 
   // Focusing, starting, moving or linking a session is not a change to the task: a stale task stays stale, and an open editor does not
   // read it as "changed elsewhere".
   const edited = Object.keys(fields).length > 0 || dueDate !== undefined;
-  const { sessions: _old, startedAt: _started, order: _order, ...rest } = existing;
+  const { sessions: _old, startedAt: _started, order: _order, superfocusedAt: _super, ...rest } = existing;
   const sessions = linksChanged ? nextSessions(existing.sessions, changes, now) : existing.sessions;
   return {
     ...rest,
@@ -71,6 +77,7 @@ export function applyAgendaUpdate(existing: AgendaTask, changes: AgendaChanges, 
     dueDate: dueDate === null ? undefined : dueDate ?? existing.dueDate,
     completedAt: !completed ? undefined : existing.completed ? existing.completedAt : now,
     focusedAt: completed ? undefined : focusedAt,
+    ...(!completed && superfocusedAt ? { superfocusedAt } : {}),
     ...(!completed && startedAt ? { startedAt } : {}),
     ...(place !== undefined ? { order: place } : {}),
     updatedAt: edited ? now : existing.updatedAt,
@@ -114,6 +121,20 @@ export function agendaForClient(tasks: AgendaTask[], isLocal: boolean, canSee: (
     const visible = sessions.filter((l) => !l.computerId && canSee(l.sessionId));
     return visible.length > 0 ? { ...rest, sessions: visible } : rest;
   });
+}
+
+/**
+ * The other tasks that lose Superfocus when `id` takes it (at most one task has it): each stays in Focus. Call after
+ * a write that superfocused `id`.
+ */
+export function supersededSuperfocus(tasks: readonly AgendaTask[], id: string): AgendaTask[] {
+  return tasks.filter((t) => t.id !== id && t.superfocusedAt !== undefined).map(({ superfocusedAt: _gone, ...rest }) => rest);
+}
+
+/** Safe on every boot (Dec 15 2026): Superfocus. */
+export function addAgendaSuperfocusColumn(db: Database): void {
+  const columns = db.prepare('PRAGMA table_info(agenda_tasks)').all() as Array<{ name: string }>;
+  if (!columns.some((c) => c.name === 'superfocused_at')) db.exec('ALTER TABLE agenda_tasks ADD COLUMN superfocused_at TEXT');
 }
 
 export function applyAgendaToggle(existing: AgendaTask, now: string): AgendaTask {

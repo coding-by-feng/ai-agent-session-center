@@ -1,5 +1,5 @@
 // PhoneFloatingSheet.answer.test.tsx — AASC-57: an AI popup's answer on the phone. The sheet opens on the
-// popup's OWN conversation (the answer, whole, with Copy · Read aloud · Ask AI); a follow-up goes to the
+// popup's OWN conversation (the answer, whole, with Copy · Ask AI); a follow-up goes to the
 // popup's session through the prompt route, never to the session it came from; Ask AI on the answer forks
 // the popup (its terminal) while the new popup shows under the root; Terminal shows the raw terminal.
 // Nothing reaches a PTY: the chat page, fetch and the terminal are mocked.
@@ -65,8 +65,6 @@ beforeEach(() => {
     translationEnabled: true, translationTrigger: 'auto', translationNativeLanguage: '简体中文',
     translationLearningLanguage: 'English', translationInheritContext: true,
     selectionSpawnModel: '', selectionSpawnCodexModel: '', selectionSpawnEffort: '',
-    // Read aloud shows once Voice is set up on the phone (Oct 20 2026).
-    ttsEnabled: true, googleTtsApiKey: 'AIza-test',
   });
   useFloatingSessionsStore.setState({
     floats: [{ terminalId: 't-2', label: 'Explain (English)', originSessionId: 'root', createdAt: 1 }],
@@ -103,14 +101,13 @@ beforeAll(async () => {
 });
 
 describe('the AI popup’s answer on a phone', () => {
-  it('opens on the popup’s own conversation: the answer with Copy, Read aloud and Ask AI', async () => {
+  it('opens on the popup’s own conversation: the answer with Copy and Ask AI', async () => {
     render(<FloatingTerminalRoot />);
     const answer = await screen.findByTestId('phone-float-answer');
     expect(await within(answer).findByText(ANSWER)).toBeTruthy();
     expect(fetchChatPage).toHaveBeenCalledWith('fork-2', undefined);
     expect(fetchChatPage).not.toHaveBeenCalledWith('root', expect.anything());
     expect(within(answer).getByRole('button', { name: 'Copy this answer' })).toBeTruthy();
-    expect(within(answer).getByRole('button', { name: 'Read aloud' })).toBeTruthy();
     expect(await within(answer).findByRole('button', { name: 'Ask AI about this answer' })).toBeTruthy();
     expect(screen.queryByTestId('float-terminal')).toBeNull();
     expect(screen.getByRole('tab', { name: 'Answer' })).toHaveAttribute('aria-selected', 'true');

@@ -275,3 +275,32 @@ describe('computer_session_ask and computer_ask_wait', () => {
     expect(result.summary).toMatch(/delivered: the session took it/);
   });
 });
+
+// Dec 15 2026: R3 computer_session_act.
+describe('computer_session_act', () => {
+  const AIR = 'http://100.70.0.1:3333/api/peer-control';
+
+  it('posts the action and its arguments, and says what that computer did', async () => {
+    answers = { [`${AIR}/sessions/air-sess-1/act`]: () => json(200, { success: true, data: { sessionId: 'air-sess-1', action: 'queue_add', done: 'added to its queue, paused' } }) };
+    const result = await run('computer_session_act', { computer: 'macbook-air', id: 'air-sess-1', action: 'queue_add', args: { text: 'add dark mode' } }, makeCtx().ctx);
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({ action: 'queue_add', args: { text: 'add dark mode' } });
+    expect(result.summary).toMatch(/added to its queue, paused/);
+  });
+
+  it('names the box to tick when acting is not allowed, and is refused to a room central', async () => {
+    answers = { [`${AIR}/sessions/air-sess-1/act`]: () => json(403, { success: false, error: 'not-allowed' }) };
+    const err = await runRefused('computer_session_act', { computer: 'macbook-air', id: 'air-sess-1', action: 'interrupt' }, makeCtx().ctx);
+    expect(err.code).toBe('DENIED');
+    expect(err.message).toMatch(/act on their sessions/);
+    fetchMock.mockClear();
+    const room = await runRefused('computer_session_act', { computer: 'macbook-air', id: 'air-sess-1', action: 'interrupt' }, makeCtx({ central: makeCentral('room', 'room-1') }).ctx);
+    expect(room.code).toBe('NOT_IN_SCOPE');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('an answer it can’t read is UPSTREAM, never passed on', async () => {
+    answers = { [`${AIR}/sessions/air-sess-1/act`]: () => json(200, { success: true, data: { sessionId: '<x>', action: 'kill', done: 'x' } }) };
+    expect((await runRefused('computer_session_act', { computer: 'macbook-air', id: 'air-sess-1', action: 'interrupt' }, makeCtx().ctx)).code).toBe('UPSTREAM');
+  });
+});

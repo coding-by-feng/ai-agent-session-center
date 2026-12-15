@@ -66,6 +66,8 @@ export function parseConfirmView(raw: unknown): McpConfirmView | null {
   if (r.detail !== null && (typeof r.detail !== 'string' || r.detail.length > DETAIL_MAX)) return null;
   if (r.targetSessionId !== null && !isId(r.targetSessionId)) return null;
   if (!isTime(r.createdAt) || !isTime(r.expiresAt)) return null;
+  if (r.fromSessionId !== undefined && !isId(r.fromSessionId)) return null;
+  if (r.once !== undefined && r.once !== true) return null;
   return {
     cardId: r.cardId,
     centralId: r.centralId,
@@ -76,6 +78,8 @@ export function parseConfirmView(raw: unknown): McpConfirmView | null {
     targetSessionId: r.targetSessionId,
     createdAt: r.createdAt,
     expiresAt: r.expiresAt,
+    ...(r.fromSessionId === undefined ? {} : { fromSessionId: r.fromSessionId }),
+    ...(r.once === true ? { once: true as const } : {}),
   };
 }
 

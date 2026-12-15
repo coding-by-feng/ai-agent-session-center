@@ -33,6 +33,8 @@
 import { z } from 'zod';
 import log from '../logger.js';
 import type { InternalResponse } from './client.js';
+import { SELF_REACH_HINT } from './scope.js';
+import { pendingFilings, type FilingTry, type PendingFilings } from './pendingFiling.js';
 import { expandHomePath, inCentralScope, isKnownProject, launchRefusal, LAUNCH_REFUSALS } from './launchRule.js';
 import type { ActivityNote } from './activity.js';
 import { codexDefaultFor, codexModeName, isModelName, pinCodexCommand, readCodexFlags, resolveCodexMode, CODEX_APPROVALS, CODEX_SANDBOXES, type CodexApproval, type CodexConfig, type CodexMode, type CodexSandbox } from './codexMode.js';
@@ -40,6 +42,7 @@ import { assertCodexWithin, assertWithinCap, BYPASS_MODE, capOf, DEFAULT_MODE, M
 import type { ToolContext } from './registry.js';
 import { ToolError, type CliKind } from './types.js';
 import { LIVE_WORKERS_DEFAULT, LIVE_WORKERS_SETTING, LIVE_WORKERS_TOTAL_SETTING, liveWorkerCap, totalWorkerCap, type LiveWorkerCap } from './routerConfig.js';
+import { parentRoomIdOf } from './subRoomCentral.js';
 import { titleRefusal } from './titleRule.js';
 import { workers as serverWorkers, type WorkerRegistry } from './workers.js';
 
@@ -112,11 +115,11 @@ const MINUTE_MS = 60_000;
 export const PLAN_WINDOW_MAX_PCT = 90;
 
 /**
- * The note of a worker no AASC window was open to file (no workspace writer). Nothing files it later: it is the
- * central's own worker (workers.ts), so a room central reaches it all the same, but the room's list does not show it.
+ * The note of a worker no AASC window was open to file (no workspace writer). It is filed once a window is open
+ * (pendingFiling.ts, Dec 15 2026); meanwhile it is the central's own worker (workers.ts), so it is in its scope.
  */
 export const ROOM_FILED_LATER =
-  'not in the room’s list: no AASC window was open to file it; it is your own worker, so it is in your scope all the same';
+  'not in the room yet: no AASC window is open to file it; AASC files it once one is (it is your own worker meanwhile)';
 const ROOM_NOT_FILED = 'it is open, but AASC could not file it into the room';
 
 const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultracode'] as const;
@@ -169,7 +172,9 @@ function folderRefusal(ctx: ToolContext, folder: string, known: readonly string[
   if (refusal !== null) return new ToolError('DENIED', refusal, PICK_FOLDER);
   const absolute = expandHomePath(folder, home) ?? folder;
   if (!inCentralScope(ctx, absolute)) {
-    return new ToolError('DENIED', 'A project central opens sessions in its own project only.', 'Pick a folder inside your project.');
+    return ctx.central.kind === 'self'
+      ? new ToolError('DENIED', 'That folder is outside what this session may reach.', SELF_REACH_HINT)
+      : new ToolError('DENIED', 'A project central opens sessions in its own project only.', 'Pick a folder inside your project.');
   }
   return null;
 }
@@ -195,13 +200,37 @@ async function realFolder(ctx: ToolContext, folder: string, known: readonly stri
   throw refusal;
 }
 
-/** The room the worker is filed into, checked before anything opens. */
+/** The real folder a session may be opened in, or the refusal openWorker would give (selfAsk.ts asks before the card). */
+export async function assertLaunchFolder(ctx: ToolContext, folder: string, deps: OpenWorkerDeps): Promise<string> {
+  return realFolder(ctx, folder, await deps.knownProjects(), deps);
+}
+
+/** The mode a Claude session would open in, or the refusal openWorker would give. */
+export async function assertWorkerMode(ctx: ToolContext, asked: string | undefined, deps: OpenWorkerDeps): Promise<string> {
+  return permissionFor(asked, (await capOf(ctx, deps.codexTurn)).mode);
+}
+
+/** The sandbox and approval a Codex session would open with, or the refusal openWorker would give. */
+export async function assertWorkerCodex(ctx: ToolContext, asked: CodexAsk, folder: string, deps: OpenWorkerDeps): Promise<CodexMode> {
+  return codexModeFor(ctx, asked, folder, await capOf(ctx, deps.codexTurn), deps);
+}
+
+/**
+ * The room the worker is filed into, checked before anything opens. A room central files into its room or a sub-room of
+ * it (Dec 15 2026), but not one with a live central of its own, which alone could then drive the session.
+ */
 export function roomFor(ctx: ToolContext, asked: string | null | undefined): string | null {
   const { kind, scopeRef } = ctx.central;
   const roomId = asked ?? (kind === 'room' ? scopeRef : null);
   if (roomId === null) return null;
   if (kind === 'room' && roomId !== scopeRef) {
-    throw new ToolError('DENIED', 'A room central files its sessions into its own room only.', 'Leave the room out.');
+    if (scopeRef === null || parentRoomIdOf(ctx.rooms(), roomId) !== scopeRef) {
+      throw new ToolError('DENIED', 'A room central files its sessions into its own room or a sub-room of it only.', 'Leave the room out, or name a sub-room room_list shows.');
+    }
+    const owner = ctx.centrals().find((c) => c.kind === 'room' && c.scopeRef === roomId && c.centralId !== ctx.central.centralId);
+    if (owner !== undefined) {
+      throw new ToolError('DENIED', 'That sub-room has its own room central, which opens its sessions.', `Hand the task down to that central: task_delegate with to: "${owner.centralId}".`);
+    }
   }
   if (!ctx.rooms().some((r) => r.id === roomId)) {
     throw new ToolError('NOT_FOUND', 'There is no room with that id.', 'room_list shows the rooms.');
@@ -328,13 +357,14 @@ function assertPlanBudget(cli: CliKind, deps: OpenWorkerDeps): void {
 }
 
 /** The CLI with at most its permission flag: the command a worker is opened with (relaunchRule.ts allows it). */
-export function workerCommandFor(cli: CliKind, mode: string | null, codex: CodexMode | null = null): string {
+/** `nameDefault`: say `default` too. Left out, the person's own Claude config picks the mode, which may be looser. */
+export function workerCommandFor(cli: CliKind, mode: string | null, codex: CodexMode | null = null, nameDefault = false): string {
   if (cli === 'codex' && codex !== null) {
     const line = pinCodexCommand('codex', codex);
     if (line === null) throw new ToolError('UNAVAILABLE', CODEX_UNKNOWN, CODEX_UNKNOWN_HINT);
     return line;
   }
-  if (cli === 'codex' || mode === null || mode === DEFAULT_MODE) return cli;
+  if (cli === 'codex' || mode === null || (mode === DEFAULT_MODE && !nameDefault)) return cli;
   return mode === BYPASS_MODE ? 'claude --dangerously-skip-permissions' : `claude --permission-mode ${mode}`;
 }
 
@@ -350,13 +380,44 @@ function routeRefusal(status: number): ToolError {
   return new ToolError('UPSTREAM', 'AASC could not open the session.', 'Try again in a moment.');
 }
 
-/** Files the worker into its room: filed, or not yet with why. */
-export async function fileIntoRoom(ctx: ToolContext, terminalId: string, roomId: string): Promise<{ filed: boolean; note: string | null }> {
-  const res = await ctx.client.post('/rooms/ops', { type: 'move', sessionId: terminalId, roomId });
-  if (res.ok) return { filed: true, note: null };
-  const noWriter = res.status === 409 && (res.data as { error?: unknown } | null)?.error === 'no-writer';
-  if (!noWriter) log.warn('mcp', `Filing a central's new worker into its room failed (HTTP ${res.status})`);
-  return { filed: false, note: noWriter ? ROOM_FILED_LATER : ROOM_NOT_FILED };
+/** One room move of the worker: filed, no window yet, or refused for good. */
+async function moveOnce(client: ToolContext['client'], terminalId: string, roomId: string): Promise<FilingTry | 'refused'> {
+  const res = await client.post('/rooms/ops', { type: 'move', sessionId: terminalId, roomId });
+  if (res.ok) return 'filed';
+  if (res.status === 409 && (res.data as { error?: unknown } | null)?.error === 'no-writer') return 'later';
+  if (res.status === 404) return 'never';
+  return 'refused';
+}
+
+/** Files the worker into its room: filed, or not yet with why. With no window open, it waits for one (pendingFiling.ts). */
+export async function fileIntoRoom(
+  ctx: ToolContext,
+  terminalId: string,
+  roomId: string,
+  pending: PendingFilings = pendingFilings,
+): Promise<{ filed: boolean; note: string | null }> {
+  const first = await moveOnce(ctx.client, terminalId, roomId);
+  if (first === 'filed') return { filed: true, note: null };
+  if (first === 'later') {
+    const client = ctx.client;
+    pending.add(terminalId, roomId, async () => {
+      // Judged again at each try (security review, Dec 15 2026): the room may have gained its own central, and once the
+      // session is in any room (the person filed it), its place is theirs.
+      try {
+        roomFor(ctx, roomId);
+      } catch {
+        return 'never';
+      }
+      const card = ctx.sessions().find((s) => s.terminalId === terminalId || s.sessionId === terminalId);
+      const ids = [terminalId, ...(card ? [card.sessionId] : [])];
+      if (ctx.rooms().some((r) => r.sessionIds.some((id) => ids.includes(id)))) return 'never';
+      const again = await moveOnce(client, terminalId, roomId);
+      return again === 'refused' ? 'never' : again;
+    });
+    return { filed: false, note: ROOM_FILED_LATER };
+  }
+  log.warn('mcp', `Filing a central's new worker into its room failed (${first})`);
+  return { filed: false, note: ROOM_NOT_FILED };
 }
 
 /**
@@ -414,7 +475,7 @@ async function openReserved(
     forceNew: true,
     requireExistingDir: true,
     workingDir: folder,
-    command: workerCommandFor(s.cli, permissionMode, codex),
+    command: workerCommandFor(s.cli, permissionMode, codex, ctx.central.kind === 'self'),
     sessionTitle: s.title,
     ...(s.model !== undefined ? { model: s.model } : {}),
     ...(s.effort !== undefined ? { effortLevel: s.effort } : {}),

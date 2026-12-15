@@ -37,7 +37,7 @@ function setTasks(list: AgendaTask[], sortBy: 'priority' | 'manual' = 'priority'
 }
 
 beforeEach(() => {
-  actions = Object.fromEntries(['fetchTasks', 'createTask', 'updateTask', 'deleteTask', 'toggleTask', 'setStarted', 'setFocused', 'moveTask', 'linkSession', 'unlinkSession']
+  actions = Object.fromEntries(['fetchTasks', 'createTask', 'updateTask', 'deleteTask', 'toggleTask', 'setStarted', 'setFocused', 'setSuperfocus', 'moveTask', 'linkSession', 'unlinkSession']
     .map((k) => [k, vi.fn(async () => true)]));
   useAgendaViewStore.setState({ quick: 'all', groupBy: 'priority', focusCollapsed: false });
   useSessionStore.setState({ sessions: new Map() });
@@ -85,6 +85,16 @@ describe('PhoneAgenda — the desktop features', () => {
     expect(row.textContent).toContain('In progress');
   });
 
+  // Dec 15 2026.
+  it('lists the Superfocus task above Focus, with how long', () => {
+    setTasks([task('a', { focusedAt: new Date().toISOString(), superfocusedAt: new Date(Date.now() - 12 * 60_000).toISOString() }), task('b', { focusedAt: new Date().toISOString() })]);
+    render(<PhoneAgenda />);
+    const block = screen.getByRole('region', { name: 'Superfocus' });
+    expect(block.textContent).toMatch(/◉ Superfocus · 12 min/);
+    expect(block.textContent).toContain('Task a');
+    expect(screen.getByRole('region', { name: /^Focus, 1 task/ }).textContent).not.toContain('Task a');
+  });
+
   it('the sheet starts, focuses, and lists the links to open', async () => {
     const user = userEvent.setup();
     setTasks([task('a', { title: 'Read https://example.com/post' })]);
@@ -94,6 +104,8 @@ describe('PhoneAgenda — the desktop features', () => {
     expect(actions.setStarted).toHaveBeenCalledWith('a', true);
     await user.click(screen.getByRole('button', { name: '☆ Focus' }));
     expect(actions.setFocused).toHaveBeenCalledWith('a', true);
+    await user.click(screen.getByRole('button', { name: '◉ Superfocus' }));
+    expect(actions.setSuperfocus).toHaveBeenCalledWith('a', true);
     expect(screen.getByRole('link', { name: /example\.com\/post/ })).toHaveAttribute('href', 'https://example.com/post');
     expect(screen.queryByRole('button', { name: /Move/ })).toBeNull(); // not the Manual sort
   });

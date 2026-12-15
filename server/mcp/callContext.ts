@@ -21,6 +21,8 @@ import { keptCentral } from '../centralBook.js';
 import type { Room } from '../../src/types/room.js';
 import type { Session } from '../../src/types/session.js';
 import { canSeeSession } from '../sessionVisibility.js';
+import { homedir } from 'node:os';
+import { sessionDisplayTitle } from '../../src/lib/sessionDisplayTitle.js';
 import { resolveCentralSession } from './centrals.js';
 import { confirms as serverConfirms } from './confirm.js';
 import { unwired, unwiredLedger, type DeliverRuntime } from './deliver.js';
@@ -38,7 +40,9 @@ import {
   type SteerContext,
 } from './policy.js';
 import type { ToolConfirms, ToolContext, ToolResult } from './registry.js';
+import { selfReachNow } from './runtime.js';
 import { scopePredicate } from './scope.js';
+import { selfCardOf, selfReachOf, type SelfReach } from './selfReach.js';
 import { parentRoomIdOf, subRoomCentralOf } from './subRoomCentral.js';
 import type { McpDeps } from './server.js';
 import { ToolError, type CentralRecord } from './types.js';
@@ -250,7 +254,8 @@ function confirmsFor(centralId: string, deps: McpDeps, signal: AbortSignal, runA
  * request only its abort signal. `audit` is the call's activity reporter (a tool call's; a completion or a
  * subscription check has none), `runApproved` how `ctx.confirms` carries out an approved call (runTool's; any
  * other context refuses it), and `allowedByPerson` the box runTool's gate sets once the person's allow is checked
- * (any other context: never). Throws UNAVAILABLE when the central is no longer live.
+ * (any other context: never). `tool` is the tool being called: a plain session's seat reaches past its own card through
+ * the tools selfReach.ts names and nowhere else, so a context built without one is held to its own card. Throws UNAVAILABLE when the central is no longer live.
  */
 export function contextFor(
   centralId: string,
@@ -259,6 +264,7 @@ export function contextFor(
   audit?: CallAudit,
   runApproved: RunApproved = noRunApproved,
   allowedByPerson: () => boolean = () => false,
+  tool?: string,
 ): ToolContext {
   const record = deps.registry.byId(centralId);
   if (record === null) {
@@ -272,10 +278,17 @@ export function contextFor(
   const own = workersFor(deps.workers ?? serverWorkers, central.centralId);
   const ownWorker = (s: Session): boolean => own.isOwn(central.centralId, s);
   // Built at each check from the rooms and the own workers as they are then: one rule, never a stale copy of it.
-  const predicate = (): ((s: Session) => boolean) => scopePredicate(central, deps.rooms(), ownWorker);
+  const reach = central.kind === 'self' ? (deps.selfReach ?? selfReachNow)() : null;
+  const selfReach = (): SelfReach => selfReachOf(central, tool, reach ?? 'self', deps.sessions(), deps.home ?? homedir(), ownWorker);
+  const predicate = (): ((s: Session) => boolean) =>
+    reach === null ? scopePredicate(central, deps.rooms(), ownWorker) : selfReach().sees;
   const inScope = (s: Session): boolean => predicate()(s);
   const deliver = deps.deliver;
-  const ledger = deliver ? ledgerFor(deliver.ledger, central, deps.rooms) : unwiredLedger;
+  const selfTitle = (): string => {
+    const card = selfCardOf(central, deps.sessions());
+    return card === null ? '' : sessionDisplayTitle(card);
+  };
+  const ledger = deliver ? ledgerFor(deliver.ledger, central, deps.rooms, selfTitle) : unwiredLedger;
   return {
     central,
     client: deps.client(central),
@@ -290,6 +303,7 @@ export function contextFor(
     now: deps.now ?? Date.now,
     signal,
     inScope,
+    ...(reach === null ? {} : { self: { reach, folder: (folder: string) => selfReach().folder(folder) } }),
     workers: own,
     resolveSessionId: deliver ? (id) => deliver.resolveSessionId(id) : exactIdOnly(deps),
     ledger,

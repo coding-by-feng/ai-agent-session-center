@@ -180,3 +180,11 @@
 @media (prefers-reduced-motion: reduce) {
   .quickChip { transition: none; }
 }
+/* Superfocus (Dec 15 2026): worded like Focus's heading, but not a button. */
+.superfocusHeading {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin: 0;
+  text-transform: none;
+}

@@ -56,6 +56,8 @@ export interface CallProgressView {
   replies: CallReply[];
   /** What the person added on the call screen, waiting for their next question (Nov 24 2026; no saved path). */
   pending?: Array<{ id: string; kind: CallAttachment['kind']; name: string }>;
+  /** A spoken "pause the call" for this device to apply now (Dec 15 2026), given once. */
+  control?: 'pause';
 }
 
 export interface CallProgressInput {
@@ -198,7 +200,7 @@ export interface CollectSession {
 }
 
 export interface CollectInput<S extends CollectSession> {
-  call: { replies(): readonly CallReply[]; busySince(): number | null; pending?(): readonly CallAttachment[] };
+  call: { replies(): readonly CallReply[]; busySince(): number | null; pending?(): readonly CallAttachment[]; takeControl?(): 'pause' | null };
   startedAt: number;
   now: number;
   /** The Voice central now (findBrain), or null when there is none. */
@@ -234,5 +236,6 @@ export function collectCallProgress<S extends CollectSession>(input: CollectInpu
   });
   const pending = (input.call.pending?.() ?? []).map(({ id, kind, name }) => ({ id, kind, name }));
   const cli = centralSession?.cli;
-  return { ...view, central: view.central && cli ? { ...view.central, cli } : view.central, pending };
+  const control = input.call.takeControl?.() ?? null;
+  return { ...view, central: view.central && cli ? { ...view.central, cli } : view.central, pending, ...(control ? { control } : {}) };
 }

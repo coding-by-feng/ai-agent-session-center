@@ -14,6 +14,7 @@
  * 3D world slot, a colour is `Room.color`, and a reorder is `Room.listOrder`.
  */
 import { useRoomStore } from '@/stores/roomStore';
+import { useSessionStore } from '@/stores/sessionStore';
 import { ROOM_COLOR_PALETTE } from '@/lib/roomColor';
 import { listOrdersAfterReorder } from '@/lib/roomOrder';
 import { isAlertLevel } from '@/lib/attention';
@@ -32,6 +33,13 @@ export function moveSessionToRoom(sessionId: string, roomId: string | null): voi
 }
 
 const hasRoom = (roomId: string): boolean => useRoomStore.getState().rooms.some((r) => r.id === roomId);
+/** Is a session that has not ended in the room, as this window has it now? */
+function holdsLiveSession(roomId: string): boolean {
+  const { sessions } = useSessionStore.getState();
+  const ids = useRoomStore.getState().rooms.find((r) => r.id === roomId)?.sessionIds ?? [];
+  return ids.some((id) => (sessions.get(id)?.status ?? 'ended') !== 'ended');
+}
+
 const isString = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 
 /** As many rooms as the server lets a list hold (ROOM_LIMITS.rooms). */
@@ -77,7 +85,8 @@ export function readRoomOp(value: unknown): RoomOp | null {
       if (op.level === null) return { type: 'alert-level', roomId: op.roomId, level: null };
       return isAlertLevel(op.level) ? { type: 'alert-level', roomId: op.roomId, level: op.level } : null;
     case 'delete':
-      return isString(op.roomId) ? { type: 'delete', roomId: op.roomId } : null;
+      if (!isString(op.roomId)) return null;
+      return { type: 'delete', roomId: op.roomId, ...(op.onlyIfEmpty === undefined ? {} : { onlyIfEmpty: true }) };
     case 'move':
       if (!isString(op.sessionId)) return null;
       return op.roomId === null || isString(op.roomId) ? { type: 'move', sessionId: op.sessionId, roomId: op.roomId } : null;
@@ -109,6 +118,7 @@ export function applyRoomOp(op: RoomOp): void {
       if (hasRoom(op.roomId)) store.setRoomAlertLevel(op.roomId, op.level ?? undefined);
       return;
     case 'delete':
+      if (op.onlyIfEmpty && holdsLiveSession(op.roomId)) return;
       if (hasRoom(op.roomId)) store.deleteRoom(op.roomId);
       return;
     case 'move':

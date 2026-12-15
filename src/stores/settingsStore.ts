@@ -126,6 +126,9 @@ export const CLI_SOUND_PROFILES: Record<string, CliSoundConfig> = {
 // Settings schema migration
 // ---------------------------------------------------------------------------
 
+/** Settings of removed features, deleted from storage when found (loadFromDb). */
+export const REMOVED_SETTING_KEYS: readonly string[] = ['googleTtsApiKey', 'ttsEnabled', 'ttsVoiceEn', 'ttsVoiceZh', 'ttsSpeakingRate'];
+
 /** Bump when adding a one-time migration in migrateSoundProfiles/loadFromDb. */
 export const SETTINGS_SCHEMA_VERSION = 1;
 
@@ -226,16 +229,7 @@ interface SettingsState extends BrowserSettings {
   // API Keys (stored in localStorage for privacy)
   anthropicApiKey: string;
   openaiApiKey: string;
-  /** Per-user Google Cloud API key with Text-to-Speech API enabled. Required for hold-to-speak. */
-  googleTtsApiKey: string;
 
-  // Text-to-Speech (hold-space to speak terminal output)
-  ttsEnabled: boolean;
-  ttsVoiceEn: string;
-  ttsVoiceZh: string;
-  ttsSpeakingRate: number;
-
-  // Adds a click-to-speak icon to the terminal toolbar.
 
   // Translation / Explain (select-to-translate)
   translationEnabled: boolean;
@@ -306,12 +300,8 @@ interface SettingsState extends BrowserSettings {
   setDefaultTerminalTheme: (theme: string) => void;
   setSoundAction: (action: string, sound: string) => void;
   setMovementAction: (action: string, effect: string) => void;
-  setApiKey: (provider: 'anthropic' | 'openai' | 'googleTts', key: string) => void;
-  setTtsEnabled: (enabled: boolean) => void;
+  setApiKey: (provider: 'anthropic' | 'openai', key: string) => void;
   setInstantTyping: (enabled: boolean) => void;
-  setTtsVoiceEn: (voice: string) => void;
-  setTtsVoiceZh: (voice: string) => void;
-  setTtsSpeakingRate: (rate: number) => void;
   setTranslationEnabled: (enabled: boolean) => void;
   setTranslationNativeLanguage: (lang: string) => void;
   setTranslationLearningLanguage: (lang: string) => void;
@@ -375,11 +365,6 @@ const defaultSettings: SettingsData = {
   defaultTerminalTheme: 'auto',
   anthropicApiKey: '',
   openaiApiKey: '',
-  googleTtsApiKey: '',
-  ttsEnabled: false,
-  ttsVoiceEn: 'en-US-Chirp3-HD-Aoede',
-  ttsVoiceZh: 'cmn-CN-Chirp3-HD-Aoede',
-  ttsSpeakingRate: 1.0,
   translationEnabled: true,
   translationNativeLanguage: '简体中文',
   translationLearningLanguage: 'English',
@@ -440,8 +425,14 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 
   loadFromDb: (settings) => {
     loadedFromDb = true;
+    // Cloud Voice was removed (Dec 15 2026): its saved settings, the Google API key above all, are deleted from
+    // storage rather than left behind, and never enter the store.
+    const stored = settings as Record<string, unknown>;
+    const removed = REMOVED_SETTING_KEYS.filter((k) => k in stored);
+    const kept = Object.fromEntries(Object.entries(stored).filter(([k]) => !REMOVED_SETTING_KEYS.includes(k))) as Partial<SettingsState>;
+    if (removed.length > 0) void db.settings.bulkDelete(removed).catch(() => undefined);
     // One-time migration: quiet untouched (old loud-default) per-CLI sound profiles.
-    const { settings: migrated, didQuiet, bumped } = migrateSoundProfiles(settings);
+    const { settings: migrated, didQuiet, bumped } = migrateSoundProfiles(kept);
     set({ ...migrated });
     // Apply visual side effects
     const state = get();
@@ -650,17 +641,12 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     const fieldMap = {
       anthropic: 'anthropicApiKey',
       openai: 'openaiApiKey',
-      googleTts: 'googleTtsApiKey',
     } as const;
     set({ [fieldMap[provider]]: key });
     get().persistSetting(fieldMap[provider], key);
   },
 
-  setTtsEnabled: (enabled) => { set({ ttsEnabled: enabled }); get().persistSetting('ttsEnabled', enabled); },
   setInstantTyping: (enabled) => { set({ instantTyping: enabled }); get().persistSetting('instantTyping', enabled); },
-  setTtsVoiceEn: (voice) => { set({ ttsVoiceEn: voice }); get().persistSetting('ttsVoiceEn', voice); },
-  setTtsVoiceZh: (voice) => { set({ ttsVoiceZh: voice }); get().persistSetting('ttsVoiceZh', voice); },
-  setTtsSpeakingRate: (rate) => { set({ ttsSpeakingRate: rate }); get().persistSetting('ttsSpeakingRate', rate); },
   setTranslationEnabled: (enabled) => { set({ translationEnabled: enabled }); get().persistSetting('translationEnabled', enabled); },
   setTranslationNativeLanguage: (lang) => { set({ translationNativeLanguage: lang }); get().persistSetting('translationNativeLanguage', lang); },
   setTranslationLearningLanguage: (lang) => { set({ translationLearningLanguage: lang }); get().persistSetting('translationLearningLanguage', lang); },

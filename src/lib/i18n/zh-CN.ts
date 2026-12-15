@@ -34,6 +34,9 @@ const zhCN = {
 
   'settings.title': '设置',
   'settings.saved': '已保存',
+  'settings.search.placeholder': '搜索设置',
+  'settings.search.none': '没有匹配的设置',
+  'settings.search.count': '找到 {count} 项',
   'settings.tab.appearance': '外观',
   'settings.tab.sound': '声音',
   'settings.tab.hooks': '钩子',
@@ -53,7 +56,6 @@ const zhCN = {
   'phone.settings.settings': '设置',
   'phone.settings.appearance': '外观',
   'phone.settings.notifications': '通知',
-  'phone.settings.voice': '语音',
   'phone.settings.translation': '翻译',
   'phone.settings.advanced': '高级',
   'phone.settings.selected': '已选',

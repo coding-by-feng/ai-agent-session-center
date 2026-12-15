@@ -35,6 +35,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AuthSessionPlugin.class);
         // The floating call (Nov 22 2026): the Mac's page and a bubble over a live call.
         registerPlugin(CallLayerPlugin.class);
+        // Background calls (Dec 15 2026): a microphone foreground service while a call is live.
+        registerPlugin(CallAudioPlugin.class);
         // A cold start from the share sheet: the shell takes the item when it starts (AASC-21).
         ShareInbox.INSTANCE.accept(getIntent(), getPackageName());
         super.onCreate(savedInstanceState);

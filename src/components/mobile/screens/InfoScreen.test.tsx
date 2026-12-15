@@ -112,15 +112,59 @@ describe('InfoScreen', () => {
     expect(screen.queryByText(/Share/)).toBeNull();
   });
 
-  it('turns notifications off (mute) and on', async () => {
+  // Dec 15 2026: one Alert level row (the desktop's picker) in place of the Notifications and Loud alerts switches.
+  it('sets the session’s alert level from a sheet, saved on the Mac', async () => {
     const user = userEvent.setup();
     setup();
-    const sw = screen.getByRole('switch', { name: /Notifications/ });
-    expect(sw).toHaveAttribute('aria-checked', 'true');
-    await user.click(sw);
-    expect(useSessionStore.getState().sessions.get('s1')?.muted).toBe(true);
-    expect(muteSession).toHaveBeenCalledWith('s1');
-    expect(screen.getByRole('switch', { name: /Notifications/ })).toHaveAttribute('aria-checked', 'false');
+    expect(screen.queryByRole('switch', { name: /Notifications|Loud alerts/ })).toBeNull();
+    expect(row('Alert level').textContent).toContain('Normal (default)');
+    await user.click(screen.getByText('Alert level'));
+    const sheet = await screen.findByTestId('session-alert-level-sheet');
+    await user.click(within(sheet).getByText('Loud'));
+    expect(fetchMock).toHaveBeenCalledWith('/api/sessions/s1/alert-level', expect.objectContaining({
+      method: 'PUT', body: JSON.stringify({ level: 'loud' }),
+    }));
+    expect(useSessionStore.getState().sessions.get('s1')?.alertLevel).toBe('loud');
+    expect(row('Alert level').textContent).toContain('Loud');
+    expect(row('Alert level').textContent).not.toContain('(default)');
+  });
+
+  it('a room’s level shows as followed, and Follow clears the session’s own', async () => {
+    const user = userEvent.setup();
+    useRoomStore.setState({ rooms: [{ id: 'r1', name: 'Mobile', sessionIds: ['s1'], collapsed: false, createdAt: 0, roomIndex: 0, alertLevel: 'quiet' } as unknown as Room] });
+    setup({ alertLevel: 'urgent' } as Partial<Session>);
+    expect(row('Alert level').textContent).toContain('Urgent');
+    await user.click(screen.getByText('Alert level'));
+    const sheet = await screen.findByTestId('session-alert-level-sheet');
+    await user.click(within(sheet).getByText('Follow room (Quiet)'));
+    expect(fetchMock).toHaveBeenCalledWith('/api/sessions/s1/alert-level', expect.objectContaining({ body: JSON.stringify({ level: null }) }));
+    expect(row('Alert level').textContent).toContain('Quiet (room)');
+  });
+
+  // Dec 15 2026: Switch agent, the desktop toolbar's menu.
+  it('switches the agent after asking, and greys it out while busy', async () => {
+    const user = userEvent.setup();
+    fetchMock.mockImplementation(async (url: string) => (String(url) === '/api/config'
+      ? new Response(JSON.stringify({ enabledClis: ['claude'] }), { status: 200 })
+      : new Response(JSON.stringify({ ok: true, resumed: false }), { status: 200 })));
+    setup({ status: 'waiting', startupCommand: 'claude' } as Partial<Session>);
+    expect(row('Switch agent').textContent).toContain('Claude Code');
+    await user.click(screen.getByText('Switch agent'));
+    const sheet = await screen.findByTestId('switch-agent-sheet');
+    expect(within(sheet).getByText('Now: Claude Code')).toBeTruthy();
+    // OpenCode isn't turned on in Settings on the Mac.
+    await waitFor(() => expect(within(sheet).getAllByText('Turned off in Settings').length).toBe(2));
+    await user.click(within(sheet).getByText('Codex'));
+    await user.click(await screen.findByRole('button', { name: 'Switch' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/sessions/s1/switch-agent', expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ to: 'codex' }),
+    })));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.stringContaining('switched to Codex'), 'warning'));
+  });
+
+  it('greys out Switch agent for an ended session', () => {
+    setup({ status: 'ended', startupCommand: 'claude' } as Partial<Session>);
+    expect(row('Switch agent').textContent).toContain('It has ended: resume it first.');
   });
 
   // AASC-57: the session's own AI-popup switch (the desktop's ✨), saved on the Mac.

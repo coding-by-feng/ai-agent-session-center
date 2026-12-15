@@ -53,10 +53,12 @@ interface DetailTabsProps {
   agentsContent?: ReactNode;
   /** A central session's log of what it did (server/mcp). Only a central has the ACTIVITY tab: leave it out for any other session. */
   activityContent?: ReactNode;
-  /** The transcript of a voice call with this session. Only the called session has the CALL tab: leave it out otherwise. */
+  /** A voice call with this session, or its saved calls (Dec 15 2026). Leave it out when it has neither. */
   callContent?: ReactNode;
   /** The call is live: the CALL tab shows a green dot. */
   callLive?: boolean;
+  /** Saved calls not reviewed yet (Dec 15 2026): a count on the CALL tab. */
+  callUnreviewed?: number;
   /** The session's embedded web page (BrowserTab). Leave it out where there is no BROWSER tab (Lite, the phone). */
   browserContent?: ReactNode;
   projectContent: ReactNode;
@@ -101,6 +103,11 @@ const CALL_TAB = { id: 'call', label: 'CALL' } as const;
 const BROWSER_TAB = { id: 'browser', label: 'BROWSER' } as const;
 /** Tabs behind the ⋯ menu (Dec 11 2026) unless open; AGENTS stays out while it has agents running. */
 const OVERFLOW_TAB_IDS: ReadonlySet<string> = new Set(['commands', 'aiPopups', 'agents']);
+
+/** The CALL tab's count: saved calls not reviewed yet (Dec 15 2026). */
+function callCountTitle(count: number): string {
+  return `${count} call${count === 1 ? '' : 's'} not reviewed yet`;
+}
 
 /** Hover/screen-reader text for a tab's count badge (the digit alone is mute). */
 function countTitle(count: number): string {
@@ -334,6 +341,7 @@ export default function DetailTabs({
   activityContent,
   callContent,
   callLive = false,
+  callUnreviewed = 0,
   browserContent,
   projectContent,
   commandsContent,
@@ -668,7 +676,7 @@ export default function DetailTabs({
           const isActive = combinedTermProj
             ? shownTab === 'terminal' || shownTab === pair
             : shownTab === tab.id;
-          const count = tab.id === 'agents' ? agentsCount : 0;
+          const count = tab.id === 'agents' ? agentsCount : tab.id === CALL_TAB.id ? callUnreviewed : 0;
 
           return (
             <button
@@ -687,8 +695,8 @@ export default function DetailTabs({
               {count > 0 && (
                 <span
                   className={styles.tabCount}
-                  title={countTitle(count)}
-                  aria-label={countTitle(count)}
+                  title={tab.id === CALL_TAB.id ? callCountTitle(count) : countTitle(count)}
+                  aria-label={tab.id === CALL_TAB.id ? callCountTitle(count) : countTitle(count)}
                 >
                   {count > 99 ? '99+' : count}
                 </span>

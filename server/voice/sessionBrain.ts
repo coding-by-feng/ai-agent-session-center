@@ -13,6 +13,7 @@
 
 import { SESSION_STATUS } from '../constants.js';
 import { BrainError, createBrain, type AskOptions, type Brain, type BrainDeps, type BrainSession } from './brain.js';
+import { busyOptions, leadingRoute, replyRoute, type IdeaRoute } from './ideaRoute.js';
 
 /** Statuses that mean the session is in its turn: a new line would cut into it, or wait behind it. */
 const IN_TURN: ReadonlySet<string> = new Set([SESSION_STATUS.WORKING, SESSION_STATUS.PROMPTING]);
@@ -38,6 +39,11 @@ export interface SessionTarget {
 export interface SessionBrainDeps extends Omit<BrainDeps, 'centrals' | 'preferredCentralId' | 'sessionOfCentral'> {
   /** The session now, or null once it is gone. */
   session(sessionId: string): BrainSession | null;
+  /**
+   * A new idea's other routes (Dec 15 2026, ideaRoute.ts): queue, new session, send to another session, note, agenda.
+   * Answers what the call says. Absent: only "after" and "interrupt", as before.
+   */
+  idea?(route: Exclude<IdeaRoute, { kind: 'after' | 'interrupt' }>, text: string, sessionId: string, isLocal: boolean): Promise<string>;
 }
 
 /** The words a failure is said with on a call to `title`. */
@@ -50,6 +56,7 @@ function spokenFor(title: string): Partial<Record<string, string>> {
     no_answer: `${title} finished, but I could not read its answer.`,
     cancelled: 'The call ended before the session was asked.',
     busy: `${title} is still working on its turn. Say "after" to send this when it finishes, or "interrupt" to stop its turn and ask now.`,
+    busy_routes: busyOptions(title),
     at_dialog: `${title} is waiting on a question on the screen. Answer it there, then ask me again.`,
   };
 }
@@ -70,8 +77,9 @@ export function createSessionBrain(deps: SessionBrainDeps, target: SessionTarget
       return { centralId: '', session: s };
     },
   });
-  /** The request kept while the session was busy, waiting for the person's "after" or "interrupt". */
-  let held: ((tag: string) => string) | null = null;
+  /** The request kept while the session was busy, waiting for the person's choice of where it goes. */
+  let held: { compose: (tag: string) => string; request: string } | null = null;
+  const idea = deps.idea;
 
   return {
     ask(compose, ask: AskOptions) {
@@ -86,12 +94,26 @@ export function createSessionBrain(deps: SessionBrainDeps, target: SessionTarget
       }
       const kept = held;
       held = null;
-      const choice = kept && ask.request ? busyChoice(ask.request) : null;
-      if (kept && choice) return inner.ask(kept, { ...ask, mode: choice === 'interrupt' ? 'interrupt' : 'now' });
+      if (idea) {
+        // The reply to "it is busy" names where the kept request goes; anything else is a new request.
+        const reply = kept && ask.request ? replyRoute(ask.request) : null;
+        if (kept && reply) {
+          if (reply.kind === 'after' || reply.kind === 'interrupt') {
+            return inner.ask(kept.compose, { ...ask, mode: reply.kind === 'interrupt' ? 'interrupt' : 'now' });
+          }
+          return idea(reply, kept.request, target.sessionId, ask.isLocal);
+        }
+        // A route said first ("queue, check the logs") goes there whatever the session is doing.
+        const lead = ask.request ? leadingRoute(ask.request) : null;
+        if (lead && lead.route.kind !== 'after' && lead.route.kind !== 'interrupt') return idea(lead.route, lead.text, target.sessionId, ask.isLocal);
+      } else {
+        const choice = kept && ask.request ? busyChoice(ask.request) : null;
+        if (kept && choice) return inner.ask(kept.compose, { ...ask, mode: choice === 'interrupt' ? 'interrupt' : 'now' });
+      }
       if (AT_DIALOG.has(s.status)) return Promise.reject(new BrainError('at_dialog', undefined, spoken.at_dialog));
       if (IN_TURN.has(s.status)) {
-        held = compose;
-        return Promise.reject(new BrainError('busy', undefined, spoken.busy));
+        held = { compose, request: ask.request ?? '' };
+        return Promise.reject(new BrainError('busy', undefined, idea && ask.request ? spoken.busy_routes : spoken.busy));
       }
       return inner.ask(compose, ask);
     },

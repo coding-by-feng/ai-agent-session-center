@@ -214,8 +214,11 @@ export function useSessionStrip(
       globalSeatId,
       keepRecent: recentPutDown.length > 0 && !searching,
       projectOrder,
+      // An empty sub-room is a row to drop a session on (Dec 15 2026): not in a search, nor for a room the filter leaves out.
+      showEmptySubRoom: (sub) => !searching
+        && (selectedRoomIds.size === 0 || selectedRoomIds.has(sub.id) || (sub.parentId !== undefined && selectedRoomIds.has(sub.parentId))),
     }),
-    [matchedSessions, sortedSessions, rooms, sessionSortMode, recentIdsKey, pinnedRoomHidden, showCentral, seatsOffered, globalSeatId, searching, recentPutDown.length, projectOrder],
+    [matchedSessions, sortedSessions, rooms, sessionSortMode, recentIdsKey, pinnedRoomHidden, showCentral, seatsOffered, globalSeatId, searching, recentPutDown.length, projectOrder, selectedRoomIds],
   );
 
   return {

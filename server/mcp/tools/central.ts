@@ -12,6 +12,7 @@ import type { ToolContext, ToolDef } from '../registry.js';
 import { liveWorkerCapOf } from '../openWorker.js';
 import { totalWorkerCap } from '../routerConfig.js';
 import { shortIdOf } from '../scope.js';
+import type { EverySessionReach } from '../../../src/types/central.js';
 import { MCP_MAX_PHASE, type CentralKind } from '../types.js';
 import { defineTool, fence, plural, visibleRooms, refOf } from './define.js';
 import { ago } from './views.js';
@@ -28,12 +29,19 @@ const roomNamesOf = (ctx: ToolContext): Map<string, string> => new Map(visibleRo
 // scope_get
 // ---------------------------------------------------------------------------
 
+/** What a plain session's setting lets its tools name (selfReach.ts). */
+const SELF_REACH: Record<EverySessionReach, string> = {
+  self: 'You can reach this session only.',
+  project: 'You can also read, queue for (paused), prompt and hand work to the sessions in this session’s project folder.',
+  all: 'You can also read, queue for (paused), prompt and hand work to every session.',
+};
+
 const REACH: Record<CentralKind, string> = {
   global: 'You are a global central: you can see and reach every session. Another global central and its own workers are yours to read, not to act on.',
   room: 'You are a room central: you can see and reach only the sessions of your own room.',
   project: 'You are a project central: you can see and reach only the sessions whose folder is your project folder or below it.',
   agenda: 'You are the Agenda session: you can read and change the person’s agenda, and reach no session.',
-  self: 'These are this session’s own AASC tools: you can queue for and read this session only, and list the others read-only. Another session is a central’s to act on.',
+  self: 'These are this session’s own AASC tools. Prompting, handing work to or opening a session waits for the person each time; ending one is a central’s.',
 };
 
 const scopeGet = defineTool({
@@ -61,6 +69,7 @@ const scopeGet = defineTool({
       name,
       scopeRef,
       scopeName,
+      ...(ctx.self ? { reach: ctx.self.reach } : {}),
       cli,
       permissionMode,
       toolsets: [...toolsets],
@@ -72,6 +81,7 @@ const scopeGet = defineTool({
     const named = scopeName === null ? [] : [`Your ${kind === 'room' ? 'room' : 'folder'}: ${fence('aasc', 'scope-name', scopeName)}`];
     const lines = [
       REACH[kind],
+      ...(ctx.self ? [SELF_REACH[ctx.self.reach]] : []),
       ...(name === null ? [] : [`Your name: ${fence('aasc', 'central-name', name)}`]),
       ...named,
       `${plural(inScope.length, 'session')} in scope now (${live.length} live).`,

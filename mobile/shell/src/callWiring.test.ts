@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createCallWiring, PROGRESS_POLL_MS, type CallHost, type LineResult } from './callWiring.js';
 import type { HttpRequest } from './http.js';
-import type { CallBubble, CallLayer } from './native.js';
+import type { CallAudio, CallBubble, CallLayer } from './native.js';
 import type { SavedMac } from './savedMacs.js';
 import type { Screen } from './ui/screen.js';
 import type { ChannelLike, PeerLike, RtcEnv } from './voiceRtc.js';
@@ -59,8 +59,23 @@ class FakeLayer implements CallLayer {
   tap(): void { this.visible = false; this.listener?.(this.url); }
 }
 
+/** The app's background audio (Dec 15 2026), as the native plugins behave. */
+class FakeAudio implements CallAudio {
+  starts = 0;
+  stops = 0;
+  allow = true;
+  private interruption: ((began: boolean) => void) | null = null;
+  private end: (() => void) | null = null;
+  async start(): Promise<boolean> { this.starts += 1; return this.allow; }
+  stop(): void { this.stops += 1; }
+  onInterruption(l: (began: boolean) => void): void { this.interruption = l; }
+  onEnd(l: () => void): void { this.end = l; }
+  interrupt(began: boolean): void { this.interruption?.(began); }
+  tapEnd(): void { this.end?.(); }
+}
+
 function setup(over: {
-  openLine?: () => Promise<LineResult>; callStatus?: number; callData?: unknown; mic?: boolean; progress?: () => { status: number; data: unknown } | Promise<{ status: number; data: unknown }>; layer?: FakeLayer;
+  openLine?: () => Promise<LineResult>; callStatus?: number; callData?: unknown; mic?: boolean; progress?: () => { status: number; data: unknown } | Promise<{ status: number; data: unknown }>; layer?: FakeLayer; audio?: FakeAudio;
   respond?: (req: HttpRequest) => { status: number; data: unknown } | undefined;
 } = {}) {
   let screen: Screen = { name: 'macs', notice: null };
@@ -96,6 +111,7 @@ function setup(over: {
     rtcEnv: () => env,
     now: () => 1_000,
     layer: over.layer ?? null,
+    audio: over.audio ?? null,
     setCookie: vi.fn(async () => undefined),
     openAddSheet: vi.fn((handlers: CallAddHandlers) => { sheets.push(handlers); return { close: () => sheetClosed.push(handlers) }; }),
     readFile: vi.fn(async (f: Blob) => `b64:${(f as File).name}`),
@@ -116,6 +132,59 @@ describe('createCallWiring', () => {
     expect(t.requests[0]).toMatchObject({ url: 'http://mac:3334/api/voice/call', body: { sdp: 'v=0 offer' } });
     expect(t.peer.remote).toEqual({ type: 'answer', sdp: 'v=0 answer' });
     expect(t.screen()).toMatchObject({ name: 'call', macId: 'm1', back: '/?session=a', phase: 'live', startedAt: 1_000 });
+  });
+
+  // Dec 15 2026: background calls.
+  describe('in the background', () => {
+    it('keeps the audio going from the open mic to the end, once each', async () => {
+      const audio = new FakeAudio();
+      const t = setup({ audio });
+      await t.wiring.start(mac, '/');
+      expect(audio.starts).toBe(1);
+      expect(audio.stops).toBe(0);
+      t.wiring.actions.endCall();
+      expect(audio.stops).toBe(1);
+      t.wiring.dispose();
+      expect(audio.stops).toBe(1);
+    });
+
+    it('never starts it when the mic is refused, and stops it when the call fails', async () => {
+      const refused = new FakeAudio();
+      await setup({ mic: false, audio: refused }).wiring.start(mac, '/');
+      expect(refused.starts).toBe(0);
+      const failed = new FakeAudio();
+      await setup({ callStatus: 409, callData: { success: false, error: 'No key' }, audio: failed }).wiring.start(mac, '/');
+      expect([failed.starts, failed.stops]).toEqual([1, 1]);
+    });
+
+    it('a refused background start leaves the call live', async () => {
+      const audio = new FakeAudio();
+      audio.allow = false;
+      const t = setup({ audio });
+      await t.wiring.start(mac, '/');
+      expect(t.screen().phase).toBe('live');
+    });
+
+    it('a phone call pauses the call; its end leaves Resume to the person', async () => {
+      const audio = new FakeAudio();
+      const t = setup({ audio });
+      await t.wiring.start(mac, '/');
+      audio.interrupt(true);
+      expect(t.screen().paused).toBe(true);
+      expect(t.track.enabled).toBe(false);
+      audio.interrupt(false);
+      expect(t.screen().paused).toBe(true);
+    });
+
+    it("the notification's End ends the call and tells the Mac", async () => {
+      const audio = new FakeAudio();
+      const t = setup({ audio });
+      await t.wiring.start(mac, '/back');
+      audio.tapEnd();
+      expect(t.requests.at(-1)?.url).toBe('http://mac:3334/api/voice/call/call_1/end');
+      expect(t.host.backToMac).toHaveBeenCalledWith(mac, '/back');
+      expect(audio.stops).toBe(1);
+    });
   });
 
   it('shows the transcript as it arrives', async () => {
@@ -226,6 +295,23 @@ describe('createCallWiring', () => {
     clock = 9_000;
     await vi.advanceTimersByTimeAsync(2_000);
     expect(t.screen().now).toBe(5_000);
+  });
+
+  // Dec 15 2026: a spoken "pause the call" comes back in the progress answer, once.
+  it('pauses when the Mac heard "pause the call"', async () => {
+    let control: unknown = 'pause';
+    const t = setup({ progress: () => {
+      const data = { central: null, tasks: [], replies: [], control };
+      control = undefined;
+      return { status: 200, data: { success: true, data } };
+    } });
+    await t.wiring.start(mac, '/');
+    await vi.advanceTimersByTimeAsync(PROGRESS_POLL_MS);
+    expect(t.screen().paused).toBe(true);
+    expect(t.track.enabled).toBe(false);
+    t.wiring.actions.togglePause();
+    await vi.advanceTimersByTimeAsync(PROGRESS_POLL_MS * 2);
+    expect(t.screen().paused).toBe(false);
   });
 
   it('reads the Voice central’s progress while live, adds each reply once, and stops after the call (Nov 22 2026)', async () => {

@@ -8,7 +8,6 @@ import { createPortal } from 'react-dom';
 import { useTerminal } from '@/hooks/useTerminal';
 import TerminalToolbar from './TerminalToolbar';
 import { useSettingsStore } from '@/stores/settingsStore';
-import { ttsEngine } from '@/lib/ttsEngine';
 import SelectionPopup from '@/components/translate/SelectionPopup';
 import TerminalCommandMenu from './TerminalCommandMenu';
 import LocalEchoOverlay from './LocalEchoOverlay';
@@ -26,9 +25,7 @@ import { extractXtermSelection } from '@/lib/selectionExtractors';
 import { useIsMobile } from '@/lib/platform';
 import { useTerminalBookmarks } from '@/hooks/useTerminalBookmarks';
 import { useLongPress, type LongPressPoint } from '@/hooks/useLongPress';
-import { useReadAloud, useReadAloudReady } from '@/hooks/useReadAloud';
 import { bookmarkLabel, type TerminalBookmark } from '@/lib/terminalBookmarks';
-import { fetchLatestAnswer } from '@/lib/latestAnswer';
 import { readReaderMode, writeReaderMode } from '@/lib/readerMode';
 import { showToast } from '@/components/ui/ToastContainer';
 import { holdTypeAhead } from '@/lib/typeAhead';
@@ -180,7 +177,6 @@ export default memo(function TerminalContainer({
     scrollPageDown,
     autoScrollEnabled,
     toggleAutoScroll,
-    readRecentText,
     lineAtClientY,
     revealLine,
     getXtermSelection,
@@ -255,97 +251,8 @@ export default memo(function TerminalContainer({
   // A live call anywhere takes the microphone: 🎙 can't start then (it can still stop). Codex voice blocks 📞 the other way.
   const callWith = useVoiceCallStore((s) => (s.phase === 'starting' || s.phase === 'live' ? s.target?.title ?? 'a session' : null));
 
-  // ---- Hold-to-speak (TTS) ----
-  const ttsEnabledSetting = useSettingsStore((s) => s.ttsEnabled);
   const instantTyping = useSettingsStore((s) => s.instantTyping);
-  const ttsApiKey = useSettingsStore((s) => s.googleTtsApiKey);
-  const ttsVoiceEn = useSettingsStore((s) => s.ttsVoiceEn);
-  const ttsVoiceZh = useSettingsStore((s) => s.ttsVoiceZh);
-  const ttsRate = useSettingsStore((s) => s.ttsSpeakingRate);
-  // Effective enable: requires both the toggle AND a configured per-user key. The Lite desktop shares
-  // Full's settings but has no way to turn voice off, so there it stays off, Space-hold included.
-  const ttsEnabled = ttsEnabledSetting && ttsApiKey.trim().length > 0 && !liteDesktop;
-  const [ttsActive, setTtsActive] = useState(false);
-  const ttsActiveRef = useRef(false);
-  const ttsLastAbsRef = useRef<number>(-1);
-  const ttsPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  const stopTts = useCallback(() => {
-    if (!ttsActiveRef.current) return;
-    ttsActiveRef.current = false;
-    setTtsActive(false);
-    ttsEngine.stop();
-    if (ttsPollRef.current) {
-      clearInterval(ttsPollRef.current);
-      ttsPollRef.current = null;
-    }
-  }, []);
-
-  const startTts = useCallback(() => {
-    if (!ttsEnabled || ttsActiveRef.current) return;
-    ttsActiveRef.current = true;
-    setTtsActive(true);
-    const opts = { apiKey: ttsApiKey, voiceEn: ttsVoiceEn, voiceZh: ttsVoiceZh, speakingRate: ttsRate };
-    // Speak the current tail immediately
-    const initial = readRecentText({ lines: 20 });
-    ttsLastAbsRef.current = initial.absBottom;
-    if (initial.text) {
-      ttsEngine.speak(initial.text, opts).catch(() => { /* swallowed; stop() will clean */ });
-    }
-    // Then poll for new lines every 1.2s while held
-    ttsPollRef.current = setInterval(() => {
-      if (!ttsActiveRef.current) return;
-      const snap = readRecentText({ sinceAbsLine: ttsLastAbsRef.current });
-      if (snap.absBottom > ttsLastAbsRef.current && snap.text) {
-        ttsLastAbsRef.current = snap.absBottom;
-        ttsEngine.speak(snap.text, opts).catch(() => { /* ignore */ });
-      } else {
-        ttsLastAbsRef.current = snap.absBottom;
-      }
-    }, 1200);
-  }, [ttsEnabled, ttsApiKey, ttsVoiceEn, ttsVoiceZh, ttsRate, readRecentText]);
-
-  // Spacebar hold triggers TTS while focus is inside this terminal wrapper
   const rootRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    if (!ttsEnabled) return;
-    const isInRoot = (el: EventTarget | null): boolean => {
-      if (!(el instanceof Node)) return false;
-      return !!rootRef.current && rootRef.current.contains(el);
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== 'Space' || e.repeat) return;
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      // Ignore when typing in an input or when xterm itself has focus and is capturing
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
-      if (!isInRoot(target)) return;
-      e.preventDefault();
-      startTts();
-    };
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.code !== 'Space') return;
-      if (ttsActiveRef.current) {
-        e.preventDefault();
-        stopTts();
-      }
-    };
-    const onBlur = () => stopTts();
-    window.addEventListener('keydown', onKeyDown, true);
-    window.addEventListener('keyup', onKeyUp, true);
-    window.addEventListener('blur', onBlur);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown, true);
-      window.removeEventListener('keyup', onKeyUp, true);
-      window.removeEventListener('blur', onBlur);
-      stopTts();
-    };
-  }, [ttsEnabled, startTts, stopTts]);
-
-  // Stop TTS if it becomes disabled mid-playback
-  useEffect(() => {
-    if (!ttsEnabled) stopTts();
-  }, [ttsEnabled, stopTts]);
 
   // Attach/detach when terminalId changes
   useEffect(() => {
@@ -434,18 +341,6 @@ export default memo(function TerminalContainer({
     () => ({ list: bookmarks, onJump: jumpToBookmark, onRemove: removeBookmark }),
     [bookmarks, jumpToBookmark, removeBookmark],
   );
-
-  // ---- Read the last answer aloud (AASC-20): the terminal's own session ----
-  const answerSessionId = controlSessionId ?? null;
-  const { speaking, toggle: toggleReadAloud } = useReadAloud(`terminal:${terminalId ?? ''}`);
-  // Offered once Voice is set up (Oct 20 2026), as the chat's buttons are; it could only toast the hint before.
-  const readAloudReady = useReadAloudReady();
-  const readAloud = useMemo(() => (answerSessionId && terminalId && (readAloudReady || speaking) ? {
-    speaking,
-    onToggle: () => toggleReadAloud(
-      () => fetchLatestAnswer(answerSessionId, useSessionStore.getState().sessions.get(answerSessionId)?.responseLog),
-    ),
-  } : undefined), [answerSessionId, terminalId, readAloudReady, speaking, toggleReadAloud]);
 
   // Listen for terminal WS messages
   useEffect(() => {
@@ -719,10 +614,6 @@ export default memo(function TerminalContainer({
         readerOpen={showReader}
         isFullscreen={isFullscreen}
         showReconnect={showReconnect || (terminalIsClosed && !!onReconnect)}
-        ttsEnabled={ttsEnabled}
-        ttsActive={ttsActive}
-        onTtsPressStart={startTts}
-        onTtsPressEnd={stopTts}
         agentVoice={voiceKind}
         onCall={sessionCall.onCall}
         callActive={sessionCall.active}
@@ -831,7 +722,6 @@ export default memo(function TerminalContainer({
             onFork={onFork}
             onClone={onClone}
             bookmarks={phoneBookmarks}
-            readAloud={readAloud}
           />
         </Suspense>
       )}

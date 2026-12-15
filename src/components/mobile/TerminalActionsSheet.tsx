@@ -22,8 +22,6 @@ import {
   PasteIcon,
   ReconnectIcon,
   RefreshIcon,
-  SpeakerIcon,
-  StopIcon,
   ToBottomIcon,
   WrapIcon,
 } from './phoneIcons';
@@ -50,12 +48,6 @@ export interface TerminalActionsSheetProps {
     list: readonly TerminalBookmark[];
     onJump: (bookmark: TerminalBookmark) => void;
     onRemove: (id: string) => void;
-  };
-  /** Read the session's last answer aloud (AASC-20); omitted, no row. Owned by
-   *  the terminal, not this sheet: reading goes on after the sheet closes. */
-  readAloud?: {
-    speaking: boolean;
-    onToggle: () => void;
   };
 }
 
@@ -93,13 +85,6 @@ export default function TerminalActionsSheet(props: TerminalActionsSheetProps) {
               icon={<FullscreenIcon />}
               label={props.isFullscreen ? 'Leave full screen' : 'Full screen'}
               onClick={run(props.onToggleFullscreen)}
-            />
-          )}
-          {props.readAloud && (
-            <SheetAction
-              icon={props.readAloud.speaking ? <StopIcon /> : <SpeakerIcon />}
-              label={props.readAloud.speaking ? 'Stop reading aloud' : 'Read the last answer aloud'}
-              onClick={run(props.readAloud.onToggle)}
             />
           )}
         </SheetSection>

@@ -8,8 +8,6 @@ import {
   type SoundAction,
 } from '@/lib/soundEngine';
 import { ambientEngine } from '@/lib/ambientEngine';
-import { ttsEngine, checkTTSStatus } from '@/lib/ttsEngine';
-import { TTS_EN_VOICES, TTS_SAMPLE_TEXT, TTS_ZH_VOICES } from '@/lib/ttsVoices';
 import { IS_LITE } from '@/lib/edition';
 import { useIsDesktopApp } from '@/lib/platform';
 import type { AmbientPreset } from '@/types';
@@ -31,9 +29,6 @@ type CliTabId = (typeof CLI_TABS)[number]['id'];
 
 const SOUND_NAMES = soundEngine.getSoundNames();
 const SOUND_OPTIONS: SelectOption[] = SOUND_NAMES.map((s) => ({ value: s, label: s }));
-
-const EN_VOICE_OPTIONS: SelectOption[] = [...TTS_EN_VOICES];
-const ZH_VOICE_OPTIONS: SelectOption[] = [...TTS_ZH_VOICES];
 
 const AMBIENT_PRESETS: Array<{ value: AmbientPreset; label: string }> = [
   { value: 'off', label: 'Off' },
@@ -65,22 +60,6 @@ export default function SoundSettings() {
   // Ambient settings
   const ambientSettings = useSettingsStore((s) => s.ambientSettings);
   const updateAmbientSettings = useSettingsStore((s) => s.updateAmbientSettings);
-
-  // TTS settings
-  const ttsEnabled = useSettingsStore((s) => s.ttsEnabled);
-  const ttsVoiceEn = useSettingsStore((s) => s.ttsVoiceEn);
-  const ttsVoiceZh = useSettingsStore((s) => s.ttsVoiceZh);
-  const ttsRate = useSettingsStore((s) => s.ttsSpeakingRate);
-  const googleTtsApiKey = useSettingsStore((s) => s.googleTtsApiKey);
-  const setTtsEnabled = useSettingsStore((s) => s.setTtsEnabled);
-  const setTtsVoiceEn = useSettingsStore((s) => s.setTtsVoiceEn);
-  const setTtsVoiceZh = useSettingsStore((s) => s.setTtsVoiceZh);
-  const setTtsSpeakingRate = useSettingsStore((s) => s.setTtsSpeakingRate);
-  const setApiKey = useSettingsStore((s) => s.setApiKey);
-  const [ttsStatus, setTtsStatus] = useState<{ ok: boolean; error?: string } | null>(null);
-  const [ttsPreviewBusy, setTtsPreviewBusy] = useState(false);
-  const [ttsKeyVisible, setTtsKeyVisible] = useState(false);
-  const ttsKeyConfigured = googleTtsApiKey.trim().length > 0;
 
   // Notifications
   const toastEnabled = useSettingsStore((s) => s.toastEnabled);
@@ -118,28 +97,6 @@ export default function SoundSettings() {
     ambientEngine.setVolume(volume);
   }
 
-  async function handleTtsCheckStatus() {
-    const status = await checkTTSStatus(googleTtsApiKey);
-    setTtsStatus(status);
-  }
-
-  async function handleTtsPreview() {
-    if (ttsPreviewBusy || !ttsKeyConfigured) return;
-    setTtsPreviewBusy(true);
-    try {
-      await ttsEngine.speak(TTS_SAMPLE_TEXT, {
-        apiKey: googleTtsApiKey,
-        voiceEn: ttsVoiceEn,
-        voiceZh: ttsVoiceZh,
-        speakingRate: ttsRate,
-      });
-    } catch (err) {
-      setTtsStatus({ ok: false, error: err instanceof Error ? err.message : String(err) });
-    } finally {
-      setTtsPreviewBusy(false);
-    }
-  }
-
   return (
     <div>
       {/* Master Sound Toggle + Volume */}
@@ -172,132 +129,6 @@ export default function SoundSettings() {
           </div>
         </div>
       </div>
-
-      {/* Voice (TTS): Lite has no Speak button, and its API key tab is hidden */}
-      {!IS_LITE && <div className={styles.section}>
-        <h4>Cloud Voice (Google · English + 中文)</h4>
-        <p style={{ margin: '4px 0 10px', fontSize: 12, opacity: 0.75 }}>
-          Hold <kbd>Space</kbd> while focused on a session terminal to hear the latest output read aloud.
-          This is the <strong>cloud</strong> provider — it is the only one that speaks 中文, and it is the only
-          thing on this page that needs an API key. For English you can instead use <strong>Local Voice</strong> below,
-          which runs on your device with no key and no network.
-          Each user supplies their own Google Cloud API key (restricted to Text-to-Speech API) — no shared credentials.{' '}
-          <a
-            href="https://console.cloud.google.com/apis/credentials"
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{ color: 'var(--accent-cyan, #3bd6c6)' }}
-          >
-            Create one in GCP Console
-          </a>.
-        </p>
-
-        {/* Per-user API key */}
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10, flexWrap: 'wrap' }}>
-          <label style={{ fontSize: 12, opacity: 0.8, minWidth: 110 }}>Google TTS API key</label>
-          <input
-            type={ttsKeyVisible ? 'text' : 'password'}
-            value={googleTtsApiKey}
-            onChange={(e) => setApiKey('googleTts', e.target.value.trim())}
-            placeholder="AIza..."
-            spellCheck={false}
-            autoComplete="off"
-            style={{
-              flex: '1 1 260px',
-              padding: '6px 8px',
-              fontFamily: 'var(--font-mono, monospace)',
-              fontSize: 12,
-              background: 'var(--bg-elev-1, rgba(255,255,255,0.04))',
-              border: '1px solid var(--border-subtle, rgba(255,255,255,0.1))',
-              borderRadius: 4,
-              color: 'inherit',
-            }}
-          />
-          <button
-            className={styles.testBtn ?? styles.button}
-            onClick={() => setTtsKeyVisible((v) => !v)}
-            type="button"
-          >
-            {ttsKeyVisible ? 'Hide' : 'Show'}
-          </button>
-        </div>
-
-        {!ttsKeyConfigured && (
-          <div style={{ fontSize: 12, color: 'var(--accent-yellow, #ffd700)', marginBottom: 10 }}>
-            Paste your own Google Cloud API key above to use <strong>cloud</strong> voice. The key is stored locally in
-            this browser only. Not needed for the offline Local Voice below.
-          </div>
-        )}
-
-        <div className={styles.soundControls}>
-          <label className={styles.toggleLabel}>
-            <input
-              type="checkbox"
-              checked={ttsEnabled}
-              onChange={(e) => setTtsEnabled(e.target.checked)}
-              disabled={!ttsKeyConfigured}
-            />
-            <span className={styles.toggleSwitch} />
-            <span>Enable voice output</span>
-          </label>
-
-          <div className={styles.volumeControl}>
-            <span>Speaking rate</span>
-            <input
-              type="range"
-              min={0.5}
-              max={2}
-              step={0.05}
-              value={ttsRate}
-              onChange={(e) => setTtsSpeakingRate(Number(e.target.value))}
-              disabled={!ttsEnabled}
-            />
-            <span className={styles.volumeDisplay}>{ttsRate.toFixed(2)}x</span>
-          </div>
-        </div>
-
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
-            gap: 12,
-            marginTop: 12,
-            opacity: ttsEnabled ? 1 : 0.5,
-            pointerEvents: ttsEnabled ? 'auto' : 'none',
-          }}
-        >
-          <div>
-            <label style={{ fontSize: 12, opacity: 0.8 }}>English voice</label>
-            <Select value={ttsVoiceEn} onChange={setTtsVoiceEn} options={EN_VOICE_OPTIONS} />
-          </div>
-          <div>
-            <label style={{ fontSize: 12, opacity: 0.8 }}>中文 voice</label>
-            <Select value={ttsVoiceZh} onChange={setTtsVoiceZh} options={ZH_VOICE_OPTIONS} />
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', gap: 8, marginTop: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-          <button
-            className={styles.testBtn ?? styles.button}
-            onClick={handleTtsPreview}
-            disabled={!ttsEnabled || ttsPreviewBusy || !ttsKeyConfigured}
-          >
-            {ttsPreviewBusy ? 'Speaking…' : 'Preview voice'}
-          </button>
-          <button
-            className={styles.testBtn ?? styles.button}
-            onClick={handleTtsCheckStatus}
-            disabled={!ttsKeyConfigured}
-          >
-            Test API key
-          </button>
-          {ttsStatus && (
-            <span style={{ fontSize: 12, opacity: 0.9, color: ttsStatus.ok ? 'var(--accent-green, #7ee787)' : 'var(--accent-red, #ff6b6b)' }}>
-              {ttsStatus.ok ? '✓ API key is valid' : `✗ ${ttsStatus.error ?? 'Invalid key'}`}
-            </span>
-          )}
-        </div>
-      </div>}
 
       {/* Per-CLI Tabs */}
       <div className={styles.section}>

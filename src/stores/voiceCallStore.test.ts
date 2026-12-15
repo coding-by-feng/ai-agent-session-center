@@ -72,6 +72,27 @@ describe('useVoiceCallStore', () => {
     expect(s.sessionState).toBe('working');
   });
 
+  // Dec 15 2026: a spoken "pause the call" comes back in the progress answer, once.
+  it('pauses when the Mac heard "pause the call", and only then', async () => {
+    vi.useFakeTimers();
+    const rtc = fakeRtc();
+    let control = true;
+    const answer = (req: HttpRequest) => {
+      if (!req.url.endsWith('/progress')) return ok(req);
+      const data = { central: null, tasks: [], replies: [], ...(control ? { control: 'pause' } : {}) };
+      control = false;
+      return { status: 200, data: { success: true, data } };
+    };
+    setVoiceCallEnv({ rtcEnv: () => rtc.env, http: fakeHttp(answer).http, origin: () => '', now: () => 0 });
+    await useVoiceCallStore.getState().start(TARGET);
+    await vi.advanceTimersByTimeAsync(DESKTOP_PROGRESS_POLL_MS);
+    expect(useVoiceCallStore.getState().paused).toBe(true);
+    expect(rtc.track.enabled).toBe(false);
+    useVoiceCallStore.getState().togglePause();
+    await vi.advanceTimersByTimeAsync(DESKTOP_PROGRESS_POLL_MS * 2);
+    expect(useVoiceCallStore.getState().paused).toBe(false);
+  });
+
   it('says what the server refused with, and tells the microphone refusal apart', async () => {
     const { http } = fakeHttp(() => ({ status: 409, data: { success: false, error: 'Only Claude Code and Codex sessions can be called.' } }));
     setVoiceCallEnv({ rtcEnv: () => fakeRtc().env, http, origin: () => '', now: () => 0 });

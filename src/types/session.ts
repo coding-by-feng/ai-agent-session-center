@@ -523,6 +523,8 @@ export interface Session {
   runtime?: SessionRuntime;
   transcriptPath?: string;
   permissionMode?: string | null;
+  /** The CLI is in plan mode now (its last hook said so); `permissionMode` keeps the mode it returns to. */
+  planMode?: boolean;
 
   // Timing
   startedAt: number;

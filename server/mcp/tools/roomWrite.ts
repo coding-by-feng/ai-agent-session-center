@@ -33,6 +33,12 @@ import { defineTool, isRecord, plain, refOf, resolveTarget, SESSION_REF, unwrap,
 export const ROOM_CREATE_WAIT_MS = 10_000;
 export const ROOM_CREATE_POLL_MS = 250;
 
+/**
+ * room_delete's waits for a room central: the room list here trails the window's by about half a second, so a move just
+ * made may not show yet, and a delete the window kept (`onlyIfEmpty`) shows only as a room still there.
+ */
+export const ROOM_SETTLE_WAIT_MS = 3_000;
+
 export const ROOM_NAME_MAX = 60;
 
 /** The id of a room as the route takes it (roomsMirror.ts ROOM_LIMITS.id). */
@@ -46,16 +52,18 @@ const RIGHTS: Readonly<Record<RoomOp['type'], Readonly<Record<CentralKind, RoomR
   rename: { global: 'any', room: 'own', project: 'denied', agenda: 'denied', self: 'denied' },
   color: { global: 'any', room: 'own', project: 'denied', agenda: 'denied', self: 'denied' },
   'alert-level': { global: 'any', room: 'own', project: 'denied', agenda: 'denied', self: 'denied' },
-  delete: { global: 'any', room: 'denied', project: 'denied', agenda: 'denied', self: 'denied' },
+  delete: { global: 'any', room: 'own', project: 'denied', agenda: 'denied', self: 'denied' },
   move: { global: 'any', room: 'own', project: 'any', agenda: 'denied', self: 'denied' },
   nest: { global: 'any', room: 'denied', project: 'denied', agenda: 'denied', self: 'denied' },
-  reorder: { global: 'any', room: 'denied', project: 'denied', agenda: 'denied', self: 'denied' },
+  reorder: { global: 'any', room: 'own', project: 'denied', agenda: 'denied', self: 'denied' },
 };
 
 /**
  * The rights table of Ruling P3-12. `any` is bounded by what the central can see (a project central's rooms are those
- * holding one of its sessions); `own` is the room central's own room (for a move: into it, never out of it). A global
- * central's delete is also refused for a room a live room central serves (`room_delete`).
+ * holding one of its sessions); `own` is the room central's own room and its sub-rooms (for a move: into them, never out
+ * to no room; for a delete or a reorder: its sub-rooms only, Dec 15 2026). A delete is also refused for a room a live
+ * room central serves (`room_delete`). A room central takes no sub-room out (`nest`): create, then out, would give it
+ * the top-level room `create` refuses.
  */
 export function roomRight(kind: CentralKind, op: RoomOp['type']): RoomRight {
   return RIGHTS[op][kind];
@@ -108,6 +116,35 @@ function assertOwnRoom(ctx: ToolContext, right: RoomRight, roomId: string | null
   // Its own room, or a sub-room of it (Dec 14 2026): it may make sub-rooms there, so it files and names in them too.
   const ownSubRoom = roomId !== null && ctx.rooms().some((r) => r.id === roomId && r.parentId === own);
   if (roomId !== own && !ownSubRoom) throw denied(what);
+}
+
+/**
+ * What a room central may delete (Dec 15 2026): a sub-room of its room, once no live session is in it. A session left
+ * in no room would be out of this central's reach, so it is moved first; an ended or dropped id does not count.
+ */
+async function assertEmptySubRoom(ctx: ToolContext, roomId: string): Promise<void> {
+  if (roomId === ctx.central.scopeRef) throw denied('delete its own room');
+  const empty = (): boolean => {
+    const ids = new Set(ctx.rooms().find((r) => r.id === roomId)?.sessionIds ?? []);
+    return !ctx.sessions().some((s) => ids.has(s.sessionId) && s.status !== 'ended');
+  };
+  if (!(await settles(ctx, empty))) throw stillHeld();
+}
+
+const stillHeld = (): ToolError =>
+  new ToolError(
+    'DENIED',
+    'That sub-room still holds a session, which would leave your scope.',
+    'Move its sessions into your room or another of its sub-rooms with room_move_session, then delete it.',
+  );
+
+/** Is `test` true now, or within ROOM_SETTLE_WAIT_MS? */
+async function settles(ctx: ToolContext, test: () => boolean): Promise<boolean> {
+  for (let waited = 0; !test(); waited += ROOM_CREATE_POLL_MS) {
+    if (waited >= ROOM_SETTLE_WAIT_MS || ctx.signal.aborted) return false;
+    await pause(ROOM_CREATE_POLL_MS, ctx.signal);
+  }
+  return true;
 }
 
 /** Control and format characters (bidi overrides, zero-width spaces), line and paragraph separators, and the three that could start markup or code. */
@@ -361,19 +398,29 @@ const roomDelete = defineTool({
   toolset: 'rooms',
   title: 'Delete a room',
   description:
-    'Deletes a room; its sessions stay open and leave it. A global central only, and never a room a live room ' +
+    'Deletes a room; its sessions stay open and leave it. A global central deletes any room; a room central only an ' +
+    'empty sub-room of its own room (room_move_session empties it first). Never a room a live room ' +
     'central serves (it would strand that central): DENIED. A room holding sessions shown on this Mac only is ' +
     'DENIED too. NO_WINDOW when no AASC window is open on the Mac.',
   risk: 'write',
   phase: 3,
   input: { roomId: ROOM_ID },
   async run(args, ctx) {
-    assertRight(ctx, 'delete', 'delete rooms');
+    const right = assertRight(ctx, 'delete', 'delete rooms');
     const room = visibleRoom(ctx, args.roomId);
     if (ctx.centrals().some((c) => c.kind === 'room' && c.scopeRef === room.id)) {
       throw new ToolError('DENIED', 'A live room central serves that room.', 'Ask the person to close that central first, or keep the room.');
     }
-    await sendOp(ctx, { type: 'delete', roomId: room.id });
+    if (right === 'own') {
+      await assertEmptySubRoom(ctx, room.id);
+      // The window has the last word: it keeps the room when a session went in meanwhile, and the room then stays listed.
+      await sendOp(ctx, { type: 'delete', roomId: room.id, onlyIfEmpty: true });
+      if (!(await settles(ctx, () => !ctx.rooms().some((r) => r.id === room.id)))) {
+        throw new ToolError('DENIED', 'AASC kept that sub-room: a session may have just gone into it.', 'Call room_list to see whether it is still there and what it holds.');
+      }
+    } else {
+      await sendOp(ctx, { type: 'delete', roomId: room.id });
+    }
     const id = plain(room.id, 128);
     return written({ roomId: room.id, deleted: true }, `Deleted the room ${id}; its sessions stay open.`, `Deleted the room ${id}.`, { roomId: room.id });
   },
@@ -423,21 +470,25 @@ const roomReorder = defineTool({
   toolset: 'rooms',
   title: 'Reorder the rooms',
   description:
-    'Sets the order of the room list: roomIds names every room room_list shows, each once, in the new order. A ' +
-    'global central only. It changes the list order, never where a room stands in the 3D scene. NO_WINDOW when no ' +
+    'Sets the order of the room list. A global central names every room room_list shows, each once, in the new ' +
+    'order; a room central names every sub-room of its room, and only those. It changes the list order, never where a room stands in the 3D scene. NO_WINDOW when no ' +
     'AASC window is open on the Mac.',
   risk: 'write',
   phase: 3,
   idempotent: true,
   input: {
-    roomIds: z.array(z.string().min(1).max(128)).min(1).max(200).describe('Every room’s id, each once, in the new order.'),
+    roomIds: z.array(z.string().min(1).max(128)).min(1).max(200).describe('Every room’s id (a room central: every sub-room’s), each once, in the new order.'),
   },
   async run(args, ctx) {
-    assertRight(ctx, 'reorder', 'reorder rooms');
-    const visible = new Set(visibleRooms(ctx).map((r) => r.id));
+    const right = assertRight(ctx, 'reorder', 'reorder rooms');
+    // A room central orders its sub-rooms among themselves: the rooms it does not name keep their places (mergeRoomOrder).
+    const own = right === 'own';
+    const visible = new Set(visibleRooms(ctx).filter((r) => !own || r.id !== ctx.central.scopeRef).map((r) => r.id));
     const named = new Set(args.roomIds);
     if (named.size !== args.roomIds.length || named.size !== visible.size || args.roomIds.some((id) => !visible.has(id))) {
-      throw new ToolError('INVALID', 'A reorder names every room once.', 'Pass every id room_list shows, each once, in the new order.');
+      throw own
+        ? new ToolError('INVALID', 'A reorder names every sub-room of your room once, and no other room.', 'Pass every sub-room’s id room_list shows, each once, in the new order.')
+        : new ToolError('INVALID', 'A reorder names every room once.', 'Pass every id room_list shows, each once, in the new order.');
     }
     await sendOp(ctx, { type: 'reorder', roomIds: [...args.roomIds] });
     return written(

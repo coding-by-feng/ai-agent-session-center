@@ -20,7 +20,7 @@
  * useChatLive; rows from buildChatItems; the window and following from
  * useChatScroll. Until there is a conversation to show (a new session, a transcript not found
  * yet, a shell) the chat shows the session's terminal, live (ChatTerminalStart, Oct 23 2026).
- * Selecting text offers Ask AI (PhoneConversationAi) and Read aloud.
+ * Selecting text offers Ask AI (PhoneConversationAi).
  */
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@/types';
@@ -46,7 +46,6 @@ import PeekPanel from './PeekPanel';
 import StatusStrip from './StatusStrip';
 import { FileLinkContext, type ChatFileLinks, type OpenFileOptions } from './fileLinkContext';
 import { ChatTerminalContext } from './chatQuestions';
-import SelectionReadAloud from './SelectionReadAloud';
 import { useChatLive } from './useChatLive';
 import { useChatScroll } from './useChatScroll';
 import { useSearchHighlight } from './useSearchHighlight';
@@ -489,7 +488,6 @@ function ChatBody({
       {working && (composer
         ? <PeekPanel session={session} peek={peek} onOpenTerminal={onTerminal} />
         : <StatusStrip session={session} peek={peek} onOpenTerminal={onTerminal} />)}
-      <SelectionReadAloud sessionId={sessionId} overSheet={!!popup} />
       <Suspense fallback={null}>
         <PhoneConversationAi sessionId={sessionId} popup={popup} />
       </Suspense>

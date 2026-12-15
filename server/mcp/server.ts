@@ -33,6 +33,7 @@ import type { Room } from '../../src/types/room.js';
 import type { Session } from '../../src/types/session.js';
 import log from '../logger.js';
 import { withoutToken } from './callContext.js';
+import type { EverySessionReach } from '../../src/types/central.js';
 import type { CentralRegistry } from './centrals.js';
 import type { InternalClient } from './client.js';
 import { sessionCompleter } from './completion.js';
@@ -66,6 +67,10 @@ export interface McpDeps {
   tools?: () => ToolDef[];
   /** The clock; defaults to `Date.now`. */
   now?: () => number;
+  /** How far a plain session's own tools reach now; defaults to the person's setting (runtime.ts `selfReachNow`). */
+  selfReach?: () => EverySessionReach;
+  /** This user's home folder, for a plain session's project (selfReach.ts); defaults to `os.homedir()`. */
+  home?: string;
   /**
    * How long a burst of changes to a resource waits before it is one `notifications/resources/updated`
    * (resourceSubscriptions.ts); defaults to 500 ms. A test that cannot wait passes less.

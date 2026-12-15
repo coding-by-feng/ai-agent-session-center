@@ -80,8 +80,9 @@ describe('parsePhonePath / phonePath', () => {
   });
 
   it('opens Voice for an old API keys link (Voice took its place, Oct 20 2026)', () => {
-    expect(parsePhonePath('/more/settings/voice')).toEqual({ kind: 'more', page: 'voice' });
-    expect(parsePhonePath('/more/settings/api-keys')).toEqual({ kind: 'more', page: 'voice' });
+    // Voice (read aloud) was removed with Cloud Voice (Dec 15 2026): an old link lands on Settings, as API keys does.
+    expect(parsePhonePath('/more/settings/voice')).toEqual({ kind: 'more', page: 'settings' });
+    expect(parsePhonePath('/more/settings/api-keys')).toEqual({ kind: 'more', page: 'settings' });
     expect(parsePhonePath('/more/api-keys')).toBeNull();
   });
 

@@ -19,6 +19,9 @@ import type { Session } from '@/types';
 import { Banner, Button, EmptyState, ListRow, ListSection, Screen, StatusRing } from '../kit';
 import ConnectionBanner from './ConnectionBanner';
 import SessionSheets, { type SessionSheetKind } from './info/SessionSheets';
+import { useSessionAlertValue } from './info/AlertLevelSheets';
+import { currentAgent, sessionSwitchBlocker } from '@/lib/agentSwitch';
+import { agentKindInfo } from '@/lib/agentKinds';
 import { forkBlocker, useSessionActions } from './info/useSessionActions';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useWsStore } from '@/stores/wsStore';
@@ -65,7 +68,11 @@ function InfoBody({ session }: { session: Session }) {
   const queued = useQueueStore((s) => s.queues.get(sessionId)?.length ?? 0);
   const notes = useNotesStore((s) => s.notes.get(sessionId) ?? EMPTY).length;
   const popups = useFloatingSessionsStore((s) => s.floats.filter((f) => f.originSessionId === sessionId).length);
-  const { busy, copy, resume, setNotifications, setLoudAlerts, setAiPopups } = useSessionActions();
+  const { busy, copy, resume, setAiPopups } = useSessionActions();
+  const alertValue = useSessionAlertValue(session);
+  const switchWhyNot = sessionSwitchBlocker(session);
+  const runningAgent = currentAgent(session);
+  const agentLabel = runningAgent ? agentKindInfo(runningAgent).label : undefined;
   const now = useClock();
   const [sheet, setSheet] = useState<SessionSheetKind | null>(null);
   const to = useCallback((kind: SessionSheetKind) => () => setSheet(kind), []);
@@ -119,14 +126,10 @@ function InfoBody({ session }: { session: Session }) {
         <ListRow title="Room" value={room?.name ?? 'None'} chevron onClick={to('move-room')} />
         <ListRow title="Remark" subtitle={session.remark || 'None'} chevron onClick={to('remark')} />
         <ListRow
-          title="Notifications"
-          subtitle="Off mutes its pushes and sounds"
-          toggle={{ checked: !session.muted, onChange: (on) => setNotifications(session, on) }}
-        />
-        <ListRow
-          title="Loud alerts"
-          subtitle="Ring out for approvals and finished turns"
-          toggle={{ checked: !!session.alerted, onChange: (on) => setLoudAlerts(session, on) }}
+          title="Alert level"
+          value={alertValue}
+          chevron
+          onClick={to('alert-level')}
         />
         <ListRow
           title="AI popups"
@@ -156,6 +159,13 @@ function InfoBody({ session }: { session: Session }) {
         ) : (
           <ListRow title="Restart" subtitle="A fresh terminal, same session" disabledReason={restartWhyNot ?? undefined} onClick={to('restart')} />
         )}
+        <ListRow
+          title="Switch agent"
+          value={agentLabel}
+          disabledReason={switchWhyNot ?? undefined}
+          chevron
+          onClick={to('switch-agent')}
+        />
         <ListRow
           title={busy === 'fork' ? 'Forking…' : 'Fork'}
           subtitle="Continue this conversation in a new session"

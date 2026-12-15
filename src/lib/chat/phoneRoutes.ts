@@ -39,7 +39,7 @@ export type SessionSegment = (typeof SESSION_SEGMENTS)[number];
 
 export const MORE_PAGES = [
   'history', 'prompts', 'saved-prompts', 'review', 'agenda',
-  'settings', 'appearance', 'notifications', 'voice', 'translation', 'advanced',
+  'settings', 'appearance', 'notifications', 'translation', 'advanced',
   'phone', 'about', 'gallery',
 ] as const;
 export type MorePage = (typeof MORE_PAGES)[number];
@@ -49,7 +49,7 @@ export const RESOURCES_TABS = ['library', 'projects'] as const;
 export type ResourcesTab = (typeof RESOURCES_TABS)[number];
 
 /** The Settings pages: pushed over the Settings list, at /more/settings/<section>. */
-export const SETTINGS_SECTIONS = ['appearance', 'notifications', 'voice', 'translation', 'advanced'] as const;
+export const SETTINGS_SECTIONS = ['appearance', 'notifications', 'translation', 'advanced'] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 /** What a session's Info screen opens (AASC-46). Files moved to the Project segment (AASC-56), Agents to the Agents segment (Oct 22 2026). */
@@ -87,7 +87,6 @@ const MORE_PARENT: Partial<Record<MorePage, MorePage>> = {
   gallery: 'phone',
   appearance: 'settings',
   notifications: 'settings',
-  voice: 'settings',
   translation: 'settings',
   advanced: 'settings',
 };
@@ -190,9 +189,9 @@ export function parsePhonePath(path: string): PhoneRoute | null {
   if (head === 'more' && parts.length === 3 && parts[1] === 'settings' && isOneOf(SETTINGS_SECTIONS, parts[2])) {
     return { kind: 'more', page: parts[2] };
   }
-  // API keys before Oct 20 2026 (a saved stack, an old link): Voice took its place.
-  if (head === 'more' && parts.length === 3 && parts[1] === 'settings' && parts[2] === 'api-keys') {
-    return { kind: 'more', page: 'voice' };
+  // API keys (before Oct 20 2026) and Voice (read aloud, removed Dec 15 2026): a saved stack or an old link lands on Settings.
+  if (head === 'more' && parts.length === 3 && parts[1] === 'settings' && (parts[2] === 'api-keys' || parts[2] === 'voice')) {
+    return { kind: 'more', page: 'settings' };
   }
   return parseResourcesPath(parts);
 }

@@ -7,7 +7,8 @@
 // each call still writes an activity row saying a standing grant allowed it.
 //
 // Never for an `outward` tool (one whose effect leaves this Mac and cannot be recalled): such a grant is refused here
-// and never offered on a card. Grants live in `central-grants.json` beside `server-config.json` (atomic write, 0600),
+// and never offered on a card. Nor for a card that allows one call only (`once`: a plain session's, selfAsk.ts).
+// Grants live in `central-grants.json` beside `server-config.json` (atomic write, 0600),
 // read once, and are listed and removed in Settings → ADVANCED → Central sessions (GET/DELETE /api/mcp/grants).
 
 import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'fs';
@@ -122,7 +123,7 @@ export type CardDecision = 'allow' | 'always' | 'deny';
 
 /**
  * Answer a card, saving a grant for `always` (Mac and phone routes alike). 'not-grantable' when Always allow was
- * asked for an outward tool's card: nothing is answered then, so the person can still choose Allow once or Deny.
+ * asked for an outward tool's card, or one that allows its call only: nothing is answered then, so the person can still choose Allow once or Deny.
  */
 export function answerCard(
   book: Pick<ConfirmBook, 'answer' | 'pending'>,
@@ -134,7 +135,7 @@ export function answerCard(
 ): PendingConfirm | 'gone' | 'decided' | 'not-grantable' {
   if (decision === 'always') {
     const card = book.pending().find((r) => r.cardId === cardId);
-    if (card && !grantableRisk(card.risk)) return 'not-grantable';
+    if (card && (card.once || !grantableRisk(card.risk))) return 'not-grantable';
   }
   const answered = book.answer(cardId, decision === 'deny' ? 'deny' : 'allow', via);
   if (decision === 'always' && typeof answered === 'object' && answered.state === 'allowed') {

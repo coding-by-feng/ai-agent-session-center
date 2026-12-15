@@ -81,7 +81,7 @@ const roomOpSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('rename'), roomId: roomIdSchema, name: opNameSchema }).strict(),
   z.object({ type: z.literal('color'), roomId: roomIdSchema, color: paletteColor.nullable() }).strict(),
   z.object({ type: z.literal('alert-level'), roomId: roomIdSchema, level: z.enum(ALERT_LEVELS).nullable() }).strict(),
-  z.object({ type: z.literal('delete'), roomId: roomIdSchema }).strict(),
+  z.object({ type: z.literal('delete'), roomId: roomIdSchema, onlyIfEmpty: z.literal(true).optional() }).strict(),
   z.object({ type: z.literal('move'), sessionId: sessionIdSchema, roomId: roomIdSchema.nullable() }).strict(),
   z.object({ type: z.literal('nest'), roomId: roomIdSchema, parentId: roomIdSchema.nullable() }).strict(),
   // AASC-55: the rooms' LIST order (listOrder), never their 3D slot (roomIndex).

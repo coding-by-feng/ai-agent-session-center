@@ -65,6 +65,21 @@ describe('createCallManager', () => {
     expect(m.active()).toBeNull();
   });
 
+  // Dec 15 2026: every finished call goes to review (callRecords.ts); a failing save never touches the call.
+  it('hands each ended call over for saving, and a failing save is only logged', async () => {
+    const onCallEnded = vi.fn();
+    const { d, calls } = deps({ onCallEnded });
+    const m = createCallManager(d);
+    await m.start({ sdp: 'a', owner: PHONE });
+    calls[0].fireEnded('idle');
+    expect(onCallEnded).toHaveBeenCalledWith(expect.objectContaining({ callId: 'call-1', startedAt: 42, endedAt: 42, owner: PHONE, target: null, reason: 'idle' }));
+    const broken = deps({ onCallEnded: () => { throw new Error('disk full'); } });
+    const m2 = createCallManager(broken.d);
+    await m2.start({ sdp: 'a', owner: MAC });
+    expect(() => broken.calls[0].fireEnded('idle')).not.toThrow();
+    expect(m2.active()).toBeNull();
+  });
+
   it('end(id) ends only the current call', async () => {
     const { d, calls } = deps();
     const m = createCallManager(d);

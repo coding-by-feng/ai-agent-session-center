@@ -1,5 +1,5 @@
 // apiRouter.ts — Express router for all API endpoints
-import { agendaForClient, applyAgendaToggle, applyAgendaUpdate } from './agendaTaskChanges.js';
+import { agendaForClient, applyAgendaToggle, applyAgendaUpdate, supersededSuperfocus } from './agendaTaskChanges.js';
 import { noteAgendaDelete, noteAgendaWrite } from './agendaSyncHooks.js';
 import { Router } from 'express';
 import type { Request, Response, NextFunction } from 'express';
@@ -110,7 +110,6 @@ import { getCommandIndex } from './commandIndex.js';
 import { createCommandUsage, usageForEntries, usageScope } from './commandUsage.js';
 import { getCodexModelCatalog } from './codexModelCatalog.js';
 import { getClaudeModelCatalog } from './claudeModelCatalog.js';
-import { synthesize as ttsSynthesize, checkApiKey as ttsCheckApiKey } from './ttsManager.js';
 import { readClaudeTranscript, resolveResumableClaudeSessionId } from './extractPreviousAnswer.js';
 import { planHistoryResume } from './historyResume.js';
 import { locateTranscript, transcriptCliOf } from './chat/transcriptLocator.js';
@@ -795,6 +794,8 @@ const agendaUpdateSchema = z.object({
   dueDate: z.string().nullable().optional(),
   completed: z.boolean().optional(),
   focused: z.boolean().optional(),
+  // Superfocus (Dec 15 2026): one task at a time; see agendaTaskChanges.ts.
+  superfocused: z.boolean().optional(),
   // In progress and the dragged place (Dec 8 2026): see agendaTaskChanges.ts.
   started: z.boolean().optional(),
   order: z.number().finite().nullable().optional(),
@@ -5120,6 +5121,10 @@ router.put('/agenda/:id', (req: Request, res: Response) => {
     const updated = applyAgendaUpdate(existing, body, now);
     db.upsertAgendaTask(updated);
     noteAgendaWrite(updated.id);
+    // Superfocus is one task: the one that had it stays in Focus without it (Dec 15 2026).
+    if (updated.superfocusedAt !== undefined && existing.superfocusedAt === undefined) {
+      for (const other of supersededSuperfocus(db.getAllAgendaTasks(false), updated.id)) db.upsertAgendaTask(other);
+    }
     announceAgendaChange();
     res.json({ ok: true, data: agendaForClient([updated], isLocal, (sid) => canSeeSession(false, getSession(sid)))[0] });
   } catch (err: unknown) {
@@ -5166,58 +5171,6 @@ router.patch('/agenda/:id/toggle', (req: Request, res: Response) => {
     const msg = err instanceof Error ? err.message : String(err);
     log.error('api', `Failed to toggle agenda task: ${msg}`);
     res.status(500).json({ success: false, error: 'Failed to toggle agenda task' });
-  }
-});
-
-// ---- TTS (Google Cloud Text-to-Speech — per-user API key) ----
-
-// API key length guard: Google API keys are ~39 chars; cap at 200 to allow future formats.
-const ttsSynthesizeSchema = z.object({
-  apiKey: z.string().min(10).max(200),
-  text: z.string().min(1).max(12000),
-  voiceEn: z.string().max(100).optional(),
-  voiceZh: z.string().max(100).optional(),
-  speakingRate: z.number().min(0.25).max(4).optional(),
-  lang: z.enum(['en', 'zh', 'auto']).optional(),
-});
-
-const ttsStatusSchema = z.object({
-  apiKey: z.string().min(1).max(200),
-});
-
-function redactTtsError(msg: string, apiKey?: string): string {
-  if (!apiKey) return msg;
-  return msg.split(apiKey).join('***');
-}
-
-router.post('/tts/synthesize', async (req: Request, res: Response) => {
-  if (isRateLimited('tts-synthesize', 5)) {
-    res.status(429).json({ success: false, error: 'Rate limit exceeded' });
-    return;
-  }
-  const body = validateBody(ttsSynthesizeSchema, req.body, res);
-  if (!body) return;
-  try {
-    const audio = await ttsSynthesize(body);
-    res.setHeader('Content-Type', 'audio/mpeg');
-    res.setHeader('Cache-Control', 'no-store');
-    res.send(audio);
-  } catch (err: unknown) {
-    const msg = redactTtsError(err instanceof Error ? err.message : String(err), body.apiKey);
-    log.error('api', `TTS synthesize failed: ${msg}`);
-    res.status(500).json({ success: false, error: msg });
-  }
-});
-
-router.post('/tts/status', async (req: Request, res: Response) => {
-  const body = validateBody(ttsStatusSchema, req.body, res);
-  if (!body) return;
-  try {
-    const status = await ttsCheckApiKey(body.apiKey);
-    res.json({ success: true, data: status });
-  } catch (err: unknown) {
-    const msg = redactTtsError(err instanceof Error ? err.message : String(err), body.apiKey);
-    res.status(500).json({ success: false, error: msg });
   }
 });
 

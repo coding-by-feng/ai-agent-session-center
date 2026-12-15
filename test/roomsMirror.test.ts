@@ -56,6 +56,8 @@ describe('parseRoomOp', () => {
     expect(parseRoomOp({ type: 'color', roomId: 'r1', color: ROOM_COLOR_PALETTE[5] })).toEqual({ type: 'color', roomId: 'r1', color: ROOM_COLOR_PALETTE[5] });
     expect(parseRoomOp({ type: 'color', roomId: 'r1', color: null })).toEqual({ type: 'color', roomId: 'r1', color: null });
     expect(parseRoomOp({ type: 'delete', roomId: 'r1' })).toEqual({ type: 'delete', roomId: 'r1' });
+    expect(parseRoomOp({ type: 'delete', roomId: 'r1', onlyIfEmpty: true })).toEqual({ type: 'delete', roomId: 'r1', onlyIfEmpty: true });
+    expect(parseRoomOp({ type: 'delete', roomId: 'r1', onlyIfEmpty: 'yes' })).toBeNull();
     expect(parseRoomOp({ type: 'move', sessionId: 's', roomId: null })).toEqual({ type: 'move', sessionId: 's', roomId: null });
   });
 

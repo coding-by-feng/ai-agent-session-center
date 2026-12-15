@@ -12,6 +12,13 @@ export type CentralKind = 'global' | 'room' | 'project' | 'agenda' | 'self';
 // `self` (Dec 10 2026): not a central. Every plain agent session AASC launches gets one seat on its own terminal, so it
 // can queue for itself and read its own card (server/mcp/launch.ts `selfWiringFor`). Never listed, kept or shown.
 
+/**
+ * How far a plain session's own tools reach (Dec 15 2026; Settings → ADVANCED, server/mcp/selfReach.ts): its own card,
+ * also the sessions in its project folder, or every session.
+ */
+export const EVERY_SESSION_REACHES = ['self', 'project', 'all'] as const;
+export type EverySessionReach = (typeof EVERY_SESSION_REACHES)[number];
+
 /** The two seats AASC provides itself (server/mcp/builtinSeats.ts), one of each. */
 /** Dec 8 2026: `cleanup`, a global-scope central whose job is tidying sessions (server/mcp/builtinSeats.ts). */
 export type BuiltinSeatId = 'global' | 'agenda' | 'cleanup';

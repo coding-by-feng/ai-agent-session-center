@@ -96,6 +96,7 @@ const newest = (a: number | null, b: number | null): number | null => (a === nul
 function scopeTest(ctx: ToolContext): (folder: string) => boolean {
   const { kind, scopeRef } = ctx.central;
   if (kind === 'global' || kind === 'room') return () => true;
+  if (kind === 'self') return (folder) => ctx.self?.folder(folder) ?? false;
   if (kind !== 'project' || scopeRef === null || scopeRef.trim() === '') return () => false;
   const root = normalizeFolder(scopeRef);
   return (folder) => isWithin(folder, root);

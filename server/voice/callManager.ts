@@ -28,6 +28,8 @@ export interface CallManagerDeps {
   startCall(input: { sideband: Sideband; reattach: () => Sideband; owner: CallOwner; target: SessionTarget | null }): VoiceCall;
   newId(): string;
   now(): number;
+  /** A call ended (Dec 15 2026): saved for review (callRecords.ts). Never in the way of the call itself. */
+  onCallEnded?(ended: { callId: string; startedAt: number; endedAt: number; owner: CallOwner; target: SessionTarget | null; reason: string; call: VoiceCall }): void;
 }
 
 export class CallBusyError extends Error {
@@ -97,6 +99,11 @@ export function createCallManager(deps: CallManagerDeps): CallManager {
         call.onEnded((reason) => {
           log.info('voice', `Call ${entry.callId} ended (${reason})`);
           if (current === entry) current = null;
+          try {
+            deps.onCallEnded?.({ callId: entry.callId, startedAt: entry.startedAt, endedAt: deps.now(), owner, target, reason, call });
+          } catch (err) {
+            log.warn('voice', `Call ${entry.callId} was not saved for review: ${err instanceof Error ? err.message : String(err)}`);
+          }
         });
         log.info('voice', `Call ${entry.callId} started from ${owner.isLocal ? 'this Mac' : 'a remote device'}`);
         return { callId: entry.callId, sdp: created.sdp };

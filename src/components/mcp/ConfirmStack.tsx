@@ -8,6 +8,7 @@
  * **Allow once** and **Deny** answer it; an unanswered card expires on its own and counts as denied. **Always allow**
  * (Dec 4 2026) allows it and lets this central call this tool without a card from now on (server/mcp/grants.ts:
  * removed in Settings → Advanced → Central sessions); it is not offered for an outward tool, and it arms with Allow once.
+ * A plain session asks the same way (Dec 15 2026): its title is who asks, and its card allows one call only (`once`).
  *
  * Four things keep a stray action from answering for the person: nothing takes focus when a card appears,
  * Escape does nothing here, the central's text is only ever rendered as text (React escapes it; there is no
@@ -69,6 +70,9 @@ interface ConfirmCardProps {
   now: number;
 }
 
+/** A name without control or direction characters, which could make it read as another. */
+const visible = (name: string | undefined): string => (name ?? '').replace(/[\p{Cc}\p{Cf}]/gu, '');
+
 function ConfirmCard({ confirm, now }: ConfirmCardProps) {
   const answer = useMcpConfirmStore((s) => s.answer);
   const central = useMcpStore((s) => s.centrals.get(confirm.centralId));
@@ -79,6 +83,9 @@ function ConfirmCard({ confirm, now }: ConfirmCardProps) {
   const targetTitle = useSessionStore((s) =>
     confirm.targetSessionId ? s.sessions.get(confirm.targetSessionId)?.title : undefined,
   );
+  const fromSessionId = confirm.fromSessionId;
+  const fromTitle = useSessionStore((s) => visible(fromSessionId ? s.sessions.get(fromSessionId)?.title : undefined));
+  const fromFolder = useSessionStore((s) => visible(fromSessionId ? s.sessions.get(fromSessionId)?.projectPath : undefined));
   const [deciding, setDeciding] = useState<ConfirmDecision | null>(null);
   const [failed, setFailed] = useState(false);
   // Armed once the card has been up for ALLOW_DELAY_MS; the card mounts when it first shows (one past the visible
@@ -89,7 +96,12 @@ function ConfirmCard({ confirm, now }: ConfirmCardProps) {
     return () => clearTimeout(timer);
   }, []);
 
-  const who = central ? `★ ${scopeName(central, roomName)}` : 'A central';
+  // A plain session asks under its own title (Dec 15 2026, server/mcp/selfAsk.ts); a central under its scope.
+  const fromSession = fromSessionId !== undefined;
+  const who = fromSession
+    ? fromTitle ? `Session “${fromTitle}”` : 'A session'
+    : central ? `★ ${scopeName(central, roomName)}` : 'A central';
+  const writer = fromSession ? 'session' : 'central';
 
   const decide = async (decision: ConfirmDecision): Promise<void> => {
     setDeciding(decision);
@@ -109,6 +121,15 @@ function ConfirmCard({ confirm, now }: ConfirmCardProps) {
         <span className={styles.expires}>{`expires in ${countdown(confirm.expiresAt - now)}`}</span>
       </div>
       <p className={styles.summary}>{confirm.summary}</p>
+      {/* A session picks its own title, so its folder and id stand beside it. */}
+      {fromSessionId && (
+        <p className={styles.target}>
+          {'From: '}
+          <span className={styles.targetId}>
+            {[fromFolder.split('/').pop(), fromSessionId.slice(0, SHORT_ID_LENGTH)].filter(Boolean).join(' · ')}
+          </span>
+        </p>
+      )}
       {confirm.targetSessionId && (
         <p className={styles.target}>
           {targetTitle ? `Target: ${targetTitle} · ` : 'Target: '}
@@ -117,9 +138,9 @@ function ConfirmCard({ confirm, now }: ConfirmCardProps) {
       )}
       {confirm.detail !== null && confirm.detail !== '' && (
         <div className={styles.detailBlock}>
-          <span className={styles.detailLabel}>Written by the central</span>
-          {/* The central's own words: plain text in a scrolling box, which a keyboard can reach and scroll. */}
-          <pre className={styles.detail} tabIndex={0} aria-label="Text written by the central">
+          <span className={styles.detailLabel}>{`Written by the ${writer}`}</span>
+          {/* The caller's own words: plain text in a scrolling box, which a keyboard can reach and scroll. */}
+          <pre className={styles.detail} tabIndex={0} aria-label={`Text written by the ${writer}`}>
             {confirm.detail}
           </pre>
         </div>
@@ -134,7 +155,7 @@ function ConfirmCard({ confirm, now }: ConfirmCardProps) {
         >
           Allow once
         </Button>
-        {confirm.risk !== 'outward' && (
+        {confirm.risk !== 'outward' && confirm.once !== true && (
           <Button
             className={styles.action}
             disabled={deciding !== null || !armed}

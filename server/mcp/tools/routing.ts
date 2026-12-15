@@ -10,6 +10,7 @@
 import { homedir } from 'node:os';
 import { basename } from 'node:path';
 import { z } from 'zod';
+import { subtreeRoomIds } from '../../../src/lib/roomTree.js';
 import { normalizeFolder } from '../paths.js';
 import { listProjects } from '../projectIndex.js';
 import type { ToolContext, ToolDef } from '../registry.js';
@@ -58,6 +59,7 @@ async function resolveFor(ctx: ToolContext, task: string, hints: ProjectHints) {
   const [projects, known] = await Promise.all([listProjects(ctx, { home }), (deps.known ?? (() => knownRootsOf(ctx)))()]);
   const resolution = resolveProject(task, hints, projects, {
     central: ctx.central,
+    ...(ctx.central.kind === 'room' && ctx.central.scopeRef !== null ? { roomIds: subtreeRoomIds(ctx.rooms(), ctx.central.scopeRef) } : {}),
     home,
     known,
     exists: deps.exists ?? fsExists,

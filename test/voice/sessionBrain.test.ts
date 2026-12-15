@@ -99,3 +99,44 @@ describe('createSessionBrain', () => {
     expect(sent).toHaveLength(0);
   });
 });
+
+// Dec 15 2026: a new idea's routes (ideaRoute.ts), when the call has them.
+describe('a session call with idea routes', () => {
+  const withIdea = (state: { session: BrainSession | null }) => {
+    const base = deps(state);
+    const idea = vi.fn(async (route: { kind: string }, text: string) => `routed ${route.kind}: ${text}`);
+    return { ...base, idea, d: { ...base.d, idea } as SessionBrainDeps };
+  };
+
+  it('a busy session lists the routes, and the reply sends the kept request there', async () => {
+    const state = { session: card({ status: 'working' }) };
+    const { d, sent, idea } = withIdea(state);
+    const brain = createSessionBrain(d, TARGET);
+    const busy = await brain.ask(say('add dark mode'), { isLocal: false, request: 'add dark mode' }).catch((e) => e);
+    expect(busy.spoken).toMatch(/"queue it".*"new session".*"send it to".*"note it"/);
+    expect(await brain.ask(say('queue it'), { isLocal: false, request: 'Queue it.' })).toBe('routed queue: add dark mode');
+    expect(idea).toHaveBeenCalledWith({ kind: 'queue' }, 'add dark mode', 's-kts', false);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('"after" and "interrupt" still type it into the session', async () => {
+    const state = { session: card({ status: 'working' }) };
+    const { d, sent, idea } = withIdea(state);
+    const brain = createSessionBrain(d, TARGET);
+    await brain.ask(say('check the logs'), { isLocal: true, request: 'check the logs' }).catch(() => {});
+    await brain.ask(say('after'), { isLocal: true, request: 'after' });
+    expect(sent[0].text).toContain('check the logs');
+    expect(idea).not.toHaveBeenCalled();
+  });
+
+  it('a route said first goes there whatever the session is doing; a route word mid-sentence does not', async () => {
+    const state = { session: card({ status: 'waiting' }) };
+    const { d, sent, idea } = withIdea(state);
+    const brain = createSessionBrain(d, TARGET);
+    expect(await brain.ask(say('x'), { isLocal: true, request: 'Send to website, update the footer.' })).toBe('routed send-to: update the footer.');
+    expect(idea.mock.calls[0][0]).toEqual({ kind: 'send-to', target: 'website' });
+    await brain.ask(say('note it down that the build failed'), { isLocal: true, request: 'note it down that the build failed' });
+    expect(idea).toHaveBeenCalledTimes(1);
+    expect(sent).toHaveLength(1);
+  });
+});

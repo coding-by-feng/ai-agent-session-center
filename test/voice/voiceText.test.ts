@@ -173,3 +173,11 @@ describe('session calls (Dec 2 2026)', () => {
     expect(line).toMatch(/plain words with no markdown/);
   });
 });
+
+describe('the idea line (Dec 15 2026)', () => {
+  it('is added only when the request names where an idea goes', () => {
+    expect(brainPrompt({ request: 'queue it for build fix: add dark mode', context: '' })).toMatch(/queue_add_item \(paused\)/);
+    expect(brainPrompt({ request: 'start a new session for the parser idea', context: '' })).toMatch(/session_create with it as firstTask/);
+    expect(brainPrompt({ request: 'how is the build going', context: '' })).not.toMatch(/queue_add_item/);
+  });
+});

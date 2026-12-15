@@ -16,6 +16,7 @@ import { subtreeSessionIds } from '@/lib/roomTree';
 import { useLabelStore } from '@/stores/labelStore';
 import { useQueueStore } from '@/stores/queueStore';
 import { useRoomDragReorder } from '@/hooks/useRoomDragReorder';
+import { startSessionDrag, useSessionRoomDrop } from '@/hooks/useSessionRoomDrop';
 import { mergeProjectOrder } from '@/lib/projectGroups';
 import type { RoomDragRect } from '@/lib/roomDragReorder';
 import { RECENT_EXPANDED_LIMIT, RECENT_LIMIT } from '@/lib/recentSessions';
@@ -24,6 +25,7 @@ import SearchInput from '@/components/ui/SearchInput';
 import { useCompletionAttention, useSessionStrip } from '@/hooks/useSessionStrip';
 import LabelPicker, { LabelChip } from './LabelPicker';
 import BuiltinSeats from './BuiltinSeats';
+import EmptySubRoomRow from './EmptySubRoomRow';
 import CentralBadge from './CentralBadge';
 import WorkerBadge from './WorkerBadge';
 import HandsOffToggle from './HandsOffToggle';
@@ -281,6 +283,8 @@ export default function SessionSwitcher({
   // The frame the hook writes the carry offset onto and settles on drop.
   const getRoomEl = useCallback((id: string) => roomElsRef.current.get(id), []);
 
+  // A card dragged onto a room's frame or an empty sub-room's row moves there (Dec 15 2026).
+  const sessionDrop = useSessionRoomDrop();
   const roomDrag = useRoomDragReorder(visibleRoomIds, getRoomDragRects, commitRoomOrder, getRoomEl);
 
   // ---- Drag to reorder the PINNED frame (Nov 18 2026) ----
@@ -377,7 +381,7 @@ export default function SessionSwitcher({
   // The built-in frames (CENTRAL, PINNED, RECENT) list second copies of cards that are
   // also in their own rooms (see BuiltinFrame).
   // RECENT's copies also carry Put down (Nov 23 2026, recentPutDown.ts): out of RECENT for the rest of today.
-  const copyCards = (list: Session[], { putDown = false } = {}) =>
+  const copyCards = (list: Session[], { putDown = false, canDrag = true } = {}) =>
     list.map((s) => (
       <SessionTabCard
         key={s.sessionId}
@@ -385,6 +389,7 @@ export default function SessionSwitcher({
         isCurrent={s.sessionId === currentSession.sessionId}
         isCopy
         canPutDown={putDown}
+        canDrag={canDrag}
         onSwitch={handleSwitch}
         isCompact={isCompact}
         index={sessionIndexMap.get(s.sessionId) ?? 0}
@@ -405,7 +410,8 @@ export default function SessionSwitcher({
           style={shift ? ({ '--pin-shift': `${shift}px` } as React.CSSProperties) : undefined}
           onPointerDown={pinnedDragOn ? (e) => pinnedDrag.onPointerDown(e, s.sessionId, { card: true }) : undefined}
         >
-          {copyCards([s])}
+          {/* A native drag would cancel the pointer drag that reorders these. */}
+          {copyCards([s], { canDrag: !pinnedDragOn })}
         </div>
       );
     });
@@ -1053,6 +1059,17 @@ export default function SessionSwitcher({
               // A sub-room's frame (Dec 14 2026) folds away with its parent's.
               const isSub = item.sub === true;
               if (isSub && !searching && allRooms.find((r) => r.id === item.room.parentId)?.collapsed) return null;
+              if (isSub && item.sessions.length === 0) {
+                return (
+                  <EmptySubRoomRow
+                    key={item.room.id}
+                    room={item.room}
+                    color={item.color}
+                    onAdd={() => sessionDrop.moveTo(currentSession.sessionId, item.room.id)}
+                    dropProps={sessionDrop.dropProps(item.room.id)}
+                  />
+                );
+              }
               // Live (killable) sessions in this room and its sub-rooms, independent of the
               // room filter — ended cards and dropped ids don't count. The kill icon
               // is hidden when there's nothing to kill.
@@ -1079,6 +1096,7 @@ export default function SessionSwitcher({
                   title={item.room.name}
                   role="group"
                   aria-label={isSub ? `Sub-room ${item.room.name}` : `Room ${item.room.name}`}
+                  {...sessionDrop.dropProps(item.room.id)}
                 >
                   <span className={styles.sessionTabRoomGroupLabel}>{item.room.name}</span>
                   {/* Header controls live in one flex row so the drag handle,
@@ -1247,6 +1265,7 @@ function SessionTabCard({
   isCurrent = false,
   isCopy = false,
   canPutDown = false,
+  canDrag = true,
   onSwitch,
   isCompact,
   index,
@@ -1261,6 +1280,8 @@ function SessionTabCard({
   isCopy?: boolean;
   /** A RECENT copy: shows Put down (hides it from RECENT for the rest of today). */
   canPutDown?: boolean;
+  /** May be dragged into a room's frame (useSessionRoomDrop). */
+  canDrag?: boolean;
   onSwitch: (id: string) => void;
   isCompact: boolean;
   index: number;
@@ -1380,6 +1401,9 @@ function SessionTabCard({
       }}
       style={{ '--robot-color': color } as React.CSSProperties}
       onClick={() => onSwitch(session.sessionId)}
+      // Into a room's frame (useSessionRoomDrop); off while renaming, when a drag selects text.
+      draggable={canDrag && !editing}
+      onDragStart={(e) => startSessionDrag(e, session.sessionId)}
       // Empty, not absent: without a title of its own the card shows its room's, project's or
       // frame's native title (the nearest ancestor's) over the peek.
       title=""

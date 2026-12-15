@@ -68,8 +68,9 @@ describe('the tools', () => {
     expect(new Set(names)).toEqual(SELF_TOOLS);
   });
 
-  it('hold nothing that types into a session, ends one, opens one or reaches the cloud', () => {
-    for (const banned of ['prompt_send', 'command_run', 'key_send', 'task_delegate', 'session_create', 'session_kill',
+  // Dec 15 2026: prompt_send, task_delegate and session_create are in, each behind an Allow card (selfReach.test.ts).
+  it('hold nothing that runs a command, presses a key, ends a session, starts unattended sends or reaches the cloud', () => {
+    for (const banned of ['command_run', 'key_send', 'request_answer', 'session_kill', 'session_restart', 'session_interrupt',
       'session_close', 'queue_clear', 'queue_fire_now', 'queue_set_auto_send', 'snippet_delete', 'note_delete',
       'agenda_delete', 'central_list', 'central_set_runtime', 'chat_transcript']) {
       expect(names).not.toContain(banned);

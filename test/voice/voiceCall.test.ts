@@ -73,6 +73,38 @@ describe('startVoiceCall', () => {
     expect(said).toEqual([expect.objectContaining({ delegation_id: 'd1', content: 'There are two sessions.' })]);
   });
 
+  // Dec 15 2026: "end the call" / "pause the call" said on the call.
+  it('a spoken "end the call" ends it after the voice has said so, and is never asked of a session', async () => {
+    const call = startVoiceCall(deps);
+    sb.emit({ type: 'session.input_transcript.delta', delta: 'Okay, end the call.', start_ms: 1000, end_ms: 1800 });
+    sb.emit({ type: 'session.delegation.created', event_id: 'e1', offset_ms: 1900, delegation: { id: 'd1', type: 'delegation', target: 'client' } });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(ask).not.toHaveBeenCalled();
+    expect(sb.ofType('session.close')).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(QUIET_MS + 3_000);
+    expect(sb.ofType('session.commentary.append')).toEqual([expect.objectContaining({ delegation_id: 'd1', content: 'Ending the call.' })]);
+    expect(sb.ofType('session.close')).toHaveLength(1);
+    expect(call.takeControl()).toBeNull();
+  });
+
+  it('"pause the call" waits for the calling device once, even when the voice delegates nothing', async () => {
+    const call = startVoiceCall(deps);
+    sb.emit({ type: 'session.input_transcript.delta', delta: 'Hold on, pause the call.', start_ms: 1000, end_ms: 1800 });
+    await vi.advanceTimersByTimeAsync(1_600);
+    expect(call.takeControl()).toBe('pause');
+    expect(call.takeControl()).toBeNull();
+    expect(sb.ofType('session.close')).toHaveLength(0);
+  });
+
+  it('a longer request that mentions pausing goes to the session as usual', async () => {
+    const call = startVoiceCall(deps);
+    sb.emit({ type: 'session.input_transcript.delta', delta: 'Tell build-fix to pause the deploy.', start_ms: 1000, end_ms: 1800 });
+    sb.emit({ type: 'session.delegation.created', event_id: 'e1', offset_ms: 1900, delegation: { id: 'd1', type: 'delegation', target: 'client' } });
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(call.takeControl()).toBeNull();
+  });
+
   it('asks the briefing for the person’s words and types it with the question (Nov 22 2026)', async () => {
     const briefing = vi.fn((request: string) => `Skills that fit this request: /concept-to-diagram for ${request}`);
     startVoiceCall({ ...deps, briefing });

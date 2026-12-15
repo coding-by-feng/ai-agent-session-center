@@ -66,6 +66,8 @@ export function confirmView(r: PendingConfirm): McpConfirmView {
     targetSessionId: r.targetSessionId,
     createdAt: r.createdAt,
     expiresAt: r.expiresAt,
+    ...(r.fromSessionId ? { fromSessionId: r.fromSessionId } : {}),
+    ...(r.once ? { once: true as const } : {}),
   };
 }
 

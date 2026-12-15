@@ -70,12 +70,12 @@ export type PhoneRule =
   | 'room-op';
 
 /**
- * The room changes a phone's screens make (RoomSheets, SessionsScreen, RoomGroupParts). Not a room's alert level
- * (Nov 25 2026): it reaches every session in the room and the phone has no level controls yet. A new kind of room
- * change reaches a phone only once it is added here.
+ * The room changes a phone's screens make (RoomSheets, SessionsScreen, RoomGroupParts). A new kind of room change
+ * reaches a phone only once it is added here. 'alert-level' since Dec 15 2026 (the room sheet's Alert level): it
+ * reaches every session in the room and its sub-rooms, so roomsRouter refuses it when one is hidden from the device.
  */
 // Dec 14 2026: 'nest' — the room sheet's "Put inside a room…" and "Move out of …" (sub-rooms).
-export const PHONE_ROOM_OPS: ReadonlySet<RoomOp['type']> = new Set<RoomOp['type']>(['create', 'rename', 'color', 'delete', 'move', 'nest', 'reorder']);
+export const PHONE_ROOM_OPS: ReadonlySet<RoomOp['type']> = new Set<RoomOp['type']>(['create', 'rename', 'color', 'delete', 'move', 'nest', 'reorder', 'alert-level']);
 
 interface PhoneRoute {
   method: RegExp;
@@ -108,7 +108,6 @@ export const PHONE_ROUTES: readonly PhoneRoute[] = [
   route('GET|POST', '/agenda', 'allow'),
   route('PUT|DELETE', '/agenda/:id', 'allow'),
   route('PATCH', '/agenda/:id/toggle', 'allow'),
-  route('POST', '/tts/(synthesize|status)', 'allow'),
   // A shared session: the /sessions/:id gate answers 404 for every other one. The phone's
   // transcript reader is an AI popup's sheet ("Read last answer"); the chat has its own route.
   route('GET', '/sessions/:id/(source|transcript|queue)', 'allow'),
@@ -125,6 +124,14 @@ export const PHONE_ROUTES: readonly PhoneRoute[] = [
   // sessions from a remote device and leaves the pins it can't see where they are.
   route('PUT', '/pinned-order', 'allow'),
   route('POST', '/sessions/:id/(queue/resume|kill|resume|restart-terminal|reconnect-terminal|fork|clone)', 'allow'),
+  // Switch agent (Dec 15 2026): the toolbar's restart on another agent CLI, with a handoff. It opens a terminal like
+  // Restart (opensTerminal counts it); the route refuses what the desktop menu greys out, among them an agent that
+  // isn't turned on in Settings → Agents, which is also what a phone may launch (phoneClisFor).
+  route('POST', '/sessions/:id/switch-agent', 'allow'),
+  // Alert levels (Dec 15 2026): read the Mac's table and set a shared session's own level. The table's PUT stays this
+  // Mac's (the router 404s another device). A room's level is a room op (PHONE_ROOM_OPS).
+  route('GET', '/alert-levels', 'allow'),
+  route('PUT', '/sessions/:id/alert-level', 'allow'),
   // The long-press menu's Summarize and the Recent prompts sheet (Nov 27 2026): the desktop peek's AI Summary.
   // Spends a short `claude -p` on the Mac; the route's /sessions/:id visibility gate still runs.
   route('POST', '/sessions/:id/recap', 'allow'),
@@ -341,10 +348,10 @@ export const PHONE_FOLDER_LISTS_PER_MINUTE = 60;
 
 const BUDGET_WINDOW_MS = 60_000;
 
-/** The routes that open a new agent terminal: launch, resume, restart, reconnect, fork, clone, AI popup. */
+/** The routes that open a new agent terminal: launch, resume, restart, reconnect, fork, clone, switch agent, AI popup. */
 const TERMINAL_OPENING: ReadonlyArray<{ method: string; path: RegExp }> = [
   { method: 'POST', path: /^\/terminals\/?$/ },
-  { method: 'POST', path: /^\/sessions\/[^/]+\/(resume|restart-terminal|reconnect-terminal|fork|clone)\/?$/ },
+  { method: 'POST', path: /^\/sessions\/[^/]+\/(resume|restart-terminal|reconnect-terminal|fork|clone|switch-agent)\/?$/ },
   { method: 'POST', path: /^\/sessions\/spawn-floating\/?$/ },
   { method: 'POST', path: /^\/cli-auth\/(claude|codex)\/login\/?$/ },
 ];

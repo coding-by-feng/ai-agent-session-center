@@ -24,6 +24,8 @@ import { requestSessionKill } from '@/lib/sessionActions';
 import { pinnedMoveOrder } from '@/lib/pinMove';
 import { killMessage, restartBlocker, restartMessage } from '@/lib/chat/sessionInfoModel';
 import { forkBlocker, useSessionActions } from './useSessionActions';
+import { SessionAlertLevelSheet } from './AlertLevelSheets';
+import SwitchAgentSheet from './SwitchAgentSheet';
 import styles from '@/styles/modules/mobile/SessionSheets.module.css';
 
 export type SessionSheetKind =
@@ -33,7 +35,9 @@ export type SessionSheetKind =
   | 'move-room'
   | 'manage-rooms'
   | 'restart'
-  | 'kill';
+  | 'kill'
+  | 'alert-level'
+  | 'switch-agent';
 
 /** The longest title and remark the desktop's own editors accept. */
 export const TITLE_MAX = 200;
@@ -77,6 +81,8 @@ export default function SessionSheets({ sessionId, sheet, onSheet, onOpenInfo, o
       <ManageRoomsSheet open={sheet === 'manage-rooms'} onClose={close} />
       <RestartConfirm session={session} open={sheet === 'restart'} onClose={close} />
       <KillConfirm session={session} open={sheet === 'kill'} onClose={close} />
+      <SessionAlertLevelSheet session={session} open={sheet === 'alert-level'} onClose={close} />
+      <SwitchAgentSheet key={`switch-${key}`} session={session} open={sheet === 'switch-agent'} onClose={close} />
     </>
   );
 }

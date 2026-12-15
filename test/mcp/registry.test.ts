@@ -146,11 +146,12 @@ describe('the tool registry', () => {
   // Dec 8 2026: a global central also gets peer control's 3 computer_* reads (173 → 176, Codex 92 → 95); Dec 10 2026, R2's
   // computer_session_ask and computer_ask_wait (→ 178, Codex → 97). Dec 14 2026: room_nest (rooms toolset: 179, 174,
   // 174; Codex room 101). Dec 14 2026: the browser toolset's 16 (Claude 195 / 190; Codex default has no browser toolset).
-  it('a Claude central lists 195 tools as global and 190 as room or project; a Codex central lists 97 (global), 101 (room) and 109 (project)', () => {
-    for (const [kind, count] of [['global', 195], ['room', 190], ['project', 190]] as const) {
+  // Dec 15 2026: R3's computer_session_act, global only (Claude 196, Codex 98).
+  it('a Claude central lists 196 tools as global and 190 as room or project; a Codex central lists 98 (global), 101 (room) and 109 (project)', () => {
+    for (const [kind, count] of [['global', 196], ['room', 190], ['project', 190]] as const) {
       expect(toolsFor({ toolsets: defaultToolsets(kind, 'claude'), kind }, MCP_MAX_PHASE), kind).toHaveLength(count);
     }
-    expect(toolsFor({ toolsets: defaultToolsets('global', 'codex'), kind: 'global' }, MCP_MAX_PHASE)).toHaveLength(97);
+    expect(toolsFor({ toolsets: defaultToolsets('global', 'codex'), kind: 'global' }, MCP_MAX_PHASE)).toHaveLength(98);
     expect(toolsFor({ toolsets: defaultToolsets('room', 'codex'), kind: 'room' }, MCP_MAX_PHASE)).toHaveLength(101);
     expect(toolsFor({ toolsets: defaultToolsets('project', 'codex'), kind: 'project' }, MCP_MAX_PHASE)).toHaveLength(109);
   });

@@ -85,6 +85,7 @@ describe('opensTerminal', () => {
       ['POST', '/sessions/s1/reconnect-terminal'],
       ['POST', '/sessions/s1/fork'],
       ['POST', '/sessions/s1/clone'],
+      ['POST', '/sessions/s1/switch-agent'], // Dec 15 2026
       ['POST', '/sessions/spawn-floating'],
       ['POST', '/cli-auth/claude/login'],
     ]) expect(opensTerminal(method, path), `${method} ${path}`).toBe(true);

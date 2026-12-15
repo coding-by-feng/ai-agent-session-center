@@ -14,6 +14,7 @@ export type AgendaTaskEdit = Partial<Pick<AgendaTask, 'title' | 'description' | 
 type ServerEdit = AgendaTaskEdit & {
   completed?: boolean;
   focused?: boolean;
+  superfocused?: boolean;
   started?: boolean;
   order?: number | null;
   linkSession?: AgendaLinkTarget;
@@ -55,6 +56,11 @@ interface AgendaState {
   /** Sets completion outright (idempotent, unlike toggleTask): agenda sync's Undo. */
   setCompleted: (id: string, completed: boolean) => Promise<void>;
   setFocused: (id: string, focused: boolean) => Promise<void>;
+  /**
+   * Superfocus (Dec 15 2026): on makes it the one task (and puts it in Focus); the one that had it stays in Focus. Off is
+   * "Back to Focus".
+   */
+  setSuperfocus: (id: string, on: boolean) => Promise<void>;
   /** ▶ In progress (Dec 8 2026): on stamps `startedAt`, off clears it. */
   setStarted: (id: string, started: boolean) => Promise<void>;
   /** A dragged card's new place (Dec 8 2026; lib/agendaOrder.orderForMove). */
@@ -186,13 +192,24 @@ export const useAgendaStore = create<AgendaState>((set, get) => {
     return write(id, { ...prev, ...optimistic }, () => request<AgendaTask>(`/api/agenda/${id}`, jsonBody('PUT', body)), retry, quiet);
   };
 
-  async function reopen(id: string, focused: boolean): Promise<void> {
+  async function reopen(id: string, focused: boolean, superfocused = false): Promise<void> {
+    const now = new Date().toISOString();
+    if (superfocused) clearOtherSuperfocus(id);
     await edit(
       id,
-      { completed: false, completedAt: undefined, focusedAt: focused ? new Date().toISOString() : undefined },
-      { completed: false, focused },
-      () => void reopen(id, focused),
+      { completed: false, completedAt: undefined, focusedAt: focused || superfocused ? now : undefined, superfocusedAt: superfocused ? now : undefined },
+      { completed: false, focused: focused || superfocused, ...(superfocused ? { superfocused: true } : {}) },
+      () => void reopen(id, focused, superfocused),
     );
+  }
+
+  /** Shown at once: the task that had Superfocus stays in Focus without it (the server does the same). */
+  function clearOtherSuperfocus(id: string): void {
+    for (const t of get().tasks.values()) {
+      if (t.id !== id && t.superfocusedAt) {
+        put({ ...t, superfocusedAt: undefined });
+      }
+    }
   }
 
   /** The wanted state, never "the other one": a Retry after a lost answer must not flip it back. */
@@ -202,14 +219,14 @@ export const useAgendaStore = create<AgendaState>((set, get) => {
     const now = new Date().toISOString();
     const saved = await edit(
       id,
-      { completed, completedAt: completed ? now : undefined, focusedAt: undefined, startedAt: completed ? undefined : prev.startedAt, updatedAt: now },
+      { completed, completedAt: completed ? now : undefined, focusedAt: undefined, superfocusedAt: undefined, startedAt: completed ? undefined : prev.startedAt, updatedAt: now },
       { completed },
       () => void setCompleted(id, completed),
     );
     if (saved?.completed) {
       showToast(`Completed "${short(prev.title)}"`, 'success', UNDO_MS, {
         label: 'Undo',
-        onClick: () => void reopen(id, !!prev.focusedAt),
+        onClick: () => void reopen(id, !!prev.focusedAt, !!prev.superfocusedAt),
       });
     }
   }
@@ -372,12 +389,31 @@ export const useAgendaStore = create<AgendaState>((set, get) => {
       const moved = !!prev && !!prev.focusedAt !== focused;
       const saved = await edit(
         id,
-        { focusedAt: focused ? prev?.focusedAt ?? new Date().toISOString() : undefined, ...(moved ? { order: undefined } : {}) },
+        { focusedAt: focused ? prev?.focusedAt ?? new Date().toISOString() : undefined, ...(focused ? {} : { superfocusedAt: undefined }), ...(moved ? { order: undefined } : {}) },
         { focused },
         () => void get().setFocused(id, focused),
       );
       if (saved && focused && !saved.focusedAt && !saved.completed) {
         showToast('This AASC server does not support Focus yet. Update it first.', 'error', ERROR_MS);
+      }
+    },
+
+    setSuperfocus: async (id, on) => {
+      const prev = get().tasks.get(id);
+      if (!prev) return;
+      const now = new Date().toISOString();
+      if (on) clearOtherSuperfocus(id);
+      const moved = on && !prev.focusedAt;
+      const saved = await edit(
+        id,
+        on
+          ? { superfocusedAt: prev.superfocusedAt ?? now, focusedAt: prev.focusedAt ?? now, ...(moved ? { order: undefined } : {}) }
+          : { superfocusedAt: undefined },
+        { superfocused: on },
+        () => void get().setSuperfocus(id, on),
+      );
+      if (saved && on && !saved.superfocusedAt && !saved.completed) {
+        showToast('This AASC server does not support Superfocus yet. Update it first.', 'error', ERROR_MS);
       }
     },
 

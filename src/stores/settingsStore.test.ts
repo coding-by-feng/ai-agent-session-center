@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useSettingsStore, CLI_SOUND_PROFILES, DEFAULT_AMBIENT_SETTINGS, fullCliActions } from './settingsStore';
+import { db } from '@/lib/db';
 
 const defaultPerCli = {
   claude: { ...CLI_SOUND_PROFILES.claude },
@@ -201,6 +202,17 @@ describe('settingsStore', () => {
       expect(state.theme).toBe('light');
       expect(state.fontSize).toBe(16);
       expect(state.characterModel).toBe('Xbot'); // unchanged
+    });
+
+    // Dec 15 2026: Cloud Voice was removed; its saved key and choices are deleted, never loaded.
+    it('deletes the removed Cloud Voice settings from storage and keeps them out of the store', () => {
+      const bulkDelete = vi.spyOn(db.settings, 'bulkDelete').mockResolvedValue(undefined as never);
+      useSettingsStore.getState().loadFromDb({ fontSize: 15, googleTtsApiKey: 'AIza-secret', ttsEnabled: true, ttsVoiceEn: 'x' } as never);
+      expect(bulkDelete).toHaveBeenCalledWith(['googleTtsApiKey', 'ttsEnabled', 'ttsVoiceEn']);
+      const state = useSettingsStore.getState() as unknown as Record<string, unknown>;
+      expect(state.googleTtsApiKey).toBeUndefined();
+      expect(state.fontSize).toBe(15);
+      bulkDelete.mockRestore();
     });
   });
 

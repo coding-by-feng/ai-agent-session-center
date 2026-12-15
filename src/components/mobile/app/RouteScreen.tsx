@@ -57,7 +57,6 @@ export default function RouteScreen({ path }: { path: string }) {
     case 'settings':
     case 'appearance':
     case 'notifications':
-    case 'voice':
     case 'translation':
     case 'advanced':
       return <SettingsScreen page={route.page} />;

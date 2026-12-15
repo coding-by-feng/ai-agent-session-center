@@ -175,10 +175,6 @@ export const tooltips = {
     label: 'Fork this session',
     description: 'Create a new Claude session that branches from the current conversation history.',
   },
-  termSpeak: {
-    label: 'Speak latest output',
-    description: 'Hold to read the most recent terminal output aloud via TTS. Hold Space when focused.',
-  },
   termVoiceHold: {
     label: 'Talk to Claude',
     description: "Click to dictate with Claude Code's own voice mode; click again to stop. Needs voice on in Claude (/voice) and this Mac's microphone.",

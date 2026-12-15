@@ -11,6 +11,7 @@
  *     GET  /sessions/:id            one shared session: its card, last prompt, last answer and open request
  *     POST /sessions/:id/ask        (level `ask`, R2 Dec 10 2026) { text, key }: type it into that shared session
  *     GET  /asks/:key               how far that ask got: queued, delivered, answered (with the answer), …
+ *     POST /sessions/:id/act        (level `act`, R3 Dec 15 2026) { action, args }: one of acts.ts PEER_ACTIONS
  *
  * The rules, in order, for a paired computer: it is a computer this computer paired (else 404); its level here is at
  * least `read` (else 403 not-allowed); the request came over Tailscale or HTTPS (else 403 insecure-channel: a plain-HTTP
@@ -31,6 +32,7 @@ import type { NewPeerActivity, PeerActivityLog, PeerLevelStore, PeerOutcome } fr
 import { PEER_LEVELS, levelAllows } from './records.js';
 import { ASK_KEY_RE, ASK_TEXT_MAX, askProgress, promptKeyOf, type AskBook, type AskRecord, type PromptState } from './asks.js';
 import { peerSessionDetail, peerSessionRow } from './view.js';
+import { ACT_DONE, ActBody, actCall, type PeerCall } from './acts.js';
 
 /** How the request reached this computer. Only `tailnet` and `https` are accepted on the peer routes. */
 export type PeerChannel = 'local' | 'lan' | 'tailnet' | 'https' | 'public';
@@ -57,6 +59,13 @@ export interface PeerControlRouterDeps {
   activity: PeerActivityLog;
   /** R2: asks. Absent (tests of R1, a build without them): the ask routes answer 404 as an older computer would. */
   asks?: PeerAskDeps;
+  /** R3: acts (acts.ts). Absent: POST /sessions/:id/act answers 404 as an older computer would. */
+  acts?: PeerActDeps;
+}
+
+export interface PeerActDeps {
+  /** One loopback call to this server's own route as `mcp:peer:<computerId>`; its status and body. */
+  call(computerId: string, call: PeerCall): Promise<{ status: number; data: unknown }>;
 }
 
 /** What this computer's prompt route said to an ask: typed later (202), or why not (its refusal code). */
@@ -200,7 +209,7 @@ export function createPeerControlRouter(deps: PeerControlRouterDeps): Router {
   };
   /** The level and channel rules; false when refused (and answered). */
   const allowed = (req: Request, res: Response, p: Peer, action: NewPeerActivity['action'], sessionId: string | null): boolean => {
-    const needed = action === 'ask' || action === 'ask-status' ? 'ask' : 'read';
+    const needed = action === 'act' ? 'act' : action === 'ask' || action === 'ask-status' ? 'ask' : 'read';
     if (!levelAllows(deps.levels.levelOf(p.id), needed)) {
       record(p, action, sessionId, 'not-allowed');
       fail(res, 403, 'not-allowed');
@@ -252,6 +261,59 @@ export function createPeerControlRouter(deps: PeerControlRouterDeps): Router {
     record(p, 'get', found.sessionId, 'ok');
     res.json({ success: true, data: { session: peerSessionDetail(found, deps.rooms()) } });
   });
+
+  // ---- R3: acts (Dec 15 2026) ----
+  const acts = deps.acts;
+  if (acts) {
+    router.post('/sessions/:id/act', async (req, res) => {
+      const p = peerOf(req, res);
+      if (!p) return;
+      const ref = str(req.params.id);
+      if (!ID_RE.test(ref)) return fail(res, 400, 'bad-id');
+      const body = ActBody.safeParse(req.body);
+      if (!body.success) return fail(res, 400, 'bad-act');
+      const shared = deps.sessions().filter((s) => deps.canSee(s));
+      const found = findShared(shared, ref);
+      const sessionId = found && found !== 'ambiguous' ? found.sessionId : null;
+      if (!allowed(req, res, p, 'act', sessionId)) return;
+      if (found === 'ambiguous') {
+        record(p, 'act', null, 'ambiguous');
+        return fail(res, 409, 'ambiguous');
+      }
+      if (!found) {
+        record(p, 'act', null, 'not-found');
+        return fail(res, 404, 'not-found');
+      }
+      const planned = actCall(found.sessionId, body.data.action, body.data.args);
+      if (!planned.ok) return fail(res, 400, 'bad-act');
+      // A room move: only into a room whose every session this computer shares (or out of any room), so a move never
+      // reveals or changes a room the caller can't see whole.
+      if (body.data.action === 'room_move') {
+        const roomId = (body.data.args as { roomId?: unknown }).roomId;
+        if (typeof roomId === 'string') {
+          const room = deps.rooms().find((r) => r.id === roomId);
+          const all = deps.sessions();
+          const hidden = room?.sessionIds.some((id) => {
+            const s = all.find((x) => x.sessionId === id);
+            return !s || !deps.canSee(s);
+          });
+          if (!room || hidden) {
+            // A room it can't see whole answers like a missing one.
+            record(p, 'act', found.sessionId, 'not-found');
+            return fail(res, 404, 'not-found');
+          }
+        }
+      }
+      const answer = await acts.call(p.id, planned.call).catch(() => ({ status: 0, data: null }));
+      if (answer.status < 200 || answer.status >= 300) {
+        // Its own route declined (not started, a central's rails, a bad room): the caller hears only that it was refused.
+        record(p, 'act', found.sessionId, 'refused');
+        return fail(res, 409, 'refused');
+      }
+      record(p, 'act', found.sessionId, 'ok');
+      res.json({ success: true, data: { sessionId: found.sessionId, action: body.data.action, done: ACT_DONE[body.data.action] } });
+    });
+  }
 
   // ---- R2: asks ----
   const asks = deps.asks;

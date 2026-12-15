@@ -168,6 +168,57 @@ describe('session_create', () => {
     expect(none.posts('/terminals')).toEqual([]);
   });
 
+  // Dec 15 2026: any room or sub-room, by "Room / Sub-room"; a name two rooms share is INVALID, before anything opens.
+  it('names a sub-room by its path, and refuses a name two rooms share', async () => {
+    const rooms = [makeRoom('r1', [], 'Backend'), { ...makeRoom('r1a', [], 'API'), parentId: 'r1' }, makeRoom('r2', [], 'Web'), { ...makeRoom('r2a', [], 'API'), parentId: 'r2' }];
+    const path = world({ rooms });
+    const result = await run('session_create', { agent: 'claude', folder: PROJ, room: 'Backend / API' }, path.ctx);
+    expect(path.posts('/rooms/ops')[0].body).toMatchObject({ roomId: 'r1a' });
+    expect(result.summary).toContain('Filed into "Backend / API".');
+
+    const arrow = world({ rooms });
+    await run('session_create', { agent: 'claude', folder: PROJ, room: 'Web › API' }, arrow.ctx);
+    expect(arrow.posts('/rooms/ops')[0].body).toMatchObject({ roomId: 'r2a' });
+
+    const twice = world({ rooms });
+    expect((await runRefused('session_create', { agent: 'claude', folder: PROJ, room: 'API' }, twice.ctx)).code).toBe('INVALID');
+    expect(twice.posts('/terminals')).toEqual([]);
+  });
+
+  it('a project central files into any room, not only those holding sessions it sees', async () => {
+    const central = makeCentral('project', PROJ, { terminalId: 'term-c' });
+    const w = world({ central, rooms: [makeRoom('r9', ['someone-else'], 'Elsewhere')] });
+    await run('session_create', { agent: 'claude', folder: PROJ, room: 'Elsewhere' }, w.ctx);
+    expect(w.posts('/rooms/ops')[0].body).toMatchObject({ roomId: 'r9' });
+  });
+
+  // Security review (Dec 15 2026): a lookup never tells a central which sub-rooms it can't see exist.
+  it('a project central names top-level rooms and the sub-rooms it sees, never a hidden sub-room', async () => {
+    const central = makeCentral('project', PROJ, { terminalId: 'term-c' });
+    const rooms = [makeRoom('r1', [], 'Backend'), { ...makeRoom('r1a', ['someone-else'], 'Secret'), parentId: 'r1' }];
+    const w = world({ central, rooms });
+    const err = await runRefused('session_create', { agent: 'claude', folder: PROJ, room: 'Backend / Secret' }, w.ctx);
+    expect(err.code).toBe('NOT_FOUND');
+    expect((await runRefused('session_create', { agent: 'claude', folder: PROJ, room: 'Secret' }, world({ central, rooms }).ctx)).code).toBe('NOT_FOUND');
+    expect(w.posts('/terminals')).toEqual([]);
+  });
+
+  it("a plain session's new session goes into the room it is in, unless it names another", async () => {
+    const central = makeCentral('self', 'term-c', { terminalId: 'term-c' });
+    const rooms = [makeRoom('r1', [], 'Backend'), { ...makeRoom('r1a', [`card-${central.centralId}`], 'API'), parentId: 'r1' }, makeRoom('r2', [], 'Web')];
+    // The person's reach setting lets it open in this folder (selfReach.ts); here: everywhere.
+    const reachAll = (w: ReturnType<typeof world>) => Object.assign(w.ctx, { self: { reach: 'all' as const, folder: () => true } });
+    const beside = world({ central, rooms });
+    reachAll(beside);
+    await run('session_create', { agent: 'claude', folder: PROJ }, beside.ctx);
+    expect(beside.posts('/rooms/ops')[0].body).toMatchObject({ roomId: 'r1a' });
+
+    const named = world({ central, rooms });
+    reachAll(named);
+    await run('session_create', { agent: 'claude', folder: PROJ, room: 'Web' }, named.ctx);
+    expect(named.posts('/rooms/ops')[0].body).toMatchObject({ roomId: 'r2' });
+  });
+
   it('firstTask returns a queued task', async () => {
     const w = world();
 

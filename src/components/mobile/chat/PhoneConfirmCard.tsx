@@ -92,7 +92,7 @@ export default function PhoneConfirmCard({ confirm, now }: PhoneConfirmCardProps
   const allowReason = deciding !== null && deciding !== 'allow' ? 'Sending your answer…' : !armed ? 'Allow unlocks in a moment' : undefined;
   const alwaysReason = deciding !== null && deciding !== 'always' ? 'Sending your answer…' : !armed ? 'Allow unlocks in a moment' : undefined;
   const denyReason = deciding !== null && deciding !== 'deny' ? 'Sending your answer…' : undefined;
-  const grantable = confirm.risk !== 'outward';
+  const grantable = confirm.risk !== 'outward' && confirm.once !== true;
 
   return (
     <article

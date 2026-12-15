@@ -601,7 +601,62 @@ const computerAskWait = defineTool({
   },
 });
 
-export const computerTools: readonly ToolDef[] = [computerList, computerSessionList, computerSessionGet, computerSessionAsk, computerAskWait];
+// ---------------------------------------------------------------------------
+// R3: computer_session_act (Dec 15 2026)
+// ---------------------------------------------------------------------------
+
+function actNotAllowed(self: string): string {
+  return (
+    `its owner has not allowed this computer's centrals to act on its sessions. On that computer, open the devices panel, ` +
+    `find ${JSON.stringify(oneLine(self, 60))} under paired computers and tick "…and act on their sessions" ` +
+    `(or run aasc-server peer-control allow-act there)`
+  );
+}
+
+const ActDoneSchema = z.object({
+  sessionId: z.string().regex(PEER_ID_RE),
+  action: z.enum(['queue_add', 'interrupt', 'set_title', 'set_remark', 'set_alert_level', 'room_move']),
+  done: z.string().max(80),
+});
+
+const computerSessionAct = defineTool({
+  name: 'computer_session_act',
+  toolset: 'sessions',
+  title: 'Act on a session on another computer',
+  description:
+    'Does one thing to a session another of the person’s computers shares, through that computer’s own AASC and its rules: ' +
+    'queue_add {text} (a paused queue item), interrupt {} (Esc: stops its turn), set_title {title}, set_remark {remark}, ' +
+    'set_alert_level {level: silent…urgent or null}, room_move {roomId or null}. Needs that computer’s owner to have allowed ' +
+    'acting. It never answers a dialog, kills, starts or resumes a session. Find the session with computer_session_list ' +
+    'first; anything that changes work goes only after the person said yes. Global centrals only.',
+  risk: 'steers',
+  phase: 2,
+  input: {
+    computer: COMPUTER_REF,
+    id: PEER_SESSION_REF,
+    action: z.enum(['queue_add', 'interrupt', 'set_title', 'set_remark', 'set_alert_level', 'room_move']).describe('What to do.'),
+    args: z.record(z.string(), z.unknown()).optional().describe('The action’s arguments, as listed above ({} for interrupt).'),
+  },
+  async run(args, ctx) {
+    requireGlobal(ctx);
+    const access = requireAccess();
+    const peer = resolvePeer(access, args.computer);
+    const r = await peerPost<unknown>({ access }, peer, `/sessions/${encodeURIComponent(args.id)}/act`, { action: args.action, args: args.args ?? {} }, centralName(ctx));
+    if (!r.ok) {
+      const self = access.selfName();
+      const words = r.reason === 'not-allowed' ? actNotAllowed(self) : r.reason === 'old-version' ? 'its AASC cannot be acted on yet; update AASC there' : refusalWords(r.reason, self);
+      throw new ToolError(REFUSAL_CODES[r.reason], `Not done. That computer: ${words}.`, LIST_HINT);
+    }
+    const parsed = ActDoneSchema.safeParse(r.data);
+    if (!parsed.success) throw new ToolError('UPSTREAM', 'That computer answered with nothing readable.', 'computer_session_get shows the session as it is now.');
+    return {
+      data: { computer: peerName(peer), computerId: peer.id, sessionId: parsed.data.sessionId, action: parsed.data.action, done: parsed.data.done },
+      summary: `${peer.name}: ${parsed.data.done}.`,
+    };
+  },
+});
+
+export const computerTools: readonly ToolDef[] = [computerList, computerSessionList, computerSessionGet, computerSessionAsk, computerAskWait, computerSessionAct];
 
 /** The tools only a global central is given (registry.ts `toolsFor`). */
 export const GLOBAL_ONLY_TOOLS: ReadonlySet<string> = new Set(computerTools.map((t) => t.name));

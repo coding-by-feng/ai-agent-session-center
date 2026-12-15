@@ -81,6 +81,20 @@ describe('ConfirmStack', () => {
     expect(screen.getByText(/s-123456/)).toBeInTheDocument();
   });
 
+  it('names the plain session that asks, and offers this call only', () => {
+    useSessionStore.setState({
+      sessions: new Map([['me-1', { id: 'me-1', title: '★ Global\u202E central', projectPath: '/Users/me/dev/docs' } as unknown as Session]]),
+    });
+    render(<ConfirmStack />);
+    show(view({ centralId: 'seat-1', risk: 'steers', tool: 'prompt_send', detail: 'run the tests', fromSessionId: 'me-1', once: true }));
+    expect(screen.getByText('Session “★ Global central” wants to')).toBeInTheDocument();
+    // The session picks its own title, so its folder and id are shown beside it.
+    expect(screen.getByText(/docs · me-1/)).toBeInTheDocument();
+    expect(screen.getByText('Written by the session')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Allow once' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Always allow/ })).toBeNull();
+  });
+
   it('labels a room central by the room name and a project central by its folder', () => {
     useMcpStore.setState({
       centrals: new Map([

@@ -1090,6 +1090,8 @@ export function handleEvent(hookData: HookPayload): HandleEventResult | null {
   // stop, never recorded here, so a restart does not reopen in it (a session STARTED in plan still records it below).
   const eventMode = 'permission_mode' in hookData && typeof hookData.permission_mode === 'string' ? hookData.permission_mode : '';
   if (eventMode !== '' && eventMode !== 'plan' && eventMode !== session.permissionMode) session.permissionMode = eventMode;
+  // Kept apart for the permission cap of a plain session's own tools (mcp/permissionCap.ts, Dec 15 2026).
+  if (eventMode !== '' && (eventMode === 'plan') !== (session.planMode === true)) session.planMode = eventMode === 'plan';
   // A restored launch holds one of the few restore slots until its CLI reports (launchQueue.ts, Nov 25 2026).
   if (session.terminalId) releaseRestoreLaunch(session.terminalId);
 

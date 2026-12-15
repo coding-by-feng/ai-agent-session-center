@@ -13,7 +13,7 @@ import { join, dirname, sep } from 'path';
 import { fileURLToPath } from 'url';
 import log from '../logger.js';
 import { config } from '../serverConfig.js';
-import type { BuiltinSeatId } from '../../src/types/central.js';
+import { EVERY_SESSION_REACHES, type BuiltinSeatId, type EverySessionReach } from '../../src/types/central.js';
 import { normalizeFolder } from './paths.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -139,25 +139,34 @@ export function centralSessionsSetting(): { enabled: boolean; nextStart: boolean
   return { enabled, nextStart: savedChoice ?? enabled };
 }
 
-/** The setting file's fields as saved (unknown or broken: none). */
-function readSettingFile(): { enabled?: boolean; everySession?: boolean } {
+interface SettingFile {
+  enabled?: boolean;
+  everySession?: boolean;
+  everySessionReach?: EverySessionReach;
+}
+
+const isReach = (v: unknown): v is EverySessionReach => EVERY_SESSION_REACHES.some((r) => r === v);
+
+/** The setting file's fields as saved (unknown or broken: none; a reach this build does not know is the narrowest). */
+function readSettingFile(): SettingFile {
   try {
     const raw = JSON.parse(readFileSync(settingFile(), 'utf8')) as Record<string, unknown>;
     return {
       ...(typeof raw.enabled === 'boolean' ? { enabled: raw.enabled } : {}),
       ...(typeof raw.everySession === 'boolean' ? { everySession: raw.everySession } : {}),
+      ...(raw.everySessionReach === undefined ? {} : { everySessionReach: isReach(raw.everySessionReach) ? raw.everySessionReach : 'self' }),
     };
   } catch {
     return {};
   }
 }
 
-/** Write one field, keeping the other (temp file, then rename). */
-function writeSettingField(field: 'enabled' | 'everySession', on: boolean): void {
+/** Write one field, keeping the others (temp file, then rename). */
+function writeSettingField<K extends keyof SettingFile>(field: K, value: SettingFile[K]): void {
   const file = settingFile();
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify({ ...readSettingFile(), [field]: on })}\n`, { mode: 0o600 });
+  writeFileSync(tmp, `${JSON.stringify({ ...readSettingFile(), [field]: value })}\n`, { mode: 0o600 });
   renameSync(tmp, file);
 }
 
@@ -179,8 +188,21 @@ export function isEverySessionEnabled(): boolean {
 }
 
 /** For Settings: the switch as it stands (it applies at once, so there is no "after the next start"). */
-export function everySessionSetting(): { enabled: boolean } {
-  return { enabled: isEverySessionEnabled() };
+export function everySessionSetting(): { enabled: boolean; reach: EverySessionReach } {
+  return { enabled: isEverySessionEnabled(), reach: savedReach() };
+}
+
+/** How far each session's tools reach, as saved; its project when nothing was. */
+const savedReach = (): EverySessionReach => readSettingFile().everySessionReach ?? 'project';
+
+/** The reach a call is held to now (selfReach.ts): with the switch off, a session that still has tools reaches itself only. */
+export function selfReachNow(): EverySessionReach {
+  return isEverySessionEnabled() ? savedReach() : 'self';
+}
+
+/** Save the reach; the next call of any session reads it. */
+export function setEverySessionReach(reach: EverySessionReach): void {
+  writeSettingField('everySessionReach', reach);
 }
 
 /** Save the switch; the next launch reads it. */

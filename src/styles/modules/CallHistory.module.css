@@ -1,0 +1,107 @@
+/* CallHistory — a session's saved calls in its CALL tab (Dec 15 2026). */
+.root {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+.heading {
+  margin: 0;
+  padding: 16px 16px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary, #a0a0c0);
+}
+
+.rows {
+  margin: 0;
+  padding: 0 8px 16px;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-primary, #e0e0ff);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 150ms ease;
+}
+
+.row:hover { background: color-mix(in srgb, var(--text-primary, #e0e0ff) 8%, transparent); }
+.row:active { background: color-mix(in srgb, var(--text-primary, #e0e0ff) 14%, transparent); }
+.row:focus-visible { outline: 2px solid var(--accent-cyan, #00e5ff); outline-offset: 2px; }
+
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.row[data-unreviewed] .dot { background: var(--accent-cyan, #00e5ff); }
+.row[data-unreviewed] .summary { font-weight: 600; }
+
+.summary {
+  flex: 1;
+  min-width: 0;
+  /* Wraps in a narrow panel rather than cutting off which device the call came from. */
+  overflow-wrap: break-word;
+  font-variant-numeric: tabular-nums;
+}
+
+.chevron { flex: none; color: var(--text-secondary, #a0a0c0); }
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+  min-width: 0;
+}
+
+.when {
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-secondary, #a0a0c0);
+  font-variant-numeric: tabular-nums;
+}
+
+.delete { margin-left: 8px; }
+
+.confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: 8px;
+  font-size: 13px;
+  color: var(--text-primary, #e0e0ff);
+}
+
+.note {
+  margin: 0;
+  padding: 8px 16px;
+  font-size: 13px;
+  color: var(--accent-red, #ff4466);
+}
+
+.lines { padding-bottom: 16px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .row { transition: none; }
+}

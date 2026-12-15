@@ -19,7 +19,7 @@ import { detectFormFactor, readFormFactorProbe } from '../formFactor.js';
 import type { Haptic } from '../haptics.js';
 import type { BrowseResult } from '../lanRescan.js';
 import type { HttpRequester } from '../http.js';
-import type { AuthSession, CallBubble, CallLayer, PushHost, RawShare, ShellDeps, ShellOs } from '../native.js';
+import type { AuthSession, CallAudio, CallBubble, CallLayer, PushHost, RawShare, ShellDeps, ShellOs } from '../native.js';
 import type { PushPermission } from '../pushRegistration.js';
 import type { HttpClient, HttpResponse } from '../pairingClient.js';
 
@@ -62,10 +62,19 @@ interface CallLayerPlugin {
   addListener(event: 'expand', listener: (data: { url?: string | null }) => void): Promise<{ remove(): Promise<void> }>;
 }
 
+/** Background calls (Dec 15 2026): CallAudioPlugin.swift / CallAudioPlugin.kt. */
+interface CallAudioPlugin {
+  start(): Promise<{ started?: boolean }>;
+  stop(): Promise<void>;
+  addListener(event: 'interruption', listener: (data: { began?: boolean }) => void): Promise<{ remove(): Promise<void> }>;
+  addListener(event: 'end', listener: () => void): Promise<{ remove(): Promise<void> }>;
+}
+
 const DeviceVault = registerPlugin<DeviceVaultPlugin>('DeviceVault');
 const ShellBridge = registerPlugin<ShellBridgePlugin>('ShellBridge');
 const AuthSessionNative = registerPlugin<AuthSessionPlugin>('AuthSession');
 const CallLayerNative = registerPlugin<CallLayerPlugin>('CallLayer');
+const CallAudioNative = registerPlugin<CallAudioPlugin>('CallAudio');
 
 const urlOf = (res: { url?: string | null } | undefined): string | null => (typeof res?.url === 'string' ? res.url : null);
 
@@ -76,6 +85,14 @@ const callLayer: CallLayer = {
   close: async () => urlOf(await CallLayerNative.close()),
   bubble: (bubble) => void CallLayerNative.bubble(bubble).catch(() => undefined),
   onExpand: (listener) => void CallLayerNative.addListener('expand', (data) => listener(urlOf(data))),
+};
+
+/** A live call's audio in the background (audio session / microphone foreground service). */
+const callAudio: CallAudio = {
+  start: async () => (await CallAudioNative.start()).started === true,
+  stop: () => void CallAudioNative.stop().catch(() => undefined),
+  onInterruption: (listener) => void CallAudioNative.addListener('interruption', (data) => listener(data.began === true)),
+  onEnd: (listener) => void CallAudioNative.addListener('end', () => listener()),
 };
 
 /** Google sign-in's sheet; anything but a URL string is a cancel. */
@@ -226,6 +243,8 @@ export function capacitorDeps(): ShellDeps {
           authSession,
           // Nov 22 2026: Minimize floats the call over the Mac's page.
           callLayer,
+          // Dec 15 2026: a live call keeps going with the app in the background or the phone locked.
+          callAudio,
         }
       : {}),
     ...(os === 'android'

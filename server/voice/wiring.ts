@@ -44,6 +44,9 @@ import type { SqlDatabase } from '../mcp/activity.js';
 import type { SettingChange } from '../mcp/runtimeChange.js';
 import { sessionPrompt, settingNote } from './voiceText.js';
 import { createSessionBrain, type SessionTarget } from './sessionBrain.js';
+import { ideaHandler } from './ideaWiring.js';
+import { callLinesOf, createCallRecords } from './callRecords.js';
+import { createCallRecordsRouter } from './callRecordsRouter.js';
 import type { SessionCallCheck } from './voiceRouter.js';
 import { createCallMemory, memoryBlock } from './callMemory.js';
 import { extractFromCall, EXTRACT_CLAUDE_ARGS, EXTRACT_TIMEOUT_MS } from './callMemoryExtract.js';
@@ -359,7 +362,9 @@ export function createServerVoice(options: ServerVoiceOptions = {}): ServerVoice
     target: SessionTarget;
   }): VoiceCall => {
     const { submit, onTerminalHook: hook, readEntries: read, sleep } = bDeps;
-    const sessionBrain = createSessionBrain({ submit, onTerminalHook: hook, readEntries: read, sleep, session: sessionAsBrain }, input.target);
+    // Dec 15 2026: a new idea said on the call can go to its queue, a new session, another session, a note or the agenda.
+    const idea = ideaHandler(submit, (id) => getSession(id) ?? null);
+    const sessionBrain = createSessionBrain({ submit, onTerminalHook: hook, readEntries: read, sleep, session: sessionAsBrain, idea }, input.target);
     return startVoiceCall({
       sideband: input.sideband,
       reattach: input.reattach,
@@ -373,6 +378,7 @@ export function createServerVoice(options: ServerVoiceOptions = {}): ServerVoice
     });
   };
 
+  const callRecords = createCallRecords({ db: () => dbHandle() as unknown as SqlDatabase });
   const calls: CallManager = createCallManager({
     apiKey: () => readVoiceSettings().apiKey,
     voice: () => readVoiceSettings().voice,
@@ -411,6 +417,20 @@ export function createServerVoice(options: ServerVoiceOptions = {}): ServerVoice
     },
     newId: () => `call_${randomBytes(9).toString('base64url')}`,
     now: Date.now,
+    // Dec 15 2026: every finished call is kept for review (callRecords.ts): the session's CALL tab lists them.
+    onCallEnded: ({ callId, startedAt, endedAt, owner, target, reason, call }) => {
+      callRecords.save({
+        id: callId,
+        sessionId: target?.sessionId ?? null,
+        title: target?.title ?? 'AASC',
+        isLocal: owner.isLocal,
+        ownerKey: owner.key,
+        startedAt,
+        endedAt,
+        endReason: reason,
+        lines: callLinesOf(call.transcript(), call.replies(), startedAt),
+      });
+    },
   });
 
   const router = createVoiceRouter({
@@ -459,6 +479,15 @@ export function createServerVoice(options: ServerVoiceOptions = {}): ServerVoice
       const active = calls.active();
       const found = active ? calls.callFor(active.callId, { isLocal: true, key: '' }) : null;
       return active && found ? { callId: `call-${found.startedAt}`, lines: found.call.transcript() } : null;
+    },
+  }));
+  all.use(createCallRecordsRouter({
+    isLocal: (req) => isLocalRequest(req),
+    callerKey: (req) => getTokenLineage(extractToken(req)) ?? '',
+    records: () => callRecords,
+    sharedSession: (id) => {
+      const s = getSession(id);
+      return !!s && canSeeSession(false, s);
     },
   }));
   return { router: all, close: () => calls.close() };

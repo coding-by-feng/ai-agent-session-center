@@ -139,6 +139,8 @@ describe('phoneRuleFor', () => {
     ['GET', '/cli-auth'], ['POST', '/cli-auth/claude/login'], ['POST', '/cli-auth/codex/login'],
     // A central's confirmations a phone may answer (P5-15): the route itself checks the phone, the tool and sharing.
     ['GET', '/phone-confirms'], ['POST', '/phone-confirms/3f2a9c1e-0000-4000-8000-000000000000'],
+    // Dec 15 2026: Switch agent and alert levels from Info, behind the /sessions/:id gate.
+    ['POST', '/sessions/abc/switch-agent'], ['GET', '/alert-levels'], ['PUT', '/sessions/abc/alert-level'],
   ])('lets a phone %s %s', (method, path) => {
     expect(phoneRuleFor(method, path)).toBe('allow');
   });
@@ -207,6 +209,8 @@ describe('phoneRuleFor', () => {
     ['POST', '/phone-confirms/abc/allow'], ['PUT', '/phone-confirms/abc'],
     // Alerts centrals raise (Nov 26 2026): only this Mac's centrals raise one.
     ['POST', '/alerts'], ['PUT', '/alerts/a1'], ['DELETE', '/alerts/a1'],
+    // The level table itself is the Mac's Settings (Dec 15 2026).
+    ['PUT', '/alert-levels'], ['GET', '/sessions/abc/switch-agent'],
   ])('refuses a phone %s %s', (method, path) => {
     expect(phoneRuleFor(method, path)).toBeNull();
   });
@@ -939,18 +943,24 @@ describe('a paired phone through the API', () => {
     expect(noWriter.json.error).toBe('no-writer');
   });
 
-  // Nov 25 2026 (security review): POST /rooms/ops was open to a phone for every kind of change, so a crafted request
-  // could set a room's alert level (Urgent included), which the phone's screens never offer. The profile now passes the
-  // changes those screens make (RoomSheets, SessionsScreen, RoomGroupParts) and nothing else.
-  it('sends the room changes its screens make, never a room alert level', async () => {
+  // Nov 25 2026 (security review): POST /rooms/ops was open to a phone for every kind of change. The profile passes the
+  // changes the phone's screens make (RoomSheets, SessionsScreen, RoomGroupParts) and nothing else. Dec 15 2026: the
+  // room sheet's Alert level is one of them; the rooms router still refuses one that reaches a hidden session.
+  it('sends the room changes its screens make, and nothing else', async () => {
     const rooms = [{ id: 'r-whole', name: 'Whole', sessionIds: ['ph-shared'], collapsed: false, createdAt: 1, roomIndex: 0 }];
     expect((await call('PUT', '/rooms', {}, { rooms })).status).toBe(200);
 
     for (const level of ['urgent', null]) {
-      const refused = await call('POST', '/rooms/ops', PHONE, { type: 'alert-level', roomId: 'r-whole', level });
-      expect(refused.status).toBe(404);
-      expect(refused.json.code).toBe('PHONE_NOT_ALLOWED');
+      const passed = await call('POST', '/rooms/ops', PHONE, { type: 'alert-level', roomId: 'r-whole', level });
+      expect(passed.json.code).not.toBe('PHONE_NOT_ALLOWED');
+      expect(passed.json.error).toBe('no-writer');
     }
+    const withHidden = [{ id: 'r-mixed', name: 'Mixed', sessionIds: ['ph-shared', 'ph-hidden'], collapsed: false, createdAt: 1, roomIndex: 0 }];
+    expect((await call('PUT', '/rooms', {}, { rooms: withHidden })).status).toBe(200);
+    const hidden = await call('POST', '/rooms/ops', PHONE, { type: 'alert-level', roomId: 'r-mixed', level: 'urgent' });
+    expect(hidden.status).toBe(409);
+    expect(hidden.json.error).toBe('room-has-hidden-sessions');
+    expect((await call('PUT', '/rooms', {}, { rooms })).status).toBe(200);
     expect((await call('POST', '/rooms/ops', PHONE, { type: 'mystery', roomId: 'r-whole' })).json.code).toBe('PHONE_NOT_ALLOWED');
 
     // A rename passes the profile to the rooms router (no Mac window is connected to apply it).

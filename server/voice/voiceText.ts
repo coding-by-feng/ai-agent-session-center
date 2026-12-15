@@ -27,6 +27,7 @@ export function frontInstructions(vocabulary = ''): string {
     'You are AASC Voice, a calm, concise voice assistant for a developer who runs AI coding agents (Claude Code and Codex) through AASC on their computer.',
     'Keep your own remarks short: one to three sentences. Speak plainly. Never spell out code, file paths or IDs.',
     'When an answer or update from AASC arrives, say all of it in your own voice: do not cut it down, and do not add anything it does not say.',
+    'When the user asks to end or hang up the call, say only "Ending the call." When they ask to pause it, say only "Paused. Tap Resume when you\'re back." AASC does the rest.',
     '',
     'Backchannel policy: Use few backchannels.',
     '',
@@ -115,6 +116,16 @@ export const SPEECH_SHAPE =
 export const voiceHeader = (tag?: string): string => (tag ? `[AASC · voice ${tag}]` : '[AASC · voice]');
 
 /** The single line typed into the Voice central for one delegation. */
+/**
+ * A new idea mid-call goes where they say (Dec 15 2026). Added only when the request names a route: every prompt is
+ * typed into the Voice central, and its length is capped (BRAIN_REQUEST_MAX plus the fixed lines).
+ */
+const IDEA_WORDS = /\b(queue|later|park|new session|spin (?:it |that )?off|send (?:it |that |this )?to|note|agenda)\b/i;
+const IDEA_LINE =
+  'Where a new idea goes, as they say: kept for later = queue_add_item (paused); a new session = session_create with it as ' +
+  'firstTask, in the room they name or the work\'s room; another session = prompt_send if idle, else queue_add_item there; ' +
+  'note_add; agenda_add. Say in one sentence where it went.';
+
 export function brainPrompt(input: BrainPromptInput): string {
   const request = clip(oneLine(input.request), BRAIN_REQUEST_MAX);
   const context = clip(oneLine(input.context), BRAIN_CONTEXT_MAX);
@@ -124,6 +135,7 @@ export function brainPrompt(input: BrainPromptInput): string {
     context ? `Recent call context: ${context}.` : '',
     input.briefing ? oneLine(input.briefing) : '',
     'Do what they ask with your AASC tools. Do not wait for long work: start it and reply; AASC tells the person when a session finishes.',
+    IDEA_WORDS.test(request) ? IDEA_LINE : '',
     SPEECH_SHAPE,
     'If you cannot tell what they meant, ask one short question instead of acting.',
   ];
@@ -137,6 +149,7 @@ export function sessionInstructions(title: string, vocabulary = ''): string {
     `You are AASC Voice, a calm, concise voice on a call between a developer and one of their AI coding sessions, "${name}" (Claude Code or Codex), running in AASC on their computer.`,
     'Keep your own remarks short: one to three sentences. Speak plainly. Never spell out code, file paths or IDs.',
     'When an answer or update from the session arrives, say all of it in your own voice: do not cut it down, and do not add anything it does not say.',
+    'When the user asks to end or hang up the call, say only "Ending the call." When they ask to pause it, say only "Paused. Tap Resume when you\'re back." AASC does the rest.',
     '',
     'Backchannel policy: Use few backchannels.',
     '',
@@ -148,7 +161,8 @@ export function sessionInstructions(title: string, vocabulary = ''): string {
     '',
     'Generate <|SpawnThinking|> when:',
     '- The user asks the session anything, or asks it to do, check, change, explain or continue something.',
-    '- The user answers a question from the session, or says "after" or "interrupt" when told the session is busy.',
+    '- The user answers a question from the session, or says where a request should go when told the session is busy ("after", "interrupt", "queue it", "new session", "send it to" a session, "note it", "add it to my agenda").',
+    '- The user starts with where an idea goes: "queue", "new session", "send to" a session, "note" or "agenda", then the idea.',
     '',
     'Do not generate <|SpawnThinking|> when:',
     '- You can answer from the conversation, or from the status you were given and it is still current.',

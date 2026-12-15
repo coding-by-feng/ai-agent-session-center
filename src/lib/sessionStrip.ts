@@ -101,6 +101,9 @@ export interface StripItemsInput {
   mode: SessionSortMode;
   /** The RECENT frame's ids in order (Rooms and Projects views; empty for none). */
   recentIds: readonly string[];
+  /** Rooms view: list this sub-room though it has no session (under a parent that shows). The desktop strip asks for
+   *  it unless a search or the room filter hides it (Dec 15 2026); the phone lists every empty room itself. */
+  showEmptySubRoom?: (sub: Room) => boolean;
   /** Draw the PINNED frame (Rooms and Projects views). The desktop strip's
    *  toggle; the phone's list draws it By room only. */
   showPinned?: boolean;
@@ -170,7 +173,7 @@ export function centralCard(sessions: Iterable<Session>, centralId: string): Ses
  */
 export function buildStripItems({
   filtered, all, rooms, mode, recentIds, showPinned = false, showCentral = false, keepCentral = false, globalSeatId, keepRecent = false,
-  projectOrder = [],
+  projectOrder = [], showEmptySubRoom,
 }: StripItemsInput): StripItem[] {
   if (mode === 'activity') {
     return filtered.map((session) => ({ type: 'session', session }));
@@ -218,8 +221,8 @@ export function buildStripItems({
     const own = inRoom(room);
     const subs = roomsInListOrder(childRoomsOf(rooms, room.id))
       .map((sub) => ({ sub, sessions: inRoom(sub) }))
-      .filter((x) => x.sessions.length > 0);
-    if (own.length === 0 && subs.length === 0) continue;
+      .filter((x) => x.sessions.length > 0 || showEmptySubRoom?.(x.sub));
+    if (own.length === 0 && subs.every((x) => x.sessions.length === 0)) continue;
     const color = roomColor(room);
     const subtreeCount = own.length + subs.reduce((n, x) => n + x.sessions.length, 0);
     items.push({ type: 'room', room, sessions: own, color, subtreeCount });

@@ -31,27 +31,70 @@ import { shortTitle } from '../router.js';
 import { cleanTitle } from '../titleRule.js';
 import { ToolError, type CliKind } from '../types.js';
 import { openWorkerDepsFor } from '../workerDeps.js';
-import { defineTool, plain, visibleRooms } from './define.js';
+import { defineTool, oneLine, plain, visibleRooms } from './define.js';
+import { selfCardOf } from '../selfReach.js';
 
 /** A model name the terminals route takes (`--model <id>`). */
 const MODEL = /^[a-zA-Z0-9._-]{1,100}$/;
 
-/** The room the central named, by id or exact name among the rooms it sees; NOT_FOUND (never repeating it) otherwise. */
+/** "Room / Sub-room": a top-level room's name, then one of its sub-rooms' names. */
+const PATH_SEP = /\s+\/\s+|\s*›\s*/;
+
+/**
+ * The room the caller named: by id, by exact name, or as "Room / Sub-room" (Dec 15 2026). A room central chooses among
+ * its own room and its sub-rooms (roomFor judges it again); every other caller among every top-level room and the
+ * sub-rooms it sees: filing its own new session moves nothing else. NOT_FOUND or INVALID (two rooms with that name), never repeating what was asked.
+ */
 export function namedRoom(ctx: ToolContext, room: string): string {
-  const rooms = visibleRooms(ctx);
-  const found = rooms.find((r) => r.id === room) ?? rooms.find((r) => r.name === room);
-  if (found === undefined) throw new ToolError('NOT_FOUND', 'You see no room with that id or name.', 'room_list shows the rooms.');
-  return found.id;
+  // Top-level rooms (whose names every device's strip shows) and the rooms the caller already sees, never a sub-room
+  // it can't see: a name lookup must not tell it which hidden rooms exist (security review, Dec 15 2026).
+  const seen = visibleRooms(ctx);
+  const rooms = ctx.central.kind === 'room' ? seen : [...seen, ...ctx.rooms().filter((r) => r.parentId === undefined && !seen.some((v) => v.id === r.id))];
+  const byId = rooms.find((r) => r.id === room);
+  if (byId !== undefined) return byId.id;
+  const one = (found: readonly { id: string }[]): string => {
+    if (found.length > 1) {
+      throw new ToolError('INVALID', 'Two rooms have that name.', 'Name it by id (room_list shows ids), or as "Room / Sub-room".');
+    }
+    if (found.length === 0) throw new ToolError('NOT_FOUND', 'You see no room with that id or name.', 'room_list shows the rooms; a sub-room is "Room / Sub-room".');
+    return found[0].id;
+  };
+  const exact = rooms.filter((r) => r.name === room);
+  if (exact.length > 0) return one(exact);
+  const parts = room.split(PATH_SEP).map((p) => p.trim());
+  if (parts.length !== 2 || parts.some((p) => p === '')) return one([]);
+  const parents = rooms.filter((r) => r.name === parts[0] && r.parentId === undefined);
+  return one(rooms.filter((r) => r.name === parts[1] && r.parentId !== undefined && parents.some((p) => p.id === r.parentId)));
 }
 
-interface Settings {
+/** A room's name as a person reads it, and as `room` takes it: "Room / Sub-room" for a sub-room. */
+export function roomLabel(rooms: readonly { id: string; name: string; parentId?: string }[], roomId: string | null | undefined): string | null {
+  const room = rooms.find((r) => r.id === roomId);
+  if (room === undefined) return null;
+  const parent = room.parentId === undefined ? undefined : rooms.find((r) => r.id === room.parentId);
+  return parent === undefined ? room.name : `${parent.name} / ${room.name}`;
+}
+
+/**
+ * The room a new session is filed into when the caller named none (Dec 15 2026): a plain session's goes beside it, into
+ * its own card's room or sub-room. A central's comes from the folder's profile (fromProfile), as before.
+ */
+export function askedRoomOf(ctx: ToolContext, room: string | undefined): string | undefined {
+  if (room !== undefined) return namedRoom(ctx, room);
+  if (ctx.central.kind !== 'self') return undefined;
+  const card = selfCardOf(ctx.central, ctx.sessions());
+  if (card === null) return undefined;
+  return ctx.rooms().find((r) => r.sessionIds.includes(card.sessionId))?.id;
+}
+
+export interface Settings {
   model?: string;
   effort?: string;
   roomId?: string;
 }
 
 /** What the folder's profile adds to what the central asked for. */
-async function fromProfile(ctx: ToolContext, folder: string, home: string, cli: CliKind, asked: Settings): Promise<Settings> {
+export async function fromProfile(ctx: ToolContext, folder: string, home: string, cli: CliKind, asked: Settings): Promise<Settings> {
   const absolute = expandHomePath(folder, home);
   if (absolute === null) return asked;
   const profile = await profileOf(ctx, absolute);
@@ -86,7 +129,7 @@ const sessionCreate: ToolDef = defineTool({
   description:
     'Opens a new Claude or Codex session of your own in a project folder, and files it into a room. What you leave ' +
     'out (model, effort, room) is copied from the folder’s newest session; a room central’s session always goes into ' +
-    'its own room. Never looser than your own permission mode: a Codex session is always started with its sandbox and approval named, whatever the person’s Codex config says, and refused (UNAVAILABLE) when AASC cannot tell them; at most your cap of your own open (8 unless set; scope_get shows it), 10 opens a minute. A title ' +
+    'its own room, and a plain session’s into the room it is in. With no AASC window open to file it, it is filed once one is. Never looser than your own permission mode: a Codex session is always started with its sandbox and approval named, whatever the person’s Codex config says, and refused (UNAVAILABLE) when AASC cannot tell them; at most your cap of your own open (8 unless set; scope_get shows it), 10 opens a minute. A title ' +
     'is plain words: no shell syntax, quotes, wildcards or line breaks, and no word starting with a dash (INVALID ' +
     'otherwise); the default one is cleaned of those. With firstTask, AASC hands it that task once it has started and ' +
     'gives the task id: task_wait for the answer.',
@@ -102,7 +145,7 @@ const sessionCreate: ToolDef = defineTool({
     approval: z.enum(CODEX_APPROVALS).optional().describe('Codex only: on-request (default; never for a plan caller) asks to leave the sandbox, never does not ask.'),
     network: z.boolean().optional().describe('Codex workspace-write only: network inside the sandbox (off by default; counts as auto).'),
     title: z.string().min(1).max(500).optional().describe('Its title, plain words (by default the first task’s words, else the folder’s name).'),
-    room: z.string().min(1).max(200).optional().describe('The room to file it into, by id or exact name.'),
+    room: z.string().min(1).max(200).optional().describe('The room to file it into: its id, its exact name, or "Room / Sub-room" (a room central: its room or a sub-room of it). Left out, a plain session’s goes into its own room.'),
     pinned: z.boolean().optional().describe('Pin its card as it opens: the idle clean-up never closes a pinned one, and AASC brings it back after a restart.'),
     remark: z.string().min(1).max(200).optional().describe('The remark on its card from the start (1 to 200 characters).'),
     firstTask: z.string().min(1).max(TASK_TEXT_MAX).optional().describe('A task to hand it once it has started (at most 60 000 characters).'),
@@ -113,7 +156,7 @@ const sessionCreate: ToolDef = defineTool({
       assertNotShellLine(args.firstTask);
     }
     const deps = openWorkerDepsFor(ctx);
-    const roomId = args.room === undefined ? undefined : namedRoom(ctx, args.room);
+    const roomId = askedRoomOf(ctx, args.room);
     const settings = await fromProfile(ctx, args.folder, deps.home, args.agent, {
       ...(args.model === undefined ? {} : { model: args.model }),
       ...(args.effort === undefined ? {} : { effort: args.effort }),
@@ -165,7 +208,8 @@ const sessionCreate: ToolDef = defineTool({
       taskError: task?.refusal ? { code: task.refusal.code, message: task.refusal.message, hint: task.refusal.hint ?? null } : null,
     };
     const opened = `Opened a ${w.cli} session of your own, ${plain(w.terminalId, 80)}; it is starting.`;
-    const room = w.roomId === null ? '' : w.filed ? ' Filed into its room.' : ` Room: ${w.note ?? 'not filed'}.`;
+    const label = roomLabel(ctx.rooms(), w.roomId);
+    const room = w.roomId === null ? '' : w.filed ? ` Filed into ${label === null ? 'its room' : JSON.stringify(oneLine(label, 125))}.` : ` Room: ${w.note ?? 'not filed'}.`;
     const follow =
       task === null
         ? ''

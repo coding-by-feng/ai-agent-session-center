@@ -41,6 +41,9 @@ describe('ProjectTabContainer: a file outside the session folder', () => {
     act(() => { useUiStore.getState().openFileInProject('plan.md', DOCS, ROOT); });
     await vi.waitFor(() => expect(useUiStore.getState().pendingFileOpen).toBeNull());
     expect(tabs()).toHaveLength(2);
+    // It is asked for the file again: a sub-tab left blank (or whose file was closed) shows it.
+    await vi.waitFor(() => expect(tabs()[1].dataset.nav).toBe('plan.md'));
+    expect(tabs()[0].dataset.nav).toBe('');
   });
 
   it('another session’s container leaves it alone', async () => {

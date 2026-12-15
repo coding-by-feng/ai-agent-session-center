@@ -24,7 +24,7 @@ import {
   AGENDA_SORT_OPTIONS,
   agendaTagOptions,
 } from '@/lib/agendaTasks';
-import { AGENDA_QUICK_FILTERS, STALE_DAYS, buildAgendaBoard, localDate, type AgendaGrouping, type AgendaQuickFilter } from '@/lib/agendaBoard';
+import { AGENDA_QUICK_FILTERS, STALE_DAYS, buildAgendaBoard, localDate, superfocusAge, type AgendaGrouping, type AgendaQuickFilter } from '@/lib/agendaBoard';
 import { agendaRowMeta, shortTitle } from '@/lib/agendaRowMeta';
 import { useClock } from '@/lib/chat/clock';
 import Button from '@/components/ui/Button';
@@ -94,7 +94,7 @@ export default function PhoneAgenda() {
   // As it was when opened: a live update that deletes it must not close the sheet mid-typing.
   const editingTask = editing && editing !== 'new' ? tasks.get(editing) ?? (opened?.id === editing ? opened : undefined) : undefined;
   const showCompletedGroup = filter.showCompleted && board.completedTasks.length > 0;
-  const nothingVisible = board.groups.length === 0 && board.focused.length === 0 && !showCompletedGroup;
+  const nothingVisible = board.groups.length === 0 && board.focused.length === 0 && !board.superfocused && !showCompletedGroup;
 
   /** Where Move up / down step for this task: Focus always, the list only in the Manual sort (as the desktop drags). */
   const moveFor = (task: AgendaTask | undefined): MoveContext | null => {
@@ -178,6 +178,15 @@ export default function PhoneAgenda() {
     }
     return (
       <>
+        {board.superfocused && (
+          // Superfocus (Dec 15 2026): the one task now, above Focus.
+          <section aria-label="Superfocus">
+            <p className={`${styles.groupHeading} ${own.superfocusHeading}`}>
+              <span>◉ Superfocus{board.superfocused.superfocusedAt ? ` · ${superfocusAge(board.superfocused.superfocusedAt, now)}` : ''}</span>
+            </p>
+            <ul className={styles.list} role="list">{row(board.superfocused, true)}</ul>
+          </section>
+        )}
         {board.focused.length > 0 && (
           <section aria-label={`Focus, ${plural(board.focused.length, 'task')}`}>
             <button
@@ -192,10 +201,10 @@ export default function PhoneAgenda() {
             {!focusCollapsed && <ul className={styles.list} role="list">{board.focused.map((t) => row(t, true))}</ul>}
           </section>
         )}
-        {board.groups.length === 0 && board.focused.length > 0 && !showCompletedGroup && (
+        {board.groups.length === 0 && (board.focused.length > 0 || board.superfocused) && !showCompletedGroup && (
           <p className={own.notice}>Everything else is done or filtered out.</p>
         )}
-        {board.groups.length === 0 && board.focused.length === 0 && !showCompletedGroup && (
+        {board.groups.length === 0 && board.focused.length === 0 && !board.superfocused && !showCompletedGroup && (
           <EmptyState fill title="No tasks match" hint="Try another search, or clear the filters." />
         )}
         {board.groups.map((g) => (

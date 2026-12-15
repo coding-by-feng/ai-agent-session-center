@@ -18,6 +18,7 @@ import { resolveCentralSession } from './centrals.js';
 import { codexCapName, codexModeName, codexWithin, type CodexMode } from './codexMode.js';
 import type { ToolContext } from './registry.js';
 import { toSessionCard } from './scope.js';
+import { selfCardOf } from './selfReach.js';
 import { ToolError } from './types.js';
 
 /** How loose each permission mode is; `auto` and `dontAsk` are as loose as each other. */
@@ -75,9 +76,15 @@ export function effectiveModeOf(s: Session): string {
   return modes.reduce((loosest, m) => (rankOf(m) > rankOf(loosest) ? m : loosest));
 }
 
+/** The caller's own card: a central's by its marker, a plain session's by its terminal (it carries no marker). */
+const callerCard = (ctx: Pick<ToolContext, 'central' | 'sessions'>): Session | null =>
+  selfCardOf(ctx.central, ctx.sessions()) ?? resolveCentralSession(ctx.central.centralId, ctx.sessions());
+
 /** The central's cap: its card's mode, else its record's; one AASC does not know is `default`. */
 export function centralCap(ctx: Pick<ToolContext, 'central' | 'sessions'>): string {
-  const card = resolveCentralSession(ctx.central.centralId, ctx.sessions());
+  const card = callerCard(ctx);
+  // A plain session in plan mode opens nothing looser; its card keeps the mode it will return to.
+  if (ctx.central.kind === 'self' && card?.planMode === true) return 'plan';
   const own = card?.permissionMode ?? ctx.central.permissionMode ?? null;
   return known(own) ? own : DEFAULT_MODE;
 }
@@ -98,7 +105,7 @@ export interface Cap {
  */
 export async function capOf(ctx: Pick<ToolContext, 'central' | 'sessions'>, codexTurn: CodexTurnReader): Promise<Cap> {
   const cap = centralCap(ctx);
-  const card = resolveCentralSession(ctx.central.centralId, ctx.sessions());
+  const card = callerCard(ctx);
   if (ctx.central.cli !== 'codex' && (card === null || card === undefined || toSessionCard(card, []).cli !== 'codex')) return { mode: cap, codex: null };
   const turn = card ? await codexTurn(card.sessionId) : null;
   const real = turn === null ? 'plan' : codexCapName(turn);

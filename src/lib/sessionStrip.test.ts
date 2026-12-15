@@ -280,6 +280,16 @@ describe('sub-rooms in the strip (Dec 14 2026)', () => {
     expect(p2?.type === 'room' && p?.type === 'room' && p2.color === p.color).toBe(true);
   });
 
+  it('lists an empty sub-room only where the caller asks for it, under a parent that shows (Dec 15 2026)', () => {
+    const withEmpty = [...rooms, room('P0', [], { listOrder: 2, parentId: 'P' }), room('E', [], { listOrder: 9 }), room('E1', [], { parentId: 'E' })];
+    const ids = (showEmptySubRoom?: (r: { id: string }) => boolean) =>
+      buildStripItems({ filtered: all, all, rooms: withEmpty, mode: 'room', recentIds: [], showEmptySubRoom })
+        .flatMap((i) => (i.type === 'room' ? [i.room.id] : []));
+    expect(ids()).toEqual(['P', 'P1', 'P2', 'Q']);
+    expect(ids(() => true)).toEqual(['P', 'P1', 'P2', 'P0', 'Q']);
+    expect(ids((r) => r.id !== 'P0')).toEqual(['P', 'P1', 'P2', 'Q']);
+  });
+
   it('shows a parent with no sessions of its own when a sub-room has one', () => {
     const items = buildStripItems({ filtered: [s('b')], all, rooms, mode: 'room', recentIds: [] });
     expect(items.filter((i) => i.type === 'room').map((i) => i.type === 'room' && i.room.id)).toEqual(['P', 'P1']);

@@ -191,6 +191,8 @@ export interface CallProgress {
   replies: Array<{ at: number; text: string; screen?: string }>;
   /** What the person added on the call screen, waiting for their next question (Nov 24 2026). */
   pending: AddedItem[];
+  /** The person said "pause the call" (Dec 15 2026): pause as the Pause button does. Given once by the Mac. */
+  pause?: true;
 }
 
 const CENTRAL_STATES: readonly string[] = ['working', 'needs_you', 'idle', 'offline'];
@@ -220,7 +222,7 @@ export function parseProgress(data: unknown): CallProgress | null {
     ? data.replies.filter((r): r is { at: number; text: string; screen?: unknown } => isObj(r) && isFiniteNum(r.at) && typeof r.text === 'string')
       .map((r) => ({ at: r.at, text: r.text, ...(typeof r.screen === 'string' && r.screen.trim() !== '' ? { screen: r.screen } : {}) }))
     : [];
-  return { central, tasks, replies, pending: parsePending(data.pending) };
+  return { central, tasks, replies, pending: parsePending(data.pending), ...(data.control === 'pause' ? { pause: true as const } : {}) };
 }
 
 /** What the Voice central is doing for this call, or null (an older Mac, a refusal, no network). Never throws. */

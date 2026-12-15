@@ -2200,6 +2200,68 @@
   box-shadow: 0 0 6px color-mix(in srgb, var(--room-color, transparent) 26%, transparent);
 }
 
+/* A room's frame, or an empty sub-room's row, while a session card is dragged over it (useSessionRoomDrop). */
+.sessionTabRoomGroup[data-drop-over],
+.emptySubRoom[data-drop-over] {
+  outline: 2px solid var(--room-color, var(--accent-cyan));
+  outline-offset: 1px;
+  background: color-mix(in srgb, var(--room-color, transparent) 16%, transparent);
+}
+
+/* A sub-room with no session (Dec 15 2026, EmptySubRoomRow): one thin dashed row, set in like .subRoomGroup. */
+.emptySubRoom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+  min-width: 0;
+  margin-left: 8px;
+  padding: 0 4px 0 10px;
+  border: 1px dashed var(--room-color, var(--border-subtle));
+  border-radius: 8px;
+}
+.emptySubRoomName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--room-color, var(--text-secondary)) 45%, var(--text-primary));
+}
+.emptySubRoomAdd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+  opacity: 0.7;
+  transition: opacity 0.15s;
+}
+.emptySubRoomAdd:hover {
+  opacity: 1;
+  background: color-mix(in srgb, var(--room-color, transparent) 20%, transparent);
+}
+.emptySubRoomAdd:active {
+  background: color-mix(in srgb, var(--room-color, transparent) 32%, transparent);
+}
+.emptySubRoomAdd:focus-visible {
+  opacity: 1;
+  outline: 2px solid var(--room-color, var(--accent-cyan));
+  outline-offset: 1px;
+}
+
 /* The built-in RECENT frame (SessionSwitcher, first in room mode). Dashed and
    neutral so it reads as worked out, not as one of your rooms: the room
    palette's eight colours all mean "a room". Its sessions are also listed in

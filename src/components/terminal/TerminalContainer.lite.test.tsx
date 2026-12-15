@@ -79,7 +79,6 @@ describe('TerminalContainer in the Lite build', () => {
       for (const hidden of ['onFork', 'onClone', 'onPopOut', 'onRefreshOutput', 'onToggleWrapMode', 'wrapMode']) {
         expect(props[hidden], hidden).toBeUndefined();
       }
-      expect(props.ttsEnabled).toBeFalsy();
     }
   });
 
@@ -94,27 +93,22 @@ describe('TerminalContainer in the Lite build', () => {
     expect(selection.enabled).toBe(true);
   });
 
-  describe('voice set up in Full, which shares these settings', () => {
-    /** fireEvent answers false when a handler called preventDefault, which is what taking over Space does. */
+  // Dec 15 2026: hold-Space read-aloud went with Cloud Voice: Space is never taken, on any device.
+  describe('Space', () => {
+    /** fireEvent answers false when a handler called preventDefault, which is what taking over Space did. */
     const spaceReachesTheButton = () => {
       const { container } = mount();
       const inside = container.firstElementChild?.appendChild(document.createElement('button'));
       return fireEvent.keyDown(inside as HTMLElement, { code: 'Space' });
     };
-    beforeEach(() => {
-      useSettingsStore.setState({ ttsEnabled: true, googleTtsApiKey: 'key' } as never);
-    });
-    afterEach(() => {
-      useSettingsStore.setState({ ttsEnabled: false, googleTtsApiKey: '' } as never);
-    });
 
-    it('leaves Space alone on the desktop, which has no way to turn voice off', () => {
+    it('reaches the terminal on the desktop', () => {
       expect(spaceReachesTheButton()).toBe(true);
     });
 
-    it('keeps hold-to-speak on a phone paired to Lite', () => {
+    it('reaches the terminal on a phone', () => {
       platform.isMobile = true;
-      expect(spaceReachesTheButton()).toBe(false);
+      expect(spaceReachesTheButton()).toBe(true);
     });
   });
 });

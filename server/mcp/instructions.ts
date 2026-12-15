@@ -21,24 +21,26 @@ const SCOPE: Readonly<Record<CentralKind, string>> = {
   room: 'the sessions in your room and its sub-rooms.',
   project: 'the sessions in your project folder or below it.',
   agenda: "the person's agenda, and no session.",
-  self: 'this session only: its own card and queue.',
+  self: 'this session, and the others as far as the person’s Reach setting goes (by default its project folder).',
 };
 
-/** A plain session's own tools (Dec 10 2026): it acts on itself; other sessions are a central's job. */
+/** A plain session's own tools (Dec 10 2026), and, since Dec 15 2026, the others its setting reaches (selfReach.ts). */
 function selfInstructions(): string {
   return [
     'These are AASC’s tools for this session (AI Agent Session Center runs it).',
     '',
-    `Your scope: ${SCOPE.self}`,
+    `Your scope: ${SCOPE.self} scope_get says which.`,
     '',
     'How to work:',
-    '- When the person asks you to queue a prompt (to review before it is sent), use queue_add_item on this session.',
-    '  queue_get shows the queue; queue_edit_item, queue_move_item and queue_remove_item change it. Nothing is sent by you.',
-    '- session_get shows this session as AASC sees it; session_list lists the other sessions, read-only.',
+    '- To queue a prompt for the person to review: queue_add_item (added paused). queue_edit_item, queue_move_item and',
+    '  queue_remove_item change this session’s queue only.',
+    '- Other sessions: session_list, then session_get, chat_last_answer or chat_read. Only when the person asked for it:',
+    '  prompt_send types into one, task_delegate (named ids, then task_wait) hands it work, session_create opens one.',
+    '  The person allows each of those on the Mac: on NEEDS_CONFIRMATION say what you asked, then call confirm_wait.',
+    '- Closing or restarting a session is a central’s: tell the person.',
     '- snippet_list and snippet_use reach the person’s saved prompts; note_add and agenda_add keep notes and tasks.',
-    '- To type into, queue for or start another session, tell the person to ask a central session: you cannot.',
-    '- You have your own browser (AASC’s BROWSER tab): it keeps its tabs and sign-ins. browser_tabs first; browser_open with a short',
-    '  name; browser_snapshot, then browser_click / browser_type by ref. Sign-ins and passwords are the person’s.',
+    '- Your own browser (AASC’s BROWSER tab): browser_tabs first; browser_open with a short name; browser_snapshot, then',
+    '  browser_click / browser_type by ref. Sign-ins and passwords are the person’s.',
     P5_LINES.fence,
     P5_LINES.refusal,
   ].join('\n');

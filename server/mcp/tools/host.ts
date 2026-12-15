@@ -201,6 +201,8 @@ interface SavedRoom {
   id: string;
   name: string;
   sessionIds: string[];
+  /** A sub-room's parent (Dec 14 2026). */
+  parentId?: string;
 }
 
 /** What the summary reads of a saved session; everything else in the snapshot is left where it is. */
@@ -230,7 +232,8 @@ function savedRooms(snapshot: Record<string, unknown>): SavedRoom[] {
     const id = nonEmptyString(raw.id);
     if (id === null) return [];
     const ids = Array.isArray(raw.sessionIds) ? raw.sessionIds.filter((x): x is string => typeof x === 'string') : [];
-    return [{ id, name: typeof raw.name === 'string' ? raw.name : '', sessionIds: ids }];
+    const parentId = nonEmptyString(raw.parentId);
+    return [{ id, name: typeof raw.name === 'string' ? raw.name : '', sessionIds: ids, ...(parentId === null ? {} : { parentId }) }];
   });
 }
 
@@ -249,7 +252,11 @@ function savedInScope(ctx: ToolContext, rooms: ReturnType<ToolContext['rooms']>)
 function roomsOfSaved(ctx: ToolContext, rooms: readonly SavedRoom[], visible: ReadonlySet<string>): SavedRoom[] {
   const { kind, scopeRef } = ctx.central;
   if (kind === 'global') return rooms.map((r) => ({ ...r, sessionIds: [...r.sessionIds] }));
-  const keep = kind === 'room' ? (r: SavedRoom): boolean => r.id === scopeRef : (r: SavedRoom): boolean => r.sessionIds.some((id) => visible.has(id));
+  // A sub-room taken out, or put in another room, since the save is no longer this central's (Dec 15 2026).
+  const now = new Map(ctx.rooms().map((r) => [r.id, r]));
+  const isOwnSub = (r: SavedRoom): boolean =>
+    r.parentId !== undefined && r.parentId === scopeRef && (!now.has(r.id) || now.get(r.id)?.parentId === scopeRef);
+  const keep = kind === 'room' ? (r: SavedRoom): boolean => r.id === scopeRef || isOwnSub(r) : (r: SavedRoom): boolean => r.sessionIds.some((id) => visible.has(id));
   return rooms.filter(keep).map((r) => ({ ...r, sessionIds: r.sessionIds.filter((id) => visible.has(id)) }));
 }
 
@@ -298,7 +305,7 @@ const aascWorkspace = defineTool({
     const saved = sessions.map((s) => ({ ...s, roomId: roomOf(s.id) }));
     const data = {
       exportedAt,
-      rooms: rooms.map((r) => ({ id: r.id, name: r.name, sessionIds: r.sessionIds })),
+      rooms: rooms.map((r) => ({ id: r.id, name: r.name, ...(r.parentId === undefined ? {} : { parentId: r.parentId }), sessionIds: r.sessionIds })),
       sessions: saved.map((s) => ({
         id: s.id,
         shortId: refOf(ctx)(s.id),

@@ -198,6 +198,7 @@ export function createShellApp(
         rtcEnv: browserRtcEnv,
         now: Date.now,
         layer: deps.callLayer ?? null,
+        audio: deps.callAudio ?? null,
         setCookie: (origin, token) => deps.cookies.set(origin, token, SESSION_COOKIE_MAX_AGE),
       })
     : null;

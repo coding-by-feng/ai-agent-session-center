@@ -154,6 +154,22 @@ export interface CallLayer {
   onExpand(listener: (url: string | null) => void): void;
 }
 
+/**
+ * Background calls (Dec 15 2026): what keeps a live call going while the app is in the background or the phone is
+ * locked. iOS: the `audio` background mode plus an active play-and-record audio session; Android: a microphone
+ * foreground service with its ongoing-call notification. Started once the mic is open (Android only lets a microphone
+ * service start while the app is in front, after the mic was granted); stopped when the call ends.
+ */
+export interface CallAudio {
+  /** Keep the call's audio going in the background. False when the system refused. */
+  start(): Promise<boolean>;
+  stop(): void;
+  /** The system took the audio for something else (a phone call, an alarm): `true` when it began, `false` when it ended. */
+  onInterruption(listener: (began: boolean) => void): void;
+  /** The ongoing-call notification's End (Android). */
+  onEnd(listener: () => void): void;
+}
+
 export interface ShellDeps {
   os: ShellOs;
   /** Phone or tablet (formFactor.ts): what the screens call this device. Absent: a phone. */
@@ -182,4 +198,6 @@ export interface ShellDeps {
   authSession?: AuthSession;
   /** Absent in the browser build: Minimize keeps the call's compact bar (Nov 22 2026). */
   callLayer?: CallLayer;
+  /** Absent in the browser build: a call there lasts as long as the tab is in front (Dec 15 2026). */
+  callAudio?: CallAudio;
 }

@@ -747,6 +747,18 @@ describe('SessionsScreen', () => {
       ]));
     });
 
+    // Dec 15 2026: the desktop room frame's alert level, as a room op the Mac applies.
+    it('sets a room’s alert level from its menu by asking the Mac', async () => {
+      const user = userEvent.setup();
+      render(<SessionsScreen />);
+      await user.click(screen.getByRole('button', { name: 'Actions for the room Backend' }));
+      const menu = await screen.findByRole('dialog', { name: 'Room “Backend”' });
+      expect(within(menu).getByRole('button', { name: /Alert level…/ }).textContent).toContain('Default');
+      await user.click(within(menu).getByRole('button', { name: /Alert level…/ }));
+      await user.click(within(await screen.findByTestId('room-alert-level-sheet')).getByRole('button', { name: /^Urgent/ }));
+      await waitFor(() => expect(opBodies()).toEqual([{ type: 'alert-level', roomId: 'r2', level: 'urgent' }]));
+    });
+
     it('opens Move to room from a session\'s grip tap', async () => {
       const user = userEvent.setup();
       render(<SessionsScreen />);

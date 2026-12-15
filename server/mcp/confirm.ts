@@ -71,6 +71,10 @@ export interface PendingConfirm {
   readonly targetSessionId: string | null;
   /** What the person was asked about, as AASC sees it (P5-3); server-only, never in a view, row or answer. */
   readonly fingerprint: string | null;
+  /** Set when a plain session asks, not a central (selfAsk.ts): its card, so the person sees which session it is. */
+  readonly fromSessionId: string | null;
+  /** This card allows this call only: "Always allow" is not offered, and is refused (grants.ts). */
+  readonly once: boolean;
   readonly createdAt: number;
   readonly expiresAt: number;
   readonly state: McpConfirmState;
@@ -93,6 +97,8 @@ export interface ConfirmOpen {
   targetSessionId?: string | null;
   /** AASC-made (P5-3): kept as `fingerprintOf` keeps it, never shown. */
   fingerprint?: string | null;
+  fromSessionId?: string | null;
+  once?: boolean;
 }
 
 export interface ConfirmChange {
@@ -160,7 +166,7 @@ function showHidden(text: string): string {
  * The text the person judges: its lines kept with their own spaces, token shapes blanked, hidden characters shown,
  * the whole cut to CONFIRM_DETAIL_MAX. Not `scrubText`, which flattens spacing for the activity rows.
  */
-function detailText(detail: string | null | undefined): string | null {
+export function confirmDetailOf(detail: string | null | undefined): string | null {
   if (typeof detail !== 'string' || detail.trim() === '') return null;
   const joined = detail
     .split(/\r?\n/)
@@ -341,9 +347,11 @@ export function createConfirmBook(opts: ConfirmBookOptions = {}): ConfirmBook {
         risk: input.risk,
         args: frozenCopy(input.args),
         summary: confirmSummaryOf(input.summary),
-        detail: detailText(input.detail),
+        detail: confirmDetailOf(input.detail),
         targetSessionId: input.targetSessionId ?? null,
         fingerprint: fingerprintOf(input.fingerprint),
+        fromSessionId: input.fromSessionId ?? null,
+        once: input.once === true,
         createdAt,
         expiresAt: createdAt + CONFIRM_TTL_MS,
         state: 'pending',

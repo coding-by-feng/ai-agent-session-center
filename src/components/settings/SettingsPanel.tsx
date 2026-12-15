@@ -24,6 +24,7 @@ import { IS_LITE, LITE_SETTINGS_TABS } from '@/lib/edition';
 import KeepAwakeControl from './KeepAwakeControl';
 import LanguageSetting from './LanguageSetting';
 import { useT } from '@/stores/languageStore';
+import { useSettingsFilter } from '@/hooks/useSettingsFilter';
 import type { MessageKey } from '@/lib/i18n';
 import headerStyles from '@/styles/modules/Header.module.css';
 import styles from '@/styles/modules/Settings.module.css';
@@ -45,6 +46,10 @@ const TABS: Array<{ id: SettingsTab; label: MessageKey; hideInNativeApp?: boolea
 // A phone has its own Settings in the phone app (More → Settings, AASC-47).
 export default function SettingsPanel() {
   const [activeTab, setActiveTab] = useState<SettingsTab>('appearance');
+  const [query, setQuery] = useState('');
+  const searching = query.trim() !== '';
+  const resultsRef = useRef<HTMLDivElement | null>(null);
+  const shownCount = useSettingsFilter(resultsRef, searching ? query : '', styles.section, 'data-settings-tab');
   const t = useT();
   const autosaveVisible = useSettingsStore((s) => s.autosaveVisible);
   const resetDefaults = useSettingsStore((s) => s.resetDefaults);
@@ -97,6 +102,31 @@ export default function SettingsPanel() {
     }
   }
 
+  const visibleTabs = TABS.filter((tab) => !(tab.hideInNativeApp && isNativeMobileApp()) && (!IS_LITE || LITE_SETTINGS_TABS.has(tab.id)));
+  const tabContent = (tab: SettingsTab) => (
+    <>
+      {/* Language leads Appearance (Dec 10 2026): Lite keeps this tab, so Lite gets it too. */}
+      {tab === 'appearance' && <LanguageSetting />}
+      {tab === 'appearance' && <ThemeSettings />}
+      {/* Lite has no ADVANCED tab, and "Always" acts on its own: its off switch lives here. */}
+      {tab === 'appearance' && IS_LITE && <KeepAwakeControl />}
+      {/* The CLI-update restart acts on its own too (Dec 2 2026): Lite's off switch is here as well. */}
+      {tab === 'appearance' && IS_LITE && <CliUpdateRestartSetting />}
+      {tab === 'sound' && <SoundSettings />}
+      {tab === 'hooks' && <HookSettings />}
+      {tab === 'apikeys' && <ApiKeySettings />}
+      {tab === 'translation' && <TranslationSettings />}
+      {tab === 'shortcuts' && <ShortcutSettings />}
+      {tab === 'advanced' && (
+        <AdvancedSettings
+          onExport={handleExport}
+          onImportClick={() => importFileRef.current?.click()}
+          onReset={resetDefaults}
+        />
+      )}
+    </>
+  );
+
   return (
     <Modal modalId="settings" title={t('settings.title')} panelClassName={styles.settingsModal}>
       <div className={styles.panel}>
@@ -108,40 +138,45 @@ export default function SettingsPanel() {
           {t('settings.saved')}
         </div>
 
-        {/* Tab Navigation */}
-        <div className={styles.tabs}>
-          {TABS.filter((tab) => !(tab.hideInNativeApp && isNativeMobileApp()) && (!IS_LITE || LITE_SETTINGS_TABS.has(tab.id))).map((tab) => (
-            <button
-              key={tab.id}
-              className={`${styles.tab}${activeTab === tab.id ? ` ${styles.active}` : ''}`}
-              onClick={() => setActiveTab(tab.id)}
-            >
-              {t(tab.label)}
-            </button>
-          ))}
+        {/* Search (Dec 15 2026): every tab's sections that match, in place of the tabs while it has words. */}
+        <div className={styles.search}>
+          <input
+            type="search"
+            className={styles.searchInput}
+            placeholder={t('settings.search.placeholder')}
+            aria-label={t('settings.search.placeholder')}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery(''); } }}
+          />
+          {searching && <span className={styles.searchCount} aria-live="polite">{shownCount === 0 ? t('settings.search.none') : t('settings.search.count', { count: shownCount })}</span>}
         </div>
 
-        {/* Tab Content */}
-        <div style={{ padding: '16px 0', overflowY: 'auto', maxHeight: '72vh' }}>
-          {/* Language leads Appearance (Dec 10 2026): Lite keeps this tab, so Lite gets it too. */}
-          {activeTab === 'appearance' && <LanguageSetting />}
-          {activeTab === 'appearance' && <ThemeSettings />}
-          {/* Lite has no ADVANCED tab, and "Always" acts on its own: its off switch lives here. */}
-          {activeTab === 'appearance' && IS_LITE && <KeepAwakeControl />}
-          {/* The CLI-update restart acts on its own too (Dec 2 2026): Lite's off switch is here as well. */}
-          {activeTab === 'appearance' && IS_LITE && <CliUpdateRestartSetting />}
-          {activeTab === 'sound' && <SoundSettings />}
-          {activeTab === 'hooks' && <HookSettings />}
-          {activeTab === 'apikeys' && <ApiKeySettings />}
-          {activeTab === 'translation' && <TranslationSettings />}
-          {activeTab === 'shortcuts' && <ShortcutSettings />}
-          {activeTab === 'advanced' && (
-            <AdvancedSettings
-              onExport={handleExport}
-              onImportClick={() => importFileRef.current?.click()}
-              onReset={resetDefaults}
-            />
-          )}
+        {/* Tab Navigation */}
+        {!searching && (
+          <div className={styles.tabs}>
+            {visibleTabs.map((tab) => (
+              <button
+                key={tab.id}
+                className={`${styles.tab}${activeTab === tab.id ? ` ${styles.active}` : ''}`}
+                onClick={() => setActiveTab(tab.id)}
+              >
+                {t(tab.label)}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Tab Content: one tab, or while searching every tab under its name, filtered (useSettingsFilter) */}
+        <div ref={resultsRef} style={{ padding: '16px 0', overflowY: 'auto', maxHeight: '72vh' }}>
+          {searching
+            ? visibleTabs.map((tab) => (
+              <section key={tab.id} data-settings-tab={tab.id} aria-label={t(tab.label)}>
+                <h3 className={styles.searchTabName}>{t(tab.label)}</h3>
+                {tabContent(tab.id)}
+              </section>
+            ))
+            : tabContent(activeTab)}
         </div>
 
         {/* Hidden file input for import */}

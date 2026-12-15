@@ -59,6 +59,8 @@ export interface ProjectResolution {
 /** What `resolveProject` needs from its caller: who is routing, and (for a pure run) a stand-in for the disk. */
 export interface ResolveEnv {
   central: Pick<CentralRecord, 'kind' | 'scopeRef'>;
+  /** For a room central: its room and the sub-rooms of it (Dec 15 2026). Left out: its room alone. */
+  roomIds?: readonly string[];
   /** The real home folder (default: this user's). */
   home?: string;
   /** The known project roots, which the launch rule lets sit in a hidden folder. */
@@ -329,12 +331,12 @@ export function resolveProject(
   // name: whole words, longest name first.
   groups.push({ by: 'name', folders: namedProjects(tokens(withoutPaths(scanned)), projects, usable).map((p) => p.folder) });
 
-  // room: a room central tries its own room's projects.
+  // room: a room central tries the projects of its own room and its sub-rooms.
   if (central.kind === 'room' && central.scopeRef !== null) {
-    const room = central.scopeRef;
+    const own = new Set(env.roomIds ?? [central.scopeRef]);
     groups.push({
       by: 'room',
-      folders: projects.filter((p) => p.roomIds.includes(room) && usable(p.folder)).sort(byRecency).map((p) => p.folder),
+      folders: projects.filter((p) => p.roomIds.some((id) => own.has(id)) && usable(p.folder)).sort(byRecency).map((p) => p.folder),
     });
   }
 
