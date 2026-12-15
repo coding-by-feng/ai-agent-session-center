@@ -1128,7 +1128,7 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
             const links: Array<{
               range: { start: { x: number; y: number }; end: { x: number; y: number } };
               text: string;
-              activate: () => void;
+              activate: (event: MouseEvent) => void;
               tooltip?: string;
             }> = [];
 
@@ -1169,8 +1169,8 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
                   },
                   text: finalUrl,
                   tooltip: finalUrl.length > 100 ? finalUrl.substring(0, 100) + '…' : finalUrl,
-                  activate() {
-                    openTerminalUrl(finalUrl);
+                  activate(event: MouseEvent) {
+                    openTerminalUrl(finalUrl, event);
                   },
                 });
               }

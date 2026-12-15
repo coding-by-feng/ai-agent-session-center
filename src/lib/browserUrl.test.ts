@@ -105,3 +105,44 @@ describe('isOwnAppUrl', () => {
     expect(opener).not.toHaveBeenCalled();
   });
 });
+
+describe('web links in rendered text (Dec 15 2026)', () => {
+  const click = (over: Partial<{ button: number; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean }> = {}) => ({
+    button: 0, metaKey: false, ctrlKey: false, shiftKey: false,
+    preventDefault: vi.fn(), stopPropagation: vi.fn(), ...over,
+  });
+
+  it('knows a sign-in page', async () => {
+    const { isSignInUrl } = await import('./browserUrl');
+    expect(isSignInUrl('https://accounts.google.com/x')).toBe(true);
+    expect(isSignInUrl('https://claude.com/cai/oauth/authorize?x=1')).toBe(true);
+    expect(isSignInUrl('https://github.com/login/device')).toBe(true);
+    expect(isSignInUrl('https://example.com/docs/authoring')).toBe(false);
+    expect(isSignInUrl('https://example.com/')).toBe(false);
+  });
+
+  it('opens a plain click in the BROWSER tab and stops the new window; ⌘-click and no tab keep it', async () => {
+    const { handleWebLinkClick } = await import('./browserUrl');
+    const opener = vi.fn();
+    const e = click();
+    handleWebLinkClick(e, 'https://example.com/a');
+    expect(e.preventDefault).not.toHaveBeenCalled(); // no tab yet
+
+    const clear = setBrowserTabOpener(opener);
+    const plain = click();
+    handleWebLinkClick(plain, 'https://example.com/a');
+    expect(opener).toHaveBeenCalledWith('https://example.com/a');
+    expect(plain.preventDefault).toHaveBeenCalled();
+
+    const meta = click({ metaKey: true });
+    handleWebLinkClick(meta, 'https://example.com/b');
+    const middle = click({ button: 1 });
+    handleWebLinkClick(middle, 'https://example.com/c');
+    const mail = click();
+    handleWebLinkClick(mail, 'mailto:a@b.c');
+    expect(opener).toHaveBeenCalledTimes(1);
+    expect(meta.preventDefault).not.toHaveBeenCalled();
+    expect(mail.preventDefault).not.toHaveBeenCalled();
+    clear();
+  });
+});

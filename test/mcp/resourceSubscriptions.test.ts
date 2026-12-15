@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ErrorCode } from '@modelcontextprotocol/sdk/types.js';
 import { globalInput, projectInput, roomInput } from './centralFixtures.js';
 import { runCleanups } from './endpointHarness.js';
+import { CORE_TOOLSETS } from '../../server/mcp/types.js';
 import {
   connectAs,
   freshWorld,
@@ -100,7 +101,7 @@ describe('resources/subscribe through the endpoint', () => {
   it('refuses a subscription to a URI the central could not read, as it refuses the read', async () => {
     const started = await startWorld();
     const room = await connectAs(started, roomInput('r1'));
-    const codex = await connectAs(started, globalInput({ cli: 'codex' }));
+    const codex = await connectAs(started, globalInput({ cli: 'codex', toolsets: [...CORE_TOOLSETS] }));
 
     const outside = await refused(
       room.client.subscribeResource({ uri: 'aasc://sessions/s2/answer' }),

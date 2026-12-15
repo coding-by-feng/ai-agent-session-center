@@ -56,9 +56,9 @@ describe('resources/templates/list', () => {
     }
   });
 
-  it('lists fewer for a Codex central, which has only the core toolsets: the toolset filter', async () => {
+  it('lists fewer for a Codex central on only the core toolsets: the toolset filter', async () => {
     const started = await startWorld();
-    const codex = await connectAs(started, globalInput({ cli: 'codex' }));
+    const codex = await connectAs(started, globalInput({ cli: 'codex', toolsets: [...CORE_TOOLSETS] }));
     expect(codex.central.toolsets).toEqual([...CORE_TOOLSETS]);
 
     const { resourceTemplates } = await codex.client.listResourceTemplates();
@@ -131,7 +131,7 @@ describe('resources/list', () => {
 
   it('shows a Codex central only the ones it may read', async () => {
     const started = await startWorld();
-    const { client } = await connectAs(started, globalInput({ cli: 'codex' }));
+    const { client } = await connectAs(started, globalInput({ cli: 'codex', toolsets: [...CORE_TOOLSETS] }));
 
     expect((await client.listResources()).resources.map((r) => r.uri)).toEqual([
       'aasc://sessions',

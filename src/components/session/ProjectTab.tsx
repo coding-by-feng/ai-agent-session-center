@@ -61,6 +61,7 @@ import styles from '@/styles/modules/ProjectTab.module.css';
 import UploadQueue from './UploadQueue';
 import { useUploadQueueStore } from '@/stores/uploadQueueStore';
 import { collectDropped, joinRel } from '@/lib/droppedFiles';
+import { handleWebLinkClick } from '@/lib/browserUrl';
 
 interface ProjectTabProps {
   projectPath: string;
@@ -2190,7 +2191,8 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
     a: ({ children, href, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => {
       const target = resolveMarkdownLink(href, currentPath);
       if (target.kind === 'external') {
-        return <a {...props} href={href} target="_blank" rel="noopener noreferrer">{children}</a>;
+        // A web link shows in the session's BROWSER tab (Dec 15 2026); ⌘-click or no tab keeps the new window.
+        return <a {...props} href={href} target="_blank" rel="noopener noreferrer" onClick={(e) => handleWebLinkClick(e, href)}>{children}</a>;
       }
       const open = (e: React.MouseEvent) => {
         e.preventDefault();

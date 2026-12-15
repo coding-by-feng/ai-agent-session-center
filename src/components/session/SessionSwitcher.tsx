@@ -23,13 +23,12 @@ import { RECENT_EXPANDED_LIMIT, RECENT_LIMIT } from '@/lib/recentSessions';
 import { SESSION_SEARCH_FOCUS_EVENT, stripSessionOrder } from '@/lib/sessionStrip';
 import SearchInput from '@/components/ui/SearchInput';
 import { useCompletionAttention, useSessionStrip } from '@/hooks/useSessionStrip';
-import LabelPicker, { LabelChip } from './LabelPicker';
+import { LabelChip } from './LabelPicker';
 import BuiltinSeats from './BuiltinSeats';
 import EmptySubRoomRow from './EmptySubRoomRow';
 import CentralBadge from './CentralBadge';
 import WorkerBadge from './WorkerBadge';
 import HandsOffToggle from './HandsOffToggle';
-import AutomationToggle from './AutomationToggle';
 import PlanUsageChip from './PlanUsageChip';
 import DiskChip from './DiskChip';
 import { IS_LITE } from '@/lib/edition';
@@ -48,7 +47,6 @@ import NewButton from './NewButton';
 import BuiltinFrame from './BuiltinFrame';
 import { FrameCollapseIcon, PutDownIcon } from './SessionFrameIcons';
 import AgendaPanelButton from './AgendaPanelButton';
-import DetachIcon from '@/components/ui/DetachIcon';
 import IconButton from '@/components/ui/IconButton';
 import {
   CollapseRailIcon,
@@ -57,13 +55,10 @@ import {
   MinimizeIcon,
   MoveRoomDownIcon,
   MoveRoomUpIcon,
-  NoteIcon,
-  PinIcon,
   PinnedFrameIcon,
   QueueBadgeIcon,
   RoomDragHandleIcon,
   SkullIcon,
-  TagIcon,
 } from '@/components/ui/icons';
 import { KILL_MODAL_ID } from './KillConfirmModal';
 import { useShortcutStore } from '@/stores/shortcutStore';
@@ -166,7 +161,6 @@ export default function SessionSwitcher({
   const centralRoomCollapsed = useUiStore((s) => s.centralRoomCollapsed);
   const toggleCentralRoomCollapsed = useUiStore((s) => s.toggleCentralRoomCollapsed);
   const openRoomKill = useUiStore((s) => s.openRoomKill);
-  const openModal = useUiStore((s) => s.openModal);
   // Vertical rail only when docked-left AND not maximized
   // (maximizing always collapses the nav to the slim top bar).
   const isVertical = navPosition === 'left' && !maximized;
@@ -365,7 +359,6 @@ export default function SessionSwitcher({
   const secondaryName = currentSession.title && currentSession.projectName && currentSession.title !== currentSession.projectName
     ? currentSession.projectName
     : null;
-  const pinCopy = currentSession.pinned ? tooltips.sessionUnpin : tooltips.sessionPin;
   // A search hides the PINNED frame, which is not the same as nothing being pinned.
   const pinnedFrameListed = searching
     ? filteredSessions.some((s) => s.pinned)
@@ -467,19 +460,6 @@ export default function SessionSwitcher({
     setRemarkEditing(false);
   }, []);
 
-  // Note-icon toggle. Closing this way SAVES (same as clicking away) rather than
-  // discarding — Esc is the only discard path, so a user who types and reaches
-  // for the icon to "finish" cannot silently lose the text.
-  //
-  // The button suppresses mousedown (see `onMouseDown` at the call site) so the
-  // open input never blurs. Without that, blur→commit would flip `remarkEditing`
-  // to false BEFORE this click ran, and the toggle would immediately re-open the
-  // editor it was meant to close.
-  const toggleRemarkEdit = useCallback(() => {
-    if (remarkEditing) commitRemarkEdit();
-    else beginRemarkEdit();
-  }, [remarkEditing, commitRemarkEdit, beginRemarkEdit]);
-
   useEffect(() => {
     if (remarkEditing && remarkInputRef.current) {
       remarkInputRef.current.focus();
@@ -497,36 +477,16 @@ export default function SessionSwitcher({
   // ---- Label picker (client-only session labels) ----
   const currentLabel = useLabelStore((s) => s.labels[currentSession.sessionId]);
   const labelColor = useLabelStore((s) => s.labelColor);
-  const [labelAnchor, setLabelAnchor] = useState<{ x: number; y: number } | null>(null);
-
-  const openLabelPicker = useCallback((e: React.MouseEvent) => {
-    e.stopPropagation();
-    const rect = e.currentTarget.getBoundingClientRect();
-    setLabelAnchor({ x: rect.left, y: rect.bottom });
-  }, []);
-
-  const closeLabelPicker = useCallback(() => setLabelAnchor(null), []);
-
   // A switch to another session abandons the open title and remark editors
-  // (session A's draft would otherwise commit onto session B) and closes the
-  // label picker. Adjusted while rendering, from the session last rendered: an
+  // (session A's draft would otherwise commit onto session B). Adjusted while rendering, from the session last rendered: an
   // effect per field did the same one render late.
   const [shownSessionId, setShownSessionId] = useState(currentSession.sessionId);
   if (shownSessionId !== currentSession.sessionId) {
     setShownSessionId(currentSession.sessionId);
     setRemarkEditing(false);
     setHeaderEditing(false);
-    setLabelAnchor(null);
   }
 
-  // Same togglePin action the other-session tab cards below (their own
-  // handlePinClick) already use — one shared session.pinned.
-  const handleTogglePin = useCallback(() => {
-    useSessionStore.getState().togglePin(currentSession.sessionId);
-  }, [currentSession.sessionId]);
-
-  // Pop the whole session out into its own native window. Electron only — the
-  // same guard FloatingTerminalPanel uses for its own pop-out button.
   // Fold the left rail to a thin strip (left dock only).
   const collapseRail = isVertical ? (
     <span className={styles.switcherCollapseBtn}>
@@ -537,16 +497,6 @@ export default function SessionSwitcher({
   ) : null;
   // Only where useAgendaToggle answers the button: no AGENDA in Lite or in a pop-out window.
   const showAgendaButton = !IS_LITE && !isPopoutWindow();
-  const canPopOutSession = !IS_LITE && typeof window !== 'undefined' && !!window.electronAPI?.openSessionWindow;
-  const handleDetachSession = useCallback((e: React.MouseEvent) => {
-    e.stopPropagation();
-    const { sessionId, title } = currentSession;
-    window.electronAPI
-      ?.openSessionWindow?.({ sessionId, label: title || undefined })
-      .catch(() => {
-        /* ignore — session stays in-app */
-      });
-  }, [currentSession]);
 
   // Enter opens the first match that is not already open (so Enter again goes
   // back: two matches toggle); Escape clears the box, then leaves it.
@@ -731,87 +681,14 @@ export default function SessionSwitcher({
                   <EditIcon />
                 </IconButton>
               </span>
-              {/* The title's actions. A sibling of the name, not inside it: in the 213px
-                  left rail five buttons beside the name squeezed it to "Exmouth …", so
-                  there they take a row of their own under it (the top bar keeps them
-                  inline). Being outside the name, a double-click on one can never reach
-                  its rename handler. */}
-              <span className={styles.switcherTitleActions}>
-                {/* Pin leads: Edit/Tag/Note annotate the session, Pin changes its
-                    lifecycle. The pinned state is in the glyph (filled), not only
-                    in the button's fill. */}
-                <IconButton
-                  size="sm"
-                  label={pinCopy.label}
-                  description={pinCopy.description}
-                  pressed={!!currentSession.pinned}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={handleTogglePin}
-                >
-                  <PinIcon filled={!!currentSession.pinned} />
-                </IconButton>
-                {/* Hands off (server/mcp): the other flag on the session, so it follows Pin. Offered only where it
-                    can work (this Mac, central sessions on) and never on a central itself. Keyed by the session:
-                    a change still out for one session must not make the next one's switch look busy. */}
-                {/* Since Nov 18 2026 only on a session that is hands off: the switch left the row, but it is the
-                    one control that turns the flag off, so a session already set keeps a way back. */}
-                {currentSession.handsOff === true && (
+              {/* Dec 15 2026: the title's icon row (Pin, Automation, Label, Remark, Pop out, Kill) is gone; Kill
+                  moved to each card in the list below. Only Hands off stays, and only on a session that is hands
+                  off: it is the one control that turns the flag off. */}
+              {currentSession.handsOff === true && (
+                <span className={styles.switcherTitleActions}>
                   <HandsOffToggle key={currentSession.sessionId} session={currentSession} />
-                )}
-                {/* Automation (lite hooks): how the session reports, so it sits with the other per-session flags. */}
-                <AutomationToggle session={currentSession} />
-                <IconButton
-                  size="sm"
-                  label={currentLabel ? `Label: ${currentLabel}` : 'Add label'}
-                  ariaLabel="Set session label"
-                  aria-expanded={!!labelAnchor}
-                  onClick={openLabelPicker}
-                >
-                  <TagIcon />
-                </IconButton>
-                {/* Remark entry point. Lit whenever the session carries a remark,
-                    so the bar shows a note exists even while its row is ellipsized. */}
-                <IconButton
-                  size="sm"
-                  label={currentRemark ? `Remark: ${currentRemark}` : 'Add a remark'}
-                  ariaLabel={currentRemark ? `Edit session remark: ${currentRemark}` : 'Add a session remark'}
-                  aria-expanded={remarkEditing}
-                  className={currentRemark ? styles.titleActionLit : undefined}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={toggleRemarkEdit}
-                >
-                  <NoteIcon />
-                </IconButton>
-                {/* Pop the whole session into its own native window (Electron only:
-                    window.electronAPI is undefined in a browser). */}
-                {canPopOutSession && (
-                  <IconButton
-                    size="sm"
-                    label={tooltips.floatSessionPopOut.label}
-                    description={tooltips.floatSessionPopOut.description}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={handleDetachSession}
-                  >
-                    <DetachIcon size={13} />
-                  </IconButton>
-                )}
-                {/* Kill: destructive, so set apart from the others by a fixed 8px (Nov 18 2026:
-                    it used to float to the row's far end, where it stopped reading as part
-                    of the group), and never among the Mute / Share / Alert toggles (AASC-11).
-                    Same confirm dialog as before. */}
-                {/* The wrapper is the flex item (Tooltip wraps the button in a span). */}
-                <span className={styles.titleActionKill}>
-                  <IconButton
-                    size="sm"
-                    tone="danger"
-                    label={tooltips.ctrlKill.label}
-                    description={tooltips.ctrlKill.description}
-                    onClick={() => openModal(KILL_MODAL_ID)}
-                  >
-                    <SkullIcon />
-                  </IconButton>
                 </span>
-              </span>
+              )}
             </>
           )}
           {currentLabel && (
@@ -832,8 +709,7 @@ export default function SessionSwitcher({
 
         {/* ── Progress remark — under the title, above the controls ──
             Rendered only when there is something to show: an existing remark, or
-            an open editor. The empty state lives in the note icon above instead
-            of a placeholder row, so the 38px bar never grows a second line for
+            an open editor (no empty placeholder row since the note icon went, Dec 15 2026), so the 38px bar never grows a second line for
             the sessions (most of them) that carry no remark. `flex-basis:100%`
             gives it its own line in the top bar; the rail stacks it naturally. */}
         {remarkEditing ? (
@@ -931,14 +807,6 @@ export default function SessionSwitcher({
           {!isVertical && minimizeButton}
         </div>
       </div>
-
-      {labelAnchor && (
-        <LabelPicker
-          sessionId={currentSession.sessionId}
-          anchor={labelAnchor}
-          onClose={closeLabelPicker}
-        />
-      )}
 
       {/* ── Search box ── the rail's own row, above the scrolling list. The top
           bar has no row to spare: there it leads the strip (stickily). */}
@@ -1325,6 +1193,15 @@ function SessionTabCard({
     useRecentPutDownStore.getState().putDownSession(session.sessionId);
   }, [session.sessionId]);
 
+  // The panel's own session goes through the panel's confirm (it steps back to the session opened before);
+  // any other card's through the per-session one, which leaves the panel where it is (KillConfirmModal).
+  const handleKillClick = useCallback((e: React.MouseEvent) => {
+    e.stopPropagation();
+    const ui = useUiStore.getState();
+    if (isCurrent) ui.openModal(KILL_MODAL_ID);
+    else ui.openSessionKill(session.sessionId);
+  }, [isCurrent, session.sessionId]);
+
   const handleProceedClick = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
     const sessionId = session.sessionId;
@@ -1556,24 +1433,43 @@ function SessionTabCard({
     </button>
     </Tooltip>
   );
-  if (!canPutDown) return card;
+  // Kill (Dec 15 2026): moved here from the title's icon row, on every card that still runs.
+  const canKill = session.status !== 'ended';
+  if (!canPutDown && !canKill) return card;
 
-  // RECENT's Put down (Nov 24 2026): its own button BESIDE the card's, never inside it (a button may not hold a
-  // button, and the card's peek would open over this hint). The host is the card's box: absolute, so showing the
-  // control on hover or focus moves nothing in the row before a click lands.
+  // RECENT's Put down (Nov 24 2026) and Kill: their own buttons BESIDE the card's, never inside it (a button may not
+  // hold a button, and the card's peek would open over this hint). The host is the card's box: absolute, so showing
+  // a control on hover or focus moves nothing in the row before a click lands.
   return (
-    <div className={styles.sessionTabPutDownHost}>
+    <div className={`${styles.sessionTabPutDownHost}${isCurrent ? ` ${styles.sessionTabHostCurrent}` : ''}`}>
       {card}
-      <Tooltip {...tooltips.recentPutDown} placement="top" triggerClassName={styles.sessionTabPutDownSlot}>
-        <button
-          type="button"
-          className={styles.sessionTabPutDown}
-          onClick={handlePutDownClick}
-          aria-label="Put down from Recent for today"
-        >
-          <PutDownIcon />
-        </button>
-      </Tooltip>
+      {canPutDown && (
+        <Tooltip {...tooltips.recentPutDown} placement="top" triggerClassName={styles.sessionTabPutDownSlot}>
+          <button
+            type="button"
+            className={styles.sessionTabPutDown}
+            onClick={handlePutDownClick}
+            aria-label="Put down from Recent for today"
+          >
+            <PutDownIcon />
+          </button>
+        </Tooltip>
+      )}
+      {canKill && (
+        <Tooltip {...tooltips.ctrlKill} placement="top" triggerClassName={styles.sessionTabKillSlot}>
+          <button
+            type="button"
+            className={styles.sessionTabKill}
+            onClick={handleKillClick}
+            // Not the title in the name: a card is found by its title, and this button sits right after it.
+            aria-label={tooltips.ctrlKill.label}
+            data-testid="session-tab-kill"
+            data-session-id={session.sessionId}
+          >
+            <SkullIcon />
+          </button>
+        </Tooltip>
+      )}
     </div>
   );
 }

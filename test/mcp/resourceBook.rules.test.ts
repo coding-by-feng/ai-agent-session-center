@@ -11,6 +11,7 @@ import { globalInput, roomInput } from './centralFixtures.js';
 import { book, due, toolError } from './resourceBookWorld.js';
 import { freshWorld } from './resourceWorld.js';
 import { makeSession } from './toolHarness.js';
+import { CORE_TOOLSETS } from '../../server/mcp/types.js';
 
 vi.mock('../../server/logger.js', () => ({
   default: {
@@ -51,7 +52,7 @@ describe('the subscription book', () => {
     });
 
     it('refuses what the central was not offered', async () => {
-      const { subs } = book(globalInput({ cli: 'codex' }));
+      const { subs } = book(globalInput({ cli: 'codex', toolsets: [...CORE_TOOLSETS] }));
 
       expect((await toolError(subs.subscribe('aasc://rooms'))).code).toBe('NOT_FOUND');
       await subs.subscribe('aasc://sessions');

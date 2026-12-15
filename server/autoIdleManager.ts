@@ -151,10 +151,18 @@ export function stopAutoIdle(): void {
 /**
  * Start cleaning up stale pendingResume entries.
  */
+/** Terminals whose resume-timeout start check is still running: one check each, and their entry stays meanwhile. */
+const resumeChecksInFlight = new Set<string>();
+
 export function startPendingResumeCleanup(
   pendingResume: Map<string, PendingResume>,
   sessions: Map<string, Session>,
   broadcastFn: (data: ServerMessage) => Promise<void>,
+  /**
+   * Is this start confirmed without a hook (Dec 15 2026)? sessionStore answers from the screen: a Codex at its input
+   * row (it reports only at its first prompt). True notes the terminal heard; the card then turns idle unmarked.
+   */
+  confirmStart?: (terminalId: string, session: Session) => Promise<boolean>,
 ): void {
   if (pendingResumeCleanupInterval) return;
 
@@ -168,15 +176,35 @@ export function startPendingResumeCleanup(
         const session = sessions.get(pending.oldSessionId);
         // Only clean up if session is still in CONNECTING — if it transitioned
         // to another status, the resume succeeded and we just clean the entry
+        if (resumeChecksInFlight.has(termId)) continue;
         if (session && session.status === SESSION_STATUS.CONNECTING && session.terminalId === termId) {
-          session.status = SESSION_STATUS.IDLE;
-          session.animationState = ANIMATION_STATE.IDLE;
-          // No hook is not proof the PTY died. Keep its exact association so the
-          // person can inspect it and a late hook can still re-key this card.
-          // The explicit unconfirmed marker prevents Chat treating idle as ready.
-          session.startHeard = false;
-          log.info('session', `RESUME TIMEOUT: startup unconfirmed for ${pending.oldSessionId?.slice(0, 8)} (terminal preserved)`);
-          broadcastFn({ type: WS_TYPES.SESSION_UPDATE, session: { ...session } }).catch(() => {});
+          const settle = (confirmed: boolean): void => {
+            // The pending resume goes only now: during the check a first hook must still find it (Priority 0),
+            // or Priority 5 mints a twin card.
+            resumeChecksInFlight.delete(termId);
+            pendingResume.delete(termId);
+            // Re-checked after the read: a hook may have moved the card on meanwhile.
+            if (session.status !== SESSION_STATUS.CONNECTING || session.terminalId !== termId) return;
+            session.status = SESSION_STATUS.IDLE;
+            session.animationState = ANIMATION_STATE.IDLE;
+            if (confirmed) {
+              log.info('session', `RESUME TIMEOUT: startup confirmed on screen for ${pending.oldSessionId?.slice(0, 8)}`);
+            } else {
+              // No hook is not proof the PTY died. Keep its exact association so the
+              // person can inspect it and a late hook can still re-key this card.
+              // The explicit unconfirmed marker prevents Chat treating idle as ready.
+              session.startHeard = false;
+              log.info('session', `RESUME TIMEOUT: startup unconfirmed for ${pending.oldSessionId?.slice(0, 8)} (terminal preserved)`);
+            }
+            broadcastFn({ type: WS_TYPES.SESSION_UPDATE, session: { ...session } }).catch(() => {});
+          };
+          if (confirmStart) {
+            resumeChecksInFlight.add(termId);
+            confirmStart(termId, session).then(settle, () => settle(false));
+          } else {
+            settle(false);
+          }
+          continue;
         }
         pendingResume.delete(termId);
       }

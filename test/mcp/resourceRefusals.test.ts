@@ -18,6 +18,7 @@ import {
   textOf,
 } from './resourceWorld.js';
 import { fail, makeSession } from './toolHarness.js';
+import { CORE_TOOLSETS } from '../../server/mcp/types.js';
 
 const log = vi.hoisted(() => ({
   info: vi.fn(),
@@ -78,7 +79,7 @@ describe('refusals', () => {
 
   it('answers a resource the central was not offered as not found, and calls no route', async () => {
     const started = await startWorld();
-    const { client } = await connectAs(started, globalInput({ cli: 'codex' }));
+    const { client } = await connectAs(started, globalInput({ cli: 'codex', toolsets: [...CORE_TOOLSETS] }));
 
     for (const uri of [
       'aasc://rooms',
@@ -402,7 +403,7 @@ describe('completion', () => {
 
   it('refuses to complete a template the central was not offered', async () => {
     const started = await startWorld();
-    const { client } = await connectAs(started, globalInput({ cli: 'codex' }));
+    const { client } = await connectAs(started, globalInput({ cli: 'codex', toolsets: [...CORE_TOOLSETS] }));
 
     const err = await refused(complete(client, 'aasc://resources/{id}', 'id'));
 

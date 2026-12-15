@@ -37,15 +37,15 @@ const TOKEN_BYTES = 32;
 
 /**
  * The toolsets a central gets when its launch names none. A Claude central gets every toolset. A
- * Codex central starts from the core, because a long tool list costs it context; a room central
- * adds `rooms`, a project central `resources` and `history`.
+ * Codex central starts from the core, because a long tool list costs it context; a global or room central
+ * adds `rooms` (a Global one files and moves sessions between rooms), a project central `resources` and `history`.
  */
 export function defaultToolsets(kind: CentralKind, cli: CliKind): Toolset[] {
   if (kind === 'agenda') return ['agenda', 'system'];
   // A self seat's limit is the name allow-list in registry.ts `toolsFor` (SELF_TOOLS), whatever its toolsets.
   if (kind === 'self') return [...ALL_TOOLSETS];
   if (cli === 'claude') return [...ALL_TOOLSETS];
-  if (kind === 'room') return [...CORE_TOOLSETS, 'rooms'];
+  if (kind === 'room' || kind === 'global') return [...CORE_TOOLSETS, 'rooms'];
   if (kind === 'project') return [...CORE_TOOLSETS, 'resources', 'history'];
   return [...CORE_TOOLSETS];
 }

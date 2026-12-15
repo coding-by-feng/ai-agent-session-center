@@ -1043,10 +1043,6 @@
   .switcherBarVertical .switcherLaunch {
     gap: 0;
   }
-  /* The row's gap is 0 here, so the kill's whole 8px is its own. */
-  .switcherBarVertical .titleActionKill {
-    padding-left: 8px;
-  }
   /* Its own line, as at 230px: 26px more let it climb beside the model chip as "Store…". */
   .switcherBarVertical .roomSelect {
     flex-basis: 100%;
@@ -1306,15 +1302,6 @@
    and away from the Mute / Share / Alert toggles below (AASC-11). Never `margin-left: auto`
    (Nov 18 2026): in a rail whose width changes it drifted to the far edge and stopped
    reading as part of the group. */
-.titleActionKill {
-  display: inline-flex;
-  padding-left: 4px;
-}
-/* The remark button stays lit while the session carries a remark. Two classes:
-   one would tie with the kit's `.iconButton { color }` and win only by load order. */
-.switcherTitleActions .titleActionLit {
-  color: var(--accent-text);
-}
 
 /* Mute · Share · Alert: one toggle style (the shared Button), never split by a wrap. */
 .ctrlToggles {
@@ -2061,6 +2048,53 @@
   .sessionTabPutDownSlot,
   .sessionTabPutDown { transition: none; }
   .sessionTabPutDown:active { transform: none; }
+}
+
+/* Kill (Dec 15 2026), moved here from the title's icon row: the card's bottom-right corner, on the same host as
+   Put down. Hidden at rest and shown on hover or focus, absolute so revealing it moves nothing; on a touch screen
+   (no hover) it shows on the open session's card only. The confirm dialog still guards it. */
+.sessionTabKillSlot {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  z-index: 4;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+.sessionTabPutDownHost:hover .sessionTabKillSlot,
+.sessionTabPutDownHost:focus-within .sessionTabKillSlot { opacity: 1; pointer-events: auto; }
+@media (hover: none) {
+  .sessionTabKillSlot { display: none; }
+  .sessionTabHostCurrent .sessionTabKillSlot { display: block; opacity: 1; pointer-events: auto; }
+}
+
+.sessionTabKill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: var(--bg-card, var(--bg-panel, #10101f));
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
+}
+.sessionTabKill svg { width: 12px; height: 12px; }
+.sessionTabKill:hover { color: var(--accent-red, #ff3b5c); border-color: var(--accent-red, #ff3b5c); }
+.sessionTabKill:active { transform: translateY(1px); }
+.sessionTabKill:focus-visible {
+  color: var(--accent-red, #ff3b5c);
+  outline: 1.5px solid var(--accent-cyan, #00e5ff);
+  outline-offset: 1px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sessionTabKillSlot,
+  .sessionTabKill { transition: none; }
+  .sessionTabKill:active { transform: none; }
 }
 
 /* RECENT's header chip: how many are put down today; opens the Put back menu (RecentPutDownMenu). */

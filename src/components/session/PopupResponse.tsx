@@ -16,6 +16,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { formatPopupResponse } from '@/lib/popupResponse';
 import styles from '@/styles/modules/PopupResponse.module.css';
+import { handleWebLinkClick } from '@/lib/browserUrl';
 
 interface PopupResponseProps {
   /** Raw captured response as stored in IndexedDB. */
@@ -33,7 +34,7 @@ const DEFAULT_EMPTY_HINT =
 // HTML and sanitizes javascript: URLs, so this is purely a target/rel tweak.
 const MD_COMPONENTS = {
   a: ({ children, href, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
-    <a {...props} href={href} target="_blank" rel="noopener noreferrer">
+    <a {...props} href={href} target="_blank" rel="noopener noreferrer" onClick={(e) => handleWebLinkClick(e, href)}>
       {children}
     </a>
   ),

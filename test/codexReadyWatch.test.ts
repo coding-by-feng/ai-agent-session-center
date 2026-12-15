@@ -4,6 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  codexInputOnScreen,
   CODEX_READY_POLL_MS,
   CODEX_READY_QUIET_MS,
   showsCodexInput,
@@ -129,5 +130,24 @@ describe('watchCodexReady', () => {
     vi.advanceTimersByTime(5_000);
     expect(onReady).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+// Dec 15 2026: the connecting and restore timeouts read Codex's current screen, so a Codex at its input in a folder
+// the trust record does not list is confirmed by what it shows, never a trust or update menu.
+describe('codexInputOnScreen', () => {
+  it('is true for the input row under the banner', () => {
+    expect(codexInputOnScreen([
+      '>_ OpenAI Codex (v0.177.4)', '  ~/Documents/interview-sim/simulator', '', '› Ask Codex to do anything', '',
+      '  GPT-6.3-Astra low · ~/Documents/interview-sim/simulator', '  ← for agents · ? for shortcuts      ⚠ 4 warnings · f2 to view',
+    ])).toBe(true);
+  });
+
+  it('is false for the trust prompt, an update menu or an empty screen', () => {
+    expect(codexInputOnScreen([
+      'Do you trust the contents of this directory?', '› 1. Yes, continue', '  2. No, quit', '  Press enter to continue',
+    ])).toBe(false);
+    expect(codexInputOnScreen(['✨ Update available!', '› 1. Update now', '  2. Skip'])).toBe(false);
+    expect(codexInputOnScreen(['', ''])).toBe(false);
   });
 });
