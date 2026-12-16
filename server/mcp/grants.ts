@@ -7,7 +7,8 @@
 // each call still writes an activity row saying a standing grant allowed it.
 //
 // Never for an `outward` tool (one whose effect leaves this Mac and cannot be recalled): such a grant is refused here
-// and never offered on a card. Nor for a card that allows one call only (`once`: a plain session's, selfAsk.ts).
+// and never offered on a card. Nor for a card that allows one call only (`once`). Since Dec 16 2026 a plain session's
+// card (selfAsk.ts) is not `once`: its grant is keyed by that session's own seat, for that one tool.
 // Grants live in `central-grants.json` beside `server-config.json` (atomic write, 0600),
 // read once, and are listed and removed in Settings → ADVANCED → Central sessions (GET/DELETE /api/mcp/grants).
 

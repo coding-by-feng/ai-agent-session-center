@@ -1319,6 +1319,12 @@
   flex-shrink: 0;
 }
 
+/* Kill beside Rename (Dec 16 2026): set apart from it by a fixed gap, never pushed to the row's far edge. */
+.switcherKillBtn {
+  flex-shrink: 0;
+  margin-left: 8px;
+}
+
 .switcherNameText {
   min-width: 0;
   overflow: hidden;
@@ -2864,6 +2870,40 @@
   .frameCollapseIcon {
     transition: none;
   }
+}
+
+/* A built-in frame's copy (RECENT, PINNED; Dec 16 2026): the room, and parent room, it sits in, one line under the
+   title, in the room's colour. Clear of the corner badges like the title. */
+.sessionTabRoomPath {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  padding: 0 18px;
+  box-sizing: border-box;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+/* A compact card is one row: the room line wraps onto a line of its own under the title, never beside it. */
+.sessionTabCard:has(> .sessionTabRoomPath) { flex-wrap: wrap; }
+.sessionTabRoomPath { flex: 1 0 100%; }
+.sessionTabCardCompact .sessionTabRoomPath { padding: 0 0 0 14px; }
+.sessionTabRoomDot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--room-color, var(--text-secondary));
+}
+.sessionTabRoomName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--room-color, var(--text-secondary)) 70%, var(--text-primary));
 }
 
 .sessionTabCardCompact .sessionTabTitle {

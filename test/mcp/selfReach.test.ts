@@ -209,7 +209,9 @@ describe('sending a prompt to another session', () => {
     expect(w.writes()).toEqual([]);
     const [c] = w.book.pending();
     const view = confirmView(c);
-    expect(view).toMatchObject({ tool: 'prompt_send', targetSessionId: 'near0001', detail: 'run the tests', fromSessionId: 'me000001', once: true });
+    expect(view).toMatchObject({ tool: 'prompt_send', targetSessionId: 'near0001', detail: 'run the tests', fromSessionId: 'me000001' });
+    // Dec 16 2026: not `once`, so the card offers Always allow.
+    expect(view).not.toHaveProperty('once');
     expect(view.summary).toMatch(/type a prompt into session/);
     w.book.answer(c.cardId, 'allow');
     await p;
@@ -225,15 +227,37 @@ describe('sending a prompt to another session', () => {
     expect(w.writes()).toEqual([]);
   });
 
-  it('asks every time: a standing grant is neither used nor made', async () => {
-    const add = vi.fn(() => true);
-    const w = world({ grants: { has: () => true, add, remove: () => false, list: () => [] } });
-    w.call('prompt_send', { to: 'near0001', text: 'go' });
+  // Dec 16 2026 (the person's choice): "Always allow" on a plain session's card, for that session and that action.
+  it('Always allow saves a grant for this session and this action; the next such call skips the card, another action asks', async () => {
+    const saved: Array<{ centralId: string; tool: string }> = [];
+    const store: GrantStore = {
+      has: (centralId, tool) => saved.some((g) => g.centralId === centralId && g.tool === tool),
+      add: (g) => { saved.push({ centralId: g.centralId, tool: g.tool }); return true; },
+      remove: () => false,
+      list: () => [],
+    };
+    const w = world({ grants: store });
+    const first = w.call('prompt_send', { to: 'near0001', text: 'go' });
     await tick();
     const [c] = w.book.pending();
-    expect(c).toBeDefined();
-    expect(answerCard(w.book, { add }, c.cardId, 'always', 'mac', () => null)).toBe('not-grantable');
-    expect(add).not.toHaveBeenCalled();
+    expect(answerCard(w.book, store, c.cardId, 'always', 'mac', () => null)).toMatchObject({ state: 'allowed' });
+    await first;
+    expect(saved).toEqual([{ centralId: w.seat.centralId, tool: 'prompt_send' }]);
+    // The same action again: no card, it is sent.
+    await w.call('prompt_send', { to: 'near0001', text: 'again' });
+    expect(w.book.pending()).toEqual([]);
+    expect(w.writes().map((x) => x.path)).toEqual(['/sessions/near0001/prompt', '/sessions/near0001/prompt']);
+    // Another action still asks.
+    w.call('task_delegate', { to: 'near0001', task: 'check the API' });
+    await tick();
+    expect(w.book.pending().map((r) => r.tool)).toEqual(['task_delegate']);
+  });
+
+  it("a grant for another central's seat is not this session's", async () => {
+    const w = world({ grants: { has: (centralId) => centralId === 'someone-else', add: () => true, remove: () => false, list: () => [] } });
+    w.call('prompt_send', { to: 'near0001', text: 'go' });
+    await tick();
+    expect(w.book.pending()).toHaveLength(1);
     expect(w.writes()).toEqual([]);
   });
 

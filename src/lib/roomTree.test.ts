@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  roomPathOf,
   childRoomsOf,
   nestProblem,
   normalizeRoomTree,
@@ -110,3 +111,19 @@ describe('roomsInTreeOrder', () => {
     expect(roomsInTreeOrder(list).map((r) => r.id)).toEqual(['a', 'orphan', 'b']);
   });
 });
+
+// Dec 16 2026: the room a session sits in, with its parent when it is a sub-room (RECENT and PINNED cards show it).
+describe('roomPathOf', () => {
+  const rooms = [
+    { id: 'p', name: 'Lessons', sessionIds: ['a'] },
+    { id: 'c', name: 'IT', sessionIds: ['b'], parentId: 'p' },
+    { id: 'o', name: 'Orphan', sessionIds: ['c'], parentId: 'gone' },
+  ];
+  it('names the room, and the parent before a sub-room', () => {
+    expect(roomPathOf(rooms, 'a')).toMatchObject({ room: { id: 'p' }, label: 'Lessons' });
+    expect(roomPathOf(rooms, 'b')).toMatchObject({ room: { id: 'c' }, parent: { id: 'p' }, label: 'Lessons › IT' });
+    expect(roomPathOf(rooms, 'c')).toMatchObject({ label: 'Orphan' });
+    expect(roomPathOf(rooms, 'nowhere')).toBeNull();
+  });
+});
+

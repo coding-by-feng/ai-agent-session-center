@@ -11,6 +11,11 @@
  * only: the task ledger reads a task's answer whole) reads assistant text up to that many characters
  * per entry instead of 16 KB; everything else keeps its cap.
  *
+ *   GET /api/sessions/:id/chat/entry?key=<entry key>  → { success: true, data: { key, text, truncated? } }
+ *
+ * One assistant reply whole (up to fullEntry.ts FULL_TEXT_MAX), for a page entry marked `truncated` (Dec 16 2026).
+ * 404 when the key names no assistant reply.
+ *
  * And what the session edited (AASC-44), from the edit calls in that same transcript:
  *
  *   GET /api/sessions/:id/changes            → { success: true, data: { files, total, cli, truncated? } }
@@ -51,6 +56,7 @@ import type { ChatPage, ChangedFile, SessionChanges } from '../../src/types/chat
 import { isLocalRequest } from '../requestLocality.js';
 import { canSeeSession } from '../sessionVisibility.js';
 import log from '../logger.js';
+import { readFullAssistantEntry } from './fullEntry.js';
 import { readClaudeChatPage } from './claudeTranscript.js';
 import { readCodexChatPage } from './codexTranscript.js';
 import { ASSISTANT_TEXT_CAP_MAX } from './chatEntries.js';
@@ -165,6 +171,32 @@ export function createChatRouter(deps: ChatRouterDeps): Router {
       }
       log.warn('api', `chat read failed: ${err instanceof Error ? err.message : String(err)}`);
       res.status(500).json({ success: false, error: 'Could not read the conversation' });
+    }
+  });
+
+  // Dec 16 2026: one reply whole, by the key its page gave it (a page carries 16K characters of each reply).
+  router.get('/sessions/:id/chat/entry', visibleSession, async (req: Request, res: Response) => {
+    const key = typeof req.query.key === 'string' ? req.query.key : '';
+    if (!/^\d{1,15}:\d{1,4}$/.test(key)) {
+      res.status(400).json({ success: false, error: 'key is an entry key from a chat page' });
+      return;
+    }
+    const session = res.locals.session as Session;
+    try {
+      const location = await locateTranscript(session as LocatorSession);
+      const whole = location ? await readFullAssistantEntry(location.path, location.cli, key) : null;
+      if (!whole) {
+        res.status(404).json({ success: false, error: 'No reply with that key' });
+        return;
+      }
+      res.json({ success: true, data: { key, ...whole } });
+    } catch (err) {
+      if (isMissingFile(err)) {
+        res.status(404).json({ success: false, error: 'No reply with that key' });
+        return;
+      }
+      log.warn('api', `chat entry read failed: ${err instanceof Error ? err.message : String(err)}`);
+      res.status(500).json({ success: false, error: 'Could not read the reply' });
     }
   });
 

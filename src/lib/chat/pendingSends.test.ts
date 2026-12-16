@@ -37,3 +37,13 @@ describe('visiblePendingSends', () => {
     expect(visiblePendingSends([{ ...q, seenInQueueAt: T + 1000 }], [], new Set(), T + 1000 + 30_000)).toHaveLength(1);
   });
 });
+
+// Dec 16 2026: Claude Code writes a long pasted prompt wrapped in <pasted_content>: the bubble still finds its row.
+describe('a pasted prompt’s row', () => {
+  it('answers its bubble through the <pasted_content> wrapper', async () => {
+    const { visiblePendingSends } = await import('./pendingSends');
+    const send = { id: 's1', text: 'Kason, I watched the entire video.\n\nMy honest impression…', images: 0, how: 'send' as const, at: 1000 };
+    const row = { kind: 'user', timestamp: 2000, text: '<pasted_content id="6cfb">\nKason, I watched the entire video.\n\nMy honest impression…\n</pasted_content>' };
+    expect(visiblePendingSends([send], [row as never], new Set(), 3000)).toEqual([]);
+  });
+});

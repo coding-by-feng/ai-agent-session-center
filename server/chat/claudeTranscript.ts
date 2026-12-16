@@ -13,6 +13,7 @@
  * (`<local-command-stdout>`), the caveat before them, `<task-notification>`s, system reminders and
  * skill bodies. They become `command` and `system` entries so real prompts stand alone.
  */
+import { unwrapPastedContent } from '../../src/lib/pastedContent.js';
 import type { ChatSystemKind } from '../../src/types/chat.js';
 import {
   assistantTextCap,
@@ -88,7 +89,8 @@ function userText(text: string, isMeta: boolean): ChatEntryDraft | null {
   const skill = RE_SKILL_BODY.exec(text);
   if (skill) return system('context', lastSegment(skill[1]), text);
   if (isMeta) return system('context', 'harness', text);
-  return { kind: 'user', ...cappedText(text) };
+  // A long paste's <pasted_content> tags (Dec 16 2026): the person's text, not the wrapper.
+  return { kind: 'user', ...cappedText(unwrapPastedContent(text)) };
 }
 
 /**

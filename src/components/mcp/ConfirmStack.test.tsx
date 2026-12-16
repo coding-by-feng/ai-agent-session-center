@@ -86,13 +86,14 @@ describe('ConfirmStack', () => {
       sessions: new Map([['me-1', { id: 'me-1', title: '★ Global\u202E central', projectPath: '/Users/me/dev/docs' } as unknown as Session]]),
     });
     render(<ConfirmStack />);
-    show(view({ centralId: 'seat-1', risk: 'steers', tool: 'prompt_send', detail: 'run the tests', fromSessionId: 'me-1', once: true }));
+    show(view({ centralId: 'seat-1', risk: 'steers', tool: 'prompt_send', detail: 'run the tests', fromSessionId: 'me-1' }));
     expect(screen.getByText('Session “★ Global central” wants to')).toBeInTheDocument();
     // The session picks its own title, so its folder and id are shown beside it.
     expect(screen.getByText(/docs · me-1/)).toBeInTheDocument();
     expect(screen.getByText('Written by the session')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Allow once' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Always allow/ })).toBeNull();
+    // Dec 16 2026: a session's card offers Always allow too, for that session and that action.
+    expect(screen.getByRole('button', { name: /Always allow prompt_send/ })).toBeInTheDocument();
   });
 
   it('labels a room central by the room name and a project central by its folder', () => {

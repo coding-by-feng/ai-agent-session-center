@@ -45,6 +45,11 @@ describe('Claude records → chat entries', () => {
     ]);
   });
 
+  it('shows a long paste as its text, without Claude Code’s <pasted_content> tags (Dec 16 2026)', async () => {
+    const entries = await entriesOf([claude.user('<pasted_content id="6cfb">\nKason, I watched the video.\n\nMy impression…\n</pasted_content>')]);
+    expect(bare(entries)).toEqual([{ kind: 'user', text: 'Kason, I watched the video.\n\nMy impression…' }]);
+  });
+
   it('gives keys unique in the file and the records’ own times', async () => {
     const records = [claude.user('one'), claude.assistant([claude.text('a'), claude.text('b')]), { type: 'user', message: { role: 'user', content: 'no time' } }];
     const entries = await entriesOf(records);

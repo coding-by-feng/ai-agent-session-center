@@ -134,3 +134,18 @@ export function normalizeRoomTree<T extends TreeRoom>(rooms: readonly T[]): read
     return next;
   });
 }
+
+/**
+ * The room `sessionId` sits in, with its parent when that room is a sub-room, and the words a card shows for it
+ * ("Lessons › IT"; Dec 16 2026, RECENT and PINNED cards). Null for a session in no room.
+ */
+export function roomPathOf<T extends TreeRoom & { name?: string }>(
+  rooms: readonly T[], sessionId: string,
+): { room: T; parent?: T; label: string } | null {
+  const room = rooms.find((r) => Array.isArray(r.sessionIds) && r.sessionIds.includes(sessionId));
+  if (!room) return null;
+  const nameOf = (r: T) => (typeof r.name === 'string' && r.name.trim() ? r.name.trim() : 'Unnamed room');
+  const parent = parentRoomOf(rooms, room);
+  return parent ? { room, parent, label: `${nameOf(parent)} › ${nameOf(room)}` } : { room, label: nameOf(room) };
+}
+

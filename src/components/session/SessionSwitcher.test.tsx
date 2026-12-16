@@ -1395,6 +1395,25 @@ describe('SessionSwitcher — built-in RECENT frame', () => {
     expect(numberIn(recent, 'AASC Codex Builder')).toBe(numberIn(aasc, 'AASC Codex Builder'));
   });
 
+  // Dec 16 2026: a RECENT copy says which room (and parent room) the session sits in; the card in its own room does not.
+  it("shows each copy's room, a sub-room with its parent, and nothing for a session in no room", () => {
+    const sub = makeRoom({ id: 'room-sub', name: 'Codex', sessionIds: ['b'], parentId: 'room-aasc', roomIndex: 3 });
+    const aasc = { ...roomAasc, sessionIds: ['qa'] };
+    const loose = makeSession({ sessionId: 'loose', title: 'Loose work', ...worked(3, 2) });
+    const { container } = renderSwitcher([qa, builder, sms, exm, loose], [roomSms, roomExm, aasc, sub]);
+    const recent = recentOf(container)!;
+    const pathOf = (title: string) => {
+      const card = within(recent).getByText(title).closest('button') as HTMLElement;
+      return card.querySelector('[data-testid="session-room-path"]')?.textContent ?? null;
+    };
+    expect(pathOf('AASC Q & A')).toBe('AASC');
+    expect(pathOf('AASC Codex Builder')).toBe('AASC › Codex');
+    expect(pathOf('SMS Fixing')).toBe('SMS OPS');
+    expect(pathOf('Loose work')).toBeNull();
+    // The card in its own room shows none: it already sits there.
+    expect(roomFrame(container, 'AASC').querySelector('[data-testid="session-room-path"]')).toBeNull();
+  });
+
   it('leaves out a session that only restarted (fresh lastActivityAt, no work)', () => {
     const { container } = renderSwitcher([qa, builder, sms, exm]);
     expect(titlesIn(recentOf(container)!)).not.toContain('Exmouth');
@@ -2539,12 +2558,12 @@ describe('SessionSwitcher — title actions row', () => {
     }
   });
 
-  // Nov 18 2026: rename sits by the name it renames, not in the row of actions.
-  it('puts Rename right after the name, and nothing else inside it', () => {
+  // Nov 18 2026: rename sits by the name it renames, not in the row of actions. Dec 16 2026: Kill follows it.
+  it('puts Rename right after the name, then Kill, and nothing else inside it', () => {
     const { container } = renderSwitcher();
     const name = nameOf(container);
     const buttons = [...name.querySelectorAll('button')];
-    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Rename session']);
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Rename session', 'Kill session']);
     fireEvent.click(buttons[0]);
     expect(screen.getByRole('textbox', { name: 'Session title' })).toBeInTheDocument();
   });
@@ -2596,6 +2615,19 @@ describe('SessionSwitcher — title actions row', () => {
       renderList();
       fireEvent.click(screen.getAllByTestId('session-tab-kill').find((k) => k.dataset.sessionId === 's1') as HTMLElement);
       expect(useUiStore.getState().activeModal).toBe(KILL_MODAL_ID);
+    });
+
+    // Dec 16 2026: Kill beside the title's Rename too, for the open session; none once it has ended.
+    it("the title's Kill opens the panel's confirm; an ended session has none", () => {
+      const { container, rerender } = render(
+        <SessionSwitcher currentSession={session} sessions={new Map([[session.sessionId, session]])} onSwitch={vi.fn()} />,
+      );
+      const kill = within(nameOf(container)).getByRole('button', { name: 'Kill session' });
+      fireEvent.click(kill);
+      expect(useUiStore.getState().activeModal).toBe(KILL_MODAL_ID);
+      act(() => useUiStore.getState().closeModal());
+      rerender(<SessionSwitcher currentSession={ended} sessions={new Map([[ended.sessionId, ended]])} onSwitch={vi.fn()} />);
+      expect(within(nameOf(container)).queryByRole('button', { name: 'Kill session' })).toBeNull();
     });
 
     it("opens the per-session confirm for another card, without switching to it", () => {

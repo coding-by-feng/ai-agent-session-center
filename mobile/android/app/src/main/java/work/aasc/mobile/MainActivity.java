@@ -37,6 +37,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(CallLayerPlugin.class);
         // Background calls (Dec 15 2026): a microphone foreground service while a call is live.
         registerPlugin(CallAudioPlugin.class);
+        // One kept-loaded page per computer (Dec 16 2026): a chip switches computers without a reload.
+        registerPlugin(ComputerViewsPlugin.class);
         // A cold start from the share sheet: the shell takes the item when it starts (AASC-21).
         ShareInbox.INSTANCE.accept(getIntent(), getPackageName());
         super.onCreate(savedInstanceState);
@@ -64,6 +66,9 @@ public class MainActivity extends BridgeActivity {
                 // The Mac's page laid over a call answers Back first (its own screens, then back to the call).
                 CallLayerPlugin layer = CallLayerPlugin.active;
                 if (layer != null && layer.handleBack()) return;
+                // A computer's kept page in front (ComputerViewsPlugin) answers Back next.
+                ComputerViewsPlugin views = ComputerViewsPlugin.active;
+                if (views != null && views.handleBack()) return;
                 WebView web = getBridge() == null ? null : getBridge().getWebView();
                 if (web == null || !BackRules.INSTANCE.asksPage(getBridge().getLocalUrl(), web.getUrl())) {
                     capacitorBack(this);
@@ -88,7 +93,13 @@ public class MainActivity extends BridgeActivity {
     /** A download from the WebView: only a Mac page's own file route, saved by DownloadManager with the page's cookie. */
     private void onDownload(String url, String userAgent, String contentDisposition, String mimeType, long length) {
         WebView web = getBridge() == null ? null : getBridge().getWebView();
-        if (web == null || !DownloadRules.INSTANCE.accepts(url, web.getUrl(), getBridge().getLocalUrl())) return;
+        if (web == null) return;
+        downloadFrom(web.getUrl(), url, userAgent, contentDisposition, mimeType);
+    }
+
+    /** A download from a page at `pageUrl` (the shell WebView's, or a computer's kept view, Dec 16 2026). */
+    public void downloadFrom(String pageUrl, String url, String userAgent, String contentDisposition, String mimeType) {
+        if (getBridge() == null || !DownloadRules.INSTANCE.accepts(url, pageUrl, getBridge().getLocalUrl())) return;
         String name = DownloadRules.INSTANCE.fileName(contentDisposition, "download");
         String cookie = CookieManager.getInstance().getCookie(url);
         // A Mac's pinned https origin: DownloadManager would trust only the system's CAs, so the app fetches it
@@ -113,6 +124,12 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    /** The app's own page is about to show (a share, a notification tap): no computer's kept page over it. */
+    private void hideComputerViews() {
+        ComputerViewsPlugin views = ComputerViewsPlugin.active;
+        if (views != null) views.hideEvery();
+    }
+
     /** Hand a back to the handler under `own` (Capacitor's App plugin: the WebView's history). */
     private void capacitorBack(OnBackPressedCallback own) {
         own.setEnabled(false);
@@ -125,6 +142,7 @@ public class MainActivity extends BridgeActivity {
         super.onNewIntent(intent);
         // Shared while running: the Mac's page may be showing, so go back to the shell to pick a session.
         if (ShareInbox.INSTANCE.accept(intent, getPackageName()) && getBridge() != null) {
+            hideComputerViews();
             getBridge().getWebView().loadUrl(getBridge().getLocalUrl() + "/?share=1");
             return;
         }
@@ -135,6 +153,7 @@ public class MainActivity extends BridgeActivity {
             String target = PushRules.INSTANCE.tapUrl(getBridge().getLocalUrl(), getBridge().getWebView().getUrl());
             if (target != null) {
                 returningForTap = true;
+                hideComputerViews();
                 getBridge().getWebView().loadUrl(target);
             }
         }
@@ -164,6 +183,9 @@ public class MainActivity extends BridgeActivity {
         // A Mac's page over a call: the shell (and its lock) shows again first when the lock is due.
         CallLayerPlugin layer = CallLayerPlugin.active;
         if (layer != null) layer.checkLock(pausedAt, System.currentTimeMillis());
+        // A computer's kept page in front: the same (ComputerViewsPlugin, Dec 16 2026).
+        ComputerViewsPlugin views = ComputerViewsPlugin.active;
+        if (views != null) views.checkLock(pausedAt, System.currentTimeMillis());
         String settings = getSharedPreferences(LockRules.PREFS, Context.MODE_PRIVATE).getString(LockRules.SETTINGS_KEY, null);
         String target = LockRules.INSTANCE.resumeUrl(
             settings, getBridge().getLocalUrl(), getBridge().getWebView().getUrl(), pausedAt, System.currentTimeMillis());

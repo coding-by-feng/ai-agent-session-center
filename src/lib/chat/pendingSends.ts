@@ -11,6 +11,7 @@
  * Each row answers one bubble, oldest first, so the same text sent twice waits for two rows.
  */
 import type { ChatEntry } from '@/types/chat';
+import { unwrapPastedContent } from '@/lib/pastedContent';
 
 export interface PendingSend {
   id: string;
@@ -34,7 +35,8 @@ export function normalizeSent(text: string): string {
 }
 
 function rowText(entry: ChatEntry): string | null {
-  if (entry.kind === 'user') return normalizeSent(entry.text);
+  // A long paste comes back wrapped in <pasted_content> (an older Mac's server does not unwrap it).
+  if (entry.kind === 'user') return normalizeSent(unwrapPastedContent(entry.text));
   if (entry.kind === 'command') {
     const name = entry.name.startsWith('/') ? entry.name : `/${entry.name}`;
     return normalizeSent(`${name} ${entry.args ?? ''}`);

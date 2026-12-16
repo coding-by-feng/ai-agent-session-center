@@ -19,7 +19,7 @@ import { detectFormFactor, readFormFactorProbe } from '../formFactor.js';
 import type { Haptic } from '../haptics.js';
 import type { BrowseResult } from '../lanRescan.js';
 import type { HttpRequester } from '../http.js';
-import type { AuthSession, CallAudio, CallBubble, CallLayer, PushHost, RawShare, ShellDeps, ShellOs } from '../native.js';
+import type { AuthSession, CallAudio, CallBubble, CallLayer, ComputerViews, PushHost, RawShare, ShellDeps, ShellOs } from '../native.js';
 import type { PushPermission } from '../pushRegistration.js';
 import type { HttpClient, HttpResponse } from '../pairingClient.js';
 
@@ -75,6 +75,27 @@ const ShellBridge = registerPlugin<ShellBridgePlugin>('ShellBridge');
 const AuthSessionNative = registerPlugin<AuthSessionPlugin>('AuthSession');
 const CallLayerNative = registerPlugin<CallLayerPlugin>('CallLayer');
 const CallAudioNative = registerPlugin<CallAudioPlugin>('CallAudio');
+
+/** Dec 16 2026: ComputerViewsPlugin.swift / ComputerViewsPlugin.kt. */
+interface ComputerViewsPlugin {
+  open(options: { id: string; url: string }): Promise<void>;
+  preload(options: { id: string; url: string }): Promise<void>;
+  show(options: { id: string }): Promise<{ shown?: boolean }>;
+  hideAll(): Promise<void>;
+  drop(options: { id: string }): Promise<void>;
+  addListener(event: 'shell', listener: (data: { url?: string | null }) => void): Promise<{ remove(): Promise<void> }>;
+}
+const ComputerViewsNative = registerPlugin<ComputerViewsPlugin>('ComputerViews');
+
+/** One kept-loaded WebView per computer (native). */
+const views: ComputerViews = {
+  open: (id, url) => ComputerViewsNative.open({ id, url }),
+  preload: (id, url) => ComputerViewsNative.preload({ id, url }),
+  show: async (id) => (await ComputerViewsNative.show({ id })).shown === true,
+  hideAll: () => ComputerViewsNative.hideAll(),
+  drop: (id) => ComputerViewsNative.drop({ id }),
+  onShell: (listener) => void ComputerViewsNative.addListener('shell', (data) => { if (typeof data?.url === 'string') listener(data.url); }),
+};
 
 const urlOf = (res: { url?: string | null } | undefined): string | null => (typeof res?.url === 'string' ? res.url : null);
 
@@ -245,6 +266,8 @@ export function capacitorDeps(): ShellDeps {
           callLayer,
           // Dec 15 2026: a live call keeps going with the app in the background or the phone locked.
           callAudio,
+          // Dec 16 2026: one loaded page per computer; a chip switches without a reload.
+          views,
         }
       : {}),
     ...(os === 'android'

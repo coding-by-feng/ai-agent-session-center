@@ -46,8 +46,9 @@ describe('SessionSwitcher in the Lite build', () => {
     expect(screen.queryByRole('button', { name: /Detach session/ })).not.toBeInTheDocument();
   });
 
-  it('keeps Kill, with its own button', () => {
+  // Dec 16 2026: Kill is beside the title's Rename and on the open session's card.
+  it('keeps Kill, with its own buttons', () => {
     open();
-    expect(screen.getByRole('button', { name: /Kill session/ })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Kill session/ }).length).toBeGreaterThanOrEqual(2);
   });
 });

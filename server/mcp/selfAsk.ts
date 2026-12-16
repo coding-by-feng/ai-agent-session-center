@@ -1,6 +1,7 @@
 // selfAsk.ts — what the person is asked before a plain session (a `self` seat) types into another session, hands it a
 // task or opens one (Dec 15 2026). A central does these without a card; a plain session's agent reads whatever its work
-// puts in front of it, so each one is the person's to allow. runTool.ts's gate calls `selfAsk` first, opens the card,
+// puts in front of it, so each one is the person's to allow (Dec 16 2026: or to allow for good, per session and
+// action, with Always allow; runTool.ts honours the grant after these rails ran). runTool.ts's gate calls `selfAsk` first, opens the card,
 // and calls it again after the allow (`stillAsAsked`): scope and the rails run both times.
 //
 // Every target must pass, or nothing is asked and nothing is sent: the person allows one call, as the card words it.

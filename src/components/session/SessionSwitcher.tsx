@@ -7,12 +7,13 @@ import HostedConnectionMenu from '@/components/hosted/HostedConnectionMenu';
  *        as mini robot cards (icon + title + project name + label).
  */
 import { useMemo, useCallback, useState, useRef, useEffect } from 'react';
-import type { Session } from '@/types';
+import type { Room, Session } from '@/types';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useUiStore, type SessionSortMode } from '@/stores/uiStore';
 import { useRemoteViewStore } from '@/stores/remoteViewStore';
 import { useRoomStore } from '@/stores/roomStore';
-import { subtreeSessionIds } from '@/lib/roomTree';
+import { roomPathOf, subtreeSessionIds } from '@/lib/roomTree';
+import { roomColor } from '@/lib/roomColor';
 import { useLabelStore } from '@/stores/labelStore';
 import { useQueueStore } from '@/stores/queueStore';
 import { useRoomDragReorder } from '@/hooks/useRoomDragReorder';
@@ -362,12 +363,14 @@ export default function SessionSwitcher({
   // The built-in frames (CENTRAL, PINNED, RECENT) list second copies of cards that are
   // also in their own rooms (see BuiltinFrame).
   // RECENT's copies also carry Put down (Nov 23 2026, recentPutDown.ts): out of RECENT for the rest of today.
+  // Dec 16 2026: a built-in frame's copy (RECENT, PINNED) says which room, and parent room, the session sits in.
   const copyCards = (list: Session[], { putDown = false, canDrag = true } = {}) =>
     list.map((s) => (
       <SessionTabCard
         key={s.sessionId}
         session={s}
         isCurrent={s.sessionId === currentSession.sessionId}
+        roomPath={roomPathOf(allRooms, s.sessionId)}
         isCopy
         canPutDown={putDown}
         canDrag={canDrag}
@@ -652,6 +655,20 @@ export default function SessionSwitcher({
                 <IconButton size="sm" label="Rename session" className={styles.switcherRenameBtn} onClick={beginHeaderEdit}>
                   <EditIcon />
                 </IconButton>
+                {/* Dec 16 2026: Kill beside Rename too (the card's ☠ shows only on hover), set apart by a fixed gap.
+                    The panel's own confirm, which then steps back to the session opened before. */}
+                {currentSession.status !== 'ended' && (
+                  <IconButton
+                    size="sm"
+                    tone="danger"
+                    label={tooltips.ctrlKill.label}
+                    description={tooltips.ctrlKill.description}
+                    className={styles.switcherKillBtn}
+                    onClick={() => useUiStore.getState().openModal(KILL_MODAL_ID)}
+                  >
+                    <SkullIcon />
+                  </IconButton>
+                )}
               </span>
               {/* Dec 15 2026: the title's icon row (Pin, Automation, Label, Remark, Pop out, Kill) is gone; Kill
                   moved to each card in the list below. Only Hands off stays, and only on a session that is hands
@@ -1109,8 +1126,11 @@ function SessionTabCard({
   isCompact,
   index,
   needsAttention,
+  roomPath = null,
 }: {
   session: Session;
+  /** A built-in frame's copy: the room (and parent room) the session sits in, drawn under the title (Dec 16 2026). */
+  roomPath?: { room: Room; parent?: Room; label: string } | null;
   /** The session this panel is showing — listed like the rest, marked apart. */
   isCurrent?: boolean;
   /** This card is a built-in frame's (PINNED, RECENT) second listing of the
@@ -1380,6 +1400,17 @@ function SessionTabCard({
             </span>
           )}
           {title}
+        </div>
+      )}
+      {roomPath && (
+        <div
+          className={styles.sessionTabRoomPath}
+          data-testid="session-room-path"
+          title={`Room: ${roomPath.label}`}
+          style={{ '--room-color': roomColor(roomPath.room) } as React.CSSProperties}
+        >
+          <span className={styles.sessionTabRoomDot} aria-hidden="true" />
+          <span className={styles.sessionTabRoomName}>{roomPath.label}</span>
         </div>
       )}
       {/* A task a central handed this session that is not over (server/mcp): the task id alone in a compact card. */}

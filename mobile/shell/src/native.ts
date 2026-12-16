@@ -200,4 +200,28 @@ export interface ShellDeps {
   callLayer?: CallLayer;
   /** Absent in the browser build: a call there lasts as long as the tab is in front (Dec 15 2026). */
   callAudio?: CallAudio;
+  /** Absent in the browser build: switching computers reloads the page there (Dec 16 2026). */
+  views?: ComputerViews;
+}
+
+/**
+ * Dec 16 2026: one native WebView per paired computer, kept loaded (ComputerViewsPlugin.swift / .kt), so a chip on
+ * the page's devices switcher brings another computer to the front without a reload. Each view is its own origin and
+ * its own sign-in: a page never sees another computer's. A chip for a loaded view is answered natively; anything else
+ * a page sends to the app's own page (a reauth, Call AASC, a chip for a computer not loaded) hides every view and
+ * comes here as `onShell`.
+ */
+export interface ComputerViews {
+  /** Load `url` in computer `id`'s view (made when needed) and bring it to the front. */
+  open(id: string, url: string): Promise<void>;
+  /** Load `url` in `id`'s view without showing it; a view already loaded is left as it is. */
+  preload(id: string, url: string): Promise<void>;
+  /** Bring `id`'s loaded view to the front; false when it has none. */
+  show(id: string): Promise<boolean>;
+  /** Hide every view: the app's own page shows. */
+  hideAll(): Promise<void>;
+  /** Forget `id`'s view (the computer was unpaired). */
+  drop(id: string): Promise<void>;
+  /** A view's page asked for the app's own page; the views are already hidden. */
+  onShell(listener: (url: string) => void): void;
 }

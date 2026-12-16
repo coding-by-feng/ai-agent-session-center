@@ -29,6 +29,8 @@
 // What is passed in (the registry, the sessions, the runtime, the store, the broadcast) keeps the module free of
 // the running server.
 
+import { selfCardOf } from './selfReach.js';
+import { sessionDisplayTitle } from '../../src/lib/sessionDisplayTitle.js';
 import express, { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
 import type { BuiltinSeatId, CentralSummary } from '../../src/types/central.js';
@@ -436,7 +438,14 @@ export function createCentralsRouter(deps: CentralsRouterDeps): CentralsRouter {
       notForCentral,
       send,
       grants: deps.grants,
-      centralName: (id) => registry.list().find((c) => c.centralId === id)?.name ?? null,
+      // Dec 16 2026: a plain session's seat (not in the list) is named after its session, for Settings' grants list.
+      centralName: (id) => {
+        const listed = registry.list().find((c) => c.centralId === id);
+        if (listed) return listed.name ?? null;
+        const seat = registry.byId(id);
+        const card = seat ? selfCardOf(seat, deps.sessions()) : null;
+        return card ? `Session “${sessionDisplayTitle(card)}”` : null;
+      },
     }),
   ];
   if (deliver) {

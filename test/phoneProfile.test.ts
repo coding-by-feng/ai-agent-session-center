@@ -132,6 +132,8 @@ describe('phoneRuleFor', () => {
     ['GET', '/alerts'], ['POST', '/alerts/a1/dismiss'],
     // The phone chat (AASC-41) and what a session edited (AASC-44), behind the /sessions/:id gate.
     ['GET', '/sessions/abc/chat'], ['GET', '/sessions/abc/changes'], ['GET', '/sessions/abc/changes/3'], ['GET', '/sessions/abc/context-breakdown'],
+    // One reply whole (Dec 16 2026).
+    ['GET', '/sessions/abc/chat/entry'],
     // AASC Cloud, read-only, through the Mac's connection (AASC-51).
     ['GET', '/phone-cloud/status'], ['GET', '/phone-cloud/browse'], ['GET', '/phone-cloud/resources/abc/versions'],
     // The Mac's agent CLIs (Oct 25 2026): versions, and the fixed `update` command (the router rate-limits).
