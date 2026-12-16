@@ -13,9 +13,13 @@ import type { BuiltinSeatId } from '@/types';
 
 export const SEAT_NAMES: Record<BuiltinSeatId, string> = { global: 'Global', agenda: 'Agenda', cleanup: 'Cleanup' };
 
-/** The agents a seat can start with (Dec 8 2026): Agenda runs Claude only. */
-export type SeatCli = 'claude' | 'codex';
-export const SEAT_CLIS: Record<BuiltinSeatId, readonly SeatCli[]> = { global: ['claude', 'codex'], agenda: ['claude'], cleanup: ['claude', 'codex'] };
+/** The agents a seat can start with (Dec 8 2026; OpenCode Dec 17 2026): Agenda runs Claude only. */
+export type SeatCli = 'claude' | 'codex' | 'opencode';
+export const SEAT_CLIS: Record<BuiltinSeatId, readonly SeatCli[]> = {
+  global: ['claude', 'codex', 'opencode'],
+  agenda: ['claude'],
+  cleanup: ['claude', 'codex', 'opencode'],
+};
 
 /** Shared, so the strip and the AGENDA tab show one state. */
 export const useSeatStarts = create<{ starting: Partial<Record<BuiltinSeatId, boolean>>; errors: Partial<Record<BuiltinSeatId, string>> }>(

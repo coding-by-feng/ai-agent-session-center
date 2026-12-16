@@ -1034,6 +1034,21 @@
 .switcherPanelButtons:empty {
   display: none;
 }
+/* The session's own ✎ Rename and ☠ Kill on the rail's usage line (Dec 17 2026), before the panel's buttons, which a
+   rule sets apart. The group takes the free space's left end (margin-left: auto); the panel buttons follow it. */
+.switcherSessionButtons {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+}
+.switcherSessionButtons + .switcherPanelButtons {
+  margin-left: 0;
+  padding-left: 0;
+  border-left: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+}
+.switcherSessionButtons + .switcherPanelButtons:empty {
+  display: none;
+}
 /* The Agenda button (Dec 5 2026) carries the open-task count as a small pill on its corner, so the button
    keeps the size of « ⌂ − beside it. The wrapper is the flex item (Tooltip wraps the button in a span). */
 .switcherAgendaBtn {
@@ -2271,10 +2286,11 @@
   padding: 8px 8px 6px;
 }
 
-/* A sub-room's frame (Dec 14 2026): drawn right after its parent's, set in by 8px with a thinner dashed border in the
-   same colour, so it reads as part of the room above. Its label stays the room colour. */
+/* A sub-room's frame (Dec 14 2026): drawn right after its parent's, set in by 8px per level (--room-depth, capped at 3
+   so a narrow rail keeps room for cards; Dec 17 2026) with a thinner dashed border in the same colour, so it reads as
+   part of the room above. Its label stays the room colour. */
 .subRoomGroup {
-  margin-left: 8px;
+  margin-left: calc(8px * var(--room-depth, 1));
   border-width: 1px;
   border-style: dashed;
   background: color-mix(in srgb, var(--room-color, transparent) 4%, transparent);
@@ -2300,7 +2316,7 @@
   gap: 8px;
   flex-shrink: 0;
   min-width: 0;
-  margin-left: 8px;
+  margin-left: calc(8px * var(--room-depth, 1));
   padding: 0 4px 0 10px;
   border: 1px dashed var(--room-color, var(--border-subtle));
   border-radius: 8px;
@@ -3447,11 +3463,17 @@
   flex: 0 0 100%;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 4px;
+  gap: 2px; /* 2px (Dec 17 2026): ✎ ☠ joined this line; the chips' own 4px hover inset keeps them apart */
   min-width: 0;
 }
 .switcherBarVertical .switcherUsageLine > * {
   flex: none;
+}
+/* Dec 17 2026: with ✎ ☠ on this line too, the two chips give way first (they shrink and cut their value with …);
+   the buttons never do. The chip wrappers (plan slot, the disk Tooltip span) are the flex items. */
+.switcherBarVertical .switcherUsageLine > :not(.switcherSessionButtons):not(.switcherPanelButtons) {
+  flex: 0 1 auto;
+  min-width: 0;
 }
 .switcherBarVertical .switcherUsageLine:empty {
   display: none;
@@ -3655,3 +3677,12 @@
 
 /* The tab strip's ⋯ menu (Dec 11 2026): COMMANDS, AI POPUPS and an idle AGENTS, last in the strip. */
 .moreTabs { display: inline-flex; flex-shrink: 0; }
+
+/* Dec 16 2026: CENTRAL with no central running: one line pointing at the header's + (BuiltinSeats). */
+.centralEmpty {
+  margin: 0;
+  padding: 4px 8px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  overflow-wrap: break-word;
+}

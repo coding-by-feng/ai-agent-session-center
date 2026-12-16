@@ -15,7 +15,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Tooltip from '@/components/ui/Tooltip';
 import Menu, { type MenuItem } from '@/components/ui/Menu';
-import { ClaudeIcon, CodexIcon } from '@/components/layout/CliBrandIcons';
+import { ClaudeIcon, CodexIcon, OpenCodeIcon } from '@/components/layout/CliBrandIcons';
 import { PhoneIcon } from '@/components/ui/icons';
 import { showToast } from '@/components/ui/ToastContainer';
 import { IS_LITE } from '@/lib/edition';
@@ -26,11 +26,12 @@ import { useMcpStore } from '@/stores/mcpStore';
 import { AASC_CALL_TARGET, useVoiceCallStore } from '@/stores/voiceCallStore';
 import { codexVoiceSessionTitle, useAgentVoiceStore } from '@/stores/agentVoiceStore';
 import { useSessionStore } from '@/stores/sessionStore';
+import type { CentralSummary } from '@/types';
 import styles from '@/styles/modules/Header.module.css';
 
 const VOICE_SETTINGS = '/api/voice/settings';
 
-interface CallableGlobal { centralId: string; name: string; cli: 'claude' | 'codex' }
+interface CallableGlobal { centralId: string; name: string; cli: CentralSummary['cli'] }
 
 /** The running Global centrals a call may go to, oldest first, as one string so the list re-renders only when it changes. */
 function useCallableGlobals(): CallableGlobal[] {
@@ -48,7 +49,7 @@ function useCallableGlobals(): CallableGlobal[] {
   );
   return useMemo(
     () => (key === '' ? [] : key.split('\n').map((line) => {
-      const [centralId, name, cli] = JSON.parse(line) as [string, string, 'claude' | 'codex'];
+      const [centralId, name, cli] = JSON.parse(line) as [string, string, CentralSummary['cli']];
       return { centralId, name, cli };
     })),
     [key],
@@ -104,7 +105,7 @@ export default function CallAascButton() {
       kind: 'radio',
       id: g.centralId,
       label: g.name,
-      icon: g.cli === 'codex' ? <CodexIcon size={13} /> : <ClaudeIcon size={13} />,
+      icon: g.cli === 'codex' ? <CodexIcon size={13} /> : g.cli === 'opencode' ? <OpenCodeIcon size={13} /> : <ClaudeIcon size={13} />,
       hint: `Call ${g.name}: it answers calls from now on`,
       checked: g.centralId === chosen,
       onSelect: () => void callThrough(g.centralId),

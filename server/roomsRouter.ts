@@ -164,7 +164,7 @@ export function createRoomsService(deps: RoomsServiceDeps): RoomsService {
       respondNotFound(res, 'Room');
       return;
     }
-    // Sub-rooms (Dec 14 2026): the parent is a room the caller sees, and the nest keeps the tree one level deep.
+    // Sub-rooms (Dec 14 2026): the parent is a room the caller sees, and the nest makes no cycle (any depth, Dec 17).
     const parentId = op.type === 'nest' || op.type === 'create' ? op.parentId ?? null : null;
     if (parentId !== null && !visibleIds.has(parentId)) {
       respondNotFound(res, 'Room');
@@ -172,10 +172,6 @@ export function createRoomsService(deps: RoomsServiceDeps): RoomsService {
     }
     const whole = mirror.get().rooms;
     if (op.type === 'nest' && nestProblem(whole, op.roomId, op.parentId) !== null && visibleIds.has(op.roomId)) {
-      res.status(409).json({ ok: false, error: 'nest-refused' });
-      return;
-    }
-    if (op.type === 'create' && parentId !== null && whole.find((r) => r.id === parentId)?.parentId !== undefined) {
       res.status(409).json({ ok: false, error: 'nest-refused' });
       return;
     }

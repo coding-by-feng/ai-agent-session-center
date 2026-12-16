@@ -427,11 +427,18 @@ describe('sub-rooms', () => {
     expect(opsSent(h)).toEqual([{ type: 'create', name: 'API', parentId: 'r1' }]);
   });
 
-  it('room_create refuses a parent that is itself a sub-room, or one the central cannot see', async () => {
+  // Dec 17 2026: any depth.
+  it('room_create makes a sub-room of a sub-room, and refuses a parent the central cannot see', async () => {
     const h = world({ rooms: withSub() });
-    expect((await runRefused('room_create', { name: 'Deep', parentId: 'r1a' }, h.ctx)).code).toBe('INVALID');
+    await run('room_create', { name: 'Deep', parentId: 'r1a' }, h.ctx);
     expect((await runRefused('room_create', { name: 'Ghost', parentId: 'nope' }, h.ctx)).code).toBe('NOT_FOUND');
-    expect(opsSent(h)).toEqual([]);
+    expect(opsSent(h)).toEqual([{ type: 'create', name: 'Deep', parentId: 'r1a' }]);
+  });
+
+  it('a room central creates a sub-room under any room below its own', async () => {
+    const own = world({ kind: 'room', scopeRef: 'r1', rooms: withSub() });
+    await run('room_create', { name: 'Deeper', parentId: 'r1a' }, own.ctx);
+    expect(opsSent(own)).toEqual([{ type: 'create', name: 'Deeper', parentId: 'r1a' }]);
   });
 
   it('a room central creates a sub-room in its own room only', async () => {
@@ -496,10 +503,13 @@ describe('sub-rooms', () => {
     ]);
   });
 
-  it('room_nest refuses one level deeper, a room with sub-rooms, itself, and any central but a global one', async () => {
+  it('room_nest goes any depth, and refuses a cycle, itself, and any central but a global one', async () => {
+    const deep = world({ rooms: withSub() });
+    await run('room_nest', { roomId: 'r2', parentId: 'r1a' }, deep.ctx);
+    await run('room_nest', { roomId: 'r1', parentId: 'r2' }, deep.ctx);
+    expect(opsSent(deep)).toEqual([{ type: 'nest', roomId: 'r2', parentId: 'r1a' }, { type: 'nest', roomId: 'r1', parentId: 'r2' }]);
     const h = world({ rooms: withSub() });
-    expect((await runRefused('room_nest', { roomId: 'r2', parentId: 'r1a' }, h.ctx)).code).toBe('INVALID');
-    expect((await runRefused('room_nest', { roomId: 'r1', parentId: 'r2' }, h.ctx)).code).toBe('INVALID');
+    expect((await runRefused('room_nest', { roomId: 'r1', parentId: 'r1a' }, h.ctx)).code).toBe('INVALID');
     expect((await runRefused('room_nest', { roomId: 'r2', parentId: 'r2' }, h.ctx)).code).toBe('INVALID');
     const room = world({ kind: 'room', scopeRef: 'r1', rooms: withSub() });
     expect((await runRefused('room_nest', { roomId: 'r1a', parentId: null }, room.ctx)).code).toBe('DENIED');

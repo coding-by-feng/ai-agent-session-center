@@ -608,7 +608,8 @@ function createDecision(ctx: ToolContext, input: RouteInput, c: CreateInput): Ro
   const resolved = launchRefusal(real, c.known, c.home);
   if (resolved !== null) throw new ToolError('DENIED', resolved, 'Pick a project folder inside the home folder.');
 
-  const cli: CliKind = input.cli ?? profile.cli ?? ctx.central.cli;
+  // An OpenCode central (Dec 17 2026) opens Claude sessions unless told otherwise: its workers run Claude or Codex only.
+  const cli: CliKind = input.cli ?? profile.cli ?? (ctx.central.cli === 'opencode' ? 'claude' : ctx.central.cli);
   const sameCli = profile.cli === cli;
   const model = input.model ?? (sameCli ? flagModel(profile.model) : null);
   const effort = sameCli ? flagEffort(profile.effort) : null;

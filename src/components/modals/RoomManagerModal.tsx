@@ -11,7 +11,7 @@ import { useMemo, useState } from 'react';
 import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
 import NativeSelect, { type NativeSelectOption } from '@/components/ui/NativeSelect';
-import { childRoomsOf, topLevelRooms } from '@/lib/roomTree';
+import { ancestorsOf, childRoomsOf, depthOf, roomsInTreeOrder, subtreeRoomIds } from '@/lib/roomTree';
 import { deleteRoomMessage } from '@/lib/roomDeleteMessage';
 import { ROOM_MANAGER_MODAL_ID } from '@/lib/quickCreate';
 import { useRoomStore, type Room } from '@/stores/roomStore';
@@ -28,18 +28,22 @@ function inListOrder(rooms: readonly Room[]): Room[] {
     .map((entry) => entry.room);
 }
 
-/** Top-level rooms in list order, each followed by its sub-rooms (Dec 14 2026). */
+/** Rooms in list order, each followed by the rooms below it, depth first (Dec 14 2026; any depth, Dec 17). */
 function inTreeOrder(rooms: readonly Room[]): Room[] {
-  return inListOrder(topLevelRooms(rooms)).flatMap((room) => [room, ...inListOrder(childRoomsOf(rooms, room.id))]);
+  return roomsInTreeOrder(inListOrder(rooms));
 }
+
+/** "Inside Lessons › IT": a room's whole path, for a parent choice. */
+const pathOf = (rooms: readonly Room[], room: Room): string => [...ancestorsOf(rooms, room).reverse(), room].map((r) => r.name).join(' › ');
 
 const TOP_LEVEL = '';
 
-/** Where a room can go: top level, or inside any other top-level room. */
+/** Where a room can go: top level, or inside any room that is not the room itself or below it (any depth). */
 function parentOptions(rooms: readonly Room[], except?: string): NativeSelectOption[] {
+  const below = new Set(except === undefined ? [] : subtreeRoomIds(rooms, except));
   return [
     { value: TOP_LEVEL, label: 'Top level' },
-    ...inListOrder(topLevelRooms(rooms)).filter((r) => r.id !== except).map((r) => ({ value: r.id, label: `Inside ${r.name}` })),
+    ...inTreeOrder(rooms).filter((r) => !below.has(r.id)).map((r) => ({ value: r.id, label: `Inside ${pathOf(rooms, r)}` })),
   ];
 }
 
@@ -83,7 +87,7 @@ export default function RoomManagerModal() {
             placeholder="New room name"
             aria-label="New room name"
           />
-          {topLevelRooms(rooms).length > 0 && (
+          {rooms.length > 0 && (
             <NativeSelect
               aria-label="Where the new room goes"
               value={rooms.some((r) => r.id === newParent) ? newParent : TOP_LEVEL}
@@ -101,14 +105,18 @@ export default function RoomManagerModal() {
             {ordered.map((room) => {
               const count = liveCount(room);
               const subs = childRoomsOf(rooms, room.id).length;
-              const isSub = room.parentId !== undefined && rooms.some((r) => r.id === room.parentId);
+              const depth = depthOf(rooms, room);
+              const isSub = depth > 0;
               const rowClass = isSub ? `${styles.row} ${styles.subRow}` : styles.row;
+              const rowStyle = isSub ? ({ '--room-depth': Math.min(depth, 3) } as React.CSSProperties) : undefined;
               if (deleting === room.id) {
                 return (
-                  <li key={room.id} className={rowClass}>
+                  <li key={room.id} className={rowClass} style={rowStyle}>
                     <span className={styles.confirm}>
                       Delete “{room.name}”? {deleteRoomMessage(count)}
-                      {subs > 0 && (subs === 1 ? ' Its sub-room becomes a room of its own.' : ` Its ${subs} sub-rooms become rooms of their own.`)}
+                      {subs > 0 && (isSub
+                        ? (subs === 1 ? ' Its sub-room moves up one level.' : ` Its ${subs} sub-rooms move up one level.`)
+                        : (subs === 1 ? ' Its sub-room becomes a room of its own.' : ` Its ${subs} sub-rooms become rooms of their own.`))}
                     </span>
                     <span className={styles.actions}>
                       <Button variant="danger" size="sm" onClick={() => { useRoomStore.getState().deleteRoom(room.id); setDeleting(null); }}>
@@ -121,7 +129,7 @@ export default function RoomManagerModal() {
               }
               if (editing?.id === room.id) {
                 return (
-                  <li key={room.id} className={rowClass}>
+                  <li key={room.id} className={rowClass} style={rowStyle}>
                     <form className={styles.rename} onSubmit={(e) => { e.preventDefault(); commitRename(); }}>
                       <input
                         className={styles.input}
@@ -139,11 +147,11 @@ export default function RoomManagerModal() {
                 );
               }
               return (
-                <li key={room.id} className={rowClass}>
+                <li key={room.id} className={rowClass} style={rowStyle}>
                   <span className={styles.name}>{room.name}</span>
                   <span className={styles.count}>{count} session{count === 1 ? '' : 's'}</span>
-                  {/* Sub-rooms (Dec 14 2026): a room with sub-rooms of its own stays top-level (one level). */}
-                  {subs === 0 && parentOptions(rooms, room.id).length > 1 && (
+                  {/* Sub-rooms (Dec 14 2026; any depth Dec 17): its own sub-rooms go with it. */}
+                  {parentOptions(rooms, room.id).length > 1 && (
                     <NativeSelect
                       aria-label={`Where room ${room.name} sits`}
                       value={isSub ? room.parentId! : TOP_LEVEL}

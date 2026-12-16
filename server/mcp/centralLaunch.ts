@@ -31,8 +31,8 @@ import { isMcpEnabled } from './runtime.js';
 import {
   ToolError,
   type CentralKind,
+  type CentralCli,
   type CentralRecord,
-  type CliKind,
   type SessionCentralMarker,
 } from './types.js';
 
@@ -117,15 +117,15 @@ function firstWordOf(command: string): string {
 // ---------------------------------------------------------------------------
 
 /**
- * The CLI a launch line starts: its first word when that is a bare `claude` or `codex`, else null. The same
- * rule as the status-line tap and `--no-daemon`: a path, a quoted word, `npx claude` or `FOO=1 claude` is not
- * one, because `applyCentralLaunch` puts its flags only on a bare command word.
+ * The CLI a launch line starts: its first word when that is a bare `claude`, `codex` or (Dec 17 2026) `opencode`,
+ * else null. The same rule as the status-line tap and `--no-daemon`: a path, a quoted word, `npx claude` or
+ * `FOO=1 claude` is not one, because `applyCentralLaunch` puts its flags only on a bare command word.
  */
-export function centralCliOf(line: string): CliKind | null {
+export function centralCliOf(line: string): CentralCli | null {
   const [first] = simpleCommands(line)[0] ?? [];
   if (first === undefined) return null;
   const word = line.slice(first.start, first.end);
-  return word === 'claude' || word === 'codex' ? word : null;
+  return word === 'claude' || word === 'codex' || word === 'opencode' ? word : null;
 }
 
 /** The scope the central gets: null for a global one, a room that exists, or a normalized project folder. */
@@ -219,11 +219,11 @@ export function prepareCentralLaunch(
     const word = firstWordOf(ctx.command);
     throw new CentralLaunchError(
       400,
-      `A central session must launch a bare claude or codex command, not ${word === '' ? 'an empty one' : `"${word}"`}`,
+      `A central session must launch a bare claude or codex command (or opencode), not ${word === '' ? 'an empty one' : `"${word}"`}`,
     );
   }
   if (input.kind === 'agenda' && cli !== 'claude') {
-    throw new CentralLaunchError(400, 'The Agenda session must launch claude: codex keeps its own shell and file tools');
+    throw new CentralLaunchError(400, `The Agenda session must launch claude: ${cli} keeps its own shell and file tools`);
   }
   const scopeRef = scopeRefOf(input, ctx);
   if (!isMcpEnabled()) {
@@ -431,12 +431,13 @@ export function discardCentralTerminal(
 }
 
 /**
- * A stored command typed as a central's launch: a path to `claude` or `codex` in front becomes the bare word,
- * so `applyCentralLaunch` can put the flags on it (ps records Codex as its native binary's full path). The
- * same normalization the resume line gets (`buildResumeCommand`); everything else is left as it is.
+ * A stored command typed as a central's launch: a path to `claude`, `codex` or `opencode` in front becomes the bare
+ * word, so `applyCentralLaunch` can put the flags on it (ps records Codex as its native binary's full path) and the
+ * relaunch is still read as that central's CLI. The same normalization the resume line gets (`buildResumeCommand`);
+ * everything else is left as it is.
  */
 export function bareCliCommand(line: string): string {
-  return line.replace(/^(\s*)\S*\/(claude|codex)(?=\s|$)/, '$1$2');
+  return line.replace(/^(\s*)\S*\/(claude|codex|opencode)(?=\s|$)/, '$1$2');
 }
 
 // ---------------------------------------------------------------------------

@@ -9,6 +9,7 @@ import { createTerminalSession, getAllSessions } from '../sessionStore.js';
 import { closeTerminal, createTerminal, getTerminals } from '../sshManager.js';
 import { checkTerminalCapacity } from '../terminalCapacity.js';
 import { createBuiltinSeats, type BuiltinSeats, type SeatLaunch } from './builtinSeats.js';
+import type { CentralCli } from './types.js';
 import { discardCentralTerminal, prepareCentralLaunch, spawnCentralTerminal } from './centralLaunch.js';
 import { isSessionRestarting } from '../sessionRestart.js';
 import { builtinSeatFolder } from './runtime.js';
@@ -103,9 +104,9 @@ export function serverBuiltinSeats(): BuiltinSeats {
 /**
  * Dec 16 2026: one more Global central, beside the seat's, with this agent. It holds no seat: it is an ordinary named
  * global central that starts in the Global seat's folder (no project's instructions reach it). Claude starts with the
- * seat's defaults (sonnet, medium); Codex with its own.
+ * seat's defaults (sonnet, medium); Codex and (Dec 17 2026) OpenCode with their own: no model or effort flags.
  */
-export async function launchAnotherGlobal(cli: 'claude' | 'codex'): Promise<string> {
+export async function launchAnotherGlobal(cli: CentralCli): Promise<string> {
   const name = nextGlobalName(centrals.list().filter((c) => c.kind === 'global').map((c) => c.name));
   const made = await launch(cli === 'claude' ? { seat: 'global', cli, model: 'sonnet', effort: 'medium' } : { seat: 'global', cli, model: undefined, effort: undefined }, name);
   return made.sessionId;

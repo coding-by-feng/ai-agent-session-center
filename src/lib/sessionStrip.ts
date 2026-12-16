@@ -22,7 +22,7 @@ export type StripItem =
   | { type: 'session'; session: Session }
   // `sub`: a sub-room's frame (Dec 14 2026), drawn right after its parent's and indented; it takes no part in room
   // reordering (it follows its parent). `subtreeCount`: a parent's sessions plus its sub-rooms' (what its header counts).
-  | { type: 'room'; room: Room; sessions: Session[]; color: string; sub?: boolean; subtreeCount?: number }
+  | { type: 'room'; room: Room; sessions: Session[]; color: string; sub?: boolean; subtreeCount?: number; depth?: number }
   // The built-in RECENT frame. Not a Room: nothing stores it, and it is not
   // part of room reordering (only type 'room' is).
   | { type: 'recent'; sessions: Session[] }
@@ -214,21 +214,31 @@ export function buildStripItems({
   // world-space room slot; see Room.roomIndex). Falling back to roomIndex, then
   // array order, keeps existing rooms in their visible order until the user
   // first reorders one.
-  // Sub-rooms (Dec 14 2026) follow their parent's frame, in their own list order; a parent shows when it or one of its
-  // sub-rooms has a session to list. A sub-room with no colour of its own takes its parent's.
+  // Sub-rooms (Dec 14 2026) follow their parent's frame, in their own list order, depth first (any depth, Dec 17
+  // 2026; `depth` 1 for a sub-room, 2 below it…). A room shows when it or a room below it has a session to list; an
+  // empty sub-room only when `showEmptySubRoom` keeps it. A sub-room with no colour of its own takes its parent's.
   const inRoom = (room: Room): Session[] => filtered.filter((s) => room.sessionIds.includes(s.sessionId));
-  for (const room of roomsInListOrder(topLevelRooms(rooms))) {
+  type Node = { room: Room; own: Session[]; count: number; children: Node[] };
+  const seen = new Set<string>();
+  const build = (room: Room): Node => {
+    seen.add(room.id);
+    const children = roomsInListOrder(childRoomsOf(rooms, room.id)).filter((c) => !seen.has(c.id)).map(build);
     const own = inRoom(room);
-    const subs = roomsInListOrder(childRoomsOf(rooms, room.id))
-      .map((sub) => ({ sub, sessions: inRoom(sub) }))
-      .filter((x) => x.sessions.length > 0 || showEmptySubRoom?.(x.sub));
-    if (own.length === 0 && subs.every((x) => x.sessions.length === 0)) continue;
-    const color = roomColor(room);
-    const subtreeCount = own.length + subs.reduce((n, x) => n + x.sessions.length, 0);
-    items.push({ type: 'room', room, sessions: own, color, subtreeCount });
-    for (const { sub, sessions } of subs) {
-      items.push({ type: 'room', room: sub, sessions, color: sub.color ?? color, sub: true });
+    return { room, own, count: own.length + children.reduce((n, c) => n + c.count, 0), children };
+  };
+  const emit = (node: Node, depth: number, parentColor: string): void => {
+    const color = depth === 0 ? roomColor(node.room) : node.room.color ?? parentColor;
+    items.push({
+      type: 'room', room: node.room, sessions: node.own, color, subtreeCount: node.count,
+      ...(depth > 0 ? { sub: true, depth } : {}),
+    });
+    for (const child of node.children) {
+      if (child.count > 0 || showEmptySubRoom?.(child.room)) emit(child, depth + 1, color);
     }
+  };
+  for (const room of roomsInListOrder(topLevelRooms(rooms))) {
+    const node = build(room);
+    if (node.count > 0) emit(node, 0, '');
   }
 
   for (const session of filtered) {

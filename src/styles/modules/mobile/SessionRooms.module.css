@@ -13,7 +13,8 @@
 /* A sub-room's group (Dec 14 2026): drawn right after its parent's and set in by 16px, so it reads as part of the
    room above. It has no ≡ (it follows its parent's order) and folds away with its parent. */
 .subRoomGroup {
-  margin-left: 16px;
+  /* 16px per level, capped at 3 levels so a phone keeps room for cards (Dec 17 2026). */
+  margin-left: calc(16px * var(--room-depth, 1));
 }
 
 /* While a room is carried, every group gets a translate (0 for the ones that

@@ -101,7 +101,8 @@ interface McpState {
 }
 
 const KINDS: ReadonlySet<string> = new Set<CentralKind>(['global', 'room', 'project', 'agenda']);
-const CLIS: ReadonlySet<string> = new Set(['claude', 'codex']);
+/** The agents a central can run (OpenCode since Dec 17 2026): a row naming another is not one. */
+const CLIS: ReadonlySet<string> = new Set<CentralSummary['cli']>(['claude', 'codex', 'opencode']);
 
 /** A row's count of live own workers: a whole number from 0 up, and 0 when a server older than P4 sends none. */
 const workerCountOf = (v: unknown): number => (typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : 0);

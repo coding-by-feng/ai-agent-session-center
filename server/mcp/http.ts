@@ -56,6 +56,7 @@ import type { Ledger, TaskState } from './ledger.js';
 import { MCP_CLIENT_PREFIX } from './policy.js';
 import { isMcpEnabled } from './runtime.js';
 import { workers as serverWorkers, type WorkerRegistry } from './workers.js';
+import { CENTRAL_CLIS, type CentralCli } from './types.js';
 
 /** What the centrals feed sends: the whole list of live centrals, as GET answers it. */
 export interface CentralsUpdateMessage {
@@ -77,7 +78,7 @@ export interface DashboardDeliver {
 export interface DashboardSeats {
   seatOf: (centralId: string) => BuiltinSeatId | null;
   running: (centralId: string) => string | null;
-  start: (seat: BuiltinSeatId, opts?: { cli?: 'claude' | 'codex' }) => Promise<string>;
+  start: (seat: BuiltinSeatId, opts?: { cli?: CentralCli }) => Promise<string>;
   /** A seat now names another central: windows re-read which row is which seat. */
   onChange?: (listener: () => void) => () => void;
 }
@@ -89,7 +90,7 @@ export interface CentralsRouterDeps {
    * Dec 16 2026: start one more Global central (named "Global 2", "Global 3"…) with this agent; answers its session.
    * Without it the route answers 404.
    */
-  anotherGlobal?: (cli: 'claude' | 'codex') => Promise<string>;
+  anotherGlobal?: (cli: CentralCli) => Promise<string>;
   /** The registry the server runs on: read for the rows, listened to for the feed. */
   registry: Pick<CentralRegistry, 'list' | 'onChange' | 'byId'>;
   /** Every session card, to find the one each central runs in. */
@@ -329,10 +330,10 @@ export function createCentralsRouter(deps: CentralsRouterDeps): CentralsRouter {
       res.status(404).json({ ok: false, error: 'Not found' });
       return;
     }
-    // `cli` (Dec 8 2026): start it with this agent, kept for the next start. Agenda runs Claude only.
-    const body = z.object({ start: z.literal(true), cli: z.enum(['claude', 'codex']).optional() }).strict().safeParse(req.body);
-    if (!body.success || (seat === 'agenda' && body.data.cli === 'codex')) {
-      res.status(400).json({ ok: false, error: 'The body must be JSON: { "start": true }, with an optional "cli": "claude" or "codex" (Agenda: claude).' });
+    // `cli` (Dec 8 2026; OpenCode Dec 17 2026): start it with this agent, kept for the next start. Agenda runs Claude only.
+    const body = z.object({ start: z.literal(true), cli: z.enum(CENTRAL_CLIS).optional() }).strict().safeParse(req.body);
+    if (!body.success || (seat === 'agenda' && body.data.cli !== undefined && body.data.cli !== 'claude')) {
+      res.status(400).json({ ok: false, error: 'The body must be JSON: { "start": true }, with an optional "cli": "claude", "codex" or "opencode" (Agenda: claude).' });
       return;
     }
     try {
@@ -350,9 +351,9 @@ export function createCentralsRouter(deps: CentralsRouterDeps): CentralsRouter {
       res.status(404).json({ ok: false, error: 'Not found' });
       return;
     }
-    const body = z.object({ another: z.literal(true), cli: z.enum(['claude', 'codex']) }).strict().safeParse(req.body);
+    const body = z.object({ another: z.literal(true), cli: z.enum(CENTRAL_CLIS) }).strict().safeParse(req.body);
     if (!body.success) {
-      res.status(400).json({ ok: false, error: 'The body must be JSON: { "another": true, "cli": "claude" or "codex" }.' });
+      res.status(400).json({ ok: false, error: 'The body must be JSON: { "another": true, "cli": "claude", "codex" or "opencode" }.' });
       return;
     }
     try {

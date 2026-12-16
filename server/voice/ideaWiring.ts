@@ -17,6 +17,7 @@ import { pendingFilings } from '../mcp/pendingFiling.js';
 import type { PromptRequest, PromptResult } from '../promptSubmit.js';
 import { runIdea, type FileOutcome, type IdeaActionDeps, type IdeaSession } from './ideaActions.js';
 import type { IdeaRoute } from './ideaRoute.js';
+import { ancestorsOf } from '../../src/lib/roomTree.js';
 
 /** How long a new session gets to start before its idea goes into its queue instead. */
 export const START_WAIT_MS = 90_000;
@@ -175,10 +176,7 @@ export function ideaHandler(submit: (req: PromptRequest) => Promise<PromptResult
     const s = session(sessionId);
     if (!s) return 'That session is gone, so nothing was sent.';
     const all = await rooms().catch(() => []);
-    const labels = new Map(all.map((r) => {
-      const parent = r.parentId === undefined ? undefined : all.find((p) => p.id === r.parentId);
-      return [r.id, parent ? `${parent.name} / ${r.name}` : r.name] as const;
-    }));
+    const labels = new Map(all.map((r) => [r.id, [...ancestorsOf(all, r).reverse(), r].map((x) => x.name).join(' / ')] as const));
     return runIdea(route, text, await ideaSessionOf(s), isLocal, createIdeaDeps(submit, labels, isLocal));
   };
 }

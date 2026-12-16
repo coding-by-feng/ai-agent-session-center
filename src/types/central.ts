@@ -60,7 +60,8 @@ export interface CentralSummary {
   centralId: string;
   kind: CentralKind;
   scopeRef: string | null;
-  cli: 'claude' | 'codex';
+  /** The agent it runs; `opencode` since Dec 17 2026. */
+  cli: 'claude' | 'codex' | 'opencode';
   sessionId: string | null;
   toolsets: string[];
   createdAt: number;

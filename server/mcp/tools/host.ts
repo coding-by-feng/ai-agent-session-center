@@ -31,6 +31,7 @@ import {
   writtenFolder, refOf } from './define.js';
 import { scrubSecrets } from './scrub.js';
 import { ago, compactPath } from './views.js';
+import { subtreeRoomIds } from '../../../src/lib/roomTree.js';
 
 // ---------------------------------------------------------------------------
 // aasc_config
@@ -252,10 +253,13 @@ function savedInScope(ctx: ToolContext, rooms: ReturnType<ToolContext['rooms']>)
 function roomsOfSaved(ctx: ToolContext, rooms: readonly SavedRoom[], visible: ReadonlySet<string>): SavedRoom[] {
   const { kind, scopeRef } = ctx.central;
   if (kind === 'global') return rooms.map((r) => ({ ...r, sessionIds: [...r.sessionIds] }));
-  // A sub-room taken out, or put in another room, since the save is no longer this central's (Dec 15 2026).
-  const now = new Map(ctx.rooms().map((r) => [r.id, r]));
+  // A sub-room taken out, or put in another room, since the save is no longer this central's (Dec 15 2026). Any depth
+  // below its room counts (Dec 17 2026).
+  const live = ctx.rooms();
+  const savedBelow = new Set(scopeRef === null ? [] : subtreeRoomIds(rooms, scopeRef));
+  const nowBelow = new Set(scopeRef === null ? [] : subtreeRoomIds(live, scopeRef));
   const isOwnSub = (r: SavedRoom): boolean =>
-    r.parentId !== undefined && r.parentId === scopeRef && (!now.has(r.id) || now.get(r.id)?.parentId === scopeRef);
+    r.id !== scopeRef && savedBelow.has(r.id) && (!live.some((x) => x.id === r.id) || nowBelow.has(r.id));
   const keep = kind === 'room' ? (r: SavedRoom): boolean => r.id === scopeRef || isOwnSub(r) : (r: SavedRoom): boolean => r.sessionIds.some((id) => visible.has(id));
   return rooms.filter(keep).map((r) => ({ ...r, sessionIds: r.sessionIds.filter((id) => visible.has(id)) }));
 }

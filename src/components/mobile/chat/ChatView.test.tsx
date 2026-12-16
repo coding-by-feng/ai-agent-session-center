@@ -185,21 +185,32 @@ describe('ChatView', () => {
   });
 
   // Dec 11 2026: a new agent session shows a formatted start card, not the raw terminal.
+  // Dec 17 2026: ready follows the Mac (out of `connecting`), not the banner, which can scroll out of the peek.
   it('a new session shows a start card: agent, version and folder from the banner, then Ready', async () => {
     const socket = connectSocket();
     fetchChatPage.mockResolvedValue(emptyPage('codex'));
-    render(<ChatView session={session({ promptHistory: [], status: 'idle' })} onTerminal={() => {}} />);
+    const { rerender } = render(<ChatView session={session({ promptHistory: [], status: 'connecting' })} onTerminal={() => {}} />);
     const card = await screen.findByTestId('chat-start-card');
     expect(within(card).getByText('Starting Codex…')).toBeInTheDocument();
     expect(screen.queryByTestId('chat-terminal-start')).toBeNull();
+    rerender(<ChatView session={session({ promptHistory: [], status: 'idle' })} onTerminal={() => {}} />);
+    expect(await within(card).findByText('Ready. Send a prompt below.')).toBeInTheDocument();
     act(() => socket.push({
       type: 'terminal_output', terminalId: 'term-1',
       data: b64('>_ OpenAI Codex (v0.175.0)\r\n   ~/Documents/claude/aasc/public/website\r\n'),
     }));
-    expect(await within(card).findByText('Ready. Send a prompt below.')).toBeInTheDocument();
-    expect(within(card).getByText('v0.175.0')).toBeInTheDocument();
+    expect(await within(card).findByText('v0.175.0')).toBeInTheDocument();
     expect(within(card).getByText('~/Documents/claude/aasc/public/website')).toBeInTheDocument();
     expect(within(card).queryByText(/OpenAI Codex \(/)).toBeNull();
+  });
+
+  it('a Codex the Mac has Idle is Ready even when its banner never reached the phone', async () => {
+    connectSocket();
+    fetchChatPage.mockResolvedValue(emptyPage('codex'));
+    render(<ChatView session={session({ promptHistory: [], status: 'idle', projectPath: '/Users/me/Library/Application Support/x/builtin/global' })} onTerminal={() => {}} />);
+    const card = await screen.findByTestId('chat-start-card');
+    expect(within(card).getByText('Ready. Send a prompt below.')).toBeInTheDocument();
+    expect(within(card).queryByText('Starting Codex…')).toBeNull();
   });
 
   it('a start-up error shows as an error with Restart, saying when AASC already retried', async () => {

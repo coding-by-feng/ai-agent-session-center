@@ -28,7 +28,7 @@ import { ROOM_COLOR_PALETTE, roomColor } from '@/lib/roomColor';
 import { moveSessionToRoom, sendRoomOp } from '@/lib/roomOps';
 import { deleteRoomMessage } from '@/lib/roomDeleteMessage';
 import { roomsInListOrder } from '@/lib/roomOrder';
-import { childRoomsOf, isSubRoom, roomsInTreeOrder } from '@/lib/roomTree';
+import { childRoomsOf, depthOf, isSubRoom, roomsInTreeOrder } from '@/lib/roomTree';
 import { useIsRoomWriter } from '@/lib/roomSync';
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import { useRoomStore, type Room } from '@/stores/roomStore';
@@ -144,10 +144,13 @@ export function MoveToRoomSheet({ sessionId, onClose, onManage }: MoveToRoomShee
             </li>
             {ordered.map((room) => {
               const here = room.id === current?.id;
-              // A sub-room sits indented under its parent (Dec 15 2026); its name says whose it is to a screen reader.
+              // A sub-room sits indented under its parent (Dec 15 2026; one step per level, Dec 17); its name says whose
+              // it is to a screen reader.
               const parent = isSubRoom(rooms, room) ? rooms.find((r) => r.id === room.parentId) : undefined;
+              const depth = Math.min(depthOf(rooms, room), 3);
               return (
-                <li key={room.id} className={parent ? styles.subRoom : undefined} data-sub-room={parent ? 'true' : undefined}>
+                <li key={room.id} className={parent ? styles.subRoom : undefined} data-sub-room={parent ? 'true' : undefined}
+                  style={parent ? ({ '--room-depth': depth } as CSSProperties) : undefined}>
                   <button
                     type="button"
                     className={styles.option}
@@ -244,7 +247,7 @@ export function ManageRoomsSheet({ open, onClose }: { open: boolean; onClose: ()
           ) : (
             <ul className={styles.rooms} role="list">
               {ordered.map((room) => (
-                <RoomCard key={room.id} room={room} onDelete={setDeleting} sub={isSubRoom(rooms, room)} />
+                <RoomCard key={room.id} room={room} onDelete={setDeleting} sub={isSubRoom(rooms, room)} depth={depthOf(rooms, room)} />
               ))}
             </ul>
           )}
@@ -263,9 +266,12 @@ export function ManageRoomsSheet({ open, onClose }: { open: boolean; onClose: ()
  */
 export function DeleteRoomConfirm({ room, onDone }: { room: Room | null; onDone: () => void }) {
   const isWriter = useIsRoomWriter();
-  // A parent's sub-rooms become rooms of their own (Dec 14 2026).
+  // A deleted room's sub-rooms move up one level (Dec 14 2026; Dec 17: into its parent, when it has one).
   const subs = useRoomStore((st) => (room ? childRoomsOf(st.rooms, room.id).length : 0));
-  const subsLine = subs === 0 ? '' : subs === 1 ? ' Its sub-room becomes a room of its own.' : ` Its ${subs} sub-rooms become rooms of their own.`;
+  const nested = useRoomStore((st) => (room ? isSubRoom(st.rooms, room) : false));
+  const subsLine = subs === 0 ? ''
+    : nested ? (subs === 1 ? ' Its sub-room moves up one level.' : ` Its ${subs} sub-rooms move up one level.`)
+    : subs === 1 ? ' Its sub-room becomes a room of its own.' : ` Its ${subs} sub-rooms become rooms of their own.`;
   const confirm = async () => {
     if (!room) return;
     onDone();
@@ -378,9 +384,11 @@ interface RoomCardProps {
   onDone?: () => void;
   /** A sub-room: drawn indented under its parent (Dec 15 2026). */
   sub?: boolean;
+  /** How deep it sits; the indent stops growing at 3 (Dec 17 2026). */
+  depth?: number;
 }
 
-function RoomCard({ room, onDelete, initialMode = 'view', onDone, sub = false }: RoomCardProps) {
+function RoomCard({ room, onDelete, initialMode = 'view', onDone, sub = false, depth = 1 }: RoomCardProps) {
   const isWriter = useIsRoomWriter();
   const [mode, setMode] = useState<CardMode>(initialMode);
   const finish = () => {
@@ -421,7 +429,7 @@ function RoomCard({ room, onDelete, initialMode = 'view', onDone, sub = false }:
   };
 
   return (
-    <li className={sub ? `${styles.room} ${styles.subRoom}` : styles.room} data-sub-room={sub ? 'true' : undefined} style={{ '--room-color': color } as CSSProperties}>
+    <li className={sub ? `${styles.room} ${styles.subRoom}` : styles.room} data-sub-room={sub ? 'true' : undefined} style={{ '--room-color': color, ...(sub ? { '--room-depth': Math.min(depth, 3) } : {}) } as CSSProperties}>
       <div className={styles.roomHead}>
         <Swatch color={color} />
         <span className={styles.roomName}>{room.name}</span>

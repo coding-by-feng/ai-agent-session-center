@@ -57,7 +57,8 @@
 }
 
 .subRow {
-  padding-left: 16px;
+  /* 16px per level, capped at 3 (Dec 17 2026: rooms nest to any depth). */
+  padding-left: calc(16px * var(--room-depth, 1));
 }
 
 .row:last-child {

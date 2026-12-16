@@ -19,6 +19,20 @@ describe('sessionsReachedByRoomLevel', () => {
     }
   });
 
+  // Dec 17 2026: any depth. A level runs down until a room with its own.
+  it('reaches every level below, stopping at a room with a level of its own', () => {
+    const deep = [
+      { id: 't', sessionIds: ['a'], alertLevel: 'quiet' as const },
+      { id: 't1', sessionIds: ['b'], parentId: 't' },
+      { id: 't11', sessionIds: ['c'], parentId: 't1' },
+      { id: 't2', sessionIds: ['d'], parentId: 't', alertLevel: 'urgent' as const },
+      { id: 't21', sessionIds: ['e'], parentId: 't2' },
+    ];
+    expect([...sessionsReachedByRoomLevel(deep, 't')].sort()).toEqual(['a', 'b', 'c']);
+    expect(roomAlertLevelOf('c', deep)).toBe('quiet');
+    expect(roomAlertLevelOf('e', deep)).toBe('urgent');
+  });
+
   it('a sub-room reaches only its own sessions; an unknown room none', () => {
     expect([...sessionsReachedByRoomLevel(rooms, 'c1')]).toEqual(['b']);
     expect(sessionsReachedByRoomLevel(rooms, 'nope').size).toBe(0);

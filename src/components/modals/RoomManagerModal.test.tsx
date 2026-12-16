@@ -1,6 +1,6 @@
 // RoomManagerModal.test.tsx — rooms can be created, renamed and deleted without the LIVE page's corner panel.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import RoomManagerModal from './RoomManagerModal';
 import { useRoomStore, type Room } from '@/stores/roomStore';
 import { useSessionStore } from '@/stores/sessionStore';
@@ -70,8 +70,11 @@ describe('RoomManagerModal', () => {
     expect(useRoomStore.getState().rooms.find((r) => r.name === 'Payments')!.parentId).toBeUndefined();
     fireEvent.change(screen.getByRole('combobox', { name: 'Where room Empty sits' }), { target: { value: 'r1' } });
     expect(useRoomStore.getState().rooms.find((r) => r.id === 'r2')!.parentId).toBe('r1');
-    // r1 now has a sub-room, so it can't become one itself.
-    expect(screen.queryByRole('combobox', { name: 'Where room AASC sits' })).toBeNull();
+    // Any depth (Dec 17 2026): r1 has a sub-room and can still go inside another room, but never inside its own sub-room.
+    const aasc = screen.getByRole('combobox', { name: 'Where room AASC sits' });
+    const choices = within(aasc).getAllByRole('option').map((o) => o.getAttribute('value'));
+    expect(choices).not.toContain('r1');
+    expect(choices).not.toContain('r2');
   });
 
   it('says a parent’s sub-rooms become rooms of their own before deleting it', () => {

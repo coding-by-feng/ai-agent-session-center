@@ -20,12 +20,17 @@
 // central, or a central restored with MCP switched off, never types a flag that names a token it does
 // not have. Only a bare `claude` or `codex` command word counts, the same rule as `applyStatusLineTap`
 // and `applyCodexNoDaemon`.
+//
+// OpenCode (Dec 17 2026) takes no flag of ours: its line is typed as it is. It reads a whole config from the
+// OPENCODE_CONFIG_CONTENT variable and expands `{env:NAME}` in it itself, so an OpenCode central's PTY gets that
+// variable, naming the `aasc` server with the text `{env:AASC_MCP_TOKEN}`, beside the token (`centralPtyEnv`). Like
+// the token, it is in the environment only, so no stored command can carry it.
 
 import { STATUS_LINE_TAP_FLAG, simpleCommands, type ShellWord } from '../config.js';
 import log from '../logger.js';
 import { centrals } from './centrals.js';
 import { getMcpPort, isAgendaFolder, isEverySessionEnabled, isMcpEnabled, isTcpPort } from './runtime.js';
-import type { SessionCentralMarker } from './types.js';
+import type { CentralCli, SessionCentralMarker } from './types.js';
 
 /** The environment variable that carries a central's token into its PTY. */
 export const MCP_TOKEN_ENV = 'AASC_MCP_TOKEN';
@@ -99,6 +104,71 @@ export function codexMcpFlags(port: number): string[] {
   return codexSettings(mcpUrl(port)).map(
     ([key, value]) => `-c ${singleQuote(`mcp_servers.${MCP_SERVER_NAME}.${key}=${value}`)}`,
   );
+}
+
+// ---------------------------------------------------------------------------
+// OpenCode: a config in the environment (Dec 17 2026)
+// ---------------------------------------------------------------------------
+
+/** The variable OpenCode reads a whole JSON config from, merged over its own files. */
+export const OPENCODE_CONFIG_ENV = 'OPENCODE_CONFIG_CONTENT';
+
+/** OpenCode's own substitution: it reads the variable from its environment. Never expanded by a shell (it is no shell syntax). */
+const OPENCODE_TOKEN_PLACEHOLDER = `{env:${MCP_TOKEN_ENV}}`;
+
+function opencodeServer(port: number): Record<string, unknown> {
+  return { type: 'remote', url: mcpUrl(port), headers: { Authorization: `Bearer ${OPENCODE_TOKEN_PLACEHOLDER}` } };
+}
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * The OPENCODE_CONFIG_CONTENT an OpenCode central's PTY gets: the `aasc` server over HTTP on the loopback port, its
+ * Authorization header holding `{env:AASC_MCP_TOKEN}`, which OpenCode fills from its own environment. `existing` is a
+ * config of the person's own in that variable: ours is added to its `mcp` servers and the rest kept; one that is not a
+ * JSON object is replaced. Throws `RangeError` for a `port` that is not a TCP port.
+ */
+export function opencodeConfigContent(port: number, existing?: string): string {
+  let base: Record<string, unknown> = {};
+  if (existing !== undefined) {
+    try {
+      const parsed: unknown = JSON.parse(existing);
+      if (isPlainObject(parsed)) base = parsed;
+    } catch {
+      // not JSON: replaced
+    }
+  }
+  const servers = isPlainObject(base.mcp) ? base.mcp : {};
+  return JSON.stringify({ ...base, mcp: { ...servers, [MCP_SERVER_NAME]: opencodeServer(port) } });
+}
+
+/**
+ * The environment a PTY is spawned with, as far as AASC's tools are concerned. Never the token, or an `aasc` OpenCode
+ * config, that the server itself inherited (it was started from inside a central's shell): those are that central's.
+ * With `wiring`, the token; and for an OpenCode central (`cli`) the OpenCode config too. A Claude or Codex central's
+ * environment gains the token and nothing else, as before. A new object: `env` is not changed.
+ */
+export function centralPtyEnv(
+  env: Readonly<Record<string, string>>,
+  wiring: CentralWiring | null,
+  cli: CentralCli | null,
+): Record<string, string> {
+  const { [MCP_TOKEN_ENV]: _inherited, ...rest } = env;
+  void _inherited;
+  const own = rest[OPENCODE_CONFIG_ENV];
+  const out: Record<string, string> = { ...rest };
+  if (own !== undefined && own.includes(OPENCODE_TOKEN_PLACEHOLDER)) delete out[OPENCODE_CONFIG_ENV];
+  if (wiring === null) return out;
+  out[MCP_TOKEN_ENV] = wiring.token;
+  if (cli === 'opencode') out[OPENCODE_CONFIG_ENV] = opencodeConfigContent(wiring.port, out[OPENCODE_CONFIG_ENV]);
+  return out;
+}
+
+/** The CLI the wiring of a terminal about to be spawned is for: its central's, else the terminal's own seat's. */
+export function wiredCliOf(marker: SessionCentralMarker | null | undefined, terminalId: string): CentralCli | null {
+  const record = marker != null ? centrals.byId(marker.centralId) : centrals.byTerminal(terminalId);
+  return record?.cli ?? null;
 }
 
 // ---------------------------------------------------------------------------
@@ -471,12 +541,12 @@ export function centralWiringFor(
 // A plain session's own tools (`self` seats, Dec 10 2026)
 // ---------------------------------------------------------------------------
 
-/** The agent a launch line starts, by its first bare `claude` / `codex` command; null for none (a plain shell). */
-export function agentOfLine(line: string): 'claude' | 'codex' | null {
+/** The agent a launch line starts, by its first bare `claude` / `codex` / `opencode` command; null for none (a plain shell). */
+export function agentOfLine(line: string): CentralCli | null {
   for (const [first] of simpleCommands(line)) {
     if (!first) continue;
     const word = wordText(line, first);
-    if (word === 'claude' || word === 'codex') return word;
+    if (word === 'claude' || word === 'codex' || word === 'opencode') return word;
   }
   return null;
 }

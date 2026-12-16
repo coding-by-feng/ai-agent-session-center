@@ -33,6 +33,7 @@ import { ToolError, type CliKind } from '../types.js';
 import { openWorkerDepsFor } from '../workerDeps.js';
 import { defineTool, oneLine, plain, visibleRooms } from './define.js';
 import { selfCardOf } from '../selfReach.js';
+import { ancestorsOf } from '../../../src/lib/roomTree.js';
 
 /** A model name the terminals route takes (`--model <id>`). */
 const MODEL = /^[a-zA-Z0-9._-]{1,100}$/;
@@ -61,18 +62,24 @@ export function namedRoom(ctx: ToolContext, room: string): string {
   };
   const exact = rooms.filter((r) => r.name === room);
   if (exact.length > 0) return one(exact);
+  // A path ("Room / Sub-room / …", any depth since Dec 17 2026): the first part is a room at the top of what the caller
+  // sees (top-level, or a room central's own room), each next part a sub-room of the one before.
   const parts = room.split(PATH_SEP).map((p) => p.trim());
-  if (parts.length !== 2 || parts.some((p) => p === '')) return one([]);
-  const parents = rooms.filter((r) => r.name === parts[0] && r.parentId === undefined);
-  return one(rooms.filter((r) => r.name === parts[1] && r.parentId !== undefined && parents.some((p) => p.id === r.parentId)));
+  if (parts.length < 2 || parts.some((p) => p === '')) return one([]);
+  const ids = new Set(rooms.map((r) => r.id));
+  let level = rooms.filter((r) => r.name === parts[0] && (r.parentId === undefined || !ids.has(r.parentId)));
+  for (const part of parts.slice(1)) {
+    const above = new Set(level.map((r) => r.id));
+    level = rooms.filter((r) => r.name === part && r.parentId !== undefined && above.has(r.parentId));
+  }
+  return one(level);
 }
 
-/** A room's name as a person reads it, and as `room` takes it: "Room / Sub-room" for a sub-room. */
+/** A room's name as a person reads it, and as `room` takes it: "Room / Sub-room / …" for a sub-room (every level). */
 export function roomLabel(rooms: readonly { id: string; name: string; parentId?: string }[], roomId: string | null | undefined): string | null {
   const room = rooms.find((r) => r.id === roomId);
   if (room === undefined) return null;
-  const parent = room.parentId === undefined ? undefined : rooms.find((r) => r.id === room.parentId);
-  return parent === undefined ? room.name : `${parent.name} / ${room.name}`;
+  return [...ancestorsOf(rooms, room).reverse(), room].map((r) => r.name).join(' / ');
 }
 
 /**

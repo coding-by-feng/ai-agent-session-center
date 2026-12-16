@@ -12,7 +12,7 @@ import { useSessionStore } from '@/stores/sessionStore';
 import { useUiStore, type SessionSortMode } from '@/stores/uiStore';
 import { useRemoteViewStore } from '@/stores/remoteViewStore';
 import { useRoomStore } from '@/stores/roomStore';
-import { roomPathOf, subtreeSessionIds } from '@/lib/roomTree';
+import { ancestorsOf, roomPathOf, subtreeSessionIds } from '@/lib/roomTree';
 import { roomColor } from '@/lib/roomColor';
 import { useLabelStore } from '@/stores/labelStore';
 import { useQueueStore } from '@/stores/queueStore';
@@ -566,6 +566,28 @@ export default function SessionSwitcher({
     </span>
   ) : null;
 
+  // ✎ Rename and ☠ Kill (Dec 16 2026): beside the name in the top bar; in the rail, on the usage line before the
+  // panel's own buttons (Dec 17 2026). Kill is set apart from Rename by a fixed gap, never pushed to an edge.
+  const sessionIcons = (
+    <>
+      <IconButton size="sm" label="Rename session" className={styles.switcherRenameBtn} onClick={beginHeaderEdit}>
+        <EditIcon />
+      </IconButton>
+      {currentSession.status !== 'ended' && (
+        <IconButton
+          size="sm"
+          tone="danger"
+          label={tooltips.ctrlKill.label}
+          description={tooltips.ctrlKill.description}
+          className={styles.switcherKillBtn}
+          onClick={() => useUiStore.getState().openModal(KILL_MODAL_ID)}
+        >
+          <SkullIcon />
+        </IconButton>
+      )}
+    </>
+  );
+
   return (
     <div className={`${styles.switcherBar}${isVertical ? ` ${styles.switcherBarVertical}` : ''}`}>
       {/* ── Top row: current session name + meta controls ── */}
@@ -582,10 +604,11 @@ export default function SessionSwitcher({
             <div className={styles.switcherUsageLine}>
               <PlanUsageChip session={currentSession} />
               {/* The disk this session works on (Nov 26 2026): room left, amber when low, red near full. */}
-              {!IS_LITE && <DiskChip sessionId={currentSession.sessionId} />}
+              {!IS_LITE && <DiskChip sessionId={currentSession.sessionId} compact />}
               {/* The panel's own buttons (Dec 2 2026): « fold · − minimize (the PINNED hide toggle went Dec 16 2026), at the
                   line's right end. They shared the View / ＋ New row with the session's controls;
                   up here they use the half of the line the two chips leave empty. */}
+              <span className={styles.switcherSessionButtons}>{sessionIcons}</span>
               <span className={styles.switcherPanelButtons}>
                 {/* Agenda (Dec 5 2026): app-level, so it sits with the panel's own buttons, not the session's. */}
                 {showAgendaButton && <AgendaPanelButton />}
@@ -650,25 +673,9 @@ export default function SessionSwitcher({
                 >
                   <span className={styles.switcherNameText}>{primaryName}</span>
                 </Tooltip>
-                {/* Rename sits by the name it renames (Nov 18 2026), not in the actions row below.
-                    Inside the name, so a double-click on it starts the same rename. */}
-                <IconButton size="sm" label="Rename session" className={styles.switcherRenameBtn} onClick={beginHeaderEdit}>
-                  <EditIcon />
-                </IconButton>
-                {/* Dec 16 2026: Kill beside Rename too (the card's ☠ shows only on hover), set apart by a fixed gap.
-                    The panel's own confirm, which then steps back to the session opened before. */}
-                {currentSession.status !== 'ended' && (
-                  <IconButton
-                    size="sm"
-                    tone="danger"
-                    label={tooltips.ctrlKill.label}
-                    description={tooltips.ctrlKill.description}
-                    className={styles.switcherKillBtn}
-                    onClick={() => useUiStore.getState().openModal(KILL_MODAL_ID)}
-                  >
-                    <SkullIcon />
-                  </IconButton>
-                )}
+                {/* Rename sits by the name it renames (Nov 18 2026), not in the actions row below. In the rail both
+                    icons moved up to the usage line (Dec 17 2026), so the title has its row to itself. */}
+                {!isVertical && sessionIcons}
               </span>
               {/* Dec 15 2026: the title's icon row (Pin, Automation, Label, Remark, Pop out, Kill) is gone; Kill
                   moved to each card in the list below. Only Hands off stays, and only on a session that is hands
@@ -820,8 +827,9 @@ export default function SessionSwitcher({
                   collapsed={centralRoomCollapsed}
                   onToggleCollapse={toggleCentralRoomCollapsed}
                   count={item.sessions.length}
+                  headerControl={<BuiltinSeats onOpen={handleSwitch} />}
                 >
-                  <BuiltinSeats onOpen={handleSwitch} />
+                  {item.sessions.length === 0 && <p className={styles.centralEmpty}>No central yet. + starts a Global.</p>}
                   {copyCards(item.sessions)}
                 </BuiltinFrame>
               );
@@ -912,15 +920,16 @@ export default function SessionSwitcher({
             }
             if (item.type === 'room') {
               const collapsed = item.room.collapsed && !searching;
-              // A sub-room's frame (Dec 14 2026) folds away with its parent's.
+              // A sub-room's frame (Dec 14 2026) folds away with any room above it (any depth, Dec 17 2026).
               const isSub = item.sub === true;
-              if (isSub && !searching && allRooms.find((r) => r.id === item.room.parentId)?.collapsed) return null;
-              if (isSub && item.sessions.length === 0) {
+              if (isSub && !searching && ancestorsOf(allRooms, item.room).some((r) => r.collapsed)) return null;
+              if (isSub && (item.subtreeCount ?? item.sessions.length) === 0) {
                 return (
                   <EmptySubRoomRow
                     key={item.room.id}
                     room={item.room}
                     color={item.color}
+                    depth={item.depth}
                     onAdd={() => sessionDrop.moveTo(currentSession.sessionId, item.room.id)}
                     dropProps={sessionDrop.dropProps(item.room.id)}
                   />
@@ -948,6 +957,7 @@ export default function SessionSwitcher({
                   style={{
                     '--room-color': item.color,
                     '--room-shift': roomShift ? `${roomShift}px` : undefined,
+                    ...(isSub ? { '--room-depth': Math.min(item.depth ?? 1, 3) } : {}),
                   } as React.CSSProperties}
                   title={item.room.name}
                   role="group"

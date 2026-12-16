@@ -22,6 +22,7 @@ import { STABLE_ID, stableIdOf } from '../../stableIds.js';
 import { normalizeFolder } from '../paths.js';
 import { isWithin, SELF_REACH_HINT, shortIdOf } from '../scope.js';
 import { ToolError, type Phase, type Risk, type Toolset } from '../types.js';
+import { subtreeRoomIds } from '../../../src/lib/roomTree.js';
 
 // ---------------------------------------------------------------------------
 // Declaring a tool
@@ -325,7 +326,7 @@ export function visibleRooms(ctx: ToolContext): Room[] {
   const visible = new Set(ctx.scopedSessions().map((s) => s.sessionId));
   const keep =
     kind === 'room'
-      ? (r: Room): boolean => r.id === scopeRef || (r.parentId !== undefined && r.parentId === scopeRef)
+      ? (r: Room): boolean => scopeRef !== null && subtreeRoomIds(rooms, scopeRef).includes(r.id)
       : (r: Room): boolean => r.sessionIds.some((id) => visible.has(id));
   return rooms
     .filter(keep)

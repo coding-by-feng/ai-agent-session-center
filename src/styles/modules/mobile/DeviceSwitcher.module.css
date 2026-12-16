@@ -82,6 +82,16 @@ button.chip { cursor: pointer; }
 button.chip:active .pill { background: var(--ph-fill-strong); }
 .chip[aria-busy='true'] .pill { color: var(--ph-text-secondary); }
 
+/* "X didn't open" (Dec 17 2026): read out once, never drawn. */
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
 .chip:focus-visible { outline: none; }
 .chip:focus-visible .pill {
   outline: 2px solid var(--ph-focus);

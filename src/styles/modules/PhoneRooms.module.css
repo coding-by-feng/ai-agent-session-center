@@ -201,7 +201,7 @@
 
 
 /* ---- Sub-rooms (Dec 15 2026): indented under their parent in Move to room and Rooms ---- */
-.subRoom { margin-left: 24px; }
+.subRoom { margin-left: calc(24px * var(--room-depth, 1)); } /* per level, capped at 3 (Dec 17 2026) */
 .srOnly {
   position: absolute;
   width: 1px;

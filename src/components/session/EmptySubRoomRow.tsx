@@ -10,6 +10,8 @@ import { NewSessionIcon } from '@/components/ui/icons';
 import styles from '@/styles/modules/DetailPanel.module.css';
 
 interface EmptySubRoomRowProps {
+  /** How deep it sits (1 = a sub-room); its set-in stops growing at 3 (Dec 17 2026). */
+  depth?: number;
   room: Room;
   color: string;
   /** Files the open session here. */
@@ -17,11 +19,11 @@ interface EmptySubRoomRowProps {
   dropProps: ReturnType<SessionRoomDrop['dropProps']>;
 }
 
-export default function EmptySubRoomRow({ room, color, onAdd, dropProps }: EmptySubRoomRowProps) {
+export default function EmptySubRoomRow({ room, color, depth = 1, onAdd, dropProps }: EmptySubRoomRowProps) {
   return (
     <div
       className={styles.emptySubRoom}
-      style={{ '--room-color': color } as CSSProperties}
+      style={{ '--room-color': color, '--room-depth': Math.min(depth, 3) } as CSSProperties}
       role="group"
       aria-label={`Sub-room ${room.name}, empty`}
       title={`${room.name} is empty — drop a session here`}

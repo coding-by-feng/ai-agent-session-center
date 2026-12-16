@@ -5,7 +5,8 @@
  *
  * The trigger sits inside the tab's own <button>, as the three icons did, so it is a `role="button"` span and stops
  * its click and keys from reaching the tab. The menu is portaled to <body> with `position: fixed`, under the trigger's
- * right edge, flipped above it and clamped inside the viewport when it would not fit. Escape, a click outside, a
+ * right edge, flipped above it and clamped inside the viewport when it would not fit. React still bubbles the portal's
+ * events to the tab, so the menu stops its clicks and keys too. Escape, a click outside, a
  * scroll or a resize closes it; ↑ ↓ move between its items.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
@@ -135,7 +136,13 @@ export default function TabLayoutMenu({ label, items }: Props) {
           role="menu"
           aria-label={label}
           style={pos ? { top: pos.top, left: pos.left } : { top: 0, left: 0, visibility: 'hidden' }}
-          onKeyDown={onMenuKey}
+          // Portaled to <body>, but React bubbles through the component tree: without these the tab's own <button>
+          // got every click and key too, and its click undid the layout just picked (Dec 17 2026).
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            onMenuKey(e);
+          }}
         >
           {items.map((item) => (
             <div key={item.key} className={item.separated ? styles.tabLayoutGroup : undefined}>

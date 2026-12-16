@@ -185,6 +185,15 @@ describe('session_create', () => {
     expect(twice.posts('/terminals')).toEqual([]);
   });
 
+  // Dec 17 2026: rooms nest to any depth, and so does the path.
+  it('names a room three levels down by its whole path', async () => {
+    const rooms = [makeRoom('r1', [], 'Backend'), { ...makeRoom('r1a', [], 'API'), parentId: 'r1' }, { ...makeRoom('r1a1', [], 'V2'), parentId: 'r1a' }];
+    const w = world({ rooms });
+    const result = await run('session_create', { agent: 'claude', folder: PROJ, room: 'Backend / API / V2' }, w.ctx);
+    expect(w.posts('/rooms/ops')[0].body).toMatchObject({ roomId: 'r1a1' });
+    expect(result.summary).toContain('Filed into "Backend / API / V2".');
+  });
+
   it('a project central files into any room, not only those holding sessions it sees', async () => {
     const central = makeCentral('project', PROJ, { terminalId: 'term-c' });
     const w = world({ central, rooms: [makeRoom('r9', ['someone-else'], 'Elsewhere')] });

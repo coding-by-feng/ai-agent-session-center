@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import BuiltinSeats from './BuiltinSeats';
 import { useMcpStore } from '@/stores/mcpStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useSeatStarts } from '@/hooks/useBuiltinSeat';
+import { useEnabledAgentsStore } from '@/stores/enabledAgentsStore';
 import { buildStripItems } from '@/lib/sessionStrip';
 import type { Session } from '@/types';
 
@@ -23,15 +24,27 @@ beforeEach(() => {
   useMcpStore.setState({ available: true, centrals: new Map() });
   useSessionStore.setState({ sessions: new Map() });
   useSeatStarts.setState({ starting: {}, errors: {} });
+  // Read already (so no test's fetch sees GET /api/config): OpenCode is off unless a test turns it on.
+  useEnabledAgentsStore.setState({ enabledClis: [] });
 });
 afterEach(() => vi.unstubAllGlobals());
 
-describe('BuiltinSeats', () => {
-  it('shows every seat when none runs (Dec 8 2026: Cleanup too), and none where a central cannot be started', () => {
+// Dec 16 2026 (v2): CENTRAL has one + in its header. It starts a Global central with Claude or Codex: the Global seat
+// when it is not running, else one more ("Global 2"…), as many as wanted. Agenda and Cleanup have no start rows here
+// (Agenda starts from the AGENDA tab's Ask Agenda button).
+describe('BuiltinSeats: the + menu', () => {
+  const runGlobal = (cli = 'claude') => {
+    useMcpStore.getState().applyCentrals([{ ...row('g', 'global'), cli }]);
+    useSessionStore.setState({ sessions: new Map([['1', card('1', 'g', 'global')]]) });
+  };
+  const items = () => screen.getAllByRole('menuitem').map((b) => b.textContent);
+  const open = () => fireEvent.click(screen.getByRole('button', { name: 'New Global central' }));
+
+  it('is one + button, with no Agenda, Cleanup or per-agent rows', () => {
     setup();
-    expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
-      'Start Global with Claude', 'Start Global with Codex', 'Start Agenda with Claude', 'Start Cleanup with Claude', 'Start Cleanup with Codex',
-    ]);
+    expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['New Global central']);
+    expect(screen.queryByText('Agenda')).toBeNull();
+    expect(screen.queryByText('Cleanup')).toBeNull();
   });
 
   it('is not offered to a window that may not start one', () => {
@@ -40,36 +53,106 @@ describe('BuiltinSeats', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
-  it('draws no row for a seat that runs, and one for a seat that ended', () => {
-    useMcpStore.getState().applyCentrals([row('g', 'global'), row('a', 'agenda')]);
-    useSessionStore.setState({ sessions: new Map([['1', card('1', 'g', 'global')], ['2', card('2', 'a', 'agenda', 'ended')]]) });
+  it('offers Claude and Codex, the agent the Global seat last ran with first', () => {
     setup();
-    expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label')))
-      .toEqual([
-        'Start Agenda with Claude', 'Start Cleanup with Claude', 'Start Cleanup with Codex',
-        'Start another Global with Claude', 'Start another Global with Codex',
-      ]);
+    open();
+    expect(items()).toEqual(['Claude', 'Codex']);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
   });
 
-  it('starts once however often it is pressed, then opens the session', async () => {
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true, sessionId: 'term-9' })));
+  it('lists Codex first when the Global seat last ran Codex', () => {
+    runGlobal('codex');
+    setup();
+    open();
+    expect(items()).toEqual(['Codex', 'Claude']);
+  });
+
+  it.each([['Claude', 'claude'], ['Codex', 'codex']] as const)('with no Global running, %s starts the Global seat and opens it', async (label, cli) => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true, sessionId: 'term-7' })));
     vi.stubGlobal('fetch', fetchMock);
     const onOpen = setup();
-    const button = screen.getByRole('button', { name: 'Start Agenda with Claude' });
-    fireEvent.click(button);
-    fireEvent.click(button);
-    expect(button).toBeDisabled();
-    await waitFor(() => expect(onOpen).toHaveBeenCalledWith('term-9'));
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock).toHaveBeenCalledWith('/api/mcp/builtin/agenda/start', expect.objectContaining({ method: 'POST', body: '{"start":true,"cli":"claude"}' }));
+    open();
+    fireEvent.click(screen.getByRole('menuitem', { name: label }));
+    await waitFor(() => expect(onOpen).toHaveBeenCalledWith('term-7'));
+    expect(fetchMock).toHaveBeenCalledWith('/api/mcp/builtin/global/start', expect.objectContaining({ body: JSON.stringify({ start: true, cli }) }));
   });
 
-  it('says why it did not start and offers Retry', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'At capacity' }), { status: 500 })));
+  it.each([['Claude', 'claude'], ['Codex', 'codex']] as const)('with the Global running, %s starts one more and opens it', async (label, cli) => {
+    runGlobal();
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true, sessionId: 'term-8' })));
+    vi.stubGlobal('fetch', fetchMock);
     const onOpen = setup();
-    fireEvent.click(screen.getByRole('button', { name: 'Start Global with Claude' }));
-    expect(await screen.findByRole('button', { name: 'Retry Global with Claude' })).toBeInTheDocument();
-    expect(screen.getByRole('group', { name: 'Start Global session' })).toHaveAttribute('title', expect.stringContaining('At capacity'));
+    open();
+    fireEvent.click(screen.getByRole('menuitem', { name: label }));
+    await waitFor(() => expect(onOpen).toHaveBeenCalledWith('term-8'));
+    expect(fetchMock).toHaveBeenCalledWith('/api/mcp/builtin/global/another', expect.objectContaining({ method: 'POST', body: JSON.stringify({ another: true, cli }) }));
+  });
+
+  // Dec 17 2026: OpenCode can run a central too; offered once its hooks are on (Settings → Hooks → Agents), as in
+  // every other launch menu, because an OpenCode started without them never links to its card.
+  describe('OpenCode', () => {
+    const enable = () => useEnabledAgentsStore.setState({ enabledClis: ['opencode'] });
+
+    it('is not offered while OpenCode is off', () => {
+      setup();
+      open();
+      expect(items()).toEqual(['Claude', 'Codex']);
+    });
+
+    it('is offered with its brand mark once OpenCode is on', () => {
+      enable();
+      setup();
+      open();
+      expect(items()).toEqual(['Claude', 'Codex', 'OpenCode']);
+      const item = screen.getByRole('menuitem', { name: 'OpenCode' });
+      expect(item.querySelector('svg rect[stroke="#9aa4b2"]')).not.toBeNull();
+    });
+
+    it('lists OpenCode first when the Global seat last ran it', () => {
+      enable();
+      runGlobal('opencode');
+      setup();
+      open();
+      expect(items()).toEqual(['OpenCode', 'Claude', 'Codex']);
+    });
+
+    it('starts the Global seat with OpenCode, or one more when it runs', async () => {
+      enable();
+      const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true, sessionId: 'term-9' })));
+      vi.stubGlobal('fetch', fetchMock);
+      const onOpen = setup();
+      open();
+      fireEvent.click(screen.getByRole('menuitem', { name: 'OpenCode' }));
+      await waitFor(() => expect(onOpen).toHaveBeenCalledWith('term-9'));
+      expect(fetchMock).toHaveBeenCalledWith('/api/mcp/builtin/global/start', expect.objectContaining({ body: JSON.stringify({ start: true, cli: 'opencode' }) }));
+    });
+
+    it('starts one more with OpenCode while the Global runs', async () => {
+      enable();
+      runGlobal();
+      const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true, sessionId: 'term-10' })));
+      vi.stubGlobal('fetch', fetchMock);
+      const onOpen = setup();
+      open();
+      fireEvent.click(screen.getByRole('menuitem', { name: 'OpenCode' }));
+      await waitFor(() => expect(onOpen).toHaveBeenCalledWith('term-10'));
+      expect(fetchMock).toHaveBeenCalledWith('/api/mcp/builtin/global/another', expect.objectContaining({ body: JSON.stringify({ another: true, cli: 'opencode' }) }));
+    });
+  });
+
+  it('holds the + while one starts, and says why when it did not', async () => {
+    runGlobal();
+    let answer: (r: Response) => void = () => {};
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { answer = resolve; })));
+    const onOpen = setup();
+    open();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Claude' }));
+    const plus = screen.getByRole('button', { name: 'New Global central' });
+    await waitFor(() => expect(plus).toHaveAttribute('aria-busy', 'true'));
+    expect(plus).toHaveAttribute('aria-disabled', 'true');
+    answer(new Response(JSON.stringify({ ok: false, error: 'At capacity' }), { status: 500 }));
+    await waitFor(() => expect(plus).not.toHaveAttribute('aria-busy'));
+    expect(plus).toHaveAttribute('title', expect.stringContaining('At capacity'));
     expect(onOpen).not.toHaveBeenCalled();
   });
 });
@@ -94,87 +177,5 @@ describe('the CENTRAL frame', () => {
   it('puts the global seat first, Agenda second', () => {
     const item = build([card('r', 'r', 'room'), card('x', 'x', 'global'), card('a', 'a', 'agenda'), card('g', 'g', 'global')], true);
     expect(item?.type === 'central' && item.sessions.map((s) => s.sessionId)).toEqual(['g', 'a', 'r', 'x']);
-  });
-});
-
-// Dec 13 2026: Global and Cleanup show one start button per agent; each sends its own `cli`, so what is clicked is
-// what starts (a bare Start once launched the server's remembered Codex under a "with Claude" tooltip).
-describe('BuiltinSeats: choosing the agent', () => {
-  it('every seat shows its agents as icon buttons (Dec 16 2026: Agenda too, Claude only), and no ▾ anywhere', () => {
-    setup();
-    expect(screen.getByRole('group', { name: 'Start Global session' })).toBeInTheDocument();
-    expect(screen.getByRole('group', { name: 'Start Cleanup session' })).toBeInTheDocument();
-    const agenda = screen.getByRole('group', { name: 'Start Agenda session' });
-    expect(within(agenda).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Start Agenda with Claude']);
-    expect(within(agenda).getByRole('button').querySelector('svg')).not.toBeNull();
-    // One agent: nothing to mark as the last one used.
-    expect(within(agenda).getByRole('button')).toHaveAttribute('title', 'Start Agenda with Claude');
-    expect(screen.queryByRole('button', { name: /another agent/ })).toBeNull();
-  });
-
-  it.each([['Claude', 'claude'], ['Codex', 'codex']] as const)('the %s button starts Global with %s and opens it', async (label, cli) => {
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true, sessionId: 'term-7' })));
-    vi.stubGlobal('fetch', fetchMock);
-    const onOpen = setup();
-    fireEvent.click(screen.getByRole('button', { name: `Start Global with ${label}` }));
-    await waitFor(() => expect(onOpen).toHaveBeenCalledWith('term-7'));
-    expect(fetchMock).toHaveBeenCalledWith('/api/mcp/builtin/global/start', expect.objectContaining({ body: JSON.stringify({ start: true, cli }) }));
-  });
-
-  it('both buttons wait while one start is under way', async () => {
-    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})));
-    setup();
-    fireEvent.click(screen.getByRole('button', { name: 'Start Global with Codex' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Start Global with Claude' })).toBeDisabled());
-    expect(screen.getByRole('button', { name: 'Start Global with Codex' })).toBeDisabled();
-  });
-
-  it('marks the agent the seat last ran with, and none when it is not known', () => {
-    useMcpStore.getState().applyCentrals([{ ...row('c', 'global'), cli: 'codex', builtin: 'cleanup' as never }]);
-    setup();
-    expect(screen.getByRole('button', { name: 'Start Cleanup with Codex' })).toHaveAttribute('title', 'Start Cleanup with Codex (last used)');
-    expect(screen.getByRole('button', { name: 'Start Cleanup with Claude' })).toHaveAttribute('title', 'Start Cleanup with Claude');
-    expect(screen.getByRole('button', { name: 'Start Global with Claude' })).toHaveAttribute('title', 'Start Global with Claude');
-    expect(screen.getByRole('button', { name: 'Start Global with Codex' })).toHaveAttribute('title', 'Start Global with Codex');
-  });
-});
-
-// Dec 16 2026: several Global centrals. While the Global seat runs, the frame offers one more in one click.
-describe('BuiltinSeats: another Global', () => {
-  const runGlobal = () => {
-    useMcpStore.getState().applyCentrals([row('g', 'global')]);
-    useSessionStore.setState({ sessions: new Map([['1', card('1', 'g', 'global')]]) });
-  };
-
-  it('is offered only while the Global seat runs', () => {
-    setup();
-    expect(screen.queryByRole('group', { name: 'Start another Global session' })).toBeNull();
-    cleanup();
-    runGlobal();
-    setup();
-    expect(screen.getByRole('group', { name: 'Start another Global session' })).toBeInTheDocument();
-  });
-
-  it.each([['Claude', 'claude'], ['Codex', 'codex']] as const)('the %s button starts another with %s and opens it', async (label, cli) => {
-    runGlobal();
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true, sessionId: 'term-8' })));
-    vi.stubGlobal('fetch', fetchMock);
-    const onOpen = setup();
-    fireEvent.click(screen.getByRole('button', { name: `Start another Global with ${label}` }));
-    await waitFor(() => expect(onOpen).toHaveBeenCalledWith('term-8'));
-    expect(fetchMock).toHaveBeenCalledWith('/api/mcp/builtin/global/another', expect.objectContaining({ method: 'POST', body: JSON.stringify({ another: true, cli }) }));
-  });
-
-  it('waits while one starts, and says why when it did not', async () => {
-    runGlobal();
-    let answer: (r: Response) => void = () => {};
-    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => { answer = resolve; })));
-    const onOpen = setup();
-    fireEvent.click(screen.getByRole('button', { name: 'Start another Global with Claude' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Start another Global with Codex' })).toBeDisabled());
-    answer(new Response(JSON.stringify({ ok: false, error: 'At capacity' }), { status: 500 }));
-    expect(await screen.findByRole('button', { name: 'Retry another Global with Claude' })).toBeInTheDocument();
-    expect(screen.getByRole('group', { name: 'Start another Global session' })).toHaveAttribute('title', expect.stringContaining('At capacity'));
-    expect(onOpen).not.toHaveBeenCalled();
   });
 });

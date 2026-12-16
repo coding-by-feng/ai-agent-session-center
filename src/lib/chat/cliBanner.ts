@@ -23,13 +23,25 @@ const AGENT_RES: ReadonlyArray<{ name: string; re: RegExp }> = [
   { name: 'Claude Code', re: /\bClaude Code\b/i },
 ];
 const VERSION_RE = /\bv(\d+\.\d+\.\d+[\w.-]*)/;
-/** `~`, or a path of two or more parts: `/help for help` is not a folder. */
-const FOLDER_RE = /^(?:(?:directory|cwd|folder):\s*)?(~(?:\/\S*)?|\/[^\s/]+\/\S*)$/i;
+/**
+ * `~`, or a path of two or more parts: `/help for help` is not a folder. A part may hold a space ("Application
+ * Support", Dec 17 2026: where AASC's built-in centrals start), as long as the line has nothing but the path.
+ */
+const FOLDER_RE = /^(?:(?:directory|cwd|folder):\s*)?(~(?:\/\S(?:[^\n]*\S)?)?|\/[^\s/]+\/(?:\S(?:[^\n]*\S)?)?)$/i;
 /** The same words as the server's `startup_failed` pattern. */
 const STARTUP_ERROR_RE = /\b(?:account\/read|initialize|thread\/start) failed\b|\(code -32\d{3}\)\s*$/i;
 
 function clean(line: string): string {
   return line.replace(BOX_RE, ' ').replace(/^[\s>›_]*(?=[~/A-Za-z])/, '').trim();
+}
+
+/**
+ * Is the start card's agent ready (Dec 17 2026)? Once the Mac has the session out of `connecting` (a hook, or Codex's
+ * `›` input row seen by codexReadyWatch), yes. The banner only names the agent, version and folder: it scrolls out of
+ * the 40 lines the phone reads (an AASC central prints more at start-up), and a Codex sat on "Starting…" for good.
+ */
+export function startCardState(_banner: CliBanner, status: string): 'starting' | 'ready' {
+  return status === 'connecting' ? 'starting' : 'ready';
 }
 
 export function parseCliBanner(lines: readonly string[]): CliBanner {

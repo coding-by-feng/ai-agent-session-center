@@ -296,6 +296,23 @@ describe('choosing the agent, and the Cleanup seat', () => {
     expect(w.launch).toHaveBeenCalledTimes(1);
   });
 
+  it('starts Global with OpenCode when asked, keeps it, and gives it no model or effort (Dec 17 2026)', async () => {
+    const w = world();
+    const seats = w.make();
+    await seats.start('global', { cli: 'opencode' });
+    expect(w.launch.mock.calls[0][0]).toMatchObject({ seat: 'global', cli: 'opencode', model: undefined, effort: undefined });
+    expect(JSON.parse(readFileSync(file, 'utf8')).global).toMatchObject({ cli: 'opencode' });
+    w.dead.add('term-1');
+    await w.make().start('global');
+    expect(w.launch.mock.calls[1][0]).toMatchObject({ cli: 'opencode' });
+  });
+
+  it('Agenda stays Claude when OpenCode is asked for', async () => {
+    const w = world();
+    await w.make().start('agenda', { cli: 'opencode' });
+    expect(w.launch.mock.calls[0][0]).toMatchObject({ seat: 'agenda', cli: 'claude' });
+  });
+
   it('Agenda stays Claude even when Codex is asked for', async () => {
     const w = world();
     const seats = w.make();

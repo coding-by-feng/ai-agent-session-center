@@ -45,9 +45,9 @@ interface RoomState {
   /** With `parentId`, a sub-room of that top-level room (src/lib/roomTree.ts): no 3D slot of its own. */
   createRoom: (name: string, parentId?: string) => string;
   renameRoom: (roomId: string, name: string) => void;
-  /** Deleting a parent promotes its sub-rooms to top-level rooms; their sessions stay. */
+  /** Deleting a room moves its sub-rooms up one level (to top level for a top-level room); their sessions stay. */
   deleteRoom: (roomId: string) => void;
-  /** Put a room inside a top-level room, or back to top level (null). Refused (false) by `nestProblem`. Never
+  /** Put a room inside another room (any depth, Dec 17 2026), or back to top level (null). Refused (false) by `nestProblem`. Never
    *  touches `roomIndex`. */
   setRoomParent: (roomId: string, parentId: string | null) => boolean;
   addSession: (roomId: string, sessionId: string) => void;
@@ -95,9 +95,9 @@ export const useRoomStore = create<RoomState>((set, get) => ({
   createRoom: (name, parentId) => {
     const id = `room-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const currentRooms = get().rooms;
-    // A sub-room stands in its parent's 3D room, so it takes no slot. A parent that is gone or is itself a sub-room
-    // makes a top-level room instead (one level only).
-    const parent = parentId === undefined ? undefined : currentRooms.find((r) => r.id === parentId && r.parentId === undefined);
+    // A sub-room stands in its top room's 3D room, so it takes no slot. Any room can be the parent (Dec 17 2026); one
+    // that is gone makes a top-level room instead.
+    const parent = parentId === undefined ? undefined : currentRooms.find((r) => r.id === parentId);
     let room: Room;
     if (parent) {
       room = { id, name, sessionIds: [], collapsed: false, createdAt: Date.now(), parentId: parent.id };

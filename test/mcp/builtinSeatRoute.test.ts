@@ -56,10 +56,17 @@ describe('starting a built-in seat', () => {
     expect(r.start).toHaveBeenLastCalledWith('global', { cli: 'codex' });
   });
 
-  it('refuses Codex for Agenda, an unknown agent, an unknown key and an unknown seat', async () => {
+  it('starts the Global seat with OpenCode', async () => {
+    const r = await rig();
+    expect((await r.post('global', { start: true, cli: 'opencode' })).status).toBe(200);
+    expect(r.start).toHaveBeenLastCalledWith('global', { cli: 'opencode' });
+  });
+
+  it('refuses Codex or OpenCode for Agenda, an unknown agent, an unknown key and an unknown seat', async () => {
     const r = await rig();
     expect((await r.post('agenda', { start: true, cli: 'codex' })).status).toBe(400);
-    expect((await r.post('global', { start: true, cli: 'opencode' })).status).toBe(400);
+    expect((await r.post('agenda', { start: true, cli: 'opencode' })).status).toBe(400);
+    expect((await r.post('global', { start: true, cli: 'agy' })).status).toBe(400);
     expect((await r.post('global', { start: true, extra: 1 })).status).toBe(400);
     expect((await r.post('tidy', { start: true })).status).toBe(404);
     expect(r.start).not.toHaveBeenCalled();
@@ -77,10 +84,18 @@ describe('starting another Global', () => {
     expect(r.start).not.toHaveBeenCalled();
   });
 
+  // Dec 17 2026: OpenCode can be a central too (its config travels in OPENCODE_CONFIG_CONTENT, launch.ts).
+  it('starts one with OpenCode', async () => {
+    const r = await rig();
+    expect(await (await r.postAnother({ another: true, cli: 'opencode' })).json()).toEqual({ ok: true, sessionId: 'sess-2' });
+    expect(r.anotherGlobal).toHaveBeenCalledWith('opencode');
+  });
+
   it('refuses a body without an agent, an unknown agent and an extra key', async () => {
     const r = await rig();
     expect((await r.postAnother({ another: true })).status).toBe(400);
-    expect((await r.postAnother({ another: true, cli: 'opencode' })).status).toBe(400);
+    expect((await r.postAnother({ another: true, cli: 'agy' })).status).toBe(400);
+    expect((await r.postAnother({ another: true, cli: 'antigravity' })).status).toBe(400);
     expect((await r.postAnother({ another: true, cli: 'claude', name: 'x' })).status).toBe(400);
     expect(r.anotherGlobal).not.toHaveBeenCalled();
   });

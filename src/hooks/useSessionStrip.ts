@@ -19,6 +19,7 @@ import { detectCli } from '@/lib/cliDetect';
 import { isListedSession, numberedSessions, sortSessionsByActivity } from '@/lib/sessionSort';
 import { pickRecentSessions, RECENT_EXPANDED_LIMIT, RECENT_LIMIT, RECENT_TICK_MS } from '@/lib/recentSessions';
 import { buildStripItems, filterByRooms, filterBySearch, type StripItem } from '@/lib/sessionStrip';
+import { ancestorsOf } from '@/lib/roomTree';
 import { useLabelStore } from '@/stores/labelStore';
 import { useRecentPutDownStore } from '@/stores/recentPutDownStore';
 import { putDownToday } from '@/lib/recentPutDown';
@@ -216,7 +217,7 @@ export function useSessionStrip(
       projectOrder,
       // An empty sub-room is a row to drop a session on (Dec 15 2026): not in a search, nor for a room the filter leaves out.
       showEmptySubRoom: (sub) => !searching
-        && (selectedRoomIds.size === 0 || selectedRoomIds.has(sub.id) || (sub.parentId !== undefined && selectedRoomIds.has(sub.parentId))),
+        && (selectedRoomIds.size === 0 || selectedRoomIds.has(sub.id) || ancestorsOf(rooms, sub).some((r) => selectedRoomIds.has(r.id))),
     }),
     [matchedSessions, sortedSessions, rooms, sessionSortMode, recentIdsKey, showCentral, seatsOffered, globalSeatId, searching, recentPutDown.length, projectOrder, selectedRoomIds],
   );

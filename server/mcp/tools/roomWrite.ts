@@ -21,7 +21,7 @@
 import { z } from 'zod';
 import { ROOM_COLOR_PALETTE } from '../../../src/lib/roomColor.js';
 import { ALERT_LEVELS, sessionsReachedByRoomLevel } from '../../../src/lib/attention.js';
-import { NEST_PROBLEM_TEXT, nestProblem } from '../../../src/lib/roomTree.js';
+import { NEST_PROBLEM_TEXT, nestProblem, subtreeRoomIds } from '../../../src/lib/roomTree.js';
 import type { Room, RoomOp } from '../../../src/types/room.js';
 import type { InternalResponse } from '../client.js';
 import type { ToolContext, ToolDef, ToolResult } from '../registry.js';
@@ -113,8 +113,9 @@ function assertNoHandsOffCard(ctx: ToolContext, roomId: string): void {
 function assertOwnRoom(ctx: ToolContext, right: RoomRight, roomId: string | null, what: string): void {
   if (right !== 'own') return;
   const own = ctx.central.scopeRef;
-  // Its own room, or a sub-room of it (Dec 14 2026): it may make sub-rooms there, so it files and names in them too.
-  const ownSubRoom = roomId !== null && ctx.rooms().some((r) => r.id === roomId && r.parentId === own);
+  // Its own room, or a room below it at any depth (Dec 14 2026; Dec 17): it may make sub-rooms there, so it files and
+  // names in them too.
+  const ownSubRoom = roomId !== null && own !== null && subtreeRoomIds(ctx.rooms(), own).includes(roomId);
   if (roomId !== own && !ownSubRoom) throw denied(what);
 }
 
@@ -244,8 +245,8 @@ const roomCreate = defineTool({
   description:
     'Creates a room, and with firstSession files that session into it. A global or a project central may; a room ' +
     `central may not. The name is 1 to ${ROOM_NAME_MAX} characters after trimming, on one line, without <, > or a ` +
-    'backtick, and no room you can see may have it already (any case). parentId makes it a sub-room of a top-level ' +
-    'room (one level only); a room central may make a sub-room of its own room. A project central sees only rooms that hold ' +
+    'backtick, and no room you can see may have it already (any case). parentId makes it a sub-room of that room, at ' +
+    'any depth; a room central may make one under its own room or any room below it. A project central sees only rooms that hold ' +
     'one of its sessions, so give it firstSession. A hands-off card, a central’s card, an ops shell, a subagent or ' +
     'an external card is not filed. The Mac’s AASC window makes the room: AASC waits up to 10 s for it and answers ' +
     'its roomId, or pending: true (room_list shows it later). NO_WINDOW when no window is open.',
@@ -254,11 +255,14 @@ const roomCreate = defineTool({
   input: {
     name: z.string().min(1).max(200).describe(`The room’s name (1 to ${ROOM_NAME_MAX} characters after trimming).`),
     firstSession: SESSION_REF.optional().describe('A session to file into the new room: its id or short id.'),
-    parentId: ROOM_ID.optional().describe('Makes it a sub-room of this top-level room (one level only).'),
+    parentId: ROOM_ID.optional().describe('Makes it a sub-room of this room (any depth).'),
   },
   async run(args, ctx) {
-    // Dec 14 2026: a room central may make a sub-room of its own room, though it creates no other room.
-    const ownSubRoom = ctx.central.kind === 'room' && args.parentId !== undefined && args.parentId === ctx.central.scopeRef;
+    // Dec 14 2026: a room central may make a sub-room of its own room (or, Dec 17, of any room below it), though it
+    // creates no other room.
+    const scopeRef = ctx.central.scopeRef;
+    const ownSubRoom = ctx.central.kind === 'room' && args.parentId !== undefined && scopeRef !== null
+      && subtreeRoomIds(ctx.rooms(), scopeRef).includes(args.parentId);
     if (!ownSubRoom) {
       if (ctx.central.kind === 'room' && args.parentId !== undefined) throw roomNotFound();
       if (ctx.central.kind === 'room') {
@@ -271,9 +275,6 @@ const roomCreate = defineTool({
       assertRight(ctx, 'create', 'create rooms');
     }
     const parent = args.parentId === undefined ? null : visibleRoom(ctx, args.parentId);
-    if (parent !== null && parent.parentId !== undefined) {
-      throw new ToolError('INVALID', NEST_PROBLEM_TEXT['parent-is-sub-room'], 'Pick a top-level room as the parent (room_list shows parentId).');
-    }
     const name = roomName(ctx, args.name);
     const session = args.firstSession === undefined ? null : cardOf(ctx, args.firstSession);
     const before = new Set(ctx.rooms().map((r) => r.id));
@@ -505,16 +506,16 @@ const roomNest = defineTool({
   toolset: 'rooms',
   title: 'Put a room inside another',
   description:
-    'Makes a room a sub-room of a top-level room, or (parentId null) a room of its own again. One level only: the ' +
-    'parent may not be a sub-room, and a room that has sub-rooms may not become one (INVALID). A sub-room is listed ' +
-    'under its parent, and its robots stand in the parent’s room in 3D; its own room central, if any, keeps driving ' +
+    'Makes a room a sub-room of another room, at any depth, or (parentId null) a room of its own again. Its own ' +
+    'sub-rooms go with it. The parent may not be the room itself or a room below it (INVALID). A sub-room is listed ' +
+    'under its parent, and its robots stand in its top room in 3D; its own room central, if any, keeps driving ' +
     'its sessions. A global central only. NO_WINDOW when no AASC window is open on the Mac.',
   risk: 'write',
   phase: 3,
   idempotent: true,
   input: {
     roomId: ROOM_ID,
-    parentId: ROOM_ID.nullable().describe('The top-level room to put it in, as room_list shows it; null takes it out.'),
+    parentId: ROOM_ID.nullable().describe('The room to put it in, as room_list shows it; null takes it out.'),
   },
   async run(args, ctx) {
     assertRight(ctx, 'nest', 'put rooms inside other rooms');

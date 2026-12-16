@@ -51,7 +51,7 @@ import { useChatScroll } from './useChatScroll';
 import { useSearchHighlight } from './useSearchHighlight';
 import { useTerminalPeek } from './useTerminalPeek';
 import ChatStartCard from './ChatStartCard';
-import { parseCliBanner, startupErrorOf } from '@/lib/chat/cliBanner';
+import { parseCliBanner, startCardState, startupErrorOf } from '@/lib/chat/cliBanner';
 import { requestSessionRestart } from '@/lib/restartSession';
 import { ArrowDownIcon } from './chatViewIcons';
 import styles from '@/styles/modules/mobile/Chat.module.css';
@@ -231,7 +231,7 @@ export default function ChatView({ session, onTerminal, onPullBack, popup, onOpe
           agent={banner.agent ?? (data.cli === 'codex' ? 'Codex' : 'Claude Code')}
           version={banner.version}
           folder={banner.folder ?? session.projectPath ?? null}
-          state={banner.agent && session.status !== 'connecting' ? 'ready' : 'starting'}
+          state={startCardState(banner, session.status)}
           error={shownError}
           onTerminal={onTerminal}
           onRestart={async () => {

@@ -22,7 +22,7 @@ import { z } from 'zod';
 import { canSeeSession, type VisibilityCandidate } from './sessionVisibility.js';
 import { ROOM_COLOR_PALETTE } from '../src/lib/roomColor.js';
 import { ALERT_LEVELS } from '../src/lib/attention.js';
-import { normalizeRoomTree } from '../src/lib/roomTree.js';
+import { ancestorsOf, normalizeRoomTree } from '../src/lib/roomTree.js';
 import type { Room, RoomOp } from '../src/types/room.js';
 
 export const ROOM_LIMITS = {
@@ -66,7 +66,7 @@ const roomSchema = z.object({
   listOrder: z.number().finite().optional(),
   color: z.string().max(64).optional(),
   alertLevel: z.enum(ALERT_LEVELS).optional().catch(undefined),
-  // Sub-rooms (Dec 14 2026): one level deep, cleaned by normalizeRoomTree after parsing.
+  // Sub-rooms (Dec 14 2026; any depth Dec 17): loops and dangling parents are cleaned by normalizeRoomTree after parsing.
   parentId: roomIdSchema.optional().catch(undefined),
 });
 
@@ -137,9 +137,9 @@ function cutRoom(room: Room, isLocal: boolean, lookup: RoomSessionLookup): RoomC
 export function roomsViewFor(rooms: readonly Room[], isLocal: boolean, lookup: RoomSessionLookup): Room[] {
   const cuts = rooms.map((room) => cutRoom(room, isLocal, lookup));
   const dropped = (c: RoomCut): boolean => c.hidden > 0 && c.room.sessionIds.length === 0;
-  // A parent whose own sessions are all hidden still shows when one of its sub-rooms does (Dec 14 2026): its name is
-  // the frame the shared sub-room sits in. A sub-room whose parent is dropped reads as top-level (roomTree.ts).
-  const keptParents = new Set(cuts.filter((c) => !dropped(c) && c.room.parentId !== undefined).map((c) => c.room.parentId));
+  // A parent whose own sessions are all hidden still shows when a room below it does (Dec 14 2026; every ancestor,
+  // Dec 17): its name is the frame the shared sub-room sits in. A sub-room whose parent is dropped reads as top-level.
+  const keptParents = new Set(cuts.filter((c) => !dropped(c)).flatMap((c) => ancestorsOf(rooms, c.room).map((a) => a.id)));
   return cuts.filter((c) => !dropped(c) || keptParents.has(c.room.id)).map((c) => c.room);
 }
 

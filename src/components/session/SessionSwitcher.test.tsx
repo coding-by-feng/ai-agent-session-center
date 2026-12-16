@@ -3265,6 +3265,10 @@ describe('SessionSwitcher — worker badge', () => {
  * It is not a fourth labelled toggle in the control bar: that group never wraps, is already as wide as the left rail,
  * and a button with a word squeezed the title to nothing in a 1100px top bar (rendered check, Oct 2026).
  */
+function handsOffCalls(): string[] {
+  return vi.mocked(fetch).mock.calls.map((c) => String(c[0])).filter((u) => u.endsWith('/hands-off'));
+}
+
 describe('SessionSwitcher — Hands off', () => {
   // Since Nov 18 2026 the switch shows only on a session that is hands off, so that it can be turned off:
   // these tests start from one.
@@ -3383,8 +3387,9 @@ describe('SessionSwitcher — Hands off', () => {
 
     expect(handsOff(container)).not.toHaveAttribute('aria-busy');
     fireEvent.click(handsOff(container) as HTMLElement);
-    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
-    expect(vi.mocked(fetch).mock.calls[1][0]).toBe('/api/mcp/sessions/s2/hands-off');
+    // Only the hands-off calls: the CENTRAL + menu reads /api/config once for its agents (Dec 17 2026).
+    await vi.waitFor(() => expect(handsOffCalls()).toHaveLength(2));
+    expect(handsOffCalls()[1]).toBe('/api/mcp/sessions/s2/hands-off');
   });
 
   it('is the selected session’s switch, whichever cards the strip lists first', async () => {
@@ -3401,8 +3406,8 @@ describe('SessionSwitcher — Hands off', () => {
 
     fireEvent.click(handsOff(container) as HTMLElement);
 
-    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(fetch).mock.calls[0][0]).toBe('/api/mcp/sessions/s1/hands-off');
+    await vi.waitFor(() => expect(handsOffCalls()).toHaveLength(1));
+    expect(handsOffCalls()[0]).toBe('/api/mcp/sessions/s1/hands-off');
   });
 
   it('is not among the control bar’s labelled toggles any more', () => {
@@ -3417,5 +3422,38 @@ describe('SessionSwitcher — Hands off', () => {
     );
 
     expect(within(screen.getByTestId('controls')).queryByRole('button', { name: 'Hands off' })).toBeNull();
+  });
+});
+
+// Dec 17 2026: in the left rail, ✎ Rename and ☠ Kill moved up to the usage line, before the panel's own buttons, so
+// the title has its row to itself. The top bar keeps them beside the name.
+describe('SessionSwitcher — ✎ and ☠ placement', () => {
+  const session = {
+    sessionId: 'icons-1', title: 'AASC Enhancement', projectName: 'agent-manager', projectPath: '/p',
+    status: 'working', startedAt: Date.now(), lastActivityAt: Date.now(),
+  } as Session;
+  const renderIn = (navPosition: 'left' | 'top') => {
+    useUiStore.setState({ navPosition, maximized: false } as never);
+    const { container } = render(
+      <SessionSwitcher currentSession={session} sessions={new Map([[session.sessionId, session]])} onSwitch={vi.fn()} onClose={vi.fn()} />,
+    );
+    return container;
+  };
+  afterEach(() => useUiStore.setState({ navPosition: 'top' } as never));
+
+  it('puts them on the rail’s usage line, before the panel buttons', () => {
+    const c = renderIn('left');
+    const line = c.querySelector('[class*="switcherUsageLine"]')!;
+    const group = line.querySelector('[class*="switcherSessionButtons"]')!;
+    expect(within(group as HTMLElement).getByRole('button', { name: 'Rename session' })).toBeInTheDocument();
+    expect(within(group as HTMLElement).getByRole('button', { name: /Kill/ })).toBeInTheDocument();
+    expect(group.nextElementSibling?.className).toMatch(/switcherPanelButtons/);
+    expect(c.querySelector('[class*="switcherName"]:not([class*="switcherNameDisplay"]) [aria-label="Rename session"]')).toBeNull();
+  });
+
+  it('keeps them beside the name in the top bar', () => {
+    const c = renderIn('top');
+    expect(c.querySelector('[class*="switcherSessionButtons"]')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Rename session' })).toBeInTheDocument();
   });
 });

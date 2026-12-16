@@ -28,7 +28,7 @@ import { showToast } from '@/components/ui/ToastContainer';
 import { useRoomStore, type Room } from '@/stores/roomStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { roomsInListOrder, stepRoom } from '@/lib/roomOrder';
-import { childRoomsOf, parentRoomOf, subtreeSessionIds, topLevelRooms } from '@/lib/roomTree';
+import { ancestorsOf, parentRoomOf, roomsInTreeOrder, subtreeRoomIds, subtreeSessionIds } from '@/lib/roomTree';
 import { requestRoomChange, useIsRoomWriter } from '@/lib/roomSync';
 import { reorderOpFor } from '@/lib/chat/roomsListModel';
 import { killSharedRoomSessions, roomKillSummary, sharedRoomTargets } from '@/lib/chat/phoneRoomKill';
@@ -421,8 +421,13 @@ export function RoomGroupSheets({ menuRoomId, onCloseMenu, visibleRoomIds, remot
   const menuTargets = menuRoom ? sharedRoomTargets(subtreeOf(rooms, menuRoom.id), sessions, remote) : [];
   const killTargets = killRoom ? sharedRoomTargets(subtreeOf(rooms, killRoom.id), sessions, remote) : [];
   const menuParent = menuRoom ? parentRoomOf(rooms, menuRoom) : undefined;
-  const menuHasSubs = menuRoom ? childRoomsOf(rooms, menuRoom.id).length > 0 : false;
-  const nestChoices = nesting ? roomsInListOrder(topLevelRooms(rooms)).filter((r) => r.id !== nesting.id) : [];
+  // Any depth (Dec 17 2026): any room but the room itself, the rooms below it and the one it is already in; named by
+  // its whole path. "Move out" takes it up one level, into its parent's parent.
+  const menuGrandParent = menuParent ? parentRoomOf(rooms, menuParent) : undefined;
+  const nestBlocked = nesting ? new Set([...subtreeRoomIds(rooms, nesting.id), ...(nesting.parentId ? [nesting.parentId] : [])]) : new Set<string>();
+  const nestChoices = nesting ? roomsInTreeOrder(roomsInListOrder(rooms)).filter((r) => !nestBlocked.has(r.id)) : [];
+  const menuCanNest = menuRoom ? rooms.some((r) => !subtreeRoomIds(rooms, menuRoom.id).includes(r.id) && r.id !== menuRoom.parentId) : false;
+  const pathName = (r: Room): string => [...ancestorsOf(rooms, r).reverse(), r].map((x) => x.name).join(' › ');
   const nest = async (room: Room, parentId: string | null, done: string) => {
     setNestingId(null);
     onCloseMenu();
@@ -443,20 +448,21 @@ export function RoomGroupSheets({ menuRoomId, onCloseMenu, visibleRoomIds, remot
             </ListSection>
             )}
             <ListSection label="Sub-rooms">
-              {menuParent ? (
+              <ListRow title="New sub-room…" onClick={() => { setSubParentId(menuRoom.id); onCloseMenu(); }} />
+              <ListRow
+                title="Put inside a room…"
+                disabledReason={menuCanNest ? undefined : 'There is no other room.'}
+                onClick={() => { setNestingId(menuRoom.id); onCloseMenu(); }}
+              />
+              {menuParent && (
                 <ListRow
                   title={`Move out of “${menuParent.name}”`}
-                  onClick={() => void nest(menuRoom, null, `“${menuRoom.name}” is a room of its own`)}
+                  onClick={() => void nest(
+                    menuRoom,
+                    menuGrandParent?.id ?? null,
+                    menuGrandParent ? `“${menuRoom.name}” is now inside “${menuGrandParent.name}”` : `“${menuRoom.name}” is a room of its own`,
+                  )}
                 />
-              ) : (
-                <>
-                  <ListRow title="New sub-room…" onClick={() => { setSubParentId(menuRoom.id); onCloseMenu(); }} />
-                  <ListRow
-                    title="Put inside a room…"
-                    disabledReason={menuHasSubs ? 'It has sub-rooms of its own.' : topLevelRooms(rooms).length < 2 ? 'There is no other room.' : undefined}
-                    onClick={() => { setNestingId(menuRoom.id); onCloseMenu(); }}
-                  />
-                </>
               )}
             </ListSection>
             <ListSection label="Room">
@@ -506,7 +512,7 @@ export function RoomGroupSheets({ menuRoomId, onCloseMenu, visibleRoomIds, remot
         {nesting && (
           <ListSection label="Rooms" footer="A sub-room is listed under its room, and its robots stand in that room in 3D.">
             {nestChoices.map((r) => (
-              <ListRow key={r.id} title={r.name} onClick={() => void nest(nesting, r.id, `“${nesting.name}” is now inside “${r.name}”`)} />
+              <ListRow key={r.id} title={pathName(r)} onClick={() => void nest(nesting, r.id, `“${nesting.name}” is now inside “${r.name}”`)} />
             ))}
           </ListSection>
         )}
