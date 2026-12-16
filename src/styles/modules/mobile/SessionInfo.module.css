@@ -42,3 +42,6 @@
 .tab.tab :global(button) {
   padding-inline: min(10px, var(--ph-space-3));
 }
+
+/* Info → Calls (Dec 15 2026): the desktop CallHistory's small header buttons get a phone-sized target. */
+.calls :global(header button) { min-height: 44px; }

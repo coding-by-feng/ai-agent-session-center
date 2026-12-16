@@ -1,7 +1,7 @@
 // The desktop board: the Focus section, the quick filters, the groupings, the age label, the links.
 import { describe, it, expect } from 'vitest';
 import type { AgendaFilter, AgendaTask } from '@/types';
-import { ageLabel, buildAgendaBoard, inProgressLabel, inProgressParts, localDate, splitLinks, type AgendaBoardView } from './agendaBoard';
+import { ageLabel, buildAgendaBoard, inProgressLabel, inProgressParts, localDate, splitLinks, superfocusAge, type AgendaBoardView } from './agendaBoard';
 
 const NOW = new Date(2026, 11, 1, 12);
 const t = (id: string, over: Partial<AgendaTask> = {}): AgendaTask => ({
@@ -104,5 +104,27 @@ describe('inProgressParts', () => {
   it('keeps the joined label unchanged', () => {
     expect(inProgressLabel(start, at(17 * 60 + 28))).toBe('In progress · 17h 28m');
     expect(inProgressLabel(start, at(0))).toBe('In progress');
+  });
+});
+
+// Dec 15 2026.
+describe('Superfocus', () => {
+  it('takes the one task out of Focus; none is null; the newest wins should two arrive', () => {
+    const b = build([t('a', { focusedAt: 'f', superfocusedAt: '2026-12-01T03:00:00Z' }), t('b', { focusedAt: 'f' }), t('c')]);
+    expect(b.superfocused?.id).toBe('a');
+    expect(b.focused.map((x) => x.id)).toEqual(['b']);
+    expect(build([t('b', { focusedAt: 'f' })]).superfocused).toBeNull();
+    const two = build([t('a', { focusedAt: 'f', superfocusedAt: '2026-12-01T01:00:00Z' }), t('z', { focusedAt: 'f', superfocusedAt: '2026-12-01T02:00:00Z' })]);
+    expect(two.superfocused?.id).toBe('z');
+    expect(two.focused.map((x) => x.id)).toEqual(['a']);
+  });
+  it('a completed task is never the Superfocus one', () =>
+    expect(build([t('a', { completed: true, focusedAt: 'f', superfocusedAt: 's' })], { showCompleted: true }).superfocused).toBeNull());
+  it('says how long', () => {
+    const now = new Date('2026-12-01T12:00:00Z');
+    expect(superfocusAge('2026-12-01T11:48:00Z', now)).toBe('12 min');
+    expect(superfocusAge('2026-12-01T10:48:00Z', now)).toBe('1h 12m');
+    expect(superfocusAge('2026-11-28T12:00:00Z', now)).toBe('3 d');
+    expect(superfocusAge(undefined, now)).toBe('');
   });
 });

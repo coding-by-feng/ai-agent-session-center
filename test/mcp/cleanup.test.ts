@@ -35,6 +35,8 @@ interface Setup {
   /** Sessions the central opened (by id); every session given, by default. */
   own?: string[];
   minutes?: number;
+  /** Who opened them; the global central by default. */
+  caller?: ReturnType<typeof makeCentral>;
   locked?: string[];
   queues?: Record<string, QueueItemLike[]>;
   controller?: (sessionId: string) => WorkerController | null;
@@ -54,7 +56,7 @@ function setup(o: Setup = {}) {
   const deps: CleanupDeps = {
     workers,
     sessions: () => sessions,
-    centrals: { byId: (id) => (id === central.centralId ? central : null) },
+    centrals: { byId: (id) => (id === central.centralId ? (o.caller ?? central) : null) },
     client: clientFor,
     ledger: { isLocked: (id) => (o.locked ?? []).includes(id) },
     queue: async () => ({ read: (id) => ({ items: o.queues?.[id] ?? [], automation: null }) }),
@@ -134,6 +136,14 @@ describe('the idle clean-up', () => {
     await tick();
     expect(s.deleted()).toEqual(['/sessions/w1']);
     s.cleanup.close();
+  });
+
+  it('never closes one a plain session opened: the person allowed it by name (Dec 15 2026)', async () => {
+    const seat = makeCentral('self', 'term-me', { centralId: central.centralId, terminalId: 'term-me' });
+    const w = setup({ caller: seat });
+    await tick();
+    expect(w.deleted()).toEqual([]);
+    w.cleanup.close();
   });
 
   it('0 turns clean-up off', async () => {

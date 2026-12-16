@@ -149,7 +149,7 @@ describe('sub-rooms on the phone (Dec 14 2026)', () => {
     await user.click(screen.getByRole('button', { name: 'Actions for the room Backend' }));
     await user.click(within(await screen.findByRole('dialog', { name: 'Room “Backend”' })).getByRole('button', { name: /Put inside a room/ }));
     const pick = await screen.findByTestId('room-nest-sheet');
-    await user.click(within(pick).getByRole('button', { name: /Mobile/ }));
+    await user.click(within(pick).getByRole('button', { name: 'Mobile' }));
     await waitFor(() => expect(opBodies()).toEqual([{ type: 'nest', roomId: 'r2', parentId: 'r1' }]));
   });
 });

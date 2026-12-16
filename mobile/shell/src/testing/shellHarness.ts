@@ -44,9 +44,30 @@ export interface HarnessOptions {
    * is what the fake backend would send; for a delete, with nothing deleted yet). Absent: none.
    */
   authSession?: true | ((startUrl: string, redirect: string | null) => Promise<AuthSessionResult>);
+  /** Dec 16 2026: the app's kept-loaded view per computer (ComputerViews); absent: pages load in the one WebView. */
+  views?: boolean;
+}
+
+/** A fake ComputerViews (Dec 16 2026): what was asked of it, which views are loaded, which one is in front. */
+function createFakeViews() {
+  const calls: string[] = [];
+  const loaded = new Map<string, string>();
+  const state = { front: null as string | null, shell: null as ((url: string) => void) | null };
+  const strip = (url: string) => { const at = url.indexOf('#'); return at < 0 ? url : url.slice(0, at); };
+  const views = {
+    open: async (id: string, url: string) => { calls.push(`open ${id} ${strip(url)}`); loaded.set(id, url); state.front = id; },
+    preload: async (id: string, url: string) => { calls.push(`preload ${id} ${strip(url)}`); if (!loaded.has(id)) loaded.set(id, url); },
+    show: async (id: string) => { calls.push(`show ${id}`); if (!loaded.has(id)) return false; state.front = id; return true; },
+    hideAll: async () => { calls.push('hideAll'); state.front = null; },
+    drop: async (id: string) => { calls.push(`drop ${id}`); loaded.delete(id); if (state.front === id) state.front = null; },
+    onShell: (listener: (url: string) => void) => { state.shell = listener; },
+  };
+  return { views, calls, loaded, state, pageAsks: (url: string) => { state.front = null; state.shell?.(url); } };
 }
 
 export function createHarness(opts: HarnessOptions = {}) {
+  const viewsFake = createFakeViews();
+  const fakeViews = viewsFake.views;
   const mac = opts.fakeMac ?? createFakeMac({ reachable: [TAILNET], approveAfter: null, confirmCode: '482913', ...opts.mac });
   const vault = new Map<string, string>(Object.entries(opts.vault ?? {}));
   const store = new Map<string, string>(Object.entries(opts.store ?? {}));
@@ -202,13 +223,14 @@ export function createHarness(opts: HarnessOptions = {}) {
     widget: opts.widget ? { write: async (json) => { extras.widget.push(json); } } : undefined,
     discovery: opts.discovery ? { browse: opts.discovery } : undefined,
     authSession,
+    views: opts.views ? fakeViews : undefined,
   };
 
   const root = document.createElement('div');
   document.body.append(root);
   const app: ShellApp = createShellApp(root, deps, opts.timing ?? { pollMs: 5, pollMaxMs: 60_000 });
 
-  return { app, root, mac, deps, vault, store, faults, cookies, cleared, navigations, computerLists, allowed, pinned, extras, openLink: (url: string) => linkListener?.(url) };
+  return { app, root, mac, deps, vault, store, faults, cookies, cleared, navigations, computerLists, allowed, pinned, extras, openLink: (url: string) => linkListener?.(url), views: viewsFake };
 }
 
 export type Harness = ReturnType<typeof createHarness>;

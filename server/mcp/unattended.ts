@@ -66,8 +66,12 @@ export function turnsOnUnattended(change: Partial<Record<UnattendedSwitch, boole
   return UNATTENDED_SWITCHES.some((name) => change[name] === true);
 }
 
-/** Is this session one the calling central opened itself, and still its own (workers.ts)? */
-export const isOwnWorker = (ctx: ToolContext, session: Session): boolean => ctx.workers.isOwn(ctx.central.centralId, session);
+/**
+ * Is this session one the calling central opened itself, and still its own (workers.ts)? Never for a plain session
+ * (Dec 15 2026): what it queues in a session it opened waits for the person, as everywhere else.
+ */
+export const isOwnWorker = (ctx: ToolContext, session: Session): boolean =>
+  ctx.central.kind !== 'self' && ctx.workers.isOwn(ctx.central.centralId, session);
 
 /**
  * Refuses (DENIED) to let a central make this change in this session: start an unattended run (`start`, the default),

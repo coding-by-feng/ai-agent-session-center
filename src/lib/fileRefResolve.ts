@@ -7,6 +7,7 @@
  *   bare  1. each folder the same message named, in order             GET /api/files/resolve
  *         2. the project's own folder
  *         3. the project's file list, if exactly one file has the name GET /api/files/search
+ *   rel   a relative path in a message that names folders (Dec 14 2026): steps 1 and 2 only
  *
  * Step 3's route is rate-limited on the Mac (20 a minute, shared with the `@` picker), so it is
  * spent sparingly: SEARCH_BUDGET a minute here, and a name that runs out simply stays text.
@@ -25,6 +26,9 @@ export interface RefContext {
   /** Folders the same message named (messageFolders), tried first for a bare name. */
   folders?: readonly string[];
 }
+
+/** dir: a folder; bare: a name alone; rel: a relative path the message may place under a folder it named. */
+export type RefKind = 'dir' | 'bare' | 'rel';
 
 const MAX_FOLDERS = 3;
 const MAX_PARALLEL = 4;
@@ -102,26 +106,27 @@ async function uniqueInIndex(name: string, projectPath: string): Promise<Resolve
   return { kind: 'file', absolute: `${trimEnd(projectPath)}/${exact[0].path.replace(/^\/+/, '')}` };
 }
 
-async function lookUp(text: string, kind: 'dir' | 'bare', ctx: RefContext): Promise<ResolvedRef | null> {
+async function lookUp(text: string, kind: RefKind, ctx: RefContext): Promise<ResolvedRef | null> {
   if (kind === 'dir') return probe(toAbsolute(text, ctx.projectPath));
   const folders = [...(ctx.folders ?? []).slice(0, MAX_FOLDERS).map((f) => toAbsolute(f, ctx.projectPath)), trimEnd(ctx.projectPath)];
   for (const folder of [...new Set(folders)]) {
     const here = await probe(`${folder}/${text}`);
     if (here?.kind === 'file') return here;
   }
-  return uniqueInIndex(text, ctx.projectPath);
+  // A path with folders isn't a name to search the file list for.
+  return kind === 'rel' ? null : uniqueInIndex(text, ctx.projectPath);
 }
 
 const keyOf = (text: string, kind: string, ctx: RefContext) =>
   `${kind}\n${ctx.projectPath}\n${(ctx.folders ?? []).slice(0, MAX_FOLDERS).join('\n')}\n${text}`;
 
 /** The answer already known for this candidate: a ref, null ("not a path"), or undefined (not asked yet). */
-export function peekFileRef(text: string, kind: 'dir' | 'bare', ctx: RefContext): ResolvedRef | null | undefined {
+export function peekFileRef(text: string, kind: RefKind, ctx: RefContext): ResolvedRef | null | undefined {
   return settled.get(keyOf(text, kind, ctx));
 }
 
 /** Ask the Mac what `text` names. Null when it names nothing, or the Mac couldn't be asked. */
-export function resolveFileRef(text: string, kind: 'dir' | 'bare', ctx: RefContext): Promise<ResolvedRef | null> {
+export function resolveFileRef(text: string, kind: RefKind, ctx: RefContext): Promise<ResolvedRef | null> {
   if (!ctx.projectPath || !text) return Promise.resolve(null);
   const key = keyOf(text, kind, ctx);
   if (settled.has(key)) return Promise.resolve(settled.get(key) ?? null);

@@ -11,6 +11,7 @@ import { useWsStore } from '@/stores/wsStore';
 import { useRoomStore } from '@/stores/roomStore';
 import { useMcpStore } from '@/stores/mcpStore';
 import { useVoiceCallStore } from '@/stores/voiceCallStore';
+import { callHistoryKey, useCallHistory, useVoiceCentralId } from '@/hooks/useCallHistory';
 import { useWakeAsleepSession } from '@/hooks/useWakeAsleepSession';
 import ResizablePanel from '@/components/ui/ResizablePanel';
 import DetailTabs from './DetailTabs';
@@ -23,6 +24,7 @@ const AgentsTab = lazy(() => import('./AgentsTab'));
 const CentralActivity = lazy(() => import('./CentralActivity'));
 // The CALL tab's chat (Dec 3 2026): lazy, it carries the Markdown renderer.
 const CallTranscript = lazy(() => import('@/components/voice/CallTranscript'));
+const CallHistory = lazy(() => import('@/components/voice/CallHistory'));
 // The session BROWSER tab (Dec 8 2026): Full only, never the phone.
 const BrowserTab = lazy(() => import('./BrowserTab'));
 // Another computer's shared session in this panel (Dec 3 2026): desktop Full only, so out of the panel's own chunk.
@@ -559,6 +561,11 @@ export default function DetailPanel() {
   // The session a desktop voice call is with (or was, until its panel is closed): it alone has the CALL tab.
   const callSessionId = useVoiceCallStore((s) => (s.phase !== 'idle' ? s.target?.sessionId ?? null : null));
   const callLive = useVoiceCallStore((s) => s.phase === 'live');
+  // Its saved calls (Dec 15 2026): the CALL tab stays for review while it has any; the Voice central's card lists the
+  // Voice-central calls. Not for another computer's session.
+  const voiceCentralId = useVoiceCentralId();
+  const historyKey = callHistoryKey(displaySession ?? undefined, voiceCentralId);
+  const callHistory = useCallHistory(historyKey);
   // Another computer's session shown here instead of this one's (remoteViewStore). This computer's tabs stay mounted
   // underneath, hidden, so coming back finds its terminal, scroll and project tree as they were.
   const remote = useRemoteViewStore((s) => s.shown);
@@ -972,9 +979,14 @@ export default function DetailPanel() {
               <Suspense fallback={<div className={styles.tabEmpty}>Loading…</div>}>
                 <CallTranscript projectPath={displaySession.projectPath} />
               </Suspense>
+            ) : callHistory.calls.length > 0 ? (
+              <Suspense fallback={<div className={styles.tabEmpty}>Loading…</div>}>
+                <CallHistory calls={callHistory.calls} onChanged={callHistory.reload} sessionTitle={sessionDisplayTitle(displaySession)} />
+              </Suspense>
             ) : undefined
           }
           callLive={callLive}
+          callUnreviewed={callHistory.unreviewed}
           browserContent={
             browserSessionId === displaySession.sessionId ? (
               <Suspense fallback={<div className={styles.tabEmpty}>Loading…</div>}>

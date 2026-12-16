@@ -363,3 +363,34 @@
 [data-reorder-layout='cards'] > .dropAfter::before { top: 0; bottom: 0; right: -10px; width: 3px; }
 [data-reorder-layout='list'] > .dropBefore::before { left: 0; right: 0; top: -4px; height: 3px; }
 [data-reorder-layout='list'] > .dropAfter::before { left: 0; right: 0; bottom: -4px; height: 3px; }
+
+/* ---- Superfocus (Dec 15 2026): the one task now, above Focus ---- */
+
+.superfocus {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  border: 2px solid var(--ag-accent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ag-accent) 6%, transparent);
+}
+.superfocusHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.superfocusLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ag-accent);
+}
+.superfocusLabel svg { width: 16px; height: 16px; }
+.superfocusAge { font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.superfocusActions { display: inline-flex; flex-wrap: wrap; gap: 8px; }
+/* The task's own card, larger: its title is what the screen is about now. */
+.superfocusCard .title { font-size: 18px; font-weight: 600; -webkit-line-clamp: 6; line-clamp: 6; }
+.superfocus[data-mode] .superfocusCard .title { font-size: 22px; }

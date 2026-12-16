@@ -94,6 +94,7 @@ export default function ProjectTabContainer({ projectPath, sessionId }: ProjectT
   const subTabsRef = useRef(subTabs);
   useEffect(() => { subTabsRef.current = subTabs; }, [subTabs]);
   useEffect(() => {
+    let navigated: ReturnType<typeof setTimeout> | undefined;
     const handle = (request: ReturnType<typeof useUiStore.getState>['pendingFileOpen']) => {
       if (!request || request.hostProjectPath === undefined || request.hostProjectPath !== projectPath) return;
       useUiStore.getState().clearPendingFileOpen();
@@ -105,8 +106,13 @@ export default function ProjectTabContainer({ projectPath, sessionId }: ProjectT
         return;
       }
       const open = subTabsRef.current.find((t) => t.projectPath === request.projectPath && t.initialPath === request.filePath);
-      if (open) setActiveSubTab(open.id);
-      else handleOpenBrowserTab(request.projectPath, request.filePath, true);
+      if (open) {
+        setActiveSubTab(open.id);
+        // Ask it for the file again: the sub-tab may be blank, or the file closed in it (Dec 15 2026).
+        setNavigateToFile(request.filePath);
+        clearTimeout(navigated);
+        navigated = setTimeout(() => setNavigateToFile(null), 100);
+      } else handleOpenBrowserTab(request.projectPath, request.filePath, true);
     };
     const first = setTimeout(() => handle(useUiStore.getState().pendingFileOpen), 0);
     const unsubscribe = useUiStore.subscribe((s, prev) => {
@@ -114,6 +120,7 @@ export default function ProjectTabContainer({ projectPath, sessionId }: ProjectT
     });
     return () => {
       clearTimeout(first);
+      clearTimeout(navigated);
       unsubscribe();
     };
   }, [projectPath, handleOpenBrowserTab]);

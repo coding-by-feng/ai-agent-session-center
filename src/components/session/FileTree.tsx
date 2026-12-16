@@ -25,6 +25,8 @@ export interface FileTreeHandle {
   refresh(): Promise<void>;
   /** Open a folder and every folder above it, then scroll to it (a folder link in a markdown preview). */
   revealDir(path: string): void;
+  /** Un-choose every row chosen with ⌘/Ctrl or Shift (Dec 16 2026). */
+  clearSelection(): void;
 }
 
 // ---------------------------------------------------------------------------
@@ -63,6 +65,12 @@ interface FileTreeProps {
   onRequestDelete?: (relPath: string, name: string, isDir: boolean) => void;
   /** A folder row's ⤓: save the folder as a .zip (Dec 9 2026). Absent: no button. */
   onRequestDownload?: (relPath: string) => void;
+  /**
+   * Dec 16 2026 (VPS file management P2): ⌘/Ctrl-click adds or removes a row, Shift-click a range, and this hears the
+   * chosen paths; a plain click (open a file, toggle a folder) leaves selecting and answers []. Absent: one row at a
+   * time, as before.
+   */
+  onSelectionChange?: (paths: string[]) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -172,7 +180,11 @@ function DownloadIcon() {
 
 type DeleteRequester = (relPath: string, name: string, isDir: boolean) => void;
 
-function makeNodeRenderer(onRequestDelete?: DeleteRequester, onRequestDownload?: (relPath: string) => void) {
+function makeNodeRenderer(
+  onRequestDelete?: DeleteRequester,
+  onRequestDownload?: (relPath: string) => void,
+  onPick?: (kind: 'toggle' | 'range' | 'plain') => void,
+) {
   return function Node({ node, style, dragHandle }: NodeRendererProps<TreeNode>) {
     const data = node.data;
     const isActive = node.isSelected;
@@ -182,7 +194,21 @@ function makeNodeRenderer(onRequestDelete?: DeleteRequester, onRequestDownload?:
         ref={dragHandle}
         style={style}
         className={`${styles.node} ${isActive ? styles.nodeActive : ''} ${node.state.isFocused ? styles.nodeFocused : ''}`}
-        onClick={() => node.isInternal ? node.toggle() : node.activate()}
+        aria-selected={onPick ? isActive : undefined}
+        onClick={(e) => {
+          // Choosing several (Dec 16 2026): ⌘/Ctrl-click and Shift-click select, never open or toggle.
+          if (onPick && (e.metaKey || e.ctrlKey || e.shiftKey)) {
+            e.stopPropagation();
+            // ⌘ or Ctrl toggles this row (the tree's own handler reads ⌘ only), Shift extends from the anchor.
+            if (e.shiftKey) node.selectContiguous();
+            else if (node.isSelected) node.deselect();
+            else node.selectMulti();
+            onPick(e.shiftKey ? 'range' : 'toggle');
+            return;
+          }
+          onPick?.('plain');
+          if (node.isInternal) node.toggle(); else node.activate();
+        }}
       >
         {node.isInternal && (
           <span className={`${styles.arrow} ${node.isOpen ? styles.arrowOpen : ''}`}>
@@ -244,6 +270,7 @@ const FileTree = forwardRef<FileTreeHandle, FileTreeProps>(function FileTree({
   searchTerm,
   onRequestDelete,
   onRequestDownload,
+  onSelectionChange,
 }, ref) {
   const [treeData, setTreeData] = useState<TreeNode[]>([]);
   const [loading, setLoading] = useState(true);
@@ -587,6 +614,9 @@ const FileTree = forwardRef<FileTreeHandle, FileTreeProps>(function FileTree({
   }, [projectPath, showHidden, provider]);
 
   useImperativeHandle(ref, () => ({
+    clearSelection: () => {
+      treeRef.current?.deselectAll();
+    },
     collapseAll: () => {
       const api = treeRef.current;
       if (!api) return;
@@ -715,9 +745,19 @@ const FileTree = forwardRef<FileTreeHandle, FileTreeProps>(function FileTree({
   }, [activeFilePath, revealDirs]);
 
   // Bind onRequestDelete into the Node renderer so per-row trash buttons work.
+  // Choosing several (Dec 16 2026): after a ⌘/Shift-click, the tree's own selection is the choice; a plain click ends it.
+  const onSelectionChangeRef = useRef(onSelectionChange);
+  useEffect(() => { onSelectionChangeRef.current = onSelectionChange; }, [onSelectionChange]);
+  const pick = useCallback((kind: 'toggle' | 'range' | 'plain') => {
+    const report = onSelectionChangeRef.current;
+    if (!report) return;
+    if (kind === 'plain') { report([]); return; }
+    // The tree updates its selection in this same click: read it once that has run.
+    queueMicrotask(() => report((treeRef.current?.selectedNodes ?? []).map((n) => n.id)));
+  }, []);
   const nodeRenderer = useMemo(
-    () => makeNodeRenderer(onRequestDelete, onRequestDownload),
-    [onRequestDelete, onRequestDownload],
+    () => makeNodeRenderer(onRequestDelete, onRequestDownload, onSelectionChange ? pick : undefined),
+    [onRequestDelete, onRequestDownload, onSelectionChange, pick],
   );
 
   // Cmd/Ctrl + Delete (or Backspace on macOS) on the focused row fires the
@@ -767,7 +807,7 @@ const FileTree = forwardRef<FileTreeHandle, FileTreeProps>(function FileTree({
           disableDrag
           disableDrop
           disableEdit
-          disableMultiSelection
+          disableMultiSelection={!onSelectionChange}
           rowHeight={26}
           indent={16}
           height={height}

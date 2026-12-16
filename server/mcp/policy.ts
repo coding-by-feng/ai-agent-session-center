@@ -142,7 +142,7 @@ function kindRefusal(central: CentralRecord, s: Session, ctx: SteerContext, act:
 }
 
 /**
- * A `self` seat (Dec 10 2026) acting on the one session in its scope: its own. The central rails don't fit it: "never
+ * A `self` seat (Dec 10 2026) acting on its own session (another, in its reach, has a central's rails). The central rails don't fit it: "never
  * itself" is its whole point, the person who typed a moment ago is the one who asked it, and hands-off keeps *other*
  * agents off a card. What stays: a steer needs a live terminal and a session that has not ended, and the person's Esc
  * hold still waits for them.
@@ -158,6 +158,12 @@ function assertSelfMay(central: CentralRecord, session: Session, ctx: SteerConte
   if (isEscHeld(session.userCancelledAt, ctx.centralEscAt?.(session.sessionId, session.terminalId ?? null) ?? null)) {
     refuse('HUMAN_ACTIVE', 'The person stopped this session with Esc; it waits for them.', 'Wait for the person to prompt it again.');
   }
+}
+
+/** Ending or relaunching a session is a central's: a plain session has no tool for it, and is refused if one asks. */
+function assertNotPlainSession(central: CentralRecord, session: Session): void {
+  if (central.kind !== 'self') return;
+  refuserFor(session)('DENIED', 'Only a central ends or relaunches a session.', 'Ask the person, or tell them to use a central session.');
 }
 
 /** What a steer asks beyond the kind: a terminal to type into, and a session that has not ended. */
@@ -180,7 +186,8 @@ export function assertMaySteer(central: CentralRecord, session: Session, ctx: St
   if (!ctx.inScope(session)) {
     refuse('NOT_IN_SCOPE', 'That session is outside your scope.', 'Call session_list to see the sessions you can reach.');
   }
-  if (central.kind === 'self') {
+  // A plain session on its own card has its own rails; on another session, the ones a central has (Dec 15 2026).
+  if (central.kind === 'self' && session.terminalId === central.terminalId) {
     assertSelfMay(central, session, ctx, true);
     return;
   }
@@ -258,6 +265,7 @@ export function assertMayRelaunch(central: CentralRecord, session: Session, ctx:
   if (!ctx.inScope(session)) {
     refuse('NOT_IN_SCOPE', 'That session is outside your scope.', 'Call session_list to see the sessions you can reach.');
   }
+  assertNotPlainSession(central, session);
   const kind = kindRefusal(central, session, ctx, 'relaunches');
   if (kind !== null) refuse('INVALID', kind.message, kind.hint);
   if (session.status !== 'ended') {
@@ -277,6 +285,7 @@ export function assertMayEnd(central: CentralRecord, session: Session, ctx: Stee
   if (!ctx.inScope(session)) {
     refuse('NOT_IN_SCOPE', 'That session is outside your scope.', 'Call session_list to see the sessions you can reach.');
   }
+  assertNotPlainSession(central, session);
   const kind = kindRefusal(central, session, ctx, 'ends');
   if (kind !== null) refuse('INVALID', kind.message, kind.hint);
   assertPersonRails(session, ctx);

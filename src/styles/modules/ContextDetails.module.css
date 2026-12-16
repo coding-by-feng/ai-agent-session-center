@@ -35,6 +35,8 @@ button.chipButton:focus-visible {
   z-index: var(--z-portal-menu, 10000);
   width: 360px;
   max-width: calc(100vw - 16px);
+  /* A path or URL has no break point: wrap it inside the box (floatingTextWrap.test.ts). */
+  overflow-wrap: break-word;
   /* The placement caps the height to the room it has; the card then scrolls inside. */
   overflow-y: auto;
   overscroll-behavior: contain;

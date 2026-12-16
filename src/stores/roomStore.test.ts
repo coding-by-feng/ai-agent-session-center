@@ -153,11 +153,15 @@ describe('roomStore sub-rooms (Dec 14 2026)', () => {
     expect(useRoomStore.getState().rooms.find((r) => r.id === next)!.roomIndex).toBe(1);
   });
 
-  it('a sub-room of a sub-room is made top-level instead (one level)', () => {
+  it('makes a sub-room of a sub-room (any depth, Dec 17 2026), and moves sub-rooms up one level when a middle room goes', () => {
     const parent = useRoomStore.getState().createRoom('P');
     const child = useRoomStore.getState().createRoom('C', parent);
     const grand = useRoomStore.getState().createRoom('G', child);
-    expect(useRoomStore.getState().rooms.find((r) => r.id === grand)!.parentId).toBeUndefined();
+    const g = useRoomStore.getState().rooms.find((r) => r.id === grand)!;
+    expect(g.parentId).toBe(child);
+    expect(g.roomIndex).toBeUndefined();
+    useRoomStore.getState().deleteRoom(child);
+    expect(useRoomStore.getState().rooms.find((r) => r.id === grand)!.parentId).toBe(parent);
   });
 
   it('nests and un-nests without touching roomIndex, and refuses a bad nest', () => {

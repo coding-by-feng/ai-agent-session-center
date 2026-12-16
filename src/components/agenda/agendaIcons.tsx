@@ -19,6 +19,17 @@ export function FocusIcon({ filled = false }: { filled?: boolean }) {
   );
 }
 
+/** ◉◉ Superfocus (Dec 15 2026): Focus's rings with a third, tight centre. */
+export function SuperfocusIcon() {
+  return (
+    <Glyph>
+      <circle cx="12" cy="12" r="9" />
+      <circle cx="12" cy="12" r="5.5" />
+      <circle cx="12" cy="12" r="2" fill="currentColor" />
+    </Glyph>
+  );
+}
+
 /** ▶ In progress: off (Dec 8 2026). */
 export function StartIcon() {
   return <Glyph><path d="M8 5.5v13l10-6.5z" /></Glyph>;

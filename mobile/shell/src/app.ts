@@ -8,6 +8,7 @@
 // Never acts on a link without a tap: a scanned, pasted, typed or opened link
 // only ever leads to "Pair with <Mac>?".
 import { requestedComputer, withComputerList } from './computerList.js';
+import { preloadComputers } from './preloadViews.js';
 import { isAuthCallback } from './accountSignIn.js';
 import { createAccountWiring } from './accountWiring.js';
 import type { Candidate } from './connectionPlan.js';
@@ -128,6 +129,10 @@ export function createShellApp(
   const sessionsRefused = new Set<string>();
   /** Each computer's listing still running, kept across openings: a reopened list waits on it, never signs in twice. */
   const sessionsInFlight = new Map<string, Promise<MacSessions>>();
+  /** Dec 16 2026: a computer's view is in front of this page (ComputerViews); any screen this page shows hides it. */
+  let viewShown = false;
+  /** The other computers' pages are loaded once per run of this page, after the first one opens. */
+  let preloadStarted = false;
 
   const serial = <T>(fn: () => Promise<T>): Promise<T> => {
     const run = chain.then(fn, fn);
@@ -198,6 +203,7 @@ export function createShellApp(
         rtcEnv: browserRtcEnv,
         now: Date.now,
         layer: deps.callLayer ?? null,
+        audio: deps.callAudio ?? null,
         setCookie: (origin, token) => deps.cookies.set(origin, token, SESSION_COOKIE_MAX_AGE),
       })
     : null;
@@ -214,6 +220,11 @@ export function createShellApp(
   function show(next: Screen): void {
     gen += 1;
     stopPoll();
+    // A screen of the app's own (the lock, a sign-in, a call, a share) shows over any computer's view.
+    if (viewShown) {
+      viewShown = false;
+      void deps?.views?.hideAll().catch(() => undefined);
+    }
     if (next.name === 'macs' && screen.name !== 'macs') {
       // The list opened (again): every row is asked afresh; answers from an earlier opening are dropped.
       reachRound += 1;
@@ -456,7 +467,39 @@ export function createShellApp(
   function leaveFor(out: Extract<OpenOutcome, { kind: 'navigate' }>): void {
     show({ name: 'connecting', macId: out.mac.id, back: '/', reauth: false, status: `Loading ${out.mac.name}…` });
     // Dec 9 2026: the page's devices switcher needs this phone's computers (names only: computerList.ts).
-    deps?.navigator.go(withComputerList(out.url, out.macs, out.mac.id));
+    const url = withComputerList(out.url, out.macs, out.mac.id);
+    const views = deps?.views;
+    if (!views) {
+      deps?.navigator.go(url);
+      return;
+    }
+    // Dec 16 2026: the computer's page opens in its own kept-loaded view; this page stays underneath.
+    const my = gen;
+    void views.open(out.mac.id, url).then(() => {
+      if (my !== gen) return;
+      viewShown = true;
+      startPreload(out.mac.id);
+    }, () => {
+      if (my === gen) deps?.navigator.go(url); // no view: the page loads here, as before
+    });
+  }
+
+  /** The other computers' pages, loaded hidden one at a time (preloadViews.ts), once per run of this page. */
+  function startPreload(openId: string): void {
+    const d = deps;
+    if (!d?.views || preloadStarted) return;
+    preloadStarted = true;
+    const views = d.views;
+    void (async () => {
+      const refused = await loadUnknownTwins(d.store).catch(() => [] as string[]);
+      await preloadComputers(d, views, macs, openId, refused, {
+        proceed: () => viewShown,
+        onRefused: (key) => void serial(async () => {
+          const now = await loadUnknownTwins(d.store).catch(() => [] as string[]);
+          if (!now.includes(key)) await saveUnknownTwins(d.store, [...now, key]);
+        }).catch(() => undefined),
+      });
+    })().catch(() => undefined);
   }
 
   /** Save the home-network choice for `mac` and let the WebView reach its addresses accordingly. */
@@ -577,6 +620,7 @@ export function createShellApp(
       const my = gen;
       update({ state: 'cancelling', message: null });
       const out = await serial(() => unpairMac(deps, macs, find(mac.id) ?? mac, { force: true }));
+      if (out.done) void deps.views?.drop(mac.id).catch(() => undefined);
       if (my !== gen) return;
       if (out.done) macs = out.macs;
       show(homeScreen('Pairing cancelled.'));
@@ -655,6 +699,8 @@ export function createShellApp(
       }
       // The phone has forgotten it, whatever shows now: a list drawn meanwhile must lose it too.
       if (out.done) macs = out.macs;
+      // Its kept page goes too (Dec 16 2026).
+      if (out.done) void deps.views?.drop(macId).catch(() => undefined);
       // Answer the screen still asking about this Mac (the same one, or the one the lock brought back); any other
       // screen only needs a list without it.
       if (!asksAbout(macId)) {
@@ -730,6 +776,12 @@ export function createShellApp(
       // Dec 9 2026: a chip of the page's devices switcher asks for one computer; a saved, approved one opens at once.
       const wanted = requestedComputer(asked, macs);
       if (wanted) {
+        // Dec 16 2026: its page already loaded in a view comes to the front as it is (the app answers that itself
+        // for a chip on a view's page; this is a chip on a page loaded here).
+        if (d.views && (await d.views.show(wanted.id).catch(() => false))) {
+          viewShown = true;
+          return;
+        }
         await connect(wanted, '/', false);
         return;
       }
@@ -760,6 +812,12 @@ export function createShellApp(
       macs = await loadMacs(deps.store);
       await account?.start();
       offLink = deps.navigator.onLinkOpened(openLink);
+      // Dec 16 2026: a view's page asked for this page (a reauth, Call AASC, a chip for a computer not loaded):
+      // the views are hidden already; this page starts again with that page's question, as when it navigated here.
+      deps.views?.onShell((url) => {
+        viewShown = false;
+        deps.navigator.go(url);
+      });
       const search = deps.navigator.search();
       const away = resumeAway(search, Date.now());
       const startRest = () => boot(deps, search);

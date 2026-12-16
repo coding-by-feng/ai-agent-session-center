@@ -18,13 +18,14 @@ const here = dirname(fileURLToPath(import.meta.url));
 
 /**
  * What a paired computer's centrals may do here. `read`: list and describe the sessions shared with other devices.
- * `ask` (R2, Dec 10 2026): read, and send a shared session a prompt and read its answer (asks.ts). Ordered: each level
+ * `ask` (R2, Dec 10 2026): read, and send a shared session a prompt and read its answer (asks.ts). `act` (R3, Dec 15
+ * 2026): ask, and act on a shared session (acts.ts: queue, Esc, title, remark, alert level, room). Ordered: each level
  * includes the ones before it.
  */
-export const PEER_LEVELS = ['off', 'read', 'ask'] as const;
+export const PEER_LEVELS = ['off', 'read', 'ask', 'act'] as const;
 export type PeerLevel = (typeof PEER_LEVELS)[number];
 
-/** Does `level` include `needed`? (`ask` includes `read`.) */
+/** Does `level` include `needed`? (`act` includes `ask`, which includes `read`.) */
 export function levelAllows(level: PeerLevel, needed: Exclude<PeerLevel, 'off'>): boolean {
   return PEER_LEVELS.indexOf(level) >= PEER_LEVELS.indexOf(needed);
 }
@@ -113,7 +114,7 @@ export const ACTIVITY_MAX = 200;
  */
 export const ACTIVITY_COALESCE_MS = 60_000;
 
-export type PeerAction = 'list' | 'get' | 'ask' | 'ask-status';
+export type PeerAction = 'list' | 'get' | 'ask' | 'ask-status' | 'act';
 /** `refused` (R2): an ask this computer's prompt route would not type (a dialog, busy, not running, a person driving). */
 export const PEER_OUTCOMES = ['ok', 'not-allowed', 'insecure-channel', 'not-found', 'ambiguous', 'refused'] as const;
 export type PeerOutcome = (typeof PEER_OUTCOMES)[number];
@@ -140,7 +141,7 @@ const ActivityRowSchema = z.object({
   computerId: z.string(),
   label: z.string(),
   central: z.string(),
-  action: z.enum(['list', 'get', 'ask', 'ask-status']),
+  action: z.enum(['list', 'get', 'ask', 'ask-status', 'act']),
   sessionId: z.string().nullable(),
   outcome: z.enum(PEER_OUTCOMES),
 });

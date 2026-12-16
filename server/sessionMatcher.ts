@@ -422,8 +422,17 @@ export function matchSession(
 
   // Session not found — try matching strategies
 
+  // A Codex, and an Antigravity CLI reopened with `agy --conversation <id>` (seen live, agy 1.5.14), sends no
+  // SessionStart on resume: its first hook is the prompt.
+  const isDirectTerminalStartup = hook_event_name === EVENT_TYPES.SESSION_START
+    || ((hookData.cli_source === 'codex' || hookData.cli_source === 'antigravity')
+      && hook_event_name === EVENT_TYPES.USER_PROMPT_SUBMIT);
+
   // Priority 0: Check if this new session matches a pending resume request
-  if (hook_event_name === EVENT_TYPES.SESSION_START) {
+  // By terminal id on any startup hook (Dec 15 2026): a restarted Codex's first hook is its prompt, and only a
+  // SessionStart used to count, so Priority 5 minted a twin while the card waited in `connecting` for good.
+  // By path on a SessionStart only, as before.
+  if (isDirectTerminalStartup) {
     const termId = hookData.agent_terminal_id;
     // Match by agent_terminal_id
     if (termId && pendingResume.has(termId)) {
@@ -438,7 +447,7 @@ export function matchSession(
     // Fallback: match by projectPath — only if exactly one pendingResume matches.
     // When multiple pending resumes share the same projectPath, path alone is
     // ambiguous and we'd link the wrong session.
-    if (!session && mayBindByPath) {
+    if (!session && mayBindByPath && hook_event_name === EVENT_TYPES.SESSION_START) {
       const pathMatches: Array<{ pTermId: string; pending: PendingResume; oldSession: Session }> = [];
       const normalizedCwd = (cwd || '').replace(/\/$/, '');
       for (const [pTermId, pending] of pendingResume) {
@@ -525,11 +534,7 @@ export function matchSession(
   // Only startup events may claim a fresh placeholder. Delayed teardown/tool
   // hooks from an older thread can carry the same terminal ID and must not move
   // the new card backward before Priority 1b's stale-event guards can run.
-  // A Codex, and an Antigravity CLI reopened with `agy --conversation <id>` (seen live, agy 1.5.14), sends no
-  // SessionStart on resume: its first hook is the prompt.
-  const isDirectTerminalStartup = hook_event_name === EVENT_TYPES.SESSION_START
-    || ((hookData.cli_source === 'codex' || hookData.cli_source === 'antigravity')
-      && hook_event_name === EVENT_TYPES.USER_PROMPT_SUBMIT);
+  // (isDirectTerminalStartup: defined above Priority 0.)
   if (!session && hookData.agent_terminal_id && isDirectTerminalStartup) {
     const preSession = sessions.get(hookData.agent_terminal_id);
     if (preSession && preSession.terminalId) {

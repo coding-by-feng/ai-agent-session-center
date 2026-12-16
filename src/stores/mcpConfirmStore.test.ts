@@ -51,6 +51,13 @@ describe('mcpConfirmStore', () => {
       expect(parseConfirmView({ ...view(), targetSessionId: 5 })).toBeNull();
     });
 
+    it('parse keeps who asks and the one-call mark of a plain session, and refuses a malformed one', () => {
+      const own = view({ fromSessionId: 'me-1', once: true });
+      expect(parseConfirmView(own)).toEqual(own);
+      expect(parseConfirmView({ ...view(), fromSessionId: 7 })).toBeNull();
+      expect(parseConfirmView({ ...view(), once: 'yes' })).toBeNull();
+    });
+
     it('parse bounds the strings and drops unknown fields', () => {
       expect(parseConfirmView({ ...view(), summary: 'x'.repeat(301) })).toBeNull();
       expect(parseConfirmView({ ...view(), detail: 'x'.repeat(2001) })).toBeNull();

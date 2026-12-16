@@ -112,6 +112,14 @@
   min-width: 0;
 }
 
+/* A room's group while a session card is dragged over it (useSessionRoomDrop), as the strip's frames. */
+.group[data-drop-over] {
+  border-radius: 8px;
+  outline: 2px solid var(--room-color, var(--accent-cyan));
+  outline-offset: 4px;
+  background: color-mix(in srgb, var(--room-color, transparent) 12%, transparent);
+}
+
 /* A room's or folder's name over its cards: the board heading's voice, one size up
    from its letters, with the room chips' dot for a room. */
 .groupHeading {

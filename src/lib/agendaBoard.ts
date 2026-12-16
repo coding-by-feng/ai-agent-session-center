@@ -24,6 +24,8 @@ export interface AgendaBoardGroup {
 }
 
 export interface AgendaBoard {
+  /** The one Superfocus task (Dec 15 2026), open; null when none. It is not in `focused`. */
+  superfocused: AgendaTask | null;
   /** Open focused tasks, in the order they were dragged into, else focused (lib/agendaOrder). No filter touches them. */
   focused: AgendaTask[];
   groups: AgendaBoardGroup[];
@@ -130,8 +132,12 @@ export function buildAgendaBoard(
   const open = sortTasks(matching.filter((t) => !t.completed), filter.sortBy);
   const today = localDate(now);
   const count = (quick: AgendaQuickFilter) => open.filter((t) => matchesQuick(t, quick, today, now)).length;
+  // At most one: should two ever arrive (an older server), the newest superfocus wins and the other shows in Focus.
+  const superfocused = tasks.filter((t) => isFocused(t) && !!t.superfocusedAt)
+    .sort((a, b) => (b.superfocusedAt ?? '').localeCompare(a.superfocusedAt ?? ''))[0] ?? null;
   return {
-    focused: sortByAgendaOrder(tasks.filter(isFocused), 'focus'),
+    superfocused,
+    focused: sortByAgendaOrder(tasks.filter((t) => isFocused(t) && t !== superfocused), 'focus'),
     groups: groupTasks(open.filter((t) => matchesQuick(t, view.quick, today, now)), view.groupBy, filter.tag, now),
     completedTasks: sortTasks(matching.filter((t) => t.completed), filter.sortBy),
     counts: { all: count('all'), today: count('today'), overdue: count('overdue'), stale: count('stale') },
@@ -197,4 +203,15 @@ export function splitLinks(text: string): TextPart[] {
   }
   if (at < text.length) parts.push({ text: text.slice(at) });
   return parts;
+}
+
+/** "12 min", "1h 12m", "3 d": how long it has been the one task. */
+export function superfocusAge(since: string | undefined, now: Date): string {
+  const start = since ? Date.parse(since) : NaN;
+  if (!Number.isFinite(start)) return '';
+  const min = Math.max(0, Math.floor((now.getTime() - start) / 60_000));
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `${h}h ${min % 60}m`;
+  return `${Math.floor(h / 24)} d`;
 }

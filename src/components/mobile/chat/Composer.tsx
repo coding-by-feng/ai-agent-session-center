@@ -29,6 +29,7 @@ import type { Session } from '@/types';
 import { ConfirmSheet, ListRow, ListSection, Sheet } from '../kit';
 import { ChevronRightIcon, CloseIcon, InfoIcon } from '../kit/kitIcons';
 import { useControlBaton } from '@/hooks/useControlBaton';
+import { usePendingSendStore } from '@/stores/pendingSendStore';
 import { useComposerDraftStore, type ComposerSheetRequest } from '@/stores/composerDraftStore';
 import { DEFAULT_AUTOMATION, useQueueStore, type QueueImageAttachment, type QueueItem } from '@/stores/queueStore';
 import { usePresenceStore } from '@/stores/presenceStore';
@@ -210,6 +211,13 @@ export default function Composer({ session, card, inputRef, desktop }: ComposerP
   const hasContent = text.trim() !== '' || images.length > 0;
   const decision = composerAction({ ...actionInput, hasContent });
   const sending = sender.state.phase === 'sending';
+  // A send that later turns out to have gone nowhere (its text comes back) takes its bubble with it.
+  const lastPendingRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (sender.state.phase !== 'failed' || !lastPendingRef.current) return;
+    usePendingSendStore.getState().drop(sessionId, lastPendingRef.current);
+    lastPendingRef.current = null;
+  }, [sender.state.phase, sessionId]);
   // The quick reply always has text: it goes the way the main button would send it, but never as a
   // card's answer ("Deny and tell Claude" would deny the tool call with a "proceed").
   const quickReply = useQuickReply();
@@ -290,6 +298,10 @@ export default function Composer({ session, card, inputRef, desktop }: ComposerP
       setDraft(sessionId, message.text);
       setImages([...(message.images ?? [])]);
     };
+    // Your prompt shows in the chat at once, until its transcript row loads (Dec 14 2026).
+    const pendingId = usePendingSendStore.getState().add(sessionId, {
+      text: message.text, images: message.images?.length ?? 0, how: how === 'queue' ? 'queue' : 'send',
+    });
     if (how === 'queue') {
       sender.queue(message);
       return;
@@ -297,7 +309,9 @@ export default function Composer({ session, card, inputRef, desktop }: ComposerP
     const result = how === 'deny-and-tell'
       ? await sender.denyAndTell(message, session.pendingRequest)
       : await sender.send(message, how === 'send-now' ? 'interrupt' : 'now');
+    lastPendingRef.current = pendingId;
     if (result.ok) return;
+    usePendingSendStore.getState().drop(sessionId, pendingId);
     restore();
     if ('error' in result && result.error?.code === 'needs_argument') {
       const picker = pickerSheetForText(message.text, cli);

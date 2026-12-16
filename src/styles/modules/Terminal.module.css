@@ -1103,6 +1103,8 @@
   z-index: 10050;
   min-width: 180px;
   max-width: min(320px, 90vw);
+  /* A path or URL has no break point: wrap it inside the box (floatingTextWrap.test.ts). */
+  overflow-wrap: break-word;
   width: max-content;
   max-height: 200px;
   overflow-y: auto;

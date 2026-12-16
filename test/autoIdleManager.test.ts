@@ -66,6 +66,46 @@ describe('resume hook timeout', () => {
     expect(pending.size).toBe(0);
   });
 
+  // Dec 15 2026: a restored Codex sends its first hook only at its first prompt. One that waits at its input row on
+  // screen is confirmed by the screen, else its Chat and Formatted view refused every message.
+  it('a start the screen confirms (Codex at its input) turns idle with no unconfirmed mark', async () => {
+    const s = makeSession({ status: 'connecting' });
+    const pending = new Map([['term-1', { oldSessionId: 's1', timestamp: T0 }]]);
+    const broadcast = vi.fn(async () => {});
+    const confirmStart = vi.fn(async () => true);
+    startPendingResumeCleanup(pending, new Map([['s1', s]]), broadcast, confirmStart);
+    await vi.advanceTimersByTimeAsync(135_000);
+    expect(confirmStart).toHaveBeenCalledWith('term-1', s);
+    expect(s.status).toBe('idle');
+    expect(s.startHeard).toBeUndefined();
+    expect(broadcast).toHaveBeenCalledTimes(1);
+    expect(pending.size).toBe(0);
+  });
+
+  it('keeps the pending resume while the check runs, so a first hook in that gap still finds its card', async () => {
+    const s = makeSession({ status: 'connecting' });
+    const pending = new Map([['term-1', { oldSessionId: 's1', timestamp: T0 }]]);
+    let answer: (v: boolean) => void = () => {};
+    const confirmStart = vi.fn(() => new Promise<boolean>((r) => { answer = r; }));
+    startPendingResumeCleanup(pending, new Map([['s1', s]]), async () => {}, confirmStart);
+    await vi.advanceTimersByTimeAsync(165_000); // several 15 s sweeps while the check is pending
+    expect(confirmStart).toHaveBeenCalledTimes(1);
+    expect(pending.has('term-1')).toBe(true);
+    answer(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pending.size).toBe(0);
+    expect(s.startHeard).toBe(false);
+  });
+
+  it('a start the screen does not confirm (a trust menu) is still marked unconfirmed', async () => {
+    const s = makeSession({ status: 'connecting' });
+    const pending = new Map([['term-1', { oldSessionId: 's1', timestamp: T0 }]]);
+    startPendingResumeCleanup(pending, new Map([['s1', s]]), async () => {}, async () => false);
+    await vi.advanceTimersByTimeAsync(135_000);
+    expect(s.status).toBe('idle');
+    expect(s.startHeard).toBe(false);
+  });
+
   it('an old timeout cannot change a newer reconnect of the same card', () => {
     const s = makeSession({ status: 'connecting', terminalId: 'term-new' });
     const pending = new Map([['term-old', { oldSessionId: 's1', timestamp: T0 }]]);

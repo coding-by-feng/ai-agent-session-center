@@ -331,3 +331,31 @@ describe('GET /sessions/:id/context-usage', () => {
     expect((await getJson(`/sessions/${CODEX_ID}/context-usage`)).body).toEqual({ success: true, data: {} });
   });
 });
+
+// Dec 16 2026: a reply longer than a page carries, read whole by its key.
+describe('GET /sessions/:id/chat/entry', () => {
+  const long = '服务端统一管理发言顺序。'.repeat(3000);
+  let key = '';
+  beforeAll(async () => {
+    const dir = join(tmp, 'home', '.claude', 'projects', '-proj');
+    const file = writeJsonl(join(dir, 'long.jsonl'), [claude.user('plan'), claude.assistant(long)]);
+    sessions.set('long', { sessionId: 'long', cliSource: 'claude', projectPath: join(tmp, 'home', 'proj'), transcriptPath: file, remoteVisible: true });
+    sessions.set('long-hidden', { sessionId: 'long-hidden', cliSource: 'claude', projectPath: join(tmp, 'home', 'proj'), transcriptPath: file });
+    const page = await get('/sessions/long/chat');
+    const cut = page.body.data.entries.find((e) => e.kind === 'assistant');
+    expect(cut && 'truncated' in cut && cut.truncated).toBe(true);
+    key = cut!.key;
+  });
+
+  it('answers the whole reply to a device the session is shared with', async () => {
+    const res = await fetch(`${base}/api/sessions/long/chat/entry?key=${encodeURIComponent(key)}`, { headers: REMOTE });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ success: true, data: { key, text: long } });
+  });
+
+  it('404 for a hidden session or a key that names no reply; 400 for no key', async () => {
+    expect((await fetch(`${base}/api/sessions/long-hidden/chat/entry?key=${encodeURIComponent(key)}`, { headers: REMOTE })).status).toBe(404);
+    expect((await fetch(`${base}/api/sessions/long/chat/entry?key=0:0`)).status).toBe(404);
+    expect((await fetch(`${base}/api/sessions/long/chat/entry`)).status).toBe(400);
+  });
+});

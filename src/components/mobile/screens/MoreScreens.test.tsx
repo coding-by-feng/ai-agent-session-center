@@ -60,7 +60,9 @@ describe('MoreScreen', () => {
     expect(library.some((l) => l.startsWith('Prompt Trace'))).toBe(false);
     expect(screen.queryByRole('region', { name: 'About' })).toBeNull();
     const settings = within(screen.getByRole('region', { name: 'Settings' })).getAllByRole('button').map((b) => b.textContent ?? '');
-    for (const t of ['Appearance', 'Notifications', 'Voice', 'Translation', 'Advanced']) expect(settings.some((s) => s.startsWith(t))).toBe(true);
+    // Voice (read aloud) left with Cloud Voice (Dec 15 2026).
+    for (const t of ['Appearance', 'Notifications', 'Translation', 'Advanced']) expect(settings.some((s) => s.startsWith(t))).toBe(true);
+    expect(settings.some((s) => s.startsWith('Voice'))).toBe(false);
     await user.click(screen.getByRole('button', { name: /Saved prompts/ }));
     expect(usePhoneNavStore.getState().stacks.more.at(-1)).toBe('/more/saved-prompts');
     await user.click(screen.getByRole('button', { name: /Paired with MacBook/ }));
@@ -194,7 +196,7 @@ describe('Settings pages', () => {
 
   it('lists every settings page on More → Settings', () => {
     render(<SettingsScreen />);
-    expect(screen.getAllByRole('button').map((b) => b.textContent ?? '').filter((t) => /^(Appearance|Notifications|Voice|Translation|Advanced)/.test(t))).toHaveLength(5);
+    expect(screen.getAllByRole('button').map((b) => b.textContent ?? '').filter((t) => /^(Appearance|Notifications|Translation|Advanced)/.test(t))).toHaveLength(4);
   });
 });
 

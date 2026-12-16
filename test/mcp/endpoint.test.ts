@@ -120,9 +120,10 @@ describe('tools/list', () => {
       (t) => t.name,
     );
 
-    // A Codex global central gets the core toolsets: no rooms, resources or cloud.
-    expect(codexNames).toEqual(stubNamesFor(CORE_TOOLSETS));
-    expect(codexNames.filter((n) => /^(room|resource)s?_/.test(n))).toEqual([]);
+    // A Codex global central gets the core toolsets, rooms and history: no resources or cloud.
+    expect(codexNames).toEqual(stubNamesFor([...CORE_TOOLSETS, 'rooms', 'history']));
+    expect(codexNames).toContain('room_list');
+    expect(codexNames.filter((n) => /^resources?_/.test(n))).toEqual([]);
     expect(codexNames).not.toContain('cloud_status');
     // A Claude central gets every toolset.
     expect(claudeNames).toEqual(
@@ -290,8 +291,8 @@ describe('tools/call', () => {
     const codex = h.registry.mint(globalInput({ cli: 'codex' }));
     const { client } = await connect(h, codex.token);
 
-    // session_export is a phase 7 stand-in in a toolset the central has; room_list belongs to a toolset it has not.
-    for (const name of ['no_such_tool', 'room_list', 'session_export']) {
+    // session_export is a phase 7 stand-in in a toolset the central has; resource_list belongs to a toolset it has not.
+    for (const name of ['no_such_tool', 'resource_list', 'session_export']) {
       const answer = await client.callTool({ name, arguments: {} });
       expect(answer, name).toMatchObject({
         isError: true,
@@ -299,7 +300,7 @@ describe('tools/call', () => {
       });
     }
     // The list it is offered is what it was before the call went through AASC's own handler.
-    expect((await client.listTools()).tools.map((t) => t.name)).toEqual(stubNamesFor(CORE_TOOLSETS));
+    expect((await client.listTools()).tools.map((t) => t.name)).toEqual(stubNamesFor([...CORE_TOOLSETS, 'rooms', 'history']));
   });
 
   it('runs every call as the central the registry holds now, without its token', async () => {

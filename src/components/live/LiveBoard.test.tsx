@@ -16,6 +16,8 @@ import { useWsStore } from '@/stores/wsStore';
 import { useRoomStore, type Room } from '@/stores/roomStore';
 import { useFirstRunGuideStore } from '@/stores/firstRunGuideStore';
 import { ROOM_COLOR_PALETTE } from '@/lib/roomColor';
+import { usePresenceStore } from '@/stores/presenceStore';
+import { getClientId } from '@/lib/deviceIdentity';
 
 // The kill confirm toasts its result; nothing here needs the toast container.
 const toast = vi.hoisted(() => vi.fn());
@@ -662,5 +664,55 @@ describe('LiveBoard — sorting by room or project', () => {
     expect(idsUnder(/^Build/)).toEqual(['y', 'x']);
     fireEvent.pointerLeave(screen.getByRole('list', { name: /^Build/ }));
     expect(idsUnder(/^Build/)).toEqual(['x', 'y']);
+  });
+});
+
+// Dec 16 2026: sorted by room, a card can be dragged onto another room's group (useSessionRoomDrop, as in the strip).
+describe('LiveBoard — dragging a card into another room', () => {
+  const transfer = () => {
+    const data = new Map<string, string>();
+    return {
+      get types() { return [...data.keys()]; },
+      setData: (k: string, v: string) => void data.set(k, v),
+      getData: (k: string) => data.get(k) ?? '',
+      effectAllowed: '', dropEffect: '',
+    };
+  };
+  const card = (id: string) => document.querySelector(`button[data-session-id="${id}"]`) as HTMLElement;
+  const group = (name: RegExp) => screen.getByRole('list', { name }).closest('section') as HTMLElement;
+  const idsOf = (roomId: string) => useRoomStore.getState().rooms.find((r) => r.id === roomId)?.sessionIds;
+
+  beforeEach(() => {
+    usePresenceStore.setState({ received: true, workspaceWriter: getClientId() } as never);
+    useRoomStore.setState({ rooms: [room('r1', 'Build', ['a'], 0), room('r2', 'Research', ['b'], 1)] });
+  });
+
+  it('moves a card dropped on another room\'s group there, lighting the group while it is over it', () => {
+    useUiStore.setState({ liveBoardSort: 'room' });
+    renderBoard([s('a'), s('b')]);
+    expect(card('a')).toHaveAttribute('draggable', 'true');
+    const dt = transfer();
+    fireEvent.dragStart(card('a'), { dataTransfer: dt });
+    const research = group(/^Research/);
+    fireEvent.dragOver(research, { dataTransfer: dt });
+    expect(research).toHaveAttribute('data-drop-over', 'true');
+    fireEvent.drop(research, { dataTransfer: dt });
+    expect(idsOf('r1')).toEqual([]);
+    expect(idsOf('r2')).toEqual(['b', 'a']);
+  });
+
+  it('ignores a drop that is not a session card', () => {
+    useUiStore.setState({ liveBoardSort: 'room' });
+    renderBoard([s('a'), s('b')]);
+    const dt = transfer();
+    dt.setData('text/plain', 'a');
+    fireEvent.drop(group(/^Research/), { dataTransfer: dt });
+    expect(idsOf('r2')).toEqual(['b']);
+  });
+
+  it('has no drag when the board is not sorted by room', () => {
+    useUiStore.setState({ liveBoardSort: 'status' });
+    renderBoard([s('a'), s('b')]);
+    expect(card('a')).not.toHaveAttribute('draggable', 'true');
   });
 });

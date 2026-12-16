@@ -26,6 +26,23 @@ export function switchBlockedReason(status: string | undefined, to: AgentKind, e
   return null;
 }
 
+/**
+ * Why this session can't switch at all, whatever the target, or null (the phone's Switch agent row, Dec 15 2026). The
+ * same rules as the server's `switchRefusal` (server/agentSwitch.ts), which still decides.
+ */
+export function sessionSwitchBlocker(session: {
+  status?: string; startupCommand?: string; cliSource?: string; central?: unknown; isFork?: boolean; isFloating?: boolean;
+  sshConfig?: { host?: string } | null;
+} | undefined): string | null {
+  if (!session || !currentAgent(session)) return 'This session’s agent isn’t known.';
+  if (session.status === 'ended') return 'It has ended: resume it first.';
+  if (session.central) return 'A central session can’t switch agent.';
+  if (session.isFork || session.isFloating) return 'A forked or floating session can’t switch agent.';
+  const host = session.sshConfig?.host;
+  if (host && host !== 'localhost' && host !== '127.0.0.1') return 'Only sessions on the Mac itself can switch.';
+  return null;
+}
+
 /** The question asked before switching. */
 export function switchConfirmMessage(label: string, fromLabel: string, toLabel: string): string {
   return `Switch "${label}" from ${fromLabel} to ${toLabel}?\n\n${fromLabel} stops, and ${toLabel} starts in this card. `

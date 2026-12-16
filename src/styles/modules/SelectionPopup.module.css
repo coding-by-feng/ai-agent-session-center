@@ -16,6 +16,8 @@
      ellipsis instead of stretching the popup past the viewport's right edge.
      Keep in sync with POPUP_W in SelectionPopup.tsx, which clamps position. */
   max-width: 260px;
+  /* A path or URL has no break point: wrap it inside the box (floatingTextWrap.test.ts). */
+  overflow-wrap: break-word;
   background: var(--bg-card);
   border: 1px solid var(--accent-cyan, #00e5ff);
   border-radius: 8px;

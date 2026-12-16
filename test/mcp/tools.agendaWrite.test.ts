@@ -72,6 +72,17 @@ describe('agenda_update', () => {
     expect(result.data).toMatchObject({ id: 'task-1', priority: 'urgent' });
   });
 
+  // Dec 15 2026: Superfocus.
+  it('sets Superfocus, and agenda_list shows it', async () => {
+    const h = makeCtx({ routes: { 'PUT /agenda/task-1': answer({ ...TASK, focusedAt: '2026-12-15T00:00:00.000Z', superfocusedAt: '2026-12-15T00:00:00.000Z' }) } });
+    await run('agenda_update', { id: 'task-1', superfocused: true }, h.ctx);
+    expect(h.client.calls[0].body).toEqual({ superfocused: true });
+    const list = makeCtx({ routes: { 'GET /agenda': answer([{ ...TASK, focusedAt: 'f', superfocusedAt: 's' }]) } });
+    const listed = await run('agenda_list', {}, list.ctx);
+    expect((listed.data as { tasks: Array<{ superfocused: boolean }> }).tasks[0].superfocused).toBe(true);
+    expect(listed.summary).toContain('Superfocus');
+  });
+
   it('a null dueDate clears the date, and an empty tag list clears the tags', async () => {
     const h = makeCtx({ routes: { 'PUT /agenda/task-1': answer({ ...TASK, dueDate: undefined, tags: [] }) } });
 

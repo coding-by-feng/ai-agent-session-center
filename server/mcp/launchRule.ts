@@ -84,8 +84,10 @@ export function launchRefusal(folder: string, known: readonly string[], home: st
  * below. A room or global central: any folder (the launch rule decides). A central with no folder to hold it to, or
  * of a kind this build does not know, opens nothing: an unclear scope never widens.
  */
-export function inCentralScope(ctx: Pick<ToolContext, 'central'>, folder: string): boolean {
+export function inCentralScope(ctx: Pick<ToolContext, 'central' | 'self'>, folder: string): boolean {
   const { kind, scopeRef } = ctx.central;
+  // A plain session (Dec 15 2026): as far as the person's setting reaches (selfReach.ts).
+  if (kind === 'self') return ctx.self?.folder(folder) ?? false;
   if (kind === 'global' || kind === 'room') return true;
   if (kind !== 'project') return false;
   if (scopeRef === null || scopeRef.trim() === '') return false;

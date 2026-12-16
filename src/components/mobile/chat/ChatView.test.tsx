@@ -27,7 +27,6 @@ const { default: ChatView } = await import('./ChatView');
 const { useChatStore } = await import('@/stores/chatStore');
 const { useQueueStore } = await import('@/stores/queueStore');
 const { useComposerDraftStore } = await import('@/stores/composerDraftStore');
-const { useSettingsStore } = await import('@/stores/settingsStore');
 const { useWsStore } = await import('@/stores/wsStore');
 const { ScreenSlotContext } = await import('../kit');
 const { PEEK_OPEN_KEY, setPeekOpen, writePeekOpen } = await import('@/lib/chat/peekPreference');
@@ -123,22 +122,13 @@ describe('ChatView', () => {
     expect(screen.getByLabelText('Error')).toHaveTextContent('1 error in icons.tsx');
   });
 
-  it('gives the answer Copy, and Read aloud once Voice is set up, and only the answer', async () => {
+  // Dec 15 2026: Read aloud went with Cloud Voice; the answer keeps Copy.
+  it('gives the answer Copy, and only the answer, with no Read aloud', async () => {
     fetchChatPage.mockResolvedValue(claudePage());
-    const { unmount } = render(<ChatView session={session()} onTerminal={() => {}} />);
+    render(<ChatView session={session()} onTerminal={() => {}} />);
     await screen.findByText('Centre the minimize bar');
     expect(screen.getAllByRole('button', { name: 'Copy this answer' })).toHaveLength(1);
     expect(screen.queryByRole('button', { name: /Read aloud/ })).toBeNull();
-    unmount();
-
-    useSettingsStore.setState({ ttsEnabled: true, googleTtsApiKey: 'AIza-x' });
-    try {
-      render(<ChatView session={session()} onTerminal={() => {}} />);
-      await screen.findByText('Centre the minimize bar');
-      expect(screen.getAllByRole('button', { name: /Read aloud/ })).toHaveLength(1);
-    } finally {
-      useSettingsStore.setState({ ttsEnabled: false, googleTtsApiKey: '' });
-    }
   });
 
   it('pulls a queued prompt back into the composer draft', async () => {
@@ -195,21 +185,32 @@ describe('ChatView', () => {
   });
 
   // Dec 11 2026: a new agent session shows a formatted start card, not the raw terminal.
+  // Dec 17 2026: ready follows the Mac (out of `connecting`), not the banner, which can scroll out of the peek.
   it('a new session shows a start card: agent, version and folder from the banner, then Ready', async () => {
     const socket = connectSocket();
     fetchChatPage.mockResolvedValue(emptyPage('codex'));
-    render(<ChatView session={session({ promptHistory: [], status: 'idle' })} onTerminal={() => {}} />);
+    const { rerender } = render(<ChatView session={session({ promptHistory: [], status: 'connecting' })} onTerminal={() => {}} />);
     const card = await screen.findByTestId('chat-start-card');
     expect(within(card).getByText('Starting Codex…')).toBeInTheDocument();
     expect(screen.queryByTestId('chat-terminal-start')).toBeNull();
+    rerender(<ChatView session={session({ promptHistory: [], status: 'idle' })} onTerminal={() => {}} />);
+    expect(await within(card).findByText('Ready. Send a prompt below.')).toBeInTheDocument();
     act(() => socket.push({
       type: 'terminal_output', terminalId: 'term-1',
       data: b64('>_ OpenAI Codex (v0.175.0)\r\n   ~/Documents/claude/aasc/public/website\r\n'),
     }));
-    expect(await within(card).findByText('Ready. Send a prompt below.')).toBeInTheDocument();
-    expect(within(card).getByText('v0.175.0')).toBeInTheDocument();
+    expect(await within(card).findByText('v0.175.0')).toBeInTheDocument();
     expect(within(card).getByText('~/Documents/claude/aasc/public/website')).toBeInTheDocument();
     expect(within(card).queryByText(/OpenAI Codex \(/)).toBeNull();
+  });
+
+  it('a Codex the Mac has Idle is Ready even when its banner never reached the phone', async () => {
+    connectSocket();
+    fetchChatPage.mockResolvedValue(emptyPage('codex'));
+    render(<ChatView session={session({ promptHistory: [], status: 'idle', projectPath: '/Users/me/Library/Application Support/x/builtin/global' })} onTerminal={() => {}} />);
+    const card = await screen.findByTestId('chat-start-card');
+    expect(within(card).getByText('Ready. Send a prompt below.')).toBeInTheDocument();
+    expect(within(card).queryByText('Starting Codex…')).toBeNull();
   });
 
   it('a start-up error shows as an error with Restart, saying when AASC already retried', async () => {

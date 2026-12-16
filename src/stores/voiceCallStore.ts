@@ -265,6 +265,8 @@ export const useVoiceCallStore = create<VoiceCallState>((set, get) => {
           sessionState: progress.central?.state ?? null,
           ...(changed ? { added: synced.added } : {}),
         });
+        // A spoken "pause the call" (Dec 15 2026): the Mac heard it; this window holds the mic.
+        if (progress.pause && get().phase === 'live' && !get().paused) get().togglePause();
       }
       schedulePoll(my);
     }, DESKTOP_PROGRESS_POLL_MS);

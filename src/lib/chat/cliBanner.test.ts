@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseCliBanner, startupErrorOf } from './cliBanner';
+import { parseCliBanner, startCardState, startupErrorOf } from './cliBanner';
 
 describe('parseCliBanner', () => {
   it('reads Codex’s plain banner', () => {
@@ -24,6 +24,12 @@ describe('parseCliBanner', () => {
     });
   });
 
+  // Dec 17 2026: AASC's built-in centrals start in "…/Application Support/…", a folder with a space.
+  it('reads a folder with a space in it', () => {
+    expect(parseCliBanner(['>_ OpenAI Codex (v0.190.0)', '   ~/Library/Application Support/ai-agent-session-center/builtin/global']).folder)
+      .toBe('~/Library/Application Support/ai-agent-session-center/builtin/global');
+  });
+
   it('leaves out what it cannot read', () => {
     expect(parseCliBanner(['$ ls', 'README.md'])).toEqual({ agent: null, version: null, folder: null });
   });
@@ -40,5 +46,21 @@ describe('startupErrorOf', () => {
 
   it('is null on a healthy start', () => {
     expect(startupErrorOf(['>_ OpenAI Codex (v0.175.0)', '~/x'])).toBeNull();
+  });
+});
+
+// Dec 17 2026: a Codex central sat on "Starting Codex…" for good. Its banner had scrolled out of the 40 lines the phone
+// reads (an AASC central prints more at start-up), while the Mac already had it Idle: the Mac sees Codex's `›` input
+// row (codexReadyWatch) or a hook. Leaving `connecting` is the ready signal; the banner only fills in the details.
+describe('startCardState', () => {
+  it('is ready once the Mac has the session out of connecting, banner or not', () => {
+    expect(startCardState({ agent: null, version: null, folder: null }, 'idle')).toBe('ready');
+    expect(startCardState({ agent: null, version: null, folder: null }, 'waiting')).toBe('ready');
+    expect(startCardState({ agent: 'Codex', version: '0.190.0', folder: null }, 'idle')).toBe('ready');
+  });
+
+  it('is starting while the Mac still has it connecting, even with a banner on screen', () => {
+    expect(startCardState({ agent: 'Codex', version: null, folder: null }, 'connecting')).toBe('starting');
+    expect(startCardState({ agent: null, version: null, folder: null }, 'connecting')).toBe('starting');
   });
 });

@@ -82,6 +82,16 @@ describe('subRoomCentralOf', () => {
     expect(subRoomCentralOf(parentCentral, worker('b'), ROOMS, centrals)?.centralId).toBe('central-c');
   });
 
+  // Dec 17 2026: any depth. The nearest room with its own central, between the session and the caller, drives it.
+  it('hands down to the nearest central below the caller, at any depth', () => {
+    const deep = [...ROOMS, room('g', ['y'], 'c'), room('h', ['w'], 'g')];
+    const grandCentral = makeCentral('room', 'g', { centralId: 'central-g', terminalId: 'term-cg' });
+    expect(subRoomCentralOf(parentCentral, worker('w'), deep, [parentCentral, childCentral, grandCentral])?.centralId).toBe('central-g');
+    expect(subRoomCentralOf(parentCentral, worker('w'), deep, [parentCentral, childCentral])?.centralId).toBe('central-c');
+    expect(subRoomCentralOf(childCentral, worker('w'), deep, [parentCentral, childCentral, grandCentral])?.centralId).toBe('central-g');
+    expect(subRoomCentralOf(grandCentral, worker('y'), deep, [parentCentral, childCentral, grandCentral])).toBeNull();
+  });
+
   it('is null for a session in the caller’s own room, a sub-room with no central, or a caller that is not its parent', () => {
     expect(subRoomCentralOf(parentCentral, worker('a'), ROOMS, centrals)).toBeNull();
     expect(subRoomCentralOf(parentCentral, worker('b'), ROOMS, [parentCentral])).toBeNull();

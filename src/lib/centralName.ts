@@ -50,3 +50,12 @@ export function freeCentralName(name: string, taken: ReadonlySet<string>): strin
     if (!taken.has(centralNameKey(next))) return next;
   }
 }
+
+/**
+ * The name another Global central gets (Dec 16 2026): "Global 2", "Global 3"…, the first no central holds. Plain
+ * "Global" counts as taken, so the extras read as a numbered set beside the built-in seat's "Global Central".
+ */
+export function nextGlobalName(names: readonly (string | null | undefined)[]): string {
+  const held = names.filter((n): n is string => typeof n === 'string').map(centralNameKey);
+  return freeCentralName(DEFAULT_CENTRAL_NAME, new Set([centralNameKey(DEFAULT_CENTRAL_NAME), ...held]));
+}

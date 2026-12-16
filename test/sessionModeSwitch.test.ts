@@ -104,3 +104,17 @@ describe('a permission mode switched mid-session', () => {
     expect(modeOf(id)).toBe('acceptEdits');
   });
 });
+
+describe('plan mode (Dec 15 2026)', () => {
+  it('is marked beside the mode it returns to, and cleared by the next event in another mode', () => {
+    const id = startedWithoutMode();
+    hook(id, 'UserPromptSubmit', { prompt: 'a', permission_mode: 'bypassPermissions' });
+    expect(getSession(id)?.planMode).toBeUndefined();
+    hook(id, 'UserPromptSubmit', { prompt: 'b', permission_mode: 'plan' });
+    expect(getSession(id)).toMatchObject({ planMode: true, permissionMode: 'bypassPermissions' });
+    hook(id, 'Stop', {});
+    expect(getSession(id)?.planMode).toBe(true);
+    hook(id, 'UserPromptSubmit', { prompt: 'c', permission_mode: 'auto' });
+    expect(getSession(id)).toMatchObject({ planMode: false, permissionMode: 'auto' });
+  });
+});

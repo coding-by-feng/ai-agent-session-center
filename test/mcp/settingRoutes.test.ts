@@ -91,12 +91,13 @@ describe('every-session setting routes (Give every session AASC tools, Dec 10 20
   async function startEvery(local: boolean) {
     const state = { enabled: true };
     const saveEverySession = vi.fn((on: boolean) => { state.enabled = on; });
+    const saveReach = vi.fn();
     const app = express();
     app.use(express.json());
-    app.use('/api', createCentralSettingRouter({ isLocal: () => local, readEverySession: () => ({ ...state }), saveEverySession }));
+    app.use('/api', createCentralSettingRouter({ isLocal: () => local, readEverySession: () => ({ ...state }), saveEverySession, saveReach }));
     server = createServer(app);
     await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve));
-    return { base: `http://127.0.0.1:${(server!.address() as AddressInfo).port}/api/every-session-setting`, saveEverySession };
+    return { base: `http://127.0.0.1:${(server!.address() as AddressInfo).port}/api/every-session-setting`, saveEverySession, saveReach };
   }
   const put = (base: string, body: unknown) =>
     fetch(base, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -107,6 +108,16 @@ describe('every-session setting routes (Give every session AASC tools, Dec 10 20
     const res = await put(base, { enabled: false });
     expect(saveEverySession).toHaveBeenCalledWith(false);
     expect(await res.json()).toEqual({ ok: true, enabled: false });
+  });
+
+  it('saves how far the tools reach, alone or with the switch, and refuses an unknown reach or an empty body', async () => {
+    const { base, saveEverySession, saveReach } = await startEvery(true);
+    expect((await put(base, { reach: 'all' })).status).toBe(200);
+    expect(saveReach).toHaveBeenCalledWith('all');
+    expect(saveEverySession).not.toHaveBeenCalled();
+    expect((await put(base, { reach: 'everything' })).status).toBe(400);
+    expect((await put(base, {})).status).toBe(400);
+    expect(saveReach).toHaveBeenCalledTimes(1);
   });
 
   it('is 404 to any other device, and 400 for a body that is not a boolean', async () => {

@@ -65,8 +65,18 @@ export type Risk = 'read' | 'write' | 'steers' | 'ask' | 'destructive' | 'outwar
  */
 export const WAITS_FOR_PERSON: ReadonlySet<Risk> = new Set<Risk>(['ask', 'destructive', 'outward']);
 
-/** The agent CLIs a central can run as. */
+/** The agent CLIs a session a central opens or changes can run (workers, model and effort changes). */
 export type CliKind = 'claude' | 'codex';
+
+/**
+ * The agent CLIs a central itself can run as (Dec 17 2026: OpenCode too). OpenCode gets its `aasc` server from
+ * OPENCODE_CONFIG_CONTENT in its PTY's environment, not from flags (launch.ts `centralPtyEnv`). agy cannot: it reads
+ * MCP servers only from one global file, so there is no per-session way to give it a token.
+ */
+export type CentralCli = CliKind | 'opencode';
+
+/** Every `CentralCli`, for a route's schema. */
+export const CENTRAL_CLIS = ['claude', 'codex', 'opencode'] as const satisfies readonly CentralCli[];
 
 /** The delivery phase of a tool; a build only exposes tools up to its `MCP_MAX_PHASE`. */
 export type Phase = 1 | 2 | 3 | 4 | 5 | 6;
@@ -87,7 +97,7 @@ export const MCP_MAX_PHASE: Phase = 6;
 export interface CentralRecord extends Omit<SessionCentralMarker, 'name'> {
   /** A global central's, unique among them; null for a room or project one. */
   name: string | null;
-  cli: CliKind;
+  cli: CentralCli;
   permissionMode: string | null;
   toolsets: Toolset[];
   token: string;

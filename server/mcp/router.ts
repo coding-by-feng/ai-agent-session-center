@@ -32,6 +32,7 @@
 import { homedir } from 'node:os';
 import { join, relative } from 'node:path';
 import type { Session } from '../../src/types/session.js';
+import { subtreeRoomIds } from '../../src/lib/roomTree.js';
 import { startPending } from '../heardTerminals.js';
 import { resolveCentralSession } from './centrals.js';
 import { expandHomePath, inCentralScope, launchRefusal } from './launchRule.js';
@@ -50,6 +51,7 @@ import {
 import { editedFiles, hasTaskWords, hasWordMatch, scoreSession, type SessionScore } from './routeScore.js';
 import { ROUTER_DEFAULTS, routerSettings, type RouterSettings } from './routerConfig.js';
 import { isLocalSession, isWithin, shortIdOf, toSessionCard } from './scope.js';
+import { parentRoomIdOf } from './subRoomCentral.js';
 import { cleanTitle } from './titleRule.js';
 import { notInScope, oneLine, refOf } from './tools/define.js';
 import { waitsOnPerson } from './tools/views.js';
@@ -345,7 +347,11 @@ async function handoff(
   const rooms = live.filter((c) => c.kind === 'room' && c.scopeRef !== null);
   if (rooms.length === 0) return null;
   const { roomId } = await profile();
-  const room = roomId === null ? undefined : rooms.find((c) => c.scopeRef === roomId && mayHandOff(ctx, c, sessions, passedOver));
+  // A sub-room with no central of its own that may take it is its parent room's central's (Dec 15 2026).
+  const homes = roomId === null ? [] : [roomId, parentRoomIdOf(ctx.rooms(), roomId)].filter((id) => id !== null);
+  const room = homes
+    .flatMap((id) => rooms.filter((c) => c.scopeRef === id))
+    .find((c) => mayHandOff(ctx, c, sessions, passedOver));
   return room === undefined ? null : { kind: 'handoff', centralId: room.centralId, reasons: ['a room central owns the project’s usual room'] };
 }
 
@@ -458,6 +464,7 @@ export async function route(ctx: ToolContext, input: RouteInput, deps: RouteDeps
   const known = await (deps.known ?? (() => knownRootsOf(ctx)))();
   const env: ResolveEnv = {
     central: ctx.central,
+    ...(ctx.central.kind === 'room' && ctx.central.scopeRef !== null ? { roomIds: subtreeRoomIds(ctx.rooms(), ctx.central.scopeRef) } : {}),
     home,
     known,
     exists: deps.exists ?? fsExists,
@@ -601,7 +608,8 @@ function createDecision(ctx: ToolContext, input: RouteInput, c: CreateInput): Ro
   const resolved = launchRefusal(real, c.known, c.home);
   if (resolved !== null) throw new ToolError('DENIED', resolved, 'Pick a project folder inside the home folder.');
 
-  const cli: CliKind = input.cli ?? profile.cli ?? ctx.central.cli;
+  // An OpenCode central (Dec 17 2026) opens Claude sessions unless told otherwise: its workers run Claude or Codex only.
+  const cli: CliKind = input.cli ?? profile.cli ?? (ctx.central.cli === 'opencode' ? 'claude' : ctx.central.cli);
   const sameCli = profile.cli === cli;
   const model = input.model ?? (sameCli ? flagModel(profile.model) : null);
   const effort = sameCli ? flagEffort(profile.effort) : null;

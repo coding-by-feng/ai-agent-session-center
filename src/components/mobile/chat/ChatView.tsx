@@ -20,11 +20,14 @@
  * useChatLive; rows from buildChatItems; the window and following from
  * useChatScroll. Until there is a conversation to show (a new session, a transcript not found
  * yet, a shell) the chat shows the session's terminal, live (ChatTerminalStart, Oct 23 2026).
- * Selecting text offers Ask AI (PhoneConversationAi) and Read aloud.
+ * Selecting text offers Ask AI (PhoneConversationAi).
  */
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@/types';
 import { useChatStore, type ChatViewMemory } from '@/stores/chatStore';
+import { NO_PENDING_SENDS, usePendingSendStore } from '@/stores/pendingSendStore';
+import type { ChatEntry } from '@/types/chat';
+import { normalizeSent, visiblePendingSends } from '@/lib/chat/pendingSends';
 import { useQueueStore } from '@/stores/queueStore';
 import { useComposerDraftStore } from '@/stores/composerDraftStore';
 import { buildChatItems, findMatches, type ChatItem, type QueuedItem } from '@/lib/chat/buildChatItems';
@@ -43,13 +46,12 @@ import PeekPanel from './PeekPanel';
 import StatusStrip from './StatusStrip';
 import { FileLinkContext, type ChatFileLinks, type OpenFileOptions } from './fileLinkContext';
 import { ChatTerminalContext } from './chatQuestions';
-import SelectionReadAloud from './SelectionReadAloud';
 import { useChatLive } from './useChatLive';
 import { useChatScroll } from './useChatScroll';
 import { useSearchHighlight } from './useSearchHighlight';
 import { useTerminalPeek } from './useTerminalPeek';
 import ChatStartCard from './ChatStartCard';
-import { parseCliBanner, startupErrorOf } from '@/lib/chat/cliBanner';
+import { parseCliBanner, startCardState, startupErrorOf } from '@/lib/chat/cliBanner';
 import { requestSessionRestart } from '@/lib/restartSession';
 import { ArrowDownIcon } from './chatViewIcons';
 import styles from '@/styles/modules/mobile/Chat.module.css';
@@ -116,6 +118,38 @@ function openMembersOf(item: ChatItem, opened: Record<string, boolean>): string 
   return item.members.filter((m) => opened[m.key]).map((m) => m.key).join(',');
 }
 
+const PENDING_TICK_MS = 15_000;
+
+/**
+ * The prompts just sent from the composer that the chat doesn't show yet (Dec 14 2026). A queued
+ * one only where the queue rows are hidden (the Formatted view): the phone shows its queue row.
+ */
+function usePendingWaiting(
+  sessionId: string,
+  entries: readonly ChatEntry[] | undefined,
+  queueItems: readonly { text: string }[],
+  hideQueued: boolean,
+) {
+  const sends = usePendingSendStore((s) => s.sends[sessionId] ?? NO_PENDING_SENDS);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (sends.length === 0) return;
+    const timer = setInterval(() => setNow(Date.now()), PENDING_TICK_MS);
+    return () => clearInterval(timer);
+  }, [sends.length]);
+  const queueTexts = useMemo(() => new Set(queueItems.map((q) => normalizeSent(q.text))), [queueItems]);
+  const waiting = useMemo(
+    () => (sends.length === 0 ? NO_PENDING_SENDS : visiblePendingSends(sends, entries ?? [], queueTexts, Math.max(now, ...sends.map((p) => p.at)))),
+    [sends, entries, queueTexts, now],
+  );
+  useEffect(() => {
+    if (sends.length === 0) return;
+    const seen = new Set(waiting.filter((p) => p.how === 'queue' && queueTexts.has(normalizeSent(p.text))).map((p) => p.id));
+    usePendingSendStore.getState().settle(sessionId, new Set(waiting.map((p) => p.id)), seen, Date.now());
+  }, [sessionId, sends.length, waiting, queueTexts]);
+  return useMemo(() => waiting.filter((p) => hideQueued || p.how === 'send'), [waiting, hideQueued]);
+}
+
 export default function ChatView({ session, onTerminal, onPullBack, popup, onOpenFile, openOutsideFiles = false, composer = false, hideQueued = false }: ChatViewProps) {
   const { sessionId } = session;
   useChatLive(session);
@@ -124,6 +158,7 @@ export default function ChatView({ session, onTerminal, onPullBack, popup, onOpe
   const rememberView = useChatStore((s) => s.rememberView);
   const storedQueue = useQueueStore((s) => s.queues.get(sessionId) ?? EMPTY_QUEUE);
   const queue = hideQueued ? EMPTY_QUEUE : storedQueue;
+  const pending = usePendingWaiting(sessionId, data?.entries, storedQueue, hideQueued);
   const working = isWorking(session.status);
   const awaiting = isAwaiting(session.status);
   // A compaction shows the strip too, idle or not (the phone's "Compacting" hint), and so do
@@ -140,9 +175,9 @@ export default function ChatView({ session, onTerminal, onPullBack, popup, onOpe
   const btwAnswers = session.btwAnswers;
   const items = useMemo(
     () => (data
-      ? buildChatItems(withBtwEntries(data.entries, btwAnswers, data.hasOlder), { live: working || awaiting, awaiting, queue })
+      ? buildChatItems(withBtwEntries(data.entries, btwAnswers, data.hasOlder), { live: working || awaiting, awaiting, queue, pending })
       : []),
-    [data, btwAnswers, working, awaiting, queue],
+    [data, btwAnswers, working, awaiting, queue, pending],
   );
   // Nothing to show yet: no entries, and no transcript (or no cursor into one) behind them.
   const nothingYet = !!data && data.status === 'ready' && data.entries.length === 0
@@ -196,7 +231,7 @@ export default function ChatView({ session, onTerminal, onPullBack, popup, onOpe
           agent={banner.agent ?? (data.cli === 'codex' ? 'Codex' : 'Claude Code')}
           version={banner.version}
           folder={banner.folder ?? session.projectPath ?? null}
-          state={banner.agent && session.status !== 'connecting' ? 'ready' : 'starting'}
+          state={startCardState(banner, session.status)}
           error={shownError}
           onTerminal={onTerminal}
           onRestart={async () => {
@@ -379,7 +414,7 @@ function ChatBody({
 
   const shown = items.slice(scroll.start);
   // While compacting, a live row goes after the conversation and before queued prompts.
-  const firstQueued = shown.findIndex((item) => item.kind === 'queued');
+  const firstQueued = shown.findIndex((item) => item.kind === 'queued' || item.kind === 'pending');
   const compactingAt = isCompacting(session) ? (firstQueued === -1 ? shown.length : firstQueued) : -1;
   const rendered = useMemo(() => ({ start: scroll.start, items, opened }), [scroll.start, items, opened]);
   useSearchHighlight(listRef, query, currentKey, rendered);
@@ -453,7 +488,6 @@ function ChatBody({
       {working && (composer
         ? <PeekPanel session={session} peek={peek} onOpenTerminal={onTerminal} />
         : <StatusStrip session={session} peek={peek} onOpenTerminal={onTerminal} />)}
-      <SelectionReadAloud sessionId={sessionId} overSheet={!!popup} />
       <Suspense fallback={null}>
         <PhoneConversationAi sessionId={sessionId} popup={popup} />
       </Suspense>

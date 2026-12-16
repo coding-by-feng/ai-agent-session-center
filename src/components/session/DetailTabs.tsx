@@ -19,6 +19,7 @@ import styles from '@/styles/modules/DetailPanel.module.css';
 import Tooltip from '@/components/ui/Tooltip';
 import Menu from '@/components/ui/Menu';
 import DetachIcon from '@/components/ui/DetachIcon';
+import TabLayoutMenu, { type TabLayoutItem } from './TabLayoutMenu';
 import { loadBrowserUrl } from '@/lib/browserUrl';
 import { tooltips } from '@/lib/tooltips';
 import { activeProjectFile, postOpenFile } from '@/lib/projectPopoutFile';
@@ -53,10 +54,12 @@ interface DetailTabsProps {
   agentsContent?: ReactNode;
   /** A central session's log of what it did (server/mcp). Only a central has the ACTIVITY tab: leave it out for any other session. */
   activityContent?: ReactNode;
-  /** The transcript of a voice call with this session. Only the called session has the CALL tab: leave it out otherwise. */
+  /** A voice call with this session, or its saved calls (Dec 15 2026). Leave it out when it has neither. */
   callContent?: ReactNode;
   /** The call is live: the CALL tab shows a green dot. */
   callLive?: boolean;
+  /** Saved calls not reviewed yet (Dec 15 2026): a count on the CALL tab. */
+  callUnreviewed?: number;
   /** The session's embedded web page (BrowserTab). Leave it out where there is no BROWSER tab (Lite, the phone). */
   browserContent?: ReactNode;
   projectContent: ReactNode;
@@ -101,6 +104,11 @@ const CALL_TAB = { id: 'call', label: 'CALL' } as const;
 const BROWSER_TAB = { id: 'browser', label: 'BROWSER' } as const;
 /** Tabs behind the ⋯ menu (Dec 11 2026) unless open; AGENTS stays out while it has agents running. */
 const OVERFLOW_TAB_IDS: ReadonlySet<string> = new Set(['commands', 'aiPopups', 'agents']);
+
+/** The CALL tab's count: saved calls not reviewed yet (Dec 15 2026). */
+function callCountTitle(count: number): string {
+  return `${count} call${count === 1 ? '' : 's'} not reviewed yet`;
+}
 
 /** Hover/screen-reader text for a tab's count badge (the digit alone is mute). */
 function countTitle(count: number): string {
@@ -334,6 +342,7 @@ export default function DetailTabs({
   activityContent,
   callContent,
   callLive = false,
+  callUnreviewed = 0,
   browserContent,
   projectContent,
   commandsContent,
@@ -668,7 +677,7 @@ export default function DetailTabs({
           const isActive = combinedTermProj
             ? shownTab === 'terminal' || shownTab === pair
             : shownTab === tab.id;
-          const count = tab.id === 'agents' ? agentsCount : 0;
+          const count = tab.id === 'agents' ? agentsCount : tab.id === CALL_TAB.id ? callUnreviewed : 0;
 
           return (
             <button
@@ -687,8 +696,8 @@ export default function DetailTabs({
               {count > 0 && (
                 <span
                   className={styles.tabCount}
-                  title={countTitle(count)}
-                  aria-label={countTitle(count)}
+                  title={tab.id === CALL_TAB.id ? callCountTitle(count) : countTitle(count)}
+                  aria-label={tab.id === CALL_TAB.id ? callCountTitle(count) : countTitle(count)}
                 >
                   {count > 99 ? '99+' : count}
                 </span>
@@ -708,84 +717,26 @@ export default function DetailTabs({
                   if (!on && activeTab !== 'terminal' && activeTab !== tab.id) handleTabClick(tab.id);
                   else choosePair(tab.id);
                 };
+                // One layout icon opens a menu of the three (Dec 16 2026): side by side, stacked, its own window. Each
+                // layout row is named by the layout and checked while it is in use; picking the checked one ends it
+                // (its description, the old tooltip's, says so).
+                const detach: TabLayoutItem[] = IS_LITE ? []
+                  : tab.id === 'project'
+                    ? [{ key: 'window', label: tooltips.floatProject.label, description: tooltips.floatProject.description, icon: <DetachIcon />, separated: true, onSelect: openProjectWindow }]
+                    : canDetachBrowser
+                      ? [{ key: 'window', label: tooltips.floatBrowser.label, description: tooltips.floatBrowser.description, icon: <DetachIcon />, separated: true, onSelect: openBrowserWindow }]
+                      : [];
+                const sideBySide = splitHere ? tip.split : tip.merge;
+                const stacked = stackedHere ? tip.unstack : tip.stack;
                 return (
-                <>
-                  <Tooltip {...(splitHere ? tip.split : tip.merge)}>
-                    <span
-                      className={styles.splitToggle}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        layoutClick(splitView, toggleSplit);
-                      }}
-                      role="button"
-                      tabIndex={0}
-                      aria-label={(splitHere ? tip.split : tip.merge).label}
-                    >
-                      {splitHere ? <SplitIcon /> : <MergeIcon />}
-                    </span>
-                  </Tooltip>
-                  <Tooltip {...(stackedHere ? tip.unstack : tip.stack)}>
-                    <span
-                      className={styles.splitToggle}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        layoutClick(stackedView, toggleStacked);
-                      }}
-                      role="button"
-                      tabIndex={0}
-                      aria-label={(stackedHere ? tip.unstack : tip.stack).label}
-                    >
-                      {stackedHere ? <UnstackIcon /> : <StackIcon />}
-                    </span>
-                  </Tooltip>
-                  {/* Detach is an ACTION, not a third layout mode — the rule
-                      keeps it from reading as one. */}
-                  {!IS_LITE && tab.id === 'project' && (
-                    <>
-                      <span className={styles.toggleDivider} aria-hidden="true" />
-                      <Tooltip {...tooltips.floatProject}>
-                        <span
-                          className={styles.splitToggle}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openProjectWindow();
-                          }}
-                          role="button"
-                          tabIndex={0}
-                          aria-label={tooltips.floatProject.label}
-                        >
-                          <DetachIcon />
-                        </span>
-                      </Tooltip>
-                    </>
-                  )}
-                  {!IS_LITE && tab.id === 'browser' && canDetachBrowser && (
-                    <>
-                      <span className={styles.toggleDivider} aria-hidden="true" />
-                      <Tooltip {...tooltips.floatBrowser}>
-                        <span
-                          className={styles.splitToggle}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openBrowserWindow();
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              openBrowserWindow();
-                            }
-                          }}
-                          role="button"
-                          tabIndex={0}
-                          aria-label={tooltips.floatBrowser.label}
-                        >
-                          <DetachIcon />
-                        </span>
-                      </Tooltip>
-                    </>
-                  )}
-                </>
+                  <TabLayoutMenu
+                    label={tab.id === 'browser' ? 'Browser layout' : 'Project layout'}
+                    items={[
+                      { key: 'side', label: 'Side by side with Terminal', description: sideBySide.description, icon: splitHere ? <SplitIcon /> : <MergeIcon />, checked: splitHere, onSelect: () => layoutClick(splitView, toggleSplit) },
+                      { key: 'stack', label: tip.stack.label, description: stacked.description, icon: stackedHere ? <UnstackIcon /> : <StackIcon />, checked: stackedHere, onSelect: () => layoutClick(stackedView, toggleStacked) },
+                      ...detach,
+                    ]}
+                  />
                 );
               })()}
             </button>

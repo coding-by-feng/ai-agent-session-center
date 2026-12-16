@@ -38,8 +38,8 @@ const roomList = defineTool({
   title: 'List rooms',
   description:
     'Lists the rooms in your scope with their id, name, colour and the sessions in each (ids you can pass to any ' +
-    'session tool), and a sub-room’s parentId. A global central sees every room; a room central its own room and ' +
-    'its sub-rooms; a project central the rooms ' +
+    'session tool), and a sub-room’s parentId (rooms nest to any depth). A global central sees every room; a room ' +
+    'central its own room and every room below it; a project central the rooms ' +
     'that hold a session of its project. A room shows only the member sessions you can see.',
   risk: 'read',
   phase: 1,

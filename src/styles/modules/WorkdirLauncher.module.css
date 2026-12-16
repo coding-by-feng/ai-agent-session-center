@@ -23,6 +23,8 @@
   left: var(--dd-left, 0px);
   min-width: 280px;
   max-width: 380px;
+  /* A path or URL has no break point: wrap it inside the box (floatingTextWrap.test.ts). */
+  overflow-wrap: break-word;
   max-height: 320px;
   overflow-y: auto;
   background: var(--bg-panel, #0d0d2b);

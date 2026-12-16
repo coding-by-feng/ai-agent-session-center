@@ -16,13 +16,12 @@
  * nothing is ever hidden while it loads.
  */
 import { lazy, Suspense, useState, type MouseEvent } from 'react';
+import { fetchFullReply } from '@/lib/chat/chatApi';
 import type { AssistantItem } from '@/lib/chat/buildChatItems';
 import CopyButton from '../CopyButton';
 import { ThoughtMark } from './ThinkingRow';
-import ReadAloudButton from '../../ReadAloudButton';
 import { SparkIcon } from '../../phoneIcons';
 import { usePhoneAiScopeOn, usePhoneAiStore } from '@/stores/phoneAiStore';
-import { useReadAloudReady, useReadAloudSpeaking } from '@/hooks/useReadAloud';
 import styles from '@/styles/modules/mobile/ChatItems.module.css';
 
 const ChatMarkdown = lazy(() => import('./ChatMarkdown'));
@@ -41,13 +40,11 @@ function isOwnTap(e: MouseEvent<HTMLElement>): boolean {
 
 export default function AssistantText({ item, sessionId }: AssistantTextProps) {
   const canAsk = usePhoneAiScopeOn(sessionId);
-  const canRead = useReadAloudReady();
   const [revealed, setRevealed] = useState(false);
-  const speakKey = `chat:${sessionId}:${item.key}`;
-  // While this answer is read aloud its button stays, even once a newer answer takes over:
-  // a read-aloud button that unmounts stops its own reading.
-  const speaking = useReadAloudSpeaking(speakKey);
-  const showActions = item.isAnswer && (item.latestAnswer || revealed || speaking);
+  // A reply the page cut (16K characters), read whole on request (Dec 16 2026).
+  const [whole, setWhole] = useState<string | null>(null);
+  const text = whole ?? item.text;
+  const showActions = item.isAnswer && (item.latestAnswer || revealed);
   const reveal = item.isAnswer && !item.latestAnswer
     ? (e: MouseEvent<HTMLElement>) => { if (isOwnTap(e)) setRevealed((v) => !v); }
     : undefined;
@@ -55,12 +52,10 @@ export default function AssistantText({ item, sessionId }: AssistantTextProps) {
     <div className={styles.assistant} data-ai-context="" onClick={reveal}>
       {/* Floats at the start of the first line (Dec 11 2026): the thinking before this reply, without a row. */}
       <ThoughtMark thought={item.thought} className={styles.thoughtFloat} />
-      <Suspense fallback={<p className={styles.plainText}>{item.text}</p>}>
-        <ChatMarkdown text={item.text} />
+      <Suspense fallback={<p className={styles.plainText}>{text}</p>}>
+        <ChatMarkdown text={text} />
       </Suspense>
-      {item.truncated && (
-        <p className={styles.note}>This reply is longer than the phone receives (16 KB). The rest is in the Terminal.</p>
-      )}
+      {item.truncated && <WholeReply sessionId={sessionId} entryKey={item.key} onLoaded={setWhole} loaded={whole !== null} />}
       {item.isAnswer && !item.latestAnswer && !revealed && (
         <button type="button" className={styles.revealActions} onClick={() => setRevealed(true)}>
           Actions for this answer
@@ -70,8 +65,7 @@ export default function AssistantText({ item, sessionId }: AssistantTextProps) {
         // Icon buttons (Dec 11 2026): a row of labelled buttons under every answer was heavy. Each keeps its name
         // as aria-label and tooltip, and its 44px target on touch.
         <div className={`${styles.answerActions} ${styles.answerActionsCompact}`}>
-          <CopyButton text={item.text} className={`${styles.answerBtn} ${styles.answerIcon}`} label="Copy this answer" iconOnly />
-          {canRead && <ReadAloudButton speakKey={speakKey} source={() => item.text} iconOnly className={`${styles.answerBtn} ${styles.answerIcon}`} />}
+          <CopyButton text={text} className={`${styles.answerBtn} ${styles.answerIcon}`} label="Copy this answer" iconOnly />
           {canAsk && (
             <button
               type="button"
@@ -88,3 +82,40 @@ export default function AssistantText({ item, sessionId }: AssistantTextProps) {
     </div>
   );
 }
+
+/**
+ * Under a reply the page cut (Dec 16 2026): "Show the whole reply" reads it whole from the Mac and puts it in place;
+ * while it loads the button says so, and a failure says why and can be tried again.
+ */
+function WholeReply({ sessionId, entryKey, onLoaded, loaded }: {
+  sessionId: string;
+  entryKey: string;
+  onLoaded: (text: string) => void;
+  loaded: boolean;
+}) {
+  const [state, setState] = useState<'idle' | 'loading' | 'cut'>('idle');
+  const [error, setError] = useState<string | null>(null);
+  if (loaded && state !== 'cut') return null;
+  if (state === 'cut') return <p className={styles.note}>Even the whole reply is cut here (1 million characters). The rest is in the Terminal.</p>;
+  const load = async () => {
+    setState('loading');
+    setError(null);
+    const result = await fetchFullReply(sessionId, entryKey);
+    if (!result.ok) {
+      setState('idle');
+      setError(result.message);
+      return;
+    }
+    onLoaded(result.data.text);
+    setState(result.data.truncated ? 'cut' : 'idle');
+  };
+  return (
+    <p className={styles.note}>
+      <button type="button" className={styles.smallBtn} onClick={() => void load()} disabled={state === 'loading'}>
+        {state === 'loading' ? 'Loading the whole reply…' : 'Show the whole reply'}
+      </button>
+      {error && <span role="alert"> {error}</span>}
+    </p>
+  );
+}
+

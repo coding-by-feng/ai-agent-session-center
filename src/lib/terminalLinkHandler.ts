@@ -1,13 +1,14 @@
 import type { ILinkHandler } from '@xterm/xterm';
-import { isLocalDevUrl, openInBrowserTab } from '@/lib/browserUrl';
+import { openWebLinkInTab, type LinkModifiers } from '@/lib/browserUrl';
 
 /**
  * Open a terminal hyperlink without letting xterm fall back to its built-in
  * confirmation dialog. Electron's setWindowOpenHandler routes this window.open
  * call to shell.openExternal; regular browsers keep the normal new-tab path.
- * A localhost link goes to the session's BROWSER tab instead, where there is one.
+ * A web link goes to the session's BROWSER tab instead, where there is one (Dec 15 2026: was localhost only);
+ * ⌘/Ctrl-click and sign-in pages still open the browser (browserUrl.ts `openWebLinkInTab`).
  */
-export function openTerminalUrl(url: string): boolean {
+export function openTerminalUrl(url: string, mods: LinkModifiers = {}): boolean {
   try {
     const parsed = new URL(url);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
@@ -15,16 +16,15 @@ export function openTerminalUrl(url: string): boolean {
     return false;
   }
 
-  // A page served by this computer (a dev server) shows in the session's BROWSER tab, when one is open (Dec 8 2026).
-  if (isLocalDevUrl(url) && openInBrowserTab(url)) return true;
+  if (openWebLinkInTab(url, mods)) return true;
   window.open(url, '_blank', 'noopener,noreferrer');
   return true;
 }
 
 /** Override xterm's default OSC 8 handler, which otherwise calls confirm(). */
 export const TERMINAL_LINK_HANDLER: ILinkHandler = {
-  activate(_event, url) {
-    openTerminalUrl(url);
+  activate(event, url) {
+    openTerminalUrl(url, event);
   },
   allowNonHttpProtocols: false,
 };
@@ -62,7 +62,7 @@ export function createTerminalLinkHandler(openPath: (path: string, event: MouseE
   return {
     activate(event, url) {
       if (/^https?:\/\//i.test(url.trim())) {
-        openTerminalUrl(url);
+        openTerminalUrl(url, event);
         return;
       }
       const path = osc8FilePath(url);

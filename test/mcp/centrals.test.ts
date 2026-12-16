@@ -74,12 +74,14 @@ describe('defaultToolsets', () => {
     expect(defaultToolsets(kind, cli)).toEqual([...ALL_TOOLSETS]);
   });
 
-  it('a codex global central gets the core toolsets', () => {
-    expect(defaultToolsets('global', 'codex')).toEqual([...CORE_TOOLSETS]);
+  // Dec 15 2026: a Global central files and moves sessions between rooms, so a Codex one gets `rooms` too.
+  // Dec 16 2026: and `history`, to find, read and resume past sessions.
+  it('a codex global central adds rooms and history to the core', () => {
+    expect(defaultToolsets('global', 'codex')).toEqual([...CORE_TOOLSETS, 'rooms', 'history']);
   });
 
-  it('a codex room central adds rooms to the core', () => {
-    expect(defaultToolsets('room', 'codex')).toEqual([...CORE_TOOLSETS, 'rooms']);
+  it('a codex room central adds rooms and history to the core', () => {
+    expect(defaultToolsets('room', 'codex')).toEqual([...CORE_TOOLSETS, 'rooms', 'history']);
   });
 
   it('a codex project central adds resources and history to the core', () => {

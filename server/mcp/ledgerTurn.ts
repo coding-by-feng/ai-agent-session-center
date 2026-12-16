@@ -25,7 +25,8 @@ export const ANSWER_UNREAD_NOTE = 'its answer could not be read';
 // The envelope
 // ---------------------------------------------------------------------------
 
-const CLOSING_LINE = 'Your final answer goes back to the central that sent this.';
+const closingLine = (kind: CentralRecord['kind']): string =>
+  `Your final answer goes back to the ${kind === 'self' ? 'session' : 'central'} that sent this.`;
 const LABEL_MAX = 60;
 
 /** A room or folder name on one line, inside its quotes and its brackets: it is not the central's to choose. */
@@ -59,8 +60,9 @@ export function buildEnvelope(
   answerFormat: string | null,
 ): string {
   const name = cleanLabel(label);
-  const from = `★ ${central.kind}${name === '' ? '' : ` "${name}"`}`;
-  const envelope = `${envelopeHead(taskId)}${from}] ${task}\n\n${CLOSING_LINE}`;
+  // A plain session is no central: no star, and its title rather than a scope (Dec 15 2026).
+  const from = `${central.kind === 'self' ? 'session' : `★ ${central.kind}`}${name === '' ? '' : ` "${name}"`}`;
+  const envelope = `${envelopeHead(taskId)}${from}] ${task}\n\n${closingLine(central.kind)}`;
   return answerFormat ? `${envelope}\n\nAnswer format: ${answerFormat}` : envelope;
 }
 

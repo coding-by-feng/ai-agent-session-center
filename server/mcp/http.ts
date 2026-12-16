@@ -29,6 +29,8 @@
 // What is passed in (the registry, the sessions, the runtime, the store, the broadcast) keeps the module free of
 // the running server.
 
+import { selfCardOf } from './selfReach.js';
+import { sessionDisplayTitle } from '../../src/lib/sessionDisplayTitle.js';
 import express, { Router, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
 import type { BuiltinSeatId, CentralSummary } from '../../src/types/central.js';
@@ -54,6 +56,7 @@ import type { Ledger, TaskState } from './ledger.js';
 import { MCP_CLIENT_PREFIX } from './policy.js';
 import { isMcpEnabled } from './runtime.js';
 import { workers as serverWorkers, type WorkerRegistry } from './workers.js';
+import { CENTRAL_CLIS, type CentralCli } from './types.js';
 
 /** What the centrals feed sends: the whole list of live centrals, as GET answers it. */
 export interface CentralsUpdateMessage {
@@ -75,7 +78,7 @@ export interface DashboardDeliver {
 export interface DashboardSeats {
   seatOf: (centralId: string) => BuiltinSeatId | null;
   running: (centralId: string) => string | null;
-  start: (seat: BuiltinSeatId, opts?: { cli?: 'claude' | 'codex' }) => Promise<string>;
+  start: (seat: BuiltinSeatId, opts?: { cli?: CentralCli }) => Promise<string>;
   /** A seat now names another central: windows re-read which row is which seat. */
   onChange?: (listener: () => void) => () => void;
 }
@@ -83,6 +86,11 @@ export interface DashboardSeats {
 export interface CentralsRouterDeps {
   /** The built-in seats. Without them no row names one and the start route answers 404. */
   seats?: DashboardSeats;
+  /**
+   * Dec 16 2026: start one more Global central (named "Global 2", "Global 3"…) with this agent; answers its session.
+   * Without it the route answers 404.
+   */
+  anotherGlobal?: (cli: CentralCli) => Promise<string>;
   /** The registry the server runs on: read for the rows, listened to for the feed. */
   registry: Pick<CentralRegistry, 'list' | 'onChange' | 'byId'>;
   /** Every session card, to find the one each central runs in. */
@@ -322,16 +330,36 @@ export function createCentralsRouter(deps: CentralsRouterDeps): CentralsRouter {
       res.status(404).json({ ok: false, error: 'Not found' });
       return;
     }
-    // `cli` (Dec 8 2026): start it with this agent, kept for the next start. Agenda runs Claude only.
-    const body = z.object({ start: z.literal(true), cli: z.enum(['claude', 'codex']).optional() }).strict().safeParse(req.body);
-    if (!body.success || (seat === 'agenda' && body.data.cli === 'codex')) {
-      res.status(400).json({ ok: false, error: 'The body must be JSON: { "start": true }, with an optional "cli": "claude" or "codex" (Agenda: claude).' });
+    // `cli` (Dec 8 2026; OpenCode Dec 17 2026): start it with this agent, kept for the next start. Agenda runs Claude only.
+    const body = z.object({ start: z.literal(true), cli: z.enum(CENTRAL_CLIS).optional() }).strict().safeParse(req.body);
+    if (!body.success || (seat === 'agenda' && body.data.cli !== undefined && body.data.cli !== 'claude')) {
+      res.status(400).json({ ok: false, error: 'The body must be JSON: { "start": true }, with an optional "cli": "claude", "codex" or "opencode" (Agenda: claude).' });
       return;
     }
     try {
       res.json({ ok: true, sessionId: await deps.seats.start(seat, body.data.cli === undefined ? {} : { cli: body.data.cli }) });
     } catch (err) {
       log.warn('mcp', `Starting the ${seat} session failed: ${describe(err)}`);
+      res.status(500).json({ ok: false, error: describe(err).slice(0, 300) });
+    }
+  });
+
+  // Dec 16 2026: several Global centrals run at once; the CENTRAL frame starts another in one click. The agent is
+  // required: there is no seat to remember one.
+  router.post('/mcp/builtin/global/another', gate, notForCentral('start a Global session'), readJson, async (req: Request, res: Response) => {
+    if (!deps.anotherGlobal) {
+      res.status(404).json({ ok: false, error: 'Not found' });
+      return;
+    }
+    const body = z.object({ another: z.literal(true), cli: z.enum(CENTRAL_CLIS) }).strict().safeParse(req.body);
+    if (!body.success) {
+      res.status(400).json({ ok: false, error: 'The body must be JSON: { "another": true, "cli": "claude", "codex" or "opencode" }.' });
+      return;
+    }
+    try {
+      res.json({ ok: true, sessionId: await deps.anotherGlobal(body.data.cli) });
+    } catch (err) {
+      log.warn('mcp', `Starting another Global session failed: ${describe(err)}`);
       res.status(500).json({ ok: false, error: describe(err).slice(0, 300) });
     }
   });
@@ -411,7 +439,14 @@ export function createCentralsRouter(deps: CentralsRouterDeps): CentralsRouter {
       notForCentral,
       send,
       grants: deps.grants,
-      centralName: (id) => registry.list().find((c) => c.centralId === id)?.name ?? null,
+      // Dec 16 2026: a plain session's seat (not in the list) is named after its session, for Settings' grants list.
+      centralName: (id) => {
+        const listed = registry.list().find((c) => c.centralId === id);
+        if (listed) return listed.name ?? null;
+        const seat = registry.byId(id);
+        const card = seat ? selfCardOf(seat, deps.sessions()) : null;
+        return card ? `Session “${sessionDisplayTitle(card)}”` : null;
+      },
     }),
   ];
   if (deliver) {

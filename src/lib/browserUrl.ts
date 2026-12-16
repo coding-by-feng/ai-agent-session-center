@@ -4,8 +4,9 @@
 // and Electron's webview gate (electron/browserPanePolicy.ts) refuses them again. A typed address without a scheme
 // gets http:// when it names this computer or the LAN (dev servers rarely have TLS), https:// otherwise.
 //
-// The open BROWSER tab registers an opener, so a click on a localhost link in the terminal shows the page there
-// instead of in Chrome (terminalLinkHandler.ts). Pure apart from localStorage.
+// The open BROWSER tab registers an opener, so a click on a web link (terminal, notes, Formatted view, AI popups)
+// shows the page there instead of in Chrome; ⌘/Ctrl-click and sign-in pages still go to Chrome (Dec 15 2026: was
+// localhost links in the terminal only). Pure apart from localStorage.
 
 /** A localhost link for an open BROWSER tab: `{ sessionId, url }` (DetailPanel's opener → BrowserTab). */
 export const BROWSER_NAVIGATE_EVENT = 'browserTab:navigate';
@@ -109,6 +110,51 @@ export function setBrowserTabOpener(fn: Opener | null): () => void {
   return () => {
     if (opener === fn) opener = null;
   };
+}
+
+/**
+ * A sign-in or authorization page (an agent CLI's login, OAuth, a device code): it stays in the person's own browser,
+ * where they are signed in and where a provider may refuse an embedded page.
+ */
+export function isSignInUrl(raw: string): boolean {
+  const url = parsedHttp(raw);
+  if (!url) return false;
+  const host = url.hostname.toLowerCase();
+  if (/^(accounts|auth|login|signin|sso|id)\./.test(host)) return true;
+  return /\/(oauth2?|authorize|auth|login|signin|sign-in|sso|device)(\/|$)/i.test(url.pathname);
+}
+
+/** Held keys that ask for the person's own browser instead of the BROWSER tab. */
+export interface LinkModifiers {
+  metaKey?: boolean;
+  ctrlKey?: boolean;
+  shiftKey?: boolean;
+}
+
+/**
+ * Open a web link in the session's BROWSER tab (Dec 15 2026). False, and nothing done, when the caller should open
+ * the person's browser instead: ⌘/Ctrl/Shift held, a sign-in page, no BROWSER tab (Lite, phone, a pop-out window)
+ * or not a web link.
+ */
+export function openWebLinkInTab(url: string, mods: LinkModifiers = {}): boolean {
+  if (mods.metaKey || mods.ctrlKey || mods.shiftKey) return false;
+  if (isSignInUrl(url)) return false;
+  return openInBrowserTab(url);
+}
+
+/**
+ * A rendered link's click (notes, Formatted view, AI popups): opens it in the BROWSER tab and stops the anchor's own
+ * new-window open; anything openWebLinkInTab declines keeps the anchor's `target="_blank"`.
+ */
+export function handleWebLinkClick(
+  e: { button: number; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; preventDefault(): void; stopPropagation(): void },
+  href: string | undefined,
+): void {
+  if (!href || e.button !== 0) return;
+  if (openWebLinkInTab(href, e)) {
+    e.preventDefault();
+    e.stopPropagation();
+  }
 }
 
 /** Shows the URL in the open BROWSER tab; false when there is none (the caller opens Chrome instead). */

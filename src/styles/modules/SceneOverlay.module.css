@@ -18,6 +18,8 @@
   box-sizing: border-box;
   min-width: 200px;
   max-width: 260px;
+  /* A path or URL has no break point: wrap it inside the box (floatingTextWrap.test.ts). */
+  overflow-wrap: break-word;
   /* dvh, not vh: on iOS Safari 100vh is the URL-bar-expanded height, so a
      vh-capped panel ran under the browser chrome. vh first as the fallback. */
   max-height: calc(100vh - 80px);

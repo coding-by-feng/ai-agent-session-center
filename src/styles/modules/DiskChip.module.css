@@ -5,7 +5,9 @@
   position: relative;
   isolation: isolate;
   display: inline-flex;
-  flex: none;
+  flex: 0 1 auto; /* shrinks only where its row gives way (the rail's usage line, Dec 17 2026) */
+  min-width: 0;
+  max-width: 100%;
   align-items: center;
   gap: 4px;
   margin: 0;
@@ -54,6 +56,10 @@
 }
 
 .value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 

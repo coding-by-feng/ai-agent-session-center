@@ -12,10 +12,13 @@ import type { Session } from '../../src/types/session.js';
 import { SESSION_STATUS } from '../constants.js';
 import log from '../logger.js';
 import { resolveCentralSession, type CentralRegistry } from './centrals.js';
-import type { CliKind } from './types.js';
+import type { CentralCli } from './types.js';
 
 const SEATS: readonly BuiltinSeatId[] = ['global', 'agenda', 'cleanup'];
-/** The seats that may run Codex (Dec 8 2026: chosen on Start). Agenda stays Claude: it runs with Claude's tool limits. */
+/**
+ * The seats that may run Codex (Dec 8 2026: chosen on Start) or OpenCode (Dec 17 2026). Agenda stays Claude: it runs
+ * with Claude's tool limits.
+ */
 const CODEX_SEATS: ReadonlySet<BuiltinSeatId> = new Set(['global', 'cleanup']);
 /** The seats an empty seat fills from the first live central of that kind (Global only: Cleanup is never adopted). */
 const ADOPTING: ReadonlySet<BuiltinSeatId> = new Set(['global', 'agenda']);
@@ -27,14 +30,14 @@ export interface SeatLaunch {
   seat: BuiltinSeatId;
   /** Absent the first time: the mint picks one. */
   centralId?: string;
-  cli: CliKind;
+  cli: CentralCli;
   model: string | undefined;
   effort: string | undefined;
 }
 
 interface Seat {
   centralId?: string;
-  cli: CliKind;
+  cli: CentralCli;
   model?: string;
   effort?: string;
 }
@@ -56,7 +59,7 @@ export interface BuiltinSeats {
    * The seat's session, started when it is not running. `cli` (Dec 8 2026): the agent to start it with, kept for
    * the next start; ignored while it runs and for a seat that runs Claude only.
    */
-  start(seat: BuiltinSeatId, opts?: { cli?: CliKind }): Promise<string>;
+  start(seat: BuiltinSeatId, opts?: { cli?: CentralCli }): Promise<string>;
   /** The session that holds this card's seat when it is not the card itself: the card must not be relaunched. */
   heldElsewhere(card: Pick<Session, 'sessionId' | 'central'>): string | null;
   /** When the start of this central's seat, if one is under way, is over. Never rejects. */
@@ -74,7 +77,7 @@ const fresh = (): Seat => ({ cli: 'claude', model: 'sonnet', effort: 'medium' })
 function seatFrom(raw: unknown, id: BuiltinSeatId): Seat {
   if (!raw || typeof raw !== 'object') return fresh();
   const r = raw as Record<string, unknown>;
-  const cli: CliKind = r.cli === 'codex' && CODEX_SEATS.has(id) ? 'codex' : 'claude';
+  const cli: CentralCli = (r.cli === 'codex' || r.cli === 'opencode') && CODEX_SEATS.has(id) ? r.cli : 'claude';
   const base: Seat = cli === 'claude' ? fresh() : { cli };
   return {
     ...base,
@@ -175,7 +178,7 @@ export function createBuiltinSeats(deps: BuiltinSeatsDeps): BuiltinSeats {
     return made.sessionId;
   }
 
-  function start(id: BuiltinSeatId, opts: { cli?: CliKind } = {}): Promise<string> {
+  function start(id: BuiltinSeatId, opts: { cli?: CentralCli } = {}): Promise<string> {
     const under = starting.get(id);
     if (under) return under;
     observe();
@@ -183,7 +186,7 @@ export function createBuiltinSeats(deps: BuiltinSeatsDeps): BuiltinSeats {
     const card = held === undefined ? null : running(held);
     if (card !== null) return Promise.resolve(card);
     // The agent asked for, after `observe` read the last one: another CLI knows none of the last one's models.
-    const cli = opts.cli === 'codex' && !CODEX_SEATS.has(id) ? undefined : opts.cli;
+    const cli = opts.cli !== undefined && opts.cli !== 'claude' && !CODEX_SEATS.has(id) ? undefined : opts.cli;
     if (cli !== undefined && cli !== seats[id].cli) {
       const { centralId } = seats[id];
       save({ ...seats, [id]: { ...(cli === 'claude' ? fresh() : { cli }), ...(centralId === undefined ? {} : { centralId }) } });

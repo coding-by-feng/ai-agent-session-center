@@ -6,12 +6,12 @@
 import { z } from 'zod';
 
 /** `ask` (R2, Dec 10 2026) includes `read`: its centrals may also send a shared session a question and read the answer. */
-export type PeerLevel = 'off' | 'read' | 'ask';
+export type PeerLevel = 'off' | 'read' | 'ask' | 'act';
 
 const ComputerSchema = z.object({
   computerId: z.string(),
   label: z.string(),
-  level: z.enum(['off', 'read', 'ask']),
+  level: z.enum(['off', 'read', 'ask', 'act']),
   lastSeenAt: z.number().nullable(),
   lastUsedAt: z.number().nullable(),
 });

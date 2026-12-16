@@ -163,6 +163,8 @@ export default function PhoneAgendaTaskSheet({ task, move, onClose }: Props) {
 function TaskActions({ task, move }: { task: AgendaTask; move: MoveContext | null }) {
   const setStarted = useAgendaStore((s) => s.setStarted);
   const setFocused = useAgendaStore((s) => s.setFocused);
+  const setSuperfocus = useAgendaStore((s) => s.setSuperfocus);
+  const superfocused = !!task.superfocusedAt;
   const moveTask = useAgendaStore((s) => s.moveTask);
   const started = !!task.startedAt;
   const focused = !!task.focusedAt;
@@ -176,6 +178,8 @@ function TaskActions({ task, move }: { task: AgendaTask; move: MoveContext | nul
     <div className={own.actions} role="group" aria-label="Task actions">
       <Button pressed={started} onClick={() => void setStarted(task.id, !started)}>{started ? '⏸ Pause' : '▶ Start'}</Button>
       <Button pressed={focused} onClick={() => void setFocused(task.id, !focused)}>{focused ? '★ In Focus' : '☆ Focus'}</Button>
+      {/* Superfocus (Dec 15 2026): the one task now. */}
+      <Button pressed={superfocused} onClick={() => void setSuperfocus(task.id, !superfocused)}>{superfocused ? '◉ Back to Focus' : '◉ Superfocus'}</Button>
       {move && at > 0 && <Button onClick={() => step(-1)}>↑ Move up</Button>}
       {move && at >= 0 && at < move.shown.length - 1 && <Button onClick={() => step(1)}>↓ Move down</Button>}
     </div>

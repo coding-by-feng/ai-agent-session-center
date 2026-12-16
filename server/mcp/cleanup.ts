@@ -2,7 +2,7 @@
 //
 // Every 5 minutes it looks at the sessions centrals opened themselves (workers.ts; a person's session, or one a
 // person drove since it opened, is no central's). One that is idle or waiting and whose last activity is older than
-// `mcp.idleWorkerMinutes` (30 by default, 0 = never), or one whose CLI never reported that it started (the card's
+// `mcp.idleWorkerMinutes` (off by default; 0 = never), or one whose CLI never reported that it started (the card's
 // `startHeard` is false) a minute past the new-worker start window (NEW_WORKER_START_MS: it holds a slot; this one is
 // closed even with idle clean-up off), is closed as its central, through DELETE /sessions/:id on
 // the internal client, and stops being its own ('closed'). Each is judged again, card and lock, right before its
@@ -11,6 +11,7 @@
 //   hands-off    the person marked it so
 //   a task       it holds a task a central gave it (the ledger's lock)
 //   restored     a restart brought it back (workerRestore.ts)
+//   a session's  a plain session opened it, and the person allowed it (selfAsk.ts)
 //   adopted      a person drove it since it opened (the registry releases it as it is asked)
 //   queued work  its queue holds an item switched on (read only: the queue store's `read`, never a write)
 // A queue that cannot be read keeps the worker open. The exclusions are ownIdle.ts's (`keptByPerson`, `hasEnabledItem`),
@@ -98,6 +99,8 @@ export function startIdleCleanup(deps: CleanupDeps): IdleCleanup {
     const owner = deps.workers.ownerOf(s);
     const central = owner === null ? null : deps.centrals.byId(owner);
     if (deps.workers.isRestored(s)) return null;
+    // One a plain session opened is the person's: they allowed it by name (Dec 15 2026, selfAsk.ts).
+    if (central?.kind === 'self') return null;
     if (central === null || keptByPerson(s, deps.ledger) !== null) return null;
     return { session: s, central, why };
   }

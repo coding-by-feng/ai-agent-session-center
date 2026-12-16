@@ -115,10 +115,6 @@ interface UiState {
   /** The desktop rail's RECENT shows 20 (the default since Nov 18 2026) rather than 10; its header toggle
    *  flips it. Persisted to localStorage['recent-room-limit'] as '20' / '10'. */
   recentRoomExpanded: boolean;
-  /** Has the toolbar's Pinned room toggle hidden the rail's built-in PINNED
-   *  frame? Hidden is gone, not folded. Persisted to
-   *  localStorage['pinned-room-hidden']. */
-  pinnedRoomHidden: boolean;
   /** Is the PINNED frame folded? Persisted to localStorage['pinned-room-collapsed']. */
   pinnedRoomCollapsed: boolean;
   /** Is the CENTRAL frame (every central session, server/mcp) folded?
@@ -197,7 +193,6 @@ interface UiState {
   toggleNavRailCollapsed: () => void;
   toggleRecentRoomExpanded: () => void;
   toggleRecentRoomCollapsed: () => void;
-  togglePinnedRoomHidden: () => void;
   togglePinnedRoomCollapsed: () => void;
   toggleCentralRoomCollapsed: () => void;
   openSessionJump: () => void;
@@ -438,7 +433,6 @@ export const useUiStore = create<UiState>((set) => ({
   navRailCollapsed: loadNavRailCollapsed(),
   recentRoomCollapsed: loadFlag('recent-room-collapsed'),
   recentRoomExpanded: loadRecentRoomExpanded(),
-  pinnedRoomHidden: loadFlag('pinned-room-hidden'),
   pinnedRoomCollapsed: loadFlag('pinned-room-collapsed'),
   centralRoomCollapsed: loadFlag('central-room-collapsed'),
   sessionJumpOpen: false,
@@ -549,12 +543,6 @@ export const useUiStore = create<UiState>((set) => ({
       const next = !s.recentRoomExpanded;
       saveRecentRoomExpanded(next);
       return { recentRoomExpanded: next };
-    }),
-  togglePinnedRoomHidden: () =>
-    set((s) => {
-      const next = !s.pinnedRoomHidden;
-      saveFlag('pinned-room-hidden', next);
-      return { pinnedRoomHidden: next };
     }),
   togglePinnedRoomCollapsed: () =>
     set((s) => {

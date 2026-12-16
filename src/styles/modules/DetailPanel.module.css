@@ -192,6 +192,47 @@
   vertical-align: middle;
 }
 .splitToggle:hover { color: var(--accent-text, var(--accent-cyan)); background: rgba(0, 229, 255, 0.1); }
+.splitToggle[data-open] { color: var(--accent-text, var(--accent-cyan)); background: rgba(0, 229, 255, 0.1); }
+
+/* The PROJECT / BROWSER tab's layout menu (TabLayoutMenu, Dec 16 2026): portaled to <body>, fixed, placed and
+   clamped by the component. */
+.tabLayoutMenu {
+  position: fixed;
+  z-index: 60;
+  min-width: 240px;
+  padding: 4px;
+  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.12));
+  border-radius: 8px;
+  background: var(--bg-panel, #10101f);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.tabLayoutGroup {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border-color, rgba(255, 255, 255, 0.12));
+}
+.tabLayoutItem {
+  display: grid;
+  grid-template-columns: 16px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.tabLayoutItem:hover { background: rgba(0, 229, 255, 0.1); }
+.tabLayoutItem:active { background: rgba(0, 229, 255, 0.18); }
+.tabLayoutItem:focus-visible { outline: 1.5px solid var(--accent-cyan, #00e5ff); outline-offset: -1px; }
+.tabLayoutCheck { color: var(--accent-text, var(--accent-cyan)); }
+.tabLayoutIcon { display: inline-flex; color: var(--text-secondary); }
 
 /* Hairline between the two layout toggles and the detach action. Different
    verb, different group — without it the third icon reads as a third layout
@@ -993,6 +1034,21 @@
 .switcherPanelButtons:empty {
   display: none;
 }
+/* The session's own ✎ Rename and ☠ Kill on the rail's usage line (Dec 17 2026), before the panel's buttons, which a
+   rule sets apart. The group takes the free space's left end (margin-left: auto); the panel buttons follow it. */
+.switcherSessionButtons {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+}
+.switcherSessionButtons + .switcherPanelButtons {
+  margin-left: 0;
+  padding-left: 0;
+  border-left: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+}
+.switcherSessionButtons + .switcherPanelButtons:empty {
+  display: none;
+}
 /* The Agenda button (Dec 5 2026) carries the open-task count as a small pill on its corner, so the button
    keeps the size of « ⌂ − beside it. The wrapper is the flex item (Tooltip wraps the button in a span). */
 .switcherAgendaBtn {
@@ -1042,10 +1098,6 @@
   }
   .switcherBarVertical .switcherLaunch {
     gap: 0;
-  }
-  /* The row's gap is 0 here, so the kill's whole 8px is its own. */
-  .switcherBarVertical .titleActionKill {
-    padding-left: 8px;
   }
   /* Its own line, as at 230px: 26px more let it climb beside the model chip as "Store…". */
   .switcherBarVertical .roomSelect {
@@ -1282,6 +1334,12 @@
   flex-shrink: 0;
 }
 
+/* Kill beside Rename (Dec 16 2026): set apart from it by a fixed gap, never pushed to the row's far edge. */
+.switcherKillBtn {
+  flex-shrink: 0;
+  margin-left: 8px;
+}
+
 .switcherNameText {
   min-width: 0;
   overflow: hidden;
@@ -1306,15 +1364,6 @@
    and away from the Mute / Share / Alert toggles below (AASC-11). Never `margin-left: auto`
    (Nov 18 2026): in a rail whose width changes it drifted to the far edge and stopped
    reading as part of the group. */
-.titleActionKill {
-  display: inline-flex;
-  padding-left: 4px;
-}
-/* The remark button stays lit while the session carries a remark. Two classes:
-   one would tie with the kit's `.iconButton { color }` and win only by load order. */
-.switcherTitleActions .titleActionLit {
-  color: var(--accent-text);
-}
 
 /* Mute · Share · Alert: one toggle style (the shared Button), never split by a wrap. */
 .ctrlToggles {
@@ -2063,6 +2112,56 @@
   .sessionTabPutDown:active { transform: none; }
 }
 
+/* Kill (Dec 15 2026), moved here from the title's icon row, on the same host as Put down. Hidden at rest and shown
+   on hover or focus, absolute so revealing it moves nothing; on a touch screen (no hover) it shows on the open
+   session's card only. The confirm dialog still guards it. Dec 16 2026: on the card's top icon line, left of the
+   pin (right 14px) and the status badge (right -4px): at the bottom-right corner it drew over both on a one-line
+   rail card. Where RECENT's Put down holds that slot, one slot further left. */
+.sessionTabKillSlot {
+  position: absolute;
+  top: -0.5px;
+  right: 31.5px;
+  z-index: 4;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+.sessionTabHostPutDown .sessionTabKillSlot { right: 49px; }
+.sessionTabPutDownHost:hover .sessionTabKillSlot,
+.sessionTabPutDownHost:focus-within .sessionTabKillSlot { opacity: 1; pointer-events: auto; }
+@media (hover: none) {
+  .sessionTabKillSlot { display: none; }
+  .sessionTabHostCurrent .sessionTabKillSlot { display: block; opacity: 1; pointer-events: auto; }
+}
+
+.sessionTabKill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: var(--bg-card, var(--bg-panel, #10101f));
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
+}
+.sessionTabKill svg { width: 10px; height: 10px; }
+.sessionTabKill:hover { color: var(--accent-red, #ff3b5c); border-color: var(--accent-red, #ff3b5c); }
+.sessionTabKill:active { transform: translateY(1px); }
+.sessionTabKill:focus-visible {
+  color: var(--accent-red, #ff3b5c);
+  outline: 1.5px solid var(--accent-cyan, #00e5ff);
+  outline-offset: 1px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sessionTabKillSlot,
+  .sessionTabKill { transition: none; }
+  .sessionTabKill:active { transform: none; }
+}
+
 /* RECENT's header chip: how many are put down today; opens the Put back menu (RecentPutDownMenu). */
 .recentPutDownChip {
   display: inline-flex;
@@ -2187,10 +2286,11 @@
   padding: 8px 8px 6px;
 }
 
-/* A sub-room's frame (Dec 14 2026): drawn right after its parent's, set in by 8px with a thinner dashed border in the
-   same colour, so it reads as part of the room above. Its label stays the room colour. */
+/* A sub-room's frame (Dec 14 2026): drawn right after its parent's, set in by 8px per level (--room-depth, capped at 3
+   so a narrow rail keeps room for cards; Dec 17 2026) with a thinner dashed border in the same colour, so it reads as
+   part of the room above. Its label stays the room colour. */
 .subRoomGroup {
-  margin-left: 8px;
+  margin-left: calc(8px * var(--room-depth, 1));
   border-width: 1px;
   border-style: dashed;
   background: color-mix(in srgb, var(--room-color, transparent) 4%, transparent);
@@ -2198,6 +2298,68 @@
 }
 .subRoomGroup:hover {
   box-shadow: 0 0 6px color-mix(in srgb, var(--room-color, transparent) 26%, transparent);
+}
+
+/* A room's frame, or an empty sub-room's row, while a session card is dragged over it (useSessionRoomDrop). */
+.sessionTabRoomGroup[data-drop-over],
+.emptySubRoom[data-drop-over] {
+  outline: 2px solid var(--room-color, var(--accent-cyan));
+  outline-offset: 1px;
+  background: color-mix(in srgb, var(--room-color, transparent) 16%, transparent);
+}
+
+/* A sub-room with no session (Dec 15 2026, EmptySubRoomRow): one thin dashed row, set in like .subRoomGroup. */
+.emptySubRoom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+  min-width: 0;
+  margin-left: calc(8px * var(--room-depth, 1));
+  padding: 0 4px 0 10px;
+  border: 1px dashed var(--room-color, var(--border-subtle));
+  border-radius: 8px;
+}
+.emptySubRoomName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--room-color, var(--text-secondary)) 45%, var(--text-primary));
+}
+.emptySubRoomAdd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+  opacity: 0.7;
+  transition: opacity 0.15s;
+}
+.emptySubRoomAdd:hover {
+  opacity: 1;
+  background: color-mix(in srgb, var(--room-color, transparent) 20%, transparent);
+}
+.emptySubRoomAdd:active {
+  background: color-mix(in srgb, var(--room-color, transparent) 32%, transparent);
+}
+.emptySubRoomAdd:focus-visible {
+  opacity: 1;
+  outline: 2px solid var(--room-color, var(--accent-cyan));
+  outline-offset: 1px;
 }
 
 /* The built-in RECENT frame (SessionSwitcher, first in room mode). Dashed and
@@ -2724,6 +2886,40 @@
   .frameCollapseIcon {
     transition: none;
   }
+}
+
+/* A built-in frame's copy (RECENT, PINNED; Dec 16 2026): the room, and parent room, it sits in, one line under the
+   title, in the room's colour. Clear of the corner badges like the title. */
+.sessionTabRoomPath {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  padding: 0 18px;
+  box-sizing: border-box;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  line-height: 1.3;
+  color: var(--text-secondary);
+}
+/* A compact card is one row: the room line wraps onto a line of its own under the title, never beside it. */
+.sessionTabCard:has(> .sessionTabRoomPath) { flex-wrap: wrap; }
+.sessionTabRoomPath { flex: 1 0 100%; }
+.sessionTabCardCompact .sessionTabRoomPath { padding: 0 0 0 14px; }
+.sessionTabRoomDot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--room-color, var(--text-secondary));
+}
+.sessionTabRoomName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--room-color, var(--text-secondary)) 70%, var(--text-primary));
 }
 
 .sessionTabCardCompact .sessionTabTitle {
@@ -3267,11 +3463,17 @@
   flex: 0 0 100%;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 4px;
+  gap: 2px; /* 2px (Dec 17 2026): ✎ ☠ joined this line; the chips' own 4px hover inset keeps them apart */
   min-width: 0;
 }
 .switcherBarVertical .switcherUsageLine > * {
   flex: none;
+}
+/* Dec 17 2026: with ✎ ☠ on this line too, the two chips give way first (they shrink and cut their value with …);
+   the buttons never do. The chip wrappers (plan slot, the disk Tooltip span) are the flex items. */
+.switcherBarVertical .switcherUsageLine > :not(.switcherSessionButtons):not(.switcherPanelButtons) {
+  flex: 0 1 auto;
+  min-width: 0;
 }
 .switcherBarVertical .switcherUsageLine:empty {
   display: none;
@@ -3475,3 +3677,12 @@
 
 /* The tab strip's ⋯ menu (Dec 11 2026): COMMANDS, AI POPUPS and an idle AGENTS, last in the strip. */
 .moreTabs { display: inline-flex; flex-shrink: 0; }
+
+/* Dec 16 2026: CENTRAL with no central running: one line pointing at the header's + (BuiltinSeats). */
+.centralEmpty {
+  margin: 0;
+  padding: 4px 8px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  overflow-wrap: break-word;
+}

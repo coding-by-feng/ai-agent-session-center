@@ -100,8 +100,11 @@ export function taskToBody(task: AgendaTask): AgendaTaskBody {
   };
 }
 
-/** The cloud's body as a local task, keeping this Mac's own session links. */
-export function bodyToTask(id: string, body: AgendaTaskBody, sessions: AgendaTask['sessions']): AgendaTask {
+/**
+ * The cloud's body as a local task, keeping this Mac's own session links and Superfocus (Dec 15 2026: the cloud does
+ * not carry it). Superfocus is kept only while the body still has the task open and in Focus.
+ */
+export function bodyToTask(id: string, body: AgendaTaskBody, sessions: AgendaTask['sessions'], superfocusedAt?: string): AgendaTask {
   return {
     id,
     title: body.title,
@@ -112,6 +115,7 @@ export function bodyToTask(id: string, body: AgendaTaskBody, sessions: AgendaTas
     completed: body.completed,
     ...(body.completedAt !== null ? { completedAt: body.completedAt } : {}),
     ...(body.focusedAt !== null ? { focusedAt: body.focusedAt } : {}),
+    ...(superfocusedAt && !body.completed && body.focusedAt !== null ? { superfocusedAt } : {}),
     ...(body.startedAt !== null ? { startedAt: body.startedAt } : {}),
     ...(body.order !== null ? { order: body.order } : {}),
     ...(sessions && sessions.length > 0 ? { sessions } : {}),

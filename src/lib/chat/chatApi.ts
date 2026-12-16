@@ -142,6 +142,21 @@ export async function fetchChatPage(sessionId: string, cursor: PageCursor = {}, 
   return { ok: true, data: { ...page.data, entries: validEntries(page.data.entries) } };
 }
 
+const fullReplySchema = z.object({ key: z.string(), text: z.string(), truncated: z.literal(true).optional() });
+
+/**
+ * One reply whole (Dec 16 2026), for a page entry marked `truncated` (a page carries 16K characters of each reply):
+ *   GET /api/sessions/:id/chat/entry?key=<key> → { success, data: { key, text, truncated? } }
+ */
+export async function fetchFullReply(sessionId: string, key: string, signal?: AbortSignal): Promise<ApiResult<{ text: string; truncated: boolean }>> {
+  const what = 'the whole reply';
+  const result = await getData(`/api/sessions/${encodeURIComponent(sessionId)}/chat/entry?${new URLSearchParams({ key }).toString()}`, signal, what);
+  if (!result.ok) return result;
+  const parsed = fullReplySchema.safeParse(result.data);
+  if (!parsed.success) return { ok: false, status: 200, message: 'The Mac sent a reply this phone can’t read.' };
+  return { ok: true, data: { text: parsed.data.text, truncated: parsed.data.truncated === true } };
+}
+
 const CONTEXT_KINDS = [
   'system', 'tools', 'fixed', 'memory', 'skills', 'summary', 'prompts', 'replies', 'toolCalls',
   'read', 'bash', 'search', 'edits', 'subagents', 'web', 'mcp', 'otherTools', 'reminders',

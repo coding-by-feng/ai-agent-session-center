@@ -10,6 +10,7 @@ import { useUiStore } from '@/stores/uiStore';
 import { useAgendaKeys } from '@/hooks/useAgendaKeys';
 import AgendaFilterBar from '@/components/agenda/AgendaFilterBar';
 import AgendaFocusSection from '@/components/agenda/AgendaFocusSection';
+import AgendaSuperfocus from '@/components/agenda/AgendaSuperfocus';
 import AgendaQueueDialog, { AGENDA_QUEUE_MODAL } from '@/components/agenda/AgendaQueueDialog';
 import AgendaLinkDialog, { AGENDA_LINK_MODAL } from '@/components/agenda/AgendaLinkDialog';
 import AgendaTaskCard from '@/components/agenda/AgendaTaskCard';
@@ -36,7 +37,7 @@ export default function AgendaView() {
   const filter = useAgendaStore((s) => s.filter);
   const fetchTasks = useAgendaStore((s) => s.fetchTasks);
   const setFilter = useAgendaStore((s) => s.setFilter);
-  const { quick, groupBy, layout, dialogTaskId, setPrefs, setDialogTask } = useAgendaViewStore();
+  const { quick, groupBy, layout, dialogTaskId, superfocusMode, setPrefs, setDialogTask } = useAgendaViewStore();
   const activeModal = useUiStore((s) => s.activeModal);
   const openModal = useUiStore((s) => s.openModal);
 
@@ -141,8 +142,8 @@ export default function AgendaView() {
     if (filtersActive) {
       return <EmptyState fill title="No tasks match these filters" action={<Button variant="quiet" onClick={clearFilters}>Clear filters</Button>} />;
     }
-    // Everything open is in Focus: the section above already says what is left.
-    if (board.focused.length > 0) return null;
+    // Everything open is in Focus or Superfocus: the sections above already say what is left.
+    if (board.focused.length > 0 || board.superfocused) return null;
     return (
       <EmptyState
         fill
@@ -156,23 +157,34 @@ export default function AgendaView() {
     );
   }
 
+  const superfocus = board.superfocused ? (
+    <AgendaSuperfocus task={board.superfocused} now={now}>
+      <AgendaTaskCard task={board.superfocused} now={now} layout="cards" onEdit={onEdit} onQueue={onQueue} onLink={onLink} />
+    </AgendaSuperfocus>
+  ) : null;
+  // Superfocus mode (Dec 15 2026, this device only): the one task and nothing else, until left.
+  const onlySuperfocus = superfocusMode && superfocus !== null;
+
   return (
     <div className={styles.view} data-testid="agenda-view">
-      <AddTaskForm inputRef={addRef} now={now} />
+      {!onlySuperfocus && <AddTaskForm inputRef={addRef} now={now} />}
       {/* One scroller: a tall Focus section must not squeeze the list out of a short window. */}
       <div className={styles.scroll}>
-        {board.focused.length > 0 && (
+        {superfocus}
+        {!onlySuperfocus && board.focused.length > 0 && (
           <AgendaFocusSection count={board.focused.length}>{list(board.focused, undefined, 'focus')}</AgendaFocusSection>
         )}
-        <AgendaFilterBar board={board} searchRef={searchRef} />
-        <div className={styles.body}>
-          {nothingBelow ? renderEmpty() : (
-            <>
-              {board.groups.map(section)}
-              {showCompleted && section({ id: COMPLETED_GROUP, label: 'Completed', tasks: board.completedTasks })}
-            </>
-          )}
-        </div>
+        {!onlySuperfocus && <AgendaFilterBar board={board} searchRef={searchRef} />}
+        {!onlySuperfocus && (
+          <div className={styles.body}>
+            {nothingBelow ? renderEmpty() : (
+              <>
+                {board.groups.map(section)}
+                {showCompleted && section({ id: COMPLETED_GROUP, label: 'Completed', tasks: board.completedTasks })}
+              </>
+            )}
+          </div>
+        )}
       </div>
       {dialogTask && dialogTask.id === dialogTaskId && activeModal === AGENDA_EDITOR_MODAL && <AgendaTaskEditor key={dialogTask.id} task={dialogTask} />}
       {dialogTask && dialogTask.id === dialogTaskId && activeModal === AGENDA_QUEUE_MODAL && <AgendaQueueDialog key={dialogTask.id} task={dialogTask} />}

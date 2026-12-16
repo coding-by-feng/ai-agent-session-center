@@ -1,5 +1,5 @@
 /**
- * `aasc-server peer-control [--json]`, `peer-control allow <computer>`, `peer-control allow-ask <computer>`,
+ * `aasc-server peer-control [--json]`, `peer-control allow <computer>`, `peer-control allow-ask <computer>`, `peer-control allow-act <computer>` (R3, Dec 15 2026),
  * `peer-control off <computer>`, `peer-control activity` (Dec 8 2026; `allow-ask` R2, Dec 10 2026,
  * docs/feature/server/peer-control.md): peer control on a server with no screen.
  *
@@ -14,7 +14,7 @@ import { EXIT, errorOf, safeText, type AdminClient } from './http.js';
 interface ComputerRow {
   computerId: string;
   label: string;
-  level: 'off' | 'read' | 'ask';
+  level: 'off' | 'read' | 'ask' | 'act';
   lastSeenAt: number | null;
   lastUsedAt: number | null;
 }
@@ -24,7 +24,7 @@ interface ActivityRow {
   count: number;
   label: string;
   central: string;
-  action: 'list' | 'get' | 'ask' | 'ask-status';
+  action: 'list' | 'get' | 'ask' | 'ask-status' | 'act';
   sessionId: string | null;
   outcome: string;
 }
@@ -38,7 +38,7 @@ export interface PeerControlDeps {
   now: () => number;
 }
 
-const USAGE = 'Usage: aasc-server peer-control [allow <computer> | allow-ask <computer> | off <computer> | activity] [--json]';
+const USAGE = 'Usage: aasc-server peer-control [allow <computer> | allow-ask <computer> | allow-act <computer> | off <computer> | activity] [--json]';
 const BASE = '/api/peer-control';
 const OLDER = 'This server has no peer control (it is older than Dec 8 2026).';
 
@@ -80,10 +80,10 @@ async function list(deps: PeerControlDeps): Promise<number> {
   deps.out('Paired computers, and whether their centrals may read the sessions this server shares:');
   for (const r of rows) {
     const used = r.level !== 'off' && r.lastUsedAt !== null ? ` · last used ${ago(r.lastUsedAt, deps.now())}` : '';
-    const may = r.level === 'ask' ? 'may read and ask' : r.level === 'read' ? 'may read' : 'off';
+    const may = r.level === 'act' ? 'may read, ask and act' : r.level === 'ask' ? 'may read and ask' : r.level === 'read' ? 'may read' : 'off';
     deps.out(`  ${r.computerId.slice(0, 8)}  ${safeText(r.label)}  ${may}${used}`);
   }
-  deps.out('  Change with `aasc-server peer-control allow <computer>`, `allow-ask <computer>` or `off <computer>`.');
+  deps.out('  Change with `aasc-server peer-control allow <computer>`, `allow-ask <computer>`, `allow-act <computer>` or `off <computer>`.');
   return EXIT.OK;
 }
 
@@ -103,6 +103,7 @@ async function activity(deps: PeerControlDeps): Promise<number> {
     const what =
       r.action === 'list' ? 'listed the shared sessions'
         : r.action === 'ask' ? `asked session ${id}`
+          : r.action === 'act' ? `acted on session ${id}`
           : r.action === 'ask-status' ? `read an ask's answer${id ? ` from session ${id}` : ''}`
             : `read session ${id}`;
     const times = r.count > 1 ? ` (${r.count} times)` : '';
@@ -116,16 +117,18 @@ export async function runPeerControl(deps: PeerControlDeps): Promise<number> {
   const [action, target = '', ...extra] = deps.args;
   if (action === undefined || action === 'list') return extra.length > 0 || target ? usage(deps) : list(deps);
   if (action === 'activity') return extra.length > 0 || target ? usage(deps) : activity(deps);
-  if (extra.length > 0 || (action !== 'allow' && action !== 'allow-ask' && action !== 'off')) return usage(deps);
+  if (extra.length > 0 || (action !== 'allow' && action !== 'allow-ask' && action !== 'allow-act' && action !== 'off')) return usage(deps);
 
   const rows = await read<ComputerRow>(deps.client, '/computers', 'computers', 'the paired computers');
   if (typeof rows === 'string') return fail(deps, rows);
   const one = pickComputer(rows, target);
   if (typeof one === 'string') return fail(deps, one);
-  const level = action === 'allow-ask' ? 'ask' : action === 'allow' ? 'read' : 'off';
+  const level = action === 'allow-act' ? 'act' : action === 'allow-ask' ? 'ask' : action === 'allow' ? 'read' : 'off';
   const res = await deps.client.request('PUT', `${BASE}/computers/${encodeURIComponent(one.computerId)}`, { level });
   if (res.status !== 200) return fail(deps, errorOf(res, 'Could not change that computer'));
-  deps.out(level === 'ask'
+  deps.out(level === 'act'
+    ? `${safeText(one.label)}'s centrals may now read, ask and act on the sessions this server shares (queue, Esc, title, remark, alert level, room; never their dialogs or the others).`
+    : level === 'ask'
     ? `${safeText(one.label)}'s centrals may now read the sessions this server shares and send them questions (never the others).`
     : level === 'read'
       ? `${safeText(one.label)}'s centrals may now read the sessions this server shares (never the others), and not ask them.`

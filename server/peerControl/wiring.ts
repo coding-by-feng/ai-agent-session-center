@@ -12,7 +12,7 @@ import { isPrivateLanAddress, isTailnetAddress } from '../networkInfo.js';
 import { isLocalRequest } from '../requestLocality.js';
 import { canSeeSession } from '../sessionVisibility.js';
 import { createPeerActivityLog, createPeerLevelStore, peerControlDataDir } from './records.js';
-import { createPeerControlRouter, type PeerAskDeps, type PeerChannel } from './router.js';
+import { createPeerControlRouter, type PeerActDeps, type PeerAskDeps, type PeerChannel } from './router.js';
 import { createAskBook, type PromptState } from './asks.js';
 import { createInternalClient, type InternalClient } from '../mcp/client.js';
 import { getMcpPort } from '../mcp/runtime.js';
@@ -88,6 +88,35 @@ export function createPeerAskDeps(): PeerAskDeps {
   };
 }
 
+/** R3 acts through this server's own routes over loopback, as `mcp:peer:<computerId>` (the central rails). */
+export function createPeerActDeps(): PeerActDeps {
+  const clients = new Map<string, InternalClient>();
+  const clientFor = (computerId: string): InternalClient => {
+    const key = computerId.slice(0, 8);
+    let c = clients.get(key);
+    if (!c) {
+      c = createInternalClient({
+        port: () => {
+          const port = getMcpPort();
+          if (port === null) throw new Error('AASC has not said which port it listens on yet');
+          return port;
+        },
+        clientId: `mcp:peer:${key}`,
+        authToken: internalAuthToken,
+      });
+      clients.set(key, c);
+    }
+    return c;
+  };
+  return {
+    async call(computerId, call) {
+      const c = clientFor(computerId);
+      const r = call.method === 'PUT' ? await c.put(call.path, call.body) : await c.post(call.path, call.body);
+      return { status: r.status, data: r.data };
+    },
+  };
+}
+
 export function createPeerControlWiring(wiring: PeerControlWiring): Router {
   const dir = peerControlDataDir();
   return createPeerControlRouter({
@@ -105,5 +134,6 @@ export function createPeerControlWiring(wiring: PeerControlWiring): Router {
     levels: createPeerLevelStore(dir),
     activity: createPeerActivityLog(dir),
     asks: createPeerAskDeps(),
+    acts: createPeerActDeps(),
   });
 }

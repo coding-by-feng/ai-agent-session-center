@@ -8,8 +8,9 @@
  *
  * This watches the terminal's live output from launch (never the replay ring: a restore prefills it with the old
  * Codex screen, and the shell echoes the launch line into it) and calls `onReady` once that output shows Codex's
- * input row, has been quiet for a moment, and the same test the timeout uses (`atInput`: codex holds the PTY
- * foreground in a folder its trust record lists `trusted`) holds. Anything else keeps the 30 s path.
+ * input row, has been quiet for a moment, and `atInput` (codex holds the PTY foreground) holds. Until Dec 15 2026
+ * the folder also had to be trusted; the input row on screen already rules out the trust prompt, a numbered menu.
+ * Anything else keeps the 30 s path.
  *
  * Import-free on purpose: sessionStore wires the terminal in, the tests drive it with fakes.
  */
@@ -38,10 +39,20 @@ export function showsCodexInput(output: string): boolean {
   return !MENU_OPTION_RE.test(after) && !/press\s*(?:enter|space|esc)/i.test(after);
 }
 
+/**
+ * Does Codex's current screen (the rendered rows, top to bottom) show its input row (Dec 15 2026)? The connecting
+ * and restore timeouts read it, so a Codex waiting at its input counts as started in any folder; a trust prompt or
+ * an update menu marks its option with the same glyph and is refused by `showsCodexInput`.
+ */
+export function codexInputOnScreen(rows: readonly string[]): boolean {
+  const text = rows.map((r) => r.trimEnd()).join('\n').trimEnd();
+  return text !== '' && showsCodexInput(text);
+}
+
 export interface CodexReadyWatchDeps {
   /** Is the card still `connecting`? A hook (or the timeout) ending it first ends the watch. */
   stillConnecting: () => boolean;
-  /** Codex is the PTY's foreground program in a folder it trusts (sessionStore's `codexAtItsInput`). */
+  /** Codex is the PTY's foreground program (sessionStore; since Dec 15 2026 in any folder: the screen shows its input). */
   atInput: () => boolean;
   /** Listen to the terminal's output from now on; returns the unsubscribe. */
   tapOutput: (listener: (chunk: string) => void) => () => void;

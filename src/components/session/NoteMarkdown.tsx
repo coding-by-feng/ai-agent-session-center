@@ -16,6 +16,7 @@ import 'highlight.js/styles/github-dark-dimmed.css';
 import { isVideoSrc } from '@/lib/noteMedia';
 import LinkifiedText from './LinkifiedText';
 import styles from '@/styles/modules/DetailPanel.module.css';
+import { handleWebLinkClick } from '@/lib/browserUrl';
 
 interface NoteMarkdownProps {
   text: string;
@@ -57,7 +58,7 @@ export default function NoteMarkdown({ text, projectPath }: NoteMarkdownProps) {
           // Links open externally; react-markdown runs without rehype-raw, so
           // raw HTML is already blocked and javascript: URLs are sanitized.
           a: ({ children, href, ...props }) => (
-            <a {...props} href={href} target="_blank" rel="noopener noreferrer">
+            <a {...props} href={href} target="_blank" rel="noopener noreferrer" onClick={(e) => handleWebLinkClick(e, href)}>
               {children}
             </a>
           ),

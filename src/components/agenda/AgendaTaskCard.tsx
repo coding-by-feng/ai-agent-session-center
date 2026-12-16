@@ -44,7 +44,7 @@ function DueChip({ task, now }: { task: AgendaTask; now: Date }) {
 }
 
 function menuSections(task: AgendaTask, now: Date, onLink: (id: string) => void): MenuSection[] {
-  const { updateTask, deleteTask } = useAgendaStore.getState();
+  const { updateTask, deleteTask, setSuperfocus } = useAgendaStore.getState();
   const day = (offset: number) => localDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset));
   const due = (id: string, label: string, dueDate: string | null) => ({
     id,
@@ -62,6 +62,14 @@ function menuSections(task: AgendaTask, now: Date, onLink: (id: string) => void)
       })),
     },
     { id: 'due', title: 'Due', items: [due('today', 'Today', day(0)), due('tomorrow', 'Tomorrow', day(1)), due('week', 'In a week', day(7)), due('none', 'No date', null)] },
+    // Superfocus (Dec 15 2026): the one task now; "Back to Focus" lets it go, keeping Focus.
+    ...(task.completed ? [] : [{
+      id: 'superfocus',
+      items: [{
+        id: 'superfocus', label: task.superfocusedAt ? 'Back to Focus' : 'Superfocus', kind: 'action' as const,
+        onSelect: () => void setSuperfocus(task.id, !task.superfocusedAt),
+      }],
+    }]),
     { id: 'link', items: [{ id: 'link', label: 'Link session…', kind: 'action', onSelect: () => onLink(task.id) }] },
     {
       id: 'delete',

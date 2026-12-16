@@ -21,8 +21,8 @@ import {
   CORE_TOOLSETS,
   ToolError,
   type CentralKind,
+  type CentralCli,
   type CentralRecord,
-  type CliKind,
   type SessionCentralMarker,
   type Toolset,
 } from './types.js';
@@ -37,15 +37,16 @@ const TOKEN_BYTES = 32;
 
 /**
  * The toolsets a central gets when its launch names none. A Claude central gets every toolset. A
- * Codex central starts from the core, because a long tool list costs it context; a room central
- * adds `rooms`, a project central `resources` and `history`.
+ * Codex or OpenCode central starts from the core, because a long tool list costs it context; a global or room central
+ * adds `rooms` (a Global one files and moves sessions between rooms) and `history` (find, read and resume past
+ * sessions), a project central `resources` and `history`.
  */
-export function defaultToolsets(kind: CentralKind, cli: CliKind): Toolset[] {
+export function defaultToolsets(kind: CentralKind, cli: CentralCli): Toolset[] {
   if (kind === 'agenda') return ['agenda', 'system'];
   // A self seat's limit is the name allow-list in registry.ts `toolsFor` (SELF_TOOLS), whatever its toolsets.
   if (kind === 'self') return [...ALL_TOOLSETS];
   if (cli === 'claude') return [...ALL_TOOLSETS];
-  if (kind === 'room') return [...CORE_TOOLSETS, 'rooms'];
+  if (kind === 'room' || kind === 'global') return [...CORE_TOOLSETS, 'rooms', 'history'];
   if (kind === 'project') return [...CORE_TOOLSETS, 'resources', 'history'];
   return [...CORE_TOOLSETS];
 }
@@ -129,7 +130,7 @@ export interface MintInput {
   kind: CentralKind;
   /** The room id for a room central, the project folder for a project central; ignored for a global one. */
   scopeRef: string | null;
-  cli: CliKind;
+  cli: CentralCli;
   permissionMode: string | null;
   /** A new global central's name; a relaunch keeps its own (the registry's, then the book's). */
   name?: string;

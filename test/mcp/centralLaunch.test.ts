@@ -134,7 +134,7 @@ describe('prepareCentralLaunch', () => {
     ).toBeNull();
   });
 
-  it('takes the CLI from the command word: a codex central gets the core toolsets', () => {
+  it('takes the CLI from the command word: a codex global central gets the core toolsets, rooms and history', () => {
     const marker = prepareCentralLaunch({ kind: 'global' }, ctx({ command: 'codex --yolo' }));
     const record = centrals.byId(marker.centralId);
     expect(record?.cli).toBe('codex');
@@ -146,6 +146,8 @@ describe('prepareCentralLaunch', () => {
       'requests',
       'queue',
       'system',
+      'rooms',
+      'history',
     ]);
   });
 

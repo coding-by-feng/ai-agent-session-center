@@ -23,10 +23,17 @@ import type { CallReply } from './callProgress.js';
 import { createPendingList, type CallAttachment } from './callAttach.js';
 import { createTranscriptLog, type TranscriptLine } from './transcriptLog.js';
 import { createTurnGate, type TurnUpdate } from './turnGate.js';
+import { COMMAND_SPOKEN, voiceCommand, type VoiceCommand } from './voiceCommand.js';
 import { BRAIN_CONTEXT_MAX, brainPrompt, finishPrompt, remoteAnswerPrompt, remoteAskLine, splitScreen, toSpeakable, type BrainPromptInput, type RemoteAskEnd } from './voiceText.js';
 
 /** A call with no speech for this long hangs up: GPT-Live bills every minute, silence included. */
 export const IDLE_MS = 10 * 60_000;
+
+/** A user line quiet this long is checked for "end the call" / "pause the call" (voiceCommand.ts). */
+export const COMMAND_QUIET_MS = 1_500;
+
+/** After "end the call", the voice gets this long to say "Ending the call." before the call ends. */
+export const COMMAND_END_GRACE_MS = 3_000;
 
 /** After a delegation, wait this long for the transcript of what was just said to arrive. */
 const TRANSCRIPT_SETTLE_MS = 600;
@@ -92,6 +99,8 @@ export interface VoiceCall {
   end(): void;
   onEnded(listener: (reason: string) => void): () => void;
   transcript(): readonly TranscriptLine[];
+  /** A spoken "pause the call" (Dec 15 2026) for the calling device to apply, given once; null when there is none. */
+  takeControl(): 'pause' | null;
   /** Each answer of the Voice central, word for word, oldest first (callProgress.ts shows them on the phone). */
   replies(): readonly CallReply[];
   /** When the question now with the Voice central was handed over; null when none is. */
@@ -272,6 +281,13 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
       await new Promise((r) => setTimeout(r, TRANSCRIPT_SETTLE_MS));
       if (!active) return;
       const request = log_.userSince(since);
+      // "End the call" / "pause the call" (Dec 15 2026): done here, never typed into a session.
+      const command = voiceCommand(request);
+      if (command !== null) {
+        runCommand(command);
+        say({ kind: 'answer', delegationId, content: COMMAND_SPOKEN[command] });
+        return;
+      }
       const context = log_.recent(BRAIN_CONTEXT_MAX);
       let content: string;
       let withIt: readonly CallAttachment[] = [];
@@ -304,6 +320,39 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
     });
   }
 
+  // ---- spoken commands (Dec 15 2026, voiceCommand.ts) ----
+  /** "pause" waiting for the calling device's next progress read (it alone holds the mic). */
+  let control: 'pause' | null = null;
+  /** The start of the last user line already acted on, so one line acts once whichever path saw it first. */
+  let commandLineAt = -1;
+  let commandTimer: ReturnType<typeof setTimeout> | undefined;
+  let endTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function runCommand(command: VoiceCommand): void {
+    const last = [...log_.lines()].reverse().find((l) => l.role === 'user');
+    if (last) commandLineAt = last.startMs;
+    log.info('voice', `Spoken command on the call: ${command}`);
+    if (command === 'pause') {
+      control = 'pause';
+      return;
+    }
+    // Time for the voice to say "Ending the call." first.
+    clearTimeout(endTimer);
+    endTimer = setTimeout(end, COMMAND_END_GRACE_MS);
+  }
+
+  /** A user line that went quiet and is nothing but a command acts even when the voice delegates nothing. */
+  function armCommandCheck(): void {
+    clearTimeout(commandTimer);
+    commandTimer = setTimeout(() => {
+      if (!active) return;
+      const last = [...log_.lines()].reverse().find((l) => l.role === 'user');
+      if (!last || last.startMs === commandLineAt) return;
+      const command = voiceCommand(last.text);
+      if (command !== null) runCommand(command);
+    }, COMMAND_QUIET_MS);
+  }
+
   function onEvent(event: LiveEvent): void {
     // A re-attach replays the last 3 s: each event is handled once across sidebands.
     if (typeof event.event_id === 'string') {
@@ -320,6 +369,7 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
         if (role === 'user') {
           armIdle();
           gate.heard(now());
+          armCommandCheck();
         }
         return;
       }
@@ -391,6 +441,8 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
     clearTimeout(closeTimer);
     clearTimeout(reattachTimer);
     clearTimeout(gateTimer);
+    clearTimeout(commandTimer);
+    clearTimeout(endTimer);
     gate.clear();
     for (const u of [...unsubscribers, ...sidebandUnsubs]) u();
     sb.close();
@@ -414,6 +466,11 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
       return () => endedListeners.delete(listener);
     },
     transcript: () => log_.lines(),
+    takeControl() {
+      const c = control;
+      control = null;
+      return c;
+    },
     replies: () => replies,
     busySince: () => busySince,
     attach(item) {

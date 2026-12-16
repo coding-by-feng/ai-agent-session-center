@@ -106,6 +106,17 @@ describe('Task 8: the read tools, through the MCP server', () => {
   const sessions = [s1, s2, s3];
   const rooms = [makeRoom('r1', ['s1', 's2'], 'Backend'), makeRoom('r2', ['s3'], 'Other')];
 
+  it('session_list by room takes in its sub-rooms, and a sub-room alone gives its own (Dec 15 2026)', async () => {
+    const nested = [makeRoom('r1', ['s1'], 'Backend'), { ...makeRoom('r1a', ['s2'], 'Radar'), parentId: 'r1' }, makeRoom('r2', ['s3'], 'Other')];
+    const { call } = await connectAs('global', null, { sessions, rooms: nested });
+    const ids = async (room: string) =>
+      ((await call('session_list', { room })).structuredContent.data as { sessions: Array<{ id: string }> }).sessions.map((s) => s.id).sort();
+
+    expect(await ids('backend')).toEqual(['s1', 's2']);
+    expect(await ids('r1a')).toEqual(['s2']);
+    expect(await ids('nowhere')).toEqual([]);
+  });
+
   it('session_list returns cards in scope only', async () => {
     const { call } = await connectAs('room', 'r1', { sessions, rooms });
 
@@ -368,15 +379,15 @@ describe('registration', () => {
     }
   });
 
-  it('offers a Codex central of any kind the 28 tools of Task 8 and the queue’s 3, which sit in its core toolsets; a room central also the room list, a project central also the 5 resource and 6 history tools', async () => {
+  it('offers a Codex central of any kind the 28 tools of Task 8 and the queue’s 3, which sit in its core toolsets; a global or room central also the room list and 6 history tools, a project central also the 5 resource and 6 history tools', async () => {
     const asGlobal = await connectAs('global', null, {}, 'codex');
     const asRoom = await connectAs('room', 'r1', {}, 'codex');
     const asProject = await connectAs('project', '/a/proj', {}, 'codex');
 
     // Its phase 1 tools: the later phases' tools of the same toolsets (send, delegate, the queue's writes) come on top.
     const phase1 = new Set(allTools().filter((t) => t.phase === 1).map((t) => t.name));
-    // A global one also the 3 computer_* reads (peer control, Dec 8 2026).
-    for (const [central, count] of [[asGlobal, 34], [asRoom, 32], [asProject, 42]] as const) {
+    // A global one also the 3 computer_* reads (peer control, Dec 8 2026) and, from Dec 15 2026, the room list too; from Dec 16 2026, the 6 phase 1 history tools.
+    for (const [central, count] of [[asGlobal, 41], [asRoom, 38], [asProject, 42]] as const) {
       const names = (await central.client.listTools()).tools.map((t) => t.name).filter((name) => phase1.has(name));
       expect(names, central.record.kind).toHaveLength(count);
       expect(P1_TOOLS.every((name) => names.includes(name)), central.record.kind).toBe(true);

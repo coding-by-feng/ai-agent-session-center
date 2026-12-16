@@ -494,3 +494,44 @@ describe('findSplitTwin / foldSplitPair — folding a pair before a relaunch', (
     expect(foldSplitPair(card(), twin({ startupCommand: undefined }), null).startupCommand).toBe('codex --no-daemon --yolo');
   });
 });
+
+// Dec 15 2026 (Mac mini log): a restarted Codex central's card waited in `connecting` for good while a second card
+// ("trainer #1") took every hook. Restart registers a pending resume for the new terminal and keeps the card under
+// its old key; Codex's first hook is its UserPromptSubmit, and Priority 0 took only a SessionStart, Priority 4.5
+// skips a connecting card, so Priority 5 minted the twin.
+describe('matchSession — a restarted Codex whose first hook is its prompt (Priority 0)', () => {
+  const NEW_TERM = 'term-1797316336288-v4flzn';
+  const OLD_KEY = 'term-1797314303032-e3ifko';
+  let sessions: Map<string, Session>;
+  let pendingResume: Map<string, PendingResume>;
+  const restarted = () => makeSession({
+    sessionId: OLD_KEY, title: 'Interview Trainer', status: SESSION_STATUS.CONNECTING as Session['status'],
+    terminalId: NEW_TERM, lastTerminalId: NEW_TERM, startupCommand: 'codex',
+  });
+  const run = (payload: Partial<HookPayloadBase>) => matchSession(
+    { session_id: '01a27866-codex', hook_event_name: EVENT_TYPES.USER_PROMPT_SUBMIT, cli_source: 'codex', cwd: CWD,
+      agent_terminal_id: NEW_TERM, tty_path: '/dev/ttys104', ...payload } as HookPayloadBase,
+    sessions, pendingResume, new Map(), new Map(),
+  );
+
+  beforeEach(() => {
+    sessions = new Map([[OLD_KEY, restarted()]]);
+    pendingResume = new Map([[NEW_TERM, { oldSessionId: OLD_KEY, timestamp: Date.now() }]]);
+  });
+
+  it('re-keys the restarted card on the prompt hook instead of minting a twin', () => {
+    const result = run({});
+    expect(sessions.size).toBe(1);
+    expect(result?.sessionId).toBe('01a27866-codex');
+    expect(result?.title).toBe('Interview Trainer');
+    expect(result?.terminalId).toBe(NEW_TERM);
+    expect(pendingResume.size).toBe(0);
+  });
+
+  it("still needs a startup hook: a Claude prompt hook or a tool hook doesn't take the pending resume", () => {
+    run({ cli_source: 'claude' });
+    run({ hook_event_name: EVENT_TYPES.PRE_TOOL_USE, session_id: 'x-tool' });
+    expect(pendingResume.has(NEW_TERM)).toBe(true);
+    expect(sessions.get(OLD_KEY)?.status).toBe(SESSION_STATUS.CONNECTING);
+  });
+});

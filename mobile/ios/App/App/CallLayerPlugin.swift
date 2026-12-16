@@ -68,6 +68,8 @@ public class CallLayerPlugin: CAPPlugin, CAPBridgedPlugin, WKNavigationDelegate,
                 self.page?.load(URLRequest(url: url))
             }
             self.page?.isHidden = false
+            // Above any computer's kept page (ComputerViewsPlugin, Dec 16 2026).
+            if let page = self.page { main.bringSubviewToFront(page) }
             let bubble = self.bubbleView ?? self.makeBubble(over: main)
             bubble.isHidden = false
             bubble.update(Self.bubbleState(call))

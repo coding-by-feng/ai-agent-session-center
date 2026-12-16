@@ -27,10 +27,10 @@ import { matchSession, detectHookSource, findSplitTwin, foldSplitPair } from './
 import { startApprovalTimer, clearApprovalTimer, hasChildProcesses, toolCallInFlight } from './approvalDetector.js';
 import { withBtwAnswer } from './btwCapture.js';
 import { toBackgroundTasks, FINISHED_TASK_STATUSES } from './backgroundTasks.js';
-import { closeTerminal, registerTerminalExitCallback, registerTerminalFaultCallback, registerTerminalUpdateBannerCallback, registerTerminalBtwCallback, registerTerminalSuggestionCallback, watchTerminalForSuggestion, getTerminalOutputBuffer, getTerminalOutputTail, getTerminals, getTerminalByPtyPid, getForegroundProcess, tapTerminalOutput } from './sshManager.js';
+import { closeTerminal, registerTerminalExitCallback, registerTerminalFaultCallback, registerTerminalUpdateBannerCallback, registerTerminalBtwCallback, registerTerminalSuggestionCallback, watchTerminalForSuggestion, getTerminalOutputBuffer, getTerminalOutputTail, getTerminals, getTerminalByPtyPid, getForegroundProcess, tapTerminalOutput, readTerminalScreenCells } from './sshManager.js';
 import { markUpdatePending } from './cliUpdateRestart.js';
 import { createCodexTrust } from './codexTrust.js';
-import { watchCodexReady, type CodexReadyWatch } from './codexReadyWatch.js';
+import { codexInputOnScreen, watchCodexReady, type CodexReadyWatch } from './codexReadyWatch.js';
 import { forgetTerminalHeard, noteTerminalHeard, terminalHeard } from './heardTerminals.js';
 import { isAgentProcessName } from './mobile/phoneProfile.js';
 import { checkTurnInterrupted, readTranscriptTail, TYPED_PROMPT_MARKER_MS, type StoppedTurn } from './transcriptInterrupt.js';
@@ -1090,6 +1090,8 @@ export function handleEvent(hookData: HookPayload): HandleEventResult | null {
   // stop, never recorded here, so a restart does not reopen in it (a session STARTED in plan still records it below).
   const eventMode = 'permission_mode' in hookData && typeof hookData.permission_mode === 'string' ? hookData.permission_mode : '';
   if (eventMode !== '' && eventMode !== 'plan' && eventMode !== session.permissionMode) session.permissionMode = eventMode;
+  // Kept apart for the permission cap of a plain session's own tools (mcp/permissionCap.ts, Dec 15 2026).
+  if (eventMode !== '' && (eventMode === 'plan') !== (session.planMode === true)) session.planMode = eventMode === 'plan';
   // A restored launch holds one of the few restore slots until its CLI reports (launchQueue.ts, Nov 25 2026).
   if (session.terminalId) releaseRestoreLaunch(session.terminalId);
 
@@ -1937,11 +1939,10 @@ export async function createTerminalSession(terminalId: string, config: Terminal
   // keep the process up or surface as an unhandled rejection (Ruling P4-44).
   const local = LOCAL_TERMINAL_HOSTS.has(config.host || 'localhost');
   const localFolder = local ? workDir : null;
-  const leave = (reason: string, atItsInput = true): void => {
-    leaveConnecting(terminalId, command, agentCli, localFolder, reason, atItsInput).catch((err: unknown) => {
+  const leave = (reason: string, atItsInput = true, seenAtInput = false): Promise<void> =>
+    leaveConnecting(terminalId, command, agentCli, localFolder, reason, atItsInput, seenAtInput).catch((err: unknown) => {
       log.error('session', `Leaving connecting (${reason}) for ${terminalId} failed: ${err instanceof Error ? err.message : String(err)}`);
     });
-  };
   let codexWatch: CodexReadyWatch | null = null;
   const watch = { settled: (): boolean => codexWatch?.showsInput() ?? true };
   const openedAt = Date.now();
@@ -1952,8 +1953,10 @@ export async function createTerminalSession(terminalId: string, config: Terminal
   const timer = setTimeout(() => {
     // A Codex the timeout marks unheard is watched on: a restore starts its CLIs a few at a time, so this one may not
     // have opened yet, and Codex reports in only at its first prompt.
-    leave('connecting timeout', watch.settled());
-    if (!codexUnheard()) stopWatch();
+    // Judged once the leave is done: it reads the screen before it marks the card unheard (Dec 15 2026).
+    void leave('connecting timeout', watch.settled()).then(() => {
+      if (!codexUnheard()) stopWatch();
+    });
   }, agentCli ? 30_000 : 3_000);
   timer.unref?.();
   // A terminal id can be reused (a resume, `/terminals/register`): an older card's watch must not judge this one.
@@ -1967,13 +1970,14 @@ export async function createTerminalSession(terminalId: string, config: Terminal
         if (!waiting) stopWatch();
         return waiting;
       },
-      atInput: () => codexAtItsInput(terminalId, command, localFolder),
+      // Any folder (Dec 15 2026): the watch has already seen the input row, which a trust prompt never shows.
+      atInput: () => codexForeground(terminalId, command, localFolder),
       tapOutput: (listener) => tapTerminalOutput(terminalId, listener),
       onReady: () => {
         stopCodexReadyWatch(terminalId, cancel);
         clearTimeout(timer);
         if (codexUnheard()) hearTerminal(terminalId, null);
-        else leave('its Codex input settled');
+        else void leave('its Codex input settled', true, true);
       },
     });
     codexWatch = cancel;
@@ -1990,14 +1994,25 @@ export async function createTerminalSession(terminalId: string, config: Terminal
  * Codex too (it sends its first hook only at its first prompt), except where it waits at its input (Ruling P4-46).
  * A plain shell never hooks and is never marked.
  */
-async function leaveConnecting(terminalId: string, command: string, agentCli: boolean, localFolder: string | null, reason: string, atItsInput: boolean): Promise<void> {
+async function leaveConnecting(
+  terminalId: string, command: string, agentCli: boolean, localFolder: string | null, reason: string, atItsInput: boolean,
+  /** The ready watch saw the input row settle with Codex in front: confirmed without another read. */
+  seenAtInput = false,
+): Promise<void> {
+  const first = sessions.get(terminalId);
+  if (!first || first.status !== (SESSION_STATUS.CONNECTING as string)) return;
+  // Codex at its input is heard: in a folder its trust record lists (Ruling P4-52), or, since Dec 15 2026, in any
+  // folder when its screen shows the input row now (a trust prompt or update menu is a numbered menu instead).
+  // `atItsInput` false: the watch saw something else (an update menu), whatever the folder. Anything else waits.
+  const unheard = agentCli && !terminalHeard(terminalId);
+  const ready = unheard && atItsInput
+    && (seenAtInput || codexAtItsInput(terminalId, command, localFolder) || (localFolder !== null && await codexReadyOnScreen(terminalId, command)));
+  // Re-read after the screen read: a hook may have moved the card on meanwhile.
   const s = sessions.get(terminalId);
   if (!s || s.status !== (SESSION_STATUS.CONNECTING as string)) return;
   s.status = SESSION_STATUS.IDLE;
-  if (agentCli && !terminalHeard(terminalId)) {
-    // Codex at its input in a folder it trusts is heard by its trust record (Ruling P4-52); anything else waits.
-    // `atItsInput` false: its screen shows something else (an update menu), whatever the folder.
-    if (atItsInput && codexAtItsInput(terminalId, command, localFolder)) noteTerminalHeard(terminalId);
+  if (unheard && !terminalHeard(terminalId)) {
+    if (ready) noteTerminalHeard(terminalId);
     else s.startHeard = false;
   }
   s.animationState = ANIMATION_STATE.IDLE;
@@ -2015,6 +2030,63 @@ async function leaveConnecting(terminalId: string, command: string, agentCli: bo
   if (!s.model) s.model = extractModelFromCommand(command);
   await broadcastAsync({ type: WS_TYPES.SESSION_UPDATE, session: { ...s } });
   log.info('session', `Auto-transitioned session ${terminalId} to idle after ${reason} (${command})`);
+}
+
+/**
+ * Terminals whose reconnected Codex the live watch saw settle at its input (Dec 15 2026). The resume timeout's
+ * `confirmStart` reads it: the rendered ring of a reused terminal can still hold an older Codex's input row.
+ */
+const codexLiveReady = new Set<string>();
+
+/** The launch line of a card, as every relaunch path reads it. */
+function launchCommandOf(session: Session): string {
+  return session.startupCommand || session.sshCommand || session.sshConfig?.command || 'claude';
+}
+
+/**
+ * A restarted or reconnected Codex card (Dec 15 2026): Codex reports only at its first prompt, so the card sat in
+ * `connecting` until the 2-minute resume timeout, past a held prompt's 90 s wait, and the prompt failed. The same
+ * live-output watch a new card gets (`watchCodexReady`: this launch's own output, settled on the input row, codex
+ * in front) ends `connecting` early, heard. The pending resume stays, so its first hook still re-keys this card
+ * (Priority 0). Watched up to `CODEX_WATCH_MAX_MS`; a card the resume timeout left unconfirmed is heard later.
+ */
+function watchReconnectedCodex(cardId: string, terminalId: string, command: string): void {
+  const openedAt = Date.now();
+  const older = codexReadyWatches.get(terminalId);
+  if (older) stopCodexReadyWatch(terminalId, older);
+  codexLiveReady.delete(terminalId);
+  const card = (): Session | undefined => {
+    const s = sessions.get(cardId);
+    return s && s.terminalId === terminalId ? s : undefined;
+  };
+  const cancel = watchCodexReady({
+    stillConnecting: () => {
+      const s = card();
+      const waiting = Date.now() - openedAt < CODEX_WATCH_MAX_MS
+        && !!s && (s.status === (SESSION_STATUS.CONNECTING as string) || s.startHeard === false);
+      if (!waiting) stopCodexReadyWatch(terminalId, cancel);
+      return waiting;
+    },
+    atInput: () => CODEX_COMMAND_RE.test(command) && isAgentProcessName(getForegroundProcess(terminalId)),
+    tapOutput: (listener) => tapTerminalOutput(terminalId, listener),
+    onReady: () => {
+      stopCodexReadyWatch(terminalId, cancel);
+      codexLiveReady.add(terminalId);
+      const s = card();
+      if (!s) return;
+      noteTerminalHeard(terminalId);
+      if (s.status === (SESSION_STATUS.CONNECTING as string)) {
+        s.status = SESSION_STATUS.IDLE;
+        s.animationState = ANIMATION_STATE.IDLE;
+        s.emote = null;
+      }
+      delete s.startHeard;
+      invalidateSessionsCache();
+      log.info('session', `RECONNECT: Codex ${cardId.slice(0, 8)} settled at its input; startup confirmed`);
+      broadcastAsync({ type: WS_TYPES.SESSION_UPDATE, session: { ...s } }).catch(() => { /* the next update carries it */ });
+    },
+  });
+  codexReadyWatches.set(terminalId, cancel);
 }
 
 /** Hosts whose folders are this Mac's: only there is the owner's Codex trust record the one that applies. */
@@ -2037,6 +2109,23 @@ const codexTrust = createCodexTrust();
  * real path the owner's Codex trust record lists `trusted` (so Codex shows it no "Trust this folder?" prompt), with
  * codex the terminal's foreground program (the prompt route's own test). It then waits at its input.
  */
+/** Codex is this local terminal's foreground program (the prompt route's own test), in any folder. */
+function codexForeground(terminalId: string, command: string, localFolder: string | null): boolean {
+  return CODEX_COMMAND_RE.test(command) && localFolder !== null && isAgentProcessName(getForegroundProcess(terminalId));
+}
+
+/**
+ * Does the Codex in this terminal show its input row right now (Dec 15 2026)? Codex sends its first hook only at
+ * its first prompt, so a Codex in a folder its trust record does not list, or a restored one, otherwise stayed
+ * "startup unconfirmed" and its Chat and Formatted view refused every message. The rendered screen, not the
+ * live tap: a restore's Codex has long gone quiet by its timeout.
+ */
+async function codexReadyOnScreen(terminalId: string, command: string): Promise<boolean> {
+  if (!CODEX_COMMAND_RE.test(command) || !isAgentProcessName(getForegroundProcess(terminalId))) return false;
+  const rows = await readTerminalScreenCells(terminalId);
+  return rows !== null && codexInputOnScreen(rows.map((row) => row.map((cell) => cell.ch).join('')));
+}
+
 function codexAtItsInput(terminalId: string, command: string, localFolder: string | null): boolean {
   return CODEX_COMMAND_RE.test(command)
     && localFolder !== null
@@ -2531,7 +2620,7 @@ export function reconnectSessionTerminal(
 
   // Plain shells never emit agent hooks. Registering them as pending resumes
   // makes the two-minute hook deadline detach a perfectly healthy terminal.
-  const command = session.startupCommand || session.sshCommand || session.sshConfig?.command || 'claude';
+  const command = launchCommandOf(session);
   const awaitsHooks = !!session.cliSource || !!inferCliSource(command);
   if (awaitsHooks) {
     pendingResume.set(newTerminalId, {
@@ -2560,6 +2649,7 @@ export function reconnectSessionTerminal(
   noteSessionLaunch(session);
   invalidateSessionsCache();
   log.info('session', `RECONNECT: session ${sessionId?.slice(0, 8)} → new terminal ${newTerminalId?.slice(0, 8)}`);
+  if (awaitsHooks && CODEX_COMMAND_RE.test(command)) watchReconnectedCodex(sessionId, newTerminalId, command);
 
   // Immediately save snapshot — terminal reconnect is a critical state change
   // that shouldn't wait for the 10s periodic save.
@@ -3375,7 +3465,13 @@ startMonitoring(
 startExternalDiscovery(sessions, pidToSession, registerDiscoveredSession, reconcileDiscoveredSessions);
 
 // Clean up stale pendingResume entries
-startPendingResumeCleanup(pendingResume, sessions, broadcastAsync);
+// A restarted or reconnected Codex its live watch saw at its input is confirmed (Dec 15 2026); never the rendered
+// ring alone, which on a reused terminal can still show an older Codex's input row.
+startPendingResumeCleanup(pendingResume, sessions, broadcastAsync, async (terminalId, session) => {
+  if (!codexLiveReady.has(terminalId) || !CODEX_COMMAND_RE.test(launchCommandOf(session))) return false;
+  noteTerminalHeard(terminalId);
+  return true;
+});
 
 // ---- Re-exports from sub-modules for backward compatibility ----
 // External files (apiRouter, wsManager, hookProcessor, index) should not need to change their imports

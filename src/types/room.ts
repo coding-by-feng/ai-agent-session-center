@@ -62,7 +62,8 @@ export type RoomOp =
   | { type: 'rename'; roomId: string; name: string }
   | { type: 'color'; roomId: string; color: string | null }
   | { type: 'alert-level'; roomId: string; level: AlertLevel | null }
-  | { type: 'delete'; roomId: string }
+  /** `onlyIfEmpty`: the Mac's window keeps the room when a live session is in it by then (Dec 15 2026, MCP room_delete). */
+  | { type: 'delete'; roomId: string; onlyIfEmpty?: true }
   | { type: 'move'; sessionId: string; roomId: string | null }
   | { type: 'nest'; roomId: string; parentId: string | null }
   | { type: 'reorder'; roomIds: string[] };

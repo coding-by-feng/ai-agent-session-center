@@ -37,6 +37,17 @@ import java.util.UUID
 
 /** Create in the activity's onCreate (the permission launcher must be registered before it starts). */
 class DictationBridge(private val activity: ComponentActivity) {
+    companion object {
+        /** The activity's bridge, for the computers' kept pages (ComputerViewsPlugin.kt). Main thread only. */
+        @JvmField
+        @Volatile
+        var current: DictationBridge? = null
+    }
+
+    init {
+        current = this
+    }
+
     private class Clip(
         val id: String,
         val reply: JavaScriptReplyProxy,
@@ -87,6 +98,28 @@ class DictationBridge(private val activity: ComponentActivity) {
                 }
             }
         })
+    }
+
+    /**
+     * Dec 16 2026: a computer's kept page in its own WebView (ComputerViewsPlugin.kt) gets the mic while it is in front;
+     * `detach` takes it away again when another view (or the shell) comes forward. Same checks as the main WebView's.
+     */
+    fun attach(bridge: Bridge, webView: WebView) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
+        detach(webView)
+        WebViewCompat.addWebMessageListener(webView, DictationRules.HANDLER, setOf("*")) { view, message, sourceOrigin, isMainFrame, reply ->
+            onMessage(bridge, view, message, sourceOrigin, isMainFrame, reply)
+        }
+    }
+
+    fun detach(webView: WebView) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
+        WebViewCompat.removeWebMessageListener(webView, DictationRules.HANDLER)
+        clip?.let {
+            clip = null
+            release(it)
+            it.file.delete()
+        }
     }
 
     /** The app is leaving the screen: a clip still recording is dropped. */

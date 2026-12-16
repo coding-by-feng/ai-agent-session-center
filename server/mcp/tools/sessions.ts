@@ -8,6 +8,8 @@
 import { startPending } from '../../heardTerminals.js';
 import { z } from 'zod';
 import type { Session, SessionStatus } from '../../../src/types/session.js';
+import type { Room } from '../../../src/types/room.js';
+import { subtreeRoomIds } from '../../../src/lib/roomTree.js';
 import { SESSION_STATUS } from '../../constants.js';
 import { codexReportOf } from '../codexReport.js';
 import { normalizeFolder } from '../paths.js';
@@ -63,15 +65,18 @@ interface ListFilter {
   includeEnded: boolean;
 }
 
-function matchesRoom(view: CardView, wanted: string): boolean {
-  const name = wanted.trim().toLowerCase();
-  return view.roomId === wanted.trim() || (view.roomName !== null && view.roomName.toLowerCase() === name);
+/** The rooms `wanted` names by id or name, each with its sub-rooms (Dec 15 2026), as every room scope counts them. */
+function roomIdsNamed(rooms: readonly Room[], wanted: string): ReadonlySet<string> {
+  const id = wanted.trim();
+  const name = id.toLowerCase();
+  const named = rooms.filter((r) => r.id === id || r.name.toLowerCase() === name);
+  return new Set(named.flatMap((r) => subtreeRoomIds(rooms, r.id)));
 }
 
-function matchesFilter(view: CardView, f: ListFilter, projectRoot: string | null): boolean {
+function matchesFilter(view: CardView, f: ListFilter, projectRoot: string | null, inRooms: ReadonlySet<string> | null): boolean {
   if (f.status !== undefined && view.status !== f.status) return false;
   if (f.agent !== undefined && view.cli !== f.agent) return false;
-  if (f.room !== undefined && !matchesRoom(view, f.room)) return false;
+  if (inRooms !== null && (view.roomId === null || !inRooms.has(view.roomId))) return false;
   if (projectRoot !== null && (view.project === null || !isWithin(normalizeFolder(view.project), projectRoot))) return false;
   if (f.needsYou === true && !(view.needsYou || view.guessedWait)) return false;
   return true;
@@ -121,7 +126,7 @@ const sessionList = defineTool({
   input: {
     status: z.enum(STATUSES).optional().describe('Only sessions in this status.'),
     agent: z.enum(['claude', 'codex']).optional().describe('Only sessions run by this CLI.'),
-    room: z.string().min(1).max(200).optional().describe('Only sessions in this room (its id or its name).'),
+    room: z.string().min(1).max(200).optional().describe('Only sessions in this room or a sub-room of it (its id or its name).'),
     project: z.string().min(1).max(1024).optional().describe('Only sessions in this folder or below it.'),
     needsYou: z.boolean().optional().describe('Only sessions waiting on a person: an open request, or status approval or input.'),
     includeEnded: z.boolean().default(false).describe('Also list sessions that have ended.'),
@@ -131,6 +136,7 @@ const sessionList = defineTool({
     const rooms = visibleRooms(ctx);
     const names = new Map(rooms.map((r) => [r.id, r.name]));
     const base = listBase(ctx, filter);
+    const inRooms = filter.room === undefined ? null : roomIdsNamed(rooms, filter.room);
     const projectRoot = filter.project === undefined ? null : normalizeFolder(filter.project);
     const ref = refOf(ctx);
     const views: ListView[] = base
@@ -146,7 +152,7 @@ const sessionList = defineTool({
           restored: ctx.workers.isRestored(s),
         };
       })
-      .filter((view) => matchesFilter(view, filter, projectRoot))
+      .filter((view) => matchesFilter(view, filter, projectRoot, inRooms))
       .sort((a, b) => b.lastActivityAt - a.lastActivityAt || a.id.localeCompare(b.id));
     const filtered = views.length !== base.length;
     return {

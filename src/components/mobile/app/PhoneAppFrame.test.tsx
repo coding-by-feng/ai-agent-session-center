@@ -451,8 +451,8 @@ describe('PhoneAppFrame split view (iPad, Nov 1 2026)', () => {
     const pane = (await screen.findByRole('heading', { level: 1, name: 'Settings' })).closest('[data-slot]') as HTMLElement;
     await user.click(within(pane).getByRole('button', { name: /^Appearance/ }));
     await waitFor(() => expect(usePhoneNavStore.getState().stacks.more).toEqual(['/more', '/more/settings', '/more/settings/appearance']));
-    await user.click(within(list).getByRole('button', { name: /^Voice/ }));
-    await waitFor(() => expect(usePhoneNavStore.getState().stacks.more).toEqual(['/more', '/more/settings/voice']));
+    await user.click(within(list).getByRole('button', { name: /^Translation/ }));
+    await waitFor(() => expect(usePhoneNavStore.getState().stacks.more).toEqual(['/more', '/more/settings/translation']));
   });
 
   // Nov 2: the keyboard shrinks the iPad's WebView under the split's 600 px; collapsing

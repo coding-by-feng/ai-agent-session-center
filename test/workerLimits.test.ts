@@ -73,6 +73,6 @@ describe('the worker limits apply without a restart', () => {
     const read = createLimitsReader(file, undefined);
     expect(read()).toEqual({ maxLiveWorkers: 4 });
     useLimitsFrom(read);
-    expect(idleWorkerMinutes()).toBe(30);
+    expect(idleWorkerMinutes()).toBe(0);
   });
 });

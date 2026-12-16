@@ -370,3 +370,33 @@ describe('session links', () => {
     expect(sent(1)).toEqual({ unlinkSession: { sessionId: 's1', computerId: 'air' } });
   });
 });
+
+// Dec 15 2026.
+describe('Superfocus', () => {
+  it('makes it the one task at once (in Focus), the other keeps Focus, and the server is told once', async () => {
+    useAgendaStore.setState({ tasks: new Map([['a', t('a')], ['b', t('b', { focusedAt: 'f', superfocusedAt: 's' })]]) });
+    fetchMock.mockResolvedValueOnce(ok(t('a', { focusedAt: 'n', superfocusedAt: 'n' })));
+    const done = S().setSuperfocus('a', true);
+    expect(S().tasks.get('a')).toMatchObject({ superfocusedAt: expect.any(String), focusedAt: expect.any(String) });
+    expect(S().tasks.get('b')).toMatchObject({ focusedAt: 'f', superfocusedAt: undefined });
+    await done;
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1].body))).toEqual({ superfocused: true });
+  });
+  it('Back to Focus keeps Focus; leaving Focus lets it go too', async () => {
+    useAgendaStore.setState({ tasks: new Map([['a', t('a', { focusedAt: 'f', superfocusedAt: 's' })]]) });
+    fetchMock.mockResolvedValue(ok(t('a', { focusedAt: 'f' })));
+    await S().setSuperfocus('a', false);
+    expect(S().tasks.get('a')).toMatchObject({ focusedAt: 'f' });
+    expect(S().tasks.get('a')?.superfocusedAt).toBeUndefined();
+    useAgendaStore.setState({ tasks: new Map([['a', t('a', { focusedAt: 'f', superfocusedAt: 's' })]]) });
+    const leaving = S().setFocused('a', false);
+    expect(S().tasks.get('a')?.superfocusedAt).toBeUndefined();
+    await leaving;
+  });
+  it('says so when the server ignores it', async () => {
+    fetchMock.mockResolvedValueOnce(ok(t('a', { focusedAt: 'f' })));
+    await S().setSuperfocus('a', true);
+    expect(toast).toHaveBeenCalledWith(expect.stringMatching(/does not support Superfocus/), 'error', expect.any(Number));
+  });
+});

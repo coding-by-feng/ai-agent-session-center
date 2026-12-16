@@ -44,17 +44,24 @@ function writePrompt(promptsRoot: string, name: string, description: string): vo
 }
 
 let codexHome: string;
+let home: string;
 const originalCodexHome = process.env.CODEX_HOME;
+const originalHome = process.env.HOME;
 
 beforeEach(() => {
   clearCommandIndexCache();
   codexHome = tempRoot('aasc-codex-home-');
   process.env.CODEX_HOME = codexHome;
+  // os.homedir() reads HOME: never the real ~/.agents/skills (Dec 15 2026).
+  home = tempRoot('aasc-home-');
+  process.env.HOME = home;
 });
 
 afterAll(() => {
   if (originalCodexHome === undefined) delete process.env.CODEX_HOME;
   else process.env.CODEX_HOME = originalCodexHome;
+  if (originalHome === undefined) delete process.env.HOME;
+  else process.env.HOME = originalHome;
   for (const r of roots) rmSync(r, { recursive: true, force: true });
 });
 
@@ -142,5 +149,25 @@ describe('getCommandIndex(codex) — prompts still work alongside skills', () =>
       (e) => e.kind === 'command' && e.source === 'builtin',
     );
     expect(cmds.map((e) => e.name)).toContain('compact');
+  });
+});
+
+// Codex also loads skills from `.agents/skills` (Dec 15 2026): the user's `~/.agents/skills` and the project's own.
+// The index never walked them, so `$phonedesk` listed nothing on the phone or the desktop.
+describe('getCommandIndex(codex) — .agents/skills', () => {
+  it('lists ~/.agents/skills as global and <project>/.agents/skills as project skills', () => {
+    writeSkill(join(home, '.agents', 'skills'), 'phonedesk', 'Operate the phones');
+    const project = tempRoot('aasc-proj-');
+    writeSkill(join(project, '.agents', 'skills'), 'electron-release', 'Release Electron');
+    const got = skills('codex', project).map((e) => [e.name, e.source]);
+    expect(got).toEqual(expect.arrayContaining([['phonedesk', 'global'], ['electron-release', 'project']]));
+  });
+
+  it('lists a skill found in two roots once, the first root winning (project, then $CODEX_HOME, then ~/.agents)', () => {
+    writeSkill(join(codexHome, 'skills'), 'impeccable', 'From CODEX_HOME');
+    writeSkill(join(home, '.agents', 'skills'), 'impeccable', 'From .agents');
+    const rows = skills('codex', null).filter((e) => e.name === 'impeccable');
+    expect(rows).toHaveLength(1);
+    expect(rows[0].description).toBe('From CODEX_HOME');
   });
 });

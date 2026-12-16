@@ -13,6 +13,8 @@ const prefsSchema = z.object({
   groupBy: z.enum(AGENDA_GROUPINGS).catch('priority'),
   layout: z.enum(['cards', 'list']).catch('cards'),
   focusCollapsed: z.boolean().catch(false),
+  /** Superfocus mode (Dec 15 2026): only the Superfocus card shows. This device only, until left. */
+  superfocusMode: z.boolean().catch(false),
   sortBy: z.enum(['priority', 'dueDate', 'createdAt', 'manual']).catch('priority'),
   tag: z.string().min(1).max(100).catch('all'),
   showCompleted: z.boolean().catch(false),

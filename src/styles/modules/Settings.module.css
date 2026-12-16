@@ -255,6 +255,11 @@
 .keepAwakeError { margin: 8px 0 0; font-size: 11px; color: var(--accent-red, #ff5252); }
 @media (pointer: coarse) { .keepAwakeChoice { min-height: 44px; } }
 
+/* How far every session's AASC tools reach (Dec 15 2026, EverySessionToolsSetting) */
+.reachSet { border: 0; margin: 0; padding: 0; min-width: 0; }
+.reachSet legend { padding: 0; font-size: 12px; color: var(--text-primary); }
+.reachChoices { display: flex; flex-wrap: wrap; gap: 0 8px; margin: 4px 0; }
+
 /* Central sessions → Always allowed (Dec 4 2026, CentralGrantsList) */
 .grantList { margin-top: 8px; }
 .grantHeading { margin: 0 0 4px; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-secondary); }
@@ -265,3 +270,31 @@
 /* ---- Language (Dec 10 2026) ---- */
 
 .languageHint { font-size: 10px; color: var(--text-secondary); margin: 8px 0 0; line-height: 1.5; }
+
+/* ---- Search (Dec 15 2026) ---- */
+
+.search { display: flex; align-items: center; gap: 8px; padding: 0 20px 8px; }
+.searchInput {
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  padding: 6px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--bg-secondary, transparent);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.searchInput:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 1px; }
+.searchCount { flex: none; font-size: 11px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.searchTabName {
+  margin: 0 0 12px;
+  padding-top: 8px;
+  font-size: 11px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--accent-text, var(--accent-cyan));
+}
+section[data-settings-tab] + section[data-settings-tab] { margin-top: 16px; padding-top: 8px; border-top: 1px solid var(--border-subtle); }
+::highlight(settings-search) { background-color: color-mix(in srgb, var(--accent-yellow, #ffd23f) 45%, transparent); color: inherit; }

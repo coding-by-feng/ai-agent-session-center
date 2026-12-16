@@ -86,16 +86,6 @@ describe('TerminalActionsSheet', () => {
     expect(screen.getByText('Long-press a line in the terminal to bookmark it.')).toBeTruthy();
   });
 
-  it('reads the last answer aloud, and offers to stop while it reads', () => {
-    const onToggle = vi.fn();
-    const { props, rerender } = setup({ readAloud: { speaking: false, onToggle } });
-    fireEvent.click(screen.getByRole('button', { name: 'Read the last answer aloud' }));
-    expect(onToggle).toHaveBeenCalledTimes(1);
-    expect(props.onClose).toHaveBeenCalled();
-    rerender(<TerminalActionsSheet {...props} readAloud={{ speaking: true, onToggle }} />);
-    expect(screen.getByRole('button', { name: 'Stop reading aloud' })).toBeTruthy();
-  });
-
   it('has no full screen in a sheet that is already full height', () => {
     setup({ onToggleFullscreen: undefined });
     expect(screen.queryByRole('button', { name: 'Full screen' })).toBeNull();

@@ -123,10 +123,14 @@ export function roomAlertLevelOf(
 ): AlertLevel | undefined {
   const room = rooms.find((r) => r.sessionIds.includes(sessionId));
   if (room === undefined) return undefined;
-  if (isAlertLevel(room.alertLevel)) return room.alertLevel;
-  if (room.parentId === undefined) return undefined;
-  const parentLevel = rooms.find((r) => r.id === room.parentId)?.alertLevel;
-  return isAlertLevel(parentLevel) ? parentLevel : undefined;
+  // The nearest room up the tree with a level of its own (any depth, Dec 17 2026); a loop or a gone parent ends it.
+  const seen = new Set<string>();
+  for (let r: typeof room | undefined = room; r !== undefined; r = r.parentId === undefined ? undefined : rooms.find((x) => x.id === r!.parentId)) {
+    if (isAlertLevel(r.alertLevel)) return r.alertLevel;
+    if (r.id === undefined || seen.has(r.id)) return undefined;
+    seen.add(r.id);
+  }
+  return undefined;
 }
 
 /**
@@ -138,11 +142,18 @@ export function sessionsReachedByRoomLevel(
   rooms: readonly { id?: string; sessionIds: readonly string[]; alertLevel?: AlertLevel; parentId?: string }[],
   roomId: string,
 ): Set<string> {
+  // The room, then every room below it down to (not into) one with a level of its own (any depth, Dec 17 2026).
   const out = new Set<string>();
-  for (const r of rooms) {
-    const reached = r.id === roomId || (r.parentId === roomId && !isAlertLevel(r.alertLevel));
-    if (reached) r.sessionIds.forEach((s) => out.add(s));
-  }
+  const seen = new Set<string>();
+  const walk = (id: string): void => {
+    if (seen.has(id)) return;
+    seen.add(id);
+    for (const r of rooms) {
+      if (r.id === id) r.sessionIds.forEach((s) => out.add(s));
+      else if (r.parentId === id && r.id !== undefined && !isAlertLevel(r.alertLevel)) walk(r.id);
+    }
+  };
+  walk(roomId);
   return out;
 }
 

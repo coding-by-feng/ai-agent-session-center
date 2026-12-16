@@ -81,6 +81,12 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
+        <!-- Background calls (Dec 15 2026): keeps a live call's microphone going with the app in the
+             background or the phone locked (CallService.kt). Started only by the app, while it is in front. -->
+        <service
+            android:name=".CallService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
     </application>
 
     <!-- Permissions -->
@@ -91,6 +97,9 @@
          RECORD_AUDIO too, asked by DictationBridge at the first hold. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- Background calls (Dec 15 2026): CallService, a foreground service of type microphone. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <!-- The push plugin asks for this. Push stays off until the Firebase config exists: to turn
          it on, put google-services.json in android/app/, delete this line and the
          NotificationPermission line in app/lint.xml, then rebuild (mobile/README.md, AASC-19). -->

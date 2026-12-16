@@ -86,3 +86,22 @@ describe('resolveFileRef: a bare name', () => {
     expect(await resolveFileRef('README.md', 'bare', { projectPath: PROJECT })).toEqual({ kind: 'file', absolute: `${PROJECT}/README.md` });
   });
 });
+
+// Dec 14 2026: "All paths are under ~/notes/ai/" then `video/x.mp4` — a relative path the message
+// places under a folder it named.
+describe('resolveFileRef: a relative path', () => {
+  const ctx = { projectPath: PROJECT, folders: ['~/notes/ai/'] };
+
+  it('is found under a folder the message named before the project', async () => {
+    disk['~/notes/ai/video/x.mp4'] = { kind: 'file' };
+    disk[`${PROJECT}/video/x.mp4`] = { kind: 'file' };
+    expect(await resolveFileRef('video/x.mp4', 'rel', ctx)).toEqual({ kind: 'file', absolute: '/Users/me/notes/ai/video/x.mp4' });
+  });
+
+  it('falls back to the project folder, and is null when it is nowhere (no file-index search)', async () => {
+    disk[`${PROJECT}/video/y.mp4`] = { kind: 'file' };
+    expect(await resolveFileRef('video/y.mp4', 'rel', ctx)).toEqual({ kind: 'file', absolute: `${PROJECT}/video/y.mp4` });
+    expect(await resolveFileRef('video/none.mp4', 'rel', ctx)).toBeNull();
+    expect(calls.some((c) => c.startsWith('/api/files/search'))).toBe(false);
+  });
+});

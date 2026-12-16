@@ -4,7 +4,6 @@
  *
  *   Appearance     the desktop's ten themes (light or dark comes with each), text size
  *   Notifications  which sessions may notify this phone (mute = no pushes, no sounds)
- *   Voice          read aloud: the Google key, voices and speed (VoiceSettings)
  *   Translation    today's phone section
  *   Advanced       your Mac's agent CLIs and their update (confirms), Reset to defaults (confirms)
  *
@@ -26,7 +25,6 @@ import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import { isNativeMobileApp } from '@/lib/platform';
 import { nativeShellHomeUrl } from '@/lib/chat/thisPhone';
 import { useSessionActions } from './info/useSessionActions';
-import VoiceSettings from './VoiceSettings';
 import AgentClisSection from './AgentClisSection';
 import { useLanguageStore, useT } from '@/stores/languageStore';
 import { LANGUAGES, languageHeading, languageName, resolveLanguage, type LanguageChoice, type MessageKey } from '@/lib/i18n';
@@ -34,13 +32,12 @@ import styles from '@/styles/modules/mobile/MoreScreens.module.css';
 
 const TranslationSettings = lazy(() => import('@/components/settings/TranslationSettings'));
 
-export type SettingsPage = 'settings' | 'appearance' | 'notifications' | 'voice' | 'translation' | 'advanced';
+export type SettingsPage = 'settings' | 'appearance' | 'notifications' | 'translation' | 'advanced';
 
 const TITLES: Record<SettingsPage, MessageKey> = {
   settings: 'phone.settings.settings',
   appearance: 'phone.settings.appearance',
   notifications: 'phone.settings.notifications',
-  voice: 'phone.settings.voice',
   translation: 'phone.settings.translation',
   advanced: 'phone.settings.advanced',
 };
@@ -182,13 +179,13 @@ function AdvancedPage() {
   return (
     <>
       <AgentClisSection />
-      <ListSection header="Reset" footer="Every setting on this phone goes back to its default: theme, voice, translation and the voice key saved here. Your Mac’s settings are not touched.">
+      <ListSection header="Reset" footer="Every setting on this phone goes back to its default: theme, translation and text size. Your Mac’s settings are not touched.">
         <ListRow title="Reset to defaults" destructive onClick={() => setConfirming(true)} />
       </ListSection>
       <ConfirmSheet
         open={confirming}
         title="Reset all settings?"
-        message="Every setting on this phone goes back to its default, the voice key included. This cannot be undone."
+        message="Every setting on this phone goes back to its default. This cannot be undone."
         confirmLabel="Reset"
         danger
         onConfirm={() => {
@@ -211,7 +208,6 @@ export default function SettingsScreen({ page = 'settings' }: { page?: SettingsP
   if (page === 'appearance') body = <AppearancePage />;
   else if (page === 'notifications') body = <NotificationsPage />;
   else if (page === 'advanced') body = <AdvancedPage />;
-  else if (page === 'voice') body = <VoiceSettings />;
   else if (page === 'translation') {
     body = (
       <div className={styles.legacy}>

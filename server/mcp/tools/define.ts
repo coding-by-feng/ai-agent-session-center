@@ -20,8 +20,9 @@ import type { InternalResponse } from '../client.js';
 import type { ConfirmAsk, ToolContext, ToolDef, ToolResult } from '../registry.js';
 import { STABLE_ID, stableIdOf } from '../../stableIds.js';
 import { normalizeFolder } from '../paths.js';
-import { isWithin, shortIdOf } from '../scope.js';
+import { isWithin, SELF_REACH_HINT, shortIdOf } from '../scope.js';
 import { ToolError, type Phase, type Risk, type Toolset } from '../types.js';
+import { subtreeRoomIds } from '../../../src/lib/roomTree.js';
 
 // ---------------------------------------------------------------------------
 // Declaring a tool
@@ -249,12 +250,8 @@ export function refsFor(sessions: readonly Session[]): (sessionId: string) => st
 export const refOf = (ctx: ToolContext): ((sessionId: string) => string) => refsFor(ctx.sessions());
 
 /** The refusal for something out of scope: it says nothing more about what it refuses. */
-export const notInScope = (what = 'session'): ToolError =>
-  new ToolError(
-    'NOT_IN_SCOPE',
-    `That ${what} is outside your scope.`,
-    'Call session_list to see the sessions you can reach.',
-  );
+export const notInScope = (what = 'session', hint = 'Call session_list to see the sessions you can reach.'): ToolError =>
+  new ToolError('NOT_IN_SCOPE', `That ${what} is outside your scope.`, hint);
 
 /**
  * The session `ref` names, for a tool that answers about it or acts on it. `ref` is the full session id or
@@ -274,6 +271,7 @@ export function resolveTarget(ctx: ToolContext, ref: string): Session {
   if (wanted === '') {
     throw new ToolError('INVALID', 'A session reference is empty.', 'Pass a session id from session_list.');
   }
+  const outOfReach = notInScope('session', ctx.central.kind === 'self' ? SELF_REACH_HINT : undefined);
   const all = ctx.sessions();
   const current = ctx.resolveSessionId(wanted);
   // A stable id first: a card filed under an id that looks like one never hides the worker it names.
@@ -285,11 +283,11 @@ export function resolveTarget(ctx: ToolContext, ref: string): Session {
     throw new ToolError('NOT_FOUND', 'No session matches that reference.', 'Call session_list for the ids.');
   }
   if (matches.length === 1) {
-    if (!ctx.inScope(matches[0])) throw notInScope();
+    if (!ctx.inScope(matches[0])) throw outOfReach;
     return matches[0];
   }
   const candidates = matches.filter((s) => ctx.inScope(s));
-  if (candidates.length === 0) throw notInScope();
+  if (candidates.length === 0) throw outOfReach;
   const nameOf = refsFor(all);
   const named = [...new Set(candidates.map((s) => nameOf(s.sessionId)))].join(', ');
   throw new ToolError(
@@ -328,7 +326,7 @@ export function visibleRooms(ctx: ToolContext): Room[] {
   const visible = new Set(ctx.scopedSessions().map((s) => s.sessionId));
   const keep =
     kind === 'room'
-      ? (r: Room): boolean => r.id === scopeRef || (r.parentId !== undefined && r.parentId === scopeRef)
+      ? (r: Room): boolean => scopeRef !== null && subtreeRoomIds(rooms, scopeRef).includes(r.id)
       : (r: Room): boolean => r.sessionIds.some((id) => visible.has(id));
   return rooms
     .filter(keep)

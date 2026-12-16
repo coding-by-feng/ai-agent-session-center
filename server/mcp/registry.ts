@@ -20,6 +20,7 @@ import { toolsByToolset } from './tools/index.js';
 import { GLOBAL_ONLY_TOOLS } from './tools/computers.js';
 import { ALL_TOOLSETS, WAITS_FOR_PERSON, type CentralRecord, type Phase, type Risk, type Toolset } from './types.js';
 import type { WorkersView } from './workers.js';
+import type { EverySessionReach } from '../../src/types/central.js';
 import type { RuntimeChangeBox } from './runtimeChange.js';
 
 /** The last phase this build exposes (types.ts says what each phase brings). */
@@ -150,6 +151,11 @@ export interface ToolContext {
    */
   inScope(session: Session): boolean;
   /**
+   * A plain session's own seat only (selfReach.ts): how far the setting lets its tools reach, and which folders it may
+   * open a session in. Absent for a central.
+   */
+  self?: { reach: EverySessionReach; folder(folder: string): boolean };
+  /**
    * The sessions this central opened itself (workers.ts, by terminal id), as they are at each check: bound to the
    * calling central, so another central's id answers false, none and 0. Its own worker is let through the unattended
    * lock (unattended.ts) and gets its queued prompts on.
@@ -248,9 +254,11 @@ export function allTools(): ToolDef[] {
 
 /**
  * Everything a `self` seat (a plain session's own tools, Dec 10 2026) is given: its own card and queue, its prompt
- * status, the person's saved prompts, notes and agenda, and read-only summaries of the other cards. Nothing that types
- * into a session, hands out a task, ends or opens one, starts unattended sending, deletes, or leaves the Mac; acting on
- * another session is a central's job. Every tool still checks scope (its own terminal's card) and its own rails.
+ * status, the person's saved prompts, notes and agenda, and read-only summaries of the other cards. Since Dec 15 2026
+ * also the tools that read another session, queue for it (paused), send it a prompt or a task, and open one: those in
+ * selfReach.ts SELF_REACH_TOOLS, as far as the person's setting reaches, the acting ones behind an Allow card each time
+ * (SELF_ASK_TOOLS). Nothing that ends a session, starts unattended sending, deletes, or leaves the Mac. A tool added
+ * here stays on the seat's own card unless SELF_REACH_TOOLS names it too.
  */
 export const SELF_TOOLS: ReadonlySet<string> = new Set([
   'session_list', 'session_get', 'session_set_title', 'session_set_remark',
@@ -260,6 +268,9 @@ export const SELF_TOOLS: ReadonlySet<string> = new Set([
   'note_list', 'note_add', 'note_update',
   'agenda_list', 'agenda_add',
   'memory_list', 'scope_get', 'confirm_wait',
+  // Other sessions (Dec 15 2026, selfReach.ts).
+  'chat_read', 'chat_last_answer', 'prompt_send', 'session_create',
+  'task_delegate', 'task_wait', 'task_get', 'task_list', 'task_cancel',
   // Its own browser (Dec 14 2026, tools/browser.ts): every browser_* tool acts on the caller's own session's browser.
   'browser_tabs', 'browser_open', 'browser_switch', 'browser_close', 'browser_navigate', 'browser_back', 'browser_forward',
   'browser_reload', 'browser_snapshot', 'browser_text', 'browser_screenshot', 'browser_click', 'browser_type', 'browser_press',

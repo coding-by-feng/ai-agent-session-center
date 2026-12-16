@@ -416,6 +416,31 @@ describe('aasc_workspace', () => {
     expect(client.calls).toEqual([{ method: 'GET', path: '/workspace/load' }]);
   });
 
+  it('gives a room central its saved sub-rooms too, each naming its parent (Dec 15 2026)', async () => {
+    const saved = {
+      ...snapshot,
+      rooms: [
+        { id: 'r1', name: 'Backend', sessionIds: ['in-1'] },
+        { id: 'r1a', name: 'Radar', sessionIds: ['in-2'], parentId: 'r1' },
+        { id: 'r2', name: 'Other room', sessionIds: ['out-1'] },
+      ],
+    };
+    const rooms = [makeRoom('r1', ['in-1']), { ...makeRoom('r1a', ['in-2']), parentId: 'r1' }, makeRoom('r2', ['out-1'])];
+    const { ctx } = makeCtx({ central: makeCentral('room', 'r1'), rooms, routes: { 'GET /workspace/load': ok(saved) } });
+
+    const data = await dataOf<WorkspaceData>('aasc_workspace', {}, ctx);
+
+    expect(data.rooms).toEqual([
+      { id: 'r1', name: 'Backend', sessionIds: ['in-1'] },
+      { id: 'r1a', name: 'Radar', parentId: 'r1', sessionIds: ['in-2'] },
+    ]);
+    expect(data.sessions.map((s) => s.roomId)).toEqual(['r1', 'r1a']);
+
+    // Taken out of the room since the save: no longer this central's to see.
+    const out = makeCtx({ central: makeCentral('room', 'r1'), rooms: [rooms[0], makeRoom('r1a', ['in-2']), rooms[2]], routes: { 'GET /workspace/load': ok(saved) } });
+    expect((await dataOf<WorkspaceData>('aasc_workspace', {}, out.ctx)).rooms.map((r) => r.id)).toEqual(['r1']);
+  });
+
   it('gives a global central a summary: rooms with their names and session ids, sessions with id, title, folder', async () => {
     const { ctx } = makeCtx({ routes: route });
 

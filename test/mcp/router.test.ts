@@ -365,6 +365,17 @@ describe('route: create', () => {
     expect(r.decision).toMatchObject({ kind: 'create', folder: AGENT, cli: 'codex', model: 'gpt-5.1-codex' });
   });
 
+  it('a room central’s unnamed task falls to the projects of its room and its sub-rooms (Dec 15 2026)', async () => {
+    const central = makeCentral('room', 'r1', { centralId: 'room-1' });
+    const inSub = worker(A, SITE, { status: 'working' });
+    const newer = ended({ sessionId: B, lastActivityAt: NOW });
+    const rooms = [makeRoom('r1', []), { ...makeRoom('r1a', [A]), parentId: 'r1' }, makeRoom('r7', [B])];
+
+    const r = await go({ central, sessions: [inSub, newer], rooms }, { task: 'tidy it up' }).result;
+
+    expect(r.project).toEqual({ folder: SITE, source: expect.stringMatching(/room/) });
+  });
+
   it('a room central’s worker goes into its own room', async () => {
     const central = makeCentral('room', 'r1', { centralId: 'room-1' });
     const inRoom = worker(A, SITE, { status: 'working' });
@@ -563,6 +574,15 @@ describe('route: handoff', () => {
     expect(r.runnersUp).toEqual([]);
     expect(r.project).toMatchObject({ folder: AGENT });
     expect(explain(r)).toMatch(/^hands off to central #proj-1: /);
+  });
+
+  it('hands a sub-room’s project to the sub-room’s central, else to its parent’s (Dec 15 2026)', async () => {
+    const nested = [makeRoom('r1', []), { ...makeRoom('r1a', [A]), parentId: 'r1' }];
+    const subChild = childCentral('room', 'r1a', 'room-1a');
+    const parentOnly = await go({ ...world([roomChild]), rooms: nested }).result;
+    expect(parentOnly.decision).toMatchObject({ kind: 'handoff', centralId: 'room-1' });
+    const both = await go({ ...world([roomChild, subChild]), rooms: nested }).result;
+    expect(both.decision).toMatchObject({ kind: 'handoff', centralId: 'room-1a' });
   });
 
   it('global prefers a project central over a room central', async () => {

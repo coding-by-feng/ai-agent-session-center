@@ -13,6 +13,8 @@
      right edge was measured narrow and crept left a few px each re-render (Oct 29 2026). */
   width: max-content;
   max-width: 280px;
+  /* A path or URL has no break point: wrap it inside the box (floatingTextWrap.test.ts). */
+  overflow-wrap: break-word;
   padding: 8px 10px;
   background: #07071a;
   color: var(--text-secondary, #cbd2e0);

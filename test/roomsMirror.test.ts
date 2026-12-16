@@ -56,6 +56,8 @@ describe('parseRoomOp', () => {
     expect(parseRoomOp({ type: 'color', roomId: 'r1', color: ROOM_COLOR_PALETTE[5] })).toEqual({ type: 'color', roomId: 'r1', color: ROOM_COLOR_PALETTE[5] });
     expect(parseRoomOp({ type: 'color', roomId: 'r1', color: null })).toEqual({ type: 'color', roomId: 'r1', color: null });
     expect(parseRoomOp({ type: 'delete', roomId: 'r1' })).toEqual({ type: 'delete', roomId: 'r1' });
+    expect(parseRoomOp({ type: 'delete', roomId: 'r1', onlyIfEmpty: true })).toEqual({ type: 'delete', roomId: 'r1', onlyIfEmpty: true });
+    expect(parseRoomOp({ type: 'delete', roomId: 'r1', onlyIfEmpty: 'yes' })).toBeNull();
     expect(parseRoomOp({ type: 'move', sessionId: 's', roomId: null })).toEqual({ type: 'move', sessionId: 's', roomId: null });
   });
 
@@ -133,6 +135,16 @@ describe('roomsViewFor', () => {
     expect(JSON.stringify(view)).not.toContain('no-such-session');
     expect(JSON.stringify(view)).not.toContain('hidden');
     expect(view.find((r) => r.id === 'ghost')).toBeUndefined();
+  });
+
+  // Dec 17 2026: any depth. A shared session three levels down keeps every room above it on a remote device.
+  it('keeps every room above a shared sub-room, even when their own sessions are hidden', () => {
+    const deep = [
+      room('top', ['hidden']),
+      room('mid', ['hidden2'], { parentId: 'top' }),
+      room('leaf', ['shared'], { parentId: 'mid' }),
+    ];
+    expect(roomsViewFor(deep, false, lookup).map((r) => r.id)).toEqual(['top', 'mid', 'leaf']);
   });
 
   it('never changes the list it was given', () => {
@@ -457,11 +469,12 @@ describe('POST /rooms/ops', () => {
 // ── Sub-rooms (Dec 14 2026) ──────────────────────────────────────────────────────────────────────────────
 
 describe('sub-rooms: the list and the cut', () => {
-  it('keeps a valid parentId and drops one that would nest two levels or name itself', () => {
+  it('keeps a parentId at any depth (Dec 17 2026) and drops one that names itself or closes a loop', () => {
     const rooms = parseRoomList({ rooms: [
       room('p', []), room('c', [], { parentId: 'p' }), room('g', [], { parentId: 'c' }), room('s', [], { parentId: 's' }),
+      room('x', [], { parentId: 'y' }), room('y', [], { parentId: 'x' }),
     ] })!;
-    expect(rooms.map((r) => r.parentId)).toEqual([undefined, 'p', undefined, undefined]);
+    expect(rooms.map((r) => r.parentId)).toEqual([undefined, 'p', 'c', undefined, undefined, 'x']);
   });
 
   it('takes a nest and a create under a parent as ops', () => {
@@ -495,12 +508,21 @@ describe('POST /rooms/ops: sub-rooms', () => {
     ]);
   });
 
-  it('refuses a nest two levels deep, into itself, or of a room that has sub-rooms', async () => {
+  // Dec 17 2026: any depth; only a loop is refused.
+  it('takes a nest and a create under a sub-room, and a room that has sub-rooms going inside another', async () => {
     for (const op of [
       { type: 'nest', roomId: 'empty', parentId: 'sub' },
-      { type: 'nest', roomId: 'target', parentId: 'target' },
       { type: 'nest', roomId: 'target', parentId: 'empty' },
       { type: 'create', name: 'Deep', parentId: 'sub' },
+    ]) {
+      expect((await call('POST', '/rooms/ops', MAC, op)).status).toBe(202);
+    }
+  });
+
+  it('refuses a nest into itself or into a room below it', async () => {
+    for (const op of [
+      { type: 'nest', roomId: 'target', parentId: 'target' },
+      { type: 'nest', roomId: 'target', parentId: 'sub' },
     ]) {
       const res = await call('POST', '/rooms/ops', MAC, op);
       expect(res.status).toBe(409);

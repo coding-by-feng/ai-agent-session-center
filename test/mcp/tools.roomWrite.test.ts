@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Room, RoomOp } from '../../src/types/room.js';
 import { ROOM_COLOR_PALETTE } from '../../src/lib/roomColor.js';
-import { ROOM_CREATE_POLL_MS, ROOM_CREATE_WAIT_MS, roomRight } from '../../server/mcp/tools/roomWrite.js';
+import { ROOM_CREATE_POLL_MS, ROOM_CREATE_WAIT_MS, ROOM_SETTLE_WAIT_MS, roomRight } from '../../server/mcp/tools/roomWrite.js';
 import type { CentralKind } from '../../server/mcp/types.js';
 import { fail, makeCentral, makeCtx, makeRoom, makeSession, ok, run, runRefused, type Answer, type CtxOptions } from './toolHarness.js';
 
@@ -36,6 +36,7 @@ function world(opts: Partial<CtxOptions> & { kind?: CentralKind; scopeRef?: stri
   const windowApplies: Answer = (call) => {
     const op = call.body as RoomOp;
     if (op.type === 'create') rooms.push(makeRoom('r-new', op.sessionId === undefined ? [] : [op.sessionId], op.name));
+    if (op.type === 'delete' && rooms.some((r) => r.id === op.roomId)) rooms.splice(rooms.findIndex((r) => r.id === op.roomId), 1);
     return accepted;
   };
   return makeCtx({
@@ -60,9 +61,10 @@ describe('roomRight: the rights table of Ruling P3-12', () => {
       rename: { global: 'any', room: 'own', project: 'denied' },
       color: { global: 'any', room: 'own', project: 'denied' },
       'alert-level': { global: 'any', room: 'own', project: 'denied' },
-      delete: { global: 'any', room: 'denied', project: 'denied' },
+      delete: { global: 'any', room: 'own', project: 'denied' },
       move: { global: 'any', room: 'own', project: 'any' },
-      reorder: { global: 'any', room: 'denied', project: 'denied' },
+      nest: { global: 'any', room: 'denied', project: 'denied' },
+      reorder: { global: 'any', room: 'own', project: 'denied' },
     };
     for (const [op, byKind] of Object.entries(table)) {
       for (const kind of ['global', 'room', 'project'] as const) {
@@ -91,7 +93,7 @@ describe('the op each tool sends', () => {
   });
 
   it('room_rename, room_set_color, room_delete, room_move_session and room_reorder send their op', async () => {
-    const h = world();
+    const h = world({ answer: accepted });
 
     await run('room_rename', { roomId: 'r1', name: ' API ' }, h.ctx);
     await run('room_set_color', { roomId: 'r1', color: '#4a9eff' }, h.ctx);
@@ -212,12 +214,12 @@ describe('the rights of each kind of central', () => {
     expect(opsSent(h)).toEqual([{ type: 'move', sessionId: 's2', roomId: 'r1' }]);
   });
 
-  it('a room central cannot create, delete or reorder', async () => {
+  it('a room central creates no top-level room, and neither deletes nor reorders its own room', async () => {
     const h = world({ kind: 'room', scopeRef: 'r1' });
 
     expect((await runRefused('room_create', { name: 'Mine' }, h.ctx)).code).toBe('DENIED');
     expect((await runRefused('room_delete', { roomId: 'r1' }, h.ctx)).code).toBe('DENIED');
-    expect((await runRefused('room_reorder', { roomIds: ['r1'] }, h.ctx)).code).toBe('DENIED');
+    expect((await runRefused('room_reorder', { roomIds: ['r1'] }, h.ctx)).code).toBe('INVALID');
     expect(opsSent(h)).toEqual([]);
   });
 
@@ -425,11 +427,18 @@ describe('sub-rooms', () => {
     expect(opsSent(h)).toEqual([{ type: 'create', name: 'API', parentId: 'r1' }]);
   });
 
-  it('room_create refuses a parent that is itself a sub-room, or one the central cannot see', async () => {
+  // Dec 17 2026: any depth.
+  it('room_create makes a sub-room of a sub-room, and refuses a parent the central cannot see', async () => {
     const h = world({ rooms: withSub() });
-    expect((await runRefused('room_create', { name: 'Deep', parentId: 'r1a' }, h.ctx)).code).toBe('INVALID');
+    await run('room_create', { name: 'Deep', parentId: 'r1a' }, h.ctx);
     expect((await runRefused('room_create', { name: 'Ghost', parentId: 'nope' }, h.ctx)).code).toBe('NOT_FOUND');
-    expect(opsSent(h)).toEqual([]);
+    expect(opsSent(h)).toEqual([{ type: 'create', name: 'Deep', parentId: 'r1a' }]);
+  });
+
+  it('a room central creates a sub-room under any room below its own', async () => {
+    const own = world({ kind: 'room', scopeRef: 'r1', rooms: withSub() });
+    await run('room_create', { name: 'Deeper', parentId: 'r1a' }, own.ctx);
+    expect(opsSent(own)).toEqual([{ type: 'create', name: 'Deeper', parentId: 'r1a' }]);
   });
 
   it('a room central creates a sub-room in its own room only', async () => {
@@ -494,13 +503,95 @@ describe('sub-rooms', () => {
     ]);
   });
 
-  it('room_nest refuses one level deeper, a room with sub-rooms, itself, and any central but a global one', async () => {
+  it('room_nest goes any depth, and refuses a cycle, itself, and any central but a global one', async () => {
+    const deep = world({ rooms: withSub() });
+    await run('room_nest', { roomId: 'r2', parentId: 'r1a' }, deep.ctx);
+    await run('room_nest', { roomId: 'r1', parentId: 'r2' }, deep.ctx);
+    expect(opsSent(deep)).toEqual([{ type: 'nest', roomId: 'r2', parentId: 'r1a' }, { type: 'nest', roomId: 'r1', parentId: 'r2' }]);
     const h = world({ rooms: withSub() });
-    expect((await runRefused('room_nest', { roomId: 'r2', parentId: 'r1a' }, h.ctx)).code).toBe('INVALID');
-    expect((await runRefused('room_nest', { roomId: 'r1', parentId: 'r2' }, h.ctx)).code).toBe('INVALID');
+    expect((await runRefused('room_nest', { roomId: 'r1', parentId: 'r1a' }, h.ctx)).code).toBe('INVALID');
     expect((await runRefused('room_nest', { roomId: 'r2', parentId: 'r2' }, h.ctx)).code).toBe('INVALID');
     const room = world({ kind: 'room', scopeRef: 'r1', rooms: withSub() });
     expect((await runRefused('room_nest', { roomId: 'r1a', parentId: null }, room.ctx)).code).toBe('DENIED');
     expect(opsSent(h)).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A room central on its own sub-rooms (Dec 15 2026)
+// ---------------------------------------------------------------------------
+
+describe('a room central deletes and reorders its own sub-rooms', () => {
+  const rooms = (): Room[] => [
+    makeRoom('r1', ['s1'], 'Content'),
+    { ...makeRoom('r1a', ['s2'], 'Radar'), parentId: 'r1' },
+    { ...makeRoom('r1b', [], 'Edits'), parentId: 'r1' },
+    makeRoom('r2', [], 'Other'),
+    { ...makeRoom('r2a', [], 'Other sub'), parentId: 'r2' },
+  ];
+  const mine = (extra: Partial<CtxOptions> & { answer?: Answer } = {}) => world({ kind: 'room', scopeRef: 'r1', rooms: rooms(), ...extra });
+
+  it('deletes an empty sub-room of its room', async () => {
+    const h = mine();
+    await run('room_delete', { roomId: 'r1b' }, h.ctx);
+    expect(opsSent(h)).toEqual([{ type: 'delete', roomId: 'r1b', onlyIfEmpty: true }]);
+  });
+
+  it('refuses a sub-room that still holds a session, which would leave its scope', async () => {
+    vi.useFakeTimers();
+    const h = mine();
+    const pending = runRefused('room_delete', { roomId: 'r1a' }, h.ctx);
+    await vi.advanceTimersByTimeAsync(ROOM_SETTLE_WAIT_MS);
+    const refusal = await pending;
+    expect(refusal.code).toBe('DENIED');
+    expect(refusal.hint).toContain('room_move_session');
+    expect(opsSent(h)).toEqual([]);
+  });
+
+  it('a session that has ended, or is gone, does not keep a sub-room', async () => {
+    const list = rooms().map((r) => (r.id === 'r1b' ? { ...r, sessionIds: ['s-gone', 's-over'] } : r));
+    const h = mine({ rooms: list, sessions: [s1, s2, makeSession('s-over', { status: 'ended' })] });
+    await run('room_delete', { roomId: 'r1b' }, h.ctx);
+    expect(opsSent(h)).toEqual([{ type: 'delete', roomId: 'r1b', onlyIfEmpty: true }]);
+  });
+
+  it('waits for a move just made to reach the list, so moving out and then deleting works', async () => {
+    vi.useFakeTimers();
+    const list = rooms();
+    const h = mine({ rooms: list });
+    const pending = run('room_delete', { roomId: 'r1a' }, h.ctx);
+    setTimeout(() => list.splice(1, 1, { ...list[1], sessionIds: [] }), 600);
+    await vi.advanceTimersByTimeAsync(ROOM_SETTLE_WAIT_MS * 2);
+    expect((await pending).data).toEqual({ roomId: 'r1a', deleted: true });
+  });
+
+  it('says the sub-room stayed when the window kept it, as a session had just gone in', async () => {
+    vi.useFakeTimers();
+    const h = mine({ answer: accepted });
+    const pending = runRefused('room_delete', { roomId: 'r1b' }, h.ctx);
+    await vi.advanceTimersByTimeAsync(ROOM_SETTLE_WAIT_MS * 2);
+    expect((await pending).code).toBe('DENIED');
+  });
+
+  it('never deletes its own room, another room’s sub-room, or one a live room central serves', async () => {
+    const h = mine({ centrals: [makeCentral('room', 'r1'), makeCentral('room', 'r1b', { centralId: 'sub-1' })] });
+    expect((await runRefused('room_delete', { roomId: 'r1' }, h.ctx)).code).toBe('DENIED');
+    expect((await runRefused('room_delete', { roomId: 'r2a' }, h.ctx)).code).toBe('NOT_FOUND');
+    expect((await runRefused('room_delete', { roomId: 'r1b' }, h.ctx)).code).toBe('DENIED');
+    expect(opsSent(h)).toEqual([]);
+  });
+
+  it('reorders its sub-rooms, each named once, and nothing else', async () => {
+    const h = mine();
+    await run('room_reorder', { roomIds: ['r1b', 'r1a'] }, h.ctx);
+    expect(opsSent(h)).toEqual([{ type: 'reorder', roomIds: ['r1b', 'r1a'] }]);
+    for (const roomIds of [['r1b'], ['r1', 'r1a', 'r1b'], ['r1a', 'r1a'], ['r1a', 'r1b', 'r2a']]) {
+      expect((await runRefused('room_reorder', { roomIds }, h.ctx)).code).toBe('INVALID');
+    }
+  });
+
+  it('still takes no sub-room out: that would be a top-level room it may not create', async () => {
+    const h = mine();
+    expect((await runRefused('room_nest', { roomId: 'r1b', parentId: null }, h.ctx)).code).toBe('DENIED');
   });
 });

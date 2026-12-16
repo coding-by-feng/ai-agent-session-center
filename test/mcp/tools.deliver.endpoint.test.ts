@@ -91,7 +91,7 @@ describe('the phase switch', () => {
     expect(tasks).toEqual(['task_delegate', 'task_wait', 'task_get', 'task_list', 'task_cancel', 'project_resolve', 'task_route']);
   });
 
-  it('tools/list includes session_create, project_resolve, task_route for a Claude central and stays core for Codex', async () => {
+  it('tools/list includes session_create, project_resolve, task_route for a Claude central and stays core (plus rooms) for a Codex global', async () => {
     const claude = await connectAs(await startWorld(), globalInput());
     // A world of its own: one global central per AASC.
     const codex = await connectAs(await startWorld(), globalInput({ cli: 'codex' }));
@@ -105,9 +105,9 @@ describe('the phase switch', () => {
     expect(byName.get('session_create')).toMatchObject({ phase: 3, toolset: 'sessions', risk: 'write' });
     expect(byName.get('project_resolve')).toMatchObject({ phase: 4, toolset: 'tasks', risk: 'read' });
     expect(byName.get('task_route')).toMatchObject({ phase: 4, toolset: 'tasks', risk: 'read' });
-    // A Codex central keeps the core toolsets: the three are in them, and nothing outside them comes along.
+    // A Codex global central keeps the core toolsets plus rooms and history: the three are in them, and nothing else comes along.
     for (const name of P4) expect(codexTools.map((t) => t.name), name).toContain(name);
-    for (const tool of codexTools) expect(CORE_TOOLSETS, tool.name).toContain(byName.get(tool.name)?.toolset);
+    for (const tool of codexTools) expect([...CORE_TOOLSETS, 'rooms', 'history'], tool.name).toContain(byName.get(tool.name)?.toolset);
     expect(codexTools.length).toBeLessThan(claudeNames.length);
   });
 

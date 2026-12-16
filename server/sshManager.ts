@@ -14,7 +14,7 @@ import { appendSessionName, applyClaudeLaunchFlags, applyStatusLineTap, isStatus
 import { applyCodexLaunchFlags, CODEX_LAUNCH_FLAGS, codexLaunchFlagSupport, hasCodexLaunch, isCodexLaunchFlagEnabled } from './codexNoDaemon.js';
 import { centrals } from './mcp/centrals.js';
 import { isAgendaFolder } from './mcp/runtime.js';
-import { MCP_TOKEN_ENV, applyCentralLaunch, centralWiringFor, releaseSelfSeat, restrictAgendaLaunch, selfWiringFor, selfWiringOn, stripCentralLaunch, type CentralWiring, type LaunchPlace } from './mcp/launch.js';
+import { applyCentralLaunch, centralPtyEnv, centralWiringFor, releaseSelfSeat, restrictAgendaLaunch, selfWiringFor, selfWiringOn, stripCentralLaunch, wiredCliOf, type CentralWiring, type LaunchPlace } from './mcp/launch.js';
 import type { Terminal, TerminalConfig, TerminalInfo, TmuxSessionInfo, SshKeyInfo } from '../src/types/terminal.js';
 import { DEFAULT_TERMINAL_REPLAY_BUFFER_BYTES, clampReplayBufferBytes } from '../src/types/terminal.js';
 import {
@@ -653,22 +653,23 @@ export function createTerminal(config: TerminalConfig, wsClient: WebSocket | nul
       // Set only by this launch's own config, never inherited from the server's environment. Never in a tmux
       // launch's PTY: it may start the tmux server, which would hand lite to every later pane, so the pane's own
       // command sets it instead (hookLevelExport).
-      const env: Record<string, string> = withHookLevelEnv(withClaudeTuiEnvDefaults({
+      const baseEnv: Record<string, string> = withHookLevelEnv(withClaudeTuiEnvDefaults({
         ...parentEnv,
         AGENT_MANAGER_TERMINAL_ID: terminalId,
       }), config.useTmux || config.tmuxSession ? undefined : config.hookLevel, local);
-
-      if (config.apiKey) {
-        env[apiKeyEnvForCommand(command)] = config.apiKey;
-      }
 
       // A central's bearer token goes in the environment only: never into the command line, where
       // `ps`, a stored startup command and the terminal's own scrollback would show it. And only the
       // token this launch was given: one the server itself inherited (it was started from inside a
       // central's shell) is that central's, not this terminal's — the same rule as the Claude session
-      // markers stripped above.
-      delete env[MCP_TOKEN_ENV];
-      if (mcpWiring) env[MCP_TOKEN_ENV] = mcpWiring.token;
+      // markers stripped above. An OpenCode central also gets its `aasc` server as OPENCODE_CONFIG_CONTENT
+      // (Dec 17 2026), which names only the token's variable: by the record's CLI, so a resume line typed
+      // into this shell later finds it too.
+      const env = centralPtyEnv(baseEnv, mcpWiring, mcpWiring ? wiredCliOf(config.central, terminalId) : null);
+
+      if (config.apiKey) {
+        env[apiKeyEnvForCommand(command)] = config.apiKey;
+      }
 
       if (local) {
         shell = getDefaultShell();
@@ -994,12 +995,11 @@ export function attachToTmuxPane(tmuxPaneId: string, wsClient: WebSocket | null)
       const shell = getDefaultShell();
       const tmuxParentEnv = stripInheritedClaudeSessionEnv(process.env);
       // No Automation mark here, and none the server inherited (server/sessionHookLevel.ts).
-      const env: Record<string, string> = withHookLevelEnv(withClaudeTuiEnvDefaults({
+      // Never a central's token, or its OpenCode config, the server inherited (see createTerminal): a tmux pane is no central.
+      const env: Record<string, string> = centralPtyEnv(withHookLevelEnv(withClaudeTuiEnvDefaults({
         ...tmuxParentEnv,
         AGENT_MANAGER_TERMINAL_ID: terminalId,
-      }), undefined, true);
-      // Never a central's token the server inherited (see createTerminal): a tmux pane is no central.
-      delete env[MCP_TOKEN_ENV];
+      }), undefined, true), null, null);
 
       const ptyProcess: IPty = pty.spawn(shell, ['-l'], {
         name: 'xterm-256color',

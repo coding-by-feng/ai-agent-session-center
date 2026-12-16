@@ -9,7 +9,7 @@
  * never move a room in the scene.
  */
 import type { Room } from '@/types';
-import { childRoomsOf, topLevelRooms } from '@/lib/roomTree';
+import { roomsInTreeOrder as roomsInTreeOrderBase } from '@/lib/roomTree';
 
 /** A room's rank in the list: `listOrder`, else its 3D slot (until it is first reordered), else last. */
 function listRank(room: Pick<Room, 'listOrder' | 'roomIndex'>): number {
@@ -80,5 +80,6 @@ export function stepRoom(visibleIds: readonly string[], roomId: string, step: -1
  * draws sub-rooms under their parent shows. Never changes `rooms`.
  */
 export function roomsInTreeOrder<T extends Pick<Room, 'id' | 'listOrder' | 'roomIndex' | 'parentId' | 'sessionIds'>>(rooms: readonly T[]): T[] {
-  return roomsInListOrder(topLevelRooms(rooms)).flatMap((room) => [room, ...roomsInListOrder(childRoomsOf(rooms, room.id))]);
+  // Depth first at any depth (Dec 17 2026), list order at every level.
+  return roomsInTreeOrderBase(roomsInListOrder(rooms));
 }

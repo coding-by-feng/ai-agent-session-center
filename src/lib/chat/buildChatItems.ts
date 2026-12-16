@@ -15,6 +15,7 @@
  *   command        a slash command you ran, with what it printed
  *   divider        a session event: compacted, stopped, model, resumed, background task, context
  *   notice         a notice from the CLI (an API error, a warning)
+ *   pending        a prompt you just sent that the transcript hasn't shown yet (Dec 14 2026)
  *   queued         a prompt waiting in this session's queue, dimmed, at the end
  *
  * Folding (§6.2 of the redesign): only tool calls fold, never prose. A call that
@@ -141,6 +142,7 @@ export interface SubagentItem extends ItemBase {
 export interface CommandItem extends ItemBase { kind: 'command'; name: string; args?: string; output?: string }
 export interface DividerItem extends ItemBase { kind: 'divider'; system: ChatSystemKind; label: string; text?: string }
 export interface NoticeItem extends ItemBase { kind: 'notice'; label: string; text: string }
+export interface PendingItem extends ItemBase { kind: 'pending'; text: string; images: number; how: 'send' | 'queue' }
 export interface QueuedItem extends ItemBase { kind: 'queued'; itemId: number; text: string; images: number; order: number }
 
 export type ChatItem =
@@ -155,6 +157,7 @@ export type ChatItem =
   | CommandItem
   | DividerItem
   | NoticeItem
+  | PendingItem
   | QueuedItem;
 
 /** What the builder reads of a queue item (src/stores/queueStore.ts QueueItem). */
@@ -173,6 +176,8 @@ export interface BuildOptions {
   /** The session waits for your approval or answer: its open call is waiting, not running. */
   awaiting?: boolean;
   queue?: readonly QueueLike[];
+  /** Prompts just sent that the transcript hasn't shown yet (lib/chat/pendingSends). */
+  pending?: readonly { id: string; text: string; images: number; how: 'send' | 'queue' }[];
 }
 
 // ── Pairing ──────────────────────────────────────────────────────────────────
@@ -272,7 +277,7 @@ function dividerLabel(system: ChatSystemKind, label?: string): string {
 
 // ── The first pass: one row per entry (tools paired, thinking merged) ────────
 
-type Flat = Exclude<ChatItem, ToolGroupItem | QueuedItem>;
+type Flat = Exclude<ChatItem, ToolGroupItem | QueuedItem | PendingItem>;
 
 function flatten(entries: readonly ChatEntry[], live: boolean, awaiting: boolean): Flat[] {
   const results = new Map<string, ChatToolResultEntry>();
@@ -508,7 +513,12 @@ function queued(queue: readonly QueueLike[]): QueuedItem[] {
 
 export function buildChatItems(entries: readonly ChatEntry[], options: BuildOptions = {}): ChatItem[] {
   const items = finish(attachThoughts(fold(flatten(entries, !!options.live, !!options.awaiting))), !!options.live && !options.awaiting);
-  return options.queue?.length ? [...items, ...queued(options.queue)] : items;
+  const pending: PendingItem[] = (options.pending ?? []).map((p) => ({
+    kind: 'pending', key: p.id, timestamp: 0, text: p.text, images: p.images, how: p.how,
+    sig: `${p.how}|${p.images}|${p.text}`, searchText: p.text,
+  }));
+  const tail = [...pending, ...(options.queue?.length ? queued(options.queue) : [])];
+  return tail.length ? [...items, ...tail] : items;
 }
 
 /** Keys of the items matching `query`, in order (case-insensitive; a blank query matches none). */

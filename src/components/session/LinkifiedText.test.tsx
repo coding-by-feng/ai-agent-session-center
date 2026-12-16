@@ -78,3 +78,27 @@ describe('LinkifiedText: folders and bare names', () => {
     expect(screen.queryAllByRole('button')).toHaveLength(2);
   });
 });
+
+// Dec 14 2026: a relative path in text that names a folder is looked for there first.
+describe('LinkifiedText: a relative path under a named folder', () => {
+  beforeEach(() => {
+    resetFileRefCacheForTest();
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo) => {
+      const url = new URL(String(input), 'http://x');
+      if (url.searchParams.get('path') === '~/notes/ai/ai-video/x.mp4') {
+        return new Response(JSON.stringify({ absolute: '/Users/me/notes/ai/ai-video/x.mp4', kind: 'file' }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ error: 'Path does not exist' }), { status: 404 });
+    }));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('opens the file in that folder once the Mac finds it there', async () => {
+    render(<LinkifiedText text={'All paths are under ~/notes/ai/ .\n- Video: ai-video/x.mp4'} projectPath={ROOT} />);
+    await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalled());
+    await waitFor(() => {
+      fireEvent.click(screen.getByText('ai-video/x.mp4'));
+      expect(useUiStore.getState().pendingFileChooser).toMatchObject({ filePath: 'x.mp4', projectPath: '/Users/me/notes/ai/ai-video', hostProjectPath: ROOT });
+    });
+  });
+});

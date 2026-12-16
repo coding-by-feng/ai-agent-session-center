@@ -16,6 +16,8 @@ import styles from '@/styles/modules/PhonePairing.module.css';
 
 export const PEER_TOGGLE_LABEL = 'Its centrals can read shared sessions';
 export const PEER_ASK_LABEL = '…and ask them questions';
+/** R3 (Dec 15 2026): queue, Esc, title, remark, alert level and room of a shared session; never its dialogs. */
+export const PEER_ACT_LABEL = '…and act on their sessions';
 
 function lastRead(at: number | null, now: number): string | null {
   if (at === null) return null;
@@ -70,12 +72,24 @@ export default function PeerControlToggle({ computer, now, onChanged, onError }:
         <label className={styles.accountEnrollRow}>
           <input
             type="checkbox"
-            checked={computer.level === 'ask'}
+            checked={computer.level === 'ask' || computer.level === 'act'}
             aria-busy={saving}
             disabled={saving}
             onChange={(e) => void save(e.currentTarget.checked ? 'ask' : 'read')}
           />
           <span>{PEER_ASK_LABEL}</span>
+        </label>
+      )}
+      {(computer.level === 'ask' || computer.level === 'act') && (
+        <label className={styles.accountEnrollRow}>
+          <input
+            type="checkbox"
+            checked={computer.level === 'act'}
+            aria-busy={saving}
+            disabled={saving}
+            onChange={(e) => void save(e.currentTarget.checked ? 'act' : 'ask')}
+          />
+          <span>{PEER_ACT_LABEL}</span>
         </label>
       )}
       {detail && <span id={detailId} className={styles.accountEnrollDetail}>{detail}</span>}

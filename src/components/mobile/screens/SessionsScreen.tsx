@@ -300,8 +300,8 @@ function GroupSection({ group, foldable, groupBy, now, folded, onToggleFold, row
       )}
     </div>
   );
-  // A sub-room folds away with its parent on this phone (Dec 14 2026).
-  if (group.sub && rooms && group.room?.parentId && rooms.collapsed.has(group.room.parentId)) return null;
+  // A sub-room folds away with any room above it on this phone (Dec 14 2026; any depth, Dec 17).
+  if (group.sub && rooms && (group.ancestorIds ?? (group.room?.parentId ? [group.room.parentId] : [])).some((id) => rooms.collapsed.has(id))) return null;
   const drag = builtin ? null : rooms?.sessionDrag ?? null;
   const frameId = roomId ?? projectKey;
   const frameShift = frameId ? (rooms?.roomShifts ?? projects?.shifts)?.get(frameId) : undefined;
@@ -313,7 +313,10 @@ function GroupSection({ group, foldable, groupBy, now, folded, onToggleFold, row
       data-room-lifted={lifted ? '' : undefined}
       data-folded={frameFolded ? '' : undefined}
       data-drop-target={drag && drag.overRoomId === roomId && drag.fromRoomId !== roomId ? '' : undefined}
-      style={frameShift ? ({ '--room-shift': `${frameShift}px` } as CSSProperties) : undefined}
+      style={frameShift || group.sub ? ({
+        ...(frameShift ? { '--room-shift': `${frameShift}px` } : {}),
+        ...(group.sub ? { '--room-depth': Math.min(group.depth ?? 1, 3) } : {}),
+      } as CSSProperties) : undefined}
       data-testid={rooms ? `room-group-${builtin ? group.kind : roomId ?? 'none'}` : projectKey ? `project-group-${projectKey}` : undefined}
     >
       {header}

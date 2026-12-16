@@ -15,9 +15,12 @@ import { agendaTools } from './agenda.js';
 import { browserTools } from './browser.js';
 import { alertTools } from './alerts.js';
 import { cloudTools } from './cloud.js';
+import { callTools } from './calls.js';
 import { conversationTools } from './conversation.js';
+import { dailyReviewTools } from './dailyReview.js';
 import { historyTools } from './history.js';
 import { noteTools } from './notes.js';
+import { projectSyncTools } from './projectSync.js';
 import { promptTools } from './prompts.js';
 import { queueTools } from './queue.js';
 import { queueWriteTools } from './queueWrite.js';
@@ -38,7 +41,7 @@ import { taskTools } from './tasks.js';
 
 export const toolsByToolset: Readonly<Record<Toolset, readonly ToolDef[]>> = Object.freeze({
   sessions: [...sessionTools, ...sessionCreateTools, ...computerTools],
-  conversation: conversationTools,
+  conversation: [...conversationTools, ...callTools],
   prompts: promptTools,
   tasks: [...taskTools, ...routingTools],
   requests: [...requestTools, ...alertTools],
@@ -47,10 +50,10 @@ export const toolsByToolset: Readonly<Record<Toolset, readonly ToolDef[]>> = Obj
   resources: resourceTools,
   skillNotes: skillNoteTools,
   snippets: snippetTools,
-  history: historyTools,
+  history: [...historyTools, ...dailyReviewTools],
   notes: noteTools,
   agenda: agendaTools,
-  cloud: cloudTools,
+  cloud: [...cloudTools, ...projectSyncTools],
   system: [...systemTools, ...memoryTools, ...centralRuntimeTools],
   browser: browserTools,
 });

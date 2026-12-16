@@ -23,7 +23,8 @@ function DiskIcon() {
   );
 }
 
-export default function DiskChip({ sessionId }: { sessionId: string }) {
+/** `compact` (the rail's crowded usage line, Dec 17 2026): no drive icon; the tooltip and the label still say Disk. */
+export default function DiskChip({ sessionId, compact = false }: { sessionId: string; compact?: boolean }) {
   const { disk, refresh } = useSessionDisk(sessionId);
   if (!disk) return null;
   const tone = diskTone(disk.freeBytes, disk.totalBytes);
@@ -46,7 +47,7 @@ export default function DiskChip({ sessionId }: { sessionId: string }) {
         onClick={refresh}
         aria-label={`Disk: ${TONE_WORD[tone]}${summary}. Read it again.`}
       >
-        <DiskIcon />
+        {!compact && <DiskIcon />}
         <span className={styles.value}>{free}</span>
       </button>
     </Tooltip>

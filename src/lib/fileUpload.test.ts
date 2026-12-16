@@ -1,6 +1,6 @@
 // Raw uploads from the Files tab (Dec 9 2026): errors the server answers, progress, cancel, names.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { keepBothName, uploadErrorFrom, uploadToServer, uploadUrl, UploadError } from './fileUpload';
+import { CHUNKED_FROM, keepBothName, uploadErrorFrom, uploadFileToServer, uploadInChunks, uploadToServer, uploadUrl, UploadError } from './fileUpload';
 
 class FakeXhr {
   static last: FakeXhr | null = null;
@@ -64,5 +64,78 @@ describe('keepBothName', () => {
     expect(keepBothName('a.txt', (n) => n === 'a (2).txt')).toBe('a (3).txt');
     expect(keepBothName('Makefile', () => false)).toBe('Makefile (2)');
     expect(keepBothName('.env', () => false)).toBe('.env (2)');
+  });
+});
+
+// Dec 16 2026: pieces, retries, cancel, and an older server.
+describe('uploadInChunks', () => {
+  const okJson = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+  const server = (opts: { failFirstPut?: number; begin?: Response } = {}) => {
+    const puts: Array<{ offset: number; size: number }> = [];
+    let failures = opts.failFirstPut ?? 0;
+    const calls: Array<[string, string]> = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      calls.push([method, url]);
+      if (url === '/api/files/uploads') return opts.begin ?? okJson({ ok: true, id: 'u1', chunkSize: 4 });
+      if (method === 'PUT') {
+        if (failures > 0) { failures--; throw new TypeError('network'); }
+        const offset = Number(new URL(url, 'http://x').searchParams.get('offset'));
+        puts.push({ offset, size: (init?.body as Blob).size });
+        return okJson({ ok: true });
+      }
+      if (url.includes('/complete')) return okJson({ ok: true, path: '/big.bin', size: 10 });
+      return okJson({ ok: true });
+    });
+    return { fetchMock, puts, calls };
+  };
+  const deps = (f: ReturnType<typeof server>) => ({ fetch: f.fetchMock as unknown as typeof fetch, sleep: vi.fn(async () => {}) });
+
+  it('sends every piece, reports progress to the end, and completes', async () => {
+    const s = server();
+    const onProgress = vi.fn();
+    const out = await uploadInChunks('/p', '/big.bin', new Blob(['abcdefghij']), { onProgress }, deps(s));
+    expect(out).toEqual({ path: '/big.bin', size: 10 });
+    expect(s.puts.map((p) => p.offset).sort((a, b) => a - b)).toEqual([0, 4, 8]);
+    expect(s.puts.find((p) => p.offset === 8)?.size).toBe(2);
+    expect(onProgress).toHaveBeenLastCalledWith(10, 10);
+    expect(s.calls.at(-1)?.[1]).toBe('/api/files/uploads/u1/complete?root=%2Fp');
+  });
+
+  it('sends a dropped piece again', async () => {
+    const s = server({ failFirstPut: 2 });
+    const d = deps(s);
+    await uploadInChunks('/p', '/big.bin', new Blob(['abcdefghij']), {}, d);
+    expect(s.puts).toHaveLength(3);
+    expect(d.sleep).toHaveBeenCalled();
+  });
+
+  it('gives up after the last try and cancels the upload on the server', async () => {
+    const s = server({ failFirstPut: 100 });
+    await expect(uploadInChunks('/p', '/big.bin', new Blob(['abcd']), {}, deps(s))).rejects.toMatchObject({ code: 'network' });
+    expect(s.calls.some(([m, u]) => m === 'DELETE' && u === '/api/files/uploads/u1?root=%2Fp')).toBe(true);
+  });
+
+  it('an existing file is the same UploadError as a single PUT', async () => {
+    const s = server({ begin: okJson({ error: 'A file has that name', code: 'exists', size: 3 }, 409) });
+    await expect(uploadInChunks('/p', '/big.bin', new Blob(['abcd']), {}, deps(s))).rejects.toMatchObject({ code: 'exists', size: 3 });
+  });
+});
+
+describe('uploadFileToServer', () => {
+  it('a small file is one PUT; a large one asks for pieces and, on an older server (404), falls back to one PUT', async () => {
+    const small = uploadFileToServer('/p', '/a.txt', new File(['hi'], 'a.txt'));
+    expect(FakeXhr.last?.method).toBe('PUT');
+    FakeXhr.last?.answer(200, { ok: true, path: '/a.txt', size: 2 });
+    await small;
+    FakeXhr.last = null;
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 404 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const big = new Blob([new Uint8Array(CHUNKED_FROM + 1)]);
+    const pending = uploadFileToServer('/p', '/big.bin', big);
+    await vi.waitFor(() => expect((FakeXhr.last as FakeXhr | null)?.method).toBe('PUT'));
+    expect(fetchMock).toHaveBeenCalledWith('/api/files/uploads', expect.objectContaining({ method: 'POST' }));
+    (FakeXhr.last as FakeXhr | null)?.answer(200, { ok: true, path: '/big.bin', size: big.size });
+    await expect(pending).resolves.toMatchObject({ path: '/big.bin' });
   });
 });

@@ -377,12 +377,24 @@ describe('a trusted local Codex leaves connecting once its input has settled (co
     expect(getSession(TERM)?.status).toBe('idle');
   });
 
-  it('keeps the 30 s path with no new output, a Codex menu, an untrusted folder or a shell in front', async () => {
+  // Dec 15 2026: the input row on screen is enough in any folder (a trust prompt is a numbered menu), so an
+  // untrusted folder leaves early too; until then it kept the 30 s path and ended "startup unconfirmed".
+  it('an untrusted folder at its input leaves early, heard', async () => {
+    mocks.codex.text = trusting(DIR, 'untrusted');
+    mocks.foreground.mockReturnValue('codex');
+    await createTerminalSession(TERM, { host: 'localhost', workingDir: DIR, command: 'codex' });
+    paint();
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(getSession(TERM)?.status).toBe('idle');
+    expect(getSession(TERM)?.startHeard).toBeUndefined();
+    expect(terminalHeard(TERM)).toBe(true);
+  });
+
+  it('keeps the 30 s path with no new output, a Codex menu or a shell in front', async () => {
     const cases: Array<[string, () => void, string | null]> = [
       // A restore prefills the replay ring with the old screen; only live output counts.
       ['no new output', () => {}, null],
       ['a menu', () => {}, 'Update available\x1b[5;1H› 1. Update now\x1b[6;1H  2. Skip'],
-      ['untrusted', () => { mocks.codex.text = trusting(DIR, 'untrusted'); }, CODEX_SCREEN],
       ['shell in front', () => { mocks.foreground.mockReturnValue('zsh'); }, CODEX_SCREEN],
     ];
     for (const [label, setUp, screen] of cases) {
@@ -399,7 +411,7 @@ describe('a trusted local Codex leaves connecting once its input has settled (co
       await vi.advanceTimersByTimeAsync(1_000);
       expect(getSession(TERM)?.status, label).toBe('idle');
       // One it marked as not reported in is watched on, up to ten minutes; the others are done.
-      const unheard = label === 'a menu' || label === 'untrusted' || label === 'shell in front';
+      const unheard = label === 'a menu' || label === 'shell in front';
       expect(getSession(TERM)?.startHeard === false, label).toBe(unheard);
       expect(mocks.taps.has(TERM), label).toBe(unheard);
       await vi.advanceTimersByTimeAsync(10 * 60_000);

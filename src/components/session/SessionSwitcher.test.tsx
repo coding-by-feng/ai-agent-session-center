@@ -5,7 +5,8 @@ import { useRecentPutDownStore } from '@/stores/recentPutDownStore';
 import SessionSwitcher from './SessionSwitcher';
 import type { PlanUsage, Session } from '@/types';
 import { useSessionStore } from '@/stores/sessionStore';
-import { useUiStore, ROOM_KILL_MODAL_ID } from '@/stores/uiStore';
+import { useUiStore, ROOM_KILL_MODAL_ID, SESSION_KILL_MODAL_ID } from '@/stores/uiStore';
+import { KILL_MODAL_ID } from './KillConfirmModal';
 import { useQueueStore } from '@/stores/queueStore';
 import { useRoomStore, type Room } from '@/stores/roomStore';
 import { usePresenceStore } from '@/stores/presenceStore';
@@ -32,9 +33,9 @@ const sendProceed = vi.fn<(id: string) => Promise<boolean>>(async () => true);
 vi.mock('@/lib/chat/sendProceed', () => ({ sendProceed: (id: string) => sendProceed(id) }));
 
 /**
- * Progress remark — the note icon in the title row is the entry point for the
- * empty state, and the row below the title only exists once there is something
- * to show. See SessionSwitcher.tsx "Progress remark" block.
+ * Progress remark — the row below the title exists only once there is something
+ * to show, and a click on it edits it. The note icon that opened an empty one left
+ * the title row on Dec 15 2026. See SessionSwitcher.tsx "Progress remark" block.
  */
 describe('SessionSwitcher — progress remark', () => {
   const makeSession = (over: Partial<Session> = {}): Session => ({
@@ -77,21 +78,17 @@ describe('SessionSwitcher — progress remark', () => {
     vi.restoreAllMocks();
   });
 
-  it('offers the note icon as the entry point when the session has no remark', () => {
-    renderSwitcher(makeSession());
-    expect(screen.getByLabelText('Add a session remark')).toBeInTheDocument();
-  });
-
   it('renders no remark row until there is a remark (bar stays one line)', () => {
     renderSwitcher(makeSession({ remark: undefined }));
-    // The old "+ add remark" placeholder is gone — nothing but the icon.
+    // No placeholder row, and since Dec 15 2026 no note icon either.
+    expect(screen.queryByLabelText('Add a session remark')).not.toBeInTheDocument();
     expect(screen.queryByText('+ add remark')).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/^Remark:/)).not.toBeInTheDocument();
   });
 
   it('opens a focused editor when the note icon is clicked', () => {
-    renderSwitcher(makeSession());
-    fireEvent.click(screen.getByLabelText('Add a session remark'));
+    renderSwitcher(makeSession({ remark: 'old' }));
+    fireEvent.click(screen.getByLabelText(/^Remark:/));
 
     const input = screen.getByLabelText('Session remark') as HTMLInputElement;
     expect(input).toBeInTheDocument();
@@ -99,9 +96,9 @@ describe('SessionSwitcher — progress remark', () => {
   });
 
   it('saves the remark on Enter', () => {
-    renderSwitcher(makeSession());
+    renderSwitcher(makeSession({ remark: 'old' }));
 
-    fireEvent.click(screen.getByLabelText('Add a session remark'));
+    fireEvent.click(screen.getByLabelText(/^Remark:/));
     const input = screen.getByLabelText('Session remark');
     fireEvent.change(input, { target: { value: 'waiting on design review' } });
     fireEvent.keyDown(input, { key: 'Enter' });
@@ -111,9 +108,9 @@ describe('SessionSwitcher — progress remark', () => {
   });
 
   it('saves the remark on blur (click-away)', () => {
-    renderSwitcher(makeSession());
+    renderSwitcher(makeSession({ remark: 'old' }));
 
-    fireEvent.click(screen.getByLabelText('Add a session remark'));
+    fireEvent.click(screen.getByLabelText(/^Remark:/));
     const input = screen.getByLabelText('Session remark');
     fireEvent.change(input, { target: { value: 'blurred note' } });
     fireEvent.blur(input);
@@ -122,9 +119,9 @@ describe('SessionSwitcher — progress remark', () => {
   });
 
   it('discards the draft on Escape', () => {
-    renderSwitcher(makeSession());
+    renderSwitcher(makeSession({ remark: 'old' }));
 
-    fireEvent.click(screen.getByLabelText('Add a session remark'));
+    fireEvent.click(screen.getByLabelText(/^Remark:/));
     const input = screen.getByLabelText('Session remark');
     fireEvent.change(input, { target: { value: 'never mind' } });
     fireEvent.keyDown(input, { key: 'Escape' });
@@ -159,64 +156,21 @@ describe('SessionSwitcher — progress remark', () => {
     expect(setSessionRemark).toHaveBeenCalledWith('s1', '');
   });
 
-  it('closing via the note icon saves rather than discarding', () => {
-    renderSwitcher(makeSession());
-
-    const icon = screen.getByLabelText('Add a session remark');
-    fireEvent.click(icon);
-    const input = screen.getByLabelText('Session remark');
-    fireEvent.change(input, { target: { value: 'typed then clicked the icon' } });
-
-    fireEvent.click(icon);
-
-    // Proves the commit branch of toggleRemarkEdit (remarkEditing === true).
-    expect(setSessionRemark).toHaveBeenCalledWith('s1', 'typed then clicked the icon');
-    expect(screen.queryByLabelText('Session remark')).not.toBeInTheDocument();
-  });
-
-  it('suppresses the note icon mousedown so the open editor never blurs first', () => {
-    // The guard the test above RELIES ON but cannot observe: jsdom does not
-    // shift focus on mousedown, so a blur→click sequence would pass even with
-    // the guard deleted. Assert the preventDefault directly instead.
-    renderSwitcher(makeSession());
-    const icon = screen.getByLabelText('Add a session remark');
-    fireEvent.click(icon); // open the editor
-
-    const md = createEvent.mouseDown(icon);
-    fireEvent(icon, md);
-    expect(md.defaultPrevented).toBe(true);
-  });
-
-  it('does not hijack into the rename editor on a double-click of the note icon', () => {
-    // The title actions sit beside .switcherName, which renames on double-click, not inside it.
-    // Its onDoubleClick stopPropagation must keep a double-click from opening
-    // the title editor (which would mount with the title pre-selected, so the
-    // next keystroke would overwrite it).
-    renderSwitcher(makeSession());
-    const icon = screen.getByLabelText('Add a session remark');
-
-    fireEvent.click(icon);
-    fireEvent.click(icon);
-    fireEvent.doubleClick(icon);
-
-    expect(screen.queryByLabelText('Session title')).not.toBeInTheDocument();
-  });
-
   it('caps the remark at 200 chars to match the server schema', () => {
-    renderSwitcher(makeSession());
-    fireEvent.click(screen.getByLabelText('Add a session remark'));
+    renderSwitcher(makeSession({ remark: 'old' }));
+    fireEvent.click(screen.getByLabelText(/^Remark:/));
 
     expect(screen.getByLabelText('Session remark')).toHaveAttribute('maxlength', '200');
   });
 
   it('abandons an open editor when the session changes', () => {
-    const a = makeSession({ sessionId: 'a', title: 'A' });
+    const a = makeSession({ sessionId: 'a', title: 'A', remark: 'old' });
     const b = makeSession({ sessionId: 'b', title: 'B' });
     const { rerender } = render(
       <SessionSwitcher currentSession={a} sessions={new Map([['a', a]])} onSwitch={vi.fn()} />,
     );
 
-    fireEvent.click(screen.getByLabelText('Add a session remark'));
+    fireEvent.click(screen.getByLabelText(/^Remark:/));
     fireEvent.change(screen.getByLabelText('Session remark'), { target: { value: 'draft for A' } });
 
     rerender(
@@ -227,12 +181,6 @@ describe('SessionSwitcher — progress remark', () => {
     expect(screen.queryByLabelText('Session remark')).not.toBeInTheDocument();
   });
 
-  it('shows the note icon in the docked-left rail too', () => {
-    useUiStore.setState({ navPosition: 'left', maximized: false, navRailCollapsed: false });
-    renderSwitcher(makeSession());
-
-    expect(screen.getByLabelText('Add a session remark')).toBeInTheDocument();
-  });
 });
 
 /**
@@ -500,11 +448,6 @@ describe('SessionSwitcher — pin toggle', () => {
       />,
     );
 
-  // The HEADER pin is a real <button>. The current session's own card — now
-  // listed in the strip too — carries a pin <span> with the same label, so a
-  // bare getByLabelText would be ambiguous; querying by button role is not.
-  const headerPin = (name: string) => screen.getByRole('button', { name });
-
   // Same rationale as the remark block above: swap a fresh mock in per test
   // rather than vi.spyOn(getState(), ...), which a Zustand set() would outlive.
   const realTogglePin = useSessionStore.getState().togglePin;
@@ -520,34 +463,21 @@ describe('SessionSwitcher — pin toggle', () => {
     vi.restoreAllMocks();
   });
 
-  it('offers a "Pin session" label when the session is not pinned', () => {
+  // Dec 15 2026: the header's pin button left with the title's icon row; the card's 📌 is the toggle now.
+  it('has no pin button in the header', () => {
     renderSwitcher(makeSession({ pinned: false }));
-    expect(headerPin('Pin session')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(Pin|Unpin) session$/ })).not.toBeInTheDocument();
   });
 
-  it('offers an "Unpin session" label when the session is pinned', () => {
-    renderSwitcher(makeSession({ pinned: true }));
-    expect(headerPin('Unpin session')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Pin session' })).not.toBeInTheDocument();
-  });
-
-  it('reflects pinned state via aria-pressed', () => {
-    renderSwitcher(makeSession({ pinned: true }));
-    expect(headerPin('Unpin session')).toHaveAttribute('aria-pressed', 'true');
-  });
-
-  it('calls togglePin with the session id on click', () => {
+  it("pins from the current session's own card", () => {
     renderSwitcher(makeSession({ pinned: false }));
-    fireEvent.click(headerPin('Pin session'));
+    fireEvent.click(screen.getAllByLabelText('Pin session')[0]);
     expect(togglePin).toHaveBeenCalledWith('s1');
   });
 
-  it('does not open the rename editor on double-click (stopPropagation guard)', () => {
-    renderSwitcher(makeSession({ pinned: false }));
-    const btn = headerPin('Pin session');
-    fireEvent.click(btn);
-    fireEvent.doubleClick(btn);
-    expect(screen.queryByLabelText('Session title')).not.toBeInTheDocument();
+  it('labels a pinned card Unpin', () => {
+    renderSwitcher(makeSession({ pinned: true }));
+    expect(screen.getAllByLabelText('Unpin session').length).toBeGreaterThan(0);
   });
 });
 
@@ -685,6 +615,21 @@ describe('SessionSwitcher — room reorder', () => {
     for (const r of resting) {
       expect(transitionOf(r.body)).not.toMatch(/\b(translate|transform|all)\b/);
     }
+  });
+
+  // Dec 16 2026: the card's kill sat at its bottom-right corner, which on a one-line rail card is the pin's
+  // (right 14px, 11px wide) and the status badge's (right -4px, 15px wide) corner: it drew over both. It now sits on
+  // the card's top icon line, clear of them, and one more slot left where RECENT's Put down already is.
+  it('the card kill sits on the top icon line, clear of the pin, the status badge and Put down', () => {
+    const px = (body: string, prop: string) => Number(new RegExp(`(?:^|[;\\s])${prop}\\s*:\\s*(-?[\\d.]+)px`).exec(body)?.[1]);
+    const slot = cssRules().find((r) => r.selector === '.sessionTabKillSlot')!;
+    expect(slot.body).not.toMatch(/bottom\s*:/);
+    expect(px(slot.body, 'top')).toBeLessThanOrEqual(0);
+    const pinEdge = 14 + 11;
+    expect(px(slot.body, 'right')).toBeGreaterThan(pinEdge);
+    const putDown = cssRules().find((r) => r.selector === '.sessionTabPutDownSlot')!;
+    const withPutDown = cssRules().find((r) => r.selector === '.sessionTabHostPutDown .sessionTabKillSlot')!;
+    expect(px(withPutDown.body, 'right')).toBeGreaterThanOrEqual(px(putDown.body, 'right') + 14 + 2);
   });
 
   it('the slide transition exists only while a room is being dragged', () => {
@@ -1450,6 +1395,25 @@ describe('SessionSwitcher — built-in RECENT frame', () => {
     expect(numberIn(recent, 'AASC Codex Builder')).toBe(numberIn(aasc, 'AASC Codex Builder'));
   });
 
+  // Dec 16 2026: a RECENT copy says which room (and parent room) the session sits in; the card in its own room does not.
+  it("shows each copy's room, a sub-room with its parent, and nothing for a session in no room", () => {
+    const sub = makeRoom({ id: 'room-sub', name: 'Codex', sessionIds: ['b'], parentId: 'room-aasc', roomIndex: 3 });
+    const aasc = { ...roomAasc, sessionIds: ['qa'] };
+    const loose = makeSession({ sessionId: 'loose', title: 'Loose work', ...worked(3, 2) });
+    const { container } = renderSwitcher([qa, builder, sms, exm, loose], [roomSms, roomExm, aasc, sub]);
+    const recent = recentOf(container)!;
+    const pathOf = (title: string) => {
+      const card = within(recent).getByText(title).closest('button') as HTMLElement;
+      return card.querySelector('[data-testid="session-room-path"]')?.textContent ?? null;
+    };
+    expect(pathOf('AASC Q & A')).toBe('AASC');
+    expect(pathOf('AASC Codex Builder')).toBe('AASC › Codex');
+    expect(pathOf('SMS Fixing')).toBe('SMS OPS');
+    expect(pathOf('Loose work')).toBeNull();
+    // The card in its own room shows none: it already sits there.
+    expect(roomFrame(container, 'AASC').querySelector('[data-testid="session-room-path"]')).toBeNull();
+  });
+
   it('leaves out a session that only restarted (fresh lastActivityAt, no work)', () => {
     const { container } = renderSwitcher([qa, builder, sms, exm]);
     expect(titlesIn(recentOf(container)!)).not.toContain('Exmouth');
@@ -1634,7 +1598,7 @@ describe('SessionSwitcher — built-in RECENT frame', () => {
 
 /**
  * The built-in PINNED frame: every pinned session in one frame above RECENT, each
- * also in its own room. The toolbar's Pinned room toggle hides or reshows it; its
+ * also in its own room. It folds from its header (no hide toggle since Dec 16 2026); its
  * header folds it. The rules are sessionStrip.test.ts's; this block covers the render.
  */
 describe('SessionSwitcher — built-in PINNED frame', () => {
@@ -1679,14 +1643,13 @@ describe('SessionSwitcher — built-in PINNED frame', () => {
     [...frame.querySelectorAll('[class*="sessionTabTitle"]')].map((el) => el.textContent);
   const roomFrame = (container: HTMLElement, name: string) =>
     framesOf(container).find((f) => f.getAttribute('title') === name) as HTMLElement;
-  const toggle = () => screen.getByRole('button', { name: 'Pinned room' });
 
   beforeEach(() => {
     useSessionStore.setState({ sessions: new Map() } as never);
     useUiStore.setState({
       activeModal: null, sessionSortMode: 'room', navPosition: 'left', maximized: false,
       navRailCollapsed: false, selectedRoomIds: new Set(), recentRoomCollapsed: false,
-      pinnedRoomHidden: false, pinnedRoomCollapsed: false,
+      pinnedRoomCollapsed: false,
     });
   });
 
@@ -1694,7 +1657,7 @@ describe('SessionSwitcher — built-in PINNED frame', () => {
     useRoomStore.setState({ rooms: [] });
     useUiStore.setState({
       navPosition: 'top', selectedRoomIds: new Set(), sessionSortMode: 'room',
-      pinnedRoomHidden: false, pinnedRoomCollapsed: false,
+      pinnedRoomCollapsed: false,
     });
   });
 
@@ -1749,40 +1712,27 @@ describe('SessionSwitcher — built-in PINNED frame', () => {
     expect(within(pinned).getByRole('button', { name: 'Expand Pinned' })).toHaveAttribute('aria-expanded', 'false');
   });
 
-  it('the toolbar toggle hides the whole frame and shows it again', () => {
+  // Dec 16 2026: the toolbar's "Pinned room" hide toggle is gone. A frame hidden by one click looked lost; PINNED
+  // now folds like RECENT and CENTRAL and is always drawn while a listed session is pinned.
+  it('has no hide toggle: the frame is there whenever a listed session is pinned', () => {
     const { container } = renderSwitcher();
-    expect(toggle()).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(toggle());
-    expect(useUiStore.getState().pinnedRoomHidden).toBe(true);
-    expect(pinnedOf(container)).toBeNull();
-    expect(toggle()).toHaveAttribute('aria-pressed', 'false');
-    // Hidden is not folded: the sessions are still in their rooms.
-    expect(titlesIn(roomFrame(container, 'EXMOUTH'))).toHaveLength(2);
-    fireEvent.click(toggle());
+    expect(screen.queryByRole('button', { name: 'Pinned room' })).toBeNull();
     expect(pinnedOf(container)).not.toBeNull();
   });
 
-  it('with nothing pinned there is no frame, but the toggle stays to change the setting', () => {
+  it('the hide toggle stays removed: no store flag, no saved key, no tooltip', () => {
+    expect('pinnedRoomHidden' in useUiStore.getState()).toBe(false);
+    expect('togglePinnedRoomHidden' in useUiStore.getState()).toBe(false);
+    const read = (rel: string) => readFileSync(resolve(__dirname, rel), 'utf8');
+    for (const rel of ['../../stores/uiStore.ts', '../../hooks/useSessionStrip.ts', './SessionSwitcher.tsx', '../../lib/tooltips.ts']) {
+      expect(read(rel), rel).not.toMatch(/pinned-room-hidden|pinnedRoomHidden|pinnedRoomShown|pinnedRoomEmpty/);
+    }
+  });
+
+  it('with nothing pinned there is no frame', () => {
     const unpinned = everyone.map((s) => ({ ...s, pinned: false }));
     const { container } = renderSwitcher(unpinned);
     expect(pinnedOf(container)).toBeNull();
-    expect(toggle()).toBeInTheDocument();
-  });
-
-  // On with no frame on screen: the tooltip must not promise a frame that is not there.
-  it.each([
-    ['nothing pinned', everyone.map((s) => ({ ...s, pinned: false })), /no pinned session is listed/],
-    ['a frame on screen', everyone, /^Every pinned session in one frame/],
-  ])('says what the toggle does with %s', (_case, sessions, description) => {
-    vi.useFakeTimers();
-    try {
-      renderSwitcher(sessions);
-      fireEvent.focus(toggle());
-      act(() => { vi.advanceTimersByTime(2000); });
-      expect(within(screen.getByRole('tooltip')).getByText(description)).toBeInTheDocument();
-    } finally {
-      vi.useRealTimers();
-    }
   });
 
   it('drops a session that is unpinned', () => {
@@ -1809,11 +1759,10 @@ describe('SessionSwitcher — built-in PINNED frame', () => {
     expect(titlesIn(pinnedOf(container)!)).toEqual(['SMS']);
   });
 
-  it('is not in the activity view, and neither is its toggle', () => {
+  it('is not in the activity view', () => {
     useUiStore.setState({ sessionSortMode: 'activity' });
     const { container } = renderSwitcher();
     expect(pinnedOf(container)).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Pinned room' })).toBeNull();
   });
 
   describe('in the Projects view', () => {
@@ -1827,13 +1776,6 @@ describe('SessionSwitcher — built-in PINNED frame', () => {
       expect(pinnedOf(container)!.getAttribute('title')).toContain('also listed in its own project');
     });
 
-    it('keeps its toggle, which hides and reshows it', () => {
-      const { container } = renderSwitcher();
-      fireEvent.click(toggle());
-      expect(pinnedOf(container)).toBeNull();
-      fireEvent.click(toggle());
-      expect(pinnedOf(container)).not.toBeNull();
-    });
   });
 
   it('shows in the top-bar layout too, first', () => {
@@ -1855,14 +1797,14 @@ describe('SessionSwitcher — built-in PINNED frame', () => {
     expect(viewTriggerIcons()).toBe(2);
   });
 
-  // The strip renders in a popped-out session window too, and so does the toggle,
-  // although the + / recent-directories pair beside it stays in the main window.
-  it('keeps its toggle in a popped-out session window', () => {
+  // The strip renders in a popped-out session window too, and so does PINNED,
+  // although the + / recent-directories pair stays in the main window.
+  it('keeps PINNED in a popped-out session window', () => {
     const before = window.location.href;
     window.history.replaceState({}, '', '/?popout=session&sessionId=ph');
     try {
-      renderSwitcher();
-      expect(toggle()).toBeInTheDocument();
+      const { container } = renderSwitcher();
+      expect(pinnedOf(container)).not.toBeNull();
       expect(screen.queryByRole('button', { name: 'New session or room' })).toBeNull();
     } finally {
       window.history.replaceState({}, '', before);
@@ -2058,8 +2000,10 @@ describe('SessionSwitcher — project view', () => {
       const last = strip.lastElementChild as HTMLElement;
       expect(projectFrames(container)).toHaveLength(1);
       // The card's peek tooltip wraps it (Oct 23 2026): the strip's last item is that wrapper.
-      expect(last.matches('[class*="sessionTabTrigger"]')).toBe(true);
-      expect(last.firstElementChild?.matches('[class*="sessionTabCard"]')).toBe(true);
+      // Since Dec 15 2026 a running card sits in a host beside its Kill button.
+      const trigger = last.matches('[class*="sessionTabTrigger"]') ? last : (last.firstElementChild as HTMLElement);
+      expect(trigger.matches('[class*="sessionTabTrigger"]')).toBe(true);
+      expect(trigger.firstElementChild?.matches('[class*="sessionTabCard"]')).toBe(true);
       expect(last.textContent).toContain('Loose end');
     });
 
@@ -2605,40 +2549,23 @@ describe('SessionSwitcher — title actions row', () => {
     vi.restoreAllMocks();
   });
 
-  it('keeps the actions out of the title element, in an element of their own right after it', () => {
+  // Dec 15 2026: the title's icon row (Pin, Automation, Label, Remark, Pop out, Kill) is gone.
+  it('has no title actions row for a session that is not hands off', () => {
     const { container } = renderSwitcher();
-    const name = nameOf(container);
-    const row = actions(container) as HTMLElement;
-    expect(row).not.toBeNull();
-    expect(name.contains(row)).toBe(false);
-    expect(name.nextElementSibling).toBe(row);
+    expect(actions(container)).toBeNull();
+    for (const name of ['Pin session', 'Set session label', 'Add a session remark']) {
+      expect(screen.queryByRole('button', { name }), name).toBeNull();
+    }
   });
 
-  // Nov 18 2026: rename sits by the name it renames, not in the row of actions.
-  it('puts Rename right after the name, and nothing else inside it', () => {
+  // Nov 18 2026: rename sits by the name it renames, not in the row of actions. Dec 16 2026: Kill follows it.
+  it('puts Rename right after the name, then Kill, and nothing else inside it', () => {
     const { container } = renderSwitcher();
     const name = nameOf(container);
     const buttons = [...name.querySelectorAll('button')];
-    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Rename session']);
-    expect(within(actions(container) as HTMLElement).queryByRole('button', { name: 'Rename session' })).toBeNull();
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Rename session', 'Kill session']);
     fireEvent.click(buttons[0]);
     expect(screen.getByRole('textbox', { name: 'Session title' })).toBeInTheDocument();
-  });
-
-  it('holds pin, label and remark', () => {
-    const { container } = renderSwitcher();
-    const row = within(actions(container) as HTMLElement);
-    expect(row.getByRole('button', { name: 'Pin session' })).toBeInTheDocument();
-    expect(row.getByRole('button', { name: 'Set session label' })).toBeInTheDocument();
-    expect(row.getByRole('button', { name: 'Add a session remark' })).toBeInTheDocument();
-  });
-
-  it('is the same in the left rail', () => {
-    useUiStore.setState({ navPosition: 'left' });
-    const { container } = renderSwitcher();
-    expect(container.querySelector('[class*="switcherBarVertical"]')).toBeTruthy();
-    const name = nameOf(container);
-    expect(name.nextElementSibling).toBe(actions(container));
   });
 
   // Oct 23 2026: the native title gave way to the session peek, whose first line is
@@ -2658,17 +2585,65 @@ describe('SessionSwitcher — title actions row', () => {
     }
   });
 
-  it('still renames on a double-click of the title, and the actions step aside while it is open', () => {
+  it('still renames on a double-click of the title', () => {
     const { container } = renderSwitcher();
     fireEvent.doubleClick(text(container));
     expect(container.querySelector('input[class*="switcherNameInput"]')).toBeTruthy();
-    expect(actions(container)).toBeNull();
   });
 
-  it('does not rename on a double-click of an action', () => {
-    const { container } = renderSwitcher();
-    fireEvent.doubleClick(within(actions(container) as HTMLElement).getByRole('button', { name: 'Set session label' }));
-    expect(container.querySelector('input[class*="switcherNameInput"]')).toBeNull();
+  describe('Kill on each card (Dec 15 2026)', () => {
+    const other = { ...session, sessionId: 's2', title: 'Other work' } as Session;
+    const ended = { ...session, sessionId: 's3', title: 'Old one', status: 'ended' } as Session;
+    const renderList = () =>
+      render(
+        <SessionSwitcher
+          currentSession={session}
+          sessions={new Map([[session.sessionId, session], [other.sessionId, other], [ended.sessionId, ended]])}
+          onSwitch={vi.fn()}
+        />,
+      );
+
+    it('puts a Kill button beside every running card, outside the card button, and none on an ended one', () => {
+      renderList();
+      const kills = screen.getAllByTestId('session-tab-kill');
+      expect(kills.map((k) => k.getAttribute('data-session-id')).sort()).toEqual(['s1', 's2']);
+      for (const k of kills) expect(k).toHaveAccessibleName('Kill session');
+      for (const k of kills) expect(k.parentElement?.closest('button')).toBeNull();
+    });
+
+    it("opens the panel's confirm for the open session's card", () => {
+      renderList();
+      fireEvent.click(screen.getAllByTestId('session-tab-kill').find((k) => k.dataset.sessionId === 's1') as HTMLElement);
+      expect(useUiStore.getState().activeModal).toBe(KILL_MODAL_ID);
+    });
+
+    // Dec 16 2026: Kill beside the title's Rename too, for the open session; none once it has ended.
+    it("the title's Kill opens the panel's confirm; an ended session has none", () => {
+      const { container, rerender } = render(
+        <SessionSwitcher currentSession={session} sessions={new Map([[session.sessionId, session]])} onSwitch={vi.fn()} />,
+      );
+      const kill = within(nameOf(container)).getByRole('button', { name: 'Kill session' });
+      fireEvent.click(kill);
+      expect(useUiStore.getState().activeModal).toBe(KILL_MODAL_ID);
+      act(() => useUiStore.getState().closeModal());
+      rerender(<SessionSwitcher currentSession={ended} sessions={new Map([[ended.sessionId, ended]])} onSwitch={vi.fn()} />);
+      expect(within(nameOf(container)).queryByRole('button', { name: 'Kill session' })).toBeNull();
+    });
+
+    it("opens the per-session confirm for another card, without switching to it", () => {
+      const onSwitch = vi.fn();
+      render(
+        <SessionSwitcher
+          currentSession={session}
+          sessions={new Map([[session.sessionId, session], [other.sessionId, other]])}
+          onSwitch={onSwitch}
+        />,
+      );
+      fireEvent.click(screen.getAllByTestId('session-tab-kill').find((k) => k.dataset.sessionId === 's2') as HTMLElement);
+      expect(useUiStore.getState().activeModal).toBe(SESSION_KILL_MODAL_ID);
+      expect(useUiStore.getState().sessionKillTargetId).toBe('s2');
+      expect(onSwitch).not.toHaveBeenCalled();
+    });
   });
 });
 
@@ -2742,20 +2717,13 @@ describe('SessionSwitcher — AASC-11 header', () => {
     vi.unstubAllGlobals();
   });
 
-  it('Kill is the last of the title actions and opens the same confirm dialog', () => {
+  // Dec 15 2026: Kill moved from the header to each card; the card's confirm is the same dialog.
+  it('keeps Kill out of the header, on the open card instead', () => {
     const { container } = renderHeader();
-    const row = container.querySelector('[class*="switcherTitleActions"]') as HTMLElement;
-    const kill = within(row).getByRole('button', { name: 'Kill session' });
-    expect(row.lastElementChild?.contains(kill)).toBe(true);
+    expect(container.querySelector('[class*="switcherTitleActions"]')).toBeNull();
+    const kill = screen.getAllByTestId('session-tab-kill')[0];
     fireEvent.click(kill);
     expect(useUiStore.getState().activeModal).toBe('kill-confirm');
-  });
-
-  it('draws a pinned session with a filled pin, not just a lit button', () => {
-    renderHeader({ ...session, pinned: true } as Session);
-    const pin = screen.getByRole('button', { name: 'Unpin session' });
-    expect(pin).toHaveAttribute('aria-pressed', 'true');
-    expect(pin.querySelector('path')?.getAttribute('fill')).toBe('currentColor');
   });
 
   it('names the session number for a screen reader and has no status dot', () => {
@@ -2957,7 +2925,7 @@ describe('SessionSwitcher — central badge', () => {
     useUiStore.setState({
       activeModal: null, sessionSortMode: 'room', navPosition: 'top', maximized: false,
       navRailCollapsed: false, selectedRoomIds: new Set(), cardDisplayMode: 'detailed',
-      centralRoomCollapsed: false, pinnedRoomHidden: false, pinnedRoomCollapsed: false, recentRoomCollapsed: false,
+      centralRoomCollapsed: false, pinnedRoomCollapsed: false, recentRoomCollapsed: false,
     } as never);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) }));
     try { localStorage.clear(); } catch { /* ignore */ }
@@ -2993,15 +2961,12 @@ describe('SessionSwitcher — central badge', () => {
       expect(within(header(container)).queryByText(/★/)).toBeNull();
     });
 
-    it('sits after the title actions, so the name still has its actions right after it', () => {
+    it('sits after the name', () => {
       const { container } = renderHeader(makeSession({ central: { ...CENTRAL } }));
       const nameText = container.querySelector('[class*="switcherNameText"]') as HTMLElement;
-      const actions = container.querySelector('[class*="switcherTitleActions"]') as HTMLElement;
       const badge = within(header(container)).getByText('★ global');
 
-      // The name's text sits in the hover peek's trigger span inside the name, so compare the name element itself.
-      expect(actions.previousElementSibling?.contains(nameText)).toBe(true);
-      expect(actions.compareDocumentPosition(badge) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(nameText.compareDocumentPosition(badge) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
     it('is not inside the title element, a button or a link (it is a mark beside the name)', () => {
@@ -3300,6 +3265,10 @@ describe('SessionSwitcher — worker badge', () => {
  * It is not a fourth labelled toggle in the control bar: that group never wraps, is already as wide as the left rail,
  * and a button with a word squeezed the title to nothing in a 1100px top bar (rendered check, Oct 2026).
  */
+function handsOffCalls(): string[] {
+  return vi.mocked(fetch).mock.calls.map((c) => String(c[0])).filter((u) => u.endsWith('/hands-off'));
+}
+
 describe('SessionSwitcher — Hands off', () => {
   // Since Nov 18 2026 the switch shows only on a session that is hands off, so that it can be turned off:
   // these tests start from one.
@@ -3318,8 +3287,11 @@ describe('SessionSwitcher — Hands off', () => {
 
   const renderHeader = (current: Session) =>
     render(<SessionSwitcher currentSession={current} sessions={new Map([[current.sessionId, current]])} onSwitch={vi.fn()} />);
-  const actions = (c: HTMLElement) => c.querySelector('[class*="switcherTitleActions"]') as HTMLElement;
-  const handsOff = (c: HTMLElement) => within(actions(c)).queryByRole('button', { name: 'Hands off' });
+  const actions = (c: HTMLElement) => c.querySelector('[class*="switcherTitleActions"]') as HTMLElement | null;
+  const handsOff = (c: HTMLElement) => {
+    const row = actions(c);
+    return row ? within(row).queryByRole('button', { name: 'Hands off' }) : null;
+  };
 
   beforeEach(() => {
     useSessionStore.setState({ sessions: new Map() } as never);
@@ -3351,16 +3323,12 @@ describe('SessionSwitcher — Hands off', () => {
     expect(handsOff(container)).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('comes right after Pin, before the buttons that annotate the session', () => {
+  // Dec 15 2026: the rest of the title's icon row is gone; Hands off is its only button now.
+  it('is the only button left in the title row', () => {
     const { container } = renderHeader(makeSession());
 
-    const names = within(actions(container)).getAllByRole('button').map((b) => b.getAttribute('aria-label'));
-    const pin = names.findIndex((n) => /pin session/i.test(n ?? ''));
-    expect(pin).toBe(0);
-    expect(names[pin + 1]).toBe('Hands off');
-    // Automation (lite hooks) is the other per-session flag: it follows Hands off.
-    expect(names[pin + 2]).toBe('Automation');
-    expect(names[pin + 3]).toBe('Set session label');
+    const names = within(actions(container) as HTMLElement).getAllByRole('button').map((b) => b.getAttribute('aria-label'));
+    expect(names).toEqual(['Hands off']);
   });
 
   it('shows the flag the session carries', () => {
@@ -3419,8 +3387,9 @@ describe('SessionSwitcher — Hands off', () => {
 
     expect(handsOff(container)).not.toHaveAttribute('aria-busy');
     fireEvent.click(handsOff(container) as HTMLElement);
-    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
-    expect(vi.mocked(fetch).mock.calls[1][0]).toBe('/api/mcp/sessions/s2/hands-off');
+    // Only the hands-off calls: the CENTRAL + menu reads /api/config once for its agents (Dec 17 2026).
+    await vi.waitFor(() => expect(handsOffCalls()).toHaveLength(2));
+    expect(handsOffCalls()[1]).toBe('/api/mcp/sessions/s2/hands-off');
   });
 
   it('is the selected session’s switch, whichever cards the strip lists first', async () => {
@@ -3437,8 +3406,8 @@ describe('SessionSwitcher — Hands off', () => {
 
     fireEvent.click(handsOff(container) as HTMLElement);
 
-    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(fetch).mock.calls[0][0]).toBe('/api/mcp/sessions/s1/hands-off');
+    await vi.waitFor(() => expect(handsOffCalls()).toHaveLength(1));
+    expect(handsOffCalls()[0]).toBe('/api/mcp/sessions/s1/hands-off');
   });
 
   it('is not among the control bar’s labelled toggles any more', () => {
@@ -3453,5 +3422,38 @@ describe('SessionSwitcher — Hands off', () => {
     );
 
     expect(within(screen.getByTestId('controls')).queryByRole('button', { name: 'Hands off' })).toBeNull();
+  });
+});
+
+// Dec 17 2026: in the left rail, ✎ Rename and ☠ Kill moved up to the usage line, before the panel's own buttons, so
+// the title has its row to itself. The top bar keeps them beside the name.
+describe('SessionSwitcher — ✎ and ☠ placement', () => {
+  const session = {
+    sessionId: 'icons-1', title: 'AASC Enhancement', projectName: 'agent-manager', projectPath: '/p',
+    status: 'working', startedAt: Date.now(), lastActivityAt: Date.now(),
+  } as Session;
+  const renderIn = (navPosition: 'left' | 'top') => {
+    useUiStore.setState({ navPosition, maximized: false } as never);
+    const { container } = render(
+      <SessionSwitcher currentSession={session} sessions={new Map([[session.sessionId, session]])} onSwitch={vi.fn()} onClose={vi.fn()} />,
+    );
+    return container;
+  };
+  afterEach(() => useUiStore.setState({ navPosition: 'top' } as never));
+
+  it('puts them on the rail’s usage line, before the panel buttons', () => {
+    const c = renderIn('left');
+    const line = c.querySelector('[class*="switcherUsageLine"]')!;
+    const group = line.querySelector('[class*="switcherSessionButtons"]')!;
+    expect(within(group as HTMLElement).getByRole('button', { name: 'Rename session' })).toBeInTheDocument();
+    expect(within(group as HTMLElement).getByRole('button', { name: /Kill/ })).toBeInTheDocument();
+    expect(group.nextElementSibling?.className).toMatch(/switcherPanelButtons/);
+    expect(c.querySelector('[class*="switcherName"]:not([class*="switcherNameDisplay"]) [aria-label="Rename session"]')).toBeNull();
+  });
+
+  it('keeps them beside the name in the top bar', () => {
+    const c = renderIn('top');
+    expect(c.querySelector('[class*="switcherSessionButtons"]')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Rename session' })).toBeInTheDocument();
   });
 });

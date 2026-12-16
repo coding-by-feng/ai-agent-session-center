@@ -2,7 +2,8 @@
 import { describe, it, expect } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import type { Database } from 'better-sqlite3';
-import { applyAgendaUpdate, applyAgendaToggle, addAgendaFocusColumn, addAgendaProgressColumns } from '../server/agendaTaskChanges.js';
+import { applyAgendaUpdate, applyAgendaToggle, addAgendaFocusColumn, addAgendaProgressColumns, addAgendaSuperfocusColumn, supersededSuperfocus } from '../server/agendaTaskChanges.js';
+import { bodyToTask, taskToBody } from '../src/types/agendaSync.js';
 import type { AgendaTask } from '../src/types/agenda.js';
 
 const NOW = '2026-12-01T00:00:00.000Z';
@@ -72,5 +73,44 @@ describe('In progress and the dragged place (Dec 8 2026)', () => {
     addAgendaProgressColumns(db as unknown as Database);
     addAgendaProgressColumns(db as unknown as Database);
     expect(db.prepare('SELECT * FROM agenda_tasks').all().map((r) => ({ ...r }))).toEqual([{ id: 'a', started_at: null, sort_order: null }]);
+  });
+});
+
+// Dec 15 2026: Superfocus, one task at a time, always in Focus, kept on this Mac.
+describe('Superfocus', () => {
+  it('superfocusing stamps it and puts the task in Focus; again keeps the time', () => {
+    const out = applyAgendaUpdate(base, { superfocused: true }, NOW);
+    expect(out).toMatchObject({ superfocusedAt: NOW, focusedAt: NOW, updatedAt: 'u' });
+    expect(applyAgendaUpdate({ ...out, superfocusedAt: 's' }, { superfocused: true }, 'later').superfocusedAt).toBe('s');
+  });
+  it('Back to Focus keeps Focus; leaving Focus or completing lets Superfocus go', () => {
+    const s = { ...base, focusedAt: 'f', superfocusedAt: 's' };
+    expect(applyAgendaUpdate(s, { superfocused: false }, NOW)).toMatchObject({ focusedAt: 'f' });
+    expect(applyAgendaUpdate(s, { superfocused: false }, NOW)).not.toHaveProperty('superfocusedAt');
+    expect(applyAgendaUpdate(s, { focused: false }, NOW)).not.toHaveProperty('superfocusedAt');
+    expect(applyAgendaUpdate(s, { completed: true }, NOW)).not.toHaveProperty('superfocusedAt');
+    expect(applyAgendaToggle(s, NOW)).not.toHaveProperty('superfocusedAt');
+    expect(applyAgendaUpdate(s, { title: 'N' }, NOW).superfocusedAt).toBe('s');
+  });
+  it('a completed task is never superfocused', () =>
+    expect(applyAgendaUpdate({ ...base, completed: true }, { superfocused: true }, NOW)).not.toHaveProperty('superfocusedAt'));
+  it('the one that had it gives it up, staying in Focus', () => {
+    const tasks = [{ ...base, id: 'x', focusedAt: 'f', superfocusedAt: 's' }, { ...base, id: 'y', focusedAt: 'f' }, { ...base, id: 'z', focusedAt: 'f', superfocusedAt: 'now' }];
+    expect(supersededSuperfocus(tasks, 'z')).toEqual([{ ...base, id: 'x', focusedAt: 'f' }]);
+  });
+  it('a cloud pull keeps it while the task stays open and in Focus, and never sends it', () => {
+    const local = { ...base, focusedAt: 'f', superfocusedAt: '2026-12-01T00:00:00.000Z', createdAt: NOW, updatedAt: NOW };
+    expect(taskToBody(local)).not.toHaveProperty('superfocusedAt');
+    const body = taskToBody({ ...local, focusedAt: NOW });
+    expect(bodyToTask('a', body, undefined, local.superfocusedAt).superfocusedAt).toBe(local.superfocusedAt);
+    expect(bodyToTask('a', { ...body, focusedAt: null }, undefined, local.superfocusedAt)).not.toHaveProperty('superfocusedAt');
+    expect(bodyToTask('a', { ...body, completed: true }, undefined, local.superfocusedAt)).not.toHaveProperty('superfocusedAt');
+  });
+  it('the column is added once', () => {
+    const db = new DatabaseSync(':memory:');
+    db.exec('CREATE TABLE agenda_tasks (id TEXT PRIMARY KEY)');
+    addAgendaSuperfocusColumn(db as unknown as Database);
+    addAgendaSuperfocusColumn(db as unknown as Database);
+    expect((db.prepare('PRAGMA table_info(agenda_tasks)').all() as Array<{ name: string }>).map((c) => c.name)).toEqual(['id', 'superfocused_at']);
   });
 });

@@ -28,6 +28,11 @@ export interface AgendaTask {
   completedAt?: string;   // ISO timestamp
   /** When it was put in Focus; absent = not focused. A completed task never has one. */
   focusedAt?: string;
+  /**
+   * When it became the one Superfocus task (Dec 15 2026); absent = not. At most one task has it, it is always also in
+   * Focus, and completing clears it. Kept on this Mac only: the cloud agenda does not carry it.
+   */
+  superfocusedAt?: string;
   /** When work on it started (Dec 8 2026, the card's ▶ In progress); absent = not in progress. Completing clears it. */
   startedAt?: string;
   /** Its place when dragged (Dec 8 2026): lower comes first, within FOCUS or the list's Manual sort. Absent = never

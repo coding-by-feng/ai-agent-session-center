@@ -272,12 +272,36 @@ describe('sub-rooms in the strip (Dec 14 2026)', () => {
   it('draws sub-rooms right after their parent, in list order, with the parent counting its subtree', () => {
     const items = buildStripItems({ filtered: all, all, rooms, mode: 'room', recentIds: [] });
     const rows = items.filter((i) => i.type === 'room').map((i) => i.type === 'room' && [i.room.id, !!i.sub, i.subtreeCount]);
-    expect(rows).toEqual([['P', false, 3], ['P1', true, undefined], ['P2', true, undefined], ['Q', false, 1]]);
+    expect(rows).toEqual([['P', false, 3], ['P1', true, 1], ['P2', true, 1], ['Q', false, 1]]);
     const p1 = items.find((i) => i.type === 'room' && i.room.id === 'P1');
     const p2 = items.find((i) => i.type === 'room' && i.room.id === 'P2');
     const p = items.find((i) => i.type === 'room' && i.room.id === 'P');
     expect(p1?.type === 'room' && p1.color).toBe('#123456');
     expect(p2?.type === 'room' && p?.type === 'room' && p2.color === p.color).toBe(true);
+  });
+
+  it('lists an empty sub-room only where the caller asks for it, under a parent that shows (Dec 15 2026)', () => {
+    const withEmpty = [...rooms, room('P0', [], { listOrder: 2, parentId: 'P' }), room('E', [], { listOrder: 9 }), room('E1', [], { parentId: 'E' })];
+    const ids = (showEmptySubRoom?: (r: { id: string }) => boolean) =>
+      buildStripItems({ filtered: all, all, rooms: withEmpty, mode: 'room', recentIds: [], showEmptySubRoom })
+        .flatMap((i) => (i.type === 'room' ? [i.room.id] : []));
+    expect(ids()).toEqual(['P', 'P1', 'P2', 'Q']);
+    expect(ids(() => true)).toEqual(['P', 'P1', 'P2', 'P0', 'Q']);
+    expect(ids((r) => r.id !== 'P0')).toEqual(['P', 'P1', 'P2', 'Q']);
+  });
+
+  // Dec 17 2026: any depth.
+  it('draws every level depth first, each with its depth and subtree count, and shows the chain down to a session', () => {
+    const deep = [
+      room('T', [], { listOrder: 0, roomIndex: 0 }),
+      room('T1', [], { listOrder: 0, parentId: 'T' }),
+      room('T11', ['a'], { listOrder: 0, parentId: 'T1' }),
+      room('T111', ['b'], { listOrder: 0, parentId: 'T11' }),
+      room('T2', ['c'], { listOrder: 1, parentId: 'T' }),
+    ];
+    const rows = buildStripItems({ filtered: all, all, rooms: deep, mode: 'room', recentIds: [] })
+      .flatMap((i) => (i.type === 'room' ? [[i.room.id, i.depth ?? 0, i.subtreeCount]] : []));
+    expect(rows).toEqual([['T', 0, 3], ['T1', 1, 2], ['T11', 2, 2], ['T111', 3, 1], ['T2', 1, 1]]);
   });
 
   it('shows a parent with no sessions of its own when a sub-room has one', () => {

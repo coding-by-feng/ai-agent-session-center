@@ -23,6 +23,7 @@ const actions = {
   deleteTask: vi.fn(async () => {}),
   toggleTask: vi.fn(async () => {}),
   setFocused: vi.fn(async () => {}),
+  setSuperfocus: vi.fn(async () => {}),
   exitFocus: vi.fn(async () => {}),
   createTask: vi.fn(async () => true),
   linkSession: vi.fn(async () => true),
@@ -427,5 +428,36 @@ describe('keys', () => {
     act(() => useUiStore.setState({ activeModal: null }));
     act(() => useSessionStore.setState({ selectedSessionId: 's' })); key('x');
     expect(actions.toggleTask).not.toHaveBeenCalled();
+  });
+});
+
+// Dec 15 2026.
+describe('Superfocus', () => {
+  it('shows the one task above Focus, with Back to Focus and the menu item', () => {
+    show([task('a', { focusedAt: iso(0), superfocusedAt: iso(0) }), task('b', { focusedAt: iso(0) }), task('c')]);
+    const block = screen.getByRole('region', { name: 'Superfocus' });
+    expect(within(block).getByText('Task a')).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Focus' })).queryByText('Task a')).toBeNull();
+    fireEvent.click(within(block).getByRole('button', { name: 'Back to Focus' }));
+    expect(actions.setSuperfocus).toHaveBeenCalledWith('a', false);
+  });
+  it('Superfocus mode shows only that card, on this device, until Leave or Esc', () => {
+    show([task('a', { focusedAt: iso(0), superfocusedAt: iso(0) }), task('b', { focusedAt: iso(0) }), task('c')]);
+    fireEvent.click(screen.getByRole('button', { name: 'Superfocus mode' }));
+    expect(screen.queryByText('Task b')).toBeNull();
+    expect(screen.queryByText('Task c')).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Search tasks' })).toBeNull();
+    expect(JSON.parse(localStorage.getItem('aasc.agendaView') ?? '{}').superfocusMode).toBe(true);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.getByText('Task c')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Superfocus mode' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Leave' }));
+    expect(screen.getByText('Task b')).toBeTruthy();
+  });
+  it('with no Superfocus task, the mode shows the whole board', () => {
+    localStorage.setItem('aasc.agendaView', JSON.stringify({ superfocusMode: true }));
+    show([task('c')]);
+    expect(screen.getByText('Task c')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Superfocus' })).toBeNull();
   });
 });

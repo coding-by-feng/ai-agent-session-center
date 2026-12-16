@@ -42,6 +42,9 @@ export const en = {
   // Settings (desktop panel)
   'settings.title': 'Settings',
   'settings.saved': 'SAVED',
+  'settings.search.placeholder': 'Search settings',
+  'settings.search.none': 'No settings match',
+  'settings.search.count': '{count} found',
   'settings.tab.appearance': 'APPEARANCE',
   'settings.tab.sound': 'SOUND',
   'settings.tab.hooks': 'HOOKS',
@@ -62,7 +65,6 @@ export const en = {
   'phone.settings.settings': 'Settings',
   'phone.settings.appearance': 'Appearance',
   'phone.settings.notifications': 'Notifications',
-  'phone.settings.voice': 'Voice',
   'phone.settings.translation': 'Translation',
   'phone.settings.advanced': 'Advanced',
   'phone.settings.selected': 'Selected',

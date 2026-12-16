@@ -1,7 +1,7 @@
 // test/mcp/selfLaunch.test.ts — which launches get a `self` seat (Dec 10 2026), and the "Give every session AASC tools"
 // setting: on by default with central sessions on, saved beside the central-sessions choice without clobbering it, and
 // applied at the next launch (no restart).
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,6 +12,8 @@ import {
   __resetCentralSessionsForTest,
   __resetMcpPortForTest,
   everySessionSetting,
+  selfReachNow,
+  setEverySessionReach,
   isEverySessionEnabled,
   setCentralSessionsEnabled,
   setEverySessionEnabled,
@@ -56,10 +58,24 @@ describe('the setting', () => {
     setCentralSessionsEnabled(true);
     setEverySessionEnabled(false);
     expect(isEverySessionEnabled()).toBe(false);
-    expect(everySessionSetting()).toEqual({ enabled: false });
+    expect(everySessionSetting()).toEqual({ enabled: false, reach: 'project' });
     expect(JSON.parse(readFileSync(process.env.AASC_CENTRAL_SESSIONS_FILE!, 'utf8'))).toEqual({ enabled: true, everySession: false });
     setCentralSessionsEnabled(false);
     expect(JSON.parse(readFileSync(process.env.AASC_CENTRAL_SESSIONS_FILE!, 'utf8'))).toEqual({ enabled: false, everySession: false });
+  });
+
+  it('reaches its project by default, keeps a saved reach beside the rest, and reaches only itself when off or unreadable', () => {
+    const file = process.env.AASC_CENTRAL_SESSIONS_FILE!;
+    expect(selfReachNow()).toBe('project');
+    setEverySessionReach('all');
+    setEverySessionEnabled(true);
+    expect(selfReachNow()).toBe('all');
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ everySession: true, everySessionReach: 'all' });
+    setEverySessionEnabled(false);
+    expect(selfReachNow()).toBe('self');
+    expect(everySessionSetting()).toEqual({ enabled: false, reach: 'all' });
+    writeFileSync(file, JSON.stringify({ everySession: true, everySessionReach: 'the-whole-world' }));
+    expect(selfReachNow()).toBe('self');
   });
 });
 

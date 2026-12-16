@@ -2,6 +2,7 @@
 // (the central's scope, the launch rule on the written and the real path), the permission cap from the central's card
 // (Ruling P4-5), the budgets, the exact POST /terminals body, the route's answers, the own-worker record and the room
 // filing. Nothing here reaches a disk, a process or a real route: the folder, the plan window and /api are stand-ins.
+import { pendingFilings } from '../../server/mcp/pendingFiling.js';
 import { describe, expect, it, vi } from 'vitest';
 import type { Session } from '../../src/types/session.js';
 import {
@@ -36,6 +37,7 @@ const cardOf = (central: CentralRecord, permissionMode: string | null): Session 
   });
 
 interface Setup {
+  centrals?: ReturnType<typeof makeCentral>[];
   central?: CentralRecord;
   /** The central card's permission mode; 'default' when left out. */
   centralMode?: string | null;
@@ -54,6 +56,7 @@ function setup(o: Setup = {}) {
     central,
     sessions: [card, ...(o.sessions ?? [])],
     rooms: o.rooms ?? [],
+    ...(o.centrals === undefined ? {} : { centrals: o.centrals }),
     workers,
     routes: { 'POST /terminals': opened(), 'POST /rooms/ops': filed(), ...o.routes },
   });
@@ -426,11 +429,18 @@ describe('openWorker', () => {
     const w = await openWorker(noWriter.ctx, spec({ roomId: 'r1' }), noWriter.deps);
     expect(noWriter.posts('/rooms/ops')[0].body).toEqual({ type: 'move', sessionId: NEW_TERMINAL, roomId: 'r1' });
     expect(w).toMatchObject({ roomId: 'r1', filed: false, note: ROOM_FILED_LATER });
-    // What is true (Ruling P4-18): nothing files it later; it is the central's own worker, so in its scope.
-    expect(ROOM_FILED_LATER).not.toMatch(/when the AASC window opens|later/);
-    expect(ROOM_FILED_LATER).toMatch(/not in the room/);
+    // Dec 15 2026: the filing waits for a window (pendingFiling.ts); meanwhile it is the central's own worker.
+    expect(ROOM_FILED_LATER).toMatch(/not in the room yet/);
+    expect(ROOM_FILED_LATER).toMatch(/files it once one is/);
     expect(ROOM_FILED_LATER).toMatch(/your own worker/);
-    expect(ROOM_FILED_LATER).toMatch(/scope/);
+    expect(pendingFilings.list()).toEqual([expect.objectContaining({ terminalId: NEW_TERMINAL, roomId: 'r1' })]);
+    // Security review (Dec 15 2026): once the session is in a room (the person filed it), the retry stops, unsent.
+    rooms[1] = makeRoom('r2', [NEW_TERMINAL]);
+    const before = noWriter.posts('/rooms/ops').length;
+    await pendingFilings.tick();
+    expect(pendingFilings.list()).toEqual([]);
+    expect(noWriter.posts('/rooms/ops')).toHaveLength(before);
+    pendingFilings.stop();
     expect(noWriter.workers.of(noWriter.central.centralId)).toHaveLength(1);
 
     const writer = setup({ rooms });
@@ -462,6 +472,31 @@ describe('openWorker', () => {
     const other = setup({ central, rooms });
     expect((await refused(openWorker(other.ctx, spec({ roomId: 'r2' }), other.deps))).code).toBe('DENIED');
     expect(other.client.calls).toEqual([]);
+  });
+
+  it('a room central opens a session straight into a sub-room of its room (Dec 15 2026)', async () => {
+    const central = makeCentral('room', 'r1', { terminalId: 'term-c' });
+    const rooms = [
+      makeRoom('r1', ['card-central-1']),
+      { ...makeRoom('r1a', []), parentId: 'r1' },
+      { ...makeRoom('r2a', []), parentId: 'r2' },
+      makeRoom('r2', []),
+    ];
+    const own = setup({ central, rooms });
+    const w = await openWorker(own.ctx, spec({ roomId: 'r1a' }), own.deps);
+    expect(own.posts('/rooms/ops')[0].body).toEqual({ type: 'move', sessionId: NEW_TERMINAL, roomId: 'r1a' });
+    expect(w).toMatchObject({ roomId: 'r1a', filed: true });
+
+    const other = setup({ central, rooms });
+    expect((await refused(openWorker(other.ctx, spec({ roomId: 'r2a' }), other.deps))).code).toBe('DENIED');
+
+    // A sub-room with its own live central is that central's to fill: nothing opens.
+    const sub = makeCentral('room', 'r1a', { centralId: 'sub-1' });
+    const served = setup({ central, rooms, centrals: [central, sub] });
+    const refusal = await refused(openWorker(served.ctx, spec({ roomId: 'r1a' }), served.deps));
+    expect(refusal.code).toBe('DENIED');
+    expect(refusal.hint).toContain('sub-1');
+    expect(served.client.calls).toEqual([]);
   });
 
   it('route 429 maps to BUDGET', async () => {

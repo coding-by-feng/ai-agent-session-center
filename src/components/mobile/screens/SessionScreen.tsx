@@ -26,7 +26,8 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react
 import type { Session } from '@/types';
 import { Button, EmptyState, Screen, SegmentedControl, useScreenSlot } from '../kit';
 import { ChevronRightIcon, EllipsisIcon } from '../kit/kitIcons';
-import { ExitFullscreenIcon } from '../phoneIcons';
+import { ExitFullscreenIcon, PhoneCallIcon } from '../phoneIcons';
+import { sessionCallBlocker, sessionCallUrl } from '@/lib/voice/sessionCall';
 import { FullscreenIcon } from '../chat/chatIcons';
 import { useMoreToTheRight } from '@/hooks/useMoreToTheRight';
 import { openBackLayer } from '@/lib/backLayers';
@@ -264,6 +265,7 @@ function SessionFrame({ session, segment }: { session: Session; segment: Session
     popScreens(Math.max(1, sessionRunOnTop(stacks[tab], sessionId)));
   }, [popScreens, sessionId]);
 
+  const callUrl = sessionCallUrl(session, `${window.location.pathname}${window.location.search}`);
   const panelId = `session-panel-${sessionId}`;
   const segmentIds = `session-segment-${sessionId}`;
   useSelectedTabInView(segmentIds, shown);
@@ -281,9 +283,18 @@ function SessionFrame({ session, segment }: { session: Session; segment: Session
       chrome={!full}
       testId={terminalScreen ? 'phone-session-terminal' : 'phone-session'}
       actions={(
-        <button type="button" className={styles.navAction} onClick={() => setActionsOpen(true)} aria-label="Session actions" aria-haspopup="dialog">
-          <EllipsisIcon />
-        </button>
+        <>
+          {/* Call this session (Dec 16 2026): the ⋯ menu's call, one tap away. In the app only, for a Claude or Codex
+              session that can be called now; otherwise the ⋯ menu still says why. */}
+          {callUrl && !sessionCallBlocker(session) && (
+            <button type="button" className={styles.navAction} onClick={() => window.location.assign(callUrl)} aria-label="Call this session" data-testid="session-call">
+              <PhoneCallIcon />
+            </button>
+          )}
+          <button type="button" className={styles.navAction} onClick={() => setActionsOpen(true)} aria-label="Session actions" aria-haspopup="dialog">
+            <EllipsisIcon />
+          </button>
+        </>
       )}
       banner={(
         <>

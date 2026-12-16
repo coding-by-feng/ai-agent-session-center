@@ -39,4 +39,18 @@ describe('ProjectTab — preferInitialFile', () => {
     await waitFor(() => expect(readFile).toHaveBeenCalled());
     expect(readFile.mock.calls.map((c) => c[1])).toEqual(['old.ts']);
   });
+
+  // Dec 15 2026: a video outside the session's folder opened a sub-tab saying "Select a file from the tree":
+  // the tab's own first save of an empty list was read back as "the person closed every file".
+  it('a new sub-tab with nothing saved opens its file', async () => {
+    render(<MemoryRouter><ProjectTab projectPath="/movies" persistId="s1:sub-1" initialPath="full.mp4" initialIsFile /></MemoryRouter>);
+    await waitFor(() => expect(readFile.mock.calls.map((c) => c[1])).toEqual(['full.mp4']));
+  });
+
+  it('a sub-tab whose files were all closed stays empty', async () => {
+    localStorage.setItem('agent-manager:file-tabs:s1:sub-1', JSON.stringify({ tabs: [], active: null }));
+    render(<MemoryRouter><ProjectTab projectPath="/movies" persistId="s1:sub-1" initialPath="full.mp4" initialIsFile /></MemoryRouter>);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(readFile).not.toHaveBeenCalled();
+  });
 });

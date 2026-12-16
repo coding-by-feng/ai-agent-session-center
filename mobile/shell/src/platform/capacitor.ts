@@ -19,7 +19,7 @@ import { detectFormFactor, readFormFactorProbe } from '../formFactor.js';
 import type { Haptic } from '../haptics.js';
 import type { BrowseResult } from '../lanRescan.js';
 import type { HttpRequester } from '../http.js';
-import type { AuthSession, CallBubble, CallLayer, PushHost, RawShare, ShellDeps, ShellOs } from '../native.js';
+import type { AuthSession, CallAudio, CallBubble, CallLayer, ComputerViews, PushHost, RawShare, ShellDeps, ShellOs } from '../native.js';
 import type { PushPermission } from '../pushRegistration.js';
 import type { HttpClient, HttpResponse } from '../pairingClient.js';
 
@@ -62,10 +62,40 @@ interface CallLayerPlugin {
   addListener(event: 'expand', listener: (data: { url?: string | null }) => void): Promise<{ remove(): Promise<void> }>;
 }
 
+/** Background calls (Dec 15 2026): CallAudioPlugin.swift / CallAudioPlugin.kt. */
+interface CallAudioPlugin {
+  start(): Promise<{ started?: boolean }>;
+  stop(): Promise<void>;
+  addListener(event: 'interruption', listener: (data: { began?: boolean }) => void): Promise<{ remove(): Promise<void> }>;
+  addListener(event: 'end', listener: () => void): Promise<{ remove(): Promise<void> }>;
+}
+
 const DeviceVault = registerPlugin<DeviceVaultPlugin>('DeviceVault');
 const ShellBridge = registerPlugin<ShellBridgePlugin>('ShellBridge');
 const AuthSessionNative = registerPlugin<AuthSessionPlugin>('AuthSession');
 const CallLayerNative = registerPlugin<CallLayerPlugin>('CallLayer');
+const CallAudioNative = registerPlugin<CallAudioPlugin>('CallAudio');
+
+/** Dec 16 2026: ComputerViewsPlugin.swift / ComputerViewsPlugin.kt. */
+interface ComputerViewsPlugin {
+  open(options: { id: string; url: string }): Promise<void>;
+  preload(options: { id: string; url: string }): Promise<void>;
+  show(options: { id: string }): Promise<{ shown?: boolean }>;
+  hideAll(): Promise<void>;
+  drop(options: { id: string }): Promise<void>;
+  addListener(event: 'shell', listener: (data: { url?: string | null }) => void): Promise<{ remove(): Promise<void> }>;
+}
+const ComputerViewsNative = registerPlugin<ComputerViewsPlugin>('ComputerViews');
+
+/** One kept-loaded WebView per computer (native). */
+const views: ComputerViews = {
+  open: (id, url) => ComputerViewsNative.open({ id, url }),
+  preload: (id, url) => ComputerViewsNative.preload({ id, url }),
+  show: async (id) => (await ComputerViewsNative.show({ id })).shown === true,
+  hideAll: () => ComputerViewsNative.hideAll(),
+  drop: (id) => ComputerViewsNative.drop({ id }),
+  onShell: (listener) => void ComputerViewsNative.addListener('shell', (data) => { if (typeof data?.url === 'string') listener(data.url); }),
+};
 
 const urlOf = (res: { url?: string | null } | undefined): string | null => (typeof res?.url === 'string' ? res.url : null);
 
@@ -76,6 +106,14 @@ const callLayer: CallLayer = {
   close: async () => urlOf(await CallLayerNative.close()),
   bubble: (bubble) => void CallLayerNative.bubble(bubble).catch(() => undefined),
   onExpand: (listener) => void CallLayerNative.addListener('expand', (data) => listener(urlOf(data))),
+};
+
+/** A live call's audio in the background (audio session / microphone foreground service). */
+const callAudio: CallAudio = {
+  start: async () => (await CallAudioNative.start()).started === true,
+  stop: () => void CallAudioNative.stop().catch(() => undefined),
+  onInterruption: (listener) => void CallAudioNative.addListener('interruption', (data) => listener(data.began === true)),
+  onEnd: (listener) => void CallAudioNative.addListener('end', () => listener()),
 };
 
 /** Google sign-in's sheet; anything but a URL string is a cancel. */
@@ -226,6 +264,10 @@ export function capacitorDeps(): ShellDeps {
           authSession,
           // Nov 22 2026: Minimize floats the call over the Mac's page.
           callLayer,
+          // Dec 15 2026: a live call keeps going with the app in the background or the phone locked.
+          callAudio,
+          // Dec 16 2026: one loaded page per computer; a chip switches without a reload.
+          views,
         }
       : {}),
     ...(os === 'android'

@@ -16,6 +16,10 @@ export interface McpConfirmView {
   summary: string;            // AASC's words, <= 300
   detail: string | null;      // central-written text the person judges, <= 2000, shown verbatim
   targetSessionId: string | null; createdAt: number; expiresAt: number;
+  /** The plain session that asks (Dec 15 2026); absent when a central does. */
+  fromSessionId?: string;
+  /** This card allows this call only: no "Always allow". */
+  once?: true;
 }
 export interface McpConfirmMessage { type: typeof MCP_CONFIRM; confirm: McpConfirmView }
 export interface McpConfirmResolvedMessage { type: typeof MCP_CONFIRM_RESOLVED; cardId: string; state: Exclude<McpConfirmState, 'pending'> }

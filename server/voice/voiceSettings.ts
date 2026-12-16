@@ -3,7 +3,7 @@
 //
 // The key is the person's own and lives only on this Mac: written owner-only (0600), atomically, and never sent to
 // any client (publicVoiceSettings carries only whether one is set and its last four characters). There is no
-// fallback to an ambient OPENAI_API_KEY, the same rule as the Google TTS key (tts-voice-output.md).
+// fallback to an ambient OPENAI_API_KEY.
 
 import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'fs';
 import { join, dirname } from 'path';

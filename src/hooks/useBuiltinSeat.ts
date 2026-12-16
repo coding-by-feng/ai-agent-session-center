@@ -13,9 +13,13 @@ import type { BuiltinSeatId } from '@/types';
 
 export const SEAT_NAMES: Record<BuiltinSeatId, string> = { global: 'Global', agenda: 'Agenda', cleanup: 'Cleanup' };
 
-/** The agents a seat can start with (Dec 8 2026): Agenda runs Claude only. */
-export type SeatCli = 'claude' | 'codex';
-export const SEAT_CLIS: Record<BuiltinSeatId, readonly SeatCli[]> = { global: ['claude', 'codex'], agenda: ['claude'], cleanup: ['claude', 'codex'] };
+/** The agents a seat can start with (Dec 8 2026; OpenCode Dec 17 2026): Agenda runs Claude only. */
+export type SeatCli = 'claude' | 'codex' | 'opencode';
+export const SEAT_CLIS: Record<BuiltinSeatId, readonly SeatCli[]> = {
+  global: ['claude', 'codex', 'opencode'],
+  agenda: ['claude'],
+  cleanup: ['claude', 'codex', 'opencode'],
+};
 
 /** Shared, so the strip and the AGENDA tab show one state. */
 export const useSeatStarts = create<{ starting: Partial<Record<BuiltinSeatId, boolean>>; errors: Partial<Record<BuiltinSeatId, string>> }>(
@@ -71,4 +75,23 @@ export function useBuiltinSeat(seat: BuiltinSeatId) {
   /** Start it with this agent (kept for the next start); opens the running one when it already runs. */
   const startWith = useCallback(async (cli: SeatCli): Promise<string | null> => sessionId ?? requestStart(seat, cli), [sessionId, seat]);
   return { sessionId, starting, error, open, startWith, lastCli };
+}
+
+/**
+ * Start one more Global central with this agent (Dec 16 2026, `POST /api/mcp/builtin/global/another`): its session id,
+ * or null with the reason. It holds no seat, so its state is the caller's own.
+ */
+export async function requestAnotherGlobal(cli: SeatCli): Promise<{ sessionId: string } | { error: string }> {
+  try {
+    const res = await fetch('/api/mcp/builtin/global/another', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ another: true, cli }),
+    });
+    const body = (await res.json().catch(() => ({}))) as { sessionId?: unknown; error?: unknown };
+    if (res.ok && typeof body.sessionId === 'string') return { sessionId: body.sessionId };
+    return { error: typeof body.error === 'string' ? body.error : 'AASC refused to start it.' };
+  } catch {
+    return { error: 'AASC could not be reached.' };
+  }
 }

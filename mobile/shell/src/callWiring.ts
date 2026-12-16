@@ -4,7 +4,7 @@
 // Minimize lays the Mac's page and a draggable bubble over the call, which keeps running underneath.
 import { openSession } from './pairingClient.js';
 import { forgetMac, reach } from './shellFlows.js';
-import type { CallLayer, ShellDeps } from './native.js';
+import type { CallAudio, CallLayer, ShellDeps } from './native.js';
 import { readMacCredentials, type SavedMac } from './savedMacs.js';
 import type { Actions, Screen } from './ui/screen.js';
 import {
@@ -37,6 +37,8 @@ export interface CallHost {
   now(): number;
   /** The floating call (Nov 22 2026); absent in the browser build, where Minimize keeps the compact bar. */
   layer?: CallLayer | null;
+  /** Keeps the call going with the app in the background (Dec 15 2026); absent in the browser build. */
+  audio?: CallAudio | null;
   /** Gives the Mac page shown over the call this call's sign-in (the session cookie). */
   setCookie?(origin: string, token: string): Promise<void>;
   /** The ＋ Add sheet (Nov 24 2026); callAddSheet.ts by default. */
@@ -94,6 +96,9 @@ export function createCallWiring(host: CallHost): CallWiring {
   let uploads: Promise<void> = Promise.resolve();
   /** Bumped by each add or removal here, so a progress read that started before it can't undo it. */
   let localEdits = 0;
+  const audio = host.audio ?? null;
+  /** The background audio was started for the call now on (stopped once, by hangUp). */
+  let audioOn = false;
 
   /** host.update, and the bubble follows while the call floats. */
   function update(patch: Partial<CallScreen>): void {
@@ -114,6 +119,19 @@ export function createCallWiring(host: CallHost): CallWiring {
     floated = false;
     remember(await layer.close().catch(() => null));
   }
+
+  // A phone call or an alarm took the audio: pause, as the person's own Pause does, so AASC doesn't talk over it or
+  // wait for an answer it can't hear. Resume stays theirs: the call may have ended the conversation's thread.
+  audio?.onInterruption((began) => {
+    const s = host.screen();
+    if (!began || s.name !== 'call' || s.phase !== 'live' || s.paused) return;
+    rtc?.setPaused(true);
+    update({ paused: true });
+  });
+  // The ongoing-call notification's End.
+  audio?.onEnd(() => {
+    if (host.screen().name === 'call') leave();
+  });
 
   layer?.onExpand((url) => {
     if (!floated) return;
@@ -137,6 +155,10 @@ export function createCallWiring(host: CallHost): CallWiring {
     poller = null;
     rtc?.close();
     rtc = null;
+    if (audioOn) {
+      audioOn = false;
+      audio?.stop();
+    }
     const ended = live;
     live = null;
     if (ended) void requestEnd(host.requester, ended.line, ended.callId);
@@ -199,6 +221,12 @@ export function createCallWiring(host: CallHost): CallWiring {
       return;
     }
     if (!onCall(my)) { call.close(); return; }
+    // The mic is open and the app is in front: the moment a background call may begin (Android's microphone
+    // service needs both). A refusal leaves the call working while the app is in front, as before.
+    if (audio && !audioOn) {
+      audioOn = true;
+      void audio.start().catch(() => false);
+    }
 
     const started = await requestCall(host.requester, opened.line, offer, session?.id);
     if (!onCall(my)) {
@@ -233,6 +261,11 @@ export function createCallWiring(host: CallHost): CallWiring {
         const merged = addCentralReplies(s.lines, seenReplies, progress.replies);
         seenReplies = merged.seen;
         if (progress.central?.cli) centralCli = progress.central.cli;
+        // A spoken "pause the call" (Dec 15 2026): the Mac heard it, this phone holds the mic.
+        if (progress.pause && s.phase === 'live' && !s.paused) {
+          rtc?.setPaused(true);
+          update({ paused: true });
+        }
         // The Mac's list is the truth: the next question takes everything that waited (Nov 24 2026).
         update({ central: centralOnScreen(progress.central, host.now()), tasks: progress.tasks, lines: [...merged.lines], ...(editsAtRead === localEdits ? { pending: progress.pending } : {}) });
       });

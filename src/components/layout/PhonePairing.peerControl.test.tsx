@@ -10,6 +10,7 @@ vi.mock('@/components/ui/ToastContainer', () => ({ showToast: vi.fn() }));
 
 const LABEL = 'Its centrals can read shared sessions';
 const PEER_ASK_LABEL = '…and ask them questions';
+const PEER_ACT_LABEL = '…and act on their sessions';
 
 function json(status: number, body: unknown) {
   return Promise.resolve({ ok: status < 400, status, json: async () => body });
@@ -23,7 +24,7 @@ function device(overrides: Partial<PairedPhone>): PairedPhone {
   };
 }
 
-let levels: Record<string, 'off' | 'read' | 'ask'>;
+let levels: Record<string, 'off' | 'read' | 'ask' | 'act'>;
 let peerStatus: number;
 let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -46,7 +47,7 @@ beforeEach(() => {
       });
     }
     if (url === '/api/peer-control/computers/c1' && init?.method === 'PUT') {
-      levels.c1 = (JSON.parse(String(init.body)) as { level: 'off' | 'read' | 'ask' }).level;
+      levels.c1 = (JSON.parse(String(init.body)) as { level: 'off' | 'read' | 'ask' | 'act' }).level;
       return json(200, { success: true, data: { computerId: 'c1', level: levels.c1 } });
     }
     return json(404, { error: 'Not found' });
@@ -90,6 +91,27 @@ describe('PhonePairing — what a paired computer’s centrals may read here', (
     fireEvent.click(screen.getByLabelText(LABEL));
     await waitFor(() => expect(screen.queryByLabelText(PEER_ASK_LABEL)).toBeNull());
     expect(levels.c1).toBe('off');
+  });
+
+  // Dec 15 2026: R3's third box, shown only once asking is on.
+  it('shows "…and act on their sessions" only once asking is on, and saves act, then ask again', async () => {
+    levels.c1 = 'read';
+    render(<PhonePairing />);
+    expect(await screen.findByLabelText(PEER_ASK_LABEL)).toBeTruthy();
+    expect(screen.queryByLabelText(PEER_ACT_LABEL)).toBeNull();
+    fireEvent.click(screen.getByLabelText(PEER_ASK_LABEL));
+    // Each box is disabled while a save runs; a click then would be dropped, so wait for it to be ready.
+    const ready = async (label: string): Promise<HTMLInputElement> => {
+      await waitFor(() => expect((screen.getByLabelText(label) as HTMLInputElement).disabled).toBe(false), { timeout: 3_000 });
+      return screen.getByLabelText(label) as HTMLInputElement;
+    };
+    await screen.findByLabelText(PEER_ACT_LABEL, undefined, { timeout: 3_000 });
+    fireEvent.click(await ready(PEER_ACT_LABEL));
+    await waitFor(() => expect(levels.c1).toBe('act'), { timeout: 3_000 });
+    await waitFor(() => expect((screen.getByLabelText(PEER_ACT_LABEL) as HTMLInputElement).checked).toBe(true), { timeout: 3_000 });
+    expect((screen.getByLabelText(PEER_ASK_LABEL) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(await ready(PEER_ACT_LABEL));
+    await waitFor(() => expect(levels.c1).toBe('ask'), { timeout: 3_000 });
   });
 
   it('draws nothing when this server or device can’t say', async () => {

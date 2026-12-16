@@ -119,7 +119,7 @@ function rowView(ctx: ToolContext, t: TaskRecord) {
 }
 
 /** What a state means for the central, and what to do about it. AASC's own words. */
-function stateWords(t: TaskRecord): string {
+function stateWords(t: TaskRecord, plainSession: boolean): string {
   switch (t.state) {
     case 'queued':
       return `AASC has recorded it. It waits for its session to be ready, then types the prompt; a session that has not reported in yet (session_get shows started: false) gets up to ${NEW_WORKER_START_MINUTES} minutes.`;
@@ -128,6 +128,8 @@ function stateWords(t: TaskRecord): string {
     case 'running':
       return 'The session is working on it.';
     case 'blocked':
+      // A plain session has no tool that answers another's dialog (Dec 15 2026).
+      if (plainSession) return 'The session waits on a dialog during the task: the person answers it in AASC, so tell them.';
       return 'The session waits on a dialog during the task. request_list shows it; request_answer answers it (or the person can).';
     case 'stalled':
       return 'Its turn ended on an API fault (a rate limit, an overload or the network). It goes on when the turn is continued (a resume prompt); any other prompt ends it failed. task_cancel ends it.';
@@ -160,7 +162,7 @@ const VERBS: Readonly<Record<TaskState, string>> = {
 
 /** `T12 is done (session 3f2a1b9c). The session finished…` and, when there is an answer, its fenced block. */
 function taskText(ctx: ToolContext, t: TaskRecord): string {
-  const head = `${t.taskId} ${VERBS[t.state]} (session ${refOf(ctx)(t.sessionId)}). ${stateWords(t)}`;
+  const head = `${t.taskId} ${VERBS[t.state]} (session ${refOf(ctx)(t.sessionId)}). ${stateWords(t, ctx.central.kind === 'self')}`;
   return t.state === 'done' && t.answer !== null ? `${head}\n${t.answer}` : head;
 }
 

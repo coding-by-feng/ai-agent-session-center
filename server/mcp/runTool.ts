@@ -32,6 +32,8 @@ import {
   type ConfirmBook,
   type PendingConfirm,
 } from './confirm.js';
+import { selfAsk } from './selfAsk.js';
+import { SELF_ASK_TOOLS, selfCardOf } from './selfReach.js';
 import { grantableRisk, grants as serverGrants, type GrantStore } from './grants.js';
 import { unwired } from './deliver.js';
 import { phoneMayAnswer, shareable } from './phoneAnswerable.js';
@@ -285,7 +287,8 @@ async function recheck(
 }
 
 /**
- * For a tool whose risk waits for the person (WAITS_FOR_PERSON): returns when it may run, or throws. One without
+ * For a tool whose risk waits for the person (WAITS_FOR_PERSON), or one a plain session may call only with the person's
+ * allow (selfReach.ts SELF_ASK_TOOLS; its card is selfAsk.ts's, and no standing grant skips it): returns when it may run, or throws. One without
  * `confirm` is UNAVAILABLE (fails closed). A call carrying `approved` (a consumed record of this tool and this central:
  * `confirm_wait`'s) is rechecked and passes. Otherwise the tool's `confirm` says what to ask (null: nothing; it may
  * refuse first). A closed Mac window is NO_WINDOW, unless a paired phone may answer the card (phoneAnswerable.ts) and
@@ -302,9 +305,11 @@ async function gate(
   audit: Audit,
   person: PersonBox,
 ): Promise<void> {
-  if (!WAITS_FOR_PERSON.has(tool.risk)) return;
+  // A plain session (Dec 15 2026): typing into another session or opening one waits for the person, each time.
+  const selfAsks = ctx.central.kind === 'self' && SELF_ASK_TOOLS.has(tool.name);
+  if (!selfAsks && !WAITS_FOR_PERSON.has(tool.risk)) return;
   const book = bookOf(run.deps);
-  const confirm = tool.confirm?.bind(tool);
+  const confirm: ToolDef['confirm'] = selfAsks ? (a, c) => selfAsk(tool.name, a, c) : tool.confirm?.bind(tool);
   if (confirm === undefined) {
     log.warn('mcp', `The ${tool.risk} tool ${tool.name} has no confirm: refused`);
     throw new ToolError('UNAVAILABLE', 'That tool cannot ask the person in this build.', 'Tell the person.');
@@ -320,7 +325,8 @@ async function gate(
   const ask = await confirm(args, ctx);
   if (ask === null) return;
   // "Always allow" (grants.ts): the person said yes to this central calling this tool, for good. Only the card is
-  // skipped; the tool's own rails already ran or run as for any call. Never for an outward tool.
+  // skipped; the tool's own rails already ran or run as for any call. Never for an outward tool. Dec 16 2026: a plain
+  // session's seat too (the person's choice), for that session and that action; its `selfAsk` rails ran just above.
   if (grantableRisk(tool.risk) && grantsOf(run.deps).has(run.centralId, tool.name)) {
     audit.granted(ask.summary, ask.targetSessionId ?? null);
     person.allowed = true;
@@ -346,6 +352,9 @@ async function gate(
     detail: ask.detail ?? null,
     targetSessionId: ask.targetSessionId ?? null,
     fingerprint: ask.fingerprint ?? null,
+    fromSessionId: selfCardOf(ctx.central, ctx.sessions())?.sessionId ?? null,
+    // Dec 16 2026: a plain session's card offers Always allow too (no longer `once`).
+    once: false,
   });
   audit.asked(record);
   const state = await book.wait(record.confirmId, run.centralId, ASK_WAIT_MS, ctx.signal);
@@ -406,7 +415,7 @@ export async function runTool(
   const audit = auditFor(tool, run);
   const person: PersonBox = { allowed: false, answeredOn: null };
   try {
-    const ctx = contextFor(run.centralId, run.deps, run.signal, audit, approver(run), () => person.allowed);
+    const ctx = contextFor(run.centralId, run.deps, run.signal, audit, approver(run), () => person.allowed, tool.name);
     if (tool.risk !== 'read' && run.deps.deliver === undefined) throw unwired();
     await gate(tool, args, ctx, run, audit, person);
     const result = withAllow(await tool.run(args, ctx), person);
