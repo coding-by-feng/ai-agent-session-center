@@ -353,6 +353,9 @@ it('remoteAccess accepts every state the server can send', async () => {
   for (const patch of [
     { platform: 'android', status: 'pending', lastPath: 'lan' },
     { platform: 'ios', status: 'active', lastPath: null, lastPathAt: null, tailnetSentAt: null },
+    // A paired computer (Oct 28 2026) is listed too: one such row used to fail the whole read,
+    // so a Mac with another computer paired showed "Couldn't read Remote access." (Dec 17 2026).
+    { platform: 'desktop', status: 'active', lastPath: 'tailnet' },
   ]) {
     vi.stubGlobal('fetch', answerWith({ ...view, phones: [{ ...phone, ...patch }] }));
     await expect(cloudApi.remoteAccess()).resolves.toMatchObject({ phones: [patch] });

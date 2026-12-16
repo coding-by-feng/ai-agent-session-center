@@ -223,7 +223,8 @@ const remotePhone = z
   .object({
     id: z.string(),
     label: z.string(),
-    platform: z.enum(['ios', 'android']),
+    // 'desktop' = a paired computer: the server lists it (PhoneReachView), so the page must read it.
+    platform: z.enum(['ios', 'android', 'desktop']),
     status: z.enum(['pending', 'active']),
     hasTailnet: z.boolean(),
     tailnetSentAt: z.number().nullable(),
