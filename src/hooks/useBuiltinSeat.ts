@@ -72,3 +72,22 @@ export function useBuiltinSeat(seat: BuiltinSeatId) {
   const startWith = useCallback(async (cli: SeatCli): Promise<string | null> => sessionId ?? requestStart(seat, cli), [sessionId, seat]);
   return { sessionId, starting, error, open, startWith, lastCli };
 }
+
+/**
+ * Start one more Global central with this agent (Dec 16 2026, `POST /api/mcp/builtin/global/another`): its session id,
+ * or null with the reason. It holds no seat, so its state is the caller's own.
+ */
+export async function requestAnotherGlobal(cli: SeatCli): Promise<{ sessionId: string } | { error: string }> {
+  try {
+    const res = await fetch('/api/mcp/builtin/global/another', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ another: true, cli }),
+    });
+    const body = (await res.json().catch(() => ({}))) as { sessionId?: unknown; error?: unknown };
+    if (res.ok && typeof body.sessionId === 'string') return { sessionId: body.sessionId };
+    return { error: typeof body.error === 'string' ? body.error : 'AASC refused to start it.' };
+  } catch {
+    return { error: 'AASC could not be reached.' };
+  }
+}

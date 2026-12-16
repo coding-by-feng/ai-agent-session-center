@@ -28,7 +28,7 @@ import { ROOM_COLOR_PALETTE, roomColor } from '@/lib/roomColor';
 import { moveSessionToRoom, sendRoomOp } from '@/lib/roomOps';
 import { deleteRoomMessage } from '@/lib/roomDeleteMessage';
 import { roomsInListOrder } from '@/lib/roomOrder';
-import { childRoomsOf } from '@/lib/roomTree';
+import { childRoomsOf, isSubRoom, roomsInTreeOrder } from '@/lib/roomTree';
 import { useIsRoomWriter } from '@/lib/roomSync';
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import { useRoomStore, type Room } from '@/stores/roomStore';
@@ -85,7 +85,7 @@ interface MoveToRoomSheetProps {
 export function MoveToRoomSheet({ sessionId, onClose, onManage }: MoveToRoomSheetProps) {
   const session = useSessionStore((s) => (sessionId ? s.sessions.get(sessionId) : undefined));
   const rooms = useRoomStore((s) => s.rooms);
-  const ordered = useMemo(() => roomsInListOrder(rooms), [rooms]);
+  const ordered = useMemo(() => roomsInTreeOrder(roomsInListOrder(rooms)), [rooms]);
   const isWriter = useIsRoomWriter();
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -144,8 +144,10 @@ export function MoveToRoomSheet({ sessionId, onClose, onManage }: MoveToRoomShee
             </li>
             {ordered.map((room) => {
               const here = room.id === current?.id;
+              // A sub-room sits indented under its parent (Dec 15 2026); its name says whose it is to a screen reader.
+              const parent = isSubRoom(rooms, room) ? rooms.find((r) => r.id === room.parentId) : undefined;
               return (
-                <li key={room.id}>
+                <li key={room.id} className={parent ? styles.subRoom : undefined} data-sub-room={parent ? 'true' : undefined}>
                   <button
                     type="button"
                     className={styles.option}
@@ -154,7 +156,7 @@ export function MoveToRoomSheet({ sessionId, onClose, onManage }: MoveToRoomShee
                     onClick={() => (here ? onClose() : void moveTo(room.id, room.name))}
                   >
                     <Swatch color={roomColor(room)} />
-                    <span className={styles.optionName}>{room.name}</span>
+                    <span className={styles.optionName}>{room.name}{parent && <span className={styles.srOnly}>, in {parent.name}</span>}</span>
                     <span className={styles.optionState}>{here ? 'Current' : sessionCount(room.sessionIds.length)}</span>
                   </button>
                 </li>
@@ -194,7 +196,7 @@ export function MoveToRoomSheet({ sessionId, onClose, onManage }: MoveToRoomShee
 
 export function ManageRoomsSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const rooms = useRoomStore((s) => s.rooms);
-  const ordered = useMemo(() => roomsInListOrder(rooms), [rooms]);
+  const ordered = useMemo(() => roomsInTreeOrder(roomsInListOrder(rooms)), [rooms]);
   const isWriter = useIsRoomWriter();
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -242,7 +244,7 @@ export function ManageRoomsSheet({ open, onClose }: { open: boolean; onClose: ()
           ) : (
             <ul className={styles.rooms} role="list">
               {ordered.map((room) => (
-                <RoomCard key={room.id} room={room} onDelete={setDeleting} />
+                <RoomCard key={room.id} room={room} onDelete={setDeleting} sub={isSubRoom(rooms, room)} />
               ))}
             </ul>
           )}
@@ -374,9 +376,11 @@ interface RoomCardProps {
   initialMode?: CardMode;
   /** Called once a rename or colour is applied (or handed to the Mac). */
   onDone?: () => void;
+  /** A sub-room: drawn indented under its parent (Dec 15 2026). */
+  sub?: boolean;
 }
 
-function RoomCard({ room, onDelete, initialMode = 'view', onDone }: RoomCardProps) {
+function RoomCard({ room, onDelete, initialMode = 'view', onDone, sub = false }: RoomCardProps) {
   const isWriter = useIsRoomWriter();
   const [mode, setMode] = useState<CardMode>(initialMode);
   const finish = () => {
@@ -417,7 +421,7 @@ function RoomCard({ room, onDelete, initialMode = 'view', onDone }: RoomCardProp
   };
 
   return (
-    <li className={styles.room} style={{ '--room-color': color } as CSSProperties}>
+    <li className={sub ? `${styles.room} ${styles.subRoom}` : styles.room} data-sub-room={sub ? 'true' : undefined} style={{ '--room-color': color } as CSSProperties}>
       <div className={styles.roomHead}>
         <Swatch color={color} />
         <span className={styles.roomName}>{room.name}</span>

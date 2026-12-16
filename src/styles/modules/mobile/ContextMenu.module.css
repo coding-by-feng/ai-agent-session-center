@@ -19,6 +19,8 @@
   top: var(--menu-top, 0);
   min-width: 220px;
   max-width: min(320px, calc(100vw - 16px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+  /* A path or URL has no break point: wrap it inside the box (floatingTextWrap.test.ts). */
+  overflow-wrap: break-word;
   /* placeMenuAtPoint's room inside the safe area (Oct 24 2026); the list scrolls past it. */
   max-height: var(--menu-max-height, calc(100dvh - 16px));
   overscroll-behavior: contain;

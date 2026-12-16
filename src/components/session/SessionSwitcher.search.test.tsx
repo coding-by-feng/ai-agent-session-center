@@ -57,7 +57,7 @@ describe('SessionSwitcher — search box', () => {
     useSessionStore.setState({ sessions: new Map() } as never);
     useUiStore.setState({
       activeModal: null, sessionSortMode: 'room', navPosition: 'left',
-      maximized: false, navRailCollapsed: false, pinnedRoomHidden: false, selectedRoomIds: new Set(),
+      maximized: false, navRailCollapsed: false, selectedRoomIds: new Set(),
     });
     useRoomStore.setState({
       rooms: [

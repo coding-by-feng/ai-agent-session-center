@@ -83,6 +83,11 @@ export interface DashboardSeats {
 export interface CentralsRouterDeps {
   /** The built-in seats. Without them no row names one and the start route answers 404. */
   seats?: DashboardSeats;
+  /**
+   * Dec 16 2026: start one more Global central (named "Global 2", "Global 3"…) with this agent; answers its session.
+   * Without it the route answers 404.
+   */
+  anotherGlobal?: (cli: 'claude' | 'codex') => Promise<string>;
   /** The registry the server runs on: read for the rows, listened to for the feed. */
   registry: Pick<CentralRegistry, 'list' | 'onChange' | 'byId'>;
   /** Every session card, to find the one each central runs in. */
@@ -332,6 +337,26 @@ export function createCentralsRouter(deps: CentralsRouterDeps): CentralsRouter {
       res.json({ ok: true, sessionId: await deps.seats.start(seat, body.data.cli === undefined ? {} : { cli: body.data.cli }) });
     } catch (err) {
       log.warn('mcp', `Starting the ${seat} session failed: ${describe(err)}`);
+      res.status(500).json({ ok: false, error: describe(err).slice(0, 300) });
+    }
+  });
+
+  // Dec 16 2026: several Global centrals run at once; the CENTRAL frame starts another in one click. The agent is
+  // required: there is no seat to remember one.
+  router.post('/mcp/builtin/global/another', gate, notForCentral('start a Global session'), readJson, async (req: Request, res: Response) => {
+    if (!deps.anotherGlobal) {
+      res.status(404).json({ ok: false, error: 'Not found' });
+      return;
+    }
+    const body = z.object({ another: z.literal(true), cli: z.enum(['claude', 'codex']) }).strict().safeParse(req.body);
+    if (!body.success) {
+      res.status(400).json({ ok: false, error: 'The body must be JSON: { "another": true, "cli": "claude" or "codex" }.' });
+      return;
+    }
+    try {
+      res.json({ ok: true, sessionId: await deps.anotherGlobal(body.data.cli) });
+    } catch (err) {
+      log.warn('mcp', `Starting another Global session failed: ${describe(err)}`);
       res.status(500).json({ ok: false, error: describe(err).slice(0, 300) });
     }
   });

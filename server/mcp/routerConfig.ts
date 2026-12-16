@@ -48,7 +48,8 @@ export const ROUTER_DEFAULTS: RouterSettings = Object.freeze({
 });
 
 export const AUTO_ROUTING_DEFAULT = false;
-export const IDLE_WORKER_MINUTES_DEFAULT = 30;
+/** Off by default (Dec 16 2026): a central's idle workers stay open until the person sets a number of minutes. */
+export const IDLE_WORKER_MINUTES_DEFAULT = 0;
 export const NOTICES_DEFAULT = false;
 /** A day: an idle worker is never left longer than this, whatever the file says. */
 const IDLE_WORKER_MINUTES_MAX = 1_440;
@@ -103,7 +104,7 @@ export function autoRoutingEnabled(mcp: McpConfig | undefined = config.mcp): boo
 
 /**
  * Minutes before an idle worker is closed: `mcp.idleWorkerMinutes` in whole minutes (0 = off; any other value rounds
- * down, at least 1, at most a day), else 30. A fraction would close a worker seconds after its answer.
+ * down, at least 1, at most a day), else 0 (off). A fraction would close a worker seconds after its answer.
  */
 export function idleWorkerMinutes(mcp: McpConfig | undefined = config.mcp): number {
   const value: unknown = mcp?.idleWorkerMinutes;

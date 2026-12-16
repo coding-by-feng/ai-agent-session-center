@@ -22,7 +22,8 @@
  */
 import { Router, type Request, type Response } from 'express';
 import { createWriteStream, type Dirent } from 'node:fs';
-import { lstat, mkdir, readdir, realpath, rename, rm, stat, statfs } from 'node:fs/promises';
+import { lstat, mkdir, readdir, realpath, rename, rm, stat, statfs, writeFile } from 'node:fs/promises';
+import { z } from 'zod';
 import { basename, dirname, extname, join, relative, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Transform } from 'node:stream';
@@ -37,6 +38,12 @@ export const MIN_FREE_AFTER_BYTES = 1024 ** 3;
 export const MAX_ARCHIVE_ENTRIES = 200_000;
 export const MAX_REL_PATH = 1024;
 const TEMP_MARK = '.aasc-upload-';
+/** A chunked upload's pieces: small enough for every proxy in front of a VPS (Cloudflare and many nginx set-ups stop at 100 MB). */
+export const CHUNK_BYTES = 8 * 1024 ** 2;
+/** A chunked upload nobody has sent to for this long is dropped with its temp file. */
+export const UPLOAD_IDLE_MS = 24 * 60 * 60 * 1000;
+/** At most this many chunked uploads open at once. */
+export const MAX_OPEN_UPLOADS = 200;
 
 export type ExistsPolicy = 'fail' | 'replace' | 'rename';
 
@@ -48,6 +55,10 @@ export interface FileTransferDeps {
   /** Free bytes on the disk holding `dir`; null when unknown. Injected by tests. */
   freeBytes?: (dir: string) => Promise<number | null>;
   maxUploadBytes?: number;
+  /** The largest piece of a chunked upload (CHUNK_BYTES); tests set a few bytes. */
+  chunkBytes?: number;
+  /** The clock for idle chunked uploads; tests move it. */
+  now?: () => number;
 }
 
 const str = (v: unknown): string => (Array.isArray(v) ? String(v[0] ?? '') : typeof v === 'string' ? v : '');
@@ -227,7 +238,44 @@ export async function listArchiveEntries(top: string, cap = MAX_ARCHIVE_ENTRIES)
   return (await walk(top, '')) ? out : null;
 }
 
+/**
+ * Dec 16 2026: `paths` (repeated) zips a selection, each file or folder under its own name, as
+ * "<project>-selection.zip"; the same symlink and size rules as a folder.
+ */
+async function handleSelectionArchive(req: Request, res: Response, deps: FileTransferDeps, paths: string[]): Promise<void> {
+  const root = str(req.query.root);
+  if (!root || !deps.isAllowedRoot(root)) { res.status(400).json({ error: 'Invalid project root' }); return; }
+  if (paths.length > 1000 || paths.some((p) => !p || p.length > MAX_REL_PATH)) { res.status(400).json({ error: 'Invalid path' }); return; }
+  const entries: ArchiveEntry[] = [];
+  const names = new Set<string>();
+  for (const relPath of paths) {
+    const full = deps.resolvePath(root, relPath);
+    if (!full || full === root || !(await insideRealRoot(root, full))) { res.status(400).json({ error: 'Path outside project root' }); return; }
+    const info = await lstat(full).catch(() => null);
+    if (!info || info.isSymbolicLink()) continue;
+    // Two chosen items with one name (a/x and b/x) would collide at the top of the zip: number the later one.
+    const top = names.has(basename(full).toLowerCase())
+      ? keepBothName(basename(full), (n) => names.has(n.toLowerCase()))
+      : basename(full);
+    names.add(top.toLowerCase());
+    if (info.isDirectory()) {
+      const inner = await listArchiveEntries(full, MAX_ARCHIVE_ENTRIES - entries.length);
+      if (!inner) { res.status(413).json({ error: `More than ${MAX_ARCHIVE_ENTRIES} files chosen`, code: 'too_many' }); return; }
+      if (inner.length === 0) entries.push({ abs: full, name: `${top}/`, dir: true });
+      for (const e of inner) entries.push({ ...e, name: `${top}/${e.name}` });
+    } else if (info.isFile()) {
+      entries.push({ abs: full, name: top, dir: false });
+    }
+  }
+  await sendZip(res, entries, `${basename(root) || 'project'}-selection.zip`, 'a selection');
+}
+
 async function handleArchive(req: Request, res: Response, deps: FileTransferDeps): Promise<void> {
+  const many = req.query.paths;
+  if (many !== undefined) {
+    await handleSelectionArchive(req, res, deps, (Array.isArray(many) ? many : [many]).map((p) => String(p)));
+    return;
+  }
   const root = str(req.query.root);
   const relPath = str(req.query.path) || '/';
   if (!root || !deps.isAllowedRoot(root)) { res.status(400).json({ error: 'Invalid project root' }); return; }
@@ -240,12 +288,16 @@ async function handleArchive(req: Request, res: Response, deps: FileTransferDeps
 
   const entries = await listArchiveEntries(full);
   if (!entries) { res.status(413).json({ error: `More than ${MAX_ARCHIVE_ENTRIES} files in this folder`, code: 'too_many' }); return; }
+  await sendZip(res, entries, `${basename(full) || 'project'}.zip`, relPath);
+}
 
+/** Streams `entries` as a .zip named `fileName`; `what` names it in the log. */
+async function sendZip(res: Response, entries: ArchiveEntry[], fileName: string, what: string): Promise<void> {
   const zip = new ZipFile();
   // yazl reports a file it can't stat or open (unreadable, deleted mid-zip) on the ZipFile, not on its
   // stream: unheard, that is an uncaught exception, which quits the desktop app (crashLogger).
   zip.on('error', (err: Error) => {
-    log.warn('files', `Archive of ${relPath} stopped: ${err.message}`);
+    log.warn('files', `Archive of ${what} stopped: ${err.message}`);
     res.destroy();
   });
   try {
@@ -260,20 +312,246 @@ async function handleArchive(req: Request, res: Response, deps: FileTransferDeps
   }
   zip.end();
   res.setHeader('Content-Type', 'application/zip');
-  res.setHeader('Content-Disposition', attachmentDisposition(`${basename(full) || 'project'}.zip`));
+  res.setHeader('Content-Disposition', attachmentDisposition(fileName));
   res.setHeader('Cache-Control', 'no-store');
   try {
     await pipeline(zip.outputStream, res);
   } catch (err) {
     // A file vanished or the receiver went away: the zip is cut short and the download fails.
-    log.warn('files', `Archive of ${relPath} stopped: ${err instanceof Error ? err.message : String(err)}`);
+    log.warn('files', `Archive of ${what} stopped: ${err instanceof Error ? err.message : String(err)}`);
     res.destroy();
   }
+}
+
+// ---------------------------------------------------------------------------
+// Chunked, resumable uploads (Dec 16 2026, VPS file management P1)
+//
+//   POST   /api/files/uploads                 { root, path, size, exists? } → { id, chunkSize }
+//   PUT    /api/files/uploads/:id?root&offset  raw bytes, at most chunkSize, inside [0, size)
+//   GET    /api/files/uploads/:id?root         { size, received: [[from, to)…], missing: […] }
+//   POST   /api/files/uploads/:id/complete?root → { path, size } once every byte is in
+//   DELETE /api/files/uploads/:id?root         cancel: the temp file goes
+//
+// No size cap but the disk (MIN_FREE_AFTER_BYTES stays free). Pieces may come in any order and twice (a retry after a
+// dropped connection). The file is written to a hidden temp file beside the target and renamed into place only when
+// complete, after the exists policy is checked again. Every call names the project root, which must be the upload's
+// own: the remote-device guard (fileRoots.ts) checks that root before any of these run. Uploads live in memory: one
+// cut off by a restart is answered 404 and sent again from the start.
+// ---------------------------------------------------------------------------
+
+type Range = [number, number];
+
+interface ChunkedUpload {
+  id: string;
+  root: string;
+  target: string;
+  temp: string;
+  size: number;
+  policy: ExistsPolicy;
+  received: Range[];
+  lastAt: number;
+}
+
+/** Pure: `ranges` plus [from, to), merged and sorted. */
+export function addRange(ranges: readonly Range[], from: number, to: number): Range[] {
+  const all = [...ranges, [from, to] as Range].filter(([a, b]) => b > a).sort((x, y) => x[0] - y[0]);
+  const out: Range[] = [];
+  for (const [a, b] of all) {
+    const last = out[out.length - 1];
+    if (last && a <= last[1]) last[1] = Math.max(last[1], b);
+    else out.push([a, b]);
+  }
+  return out;
+}
+
+/** Pure: the parts of [0, size) that `ranges` leave out. */
+export function missingRanges(ranges: readonly Range[], size: number): Range[] {
+  const out: Range[] = [];
+  let at = 0;
+  for (const [a, b] of ranges) {
+    if (a > at) out.push([at, Math.min(a, size)]);
+    at = Math.max(at, b);
+  }
+  if (at < size) out.push([at, size]);
+  return out.filter(([a, b]) => b > a);
+}
+
+const uploadBody = z.object({
+  root: z.string().min(1),
+  path: z.string().min(1).max(MAX_REL_PATH),
+  size: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  exists: z.enum(['fail', 'replace', 'rename']).optional(),
+}).strict();
+
+function chunkedRoutes(router: Router, deps: FileTransferDeps): void {
+  const uploads = new Map<string, ChunkedUpload>();
+  const now = deps.now ?? Date.now;
+  const chunkMax = deps.chunkBytes ?? CHUNK_BYTES;
+
+  const sweep = async (): Promise<void> => {
+    for (const u of [...uploads.values()]) {
+      if (now() - u.lastAt < UPLOAD_IDLE_MS) continue;
+      uploads.delete(u.id);
+      await rm(u.temp, { force: true }).catch(() => {});
+    }
+  };
+  /** The upload this call names, when the root it names is the upload's own. */
+  const find = (req: Request): ChunkedUpload | null => {
+    const u = uploads.get(String(req.params.id));
+    return u && u.root === str(req.query.root) ? u : null;
+  };
+
+  router.post('/files/uploads', async (req: Request, res: Response) => {
+    await sweep();
+    const parsed = uploadBody.safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ error: 'The body is { root, path, size, exists? }' }); return; }
+    const { root, path: relPath, size } = parsed.data;
+    const policy: ExistsPolicy = parsed.data.exists ?? 'fail';
+    if (!deps.isAllowedRoot(root)) { res.status(400).json({ error: 'Invalid project root' }); return; }
+    if (relPath.endsWith('/')) { res.status(400).json({ error: 'Invalid path' }); return; }
+    if (uploads.size >= MAX_OPEN_UPLOADS) { res.status(429).json({ error: 'Too many uploads open at once', code: 'too_many' }); return; }
+    const full = deps.resolvePath(root, relPath);
+    if (!full || full === root || !(await insideRealRoot(root, full))) { res.status(400).json({ error: 'Path outside project root' }); return; }
+    const current = await stat(full).catch(() => null);
+    if (current?.isDirectory()) { res.status(409).json({ error: 'A folder has that name', code: 'is_directory' }); return; }
+    if (current && policy === 'fail') { res.status(409).json({ error: 'A file has that name', code: 'exists', size: current.size }); return; }
+    const free = await (deps.freeBytes ?? defaultFreeBytes)(await nearestExisting(dirname(full)));
+    if (free !== null && free - size < MIN_FREE_AFTER_BYTES) {
+      res.status(507).json({ error: 'Not enough free disk space on this computer', code: 'no_space' });
+      return;
+    }
+    const dir = dirname(full);
+    const id = randomUUID();
+    const temp = join(dir, `.${basename(full)}${TEMP_MARK}${id.slice(0, 8)}`);
+    try {
+      await mkdir(dir, { recursive: true });
+      if (!(await insideRealRoot(root, dir))) { res.status(400).json({ error: 'Path outside project root' }); return; }
+      await writeFile(temp, '', { flag: 'wx' });
+    } catch (err) {
+      log.error('files', `Starting an upload failed: ${err instanceof Error ? err.message : String(err)}`);
+      res.status(500).json({ error: 'Failed to start the upload' });
+      return;
+    }
+    uploads.set(id, { id, root, target: full, temp, size, policy, received: [], lastAt: now() });
+    res.json({ ok: true, id, chunkSize: chunkMax });
+  });
+
+  router.put('/files/uploads/:id', async (req: Request, res: Response) => {
+    const u = find(req);
+    if (!u) { res.status(404).json({ error: 'No such upload: start it again', code: 'gone' }); return; }
+    if (req.is('application/json')) { res.status(415).json({ error: 'Send the piece as application/octet-stream' }); return; }
+    const offset = Number(str(req.query.offset));
+    if (!Number.isInteger(offset) || offset < 0 || offset >= Math.max(u.size, 1)) { res.status(400).json({ error: 'Invalid offset' }); return; }
+    const max = Math.min(chunkMax, u.size - offset);
+    const declared = Number(req.headers['content-length']);
+    if (Number.isFinite(declared) && declared > max) { res.status(400).json({ error: `A piece here is at most ${max} bytes`, code: 'too_large' }); return; }
+    let written = 0;
+    try {
+      await pipeline(req, byteLimit(max, (n) => { written = n; }), createWriteStream(u.temp, { flags: 'r+', start: offset }));
+    } catch (err) {
+      if (res.headersSent) return;
+      if (err instanceof TooLarge) { res.status(400).json({ error: `A piece here is at most ${max} bytes`, code: 'too_large' }); return; }
+      if (req.destroyed || req.aborted) return;
+      log.error('files', `An upload piece failed: ${err instanceof Error ? err.message : String(err)}`);
+      res.status(500).json({ error: 'Failed to save the piece' });
+      return;
+    }
+    // The upload may have been cancelled while this piece was in flight.
+    if (uploads.get(u.id) !== u) { res.status(404).json({ error: 'No such upload: start it again', code: 'gone' }); return; }
+    u.received = addRange(u.received, offset, offset + written);
+    u.lastAt = now();
+    res.json({ ok: true, received: written });
+  });
+
+  router.get('/files/uploads/:id', (req: Request, res: Response) => {
+    const u = find(req);
+    if (!u) { res.status(404).json({ error: 'No such upload: start it again', code: 'gone' }); return; }
+    res.json({ ok: true, size: u.size, received: u.received, missing: missingRanges(u.received, u.size) });
+  });
+
+  router.post('/files/uploads/:id/complete', async (req: Request, res: Response) => {
+    const u = find(req);
+    if (!u) { res.status(404).json({ error: 'No such upload: start it again', code: 'gone' }); return; }
+    const missing = missingRanges(u.received, u.size);
+    if (missing.length > 0) { res.status(409).json({ error: 'Some of the file has not arrived', code: 'incomplete', missing }); return; }
+    let full = u.target;
+    const current = await stat(full).catch(() => null);
+    if (current?.isDirectory()) { res.status(409).json({ error: 'A folder has that name', code: 'is_directory' }); return; }
+    if (current && u.policy === 'fail') { res.status(409).json({ error: 'A file has that name', code: 'exists', size: current.size }); return; }
+    if (current && u.policy === 'rename') {
+      const dir = dirname(full);
+      const taken = new Set((await readdir(dir).catch(() => [] as string[])).map((n) => n.toLowerCase()));
+      full = join(dir, keepBothName(basename(full), (n) => taken.has(n.toLowerCase())));
+    }
+    try {
+      const info = await stat(u.temp);
+      if (info.size !== u.size) { res.status(409).json({ error: 'The saved size does not match', code: 'incomplete', missing: [[info.size, u.size]] }); return; }
+      await rename(u.temp, full);
+    } catch (err) {
+      log.error('files', `Finishing an upload failed: ${err instanceof Error ? err.message : String(err)}`);
+      res.status(500).json({ error: 'Failed to save the file' });
+      return;
+    }
+    uploads.delete(u.id);
+    deps.onWritten?.(u.root);
+    res.json({ ok: true, path: relFrom(u.root, full), size: u.size });
+  });
+
+  router.delete('/files/uploads/:id', async (req: Request, res: Response) => {
+    const u = find(req);
+    if (!u) { res.status(404).json({ error: 'No such upload', code: 'gone' }); return; }
+    uploads.delete(u.id);
+    await rm(u.temp, { force: true }).catch(() => {});
+    res.json({ ok: true });
+  });
+}
+
+/**
+ * PUT /api/files/content?root&path (Dec 16 2026, P3): an edited text file, as the raw body (no JSON, no 10 MB cap). With
+ * `X-AASC-Base-Mtime` (the `mtimeMs` /files/read gave), a file changed since then is refused 412 `{ code: 'changed' }`
+ * and left as it is: someone else's save, or an agent's edit, is never lost to an editor that read it earlier. Without
+ * it (a new file, or the person chose Overwrite) it saves. Written to a temp file and renamed into place.
+ */
+async function handleContent(req: Request, res: Response, deps: FileTransferDeps): Promise<void> {
+  const root = str(req.query.root);
+  const relPath = str(req.query.path);
+  if (!root || !deps.isAllowedRoot(root)) { res.status(400).json({ error: 'Invalid project root' }); return; }
+  if (!relPath || relPath.length > MAX_REL_PATH || relPath.endsWith('/')) { res.status(400).json({ error: 'Invalid path' }); return; }
+  if (req.is('application/json')) { res.status(415).json({ error: 'Send the text as text/plain' }); return; }
+  const full = deps.resolvePath(root, relPath);
+  if (!full || full === root || !(await insideRealRoot(root, full))) { res.status(400).json({ error: 'Path outside project root' }); return; }
+  const current = await stat(full).catch(() => null);
+  if (current?.isDirectory()) { res.status(409).json({ error: 'A folder has that name', code: 'is_directory' }); return; }
+  const baseRaw = req.headers['x-aasc-base-mtime'];
+  const base = typeof baseRaw === 'string' && baseRaw !== '' ? Number(baseRaw) : null;
+  if (base !== null && current && current.mtimeMs !== base) {
+    res.status(412).json({ error: 'It was changed on this computer since you opened it', code: 'changed', mtimeMs: current.mtimeMs });
+    return;
+  }
+  const dir = dirname(full);
+  const temp = join(dir, `.${basename(full)}${TEMP_MARK}${randomUUID().slice(0, 8)}`);
+  try {
+    await mkdir(dir, { recursive: true });
+    if (!(await insideRealRoot(root, dir))) { res.status(400).json({ error: 'Path outside project root' }); return; }
+    await pipeline(req, createWriteStream(temp, { flags: 'wx', mode: current ? current.mode & 0o777 : 0o644 }));
+    await rename(temp, full);
+  } catch (err) {
+    await rm(temp, { force: true }).catch(() => {});
+    if (res.headersSent || req.destroyed || req.aborted) return;
+    log.error('files', `Saving a file failed: ${err instanceof Error ? err.message : String(err)}`);
+    res.status(500).json({ error: 'Failed to save the file' });
+    return;
+  }
+  const saved = await stat(full);
+  deps.onWritten?.(root);
+  res.json({ ok: true, path: relFrom(root, full), size: saved.size, mtimeMs: saved.mtimeMs });
 }
 
 export function createFileTransferRouter(deps: FileTransferDeps): Router {
   const router = Router();
   router.put('/files/upload', (req, res) => { void handleUpload(req, res, deps); });
+  router.put('/files/content', (req, res) => { void handleContent(req, res, deps); });
   router.get('/files/archive', (req, res) => { void handleArchive(req, res, deps); });
+  chunkedRoutes(router, deps);
   return router;
 }

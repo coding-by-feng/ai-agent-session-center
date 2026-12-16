@@ -1,0 +1,75 @@
+/* The Files tab's selection bar and trash panel (Dec 16 2026, VPS file management P2). */
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--border-color, rgba(255, 255, 255, 0.12));
+  background: color-mix(in srgb, var(--accent-cyan) 8%, transparent);
+  font-size: 12px;
+}
+.bar[aria-busy='true'] { opacity: 0.7; }
+.count {
+  /* Basis 0: a long name shrinks (ellipsis) before the ✕ is pushed onto a line of its own. */
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+/* The actions take their own line under the count and ✕, and wrap inside it in a narrow panel. */
+.actions { display: flex; flex-wrap: wrap; gap: 4px; flex: 1 1 100%; min-width: 0; }
+.trashFooter .actions { flex: none; }
+/* Trash is set apart from the group by a fixed gap, not pushed to the far edge. */
+.trash { margin-left: 8px; }
+.clear {
+  flex: none;
+  min-width: 24px;
+  min-height: 24px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.clear:hover { color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 10%, transparent); }
+.clear:active { background: color-mix(in srgb, var(--text-primary) 18%, transparent); }
+.clear:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 1px; }
+@media (pointer: coarse) { .clear { min-width: 44px; min-height: 44px; } }
+
+.field { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; flex: 1 1 100%; min-width: 0; }
+.fieldLabel { display: flex; align-items: center; gap: 8px; flex: 1 1 200px; min-width: 0; color: var(--text-secondary); }
+.input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.2));
+  border-radius: 4px;
+  background: var(--bg-input, transparent);
+  color: var(--text-primary);
+  font: inherit;
+}
+.input:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 1px; }
+
+.trashPanel { display: flex; flex-direction: column; gap: 8px; min-width: min(560px, calc(100vw - 48px)); max-width: 100%; }
+.trashNote { margin: 0; color: var(--text-secondary); }
+.trashList { list-style: none; margin: 0; padding: 0; max-height: 60vh; overflow-y: auto; }
+.trashRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'path action' 'meta action';
+  align-items: center;
+  gap: 0 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border-faint, rgba(255, 255, 255, 0.06));
+}
+.trashRow > :last-child { grid-area: action; }
+/* A path has no break point: wrap it inside the row. */
+.trashPath { grid-area: path; min-width: 0; overflow-wrap: break-word; font-family: var(--font-mono, monospace); font-size: 12px; }
+.trashMeta { grid-area: meta; color: var(--text-secondary); font-size: 11px; }
+.trashFooter { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }

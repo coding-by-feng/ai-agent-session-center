@@ -30,6 +30,8 @@
   transform: translateX(-50%);
   z-index: 20;
   max-width: calc(100% - 32px);
+  /* A path or URL has no break point: wrap it inside the box (floatingTextWrap.test.ts). */
+  overflow-wrap: break-word;
 }
 
 .icon {

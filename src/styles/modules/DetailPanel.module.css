@@ -192,6 +192,47 @@
   vertical-align: middle;
 }
 .splitToggle:hover { color: var(--accent-text, var(--accent-cyan)); background: rgba(0, 229, 255, 0.1); }
+.splitToggle[data-open] { color: var(--accent-text, var(--accent-cyan)); background: rgba(0, 229, 255, 0.1); }
+
+/* The PROJECT / BROWSER tab's layout menu (TabLayoutMenu, Dec 16 2026): portaled to <body>, fixed, placed and
+   clamped by the component. */
+.tabLayoutMenu {
+  position: fixed;
+  z-index: 60;
+  min-width: 240px;
+  padding: 4px;
+  border: 1px solid var(--border-color, rgba(255, 255, 255, 0.12));
+  border-radius: 8px;
+  background: var(--bg-panel, #10101f);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.tabLayoutGroup {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border-color, rgba(255, 255, 255, 0.12));
+}
+.tabLayoutItem {
+  display: grid;
+  grid-template-columns: 16px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.tabLayoutItem:hover { background: rgba(0, 229, 255, 0.1); }
+.tabLayoutItem:active { background: rgba(0, 229, 255, 0.18); }
+.tabLayoutItem:focus-visible { outline: 1.5px solid var(--accent-cyan, #00e5ff); outline-offset: -1px; }
+.tabLayoutCheck { color: var(--accent-text, var(--accent-cyan)); }
+.tabLayoutIcon { display: inline-flex; color: var(--text-secondary); }
 
 /* Hairline between the two layout toggles and the detach action. Different
    verb, different group — without it the third icon reads as a third layout
@@ -2050,18 +2091,21 @@
   .sessionTabPutDown:active { transform: none; }
 }
 
-/* Kill (Dec 15 2026), moved here from the title's icon row: the card's bottom-right corner, on the same host as
-   Put down. Hidden at rest and shown on hover or focus, absolute so revealing it moves nothing; on a touch screen
-   (no hover) it shows on the open session's card only. The confirm dialog still guards it. */
+/* Kill (Dec 15 2026), moved here from the title's icon row, on the same host as Put down. Hidden at rest and shown
+   on hover or focus, absolute so revealing it moves nothing; on a touch screen (no hover) it shows on the open
+   session's card only. The confirm dialog still guards it. Dec 16 2026: on the card's top icon line, left of the
+   pin (right 14px) and the status badge (right -4px): at the bottom-right corner it drew over both on a one-line
+   rail card. Where RECENT's Put down holds that slot, one slot further left. */
 .sessionTabKillSlot {
   position: absolute;
-  right: 3px;
-  bottom: 3px;
+  top: -0.5px;
+  right: 31.5px;
   z-index: 4;
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.15s;
 }
+.sessionTabHostPutDown .sessionTabKillSlot { right: 49px; }
 .sessionTabPutDownHost:hover .sessionTabKillSlot,
 .sessionTabPutDownHost:focus-within .sessionTabKillSlot { opacity: 1; pointer-events: auto; }
 @media (hover: none) {
@@ -2073,8 +2117,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
+  width: 14px;
+  height: 14px;
   padding: 0;
   border: 1px solid transparent;
   border-radius: 4px;
@@ -2083,7 +2127,7 @@
   cursor: pointer;
   transition: color 0.15s, border-color 0.15s;
 }
-.sessionTabKill svg { width: 12px; height: 12px; }
+.sessionTabKill svg { width: 10px; height: 10px; }
 .sessionTabKill:hover { color: var(--accent-red, #ff3b5c); border-color: var(--accent-red, #ff3b5c); }
 .sessionTabKill:active { transform: translateY(1px); }
 .sessionTabKill:focus-visible {

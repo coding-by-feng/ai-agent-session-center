@@ -4,6 +4,7 @@
  * `sessionId` 'central' reads the Voice central's calls; null reads nothing.
  */
 import { useCallback, useEffect, useState } from 'react';
+import type { Session } from '@/types';
 import { useVoiceCallStore } from '@/stores/voiceCallStore';
 import { listSavedCalls, type SavedCall } from '@/lib/voice/callHistoryApi';
 
@@ -35,6 +36,12 @@ export function useCallHistory(sessionId: string | 'central' | null): CallHistor
 
   const calls = state.key === sessionId ? state.calls : [];
   return { calls, unreviewed: calls.filter((c) => c.reviewedAt === null).length, reload };
+}
+
+/** Which calls a session's card lists: the Voice central's own card lists the Voice-central calls ('central'). */
+export function callHistoryKey(session: Pick<Session, 'sessionId' | 'central'> | undefined, voiceCentralId: string | null): string | 'central' | null {
+  if (!session) return null;
+  return session.central && session.central.centralId === voiceCentralId ? 'central' : session.sessionId;
 }
 
 let voiceCentral: Promise<string | null> | null = null;

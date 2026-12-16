@@ -11,7 +11,7 @@ import { useWsStore } from '@/stores/wsStore';
 import { useRoomStore } from '@/stores/roomStore';
 import { useMcpStore } from '@/stores/mcpStore';
 import { useVoiceCallStore } from '@/stores/voiceCallStore';
-import { useCallHistory, useVoiceCentralId } from '@/hooks/useCallHistory';
+import { callHistoryKey, useCallHistory, useVoiceCentralId } from '@/hooks/useCallHistory';
 import { useWakeAsleepSession } from '@/hooks/useWakeAsleepSession';
 import ResizablePanel from '@/components/ui/ResizablePanel';
 import DetailTabs from './DetailTabs';
@@ -564,8 +564,7 @@ export default function DetailPanel() {
   // Its saved calls (Dec 15 2026): the CALL tab stays for review while it has any; the Voice central's card lists the
   // Voice-central calls. Not for another computer's session.
   const voiceCentralId = useVoiceCentralId();
-  const historyKey = !displaySession ? null
-    : displaySession.central && displaySession.central.centralId === voiceCentralId ? 'central' : displaySession.sessionId;
+  const historyKey = callHistoryKey(displaySession ?? undefined, voiceCentralId);
   const callHistory = useCallHistory(historyKey);
   // Another computer's session shown here instead of this one's (remoteViewStore). This computer's tabs stay mounted
   // underneath, hidden, so coming back finds its terminal, scroll and project tree as they were.

@@ -120,8 +120,8 @@ describe('tools/list', () => {
       (t) => t.name,
     );
 
-    // A Codex global central gets the core toolsets and rooms: no resources or cloud.
-    expect(codexNames).toEqual(stubNamesFor([...CORE_TOOLSETS, 'rooms']));
+    // A Codex global central gets the core toolsets, rooms and history: no resources or cloud.
+    expect(codexNames).toEqual(stubNamesFor([...CORE_TOOLSETS, 'rooms', 'history']));
     expect(codexNames).toContain('room_list');
     expect(codexNames.filter((n) => /^resources?_/.test(n))).toEqual([]);
     expect(codexNames).not.toContain('cloud_status');
@@ -300,7 +300,7 @@ describe('tools/call', () => {
       });
     }
     // The list it is offered is what it was before the call went through AASC's own handler.
-    expect((await client.listTools()).tools.map((t) => t.name)).toEqual(stubNamesFor([...CORE_TOOLSETS, 'rooms']));
+    expect((await client.listTools()).tools.map((t) => t.name)).toEqual(stubNamesFor([...CORE_TOOLSETS, 'rooms', 'history']));
   });
 
   it('runs every call as the central the registry holds now, without its token', async () => {

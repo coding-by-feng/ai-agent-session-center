@@ -19,6 +19,7 @@ import styles from '@/styles/modules/DetailPanel.module.css';
 import Tooltip from '@/components/ui/Tooltip';
 import Menu from '@/components/ui/Menu';
 import DetachIcon from '@/components/ui/DetachIcon';
+import TabLayoutMenu, { type TabLayoutItem } from './TabLayoutMenu';
 import { loadBrowserUrl } from '@/lib/browserUrl';
 import { tooltips } from '@/lib/tooltips';
 import { activeProjectFile, postOpenFile } from '@/lib/projectPopoutFile';
@@ -716,84 +717,26 @@ export default function DetailTabs({
                   if (!on && activeTab !== 'terminal' && activeTab !== tab.id) handleTabClick(tab.id);
                   else choosePair(tab.id);
                 };
+                // One layout icon opens a menu of the three (Dec 16 2026): side by side, stacked, its own window. Each
+                // layout row is named by the layout and checked while it is in use; picking the checked one ends it
+                // (its description, the old tooltip's, says so).
+                const detach: TabLayoutItem[] = IS_LITE ? []
+                  : tab.id === 'project'
+                    ? [{ key: 'window', label: tooltips.floatProject.label, description: tooltips.floatProject.description, icon: <DetachIcon />, separated: true, onSelect: openProjectWindow }]
+                    : canDetachBrowser
+                      ? [{ key: 'window', label: tooltips.floatBrowser.label, description: tooltips.floatBrowser.description, icon: <DetachIcon />, separated: true, onSelect: openBrowserWindow }]
+                      : [];
+                const sideBySide = splitHere ? tip.split : tip.merge;
+                const stacked = stackedHere ? tip.unstack : tip.stack;
                 return (
-                <>
-                  <Tooltip {...(splitHere ? tip.split : tip.merge)}>
-                    <span
-                      className={styles.splitToggle}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        layoutClick(splitView, toggleSplit);
-                      }}
-                      role="button"
-                      tabIndex={0}
-                      aria-label={(splitHere ? tip.split : tip.merge).label}
-                    >
-                      {splitHere ? <SplitIcon /> : <MergeIcon />}
-                    </span>
-                  </Tooltip>
-                  <Tooltip {...(stackedHere ? tip.unstack : tip.stack)}>
-                    <span
-                      className={styles.splitToggle}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        layoutClick(stackedView, toggleStacked);
-                      }}
-                      role="button"
-                      tabIndex={0}
-                      aria-label={(stackedHere ? tip.unstack : tip.stack).label}
-                    >
-                      {stackedHere ? <UnstackIcon /> : <StackIcon />}
-                    </span>
-                  </Tooltip>
-                  {/* Detach is an ACTION, not a third layout mode — the rule
-                      keeps it from reading as one. */}
-                  {!IS_LITE && tab.id === 'project' && (
-                    <>
-                      <span className={styles.toggleDivider} aria-hidden="true" />
-                      <Tooltip {...tooltips.floatProject}>
-                        <span
-                          className={styles.splitToggle}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openProjectWindow();
-                          }}
-                          role="button"
-                          tabIndex={0}
-                          aria-label={tooltips.floatProject.label}
-                        >
-                          <DetachIcon />
-                        </span>
-                      </Tooltip>
-                    </>
-                  )}
-                  {!IS_LITE && tab.id === 'browser' && canDetachBrowser && (
-                    <>
-                      <span className={styles.toggleDivider} aria-hidden="true" />
-                      <Tooltip {...tooltips.floatBrowser}>
-                        <span
-                          className={styles.splitToggle}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openBrowserWindow();
-                          }}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              openBrowserWindow();
-                            }
-                          }}
-                          role="button"
-                          tabIndex={0}
-                          aria-label={tooltips.floatBrowser.label}
-                        >
-                          <DetachIcon />
-                        </span>
-                      </Tooltip>
-                    </>
-                  )}
-                </>
+                  <TabLayoutMenu
+                    label={tab.id === 'browser' ? 'Browser layout' : 'Project layout'}
+                    items={[
+                      { key: 'side', label: 'Side by side with Terminal', description: sideBySide.description, icon: splitHere ? <SplitIcon /> : <MergeIcon />, checked: splitHere, onSelect: () => layoutClick(splitView, toggleSplit) },
+                      { key: 'stack', label: tip.stack.label, description: stacked.description, icon: stackedHere ? <UnstackIcon /> : <StackIcon />, checked: stackedHere, onSelect: () => layoutClick(stackedView, toggleStacked) },
+                      ...detach,
+                    ]}
+                  />
                 );
               })()}
             </button>

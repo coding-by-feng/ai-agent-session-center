@@ -13,6 +13,9 @@ import * as XLSX from 'xlsx';
 import DOMPurify from 'dompurify';
 import 'highlight.js/styles/github-dark-dimmed.css';
 import FileTree, { type FileTreeHandle } from './FileTree';
+import FileSelectionBar from './FileSelectionBar';
+import TrashPanel from './TrashPanel';
+import { trashFiles, TRASH_MODAL_ID } from '@/lib/fileOpsApi';
 import ContentSearchModal from './ContentSearchModal';
 import FindInFileBar, { highlightFindMatches } from './FindInFileBar';
 import TexViewer from './TexViewer';
@@ -44,7 +47,7 @@ import {
   zoomOutStep,
   type ImageView,
 } from './imageViewport';
-import { getFileSystemProvider } from '@/lib/fileSystemProvider';
+import { FileChangedError, getFileSystemProvider } from '@/lib/fileSystemProvider';
 import { downloadFile, downloadFolder } from '@/lib/fileDownload';
 import { normalizeForSearch } from '@/lib/searchNormalize';
 import { showToast } from '@/components/ui/ToastContainer';
@@ -97,6 +100,8 @@ interface ExcelSheet {
 }
 
 interface FileContent {
+  /** When it was last changed, as read (Dec 16 2026): sent back on save to catch a change since. */
+  mtimeMs?: number;
   path: string;
   content?: string;
   ext?: string;
@@ -208,6 +213,14 @@ function IconNewFolder() {
     </svg>
   );
 }
+function IconTrashBin() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.8 6.5v5M9.2 6.5v5" />
+    </svg>
+  );
+}
+
 function IconUpload() {
   return (
     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -1198,6 +1211,8 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
   const [mdEdit, setMdEdit] = useState(false);
   const [mdDraft, setMdDraft] = useState('');
   const [mdSaving, setMdSaving] = useState(false);
+  // Dec 16 2026: the save was refused because the file changed on the computer since it was opened.
+  const [saveConflict, setSaveConflict] = useState(false);
   const markdownRef = useRef<HTMLDivElement>(null);
   const markdownFsRef = useRef<HTMLDivElement>(null);
   const codeFsRef = useRef<HTMLDivElement>(null);
@@ -1557,23 +1572,31 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
     setMdEdit(true);
   }, [file]);
 
-  const handleSaveMdEdit = useCallback(async () => {
+  /** Saves the draft. `overwrite` (the conflict's Overwrite) saves without checking for a change since it was opened. */
+  const handleSaveMdEdit = useCallback(async (overwrite = false) => {
     if (!file || mdSaving) return;
     setMdSaving(true);
     try {
-      await provider.writeFile(projectPath, file.path, mdDraft);
-      setFile((prev) => (prev ? { ...prev, content: mdDraft, size: new Blob([mdDraft]).size } : prev));
+      const saved = await provider.writeFile(projectPath, file.path, mdDraft, overwrite ? {} : { baseMtimeMs: file.mtimeMs });
+      const mtimeMs = saved && typeof saved.mtimeMs === 'number' ? saved.mtimeMs : undefined;
+      const next: FileContent = { ...file, content: mdDraft, size: new Blob([mdDraft]).size, ...(mtimeMs === undefined ? {} : { mtimeMs }) };
+      setFile(next);
+      // The tab cache too: back on this tab, the saved text and its new mtime, not what was read before.
+      cacheFile(file.path, next);
+      setSaveConflict(false);
       setMdEdit(false);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (err instanceof FileChangedError) setSaveConflict(true);
+      else setError(err instanceof Error ? err.message : String(err));
     } finally {
       setMdSaving(false);
     }
-  }, [file, mdDraft, mdSaving, projectPath, provider]);
+  }, [file, mdDraft, mdSaving, projectPath, provider, cacheFile]);
 
   const handleCancelMdEdit = useCallback(() => {
     setMdEdit(false);
     setMdDraft('');
+    setSaveConflict(false);
   }, []);
 
   // Report unsaved editor state so DetailPanel's LRU never unmounts this
@@ -1655,6 +1678,13 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
   interface DeleteTarget { relPath: string; name: string; isDir: boolean; }
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [deleting, setDeleting] = useState(false);
+  // Files chosen with ⌘/Ctrl or Shift in the tree (Dec 16 2026): the selection bar acts on them. API only.
+  const [chosenPaths, setChosenPaths] = useState<string[]>([]);
+  const refreshTree = useCallback(() => document.dispatchEvent(new CustomEvent('filetree:refresh')), []);
+  const clearChosen = useCallback(() => {
+    setChosenPaths([]);
+    fileTreeRef.current?.clearSelection();
+  }, []);
 
   const handleRequestDelete = useCallback(
     (relPath: string, name: string, isDir: boolean) => {
@@ -1667,7 +1697,13 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
     if (!deleteTarget) return;
     setDeleting(true);
     try {
-      await provider.deleteEntry(projectPath, deleteTarget.relPath);
+      // This computer's server (Dec 16 2026): into AASC's trash, restorable. A local folder: deleted, as before.
+      if (provider.kind === 'api') {
+        const [result] = await trashFiles(projectPath, [deleteTarget.relPath]);
+        if (!result?.ok) throw new Error(result?.error ?? 'It could not be moved to the trash');
+      } else {
+        await provider.deleteEntry(projectPath, deleteTarget.relPath);
+      }
       setDeleteTarget(null);
       // Refresh the tree and the current directory view so the removed entry disappears.
       document.dispatchEvent(new CustomEvent('filetree:refresh'));
@@ -2360,6 +2396,17 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
               <IconUpload />
             </button>
           </Tooltip>
+          {provider.kind === 'api' && (
+            <Tooltip {...tooltips.projTrash}>
+              <button
+                className={styles.iconBtn}
+                onClick={() => useUiStore.getState().openModal(TRASH_MODAL_ID)}
+                aria-label={tooltips.projTrash.label}
+              >
+                <IconTrashBin />
+              </button>
+            </Tooltip>
+          )}
           <Tooltip {...tooltips.projOpenInTab}>
             <button className={styles.iconBtn} onClick={handleOpenProjectView} aria-label={tooltips.projOpenInTab.label}>
               <IconOpenProjectView />
@@ -2406,7 +2453,8 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
             <button
               className={`${styles.iconBtn} ${mdEdit ? styles.iconBtnActive : ''}`}
               onClick={() => (mdEdit ? handleCancelMdEdit() : handleEnterMdEdit())}
-              disabled={!file || (file.ext !== 'md' && file.ext !== 'mdx')}
+              // Any text file (Dec 16 2026; Markdown only before): not binary, media, a sheet or a document.
+              disabled={!file || typeof file.content !== 'string' || !!file.binary || !!file.streamable}
               aria-label={(mdEdit ? tooltips.projMdEditExit : tooltips.projMdEditEnter).label}
             >
               <IconEdit />
@@ -2634,6 +2682,9 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
           )}
           {!treePanelCollapsed && (
           <div className={styles.treePanelBody}>
+            {provider.kind === 'api' && (
+              <FileSelectionBar root={projectPath} paths={chosenPaths} onClear={clearChosen} onChanged={refreshTree} />
+            )}
             <FileTree
               ref={fileTreeRef}
               projectPath={projectPath}
@@ -2655,6 +2706,7 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
               activeFilePath={activeTabPath}
               onRequestDelete={handleRequestDelete}
               onRequestDownload={provider.kind === 'api' ? handleDownloadFolder : undefined}
+              onSelectionChange={provider.kind === 'api' ? setChosenPaths : undefined}
             />
             <UploadQueue />
             <input ref={uploadInputRef} type="file" multiple hidden onChange={handleUploadPicked} data-testid="project-upload-input" />
@@ -2795,13 +2847,29 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
                   <div className={styles.empty}>
                     Binary file ({formatSize(file.size)})
                   </div>
-                ) : file.ext === 'tex' ? (
+                ) : file.ext === 'tex' && !mdEdit ? (
                   <TexViewer key={file.path} source={file.content || ''} fileKey={file.path} positionKey={fileScrollKey} />
-                ) : (file.ext === 'md' || file.ext === 'mdx') && mdEdit ? (
+                ) : mdEdit && typeof file.content === 'string' ? (
                   <div className={styles.newFileEditor}>
                     <div className={styles.newFileHeader}>
                       <span className={styles.newFileName}>{file.path}</span>
                       <div className={styles.newFileActions}>
+                        {saveConflict ? (
+                          <>
+                            <span className={styles.saveConflict} role="alert">Changed on this computer since you opened it.</span>
+                            <button className={styles.newFileSave} onClick={() => { void handleSaveMdEdit(true); }} disabled={mdSaving}>
+                              Overwrite
+                            </button>
+                            <button
+                              className={styles.newFileCancel}
+                              onClick={() => { handleCancelMdEdit(); void loadFile(file.path); }}
+                              disabled={mdSaving}
+                              title="Drop your edits and open the file as it is now"
+                            >
+                              Reload
+                            </button>
+                          </>
+                        ) : (
                         <button
                           className={styles.newFileSave}
                           onClick={() => { void handleSaveMdEdit(); }}
@@ -2809,6 +2877,7 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
                         >
                           {mdSaving ? 'Saving…' : 'Save'}
                         </button>
+                        )}
                         <button className={styles.newFileCancel} onClick={handleCancelMdEdit} disabled={mdSaving}>
                           Cancel
                         </button>
@@ -3027,9 +3096,12 @@ export default function ProjectTab({ projectPath, initialPath, initialIsFile, pr
         />
       )}
 
+      {provider.kind === 'api' && <TrashPanel root={projectPath} onChanged={refreshTree} />}
+
       {/* Confirm delete dialog */}
       {deleteTarget && (
         <DeleteConfirmOverlay
+          toTrash={provider.kind === 'api'}
           target={deleteTarget}
           deleting={deleting}
           onConfirm={handleConfirmDelete}
@@ -3045,9 +3117,11 @@ interface DeleteConfirmOverlayProps {
   deleting: boolean;
   onConfirm: () => void;
   onCancel: () => void;
+  /** Dec 16 2026: it goes to AASC's trash (this computer's server), not away for good. */
+  toTrash?: boolean;
 }
 
-function DeleteConfirmOverlay({ target, deleting, onConfirm, onCancel }: DeleteConfirmOverlayProps) {
+function DeleteConfirmOverlay({ target, deleting, onConfirm, onCancel, toTrash = false }: DeleteConfirmOverlayProps) {
   // Keyboard: Enter confirms, Esc cancels.
   useEffect(() => {
     function handleKey(e: KeyboardEvent) {
@@ -3073,11 +3147,13 @@ function DeleteConfirmOverlay({ target, deleting, onConfirm, onCancel }: DeleteC
         onClick={(e) => e.stopPropagation()}
       >
         <div className={styles.deleteConfirmTitle}>
-          Delete {target.isDir ? 'folder' : 'file'}?
+          {toTrash ? `Move ${target.isDir ? 'folder' : 'file'} to the trash?` : `Delete ${target.isDir ? 'folder' : 'file'}?`}
         </div>
         <div className={styles.deleteConfirmBody}>
           <code className={styles.deleteConfirmPath}>{target.relPath}</code>
-          {target.isDir && (
+          {toTrash ? (
+            <div className={styles.deleteConfirmWarn}>Restore it from Trash in the toolbar for 30 days.</div>
+          ) : target.isDir && (
             <div className={styles.deleteConfirmWarn}>
               This will remove the folder and all its contents.
             </div>
@@ -3099,7 +3175,7 @@ function DeleteConfirmOverlay({ target, deleting, onConfirm, onCancel }: DeleteC
             disabled={deleting}
             autoFocus
           >
-            {deleting ? 'Deleting...' : 'Delete'}
+            {toTrash ? (deleting ? 'Moving…' : 'Move to trash') : deleting ? 'Deleting...' : 'Delete'}
           </button>
         </div>
       </div>

@@ -13,6 +13,7 @@ import { discardCentralTerminal, prepareCentralLaunch, spawnCentralTerminal } fr
 import { isSessionRestarting } from '../sessionRestart.js';
 import { builtinSeatFolder } from './runtime.js';
 import { centrals } from './centrals.js';
+import { nextGlobalName } from '../../src/lib/centralName.js';
 
 const TITLES = { global: 'Global Central', agenda: 'Agenda', cleanup: 'Cleanup' } as const;
 
@@ -44,7 +45,7 @@ Finish with one line: how many were closed and how much memory that freed, if yo
 const dataDir = (): string =>
   process.env.APP_USER_DATA ?? join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'data');
 
-async function launch(l: SeatLaunch): Promise<{ centralId: string; sessionId: string }> {
+async function launch(l: SeatLaunch, name?: string): Promise<{ centralId: string; sessionId: string }> {
   const capacity = checkTerminalCapacity(getTerminals(), { sessions: 1 });
   if (!capacity.ok) throw new Error(capacity.error);
   // A folder of its own, so no project's instructions reach the agent.
@@ -57,10 +58,10 @@ async function launch(l: SeatLaunch): Promise<{ centralId: string; sessionId: st
   const central = prepareCentralLaunch(
     {
       kind: l.seat === 'cleanup' ? 'global' : l.seat,
-      ...(l.seat === 'cleanup' ? { name: 'Cleanup' } : {}),
+      ...(l.seat === 'cleanup' ? { name: 'Cleanup' } : name === undefined ? {} : { name }),
       ...(l.centralId === undefined ? {} : { centralId: l.centralId }),
     },
-    { command: l.cli, permissionMode: null, workingDir, isLocal: true, roomExists: () => false, title: TITLES[l.seat] },
+    { command: l.cli, permissionMode: null, workingDir, isLocal: true, roomExists: () => false, title: name ?? TITLES[l.seat] },
   );
   const config: TerminalConfig = {
     host: 'localhost',
@@ -69,7 +70,7 @@ async function launch(l: SeatLaunch): Promise<{ centralId: string; sessionId: st
     authMethod: 'key',
     workingDir,
     command: l.cli,
-    sessionTitle: TITLES[l.seat],
+    sessionTitle: name ?? TITLES[l.seat],
     ...(l.model === undefined ? {} : { model: l.model }),
     ...(l.effort === undefined ? {} : { effortLevel: l.effort as TerminalConfig['effortLevel'] }),
     central,
@@ -97,4 +98,15 @@ export function serverBuiltinSeats(): BuiltinSeats {
     launch,
   });
   return seats;
+}
+
+/**
+ * Dec 16 2026: one more Global central, beside the seat's, with this agent. It holds no seat: it is an ordinary named
+ * global central that starts in the Global seat's folder (no project's instructions reach it). Claude starts with the
+ * seat's defaults (sonnet, medium); Codex with its own.
+ */
+export async function launchAnotherGlobal(cli: 'claude' | 'codex'): Promise<string> {
+  const name = nextGlobalName(centrals.list().filter((c) => c.kind === 'global').map((c) => c.name));
+  const made = await launch(cli === 'claude' ? { seat: 'global', cli, model: 'sonnet', effort: 'medium' } : { seat: 'global', cli, model: undefined, effort: undefined }, name);
+  return made.sessionId;
 }

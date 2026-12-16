@@ -84,7 +84,7 @@ export interface ServerConfig {
     router?: McpRouterConfig;
     /** `task_delegate(to: "auto")` and `task_route`. Off unless `true` (P4-10: the replay check scored 41.9 %). */
     autoRouting?: boolean;
-    /** Minutes an idle worker a central opened is left before AASC closes it; 0 turns clean-up off (default 30). */
+    /** Minutes an idle worker a central opened is left before AASC closes it; unset or 0 leaves clean-up off (the default). */
     idleWorkerMinutes?: number;
     /**
      * How many live sessions of its own a central keeps open (default 8; whole sessions, 1-50). `session_create`

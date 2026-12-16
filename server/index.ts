@@ -144,7 +144,7 @@ import { createEventHub } from './mcp/events.js';
 import { centralClient, createMcpRouter, mcpErrorHandler } from './mcp/index.js';
 import { createServerDeliver } from './mcp/deliverWiring.js';
 import { createCentralsRouter } from './mcp/http.js';
-import { serverBuiltinSeats } from './mcp/builtinSeatsWiring.js';
+import { launchAnotherGlobal, serverBuiltinSeats } from './mcp/builtinSeatsWiring.js';
 import { createCentralSettingRouter } from './mcp/settingRoutes.js';
 import { startServerPhoneConfirms } from './mcp/phoneConfirmRoutes.js';
 import { createHandsOffSetter } from './mcp/handsOffSetter.js';
@@ -963,6 +963,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
   const builtinSeats = serverBuiltinSeats();
   const centralsRouter = createCentralsRouter({
     seats: builtinSeats,
+    anotherGlobal: launchAnotherGlobal,
     registry: centrals,
     sessions: () => Object.values(getAllSessions()),
     broadcastByLocality,

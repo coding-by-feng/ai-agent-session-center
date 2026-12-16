@@ -1,7 +1,7 @@
 // DetailTabs.lite.test.tsx — the session tabs in the Lite build (lib/edition.ts): TERMINAL first, then
 // PROJECT and AI POPUPS. The queue is the area under the terminal.
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 
 vi.mock('@/lib/edition', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/edition')>()),
@@ -32,8 +32,10 @@ describe('DetailTabs in the Lite build', () => {
 
   it('keeps the PROJECT layout toggles without the detach button', () => {
     render(<DetailTabs {...props} />);
-    expect(screen.queryByRole('button', { name: /Detach Project/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Merge with Terminal|Split/ })).toBeInTheDocument();
+    // The layouts sit in the tab's layout menu (Dec 16 2026).
+    fireEvent.click(document.querySelector('[data-tab="project"] [aria-haspopup="menu"]') as HTMLElement);
+    expect(screen.queryByRole('menuitem', { name: /Detach Project/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /Side by side with Terminal/ })).toBeInTheDocument();
   });
 
   it('opens with TERMINAL and COMMANDS, then PROJECT and AI POPUPS, and nothing else', () => {

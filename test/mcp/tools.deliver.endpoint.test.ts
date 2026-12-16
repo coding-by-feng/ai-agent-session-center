@@ -105,9 +105,9 @@ describe('the phase switch', () => {
     expect(byName.get('session_create')).toMatchObject({ phase: 3, toolset: 'sessions', risk: 'write' });
     expect(byName.get('project_resolve')).toMatchObject({ phase: 4, toolset: 'tasks', risk: 'read' });
     expect(byName.get('task_route')).toMatchObject({ phase: 4, toolset: 'tasks', risk: 'read' });
-    // A Codex global central keeps the core toolsets plus rooms: the three are in them, and nothing else comes along.
+    // A Codex global central keeps the core toolsets plus rooms and history: the three are in them, and nothing else comes along.
     for (const name of P4) expect(codexTools.map((t) => t.name), name).toContain(name);
-    for (const tool of codexTools) expect([...CORE_TOOLSETS, 'rooms'], tool.name).toContain(byName.get(tool.name)?.toolset);
+    for (const tool of codexTools) expect([...CORE_TOOLSETS, 'rooms', 'history'], tool.name).toContain(byName.get(tool.name)?.toolset);
     expect(codexTools.length).toBeLessThan(claudeNames.length);
   });
 

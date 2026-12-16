@@ -65,6 +65,29 @@ describe('MoveToRoomSheet', () => {
     expect(options[1].textContent).toContain('Current');
   });
 
+  it('lists a sub-room indented right under its parent, and says whose it is (Dec 15 2026)', async () => {
+    useRoomStore.setState({
+      rooms: [
+        room('sub', 'Docs', [], 2, { listOrder: 0, parentId: 'r2' }),
+        room('r2', 'Second', ['b'], 1, { listOrder: 2 }),
+        room('r1', 'First', ['a'], 0, { listOrder: 1 }),
+      ],
+    });
+    render(<MoveToRoomSheet sessionId="a" onClose={vi.fn()} />);
+    const sheet = screen.getByTestId('move-to-room');
+    const names = within(sheet).getAllByRole('button').filter((b) => b.hasAttribute('aria-pressed')).map((b) => b.textContent);
+    expect(names).toEqual([
+      expect.stringContaining('No room'),
+      expect.stringContaining('First'),
+      expect.stringContaining('Second'),
+      expect.stringContaining('Docs'),
+    ]);
+    const docs = screen.getByRole('button', { name: /Docs, in Second/ });
+    expect(docs.closest('li')?.getAttribute('data-sub-room')).toBe('true');
+    await userEvent.setup().click(docs);
+    expect(roomsOf('a')).toEqual(['Docs']);
+  });
+
   it('moves a session out of its room and into another', async () => {
     const onClose = vi.fn();
     render(<MoveToRoomSheet sessionId="a" onClose={onClose} />);

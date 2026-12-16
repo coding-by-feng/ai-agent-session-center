@@ -71,7 +71,6 @@ export function useSessionStrip(
   const sessionSortMode = useUiStore((s) => s.sessionSortMode);
   const projectOrder = useUiStore((s) => s.projectOrder);
   const selectedRoomIds = useUiStore((s) => s.selectedRoomIds);
-  const pinnedRoomHidden = useUiStore((s) => s.pinnedRoomHidden);
   const recentExpanded = useUiStore((s) => s.recentRoomExpanded);
   // No CENTRAL frame while central sessions are off (centralFeatureStore).
   const showCentral = useCentralSessionsShown();
@@ -208,7 +207,8 @@ export function useSessionStrip(
       rooms,
       mode: sessionSortMode,
       recentIds: recentIdsKey && !searching ? recentIdsKey.split('\n') : [],
-      showPinned: !pinnedRoomHidden && !searching,
+      // PINNED has no hide toggle since Dec 16 2026 (a hidden frame looked lost); it folds, like RECENT.
+      showPinned: !searching,
       showCentral: showCentral && !searching,
       keepCentral: seatsOffered && !searching,
       globalSeatId,
@@ -218,7 +218,7 @@ export function useSessionStrip(
       showEmptySubRoom: (sub) => !searching
         && (selectedRoomIds.size === 0 || selectedRoomIds.has(sub.id) || (sub.parentId !== undefined && selectedRoomIds.has(sub.parentId))),
     }),
-    [matchedSessions, sortedSessions, rooms, sessionSortMode, recentIdsKey, pinnedRoomHidden, showCentral, seatsOffered, globalSeatId, searching, recentPutDown.length, projectOrder, selectedRoomIds],
+    [matchedSessions, sortedSessions, rooms, sessionSortMode, recentIdsKey, showCentral, seatsOffered, globalSeatId, searching, recentPutDown.length, projectOrder, selectedRoomIds],
   );
 
   return {

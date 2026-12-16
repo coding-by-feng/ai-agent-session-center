@@ -379,15 +379,15 @@ describe('registration', () => {
     }
   });
 
-  it('offers a Codex central of any kind the 28 tools of Task 8 and the queue’s 3, which sit in its core toolsets; a global or room central also the room list, a project central also the 5 resource and 6 history tools', async () => {
+  it('offers a Codex central of any kind the 28 tools of Task 8 and the queue’s 3, which sit in its core toolsets; a global or room central also the room list and 6 history tools, a project central also the 5 resource and 6 history tools', async () => {
     const asGlobal = await connectAs('global', null, {}, 'codex');
     const asRoom = await connectAs('room', 'r1', {}, 'codex');
     const asProject = await connectAs('project', '/a/proj', {}, 'codex');
 
     // Its phase 1 tools: the later phases' tools of the same toolsets (send, delegate, the queue's writes) come on top.
     const phase1 = new Set(allTools().filter((t) => t.phase === 1).map((t) => t.name));
-    // A global one also the 3 computer_* reads (peer control, Dec 8 2026) and, from Dec 15 2026, the room list too.
-    for (const [central, count] of [[asGlobal, 35], [asRoom, 32], [asProject, 42]] as const) {
+    // A global one also the 3 computer_* reads (peer control, Dec 8 2026) and, from Dec 15 2026, the room list too; from Dec 16 2026, the 6 phase 1 history tools.
+    for (const [central, count] of [[asGlobal, 41], [asRoom, 38], [asProject, 42]] as const) {
       const names = (await central.client.listTools()).tools.map((t) => t.name).filter((name) => phase1.has(name));
       expect(names, central.record.kind).toHaveLength(count);
       expect(P1_TOOLS.every((name) => names.includes(name)), central.record.kind).toBe(true);

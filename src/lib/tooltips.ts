@@ -87,18 +87,7 @@ export const tooltips = {
   // The strip toolbar's toggle for the built-in PINNED frame. One label, the
   // pressed state says which: a toggle's name stays put. Empty = on, but the
   // frame has nothing to list (nothing pinned, or filtered out).
-  pinnedRoomShown: {
-    label: 'Pinned room',
-    description: 'Every pinned session in one frame at the top of the list, each still in its own room or project; click to hide it.',
-  },
-  pinnedRoomHidden: {
-    label: 'Pinned room',
-    description: 'Hidden; click to show every pinned session in one frame at the top of the list.',
-  },
-  pinnedRoomEmpty: {
-    label: 'Pinned room',
-    description: 'On, but no pinned session is listed here; click to turn it off.',
-  },
+
   searchPrev: {
     label: 'Previous match',
     description: 'Jump to the previous search hit in the current tab.',
@@ -344,6 +333,10 @@ export const tooltips = {
     label: 'New folder',
     description: 'Create a new folder in the currently selected folder.',
   },
+  projTrash: {
+    label: 'Trash',
+    description: 'Files moved to the trash from this project, kept 30 days. Restore them, or empty the trash. ⌘/Ctrl-click or Shift-click files in the tree to move, copy, rename, download or trash several at once.',
+  },
   projUpload: {
     label: 'Upload files',
     description: 'Send files from this device into the selected folder. You can also drop files or whole folders on the tree.',
@@ -422,8 +415,8 @@ export const tooltips = {
     shortcut: 'Esc',
   },
   projMdEditEnter: {
-    label: 'Edit markdown',
-    description: 'Switch the current Markdown file into inline edit mode. Save with Cmd+S.',
+    label: 'Edit file',
+    description: 'Edit the open text file here. Save with Cmd+S. A file changed on the computer since you opened it is never saved over without asking.',
   },
   projMdEditExit: {
     label: 'Exit edit mode',

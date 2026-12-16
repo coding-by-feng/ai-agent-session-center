@@ -120,7 +120,7 @@ describe('an empty sub-room and dropping a session (Dec 15 2026)', () => {
   it('a PINNED card that reorders by pointer is no native drag, which would cancel that gesture', () => {
     const pinned = new Map([...all].map(([id, s], i) => [id, { ...s, pinned: true, pinOrder: i } as Session]));
     useSessionStore.setState({ sessions: pinned } as never);
-    useUiStore.setState({ navPosition: 'left', pinnedRoomHidden: false } as never);
+    useUiStore.setState({ navPosition: 'left' } as never);
     roomsWithEmpty();
     const { container } = render(<SessionSwitcher currentSession={pinned.get('a')!} sessions={pinned} onSwitch={vi.fn()} onClose={vi.fn()} />);
     const slots = [...container.querySelectorAll('[data-pinned-slot] button[data-status]')];

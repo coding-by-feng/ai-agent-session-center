@@ -1366,3 +1366,25 @@ describe('adding to a voice call from a phone', () => {
     expect(phoneRuleFor(method, path)).toBeNull();
   });
 });
+
+// ── Saved calls for review (Dec 15 2026): the phone's Info → Calls ──────────────────────────────────────
+
+describe('saved calls from a phone', () => {
+  it.each([
+    ['GET', '/voice/calls'],
+    ['GET', '/voice/calls/call_abc'],
+    ['POST', '/voice/calls/call_abc/reviewed'],
+    ['DELETE', '/voice/calls/call_abc'],
+  ])('allows %s %s (the router itself shows a phone only its own calls)', (method, path) => {
+    expect(phoneRuleFor(method, path)).toBe('allow');
+  });
+
+  it.each([
+    ['POST', '/voice/calls'],
+    ['PUT', '/voice/calls/call_abc'],
+    ['GET', '/voice/calls/call_abc/reviewed'],
+    ['DELETE', '/voice/calls'],
+  ])('stays closed for %s %s', (method, path) => {
+    expect(phoneRuleFor(method, path)).toBeNull();
+  });
+});

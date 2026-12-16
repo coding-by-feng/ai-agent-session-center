@@ -40,6 +40,20 @@ export function topLevelRooms<T extends TreeRoom>(rooms: readonly T[]): T[] {
   return rooms.filter((r) => !isSubRoom(rooms, r));
 }
 
+/**
+ * A picker's order (Dec 15 2026, phone Move to room / Rooms): each top-level room followed by its sub-rooms, keeping
+ * the order of `ordered` (already sorted, e.g. by roomsInListOrder) at both levels. A sub-room whose parent is gone
+ * stays at the top level in its own place.
+ */
+export function roomsInTreeOrder<T extends TreeRoom>(ordered: readonly T[]): T[] {
+  const out: T[] = [];
+  for (const room of ordered) {
+    if (isSubRoom(ordered, room)) continue;
+    out.push(room, ...ordered.filter((r) => r.parentId === room.id && r.id !== room.id));
+  }
+  return out;
+}
+
 /** The room and its sub-rooms' ids (just the room for a sub-room); empty for an unknown id. */
 export function subtreeRoomIds(rooms: readonly TreeRoom[], roomId: string): string[] {
   const room = rooms.find((r) => r.id === roomId);

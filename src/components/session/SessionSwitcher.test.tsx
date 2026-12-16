@@ -617,6 +617,21 @@ describe('SessionSwitcher — room reorder', () => {
     }
   });
 
+  // Dec 16 2026: the card's kill sat at its bottom-right corner, which on a one-line rail card is the pin's
+  // (right 14px, 11px wide) and the status badge's (right -4px, 15px wide) corner: it drew over both. It now sits on
+  // the card's top icon line, clear of them, and one more slot left where RECENT's Put down already is.
+  it('the card kill sits on the top icon line, clear of the pin, the status badge and Put down', () => {
+    const px = (body: string, prop: string) => Number(new RegExp(`(?:^|[;\\s])${prop}\\s*:\\s*(-?[\\d.]+)px`).exec(body)?.[1]);
+    const slot = cssRules().find((r) => r.selector === '.sessionTabKillSlot')!;
+    expect(slot.body).not.toMatch(/bottom\s*:/);
+    expect(px(slot.body, 'top')).toBeLessThanOrEqual(0);
+    const pinEdge = 14 + 11;
+    expect(px(slot.body, 'right')).toBeGreaterThan(pinEdge);
+    const putDown = cssRules().find((r) => r.selector === '.sessionTabPutDownSlot')!;
+    const withPutDown = cssRules().find((r) => r.selector === '.sessionTabHostPutDown .sessionTabKillSlot')!;
+    expect(px(withPutDown.body, 'right')).toBeGreaterThanOrEqual(px(putDown.body, 'right') + 14 + 2);
+  });
+
   it('the slide transition exists only while a room is being dragged', () => {
     const sliding = cssRules().filter((r) => /\btranslate\b/.test(transitionOf(r.body)));
     expect(sliding.length).toBeGreaterThan(0);
@@ -1564,7 +1579,7 @@ describe('SessionSwitcher — built-in RECENT frame', () => {
 
 /**
  * The built-in PINNED frame: every pinned session in one frame above RECENT, each
- * also in its own room. The toolbar's Pinned room toggle hides or reshows it; its
+ * also in its own room. It folds from its header (no hide toggle since Dec 16 2026); its
  * header folds it. The rules are sessionStrip.test.ts's; this block covers the render.
  */
 describe('SessionSwitcher — built-in PINNED frame', () => {
@@ -1609,14 +1624,13 @@ describe('SessionSwitcher — built-in PINNED frame', () => {
     [...frame.querySelectorAll('[class*="sessionTabTitle"]')].map((el) => el.textContent);
   const roomFrame = (container: HTMLElement, name: string) =>
     framesOf(container).find((f) => f.getAttribute('title') === name) as HTMLElement;
-  const toggle = () => screen.getByRole('button', { name: 'Pinned room' });
 
   beforeEach(() => {
     useSessionStore.setState({ sessions: new Map() } as never);
     useUiStore.setState({
       activeModal: null, sessionSortMode: 'room', navPosition: 'left', maximized: false,
       navRailCollapsed: false, selectedRoomIds: new Set(), recentRoomCollapsed: false,
-      pinnedRoomHidden: false, pinnedRoomCollapsed: false,
+      pinnedRoomCollapsed: false,
     });
   });
 
@@ -1624,7 +1638,7 @@ describe('SessionSwitcher — built-in PINNED frame', () => {
     useRoomStore.setState({ rooms: [] });
     useUiStore.setState({
       navPosition: 'top', selectedRoomIds: new Set(), sessionSortMode: 'room',
-      pinnedRoomHidden: false, pinnedRoomCollapsed: false,
+      pinnedRoomCollapsed: false,
     });
   });
 
@@ -1679,40 +1693,27 @@ describe('SessionSwitcher — built-in PINNED frame', () => {
     expect(within(pinned).getByRole('button', { name: 'Expand Pinned' })).toHaveAttribute('aria-expanded', 'false');
   });
 
-  it('the toolbar toggle hides the whole frame and shows it again', () => {
+  // Dec 16 2026: the toolbar's "Pinned room" hide toggle is gone. A frame hidden by one click looked lost; PINNED
+  // now folds like RECENT and CENTRAL and is always drawn while a listed session is pinned.
+  it('has no hide toggle: the frame is there whenever a listed session is pinned', () => {
     const { container } = renderSwitcher();
-    expect(toggle()).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(toggle());
-    expect(useUiStore.getState().pinnedRoomHidden).toBe(true);
-    expect(pinnedOf(container)).toBeNull();
-    expect(toggle()).toHaveAttribute('aria-pressed', 'false');
-    // Hidden is not folded: the sessions are still in their rooms.
-    expect(titlesIn(roomFrame(container, 'EXMOUTH'))).toHaveLength(2);
-    fireEvent.click(toggle());
+    expect(screen.queryByRole('button', { name: 'Pinned room' })).toBeNull();
     expect(pinnedOf(container)).not.toBeNull();
   });
 
-  it('with nothing pinned there is no frame, but the toggle stays to change the setting', () => {
+  it('the hide toggle stays removed: no store flag, no saved key, no tooltip', () => {
+    expect('pinnedRoomHidden' in useUiStore.getState()).toBe(false);
+    expect('togglePinnedRoomHidden' in useUiStore.getState()).toBe(false);
+    const read = (rel: string) => readFileSync(resolve(__dirname, rel), 'utf8');
+    for (const rel of ['../../stores/uiStore.ts', '../../hooks/useSessionStrip.ts', './SessionSwitcher.tsx', '../../lib/tooltips.ts']) {
+      expect(read(rel), rel).not.toMatch(/pinned-room-hidden|pinnedRoomHidden|pinnedRoomShown|pinnedRoomEmpty/);
+    }
+  });
+
+  it('with nothing pinned there is no frame', () => {
     const unpinned = everyone.map((s) => ({ ...s, pinned: false }));
     const { container } = renderSwitcher(unpinned);
     expect(pinnedOf(container)).toBeNull();
-    expect(toggle()).toBeInTheDocument();
-  });
-
-  // On with no frame on screen: the tooltip must not promise a frame that is not there.
-  it.each([
-    ['nothing pinned', everyone.map((s) => ({ ...s, pinned: false })), /no pinned session is listed/],
-    ['a frame on screen', everyone, /^Every pinned session in one frame/],
-  ])('says what the toggle does with %s', (_case, sessions, description) => {
-    vi.useFakeTimers();
-    try {
-      renderSwitcher(sessions);
-      fireEvent.focus(toggle());
-      act(() => { vi.advanceTimersByTime(2000); });
-      expect(within(screen.getByRole('tooltip')).getByText(description)).toBeInTheDocument();
-    } finally {
-      vi.useRealTimers();
-    }
   });
 
   it('drops a session that is unpinned', () => {
@@ -1739,11 +1740,10 @@ describe('SessionSwitcher — built-in PINNED frame', () => {
     expect(titlesIn(pinnedOf(container)!)).toEqual(['SMS']);
   });
 
-  it('is not in the activity view, and neither is its toggle', () => {
+  it('is not in the activity view', () => {
     useUiStore.setState({ sessionSortMode: 'activity' });
     const { container } = renderSwitcher();
     expect(pinnedOf(container)).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Pinned room' })).toBeNull();
   });
 
   describe('in the Projects view', () => {
@@ -1757,13 +1757,6 @@ describe('SessionSwitcher — built-in PINNED frame', () => {
       expect(pinnedOf(container)!.getAttribute('title')).toContain('also listed in its own project');
     });
 
-    it('keeps its toggle, which hides and reshows it', () => {
-      const { container } = renderSwitcher();
-      fireEvent.click(toggle());
-      expect(pinnedOf(container)).toBeNull();
-      fireEvent.click(toggle());
-      expect(pinnedOf(container)).not.toBeNull();
-    });
   });
 
   it('shows in the top-bar layout too, first', () => {
@@ -1785,14 +1778,14 @@ describe('SessionSwitcher — built-in PINNED frame', () => {
     expect(viewTriggerIcons()).toBe(2);
   });
 
-  // The strip renders in a popped-out session window too, and so does the toggle,
-  // although the + / recent-directories pair beside it stays in the main window.
-  it('keeps its toggle in a popped-out session window', () => {
+  // The strip renders in a popped-out session window too, and so does PINNED,
+  // although the + / recent-directories pair stays in the main window.
+  it('keeps PINNED in a popped-out session window', () => {
     const before = window.location.href;
     window.history.replaceState({}, '', '/?popout=session&sessionId=ph');
     try {
-      renderSwitcher();
-      expect(toggle()).toBeInTheDocument();
+      const { container } = renderSwitcher();
+      expect(pinnedOf(container)).not.toBeNull();
       expect(screen.queryByRole('button', { name: 'New session or room' })).toBeNull();
     } finally {
       window.history.replaceState({}, '', before);
@@ -2900,7 +2893,7 @@ describe('SessionSwitcher — central badge', () => {
     useUiStore.setState({
       activeModal: null, sessionSortMode: 'room', navPosition: 'top', maximized: false,
       navRailCollapsed: false, selectedRoomIds: new Set(), cardDisplayMode: 'detailed',
-      centralRoomCollapsed: false, pinnedRoomHidden: false, pinnedRoomCollapsed: false, recentRoomCollapsed: false,
+      centralRoomCollapsed: false, pinnedRoomCollapsed: false, recentRoomCollapsed: false,
     } as never);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) }));
     try { localStorage.clear(); } catch { /* ignore */ }

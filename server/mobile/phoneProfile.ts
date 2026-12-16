@@ -191,6 +191,11 @@ export const PHONE_ROUTES: readonly PhoneRoute[] = [
   // Fixing a misheard word on the call screen (Dec 8 2026): kept at once as a global correction.
   route('POST', '/voice/memory/correction', 'allow'),
   route('POST', '/voice/memory/:id', 'allow'),
+  // Saved calls for review (Dec 15 2026, callRecordsRouter.ts): the phone's Info → Calls. The router shows another
+  // device only the calls it made itself, and only while that session is still shared with it; anything else is 404.
+  route('GET', '/voice/calls', 'allow'),
+  route('GET|DELETE', '/voice/calls/:id', 'allow'),
+  route('POST', '/voice/calls/:id/reviewed', 'allow'),
   // Hold-to-talk dictation (Nov 16 2026): a clip in, text out; the route limits each device itself.
   route('POST', '/voice/dictate', 'allow'),
   route('DELETE', '/terminals/:id', 'terminal'),

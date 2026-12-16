@@ -222,6 +222,25 @@ describe('InfoScreen', () => {
     }
   });
 
+  it('shows Calls only once the session has saved calls, and opens them as a screen (Dec 15 2026)', async () => {
+    const call = { id: 'call_1', sessionId: 's1', title: 'AASC Q & A', device: 'remote', startedAt: NOW - 600_000, endedAt: NOW - 240_000, endReason: 'hangup', reviewedAt: null };
+    let saved: unknown[] = [];
+    fetchMock.mockImplementation(async (url: string) => (String(url).startsWith('/api/voice/calls?sessionId=s1')
+      ? new Response(JSON.stringify({ success: true, data: { calls: saved } }), { status: 200 })
+      : new Response('{}', { status: 202 })));
+    const first = setup();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/voice/calls?sessionId=s1', expect.anything()));
+    expect(screen.queryByRole('button', { name: /^Calls/ })).toBeNull();
+    first.unmount();
+    saved = [call];
+    setup();
+    const row = await screen.findByRole('button', { name: /^Calls/ });
+    expect(row.textContent).toContain('1 new');
+    await userEvent.setup().click(row);
+    const stack = usePhoneNavStore.getState().stacks.sessions;
+    expect(stack[stack.length - 1]).toBe('/sessions/s1/info/calls');
+  });
+
   it('opens Files as the session’s Project tab, closing Info (AASC-56)', async () => {
     const user = userEvent.setup();
     setup();

@@ -954,6 +954,11 @@
   flex-shrink: 0;
 }
 
+/* A save refused because the file changed since it was opened (Dec 16 2026): the message and its two choices wrap as
+   one group inside the header instead of pushing past it. */
+.newFileActions:has(.saveConflict) { flex-shrink: 1; flex-wrap: wrap; justify-content: flex-end; min-width: 0; }
+.saveConflict { align-self: center; min-width: 0; overflow-wrap: break-word; color: var(--accent-orange, #ffaa33); font-size: 11px; }
+
 .newFileSave, .newFileCancel {
   font-family: var(--font-mono);
   font-size: 10px;
@@ -1680,6 +1685,8 @@
     width: 100% !important;
     min-width: 0 !important;
     max-width: none;
+    /* A path or URL has no break point: wrap it inside the box (floatingTextWrap.test.ts). */
+    overflow-wrap: break-word;
     border-right: none;
     /* Closed by default: parked off-screen AND `visibility: hidden`, so the
        closed tree is not focusable/tabbable.

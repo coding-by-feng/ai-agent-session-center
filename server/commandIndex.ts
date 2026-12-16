@@ -15,9 +15,12 @@
  *   codex:
  *     - <project>/.codex/prompts/*.md              (project prompts, /name)
  *     - <project>/.codex/skills/<slug>/SKILL.md    (project skills, $name)
+ *     - <project>/.agents/skills/<slug>/SKILL.md   (project skills, $name)
  *     - $CODEX_HOME/prompts/*.md                   (global prompts, /name)
  *     - $CODEX_HOME/skills/<slug>/SKILL.md         (global skills, $name)
+ *     - ~/.agents/skills/<slug>/SKILL.md           (the user's skills Codex also loads, $name; Dec 15 2026)
  *     - $CODEX_HOME/skills/.system/<slug>/SKILL.md (preinstalled skills, $name)
+ *       A name found in two roots is listed once, from the first root above.
  *       CODEX_HOME defaults to ~/.codex. Codex addresses skills as `$name`,
  *       NOT `/name` — see `src/lib/autocompleteTrigger.ts`.
  *
@@ -511,6 +514,9 @@ function buildCodexEntries(projectPath: string | null): CommandEntry[] {
     for (const d of listSkillDirs(join(projectPath, '.codex', 'skills'))) {
       entries.push(makeSkillEntry(d, 'codex', 'project'));
     }
+    for (const d of listSkillDirs(join(projectPath, '.agents', 'skills'))) {
+      entries.push(makeSkillEntry(d, 'codex', 'project'));
+    }
   }
 
   const home = codexHome();
@@ -522,6 +528,10 @@ function buildCodexEntries(projectPath: string | null): CommandEntry[] {
   for (const d of listSkillDirs(skillsRoot)) {
     entries.push(makeSkillEntry(d, 'codex', 'global'));
   }
+  // Codex also loads the user's `~/.agents/skills` (Dec 15 2026: `$phonedesk` lived only there and listed nothing).
+  for (const d of listSkillDirs(join(homedir(), '.agents', 'skills'))) {
+    entries.push(makeSkillEntry(d, 'codex', 'global'));
+  }
   // `.system/` holds the skills Codex preinstalls ($imagegen, $skill-creator,
   // $skill-installer, …). They are as invocable as any other, but the dot
   // prefix hides the whole tier from the ordinary walk — group them under
@@ -530,7 +540,14 @@ function buildCodexEntries(projectPath: string | null): CommandEntry[] {
     entries.push(makeSkillEntry(d, 'codex', 'builtin'));
   }
 
-  return entries;
+  // One row per skill name: the first root wins (project, $CODEX_HOME, ~/.agents, preinstalled).
+  const seen = new Set<string>();
+  return entries.filter((e) => {
+    if (e.kind !== 'skill') return true;
+    if (seen.has(e.name)) return false;
+    seen.add(e.name);
+    return true;
+  });
 }
 
 /**

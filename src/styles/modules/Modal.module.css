@@ -301,6 +301,8 @@
     inset: 0;
     width: 100%;
     max-width: none;
+    /* A path or URL has no break point: wrap it inside the box (floatingTextWrap.test.ts). */
+    overflow-wrap: break-word;
     height: 100%;
     max-height: none;
     border: 0;

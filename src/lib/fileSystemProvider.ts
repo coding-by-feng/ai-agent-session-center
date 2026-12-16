@@ -5,7 +5,7 @@
  *   ApiProvider  — fetches from /api/files/* (works always, required for remote)
  *   LocalProvider — uses File System Access API (Chromium only, localhost)
  */
-import { keepBothName, UploadError, uploadToServer, type UploadOptions, type UploadResult } from './fileUpload';
+import { keepBothName, UploadError, uploadFileToServer, type UploadOptions, type UploadResult } from './fileUpload';
 
 // File System Access API type augmentation (Chromium only)
 declare global {
@@ -28,6 +28,8 @@ export interface DirEntry {
 export interface FileContent {
   path: string;
   content?: string;
+  /** When it was last changed, as the server read it (Dec 16 2026): sent back on save to catch a change since. */
+  mtimeMs?: number;
   ext?: string;
   size: number;
   name: string;
@@ -66,7 +68,11 @@ export interface FileSystemProvider {
   readFile(projectRoot: string, relPath: string): Promise<FileContent>;
   /** Returns a URL for streaming binary content (PDF, images, video, audio). */
   streamUrl(projectRoot: string, relPath: string): string;
-  writeFile(projectRoot: string, relPath: string, content: string): Promise<void>;
+  /**
+   * Save text. With `baseMtimeMs` (the file's `mtimeMs` when it was read), a file changed since is refused with a
+   * `FileChangedError` (Dec 16 2026) instead of being overwritten. Answers the new `mtimeMs` when the server gives one.
+   */
+  writeFile(projectRoot: string, relPath: string, content: string, opts?: { baseMtimeMs?: number }): Promise<{ mtimeMs?: number } | void>;
   /**
    * Upload a File object, text or binary. An existing file is kept unless `opts.exists` is 'replace'
    * ('fail', the default, throws `UploadError` code 'exists'; 'rename' saves "name (2).ext").
@@ -82,6 +88,14 @@ export interface FileSystemProvider {
   invalidateSearchCache(projectRoot: string): Promise<void>;
   /** Resolve an absolute (or `~/...`) path to its canonical form + suggested browser root. */
   resolvePath(rawPath: string): Promise<ResolvedPath>;
+}
+
+/** A save refused because the file changed since it was opened (Dec 16 2026): reload it, or save over it. */
+export class FileChangedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'FileChangedError';
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -154,21 +168,25 @@ export class ApiFileSystemProvider implements FileSystemProvider {
     return `/api/files/stream?${params}`;
   }
 
-  async writeFile(projectRoot: string, relPath: string, content: string) {
-    const res = await fetch('/api/files/write', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ root: projectRoot, path: relPath, content }),
+  /** Dec 16 2026: the raw text to `PUT /api/files/content` (no JSON size cap), checked against the read's mtime. */
+  async writeFile(projectRoot: string, relPath: string, content: string, opts: { baseMtimeMs?: number } = {}) {
+    const res = await fetch(`/api/files/content?${new URLSearchParams({ root: projectRoot, path: relPath }).toString()}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+        ...(opts.baseMtimeMs === undefined ? {} : { 'X-AASC-Base-Mtime': String(opts.baseMtimeMs) }),
+      },
+      body: content,
     });
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({ error: 'Write failed' }));
-      throw new Error(data.error || 'Write failed');
-    }
+    const data = (await res.json().catch(() => ({}))) as { error?: string; mtimeMs?: number };
+    if (res.status === 412) throw new FileChangedError(data.error || 'It was changed since you opened it');
+    if (!res.ok) throw new Error(data.error || 'Write failed');
+    return { mtimeMs: data.mtimeMs };
   }
 
   /** Raw bytes to `PUT /api/files/upload` (Dec 9 2026; base64 JSON before, capped near 37 MB). */
   uploadFile(projectRoot: string, relPath: string, file: File, opts?: UploadOptions) {
-    return uploadToServer(projectRoot, relPath, file, opts);
+    return uploadFileToServer(projectRoot, relPath, file, opts);
   }
 
   async mkdir(projectRoot: string, relPath: string) {

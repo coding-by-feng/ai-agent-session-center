@@ -140,20 +140,20 @@ describe('autoRoutingEnabled', () => {
 });
 
 describe('idleWorkerMinutes', () => {
-  it('is 30 unless the config says otherwise, and 0 turns clean-up off', () => {
-    expect(IDLE_WORKER_MINUTES_DEFAULT).toBe(30);
-    expect(idleWorkerMinutes(undefined)).toBe(30);
-    expect(idleWorkerMinutes({})).toBe(30);
+  it('is off (0) unless the config names a number of minutes', () => {
+    expect(IDLE_WORKER_MINUTES_DEFAULT).toBe(0);
+    expect(idleWorkerMinutes(undefined)).toBe(0);
+    expect(idleWorkerMinutes({})).toBe(0);
     expect(idleWorkerMinutes({ idleWorkerMinutes: 45 })).toBe(45);
     expect(idleWorkerMinutes({ idleWorkerMinutes: 0 })).toBe(0);
   });
 
-  it('is capped at a day, and a negative or non-number value is the default', () => {
+  it('is capped at a day, and a negative or non-number value is the default (off)', () => {
     expect(idleWorkerMinutes({ idleWorkerMinutes: 100_000 })).toBe(1_440);
-    expect(idleWorkerMinutes({ idleWorkerMinutes: -5 })).toBe(30);
-    expect(idleWorkerMinutes({ idleWorkerMinutes: Number.NaN })).toBe(30);
-    expect(idleWorkerMinutes({ idleWorkerMinutes: '10' } as never)).toBe(30);
-    expect(idleWorkerMinutes({ idleWorkerMinutes: Number.POSITIVE_INFINITY })).toBe(30);
+    expect(idleWorkerMinutes({ idleWorkerMinutes: -5 })).toBe(0);
+    expect(idleWorkerMinutes({ idleWorkerMinutes: Number.NaN })).toBe(0);
+    expect(idleWorkerMinutes({ idleWorkerMinutes: '10' } as never)).toBe(0);
+    expect(idleWorkerMinutes({ idleWorkerMinutes: Number.POSITIVE_INFINITY })).toBe(0);
   });
 
   it('is whole minutes, at least 1, unless it is 0 (off)', () => {

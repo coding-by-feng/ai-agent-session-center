@@ -218,6 +218,8 @@ export interface BoardGroup {
   label: string | null;
   /** A room's colour, as on its chips; null for every other kind. */
   color: string | null;
+  /** The room a 'room' group shows: a session card dropped on it moves there (Dec 16 2026). */
+  roomId?: string;
   /** In the order they were given: the board's order holds inside a group. */
   sessions: Session[];
 }
@@ -260,7 +262,7 @@ export function boardGroups(
       const sessions = shown.filter((s) => roomOf.get(s.sessionId)?.id === room.id);
       if (sessions.length === 0) return [];
       const chip = cardRoom(room, true);
-      return [{ key: `room:${room.id}`, kind: 'room', label: chip?.name ?? room.name, color: roomColor(room), sessions }];
+      return [{ key: `room:${room.id}`, kind: 'room', label: chip?.name ?? room.name, color: roomColor(room), roomId: room.id, sessions }];
     });
     const common = shown.filter((s) => !roomOf.has(s.sessionId));
     return common.length > 0

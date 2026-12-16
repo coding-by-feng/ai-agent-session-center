@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Session } from '../../src/types/session.js';
 import { createCentralRegistry } from '../../server/mcp/centrals.js';
+import { config } from '../../server/serverConfig.js';
 import { fakeClient, makeSession, ok } from './toolHarness.js';
 
 const log = vi.hoisted(() => ({
@@ -319,7 +320,31 @@ describe('the server’s P4 jobs (P4)', () => {
     }
   });
 
-  it('closes a central’s own idle worker as that central, and stops with close() (P4)', async () => {
+  // Dec 16 2026: idle clean-up is off unless mcp.idleWorkerMinutes names a number of minutes.
+  it('leaves a central’s own idle worker open when mcp.idleWorkerMinutes is not set', async () => {
+    const registry = createCentralRegistry();
+    const central = registry.mint(globalInput());
+    const now = Date.now();
+    live.sessions.set('w1', makeSession('w1', { terminalId: 'term-w1', status: 'idle', lastActivityAt: now - 600 * MIN }));
+    const api = fakeClient({ 'DELETE /sessions/w1': ok({ ok: true, removed: true }) });
+    workers.add({ centralId: central.centralId, terminalId: 'term-w1', openedAt: now - 601 * MIN, folder: '/a/proj', cli: 'claude' });
+    const saved = config.mcp;
+    config.mcp = { ...saved, idleWorkerMinutes: undefined };
+    try {
+      const deliver = createServerDeliver(registry, vi.fn(() => api));
+      await vi.advanceTimersByTimeAsync(2 * CLEANUP_EVERY_MS);
+      expect(api.calls).toEqual([]);
+      expect(workers.of(central.centralId)).toHaveLength(1);
+      deliver.close();
+    } finally {
+      config.mcp = saved;
+      workers.releaseCentral(central.centralId);
+    }
+  });
+
+  it('with mcp.idleWorkerMinutes 30, closes a central’s own idle worker as that central, and stops with close() (P4)', async () => {
+    const saved = config.mcp;
+    config.mcp = { ...saved, idleWorkerMinutes: 30 };
     const registry = createCentralRegistry();
     const central = registry.mint(globalInput());
     const now = Date.now();
@@ -343,6 +368,7 @@ describe('the server’s P4 jobs (P4)', () => {
       await vi.advanceTimersByTimeAsync(2 * CLEANUP_EVERY_MS);
       expect(api.calls).toHaveLength(1);
     } finally {
+      config.mcp = saved;
       workers.releaseCentral(central.centralId);
     }
   });

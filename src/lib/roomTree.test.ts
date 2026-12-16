@@ -4,6 +4,7 @@ import {
   nestProblem,
   normalizeRoomTree,
   roomsAfterDelete,
+  roomsInTreeOrder,
   slotRoomOf,
   subtreeRoomIds,
   subtreeSessionIds,
@@ -89,5 +90,23 @@ describe('roomTree', () => {
     const out = normalizeRoomTree(list);
     expect(out.map((r) => r.parentId)).toEqual([undefined, 'p', undefined, undefined, undefined]);
     expect(normalizeRoomTree(rooms)).toBe(rooms);
+  });
+});
+
+describe('roomsInTreeOrder', () => {
+  it('puts each sub-room right under its parent, keeping the given order at both levels', () => {
+    const list: R[] = [
+      { id: 'docs', sessionIds: [], parentId: 'ex' },
+      { id: 'am', sessionIds: [] },
+      { id: 'ex', sessionIds: [] },
+      { id: 'rel', sessionIds: [], parentId: 'ex' },
+      { id: 'web', sessionIds: [] },
+    ];
+    expect(roomsInTreeOrder(list).map((r) => r.id)).toEqual(['am', 'ex', 'docs', 'rel', 'web']);
+  });
+
+  it('keeps a sub-room whose parent is gone at the top level, in its place', () => {
+    const list: R[] = [{ id: 'a', sessionIds: [] }, { id: 'orphan', sessionIds: [], parentId: 'gone' }, { id: 'b', sessionIds: [] }];
+    expect(roomsInTreeOrder(list).map((r) => r.id)).toEqual(['a', 'orphan', 'b']);
   });
 });

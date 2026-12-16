@@ -199,3 +199,14 @@
   .paletteSwatch:active { transform: none; }
 }
 
+
+/* ---- Sub-rooms (Dec 15 2026): indented under their parent in Move to room and Rooms ---- */
+.subRoom { margin-left: 24px; }
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

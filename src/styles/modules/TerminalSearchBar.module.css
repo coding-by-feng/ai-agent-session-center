@@ -21,6 +21,8 @@
   align-items: center;
   gap: 4px;
   max-width: calc(100% - 32px);
+  /* A path or URL has no break point: wrap it inside the box (floatingTextWrap.test.ts). */
+  overflow-wrap: break-word;
   padding: 4px;
   border-radius: 6px;
   background: var(--bg-card, #14142a);

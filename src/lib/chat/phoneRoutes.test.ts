@@ -90,7 +90,7 @@ describe('parsePhonePath / phonePath', () => {
     expect(infoPath('term-1')).toBe('/sessions/term-1/info');
     expect(parsePhonePath('/sessions/term-1/info')).toEqual({ kind: 'session-info', sessionId: 'term-1', page: null });
     expect(phonePath({ kind: 'session-info', sessionId: 'term-1', page: null })).toBe('/sessions/term-1/info');
-    expect([...INFO_PAGES]).toEqual(['notes', 'queue', 'popups']);
+    expect([...INFO_PAGES]).toEqual(['notes', 'queue', 'popups', 'calls']);
     for (const page of INFO_PAGES) {
       const path = `/sessions/term-1/info/${page}`;
       expect(infoPath('term-1', page)).toBe(path);

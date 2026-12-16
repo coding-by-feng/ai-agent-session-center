@@ -41,6 +41,7 @@ import { openSessionPanel } from '@/lib/liveSession';
 import { useBoardClock, useFirstRunGuideVisible, useLiveHint } from '@/hooks/useLiveBoard';
 import { tooltips } from '@/lib/tooltips';
 import { useRoomStore } from '@/stores/roomStore';
+import { startSessionDrag, useSessionRoomDrop } from '@/hooks/useSessionRoomDrop';
 import { useUiStore, SESSION_KILL_MODAL_ID } from '@/stores/uiStore';
 import StatusBadge from '@/components/session/StatusBadge';
 import KillConfirmModal from '@/components/session/KillConfirmModal';
@@ -73,9 +74,11 @@ interface BoardCardProps {
   now: number;
   onOpen: (id: string) => void;
   onKill: (id: string) => void;
+  /** Sorted by room, it may be dragged onto another room's group (useSessionRoomDrop). */
+  draggable?: boolean;
 }
 
-function BoardCard({ session, room, now, onOpen, onKill }: BoardCardProps) {
+function BoardCard({ session, room, now, onOpen, onKill, draggable = false }: BoardCardProps) {
   const noteId = useId();
   const title = sessionDisplayTitle(session);
   // While its last answer asks you to proceed the card shows that, not "Idle" (Oct 23 2026).
@@ -116,6 +119,8 @@ function BoardCard({ session, room, now, onOpen, onKill }: BoardCardProps) {
         aria-label={name}
         aria-describedby={note ? noteId : undefined}
         onClick={() => onOpen(session.sessionId)}
+        draggable={draggable || undefined}
+        onDragStart={draggable ? (e) => startSessionDrag(e, session.sessionId) : undefined}
       >
         <span className={styles.cardTop}>
           <span className={styles.statusLine}>
@@ -199,6 +204,9 @@ export default function LiveBoard({ sessions }: LiveBoardProps) {
   const [heldIds, setHeldIds] = useState<string[] | null>(null);
   const shown = useMemo(() => holdOrder(filtered, heldIds), [filtered, heldIds]);
   const groups = useMemo(() => boardGroups(shown, sort, rooms, roomOf), [shown, sort, rooms, roomOf]);
+  // Dec 16 2026: sorted by room, a card dragged onto another room's group moves there, as in the strip.
+  const sessionDrop = useSessionRoomDrop();
+  const dragToRoom = sort === 'room';
   const onCards = useRef({ pointer: false, focus: false });
   const setOnCards = (where: 'pointer' | 'focus', on: boolean) => {
     onCards.current[where] = on;
@@ -268,6 +276,7 @@ export default function LiveBoard({ sessions }: LiveBoardProps) {
                     now={now}
                     onOpen={open}
                     onKill={openSessionKill}
+                    draggable={dragToRoom}
                   />
                 ))}
               </ul>
@@ -277,7 +286,12 @@ export default function LiveBoard({ sessions }: LiveBoardProps) {
             // folder gets none, so a colour on this page always means a room.
             const dot = group.kind === 'room' || group.kind === 'common';
             return (
-              <section key={group.key} className={styles.group}>
+              <section
+                key={group.key}
+                className={styles.group}
+                style={group.color ? ({ '--room-color': group.color } as CSSProperties) : undefined}
+                {...(dragToRoom && group.roomId ? sessionDrop.dropProps(group.roomId) : {})}
+              >
                 <h3
                   id={groupHeadingId}
                   className={styles.groupHeading}

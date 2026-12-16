@@ -53,7 +53,7 @@ export const SETTINGS_SECTIONS = ['appearance', 'notifications', 'translation', 
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 /** What a session's Info screen opens (AASC-46). Files moved to the Project segment (AASC-56), Agents to the Agents segment (Oct 22 2026). */
-export const INFO_PAGES = ['notes', 'queue', 'popups'] as const;
+export const INFO_PAGES = ['notes', 'queue', 'popups', 'calls'] as const;
 export type InfoPage = (typeof INFO_PAGES)[number];
 
 export type PhoneRoute =

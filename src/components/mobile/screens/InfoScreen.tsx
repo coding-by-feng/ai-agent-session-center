@@ -5,7 +5,7 @@
  *       Claude Code · Working · 1h 12m
  *   SESSION   status · model/effort › · context · plan usage · project › · room ›
  *             remark › · notifications (●) · loud alerts (●) · AI popups (●) · driving
- *   OPEN      Files › (the session's Project tab, AASC-56) Notes › Queue › Agents › AI popups ›
+ *   OPEN      Files › (the session's Project tab, AASC-56) Notes › Queue › Agents › AI popups › Calls › (when any)
  *   ACTIONS   Rename · Restart | Resume · Fork · Clone · Move to room · Manage rooms
  *             Kill session (red, confirms)
  *
@@ -32,6 +32,7 @@ import { useQueueStore } from '@/stores/queueStore';
 import { useNotesStore } from '@/stores/notesStore';
 import { useFloatingSessionsStore } from '@/stores/floatingSessionsStore';
 import { useControlBaton } from '@/hooks/useControlBaton';
+import { callHistoryKey, useCallHistory, useVoiceCentralId } from '@/hooks/useCallHistory';
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import { faultMark, isCompacting, isFinishingUp, phoneStatus } from '@/lib/chat/phoneStatus';
 import { statusOrCompacting } from '@/lib/sessionStatusStyle';
@@ -70,6 +71,8 @@ function InfoBody({ session }: { session: Session }) {
   const popups = useFloatingSessionsStore((s) => s.floats.filter((f) => f.originSessionId === sessionId).length);
   const { busy, copy, resume, setAiPopups } = useSessionActions();
   const alertValue = useSessionAlertValue(session);
+  // Saved calls (Dec 15 2026): the row shows only once this phone has one to read back.
+  const calls = useCallHistory(callHistoryKey(session, useVoiceCentralId()));
   const switchWhyNot = sessionSwitchBlocker(session);
   const runningAgent = currentAgent(session);
   const agentLabel = runningAgent ? agentKindInfo(runningAgent).label : undefined;
@@ -145,6 +148,15 @@ function InfoBody({ session }: { session: Session }) {
         <ListRow title="Queue" value={queued > 0 ? String(queued) : undefined} chevron onClick={openPage('queue')} />
         <ListRow title="Agents" subtitle="Who works for this session: its Agents tab" value={subagents > 0 ? `${subagents} running` : undefined} chevron onClick={openAgents} />
         <ListRow title="AI popups" value={popups > 0 ? `${popups} open` : undefined} chevron onClick={openPage('popups')} />
+        {calls.calls.length > 0 && (
+          <ListRow
+            title="Calls"
+            subtitle="Saved calls, to read back"
+            value={calls.unreviewed > 0 ? `${calls.unreviewed} new` : String(calls.calls.length)}
+            chevron
+            onClick={openPage('calls')}
+          />
+        )}
       </ListSection>
 
       <ListSection header="Actions">

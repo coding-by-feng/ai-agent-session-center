@@ -21,7 +21,9 @@ afterEach(async () => {
 
 async function rig() {
   const start = vi.fn(async () => 'sess-1');
+  const anotherGlobal = vi.fn(async () => 'sess-2');
   const router = createCentralsRouter({
+    anotherGlobal,
     registry: createCentralRegistry(),
     sessions: () => [],
     broadcastByLocality: () => {},
@@ -38,7 +40,11 @@ async function rig() {
     fetch(`http://127.0.0.1:${port}/api/mcp/builtin/${seat}/start`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
-  return { start, post };
+  const postAnother = (body: unknown) =>
+    fetch(`http://127.0.0.1:${port}/api/mcp/builtin/global/another`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+  return { start, post, anotherGlobal, postAnother };
 }
 
 describe('starting a built-in seat', () => {
@@ -57,6 +63,26 @@ describe('starting a built-in seat', () => {
     expect((await r.post('global', { start: true, extra: 1 })).status).toBe(400);
     expect((await r.post('tidy', { start: true })).status).toBe(404);
     expect(r.start).not.toHaveBeenCalled();
+  });
+});
+
+// Dec 16 2026: several Global centrals, started from the CENTRAL frame in one click.
+describe('starting another Global', () => {
+  it('starts one with the chosen agent and answers its session', async () => {
+    const r = await rig();
+    const res = await r.postAnother({ another: true, cli: 'codex' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, sessionId: 'sess-2' });
+    expect(r.anotherGlobal).toHaveBeenCalledWith('codex');
+    expect(r.start).not.toHaveBeenCalled();
+  });
+
+  it('refuses a body without an agent, an unknown agent and an extra key', async () => {
+    const r = await rig();
+    expect((await r.postAnother({ another: true })).status).toBe(400);
+    expect((await r.postAnother({ another: true, cli: 'opencode' })).status).toBe(400);
+    expect((await r.postAnother({ another: true, cli: 'claude', name: 'x' })).status).toBe(400);
+    expect(r.anotherGlobal).not.toHaveBeenCalled();
   });
 });
 

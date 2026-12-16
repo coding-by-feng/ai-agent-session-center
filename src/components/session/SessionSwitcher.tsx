@@ -55,7 +55,6 @@ import {
   MinimizeIcon,
   MoveRoomDownIcon,
   MoveRoomUpIcon,
-  PinnedFrameIcon,
   QueueBadgeIcon,
   RoomDragHandleIcon,
   SkullIcon,
@@ -154,8 +153,6 @@ export default function SessionSwitcher({
   const recentRoomCollapsed = useUiStore((s) => s.recentRoomCollapsed);
   const toggleRecentRoomCollapsed = useUiStore((s) => s.toggleRecentRoomCollapsed);
   const recentRoomExpanded = useUiStore((s) => s.recentRoomExpanded);
-  const pinnedRoomHidden = useUiStore((s) => s.pinnedRoomHidden);
-  const togglePinnedRoomHidden = useUiStore((s) => s.togglePinnedRoomHidden);
   const pinnedRoomCollapsed = useUiStore((s) => s.pinnedRoomCollapsed);
   const togglePinnedRoomCollapsed = useUiStore((s) => s.togglePinnedRoomCollapsed);
   const centralRoomCollapsed = useUiStore((s) => s.centralRoomCollapsed);
@@ -359,15 +356,6 @@ export default function SessionSwitcher({
   const secondaryName = currentSession.title && currentSession.projectName && currentSession.title !== currentSession.projectName
     ? currentSession.projectName
     : null;
-  // A search hides the PINNED frame, which is not the same as nothing being pinned.
-  const pinnedFrameListed = searching
-    ? filteredSessions.some((s) => s.pinned)
-    : tabRenderItems.some((i) => i.type === 'pinned');
-  const pinnedCopy = pinnedRoomHidden
-    ? tooltips.pinnedRoomHidden
-    : pinnedFrameListed ? tooltips.pinnedRoomShown : tooltips.pinnedRoomEmpty;
-  // PINNED is drawn in the Rooms and Projects views (lib/sessionStrip.ts), so its toggle is too.
-  const showPinnedToggle = sessionSortMode !== 'activity' && !maximized;
   const hasRuntimeChip = resolveRuntimeDisplay(currentSession) !== null;
   const isCompact = cardDisplayMode === 'compact';
 
@@ -564,21 +552,6 @@ export default function SessionSwitcher({
     );
   }
 
-  // Hide or reshow the built-in PINNED frame: Rooms view only, not while maximized (the strip
-  // is hidden); it stays when nothing is pinned, so the setting can be changed.
-  const pinnedToggle = showPinnedToggle ? (
-    <span className={styles.switcherPinnedToggle}>
-      <IconButton
-        size="sm"
-        label={pinnedCopy.label}
-        description={pinnedCopy.description}
-        pressed={!pinnedRoomHidden}
-        onClick={togglePinnedRoomHidden}
-      >
-        <PinnedFrameIcon />
-      </IconButton>
-    </span>
-  ) : null;
   const minimizeButton = onClose ? (
     // switcherMinimizeBtn: the phone breakpoint pulls it to the FRONT of the
     // wrap order (it is how you get back to the session list). On the wrapper:
@@ -607,14 +580,13 @@ export default function SessionSwitcher({
               <PlanUsageChip session={currentSession} />
               {/* The disk this session works on (Nov 26 2026): room left, amber when low, red near full. */}
               {!IS_LITE && <DiskChip sessionId={currentSession.sessionId} />}
-              {/* The panel's own buttons (Dec 2 2026): « fold · PINNED frame · − minimize, at the
+              {/* The panel's own buttons (Dec 2 2026): « fold · − minimize (the PINNED hide toggle went Dec 16 2026), at the
                   line's right end. They shared the View / ＋ New row with the session's controls;
                   up here they use the half of the line the two chips leave empty. */}
               <span className={styles.switcherPanelButtons}>
                 {/* Agenda (Dec 5 2026): app-level, so it sits with the panel's own buttons, not the session's. */}
                 {showAgendaButton && <AgendaPanelButton />}
                 {collapseRail}
-                {pinnedToggle}
                 {minimizeButton}
               </span>
             </div>
@@ -803,7 +775,6 @@ export default function SessionSwitcher({
               is hidden). It stays when nothing is pinned, so the setting can be
               changed. Outside the launch pair: a popped-out window has the strip too. */}
           {/* In the rail these two sit on the usage line instead, after « (Dec 2 2026). */}
-          {!isVertical && pinnedToggle}
           {!isVertical && minimizeButton}
         </div>
       </div>
@@ -1441,7 +1412,7 @@ function SessionTabCard({
   // hold a button, and the card's peek would open over this hint). The host is the card's box: absolute, so showing
   // a control on hover or focus moves nothing in the row before a click lands.
   return (
-    <div className={`${styles.sessionTabPutDownHost}${isCurrent ? ` ${styles.sessionTabHostCurrent}` : ''}`}>
+    <div className={`${styles.sessionTabPutDownHost}${isCurrent ? ` ${styles.sessionTabHostCurrent}` : ''}${canPutDown ? ` ${styles.sessionTabHostPutDown}` : ''}`}>
       {card}
       {canPutDown && (
         <Tooltip {...tooltips.recentPutDown} placement="top" triggerClassName={styles.sessionTabPutDownSlot}>

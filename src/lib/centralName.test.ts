@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CENTRAL_NAME_MAX, centralName, centralNameFrom, centralNameKey, freeCentralName } from './centralName';
+import { CENTRAL_NAME_MAX, centralName, centralNameFrom, centralNameKey, freeCentralName, nextGlobalName } from './centralName';
 
 describe('centralName', () => {
   it.each([['Content', 'Content'], ['  Two   words ', 'Two words'], ['研究 中心', '研究 中心'], ['R&D (v2.1)', 'R&D (v2.1)']])('%j is %j', (text, name) => {
@@ -27,5 +27,14 @@ describe('freeCentralName', () => {
     expect(freeCentralName('News', taken)).toBe('News');
     const long = 'x'.repeat(CENTRAL_NAME_MAX);
     expect(freeCentralName(long, new Set([long]))).toBe(`${'x'.repeat(CENTRAL_NAME_MAX - 2)} 2`);
+  });
+});
+
+describe('nextGlobalName (Dec 16 2026: another Global from the CENTRAL frame)', () => {
+  it('numbers from 2, skips held names in any case, and ignores unnamed centrals', () => {
+    expect(nextGlobalName([])).toBe('Global 2');
+    expect(nextGlobalName(['Global Central', null, undefined])).toBe('Global 2');
+    expect(nextGlobalName(['Global Central', 'global 2', 'Global 3'])).toBe('Global 4');
+    expect(nextGlobalName(['Global 3'])).toBe('Global 2');
   });
 });

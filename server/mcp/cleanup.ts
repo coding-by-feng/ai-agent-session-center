@@ -2,7 +2,7 @@
 //
 // Every 5 minutes it looks at the sessions centrals opened themselves (workers.ts; a person's session, or one a
 // person drove since it opened, is no central's). One that is idle or waiting and whose last activity is older than
-// `mcp.idleWorkerMinutes` (30 by default, 0 = never), or one whose CLI never reported that it started (the card's
+// `mcp.idleWorkerMinutes` (off by default; 0 = never), or one whose CLI never reported that it started (the card's
 // `startHeard` is false) a minute past the new-worker start window (NEW_WORKER_START_MS: it holds a slot; this one is
 // closed even with idle clean-up off), is closed as its central, through DELETE /sessions/:id on
 // the internal client, and stops being its own ('closed'). Each is judged again, card and lock, right before its

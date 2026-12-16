@@ -5,6 +5,8 @@ import { Router } from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import { isLocalRequest } from './requestLocality.js';
+import { createRemoteFileGuard } from './fileRoots.js';
+import { createFileOpsRouter } from './fileOps.js';
 import { bindRemoteClientId } from './clientBinding.js';
 import { canSeeSession, filterVisibleSessions, countHiddenSessions } from './sessionVisibility.js';
 
@@ -3986,6 +3988,28 @@ const filePathSchema = z.object({
   path: z.string().max(1024).default('/'),
 });
 
+/**
+ * Dec 16 2026 (VPS file management P1): a remote device reaches only the folders of known projects, never the home
+ * folder or a home dot-folder (`server/fileRoots.ts`). Mounted before every Files route, so one added later is covered.
+ */
+let knownFileRoots: { at: number; roots: string[] } | null = null;
+/** Read again at most every 5 s: a remote tree view sends a request per folder it opens. */
+function currentKnownFileRoots(): string[] {
+  if (knownFileRoots && Date.now() - knownFileRoots.at < 5000) return knownFileRoots.roots;
+  const roots = [
+    ...listKnownProjects(),
+    ...Object.values(getAllSessions()).map((s) => s.projectPath).filter((p): p is string => typeof p === 'string' && p !== ''),
+    ...db.getProjectActivity(0).map((a) => a.project_path),
+  ];
+  knownFileRoots = { at: Date.now(), roots };
+  return roots;
+}
+router.use('/files', createRemoteFileGuard({
+  isLocal: requestIsLocal,
+  knownRoots: currentKnownFileRoots,
+  onRefused: (target, reason) => log.warn('files', `A remote device was refused ${target}: ${reason}`),
+}));
+
 /** GET /api/files/list?root=<projectPath>&path=<relative> — list directory contents */
 router.get('/files/list', (req: Request, res: Response) => {
   const root = str(req.query.root);
@@ -4087,7 +4111,8 @@ router.get('/files/read', (req: Request, res: Response) => {
 
     const content = readFileSync(fullPath, 'utf8');
     const ext = extname(name).toLowerCase().replace('.', '') || 'text';
-    res.json({ path: relPath, content, ext, size: stat.size, name });
+    // `mtimeMs` (Dec 16 2026): the editor sends it back on save, so a file changed since is not overwritten.
+    res.json({ path: relPath, content, ext, size: stat.size, name, mtimeMs: stat.mtimeMs });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     log.error('api', `File read failed: ${msg}`);
@@ -4227,6 +4252,13 @@ router.post('/files/write', (req: Request, res: Response) => {
 
 // PUT /api/files/upload (raw bytes, no base64) and GET /api/files/archive (a folder as .zip), Dec 9 2026.
 router.use(createFileTransferRouter({ isAllowedRoot: isAllowedProjectRoot, resolvePath: resolveProjectPath, onWritten: invalidateCache }));
+// Move, copy, trash with restore (Dec 16 2026, VPS file management P2). The trash is AASC's own, never in the project.
+router.use(createFileOpsRouter({
+  isAllowedRoot: isAllowedProjectRoot,
+  resolvePath: resolveProjectPath,
+  onWritten: invalidateCache,
+  trashDir: () => join(process.env.APP_USER_DATA ?? join(__apiDirname, '..', 'data'), 'file-trash'),
+}));
 
 /** POST /api/files/mkdir — create a directory */
 const mkdirSchema = z.object({
