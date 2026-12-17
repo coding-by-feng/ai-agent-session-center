@@ -57,7 +57,8 @@ describe('ResourcesView — favourites and tags', () => {
     expect(names().map((n) => n.split(' ')[0])).toEqual(['tdd']);
     fireEvent.click(await tag(/^#review/)); // a checkbox item keeps the menu open
     expect(urlParams().get('tags')).toBe('ops,review');
-    expect(names()).toHaveLength(2);
+    // #ops is on Claude's tdd and #review on Codex's: since Dec 17 2026 that is one row.
+    expect(names()).toHaveLength(1);
     // Remove one from the chips under the bar.
     const on = screen.getByRole('group', { name: 'Filters that are on' });
     fireEvent.click(within(on).getByRole('button', { name: 'Remove the #ops filter' }));
@@ -78,7 +79,7 @@ describe('ResourcesView — favourites and tags', () => {
     fireEvent.change(screen.getByLabelText('Search resources'), { target: { value: 'workflow' } });
     expect(names().map((n) => n.split(' ')[0]).sort()).toEqual(['old-skill', 'tdd']);
     fireEvent.change(screen.getByLabelText('Search resources'), { target: { value: 'td' } });
-    expect(names().some((n) => n.startsWith('tdd Claude'))).toBe(true);
+    expect(names().some((n) => /^tdd.*Claude/.test(n))).toBe(true);
   });
 
   it('says why the list is empty under a note filter', async () => {
@@ -90,7 +91,7 @@ describe('ResourcesView — favourites and tags', () => {
   it('puts the heart in a skill\'s title row and its notes in a Notes tab, and nowhere else', async () => {
     renderView();
     await ready();
-    fireEvent.click(row(/^tdd Claude/));
+    fireEvent.click(row(/^tdd /));
     const notesTab = await within(detail()).findByRole('tab', { name: /^Notes/ }, LAZY);
     // The heart is in the title row; the notes wait in their tab (2 tags + 1 abbreviation = 3).
     expect(within(detail()).getByRole('button', { name: 'Favourite tdd' })).toHaveAttribute('aria-pressed', 'true');
@@ -101,7 +102,8 @@ describe('ResourcesView — favourites and tags', () => {
     expect(within(pane).getByText('review')).toBeInTheDocument();
     expect((within(pane).getByLabelText('Abbreviation') as HTMLInputElement).value).toBe('td');
     // The tab is the view's: the next skill opens on Notes too.
-    fireEvent.click(row(/^tdd Codex/));
+    // Codex's copy is one row with Claude's since Dec 17 2026; the detail's "Also in" opens it.
+    fireEvent.click(within(detail()).getByRole('button', { name: /^Codex/ }));
     expect(await within(detail()).findByRole('tab', { name: /^Notes/ }, LAZY)).toHaveAttribute('aria-selected', 'true');
     fireEvent.click(railButton('Rules'));
     fireEvent.click(row(/^coding-style\.md/));

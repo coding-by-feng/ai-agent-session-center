@@ -80,7 +80,7 @@ describe('ResourcesView — states', () => {
     renderView();
     await ready();
     expect(screen.getByRole('alert')).toHaveTextContent('Last scan failed: EACCES: permission denied');
-    expect(railButton('Skills')).toHaveTextContent(/7$/);
+    expect(railButton('Skills')).toHaveTextContent(/6$/);
   });
 });
 
@@ -163,7 +163,7 @@ describe('ResourcesView — scanning', () => {
 
     await settle(750);
     expect(catalogGets(fetchMock)).toBe(3);
-    expect(railButton('Skills')).toHaveTextContent(/7$/);
+    expect(railButton('Skills')).toHaveTextContent(/6$/);
     expect(screen.getByText(/scanned just now/)).toBeInTheDocument();
 
     await settle(5000);

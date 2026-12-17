@@ -50,12 +50,12 @@ afterEach(() => {
 // ---------------------------------------------------------------------------
 
 describe('ResourcesView — shell', () => {
-  it('renders the title and one tab row: Library · Projects · Machines', async () => {
+  it('renders the title and one tab row: Library · Sync · Projects · Machines', async () => {
     renderView();
     await ready();
     expect(screen.getByRole('heading', { name: /^resources$/i, level: 1 })).toBeInTheDocument();
     const tabs = within(screen.getByRole('tablist', { name: 'Resource sections' })).getAllByRole('tab');
-    expect(tabs.map((t) => t.textContent)).toEqual(['Library', 'Projects', 'Machines']);
+    expect(tabs.map((t) => t.textContent)).toEqual(['Library', 'Sync', 'Projects', 'Machines']);
     expect(tabs[0]).toHaveAttribute('aria-selected', 'true');
     // Data is Phase D: not even as a disabled tab. There is no second row of tabs.
     expect(screen.queryByRole('tab', { name: /data/i })).not.toBeInTheDocument();
@@ -64,14 +64,13 @@ describe('ResourcesView — shell', () => {
 
   // Nov 13 2026: Cloud sync (AASC-62) was removed. No tab, no row chip, no Save to cloud, no
   // Select mode (it existed only for the cloud's bulk bar), and no read of the sync list.
-  // Dec 7 2026: the Cloud sync tab stays gone, but the Skills list has Select again (Save to cloud /
-  // Sync now for a selection); the sync list is read only once Select is pressed.
-  it('cloud_sync_is_gone: no tab, no detail cloud actions, no sync reads until Select', async () => {
-    const mock = stubApi(); renderView('/resources?type=skill'); await ready();
+  // Dec 7 2026: the Skills list has Select again (Save to cloud / Sync now for a selection).
+  // Dec 17 2026: a Sync tab is back; without a cloud connection nothing reads the sync list and the
+  // detail pane offers no Save to cloud.
+  it('without a cloud connection: no sync reads and no detail cloud actions', async () => {
+    const mock = stubApi(); renderView('/resources?type=skill&id=sk-codex-tdd'); await ready();
     expect(screen.queryByRole('tab', { name: /cloud sync/i })).not.toBeInTheDocument();
-    expect(screen.queryByText(/cloud sync/i)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Select' })).toBeInTheDocument();
-    fireEvent.click(row(/^tdd Codex/));
     await within(detail()).findByRole('heading', { name: 'TDD', level: 1 }, LAZY);
     expect(screen.queryByRole('button', { name: /save to cloud/i })).not.toBeInTheDocument();
     expect(urlsCalled(mock).some((url) => /\/(sync-status|sync-now|sync-control|publish-plans)(?:[/?]|$)/.test(url))).toBe(false);
@@ -80,7 +79,7 @@ describe('ResourcesView — shell', () => {
   it('Skills: Select checks rows and shows the bulk bar; another type has no Select', async () => {
     stubApi(); renderView('/resources?type=skill'); await ready();
     fireEvent.click(screen.getByRole('button', { name: 'Select' }));
-    const boxes = screen.getAllByRole('checkbox', { name: /^Select .+ \(/ });
+    const boxes = screen.getAllByRole('checkbox', { name: /^Select (?!all )/ });
     expect(boxes.length).toBeGreaterThan(0);
     fireEvent.click(boxes[0]);
     const bar = screen.getByRole('region', { name: 'Selected resources' });
@@ -88,13 +87,14 @@ describe('ResourcesView — shell', () => {
     fireEvent.click(within(bar).getByRole('button', { name: 'Clear' }));
     expect(screen.queryByRole('region', { name: 'Selected resources' })).not.toBeInTheDocument();
     cleanup();
-    stubApi(); renderView('/resources?type=command'); await ready();
+    // Dec 17 2026: every type the cloud carries has Select; hooks don't.
+    stubApi(); renderView('/resources?type=hook'); await ready();
     expect(screen.queryByRole('button', { name: 'Select' })).not.toBeInTheDocument();
   });
 
   it.each([
     ['section=transfers', 'Library'],
-    ['section=sync', 'Library'],
+    ['section=sync', 'Sync'],
     ['section=cloud&cloudTab=resources', 'Library'],
     ['section=cloud&cloudTab=projects', 'Projects'],
     ['section=cloud&cloudTab=remote', 'Machines'],
@@ -122,7 +122,7 @@ describe('ResourcesView — shell', () => {
     // Pressed again: back to the list.
     fireEvent.click(screen.getByRole('button', { name: /^Checks/ }));
     expect(urlParams().get('checks')).toBeNull();
-    expect(listRows()).toHaveLength(7);
+    expect(listRows()).toHaveLength(6);
   });
 
   it.each(['health', 'checks', 'sources'])('an old %s link opens the Library on Checks', async (section) => {
@@ -266,7 +266,7 @@ describe('ResourcesView — TYPE rail', () => {
     renderView();
     await ready();
     expect(railCounts()).toEqual([
-      'Skills 7', 'Commands 1', 'Rules 3', 'Instructions 2', 'Memory 2',
+      'Skills 6', 'Commands 1', 'Rules 3', 'Instructions 2', 'Memory 2',
       'Agents 1', 'Hooks 1', 'MCP 1', 'Plugins 1', 'Settings 3',
     ]);
     expect(railButton('Skills')).toHaveAttribute('aria-pressed', 'true');
@@ -303,7 +303,7 @@ describe('ResourcesView — filters', () => {
   it('hides plugin & system items, uncounted, until the toggle is on', async () => {
     renderView();
     await ready();
-    expect(railButton('Skills')).toHaveTextContent(/7$/);
+    expect(railButton('Skills')).toHaveTextContent(/6$/);
     expect(screen.queryByRole('button', { name: /^github-review/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^imagegen/ })).not.toBeInTheDocument();
 
@@ -319,31 +319,36 @@ describe('ResourcesView — filters', () => {
     const chip = within(screen.getByRole('group', { name: 'Filters that are on' })).getByRole('button', {
       name: 'Stop showing plugin and system resources',
     });
-    expect(railButton('Skills')).toHaveTextContent(/9$/);
+    expect(railButton('Skills')).toHaveTextContent(/8$/);
     expect(row(/^github-review/)).toHaveTextContent('plugin');
     expect(row(/^imagegen/)).toHaveTextContent('system');
     expect(screen.getByText(/^17 claude · 6 codex · 1 shared/)).toBeInTheDocument();
     // The chip turns it off again.
     fireEvent.click(chip);
     expect(urlParams().get('plugins')).toBeNull();
-    expect(railButton('Skills')).toHaveTextContent(/7$/);
+    expect(railButton('Skills')).toHaveTextContent(/6$/);
     expect(screen.queryByRole('group', { name: 'Filters that are on' })).not.toBeInTheDocument();
   });
 
   it('filters by agent', async () => {
     renderView();
     await ready();
-    fireEvent.change(screen.getByLabelText('Agent'), { target: { value: 'codex' } });
+    // Under Filters since Dec 17 2026, shown under the bar as a removable chip once picked.
+    fireEvent.click(screen.getByRole('button', { name: 'More filters' }));
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Codex' }));
     expect(urlParams().get('agent')).toBe('codex');
     expect(railButton('Skills')).toHaveTextContent(/1$/);
-    expect(listRows().map((b) => b.textContent)).toEqual([expect.stringMatching(/^tdd Codex/)]);
+    expect(listRows().map((b) => b.textContent)).toEqual([expect.stringMatching(/^tdd.*Codex/)]);
+    fireEvent.click(screen.getByRole('button', { name: 'Show every agent' }));
+    expect(urlParams().get('agent')).toBeNull();
   });
 
   it('shows a project picker for the Project scope, built from the catalog', async () => {
     renderView();
     await ready();
     expect(screen.queryByLabelText('Project')).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Scope'), { target: { value: 'project' } });
+    fireEvent.click(screen.getByRole('button', { name: 'More filters' }));
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Project' }));
     const picker = screen.getByLabelText('Project') as HTMLSelectElement;
     const labels = Array.from(picker.options).map((o) => o.textContent);
     expect(labels[0]).toBe('All projects');
@@ -360,7 +365,7 @@ describe('ResourcesView — filters', () => {
   it('honours a bare ?project=<id> deep link', async () => {
     renderView('/resources?project=p-app&type=instructions');
     await ready();
-    expect(screen.getByLabelText('Scope')).toHaveValue('project');
+    expect(screen.getByRole('button', { name: 'Show every scope' })).toHaveTextContent('Project only');
     expect(screen.getByLabelText('Project')).toHaveValue('p-app');
     expect(listRows().map((b) => b.textContent)).toEqual([
       expect.stringMatching(/^AGENTS\.md Codex app/),
@@ -373,7 +378,7 @@ describe('ResourcesView — filters', () => {
     await ready();
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search resources' }), { target: { value: 'driven' } });
     expect(urlParams().get('q')).toBe('driven');
-    expect(listRows().map((b) => b.textContent)).toEqual([expect.stringMatching(/^tdd Claude/)]);
+    expect(listRows().map((b) => b.textContent)).toEqual([expect.stringMatching(/^tdd.*Claude/)]);
     expect(railButton('Rules')).toHaveTextContent(/0$/);
     expect(screen.getByRole('searchbox', { name: 'Search resources' })).toHaveValue('driven');
   });
@@ -382,7 +387,7 @@ describe('ResourcesView — filters', () => {
     renderView();
     await ready();
     const box = screen.getByRole('searchbox', { name: 'Search resources' });
-    const target = row(/^tdd Claude/);
+    const target = row(/^tdd /);
     // Navigations commit inside startTransition; two events in one act run the
     // second handler before the first navigation is rendered.
     act(() => {
@@ -401,20 +406,21 @@ describe('ResourcesView — filters', () => {
 // ---------------------------------------------------------------------------
 
 describe('ResourcesView — list rows', () => {
-  it('badges agent, scope, origin, repo status and variant drift', async () => {
+  // Dec 17 2026: one row per resource across agents; Global (the default scope), the repo chip
+  // and "≠ variant" left the row (the detail pane has them); copies that differ show a ≠.
+  it('one row per resource: its agents, a project scope, origin, and a mark when copies differ', async () => {
     renderView();
     await ready();
-    const claudeTdd = row(/^tdd Claude/);
-    expect(claudeTdd).toHaveTextContent('Global');
-    expect(claudeTdd).toHaveTextContent('differs');
-    expect(claudeTdd).toHaveTextContent('≠ variant');
-    expect(claudeTdd).toHaveTextContent('Test-driven development workflow');
-
-    expect(row(/^tdd Codex/)).toHaveTextContent('same');
+    const tdd = row(/^tdd /);
+    expect(tdd).toHaveTextContent('Claude · Codex');
+    expect(tdd).toHaveAccessibleName(/copies differ/);
+    expect(tdd).not.toHaveTextContent(/Global|differs|≠ variant/);
+    expect(tdd).toHaveTextContent('Test-driven development workflow');
+    expect(listRows().filter((b) => /^tdd/.test(b.textContent ?? ''))).toHaveLength(1);
 
     const research = row(/^research/);
     expect(research).toHaveTextContent('linked');
-    expect(research).toHaveTextContent('not in repo');
+    expect(research).not.toHaveTextContent('not in repo');
 
     // not-tracked: no repo chip at all.
     const brand = row(/^brand-voice/);
@@ -442,7 +448,7 @@ describe('ResourcesView — detail', () => {
   it('opens a skill: header, frontmatter card, lazily rendered markdown, findings', async () => {
     const { container } = renderView();
     await ready();
-    fireEvent.click(row(/^tdd Claude/));
+    fireEvent.click(row(/^tdd /));
     expect(urlParams().get('id')).toBe('sk-claude-tdd');
 
     const pane = detail();
@@ -730,7 +736,7 @@ describe('ResourcesView — URL state after outside navigation', () => {
   it('a filter change after Back does not reopen the resource Back closed', async () => {
     renderWithNav();
     await ready();
-    fireEvent.click(row(/^tdd Claude/));
+    fireEvent.click(row(/^tdd /));
     await waitFor(() => expect(urlParams().get('id')).toBe('sk-claude-tdd'));
 
     fireEvent.click(screen.getByRole('button', { name: 'nav: back' }));
@@ -765,9 +771,8 @@ describe('ResourcesView — shortcut commands', () => {
     expect(row(/^td Claude/)).not.toHaveTextContent('Shortcut for');
 
     fireEvent.click(railButton('Skills'));
-    expect(row(/^tdd Claude/)).toHaveTextContent('shortcut /td');
-    // Codex has its own `tdd`; a Claude command is not its shortcut.
-    expect(row(/^tdd Codex/)).not.toHaveTextContent('shortcut');
+    // One tdd row (Claude's copy first); Codex's own `tdd` is not a Claude command's target.
+    expect(row(/^tdd /)).toHaveTextContent('shortcut /td');
   });
 
   it('jumps between a skill and its shortcut from the detail header', async () => {

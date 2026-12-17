@@ -7,12 +7,15 @@
  * agent-skills repo copy. Everything arrives through `/api/resources`
  * (src/lib/resourcesApi.ts). Uninstall moves resources into the local trash.
  *
- * Three tabs since Nov 13 2026: **Library** (browse; its **Checks** button shows
- * Checks + Sources in place of the list, the Health tab before), **Projects**
+ * Four tabs since Dec 17 2026: **Library** (browse; its **Checks** button shows
+ * Checks + Sources in place of the list, the Health tab before), **Sync** (what is saved to the
+ * AASC Cloud account and what still has to move, SyncPanel; its badge counts those), **Projects**
  * (the lazy CloudPanel, which never uses ProjectTab or `/api/files/*`) and
  * **Machines** (This Mac's remote access; scan and SSH machines come next). The
  * AASC Cloud account is a button at the end of the tab row (the Connection tab
- * before). Cloud sync (AASC-62) was removed. The cloud session
+ * before). Dec 17 2026 also calmed the header: Rescan and Skill suites became icon buttons, the
+ * counts line shows only while scanning, Library rows group a resource's copies across agents
+ * (lib/resourceGroups.ts) and the rail counts those rows. The cloud session
  * (CloudSessionProvider) wraps the whole tab: Projects and the account need it.
  *
  * Catalog view state lives in the URL (`section`, `type`, `agent`, `scope`,
@@ -50,7 +53,9 @@ import { showToast } from '@/components/ui/ToastContainer';
 import Button from '@/components/ui/Button';
 import CountBadge from '@/components/ui/CountBadge';
 import EmptyState from '@/components/ui/EmptyState';
+import IconButton from '@/components/ui/IconButton';
 import { RefreshListIcon, SuitesIcon } from '@/components/ui/icons';
+import { groupCount, groupResources } from '@/lib/resourceGroups';
 import { useUiStore } from '@/stores/uiStore';
 import { buildResourceShortcuts } from '@/lib/commandShortcuts';
 import { useSkillNotesStore } from '@/stores/skillNotesStore';
@@ -63,6 +68,9 @@ import { useCloudSession } from '@/components/resources/cloud/cloudSession';
 import { cacheKey } from '@/components/resources/cloud/cloudCache';
 import { useSyncStatus } from '@/components/resources/cloud/syncStatusStore';
 import { useSyncAutoload } from '@/components/resources/cloud/useSyncAutoload';
+import SyncPanel from '@/components/resources/cloud/SyncPanel';
+import { syncToDo } from '@/components/resources/cloud/syncPlan';
+import DetailCloudControl from '@/components/resources/DetailCloudControl';
 import { resourceIsSelected, withResourceSelection, type ResourceSelection } from '@/types/resourceSelection';
 import ResourceDetail, { type DetailTab } from '@/components/resources/ResourceDetail';
 import SectionTabs from '@/components/resources/SectionTabs';
@@ -79,8 +87,9 @@ import lib from '@/styles/modules/ResourceLibrary.module.css';
 
 const CloudPanel = lazy(() => import('@/components/resources/cloud/CloudPanel'));
 const MachinesPanel = lazy(() => import('@/components/resources/machines/MachinesPanel'));
-/** No tab carries a count yet (Machines will: machines that need you). */
-const NO_BADGES: Partial<Record<ResourceSection, number>> = {};
+/** Types the cloud can carry, so Select (Save to cloud, Sync now) shows on their lists. */
+const SAVABLE_TYPES: ReadonlySet<ResourceType> = new Set(['skill', 'command', 'rule', 'instructions', 'memory', 'agent']);
+const detailCloud = (summary: ResourceSummary) => <DetailCloudControl summary={summary} />;
 const POLL_MS = 750;
 /** How often "scanned 2m ago" is re-derived; it has minute resolution. */
 const AGE_TICK_MS = 30_000;
@@ -272,7 +281,11 @@ function ResourcesScreen() {
     const next = tags.includes(tag) ? tags.filter((t) => t !== tag) : [...tags, tag];
     updateParams({ tags: next.length > 0 ? next.join(',') : null }, true);
   }, [tags, updateParams]);
-  const counts = useMemo(() => countByType(resources, filters), [resources, filters]);
+  // The rail counts rows, and a row is one resource across agents (Dec 17 2026).
+  const counts = useMemo(
+    () => countByType(resources, filters).map((c) => ({ ...c, count: c.count && groupCount(filterResources(resources, filters, c.type)) })),
+    [resources, filters],
+  );
   // A bare deep link (no `type`) opens the first type that has anything in it.
   const type: ResourceType = searchParams.has('type')
     ? params.type
@@ -284,6 +297,7 @@ function ResourcesScreen() {
     const named = filterResources(resources, filters, type);
     return sort === 'uses' && usage && isUsageCounted(type) ? sortByUses(named, usage.byId) : named;
   }, [resources, filters, type, sort, usage]);
+  const grouped = useMemo(() => groupResources(list), [list]);
 
   const selectResource = useCallback((id: string) => updateParams({ id }), [updateParams]);
   const closeDetail = useCallback(() => updateParams({ id: null }), [updateParams]);
@@ -353,11 +367,12 @@ function ResourcesScreen() {
   );
   const openAccount = useCallback(() => openModal(CLOUD_ACCOUNT_MODAL_ID), [openModal]);
 
-  // ---- Skills: Select, then Save to cloud or Sync now (Dec 7 2026; the v2.10.78 bulk bar, restored
-  // for skills only). The sync list is read only while Select is on, and its rows show their state.
+  // ---- Select, then Save to cloud or Sync now (Dec 7 2026 for skills; Dec 17 for every type the
+  // cloud carries). The sync list is read whenever the Mac is connected (on connect and each scan,
+  // never on a timer), so rows, the detail pane and the Sync tab's badge show the same state.
   const [selecting, setSelecting] = useState(false);
   const [selection, setSelection] = useState<ResourceSelection>([]);
-  const selectable = type === 'skill';
+  const selectable = SAVABLE_TYPES.has(type);
   // Another type, or Select off, drops the selection: nothing stays chosen out of sight.
   const [selectionType, setSelectionType] = useState(type);
   if (selectionType !== type) {
@@ -368,10 +383,15 @@ function ResourcesScreen() {
   const showSelect = selecting && selectable;
   const cloudSession = useCloudSession();
   const sync = useSyncStatus(cacheKey(cloudSession.status.connection));
-  useSyncAutoload(catalog?.scannedAt ?? null, showSelect);
+  useSyncAutoload(catalog?.scannedAt ?? null);
+  const connected = cloudSession.status.state === 'connected' && !cloudSession.changed;
+  const badges = useMemo<Partial<Record<ResourceSection, number>>>(
+    () => (connected && sync.value ? { sync: syncToDo(sync.value.items) } : {}),
+    [connected, sync.value],
+  );
   const selectionIds = useMemo(
-    () => new Set(resources.filter((r) => r.type === 'skill' && resourceIsSelected(r, selection)).map((r) => r.id)),
-    [resources, selection],
+    () => new Set(resources.filter((r) => r.type === type && resourceIsSelected(r, selection)).map((r) => r.id)),
+    [resources, selection, type],
   );
   const selected = useMemo(() => resources.filter((r) => selectionIds.has(r.id)), [resources, selectionIds]);
   const rowCloud = useMemo(() => {
@@ -431,19 +451,35 @@ function ResourcesScreen() {
       <header className={styles.header}>
         <div className={styles.titleRow}>
           <h1 className={styles.title}>Resources</h1>
-          <SectionTabs baseId={baseId} section={params.section} badges={NO_BADGES} onSelect={goSection} />
+          <SectionTabs baseId={baseId} section={params.section} badges={badges} onSelect={goSection} />
           <div className={styles.titleActions}>
             <CloudAccountButton onClose={closeAccount} />
-            {/* Dec 8 2026: starter skill sets by topic (lib/skillSuites.ts). */}
-            <Button icon={<SuitesIcon />} onClick={() => openModal(SKILL_SUITES_MODAL)}>Skill suites…</Button>
-            <Button
-              icon={<RefreshListIcon />}
+            {inLibrary && (
+              // Checks + Sources (the Health tab until Nov 13 2026). The badge counts errors only.
+              <Button pressed={params.checks} onClick={toggleChecks}>
+                Checks
+                {errors > 0 && (
+                  <>
+                    {' '}
+                    <CountBadge count={errors} max={99} tone="accent" label={`${errors} ${errors === 1 ? 'error' : 'errors'}`} />
+                  </>
+                )}
+              </Button>
+            )}
+            {/* Dec 17 2026: icon buttons, so the header holds one word button (Checks) beside the
+                account. Skill suites (Dec 8 2026): starter skill sets by topic (lib/skillSuites.ts). */}
+            <IconButton label="Skill suites…" description="Starter sets of agent skills by topic." onClick={() => openModal(SKILL_SUITES_MODAL)}>
+              <SuitesIcon />
+            </IconButton>
+            <IconButton
+              label="Rescan"
+              description="Look through every agent folder again."
               disabled={!catalog || busy}
               aria-busy={busy || undefined}
               onClick={() => rescan(extraRoots)}
             >
-              Rescan
-            </Button>
+              <RefreshListIcon />
+            </IconButton>
           </div>
         </div>
         {inList && resources.length > 0 && (
@@ -464,26 +500,19 @@ function ResourcesScreen() {
             tagChoices={tagChoices}
             onFav={() => updateParams({ fav: favOnly ? null : '1' }, true)}
             onTag={toggleTag}
-            onClearMore={() => updateParams({ plugins: null, tags: null }, true)}
+            onClearMore={() => updateParams({ agent: null, scope: null, project: null, plugins: null, tags: null }, true)}
           />
         )}
-        {catalog && (
+        {/* Dec 17 2026: the per-agent counts repeated the rail, so the line shows only while a scan
+            runs or before the first one, when it says what is happening. Otherwise it stays for
+            screen readers only (totals and the scan age, unannounced). */}
+        {catalog && (scanning || !catalog.scannedAt ? (
           <div className={lib.summaryRow}>
             <p className={styles.countsLine}>{catalogSummaryLine(catalog, showPluginSystem, now)}</p>
-            {inLibrary && (
-              // Checks + Sources (the Health tab until Nov 13 2026). The badge counts errors only.
-              <Button size="sm" pressed={params.checks} onClick={toggleChecks}>
-                Checks
-                {errors > 0 && (
-                  <>
-                    {' '}
-                    <CountBadge count={errors} max={99} tone="accent" label={`${errors} ${errors === 1 ? 'error' : 'errors'}`} />
-                  </>
-                )}
-              </Button>
-            )}
           </div>
-        )}
+        ) : (
+          <p className={styles.visuallyHidden}>{catalogSummaryLine(catalog, showPluginSystem, now)}</p>
+        ))}
       </header>
 
       {catalog && error && (
@@ -509,6 +538,11 @@ function ResourcesScreen() {
         {!catalog && !error && params.section !== 'machines' && <EmptyState fill busy title="Loading resources…" />}
         {!catalog && error && params.section !== 'machines' && (
           <EmptyState fill tone="error" title={error} action={<Button onClick={reload}>Retry</Button>} />
+        )}
+        {params.section === 'sync' && (
+          <div className={styles.cloudSection}>
+            <SyncPanel onConnect={openAccount} />
+          </div>
         )}
         {catalog && projectsVisited && (
           // Kept mounted once opened (hidden, not unmounted) so a running job and its draft survive a tab switch.
@@ -556,7 +590,9 @@ function ResourcesScreen() {
             <ResourceTypeRail counts={counts} selected={type} onSelect={(t) => updateParams({ type: t, id: null })} />
             <ResourceList
               type={type}
-              resources={list}
+              resources={grouped.rows}
+              copies={grouped.copies}
+              cloud={rowCloud}
               selectedId={params.id}
               projectsById={projectsById}
               emptyMessage={emptyStateMessage(type, filters, projectId ? projectsById.get(projectId)?.name : undefined)}
@@ -573,7 +609,6 @@ function ResourcesScreen() {
                 onToggleSelecting: toggleSelecting,
                 onSelectAll: (ids: readonly string[], include: boolean) =>
                   setSelection((s) => withResourceSelection(s, ids.map((resourceId) => ({ resourceId, include })))),
-                cloud: showSelect ? rowCloud : undefined,
                 footer: showSelect && selected.length > 0
                   ? <BulkBar selected={selected} onClear={() => setSelection([])} onConnect={openAccount} />
                   : undefined,
@@ -597,6 +632,7 @@ function ResourcesScreen() {
                 onTab={setDetailTab}
                 usage={usage}
                 now={now}
+                cloudControl={detailCloud}
               />
             ) : (
               <div className={styles.detailPlaceholder}>

@@ -434,19 +434,19 @@ export default memo(function TerminalContainer({
     () => ({ id: readerSessionId, terminal: terminalId, on: readReaderMode(readerSessionId) }),
   );
   // Dec 10 2026: the session id changed under the same terminal (a re-key this window missed the
-  // `replacesId` of, e.g. while it was disconnected): a terminal switched to Terminal stays there, never
-  // jumping back to Formatted on its own. Another terminal (another card) reads its own stored choice.
-  const carryTerminal = readerFor.id !== readerSessionId && !!readerFor.id && !!readerSessionId
-    && !!terminalId && readerFor.terminal === terminalId && !readerFor.on;
+  // `replacesId` of, e.g. while it was disconnected): the terminal keeps the view it showed, either way.
+  // Another terminal (another card) reads its own stored choice: Terminal unless clicked (Dec 17 2026).
+  const carryView = readerFor.id !== readerSessionId && !!readerFor.id && !!readerSessionId
+    && !!terminalId && readerFor.terminal === terminalId;
   if (readerFor.id !== readerSessionId) {
-    setReaderFor({ id: readerSessionId, terminal: terminalId, on: carryTerminal ? false : readReaderMode(readerSessionId) });
+    setReaderFor({ id: readerSessionId, terminal: terminalId, on: carryView ? readerFor.on : readReaderMode(readerSessionId) });
   }
   const readerOn = readerFor.id === readerSessionId
     ? readerFor.on
-    : (carryTerminal ? false : readReaderMode(readerSessionId));
+    : (carryView ? readerFor.on : readReaderMode(readerSessionId));
   useEffect(() => {
-    // Keep a carried Terminal choice under the new id too, so a remount doesn't reopen Formatted.
-    if (readerSessionId && !readerOn && readReaderMode(readerSessionId)) writeReaderMode(readerSessionId, false);
+    // Keep a carried choice under the new id too, so a remount shows the same view.
+    if (readerSessionId && readerOn !== readReaderMode(readerSessionId)) writeReaderMode(readerSessionId, readerOn);
   }, [readerSessionId, readerOn]);
   // The composer and Claude's ❯ box are two views of one input (Dec 3 2026): switching views moves the
   // text to the one you switch to (lib/readerInputSync.ts, loaded only at a switch: it holds the phone

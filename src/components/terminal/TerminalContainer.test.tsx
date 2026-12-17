@@ -277,12 +277,16 @@ describe('TerminalContainer', () => {
   });
 
   it('turning the Formatted view off puts the caret back in the live terminal (Dec 4 2026)', async () => {
-    localStorage.removeItem('aasc.readerMode.s-reader');
+    localStorage.removeItem('aasc.terminalReader.s-reader');
     useSessionStore.setState({
       sessions: new Map([['s-reader', { sessionId: 's-reader', terminalId: 'term-1', status: 'idle', cliSource: 'codex' } as never]]),
     });
     render(<TerminalContainer terminalId="term-1" ws={null} controlSessionId="s-reader" />);
-    expect(await screen.findByTestId('terminal-reader')).toBeInTheDocument(); // on by default
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByTestId('terminal-reader')).toBeNull(); // Terminal by default (Dec 17 2026)
+    act(() => { screen.getAllByTestId('reader-btn')[0].click(); });
+    expect(await screen.findByTestId('terminal-reader')).toBeInTheDocument(); // on only once clicked
+    expect(localStorage.getItem('aasc.terminalReader.s-reader')).toBe('1');
     mockFocusTerminal.mockClear();
     act(() => { screen.getAllByTestId('reader-btn')[0].click(); });
     expect(screen.queryByTestId('terminal-reader')).toBeNull();
@@ -291,29 +295,31 @@ describe('TerminalContainer', () => {
     useSessionStore.setState({ sessions: new Map() });
   });
 
-  it('a terminal switched to Terminal stays there when its session id changes under it (Dec 10 2026)', async () => {
+  it('a terminal keeps its view when its session id changes under it (Dec 10 / Dec 17 2026)', async () => {
     for (const id of ['s-old', 's-new', 's-other']) localStorage.removeItem(`aasc.terminalReader.${id}`);
     const row = (sessionId: string, terminalId: string) => [sessionId, { sessionId, terminalId, status: 'idle', cliSource: 'codex' } as never] as const;
     useSessionStore.setState({ sessions: new Map([row('s-old', 'term-1'), row('s-new', 'term-1'), row('s-other', 'term-2')]) });
     const { rerender } = render(<TerminalContainer terminalId="term-1" ws={null} controlSessionId="s-old" />);
-    expect(await screen.findByTestId('terminal-reader')).toBeInTheDocument();
-    act(() => { screen.getAllByTestId('reader-btn')[0].click(); });
-    expect(screen.queryByTestId('terminal-reader')).toBeNull();
-    // Same terminal, new session id (a re-key): no jump back to Formatted, and the choice is kept for the new id.
-    rerender(<TerminalContainer terminalId="term-1" ws={null} controlSessionId="s-new" />);
     await act(async () => { await Promise.resolve(); });
     expect(screen.queryByTestId('terminal-reader')).toBeNull();
-    expect(localStorage.getItem('aasc.terminalReader.s-new')).toBe('0');
-    // Another card's terminal reads its own choice (the default, Formatted).
-    rerender(<TerminalContainer terminalId="term-2" ws={null} controlSessionId="s-other" />);
+    act(() => { screen.getAllByTestId('reader-btn')[0].click(); });
     expect(await screen.findByTestId('terminal-reader')).toBeInTheDocument();
+    // Same terminal, new session id (a re-key): the clicked Formatted view stays, and is kept for the new id.
+    rerender(<TerminalContainer terminalId="term-1" ws={null} controlSessionId="s-new" />);
+    expect(await screen.findByTestId('terminal-reader')).toBeInTheDocument();
+    await waitFor(() => expect(localStorage.getItem('aasc.terminalReader.s-new')).toBe('1'));
+    // Another card's terminal reads its own choice: nothing clicked, so Terminal.
+    rerender(<TerminalContainer terminalId="term-2" ws={null} controlSessionId="s-other" />);
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByTestId('terminal-reader')).toBeNull();
+    expect(localStorage.getItem('aasc.terminalReader.s-other')).toBeNull();
     useSessionStore.setState({ sessions: new Map() });
   });
 
   it('🔍 in the Formatted view opens the chat\'s search, not the hidden terminal bar (Dec 4 2026)', async () => {
     const { useChatStore } = await import('@/stores/chatStore');
     useChatStore.setState({ searchRequest: null });
-    localStorage.removeItem('aasc.terminalReader.s-find');
+    localStorage.setItem('aasc.terminalReader.s-find', '1');
     useSessionStore.setState({
       sessions: new Map([['s-find', { sessionId: 's-find', terminalId: 'term-1', status: 'idle', cliSource: 'codex' } as never]]),
     });

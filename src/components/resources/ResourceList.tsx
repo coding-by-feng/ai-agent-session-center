@@ -13,9 +13,14 @@
  * ("17 uses", or "—"), and those two lists can be sorted by them (`sort`, `onSort`). The count
  * sits on the description line, not the first: in the 336 px column the badges fill the first
  * line, and a count wrapping there took a line of its own.
+ * Dec 17 2026 (calmer rows): one row per resource across agents (`copies`, lib/resourceGroups.ts),
+ * whose agent badge names every agent that has it ("Claude · Codex"); the scope badge only for a
+ * project resource (Global is the default); the repo chip and "≠ variant" left the row for the
+ * detail pane, and copies that differ show a small ≠ after the name instead. The cloud glyph shows
+ * whenever the sync list is known, not only while Select is on.
  */
 import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
-import type { RepoStatus, ResourceProject, ResourceSummary, ResourceType, ResourceUsage } from '@/types/resources';
+import type { ResourceProject, ResourceSummary, ResourceType, ResourceUsage } from '@/types/resources';
 import type { SyncState } from '@/types/cloudResources';
 import { stripShortcutPrefix, type ResourceShortcuts } from '@/lib/commandShortcuts';
 import {
@@ -24,12 +29,12 @@ import {
   hasVariantDiff,
   originTag,
   publisherTag,
-  repoChipLabel,
   revealDelta,
   scopeName,
 } from '@/lib/resourceFilters';
 import { useSkillNotesStore } from '@/stores/skillNotesStore';
 import { isNotable, noteForResource, type SkillNote } from '@/lib/skillNotes';
+import { mergeUsage } from '@/lib/resourceGroups';
 import { FavToggle } from './SkillNotes';
 import CloudStateGlyph from './CloudStateGlyph';
 import type { LibraryUsage } from './useResourceUsage';
@@ -57,6 +62,8 @@ interface ResourceListProps {
   onSelectAll?: (ids: readonly string[], include: boolean) => void;
   /** Library id → cloud state, for the rows that sync. */
   cloud?: ReadonlyMap<string, RowCloudState>;
+  /** Row id → every copy it stands for (Claude, Codex, shared), for rows with more than one. */
+  copies?: ReadonlyMap<string, readonly ResourceSummary[]>;
   /** Shown pinned under the rows (the bulk bar). */
   footer?: ReactNode;
   /** Skill/command uses, once read; absent until then (no count shows). */
@@ -104,13 +111,6 @@ function UsesCount({ usage, windowDays }: { usage: ResourceUsage | undefined; wi
   );
 }
 
-const REPO_CHIP_CLASS: Record<RepoStatus, string> = {
-  same: styles.chipOk,
-  differs: styles.chipWarn,
-  'not-in-repo': styles.chipMuted,
-  'not-tracked': '',
-};
-
 function Badge({ className, children }: { className?: string; children: string }) {
   return <span className={className ? `${styles.badge} ${className}` : styles.badge}>{children}</span>;
 }
@@ -122,6 +122,7 @@ function ResourceRow({
   shortcuts,
   note,
   cloud,
+  copies,
   usage,
   onSelect,
 }: {
@@ -132,12 +133,15 @@ function ResourceRow({
   /** The user's own marks on it (tags, abbreviation); the heart is separate. */
   note: SkillNote | null;
   cloud?: RowCloudState;
+  /** Every copy this row stands for, when there is more than one. */
+  copies?: readonly ResourceSummary[];
   usage?: LibraryUsage | null;
   onSelect: (id: string) => void;
 }) {
   const origin = originTag(r);
   const publisher = publisherTag(r);
-  const repo = repoChipLabel(r.repo.status);
+  const agents = (copies ?? [r]).map((c) => AGENT_LABELS[c.agent]).join(' · ');
+  const differs = (copies ?? [r]).some(hasVariantDiff);
   const target = shortcuts.targetOf.get(r.id);
   const aliases = shortcuts.aliasesOf.get(r.id);
   const secondary = <span className={styles.rowSecondary}>{(target ? stripShortcutPrefix(r.description ?? '') : r.description) || r.path}</span>;
@@ -149,16 +153,23 @@ function ResourceRow({
       title={r.path}
       onClick={() => onSelect(r.id)}
     >
-      <span className={styles.rowName}>{r.name}</span>{' '}
+      <span className={styles.rowName}>{r.name}</span>
+      {differs && (
+        <>
+          {' '}
+          <span className={lib.rowDiffers} title="Its Claude and Codex copies differ">
+            <span aria-hidden="true">≠</span>
+            <span className={styles.visuallyHidden}>copies differ</span>
+          </span>
+        </>
+      )}{' '}
       {/* The {' '} between badges gives screen readers word breaks; a flex
           container drops whitespace-only text, so it costs nothing visually. */}
       <span className={styles.rowBadges}>
-        <Badge>{AGENT_LABELS[r.agent]}</Badge>{' '}
-        <Badge>{scopeName(r, projectsById)}</Badge>
+        <Badge>{agents}</Badge>
+        {r.scope === 'project' && <>{' '}<Badge>{scopeName(r, projectsById)}</Badge></>}
         {origin && <>{' '}<Badge className={styles.chipOrigin}>{origin}</Badge></>}
         {publisher && <>{' '}<Badge className={r.publisher?.kind === 'third-party' ? styles.chipMuted : styles.chipOfficial}>{publisher}</Badge></>}
-        {repo && <>{' '}<Badge className={REPO_CHIP_CLASS[r.repo.status]}>{repo}</Badge></>}
-        {hasVariantDiff(r) && <>{' '}<Badge className={styles.chipWarn}>≠ variant</Badge></>}
         {r.orphaned && <>{' '}<Badge className={styles.chipError}>orphaned</Badge></>}
         {target && <>{' '}<Badge className={styles.chipOrigin}>{`→ ${target.name}`}</Badge></>}
         {aliases && <>{' '}<Badge className={styles.chipOrigin}>{`shortcut ${aliases.map((a) => `/${a.name}`).join(' ')}`}</Badge></>}
@@ -169,7 +180,10 @@ function ResourceRow({
       {usage && isUsageCounted(r.type) ? (
         <span className={lib.rowFoot}>
           {secondary}{' '}
-          <UsesCount usage={usage.byId.get(r.id)} windowDays={usage.windowDays} />
+          <UsesCount
+            usage={copies ? mergeUsage(copies.map((c) => usage.byId.get(c.id))) : usage.byId.get(r.id)}
+            windowDays={usage.windowDays}
+          />
         </span>
       ) : secondary}
     </button>
@@ -182,6 +196,7 @@ export default function ResourceList({
   onToggleSelecting,
   onSelectAll,
   cloud,
+  copies,
   footer,
   usage,
   sort = 'name',
@@ -228,7 +243,7 @@ export default function ResourceList({
           <NativeSelect aria-label="Sort" value={sort} onChange={onSort} options={SORT_OPTIONS} />
         )}
         {selectionIds && resources.length > 0 && onSelectAll && (
-          <SelectAll resources={resources} selectionIds={selectionIds} onSelectAll={onSelectAll} />
+          <SelectAll resources={resources} copies={copies} selectionIds={selectionIds} onSelectAll={onSelectAll} />
         )}
         {onToggleSelecting && (
           <Button size="sm" pressed={!!selectionIds} onClick={onToggleSelecting}>
@@ -240,25 +255,31 @@ export default function ResourceList({
         <p className={styles.emptyNote}>{emptyMessage}</p>
       ) : (
         <ul className={styles.list} aria-label="Resources">
-          {resources.map((r) => (
+          {resources.map((r) => {
+            const group = copies?.get(r.id);
+            const ids = group?.map((c) => c.id) ?? [r.id];
+            const cloudState = ids.map((id) => cloud?.get(id)).find(Boolean);
+            return (
             <li
               key={r.id}
               className={[selectionIds ? selectionStyles.bulkRow : '', isNotable(r) ? noteStyles.rowWrap : ''].filter(Boolean).join(' ') || undefined}
             >
-              {selectionIds && <input className={selectionStyles.bulkCheck} type="checkbox" aria-label={`Select ${r.name} (${r.agent})`} checked={selectionIds.has(r.id)} onChange={e => onResourceSelect?.(r.id, e.target.checked)} />}
+              {selectionIds && <input className={selectionStyles.bulkCheck} type="checkbox" aria-label={`Select ${r.name}`} checked={ids.every((id) => selectionIds.has(id))} onChange={e => { for (const id of ids) onResourceSelect?.(id, e.target.checked); }} />}
               <FavToggle resource={r} />
               <ResourceRow
                 resource={r}
-                selected={r.id === selectedId}
+                selected={ids.includes(selectedId ?? '')}
                 projectsById={projectsById}
                 shortcuts={shortcuts}
                 note={noteForResource(notes, r)}
-                cloud={cloud?.get(r.id)}
+                cloud={cloudState}
+                copies={group}
                 usage={usage}
                 onSelect={onSelect}
               />
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
       {footer}
@@ -269,15 +290,18 @@ export default function ResourceList({
 /** "Select all 353": checked when every listed row is, mixed when some are. */
 function SelectAll({
   resources,
+  copies,
   selectionIds,
   onSelectAll,
 }: {
   resources: readonly ResourceSummary[];
+  copies?: ReadonlyMap<string, readonly ResourceSummary[]>;
   selectionIds: ReadonlySet<string>;
   onSelectAll: (ids: readonly string[], include: boolean) => void;
 }) {
-  const checked = resources.filter((r) => selectionIds.has(r.id)).length;
-  const all = checked === resources.length;
+  const ids = resources.flatMap((r) => copies?.get(r.id)?.map((c) => c.id) ?? [r.id]);
+  const checked = ids.filter((id) => selectionIds.has(id)).length;
+  const all = checked === ids.length;
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (ref.current) ref.current.indeterminate = checked > 0 && !all;
@@ -289,7 +313,7 @@ function SelectAll({
         type="checkbox"
         className={selectionStyles.bulkCheck}
         checked={all}
-        onChange={() => onSelectAll(resources.map((r) => r.id), !all)}
+        onChange={() => onSelectAll(ids, !all)}
       />
       Select all {resources.length}
     </label>

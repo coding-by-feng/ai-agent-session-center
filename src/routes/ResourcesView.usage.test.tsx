@@ -19,13 +19,13 @@ describe('ResourcesView — use counts', () => {
   it('ends each skill row in its uses, and a dash when it was not used', async () => {
     renderView('/resources?type=skill');
     await ready();
-    expect(await screen.findByText('17 uses', {}, LAZY)).toBeInTheDocument();
-    expect(row(/^tdd Claude/)).toHaveTextContent('17 uses');
-    expect(row(/^tdd Codex/)).toHaveTextContent('3 uses');
+    expect(await screen.findByText('20 uses', {}, LAZY)).toBeInTheDocument();
+    // One row for both copies since Dec 17 2026: Claude's 17 and Codex's 3.
+    expect(row(/^tdd /)).toHaveTextContent('20 uses');
     expect(row(/^research/)).toHaveTextContent('40 uses');
     expect(row(/^old-skill/)).toHaveAccessibleName(/not used/);
-    expect(within(row(/^tdd Claude/)).getByText('17 uses')).toHaveAttribute(
-      'title', '17 uses in the last 90 days: 12 typed by you, 5 by the agent',
+    expect(within(row(/^tdd /)).getByText('20 uses')).toHaveAttribute(
+      'title', '20 uses in the last 90 days: 15 typed by you, 5 by the agent',
     );
   });
 
@@ -40,12 +40,13 @@ describe('ResourcesView — use counts', () => {
   it('sorts skills by use, most used first, and keeps the choice in the URL', async () => {
     renderView('/resources?type=skill');
     await ready();
-    await screen.findByText('17 uses', {}, LAZY);
+    await screen.findByText('20 uses', {}, LAZY);
     const names = () => listRows().map((r) => r.textContent?.split(' ')[0]);
     expect(names().slice(0, 3)).toEqual(['app-helper', 'brand-voice', 'old-skill']);
     fireEvent.change(screen.getByRole('combobox', { name: 'Sort' }), { target: { value: 'uses' } });
     expect(urlParams().get('sort')).toBe('uses');
-    expect(names().slice(0, 3)).toEqual(['research', 'tdd', 'tdd']);
+    // tdd is one row for both copies (Dec 17 2026); unused skills follow by name.
+    expect(names().slice(0, 3)).toEqual(['research', 'tdd', 'app-helper']);
     expect(row(/^research/)).toBe(listRows()[0]);
   });
 
@@ -78,14 +79,14 @@ describe('ResourcesView — use counts', () => {
     const first = stubApi();
     renderView('/resources?type=skill');
     await ready();
-    await screen.findByText('17 uses', {}, LAZY);
+    await screen.findByText('20 uses', {}, LAZY);
     const usageReads = (mock: ReturnType<typeof stubApi>) => urlsCalled(mock).filter((u) => u.endsWith('/usage')).length;
     expect(usageReads(first)).toBe(1);
     // Unknown is not zero: a failed read leaves the counts on screen.
     const failing = stubApi({ usage: 503 });
     await act(async () => { window.dispatchEvent(new Event('focus')); });
     expect(usageReads(failing)).toBe(1);
-    expect(row(/^tdd Claude/)).toHaveTextContent('17 uses');
+    expect(row(/^tdd /)).toHaveTextContent('20 uses');
   });
 
   it('shows no count and no error when the counts cannot be read', async () => {

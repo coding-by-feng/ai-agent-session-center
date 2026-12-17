@@ -1,0 +1,89 @@
+/* SyncPanel — the RESOURCES Sync tab (Dec 17 2026). Lays out the shared kit; no private controls. */
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 0;
+}
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.summary {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  color: var(--text-secondary);
+  overflow-wrap: break-word;
+}
+.note {
+  margin: 0;
+  color: var(--text-secondary);
+  overflow-wrap: break-word;
+}
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.row {
+  display: grid;
+  /* Fixed tracks (the action column too, empty or not), so every row lines up with the next. */
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 3fr) 96px;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.name {
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+.kind {
+  color: var(--text-secondary);
+  min-width: 0;
+}
+.state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.action {
+  display: flex;
+  justify-content: flex-end;
+}
+.version {
+  color: var(--text-secondary);
+  font-size: 12px;
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .kind,
+  .state {
+    grid-column: 1 / 2;
+  }
+  .action {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
