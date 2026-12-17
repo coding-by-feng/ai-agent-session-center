@@ -399,6 +399,17 @@ export function revokePasswordSessions(keepLineage: string | null = null): strin
   return [...lineages];
 }
 
+/** End every token of these sign-ins (Dec 18 2026: a removed passkey's sessions). Returns the lineages that had one. */
+export function revokeLineages(lineages: ReadonlySet<string>): string[] {
+  const ended = new Set<string>();
+  for (const [token, entry] of tokens) {
+    if (!lineages.has(entry.lineage)) continue;
+    tokens.delete(token);
+    ended.add(entry.lineage);
+  }
+  return [...ended];
+}
+
 /**
  * Parse the auth_token cookie from a raw Cookie header string.
  */

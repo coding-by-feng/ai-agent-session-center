@@ -1,6 +1,6 @@
 /**
- * TabLayoutMenu — one layout icon at the right of the PROJECT and BROWSER tabs (Dec 16 2026). It replaced the three
- * icons each tab carried (side by side with Terminal, stacked with Terminal, its own window): the click opens a small
+ * TabLayoutMenu — one layout icon at the right of the PROJECT tab (Dec 16 2026). It replaced the three
+ * icons the tab carried (side by side with Terminal, stacked with Terminal, its own window): the click opens a small
  * menu that holds them, the current layout checked.
  *
  * The trigger sits inside the tab's own <button>, as the three icons did, so it is a `role="button"` span and stops

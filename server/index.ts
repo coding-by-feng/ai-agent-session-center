@@ -121,14 +121,13 @@ import {
   bearerSession, isOwnerRequest, getTokenHostedIdentity, revokeHostedTokens,
 } from './authManager.js';
 import { createPasswordRouter } from './authPassword.js';
+import { createPasskeyFreshness, createPasskeyRouter, createPasskeyStore, PASSKEYS_FILE, passkeyStatus } from './passkeys.js';
 import { startNoteMediaSweeper } from './noteMedia.js';
 import { cloudJsonParser } from './cloud/router.js';
 import { workingProjectPaths } from './cloud/agentWork.js';
 import { createProjectTransferWiring } from './projectTransfer/wiring.js';
 import { createPeerControlWiring } from './peerControl/wiring.js';
 import { setPeerAccess, type PeerAccess } from './peers/peerAccess.js';
-import { setBrowserControl, type BrowserControl } from './browserControl.js';
-import { startTabNaming } from './browserNaming.js';
 import { createCloudConnection } from './cloud/connection.js';
 import { createEncryptedSecretStore, createFileSecretStore } from './cloud/secretStore.js';
 import { cloudStateBase } from './cloud/paths.js';
@@ -217,11 +216,6 @@ export interface ServerOptions {
    * Without it this server's centrals reach no other computer (server/peers/peerAccess.ts).
    */
   peers?: PeerAccess;
-  /**
-   * The desktop app's per-session browsers (Dec 14 2026, electron/browserInstances.ts) for the browser_* tools and AI tab
-   * names. Without it every browser_* tool answers UNAVAILABLE (server/browserControl.ts).
-   */
-  browser?: BrowserControl;
 }
 
 /**
@@ -260,8 +254,6 @@ async function openCloudConnection(options: ServerOptions): Promise<{ cloud: Clo
 
 export async function startServer(port?: number, options: ServerOptions = {}): Promise<number> {
   setPeerAccess(options.peers ?? null);
-  setBrowserControl(options.browser ?? null);
-  if (options.browser) startTabNaming(options.browser, { getSession });
   const hosted = getHostedConfig(); // Validate before startup side effects; incomplete configuration is fatal.
   let hostedOwnerChanged = (): void => {};
   const hostedAccess = hosted ? createHostedAccess(hosted, () => hostedOwnerChanged(), {
@@ -448,13 +440,17 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     res.setHeader('Retry-After', String(seconds));
     res.status(429).json({ error: loginLockedMessage(seconds), retryAfter: seconds });
   };
+  // Fingerprint / face sign-in (passkeys.ts, Dec 18 2026): beside the password, never instead of it.
+  const passkeyStore = createPasskeyStore(join(CONFIG_DIR, PASSKEYS_FILE));
+  const passkeyFreshness = createPasskeyFreshness();
   app.get('/api/auth/status', (req, res) => {
     const passwordRequired = hosted !== null || isPasswordEnabled();
     const token = parseCookieToken(req.headers.cookie);
     const authenticated = hosted ? hostedSessionAllowed(hosted, req) : passwordRequired ? validateToken(token) : true;
     // So a reloaded login page still shows its countdown.
     const lockedFor = passwordRequired && !authenticated ? checkLoginRateLimit(loginClientIp(req)) : 0;
-    res.json({ passwordRequired, authenticated, ...(hosted && authenticated ? { expiresIn: Math.floor(getTokenTTL(token) / 1000) } : {}), ...(lockedFor > 0 ? { lockedFor } : {}) });
+    const passkeys = !hosted && passwordRequired && !authenticated && passkeyStatus(passkeyStore, req).passkeys;
+    res.json({ passwordRequired, authenticated, ...(passkeys ? { passkeys: true } : {}), ...(hosted && authenticated ? { expiresIn: Math.floor(getTokenTTL(token) / 1000) } : {}), ...(lockedFor > 0 ? { lockedFor } : {}) });
   });
 
   app.post('/api/auth/login', (req, res) => {
@@ -492,11 +488,24 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     clearLoginAttempts(ip);
     log.warn('auth', `Successful login from IP ${ip}`);
     const token = createToken();
+    // A password sign-in may add a passkey for the next 10 minutes (passkeys.ts).
+    passkeyFreshness.note(getTokenLineage(token));
     const isSecure = req.secure || req.headers['x-forwarded-proto'] === 'https';
     const secureSuffix = isSecure ? '; Secure' : '';
     res.setHeader('Set-Cookie', `auth_token=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${TOKEN_TTL_SECONDS}${secureSuffix}`);
     res.json({ success: true, expiresIn: TOKEN_TTL_SECONDS });
   });
+
+  app.use('/api/auth/passkey', createPasskeyRouter({
+    store: passkeyStore,
+    isHosted: () => hosted !== null,
+    isLocal: (req) => isLocalRequest(req),
+    clientIp: loginClientIp,
+    freshness: passkeyFreshness,
+    onSessionsEnded: (lineages) => {
+      for (const lineage of lineages) for (const ws of passwordSockets.get(lineage) ?? []) ws.close(4001, 'Passkey removed');
+    },
+  }));
 
   app.post('/api/auth/refresh', async (req, res) => {
     if (hosted && (!hostedSessionAllowed(hosted, req) || !hostedOriginAllowed(hosted, req.headers.origin))) { res.status(401).json({ error: 'Hosted session expired or wrong origin' }); return; }

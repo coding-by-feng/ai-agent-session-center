@@ -149,9 +149,10 @@ describe('the tool registry', () => {
   // Dec 15 2026: R3's computer_session_act, global only (Claude 196, Codex 98). Dec 15 2026: a Codex global central
   // gets the rooms toolset's 9 (Codex global 107), so it can create sub-rooms and move existing sessions. Dec 16 2026: Codex
   // global and room centrals also get the history toolset's 7 (Codex global 114, room 108). Dec 16 2026: call_list and
-  // call_get (conversation), daily_review_get (history), project_sync_status (cloud): Claude 200 / 194; Codex 117, 111, 112.
-  it('a Claude central lists 200 tools as global and 194 as room or project; a Codex central lists 117 (global), 111 (room) and 112 (project)', () => {
-    for (const [kind, count] of [['global', 200], ['room', 194], ['project', 194]] as const) {
+  // call_get (conversation), daily_review_get (history), project_sync_status (cloud): Claude 200 / 194; Codex 117, 111, 112. Dec 18
+  // 2026: the browser toolset's 16 left with the BROWSER tab: Claude 184 / 178.
+  it('a Claude central lists 184 tools as global and 178 as room or project; a Codex central lists 117 (global), 111 (room) and 112 (project)', () => {
+    for (const [kind, count] of [['global', 184], ['room', 178], ['project', 178]] as const) {
       expect(toolsFor({ toolsets: defaultToolsets(kind, 'claude'), kind }, MCP_MAX_PHASE), kind).toHaveLength(count);
     }
     const codexGlobal = toolsFor({ toolsets: defaultToolsets('global', 'codex'), kind: 'global' }, MCP_MAX_PHASE);

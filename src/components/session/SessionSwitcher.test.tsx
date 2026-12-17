@@ -1366,7 +1366,7 @@ describe('SessionSwitcher — built-in RECENT frame', () => {
     useUiStore.setState({
       activeModal: null, roomKillTargetId: null, sessionSortMode: 'room',
       navPosition: 'left', maximized: false, navRailCollapsed: false,
-      selectedRoomIds: new Set(), recentRoomCollapsed: false, recentRoomExpanded: false,
+      selectedRoomIds: new Set(), recentRoomCollapsed: false, recentRoomExpanded: false, recentRoomOrder: 'active',
     });
   });
 
@@ -1545,6 +1545,35 @@ describe('SessionSwitcher — built-in RECENT frame', () => {
       const { container } = renderSwitcher(sessions, roomOf(sessions));
       fireEvent.click(within(recentOf(container)!).getByRole('button', { name: 'Collapse Recent' }));
       expect(showMore(recentOf(container)!)).toBeNull();
+    });
+  });
+
+  describe('sort: active or created (Dec 18 2026)', () => {
+    // Worked order: Busy (1 min) → Mid (5) → Fresh (9). Created order: Fresh → Mid → Busy.
+    const busy = makeSession({ sessionId: 'o1', title: 'Busy old', startedAt: NOW - 600 * MIN, ...worked(1) });
+    const mid = makeSession({ sessionId: 'o2', title: 'Mid', startedAt: NOW - 300 * MIN, ...worked(5) });
+    const fresh = makeSession({ sessionId: 'o3', title: 'Fresh', startedAt: NOW - 20 * MIN, ...worked(9) });
+    const room = [makeRoom({ id: 'room-o', name: 'ORDER', sessionIds: ['o1', 'o2', 'o3'], roomIndex: 0 })];
+    const toActivity = (frame: HTMLElement) => within(frame).queryByRole('button', { name: /Click to sort by recent activity/ });
+    const toCreated = (frame: HTMLElement) => within(frame).queryByRole('button', { name: /Click to sort by created/ });
+
+    it('re-orders the same sessions newest created first, and back, remembered in the ui store', () => {
+      const { container } = renderSwitcher([busy, mid, fresh], room);
+      expect(titlesIn(recentOf(container)!)).toEqual(['Busy old', 'Mid', 'Fresh']);
+      fireEvent.click(toCreated(recentOf(container)!)!);
+      expect(useUiStore.getState().recentRoomOrder).toBe('created');
+      expect(localStorage.getItem('recent-room-order')).toBe('created');
+      const recent = recentOf(container)!;
+      expect(titlesIn(recent)).toEqual(['Fresh', 'Mid', 'Busy old']);
+      expect(toActivity(recent)).toHaveAttribute('aria-pressed', 'true');
+      expect(recent.getAttribute('title')).toMatch(/newest created first/);
+      fireEvent.click(toActivity(recent)!);
+      expect(titlesIn(recentOf(container)!)).toEqual(['Busy old', 'Mid', 'Fresh']);
+    });
+
+    it('offers no sort with a single card', () => {
+      const { container } = renderSwitcher([busy], [makeRoom({ id: 'room-o', name: 'ORDER', sessionIds: ['o1'], roomIndex: 0 })]);
+      expect(toCreated(recentOf(container)!)).toBeNull();
     });
   });
 

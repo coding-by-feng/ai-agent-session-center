@@ -12,6 +12,7 @@
  * across or adds a newline), so line N of both texts is the same line.
  */
 import { MASK, REDACT_LINE_MAX } from '../resourceMask.js';
+import { isNotSecret, issueSecretLineId, secretLineId } from './notSecret.js';
 
 export const SECRET_REFUSAL = 'Possible secret detected in the resource. Remove it before copying.';
 /** Hits named in a refusal; the rest are counted. */
@@ -58,4 +59,44 @@ export function secretRefusal(file: string, text: string, redacted: string): str
   );
   const more = hits.length > SECRET_HITS_SHOWN ? [`+${hits.length - SECRET_HITS_SHOWN} more`] : [];
   return [SECRET_REFUSAL, ...shown, ...more].join('\n');
+}
+
+/** One flagged line the review can mark "not a secret" (Dec 18 2026, notSecret.ts). */
+export interface SecretLine {
+  file: string;
+  line: number;
+  excerpt: string | null;
+  /** HMAC of the file's real path and the raw line: names nothing, changes when the line does. */
+  id: string;
+}
+/** The most lines one refusal offers for answering; a file with more can't be passed in the review. */
+export const SECRET_LINES_MAX = 50;
+
+/** A "possible secret" refusal that also carries its flagged lines, so the review can answer them. */
+export class SecretRefusalError extends Error {
+  readonly secretLines: SecretLine[];
+  constructor(message: string, secretLines: SecretLine[]) {
+    super(message);
+    this.name = 'SecretRefusalError';
+    this.secretLines = secretLines;
+  }
+}
+
+/**
+ * The check for one file of a cloud save: passes when redaction changes nothing, or when the person
+ * marked every changed line "not a secret"; otherwise throws `SecretRefusalError` naming the lines
+ * still unanswered. A file whose lines can't be aligned, or with more than `SECRET_LINES_MAX`, always refuses.
+ */
+export function assertNoSecret(file: string, realPath: string, text: string, redacted: string): void {
+  if (redacted === text) return;
+  const raw = text.split('\n');
+  const hits = secretHits(text, redacted).map((h) => ({ ...h, file, id: secretLineId(realPath, raw[h.line - 1]) }));
+  const open = hits.filter((h) => !isNotSecret(h.id));
+  if (hits.length > 0 && open.length === 0) return;
+  const answerable = open.length > 0 && open.length <= SECRET_LINES_MAX;
+  if (answerable) for (const h of open) issueSecretLineId(h.id);
+  throw new SecretRefusalError(
+    secretRefusal(file, text, redacted),
+    answerable ? open.map(({ file: f, line, excerpt, id }) => ({ file: f, line, excerpt, id })) : [],
+  );
 }

@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { isWithin } from '../fsSafe.js';
 import { cloudPublicationBlocker } from '../resourcePackages/policy.js';
 import { readPublicationPacket, type TransferPacket } from '../resourcePackages/packet.js';
+import { SecretRefusalError } from '../resourcePackages/secretHits.js';
 import {
   publicationPaths,
   resourceDestination,
@@ -174,6 +175,17 @@ export async function preparePublication(options: {
         ['connection_changed', 'offline', 'revoked', 'forbidden'].includes(error.code)
       )
         throw error;
+      // A "possible secret" refusal also lists its lines, so the review can mark them not secret.
+      if (error instanceof SecretRefusalError) {
+        plan.public.blocked.push({
+          catalogId: id,
+          reason: error.message,
+          ...(error.secretLines.length > 0 ? { secretLines: error.secretLines } : {}),
+        });
+        visiting.delete(id);
+        visited.add(id);
+        return;
+      }
       plan.public.blocked.push({
         catalogId: id,
         reason:

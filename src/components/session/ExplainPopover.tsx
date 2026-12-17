@@ -26,7 +26,6 @@ import { resolveWindowRole } from '@/lib/windowRole';
 import { useStepExplainStore, type ExplainAnswer } from '@/stores/stepExplainStore';
 import CopyTextButton from './CopyTextButton';
 import styles from '@/styles/modules/ExplainPopover.module.css';
-import { handleWebLinkClick } from '@/lib/browserUrl';
 
 export interface ExplainPopoverProps {
   /** Kept stable while shown: a new subject is a new question. */
@@ -39,7 +38,7 @@ export interface ExplainPopoverProps {
 // Links open in a new tab; react-markdown (no rehype-raw) already drops raw HTML and javascript: URLs.
 const MD_COMPONENTS = {
   a: ({ children, href, ...props }: AnchorHTMLAttributes<HTMLAnchorElement>) => (
-    <a {...props} href={href} target="_blank" rel="noopener noreferrer" onClick={(e) => handleWebLinkClick(e, href)}>{children}</a>
+    <a {...props} href={href} target="_blank" rel="noopener noreferrer">{children}</a>
   ),
 };
 

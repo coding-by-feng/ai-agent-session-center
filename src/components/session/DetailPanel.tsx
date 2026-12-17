@@ -25,8 +25,6 @@ const CentralActivity = lazy(() => import('./CentralActivity'));
 // The CALL tab's chat (Dec 3 2026): lazy, it carries the Markdown renderer.
 const CallTranscript = lazy(() => import('@/components/voice/CallTranscript'));
 const CallHistory = lazy(() => import('@/components/voice/CallHistory'));
-// The session BROWSER tab (Dec 8 2026): Full only, never the phone.
-const BrowserTab = lazy(() => import('./BrowserTab'));
 // Another computer's shared session in this panel (Dec 3 2026): desktop Full only, so out of the panel's own chunk.
 const RemoteSessionPanel = lazy(() => import('./RemoteSessionPanel'));
 import QueueTab from './QueueTab';
@@ -55,7 +53,6 @@ import { restartNeedsConfirm, restartConfirmMessage, requestSessionRestart } fro
 import { showToast } from '@/components/ui/ToastContainer';
 import { isNativeMobileApp } from '@/lib/platform';
 import { IS_LITE } from '@/lib/edition';
-import { BROWSER_NAVIGATE_EVENT, saveBrowserUrl, setBrowserTabOpener } from '@/lib/browserUrl';
 import { useRemoteViewStore } from '@/stores/remoteViewStore';
 import { useProjectTabOnFileOpen } from '@/hooks/useProjectTabOnFileOpen';
 import styles from '@/styles/modules/DetailPanel.module.css';
@@ -771,19 +768,6 @@ export default function DetailPanel() {
   }, []);
   useProjectTabOnFileOpen(switchToProjectTab);
 
-  // A localhost link clicked in the terminal opens in this session's BROWSER tab (terminalLinkHandler.ts), but only
-  // while that tab can be seen: a closed (display:none, last session kept), minimized or remote-covered panel takes
-  // no links, so they open in the browser as before rather than vanishing (review, Dec 8 2026).
-  const browserSessionId = !IS_LITE && !isNativeMobileApp() ? displaySession?.sessionId ?? null : null;
-  const linkSessionId = session && !remote && !detailPanelMinimized ? browserSessionId : null;
-  useEffect(() => {
-    if (!linkSessionId) return undefined;
-    return setBrowserTabOpener((url) => {
-      saveBrowserUrl(linkSessionId, url);
-      document.dispatchEvent(new CustomEvent('detailTabs:switchTab', { detail: { tabId: 'browser' } }));
-      document.dispatchEvent(new CustomEvent(BROWSER_NAVIGATE_EVENT, { detail: { sessionId: linkSessionId, url } }));
-    });
-  }, [linkSessionId]);
   useEffect(() => () => { if (fileOpenClearRef.current) clearTimeout(fileOpenClearRef.current); }, []);
 
   // Keyboard shortcuts dispatch detailTabs:switchTab to jump between tabs
@@ -987,13 +971,6 @@ export default function DetailPanel() {
           }
           callLive={callLive}
           callUnreviewed={callHistory.unreviewed}
-          browserContent={
-            browserSessionId === displaySession.sessionId ? (
-              <Suspense fallback={<div className={styles.tabEmpty}>Loading…</div>}>
-                <BrowserTab key={displaySession.sessionId} sessionId={displaySession.sessionId} />
-              </Suspense>
-            ) : undefined
-          }
           projectContent={
             displaySession.projectPath
               ? <div style={{ position: 'relative', flex: 1, minHeight: 0, overflow: 'hidden', height: '100%' }}>

@@ -20,7 +20,7 @@ import { useRoomDragReorder } from '@/hooks/useRoomDragReorder';
 import { startSessionDrag, useSessionRoomDrop } from '@/hooks/useSessionRoomDrop';
 import { mergeProjectOrder } from '@/lib/projectGroups';
 import type { RoomDragRect } from '@/lib/roomDragReorder';
-import { RECENT_EXPANDED_LIMIT, RECENT_LIMIT } from '@/lib/recentSessions';
+import { RECENT_EXPANDED_LIMIT, RECENT_LIMIT, type RecentOrder } from '@/lib/recentSessions';
 import { SESSION_SEARCH_FOCUS_EVENT, stripSessionOrder } from '@/lib/sessionStrip';
 import SearchInput from '@/components/ui/SearchInput';
 import { useCompletionAttention, useSessionStrip } from '@/hooks/useSessionStrip';
@@ -38,6 +38,7 @@ import { resolveRuntimeDisplay } from '@/lib/sessionRuntime';
 import ProjectFrameHeader from './ProjectFrameHeader';
 import SessionViewMenu from './SessionViewMenu';
 import RecentLimitToggle from './RecentLimitToggle';
+import RecentOrderToggle from './RecentOrderToggle';
 import RecentPutDownMenu from './RecentPutDownMenu';
 import RoomAlertToggle from './RoomAlertToggle';
 import RoomAlertLevelPicker from './RoomAlertLevelPicker';
@@ -84,8 +85,8 @@ import styles from '@/styles/modules/DetailPanel.module.css';
 const RECENT_FRAME_KEY = 'builtin:recent';
 /** Where a built-in frame's cards are listed again: their room, or in the Projects view their project. */
 const alsoListedIn = (mode: SessionSortMode) => `Each is also listed in its own ${mode === 'project' ? 'project' : 'room'}.`;
-const recentFrameTitle = (mode: SessionSortMode, expanded: boolean) =>
-  `Recent: the ${expanded ? RECENT_EXPANDED_LIMIT : RECENT_LIMIT} most recently active sessions. ${alsoListedIn(mode)}`;
+const recentFrameTitle = (mode: SessionSortMode, expanded: boolean, order: RecentOrder = 'active') =>
+  `Recent: the ${expanded ? RECENT_EXPANDED_LIMIT : RECENT_LIMIT} most recently active sessions${order === 'created' ? ', newest created first' : ''}. ${alsoListedIn(mode)}`;
 const PINNED_FRAME_KEY = 'builtin:pinned';
 const pinnedFrameTitle = (mode: SessionSortMode) => `Pinned: every pinned session. Drag a card to reorder. ${alsoListedIn(mode)}`;
 const CENTRAL_FRAME_KEY = 'builtin:central';
@@ -154,6 +155,7 @@ export default function SessionSwitcher({
   const recentRoomCollapsed = useUiStore((s) => s.recentRoomCollapsed);
   const toggleRecentRoomCollapsed = useUiStore((s) => s.toggleRecentRoomCollapsed);
   const recentRoomExpanded = useUiStore((s) => s.recentRoomExpanded);
+  const recentRoomOrder = useUiStore((s) => s.recentRoomOrder);
   const pinnedRoomCollapsed = useUiStore((s) => s.pinnedRoomCollapsed);
   const togglePinnedRoomCollapsed = useUiStore((s) => s.togglePinnedRoomCollapsed);
   const centralRoomCollapsed = useUiStore((s) => s.centralRoomCollapsed);
@@ -854,13 +856,15 @@ export default function SessionSwitcher({
                 <BuiltinFrame
                   key={RECENT_FRAME_KEY}
                   label="Recent"
-                  title={recentFrameTitle(sessionSortMode, recentRoomExpanded && recentHasMore)}
+                  title={recentFrameTitle(sessionSortMode, recentRoomExpanded && recentHasMore, recentRoomOrder)}
                   className={styles.recentRoomGroup}
                   collapsed={recentRoomCollapsed}
                   onToggleCollapse={toggleRecentRoomCollapsed}
                   count={item.sessions.length}
-                  headerControl={(recentHasMore || recentPutDown.length > 0) ? (
+                  headerControl={(item.sessions.length > 1 || recentHasMore || recentPutDown.length > 0) ? (
                     <>
+                      {/* Order only means something with two cards or more (Dec 18 2026). */}
+                      {item.sessions.length > 1 && <RecentOrderToggle />}
                       {recentHasMore && <RecentLimitToggle />}
                       <RecentPutDownMenu sessions={recentPutDown} />
                     </>

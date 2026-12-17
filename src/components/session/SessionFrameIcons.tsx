@@ -50,5 +50,27 @@ export function RecentLimitIcon({ expanded }: { expanded: boolean }) {
   );
 }
 
+/** RECENT's order (Dec 18 2026): a clock for Active (last work), a plus for Created (newest first). */
+export function RecentOrderIcon({ order }: { order: 'active' | 'created' }) {
+  return (
+    <svg
+      width="10"
+      height="10"
+      viewBox="0 0 12 12"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+    >
+      {order === 'created'
+        ? <path d="M6 1.5v9M1.5 6h9" />
+        : <><circle cx="6" cy="6" r="4.5" /><path d="M6 3.5V6l1.8 1.2" /></>}
+    </svg>
+  );
+}
+
 /** RECENT's Put down glyph lives in its own CSS-free file, so the phone can draw it too (Nov 24 2026). */
 export { PutDownIcon } from './PutDownIcon';

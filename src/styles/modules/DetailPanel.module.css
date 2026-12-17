@@ -194,7 +194,7 @@
 .splitToggle:hover { color: var(--accent-text, var(--accent-cyan)); background: rgba(0, 229, 255, 0.1); }
 .splitToggle[data-open] { color: var(--accent-text, var(--accent-cyan)); background: rgba(0, 229, 255, 0.1); }
 
-/* The PROJECT / BROWSER tab's layout menu (TabLayoutMenu, Dec 16 2026): portaled to <body>, fixed, placed and
+/* The PROJECT tab's layout menu (TabLayoutMenu, Dec 16 2026): portaled to <body>, fixed, placed and
    clamped by the component. */
 .tabLayoutMenu {
   position: fixed;

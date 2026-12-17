@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { RecentOrder } from '@/lib/recentSessions';
 import { LIVE_HINT_STORAGE_KEY } from '@/lib/liveHint';
 
 /** Modal id for the room "kill all sessions" confirm dialog. Defined here (not
@@ -115,6 +116,8 @@ interface UiState {
   /** The desktop rail's RECENT shows 20 (the default since Nov 18 2026) rather than 10; its header toggle
    *  flips it. Persisted to localStorage['recent-room-limit'] as '20' / '10'. */
   recentRoomExpanded: boolean;
+  /** RECENT's order (Dec 18 2026): last work first, or newest created first. Same sessions either way. */
+  recentRoomOrder: RecentOrder;
   /** Is the PINNED frame folded? Persisted to localStorage['pinned-room-collapsed']. */
   pinnedRoomCollapsed: boolean;
   /** Is the CENTRAL frame (every central session, server/mcp) folded?
@@ -192,6 +195,7 @@ interface UiState {
   setNavRailCollapsed: (on: boolean) => void;
   toggleNavRailCollapsed: () => void;
   toggleRecentRoomExpanded: () => void;
+  toggleRecentRoomOrder: () => void;
   toggleRecentRoomCollapsed: () => void;
   togglePinnedRoomCollapsed: () => void;
   toggleCentralRoomCollapsed: () => void;
@@ -299,6 +303,25 @@ function loadRecentRoomExpanded(): boolean {
     return localStorage.getItem(RECENT_ROOM_LIMIT_KEY) !== '10';
   } catch {
     return true;
+  }
+}
+
+/** RECENT's order: anything but a stored 'created' is Active. */
+const RECENT_ROOM_ORDER_KEY = 'recent-room-order';
+
+function loadRecentRoomOrder(): RecentOrder {
+  try {
+    return localStorage.getItem(RECENT_ROOM_ORDER_KEY) === 'created' ? 'created' : 'active';
+  } catch {
+    return 'active';
+  }
+}
+
+function saveRecentRoomOrder(order: RecentOrder): void {
+  try {
+    localStorage.setItem(RECENT_ROOM_ORDER_KEY, order);
+  } catch {
+    /* ignore */
   }
 }
 
@@ -433,6 +456,7 @@ export const useUiStore = create<UiState>((set) => ({
   navRailCollapsed: loadNavRailCollapsed(),
   recentRoomCollapsed: loadFlag('recent-room-collapsed'),
   recentRoomExpanded: loadRecentRoomExpanded(),
+  recentRoomOrder: loadRecentRoomOrder(),
   pinnedRoomCollapsed: loadFlag('pinned-room-collapsed'),
   centralRoomCollapsed: loadFlag('central-room-collapsed'),
   sessionJumpOpen: false,
@@ -537,6 +561,12 @@ export const useUiStore = create<UiState>((set) => ({
       const next = !s.recentRoomCollapsed;
       saveFlag('recent-room-collapsed', next);
       return { recentRoomCollapsed: next };
+    }),
+  toggleRecentRoomOrder: () =>
+    set((s) => {
+      const next: RecentOrder = s.recentRoomOrder === 'created' ? 'active' : 'created';
+      saveRecentRoomOrder(next);
+      return { recentRoomOrder: next };
     }),
   toggleRecentRoomExpanded: () =>
     set((s) => {

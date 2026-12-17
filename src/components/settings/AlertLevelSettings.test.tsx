@@ -23,7 +23,7 @@ describe('AlertLevelSettings', () => {
     }
     expect(screen.queryByLabelText('Silent: sound')).toBeNull();
     expect((screen.getByLabelText('Urgent: repeat') as HTMLSelectElement).value).toBe('5');
-    expect((screen.getByLabelText('Normal: notification') as HTMLSelectElement).value).toBe('proceed');
+    expect((screen.getByLabelText('Normal: notification') as HTMLSelectElement).value).toBe('all');
     expect((screen.getByLabelText('Loud: glowing card') as HTMLInputElement).checked).toBe(true);
   });
 

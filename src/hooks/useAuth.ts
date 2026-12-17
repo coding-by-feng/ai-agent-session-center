@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { isNativeMobileApp } from '@/lib/platform';
+import { markPasswordSignIn, signInWithPasskey } from '@/lib/passkeyClient';
 
 const TOKEN_KEY = 'auth_token';
 
@@ -19,6 +20,8 @@ interface AuthState {
   needsLogin: boolean;
   /** Seconds left of this address's login block when the status was read; absent when not blocked. */
   lockedFor?: number;
+  /** This address has a passkey to offer (server/passkeys.ts); absent otherwise. */
+  passkeys?: boolean;
 }
 
 export interface LoginResult {
@@ -28,10 +31,14 @@ export interface LoginResult {
   attemptsLeft?: number;
   /** Seconds until this address may try again (a 429). */
   retryAfter?: number;
+  /** The fingerprint / face prompt was closed: say nothing. */
+  cancelled?: boolean;
 }
 
 interface UseAuthReturn extends AuthState {
   login: (password: string) => Promise<LoginResult>;
+  /** Sign in with this device's fingerprint / face (a passkey). */
+  passkeyLogin: () => Promise<LoginResult>;
   logout: () => void;
 }
 
@@ -204,7 +211,7 @@ export function useAuth(): UseAuthReturn {
             }
           } else {
             const lockedFor = count(data.lockedFor);
-            setState({ token: null, loading: false, needsLogin: true, ...(lockedFor ? { lockedFor } : {}) });
+            setState({ token: null, loading: false, needsLogin: true, ...(lockedFor ? { lockedFor } : {}), ...(data.passkeys === true ? { passkeys: true } : {}) });
           }
           return; // success — stop retrying
         } catch {
@@ -258,6 +265,8 @@ export function useAuth(): UseAuthReturn {
             storeToken(data.token);
           }
           setState({ token: data.token ?? null, loading: false, needsLogin: false });
+          // So the dashboard can offer "Use Touch ID next time" once (PasskeyOffer).
+          markPasswordSignIn();
           // Schedule refresh based on server-provided TTL
           if (data.expiresIn) {
             scheduleRefresh(data.expiresIn);
@@ -279,6 +288,21 @@ export function useAuth(): UseAuthReturn {
     [scheduleRefresh],
   );
 
+  const passkeyLogin = useCallback(async (): Promise<LoginResult> => {
+    const result = await signInWithPasskey();
+    if (result.success) {
+      setState({ token: null, loading: false, needsLogin: false });
+      scheduleRefresh(result.expiresIn ?? 3600);
+      return { success: true };
+    }
+    return {
+      success: false,
+      ...(result.cancelled ? { cancelled: true } : { error: result.error ?? 'Authentication failed' }),
+      ...(result.attemptsLeft !== undefined ? { attemptsLeft: result.attemptsLeft } : {}),
+      ...(result.retryAfter ? { retryAfter: result.retryAfter } : {}),
+    };
+  }, [scheduleRefresh]);
+
   const logout = useCallback(() => {
     if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
     clearToken();
@@ -287,5 +311,5 @@ export function useAuth(): UseAuthReturn {
     setState({ token: null, loading: false, needsLogin: true });
   }, []);
 
-  return { ...state, login, logout };
+  return { ...state, login, passkeyLogin, logout };
 }

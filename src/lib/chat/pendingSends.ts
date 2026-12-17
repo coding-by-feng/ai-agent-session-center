@@ -50,7 +50,8 @@ function answers(entry: ChatEntry, send: PendingSend): boolean {
   if (text === null) return false;
   const sent = normalizeSent(send.text);
   if (sent === '') return entry.kind === 'user' && (entry.images ?? 0) > 0 && text === '';
-  return text === sent;
+  // Spaces aside: where the CLI cut a long paste, a line break of the original can be lost or one added.
+  return text === sent || text.replace(/\s/g, '') === sent.replace(/\s/g, '');
 }
 
 /** The sends still waiting for their row, in the order they were sent. */

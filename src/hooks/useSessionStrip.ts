@@ -17,7 +17,7 @@ import { useMcpStore } from '@/stores/mcpStore';
 import { useCentralSessionsShown } from '@/stores/centralFeatureStore';
 import { detectCli } from '@/lib/cliDetect';
 import { isListedSession, numberedSessions, sortSessionsByActivity } from '@/lib/sessionSort';
-import { pickRecentSessions, RECENT_EXPANDED_LIMIT, RECENT_LIMIT, RECENT_TICK_MS } from '@/lib/recentSessions';
+import { orderRecent, pickRecentSessions, RECENT_EXPANDED_LIMIT, RECENT_LIMIT, RECENT_TICK_MS, type RecentOrder } from '@/lib/recentSessions';
 import { buildStripItems, filterByRooms, filterBySearch, type StripItem } from '@/lib/sessionStrip';
 import { ancestorsOf } from '@/lib/roomTree';
 import { useLabelStore } from '@/stores/labelStore';
@@ -33,10 +33,12 @@ import type { Session } from '@/types';
  */
 export function recentRailIds(
   sessions: ReadonlyMap<string, Session>, now: number, limit = RECENT_LIMIT, putDown: readonly string[] = [],
+  order: RecentOrder = 'active',
 ): string[] {
   // A session put down today (recentPutDown.ts) is left out before the cut, so the next most recent takes its slot.
   const listed = [...sessions.values()].filter((s) => isListedSession(s) && !putDown.includes(s.sessionId));
-  return pickRecentSessions(listed, now, limit).map((s) => s.sessionId);
+  // The order (Dec 18 2026) only re-sorts the cut: the same sessions are listed either way.
+  return orderRecent(pickRecentSessions(listed, now, limit), order).map((s) => s.sessionId);
 }
 
 export interface SessionStrip {
@@ -73,6 +75,7 @@ export function useSessionStrip(
   const projectOrder = useUiStore((s) => s.projectOrder);
   const selectedRoomIds = useUiStore((s) => s.selectedRoomIds);
   const recentExpanded = useUiStore((s) => s.recentRoomExpanded);
+  const recentOrder = useUiStore((s) => s.recentRoomOrder);
   // No CENTRAL frame while central sessions are off (centralFeatureStore).
   const showCentral = useCentralSessionsShown();
   const seatsOffered = useBuiltinSeatsOffered();
@@ -159,8 +162,10 @@ export function useSessionStrip(
     const wide = recentRailIds(sessions, recentNow, RECENT_EXPANDED_LIMIT, putDownIds);
     const hasMore = wide.length > RECENT_LIMIT;
     const ids = recentExpanded || !hasMore ? wide : recentRailIds(sessions, recentNow, RECENT_LIMIT, putDownIds);
-    return { recentIdsKey: ids.join('\n'), recentHasMore: hasMore };
-  }, [sessions, sessionSortMode, recentNow, recentExpanded, putDownIds]);
+    // Re-sorted after the cut: `wide` decided hasMore in its own (Active) order.
+    const ordered = recentOrder === 'created' ? recentRailIds(sessions, recentNow, ids.length, putDownIds, 'created') : ids;
+    return { recentIdsKey: ordered.join('\n'), recentHasMore: hasMore };
+  }, [sessions, sessionSortMode, recentNow, recentExpanded, recentOrder, putDownIds]);
   // The put-down sessions still live and listed, for RECENT's Put back list.
   const recentPutDown = useMemo(
     () => putDownIds.flatMap((id) => {

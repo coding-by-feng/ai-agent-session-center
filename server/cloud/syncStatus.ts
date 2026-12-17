@@ -31,6 +31,7 @@ import {
 } from '../../src/types/cloudResources.js';
 import type { InternalResource } from '../resourceScanner.js';
 import { readPublicationPacket } from '../resourcePackages/packet.js';
+import { SecretRefusalError } from '../resourcePackages/secretHits.js';
 import { resourceDestination, type AdapterRoots } from '../resourcePackages/adapters.js';
 import { cloudPublicationBlocker } from '../resourcePackages/policy.js';
 import { accountKey, type CloudBinding } from './binding.js';
@@ -160,7 +161,7 @@ export function uploadsWaitingOnDependencies(
 function reasonOf(error: unknown): string {
   return error instanceof CloudError
     ? error.message
-    : error instanceof Error && error.constructor === Error && !('code' in error)
+    : (error instanceof Error && error.constructor === Error && !('code' in error)) || error instanceof SecretRefusalError
       ? error.message
       : 'This resource could not be read safely. Rescan and try again.';
 }

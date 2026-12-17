@@ -35,7 +35,7 @@ const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 
 /** Every package the server and admin bundles may require; anything else fails the build. */
 export const SERVER_DEPENDENCIES = new Set([
-  '@modelcontextprotocol/sdk', '@xterm/headless', 'better-sqlite3', 'diff', 'express', 'node-pty',
+  '@modelcontextprotocol/sdk', '@simplewebauthn/server', '@xterm/headless', 'better-sqlite3', 'diff', 'express', 'node-pty',
   'smol-toml', 'ws', 'yaml', 'yazl', 'zod',
 ]);
 

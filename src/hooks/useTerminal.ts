@@ -1169,8 +1169,8 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
                   },
                   text: finalUrl,
                   tooltip: finalUrl.length > 100 ? finalUrl.substring(0, 100) + '…' : finalUrl,
-                  activate(event: MouseEvent) {
-                    openTerminalUrl(finalUrl, event);
+                  activate() {
+                    openTerminalUrl(finalUrl);
                   },
                 });
               }

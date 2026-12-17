@@ -305,3 +305,49 @@ describe('useAuth — wrong passwords and the block', () => {
     expect(result.current.lockedFor).toBe(640);
   });
 });
+
+describe('useAuth — fingerprint / face sign-in (Dec 18 2026)', () => {
+  beforeEach(() => { vi.useRealTimers(); clearLocalStorage(); sessionStorage.clear(); });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('reads `passkeys` from the status, and a password sign-in marks the tab for the one-time offer', async () => {
+    const { renderHook, act } = await import('@testing-library/react');
+    const { useAuth } = await import('./useAuth');
+    const { recentPasswordSignIn } = await import('@/lib/passkeyClient');
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (String(url).includes('/api/auth/status')) return new Response(JSON.stringify({ passwordRequired: true, authenticated: false, passkeys: true }));
+      return new Response(JSON.stringify({ success: true, expiresIn: 3600 }));
+    }));
+    const { result } = renderHook(() => useAuth());
+    // As in 'wrong passwords and the block': React's scheduler needs act() here.
+    for (let i = 0; i < 50 && result.current.loading; i++) {
+      await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    }
+    expect(result.current.needsLogin).toBe(true);
+    expect(result.current.passkeys).toBe(true);
+    await act(async () => { await result.current.login('Tr1cky-pass'); });
+    expect(result.current.needsLogin).toBe(false);
+    expect(recentPasswordSignIn()).toBe(true);
+  });
+
+  it('a passkey sign-in that fails on the server keeps the login screen and does not mark the offer', async () => {
+    const { renderHook, act } = await import('@testing-library/react');
+    const { useAuth } = await import('./useAuth');
+    const { recentPasswordSignIn } = await import('@/lib/passkeyClient');
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (String(url).includes('/api/auth/status')) return new Response(JSON.stringify({ passwordRequired: true, authenticated: false, passkeys: true }));
+      return new Response(JSON.stringify({ success: false, error: 'No passkey for this address yet.', code: 'NONE' }), { status: 404 });
+    }));
+    const { result } = renderHook(() => useAuth());
+    // As in 'wrong passwords and the block': React's scheduler needs act() here.
+    for (let i = 0; i < 50 && result.current.loading; i++) {
+      await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    }
+    expect(result.current.needsLogin).toBe(true);
+    let outcome: Awaited<ReturnType<typeof result.current.passkeyLogin>> | undefined;
+    await act(async () => { outcome = await result.current.passkeyLogin(); });
+    expect(outcome).toMatchObject({ success: false, error: 'No passkey for this address yet.' });
+    expect(result.current.needsLogin).toBe(true);
+    expect(recentPasswordSignIn()).toBe(false);
+  });
+});

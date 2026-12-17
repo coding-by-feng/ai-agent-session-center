@@ -51,52 +51,6 @@ export interface AppUpdatesAPI {
   onState(cb: (state: AppUpdateState) => void): () => void
 }
 
-/** One tab of a session's own browser (electron/browserInstances.ts, Dec 14 2026). */
-export interface BrowserTabInfo {
-  id: string
-  url: string
-  title: string
-  name: string | null
-  nameBy: 'person' | 'agent' | 'ai' | null
-  aiNaming: boolean
-  active: boolean
-  loading: boolean
-  naming: boolean
-  /** Can the tab go back / forward (false until its page has been created). */
-  back?: boolean
-  forward?: boolean
-}
-
-export interface BrowserTabsState {
-  key: string
-  tabs: BrowserTabInfo[]
-  activeId: string | null
-  max: number
-}
-
-export type BrowserTabsResult<T> = { ok: true; data: T } | { ok: false; code: string; error: string }
-
-/** Bounds in CSS pixels of the calling window's page. */
-export interface BrowserStageBounds { x: number; y: number; width: number; height: number }
-
-export interface BrowserTabsApi {
-  state(key: string): Promise<BrowserTabsResult<BrowserTabsState>>
-  attach(key: string, bounds: BrowserStageBounds): Promise<BrowserTabsResult<BrowserTabsState>>
-  bounds(key: string, bounds: BrowserStageBounds): Promise<BrowserTabsResult<boolean>>
-  detach(key: string): Promise<BrowserTabsResult<boolean>>
-  open(key: string, url: string): Promise<BrowserTabsResult<BrowserTabsState>>
-  switchTo(key: string, tabId: string): Promise<BrowserTabsResult<BrowserTabsState>>
-  close(key: string, tabId: string): Promise<BrowserTabsResult<BrowserTabsState>>
-  navigate(key: string, tabId: string, url: string): Promise<BrowserTabsResult<BrowserTabsState>>
-  go(key: string, tabId: string, where: 'back' | 'forward' | 'reload' | 'stop'): Promise<BrowserTabsResult<{ back: boolean; forward: boolean }>>
-  rename(key: string, tabId: string, name: string | null): Promise<BrowserTabsResult<BrowserTabsState>>
-  setAiNaming(key: string, tabId: string, on: boolean): Promise<BrowserTabsResult<BrowserTabsState>>
-  copyUrl(key: string, tabId: string): Promise<BrowserTabsResult<string>>
-  onChanged(cb: (state: BrowserTabsState) => void): () => void
-  /** ⌘T pressed inside a page: the BROWSER tab focuses its address bar for a new tab. */
-  onCommand(cb: (c: { key: string; command: 'new-tab' }) => void): () => void
-}
-
 export interface ElectronAPI {
   platform: 'darwin' | 'win32'
 
@@ -137,10 +91,6 @@ export interface ElectronAPI {
    *  AI Popups/Notes/Queue) out into its own native window, draggable to another
    *  monitor. De-duped by sessionId. Electron-only. */
   openSessionWindow?(opts: { sessionId: string; label?: string }): Promise<{ ok: boolean }>
-  /** The session BROWSER tab's page in its own window: no preload, the browser's own partition (Dec 8 2026). Electron-only. */
-  openBrowserWindow?(opts: { url: string }): Promise<{ ok: boolean }>
-  /** Each session's own browser (Dec 14 2026, electron/browserInstances.ts): its tabs, shown over the BROWSER tab. Full desktop only. */
-  browserTabs?: BrowserTabsApi
   /** Called FROM a popped-out session window: focuses the main window, tells it
    *  to return to the session list (deselects the session), then closes the
    *  calling popout. Electron-only. */

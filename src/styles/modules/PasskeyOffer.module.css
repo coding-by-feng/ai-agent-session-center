@@ -1,0 +1,74 @@
+/* PasskeyOffer — the one-time "Use Touch ID next time?" toast (Dec 18 2026). */
+.toast {
+  position: fixed;
+  /* Centred by margins, not left:50% + translate: that left it only half the screen to fill. */
+  left: 8px;
+  right: 8px;
+  margin-inline: auto;
+  width: fit-content;
+  max-width: 480px;
+  overflow-wrap: break-word; /* a long host name stays inside the box */
+  bottom: 24px;
+  z-index: 50; /* toast tier */
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 16px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-accent);
+  border-radius: 12px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.primary,
+.close {
+  flex-shrink: 0;
+  min-height: 44px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: filter 0.15s, box-shadow 0.15s;
+}
+
+.primary {
+  padding: 0 16px;
+  background: var(--accent-cyan);
+  border: 1px solid var(--accent-cyan);
+  color: var(--bg-primary);
+  font-weight: 700;
+}
+
+.close {
+  min-width: 44px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-secondary);
+  font-size: 18px;
+  line-height: 1;
+}
+
+.primary:hover:not(:disabled) { box-shadow: 0 0 12px var(--glow-accent); }
+.close:hover:not(:disabled) { color: var(--text-primary); border-color: var(--border-accent); }
+.primary:active:not(:disabled),
+.close:active:not(:disabled) { filter: brightness(0.9); }
+.primary:focus-visible,
+.close:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 2px; }
+.primary:disabled,
+.close:disabled { opacity: 0.5; cursor: not-allowed; }
+
+@media (prefers-reduced-motion: reduce) {
+  .primary, .close { transition: none; }
+}
+
+/* Phone widths: above the bottom tab bar. */
+@media (max-width: 768px) {
+  .toast { bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
+}

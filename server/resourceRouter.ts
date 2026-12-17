@@ -57,6 +57,7 @@ import { createAccountDevicesRouter } from './cloud/accountDevicesRouter.js';
 import { USAGE_WINDOW_DAYS, usageById, type TokenUse } from './resourceUsage.js';
 import type { RemoteAccess } from './cloud/remoteAccess.js';
 import type { CloudConnector } from './cloud/types.js';
+import { approveNotSecret, configureNotSecret, NOT_SECRET_ID_RE } from './resourcePackages/notSecret.js';
 
 export interface ResourceRouterDeps {
   /** Optional server-owned cloud connector; the device token never reaches the renderer. */
@@ -186,6 +187,8 @@ function fail(res: Response, status: number, error: string): void {
   res.status(status).json({ success: false, error });
 }
 
+const notSecretSchema = z.object({ ids: z.array(z.string().regex(NOT_SECRET_ID_RE)).min(1).max(50) }).strict();
+
 function validate<T>(schema: z.ZodType<T>, input: unknown, res: Response): T | null {
   const parsed = schema.safeParse(input);
   if (parsed.success) return parsed.data;
@@ -252,6 +255,18 @@ export function createResourceRouter(deps: ResourceRouterDeps): Router {
       return;
     }
     fail(res, 404, 'Not found');
+  });
+  // "Not a secret" answers for Save to cloud (Dec 18 2026, resourcePackages/notSecret.ts). Before the cloud
+  // block, whose generic /cloud router would answer this path; it needs no cloud connection of its own.
+  configureNotSecret(deps.cloudAliasDirectory ? join(deps.cloudAliasDirectory, 'not-secret.json') : null);
+  router.post('/cloud/not-secret', json({ limit: '16kb' }), (req, res) => {
+    if (!req.is('application/json')) return fail(res, 415, 'Content-Type must be application/json');
+    if (!isSameOriginWrite(req)) return fail(res, 403, 'Changes are accepted only from the AASC page itself');
+    const body = validate(notSecretSchema, req.body ?? {}, res);
+    if (!body) return;
+    const result = approveNotSecret(body.ids);
+    if (!result.ok) return fail(res, 409, 'That line changed, or AASC restarted since the review. Review again.');
+    res.json({ success: true, data: { approved: body.ids.length } });
   });
   // Remote access needs no cloud connection, so it is mounted before the cloud block: when a connector is
   // mounted too, its generic /cloud router would otherwise answer these paths first.

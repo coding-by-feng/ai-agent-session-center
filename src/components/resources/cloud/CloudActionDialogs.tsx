@@ -56,18 +56,19 @@ function SaveDialog({
   const [plan, setPlan] = useState<PublicationPlan | null>(null);
   // Once per mount. StrictMode (npm run dev) mounts twice and aborts the first request with the
   // first mount, so a one-shot guard here left the dialog "Checking…" for good.
+  const selection = () => request.catalogIds.map((resourceId) => ({ resourceId, include: true }));
   useEffect(() => {
-    action.run(
-      (b, s) =>
-        cloudApi.buildPublicationPlan(
-          request.catalogIds.map((resourceId) => ({ resourceId, include: true })),
-          b,
-          s,
-        ),
-      setPlan,
-    );
+    action.run((b, s) => cloudApi.buildPublicationPlan(selection(), b, s), setPlan);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the host keys the dialog by its catalog ids
   }, []);
+  // "Not a secret" (Dec 18 2026): keep the person's answers for those lines, then review again, so the
+  // resource moves to the ready list only once the server has re-read it and found nothing unanswered.
+  const markNotSecret = (ids: string[]) => {
+    action.run(async (b, s) => {
+      await cloudApi.approveNotSecret(ids, s);
+      return cloudApi.buildPublicationPlan(selection(), b, s);
+    }, setPlan);
+  };
   const save = () => {
     if (!plan) return;
     const binding = session.status.connection;
@@ -98,6 +99,7 @@ function SaveDialog({
             resourceName={(id) => catalog.resources.find((r) => r.id === id)?.name}
             onClose={closeCloudDialog}
             onConfirm={save}
+            onNotSecret={markNotSecret}
             busy={action.busy}
             disabled={!action.enabled}
           />

@@ -28,6 +28,7 @@ import { useAlertConfigSync } from '@/hooks/useAlertConfigSync';
 import { useAuth } from '@/hooks/useAuth';
 import { startNotesSync } from '@/stores/skillNotesStore';
 import LoginScreen from '@/components/auth/LoginScreen';
+import { recentPasswordSignIn, offerState } from '@/lib/passkeyClient';
 import { useSettingsInit } from '@/hooks/useSettingsInit';
 import { retryOnceUnlessRefused } from '@/lib/requestJson';
 import LiveView from '@/routes/LiveView';
@@ -307,6 +308,15 @@ function Dashboard({ token }: { token: string | null }) {
   );
 }
 
+// "Use Touch ID next time?" (Dec 18 2026): loaded only right after a password sign-in in this tab.
+const PasskeyOffer = lazy(() => import('@/components/auth/PasskeyOffer'));
+
+function PasskeyOfferMount() {
+  // Read when the dashboard mounts; the mark stays until the offer is answered (a layout switch remounts this).
+  const [show] = useState(() => !hostedParent() && recentPasswordSignIn() && offerState() === null);
+  return show ? <Suspense fallback={null}><PasskeyOffer /></Suspense> : null;
+}
+
 function AuthGate() {
   // Wire the real auth flow. The previous stub always rendered the Dashboard
   // with token=null, so on a password-protected server the WS handshake was
@@ -316,7 +326,7 @@ function AuthGate() {
   // `needsLogin` so a fresh login can re-establish the session. When no password
   // is configured (the default), `needsLogin` stays false and this behaves
   // exactly like before (Dashboard with a null/absent token).
-  const { token, loading, needsLogin, lockedFor, login } = useAuth();
+  const { token, loading, needsLogin, lockedFor, passkeys, login, passkeyLogin } = useAuth();
 
   if (loading) {
     return <BootMark label="Connecting…" />;
@@ -327,10 +337,10 @@ function AuthGate() {
     // The phone app never shows the password form: its shell re-exchanges the
     // device token for a session and comes back (AASC-17).
     if (isNativeMobileApp()) return <NativeReauth />;
-    return <LoginScreen onLogin={login} lockedFor={lockedFor} />;
+    return <LoginScreen onLogin={login} lockedFor={lockedFor} passkeys={passkeys} onPasskey={passkeyLogin} />;
   }
 
-  return <><Dashboard token={token} />{hostedParent() && <Suspense fallback={null}><HostedWorkspace needsLogin={false} /></Suspense>}</>;
+  return <><Dashboard token={token} /><PasskeyOfferMount />{hostedParent() && <Suspense fallback={null}><HostedWorkspace needsLogin={false} /></Suspense>}</>;
 }
 
 export default function App() {

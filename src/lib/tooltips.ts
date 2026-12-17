@@ -30,30 +30,9 @@ export const tooltips = {
     label: 'Separate tabs',
     description: 'Stop the stacked view and return Terminal and Project to individual tabs.',
   },
-  // The same layouts with the BROWSER tab in Project's place (Dec 8 2026).
-  mergeBrowserTerminal: {
-    label: 'Merge with Terminal',
-    description: 'Show Terminal and Browser side-by-side in this tab with a draggable divider.',
-  },
-  splitBrowserTerminal: {
-    label: 'Separate tabs',
-    description: 'Stop the side-by-side view and return Terminal and Browser to individual tabs.',
-  },
-  stackBrowserTerminal: {
-    label: 'Stack under Terminal',
-    description: 'Show Terminal on top and Browser below in this tab, split by a draggable horizontal divider.',
-  },
-  unstackBrowserTerminal: {
-    label: 'Separate tabs',
-    description: 'Stop the stacked view and return Terminal and Browser to individual tabs.',
-  },
   floatProject: {
     label: 'Detach Project into its own window',
     description: 'Open the Project browser in a separate OS window you can drag to another monitor.',
-  },
-  floatBrowser: {
-    label: 'Detach Browser into its own window',
-    description: "Open this session's page in a separate OS window you can drag to another monitor. With no page open yet, it shows the Browser tab.",
   },
   floatQueue: {
     label: 'Detach Queue into its own window',

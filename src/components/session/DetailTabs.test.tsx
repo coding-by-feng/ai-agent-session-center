@@ -3,17 +3,16 @@ import { useState } from 'react';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 
 import DetailTabs from './DetailTabs';
-import { saveBrowserUrl } from '@/lib/browserUrl';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useNotesStore } from '@/stores/notesStore';
 import { useQueueStore } from '@/stores/queueStore';
 
 // Dec 16 2026: a tab's layouts and its own-window action sit in one menu, opened from the tab's layout icon.
-function openLayout(tab: 'project' | 'browser') {
+function openLayout(tab: 'project') {
   const trigger = document.querySelector(`[data-tab="${tab}"] [aria-haspopup="menu"]`) as HTMLElement;
   fireEvent.click(trigger);
 }
-function pickLayout(tab: 'project' | 'browser', name: string) {
+function pickLayout(tab: 'project', name: string) {
   openLayout(tab);
   fireEvent.click(screen.getByRole('menuitem', { name }));
 }
@@ -112,35 +111,6 @@ describe('DetailTabs — open Project in a native window', () => {
     useSessionStore.setState({ sessions: new Map() });
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
-  });
-
-  it('detaches BROWSER: the session\'s saved page opens in its own window (Dec 14 2026)', () => {
-    const openBrowserWindow = vi.fn().mockResolvedValue({ ok: true });
-    vi.stubGlobal('electronAPI', { openBrowserWindow });
-    saveBrowserUrl('s1', 'http://localhost:5173/');
-    render(<DetailTabs {...defaultProps} browserContent={<div>Browser Content</div>} sessionId="s1" />);
-    pickLayout('browser', 'Detach Browser into its own window');
-    expect(openBrowserWindow).toHaveBeenCalledWith({ url: 'http://localhost:5173/' });
-    localStorage.removeItem('browser-url:s1');
-  });
-
-  it('detaching BROWSER with no page yet shows the Browser tab instead', () => {
-    const openBrowserWindow = vi.fn();
-    vi.stubGlobal('electronAPI', { openBrowserWindow });
-    localStorage.removeItem('browser-url:s2');
-    render(<DetailTabs {...defaultProps} browserContent={<div>Browser Content</div>} sessionId="s2" />);
-    expect(localStorage.getItem('active-tab')).not.toBe('browser');
-    pickLayout('browser', 'Detach Browser into its own window');
-    expect(openBrowserWindow).not.toHaveBeenCalled();
-    expect(localStorage.getItem('active-tab')).toBe('browser');
-  });
-
-  it('offers no BROWSER detach outside the desktop app', () => {
-    vi.stubGlobal('electronAPI', undefined);
-    render(<DetailTabs {...defaultProps} browserContent={<div>Browser Content</div>} sessionId="s1" />);
-    openLayout('browser');
-    expect(screen.getByRole('menuitem', { name: 'Side by side with Terminal' })).toBeInTheDocument();
-    expect(screen.queryByRole('menuitem', { name: 'Detach Browser into its own window' })).toBeNull();
   });
 
   it('opens the native project window (Electron) with the session path', () => {
@@ -522,7 +492,7 @@ describe('DetailTabs — CALL tab (Dec 3 2026)', () => {
   });
 });
 
-describe('DetailTabs: BROWSER tab (Dec 8 2026)', () => {
+describe('DetailTabs: the PROJECT split (the BROWSER tab was removed Dec 18 2026)', () => {
   const props = {
     terminalContent: <div>Terminal Content</div>,
     promptsContent: <div>Prompts Content</div>,
@@ -536,58 +506,36 @@ describe('DetailTabs: BROWSER tab (Dec 8 2026)', () => {
 
   const tabIds = () => Array.from(document.querySelectorAll('[data-tab]')).map((el) => el.getAttribute('data-tab'));
 
-  it('is there only when the panel gives it content, right after PROJECT', () => {
-    const { unmount } = render(<DetailTabs {...props} />);
+  it('has no BROWSER tab, and a remembered BROWSER choice falls back to TERMINAL with PROJECT in the split', () => {
+    localStorage.setItem('active-tab', 'browser');
+    localStorage.setItem('split-pair:s1', 'browser');
+    render(<DetailTabs {...props} />);
     expect(tabIds()).not.toContain('browser');
-    unmount();
-    render(<DetailTabs {...props} browserContent={<div>Browser Content</div>} />);
-    expect(tabIds().slice(0, 4)).toEqual(['terminal', 'conversation', 'project', 'browser']);
-    fireEvent.click(screen.getByText('BROWSER'));
-    expect(screen.getByText('Browser Content')).toBeInTheDocument();
-  });
-
-  it('the split pairs TERMINAL with the BROWSER once it was opened, and PROJECT again when that is opened', () => {
-    render(<DetailTabs {...props} browserContent={<div>Browser Content</div>} />);
-    fireEvent.click(screen.getByText('BROWSER'));
-    pickLayout('browser', 'Side by side with Terminal');
-    expect(screen.getByText('Terminal Content')).toBeInTheDocument();
-    expect(screen.getByText('Browser Content')).toBeInTheDocument();
-    expect(localStorage.getItem('split-pair:s1')).toBe('browser');
-
-    // On PROJECT the merge icon moves the split there instead of ending it.
+    expect(screen.queryByText('BROWSER')).toBeNull();
+    expect(screen.getByText('Terminal Content')).toBeVisible();
     pickLayout('project', 'Side by side with Terminal');
-    expect(localStorage.getItem('split-pair:s1')).toBe('project');
     expect(screen.getByText('Project Content')).toBeInTheDocument();
-    // BROWSER stays mounted (hidden) once opened, so its page isn't reloaded: exactly one copy.
-    expect(screen.getAllByText('Browser Content')).toHaveLength(1);
     expect(localStorage.getItem('split-terminal-project:s1')).toBe('1');
   });
 
-  it('PROJECT keeps its state (an unsaved draft) through split toggles and pair changes', () => {
+  it('PROJECT keeps its state (an unsaved draft) through split toggles', () => {
     function Draft() {
       const [text, setText] = useState('');
       return <textarea aria-label="draft" value={text} onChange={(e) => setText(e.target.value)} />;
     }
-    render(<DetailTabs {...props} projectContent={<Draft />} browserContent={<div>Browser Content</div>} />);
+    render(<DetailTabs {...props} projectContent={<Draft />} />);
     fireEvent.click(screen.getByText('PROJECT'));
     fireEvent.change(screen.getByLabelText('draft'), { target: { value: 'unsaved' } });
-    pickLayout('project', 'Side by side with Terminal'); // split on, PROJECT in it
+    pickLayout('project', 'Side by side with Terminal'); // split on
     expect((screen.getByLabelText('draft') as HTMLTextAreaElement).value).toBe('unsaved');
-    fireEvent.click(screen.getByText('BROWSER')); // BROWSER takes the split
-    pickLayout('browser', 'Side by side with Terminal'); // split off
+    pickLayout('project', 'Side by side with Terminal'); // split off
     fireEvent.click(screen.getByText('PROJECT'));
     expect((screen.getByLabelText('draft') as HTMLTextAreaElement).value).toBe('unsaved');
     expect(screen.getAllByLabelText('draft')).toHaveLength(1);
   });
 
-  it('only PROJECT has the detach-into-a-window icon', () => {
-    render(<DetailTabs {...props} browserContent={<div>Browser Content</div>} />);
-    openLayout('browser');
-    expect(screen.queryByRole('menuitem', { name: 'Detach Project into its own window' })).toBeNull();
-  });
-
-  it('gathers each tab\'s layouts into one menu: no inline layout icons, the current layout marked (Dec 16 2026)', () => {
-    render(<DetailTabs {...props} browserContent={<div>Browser Content</div>} />);
+  it('gathers PROJECT\'s layouts into one menu: no inline layout icons, the current layout marked (Dec 16 2026)', () => {
+    render(<DetailTabs {...props} />);
     const projectTab = document.querySelector('[data-tab="project"]')!;
     expect(projectTab.querySelector('[aria-label="Merge with Terminal"]')).toBeNull();
     expect(projectTab.querySelectorAll('[role="button"]')).toHaveLength(1);

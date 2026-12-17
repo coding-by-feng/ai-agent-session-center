@@ -456,3 +456,22 @@ describe('redactText — whole bodies, line by line (security review M2b)', () =
     expect(out.split('\n')).toHaveLength(64);
   });
 });
+
+// Dec 18 2026: saving the update-feature-docs skill to the cloud was refused for two harmless lines.
+describe('redactText: no false alarms in a skill', () => {
+  it('leaves a markdown table divider alone, however long', () => {
+    const line = '|------------|-----------------------------------------------|';
+    expect(redactText(line)).toBe(line);
+    expect(redactText('_'.repeat(60))).toBe('_'.repeat(60));
+  });
+
+  it('reads a timestamp cut short after its T as a timestamp', () => {
+    const line = '"source_audit": ".claude/audit/feature-docs-2026-04-18T..." }';
+    expect(redactText(line)).toBe(line);
+  });
+
+  it('still masks a long generated run and a token beside a date', () => {
+    expect(redactText('a'.repeat(20) + 'B3' + 'c'.repeat(20))).not.toContain('aaaaaaaaaa');
+    expect(redactText('ghp_' + 'A1b2C3d4E5f6G7h8')).toContain('***');
+  });
+});

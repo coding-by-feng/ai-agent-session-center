@@ -94,3 +94,38 @@ it('memory waits for its OK before it can be saved', () => {
   fireEvent.click(screen.getByLabelText('OK to save the memory files listed here to the cloud.'));
   expect(save).toBeEnabled();
 });
+
+describe('Cloud review: "Not a secret" (Dec 18 2026)', () => {
+  const secret: PublicationPlan = {
+    id: 'plan',
+    items: [],
+    blocked: [
+      {
+        catalogId: 'skill',
+        reason: 'Possible secret detected in the resource. Remove it before copying.\nSKILL.md · line 161: |---|******|',
+        secretLines: [
+          { file: 'SKILL.md', line: 161, excerpt: '|---|******|', id: 'a'.repeat(32) },
+          { file: 'SKILL.md', line: 264, excerpt: '{ "doc": "******" }', id: 'b'.repeat(32) },
+        ],
+      },
+    ],
+  };
+  it('lists each flagged line with its own box, and saves only once every line is ticked', () => {
+    const notSecret = vi.fn();
+    render(<CloudReview publication={secret} resourceName={() => 'update-feature-docs'} onConfirm={vi.fn()} onClose={vi.fn()} onNotSecret={notSecret} />);
+    expect(screen.getByText(/update-feature-docs: Possible secret detected/)).toBeInTheDocument();
+    const go = screen.getByRole('button', { name: 'Not a secret — save it' });
+    expect(go).toBeDisabled();
+    fireEvent.click(screen.getByLabelText('Not a secret: SKILL.md line 161'));
+    expect(go).toBeDisabled();
+    fireEvent.click(screen.getByLabelText('Not a secret: SKILL.md line 264'));
+    expect(go).toBeEnabled();
+    fireEvent.click(go);
+    expect(notSecret).toHaveBeenCalledWith(['a'.repeat(32), 'b'.repeat(32)]);
+  });
+  it('without onNotSecret, or with no answerable lines, it stays a plain refusal', () => {
+    render(<CloudReview publication={secret} onConfirm={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: 'Not a secret — save it' })).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+  });
+});

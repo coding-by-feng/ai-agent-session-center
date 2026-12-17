@@ -47,3 +47,13 @@ describe('a pasted prompt’s row', () => {
     expect(visiblePendingSends([send], [row as never], new Set(), 3000)).toEqual([]);
   });
 });
+
+// Dec 18 2026: a 13.8k-character phone prompt stayed "Sending…" for good: its row was cut into pastes with
+// id-carrying closing tags.
+describe('a long prompt the CLI cut into pastes', () => {
+  it('is answered by its row', () => {
+    const text = 'Design tokens and prompt templates.\n\nlist the current skills';
+    const row = '\n\n<pasted_content id="f54a">\nDesign tokens and p\n</pasted_content id="f54a">\n\n\n<pasted_content id="f54a">\nrompt templates.\n</pasted_content id="f54a">\n\nlist the current skills';
+    expect(visiblePendingSends([send('a', text)], [user('u1', row)], new Set(), T + 1_000)).toEqual([]);
+  });
+});

@@ -411,6 +411,16 @@ export const cloudApi = {
       z.unknown().transform(() => undefined),
       signal,
     ),
+  /** Marks a Save-to-cloud review's flagged lines "not a secret" (Dec 18 2026); ids come from `blocked[].secretLines`. */
+  approveNotSecret: (ids: string[], signal?: AbortSignal) =>
+    request(
+      '/not-secret',
+      'POST',
+      undefined,
+      { ids },
+      z.object({ approved: z.number().int() }).transform(() => undefined),
+      signal,
+    ),
   buildPublicationPlan: (
     selection: ResourceSelection,
     binding: CloudReviewBinding,
