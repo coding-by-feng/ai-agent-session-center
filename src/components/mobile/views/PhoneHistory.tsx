@@ -33,6 +33,7 @@ import {
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import { faultMark, isCompacting, phoneStatus } from '@/lib/chat/phoneStatus';
 import { requestSessionResume } from '@/lib/sessionActions';
+import { refileResumed } from '@/lib/sessionArchive';
 import { useSessionStore } from '@/stores/sessionStore';
 import { SessionDetailBody } from '@/components/history/SessionDetailDialog';
 import BottomSheet, { ConfirmSheet } from '@/components/ui/BottomSheet';
@@ -364,6 +365,11 @@ function HistoryDetailSheet({ sessionId, listed, canDelete, onClose, onDeleted }
     try {
       const result = await requestSessionResume(sessionId);
       showToast(result.message, result.ok ? 'success' : 'error');
+      // An archived session goes back into the room it was archived from (asked of the Mac).
+      if (result.ok && result.terminalId && result.archiveRoom) {
+        const outcome = await refileResumed(result.terminalId, result.archiveRoom);
+        if (outcome === 'refused') showToast('Resumed, but couldn’t put it back in its room', 'error');
+      }
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Resume failed', 'error');
     } finally {

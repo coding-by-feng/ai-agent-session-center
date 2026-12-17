@@ -287,6 +287,10 @@ export interface DbSessionRow {
   total_prompts: number;
   total_tool_calls: number;
   archived: number;
+  /** When it was archived (Archive in the kill dialog); null/absent for any other session. */
+  archived_at?: number | null;
+  /** The room it was archived from, as JSON `{id,name,path}`; null when it was in no room. */
+  archive_room?: string | null;
 }
 
 export interface DbPromptRow {

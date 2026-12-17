@@ -25,13 +25,14 @@ const STATUS_TONE: Readonly<Record<string, ChipTone>> = {
 
 export function statusChip(session: DbSessionRow): { label: string; tone: ChipTone; title?: string } {
   const ended = session.status === 'ended';
-  const archived = Boolean(session.archived);
+  // Archived = the kill dialog's Archive (`archived_at`), not the `archived` flag every kill sets (Dec 17 2026).
+  const archived = session.archived_at != null;
   return {
     // statusLabel() calls `ended` "Disconnected" (a live terminal that went
     // away); the Status filter calls it "Ended", and so does this.
-    label: (ended ? 'Ended' : statusLabel(session.status)) || 'Unknown',
+    label: archived ? 'Archived' : (ended ? 'Ended' : statusLabel(session.status)) || 'Unknown',
     tone: ended || archived ? 'neutral' : (STATUS_TONE[session.status] ?? 'neutral'),
-    title: archived ? 'Archived' : undefined,
+    title: archived ? 'Archived: resume puts it back in its room' : undefined,
   };
 }
 

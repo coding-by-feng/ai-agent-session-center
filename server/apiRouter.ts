@@ -670,6 +670,17 @@ const killSessionSchema = z.object({
   confirm: z.literal(true),
   /** A central's kill: the terminal it was allowed to end (the card's fingerprint). Any other answers 409 `changed`. */
   expectTerminalId: z.string().min(1).max(200).optional(),
+  /**
+   * Archive instead of a plain kill (Dec 17 2026): the same kill, then the card leaves LIVE and its history
+   * row keeps the room it was in (null: none), so HISTORY → Archived can resume it there.
+   */
+  archive: z.object({
+    room: z.object({
+      id: z.string().min(1).max(200),
+      name: z.string().max(200),
+      path: z.string().max(1000),
+    }).nullable(),
+  }).optional(),
 });
 
 /**
@@ -1194,6 +1205,7 @@ async function resumeFromHistory(sessionId: string, req: Request, res: Response,
   if (!capacity.ok) { res.status(429).json({ error: capacity.error }); return; }
 
   const title = row.title || undefined;
+  const archiveRoom = readArchiveRoom(row.archive_room);
   const command = ask ? historyCommand(ask.cli, ask.permissionMode, ask.codex) : plan.command;
   const resumeCmd = ask
     ? command && historyLine(sessionId, command, plan, row.title)
@@ -1230,12 +1242,32 @@ async function resumeFromHistory(sessionId: string, req: Request, res: Response,
     if (creator) presence.noteControlActivity(terminalId, creator);
     writeWhenReady(terminalId, `${resumeCmd}\r`);
     maybeInjectUltracode(terminalId, plan.effortLevel, resumeCmd);
+    // Resumed: no longer archived. The room it is going back to goes with the reply (`archiveRoom`). Best-effort:
+    // the new card is already running, so a failed write must not turn this into an error.
+    if (row.archived_at != null) {
+      try {
+        db.clearSessionArchive(sessionId);
+      } catch (e: unknown) {
+        log.warn('api', `Could not clear the archive mark of ${sessionId.slice(0, 8)}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
     log.info('api', `History resume: ${sessionId.slice(0, 8)} → terminal ${terminalId.slice(0, 16)} (${resumeCmd.slice(0, 120)}${resumeCmd.length > 120 ? '…' : ''})`);
-    res.json({ ok: true, terminalId, cli: plan.cli, newTerminal: true });
+    res.json({ ok: true, terminalId, cli: plan.cli, newTerminal: true, ...(archiveRoom ? { archiveRoom } : {}) });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     log.error('api', `History resume failed: ${msg}`);
     res.status(500).json({ error: 'Failed to create new terminal' });
+  }
+}
+
+/** The room an archived row came from, or null (none, or not readable). */
+function readArchiveRoom(raw: string | null | undefined): db.ArchiveRoom | null {
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw) as Partial<db.ArchiveRoom>;
+    return typeof v.id === 'string' && v.id ? { id: v.id, name: String(v.name ?? ''), path: String(v.path ?? '') } : null;
+  } catch {
+    return null;
   }
 }
 
@@ -2248,6 +2280,10 @@ router.post('/sessions/:id/kill', async (req: Request, res: Response) => {
     res.status(404).json({ error: 'Session not found and no matching process' });
     return;
   }
+  if (body.archive && (await finishArchive(sessionId, requestedSessionId, body.archive.room, session))) {
+    res.json({ ok: true, archived: true, pid: pid || null, killedPid: pid || null, source, sessionId, terminalId, processShared, sharedProcessPid: processShared ? resolvedPid : null });
+    return;
+  }
   // Broadcast the ENDED session so all browsers update their Zustand store and
   // save the ENDED status to IndexedDB — this is what makes the card persist as
   // ENDED across page refreshes instead of disappearing.
@@ -2279,6 +2315,38 @@ router.post('/sessions/:id/kill', async (req: Request, res: Response) => {
     sharedProcessPid: processShared ? resolvedPid : null,
   });
 });
+
+/**
+ * The archive half of an Archive (the kill has already ended the session): the history row keeps the room,
+ * and the card leaves LIVE on every device, as a deleted one does. Its conversation stays in the history.
+ */
+async function finishArchive(
+  sessionId: string, requestedSessionId: string, room: db.ArchiveRoom | null, session: Session | null,
+): Promise<boolean> {
+  // A card with no history row yet (a process-scan card, one re-keyed before any saved hook) is saved first:
+  // otherwise it would leave LIVE and be in Archived nowhere. Not saved either way: it stays a plain kill.
+  let marked = false;
+  try {
+    marked = db.markSessionArchive(sessionId, room);
+    if (!marked && session) {
+      db.upsertSession(session);
+      marked = db.markSessionArchive(sessionId, room);
+    }
+  } catch (e: unknown) {
+    log.warn('api', `Archive of ${sessionId.slice(0, 8)} not recorded: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  if (!marked) return false;
+  deleteSessionFromMemory(sessionId);
+  try {
+    const { broadcast } = await import('./wsManager.js');
+    broadcast({ type: WS_TYPES.SESSION_REMOVED, sessionId });
+    if (requestedSessionId !== sessionId) broadcast({ type: WS_TYPES.SESSION_REMOVED, sessionId: requestedSessionId });
+  } catch (e: unknown) {
+    log.warn('api', `Failed to broadcast archived session removal: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  log.info('api', `Archived session ${sessionId.slice(0, 8)}${room ? ` from room ${room.id.slice(0, 12)}` : ''}`);
+  return true;
+}
 
 // Permanently delete a session — removes from memory, broadcasts removal to clients
 router.delete('/sessions/:id', async (req: Request, res: Response) => {

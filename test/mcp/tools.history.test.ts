@@ -40,7 +40,7 @@ interface HistoryListData {
 }
 
 describe('history_list', () => {
-  const rows = [row('h1', '/a/proj'), row('h2', '/a/proj/sub', { status: 'working', archived: 1 })];
+  const rows = [row('h1', '/a/proj'), row('h2', '/a/proj/sub', { status: 'working', archived: 1, archived_at: 3_000 })];
 
   it('calls GET /db/sessions asking for archived sessions too, and for nothing else but what was asked for', async () => {
     const seen: Array<Record<string, unknown>> = [];
@@ -62,13 +62,21 @@ describe('history_list', () => {
   });
 
   it('lists archived sessions too: the route leaves them out unless the call says archived=all', async () => {
-    const mixed = [row('h1', '/a/proj', { started_at: 2_000 }), row('h2', '/a/proj', { started_at: 1_000, archived: 1 })];
+    const mixed = [row('h1', '/a/proj', { started_at: 2_000 }), row('h2', '/a/proj', { started_at: 1_000, archived: 1, archived_at: 3_000 })];
     const { ctx } = makeCtx({ routes: { 'GET /db/sessions': serverSessions(mixed) } });
 
     const data = await dataOf<HistoryListData>('history_list', {}, ctx);
 
     expect(data.sessions.map((s) => [s.id, s.archived])).toEqual([['h1', false], ['h2', true]]);
     expect(data.total).toBe(2);
+  });
+
+  // Archived is the kill dialog's Archive (`archived_at`), as HISTORY lists it; every kill sets the old flag (Dec 17 2026).
+  it('a plain kill (the old archived flag alone) is not called archived', async () => {
+    const killed = [row('h3', '/a/proj', { archived: 1 })];
+    const { ctx } = makeCtx({ routes: { 'GET /db/sessions': serverSessions(killed) } });
+    const data = await dataOf<HistoryListData>('history_list', {}, ctx);
+    expect(data.sessions.map((s) => [s.id, s.archived])).toEqual([['h3', false]]);
   });
 
   it('lists each session: its title, folder, status, times, counts and whether it is archived', async () => {

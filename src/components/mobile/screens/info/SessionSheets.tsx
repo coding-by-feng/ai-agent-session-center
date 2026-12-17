@@ -21,6 +21,7 @@ import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import { restartNeedsConfirm } from '@/lib/restartSession';
 import { useRestartProgressStore } from '@/stores/restartProgressStore';
 import { requestSessionKill } from '@/lib/sessionActions';
+import { archiveRoomOf, leaveRoomForArchive } from '@/lib/sessionArchive';
 import { pinnedMoveOrder } from '@/lib/pinMove';
 import { killMessage, restartBlocker, restartMessage } from '@/lib/chat/sessionInfoModel';
 import { forkBlocker, useSessionActions } from './useSessionActions';
@@ -287,28 +288,36 @@ function RestartConfirm({ session, open, onClose }: { session: Session; open: bo
 function KillConfirm({ session, open, onClose }: { session: Session; open: boolean; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const name = sessionDisplayTitle(session);
-  const confirm = useCallback(async () => {
-    if (busy) return;
-    setBusy(true);
+  // Archive: the same kill, keeping the room on the history row (desktop HISTORY → Archived resumes it there).
+  const [archiving, setArchiving] = useState(false);
+  const confirm = useCallback(async (archive = false) => {
+    if (busy || archiving) return;
+    (archive ? setArchiving : setBusy)(true);
     try {
-      const result = await requestSessionKill(session.sessionId, session.terminalId);
+      const room = archive ? archiveRoomOf(session.sessionId) : null;
+      const result = archive
+        ? await requestSessionKill(session.sessionId, session.terminalId, { room })
+        : await requestSessionKill(session.sessionId, session.terminalId);
+      if (result.ok && archive) leaveRoomForArchive(session.sessionId, room);
       if (result.warning) showToast(result.warning, 'error');
       showToast(result.message, result.ok ? 'success' : 'error');
     } finally {
       setBusy(false);
+      setArchiving(false);
       onClose();
     }
-  }, [busy, session.sessionId, session.terminalId, onClose]);
+  }, [busy, archiving, session.sessionId, session.terminalId, onClose]);
   return (
     <ConfirmSheet
       open={open}
       title="Kill this session?"
-      message={killMessage(name)}
+      message={`${killMessage(name)} Archive does the same and keeps it, with its room, under History → Archived.`}
       confirmLabel="Kill session"
       danger
       busy={busy}
       onConfirm={() => void confirm()}
       onCancel={onClose}
+      alternate={{ label: 'Archive', onClick: () => void confirm(true), busy: archiving }}
     />
   );
 }

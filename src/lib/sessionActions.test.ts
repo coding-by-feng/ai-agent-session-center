@@ -61,9 +61,16 @@ describe('requestSessionResume', () => {
   // HISTORY resumes rows the live store no longer holds; the server names the CLI it resumed with.
   it('names the CLI a history row was resumed with, instead of always saying Claude', async () => {
     stubJson({ ok: true, terminalId: 'term-1', cli: 'codex', newTerminal: true });
-    await expect(requestSessionResume('s1')).resolves.toEqual({ ok: true, message: 'Resuming the Codex conversation in a new terminal' });
+    await expect(requestSessionResume('s1')).resolves.toEqual({ ok: true, message: 'Resuming the Codex conversation in a new terminal', terminalId: 'term-1' });
     stubJson({ ok: true, terminalId: 'term-2', cli: 'claude', newTerminal: true });
-    await expect(requestSessionResume('s1')).resolves.toEqual({ ok: true, message: 'Resuming the Claude conversation in a new terminal' });
+    await expect(requestSessionResume('s1')).resolves.toEqual({ ok: true, message: 'Resuming the Claude conversation in a new terminal', terminalId: 'term-2' });
+  });
+
+  // Archive (Dec 17 2026): an archived row's resume names the new card and the room it goes back to.
+  it('hands back the new card and the room an archived row came from', async () => {
+    const archiveRoom = { id: 'sub', name: 'Backend', path: 'Exmouth › Backend' };
+    stubJson({ ok: true, terminalId: 'term-4', cli: 'claude', newTerminal: true, archiveRoom });
+    await expect(requestSessionResume('s1')).resolves.toMatchObject({ ok: true, terminalId: 'term-4', archiveRoom });
   });
 
   it('a session that is still running is not resumed again, and says where it is', async () => {

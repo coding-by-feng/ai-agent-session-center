@@ -18,6 +18,8 @@ import { useUiStore } from '@/stores/uiStore';
 import type { DbSessionRow, SessionDetailResponse } from '@/types';
 import { authFetch } from '@/hooks/useAuth';
 import { showToast } from '@/components/ui/ToastContainer';
+import { useRoomStore } from '@/stores/roomStore';
+import type { Room } from '@/types';
 import HistoryView from './HistoryView';
 
 // Not the defaults (1 s per query, 10 s per test): the whole suite runs in
@@ -28,6 +30,11 @@ vi.setConfig({ testTimeout: 20_000 });
 
 vi.mock('@/hooks/useAuth', () => ({ authFetch: vi.fn() }));
 vi.mock('@/components/ui/ToastContainer', () => ({ showToast: vi.fn() }));
+const roomSync = vi.hoisted(() => ({
+  isRoomWriter: vi.fn(() => true),
+  requestRoomChange: vi.fn(async () => ({ ok: true as const })),
+}));
+vi.mock('@/lib/roomSync', () => roomSync);
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -256,7 +263,7 @@ describe('HistoryView — rows', () => {
         ok(page([
           row({ id: 'e', title: 'Finished', status: 'ended' }),
           row({ id: 'i', title: 'Resting', status: 'idle' }),
-          row({ id: 'a', title: 'Shelved', status: 'idle', archived: 1 }),
+          row({ id: 'a', title: 'Shelved', status: 'idle', archived: 1, archived_at: STARTED }),
         ])),
     });
     renderView();
@@ -268,10 +275,10 @@ describe('HistoryView — rows', () => {
 
     expect(chipIn(/Finished/, 'Ended').className).toBe(neutral);
     expect(chipIn(/Resting/, 'Idle').className).not.toBe(neutral);
-    // Archived keeps its status word, and says why it is quiet.
-    const shelved = chipIn(/Shelved/, 'Idle');
+    // Archived (the kill dialog's Archive, Dec 17 2026) says so, quietly, and what a resume does.
+    const shelved = chipIn(/Shelved/, 'Archived');
     expect(shelved.className).toBe(neutral);
-    expect(shelved).toHaveAttribute('title', 'Archived');
+    expect(shelved).toHaveAttribute('title', 'Archived: resume puts it back in its room');
     expect(screen.queryByText('Disconnected')).not.toBeInTheDocument();
     expect(screen.queryByText('ENDED')).not.toBeInTheDocument();
   });
@@ -820,5 +827,86 @@ describe('a link to one session', () => {
     renderView();
     await openButton();
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+// Archive (Dec 17 2026): HISTORY → Archived groups archived sessions by the room they were archived from,
+// and a resume puts the new card back there.
+describe('HistoryView — Archived', () => {
+  const BACKEND = '{"id":"sub","name":"Backend","path":"Exmouth › Backend"}';
+  const archived = [
+    row({ id: 'a1', title: 'Fix login bug', archived: 1, archived_at: STARTED, archive_room: BACKEND }),
+    row({ id: 'a2', title: 'Migrate invoices', archived: 1, archived_at: STARTED, archive_room: BACKEND }),
+    row({ id: 'a3', title: 'Old work', archived: 1, archived_at: STARTED, archive_room: '{"id":"gone","name":"Old","path":"Old"}' }),
+    row({ id: 'a4', title: 'Loose one', archived: 1, archived_at: STARTED, archive_room: null }),
+  ];
+  beforeEach(() => {
+    roomSync.requestRoomChange.mockClear();
+    useRoomStore.setState({ rooms: [{ id: 'sub', name: 'Backend', sessionIds: [], collapsed: false, createdAt: 1 } as Room] });
+    stubApi({
+      sessions: (p) => ok(page(p.get('archived') === 'true' ? archived : [ONE_SESSION])),
+      resume: (id) => ok({
+        ok: true, cli: 'claude', newTerminal: true, terminalId: `term-${id}`,
+        ...(archived.find((r) => r.id === id)?.archive_room ? { archiveRoom: JSON.parse(archived.find((r) => r.id === id)!.archive_room!) } : {}),
+      }),
+    });
+  });
+  afterEach(() => useRoomStore.setState({ rooms: [] }));
+
+  async function showArchived() {
+    const user = userEvent.setup();
+    renderView();
+    await openButton();
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'archived');
+    await screen.findByRole('heading', { name: /Exmouth › Backend/ });
+    return user;
+  }
+
+  it('groups archived sessions by room, a deleted room marked, "No room" last', async () => {
+    await showArchived();
+    const groups = screen.getAllByTestId('archive-group');
+    expect(groups.map((g) => within(g).getByRole('heading').textContent)).toEqual(['Exmouth › Backend', 'Old (deleted)', 'No room']);
+    expect(within(groups[0]).getAllByRole('button', { name: 'Resume session' })).toHaveLength(2);
+    expect(within(groups[0]).getByText('2 sessions')).toBeInTheDocument();
+    // Resume all only where there is more than one.
+    expect(within(groups[0]).getByRole('button', { name: /Resume all/ })).toBeInTheDocument();
+    expect(within(groups[1]).queryByRole('button', { name: /Resume all/ })).toBeNull();
+    expect(within(groups[0]).getAllByText('Archived').length).toBeGreaterThan(0);
+  });
+
+  it('Resume puts the new card back into its room', async () => {
+    const user = await showArchived();
+    const [backend] = screen.getAllByTestId('archive-group');
+    await user.click(within(backend).getAllByRole('button', { name: 'Resume session' })[0]);
+    await waitFor(() =>
+      expect(roomSync.requestRoomChange).toHaveBeenCalledWith({ type: 'move', sessionId: 'term-a1', roomId: 'sub' }, true));
+  });
+
+  it('a deleted room: the card comes back in no room, and the toast says so', async () => {
+    const user = await showArchived();
+    const old = screen.getAllByTestId('archive-group')[1];
+    await user.click(within(old).getByRole('button', { name: 'Resume session' }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith('Its room, Old, was deleted: the session is in no room', 'info'));
+    expect(roomSync.requestRoomChange).not.toHaveBeenCalled();
+  });
+
+  it('Resume all resumes every session of the room into it', async () => {
+    const user = await showArchived();
+    const [backend] = screen.getAllByTestId('archive-group');
+    await user.click(within(backend).getByRole('button', { name: /Resume all/ }));
+    await waitFor(() => expect(roomSync.requestRoomChange).toHaveBeenCalledTimes(2));
+    expect(callsWith('POST').map(([url]) => String(url))).toEqual(['/api/sessions/a1/resume', '/api/sessions/a2/resume']);
+  });
+
+  it('Resume all stops at the first refusal and says how far it got', async () => {
+    stubApi({
+      sessions: (p) => ok(page(p.get('archived') === 'true' ? archived : [ONE_SESSION])),
+      resume: () => fail(429, { error: 'Terminal limit reached' }),
+    });
+    const user = await showArchived();
+    const [backend] = screen.getAllByTestId('archive-group');
+    await user.click(within(backend).getByRole('button', { name: /Resume all/ }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith('Resumed 0 of 2 from Exmouth › Backend', 'error'));
+    expect(callsWith('POST')).toHaveLength(1);
   });
 });

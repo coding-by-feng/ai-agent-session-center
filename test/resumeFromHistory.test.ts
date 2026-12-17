@@ -12,6 +12,7 @@ import { join } from 'node:path';
 
 const mocks = vi.hoisted(() => ({
   getSessionRow: vi.fn(),
+  clearSessionArchive: vi.fn(),
   planHistoryResume: vi.fn(),
   createTerminal: vi.fn(),
   writeWhenReady: vi.fn(),
@@ -37,6 +38,7 @@ vi.mock('../server/db.js', () => ({
   getRecentSessions: vi.fn(() => []),
   getSessionById: vi.fn(() => null),
   getSessionRow: mocks.getSessionRow,
+  clearSessionArchive: mocks.clearSessionArchive,
   deleteSession: vi.fn(),
   default: {},
 }));
@@ -152,6 +154,44 @@ describe('resume a session that is only in the history', () => {
     expect(card?.title).toBe('Exmouth KRT Codex');
     expect(card?.projectPath).toBe(projectDir);
     expect(mocks.writeToTerminal).not.toHaveBeenCalled();
+  });
+
+  // Archive (Dec 17 2026): an archived row comes back with the room it was archived from, and leaves Archived.
+  it('an archived row hands back its room and is no longer archived', async () => {
+    const room = { id: 'sub', name: 'Backend', path: 'Exmouth › Backend' };
+    mocks.getSessionRow.mockReturnValue(historyRow({ archived_at: 5_000, archive_room: JSON.stringify(room) }));
+    mocks.planHistoryResume.mockResolvedValue({ cli: 'claude', command: 'claude' });
+
+    const { status, json } = await resume(ID);
+
+    expect(status).toBe(200);
+    expect(json).toMatchObject({ ok: true, terminalId: NEW_TERMINAL, archiveRoom: room });
+    expect(mocks.clearSessionArchive).toHaveBeenCalledWith(ID);
+  });
+
+  it('a row archived from no room is unarchived and names no room; an unarchived row is left alone', async () => {
+    mocks.getSessionRow.mockReturnValue(historyRow({ archived_at: 5_000, archive_room: null }));
+    mocks.planHistoryResume.mockResolvedValue({ cli: 'claude', command: 'claude' });
+    const first = await resume(ID);
+    expect(first.json.archiveRoom).toBeUndefined();
+    expect(mocks.clearSessionArchive).toHaveBeenCalledWith(ID);
+
+    mocks.clearSessionArchive.mockClear();
+    store.deleteSessionFromMemory(NEW_TERMINAL);
+    mocks.getSessionRow.mockReturnValue(historyRow({ id: 'x', archived_at: null }));
+    mocks.createTerminal.mockResolvedValue('term-other');
+    const second = await resume('0a0b0c0d-1111-4222-8333-999999999999');
+    expect(second.status).toBe(200);
+    expect(mocks.clearSessionArchive).not.toHaveBeenCalled();
+  });
+
+  it('a failed archive clear still resumes', async () => {
+    mocks.getSessionRow.mockReturnValue(historyRow({ archived_at: 5_000, archive_room: null }));
+    mocks.planHistoryResume.mockResolvedValue({ cli: 'claude', command: 'claude' });
+    mocks.clearSessionArchive.mockImplementation(() => { throw new Error('disk I/O error'); });
+    const { status, json } = await resume(ID);
+    expect(status).toBe(200);
+    expect(json.ok).toBe(true);
   });
 
   it('a Claude row comes back with its permission mode and title', async () => {

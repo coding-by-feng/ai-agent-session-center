@@ -13,3 +13,5 @@
   grid-template-columns: 1fr 1fr;
   gap: var(--ph-space-3);
 }
+/* Cancel, the alternate and the action: three equal columns. */
+.actionsThree { grid-template-columns: 1fr 1fr 1fr; }

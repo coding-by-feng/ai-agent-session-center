@@ -216,6 +216,12 @@ try {
     // of them. A 0 default would silently switch the feature off for every
     // session the user already had.
     { name: 'ai_popup_enabled', ddl: 'ALTER TABLE sessions ADD COLUMN ai_popup_enabled INTEGER DEFAULT 1' },
+    // Archive (Dec 17 2026): a kill that keeps the session's room so History can resume it there.
+    // `archived_at` marks a deliberate archive (HISTORY's "Archived"); `archive_room` is the room as
+    // JSON ({id,name,path}), null when it was in no room. The older `archived` flag is set by every
+    // kill, so it can't tell the two apart.
+    { name: 'archived_at', ddl: 'ALTER TABLE sessions ADD COLUMN archived_at INTEGER' },
+    { name: 'archive_room', ddl: 'ALTER TABLE sessions ADD COLUMN archive_room TEXT' },
   ];
   for (const col of ADDED_COLUMNS) {
     if (existing.has(col.name)) continue;
@@ -334,6 +340,8 @@ const stmts = {
   getSessionsByProjectPath: db.prepare('SELECT * FROM sessions WHERE project_path = ? ORDER BY last_activity_at DESC'),
   deleteSession: db.prepare('DELETE FROM sessions WHERE id = ?'),
   updateSessionArchived: db.prepare('UPDATE sessions SET archived = ? WHERE id = ?'),
+  markSessionArchive: db.prepare('UPDATE sessions SET archived_at = ?, archive_room = ? WHERE id = ?'),
+  clearSessionArchive: db.prepare('UPDATE sessions SET archived_at = NULL, archive_room = NULL WHERE id = ?'),
   updateSessionSummary: db.prepare('UPDATE sessions SET summary = ? WHERE id = ?'),
   updateSessionRemark: db.prepare('UPDATE sessions SET remark = ? WHERE id = ?'),
   updateSessionTitle: db.prepare('UPDATE sessions SET title = ? WHERE id = ?'),
@@ -580,6 +588,19 @@ export const deleteSessionCascade: (id: string) => void = db.transaction((id: st
   stmts.deleteSession.run(id);
 });
 
+/** The room an archived session came from; `path` is its parents' names and its own, for the label. */
+export interface ArchiveRoom { id: string; name: string; path: string }
+
+/** Mark a session archived (HISTORY → Archived) with the room it was in, or none. */
+export function markSessionArchive(id: string, room: ArchiveRoom | null, at = Date.now()): boolean {
+  return stmts.markSessionArchive.run(at, room ? JSON.stringify(room) : null, id).changes > 0;
+}
+
+/** Take a session out of HISTORY's Archived (it was resumed). */
+export function clearSessionArchive(id: string): void {
+  stmts.clearSessionArchive.run(id);
+}
+
 export function updateSessionArchived(id: string, archived: boolean | number): void {
   stmts.updateSessionArchived.run(archived ? 1 : 0, id);
 }
@@ -717,10 +738,12 @@ export function searchSessions(params: SessionSearchParams = {}): SessionSearchR
   if (status) { conditions.push('status = ?'); sqlParams.push(status); }
   if (dateFrom) { conditions.push('started_at >= ?'); sqlParams.push(dateFrom); }
   if (dateTo) { conditions.push('started_at <= ?'); sqlParams.push(dateTo); }
+  // "Archived" is a deliberate archive (`archived_at`), not the `archived` flag every kill sets: a killed
+  // session is an ended one and lists with the rest (Dec 17 2026).
   if (archived === true || archived === 'true' || archived === 1) {
-    conditions.push('archived = 1');
+    conditions.push('archived_at IS NOT NULL');
   } else if (archived !== 'all') {
-    conditions.push('(archived = 0 OR archived IS NULL)');
+    conditions.push('archived_at IS NULL');
   }
 
   // Text search in prompts

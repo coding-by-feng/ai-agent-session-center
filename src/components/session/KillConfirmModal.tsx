@@ -19,6 +19,9 @@ import { showToast } from '@/components/ui/ToastContainer';
 import Button from '@/components/ui/Button';
 import styles from '@/styles/modules/Modal.module.css';
 import { requestSessionKill } from '@/lib/sessionActions';
+import { archiveRoomOf, leaveRoomForArchive } from '@/lib/sessionArchive';
+import { useRoomStore } from '@/stores/roomStore';
+import { roomPathOf } from '@/lib/roomTree';
 
 export const KILL_MODAL_ID = 'kill-confirm';
 
@@ -31,7 +34,8 @@ export default function KillConfirmModal() {
   const sessions = useSessionStore((s) => s.sessions);
   const deselectSession = useSessionStore((s) => s.deselectSession);
   const leaveSession = useSessionStore((s) => s.leaveSession);
-  const [killing, setKilling] = useState(false);
+  const [killing, setKilling] = useState<null | 'kill' | 'archive'>(null);
+  const rooms = useRoomStore((s) => s.rooms);
 
   const fromPanel = activeModal === KILL_MODAL_ID;
   const targetId =
@@ -43,16 +47,22 @@ export default function KillConfirmModal() {
   const session = sessions.get(targetId);
   const title = session ? sessionDisplayTitle(session) : targetId.slice(0, 8);
   const where = session?.projectName && session.projectName !== title ? ` in ${session.projectName}` : '';
+  const roomLabel = roomPathOf(rooms, targetId)?.label ?? null;
 
   const handleCancel = () => {
     closeModal();
   };
 
-  const handleConfirm = async () => {
+  // Archive is the same kill, keeping the room on the history row (HISTORY → Archived resumes it there).
+  const handleConfirm = async (mode: 'kill' | 'archive') => {
     if (killing) return;
-    setKilling(true);
+    setKilling(mode);
     try {
-      const result = await requestSessionKill(targetId, session?.terminalId);
+      const room = mode === 'archive' ? archiveRoomOf(targetId) : null;
+      const result = mode === 'archive'
+        ? await requestSessionKill(targetId, session?.terminalId, { room })
+        : await requestSessionKill(targetId, session?.terminalId);
+      if (result.ok && mode === 'archive') leaveRoomForArchive(targetId, room);
       if (result.warning) showToast(result.warning, 'error');
       showToast(result.message, result.ok ? 'success' : 'error');
       // A board card can kill a session other than the panel's: leave that one
@@ -70,7 +80,7 @@ export default function KillConfirmModal() {
         }
       }
     } finally {
-      setKilling(false);
+      setKilling(null);
       closeModal();
     }
   };
@@ -89,12 +99,30 @@ export default function KillConfirmModal() {
           Kill session &quot;{title}&quot;{where}? This will close its managed
           terminal or terminate its isolated agent process.
         </p>
+        <p>
+          Archive ends it the same way, then keeps it in HISTORY → Archived
+          {roomLabel ? <> with its room, <strong>{roomLabel}</strong>,</> : null} to resume later.
+        </p>
         <div className={styles.actions}>
-          {/* The shared kit (AASC-11): one font and one height for both, the danger
-              look on the destructive one only. */}
+          {/* The shared kit (AASC-11): one font and one height for all three, the danger
+              look on the destructive one only, set apart by the divider (8px gap). */}
           <Button onClick={handleCancel}>CANCEL</Button>
-          <Button variant="danger" onClick={handleConfirm} disabled={killing} aria-busy={killing || undefined}>
-            {killing ? 'KILLING...' : 'KILL'}
+          <Button
+            variant="primary"
+            onClick={() => void handleConfirm('archive')}
+            disabled={killing !== null}
+            aria-busy={killing === 'archive' || undefined}
+          >
+            {killing === 'archive' ? 'ARCHIVING...' : 'ARCHIVE'}
+          </Button>
+          <span className={styles.actionDivider} aria-hidden="true" />
+          <Button
+            variant="danger"
+            onClick={() => void handleConfirm('kill')}
+            disabled={killing !== null}
+            aria-busy={killing === 'kill' || undefined}
+          >
+            {killing === 'kill' ? 'KILLING...' : 'KILL'}
           </Button>
         </div>
       </div>
