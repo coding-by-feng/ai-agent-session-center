@@ -128,3 +128,33 @@ describe('Superfocus', () => {
     expect(superfocusAge(undefined, now)).toBe('');
   });
 });
+
+// Dec 18 2026: tasks filed by room (src/lib/agendaRooms.ts).
+describe('by room', () => {
+  const room = (id: string, name: string, parentId?: string) => ({ id, name, sessionIds: [], collapsed: false, createdAt: 0, ...(parentId ? { parentId } : {}) });
+  const rooms = [room('ex', 'Exmouth'), room('dep', 'Deploy', 'ex'), room('aasc', 'AASC')];
+  const dep = { id: 'dep', name: 'Deploy', ancestors: [{ id: 'ex', name: 'Exmouth' }] };
+  const tasks = [t('a', { room: dep }), t('b', { room: { id: 'ex', name: 'Exmouth' } }), t('c'), t('d', { room: { id: 'aasc', name: 'AASC' } })];
+
+  it('groups by room, each sub-room after its parent and named by its path, Ungrouped last', () => {
+    const b = build(tasks, {}, { groupBy: 'room', rooms });
+    expect(b.groups.map((g) => [g.id, g.label, g.tasks.map((x) => x.id)])).toEqual([
+      ['room:ex', 'Exmouth', ['b']],
+      ['room:dep', 'Exmouth › Deploy', ['a']],
+      ['room:aasc', 'AASC', ['d']],
+      ['room:none', 'Ungrouped', ['c']],
+    ]);
+  });
+
+  it('a room filter keeps the room and its sub-rooms, and counts only those', () => {
+    const b = build(tasks, {}, { room: 'ex', rooms });
+    expect(b.groups.flatMap((g) => g.tasks.map((x) => x.id)).sort()).toEqual(['a', 'b']);
+    expect(b.counts.all).toBe(2);
+  });
+
+  it('a task whose sub-room was deleted shows under the parent', () => {
+    const b = build(tasks, {}, { groupBy: 'room', rooms: rooms.filter((r) => r.id !== 'dep') });
+    expect(b.groups[0]).toMatchObject({ id: 'room:ex', label: 'Exmouth' });
+    expect(b.groups[0].tasks.map((x) => x.id).sort()).toEqual(['a', 'b']);
+  });
+});

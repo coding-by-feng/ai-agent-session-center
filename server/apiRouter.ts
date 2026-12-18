@@ -1,5 +1,7 @@
 // apiRouter.ts — Express router for all API endpoints
 import { agendaForClient, applyAgendaToggle, applyAgendaUpdate, supersededSuperfocus } from './agendaTaskChanges.js';
+import { agendaRoomRef } from '../src/lib/agendaRooms.js';
+import type { AgendaTask, AgendaTaskRoom } from '../src/types/agenda.js';
 import { noteAgendaDelete, noteAgendaWrite } from './agendaSyncHooks.js';
 import { Router } from 'express';
 import type { Request, Response, NextFunction } from 'express';
@@ -795,6 +797,8 @@ const agendaCreateSchema = z.object({
   priority: z.enum(['low', 'medium', 'high', 'urgent']).default('medium'),
   tags: z.array(z.string().max(100)).max(20).default([]),
   dueDate: z.string().optional(),
+  // The room it is filed under (Dec 18 2026): one of this Mac's room ids (src/lib/agendaRooms.ts).
+  roomId: z.string().min(1).max(200).optional(),
 });
 
 /** A paired computer's id in an agenda link (remote-computers.md): plain text, capped. */
@@ -824,7 +828,30 @@ const agendaUpdateSchema = z.object({
     z.string().min(1).max(200),
     z.object({ sessionId: z.string().min(1).max(200), computerId: AGENDA_COMPUTER_ID.optional() }).strict(),
   ]).optional(),
+  // File it under one of this Mac's rooms (Dec 18 2026), or null for Ungrouped.
+  roomId: z.string().min(1).max(200).nullable().optional(),
 });
+
+/** The rooms this request's device may see: every room on this Mac, else what GET /rooms shows it (roomsViewFor). */
+function agendaRoomIdsFor(req: Request): (roomId: string) => boolean {
+  if (requestIsLocal(req)) return () => true;
+  const ids = new Set(roomsViewFor(currentRooms(), false, getSession).map((r) => r.id));
+  return (roomId) => ids.has(roomId);
+}
+
+/** The tasks as this request's device may read them: links and rooms it may see only (agendaForClient). */
+function agendaView(tasks: AgendaTask[], req: Request): AgendaTask[] {
+  return agendaForClient(tasks, requestIsLocal(req), (sid) => canSeeSession(false, getSession(sid)), agendaRoomIdsFor(req));
+}
+
+/** The room snapshot a `roomId` names now, null for Ungrouped, or 'unknown' for an id this Mac has no room for. */
+function agendaRoomFor(roomId: string | null | undefined, req: Request): AgendaTaskRoom | null | undefined | 'unknown' {
+  if (roomId === undefined) return undefined;
+  if (roomId === null) return null;
+  // A remote device may file only under a room it can see: a hidden one reads as unknown, as a made-up id does.
+  if (!agendaRoomIdsFor(req)(roomId)) return 'unknown';
+  return agendaRoomRef(currentRooms(), roomId) ?? 'unknown';
+}
 
 /** Helper: validate body with a Zod schema, send 400 on failure */
 function validateBody<T>(schema: z.ZodType<T>, body: unknown, res: Response): T | null {
@@ -5161,7 +5188,7 @@ router.get('/agenda', (_req: Request, res: Response) => {
     const completedParam = str(_req.query.completed);
     const completed = completedParam === 'true' ? true : completedParam === 'false' ? false : undefined;
     const tasks = db.getAllAgendaTasks(completed);
-    res.json({ ok: true, data: agendaForClient(tasks, requestIsLocal(_req), (id) => canSeeSession(false, getSession(id))) });
+    res.json({ ok: true, data: agendaView(tasks, _req) });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     log.error('api', `Failed to list agenda tasks: ${msg}`);
@@ -5175,7 +5202,12 @@ router.post('/agenda', (req: Request, res: Response) => {
   try {
     const already = body.id ? db.getAgendaTaskById(body.id) : null;
     if (already) {
-      res.json({ ok: true, data: agendaForClient([already], requestIsLocal(req), (sid) => canSeeSession(false, getSession(sid)))[0] });
+      res.json({ ok: true, data: agendaView([already], req)[0] });
+      return;
+    }
+    const room = agendaRoomFor(body.roomId, req);
+    if (room === 'unknown') {
+      res.status(400).json({ success: false, error: 'There is no room with that id' });
       return;
     }
     const now = new Date().toISOString();
@@ -5186,6 +5218,7 @@ router.post('/agenda', (req: Request, res: Response) => {
       priority: body.priority,
       tags: body.tags,
       dueDate: body.dueDate,
+      ...(room ? { room } : {}),
       completed: false,
       createdAt: now,
       updatedAt: now,
@@ -5217,8 +5250,14 @@ router.put('/agenda/:id', (req: Request, res: Response) => {
       res.status(404).json({ success: false, error: 'Task not found' });
       return;
     }
+    const room = agendaRoomFor(body.roomId, req);
+    if (room === 'unknown') {
+      res.status(400).json({ success: false, error: 'There is no room with that id' });
+      return;
+    }
+    const { roomId: _roomId, ...changes } = body;
     const now = new Date().toISOString();
-    const updated = applyAgendaUpdate(existing, body, now);
+    const updated = applyAgendaUpdate(existing, room === undefined ? changes : { ...changes, room }, now);
     db.upsertAgendaTask(updated);
     noteAgendaWrite(updated.id);
     // Superfocus is one task: the one that had it stays in Focus without it (Dec 15 2026).
@@ -5226,7 +5265,7 @@ router.put('/agenda/:id', (req: Request, res: Response) => {
       for (const other of supersededSuperfocus(db.getAllAgendaTasks(false), updated.id)) db.upsertAgendaTask(other);
     }
     announceAgendaChange();
-    res.json({ ok: true, data: agendaForClient([updated], isLocal, (sid) => canSeeSession(false, getSession(sid)))[0] });
+    res.json({ ok: true, data: agendaView([updated], req)[0] });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     log.error('api', `Failed to update agenda task: ${msg}`);
@@ -5266,7 +5305,7 @@ router.patch('/agenda/:id/toggle', (req: Request, res: Response) => {
     db.upsertAgendaTask(toggled);
     noteAgendaWrite(toggled.id);
     announceAgendaChange();
-    res.json({ ok: true, data: agendaForClient([toggled], requestIsLocal(req), (sid) => canSeeSession(false, getSession(sid)))[0] });
+    res.json({ ok: true, data: agendaView([toggled], req)[0] });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     log.error('api', `Failed to toggle agenda task: ${msg}`);

@@ -266,7 +266,8 @@ export const SELF_TOOLS: ReadonlySet<string> = new Set([
   'queue_get', 'queue_sent', 'queue_add_item', 'queue_edit_item', 'queue_remove_item', 'queue_move_item', 'queue_set_paused',
   'snippet_list', 'snippet_use',
   'note_list', 'note_add', 'note_update',
-  'agenda_list', 'agenda_add',
+  // Dec 18 2026: the /aasc-agenda skill marks done and links this session (agendaLinks.ts: itself only).
+  'agenda_list', 'agenda_add', 'agenda_update', 'agenda_toggle', 'agenda_link_session', 'agenda_unlink_session',
   'memory_list', 'scope_get', 'confirm_wait',
   // Other sessions (Dec 15 2026, selfReach.ts).
   'chat_read', 'chat_last_answer', 'prompt_send', 'session_create',

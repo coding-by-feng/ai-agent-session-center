@@ -11,6 +11,8 @@ import { parseQuickAdd } from '@/lib/agendaQuickAdd';
 import { PRIORITY_LABELS } from '@/lib/agendaTasks';
 import { newAgendaId, useAgendaStore } from '@/stores/agendaStore';
 import { useAgendaViewStore } from '@/stores/agendaViewStore';
+import { useRoomStore } from '@/stores/roomStore';
+import { agendaRoomRef } from '@/lib/agendaRooms';
 import styles from '@/styles/modules/Agenda.module.css';
 
 const TITLE_MAX = 500;
@@ -26,7 +28,10 @@ export default function AddTaskForm({ inputRef, now }: { inputRef: RefObject<HTM
   const tooLong = parsed.title.length > TITLE_MAX;
 
   async function send(line: string, id: string): Promise<void> {
-    if (await createTask(parseQuickAdd(line, now), { quiet: true, id })) return;
+    // Filtering on a room (Dec 18 2026): a task added here goes in that room, or it would vanish from the list.
+    const filtered = useAgendaViewStore.getState().room;
+    const room = filtered === 'all' ? null : agendaRoomRef(useRoomStore.getState().rooms, filtered);
+    if (await createTask({ ...parseQuickAdd(line, now), ...(room ? { room } : {}) }, { quiet: true, id })) return;
     const view = useAgendaViewStore.getState();
     // Give the words back, unless the next task is already being typed over them.
     if (view.draft === '') {

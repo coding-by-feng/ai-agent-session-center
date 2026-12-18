@@ -16,18 +16,32 @@ import { AGENDA_PRIORITY_OPTIONS, parseTags } from '@/lib/agendaTasks';
 import { useAgendaStore, type AgendaTaskEdit } from '@/stores/agendaStore';
 import { useAgendaViewStore } from '@/stores/agendaViewStore';
 import { useUiStore } from '@/stores/uiStore';
+import { useRoomStore } from '@/stores/roomStore';
+import { agendaRoomOptions, agendaRoomRef, resolveAgendaRoom } from '@/lib/agendaRooms';
+import type { Room } from '@/types/room';
 import type { AgendaTask } from '@/types';
 import styles from '@/styles/modules/Agenda.module.css';
 
 export const AGENDA_EDITOR_MODAL = 'agenda-task';
 
-const draftOf = (t: AgendaTask) => ({
+/** `roomId` is the room picked here, or undefined while untouched (a draft from before Dec 18 2026 has none). */
+const draftOf = (t: AgendaTask, roomId?: string) => ({
   title: t.title, priority: t.priority, dueDate: t.dueDate ?? '', tags: t.tags.join(', '), details: t.description ?? '',
+  roomId,
 });
 type Draft = ReturnType<typeof draftOf>;
 
-function editOf(from: Draft, to: Draft): AgendaTaskEdit {
+/** The room change, if any: only a pick made here, and never a room deleted while the dialog was open. */
+function roomEditOf(from: string, to: string | undefined, rooms: readonly Room[]): Pick<AgendaTaskEdit, 'room'> {
+  if (to === undefined || to === from) return {};
+  if (to === '') return { room: null };
+  const ref = agendaRoomRef(rooms, to);
+  return ref ? { room: ref } : {};
+}
+
+function editOf(from: Draft, to: Draft, rooms: readonly Room[], roomBase: string): AgendaTaskEdit {
   return {
+    ...roomEditOf(roomBase, to.roomId, rooms),
     ...(to.title !== from.title && { title: to.title.trim() }),
     ...(to.priority !== from.priority && { priority: to.priority }),
     ...(to.dueDate !== from.dueDate && { dueDate: to.dueDate || null }),
@@ -51,7 +65,11 @@ export default function AgendaTaskEditor({ task }: { task: AgendaTask }) {
   const keepRef = useRef<HTMLButtonElement>(null);
   const titleRef = useRef<HTMLTextAreaElement>(null);
 
-  const edit = editOf(draftOf(opened), draft);
+  const rooms = useRoomStore((s) => s.rooms);
+  const roomOptions = [{ value: '', label: 'Ungrouped' }, ...agendaRoomOptions(rooms)];
+  // The room it shows under now. Only a pick made here is a change, so rooms that load late never move it (review, Dec 18 2026).
+  const roomBase = resolveAgendaRoom(rooms, opened.room)?.id ?? '';
+  const edit = editOf(draftOf(opened), draft, rooms, roomBase);
   /** The fields edited here, as typed. */
   const typed = Object.fromEntries(Object.entries(draft).filter(([k, v]) => v !== draftOf(opened)[k as keyof Draft])) as Partial<Draft>;
   const dirty = Object.keys(edit).length > 0;
@@ -158,6 +176,12 @@ export default function AgendaTaskEditor({ task }: { task: AgendaTask }) {
             <TextInput value={draft.tags} aria-invalid={tagsProblem || undefined} onChange={(e) => change({ tags: e.target.value })} />
             {tagsProblem && <span className={styles.problem}>At most 20 tags, 100 characters each.</span>}
           </label>
+          {roomOptions.length > 1 && (
+            <label className={styles.formField}>
+              <span>Room</span>
+              <NativeSelect value={draft.roomId ?? roomBase} onChange={(roomId) => change({ roomId })} options={roomOptions} />
+            </label>
+          )}
           {current && <EditorSessions task={current} />}
           <label className={styles.formField}>
             <span>Details</span>

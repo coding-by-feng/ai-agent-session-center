@@ -6,7 +6,7 @@
 // windows linking at once both keep theirs, and a remote device, which reads only the links it may see
 // (`agendaForClient`), could never wipe the others.
 import type { Database } from 'better-sqlite3';
-import type { AgendaSessionLink, AgendaTask } from '../src/types/agenda.js';
+import type { AgendaSessionLink, AgendaTask, AgendaTaskRoom } from '../src/types/agenda.js';
 
 /** The most links one task keeps: the oldest goes first. */
 export const MAX_AGENDA_SESSION_LINKS = 20;
@@ -28,6 +28,8 @@ export interface AgendaChanges extends Partial<Pick<AgendaTask, 'title' | 'descr
   linkSession?: { sessionId: string; title: string; computerId?: string; computer?: string };
   /** A session id on this computer, or `{ sessionId, computerId }` for another computer's. */
   unlinkSession?: string | { sessionId: string; computerId?: string };
+  /** The room it is filed under (Dec 18 2026), as a snapshot (src/lib/agendaRooms.ts); null: Ungrouped. */
+  room?: AgendaTaskRoom | null;
 }
 
 /** Which session a link names: the same id on two computers is two sessions. */
@@ -54,7 +56,7 @@ function nextSessions(existing: AgendaSessionLink[] | undefined, changes: Agenda
 }
 
 export function applyAgendaUpdate(existing: AgendaTask, changes: AgendaChanges, now: string): AgendaTask {
-  const { focused, superfocused, started, order, dueDate, linkSession, unlinkSession, ...fields } = changes;
+  const { focused, superfocused, started, order, dueDate, linkSession, unlinkSession, room, ...fields } = changes;
   const completed = fields.completed ?? existing.completed;
   // Superfocus is a kind of Focus: setting it focuses the task, leaving Focus lets it go.
   const wantsFocus = superfocused === true ? true : focused;
@@ -68,12 +70,15 @@ export function applyAgendaUpdate(existing: AgendaTask, changes: AgendaChanges, 
   // Focusing, starting, moving or linking a session is not a change to the task: a stale task stays stale, and an open editor does not
   // read it as "changed elsewhere".
   const edited = Object.keys(fields).length > 0 || dueDate !== undefined;
-  const { sessions: _old, startedAt: _started, order: _order, superfocusedAt: _super, ...rest } = existing;
+  const { sessions: _old, startedAt: _started, order: _order, superfocusedAt: _super, room: _room, ...rest } = existing;
+  // Filing it under a room, like linking, is not an edit of the task.
+  const filed = room === undefined ? existing.room : room ?? undefined;
   const sessions = linksChanged ? nextSessions(existing.sessions, changes, now) : existing.sessions;
   return {
     ...rest,
     ...fields,
     ...(sessions ? { sessions } : {}),
+    ...(filed ? { room: filed } : {}),
     dueDate: dueDate === null ? undefined : dueDate ?? existing.dueDate,
     completedAt: !completed ? undefined : existing.completed ? existing.completedAt : now,
     focusedAt: completed ? undefined : focusedAt,
@@ -112,14 +117,22 @@ export function parseAgendaSessions(raw: string | null | undefined): AgendaSessi
  * The tasks as this client may read them: this computer gets every link; a remote device only the links to sessions
  * it may see (`canSee`, session-visibility.md), so a link never names a session that is not shared with it. A link to
  * another computer's session (`computerId`) is this computer's own note: never sent to a remote device.
+ * `canSeeRoom`: the rooms that device may see (omitted: none).
  */
-export function agendaForClient(tasks: AgendaTask[], isLocal: boolean, canSee: (sessionId: string) => boolean): AgendaTask[] {
+export function agendaForClient(
+  tasks: AgendaTask[],
+  isLocal: boolean,
+  canSee: (sessionId: string) => boolean,
+  canSeeRoom: (roomId: string) => boolean = () => false,
+): AgendaTask[] {
   if (isLocal) return tasks;
   return tasks.map((t) => {
-    if (!t.sessions) return t;
-    const { sessions, ...rest } = t;
-    const visible = sessions.filter((l) => !l.computerId && canSee(l.sessionId));
-    return visible.length > 0 ? { ...rest, sessions: visible } : rest;
+    const { sessions, room, ...rest } = t;
+    const visible = (sessions ?? []).filter((l) => !l.computerId && canSee(l.sessionId));
+    // Dec 18 2026: a room's name reaches a remote device only when GET /rooms would show it that room (roomsViewFor).
+    const ups = room?.ancestors?.filter((a) => canSeeRoom(a.id)) ?? [];
+    const shownRoom = room && canSeeRoom(room.id) ? { id: room.id, name: room.name, ...(ups.length > 0 ? { ancestors: ups } : {}) } : undefined;
+    return { ...rest, ...(visible.length > 0 ? { sessions: visible } : {}), ...(shownRoom ? { room: shownRoom } : {}) };
   });
 }
 
@@ -158,4 +171,30 @@ export function addAgendaProgressColumns(db: Database): void {
 export function addAgendaSessionsColumn(db: Database): void {
   const columns = db.prepare('PRAGMA table_info(agenda_tasks)').all() as Array<{ name: string }>;
   if (!columns.some((c) => c.name === 'sessions')) db.exec('ALTER TABLE agenda_tasks ADD COLUMN sessions TEXT');
+}
+
+/** The `room` column as stored (JSON), or undefined for none and for anything malformed. */
+export function parseAgendaRoom(raw: string | null | undefined): AgendaTaskRoom | undefined {
+  if (!raw) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+  const named = (v: unknown): v is { id: string; name: string } => {
+    const r = v as Record<string, unknown> | null;
+    return !!r && typeof r === 'object' && !Array.isArray(r) && typeof r.id === 'string' && r.id !== '' && typeof r.name === 'string';
+  };
+  if (!named(parsed)) return undefined;
+  const ups = (parsed as { ancestors?: unknown }).ancestors;
+  if (ups !== undefined && (!Array.isArray(ups) || !ups.every(named))) return undefined;
+  const ancestors = Array.isArray(ups) ? ups.map((a: { id: string; name: string }) => ({ id: a.id, name: a.name })) : [];
+  return ancestors.length > 0 ? { id: parsed.id, name: parsed.name, ancestors } : { id: parsed.id, name: parsed.name };
+}
+
+/** Safe on every boot (Dec 18 2026): the room a task is filed under, as JSON; NULL = Ungrouped. */
+export function addAgendaRoomColumn(db: Database): void {
+  const columns = db.prepare('PRAGMA table_info(agenda_tasks)').all() as Array<{ name: string }>;
+  if (!columns.some((c) => c.name === 'room')) db.exec('ALTER TABLE agenda_tasks ADD COLUMN room TEXT');
 }

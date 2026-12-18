@@ -36,6 +36,8 @@ import { NewSessionIcon } from '@/components/ui/icons';
 import type { AgendaPriority, AgendaTask } from '@/types';
 import PhoneViewBar from './PhoneViewBar';
 import PhoneAgendaTaskSheet, { type MoveContext } from './PhoneAgendaTaskSheet';
+import { useRoomStore } from '@/stores/roomStore';
+import { agendaRoomOptions } from '@/lib/agendaRooms';
 import styles from '@/styles/modules/PhoneViews.module.css';
 import own from '@/styles/modules/PhoneAgenda.module.css';
 
@@ -51,6 +53,7 @@ const GROUP_OPTIONS: Array<{ value: AgendaGrouping; label: string }> = [
   { value: 'priority', label: 'Priority' },
   { value: 'due', label: 'Due date' },
   { value: 'tag', label: 'Tag' },
+  { value: 'room', label: 'Room' },
   { value: 'none', label: 'None' },
 ];
 
@@ -65,6 +68,8 @@ export default function PhoneAgenda() {
   const toggleTask = useAgendaStore((s) => s.toggleTask);
   const quick = useAgendaViewStore((s) => s.quick);
   const groupBy = useAgendaViewStore((s) => s.groupBy);
+  const room = useAgendaViewStore((s) => s.room);
+  const rooms = useRoomStore((s) => s.rooms);
   const focusCollapsed = useAgendaViewStore((s) => s.focusCollapsed);
   const setPrefs = useAgendaViewStore((s) => s.setPrefs);
   // A task id, 'new' for the add form, or null.
@@ -77,17 +82,26 @@ export default function PhoneAgenda() {
     void fetchTasks();
   }, [fetchTasks]);
 
-  const board = useMemo(() => buildAgendaBoard(tasks.values(), filter, { quick, groupBy }, now), [tasks, filter, quick, groupBy, now]);
+  const board = useMemo(
+    () => buildAgendaBoard(tasks.values(), filter, { quick, groupBy, room, rooms }, now),
+    [tasks, filter, quick, groupBy, room, rooms, now],
+  );
+  // Dec 18 2026: filter by room (its sub-rooms included); a filtered room that is gone stays listed so it can be cleared.
+  const roomOptions = useMemo(() => {
+    const known = agendaRoomOptions(rooms);
+    const stale = room !== 'all' && !known.some((o) => o.value === room) ? [{ value: room, label: 'Deleted room' }] : [];
+    return [{ value: 'all', label: 'All' }, ...known, ...stale];
+  }, [rooms, room]);
   const tagOptions = useMemo(
     () => [{ value: 'all', label: 'All' }, ...agendaTagOptions(tasks.values(), filter.tag).map((t) => ({ value: t, label: `#${t}` }))],
     [tasks, filter.tag],
   );
   const completedCount = useMemo(() => [...tasks.values()].filter((t) => t.completed).length, [tasks]);
 
-  const active = [filter.priority !== 'all', filter.tag !== 'all', filter.showCompleted].filter(Boolean).length;
+  const active = [filter.priority !== 'all', filter.tag !== 'all', filter.showCompleted, room !== 'all'].filter(Boolean).length;
   const clearFilters = useCallback(
-    () => setFilter({ priority: 'all', tag: 'all', showCompleted: false }),
-    [setFilter],
+    () => { setFilter({ priority: 'all', tag: 'all', showCompleted: false }); setPrefs({ room: 'all' }); },
+    [setFilter, setPrefs],
   );
   const [opened, setOpened] = useState<AgendaTask | null>(null);
   const closeSheet = useCallback(() => setEditing(null), []);
@@ -247,6 +261,11 @@ export default function PhoneAgenda() {
             <Field label="Priority" className={styles.sheetField}>
               <NativeSelect value={filter.priority} onChange={(priority) => setFilter({ priority })} options={AGENDA_PRIORITY_FILTER_OPTIONS} />
             </Field>
+            {roomOptions.length > 1 && (
+              <Field label="Room" className={styles.sheetField}>
+                <NativeSelect value={room} onChange={(next) => setPrefs({ room: next })} options={roomOptions} />
+              </Field>
+            )}
             {tagOptions.length > 1 && (
               <Field label="Tag" className={styles.sheetField}>
                 <NativeSelect value={filter.tag} onChange={(tag) => setFilter({ tag })} options={tagOptions} />

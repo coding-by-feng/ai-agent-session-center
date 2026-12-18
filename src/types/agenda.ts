@@ -17,6 +17,17 @@ export interface AgendaSessionLink {
   linkedAt: string;
 }
 
+/**
+ * The room a task is filed under (Dec 18 2026), as a snapshot: room ids belong to one Mac, so the names travel with it,
+ * and the ancestors (top first) let a task whose sub-room was deleted fall back to the nearest room still there
+ * (src/lib/agendaRooms.ts).
+ */
+export interface AgendaTaskRoom {
+  id: string;
+  name: string;
+  ancestors?: Array<{ id: string; name: string }>;
+}
+
 export interface AgendaTask {
   id: string;
   title: string;
@@ -41,6 +52,8 @@ export interface AgendaTask {
   /** The sessions it was linked to, oldest first (Dec 2 2026); absent = none. The title is kept because a session id
    *  outlives its card: an ended session's link still has a name. */
   sessions?: AgendaSessionLink[];
+  /** The room it is filed under (Dec 18 2026); absent = Ungrouped. */
+  room?: AgendaTaskRoom;
   createdAt: string;      // ISO timestamp
   updatedAt: string;      // ISO timestamp
 }

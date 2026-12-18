@@ -17,6 +17,8 @@ const prefsSchema = z.object({
   superfocusMode: z.boolean().catch(false),
   sortBy: z.enum(['priority', 'dueDate', 'createdAt', 'manual']).catch('priority'),
   tag: z.string().min(1).max(100).catch('all'),
+  /** Only tasks filed under this room or its sub-rooms (Dec 18 2026); 'all': every task. */
+  room: z.string().min(1).max(200).catch('all'),
   showCompleted: z.boolean().catch(false),
 });
 export type AgendaViewPrefs = z.infer<typeof prefsSchema>;

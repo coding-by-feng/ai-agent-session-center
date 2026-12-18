@@ -11,6 +11,12 @@ import type { ToolDef } from '../registry.js';
 import { defineTool, fence, nonEmptyString, oneLine, plural, unwrap } from './define.js';
 import { agendaWriteTools } from './agendaWrite.js';
 import { agendaDeleteTool } from './deletes.js';
+import { agendaLinkTools } from './agendaLinks.js';
+import { assertRoomSeen, roomOfTask, roomsSeenBy, tasksInReach } from './agendaReach.js';
+import { agendaRoomPath, resolveAgendaRoom, taskInRoomTree } from '../../../src/lib/agendaRooms.js';
+import type { AgendaTaskRoom } from '../../../src/types/agenda.js';
+import { roomPathOf } from '../../../src/lib/roomTree.js';
+import type { ToolContext } from '../registry.js';
 import { CURSOR_INPUT, fenced, isoOrNull, limitInput, pageOf, pageWords, records, str, strings } from './shape.js';
 
 const PAGE_DEFAULT = 100;
@@ -33,11 +39,46 @@ interface Task {
   focused: boolean;
   /** Superfocus (Dec 15 2026): the one task being worked on now. */
   superfocused: boolean;
+  /** The room it is filed under (Dec 18 2026), as "Room › Sub-room"; null: Ungrouped. */
+  room: string | null;
+  roomId: string | null;
+  roomRef: AgendaTaskRoom | undefined;
+  sessions: LinkedSession[];
   createdAt: string;
   updatedAt: string;
 }
 
-function taskOf(raw: Record<string, unknown>): Task | null {
+/** A linked session as a central sees it: live status and room only for a session in its scope. */
+interface LinkedSession {
+  sessionId: string;
+  title: string;
+  computer: string | null;
+  status: string | null;
+  room: string | null;
+}
+
+function linksOf(raw: Record<string, unknown>, ctx: ToolContext): LinkedSession[] {
+  const rooms = roomsSeenBy(ctx);
+  const everyRoom = ctx.central.kind === 'global' || ctx.central.kind === 'agenda';
+  const all = ctx.sessions();
+  return records(raw.sessions).flatMap((l) => {
+    const sessionId = str(l.sessionId);
+    if (sessionId === null || sessionId === '') return [];
+    const computer = str(l.computer) ?? (str(l.computerId) === null ? null : 'another computer');
+    const live = computer === null ? all.find((x) => x.sessionId === sessionId) : undefined;
+    const seen = live !== undefined && ctx.inScope(live);
+    return [{
+      sessionId,
+      title: str(l.title) ?? '',
+      computer,
+      // Out of scope: null whether it runs or not (a global or agenda central, which sees every session, gets 'ended').
+      status: seen ? live.status : computer === null && live === undefined && everyRoom ? 'ended' : null,
+      room: seen ? roomPathOf(rooms, sessionId)?.full ?? null : null,
+    }];
+  });
+}
+
+function taskOf(raw: Record<string, unknown>, ctx: ToolContext): Task | null {
   const id = str(raw.id);
   if (id === null || id === '') return null;
   return {
@@ -52,17 +93,34 @@ function taskOf(raw: Record<string, unknown>): Task | null {
     completedAt: nonEmptyString(raw.completedAt),
     focused: nonEmptyString(raw.focusedAt) !== null,
     superfocused: nonEmptyString(raw.superfocusedAt) !== null,
+    ...roomFieldsOf(raw, ctx),
+    sessions: linksOf(raw, ctx),
     createdAt: str(raw.createdAt) ?? '',
     updatedAt: str(raw.updatedAt) ?? '',
   };
 }
 
-function matches(t: Task, args: { priority?: string; tag?: string; query?: string }): boolean {
+function roomFieldsOf(raw: Record<string, unknown>, ctx: ToolContext): Pick<Task, 'room' | 'roomId' | 'roomRef'> {
+  const ref = roomOfTask(raw);
+  if (!ref) return { room: null, roomId: null, roomRef: undefined };
+  const at = resolveAgendaRoom(ctx.rooms(), ref);
+  const seen = roomsSeenBy(ctx);
+  if (at === null) return { room: null, roomId: null, roomRef: ref }; // every room it was in is gone: Ungrouped
+  if (!seen.some((r) => r.id === at.id)) return { room: 'another room', roomId: null, roomRef: ref };
+  return { room: agendaRoomPath(seen, { id: at.id, name: at.name }), roomId: at.id, roomRef: ref };
+}
+
+function matches(t: Task, args: { priority?: string; tag?: string; query?: string; roomId?: string }, ctx: ToolContext): boolean {
+  if (args.roomId !== undefined && !taskUnder(t, args.roomId, ctx)) return false;
   if (args.priority !== undefined && t.priority !== args.priority) return false;
   if (args.tag !== undefined && !t.tags.some((tag) => tag.toLowerCase() === args.tag?.toLowerCase())) return false;
   if (args.query === undefined) return true;
   const needle = args.query.toLowerCase();
   return [t.title, t.description, ...t.tags].some((s) => s.toLowerCase().includes(needle));
+}
+
+function taskUnder(t: Task, roomId: string, ctx: ToolContext): boolean {
+  return taskInRoomTree(ctx.rooms(), { room: t.roomRef }, roomId);
 }
 
 const agendaList = defineTool({
@@ -71,8 +129,10 @@ const agendaList = defineTool({
   title: 'List agenda tasks',
   description:
     'Lists the person’s agenda tasks: id, title, description (both fenced as untrusted data), priority, tags, due ' +
-    'date, whether it is done and when, and whether it is in Focus. Filter by done or not, priority, a tag, or a text in the title, ' +
-    'description or tags. 100 to a page, up to 500; pass nextCursor back as cursor.',
+    'date, whether it is done and when, whether it is in Focus, the room it is filed under, and its linked sessions ' +
+    '(each session’s status and room when it is in your scope). Filter by done or not, priority, a tag, a room ' +
+    '(roomId, its sub-rooms included), or a text in the title, description or tags. A room session sees only its ' +
+    'room’s tasks. 100 to a page, up to 500; pass nextCursor back as cursor.',
   risk: 'read',
   phase: 1,
   input: {
@@ -80,16 +140,18 @@ const agendaList = defineTool({
     priority: z.enum(PRIORITIES).optional().describe('Only tasks of this priority.'),
     tag: z.string().trim().min(1).max(100).optional().describe('Only tasks with this tag (any case).'),
     query: z.string().trim().min(1).max(200).optional().describe('Only tasks with this text in the title, description or tags (any case).'),
+    roomId: z.string().trim().min(1).max(200).optional().describe('Only tasks filed under this room or its sub-rooms.'),
     cursor: CURSOR_INPUT,
     limit: limitInput(PAGE_MAX, PAGE_DEFAULT),
   },
   async run(args, ctx) {
-    const body = unwrap<unknown>(await ctx.client.get('/agenda', args.completed === undefined ? undefined : { completed: args.completed }));
-    const all = records(body).flatMap((raw) => {
-      const task = taskOf(raw);
+    if (args.roomId !== undefined) assertRoomSeen(ctx, args.roomId);
+    const inReach = await tasksInReach(ctx, args.completed === undefined ? undefined : { completed: args.completed });
+    const all = inReach.flatMap((raw) => {
+      const task = taskOf(raw, ctx);
       return task === null ? [] : [task];
     });
-    const found = all.filter((t) => matches(t, args));
+    const found = all.filter((t) => matches(t, args, ctx));
     const page = pageOf(found.length, args.cursor, args.limit ?? PAGE_DEFAULT);
     const shown = found.slice(page.start, page.end);
     const data = {
@@ -112,6 +174,9 @@ const agendaList = defineTool({
           completedAt: t.completedAt,
           focused: t.focused,
           superfocused: t.superfocused,
+          room: t.room,
+          roomId: t.roomId,
+          sessions: t.sessions.map((l) => ({ ...l, title: fenced(`agenda:${t.id}`, 'session-title', l.title, 120).value })),
           createdAt: t.createdAt,
           updatedAt: t.updatedAt,
         };
@@ -128,6 +193,8 @@ const agendaList = defineTool({
         t.dueDate === null ? null : `due ${t.dueDate}`,
         JSON.stringify(oneLine(t.title, ROW_TEXT)),
         t.tags.length > 0 ? t.tags.map((tag) => `#${tag}`).join(' ') : null,
+        t.room === null ? null : `in ${JSON.stringify(oneLine(t.room, 60))}`,
+        t.sessions.length > 0 ? `${plural(t.sessions.length, 'session')}: ${t.sessions.map((l) => `${l.sessionId.slice(0, 8)} ${l.status ?? (l.computer ? `on ${oneLine(l.computer, 30)}` : '?')}`).join(', ')}` : null,
       ]
         .filter((p): p is string => p !== null)
         .join(' · '),
@@ -139,4 +206,4 @@ const agendaList = defineTool({
   },
 });
 
-export const agendaTools: readonly ToolDef[] = [agendaList, ...agendaWriteTools, agendaDeleteTool];
+export const agendaTools: readonly ToolDef[] = [agendaList, ...agendaWriteTools, ...agendaLinkTools, agendaDeleteTool];

@@ -352,7 +352,10 @@ describe('agenda_list', () => {
     const room = makeCtx({ central: makeCentral('room', 'r1'), sessions: [makeSession('s1')], routes });
     const down = makeCtx({ routes: { 'GET /agenda': fail(500, 'Failed to list agenda tasks') } });
 
-    expect((await dataOf<AgendaData>('agenda_list', {}, room.ctx)).total).toBe(3);
+    const project = makeCtx({ central: makeCentral('project', '/a/proj'), sessions: [makeSession('s1')], routes });
+    expect((await dataOf<AgendaData>('agenda_list', {}, project.ctx)).total).toBe(3);
+    // Dec 18 2026: a room central reaches only tasks filed in its room tree; these three are filed nowhere.
+    expect((await dataOf<AgendaData>('agenda_list', {}, room.ctx)).total).toBe(0);
     expect((await runRefused('agenda_list', {}, down.ctx)).code).toBe('UPSTREAM');
   });
 });

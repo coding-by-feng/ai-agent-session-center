@@ -150,6 +150,9 @@
 .cardFoot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; min-height: 32px; margin-top: auto; }
 .meta { display: flex; flex: 1 1 160px; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; padding-left: 32px; }
 .tag { min-width: 0; color: var(--ag-accent); font-size: 11px; overflow-wrap: anywhere; }
+.sessionStatus { flex-shrink: 0; padding: 0 4px; color: var(--accent-cyan, var(--ag-accent)); font-size: 10px; white-space: nowrap; }
+.sessionStatusAttention { color: var(--accent-orange, var(--ag-accent)); }
+.roomLabel { min-width: 0; max-width: 240px; overflow: hidden; color: var(--text-secondary); font-size: 11px; white-space: nowrap; text-overflow: ellipsis; }
 .age { color: color-mix(in srgb, var(--text-primary) 60%, var(--text-secondary)); font-size: 11px; white-space: nowrap; }
 .cardActions { position: relative; display: flex; align-items: center; gap: 4px; flex-shrink: 0; margin-left: auto; }
 /* Muted at rest; colour only, so nothing moves under a tap. Descendant: a Tooltip wraps each button. */

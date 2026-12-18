@@ -118,7 +118,7 @@ describe('the tool registry', () => {
         .map((t) => t.name)
         .sort(),
     ).toEqual([
-      'aasc_set_keep_awake', 'agenda_add', 'agenda_toggle', 'agenda_update', 'alert_dismiss', 'alert_list', 'alert_raise',
+      'aasc_set_keep_awake', 'agenda_add', 'agenda_link_session', 'agenda_toggle', 'agenda_unlink_session', 'agenda_update', 'alert_dismiss', 'alert_list', 'alert_raise',
       'central_set_runtime', 'confirm_wait', 'key_send',
       'memory_retire', 'note_add',
       'note_attach_media', 'note_update', 'project_resolve', 'queue_ask_enable', 'resource_alias_add', 'resource_alias_remove',
@@ -151,8 +151,9 @@ describe('the tool registry', () => {
   // global and room centrals also get the history toolset's 7 (Codex global 114, room 108). Dec 16 2026: call_list and
   // call_get (conversation), daily_review_get (history), project_sync_status (cloud): Claude 200 / 194; Codex 117, 111, 112. Dec 18
   // 2026: the browser toolset's 16 left with the BROWSER tab: Claude 184 / 178.
-  it('a Claude central lists 184 tools as global and 178 as room or project; a Codex central lists 117 (global), 111 (room) and 112 (project)', () => {
-    for (const [kind, count] of [['global', 184], ['room', 178], ['project', 178]] as const) {
+  // Dec 18 2026: agenda_link_session and agenda_unlink_session (agenda toolset, Claude only by default): 186 / 180.
+  it('a Claude central lists 186 tools as global and 180 as room or project; a Codex central lists 117 (global), 111 (room) and 112 (project)', () => {
+    for (const [kind, count] of [['global', 186], ['room', 180], ['project', 180]] as const) {
       expect(toolsFor({ toolsets: defaultToolsets(kind, 'claude'), kind }, MCP_MAX_PHASE), kind).toHaveLength(count);
     }
     const codexGlobal = toolsFor({ toolsets: defaultToolsets('global', 'codex'), kind: 'global' }, MCP_MAX_PHASE);

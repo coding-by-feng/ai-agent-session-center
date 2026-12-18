@@ -21,6 +21,9 @@ import { ageLabel, formatDueDate, inProgressLabel, inProgressParts, localDate } 
 import { focusAfterRemoval } from '@/lib/agendaCards';
 import { PRIORITY_LABELS, PRIORITY_ORDER } from '@/lib/agendaTasks';
 import { isUnsavedTask, useAgendaStore } from '@/stores/agendaStore';
+import { useRoomStore } from '@/stores/roomStore';
+import { useAgendaViewStore } from '@/stores/agendaViewStore';
+import { agendaRoomLabel } from '@/lib/agendaRooms';
 import type { AgendaPriority, AgendaTask } from '@/types';
 import styles from '@/styles/modules/Agenda.module.css';
 
@@ -154,6 +157,7 @@ function AgendaTaskCard({ task, now, layout = 'cards', onEdit, onQueue, onLink, 
           <span className={styles.srOnly}>{`${PRIORITY_LABELS[task.priority]} priority`}</span>
           <DueChip task={task} now={now} />
           {task.tags.map((tag) => <span key={tag} className={styles.tag}>#{tag}</span>)}
+          <RoomLabel task={task} />
           {age && <span className={styles.age} title={`Unchanged for ${age}`}>{age}</span>}
         </div>
         {!unsaved && (
@@ -203,3 +207,11 @@ function ProgressChip({ startedAt, now }: { startedAt: string; now: Date }) {
 }
 
 export default memo(AgendaTaskCard);
+
+/** The room it is filed under (Dec 18 2026), as it is now; nothing for Ungrouped, or when the board groups by room. */
+function RoomLabel({ task }: { task: AgendaTask }) {
+  const label = useRoomStore((s) => agendaRoomLabel(s.rooms, task.room));
+  const byRoom = useAgendaViewStore((s) => s.groupBy === 'room');
+  if (!label || byRoom) return null;
+  return <span className={styles.roomLabel} title={`Room: ${label}`}>{label}</span>;
+}

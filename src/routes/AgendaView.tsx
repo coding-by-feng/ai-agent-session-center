@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAgendaStore } from '@/stores/agendaStore';
 import { readAgendaPrefs, useAgendaViewStore } from '@/stores/agendaViewStore';
 import { useUiStore } from '@/stores/uiStore';
+import { useRoomStore } from '@/stores/roomStore';
 import { useAgendaKeys } from '@/hooks/useAgendaKeys';
 import AgendaFilterBar from '@/components/agenda/AgendaFilterBar';
 import AgendaFocusSection from '@/components/agenda/AgendaFocusSection';
@@ -37,7 +38,8 @@ export default function AgendaView() {
   const filter = useAgendaStore((s) => s.filter);
   const fetchTasks = useAgendaStore((s) => s.fetchTasks);
   const setFilter = useAgendaStore((s) => s.setFilter);
-  const { quick, groupBy, layout, dialogTaskId, superfocusMode, setPrefs, setDialogTask } = useAgendaViewStore();
+  const { quick, groupBy, room, layout, dialogTaskId, superfocusMode, setPrefs, setDialogTask } = useAgendaViewStore();
+  const rooms = useRoomStore((s) => s.rooms);
   const activeModal = useUiStore((s) => s.activeModal);
   const openModal = useUiStore((s) => s.openModal);
 
@@ -66,8 +68,8 @@ export default function AgendaView() {
   }, []);
 
   const board = useMemo(
-    () => buildAgendaBoard(tasks.values(), filter, { quick, groupBy }, now),
-    [tasks, filter, quick, groupBy, now],
+    () => buildAgendaBoard(tasks.values(), filter, { quick, groupBy, room, rooms }, now),
+    [tasks, filter, quick, groupBy, room, rooms, now],
   );
 
   const openDialog = useCallback((modal: string, id: string) => {
@@ -92,7 +94,7 @@ export default function AgendaView() {
 
   const clearFilters = () => {
     setFilter({ search: '', priority: 'all', tag: 'all' });
-    setPrefs({ quick: 'all', tag: 'all' });
+    setPrefs({ quick: 'all', tag: 'all', room: 'all' });
   };
 
   // Dec 8 2026: FOCUS is always in the dragged order; the list only in the Manual sort (else the sort would undo a drop).
@@ -129,7 +131,7 @@ export default function AgendaView() {
     );
   };
 
-  const filtersActive = filter.search !== '' || filter.priority !== 'all' || filter.tag !== 'all' || quick !== 'all';
+  const filtersActive = filter.search !== '' || filter.priority !== 'all' || filter.tag !== 'all' || quick !== 'all' || room !== 'all';
   const showCompleted = filter.showCompleted && board.completedTasks.length > 0;
   const nothingBelow = board.groups.length === 0 && !showCompleted;
 
