@@ -69,7 +69,8 @@ import { ALERT_LEVELS } from '../src/lib/attention.js';
 import { parseRoomList, roomsViewFor } from './roomsMirror.js';
 import { getStats as getHookStats, resetStats as resetHookStats } from './hookStats.js';
 import * as db from './db.js';
-import { saveNoteMedia, resolveNoteMedia, deleteNoteMediaForSession, MAX_MEDIA_BYTES } from './noteMedia.js';
+import { saveNoteMedia, resolveNoteMedia, deleteNoteMediaForSession, MAX_MEDIA_BYTES, NOTE_MEDIA_DIR } from './noteMedia.js';
+import { createAgendaMediaRouter, createAgendaMediaStore, type AgendaMediaStore } from './agendaMedia.js';
 import { getMqStats } from './mqReader.js';
 import * as presence from './presenceManager.js';
 import { execFile } from 'child_process';
@@ -5291,6 +5292,30 @@ router.delete('/agenda/:id', (req: Request, res: Response) => {
     res.status(500).json({ success: false, error: 'Failed to delete agenda task' });
   }
 });
+
+// ---- Agenda attachments (Dec 19 2026, agendaMedia.ts): files beside note-media, swept hourly once in use ----
+let agendaMediaStore: AgendaMediaStore | null = null;
+function agendaMedia(): AgendaMediaStore {
+  if (agendaMediaStore) return agendaMediaStore;
+  const store = createAgendaMediaStore({
+    db: db.dbHandle(),
+    dir: join(dirname(NOTE_MEDIA_DIR), 'agenda-media'),
+    taskExists: (id) => db.getAgendaTaskById(id) !== null,
+  });
+  agendaMediaStore = store;
+  const sweep = () => {
+    try {
+      const n = store.sweep((id) => db.getAgendaTaskById(id) !== null);
+      if (n > 0) log.info('api', `agenda media: swept ${n} file(s) with no task`);
+    } catch (err: unknown) {
+      log.warn('api', `agenda media sweep failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+  sweep();
+  setInterval(sweep, 60 * 60 * 1000).unref();
+  return store;
+}
+router.use(createAgendaMediaRouter(agendaMedia, announceAgendaChange));
 
 router.patch('/agenda/:id/toggle', (req: Request, res: Response) => {
   try {

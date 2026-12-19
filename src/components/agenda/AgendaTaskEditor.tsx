@@ -10,6 +10,8 @@ import NativeSelect from '@/components/ui/NativeSelect';
 import TextArea from '@/components/ui/TextArea';
 import TextInput from '@/components/ui/TextInput';
 import AgendaSessionChips from '@/components/agenda/AgendaSessionChips';
+import AgendaDetailsField, { AGENDA_DETAILS_MAX } from '@/components/agenda/AgendaDetailsField';
+import { IS_LITE } from '@/lib/edition';
 import { hasLinkTargets, linkOptions, linkTargetFor, useAgendaLinkTargets } from '@/hooks/useAgendaLinkTargets';
 import { focusAfterRemoval, focusCard } from '@/lib/agendaCards';
 import { AGENDA_PRIORITY_OPTIONS, parseTags } from '@/lib/agendaTasks';
@@ -75,6 +77,7 @@ export default function AgendaTaskEditor({ task }: { task: AgendaTask }) {
   const dirty = Object.keys(edit).length > 0;
   const changedElsewhere = !saving && !!current && current.updatedAt !== opened.updatedAt;
   const tagsProblem = parseTags(draft.tags).length > 20 || parseTags(draft.tags).some((t) => t.length > 100);
+  const detailsTooLong = draft.details.length > AGENDA_DETAILS_MAX;
   const change = (partial: Partial<Draft>) => setDraft((d) => ({ ...d, ...partial }));
 
   useEffect(() => {
@@ -117,7 +120,7 @@ export default function AgendaTaskEditor({ task }: { task: AgendaTask }) {
 
   async function save(e: FormEvent): Promise<void> {
     e.preventDefault();
-    if (saving || !draft.title.trim() || tagsProblem || !current) return;
+    if (saving || !draft.title.trim() || tagsProblem || detailsTooLong || !current) return;
     if (dirty) {
       setSaving(true);
       setFailed(false);
@@ -183,10 +186,15 @@ export default function AgendaTaskEditor({ task }: { task: AgendaTask }) {
             </label>
           )}
           {current && <EditorSessions task={current} />}
-          <label className={styles.formField}>
-            <span>Details</span>
-            <TextArea rows={6} value={draft.details} maxLength={5000} onChange={(e) => change({ details: e.target.value })} />
-          </label>
+          {IS_LITE ? (
+            <label className={styles.formField}>
+              <span>Details</span>
+              <TextArea rows={6} value={draft.details} maxLength={5000} onChange={(e) => change({ details: e.target.value })} />
+            </label>
+          ) : (
+            // Formatting, pictures, video and files (Dec 19 2026). Files save at once; the text saves with Save.
+            <AgendaDetailsField taskId={task.id} value={draft.details} onChange={(details) => change({ details })} />
+          )}
           {failed && <p className={styles.problem} role="alert">Not saved. Your edits are still here: try again.</p>}
           <p className={styles.created}>{`Created ${new Date(task.createdAt).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })}`}</p>
         </div>
@@ -200,7 +208,7 @@ export default function AgendaTaskEditor({ task }: { task: AgendaTask }) {
           <div className={styles.formActions}>
             <Button variant="danger" className={styles.formDelete} disabled={!current} onClick={remove}>Delete</Button>
             <Button variant="quiet" onClick={() => { if (beforeClose()) close(); }}>Cancel</Button>
-            <Button type="submit" variant="primary" disabled={!draft.title.trim() || tagsProblem || !current || saving}>{saving ? 'Saving…' : 'Save'}</Button>
+            <Button type="submit" variant="primary" disabled={!draft.title.trim() || tagsProblem || detailsTooLong || !current || saving}>{saving ? 'Saving…' : 'Save'}</Button>
           </div>
         )}
       </form>

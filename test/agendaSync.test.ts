@@ -187,6 +187,14 @@ describe('agenda sync', () => {
     expect(r.sync.status()).toMatchObject({ state: 'off', pending: 0 });
   });
 
+  it('says whether this Mac is signed in, even while off (Dec 19 2026: AGENDA offers the switch)', async () => {
+    expect(r.sync.status()).toMatchObject({ state: 'off', signedIn: true });
+    r.status.value = { ...r.status.value, connection: null, state: 'disconnected' } as CloudStatus;
+    expect(r.sync.status()).toMatchObject({ state: 'off', signedIn: false });
+    r.status.value = { ...r.status.value, connection: { backendOrigin: ORIGIN, accountId: ACCOUNT, deviceId: ID(900), deviceName: 'Mac', generation: 1 }, state: 'revoked' } as CloudStatus;
+    expect(r.sync.status().signedIn).toBe(false);
+  });
+
   it('merge: uploads this Mac\'s tasks and adds the account\'s', async () => {
     r.backend.put(ID(3), taskToBody(task(3)));
     const status = await r.sync.enable('merge');

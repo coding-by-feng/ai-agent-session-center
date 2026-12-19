@@ -24,3 +24,13 @@ export function agendaCloudLabel(status: AgendaSyncStatus | null): { text: strin
       return { text: 'No cloud agenda', spoken: 'The cloud account has no agenda service' };
   }
 }
+
+/**
+ * Whether the empty AGENDA offers to turn sync on (Dec 19 2026): signing in alone never syncs the
+ * agenda, so a second computer signed in to the same account showed a bare "No tasks yet". Only on
+ * this Mac (status is null elsewhere), signed in, sync off, and nothing here yet. It only opens the
+ * dialog: the Merge / Use the account's tasks question still decides.
+ */
+export function offerAgendaSync(status: AgendaSyncStatus | null, taskCount: number): boolean {
+  return status?.state === 'off' && status.signedIn === true && taskCount === 0;
+}

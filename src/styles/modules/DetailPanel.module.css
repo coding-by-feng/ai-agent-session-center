@@ -3686,3 +3686,9 @@
   font-size: 11px;
   overflow-wrap: break-word;
 }
+
+/* ── PINNED / RECENT under their rooms (Dec 19 2026, builtinFrameGroups.ts): left rail only ── */
+.frameRoomGroup { display: flex; flex-direction: column; gap: inherit; min-width: 0; padding-left: calc(8px * var(--room-depth, 0)); }
+.frameRoomLabel { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 4px 4px 0; color: var(--text-secondary); font-size: 10px; font-weight: 600; letter-spacing: 0.04em; }
+.frameRoomName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.frameRoomDotHollow { flex: none; width: 6px; height: 6px; border: 1px solid var(--text-secondary); border-radius: 50%; }

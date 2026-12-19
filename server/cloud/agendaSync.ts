@@ -469,6 +469,7 @@ export function createAgendaSync(deps: AgendaSyncDeps): AgendaSync {
     if (!config) {
       return {
         state: 'off', account: null, lastSyncAt: null, pending: 0, unsendable: 0, accountChanged: store.accountChanged(),
+        signedIn: signedIn(),
         message: store.accountChanged()
           ? 'This Mac signed in to a different account, so agenda sync stopped. Turn it on again to choose how.'
           : null,
@@ -493,7 +494,7 @@ export function createAgendaSync(deps: AgendaSyncDeps): AgendaSync {
     }
     if (!message && unsendable > 0)
       message = `${unsendable} ${unsendable === 1 ? 'task' : 'tasks'} can’t sync (an id, tag or date AASC Cloud doesn’t take); ${unsendable === 1 ? 'it stays' : 'they stay'} on this Mac.`;
-    return { state, account: config.account, lastSyncAt, pending, unsendable, message, accountChanged: false };
+    return { state, account: config.account, lastSyncAt, pending, unsendable, message, accountChanged: false, signedIn: signedIn() };
   }
 
   return {

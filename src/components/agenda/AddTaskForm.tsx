@@ -1,5 +1,14 @@
-/** AddTaskForm — one line becomes a task (lib/agendaQuickAdd); what it was read as shows while typing. */
-import { useMemo, type FormEvent, type KeyboardEvent, type RefObject } from 'react';
+/**
+ * AddTaskForm — one line becomes a task (lib/agendaQuickAdd); what it was read as shows while typing.
+ * ⤢ (Dec 19 2026, Full only) opens a composer under the line for details with formatting, pictures, video and
+ * files (AgendaDetailsField); pasting or dropping a file on the line opens it too. The line stays the title.
+ */
+import { useMemo, useState, type ClipboardEvent, type DragEvent, type FormEvent, type KeyboardEvent, type RefObject } from 'react';
+import IconButton from '@/components/ui/IconButton';
+import AgendaDetailsField, { AGENDA_DETAILS_MAX } from './AgendaDetailsField';
+import { IS_LITE } from '@/lib/edition';
+import { insertAtCaret, mediaMarkdown } from '@/lib/noteMedia';
+import { useAgendaMediaStore } from '@/stores/agendaMediaStore';
 import Button from '@/components/ui/Button';
 import AskAgendaButton from './AskAgendaButton';
 import AgendaCloudButton from './AgendaCloudButton';
@@ -26,6 +35,12 @@ export default function AddTaskForm({ inputRef, now }: { inputRef: RefObject<HTM
   const createTask = useAgendaStore((s) => s.createTask);
   const parsed = useMemo(() => parseQuickAdd(draft, now), [draft, now]);
   const tooLong = parsed.title.length > TITLE_MAX;
+  const [expanded, setExpanded] = useState(false);
+  const [details, setDetails] = useState('');
+  /** The id the composed task will have: its files are uploaded against it before it exists. */
+  const [composeId, setComposeId] = useState(newAgendaId);
+  const [adding, setAdding] = useState(false);
+  const detailsTooLong = details.length > AGENDA_DETAILS_MAX;
 
   async function send(line: string, id: string): Promise<void> {
     // Filtering on a room (Dec 18 2026): a task added here goes in that room, or it would vanish from the list.
@@ -42,8 +57,61 @@ export default function AddTaskForm({ inputRef, now }: { inputRef: RefObject<HTM
     }
   }
 
+  /** The composer's add: everything stays until the task is saved. */
+  async function addComposed(): Promise<void> {
+    if (!parsed.title || tooLong || detailsTooLong || adding) return;
+    const filtered = useAgendaViewStore.getState().room;
+    const room = filtered === 'all' ? null : agendaRoomRef(useRoomStore.getState().rooms, filtered);
+    const description = details.trim();
+    setAdding(true);
+    const ok = await createTask({ ...parseQuickAdd(draft, now), ...(description ? { description } : {}), ...(room ? { room } : {}) }, { quiet: true, id: composeId });
+    setAdding(false);
+    if (!ok) {
+      showToast('Not added. Everything you wrote is still here.', 'error', 6000);
+      return;
+    }
+    setDraft('');
+    setDetails('');
+    setExpanded(false);
+    setComposeId(newAgendaId());
+    void useAgendaMediaStore.getState().load();
+  }
+
+  /** Files pasted or dropped on the line: open the composer and attach them there. */
+  async function attachFromLine(files: readonly File[]): Promise<void> {
+    setExpanded(true);
+    let text = details;
+    for (const file of files) {
+      const result = await useAgendaMediaStore.getState().upload(composeId, file);
+      if (!result.ok) {
+        showToast(result.error, 'error');
+        continue;
+      }
+      if (result.item.inline) {
+        text = insertAtCaret(text, text.length, mediaMarkdown(file.name, result.item.url)).text;
+        setDetails(text);
+      }
+    }
+  }
+
+  function onLinePaste(e: ClipboardEvent<HTMLInputElement>): void {
+    if (IS_LITE || e.clipboardData.files.length === 0) return;
+    e.preventDefault();
+    void attachFromLine(Array.from(e.clipboardData.files));
+  }
+
+  function onLineDrop(e: DragEvent<HTMLInputElement>): void {
+    if (IS_LITE || e.dataTransfer.files.length === 0) return;
+    e.preventDefault();
+    void attachFromLine(Array.from(e.dataTransfer.files));
+  }
+
   function submit(e: FormEvent): void {
     e.preventDefault();
+    if (expanded) {
+      void addComposed();
+      return;
+    }
     if (!parsed.title || tooLong) return;
     const id = useAgendaViewStore.getState().draftId ?? newAgendaId();
     setDraft('');
@@ -79,8 +147,21 @@ export default function AddTaskForm({ inputRef, now }: { inputRef: RefObject<HTM
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={onKeyDown}
+          onPaste={onLinePaste}
+          onDrop={onLineDrop}
         />
-        <Button type="submit" variant="primary" icon={<PlusIcon />} disabled={!parsed.title || tooLong}>Add</Button>
+        {!IS_LITE && (
+          <IconButton
+            label={expanded ? 'Fewer details' : 'More details'}
+            description="Formatting, pictures, video and files"
+            aria-expanded={expanded}
+            aria-controls="agenda-composer"
+            onClick={() => setExpanded((x) => !x)}
+          >
+            <span className={styles.composerToggle} aria-hidden="true">{expanded ? '⤡' : '⤢'}</span>
+          </IconButton>
+        )}
+        <Button type="submit" variant="primary" icon={<PlusIcon />} disabled={!parsed.title || tooLong || (expanded && (detailsTooLong || adding))}>Add</Button>
         <AskAgendaButton />
         <AgendaCloudButton />
       </div>
@@ -88,6 +169,25 @@ export default function AddTaskForm({ inputRef, now }: { inputRef: RefObject<HTM
         <p id={PREVIEW_ID} className={styles.addPreview}>
           {tooLong ? `The title is ${parsed.title.length - TITLE_MAX} characters too long.` : preview}
         </p>
+      )}
+      {expanded && (
+        <div
+          id="agenda-composer"
+          className={styles.composer}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void addComposed(); }
+            if (e.key === 'Escape') { e.stopPropagation(); setExpanded(false); inputRef.current?.focus(); }
+          }}
+        >
+          <AgendaDetailsField taskId={composeId} value={details} onChange={setDetails} autoFocus={Boolean(draft)} rows={5} />
+          <div className={styles.composerActions}>
+            <Button variant="quiet" onClick={() => { setExpanded(false); inputRef.current?.focus(); }}>Close</Button>
+            <Button variant="primary" icon={<PlusIcon />} disabled={!parsed.title || tooLong || detailsTooLong || adding} onClick={() => void addComposed()}>
+              {adding ? 'Adding…' : 'Add task'}
+            </Button>
+          </div>
+          {!parsed.title && <p className={styles.detailsHint}>Type the task’s title in the box above.</p>}
+        </div>
       )}
       {failedAdds.map(({ id, line }) => (
         <p key={id} className={styles.failedAdd} role="status">

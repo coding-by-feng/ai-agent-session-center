@@ -169,4 +169,9 @@ export interface AgendaSyncStatus {
   message: string | null;
   /** Set when sync was turned off because this Mac signed in to a different account. */
   accountChanged: boolean;
+  /**
+   * This Mac is signed in to AASC Cloud now, sync on or off (Dec 19 2026). AGENDA uses it to offer
+   * the switch on a signed-in Mac whose sync is off. Optional: an older server leaves it out.
+   */
+  signedIn?: boolean;
 }

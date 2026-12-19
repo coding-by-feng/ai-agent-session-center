@@ -12,13 +12,20 @@ import CloudSessionProvider from '@/components/resources/cloud/CloudSessionProvi
 import { getClientId } from '@/lib/deviceIdentity';
 import { agendaSyncApi } from '@/lib/agendaSyncApi';
 import { AGENDA_CLOUD_POLL_MS, agendaCloudLabel } from '@/lib/agendaCloudLabel';
+import { useAgendaSyncStatusStore } from '@/lib/agendaSyncStatusStore';
 import { isLocalDevice, usePresenceStore } from '@/stores/presenceStore';
 import type { AgendaSyncStatus } from '@/types/agendaSync';
 
 export default function AgendaCloudButton() {
   // Unknown (presence not loaded) reads as not-local, as NavBar does for RESOURCES.
   const isLocal = usePresenceStore((s) => isLocalDevice(s.devices, getClientId()));
-  const [status, setStatus] = useState<AgendaSyncStatus | null>(null);
+  const [status, setLocalStatus] = useState<AgendaSyncStatus | null>(null);
+  // Shared with the empty AGENDA (it offers the switch), so it reads the same poll.
+  const share = useAgendaSyncStatusStore((s) => s.setStatus);
+  const setStatus = useCallback((next: AgendaSyncStatus | null) => {
+    setLocalStatus(next);
+    share(next);
+  }, [share]);
   const [tick, setTick] = useState(0);
   const reread = useCallback(() => setTick((n) => n + 1), []);
 
@@ -39,8 +46,9 @@ export default function AgendaCloudButton() {
     return () => {
       ac.abort();
       clearInterval(timer);
+      share(null);
     };
-  }, [isLocal, tick]);
+  }, [isLocal, tick, setStatus, share]);
 
   if (!isLocal) return null;
   // The account button and its dialog read the cloud connection from this provider, which

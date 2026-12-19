@@ -16,6 +16,8 @@ import Menu, { type MenuSection } from '@/components/ui/Menu';
 import { MoreActionsIcon } from '@/components/ui/icons';
 import AgendaSessionChips from '@/components/agenda/AgendaSessionChips';
 import TaskText from '@/components/agenda/TaskText';
+import AgendaCardMedia from '@/components/agenda/AgendaCardMedia';
+import { detailsSnippet } from '@/lib/agendaMarkdown';
 import { FocusIcon, GripIcon, QueueInIcon, StartIcon, StopIcon } from '@/components/agenda/agendaIcons';
 import { ageLabel, formatDueDate, inProgressLabel, inProgressParts, localDate } from '@/lib/agendaBoard';
 import { focusAfterRemoval } from '@/lib/agendaCards';
@@ -147,7 +149,8 @@ function AgendaTaskCard({ task, now, layout = 'cards', onEdit, onQueue, onLink, 
         </label>
         <div className={styles.text}>
           <div className={styles.title}><TaskText text={task.title} /></div>
-          {task.description && <div className={styles.description}><TaskText text={task.description} /></div>}
+          {task.description && detailsSnippet(task.description) && <div className={styles.description}><TaskText text={detailsSnippet(task.description)} /></div>}
+          <AgendaCardMedia taskId={task.id} />
           {!unsaved && <AgendaSessionChips task={task} />}
         </div>
       </div>

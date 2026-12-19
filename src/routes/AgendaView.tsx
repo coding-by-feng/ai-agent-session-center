@@ -23,6 +23,11 @@ import SectionHeader from '@/components/ui/SectionHeader';
 import EmptyState from '@/components/ui/EmptyState';
 import Button from '@/components/ui/Button';
 import { buildAgendaBoard, type AgendaBoardGroup } from '@/lib/agendaBoard';
+import { IS_LITE } from '@/lib/edition';
+import { useAgendaMediaStore } from '@/stores/agendaMediaStore';
+import { offerAgendaSync } from '@/lib/agendaCloudLabel';
+import { useAgendaSyncStatusStore } from '@/lib/agendaSyncStatusStore';
+import { CLOUD_ACCOUNT_MODAL_ID } from '@/components/resources/cloud/CloudAccountButton';
 import type { AgendaTask } from '@/types';
 import styles from '@/styles/modules/Agenda.module.css';
 
@@ -42,6 +47,7 @@ export default function AgendaView() {
   const rooms = useRoomStore((s) => s.rooms);
   const activeModal = useUiStore((s) => s.activeModal);
   const openModal = useUiStore((s) => s.openModal);
+  const syncStatus = useAgendaSyncStatusStore((s) => s.status);
 
   const [now, setNow] = useState(() => new Date());
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
@@ -54,6 +60,8 @@ export default function AgendaView() {
     const { sortBy, tag, showCompleted } = readAgendaPrefs();
     setFilter({ sortBy, tag, showCompleted });
     void fetchTasks();
+    // The cards' attachments (Dec 19 2026): one list for all tasks.
+    if (!IS_LITE) void useAgendaMediaStore.getState().load();
   }, [fetchTasks, setFilter]);
 
   useEffect(() => {
@@ -139,6 +147,17 @@ export default function AgendaView() {
     if (tasks.size === 0 && loading) return <EmptyState busy fill title="Loading tasks…" />;
     if (tasks.size === 0 && loadError) {
       return <EmptyState fill title="Tasks could not be loaded" action={<Button onClick={() => void fetchTasks()}>Retry</Button>} />;
+    }
+    if (offerAgendaSync(syncStatus, tasks.size)) {
+      // Signed in, sync off: the account's tasks only arrive once it is on (the dialog asks how).
+      return (
+        <EmptyState
+          fill
+          title="No tasks yet"
+          hint="Agenda sync is off on this computer. Your account’s tasks appear here once it’s on."
+          action={<Button onClick={() => openModal(CLOUD_ACCOUNT_MODAL_ID)}>Turn on agenda sync…</Button>}
+        />
+      );
     }
     if (tasks.size === 0) return <EmptyState fill title="No tasks yet" hint="Add your first task above." />;
     if (filtersActive) {

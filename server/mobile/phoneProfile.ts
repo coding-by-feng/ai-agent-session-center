@@ -108,6 +108,9 @@ export const PHONE_ROUTES: readonly PhoneRoute[] = [
   route('GET|POST', '/agenda', 'allow'),
   route('PUT|DELETE', '/agenda/:id', 'allow'),
   route('PATCH', '/agenda/:id/toggle', 'allow'),
+  // A task's attachments (Dec 19 2026, agendaMedia.ts): read only; files are added on a computer.
+  route('GET', '/agenda-media', 'allow'),
+  route('GET', '/agenda-media/[a-f0-9]{32}(\\.[a-z0-9]{1,8})?', 'allow'),
   // A shared session: the /sessions/:id gate answers 404 for every other one. The phone's
   // transcript reader is an AI popup's sheet ("Read last answer"); the chat has its own route.
   route('GET', '/sessions/:id/(source|transcript|queue)', 'allow'),
