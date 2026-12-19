@@ -78,7 +78,7 @@ import type { TeamSerialized } from '../src/types/team.js';
 import { initialRemoteVisible, isShareNewSessionsOn } from './shareDefault.js';
 import { scrollbackStore } from './scrollbackStore.js';
 import { releaseRestoreLaunch } from './launchQueue.js';
-import { inferCliSource } from './agentCli.js';
+import { hookCliOf, inferCliSource } from './agentCli.js';
 import { nextPinOrder, placeVisiblePins, planPinnedOrder } from '../src/lib/pinOrder.js';
 import { legacyFlags, ownAlertLevel, type AlertLevel } from '../src/lib/attention.js';
 
@@ -972,6 +972,20 @@ export function handleEvent(hookData: HookPayload): HandleEventResult | null {
   // A central's MCP flags (server/mcp/launch.ts) are dropped on the way in, like the status-line tap
   // inside sanitizeModelInCommand: `ps` shows them as a bare `--mcp-config {…${AASC_MCP_TOKEN}…}`, and a
   // resume replays this string, which typed into the central's live shell would put its token in argv.
+  // The terminal now runs another agent than its stored command (Dec 19 2026: Codex quit, `claude` typed in the same
+  // terminal). That agent's SessionStart carries its own launch line: keep it, so Restart and the Switch menu agree,
+  // and drop the old agent's effort, runtime and resume id, which were its own (as setSessionAgent does).
+  const hookAgent = hookCliOf(hookData.cli_source);
+  const storedAgent = inferCliSource(session.startupCommand || session.sshCommand || session.sshConfig?.command);
+  if (hook_event_name === EVENT_TYPES.SESSION_START && !hookData.parent_session_id
+      && typeof hookData.startup_command === 'string' && hookData.startup_command
+      && storedAgent && storedAgent !== hookAgent && inferCliSource(hookData.startup_command) === hookAgent) {
+    log.info('session', `${session_id?.slice(0, 8)} now runs ${hookAgent} (was ${storedAgent}): launch command replaced`);
+    session.startupCommand = stripCentralLaunch(sanitizeModelInCommand(hookData.startup_command));
+    session.effortLevel = undefined;
+    session.runtime = undefined;
+    session.launchResumeId = undefined;
+  }
   if ('startup_command' in hookData && hookData.startup_command
       && !session.startupCommand && !hookData.parent_session_id) {
     session.startupCommand = stripCentralLaunch(sanitizeModelInCommand(hookData.startup_command));
@@ -980,11 +994,9 @@ export function handleEvent(hookData: HookPayload): HandleEventResult | null {
 
   // Only a string names a CLI (a crafted POST /api/hooks can send anything): every reader below,
   // isCodexSession among them, calls string methods on it.
-  if (typeof hookData.cli_source === 'string' && hookData.cli_source) {
-    session.cliSource = hookData.cli_source;
-  } else if (!session.cliSource || typeof session.cliSource !== 'string') {
-    session.cliSource = inferCliSource(session.startupCommand || session.sshCommand || session.sshConfig?.command);
-  }
+  // Claude's hook script sends no cli_source (every other relay tags itself), so an untagged hook is Claude's: keeping
+  // the old value left a card that went from Codex to Claude in one terminal showing Codex (Dec 19 2026).
+  session.cliSource = typeof hookData.cli_source === 'string' && hookData.cli_source ? hookData.cli_source : hookCliOf(undefined);
 
   const eventEntry: SessionEvent = {
     type: hook_event_name,
@@ -2402,6 +2414,15 @@ export function setPinnedOrder(ids: readonly string[], visible?: (id: string) =>
 export function setSessionRemoteVisible(sessionId: string, remoteVisible: boolean): void {
   const session = sessions.get(sessionId);
   if (session) { session.remoteVisible = remoteVisible; invalidateSessionsCache(); }
+}
+
+/** Mark a session Private from every team (Dec 19 2026, plan Part E); false when there is no such session. */
+export function setSessionGroupPrivate(sessionId: string, value: boolean): boolean {
+  const session = sessions.get(sessionId);
+  if (!session) return false;
+  sessions.set(sessionId, { ...session, groupPrivate: value });
+  invalidateSessionsCache();
+  return true;
 }
 
 /** Turn the select-to-explain AI popup on/off for one session. Absent means

@@ -33,6 +33,7 @@ import type { RoomOp } from '../../src/types/room.js';
 import log from '../logger.js';
 import { databaseDirectory } from '../dbPaths.js';
 import { browsableFolder, expandHome, inside, realOrNull, touchesSecret, writtenFolder } from './homeFolders.js';
+import { isShowSecretsOnPhonesOn } from './phoneSecretsSetting.js';
 import {
   filterPhoneChangesAnswer,
   filterPhoneChatAnswer,
@@ -67,7 +68,7 @@ export type PhoneAccess = typeof PHONE_ACCESS;
  */
 export type PhoneRule =
   | 'allow' | 'terminal' | 'type' | 'prompt' | 'answer' | 'files' | 'commands' | 'upload' | 'launch' | 'folders' | 'origin'
-  | 'room-op';
+  | 'room-op' | 'explain';
 
 /**
  * The room changes a phone's screens make (RoomSheets, SessionsScreen, RoomGroupParts). A new kind of room change
@@ -108,9 +109,12 @@ export const PHONE_ROUTES: readonly PhoneRoute[] = [
   route('GET|POST', '/agenda', 'allow'),
   route('PUT|DELETE', '/agenda/:id', 'allow'),
   route('PATCH', '/agenda/:id/toggle', 'allow'),
-  // A task's attachments (Dec 19 2026, agendaMedia.ts): read only; files are added on a computer.
+  // A task's attachments (Dec 19 2026, agendaMedia.ts). Since plan D10 (same day) a phone adds them too, within its
+  // per-minute upload budget, and removes one (it may already delete the whole task). Files are served sandboxed.
   route('GET', '/agenda-media', 'allow'),
   route('GET', '/agenda-media/[a-f0-9]{32}(\\.[a-z0-9]{1,8})?', 'allow'),
+  route('POST', '/agenda/:id/media', 'upload'),
+  route('DELETE', '/agenda-media/[a-f0-9]{32}', 'allow'),
   // A shared session: the /sessions/:id gate answers 404 for every other one. The phone's
   // transcript reader is an AI popup's sheet ("Read last answer"); the chat has its own route.
   route('GET', '/sessions/:id/(source|transcript|queue)', 'allow'),
@@ -140,6 +144,10 @@ export const PHONE_ROUTES: readonly PhoneRoute[] = [
   // The long-press menu's Summarize and the Recent prompts sheet (Nov 27 2026): the desktop peek's AI Summary.
   // Spends a short `claude -p` on the Mac; the route's /sessions/:id visibility gate still runs.
   route('POST', '/sessions/:id/recap', 'allow'),
+  // Dec 19 2026 (plan D9): the Agents segment's ✦ Explain (a short `claude -p`, at most 2 at once on the Mac, and this
+  // phone's own per-minute budget) and the Info screen's free-disk chip. Both routes sit behind /sessions/:id visibility.
+  route('POST', '/sessions/:id/explain', 'explain'),
+  route('GET', '/sessions/:id/disk', 'allow'),
   route('DELETE', '/sessions/:id', 'allow'),
   // An AI popup (AASC-20): a floating fork of a shared session, started from its
   // Conversation text. The API's own gate checks the same thing; this keeps the
@@ -182,6 +190,9 @@ export const PHONE_ROUTES: readonly PhoneRoute[] = [
   route('POST', '/sessions/:id/requests/[^/]+/answer', 'answer'),
   // A voice call to the Voice central (Nov 15 2026): the route itself refuses one not shared with remote devices.
   route('GET', '/voice/status', 'allow'),
+  // Which Global session answers Call AASC (Dec 19 2026, plan D15): shared ones only, checked by the route.
+  route('GET', '/voice/centrals', 'allow'),
+  route('PUT', '/voice/brain', 'allow'),
   route('POST', '/voice/call', 'allow'),
   route('POST', '/voice/call/:id/end', 'allow'),
   // What the Voice central is doing for that call (Nov 22 2026): the route answers only the call's own device.
@@ -220,12 +231,20 @@ export const PHONE_ROUTES: readonly PhoneRoute[] = [
   // through the Mac. The router hides project resources outside shared projects itself and counts
   // uses over shared sessions only; /resources stays Mac-only.
   route('GET', '/phone-resources/(library|sync|projects)', 'allow'),
+  // Agenda Cloud Sync's state without the account (Dec 19 2026, plan D11, phoneAgendaSync.ts): read only.
+  route('GET', '/phone-agenda-sync', 'allow'),
+  // HISTORY → Archived, only the sessions archived while shared (Dec 19 2026, plan D12, archivedShared.ts).
+  route('GET', '/archived-shared', 'allow'),
+  // PROMPTS → Days over shared sessions only, without the day's summary (Dec 19 2026, plan D14).
+  route('GET', '/shared-daily-review', 'allow'),
   route('GET', '/phone-resources/item/[a-f0-9]{16}(/file)?', 'allow'),
   // Its project actions (Dec 7 2026, plan 16 P2): Check, Pull, Push and Clone through the desktop's
   // own project jobs, and reading back a job the phone started. The router checks the connection,
   // and Clone's folder against the phone's home-folder rule, before the desktop's checks run.
   route('POST', '/phone-resources/projects/[0-9a-f-]{36}/(check|pull|push|clone)', 'allow'),
   route('GET', '/phone-resources/jobs/[0-9a-f-]{36}', 'allow'),
+  // Sync now over what the phone may see (Dec 19 2026, plan D13): conflicts and memory stay on the desktop.
+  route('POST', '/phone-resources/sync-now', 'allow'),
   // The Mac's agent CLIs (Oct 25 2026): their versions, and starting `claude update` / `codex update`.
   // The command lines are fixed; the router limits a phone to one update per CLI per 10 minutes.
   route('GET', '/cli-versions', 'allow'),
@@ -356,6 +375,9 @@ export const PHONE_PROMPTS_PER_MINUTE = 20;
 /** Folder listings one phone may ask for per minute (AASC-54): a person drills down a few a minute. */
 export const PHONE_FOLDER_LISTS_PER_MINUTE = 60;
 
+/** ✦ Explains one phone may ask for per minute (Dec 19 2026, plan D9): each spends a short `claude -p` on the Mac. */
+export const PHONE_EXPLAINS_PER_MINUTE = 6;
+
 const BUDGET_WINDOW_MS = 60_000;
 
 /** The routes that open a new agent terminal: launch, resume, restart, reconnect, fork, clone, switch agent, AI popup. */
@@ -481,8 +503,22 @@ export function phoneLaunchDecision(
   if (typeof fields.command !== 'string' || !clis.includes(fields.command)) {
     return { ok: false, reason: `A phone can start only ${orList(clis)}` };
   }
-  if (typeof fields.workingDir !== 'string' || fields.workingDir.trim() === '') return { ok: false, reason: 'Choose a project folder' };
-  const requested = expandHome(fields.workingDir.trim(), home);
+  return launchFolderDecision(fields.workingDir, allowedDirs, home, trustedDirs);
+}
+
+/**
+ * The folder half of a launch rule (Dec 19 2026: shared with every remote sign-in, plan 18 F-1): a known
+ * project folder or a shared session's, or an existing folder under home that isn't hidden or private,
+ * never home itself. `workingDir` is the real path checked.
+ */
+export function launchFolderDecision(
+  workingDir: unknown,
+  allowedDirs: readonly string[],
+  home: string,
+  trustedDirs: readonly string[] = allowedDirs,
+): PhoneLaunchDecision {
+  if (typeof workingDir !== 'string' || workingDir.trim() === '') return { ok: false, reason: 'Choose a project folder' };
+  const requested = expandHome(workingDir.trim(), home);
   const real = isAbsolute(requested) ? realOrNull(requested) : null;
   const isRoot = (dir: string): boolean => phoneProjectRoot(dir, home) === real;
   if (real && allowedDirs.some(isRoot)) return { ok: true, workingDir: real, known: trustedDirs.some(isRoot) };
@@ -569,6 +605,7 @@ export function createPhoneProfile(deps: PhoneProfileDeps): RequestHandler {
   const terminalsOpened = new Map<string, Bucket>();
   const prompts = new Map<string, Bucket>();
   const folderLists = new Map<string, Bucket>();
+  const explains = new Map<string, Bucket>();
 
   /** Count one more in this phone's current minute; true when it goes over `limit`. */
   function overBudget(buckets: Map<string, Bucket>, phone: string, limit: number): boolean {
@@ -636,6 +673,8 @@ export function createPhoneProfile(deps: PhoneProfileDeps): RequestHandler {
         // Start in the folder that was checked (`~` expanded, links followed), and only there:
         // never the home-folder fallback if it is gone by the time the terminal opens.
         req.body = { ...(req.body as Record<string, unknown>), workingDir: decision.workingDir, requireExistingDir: true };
+        // The folder rule ran here against this profile's home (Dec 19 2026): the route's own F-1 check skips it.
+        res.locals.phoneLaunchChecked = true;
         // In a new folder the person on the phone answers Claude's trust prompt (its hooks and
         // MCP servers run once trusted); the dashboard doesn't confirm it for them.
         if (!decision.known) res.locals.phoneUntrustedFolder = true;
@@ -649,6 +688,8 @@ export function createPhoneProfile(deps: PhoneProfileDeps): RequestHandler {
         return phoneFloatingRefusal(req.body, deps, (p) => phoneMayRead(p, deps.sharedProjectPaths(), home))
           ? 'not from a shared session, or a file outside shared projects'
           : null;
+      case 'explain':
+        return overBudget(explains, phone, PHONE_EXPLAINS_PER_MINUTE) ? 'too many explains' : null;
       case 'room-op': {
         const type = (req.body as { type?: unknown } | undefined)?.type;
         return typeof type === 'string' && (PHONE_ROOM_OPS as ReadonlySet<string>).has(type) ? null : 'not a room change the phone makes';
@@ -692,9 +733,10 @@ export function createPhoneProfile(deps: PhoneProfileDeps): RequestHandler {
       }
       // The chat, its edits and the transcripts (a subagent's too) show what the agent read and
       // wrote: never a secret file's content. The readers mark what touched one
-      // (server/chat/secretMarks.ts, transcriptMarks.ts); this hides by the marks.
+      // (server/chat/secretMarks.ts, transcriptMarks.ts); this hides by the marks. The owner can turn that off
+      // for their phones ("Show secret files on my phones", phoneSecretsSetting.ts).
       const chatRoute = /^\/sessions\/[^/]+\/(chat|changes|transcript|subagents\/[^/]+\/transcript)(?:\/[^/]+)?\/?$/.exec(req.path);
-      if (rule === 'allow' && req.method === 'GET' && chatRoute) {
+      if (rule === 'allow' && req.method === 'GET' && chatRoute && !isShowSecretsOnPhonesOn()) {
         const json = res.json.bind(res);
         const filter = chatRoute[1] === 'chat' ? filterPhoneChatAnswer
           : chatRoute[1] === 'transcript' ? filterPhoneTranscriptAnswer

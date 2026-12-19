@@ -150,8 +150,8 @@ describe('the tool registry', () => {
   // gets the rooms toolset's 9 (Codex global 107), so it can create sub-rooms and move existing sessions. Dec 16 2026: Codex
   // global and room centrals also get the history toolset's 7 (Codex global 114, room 108). Dec 16 2026: call_list and
   // call_get (conversation), daily_review_get (history), project_sync_status (cloud): Claude 200 / 194; Codex 117, 111, 112. Dec 18
-  // 2026: the browser toolset's 16 left with the BROWSER tab: Claude 184 / 178.
-  // Dec 18 2026: agenda_link_session and agenda_unlink_session (agenda toolset, Claude only by default): 186 / 180.
+  // 2026: the browser toolset's 16 left with the BROWSER tab: Claude 184 / 178. Dec 18 2026: agenda_link_session and
+  // agenda_unlink_session (agenda toolset, Claude only by default): 186 / 180.
   it('a Claude central lists 186 tools as global and 180 as room or project; a Codex central lists 117 (global), 111 (room) and 112 (project)', () => {
     for (const [kind, count] of [['global', 186], ['room', 180], ['project', 180]] as const) {
       expect(toolsFor({ toolsets: defaultToolsets(kind, 'claude'), kind }, MCP_MAX_PHASE), kind).toHaveLength(count);

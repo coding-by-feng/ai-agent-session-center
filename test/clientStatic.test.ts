@@ -16,6 +16,7 @@ beforeAll(async () => {
   mkdirSync(join(dir, 'assets'));
   writeFileSync(join(dir, 'index.html'), '<!doctype html><div id="root"></div>');
   writeFileSync(join(dir, 'assets', 'ChatView-new.js'), 'export default 1;');
+  writeFileSync(join(dir, 'assets', 'index-Bq3xY8kZ.js'), 'export default 2;');
   const app = express();
   mountClientStatic(app, dir);
   // The SPA fallback the real server registers after everything else.
@@ -34,6 +35,16 @@ afterAll(async () => {
 });
 
 describe('mountClientStatic', () => {
+  // Dec 19 2026 (phone plan C2): hashed build files are kept for good; the page and anything else is checked each time.
+  it('lets a hashed build file be cached for a year, and the page itself never without a check', async () => {
+    const hashed = await fetch(`${base}/assets/index-Bq3xY8kZ.js`);
+    expect(hashed.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+    const unhashed = await fetch(`${base}/assets/ChatView-new.js`);
+    expect(unhashed.headers.get('cache-control')).toBe('no-cache');
+    const page = await fetch(`${base}/index.html`);
+    expect(page.headers.get('cache-control')).toBe('no-cache');
+  });
+
   it('serves an existing build file', async () => {
     const res = await fetch(`${base}/assets/ChatView-new.js`);
     expect(res.status).toBe(200);

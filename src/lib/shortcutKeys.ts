@@ -58,6 +58,10 @@ const DEFAULTS: Record<ShortcutActionId, ShortcutDef> = {
   // types nothing for Ctrl+Shift+S, while on Linux it sends ESC + a control character for Ctrl+Alt+letter (measured:
   // Ctrl+Alt+S is 1b 13), and on Windows Ctrl+Alt is AltGr. S for Switch: Option+Cmd+D is the macOS Dock's own key.
   switchDevice:               { label: 'Switch computer',               section: 'Session Switch', combo: isMac ? { key: 's', shiftKey: true, metaKey: true } : { key: 's', shiftKey: true, ctrlKey: true } },
+  // Plan Part B (Dec 19 2026): step the strip through All · This Mac · each other computer. Cmd/Ctrl+Shift for
+  // switchDevice's reason; Shift turns [ into {, so the bracket is matched by its physical key (comboMatchesEvent).
+  prevComputer:               { label: 'Previous computer',             section: 'Session Switch', combo: isMac ? { key: '[', shiftKey: true, metaKey: true } : { key: '[', shiftKey: true, ctrlKey: true } },
+  nextComputer:               { label: 'Next computer',                 section: 'Session Switch', combo: isMac ? { key: ']', shiftKey: true, metaKey: true } : { key: ']', shiftKey: true, ctrlKey: true } },
   // A toggle: the second press goes back. Cmd/Ctrl+Shift for switchDevice's reason, so it works from a terminal too.
   toggleAgenda:               { label: 'Open Agenda / go back',         section: 'Views',         combo: isMac ? { key: 'a', shiftKey: true, metaKey: true } : { key: 'a', shiftKey: true, ctrlKey: true } },
   switchSession1:             { label: 'Switch to session 1',           section: 'Session Switch', combo: sw('1') },
@@ -105,6 +109,7 @@ export const ACTION_IDS: ShortcutActionId[] = [
   'jumpToSession',
   'searchSessions',
   'switchDevice',
+  'prevComputer', 'nextComputer',
   'toggleAgenda',
   'switchSession1', 'switchSession2', 'switchSession3',
   'switchSession4', 'switchSession5', 'switchSession6',
@@ -121,6 +126,9 @@ export const ACTION_IDS: ShortcutActionId[] = [
 /** Section display order. */
 export const SECTION_ORDER = ['Create', 'Views', 'Session Switch', 'Detail Tabs', 'Terminal', 'Floating Window', 'File Browser'];
 
+/** Keys that only mean something in a window that can reach other computers. */
+const COMPUTER_ACTIONS: ReadonlySet<ShortcutActionId> = new Set(['switchDevice', 'prevComputer', 'nextComputer']);
+
 /** Build ShortcutBinding[] from defaults + optional overrides. */
 export function buildBindings(
   overrides?: Partial<Record<ShortcutActionId, KeyCombo>>,
@@ -129,7 +137,7 @@ export function buildBindings(
   // and the shortcut lists skip it. The same goes for `switchDevice` in a window with no devices switcher
   // (a browser, a remote computer's window, a Client edition): asked on every build, never cached.
   const offered = (actionId: ShortcutActionId) =>
-    (!IS_LITE || liteAllowsShortcut(actionId)) && (actionId !== 'switchDevice' || hasAccountChannels());
+    (!IS_LITE || liteAllowsShortcut(actionId)) && (!COMPUTER_ACTIONS.has(actionId) || hasAccountChannels());
   const actions = ACTION_IDS.filter(offered);
   return actions.map((actionId) => {
     const def = DEFAULTS[actionId];
@@ -215,6 +223,9 @@ export function comboMatchesEvent(combo: KeyCombo | null, e: KeyboardEvent): boo
     isDigitBinding && ((combo.altKey && e.altKey) || (combo.shiftKey && e.shiftKey));
   if (needsCodeFallback) {
     keyMatch = e.code === `Digit${combo.key}`;
+  } else if ((combo.key === '[' || combo.key === ']') && combo.shiftKey && e.shiftKey) {
+    // Shift+[ types { (and other characters on other layouts): match the physical bracket key.
+    keyMatch = e.code === (combo.key === '[' ? 'BracketLeft' : 'BracketRight');
   } else {
     keyMatch = normalizeKey(combo.key) === normalizeKey(e.key);
     // Alt+letter on macOS types another character (Alt+B → ∫) or starts a dead key (Alt+N → "Dead"):

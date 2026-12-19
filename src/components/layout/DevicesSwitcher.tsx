@@ -45,6 +45,8 @@ import {
   accountRowDetail, accountRows, countOnline, linkRecords, matchesName, needsConnect, searchShown, type AccountRow,
 } from '@/lib/remoteComputerRows';
 import { keyComboToGlyphs } from '@/lib/shortcutKeys';
+import { digitScope, numberedComputerIds } from '@/lib/computerScope';
+import { useComputerFilterStore } from '@/stores/remoteChecksStore';
 import { useShortcutStore } from '@/stores/shortcutStore';
 import type { RemoteComputer, RemoteComputersAPI, RemoteResult } from '@/types/electron';
 import rows from '@/styles/modules/RemoteComputers.module.css';
@@ -126,13 +128,34 @@ function Switcher({ api, onLeave, focusOnOpen }: { api: RemoteComputersAPI; onLe
   const { collapsed, toggle } = useSwitcherCollapse();
   const fold = (id: string) => ({ collapsed: query === '' && collapsed.has(id), onToggle: () => toggle(id) });
 
-  const onKeyDown = useSwitcherKeys({
+  const moveKeys = useSwitcherKeys({
     rootRef,
     searchRef,
     focusOnOpen,
     drawn: remotes.computers !== null,
     settled: view.state !== 'loading',
   });
+
+  /**
+   * 1–9 (plan Part B, Dec 19 2026): show that numbered computer's sessions in this window's strip, and close the
+   * panel. Numbers follow the drawn order of allowed computers; never while a text field takes the key.
+   */
+  const digitOrder = [...shownMine.flatMap((row) => (row.record ? [row.record] : [])), ...shownLinks];
+  // Lite's strip shows no other computer, so its panel has no numbers to press.
+  const digits = new Map(IS_LITE ? [] : numberedComputerIds(digitOrder).map((id, i) => [id, i + 1]));
+  const setComputerFilter = useComputerFilterStore((s) => s.setFilter);
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const n = /^[1-9]$/.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey ? Number(e.key) : 0;
+    const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+    const filter = n > 0 && !typing && !IS_LITE ? digitScope(n, digitOrder) : null;
+    if (filter === null) {
+      moveKeys(e);
+      return;
+    }
+    e.preventDefault();
+    setComputerFilter(filter);
+    onLeave?.();
+  };
 
   /**
    * The app's shortcuts leave a text field its keys, and this field is where `switchDevice` puts focus: pressed
@@ -289,6 +312,7 @@ function Switcher({ api, onLeave, focusOnOpen }: { api: RemoteComputersAPI; onLe
                   onRemoved={(id) => forget(row, id)}
                   arrowKeys
                   card
+                  digit={digits.get(c.id)}
                   badges={rowBadges(c, check, { account: true, connecting: isRunning, checkFailed: checkError !== null })}
                   account={{
                     rowKey: row.key,
@@ -329,6 +353,7 @@ function Switcher({ api, onLeave, focusOnOpen }: { api: RemoteComputersAPI; onLe
                   onRemoved={remotes.removed}
                   arrowKeys
                   card
+                  digit={digits.get(c.id)}
                   badges={rowBadges(c, remotes.checks[c.id])}
                 />
               ))}
@@ -368,7 +393,7 @@ function SwitchKeyHint() {
   if (combo === null) return null;
   return (
     <p className={styles.keys} aria-hidden="true">
-      <kbd>↑</kbd><kbd>↓</kbd> move · <kbd>Enter</kbd> opens · <kbd>{keyComboToGlyphs(combo)}</kbd> closes
+      <kbd>↑</kbd><kbd>↓</kbd> move · <kbd>Enter</kbd> opens · {!IS_LITE && <><kbd>1</kbd>–<kbd>9</kbd> show here · </>}<kbd>{keyComboToGlyphs(combo)}</kbd> closes
     </p>
   );
 }

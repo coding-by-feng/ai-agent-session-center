@@ -223,3 +223,29 @@ describe('an account record’s addresses', () => {
     expect(open().refreshAddresses(idAt(9), moved)).toBeNull();
   });
 });
+
+// Plan Part E (Dec 19 2026): a team member's device on another account's computer.
+describe('team records', () => {
+  const TEAM = '11111111-1111-4111-8111-111111111111';
+  const team = { ...account, name: 'Cy’s Mac mini · Studio', status: 'active' as const, confirmCode: null, origin: 'team' as const, teamId: TEAM };
+
+  it('keeps its team and machine, and connecting again replaces the same row', () => {
+    const s = open();
+    const first = s.add(team, TOKEN);
+    expect(first).toMatchObject({ ok: true, data: { origin: 'team', backendDeviceId: MACHINE, teamId: TEAM } });
+    const again = s.add({ ...team, deviceId: '3c5ea4c0-4067-11e9-8bad-9b1deb4d3b7d' }, NEW_TOKEN);
+    expect(again.ok && first.ok && again.data.id === first.data.id).toBe(true);
+    expect(open().list()).toHaveLength(1);
+    // An account record for the same machine is a different row: the two never replace each other.
+    s.add(account, TOKEN);
+    expect(open().list().map((r) => r.origin).sort()).toEqual(['account', 'team']);
+  });
+
+  it('is never saved without its team, and a stored one without it is dropped on load', () => {
+    const s = open();
+    const { teamId: _drop, ...noTeam } = team;
+    expect(s.add(noTeam, TOKEN)).toMatchObject({ ok: false });
+    s.add(team, TOKEN);
+    expect(reloadWith((r) => { delete r.teamId; }).list()).toEqual([]);
+  });
+});

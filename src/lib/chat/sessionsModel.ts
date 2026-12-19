@@ -16,7 +16,7 @@ import type { Session } from '@/types';
 import type { Room } from '@/stores/roomStore';
 import { needsYou, waitingLine } from './inboxModel';
 import { buildStripItems } from '@/lib/sessionStrip';
-import { pickRecentSessions, RECENT_EXPANDED_LIMIT, RECENT_LIMIT } from '@/lib/recentSessions';
+import { orderRecent, pickRecentSessions, RECENT_EXPANDED_LIMIT, RECENT_LIMIT, type RecentOrder } from '@/lib/recentSessions';
 import { applyProjectOrder } from './projectsListModel';
 import { roomsInTreeOrder } from '@/lib/roomOrder';
 import { ancestorsOf } from '@/lib/roomTree';
@@ -197,6 +197,8 @@ export interface GroupInput {
   projectOrder?: readonly string[];
   /** Recent lists up to RECENT_EXPANDED_LIMIT instead of RECENT_LIMIT (this phone's ⌄⌄, Nov 18 2026). */
   recentExpanded?: boolean;
+  /** Recent's order (Dec 19 2026, plan D7): last work first, or newest created first, as the desktop's switch. */
+  recentOrder?: RecentOrder;
   /** Sessions put down from Recent today on this device (recentPutDown.ts, Nov 24 2026): left out before the cut. */
   putDown?: readonly string[];
 }
@@ -214,7 +216,7 @@ const byLongestWaiting = (a: Session, b: Session) =>
 const SECTION_ORDER: readonly StatusSection[] = ['needs-you', 'working', 'finished', 'idle'];
 
 /** The listed groups, in the order they are drawn; empty groups are left out. */
-export function groupSessions({ sessions, groupBy, filter, query, rooms, reads, now, showCentral = true, projectOrder = [], recentExpanded = false, putDown = [] }: GroupInput): SessionGroup[] {
+export function groupSessions({ sessions, groupBy, filter, query, rooms, reads, now, showCentral = true, projectOrder = [], recentExpanded = false, recentOrder = 'active', putDown = [] }: GroupInput): SessionGroup[] {
   // Live, never a floating AI popup (it shows over its own session), filtered and searched.
   const live = numberedSessions(sessions).filter((s) => !s.isFloating);
   const listed = live.filter((s) => matchesFilter(s, filter) && matchesSearch(s, query));
@@ -283,7 +285,7 @@ export function groupSessions({ sessions, groupBy, filter, query, rooms, reads, 
     } else if (item.type === 'pinned') {
       groups.push({ key: 'pinned', kind: 'pinned', title: 'Pinned', sessions: item.sessions });
     } else if (item.type === 'recent') {
-      groups.push({ key: 'recent', kind: 'recent', title: 'Recent', sessions: item.sessions, recentHasMore });
+      groups.push({ key: 'recent', kind: 'recent', title: 'Recent', sessions: orderRecent(item.sessions, recentOrder), recentHasMore });
     } else if (item.type === 'room') {
       placeEmptyBefore(item.room);
       const g = roomGroup(item.room, item.sessions, item.color);

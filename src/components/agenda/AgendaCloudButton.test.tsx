@@ -14,7 +14,6 @@ vi.mock('@/lib/cloudApi', async (orig) => ({
 
 import AgendaCloudButton from './AgendaCloudButton';
 import { usePresenceStore } from '@/stores/presenceStore';
-import { useAgendaSyncStatusStore } from '@/lib/agendaSyncStatusStore';
 
 const synced = { state: 'synced', account: null, lastSyncAt: 1, pending: 0, unsendable: 0, message: null, accountChanged: false };
 
@@ -27,17 +26,6 @@ describe('AgendaCloudButton', () => {
   afterEach(() => {
     cleanup();
     usePresenceStore.setState({ devices: [] });
-    useAgendaSyncStatusStore.setState({ status: null });
-  });
-
-  it('shares what it read with AGENDA, and forgets it on unmount (Dec 19 2026)', async () => {
-    setLocal(true);
-    answer = async () => synced;
-    const { unmount } = render(<AgendaCloudButton />);
-    await screen.findByRole('button', { name: 'Agenda tasks are saved to the cloud account' });
-    expect(useAgendaSyncStatusStore.getState().status).toMatchObject({ state: 'synced' });
-    unmount();
-    expect(useAgendaSyncStatusStore.getState().status).toBeNull();
   });
 
   it('on this Mac, says the tasks are saved to the cloud account', async () => {

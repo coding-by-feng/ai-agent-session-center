@@ -80,6 +80,8 @@ export interface RemoteComputerRowProps {
    * stay buttons: a stray click never enrolls or forgets a computer.
    */
   card?: boolean;
+  /** The Switch panel's number for it (plan Part B, Dec 19 2026): pressing it shows its sessions in this window. */
+  digit?: number;
 }
 
 /** A click on one of these inside a card is that control's, not the card's. */
@@ -87,7 +89,7 @@ const CARD_CONTROL = 'button, a, input, textarea, [role="menu"], [data-menu-popo
 
 export default function RemoteComputerRow({
   api, computer: c, check, fallbackFocus, onChanged, onRecheck, onRemoved, onOpened, account, arrowKeys = false, badges,
-  card = false,
+  card = false, digit,
 }: RemoteComputerRowProps) {
   const [opening, setOpening] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -230,6 +232,9 @@ export default function RemoteComputerRow({
           </span>
         ) : (
           <>
+            {digit !== undefined && (
+              <kbd className={styles.digit} aria-hidden="true">{digit}</kbd>
+            )}
             <span className={styles.name} title={c.name}>{c.name}</span>
             <span className={styles.rowActions}>
               {waitsForAllow ? (

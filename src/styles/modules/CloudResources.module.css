@@ -579,3 +579,35 @@
   white-space: pre-wrap;
   user-select: text;
 }
+
+/* Teams card (Dec 19 2026, plan Part E): one row per team, person or grant; the action sits beside its text. */
+.teamList {
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+.teamRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.teamName {
+  flex: 1 1 160px;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.teamDetail h4 {
+  margin: 16px 0 8px;
+  font-size: 13px;
+}
+.teamToggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  overflow-wrap: break-word;
+}

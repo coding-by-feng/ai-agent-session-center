@@ -20,7 +20,7 @@ export interface PeerInfo {
   /** `pending`: waiting for Allow there; `revoked`: removed there. */
   status: 'active' | 'pending' | 'revoked';
   /** How the pairing was made: a pairing link, or through the AASC Cloud account (proved on every use). */
-  origin: 'link' | 'account';
+  origin: 'link' | 'account' | 'team';
   lastSeenAt: number | null;
 }
 

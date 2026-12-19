@@ -17,7 +17,7 @@ import { isLocalRequest } from '../requestLocality.js';
 import { extractToken, getTokenLineage } from '../authManager.js';
 import { PHONE_PROMPTS_PER_MINUTE } from '../mobile/phoneProfile.js';
 import { canSeeSession } from '../sessionVisibility.js';
-import { WS_TYPES } from '../constants.js';
+import { SESSION_STATUS, WS_TYPES } from '../constants.js';
 import { createServerPromptSubmitter } from '../promptWiring.js';
 import { centrals, resolveCentralSession } from '../mcp/centrals.js';
 import { isMcpEnabled } from '../mcp/runtime.js';
@@ -439,6 +439,14 @@ export function createServerVoice(options: ServerVoiceOptions = {}): ServerVoice
     settings: () => readVoiceSettings(),
     saveSettings: (patch) => saveVoiceSettings(patch),
     brain: brainStatus,
+    // Plan D15: the Global centrals a caller may pick to answer calls (a remote device: shared ones only).
+    centralChoices: (isLocal) => (isMcpEnabled() ? centrals.list() : [])
+      .filter((r) => r.kind === 'global')
+      .flatMap((r) => {
+        const s = resolveCentralSession(r.centralId, allSessions());
+        if (!s || !canSeeSession(isLocal, s)) return [];
+        return [{ centralId: r.centralId, title: sessionDisplayTitle(s), running: !!s.terminalId && s.status !== SESSION_STATUS.ENDED }];
+      }),
     startCall: (input) => calls.start(input),
     sessionTarget: (sessionId, owner) => checkSessionTarget(sessionId, owner),
     endCall: (id, caller) => calls.end(id, caller),

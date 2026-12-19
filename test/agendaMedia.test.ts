@@ -176,12 +176,15 @@ describe('agenda media routes', () => {
 });
 
 describe('phone allow-list', () => {
-  it('lets a paired phone read attachments, not add or delete them', () => {
+  // Dec 19 2026 (plan Part D): a phone also adds and removes attachments, through the upload rule and a
+  // strict media id; test/phoneAgendaMedia.test.ts covers those routes end to end.
+  it('lets a paired phone read, add and remove attachments by id, and nothing else', () => {
     expect(phoneRuleFor('GET', '/agenda-media')).toBe('allow');
     expect(phoneRuleFor('GET', `/agenda-media/${'a'.repeat(32)}.png`)).toBe('allow');
     expect(phoneRuleFor('GET', `/agenda-media/${'a'.repeat(32)}`)).toBe('allow');
     expect(phoneRuleFor('GET', '/agenda-media/../db')).toBeNull();
-    expect(phoneRuleFor('DELETE', `/agenda-media/${'a'.repeat(32)}`)).toBeNull();
-    expect(phoneRuleFor('POST', `/agenda/${TASK}/media`)).toBeNull();
+    expect(phoneRuleFor('DELETE', `/agenda-media/${'a'.repeat(32)}`)).toBe('allow');
+    expect(phoneRuleFor('DELETE', '/agenda-media/../db')).toBeNull();
+    expect(phoneRuleFor('POST', `/agenda/${TASK}/media`)).toBe('upload');
   });
 });

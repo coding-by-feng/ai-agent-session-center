@@ -7,6 +7,7 @@ export const AGENDA_STATUS_POLL_MS = 15_000;
 export function agendaSyncLine(status: AgendaSyncStatus, now: number): string {
   switch (status.state) {
     case 'off':
+      // Only from a server older than Dec 19 2026, which still had a switch.
       return 'Off. The agenda stays on this Mac.';
     case 'pending':
       return status.pending > 0 ? `${status.pending} ${status.pending === 1 ? 'change' : 'changes'} waiting` : 'Starting…';

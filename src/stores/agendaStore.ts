@@ -15,8 +15,11 @@ export type AgendaTaskEdit = Partial<Pick<AgendaTask, 'title' | 'description' | 
   dueDate?: string | null;
   /** The room to file it under (Dec 18 2026, src/lib/agendaRooms.ts), as a snapshot; null: Ungrouped. */
   room?: AgendaTaskRoom | null;
+  /** The task to put it under (Dec 19 2026, src/lib/agendaTree.ts); null: the top level. The server refuses a loop. */
+  parentId?: string | null;
 };
-type ServerEdit = Omit<AgendaTaskEdit, 'room'> & {
+type ServerEdit = Omit<AgendaTaskEdit, 'room' | 'parentId'> & {
+  parentId?: string | null;
   roomId?: string | null;
   completed?: boolean;
   focused?: boolean;
@@ -325,15 +328,17 @@ export const useAgendaStore = create<AgendaState>((set, get) => {
       const prev = get().tasks.get(id);
       if (!prev) return false;
       const dueDate = data.dueDate === null ? undefined : data.dueDate ?? prev.dueDate;
-      const { room, ...fields } = data;
-      // Filing it under a room is not an edit of the task (the server keeps updatedAt too).
+      const { room, parentId, ...fields } = data;
+      // Filing it under a room, or under another task, is not an edit of the task (the server keeps updatedAt too).
       const optimistic = {
         ...fields,
         dueDate,
         ...(room === undefined ? {} : { room: room ?? undefined }),
+        ...(parentId === undefined ? {} : { parentId: parentId ?? undefined }),
         updatedAt: Object.keys(fields).length > 0 ? new Date().toISOString() : prev.updatedAt,
       };
-      const body: ServerEdit = room === undefined ? fields : { ...fields, roomId: room?.id ?? null };
+      const filed: ServerEdit = room === undefined ? fields : { ...fields, roomId: room?.id ?? null };
+      const body: ServerEdit = parentId === undefined ? filed : { ...filed, parentId };
       return !!await edit(id, optimistic, body, () => void get().updateTask(id, data), opts?.quiet);
     },
 

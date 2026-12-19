@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agendaCloudLabel, offerAgendaSync } from './agendaCloudLabel';
+import { agendaCloudLabel } from './agendaCloudLabel';
 import type { AgendaSyncState, AgendaSyncStatus } from '@/types/agendaSync';
 
 const status = (state: AgendaSyncState): AgendaSyncStatus => ({
@@ -22,19 +22,5 @@ describe('agendaCloudLabel', () => {
 
   it('reads as checking before the first answer', () => {
     expect(agendaCloudLabel(null)).toEqual({ text: 'Cloud', spoken: 'Agenda cloud sync: checking' });
-  });
-});
-
-describe('offerAgendaSync (Dec 19 2026)', () => {
-  const off = (signedIn?: boolean): AgendaSyncStatus => ({ ...status('off'), signedIn });
-  it('offers the switch on a signed-in Mac with sync off and no tasks', () => {
-    expect(offerAgendaSync(off(true), 0)).toBe(true);
-  });
-  it('stays quiet when signed out, unknown, on, unread or holding tasks', () => {
-    expect(offerAgendaSync(off(false), 0)).toBe(false);
-    expect(offerAgendaSync(off(undefined), 0)).toBe(false);
-    expect(offerAgendaSync({ ...status('synced'), signedIn: true }, 0)).toBe(false);
-    expect(offerAgendaSync(null, 0)).toBe(false);
-    expect(offerAgendaSync(off(true), 3)).toBe(false);
   });
 });

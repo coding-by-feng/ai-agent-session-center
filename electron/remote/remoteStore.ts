@@ -68,7 +68,8 @@ export const NO_KEYCHAIN = 'This computer can’t store the pairing key safely (
 export const REMOTE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 const STATUSES = new Set(['pending', 'active', 'revoked'])
-const ORIGINS = new Set(['link', 'account'])
+// Plan Part E (Dec 19 2026): `team`, a team member's device on another account's computer (`teamId` names the team).
+const ORIGINS = new Set(['link', 'account', 'team'])
 const CANT_SAVE = 'That computer can’t be saved here.'
 
 function isNullableString(v: unknown): v is string | null {
@@ -90,14 +91,17 @@ function readRecord(raw: unknown): StoredRemote | null {
   if (r.origin !== undefined && !(typeof r.origin === 'string' && ORIGINS.has(r.origin))) return null
   if (r.backendDeviceId !== undefined && !(typeof r.backendDeviceId === 'string' && BACKEND_DEVICE_ID.test(r.backendDeviceId))) return null
   if (r.origin === 'account' && r.backendDeviceId === undefined) return null
+  if (r.teamId !== undefined && !(typeof r.teamId === 'string' && BACKEND_DEVICE_ID.test(r.teamId))) return null
+  if (r.origin === 'team' && (r.backendDeviceId === undefined || r.teamId === undefined)) return null
   return {
     id: r.id, name: r.name, lan: r.lan, tailnet: r.tailnet,
     ...(typeof r.httpsOrigin === 'string' ? { httpsOrigin: r.httpsOrigin } : {}),
     ...(typeof r.publicAddress === 'string' ? { publicAddress: r.publicAddress } : {}),
     port: r.port, status: r.status as RemoteComputer['status'], confirmCode: r.confirmCode,
     addedAt: r.addedAt, lastSeenAt: r.lastSeenAt as number | null,
-    origin: r.origin === 'account' ? 'account' : 'link',
+    origin: r.origin === 'account' || r.origin === 'team' ? r.origin : 'link',
     ...(typeof r.backendDeviceId === 'string' ? { backendDeviceId: r.backendDeviceId } : {}),
+    ...(r.origin === 'team' && typeof r.teamId === 'string' ? { teamId: r.teamId } : {}),
     deviceId: r.deviceId, token: r.token,
   }
 }
@@ -110,6 +114,7 @@ function toView(r: StoredRemote): RemoteComputer {
     port: r.port, status: r.status, confirmCode: r.confirmCode, addedAt: r.addedAt, lastSeenAt: r.lastSeenAt,
     origin: r.origin ?? 'link',
     ...(r.backendDeviceId ? { backendDeviceId: r.backendDeviceId } : {}),
+    ...(r.teamId ? { teamId: r.teamId } : {}),
   }
 }
 
@@ -174,10 +179,12 @@ export function createRemoteStore(deps: RemoteStoreDeps) {
      */
     add(input: NewRemote, deviceToken: string): { ok: true; data: RemoteComputer } | { ok: false; error: string } {
       const viaAccount = input.origin === 'account'
-      // An account record names its machine, or the next load would drop it.
-      if (viaAccount && !(typeof input.backendDeviceId === 'string' && BACKEND_DEVICE_ID.test(input.backendDeviceId))) {
+      const viaTeam = input.origin === 'team'
+      // An account or team record names its machine (and a team record its team), or the next load would drop it.
+      if ((viaAccount || viaTeam) && !(typeof input.backendDeviceId === 'string' && BACKEND_DEVICE_ID.test(input.backendDeviceId))) {
         return { ok: false, error: CANT_SAVE }
       }
+      if (viaTeam && !(typeof input.teamId === 'string' && BACKEND_DEVICE_ID.test(input.teamId))) return { ok: false, error: CANT_SAVE }
       if (!canStore()) return { ok: false, error: NO_KEYCHAIN }
       let token: string
       try {
@@ -186,15 +193,18 @@ export function createRemoteStore(deps: RemoteStoreDeps) {
         return { ok: false, error: NO_KEYCHAIN }
       }
       const all = load()
-      const old = viaAccount ? all.findIndex((x) => x.origin === 'account' && x.backendDeviceId === input.backendDeviceId) : -1
+      const old = viaAccount ? all.findIndex((x) => x.origin === 'account' && x.backendDeviceId === input.backendDeviceId)
+        : viaTeam ? all.findIndex((x) => x.origin === 'team' && x.backendDeviceId === input.backendDeviceId && x.teamId === input.teamId)
+        : -1
       const record: StoredRemote = {
         id: old >= 0 ? all[old].id : newId(), name: input.name, lan: input.lan, tailnet: input.tailnet,
         ...(input.httpsOrigin ? { httpsOrigin: input.httpsOrigin } : {}),
         ...(input.publicAddress ? { publicAddress: input.publicAddress } : {}),
         port: input.port,
         status: input.status, confirmCode: input.confirmCode, addedAt: input.addedAt, lastSeenAt: input.lastSeenAt,
-        origin: viaAccount ? 'account' : 'link',
-        ...(viaAccount ? { backendDeviceId: input.backendDeviceId } : {}),
+        origin: viaAccount ? 'account' : viaTeam ? 'team' : 'link',
+        ...(viaAccount || viaTeam ? { backendDeviceId: input.backendDeviceId } : {}),
+        ...(viaTeam ? { teamId: input.teamId } : {}),
         deviceId: input.deviceId, token,
       }
       save(old >= 0 ? [...all.slice(0, old), record, ...all.slice(old + 1)] : [...all, record])
@@ -219,7 +229,7 @@ export function createRemoteStore(deps: RemoteStoreDeps) {
     refreshAddresses(id: string, addresses: DirectoryAddresses): RemoteComputer | null {
       const all = load()
       const i = all.findIndex((x) => x.id === id)
-      if (i < 0 || all[i].origin !== 'account' || !usableAddresses(addresses)) return null
+      if (i < 0 || (all[i].origin !== 'account' && all[i].origin !== 'team') || !usableAddresses(addresses)) return null
       const old = all[i]
       if (old.lan === addresses.lan && old.tailnet === addresses.tailnet && (old.publicAddress ?? null) === addresses.publicAddress
         && old.port === addresses.port) {

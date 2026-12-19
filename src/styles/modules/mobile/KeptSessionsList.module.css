@@ -1,0 +1,32 @@
+/* KeptSessionsList.tsx — the last Sessions list, shown while the phone connects (plan C2, Dec 19 2026). */
+.kept {
+  opacity: 0.8;
+}
+
+.status {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--ph-space-2);
+  margin: 0;
+  padding: var(--ph-space-2) var(--ph-gutter);
+  font-size: 13px;
+  color: var(--ph-text-secondary);
+}
+
+.age {
+  font-variant-numeric: tabular-nums;
+}
+
+.dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .kept {
+    transition: opacity 200ms ease;
+  }
+}

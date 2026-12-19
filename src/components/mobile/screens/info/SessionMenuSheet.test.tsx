@@ -123,6 +123,17 @@ describe('SessionMenuSheet', () => {
     expect(within(sheet).getByRole('button', { name: 'Move down in Pinned' })).toBeTruthy();
   });
 
+  // Dec 19 2026 (plan D3): Pin in the ⋯ sheet, as in the long-press menu.
+  it('pins the session from the sheet, through the Mac', async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn(async () => new Response('{"success":true}'));
+    vi.stubGlobal('fetch', fetchMock);
+    useSessionStore.setState({ sessions: new Map([['s1', make({ pinned: false })]]) });
+    render(<SessionSheets sessionId="s1" sheet="actions" onSheet={vi.fn()} />);
+    await user.click(within(screen.getByTestId('session-actions-sheet')).getByText('Pin'));
+    expect(fetchMock).toHaveBeenCalledWith('/api/sessions/s1/pinned', expect.objectContaining({ method: 'PUT', body: '{"pinned":true}' }));
+  });
+
   it('offers no Move up / down for a session that is not pinned', () => {
     useSessionStore.setState({ sessions: new Map([['s1', make()]]) });
     render(<SessionSheets sessionId="s1" sheet="actions" onSheet={vi.fn()} />);

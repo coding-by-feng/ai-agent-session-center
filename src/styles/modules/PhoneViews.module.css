@@ -488,3 +488,67 @@
 .detailScroll .reviewDetailBody { padding: 16px 0 8px; }
 .detailScroll .reviewDetailBody input,
 .detailScroll .reviewDetailBody textarea { font-size: 16px; }
+
+/* Dec 19 2026 (plan D12): Archived on a remote device; a room's heading carries its Resume all. */
+.groupHeadingRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.groupHeadingRow > .groupHeading { flex: 1; min-width: 0; overflow-wrap: break-word; }
+
+.archivedText {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 44px;
+  padding: 4px 8px;
+}
+
+.archivedText > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Dec 19 2026 (plan D14): Days on a phone: ‹ day › and the day's counts. */
+.dayBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+}
+
+/* The date with its count under it, centred between ‹ and ›. */
+.dayMiddle {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  text-align: center;
+}
+
+.dayLabel {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dayCount {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.daySummary {
+  margin: 0 0 16px;
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}

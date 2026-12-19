@@ -133,6 +133,16 @@ describe('PhoneHistory — a remote device', () => {
     expect(await screen.findByTestId('live-page')).toBeTruthy();
   });
 
+  it('drops the live-session count while it shows the Archived list (Dec 19 2026)', async () => {
+    const user = userEvent.setup();
+    renderView();
+    expect(screen.getByText('3 shared sessions')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Filters' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Filters' });
+    await user.selectOptions(within(sheet).getByRole('combobox', { name: 'Status' }), 'archived');
+    await waitFor(() => expect(screen.queryByText('3 shared sessions')).toBeNull());
+  });
+
   it('offers Resume for a session that has ended', async () => {
     const user = userEvent.setup();
     renderView();

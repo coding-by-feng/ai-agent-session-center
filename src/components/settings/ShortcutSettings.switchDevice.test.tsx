@@ -32,10 +32,12 @@ describe('the switchDevice key in the shortcut lists', () => {
     const section = screen.getByText('Session Switch').parentElement as HTMLElement;
     const row = within(section).getByText('Switch computer').closest('div') as HTMLElement;
     expect(within(row).getByText(KEY_TEXT)).toBeTruthy();
-    // After "Search sessions", before the numbered session keys.
+    // After "Search sessions", then (Dec 19 2026) Previous / Next computer, before the numbered session keys.
     const labels = [...section.querySelectorAll('span')].map((el) => el.textContent);
     expect(labels.indexOf('Switch computer')).toBe(labels.indexOf('Search sessions') + 1);
-    expect(labels.indexOf('Switch to session 1')).toBe(labels.indexOf('Switch computer') + 1);
+    expect(labels.indexOf('Previous computer')).toBe(labels.indexOf('Switch computer') + 1);
+    expect(labels.indexOf('Next computer')).toBe(labels.indexOf('Switch computer') + 2);
+    expect(labels.indexOf('Switch to session 1')).toBe(labels.indexOf('Switch computer') + 3);
   });
 
   it('the ? panel lists it too', () => {

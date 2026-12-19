@@ -3,6 +3,8 @@
 //
 //   GET  /api/daily-review?day=YYYY-MM-DD        → the grouped day + its kept summary (stale or not)
 //   POST /api/daily-review/:day/summary          → writes the summary, answers it when done
+//   GET  /api/shared-daily-review?day=YYYY-MM-DD → the same day over shared sessions only, never the summary
+//                                                  (Dec 19 2026, plan D14: phones and other remote devices)
 //
 // Host only: apiRouter mounts `requireLocalForHistory` in front, because a day crosses every session
 // and a remote device may see only the sessions shared with it.
@@ -46,10 +48,14 @@ export interface DailyReviewDeps {
   readPrompts: (from: number, to: number) => DailyPromptRow[];
   /** A lookup of the room each session is in now, made once per request. */
   roomOf: () => (sessionId: string) => string | null;
+  /** The shared day's rooms: only rooms a remote device may see. Falls back to `roomOf`. */
+  sharedRoomOf?: () => (sessionId: string) => string | null;
   getSummary: (day: string) => StoredDailySummary | null;
   saveSummary: (row: StoredDailySummary) => void;
   /** Ask the small model; resolves with its plain-text answer. */
   runModel: (prompt: string) => Promise<string>;
+  /** May a remote device see this session (plan D14)? Absent: the shared route lists nothing. */
+  isShared?: (sessionId: string) => boolean;
   now?: () => number;
 }
 
@@ -80,6 +86,7 @@ function toSummary(row: StoredDailySummary, current: string): DailySummary {
 
 export function createDailyReviewService(deps: DailyReviewDeps): {
   read: (day: string) => DailyReadResult;
+  readShared: (day: string) => DailyReadResult;
   summarize: (day: string) => Promise<DailySummarizeResult>;
   router: Router;
 } {
@@ -102,6 +109,25 @@ export function createDailyReviewService(deps: DailyReviewDeps): {
       // `summarizing` names this day alone; a press on another day meanwhile still gets the 429.
       review: { ...clipDailyText(review), summary: kept ? toSummary(kept, fingerprint(review)) : null, summarizing: running === day },
     };
+  };
+
+  // Shared sessions only, and no summary: the kept one was written from every session that day, so it
+  // can name the ones a remote device may not see. Nothing here starts a model run.
+  const readShared = (day: string): DailyReadResult => {
+    const bounds = dayBounds(day);
+    if (!bounds) return { ok: false, status: 400, error: BAD_DAY };
+    const isShared = deps.isShared ?? (() => false);
+    const seen = new Map<string, boolean>();
+    const rows = deps.readPrompts(bounds.from, bounds.to).filter((row) => {
+      let ok = seen.get(row.session_id);
+      if (ok === undefined) {
+        ok = isShared(row.session_id);
+        seen.set(row.session_id, ok);
+      }
+      return ok;
+    });
+    const review = buildDailyReview(day, rows, (deps.sharedRoomOf ?? deps.roomOf)());
+    return { ok: true, review: { ...clipDailyText(review), summary: null, summarizing: false } };
   };
 
   const summarize = async (day: string): Promise<DailySummarizeResult> => {
@@ -142,6 +168,16 @@ export function createDailyReviewService(deps: DailyReviewDeps): {
     }
     res.json(out.review);
   });
+  router.get('/shared-daily-review', (req: Request, res: Response) => {
+    res.set('Cache-Control', 'no-store');
+    const day = typeof req.query.day === 'string' ? req.query.day : '';
+    const out = readShared(day);
+    if (!out.ok) {
+      res.status(out.status).json({ success: false, error: out.error });
+      return;
+    }
+    res.json(out.review);
+  });
   router.post('/daily-review/:day/summary', async (req: Request, res: Response) => {
     const out = await summarize(String(req.params.day ?? ''));
     if (!out.ok) {
@@ -151,5 +187,5 @@ export function createDailyReviewService(deps: DailyReviewDeps): {
     res.json({ ok: true, summary: out.summary });
   });
 
-  return { read, summarize, router };
+  return { read, readShared, summarize, router };
 }

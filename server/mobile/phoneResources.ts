@@ -39,7 +39,7 @@ import type { CloudJob } from '../../src/types/cloudResources.js';
 import type { ResourceCatalog, ResourceDetail, ResourceFileContent, ResourceSummary } from '../../src/types/resources.js';
 import type {
   PhoneCloudLink, PhoneLibrary, PhoneProject, PhoneProjectAction, PhoneProjectActionResult, PhoneProjectJob,
-  PhoneProjectLocal, PhoneProjects, PhoneSync,
+  PhoneProjectLocal, PhoneProjects, PhoneSync, PhoneSyncNowResult,
 } from '../../src/types/phoneResources.js';
 import { browsableFolder } from './homeFolders.js';
 import { phoneCloudProblem } from './phoneCloud.js';
@@ -96,6 +96,11 @@ export interface PhoneResources {
   /** Null when hidden; the catalog's own errors (a bad path) are thrown as on the desktop. */
   file(viewer: PhoneViewer, id: string, path: string): Promise<ResourceFileContent | null>;
   sync(viewer: PhoneViewer, options?: { refresh?: boolean }): Promise<PhoneSync>;
+  /**
+   * Sync now (Dec 19 2026, plan D13) over the items this viewer may see, on the connection its read named.
+   * No conflict choices and no memory OK: those stay on the desktop, so they come back as skipped.
+   */
+  syncNow(viewer: PhoneViewer, binding: string): Promise<PhoneSyncNowResult>;
   projects(options?: { refresh?: boolean }): Promise<PhoneProjects>;
   /** Check (answers the project), Pull or Push (answers the job), as the desktop's row does. */
   /** `who`: the phone (or this Mac) asking, so it reads back only its own jobs. */
@@ -156,8 +161,12 @@ function createKeptRead<T>(now: () => number) {
   function patch(identity: string, change: (value: T) => T): void {
     if (kept?.identity === identity) kept = { ...kept, value: change(kept.value) };
   }
+  /** Drop the kept answer for this account, so the next read asks again (after a Sync now). */
+  function forget(identity: string): void {
+    if (kept?.identity === identity) kept = null;
+  }
   /** The last answer for this account, without reading. */
-  return { read, peek: answer, patch };
+  return { read, peek: answer, patch, forget };
 }
 
 export function createPhoneResources(deps: PhoneResourcesDeps): PhoneResources {
@@ -362,7 +371,27 @@ export function createPhoneResources(deps: PhoneResourcesDeps): PhoneResources {
           throw err;
         }
       });
-      return { ...linkWords(base, read.failure, read.at), items: syncItemsFor(viewer, read.value ?? []) };
+      return { ...linkWords(base, read.failure, read.at), items: syncItemsFor(viewer, read.value ?? []), binding: bindingName(binding) };
+    },
+
+    async syncNow(viewer, name) {
+      const { binding, identity } = boundFor(name);
+      const jobs = await deps.cloudJobs();
+      if (!jobs) throw new CloudError('offline', 'Cloud sync isn’t available on this Mac right now.', 503);
+      const catalog = deps.catalog()?.getOrStartCatalog();
+      if (catalog?.state !== 'ready' || !catalog.scannedAt)
+        throw new CloudError('scanning', 'Your Mac is still reading its Library. Try again in a moment.', 409);
+      // Only what this viewer may see moves; the rest of the Mac's resources are left alone.
+      const only = syncItemsFor(viewer, (await jobs.syncStatus(binding)).items).map((i) => i.resourceId);
+      keptSync.forget(identity);
+      if (only.length === 0) return { jobs: [], skipped: [] };
+      const result = await jobs.syncNow({ only }, binding);
+      return {
+        jobs: result.jobs.map((j) => ({ id: j.id, kind: j.kind, state: j.state })),
+        // Only items this phone may see: a held-back memory dependency of a visible item stays unnamed.
+        skipped: result.skipped.filter((s) => only.includes(s.resourceId))
+          .map((s) => ({ resourceId: s.resourceId, name: s.name.split(/[/\\]/).filter(Boolean).at(-1) ?? s.name, reason: s.reason })),
+      } satisfies PhoneSyncNowResult;
     },
 
     async projects(options = {}) {

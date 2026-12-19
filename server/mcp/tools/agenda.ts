@@ -16,6 +16,7 @@ import { assertRoomSeen, roomOfTask, roomsSeenBy, tasksInReach } from './agendaR
 import { agendaRoomPath, resolveAgendaRoom, taskInRoomTree } from '../../../src/lib/agendaRooms.js';
 import type { AgendaTaskRoom } from '../../../src/types/agenda.js';
 import { roomPathOf } from '../../../src/lib/roomTree.js';
+import { childrenIndex, subtreeProgress } from '../../../src/lib/agendaTree.js';
 import type { ToolContext } from '../registry.js';
 import { CURSOR_INPUT, fenced, isoOrNull, limitInput, pageOf, pageWords, records, str, strings } from './shape.js';
 
@@ -44,6 +45,8 @@ interface Task {
   roomId: string | null;
   roomRef: AgendaTaskRoom | undefined;
   sessions: LinkedSession[];
+  /** The task it sits under (Dec 19 2026); null: top level. */
+  parentId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -95,6 +98,7 @@ function taskOf(raw: Record<string, unknown>, ctx: ToolContext): Task | null {
     superfocused: nonEmptyString(raw.superfocusedAt) !== null,
     ...roomFieldsOf(raw, ctx),
     sessions: linksOf(raw, ctx),
+    parentId: nonEmptyString(raw.parentId),
     createdAt: str(raw.createdAt) ?? '',
     updatedAt: str(raw.updatedAt) ?? '',
   };
@@ -110,7 +114,9 @@ function roomFieldsOf(raw: Record<string, unknown>, ctx: ToolContext): Pick<Task
   return { room: agendaRoomPath(seen, { id: at.id, name: at.name }), roomId: at.id, roomRef: ref };
 }
 
-function matches(t: Task, args: { priority?: string; tag?: string; query?: string; roomId?: string }, ctx: ToolContext): boolean {
+function matches(t: Task, args: { priority?: string; tag?: string; query?: string; roomId?: string; parentId?: string; topLevel?: boolean }, ctx: ToolContext): boolean {
+  if (args.parentId !== undefined && t.parentId !== args.parentId) return false;
+  if (args.topLevel === true && t.parentId !== null) return false;
   if (args.roomId !== undefined && !taskUnder(t, args.roomId, ctx)) return false;
   if (args.priority !== undefined && t.priority !== args.priority) return false;
   if (args.tag !== undefined && !t.tags.some((tag) => tag.toLowerCase() === args.tag?.toLowerCase())) return false;
@@ -123,6 +129,19 @@ function taskUnder(t: Task, roomId: string, ctx: ToolContext): boolean {
   return taskInRoomTree(ctx.rooms(), { room: t.roomRef }, roomId);
 }
 
+/** Done and total of the tasks under each task, any depth, among the tasks this central can read. */
+function subtaskProgressOf(all: readonly Task[]): (id: string) => { done: number; total: number } {
+  const tree = all.map((t) => ({ id: t.id, completed: t.completed, ...(t.parentId === null ? {} : { parentId: t.parentId }) }));
+  const index = childrenIndex(tree);
+  const byId = new Map(tree.map((t) => [t.id, t]));
+  const memo = new Map<string, { done: number; total: number }>();
+  return (id) => {
+    const hit = memo.get(id) ?? subtreeProgress(index, byId, id);
+    memo.set(id, hit);
+    return hit;
+  };
+}
+
 const agendaList = defineTool({
   name: 'agenda_list',
   toolset: 'agenda',
@@ -131,8 +150,9 @@ const agendaList = defineTool({
     'Lists the person’s agenda tasks: id, title, description (both fenced as untrusted data), priority, tags, due ' +
     'date, whether it is done and when, whether it is in Focus, the room it is filed under, and its linked sessions ' +
     '(each session’s status and room when it is in your scope). Filter by done or not, priority, a tag, a room ' +
-    '(roomId, its sub-rooms included), or a text in the title, description or tags. A room session sees only its ' +
-    'room’s tasks. 100 to a page, up to 500; pass nextCursor back as cursor.',
+    '(roomId, its sub-rooms included), or a text in the title, description or tags. Tasks nest under other tasks to any ' +
+    'depth: each has parentId (null at the top level) and subtasks (done and total under it, any depth); parentId lists ' +
+    'one task’s direct subtasks, topLevel only the top ones. A room session sees only its room’s tasks. 100 to a page, up to 500; pass nextCursor back as cursor.',
   risk: 'read',
   phase: 1,
   input: {
@@ -141,6 +161,8 @@ const agendaList = defineTool({
     tag: z.string().trim().min(1).max(100).optional().describe('Only tasks with this tag (any case).'),
     query: z.string().trim().min(1).max(200).optional().describe('Only tasks with this text in the title, description or tags (any case).'),
     roomId: z.string().trim().min(1).max(200).optional().describe('Only tasks filed under this room or its sub-rooms.'),
+    parentId: z.string().trim().min(1).max(200).optional().describe('Only the direct subtasks of this task.'),
+    topLevel: z.boolean().optional().describe('Only tasks that sit under no other task.'),
     cursor: CURSOR_INPUT,
     limit: limitInput(PAGE_MAX, PAGE_DEFAULT),
   },
@@ -152,6 +174,7 @@ const agendaList = defineTool({
       return task === null ? [] : [task];
     });
     const found = all.filter((t) => matches(t, args, ctx));
+    const progress = subtaskProgressOf(all);
     const page = pageOf(found.length, args.cursor, args.limit ?? PAGE_DEFAULT);
     const shown = found.slice(page.start, page.end);
     const data = {
@@ -176,6 +199,8 @@ const agendaList = defineTool({
           superfocused: t.superfocused,
           room: t.room,
           roomId: t.roomId,
+          parentId: t.parentId,
+          subtasks: progress(t.id),
           sessions: t.sessions.map((l) => ({ ...l, title: fenced(`agenda:${t.id}`, 'session-title', l.title, 120).value })),
           createdAt: t.createdAt,
           updatedAt: t.updatedAt,
@@ -194,6 +219,8 @@ const agendaList = defineTool({
         JSON.stringify(oneLine(t.title, ROW_TEXT)),
         t.tags.length > 0 ? t.tags.map((tag) => `#${tag}`).join(' ') : null,
         t.room === null ? null : `in ${JSON.stringify(oneLine(t.room, 60))}`,
+        t.parentId === null ? null : `under ${t.parentId}`,
+        progress(t.id).total === 0 ? null : `${progress(t.id).done}/${progress(t.id).total} subtasks done`,
         t.sessions.length > 0 ? `${plural(t.sessions.length, 'session')}: ${t.sessions.map((l) => `${l.sessionId.slice(0, 8)} ${l.status ?? (l.computer ? `on ${oneLine(l.computer, 30)}` : '?')}`).join(', ')}` : null,
       ]
         .filter((p): p is string => p !== null)

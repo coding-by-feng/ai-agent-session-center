@@ -8,16 +8,22 @@ import SharingDefault from './SharingDefault';
 
 let calls: Array<{ url: string; method: string; body?: unknown }> = [];
 let serverOn = false;
+let secretsOn = false;
 
 beforeEach(() => {
   calls = [];
   serverOn = false;
+  secretsOn = false;
   vi.mocked(showToast).mockClear();
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     calls.push({ url, method, body });
     if (url === '/api/sharing-default' && method === 'PUT') serverOn = (body as { shareNewSessions: boolean }).shareNewSessions;
+    if (url === '/api/phone-secrets') {
+      if (method === 'PUT') secretsOn = (body as { showSecretsOnPhones: boolean }).showSecretsOnPhones;
+      return new Response(JSON.stringify({ ok: true, showSecretsOnPhones: secretsOn }), { status: 200 });
+    }
     if (url === '/api/sessions/share-all') return new Response(JSON.stringify({ ok: true, shared: 3 }), { status: 200 });
     return new Response(JSON.stringify({ ok: true, shareNewSessions: serverOn }), { status: 200 });
   }));
@@ -47,5 +53,18 @@ describe('SharingDefault', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Share all open sessions now' }));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith('Shared 3 open sessions with your devices', 'success'));
     expect(calls.some((c) => c.url === '/api/sessions/share-all' && c.method === 'POST')).toBe(true);
+  });
+});
+
+describe('Show secret files on my phones', () => {
+  it('starts off, then turns on through the Mac and says so', async () => {
+    render(<SharingDefault />);
+    const sw = await screen.findByRole('switch', { name: 'Show secret files on my phones' });
+    await waitFor(() => expect(sw).not.toBeDisabled());
+    expect(sw).not.toBeChecked();
+    fireEvent.click(sw);
+    await waitFor(() => expect(sw).toBeChecked());
+    expect(calls.find((c) => c.url === '/api/phone-secrets' && c.method === 'PUT')?.body).toEqual({ showSecretsOnPhones: true });
+    expect(showToast).toHaveBeenCalledWith(expect.stringMatching(/phones now show secret files/), 'success');
   });
 });

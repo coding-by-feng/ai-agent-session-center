@@ -74,7 +74,7 @@ async function within<T>(work: (signal: AbortSignal) => Promise<T>, ms: number, 
 export async function reach(
   deps: Pick<ShellDeps, 'requester'>, mac: SavedMac, onTry?: (c: Candidate) => void,
 ): Promise<Candidate | null> {
-  return pickPreferred(candidates(mac), probeWith(deps), onTry);
+  return pickPreferred(candidates(mac), probeWith(deps), onTry, mac.lastPath);
 }
 
 // ── Pairing ──────────────────────────────────────────────────────────────

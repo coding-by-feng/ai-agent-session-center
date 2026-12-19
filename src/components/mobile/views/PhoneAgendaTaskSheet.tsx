@@ -34,6 +34,7 @@ import TextArea from '@/components/ui/TextArea';
 import TextInput from '@/components/ui/TextInput';
 import type { AgendaPriority, AgendaTask, Session } from '@/types';
 import PhoneDateInput from './PhoneDateInput';
+import { TaskFormatted, TaskRoomField, TaskSubtasks } from './PhoneAgendaTaskExtras';
 import styles from '@/styles/modules/PhoneViews.module.css';
 import own from '@/styles/modules/PhoneAgenda.module.css';
 
@@ -47,7 +48,17 @@ interface Props {
   task?: AgendaTask;
   move?: MoveContext | null;
   onClose: () => void;
+  /** Open another task in this sheet (its parent or a subtask). */
+  onOpenTask?: (id: string) => void;
 }
+
+/** Dec 19 2026 (plan D4): the status worth a word on a linked session, as the desktop's chips say it. */
+const LINK_STATUS_WORDS: Partial<Record<Session['status'], string>> = {
+  prompting: 'working',
+  working: 'working',
+  approval: 'needs approval',
+  input: 'needs answer',
+};
 
 /** Live sessions a phone may queue into or link, newest work first. */
 function liveTargets(sessions: Iterable<Session>): Session[] {
@@ -56,7 +67,7 @@ function liveTargets(sessions: Iterable<Session>): Session[] {
     .sort((a, b) => (b.lastActivityAt ?? 0) - (a.lastActivityAt ?? 0));
 }
 
-export default function PhoneAgendaTaskSheet({ task, move, onClose }: Props) {
+export default function PhoneAgendaTaskSheet({ task, move, onClose, onOpenTask }: Props) {
   const createTask = useAgendaStore((s) => s.createTask);
   const updateTask = useAgendaStore((s) => s.updateTask);
   const deleteTask = useAgendaStore((s) => s.deleteTask);
@@ -120,10 +131,13 @@ export default function PhoneAgendaTaskSheet({ task, move, onClose }: Props) {
             <Field label="Tags, comma-separated" className={styles.sheetField}>
               <TextInput value={tags} onChange={(e) => setTags(e.target.value)} placeholder="work, home" />
             </Field>
+            {task && <TaskRoomField task={task} />}
             <Field label="Details" className={styles.sheetField}>
               <TextArea value={details} onChange={(e) => setDetails(e.target.value)} rows={4} maxLength={5000} />
             </Field>
+            {task && <TaskFormatted task={task} />}
             {task && <TaskLinks task={task} />}
+            {task && onOpenTask && <TaskSubtasks task={task} onOpenTask={onOpenTask} />}
             {task && <TaskSessions task={task} onLink={() => setPicker('link')} />}
             {task && (
               <div className={own.sheetButtons}>
@@ -217,6 +231,7 @@ function TaskSessions({ task, onLink }: { task: AgendaTask; onLink: () => void }
             const live = sessions.get(link.sessionId);
             const ended = !live || live.status === 'ended';
             const name = live ? sessionDisplayTitle(live) || link.title : link.title;
+            const word = !ended && live ? LINK_STATUS_WORDS[live.status] : undefined;
             return (
               <li key={link.sessionId} className={own.chip} data-ended={ended || undefined}>
                 <button
@@ -226,6 +241,7 @@ function TaskSessions({ task, onLink }: { task: AgendaTask; onLink: () => void }
                   onClick={() => { if (!ended && live) open(sessionPath(link.sessionId, sessionHasChat(detectCli(live)) ? 'chat' : 'terminal')); }}
                 >
                   ⌁ {ended ? `${name} (ended)` : name}
+                  {word && <span className={own.linkStatus} data-attention={live?.status === 'approval' || live?.status === 'input' || undefined}>{` · ${word}`}</span>}
                 </button>
                 <IconButton label="Unlink" ariaLabel={`Unlink ${name}`} tooltip={false} className={own.unlink} onClick={() => void unlinkSession(task.id, link.sessionId)}>✕</IconButton>
               </li>

@@ -2,7 +2,7 @@
 // server/cloud/agendaSyncRouter.ts). Reachable only on the Mac that runs AASC: the RESOURCES gate answers a plain
 // 404 to every other device.
 import { z } from 'zod';
-import type { AgendaSyncMode, AgendaSyncStatus } from '@/types/agendaSync';
+import type { AgendaSyncStatus } from '@/types/agendaSync';
 
 const StatusSchema: z.ZodType<AgendaSyncStatus> = z.object({
   state: z.enum(['off', 'synced', 'pending', 'offline', 'paused', 'needs-sign-in', 'unsupported']),
@@ -12,6 +12,7 @@ const StatusSchema: z.ZodType<AgendaSyncStatus> = z.object({
   unsendable: z.number().int().nonnegative(),
   message: z.string().nullable(),
   accountChanged: z.boolean(),
+  signedIn: z.boolean().optional(),
 });
 
 export class AgendaSyncApiError extends Error {
@@ -42,7 +43,4 @@ async function call(path: string, method: 'GET' | 'POST', body?: unknown, signal
 
 export const agendaSyncApi = {
   status: (signal?: AbortSignal) => call('', 'GET', undefined, signal),
-  enable: (mode: AgendaSyncMode) => call('/enable', 'POST', { mode }),
-  disable: () => call('/disable', 'POST'),
-  syncNow: () => call('/sync', 'POST'),
 };

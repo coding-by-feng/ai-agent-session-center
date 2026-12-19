@@ -107,7 +107,7 @@ function ActionsSheet({
   onOpenInfo?: () => void;
   onOpenTerminal?: () => void;
 }) {
-  const { busy, copy, resume } = useSessionActions();
+  const { busy, copy, resume, setPinned } = useSessionActions();
   const id = session.sessionId;
   const canMoveUp = useSessionStore((st) => pinnedMoveOrder(st.sessions.values(), id, -1) !== null);
   const canMoveDown = useSessionStore((st) => pinnedMoveOrder(st.sessions.values(), id, 1) !== null);
@@ -136,6 +136,8 @@ function ActionsSheet({
         <ListRow title="Rename" chevron onClick={to('rename')} />
         <ListRow title="Remark" chevron onClick={to('remark')} />
         <ListRow title="Move to room" chevron onClick={to('move-room')} />
+        {/* Dec 19 2026 (plan D3): the long-press menu's Pin, here too. */}
+        <ListRow title={session.pinned ? 'Unpin' : 'Pin'} subtitle={session.pinned ? 'Out of the Pinned frame' : 'Into the Pinned frame'} onClick={() => void setPinned(session, !session.pinned)} />
         {canMoveUp && <ListRow title="Move up in Pinned" onClick={step(-1)} />}
         {canMoveDown && <ListRow title="Move down in Pinned" onClick={step(1)} />}
       </ListSection>

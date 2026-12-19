@@ -1,5 +1,6 @@
 // apiRouter.ts — Express router for all API endpoints
-import { agendaForClient, applyAgendaToggle, applyAgendaUpdate, supersededSuperfocus } from './agendaTaskChanges.js';
+import { sessionDisplayTitle } from '../src/lib/sessionDisplayTitle.js';
+import { agendaForClient, agendaParentProblem, applyAgendaToggle, applyAgendaUpdate, remoteLinkProblem, reparentedChildren, supersededSuperfocus } from './agendaTaskChanges.js';
 import { agendaRoomRef } from '../src/lib/agendaRooms.js';
 import type { AgendaTask, AgendaTaskRoom } from '../src/types/agenda.js';
 import { noteAgendaDelete, noteAgendaWrite } from './agendaSyncHooks.js';
@@ -25,6 +26,7 @@ import { config as serverConfig, CONFIG_PATH as SERVER_CONFIG_PATH, CONFIG_DIR a
 import { saveServerConfigKeys } from './mobile/accountEnrollSetting.js';
 import { getLocalIP } from './networkInfo.js';
 import { isShareNewSessionsOn, setShareNewSessions } from './shareDefault.js';
+import { createPhoneSecretsRouter } from './mobile/phoneSecretsSetting.js';
 import { isHeadless } from './edition.js';
 import { isPasswordEnabled, getTokenLineage, isLineageAlive, extractToken } from './authManager.js';
 import { createTerminal, closeTerminal, closeTerminalAndWait, isTmuxBackedTerminal, getTerminals, listSshKeys, listTmuxSessions, writeToTerminal, writeWhenReady, maybeInjectUltracode, attachToTmuxPane, consumePendingLink, prefillTerminalOutput, setReplayBufferBytes, getTerminalSessionId } from './sshManager.js';
@@ -55,7 +57,7 @@ import { centralEscBook } from './mcp/escHold.js';
 import { clearTerminalOutput, getForegroundProcess, readTerminalScreenCells } from './sshManager.js';
 import { isSendPending, noteTerminalWrite, noteTypedInput, peekInputBox, takeInputBox, typedImagePaths, type TakeRefusal, type TakenImage } from './inputBoxCapture.js';
 import { readClaudeImage } from './claudeImageCache.js';
-import { isAgentProcessName } from './mobile/phoneProfile.js';
+import { isAgentProcessName, launchFolderDecision } from './mobile/phoneProfile.js';
 import { terminalHeard } from './heardTerminals.js';
 import { QUEUE_IMAGES_DIR, queueImageId } from './queueImages.js';
 import { createQueueMediaRouter } from './queueMediaRouter.js';
@@ -237,8 +239,19 @@ export function requireVisibleSession(req: Request, res: Response, next: NextFun
   if (fixedGate) { fixedGate(req, res, next); return; }
   const id = str(req.params.id);
   if (canSeeSession(false, getSession(id))) { next(); return; }
+  // Dec 19 2026 (plan D12): Resume of an archived session that was shared when archived. Its card is gone from
+  // memory, so only its row can say so; nothing else about a session that is not live passes here.
+  if (req.method === 'POST' && req.path === '/resume' && !getSession(id) && sharedArchivedRow(id)) { next(); return; }
   log.warn('api', `Blocked remote ${req.method} ${req.path} — session hidden`);
   res.status(404).json({ error: 'Session not found' });
+}
+
+function sharedArchivedRow(id: string): boolean {
+  try {
+    return db.isSharedArchivedRow(id);
+  } catch {
+    return false;
+  }
 }
 
 router.use('/sessions/:id', requireVisibleSession);
@@ -314,6 +327,33 @@ try {
 
 function isLocalHost(host: string): boolean {
   return !host || LOCAL_HOSTS.has(host);
+}
+
+/**
+ * Does this host name this machine, however it is spelled (case, a trailing dot, any 127.x, a mapped IPv4)?
+ * The remote folder rule (F-1) uses it, so `LocalHost` or the Mac's own LAN address is never an SSH way round.
+ */
+const LOCAL_HOSTS_LOWER = new Set([...LOCAL_HOSTS].map((h) => h.toLowerCase()));
+function isThisMachineHost(host: string): boolean {
+  const h = host.trim().toLowerCase().replace(/\.$/, '').replace(/^\[|\]$/g, '').replace(/^::ffff:/, '');
+  return !h || LOCAL_HOSTS_LOWER.has(h) || /^127\./.test(h);
+}
+
+/**
+ * May a remote device resume this conversation? Not one known to be hidden from it: a live card it can't see, or a
+ * row archived while hidden. A row with no card and no archive mark can't say (only archiving records sharing on the
+ * row), and a remote workspace restore after its clear-all resumes exactly those, so it passes on to the folder rule.
+ * A remote device is never shown a hidden session's id, so that gap needs the id from somewhere else.
+ */
+function remoteMayResume(resumeId: string): boolean {
+  const live = getSession(resumeId);
+  if (live) return canSeeSession(false, live);
+  try {
+    const row = db.getSessionRow(resumeId);
+    return !(row && row.archived_at != null && row.remote_visible !== 1);
+  } catch {
+    return false;
+  }
 }
 
 // ---- Zod Validation Schemas ----
@@ -800,6 +840,8 @@ const agendaCreateSchema = z.object({
   dueDate: z.string().optional(),
   // The room it is filed under (Dec 18 2026): one of this Mac's room ids (src/lib/agendaRooms.ts).
   roomId: z.string().min(1).max(200).optional(),
+  // The task it sits under (Dec 19 2026), any depth: see agendaParentProblem.
+  parentId: z.string().min(1).max(200).optional(),
 });
 
 /** A paired computer's id in an agenda link (remote-computers.md): plain text, capped. */
@@ -831,6 +873,8 @@ const agendaUpdateSchema = z.object({
   ]).optional(),
   // File it under one of this Mac's rooms (Dec 18 2026), or null for Ungrouped.
   roomId: z.string().min(1).max(200).nullable().optional(),
+  // Move it under another task (Dec 19 2026), or null for the top level.
+  parentId: z.string().min(1).max(200).nullable().optional(),
 });
 
 /** The rooms this request's device may see: every room on this Mac, else what GET /rooms shows it (roomsViewFor). */
@@ -1253,6 +1297,8 @@ async function resumeFromHistory(sessionId: string, req: Request, res: Response,
     ...(ask?.pinned ? { pinned: true } : {}),
     ...(ask?.remark ? { remark: ask.remark } : {}),
     ...(ask?.autoConfirmTrust === false ? { autoConfirmTrust: false as const } : {}),
+    // Dec 19 2026 (plan D12): an archived session that was shared comes back shared, so the device that resumed it sees it.
+    ...(row.archived_at != null && row.remote_visible === 1 ? { remoteVisible: true } : {}),
   };
 
   try {
@@ -2216,7 +2262,10 @@ router.post('/sessions/:id/kill', async (req: Request, res: Response) => {
   // A central's kill never signals a pid (Ruling P5-33): the pgrep fallback killed eight live sessions on Oct 8, and a
   // hook-reported pid can be stale, reused or planted. It ends the session only by closing the card's own managed
   // terminal and waiting for what ran in it; anything else is refused here, before anything changes.
-  const fromCentral = clientIdFromRequest(req).startsWith(MCP_CLIENT_PREFIX);
+  // A person at a paired computer's window (`peer:`, peer control Part A, Dec 19 2026) gets the same rule: a peer
+  // that sees only shared sessions must never reach a process by a pid scan that can match an unshared one.
+  const killerId = clientIdFromRequest(req);
+  const fromCentral = killerId.startsWith(MCP_CLIENT_PREFIX) || killerId.startsWith('peer:');
   if (fromCentral) {
     const refusal = centralKillRefusal(sessionId, mem, body.expectTerminalId);
     if (refusal) {
@@ -2364,6 +2413,12 @@ async function finishArchive(
     log.warn('api', `Archive of ${sessionId.slice(0, 8)} not recorded: ${e instanceof Error ? e.message : String(e)}`);
   }
   if (!marked) return false;
+  // Dec 19 2026 (plan D12): the card leaves memory now, so its row keeps whether remote devices could see it.
+  try {
+    db.setSessionRowRemoteVisible(sessionId, session?.remoteVisible === true);
+  } catch (e: unknown) {
+    log.warn('api', `Archive of ${sessionId.slice(0, 8)}: sharing not recorded: ${e instanceof Error ? e.message : String(e)}`);
+  }
   deleteSessionFromMemory(sessionId);
   try {
     const { broadcast } = await import('./wsManager.js');
@@ -2759,6 +2814,9 @@ router.put('/sharing-default', (req: Request, res: Response) => {
   res.json({ ok: true, shareNewSessions: on });
 });
 
+// "Show secret files on my phones" (Dec 18 2026, by request) — this Mac only (mobile/phoneSecretsSetting.ts).
+router.use(createPhoneSecretsRouter(requestIsLocal, (on) => log.info('api', `Show secret files on phones: ${on ? 'on' : 'off'}`)));
+
 /** Share every open session at once (the setting covers only sessions that appear later). */
 router.post('/sessions/share-all', async (req: Request, res: Response) => {
   if (!requestIsLocal(req)) { res.status(404).json({ error: 'Not found' }); return; }
@@ -2981,6 +3039,31 @@ router.post('/terminals', async (req: Request, res: Response) => {
   if (centralAsk?.kind === 'new' && !requestIsLocal(req)) {
     res.status(403).json({ ok: false, error: CENTRAL_LOCAL_ONLY });
     return;
+  }
+  // Plan 18 F-1 (Dec 19 2026): a remote sign-in (password, paired computer, a paired phone after its own rule)
+  // starts a session on this Mac only in a known or shared project folder, or a non-hidden, non-private folder
+  // under home, never home itself; and in the real folder that was checked. This Mac itself is not narrowed.
+  if (!requestIsLocal(req) && body.resumeSessionId && !remoteMayResume(body.resumeSessionId)) {
+    res.status(404).json({ ok: false, error: 'Session not found' });
+    return;
+  }
+  if (!requestIsLocal(req) && isThisMachineHost(body.host || '') && res.locals.phoneLaunchChecked !== true) {
+    const shared = Object.values(getAllSessions())
+      .filter((s) => canSeeSession(false, s))
+      .map((s) => s.projectPath)
+      .filter((p): p is string => typeof p === 'string' && p !== '');
+    const known = listKnownProjects();
+    const folder = launchFolderDecision(body.workingDir || '', [...known, ...shared], homedir(), known);
+    if (!folder.ok) {
+      log.warn('api', `Refused a remote session start: ${folder.reason}`);
+      res.status(403).json({ ok: false, code: 'FOLDER_NOT_ALLOWED', error: folder.reason });
+      return;
+    }
+    body.workingDir = folder.workingDir;
+    body.requireExistingDir = true;
+    // In a folder Claude Code has never worked in, the person answers its trust prompt (its hooks and MCP
+    // servers run once trusted); the dashboard doesn't confirm it for a remote device, as for a phone.
+    if (!folder.known) res.locals.phoneUntrustedFolder = true;
   }
   if (centralAsk?.kind === 'plain') logCentralDropped(restoredSessionLabel(body), centralAsk.centralId, centralAsk.reason);
   const wantsCentral = centralAsk !== null && centralAsk.kind !== 'plain';
@@ -3884,6 +3967,15 @@ const dailyReviewService = createDailyReviewService({
   getSummary: (day) => db.getDailySummary(day),
   saveSummary: (row) => db.saveDailySummary(row),
   runModel: (prompt) => runPrint('claude', SUMMARIZE_CLAUDE_ARGS, prompt, DAILY_SUMMARY_TIMEOUT_MS),
+  // Dec 19 2026 (plan D14): /shared-daily-review lists a session only while a remote device may see it
+  // (live and shared, or archived while shared).
+  isShared: (id) => canSeeSession(false, getSession(id)) || sharedArchivedRow(id),
+  // The shared day names only rooms a remote device may see (roomsViewFor), never a hidden room's name.
+  sharedRoomOf: () => {
+    const byId = new Map<string, string>();
+    for (const room of roomsViewFor(currentRooms(), false, getSession)) for (const id of room.sessionIds) if (!byId.has(id)) byId.set(id, room.name);
+    return (id) => byId.get(id) ?? null;
+  },
 });
 router.use(dailyReviewService.router);
 
@@ -5211,6 +5303,11 @@ router.post('/agenda', (req: Request, res: Response) => {
       res.status(400).json({ success: false, error: 'There is no room with that id' });
       return;
     }
+    const parentProblem = agendaParentProblem(body.parentId === undefined ? [] : db.getAllAgendaTasks(), undefined, body.parentId);
+    if (parentProblem) {
+      res.status(400).json({ success: false, error: parentProblem });
+      return;
+    }
     const now = new Date().toISOString();
     const task = {
       id: body.id ?? crypto.randomUUID(),
@@ -5220,6 +5317,7 @@ router.post('/agenda', (req: Request, res: Response) => {
       tags: body.tags,
       dueDate: body.dueDate,
       ...(room ? { room } : {}),
+      ...(body.parentId ? { parentId: body.parentId } : {}),
       completed: false,
       createdAt: now,
       updatedAt: now,
@@ -5239,11 +5337,6 @@ router.put('/agenda/:id', (req: Request, res: Response) => {
   const body = validateBody(agendaUpdateSchema, req.body, res);
   if (!body) return;
   const isLocal = requestIsLocal(req);
-  // A remote device reads only the links it may see, and links nothing: the phone shows them read-only.
-  if (!isLocal && (body.linkSession !== undefined || body.unlinkSession !== undefined)) {
-    res.status(403).json({ success: false, error: 'Session links are changed on this computer only' });
-    return;
-  }
   try {
     const id = str(req.params.id);
     const existing = db.getAgendaTaskById(id);
@@ -5251,9 +5344,25 @@ router.put('/agenda/:id', (req: Request, res: Response) => {
       res.status(404).json({ success: false, error: 'Task not found' });
       return;
     }
+    // A remote device reads only the links it may see, and changes only those (Dec 19 2026: was a 403 for every one).
+    const linkProblem = isLocal ? null : remoteLinkProblem(body, (sid) => canSeeSession(false, getSession(sid)), existing.sessions);
+    if (linkProblem) {
+      res.status(linkProblem.status).json({ success: false, error: linkProblem.error });
+      return;
+    }
+    // Its link's name is the session's own, never one a remote device typed.
+    if (!isLocal && body.linkSession) {
+      const named = sessionDisplayTitle(getSession(body.linkSession.sessionId)).slice(0, 120);
+      if (named) body.linkSession = { ...body.linkSession, title: named };
+    }
     const room = agendaRoomFor(body.roomId, req);
     if (room === 'unknown') {
       res.status(400).json({ success: false, error: 'There is no room with that id' });
+      return;
+    }
+    const parentProblem = agendaParentProblem(body.parentId == null ? [] : db.getAllAgendaTasks(), id, body.parentId);
+    if (parentProblem) {
+      res.status(400).json({ success: false, error: parentProblem });
       return;
     }
     const { roomId: _roomId, ...changes } = body;
@@ -5283,6 +5392,8 @@ router.delete('/agenda/:id', (req: Request, res: Response) => {
       return;
     }
     db.deleteAgendaTask(id);
+    // Its subtasks move up to its own parent (Dec 19 2026). Not a cloud write: the cloud does not carry the parent.
+    for (const child of reparentedChildren(db.getAllAgendaTasks(), existing)) db.upsertAgendaTask(child);
     noteAgendaDelete(id);
     announceAgendaChange();
     res.json({ ok: true });

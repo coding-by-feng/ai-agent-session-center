@@ -15,6 +15,8 @@ import { AGENDA_TOGGLE_EVENT } from '@/lib/agendaToggle';
 import { IS_LITE } from '@/lib/edition';
 import { useQuickCreateStore } from '@/stores/quickCreateStore';
 import { isPopoutWindow } from '@/lib/windowRole';
+import { stepScope } from '@/lib/computerScope';
+import { useComputerFilterStore, useRemoteChecksStore } from '@/stores/remoteChecksStore';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -154,6 +156,15 @@ function dispatchAction(actionId: string): void {
       if (useUiStore.getState().activeModal) return;
       document.dispatchEvent(new CustomEvent(DEVICES_SWITCH_EVENT));
       break;
+    case 'prevComputer':
+    case 'nextComputer': {
+      // The strip's Computer filter: All · This Mac · each other computer, wrapping (plan Part B).
+      if (useUiStore.getState().activeModal || isPopoutWindow()) return;
+      const { computers } = useRemoteChecksStore.getState();
+      const filters = useComputerFilterStore.getState();
+      filters.setFilter(stepScope(filters.filter, computers, actionId === 'nextComputer' ? 1 : -1));
+      break;
+    }
     case 'toggleAgenda':
       // useAgendaToggle (App.tsx, inside the router) navigates. A pop-out has no AGENDA.
       if (useUiStore.getState().activeModal || isPopoutWindow()) return;

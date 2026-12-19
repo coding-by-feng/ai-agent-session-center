@@ -20,6 +20,8 @@ import { offeredChoices, waitingCardModel } from '@/lib/chat/waitingCardModel';
 import { choiceKey, useRequestAnswer } from './useRequestAnswer';
 import { BellIcon, ContinueIcon, DoneIcon, QuestionIcon, TerminalIcon, WarningIcon } from './chatIcons';
 import styles from '@/styles/modules/mobile/Inbox.module.css';
+import { proceedShown } from '@/lib/sessionStatusStyle';
+import { proceedNow } from '@/lib/chat/proceedNow';
 
 export interface InboxItemRowProps {
   item: InboxItem;
@@ -131,6 +133,14 @@ export default function InboxItemRow({ item, session, now, unread, onOpen, onRea
       {item.command && <pre className={styles.command} tabIndex={0} aria-label="The command" data-testid="inbox-command">{item.command}</pre>}
       {(item.kind === 'approval' || item.kind === 'question') && session && (
         <Answers item={item} session={session} onOpen={onOpen} onRead={onRead} />
+      )}
+      {/* Dec 19 2026 (plan D2): a finished turn that asks to proceed, answered here in one tap. */}
+      {item.kind === 'finished' && session && proceedShown(session) && (
+        <div className={styles.actions}>
+          <Button small variant="primary" onClick={() => { onRead(item.id); void proceedNow(session.sessionId); }} aria-label={`Proceed: send “proceed” to ${item.title}`}>
+            Proceed
+          </Button>
+        </div>
       )}
       {item.kind === 'alert' && (
         <>

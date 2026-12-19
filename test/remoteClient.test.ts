@@ -425,6 +425,33 @@ describe('sharedCounts', () => {
 describe('sharedSnapshot', () => {
   const NOW = 1_800_000_000_000;
 
+  it('reads a team computer through Peer Control when its gate answers 404 (plan Part E)', async () => {
+    const rows = [
+      { id: 'a', title: 'API refactor', status: 'working', cli: 'claude', needsYou: false, lastActivityAt: NOW - 5, level: 'act', files: 'read' },
+      { id: 'b', title: 'Deploy', status: 'approval', cli: 'codex', needsYou: true, lastActivityAt: NOW, level: 'read' },
+    ];
+    const { fetch, calls } = fakeFetch((url) => (url.endsWith('/api/sessions')
+      ? { status: 404, body: { error: 'Not found' } }
+      : { status: 200, body: { success: true, data: { level: 'act', sessions: rows, hidden: 0 } } }));
+    // Any other computer's 404 stays a plain "no counts", with no extra call.
+    expect(await sharedSnapshot(deps(fetch), LAN, SESSION_TOKEN)).toBeNull();
+    expect(calls).toHaveLength(1);
+    calls.length = 0;
+    const out = await sharedSnapshot(deps(fetch), LAN, SESSION_TOKEN, { teamMember: true });
+    expect(calls.map((c) => c.url)).toEqual([`${LAN}/api/sessions`, `${LAN}/api/peer-control/sessions`]);
+    expect(calls[1].headers.Authorization).toBe(`Bearer ${SESSION_TOKEN}`);
+    expect(out).toEqual({
+      sharedSessions: 2,
+      needsYou: 1,
+      sessions: [
+        { id: 'b', title: 'Deploy', status: 'approval', agent: 'codex', lastActivityAt: NOW },
+        { id: 'a', title: 'API refactor', status: 'working', agent: 'claude', lastActivityAt: NOW - 5 },
+      ],
+    });
+    const { fetch: refused } = fakeFetch(() => ({ status: 404, body: {} }));
+    expect(await sharedSnapshot(deps(refused), LAN, SESSION_TOKEN, { teamMember: true })).toBeNull();
+  });
+
   it('gives the counts and a slim summary of each listed session, newest first', async () => {
     const body = {
       a: { sessionId: 'a', title: 'API refactor', projectName: 'api', status: 'working', cliSource: 'claude', lastActivityAt: NOW - 120_000 },

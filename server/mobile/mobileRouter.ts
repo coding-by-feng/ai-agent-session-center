@@ -36,6 +36,7 @@ import type { BackendCodeOutcome, PhoneBackendCodes } from './phoneBackendCode.j
 import type { CloudPhoneAudit } from './cloudPhoneAudit.js';
 import type { PhonePathLog } from './phonePathLog.js';
 import type { AccountEnroll, AccountEnrollRefusal } from './accountEnroll.js';
+import { MAX_REVIEW_LINK_DAYS, MAX_REVIEW_LINK_USES, ReviewLinkLimitError, type ReviewLinks } from './reviewLinks.js';
 
 /** Review M4: account enrolls running at once, per client address and in all. Each one may wait on the cloud. */
 export const MAX_ENROLLS_PER_IP = 1;
@@ -73,6 +74,8 @@ export interface MobileRouterDeps {
   isPhoneOnline?: (deviceId: string) => boolean;
   /** A paired computer has a live socket; computers carry no phone deviceId (wsManager isPairedComputerOnline). */
   isComputerOnline?: (deviceId: string) => boolean;
+  /** Review links (reviewLinks.ts): long-lived self-approving links for a computer. Omitted: none offered. */
+  reviewLinks?: ReviewLinks;
   /** The dashboard's own sign-in check (authMiddleware), required on desktop routes. */
   requireSession: RequestHandler;
   /** Mint the normal one-hour session token, bound to the device. */
@@ -151,6 +154,16 @@ function chosenTarget(target: PairingTarget, include: readonly AddressKind[]): P
 }
 
 const CodeRef = z.string().regex(/^[0-9a-f]{32}$/);
+
+/** A review link: how long it works, how many computers may pair with it, and the addresses it names. */
+const ReviewLinkBody = z.object({
+  days: z.number().int().min(1).max(MAX_REVIEW_LINK_DAYS),
+  uses: z.number().int().min(1).max(MAX_REVIEW_LINK_USES),
+  label: z.string().trim().min(1).max(80).optional(),
+  include: z.array(z.enum(ADDRESS_KINDS)).min(1).max(ADDRESS_KINDS.length)
+    .refine((kinds) => new Set(kinds).size === kinds.length, 'each address once')
+    .optional(),
+}).strict();
 
 const PairBody = z.object({
   code: z.string().min(4).max(32),
@@ -386,6 +399,68 @@ export function createMobileRouter(deps: MobileRouterDeps): Router {
       return;
     }
     res.json({ success: true });
+  });
+
+  // Review links (Dec 19 2026): for a reviewer nobody can watch for. Behind the /pairing gate above (this computer,
+  // signed in, or `aasc-server review-link` with the owner token). Computers only, no Allow, days not minutes.
+  router.post('/pairing/review-links', async (req, res) => {
+    if (!deps.reviewLinks) {
+      res.status(404).json({ error: 'Not found' });
+      return;
+    }
+    if (!pairingOffered() || !deps.isPasswordEnabled()) {
+      res.status(409).json({
+        error: 'Review links need pairing turned on and a dashboard password set.',
+        code: 'PAIRING_NOT_OFFERED',
+      });
+      return;
+    }
+    const body = ReviewLinkBody.safeParse(req.body ?? {});
+    if (!body.success) {
+      res.status(400).json({ error: `Give days (1–${MAX_REVIEW_LINK_DAYS}) and uses (1–${MAX_REVIEW_LINK_USES}); include lists lan, tailnet and public, each once` });
+      return;
+    }
+    const target = chosenTarget(await deps.pairingTarget(), body.data.include ?? ['lan', 'tailnet', 'public']);
+    if (!target.lan && !target.tailnet && !target.publicAddress) {
+      res.status(409).json({
+        error: 'This computer has none of the addresses you chose. Choose another, then try again.',
+        code: 'NO_PAIRING_ADDRESS',
+      });
+      return;
+    }
+    let made: ReturnType<ReviewLinks['create']>;
+    try {
+      made = deps.reviewLinks.create({ days: body.data.days, uses: body.data.uses, label: body.data.label });
+    } catch (err) {
+      if (err instanceof ReviewLinkLimitError) {
+        res.status(429).json({ error: err.message });
+        return;
+      }
+      throw err;
+    }
+    log.info('mobile', `Review link made: ${made.view.label}, ${made.view.usesLeft} uses, until ${new Date(made.view.expiresAt).toISOString()}`);
+    res.json({ success: true, data: { ...made.view, link: buildPairingLink(target, made.code), target } });
+  });
+
+  router.get('/pairing/review-links', (_req, res) => {
+    res.json({ success: true, data: { links: deps.reviewLinks?.list() ?? [] } });
+  });
+
+  // Revoking a review link also revokes every computer that paired through it.
+  router.delete('/pairing/review-links/:codeRef', (req, res) => {
+    const codeRef = CodeRef.safeParse(req.params.codeRef);
+    if (!codeRef.success) {
+      res.status(400).json({ error: 'Not a review link reference' });
+      return;
+    }
+    const deviceIds = deps.reviewLinks?.revoke(codeRef.data) ?? null;
+    if (deviceIds === null) {
+      res.status(404).json({ error: 'No such review link' });
+      return;
+    }
+    const revokedDevices = deviceIds.filter((id) => deps.deviceAuth.revoke(id)).length;
+    log.info('mobile', `Review link revoked with ${revokedDevices} computer(s)`);
+    res.json({ success: true, data: { revokedDevices } });
   });
 
   // What the desktop's address choices show before a link is made (Oct 28 2026).

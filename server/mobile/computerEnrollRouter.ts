@@ -11,7 +11,7 @@
 // is the backend's, its kind is always a computer, and the address the answer is bound to is this machine's to
 // say (boundAddress.ts), never a field here.
 
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { MACHINE_KEY_RE, MACHINE_TICKET_RE } from '../cloud/machines.js';
 import { boundAddressOf, type PublishedAddresses } from './boundAddress.js';
@@ -32,6 +32,11 @@ export interface ComputerEnrollRouterDeps {
   rateLimit: LoginRateLimit;
   /** Omitted: account computers are off on this server. */
   computerEnroll?: Pick<ComputerEnroll, 'enroll'>;
+  /**
+   * Plan Part E (Dec 19 2026): POST /enroll-member, a team member's device with a team ticket. The same gates and
+   * exchange; the record it makes reaches only what the team's grants allow (server/groups/). Omitted: off.
+   */
+  memberEnroll?: Pick<ComputerEnroll, 'enroll'>;
   /** The public and Tailscale addresses this machine publishes, which a Host may name (boundAddress.ts). Omitted: none. */
   publishedAddresses?: () => Promise<PublishedAddresses | null>;
 }
@@ -48,11 +53,15 @@ const ACCOUNT_ENROLL_OFF = {
   error: 'This computer doesn’t let your account’s computers connect. Pair with a link instead.',
   code: 'ACCOUNT_ENROLL_OFF',
 } as const;
+const TEAM_ENROLL_OFF = {
+  error: 'This computer isn’t open to its teams right now.',
+  code: 'TEAM_ENROLL_OFF',
+} as const;
 
 /** A refused enroll as status + body. */
-function refusal(reason: ComputerEnrollRefusal): [number, Record<string, unknown>] {
+function refusal(reason: ComputerEnrollRefusal, off: Record<string, unknown> = ACCOUNT_ENROLL_OFF): [number, Record<string, unknown>] {
   switch (reason) {
-    case 'off': return [403, ACCOUNT_ENROLL_OFF];
+    case 'off': return [403, off];
     case 'not-this-machine': return [409, { error: 'This isn’t the computer the ticket names', code: 'NOT_THIS_MACHINE' }];
     case 'invalid':
     case 'expired':
@@ -75,15 +84,15 @@ export function createComputerEnrollRouter(deps: ComputerEnrollRouterDeps): Rout
   const { passwordGate, rateLimited } = createPublicGates(deps);
   const slots = createEnrollSlots(MAX_ENROLLS_PER_IP, MAX_ENROLLS_TOTAL);
 
-  router.post('/enroll-computer', async (req, res) => {
+  const handle = (enroller: Pick<ComputerEnroll, 'enroll'> | undefined, off: Record<string, unknown>) => async (req: Request, res: Response): Promise<void> => {
     if (!publicRequestAllowed(req, res) || !passwordGate(res) || rateLimited(req, res)) return;
     const parsed = EnrollComputerBody.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid enroll request' });
       return;
     }
-    if (!deps.computerEnroll) {
-      res.status(403).json(ACCOUNT_ENROLL_OFF);
+    if (!enroller) {
+      res.status(403).json(off);
       return;
     }
     const ip = clientIp(req);
@@ -93,9 +102,9 @@ export function createComputerEnrollRouter(deps: ComputerEnrollRouterDeps): Rout
       res.status(429).json({ error: 'Another device is connecting. Try again in a moment.', code: 'ENROLL_BUSY', retryAfter: ENROLL_BUSY_RETRY_S });
       return;
     }
-    let out: Awaited<ReturnType<typeof deps.computerEnroll.enroll>>;
+    let out: Awaited<ReturnType<ComputerEnroll['enroll']>>;
     try {
-      out = await deps.computerEnroll.enroll(
+      out = await enroller.enroll(
         { ...parsed.data, boundAddress: bound },
         { beforeRedeem: () => deps.rateLimit.record(ip) },
       );
@@ -103,13 +112,15 @@ export function createComputerEnrollRouter(deps: ComputerEnrollRouterDeps): Rout
       slots.release(ip);
     }
     if (!out.ok) {
-      const [status, body] = refusal(out.reason);
+      const [status, body] = refusal(out.reason, off);
       res.status(status).json(body);
       return;
     }
     deps.rateLimit.clear(ip);
     res.status(201).json({ success: true, data: out.answer });
-  });
+  };
+  router.post('/enroll-computer', handle(deps.computerEnroll, ACCOUNT_ENROLL_OFF));
+  router.post('/enroll-member', handle(deps.memberEnroll, TEAM_ENROLL_OFF));
 
   return router;
 }

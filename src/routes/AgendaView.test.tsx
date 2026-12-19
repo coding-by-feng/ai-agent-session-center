@@ -1,5 +1,5 @@
 // AgendaView.test.tsx — the AGENDA tab: quick add, cards, Focus, filters, the editor, the queue dialog, the keys.
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import type { AgendaTask, Session } from '@/types';
@@ -10,8 +10,6 @@ import { AGENDA_VIEW_KEY, readAgendaPrefs, useAgendaViewStore } from '@/stores/a
 import { useQueueStore } from '@/stores/queueStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useUiStore } from '@/stores/uiStore';
-import { useAgendaSyncStatusStore } from '@/lib/agendaSyncStatusStore';
-import { CLOUD_ACCOUNT_MODAL_ID } from '@/components/resources/cloud/CloudAccountButton';
 
 const iso = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000).toISOString();
 
@@ -461,27 +459,5 @@ describe('Superfocus', () => {
     show([task('c')]);
     expect(screen.getByText('Task c')).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Superfocus' })).toBeNull();
-  });
-});
-
-describe('empty AGENDA on a signed-in Mac with sync off (Dec 19 2026)', () => {
-  const off = (signedIn: boolean) => ({
-    state: 'off' as const, account: null, lastSyncAt: null, pending: 0, unsendable: 0, message: null, accountChanged: false, signedIn,
-  });
-  afterEach(() => useAgendaSyncStatusStore.setState({ status: null }));
-
-  it('says sync is off and opens the cloud account dialog, turning nothing on itself', () => {
-    useAgendaSyncStatusStore.setState({ status: off(true) });
-    show([]);
-    expect(screen.getByText(/Agenda sync is off on this computer/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Turn on agenda sync…' }));
-    expect(useUiStore.getState().activeModal).toBe(CLOUD_ACCOUNT_MODAL_ID);
-  });
-
-  it('keeps the plain empty state when signed out or with sync unknown', () => {
-    useAgendaSyncStatusStore.setState({ status: off(false) });
-    show([]);
-    expect(screen.getByText('Add your first task above.')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Turn on agenda sync…' })).toBeNull();
   });
 });

@@ -51,6 +51,7 @@ import { createCloudAliases, type CloudAliasesService } from './cloud/aliases.js
 import { createCloudAliasesRouter } from './cloud/aliasRouter.js';
 import { createRemoteAccessRouter } from './cloud/remoteAccessRouter.js';
 import { createMachinesRouter, type MachinesRoutesDeps } from './cloud/machinesRouter.js';
+import { createGroupsRouter, type GroupsRoutesDeps } from './cloud/groupsRouter.js';
 import { createAgendaSyncRouter } from './cloud/agendaSyncRouter.js';
 import type { AgendaSync } from './cloud/agendaSync.js';
 import { createAccountDevicesRouter } from './cloud/accountDevicesRouter.js';
@@ -70,8 +71,10 @@ export interface ResourceRouterDeps {
   remoteAccess?: RemoteAccess;
   /** Plan 18, stage 2: the account's computers, access tickets and this computer's account settings (/cloud/machines). */
   cloudMachines?: MachinesRoutesDeps;
+  /** Team accounts (Dec 19 2026, plan Part E): this account's teams and this computer's share (/cloud/groups). */
+  cloudGroups?: GroupsRoutesDeps;
   /** Agenda cloud sync (Dec 8 2026): its status and switch at /cloud/agenda. */
-  cloudAgenda?: Pick<AgendaSync, 'status' | 'enable' | 'disable' | 'syncNow'>;
+  cloudAgenda?: Pick<AgendaSync, 'status' | 'syncNow'>;
   /**
    * Plan 18, "Manage devices": called with the backend device id after DELETE /cloud/account/devices/:id succeeded,
    * so this machine drops its own record of that device at once (mobile/accountDeviceReconcile.ts).
@@ -276,6 +279,10 @@ export function createResourceRouter(deps: ResourceRouterDeps): Router {
   // Plan 18, stage 2: before the cloud block too, so nothing under /cloud/machines reaches the generic routers.
   if (deps.cloudMachines) {
     router.use('/cloud/machines', createMachinesRouter(deps.cloudMachines, isSameOriginWrite));
+  }
+  // Team accounts (plan Part E): before the cloud block too, for the same reason.
+  if (deps.cloudGroups) {
+    router.use('/cloud/groups', createGroupsRouter(deps.cloudGroups, isSameOriginWrite));
   }
   // Agenda sync (Dec 8 2026): ahead of the cloud block for the same reason.
   if (deps.cloudAgenda) {

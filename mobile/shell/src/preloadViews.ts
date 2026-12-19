@@ -3,7 +3,7 @@
 //
 // After the first computer opens, each other computer the session list would sign in to (allSessions.listableMacs:
 // active, not refused at every address, one row per shared address) is reached, signed in to with its own key, given
-// its session cookie, and its page loaded in its own hidden view (ComputerViews.preload), one at a time. Nothing is
+// its session cookie, and its page loaded in its own hidden view (ComputerViews.preload), all at once (Dec 19 2026). Nothing is
 // saved: the computer used last stays the one the user opened, and a refusal is only reported (`onRefused`) so the
 // key is never proved at that address again (each failed proof costs that computer a login-limit strike).
 // At most MAX_VIEWS views, the open one included. A computer that is off is skipped: its chip opens it as before.
@@ -48,8 +48,10 @@ export async function preloadOne(
 }
 
 /**
- * Every other computer worth loading, after `openId` opened, in the saved list's order, one at a time. `proceed`
- * stops the run (the app went elsewhere: a sign-in, a call, a reload). Answers what happened to each one tried.
+ * Every other computer worth loading, after `openId` opened, in parallel (Dec 19 2026: one at a time left the last
+ * one far behind on a slow network). `only` limits the run to those ids (a retry of the ones that were off).
+ * `proceed` is asked before each page is put in its view: once the app went elsewhere (a sign-in, a call, a reload)
+ * nothing more is loaded. Answers what happened to each one tried.
  */
 export async function preloadComputers(
   deps: PreloadDeps,
@@ -57,13 +59,17 @@ export async function preloadComputers(
   macs: readonly SavedMac[],
   openId: string,
   refused: readonly string[],
-  opts: { proceed: () => boolean; onRefused: (key: string) => void },
+  opts: { proceed: () => boolean; onRefused: (key: string) => void; only?: ReadonlySet<string> },
 ): Promise<Map<string, PreloadOutcome>> {
-  const done = new Map<string, PreloadOutcome>();
-  const others = listableMacs(macs, openId, refused).filter((m) => m.id !== openId).slice(0, MAX_VIEWS - 1);
-  for (const mac of others) {
-    if (!opts.proceed()) break;
-    done.set(mac.id, await preloadOne(deps, views, macs, mac, opts.onRefused));
-  }
-  return done;
+  const others = listableMacs(macs, openId, refused)
+    .filter((m) => m.id !== openId)
+    .slice(0, MAX_VIEWS - 1)
+    .filter((m) => !opts.only || opts.only.has(m.id));
+  if (!opts.proceed()) return new Map();
+  const gated: ComputerViews = {
+    ...views,
+    preload: (id, url) => (opts.proceed() ? views.preload(id, url) : Promise.resolve()),
+  };
+  const outcomes = await Promise.all(others.map((mac) => preloadOne(deps, gated, macs, mac, opts.onRefused)));
+  return new Map(others.map((mac, i) => [mac.id, outcomes[i]]));
 }

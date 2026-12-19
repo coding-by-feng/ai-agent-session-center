@@ -19,8 +19,9 @@ const PhonePrompts = lazy(() => import('../views/PhonePrompts'));
 const PhoneReview = lazy(() => import('../views/PhoneReview'));
 const PhoneAgenda = lazy(() => import('../views/PhoneAgenda'));
 const SavedPromptsView = lazy(() => import('./SavedPromptsView'));
+const PhoneDays = lazy(() => import('../views/PhoneDays'));
 
-export type LibraryPage = 'history' | 'prompts' | 'saved-prompts' | 'review' | 'agenda';
+export type LibraryPage = 'history' | 'prompts' | 'saved-prompts' | 'review' | 'agenda' | 'days';
 
 const PAGES: Record<LibraryPage, { title: string; view: ReactNode; embedded: boolean }> = {
   history: { title: 'History', view: <PhoneHistory />, embedded: true },
@@ -28,6 +29,7 @@ const PAGES: Record<LibraryPage, { title: string; view: ReactNode; embedded: boo
   'saved-prompts': { title: 'Saved prompts', view: <SavedPromptsView />, embedded: false },
   review: { title: 'Review', view: <PhoneReview />, embedded: true },
   agenda: { title: 'Agenda', view: <PhoneAgenda />, embedded: true },
+  days: { title: 'Days', view: <PhoneDays />, embedded: true },
 };
 
 export default function LibraryScreen({ page }: { page: LibraryPage }) {

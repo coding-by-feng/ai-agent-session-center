@@ -33,6 +33,9 @@ export default function AddTaskForm({ inputRef, now }: { inputRef: RefObject<HTM
   const failedAdds = useAgendaViewStore((s) => s.failedAdds);
   const setFailedAdds = useAgendaViewStore((s) => s.setFailedAdds);
   const createTask = useAgendaStore((s) => s.createTask);
+  const subtaskOf = useAgendaViewStore((s) => s.subtaskOf);
+  const setSubtaskOf = useAgendaViewStore((s) => s.setSubtaskOf);
+  const parentTitle = useAgendaStore((s) => (subtaskOf ? s.tasks.get(subtaskOf)?.title ?? null : null));
   const parsed = useMemo(() => parseQuickAdd(draft, now), [draft, now]);
   const tooLong = parsed.title.length > TITLE_MAX;
   const [expanded, setExpanded] = useState(false);
@@ -42,11 +45,17 @@ export default function AddTaskForm({ inputRef, now }: { inputRef: RefObject<HTM
   const [adding, setAdding] = useState(false);
   const detailsTooLong = details.length > AGENDA_DETAILS_MAX;
 
+  /** "+ Subtask" (Dec 19 2026): added under that task while it still exists. */
+  function underParent(): { parentId?: string } {
+    const parent = useAgendaViewStore.getState().subtaskOf;
+    return parent && useAgendaStore.getState().tasks.has(parent) ? { parentId: parent } : {};
+  }
+
   async function send(line: string, id: string): Promise<void> {
     // Filtering on a room (Dec 18 2026): a task added here goes in that room, or it would vanish from the list.
     const filtered = useAgendaViewStore.getState().room;
     const room = filtered === 'all' ? null : agendaRoomRef(useRoomStore.getState().rooms, filtered);
-    if (await createTask({ ...parseQuickAdd(line, now), ...(room ? { room } : {}) }, { quiet: true, id })) return;
+    if (await createTask({ ...parseQuickAdd(line, now), ...(room ? { room } : {}), ...underParent() }, { quiet: true, id })) return;
     const view = useAgendaViewStore.getState();
     // Give the words back, unless the next task is already being typed over them.
     if (view.draft === '') {
@@ -64,7 +73,7 @@ export default function AddTaskForm({ inputRef, now }: { inputRef: RefObject<HTM
     const room = filtered === 'all' ? null : agendaRoomRef(useRoomStore.getState().rooms, filtered);
     const description = details.trim();
     setAdding(true);
-    const ok = await createTask({ ...parseQuickAdd(draft, now), ...(description ? { description } : {}), ...(room ? { room } : {}) }, { quiet: true, id: composeId });
+    const ok = await createTask({ ...parseQuickAdd(draft, now), ...(description ? { description } : {}), ...(room ? { room } : {}), ...underParent() }, { quiet: true, id: composeId });
     setAdding(false);
     if (!ok) {
       showToast('Not added. Everything you wrote is still here.', 'error', 6000);
@@ -123,7 +132,10 @@ export default function AddTaskForm({ inputRef, now }: { inputRef: RefObject<HTM
   function onKeyDown(e: KeyboardEvent<HTMLInputElement>): void {
     // The Enter that picks a Chinese or Japanese candidate must not add the task (WebKit: keyCode 229).
     if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault();
-    if (e.key === 'Escape') e.currentTarget.blur();
+    if (e.key === 'Escape') {
+      if (subtaskOf && !draft) setSubtaskOf(null);
+      else e.currentTarget.blur();
+    }
   }
 
   const preview = [
@@ -133,12 +145,18 @@ export default function AddTaskForm({ inputRef, now }: { inputRef: RefObject<HTM
   ].join(' · ');
 
   return (
-    <form className={styles.addForm} onSubmit={submit} aria-label="Add a task">
+    <form className={styles.addForm} onSubmit={submit} aria-label={parentTitle ? `Add a subtask of "${parentTitle}"` : 'Add a task'}>
+      {subtaskOf && parentTitle && (
+        <p className={styles.subtaskOf} role="status">
+          <span className={styles.subtaskOfText}>{`Subtask of “${parentTitle}”`}</span>
+          <Button size="sm" variant="quiet" onClick={() => { setSubtaskOf(null); inputRef.current?.focus(); }}>Top level</Button>
+        </p>
+      )}
       <div className={styles.addLine}>
         <TextInput
           ref={inputRef}
           className={styles.addInput}
-          placeholder="Add a task…   !high  #tag  ^fri"
+          placeholder={parentTitle ? 'Add a subtask…   !high  #tag  ^fri' : 'Add a task…   !high  #tag  ^fri'}
           aria-label="New task"
           aria-describedby={draft ? PREVIEW_ID : undefined}
           aria-invalid={tooLong || undefined}

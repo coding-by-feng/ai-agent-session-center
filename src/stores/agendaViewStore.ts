@@ -54,6 +54,23 @@ interface AgendaViewState extends AgendaViewPrefs {
   saveDraft: (key: string, draft: unknown) => void;
   dropDraft: (key: string) => void;
   setFailedAdds: (failedAdds: readonly FailedAdd[]) => void;
+  /** "+ Subtask" (Dec 19 2026): the task the add box adds under, until dismissed; null: the top level. */
+  subtaskOf: string | null;
+  setSubtaskOf: (id: string | null) => void;
+  /** Tasks whose subtasks are folded away, this device only (localStorage['agenda-folded-tasks']). */
+  foldedTasks: ReadonlySet<string>;
+  toggleTaskFold: (id: string) => void;
+}
+
+const FOLDED_KEY = 'agenda-folded-tasks';
+
+function readFoldedTasks(): ReadonlySet<string> {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(FOLDED_KEY) ?? '[]');
+    return new Set(Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : []);
+  } catch {
+    return new Set();
+  }
 }
 
 export const useAgendaViewStore = create<AgendaViewState>((set, get) => ({
@@ -77,4 +94,17 @@ export const useAgendaViewStore = create<AgendaViewState>((set, get) => ({
   saveDraft: (key, draft) => set((s) => ({ drafts: new Map(s.drafts).set(key, draft) })),
   dropDraft: (key) => set((s) => ({ drafts: new Map([...s.drafts].filter(([k]) => k !== key)) })),
   setFailedAdds: (failedAdds) => set({ failedAdds }),
+  subtaskOf: null,
+  setSubtaskOf: (subtaskOf) => set({ subtaskOf }),
+  foldedTasks: readFoldedTasks(),
+  toggleTaskFold: (id) => {
+    const next = new Set(get().foldedTasks);
+    if (!next.delete(id)) next.add(id);
+    set({ foldedTasks: next });
+    try {
+      localStorage.setItem(FOLDED_KEY, JSON.stringify([...next]));
+    } catch {
+      // Storage blocked: the fold still holds until the page closes.
+    }
+  },
 }));

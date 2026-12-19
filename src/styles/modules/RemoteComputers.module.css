@@ -260,3 +260,18 @@
   flex: 1 1 140px;
   min-width: 0;
 }
+
+/* The Switch panel's number for a computer (plan Part B, Dec 19 2026): press it to show that computer here. */
+.digit {
+  flex: none;
+  min-width: 16px;
+  padding: 0 4px;
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+  color: var(--text-secondary);
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle-strong, var(--border-subtle));
+  border-radius: 4px;
+}

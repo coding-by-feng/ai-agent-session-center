@@ -70,6 +70,7 @@ export function installWorld(): World {
   };
   world.api = {
     list: vi.fn(() => Promise.resolve(world.stored)),
+    windowKey: vi.fn(() => Promise.resolve(null)),
     check: vi.fn((id: string) => ok(world.answers[id] ?? online())),
     add: vi.fn(),
     open: vi.fn(() => ok(null)),
@@ -83,6 +84,7 @@ export function installWorld(): World {
     }),
     accountMachines: vi.fn(() => ok(world.directory)),
     accountConnect: vi.fn(),
+    teamConnect: vi.fn(),
     projectTransferStart: vi.fn(),
     projectTransferCancel: vi.fn(),
     onProjectTransferProgress: vi.fn(() => () => {}),

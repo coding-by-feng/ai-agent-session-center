@@ -56,6 +56,10 @@ export function createServerPromptRouter(): Router {
     requireVisibleSession,
     isLocal: isLocalRequest,
     remoteAccess,
+    stillShared: (sessionId) => {
+      const s = getSession(sessionId);
+      return !!s && canSeeSession(false, s);
+    },
     clientIdOf: clientIdFromRequest,
     getSession,
     terminalExists,

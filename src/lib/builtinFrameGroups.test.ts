@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupByRoom, groupIdsOf, groupedOrder, mergeGroupOrder } from './builtinFrameGroups';
+import { groupByRoom, groupIdsOf, groupedOrder, mergeGroupOrder, foldGroups } from './builtinFrameGroups';
 
 const s = (id: string) => ({ sessionId: id });
 // List order: content (0), kason (1), pet under kason, english under kason, deep under pet.
@@ -53,5 +53,22 @@ describe('group order helpers', () => {
 
   it('puts a reordered group back without moving other cards', () => {
     expect(mergeGroupOrder(['c1', 'p1', 'x', 'p2'], ['p1', 'p2'], ['p2', 'p1'])).toEqual(['c1', 'p2', 'x', 'p1']);
+  });
+});
+
+// Dec 19 2026: each room / sub-room row in PINNED and RECENT folds. A folded room hides its sub-rooms too.
+describe('foldGroups', () => {
+  const s = (id: string) => ({ sessionId: id });
+  const g = (key: string, depth: 0 | 1, ids: string[]) => ({ key, room: null, depth, label: key, color: null, sessions: ids.map(s) });
+  const groups = [g('a', 0, ['1']), g('a1', 1, ['2', '3']), g('b', 0, []), g('b1', 1, ['4']), g('ungrouped', 0, ['5'])];
+
+  it('leaves every row open and counts each row\'s cards, a room\'s sub-rooms included', () => {
+    const rows = foldGroups(groups, () => false);
+    expect(rows.map((r) => [r.key, r.folded, r.total])).toEqual([['a', false, 3], ['a1', false, 2], ['b', false, 1], ['b1', false, 1], ['ungrouped', false, 1]]);
+  });
+
+  it('a folded room drops its sub-rooms; a folded sub-room keeps its row', () => {
+    const rows = foldGroups(groups, (k) => k === 'a' || k === 'b1' || k === 'ungrouped');
+    expect(rows.map((r) => [r.key, r.folded, r.total])).toEqual([['a', true, 3], ['b', false, 1], ['b1', true, 1], ['ungrouped', true, 1]]);
   });
 });

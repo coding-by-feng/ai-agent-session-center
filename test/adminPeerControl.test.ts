@@ -70,14 +70,14 @@ describe('aasc-server peer-control', () => {
   it('lists the paired computers at off, with names made safe for a terminal', async () => {
     const { code, text } = await run([]);
     expect(code).toBe(EXIT.OK);
-    expect(text).toContain('c1aa0000  MacBook-Air  off');
+    expect(text).toContain('c1aa0000  MacBook-Air  centrals off · people there may read');
     expect(text).not.toContain('\u001b');
   });
 
   it('allows one by name in any case, then turns it off by the start of its ID', async () => {
     expect((await run(['allow', 'macbook-air'])).code).toBe(EXIT.OK);
     expect(levels.levelOf('c1aa0000')).toBe('read');
-    expect((await run([])).text).toContain('MacBook-Air  may read');
+    expect((await run([])).text).toContain('MacBook-Air  centrals may read ·');
     expect((await run(['off', 'c1a'])).code).toBe(EXIT.OK);
     expect(levels.levelOf('c1aa0000')).toBe('off');
   });
@@ -86,7 +86,7 @@ describe('aasc-server peer-control', () => {
   it('allow-ask lets that computer’s centrals ask too, and the list and activity say so', async () => {
     expect((await run(['allow-ask', 'MacBook-Air'])).code).toBe(EXIT.OK);
     expect(levels.levelOf('c1aa0000')).toBe('ask');
-    expect((await run([])).text).toContain('MacBook-Air  may read and ask');
+    expect((await run([])).text).toContain('MacBook-Air  centrals may read and ask');
     activity.add({ computerId: 'c1aa0000', label: 'MacBook-Air', central: 'global central Voice', action: 'ask', sessionId: 'abcdef123', outcome: 'ok' }, NOW - 10_000);
     expect((await run(['activity'])).text).toContain('global central Voice asked session abcdef12');
     expect((await run(['allow', 'c1a'])).code).toBe(EXIT.OK);
@@ -97,9 +97,20 @@ describe('aasc-server peer-control', () => {
   it('allow-act lets that computer’s centrals act too, and the list and activity say so', async () => {
     expect((await run(['allow-act', 'MacBook-Air'])).code).toBe(EXIT.OK);
     expect(levels.levelOf('c1aa0000')).toBe('act');
-    expect((await run([])).text).toContain('MacBook-Air  may read, ask and act');
+    expect((await run([])).text).toContain('MacBook-Air  centrals may read, ask and act');
     activity.add({ computerId: 'c1aa0000', label: 'MacBook-Air', central: 'global central Voice', action: 'act', sessionId: 'abcdef123', outcome: 'ok' }, NOW - 10_000);
     expect((await run(['activity'])).text).toContain('global central Voice acted on session abcdef12');
+  });
+
+  // Dec 19 2026 (plan Part A): manage for centrals, and a level for people at that computer.
+  it('allow-manage and people set the two levels apart', async () => {
+    expect((await run(['allow-manage', 'MacBook-Air'])).code).toBe(EXIT.OK);
+    expect(levels.levelOf('c1aa0000')).toBe('manage');
+    expect((await run(['people', 'MacBook-Air', 'act'])).code).toBe(EXIT.OK);
+    expect(levels.levelsOf('c1aa0000', 'code')).toEqual({ people: 'act', central: 'manage' });
+    expect((await run([])).text).toContain('centrals may read, ask, act and end or restart · people there may read, ask and act');
+    expect((await run(['people', 'MacBook-Air', 'everything'])).text).toContain('Usage:');
+    expect(levels.levelsOf('c1aa0000', 'code').people).toBe('act');
   });
 
   it('shows what centrals did here', async () => {

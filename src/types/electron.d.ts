@@ -145,9 +145,14 @@ export interface RemoteComputer {
    * How the pairing was made (plan 18): by a pairing link, or through the AASC Cloud account. The main process always
    * sets it; a record from before plan 18 reads as `link`.
    */
-  origin?: 'link' | 'account'
-  /** With `origin: 'account'`: the machine's device id on the account (`AccountMachine.deviceId`). */
+  origin?: 'link' | 'account' | 'team'
+  /** With `origin: 'account'` or `'team'`: the machine's device id on its account (`AccountMachine.deviceId`). */
   backendDeviceId?: string
+  /**
+   * With `origin: 'team'` (Dec 19 2026, plan Part E): the team this computer reaches that machine through. Such a
+   * device reaches only Peer Control's session routes there: its sessions are listed and acted on, never opened.
+   */
+  teamId?: string
 }
 
 /** A remote's live state from `check`. */
@@ -239,6 +244,11 @@ export interface AccountDirectory {
 
 export interface RemoteComputersAPI {
   list(): Promise<RemoteComputer[]>
+  /**
+   * The key this window sends to its own server's /api/computers (plan Part A, Dec 19 2026); null to any other page.
+   * Absent from an older preload.
+   */
+  windowKey?(): Promise<string | null>
   /** Pair from the link the remote's devices panel shows (https://aasc.work/pair#…); `label` is this computer's name there. */
   add(link: string): Promise<RemoteResult<RemoteComputer>>
   /** Sign in (or ask while pending) and report; updates status, tailnet and lastSeenAt. With its window open and signed in, asks with that window's session and updates nothing. */
@@ -272,6 +282,12 @@ export interface RemoteComputersAPI {
    * Absent in the Client editions.
    */
   accountConnect?(machineId: string): Promise<RemoteResult<RemoteComputer>>
+  /**
+   * Plan Part E (Dec 19 2026): connect to a computer another member shared with a team this account is in. The record
+   * (`origin: 'team'`) reaches only that computer's Peer Control session routes, as far as its owner's grants allow.
+   * Absent in the Client editions.
+   */
+  teamConnect?(teamId: string, machineId: string): Promise<RemoteResult<RemoteComputer>>
   /**
    * Copy or Move a project to this paired computer (Nov 27 2026, docs/plans/project-transfer.md). The plan comes
    * from this computer's own server (`POST /api/project-transfer/plan`); main signs in to the computer, waits for its

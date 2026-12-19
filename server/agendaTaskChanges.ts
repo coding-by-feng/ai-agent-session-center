@@ -7,6 +7,7 @@
 // (`agendaForClient`), could never wipe the others.
 import type { Database } from 'better-sqlite3';
 import type { AgendaSessionLink, AgendaTask, AgendaTaskRoom } from '../src/types/agenda.js';
+import { wouldCycle } from '../src/lib/agendaTree.js';
 
 /** The most links one task keeps: the oldest goes first. */
 export const MAX_AGENDA_SESSION_LINKS = 20;
@@ -30,6 +31,8 @@ export interface AgendaChanges extends Partial<Pick<AgendaTask, 'title' | 'descr
   unlinkSession?: string | { sessionId: string; computerId?: string };
   /** The room it is filed under (Dec 18 2026), as a snapshot (src/lib/agendaRooms.ts); null: Ungrouped. */
   room?: AgendaTaskRoom | null;
+  /** The task it sits under (Dec 19 2026); null: top level. The route checks it exists and makes no loop. */
+  parentId?: string | null;
 }
 
 /** Which session a link names: the same id on two computers is two sessions. */
@@ -56,7 +59,7 @@ function nextSessions(existing: AgendaSessionLink[] | undefined, changes: Agenda
 }
 
 export function applyAgendaUpdate(existing: AgendaTask, changes: AgendaChanges, now: string): AgendaTask {
-  const { focused, superfocused, started, order, dueDate, linkSession, unlinkSession, room, ...fields } = changes;
+  const { focused, superfocused, started, order, dueDate, linkSession, unlinkSession, room, parentId, ...fields } = changes;
   const completed = fields.completed ?? existing.completed;
   // Superfocus is a kind of Focus: setting it focuses the task, leaving Focus lets it go.
   const wantsFocus = superfocused === true ? true : focused;
@@ -70,15 +73,18 @@ export function applyAgendaUpdate(existing: AgendaTask, changes: AgendaChanges, 
   // Focusing, starting, moving or linking a session is not a change to the task: a stale task stays stale, and an open editor does not
   // read it as "changed elsewhere".
   const edited = Object.keys(fields).length > 0 || dueDate !== undefined;
-  const { sessions: _old, startedAt: _started, order: _order, superfocusedAt: _super, room: _room, ...rest } = existing;
+  const { sessions: _old, startedAt: _started, order: _order, superfocusedAt: _super, room: _room, parentId: _parent, ...rest } = existing;
   // Filing it under a room, like linking, is not an edit of the task.
   const filed = room === undefined ? existing.room : room ?? undefined;
+  // Moving it under another task, like filing, is not an edit of the task (Dec 19 2026).
+  const under = parentId === undefined ? existing.parentId : parentId ?? undefined;
   const sessions = linksChanged ? nextSessions(existing.sessions, changes, now) : existing.sessions;
   return {
     ...rest,
     ...fields,
     ...(sessions ? { sessions } : {}),
     ...(filed ? { room: filed } : {}),
+    ...(under ? { parentId: under } : {}),
     dueDate: dueDate === null ? undefined : dueDate ?? existing.dueDate,
     completedAt: !completed ? undefined : existing.completed ? existing.completedAt : now,
     focusedAt: completed ? undefined : focusedAt,
@@ -134,6 +140,30 @@ export function agendaForClient(
     const shownRoom = room && canSeeRoom(room.id) ? { id: room.id, name: room.name, ...(ups.length > 0 ? { ancestors: ups } : {}) } : undefined;
     return { ...rest, ...(visible.length > 0 ? { sessions: visible } : {}), ...(shownRoom ? { room: shownRoom } : {}) };
   });
+}
+
+/**
+ * Why a remote device may not make this link change, or null when it may (Dec 19 2026; it was a 403 for every remote
+ * device, which broke the phone's Link, ✕ and "Queue in a session…"). It may link or unlink only a session of this
+ * computer that it may see (`canSee`); another computer's session is this computer's own note. Anything else is a 404,
+ * like every hidden session (session-visibility.md). This computer itself never asks.
+ */
+export function remoteLinkProblem(
+  changes: Pick<AgendaChanges, 'linkSession' | 'unlinkSession'> & Record<string, unknown>,
+  canSee: (sessionId: string) => boolean,
+  existing: readonly AgendaSessionLink[] = [],
+): { status: 404 | 409; error: string } | null {
+  const named = [changes.linkSession, changes.unlinkSession]
+    .filter((c) => c !== undefined)
+    .map((c) => (typeof c === 'string' ? { sessionId: c } : c!));
+  const refused = named.some((c) => ('computerId' in c && c.computerId) || !canSee(c.sessionId));
+  if (refused) return { status: 404, error: 'There is no session with that id' };
+  // A new link on a full task would drop the oldest one, which this device may not see (security review, Dec 19 2026).
+  const add = changes.linkSession;
+  if (add && existing.length >= MAX_AGENDA_SESSION_LINKS && !existing.some((l) => agendaLinkKey(l) === agendaLinkKey(add))) {
+    return { status: 409, error: `This task already has ${MAX_AGENDA_SESSION_LINKS} linked sessions` };
+  }
+  return null;
 }
 
 /**
@@ -197,4 +227,29 @@ export function parseAgendaRoom(raw: string | null | undefined): AgendaTaskRoom 
 export function addAgendaRoomColumn(db: Database): void {
   const columns = db.prepare('PRAGMA table_info(agenda_tasks)').all() as Array<{ name: string }>;
   if (!columns.some((c) => c.name === 'room')) db.exec('ALTER TABLE agenda_tasks ADD COLUMN room TEXT');
+}
+
+/** Safe on every boot (Dec 19 2026): the task a task sits under; NULL = top level. */
+export function addAgendaParentColumn(db: Database): void {
+  const columns = db.prepare('PRAGMA table_info(agenda_tasks)').all() as Array<{ name: string }>;
+  if (!columns.some((c) => c.name === 'parent_id')) db.exec('ALTER TABLE agenda_tasks ADD COLUMN parent_id TEXT');
+}
+
+/** A deleted task's children, moved up to its own parent (Dec 19 2026): nothing under it is lost. */
+export function reparentedChildren(tasks: readonly AgendaTask[], deleted: AgendaTask): AgendaTask[] {
+  return tasks.filter((t) => t.parentId === deleted.id).map((t) => {
+    const { parentId: _gone, ...rest } = t;
+    return deleted.parentId && deleted.parentId !== t.id ? { ...rest, parentId: deleted.parentId } : rest;
+  });
+}
+
+/**
+ * Why `parentId` can't hold task `id` (undefined for a new task), among `all` tasks: no such task, the task itself, or
+ * one of its own descendants (a loop). null: fine (and for no parent).
+ */
+export function agendaParentProblem(all: readonly AgendaTask[], id: string | undefined, parentId: string | null | undefined): string | null {
+  if (parentId === undefined || parentId === null) return null;
+  if (!all.some((t) => t.id === parentId)) return 'There is no task with that parentId';
+  if (id !== undefined && wouldCycle(all, id, parentId)) return 'A task can not sit under itself or under one of its own subtasks';
+  return null;
 }

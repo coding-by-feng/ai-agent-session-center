@@ -1,0 +1,76 @@
+/* The strip's computer scope row (ComputerScopeRow.tsx, plan Part B, Dec 19 2026). One row that wraps as a unit. */
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px 8px;
+  min-width: 0;
+}
+
+.choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 160px;
+  min-height: 24px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  cursor: pointer;
+  transition: color 150ms, border-color 150ms, background 150ms;
+}
+
+.choice:hover {
+  color: var(--text-primary);
+  border-color: var(--text-dim);
+}
+
+.choice:active {
+  transform: scale(0.97);
+}
+
+.choice:focus-visible {
+  outline: 2px solid var(--accent-cyan);
+  outline-offset: 1px;
+}
+
+.choice[aria-pressed='true'] {
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--accent-cyan) 14%, transparent);
+  border-color: color-mix(in srgb, var(--accent-cyan) 60%, var(--border-subtle));
+}
+
+.label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.count {
+  flex: none;
+  min-width: 16px;
+  padding: 0 4px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  color: var(--bg-card);
+  background: var(--accent-red);
+  border-radius: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .choice {
+    transition: none;
+  }
+  .choice:active {
+    transform: none;
+  }
+}

@@ -7,7 +7,16 @@ import {
   isInteractiveClaude,
   parseNameFlag,
   parseModelFlag,
+  externalDiscoveryEnabled,
 } from '../server/processMonitor.js';
+
+describe('external-session discovery — off switch (Dec 19 2026)', () => {
+  it('is on unless AASC_EXTERNAL_DISCOVERY=0', () => {
+    expect(externalDiscoveryEnabled({})).toBe(true);
+    expect(externalDiscoveryEnabled({ AASC_EXTERNAL_DISCOVERY: '1' })).toBe(true);
+    expect(externalDiscoveryEnabled({ AASC_EXTERNAL_DISCOVERY: '0' })).toBe(false);
+  });
+});
 
 describe('external-session discovery — isInteractiveClaude', () => {
   const interactive = [

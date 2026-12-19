@@ -3,7 +3,7 @@
  * here, so an edit made elsewhere meanwhile is not overwritten; closing with
  * unsaved edits asks first.
  */
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import NativeSelect from '@/components/ui/NativeSelect';
@@ -15,11 +15,12 @@ import { IS_LITE } from '@/lib/edition';
 import { hasLinkTargets, linkOptions, linkTargetFor, useAgendaLinkTargets } from '@/hooks/useAgendaLinkTargets';
 import { focusAfterRemoval, focusCard } from '@/lib/agendaCards';
 import { AGENDA_PRIORITY_OPTIONS, parseTags } from '@/lib/agendaTasks';
-import { useAgendaStore, type AgendaTaskEdit } from '@/stores/agendaStore';
+import { isUnsavedTask, useAgendaStore, type AgendaTaskEdit } from '@/stores/agendaStore';
 import { useAgendaViewStore } from '@/stores/agendaViewStore';
 import { useUiStore } from '@/stores/uiStore';
 import { useRoomStore } from '@/stores/roomStore';
 import { agendaRoomOptions, agendaRoomRef, resolveAgendaRoom } from '@/lib/agendaRooms';
+import { childrenIndex, descendantIds } from '@/lib/agendaTree';
 import type { Room } from '@/types/room';
 import type { AgendaTask } from '@/types';
 import styles from '@/styles/modules/Agenda.module.css';
@@ -30,6 +31,8 @@ export const AGENDA_EDITOR_MODAL = 'agenda-task';
 const draftOf = (t: AgendaTask, roomId?: string) => ({
   title: t.title, priority: t.priority, dueDate: t.dueDate ?? '', tags: t.tags.join(', '), details: t.description ?? '',
   roomId,
+  // Dec 19 2026: '' = the top level.
+  parentId: t.parentId ?? '',
 });
 type Draft = ReturnType<typeof draftOf>;
 
@@ -49,6 +52,7 @@ function editOf(from: Draft, to: Draft, rooms: readonly Room[], roomBase: string
     ...(to.dueDate !== from.dueDate && { dueDate: to.dueDate || null }),
     ...(to.tags !== from.tags && { tags: [...new Set(parseTags(to.tags))] }),
     ...(to.details !== from.details && { description: to.details.trim() }),
+    ...(to.parentId !== from.parentId && { parentId: to.parentId || null }),
   };
 }
 
@@ -72,6 +76,16 @@ export default function AgendaTaskEditor({ task }: { task: AgendaTask }) {
   // The room it shows under now. Only a pick made here is a change, so rooms that load late never move it (review, Dec 18 2026).
   const roomBase = resolveAgendaRoom(rooms, opened.room)?.id ?? '';
   const edit = editOf(draftOf(opened), draft, rooms, roomBase);
+  // Subtask of (Dec 19 2026): any task but this one and those under it, which would make a loop.
+  const allTasks = useAgendaStore((s) => s.tasks);
+  const parentOptions = useMemo(() => {
+    const under = descendantIds(childrenIndex(allTasks.values()), task.id);
+    const picks = [...allTasks.values()]
+      .filter((t) => t.id !== task.id && !under.has(t.id) && !isUnsavedTask(t.id))
+      .sort((a, b) => a.title.localeCompare(b.title))
+      .map((t) => ({ value: t.id, label: t.completed ? `${t.title} (done)` : t.title }));
+    return [{ value: '', label: 'None (top level)' }, ...picks];
+  }, [allTasks, task.id]);
   /** The fields edited here, as typed. */
   const typed = Object.fromEntries(Object.entries(draft).filter(([k, v]) => v !== draftOf(opened)[k as keyof Draft])) as Partial<Draft>;
   const dirty = Object.keys(edit).length > 0;
@@ -183,6 +197,12 @@ export default function AgendaTaskEditor({ task }: { task: AgendaTask }) {
             <label className={styles.formField}>
               <span>Room</span>
               <NativeSelect value={draft.roomId ?? roomBase} onChange={(roomId) => change({ roomId })} options={roomOptions} />
+            </label>
+          )}
+          {parentOptions.length > 1 && (
+            <label className={styles.formField}>
+              <span>Subtask of</span>
+              <NativeSelect value={draft.parentId} onChange={(parentId) => change({ parentId })} options={parentOptions} />
             </label>
           )}
           {current && <EditorSessions task={current} />}

@@ -29,7 +29,11 @@ public class ComputerViewsPlugin: CAPPlugin, CAPBridgedPlugin, WKNavigationDeleg
         CAPPluginMethod(name: "show", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "hideAll", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "drop", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "tell", returnType: CAPPluginReturnPromise),
     ]
+
+    /// Longest computers list `tell` passes on (the shell's list of at most 20 entries is far shorter).
+    static let maxTold = 16_384
 
     /// Views kept at once (each costs the phone about 100–150 MB; iOS may drop hidden ones under pressure anyway).
     static let maxViews = 4
@@ -44,6 +48,9 @@ public class ComputerViewsPlugin: CAPPlugin, CAPBridgedPlugin, WKNavigationDeleg
     /// Least recently shown first.
     private var order: [String] = []
     private var front: String?
+    /// Dec 19 2026: what a hidden view's page asked of the app's page (a reauth), kept until that view is wanted.
+    /// Acting at once hid the view in front for a page nobody was looking at.
+    private var parked: [String: URL] = [:]
     private var pausedAt: Int64 = 0
     private var observers: [NSObjectProtocol] = []
 
@@ -70,6 +77,7 @@ public class ComputerViewsPlugin: CAPPlugin, CAPBridgedPlugin, WKNavigationDeleg
                 call.reject("The phone couldn't do that.", "FAILED")
                 return
             }
+            self.parked.removeValue(forKey: id)
             self.bringToFront(id, view)
             call.resolve()
         }
@@ -92,7 +100,7 @@ public class ComputerViewsPlugin: CAPPlugin, CAPBridgedPlugin, WKNavigationDeleg
                 call.resolve(["shown": false])
                 return
             }
-            self.bringToFront(id, entry.view)
+            self.bringForward(id, entry.view)
             call.resolve(["shown": true])
         }
     }
@@ -108,6 +116,23 @@ public class ComputerViewsPlugin: CAPPlugin, CAPBridgedPlugin, WKNavigationDeleg
         fromShellOnly(call) {
             if let id = call.getString("id") { self.dropView(id) }
             call.resolve()
+        }
+    }
+
+    /// Dec 19 2026: hand a kept page the phone's computers again (names and needs-you counts) as an `aasc-computers`
+    /// event; the page checks it as it checks the URL's list. Only the shell may ask. Answers whether `id` had a page.
+    @objc func tell(_ call: CAPPluginCall) {
+        fromShellOnly(call) {
+            guard let id = call.getString("id"), let entry = self.entries[id],
+                  let computers = call.getString("computers"), computers.utf8.count <= Self.maxTold,
+                  let quoted = try? JSONSerialization.data(withJSONObject: [computers]),
+                  let array = String(data: quoted, encoding: .utf8) else {
+                call.resolve(["told": false])
+                return
+            }
+            let literal = String(array.dropFirst().dropLast())
+            entry.view.evaluateJavaScript("window.dispatchEvent(new CustomEvent('aasc-computers',{detail:\(literal)}))", completionHandler: nil)
+            call.resolve(["told": true])
         }
     }
 
@@ -181,6 +206,17 @@ public class ComputerViewsPlugin: CAPPlugin, CAPBridgedPlugin, WKNavigationDeleg
         front = id
         order.removeAll { $0 == id }
         order.append(id)
+        // The shell keeps the Mac in use (its last-Mac record) right, also for a chip answered here.
+        notifyListeners("front", data: ["id": id])
+    }
+
+    /// A view wanted in front: its parked question goes to the shell first (its page can't show until it is answered).
+    private func bringForward(_ id: String, _ view: WKWebView) {
+        if let asked = parked.removeValue(forKey: id) {
+            toShell(asked, from: id)
+            return
+        }
+        bringToFront(id, view)
     }
 
     /// The Live Activity and the hold-to-talk mic answer only the page in front.
@@ -214,6 +250,7 @@ public class ComputerViewsPlugin: CAPPlugin, CAPBridgedPlugin, WKNavigationDeleg
         entry.view.configuration.userContentController.removeAllScriptMessageHandlers()
         entry.view.removeFromSuperview()
         order.removeAll { $0 == id }
+        parked.removeValue(forKey: id)
         if front == id { front = nil }
     }
 
@@ -229,9 +266,9 @@ public class ComputerViewsPlugin: CAPPlugin, CAPBridgedPlugin, WKNavigationDeleg
     }
 
     /// Back to the shell's page: every view hidden, and the shell takes `url` as if it had navigated there.
-    private func toShell(_ url: URL) {
+    private func toShell(_ url: URL, from: String?) {
         hideEvery()
-        notifyListeners("shell", data: ["url": url.absoluteString])
+        notifyListeners("shell", data: ["url": url.absoluteString, "from": from ?? NSNull()])
     }
 
     /// With the lock on and the relock time passed, the shell (and its lock) shows again before any computer's page.
@@ -253,15 +290,20 @@ public class ComputerViewsPlugin: CAPPlugin, CAPBridgedPlugin, WKNavigationDeleg
 
     /// Where a link that isn't on the view's own origin goes: a chip for a loaded computer → that view; the app's page
     /// → the shell; the web → Safari.
-    private func leave(to url: URL) {
+    private func leave(to url: URL, from: String?) {
         if isShell(url) {
             let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
             let tap = items.first { $0.name == "tap" }?.value
             if tap == "1", let open = items.first(where: { $0.name == "open" })?.value, let entry = entries[open] {
-                bringToFront(open, entry.view)
+                bringForward(open, entry.view)
                 return
             }
-            toShell(url)
+            // A hidden page's question waits for its view (Dec 19 2026): nobody is looking at that page.
+            if let from = from, from != front, entries[from]?.view.isHidden == true {
+                parked[from] = url
+                return
+            }
+            toShell(url, from: from)
         } else if url.scheme == "https" || url.scheme == "http" {
             UIApplication.shared.open(url)
         }
@@ -283,7 +325,7 @@ public class ComputerViewsPlugin: CAPPlugin, CAPBridgedPlugin, WKNavigationDeleg
             return
         }
         decisionHandler(.cancel)
-        leave(to: url)
+        leave(to: url, from: id(of: webView))
     }
 
     /// target=_blank and window.open: the same origin opens in the view, anything else as a link.
@@ -293,7 +335,7 @@ public class ComputerViewsPlugin: CAPPlugin, CAPBridgedPlugin, WKNavigationDeleg
             if let id = id(of: webView), ShellRules.originOf(url.absoluteString) == entries[id]?.origin {
                 webView.load(navigationAction.request)
             } else {
-                leave(to: url)
+                leave(to: url, from: id(of: webView))
             }
         }
         return nil

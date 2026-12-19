@@ -11,6 +11,8 @@
  * across: ⧉ opens that computer's whole dashboard in its own window, as the strip's frame button does.
  * Typing `/` after prompt text opens the terminal command list with THAT computer's skills and commands
  * (`remotes.relay.commands`, Dec 14 2026), never this one's; nothing opens when it can't answer.
+ * Plan Part B (Dec 19 2026): where that computer lets people here read it, Conversation and Queue tabs beside the
+ * terminal, and its open dialog answered here by its id (RemoteSessionTabs).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTerminal } from '@/hooks/useTerminal';
@@ -25,6 +27,9 @@ import { remoteNotice } from '@/lib/remoteSessionNotice';
 import { fetchRemoteCommandIndex } from '@/lib/commandIndex';
 import TerminalCommandMenu from '@/components/terminal/TerminalCommandMenu';
 import type { RemoteRelayAPI, RemoteRelaySession, RemoteRelayState } from '@/types/electron';
+import { RemoteConversation, RemoteDialogCard, RemoteQueue, RemoteTabBar, type RemoteTab } from './RemoteSessionTabs';
+import { useRemoteControl } from '@/hooks/useRemoteControl';
+import RemoteFilesTab from './RemoteFilesTab';
 import term from '@/styles/modules/Terminal.module.css';
 import styles from '@/styles/modules/RemoteSessionPanel.module.css';
 
@@ -149,6 +154,14 @@ export default function RemoteSessionPanel({ view, relay: relayProp }: Props) {
   const terminalId = session?.terminalId ?? null;
   const [themeName] = useState(readTheme);
   const clear = useRemoteViewStore((s) => s.clear);
+  const control = useRemoteControl(computerId, sessionId);
+  const [tabFor, setTabFor] = useState<{ key: string; tab: RemoteTab }>({ key: '', tab: 'terminal' });
+  const viewKey = `${computerId}:${sessionId}`;
+  // Another session opens on its terminal; so does Files once its grant no longer allows reading them.
+  const showFiles = control.row?.files === 'read' || control.row?.files === 'write';
+  const chosen: RemoteTab = tabFor.key === viewKey ? tabFor.tab : 'terminal';
+  const tab: RemoteTab = chosen === 'files' && !showFiles ? 'terminal' : chosen;
+  const setTab = (next: RemoteTab) => setTabFor({ key: viewKey, tab: next });
 
   const {
     containerRef, attach, detach, focusTerminal, setInputTap, getCaretRect, sendKeys,
@@ -245,7 +258,16 @@ export default function RemoteSessionPanel({ view, relay: relayProp }: Props) {
           {' '}Your keys weren’t sent.
         </div>
       )}
-      <div className={styles.body}>
+      {control.level && control.level !== 'off' && (
+        <RemoteTabBar tab={tab} onTab={setTab} queueCount={control.row?.queueCount ?? 0} files={showFiles} />
+      )}
+      {control.level && control.row?.request && (
+        <RemoteDialogCard computerId={computerId} sessionId={sessionId} request={control.row.request} level={control.level} />
+      )}
+      {tab === 'conversation' && <RemoteConversation computerId={computerId} sessionId={sessionId} />}
+      {tab === 'queue' && control.level && <RemoteQueue computerId={computerId} sessionId={sessionId} level={control.level} />}
+      {tab === 'files' && showFiles && <RemoteFilesTab key={`${computerId}:${sessionId}`} computerId={computerId} sessionId={sessionId} />}
+      <div className={styles.body} hidden={tab !== 'terminal'}>
         <div ref={containerRef} className={`${term.container} ${styles.terminal}`} hidden={!terminalId} />
         {terminalId && cli && loadCommands && (
           <TerminalCommandMenu

@@ -18,6 +18,8 @@ export interface MoreEntry {
 export const LIBRARY_PAGES: readonly MoreEntry[] = [
   { page: 'history', title: 'History', subtitle: 'Past sessions; resume one' },
   { page: 'prompts', title: 'Prompt Trace', subtitle: 'Every prompt you sent', hostOnly: true },
+  // Dec 19 2026 (plan D14): on a paired phone, the sessions shared with it (PhoneDays).
+  { page: 'days', title: 'Days', subtitle: 'What you typed each day' },
   { page: 'saved-prompts', title: 'Saved prompts', subtitle: 'Prompts you keep for reuse' },
   { page: 'review', title: 'Review', subtitle: 'Saved AI popups' },
   { page: 'agenda', title: 'Agenda', subtitle: 'Tasks' },

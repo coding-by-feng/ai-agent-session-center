@@ -37,9 +37,26 @@ import {
 } from './centralRouteFixtures.js';
 
 vi.mock('node-pty', async () => (await import('./fakePty.js')).nodePtyModule);
+// Plan 18 F-1 (Dec 19 2026) holds a remote start to folders under home; test/remoteLaunchFolder.test.ts covers
+// that rule. Here it admits the test's scratch folders (made on the spot, removed in afterAll) so these tests
+// stay about centrals.
+vi.mock('../../server/mobile/phoneProfile.js', async (orig) => {
+  const real = await orig<typeof import('../../server/mobile/phoneProfile.js')>();
+  const { mkdirSync } = await import('node:fs');
+  return {
+    ...real,
+    launchFolderDecision: (dir: unknown) => {
+      if (typeof dir !== 'string' || !dir.startsWith('/tmp/central-create-')) return { ok: false, reason: 'outside the test folders' };
+      mkdirSync(dir, { recursive: true });
+      return { ok: true, workingDir: dir, known: true };
+    },
+  };
+});
 
 // db.ts opens better-sqlite3 at module scope; stub it so this suite runs under any Node ABI.
 vi.mock('../../server/db.js', () => ({
+  // A remote resume asks whether the session was archived while hidden (Dec 19 2026): no such row here.
+  getSessionRow: vi.fn(() => null),
   upsertSession: vi.fn(),
   updateSessionTitle: vi.fn(),
   updateSessionSummary: vi.fn(),
@@ -155,6 +172,9 @@ beforeAll(async () => {
 afterAll(async () => {
   killGuard.mockRestore();
   await api.close();
+  // The scratch folders the F-1 stub made (only this file's names).
+  const { readdirSync, rmSync } = await import('node:fs');
+  for (const name of readdirSync('/tmp')) if (name.startsWith('central-create-')) rmSync(`/tmp/${name}`, { recursive: true, force: true });
   if (previousDataDir === undefined) delete process.env.APP_USER_DATA;
   else process.env.APP_USER_DATA = previousDataDir;
   data.remove();

@@ -45,7 +45,8 @@ Commands:
   keep-awake          keep this box from sleeping · off|busy|always|status
   central-grants      centrals' "Always allow" grants · list|remove <centralId> <tool>
   peer-control        let a paired computer's centrals read (and ask) shared sessions · allow|allow-ask|off <computer> · activity
-  agenda-sync         sync the agenda with the AASC Cloud account · on merge|account · off · now
+  review-link         a self-approving pairing link for a reviewer's computer · create [--days N] [--uses N]|list|revoke <ref>
+  agenda-sync         the agenda's AASC Cloud sync (on while signed in) · status · now
   help                show this help
 `;
 

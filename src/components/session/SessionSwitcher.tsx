@@ -15,7 +15,7 @@ import { useRoomStore } from '@/stores/roomStore';
 import { ancestorsOf, roomPathOf, subtreeSessionIds } from '@/lib/roomTree';
 import { roomColor } from '@/lib/roomColor';
 import { roomsInListOrder } from '@/lib/roomOrder';
-import { groupByRoom, groupIdsOf, groupedOrder, mergeGroupOrder, type FrameCardGroup } from '@/lib/builtinFrameGroups';
+import { foldGroups, groupByRoom, groupIdsOf, groupedOrder, mergeGroupOrder, type FrameCardGroup } from '@/lib/builtinFrameGroups';
 import { useLabelStore } from '@/stores/labelStore';
 import { useQueueStore } from '@/stores/queueStore';
 import { useRoomDragReorder } from '@/hooks/useRoomDragReorder';
@@ -80,6 +80,8 @@ import StatusGlyph from './StatusGlyph';
 import StatusBadge from './StatusBadge';
 import { isPopoutWindow } from '@/lib/windowRole';
 import RemoteComputerFrames from './RemoteComputerFrames';
+import ComputerScopeRow from './ComputerScopeRow';
+import RemoteBuiltinCards from './RemoteBuiltinCards';
 import { useRemoteStripData } from '@/hooks/useRemoteStripData';
 import { useComputerFilterStore } from '@/stores/remoteChecksStore';
 import { buildRemoteFrames, resolveComputerFilter, showsLocal } from '@/lib/remoteStrip';
@@ -170,6 +172,8 @@ export default function SessionSwitcher({
   // Folded-to-a-sliver state only applies to the left rail.
   const isRailCollapsed = isVertical && navRailCollapsed;
   const toggleRoomCollapse = useRoomStore((s) => s.toggleCollapse);
+  const frameGroupFolds = useUiStore((s) => s.frameGroupFolds);
+  const toggleFrameGroupFold = useUiStore((s) => s.toggleFrameGroupFold);
   const allRooms = useRoomStore((s) => s.rooms);
   const setRoomListOrder = useRoomStore((s) => s.setListOrder);
 
@@ -425,8 +429,9 @@ export default function SessionSwitcher({
     });
 
   /** A built-in frame's cards under their room rows (Dec 19 2026, left rail only). */
+  // Each room / sub-room row folds (Dec 19 2026), per frame, apart from the room's own frame. A search opens them all.
   const roomGroupRows = (frame: string, groups: FrameCardGroup<Session, Room>[], cards: (list: Session[]) => React.ReactNode) =>
-    groups.map((g) => (
+    foldGroups(groups, (key) => !searching && frameGroupFolds.has(`${frame.toLowerCase()}:${key}`)).map((g) => (
       <div
         key={g.key}
         className={styles.frameRoomGroup}
@@ -434,11 +439,19 @@ export default function SessionSwitcher({
         role="group"
         aria-label={`${frame}: ${g.label}`}
       >
-        <div className={styles.frameRoomLabel} title={g.label}>
+        <button
+          type="button"
+          className={styles.frameRoomLabel}
+          title={g.folded ? `Show ${g.label}` : `Fold ${g.label}`}
+          aria-expanded={!g.folded}
+          onClick={() => toggleFrameGroupFold(`${frame.toLowerCase()}:${g.key}`)}
+        >
+          <FrameCollapseIcon collapsed={g.folded} />
           <span className={g.room ? styles.sessionTabRoomDot : styles.frameRoomDotHollow} aria-hidden="true" />
           <span className={styles.frameRoomName}>{g.label}</span>
-        </div>
-        {cards(g.sessions)}
+          {g.folded && <span className={styles.frameRoomCount}>{g.total}</span>}
+        </button>
+        {!g.folded && cards(g.sessions)}
       </div>
     ));
 
@@ -653,6 +666,7 @@ export default function SessionSwitcher({
               chip the 213px line left its model name 0px; it now sits with the session's
               state in .switcherMeta, as in the top bar. */}
           {isVertical ? (
+            <>
             <div className={styles.switcherUsageLine}>
               <PlanUsageChip session={currentSession} />
               {/* The disk this session works on (Nov 26 2026): room left, amber when low, red near full. */}
@@ -660,7 +674,6 @@ export default function SessionSwitcher({
               {/* The panel's own buttons (Dec 2 2026): « fold · − minimize (the PINNED hide toggle went Dec 16 2026), at the
                   line's right end. They shared the View / ＋ New row with the session's controls;
                   up here they use the half of the line the two chips leave empty. */}
-              <span className={styles.switcherSessionButtons}>{sessionIcons}</span>
               <span className={styles.switcherPanelButtons}>
                 {/* Agenda (Dec 5 2026): app-level, so it sits with the panel's own buttons, not the session's. */}
                 {showAgendaButton && <AgendaPanelButton />}
@@ -668,6 +681,10 @@ export default function SessionSwitcher({
                 {minimizeButton}
               </span>
             </div>
+            {/* The session's own ✎ Rename, 📍 Pin and ☠ Kill (Dec 19 2026): a line of their own under the chips. Beside
+                them (Dec 17–19) the disk chip was squeezed to "3…" once Pin joined. */}
+            <div className={styles.switcherSessionButtons} role="group" aria-label="Session actions">{sessionIcons}</div>
+            </>
           ) : (
             <>
               <PlanUsageChip session={currentSession} />
@@ -859,6 +876,11 @@ export default function SessionSwitcher({
           bar has no row to spare: there it leads the strip (stickily). */}
       {!maximized && filteredSessions.length > 0 && isVertical && stripSearchBox}
 
+      {/* ── Computers shown ── All · This Mac · each other computer (plan Part B, Dec 19 2026). */}
+      {!maximized && remoteComputers.length > 0 && (
+        <ComputerScopeRow computers={remoteComputers} checks={remote.checks} filter={computerFilter} onChange={setComputerFilter} />
+      )}
+
       {/* ── Session tab strip ── (hidden when the panel is maximized) */}
       {!maximized && (filteredSessions.length > 0 || remoteFrames.length > 0) && (
         <div className={`${styles.sessionTabStrip}${roomDrag.draggingId || pinnedDrag.draggingId ? ` ${styles.roomDragActive}` : ''}`}>
@@ -898,6 +920,7 @@ export default function SessionSwitcher({
                   count={item.sessions.length}
                 >
                   {pinnedGroups ? roomGroupRows('Pinned', pinnedGroups, pinnedCards) : pinnedCards(item.sessions)}
+                  {computerFilter === 'all' && <RemoteBuiltinCards kind="pinned" vertical={isVertical} />}
                 </BuiltinFrame>
               );
             }
@@ -923,6 +946,7 @@ export default function SessionSwitcher({
                   {isVertical
                     ? roomGroupRows('Recent', groupByRoom(item.sessions, roomsListed, 'first'), (list) => copyCards(list, { putDown: true, showPath: false }))
                     : copyCards(item.sessions, { putDown: true })}
+                  {computerFilter === 'all' && <RemoteBuiltinCards kind="recent" vertical={isVertical} />}
                 </BuiltinFrame>
               );
             }

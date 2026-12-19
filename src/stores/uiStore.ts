@@ -135,6 +135,10 @@ interface UiState {
    *  frames are not Rooms, so there is no room.collapsed to keep this on.
    *  Persisted to localStorage['collapsed-projects'] as a JSON array. */
   collapsedProjects: Set<string>;
+  /** Folded room / sub-room rows inside the rail's PINNED and RECENT frames (Dec 19 2026), as `pinned:<roomId>` /
+   *  `recent:<roomId>` (`ungrouped` for that row). Apart from the rooms' own frame folds. This device only:
+   *  localStorage['frame-group-folds'] as a JSON array. */
+  frameGroupFolds: Set<string>;
   /** Project frames' order, by `projectKey`, once one was dragged or ▲▼-moved (Dec 3 2026);
    *  unmoved ones follow alphabetically (`orderProjectGroups`). This device only:
    *  localStorage['project-order']. */
@@ -204,6 +208,7 @@ interface UiState {
   setSessionSortMode: (mode: SessionSortMode) => void;
   setLiveBoardSort: (sort: LiveBoardSort) => void;
   toggleProjectCollapsed: (projectKey: string) => void;
+  toggleFrameGroupFold: (key: string) => void;
   setProjectOrder: (keys: string[]) => void;
   startWorkspaceLoad: (total: number) => void;
   advanceWorkspaceLoad: (done: number, currentTitle: string) => void;
@@ -360,6 +365,16 @@ function loadLiveBoardSort(): LiveBoardSort {
   }
 }
 
+function loadFrameGroupFolds(): Set<string> {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem('frame-group-folds') ?? '[]');
+    if (Array.isArray(parsed)) return new Set(parsed.filter((key): key is string => typeof key === 'string'));
+  } catch {
+    /* ignore */
+  }
+  return new Set();
+}
+
 function loadCollapsedProjects(): Set<string> {
   try {
     const raw = localStorage.getItem('collapsed-projects');
@@ -463,6 +478,7 @@ export const useUiStore = create<UiState>((set) => ({
   sessionSortMode: loadSessionSortMode(),
   liveBoardSort: loadLiveBoardSort(),
   collapsedProjects: loadCollapsedProjects(),
+  frameGroupFolds: loadFrameGroupFolds(),
   projectOrder: loadProjectOrder(),
   workspaceLoad: { active: false, total: 0, done: 0, currentTitle: '' },
   selectedRoomIds: loadRoomFilter(),
@@ -605,6 +621,18 @@ export const useUiStore = create<UiState>((set) => ({
         /* ignore */
       }
       return { liveBoardSort: sort };
+    }),
+  toggleFrameGroupFold: (key) =>
+    set((s) => {
+      const next = new Set(s.frameGroupFolds);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      try {
+        localStorage.setItem('frame-group-folds', JSON.stringify([...next]));
+      } catch {
+        /* ignore */
+      }
+      return { frameGroupFolds: next };
     }),
   toggleProjectCollapsed: (projectKey) =>
     set((s) => {

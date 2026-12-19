@@ -110,3 +110,29 @@ export function mergeGroupOrder(allIds: readonly string[], groupIds: readonly st
   let i = 0;
   return allIds.map((id) => (inGroup.has(id) ? nextGroupIds[i++] ?? id : id));
 }
+
+/** A group row as drawn: whether it is folded, and how many cards it holds (a room counts its sub-rooms' too). */
+export interface FoldedGroup<S, R> extends FrameCardGroup<S, R> {
+  folded: boolean;
+  total: number;
+}
+
+/**
+ * The rows to draw once folds apply (Dec 19 2026). A folded row keeps its label and count but draws no cards; a
+ * folded room also hides its sub-rooms' rows. `isFolded` gets the row's key.
+ */
+export function foldGroups<S, R>(groups: readonly FrameCardGroup<S, R>[], isFolded: (key: string) => boolean): FoldedGroup<S, R>[] {
+  const out: FoldedGroup<S, R>[] = [];
+  let parent: FoldedGroup<S, R> | null = null;
+  for (const g of groups) {
+    if (g.depth === 1 && parent) {
+      parent.total += g.sessions.length;
+      if (parent.folded) continue;
+      out.push({ ...g, folded: isFolded(g.key), total: g.sessions.length });
+      continue;
+    }
+    parent = { ...g, folded: isFolded(g.key), total: g.sessions.length };
+    out.push(parent);
+  }
+  return out;
+}

@@ -572,9 +572,14 @@ function summaryOf(session: unknown): RemoteSessionSummary | null {
  * switcher's counts and the strip's frames come from the same answer, so they never disagree. Null exactly when
  * `sharedCounts` would be. Never throws.
  */
-export async function sharedSnapshot(deps: RemoteClientDeps, origin: string, sessionToken: string): Promise<SharedSnapshot | null> {
+export async function sharedSnapshot(
+  deps: RemoteClientDeps, origin: string, sessionToken: string, opts: { teamMember?: boolean } = {},
+): Promise<SharedSnapshot | null> {
   try {
     const a = await call(deps, 'GET', `${origin}/api/sessions`, { bearer: sessionToken, timeoutMs: SESSIONS_TIMEOUT_MS, maxBytes: SESSIONS_MAX_BYTES })
+    // A team computer, where this one is a member (plan Part E): its gate answers 404 to everything but Peer Control,
+    // which lists exactly the sessions its grants show. Only for a team record: any other computer makes no extra call.
+    if (a.status === 404 && opts.teamMember) return await memberSnapshot(deps, origin, sessionToken)
     if (a.status !== 200 || !a.data || typeof a.data !== 'object') return null
     const raw: unknown[] = Array.isArray(a.data) ? a.data : Object.values(a.data)
     const needsYou = raw.filter((session) => {
@@ -590,6 +595,23 @@ export async function sharedSnapshot(deps: RemoteClientDeps, origin: string, ses
   } catch {
     return null
   }
+}
+
+/** A team member's view of a team computer: its Peer Control list (rows `{ id, title, status, cli, … }`). */
+async function memberSnapshot(deps: RemoteClientDeps, origin: string, sessionToken: string): Promise<SharedSnapshot | null> {
+  const a = await call(deps, 'GET', `${origin}/api/peer-control/sessions`, { bearer: sessionToken, timeoutMs: SESSIONS_TIMEOUT_MS, maxBytes: SESSIONS_MAX_BYTES })
+  const rows = field(field(a.data, ['data']), ['sessions'])
+  if (a.status !== 200 || field(a.data, ['success']) !== true || !Array.isArray(rows)) return null
+  const sessions = rows
+    .map((row) => summaryOf({
+      sessionId: field(row, ['id']), title: field(row, ['title']), status: field(row, ['status']),
+      lastActivityAt: field(row, ['lastActivityAt']), startupCommand: field(row, ['cli']),
+    }))
+    .filter((s): s is RemoteSessionSummary => s !== null)
+    .sort((x, y) => (y.lastActivityAt ?? 0) - (x.lastActivityAt ?? 0) || x.id.localeCompare(y.id))
+    .slice(0, REMOTE_SESSIONS_MAX)
+  const needsYou = rows.filter((row) => field(row, ['needsYou']) === true).length
+  return { sharedSessions: rows.length, needsYou, sessions }
 }
 
 export type RemoteSessionState = 'signed-in' | 'signed-out' | 'no-password' | 'no-answer'

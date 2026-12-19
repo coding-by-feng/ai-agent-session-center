@@ -63,6 +63,7 @@ import {
   type SessionSegment,
 } from '@/lib/chat/phoneRoutes';
 import styles from '@/styles/modules/mobile/Screens.module.css';
+import { useWakeAsleepSession } from '@/hooks/useWakeAsleepSession';
 
 // The ⋯ menu's actions (AASC-46); the title opens Info, which has the rest.
 const SessionMenuSheet = lazy(() => import('./info/SessionMenuSheet'));
@@ -178,6 +179,8 @@ function MissingSession({ onBack }: { onBack: () => void }) {
 
 export default function SessionScreen({ sessionId, segment }: { sessionId: string; segment: SessionSegment }) {
   const session = useSessionStore((s) => s.sessions.get(sessionId));
+  // Dec 19 2026 (plan D8): opening a session AASC put to sleep wakes it, as the desktop's detail panel does.
+  useWakeAsleepSession(session?.status === 'ended' ? undefined : session?.sessionId, session?.asleepAt);
   const pop = usePhoneNavStore((s) => s.pop);
   useSelectWhileShown(sessionId);
   if (!session) return <MissingSession onBack={pop} />;

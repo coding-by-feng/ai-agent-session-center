@@ -57,3 +57,19 @@ describe('a long prompt the CLI cut into pastes', () => {
     expect(visiblePendingSends([send('a', text)], [user('u1', row)], new Set(), T + 1_000)).toEqual([]);
   });
 });
+
+describe('a prompt sent with photos', () => {
+  // The Mac types each photo's file path after the text, so the CLI's row carries them (Dec 18 2026: the bubble
+  // stayed on "Sending…" for 10 minutes beside the delivered row).
+  it('is answered by its row, image paths and all', () => {
+    const row = user('k', 'we only want these two\n/tmp/claude-queue-images/queue-img-1797575544203-nqqtls.jpg\n/tmp/claude-queue-images/queue-img-1797575544204-y9hgr9.jpg');
+    expect(visiblePendingSends([send('a', 'we only want these two', { images: 2 })], [row], new Set(), T + 900)).toEqual([]);
+    const photoOnly = user('k', '/private/tmp/claude-queue-images/queue-img-1797575544203-nqqtls.png');
+    expect(visiblePendingSends([send('a', '', { images: 1 })], [photoOnly], new Set(), T + 900)).toEqual([]);
+  });
+
+  it('a row that only mentions the folder in other words still has to match', () => {
+    const row = user('k', 'look at /tmp/claude-queue-images/notes.txt');
+    expect(visiblePendingSends([send('a', 'look at')], [row], new Set(), T + 900)).toHaveLength(1);
+  });
+});

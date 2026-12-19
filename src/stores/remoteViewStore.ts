@@ -16,13 +16,21 @@ export interface RemoteView {
 
 interface RemoteViewState {
   shown: RemoteView | null;
+  /** Other computers' sessions shown here lately, newest first (plan Part B, D2): the RECENT frame lists them. */
+  recent: RemoteView[];
   show: (view: RemoteView) => void;
   clear: () => void;
 }
 
+export const REMOTE_RECENT_MAX = 5;
+
 export const useRemoteViewStore = create<RemoteViewState>((set) => ({
   shown: null,
-  show: (view) => set({ shown: { ...view } }),
+  recent: [],
+  show: (view) => set((s) => ({
+    shown: { ...view },
+    recent: [{ ...view }, ...s.recent.filter((r) => r.computerId !== view.computerId || r.sessionId !== view.sessionId)].slice(0, REMOTE_RECENT_MAX),
+  })),
   clear: () => set((s) => (s.shown ? { shown: null } : s)),
 }));
 

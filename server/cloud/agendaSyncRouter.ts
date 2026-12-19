@@ -4,17 +4,16 @@
  * its loopback gate and ahead of the generic cloud router:
  *
  *   GET  /          AgendaSyncStatus
- *   POST /enable    { mode: 'merge' | 'account' } → turns it on for the signed-in account and runs the first round
- *   POST /disable   {} → turns it off; this Mac's tasks stay
- *   POST /sync      {} → one round now
+ *   POST /sync      {} → one round now (`aasc-server agenda-sync now`; rounds run on their own)
+ *
+ * Dec 19 2026: no /enable or /disable. Agenda sync is on whenever this Mac is signed in (agendaSync.ts).
  *
  * For this Mac's own dashboard and the owner-token admin CLI: every route must come from the AASC page itself or a
  * non-browser client on this machine, and a write must carry JSON. Answers are `{ success, data | error }`, never
  * cached, and never carry the backend's own words.
  */
 import { Router, type NextFunction, type Request, type Response } from 'express';
-import { AgendaSyncEnableSchema, type AgendaSync } from './agendaSync.js';
-import { CloudError } from './types.js';
+import type { AgendaSync } from './agendaSync.js';
 
 function fail(res: Response, status: number, code: string, message: string): void {
   res.status(status).json({ success: false, error: { code, message } });
@@ -31,7 +30,7 @@ function originMismatch(req: Request): boolean {
   }
 }
 
-export function createAgendaSyncRouter(sync: Pick<AgendaSync, 'status' | 'enable' | 'disable' | 'syncNow'>, sameOrigin: (req: Request) => boolean): Router {
+export function createAgendaSyncRouter(sync: Pick<AgendaSync, 'status' | 'syncNow'>, sameOrigin: (req: Request) => boolean): Router {
   const router = Router();
   router.use((req, res, next) => {
     res.set('Cache-Control', 'no-store');
@@ -51,28 +50,6 @@ export function createAgendaSyncRouter(sync: Pick<AgendaSync, 'status' | 'enable
 
   router.get('/', (_req, res) => {
     res.json({ success: true, data: sync.status() });
-  });
-
-  router.post('/enable', jsonOnly, async (req, res) => {
-    const parsed = AgendaSyncEnableSchema.safeParse(req.body);
-    if (!parsed.success) {
-      fail(res, 400, 'invalid_request', 'Choose how to start: merge or account.');
-      return;
-    }
-    try {
-      res.json({ success: true, data: await sync.enable(parsed.data.mode) });
-    } catch (err) {
-      if (err instanceof CloudError && err.code === 'disconnected') fail(res, 409, 'disconnected', 'Sign in to AASC Cloud first.');
-      else fail(res, 500, 'agenda_sync_failed', 'Agenda sync could not be turned on.');
-    }
-  });
-
-  router.post('/disable', jsonOnly, (_req, res) => {
-    try {
-      res.json({ success: true, data: sync.disable() });
-    } catch {
-      fail(res, 500, 'agenda_sync_failed', 'Agenda sync could not be turned off.');
-    }
   });
 
   router.post('/sync', jsonOnly, async (_req, res) => {

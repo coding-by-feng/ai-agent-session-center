@@ -8,6 +8,7 @@ import { registerSetupHandlers } from './ipc/setupHandlers.js'
 import { registerAppHandlers } from './ipc/appHandlers.js'
 import { registerRemoteHandlers } from './ipc/remoteHandlers.js'
 import { createPeerAccess } from './remote/peerAccess.js'
+import { computersWindowKey } from './remote/windowKey.js'
 import { closeRemoteRelays, registerRemoteRelayHandlers } from './ipc/remoteRelayHandlers.js'
 import { TREAT_AS_SECURE_SWITCH, pairedSecureOriginsValue } from './remote/remoteWindow.js'
 import { registerNotifyHandlers } from './ipc/notifyHandlers.js'
@@ -611,7 +612,7 @@ app.whenReady().then(async () => {
       // server-bundle.cjs is a CJS bundle produced by esbuild (npm run build:server)
       const serverPath = path.join(PROJECT_ROOT, 'dist', 'server-bundle.cjs')
       const serverModule = require(serverPath) as {
-        startServer: (port?: number, options?: { cloudEncryption: { isAvailable(): boolean; encrypt(value: string): Buffer; decrypt(value: Buffer): string }; appInfo?: { version: string; lite: boolean }; peers?: ReturnType<typeof createPeerAccess> }) => Promise<number>
+        startServer: (port?: number, options?: { cloudEncryption: { isAvailable(): boolean; encrypt(value: string): Buffer; decrypt(value: Buffer): string }; appInfo?: { version: string; lite: boolean }; peers?: ReturnType<typeof createPeerAccess>; computersWindowKey?: string }) => Promise<number>
         shutdownServer: () => Promise<void>
         onKeepAwakeChange?: (listener: (awake: boolean) => void) => () => void
       }
@@ -641,6 +642,8 @@ app.whenReady().then(async () => {
         appInfo: { version: app.getVersion(), lite: edition === 'lite' },
         // Peer control (Dec 8 2026): the paired computers, without secrets, for a global central's computer_* tools.
         peers: createPeerAccess(),
+        // Plan Part A (Dec 19 2026): only this app's window may act on another computer through /api/computers.
+        computersWindowKey: computersWindowKey(),
       })
       process.env.SERVER_PORT = String(port)
       sendLoadingUpdate(win, 95, 'Loading app')

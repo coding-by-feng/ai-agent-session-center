@@ -3,6 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import type { Database } from 'better-sqlite3';
 import {
+  remoteLinkProblem,
   applyAgendaUpdate, addAgendaSessionsColumn, agendaForClient, parseAgendaSessions, MAX_AGENDA_SESSION_LINKS,
 } from '../server/agendaTaskChanges.js';
 import type { AgendaTask } from '../src/types/agenda.js';
@@ -114,5 +115,41 @@ describe('links to another computer\'s session', () => {
     const t = { ...base, sessions: [{ sessionId: 'shared', title: 'There', computerId: AIR, computer: 'Air', linkedAt: 'x' }] };
     expect(agendaForClient([t], false, () => true)[0]).not.toHaveProperty('sessions');
     expect(agendaForClient([t], true, () => false)).toEqual([t]);
+  });
+});
+
+// Dec 19 2026: the phone's Link, ✕ and "Queue in a session…" answered 403 for every remote device. A remote device may
+// now change a link only to a session of this computer that it may see; anything else is a 404 (hidden is 404).
+describe('remoteLinkProblem', () => {
+  const canSee = (id: string) => id === 'shared';
+
+  it('lets a remote device link and unlink a session it may see', () => {
+    expect(remoteLinkProblem({ linkSession: { sessionId: 'shared', title: 'S' } }, canSee)).toBeNull();
+    expect(remoteLinkProblem({ unlinkSession: 'shared' }, canSee)).toBeNull();
+    expect(remoteLinkProblem({ unlinkSession: { sessionId: 'shared' } }, canSee)).toBeNull();
+  });
+
+  it('answers 404 for a session it may not see, linking or unlinking', () => {
+    expect(remoteLinkProblem({ linkSession: { sessionId: 'hidden', title: 'H' } }, canSee)?.status).toBe(404);
+    expect(remoteLinkProblem({ unlinkSession: 'hidden' }, canSee)?.status).toBe(404);
+  });
+
+  it('refuses a link to another computer\'s session: those are this computer\'s own notes', () => {
+    expect(remoteLinkProblem({ linkSession: { sessionId: 'shared', title: 'S', computerId: 'c1' } }, canSee)?.status).toBe(404);
+    expect(remoteLinkProblem({ unlinkSession: { sessionId: 'shared', computerId: 'c1' } }, canSee)?.status).toBe(404);
+  });
+
+  // Security review, Dec 19 2026: adding past the limit drops the oldest link, which a phone may not see.
+  it('refuses a new link on a full task (409), so a phone can never push out links it can\'t see', () => {
+    const full = Array.from({ length: MAX_AGENDA_SESSION_LINKS }, (_, i) => ({ sessionId: `h${i}`, title: 'H', linkedAt: NOW }));
+    expect(remoteLinkProblem({ linkSession: { sessionId: 'shared', title: 'S' } }, canSee, full)?.status).toBe(409);
+    // Relinking one already there adds nothing, so it may.
+    const withShared = [...full.slice(1), { sessionId: 'shared', title: 'S', linkedAt: NOW }];
+    expect(remoteLinkProblem({ linkSession: { sessionId: 'shared', title: 'S2' } }, canSee, withShared)).toBeNull();
+    expect(remoteLinkProblem({ unlinkSession: 'shared' }, canSee, withShared)).toBeNull();
+  });
+
+  it('has nothing to say about an edit that names no session', () => {
+    expect(remoteLinkProblem({ title: 'x' }, canSee)).toBeNull();
   });
 });

@@ -38,7 +38,7 @@ export const SESSION_SEGMENTS = ['chat', 'changes', 'project', 'prompts', 'agent
 export type SessionSegment = (typeof SESSION_SEGMENTS)[number];
 
 export const MORE_PAGES = [
-  'history', 'prompts', 'saved-prompts', 'review', 'agenda',
+  'history', 'prompts', 'saved-prompts', 'review', 'agenda', 'days',
   'settings', 'appearance', 'notifications', 'translation', 'advanced',
   'phone', 'about', 'gallery',
 ] as const;

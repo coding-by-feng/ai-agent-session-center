@@ -18,7 +18,7 @@ import AgendaSessionChips from '@/components/agenda/AgendaSessionChips';
 import TaskText from '@/components/agenda/TaskText';
 import AgendaCardMedia from '@/components/agenda/AgendaCardMedia';
 import { detailsSnippet } from '@/lib/agendaMarkdown';
-import { FocusIcon, GripIcon, QueueInIcon, StartIcon, StopIcon } from '@/components/agenda/agendaIcons';
+import { FocusIcon, GripIcon, QueueInIcon, StartIcon, StopIcon, SubtaskIcon } from '@/components/agenda/agendaIcons';
 import { ageLabel, formatDueDate, inProgressLabel, inProgressParts, localDate } from '@/lib/agendaBoard';
 import { focusAfterRemoval } from '@/lib/agendaCards';
 import { PRIORITY_LABELS, PRIORITY_ORDER } from '@/lib/agendaTasks';
@@ -85,6 +85,22 @@ function menuSections(task: AgendaTask, now: Date, onLink: (id: string) => void)
   ];
 }
 
+/** Where a task sits among its subtasks (Dec 19 2026, agendaTree.ts). */
+export interface AgendaNest {
+  /** 0 top level; the indent stops growing at MAX_INDENT_DEPTH. */
+  depth: number;
+  hasChildren: boolean;
+  folded: boolean;
+  /** Done and total of every task under it, any depth. */
+  done: number;
+  total: number;
+  /** Its parent is not in this list (filtered out, or in another section): named instead. */
+  parentTitle?: string;
+}
+
+/** Deeper subtasks keep the 4th indent, so a deep tree still fits a narrow window. */
+const MAX_INDENT_DEPTH = 4;
+
 interface AgendaTaskCardProps {
   task: AgendaTask;
   now: Date;
@@ -95,9 +111,14 @@ interface AgendaTaskCardProps {
   onLink: (id: string) => void;
   /** Shows the ⠿ handle (AgendaReorderList moves the card). */
   draggable?: boolean;
+  /** Its place in the subtask tree; absent in Focus. */
+  nest?: AgendaNest;
+  onToggleFold?: (id: string) => void;
+  /** "+ Subtask": the add box adds under this task. */
+  onAddSubtask?: (id: string) => void;
 }
 
-function AgendaTaskCard({ task, now, layout = 'cards', onEdit, onQueue, onLink, draggable = false }: AgendaTaskCardProps) {
+function AgendaTaskCard({ task, now, layout = 'cards', onEdit, onQueue, onLink, draggable = false, nest, onToggleFold, onAddSubtask }: AgendaTaskCardProps) {
   const toggleTask = useAgendaStore((s) => s.toggleTask);
   const setFocused = useAgendaStore((s) => s.setFocused);
   const setStarted = useAgendaStore((s) => s.setStarted);
@@ -106,6 +127,9 @@ function AgendaTaskCard({ task, now, layout = 'cards', onEdit, onQueue, onLink, 
   const named = `"${task.title}"`;
   const age = task.completed ? null : ageLabel(task.updatedAt, now);
   const focused = !!task.focusedAt;
+  // Rows show a subtask by its indent; cards (a grid) and a subtask whose parent is not listed name the parent instead.
+  const parentTitle = useAgendaStore((st) => (task.parentId ? st.tasks.get(task.parentId)?.title : undefined));
+  const parentShown = nest?.parentTitle ?? (nest && nest.depth > 0 && layout === 'cards' ? parentTitle : undefined);
 
   function onClick(e: MouseEvent<HTMLDivElement>): void {
     if (unsaved || !(e.target instanceof Element)) return;
@@ -122,7 +146,14 @@ function AgendaTaskCard({ task, now, layout = 'cards', onEdit, onQueue, onLink, 
   ].filter(Boolean).join(' ');
 
   return (
-    <div className={className} data-task-id={task.id} aria-busy={unsaved || undefined} onClick={onClick}>
+    <div
+      className={className}
+      data-task-id={task.id}
+      data-depth={nest?.depth || undefined}
+      data-indent={nest && nest.depth > 0 ? Math.min(nest.depth, MAX_INDENT_DEPTH) : undefined}
+      aria-busy={unsaved || undefined}
+      onClick={onClick}
+    >
       <button type="button" className={styles.open} data-agenda-open="" disabled={unsaved} aria-label={`Edit ${named}`} onClick={() => onEdit(task.id)} />
       <div className={styles.cardBody}>
         {draggable && !unsaved && (
@@ -137,6 +168,18 @@ function AgendaTaskCard({ task, now, layout = 'cards', onEdit, onQueue, onLink, 
             <GripIcon />
           </button>
         )}
+        {nest?.hasChildren ? (
+          <button
+            type="button"
+            className={styles.foldBtn}
+            aria-expanded={!nest.folded}
+            aria-label={`${nest.folded ? 'Show' : 'Fold'} the subtasks of ${named}`}
+            title={nest.folded ? 'Show subtasks' : 'Fold subtasks'}
+            onClick={() => onToggleFold?.(task.id)}
+          >
+            <span className={nest.folded ? styles.foldChevronShut : styles.foldChevron} aria-hidden="true">▾</span>
+          </button>
+        ) : nest && nest.depth > 0 ? <span className={styles.foldSpacer} aria-hidden="true" /> : null}
         <label className={styles.check}>
           <input
             type="checkbox"
@@ -149,6 +192,7 @@ function AgendaTaskCard({ task, now, layout = 'cards', onEdit, onQueue, onLink, 
         </label>
         <div className={styles.text}>
           <div className={styles.title}><TaskText text={task.title} /></div>
+          {parentShown && <div className={styles.parentLine} title={`Subtask of “${parentShown}”`}>{`↳ in “${parentShown}”`}</div>}
           {task.description && detailsSnippet(task.description) && <div className={styles.description}><TaskText text={detailsSnippet(task.description)} /></div>}
           <AgendaCardMedia taskId={task.id} />
           {!unsaved && <AgendaSessionChips task={task} />}
@@ -157,6 +201,11 @@ function AgendaTaskCard({ task, now, layout = 'cards', onEdit, onQueue, onLink, 
       <div className={styles.cardFoot}>
         <div className={styles.meta} data-task-meta="">
           {started && task.startedAt && <ProgressChip startedAt={task.startedAt} now={now} />}
+          {nest && nest.total > 0 && (
+            <span className={styles.subtaskCount} title={`${nest.done} of ${nest.total} subtasks done`} aria-label={`${nest.done} of ${nest.total} subtasks done`}>
+              {`${nest.done}/${nest.total}`}
+            </span>
+          )}
           <span className={styles.srOnly}>{`${PRIORITY_LABELS[task.priority]} priority`}</span>
           <DueChip task={task} now={now} />
           {task.tags.map((tag) => <span key={tag} className={styles.tag}>#{tag}</span>)}
@@ -187,6 +236,11 @@ function AgendaTaskCard({ task, now, layout = 'cards', onEdit, onQueue, onLink, 
                 <IconButton label="Queue in session" ariaLabel={`Queue in session: ${task.title}`} shortcut="Q" onClick={() => onQueue(task.id)}>
                   <QueueInIcon />
                 </IconButton>
+                {onAddSubtask && (
+                  <IconButton label="Add subtask" ariaLabel={`Add a subtask of ${named}`} onClick={() => onAddSubtask(task.id)}>
+                    <SubtaskIcon />
+                  </IconButton>
+                )}
               </>
             )}
             <Menu label={`Actions for ${named}`} triggerLabel="More" triggerIcon={<MoreActionsIcon />} size="md" align="end" sections={menuSections(task, now, onLink)} />

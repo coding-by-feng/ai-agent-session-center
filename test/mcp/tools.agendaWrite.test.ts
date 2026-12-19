@@ -163,3 +163,41 @@ describe('the tools as the registry sees them', () => {
     expect(update.id.safeParse('').success).toBe(false);
   });
 });
+
+// Dec 19 2026: tasks nest under other tasks, any depth.
+describe('subtasks', () => {
+  const tree = [
+    { ...TASK, id: 'a', title: 'Launch' },
+    { ...TASK, id: 'b', title: 'Site', parentId: 'a' },
+    { ...TASK, id: 'c', title: 'Page', parentId: 'b', completed: true },
+    { ...TASK, id: 'd', title: 'Loose' },
+  ];
+
+  it('agenda_add sends parentId, and agenda_update moves a task or brings it back with null', async () => {
+    const h = makeCtx({ routes: { 'POST /agenda': answer(TASK), 'PUT /agenda/d': answer({ ...TASK, id: 'd' }) } });
+    await run('agenda_add', { title: 'Child', parentId: 'a' }, h.ctx);
+    expect(h.client.calls[0].body).toEqual({ title: 'Child', parentId: 'a' });
+    await run('agenda_update', { id: 'd', parentId: null }, h.ctx);
+    expect(h.client.calls[1]).toMatchObject({ method: 'PUT', path: '/agenda/d', body: { parentId: null } });
+  });
+
+  it('a refused parent (a loop) is INVALID with the route’s words', async () => {
+    const h = makeCtx({ routes: { 'PUT /agenda/a': fail(400, 'A task can not sit under itself or under one of its own subtasks') } });
+    const refused = await runRefused('agenda_update', { id: 'a', parentId: 'c' }, h.ctx);
+    expect(refused.code).toBe('INVALID');
+    expect(refused.message).toMatch(/own subtasks/);
+  });
+
+  it('agenda_list gives each task its parent and the done/total under it, any depth, and filters by parent', async () => {
+    const h = makeCtx({ routes: { 'GET /agenda': answer(tree) } });
+    const all = (await run('agenda_list', {}, h.ctx)).data as { tasks: Array<{ id: string; parentId: string | null; subtasks: { done: number; total: number } }> };
+    const byId = Object.fromEntries(all.tasks.map((t) => [t.id, t]));
+    expect(byId.a).toMatchObject({ parentId: null, subtasks: { done: 1, total: 2 } });
+    expect(byId.c).toMatchObject({ parentId: 'b', subtasks: { done: 0, total: 0 } });
+    const kids = (await run('agenda_list', { parentId: 'a' }, h.ctx)).data as { tasks: Array<{ id: string }> };
+    expect(kids.tasks.map((t) => t.id)).toEqual(['b']);
+    const top = (await run('agenda_list', { topLevel: true }, h.ctx)).data as { tasks: Array<{ id: string }> };
+    expect(top.tasks.map((t) => t.id)).toEqual(['a', 'd']);
+    expect((await run('agenda_list', {}, h.ctx)).summary).toMatch(/1\/2 subtasks done/);
+  });
+});

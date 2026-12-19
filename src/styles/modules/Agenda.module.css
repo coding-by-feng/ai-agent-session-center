@@ -430,3 +430,39 @@ a.attachmentName:hover { color: var(--ag-accent); text-decoration: underline; }
 .cardMedia .attachmentThumb { flex-basis: 28px; width: 28px; height: 28px; font-size: 12px; }
 .cardMediaCount { color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
 .composerToggle { font-size: 16px; line-height: 1; }
+
+/* ── Subtasks (Dec 19 2026, agendaTree.ts) ── rows indent 24px a level (capped in the card at 4); cards name the parent. */
+.taskRows > li { container: agenda-row / inline-size; }
+/* The indent is the row's padding, so the row's own width (not the window's) decides when its parts wrap. */
+.taskRows > li:has(> .card[data-indent='1']) { padding-left: 24px; }
+.taskRows > li:has(> .card[data-indent='2']) { padding-left: 48px; }
+.taskRows > li:has(> .card[data-indent='3']) { padding-left: 72px; }
+.taskRows > li:has(> .card[data-indent='4']) { padding-left: 96px; }
+@container agenda-row (max-width: 560px) {
+  .row { flex-wrap: wrap; }
+  .row .cardBody { flex-basis: 100%; }
+  .row .cardFoot { flex: 1 1 100%; }
+  .row .meta { justify-content: flex-start; padding-left: 32px; }
+}
+.taskRows > li > .card[data-indent]::before {
+  content: ''; position: absolute; top: -4px; bottom: 50%; left: -12px; width: 8px;
+  border-left: 1px dashed var(--border-subtle-strong); border-bottom: 1px dashed var(--border-subtle-strong); border-bottom-left-radius: 4px;
+  pointer-events: none;
+}
+.foldBtn {
+  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 24px; height: 24px; margin: -2px 0 0;
+  padding: 0; border: 0; border-radius: 4px; background: none; color: var(--text-secondary); cursor: pointer;
+  transition: background-color 150ms, color 150ms;
+}
+.foldBtn:hover { background: var(--bg-card-hover); color: var(--text-primary); }
+.foldBtn:active { color: var(--ag-accent); }
+.foldBtn:focus-visible { outline: 2px solid var(--ag-accent); outline-offset: 1px; }
+.foldChevron, .foldChevronShut { display: inline-block; font-size: 12px; line-height: 1; transition: transform 150ms; }
+.foldChevronShut { transform: rotate(-90deg); }
+.foldSpacer { flex: 0 0 24px; }
+.subtaskCount { color: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.parentLine { min-width: 0; overflow: hidden; color: var(--text-secondary); font-size: 11px; white-space: nowrap; text-overflow: ellipsis; }
+.subtaskOf { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0 0 4px; color: var(--text-secondary); font-size: 12px; }
+.subtaskOfText { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+@media (prefers-reduced-motion: reduce) { .foldBtn, .foldChevron, .foldChevronShut { transition: none; } }
+@media (pointer: coarse) { .foldBtn, .foldSpacer { flex-basis: 44px; height: 44px; margin: -10px 0; } }

@@ -1,6 +1,6 @@
 {
   "name": "ai-agent-session-center",
-  "version": "2.10.117",
+  "version": "2.10.118",
   "description": "A real-time dashboard for monitoring AI agent sessions (Claude Code, Codex) with 3D visualization",
   "type": "module",
   "main": "dist/electron/main.cjs",
@@ -50,6 +50,8 @@
     "electron:build:full-client:mac": "npm run electron:build:full-client -- --mac",
     "electron:build:full-client:win": "npm run electron:build:full-client -- --win",
     "electron:build:full-client:linux": "npm run electron:build:full-client -- --linux --x64",
+    "electron:build:full-client:mas": "npm run build && npm run build:client-home && tsc -p tsconfig.electron.json && node scripts/cjsRename.mjs && electron-builder --config electron-builder.full-client-mas.cjs --mac mas --universal",
+    "electron:build:full-client:mas-dev": "npm run build && npm run build:client-home && tsc -p tsconfig.electron.json && node scripts/cjsRename.mjs && electron-builder --config electron-builder.full-client-mas.cjs --mac mas-dev --arm64",
     "electron:build:lite-client": "npm run build:lite && npm run build:client-home && tsc -p tsconfig.electron.json && node scripts/cjsRename.mjs && electron-builder --config electron-builder.lite-client.cjs",
     "electron:build:lite-client:mac": "npm run electron:build:lite-client -- --mac",
     "electron:build:lite-client:win": "npm run electron:build:lite-client -- --win",

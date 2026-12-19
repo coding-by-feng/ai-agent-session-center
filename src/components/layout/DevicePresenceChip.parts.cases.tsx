@@ -75,7 +75,7 @@ export function describeParts(edition: 'Full' | 'Lite'): void {
     const part = within(panel).getByRole('tabpanel');
     await within(part).findByText('No phones or computers paired.');
     await within(part).findByText(/^http:\/\/192\.168\.6\.42/);
-    await waitFor(() => expect((within(part).getByRole('switch') as HTMLInputElement).disabled).toBe(false));
+    await waitFor(() => expect((within(part).getByRole('switch', { name: 'Share new sessions with my devices' }) as HTMLInputElement).disabled).toBe(false));
     return part;
   }
 
@@ -129,7 +129,7 @@ export function describeParts(edition: 'Full' | 'Lite'): void {
       const old = await openPanel();
       await within(old).findByText('No phones or computers paired.');
       await within(old).findByText(/^http:\/\/192\.168\.6\.42/);
-      await waitFor(() => expect((within(old).getByRole('switch') as HTMLInputElement).disabled).toBe(false));
+      await waitFor(() => expect((within(old).getByRole('switch', { name: 'Share new sessions with my devices' }) as HTMLInputElement).disabled).toBe(false));
       const today = old.innerHTML;
       before.unmount();
 

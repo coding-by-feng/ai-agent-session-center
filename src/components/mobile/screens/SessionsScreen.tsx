@@ -20,7 +20,7 @@
  * way, both on this phone only: the Mac keeps no project order. Pull down (or
  * Refresh in the search bar) re-asks the Mac.
  */
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import type { Session } from '@/types';
 import { Button, Chip, EmptyState, ListRow, ListSection, MenuButton, Screen, Sheet } from '../kit';
 import type { ContextMenuItem, SwipeAction } from '../kit';
@@ -29,6 +29,7 @@ import { AgendaIcon, CloneIcon, ComputersIcon, ForkIcon, KillIcon, MoreIcon, Pin
 import { pinnedMoveOrder } from '@/lib/pinMove';
 import { SearchIcon } from '../projectIcons';
 import { ManageRoomsSheet, RoomIcon } from '../RoomSheets';
+import VoiceCentralSheet from './VoiceCentralSheet';
 import { CentralGroupHeader, PinnedGroupHeader, ProjectGroupHeader, RecentGroupHeader, RoomGroupHeader, RoomGroupSheets } from './RoomGroupParts';
 import { useCollapsedRooms } from './useCollapsedRooms';
 import { useProjectOrder } from './useProjectOrder';
@@ -89,10 +90,18 @@ import roomStyles from '@/styles/modules/mobile/SessionRooms.module.css';
 import ConversationHits, { CONTENT_HITS_SHOWN } from './ConversationHits';
 import { searchSessionContent } from '@/lib/sessionContentSearch';
 import { useMoreToTheRight } from '@/hooks/useMoreToTheRight';
-import { readShellComputers } from '@/lib/chat/shellComputers';
+import { onShellComputers, readShellComputers } from '@/lib/chat/shellComputers';
+import KeptSessionsList from './KeptSessionsList';
+import { proceedNow } from '@/lib/chat/proceedNow';
+import { saveSessionsCache } from '@/lib/phoneSessionsCache';
+import { proceedShown } from '@/lib/sessionStatusStyle';
 import DeviceSwitcher from './DeviceSwitcher';
 import { recapAction, recapStale, requestRecap } from '@/hooks/useSessionRecap';
 import { typedPrompts } from '@/lib/promptPeek';
+import { foldGroups, groupByRoom } from '@/lib/builtinFrameGroups';
+import { roomsInListOrder } from '@/lib/roomOrder';
+import type { RecentOrder } from '@/lib/recentSessions';
+import type { Room } from '@/stores/roomStore';
 
 // The desktop's hover peek, from the row menu (Nov 27 2026): recent prompts and the AI Summary.
 const RecentPromptsSheet = lazy(() => import('./RecentPromptsSheet'));
@@ -176,6 +185,13 @@ interface RoomGrouping {
   recentPutDown: readonly Session[];
   pinnedCollapsed: boolean;
   onTogglePinned: () => void;
+  /** Dec 19 2026 (plan D7): Pinned and Recent list their copies under room rows, each row folding on this device
+   *  (`pinned:<key>` / `recent:<key>`, the desktop rail's keys), and Recent's order switch. */
+  roomList: readonly Room[];
+  frameFolds: ReadonlySet<string>;
+  onToggleFrameFold: (key: string) => void;
+  recentOrder: RecentOrder;
+  onToggleRecentOrder: () => void;
   onRoomMenu: (roomId: string) => void;
   onRoomGripDown: (e: PointerEvent, roomId: string) => void;
   /** The room being reordered, and how far each passed room slides aside. */
@@ -266,6 +282,7 @@ function GroupSection({ group, foldable, groupBy, now, folded, onToggleFold, row
       collapsed={frameFolded}
       onToggle={rooms.onToggleRecent}
       limit={group.recentHasMore ? { expanded: rooms.recentExpanded, onToggle: rooms.onToggleRecentLimit } : undefined}
+      order={{ value: rooms.recentOrder, onToggle: rooms.onToggleRecentOrder }}
       putDown={rooms.recentPutDown}
     />
   ) : rooms && group.room ? (
@@ -332,19 +349,44 @@ function GroupSection({ group, foldable, groupBy, now, folded, onToggleFold, row
             {count} idle sessions folded · Show them
           </button>
         </li>
-      ) : group.sessions.map((s) => (
-        <SessionListRow
-          key={s.sessionId}
-          session={s}
-          now={now}
-          hideRoom={groupBy === 'room' && !builtin}
-          hideProject={groupBy === 'project'}
-          onOpen={onOpen}
-          grip={builtin ? undefined : rooms?.gripFor(s.sessionId, roomId)}
-          dragY={drag?.sessionId === s.sessionId ? drag.dy : undefined}
-          {...rowProps(s, group.kind === 'recent')}
-        />
-      ))}
+      ) : (() => {
+        const rowFor = (s: Session) => (
+          <SessionListRow
+            key={s.sessionId}
+            session={s}
+            now={now}
+            hideRoom={groupBy === 'room' && !builtin}
+            hideProject={groupBy === 'project'}
+            onOpen={onOpen}
+            grip={builtin ? undefined : rooms?.gripFor(s.sessionId, roomId)}
+            dragY={drag?.sessionId === s.sessionId ? drag.dy : undefined}
+            {...rowProps(s, group.kind === 'recent')}
+          />
+        );
+        if (!rooms || (group.kind !== 'pinned' && group.kind !== 'recent')) return group.sessions.map(rowFor);
+        // Dec 19 2026 (plan D7): under their room rows, as the desktop rail's PINNED and RECENT.
+        const frame = group.kind;
+        const rows = groupByRoom(group.sessions, rooms.roomList, frame === 'pinned' ? 'rooms' : 'first');
+        return foldGroups(rows, (key) => rooms.frameFolds.has(`${frame}:${key}`)).map((g) => (
+          <Fragment key={g.key}>
+            <li className={roomStyles.frameRoomRow} data-depth={g.depth || undefined}>
+              <button
+                type="button"
+                className={roomStyles.frameRoomButton}
+                aria-expanded={!g.folded}
+                aria-label={`${g.folded ? 'Show' : 'Fold'} ${g.label} in ${group.title}, ${g.total}`}
+                onClick={() => rooms.onToggleFrameFold(`${frame}:${g.key}`)}
+              >
+                <span aria-hidden="true">{g.folded ? '▸' : '▾'}</span>
+                <span className={roomStyles.frameRoomDot} style={g.color ? ({ '--room-color': g.color } as CSSProperties) : undefined} data-hollow={g.room ? undefined : ''} aria-hidden="true" />
+                <span className={roomStyles.frameRoomName}>{g.label}</span>
+                {g.folded && <span className={roomStyles.frameRoomCount}>{g.total}</span>}
+              </button>
+            </li>
+            {!g.folded && g.sessions.map(rowFor)}
+          </Fragment>
+        ));
+      })()}
       </ListSection>
       )}
     </div>
@@ -362,6 +404,12 @@ export default function SessionsScreen() {
   const connected = useWsStore((s) => s.connected);
   const hiddenCount = useWsStore((s) => s.hiddenCount);
   const rooms = useRoomStore((s) => s.rooms);
+  // Plan C2 (Dec 19 2026): keep the live list on this phone, so the next cold switch draws it at once.
+  useEffect(() => {
+    if (!snapshotReceived) return undefined;
+    const t = window.setTimeout(() => saveSessionsCache(sessions.values()), 2_000);
+    return () => window.clearTimeout(t);
+  }, [sessions, snapshotReceived]);
   // In the iPad's split view the list opens into the right pane (listPane.ts).
   const push = useOpenScreen();
   const openTerminal = useOpenTerminalScreen();
@@ -394,15 +442,21 @@ export default function SessionsScreen() {
   const [sheet, setSheet] = useState<SessionSheetKind | null>(null);
   const [roomMenuId, setRoomMenuId] = useState<string | null>(null);
   const [manageRooms, setManageRooms] = useState(false);
+  const [pickCentral, setPickCentral] = useState(false);
   const isHost = useIsHostDevice();
   const isRoomWriter = useIsRoomWriter();
   const { collapsed: collapsedRooms, toggle: toggleRoom } = useCollapsedRooms(rooms);
+  const roomsListed = useMemo(() => roomsInListOrder(rooms), [rooms]);
   const centralCollapsed = useUiStore((s) => s.centralRoomCollapsed);
   const toggleCentral = useUiStore((s) => s.toggleCentralRoomCollapsed);
   const recentCollapsed = useUiStore((s) => s.recentRoomCollapsed);
   const toggleRecent = useUiStore((s) => s.toggleRecentRoomCollapsed);
   const pinnedCollapsed = useUiStore((s) => s.pinnedRoomCollapsed);
   const togglePinned = useUiStore((s) => s.togglePinnedRoomCollapsed);
+  const recentOrder = useUiStore((s) => s.recentRoomOrder);
+  const toggleRecentOrder = useUiStore((s) => s.toggleRecentRoomOrder);
+  const frameGroupFolds = useUiStore((s) => s.frameGroupFolds);
+  const toggleFrameGroupFold = useUiStore((s) => s.toggleFrameGroupFold);
   // By project: the desktop frames' own fold flag, on this device, like the built-in groups above.
   const collapsedProjects = useUiStore((s) => s.collapsedProjects);
   const toggleProject = useUiStore((s) => s.toggleProjectCollapsed);
@@ -410,7 +464,9 @@ export default function SessionsScreen() {
   const searchRef = useRef<HTMLInputElement>(null);
   const [chipsRef, moreChips] = useMoreToTheRight<HTMLDivElement>();
   // Dec 9 2026: the phone app's computers, as a row at the top (DeviceSwitcher); null outside the app or with one.
-  const [computers] = useState(readShellComputers);
+  const [computers, setComputers] = useState(readShellComputers);
+  // Dec 19 2026: the app hands a kept page its list again with fresh needs-you counts.
+  useEffect(() => onShellComputers(setComputers), []);
   const manageUrl = nativeShellSwitchUrl();
 
   const setGroupBy = useCallback((next: SessionsGroupBy) => {
@@ -439,8 +495,8 @@ export default function SessionsScreen() {
     [putDownIds, sessions],
   );
   const groups = useMemo(
-    () => groupSessions({ sessions: sessions.values(), groupBy, filter, query, rooms, reads, now, showCentral, projectOrder, recentExpanded, putDown: putDownIds }),
-    [sessions, groupBy, filter, query, rooms, reads, now, showCentral, projectOrder, recentExpanded, putDownIds],
+    () => groupSessions({ sessions: sessions.values(), groupBy, filter, query, rooms, reads, now, showCentral, projectOrder, recentExpanded, recentOrder, putDown: putDownIds }),
+    [sessions, groupBy, filter, query, rooms, reads, now, showCentral, projectOrder, recentExpanded, recentOrder, putDownIds],
   );
   // What the live sessions said and did, for a search (the desktop's ⇧⌘F search, Oct 20 2026).
   const contentHits = useMemo(() => {
@@ -511,6 +567,8 @@ export default function SessionsScreen() {
     const unread = isUnreadFinish(s, reads);
     // Recent's copy swipes to Put down in Mute's place (Nov 24 2026): still three actions, and Mute stays in the menu.
     const swipeActions: SwipeAction[] = [
+      // Dec 19 2026 (plan D2): a last answer that asks to proceed swipes to Proceed first.
+      ...(proceedShown(s) ? [{ id: 'proceed', label: 'Proceed', tone: 'accent' as const, onAction: () => void proceedNow(id) }] : []),
       { id: 'read', label: unread ? 'Mark read' : 'Read', tone: 'accent', onAction: () => markRead(s) },
       inRecent
         ? { id: 'put-down', label: 'Put down', icon: <PutDownIcon size={20} />, onAction: () => putDownSession(id) }
@@ -624,6 +682,11 @@ export default function SessionsScreen() {
     recentPutDown,
     pinnedCollapsed,
     onTogglePinned: togglePinned,
+    roomList: roomsListed,
+    frameFolds: frameGroupFolds,
+    onToggleFrameFold: toggleFrameGroupFold,
+    recentOrder,
+    onToggleRecentOrder: toggleRecentOrder,
     onToggleRoom: toggleRoom,
     onRoomMenu: setRoomMenuId,
     onRoomGripDown: frameDrag.onPointerDown,
@@ -633,7 +696,7 @@ export default function SessionsScreen() {
     registerGroup: sessionDrag.registerGroup,
     gripFor: sessionDrag.gripFor,
     sessionDrag: sessionDrag.drag,
-  } : undefined), [byRoom, collapsedRooms, centralCollapsed, toggleCentral, recentCollapsed, toggleRecent, recentExpanded, toggleRecentLimit, recentPutDown, pinnedCollapsed, togglePinned, toggleRoom, frameDrag.onPointerDown, frameDrag.draggingId, frameDrag.shifts,
+  } : undefined), [byRoom, collapsedRooms, centralCollapsed, toggleCentral, recentCollapsed, toggleRecent, recentExpanded, toggleRecentLimit, recentPutDown, pinnedCollapsed, togglePinned, roomsListed, frameGroupFolds, toggleFrameGroupFold, recentOrder, toggleRecentOrder, toggleRoom, frameDrag.onPointerDown, frameDrag.draggingId, frameDrag.shifts,
     registerFrameEl, sessionDrag.registerGroup, sessionDrag.gripFor, sessionDrag.drag]);
 
   const projectFrames = useMemo<ProjectFrames | undefined>(() => (byProject ? {
@@ -660,6 +723,8 @@ export default function SessionsScreen() {
   // Search is its own icon (Dec 2 2026; it was in the ⋯).
   const folded: ContextMenuItem[] = [
     ...(callUrl ? [{ id: 'call', label: 'Call AASC', icon: <PhoneCallIcon />, onSelect: () => window.location.assign(callUrl) }] : []),
+    // Dec 19 2026 (plan D15): which Global session answers Call AASC.
+    ...(callUrl ? [{ id: 'call-who', label: 'Who answers calls', icon: <PhoneCallIcon />, onSelect: () => setPickCentral(true) }] : []),
     // The app's list of computers moved to the bar's top-left button (Nov 28 2026; here from Nov 27).
     // Dec 9 2026: with the devices row on the page, managing them (settings, unpair, pair) is here.
     ...(computers && manageUrl ? [{ id: 'computers', label: 'Manage computers', icon: <ComputersIcon />, onSelect: () => window.location.assign(manageUrl) }] : []),
@@ -702,12 +767,14 @@ export default function SessionsScreen() {
   let body;
   if (!snapshotReceived) {
     body = (
-      <EmptyState
-        live
-        title={connected ? 'Loading sessions…' : 'Connecting to your Mac…'}
-        message={connected ? undefined : 'If this takes long, check that AASC is open on your Mac and that this phone can reach it.'}
-        action={connected ? undefined : <Button onClick={() => void refreshOrSay()}>Try again</Button>}
-      />
+      <KeptSessionsList connected={connected}>
+        <EmptyState
+          live
+          title={connected ? 'Loading sessions…' : 'Connecting to your Mac…'}
+          message={connected ? undefined : 'If this takes long, check that AASC is open on your Mac and that this phone can reach it.'}
+          action={connected ? undefined : <Button onClick={() => void refreshOrSay()}>Try again</Button>}
+        />
+      </KeptSessionsList>
     );
   } else if (counts.all === 0) {
     body = (
@@ -854,6 +921,7 @@ export default function SessionsScreen() {
       </Sheet>
       <RoomGroupSheets menuRoomId={roomMenuId} onCloseMenu={closeRoomMenu} visibleRoomIds={visibleRoomIds} remote={!isHost} />
       <ManageRoomsSheet open={manageRooms} onClose={closeManageRooms} />
+      {pickCentral && <VoiceCentralSheet open onClose={() => setPickCentral(false)} />}
     </Screen>
   );
 }

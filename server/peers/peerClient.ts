@@ -29,6 +29,7 @@ export type PeerRefusal =
   | 'person-driving' // a person there is driving the session
   | 'key-reused' // the ask's key was used for another ask (a client bug)
   | 'refused' // refused for another reason
+  | 'bad-request' // Dec 19 2026: that computer refused the action's arguments
   | 'error';
 
 export type PeerResult<T> = { ok: true; data: T } | { ok: false; reason: PeerRefusal; message: string };
@@ -71,12 +72,17 @@ const REFUSALS: Record<string, PeerRefusal> = {
   'person-driving': 'person-driving',
   'key-reused': 'key-reused',
   refused: 'refused',
+  'bad-act': 'bad-request',
+  'bad-id': 'bad-request',
+  'bad-request': 'bad-request',
 };
 
 interface PeerRequest {
-  method: 'GET' | 'POST';
+  method: 'GET' | 'POST' | 'PUT';
   path: string;
   body?: unknown;
+  /** Dec 19 2026: a person at this computer's window, not a central (X-AASC-Actor: person). */
+  person?: boolean;
 }
 
 function refusal(reason: PeerRefusal, message: string): PeerResult<never> {
@@ -97,6 +103,7 @@ async function attempt<T>(deps: PeerClientDeps, peer: PeerInfo, request: PeerReq
   try {
     const headers: Record<string, string> = { Authorization: `Bearer ${session.token}`, Accept: 'application/json', 'X-AASC-Central': encodeURIComponent(central) };
     if (request.body !== undefined) headers['Content-Type'] = 'application/json';
+    if (request.person) headers['X-AASC-Actor'] = 'person';
     res = await doFetch(`${session.origin}/api/peer-control${request.path}`, {
       method: request.method,
       redirect: 'error',
@@ -157,6 +164,14 @@ export function peerGet<T>(deps: PeerClientDeps, peer: PeerInfo, path: string, c
  */
 export function peerPost<T>(deps: PeerClientDeps, peer: PeerInfo, path: string, body: unknown, central: string): Promise<PeerResult<T>> {
   return send<T>(deps, peer, { method: 'POST', path, body }, central);
+}
+
+/**
+ * A person at this computer's window (plan Part A, Dec 19 2026): the same GET or POST, sent as `X-AASC-Actor: person`,
+ * so that computer applies the level its owner set for people, not for centrals.
+ */
+export function peerRequestAsPerson<T>(deps: PeerClientDeps, peer: PeerInfo, method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown): Promise<PeerResult<T>> {
+  return send<T>(deps, peer, { method, path, ...(body !== undefined ? { body } : {}), person: true }, 'a person');
 }
 
 /** A paired computer by its name (any case) or the start of its record id; null when none or several match. */

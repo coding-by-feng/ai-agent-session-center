@@ -106,6 +106,7 @@ export function taskToBody(task: AgendaTask): AgendaTaskBody {
  */
 export function bodyToTask(
   id: string, body: AgendaTaskBody, sessions: AgendaTask['sessions'], superfocusedAt?: string, room?: AgendaTask['room'],
+  parentId?: string,
 ): AgendaTask {
   return {
     id,
@@ -123,6 +124,8 @@ export function bodyToTask(
     ...(sessions && sessions.length > 0 ? { sessions } : {}),
     // The room (Dec 18 2026) belongs to this Mac, like the links: the cloud body never carries it.
     ...(room ? { room } : {}),
+    // So is the parent task (Dec 19 2026).
+    ...(parentId ? { parentId } : {}),
     createdAt: body.createdAt,
     updatedAt: body.updatedAt,
   };

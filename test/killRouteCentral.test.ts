@@ -187,6 +187,26 @@ describe('POST /api/sessions/:id/kill from a central (P5-33)', () => {
     expect(store.getSession('kc-cached')?.status).toBe('ended');
   });
 
+  // Peer control Part A security review (Dec 19 2026, M2): a person at a paired computer's window (`peer:`) kills
+  // like a central, so a pid scan can never reach a session that computer was not shared.
+  it('a paired computer’s person kills like a central: no pid, only the card’s own terminal', async () => {
+    await card('kc-peer', { cachedPid: CACHED_PID });
+    mocks.findClaudeProcess.mockReturnValue(4242);
+    const { status } = await kill('kc-peer', 'peer:c1aa0000', { expectTerminalId: 'kc-peer' });
+    expect(status).toBe(200);
+    expect(mocks.findClaudeProcess).not.toHaveBeenCalled();
+    expect(mocks.terminateProcessTree).not.toHaveBeenCalled();
+    expect(mocks.closeTerminalAndWait).toHaveBeenCalledWith('kc-peer');
+  });
+
+  it('a paired computer’s person cannot kill a card with no terminal', async () => {
+    await card('kc-peer-pid', { cachedPid: CACHED_PID, terminalId: null });
+    const { status, json } = await kill('kc-peer-pid', 'peer:c1aa0000');
+    expect(status).toBe(409);
+    expect(json.error).toBe('no_safe_target');
+    expectNothingEnded();
+  });
+
   it('a card with a cached pid and no terminal is 409 no_safe_target, unchanged and still pinned', async () => {
     await card('kc-pid-only', { cachedPid: CACHED_PID, terminalId: null }, true);
 

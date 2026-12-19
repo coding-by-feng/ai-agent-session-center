@@ -170,6 +170,11 @@ export interface DeviceAuthOptions {
    * its next sign-in).
    */
   credentialEpoch?: () => string | null;
+  /**
+   * Review links (reviewLinks.ts, Dec 19 2026): long-lived codes that pair a computer with no Allow. Asked only
+   * after the ten-minute codes, and only for a computer.
+   */
+  reviewLinks?: { take(codeHash: string): string | null; paired(codeRef: string, deviceId: string): void };
   /** Called once when a device stops being usable (deny, revoke, unpair, pending expiry). */
   onRevoked?: (device: MobileDeviceRecord) => void;
   /** Called when the desktop signs an approved phone out: its sessions end, its pairing stays. */
@@ -377,7 +382,12 @@ export function createDeviceAuth(opts: DeviceAuthOptions) {
       { device: MobileDeviceRecord; deviceToken: string } | null {
       pruneCodes();
       const hash = hashSecret(normalizePairingCode(input.code));
-      const entry = codes.get(hash);
+      let entry = codes.get(hash);
+      let reviewRef: string | null = null;
+      if (!entry && input.platform === 'desktop') {
+        reviewRef = opts.reviewLinks?.take(hash) ?? null;
+        if (reviewRef) entry = { expiresAt: 0, codeRef: reviewRef, platform: 'desktop', autoApprove: true };
+      }
       if (!entry) return null;
       if (entry.platform && (input.platform === 'desktop' ? 'desktop' : 'phone') !== entry.platform) return null;
       codes.delete(hash); // single use, even if the rest fails
@@ -403,6 +413,7 @@ export function createDeviceAuth(opts: DeviceAuthOptions) {
         revokedAt: null,
       };
       store.insert(device);
+      if (reviewRef) opts.reviewLinks?.paired(reviewRef, device.id);
       return { device, deviceToken };
     },
 

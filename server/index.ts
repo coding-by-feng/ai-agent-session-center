@@ -4,7 +4,7 @@ import { hostedOriginAllowed } from './hostedConfig.js';
 // Quick start: npm start -> auto-installs hooks, starts server, opens browser
 import express from 'express';
 import { createServer } from 'http';
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { getHostedConfig } from './hostedConfig.js';
 import { createHostedAccess, hostedCookie, hostedSessionAllowed, hostedSocketAllowed } from './hostedAccess.js';
 import { createHostedPairingRouter } from './hostedPairing.js';
@@ -21,20 +21,28 @@ import { createPushNotifier } from './push/pushNotifier.js';
 import { alertLevelOf, alertOutputsOf, getAlertConfig } from './alertConfig.js';
 import { alertStore } from './alerts/alertStore.js';
 import { raisedAlertLevel } from '../src/lib/raisedAlerts.js';
+import { ancestorsOf } from '../src/lib/roomTree.js';
 import { keepAwake } from './keepAwakeService.js';
 import { createSleepHolder } from './keepAwakeHolder.js';
 import { parseKeepAwakeMode } from './keepAwake.js';
 import { getPushSink } from './push/pushSink.js';
 import { canSeeSession, filterVisibleSessions } from './sessionVisibility.js';
-import { getAllSessions, getSession, getSessionIdByTerminalId, clearPendingRequest, loadSnapshot, saveSnapshot, startPeriodicSave, stopPeriodicSave, startPlanUsage, stopPlanUsage, startSessionRuntime, stopSessionRuntime, getSessionsForRespawn, reconnectSessionTerminal, clearSessionCentral, setSessionCentralName, setSessionHandsOff, setSessionAsleep, healSplitCard, setCodexStartupRetry, markSessionStartupFailed } from './sessionStore.js';
+import { getAllSessions, getSession, getSessionIdByTerminalId, clearPendingRequest, loadSnapshot, saveSnapshot, startPeriodicSave, stopPeriodicSave, startPlanUsage, stopPlanUsage, startSessionRuntime, stopSessionRuntime, getSessionsForRespawn, reconnectSessionTerminal, clearSessionCentral, setSessionCentralName, setSessionHandsOff, setSessionAsleep, healSplitCard, setCodexStartupRetry, markSessionStartupFailed, setSessionGroupPrivate } from './sessionStore.js';
 import { createTerminal, consumePendingLink, writeWhenReady, isOpsTerminal, getForegroundProcess, getTerminalSessionId, getTerminals, getTerminalOutputTail, getTerminalOutputBuffer, writeToTerminal, onTerminalExit, closeTerminal, closeTerminalAndWait, isTmuxBackedTerminal, getTerminalShellPids, getTerminalGeometry, isLocalSshHost } from './sshManager.js';
 import { WS_TYPES } from './constants.js';
-import { closeDb, markStaleSessionsEnded, getPromptUsesSince, getSkillCallsSince, getSessionQueue, getProjectActivity, dbHandle, getAgendaTaskById, getAllAgendaTasks, upsertAgendaTask, deleteAgendaTask } from './db.js';
+import { closeDb, markStaleSessionsEnded, getPromptUsesSince, getSkillCallsSince, getSessionQueue, getProjectActivity, dbHandle, getAgendaTaskById, getAllAgendaTasks, upsertAgendaTask, deleteAgendaTask, getArchivedSharedSessions } from './db.js';
 import { createAgendaSync, type AgendaSync } from './cloud/agendaSync.js';
 import { createAgendaSyncStore } from './cloud/agendaSyncStore.js';
 import { setAgendaSyncSink } from './agendaSyncHooks.js';
 import { createSessionMemory } from './sessionMemory.js';
 import { createDiskUsageRouter } from './diskUsage.js';
+import { createPhoneAgendaSyncRouter } from './mobile/phoneAgendaSync.js';
+import { createArchivedSharedRouter } from './mobile/archivedShared.js';
+import { createGroupGrantStore, memberAccess, memberMayStart, memberStartFolders, peerLevelOf, withRealProjectPaths } from './groups/groupGrants.js';
+import { createGroupGrantsRouter } from './groups/groupGrantsRouter.js';
+import { createGroupMemberStore } from './groups/groupMembers.js';
+import { createMemberGate, memberDeviceOfRequest } from './groups/memberGate.js';
+import { createMemberReconcile } from './groups/memberReconcile.js';
 import { createSessionSleepRouter, startSessionSleep } from './sessionSleep.js';
 import { createCliUpdateRestartRouter, startCliUpdateRestart } from './cliUpdateRestart.js';
 import { createCloseSuggestionsRouter } from './closeSuggestions.js';
@@ -83,6 +91,7 @@ import { openCliLoginTerminal } from './cliLoginTerminal.js';
 import { AGENT_CLIS, type AgentCli } from '../src/types/cliVersions.js';
 import { listKnownProjects, PROJECT_ACTIVITY_WINDOW_MS } from './knownProjects.js';
 import { createMobileRouter } from './mobile/mobileRouter.js';
+import { createReviewLinks } from './mobile/reviewLinks.js';
 import { isPhonePairingOffered } from './mobile/pairingOffer.js';
 import { createAccountEnrollWiring } from './mobile/accountEnrollWiring.js';
 import { createMachineAccountWiring, type MachineAccountWiring } from './mobile/machineAccountWiring.js';
@@ -117,7 +126,7 @@ import {
   removeToken, parseCookieToken, extractToken, authMiddleware,
   startTokenCleanup, stopTokenCleanup, checkLoginRateLimit,
   recordLoginAttempt, clearLoginAttempts, loginLockedMessage, LOGIN_MAX_ATTEMPTS, refreshToken, getTokenTTL,
-  localhostOnlyMiddleware, TOKEN_TTL_SECONDS, getTokenLineage, getTokenDeviceId, getTokenComputerId, revokeTokensForDevice, createComputerToken,
+  localhostOnlyMiddleware, TOKEN_TTL_SECONDS, getTokenLineage, getTokenDeviceId, getTokenComputerId, holdToken, revokeTokensForDevice, createComputerToken,
   bearerSession, isOwnerRequest, getTokenHostedIdentity, revokeHostedTokens,
 } from './authManager.js';
 import { createPasswordRouter } from './authPassword.js';
@@ -127,6 +136,7 @@ import { cloudJsonParser } from './cloud/router.js';
 import { workingProjectPaths } from './cloud/agentWork.js';
 import { createProjectTransferWiring } from './projectTransfer/wiring.js';
 import { createPeerControlWiring } from './peerControl/wiring.js';
+import { createComputersWiring } from './computersRouter.js';
 import { setPeerAccess, type PeerAccess } from './peers/peerAccess.js';
 import { createCloudConnection } from './cloud/connection.js';
 import { createEncryptedSecretStore, createFileSecretStore } from './cloud/secretStore.js';
@@ -216,6 +226,11 @@ export interface ServerOptions {
    * Without it this server's centrals reach no other computer (server/peers/peerAccess.ts).
    */
   peers?: PeerAccess;
+  /**
+   * The key the desktop window sends to /api/computers (plan Part A security review, Dec 19 2026): made by Electron's
+   * main process at launch and handed only to this app's pages. Without it /api/computers answers nothing.
+   */
+  computersWindowKey?: string;
 }
 
 /**
@@ -353,6 +368,14 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
       })
     : null;
   if (googleSignIn) app.get(GOOGLE_CALLBACK_PATH, createGoogleCallbackRouter(googleSignIn));
+
+  // Team members (plan Part E): before every other /api route, a member device reaches only Peer Control's session
+  // routes, where its team's grants apply; anything else is 404 (server/groups/memberGate.ts).
+  const groupMembers = createGroupMemberStore();
+  const groupGrantStore = createGroupGrantStore();
+  // An unreadable member list holds every paired computer to the gate (groupMembers.ts healthy()).
+  const isGroupMember = (computerId: string): boolean => !groupMembers.healthy() || groupMembers.get(computerId) !== null;
+  app.use('/api', createMemberGate({ memberDeviceOf: (req) => memberDeviceOfRequest(req, isGroupMember) }));
 
   // Cloud's raw/decompressed caps must precede the global parser: once that has
   // consumed a body, the cloud routers' own parser never sees it. Aliases take
@@ -666,8 +689,14 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     debug: (message) => log.debug('mobile', message),
   });
   const machineAccountWiring = machineAccount;
+  // Review links (Dec 19 2026): long-lived self-approving links for a computer, kept across restarts.
+  const reviewLinks = createReviewLinks({
+    file: join(CONFIG_DIR, 'review-links.json'),
+    warn: (message) => log.warn('mobile', message),
+  });
   const deviceAuth = createDeviceAuth({
     store: sqliteMobileDeviceStore,
+    reviewLinks,
     // A device token is bound to the dashboard password it was issued under.
     credentialEpoch: () => (config.passwordHash ? hashSecret(config.passwordHash).slice(0, 16) : null),
     // End every session and live socket the phone holds, then revoke the backend
@@ -708,6 +737,20 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
   // start with a saved connection, after a sign-in, then every five minutes), or at once when the sign-out was made
   // here. Never on a read that failed or fell short, and never a record paired by link (accountDeviceReconcile.ts).
   const accountDeviceReconcile = machineAccountWiring.createReconcile(deviceAuth);
+  // Plan Part E: a member the team removed, or a team that stopped sharing this computer, ends here within a minute
+  // (server/groups/memberReconcile.ts). The record is revoked, so its token is refused before any gate is asked.
+  const memberReconcile = createMemberReconcile({
+    members: groupMembers,
+    cloud: () => {
+      const id = cloud?.status().connection?.deviceId;
+      return cloud && id ? { client: cloud.client, deviceId: id } : null;
+    },
+    revoke: (id) => {
+      if (!deviceAuth.revokeSignedOut(id)) deviceAuth.revoke(id);
+    },
+    info: (message) => log.info('groups', message),
+  });
+  memberReconcile.start();
   // The password is read at startup: a changed one revokes every phone paired
   // under the old one now, backend devices included (AASC-52), not at its next sign-in.
   revokePhonesFromOldPassword(deviceAuth, (message) => log.info('mobile', message));
@@ -721,6 +764,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
   const loginRateLimit = { check: checkLoginRateLimit, record: recordLoginAttempt, clear: clearLoginAttempts };
   app.use('/api/mobile', createMobileRouter({
     deviceAuth,
+    reviewLinks,
     isPasswordEnabled: deviceRoutesNeedPassword,
     // On unless server-config.json "phonePairing": false or AASC_PHONE_PAIRING=0.
     pairingOffered: () => isPhonePairingOffered(config, process.env),
@@ -759,6 +803,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     isPasswordEnabled: deviceRoutesNeedPassword,
     rateLimit: loginRateLimit,
     computerEnroll: machineAccountWiring.createEnroll(deviceAuth),
+    memberEnroll: machineAccountWiring.createMemberEnroll(deviceAuth, groupMembers),
     publishedAddresses: machineAccountWiring.publishedAddresses,
   }));
 
@@ -838,6 +883,16 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
             cloud: cloudSetup.cloud,
             settings: machineAccountWiring.settings,
             ...(machineAccountWiring.publisher ? { publisher: machineAccountWiring.publisher } : {}),
+          },
+          // Plan Part E: the Team panel. A team this computer no longer serves loses its member devices here at once.
+          cloudGroups: {
+            cloud: cloudSetup.cloud,
+            onTeamClosed: (groupId) => {
+              for (const member of groupMembers.list().filter((m) => m.groupId === groupId)) {
+                if (!deviceAuth.revokeSignedOut(member.computerId)) deviceAuth.revoke(member.computerId);
+              }
+              groupMembers.removeGroup(groupId);
+            },
           },
           ...(googleSignIn
             ? { cloudGoogle: { signIn: googleSignIn, returnUrl: `http://127.0.0.1:${PORT}${GOOGLE_CALLBACK_PATH}` } }
@@ -1052,8 +1107,44 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
   app.use('/api/peer-control', authMiddleware, createPeerControlWiring({
     sessions: () => Object.values(getAllSessions()),
     rooms: currentRooms,
+    // Plan Part E: a team member's device sees and acts by its team's grants here, never by sharing.
+    isMember: (computerId) => groupMembers.get(computerId) !== null,
+    memberRule: (computerId) => {
+      const member = groupMembers.get(computerId);
+      if (!member) return null;
+      return (session) => {
+        const rooms = currentRooms();
+        const roomOf = (sessionId: string): string[] => {
+          const room = rooms.find((r) => r.sessionIds.includes(sessionId));
+          return room ? [room.id, ...ancestorsOf(rooms, room).map((r) => r.id)] : [];
+        };
+        const access = memberAccess(groupGrantStore.list(), member.groupId, session, roomOf);
+        return access ? peerLevelOf(access.level) : null;
+      };
+    },
+    // Its grant's `files` and `canStart` switches (server/peerControl/memberRoutes.ts).
+    memberGrant: (computerId) => {
+      const member = groupMembers.get(computerId);
+      if (!member) return null;
+      const rooms = currentRooms();
+      const roomOf = (sessionId: string): string[] => {
+        const room = rooms.find((r) => r.sessionIds.includes(sessionId));
+        return room ? [room.id, ...ancestorsOf(rooms, room).map((r) => r.id)] : [];
+      };
+      const grants = groupGrantStore.list();
+      return {
+        files: (session) => memberAccess(grants, member.groupId, session, roomOf)?.files ?? 'none',
+        mayStart: (realFolder) => memberMayStart(withRealProjectPaths(grants, realpathSync), member.groupId, realFolder),
+        startFolders: () => memberStartFolders(grants, member.groupId),
+      };
+    },
   }));
-  app.use('/api', authMiddleware, phoneProfile, skillNoteFavorites, phoneCloudRouter, phoneResourcesRouter, chatRouter, requestAnswer, promptRouter, voice.router, folderRouter, cliVersionsRouter, cliAuthRouter, createCentralSettingRouter(), sessionMemory.router, diskUsageRouter, createSessionSleepRouter(), createCliUpdateRestartRouter(), closeSuggestionsRouter, centralsRouter, phoneConfirms, skillNoteOps, apiRouter);
+  // This window acting on another computer's session (plan Part A, Dec 19 2026): forwarded to that computer's Peer
+  // Control as a person. Loopback only (server/computersRouter.ts).
+  app.use('/api/computers', authMiddleware, await createComputersWiring(options.computersWindowKey ?? null));
+  // Team grants on this computer (plan Part E): this Mac only, 404 to anyone else (server/groups/).
+  const groupGrantsRouter = createGroupGrantsRouter({ store: groupGrantStore, isLocal: isLocalRequest, setPrivate: setSessionGroupPrivate });
+  app.use('/api', authMiddleware, phoneProfile, skillNoteFavorites, phoneCloudRouter, phoneResourcesRouter, createPhoneAgendaSyncRouter(() => agendaSync), createArchivedSharedRouter(() => getArchivedSharedSessions()), groupGrantsRouter, chatRouter, requestAnswer, promptRouter, voice.router, folderRouter, cliVersionsRouter, cliAuthRouter, createCentralSettingRouter(), sessionMemory.router, diskUsageRouter, createSessionSleepRouter(), createCliUpdateRestartRouter(), closeSuggestionsRouter, centralsRouter, phoneConfirms, skillNoteOps, apiRouter);
   app.get('/api/sessions', authMiddleware, (_req, res) => {
     log.debug('api', 'GET /api/sessions');
     res.json(getAllSessions());
@@ -1119,6 +1210,14 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
       wsLineage = getTokenLineage(token);
       wsDeviceId = getTokenDeviceId(token);
       wsPairedId = wsDeviceId ?? getTokenComputerId(token);
+      // A team member's device has no socket: it reads and acts through Peer Control only (plan Part E).
+      if (memberDeviceOfRequest(req, isGroupMember)) {
+        ws.close(4003, 'Forbidden');
+        return;
+      }
+      // A page kept loaded on a phone holds its sign-in while its socket lives (Dec 19 2026, authManager holdToken).
+      // Only an open socket: one that closed during an await above already fired 'close' (security review).
+      if (wsPairedId && ws.readyState === ws.OPEN) ws.once('close', holdToken(token));
       if (!hosted && wsLineage && !wsPairedId) {
         const lineage = wsLineage;
         const sockets = passwordSockets.get(lineage) ?? new Set<WebSocket>();

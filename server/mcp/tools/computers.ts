@@ -101,6 +101,8 @@ export function refusalWords(reason: PeerRefusal, self: string): string {
     case 'key-reused':
     case 'refused':
       return 'that computer would not type it, so nothing was sent';
+    case 'bad-request':
+      return 'that computer refused the arguments, so nothing ran';
     case 'error':
       return 'something went wrong (the details are in the AASC log)';
   }
@@ -131,6 +133,7 @@ const REFUSAL_CODES: Record<PeerRefusal, ToolErrorCode> = {
   'person-driving': 'HUMAN_ACTIVE',
   'key-reused': 'INVALID',
   refused: 'DENIED',
+  'bad-request': 'INVALID',
   error: 'UPSTREAM',
 };
 

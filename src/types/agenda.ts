@@ -54,6 +54,9 @@ export interface AgendaTask {
   sessions?: AgendaSessionLink[];
   /** The room it is filed under (Dec 18 2026); absent = Ungrouped. */
   room?: AgendaTaskRoom;
+  /** The task it sits under (Dec 19 2026), any depth (src/lib/agendaTree.ts); absent = top level. Kept on this Mac only:
+   *  the cloud agenda does not carry it. */
+  parentId?: string;
   createdAt: string;      // ISO timestamp
   updatedAt: string;      // ISO timestamp
 }
