@@ -106,10 +106,30 @@ describe('InfoScreen', () => {
     expect(screen.getByRole('img', { name: 'Compacting' })).toHaveAttribute('data-spin');
   });
 
-  it('never offers Pin or Share', () => {
+  it('never offers Share', () => {
     setup();
-    expect(screen.queryByText(/Pin/)).toBeNull();
     expect(screen.queryByText(/Share/)).toBeNull();
+  });
+
+  // Dec 19 2026 (plan D9): the free disk, as the desktop's disk chip, read from the Mac's /disk route.
+  it('says the free disk this session works on, low in words', async () => {
+    fetchMock.mockImplementation(async (url: string) => (String(url) === '/api/sessions/s1/disk'
+      ? new Response(JSON.stringify({ ok: true, freeBytes: 3 * 1024 ** 3, totalBytes: 500 * 1024 ** 3, path: '/w/agent-manager' }), { status: 200 })
+      : new Response('{}', { status: 202 })));
+    setup();
+    const disk = await screen.findByText('Disk');
+    expect(disk.closest('li')?.textContent).toMatch(/Almost full|Running low/);
+    expect(disk.closest('li')?.textContent).toContain('free of');
+  });
+
+  // Dec 19 2026 (plan D3): Pin and Unpin in Info, through the Mac's route, as the long-press menu does.
+  it('pins and unpins the session on the Mac', async () => {
+    const user = userEvent.setup();
+    fetchMock.mockImplementation(async () => new Response('{"success":true}', { status: 200 }));
+    setup({ pinned: false });
+    await user.click(screen.getByText('Pin'));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/sessions/s1/pinned', expect.objectContaining({ method: 'PUT', body: '{"pinned":true}' })));
+    expect(await screen.findByText('Unpin')).toBeTruthy();
   });
 
   // Dec 15 2026: one Alert level row (the desktop's picker) in place of the Notifications and Loud alerts switches.

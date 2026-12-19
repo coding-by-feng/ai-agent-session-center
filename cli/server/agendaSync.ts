@@ -1,10 +1,8 @@
 /**
- * `aasc-server agenda-sync [status] [--json]`, `agenda-sync on merge|account`, `agenda-sync off`,
- * `agenda-sync now` (Dec 8 2026, docs/feature/server/cloud-agenda-sync.md): agenda cloud sync on a server with no screen.
+ * `aasc-server agenda-sync [status] [--json]` and `agenda-sync now` (Dec 8 2026, docs/feature/server/cloud-agenda-sync.md):
+ * agenda cloud sync on a server with no screen, over the owner token to /api/resources/cloud/agenda (this machine only).
  *
- * On a desktop the switch is in the Cloud account dialog. Here it goes over the owner token to
- * /api/resources/cloud/agenda (this machine only). `on` needs to be told how to start:
- * merge uploads this server's tasks and adds the account's; account keeps this server's tasks here, unsent.
+ * Dec 19 2026: no `on` / `off`. The agenda syncs on its own whenever this server is signed in to AASC Cloud.
  */
 import { ago } from './devices.js';
 import { EXIT, safeText, type AdminClient, type AdminResponse } from './http.js';
@@ -20,14 +18,14 @@ interface SyncStatus {
 
 export interface AgendaSyncDeps {
   client: AdminClient;
-  /** What follows `agenda-sync`: [], ['status'], ['on', 'merge' | 'account'], ['off'] or ['now']. */
+  /** What follows `agenda-sync`: [], ['status'] or ['now']. */
   args: string[];
   json: boolean;
   out: (line: string) => void;
   now: () => number;
 }
 
-const USAGE = 'Usage: aasc-server agenda-sync [status | on merge | on account | off | now] [--json]';
+const USAGE = 'Usage: aasc-server agenda-sync [status | now] [--json]';
 const BASE = '/api/resources/cloud/agenda';
 const MISSING = 'This server has no agenda sync: it is older than Dec 8 2026, or its cloud storage did not open.';
 
@@ -43,7 +41,7 @@ function report(deps: AgendaSyncDeps, s: SyncStatus): number {
     return EXIT.OK;
   }
   if (s.state === 'off') {
-    deps.out('Agenda sync is off: the agenda stays on this server.');
+    deps.out('Agenda sync is off: this server runs a version from before Dec 19 2026.');
   } else {
     const where = s.account ? ` with ${safeText(s.account.backendOrigin)} (account ${safeText(s.account.accountId.slice(0, 8))})` : '';
     deps.out(`Agenda sync is on${where}: ${safeText(s.state)}.`);
@@ -70,17 +68,7 @@ async function call(deps: AgendaSyncDeps, method: 'GET' | 'POST', path: string, 
 export async function runAgendaSync(deps: AgendaSyncDeps): Promise<number> {
   const [action = 'status', ...rest] = deps.args;
   if (action === 'status' && rest.length === 0) return call(deps, 'GET', '');
-  if (action === 'off' && rest.length === 0) return call(deps, 'POST', '/disable', {});
   if (action === 'now' && rest.length === 0) return call(deps, 'POST', '/sync', {});
-  if (action === 'on' && rest.length === 1 && (rest[0] === 'merge' || rest[0] === 'account')) {
-    return call(deps, 'POST', '/enable', { mode: rest[0] });
-  }
-  if (action === 'on' && rest.length === 0) {
-    deps.out('Say how this server starts:');
-    deps.out('  aasc-server agenda-sync on merge     upload this server\'s tasks and add the account\'s');
-    deps.out('  aasc-server agenda-sync on account   use the account\'s tasks; keep this server\'s here, unsent');
-    return EXIT.USAGE;
-  }
   deps.out(USAGE);
   return EXIT.USAGE;
 }

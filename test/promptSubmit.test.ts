@@ -13,10 +13,11 @@ import {
   createPromptSubmitter, createPromptKeyCache, SUBMIT_ENTER_DELAY_MS, IMAGE_SUBMIT_ENTER_DELAY_MS,
   SUBMIT_RETRY_AFTER_MS, SUBMIT_GIVE_UP_GRACE_MS, INTERRUPT_WAIT_MS, PROMPT_KEY_TTL_MS,
   INTERRUPT_CANCEL_GRACE_MS, PREVIOUS_PROMPT_WAIT_MS, SLASH_SETTLE_MS, BUSY_PARK_CHECK_MS, BUSY_PARK_MAX_MS,
-  UNKNOWN_COMMAND_WAIT_MS,
+  UNKNOWN_COMMAND_WAIT_MS, PASTE_QUIET_MS, PASTE_SETTLE_MAX_MS,
   type PromptOutcome, type PromptRequest, type PromptResult, type PromptSessionView,
 } from '../server/promptSubmit.js';
 import { onTerminalHook, emitTerminalHook, _resetHookSignalsForTests } from '../server/hookSignals.js';
+import { submitDelayFor } from '../src/lib/terminalSend.js';
 
 const T = 'term-1';
 let t0 = 0;
@@ -775,5 +776,66 @@ describe('createPromptKeyCache', () => {
     expect(cache.get('a')).toBeUndefined();
     expect(cache.get('b')).toBe(2);
     expect(cache.get('c')).toBe(3);
+  });
+});
+
+// Dec 18 2026: a 13.8k-character phone prompt lost ~900 characters to an Enter 1 s after the text. A long text now waits
+// by its length, then until the terminal has stopped redrawing the input box (the CLI taking the pastes in).
+describe('a long prompt', () => {
+  const LONG = 'x'.repeat(13_841);
+  let taps: Set<(chunk: string) => void>;
+  const print = (chunk: string): void => { for (const tap of [...taps]) tap(chunk); };
+  function makeTappedSubmitter() {
+    taps = new Set();
+    return createPromptSubmitter({
+      write: (terminalId, data) => {
+        if (terminalId !== T || !terminalAlive) return false;
+        writes.push({ at: Date.now() - t0, data });
+        return true;
+      },
+      getSession: (sessionId) => sessions.get(sessionId) ?? null,
+      isAgentForeground: () => agentForeground,
+      onTerminalHook,
+      tapOutput: (terminalId, tap) => {
+        if (terminalId !== T) return () => {};
+        taps.add(tap);
+        return () => { taps.delete(tap); };
+      },
+    });
+  }
+
+  it('waits by its length, then until the terminal is quiet, before Enter', async () => {
+    const floor = submitDelayFor(0, LONG.length);
+    expect(floor).toBeGreaterThan(SUBMIT_ENTER_DELAY_MS);
+    track(makeTappedSubmitter().submit(req({ text: LONG, mode: 'now' })));
+    // Still taking the pastes in: output keeps coming past the floor.
+    let lastPrint = 0;
+    for (let at = 200; at <= floor + 1_000; at += 200) {
+      await vi.advanceTimersByTimeAsync(200);
+      print('\x1b[2K> xxxx');
+      lastPrint = at;
+    }
+    expect(enters()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(PASTE_QUIET_MS + 100);
+    expect(enters()).toHaveLength(1);
+    expect(lastPrint).toBeGreaterThan(floor);
+    expect(enters()[0]).toBe(lastPrint + PASTE_QUIET_MS);
+    expect(taps.size).toBe(0);
+  });
+
+  it('never waits past PASTE_SETTLE_MAX_MS for a terminal that keeps printing', async () => {
+    track(makeTappedSubmitter().submit(req({ text: LONG, mode: 'now' })));
+    for (let at = 100; at <= PASTE_SETTLE_MAX_MS + 2_000; at += 100) {
+      await vi.advanceTimersByTimeAsync(100);
+      print('.');
+    }
+    expect(enters()).toHaveLength(1);
+    expect(enters()[0]).toBeLessThanOrEqual(PASTE_SETTLE_MAX_MS + 200);
+  });
+
+  it('leaves a short prompt at 1 s', async () => {
+    track(makeTappedSubmitter().submit(req({ text: 'short', mode: 'now' })));
+    await vi.advanceTimersByTimeAsync(SUBMIT_ENTER_DELAY_MS);
+    expect(enters()).toEqual([SUBMIT_ENTER_DELAY_MS]);
   });
 });

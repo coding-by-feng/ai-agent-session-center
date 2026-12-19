@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- Mac App Store Full Client (electron-builder.full-client-mas.cjs). The App Store requires the sandbox. -->
+    <key>com.apple.security.app-sandbox</key><true/>
+    <!-- Electron's helpers talk to the main process over Mach ports in this group; without it the app is killed at launch. -->
+    <key>com.apple.security.application-groups</key>
+    <array><string>ZKV5T6HS8A.com.kasonzhan.ai-agent-session-center.full-client</string></array>
+    <!-- Reaching the paired computer's AASC (HTTP + WebSocket). The Client listens on nothing. -->
+    <key>com.apple.security.network.client</key><true/>
+    <!-- Voice calls with sessions on the other computer. -->
+    <key>com.apple.security.device.audio-input</key><true/>
+    <!-- A download from the paired computer asks where to save it. -->
+    <key>com.apple.security.files.user-selected.read-write</key><true/>
+    <key>com.apple.security.cs.allow-jit</key><true/>
+    <key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/>
+</dict>
+</plist>

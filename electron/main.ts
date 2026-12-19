@@ -8,13 +8,12 @@ import { registerSetupHandlers } from './ipc/setupHandlers.js'
 import { registerAppHandlers } from './ipc/appHandlers.js'
 import { registerRemoteHandlers } from './ipc/remoteHandlers.js'
 import { createPeerAccess } from './remote/peerAccess.js'
+import { computersWindowKey } from './remote/windowKey.js'
 import { closeRemoteRelays, registerRemoteRelayHandlers } from './ipc/remoteRelayHandlers.js'
 import { TREAT_AS_SECURE_SWITCH, pairedSecureOriginsValue } from './remote/remoteWindow.js'
 import { registerNotifyHandlers } from './ipc/notifyHandlers.js'
 import { initCrashLogger, logMainError } from './crashLogger.js'
 import { isInternalAppUrl } from './internalUrl.js'
-import { installBrowserPane } from './browserPane.js'
-import { browserControlForServer, installBrowserInstances } from './browserInstances.js'
 import { desktopAppName, readDesktopEdition } from './edition.js'
 import { chooseLitePort, portMovedMessage, resolveServerPort } from './portPreflight.js'
 import { claimSingleInstance, revealRunningWindow } from './singleInstance.js'
@@ -92,8 +91,6 @@ async function createWindow(): Promise<BrowserWindow> {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      // The session BROWSER tab's <webview> (Dec 8 2026); browserPane.ts strips and sandboxes every one.
-      webviewTag: true,
     },
   })
 
@@ -412,8 +409,6 @@ function registerSessionWindowHandler() {
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
-        // The session BROWSER tab, as in the main window (browserPane.ts).
-        webviewTag: true,
       },
     })
 
@@ -558,9 +553,6 @@ app.whenReady().then(async () => {
   registerDirectoryPickerHandler()
   registerProjectWindowHandler()
   registerSessionWindowHandler()
-  installBrowserPane()
-  // Each session's own browser (Dec 14 2026): the BROWSER tab's tabs and the browser_* tools. Full only, like the tab.
-  if (edition !== 'lite') installBrowserInstances()
   registerQueueWindowHandler()
 
   // Create window immediately — shows loading screen in production
@@ -620,7 +612,7 @@ app.whenReady().then(async () => {
       // server-bundle.cjs is a CJS bundle produced by esbuild (npm run build:server)
       const serverPath = path.join(PROJECT_ROOT, 'dist', 'server-bundle.cjs')
       const serverModule = require(serverPath) as {
-        startServer: (port?: number, options?: { cloudEncryption: { isAvailable(): boolean; encrypt(value: string): Buffer; decrypt(value: Buffer): string }; appInfo?: { version: string; lite: boolean }; peers?: ReturnType<typeof createPeerAccess>; browser?: ReturnType<typeof browserControlForServer> }) => Promise<number>
+        startServer: (port?: number, options?: { cloudEncryption: { isAvailable(): boolean; encrypt(value: string): Buffer; decrypt(value: Buffer): string }; appInfo?: { version: string; lite: boolean }; peers?: ReturnType<typeof createPeerAccess>; computersWindowKey?: string }) => Promise<number>
         shutdownServer: () => Promise<void>
         onKeepAwakeChange?: (listener: (awake: boolean) => void) => () => void
       }
@@ -650,8 +642,8 @@ app.whenReady().then(async () => {
         appInfo: { version: app.getVersion(), lite: edition === 'lite' },
         // Peer control (Dec 8 2026): the paired computers, without secrets, for a global central's computer_* tools.
         peers: createPeerAccess(),
-        // Each session's own browser for its browser_* tools and AI tab names (Dec 14 2026); null in Lite.
-        browser: browserControlForServer() ?? undefined,
+        // Plan Part A (Dec 19 2026): only this app's window may act on another computer through /api/computers.
+        computersWindowKey: computersWindowKey(),
       })
       process.env.SERVER_PORT = String(port)
       sendLoadingUpdate(win, 95, 'Loading app')

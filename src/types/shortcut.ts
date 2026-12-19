@@ -38,6 +38,8 @@ export type ShortcutActionId =
   | 'toggleAgenda'
   // Open the devices panel on its Switch part, or close it (plan 18). Only where that part exists.
   | 'switchDevice'
+  | 'prevComputer'
+  | 'nextComputer'
   // Detail panel tabs
   | 'switchTabProject'
   | 'switchTabTerminal'

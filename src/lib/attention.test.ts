@@ -20,12 +20,12 @@ describe('the five levels', () => {
     expect(ALERT_LEVELS).toEqual(['silent', 'quiet', 'normal', 'loud', 'urgent']);
   });
 
-  it('default to what Mute, nothing and Alert did before, with Urgent repeating every 5 min', () => {
+  it('default to Mute, Alert and a Normal that notifies every moment (Dec 18 2026), with Urgent repeating every 5 min', () => {
     const { levels, defaultLevel } = DEFAULT_ALERT_CONFIG;
     expect(defaultLevel).toBe('normal');
     expect(levels.silent).toEqual({ sound: 'none', notify: 'none', push: false, glow: false, hint: false, repeatMin: 0 });
     expect(levels.quiet).toEqual({ sound: 'none', notify: 'none', push: false, glow: false, hint: true, repeatMin: 0 });
-    expect(levels.normal).toEqual({ sound: 'normal', notify: 'proceed', push: true, glow: false, hint: true, repeatMin: 0 });
+    expect(levels.normal).toEqual({ sound: 'normal', notify: 'all', push: true, glow: false, hint: true, repeatMin: 0 });
     expect(levels.loud).toEqual({ sound: 'loud', notify: 'all', push: true, glow: true, hint: true, repeatMin: 0 });
     expect(levels.urgent).toEqual({ sound: 'loud', notify: 'all', push: true, glow: true, hint: true, repeatMin: 5 });
   });
@@ -144,7 +144,8 @@ describe('the level table', () => {
     const { levels } = DEFAULT_ALERT_CONFIG;
     expect(alertLevelSummary(levels.silent)).toBe('No sound, notification or push');
     expect(alertLevelSummary(levels.quiet)).toBe('No sound, notification or push');
-    expect(alertLevelSummary(levels.normal)).toBe('Sounds · notification for proceed asks · phone push');
+    expect(alertLevelSummary(levels.normal)).toBe('Sounds · notification · phone push');
+    expect(alertLevelSummary({ ...levels.normal, notify: 'proceed' })).toBe('Sounds · notification for proceed asks · phone push');
     expect(alertLevelSummary(levels.loud)).toBe('Loud sound · notification · phone push · glowing card');
     expect(alertLevelSummary(levels.urgent)).toBe('Loud sound · notification · phone push · glowing card · again every 5 min');
   });

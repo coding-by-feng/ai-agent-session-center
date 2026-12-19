@@ -21,7 +21,13 @@ export interface ShellComputer {
   id: string;
   name: string;
   current: boolean;
+  /** Dec 19 2026: sessions waiting on the user there, as the app last read it; absent when unknown. */
+  needsYou?: number;
 }
+
+/** The event the phone app sends a kept page with its list again (ComputerViewsPlugin `tell`, Dec 19 2026). */
+export const SHELL_COMPUTERS_EVENT = 'aasc-computers';
+const MAX_COUNT = 999;
 
 /** Pure: the app's list from its JSON, or null when it isn't one (fewer than two, or no current one). */
 export function parseShellComputers(raw: string | null | undefined): ShellComputer[] | null {
@@ -37,14 +43,15 @@ export function parseShellComputers(raw: string | null | undefined): ShellComput
   const list: ShellComputer[] = [];
   for (const item of data.slice(0, MAX_COMPUTERS)) {
     if (!item || typeof item !== 'object') continue;
-    const { id, name, current } = item as Record<string, unknown>;
+    const { id, name, current, needsYou } = item as Record<string, unknown>;
     if (typeof id !== 'string' || !ID.test(id) || seen.has(id)) continue;
     // Control characters out, spaces folded: it is drawn as a chip label.
     // eslint-disable-next-line no-control-regex -- removing control characters is the point
     const clean = typeof name === 'string' ? name.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, MAX_NAME) : '';
     if (!clean) continue;
     seen.add(id);
-    list.push({ id, name: clean, current: current === true });
+    const count = typeof needsYou === 'number' && Number.isInteger(needsYou) && needsYou >= 0 ? Math.min(needsYou, MAX_COUNT) : undefined;
+    list.push({ id, name: clean, current: current === true, ...(count !== undefined ? { needsYou: count } : {}) });
   }
   if (list.length < 2 || list.filter((c) => c.current).length !== 1) return null;
   return list;
@@ -82,6 +89,23 @@ export function readShellComputers(): ShellComputer[] | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Dec 19 2026: follow the list the phone app sends this page again (fresh needs-you counts). A detail that isn't the
+ * app's list shape is ignored, as a bad fragment is. Returns the unsubscribe.
+ */
+export function onShellComputers(listener: (list: ShellComputer[]) => void): () => void {
+  if (typeof window === 'undefined') return () => undefined;
+  const handle = (e: Event) => {
+    const detail = (e as CustomEvent<unknown>).detail;
+    const list = parseShellComputers(typeof detail === 'string' ? detail : null);
+    if (!list) return;
+    try { sessionStorage.setItem(STORAGE_KEY, JSON.stringify(list)); } catch { /* the chips last until the next load */ }
+    listener(list);
+  };
+  window.addEventListener(SHELL_COMPUTERS_EVENT, handle);
+  return () => window.removeEventListener(SHELL_COMPUTERS_EVENT, handle);
 }
 
 /** The app's page that opens computer `id`, or null outside the phone app. */

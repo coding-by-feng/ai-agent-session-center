@@ -678,7 +678,7 @@ describe('links to the tabs before Nov 13 2026', () => {
     ['section=sources', 'library', true, false],
     ['section=checks', 'library', true, false],
     ['section=health', 'library', true, false],
-    ['section=sync', 'library', false, false],
+    ['section=sync', 'sync', false, false],
     ['section=cloud', 'library', false, false],
     ['section=cloud&cloudTab=resources', 'library', false, false],
     ['section=cloud&cloudTab=bogus', 'library', false, false],
@@ -703,8 +703,8 @@ describe('links to the tabs before Nov 13 2026', () => {
     expect(readResourceParams(new URLSearchParams('section=projects&checks=1')).checks).toBe(false);
   });
 
-  it('the three sections are the tab row, in order', () => {
-    expect(RESOURCE_SECTIONS).toEqual(['library', 'projects', 'machines']);
+  it('the four sections are the tab row, in order (Sync since Dec 17 2026)', () => {
+    expect(RESOURCE_SECTIONS).toEqual(['library', 'sync', 'projects', 'machines']);
   });
 });
 

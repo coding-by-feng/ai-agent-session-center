@@ -32,7 +32,8 @@ import { useQueueStore } from '@/stores/queueStore';
 import { useCentralSessionsShown } from '@/stores/centralFeatureStore';
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import { faultMark, isCompacting, isFinishingUp, phoneStatus } from '@/lib/chat/phoneStatus';
-import { LIMIT, displayStatus, limitLabel } from '@/lib/sessionStatusStyle';
+import { LIMIT, PROCEED, displayStatus, limitLabel } from '@/lib/sessionStatusStyle';
+import ProceedButton from './ProceedButton';
 import { formatAge, nowLine } from '@/lib/chat/sessionsModel';
 import { roomColor } from '@/lib/roomColor';
 import { detectAgentKind } from '@/lib/cliDetect';
@@ -171,6 +172,14 @@ export default function SessionListRow({
     </button>
   );
 
+  // Dec 19 2026 (plan D2): the amber P sends "proceed" in one tap, beside the row, as the desktop rail's does.
+  const withProceed = shown === PROCEED ? (
+    <div className={styles.proceedRow}>
+      {button}
+      <ProceedButton sessionId={session.sessionId} title={title} />
+    </div>
+  ) : button;
+
   const withGrip = grip ? (
     <div className={roomStyles.gripRow}>
       <button
@@ -183,9 +192,9 @@ export default function SessionListRow({
       >
         <GripIcon />
       </button>
-      {button}
+      {withProceed}
     </div>
-  ) : button;
+  ) : withProceed;
   const withMenu = menuItems?.length
     ? <ContextMenu items={menuItems} label={`Actions for ${title}`}>{withGrip}</ContextMenu>
     : withGrip;

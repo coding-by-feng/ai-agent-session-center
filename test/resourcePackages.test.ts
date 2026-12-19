@@ -235,3 +235,36 @@ it('keeps binary bytes exact and rejects embedded detected secrets or credential
   await writeFile(join(r.entry.absPath, '.env'), 'example');
   await expect(readPublicationPacket(r)).rejects.toThrow(/credential|excluded/i);
 });
+it('a "possible secret" refusal lists its lines, and once each is answered "not a secret" the skill reads (Dec 18 2026)', async () => {
+  const { configureNotSecret, approveNotSecret } = await import('../server/resourcePackages/notSecret.js');
+  configureNotSecret(null);
+  const { r } = await fixture();
+  await writeFile(
+    join(r.entry.absPath, 'SKILL.md'),
+    '---\nname: demo\ndescription: t\n---\napi_key = "Zx9Qw2Lm4Np6Rt8Vb1Cd3Fg5Hj7Kl0MnPq"\n',
+  );
+  const binding = {
+    backendOrigin: 'https://cloud.example',
+    accountId: 'd23c54de-1b99-4802-87bf-d84ddba2fdf1',
+    generation: 1,
+  };
+  const plan = await preparePublication({
+    selection: [{ resourceId: r.summary.id, include: true }],
+    binding,
+    cloud: { status: () => ({ connection: binding }) } as never,
+    store: {} as never,
+    resources: [r],
+    roots: {} as never,
+  });
+  expect(plan.public.blocked).toEqual([
+    {
+      catalogId: r.summary.id,
+      reason: expect.stringMatching(/^Possible secret detected/),
+      secretLines: [{ file: 'SKILL.md', line: 5, excerpt: expect.any(String), id: expect.stringMatching(/^[a-f0-9]{32}$/) }],
+    },
+  ]);
+  await expect(readPublicationPacket(r)).rejects.toThrow(/Possible secret/);
+  expect(approveNotSecret(plan.public.blocked[0].secretLines!.map((l) => l.id))).toEqual({ ok: true });
+  expect((await readPublicationPacket(r)).files[0].path).toBe('SKILL.md');
+  configureNotSecret(null);
+});

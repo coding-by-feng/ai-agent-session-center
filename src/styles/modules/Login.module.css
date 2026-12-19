@@ -143,3 +143,73 @@
   .input { font-size: 16px; padding: 14px 16px; }
   .btn { padding: 14px; font-size: 13px; }
 }
+
+/* Fingerprint / face sign-in (passkeys, Dec 18 2026): the primary action when offered. */
+.passkeyBtn {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px;
+  background: var(--accent-cyan);
+  border: 2px solid var(--accent-cyan);
+  color: var(--bg-primary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: box-shadow 0.2s, filter 0.2s;
+}
+
+.passkeyBtn:hover:not(:disabled) {
+  box-shadow: 0 0 20px var(--glow-accent-strong);
+}
+
+.passkeyBtn:active:not(:disabled) {
+  filter: brightness(0.9);
+}
+
+.passkeyBtn:focus-visible {
+  outline: 2px solid var(--accent-cyan);
+  outline-offset: 2px;
+}
+
+.passkeyBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.passkeyIcon {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 0;
+  color: var(--text-secondary);
+  font-size: 11px;
+  letter-spacing: 1px;
+}
+
+.divider::before,
+.divider::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--border-subtle, var(--border-accent));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .passkeyBtn { transition: none; }
+}

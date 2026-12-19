@@ -79,7 +79,7 @@ export default function DeviceSwitcher({ computers }: DeviceSwitcherProps) {
           key={c.id}
           type="button"
           className={styles.chip}
-          aria-label={`Switch to ${c.name}`}
+          aria-label={c.needsYou ? `Switch to ${c.name}, ${c.needsYou} need you` : `Switch to ${c.name}`}
           aria-busy={leaving === c.id ? true : undefined}
           onClick={() => open(c)}
         >
@@ -87,6 +87,9 @@ export default function DeviceSwitcher({ computers }: DeviceSwitcherProps) {
             <span className={styles.name}>
               {leaving === c.id ? `Opening ${c.name}…` : failed === c.id ? `${c.name} didn’t open` : c.name}
             </span>
+            {!!c.needsYou && leaving !== c.id && failed !== c.id && (
+              <span className={styles.count} aria-hidden="true">{c.needsYou}</span>
+            )}
           </span>
         </button>
       )))}

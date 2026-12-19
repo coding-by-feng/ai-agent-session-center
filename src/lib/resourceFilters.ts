@@ -123,9 +123,10 @@ export function checkErrors(findings: readonly ResourceFinding[]): number {
  * Health is the Library's Checks view (`checks=1`); Connection is the cloud account dialog
  * (`account=1`); Remote access is Machines › This Mac. Before that (Oct 23 2026) the row was
  * Library · Cloud sync · Projects · Health · Connection, and before that two rows. `sectionFrom`
- * maps every old link.
+ * maps every old link. Dec 17 2026: **Sync** came back as its own tab (what is saved to the account
+ * and what each device still has to move), so `?section=sync` opens it again.
  */
-export const RESOURCE_SECTIONS = ['library', 'projects', 'machines'] as const;
+export const RESOURCE_SECTIONS = ['library', 'sync', 'projects', 'machines'] as const;
 export type ResourceSection = (typeof RESOURCE_SECTIONS)[number];
 
 /** The sections older links name, and where each opens now. */
@@ -133,7 +134,6 @@ const OLD_SECTIONS: Readonly<Record<string, ResourceSection>> = {
   health: 'library',
   checks: 'library',
   sources: 'library',
-  sync: 'library',
   connection: 'library',
   transfers: 'library',
   devices: 'machines',

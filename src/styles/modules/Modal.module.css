@@ -25,6 +25,8 @@
 .panel p { font-size: 12px; color: var(--text-secondary); margin-bottom: 16px; line-height: 1.6; }
 
 .actions { display: flex; gap: 12px; justify-content: flex-end; }
+/* A thin rule that sets a destructive action apart from its group (the kill dialog's KILL after ARCHIVE). */
+.actionDivider { align-self: stretch; width: 1px; margin: 4px 0; background: var(--border-subtle); }
 
 .closeBtn { background: none; border: none; color: var(--text-secondary); font-size: 22px; cursor: pointer; padding: 4px 8px; border-radius: 4px; }
 .closeBtn:hover:not(:disabled) { color: var(--text-primary); background: var(--bg-subtle); }

@@ -5,7 +5,8 @@
  * tab replaced that page; loaded on first use so none of it is in the
  * frame's chunk. A teammate opens its own session screen over this one, so Back
  * returns here; an open subagent is a back layer, so Back closes it first.
- * Above it, Claude Code's Background list (BackgroundTasksSection, Oct 25 2026).
+ * Above it, Claude Code's Background list (BackgroundTasksSection, Oct 25 2026). ✦ Explain is on since Dec 19 2026
+ * (plan D9): the Mac allows the route with a per-phone budget (phoneProfile.ts).
  */
 import { lazy, Suspense, useCallback } from 'react';
 import { usePhoneNavStore } from '@/stores/phoneNavStore';
@@ -33,7 +34,7 @@ export default function SessionAgentsSegment({ sessionId }: { sessionId: string 
       {/* The phone's dress for a desktop component (phone font, no forced capitals), as Info's pages wear it. */}
       <div className={`${infoStyles.tab} ${dress.dress}`}>
         <Suspense fallback={<EmptyState live title="Loading…" />}>
-          <AgentsTab sessionId={sessionId} onOpenTeammate={openTeammate} backLayer={backLayer} explainable={false} />
+          <AgentsTab sessionId={sessionId} onOpenTeammate={openTeammate} backLayer={backLayer} explainable />
         </Suspense>
       </div>
     </div>

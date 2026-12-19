@@ -1,6 +1,7 @@
 /**
- * FilterBar — the Library's one row of filters (Oct 23 2026): search, Agent, Scope (and Project),
- * Favourites, and a Filters menu that holds what is used less (Show plugin & system, the tags).
+ * FilterBar — the Library's one row of filters (Oct 23 2026): search, Favourites, and a Filters menu
+ * that holds what is used less (Agent and Scope since Dec 17 2026, Show plugin & system, the tags);
+ * the Project select shows beside them while Scope is Project.
  * Before, those took four rows above the list. Whatever the menu has on shows under the bar as a
  * removable chip, so a hidden filter never explains an empty list by itself.
  */
@@ -72,8 +73,31 @@ export default function FilterBar({
     ],
     [projects],
   );
-  const moreOn = (params.showPluginSystem ? 1 : 0) + tags.length;
+  const moreOn =
+    (params.agent !== 'all' ? 1 : 0) + (params.scope !== 'all' ? 1 : 0) + (params.showPluginSystem ? 1 : 0) + tags.length;
   const sections: MenuSection[] = [
+    {
+      id: 'agent',
+      title: 'Agent',
+      items: AGENT_OPTIONS.map((o) => ({
+        kind: 'radio' as const,
+        id: `agent:${o.value}`,
+        label: o.label,
+        checked: params.agent === o.value,
+        onSelect: () => onAgent(o.value),
+      })),
+    },
+    {
+      id: 'scope',
+      title: 'Scope',
+      items: SCOPE_OPTIONS.map((o) => ({
+        kind: 'radio' as const,
+        id: `scope:${o.value}`,
+        label: o.label,
+        checked: params.scope === o.value,
+        onSelect: () => onScope(o.value),
+      })),
+    },
     {
       id: 'show',
       title: 'Show',
@@ -109,26 +133,10 @@ export default function FilterBar({
           type="search"
           className={styles.search}
           aria-label="Search resources"
-          placeholder="Search name, description, path…"
+          placeholder="Search skills, memory, rules…"
           value={queryDraft}
           onChange={(e) => onQuery(e.target.value)}
         />
-        <Field label="Agent" className={styles.filterField}>
-          <NativeSelect
-            className={styles.filterSelect}
-            value={params.agent}
-            onChange={onAgent}
-            options={AGENT_OPTIONS}
-          />
-        </Field>
-        <Field label="Scope" className={styles.filterField}>
-          <NativeSelect
-            className={styles.filterSelect}
-            value={params.scope}
-            onChange={onScope}
-            options={SCOPE_OPTIONS}
-          />
-        </Field>
         {params.scope === 'project' && (
           <Field label="Project" className={styles.filterField}>
             <NativeSelect
@@ -154,6 +162,16 @@ export default function FilterBar({
       </div>
       {moreOn > 0 && (
         <div className={lib.activeFilters} role="group" aria-label="Filters that are on">
+          {params.agent !== 'all' && (
+            <Button size="sm" onClick={() => onAgent('all')} aria-label="Show every agent">
+              {AGENT_OPTIONS.find((o) => o.value === params.agent)?.label} only <span aria-hidden="true">✕</span>
+            </Button>
+          )}
+          {params.scope !== 'all' && (
+            <Button size="sm" onClick={() => onScope('all')} aria-label="Show every scope">
+              {SCOPE_OPTIONS.find((o) => o.value === params.scope)?.label} only <span aria-hidden="true">✕</span>
+            </Button>
+          )}
           {params.showPluginSystem && (
             <Button
               size="sm"

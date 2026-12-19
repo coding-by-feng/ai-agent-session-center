@@ -35,6 +35,7 @@ const CHANNELS: Array<[string, unknown[]]> = [
   ['remote:rename', ['abc', 'name']],
   ['remote:accountMachines', []],
   ['remote:accountConnect', ['7c9e6679-7425-40de-944b-e07fc1f90ae7']],
+  ['remote:teamConnect', ['7c9e6679-7425-40de-944b-e07fc1f90ae7', '8c9e6679-7425-40de-944b-e07fc1f90ae7']],
 ];
 
 describe('the sender rule', () => {
@@ -76,5 +77,19 @@ describe('the sender rule', () => {
     expect((await add('aasc-client://home/')).error).not.toBe(NOT_THIS_APP);
     expect((await add('http://localhost:3333/')).error).toBe(NOT_THIS_APP);
     expect((await add('http://192.168.1.20:3334/')).error).toBe(NOT_THIS_APP);
+  });
+});
+
+// Plan Part A security review (Dec 19 2026): /api/computers' window key reaches this app's own dashboard only.
+describe('remote:windowKey', () => {
+  it('answers the local dashboard with this launch’s key, and nobody else', async () => {
+    await registered();
+    const { computersWindowKey } = await import('../electron/remote/windowKey.js');
+    const ask = (sender: unknown) => handlers.get('remote:windowKey')!(sender as IpcMainInvokeEvent);
+    const key = await ask(event('http://localhost:3333/'));
+    expect(key).toBe(computersWindowKey());
+    expect(String(key)).toMatch(/^[0-9a-f]{64}$/);
+    expect(await ask(event('http://192.168.1.20:3334/'))).toBeNull();
+    expect(await ask({ senderFrame: null })).toBeNull();
   });
 });

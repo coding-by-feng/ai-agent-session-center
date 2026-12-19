@@ -582,3 +582,45 @@
   .pull, .row { transition: none; }
   .pullHost[data-pull='refreshing'] .pullSpinner { animation-duration: 2400ms; }
 }
+
+/* Dec 19 2026 (plan D2): one-tap Proceed beside a row whose last answer asks to proceed. */
+.proceedRow {
+  display: flex;
+  align-items: stretch;
+  background: var(--ph-surface);
+}
+
+.proceedRow > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.proceed {
+  flex: none;
+  align-self: center;
+  width: var(--ph-target);
+  height: var(--ph-target);
+  margin-right: var(--ph-space-2);
+  border: 2px solid var(--ph-status-approval);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ph-status-approval);
+  font: inherit;
+  font-weight: 800;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.proceed:active {
+  transform: scale(0.94);
+}
+
+.proceed:focus-visible {
+  outline: 2px solid var(--ph-accent);
+  outline-offset: 2px;
+}
+
+.proceed:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

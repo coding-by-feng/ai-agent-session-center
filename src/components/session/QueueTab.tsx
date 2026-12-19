@@ -575,7 +575,7 @@ export default function QueueTab({
       // the input box instead of submitting; a standalone "\r" sent after the text
       // registers as a real Enter keypress. See sendPromptToTerminal; image paths
       // need the longer pause (submitDelayFor).
-      const ok = await sendPromptToTerminal(terminalId, textToSend, submitOnSend, submitDelayFor(imageCount));
+      const ok = await sendPromptToTerminal(terminalId, textToSend, submitOnSend, submitDelayFor(imageCount, textToSend.length));
       if (!ok) {
         showToast('Failed to send to terminal', 'error');
         return false;

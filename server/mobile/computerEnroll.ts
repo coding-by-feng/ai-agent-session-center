@@ -63,7 +63,7 @@ export type ComputerEnrollOutcome =
   | { ok: true; answer: ComputerEnrollAnswer; device: MobileDeviceView }
   | { ok: false; reason: ComputerEnrollRefusal };
 
-export interface ComputerEnrollDeps {
+export interface ComputerEnrollDeps<R extends RedeemedMachineTicket = RedeemedMachineTicket> {
   /** May the account's computers connect here at all: pairing offered, and this machine shown to its account. */
   offered: () => boolean;
   /** The owner's choice (machineAccountSettings.ts `computerEnroll`), read at every enroll. */
@@ -71,7 +71,16 @@ export interface ComputerEnrollDeps {
   /** This machine's cloud connection; null when there is no connector at all. */
   cloudStatus: () => { connection: { deviceId: string } | null } | null;
   /** Redeem the ticket at the backend as this machine (cloud/machines.ts); throws MachineRedeemError. */
-  redeem: (ticket: string) => Promise<RedeemedMachineTicket>;
+  redeem: (ticket: string) => Promise<R>;
+  /**
+   * The seal's domain. Default ACCESS_SEAL_INFO; a team member's enroll uses TEAM_ACCESS_SEAL_INFO, so an answer
+   * sealed for one kind of access never opens as the other.
+   */
+  sealInfo?: string;
+  /** The record's name, from what the backend said. Default: the client's own name. */
+  labelOf?: (redeemed: R) => string;
+  /** Once the record exists, before the answer is sealed (a team member's device is written down here). */
+  afterEnroll?: (device: MobileDeviceView, redeemed: R) => void;
   deviceAuth: Pick<DeviceAuth, 'enrollComputer' | 'waitingAccountCount'>;
   /** Clients the owner revoked here on purpose. Omitted: none. */
   denyList?: Pick<AccountDenyList, 'has'>;
@@ -83,7 +92,11 @@ export interface ComputerEnrollHooks {
   beforeRedeem?: () => void;
 }
 
-export function createComputerEnroll(deps: ComputerEnrollDeps) {
+/** Plan Part E: a team member's enroll (server/groups/). Distinct from a computer of the same account's. */
+export const TEAM_ACCESS_SEAL_INFO = 'aasc-team-access-v1';
+
+export function createComputerEnroll<R extends RedeemedMachineTicket = RedeemedMachineTicket>(deps: ComputerEnrollDeps<R>) {
+  const sealInfo = deps.sealInfo ?? ACCESS_SEAL_INFO;
   return {
     async enroll(input: ComputerEnrollInput, hooks: ComputerEnrollHooks = {}): Promise<ComputerEnrollOutcome> {
       // NOT_THIS_MACHINE first: the client moves on to its next address, whatever this machine's settings say.
@@ -93,7 +106,7 @@ export function createComputerEnroll(deps: ComputerEnrollDeps) {
       if (deps.deviceAuth.waitingAccountCount() >= MAX_PROVISIONAL_ACCOUNT_ROWS) return { ok: false, reason: 'busy' };
 
       hooks.beforeRedeem?.();
-      let redeemed: RedeemedMachineTicket;
+      let redeemed: R;
       try {
         redeemed = await deps.redeem(input.ticket);
       } catch (error) {
@@ -103,7 +116,7 @@ export function createComputerEnroll(deps: ComputerEnrollDeps) {
 
       const clientKey = Buffer.from(input.clientKey, 'base64url');
       if (!sameHex(sha256hex(clientKey), redeemed.clientKeyHash)) return { ok: false, reason: 'invalid' };
-      const prepared = prepareSeal(ACCESS_SEAL_INFO, clientKey, Buffer.from(redeemed.sealSecret, 'base64url'), input.nonce);
+      const prepared = prepareSeal(sealInfo, clientKey, Buffer.from(redeemed.sealSecret, 'base64url'), input.nonce);
       if (!prepared) return { ok: false, reason: 'invalid' };
       // Only now, to the key the ticket was made for: whoever swapped in a key of its own has already been
       // told "invalid", and learns nothing about the client.
@@ -112,7 +125,7 @@ export function createComputerEnroll(deps: ComputerEnrollDeps) {
       let enrolled: ReturnType<DeviceAuth['enrollComputer']>;
       try {
         enrolled = deps.deviceAuth.enrollComputer({
-          label: redeemed.clientName,
+          label: deps.labelOf ? deps.labelOf(redeemed) : redeemed.clientName,
           accountEmail: redeemed.email,
           backendDeviceId: redeemed.clientDeviceId,
           approve: deps.mode(),
@@ -122,8 +135,9 @@ export function createComputerEnroll(deps: ComputerEnrollDeps) {
         throw error;
       }
       const { device, deviceToken } = enrolled;
+      deps.afterEnroll?.(toView(device), redeemed);
       const pending = device.status === 'pending';
-      const sealed = sealAnswer(ACCESS_SEAL_INFO, prepared, input.nonce, input.boundAddress, JSON.stringify({
+      const sealed = sealAnswer(sealInfo, prepared, input.nonce, input.boundAddress, JSON.stringify({
         deviceId: device.id,
         deviceToken,
         status: pending ? 'pending' : 'active',

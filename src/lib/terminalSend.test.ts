@@ -3,6 +3,8 @@ import {
   sendPromptToTerminal,
   pressEnterInTerminal,
   submitDelayFor,
+  LONG_PASTE_CHARS,
+  PASTE_DELAY_PER_1000_MS,
   SUBMIT_ENTER_DELAY_MS,
   IMAGE_SUBMIT_ENTER_DELAY_MS,
   EXTRA_IMAGE_ENTER_DELAY_MS,
@@ -116,5 +118,16 @@ describe('withImagePaths', () => {
   });
   it('leaves the text alone when there are no images', () => {
     expect(withImagePaths('hello', [])).toBe('hello');
+  });
+});
+
+// Dec 18 2026: a 13.8k-character prompt lost ~900 characters: the CLI was still taking the paste in when Enter landed
+// 1 s later, and the rest sat in its input box until the next prompt carried it.
+describe('submitDelayFor a long text', () => {
+  it('waits longer the longer the text, from the first character past LONG_PASTE_CHARS', () => {
+    expect(submitDelayFor(0, LONG_PASTE_CHARS)).toBe(SUBMIT_ENTER_DELAY_MS);
+    expect(submitDelayFor(0, LONG_PASTE_CHARS + 1)).toBe(SUBMIT_ENTER_DELAY_MS + PASTE_DELAY_PER_1000_MS);
+    expect(submitDelayFor(0, 13_841)).toBe(SUBMIT_ENTER_DELAY_MS + 13 * PASTE_DELAY_PER_1000_MS);
+    expect(submitDelayFor(2, 13_841)).toBe(IMAGE_SUBMIT_ENTER_DELAY_MS + EXTRA_IMAGE_ENTER_DELAY_MS + 13 * PASTE_DELAY_PER_1000_MS);
   });
 });

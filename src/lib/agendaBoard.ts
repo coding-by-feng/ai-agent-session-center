@@ -6,15 +6,21 @@
 import type { AgendaFilter, AgendaTask } from '@/types';
 import { PRIORITY_LABELS, PRIORITY_ORDER, matchesFilter, sortTasks } from '@/lib/agendaTasks';
 import { sortByAgendaOrder } from '@/lib/agendaOrder';
+import { agendaRoomPath, groupTasksByRoom, taskInRoomTree } from '@/lib/agendaRooms';
+import type { Room } from '@/types/room';
 
 export const AGENDA_QUICK_FILTERS = ['all', 'today', 'overdue', 'stale'] as const;
-export const AGENDA_GROUPINGS = ['priority', 'due', 'tag', 'none'] as const;
+export const AGENDA_GROUPINGS = ['priority', 'due', 'tag', 'room', 'none'] as const;
 export type AgendaQuickFilter = (typeof AGENDA_QUICK_FILTERS)[number];
 export type AgendaGrouping = (typeof AGENDA_GROUPINGS)[number];
 
 export interface AgendaBoardView {
   quick: AgendaQuickFilter;
   groupBy: AgendaGrouping;
+  /** Only tasks filed under this room or its sub-rooms (Dec 18 2026); absent or 'all': every task. */
+  room?: string;
+  /** This Mac's rooms, for the room grouping and filter. */
+  rooms?: readonly Room[];
 }
 
 export interface AgendaBoardGroup {
@@ -93,7 +99,20 @@ function matchesQuick(task: AgendaTask, quick: AgendaQuickFilter, today: string,
 
 const DUE_LABELS = { overdue: 'Overdue', today: 'Today', week: 'Next 7 days', later: 'Later', none: 'No date' } as const;
 
-function groupTasks(tasks: AgendaTask[], by: AgendaGrouping, activeTag: string, now: Date): AgendaBoardGroup[] {
+/** By room (Dec 18 2026): each sub-room after its parent, named by its path; a task of a deleted room goes up. */
+function groupByRoom(tasks: AgendaTask[], rooms: readonly Room[]): AgendaBoardGroup[] {
+  return groupTasksByRoom(tasks, rooms)
+    .filter((g) => g.tasks.length > 0)
+    .map((g) => {
+      const room = rooms.find((r) => r.id === g.key);
+      return room
+        ? { id: `room:${g.key}`, label: agendaRoomPath(rooms, { id: room.id, name: room.name }), tasks: g.tasks }
+        : { id: 'room:none', label: 'Ungrouped', tasks: g.tasks };
+    });
+}
+
+function groupTasks(tasks: AgendaTask[], by: AgendaGrouping, activeTag: string, now: Date, rooms: readonly Room[]): AgendaBoardGroup[] {
+  if (by === 'room') return groupByRoom(tasks, rooms);
   if (by === 'none') return tasks.length > 0 ? [{ id: 'all', label: 'Tasks', tasks }] : [];
   if (by === 'tag') {
     // One group per task, so a card (and its keyboard place) is never drawn twice.
@@ -128,7 +147,9 @@ export function buildAgendaBoard(
 ): AgendaBoard {
   const tasks = [...all];
   const isFocused = (t: AgendaTask) => !t.completed && !!t.focusedAt;
-  const matching = tasks.filter((t) => !isFocused(t) && matchesFilter(t, filter.search, filter.priority, filter.tag));
+  const rooms = view.rooms ?? [];
+  const inRoom = (t: AgendaTask) => !view.room || view.room === 'all' || taskInRoomTree(rooms, t, view.room);
+  const matching = tasks.filter((t) => !isFocused(t) && inRoom(t) && matchesFilter(t, filter.search, filter.priority, filter.tag));
   const open = sortTasks(matching.filter((t) => !t.completed), filter.sortBy);
   const today = localDate(now);
   const count = (quick: AgendaQuickFilter) => open.filter((t) => matchesQuick(t, quick, today, now)).length;
@@ -138,7 +159,7 @@ export function buildAgendaBoard(
   return {
     superfocused,
     focused: sortByAgendaOrder(tasks.filter((t) => isFocused(t) && t !== superfocused), 'focus'),
-    groups: groupTasks(open.filter((t) => matchesQuick(t, view.quick, today, now)), view.groupBy, filter.tag, now),
+    groups: groupTasks(open.filter((t) => matchesQuick(t, view.quick, today, now)), view.groupBy, filter.tag, now, rooms),
     completedTasks: sortTasks(matching.filter((t) => t.completed), filter.sortBy),
     counts: { all: count('all'), today: count('today'), overdue: count('overdue'), stale: count('stale') },
   };

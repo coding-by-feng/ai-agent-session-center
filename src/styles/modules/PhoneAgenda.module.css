@@ -188,3 +188,134 @@
   margin: 0;
   text-transform: none;
 }
+
+/* Dec 19 2026 (plan D5): subtasks under their parent, a 16px step per level (capped so a deep tree stays readable). */
+.fold {
+  flex: none;
+  width: 32px;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.fold:hover { color: var(--text-primary); }
+.fold:active { transform: scale(0.94); }
+.fold:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: -2px; border-radius: 8px; }
+
+li[data-depth] { padding-left: calc(min(var(--depth, 0), 4) * 16px); }
+
+.subtasks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.subtask {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 0;
+}
+
+.subtaskOpen {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: break-word;
+  cursor: pointer;
+}
+
+.subtaskOpen:hover { background: color-mix(in srgb, var(--text-primary) 6%, transparent); }
+.subtaskOpen:active { background: color-mix(in srgb, var(--text-primary) 10%, transparent); }
+.subtaskOpen:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: -2px; }
+
+.subtaskAdd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.subtaskAdd > :first-child { flex: 1 1 160px; min-width: 0; }
+
+/* Dec 19 2026 (plan D6): the details formatted, read-only. */
+.formatted {
+  min-width: 0;
+  overflow-wrap: break-word;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.formatted img,
+.formatted video { max-width: 100%; height: auto; border-radius: 8px; }
+
+.linkStatus { color: var(--text-secondary); }
+.linkStatus[data-attention] { color: var(--accent-orange); font-weight: 600; }
+
+/* Dec 19 2026 (plan D10): a task's files on the phone; each opens, ✕ removes it. */
+.attachments {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.attachment {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.attachmentOpen {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+.attachmentOpen:hover { background: color-mix(in srgb, var(--text-primary) 6%, transparent); }
+.attachmentOpen:active { background: color-mix(in srgb, var(--text-primary) 10%, transparent); }
+.attachmentOpen:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: -2px; }
+.attachmentOpen img, .attachmentOpen > span:first-child { flex: none; width: 32px; height: 32px; object-fit: cover; border-radius: 4px; }
+
+.attachmentName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attachmentSize { flex: none; color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+/* Dec 19 2026 (plan D11): the Mac's Agenda Cloud Sync state, one quiet line under the list. */
+.syncLine {
+  margin: 8px 16px 16px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  overflow-wrap: break-word;
+}
+
+.syncLine[data-attention] { color: var(--accent-orange); }

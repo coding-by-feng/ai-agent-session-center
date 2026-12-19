@@ -51,7 +51,7 @@ import type { HookSignal } from './hookSignals.js';
 import {
   SUBMIT_RETRY_AFTER_MS, SUBMIT_GIVE_UP_GRACE_MS, mayConfirmSubmit, retriesElapsed, submitRetryDecision,
 } from '../src/lib/submitConfirm.js';
-import { SUBMIT_ENTER_DELAY_MS, IMAGE_SUBMIT_ENTER_DELAY_MS, submitDelayFor } from '../src/lib/terminalSend.js';
+import { SUBMIT_ENTER_DELAY_MS, IMAGE_SUBMIT_ENTER_DELAY_MS, LONG_PASTE_CHARS, submitDelayFor } from '../src/lib/terminalSend.js';
 import { stripAnsi } from '../src/lib/ansi.js';
 
 export { SUBMIT_RETRY_AFTER_MS, SUBMIT_GIVE_UP_GRACE_MS, SUBMIT_ENTER_DELAY_MS, IMAGE_SUBMIT_ENTER_DELAY_MS };
@@ -83,6 +83,15 @@ export const SLASH_SETTLE_MS = 3_000;
  * SLASH_SETTLE_MS, so the next prompt is held no longer than before.
  */
 export const UNKNOWN_COMMAND_WAIT_MS = 1_500;
+
+/**
+ * A long prompt (over LONG_PASTE_CHARS) waits, after its length's pause, until the terminal has printed nothing for
+ * this long: the CLI redraws its input box as it takes each paste in (Dec 18 2026, a 13.8k-character prompt lost
+ * ~900 characters to an early Enter). Never longer than PASTE_SETTLE_MAX_MS after the text, for a CLI that keeps
+ * printing (a turn underway).
+ */
+export const PASTE_QUIET_MS = 500;
+export const PASTE_SETTLE_MAX_MS = 8_000;
 
 /** Raw output kept while listening: the refusal is two short lines, a redraw around them a few hundred bytes. */
 const UNKNOWN_WATCH_MAX_CHARS = 16 * 1024;
@@ -434,9 +443,24 @@ export function createPromptSubmitter(deps: PromptSubmitDeps): PromptSubmitter {
     if (!mayType(req)) return 'stopped';
     // No text (an image-only prompt): just the paths — a leading "\n" would be a stray blank line first.
     const typed = imagePaths.length === 0 ? text : [...(text ? [text] : []), ...imagePaths].join('\n');
-    if (!deps.write(terminalId, typed)) return 'failed';
-    progress.typed = true;
-    await sleep(submitDelayFor(imagePaths.length));
+    const long = typed.length > LONG_PASTE_CHARS && !!deps.tapOutput;
+    let lastOutputAt = Date.now();
+    const offPasteTap = long ? deps.tapOutput!(terminalId, () => { lastOutputAt = Date.now(); }) : () => {};
+    const typedAt = Date.now();
+    try {
+      if (!deps.write(terminalId, typed)) return 'failed';
+      progress.typed = true;
+      await sleep(submitDelayFor(imagePaths.length, typed.length));
+      // Still taking the pastes in? Wait for a quiet terminal, within the cap.
+      while (long) {
+        const now = Date.now();
+        const left = Math.min(PASTE_QUIET_MS - (now - lastOutputAt), typedAt + PASTE_SETTLE_MAX_MS - now);
+        if (left <= 0) break;
+        await sleep(left);
+      }
+    } finally {
+      offPasteTap();
+    }
     // A dialog that opened meanwhile would take this Enter as its answer.
     if (!mayType(req)) return 'stopped';
     const slash = !mayConfirmSubmit(text, true);

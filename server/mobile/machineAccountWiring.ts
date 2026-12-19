@@ -9,6 +9,8 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs';
 import { dirname } from 'path';
 import { MachineRedeemError, redeemMachineTicket } from '../cloud/machines.js';
+import { redeemGroupTicket, type RedeemedGroupTicket } from '../cloud/groups.js';
+import type { GroupMemberStore } from '../groups/groupMembers.js';
 import type { CloudConnector } from '../cloud/types.js';
 import { createAccountComputerRemovedHandler } from './accountComputerRemoval.js';
 import {
@@ -16,7 +18,7 @@ import {
 } from './accountDeviceReconcile.js';
 import type { AccountDenyList } from './accountPhoneRevocation.js';
 import type { PublishedAddresses } from './boundAddress.js';
-import { createComputerEnroll, type ComputerEnroll } from './computerEnroll.js';
+import { createComputerEnroll, TEAM_ACCESS_SEAL_INFO, type ComputerEnroll } from './computerEnroll.js';
 import type { DeviceAuth, MobileDeviceRecord, OwnerRemoval } from './deviceAuth.js';
 import {
   createMachineAccountSettings, type MachineAccountConfig, type MachineAccountSettingsStore,
@@ -64,6 +66,12 @@ export interface MachineAccountWiring {
   onRemovedByOwner: (device: MobileDeviceRecord, how: OwnerRemoval) => void;
   /** The enroll service, once deviceAuth exists (it takes onRemovedByOwner above). */
   createEnroll: (deviceAuth: Pick<DeviceAuth, 'enrollComputer' | 'waitingAccountCount'>) => ComputerEnroll;
+  /**
+   * Plan Part E: a team member's device with a team ticket. Active at once (the owner's grants are the consent, and
+   * reach nothing until a grant names something), written down in `members` so the member gate holds it to Peer
+   * Control. Offered while this computer is shown to its account, as the member needs its addresses.
+   */
+  createMemberEnroll: (deviceAuth: Pick<DeviceAuth, 'enrollComputer' | 'waitingAccountCount' | 'revoke'>, members: GroupMemberStore) => ComputerEnroll;
   /**
    * The reconcile (accountDeviceReconcile.ts), once deviceAuth exists: this machine drops the records of devices
    * the account signed out. Null without a connector. Started and stopped by the server; a sign-in and a
@@ -160,6 +168,30 @@ export function createMachineAccountWiring(deps: MachineAccountWiringDeps): Mach
     info: deps.info,
   });
 
+  const createMemberEnroll: MachineAccountWiring['createMemberEnroll'] = (deviceAuth, members) => createComputerEnroll<RedeemedGroupTicket>({
+    offered: () => deps.pairingOffered() && settings.get().showOnAccount,
+    mode: () => 'auto',
+    denyList: deps.denyList,
+    cloudStatus: () => cloud?.status() ?? null,
+    redeem: (ticket) => (cloud ? redeemGroupTicket(cloud.client, ticket) : Promise.reject(new MachineRedeemError('cloud-failed'))),
+    sealInfo: TEAM_ACCESS_SEAL_INFO,
+    labelOf: (r) => `${r.clientName} · ${r.team.groupName}`.slice(0, 200),
+    afterEnroll: (device, r) => {
+      try {
+        members.put({
+          computerId: device.id, groupId: r.team.groupId, groupName: r.team.groupName,
+          memberOwnerId: r.team.memberOwnerId, email: r.email, joinedAt: Date.now(),
+        });
+      } catch (error) {
+        // Not written down as a member, the record would stand as a plain paired computer: it never may.
+        deviceAuth.revoke(device.id);
+        throw error;
+      }
+    },
+    deviceAuth,
+    info: deps.info,
+  });
+
   // Made after this wiring (it needs the device records), reached by the connector below once it exists.
   let reconcile: AccountDeviceReconcile | null = null;
   const createReconcile: MachineAccountWiring['createReconcile'] = (deviceAuth) => {
@@ -176,6 +208,7 @@ export function createMachineAccountWiring(deps: MachineAccountWiringDeps): Mach
     publishedAddresses,
     onRemovedByOwner,
     createEnroll,
+    createMemberEnroll,
     createReconcile,
   };
 }

@@ -274,8 +274,15 @@ async function discoverExternalSessions(
 let discoveryRunning = false;
 
 /**
- * Start the external-session discovery scan. No-op on Windows (ps/lsof based).
- * A re-entrancy guard prevents overlapping passes if one runs long.
+ * AASC_EXTERNAL_DISCOVERY=0 turns the scan off (Dec 19 2026): a second server beside the owner's (a review demo)
+ * would otherwise list the owner's own claude sessions, titles included, as its own.
+ */
+export const externalDiscoveryEnabled = (env: Readonly<Record<string, string | undefined>> = process.env): boolean =>
+  env.AASC_EXTERNAL_DISCOVERY !== '0';
+
+/**
+ * Start the external-session discovery scan. No-op on Windows (ps/lsof based) and when externalDiscoveryEnabled
+ * says no. A re-entrancy guard prevents overlapping passes if one runs long.
  */
 export function startExternalDiscovery(
   sessions: Map<string, Session>,
@@ -286,6 +293,10 @@ export function startExternalDiscovery(
 ): void {
   if (discoveryInterval) return;
   if (process.platform === 'win32') return;
+  if (!externalDiscoveryEnabled()) {
+    log.info('session', 'External session discovery is off (AASC_EXTERNAL_DISCOVERY=0)');
+    return;
+  }
   discoveryInterval = setInterval(() => {
     if (discoveryRunning) return;
     discoveryRunning = true;

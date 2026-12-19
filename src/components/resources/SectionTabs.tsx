@@ -1,7 +1,7 @@
 /**
- * SectionTabs — the RESOURCES tab row (Nov 13 2026): Library · Projects · Machines. Cloud sync was
- * removed, Health became the Library's Checks view and Connection the cloud account button beside
- * this row. A tab may carry a count (none does yet). The row scrolls sideways at narrow widths and
+ * SectionTabs — the RESOURCES tab row: Library · Sync · Projects · Machines (Sync came back on
+ * Dec 17 2026; Health became the Library's Checks view and Connection the cloud account button
+ * beside this row on Nov 13). Sync carries a count: the saved resources that still have to move. The row scrolls sideways at narrow widths and
  * keeps the open tab in view.
  */
 import { useEffect, useRef } from 'react';
@@ -13,11 +13,14 @@ import lib from '@/styles/modules/ResourceLibrary.module.css';
 
 const SECTION_LABELS: Record<ResourceSection, string> = {
   library: 'Library',
+  sync: 'Sync',
   projects: 'Projects',
   machines: 'Machines',
 };
-/** How a tab's count is spoken; none is defined yet, so a count reads as its bare number. */
-const BADGE_LABELS: Partial<Record<ResourceSection, (n: number) => string>> = {};
+/** How a tab's count is spoken. */
+const BADGE_LABELS: Partial<Record<ResourceSection, (n: number) => string>> = {
+  sync: (n) => `${n} to sync`,
+};
 
 export default function SectionTabs({
   baseId,

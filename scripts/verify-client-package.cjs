@@ -94,8 +94,11 @@ function readAsar(asar) {
   }
 }
 
+// A Mac App Store build ('mas', 'mas-dev') packs the same .app bundle as a Developer ID one ('darwin').
+const isMac = (electronPlatformName) => electronPlatformName === 'darwin' || electronPlatformName === 'mas';
+
 function asarPath({ appOutDir, electronPlatformName, packager }) {
-  return electronPlatformName === 'darwin'
+  return isMac(electronPlatformName)
     ? path.join(appOutDir, `${packager.appInfo.productFilename}.app`, 'Contents', 'Resources', 'app.asar')
     : path.join(appOutDir, 'resources', 'app.asar');
 }
@@ -103,7 +106,7 @@ function asarPath({ appOutDir, electronPlatformName, packager }) {
 /** Where each platform's packager put the app: only Linux names its executable apart from the product. */
 function electronBinary({ appOutDir, electronPlatformName, packager }) {
   const { productFilename } = packager.appInfo;
-  if (electronPlatformName === 'darwin') return path.join(appOutDir, `${productFilename}.app`);
+  if (isMac(electronPlatformName)) return path.join(appOutDir, `${productFilename}.app`);
   if (electronPlatformName === 'win32') return path.join(appOutDir, `${productFilename}.exe`);
   return path.join(appOutDir, packager.executableName);
 }
@@ -121,6 +124,8 @@ async function afterPack(context) {
     throw new Error(`The Client package ${problems.join(', ')}. Check "files" in electron-builder.client-base.cjs.`);
   }
   // Flipping a fuse edits the binary, so an Apple Silicon build needs a signature it can start with. Signing follows.
+  // Not for the App Store build: it is universal, and two per-arch ad-hoc signatures no longer match when merged. It is
+  // always signed after the merge anyway.
   await flipFuses(electronBinary(context), {
     ...CLIENT_FUSES,
     resetAdHocDarwinSignature: context.electronPlatformName === 'darwin' && process.platform === 'darwin',

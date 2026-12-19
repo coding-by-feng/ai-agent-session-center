@@ -20,6 +20,8 @@
 import { createDecipheriv, createECDH, hkdfSync } from 'crypto'
 
 export const ACCESS_SEAL_INFO = 'aasc-access-v1'
+/** A team member's enroll (Dec 19 2026, plan Part E; server/mobile/computerEnroll.ts TEAM_ACCESS_SEAL_INFO). */
+export const TEAM_ACCESS_SEAL_INFO = 'aasc-team-access-v1'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const HEX64 = /^[0-9a-f]{64}$/
@@ -65,7 +67,7 @@ function field(raw: unknown, key: string): unknown {
  * Never throws.
  */
 export function openSealedAccess(
-  key: ClientKey, answer: unknown, nonce: string, boundAddress: string, sealSecret: string,
+  key: ClientKey, answer: unknown, nonce: string, boundAddress: string, sealSecret: string, info: string = ACCESS_SEAL_INFO,
 ): SealedAccess | null {
   if (!B64U43.test(sealSecret) || !HEX64.test(nonce) || !HOST_PORT.test(boundAddress) || !KEY87.test(key.clientKey)) return null
   const machineKeyText = field(answer, 'machineKey')
@@ -86,10 +88,10 @@ export function openSealedAccess(
     const shared = key.shared(machineKeyRaw) // throws for a point that isn't on the curve
     const aes = Buffer.from(hkdfSync(
       'sha256', Buffer.concat([shared, secret]), Buffer.from(nonce, 'utf8'),
-      Buffer.concat([Buffer.from(ACCESS_SEAL_INFO, 'utf8'), clientKeyRaw, machineKeyRaw]), 32,
+      Buffer.concat([Buffer.from(info, 'utf8'), clientKeyRaw, machineKeyRaw]), 32,
     ))
     const decipher = createDecipheriv('aes-256-gcm', aes, iv, { authTagLength: 16 })
-    decipher.setAAD(Buffer.from(`${ACCESS_SEAL_INFO}:${nonce}:${boundAddress}`, 'utf8'))
+    decipher.setAAD(Buffer.from(`${info}:${nonce}:${boundAddress}`, 'utf8'))
     decipher.setAuthTag(sealed.subarray(sealed.length - 16))
     const opened = Buffer.concat([decipher.update(sealed.subarray(0, sealed.length - 16)), decipher.final()])
     plain = JSON.parse(opened.toString('utf8'))

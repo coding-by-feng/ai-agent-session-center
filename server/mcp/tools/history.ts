@@ -78,7 +78,8 @@ export function historyRowOf(raw: Record<string, unknown>): HistoryRow | null {
     lastActivityAt: num(raw.last_activity_at),
     prompts: whole(raw.total_prompts),
     toolCalls: whole(raw.total_tool_calls),
-    archived: raw.archived === true || num(raw.archived) === 1,
+    // Archived = the kill dialog's Archive (`archived_at`), as HISTORY lists it; every kill sets the old flag (Dec 17 2026).
+    archived: num(raw.archived_at) !== null,
   };
 }
 

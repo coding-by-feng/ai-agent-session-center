@@ -64,6 +64,14 @@
   margin-left: auto;
 }
 
+/* Dec 17 2026: the ≠ after a name whose Claude and Codex copies differ (was the "≠ variant" chip). */
+.rowDiffers {
+  position: relative; /* holds its visually hidden words */
+  flex: none;
+  color: color-mix(in srgb, var(--accent-orange) 60%, var(--text-primary));
+  font-weight: 700;
+}
+
 /* Oct 23 2026: a skill's or command's second line — its description, then its uses at the end. */
 .rowFoot {
   flex: 1 1 100%;

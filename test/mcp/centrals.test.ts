@@ -92,7 +92,7 @@ describe('defaultToolsets', () => {
     const first = defaultToolsets('global', 'claude');
     first.pop();
     expect(defaultToolsets('global', 'claude')).toHaveLength(ALL_TOOLSETS.length);
-    expect(ALL_TOOLSETS).toHaveLength(16); // + browser (Dec 14 2026)
+    expect(ALL_TOOLSETS).toHaveLength(15); // browser removed Dec 18 2026
   });
 });
 

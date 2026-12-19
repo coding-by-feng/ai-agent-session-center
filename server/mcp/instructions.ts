@@ -39,8 +39,6 @@ function selfInstructions(): string {
     '  The person allows each of those on the Mac: on NEEDS_CONFIRMATION say what you asked, then call confirm_wait.',
     '- Closing or restarting a session is a central’s: tell the person.',
     '- snippet_list and snippet_use reach the person’s saved prompts; note_add and agenda_add keep notes and tasks.',
-    '- Your own browser (AASC’s BROWSER tab): browser_tabs first; browser_open with a short name; browser_snapshot, then',
-    '  browser_click / browser_type by ref. Sign-ins and passwords are the person’s.',
     P5_LINES.fence,
     P5_LINES.refusal,
   ].join('\n');

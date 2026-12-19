@@ -18,6 +18,7 @@ package work.aasc.mobile
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
 import android.view.View
@@ -26,6 +27,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import org.json.JSONObject
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
@@ -37,6 +39,8 @@ class ComputerViewsPlugin : Plugin() {
     companion object {
         /** Views kept at once (each costs the phone about 100–150 MB). */
         const val MAX_VIEWS = 4
+        /** Longest computers list `tell` passes on (the shell's list of at most 20 entries is far shorter). */
+        const val MAX_TOLD = 16_384
         private val ID = Regex("^[A-Za-z0-9-]{8,64}$")
 
         /** The loaded plugin, for MainActivity's Back, resume and its own trips to the app's page. Main thread only. */
@@ -51,6 +55,9 @@ class ComputerViewsPlugin : Plugin() {
     /** Least recently shown first. */
     private val order = ArrayList<String>()
     private var front: String? = null
+    /** Dec 19 2026: what a hidden view's page asked of the app's page (a reauth), kept until that view is wanted.
+     *  Acting at once hid the view in front for a page nobody was looking at. */
+    private val parked = HashMap<String, String>()
 
     override fun load() {
         active = this
@@ -64,6 +71,7 @@ class ComputerViewsPlugin : Plugin() {
             call.reject("The phone couldn't do that.", "FAILED")
             return@fromShellOnly
         }
+        parked.remove(id)
         bringToFront(id, view)
         call.resolve()
     }
@@ -86,7 +94,7 @@ class ComputerViewsPlugin : Plugin() {
             call.resolve(JSObject().put("shown", false))
             return@fromShellOnly
         }
-        bringToFront(id, entry.view)
+        bringForward(id, entry.view)
         call.resolve(JSObject().put("shown", true))
     }
 
@@ -100,6 +108,24 @@ class ComputerViewsPlugin : Plugin() {
     fun drop(call: PluginCall) = fromShellOnly(call) {
         call.getString("id")?.let { dropView(it) }
         call.resolve()
+    }
+
+    /**
+     * Dec 19 2026: hand a kept page the phone's computers again (names and needs-you counts) as an `aasc-computers`
+     * event; the page checks it as it checks the URL's list. Only the shell may ask. Answers whether `id` had a page.
+     */
+    @PluginMethod
+    fun tell(call: PluginCall) = fromShellOnly(call) {
+        val entry = call.getString("id")?.let { entries[it] }
+        val computers = call.getString("computers")
+        if (entry == null || computers == null || computers.length > MAX_TOLD) {
+            call.resolve(JSObject().put("told", false))
+            return@fromShellOnly
+        }
+        entry.view.evaluateJavascript(
+            "window.dispatchEvent(new CustomEvent('aasc-computers',{detail:${JSONObject.quote(computers)}}))", null,
+        )
+        call.resolve(JSObject().put("told", true))
     }
 
     // ── Views ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -134,6 +160,11 @@ class ComputerViewsPlugin : Plugin() {
         return view
     }
 
+    private fun shellBackground(): Int {
+        val night = activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        return if (night == Configuration.UI_MODE_NIGHT_YES) Color.parseColor("#0B0E19") else Color.parseColor("#F4F6FA")
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun makeView(main: WebView, parent: ViewGroup): WebView {
         val web = WebView(activity)
@@ -146,14 +177,16 @@ class ComputerViewsPlugin : Plugin() {
             userAgentString = main.settings.userAgentString
             setSupportMultipleWindows(false)  // target=_blank and window.open come through shouldOverrideUrlLoading
         }
-        web.setBackgroundColor(Color.WHITE)
+        // Dec 19 2026: the shell's own background (styles.css --bg), not white: a page loading in the dark no longer
+        // flashes white before its first paint.
+        web.setBackgroundColor(shellBackground())
         web.visibility = View.GONE
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 if (!request.isForMainFrame) return false
                 val url = request.url.toString()
                 if (ShellRules.originOf(url) == originOf(view)) return false
-                leave(url)
+                leave(url, idOf(view))
                 return true
             }
 
@@ -167,7 +200,7 @@ class ComputerViewsPlugin : Plugin() {
                 val id = idOf(view)
                 val wasFront = id != null && id == front
                 if (id != null) dropView(id)
-                if (wasFront) notifyListeners("shell", JSObject().put("url", bridge.localUrl))
+                if (wasFront) notifyListeners("shell", JSObject().put("url", bridge.localUrl).put("from", id))
                 return true
             }
         }
@@ -198,6 +231,23 @@ class ComputerViewsPlugin : Plugin() {
         front = id
         order.remove(id)
         order.add(id)
+        // The shell keeps the Mac in use (its last-Mac record) right, also for a chip answered here.
+        notifyListeners("front", JSObject().put("id", id))
+    }
+
+    /** A view wanted in front: its parked question goes to the shell first (its page can't show until answered). */
+    private fun bringForward(id: String, view: WebView) {
+        val asked = parked.remove(id)
+        if (asked != null) {
+            toShell(asked, id)
+            return
+        }
+        bringToFront(id, view)
+    }
+
+    private fun toShell(url: String, from: String?) {
+        hideEvery()
+        notifyListeners("shell", JSObject().put("url", url).put("from", from))
     }
 
     /** Every view hidden: the shell's page shows. */
@@ -216,6 +266,7 @@ class ComputerViewsPlugin : Plugin() {
         (entry.view.parent as? ViewGroup)?.removeView(entry.view)
         entry.view.destroy()
         order.remove(id)
+        parked.remove(id)
         if (front == id) front = null
     }
 
@@ -228,17 +279,21 @@ class ComputerViewsPlugin : Plugin() {
     }
 
     /** A chip for a loaded computer → that view; the app's page → the shell; the web → a browser. */
-    private fun leave(url: String) {
+    private fun leave(url: String, from: String?) {
         if (ShellRules.isShellPage(url, bridge.localUrl)) {
             val uri = Uri.parse(url)
             val open = if (uri.getQueryParameter("tap") == "1") uri.getQueryParameter("open") else null
             val entry = open?.let { entries[it] }
             if (open != null && entry != null) {
-                bringToFront(open, entry.view)
+                bringForward(open, entry.view)
                 return
             }
-            hideEvery()
-            notifyListeners("shell", JSObject().put("url", url))
+            // A hidden page's question waits for its view (Dec 19 2026): nobody is looking at that page.
+            if (from != null && from != front && entries[from]?.view?.visibility != View.VISIBLE) {
+                parked[from] = url
+                return
+            }
+            toShell(url, from)
             return
         }
         val uri = Uri.parse(url)

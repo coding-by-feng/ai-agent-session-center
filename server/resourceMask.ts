@@ -174,7 +174,8 @@ function maskUserFlag(text: string): string {
 }
 
 /** An ISO timestamp, also in its filename form (`2026-04-21T14-23-00Z`): mixed case and digits, never a secret. */
-const ISO_STAMP_RE = /\d{4}-\d{2}-\d{2}T\d{2}[-:]\d{2}(?:[-:]\d{2}(?:\.\d+)?)?Z?/g;
+// Also a date cut short after its T (`feature-docs-2026-04-18T...`, Dec 18 2026).
+const ISO_STAMP_RE = /\d{4}-\d{2}-\d{2}T(?:\d{2}[-:]\d{2}(?:[-:]\d{2}(?:\.\d+)?)?Z?)?/g;
 
 /** NAME=value where NAME mentions a key/token/secret/password (env assignments, --flags). */
 const NAME_VALUE_RE = /(?<![A-Za-z0-9_-])(-{0,2}[A-Za-z_][A-Za-z0-9_-]*)=("[^"\n]*"|'[^'\n]*'|[^\s&"']+)/g;
@@ -263,7 +264,8 @@ function scrub(text: string): string {
     // Whole base64 runs first: the long-run rule's class has no `/` or `+`, so
     // running it first would mask pieces of a blob and strand the rest.
     .replace(TOKEN_RUN_RE, (run) => (looksLikeSecret(run) ? MASK : run))
-    .replace(LONG_RUN_RE, MASK);
+    // Only a run with a letter or digit: a markdown table divider is 40+ dashes (Dec 18 2026).
+    .replace(LONG_RUN_RE, (run) => (/[A-Za-z0-9]/.test(run) ? MASK : run));
 }
 
 /**

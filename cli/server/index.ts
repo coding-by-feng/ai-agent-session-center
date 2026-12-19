@@ -9,7 +9,8 @@
  *   keep-awake                                keep the box from sleeping: off, busy, always (Nov 27 2026)
  *   central-grants                            list or remove centrals' "Always allow" grants (Dec 4 2026)
  *   peer-control                              let a paired computer's centrals read (allow) or also ask (allow-ask) the shared sessions
- *   agenda-sync                               sync the agenda with the AASC Cloud account: status, on, off, now (Dec 8 2026)
+ *   agenda-sync                               the agenda's AASC Cloud sync, on while signed in: status, now (Dec 8 2026)
+ *   review-link                               a self-approving, days-long pairing link for a reviewer's computer (Dec 19 2026)
  *
  * The API commands authenticate with <data>/owner.token (http.ts); nothing here reads a token from
  * argv or the environment. Exit codes follow §8.1 (http.ts EXIT).
@@ -30,6 +31,7 @@ import { AdminError, EXIT, createAdminClient, readOwnerToken, resolveAdminPort, 
 import { runPair, type AddressKind } from './pair.js';
 import { runDevices } from './devices.js';
 import { runShareDefault } from './shareDefault.js';
+import { runReviewLink } from './reviewLink.js';
 import { runTransfers } from './transfers.js';
 import { runPeerControl } from './peerControl.js';
 import { runAgendaSync } from './agendaSync.js';
@@ -45,7 +47,7 @@ const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const HEALTH_TIMEOUT_MS = 15_000;
 const COMMAND_TIMEOUT_MS = 30_000;
 
-const COMMANDS = ['install-service', 'uninstall-service', 'pair', 'devices', 'status', 'doctor', 'logs', 'share-default', 'transfers', 'keep-awake', 'central-grants', 'peer-control', 'agenda-sync'] as const;
+const COMMANDS = ['install-service', 'uninstall-service', 'pair', 'devices', 'status', 'doctor', 'logs', 'share-default', 'transfers', 'keep-awake', 'central-grants', 'peer-control', 'agenda-sync', 'review-link'] as const;
 
 const ArgsSchema = z.object({
   command: z.enum(COMMANDS),
@@ -64,6 +66,8 @@ type Args = z.infer<typeof ArgsSchema>;
 const VALUE_FLAGS = new Set(['--data-dir', '--port', '-n', '--lines']);
 const ADDRESS_FLAGS: Record<string, AddressKind> = { '--lan': 'lan', '--tailscale': 'tailnet', '--tailnet': 'tailnet', '--public': 'public' };
 const SWITCHES = new Set(['--json', '--invert', '--no-follow', ...Object.keys(ADDRESS_FLAGS)]);
+/** A command's own value flags, handed to it in `rest` with their value (review-link). */
+const PASS_THROUGH_FLAGS = new Set(['--days', '--uses', '--label']);
 
 function parseArgs(argv: string[]): Args {
   const [command, ...tail] = argv;
@@ -74,7 +78,11 @@ function parseArgs(argv: string[]): Args {
     const arg = tail[i];
     const eq = arg.indexOf('=');
     const name = arg.startsWith('--') && eq > 0 ? arg.slice(0, eq) : arg;
-    if (VALUE_FLAGS.has(name)) {
+    if (PASS_THROUGH_FLAGS.has(arg)) {
+      const value = tail[++i];
+      if (value === undefined) throw new Error(`${arg} needs a value`);
+      rest.push(arg, value);
+    } else if (VALUE_FLAGS.has(name)) {
       const value = eq > 0 && arg.startsWith('--') ? arg.slice(eq + 1) : tail[++i];
       if (value === undefined) throw new Error(`${name} needs a value`);
       values[name] = value;
@@ -255,6 +263,11 @@ async function main(): Promise<number> {
     case 'share-default': {
       const { client } = adminClient(args);
       return runShareDefault({ client, args: args.rest, json: args.json, out });
+    }
+
+    case 'review-link': {
+      const { client } = adminClient(args);
+      return runReviewLink({ client, args: args.rest, include: args.include, json: args.json, out, now: Date.now });
     }
 
     case 'keep-awake': {

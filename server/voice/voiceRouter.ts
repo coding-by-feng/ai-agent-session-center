@@ -11,6 +11,8 @@
 //   DELETE /voice/call/:id/attach/:attachId  take one back before the question
 //   GET  /voice/settings          this Mac only: the settings, never the key
 //   PUT  /voice/settings          this Mac only: { apiKey?, voice?, brainCentralId?, language?, vocabularyFromPrompts? }
+//   GET  /voice/centrals          the Global centrals this caller may choose to answer calls, and which one does
+//   PUT  /voice/brain { centralId }  choose one of those (Dec 19 2026, plan D15: a phone picks who answers "Call AASC")
 //   POST /voice/dictate { audio, mime }  a held-🎙 clip from the phone app → { text } (dictation.ts). It needs the
 //                                 key but no Voice central: the text goes back to the page's own input box, and
 //                                 the routes that send a prompt check the session as they always do.
@@ -72,8 +74,21 @@ export interface BrainStatus {
   shared: boolean;
 }
 
+/** A Global central a caller may pick to answer calls (plan D15). */
+export interface VoiceCentralChoice {
+  centralId: string;
+  title: string;
+  /** Running in a terminal now. */
+  running: boolean;
+}
+
 export interface VoiceRouterDeps {
   isLocal(req: Request): boolean;
+  /**
+   * The Global centrals this caller may pick (plan D15): every one for this Mac, only those shared with remote
+   * devices for anyone else. Absent: the two routes answer 404, as an older Mac would.
+   */
+  centralChoices?(isLocal: boolean): VoiceCentralChoice[];
   /** A stable key for a remote caller's sign-in (its token lineage), or '' when there is none. */
   callerKey(req: Request): string;
   settings(): VoiceSettings;
@@ -129,6 +144,8 @@ const settingsBody = z.object({
   language: z.enum(LANGUAGES as [Language, ...Language[]]).optional(),
   vocabularyFromPrompts: z.boolean().optional(),
 }).strict();
+
+const brainBody = z.object({ centralId: z.string().min(1).max(128) }).strict();
 
 const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 
@@ -367,6 +384,30 @@ export function createVoiceRouter(deps: VoiceRouterDeps): Router {
     if (!call || !held || !call.detach(id)) { refuse(res, 404, 'not_found', 'Nothing like that waits for your next question'); return; }
     if (held.path) rmSync(held.path, { force: true });
     res.json({ success: true, data: { removed: id } });
+  });
+
+  // Plan D15 (Dec 19 2026): which Global central answers "Call AASC". A remote device may pick only a central
+  // shared with remote devices, the same consent a call to it needs; the choice is the Mac's one setting.
+  router.get('/voice/centrals', (req: Request, res: Response) => {
+    if (!deps.centralChoices) { refuse(res, 404, 'not_found', 'Not found'); return; }
+    const choices = deps.centralChoices(deps.isLocal(req));
+    const chosen = deps.settings().brainCentralId;
+    res.json({ success: true, data: { centrals: choices, chosen: choices.some((c) => c.centralId === chosen) ? chosen : null } });
+  });
+
+  router.put('/voice/brain', (req: Request, res: Response) => {
+    if (!deps.centralChoices) { refuse(res, 404, 'not_found', 'Not found'); return; }
+    const parsed = brainBody.safeParse(req.body);
+    if (!parsed.success) { refuse(res, 400, 'invalid', 'centralId is required'); return; }
+    const choice = deps.centralChoices(deps.isLocal(req)).find((c) => c.centralId === parsed.data.centralId);
+    if (!choice) { refuse(res, 404, 'not_found', 'That Global session is not one this device can choose.'); return; }
+    try {
+      deps.saveSettings({ brainCentralId: choice.centralId });
+      res.json({ success: true, data: { chosen: choice.centralId } });
+    } catch (err) {
+      log.error('voice', `Saving the Voice central failed: ${err instanceof Error ? err.message : String(err)}`);
+      refuse(res, 500, 'failed', 'Could not save the choice');
+    }
   });
 
   router.get('/voice/settings', (req: Request, res: Response) => {

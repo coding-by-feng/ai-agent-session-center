@@ -88,6 +88,12 @@ export interface PromptRouterDeps {
    * signed out or expired)? Checked before every keystroke of the send.
    */
   remoteAccess(req: Request): (sessionId: string) => boolean;
+  /**
+   * Is the session still shared with other devices? For a person at a paired computer's window (`peer:`, peer
+   * control, Dec 19 2026): the call comes over loopback, so it is "this Mac" here, but the peer may type only into a
+   * session that stays shared for the whole send. Absent: not checked.
+   */
+  stillShared?(sessionId: string): boolean;
   /** The device the request speaks for (bound to its sign-in), or '' for none. */
   clientIdOf(req: Request): string;
   getSession(sessionId: string): PromptRouterSession | null;
@@ -357,6 +363,8 @@ export function createPromptRouter(deps: PromptRouterDeps): Router {
       else heldPerCard.delete(card);
     };
     const reachable = remote ? deps.remoteAccess(req) : null;
+    // A paired computer's person (`peer:`): the session must still be shared once its agent has started.
+    const peerShared = !remote && deps.stillShared && deps.clientIdOf(req).startsWith('peer:') ? deps.stillShared : null;
     const short = session.sessionId.slice(0, 8);
     log.info('prompt', `Prompt for ${short} held until its agent starts${p.start ? ' (starting it)' : ''}, from ${remote ? `device ${clientId.slice(0, 8)}` : 'this Mac'}`);
     void (async () => {
@@ -367,6 +375,10 @@ export function createPromptRouter(deps: PromptRouterDeps): Router {
         return;
       }
       if (reachable && !(deps.canControl(ready.sessionId, clientId) && reachable(ready.sessionId))) {
+        settle(p.key, sendId, { outcome: 'stopped', typed: false }, null);
+        return;
+      }
+      if (peerShared && !peerShared(ready.sessionId)) {
         settle(p.key, sendId, { outcome: 'stopped', typed: false }, null);
         return;
       }
@@ -381,6 +393,7 @@ export function createPromptRouter(deps: PromptRouterDeps): Router {
         imagePaths: p.imagePaths,
         mode: 'now',
         ...(reachable ? { mayDrive: (sessionId: string) => deps.canControl(sessionId, clientId) && reachable(sessionId) } : {}),
+        ...(peerShared ? { mayDrive: peerShared } : {}),
       });
       settle(p.key, sendId, result, null);
     })().catch((err: unknown) => {
@@ -513,6 +526,8 @@ export function createPromptRouter(deps: PromptRouterDeps): Router {
     res.status(202).json(accepted);
     const reachable = remote ? deps.remoteAccess(req) : null;
     const rails = !remote && deps.clientIdOf(req).startsWith(MCP_CLIENT_PREFIX) ? centralRails() : null;
+    const stillShared = deps.stillShared;
+    const peer = !remote && stillShared && deps.clientIdOf(req).startsWith('peer:') ? stillShared : null;
     // Its own Esc's cancel stamp lands after this: it is the central's, not the person's.
     if (rails && mode === 'interrupt') noteCentralEsc(session.sessionId, terminalId);
 
@@ -525,6 +540,7 @@ export function createPromptRouter(deps: PromptRouterDeps): Router {
       mode,
       ...(reachable ? { mayDrive: (sessionId: string) => deps.canControl(sessionId, clientId) && reachable(sessionId) } : {}),
       ...(rails ? { mayDrive: rails.mayDrive } : {}),
+      ...(peer ? { mayDrive: peer } : {}),
     }).then((result) => settle(key, sendId, result, rails?.stoppedBy() ?? null)).catch((err: unknown) => {
       settle(key, sendId, { outcome: 'failed', typed: true }, null);
       log.error('prompt', `Prompt for ${session.sessionId.slice(0, 8)} failed: ${err instanceof Error ? err.message : String(err)}`);

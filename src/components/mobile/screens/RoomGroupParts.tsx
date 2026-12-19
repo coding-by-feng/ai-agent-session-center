@@ -217,10 +217,12 @@ export function ProjectGroupHeader({ projectKey, title, count, color, collapsed,
  * session is put down today, an eye-off + N chip opens a sheet that puts each back,
  * or all. The put-down list is this device's own (recentPutDownStore).
  */
-export function RecentGroupHeader({ count, collapsed, onToggle, limit, putDown = [] }: {
+export function RecentGroupHeader({ count, collapsed, onToggle, limit, order, putDown = [] }: {
   count: number;
   collapsed: boolean;
   onToggle: () => void;
+  /** Dec 19 2026 (plan D7): Active (last work first) or Created (newest first), the desktop's RECENT switch. */
+  order?: { value: 'active' | 'created'; onToggle: () => void };
   /** The 10 ↔ 20 toggle (Nov 18 2026), given only when more than 10 qualify; shown while open. */
   limit?: { expanded: boolean; onToggle: () => void };
   /** The live sessions put down from Recent today, newest put down last. */
@@ -258,6 +260,16 @@ export function RecentGroupHeader({ count, collapsed, onToggle, limit, putDown =
           >
             <PutDownIcon size={16} />
             <span>{downCount}</span>
+          </button>
+        )}
+        {order && !collapsed && (
+          <button
+            type="button"
+            className={styles.orderChip}
+            onClick={order.onToggle}
+            aria-label={order.value === 'created' ? 'Recent: newest created first. Sort by last work' : 'Recent: last work first. Sort by newest created'}
+          >
+            {order.value === 'created' ? 'Created' : 'Active'}
           </button>
         )}
         {limit && !collapsed && (

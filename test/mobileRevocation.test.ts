@@ -12,7 +12,7 @@ vi.mock('../server/db.js', () => ({
 }));
 
 import {
-  createToken, validateToken, getTokenDeviceId, revokeTokensForDevice, refreshToken, bearerSession,
+  createToken, holdToken, validateToken, getTokenDeviceId, revokeTokensForDevice, refreshToken, bearerSession,
 } from '../server/authManager.js';
 import type { IncomingMessage } from 'node:http';
 
@@ -71,6 +71,27 @@ describe('device-bound session tokens', () => {
   it('keeps at most four live sessions per phone, dropping the oldest', () => {
     const minted = Array.from({ length: 6 }, () => createToken('phone-cap'));
     expect(minted.map(validateToken)).toEqual([false, false, true, true, true, true]);
+  });
+
+  // Dec 19 2026: a phone keeps one page per Mac loaded, and its background sign-ins (the computers list, a share)
+  // pushed that page's sign-in out. A token a live socket holds goes last.
+  it('a token a live socket holds outlives newer sign-ins past the cap', () => {
+    const page = createToken('phone-held');
+    const release = holdToken(page);
+    const later = Array.from({ length: 5 }, () => createToken('phone-held'));
+    expect(validateToken(page)).toBe(true);
+    expect(later.map(validateToken)).toEqual([false, false, true, true, true]);
+    release();
+    createToken('phone-held');
+    expect(validateToken(page)).toBe(false);
+  });
+
+  it('the hold follows the hourly refresh, so the page keeps its place', () => {
+    const page = createToken('phone-refresh');
+    holdToken(page);
+    const fresh = refreshToken(page)!;
+    Array.from({ length: 5 }, () => createToken('phone-refresh'));
+    expect(validateToken(fresh)).toBe(true);
   });
 
   it('a refreshed token stays bound to its phone, so a later revoke still ends it', () => {

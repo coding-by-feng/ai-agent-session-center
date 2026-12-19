@@ -15,6 +15,7 @@ import Button from '@/components/ui/Button';
 import TextInput from '@/components/ui/TextInput';
 import { showToast } from '@/components/ui/ToastContainer';
 import { authFetch, AUTH_SESSION_EVENT } from '@/hooks/useAuth';
+import PasskeyList from '@/components/layout/PasskeyList';
 import styles from '@/styles/modules/DashboardPassword.module.css';
 
 /** The server's rule (validatePasswordComplexity), said before the first try. */
@@ -75,7 +76,7 @@ export default function DashboardPassword() {
         return;
       }
       document.dispatchEvent(new CustomEvent(AUTH_SESSION_EVENT, { detail: { expiresIn: data.expiresIn } }));
-      showToast(enabled ? 'Password changed. Pair your phones and computers again.' : 'Password set. Phones and other computers can connect now.', 'success');
+      showToast(enabled ? 'Password changed. Pair your phones and computers again, and set up fingerprint sign-in again.' : 'Password set. Phones and other computers can connect now.', 'success');
       setEnabled(true);
       close();
     } catch {
@@ -104,6 +105,7 @@ export default function DashboardPassword() {
       {!enabled && !open && (
         <p className={styles.warn}>Phones and other computers can’t connect until you set one.</p>
       )}
+      {enabled && !open && <PasskeyList />}
       {open && (
         <form className={styles.form} onSubmit={submit} aria-describedby={`${id}-rule`}>
           {enabled && (
@@ -122,7 +124,7 @@ export default function DashboardPassword() {
           </label>
           <p id={`${id}-rule`} className={styles.hint}>
             {RULE} {enabled
-              ? 'Changing it unpairs every phone and computer: pair them again afterwards. This window stays signed in.'
+              ? 'Changing it unpairs every phone and computer and removes fingerprint / face sign-ins: set them up again afterwards. This window stays signed in.'
               : 'This computer stays signed in. Phones and other computers will ask for it.'}
           </p>
           {error && <p className={styles.error} role="alert">{error}</p>}

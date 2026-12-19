@@ -222,6 +222,16 @@ export interface ComputerViews {
   hideAll(): Promise<void>;
   /** Forget `id`'s view (the computer was unpaired). */
   drop(id: string): Promise<void>;
-  /** A view's page asked for the app's own page; the views are already hidden. */
-  onShell(listener: (url: string) => void): void;
+  /**
+   * Dec 19 2026: hand `id`'s loaded page the phone's computers again (the URL fragment's JSON, needs-you counts
+   * included) as an `aasc-computers` event. False when it has no page or the app build can't.
+   */
+  tell?(id: string, computers: string): Promise<boolean>;
+  /**
+   * A view's page asked for the app's own page; the views are already hidden. `from` is the computer whose page asked
+   * (Dec 19 2026; null from an older app build).
+   */
+  onShell(listener: (url: string, from: string | null) => void): void;
+  /** Dec 19 2026: a view came to the front, the shell's doing or not (a chip answered natively). */
+  onFront(listener: (id: string) => void): void;
 }

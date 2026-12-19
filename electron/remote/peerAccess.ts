@@ -12,7 +12,7 @@ export interface PeerInfo {
   id: string
   name: string
   status: 'active' | 'pending' | 'revoked'
-  origin: 'link' | 'account'
+  origin: 'link' | 'account' | 'team'
   lastSeenAt: number | null
 }
 

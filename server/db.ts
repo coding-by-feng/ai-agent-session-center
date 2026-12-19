@@ -27,7 +27,7 @@ import type {
   DistinctProject,
 } from '../src/types/analytics.js';
 import type { AgendaTask } from '../src/types/agenda.js';
-import { addAgendaFocusColumn, addAgendaProgressColumns, addAgendaSessionsColumn, addAgendaSuperfocusColumn, parseAgendaSessions } from './agendaTaskChanges.js';
+import { addAgendaFocusColumn, addAgendaParentColumn, addAgendaProgressColumns, addAgendaRoomColumn, addAgendaSessionsColumn, addAgendaSuperfocusColumn, parseAgendaRoom, parseAgendaSessions } from './agendaTaskChanges.js';
 import type { DailyPromptRow } from '../src/lib/dailyReview.js';
 import type { StoredDailySummary } from './dailyReview.js';
 
@@ -216,6 +216,12 @@ try {
     // of them. A 0 default would silently switch the feature off for every
     // session the user already had.
     { name: 'ai_popup_enabled', ddl: 'ALTER TABLE sessions ADD COLUMN ai_popup_enabled INTEGER DEFAULT 1' },
+    // Archive (Dec 17 2026): a kill that keeps the session's room so History can resume it there.
+    // `archived_at` marks a deliberate archive (HISTORY's "Archived"); `archive_room` is the room as
+    // JSON ({id,name,path}), null when it was in no room. The older `archived` flag is set by every
+    // kill, so it can't tell the two apart.
+    { name: 'archived_at', ddl: 'ALTER TABLE sessions ADD COLUMN archived_at INTEGER' },
+    { name: 'archive_room', ddl: 'ALTER TABLE sessions ADD COLUMN archive_room TEXT' },
   ];
   for (const col of ADDED_COLUMNS) {
     if (existing.has(col.name)) continue;
@@ -231,6 +237,8 @@ addAgendaFocusColumn(db);
 addAgendaSessionsColumn(db);
 addAgendaProgressColumns(db);
 addAgendaSuperfocusColumn(db);
+addAgendaRoomColumn(db);
+addAgendaParentColumn(db);
 
 // ---- One-time data cleanup: sanitize contaminated model ids ----
 // Older sessions (and the forks/popups that inherited from them) stored a model
@@ -334,6 +342,11 @@ const stmts = {
   getSessionsByProjectPath: db.prepare('SELECT * FROM sessions WHERE project_path = ? ORDER BY last_activity_at DESC'),
   deleteSession: db.prepare('DELETE FROM sessions WHERE id = ?'),
   updateSessionArchived: db.prepare('UPDATE sessions SET archived = ? WHERE id = ?'),
+  markSessionArchive: db.prepare('UPDATE sessions SET archived_at = ?, archive_room = ? WHERE id = ?'),
+  clearSessionArchive: db.prepare('UPDATE sessions SET archived_at = NULL, archive_room = NULL WHERE id = ?'),
+  // Dec 19 2026 (plan D12): an archived card leaves memory, so whether it was shared is kept on its row.
+  setSessionRowRemoteVisible: db.prepare('UPDATE sessions SET remote_visible = ? WHERE id = ?'),
+  archivedSharedRows: db.prepare('SELECT * FROM sessions WHERE archived_at IS NOT NULL AND remote_visible = 1 ORDER BY archived_at DESC LIMIT ?'),
   updateSessionSummary: db.prepare('UPDATE sessions SET summary = ? WHERE id = ?'),
   updateSessionRemark: db.prepare('UPDATE sessions SET remark = ? WHERE id = ?'),
   updateSessionTitle: db.prepare('UPDATE sessions SET title = ? WHERE id = ?'),
@@ -401,11 +414,11 @@ const stmts = {
 
   // Agenda tasks
   upsertAgendaTask: db.prepare(`
-    INSERT INTO agenda_tasks (id, title, description, priority, tags, due_date, completed, completed_at, focused_at, superfocused_at, sessions, started_at, sort_order, created_at, updated_at)
-    VALUES (@id, @title, @description, @priority, @tags, @due_date, @completed, @completed_at, @focused_at, @superfocused_at, @sessions, @started_at, @sort_order, @created_at, @updated_at)
+    INSERT INTO agenda_tasks (id, title, description, priority, tags, due_date, completed, completed_at, focused_at, superfocused_at, sessions, room, parent_id, started_at, sort_order, created_at, updated_at)
+    VALUES (@id, @title, @description, @priority, @tags, @due_date, @completed, @completed_at, @focused_at, @superfocused_at, @sessions, @room, @parent_id, @started_at, @sort_order, @created_at, @updated_at)
     ON CONFLICT(id) DO UPDATE SET
       title = @title, description = @description, priority = @priority, tags = @tags,
-      due_date = @due_date, completed = @completed, completed_at = @completed_at, focused_at = @focused_at, superfocused_at = @superfocused_at, sessions = @sessions, started_at = @started_at, sort_order = @sort_order, updated_at = @updated_at
+      due_date = @due_date, completed = @completed, completed_at = @completed_at, focused_at = @focused_at, superfocused_at = @superfocused_at, sessions = @sessions, room = @room, parent_id = @parent_id, started_at = @started_at, sort_order = @sort_order, updated_at = @updated_at
   `),
   getAllAgendaTasks: db.prepare('SELECT * FROM agenda_tasks ORDER BY created_at DESC'),
   getAgendaTasksByCompleted: db.prepare('SELECT * FROM agenda_tasks WHERE completed = ? ORDER BY created_at DESC'),
@@ -580,6 +593,35 @@ export const deleteSessionCascade: (id: string) => void = db.transaction((id: st
   stmts.deleteSession.run(id);
 });
 
+/** The room an archived session came from; `path` is its parents' names and its own, for the label. */
+export interface ArchiveRoom { id: string; name: string; path: string }
+
+/** Mark a session archived (HISTORY → Archived) with the room it was in, or none. */
+export function markSessionArchive(id: string, room: ArchiveRoom | null, at = Date.now()): boolean {
+  return stmts.markSessionArchive.run(at, room ? JSON.stringify(room) : null, id).changes > 0;
+}
+
+/** Keep on the row whether the session was shared with remote devices (Dec 19 2026, plan D12: set at archive). */
+export function setSessionRowRemoteVisible(id: string, shared: boolean): void {
+  stmts.setSessionRowRemoteVisible.run(shared ? 1 : 0, id);
+}
+
+/** Archived sessions that were shared when archived, newest first: what a remote device's Archived lists. */
+export function getArchivedSharedSessions(limit = 200): DbSessionRow[] {
+  return stmts.archivedSharedRows.all(Math.max(1, Math.min(500, limit))) as DbSessionRow[];
+}
+
+/** An archived row that was shared: a remote device may resume it (the card itself is gone from memory). */
+export function isSharedArchivedRow(id: string): boolean {
+  const row = getSessionRow(id);
+  return !!row && row.archived_at != null && row.remote_visible === 1;
+}
+
+/** Take a session out of HISTORY's Archived (it was resumed). */
+export function clearSessionArchive(id: string): void {
+  stmts.clearSessionArchive.run(id);
+}
+
 export function updateSessionArchived(id: string, archived: boolean | number): void {
   stmts.updateSessionArchived.run(archived ? 1 : 0, id);
 }
@@ -717,10 +759,12 @@ export function searchSessions(params: SessionSearchParams = {}): SessionSearchR
   if (status) { conditions.push('status = ?'); sqlParams.push(status); }
   if (dateFrom) { conditions.push('started_at >= ?'); sqlParams.push(dateFrom); }
   if (dateTo) { conditions.push('started_at <= ?'); sqlParams.push(dateTo); }
+  // "Archived" is a deliberate archive (`archived_at`), not the `archived` flag every kill sets: a killed
+  // session is an ended one and lists with the rest (Dec 17 2026).
   if (archived === true || archived === 'true' || archived === 1) {
-    conditions.push('archived = 1');
+    conditions.push('archived_at IS NOT NULL');
   } else if (archived !== 'all') {
-    conditions.push('(archived = 0 OR archived IS NULL)');
+    conditions.push('archived_at IS NULL');
   }
 
   // Text search in prompts
@@ -965,6 +1009,10 @@ interface AgendaTaskRow {
   /** Dec 15 2026: absent on a row read before the migration ran. */
   superfocused_at?: string | null;
   sessions: string | null;
+  /** Dec 18 2026: absent on a row read before the migration ran. */
+  room?: string | null;
+  /** Dec 19 2026: absent on a row read before the migration ran. */
+  parent_id?: string | null;
   /** Dec 8 2026: absent on a row read before the migration ran. */
   started_at?: string | null;
   sort_order?: number | null;
@@ -974,6 +1022,7 @@ interface AgendaTaskRow {
 
 function rowToAgendaTask(row: AgendaTaskRow): AgendaTask {
   const sessions = parseAgendaSessions(row.sessions);
+  const room = parseAgendaRoom(row.room);
   return {
     id: row.id,
     title: row.title,
@@ -986,6 +1035,8 @@ function rowToAgendaTask(row: AgendaTaskRow): AgendaTask {
     focusedAt: row.focused_at ?? undefined,
     ...(row.superfocused_at && row.focused_at && row.completed !== 1 ? { superfocusedAt: row.superfocused_at } : {}),
     ...(sessions ? { sessions } : {}),
+    ...(room ? { room } : {}),
+    ...(row.parent_id && row.parent_id !== row.id ? { parentId: row.parent_id } : {}),
     ...(row.started_at ? { startedAt: row.started_at } : {}),
     ...(typeof row.sort_order === 'number' && Number.isFinite(row.sort_order) ? { order: row.sort_order } : {}),
     createdAt: row.created_at,
@@ -1018,6 +1069,8 @@ export function upsertAgendaTask(task: AgendaTask): void {
     focused_at: task.focusedAt ?? null,
     superfocused_at: task.superfocusedAt ?? null,
     sessions: task.sessions && task.sessions.length > 0 ? JSON.stringify(task.sessions) : null,
+    room: task.room ? JSON.stringify(task.room) : null,
+    parent_id: task.parentId ?? null,
     started_at: task.startedAt ?? null,
     sort_order: task.order ?? null,
     created_at: task.createdAt,

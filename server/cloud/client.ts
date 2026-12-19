@@ -93,12 +93,34 @@ const MACHINES_ROUTES: ReadonlyArray<readonly [string, RegExp]> = [
   ['POST', exact('/v1/machines/tickets')],
   ['POST', exact(MACHINES_REDEEM_PATH)],
 ];
+/**
+ * Team accounts (Dec 19 2026, device-parity plan Part E, groups.ts): this computer's account lists and manages its
+ * teams, shares this computer with one, asks a member ticket for a team computer and redeems one that names it.
+ * Exactly these paths under /v1/groups; ids are UUIDs.
+ */
+const GROUPS_REDEEM_PATH = '/v1/groups/tickets/redeem';
+const GROUPS_ROUTES: ReadonlyArray<readonly [string, RegExp]> = [
+  ['GET', exact('/v1/groups')],
+  ['POST', exact('/v1/groups')],
+  ['GET', exact('/v1/groups/invites')],
+  ['POST', exact(`/v1/groups/invites/${UUID}/accept`)],
+  ['POST', exact(GROUPS_REDEEM_PATH)],
+  ['GET', exact(`/v1/groups/${UUID}`)],
+  ['DELETE', exact(`/v1/groups/${UUID}`)],
+  ['POST', exact(`/v1/groups/${UUID}/invites`)],
+  ['DELETE', exact(`/v1/groups/${UUID}/invites/${UUID}`)],
+  ['PUT', exact(`/v1/groups/${UUID}/members/${UUID}`)],
+  ['DELETE', exact(`/v1/groups/${UUID}/members/${UUID}`)],
+  ['PUT', exact(`/v1/groups/${UUID}/machines/${UUID}`)],
+  ['DELETE', exact(`/v1/groups/${UUID}/machines/${UUID}`)],
+  ['POST', exact(`/v1/groups/${UUID}/tickets`)],
+];
 /** Agenda sync (Dec 8 2026, agendaSync.ts): the account's task feed and its batch write, nothing else. */
 const AGENDA_ROUTES: ReadonlyArray<readonly [string, RegExp]> = [
   ['GET', exact('/v1/agenda')],
   ['POST', exact('/v1/agenda/batch')],
 ];
-const EXACT_ROUTES = [...RESOURCE_ROUTES, ...MAC_PATHS_ROUTES, ...ENROLL_ROUTES, ...ACCOUNT_ROUTES, ...MACHINES_ROUTES, ...AGENDA_ROUTES];
+const EXACT_ROUTES = [...RESOURCE_ROUTES, ...MAC_PATHS_ROUTES, ...ENROLL_ROUTES, ...ACCOUNT_ROUTES, ...MACHINES_ROUTES, ...AGENDA_ROUTES, ...GROUPS_ROUTES];
 export function allowedCloudRoute(method: string, path: string): boolean {
   const [pathname] = path.split('?');
   return (
@@ -158,6 +180,27 @@ const MACHINE_STATUSES: Record<string, number> = {
   machine_not_found: 404,
   client_revoked: 401,
 };
+/** The team service's refusals (Part E). A role too low is a 403, which is never read: it stays `forbidden`. */
+const GROUP_MESSAGES: Record<string, string> = {
+  group_not_found: 'That team isn’t one of yours.',
+  group_limit: 'This team, or your account, is at its limit.',
+  invite_not_found: 'That invitation isn’t for this account.',
+  invite_expired: 'That invitation has expired. Ask for a new one.',
+  member_not_found: 'That person isn’t in the team.',
+  already_member: 'That person is already in the team.',
+  owner_must_delete: 'The team’s owner can’t leave while others are in it. Delete the team instead.',
+  owner_role_fixed: 'The owner’s role can’t change.',
+};
+const GROUP_STATUSES: Record<string, number> = {
+  group_not_found: 404,
+  group_limit: 409,
+  invite_not_found: 404,
+  invite_expired: 410,
+  member_not_found: 404,
+  already_member: 409,
+  owner_must_delete: 409,
+  owner_role_fixed: 409,
+};
 /**
  * The only 401 bodies ever read: on a redeem route, the one code that says the OTHER device (the phone or the
  * client computer whose ticket this is) was revoked. Any other 401, there or elsewhere, is about this Mac's
@@ -166,6 +209,7 @@ const MACHINE_STATUSES: Record<string, number> = {
 const PEER_REVOKED_CODE: Readonly<Record<string, string>> = {
   [ENROLL_REDEEM_PATH]: 'phone_revoked',
   [MACHINES_REDEEM_PATH]: 'client_revoked',
+  [GROUPS_REDEEM_PATH]: 'client_revoked',
 };
 /** Errors the backend's resource and project services answer with. */
 const RESOURCE_MESSAGES: Record<string, string> = {
@@ -216,6 +260,7 @@ const DOMAIN_HTTP_STATUSES: Record<string, number> = {
   ...DEVICE_STATUSES,
   ...ENROLL_STATUSES,
   ...MACHINE_STATUSES,
+  ...GROUP_STATUSES,
   ...RESOURCE_STATUSES,
 };
 /** A known code at its status; hash_mismatch is also a 400 (upload) as well as a 409. */
@@ -227,6 +272,7 @@ const DOMAIN_MESSAGES: Record<string, string> = {
   ...DEVICE_MESSAGES,
   ...ENROLL_MESSAGES,
   ...MACHINE_MESSAGES,
+  ...GROUP_MESSAGES,
 };
 const RESOURCE_DOMAIN_MESSAGES: Record<string, string> = {
   ...NOTES_HTTP_MESSAGES,

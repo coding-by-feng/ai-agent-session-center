@@ -12,7 +12,8 @@ import { isPrivateLanAddress, isTailnetAddress } from '../networkInfo.js';
 import { isLocalRequest } from '../requestLocality.js';
 import { canSeeSession } from '../sessionVisibility.js';
 import { createPeerActivityLog, createPeerLevelStore, peerControlDataDir } from './records.js';
-import { createPeerControlRouter, type PeerActDeps, type PeerAskDeps, type PeerChannel } from './router.js';
+import { createPeerControlRouter, type PeerActDeps, type PeerAskDeps, type PeerChannel, type PeerControlRouterDeps, type PeerQueueDeps } from './router.js';
+import { WS_TYPES } from '../constants.js';
 import { createAskBook, type PromptState } from './asks.js';
 import { createInternalClient, type InternalClient } from '../mcp/client.js';
 import { getMcpPort } from '../mcp/runtime.js';
@@ -21,6 +22,12 @@ import { internalAuthToken } from '../mcp/internalAuth.js';
 export interface PeerControlWiring {
   sessions(): Session[];
   rooms(): Room[];
+  /** Plan Part E: a team member's grant rule (router.ts `memberRule`). Absent: no member is ever recognised. */
+  memberRule?: PeerControlRouterDeps['memberRule'];
+  /** A team member's device: never listed among the paired computers the owner turns Peer Control on for. */
+  isMember?: (computerId: string) => boolean;
+  /** Plan Part E: a member's `files` and `canStart` switches (router.ts `memberGrant`). */
+  memberGrant?: PeerControlRouterDeps['memberGrant'];
 }
 
 /** The peer address without an IPv4-mapped prefix. */
@@ -88,11 +95,16 @@ export function createPeerAskDeps(): PeerAskDeps {
   };
 }
 
-/** R3 acts through this server's own routes over loopback, as `mcp:peer:<computerId>` (the central rails). */
+/**
+ * Acts through this server's own routes over loopback: as `mcp:peer:<computerId>` for a central (the central rails), as
+ * `peer:<computerId>` for a person at that computer's window (Dec 19 2026). Both calls come from loopback, so this
+ * server's routes treat them as this Mac, not as a remote device: the router is the boundary (it keeps to shared
+ * sessions and the level), and kill/archive never fall back to a pid (`peer:` is treated as `mcp:` there).
+ */
 export function createPeerActDeps(): PeerActDeps {
   const clients = new Map<string, InternalClient>();
-  const clientFor = (computerId: string): InternalClient => {
-    const key = computerId.slice(0, 8);
+  const clientFor = (computerId: string, as: 'person' | 'central'): InternalClient => {
+    const key = `${as === 'person' ? 'peer' : 'mcp:peer'}:${computerId.slice(0, 8)}`;
     let c = clients.get(key);
     if (!c) {
       c = createInternalClient({
@@ -101,7 +113,7 @@ export function createPeerActDeps(): PeerActDeps {
           if (port === null) throw new Error('AASC has not said which port it listens on yet');
           return port;
         },
-        clientId: `mcp:peer:${key}`,
+        clientId: key,
         authToken: internalAuthToken,
       });
       clients.set(key, c);
@@ -109,10 +121,30 @@ export function createPeerActDeps(): PeerActDeps {
     return c;
   };
   return {
-    async call(computerId, call) {
-      const c = clientFor(computerId);
+    async call(computerId, call, as) {
+      const c = clientFor(computerId, as);
       const r = call.method === 'PUT' ? await c.put(call.path, call.body) : await c.post(call.path, call.body);
       return { status: r.status, data: r.data };
+    },
+  };
+}
+
+/** A session's stored queue, and a save that tells this computer's windows, as POST …/queue/items does. */
+export function createPeerQueueDeps(): PeerQueueDeps {
+  return {
+    get: async (sessionId) => (await import('../db.js')).getSessionQueue(sessionId)?.items ?? [],
+    async update(sessionId, change) {
+      // db.js opens SQLite when it loads: loaded on first use, so importing this module stays cheap. From the read to
+      // the write below nothing is awaited, so no other save lands between them.
+      const db = await import('../db.js');
+      const current = db.getSessionQueue(sessionId);
+      const items = change(current?.items ?? []);
+      if (items === null) return false;
+      const record = db.upsertSessionQueue(sessionId, items, current?.automation ?? null);
+      void import('../wsManager.js').then(({ broadcast }) => broadcast({
+        type: WS_TYPES.QUEUE_UPDATE, sessionId, items: record.items, automation: record.automation, updatedAt: record.updatedAt, originClientId: null,
+      }));
+      return true;
     },
   };
 }
@@ -129,11 +161,14 @@ export function createPeerControlWiring(wiring: PeerControlWiring): Router {
     pairedComputers: () =>
       sqliteMobileDeviceStore
         .listLive()
-        .filter((d) => d.platform === 'desktop' && d.status === 'active')
-        .map((d) => ({ id: d.id, label: d.label, lastSeenAt: d.lastSeenAt ?? null })),
+        .filter((d) => d.platform === 'desktop' && d.status === 'active' && !wiring.isMember?.(d.id))
+        .map((d) => ({ id: d.id, label: d.label, lastSeenAt: d.lastSeenAt ?? null, origin: d.origin === 'account' ? 'account' as const : 'code' as const })),
     levels: createPeerLevelStore(dir),
     activity: createPeerActivityLog(dir),
     asks: createPeerAskDeps(),
     acts: createPeerActDeps(),
+    queue: createPeerQueueDeps(),
+    ...(wiring.memberRule ? { memberRule: wiring.memberRule } : {}),
+    ...(wiring.memberGrant ? { memberGrant: wiring.memberGrant } : {}),
   });
 }

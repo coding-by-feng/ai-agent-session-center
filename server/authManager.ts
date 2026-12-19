@@ -185,8 +185,12 @@ export function validatePasswordComplexity(password: string): PasswordValidation
 // 2026): it signs in with a device key like a phone, but its session is a password
 // session's in every other respect (no phone allow-list, no phone-only limits), so
 // it never carries `deviceId`; revoking it ends its sessions all the same.
-type TokenEntry = { createdAt: number; lineage: string; deviceId?: string; computerId?: string; hosted?: HostedIdentity; hostedExpiresAt?: number; hostedLaunchId?: string };
+// `chain` (Dec 19 2026) is one sign-in and its refreshes, narrower than `lineage` (a phone's sign-ins all share
+// one): a live socket holds its chain (`holdToken`), so the per-device cap drops other sign-ins first.
+type TokenEntry = { createdAt: number; lineage: string; chain: string; deviceId?: string; computerId?: string; hosted?: HostedIdentity; hostedExpiresAt?: number; hostedLaunchId?: string };
 const tokens = new Map<string, TokenEntry>();
+/** Live sockets per sign-in chain. */
+const heldChains = new Map<string, number>();
 
 /**
  * Hash a plaintext password with a random salt.
@@ -263,19 +267,41 @@ export function revokeHostedTokens(orderId: string): void {
   for (const [token, entry] of tokens) if (entry.lineage.startsWith(`hosted:${orderId}:`)) tokens.delete(token);
 }
 
-function issueToken(lineage: string, deviceId?: string, computerId?: string): string {
+function issueToken(lineage: string, deviceId?: string, computerId?: string, chain = randomBytes(8).toString('hex')): string {
   const token = randomBytes(32).toString('hex');
+  const createdAt = Date.now();
   tokens.set(token, deviceId
-    ? { createdAt: Date.now(), lineage, deviceId }
-    : computerId ? { createdAt: Date.now(), lineage, computerId } : { createdAt: Date.now(), lineage });
+    ? { createdAt, lineage, chain, deviceId }
+    : computerId ? { createdAt, lineage, chain, computerId } : { createdAt, lineage, chain });
   const owner = deviceId ?? computerId;
   if (owner) {
-    // Every sign-in mints a session; keep only the newest few per phone so
-    // repeated sign-ins can't pile up live tokens. Map order is insertion order.
-    const mine = [...tokens.entries()].filter(([, e]) => (e.deviceId ?? e.computerId) === owner);
-    for (const [old] of mine.slice(0, Math.max(0, mine.length - MAX_SESSIONS_PER_DEVICE))) tokens.delete(old);
+    // Every sign-in mints a session; keep only the newest few per phone so repeated sign-ins can't pile up live
+    // tokens. Oldest first (Map order is insertion order), but a token a live socket holds goes last (Dec 19 2026:
+    // the phone's background sign-ins pushed out the sign-in of a page it keeps loaded).
+    const mine = [...tokens.entries()].filter(([t, e]) => t !== token && (e.deviceId ?? e.computerId) === owner);
+    const isHeld = (e: TokenEntry) => (heldChains.get(e.chain) ?? 0) > 0;
+    const order = [...mine.filter(([, e]) => !isHeld(e)), ...mine.filter(([, e]) => isHeld(e))];
+    for (const [old] of order.slice(0, Math.max(0, mine.length + 1 - MAX_SESSIONS_PER_DEVICE))) tokens.delete(old);
   }
   return token;
+}
+
+/**
+ * A live socket signed in with `token` (Dec 19 2026): its sign-in, refreshes included, is the last the per-device cap
+ * drops. Call the returned function when the socket closes. An unknown token holds nothing.
+ */
+export function holdToken(token: string | null): () => void {
+  const chain = token ? tokens.get(token)?.chain : undefined;
+  if (!chain) return () => undefined;
+  heldChains.set(chain, (heldChains.get(chain) ?? 0) + 1);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const left = (heldChains.get(chain) ?? 1) - 1;
+    if (left > 0) heldChains.set(chain, left);
+    else heldChains.delete(chain);
+  };
 }
 
 /** The sign-in a valid token descends from, or null. */
@@ -326,7 +352,7 @@ export function refreshToken(oldToken: string | null, renewHosted = false): stri
   const entry = tokens.get(oldToken);
   const lineage = entry?.lineage ?? randomBytes(16).toString('hex');
   tokens.delete(oldToken);
-  const token = issueToken(lineage, entry?.deviceId, entry?.computerId);
+  const token = issueToken(lineage, entry?.deviceId, entry?.computerId, entry?.chain);
   if (entry?.hosted) tokens.get(token)!.hosted = entry.hosted;
   if (entry?.hostedLaunchId) tokens.get(token)!.hostedLaunchId = entry.hostedLaunchId;
   if (entry?.hostedExpiresAt) tokens.get(token)!.hostedExpiresAt = renewHosted ? Date.now() + TOKEN_TTL_MS : entry.hostedExpiresAt;
@@ -397,6 +423,17 @@ export function revokePasswordSessions(keepLineage: string | null = null): strin
     lineages.add(entry.lineage);
   }
   return [...lineages];
+}
+
+/** End every token of these sign-ins (Dec 18 2026: a removed passkey's sessions). Returns the lineages that had one. */
+export function revokeLineages(lineages: ReadonlySet<string>): string[] {
+  const ended = new Set<string>();
+  for (const [token, entry] of tokens) {
+    if (!lineages.has(entry.lineage)) continue;
+    tokens.delete(token);
+    ended.add(entry.lineage);
+  }
+  return [...ended];
 }
 
 /**

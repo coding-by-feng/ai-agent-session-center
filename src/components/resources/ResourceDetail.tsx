@@ -35,6 +35,7 @@ import {
   formatBytes,
   publisherTag,
   scopeName,
+  hasVariantDiff,
 } from '@/lib/resourceFilters';
 import {
   ResourcesUnavailableError,
@@ -175,7 +176,9 @@ function DetailHeader({
       </p>
       <p className={styles.detailFacts}>
         {`${files} · ${formatBytes(summary.bytes)}`}
-        {summary.repo.status !== 'not-tracked' && ` · repo: ${summary.repo.status.replace(/-/g, ' ')}`}
+        {summary.repo.status !== 'not-tracked' && ` · backup repo: ${summary.repo.status.replace(/-/g, ' ')}`}
+        {/* Dec 17 2026: the Library row shows only a ≠ for this; the words live here. */}
+        {hasVariantDiff(summary) && ' · its copies for other agents differ'}
       </p>
       <ResourceUsageFacts summary={summary} usage={usage} now={now} />
       {variants.length > 0 && (

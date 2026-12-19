@@ -5,6 +5,7 @@
  */
 import { IS_LITE } from '@/lib/edition';
 import CloudAgendaSync from './CloudAgendaSync';
+import CloudTeams from './CloudTeams';
 import CloudConnection from './CloudConnection';
 import CloudStatusBar from './CloudStatusBar';
 import { useCloudSession } from './cloudSession';
@@ -19,6 +20,8 @@ export default function CloudAccountPanel() {
       {session.loaded && <CloudConnection onStatus={session.apply} />}
       {/* Agenda cloud sync (Dec 8 2026): Full only, like AGENDA itself. */}
       {session.loaded && !IS_LITE && <CloudAgendaSync />}
+      {/* Teams (Dec 19 2026, plan Part E): Full only. */}
+      {session.loaded && !IS_LITE && <CloudTeams />}
     </div>
   );
 }

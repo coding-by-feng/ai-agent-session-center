@@ -7,6 +7,7 @@
  * reaches the store or the network. Every answer is `{ ok, data } | { ok: false, error }`
  * with a plain sentence: never a stack, a device token or a session token.
  */
+import { computersWindowKey } from '../remote/windowKey.js'
 import { app, ipcMain, safeStorage, shell, type IpcMainInvokeEvent, type Session } from 'electron'
 import { randomBytes, randomUUID } from 'crypto'
 import { stat } from 'fs/promises'
@@ -18,6 +19,7 @@ import { createTransferClient, discardRemote, TransferFailed, type TransferDeps 
 import {
   connectThroughAccount, readAccountDirectory, type AccountTarget, type DirectoryMachine, type LocalServer,
 } from '../remote/accountDirectory.js'
+import { connectThroughTeam } from '../remote/teamConnect.js'
 import { readRemotePairingLink } from '../remote/pairingLinkRules.js'
 import {
   addressPlan, fetchPaths, machineProved, pair, remoteSessionState, sharedSnapshot, signIn, unpair, unreachableMessage,
@@ -224,7 +226,7 @@ async function checkOpenWindow(
     if (state === 'no-answer') continue
     if (state === 'no-password' || (state === 'signed-out' && !handlerOptions.keepSignedIn)) return null
     const via = plan.find((address) => address.origin === origin)?.via ?? null
-    const counts = state === 'signed-in' && token ? await sharedSnapshot(clientDeps, origin, token) : null
+    const counts = state === 'signed-in' && token ? await sharedSnapshot(clientDeps, origin, token, { teamMember: r.origin === 'team' }) : null
     return { ok: true, data: { state: 'online', via, ...countsOf(counts), message: null } }
   }
   return { ok: true, data: { state: 'offline', via: null, ...NO_COUNTS, message: unreachableMessage(target) } }
@@ -280,7 +282,7 @@ async function check(id: unknown): Promise<RemoteResult<RemoteComputerCheck>> {
       // A Tailscale address counts only with the remote's proof; a missing one keeps the old.
       const paths = await fetchPaths(clientDeps, result.origin, result.token, creds)
       if (paths?.tailnet && paths.tailnet !== r.tailnet) s.update(id, { tailnet: paths.tailnet })
-      const counts = await sharedSnapshot(clientDeps, result.origin, result.token)
+      const counts = await sharedSnapshot(clientDeps, result.origin, result.token, { teamMember: r.origin === 'team' })
       return { ok: true, data: { state: 'online', via: result.via, ...countsOf(counts), message: null } }
     }
     case 'pending':
@@ -522,6 +524,60 @@ function accountConnectOnce(e: IpcMainInvokeEvent, machineId: unknown): Promise<
   return run
 }
 
+/**
+ * Plan Part E (Dec 19 2026): connect to a team computer. The record (`origin: 'team'`) reaches only Peer Control's
+ * session routes there, so its sessions are listed and acted on through this computer's server, never opened in a
+ * window. Connecting again replaces this computer's record for that machine and team, keeping its id.
+ */
+async function teamConnect(e: IpcMainInvokeEvent, teamId: string, machineId: string): Promise<RemoteResult<RemoteComputer>> {
+  const s = remoteStore()
+  if (!s.canStore()) return fail(NO_KEYCHAIN)
+  const out = await connectThroughTeam(clientDeps, await localServer(e), teamId, machineId)
+  if (out.ok === false) return fail(out.error)
+  const creds = { deviceId: out.access.deviceId, deviceToken: out.access.deviceToken }
+  const record = {
+    name: `${out.name} · ${out.teamName ?? 'team'}`.slice(0, 120),
+    lan: out.target.lan,
+    tailnet: out.target.tailnet,
+    ...(out.target.publicAddress ? { publicAddress: out.target.publicAddress } : {}),
+    port: out.target.port,
+    status: out.access.status,
+    confirmCode: out.access.confirmCode,
+    addedAt: Date.now(),
+    lastSeenAt: null,
+    deviceId: out.access.deviceId,
+    origin: 'team' as const,
+    backendDeviceId: machineId,
+    teamId,
+  }
+  const proven = targetAt(out.target, out.via)
+  let saved: ReturnType<RemoteStore['add']>
+  try {
+    saved = s.add(record, out.access.deviceToken)
+  } catch (err) {
+    await unpair(clientDeps, proven, creds)
+    throw err
+  }
+  if (saved.ok === false) {
+    await unpair(clientDeps, proven, creds)
+    return fail(saved.error)
+  }
+  if (out.access.status === 'active') {
+    recordSignIn(saved.data.id, await signIn(clientDeps, targetOf(saved.data), creds, 'required'), Date.now())
+  }
+  return { ok: true, data: s.get(saved.data.id) ?? saved.data }
+}
+
+function teamConnectOnce(e: IpcMainInvokeEvent, teamId: unknown, machineId: unknown): Promise<RemoteResult<RemoteComputer>> {
+  if (!validMachineId(teamId) || !validMachineId(machineId)) return Promise.resolve(fail(NOT_ON_ACCOUNT))
+  const key = `team:${teamId}:${machineId}`
+  const running = connecting.get(key)
+  if (running) return running
+  const run = guarded('teamConnect', () => teamConnect(e, teamId, machineId)).finally(() => connecting.delete(key))
+  connecting.set(key, run)
+  return run
+}
+
 /** Only this app's own page may drive remote computers: the local dashboard, unless a Client says otherwise. */
 function fromLocalApp(e: IpcMainInvokeEvent): boolean {
   return (handlerOptions.isAppSender ?? isLocalAppSenderUrl)(e.senderFrame?.url ?? '')
@@ -715,6 +771,8 @@ export function registerRemoteHandlers(options: RemoteHandlerOptions = {}): void
       return []
     }
   })
+  // Plan Part A security review (Dec 19 2026): /api/computers' key, for this app's own pages only.
+  ipcMain.handle('remote:windowKey', (e) => (fromLocalApp(e) ? computersWindowKey() : null))
   ipcMain.handle('remote:add', (e, link: unknown) => local(e, () => guarded('add', () => add(link))))
   ipcMain.handle('remote:check', (e, id: unknown) => local(e, () => guarded('check', () => check(id))))
   ipcMain.handle('remote:open', (e, id: unknown, sessionId?: unknown) => local(e, () => guarded('open', () => openOnce(id, sessionId))))
@@ -722,6 +780,7 @@ export function registerRemoteHandlers(options: RemoteHandlerOptions = {}): void
   ipcMain.handle('remote:rename', (e, id: unknown, name: unknown) => local(e, () => guarded('rename', () => rename(id, name))))
   ipcMain.handle('remote:accountMachines', (e) => withLocalServer(e, () => guarded('accountMachines', () => accountMachines(e))))
   ipcMain.handle('remote:accountConnect', (e, machineId: unknown) => withLocalServer(e, () => accountConnectOnce(e, machineId)))
+  ipcMain.handle('remote:teamConnect', (e, teamId: unknown, machineId: unknown) => withLocalServer(e, () => teamConnectOnce(e, teamId, machineId)))
   ipcMain.handle('remote:projectTransferStart', (e, args: unknown) =>
     withLocalServer(e, () => projectTransferStart(e, args)) as Promise<TransferStartResult>)
   ipcMain.handle('remote:projectTransferCancel', (e, transferId: unknown, discard: unknown) =>

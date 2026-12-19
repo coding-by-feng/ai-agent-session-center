@@ -11,10 +11,12 @@ import { showToast } from '@/components/ui/ToastContainer';
 import styles from '@/styles/modules/SharingDefault.module.css';
 
 const SWITCH_LABEL = 'Share new sessions with my devices';
+const SECRETS_LABEL = 'Show secret files on my phones';
 
 export default function SharingDefault() {
   const [on, setOn] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
+  const [secrets, setSecrets] = useState<boolean | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -22,7 +24,29 @@ export default function SharingDefault() {
       .then((r) => (r.ok ? r.json() : null))
       .then((data: { shareNewSessions?: boolean } | null) => { if (!cancelled) setOn(data?.shareNewSessions === true); })
       .catch(() => { if (!cancelled) setOn(false); });
+    fetch('/api/phone-secrets')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { showSecretsOnPhones?: boolean } | null) => { if (!cancelled) setSecrets(data?.showSecretsOnPhones === true); })
+      .catch(() => { if (!cancelled) setSecrets(false); });
     return () => { cancelled = true; };
+  }, []);
+
+  const toggleSecrets = useCallback(async (next: boolean) => {
+    setBusy(true);
+    try {
+      const res = await fetch('/api/phone-secrets', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ showSecretsOnPhones: next }),
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      setSecrets(next);
+      showToast(next ? 'Your phones now show secret files in the chat' : 'Your phones hide secret files again', 'success');
+    } catch {
+      showToast('Couldn’t change the setting. Try again.', 'error');
+    } finally {
+      setBusy(false);
+    }
   }, []);
 
   const toggle = useCallback(async (next: boolean) => {
@@ -79,6 +103,21 @@ export default function SharingDefault() {
       <div>
         <Button size="sm" onClick={() => void shareAll()} disabled={busy}>Share all open sessions now</Button>
       </div>
+      <label className={styles.row}>
+        <input
+          type="checkbox"
+          role="switch"
+          className={styles.switch}
+          checked={secrets === true}
+          disabled={secrets === null || busy}
+          onChange={(e) => void toggleSecrets(e.target.checked)}
+          aria-label={SECRETS_LABEL}
+        />
+        <span className={styles.label}>{SECRETS_LABEL}</span>
+      </label>
+      <p className={styles.hint}>
+        Applies to all paired phones. Off, a phone shows that an agent read or changed a file like .env, but not what was in it.
+      </p>
     </section>
   );
 }

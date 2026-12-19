@@ -147,7 +147,8 @@ describe('SessionsScreen', () => {
       await user.click(bar.getByRole('button', { name: 'More actions' }));
       const menu = screen.getByRole('menu', { name: 'Session actions' });
       expect(within(menu).getAllByRole('menuitem').map((i) => i.textContent))
-        .toEqual(['Call AASC']); // grouped by status here: no Rooms row; computers moved top left (Nov 28 2026)
+        // grouped by status here: no Rooms row; computers moved top left (Nov 28 2026); who answers (Dec 19 2026, plan D15)
+        .toEqual(['Call AASC', 'Who answers calls']);
     } finally {
       ua.mockRestore();
     }

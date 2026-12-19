@@ -26,6 +26,7 @@ import type { PhoneLibrary } from '@/types/phoneResources';
 import type { RegisterRefresh } from '../ResourcesScreen';
 import { useCloudRead } from '../useCloudRead';
 import { usePhoneSkillNotes } from './usePhoneSkillNotes';
+import SyncNowRow from './SyncNowRow';
 import styles from '@/styles/modules/mobile/Resources.module.css';
 
 const readLibrary = ({ signal }: { refresh: boolean; signal: AbortSignal }) => fetchPhoneLibrary(signal);
@@ -112,6 +113,7 @@ export default function LibraryPanel({ register }: { register: RegisterRefresh }
   return (
     <>
       {read.error && <div className={styles.note}><Banner tone="error" title="Couldn’t refresh">{read.error.message}</Banner></div>}
+      <SyncNowRow />
       <div className={styles.searchRow}>
         <input
           type="search"

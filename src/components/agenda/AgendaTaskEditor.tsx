@@ -3,36 +3,56 @@
  * here, so an edit made elsewhere meanwhile is not overwritten; closing with
  * unsaved edits asks first.
  */
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Modal from '@/components/ui/Modal';
 import Button from '@/components/ui/Button';
 import NativeSelect from '@/components/ui/NativeSelect';
 import TextArea from '@/components/ui/TextArea';
 import TextInput from '@/components/ui/TextInput';
 import AgendaSessionChips from '@/components/agenda/AgendaSessionChips';
+import AgendaDetailsField, { AGENDA_DETAILS_MAX } from '@/components/agenda/AgendaDetailsField';
+import { IS_LITE } from '@/lib/edition';
 import { hasLinkTargets, linkOptions, linkTargetFor, useAgendaLinkTargets } from '@/hooks/useAgendaLinkTargets';
 import { focusAfterRemoval, focusCard } from '@/lib/agendaCards';
 import { AGENDA_PRIORITY_OPTIONS, parseTags } from '@/lib/agendaTasks';
-import { useAgendaStore, type AgendaTaskEdit } from '@/stores/agendaStore';
+import { isUnsavedTask, useAgendaStore, type AgendaTaskEdit } from '@/stores/agendaStore';
 import { useAgendaViewStore } from '@/stores/agendaViewStore';
 import { useUiStore } from '@/stores/uiStore';
+import { useRoomStore } from '@/stores/roomStore';
+import { agendaRoomOptions, agendaRoomRef, resolveAgendaRoom } from '@/lib/agendaRooms';
+import { childrenIndex, descendantIds } from '@/lib/agendaTree';
+import type { Room } from '@/types/room';
 import type { AgendaTask } from '@/types';
 import styles from '@/styles/modules/Agenda.module.css';
 
 export const AGENDA_EDITOR_MODAL = 'agenda-task';
 
-const draftOf = (t: AgendaTask) => ({
+/** `roomId` is the room picked here, or undefined while untouched (a draft from before Dec 18 2026 has none). */
+const draftOf = (t: AgendaTask, roomId?: string) => ({
   title: t.title, priority: t.priority, dueDate: t.dueDate ?? '', tags: t.tags.join(', '), details: t.description ?? '',
+  roomId,
+  // Dec 19 2026: '' = the top level.
+  parentId: t.parentId ?? '',
 });
 type Draft = ReturnType<typeof draftOf>;
 
-function editOf(from: Draft, to: Draft): AgendaTaskEdit {
+/** The room change, if any: only a pick made here, and never a room deleted while the dialog was open. */
+function roomEditOf(from: string, to: string | undefined, rooms: readonly Room[]): Pick<AgendaTaskEdit, 'room'> {
+  if (to === undefined || to === from) return {};
+  if (to === '') return { room: null };
+  const ref = agendaRoomRef(rooms, to);
+  return ref ? { room: ref } : {};
+}
+
+function editOf(from: Draft, to: Draft, rooms: readonly Room[], roomBase: string): AgendaTaskEdit {
   return {
+    ...roomEditOf(roomBase, to.roomId, rooms),
     ...(to.title !== from.title && { title: to.title.trim() }),
     ...(to.priority !== from.priority && { priority: to.priority }),
     ...(to.dueDate !== from.dueDate && { dueDate: to.dueDate || null }),
     ...(to.tags !== from.tags && { tags: [...new Set(parseTags(to.tags))] }),
     ...(to.details !== from.details && { description: to.details.trim() }),
+    ...(to.parentId !== from.parentId && { parentId: to.parentId || null }),
   };
 }
 
@@ -51,12 +71,27 @@ export default function AgendaTaskEditor({ task }: { task: AgendaTask }) {
   const keepRef = useRef<HTMLButtonElement>(null);
   const titleRef = useRef<HTMLTextAreaElement>(null);
 
-  const edit = editOf(draftOf(opened), draft);
+  const rooms = useRoomStore((s) => s.rooms);
+  const roomOptions = [{ value: '', label: 'Ungrouped' }, ...agendaRoomOptions(rooms)];
+  // The room it shows under now. Only a pick made here is a change, so rooms that load late never move it (review, Dec 18 2026).
+  const roomBase = resolveAgendaRoom(rooms, opened.room)?.id ?? '';
+  const edit = editOf(draftOf(opened), draft, rooms, roomBase);
+  // Subtask of (Dec 19 2026): any task but this one and those under it, which would make a loop.
+  const allTasks = useAgendaStore((s) => s.tasks);
+  const parentOptions = useMemo(() => {
+    const under = descendantIds(childrenIndex(allTasks.values()), task.id);
+    const picks = [...allTasks.values()]
+      .filter((t) => t.id !== task.id && !under.has(t.id) && !isUnsavedTask(t.id))
+      .sort((a, b) => a.title.localeCompare(b.title))
+      .map((t) => ({ value: t.id, label: t.completed ? `${t.title} (done)` : t.title }));
+    return [{ value: '', label: 'None (top level)' }, ...picks];
+  }, [allTasks, task.id]);
   /** The fields edited here, as typed. */
   const typed = Object.fromEntries(Object.entries(draft).filter(([k, v]) => v !== draftOf(opened)[k as keyof Draft])) as Partial<Draft>;
   const dirty = Object.keys(edit).length > 0;
   const changedElsewhere = !saving && !!current && current.updatedAt !== opened.updatedAt;
   const tagsProblem = parseTags(draft.tags).length > 20 || parseTags(draft.tags).some((t) => t.length > 100);
+  const detailsTooLong = draft.details.length > AGENDA_DETAILS_MAX;
   const change = (partial: Partial<Draft>) => setDraft((d) => ({ ...d, ...partial }));
 
   useEffect(() => {
@@ -99,7 +134,7 @@ export default function AgendaTaskEditor({ task }: { task: AgendaTask }) {
 
   async function save(e: FormEvent): Promise<void> {
     e.preventDefault();
-    if (saving || !draft.title.trim() || tagsProblem || !current) return;
+    if (saving || !draft.title.trim() || tagsProblem || detailsTooLong || !current) return;
     if (dirty) {
       setSaving(true);
       setFailed(false);
@@ -158,11 +193,28 @@ export default function AgendaTaskEditor({ task }: { task: AgendaTask }) {
             <TextInput value={draft.tags} aria-invalid={tagsProblem || undefined} onChange={(e) => change({ tags: e.target.value })} />
             {tagsProblem && <span className={styles.problem}>At most 20 tags, 100 characters each.</span>}
           </label>
+          {roomOptions.length > 1 && (
+            <label className={styles.formField}>
+              <span>Room</span>
+              <NativeSelect value={draft.roomId ?? roomBase} onChange={(roomId) => change({ roomId })} options={roomOptions} />
+            </label>
+          )}
+          {parentOptions.length > 1 && (
+            <label className={styles.formField}>
+              <span>Subtask of</span>
+              <NativeSelect value={draft.parentId} onChange={(parentId) => change({ parentId })} options={parentOptions} />
+            </label>
+          )}
           {current && <EditorSessions task={current} />}
-          <label className={styles.formField}>
-            <span>Details</span>
-            <TextArea rows={6} value={draft.details} maxLength={5000} onChange={(e) => change({ details: e.target.value })} />
-          </label>
+          {IS_LITE ? (
+            <label className={styles.formField}>
+              <span>Details</span>
+              <TextArea rows={6} value={draft.details} maxLength={5000} onChange={(e) => change({ details: e.target.value })} />
+            </label>
+          ) : (
+            // Formatting, pictures, video and files (Dec 19 2026). Files save at once; the text saves with Save.
+            <AgendaDetailsField taskId={task.id} value={draft.details} onChange={(details) => change({ details })} />
+          )}
           {failed && <p className={styles.problem} role="alert">Not saved. Your edits are still here: try again.</p>}
           <p className={styles.created}>{`Created ${new Date(task.createdAt).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })}`}</p>
         </div>
@@ -176,7 +228,7 @@ export default function AgendaTaskEditor({ task }: { task: AgendaTask }) {
           <div className={styles.formActions}>
             <Button variant="danger" className={styles.formDelete} disabled={!current} onClick={remove}>Delete</Button>
             <Button variant="quiet" onClick={() => { if (beforeClose()) close(); }}>Cancel</Button>
-            <Button type="submit" variant="primary" disabled={!draft.title.trim() || tagsProblem || !current || saving}>{saving ? 'Saving…' : 'Save'}</Button>
+            <Button type="submit" variant="primary" disabled={!draft.title.trim() || tagsProblem || detailsTooLong || !current || saving}>{saving ? 'Saving…' : 'Save'}</Button>
           </div>
         )}
       </form>

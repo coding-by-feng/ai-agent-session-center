@@ -59,7 +59,8 @@ export const DEFAULT_ALERT_CONFIG: AlertConfig = {
   levels: {
     silent: SILENT,
     quiet: { sound: 'none', notify: 'none', push: false, glow: false, hint: true, repeatMin: 0 },
-    normal: { sound: 'normal', notify: 'proceed', push: true, glow: false, hint: true, repeatMin: 0 },
+    // Dec 18 2026: Normal notifies every moment (approval, question, finished turn), not only "proceed" asks.
+    normal: { sound: 'normal', notify: 'all', push: true, glow: false, hint: true, repeatMin: 0 },
     loud: { sound: 'loud', notify: 'all', push: true, glow: true, hint: true, repeatMin: 0 },
     urgent: { sound: 'loud', notify: 'all', push: true, glow: true, hint: true, repeatMin: 5 },
   },

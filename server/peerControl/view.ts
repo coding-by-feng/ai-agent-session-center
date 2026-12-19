@@ -8,6 +8,7 @@
  */
 import type { PendingRequest, Room, Session } from '../../src/types/index.js';
 import { toSessionCard } from '../mcp/scope.js';
+import { roomPathOf } from '../../src/lib/roomTree.js';
 
 export const PEER_TITLE_MAX = 120;
 export const PEER_TEXT_MAX = 4_000;
@@ -29,20 +30,45 @@ export interface PeerSessionRow {
   isCentral: boolean;
   handsOff: boolean;
   lastActivityAt: number;
+  // Plan Part A (Dec 19 2026): what another computer's window needs to act on the card in place.
+  pinned: boolean;
+  /** The last answer asked for "proceed" (the P flag). */
+  proceed: boolean;
+  remark: string | null;
+  roomId: string | null;
+  /** The room's whole path ("Lessons › IT"), for the card. */
+  roomPath: string | null;
+  /** The dialog it is showing, with the id an answer names. */
+  request: PeerRequestView | null;
 }
 
 export interface PeerRequestView {
+  id: string;
   kind: PendingRequest['kind'];
   tool: string;
   /** The question, plan or command, cut to PEER_REQUEST_MAX. */
   text: string | null;
   options: string[];
+  /** Questions of a multi-question dialog: their text and choices. */
+  questions: Array<{ question: string; options: string[]; multiSelect: boolean }>;
+  canAlwaysAllow: boolean;
+  canType: boolean;
 }
+
+export interface PeerQueueItemView {
+  id: number;
+  text: string;
+  paused: boolean;
+}
+
+export const PEER_QUEUE_MAX = 50;
+export const PEER_QUEUE_TEXT_MAX = 500;
 
 export interface PeerSessionDetail extends PeerSessionRow {
   lastPrompt: { text: string; at: number } | null;
   lastAnswer: { text: string; at: number } | null;
-  request: PeerRequestView | null;
+  /** Its queue in order (Dec 19 2026), first PEER_QUEUE_MAX items. */
+  queue: PeerQueueItemView[];
 }
 
 function cut(text: string, max: number): string {
@@ -67,6 +93,12 @@ export function peerSessionRow(s: Session, rooms: readonly Room[]): PeerSessionR
     isCentral: card.isCentral,
     handsOff: card.handsOff === true,
     lastActivityAt: card.lastActivityAt,
+    pinned: s.pinned === true,
+    proceed: typeof s.pendingProceedAt === 'number',
+    remark: typeof s.remark === 'string' && s.remark !== '' ? cut(s.remark, PEER_TITLE_MAX) : null,
+    roomId: card.roomId,
+    roomPath: roomPathOf(rooms, s.sessionId)?.full ?? null,
+    request: s.pendingRequest ? requestView(s.pendingRequest) : null,
   };
 }
 
@@ -95,23 +127,45 @@ function requestText(req: PendingRequest): string | null {
 function requestView(req: PendingRequest): PeerRequestView {
   const text = requestText(req);
   return {
+    id: cut(req.id, 200),
     kind: req.kind,
     tool: cut(req.tool, 80),
     text: text === null ? null : cut(text, PEER_REQUEST_MAX),
-    options: (req.options ?? []).slice(0, 8).map((o) => cut(o.label, 80)),
+    options: (req.options ?? []).slice(0, 9).map((o) => cut(o.label, 80)),
+    questions: (req.questions ?? []).slice(0, 8).map((q) => ({
+      question: cut(q.question, PEER_REQUEST_MAX),
+      options: q.options.slice(0, 9).map((o) => cut(o.label, 80)),
+      multiSelect: q.multiSelect === true,
+    })),
+    canAlwaysAllow: req.canAlwaysAllow === true,
+    canType: req.canType === true,
   };
+}
+
+/** A stored queue's items in order, as another computer is shown them. */
+export function peerQueueView(items: readonly unknown[]): PeerQueueItemView[] {
+  return items
+    .flatMap((item, i) => {
+      if (!item || typeof item !== 'object') return [];
+      const o = item as { id?: unknown; text?: unknown; position?: unknown; disabled?: unknown };
+      if (typeof o.id !== 'number') return [];
+      return [{ id: o.id, text: typeof o.text === 'string' ? o.text : '', paused: o.disabled === true, p: typeof o.position === 'number' ? o.position : i, i }];
+    })
+    .sort((a, b) => a.p - b.p || a.i - b.i)
+    .slice(0, PEER_QUEUE_MAX)
+    .map(({ id, text, paused }) => ({ id, text: cut(text, PEER_QUEUE_TEXT_MAX), paused }));
 }
 
 const newest = <T extends { timestamp: number }>(list: readonly T[] | undefined): T | null =>
   list && list.length > 0 ? list[list.length - 1] : null;
 
-export function peerSessionDetail(s: Session, rooms: readonly Room[]): PeerSessionDetail {
+export function peerSessionDetail(s: Session, rooms: readonly Room[], queue: readonly unknown[] = []): PeerSessionDetail {
   const prompt = newest(s.promptHistory);
   const answer = newest(s.responseLog);
   return {
     ...peerSessionRow(s, rooms),
     lastPrompt: prompt ? { text: cut(prompt.text, PEER_TEXT_MAX), at: prompt.timestamp } : null,
     lastAnswer: answer ? { text: cut(answer.text, PEER_TEXT_MAX), at: answer.timestamp } : null,
-    request: s.pendingRequest ? requestView(s.pendingRequest) : null,
+    queue: peerQueueView(queue),
   };
 }

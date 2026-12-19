@@ -64,3 +64,14 @@ export function CardsIcon() {
 export function ListIcon() {
   return <Glyph><path d="M4 6h16M4 12h16M4 18h16" /></Glyph>;
 }
+
+/** ↳+ Add subtask (Dec 19 2026): an elbow down into a plus. */
+export function SubtaskIcon() {
+  return (
+    <Glyph>
+      <path d="M5 4v7a3 3 0 0 0 3 3h5" />
+      <path d="M17 11v6" />
+      <path d="M14 14h6" />
+    </Glyph>
+  );
+}

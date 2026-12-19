@@ -68,6 +68,11 @@ export function candidates(server: PairedServer): Candidate[] {
  * yet. On the same Wi-Fi the Mac answers in tens of milliseconds; a phone away from home gives up on it this soon.
  */
 export const LAN_GRACE_MS = 1_500;
+/**
+ * Dec 19 2026 (plan C2): the wait when the path that answered is the one that worked last time. Short, not zero: a
+ * phone back home still finds its Wi-Fi Mac (tens of milliseconds) before settling for a relayed Tailscale link.
+ */
+export const LAST_GOOD_GRACE_MS = 300;
 
 /**
  * Probe every path at once; the earliest in the list that answers wins. A later one that answered first waits
@@ -79,6 +84,7 @@ export function pickPreferred(
   list: Candidate[],
   probe: (origin: string) => Promise<boolean>,
   onTry?: (c: Candidate) => void,
+  lastGood?: Candidate['kind'] | null,
 ): Promise<Candidate | null> {
   if (list.length === 0) return Promise.resolve(null);
   return new Promise((resolve) => {
@@ -101,7 +107,10 @@ export function pickPreferred(
         named = lead;
         onTry?.(list[lead]);
       }
-      if (grace === null && answers.some((a) => a === true)) grace = setTimeout(() => finish(firstAnswered()), LAN_GRACE_MS);
+      if (grace === null && answers.some((a) => a === true)) {
+        const wait = firstAnswered()?.kind === lastGood ? LAST_GOOD_GRACE_MS : LAN_GRACE_MS;
+        grace = setTimeout(() => finish(firstAnswered()), wait);
+      }
     };
     settle();
     list.forEach((candidate, i) => {

@@ -686,6 +686,8 @@ export interface Session {
    * one, because that is the state of every row written before this existed.
    */
   remoteVisible?: boolean;
+  /** Private from every team (Dec 19 2026, plan Part E): beats any team grant. Absent = not private. */
+  groupPrivate?: boolean;
   /**
    * Does selecting terminal text open the AI popup (Explain / Translate) for
    * this session? Defaults to ON.

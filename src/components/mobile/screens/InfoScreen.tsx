@@ -6,12 +6,12 @@
  *   SESSION   status · model/effort › · context · plan usage · project › · room ›
  *             remark › · notifications (●) · loud alerts (●) · AI popups (●) · driving
  *   OPEN      Files › (the session's Project tab, AASC-56) Notes › Queue › Agents › AI popups › Calls › (when any)
- *   ACTIONS   Rename · Restart | Resume · Fork · Clone · Move to room · Manage rooms
+ *   ACTIONS   Rename · Pin | Unpin · Restart | Resume · Fork · Clone · Move to room · Manage rooms
  *             Kill session (red, confirms)
  *
  * It replaced the classic phone layout's header chips and ⋯ sheets (removed in
  * AASC-48), so everything those offered is here, and only what a paired phone
- * may do: no Pin inside the app (AASC-50), no Share.
+ * may do: no Share. Pin came back on Nov 2 2026 (the long-press menu) and here on Dec 19 2026 (plan D3).
  * Which device typed into the session last is said in plain words (any device drives it).
  */
 import { useCallback, useState } from 'react';
@@ -51,8 +51,27 @@ import {
 } from '@/lib/chat/sessionInfoModel';
 import { useClock } from '@/lib/chat/clock';
 import styles from '@/styles/modules/mobile/SessionInfo.module.css';
+import { useSessionDisk } from '@/hooks/useSessionDisk';
+import { diskTone, formatBytes, usedPercent } from '@/lib/diskUsage';
 
 const EMPTY: readonly unknown[] = [];
+
+/** Dec 19 2026 (plan D9): the room left on the disk this session works on, as the desktop's disk chip; nothing when the
+ *  Mac can't say (a hidden session, another SSH host). The tone is said in words, never colour alone. */
+function DiskRow({ sessionId }: { sessionId: string }) {
+  const { disk, refresh } = useSessionDisk(sessionId);
+  if (!disk) return null;
+  const tone = diskTone(disk.freeBytes, disk.totalBytes);
+  const word = tone === 'critical' ? 'Almost full · ' : tone === 'low' ? 'Running low · ' : '';
+  return (
+    <ListRow
+      title="Disk"
+      value={`${word}${formatBytes(disk.freeBytes)} free of ${formatBytes(disk.totalBytes)}`}
+      ariaLabel={`Disk: ${word}${formatBytes(disk.freeBytes)} free of ${formatBytes(disk.totalBytes)}, ${usedPercent(disk.freeBytes, disk.totalBytes)}% used. Read it again`}
+      onClick={refresh}
+    />
+  );
+}
 
 function ControlRows({ sessionId }: { sessionId: string }) {
   const baton = useControlBaton(sessionId);
@@ -69,7 +88,7 @@ function InfoBody({ session }: { session: Session }) {
   const queued = useQueueStore((s) => s.queues.get(sessionId)?.length ?? 0);
   const notes = useNotesStore((s) => s.notes.get(sessionId) ?? EMPTY).length;
   const popups = useFloatingSessionsStore((s) => s.floats.filter((f) => f.originSessionId === sessionId).length);
-  const { busy, copy, resume, setAiPopups } = useSessionActions();
+  const { busy, copy, resume, setAiPopups, setPinned } = useSessionActions();
   const alertValue = useSessionAlertValue(session);
   // Saved calls (Dec 15 2026): the row shows only once this phone has one to read back.
   const calls = useCallHistory(callHistoryKey(session, useVoiceCentralId()));
@@ -125,6 +144,7 @@ function InfoBody({ session }: { session: Session }) {
         />
         <ListRow title="Context" value={context ?? 'Not reported yet'} />
         <ListRow title="Plan usage" subtitle={plan ?? 'Not reported yet'} />
+        <DiskRow sessionId={sessionId} />
         <ListRow title="Project" value={session.projectName || '—'} chevron onClick={openProject} ariaLabel={`Project ${session.projectName}: open its files`} />
         <ListRow title="Room" value={room?.name ?? 'None'} chevron onClick={to('move-room')} />
         <ListRow title="Remark" subtitle={session.remark || 'None'} chevron onClick={to('remark')} />
@@ -161,6 +181,11 @@ function InfoBody({ session }: { session: Session }) {
 
       <ListSection header="Actions">
         <ListRow title="Rename" chevron onClick={to('rename')} />
+        <ListRow
+          title={session.pinned ? 'Unpin' : 'Pin'}
+          subtitle={session.pinned ? 'Out of the Pinned frame' : 'Into the Pinned frame, on every device'}
+          onClick={() => void setPinned(session, !session.pinned)}
+        />
         {ended ? (
           <ListRow
             title={busy === 'resume' ? 'Resuming…' : 'Resume'}

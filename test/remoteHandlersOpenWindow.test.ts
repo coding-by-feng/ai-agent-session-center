@@ -117,7 +117,7 @@ describe.each([
     windows.openRemoteOrigin.mockReturnValue(ORIGIN);
     const { check } = await setUp(options);
     expect((await check()).data).toEqual({ state: 'online', via: 'lan', sharedSessions: 3, needsYou: 1, sessions: [SUMMARY], message: null });
-    expect(client.sharedSnapshot).toHaveBeenCalledWith(expect.anything(), ORIGIN, 'cookie-token');
+    expect(client.sharedSnapshot).toHaveBeenCalledWith(expect.anything(), ORIGIN, 'cookie-token', { teamMember: false });
   });
 
   it('says offline, with the reason, and spends no session when no address answers', async () => {
@@ -140,7 +140,7 @@ describe.each([
     const { check } = await setUp(options);
     expect((await check()).data).toEqual({ state: 'online', via: 'tailnet', sharedSessions: 3, needsYou: 1, sessions: [SUMMARY], message: null });
     expect(client.remoteSessionState).toHaveBeenLastCalledWith(expect.anything(), TAILNET_ORIGIN, 'cookie-token');
-    expect(client.sharedSnapshot).toHaveBeenCalledWith(expect.anything(), TAILNET_ORIGIN, 'cookie-token');
+    expect(client.sharedSnapshot).toHaveBeenCalledWith(expect.anything(), TAILNET_ORIGIN, 'cookie-token', { teamMember: false });
     expect(client.signIn).not.toHaveBeenCalled();
   });
 

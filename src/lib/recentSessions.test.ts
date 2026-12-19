@@ -8,6 +8,8 @@ import {
   lastWorkEventAt,
   pickRecentSessions,
   sortByRecentWork,
+  createdAtOf,
+  orderRecent,
 } from './recentSessions';
 import type { Session } from '@/types/session';
 
@@ -215,5 +217,34 @@ describe('sortByRecentWork (the Switch Session overlay, Nov 25 2026)', () => {
     const sorted = sortByRecentWork(list, NOW);
     expect(sorted).not.toBe(list);
     expect(sorted).toHaveLength(2);
+  });
+});
+
+describe('RECENT’s Created order (Dec 18 2026)', () => {
+  it('a restored session keeps its real age: its first prompt beats the restart-stamped startedAt', () => {
+    const restored = make({ startedAt: NOW - 1 * MIN, promptHistory: [prompt(300), prompt(10)] });
+    expect(createdAtOf(restored)).toBe(NOW - 300 * MIN);
+    const fresh = make({ startedAt: NOW - 5 * MIN, promptHistory: [] });
+    expect(createdAtOf(fresh)).toBe(NOW - 5 * MIN);
+    // A startedAt older than the first prompt wins (a session that wasn't restored).
+    expect(createdAtOf(make({ startedAt: NOW - 60 * MIN, promptHistory: [prompt(30)] }))).toBe(NOW - 60 * MIN);
+  });
+
+  it('orders the same sessions newest created first, and Active keeps the picked order', () => {
+    const old = make({ sessionId: 'old', title: 'Old', startedAt: NOW - 1 * MIN, promptHistory: [prompt(500)], status: 'working' });
+    const mid = make({ sessionId: 'mid', title: 'Mid', startedAt: NOW - 90 * MIN, promptHistory: [prompt(80)] });
+    const young = make({ sessionId: 'young', title: 'Young', startedAt: NOW - 20 * MIN, promptHistory: [prompt(15)] });
+    const picked = pickRecentSessions([mid, young, old], NOW);
+    expect(picked.map((s) => s.sessionId)).toEqual(['old', 'young', 'mid']);
+    expect(orderRecent(picked, 'active').map((s) => s.sessionId)).toEqual(['old', 'young', 'mid']);
+    expect(orderRecent(picked, 'created').map((s) => s.sessionId)).toEqual(['young', 'mid', 'old']);
+    expect(orderRecent(picked, 'created')).not.toBe(picked);
+  });
+
+  it('ties break by title, then id, so the order is total', () => {
+    const a = make({ sessionId: 'b', title: 'Same', startedAt: NOW - 10 * MIN });
+    const b = make({ sessionId: 'a', title: 'Same', startedAt: NOW - 10 * MIN });
+    const c = make({ sessionId: 'c', title: 'Alpha', startedAt: NOW - 10 * MIN });
+    expect(orderRecent([a, b, c], 'created').map((s) => s.sessionId)).toEqual(['c', 'a', 'b']);
   });
 });

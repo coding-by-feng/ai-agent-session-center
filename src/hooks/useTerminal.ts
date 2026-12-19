@@ -1169,8 +1169,8 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
                   },
                   text: finalUrl,
                   tooltip: finalUrl.length > 100 ? finalUrl.substring(0, 100) + '…' : finalUrl,
-                  activate(event: MouseEvent) {
-                    openTerminalUrl(finalUrl, event);
+                  activate() {
+                    openTerminalUrl(finalUrl);
                   },
                 });
               }
@@ -1396,6 +1396,8 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
               term.refresh(0, term.rows - 1);
               if (activeRef.current.pendingScrollRestore === undefined) {
                 restoreView(term, view);
+              } else {
+                view.marker?.dispose();
               }
             });
           }
@@ -1522,11 +1524,15 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
     const timePaint = probePaintRef.current;
     probePaintRef.current = false;
     term.write(merged, () => {
-      if (activeRef.current?.term !== term) return;
+      if (activeRef.current?.term !== term) {
+        view.marker?.dispose();
+        return;
+      }
       if (timePaint) {
         const probe = probeRef.current;
         requestAnimationFrame(() => probe?.notePainted(performance.now()));
       }
+      if (hasPendingRestore || autoScrollRef.current) view.marker?.dispose();
       if (hasPendingRestore) {
         // Apply the saved scroll from the previous session view
         const savedOffset = activeRef.current!.pendingScrollRestore ?? 0;

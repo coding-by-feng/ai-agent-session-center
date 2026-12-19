@@ -54,6 +54,25 @@
 
 .list { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
 
+/* ---- Archived: a section per room ----------------------------------------- */
+
+.archiveGroup { display: flex; flex-direction: column; gap: 8px; }
+.archiveGroup + .archiveGroup { margin-top: 24px; }
+.archiveGroupHeader { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.archiveGroupTitle {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--hist-accent);
+  font-size: 13px;
+  font-weight: 600;
+}
+.archiveGroupGone { color: var(--text-secondary); font-weight: 400; }
+.archiveGroupCount { color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+
 /* ---- Session row ----------------------------------------------------------
    The row is the card; .rowOpen is a button stretched over its text columns,
    Resume / Delete sit beside it. Focus lands on .rowOpen, so its ring is drawn

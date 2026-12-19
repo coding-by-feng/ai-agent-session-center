@@ -36,6 +36,10 @@ import { NewSessionIcon } from '@/components/ui/icons';
 import type { AgendaPriority, AgendaTask } from '@/types';
 import PhoneViewBar from './PhoneViewBar';
 import PhoneAgendaTaskSheet, { type MoveContext } from './PhoneAgendaTaskSheet';
+import PhoneAgendaSyncLine from './PhoneAgendaSyncLine';
+import { useRoomStore } from '@/stores/roomStore';
+import { agendaRoomLabel, agendaRoomOptions } from '@/lib/agendaRooms';
+import { childrenIndex, nestRows, subtreeProgress, type NestedRow } from '@/lib/agendaTree';
 import styles from '@/styles/modules/PhoneViews.module.css';
 import own from '@/styles/modules/PhoneAgenda.module.css';
 
@@ -51,6 +55,7 @@ const GROUP_OPTIONS: Array<{ value: AgendaGrouping; label: string }> = [
   { value: 'priority', label: 'Priority' },
   { value: 'due', label: 'Due date' },
   { value: 'tag', label: 'Tag' },
+  { value: 'room', label: 'Room' },
   { value: 'none', label: 'None' },
 ];
 
@@ -65,6 +70,8 @@ export default function PhoneAgenda() {
   const toggleTask = useAgendaStore((s) => s.toggleTask);
   const quick = useAgendaViewStore((s) => s.quick);
   const groupBy = useAgendaViewStore((s) => s.groupBy);
+  const room = useAgendaViewStore((s) => s.room);
+  const rooms = useRoomStore((s) => s.rooms);
   const focusCollapsed = useAgendaViewStore((s) => s.focusCollapsed);
   const setPrefs = useAgendaViewStore((s) => s.setPrefs);
   // A task id, 'new' for the add form, or null.
@@ -77,19 +84,40 @@ export default function PhoneAgenda() {
     void fetchTasks();
   }, [fetchTasks]);
 
-  const board = useMemo(() => buildAgendaBoard(tasks.values(), filter, { quick, groupBy }, now), [tasks, filter, quick, groupBy, now]);
+  const board = useMemo(
+    () => buildAgendaBoard(tasks.values(), filter, { quick, groupBy, room, rooms }, now),
+    [tasks, filter, quick, groupBy, room, rooms, now],
+  );
+  // Dec 18 2026: filter by room (its sub-rooms included); a filtered room that is gone stays listed so it can be cleared.
+  const roomOptions = useMemo(() => {
+    const known = agendaRoomOptions(rooms);
+    const stale = room !== 'all' && !known.some((o) => o.value === room) ? [{ value: room, label: 'Deleted room' }] : [];
+    return [{ value: 'all', label: 'All' }, ...known, ...stale];
+  }, [rooms, room]);
   const tagOptions = useMemo(
     () => [{ value: 'all', label: 'All' }, ...agendaTagOptions(tasks.values(), filter.tag).map((t) => ({ value: t, label: `#${t}` }))],
     [tasks, filter.tag],
   );
   const completedCount = useMemo(() => [...tasks.values()].filter((t) => t.completed).length, [tasks]);
 
-  const active = [filter.priority !== 'all', filter.tag !== 'all', filter.showCompleted].filter(Boolean).length;
+  const active = [filter.priority !== 'all', filter.tag !== 'all', filter.showCompleted, room !== 'all'].filter(Boolean).length;
   const clearFilters = useCallback(
-    () => setFilter({ priority: 'all', tag: 'all', showCompleted: false }),
-    [setFilter],
+    () => { setFilter({ priority: 'all', tag: 'all', showCompleted: false }); setPrefs({ room: 'all' }); },
+    [setFilter, setPrefs],
   );
   const [opened, setOpened] = useState<AgendaTask | null>(null);
+  // Dec 19 2026 (plan D5): subtasks sit under their parent; a parent folds them away (this phone's own, not saved).
+  const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
+  const toggleFold = useCallback((id: string) => setFolded((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  }), []);
+  const childIndex = useMemo(() => childrenIndex(tasks.values()), [tasks]);
+  const openTask = useCallback((id: string) => {
+    const t = useAgendaStore.getState().tasks.get(id);
+    if (t && !isUnsavedTask(id)) { setEditing(id); setOpened(t); }
+  }, []);
   const closeSheet = useCallback(() => setEditing(null), []);
   // As it was when opened: a live update that deletes it must not close the sheet mid-typing.
   const editingTask = editing && editing !== 'new' ? tasks.get(editing) ?? (opened?.id === editing ? opened : undefined) : undefined;
@@ -105,11 +133,30 @@ export default function PhoneAgenda() {
     return group ? { section: 'list', shown: group.tasks } : null;
   };
 
-  const row = (task: AgendaTask, outsideGroups = false) => {
-    const meta = agendaRowMeta(task, { today, now, groupBy, outsideGroups });
+  const row = (task: AgendaTask, outsideGroups = false, nest?: NestedRow<AgendaTask>) => {
+    const progress = subtreeProgress(childIndex, tasks, task.id);
+    const roomLabel = groupBy === 'room' ? null : agendaRoomLabel(rooms, task.room);
+    const meta = [
+      ...(progress.total > 0 ? [{ text: `${progress.done}/${progress.total} subtasks` }] : []),
+      ...(roomLabel ? [{ text: roomLabel }] : []),
+      ...agendaRowMeta(task, { today, now, groupBy, outsideGroups }),
+    ];
     const title = shortTitle(task.title);
+    const depth = nest?.depth ?? 0;
+    const isFolded = folded.has(task.id);
     return (
-      <li key={task.id} className={styles.row}>
+      <li key={task.id} className={styles.row} style={depth > 0 ? ({ '--depth': depth } as CSSProperties) : undefined} data-depth={depth || undefined}>
+        {nest?.hasChildren && (
+          <button
+            type="button"
+            className={own.fold}
+            aria-expanded={!isFolded}
+            aria-label={`${isFolded ? 'Show' : 'Hide'} the subtasks of "${title}"`}
+            onClick={() => toggleFold(task.id)}
+          >
+            <span aria-hidden="true">{isFolded ? '▸' : '▾'}</span>
+          </button>
+        )}
         <label className={styles.check}>
           <input
             type="checkbox"
@@ -122,14 +169,14 @@ export default function PhoneAgenda() {
           type="button"
           className={`${styles.rowButton} ${styles.rowAccent}${task.startedAt && !task.completed ? ` ${own.started}` : ''}`}
           style={{ '--row-accent': PRIORITY_ACCENT[task.priority] } as CSSProperties}
-          onClick={() => { if (!isUnsavedTask(task.id)) { setEditing(task.id); setOpened(task); } }}
+          onClick={() => openTask(task.id)}
           data-task-id={task.id}
         >
           <span className={`${styles.rowTitle}${task.completed ? ` ${styles.done}` : ''}`}>{title}</span>
           {meta.length > 0 && (
             <span className={styles.rowMeta}>
               {meta.map((part, i) => (
-                <span key={i} className={part.tone ? own[part.tone] : undefined}>{i > 0 ? ' · ' : ''}{part.text}</span>
+                <span key={i} className={'tone' in part && part.tone ? own[part.tone] : undefined}>{i > 0 ? ' · ' : ''}{part.text}</span>
               ))}
             </span>
           )}
@@ -210,7 +257,7 @@ export default function PhoneAgenda() {
         {board.groups.map((g) => (
           <section key={g.id} aria-label={`${g.label}, ${plural(g.tasks.length, 'task')}`}>
             <h2 className={styles.groupHeading}>{g.label} · {g.tasks.length}</h2>
-            <ul className={styles.list} role="list">{g.tasks.map((t) => row(t))}</ul>
+            <ul className={styles.list} role="list">{nestRows(g.tasks, (id) => folded.has(id)).map((r) => row(r.task, false, r))}</ul>
           </section>
         ))}
         {showCompletedGroup && (
@@ -247,6 +294,11 @@ export default function PhoneAgenda() {
             <Field label="Priority" className={styles.sheetField}>
               <NativeSelect value={filter.priority} onChange={(priority) => setFilter({ priority })} options={AGENDA_PRIORITY_FILTER_OPTIONS} />
             </Field>
+            {roomOptions.length > 1 && (
+              <Field label="Room" className={styles.sheetField}>
+                <NativeSelect value={room} onChange={(next) => setPrefs({ room: next })} options={roomOptions} />
+              </Field>
+            )}
             {tagOptions.length > 1 && (
               <Field label="Tag" className={styles.sheetField}>
                 <NativeSelect value={filter.tag} onChange={(tag) => setFilter({ tag })} options={tagOptions} />
@@ -261,9 +313,12 @@ export default function PhoneAgenda() {
           </>
         )}
       />
-      <div className={styles.scroll}>{body()}</div>
+      <div className={styles.scroll}>
+        {body()}
+        <PhoneAgendaSyncLine />
+      </div>
       {(editing === 'new' || editingTask) && (
-        <PhoneAgendaTaskSheet key={editing ?? 'new'} task={editingTask} move={moveFor(editingTask)} onClose={closeSheet} />
+        <PhoneAgendaTaskSheet key={editing ?? 'new'} task={editingTask} move={moveFor(editingTask)} onClose={closeSheet} onOpenTask={openTask} />
       )}
     </div>
   );

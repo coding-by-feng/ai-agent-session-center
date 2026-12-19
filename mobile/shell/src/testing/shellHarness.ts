@@ -51,8 +51,14 @@ export interface HarnessOptions {
 /** A fake ComputerViews (Dec 16 2026): what was asked of it, which views are loaded, which one is in front. */
 function createFakeViews() {
   const calls: string[] = [];
+  /** Lists handed to loaded pages (Dec 19 2026), kept apart from `calls`. */
+  const told: Array<{ id: string; computers: string }> = [];
   const loaded = new Map<string, string>();
-  const state = { front: null as string | null, shell: null as ((url: string) => void) | null };
+  const state = {
+    front: null as string | null,
+    shell: null as ((url: string, from: string | null) => void) | null,
+    onFront: null as ((id: string) => void) | null,
+  };
   const strip = (url: string) => { const at = url.indexOf('#'); return at < 0 ? url : url.slice(0, at); };
   const views = {
     open: async (id: string, url: string) => { calls.push(`open ${id} ${strip(url)}`); loaded.set(id, url); state.front = id; },
@@ -60,9 +66,17 @@ function createFakeViews() {
     show: async (id: string) => { calls.push(`show ${id}`); if (!loaded.has(id)) return false; state.front = id; return true; },
     hideAll: async () => { calls.push('hideAll'); state.front = null; },
     drop: async (id: string) => { calls.push(`drop ${id}`); loaded.delete(id); if (state.front === id) state.front = null; },
-    onShell: (listener: (url: string) => void) => { state.shell = listener; },
+    tell: async (id: string, computers: string) => { told.push({ id, computers }); return loaded.has(id); },
+    onShell: (listener: (url: string, from: string | null) => void) => { state.shell = listener; },
+    onFront: (listener: (id: string) => void) => { state.onFront = listener; },
   };
-  return { views, calls, loaded, state, pageAsks: (url: string) => { state.front = null; state.shell?.(url); } };
+  return {
+    views, calls, told, loaded, state,
+    // A view's page asked for the app's own page; `from` is the computer whose page asked (Dec 19 2026).
+    pageAsks: (url: string, from: string | null = null) => { state.front = null; state.shell?.(url, from); },
+    // The native side brought a view to the front on its own (a chip answered without the shell).
+    nativeFront: (id: string) => { state.front = id; state.onFront?.(id); },
+  };
 }
 
 export function createHarness(opts: HarnessOptions = {}) {

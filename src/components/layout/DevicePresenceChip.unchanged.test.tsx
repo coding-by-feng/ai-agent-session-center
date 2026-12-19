@@ -124,7 +124,7 @@ describe('DevicePresenceChip — the panel is unchanged without the account chan
   it('in a browser on this computer', async () => {
     const panel = await openPanel();
     await within(panel).findByText('No phones or computers paired.');
-    await waitFor(() => expect((within(panel).getByRole('switch') as HTMLInputElement).disabled).toBe(false));
+    await waitFor(() => expect((within(panel).getByRole('switch', { name: 'Share new sessions with my devices' }) as HTMLInputElement).disabled).toBe(false));
     expect(within(panel).queryByRole('tablist')).toBeNull();
     expect(fetched).not.toContain(SETTINGS_URL);
     expect(pretty(panel.innerHTML)).toMatchInlineSnapshot(`
@@ -138,6 +138,11 @@ describe('DevicePresenceChip — the panel is unchanged without the account chan
       <div>
       <button type="button" class="_button_d410bc _sm_d410bc">Share all open sessions now</button>
       </div>
+      <label class="_row_df707b">
+      <input role="switch" class="_switch_df707b" aria-label="Show secret files on my phones" type="checkbox">
+      <span class="_label_df707b">Show secret files on my phones</span>
+      </label>
+      <p class="_hint_df707b">Applies to all paired phones. Off, a phone shows that an agent read or changed a file like .env, but not what was in it.</p>
       </section>
       <section class="_section_4ee228" aria-label="Paired phones and computers">
       <div class="_head_4ee228">
@@ -184,7 +189,7 @@ describe('DevicePresenceChip — the panel is unchanged without the account chan
     const panel = await openPanel();
     await within(panel).findByText('No phones or computers paired.');
     await within(panel).findByText('Online · Tailscale · 12 shared');
-    await waitFor(() => expect((within(panel).getByRole('switch') as HTMLInputElement).disabled).toBe(false));
+    await waitFor(() => expect((within(panel).getByRole('switch', { name: 'Share new sessions with my devices' }) as HTMLInputElement).disabled).toBe(false));
     expect(within(panel).queryByRole('tablist')).toBeNull();
     expect(within(panel).queryByText('My computers')).toBeNull();
     expect(fetched).not.toContain(SETTINGS_URL);
@@ -199,6 +204,11 @@ describe('DevicePresenceChip — the panel is unchanged without the account chan
       <div>
       <button type="button" class="_button_d410bc _sm_d410bc">Share all open sessions now</button>
       </div>
+      <label class="_row_df707b">
+      <input role="switch" class="_switch_df707b" aria-label="Show secret files on my phones" type="checkbox">
+      <span class="_label_df707b">Show secret files on my phones</span>
+      </label>
+      <p class="_hint_df707b">Applies to all paired phones. Off, a phone shows that an agent read or changed a file like .env, but not what was in it.</p>
       </section>
       <section class="_section_4ee228" aria-label="Paired phones and computers">
       <div class="_head_4ee228">

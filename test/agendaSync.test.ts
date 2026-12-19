@@ -177,14 +177,29 @@ describe('agenda sync', () => {
   let r: Rig;
   beforeEach(() => { r = rig([task(1), task(2)]); });
 
-  it('makes no request and keeps no state while off', async () => {
+  // Dec 19 2026: agenda sync has no switch. Signed out it waits; signing in starts it with a merge, no click.
+  it('signed out it makes no request and keeps checking; signing in merges on its own', async () => {
+    const signedIn = r.status.value;
+    r.status.value = { ...signedIn, connection: null, state: 'disconnected' } as CloudStatus;
+    expect(r.sync.status()).toMatchObject({ state: 'paused', signedIn: false });
     r.sync.start();
     edit(r, ID(1), { title: 'x' });
     await r.sync.syncNow();
     expect(r.backend.calls).toEqual([]);
     expect(r.store.all()).toEqual([]);
-    expect(r.timers).toEqual([]);
-    expect(r.sync.status()).toMatchObject({ state: 'off', pending: 0 });
+    expect(r.timers.length).toBeGreaterThan(0);
+    r.status.value = signedIn;
+    expect(r.sync.status()).toMatchObject({ state: 'pending', signedIn: true });
+    r.backend.put(ID(3), taskToBody(task(3)));
+    const status = await r.sync.syncNow();
+    expect([...r.backend.records.keys()].sort()).toEqual([ID(1), ID(2), ID(3)]);
+    expect([...r.local.keys()].sort()).toEqual([ID(1), ID(2), ID(3)]);
+    expect(status).toMatchObject({ state: 'synced', account: { backendOrigin: ORIGIN, accountId: ACCOUNT } });
+  });
+
+  it('starts its first round as soon as it starts, signed in', async () => {
+    r.sync.start();
+    expect(r.timers.some((t) => t.ms === 0)).toBe(true);
   });
 
   it('merge: uploads this Mac\'s tasks and adds the account\'s', async () => {
@@ -318,15 +333,19 @@ describe('agenda sync', () => {
     expect(r.backend.records.get(ID(1))!.task!.title).toBe('Offline edit');
   });
 
-  it('a different account turns it off and sends that account nothing', async () => {
+  it('a different account gets its own tasks and none of this Mac\'s', async () => {
     await r.sync.enable('merge');
-    r.status.value = { connection: { backendOrigin: ORIGIN, accountId: '22222222-2222-4222-8222-222222222222', deviceId: ID(900), deviceName: 'Mac', generation: 1 }, state: 'connected', lastError: null };
+    const OTHER = '22222222-2222-4222-8222-222222222222';
+    r.status.value = { connection: { backendOrigin: ORIGIN, accountId: OTHER, deviceId: ID(900), deviceName: 'Mac', generation: 1 }, state: 'connected', lastError: null };
     edit(r, ID(1), { title: 'Not for them' });
+    r.backend.records.clear();
+    r.backend.put(ID(5), taskToBody(task(5, { title: 'Theirs' })));
     r.backend.calls.length = 0;
-    await r.sync.syncNow();
-    expect(r.backend.calls).toEqual([]);
-    expect(r.sync.status()).toMatchObject({ state: 'off', accountChanged: true });
-    expect(r.local.size).toBe(2);
+    const status = await r.sync.syncNow();
+    expect(r.backend.calls.filter((c) => c.method === 'POST')).toEqual([]);
+    expect(r.local.get(ID(1))!.title).toBe('Not for them');
+    expect(r.local.get(ID(5))!.title).toBe('Theirs');
+    expect(status).toMatchObject({ state: 'synced', account: { accountId: OTHER } });
   });
 
   it('403 asks for a new sign-in, 404 says the backend lacks it, anything else retries with backoff', async () => {
@@ -413,25 +432,4 @@ describe('agenda sync', () => {
     expect(r.sync.status().state).toBe('synced');
   });
 
-  it('turning it off mid-round stops the round from writing anything more', async () => {
-    await r.sync.enable('merge');
-    r.backend.put(ID(1), taskToBody(task(1, { title: 'Arrives late', updatedAt: T1 })));
-    const release = r.backend.hold();
-    const round = r.sync.syncNow();
-    r.sync.disable();
-    release();
-    await round;
-    expect(r.local.get(ID(1))!.title).toBe('Task 1');
-    expect(r.store.all()).toEqual([]);
-    expect(r.store.cursor()).toBeNull();
-    expect(r.sync.status().state).toBe('off');
-  });
-
-  it('turning it off clears its state and keeps every task', async () => {
-    await r.sync.enable('merge');
-    const status = r.sync.disable();
-    expect(status.state).toBe('off');
-    expect(r.store.all()).toEqual([]);
-    expect(r.local.size).toBe(2);
-  });
 });

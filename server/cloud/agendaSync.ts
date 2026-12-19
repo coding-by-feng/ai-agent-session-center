@@ -20,7 +20,6 @@
  * Session links are this Mac's own and never leave it.
  */
 import { randomUUID } from 'node:crypto';
-import { z } from 'zod';
 import type { AgendaTask } from '../../src/types/agenda.js';
 import {
   AGENDA_BODY_FIELDS, AGENDA_EDITED_FIELDS, AgendaPullResultSchema, AgendaPushResultSchema, AgendaRecordSchema, AgendaTaskBodySchema,
@@ -64,9 +63,11 @@ export interface AgendaSync {
   start(): void;
   stop(): void;
   status(): AgendaSyncStatus;
-  /** Turns it on for the account this Mac is signed in to, and runs the first round. */
+  /**
+   * Sets it up for the account this Mac is signed in to with a chosen start, and runs the first round. Rounds do this
+   * on their own (Dec 19 2026: always on while signed in); kept for tests and for a start other than the automatic one.
+   */
   enable(mode: AgendaSyncMode): Promise<AgendaSyncStatus>;
-  disable(): AgendaSyncStatus;
   /** One round now (push, then pull). Never rejects. */
   syncNow(): Promise<AgendaSyncStatus>;
   noteWrite(id: string): void;
@@ -208,7 +209,7 @@ export function createAgendaSync(deps: AgendaSyncDeps): AgendaSync {
         return;
       }
       if (!local || !sameBody(taskToBody(local), record.task)) {
-        tasks.upsert(bodyToTask(record.id, record.task, local?.sessions, local?.superfocusedAt));
+        tasks.upsert(bodyToTask(record.id, record.task, local?.sessions, local?.superfocusedAt, local?.room, local?.parentId));
         r.changed = true;
       }
       store.put({ id: record.id, version: record.version, base: record.task, dirty: false, gen: row?.gen ?? 0, deleted: false, localOnly: false });
@@ -233,7 +234,7 @@ export function createAgendaSync(deps: AgendaSyncDeps): AgendaSync {
       return;
     }
     const { merged, lost } = mergeAgendaBodies(row.base, taskToBody(local), record.task);
-    if (!sameBody(taskToBody(local), merged)) { tasks.upsert(bodyToTask(record.id, merged, local.sessions, local.superfocusedAt)); r.changed = true; }
+    if (!sameBody(taskToBody(local), merged)) { tasks.upsert(bodyToTask(record.id, merged, local.sessions, local.superfocusedAt, local.room, local.parentId)); r.changed = true; }
     if (Object.keys(lost).length > 0) r.conflicts.push({ taskId: record.id, title: merged.title, lost });
     store.put({ ...row, version: record.version, base: record.task, dirty: !sameBody(merged, record.task), deleted: false });
   }
@@ -378,20 +379,35 @@ export function createAgendaSync(deps: AgendaSyncDeps): AgendaSync {
     }
   }
 
-  /** Is the saved turn-on still for the account this Mac is signed in to? Turns it off for a different one. */
-  function ready(): 'ready' | 'off' | 'paused' {
-    const config = store.config();
-    if (!config) return 'off';
-    if (!signedIn()) return 'paused';
+  /** A fresh start for `account`: no rows, no cursor; the first round meets the account's tasks the `mode` way. */
+  function setUp(account: { backendOrigin: string; accountId: string }, mode: AgendaSyncMode): void {
+    store.transaction(() => {
+      store.clearRows();
+      store.setLastSyncAt(null);
+      store.setAccountChanged(false);
+      store.setConfig({ account, mode, initial: mode, enabledAt: now() });
+    });
+    failure = null;
+    failures = 0;
+  }
+
+  /**
+   * Agenda sync is on whenever this Mac is signed in (Dec 19 2026: no switch). Signed out it waits. The first time it
+   * merges (this Mac's tasks go up, the account's come down). Signed in to a different account it starts afresh with
+   * that account's tasks and sends it none of this Mac's: one account's tasks never reach another.
+   */
+  function ready(): 'ready' | 'paused' {
     const account = accountOf();
-    if (!account || account.backendOrigin !== config.account.backendOrigin || account.accountId !== config.account.accountId) {
-      log.warn('agenda-sync: this Mac signed in to a different account; agenda sync is now off');
-      store.transaction(() => {
-        store.clearRows();
-        store.setConfig(null);
-        store.setAccountChanged(true);
-      });
-      return 'off';
+    if (!signedIn() || !account) return 'paused';
+    const config = store.config();
+    if (!config) {
+      // `accountChanged` survives from before Dec 19 2026, when a new account turned sync off instead.
+      setUp(account, store.accountChanged() ? 'account' : 'merge');
+      return 'ready';
+    }
+    if (account.backendOrigin !== config.account.backendOrigin || account.accountId !== config.account.accountId) {
+      log.warn('agenda-sync: this Mac signed in to a different account; it syncs that account\'s tasks and sends it none of this Mac\'s');
+      setUp(account, 'account');
     }
     return 'ready';
   }
@@ -399,11 +415,9 @@ export function createAgendaSync(deps: AgendaSyncDeps): AgendaSync {
   async function round(): Promise<void> {
     const readiness = ready();
     if (readiness !== 'ready') {
-      // Signed out: keep looking, so signing back in to the same account resumes without a write or a click.
-      if (readiness === 'paused') {
-        failure = null;
-        schedule(AGENDA_PULL_EVERY_MS);
-      }
+      // Signed out: keep looking, so signing in resumes (or starts) without a click.
+      failure = null;
+      schedule(AGENDA_PULL_EVERY_MS);
       return;
     }
     const controller = new AbortController();
@@ -467,11 +481,12 @@ export function createAgendaSync(deps: AgendaSyncDeps): AgendaSync {
     const config = store.config();
     const lastSyncAt = store.lastSyncAt();
     if (!config) {
+      // Not set up yet: the next round does it once this Mac is signed in.
+      const on = signedIn();
       return {
-        state: 'off', account: null, lastSyncAt: null, pending: 0, unsendable: 0, accountChanged: store.accountChanged(),
-        message: store.accountChanged()
-          ? 'This Mac signed in to a different account, so agenda sync stopped. Turn it on again to choose how.'
-          : null,
+        state: on ? 'pending' : 'paused', account: null, lastSyncAt: null, pending: 0, unsendable: 0, accountChanged: false,
+        signedIn: on,
+        message: on ? null : 'Signed out. The agenda syncs once this Mac signs in to AASC Cloud.',
       };
     }
     let pending = 0, unsendable = 0;
@@ -493,14 +508,14 @@ export function createAgendaSync(deps: AgendaSyncDeps): AgendaSync {
     }
     if (!message && unsendable > 0)
       message = `${unsendable} ${unsendable === 1 ? 'task' : 'tasks'} can’t sync (an id, tag or date AASC Cloud doesn’t take); ${unsendable === 1 ? 'it stays' : 'they stay'} on this Mac.`;
-    return { state, account: config.account, lastSyncAt, pending, unsendable, message, accountChanged: false };
+    return { state, account: config.account, lastSyncAt, pending, unsendable, message, accountChanged: false, signedIn: signedIn() };
   }
 
   return {
     start() {
       if (started) return;
       started = true;
-      if (store.config()) schedule(0);
+      schedule(0);
     },
     stop() {
       started = false;
@@ -514,31 +529,8 @@ export function createAgendaSync(deps: AgendaSyncDeps): AgendaSync {
       const account = accountOf();
       if (!account || !signedIn()) throw new CloudError('disconnected', 'Sign in to AASC Cloud first.', 409);
       const current = store.config();
-      if (!current || current.account.backendOrigin !== account.backendOrigin || current.account.accountId !== account.accountId) {
-        store.transaction(() => {
-          store.clearRows();
-          store.setLastSyncAt(null);
-          store.setAccountChanged(false);
-          store.setConfig({ account, mode, initial: mode, enabledAt: now() });
-        });
-        failure = null;
-        failures = 0;
-      }
+      if (!current || current.account.backendOrigin !== account.backendOrigin || current.account.accountId !== account.accountId) setUp(account, mode);
       await runRound();
-      return status();
-    },
-    disable() {
-      current?.abort();
-      store.transaction(() => {
-        store.clearRows();
-        store.setConfig(null);
-        store.setLastSyncAt(null);
-        store.setAccountChanged(false);
-      });
-      failure = null;
-      limitMessage = null;
-      if (pullTimer) clearTimer(pullTimer);
-      pullTimer = null;
       return status();
     },
     async syncNow() {
@@ -572,5 +564,4 @@ export function createAgendaSync(deps: AgendaSyncDeps): AgendaSync {
   };
 }
 
-/** The router's body for POST /enable. */
-export const AgendaSyncEnableSchema = z.object({ mode: z.enum(['merge', 'account']) }).strict();
+

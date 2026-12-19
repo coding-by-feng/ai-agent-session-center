@@ -14,13 +14,15 @@ import { useRemoteViewStore } from '@/stores/remoteViewStore';
 import { useRoomStore } from '@/stores/roomStore';
 import { ancestorsOf, roomPathOf, subtreeSessionIds } from '@/lib/roomTree';
 import { roomColor } from '@/lib/roomColor';
+import { roomsInListOrder } from '@/lib/roomOrder';
+import { foldGroups, groupByRoom, groupIdsOf, groupedOrder, mergeGroupOrder, type FrameCardGroup } from '@/lib/builtinFrameGroups';
 import { useLabelStore } from '@/stores/labelStore';
 import { useQueueStore } from '@/stores/queueStore';
 import { useRoomDragReorder } from '@/hooks/useRoomDragReorder';
 import { startSessionDrag, useSessionRoomDrop } from '@/hooks/useSessionRoomDrop';
 import { mergeProjectOrder } from '@/lib/projectGroups';
 import type { RoomDragRect } from '@/lib/roomDragReorder';
-import { RECENT_EXPANDED_LIMIT, RECENT_LIMIT } from '@/lib/recentSessions';
+import { RECENT_EXPANDED_LIMIT, RECENT_LIMIT, type RecentOrder } from '@/lib/recentSessions';
 import { SESSION_SEARCH_FOCUS_EVENT, stripSessionOrder } from '@/lib/sessionStrip';
 import SearchInput from '@/components/ui/SearchInput';
 import { useCompletionAttention, useSessionStrip } from '@/hooks/useSessionStrip';
@@ -38,6 +40,7 @@ import { resolveRuntimeDisplay } from '@/lib/sessionRuntime';
 import ProjectFrameHeader from './ProjectFrameHeader';
 import SessionViewMenu from './SessionViewMenu';
 import RecentLimitToggle from './RecentLimitToggle';
+import RecentOrderToggle from './RecentOrderToggle';
 import RecentPutDownMenu from './RecentPutDownMenu';
 import RoomAlertToggle from './RoomAlertToggle';
 import RoomAlertLevelPicker from './RoomAlertLevelPicker';
@@ -56,6 +59,7 @@ import {
   MinimizeIcon,
   MoveRoomDownIcon,
   MoveRoomUpIcon,
+  PinIcon,
   QueueBadgeIcon,
   RoomDragHandleIcon,
   SkullIcon,
@@ -76,6 +80,8 @@ import StatusGlyph from './StatusGlyph';
 import StatusBadge from './StatusBadge';
 import { isPopoutWindow } from '@/lib/windowRole';
 import RemoteComputerFrames from './RemoteComputerFrames';
+import ComputerScopeRow from './ComputerScopeRow';
+import RemoteBuiltinCards from './RemoteBuiltinCards';
 import { useRemoteStripData } from '@/hooks/useRemoteStripData';
 import { useComputerFilterStore } from '@/stores/remoteChecksStore';
 import { buildRemoteFrames, resolveComputerFilter, showsLocal } from '@/lib/remoteStrip';
@@ -84,8 +90,8 @@ import styles from '@/styles/modules/DetailPanel.module.css';
 const RECENT_FRAME_KEY = 'builtin:recent';
 /** Where a built-in frame's cards are listed again: their room, or in the Projects view their project. */
 const alsoListedIn = (mode: SessionSortMode) => `Each is also listed in its own ${mode === 'project' ? 'project' : 'room'}.`;
-const recentFrameTitle = (mode: SessionSortMode, expanded: boolean) =>
-  `Recent: the ${expanded ? RECENT_EXPANDED_LIMIT : RECENT_LIMIT} most recently active sessions. ${alsoListedIn(mode)}`;
+const recentFrameTitle = (mode: SessionSortMode, expanded: boolean, order: RecentOrder = 'active') =>
+  `Recent: the ${expanded ? RECENT_EXPANDED_LIMIT : RECENT_LIMIT} most recently active sessions${order === 'created' ? ', newest created first' : ''}. ${alsoListedIn(mode)}`;
 const PINNED_FRAME_KEY = 'builtin:pinned';
 const pinnedFrameTitle = (mode: SessionSortMode) => `Pinned: every pinned session. Drag a card to reorder. ${alsoListedIn(mode)}`;
 const CENTRAL_FRAME_KEY = 'builtin:central';
@@ -154,6 +160,7 @@ export default function SessionSwitcher({
   const recentRoomCollapsed = useUiStore((s) => s.recentRoomCollapsed);
   const toggleRecentRoomCollapsed = useUiStore((s) => s.toggleRecentRoomCollapsed);
   const recentRoomExpanded = useUiStore((s) => s.recentRoomExpanded);
+  const recentRoomOrder = useUiStore((s) => s.recentRoomOrder);
   const pinnedRoomCollapsed = useUiStore((s) => s.pinnedRoomCollapsed);
   const togglePinnedRoomCollapsed = useUiStore((s) => s.togglePinnedRoomCollapsed);
   const centralRoomCollapsed = useUiStore((s) => s.centralRoomCollapsed);
@@ -165,6 +172,8 @@ export default function SessionSwitcher({
   // Folded-to-a-sliver state only applies to the left rail.
   const isRailCollapsed = isVertical && navRailCollapsed;
   const toggleRoomCollapse = useRoomStore((s) => s.toggleCollapse);
+  const frameGroupFolds = useUiStore((s) => s.frameGroupFolds);
+  const toggleFrameGroupFold = useUiStore((s) => s.toggleFrameGroupFold);
   const allRooms = useRoomStore((s) => s.rooms);
   const setRoomListOrder = useRoomStore((s) => s.setListOrder);
 
@@ -288,23 +297,38 @@ export default function SessionSwitcher({
     return frame && frame.type === 'pinned' ? frame.sessions.map((s) => s.sessionId).join('\n') : '';
   }, [tabRenderItems]);
   const pinnedIds = useMemo(() => (pinnedIdsKey ? pinnedIdsKey.split('\n') : []), [pinnedIdsKey]);
+  // Dec 19 2026: in the rail PINNED and RECENT show their cards under their room (builtinFrameGroups.ts).
+  const roomsListed = useMemo(() => roomsInListOrder(allRooms), [allRooms]);
+  const pinnedGroups = useMemo(() => {
+    if (!isVertical) return null;
+    const frame = tabRenderItems.find((i) => i.type === 'pinned');
+    return frame && frame.type === 'pinned' ? groupByRoom(frame.sessions, roomsListed, 'rooms') : null;
+  }, [isVertical, tabRenderItems, roomsListed]);
+  // A drag moves a card within its own group only: the hook sees just that group's cards (set on press).
+  const [pinnedDragGroup, setPinnedDragGroup] = useState<string[] | null>(null);
+  const pinnedDragIds = useMemo(
+    () => (pinnedGroups && pinnedDragGroup ? pinnedDragGroup : pinnedIds),
+    [pinnedGroups, pinnedDragGroup, pinnedIds],
+  );
   const pinnedDragOn = isVertical && !searching && selectedRoomIds.size === 0 && pinnedIds.length > 1;
   const pinnedElsRef = useRef<Map<string, HTMLElement>>(new Map());
   const registerPinnedEl = useCallback((id: string, el: HTMLElement | null) => {
     if (el) pinnedElsRef.current.set(id, el);
     else pinnedElsRef.current.delete(id);
   }, []);
-  const getPinnedRects = useCallback((): RoomDragRect[] => pinnedIds.flatMap((id) => {
+  const getPinnedRects = useCallback((): RoomDragRect[] => pinnedDragIds.flatMap((id) => {
     const el = pinnedElsRef.current.get(id);
     if (!el) return [];
     const r = el.getBoundingClientRect();
     return [{ id, top: r.top, bottom: r.bottom }];
-  }), [pinnedIds]);
+  }), [pinnedDragIds]);
   const commitPinnedOrder = useCallback((ids: string[]) => {
-    useSessionStore.getState().setPinnedOrder(ids);
-  }, []);
+    // Grouped: `ids` is one group's new order; every other pinned card keeps its place.
+    const all = pinnedGroups && pinnedDragGroup ? mergeGroupOrder(groupedOrder(pinnedGroups), pinnedDragGroup, ids) : ids;
+    useSessionStore.getState().setPinnedOrder(all);
+  }, [pinnedGroups, pinnedDragGroup]);
   const getPinnedEl = useCallback((id: string) => pinnedElsRef.current.get(id), []);
-  const pinnedDrag = useRoomDragReorder(pinnedIds, getPinnedRects, commitPinnedOrder, getPinnedEl);
+  const pinnedDrag = useRoomDragReorder(pinnedDragIds, getPinnedRects, commitPinnedOrder, getPinnedEl);
 
   // ---- Drag / ▲▼ to reorder PROJECT frames (Dec 3 2026) ----
   // The room gesture and carry preview, on the project frames. The order is this device's
@@ -364,13 +388,14 @@ export default function SessionSwitcher({
   // also in their own rooms (see BuiltinFrame).
   // RECENT's copies also carry Put down (Nov 23 2026, recentPutDown.ts): out of RECENT for the rest of today.
   // Dec 16 2026: a built-in frame's copy (RECENT, PINNED) says which room, and parent room, the session sits in.
-  const copyCards = (list: Session[], { putDown = false, canDrag = true } = {}) =>
+  // Under a room group (Dec 19 2026) the card leaves the path out: the group row says it.
+  const copyCards = (list: Session[], { putDown = false, canDrag = true, showPath = true } = {}) =>
     list.map((s) => (
       <SessionTabCard
         key={s.sessionId}
         session={s}
         isCurrent={s.sessionId === currentSession.sessionId}
-        roomPath={roomPathOf(allRooms, s.sessionId)}
+        roomPath={showPath ? roomPathOf(allRooms, s.sessionId) : null}
         isCopy
         canPutDown={putDown}
         canDrag={canDrag}
@@ -392,13 +417,43 @@ export default function SessionSwitcher({
           data-pinned-slot={s.sessionId}
           className={`${styles.pinnedCardSlot}${pinnedDrag.draggingId === s.sessionId ? ` ${styles.pinnedCardDragging}` : ''}`}
           style={shift ? ({ '--pin-shift': `${shift}px` } as React.CSSProperties) : undefined}
-          onPointerDown={pinnedDragOn ? (e) => pinnedDrag.onPointerDown(e, s.sessionId, { card: true }) : undefined}
+          onPointerDown={pinnedDragOn ? (e) => {
+            if (pinnedGroups) setPinnedDragGroup(groupIdsOf(pinnedGroups, s.sessionId));
+            pinnedDrag.onPointerDown(e, s.sessionId, { card: true });
+          } : undefined}
         >
           {/* A native drag would cancel the pointer drag that reorders these. */}
-          {copyCards([s], { canDrag: !pinnedDragOn })}
+          {copyCards([s], { canDrag: !pinnedDragOn, showPath: !pinnedGroups })}
         </div>
       );
     });
+
+  /** A built-in frame's cards under their room rows (Dec 19 2026, left rail only). */
+  // Each room / sub-room row folds (Dec 19 2026), per frame, apart from the room's own frame. A search opens them all.
+  const roomGroupRows = (frame: string, groups: FrameCardGroup<Session, Room>[], cards: (list: Session[]) => React.ReactNode) =>
+    foldGroups(groups, (key) => !searching && frameGroupFolds.has(`${frame.toLowerCase()}:${key}`)).map((g) => (
+      <div
+        key={g.key}
+        className={styles.frameRoomGroup}
+        style={{ '--room-depth': g.depth, ...(g.color ? { '--room-color': g.color } : {}) } as React.CSSProperties}
+        role="group"
+        aria-label={`${frame}: ${g.label}`}
+      >
+        <button
+          type="button"
+          className={styles.frameRoomLabel}
+          title={g.folded ? `Show ${g.label}` : `Fold ${g.label}`}
+          aria-expanded={!g.folded}
+          onClick={() => toggleFrameGroupFold(`${frame.toLowerCase()}:${g.key}`)}
+        >
+          <FrameCollapseIcon collapsed={g.folded} />
+          <span className={g.room ? styles.sessionTabRoomDot : styles.frameRoomDotHollow} aria-hidden="true" />
+          <span className={styles.frameRoomName}>{g.label}</span>
+          {g.folded && <span className={styles.frameRoomCount}>{g.total}</span>}
+        </button>
+        {!g.folded && cards(g.sessions)}
+      </div>
+    ));
 
   // ---- Inline rename for the header title (currentSession) ----
   const [headerEditing, setHeaderEditing] = useState(false);
@@ -573,6 +628,16 @@ export default function SessionSwitcher({
       <IconButton size="sm" label="Rename session" className={styles.switcherRenameBtn} onClick={beginHeaderEdit}>
         <EditIcon />
       </IconButton>
+      {/* Pin (Dec 19 2026): the open session pins from its own header again, not only from its card in the list. */}
+      <IconButton
+        size="sm"
+        label={currentSession.pinned ? 'Unpin session' : 'Pin session'}
+        pressed={currentSession.pinned === true}
+        className={styles.switcherRenameBtn}
+        onClick={() => useSessionStore.getState().togglePin(currentSession.sessionId)}
+      >
+        <PinIcon filled={currentSession.pinned === true} />
+      </IconButton>
       {currentSession.status !== 'ended' && (
         <IconButton
           size="sm"
@@ -601,6 +666,7 @@ export default function SessionSwitcher({
               chip the 213px line left its model name 0px; it now sits with the session's
               state in .switcherMeta, as in the top bar. */}
           {isVertical ? (
+            <>
             <div className={styles.switcherUsageLine}>
               <PlanUsageChip session={currentSession} />
               {/* The disk this session works on (Nov 26 2026): room left, amber when low, red near full. */}
@@ -608,7 +674,6 @@ export default function SessionSwitcher({
               {/* The panel's own buttons (Dec 2 2026): « fold · − minimize (the PINNED hide toggle went Dec 16 2026), at the
                   line's right end. They shared the View / ＋ New row with the session's controls;
                   up here they use the half of the line the two chips leave empty. */}
-              <span className={styles.switcherSessionButtons}>{sessionIcons}</span>
               <span className={styles.switcherPanelButtons}>
                 {/* Agenda (Dec 5 2026): app-level, so it sits with the panel's own buttons, not the session's. */}
                 {showAgendaButton && <AgendaPanelButton />}
@@ -616,6 +681,10 @@ export default function SessionSwitcher({
                 {minimizeButton}
               </span>
             </div>
+            {/* The session's own ✎ Rename, 📍 Pin and ☠ Kill (Dec 19 2026): a line of their own under the chips. Beside
+                them (Dec 17–19) the disk chip was squeezed to "3…" once Pin joined. */}
+            <div className={styles.switcherSessionButtons} role="group" aria-label="Session actions">{sessionIcons}</div>
+            </>
           ) : (
             <>
               <PlanUsageChip session={currentSession} />
@@ -807,6 +876,11 @@ export default function SessionSwitcher({
           bar has no row to spare: there it leads the strip (stickily). */}
       {!maximized && filteredSessions.length > 0 && isVertical && stripSearchBox}
 
+      {/* ── Computers shown ── All · This Mac · each other computer (plan Part B, Dec 19 2026). */}
+      {!maximized && remoteComputers.length > 0 && (
+        <ComputerScopeRow computers={remoteComputers} checks={remote.checks} filter={computerFilter} onChange={setComputerFilter} />
+      )}
+
       {/* ── Session tab strip ── (hidden when the panel is maximized) */}
       {!maximized && (filteredSessions.length > 0 || remoteFrames.length > 0) && (
         <div className={`${styles.sessionTabStrip}${roomDrag.draggingId || pinnedDrag.draggingId ? ` ${styles.roomDragActive}` : ''}`}>
@@ -845,7 +919,8 @@ export default function SessionSwitcher({
                   onToggleCollapse={togglePinnedRoomCollapsed}
                   count={item.sessions.length}
                 >
-                  {pinnedCards(item.sessions)}
+                  {pinnedGroups ? roomGroupRows('Pinned', pinnedGroups, pinnedCards) : pinnedCards(item.sessions)}
+                  {computerFilter === 'all' && <RemoteBuiltinCards kind="pinned" vertical={isVertical} />}
                 </BuiltinFrame>
               );
             }
@@ -854,19 +929,24 @@ export default function SessionSwitcher({
                 <BuiltinFrame
                   key={RECENT_FRAME_KEY}
                   label="Recent"
-                  title={recentFrameTitle(sessionSortMode, recentRoomExpanded && recentHasMore)}
+                  title={recentFrameTitle(sessionSortMode, recentRoomExpanded && recentHasMore, recentRoomOrder)}
                   className={styles.recentRoomGroup}
                   collapsed={recentRoomCollapsed}
                   onToggleCollapse={toggleRecentRoomCollapsed}
                   count={item.sessions.length}
-                  headerControl={(recentHasMore || recentPutDown.length > 0) ? (
+                  headerControl={(item.sessions.length > 1 || recentHasMore || recentPutDown.length > 0) ? (
                     <>
+                      {/* Order only means something with two cards or more (Dec 18 2026). */}
+                      {item.sessions.length > 1 && <RecentOrderToggle />}
                       {recentHasMore && <RecentLimitToggle />}
                       <RecentPutDownMenu sessions={recentPutDown} />
                     </>
                   ) : undefined}
                 >
-                  {copyCards(item.sessions, { putDown: true })}
+                  {isVertical
+                    ? roomGroupRows('Recent', groupByRoom(item.sessions, roomsListed, 'first'), (list) => copyCards(list, { putDown: true, showPath: false }))
+                    : copyCards(item.sessions, { putDown: true })}
+                  {computerFilter === 'all' && <RemoteBuiltinCards kind="recent" vertical={isVertical} />}
                 </BuiltinFrame>
               );
             }

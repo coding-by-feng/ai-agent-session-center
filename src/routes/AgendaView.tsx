@@ -7,13 +7,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAgendaStore } from '@/stores/agendaStore';
 import { readAgendaPrefs, useAgendaViewStore } from '@/stores/agendaViewStore';
 import { useUiStore } from '@/stores/uiStore';
+import { useRoomStore } from '@/stores/roomStore';
 import { useAgendaKeys } from '@/hooks/useAgendaKeys';
 import AgendaFilterBar from '@/components/agenda/AgendaFilterBar';
 import AgendaFocusSection from '@/components/agenda/AgendaFocusSection';
 import AgendaSuperfocus from '@/components/agenda/AgendaSuperfocus';
 import AgendaQueueDialog, { AGENDA_QUEUE_MODAL } from '@/components/agenda/AgendaQueueDialog';
 import AgendaLinkDialog, { AGENDA_LINK_MODAL } from '@/components/agenda/AgendaLinkDialog';
-import AgendaTaskCard from '@/components/agenda/AgendaTaskCard';
+import AgendaTaskCard, { type AgendaNest } from '@/components/agenda/AgendaTaskCard';
 import AgendaReorderList from '@/components/agenda/AgendaReorderList';
 import type { AgendaOrderSection } from '@/lib/agendaOrder';
 import AgendaTaskEditor, { AGENDA_EDITOR_MODAL } from '@/components/agenda/AgendaTaskEditor';
@@ -22,6 +23,9 @@ import SectionHeader from '@/components/ui/SectionHeader';
 import EmptyState from '@/components/ui/EmptyState';
 import Button from '@/components/ui/Button';
 import { buildAgendaBoard, type AgendaBoardGroup } from '@/lib/agendaBoard';
+import { childrenIndex, nestRows, subtreeProgress } from '@/lib/agendaTree';
+import { IS_LITE } from '@/lib/edition';
+import { useAgendaMediaStore } from '@/stores/agendaMediaStore';
 import type { AgendaTask } from '@/types';
 import styles from '@/styles/modules/Agenda.module.css';
 
@@ -37,7 +41,10 @@ export default function AgendaView() {
   const filter = useAgendaStore((s) => s.filter);
   const fetchTasks = useAgendaStore((s) => s.fetchTasks);
   const setFilter = useAgendaStore((s) => s.setFilter);
-  const { quick, groupBy, layout, dialogTaskId, superfocusMode, setPrefs, setDialogTask } = useAgendaViewStore();
+  const { quick, groupBy, room, layout, dialogTaskId, superfocusMode, setPrefs, setDialogTask } = useAgendaViewStore();
+  const foldedTasks = useAgendaViewStore((s) => s.foldedTasks);
+  const toggleTaskFold = useAgendaViewStore((s) => s.toggleTaskFold);
+  const rooms = useRoomStore((s) => s.rooms);
   const activeModal = useUiStore((s) => s.activeModal);
   const openModal = useUiStore((s) => s.openModal);
 
@@ -52,6 +59,8 @@ export default function AgendaView() {
     const { sortBy, tag, showCompleted } = readAgendaPrefs();
     setFilter({ sortBy, tag, showCompleted });
     void fetchTasks();
+    // The cards' attachments (Dec 19 2026): one list for all tasks.
+    if (!IS_LITE) void useAgendaMediaStore.getState().load();
   }, [fetchTasks, setFilter]);
 
   useEffect(() => {
@@ -66,9 +75,19 @@ export default function AgendaView() {
   }, []);
 
   const board = useMemo(
-    () => buildAgendaBoard(tasks.values(), filter, { quick, groupBy }, now),
-    [tasks, filter, quick, groupBy, now],
+    () => buildAgendaBoard(tasks.values(), filter, { quick, groupBy, room, rooms }, now),
+    [tasks, filter, quick, groupBy, room, rooms, now],
   );
+
+  // Subtasks (Dec 19 2026, agendaTree.ts): done/total under each task counts every task, not just the shown ones.
+  const tree = useMemo(() => {
+    const index = childrenIndex(tasks.values());
+    return { index, progress: (id: string) => subtreeProgress(index, tasks, id) };
+  }, [tasks]);
+  const onAddSubtask = useCallback((id: string) => {
+    useAgendaViewStore.getState().setSubtaskOf(id);
+    addRef.current?.focus();
+  }, []);
 
   const openDialog = useCallback((modal: string, id: string) => {
     const task = useAgendaStore.getState().tasks.get(id);
@@ -92,22 +111,42 @@ export default function AgendaView() {
 
   const clearFilters = () => {
     setFilter({ search: '', priority: 'all', tag: 'all' });
-    setPrefs({ quick: 'all', tag: 'all' });
+    setPrefs({ quick: 'all', tag: 'all', room: 'all' });
   };
 
   // Dec 8 2026: FOCUS is always in the dragged order; the list only in the Manual sort (else the sort would undo a drop).
-  const list = (items: AgendaTask[], id?: string, section?: AgendaOrderSection) => (
-    <AgendaReorderList
-      id={id}
-      tasks={items}
-      section={section}
-      layout={layout}
-      className={layout === 'list' ? styles.taskRows : styles.taskList}
-      renderTask={(task, draggable) => (
-        <AgendaTaskCard task={task} now={now} layout={layout} draggable={draggable} onEdit={onEdit} onQueue={onQueue} onLink={onLink} />
-      )}
-    />
-  );
+  // Dec 19 2026: the list nests each task's subtasks under it (Focus stays flat: single tasks to act on now).
+  const list = (items: AgendaTask[], id?: string, section?: AgendaOrderSection) => {
+    const rows = section === 'focus' ? null : nestRows(items, (taskId) => foldedTasks.has(taskId));
+    const rowOf = new Map((rows ?? []).map((r) => [r.task.id, r]));
+    return (
+      <AgendaReorderList
+        id={id}
+        tasks={rows ? rows.map((r) => r.task) : items}
+        section={section}
+        layout={layout}
+        className={layout === 'list' ? styles.taskRows : styles.taskList}
+        renderTask={(task, draggable) => {
+          const row = rowOf.get(task.id);
+          const progress = tree.progress(task.id);
+          const nest: AgendaNest | undefined = row ? {
+            depth: row.depth,
+            hasChildren: (tree.index.get(task.id)?.length ?? 0) > 0,
+            folded: foldedTasks.has(task.id),
+            done: progress.done,
+            total: progress.total,
+            parentTitle: row.detached && task.parentId ? tasks.get(task.parentId)?.title : undefined,
+          } : undefined;
+          return (
+            <AgendaTaskCard
+              task={task} now={now} layout={layout} draggable={draggable} onEdit={onEdit} onQueue={onQueue} onLink={onLink}
+              nest={nest} onToggleFold={toggleTaskFold} onAddSubtask={onAddSubtask}
+            />
+          );
+        }}
+      />
+    );
+  };
 
   const section = ({ id, label, tasks: items }: AgendaBoardGroup) => {
     const isCollapsed = collapsed.has(id);
@@ -129,7 +168,7 @@ export default function AgendaView() {
     );
   };
 
-  const filtersActive = filter.search !== '' || filter.priority !== 'all' || filter.tag !== 'all' || quick !== 'all';
+  const filtersActive = filter.search !== '' || filter.priority !== 'all' || filter.tag !== 'all' || quick !== 'all' || room !== 'all';
   const showCompleted = filter.showCompleted && board.completedTasks.length > 0;
   const nothingBelow = board.groups.length === 0 && !showCompleted;
 

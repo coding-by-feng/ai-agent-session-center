@@ -1,10 +1,10 @@
-// The Cloud account dialog's Agenda card (Dec 8 2026): the switch, the first-time choice and the status line.
-import { act, fireEvent, render, screen } from '@testing-library/react';
+// The Cloud account dialog's Agenda card (Dec 8 2026): the status line. Dec 19 2026: no switch, no Sync now.
+import { act, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import CloudAgendaSync from './CloudAgendaSync';
 import { agendaSyncLine } from '@/lib/agendaSyncLine';
 import { CloudContext, type CloudSession } from './cloudSession';
-import { agendaSyncApi, AgendaSyncApiError } from '@/lib/agendaSyncApi';
+import { agendaSyncApi } from '@/lib/agendaSyncApi';
 import type { AgendaSyncStatus } from '@/types/agendaSync';
 import type { CloudStatus } from '@/types/cloud';
 
@@ -43,63 +43,31 @@ describe('agendaSyncLine', () => {
 });
 
 describe('CloudAgendaSync', () => {
-  it('is off by default, and asks how to start before turning on', async () => {
-    vi.spyOn(agendaSyncApi, 'status').mockResolvedValue(OFF);
-    const enable = vi.spyOn(agendaSyncApi, 'enable').mockResolvedValue(ON);
-    await show();
-    const box = screen.getByRole('checkbox', { name: 'Sync the agenda with this account' });
-    expect(box).not.toBeChecked();
-    fireEvent.click(box);
-    expect(enable).not.toHaveBeenCalled();
-    expect(screen.getByRole('group', { name: 'How this Mac starts syncing' })).toBeInTheDocument();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Merge' })); });
-    expect(enable).toHaveBeenCalledWith('merge');
-    expect(screen.getByRole('checkbox', { name: 'Sync the agenda with this account' })).toBeChecked();
-    expect(screen.queryByRole('group', { name: 'How this Mac starts syncing' })).toBeNull();
-  });
-
-  it('Cancel leaves it off', async () => {
-    vi.spyOn(agendaSyncApi, 'status').mockResolvedValue(OFF);
-    const enable = vi.spyOn(agendaSyncApi, 'enable');
-    await show();
-    fireEvent.click(screen.getByRole('checkbox'));
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.getByRole('checkbox')).not.toBeChecked();
-    expect(enable).not.toHaveBeenCalled();
-  });
-
-  it('turns off straight away and offers Sync now while on', async () => {
+  it('shows only how sync is going: no switch, no Sync now, nothing to choose', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(NOW);
     vi.spyOn(agendaSyncApi, 'status').mockResolvedValue(ON);
-    const disable = vi.spyOn(agendaSyncApi, 'disable').mockResolvedValue(OFF);
-    const syncNow = vi.spyOn(agendaSyncApi, 'syncNow').mockResolvedValue(ON);
     await show();
-    expect(screen.getByRole('status').textContent).toMatch(/^Synced \d+ (min|h|d) ago|^Synced just now/);
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Sync now' })); });
-    expect(syncNow).toHaveBeenCalled();
-    await act(async () => { fireEvent.click(screen.getByRole('checkbox')); });
-    expect(disable).toHaveBeenCalled();
-    expect(screen.getByRole('checkbox')).not.toBeChecked();
+    expect(screen.getByRole('status').textContent).toBe('Synced 2 min ago');
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
-  it('can\'t be turned on while signed out', async () => {
-    vi.spyOn(agendaSyncApi, 'status').mockResolvedValue(OFF);
+  it('says it is starting before its first round', async () => {
+    vi.spyOn(agendaSyncApi, 'status').mockResolvedValue({ ...OFF, state: 'pending' });
+    await show();
+    expect(screen.getByRole('status').textContent).toBe('Starting…');
+  });
+
+  it('asks to sign in while signed out', async () => {
+    vi.spyOn(agendaSyncApi, 'status').mockResolvedValue({ ...OFF, state: 'paused', message: 'Signed out. The agenda syncs once this Mac signs in to AASC Cloud.' });
     await show({ connection: null, state: 'disconnected', lastError: null });
-    expect(screen.getByRole('checkbox')).toBeDisabled();
-    expect(screen.getByText('Sign in above to sync the agenda.')).toBeInTheDocument();
+    expect(screen.getByRole('status').textContent).toBe('Sign in above to sync the agenda.');
+    expect(screen.queryByText(/Signed out\./)).toBeNull();
   });
 
-  it('shows a refusal as an alert', async () => {
-    vi.spyOn(agendaSyncApi, 'status').mockResolvedValue(OFF);
-    vi.spyOn(agendaSyncApi, 'enable').mockRejectedValue(new AgendaSyncApiError('disconnected', 'Sign in to AASC Cloud first.'));
+  it('shows the engine\'s message under the line', async () => {
+    vi.spyOn(agendaSyncApi, 'status').mockResolvedValue({ ...ON, message: '1 task can’t sync (an id, tag or date AASC Cloud doesn’t take); it stays on this Mac.' });
     await show();
-    fireEvent.click(screen.getByRole('checkbox'));
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Use the account’s tasks' })); });
-    expect(screen.getByRole('alert').textContent).toBe('Sign in to AASC Cloud first.');
-  });
-
-  it('shows why sync stopped after an account switch', async () => {
-    vi.spyOn(agendaSyncApi, 'status').mockResolvedValue({ ...OFF, accountChanged: true, message: 'This Mac signed in to a different account, so agenda sync stopped. Turn it on again to choose how.' });
-    await show();
-    expect(screen.getByText(/signed in to a different account/)).toBeInTheDocument();
+    expect(screen.getByText(/can’t sync/)).toBeInTheDocument();
   });
 });

@@ -124,7 +124,7 @@ async function sendToTerminal(
   // Auto-Enter submits with a SEPARATE Enter keystroke — concatenating "\r" onto
   // the text makes the TUI insert a newline instead of submitting. See
   // sendPromptToTerminal; image paths need the longer pause (submitDelayFor).
-  const sent = await sendPromptToTerminal(terminalId, textToSend, autoEnter, submitDelayFor(imageCount));
+  const sent = await sendPromptToTerminal(terminalId, textToSend, autoEnter, submitDelayFor(imageCount, textToSend.length));
   // Lets the CONVERSATION tab badge this prompt as queue-sent (queueSentLog.ts).
   // With Auto-Enter off the text is only typed, not sent, so it is not recorded.
   if (sent && autoEnter) recordQueueSent(item.sessionId, { text: promptText, sentAt: Date.now() });

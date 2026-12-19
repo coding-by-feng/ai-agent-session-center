@@ -143,7 +143,15 @@ export interface PublicationPlan {
     sourceDigest: string;
     baseVersion: number | null;
   }[];
-  blocked: { catalogId: string; reason: string }[];
+  /** `secretLines` (Dec 18 2026): a "possible secret" refusal's lines the person may mark not secret. */
+  blocked: { catalogId: string; reason: string; secretLines?: SecretLine[] }[];
+}
+/** One flagged line of a refused file (server/resourcePackages/secretHits.ts); `id` names nothing. */
+export interface SecretLine {
+  file: string;
+  line: number;
+  excerpt: string | null;
+  id: string;
 }
 export interface InstallPlan {
   id: string;
@@ -217,7 +225,27 @@ export const PublicationPlanSchema: z.ZodType<PublicationPlan> = z
       )
       .max(2000),
     blocked: z
-      .array(z.object({ catalogId: z.string().max(1024), reason: z.string().max(4096) }).strict())
+      .array(
+        z
+          .object({
+            catalogId: z.string().max(1024),
+            reason: z.string().max(4096),
+            secretLines: z
+              .array(
+                z
+                  .object({
+                    file: z.string().max(4096),
+                    line: z.number().int().positive(),
+                    excerpt: z.string().max(4096).nullable(),
+                    id: z.string().regex(/^[a-f0-9]{32}$/),
+                  })
+                  .strict(),
+              )
+              .max(50)
+              .optional(),
+          })
+          .strict(),
+      )
       .max(2000),
   })
   .strict();

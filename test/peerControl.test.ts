@@ -38,7 +38,8 @@ describe('levels', () => {
     expect(store.levelOf('c1')).toBe('off'); // an unknown level is no level
   });
 
-  it('keeps a level, and off removes the computer', () => {
+  // Dec 19 2026: off is kept, since an account computer with no grant reads as its defaults (centrals read).
+  it('keeps a level, and keeps off as off', () => {
     const store = createPeerLevelStore(dir);
     store.set('c1', 'Air', 'read', 5);
     store.set('c2', 'Mini', 'read', 6);
@@ -49,7 +50,8 @@ describe('levels', () => {
     ]);
     store.set('c1', 'Air', 'off');
     expect(store.levelOf('c1')).toBe('off');
-    expect(store.list().map((g) => g.computerId)).toEqual(['c2']);
+    expect(store.list().find((g) => g.computerId === 'c1')?.level).toBe('off');
+    expect(store.levelsOf('c1', 'account').central).toBe('off');
   });
 
   it('does not take a key from Object.prototype as a level', () => {
@@ -107,7 +109,8 @@ describe('activity', () => {
 describe('what another computer is told about a session', () => {
   const rooms = [makeRoom('r1', ['s1'], 'Backend')];
 
-  it('names its room, not the room id, and leaves out every field it does not list', () => {
+  // Dec 19 2026: the room id, pin, Proceed, remark and dialog join the row, so another computer can act on the card.
+  it('names its room, and leaves out every field it does not list', () => {
     const s = makeSession('s1', {
       title: 'API work',
       remoteVisible: true,
@@ -117,7 +120,8 @@ describe('what another computer is told about a session', () => {
     expect(row.room).toBe('Backend');
     expect(JSON.stringify(row)).not.toContain('hunter2');
     expect(Object.keys(row).sort()).toEqual(
-      ['contextPct', 'cli', 'effort', 'handsOff', 'id', 'isCentral', 'lastActivityAt', 'model', 'needsYou', 'project', 'queueCount', 'room', 'shortId', 'status', 'title'].sort(),
+      ['contextPct', 'cli', 'effort', 'handsOff', 'id', 'isCentral', 'lastActivityAt', 'model', 'needsYou', 'project', 'queueCount', 'room', 'shortId', 'status', 'title',
+        'pinned', 'proceed', 'remark', 'roomId', 'roomPath', 'request'].sort(),
     );
   });
 
@@ -130,7 +134,7 @@ describe('what another computer is told about a session', () => {
     const d = peerSessionDetail(s, []);
     expect(d.lastPrompt).toEqual({ text: 'newest prompt', at: 2 });
     expect(d.lastAnswer?.text).toHaveLength(PEER_TEXT_MAX);
-    expect(d.request).toEqual({ kind: 'permission', tool: 'Bash', text: 'rm -rf build', options: [] });
+    expect(d.request).toEqual({ id: 'r', kind: 'permission', tool: 'Bash', text: 'rm -rf build', options: [], questions: [], canAlwaysAllow: false, canType: false });
   });
 });
 
@@ -190,7 +194,7 @@ describe('the router', () => {
   describe('for this computer’s owner', () => {
     it('lists the paired computers at off, and keeps a level the owner sets', async () => {
       let body = await (await get('/computers', owner)).json();
-      expect(body.data.computers).toEqual([{ computerId: 'c1', label: 'Air', level: 'off', lastSeenAt: 10, lastUsedAt: null }]);
+      expect(body.data.computers).toEqual([{ computerId: 'c1', label: 'Air', level: 'off', people: 'read', origin: 'code', lastSeenAt: 10, lastUsedAt: null }]);
       const put = await fetch(`${base}/computers/c1`, { method: 'PUT', headers: owner, body: JSON.stringify({ level: 'read' }) });
       expect(put.status).toBe(200);
       body = await (await get('/computers', owner)).json();

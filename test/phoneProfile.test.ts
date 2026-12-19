@@ -997,11 +997,14 @@ describe('a paired phone through the API', () => {
   });
 });
 
-describe('a password sign-in keeps the dashboard’s full power', () => {
-  it('passes the profile untouched', async () => {
+describe('a password sign-in passes the phone profile untouched', () => {
+  // Plan 18 F-1, narrowed Dec 19 2026: the phone profile still doesn't apply, but a remote sign-in starts a
+  // session only under this Mac's home folder (this test's folders are in the system temp folder: refused).
+  it('is not held to the phone rules, but starts no session outside home', async () => {
     const res = await call('POST', '/terminals', IPAD, { workingDir: other, command: 'bash', forceNew: true });
-    expect(res.status).toBe(200);
-    expect(pty.created).toEqual([{ command: 'bash', workingDir: other }]);
+    expect(res.status).toBe(403);
+    expect(res.json.code).toBe('FOLDER_NOT_ALLOWED');
+    expect(pty.created).toEqual([]);
     expect((await call('GET', `/files/read?${q({ root: project, path: 'keys/id_ed25519' })}`, IPAD)).status).toBe(200);
   });
 

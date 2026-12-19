@@ -194,11 +194,12 @@
 .splitToggle:hover { color: var(--accent-text, var(--accent-cyan)); background: rgba(0, 229, 255, 0.1); }
 .splitToggle[data-open] { color: var(--accent-text, var(--accent-cyan)); background: rgba(0, 229, 255, 0.1); }
 
-/* The PROJECT / BROWSER tab's layout menu (TabLayoutMenu, Dec 16 2026): portaled to <body>, fixed, placed and
-   clamped by the component. */
+/* The PROJECT tab's layout menu (TabLayoutMenu, Dec 16 2026): portaled to <body>, fixed, placed and
+   clamped by the component. It shares the portal-menu layer: at 60 it opened under .detailOverlay
+   (100) and the icon looked dead (Dec 19 2026, TabLayoutMenu.stacking.test.ts). */
 .tabLayoutMenu {
   position: fixed;
-  z-index: 60;
+  z-index: var(--z-portal-menu, 10000);
   min-width: 240px;
   padding: 4px;
   border: 1px solid var(--border-color, rgba(255, 255, 255, 0.12));
@@ -1034,20 +1035,14 @@
 .switcherPanelButtons:empty {
   display: none;
 }
-/* The session's own ✎ Rename and ☠ Kill on the rail's usage line (Dec 17 2026), before the panel's buttons, which a
-   rule sets apart. The group takes the free space's left end (margin-left: auto); the panel buttons follow it. */
+/* The session's own ✎ Rename, 📍 Pin and ☠ Kill in the rail: a line of their own under the usage chips (Dec 19 2026;
+   on the usage line Dec 17–19, where they squeezed the disk chip). Kill keeps its 8px gap (.switcherKillBtn). */
 .switcherSessionButtons {
-  display: inline-flex;
+  display: flex;
+  flex: 0 0 100%;
   align-items: center;
-  margin-left: auto;
-}
-.switcherSessionButtons + .switcherPanelButtons {
-  margin-left: 0;
-  padding-left: 0;
-  border-left: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
-}
-.switcherSessionButtons + .switcherPanelButtons:empty {
-  display: none;
+  gap: 2px;
+  min-width: 0;
 }
 /* The Agenda button (Dec 5 2026) carries the open-task count as a small pill on its corner, so the button
    keeps the size of « ⌂ − beside it. The wrapper is the flex item (Tooltip wraps the button in a span). */
@@ -3686,3 +3681,16 @@
   font-size: 11px;
   overflow-wrap: break-word;
 }
+
+/* ── PINNED / RECENT under their rooms (Dec 19 2026, builtinFrameGroups.ts): left rail only ── */
+.frameRoomGroup { display: flex; flex-direction: column; gap: inherit; min-width: 0; padding-left: calc(8px * var(--room-depth, 0)); }
+.frameRoomLabel { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 4px 4px 0; color: var(--text-secondary); font-size: 10px; font-weight: 600; letter-spacing: 0.04em; }
+.frameRoomName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.frameRoomDotHollow { flex: none; width: 6px; height: 6px; border: 1px solid var(--text-secondary); border-radius: 50%; }
+/* Each row folds its cards (Dec 19 2026): the label is the button. */
+button.frameRoomLabel { width: 100%; min-height: 24px; margin: 0; border: 0; border-radius: 4px; background: none; font-family: inherit; text-align: left; cursor: pointer; transition: background-color 150ms, color 150ms; }
+button.frameRoomLabel:hover { background: var(--bg-hover, rgba(255, 255, 255, 0.06)); color: var(--text-primary); }
+button.frameRoomLabel:active { background: var(--bg-active, rgba(255, 255, 255, 0.1)); }
+button.frameRoomLabel:focus-visible { outline: 2px solid var(--accent-cyan, #00e5ff); outline-offset: 1px; }
+.frameRoomCount { flex: none; margin-left: auto; padding: 0 4px; font-weight: 500; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { button.frameRoomLabel { transition: none; } }

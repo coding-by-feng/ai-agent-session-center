@@ -34,9 +34,19 @@ export function normalizeSent(text: string): string {
   return text.replace(/\[Image #\d+\]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
+/**
+ * A photo sent with a prompt is typed as its file path on the Mac (`/tmp/claude-queue-images/queue-img-…`, see
+ * server/queueImages.ts), after the text, so the CLI's row carries the paths (Dec 18 2026).
+ */
+const QUEUE_IMAGE_PATH_RE = /(?:\/private)?\/tmp\/claude-queue-images\/queue-img-\d+-[a-z0-9]+\.[A-Za-z0-9_]+/g;
+
+function queueImageCount(entry: ChatEntry): number {
+  return entry.kind === 'user' ? (entry.text.match(QUEUE_IMAGE_PATH_RE)?.length ?? 0) : 0;
+}
+
 function rowText(entry: ChatEntry): string | null {
   // A long paste comes back wrapped in <pasted_content> (an older Mac's server does not unwrap it).
-  if (entry.kind === 'user') return normalizeSent(unwrapPastedContent(entry.text));
+  if (entry.kind === 'user') return normalizeSent(unwrapPastedContent(entry.text).replace(QUEUE_IMAGE_PATH_RE, ' '));
   if (entry.kind === 'command') {
     const name = entry.name.startsWith('/') ? entry.name : `/${entry.name}`;
     return normalizeSent(`${name} ${entry.args ?? ''}`);
@@ -49,8 +59,9 @@ function answers(entry: ChatEntry, send: PendingSend): boolean {
   const text = rowText(entry);
   if (text === null) return false;
   const sent = normalizeSent(send.text);
-  if (sent === '') return entry.kind === 'user' && (entry.images ?? 0) > 0 && text === '';
-  return text === sent;
+  if (sent === '') return entry.kind === 'user' && ((entry.images ?? 0) > 0 || queueImageCount(entry) > 0) && text === '';
+  // Spaces aside: where the CLI cut a long paste, a line break of the original can be lost or one added.
+  return text === sent || text.replace(/\s/g, '') === sent.replace(/\s/g, '');
 }
 
 /** The sends still waiting for their row, in the order they were sent. */

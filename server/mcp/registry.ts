@@ -266,15 +266,12 @@ export const SELF_TOOLS: ReadonlySet<string> = new Set([
   'queue_get', 'queue_sent', 'queue_add_item', 'queue_edit_item', 'queue_remove_item', 'queue_move_item', 'queue_set_paused',
   'snippet_list', 'snippet_use',
   'note_list', 'note_add', 'note_update',
-  'agenda_list', 'agenda_add',
+  // Dec 18 2026: the /aasc-agenda skill marks done and links this session (agendaLinks.ts: itself only).
+  'agenda_list', 'agenda_add', 'agenda_update', 'agenda_toggle', 'agenda_link_session', 'agenda_unlink_session',
   'memory_list', 'scope_get', 'confirm_wait',
   // Other sessions (Dec 15 2026, selfReach.ts).
   'chat_read', 'chat_last_answer', 'prompt_send', 'session_create',
   'task_delegate', 'task_wait', 'task_get', 'task_list', 'task_cancel',
-  // Its own browser (Dec 14 2026, tools/browser.ts): every browser_* tool acts on the caller's own session's browser.
-  'browser_tabs', 'browser_open', 'browser_switch', 'browser_close', 'browser_navigate', 'browser_back', 'browser_forward',
-  'browser_reload', 'browser_snapshot', 'browser_text', 'browser_screenshot', 'browser_click', 'browser_type', 'browser_press',
-  'browser_copy', 'browser_rename',
 ]);
 
 /** What the agenda central has beside the `agenda` toolset. */

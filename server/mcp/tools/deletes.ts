@@ -16,6 +16,7 @@
 //     not ended is refused before anything is read: it is closed first (session_close), so its row stops growing.
 // Every rule a central must obey is in the description (Ruling 65), and what it acts on is in `data` (Ruling 66).
 
+import { assertTaskInReach, taskInReachOrThrow } from './agendaReach.js';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { SESSION_STATUS } from '../../constants.js';
@@ -213,9 +214,8 @@ export const agendaDeleteTool = defineTool({
   phase: 5,
   input: { id: TASK_ID },
   async confirm(args, ctx): Promise<ConfirmAsk> {
-    const tasks = records(unwrap<unknown>(await ctx.client.get('/agenda')));
-    const task = tasks.find((t) => str(t.id) === args.id);
-    if (task === undefined) throw noSuchTask();
+    // A room session reaches only its room's tasks (agendaReach.ts).
+    const task = await taskInReachOrThrow(ctx, args.id);
     return {
       summary: `delete agenda task ${plain(args.id, 8)} (${GONE})`,
       detail: cardText(str(task.title), str(task.description)),
@@ -223,6 +223,7 @@ export const agendaDeleteTool = defineTool({
     };
   },
   async run(args, ctx) {
+    await assertTaskInReach(ctx, args.id);
     const answer = await ctx.client.del(`/agenda/${seg(args.id)}`);
     if (answer.status === 404) throw noSuchTask();
     unwrap<unknown>(answer);

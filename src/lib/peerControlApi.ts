@@ -5,13 +5,21 @@
  */
 import { z } from 'zod';
 
-/** `ask` (R2, Dec 10 2026) includes `read`: its centrals may also send a shared session a question and read the answer. */
-export type PeerLevel = 'off' | 'read' | 'ask' | 'act';
+/**
+ * One ladder, each level including the ones before it: `ask` (R2, Dec 10 2026) sends prompts, `act` (R3) changes a
+ * session, `manage` (Dec 19 2026) ends, archives, restarts or switches its agent.
+ */
+export const PEER_LEVELS = ['off', 'read', 'ask', 'act', 'manage'] as const;
+export type PeerLevel = (typeof PEER_LEVELS)[number];
 
 const ComputerSchema = z.object({
   computerId: z.string(),
   label: z.string(),
-  level: z.enum(['off', 'read', 'ask', 'act']),
+  /** Its centrals' level. */
+  level: z.enum(PEER_LEVELS),
+  /** Dec 19 2026: a person at that computer's window. Absent from an older server. */
+  people: z.enum(PEER_LEVELS).optional(),
+  origin: z.enum(['account', 'code']).optional(),
   lastSeenAt: z.number().nullable(),
   lastUsedAt: z.number().nullable(),
 });
@@ -31,11 +39,12 @@ export async function loadPeerLevels(signal?: AbortSignal): Promise<Map<string, 
   }
 }
 
-export async function setPeerLevel(computerId: string, level: PeerLevel): Promise<void> {
+/** Set its centrals' level (`level`) or its people's (`people`). */
+export async function setPeerLevel(computerId: string, change: { level?: PeerLevel; people?: PeerLevel }): Promise<void> {
   const res = await fetch(`/api/peer-control/computers/${encodeURIComponent(computerId)}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ level }),
+    body: JSON.stringify(change),
   });
-  if (!res.ok) throw new Error('Could not change what that computer’s centrals may do here. Try again.');
+  if (!res.ok) throw new Error('Could not change what that computer may do here. Try again.');
 }

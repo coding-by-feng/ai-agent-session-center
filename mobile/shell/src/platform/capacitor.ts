@@ -80,10 +80,12 @@ const CallAudioNative = registerPlugin<CallAudioPlugin>('CallAudio');
 interface ComputerViewsPlugin {
   open(options: { id: string; url: string }): Promise<void>;
   preload(options: { id: string; url: string }): Promise<void>;
+  tell?(options: { id: string; computers: string }): Promise<{ told?: boolean }>;
   show(options: { id: string }): Promise<{ shown?: boolean }>;
   hideAll(): Promise<void>;
   drop(options: { id: string }): Promise<void>;
-  addListener(event: 'shell', listener: (data: { url?: string | null }) => void): Promise<{ remove(): Promise<void> }>;
+  addListener(event: 'shell', listener: (data: { url?: string | null; from?: string | null }) => void): Promise<{ remove(): Promise<void> }>;
+  addListener(event: 'front', listener: (data: { id?: string | null }) => void): Promise<{ remove(): Promise<void> }>;
 }
 const ComputerViewsNative = registerPlugin<ComputerViewsPlugin>('ComputerViews');
 
@@ -94,7 +96,12 @@ const views: ComputerViews = {
   show: async (id) => (await ComputerViewsNative.show({ id })).shown === true,
   hideAll: () => ComputerViewsNative.hideAll(),
   drop: (id) => ComputerViewsNative.drop({ id }),
-  onShell: (listener) => void ComputerViewsNative.addListener('shell', (data) => { if (typeof data?.url === 'string') listener(data.url); }),
+  // Dec 19 2026: an app build without `tell` rejects the call; the pages then keep the list they loaded with.
+  tell: async (id, computers) => (await ComputerViewsNative.tell?.({ id, computers }).catch(() => null))?.told === true,
+  onShell: (listener) => void ComputerViewsNative.addListener('shell', (data) => {
+    if (typeof data?.url === 'string') listener(data.url, typeof data.from === 'string' && data.from ? data.from : null);
+  }),
+  onFront: (listener) => void ComputerViewsNative.addListener('front', (data) => { if (typeof data?.id === 'string' && data.id) listener(data.id); }),
 };
 
 const urlOf = (res: { url?: string | null } | undefined): string | null => (typeof res?.url === 'string' ? res.url : null);

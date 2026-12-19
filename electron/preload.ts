@@ -53,33 +53,6 @@ const api: ElectronAPI = {
 
   // ── Pop a whole session out into its own native window ──
   openSessionWindow: (opts) => ipcRenderer.invoke('window:open-session', opts),
-  // ── The session BROWSER tab's page in its own window (no preload, own partition: browserPane.ts) ──
-  openBrowserWindow: (opts) => ipcRenderer.invoke('window:open-browser', opts),
-  // ── Each session's own browser (Dec 14 2026, browserInstances.ts) ──
-  browserTabs: {
-    state:       (key)                 => ipcRenderer.invoke('browserTabs:state', key),
-    attach:      (key, bounds)         => ipcRenderer.invoke('browserTabs:attach', key, bounds),
-    bounds:      (key, bounds)         => ipcRenderer.invoke('browserTabs:bounds', key, bounds),
-    detach:      (key)                 => ipcRenderer.invoke('browserTabs:detach', key),
-    open:        (key, url)            => ipcRenderer.invoke('browserTabs:open', key, url),
-    switchTo:    (key, tabId)          => ipcRenderer.invoke('browserTabs:switch', key, tabId),
-    close:       (key, tabId)          => ipcRenderer.invoke('browserTabs:close', key, tabId),
-    navigate:    (key, tabId, url)     => ipcRenderer.invoke('browserTabs:navigate', key, tabId, url),
-    go:          (key, tabId, where)   => ipcRenderer.invoke('browserTabs:go', key, tabId, where),
-    rename:      (key, tabId, name)    => ipcRenderer.invoke('browserTabs:rename', key, tabId, name),
-    setAiNaming: (key, tabId, on)      => ipcRenderer.invoke('browserTabs:aiNaming', key, tabId, on),
-    copyUrl:     (key, tabId)          => ipcRenderer.invoke('browserTabs:copyUrl', key, tabId),
-    onChanged: (cb) => {
-      const handler = (_: unknown, state: Parameters<typeof cb>[0]) => cb(state)
-      ipcRenderer.on('browserTabs:changed', handler)
-      return () => { ipcRenderer.removeListener('browserTabs:changed', handler) }
-    },
-    onCommand: (cb) => {
-      const handler = (_: unknown, c: Parameters<typeof cb>[0]) => cb(c)
-      ipcRenderer.on('browserTabs:command', handler)
-      return () => { ipcRenderer.removeListener('browserTabs:command', handler) }
-    },
-  },
   returnToMain: () => ipcRenderer.invoke('window:return-to-main'),
   onReturnToList: (cb) => {
     const handler = () => cb()
@@ -110,6 +83,7 @@ const api: ElectronAPI = {
   // ── Remote computers: other AASC desktops paired like a phone ──
   remotes: {
     list:   ()         => ipcRenderer.invoke('remote:list'),
+    windowKey: ()      => ipcRenderer.invoke('remote:windowKey'),
     add:    (link)     => ipcRenderer.invoke('remote:add', link),
     check:  (id)       => ipcRenderer.invoke('remote:check', id),
     open:   (id, sessionId) => ipcRenderer.invoke('remote:open', id, sessionId),
@@ -118,6 +92,7 @@ const api: ElectronAPI = {
     // Plan 18: the computers on this computer's AASC Cloud account, and connecting to one without a link.
     accountMachines: ()          => ipcRenderer.invoke('remote:accountMachines'),
     accountConnect:  (machineId) => ipcRenderer.invoke('remote:accountConnect', machineId),
+    teamConnect:     (teamId, machineId) => ipcRenderer.invoke('remote:teamConnect', teamId, machineId),
     // Copy / Move a project to a paired computer (docs/plans/project-transfer.md).
     projectTransferStart:  (args) => ipcRenderer.invoke('remote:projectTransferStart', args),
     projectTransferCancel: (transferId, discard) => ipcRenderer.invoke('remote:projectTransferCancel', transferId, discard),

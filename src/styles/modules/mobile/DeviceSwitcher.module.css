@@ -101,3 +101,17 @@ button.chip:active .pill { background: var(--ph-fill-strong); }
 @media (prefers-reduced-motion: reduce) {
   .pill { transition: none; }
 }
+
+/* Dec 19 2026: how many sessions wait on you on that computer, as the app last read it. */
+.count {
+  flex: none;
+  min-width: 18px;
+  padding: 0 var(--ph-space-1);
+  border-radius: 9px;
+  background: var(--ph-danger);
+  color: var(--ph-on-danger);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}

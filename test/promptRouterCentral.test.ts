@@ -32,10 +32,13 @@ let book: CentralEscBook;
 let sends: Array<{ req: PromptRequest; finish: (r: PromptResult) => void }>;
 /** The terminals AASC has heard a hook from (sessionStore `terminalHeard`, Ruling P4-50). */
 let heard: Set<string>;
+/** Sessions shared with other devices now (peer control, Dec 19 2026). */
+let shared: Set<string>;
 
 beforeEach(async () => {
   sessions = new Map([['s1', { sessionId: 's1', terminalId: 'term-1', status: 'waiting' }]]);
   heard = new Set(['term-1']);
+  shared = new Set(['s1']);
   holder = null;
   book = createCentralEscBook(() => NOW);
   sends = [];
@@ -47,6 +50,7 @@ beforeEach(async () => {
       requireVisibleSession: (_req: Request, _res: Response, next: NextFunction) => next(),
       isLocal: () => true,
       remoteAccess: () => () => true,
+      stillShared: (id) => shared.has(id),
       clientIdOf: (req) => (typeof req.headers['x-aasc-client-id'] === 'string' ? req.headers['x-aasc-client-id'] : ''),
       getSession: (id) => sessions.get(id) ?? null,
       terminalExists: () => true,
@@ -315,5 +319,22 @@ describe('a card whose terminal never hooked (Ruling P4-50)', () => {
     expect(sends).toEqual([]);
     // A person's own prompt is unchanged.
     expect((await prompt('key-env-claude2', {}, 'desktop-1')).status).toBe(202);
+  });
+});
+
+// Peer control Part A security review (Dec 19 2026, M1): a person at a paired computer's window (`peer:`) arrives over
+// loopback, so this is "this Mac" to the route, but it may type only while the session stays shared.
+describe('a paired computer’s person’s prompt', () => {
+  it('stops before a keystroke once the session is no longer shared', async () => {
+    expect((await prompt('key-peer-unshared-1', {}, 'peer:c1aa0000')).status).toBe(202);
+    expect(sends[0].req.mayDrive?.('s1')).toBe(true);
+    shared.delete('s1');
+    await typeOn(sends[0]);
+    expect((await outcome('key-peer-unshared-1')).state).toBe('stopped');
+  });
+
+  it('a person on this Mac is not held to sharing', async () => {
+    expect((await prompt('key-local-person-1', {}, 'desk-1')).status).toBe(202);
+    expect(sends[0].req.mayDrive).toBeUndefined();
   });
 });

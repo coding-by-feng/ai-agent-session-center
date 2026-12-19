@@ -15,6 +15,8 @@ import { canRetry, readJson } from '@/lib/requestJson';
 import { uniqueProjectOptions } from '@/lib/projectOptions';
 import { focusSiblingAfterRemoval } from '@/lib/focusAfterRemoval';
 import { requestSessionResume } from '@/lib/sessionActions';
+import { groupArchivedByRoom, refileResumed, type ArchiveGroup } from '@/lib/sessionArchive';
+import { useRoomStore } from '@/stores/roomStore';
 import { formatDate, plural, sessionDuration, sessionName, statusChip } from '@/lib/historyFormat';
 import { useUiStore } from '@/stores/uiStore';
 import SessionDetailDialog from '@/components/history/SessionDetailDialog';
@@ -161,17 +163,56 @@ export default function HistoryView() {
 
   // Most rows are only in the history; the server resumes those as a new card, and leaves a session
   // that is still running alone (see `resumeFromHistory` in server/apiRouter.ts).
+  // An archived row comes back into the room it was archived from (src/lib/sessionArchive.ts), or into
+  // none when that room has been deleted since; either way it leaves Archived.
+  // One resume per row at a time: a second click (or Resume all) before the new card re-keys would open a second copy.
+  const resuming = useRef(new Set<string>());
+  const resumeOne = useCallback(async (sessionId: string): Promise<boolean> => {
+    if (resuming.current.has(sessionId)) return true;
+    resuming.current.add(sessionId);
+    try {
+      const result = await requestSessionResume(sessionId, undefined, authFetch);
+      showToast(result.message, !result.ok ? 'error' : result.alreadyRunning ? 'info' : 'success');
+      if (result.ok && result.terminalId && result.archiveRoom) {
+        const label = result.archiveRoom.path || result.archiveRoom.name;
+        const outcome = await refileResumed(result.terminalId, result.archiveRoom);
+        if (outcome === 'room-gone') showToast(`Its room, ${label}, was deleted: the session is in no room`, 'info');
+        else if (outcome === 'refused') showToast(`Couldn’t put it back in ${label}`, 'error');
+      }
+      return result.ok;
+    } catch (err) {
+      showToast((err as Error).message, 'error');
+      return false;
+    } finally {
+      resuming.current.delete(sessionId);
+    }
+  }, []);
+
   const handleResume = useCallback(
     async (sessionId: string) => {
-      try {
-        const result = await requestSessionResume(sessionId, undefined, authFetch);
-        showToast(result.message, !result.ok ? 'error' : result.alreadyRunning ? 'info' : 'success');
-      } catch (err) {
-        showToast((err as Error).message, 'error');
-      }
+      const ok = await resumeOne(sessionId);
+      if (ok) queryClient.invalidateQueries({ queryKey: ['db-sessions'] });
     },
-    [],
+    [resumeOne, queryClient],
   );
+
+  // One room's archived sessions, one at a time; stops at the first that fails (a full terminal budget
+  // answers 429) and says how far it got.
+  const handleResumeAll = useCallback(
+    async (group: ArchiveGroup) => {
+      let done = 0;
+      for (const row of group.rows) {
+        if (!(await resumeOne(row.id))) break;
+        done += 1;
+      }
+      if (done < group.rows.length) showToast(`Resumed ${done} of ${group.rows.length} from ${group.label}`, 'error');
+      queryClient.invalidateQueries({ queryKey: ['db-sessions'] });
+    },
+    [resumeOne, queryClient],
+  );
+
+  const rooms = useRoomStore((st) => st.rooms);
+  const liveRoomIds = useMemo(() => new Set(rooms.map((r) => r.id)), [rooms]);
 
   const projectOptions = useMemo<readonly NativeSelectOption[]>(
     () => [{ value: '', label: 'All' }, ...uniqueProjectOptions(projects)],
@@ -225,22 +266,35 @@ export default function HistoryView() {
         <EmptyState fill title="No sessions recorded yet" hint="Sessions appear here once an agent session has run." />
       );
     }
+    const listClass = layout === 'card' ? `${styles.list} ${styles.cardGrid}` : styles.list;
+    const rowsOf = (rows: readonly DbSessionRow[]) => rows.map((s) => (
+      <SessionRow
+        key={s.id}
+        session={s}
+        now={dataUpdatedAt}
+        onOpen={handleOpen}
+        onResume={handleResume}
+        onDelete={handleDelete}
+      />
+    ));
+    // Archived: grouped by the room each was archived from (this page's rows).
+    if (filters.status === 'archived') {
+      return (
+        <>
+          {isError && <StaleNote onRetry={canRetry(error) ? () => refetch() : undefined} />}
+          {groupArchivedByRoom(sessions, liveRoomIds).map((group) => (
+            <ArchiveGroupSection key={group.key || 'none'} group={group} partial={totalPages > 1} onResumeAll={handleResumeAll}>
+              <ul className={listClass} role="list">{rowsOf(group.rows)}</ul>
+            </ArchiveGroupSection>
+          ))}
+        </>
+      );
+    }
     return (
       <>
         {isError && <StaleNote onRetry={canRetry(error) ? () => refetch() : undefined} />}
         {/* role="list": Safari/VoiceOver drops list semantics once list-style is none. */}
-        <ul className={layout === 'card' ? `${styles.list} ${styles.cardGrid}` : styles.list} role="list">
-        {sessions.map((s) => (
-          <SessionRow
-            key={s.id}
-            session={s}
-            now={dataUpdatedAt}
-            onOpen={handleOpen}
-            onResume={handleResume}
-            onDelete={handleDelete}
-          />
-        ))}
-        </ul>
+        <ul className={listClass} role="list">{rowsOf(sessions)}</ul>
       </>
     );
   };
@@ -387,6 +441,51 @@ const SortArrowIcon = ({ descending }: { descending: boolean }) => (
     <polyline points={descending ? '19 12 12 19 5 12' : '5 12 12 5 19 12'} />
   </Icon>
 );
+
+// ---- Archived: one section per room ----------------------------------------
+
+function ArchiveGroupSection({ group, partial, onResumeAll, children }: {
+  group: ArchiveGroup;
+  /** More pages hold archived sessions: the group is this page's part of the room, and says so. */
+  partial: boolean;
+  onResumeAll: (group: ArchiveGroup) => Promise<void>;
+  children: ReactNode;
+}) {
+  const headingId = useId();
+  const [busy, setBusy] = useState(false);
+  const resumeAll = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await onResumeAll(group);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className={styles.archiveGroup} aria-labelledby={headingId} data-testid="archive-group">
+      <header className={styles.archiveGroupHeader}>
+        <h3 id={headingId} className={styles.archiveGroupTitle} title={group.label}>
+          {group.label}
+          {group.gone && <span className={styles.archiveGroupGone}> (deleted)</span>}
+        </h3>
+        <span className={styles.archiveGroupCount}>{plural(group.rows.length, 'session')}</span>
+        {group.rows.length > 1 && (
+          <Button
+            icon={<ResumeIcon />}
+            aria-describedby={headingId}
+            onClick={() => void resumeAll()}
+            disabled={busy}
+            aria-busy={busy || undefined}
+          >
+            {busy ? 'Resuming…' : partial ? `Resume these ${group.rows.length}` : 'Resume all'}
+          </Button>
+        )}
+      </header>
+      {children}
+    </section>
+  );
+}
 
 // ---- Session list ----------------------------------------------------------
 

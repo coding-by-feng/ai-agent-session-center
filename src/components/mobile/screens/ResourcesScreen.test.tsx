@@ -159,12 +159,14 @@ describe('Resources → Library', () => {
     expect(await screen.findByText('Your Mac is scanning its resources…')).toBeTruthy();
   });
 
-  it('offers two tabs, Library and Projects, and never asks the Mac for Cloud sync', async () => {
+  // Dec 19 2026 (plan D13): no Sync tab still, but the Library reads Cloud sync once for its Sync now line.
+  it('offers two tabs, Library and Projects, and reads Cloud sync once for the Sync now line', async () => {
     render(<ResourcesScreen tab="library" />);
     await screen.findAllByTestId('resource-row');
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Library', 'Projects']);
     expect(screen.queryByRole('tab', { name: /sync/i })).toBeNull();
-    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/sync'))).toBe(false);
+    const syncReads = fetchMock.mock.calls.filter(([url]) => String(url).includes('/sync'));
+    expect(syncReads.map(([url]) => String(url))).toEqual(['/api/phone-resources/sync']);
   });
 
   it('switching tabs replaces the path, so Back leaves Resources', async () => {

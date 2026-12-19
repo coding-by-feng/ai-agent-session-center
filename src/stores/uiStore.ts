@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { RecentOrder } from '@/lib/recentSessions';
 import { LIVE_HINT_STORAGE_KEY } from '@/lib/liveHint';
 
 /** Modal id for the room "kill all sessions" confirm dialog. Defined here (not
@@ -115,6 +116,8 @@ interface UiState {
   /** The desktop rail's RECENT shows 20 (the default since Nov 18 2026) rather than 10; its header toggle
    *  flips it. Persisted to localStorage['recent-room-limit'] as '20' / '10'. */
   recentRoomExpanded: boolean;
+  /** RECENT's order (Dec 18 2026): last work first, or newest created first. Same sessions either way. */
+  recentRoomOrder: RecentOrder;
   /** Is the PINNED frame folded? Persisted to localStorage['pinned-room-collapsed']. */
   pinnedRoomCollapsed: boolean;
   /** Is the CENTRAL frame (every central session, server/mcp) folded?
@@ -132,6 +135,10 @@ interface UiState {
    *  frames are not Rooms, so there is no room.collapsed to keep this on.
    *  Persisted to localStorage['collapsed-projects'] as a JSON array. */
   collapsedProjects: Set<string>;
+  /** Folded room / sub-room rows inside the rail's PINNED and RECENT frames (Dec 19 2026), as `pinned:<roomId>` /
+   *  `recent:<roomId>` (`ungrouped` for that row). Apart from the rooms' own frame folds. This device only:
+   *  localStorage['frame-group-folds'] as a JSON array. */
+  frameGroupFolds: Set<string>;
   /** Project frames' order, by `projectKey`, once one was dragged or ▲▼-moved (Dec 3 2026);
    *  unmoved ones follow alphabetically (`orderProjectGroups`). This device only:
    *  localStorage['project-order']. */
@@ -192,6 +199,7 @@ interface UiState {
   setNavRailCollapsed: (on: boolean) => void;
   toggleNavRailCollapsed: () => void;
   toggleRecentRoomExpanded: () => void;
+  toggleRecentRoomOrder: () => void;
   toggleRecentRoomCollapsed: () => void;
   togglePinnedRoomCollapsed: () => void;
   toggleCentralRoomCollapsed: () => void;
@@ -200,6 +208,7 @@ interface UiState {
   setSessionSortMode: (mode: SessionSortMode) => void;
   setLiveBoardSort: (sort: LiveBoardSort) => void;
   toggleProjectCollapsed: (projectKey: string) => void;
+  toggleFrameGroupFold: (key: string) => void;
   setProjectOrder: (keys: string[]) => void;
   startWorkspaceLoad: (total: number) => void;
   advanceWorkspaceLoad: (done: number, currentTitle: string) => void;
@@ -302,6 +311,25 @@ function loadRecentRoomExpanded(): boolean {
   }
 }
 
+/** RECENT's order: anything but a stored 'created' is Active. */
+const RECENT_ROOM_ORDER_KEY = 'recent-room-order';
+
+function loadRecentRoomOrder(): RecentOrder {
+  try {
+    return localStorage.getItem(RECENT_ROOM_ORDER_KEY) === 'created' ? 'created' : 'active';
+  } catch {
+    return 'active';
+  }
+}
+
+function saveRecentRoomOrder(order: RecentOrder): void {
+  try {
+    localStorage.setItem(RECENT_ROOM_ORDER_KEY, order);
+  } catch {
+    /* ignore */
+  }
+}
+
 function saveRecentRoomExpanded(expanded: boolean): void {
   try {
     localStorage.setItem(RECENT_ROOM_LIMIT_KEY, expanded ? '20' : '10');
@@ -335,6 +363,16 @@ function loadLiveBoardSort(): LiveBoardSort {
   } catch {
     return 'status';
   }
+}
+
+function loadFrameGroupFolds(): Set<string> {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem('frame-group-folds') ?? '[]');
+    if (Array.isArray(parsed)) return new Set(parsed.filter((key): key is string => typeof key === 'string'));
+  } catch {
+    /* ignore */
+  }
+  return new Set();
 }
 
 function loadCollapsedProjects(): Set<string> {
@@ -433,12 +471,14 @@ export const useUiStore = create<UiState>((set) => ({
   navRailCollapsed: loadNavRailCollapsed(),
   recentRoomCollapsed: loadFlag('recent-room-collapsed'),
   recentRoomExpanded: loadRecentRoomExpanded(),
+  recentRoomOrder: loadRecentRoomOrder(),
   pinnedRoomCollapsed: loadFlag('pinned-room-collapsed'),
   centralRoomCollapsed: loadFlag('central-room-collapsed'),
   sessionJumpOpen: false,
   sessionSortMode: loadSessionSortMode(),
   liveBoardSort: loadLiveBoardSort(),
   collapsedProjects: loadCollapsedProjects(),
+  frameGroupFolds: loadFrameGroupFolds(),
   projectOrder: loadProjectOrder(),
   workspaceLoad: { active: false, total: 0, done: 0, currentTitle: '' },
   selectedRoomIds: loadRoomFilter(),
@@ -538,6 +578,12 @@ export const useUiStore = create<UiState>((set) => ({
       saveFlag('recent-room-collapsed', next);
       return { recentRoomCollapsed: next };
     }),
+  toggleRecentRoomOrder: () =>
+    set((s) => {
+      const next: RecentOrder = s.recentRoomOrder === 'created' ? 'active' : 'created';
+      saveRecentRoomOrder(next);
+      return { recentRoomOrder: next };
+    }),
   toggleRecentRoomExpanded: () =>
     set((s) => {
       const next = !s.recentRoomExpanded;
@@ -575,6 +621,18 @@ export const useUiStore = create<UiState>((set) => ({
         /* ignore */
       }
       return { liveBoardSort: sort };
+    }),
+  toggleFrameGroupFold: (key) =>
+    set((s) => {
+      const next = new Set(s.frameGroupFolds);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      try {
+        localStorage.setItem('frame-group-folds', JSON.stringify([...next]));
+      } catch {
+        /* ignore */
+      }
+      return { frameGroupFolds: next };
     }),
   toggleProjectCollapsed: (projectKey) =>
     set((s) => {

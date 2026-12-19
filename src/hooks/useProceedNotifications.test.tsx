@@ -6,6 +6,8 @@ import { useSessionStore } from '@/stores/sessionStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useUiStore } from '@/stores/uiStore';
 import { PROCEED_NOTIFY_SETTLE_MS } from '@/lib/proceedNotify';
+import { useAlertConfigStore } from '@/stores/alertConfigStore';
+import { DEFAULT_ALERT_CONFIG } from '@/lib/attention';
 
 const card = (id: string, over: Partial<Session> = {}) =>
   ({ sessionId: id, status: 'waiting', title: `T ${id}`, pendingProceedAt: null, ...over }) as unknown as Session;
@@ -16,6 +18,11 @@ let openSession: ((id: string) => void) | null;
 
 beforeEach(() => {
   vi.useFakeTimers();
+  // Since Dec 18 2026 the default Normal notifies every moment (useAlertNotifications); this hook serves a level
+  // set to "Proceed asks", so the table here gives Normal that setting.
+  useAlertConfigStore.setState({
+    config: { ...DEFAULT_ALERT_CONFIG, levels: { ...DEFAULT_ALERT_CONFIG.levels, normal: { ...DEFAULT_ALERT_CONFIG.levels.normal, notify: 'proceed' } } },
+  });
   notify = vi.fn(() => Promise.resolve({ ok: true }));
   openSession = null;
   window.electronAPI = {
@@ -30,6 +37,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  useAlertConfigStore.setState({ config: DEFAULT_ALERT_CONFIG });
   vi.useRealTimers();
   vi.restoreAllMocks();
   delete window.electronAPI;

@@ -21,8 +21,10 @@ const here = dirname(fileURLToPath(import.meta.url));
  * `ask` (R2, Dec 10 2026): read, and send a shared session a prompt and read its answer (asks.ts). `act` (R3, Dec 15
  * 2026): ask, and act on a shared session (acts.ts: queue, Esc, title, remark, alert level, room). Ordered: each level
  * includes the ones before it.
+ *
+ * `manage` (plan Part A, Dec 19 2026): act, and kill, archive, restart or switch a session's agent. Never a default.
  */
-export const PEER_LEVELS = ['off', 'read', 'ask', 'act'] as const;
+export const PEER_LEVELS = ['off', 'read', 'ask', 'act', 'manage'] as const;
 export type PeerLevel = (typeof PEER_LEVELS)[number];
 
 /** Does `level` include `needed`? (`act` includes `ask`, which includes `read`.) */
@@ -56,7 +58,13 @@ function readJson(path: string): unknown {
   }
 }
 
-const GrantSchema = z.object({ level: z.enum(PEER_LEVELS), label: z.string().max(LABEL_MAX), setAt: z.number() });
+/** `level` is the centrals'; `people` (Dec 19 2026) is for a person acting from that computer, absent = the default. */
+const GrantSchema = z.object({
+  level: z.enum(PEER_LEVELS),
+  people: z.enum(PEER_LEVELS).optional(),
+  label: z.string().max(LABEL_MAX),
+  setAt: z.number(),
+});
 type StoredGrant = z.infer<typeof GrantSchema>;
 
 /** Entry by entry: one unreadable grant is dropped (read as off), never the whole file. */
@@ -74,15 +82,37 @@ function readGrants(raw: unknown): Record<string, StoredGrant> {
 export interface PeerGrant {
   computerId: string;
   level: PeerLevel;
+  people?: PeerLevel;
   label: string;
   setAt: number;
 }
 
+/** Who on the calling computer acts: a person at its window, or one of its centrals. */
+export type PeerActor = 'people' | 'central';
+/** How the computer was paired: through this AASC Cloud account, or by a pairing link (`code`). */
+export type PairOrigin = 'account' | 'code';
+
+/**
+ * Decision D4 (Dec 19 2026): a computer on this account lets its people act and its centrals read; a link-paired one
+ * lets its people read and its centrals nothing. `manage` is never a default: the owner ticks it.
+ */
+export function defaultLevels(origin: PairOrigin): { people: PeerLevel; central: PeerLevel } {
+  return origin === 'account' ? { people: 'act', central: 'read' } : { people: 'read', central: 'off' };
+}
+
 export interface PeerLevelStore {
+  /** The centrals' level as stored (off when unset): kept for R1–R3 callers. */
   levelOf(computerId: string): PeerLevel;
+  /** Both levels, a stored one winning over the default for this pairing's origin. */
+  levelsOf(computerId: string, origin: PairOrigin): { people: PeerLevel; central: PeerLevel };
   list(): PeerGrant[];
-  /** `off` removes the computer, so a computer removed and paired again starts at off. */
-  set(computerId: string, label: string, level: PeerLevel, now?: number): void;
+  /**
+   * One actor's level (centrals unless named), kept even at off. Pairing a computer again gives it a new id, so it
+   * starts at the defaults.
+   */
+  set(computerId: string, label: string, level: PeerLevel, now?: number, actor?: PeerActor): void;
+  /** Both levels at once (the owner's control): what each actor may do is written down, never inferred later. */
+  setBoth(computerId: string, label: string, levels: { people: PeerLevel; central: PeerLevel }, now?: number): void;
 }
 
 export function createPeerLevelStore(dir: string): PeerLevelStore {
@@ -93,11 +123,28 @@ export function createPeerLevelStore(dir: string): PeerLevelStore {
       const grants = read();
       return Object.hasOwn(grants, computerId) ? grants[computerId].level : 'off';
     },
+    levelsOf(computerId, origin) {
+      const grants = read();
+      const g = Object.hasOwn(grants, computerId) ? grants[computerId] : null;
+      const d = defaultLevels(origin);
+      // A grant written before Dec 19 2026 holds only the centrals' level, which the owner chose on purpose: people
+      // get no more than that (an owner who turned a computer off keeps it off for its people too).
+      if (!g) return d;
+      return { people: g.people ?? g.level, central: g.level };
+    },
     list: () => Object.entries(read()).map(([computerId, g]) => ({ computerId, ...g })),
-    set(computerId, label, level, now = Date.now()) {
+    set(computerId, label, level, now = Date.now(), actor = 'central') {
+      const { [computerId]: old, ...rest } = read();
+      const central = actor === 'central' ? level : (old?.level ?? 'off');
+      const people = actor === 'people' ? level : old?.people;
+      // Kept even at off: on an account computer an absent grant reads as the defaults (centrals read), not off.
+      const grant: StoredGrant = { level: central, ...(people !== undefined ? { people } : {}), label: label.slice(0, LABEL_MAX), setAt: now };
+      writeAtomic(file, { computers: { ...rest, [computerId]: grant } });
+    },
+    setBoth(computerId, label, levels, now = Date.now()) {
       const { [computerId]: _old, ...rest } = read();
-      const next = level === 'off' ? rest : { ...rest, [computerId]: { level, label: label.slice(0, LABEL_MAX), setAt: now } };
-      writeAtomic(file, { computers: next });
+      const grant: StoredGrant = { level: levels.central, people: levels.people, label: label.slice(0, LABEL_MAX), setAt: now };
+      writeAtomic(file, { computers: { ...rest, [computerId]: grant } });
     },
   };
 }
@@ -132,6 +179,10 @@ export interface PeerActivity {
   action: PeerAction;
   sessionId: string | null;
   outcome: PeerOutcome;
+  /** Dec 19 2026: a person or a central; absent on older rows (a central). */
+  actor?: PeerActor;
+  /** Dec 19 2026: which act (`pin`, `kill`, …) for an `act` row. */
+  act?: string;
 }
 
 const ActivityRowSchema = z.object({
@@ -144,6 +195,8 @@ const ActivityRowSchema = z.object({
   action: z.enum(['list', 'get', 'ask', 'ask-status', 'act']),
   sessionId: z.string().nullable(),
   outcome: z.enum(PEER_OUTCOMES),
+  actor: z.enum(['people', 'central']).optional(),
+  act: z.string().max(40).optional(),
 });
 
 export type NewPeerActivity = Omit<PeerActivity, 'at' | 'firstAt' | 'count'>;
@@ -157,7 +210,9 @@ const sameCall = (a: PeerActivity, b: NewPeerActivity): boolean =>
   a.computerId === b.computerId &&
   a.action === b.action &&
   a.sessionId === b.sessionId &&
-  a.outcome === b.outcome;
+  a.outcome === b.outcome &&
+  a.actor === b.actor &&
+  a.act === b.act;
 
 export function createPeerActivityLog(dir: string): PeerActivityLog {
   const file = join(dir, 'peer-control-activity.json');

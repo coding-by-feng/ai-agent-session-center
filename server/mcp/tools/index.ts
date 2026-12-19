@@ -12,7 +12,6 @@
 import type { ToolDef } from '../registry.js';
 import type { Toolset } from '../types.js';
 import { agendaTools } from './agenda.js';
-import { browserTools } from './browser.js';
 import { alertTools } from './alerts.js';
 import { cloudTools } from './cloud.js';
 import { callTools } from './calls.js';
@@ -55,5 +54,4 @@ export const toolsByToolset: Readonly<Record<Toolset, readonly ToolDef[]>> = Obj
   agenda: agendaTools,
   cloud: [...cloudTools, ...projectSyncTools],
   system: [...systemTools, ...memoryTools, ...centralRuntimeTools],
-  browser: browserTools,
 });

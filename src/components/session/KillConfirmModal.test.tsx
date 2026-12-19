@@ -8,10 +8,16 @@ import { render, screen, fireEvent, act } from '@testing-library/react';
 import KillConfirmModal, { KILL_MODAL_ID } from './KillConfirmModal';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useUiStore } from '@/stores/uiStore';
-import type { Session } from '@/types';
+import { useRoomStore } from '@/stores/roomStore';
+import type { Room, Session } from '@/types';
 
 const toast = vi.hoisted(() => vi.fn());
 vi.mock('@/components/ui/ToastContainer', () => ({ showToast: toast }));
+const roomSync = vi.hoisted(() => ({
+  isRoomWriter: vi.fn(() => true),
+  requestRoomChange: vi.fn(async () => ({ ok: true as const })),
+}));
+vi.mock('@/lib/roomSync', () => roomSync);
 
 const mk = (id: string, over: Partial<Session> = {}): Session =>
   ({
@@ -167,5 +173,54 @@ describe('KillConfirmModal — from a LIVE board card (any session)', () => {
     useUiStore.getState().openSessionKill('0123456789abcdef');
     setup([], null);
     expect(screen.getByRole('dialog')).toHaveTextContent(/"01234567"/);
+  });
+});
+
+// Archive (Dec 17 2026): the same kill, keeping the room on the history row (HISTORY → Archived).
+describe('KillConfirmModal — Archive', () => {
+  const room = (id: string, name: string, sessionIds: string[], parentId?: string): Room =>
+    ({ id, name, sessionIds, collapsed: false, createdAt: 1, ...(parentId ? { parentId } : {}) }) as Room;
+  beforeEach(() => {
+    roomSync.requestRoomChange.mockClear();
+    useRoomStore.setState({ rooms: [room('top', 'Exmouth', []), room('sub', 'Backend', ['a'], 'top')] });
+  });
+  afterEach(() => useRoomStore.setState({ rooms: [] }));
+
+  const bodyOf = (call: unknown[]) => JSON.parse(String((call[1] as RequestInit).body)) as Record<string, unknown>;
+
+  it('names the room it will keep and sends it with the kill, then takes the card out of the room', async () => {
+    useUiStore.getState().openModal(KILL_MODAL_ID);
+    setup([mk('a', { title: 'Fix the cart' })], 'a');
+    expect(screen.getByRole('dialog')).toHaveTextContent('Exmouth › Backend');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'ARCHIVE' }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(fetchStub.mock.calls[0][0]).toBe('/api/sessions/a/kill');
+    expect(bodyOf(fetchStub.mock.calls[0])).toEqual({
+      confirm: true,
+      archive: { room: { id: 'sub', name: 'Backend', path: 'Exmouth › Backend' } },
+    });
+    expect(roomSync.requestRoomChange).toHaveBeenCalledWith({ type: 'move', sessionId: 'a', roomId: null }, true);
+    expect(toast).toHaveBeenCalledWith(expect.stringMatching(/^Archived from Exmouth › Backend/), 'success');
+  });
+
+  it('archives a session in no room with a null room', async () => {
+    useUiStore.getState().openModal(KILL_MODAL_ID);
+    setup([mk('loose')], 'loose');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'ARCHIVE' }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(bodyOf(fetchStub.mock.calls[0])).toEqual({ confirm: true, archive: { room: null } });
+    expect(roomSync.requestRoomChange).not.toHaveBeenCalled();
+  });
+
+  it('KILL stays a plain kill: no archive in the body, the room untouched', async () => {
+    useUiStore.getState().openModal(KILL_MODAL_ID);
+    setup([mk('a')], 'a');
+    await confirmKill();
+    expect(bodyOf(fetchStub.mock.calls[0])).toEqual({ confirm: true });
+    expect(roomSync.requestRoomChange).not.toHaveBeenCalled();
   });
 });

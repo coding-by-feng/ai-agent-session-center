@@ -9,7 +9,6 @@ import express from 'express';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createResourceRouter, resourceErrorHandler } from '../server/resourceRouter.js';
 import { allowedCloudRoute } from '../server/cloud/client.js';
-import { CloudError } from '../server/cloud/types.js';
 import { noteAgendaDelete, noteAgendaWrite, setAgendaSyncSink } from '../server/agendaSyncHooks.js';
 import { runAgendaSync } from '../cli/server/agendaSync.js';
 import { EXIT, type AdminClient, type AdminResponse } from '../cli/server/http.js';
@@ -27,8 +26,6 @@ describe('/api/resources/cloud/agenda', () => {
   let local = true;
   const sync = {
     status: vi.fn(() => OFF),
-    enable: vi.fn(async (_mode: 'merge' | 'account') => ON),
-    disable: vi.fn(() => OFF),
     syncNow: vi.fn(async () => ON),
   };
 
@@ -63,38 +60,25 @@ describe('/api/resources/cloud/agenda', () => {
     expect(await res.json()).toEqual({ success: true, data: OFF });
   });
 
-  it('turns it on with a chosen start, and refuses a missing or unknown one', async () => {
-    expect((await post('/enable', { mode: 'merge' })).status).toBe(200);
-    expect(sync.enable).toHaveBeenCalledWith('merge');
-    expect((await post('/enable', {})).status).toBe(400);
-    expect((await post('/enable', { mode: 'all', extra: 1 })).status).toBe(400);
-    expect(sync.enable).toHaveBeenCalledTimes(1);
-  });
-
-  it('says to sign in first when this Mac has no connection', async () => {
-    sync.enable.mockRejectedValueOnce(new CloudError('disconnected', 'x', 409));
-    const res = await post('/enable', { mode: 'account' });
-    expect(res.status).toBe(409);
-    expect((await res.json()).error.code).toBe('disconnected');
-  });
-
-  it('turns it off and syncs now', async () => {
-    expect(await (await post('/disable', {})).json()).toEqual({ success: true, data: OFF });
+  // Dec 19 2026: agenda sync is on whenever this Mac is signed in, so there is no switch to reach.
+  it('has no way to turn it on or off, and syncs now', async () => {
+    expect((await post('/enable', { mode: 'merge' })).status).toBe(404);
+    expect((await post('/disable', {})).status).toBe(404);
     expect(await (await post('/sync', {})).json()).toEqual({ success: true, data: ON });
   });
 
   it('refuses a write without JSON, a cross-site page and a tool posing as another origin', async () => {
-    expect((await fetch(`${url}/disable`, { method: 'POST', body: 'x' })).status).toBe(415);
-    expect((await post('/disable', {}, { 'sec-fetch-site': 'cross-site' })).status).toBe(403);
+    expect((await fetch(`${url}/sync`, { method: 'POST', body: 'x' })).status).toBe(415);
+    expect((await post('/sync', {}, { 'sec-fetch-site': 'cross-site' })).status).toBe(403);
     expect((await fetch(url, { headers: { origin: 'http://evil.example' } })).status).toBe(403);
-    expect(sync.disable).not.toHaveBeenCalled();
+    expect(sync.syncNow).not.toHaveBeenCalled();
   });
 
   it('is invisible to every device but this Mac', async () => {
     local = false;
     expect((await fetch(url)).status).toBe(404);
-    expect((await post('/enable', { mode: 'merge' })).status).toBe(404);
-    expect(sync.enable).not.toHaveBeenCalled();
+    expect((await post('/sync', {})).status).toBe(404);
+    expect(sync.syncNow).not.toHaveBeenCalled();
   });
 });
 
@@ -160,18 +144,13 @@ describe('aasc-server agenda-sync', () => {
     expect(on.lines.join('\n')).toMatch(/on with https:\/\/cloud\.example\.test.*synced/);
   });
 
-  it('needs to be told how to start, then turns it on that way', async () => {
-    const ask = await run(['on'], () => ok(ON));
-    expect(ask.code).toBe(EXIT.USAGE);
-    expect(ask.calls).toEqual([]);
-    expect(ask.lines.join('\n')).toMatch(/on merge[\s\S]*on account/);
-    const merge = await run(['on', 'merge'], () => ok(ON));
-    expect(merge.calls).toEqual([{ method: 'POST', path: '/api/resources/cloud/agenda/enable', body: { mode: 'merge' } }]);
-  });
-
-  it('turns it off and syncs now', async () => {
-    expect((await run(['off'], () => ok(OFF))).calls[0].path).toBe('/api/resources/cloud/agenda/disable');
+  it('syncs now, and has no on or off (Dec 19 2026: on while signed in)', async () => {
     expect((await run(['now'], () => ok(ON))).calls[0].path).toBe('/api/resources/cloud/agenda/sync');
+    for (const args of [['on'], ['on', 'merge'], ['off']]) {
+      const r = await run(args, () => ok(ON));
+      expect(r.code, args.join(' ')).toBe(EXIT.USAGE);
+      expect(r.calls).toEqual([]);
+    }
   });
 
   it('prints JSON with --json', async () => {
@@ -183,12 +162,12 @@ describe('aasc-server agenda-sync', () => {
     const old = await run([], () => ({ status: 404, body: 'Not found' }) as AdminResponse);
     expect(old.code).toBe(EXIT.FAILED);
     expect(old.lines[0]).toMatch(/no agenda sync/);
-    const refused = await run(['on', 'merge'], () => ({ status: 409, body: { success: false, error: { code: 'disconnected', message: 'Sign in to AASC Cloud first.' } } }) as AdminResponse);
-    expect(refused.lines[0]).toBe('Sign in to AASC Cloud first.');
+    const refused = await run(['now'], () => ({ status: 500, body: { success: false, error: { code: 'agenda_sync_failed', message: 'Agenda sync failed.' } } }) as AdminResponse);
+    expect(refused.lines[0]).toBe('Agenda sync failed.');
   });
 
   it('refuses anything else with the usage line', async () => {
-    const r = await run(['on', '--merge'], () => ok(ON));
+    const r = await run(['now', '--merge'], () => ok(ON));
     expect(r.code).toBe(EXIT.USAGE);
     expect(r.calls).toEqual([]);
   });

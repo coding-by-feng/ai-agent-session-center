@@ -150,6 +150,9 @@
 .cardFoot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; min-height: 32px; margin-top: auto; }
 .meta { display: flex; flex: 1 1 160px; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; padding-left: 32px; }
 .tag { min-width: 0; color: var(--ag-accent); font-size: 11px; overflow-wrap: anywhere; }
+.sessionStatus { flex-shrink: 0; padding: 0 4px; color: var(--accent-cyan, var(--ag-accent)); font-size: 10px; white-space: nowrap; }
+.sessionStatusAttention { color: var(--accent-orange, var(--ag-accent)); }
+.roomLabel { min-width: 0; max-width: 240px; overflow: hidden; color: var(--text-secondary); font-size: 11px; white-space: nowrap; text-overflow: ellipsis; }
 .age { color: color-mix(in srgb, var(--text-primary) 60%, var(--text-secondary)); font-size: 11px; white-space: nowrap; }
 .cardActions { position: relative; display: flex; align-items: center; gap: 4px; flex-shrink: 0; margin-left: auto; }
 /* Muted at rest; colour only, so nothing moves under a tap. Descendant: a Tooltip wraps each button. */
@@ -394,3 +397,72 @@
 /* The task's own card, larger: its title is what the screen is about now. */
 .superfocusCard .title { font-size: 18px; font-weight: 600; -webkit-line-clamp: 6; line-clamp: 6; }
 .superfocus[data-mode] .superfocusCard .title { font-size: 22px; }
+
+/* ── Rich details (Dec 19 2026, AgendaDetailsField): Markdown, pictures, video, files ── */
+.details { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.detailsBar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.detailsLabel { color: color-mix(in srgb, var(--text-primary) 60%, var(--text-secondary)); font-size: 12px; }
+.detailsModes { display: inline-flex; gap: 4px; }
+.detailsModes [aria-pressed='true'] { color: var(--text-primary); box-shadow: inset 0 -2px 0 var(--ag-accent); }
+.detailsTools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.detailsGlyph { font-size: 13px; line-height: 1; font-variant-numeric: tabular-nums; }
+.detailsGlyph[data-tool='bold'] { font-weight: 700; }
+.detailsGlyph[data-tool='italic'] { font-style: italic; }
+.detailsDivider { width: 1px; height: 20px; margin: 0 4px; background: var(--border-subtle-strong); }
+.detailsBody { position: relative; min-width: 0; border-radius: 6px; }
+.detailsBody textarea { width: 100%; min-height: 96px; resize: vertical; }
+.detailsDragging { outline: 2px dashed var(--ag-accent); outline-offset: 2px; }
+.detailsPreview { min-height: 96px; max-height: 360px; overflow: auto; padding: 8px; border: 1px solid var(--border-subtle); border-radius: 6px; overflow-wrap: break-word; }
+.detailsHint { margin: 0; color: var(--text-secondary); font-size: 12px; }
+.attachments { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.attachment { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; padding: 4px 4px 4px 4px; border: 1px solid var(--border-subtle); border-radius: 6px; background: var(--bg-card); font-size: 12px; }
+.attachmentThumb { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 32px; width: 32px; height: 32px; border-radius: 4px; object-fit: cover; background: var(--bg-card-hover); color: var(--text-secondary); font-size: 14px; }
+.attachmentName { min-width: 0; max-width: 220px; overflow: hidden; color: var(--text-primary); text-overflow: ellipsis; white-space: nowrap; }
+a.attachmentName:hover { color: var(--ag-accent); text-decoration: underline; }
+.attachmentSize { flex-shrink: 0; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+
+/* The add box's composer, opened with ⤢ (AddTaskForm). */
+.composer { display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 1px solid var(--border-subtle-strong); border-radius: 8px; background: var(--bg-card); }
+.composerActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+
+/* A card's attachments: up to three thumbnails and how many files. */
+.cardMedia { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.cardMedia .attachmentThumb { flex-basis: 28px; width: 28px; height: 28px; font-size: 12px; }
+.cardMediaCount { color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+.composerToggle { font-size: 16px; line-height: 1; }
+
+/* ── Subtasks (Dec 19 2026, agendaTree.ts) ── rows indent 24px a level (capped in the card at 4); cards name the parent. */
+.taskRows > li { container: agenda-row / inline-size; }
+/* The indent is the row's padding, so the row's own width (not the window's) decides when its parts wrap. */
+.taskRows > li:has(> .card[data-indent='1']) { padding-left: 24px; }
+.taskRows > li:has(> .card[data-indent='2']) { padding-left: 48px; }
+.taskRows > li:has(> .card[data-indent='3']) { padding-left: 72px; }
+.taskRows > li:has(> .card[data-indent='4']) { padding-left: 96px; }
+@container agenda-row (max-width: 560px) {
+  .row { flex-wrap: wrap; }
+  .row .cardBody { flex-basis: 100%; }
+  .row .cardFoot { flex: 1 1 100%; }
+  .row .meta { justify-content: flex-start; padding-left: 32px; }
+}
+.taskRows > li > .card[data-indent]::before {
+  content: ''; position: absolute; top: -4px; bottom: 50%; left: -12px; width: 8px;
+  border-left: 1px dashed var(--border-subtle-strong); border-bottom: 1px dashed var(--border-subtle-strong); border-bottom-left-radius: 4px;
+  pointer-events: none;
+}
+.foldBtn {
+  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 24px; height: 24px; margin: -2px 0 0;
+  padding: 0; border: 0; border-radius: 4px; background: none; color: var(--text-secondary); cursor: pointer;
+  transition: background-color 150ms, color 150ms;
+}
+.foldBtn:hover { background: var(--bg-card-hover); color: var(--text-primary); }
+.foldBtn:active { color: var(--ag-accent); }
+.foldBtn:focus-visible { outline: 2px solid var(--ag-accent); outline-offset: 1px; }
+.foldChevron, .foldChevronShut { display: inline-block; font-size: 12px; line-height: 1; transition: transform 150ms; }
+.foldChevronShut { transform: rotate(-90deg); }
+.foldSpacer { flex: 0 0 24px; }
+.subtaskCount { color: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.parentLine { min-width: 0; overflow: hidden; color: var(--text-secondary); font-size: 11px; white-space: nowrap; text-overflow: ellipsis; }
+.subtaskOf { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0 0 4px; color: var(--text-secondary); font-size: 12px; }
+.subtaskOfText { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+@media (prefers-reduced-motion: reduce) { .foldBtn, .foldChevron, .foldChevronShut { transition: none; } }
+@media (pointer: coarse) { .foldBtn, .foldSpacer { flex-basis: 44px; height: 44px; margin: -10px 0; } }

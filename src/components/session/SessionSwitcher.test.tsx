@@ -463,10 +463,22 @@ describe('SessionSwitcher — pin toggle', () => {
     vi.restoreAllMocks();
   });
 
-  // Dec 15 2026: the header's pin button left with the title's icon row; the card's 📌 is the toggle now.
-  it('has no pin button in the header', () => {
+  // Dec 15 2026 the header's pin left with the title's icon row; Dec 19 2026 it came back beside Rename (asked for).
+  it("pins the open session from the header, beside Rename", () => {
     renderSwitcher(makeSession({ pinned: false }));
-    expect(screen.queryByRole('button', { name: /^(Pin|Unpin) session$/ })).not.toBeInTheDocument();
+    const header = screen.getByRole('button', { name: 'Rename session' }).closest('[class*="_switcherName_"]') as HTMLElement;
+    const pin = header.querySelector('button[aria-label="Pin session"]') as HTMLButtonElement;
+    expect(pin).not.toBeNull();
+    expect(pin.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(pin);
+    expect(togglePin).toHaveBeenCalledWith('s1');
+  });
+
+  it('shows the header pin pressed, as Unpin, on a pinned session', () => {
+    renderSwitcher(makeSession({ pinned: true }));
+    const header = screen.getByRole('button', { name: 'Rename session' }).closest('[class*="_switcherName_"]') as HTMLElement;
+    const pin = header.querySelector('button[aria-label="Unpin session"]');
+    expect(pin?.getAttribute('aria-pressed')).toBe('true');
   });
 
   it("pins from the current session's own card", () => {
@@ -1366,14 +1378,14 @@ describe('SessionSwitcher — built-in RECENT frame', () => {
     useUiStore.setState({
       activeModal: null, roomKillTargetId: null, sessionSortMode: 'room',
       navPosition: 'left', maximized: false, navRailCollapsed: false,
-      selectedRoomIds: new Set(), recentRoomCollapsed: false, recentRoomExpanded: false,
+      selectedRoomIds: new Set(), recentRoomCollapsed: false, recentRoomExpanded: false, recentRoomOrder: 'active',
     });
   });
 
   afterEach(() => {
     vi.useRealTimers();
     useRoomStore.setState({ rooms: [] });
-    useUiStore.setState({ navPosition: 'top', selectedRoomIds: new Set(), recentRoomCollapsed: false, recentRoomExpanded: false, sessionSortMode: 'room' });
+    useUiStore.setState({ navPosition: 'top', selectedRoomIds: new Set(), recentRoomCollapsed: false, recentRoomExpanded: false, sessionSortMode: 'room', frameGroupFolds: new Set() });
   });
 
   it('sits above every room and lists recent sessions, newest prompt first', () => {
@@ -1395,8 +1407,9 @@ describe('SessionSwitcher — built-in RECENT frame', () => {
     expect(numberIn(recent, 'AASC Codex Builder')).toBe(numberIn(aasc, 'AASC Codex Builder'));
   });
 
-  // Dec 16 2026: a RECENT copy says which room (and parent room) the session sits in; the card in its own room does not.
-  it("shows each copy's room, a sub-room with its parent, and nothing for a session in no room", () => {
+  // Dec 16 2026: a RECENT copy said which room (and parent room) the session sits in. Dec 19 2026: in the rail the
+  // copies sit under their room's row instead (sub-rooms nested, Ungrouped last) and carry no path line.
+  it("puts each copy under its room, a sub-room under its parent, and a session in no room under Ungrouped", () => {
     const sub = makeRoom({ id: 'room-sub', name: 'Codex', sessionIds: ['b'], parentId: 'room-aasc', roomIndex: 3 });
     const aasc = { ...roomAasc, sessionIds: ['qa'] };
     const loose = makeSession({ sessionId: 'loose', title: 'Loose work', ...worked(3, 2) });
@@ -1406,12 +1419,62 @@ describe('SessionSwitcher — built-in RECENT frame', () => {
       const card = within(recent).getByText(title).closest('button') as HTMLElement;
       return card.querySelector('[data-testid="session-room-path"]')?.textContent ?? null;
     };
-    expect(pathOf('AASC Q & A')).toBe('AASC');
-    expect(pathOf('AASC Codex Builder')).toBe('AASC › Codex');
-    expect(pathOf('SMS Fixing')).toBe('SMS OPS');
-    expect(pathOf('Loose work')).toBeNull();
+    for (const t of ['AASC Q & A', 'AASC Codex Builder', 'SMS Fixing', 'Loose work']) expect(pathOf(t), t).toBeNull();
+    const groupOf = (title: string) => within(recent).getByText(title).closest('[role="group"]')?.getAttribute('aria-label');
+    expect(groupOf('AASC Q & A')).toBe('Recent: AASC');
+    expect(groupOf('AASC Codex Builder')).toBe('Recent: Codex');
+    expect(groupOf('SMS Fixing')).toBe('Recent: SMS OPS');
+    expect(groupOf('Loose work')).toBe('Recent: Ungrouped');
+    const labels = [...recent.querySelectorAll('[role="group"]')].map((g) => g.getAttribute('aria-label'));
+    expect(labels[labels.length - 1]).toBe('Recent: Ungrouped');
+    expect(labels.indexOf('Recent: Codex')).toBe(labels.indexOf('Recent: AASC') + 1);
     // The card in its own room shows none: it already sits there.
     expect(roomFrame(container, 'AASC').querySelector('[data-testid="session-room-path"]')).toBeNull();
+  });
+
+  // Dec 19 2026: each room / sub-room row folds; a folded room hides its sub-rooms; RECENT folds apart from the room frame.
+  it('folds a room row and its sub-rooms, shows the count, and remembers it', () => {
+    const sub = makeRoom({ id: 'room-sub', name: 'Codex', sessionIds: ['b'], parentId: 'room-aasc', roomIndex: 3 });
+    const aasc = { ...roomAasc, sessionIds: ['qa'] };
+    const { container, unmount } = renderSwitcher([qa, builder, sms, exm], [roomSms, roomExm, aasc, sub]);
+    const recent = () => recentOf(container)!;
+    const row = (name: string) => within(recent()).getByRole('button', { name: new RegExp(`^${name}`) });
+    expect(row('AASC').getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(row('AASC'));
+    expect(row('AASC').getAttribute('aria-expanded')).toBe('false');
+    expect(row('AASC').textContent).toMatch(/AASC2$/);
+    expect(within(recent()).queryByText('AASC Q & A')).toBeNull();
+    expect(within(recent()).queryByText('AASC Codex Builder')).toBeNull();
+    expect(recent().querySelector('[aria-label="Recent: Codex"]')).toBeNull();
+    expect(within(recent()).getByText('SMS Fixing')).toBeInTheDocument();
+    // The room's own frame stays open.
+    expect(within(roomFrame(container, 'AASC')).getByText('AASC Q & A')).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem('frame-group-folds') ?? '[]')).toEqual(['recent:room-aasc']);
+    unmount();
+    const again = renderSwitcher([qa, builder, sms, exm], [roomSms, roomExm, aasc, sub]);
+    expect(within(recentOf(again.container)!).queryByText('AASC Q & A')).toBeNull();
+    fireEvent.click(within(recentOf(again.container)!).getByRole('button', { name: /^AASC/ }));
+    expect(within(recentOf(again.container)!).getByText('AASC Q & A')).toBeInTheDocument();
+  });
+
+  it('folds a sub-room alone, leaving its parent room open', () => {
+    const sub = makeRoom({ id: 'room-sub', name: 'Codex', sessionIds: ['b'], parentId: 'room-aasc', roomIndex: 3 });
+    const aasc = { ...roomAasc, sessionIds: ['qa'] };
+    const { container } = renderSwitcher([qa, builder, sms, exm], [roomSms, roomExm, aasc, sub]);
+    const recent = recentOf(container)!;
+    fireEvent.click(within(recent).getByRole('button', { name: /^Codex/ }));
+    expect(within(recent).queryByText('AASC Codex Builder')).toBeNull();
+    expect(within(recent).getByText('AASC Q & A')).toBeInTheDocument();
+    expect(useUiStore.getState().frameGroupFolds.has('recent:room-sub')).toBe(true);
+  });
+
+  it('keeps the top bar flat: no room rows, each copy keeps its path line', () => {
+    useUiStore.setState({ navPosition: 'top' });
+    const { container } = renderSwitcher([qa, builder, sms, exm]);
+    const recent = recentOf(container)!;
+    expect(recent.querySelector('[aria-label^="Recent: "]')).toBeNull();
+    const card = within(recent).getByText('SMS Fixing').closest('button') as HTMLElement;
+    expect(card.querySelector('[data-testid="session-room-path"]')?.textContent).toBe('SMS OPS');
   });
 
   it('leaves out a session that only restarted (fresh lastActivityAt, no work)', () => {
@@ -1545,6 +1608,35 @@ describe('SessionSwitcher — built-in RECENT frame', () => {
       const { container } = renderSwitcher(sessions, roomOf(sessions));
       fireEvent.click(within(recentOf(container)!).getByRole('button', { name: 'Collapse Recent' }));
       expect(showMore(recentOf(container)!)).toBeNull();
+    });
+  });
+
+  describe('sort: active or created (Dec 18 2026)', () => {
+    // Worked order: Busy (1 min) → Mid (5) → Fresh (9). Created order: Fresh → Mid → Busy.
+    const busy = makeSession({ sessionId: 'o1', title: 'Busy old', startedAt: NOW - 600 * MIN, ...worked(1) });
+    const mid = makeSession({ sessionId: 'o2', title: 'Mid', startedAt: NOW - 300 * MIN, ...worked(5) });
+    const fresh = makeSession({ sessionId: 'o3', title: 'Fresh', startedAt: NOW - 20 * MIN, ...worked(9) });
+    const room = [makeRoom({ id: 'room-o', name: 'ORDER', sessionIds: ['o1', 'o2', 'o3'], roomIndex: 0 })];
+    const toActivity = (frame: HTMLElement) => within(frame).queryByRole('button', { name: /Click to sort by recent activity/ });
+    const toCreated = (frame: HTMLElement) => within(frame).queryByRole('button', { name: /Click to sort by created/ });
+
+    it('re-orders the same sessions newest created first, and back, remembered in the ui store', () => {
+      const { container } = renderSwitcher([busy, mid, fresh], room);
+      expect(titlesIn(recentOf(container)!)).toEqual(['Busy old', 'Mid', 'Fresh']);
+      fireEvent.click(toCreated(recentOf(container)!)!);
+      expect(useUiStore.getState().recentRoomOrder).toBe('created');
+      expect(localStorage.getItem('recent-room-order')).toBe('created');
+      const recent = recentOf(container)!;
+      expect(titlesIn(recent)).toEqual(['Fresh', 'Mid', 'Busy old']);
+      expect(toActivity(recent)).toHaveAttribute('aria-pressed', 'true');
+      expect(recent.getAttribute('title')).toMatch(/newest created first/);
+      fireEvent.click(toActivity(recent)!);
+      expect(titlesIn(recentOf(container)!)).toEqual(['Busy old', 'Mid', 'Fresh']);
+    });
+
+    it('offers no sort with a single card', () => {
+      const { container } = renderSwitcher([busy], [makeRoom({ id: 'room-o', name: 'ORDER', sessionIds: ['o1'], roomIndex: 0 })]);
+      expect(toCreated(recentOf(container)!)).toBeNull();
     });
   });
 
@@ -1824,8 +1916,9 @@ describe('SessionSwitcher — built-in PINNED frame', () => {
     it('lists the pinned cards in their pinOrder, each in a draggable slot', () => {
       const { container } = renderSwitcher(placed, phone);
       const frame = pinnedOf(container)!;
-      expect(titlesIn(frame)).toEqual(['Exmouth KRT', 'SMS', 'Exmouth 3D']);
-      expect(slotsOf(frame).map((el) => el.dataset.pinnedSlot)).toEqual(['krt', 'sms', 'x3']);
+      // Dec 19 2026: under their rooms; pinOrder holds inside each room.
+      expect(titlesIn(frame)).toEqual(['Exmouth KRT', 'Exmouth 3D', 'SMS']);
+      expect(slotsOf(frame).map((el) => el.dataset.pinnedSlot)).toEqual(['krt', 'x3', 'sms']);
     });
 
     it('a mouse drag from a card down past another sends the new order', () => {
@@ -1842,7 +1935,24 @@ describe('SessionSwitcher — built-in PINNED frame', () => {
       expect(slots[0].className).toMatch(/pinnedCardDragging/);
       act(() => { fireEvent(window, new MouseEvent('pointermove', { clientX: 20, clientY: 85, bubbles: true, cancelable: true })); });
       act(() => { fireEvent(window, new Event('pointerup', { bubbles: true })); });
-      expect(setPinnedOrder).toHaveBeenCalledWith(['sms', 'krt', 'x3']);
+      expect(setPinnedOrder).toHaveBeenCalledWith(['x3', 'krt', 'sms']);
+    });
+
+    // Dec 19 2026: a card moves within its own room's group; dragged past it, it stops at the group's end.
+    it('keeps a dragged card inside its room group', () => {
+      const setPinnedOrder = vi.fn();
+      useSessionStore.setState({ setPinnedOrder } as never);
+      const { container } = renderSwitcher(placed, phone);
+      const slots = slotsOf(pinnedOf(container)!);
+      slots.forEach((el, i) => {
+        el.getBoundingClientRect = () => ({ top: i * 50, bottom: i * 50 + 40, left: 0, right: 200, width: 200, height: 40, x: 0, y: i * 50, toJSON: () => ({}) }) as DOMRect;
+      });
+      const card = within(slots[0]).getByRole('button', { name: /Exmouth KRT/ });
+      fireEvent.pointerDown(card, { clientX: 20, clientY: 20, button: 0, pointerType: 'mouse' });
+      act(() => { fireEvent(window, new MouseEvent('pointermove', { clientX: 20, clientY: 40, bubbles: true, cancelable: true })); });
+      act(() => { fireEvent(window, new MouseEvent('pointermove', { clientX: 20, clientY: 400, bubbles: true, cancelable: true })); });
+      act(() => { fireEvent(window, new Event('pointerup', { bubbles: true })); });
+      expect(setPinnedOrder).toHaveBeenCalledWith(['x3', 'krt', 'sms']);
     });
 
     it('offers no drag while a room filter hides some pinned cards', () => {
@@ -2553,17 +2663,18 @@ describe('SessionSwitcher — title actions row', () => {
   it('has no title actions row for a session that is not hands off', () => {
     const { container } = renderSwitcher();
     expect(actions(container)).toBeNull();
-    for (const name of ['Pin session', 'Set session label', 'Add a session remark']) {
+    for (const name of ['Set session label', 'Add a session remark']) {
       expect(screen.queryByRole('button', { name }), name).toBeNull();
     }
   });
 
   // Nov 18 2026: rename sits by the name it renames, not in the row of actions. Dec 16 2026: Kill follows it.
-  it('puts Rename right after the name, then Kill, and nothing else inside it', () => {
+  // Dec 19 2026: Pin sits between them.
+  it('puts Rename right after the name, then Pin, then Kill, and nothing else inside it', () => {
     const { container } = renderSwitcher();
     const name = nameOf(container);
     const buttons = [...name.querySelectorAll('button')];
-    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Rename session', 'Kill session']);
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Rename session', 'Pin session', 'Kill session']);
     fireEvent.click(buttons[0]);
     expect(screen.getByRole('textbox', { name: 'Session title' })).toBeInTheDocument();
   });
@@ -3441,13 +3552,16 @@ describe('SessionSwitcher — ✎ and ☠ placement', () => {
   };
   afterEach(() => useUiStore.setState({ navPosition: 'top' } as never));
 
-  it('puts them on the rail’s usage line, before the panel buttons', () => {
+  // Dec 19 2026: a line of their own under the usage chips; beside them they squeezed the disk chip to "3…".
+  it('gives them a line of their own under the rail’s usage line', () => {
     const c = renderIn('left');
-    const line = c.querySelector('[class*="switcherUsageLine"]')!;
-    const group = line.querySelector('[class*="switcherSessionButtons"]')!;
-    expect(within(group as HTMLElement).getByRole('button', { name: 'Rename session' })).toBeInTheDocument();
-    expect(within(group as HTMLElement).getByRole('button', { name: /Kill/ })).toBeInTheDocument();
-    expect(group.nextElementSibling?.className).toMatch(/switcherPanelButtons/);
+    const line = c.querySelector('[class*="switcherUsageLine"]') as HTMLElement;
+    const group = screen.getByRole('group', { name: 'Session actions' });
+    expect(group.className).toMatch(/switcherSessionButtons/);
+    expect([...group.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))).toEqual(['Rename session', 'Pin session', 'Kill session']);
+    expect(line.contains(group)).toBe(false);
+    expect(line.nextElementSibling).toBe(group);
+    expect(line.querySelector('button[aria-label="Rename session"], button[aria-label="Pin session"]')).toBeNull();
     expect(c.querySelector('[class*="switcherName"]:not([class*="switcherNameDisplay"]) [aria-label="Rename session"]')).toBeNull();
   });
 

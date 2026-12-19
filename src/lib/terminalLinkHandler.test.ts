@@ -35,51 +35,13 @@ describe('terminal link handling', () => {
   });
 });
 
-describe('web links and the session BROWSER tab (Dec 8 2026; every web link since Dec 15 2026)', () => {
-  it('any web link goes to the open BROWSER tab; with no tab it still opens the browser', async () => {
-    const { setBrowserTabOpener } = await import('./browserUrl');
+describe('web links (the session BROWSER tab was removed Dec 18 2026)', () => {
+  it('every web link opens the person\'s browser, with or without a modifier key', () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
-    expect(openTerminalUrl('http://localhost:5173/')).toBe(true);
-    expect(open).toHaveBeenCalledTimes(1);
-
-    const opener = vi.fn();
-    const clear = setBrowserTabOpener(opener);
     expect(openTerminalUrl('http://localhost:5173/')).toBe(true);
     expect(openTerminalUrl('https://example.com/docs')).toBe(true);
-    expect(opener.mock.calls.map((c) => c[0])).toEqual(['http://localhost:5173/', 'https://example.com/docs']);
-    expect(open).toHaveBeenCalledTimes(1);
-    clear();
-  });
-
-  it('a Cmd or Ctrl click opens the browser even with a BROWSER tab', async () => {
-    const { setBrowserTabOpener } = await import('./browserUrl');
-    const open = vi.spyOn(window, 'open').mockReturnValue(null);
-    const opener = vi.fn();
-    const clear = setBrowserTabOpener(opener);
-    expect(openTerminalUrl('https://example.com/', new MouseEvent('click', { metaKey: true }))).toBe(true);
-    expect(openTerminalUrl('https://example.com/', new MouseEvent('click', { ctrlKey: true }))).toBe(true);
-    TERMINAL_LINK_HANDLER.activate(new MouseEvent('click', { metaKey: true }), 'https://example.com/', { start: { x: 1, y: 1 }, end: { x: 9, y: 1 } });
-    expect(opener).not.toHaveBeenCalled();
-    expect(open).toHaveBeenCalledTimes(3);
-    clear();
-  });
-
-  it('a sign-in link (an agent CLI login) still opens the browser, where the person is signed in', async () => {
-    const { setBrowserTabOpener } = await import('./browserUrl');
-    const open = vi.spyOn(window, 'open').mockReturnValue(null);
-    const opener = vi.fn();
-    const clear = setBrowserTabOpener(opener);
-    for (const url of [
-      'https://claude.com/cai/oauth/authorize?code=true&state=x',
-      'https://auth.openai.com/authorize?client_id=x',
-      'https://accounts.google.com/o/oauth2/v2/auth?x=1',
-      'https://github.com/login/device',
-    ]) {
-      expect(openTerminalUrl(url), url).toBe(true);
-    }
-    expect(opener).not.toHaveBeenCalled();
-    expect(open).toHaveBeenCalledTimes(4);
-    clear();
+    expect(openTerminalUrl('https://example.com/')).toBe(true);
+    expect(open.mock.calls.map((c) => c[0])).toEqual(['http://localhost:5173/', 'https://example.com/docs', 'https://example.com/']);
   });
 });
 

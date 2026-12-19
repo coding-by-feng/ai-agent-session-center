@@ -65,6 +65,22 @@ describe('AgendaSessionChips', () => {
     expect(screen.getByTestId('where').textContent).toBe('/history?session=gone');
   });
 
+  // Dec 18 2026: a busy or waiting session says so beside its name; an idle one stays plain.
+  it('shows a live session\'s status only when it is busy or waiting on the person', () => {
+    const first = show(task);
+    expect(screen.getByText('working')).toBeTruthy();
+    first.unmount();
+    useSessionStore.setState({ sessions: new Map([['live', { sessionId: 'live', title: 'Plan usage fix', status: 'approval' } as unknown as Session]]) });
+    show(task);
+    expect(screen.getByText('needs approval')).toBeTruthy();
+  });
+
+  it('an idle session shows no status word', () => {
+    useSessionStore.setState({ sessions: new Map([['live', { sessionId: 'live', title: 'Plan usage fix', status: 'idle' } as unknown as Session]]) });
+    const { container } = show(task);
+    expect(container.querySelector('[data-session-status]')).toBeNull();
+  });
+
   it('✕ unlinks that one session', () => {
     show(task);
     fireEvent.click(screen.getByRole('button', { name: 'Unlink Release 2.10.90' }));

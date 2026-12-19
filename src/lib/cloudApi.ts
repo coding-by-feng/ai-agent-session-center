@@ -223,7 +223,8 @@ const remotePhone = z
   .object({
     id: z.string(),
     label: z.string(),
-    platform: z.enum(['ios', 'android']),
+    // 'desktop' = a paired computer: the server lists it (PhoneReachView), so the page must read it.
+    platform: z.enum(['ios', 'android', 'desktop']),
     status: z.enum(['pending', 'active']),
     hasTailnet: z.boolean(),
     tailnetSentAt: z.number().nullable(),
@@ -408,6 +409,16 @@ export const cloudApi = {
       undefined,
       {},
       z.unknown().transform(() => undefined),
+      signal,
+    ),
+  /** Marks a Save-to-cloud review's flagged lines "not a secret" (Dec 18 2026); ids come from `blocked[].secretLines`. */
+  approveNotSecret: (ids: string[], signal?: AbortSignal) =>
+    request(
+      '/not-secret',
+      'POST',
+      undefined,
+      { ids },
+      z.object({ approved: z.number().int() }).transform(() => undefined),
       signal,
     ),
   buildPublicationPlan: (

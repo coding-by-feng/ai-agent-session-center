@@ -598,11 +598,13 @@ describe('the preload', () => {
     for (const [method, call] of [
       ['accountMachines', "ipcRenderer.invoke('remote:accountMachines')"],
       ['accountConnect', "ipcRenderer.invoke('remote:accountConnect', machineId)"],
+      ['teamConnect', "ipcRenderer.invoke('remote:teamConnect', teamId, machineId)"],
     ]) {
       expect(preload, method).toContain(call);
       expect(handlers.has(`remote:${method}`), method).toBe(true);
     }
     expect(readFileSync(new URL('../electron/preloadClient.ts', import.meta.url), 'utf8')).not.toContain('remote:account');
+    expect(readFileSync(new URL('../electron/preloadClient.ts', import.meta.url), 'utf8')).not.toContain('remote:team');
   });
 });
 

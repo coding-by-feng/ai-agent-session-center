@@ -11,6 +11,7 @@
 //   POST /api/phone-resources/projects/:uuid/(check|pull|push)   { binding }
 //   POST /api/phone-resources/projects/:uuid/clone               { binding, parentPath, directoryName }
 //   GET  /api/phone-resources/jobs/:uuid?binding=                a job this phone started
+//   POST /api/phone-resources/sync-now                           { binding }  (Dec 19 2026, plan D13)
 //
 // Mounted inside `/api`, after authMiddleware and the phone profile (which opens exactly these
 // to a paired phone). A hidden resource and an unknown one answer the same 404. Every other
@@ -131,6 +132,19 @@ export function createPhoneResourcesRouter(
     if (!query.success) return refuse(res);
     // Never an error page: a failed read comes back as the state, the problem and the last good list.
     res.json(await resources.sync(viewerOf(req), { refresh: query.data.refresh === '1' }));
+  });
+
+  // Sync now (plan D13): the items this viewer may see, no conflict choices and no memory OK (those stay
+  // on the desktop and come back as skipped). Same actors as the project actions.
+  router.post('/phone-resources/sync-now', async (req, res) => {
+    const body = ActionBody.safeParse(req.body);
+    if (!body.success || !NoQuery.safeParse(req.query).success) return refuse(res);
+    if (!actorOf(req)) return res.status(403).json(FORBIDDEN);
+    try {
+      res.json(await resources.syncNow(viewerOf(req), body.data.binding));
+    } catch (err) {
+      actionFailed(res, err);
+    }
   });
 
   router.get('/phone-resources/projects', async (req, res) => {

@@ -51,6 +51,56 @@ describe('terminalViewport', () => {
     }
   });
 
+  // Dec 17 2026: the view used to be put back by its line NUMBER, which stops naming the same text when the
+  // scrollback is full (xterm drops the oldest line per new one) or a width change re-wraps the lines.
+  const topText = (t: Term) => t.buffer.active.getLine(t.buffer.active.viewportY)?.translateToString(true);
+  /** The row's "line N" label: a re-wrap changes how much of the line one row holds, not which line it is. */
+  const topLabel = (t: Term) => /^line \d+/.exec(topText(t) ?? '')?.[0];
+
+  it('a view scrolled up stays on its text once the scrollback is full (no creeping per write)', async () => {
+    for (const chunk of [plain, codex]) {
+      const t = new headless.Terminal({ cols: 80, rows: 24, scrollback: 100, allowProposedApi: true });
+      for (let i = 0; i < 300; i++) await write(t, `line ${i}\r\n`);
+      t.scrollLines(-40);
+      const reading = topText(t);
+      await drift(t, chunk);
+      expect(topText(t)).toBe(reading);
+    }
+  });
+
+  it('a view scrolled up stays on its text when a narrower panel re-wraps the lines (no jump to the middle)', async () => {
+    const t = new headless.Terminal({ cols: 100, rows: 20, scrollback: 1000, allowProposedApi: true });
+    for (let i = 0; i < 200; i++) await write(t, `line ${i} ${'x'.repeat(70)}\r\n`);
+    t.scrollLines(-40);
+    const reading = topLabel(t);
+    const mark = markView(t);
+    t.resize(60, 20);
+    restoreView(t, mark);
+    expect(topLabel(t)).toBe(reading);
+    expect(t.buffer.active.viewportY).toBeLessThan(t.buffer.active.baseY);
+  });
+
+  it('…and when a wider panel joins them again (no jump to the bottom)', async () => {
+    const t = new headless.Terminal({ cols: 60, rows: 20, scrollback: 1000, allowProposedApi: true });
+    for (let i = 0; i < 200; i++) await write(t, `line ${i} ${'x'.repeat(70)}\r\n`);
+    t.scrollLines(-81); // the top row is a line's start ("line N …"), not its wrapped tail
+    const reading = topLabel(t);
+    expect(reading).toBeDefined();
+    const mark = markView(t);
+    t.resize(100, 20);
+    restoreView(t, mark);
+    expect(topLabel(t)).toBe(reading);
+  });
+
+  it('a view scrolled up goes to the bottom when the text it showed is cleared (ESC[3J)', async () => {
+    const t = await terminal();
+    t.scrollToLine(10);
+    const mark = markView(t);
+    await write(t, '\x1b[H\x1b[2J\x1b[3Jredrawn\r\n');
+    restoreView(t, mark);
+    expect(t.buffer.active.viewportY).toBe(t.buffer.active.baseY);
+  });
+
   it('a resize that reflows lines keeps a bottom view at the bottom', async () => {
     const t = await terminal();
     for (let i = 0; i < 20; i++) await write(t, `${'w'.repeat(70)} ${i}\r\n`);

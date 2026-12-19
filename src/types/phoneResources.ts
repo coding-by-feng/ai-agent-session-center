@@ -41,6 +41,17 @@ export interface PhoneCloudLink {
 
 export interface PhoneSync extends PhoneCloudLink {
   items: SyncItem[];
+  /** The connection this answer was read with, for Sync now (Dec 19 2026, plan D13); absent from an older Mac. */
+  binding?: string | null;
+}
+
+/**
+ * Sync now from a phone (Dec 19 2026, plan D13): what started and what waits for the desktop. A conflict
+ * (changed in both places) and memory need a choice or an OK there, so a phone's run skips them.
+ */
+export interface PhoneSyncNowResult {
+  jobs: Array<{ id: string; kind: string; state: string }>;
+  skipped: Array<{ resourceId: string; name: string; reason: string }>;
 }
 
 export interface PhoneProjectLocal {

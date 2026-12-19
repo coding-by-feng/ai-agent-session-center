@@ -7,11 +7,20 @@
 import { create } from 'zustand';
 import { showToast } from '@/components/ui/ToastContainer';
 import type { AgendaTask, AgendaFilter } from '@/types';
+import type { AgendaTaskRoom } from '@/types/agenda';
 
 export type NewAgendaTask = Omit<AgendaTask, 'id' | 'completed' | 'completedAt' | 'focusedAt' | 'startedAt' | 'order' | 'createdAt' | 'updatedAt'>;
 /** `dueDate: null` clears the date (the server's update schema takes null to mean "none"). */
-export type AgendaTaskEdit = Partial<Pick<AgendaTask, 'title' | 'description' | 'priority' | 'tags'>> & { dueDate?: string | null };
-type ServerEdit = AgendaTaskEdit & {
+export type AgendaTaskEdit = Partial<Pick<AgendaTask, 'title' | 'description' | 'priority' | 'tags'>> & {
+  dueDate?: string | null;
+  /** The room to file it under (Dec 18 2026, src/lib/agendaRooms.ts), as a snapshot; null: Ungrouped. */
+  room?: AgendaTaskRoom | null;
+  /** The task to put it under (Dec 19 2026, src/lib/agendaTree.ts); null: the top level. The server refuses a loop. */
+  parentId?: string | null;
+};
+type ServerEdit = Omit<AgendaTaskEdit, 'room' | 'parentId'> & {
+  parentId?: string | null;
+  roomId?: string | null;
   completed?: boolean;
   focused?: boolean;
   superfocused?: boolean;
@@ -298,7 +307,8 @@ export const useAgendaStore = create<AgendaState>((set, get) => {
       const now = new Date().toISOString();
       put({ ...data, id: tempId, completed: false, createdAt: now, updatedAt: now });
       try {
-        const saved = await request<AgendaTask>('/api/agenda', jsonBody('POST', { ...data, id }));
+        const { room, ...fields } = data;
+        const saved = await request<AgendaTask>('/api/agenda', jsonBody('POST', { ...fields, id, ...(room ? { roomId: room.id } : {}) }));
         settledAt.set(saved.id, ++clock);
         set((s) => ({ tasks: new Map([...s.tasks].filter(([key]) => key !== tempId)).set(saved.id, saved) }));
         return true;
@@ -318,8 +328,18 @@ export const useAgendaStore = create<AgendaState>((set, get) => {
       const prev = get().tasks.get(id);
       if (!prev) return false;
       const dueDate = data.dueDate === null ? undefined : data.dueDate ?? prev.dueDate;
-      const optimistic = { ...data, dueDate, updatedAt: new Date().toISOString() };
-      return !!await edit(id, optimistic, data, () => void get().updateTask(id, data), opts?.quiet);
+      const { room, parentId, ...fields } = data;
+      // Filing it under a room, or under another task, is not an edit of the task (the server keeps updatedAt too).
+      const optimistic = {
+        ...fields,
+        dueDate,
+        ...(room === undefined ? {} : { room: room ?? undefined }),
+        ...(parentId === undefined ? {} : { parentId: parentId ?? undefined }),
+        updatedAt: Object.keys(fields).length > 0 ? new Date().toISOString() : prev.updatedAt,
+      };
+      const filed: ServerEdit = room === undefined ? fields : { ...fields, roomId: room?.id ?? null };
+      const body: ServerEdit = parentId === undefined ? filed : { ...filed, parentId };
+      return !!await edit(id, optimistic, body, () => void get().updateTask(id, data), opts?.quiet);
     },
 
     linkSession: async (id, session) => {

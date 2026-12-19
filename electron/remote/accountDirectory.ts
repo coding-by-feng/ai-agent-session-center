@@ -25,7 +25,7 @@
  * and the device token never go into an error message or a log; only the device token is returned, to be encrypted.
  */
 import type { AccountMachine } from '../../src/types/electron.js'
-import { newClientKey, openSealedAccess, B64U43, type ClientKey, type SealedAccess } from './accessSeal.js'
+import { ACCESS_SEAL_INFO, newClientKey, openSealedAccess, B64U43, type ClientKey, type SealedAccess } from './accessSeal.js'
 import { CLOUD_METADATA_ADDRESS, isPrivateLanAddress, isPublicAddress, isTailnetAddress } from './pairingLinkRules.js'
 import {
   aascAnswer, addressPlan, commonRefusal, dialledAddress, jsonField, remoteSessionState, requestJson, unreachableMessage,
@@ -74,12 +74,12 @@ const VERSION = /^[0-9A-Za-z][0-9A-Za-z.+_-]{0,31}$/
 const SESSION_TOKEN = /^[A-Za-z0-9_-]{16,512}$/
 const MAX_NAME = 80
 
-function localOrigin(local: LocalServer): string | null {
+export function localOrigin(local: LocalServer): string | null {
   return Number.isInteger(local.port) && local.port >= 1 && local.port <= 65535 ? `http://127.0.0.1:${local.port}` : null
 }
 
 /** One call to this computer's own server; never anywhere but loopback. Throws like requestJson. */
-function askLocal(
+export function askLocal(
   deps: RemoteClientDeps, origin: string, local: LocalServer, method: 'GET' | 'POST', path: string, body?: unknown,
 ): Promise<JsonAnswer> {
   const token = local.sessionToken
@@ -93,7 +93,7 @@ function askLocal(
 }
 
 /** The refusal code, wherever the local server puts it (`error.code`, as its cloud routes do, or `code`). */
-function refusalCode(a: JsonAnswer): unknown {
+export function refusalCode(a: JsonAnswer): unknown {
   return jsonField(a.data, ['error', 'code']) ?? jsonField(a.data, ['code'])
 }
 
@@ -197,7 +197,7 @@ const NEEDS_SIGN_IN = 'Sign in to AASC Cloud again on this computer to connect t
 const CLOUD_SILENT = 'AASC Cloud didn’t answer. Try again.'
 const GONE = 'That computer is no longer on your AASC Cloud account.'
 
-type TicketResult = { ok: true; ticket: string; sealSecret: string } | { ok: false; error: string }
+export type TicketResult = { ok: true; ticket: string; sealSecret: string } | { ok: false; error: string }
 
 /** A ticket for (this computer, the machine, this key) and its seal secret, from the local server. */
 async function askTicket(
@@ -280,6 +280,37 @@ export async function connectThroughAccount(
     return fail(`${name} isn’t sharing an address with your account. On ${name}, set a dashboard password and turn on “Show this computer to my account”, or pair with a link.`)
   }
 
+  return enrollAcross(deps, {
+    name, machineId, target, enrollPath: '/api/mobile/enroll-computer', sealInfo: ACCESS_SEAL_INFO,
+    ticket: async (clientKey) => {
+      const t = await askTicket(deps, localAt, local, machineId, clientKey)
+      return t.ok === false && t.error === GONE ? { ok: false, error: `${name} is no longer on your AASC Cloud account.` } : t
+    },
+    refusal: refusalMessage,
+  })
+}
+
+/** How one enroll goes to a machine: shared by an account computer's connect and a team member's (teamConnect.ts). */
+export interface EnrollPlan {
+  name: string
+  machineId: string
+  target: AccountTarget
+  /** POST path on the machine: /api/mobile/enroll-computer, or /api/mobile/enroll-member for a team member. */
+  enrollPath: string
+  sealInfo: string
+  /** A ticket bound to `clientKey`, asked only once an address has answered the probe. */
+  ticket: (clientKey: string) => Promise<TicketResult>
+  refusal: (name: string, a: JsonAnswer) => string
+}
+
+/**
+ * Steps 2–4 of the header: try the machine's addresses in order, probe each, spend one ticket, enroll, and open the
+ * sealed answer for the address dialled. Never throws.
+ */
+export async function enrollAcross(deps: AccountClientDeps, p: EnrollPlan): Promise<AccountConnectResult> {
+  const { name, machineId, target } = p
+  const plan = addressPlan(target)
+  if (plan.length === 0) return fail(`Can’t reach ${name}. ${unreachableMessage(target)}`)
   // One nonce per address, all made before anything is sent: a random source that fails spends no ticket.
   const nonces = plan.map(() => deps.randomHex(32))
   if (!nonces.every((n) => typeof n === 'string' && HEX64.test(n))) return fail('This computer couldn’t start the connection. Try again.')
@@ -296,14 +327,14 @@ export async function connectThroughAccount(
     }
     if (!session) {
       const key = newClientKey()
-      const ticket = await askTicket(deps, localAt, local, machineId, key.clientKey)
-      if (ticket.ok === false) return fail(ticket.error === GONE ? `${name} is no longer on your AASC Cloud account.` : ticket.error)
+      const ticket = await p.ticket(key.clientKey)
+      if (ticket.ok === false) return fail(ticket.error)
       session = { key, ticket: ticket.ticket, sealSecret: ticket.sealSecret }
     }
     const nonce = nonces[i]
     let a: JsonAnswer
     try {
-      a = aascAnswer(await requestJson(deps, 'POST', `${origin}/api/mobile/enroll-computer`, {
+      a = aascAnswer(await requestJson(deps, 'POST', `${origin}${p.enrollPath}`, {
         body: { machineId, ticket: session.ticket, clientKey: session.key.clientKey, nonce },
         timeoutMs: deps.enrollTimeoutMs ?? ENROLL_TIMEOUT_MS,
       }))
@@ -315,9 +346,9 @@ export async function connectThroughAccount(
     }
     // Another AASC holds that address. It redeemed nothing, so the same ticket goes to the next one.
     if (a.status === 409 && jsonField(a.data, ['code']) === 'NOT_THIS_MACHINE') continue
-    if (a.status !== 201) return fail(refusalMessage(name, a))
+    if (a.status !== 201) return fail(p.refusal(name, a))
     const bound = dialledAddress(origin)
-    const access = bound ? openSealedAccess(session.key, jsonField(a.data, ['data']), nonce, bound, session.sealSecret) : null
+    const access = bound ? openSealedAccess(session.key, jsonField(a.data, ['data']), nonce, bound, session.sealSecret, p.sealInfo) : null
     // Sealed for another address (a box passing the request on) or without the ticket's secret (a box of its own).
     if (!access) return fail(`Something else answered at ${name}’s address. Nothing was saved.`)
     return { ok: true, access, origin, via, name, target }

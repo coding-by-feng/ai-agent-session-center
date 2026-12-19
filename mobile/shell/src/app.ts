@@ -7,7 +7,7 @@
 //
 // Never acts on a link without a tap: a scanned, pasted, typed or opened link
 // only ever leads to "Pair with <Mac>?".
-import { requestedComputer, withComputerList } from './computerList.js';
+import { computerEntries, requestedComputer, withComputerList } from './computerList.js';
 import { preloadComputers } from './preloadViews.js';
 import { isAuthCallback } from './accountSignIn.js';
 import { createAccountWiring } from './accountWiring.js';
@@ -25,7 +25,7 @@ import { createCallWiring, openCallLine } from './callWiring.js';
 import { allowedOrigins, allowedPins, LAST_MAC_KEY, loadMacs, loadUnknownTwins, saveMacs, saveUnknownTwins, withMac, type SavedMac } from './savedMacs.js';
 import { pairNewMac, probeWith, SESSION_COOKIE_MAX_AGE, signInAndOpen, unpairMac, type OpenOutcome } from './shellFlows.js';
 import { reachOne, reachTargets, type Reach } from './macReach.js';
-import { listableMacs, loadMacSessionsFully, refusalKey, withinListTime, type MacSessions } from './allSessions.js';
+import { listableMacs, loadMacSessions, loadMacSessionsFully, needsYou, refusalKey, withinListTime, type MacSessions } from './allSessions.js';
 import { deepLinkPath } from './notificationTap.js';
 import { cleanLabel } from './text.js';
 import { renderAccountDelete, renderAccountMatch } from './ui/accountScreens.js';
@@ -41,6 +41,9 @@ import { lanOfferDue, markLanOffered } from './lanOffer.js';
 import { withVaultCopy } from './vaultCopy.js';
 
 /** How often the approval screen asks the Mac. */
+
+/** How often the pages' chips get fresh needs-you counts while a page is in front (Dec 19 2026). */
+export const COUNTS_MS = 60_000;
 export const APPROVAL_POLL_MS = 3_000;
 /** Past the Mac's 10-minute pending expiry (deviceAuth PENDING_TTL_MS): it has answered by then. */
 export const APPROVAL_POLL_MAX_MS = 11 * 60_000;
@@ -133,6 +136,13 @@ export function createShellApp(
   let viewShown = false;
   /** The other computers' pages are loaded once per run of this page, after the first one opens. */
   let preloadStarted = false;
+  /** Dec 19 2026: computers that were off when their pages were loaded; tried again when the phone is back online. */
+  let preloadOffline = new Set<string>();
+  let preloadOpenId: string | null = null;
+  /** Dec 19 2026: each computer's needs-you count as last read, for the pages' devices switcher chips. */
+  let needsYouCounts = new Map<string, number>();
+  let countsTimer: ReturnType<typeof setInterval> | null = null;
+  let countsRunning = false;
 
   const serial = <T>(fn: () => Promise<T>): Promise<T> => {
     const run = chain.then(fn, fn);
@@ -467,7 +477,7 @@ export function createShellApp(
   function leaveFor(out: Extract<OpenOutcome, { kind: 'navigate' }>): void {
     show({ name: 'connecting', macId: out.mac.id, back: '/', reauth: false, status: `Loading ${out.mac.name}…` });
     // Dec 9 2026: the page's devices switcher needs this phone's computers (names only: computerList.ts).
-    const url = withComputerList(out.url, out.macs, out.mac.id);
+    const url = withComputerList(out.url, out.macs, out.mac.id, needsYouCounts);
     const views = deps?.views;
     if (!views) {
       deps?.navigator.go(url);
@@ -489,17 +499,66 @@ export function createShellApp(
     const d = deps;
     if (!d?.views || preloadStarted) return;
     preloadStarted = true;
-    const views = d.views;
-    void (async () => {
+    preloadOpenId = openId;
+    void runPreload(null).then(() => refreshCounts());
+    if (d.views.tell && !countsTimer) countsTimer = setInterval(() => void refreshCounts(), COUNTS_MS);
+    // Dec 19 2026: a computer that was off is tried again when the network comes back or the app returns to the front.
+    if (typeof window !== 'undefined') window.addEventListener('online', retryOfflinePreloads);
+    d.lifecycle?.onResume(retryOfflinePreloads);
+  }
+
+  /**
+   * Dec 19 2026: read how many sessions wait on the user on each computer, then hand every kept page the list again so
+   * its chips show the counts. Only while a page is in front and the app is; a computer that didn't answer shows none.
+   */
+  async function refreshCounts(): Promise<void> {
+    const d = deps;
+    if (!d?.views?.tell || !viewShown || countsRunning) return;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    countsRunning = true;
+    try {
       const refused = await loadUnknownTwins(d.store).catch(() => [] as string[]);
-      await preloadComputers(d, views, macs, openId, refused, {
+      const listed = listableMacs(macs, preloadOpenId, refused);
+      const answers = await Promise.all(listed.map((m) => loadMacSessions(d, m, refused)));
+      const next = new Map<string, number>();
+      listed.forEach((m, i) => {
+        const a = answers[i];
+        if (a.state === 'ok') next.set(m.id, a.sessions.filter(needsYou).length);
+      });
+      needsYouCounts = next;
+      const tell = d.views.tell.bind(d.views);
+      await Promise.all(macs.filter((m) => m.status === 'active')
+        .map((m) => tell(m.id, JSON.stringify(computerEntries(macs, m.id, next))).catch(() => false)));
+    } catch {
+      /* the chips keep what they showed */
+    } finally {
+      countsRunning = false;
+    }
+  }
+
+  function retryOfflinePreloads(): void {
+    if (preloadOffline.size > 0 && viewShown) void runPreload(preloadOffline);
+  }
+
+  async function runPreload(only: ReadonlySet<string> | null): Promise<void> {
+    const d = deps;
+    if (!d?.views || !preloadOpenId) return;
+    const views = d.views;
+    try {
+      const refused = await loadUnknownTwins(d.store).catch(() => [] as string[]);
+      const done = await preloadComputers(d, views, macs, preloadOpenId, refused, {
         proceed: () => viewShown,
+        only: only ?? undefined,
         onRefused: (key) => void serial(async () => {
           const now = await loadUnknownTwins(d.store).catch(() => [] as string[]);
           if (!now.includes(key)) await saveUnknownTwins(d.store, [...now, key]);
         }).catch(() => undefined),
       });
-    })().catch(() => undefined);
+      const stillOff = new Set([...done].filter(([, outcome]) => outcome === 'offline').map(([id]) => id));
+      preloadOffline = only ? new Set([...preloadOffline].filter((id) => !done.has(id) || stillOff.has(id))) : stillOff;
+    } catch {
+      /* the chips open those computers as before */
+    }
   }
 
   /** Save the home-network choice for `mac` and let the WebView reach its addresses accordingly. */
@@ -515,10 +574,15 @@ export function createShellApp(
     return next;
   }
 
-  async function connect(mac: SavedMac, back: string, reauth: boolean): Promise<void> {
+  async function connect(mac: SavedMac, back: string, reauth: boolean, triedView = false): Promise<void> {
     if (!deps) return;
     if (mac.status === 'pending') {
       showApprove(mac, true);
+      return;
+    }
+    // Dec 19 2026: a row of "Your computers" for a computer whose page is kept loaded brings it to the front as it is.
+    if (!reauth && !triedView && back === '/' && deps.views && (await deps.views.show(mac.id).catch(() => false))) {
+      viewShown = true;
       return;
     }
     show({ name: 'connecting', macId: mac.id, back, reauth, status: `Looking for ${mac.name}…` });
@@ -782,7 +846,7 @@ export function createShellApp(
           viewShown = true;
           return;
         }
-        await connect(wanted, '/', false);
+        await connect(wanted, '/', false, true);
         return;
       }
       if (asked.get('switch') === '1') {
@@ -814,9 +878,16 @@ export function createShellApp(
       offLink = deps.navigator.onLinkOpened(openLink);
       // Dec 16 2026: a view's page asked for this page (a reauth, Call AASC, a chip for a computer not loaded):
       // the views are hidden already; this page starts again with that page's question, as when it navigated here.
-      deps.views?.onShell((url) => {
+      // Dec 19 2026: the asking page is that computer's, so a reauth or Call AASC opens it, not the Mac opened last.
+      deps.views?.onShell((url, from) => {
         viewShown = false;
-        deps.navigator.go(url);
+        const go = () => deps.navigator.go(url);
+        if (from && find(from)) void deps.store.set(LAST_MAC_KEY, from).catch(() => undefined).finally(go);
+        else go();
+      });
+      // A view in front is the Mac in use, also when a chip was answered natively (this page never heard of it).
+      deps.views?.onFront((id) => {
+        if (find(id)) void deps.store.set(LAST_MAC_KEY, id).catch(() => undefined);
       });
       const search = deps.navigator.search();
       const away = resumeAway(search, Date.now());

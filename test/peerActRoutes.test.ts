@@ -74,7 +74,7 @@ describe('POST /sessions/:id/act', () => {
     for (const [body, expected] of cases) {
       const res = await act('aaaaaaaa', body);
       expect(res.status, JSON.stringify(body)).toBe(200);
-      expect(call).toHaveBeenLastCalledWith('c1', expected);
+      expect(call).toHaveBeenLastCalledWith('c1', expected, 'central');
     }
     expect(activity.list()[0]).toMatchObject({ action: 'act', sessionId: 'aaaaaaaa-1111', outcome: 'ok' });
   });
@@ -92,7 +92,9 @@ describe('POST /sessions/:id/act', () => {
     const room = await act('aaaaaaaa-1111', { action: 'room_move', args: { roomId: 'r-mixed' } });
     expect(room.status).toBe(404);
     expect((await room.json()).error).toBe('not-found');
-    expect((await act('aaaaaaaa-1111', { action: 'kill' })).status).toBe(400);
+    expect((await act('aaaaaaaa-1111', { action: 'explode' })).status).toBe(400);
+    // Dec 19 2026: kill is a real action now, at the manage level, so act is refused.
+    expect((await act('aaaaaaaa-1111', { action: 'kill' })).status).toBe(403);
     expect((await act('aaaaaaaa-1111', { action: 'set_alert_level', args: { level: 'deafening' } })).status).toBe(400);
     expect((await act('aaaaaaaa-1111', { action: 'interrupt', args: { key: 'x' } })).status).toBe(400);
     expect(call).not.toHaveBeenCalled();

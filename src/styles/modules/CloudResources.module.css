@@ -560,3 +560,54 @@
   outline: 2px solid var(--accent-text);
   outline-offset: 2px;
 }
+
+/* A "possible secret" refusal's lines, each with its "Not a secret" box (CloudReview, Dec 18 2026).
+   A line of a path, URL or hash has no break point, so it wraps anywhere inside the alert. */
+.secretLines {
+  flex-basis: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.secretLine {
+  min-width: 0;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.92em;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+}
+
+/* Teams card (Dec 19 2026, plan Part E): one row per team, person or grant; the action sits beside its text. */
+.teamList {
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+.teamRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.teamName {
+  flex: 1 1 160px;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.teamDetail h4 {
+  margin: 16px 0 8px;
+  font-size: 13px;
+}
+.teamToggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  overflow-wrap: break-word;
+}

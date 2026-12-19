@@ -58,6 +58,7 @@ const TURN_RUNNING: ReadonlySet<string> = new Set(['prompting', 'working', 'appr
 /** The fields this module reads. Anything Session-shaped satisfies it. */
 export type RecentCandidate = Pick<Session, 'sessionId' | 'status'> & {
   pinned?: boolean;
+  startedAt?: number | null;
   title?: string | null;
   projectName?: string | null;
   events?: readonly SessionEvent[] | null;
@@ -151,5 +152,39 @@ export function pickRecentSessions<T extends RecentCandidate>(sessions: readonly
     })
     // One order cuts and lists: the 10 are the newest 10, in the order they worked.
     .slice(0, limit)
+    .map(({ s }) => s);
+}
+
+/** RECENT's order (Dec 18 2026): by last work (the default) or newest created first. Membership is the same. */
+export type RecentOrder = 'active' | 'created';
+
+/**
+ * When the session was created, as RECENT's Created order reads it. A restore or resume re-keys the card and
+ * stamps `startedAt` with the restart time (sessionMatcher), so `startedAt` alone would put every restored
+ * session on top after each launch. Its first prompt keeps its original time (prompt history is reloaded from
+ * the database), so the earlier of the two wins; a session never prompted uses `startedAt`. 0 when neither is known.
+ */
+export function createdAtOf(session: RecentCandidate): number {
+  const started = session.startedAt && session.startedAt > 0 ? session.startedAt : 0;
+  const firstPrompt = session.promptHistory?.[0]?.timestamp ?? 0;
+  if (firstPrompt > 0 && (started === 0 || firstPrompt < started)) return firstPrompt;
+  return started;
+}
+
+/**
+ * RECENT's cards in the chosen order. `active` keeps `pickRecentSessions`' order; `created` lists the same
+ * sessions newest created first (`createdAtOf`), then title, then id, so the order is total and the cards
+ * hold still while sessions work. Returns a new array.
+ */
+export function orderRecent<T extends RecentCandidate>(picked: readonly T[], order: RecentOrder): T[] {
+  if (order !== 'created') return [...picked];
+  return picked
+    .map((s) => ({ s, at: createdAtOf(s) }))
+    .sort((a, b) => {
+      if (a.at !== b.at) return b.at - a.at;
+      const byTitle = (a.s.title || a.s.projectName || '').localeCompare(b.s.title || b.s.projectName || '');
+      if (byTitle !== 0) return byTitle;
+      return (a.s.sessionId || '').localeCompare(b.s.sessionId || '');
+    })
     .map(({ s }) => s);
 }

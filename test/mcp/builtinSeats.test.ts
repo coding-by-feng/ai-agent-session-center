@@ -141,7 +141,7 @@ describe('the agenda central', () => {
   it('has the agenda tools, scope_get and confirm_wait only, whatever its toolsets say', () => {
     const tools = toolsFor({ kind: 'agenda', toolsets: [...ALL_TOOLSETS] }, MCP_MAX_PHASE);
     expect(tools.map((t) => t.name).sort()).toEqual(
-      ['agenda_add', 'agenda_delete', 'agenda_list', 'agenda_toggle', 'agenda_update', 'confirm_wait', 'scope_get']);
+      ['agenda_add', 'agenda_delete', 'agenda_link_session', 'agenda_list', 'agenda_toggle', 'agenda_unlink_session', 'agenda_update', 'confirm_wait', 'scope_get']);
     const record = createCentralRegistry().mint({ kind: 'agenda', scopeRef: null, cli: 'claude', permissionMode: null });
     for (const { def, tool } of offerResources(record, toolsFor(record, MCP_MAX_PHASE, allTools()))) {
       expect(tool, `${JSON.stringify(def.uri ?? def)} has no tool behind it`).not.toBeNull();

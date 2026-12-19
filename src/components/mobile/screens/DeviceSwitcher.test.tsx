@@ -72,3 +72,18 @@ describe('DeviceSwitcher: a chip never stays on "Opening…"', () => {
     expect(assign).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('DeviceSwitcher: needs-you counts (Dec 19 2026)', () => {
+  it('a chip shows how many sessions wait on you there, and says it', () => {
+    render(<DeviceSwitcher computers={[
+      { id: 'kason-mac-1', name: 'kason-mac', current: true, needsYou: 4 },
+      { id: 'air-1234567', name: 'MacBook-Air', current: false, needsYou: 2 },
+      { id: 'macmini-123', name: 'Macmini', current: false, needsYou: 0 },
+    ]} />);
+    const air = screen.getByRole('button', { name: 'Switch to MacBook-Air, 2 need you' });
+    expect(air.textContent).toBe('MacBook-Air2');
+    // None at zero, and none on the computer in use (its own list shows them).
+    expect(screen.getByRole('button', { name: 'Switch to Macmini' }).textContent).toBe('Macmini');
+    expect(screen.getByLabelText(/kason-mac, in use/).textContent).toBe('kason-mac');
+  });
+});

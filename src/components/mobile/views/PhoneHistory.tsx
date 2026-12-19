@@ -33,6 +33,7 @@ import {
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import { faultMark, isCompacting, phoneStatus } from '@/lib/chat/phoneStatus';
 import { requestSessionResume } from '@/lib/sessionActions';
+import { refileResumed } from '@/lib/sessionArchive';
 import { useSessionStore } from '@/stores/sessionStore';
 import { SessionDetailBody } from '@/components/history/SessionDetailDialog';
 import BottomSheet, { ConfirmSheet } from '@/components/ui/BottomSheet';
@@ -49,6 +50,7 @@ import { useIsHostDevice } from './hostAccess';
 import PhoneViewBar, { HostOnlyNote } from './PhoneViewBar';
 import PhoneDateInput from './PhoneDateInput';
 import styles from '@/styles/modules/PhoneViews.module.css';
+import PhoneArchivedShared from './PhoneArchivedShared';
 
 const SORT_DIR_OPTIONS: readonly NativeSelectOption<'asc' | 'desc'>[] = [
   { value: 'desc', label: 'Descending' },
@@ -228,11 +230,13 @@ function HostRow({ session, now, onOpen }: { session: DbSessionRow; now: number;
 // A remote device: the sessions shared with it
 // ---------------------------------------------------------------------------
 
-type SharedStatus = 'all' | 'active' | 'ended';
+type SharedStatus = 'all' | 'active' | 'ended' | 'archived';
 const SHARED_STATUS_OPTIONS: readonly NativeSelectOption<SharedStatus>[] = [
   { value: 'all', label: 'All' },
   { value: 'active', label: 'Running' },
   { value: 'ended', label: 'Ended' },
+  // Dec 19 2026 (plan D12): archived while shared, by room, from the Mac (PhoneArchivedShared).
+  { value: 'archived', label: 'Archived' },
 ];
 
 function SharedHistory() {
@@ -256,7 +260,8 @@ function SharedHistory() {
   }, [sessions, search, status]);
 
   const closeDetail = useCallback(() => setOpenId(null), []);
-  const summary = `${plural(rows.length, 'shared session')}`;
+  // The Archived list counts its own rooms; the live count would disagree with what it shows.
+  const summary = status === 'archived' ? undefined : `${plural(rows.length, 'shared session')}`;
 
   return (
     <div className={styles.view} data-testid="phone-history">
@@ -281,7 +286,9 @@ function SharedHistory() {
         </HostOnlyNote>
       </PhoneViewBar>
       <div className={styles.scroll}>
-        {rows.length === 0 ? (
+        {status === 'archived' ? (
+          <PhoneArchivedShared search={search} />
+        ) : rows.length === 0 ? (
           sessions.size === 0
             ? <EmptyState fill title="No sessions shared with this phone" hint="Share a session from your Mac to see its history here." />
             : <EmptyState fill title="No sessions match" />
@@ -364,6 +371,11 @@ function HistoryDetailSheet({ sessionId, listed, canDelete, onClose, onDeleted }
     try {
       const result = await requestSessionResume(sessionId);
       showToast(result.message, result.ok ? 'success' : 'error');
+      // An archived session goes back into the room it was archived from (asked of the Mac).
+      if (result.ok && result.terminalId && result.archiveRoom) {
+        const outcome = await refileResumed(result.terminalId, result.archiveRoom);
+        if (outcome === 'refused') showToast('Resumed, but couldn’t put it back in its room', 'error');
+      }
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Resume failed', 'error');
     } finally {
