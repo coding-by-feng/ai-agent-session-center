@@ -4,33 +4,31 @@ import type { HttpRequest } from './http.js';
 import type { CallAudio, CallBubble, CallLayer } from './native.js';
 import type { SavedMac } from './savedMacs.js';
 import type { Screen } from './ui/screen.js';
-import type { ChannelLike, PeerLike, RtcEnv } from './voiceRtc.js';
+import type { AudioEnv } from './voiceAudio.js';
+import type { CallSocket } from './native.js';
 import type { CallAddHandlers } from './ui/callAddSheet.js';
 import { CALL_FILE_MAX_BYTES } from './callAdd.js';
+import { candidates, pinFor } from './connectionPlan.js';
 
 const mac = { id: 'm1', name: 'Mac mini' } as SavedMac;
 
-class FakePeer implements PeerLike {
-  localDescription: { sdp: string } | null = null;
-  iceGatheringState = 'complete';
-  connectionState = 'new';
+/** The call's socket to the Mac (Dec 20 2026, Gemini via the Mac), as the native CallSocket behaves. */
+class FakePeer implements CallSocket {
+  url: string | null = null;
+  pin: string | null | undefined = undefined;
   closed = false;
-  remote: unknown = null;
-  private messageListener: ((e: { data?: unknown }) => void) | null = null;
-  private stateListener: (() => void) | null = null;
-  addTrack(): unknown { return {}; }
-  createDataChannel(): ChannelLike {
-    return { addEventListener: (_t, l) => { this.messageListener = l; }, close: () => {} };
-  }
-  async createOffer() { return { type: 'offer', sdp: 'v=0 offer' }; }
-  async setLocalDescription(d: { sdp?: string }) { this.localDescription = { sdp: d.sdp ?? '' }; }
-  async setRemoteDescription(d: unknown) { this.remote = d; }
-  addEventListener(type: string, l: (e: never) => void): void {
-    if (type === 'connectionstatechange') this.stateListener = l as () => void;
-  }
+  sent: unknown[] = [];
+  private openListener: (() => void) | null = null;
+  private messageListener: ((text: string) => void) | null = null;
+  private closeListener: ((code: number) => void) | null = null;
+  send(text: string): void { this.sent.push(JSON.parse(text)); }
   close(): void { this.closed = true; }
-  event(e: unknown): void { this.messageListener?.({ data: JSON.stringify(e) }); }
-  drop(): void { this.connectionState = 'failed'; this.stateListener?.(); }
+  onOpen(l: () => void): void { this.openListener = l; queueMicrotask(() => this.openListener?.()); }
+  onMessage(l: (text: string) => void): void { this.messageListener = l; }
+  onClose(l: (code: number) => void): void { this.closeListener = l; }
+  /** A frame from the Mac. */
+  event(e: unknown): void { this.messageListener?.(JSON.stringify(e)); }
+  drop(): void { this.closeListener?.(1006); }
 }
 
 /** The app's call layer, as the native plugins behave: one page, shown or hidden, its URL kept. */
@@ -82,20 +80,21 @@ function setup(over: {
   const peer = new FakePeer();
   const requests: HttpRequest[] = [];
   const track = { enabled: true, stop: vi.fn() };
-  const env: RtcEnv = {
+  const env: AudioEnv = {
     getMicrophone: vi.fn(async () => {
       if (over.mic === false) throw new Error('denied');
       return { getAudioTracks: () => [track], getTracks: () => [track] };
     }),
-    createPeer: () => peer,
-    playRemote: () => () => {},
+    capture: () => ({ stop: () => {} }),
+    createPlayer: () => ({ play: () => {}, clear: () => {}, setSilent: () => {}, stop: () => {} }),
+    openSocket: (url, pin) => { peer.url = url; peer.pin = pin; return peer; },
   };
   const host: CallHost = {
     requester: {
       request: vi.fn(async (req: HttpRequest) => {
         requests.push(req);
         if (req.url.endsWith('/api/voice/call')) {
-          return { status: over.callStatus ?? 201, data: over.callData ?? { success: true, data: { callId: 'call_1', sdp: 'v=0 answer' } } };
+          return { status: over.callStatus ?? 201, data: over.callData ?? { success: true, data: { callId: 'call_1', ticket: 'tk', audioPath: '/api/voice/call/call_1/audio' } } };
         }
         if (req.url.endsWith('/progress')) return over.progress?.() ?? { status: 404, data: {} };
         return over.respond?.(req) ?? { status: 200, data: {} };
@@ -126,11 +125,12 @@ describe('createCallWiring', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it('signs in, sends the offer to the Mac, applies the answer and goes live', async () => {
+  it('signs in, asks the Mac for a call, opens its audio socket with the ticket and goes live', async () => {
     const t = setup();
     await t.wiring.start(mac, '/?session=a');
-    expect(t.requests[0]).toMatchObject({ url: 'http://mac:3334/api/voice/call', body: { sdp: 'v=0 offer' } });
-    expect(t.peer.remote).toEqual({ type: 'answer', sdp: 'v=0 answer' });
+    expect(t.requests[0]).toMatchObject({ url: 'http://mac:3334/api/voice/call', body: { audio: 'pcm16' } });
+    expect(t.peer.url).toBe('ws://mac:3334/api/voice/call/call_1/audio?ticket=tk');
+    expect(t.peer.pin).toBeNull();
     expect(t.screen()).toMatchObject({ name: 'call', macId: 'm1', back: '/?session=a', phase: 'live', startedAt: 1_000 });
   });
 
@@ -190,8 +190,8 @@ describe('createCallWiring', () => {
   it('shows the transcript as it arrives', async () => {
     const t = setup();
     await t.wiring.start(mac, '/');
-    t.peer.event({ type: 'session.input_transcript.delta', delta: 'What is running?' });
-    t.peer.event({ type: 'session.output_transcript.delta', delta: 'Two sessions.' });
+    t.peer.event({ t: 'tr', role: 'you', delta: 'What is running?' });
+    t.peer.event({ t: 'tr', role: 'aasc', delta: 'Two sessions.' });
     expect(t.screen().lines).toEqual([{ role: 'you', text: 'What is running?' }, { role: 'aasc', text: 'Two sessions.' }]);
   });
 
@@ -210,11 +210,30 @@ describe('createCallWiring', () => {
     expect(t.requests).toHaveLength(0);
   });
 
-  it("fails with the Mac's refusal and closes the peer", async () => {
-    const t = setup({ callStatus: 409, callData: { success: false, error: 'Add an OpenAI API key in Settings → Voice on this Mac.' } });
+  it("fails with the Mac's refusal, never opens the audio socket and lets go of the mic", async () => {
+    const t = setup({ callStatus: 409, callData: { success: false, error: 'Add a Gemini API key in Settings → Voice on this Mac.' } });
     await t.wiring.start(mac, '/');
-    expect(t.screen()).toMatchObject({ phase: 'failed', message: 'Add an OpenAI API key in Settings → Voice on this Mac.' });
-    expect(t.peer.closed).toBe(true);
+    expect(t.screen()).toMatchObject({ phase: 'failed', message: 'Add a Gemini API key in Settings → Voice on this Mac.' });
+    expect(t.peer.url).toBeNull();
+    expect(t.track.stop).toHaveBeenCalled();
+  });
+
+  // Dec 20 2026: an app from before Gemini meets a newer Mac (426), or this app meets an older Mac (an SDP answer).
+  it('says what to update when the app and the Mac disagree about calls', async () => {
+    const t = setup({ callData: { success: true, data: { callId: 'call_1', sdp: 'v=0 answer' } } });
+    await t.wiring.start(mac, '/');
+    expect(t.screen()).toMatchObject({ phase: 'failed', message: expect.stringMatching(/Update AASC on the Mac/) });
+  });
+
+  it('opens a pinned wss socket to a pinned home-network Mac', async () => {
+    const pin = 'a'.repeat(64);
+    // The pin table fills from a paired Mac's candidates (connectionPlan.ts), as on a real connect.
+    candidates({ lanAllowed: true, lan: '192.168.1.5', port: 3443, tlsFingerprint: pin } as unknown as Parameters<typeof candidates>[0]);
+    expect(pinFor('https://192.168.1.5:3443')).toBe(pin);
+    const t = setup({ openLine: async () => ({ ok: true, line: { origin: 'https://192.168.1.5:3443', token: 't' } }) });
+    await t.wiring.start(mac, '/');
+    expect(t.peer.url).toBe('wss://192.168.1.5:3443/api/voice/call/call_1/audio?ticket=tk');
+    expect(t.peer.pin).toBe(pin);
   });
 
   it('End call tells the Mac, stops the audio and returns to the Mac page', async () => {
@@ -279,7 +298,7 @@ describe('createCallWiring', () => {
   it('OpenAI closing the session ends the call', async () => {
     const t = setup();
     await t.wiring.start(mac, '/');
-    t.peer.event({ type: 'session.closed', reason: 'expired' });
+    t.peer.event({ t: 'closed', reason: 'expired' });
     expect(t.screen()).toMatchObject({ phase: 'ended', message: 'The call reached its time limit.' });
   });
 
@@ -322,7 +341,7 @@ describe('createCallWiring', () => {
     const t = setup({ progress: () => answer });
     await t.wiring.start(mac, '/');
     expect(t.screen().central).toBeNull();
-    t.peer.event({ type: 'session.output_transcript.delta', delta: 'Let me check.' });
+    t.peer.event({ t: 'tr', role: 'aasc', delta: 'Let me check.' });
     await vi.advanceTimersByTimeAsync(PROGRESS_POLL_MS);
     expect(t.screen().central).toEqual({ title: 'Voice', state: 'working', step: 'Checking your sessions', since: 100 });
     expect(t.screen().tasks).toEqual([{ title: 'AASC docs', state: 'working' }]);

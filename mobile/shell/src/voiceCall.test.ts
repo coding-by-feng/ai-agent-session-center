@@ -44,41 +44,62 @@ describe('parseCallRequest: a call to one session (Dec 2 2026)', () => {
 });
 
 describe('requestCall', () => {
-  it('posts the offer with the session token and answers the call id and SDP', async () => {
-    const http = requester(201, { success: true, data: { callId: 'call_1', sdp: 'v=0 answer' } });
-    await expect(requestCall(http, line, 'v=0 offer')).resolves.toEqual({ ok: true, callId: 'call_1', sdp: 'v=0 answer' });
+  // Dec 20 2026: Gemini through the Mac: the answer is the call's audio socket, with its one-time ticket.
+  const STARTED = { success: true, data: { callId: 'call_1', ticket: 't/k+1', audioPath: '/api/voice/call/call_1/audio' } };
+
+  it('asks for a PCM call with the session token and answers the call id and its audio socket URL', async () => {
+    const http = requester(201, STARTED);
+    await expect(requestCall(http, line)).resolves.toEqual({
+      ok: true, callId: 'call_1', audioUrl: 'ws://100.64.0.2:3334/api/voice/call/call_1/audio?ticket=t%2Fk%2B1',
+    });
     expect(http.last()).toMatchObject({
       method: 'POST',
       url: 'http://100.64.0.2:3334/api/voice/call',
       headers: { Authorization: 'Bearer tok', 'Content-Type': 'application/json' },
-      body: { sdp: 'v=0 offer' },
+      body: { audio: 'pcm16' },
     });
   });
 
+  it('uses wss for an https Mac', async () => {
+    const http = requester(201, STARTED);
+    const res = await requestCall(http, { origin: 'https://192.168.1.5:3443', token: 'tok' });
+    expect(res).toMatchObject({ ok: true, audioUrl: 'wss://192.168.1.5:3443/api/voice/call/call_1/audio?ticket=t%2Fk%2B1' });
+  });
+
   it('sends the session id for a call to one session (Dec 2 2026)', async () => {
-    const http = requester(201, { success: true, data: { callId: 'call_1', sdp: 'v=0 answer' } });
-    await requestCall(http, line, 'v=0 offer', 'term-1');
-    expect(http.last()).toMatchObject({ body: { sdp: 'v=0 offer', sessionId: 'term-1' } });
+    const http = requester(201, STARTED);
+    await requestCall(http, line, 'term-1');
+    expect(http.last()).toMatchObject({ body: { audio: 'pcm16', sessionId: 'term-1' } });
+  });
+
+  it('says the Mac needs an update when it answers with a WebRTC SDP (a Mac from before Gemini)', async () => {
+    const http = requester(201, { success: true, data: { callId: 'c', sdp: 'v=0 answer' } });
+    await expect(requestCall(http, line)).resolves.toEqual({ ok: false, message: CALL_MESSAGES.oldMac });
+  });
+
+  it('refuses an audio path that is not a call audio path', async () => {
+    const http = requester(201, { success: true, data: { callId: 'c', ticket: 't', audioPath: '//evil.example/x' } });
+    await expect(requestCall(http, line)).resolves.toEqual({ ok: false, message: CALL_MESSAGES.failed });
   });
 
   it("passes on the Mac's own reason for a refusal", async () => {
-    const http = requester(409, { success: false, code: 'no_key', error: 'Add an OpenAI API key in Settings → Voice on this Mac.' });
-    await expect(requestCall(http, line, 'x')).resolves.toEqual({ ok: false, message: 'Add an OpenAI API key in Settings → Voice on this Mac.' });
+    const http = requester(409, { success: false, code: 'no_key', error: 'Add a Gemini API key in Settings → Voice on this Mac.' });
+    await expect(requestCall(http, line)).resolves.toEqual({ ok: false, message: 'Add a Gemini API key in Settings → Voice on this Mac.' });
   });
 
   it('says the Mac needs an update when it has no voice route', async () => {
     const http = requester(404, null);
-    await expect(requestCall(http, line, 'x')).resolves.toEqual({ ok: false, message: CALL_MESSAGES.oldMac });
+    await expect(requestCall(http, line)).resolves.toEqual({ ok: false, message: CALL_MESSAGES.oldMac });
   });
 
   it('says offline when the request fails', async () => {
     const http: HttpRequester = { request: vi.fn(async () => { throw new Error('down'); }) };
-    await expect(requestCall(http, line, 'x')).resolves.toEqual({ ok: false, message: CALL_MESSAGES.offline });
+    await expect(requestCall(http, line)).resolves.toEqual({ ok: false, message: CALL_MESSAGES.offline });
   });
 
-  it('refuses an answer without a call id or SDP', async () => {
+  it('refuses an answer without a call id or ticket', async () => {
     const http = requester(201, { success: true, data: { callId: 'c' } });
-    await expect(requestCall(http, line, 'x')).resolves.toEqual({ ok: false, message: CALL_MESSAGES.failed });
+    await expect(requestCall(http, line)).resolves.toEqual({ ok: false, message: CALL_MESSAGES.failed });
   });
 });
 
@@ -93,12 +114,13 @@ describe('requestEnd', () => {
 });
 
 describe('callEventEffect', () => {
-  it('reads transcript deltas, start and close from data-channel events', () => {
-    expect(callEventEffect({ type: 'session.input_transcript.delta', delta: 'hi' })).toEqual({ kind: 'transcript', role: 'you', delta: 'hi' });
-    expect(callEventEffect({ type: 'session.output_transcript.delta', delta: 'yo' })).toEqual({ kind: 'transcript', role: 'aasc', delta: 'yo' });
-    expect(callEventEffect({ type: 'session.started' })).toEqual({ kind: 'started' });
-    expect(callEventEffect({ type: 'session.closed', reason: 'expired' })).toEqual({ kind: 'closed', reason: 'expired' });
-    expect(callEventEffect({ type: 'session.output_audio.delta' })).toBeNull();
+  it('reads transcript and close frames from the Mac\'s call socket', () => {
+    expect(callEventEffect({ t: 'tr', role: 'you', delta: 'hi' })).toEqual({ kind: 'transcript', role: 'you', delta: 'hi' });
+    expect(callEventEffect({ t: 'tr', role: 'aasc', delta: 'yo' })).toEqual({ kind: 'transcript', role: 'aasc', delta: 'yo' });
+    expect(callEventEffect({ t: 'tr', role: 'central', delta: 'x' })).toBeNull();
+    expect(callEventEffect({ t: 'closed', reason: 'expired' })).toEqual({ kind: 'closed', reason: 'expired' });
+    expect(callEventEffect({ t: 'a', d: 'AAAA' })).toBeNull();
+    expect(callEventEffect({ type: 'session.input_transcript.delta', delta: 'old' })).toBeNull();
     expect(callEventEffect(null)).toBeNull();
   });
 });

@@ -446,6 +446,23 @@ describe('startVoiceCall', () => {
     expect(call.isActive()).toBe(false);
   });
 
+  // Dec 20 2026: Gemini's line closes at once on session.close; that is the hang-up, not a lost connection.
+  it('end() on a line that closes at once ends the call as close_requested', () => {
+    sb.send = (e: LiveEvent) => { sb.sent.push(e); if (e.type === 'session.close') sb.close(); };
+    const call = startVoiceCall({ ...deps, sideband: sb });
+    const reasons: string[] = [];
+    call.onEnded((r) => reasons.push(r));
+    call.end();
+    expect(reasons).toEqual(['close_requested']);
+  });
+
+  it('marks what was added on the call screen as a notice, apart from the status digest', () => {
+    const call = startVoiceCall(deps);
+    call.attach({ kind: 'photo', name: 'receipt.jpg', path: null } as never);
+    const notice = sb.ofType('session.thinking.append').find((e) => String(e.content).includes('receipt.jpg'));
+    expect(notice?.notice).toBe(true);
+  });
+
   it('hangs up after the idle limit with nothing said', async () => {
     const call = startVoiceCall({ ...deps, idleMs: 60_000 });
     await vi.advanceTimersByTimeAsync(30_000);

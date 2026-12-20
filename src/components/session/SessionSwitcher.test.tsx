@@ -3537,7 +3537,7 @@ describe('SessionSwitcher — Hands off', () => {
 });
 
 // Dec 17 2026: in the left rail, ✎ Rename and ☠ Kill moved up to the usage line, before the panel's own buttons, so
-// the title has its row to itself. The top bar keeps them beside the name.
+// the title has its row to itself; since Dec 20 2026 they sit on the status line. The top bar keeps them beside the name.
 describe('SessionSwitcher — ✎ and ☠ placement', () => {
   const session = {
     sessionId: 'icons-1', title: 'AASC Enhancement', projectName: 'agent-manager', projectPath: '/p',
@@ -3546,22 +3546,27 @@ describe('SessionSwitcher — ✎ and ☠ placement', () => {
   const renderIn = (navPosition: 'left' | 'top') => {
     useUiStore.setState({ navPosition, maximized: false } as never);
     const { container } = render(
-      <SessionSwitcher currentSession={session} sessions={new Map([[session.sessionId, session]])} onSwitch={vi.fn()} onClose={vi.fn()} />,
+      <SessionSwitcher currentSession={session} sessions={new Map([[session.sessionId, session]])} onSwitch={vi.fn()} onClose={vi.fn()} statusLabel="Working" duration="39s" />,
     );
     return container;
   };
   afterEach(() => useUiStore.setState({ navPosition: 'top' } as never));
 
-  // Dec 19 2026: a line of their own under the usage chips; beside them they squeezed the disk chip to "3…".
-  it('gives them a line of their own under the rail’s usage line', () => {
+  // Dec 20 2026: on the status line ("Working · 39s"), after the duration; their own line under the usage chips
+  // (Dec 19) cost the rail a row.
+  it('puts them on the rail’s status line, after the status and duration', () => {
     const c = renderIn('left');
-    const line = c.querySelector('[class*="switcherUsageLine"]') as HTMLElement;
+    const usage = c.querySelector('[class*="switcherUsageLine"]') as HTMLElement;
+    const meta = c.querySelector('[class*="switcherMeta"]') as HTMLElement;
     const group = screen.getByRole('group', { name: 'Session actions' });
     expect(group.className).toMatch(/switcherSessionButtons/);
     expect([...group.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))).toEqual(['Rename session', 'Pin session', 'Kill session']);
-    expect(line.contains(group)).toBe(false);
-    expect(line.nextElementSibling).toBe(group);
-    expect(line.querySelector('button[aria-label="Rename session"], button[aria-label="Pin session"]')).toBeNull();
+    expect(usage.contains(group)).toBe(false);
+    expect(meta.contains(group)).toBe(true);
+    const status = meta.querySelector('[class*="switcherStatus"]') as HTMLElement;
+    const duration = meta.querySelector('[class*="detailDuration"]') as HTMLElement;
+    expect(status.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(duration.nextElementSibling).toBe(group);
     expect(c.querySelector('[class*="switcherName"]:not([class*="switcherNameDisplay"]) [aria-label="Rename session"]')).toBeNull();
   });
 

@@ -34,6 +34,7 @@
 		A1F0C0C4000000000000000B /* CallLayerRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1F0C0C3000000000000000A /* CallLayerRules.swift */; };
 		A1F0C0C2000000000000000B /* CallLayerPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1F0C0C1000000000000000A /* CallLayerPlugin.swift */; };
 		A1F0C0C6000000000000000B /* CallAudioPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1F0C0C5000000000000000A /* CallAudioPlugin.swift */; };
+		A1F0C0CA000000000000000B /* CallSocketPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1F0C0C9000000000000000A /* CallSocketPlugin.swift */; };
 		A1F0C0C8000000000000000B /* ComputerViewsPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1F0C0C7000000000000000A /* ComputerViewsPlugin.swift */; };
 		A1F0C002000000000000000C /* DictationRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1F0C001000000000000000B /* DictationRules.swift */; };
 		A1F0C002000000000000000D /* DictationBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1F0C001000000000000000C /* DictationBridge.swift */; };
@@ -76,6 +77,7 @@
 		A1F0C0C3000000000000000A /* CallLayerRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallLayerRules.swift; sourceTree = "<group>"; };
 		A1F0C0C1000000000000000A /* CallLayerPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallLayerPlugin.swift; sourceTree = "<group>"; };
 		A1F0C0C5000000000000000A /* CallAudioPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallAudioPlugin.swift; sourceTree = "<group>"; };
+		A1F0C0C9000000000000000A /* CallSocketPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallSocketPlugin.swift; sourceTree = "<group>"; };
 		A1F0C0C7000000000000000A /* ComputerViewsPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComputerViewsPlugin.swift; sourceTree = "<group>"; };
 		A1F0C001000000000000000B /* DictationRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationRules.swift; sourceTree = "<group>"; };
 		A1F0C001000000000000000C /* DictationBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationBridge.swift; sourceTree = "<group>"; };
@@ -172,6 +174,7 @@
 				A1F0C0C3000000000000000A /* CallLayerRules.swift */,
 				A1F0C0C1000000000000000A /* CallLayerPlugin.swift */,
 				A1F0C0C5000000000000000A /* CallAudioPlugin.swift */,
+				A1F0C0C9000000000000000A /* CallSocketPlugin.swift */,
 				A1F0C0C7000000000000000A /* ComputerViewsPlugin.swift */,
 				A1F0C001000000000000000B /* DictationRules.swift */,
 				A1F0C001000000000000000C /* DictationBridge.swift */,
@@ -328,6 +331,7 @@
 				A1F0C0C4000000000000000B /* CallLayerRules.swift in Sources */,
 				A1F0C0C2000000000000000B /* CallLayerPlugin.swift in Sources */,
 				A1F0C0C6000000000000000B /* CallAudioPlugin.swift in Sources */,
+				A1F0C0CA000000000000000B /* CallSocketPlugin.swift in Sources */,
 				A1F0C0C8000000000000000B /* ComputerViewsPlugin.swift in Sources */,
 				A1F0C002000000000000000C /* DictationRules.swift in Sources */,
 				A1F0C002000000000000000D /* DictationBridge.swift in Sources */,

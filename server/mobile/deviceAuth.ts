@@ -584,6 +584,19 @@ export function createDeviceAuth(opts: DeviceAuthOptions) {
       return { replaced, skipped };
     },
 
+    /**
+     * Dec 20 2026: the owner removed a phone or tablet row a newer pairing replaced (replacedPairings.ts; the
+     * route checks the rule). Like a replaced twin it goes through `revokeRecord`, so its sessions, sockets and
+     * push device go, and never through onRemovedByOwner: an account phone is not signed out of AASC Cloud or
+     * refused here, because the same phone may be using the account through its newer row.
+     */
+    revokeReplaced(id: string): boolean {
+      const rec = store.get(id);
+      if (!rec || rec.status !== 'active' || rec.platform === 'desktop') return false;
+      revokeRecord(rec);
+      return true;
+    },
+
     /** Refuse a pending phone. Its row is deleted; it never had access. */
     deny(id: string): boolean {
       const rec = store.get(id);

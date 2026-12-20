@@ -1,9 +1,9 @@
-// voiceSettings.ts — the voice call's own settings file (`voice.json` beside server-config.json): the OpenAI project
-// key, the GPT-Live voice, and which central answers calls.
+// voiceSettings.ts — the voice call's own settings file (`voice.json` beside server-config.json): the Gemini API key
+// calls use (Dec 20 2026), the OpenAI key dictation still uses, the Gemini voice, and which central answers calls.
 //
-// The key is the person's own and lives only on this Mac: written owner-only (0600), atomically, and never sent to
-// any client (publicVoiceSettings carries only whether one is set and its last four characters). There is no
-// fallback to an ambient OPENAI_API_KEY.
+// The keys are the person's own and live only on this Mac: written owner-only (0600), atomically, and never sent to
+// any client (publicVoiceSettings carries only whether each is set and its last four characters). There is no
+// fallback to an ambient OPENAI_API_KEY or GEMINI_API_KEY.
 
 import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'fs';
 import { join, dirname } from 'path';
@@ -12,14 +12,20 @@ import { LANGUAGES, type Language } from './contextPack.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-/** GPT-Live's default voice (live-conversations guide). */
-export const DEFAULT_VOICE = 'marin';
+/** The call voice: one of Gemini's prebuilt voices (the API reference's own example). */
+export const DEFAULT_VOICE = 'Kore';
 
-/** A voice name as OpenAI writes them: lowercase letters, digits, `_` or `-`. */
-export const VOICE_NAME_RE = /^[a-z][a-z0-9_-]{1,31}$/;
+/**
+ * A Gemini prebuilt voice name: capitalised (Kore, Puck, Zephyr…). GPT-Live's lowercase names (marin, the old default)
+ * fail it, so a voice.json from before Dec 20 2026 falls back to DEFAULT_VOICE instead of a voice Gemini refuses.
+ */
+export const VOICE_NAME_RE = /^[A-Z][A-Za-z0-9_-]{1,31}$/;
 
 export interface VoiceSettings {
+  /** The OpenAI key: dictation only since Dec 20 2026 (dictation.ts). */
   apiKey: string | null;
+  /** The Gemini API key voice calls use (geminiLive.ts). */
+  geminiApiKey: string | null;
   voice: string;
   /** The central that answers calls; null picks the only global central (none when several run). */
   brainCentralId: string | null;
@@ -32,8 +38,12 @@ export interface VoiceSettings {
 export type VoiceSettingsPatch = Partial<VoiceSettings>;
 
 export interface PublicVoiceSettings {
+  /** A Gemini key is set: calls can start. */
   configured: boolean;
   keyHint: string | null;
+  /** An OpenAI key is set: dictation works. */
+  dictationConfigured: boolean;
+  dictationKeyHint: string | null;
   voice: string;
   brainCentralId: string | null;
   language: Language;
@@ -47,13 +57,14 @@ export function voiceSettingsFile(): string {
     : join(__dirname, '..', '..', 'data', 'voice.json');
 }
 
-const DEFAULTS: VoiceSettings = { apiKey: null, voice: DEFAULT_VOICE, brainCentralId: null, language: 'auto', vocabularyFromPrompts: true };
+const DEFAULTS: VoiceSettings = { apiKey: null, geminiApiKey: null, voice: DEFAULT_VOICE, brainCentralId: null, language: 'auto', vocabularyFromPrompts: true };
 
 function fromStored(raw: unknown): VoiceSettings {
   if (!raw || typeof raw !== 'object') return DEFAULTS;
   const r = raw as Record<string, unknown>;
   return {
     apiKey: typeof r.apiKey === 'string' && r.apiKey.length > 0 ? r.apiKey : null,
+    geminiApiKey: typeof r.geminiApiKey === 'string' && r.geminiApiKey.length > 0 ? r.geminiApiKey : null,
     voice: typeof r.voice === 'string' && VOICE_NAME_RE.test(r.voice) ? r.voice : DEFAULT_VOICE,
     brainCentralId: typeof r.brainCentralId === 'string' && r.brainCentralId.length > 0 ? r.brainCentralId : null,
     language: LANGUAGES.includes(r.language as Language) ? (r.language as Language) : 'auto',
@@ -79,12 +90,15 @@ export function saveVoiceSettings(patch: VoiceSettingsPatch, file: string = voic
   return next;
 }
 
-/** What a client may see: never the key. */
+const hintOf = (key: string | null): string | null => (key !== null && key.length >= 12 ? `…${key.slice(-4)}` : null);
+
+/** What a client may see: never a key. */
 export function publicVoiceSettings(s: VoiceSettings): PublicVoiceSettings {
-  const key = s.apiKey;
   return {
-    configured: key !== null,
-    keyHint: key !== null && key.length >= 12 ? `…${key.slice(-4)}` : null,
+    configured: s.geminiApiKey !== null,
+    keyHint: hintOf(s.geminiApiKey),
+    dictationConfigured: s.apiKey !== null,
+    dictationKeyHint: hintOf(s.apiKey),
     voice: s.voice,
     brainCentralId: s.brainCentralId,
     language: s.language,

@@ -2,19 +2,21 @@
 //
 // The Mac's phone page sends the WebView here with `?call=1&back=/path` (src/lib/platform.ts nativeShellCallUrl):
 // the shell page (capacitor://localhost, https://localhost) is a secure context, so it can use the microphone; the
-// Mac's own page, served over plain http, cannot. The shell signs in with the pairing key like a share does, sends
-// its WebRTC offer to the Mac (POST /api/voice/call), and talks to OpenAI directly with the answer it gets back. The
-// Mac holds the OpenAI key and drives the call; this side only carries the audio and shows the transcript.
+// Mac's own page, served over plain http, cannot. The shell signs in with the pairing key like a share does, asks the
+// Mac for a call (POST /api/voice/call), then opens the call's audio socket to the Mac with the one-time ticket it got
+// back (voiceAudio.ts; since Dec 20 2026, when calls moved to Gemini Live). The Mac holds the Gemini key and the
+// Gemini line and drives the call; this side only carries the audio and shows the transcript.
 import { bearer, field, jsonHeaders, type HttpRequester } from './http.js';
 import { parseReauthRequest } from './reauth.js';
 import type { CallBubble } from './native.js';
 import { parsePending, type AddedItem } from './callAdd.js';
+import { audioSocketUrl } from './voiceAudio.js';
 
 export const CALL_MESSAGES = {
   offline: 'Can’t reach the Mac right now.',
   unpaired: 'This phone is no longer paired with the Mac.',
   pending: 'The Mac hasn’t allowed this phone yet.',
-  oldMac: 'This Mac’s AASC has no voice calls yet. Update AASC on the Mac.',
+  oldMac: 'This Mac’s AASC is too old for this app’s calls. Update AASC on the Mac.',
   failed: 'The call couldn’t start.',
   microphone: 'AASC can’t use the microphone. Allow it in Settings, then try again.',
   dropped: 'The call dropped.',
@@ -51,13 +53,15 @@ export interface CallLine {
   token: string;
 }
 
-export type CallStart = { ok: true; callId: string; sdp: string } | { ok: false; message: string };
+/** A started call: its id, and the ws(s) URL (with the one-time ticket) for its audio socket to the Mac. */
+export type CallStart = { ok: true; callId: string; audioUrl: string } | { ok: false; message: string };
 
-export async function requestCall(http: HttpRequester, line: CallLine, sdp: string, sessionId?: string): Promise<CallStart> {
+export async function requestCall(http: HttpRequester, line: CallLine, sessionId?: string): Promise<CallStart> {
   let res;
   try {
     res = await http.request({
-      method: 'POST', url: `${line.origin}/api/voice/call`, headers: jsonHeaders(line.token), body: sessionId ? { sdp, sessionId } : { sdp }, timeoutMs: 20_000,
+      method: 'POST', url: `${line.origin}/api/voice/call`, headers: jsonHeaders(line.token),
+      body: sessionId ? { audio: 'pcm16', sessionId } : { audio: 'pcm16' }, timeoutMs: 20_000,
     });
   } catch {
     return { ok: false, message: CALL_MESSAGES.offline };
@@ -68,9 +72,15 @@ export async function requestCall(http: HttpRequester, line: CallLine, sdp: stri
     return { ok: false, message: typeof reason === 'string' && reason ? reason.slice(0, 200) : CALL_MESSAGES.failed };
   }
   const callId = field(res.data, ['data', 'callId']);
-  const answer = field(res.data, ['data', 'sdp']);
-  if (typeof callId !== 'string' || typeof answer !== 'string' || !answer) return { ok: false, message: CALL_MESSAGES.failed };
-  return { ok: true, callId, sdp: answer };
+  const ticket = field(res.data, ['data', 'ticket']);
+  const audioPath = field(res.data, ['data', 'audioPath']);
+  if (typeof callId !== 'string' || typeof ticket !== 'string' || !ticket || typeof audioPath !== 'string') {
+    // A Mac from before Gemini answers an SDP: it can't take this app's calls.
+    return { ok: false, message: field(res.data, ['data', 'sdp']) !== undefined ? CALL_MESSAGES.oldMac : CALL_MESSAGES.failed };
+  }
+  const audioUrl = audioSocketUrl(line.origin, audioPath, ticket);
+  if (!audioUrl) return { ok: false, message: CALL_MESSAGES.failed };
+  return { ok: true, callId, audioUrl };
 }
 
 /** Tells the Mac the call is over. Best effort: the Mac also ends a call whose audio stopped. */
@@ -85,21 +95,16 @@ export type CallRole = 'you' | 'aasc' | 'central';
 
 export type CallEffect =
   | { kind: 'transcript'; role: CallRole; delta: string }
-  | { kind: 'started' }
   | { kind: 'closed'; reason: string };
 
-/** What a GPT-Live event on the data channel means for the screen, or null. */
+/** What a frame from the Mac's call socket (server/voice/callAudioRelay.ts) means for the screen, or null. */
 export function callEventEffect(event: unknown): CallEffect | null {
   if (!event || typeof event !== 'object') return null;
-  const e = event as { type?: unknown; delta?: unknown; reason?: unknown };
-  switch (e.type) {
-    case 'session.input_transcript.delta':
-      return typeof e.delta === 'string' ? { kind: 'transcript', role: 'you', delta: e.delta } : null;
-    case 'session.output_transcript.delta':
-      return typeof e.delta === 'string' ? { kind: 'transcript', role: 'aasc', delta: e.delta } : null;
-    case 'session.started':
-      return { kind: 'started' };
-    case 'session.closed':
+  const e = event as { t?: unknown; role?: unknown; delta?: unknown; reason?: unknown };
+  switch (e.t) {
+    case 'tr':
+      return typeof e.delta === 'string' && (e.role === 'you' || e.role === 'aasc') ? { kind: 'transcript', role: e.role, delta: e.delta } : null;
+    case 'closed':
       return { kind: 'closed', reason: typeof e.reason === 'string' ? e.reason : 'closed' };
     default:
       return null;

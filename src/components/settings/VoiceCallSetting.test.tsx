@@ -5,10 +5,13 @@ import VoiceCallSetting from './VoiceCallSetting';
 
 vi.mock('@/components/ui/ToastContainer', () => ({ showToast: vi.fn() }));
 
-const SETTINGS = { success: true, data: { configured: false, keyHint: null, voice: 'marin', brainCentralId: null } };
+const SETTINGS = {
+  success: true,
+  data: { configured: false, keyHint: null, dictationConfigured: false, dictationKeyHint: null, voice: 'Kore', brainCentralId: null },
+};
 const STATUS_NO_CENTRAL = {
   success: true,
-  data: { configured: false, voice: 'marin', brain: { state: 'no_central', centralId: null, title: null, shared: false }, call: null },
+  data: { configured: false, voice: 'Kore', brain: { state: 'no_central', centralId: null, title: null, shared: false }, call: null },
 };
 
 function mockFetch(routes: Record<string, Array<{ ok: boolean; body?: unknown }>>) {
@@ -31,25 +34,43 @@ describe('VoiceCallSetting', () => {
   it('shows that no key is set and what the Voice central needs', async () => {
     mockFetch({ 'GET /api/voice/settings': [{ ok: true, body: SETTINGS }], 'GET /api/voice/status': [{ ok: true, body: STATUS_NO_CENTRAL }] });
     render(<VoiceCallSetting />);
-    expect(await screen.findByText(/no key set/i)).toBeInTheDocument();
+    // Dec 20 2026: two keys, Gemini for calls and OpenAI for dictation.
+    expect(await screen.findAllByText(/no key set/i)).toHaveLength(2);
+    expect(screen.getByLabelText(/gemini api key \(calls\)/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/openai api key \(dictation\)/i)).toBeInTheDocument();
     expect(await screen.findByText(/start a global central session/i)).toBeInTheDocument();
   });
 
-  it('saves a key to this Mac and shows only its last four characters', async () => {
+  it('saves the Gemini key to this Mac and shows only its last four characters', async () => {
     const fetchFn = mockFetch({
       'GET /api/voice/settings': [{ ok: true, body: SETTINGS }],
       'GET /api/voice/status': [{ ok: true, body: STATUS_NO_CENTRAL }, { ok: true, body: STATUS_NO_CENTRAL }],
       'PUT /api/voice/settings': [{ ok: true, body: { success: true, data: { ...SETTINGS.data, configured: true, keyHint: '…9xyz' } } }],
     });
     render(<VoiceCallSetting />);
-    const input = await screen.findByLabelText(/openai api key/i);
-    fireEvent.change(input, { target: { value: 'sk-proj-aaaaaaaaaaaaaaaaaaaa9xyz' } });
-    fireEvent.click(screen.getByRole('button', { name: /save key/i }));
+    const input = await screen.findByLabelText(/gemini api key/i);
+    fireEvent.change(input, { target: { value: 'AIzaSyaaaaaaaaaaaaaaaaaaaa9xyz' } });
+    fireEvent.click(screen.getAllByRole('button', { name: /save key/i })[0]);
     await waitFor(() => expect(screen.getByText(/…9xyz/)).toBeInTheDocument());
     expect(fetchFn).toHaveBeenCalledWith('/api/voice/settings', expect.objectContaining({
-      method: 'PUT', body: JSON.stringify({ apiKey: 'sk-proj-aaaaaaaaaaaaaaaaaaaa9xyz' }),
+      method: 'PUT', body: JSON.stringify({ geminiApiKey: 'AIzaSyaaaaaaaaaaaaaaaaaaaa9xyz' }),
     }));
     expect((input as HTMLInputElement).value).toBe('');
+  });
+
+  it('keeps the OpenAI key for dictation, saved on its own', async () => {
+    const fetchFn = mockFetch({
+      'GET /api/voice/settings': [{ ok: true, body: SETTINGS }],
+      'GET /api/voice/status': [{ ok: true, body: STATUS_NO_CENTRAL }, { ok: true, body: STATUS_NO_CENTRAL }],
+      'PUT /api/voice/settings': [{ ok: true, body: { success: true, data: { ...SETTINGS.data, dictationConfigured: true, dictationKeyHint: '…0123' } } }],
+    });
+    render(<VoiceCallSetting />);
+    const input = await screen.findByLabelText(/openai api key/i);
+    fireEvent.change(input, { target: { value: 'sk-proj-aaaaaaaaaaaaaaaaaaaa0123' } });
+    fireEvent.click(screen.getAllByRole('button', { name: /save key/i })[1]);
+    await waitFor(() => expect(screen.getByText(/…0123/)).toBeInTheDocument());
+    expect(fetchFn).toHaveBeenCalledWith('/api/voice/settings', expect.objectContaining({ body: JSON.stringify({ apiKey: 'sk-proj-aaaaaaaaaaaaaaaaaaaa0123' }) }));
+    expect(screen.getAllByText(/no key set/i)).toHaveLength(1);
   });
 
   it('asks which of several global centrals answers calls, and saves it', async () => {
@@ -73,12 +94,13 @@ describe('VoiceCallSetting', () => {
     const fetchFn = mockFetch({
       'GET /api/voice/settings': [{ ok: true, body: SETTINGS }],
       'GET /api/voice/status': [{ ok: true, body: STATUS_NO_CENTRAL }],
-      'PUT /api/voice/settings': [{ ok: true, body: { success: true, data: { ...SETTINGS.data, voice: 'cinder' } } }],
+      'PUT /api/voice/settings': [{ ok: true, body: { success: true, data: { ...SETTINGS.data, voice: 'Puck' } } }],
     });
     render(<VoiceCallSetting />);
     const select = await screen.findByLabelText('Voice', { selector: 'select' });
-    fireEvent.change(select, { target: { value: 'cinder' } });
-    await waitFor(() => expect(fetchFn).toHaveBeenCalledWith('/api/voice/settings', expect.objectContaining({ body: '{"voice":"cinder"}' })));
+    expect(Array.from((select as HTMLSelectElement).options).map((o) => o.value)).toContain('Kore');
+    fireEvent.change(select, { target: { value: 'Puck' } });
+    await waitFor(() => expect(fetchFn).toHaveBeenCalledWith('/api/voice/settings', expect.objectContaining({ body: '{"voice":"Puck"}' })));
   });
 
   it('renders nothing on a device the Mac answers 404', async () => {

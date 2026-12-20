@@ -963,7 +963,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
   // A prompt the Mac types and confirms (AASC-42). In front of apiRouter, behind the
   // phone profile; it runs apiRouter's /sessions/:id visibility gate itself.
   const promptRouter = createServerPromptRouter();
-  // Voice calls (Nov 15 2026): GPT-Live audio on the device, the Voice central doing the work (server/voice/).
+  // Voice calls (Nov 15 2026): Gemini Live since Dec 20 2026 (audio relayed by this Mac), the Voice central doing the work (server/voice/).
   const voice = createServerVoice({
     tasks: (centralId) => mcpDeliver?.ledger.list({ centralId }) ?? [],
     ...(mcpDeliver?.settings ? { settingChanges: (listener) => mcpDeliver.settings?.onChange(listener) ?? (() => undefined) } : {}),
@@ -1167,6 +1167,9 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
 
   // -- WebSocket with origin validation + auth --
   wss.on('connection', async (ws, req) => {
+    // Every socket gets an error listener before anything else (Dec 20 2026): ws emits 'error' for a bad frame (too
+    // big, bad UTF-8) even on a socket we are closing, and an unheard 'error' is an uncaught exception that quits the app.
+    ws.on('error', (err) => log.debug('ws', `Socket error: ${err.message}`));
     // Origin validation: only allow same-host connections to prevent CSWSH
     if (hosted && !hostedSocketAllowed(hosted, req)) { ws.close(4001, 'Unauthorized hosted connection'); return; }
     if (hosted && !await authorizeHosted(hosted, getTokenHostedIdentity(extractToken(req)) ?? currentHostedOwner(hosted))) { ws.close(4001, 'Order access revoked'); return; }
@@ -1186,6 +1189,10 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
         return;
       }
     }
+
+    // A call's audio socket (Dec 20 2026, Gemini voice calls): proved by the one-time ticket POST /api/voice/call gave
+    // the signed-in caller, not by the dashboard's sign-in: the phone app opens it natively, with no session cookie.
+    if (voice.audioSocket(ws as unknown as Parameters<typeof voice.audioSocket>[0], req.url)) return;
 
     // Same two-dimensional gate as authMiddleware — this socket carries every
     // session's live content plus terminal write, so leaving it open when the

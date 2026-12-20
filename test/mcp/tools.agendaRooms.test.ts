@@ -51,6 +51,7 @@ describe('a room central and the agenda', () => {
     for (const [tool, args] of [
       ['agenda_update', { id: 't-aasc', priority: 'high' }],
       ['agenda_toggle', { id: 't-aasc' }],
+      ['agenda_set_status', { id: 't-aasc', status: 'done' }],
       ['agenda_link_session', { id: 't-aasc', session: 's-ex' }],
     ] as const) {
       const h = makeCtx({ central: roomCentral, rooms, sessions, routes: { 'GET /agenda': answer(TASKS) } });
@@ -122,7 +123,7 @@ describe('a plain session and the agenda (the /aasc-agenda skill)', () => {
   it('has the agenda tools the skill needs, and not agenda_delete', async () => {
     const { toolsFor } = await import('../../server/mcp/registry.js');
     const names = toolsFor(selfSeat('t-dep'), 6).map((t) => t.name).filter((n) => n.startsWith('agenda_')).sort();
-    expect(names).toEqual(['agenda_add', 'agenda_link_session', 'agenda_list', 'agenda_toggle', 'agenda_unlink_session', 'agenda_update']);
+    expect(names).toEqual(['agenda_add', 'agenda_link_session', 'agenda_list', 'agenda_set_status', 'agenda_toggle', 'agenda_unlink_session', 'agenda_update']);
   });
 });
 

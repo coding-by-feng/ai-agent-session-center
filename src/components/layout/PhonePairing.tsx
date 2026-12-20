@@ -35,6 +35,11 @@
  *
  * Plan 17: under the Pair button, "Let phones signed into my AASC Cloud account connect"
  * (AccountEnrollToggle). A phone that enrolled that way is active at once and reads "via account · <email>".
+ *
+ * Dec 20 2026: a phone that paired again (a reinstall, or a move to account sign-in) left its old row behind,
+ * so one Mac listed six phone rows for three devices. Rows a newer pairing replaced (the Mac's rule,
+ * server/mobile/replacedPairings.ts) leave the list for one line with their names and Remove, which revokes
+ * them on this Mac only: no phone is signed out of AASC Cloud.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Button from '@/components/ui/Button';
@@ -43,7 +48,7 @@ import { showToast } from '@/components/ui/ToastContainer';
 import { qrSvg } from '@/lib/qrSvg';
 import {
   approvePhone, formatConfirmCode, formatPairingCode, loadCloudPhones, loadPairingAddresses, loadPhonePairing, removePhone,
-  removeUnlinkedCloudPhones, renamePhone, signOutPhone, startPhonePairing, type PairedPhone, type PairingAddressKind,
+  removeReplacedPhones, removeUnlinkedCloudPhones, renamePhone, signOutPhone, startPhonePairing, type PairedPhone, type PairingAddressKind,
   type PairingAddresses, type PhonePairing as Pairing, type AccountEnrollState,
 } from '@/lib/mobilePairingApi';
 import AccountEnrollToggle from './AccountEnrollToggle';
@@ -161,6 +166,12 @@ function cloudLine(n: number): string {
     : `${n} cloud phone devices aren’t linked to a paired phone.`;
 }
 
+/** "2 older pairings, replaced by newer ones: iPhone 13, iPhone17" (Dec 20 2026). */
+function replacedLine(names: readonly string[]): string {
+  const lead = names.length === 1 ? '1 older pairing, replaced by a newer one' : `${names.length} older pairings, replaced by newer ones`;
+  return `${lead}: ${names.join(', ')}`;
+}
+
 function PairingQr({ link }: { link: string }) {
   const qr = useMemo(() => qrSvg(link), [link]);
   return (
@@ -231,6 +242,10 @@ export default function PhonePairing() {
   const [cloudUnlinked, setCloudUnlinked] = useState(0);
   const [confirmCloud, setConfirmCloud] = useState(false);
   const [cloudBusy, setCloudBusy] = useState(false);
+  /** Rows a newer pairing replaced (Dec 20 2026), as the Mac said; folded into one line. */
+  const [replacedIds, setReplacedIds] = useState<string[]>([]);
+  const [confirmReplaced, setConfirmReplaced] = useState(false);
+  const [replacedBusy, setReplacedBusy] = useState(false);
   /** This computer's addresses for the link choices; null from an older server, which gets its usual link. */
   const [addresses, setAddresses] = useState<PairingAddresses | null>(null);
   const [choice, setChoice] = useState<PairingAddressKind[]>(readPairingChoice);
@@ -259,6 +274,7 @@ export default function PhonePairing() {
         setPairing(null);
       }
       setPhones(state.devices);
+      setReplacedIds(state.replaced);
       setOffered(state.pairingOffered);
       setAccountEnrollState(state.accountEnroll);
     } catch (err) {
@@ -364,6 +380,22 @@ export default function PhonePairing() {
     }
   };
 
+  const handleRemoveReplaced = async (ids: readonly string[]) => {
+    setReplacedBusy(true);
+    setError(null);
+    try {
+      const { removed, kept } = await removeReplacedPhones(ids);
+      if (removed > 0) showToast(`Removed ${removed} old ${removed === 1 ? 'pairing' : 'pairings'}`, 'info', 3000);
+      if (kept > 0) setError(`${kept} came back or changed, so ${kept === 1 ? 'it stays' : 'they stay'}.`);
+      setConfirmReplaced(false);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setReplacedBusy(false);
+    }
+  };
+
   const saveRename = (p: PairedPhone) => {
     const name = editing?.draft.trim() ?? '';
     if (!name || name === p.label) return;
@@ -375,6 +407,10 @@ export default function PhonePairing() {
 
   const pending = phones.filter((p) => p.status === 'pending');
   const active = phones.filter((p) => p.status === 'active');
+  const replacedSet = new Set(replacedIds);
+  /** The rows listed one by one: every active one but those a newer pairing replaced. */
+  const listed = active.filter((p) => !replacedSet.has(p.id));
+  const replaced = active.filter((p) => replacedSet.has(p.id));
 
   const tickKey = (p: PairedPhone, c: ReplaceCandidate) => `${p.id} ${c.device.id}`;
   const isTicked = (p: PairedPhone, c: ReplaceCandidate) => replaceTicks[tickKey(p, c)] ?? c.preselected;
@@ -477,9 +513,9 @@ export default function PhonePairing() {
         </div>
       ))}
 
-      {active.length > 0 && (
+      {listed.length > 0 && (
         <ul className={styles.list}>
-          {active.map((p) => (
+          {listed.map((p) => (
             <li key={p.id} className={styles.phone}>
               <span className={styles.phoneIcon}><DeviceKindIcon kind={pairedDeviceKind(p)} /></span>
               <span className={styles.phoneMain}>
@@ -575,7 +611,29 @@ export default function PhonePairing() {
         </ul>
       )}
 
-      {active.some((p) => p.platform !== 'desktop') && <p className={styles.note}>{ACCESS_DETAIL}</p>}
+      {replaced.length > 0 && (
+        <div className={styles.cloudLeftover}>
+          <span className={styles.cloudText}>{replacedLine(replaced.map((p) => p.label))}</span>
+          {confirmReplaced ? (
+            <span className={styles.actions}>
+              <Button
+                size="sm"
+                variant="danger"
+                title="Removes them on this computer only. A phone that is still around can pair again."
+                onClick={() => handleRemoveReplaced(replaced.map((p) => p.id))}
+                disabled={replacedBusy}
+              >
+                Remove {replaced.length}
+              </Button>
+              <Button size="sm" variant="quiet" onClick={() => setConfirmReplaced(false)} disabled={replacedBusy}>Keep</Button>
+            </span>
+          ) : (
+            <Button size="sm" variant="quiet" onClick={() => setConfirmReplaced(true)}>Remove…</Button>
+          )}
+        </div>
+      )}
+
+      {listed.some((p) => p.platform !== 'desktop') && <p className={styles.note}>{ACCESS_DETAIL}</p>}
 
       {cloudUnlinked > 0 && (
         <div className={styles.cloudLeftover}>

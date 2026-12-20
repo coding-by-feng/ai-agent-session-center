@@ -47,7 +47,7 @@ it('This Mac holds Remote access, and it does not wait for a cloud connection', 
   show();
   const thisMac = screen.getByRole('region', { name: 'This Mac' });
   expect(within(thisMac).getByRole('heading', { name: /This Mac/ })).toBeInTheDocument();
-  expect(await within(thisMac).findByText('Connected · 100.101.102.103')).toBeVisible();
+  expect(await within(thisMac).findByText('100.101.102.103:3334')).toBeVisible();
   expect(screen.getByText(/This Mac isn't connected to AASC Cloud/)).toBeVisible();
   expect(read).toHaveBeenCalledTimes(1);
 });
@@ -98,7 +98,7 @@ it('shows no devices section, and asks for no list, on a computer that is not co
   vi.spyOn(cloudApi, 'remoteAccess').mockResolvedValue(remoteView('no-cloud'));
   const list = vi.spyOn(cloudApi, 'accountDevices');
   show();
-  await screen.findByText('Connected · 100.101.102.103');
+  await screen.findByText('100.101.102.103:3334');
   await act(async () => {});
   expect(screen.queryByRole('region', { name: 'Devices on your account' })).toBeNull();
   expect(list).not.toHaveBeenCalled();

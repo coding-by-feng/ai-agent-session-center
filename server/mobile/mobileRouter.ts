@@ -30,6 +30,7 @@ import { Router, type Request, type Response, type RequestHandler } from 'expres
 import { z } from 'zod';
 import { isLocalResourceRequest, isSameOriginWrite } from '../resourceRouter.js';
 import { TooManyPairingCodesError, toView, type DeviceAuth } from './deviceAuth.js';
+import { findReplacedPairings } from './replacedPairings.js';
 import { boundAddressOf, localAddressOf, reachedAt, type PublishedAddresses } from './boundAddress.js';
 import { clientIp, createPublicGates, publicRequestAllowed } from './publicRouteGates.js';
 import type { BackendCodeOutcome, PhoneBackendCodes } from './phoneBackendCode.js';
@@ -74,6 +75,8 @@ export interface MobileRouterDeps {
   isPhoneOnline?: (deviceId: string) => boolean;
   /** A paired computer has a live socket; computers carry no phone deviceId (wsManager isPairedComputerOnline). */
   isComputerOnline?: (deviceId: string) => boolean;
+  /** The clock the replaced-pairings rule reads (replacedPairings.ts). Omitted: Date.now. */
+  now?: () => number;
   /** Review links (reviewLinks.ts): long-lived self-approving links for a computer. Omitted: none offered. */
   reviewLinks?: ReviewLinks;
   /** The dashboard's own sign-in check (authMiddleware), required on desktop routes. */
@@ -255,6 +258,11 @@ const RenameBody = z.object({
  */
 const ApproveBody = z.object({
   replaces: z.array(z.string().uuid()).max(20).optional(),
+}).strict();
+
+/** Dec 20 2026: the replaced rows the owner chose to remove (replacedPairings.ts); the route checks each again. */
+const ReplacedRemoveBody = z.object({
+  ids: z.array(z.string().uuid()).min(1).max(50),
 }).strict();
 
 /** The session token says which phone asks; the body says nothing. */
@@ -469,18 +477,25 @@ export function createMobileRouter(deps: MobileRouterDeps): Router {
     res.json({ success: true, data: { lan: target.lan, tailnet: target.tailnet, public: target.publicAddress ?? null } });
   });
 
-  router.get('/devices', (_req, res) => {
-    // `online` feeds the header chip's 📱 count (Oct 22 2026): a paired phone with its app closed has no socket.
+  // `online` feeds the header chip's 📱 count (Oct 22 2026): a paired phone with its app closed has no socket.
+  const devicesWithOnline = () => {
     const isPhoneOnline = deps.isPhoneOnline ?? (() => false);
     const isComputerOnline = deps.isComputerOnline ?? (() => false);
-    const devices = deps.deviceAuth.list().map((d) => ({
+    return deps.deviceAuth.list().map((d) => ({
       ...d,
       online: d.platform === 'desktop' ? isComputerOnline(d.id) : isPhoneOnline(d.id),
     }));
+  };
+  const clock = deps.now ?? Date.now;
+
+  router.get('/devices', (_req, res) => {
+    const devices = devicesWithOnline();
     res.json({
       success: true,
       data: {
         devices,
+        // Dec 20 2026: phone and tablet rows a newer pairing replaced; the panel folds them into one line.
+        replaced: findReplacedPairings(devices, clock()),
         pairingOffered: pairingOffered(),
         // Plan 17: the "phones signed into my AASC Cloud account" switch. Absent from a build without it.
         ...(deps.accountEnroll ? { accountEnroll: deps.accountEnroll.status() } : {}),
@@ -535,6 +550,25 @@ export function createMobileRouter(deps: MobileRouterDeps): Router {
       log.info('mobile', `It replaces ${replaced.length} older pairing(s) of ${view.label}; ${skipped.length} skipped`);
     }
     res.json({ success: true, data: { device: view, replaced, skipped } });
+  });
+
+  // Dec 20 2026: remove the replaced rows the owner saw. Each id is checked against the rule again, so a phone
+  // that came back since stays; removal is local (deviceAuth.revokeReplaced), never an account sign-out.
+  router.post('/devices/replaced/remove', (req, res) => {
+    const parsed = ReplacedRemoveBody.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Send { ids: [...] } with the rows to remove' });
+      return;
+    }
+    const replaced = new Set(findReplacedPairings(devicesWithOnline(), clock()));
+    const removed: string[] = [];
+    const kept: string[] = [];
+    for (const id of parsed.data.ids) {
+      if (replaced.has(id) && deps.deviceAuth.revokeReplaced(id)) removed.push(id);
+      else kept.push(id);
+    }
+    if (removed.length) log.info('mobile', `Removed ${removed.length} replaced pairing(s); ${kept.length} kept`);
+    res.json({ success: true, data: { removed, kept } });
   });
 
   router.delete('/devices/:id', (req, res) => {

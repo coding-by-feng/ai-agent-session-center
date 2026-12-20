@@ -681,9 +681,6 @@ export default function SessionSwitcher({
                 {minimizeButton}
               </span>
             </div>
-            {/* The session's own ✎ Rename, 📍 Pin and ☠ Kill (Dec 19 2026): a line of their own under the chips. Beside
-                them (Dec 17–19) the disk chip was squeezed to "3…" once Pin joined. */}
-            <div className={styles.switcherSessionButtons} role="group" aria-label="Session actions">{sessionIcons}</div>
             </>
           ) : (
             <>
@@ -829,6 +826,12 @@ export default function SessionSwitcher({
           )}
           {duration && (
             <span className={styles.detailDuration}>{duration}</span>
+          )}
+          {/* The rail's ✎ Rename, 📍 Pin and ☠ Kill (Dec 20 2026): on the status line, after "Working · 39s". A line of
+              their own under the usage chips (Dec 19) cost a row; beside those chips (Dec 17–19) they squeezed the
+              disk chip to "3…". The top bar keeps them beside the name. */}
+          {isVertical && (
+            <div className={styles.switcherSessionButtons} role="group" aria-label="Session actions">{sessionIcons}</div>
           )}
           <HostedConnectionMenu />
           {controls && (

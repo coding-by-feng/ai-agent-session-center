@@ -1035,14 +1035,15 @@
 .switcherPanelButtons:empty {
   display: none;
 }
-/* The session's own ✎ Rename, 📍 Pin and ☠ Kill in the rail: a line of their own under the usage chips (Dec 19 2026;
+/* The session's own ✎ Rename, 📍 Pin and ☠ Kill in the rail: on the status line since Dec 20 2026 (own line Dec 19;
    on the usage line Dec 17–19, where they squeezed the disk chip). Kill keeps its 8px gap (.switcherKillBtn). */
 .switcherSessionButtons {
   display: flex;
-  flex: 0 0 100%;
+  order: 3; /* after the status (1) and duration (2); the runtime chip (4) starts the next line */
+  flex: none; /* the three wrap as one unit when a long status leaves no room */
+  margin-left: auto; /* the whole group sits at the line's right end; Kill keeps its fixed 8px gap inside it */
   align-items: center;
   gap: 2px;
-  min-width: 0;
 }
 /* The Agenda button (Dec 5 2026) carries the open-task count as a small pill on its corner, so the button
    keeps the size of « ⌂ − beside it. The wrapper is the flex item (Tooltip wraps the button in a span). */

@@ -70,6 +70,9 @@ dependencies {
     // The hold-to-talk mic (Nov 16 2026): a WebMessageListener, so a Mac's page can ask the app to record
     // (DictationBridge.kt). The same version Capacitor itself builds against.
     implementation "androidx.webkit:webkit:$androidxWebkitVersion"
+    // The voice call's text WebSocket to the Mac (Dec 20 2026, CallSocketPlugin.kt): a native socket, because the
+    // shell's secure page may not open ws:// itself.
+    implementation "com.squareup.okhttp3:okhttp:4.12.0"
     // JVM unit tests read the widget model with org.json (Android's own is a stub there).
     testImplementation "org.json:json:$orgJsonVersion"
     testImplementation "junit:junit:$junitVersion"

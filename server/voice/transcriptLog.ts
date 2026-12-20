@@ -1,6 +1,6 @@
-// transcriptLog.ts — a voice call's transcript, rebuilt from GPT-Live's transcript deltas.
+// transcriptLog.ts — a voice call's transcript, rebuilt from the live line's transcript deltas.
 //
-// GPT-Live sends `session.input_transcript.delta` (the person) and `session.output_transcript.delta` (the voice) as
+// The line (geminiLive.ts translates Gemini's transcriptions to these GPT-Live names) sends `session.input_transcript.delta` (the person) and `session.output_transcript.delta` (the voice) as
 // fragments with `start_ms`/`end_ms` and no turn id, and a client delegation carries no text of its own. So the call
 // keeps its own lines: deltas of one speaker join one line until the other speaker talks or a pause of PAUSE_MS.
 

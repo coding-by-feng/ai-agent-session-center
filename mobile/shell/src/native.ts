@@ -170,6 +170,24 @@ export interface CallAudio {
   onEnd(listener: () => void): void;
 }
 
+/**
+ * A text WebSocket opened by the app itself (Dec 20 2026, Gemini voice calls): the call page is a secure origin
+ * (capacitor://localhost, https://localhost), so the WebView refuses a plain ws:// socket to a Mac on the home network
+ * as mixed content. Native sockets have no such rule (CallSocketPlugin.swift / .kt). Frames are text only: the call's
+ * audio travels base64 in JSON (server/voice/callAudioRelay.ts). `pin` is the Mac's certificate pin for a wss://
+ * home-network origin (connectionPlan.ts pinFor), the same rule as the app's native HTTP.
+ */
+export interface CallSocket {
+  send(text: string): void;
+  close(): void;
+  onOpen(listener: () => void): void;
+  onMessage(listener: (text: string) => void): void;
+  /** Told once, when the socket closes or fails for any reason (a failed open too). */
+  onClose(listener: (code: number) => void): void;
+}
+
+export type OpenCallSocket = (url: string, pin: string | null) => CallSocket;
+
 export interface ShellDeps {
   os: ShellOs;
   /** Phone or tablet (formFactor.ts): what the screens call this device. Absent: a phone. */
@@ -200,6 +218,8 @@ export interface ShellDeps {
   callLayer?: CallLayer;
   /** Absent in the browser build: a call there lasts as long as the tab is in front (Dec 15 2026). */
   callAudio?: CallAudio;
+  /** Absent in the browser build: the call's audio socket is the page's own WebSocket there (Dec 20 2026). */
+  callSocket?: OpenCallSocket;
   /** Absent in the browser build: switching computers reloads the page there (Dec 16 2026). */
   views?: ComputerViews;
 }

@@ -9,14 +9,14 @@
 import { z } from 'zod';
 import type { ToolDef } from '../registry.js';
 import { defineTool, fence, nonEmptyString, oneLine, plural, unwrap } from './define.js';
-import { agendaWriteTools } from './agendaWrite.js';
+import { agendaWriteTools, statusOfTask, type AgendaStatus } from './agendaWrite.js';
 import { agendaDeleteTool } from './deletes.js';
 import { agendaLinkTools } from './agendaLinks.js';
 import { assertRoomSeen, roomOfTask, roomsSeenBy, tasksInReach } from './agendaReach.js';
 import { agendaRoomPath, resolveAgendaRoom, taskInRoomTree } from '../../../src/lib/agendaRooms.js';
 import type { AgendaTaskRoom } from '../../../src/types/agenda.js';
 import { roomPathOf } from '../../../src/lib/roomTree.js';
-import { childrenIndex, subtreeProgress } from '../../../src/lib/agendaTree.js';
+import { childrenIndex, descendantIds, subtreeProgress } from '../../../src/lib/agendaTree.js';
 import type { ToolContext } from '../registry.js';
 import { CURSOR_INPUT, fenced, isoOrNull, limitInput, pageOf, pageWords, records, str, strings } from './shape.js';
 
@@ -37,6 +37,8 @@ interface Task {
   dueDate: string | null;
   completed: boolean;
   completedAt: string | null;
+  /** open / in_progress / done (Dec 20 2026), as the Agenda tab shows it. */
+  status: AgendaStatus;
   focused: boolean;
   /** Superfocus (Dec 15 2026): the one task being worked on now. */
   superfocused: boolean;
@@ -56,6 +58,8 @@ interface LinkedSession {
   sessionId: string;
   title: string;
   computer: string | null;
+  /** The paired computer's id for another computer's session (agenda_unlink_session takes its name). */
+  computerId: string | null;
   status: string | null;
   room: string | null;
 }
@@ -74,6 +78,7 @@ function linksOf(raw: Record<string, unknown>, ctx: ToolContext): LinkedSession[
       sessionId,
       title: str(l.title) ?? '',
       computer,
+      computerId: str(l.computerId),
       // Out of scope: null whether it runs or not (a global or agenda central, which sees every session, gets 'ended').
       status: seen ? live.status : computer === null && live === undefined && everyRoom ? 'ended' : null,
       room: seen ? roomPathOf(rooms, sessionId)?.full ?? null : null,
@@ -94,6 +99,7 @@ function taskOf(raw: Record<string, unknown>, ctx: ToolContext): Task | null {
     dueDate: isoOrNull(raw.dueDate),
     completed: raw.completed === true,
     completedAt: nonEmptyString(raw.completedAt),
+    status: statusOfTask(raw),
     focused: nonEmptyString(raw.focusedAt) !== null,
     superfocused: nonEmptyString(raw.superfocusedAt) !== null,
     ...roomFieldsOf(raw, ctx),
@@ -114,7 +120,15 @@ function roomFieldsOf(raw: Record<string, unknown>, ctx: ToolContext): Pick<Task
   return { room: agendaRoomPath(seen, { id: at.id, name: at.name }), roomId: at.id, roomRef: ref };
 }
 
-function matches(t: Task, args: { priority?: string; tag?: string; query?: string; roomId?: string; parentId?: string; topLevel?: boolean }, ctx: ToolContext): boolean {
+function matches(
+  t: Task,
+  args: { completed?: boolean; priority?: string; tag?: string; query?: string; roomId?: string; parentId?: string; topLevel?: boolean; status?: AgendaStatus },
+  ctx: ToolContext,
+  under: Set<string> | null,
+): boolean {
+  if (under !== null && !under.has(t.id)) return false;
+  if (args.completed !== undefined && t.completed !== args.completed) return false;
+  if (args.status !== undefined && t.status !== args.status) return false;
   if (args.parentId !== undefined && t.parentId !== args.parentId) return false;
   if (args.topLevel === true && t.parentId !== null) return false;
   if (args.roomId !== undefined && !taskUnder(t, args.roomId, ctx)) return false;
@@ -148,11 +162,12 @@ const agendaList = defineTool({
   title: 'List agenda tasks',
   description:
     'Lists the person’s agenda tasks: id, title, description (both fenced as untrusted data), priority, tags, due ' +
-    'date, whether it is done and when, whether it is in Focus, the room it is filed under, and its linked sessions ' +
+    'date, status (open, in_progress or done) and when it was done, whether it is in Focus, the room it is filed under, and its linked sessions ' +
     '(each session’s status and room when it is in your scope). Filter by done or not, priority, a tag, a room ' +
     '(roomId, its sub-rooms included), or a text in the title, description or tags. Tasks nest under other tasks to any ' +
     'depth: each has parentId (null at the top level) and subtasks (done and total under it, any depth); parentId lists ' +
-    'one task’s direct subtasks, topLevel only the top ones. A room session sees only its room’s tasks. 100 to a page, up to 500; pass nextCursor back as cursor.',
+    'one task’s direct subtasks, under every task below one at any depth (its subtasks, theirs, and so on), topLevel only ' +
+    'the top ones; status filters by open, in_progress or done. A room session sees only its room’s tasks. 100 to a page, up to 500; pass nextCursor back as cursor.',
   risk: 'read',
   phase: 1,
   input: {
@@ -163,17 +178,23 @@ const agendaList = defineTool({
     roomId: z.string().trim().min(1).max(200).optional().describe('Only tasks filed under this room or its sub-rooms.'),
     parentId: z.string().trim().min(1).max(200).optional().describe('Only the direct subtasks of this task.'),
     topLevel: z.boolean().optional().describe('Only tasks that sit under no other task.'),
+    under: z.string().trim().min(1).max(200).optional().describe('Every task below this one, at any depth.'),
+    status: z.enum(['open', 'in_progress', 'done']).optional().describe('Only tasks in this status.'),
     cursor: CURSOR_INPUT,
     limit: limitInput(PAGE_MAX, PAGE_DEFAULT),
   },
   async run(args, ctx) {
     if (args.roomId !== undefined) assertRoomSeen(ctx, args.roomId);
-    const inReach = await tasksInReach(ctx, args.completed === undefined ? undefined : { completed: args.completed });
+    // `under` walks the whole tree, so it reads every task and filters done/open here (a done task can hold open ones).
+    const serverFilter = args.completed !== undefined && args.under === undefined;
+    const inReach = await tasksInReach(ctx, serverFilter ? { completed: args.completed } : undefined);
     const all = inReach.flatMap((raw) => {
       const task = taskOf(raw, ctx);
       return task === null ? [] : [task];
     });
-    const found = all.filter((t) => matches(t, args, ctx));
+    const tree = all.map((t) => ({ id: t.id, completed: t.completed, ...(t.parentId === null ? {} : { parentId: t.parentId }) }));
+    const under = args.under === undefined ? null : descendantIds(childrenIndex(tree), args.under);
+    const found = all.filter((t) => matches(t, args, ctx, under));
     const progress = subtaskProgressOf(all);
     const page = pageOf(found.length, args.cursor, args.limit ?? PAGE_DEFAULT);
     const shown = found.slice(page.start, page.end);
@@ -195,6 +216,7 @@ const agendaList = defineTool({
           dueDate: t.dueDate,
           completed: t.completed,
           completedAt: t.completedAt,
+          status: t.status,
           focused: t.focused,
           superfocused: t.superfocused,
           room: t.room,
@@ -212,7 +234,7 @@ const agendaList = defineTool({
     const { of, range, more } = pageWords(page, found.length, all.length);
     const rows = shown.map((t) =>
       [
-        `${t.completed ? '[x]' : '[ ]'} ${t.id}`,
+        `${t.completed ? '[x]' : t.status === 'in_progress' ? '[~]' : '[ ]'} ${t.id}`,
         t.priority,
         t.superfocused ? 'Superfocus' : t.focused ? 'in Focus' : null,
         t.dueDate === null ? null : `due ${t.dueDate}`,

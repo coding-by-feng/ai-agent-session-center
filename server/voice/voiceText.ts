@@ -1,15 +1,15 @@
-// voiceText.ts — the words of a voice call: the GPT-Live voice's instructions, the line typed into the Voice central,
+// voiceText.ts — the words of a voice call: the Gemini Live voice's instructions, the line typed into the Voice central,
 // and a central's markdown answer turned into something the voice can say.
 
 import type { CallAttachment } from './callAttach.js';
 import { formatModelLabel } from '../../src/lib/modelLabel.js';
 //
-// The voice (gpt-live-1, client delegation) never acts: it hands every AASC request to the Voice central through a
-// delegation, using the `<|SpawnThinking|>` token and the three policy labels OpenAI's GPT-Live prompting guide asks
-// for (developers.openai.com/api/docs/guides/live-prompting). An append to the voice holds at most 500 tokens, so a
-// spoken answer is capped at SPEAKABLE_MAX characters (~400 tokens).
+// The voice (Gemini Live since Dec 20 2026, geminiLive.ts) never acts: it hands every AASC request to the Voice
+// central by calling the `ask_aasc` function (NON_BLOCKING: it keeps talking while the work runs) and says the answer
+// when it comes back as the function's result. `aasc_status` answers quick status questions on the Mac at once.
+// A spoken answer stays capped at SPEAKABLE_MAX characters (~400 tokens) so it is said in one go.
 
-/** The longest answer handed to the voice to say (a `session.commentary.append` holds at most 500 tokens). */
+/** The longest answer handed to the voice to say (kept to one short spoken turn). */
 export const SPEAKABLE_MAX = 1_600;
 
 /** The longest transcribed request typed into the central. */
@@ -29,27 +29,25 @@ export function frontInstructions(vocabulary = ''): string {
     'When an answer or update from AASC arrives, say all of it in your own voice: do not cut it down, and do not add anything it does not say.',
     'When the user asks to end or hang up the call, say only "Ending the call." When they ask to pause it, say only "Paused. Tap Resume when you\'re back." AASC does the rest.',
     '',
-    'Backchannel policy: Use few backchannels.',
+    'Use few backchannels. Stop speaking when the user interrupts, and listen to what they say.',
     '',
-    'Interruption policy: Stop speaking when the user interrupts. Listen to what they say.',
+    'You cannot see or change anything yourself. AASC can: list sessions, rooms and projects; read what a session said; start Claude Code or Codex sessions; send or queue prompts; interrupt a session; agenda and notes; research and web search through an agent.',
     '',
-    'Delegation policy:',
-    'Backend tools:',
-    '- AASC: list sessions, rooms and projects; read what a session said; start Claude Code or Codex sessions; send or queue prompts; interrupt a session; agenda and notes; research and web search through an agent.',
-    '',
-    'Generate <|SpawnThinking|> when:',
+    "Call ask_aasc with the user's request in their own words when:",
     '- The user asks about their sessions, agents, projects, queue, agenda or files.',
     '- The user asks to start, prompt, check or stop an agent, or asks for research or a web search.',
     '- A correction changes work already requested.',
+    '- The user just added a photo, file or command on the call screen and asks about it: AASC gets it with that request.',
     '',
-    'Do not generate <|SpawnThinking|> when:',
-    '- You can answer from the conversation, or from the AASC status you were given and it is still current.',
+    'Do not call it when:',
+    '- You can answer from the conversation, or with aasc_status for a quick "what is running" question.',
     '- You need a brief clarification to understand the request.',
     '',
-    'Generate <|SpawnThinking|> before giving an answer that depends on backend work.',
-    'Do not guess the result while waiting. Never say an action is done until the backend says so.',
+    'After calling ask_aasc, say one short line such as "Let me check" and wait. Its result is the answer: say it then.',
+    'Do not guess the result while waiting. Never say an action is done until AASC says so.',
     'Work keeps running in the background while you talk, and the user can keep talking.',
-    'Anything destructive (stopping, killing, deleting, pushing) is confirmed on the screen, never by voice. When the backend says something waits for a confirmation, tell the user to check their screen.',
+    'Messages in square brackets starting with "AASC update" come from AASC, not the user: say them to the user.',
+    'Anything destructive (stopping, killing, deleting, pushing) is confirmed on the screen, never by voice. When AASC says something waits for a confirmation, tell the user to check their screen.',
   ], vocabulary);
 }
 
@@ -151,24 +149,22 @@ export function sessionInstructions(title: string, vocabulary = ''): string {
     'When an answer or update from the session arrives, say all of it in your own voice: do not cut it down, and do not add anything it does not say.',
     'When the user asks to end or hang up the call, say only "Ending the call." When they ask to pause it, say only "Paused. Tap Resume when you\'re back." AASC does the rest.',
     '',
-    'Backchannel policy: Use few backchannels.',
+    'Use few backchannels. Stop speaking when the user interrupts, and listen to what they say.',
     '',
-    'Interruption policy: Stop speaking when the user interrupts. Listen to what they say.',
+    `You cannot see or change anything yourself. The session "${name}" can: it reads and changes code in its project, runs commands and tests, and answers questions about its work.`,
     '',
-    'Delegation policy:',
-    'Backend tools:',
-    `- The session "${name}": it reads and changes code in its project, runs commands and tests, and answers questions about its work.`,
-    '',
-    'Generate <|SpawnThinking|> when:',
+    'Call ask_aasc with the user\'s words to pass them to the session when:',
     '- The user asks the session anything, or asks it to do, check, change, explain or continue something.',
     '- The user answers a question from the session, or says where a request should go when told the session is busy ("after", "interrupt", "queue it", "new session", "send it to" a session, "note it", "add it to my agenda").',
     '- The user starts with where an idea goes: "queue", "new session", "send to" a session, "note" or "agenda", then the idea.',
     '',
-    'Do not generate <|SpawnThinking|> when:',
-    '- You can answer from the conversation, or from the status you were given and it is still current.',
+    'Do not call it when:',
+    '- You can answer from the conversation, or with aasc_status for the session\'s state.',
     '- You need a brief clarification to understand the request.',
     '',
+    'After calling ask_aasc, say one short line such as "I\'ll ask it" and wait. Its result is the session\'s answer: say it then.',
     'Do not guess the result while waiting. Never say work is done until the session says so.',
+    'Messages in square brackets starting with "AASC update" come from AASC, not the user: say them to the user.',
     'Approvals and other questions the session shows on the screen are answered there, never by voice: tell the user to check their screen.',
   ], vocabulary);
 }

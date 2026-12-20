@@ -14,6 +14,7 @@ import { App } from '@capacitor/app';
 import { Haptics, NotificationType } from '@capacitor/haptics';
 import { Preferences } from '@capacitor/preferences';
 import { PushNotifications } from '@capacitor/push-notifications';
+import { makeOpenCallSocket, type CallSocketPlugin } from '../callSocketAdapter.js';
 import { pinFor } from '../connectionPlan.js';
 import { detectFormFactor, readFormFactorProbe } from '../formFactor.js';
 import type { Haptic } from '../haptics.js';
@@ -75,6 +76,8 @@ const ShellBridge = registerPlugin<ShellBridgePlugin>('ShellBridge');
 const AuthSessionNative = registerPlugin<AuthSessionPlugin>('AuthSession');
 const CallLayerNative = registerPlugin<CallLayerPlugin>('CallLayer');
 const CallAudioNative = registerPlugin<CallAudioPlugin>('CallAudio');
+/** Dec 20 2026: the call's text WebSocket to the Mac, opened natively (CallSocketPlugin.swift / CallSocketPlugin.kt). */
+const CallSocketNative = registerPlugin<CallSocketPlugin>('CallSocket');
 
 /** Dec 16 2026: ComputerViewsPlugin.swift / ComputerViewsPlugin.kt. */
 interface ComputerViewsPlugin {
@@ -273,6 +276,8 @@ export function capacitorDeps(): ShellDeps {
           callLayer,
           // Dec 15 2026: a live call keeps going with the app in the background or the phone locked.
           callAudio,
+          // Dec 20 2026: the call's audio socket to the Mac (a secure page may not open ws:// itself).
+          callSocket: makeOpenCallSocket(CallSocketNative),
           // Dec 16 2026: one loaded page per computer; a chip switches without a reload.
           views,
         }

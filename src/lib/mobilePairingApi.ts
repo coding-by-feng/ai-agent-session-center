@@ -105,15 +105,41 @@ export interface PhonePairingState {
   pairingOffered: boolean;
   /** The account switch (plan 17); null from a server without it. */
   accountEnroll: AccountEnrollState | null;
+  /**
+   * Dec 20 2026: phone and tablet rows a newer pairing replaced (server/mobile/replacedPairings.ts), folded into
+   * one line by the panel. Empty from an older server.
+   */
+  replaced: string[];
 }
 
 /** The paired phones, whether new ones may be paired, and the account switch. */
 export async function loadPhonePairing(signal?: AbortSignal): Promise<PhonePairingState> {
   const res = await fetch('/api/mobile/devices', { signal });
-  const body = await readJson<{ data?: { devices?: unknown; pairingOffered?: unknown; accountEnroll?: unknown } }>(
+  const body = await readJson<{ data?: { devices?: unknown; pairingOffered?: unknown; accountEnroll?: unknown; replaced?: unknown } }>(
     res, 'Could not load paired phones');
   const devices = Array.isArray(body.data?.devices) ? (body.data.devices as PairedPhone[]) : [];
-  return { devices, pairingOffered: body.data?.pairingOffered === true, accountEnroll: readAccountEnroll(body.data?.accountEnroll) };
+  const replaced = Array.isArray(body.data?.replaced)
+    ? body.data.replaced.filter((id): id is string => typeof id === 'string')
+    : [];
+  return {
+    devices,
+    pairingOffered: body.data?.pairingOffered === true,
+    accountEnroll: readAccountEnroll(body.data?.accountEnroll),
+    replaced,
+  };
+}
+
+/**
+ * Remove replaced rows (Dec 20 2026). The Mac checks each id again and keeps any that came back; removal is on this
+ * Mac only, so no phone is signed out of AASC Cloud.
+ */
+export async function removeReplacedPhones(ids: readonly string[]): Promise<{ removed: number; kept: number }> {
+  const res = await fetch('/api/mobile/devices/replaced/remove', {
+    method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ ids }),
+  });
+  const body = await readJson<{ data?: { removed?: unknown; kept?: unknown } }>(res, 'Could not remove the old pairings');
+  const count = (v: unknown) => (Array.isArray(v) ? v.length : 0);
+  return { removed: count(body.data?.removed), kept: count(body.data?.kept) };
 }
 
 /** Turn the account switch on or off; answers the new state. */
@@ -127,8 +153,11 @@ export async function setAccountEnroll(enabled: boolean): Promise<AccountEnrollS
   return state;
 }
 
+/** The paired devices the header chip counts: rows a newer pairing replaced (Dec 20 2026) are not devices any more. */
 export async function listPairedPhones(signal?: AbortSignal): Promise<PairedPhone[]> {
-  return (await loadPhonePairing(signal)).devices;
+  const { devices, replaced } = await loadPhonePairing(signal);
+  const gone = new Set(replaced);
+  return devices.filter((d) => !gone.has(d.id));
 }
 
 export interface ApproveResult {

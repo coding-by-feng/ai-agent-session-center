@@ -1,5 +1,6 @@
-// callWiring.ts — a voice call wired into the shell app (Nov 15 2026): sign in to the Mac, open the mic and the
-// WebRTC peer, hand the offer to the Mac, then keep the call screen up to date until it ends. Ending (or leaving)
+// callWiring.ts — a voice call wired into the shell app (Nov 15 2026): sign in to the Mac, open the mic, ask the Mac
+// for a call, open the call's audio socket to the Mac (Gemini Live since Dec 20 2026, voiceAudio.ts), then keep the
+// call screen up to date until it ends. Ending (or leaving)
 // returns the WebView to the Mac's page it came from, signed in again. With the app's call layer (Nov 22 2026),
 // Minimize lays the Mac's page and a draggable bubble over the call, which keeps running underneath.
 import { openSession } from './pairingClient.js';
@@ -10,7 +11,8 @@ import type { Actions, Screen } from './ui/screen.js';
 import {
   addCentralReplies, addTranscript, callBubble, callEventEffect, centralOnScreen, CALL_MESSAGES, pageOn, requestCall, requestEnd, requestProgress, type CallLine, type CallSession,
 } from './voiceCall.js';
-import { createCallRtc, RtcError, type CallRtc, type RtcEnv } from './voiceRtc.js';
+import { CallAudioError, createCallAudio, type AudioEnv, type CallAudioLine } from './voiceAudio.js';
+import { pinFor } from './connectionPlan.js';
 import {
   addSkillToCall, CALL_FILE_MAX_BYTES, decideMemory, fileToBase64, removeFromCall, requestCommands, requestMemory, saveCorrection, uploadToCall, type AddResult,
 } from './callAdd.js';
@@ -32,8 +34,8 @@ export interface CallHost {
   update(patch: Partial<CallScreen>): void;
   /** Back to `back` on the Mac's page, signed in again. */
   backToMac(mac: SavedMac, back: string): void;
-  /** The browser's WebRTC parts, or null when this build has none. */
-  rtcEnv(): RtcEnv | null;
+  /** The microphone, the player and the call socket, or null when this build has none. */
+  rtcEnv(): AudioEnv | null;
   now(): number;
   /** The floating call (Nov 22 2026); absent in the browser build, where Minimize keeps the compact bar. */
   layer?: CallLayer | null;
@@ -77,7 +79,7 @@ export async function openCallLine(deps: ShellDeps, macs: readonly SavedMac[], m
 export function createCallWiring(host: CallHost): CallWiring {
   /** Bumped by each start and end: a late answer for an older call is dropped. */
   let gen = 0;
-  let rtc: CallRtc | null = null;
+  let rtc: CallAudioLine | null = null;
   let live: { line: CallLine; callId: string } | null = null;
   let ticker: ReturnType<typeof setInterval> | null = null;
   let poller: ReturnType<typeof setInterval> | null = null;
@@ -200,7 +202,7 @@ export function createCallWiring(host: CallHost): CallWiring {
     if (!onCall(my)) return;
     if (!opened.ok) { fail(my, opened.message); return; }
 
-    const call = createCallRtc(env);
+    const call = createCallAudio(env);
     rtc = call;
     call.onEvent((event) => {
       const effect = callEventEffect(event);
@@ -213,11 +215,10 @@ export function createCallWiring(host: CallHost): CallWiring {
     });
     call.onDropped(() => fail(my, CALL_MESSAGES.dropped));
 
-    let offer: string;
     try {
-      offer = await call.offer();
+      await call.open();
     } catch (err) {
-      fail(my, err instanceof RtcError && err.code === 'microphone' ? CALL_MESSAGES.microphone : CALL_MESSAGES.failed);
+      fail(my, err instanceof CallAudioError && err.code === 'microphone' ? CALL_MESSAGES.microphone : CALL_MESSAGES.failed);
       return;
     }
     if (!onCall(my)) { call.close(); return; }
@@ -228,7 +229,7 @@ export function createCallWiring(host: CallHost): CallWiring {
       void audio.start().catch(() => false);
     }
 
-    const started = await requestCall(host.requester, opened.line, offer, session?.id);
+    const started = await requestCall(host.requester, opened.line, session?.id);
     if (!onCall(my)) {
       call.close();
       if (started.ok) void requestEnd(host.requester, opened.line, started.callId);
@@ -237,7 +238,8 @@ export function createCallWiring(host: CallHost): CallWiring {
     if (!started.ok) { fail(my, started.message); return; }
     live = { line: opened.line, callId: started.callId };
     try {
-      await call.answer(started.sdp);
+      // A pinned home-network Mac (https://<lan>) gets a pinned wss:// socket, like the app's native HTTP.
+      await call.connect(started.audioUrl, pinFor(opened.line.origin));
     } catch {
       fail(my, CALL_MESSAGES.failed);
       return;

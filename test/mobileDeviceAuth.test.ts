@@ -448,3 +448,27 @@ describe('owner-issued desktop codes', () => {
   expect(auth.redeem({code,label:'Phone',platform:'ios'})?.device.status).toBe('pending');
  });
 });
+
+describe('revokeReplaced (Dec 20 2026)', () => {
+  it('revokes an active phone row through onRevoked, and nothing else', () => {
+    const phone = approvedPhone('iPhone 13');
+    onRevoked.mockClear();
+    expect(auth.revokeReplaced(phone.device.id)).toBe(true);
+    expect(store.rows.get(phone.device.id)?.status).toBe('revoked');
+    expect(onRevoked).toHaveBeenCalledTimes(1);
+    expect(auth.revokeReplaced(phone.device.id)).toBe(false);
+  });
+
+  it('refuses a pending row, a computer and an unknown id', () => {
+    const pending = pairPhone('iPhone');
+    const { code } = auth.createPairingCode();
+    const computer = auth.redeem({ code, label: 'Computer', platform: 'desktop' })!;
+    auth.approve(computer.device.id);
+    onRevoked.mockClear();
+    expect(auth.revokeReplaced(pending.device.id)).toBe(false);
+    expect(auth.revokeReplaced(computer.device.id)).toBe(false);
+    expect(auth.revokeReplaced('00000000-0000-4000-8000-000000000000')).toBe(false);
+    expect(onRevoked).not.toHaveBeenCalled();
+    expect(store.rows.get(computer.device.id)?.status).toBe('active');
+  });
+});

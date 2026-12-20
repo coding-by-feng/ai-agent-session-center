@@ -1,7 +1,7 @@
 // desktopCall.ts — the desktop's side of a voice call (Dec 2 2026, phase 2 of session calls).
 //
-// The phone app's call logic is pure TypeScript with its HTTP and WebRTC parts passed in (mobile/shell/src/voiceCall.ts,
-// voiceRtc.ts), so the desktop reuses it as is: this file only supplies a fetch-based requester for this page's own
+// The phone app's call logic is pure TypeScript with its HTTP and audio parts passed in (mobile/shell/src/voiceCall.ts,
+// voiceAudio.ts), so the desktop reuses it as is: this file only supplies a fetch-based requester for this page's own
 // server and decides where a call may start. The server does the real checks (server/voice/wiring.ts).
 import type { HttpRequester } from '../../../mobile/shell/src/http';
 import type { CallLine } from '../../../mobile/shell/src/voiceCall';
@@ -43,7 +43,11 @@ export function pageLine(origin: string = window.location.origin): CallLine {
   return { origin, token: '' };
 }
 
-/** Can this page use the microphone and WebRTC? Plain http to another computer is not a secure context. */
-export function pageCanCall(w: { isSecureContext?: boolean; RTCPeerConnection?: unknown; navigator?: { mediaDevices?: { getUserMedia?: unknown } } } = window): boolean {
-  return !!w.isSecureContext && typeof w.RTCPeerConnection !== 'undefined' && typeof w.navigator?.mediaDevices?.getUserMedia === 'function';
+/**
+ * Can this page use the microphone, Web Audio and a WebSocket (Gemini calls, Dec 20 2026)? Plain http to another
+ * computer is not a secure context, so it has no microphone.
+ */
+export function pageCanCall(w: { isSecureContext?: boolean; AudioContext?: unknown; WebSocket?: unknown; navigator?: { mediaDevices?: { getUserMedia?: unknown } } } = window): boolean {
+  return !!w.isSecureContext && typeof w.AudioContext !== 'undefined' && typeof w.WebSocket !== 'undefined'
+    && typeof w.navigator?.mediaDevices?.getUserMedia === 'function';
 }

@@ -1,11 +1,11 @@
 // voiceCallStore.ts — the desktop's voice call (Dec 2 2026, phase 2 of session calls): at most one, to one session.
 //
-// The audio (createCallRtc) and the requests (requestCall / requestEnd / requestProgress) are the phone app's own pure
-// modules; this store runs them for a page on the computer and keeps what DesktopCallPanel draws. The WebRTC objects
+// The audio (createCallAudio, Gemini Live through the Mac since Dec 20 2026) and the requests (requestCall / requestEnd / requestProgress) are the phone app's own pure
+// modules; this store runs them for a page on the computer and keeps what DesktopCallPanel draws. The audio line and its socket
 // live outside the state (they are not data). The server allows one call per computer: starting one here ends any
 // other, the phone's included.
 import { create } from 'zustand';
-import { createCallRtc, browserRtcEnv, RtcError, type CallRtc, type RtcEnv } from '../../mobile/shell/src/voiceRtc';
+import { createCallAudio, browserAudioEnv, CallAudioError, type CallAudioLine, type AudioEnv } from '../../mobile/shell/src/voiceAudio';
 import {
   addCentralReplies, addTranscript, callEventEffect, requestCall, requestEnd, requestProgress, CALL_MESSAGES,
   type CallTranscriptLine, type CentralState,
@@ -96,7 +96,7 @@ interface VoiceCallState {
   callId: string | null;
   message: string | null;
   muted: boolean;
-  /** Pause (Dec 8 2026): the mic is off and AASC's voice is silent, the call still connected (`CallRtc.setPaused`). */
+  /** Pause (Dec 8 2026): the mic is off and AASC's voice is silent, the call still connected (`CallAudioLine.setPaused`). */
   paused: boolean;
   /**
    * The corner panel of a call that is over was closed (Dec 8 2026). The call stays `ended` / `failed` with its
@@ -132,7 +132,7 @@ interface VoiceCallState {
 
 /** What the store runs on: replaced in tests, so no test reaches a real microphone, peer or server. */
 export interface VoiceCallEnv {
-  rtcEnv(): RtcEnv | null;
+  rtcEnv(): AudioEnv | null;
   http: HttpRequester;
   origin(): string;
   now(): number;
@@ -150,7 +150,7 @@ const defaultRevoke = (url: string): void => {
 };
 
 let env: VoiceCallEnv = {
-  rtcEnv: browserRtcEnv,
+  rtcEnv: () => browserAudioEnv(),
   http: pageRequester(),
   origin: () => window.location.origin,
   now: Date.now,
@@ -206,7 +206,7 @@ export function setVoiceCallEnv(next: VoiceCallEnv): void {
   env = next;
 }
 
-let rtc: CallRtc | null = null;
+let rtc: CallAudioLine | null = null;
 let poll: ReturnType<typeof setTimeout> | null = null;
 let seen: readonly number[] = [];
 /** Bumped by every start and end, so a slow step of an older call changes nothing. */
@@ -302,7 +302,7 @@ export const useVoiceCallStore = create<VoiceCallState>((set, get) => {
       set({ phase: 'starting', target, callId: null, message: null, muted: false, paused: false, panelClosed: false, startedAt: null, lines: [], sessionState: null, minimized: false });
       const rtcEnv = env.rtcEnv();
       if (!rtcEnv) { fail(my, DESKTOP_MESSAGES.failed); return; }
-      const call = createCallRtc(rtcEnv);
+      const call = createCallAudio(rtcEnv);
       rtc = call;
       call.onEvent((event) => {
         if (my !== gen) return;
@@ -318,16 +318,15 @@ export const useVoiceCallStore = create<VoiceCallState>((set, get) => {
       });
       call.onDropped(() => fail(my, DESKTOP_MESSAGES.dropped));
 
-      let offer: string;
       try {
-        offer = await call.offer();
+        await call.open();
       } catch (err) {
-        fail(my, err instanceof RtcError && err.code === 'microphone' ? DESKTOP_MESSAGES.microphone : DESKTOP_MESSAGES.failed);
+        fail(my, err instanceof CallAudioError && err.code === 'microphone' ? DESKTOP_MESSAGES.microphone : DESKTOP_MESSAGES.failed);
         return;
       }
       if (my !== gen) { call.close(); return; }
       const line = pageLine(env.origin());
-      const started = await requestCall(env.http, line, offer, target.sessionId ?? undefined);
+      const started = await requestCall(env.http, line, target.sessionId ?? undefined);
       if (my !== gen) {
         call.close();
         if (started.ok) void requestEnd(env.http, line, started.callId);
@@ -336,7 +335,8 @@ export const useVoiceCallStore = create<VoiceCallState>((set, get) => {
       if (!started.ok) { fail(my, desktopMessage(started.message)); return; }
       set({ callId: started.callId });
       try {
-        await call.answer(started.sdp);
+        // Same origin as this page: no pin (the browser checks the page's own certificate).
+        await call.connect(started.audioUrl, null);
       } catch {
         fail(my, DESKTOP_MESSAGES.failed);
         return;

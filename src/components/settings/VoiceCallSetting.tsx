@@ -1,9 +1,10 @@
 /**
  * VoiceCallSetting — Settings → ADVANCED "Voice calls" (Nov 15 2026, server/voice/).
  *
- * The phone app's Sessions → the call button talks to OpenAI's GPT-Live voice; the Voice central (a global central session)
- * does the work. The OpenAI key is kept on this Mac (voice.json, owner-only) and never shown again: the section
- * says only whether one is set and its last four characters. This Mac only: any other device gets 404 and sees
+ * The phone app's Sessions → the call button (and the desktop 📞) talks to Google's Gemini Live voice through this Mac
+ * (Dec 20 2026; OpenAI's GPT-Live before); the Voice central (a global central session) does the work. Two keys, both
+ * kept on this Mac (voice.json, owner-only) and never shown again: Gemini for calls, OpenAI for dictation. The section
+ * says only whether each is set and its last four characters. This Mac only: any other device gets 404 and sees
  * nothing.
  */
 import { useCallback, useEffect, useState } from 'react';
@@ -14,8 +15,12 @@ import { globalCentrals } from '@/lib/centralChoice';
 import styles from '@/styles/modules/Settings.module.css';
 
 interface VoiceSettingsView {
+  /** The Gemini key (calls). */
   configured: boolean;
   keyHint: string | null;
+  /** The OpenAI key (dictation). */
+  dictationConfigured?: boolean;
+  dictationKeyHint?: string | null;
   voice: string;
   brainCentralId?: string | null;
   /** Dec 8 2026: how the person speaks, and whether their typed words help speech-to-text. */
@@ -36,8 +41,55 @@ interface VoiceStatus {
 const SETTINGS = '/api/voice/settings';
 const STATUS = '/api/voice/status';
 
-/** GPT-Live's English voices (developers.openai.com/api/docs/guides/live-conversations); marin is its default. */
-const VOICES = ['marin', 'quartz', 'ripple', 'vesper', 'willow', 'stone', 'gleam', 'meridian', 'beacon', 'delta', 'cinder'];
+/** Gemini Live voices (ai.google.dev/gemini-api/docs/speech-generation#voices); Kore is AASC's default. */
+const VOICES = ['Kore', 'Puck', 'Charon', 'Fenrir', 'Aoede', 'Leda', 'Orus', 'Zephyr'];
+
+type KeyName = 'geminiApiKey' | 'apiKey';
+
+type SavePatch = {
+  apiKey?: string | null; geminiApiKey?: string | null; voice?: string; brainCentralId?: string | null;
+  language?: SpeechLanguage; vocabularyFromPrompts?: boolean;
+};
+
+/** One saved key: whether it is set (its last four), a field to paste a new one, Save and Remove. */
+function KeyField(props: {
+  id: string; label: string; placeholder: string; set: boolean; hint: string | null | undefined; busy: boolean;
+  onSave: (key: string) => void; onRemove: () => void;
+}) {
+  const [draft, setDraft] = useState('');
+  const key = draft.trim();
+  return (
+    <div className={styles.voiceField}>
+      <label className={styles.voiceLabel} htmlFor={props.id}>
+        {props.label} · {props.set ? `set (${props.hint ?? 'saved'})` : 'no key set'}
+      </label>
+      <div className={styles.apiKeyRow}>
+        <input
+          id={props.id}
+          type="password"
+          autoComplete="off"
+          className={styles.apiKeyInput}
+          placeholder={props.set ? 'Paste a new key to replace it' : props.placeholder}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+        />
+        <button
+          type="button"
+          className={styles.fontBtn}
+          disabled={props.busy || key.length < 20}
+          onClick={() => { props.onSave(key); setDraft(''); }}
+        >
+          Save key
+        </button>
+        {props.set && (
+          <button type="button" className={styles.fontBtn} disabled={props.busy} onClick={props.onRemove}>
+            Remove
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
 
 const BRAIN_WORDS: Record<BrainState, string> = {
   ready: '',
@@ -68,7 +120,6 @@ export default function VoiceCallSetting() {
   const [settings, setSettings] = useState<VoiceSettingsView | null>(null);
   const [status, setStatus] = useState<VoiceStatus | null>(null);
   const [hidden, setHidden] = useState(false);
-  const [keyDraft, setKeyDraft] = useState('');
   const [busy, setBusy] = useState(false);
 
   const centrals = useMcpStore((s) => s.centrals);
@@ -96,28 +147,26 @@ export default function VoiceCallSetting() {
     return () => { cancelled = true; };
   }, []);
 
-  const save = useCallback(async (
-    patch: { apiKey?: string | null; voice?: string; brainCentralId?: string | null; language?: SpeechLanguage; vocabularyFromPrompts?: boolean },
-    done: string,
-  ) => {
+  const save = useCallback(async (patch: SavePatch, done: string) => {
     setBusy(true);
     try {
       const res = await fetch(SETTINGS, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
       if (!res.ok) throw new Error(String(res.status));
       const body = (await res.json()) as { data: VoiceSettingsView };
       setSettings(body.data);
-      if (patch.apiKey !== undefined) setKeyDraft('');
       showToast(done, 'success');
       refreshStatus();
     } catch {
-      showToast(patch.apiKey !== undefined ? 'Couldn’t save the key. Check it and try again.' : 'Couldn’t save that. Try again.', 'error');
+      const keyChange = patch.apiKey !== undefined || patch.geminiApiKey !== undefined;
+      showToast(keyChange ? 'Couldn’t save the key. Check it and try again.' : 'Couldn’t save that. Try again.', 'error');
     } finally {
       setBusy(false);
     }
   }, [refreshStatus]);
 
   if (hidden || !settings) return null;
-  const draft = keyDraft.trim();
+  const saveKey = (name: KeyName) => (key: string) => void save({ [name]: key }, 'Key saved on this Mac');
+  const removeKey = (name: KeyName) => () => void save({ [name]: null }, 'Key removed');
   const line = brainLine(status);
   const globals = globalCentrals(centrals);
   const chosen = settings.brainCentralId ?? '';
@@ -127,38 +176,17 @@ export default function VoiceCallSetting() {
     <div className={styles.section}>
       <h4>Voice calls</h4>
       <p className={styles.settingsHint}>
-        Call AASC from the phone app (Sessions → the call button). OpenAI’s GPT-Live voice listens and talks; your Voice central
-        does the work. OpenAI bills about $0.05 a minute to this key.
+        Call AASC from the phone app (Sessions → the call button). Google’s Gemini Live voice listens and talks through this
+        Mac; your Voice central does the work. Google bills the calls to the Gemini key.
       </p>
-      <div className={styles.voiceField}>
-        <label className={styles.voiceLabel} htmlFor="voice-api-key">
-          OpenAI API key · {settings.configured ? `set (${settings.keyHint ?? 'saved'})` : 'no key set'}
-        </label>
-        <div className={styles.apiKeyRow}>
-          <input
-            id="voice-api-key"
-            type="password"
-            autoComplete="off"
-            className={styles.apiKeyInput}
-            placeholder={settings.configured ? 'Paste a new key to replace it' : 'sk-…'}
-            value={keyDraft}
-            onChange={(e) => setKeyDraft(e.target.value)}
-          />
-          <button
-            type="button"
-            className={styles.fontBtn}
-            disabled={busy || draft.length < 20}
-            onClick={() => void save({ apiKey: draft }, 'Key saved on this Mac')}
-          >
-            Save key
-          </button>
-          {settings.configured && (
-            <button type="button" className={styles.fontBtn} disabled={busy} onClick={() => void save({ apiKey: null }, 'Key removed')}>
-              Remove
-            </button>
-          )}
-        </div>
-      </div>
+      <KeyField
+        id="voice-gemini-key" label="Gemini API key (calls)" placeholder="AIza…" set={settings.configured} hint={settings.keyHint}
+        busy={busy} onSave={saveKey('geminiApiKey')} onRemove={removeKey('geminiApiKey')}
+      />
+      <KeyField
+        id="voice-api-key" label="OpenAI API key (dictation)" placeholder="sk-…" set={settings.dictationConfigured === true}
+        hint={settings.dictationKeyHint} busy={busy} onSave={saveKey('apiKey')} onRemove={removeKey('apiKey')}
+      />
       <div className={styles.voiceField}>
         <label className={styles.voiceLabel} htmlFor="voice-name">Voice</label>
         <select
@@ -199,7 +227,7 @@ export default function VoiceCallSetting() {
       </label>
       <p className={styles.settingsHint}>
         Calls and dictation expect your session and project names, kept corrections and the words you often type. Only
-        the words go to OpenAI, never your prompts.
+        the words go to Google (calls) and OpenAI (dictation), never your prompts.
       </p>
       {askWhich && (
         <div className={styles.voiceField}>

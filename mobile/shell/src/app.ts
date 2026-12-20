@@ -20,7 +20,7 @@ import type { ShellDeps } from './native.js';
 import { pairingLinkRefusal, readPairingLink, type PairingLink } from './pairingLink.js';
 import { parseReauthRequest } from './reauth.js';
 import { parseCallRequest } from './voiceCall.js';
-import { browserRtcEnv } from './voiceRtc.js';
+import { browserAudioEnv } from './voiceAudio.js';
 import { createCallWiring, openCallLine } from './callWiring.js';
 import { allowedOrigins, allowedPins, LAST_MAC_KEY, loadMacs, loadUnknownTwins, saveMacs, saveUnknownTwins, withMac, type SavedMac } from './savedMacs.js';
 import { pairNewMac, probeWith, SESSION_COOKIE_MAX_AGE, signInAndOpen, unpairMac, type OpenOutcome } from './shellFlows.js';
@@ -210,7 +210,8 @@ export function createShellApp(
         show,
         update,
         backToMac: (mac, back) => void connect(mac, back, false),
-        rtcEnv: browserRtcEnv,
+        // Dec 20 2026: the app's native socket where it has one (a secure page can't open ws:// to a LAN Mac).
+        rtcEnv: () => browserAudioEnv(deps.callSocket),
         now: Date.now,
         layer: deps.callLayer ?? null,
         audio: deps.callAudio ?? null,

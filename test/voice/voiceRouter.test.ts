@@ -7,6 +7,7 @@ import { CallBusyError } from '../../server/voice/callManager.js';
 import { LiveApiError } from '../../server/voice/liveApi.js';
 
 const KEY = 'sk-proj-abcdefghijklmnopqrstuvwxyz0123';
+const GKEY = 'AIzaSyabcdefghijklmnopqrstuvwxyz4567';
 
 type Res = { status: number; body: any };
 /** A small stand-in for supertest: one listen per request, closed after it. */
@@ -35,14 +36,14 @@ function request(a: express.Express) {
 }
 
 function app(over: Partial<VoiceRouterDeps> = {}, local = true) {
-  let settings = { apiKey: KEY as string | null, voice: 'marin', brainCentralId: null as string | null };
+  let settings = { apiKey: KEY as string | null, geminiApiKey: GKEY as string | null, voice: 'Kore', brainCentralId: null as string | null };
   const deps: VoiceRouterDeps = {
     isLocal: () => local,
     callerKey: () => (local ? '' : 'lineage-phone'),
     settings: () => settings,
     saveSettings: vi.fn((patch) => { settings = { ...settings, ...patch }; return settings; }),
     brain: () => ({ state: 'ready', centralId: 'c1', title: 'Voice', shared: true }),
-    startCall: vi.fn(async () => ({ callId: 'call-1', sdp: 'v=0 answer' })),
+    startCall: vi.fn(async () => ({ callId: 'call-1', ticket: 'tk-1' })),
     endCall: vi.fn(() => true),
     activeCall: () => null,
     transcribe: vi.fn(async () => ''),
@@ -61,9 +62,10 @@ describe('voice routes', () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
       success: true,
-      data: { configured: true, voice: 'marin', brain: { state: 'ready', centralId: 'c1', title: 'Voice', shared: true }, call: null },
+      data: { configured: true, voice: 'Kore', brain: { state: 'ready', centralId: 'c1', title: 'Voice', shared: true }, call: null },
     });
     expect(JSON.stringify(res.body)).not.toContain(KEY);
+    expect(JSON.stringify(res.body)).not.toContain(GKEY);
   });
 
   it('GET /voice/status hides an unshared central from a remote device', async () => {
@@ -72,37 +74,49 @@ describe('voice routes', () => {
     expect(res.body.data.brain).toEqual({ state: 'ready', centralId: null, title: null, shared: false });
   });
 
-  it('POST /voice/call starts a call from an SDP offer', async () => {
+  // Dec 20 2026: Gemini Live, relayed by this Mac: the answer is a one-time ticket for the call's audio socket.
+  it('POST /voice/call starts a Gemini call and answers its id, audio ticket and audio path', async () => {
     const { a, deps } = app();
-    const res = await request(a).post('/api/voice/call').send({ sdp: 'v=0 offer' });
+    const res = await request(a).post('/api/voice/call').send({ audio: 'pcm16' });
     expect(res.status).toBe(201);
-    expect(res.body).toEqual({ success: true, data: { callId: 'call-1', sdp: 'v=0 answer' } });
-    expect(deps.startCall).toHaveBeenCalledWith({ sdp: 'v=0 offer', owner: { isLocal: true, key: '' }, target: null });
+    expect(res.body).toEqual({ success: true, data: { callId: 'call-1', ticket: 'tk-1', audioPath: '/api/voice/call/call-1/audio' } });
+    expect(deps.startCall).toHaveBeenCalledWith({ owner: { isLocal: true, key: '' }, target: null });
   });
 
-  it('refuses a missing or oversized offer', async () => {
+  it('refuses a body without the audio format, or with anything extra', async () => {
     const { a } = app();
     expect((await request(a).post('/api/voice/call').send({})).status).toBe(400);
-    expect((await request(a).post('/api/voice/call').send({ sdp: 'x'.repeat(70_000) })).status).toBe(400);
+    expect((await request(a).post('/api/voice/call').send({ audio: 'opus' })).status).toBe(400);
+    expect((await request(a).post('/api/voice/call').send({ audio: 'pcm16', extra: 1 })).status).toBe(400);
   });
 
-  it('refuses a call with no key, naming the fix', async () => {
-    const { a } = app({ settings: () => ({ apiKey: null, voice: 'marin', brainCentralId: null }) });
-    const res = await request(a).post('/api/voice/call').send({ sdp: 'v=0' });
+  it('tells an app from before Gemini (it sends a WebRTC offer) to update', async () => {
+    const { a, deps } = app();
+    const res = await request(a).post('/api/voice/call').send({ sdp: 'v=0 offer' });
+    expect(res.status).toBe(426);
+    expect(res.body).toMatchObject({ success: false, code: 'update_app' });
+    expect(res.body.error).toMatch(/Update the AASC app/);
+    expect(deps.startCall).not.toHaveBeenCalled();
+  });
+
+  it('refuses a call with no Gemini key, naming the fix; the OpenAI key alone is not enough', async () => {
+    const { a } = app({ settings: () => ({ apiKey: KEY, geminiApiKey: null, voice: 'Kore', brainCentralId: null }) as never });
+    const res = await request(a).post('/api/voice/call').send({ audio: 'pcm16' });
     expect(res.status).toBe(409);
     expect(res.body).toMatchObject({ success: false, code: 'no_key' });
+    expect(res.body.error).toMatch(/Gemini API key/);
   });
 
   it('refuses a call when the Voice central is not ready', async () => {
     const { a } = app({ brain: () => ({ state: 'no_central', centralId: null, title: null, shared: false }) });
-    const res = await request(a).post('/api/voice/call').send({ sdp: 'v=0' });
+    const res = await request(a).post('/api/voice/call').send({ audio: 'pcm16' });
     expect(res.status).toBe(409);
     expect(res.body.code).toBe('no_central');
   });
 
   it('refuses a phone call when the Voice central is not shared with remote devices', async () => {
     const { a } = app({ brain: () => ({ state: 'ready', centralId: 'c1', title: 'Voice', shared: false }) }, false);
-    const res = await request(a).post('/api/voice/call').send({ sdp: 'v=0' });
+    const res = await request(a).post('/api/voice/call').send({ audio: 'pcm16' });
     expect(res.status).toBe(403);
     expect(res.body.code).toBe('not_shared');
   });
@@ -110,30 +124,30 @@ describe('voice routes', () => {
   it('POST /voice/call with a sessionId calls that session, needing no Voice central (Dec 2 2026)', async () => {
     const sessionTarget = vi.fn(() => ({ ok: true as const, target: { sessionId: 's-kts', title: 'KTS' } }));
     const { a, deps } = app({ brain: () => ({ state: 'no_central', centralId: null, title: null, shared: false }), sessionTarget });
-    const res = await request(a).post('/api/voice/call').send({ sdp: 'v=0 offer', sessionId: 's-kts' });
+    const res = await request(a).post('/api/voice/call').send({ audio: 'pcm16', sessionId: 's-kts' });
     expect(res.status).toBe(201);
     expect(sessionTarget).toHaveBeenCalledWith('s-kts', { isLocal: true, key: '' });
-    expect(deps.startCall).toHaveBeenCalledWith({ sdp: 'v=0 offer', owner: { isLocal: true, key: '' }, target: { sessionId: 's-kts', title: 'KTS' } });
+    expect(deps.startCall).toHaveBeenCalledWith({ owner: { isLocal: true, key: '' }, target: { sessionId: 's-kts', title: 'KTS' } });
   });
 
   it('refuses a session call the session check refuses, and on a server without session calls', async () => {
     const { a, deps } = app({
       sessionTarget: () => ({ ok: false, status: 404, code: 'not_found', error: 'That session is not here.' }),
     }, false);
-    const res = await request(a).post('/api/voice/call').send({ sdp: 'v=0 offer', sessionId: 'hidden' });
+    const res = await request(a).post('/api/voice/call').send({ audio: 'pcm16', sessionId: 'hidden' });
     expect(res.status).toBe(404);
     expect(res.body).toMatchObject({ success: false, code: 'not_found' });
     expect(deps.startCall).not.toHaveBeenCalled();
     const bare = app();
-    expect((await request(bare.a).post('/api/voice/call').send({ sdp: 'v=0 offer', sessionId: 's' })).status).toBe(404);
+    expect((await request(bare.a).post('/api/voice/call').send({ audio: 'pcm16', sessionId: 's' })).status).toBe(404);
   });
 
-  it('turns an OpenAI failure into a plain reason', async () => {
+  it('turns a Gemini failure into a plain reason', async () => {
     const { a } = app({ startCall: vi.fn(async () => { throw new LiveApiError('access', 403, 'no access'); }) });
-    const res = await request(a).post('/api/voice/call').send({ sdp: 'v=0' });
+    const res = await request(a).post('/api/voice/call').send({ audio: 'pcm16' });
     expect(res.status).toBe(502);
     expect(res.body).toMatchObject({ success: false, code: 'access' });
-    expect(res.body.error).toMatch(/GPT-Live/);
+    expect(res.body.error).toMatch(/Gemini Live/);
   });
 
   it('POST /voice/call/:id/end ends that call, 404 for another', async () => {
@@ -144,8 +158,8 @@ describe('voice routes', () => {
 
   it("a phone's start and end carry its sign-in, so only it (or this Mac) can end its call", async () => {
     const { a, deps } = app({}, false);
-    await request(a).post('/api/voice/call').send({ sdp: 'v=0' });
-    expect(deps.startCall).toHaveBeenCalledWith({ sdp: 'v=0', owner: { isLocal: false, key: 'lineage-phone' }, target: null });
+    await request(a).post('/api/voice/call').send({ audio: 'pcm16' });
+    expect(deps.startCall).toHaveBeenCalledWith({ owner: { isLocal: false, key: 'lineage-phone' }, target: null });
     await request(a).post('/api/voice/call/call-1/end');
     expect(deps.endCall).toHaveBeenCalledWith('call-1', { isLocal: false, key: 'lineage-phone' });
   });
@@ -178,7 +192,7 @@ describe('voice routes', () => {
 
   it('answers 409 busy while another call is being set up', async () => {
     const { a } = app({ startCall: vi.fn(async () => { throw new CallBusyError(); }) });
-    const res = await request(a).post('/api/voice/call').send({ sdp: 'v=0' });
+    const res = await request(a).post('/api/voice/call').send({ audio: 'pcm16' });
     expect(res.status).toBe(409);
     expect(res.body.code).toBe('busy');
   });
@@ -187,20 +201,20 @@ describe('voice routes', () => {
     let clock = 0;
     const { a, deps } = app({ now: () => clock });
     for (let i = 0; i < CALL_STARTS_PER_MINUTE; i += 1) {
-      expect((await request(a).post('/api/voice/call').send({ sdp: 'v=0' })).status).toBe(201);
+      expect((await request(a).post('/api/voice/call').send({ audio: 'pcm16' })).status).toBe(201);
     }
-    const over = await request(a).post('/api/voice/call').send({ sdp: 'v=0' });
+    const over = await request(a).post('/api/voice/call').send({ audio: 'pcm16' });
     expect(over.status).toBe(429);
     expect(over.body.code).toBe('rate_limited');
     expect(deps.startCall).toHaveBeenCalledTimes(CALL_STARTS_PER_MINUTE);
     clock = 60_000;
-    expect((await request(a).post('/api/voice/call').send({ sdp: 'v=0' })).status).toBe(201);
+    expect((await request(a).post('/api/voice/call').send({ audio: 'pcm16' })).status).toBe(201);
   });
 
   it('settings are this Mac only', async () => {
     const { a } = app({}, false);
     expect((await request(a).get('/api/voice/settings')).status).toBe(404);
-    expect((await request(a).put('/api/voice/settings').send({ voice: 'cedar' })).status).toBe(404);
+    expect((await request(a).put('/api/voice/settings').send({ voice: 'Puck' })).status).toBe(404);
   });
 
   it('PUT /voice/settings takes the language and the typed-words switch, and refuses another language (Dec 8 2026)', async () => {
@@ -213,15 +227,19 @@ describe('voice routes', () => {
   it('GET /voice/settings never returns the key', async () => {
     const { a } = app();
     const res = await request(a).get('/api/voice/settings');
-    expect(res.body.data).toEqual({ configured: true, keyHint: '…0123', voice: 'marin', brainCentralId: null });
+    expect(res.body.data).toMatchObject({ configured: true, keyHint: '…4567', dictationConfigured: true, dictationKeyHint: '…0123', voice: 'Kore', brainCentralId: null });
+    expect(JSON.stringify(res.body)).not.toContain(GKEY.slice(0, 20));
   });
 
   it('PUT /voice/settings saves a valid patch and refuses a bad one', async () => {
     const { a, deps } = app();
-    const ok = await request(a).put('/api/voice/settings').send({ apiKey: null, voice: 'cedar' });
+    const ok = await request(a).put('/api/voice/settings').send({ geminiApiKey: null, voice: 'Puck' });
     expect(ok.status).toBe(200);
-    expect(deps.saveSettings).toHaveBeenCalledWith({ apiKey: null, voice: 'cedar' });
+    expect(deps.saveSettings).toHaveBeenCalledWith({ geminiApiKey: null, voice: 'Puck' });
     expect(ok.body.data.configured).toBe(false);
+    expect((await request(a).put('/api/voice/settings').send({ geminiApiKey: GKEY })).status).toBe(200);
+    // GPT-Live's lowercase voice names are not Gemini voices.
+    expect((await request(a).put('/api/voice/settings').send({ voice: 'marin' })).status).toBe(400);
     expect((await request(a).put('/api/voice/settings').send({ apiKey: 'short' })).status).toBe(400);
     expect((await request(a).put('/api/voice/settings').send({ voice: 'Bad Voice!' })).status).toBe(400);
     expect((await request(a).put('/api/voice/settings').send({ extra: 1 })).status).toBe(400);

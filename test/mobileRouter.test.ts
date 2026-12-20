@@ -42,6 +42,9 @@ const createSessionToken = vi.fn((deviceId: string) => `session-for-${deviceId}`
 const createComputerSessionToken = vi.fn((deviceId: string) => `computer-session-for-${deviceId}`);
 const onRevoked = vi.fn();
 const onSignedOut = vi.fn();
+const onRemovedByOwner = vi.fn();
+/** Added to Date.now for deviceAuth and the router (the replaced-pairings rule reads days of quiet). */
+let skew = 0;
 
 beforeEach(async () => {
   passwordEnabled = true;
@@ -54,7 +57,9 @@ beforeEach(async () => {
   createComputerSessionToken.mockClear();
   onRevoked.mockClear();
   onSignedOut.mockClear();
-  const deviceAuth = createDeviceAuth({ store: memoryStore(), onRevoked, onSignedOut });
+  onRemovedByOwner.mockClear();
+  skew = 0;
+  const deviceAuth = createDeviceAuth({ store: memoryStore(), onRevoked, onSignedOut, onRemovedByOwner, now: () => Date.now() + skew });
   const app = express();
   app.use(express.json());
   app.use('/api/mobile', createMobileRouter({
@@ -62,6 +67,7 @@ beforeEach(async () => {
     isPasswordEnabled: () => passwordEnabled,
     pairingOffered: () => offered,
     isPhoneOnline: (id) => onlinePhones.has(id),
+    now: () => Date.now() + skew,
     // Stands in for authMiddleware: the desktop page holds a dashboard session.
     requireSession: (_req, res, next) => (signedIn ? next() : res.status(401).json({ error: 'Unauthorized' })),
     createSessionToken,
@@ -560,5 +566,71 @@ describe('GET /devices — online (Oct 22 2026)', () => {
     expect((await phone()).online).toBe(false);
     onlinePhones.add(deviceId);
     expect((await phone()).online).toBe(true);
+  });
+});
+
+describe('replaced pairings (Dec 20 2026)', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+
+  /** Paired, allowed and signed in once. */
+  async function usedPhone(): Promise<{ deviceId: string; deviceToken: string }> {
+    const phone = await pairedPhone();
+    expect((await call('POST', `/devices/${phone.deviceId}/approve`)).status).toBe(200);
+    expect((await signIn(phone.deviceId, phone.deviceToken)).status).toBe(200);
+    return phone;
+  }
+
+  /** An old phone gone quiet, then a newer pairing used, then eight days. */
+  async function oldAndNew() {
+    const old = await usedPhone();
+    skew += 60_000;
+    const fresh = await usedPhone();
+    skew += 8 * DAY;
+    return { old, fresh };
+  }
+
+  it('lists the replaced row and removes it locally, never as an owner revoke', async () => {
+    const { old, fresh } = await oldAndNew();
+    const list = await call('GET', '/devices');
+    expect(list.body.data.replaced).toEqual([old.deviceId]);
+
+    onRevoked.mockClear();
+    const res = await call('POST', '/devices/replaced/remove', { body: { ids: [old.deviceId] } });
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual({ removed: [old.deviceId], kept: [] });
+    expect(onRevoked).toHaveBeenCalledTimes(1);
+    // An account phone is not signed out of AASC Cloud or refused: no owner-removal hook.
+    expect(onRemovedByOwner).not.toHaveBeenCalled();
+    expect((await signIn(old.deviceId, old.deviceToken)).body.code).toBe('DEVICE_REVOKED');
+    expect((await signIn(fresh.deviceId, fresh.deviceToken)).status).toBe(200);
+    expect((await call('GET', '/devices')).body.data.replaced).toEqual([]);
+  });
+
+  it('keeps a row that came back online since the list was read', async () => {
+    const { old } = await oldAndNew();
+    onlinePhones.add(old.deviceId);
+    const res = await call('POST', '/devices/replaced/remove', { body: { ids: [old.deviceId] } });
+    expect(res.body.data).toEqual({ removed: [], kept: [old.deviceId] });
+    expect((await call('GET', '/devices')).body.data.devices.find((d: { id: string }) => d.id === old.deviceId).status).toBe('active');
+  });
+
+  it('keeps a row the rule does not call replaced, the newer one included', async () => {
+    const { fresh } = await oldAndNew();
+    onRevoked.mockClear();
+    const res = await call('POST', '/devices/replaced/remove', { body: { ids: [fresh.deviceId, '00000000-0000-4000-8000-000000000000'] } });
+    expect(res.body.data.removed).toEqual([]);
+    expect(onRevoked).not.toHaveBeenCalled();
+  });
+
+  it('refuses a malformed body', async () => {
+    for (const body of [{}, { ids: [] }, { ids: ['nope'] }, { ids: [], extra: 1 }]) {
+      expect((await call('POST', '/devices/replaced/remove', { body })).status).toBe(400);
+    }
+  });
+
+  it('is a desktop route: no session, no removal', async () => {
+    const { old } = await oldAndNew();
+    signedIn = false;
+    expect((await call('POST', '/devices/replaced/remove', { body: { ids: [old.deviceId] } })).status).toBe(401);
   });
 });

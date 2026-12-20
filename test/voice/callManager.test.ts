@@ -6,6 +6,7 @@ const PHONE = { isLocal: false, key: 'lineage-phone' };
 const OTHER_PHONE = { isLocal: false, key: 'lineage-other' };
 import { LiveApiError } from '../../server/voice/liveApi.js';
 import type { VoiceCall } from '../../server/voice/voiceCall.js';
+import type { GeminiCall } from '../../server/voice/geminiLive.js';
 
 function fakeCall(): VoiceCall & { fireEnded: (r: string) => void; ended: boolean } {
   const listeners = new Set<(r: string) => void>();
@@ -22,37 +23,110 @@ function fakeCall(): VoiceCall & { fireEnded: (r: string) => void; ended: boolea
   return call;
 }
 
+/** A Gemini line whose setup succeeds (or is held/failed by the test through `ready`). */
+function fakeLine(ready: Promise<void> = Promise.resolve()) {
+  return { ready, close: vi.fn(), send: vi.fn(), onEvent: vi.fn(), onClose: vi.fn(), sendAudio: vi.fn(), onAudio: vi.fn(), onInterrupted: vi.fn() } as unknown as GeminiCall & { close: ReturnType<typeof vi.fn> };
+}
+
 function deps(over: Partial<CallManagerDeps> = {}) {
   const calls: ReturnType<typeof fakeCall>[] = [];
+  let clock = 42;
   const d: CallManagerDeps = {
-    apiKey: () => 'sk-key-1234567890abcdefghij',
-    voice: () => 'marin',
-    createSession: vi.fn(async () => ({ sessionId: 'live_1', sdp: 'answer' })),
-    attach: vi.fn(() => ({}) as never),
+    apiKey: () => 'AIza-key-1234567890abcdefghij',
+    voice: () => 'Kore',
+    openLine: vi.fn(() => fakeLine()),
     startCall: vi.fn(() => { const c = fakeCall(); calls.push(c); return c; }),
     newId: (() => { let n = 0; return () => `call-${(n += 1)}`; })(),
-    now: () => 42,
+    newTicket: (() => { let n = 0; return () => `ticket-${(n += 1)}`; })(),
+    now: () => clock,
     ...over,
   };
-  return { d, calls };
+  return { d, calls, tick: (ms: number) => { clock += ms; } };
+}
+
+/** A line whose setup the test settles. */
+function heldLine() {
+  let release: () => void = () => {};
+  let fail: (e: unknown) => void = () => {};
+  const line = fakeLine(new Promise<void>((res, rej) => { release = res; fail = rej; }));
+  return { line, release: () => release(), fail: (e: unknown) => fail(e) };
 }
 
 describe('createCallManager', () => {
-  it('creates the OpenAI session, attaches, starts the call and answers its id and SDP', async () => {
+  it('opens the Gemini line, waits for its setup, starts the call and answers its id and audio ticket', async () => {
     const { d } = deps();
     const m = createCallManager(d);
-    await expect(m.start({ sdp: 'offer', owner: MAC })).resolves.toEqual({ callId: 'call-1', sdp: 'answer' });
-    expect(d.createSession).toHaveBeenCalledWith(expect.objectContaining({ apiKey: 'sk-key-1234567890abcdefghij', sdp: 'offer', voice: 'marin' }));
-    expect(d.attach).toHaveBeenCalledWith('sk-key-1234567890abcdefghij', 'live_1');
-    expect(d.startCall).toHaveBeenCalledWith(expect.objectContaining({ owner: MAC, reattach: expect.any(Function) }));
+    await expect(m.start({ owner: MAC })).resolves.toEqual({ callId: 'call-1', ticket: 'ticket-1' });
+    expect(d.openLine).toHaveBeenCalledWith(expect.objectContaining({ apiKey: 'AIza-key-1234567890abcdefghij', voice: 'Kore' }));
+    expect(d.startCall).toHaveBeenCalledWith(expect.objectContaining({ owner: MAC, sideband: expect.anything() }));
     expect(m.active()).toEqual({ callId: 'call-1', startedAt: 42, owner: MAC, target: null });
+  });
+
+  // Dec 20 2026: the device's audio socket proves itself with the ticket, once and only for a minute.
+  it('gives the call\'s line once for its ticket, within the ticket\'s minute', async () => {
+    const { d, calls, tick } = deps();
+    const m = createCallManager(d);
+    await m.start({ owner: PHONE });
+    expect(m.claimAudio('call-1', 'wrong-ticket')).toBeNull();
+    expect(m.claimAudio('call-9', 'ticket-1')).toBeNull();
+    expect(m.claimAudio('call-1', '')).toBeNull();
+    const got = m.claimAudio('call-1', 'ticket-1');
+    expect(got?.call).toBe(calls[0]);
+    expect(m.claimAudio('call-1', 'ticket-1')).toBeNull(); // used
+    await m.start({ owner: PHONE });
+    tick(60_001);
+    expect(m.claimAudio('call-2', 'ticket-2')).toBeNull(); // expired
+  });
+
+  // Dec 20 2026 (review): a device that never opens its audio socket (app killed, offline) must not leave a paid line up.
+  it('ends a call whose audio ticket was never used once the ticket runs out', async () => {
+    vi.useFakeTimers();
+    try {
+      const { d, calls } = deps();
+      const m = createCallManager(d);
+      await m.start({ owner: PHONE });
+      vi.advanceTimersByTime(59_000);
+      expect(calls[0].end).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(2_000);
+      expect(calls[0].end).toHaveBeenCalled();
+      expect(m.active()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps a call whose ticket was used, and lets a replaced call\'s timer do nothing', async () => {
+    vi.useFakeTimers();
+    try {
+      const { d, calls } = deps();
+      const m = createCallManager(d);
+      await m.start({ owner: PHONE });
+      expect(m.claimAudio('call-1', 'ticket-1')).not.toBeNull();
+      vi.advanceTimersByTime(120_000);
+      expect(calls[0].end).not.toHaveBeenCalled();
+      await m.start({ owner: PHONE }); // replaces call-1
+      expect(m.claimAudio('call-2', 'ticket-2')).not.toBeNull();
+      vi.advanceTimersByTime(120_000);
+      expect(calls[1].end).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a new call\'s ticket never opens the old call', async () => {
+    const { d } = deps();
+    const m = createCallManager(d);
+    await m.start({ owner: PHONE });
+    await m.start({ owner: PHONE });
+    expect(m.claimAudio('call-1', 'ticket-2')).toBeNull();
+    expect(m.claimAudio('call-1', 'ticket-1')).toBeNull();
   });
 
   it('ends the call in progress before starting another', async () => {
     const { d, calls } = deps();
     const m = createCallManager(d);
-    await m.start({ sdp: 'a', owner: MAC });
-    await m.start({ sdp: 'b', owner: PHONE });
+    await m.start({ owner: MAC });
+    await m.start({ owner: PHONE });
     expect(calls[0].end).toHaveBeenCalled();
     expect(m.active()?.callId).toBe('call-2');
   });
@@ -60,7 +134,7 @@ describe('createCallManager', () => {
   it('forgets a call once it ends by itself', async () => {
     const { d, calls } = deps();
     const m = createCallManager(d);
-    await m.start({ sdp: 'a', owner: MAC });
+    await m.start({ owner: MAC });
     calls[0].fireEnded('remote_hangup');
     expect(m.active()).toBeNull();
   });
@@ -70,12 +144,12 @@ describe('createCallManager', () => {
     const onCallEnded = vi.fn();
     const { d, calls } = deps({ onCallEnded });
     const m = createCallManager(d);
-    await m.start({ sdp: 'a', owner: PHONE });
+    await m.start({ owner: PHONE });
     calls[0].fireEnded('idle');
     expect(onCallEnded).toHaveBeenCalledWith(expect.objectContaining({ callId: 'call-1', startedAt: 42, endedAt: 42, owner: PHONE, target: null, reason: 'idle' }));
     const broken = deps({ onCallEnded: () => { throw new Error('disk full'); } });
     const m2 = createCallManager(broken.d);
-    await m2.start({ sdp: 'a', owner: MAC });
+    await m2.start({ owner: MAC });
     expect(() => broken.calls[0].fireEnded('idle')).not.toThrow();
     expect(m2.active()).toBeNull();
   });
@@ -83,7 +157,7 @@ describe('createCallManager', () => {
   it('end(id) ends only the current call', async () => {
     const { d, calls } = deps();
     const m = createCallManager(d);
-    await m.start({ sdp: 'a', owner: MAC });
+    await m.start({ owner: MAC });
     expect(m.end('nope', MAC)).toBe(false);
     expect(m.end('call-1', MAC)).toBe(true);
     expect(calls[0].end).toHaveBeenCalled();
@@ -92,12 +166,12 @@ describe('createCallManager', () => {
   it("a phone may end only its own call; this Mac may end any", async () => {
     const { d, calls } = deps();
     const m = createCallManager(d);
-    await m.start({ sdp: 'a', owner: PHONE });
+    await m.start({ owner: PHONE });
     expect(m.end('call-1', OTHER_PHONE)).toBe(false);
     expect(m.end('call-1', { isLocal: false, key: '' })).toBe(false);
     expect(calls[0].end).not.toHaveBeenCalled();
     expect(m.end('call-1', PHONE)).toBe(true);
-    await m.start({ sdp: 'b', owner: PHONE });
+    await m.start({ owner: PHONE });
     expect(m.end('call-2', MAC)).toBe(true);
   });
 
@@ -105,8 +179,8 @@ describe('createCallManager', () => {
     const { d } = deps();
     const m = createCallManager(d);
     const target = { sessionId: 's-kts', title: 'KTS' };
-    await m.start({ sdp: 'offer', owner: MAC, target });
-    expect(d.createSession).toHaveBeenCalledWith(expect.objectContaining({ instructions: expect.stringContaining('"KTS"') }));
+    await m.start({ owner: MAC, target });
+    expect(d.openLine).toHaveBeenCalledWith(expect.objectContaining({ instructions: expect.stringContaining('"KTS"') }));
     expect(d.startCall).toHaveBeenCalledWith(expect.objectContaining({ target }));
     expect(m.active()).toMatchObject({ target });
   });
@@ -116,19 +190,19 @@ describe('createCallManager', () => {
     const { d } = deps({ vocabulary });
     const m = createCallManager(d);
     const target = { sessionId: 's-kts', title: 'KTS' };
-    await m.start({ sdp: 'offer', owner: PHONE, target });
+    await m.start({ owner: PHONE, target });
     expect(vocabulary).toHaveBeenCalledWith(PHONE, target);
-    expect(d.createSession).toHaveBeenCalledWith(expect.objectContaining({ instructions: expect.stringMatching(/"KTS"[\s\S]*often says: AASC\.$/) }));
+    expect(d.openLine).toHaveBeenCalledWith(expect.objectContaining({ instructions: expect.stringMatching(/"KTS"[\s\S]*often says: AASC\.$/) }));
 
     const broken = deps({ vocabulary: () => { throw new Error('db gone'); } });
-    await expect(createCallManager(broken.d).start({ sdp: 'offer', owner: MAC })).resolves.toMatchObject({ sdp: 'answer' });
+    await expect(createCallManager(broken.d).start({ owner: MAC })).resolves.toMatchObject({ ticket: 'ticket-1' });
   });
 
   it('callFor gives the call and its start only to whoever may control it (Nov 22 2026)', async () => {
     const { d, calls } = deps();
     const m = createCallManager(d);
     expect(m.callFor('call-1', PHONE)).toBeNull();
-    await m.start({ sdp: 'a', owner: PHONE });
+    await m.start({ owner: PHONE });
     expect(m.callFor('call-1', PHONE)).toEqual({ call: calls[0], startedAt: 42, target: null });
     expect(m.callFor('call-1', MAC)).toEqual({ call: calls[0], startedAt: 42, target: null });
     expect(m.callFor('call-1', OTHER_PHONE)).toBeNull();
@@ -138,12 +212,13 @@ describe('createCallManager', () => {
   });
 
   it('refuses a second start while one is still being set up, so no call is left unowned', async () => {
-    let release: (v: { sessionId: string; sdp: string }) => void = () => {};
-    const { d, calls } = deps({ createSession: vi.fn(() => new Promise((r) => { release = r; })) });
+    const held = heldLine();
+    const release = held.release;
+    const { d, calls } = deps({ openLine: vi.fn(() => held.line) });
     const m = createCallManager(d);
-    const first = m.start({ sdp: 'a', owner: PHONE });
-    await expect(m.start({ sdp: 'b', owner: MAC })).rejects.toBeInstanceOf(CallBusyError);
-    release({ sessionId: 'live_1', sdp: 'answer' });
+    const first = m.start({ owner: PHONE });
+    await expect(m.start({ owner: MAC })).rejects.toBeInstanceOf(CallBusyError);
+    release();
     await first;
     expect(calls).toHaveLength(1);
     expect(m.active()?.callId).toBe('call-1');
@@ -152,35 +227,37 @@ describe('createCallManager', () => {
   it('a refused setup leaves the call in progress alone', async () => {
     const { d, calls } = deps();
     const m = createCallManager(d);
-    await m.start({ sdp: 'a', owner: MAC });
-    (d.createSession as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new LiveApiError('bad_request', 400, 'bad sdp'));
-    await expect(m.start({ sdp: 'junk', owner: PHONE })).rejects.toBeInstanceOf(LiveApiError);
+    await m.start({ owner: MAC });
+    const refused = fakeLine(Promise.reject(new LiveApiError('bad_request', 1007, 'bad voice')));
+    (d.openLine as ReturnType<typeof vi.fn>).mockReturnValueOnce(refused);
+    await expect(m.start({ owner: PHONE })).rejects.toBeInstanceOf(LiveApiError);
+    expect(refused.close).toHaveBeenCalled();
     expect(calls[0].end).not.toHaveBeenCalled();
     expect(m.active()?.callId).toBe('call-1');
   });
 
   it('a call whose setup finishes after close() is ended at once', async () => {
-    let release: (v: { sessionId: string; sdp: string }) => void = () => {};
-    const { d, calls } = deps({ createSession: vi.fn(() => new Promise((r) => { release = r; })) });
+    const held = heldLine();
+    const { d, calls } = deps({ openLine: vi.fn(() => held.line) });
     const m = createCallManager(d);
-    const first = m.start({ sdp: 'a', owner: MAC });
+    const first = m.start({ owner: MAC });
     m.close();
-    release({ sessionId: 'live_1', sdp: 'answer' });
+    held.release();
     await expect(first).rejects.toThrow(/shutting down/);
     expect(calls[0].end).toHaveBeenCalled();
     expect(m.active()).toBeNull();
   });
 
-  it('passes an OpenAI failure through and starts nothing', async () => {
-    const { d } = deps({ createSession: vi.fn(async () => { throw new LiveApiError('access', 403, 'x'); }) });
+  it('passes a Gemini failure through and starts nothing', async () => {
+    const { d } = deps({ openLine: vi.fn(() => fakeLine(Promise.reject(new LiveApiError('access', 1008, 'x')))) });
     const m = createCallManager(d);
-    await expect(m.start({ sdp: 'a', owner: MAC })).rejects.toBeInstanceOf(LiveApiError);
+    await expect(m.start({ owner: MAC })).rejects.toBeInstanceOf(LiveApiError);
     expect(d.startCall).not.toHaveBeenCalled();
     expect(m.active()).toBeNull();
   });
 
   it('refuses to start without a key', async () => {
     const { d } = deps({ apiKey: () => null });
-    await expect(createCallManager(d).start({ sdp: 'a', owner: MAC })).rejects.toThrow(/key/);
+    await expect(createCallManager(d).start({ owner: MAC })).rejects.toThrow(/key/);
   });
 });

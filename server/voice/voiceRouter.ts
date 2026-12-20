@@ -1,8 +1,10 @@
 // voiceRouter.ts — the voice call's routes (mounted under /api, after authMiddleware and the phone allow-list).
 //
-//   GET  /voice/status            can a call start: key set, Voice central ready (and shared), a call in progress
-//   POST /voice/call  { sdp, sessionId? }  start a call from the device's WebRTC SDP offer → { callId, sdp: answer };
-//                                 with sessionId, a call to that one session (sessionBrain.ts, Dec 2 2026), no central
+//   GET  /voice/status            can a call start: Gemini key set, Voice central ready (and shared), a call in progress
+//   POST /voice/call  { audio: 'pcm16', sessionId? }  start a call on Gemini Live (Dec 20 2026) → { callId, ticket,
+//                                 audioPath }: the device then opens ws audioPath?ticket=… for the audio
+//                                 (callAudioRelay.ts). With sessionId, a call to that one session (sessionBrain.ts,
+//                                 Dec 2 2026), no central. A body with `sdp` is an app from before Gemini: 426.
 //   POST /voice/call/:id/end      end that call (this Mac: any call; a remote device: only its own)
 //   GET  /voice/call/:id/progress what the Voice central is doing for that call (callProgress.ts), same owner rule
 //   POST /voice/call/:id/attach   a photo, video or file from the call screen's ＋ Add (raw bytes, Nov 24 2026),
@@ -10,7 +12,7 @@
 //   POST /voice/call/:id/skill { name }  a /command or $skill for the next question
 //   DELETE /voice/call/:id/attach/:attachId  take one back before the question
 //   GET  /voice/settings          this Mac only: the settings, never the key
-//   PUT  /voice/settings          this Mac only: { apiKey?, voice?, brainCentralId?, language?, vocabularyFromPrompts? }
+//   PUT  /voice/settings          this Mac only: { apiKey? (OpenAI, dictation), geminiApiKey? (calls), voice?, brainCentralId?, language?, vocabularyFromPrompts? }
 //   GET  /voice/centrals          the Global centrals this caller may choose to answer calls, and which one does
 //   PUT  /voice/brain { centralId }  choose one of those (Dec 19 2026, plan D15: a phone picks who answers "Call AASC")
 //   POST /voice/dictate { audio, mime }  a held-🎙 clip from the phone app → { text } (dictation.ts). It needs the
@@ -40,7 +42,6 @@ import {
 } from './voiceSettings.js';
 
 /** An SDP offer is a few kilobytes; OpenAI's own example caps the request at 64 KB. */
-export const SDP_MAX = 64 * 1024;
 
 /** Calls that may be started per minute, from all devices together: each one opens a paid OpenAI session. */
 export const CALL_STARTS_PER_MINUTE = 6;
@@ -94,7 +95,7 @@ export interface VoiceRouterDeps {
   settings(): VoiceSettings;
   saveSettings(patch: VoiceSettingsPatch): VoiceSettings;
   brain(): BrainStatus;
-  startCall(input: { sdp: string; owner: CallOwner; target?: SessionTarget | null }): Promise<{ callId: string; sdp: string }>;
+  startCall(input: { owner: CallOwner; target?: SessionTarget | null }): Promise<{ callId: string; ticket: string }>;
   /** May this caller call that session (Dec 2 2026)? Its target, or why not. */
   sessionTarget?(sessionId: string, owner: CallOwner): SessionCallCheck;
   endCall(callId: string, caller: CallOwner): boolean;
@@ -133,12 +134,17 @@ function headerText(req: Request, name: string): string {
 }
 
 const callBody = z.object({
-  sdp: z.string().min(1).max(SDP_MAX),
+  /** The audio the device sends and plays: 16 kHz PCM up, 24 kHz PCM down (callAudioRelay.ts). */
+  audio: z.literal('pcm16'),
   sessionId: z.string().min(1).max(256).optional(),
 }).strict();
 
+/** A phone app from before Dec 20 2026 sends its WebRTC offer; it can't carry a Gemini call. */
+export const OLD_APP_MESSAGE = 'Update the AASC app to call: calls now use Gemini and need the newer app.';
+
 const settingsBody = z.object({
   apiKey: z.string().trim().min(20).max(300).regex(/^\S+$/).nullable().optional(),
+  geminiApiKey: z.string().trim().min(20).max(300).regex(/^\S+$/).nullable().optional(),
   voice: z.string().regex(VOICE_NAME_RE).optional(),
   brainCentralId: z.string().min(1).max(128).nullable().optional(),
   language: z.enum(LANGUAGES as [Language, ...Language[]]).optional(),
@@ -163,12 +169,12 @@ const BRAIN_REFUSAL: Record<Exclude<BrainState, 'ready'>, string> = {
 };
 
 const LIVE_REFUSAL: Record<LiveFailure, string> = {
-  key: 'OpenAI refused the API key: check it in Settings → Voice.',
-  access: 'This OpenAI project has no GPT-Live access.',
-  rate: 'OpenAI is rate-limiting voice sessions: try again shortly.',
-  bad_request: 'OpenAI refused the call setup.',
-  upstream: 'OpenAI failed to start the call: try again.',
-  network: 'This Mac could not reach OpenAI.',
+  key: 'Google refused the Gemini API key: check it in Settings → Voice.',
+  access: 'This Gemini API key has no access to Gemini Live.',
+  rate: 'Gemini is rate-limiting voice calls: try again shortly.',
+  bad_request: 'Gemini refused the call setup (check the voice in Settings → Voice).',
+  upstream: 'Gemini failed to start the call: try again.',
+  network: 'This Mac could not reach Gemini.',
 };
 
 const DICTATE_REFUSAL: Record<LiveFailure, string> = {
@@ -232,14 +238,15 @@ export function createVoiceRouter(deps: VoiceRouterDeps): Router {
       : null;
     res.json({
       success: true,
-      data: { configured: s.apiKey !== null, voice: s.voice, brain: seen, call },
+      data: { configured: s.geminiApiKey !== null, voice: s.voice, brain: seen, call },
     });
   });
 
   router.post('/voice/call', async (req: Request, res: Response) => {
+    if (req.body && typeof req.body === 'object' && 'sdp' in req.body) { refuse(res, 426, 'update_app', OLD_APP_MESSAGE); return; }
     const parsed = callBody.safeParse(req.body);
-    if (!parsed.success) { refuse(res, 400, 'invalid', `sdp is required, at most ${SDP_MAX} characters`); return; }
-    if (deps.settings().apiKey === null) { refuse(res, 409, 'no_key', 'Add an OpenAI API key in Settings → Voice on this Mac.'); return; }
+    if (!parsed.success) { refuse(res, 400, 'invalid', "audio must be 'pcm16'; sessionId is optional"); return; }
+    if (deps.settings().geminiApiKey === null) { refuse(res, 409, 'no_key', 'Add a Gemini API key in Settings → Voice on this Mac.'); return; }
     const owner = ownerOf(req);
     let target: SessionTarget | null = null;
     if (parsed.data.sessionId !== undefined) {
@@ -258,8 +265,8 @@ export function createVoiceRouter(deps: VoiceRouterDeps): Router {
     }
     if (!takeStart()) { refuse(res, 429, 'rate_limited', 'Too many calls in a minute: wait a moment and call again.'); return; }
     try {
-      const call = await deps.startCall({ sdp: parsed.data.sdp, owner, target });
-      res.status(201).json({ success: true, data: call });
+      const call = await deps.startCall({ owner, target });
+      res.status(201).json({ success: true, data: { ...call, audioPath: `/api/voice/call/${encodeURIComponent(call.callId)}/audio` } });
     } catch (err) {
       if (err instanceof CallBusyError) { refuse(res, 409, 'busy', 'Another call is starting: try again in a moment.'); return; }
       if (err instanceof LiveApiError) {
@@ -418,7 +425,7 @@ export function createVoiceRouter(deps: VoiceRouterDeps): Router {
   router.put('/voice/settings', (req: Request, res: Response) => {
     if (!deps.isLocal(req)) { refuse(res, 404, 'not_found', 'Not found'); return; }
     const parsed = settingsBody.safeParse(req.body);
-    if (!parsed.success) { refuse(res, 400, 'invalid', 'apiKey (20–300 characters, or null), voice (a voice name), brainCentralId, language (auto, en or zh) or vocabularyFromPrompts'); return; }
+    if (!parsed.success) { refuse(res, 400, 'invalid', 'apiKey or geminiApiKey (20–300 characters, or null), voice (a Gemini voice name), brainCentralId, language (auto, en or zh) or vocabularyFromPrompts'); return; }
     try {
       const saved = deps.saveSettings(parsed.data as VoiceSettingsPatch);
       res.json({ success: true, data: publicVoiceSettings(saved) });

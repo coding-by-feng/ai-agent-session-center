@@ -2,31 +2,31 @@
 // nothing here opens a real device or reaches a server.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { AASC_CALL_TARGET, useVoiceCallStore, setVoiceCallEnv, stampLines, reconcileAdded, DESKTOP_PROGRESS_POLL_MS, DESKTOP_TRANSCRIPT_LINES, type CallAddedChip } from './voiceCallStore';
-import type { RtcEnv, PeerLike, ChannelLike, MediaStreamLike } from '../../mobile/shell/src/voiceRtc';
+import type { AudioEnv, MediaStreamLike } from '../../mobile/shell/src/voiceAudio';
 import type { HttpRequest } from '../../mobile/shell/src/http';
 
 function fakeRtc(opts: { micRefused?: boolean } = {}) {
-  let onMessage: ((e: { data?: unknown }) => void) | null = null;
+  let onMessage: ((text: string) => void) | null = null;
   const track = { enabled: true, stop: vi.fn() };
   const stream: MediaStreamLike = { getAudioTracks: () => [track], getTracks: () => [track] };
-  const peer: PeerLike = {
-    localDescription: { sdp: 'v=0 offer' },
-    iceGatheringState: 'complete',
-    connectionState: 'new',
-    addTrack: vi.fn(),
-    createDataChannel: (): ChannelLike => ({ addEventListener: (_t, l) => { onMessage = l; }, close: vi.fn() }),
-    createOffer: async () => ({ type: 'offer', sdp: 'v=0 offer' }),
-    setLocalDescription: async () => {},
-    setRemoteDescription: vi.fn(async () => {}),
-    addEventListener: vi.fn(),
-    close: vi.fn(),
-  };
-  const env: RtcEnv = {
+  // The call's socket to this server (Dec 20 2026, Gemini via the server): opens at once, frames come through emit().
+  const socket = { url: null as string | null, sent: [] as unknown[], close: vi.fn() };
+  const env: AudioEnv = {
     getMicrophone: async () => { if (opts.micRefused) throw new Error('denied'); return stream; },
-    createPeer: () => peer,
-    playRemote: () => Object.assign(() => {}, {}),
+    capture: () => ({ stop: () => {} }),
+    createPlayer: () => ({ play: () => {}, clear: () => {}, setSilent: () => {}, stop: () => {} }),
+    openSocket: (url) => {
+      socket.url = url;
+      return {
+        send: (text: string) => { socket.sent.push(JSON.parse(text)); },
+        close: socket.close,
+        onOpen: (l: () => void) => { queueMicrotask(l); },
+        onMessage: (l: (text: string) => void) => { onMessage = l; },
+        onClose: () => {},
+      };
+    },
   };
-  return { env, track, peer, emit: (event: unknown) => onMessage?.({ data: JSON.stringify(event) }) };
+  return { env, track, socket, emit: (event: unknown) => onMessage?.(JSON.stringify(event)) };
 }
 
 function fakeHttp(answer: (req: HttpRequest) => { status: number; data: unknown }) {
@@ -36,7 +36,7 @@ function fakeHttp(answer: (req: HttpRequest) => { status: number; data: unknown 
 
 const TARGET = { sessionId: 's-kts', title: 'KTS review' };
 const ok = (req: HttpRequest) => {
-  if (req.url.endsWith('/api/voice/call')) return { status: 201, data: { success: true, data: { callId: 'call_1', sdp: 'v=0 answer' } } };
+  if (req.url.endsWith('/api/voice/call')) return { status: 201, data: { success: true, data: { callId: 'call_1', ticket: 'tk', audioPath: '/api/voice/call/call_1/audio' } } };
   if (req.url.endsWith('/progress')) {
     return { status: 200, data: { success: true, data: { central: { title: 'KTS review', state: 'working', step: null, elapsedMs: 0 }, tasks: [], replies: [{ at: 5, text: 'All tests pass.' }] } } };
   }
@@ -50,22 +50,22 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('useVoiceCallStore', () => {
-  it('starts a call to the session: the offer and session id go to this server, the answer to the peer', async () => {
+  it('starts a call to the session: the session id goes to this server, then the audio socket opens with the ticket', async () => {
     const rtc = fakeRtc();
     const { http, sent } = fakeHttp(ok);
     setVoiceCallEnv({ rtcEnv: () => rtc.env, http, origin: () => 'http://localhost:3333', now: () => 1000 });
     await useVoiceCallStore.getState().start(TARGET);
-    expect(sent[0]).toMatchObject({ method: 'POST', url: 'http://localhost:3333/api/voice/call', body: { sdp: 'v=0 offer', sessionId: 's-kts' } });
-    expect(rtc.peer.setRemoteDescription).toHaveBeenCalledWith({ type: 'answer', sdp: 'v=0 answer' });
+    expect(sent[0]).toMatchObject({ method: 'POST', url: 'http://localhost:3333/api/voice/call', body: { audio: 'pcm16', sessionId: 's-kts' } });
+    expect(rtc.socket.url).toBe('ws://localhost:3333/api/voice/call/call_1/audio?ticket=tk');
     expect(useVoiceCallStore.getState()).toMatchObject({ phase: 'live', callId: 'call_1', target: TARGET, startedAt: 1000 });
   });
 
   it('shows the transcript, then the session’s own replies and state from the progress poll', async () => {
     vi.useFakeTimers();
     const rtc = fakeRtc();
-    setVoiceCallEnv({ rtcEnv: () => rtc.env, http: fakeHttp(ok).http, origin: () => '', now: () => 0 });
+    setVoiceCallEnv({ rtcEnv: () => rtc.env, http: fakeHttp(ok).http, origin: () => 'http://localhost:3333', now: () => 0 });
     await useVoiceCallStore.getState().start(TARGET);
-    rtc.emit({ type: 'session.input_transcript.delta', delta: 'run the tests' });
+    rtc.emit({ t: 'tr', role: 'you', delta: 'run the tests' });
     await vi.advanceTimersByTimeAsync(DESKTOP_PROGRESS_POLL_MS);
     const s = useVoiceCallStore.getState();
     expect(s.lines.map((l) => [l.role, l.text])).toEqual([['you', 'run the tests'], ['central', 'All tests pass.']]);
@@ -83,7 +83,7 @@ describe('useVoiceCallStore', () => {
       control = false;
       return { status: 200, data: { success: true, data } };
     };
-    setVoiceCallEnv({ rtcEnv: () => rtc.env, http: fakeHttp(answer).http, origin: () => '', now: () => 0 });
+    setVoiceCallEnv({ rtcEnv: () => rtc.env, http: fakeHttp(answer).http, origin: () => 'http://localhost:3333', now: () => 0 });
     await useVoiceCallStore.getState().start(TARGET);
     await vi.advanceTimersByTimeAsync(DESKTOP_PROGRESS_POLL_MS);
     expect(useVoiceCallStore.getState().paused).toBe(true);
@@ -95,11 +95,11 @@ describe('useVoiceCallStore', () => {
 
   it('says what the server refused with, and tells the microphone refusal apart', async () => {
     const { http } = fakeHttp(() => ({ status: 409, data: { success: false, error: 'Only Claude Code and Codex sessions can be called.' } }));
-    setVoiceCallEnv({ rtcEnv: () => fakeRtc().env, http, origin: () => '', now: () => 0 });
+    setVoiceCallEnv({ rtcEnv: () => fakeRtc().env, http, origin: () => 'http://localhost:3333', now: () => 0 });
     await useVoiceCallStore.getState().start(TARGET);
     expect(useVoiceCallStore.getState()).toMatchObject({ phase: 'failed', message: 'Only Claude Code and Codex sessions can be called.' });
 
-    setVoiceCallEnv({ rtcEnv: () => fakeRtc({ micRefused: true }).env, http, origin: () => '', now: () => 0 });
+    setVoiceCallEnv({ rtcEnv: () => fakeRtc({ micRefused: true }).env, http, origin: () => 'http://localhost:3333', now: () => 0 });
     await useVoiceCallStore.getState().start(TARGET);
     expect(useVoiceCallStore.getState().message).toMatch(/can’t use the microphone/);
   });
@@ -108,7 +108,7 @@ describe('useVoiceCallStore', () => {
     vi.useFakeTimers();
     const rtc = fakeRtc();
     const { http, sent } = fakeHttp(ok);
-    setVoiceCallEnv({ rtcEnv: () => rtc.env, http, origin: () => '', now: () => 0 });
+    setVoiceCallEnv({ rtcEnv: () => rtc.env, http, origin: () => 'http://localhost:3333', now: () => 0 });
     await useVoiceCallStore.getState().start(TARGET);
     useVoiceCallStore.getState().toggleMute();
     expect(rtc.track.enabled).toBe(false);
@@ -124,13 +124,13 @@ describe('useVoiceCallStore', () => {
   it('stamps each line with when it began, and a line that grows keeps its first time (Dec 3 2026)', async () => {
     let clock = 100;
     const rtc = fakeRtc();
-    setVoiceCallEnv({ rtcEnv: () => rtc.env, http: fakeHttp(ok).http, origin: () => '', now: () => clock });
+    setVoiceCallEnv({ rtcEnv: () => rtc.env, http: fakeHttp(ok).http, origin: () => 'http://localhost:3333', now: () => clock });
     await useVoiceCallStore.getState().start(TARGET);
-    rtc.emit({ type: 'session.input_transcript.delta', delta: 'run ' });
+    rtc.emit({ t: 'tr', role: 'you', delta: 'run ' });
     clock = 200;
-    rtc.emit({ type: 'session.input_transcript.delta', delta: 'the tests' });
+    rtc.emit({ t: 'tr', role: 'you', delta: 'the tests' });
     clock = 300;
-    rtc.emit({ type: 'session.output_transcript.delta', delta: 'Asking.' });
+    rtc.emit({ t: 'tr', role: 'aasc', delta: 'Asking.' });
     expect(useVoiceCallStore.getState().lines.map((l) => [l.text, l.at])).toEqual([['run the tests', 100], ['Asking.', 300]]);
   });
 });
@@ -146,7 +146,7 @@ describe('stampLines', () => {
 describe('minimized (Dec 3 2026)', () => {
   it('End opens a folded panel again, and a new call starts open', async () => {
     const rtc = fakeRtc();
-    setVoiceCallEnv({ rtcEnv: () => rtc.env, http: fakeHttp(ok).http, origin: () => '', now: () => 0 });
+    setVoiceCallEnv({ rtcEnv: () => rtc.env, http: fakeHttp(ok).http, origin: () => 'http://localhost:3333', now: () => 0 });
     await useVoiceCallStore.getState().start(TARGET);
     useVoiceCallStore.getState().setMinimized(true);
     useVoiceCallStore.getState().end();
@@ -173,7 +173,7 @@ describe('＋ Add: what goes with the next question (Dec 8 2026)', () => {
     let n = 0;
     const revoked: string[] = [];
     setVoiceCallEnv({
-      rtcEnv: () => rtc.env, http, origin: () => '', now: () => clock,
+      rtcEnv: () => rtc.env, http, origin: () => 'http://localhost:3333', now: () => clock,
       upload: async (_callId, f, signal) => {
         uploads.push(f);
         if (opts.upload) return opts.upload(f, signal) as never;
@@ -212,7 +212,7 @@ describe('＋ Add: what goes with the next question (Dec 8 2026)', () => {
     await useVoiceCallStore.getState().addFiles([file('a.png')]);
     const [chip] = useVoiceCallStore.getState().added;
     useVoiceCallStore.getState().removeAdded(chip.key);
-    expect(sent.at(-1)).toMatchObject({ method: 'DELETE', url: '/api/voice/call/call_1/attach/att1' });
+    expect(sent.at(-1)).toMatchObject({ method: 'DELETE', url: 'http://localhost:3333/api/voice/call/call_1/attach/att1' });
     expect(revoked).toEqual(['blob:a.png']);
   });
 
@@ -226,7 +226,7 @@ describe('＋ Add: what goes with the next question (Dec 8 2026)', () => {
     land({ ok: true, item: { id: 'att9', kind: 'video', name: 'slow.mov' } });
     await adding;
     expect(useVoiceCallStore.getState().added).toEqual([]);
-    expect(sent.at(-1)).toMatchObject({ method: 'DELETE', url: '/api/voice/call/call_1/attach/att9' });
+    expect(sent.at(-1)).toMatchObject({ method: 'DELETE', url: 'http://localhost:3333/api/voice/call/call_1/attach/att9' });
   });
 
   it('clears a chip once the server no longer holds it (a question took it), but not one newer than the answer', async () => {
@@ -281,13 +281,13 @@ describe('Pause, and a finished call\'s transcript (Dec 8 2026)', () => {
   function pausable() {
     const rtc = fakeRtc();
     const pause = vi.fn();
-    rtc.env.playRemote = () => Object.assign(() => {}, { pause });
+    rtc.env.createPlayer = () => ({ play: () => {}, clear: () => {}, setSilent: pause, stop: () => {} });
     return { rtc, pause };
   }
 
-  it('Pause turns the mic off (CallRtc.setPaused also silences playback: voiceRtc.test.ts); Resume brings back what Mute said', async () => {
+  it('Pause turns the mic off (CallAudioLine.setPaused also silences playback: voiceAudio.test.ts); Resume brings back what Mute said', async () => {
     const { rtc } = pausable();
-    setVoiceCallEnv({ rtcEnv: () => rtc.env, http: fakeHttp(ok).http, origin: () => '', now: () => 0 });
+    setVoiceCallEnv({ rtcEnv: () => rtc.env, http: fakeHttp(ok).http, origin: () => 'http://localhost:3333', now: () => 0 });
     await useVoiceCallStore.getState().start(TARGET);
     useVoiceCallStore.getState().toggleMute();
     useVoiceCallStore.getState().togglePause();
@@ -304,7 +304,7 @@ describe('Pause, and a finished call\'s transcript (Dec 8 2026)', () => {
     useVoiceCallStore.getState().togglePause();
     expect(useVoiceCallStore.getState().paused).toBe(false);
     const { rtc } = pausable();
-    setVoiceCallEnv({ rtcEnv: () => rtc.env, http: fakeHttp(ok).http, origin: () => '', now: () => 0 });
+    setVoiceCallEnv({ rtcEnv: () => rtc.env, http: fakeHttp(ok).http, origin: () => 'http://localhost:3333', now: () => 0 });
     await useVoiceCallStore.getState().start(TARGET);
     useVoiceCallStore.getState().togglePause();
     useVoiceCallStore.getState().end();
@@ -314,9 +314,9 @@ describe('Pause, and a finished call\'s transcript (Dec 8 2026)', () => {
   it('✕ on a finished call hides the panel only; the transcript stays until Close, and a new call opens the panel', async () => {
     vi.useFakeTimers();
     const rtc = fakeRtc();
-    setVoiceCallEnv({ rtcEnv: () => rtc.env, http: fakeHttp(ok).http, origin: () => '', now: () => 0 });
+    setVoiceCallEnv({ rtcEnv: () => rtc.env, http: fakeHttp(ok).http, origin: () => 'http://localhost:3333', now: () => 0 });
     await useVoiceCallStore.getState().start(TARGET);
-    rtc.emit({ type: 'session.input_transcript.delta', delta: 'run the tests' });
+    rtc.emit({ t: 'tr', role: 'you', delta: 'run the tests' });
     useVoiceCallStore.getState().dismiss(); // refused while live
     expect(useVoiceCallStore.getState().panelClosed).toBe(false);
     useVoiceCallStore.getState().end();
@@ -334,7 +334,7 @@ describe('Call AASC (Dec 9 2026)', () => {
     const { http, sent } = fakeHttp(ok);
     setVoiceCallEnv({ rtcEnv: () => rtc.env, http, origin: () => 'http://localhost:3333', now: () => 1000 });
     await useVoiceCallStore.getState().start(AASC_CALL_TARGET);
-    expect(sent[0]).toMatchObject({ url: 'http://localhost:3333/api/voice/call', body: { sdp: 'v=0 offer' } });
+    expect(sent[0]).toMatchObject({ url: 'http://localhost:3333/api/voice/call', body: { audio: 'pcm16' } });
     expect(sent[0].body).not.toHaveProperty('sessionId');
     expect(useVoiceCallStore.getState()).toMatchObject({ phase: 'live', target: { sessionId: null, title: 'AASC' } });
   });

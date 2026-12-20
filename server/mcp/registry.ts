@@ -267,7 +267,8 @@ export const SELF_TOOLS: ReadonlySet<string> = new Set([
   'snippet_list', 'snippet_use',
   'note_list', 'note_add', 'note_update',
   // Dec 18 2026: the /aasc-agenda skill marks done and links this session (agendaLinks.ts: itself only).
-  'agenda_list', 'agenda_add', 'agenda_update', 'agenda_toggle', 'agenda_link_session', 'agenda_unlink_session',
+  // Dec 20 2026: agenda_set_status, so it can mark its task in progress and done without a check-then-flip.
+  'agenda_list', 'agenda_add', 'agenda_update', 'agenda_toggle', 'agenda_set_status', 'agenda_link_session', 'agenda_unlink_session',
   'memory_list', 'scope_get', 'confirm_wait',
   // Other sessions (Dec 15 2026, selfReach.ts).
   'chat_read', 'chat_last_answer', 'prompt_send', 'session_create',

@@ -1,4 +1,5 @@
-// voiceCall.ts — one voice call, driven from the Mac over GPT-Live's sideband.
+// voiceCall.ts — one voice call, driven from the Mac over its live line (geminiLive.ts since Dec 20 2026; the event
+// names below are GPT-Live's, which that line translates to and from).
 //
 //   attached            → session.thinking.append(status digest)       silent context for instant answers
 //   transcript deltas   → the call's own transcript (transcriptLog.ts)
@@ -26,7 +27,7 @@ import { createTurnGate, type TurnUpdate } from './turnGate.js';
 import { COMMAND_SPOKEN, voiceCommand, type VoiceCommand } from './voiceCommand.js';
 import { BRAIN_CONTEXT_MAX, brainPrompt, finishPrompt, remoteAnswerPrompt, remoteAskLine, splitScreen, toSpeakable, type BrainPromptInput, type RemoteAskEnd } from './voiceText.js';
 
-/** A call with no speech for this long hangs up: GPT-Live bills every minute, silence included. */
+/** A call with no speech for this long hangs up: the live model bills every minute, silence included. */
 export const IDLE_MS = 10 * 60_000;
 
 /** A user line quiet this long is checked for "end the call" / "pause the call" (voiceCommand.ts). */
@@ -139,6 +140,8 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
   const endedListeners = new Set<(reason: string) => void>();
 
   let active = true;
+  /** end() was called: the line closing next is the hang-up, not a lost connection. */
+  let ending = false;
   let seq = 0;
   let lastDigest = '';
   let lastDelegationOffset = 0;
@@ -383,7 +386,7 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
         return;
       case 'error': {
         const e = event.error as { code?: unknown; message?: unknown } | undefined;
-        log.warn('voice', `GPT-Live error ${String(e?.code ?? '')}: ${String(e?.message ?? '').slice(0, 200)}`);
+        log.warn('voice', `Live line error ${String(e?.code ?? '')}: ${String(e?.message ?? '').slice(0, 200)}`);
         return;
       }
       default:
@@ -405,6 +408,7 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
     if (!active || sb !== lost) return;
     for (const u of sidebandUnsubs) u();
     sidebandUnsubs = [];
+    if (ending) { finish('close_requested'); return; }
     if (!deps.reattach || reattachTries >= reattachDelays.length) { finish('connection_lost'); return; }
     const delay = reattachDelays[reattachTries];
     reattachTries += 1;
@@ -451,6 +455,7 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
 
   function end(): void {
     if (!active) return;
+    ending = true;
     send({ type: 'session.close' });
     closeTimer = setTimeout(() => finish('close_requested'), CLOSE_GRACE_MS);
   }
@@ -482,6 +487,8 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
         send({
           type: 'session.thinking.append',
           delegation_id: null,
+          // Context, not the status digest (geminiLive.ts keeps the two apart).
+          notice: true,
           content: `The user just added ${what} on the call screen. You cannot see it; AASC gets it with their next request, so delegate that request as usual.`,
         });
       }

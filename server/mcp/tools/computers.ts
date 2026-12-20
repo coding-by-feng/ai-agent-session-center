@@ -659,6 +659,39 @@ const computerSessionAct = defineTool({
   },
 });
 
+// ---------------------------------------------------------------------------
+// For agenda links (Dec 20 2026, agendaLinks.ts): a session another computer shares, and a paired computer by name.
+// ---------------------------------------------------------------------------
+
+/** One of the person's other computers, by name or the start of its id: global centrals only. */
+export function pairedComputerFor(ctx: ToolContext, ref: string): { id: string; name: string } {
+  requireGlobal(ctx);
+  const peer = resolvePeer(requireAccess(), ref);
+  return { id: peer.id, name: peer.name };
+}
+
+/**
+ * A session that computer shares, read there (its full id and title), to link to an agenda task. The title is that
+ * computer's text: agenda_list fences it on the way back out. Global centrals only.
+ */
+export async function sharedSessionForLink(
+  ctx: ToolContext,
+  computerRef: string,
+  sessionRef: string,
+): Promise<{ computerId: string; computer: string; sessionId: string; title: string }> {
+  requireGlobal(ctx);
+  if (!PEER_ID_RE.test(sessionRef)) throw new ToolError('INVALID', 'A session id has letters, digits and . _ : - only.', 'computer_session_list shows the ids.');
+  const access = requireAccess();
+  const peer = resolvePeer(access, computerRef);
+  const r = await peerGet<{ session?: unknown }>({ access }, peer, `/sessions/${encodeURIComponent(sessionRef)}`, centralName(ctx));
+  if (!r.ok) {
+    throw new ToolError(REFUSAL_CODES[r.reason], `That computer: ${refusalWords(r.reason, access.selfName())}.`, LIST_HINT);
+  }
+  const parsed = PeerDetailSchema.safeParse(r.data && typeof r.data === 'object' ? r.data.session : null);
+  if (!parsed.success) throw new ToolError('UPSTREAM', 'That computer answered with nothing readable.', 'Try it once more.');
+  return { computerId: peer.id, computer: peer.name, sessionId: parsed.data.id, title: parsed.data.title };
+}
+
 export const computerTools: readonly ToolDef[] = [computerList, computerSessionList, computerSessionGet, computerSessionAsk, computerAskWait, computerSessionAct];
 
 /** The tools only a global central is given (registry.ts `toolsFor`). */

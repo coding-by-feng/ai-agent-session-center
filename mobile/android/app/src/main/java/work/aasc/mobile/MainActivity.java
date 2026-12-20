@@ -37,6 +37,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(CallLayerPlugin.class);
         // Background calls (Dec 15 2026): a microphone foreground service while a call is live.
         registerPlugin(CallAudioPlugin.class);
+        // The call's audio socket to the Mac (Dec 20 2026): a secure page may not open ws:// itself.
+        registerPlugin(CallSocketPlugin.class);
         // One kept-loaded page per computer (Dec 16 2026): a chip switches computers without a reload.
         registerPlugin(ComputerViewsPlugin.class);
         // A cold start from the share sheet: the shell takes the item when it starts (AASC-21).

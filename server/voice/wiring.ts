@@ -33,7 +33,8 @@ import type { DigestSession } from './digest.js';
 import { briefing, type ContextSession, type SkillEntry } from './voiceContext.js';
 import { getCommandIndex } from '../commandIndex.js';
 import { toSessionCard } from '../mcp/scope.js';
-import { attachSideband, createLiveSession, type SidebandSocketLike } from './liveApi.js';
+import { openGeminiCall, type LiveSocketLike } from './geminiLive.js';
+import { audioPathCall, relayCallAudio, type DeviceSocketLike } from './callAudioRelay.js';
 import { startVoiceCall, type VoiceCall } from './voiceCall.js';
 import { createVoiceRouter, dictateBodyParser, type BrainStatus } from './voiceRouter.js';
 import { readVoiceSettings, saveVoiceSettings } from './voiceSettings.js';
@@ -225,6 +226,8 @@ const SESSION_MESSAGES: ReadonlySet<string> = new Set([WS_TYPES.SESSION_UPDATE, 
 
 export interface ServerVoice {
   router: Router;
+  /** Takes a WebSocket on a call's audio path (true), or leaves it to the dashboard socket (false). */
+  audioSocket(ws: DeviceSocketLike, url: string | undefined): boolean;
   close(): void;
 }
 
@@ -357,7 +360,6 @@ export function createServerVoice(options: ServerVoiceOptions = {}): ServerVoice
   /** A call to one session (Dec 2 2026): its own brain, its status only, no central briefing, memory or notes. */
   const startSessionCall = (input: {
     sideband: Parameters<typeof startVoiceCall>[0]['sideband'];
-    reattach: () => Parameters<typeof startVoiceCall>[0]['sideband'];
     owner: { isLocal: boolean };
     target: SessionTarget;
   }): VoiceCall => {
@@ -367,7 +369,6 @@ export function createServerVoice(options: ServerVoiceOptions = {}): ServerVoice
     const sessionBrain = createSessionBrain({ submit, onTerminalHook: hook, readEntries: read, sleep, session: sessionAsBrain, idea }, input.target);
     return startVoiceCall({
       sideband: input.sideband,
-      reattach: input.reattach,
       brain: sessionBrain,
       isLocal: input.owner.isLocal,
       asksPerMinute: input.owner.isLocal ? undefined : PHONE_PROMPTS_PER_MINUTE,
@@ -380,21 +381,16 @@ export function createServerVoice(options: ServerVoiceOptions = {}): ServerVoice
 
   const callRecords = createCallRecords({ db: () => dbHandle() as unknown as SqlDatabase });
   const calls: CallManager = createCallManager({
-    apiKey: () => readVoiceSettings().apiKey,
+    // Dec 20 2026: calls run on Gemini Live; the OpenAI key (apiKey) is dictation's only.
+    apiKey: () => readVoiceSettings().geminiApiKey,
     voice: () => readVoiceSettings().voice,
-    createSession: (input) => createLiveSession(input),
+    openLine: (input) => openGeminiCall({ ...input, connect: (url) => new WebSocket(url) as unknown as LiveSocketLike }),
     vocabulary: (owner, target) => callVocabulary(owner.isLocal, target),
-    attach: (apiKey, sessionId) => attachSideband({
-      apiKey,
-      sessionId,
-      connect: (url, headers) => new WebSocket(url, { headers }) as unknown as SidebandSocketLike,
-    }),
-    startCall: ({ sideband, reattach, owner, target }) => {
-      if (target) return startSessionCall({ sideband, reattach, owner, target });
+    startCall: ({ sideband, owner, target }) => {
+      if (target) return startSessionCall({ sideband, owner, target });
       const startedAt = Date.now();
       const call = startVoiceCall({
       sideband,
-      reattach,
       brain,
       isLocal: owner.isLocal,
       // A phone's questions count like its Sends (phoneProfile's prompt budget); this Mac's are not limited.
@@ -416,6 +412,7 @@ export function createServerVoice(options: ServerVoiceOptions = {}): ServerVoice
       return call;
     },
     newId: () => `call_${randomBytes(9).toString('base64url')}`,
+    newTicket: () => randomBytes(24).toString('base64url'),
     now: Date.now,
     // Dec 15 2026: every finished call is kept for review (callRecords.ts): the session's CALL tab lists them.
     onCallEnded: ({ callId, startedAt, endedAt, owner, target, reason, call }) => {
@@ -498,5 +495,23 @@ export function createServerVoice(options: ServerVoiceOptions = {}): ServerVoice
       return !!s && canSeeSession(false, s);
     },
   }));
-  return { router: all, close: () => calls.close() };
+  /**
+   * A WebSocket on /api/voice/call/:id/audio (Dec 20 2026): the device's audio for that call, proved by its ticket
+   * (callManager.claimAudio). False when `url` is not that path, so index.ts carries on with the dashboard socket.
+   */
+  const audioSocket = (ws: DeviceSocketLike, url: string | undefined): boolean => {
+    const path = audioPathCall(url);
+    if (!path) return false;
+    const claimed = calls.claimAudio(path.callId, path.ticket);
+    if (!claimed) {
+      log.warn('voice', 'Refused a call audio socket: unknown call or ticket');
+      ws.close(4001, 'Unauthorized');
+      return true;
+    }
+    relayCallAudio(ws, claimed.line, claimed.call);
+    log.info('voice', `Call ${path.callId}: the device's audio is connected`);
+    return true;
+  };
+
+  return { router: all, audioSocket, close: () => calls.close() };
 }

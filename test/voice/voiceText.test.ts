@@ -5,12 +5,15 @@ import {
 } from '../../server/voice/voiceText.js';
 
 describe('frontInstructions', () => {
-  it('uses the GPT-Live delegation token and its three policy labels', () => {
+  // Dec 20 2026: Gemini Live delegates through function calls (geminiLive.ts ASK_TOOL / STATUS_TOOL).
+  it('hands requests over by calling ask_aasc, answers status with aasc_status, and knows AASC updates', async () => {
+    const { ASK_TOOL, STATUS_TOOL } = await import('../../server/voice/geminiLive.js');
     const text = frontInstructions();
-    expect(text).toContain('Generate <|SpawnThinking|> when:');
-    expect(text).toContain('Do not generate <|SpawnThinking|> when:');
-    expect(text).toContain('Backend tools:');
+    expect(text).toContain(`Call ${ASK_TOOL} with the user's request in their own words when:`);
+    expect(text).toContain(STATUS_TOOL);
     expect(text).toContain('Do not guess the result while waiting.');
+    expect(text).toContain('AASC update');
+    expect(text).not.toMatch(/SpawnThinking/);
   });
 
   it('says confirmations happen on the screen, never by voice', () => {
@@ -160,7 +163,8 @@ describe('session calls (Dec 2 2026)', () => {
     const { sessionInstructions } = await import('../../server/voice/voiceText.js');
     const text = sessionInstructions('KTS "main"');
     expect(text).toContain(`"KTS 'main'"`);
-    expect(text).toMatch(/<\|SpawnThinking\|>/);
+    expect(text).toContain('Call ask_aasc');
+    expect(text).not.toMatch(/SpawnThinking/);
     expect(text).toMatch(/never by voice/);
   });
 

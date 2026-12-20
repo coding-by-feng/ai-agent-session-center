@@ -19,6 +19,9 @@ let addresses: { lan: string | null; tailnet: string | null; public: string | nu
 let pairingBodies: unknown[];
 /** The bodies each approve was sent (undefined: none). */
 let approveBodies: unknown[];
+/** What GET /api/mobile/devices says a newer pairing replaced (Dec 20 2026), and the remove bodies sent. */
+let replacedIds: string[];
+let replacedRemoveBodies: unknown[];
 
 function json(status: number, body: unknown) {
   return Promise.resolve({ ok: status < 400, status, json: async () => body });
@@ -40,10 +43,21 @@ beforeEach(() => {
   addresses = null;
   pairingBodies = [];
   approveBodies = [];
+  replacedIds = [];
+  replacedRemoveBodies = [];
   vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
     calls.push({ url, method });
-    if (url === '/api/mobile/devices') return json(200, { success: true, data: { devices: phones, pairingOffered: offered } });
+    if (url === '/api/mobile/devices') {
+      return json(200, { success: true, data: { devices: phones, pairingOffered: offered, replaced: replacedIds } });
+    }
+    if (url === '/api/mobile/devices/replaced/remove' && method === 'POST') {
+      const { ids } = JSON.parse(String(init?.body)) as { ids: string[] };
+      replacedRemoveBodies.push({ ids });
+      phones = phones.filter((p) => !ids.includes(p.id));
+      replacedIds = [];
+      return json(200, { success: true, data: { removed: ids, kept: [] } });
+    }
     if (url === '/api/mobile/cloud-phones') return json(200, { success: true, data: cloudPhones });
     if (url === '/api/mobile/cloud-phones/remove-unlinked' && method === 'POST') {
       cloudPhones = { cloud: true, unlinked: removal.failed };
@@ -422,7 +436,16 @@ describe('loadPhonePairing', () => {
   it('reads an answer without a device list as no phones, not a crash', async () => {
     vi.stubGlobal('fetch', vi.fn(() => json(200, { ok: true, success: true, data: [] })));
     const { loadPhonePairing } = await import('@/lib/mobilePairingApi');
-    await expect(loadPhonePairing()).resolves.toEqual({ devices: [], pairingOffered: false, accountEnroll: null });
+    await expect(loadPhonePairing()).resolves.toEqual({ devices: [], pairingOffered: false, accountEnroll: null, replaced: [] });
+  });
+});
+
+describe('listPairedPhones (the header chip count)', () => {
+  it('leaves out rows a newer pairing replaced (Dec 20 2026)', async () => {
+    phones = [phone({ id: 'old', status: 'active' }), phone({ id: 'new', status: 'active' })];
+    replacedIds = ['old'];
+    const { listPairedPhones } = await import('@/lib/mobilePairingApi');
+    expect((await listPairedPhones()).map((p) => p.id)).toEqual(['new']);
   });
 });
 
@@ -594,5 +617,55 @@ describe('PhonePairing — the card closes once its code was used', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('replaced pairings fold into one line (Dec 20 2026)', () => {
+  const active = (id: string, label: string, o: Partial<PairedPhone> = {}) =>
+    phone({ id, label, status: 'active', confirmCode: null, approvedAt: Date.now() - 30 * 86_400_000, lastSeenAt: Date.now(), ...o });
+
+  beforeEach(() => {
+    phones = [
+      active('old13', 'iPhone 13'),
+      active('old17', 'iPhone17'),
+      active('now', 'iPhone', { origin: 'account', accountEmail: 'me@example.com' }),
+      active('ipad', 'iPad', { origin: 'account', accountEmail: 'me@example.com' }),
+    ];
+    replacedIds = ['old13', 'old17'];
+  });
+
+  it('lists only the devices in use, and names the replaced ones on one line', async () => {
+    render(<PhonePairing />);
+    expect(await screen.findByText('2 older pairings, replaced by newer ones: iPhone 13, iPhone17')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Rename iPhone 13' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Rename iPhone17' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Rename iPhone' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Rename iPad' })).toBeTruthy();
+  });
+
+  it('asks once, then removes exactly the replaced rows and drops the line', async () => {
+    render(<PhonePairing />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove…' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove 2' }));
+    await waitFor(() => expect(replacedRemoveBodies).toEqual([{ ids: ['old13', 'old17'] }]));
+    await waitFor(() => expect(screen.queryByText(/older pairings/)).toBeNull());
+    expect(screen.getByRole('button', { name: 'Rename iPhone' })).toBeTruthy();
+    // Never the owner's Revoke: that signs an account phone out of AASC Cloud.
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
+  });
+
+  it('Keep closes the question and removes nothing', async () => {
+    render(<PhonePairing />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove…' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
+    expect(screen.getByRole('button', { name: 'Remove…' })).toBeTruthy();
+    expect(replacedRemoveBodies).toEqual([]);
+  });
+
+  it('shows no line when nothing is replaced', async () => {
+    replacedIds = [];
+    render(<PhonePairing />);
+    expect(await screen.findByRole('button', { name: 'Rename iPhone 13' })).toBeTruthy();
+    expect(screen.queryByText(/older pairing/)).toBeNull();
   });
 });

@@ -2,17 +2,17 @@
 // (Dec 8 2026).
 //
 //   kept corrections (what was meant)  ┐
-//   live names: sessions, projects     ├─ rank, de-duplicate, cut to a budget ─▶ GPT-Live's instructions (the voice)
+//   live names: sessions, projects     ├─ rank, de-duplicate, cut to a budget ─▶ the voice's instructions (Gemini Live)
 //   lexicon: what the person types     │                                      ─▶ dictation's transcription prompt
 //   skills and commands                ┘                                      ─▶ the Voice central's briefing (lexicon)
 //
-// GPT-Live has no setting for its own input transcription (its session `audio` holds only `output`, and `session.update`
-// accepts only Responses delegation settings: developers.openai.com/api/docs/guides/live-conversations, read Dec 8
-// 2026), so on a call the words reach the voice through its instructions. Names that come up mid-call need nothing more:
-// the voice is handed each answer's text (`session.commentary.append`) and the central the recent transcript.
+// The live voice takes no vocabulary for its own input transcription (GPT-Live had none either; Gemini Live's
+// `inputAudioTranscription` takes no word list, Dec 20 2026), so on a call the words reach the voice through its
+// instructions. Names that come up mid-call need nothing more: the voice is handed each answer's text (an
+// `ask_aasc` result or an `[AASC update…]` note, geminiLive.ts) and the central the recent transcript.
 //
-// Pure: wiring.ts hands in only what the caller may see (canSeeSession), so a remote phone never sends OpenAI the name of
-// a session it can't open.
+// Pure: wiring.ts hands in only what the caller may see (canSeeSession), so a remote phone never sends Google or OpenAI
+// the name of a session it can't open.
 
 /** The vocabulary in the voice's instructions (they hold 16 384 tokens; this keeps them short). */
 export const INSTRUCTIONS_VOCAB_MAX = 1_200;

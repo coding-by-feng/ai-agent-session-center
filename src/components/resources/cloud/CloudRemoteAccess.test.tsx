@@ -63,14 +63,17 @@ function show(props: { visible?: boolean; onConnection?: () => void } = {}) {
     setVisible: (visible: boolean) => result.rerender(ui(visible)),
   };
 }
-const tailscaleCard = () => screen.getByRole('region', { name: 'Tailscale on this Mac' });
-const publishCard = () =>
-  screen.getByRole('region', { name: 'Tell your phones where this Mac is' });
+/** The one status card (Dec 20 2026): Tailscale and sharing share a line. */
+const statusCard = () => screen.getByRole('region', { name: 'Remote access' });
+const tailscaleCard = statusCard;
+const publishCard = statusCard;
+/** What the status line shows for Tailscale when it is connected with an address. */
+const CONNECTED = `${ADDRESS}:${PORT}`;
 const phonesCard = () => screen.getByRole('region', { name: 'Phones' });
 const buttonsIn = (card: HTMLElement) =>
   within(card)
     .queryAllByRole('button')
-    .map((b) => b.textContent);
+    .map((b) => b.getAttribute('aria-label') ?? b.textContent);
 
 afterEach(() => {
   vi.useRealTimers();
@@ -83,6 +86,7 @@ describe('card 1: Tailscale on this Mac', () => {
     tailscale: ViewPatch['tailscale'];
     lead: string;
     hint?: string;
+    short: string;
     buttons: string[];
   }[] = [
     {
@@ -90,12 +94,14 @@ describe('card 1: Tailscale on this Mac', () => {
       tailscale: noAddress('not-installed', false),
       lead: "Tailscale isn't installed. It lets your phone reach this Mac from any network, encrypted.",
       hint: 'Install it on this Mac and on your phone, and sign in to both with the same account. Google works.',
+      short: 'Not installed',
       buttons: ['Check again'],
     },
     {
       state: 'not-running',
       tailscale: noAddress('not-running'),
       lead: 'Tailscale is installed but not running.',
+      short: 'Not running',
       buttons: ['Open Tailscale', 'Check again'],
     },
     {
@@ -103,6 +109,7 @@ describe('card 1: Tailscale on this Mac', () => {
       tailscale: noAddress('signed-out'),
       lead: 'Tailscale is installed but signed out.',
       hint: 'Sign in from its menu bar icon, with the same account as your phone.',
+      short: 'Signed out',
       buttons: ['Open Tailscale', 'Check again'],
     },
     {
@@ -110,28 +117,43 @@ describe('card 1: Tailscale on this Mac', () => {
       tailscale: noAddress('stopped'),
       lead: 'Tailscale is switched off.',
       hint: 'Turn it on from its menu bar icon.',
+      short: 'Off',
       buttons: ['Open Tailscale', 'Check again'],
     },
     {
       state: 'connected',
       tailscale: { state: 'connected', address: ADDRESS },
-      lead: `Connected · ${ADDRESS}`,
+      lead: CONNECTED,
       hint: `Phones reach this Mac at http://${ADDRESS}:${PORT} through Tailscale.`,
+      short: 'Connected',
       buttons: ['Check again'],
     },
   ];
 
   it.each(STATES)(
     'shows each Tailscale state with its exact text and buttons ($state)',
-    async ({ tailscale, lead, hint, buttons }) => {
+    async ({ state, tailscale, lead, hint, short, buttons }) => {
       read(view({ tailscale }));
       show();
       await screen.findByText(lead);
       const card = tailscaleCard();
+      const line = within(card).getByRole('status', { name: 'Tailscale' });
+      expect(within(line).getByText(short)).toBeInTheDocument();
       expect(within(card).getByText(lead)).toBeInTheDocument();
-      if (hint) expect(within(card).getByText(hint)).toBeInTheDocument();
-      // One lead, at most one hint: nothing else (no "Signed in as", no stray state) is said.
-      expect(card.querySelectorAll('p')).toHaveLength(hint ? 2 : 1);
+      const details = card.querySelector('details');
+      if (state === 'connected') {
+        // Connected says only its word and address on the line; the reach URL waits in Details.
+        expect(details).not.toBeNull();
+        expect(details).not.toHaveAttribute('open');
+        expect(within(details as HTMLElement).getByText(hint as string)).toBeInTheDocument();
+      } else {
+        // A state that asks something of the person says its whole sentence under the line.
+        const note = within(card).getByText(lead).closest('[role="status"]') as HTMLElement;
+        expect(note.querySelectorAll('p')).toHaveLength(hint ? 2 : 1);
+        if (hint) expect(within(note).getByText(hint)).toBeInTheDocument();
+        // Published sharing still folds its sentence into Details; nothing about Tailscale is there.
+        expect(details?.textContent ?? '').not.toMatch(/Phones reach this Mac|Signed in as/);
+      }
       expect(buttonsIn(card)).toEqual(buttons);
     },
   );
@@ -181,7 +203,7 @@ describe('card 1: Tailscale on this Mac', () => {
   it('never shows an account the Mac did not report', async () => {
     read(view({ tailscale: { account: null } }));
     show();
-    await screen.findByText(`Connected · ${ADDRESS}`);
+    await screen.findByText(CONNECTED);
     expect(screen.queryByText(/Signed in as/)).toBeNull();
   });
 
@@ -217,7 +239,7 @@ describe('card 1: Tailscale on this Mac', () => {
     await screen.findByText('Tailscale is switched off.');
     fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
     expect(refresh).toHaveBeenCalledTimes(1);
-    expect(await screen.findByText(`Connected · ${ADDRESS}`)).toBeInTheDocument();
+    expect(await screen.findByText(CONNECTED)).toBeInTheDocument();
     expect(screen.queryByText('Tailscale is switched off.')).toBeNull();
     expect(buttonsIn(tailscaleCard())).toEqual(['Check again']);
   });
@@ -241,7 +263,7 @@ describe('card 1: Tailscale on this Mac', () => {
     expect(within(tailscaleCard()).getByText('Checking…')).toBeInTheDocument();
     expect(refresh).toHaveBeenCalledTimes(1);
     await act(async () => finish(view()));
-    expect(await screen.findByText(`Connected · ${ADDRESS}`)).toBeInTheDocument();
+    expect(await screen.findByText(CONNECTED)).toBeInTheDocument();
     expect(screen.queryByText('Checking…')).toBeNull();
     expect(screen.getByRole('button', { name: 'Check again' })).not.toHaveAttribute('aria-busy');
     // The Open Tailscale button left the row; Check again is the same button and keeps the focus.
@@ -269,7 +291,7 @@ describe('card 1: Tailscale on this Mac', () => {
       within(note.closest('[role="alert"]') as HTMLElement).getByRole('button', { name: 'Retry' }),
     );
     expect(refresh).toHaveBeenCalledTimes(2);
-    expect(await screen.findByText(`Connected · ${ADDRESS}`)).toBeInTheDocument();
+    expect(await screen.findByText(CONNECTED)).toBeInTheDocument();
     expect(screen.queryByText("Couldn't refresh. Showing the last results.")).toBeNull();
   });
 
@@ -360,7 +382,7 @@ describe('card 1: Tailscale on this Mac', () => {
     const stopped = () => view({ tailscale: noAddress('stopped') });
 
     it.each([
-      ['connected', () => view(), `Connected · ${ADDRESS}`],
+      ['connected', () => view(), CONNECTED],
       [
         'not-installed',
         () => view({ tailscale: noAddress('not-installed', false) }),
@@ -417,7 +439,7 @@ describe('card 1: Tailscale on this Mac', () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(REMOTE_ACCESS_POLL_MS);
       });
-      expect(screen.getByText(`Connected · ${ADDRESS}`)).toBeInTheDocument();
+      expect(screen.getByText(CONNECTED)).toBeInTheDocument();
       expect(screen.queryByRole('alert')).toBeNull();
 
       // Switched off again later: still no failure nobody asked about.
@@ -477,7 +499,7 @@ describe('card 1: Tailscale on this Mac', () => {
       show();
       fireEvent.click(await screen.findByRole('button', { name: 'Open Tailscale' }));
       fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
-      expect(await screen.findByText(`Connected · ${ADDRESS}`)).toBeInTheDocument();
+      expect(await screen.findByText(CONNECTED)).toBeInTheDocument();
 
       // The app launch gives up only now, for a card that is no longer asking.
       await act(async () => fail(REFUSED));
@@ -502,50 +524,67 @@ describe('card 2: Tell your phones where this Mac is', () => {
     state: RemoteAccessView['publish']['state'];
     text: string;
     hint?: string;
+    short: string;
+    /** Says its whole sentence under the line (it asks something of the person). */
+    full?: true;
     button?: string;
   }[] = [
     {
       state: 'no-cloud',
       text: "This Mac isn't connected to AASC Cloud. Phones still learn the Tailscale address the next time they connect.",
+      short: 'No AASC Cloud',
+      full: true,
       button: 'Open cloud account',
     },
-    { state: 'not-needed', text: 'No phone uses this Mac yet. Pair a phone first.' },
-    { state: 'no-tailscale', text: 'Waiting for Tailscale on this Mac.' },
-    { state: 'pending', text: SHARING },
-    { state: 'published', text: SHARED, hint: PUBLISHED_HINT },
+    { state: 'not-needed', text: 'No phone uses this Mac yet. Pair a phone first.', short: 'No phones yet' },
+    { state: 'no-tailscale', text: 'Waiting for Tailscale on this Mac.', short: 'Waiting for Tailscale' },
+    { state: 'pending', text: SHARING, short: 'Sharing…' },
+    { state: 'published', text: SHARED, hint: PUBLISHED_HINT, short: 'Shared · 14:05' },
     {
       state: 'forbidden',
       text: "This Mac's cloud link can't share addresses. Make a new pairing code with mac-paths:publish on the backend, then connect again in the cloud account.",
+      short: "Can't share",
+      full: true,
       // It sends you to the cloud account, so it offers the way there (review, Nov 13).
       button: 'Open cloud account',
     },
     {
       state: 'unsupported',
       text: "Your AASC Cloud backend doesn't offer this yet. Update it, then press Check again.",
+      short: 'Backend too old',
+      full: true,
     },
-    { state: 'failed', text: "Couldn't reach AASC Cloud. Trying again every minute." },
+    {
+      state: 'failed',
+      text: "Couldn't reach AASC Cloud. Trying again every minute.",
+      short: 'Cloud unreachable',
+      full: true,
+    },
   ];
 
   it.each(CASES)(
     'shows each sharing state with its exact text and button ($state)',
-    async ({ state, text, hint, button }) => {
+    async ({ state, text, hint, short, full, button }) => {
       read(view({ publish: { state } }));
       show();
       await screen.findByText(text);
       const card = publishCard();
-      expect(within(card).getByText(text)).toBeInTheDocument();
-      if (hint) expect(within(card).getByText(hint)).toBeInTheDocument();
-      else expect(card.querySelectorAll('p')).toHaveLength(1);
-      expect(buttonsIn(card)).toEqual(button ? [button] : []);
+      const line = within(card).getByRole('status', { name: 'Phones told' });
+      expect(line).toHaveTextContent(short);
+      const sentence = within(card).getByText(text);
+      // Only a sentence that asks something of the person stands under the line; the rest is in Details.
+      expect(sentence.closest('details') === null).toBe(Boolean(full));
+      if (hint) expect(within(card).getByText(hint).closest('details')).not.toBeNull();
+      expect(buttonsIn(card)).toEqual(button ? [button, 'Check again'] : ['Check again']);
     },
   );
 
   it('hides card 2 when publishing is unavailable and shows Open cloud account when the Mac has no cloud', async () => {
     const reading = read(view({ publish: { state: 'unavailable', tailnet: null, at: null } }));
     const { onConnection, unmount } = show();
-    await screen.findByText(`Connected · ${ADDRESS}`);
+    await screen.findByText(CONNECTED);
     expect(screen.queryByText('Tell your phones where this Mac is')).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Tell your phones where this Mac is' })).toBeNull();
+    expect(screen.queryByRole('status', { name: 'Phones told' })).toBeNull();
     unmount();
 
     reading.mockResolvedValue(view({ publish: { state: 'no-cloud', tailnet: null, at: null } }));
@@ -628,7 +667,7 @@ describe('card 3: Phones', () => {
     read(view({ phones: [] }));
     show();
     expect(await screen.findByText('No paired phones')).toBeInTheDocument();
-    expect(within(phonesCard()).queryByRole('list')).toBeNull();
+    expect(within(phonesCard()).queryByRole('table')).toBeNull();
   });
 
   it('lists phones with what each knows and how it last connected', async () => {
@@ -659,24 +698,24 @@ describe('card 3: Phones', () => {
     );
     show();
     await screen.findByText("Kason's iPhone");
-    const rows = within(phonesCard()).getAllByRole('listitem');
+    const rows = within(phonesCard()).getAllByRole('row').slice(1);
     expect(rows).toHaveLength(3);
 
     expect(within(rows[0]!).getByText("Kason's iPhone")).toBeInTheDocument();
     expect(within(rows[0]!).getByText('iOS')).toBeInTheDocument();
-    expect(within(rows[0]!).getByText('Knows the Tailscale address')).toBeInTheDocument();
-    expect(within(rows[0]!).getByText('Last connected over Tailscale · 14:05')).toBeInTheDocument();
+    expect(within(rows[0]!).getByText('Knows it')).toBeInTheDocument();
+    expect(within(rows[0]!).getByText('Tailscale · 14:05')).toBeInTheDocument();
 
     expect(within(rows[1]!).getByText('Pixel')).toBeInTheDocument();
     expect(within(rows[1]!).getByText('Android')).toBeInTheDocument();
-    expect(within(rows[1]!).getByText('Learns it at its next connection')).toBeInTheDocument();
+    expect(within(rows[1]!).getByText('Next connection')).toBeInTheDocument();
     expect(
-      within(rows[1]!).getByText('Last connected over the home network · 09:07'),
+      within(rows[1]!).getByText('Home network · 09:07'),
     ).toBeInTheDocument();
 
     expect(within(rows[2]!).getByText('Spare phone')).toBeInTheDocument();
-    expect(within(rows[2]!).getByText('Learns it at its next connection')).toBeInTheDocument();
-    expect(within(rows[2]!).getByText('Not since AASC started')).toBeInTheDocument();
+    expect(within(rows[2]!).getByText('Next connection')).toBeInTheDocument();
+    expect(within(rows[2]!).getByLabelText('Not since AASC started')).toBeInTheDocument();
     // Each phone is its own row (React would warn about a repeated key).
     expect(warnings).not.toHaveBeenCalled();
   });
@@ -693,11 +732,11 @@ describe('card 3: Phones', () => {
     );
     show();
     await screen.findByText("Kason's iPhone");
-    const row = within(phonesCard()).getByRole('listitem');
+    const row = within(phonesCard()).getAllByRole('row')[1]!;
     expect(within(row).getByText('—')).toBeInTheDocument();
-    expect(within(row).queryByText(/Knows the Tailscale address|Learns it/)).toBeNull();
+    expect(within(row).queryByText(/Knows it|Next connection/)).toBeNull();
     expect(
-      within(row).getByText('Last connected over the home network · 08:30'),
+      within(row).getByText('Home network · 08:30'),
     ).toBeInTheDocument();
   });
 
@@ -720,13 +759,14 @@ describe('card 3: Phones', () => {
     );
     show();
     await screen.findByText('New iPhone');
-    const [pending, active] = within(phonesCard()).getAllByRole('listitem');
+    const [pending, active] = within(phonesCard()).getAllByRole('row').slice(1);
     expect(within(pending!).getByText('Waiting for approval on this Mac')).toBeInTheDocument();
     expect(
-      within(pending!).queryByText(/Learns it|Knows the Tailscale address|Last connected|Not since/),
+      within(pending!).queryByText(/Next connection|Knows it|Tailscale ·|Home network/),
     ).toBeNull();
+    expect(within(pending!).queryByLabelText('Not since AASC started')).toBeNull();
     // A phone that is approved can ask for the address, and still reads as before.
-    expect(within(active!).getByText('Learns it at its next connection')).toBeInTheDocument();
+    expect(within(active!).getByText('Next connection')).toBeInTheDocument();
     expect(within(active!).queryByText('Waiting for approval on this Mac')).toBeNull();
   });
 
@@ -740,7 +780,7 @@ describe('card 3: Phones', () => {
     );
     show();
     await screen.findByText("Kason's iPhone");
-    const row = within(phonesCard()).getByRole('listitem');
+    const row = within(phonesCard()).getAllByRole('row')[1]!;
     expect(within(row).getByText('Waiting for approval on this Mac')).toBeInTheDocument();
     expect(within(row).queryByText('—')).toBeNull();
   });
@@ -748,7 +788,8 @@ describe('card 3: Phones', () => {
   it('drops the time from a last connection that has none', async () => {
     read(view({ phones: [phone({ lastPath: 'tailnet', lastPathAt: null })] }));
     show();
-    expect(await screen.findByText('Last connected over Tailscale')).toBeInTheDocument();
+    await screen.findByText("Kason's iPhone");
+    expect(within(phonesCard()).getByText('Tailscale')).toBeInTheDocument();
   });
 });
 
@@ -786,7 +827,7 @@ describe('reading the view', () => {
     expect(document.body.textContent).not.toMatch(/still down/);
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByText(`Connected · ${ADDRESS}`)).toBeInTheDocument();
+    expect(await screen.findByText(CONNECTED)).toBeInTheDocument();
     expect(screen.queryByText("Couldn't read Remote access.")).toBeNull();
   });
 
@@ -795,14 +836,14 @@ describe('reading the view', () => {
     const reading = vi.spyOn(cloudApi, 'remoteAccess').mockResolvedValueOnce(view());
     show();
     await act(async () => {});
-    expect(screen.getByText(`Connected · ${ADDRESS}`)).toBeInTheDocument();
+    expect(screen.getByText(CONNECTED)).toBeInTheDocument();
 
     reading.mockRejectedValueOnce(new Error('offline'));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(REMOTE_ACCESS_POLL_MS);
     });
     expect(screen.getByText("Couldn't refresh. Showing the last results.")).toBeInTheDocument();
-    expect(screen.getByText(`Connected · ${ADDRESS}`)).toBeInTheDocument();
+    expect(screen.getByText(CONNECTED)).toBeInTheDocument();
 
     reading.mockResolvedValueOnce(view());
     await act(async () => {
@@ -914,7 +955,7 @@ describe('polling', () => {
     expect(screen.queryByText("Couldn't read Remote access.")).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
     await act(async () => finish(view()));
-    expect(screen.queryByText(`Connected · ${ADDRESS}`)).toBeNull();
+    expect(screen.queryByText(CONNECTED)).toBeNull();
   });
 
   it('drops a read that still resolves after the page was hidden or unmounted', async () => {
@@ -925,7 +966,7 @@ describe('polling', () => {
     const { setVisible, unmount } = show();
     setVisible(false);
     await act(async () => finish(view()));
-    expect(screen.queryByText(`Connected · ${ADDRESS}`)).toBeNull();
+    expect(screen.queryByText(CONNECTED)).toBeNull();
     expect(screen.queryByRole('region')).toBeNull();
     // And one that fails after it was hidden reports nothing either.
     let fail!: (e: Error) => void;
@@ -958,10 +999,10 @@ describe('polling', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
     });
-    expect(screen.getByText(`Connected · ${ADDRESS}`)).toBeInTheDocument();
+    expect(screen.getByText(CONNECTED)).toBeInTheDocument();
     // ...then the old poll answers with what it saw before.
     await act(async () => finishPoll(view({ tailscale: noAddress('stopped') })));
-    expect(screen.getByText(`Connected · ${ADDRESS}`)).toBeInTheDocument();
+    expect(screen.getByText(CONNECTED)).toBeInTheDocument();
     expect(screen.queryByText('Tailscale is switched off.')).toBeNull();
   });
 });

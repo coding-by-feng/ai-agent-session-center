@@ -151,30 +151,130 @@
   gap: 8px;
   margin: 8px 0;
 }
-/* Remote access → Phones: one row per paired phone, a hairline between rows. */
-.phoneList {
+/* Machines › This Mac (Dec 20 2026): a status line over a phones table, capped so a wide window
+   does not spread a three-column table across the screen. */
+.reachStack {
+  display: grid;
+  gap: 16px;
+  max-width: 960px;
+}
+.reachStack > .card {
+  margin: 0;
+}
+.reachStack h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+.reachLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+}
+.reachItem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.reachLabel {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+.reachAddress {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+/* The actions keep a fixed gap after the facts, never a drift to the far edge. */
+.reachActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.reachNote p,
+.reachDetails p {
   margin: 8px 0 0;
-  padding: 0;
-  list-style: none;
 }
-.phoneList > li {
-  padding: 8px 0;
+.reachDetails {
+  margin-top: 8px;
 }
-.phoneList > li + li {
+.reachDetails > summary {
+  font-size: 12px;
+}
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.phoneTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  /* The card breaks anywhere (long paths); a table cell must not split a word. */
+  overflow-wrap: normal;
+}
+.phoneTable th,
+.phoneTable td {
+  padding: 8px 16px 8px 0;
+  text-align: left;
+  vertical-align: middle;
+  font-weight: 400;
+}
+.phoneTable thead th {
+  padding-top: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.phoneTable tbody tr {
   border-top: 1px solid var(--border-subtle);
 }
-.phoneList p {
-  margin: 0;
-  /* Never leave a lone "09:07" on the last line, with its "·" stranded at the end of the one above. */
-  text-wrap: pretty;
+.phoneTable td {
+  color: var(--text-secondary);
+  white-space: nowrap;
 }
 .phoneName {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin: 0 0 4px;
   font-weight: 600;
+  overflow-wrap: anywhere;
+}
+/* A narrow card: each phone takes two lines (name, then its two facts with their own captions),
+   since three columns at this width break words mid-way. */
+@media (max-width: 600px) {
+  .phoneTable thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .phoneTable tbody tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 16px;
+    padding: 8px 0;
+  }
+  .phoneTable tbody th {
+    grid-column: 1 / -1;
+  }
+  .phoneTable th,
+  .phoneTable td {
+    padding: 0;
+    white-space: normal;
+  }
+  .phoneTable td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 11px;
+  }
 }
 /* The GitHub accounts block keeps a gap before the next section's header. */
 .accounts {

@@ -1,12 +1,13 @@
 /**
  * CloudRemoteAccess — RESOURCES → Machines › This Mac (AASC-60; Connection › Remote access until Nov 13 2026): how a phone away from home
- * reaches this Mac. Three cards, top to bottom:
+ * reaches this Mac. Two cards (Dec 20 2026: three wordy cards cut to a status line and a table):
  *
- *  1. Tailscale on this Mac — its state and the next step (install it, open it, sign in, turn it on);
- *  2. Tell your phones where this Mac is — whether the Mac has shared its Tailscale address and port
- *     through AASC Cloud (left out when nothing publishes at all);
- *  3. Phones — for each paired phone, whether it knows the address and how it last connected (one not
- *     yet approved says it is waiting).
+ *  1. Remote access — one line: Tailscale's state and address, whether the phones were told where
+ *     this Mac is (left out when nothing publishes at all), the actions and a Check again icon. A
+ *     state that asks something of the person says its whole sentence under the line; the reach
+ *     URL, the Tailscale account and the sharing note wait in a closed Details;
+ *  2. Phones — a table, one row per paired phone: what it knows of the address and how it last
+ *     connected (one not yet approved says it is waiting).
  *
  * The page reads this Mac's own server (`/api/resources/cloud/remote-access`), which answers with
  * no cloud connection and no account binding, so it does not use `CloudContext`. CloudPanel keeps
@@ -22,7 +23,9 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import Button from '@/components/ui/Button';
 import { buttonClass } from '@/components/ui/buttonClass';
-import Chip from '@/components/ui/Chip';
+import Chip, { type ChipTone } from '@/components/ui/Chip';
+import IconButton from '@/components/ui/IconButton';
+import { RefreshListIcon } from '@/components/ui/icons';
 import EmptyState from '@/components/ui/EmptyState';
 import StaleNote from '@/components/ui/StaleNote';
 import { CloudApiError, cloudApi } from '@/lib/cloudApi';
@@ -130,34 +133,70 @@ const PLATFORM_LABEL: Record<PhoneReachView['platform'], string> = {
 };
 /** What the phone knows of this Mac's Tailscale address: a dash while the Mac has none to know. */
 function knowsWords(phone: PhoneReachView, macAddress: string | null): string {
-  if (phone.hasTailnet) return 'Knows the Tailscale address';
-  return macAddress === null ? '—' : 'Learns it at its next connection';
+  if (phone.hasTailnet) return 'Knows it';
+  return macAddress === null ? '—' : 'Next connection';
 }
+const NOT_SINCE_START = 'Not since AASC started';
 function lastConnectedWords(phone: PhoneReachView): string {
-  if (phone.lastPath === null) return 'Not since AASC started';
-  const over = phone.lastPath === 'tailnet' ? 'Tailscale' : 'the home network';
-  return `Last connected over ${over}${atClock(phone.lastPathAt)}`;
+  if (phone.lastPath === null) return '—';
+  const over = phone.lastPath === 'tailnet' ? 'Tailscale' : 'Home network';
+  return `${over}${atClock(phone.lastPathAt)}`;
 }
 
 function PhoneRow({ phone, macAddress }: { phone: PhoneReachView; macAddress: string | null }) {
   return (
-    <li>
-      <div className={styles.phoneName}>
-        <span>{phone.label}</span>
-        <Chip>{PLATFORM_LABEL[phone.platform]}</Chip>
-      </div>
+    <tr>
+      <th scope="row">
+        <span className={styles.phoneName}>
+          <span>{phone.label}</span>
+          <Chip>{PLATFORM_LABEL[phone.platform]}</Chip>
+        </span>
+      </th>
       {phone.status === 'pending' ? (
         // Only an approved phone can sign in or ask for the address, so there is nothing to learn or connect yet.
-        <p className={styles.hint}>Waiting for approval on this Mac</p>
+        <td colSpan={2}>Waiting for approval on this Mac</td>
       ) : (
         <>
-          <p className={styles.hint}>{knowsWords(phone, macAddress)}</p>
-          <p className={styles.hint}>{lastConnectedWords(phone)}</p>
+          <td data-label="Tailscale address">{knowsWords(phone, macAddress)}</td>
+          <td
+            data-label="Last connection"
+            title={phone.lastPath === null ? NOT_SINCE_START : undefined}
+          >
+            {phone.lastPath === null ? (
+              <span aria-label={NOT_SINCE_START}>—</span>
+            ) : (
+              lastConnectedWords(phone)
+            )}
+          </td>
         </>
       )}
-    </li>
+    </tr>
   );
 }
+
+/** The status line's short word for Tailscale, and its tone. */
+const TAILSCALE_SHORT: Record<TailscaleState, { text: string; tone: ChipTone }> = {
+  connected: { text: 'Connected', tone: 'success' },
+  'not-installed': { text: 'Not installed', tone: 'warning' },
+  'not-running': { text: 'Not running', tone: 'warning' },
+  'signed-out': { text: 'Signed out', tone: 'warning' },
+  stopped: { text: 'Off', tone: 'warning' },
+};
+type SharingState = Exclude<PublishView['state'], 'unavailable'>;
+/**
+ * The status line's short word for sharing the address. `full` states say their whole sentence
+ * under the line too (each asks the person to do something); the others fold it into Details.
+ */
+const SHARING_SHORT: Record<SharingState, { text: string; tone: ChipTone; full?: true }> = {
+  published: { text: 'Shared', tone: 'success' },
+  pending: { text: 'Sharing…', tone: 'info' },
+  'no-cloud': { text: 'No AASC Cloud', tone: 'warning', full: true },
+  'not-needed': { text: 'No phones yet', tone: 'neutral' },
+  'no-tailscale': { text: 'Waiting for Tailscale', tone: 'neutral' },
+  forbidden: { text: "Can't share", tone: 'danger', full: true },
+  unsupported: { text: 'Backend too old', tone: 'warning', full: true },
+  failed: { text: 'Cloud unreachable', tone: 'warning', full: true },
+};
 
 export default function CloudRemoteAccess({
   visible,
@@ -286,81 +325,120 @@ export default function CloudRemoteAccess({
   if (openError && (openError.state !== tailscale.state || !canOpen)) setOpenError(null);
   const words = tailscaleWords(tailscale, view.port);
   const sharing = publishWords(publish, tailscale.address);
-  const tailscaleTitle = `${baseId}-tailscale`,
-    publishTitle = `${baseId}-publish`,
+  const tsShort = TAILSCALE_SHORT[tailscale.state];
+  const shareShort = publish.state === 'unavailable' ? null : SHARING_SHORT[publish.state];
+  const connected = tailscale.state === 'connected';
+  // Under the line: only what asks something of the person. The rest waits in Details.
+  const sharingFull = sharing && shareShort?.full ? sharing : null;
+  const sharingDetail = sharing && shareShort && !shareShort.full ? sharing : null;
+  const account = connected ? tailscale.account : null;
+  const hasDetails = (connected && words.hint) || account !== null || sharingDetail;
+  const statusTitle = `${baseId}-status`,
     phonesTitle = `${baseId}-phones`;
   return (
     <>
       {readFailed && <StaleNote onRetry={check} />}
-      <div className={styles.grid}>
-        <section className={styles.card} aria-labelledby={tailscaleTitle}>
-          <h3 id={tailscaleTitle}>Tailscale on this Mac</h3>
-          <div role="status">
-            <p>{words.lead}</p>
-            {words.hint && <p className={styles.hint}>{words.hint}</p>}
-            {tailscale.state === 'connected' && tailscale.account !== null && (
-              <p className={styles.hint}>{`Signed in as ${tailscale.account}`}</p>
+      <div className={styles.reachStack}>
+        <section className={styles.card} aria-labelledby={statusTitle}>
+          <h3 id={statusTitle} className={styles.srOnly}>
+            Remote access
+          </h3>
+          <div className={styles.reachLine}>
+            <div className={styles.reachItem} role="status" aria-label="Tailscale">
+              <span className={styles.reachLabel}>Tailscale</span>
+              <Chip tone={tsShort.tone}>{tsShort.text}</Chip>
+              {connected && tailscale.address !== null && (
+                <code className={styles.reachAddress}>{`${tailscale.address}:${view.port}`}</code>
+              )}
+            </div>
+            {shareShort && (
+              <div className={styles.reachItem} role="status" aria-label="Phones told">
+                <span className={styles.reachLabel}>Phones told</span>
+                <Chip tone={shareShort.tone}>
+                  {publish.state === 'published'
+                    ? `${shareShort.text}${atClock(publish.at)}`
+                    : shareShort.text}
+                </Chip>
+              </div>
             )}
+            <div className={styles.reachActions}>
+              {tailscale.state === 'not-installed' && (
+                <a
+                  className={buttonClass({ variant: 'primary' })}
+                  href={TAILSCALE_DOWNLOAD_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Get Tailscale
+                </a>
+              )}
+              {canOpen && (
+                <Button
+                  variant="primary"
+                  onClick={() => openTailscale(tailscale.state)}
+                  aria-busy={opening || undefined}
+                >
+                  Open Tailscale
+                </Button>
+              )}
+              {sharingFull?.openConnection && (
+                <Button onClick={onConnection}>Open cloud account</Button>
+              )}
+              <IconButton label="Check again" onClick={check} aria-busy={checking || undefined}>
+                <RefreshListIcon />
+              </IconButton>
+              {checking && (
+                <span className={styles.hint} role="status">
+                  Checking…
+                </span>
+              )}
+            </div>
           </div>
-          <div className={styles.toolbar}>
-            {tailscale.state === 'not-installed' && (
-              <a
-                className={buttonClass({ variant: 'primary' })}
-                href={TAILSCALE_DOWNLOAD_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Get Tailscale
-              </a>
-            )}
-            {canOpen && (
-              <Button
-                variant="primary"
-                onClick={() => openTailscale(tailscale.state)}
-                aria-busy={opening || undefined}
-              >
-                Open Tailscale
-              </Button>
-            )}
-            <Button onClick={check} aria-busy={checking || undefined}>
-              Check again
-            </Button>
-            {checking && (
-              <span className={styles.hint} role="status">
-                Checking…
-              </span>
-            )}
-          </div>
+          {!connected && (
+            <div className={styles.reachNote} role="status">
+              <p>{words.lead}</p>
+              {words.hint && <p className={styles.hint}>{words.hint}</p>}
+            </div>
+          )}
+          {sharingFull && (
+            <div className={styles.reachNote} role="status">
+              <p>{sharingFull.lead}</p>
+            </div>
+          )}
           {openError && (
             <div className={styles.error} role="alert">
               {openError.message}
             </div>
           )}
+          {hasDetails && (
+            <details className={`${styles.advanced} ${styles.reachDetails}`}>
+              <summary>Details</summary>
+              {connected && words.hint && <p className={styles.hint}>{words.hint}</p>}
+              {account !== null && <p className={styles.hint}>{`Signed in as ${account}`}</p>}
+              {sharingDetail && <p className={styles.hint}>{sharingDetail.lead}</p>}
+              {sharingDetail?.hint && <p className={styles.hint}>{sharingDetail.hint}</p>}
+            </details>
+          )}
         </section>
-        {sharing && (
-          <section className={styles.card} aria-labelledby={publishTitle}>
-            <h3 id={publishTitle}>Tell your phones where this Mac is</h3>
-            <div role="status">
-              <p>{sharing.lead}</p>
-              {sharing.hint && <p className={styles.hint}>{sharing.hint}</p>}
-            </div>
-            {sharing.openConnection && (
-              <div className={styles.toolbar}>
-                <Button onClick={onConnection}>Open cloud account</Button>
-              </div>
-            )}
-          </section>
-        )}
         <section className={styles.card} aria-labelledby={phonesTitle}>
           <h3 id={phonesTitle}>Phones</h3>
           {phones.length === 0 ? (
             <EmptyState compact title="No paired phones" />
           ) : (
-            <ul className={styles.phoneList}>
-              {phones.map((phone) => (
-                <PhoneRow key={phone.id} phone={phone} macAddress={tailscale.address} />
-              ))}
-            </ul>
+            <table className={styles.phoneTable}>
+              <thead>
+                <tr>
+                  <th scope="col">Phone</th>
+                  <th scope="col">Tailscale address</th>
+                  <th scope="col">Last connection</th>
+                </tr>
+              </thead>
+              <tbody>
+                {phones.map((phone) => (
+                  <PhoneRow key={phone.id} phone={phone} macAddress={tailscale.address} />
+                ))}
+              </tbody>
+            </table>
           )}
         </section>
       </div>
