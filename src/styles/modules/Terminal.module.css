@@ -901,8 +901,10 @@
   display: flex;
 }
 
+/* The card tint and action hover fill are composited underneath the text.
+   Blend in body ink to keep the status hue legible on light surfaces too. */
 .queueSend {
-  color: var(--accent-green, #50fa7b) !important;
+  color: color-mix(in srgb, var(--accent-green) 60%, var(--text-primary)) !important;
   border-color: rgba(80, 250, 123, 0.3) !important;
 }
 .queueSend:hover {
@@ -1082,7 +1084,7 @@
   background: rgba(255, 216, 102, 0.1) !important;
 }
 .queueMove {
-  color: var(--accent-orange, #ffb86c);
+  color: color-mix(in srgb, var(--accent-orange) 60%, var(--text-primary));
 }
 .queueMove:hover {
   background: rgba(255, 184, 108, 0.15);
