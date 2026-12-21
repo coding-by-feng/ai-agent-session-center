@@ -1,8 +1,9 @@
+import ThemePreview from '@/components/ui/ThemePreview';
 /**
  * SettingsScreen — More → Settings and each of its pages (AASC-47), every one
  * a pushed screen:
  *
- *   Appearance     the desktop's ten themes (light or dark comes with each), text size
+ *   Appearance     the desktop's themes (light or dark comes with each), text size
  *   Notifications  which sessions may notify this phone (mute = no pushes, no sounds)
  *   Translation    today's phone section
  *   Advanced       your Mac's agent CLIs and their update (confirms), Reset to defaults (confirms)
@@ -11,11 +12,11 @@
  * phone's storage), except a session's notifications, which are the session's.
  * Hooks, shortcuts and import / export stay on the Mac (AASC-20).
  */
-import { lazy, Suspense, useCallback, useMemo, useState, type CSSProperties } from 'react';
+import { lazy, Suspense, useCallback, useMemo, useState } from 'react';
 import { Banner, Button, ConfirmSheet, EmptyState, ListRow, ListSection, Screen } from '../kit';
 import { SettingsRows } from './MoreScreen';
 import { usePhoneNavStore } from '@/stores/phoneNavStore';
-import { useSettingsStore, THEMES, type ThemeName } from '@/stores/settingsStore';
+import { useSettingsStore, THEMES } from '@/stores/settingsStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useWsStore } from '@/stores/wsStore';
 import { showToast } from '@/components/ui/ToastContainer';
@@ -44,17 +45,6 @@ const TITLES: Record<SettingsPage, MessageKey> = {
 
 const SCALE_MIN = PHONE_TEXT_SCALES[0];
 const SCALE_MAX = PHONE_TEXT_SCALES[PHONE_TEXT_SCALES.length - 1];
-
-/** A theme in miniature: its background, two lines of its text and its accent, as the phone draws them. */
-function ThemeSwatch({ name }: { name: ThemeName }) {
-  const p = phonePalette(name);
-  const vars = { '--sw-bg': p.bg, '--sw-text': p.text, '--sw-accent': p.accent } as CSSProperties;
-  return (
-    <span className={styles.themeSwatch} style={vars} data-swatch="" aria-hidden="true">
-      <span className={styles.themeSwatchAccent} />
-    </span>
-  );
-}
 
 /**
  * Language (Dec 10 2026): this phone's own, like its theme. Each language is named in itself, and the
@@ -103,7 +93,7 @@ function AppearancePage() {
           return (
             <ListRow
               key={t.name}
-              leading={<ThemeSwatch name={t.name} />}
+              leading={<ThemePreview name={t.name} className={styles.themeSwatch} />}
               title={t.label}
               subtitle={scheme === 'dark' ? 'Dark' : 'Light'}
               value={selected ? 'Selected' : undefined}

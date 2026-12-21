@@ -393,13 +393,17 @@ describe('HistoryView — rows', () => {
 describe('HistoryView — List view / Card view (Dec 10 2026)', () => {
   beforeEach(() => localStorage.removeItem('view-mode:history'));
 
-  it('opens on List (short, uniform rows), and Card view keeps one open button with Resume and Delete beside it', async () => {
+  it('opens on cards, remembers List, and keeps one open button with Resume and Delete beside it', async () => {
     renderView();
     const open = await openButton();
     const list = open.closest('ul')!;
     const view = screen.getByRole('group', { name: 'View' });
-    expect(within(view).getByRole('button', { name: 'List view' })).toHaveAttribute('aria-pressed', 'true');
-    expect(list.className).not.toMatch(/cardGrid/);
+    expect(within(view).getByRole('button', { name: 'Card view' })).toHaveAttribute('aria-pressed', 'true');
+    expect(list.className).toMatch(/cardGrid/);
+
+    fireEvent.click(within(view).getByRole('button', { name: 'List view' }));
+    expect((await openButton()).closest('ul')!.className).not.toMatch(/cardGrid/);
+    expect(localStorage.getItem('view-mode:history')).toBe('list');
 
     fireEvent.click(within(view).getByRole('button', { name: 'Card view' }));
     expect((await openButton()).closest('ul')!.className).toMatch(/cardGrid/);

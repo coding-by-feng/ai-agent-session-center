@@ -18,14 +18,18 @@ export default function CloudStatusBar({
   const { status, loaded, error, changed } = session;
   return (
     <>
-      {!quiet && (
+      {!quiet && !error && (
         <div className={`${styles.banner} ${styles.statusBar}`} role="status">
-          <span>
+          <span className={styles.connectionState}>
             Cloud · {loaded ? status.state : 'checking connection'}
-            {status.connection
-              ? ` · ${status.connection.deviceName} · ${status.connection.accountEmail ?? status.connection.accountId}`
-              : ''}
           </span>
+          {status.connection && (
+            <span className={styles.identity}>
+              {status.connection.accountEmail && status.state !== 'revoked'
+                ? `Signed in as ${status.connection.accountEmail} · ${status.connection.deviceName}`
+                : status.connection.deviceName}
+            </span>
+          )}
           <Button onClick={() => session.refresh(true)}>Refresh connection</Button>
           {changed && (
             <p>
@@ -37,6 +41,11 @@ export default function CloudStatusBar({
       )}
       {error && (
         <div className={styles.error} role="alert">
+          {status.connection && (
+            <span className={styles.identity}>
+              Last known account · {status.connection.accountEmail ?? status.connection.accountId} · {status.connection.deviceName}
+            </span>
+          )}
           <span>{error}</span>
           <Button size="sm" onClick={() => session.refresh(true)}>
             Retry connection status

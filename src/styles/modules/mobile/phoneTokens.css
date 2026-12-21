@@ -276,3 +276,20 @@ body.phoneApp[data-theme="windows-xp"] ::-webkit-scrollbar-thumb {
   border-radius: 3px;
   box-shadow: none;
 }
+
+/* The phone can use a different palette from the desktop. Scope shape
+   choices to its own selection and keep native hit areas unchanged. */
+.phoneApp:is([data-ph-theme='blueprint'], [data-ph-theme='classic-mono']) {
+  --ph-radius-sm: 2px;
+  --ph-radius: 4px;
+  --ph-radius-card: 4px;
+  --ph-radius-sheet: 8px;
+}
+.phoneApp:is([data-ph-theme='cassette'], [data-ph-theme='warm'], [data-ph-theme='windows-xp']) {
+  --ph-radius-card: 8px;
+  --ph-radius: 6px;
+}
+.phoneApp[data-ph-theme='aurora-glass'] {
+  --ph-radius-card: 18px;
+  --ph-radius-sheet: 20px;
+}

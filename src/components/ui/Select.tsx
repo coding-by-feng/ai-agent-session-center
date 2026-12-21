@@ -6,7 +6,10 @@
  * - Keyboard accessible with ARIA roles
  * - Auto-flips upward if near bottom of viewport
  */
-import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { createPortal } from 'react-dom';
+import { useClickOutside } from '@/hooks/useClickOutside';
+import { placeMenu } from '@/lib/menuPlacement';
+import { useId, useLayoutEffect, useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import styles from '@/styles/modules/Select.module.css';
 
 export interface SelectOption {
@@ -22,6 +25,7 @@ interface SelectProps {
   className?: string;
   style?: React.CSSProperties;
   title?: string;
+  ariaLabel?: string;
 }
 
 export default function Select({
@@ -32,10 +36,11 @@ export default function Select({
   className,
   style,
   title,
+  ariaLabel,
 }: SelectProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
-  const [flipUp, setFlipUp] = useState(false);
+  const listId = useId();
   const wrapperRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -46,25 +51,49 @@ export default function Select({
     return opt?.label ?? '';
   }, [options, value]);
 
-  // Click-outside to close
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleClick = (e: MouseEvent) => {
-      if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) {
-        setIsOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClick);
-    return () => document.removeEventListener('mousedown', handleClick);
-  }, [isOpen]);
+  const refs = useMemo(() => [wrapperRef, listRef], []);
+  const close = useCallback(() => setIsOpen(false), []);
+  useClickOutside(refs, close, isOpen);
 
-  // Reset highlight when opening
-  useEffect(() => {
-    if (isOpen) {
-      const idx = options.findIndex((o) => o.value === value);
-      setHighlightedIndex(idx >= 0 ? idx : 0);
-    }
-  }, [isOpen, options, value]);
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const trigger = triggerRef.current;
+    if (!isOpen || !list || !trigger) return;
+    list.toggleAttribute('data-over-selection', !!trigger.closest('[data-selection-popup]'));
+    const place = (event?: Event) => {
+      if (event?.target instanceof Node && list.contains(event.target)) return;
+      const rect = trigger.getBoundingClientRect();
+      list.style.setProperty('--trigger-width', rect.width + 'px');
+      const position = placeMenu(
+        rect,
+        {
+          width: list.offsetWidth,
+          height: Math.min(240, list.scrollHeight + 2),
+        },
+        { width: window.innerWidth, height: window.innerHeight },
+      );
+      list.style.setProperty('--menu-left', position.left + 'px');
+      list.style.setProperty('--menu-top', position.top + 'px');
+      list.style.setProperty('--menu-room', position.maxHeight + 'px');
+    };
+    place();
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
+  }, [isOpen, options]);
+
+  const openList = useCallback(() => {
+    setHighlightedIndex(
+      Math.max(
+        0,
+        options.findIndex((option) => option.value === value),
+      ),
+    );
+    setIsOpen(true);
+  }, [options, value]);
 
   // Scroll highlighted item into view (within dropdown only, not ancestors)
   useEffect(() => {
@@ -81,20 +110,7 @@ export default function Select({
         }
       }
     }
-  }, [highlightedIndex]);
-
-  // Check if dropdown should flip upward
-  const checkFlip = useCallback(() => {
-    if (!triggerRef.current) return;
-    const rect = triggerRef.current.getBoundingClientRect();
-    const spaceBelow = window.innerHeight - rect.bottom;
-    setFlipUp(spaceBelow < 220 && rect.top > 220);
-  }, []);
-
-  const handleToggle = useCallback(() => {
-    if (!isOpen) checkFlip();
-    setIsOpen((prev) => !prev);
-  }, [isOpen, checkFlip]);
+  }, [highlightedIndex, isOpen]);
 
   const handleSelect = useCallback(
     (optValue: string) => {
@@ -110,30 +126,23 @@ export default function Select({
       if (e.key === 'ArrowDown') {
         e.preventDefault();
         if (!isOpen) {
-          checkFlip();
-          setIsOpen(true);
+          openList();
         } else {
-          setHighlightedIndex((prev) =>
-            prev < options.length - 1 ? prev + 1 : 0,
-          );
+          setHighlightedIndex((prev) => (prev < options.length - 1 ? prev + 1 : 0));
         }
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
         if (!isOpen) {
-          checkFlip();
-          setIsOpen(true);
+          openList();
         } else {
-          setHighlightedIndex((prev) =>
-            prev > 0 ? prev - 1 : options.length - 1,
-          );
+          setHighlightedIndex((prev) => (prev > 0 ? prev - 1 : options.length - 1));
         }
       } else if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         if (isOpen && highlightedIndex >= 0 && highlightedIndex < options.length) {
           handleSelect(options[highlightedIndex].value);
         } else if (!isOpen) {
-          checkFlip();
-          setIsOpen(true);
+          openList();
         }
       } else if (e.key === 'Escape') {
         if (isOpen) {
@@ -145,67 +154,63 @@ export default function Select({
         setIsOpen(false);
       }
     },
-    [isOpen, highlightedIndex, options, handleSelect, checkFlip],
+    [isOpen, highlightedIndex, options, handleSelect, openList],
   );
 
   return (
-    <div
-      ref={wrapperRef}
-      className={`${styles.wrapper} ${className ?? ''}`}
-      style={style}
-    >
+    <div ref={wrapperRef} className={`${styles.wrapper} ${className ?? ''}`} style={style}>
       <button
         ref={triggerRef}
         type="button"
         className={`${styles.trigger}${isOpen ? ` ${styles.triggerOpen}` : ''}`}
-        onClick={handleToggle}
+        onClick={isOpen ? close : openList}
         onKeyDown={handleKeyDown}
         title={title}
         role="combobox"
+        aria-label={ariaLabel}
+        disabled={!options.length}
         aria-expanded={isOpen}
         aria-haspopup="listbox"
+        aria-controls={isOpen ? listId : undefined}
         aria-activedescendant={
-          isOpen && highlightedIndex >= 0 ? `sel-item-${highlightedIndex}` : undefined
+          isOpen && options[highlightedIndex] ? `${listId}-item-${highlightedIndex}` : undefined
         }
       >
         <span className={`${styles.triggerLabel}${!selectedLabel ? ` ${styles.placeholder}` : ''}`}>
           {selectedLabel || placeholder || '\u00A0'}
         </span>
-        <span className={`${styles.caret}${isOpen ? ` ${styles.caretOpen}` : ''}`}>
-          &#x25BE;
-        </span>
+        <span className={`${styles.caret}${isOpen ? ` ${styles.caretOpen}` : ''}`}>&#x25BE;</span>
       </button>
 
-      {isOpen && options.length > 0 && (
-        <ul
-          ref={listRef}
-          className={`${styles.dropdown}${flipUp ? ` ${styles.dropdownUp}` : ''}`}
-          role="listbox"
-        >
-          {options.map((opt, i) => (
-            <li
-              key={opt.value}
-              id={`sel-item-${i}`}
-              role="option"
-              aria-selected={opt.value === value}
-              className={[
-                styles.item,
-                i === highlightedIndex ? styles.itemHighlighted : '',
-                opt.value === value ? styles.itemSelected : '',
-              ]
-                .filter(Boolean)
-                .join(' ')}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                handleSelect(opt.value);
-              }}
-              onMouseEnter={() => setHighlightedIndex(i)}
-            >
-              {opt.label}
-            </li>
-          ))}
-        </ul>
-      )}
+      {isOpen &&
+        options.length > 0 &&
+        createPortal(
+          <ul ref={listRef} id={listId} className={styles.dropdown} role="listbox">
+            {options.map((opt, i) => (
+              <li
+                key={opt.value}
+                id={`${listId}-item-${i}`}
+                role="option"
+                aria-selected={opt.value === value}
+                className={[
+                  styles.item,
+                  i === highlightedIndex ? styles.itemHighlighted : '',
+                  opt.value === value ? styles.itemSelected : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  handleSelect(opt.value);
+                }}
+                onMouseEnter={() => setHighlightedIndex(i)}
+              >
+                {opt.label}
+              </li>
+            ))}
+          </ul>,
+          document.body,
+        )}
     </div>
   );
 }

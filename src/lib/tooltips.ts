@@ -91,7 +91,7 @@ export const tooltips = {
   // ---- TerminalToolbar ----
   termTheme: {
     label: 'Terminal theme',
-    description: 'Pick a color theme for this terminal. Per-session preference is remembered.',
+    description: 'Auto follows Appearance. Your choice is saved for new terminals on this device.',
   },
   termSendEsc: {
     label: 'Send Escape',
@@ -252,7 +252,7 @@ export const tooltips = {
   },
   termThemePicker: {
     label: 'Terminal theme',
-    description: 'Pick a color theme for this terminal. The choice is remembered per session.',
+    description: 'Auto follows Appearance. Your choice is saved for new terminals on this device.',
   },
 
   // ---- Selection popup (translate / explain) ----

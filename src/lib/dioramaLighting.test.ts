@@ -161,6 +161,10 @@ const EXPECTED_CLAY: Record<ThemeName, ClayTone> = {
   warm: 'deep',
   light: 'deep',
   blonde: 'deep',
+  'blueprint': 'standard',
+  'aurora-glass': 'standard',
+  'cassette': 'deep',
+  'classic-mono': 'deep',
   'windows-xp': 'deep',
 };
 

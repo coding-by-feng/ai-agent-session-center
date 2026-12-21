@@ -446,7 +446,7 @@
   font-variant-numeric: tabular-nums;
   font-weight: 600;
   line-height: var(--ph-line-caption);
-  color: var(--ph-accent);
+  color: var(--ph-text);
   background: var(--ph-accent-tint);
 }
 

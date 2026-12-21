@@ -14,6 +14,7 @@
  * Plan Part B (Dec 19 2026): where that computer lets people here read it, Conversation and Queue tabs beside the
  * terminal, and its open dialog answered here by its id (RemoteSessionTabs).
  */
+import { readTerminalTheme } from '@/components/terminal/themes';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTerminal } from '@/hooks/useTerminal';
 import { RemoteRelaySocket } from '@/lib/remoteRelaySocket';
@@ -61,14 +62,6 @@ interface RelayView {
 const DENIED_SHOW_MS = 8_000;
 
 const freshView = (key: string): RelayView => ({ key, state: 'connecting', message: null, sessions: null, socket: null, denied: null });
-
-function readTheme(): string {
-  try {
-    return localStorage.getItem('terminal-theme') || 'auto';
-  } catch {
-    return 'auto';
-  }
-}
 
 /** The relay's state, its sessions and a socket for each time it is open. */
 function useRelay(relay: RemoteRelayAPI | undefined, computerId: string, retry: number): RelayView {
@@ -152,7 +145,7 @@ export default function RemoteSessionPanel({ view, relay: relayProp }: Props) {
   const { state, message, sessions, socket, denied } = useRelay(relay, computerId, retry);
   const session = sessions?.get(sessionId) ?? null;
   const terminalId = session?.terminalId ?? null;
-  const [themeName] = useState(readTheme);
+  const [themeName] = useState(readTerminalTheme);
   const clear = useRemoteViewStore((s) => s.clear);
   const control = useRemoteControl(computerId, sessionId);
   const [tabFor, setTabFor] = useState<{ key: string; tab: RemoteTab }>({ key: '', tab: 'terminal' });

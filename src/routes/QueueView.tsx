@@ -16,6 +16,8 @@ import { useSessionStore } from '@/stores/sessionStore';
 import { isMac } from '@/lib/shortcutKeys';
 import { focusSiblingAfterRemoval } from '@/lib/focusAfterRemoval';
 import { showToast } from '@/components/ui/ToastContainer';
+import { formatInterval, itemType } from '@/lib/queueScheduler';
+import Chip from '@/components/ui/Chip';
 import Button from '@/components/ui/Button';
 import EmptyState from '@/components/ui/EmptyState';
 import Field from '@/components/ui/Field';
@@ -113,15 +115,33 @@ interface QueueRowProps {
   onRemove: (sessionId: string, itemId: number, row: Element | null) => void;
 }
 
+// Read the same per-item flags as QueueTab. A scheduled time is a target,
+// not a claim that this session's scheduler is enabled or ready.
+function automationLabel(item: QueueItem): string {
+  const parts = item.disabled ? ['Paused'] : [];
+  const type = itemType(item);
+  if (type === 'loop') {
+    parts.push(item.intervalMs ? `Loop · ${formatInterval(item.intervalMs)}` : 'Loop');
+  } else if (type === 'schedule') {
+    parts.push('Scheduled');
+    if (item.runAt) parts.push(new Date(item.runAt).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }));
+  }
+  return parts.join(' · ');
+}
+
 function QueueRow({ item, position, sessionId, move, onRemove }: QueueRowProps) {
   const moveOpen = move.itemId === item.id;
   const added = formatAdded(item.createdAt);
+  const automation = automationLabel(item);
   return (
     <tr>
       <td className={styles.pos}>{position}</td>
       {/* `data-added` lets a narrow layout show the time under the prompt in
           place of the Added column (see Queue.module.css). */}
-      <td className={styles.text} data-added={added}><PromptTokens text={item.text} sessionId={sessionId} /></td>
+      <td className={styles.text} data-added={added}>
+        {automation && <Chip className={styles.automation} tone={item.disabled ? 'warning' : 'info'}>{automation}</Chip>}
+        <PromptTokens text={item.text} sessionId={sessionId} />
+      </td>
       <td className={styles.added}>{added}</td>
       <td className={styles.actions}>
         <div className={styles.actionsRow}>

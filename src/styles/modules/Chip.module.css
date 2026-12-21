@@ -4,7 +4,7 @@
    pill beside a real button gets clicked. Tone text is the accent mixed with
    --text-primary — the raw accents fall near 3:1 on the light and windows-xp
    whites, mixed they hold 4.5:1 there and stay bright on the dark themes.
-   AASC-11: the shares dropped (80/65/70% → 55/40%) after a ten-theme audit found
+   AASC-11: the shares dropped (80/65/70% → 35/25%) after a ten-theme audit found
    danger, accent and warning text at 2.9–3.6:1 on dracula / solarized / nord /
    monokai; more --text-primary raises contrast on light AND dark themes alike. */
 
@@ -24,29 +24,29 @@
   border-radius: 4px;
   background: var(--bg-subtle-strong);
   color: var(--chip-neutral);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
   line-height: 1;
   white-space: nowrap;
 }
 
-.info { background: var(--bg-accent); color: color-mix(in srgb, var(--accent-cyan) 55%, var(--text-primary)); }
+.info { background: var(--bg-accent); color: color-mix(in srgb, var(--accent-cyan) 35%, var(--text-primary)); }
 .success {
-  background: color-mix(in srgb, var(--accent-green) 14%, transparent);
-  color: color-mix(in srgb, var(--accent-green) 40%, var(--text-primary));
+  background: color-mix(in srgb, var(--accent-green) 9%, transparent);
+  color: color-mix(in srgb, var(--accent-green) 25%, var(--text-primary));
 }
 .warning {
-  background: color-mix(in srgb, var(--accent-orange) 14%, transparent);
-  color: color-mix(in srgb, var(--accent-orange) 40%, var(--text-primary));
+  background: color-mix(in srgb, var(--accent-orange) 9%, transparent);
+  color: color-mix(in srgb, var(--accent-orange) 25%, var(--text-primary));
 }
 .danger {
-  background: color-mix(in srgb, var(--accent-red) 14%, transparent);
-  color: color-mix(in srgb, var(--accent-red) 40%, var(--text-primary));
+  background: color-mix(in srgb, var(--accent-red) 9%, transparent);
+  color: color-mix(in srgb, var(--accent-red) 25%, var(--text-primary));
 }
 .accent {
-  background: color-mix(in srgb, var(--accent-purple) 14%, transparent);
-  color: color-mix(in srgb, var(--accent-purple) 40%, var(--text-primary));
+  background: color-mix(in srgb, var(--accent-purple) 9%, transparent);
+  color: color-mix(in srgb, var(--accent-purple) 25%, var(--text-primary));
 }
 
 /* ---- CountBadge ------------------------------------------------------------
@@ -69,7 +69,7 @@
   height: 18px;
   padding: 0 5px;
   border-radius: 9px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0;

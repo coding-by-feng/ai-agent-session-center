@@ -64,24 +64,22 @@ export default function ThisPhoneScreen() {
         <ListRow title="Status" value={connected ? 'Online' : 'Reconnecting…'} />
         <ListRow title="Connection" value={CONNECTION_WORDS[path]} />
         <ListRow title="Address" value={window.location.host} />
-      </ListSection>
-      <ListSection header="AASC Cloud" footer="Read through your Mac’s own connection. Connecting and project changes stay on your Mac.">
-        <CloudRow />
-      </ListSection>
-      <ListSection header="On your Mac" footer="This is the name your Mac shows for this phone in its devices list.">
         <ListRow title="This phone’s name" value={myName ?? '—'} />
       </ListSection>
+      <ListSection header="AASC Cloud" footer="Your Mac manages the cloud connection and projects.">
+        <CloudRow />
+      </ListSection>
       {inApp ? (
-        <ListSection header="Security" footer="The lock and the pairing are kept by the AASC app on this phone, never by the page your Mac serves.">
+        <ListSection header="Security" footer="Lock and pairing are managed in the AASC app on this phone.">
           <ListRow title={biometric} subtitle="Set in the AASC app’s settings" chevron onClick={openApp} disabledReason={openApp ? undefined : 'Not available here.'} />
           <ListRow title="Unpair from this Mac" subtitle="In the AASC app’s settings, with a confirm" chevron onClick={openApp} disabledReason={openApp ? undefined : 'Not available here.'} destructive />
         </ListSection>
       ) : (
-        <ListSection header="Security" footer="Locking with Face ID or a fingerprint, and pairing, come with the AASC phone app. This is a phone browser signed in with your Mac’s password.">
+        <ListSection header="Security" footer="You signed in with the dashboard password. Face ID, fingerprint lock and pairing require the AASC phone app.">
           <ListRow title="Lock and unpair" value="In the AASC app" />
         </ListSection>
       )}
-      <ListSection header="AASC" footer="These screens are served by your Mac, so they update with AASC there. Nothing here is stored in the cloud.">
+      <ListSection header="AASC" footer="These screens update with AASC on your Mac.">
         <ListRow title="AASC on your Mac" value={APP_VERSION ?? 'Unknown'} />
         {inApp && <ListRow title="AASC app on this phone" value={appVersionWords(nativeAppVersion())} />}
         <ListRow title="Running in" value={inApp ? `The ${nativeAppPlatform() === 'android' ? 'Android' : 'iPhone'} app` : 'A phone browser'} />

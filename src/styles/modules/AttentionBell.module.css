@@ -29,8 +29,8 @@
   padding: 0 4px;
   box-sizing: border-box;
   border-radius: 8px;
-  background: var(--accent-orange, #ff9100);
-  color: #0a0a1a;
+  background: color-mix(in srgb, var(--accent-orange) 50%, var(--text-primary));
+  color: var(--bg-primary);
   font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 700;

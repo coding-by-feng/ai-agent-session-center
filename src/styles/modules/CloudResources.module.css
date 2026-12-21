@@ -711,3 +711,40 @@
   min-height: 44px;
   overflow-wrap: break-word;
 }
+
+/* The same status and controls are used by User Center, Agenda and Resources. */
+.accountPanel {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.accountPanel > * { margin: 0; min-width: 0; overflow-wrap: break-word; }
+.accountPanel > :is(.statusBar, .error, .accountControls) { grid-column: 1 / -1; }
+.accountPanel .statusBar {
+  border-radius: 8px;
+  background: var(--bg-accent);
+  padding: 8px 16px;
+}
+.connectionState { font-weight: 600; color: var(--accent-text); }
+.identity { flex: 1 1 240px; min-width: 0; overflow-wrap: break-word; }
+.accountPanel :is(h3,h4) { margin: 0 0 8px; color: var(--text-primary); }
+.accountPanel p { margin: 8px 0; line-height: 1.5; }
+.accountPanel :is(button,summary) {
+  max-width: 100%;
+  white-space: normal;
+  line-height: 1.4;
+  overflow-wrap: break-word;
+}
+.accountPanel select { min-width: 0; max-width: 100%; }
+.accountPanel .toolbar { margin: 8px 0 0; }
+.accountControls:empty { display: none; }
+.accessActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-subtle-strong);
+}

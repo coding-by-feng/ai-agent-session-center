@@ -7,6 +7,8 @@ import { useEffect, useMemo, useRef, useState, useCallback, memo, lazy, Suspense
 import { createPortal } from 'react-dom';
 import { useTerminal } from '@/hooks/useTerminal';
 import TerminalToolbar from './TerminalToolbar';
+import { readTerminalTheme } from './themes';
+import { phoneTerminalTheme } from '@/lib/chat/phoneThemes';
 import { useSettingsStore } from '@/stores/settingsStore';
 import SelectionPopup from '@/components/translate/SelectionPopup';
 import TerminalCommandMenu from './TerminalCommandMenu';
@@ -27,6 +29,7 @@ import { useTerminalBookmarks } from '@/hooks/useTerminalBookmarks';
 import { useLongPress, type LongPressPoint } from '@/hooks/useLongPress';
 import { bookmarkLabel, type TerminalBookmark } from '@/lib/terminalBookmarks';
 import { readReaderMode, writeReaderMode } from '@/lib/readerMode';
+import IconButton from '@/components/ui/IconButton';
 import { showToast } from '@/components/ui/ToastContainer';
 import { holdTypeAhead } from '@/lib/typeAhead';
 import styles from '@/styles/modules/Terminal.module.css';
@@ -102,13 +105,10 @@ export default memo(function TerminalContainer({
   controlSessionId,
   inSheet = false,
 }: TerminalContainerProps) {
-  const [themeName, setThemeName] = useState<string>(() => {
-    try {
-      return localStorage.getItem('terminal-theme') || 'auto';
-    } catch {
-      return 'auto';
-    }
-  });
+  const [themeName, setThemeName] = useState(readTerminalTheme);
+  // A phone's AI sheet follows Chat, including while a phone is rotated.
+  const phoneTheme = useSettingsStore((s) => inSheet ? s.themeName : undefined);
+  const palette = useMemo(() => phoneTheme ? phoneTerminalTheme(phoneTheme) : undefined, [phoneTheme]);
 
   const [isClosed, setIsClosed] = useState(false);
 
@@ -189,7 +189,7 @@ export default memo(function TerminalContainer({
     focusTerminal,
     clearXtermSelection,
     activeTerminalId,
-  } = useTerminal({ ws, themeName, projectPath, onFindRequest: isPhone ? undefined : openSearch, sshHost: terminalSshHost });
+  } = useTerminal({ ws, themeName, palette, projectPath, onFindRequest: isPhone ? undefined : openSearch, sshHost: terminalSshHost });
 
   useEffect(() => { selectionForSearchRef.current = getXtermSelection; }, [getXtermSelection]);
   const closeSearch = useCallback(() => {
@@ -558,6 +558,23 @@ export default memo(function TerminalContainer({
     );
   }
 
+  const scrollControls = (
+    <div className={styles.mobileScrollOverlay}>
+      <IconButton className={styles.mobileScrollBtn} onClick={scrollPageUp} label="Scroll terminal up">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
+          stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+          <polyline points="18 15 12 9 6 15" />
+        </svg>
+      </IconButton>
+      <IconButton className={styles.mobileScrollBtn} onClick={scrollPageDown} label="Scroll terminal down">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
+          stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+          <polyline points="6 9 12 15 18 9" />
+        </svg>
+      </IconButton>
+    </div>
+  );
+
   // One compose draft, shown inline or in the full-screen overlay (never both).
   // While its chunk loads, a placeholder holds the input's height so the viewer
   // doesn't fill the panel and then shrink.
@@ -675,30 +692,7 @@ export default memo(function TerminalContainer({
             style={{ minHeight: isPhone ? PHONE_MIN_HEIGHT : DEFAULT_MIN_HEIGHT }}
           />
         </div>
-        <div className={styles.mobileScrollOverlay}>
-          <button
-            className={styles.mobileScrollBtn}
-            onClick={scrollPageUp}
-            title="Scroll terminal up"
-            aria-label="Scroll terminal up"
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
-              stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-              <polyline points="18 15 12 9 6 15" />
-            </svg>
-          </button>
-          <button
-            className={styles.mobileScrollBtn}
-            onClick={scrollPageDown}
-            title="Scroll terminal down"
-            aria-label="Scroll terminal down"
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
-              stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-              <polyline points="6 9 12 15 18 9" />
-            </svg>
-          </button>
-        </div>
+        {scrollControls}
       </div>
       {isPhone && !isFullscreen && phoneInput}
       {isPhone && (
@@ -779,30 +773,7 @@ export default memo(function TerminalContainer({
           <div className={styles.fullscreenArea}>
             {isFullscreen && searchBar}
             <div ref={fsContainerRef} className={`${styles.fullscreenContainer}${isPhone ? ` ${styles.touchSurface}` : ''}`} />
-            <div className={styles.mobileScrollOverlay}>
-              <button
-                className={styles.mobileScrollBtn}
-                onClick={scrollPageUp}
-                title="Scroll terminal up"
-                aria-label="Scroll terminal up"
-              >
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
-                  stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                  <polyline points="18 15 12 9 6 15" />
-                </svg>
-              </button>
-              <button
-                className={styles.mobileScrollBtn}
-                onClick={scrollPageDown}
-                title="Scroll terminal down"
-                aria-label="Scroll terminal down"
-              >
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
-                  stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                  <polyline points="6 9 12 15 18 9" />
-                </svg>
-              </button>
-            </div>
+            {scrollControls}
           </div>
           {isPhone && isFullscreen && phoneInput}
         </div>,

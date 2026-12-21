@@ -1,0 +1,40 @@
+/* Aurora Glass */
+body[data-theme="aurora-glass"] {
+  color-scheme: dark;
+  --bg-primary: #101529;
+  --bg-card: #192039;
+  --bg-card-hover: #292b49;
+  --bg-panel: #151a32;
+  --bg-header: #151b34;
+  --border-glow: #88ffe1;
+  --border-subtle: rgba(255, 255, 255, .14);
+  --border-faint: rgba(255, 255, 255, .07);
+  --border-subtle-strong: rgba(255, 255, 255, .25);
+  --border-accent: rgba(136, 255, 225, .25);
+  --border-accent-strong: rgba(136, 255, 225, .5);
+  --bg-accent: rgba(136, 255, 225, .08);
+  --bg-accent-strong: rgba(136, 255, 225, .14);
+  --bg-subtle: rgba(255, 255, 255, .04);
+  --bg-subtle-strong: rgba(255, 255, 255, .08);
+  --glow-accent: rgba(136, 255, 225, .1);
+  --glow-accent-strong: rgba(136, 255, 225, .2);
+  --inset-highlight: rgba(255, 255, 255, .12);
+  --inset-highlight-faint: rgba(255, 255, 255, .06);
+  --accent-cyan: #88ffe1;
+  --accent-orange: #79f3ee;
+  --accent-green: #92fdb3;
+  --accent-red: #ff98ae;
+  --accent-purple: #d9bfff;
+  --accent-yellow: #ffdf74;
+  --text-primary: #f6f9ff;
+  --text-secondary: #ced5f2;
+  --text-dim: #acb7dc;
+  --mute-bg: rgba(16, 21, 41, .85);
+  --overlay-bg: rgba(0, 0, 0, .5);
+  --selection-text: #101529;
+  --ui-radius: 16px;
+  --ui-depth: inset 0 1px 0 #ffffff24, 0 8px 24px #06061940;
+  --board-art: radial-gradient(ellipse at 85% 5%, #14867e, transparent 42%),
+    radial-gradient(ellipse at 20% 90%, #552887, transparent 56%),
+    linear-gradient(145deg, #121633 25%, #24476b 55%, #372257 80%);
+}

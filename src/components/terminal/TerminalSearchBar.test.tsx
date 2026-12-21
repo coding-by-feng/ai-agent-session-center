@@ -54,6 +54,13 @@ describe('TerminalSearchBar', () => {
     vi.useFakeTimers();
   });
 
+  it('gives the close icon a keyboard tooltip', () => {
+    renderBar();
+    act(() => screen.getByRole('button', { name: 'Close find (Esc)' }).focus());
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Close find (Esc)');
+  });
+
   it('opens focused, and searches as you type after a short pause', () => {
     const { input, addon } = renderBar();
     expect(input).toHaveFocus();

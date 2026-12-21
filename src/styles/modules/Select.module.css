@@ -4,7 +4,7 @@
    ============================================================ */
 
 .wrapper {
-  position: relative;
+  min-width: 0;
   display: inline-block;
 }
 
@@ -16,10 +16,10 @@
   gap: 6px;
   width: 100%;
   background: var(--bg-card, #12122a);
-  border: 1px solid var(--border-accent, rgba(0, 229, 255, 0.15));
+  border: 1px solid var(--control-line);
   color: var(--text-primary, #e0e0ff);
   padding: 6px 10px;
-  border-radius: 4px;
+  border-radius: min(8px, var(--ui-radius));
   font-family: var(--font-mono, 'JetBrains Mono', monospace);
   font-size: 12px;
   line-height: 1.4;
@@ -28,22 +28,25 @@
   text-align: left;
   white-space: nowrap;
   overflow: hidden;
-  min-height: 30px;
+  min-height: 32px;
 }
 
-.trigger:hover {
+.trigger:disabled { cursor: not-allowed; color: var(--readable-secondary); border-style: dashed; }
+.trigger:active:not(:disabled) { background: var(--bg-accent-strong); }
+.trigger:hover:not(:disabled) {
   border-color: var(--border-accent-strong, rgba(0, 229, 255, 0.3));
 }
 
 .trigger:focus-visible {
-  outline: none;
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
   border-color: var(--accent-cyan, #00e5ff);
-  box-shadow: 0 0 8px rgba(0, 229, 255, 0.3);
+  box-shadow: 0 0 0 2px var(--bg-accent-strong);
 }
 
 .triggerOpen {
   border-color: var(--accent-cyan, #00e5ff);
-  box-shadow: 0 0 8px rgba(0, 229, 255, 0.3);
+  box-shadow: 0 0 0 2px var(--bg-accent-strong);
 }
 
 .triggerLabel {
@@ -54,7 +57,7 @@
 }
 
 .placeholder {
-  color: var(--text-dim, #555577);
+  color: var(--readable-secondary);
 }
 
 /* Caret arrow */
@@ -73,42 +76,24 @@
 
 /* Dropdown list */
 .dropdown {
-  position: absolute;
-  top: calc(100% + 2px);
-  left: 0;
-  min-width: 100%;
+  position: fixed;
+  top: var(--menu-top);
+  left: var(--menu-left);
+  min-width: min(var(--trigger-width), 100vw - 16px);
   width: max-content;
-  z-index: 50;
-  max-height: 200px;
+  max-width: calc(100vw - 16px);
+  z-index: var(--z-portal-menu);
+  max-height: min(240px, var(--menu-room));
   overflow-y: auto;
   overscroll-behavior: contain;
-  background: var(--bg-card, #12122a);
-  border: 1px solid rgba(0, 229, 255, 0.25);
-  border-radius: 4px;
-  box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.5),
-    0 0 12px rgba(0, 229, 255, 0.08);
+  background: var(--bg-card);
+  border: 1px solid var(--control-line);
+  border-radius: var(--ui-radius);
+  box-shadow: 0 8px 32px #0004;
   margin: 0;
   padding: 4px 0;
   list-style: none;
-  backdrop-filter: blur(12px);
-  animation: selectSlide 0.15s ease-out;
-}
-
-.dropdownUp {
-  top: auto;
-  bottom: calc(100% + 2px);
-  animation: selectSlideUp 0.15s ease-out;
-}
-
-@keyframes selectSlide {
-  from { opacity: 0; transform: translateY(-4px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-@keyframes selectSlideUp {
-  from { opacity: 0; transform: translateY(4px); }
-  to { opacity: 1; transform: translateY(0); }
+  overflow-wrap: break-word;
 }
 
 /* Option item */
@@ -118,18 +103,17 @@
   font-size: 12px;
   color: var(--text-primary, #e0e0ff);
   cursor: pointer;
-  white-space: nowrap;
-  transition: background 0.1s, color 0.1s;
+  white-space: normal;
   border-left: 2px solid transparent;
   line-height: 1.4;
 }
 
 .item:hover {
-  background: rgba(0, 229, 255, 0.06);
+  background: var(--bg-subtle);
 }
 
 .itemHighlighted {
-  background: rgba(0, 229, 255, 0.12);
+  background: var(--bg-accent);
   color: var(--accent-text, var(--accent-cyan));
   border-left-color: var(--accent-cyan, #00e5ff);
 }
@@ -146,11 +130,11 @@
   background: transparent;
 }
 .dropdown::-webkit-scrollbar-thumb {
-  background: rgba(0, 229, 255, 0.2);
+  background: var(--border-accent);
   border-radius: 2px;
 }
 .dropdown::-webkit-scrollbar-thumb:hover {
-  background: rgba(0, 229, 255, 0.4);
+  background: var(--border-accent-strong);
 }
 
 /* Touch-friendly sizing */
@@ -170,8 +154,11 @@
   }
 }
 
-@media (max-width: 480px), (max-height: 480px) and (pointer: coarse) {
-  .dropdown {
-    max-height: 160px;
-  }
+@media (prefers-reduced-motion: no-preference) {
+  .item { transition: background-color var(--ui-motion), color var(--ui-motion); }
+}
+
+.dropdown[data-over-selection] { z-index: var(--z-portal-list); }
+@media (prefers-reduced-motion: reduce) {
+  .trigger, .caret { transition: none; }
 }

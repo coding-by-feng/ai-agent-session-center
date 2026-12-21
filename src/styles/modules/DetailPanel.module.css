@@ -173,8 +173,8 @@
   letter-spacing: normal;
   line-height: 1.6;
   vertical-align: middle;
-  color: var(--accent-text, var(--accent-cyan));
-  background: color-mix(in srgb, var(--accent-cyan, #00e5ff) 16%, transparent);
+  color: var(--text-primary);
+  background: var(--bg-accent);
 }
 
 /* ---- Split toggle icon on PROJECT tab ---- */
@@ -458,12 +458,14 @@
 
 .convHeader { display: flex; align-items: center; gap: 8px; }
 .convCopy { margin-left: auto; background: none; border: 1px solid var(--border-subtle); color: var(--text-secondary); font-family: inherit; font-size: 9px; letter-spacing: 0.5px; padding: 1px 6px; border-radius: 3px; cursor: pointer; opacity: 0; transition: opacity 0.15s; }
-.convEntry:hover .convCopy { opacity: 1; }
+.convEntry:hover .convCopy, .convCopy:focus-visible { opacity: 1; }
+.convCopy:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.convCopy:active { background: var(--bg-accent); }
 .convCopy:hover { color: var(--text-primary); border-color: var(--text-dim); }
 
 /* #63 — Always show copy button on touch devices */
 @media (hover: none) {
-  .convCopy { opacity: 0.5; }
+  .convCopy { min-width: 44px; min-height: 44px; color: var(--text-primary); opacity: 1; }
 }
 
 /* ---- Conversation toolbar (role filter + search + jump-to-latest) ----
@@ -475,9 +477,9 @@
 /* ---- Conversation search ---- */
 .convSearch { display: flex; align-items: center; gap: 4px; flex: 1 1 150px; min-width: 0; background: var(--bg-subtle); border: 1px solid var(--border-subtle); border-radius: 3px; padding: 0 6px; }
 .convSearch:focus-within { border-color: var(--accent-cyan, #00e5ff); }
-.convSearchIcon { color: var(--text-secondary); font-size: 12px; flex-shrink: 0; opacity: 0.7; }
+.convSearchIcon { color: var(--readable-secondary); font-size: 12px; flex-shrink: 0; }
 .convSearchInput { flex: 1; min-width: 0; background: none; border: none; outline: none; color: var(--text-primary); font-family: var(--font-mono); font-size: 11px; padding: 3px 0; }
-.convSearchInput::placeholder { color: var(--text-dim); opacity: 0.7; }
+.convSearchInput::placeholder { color: var(--readable-secondary); opacity: 1; }
 .convSearchClear { background: none; border: none; color: var(--text-secondary); font-size: 10px; line-height: 1; cursor: pointer; padding: 2px; flex-shrink: 0; }
 .convSearchClear:hover { color: var(--accent-red, #ff5252); }
 .convSearchCount { font-family: var(--font-mono); font-size: 9px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; color: var(--accent-text, var(--accent-cyan)); white-space: nowrap; flex-shrink: 0; }
@@ -1018,6 +1020,7 @@
 }
 /* Share's word, visually hidden but still its name (the srOnly pattern). */
 .switcherBarVertical .ctrlShareLabel {
+  color: var(--text-primary);
   position: absolute;
   width: 1px;
   height: 1px;
@@ -1062,9 +1065,9 @@
   padding: 0 4px;
   box-sizing: border-box;
   border-radius: 7px;
-  background: var(--accent-cyan);
+  background: var(--accent-text);
   color: var(--bg-primary);
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 700;
   line-height: 14px;
   text-align: center;
@@ -1737,7 +1740,7 @@
 }
 
 .sessionTabCard:hover {
-  transform: translateY(-2px) scale(1.05);
+  background: var(--bg-card-hover);
   border-color: var(--text-dim);
 }
 
@@ -1869,8 +1872,8 @@
 }
 
 .sessionTabTitle {
-  font-family: var(--font-mono);
-  font-size: 10px;
+  font-family: var(--ui-face);
+  font-size: 12px;
   font-weight: 600;
   color: var(--text-primary);
   text-align: center;
@@ -1914,8 +1917,8 @@
   font-size: 9px;
   font-weight: 700;
   line-height: 1.5;
-  color: var(--accent-text, var(--accent-cyan));
-  background: color-mix(in srgb, var(--accent-cyan, #00e5ff) 16%, transparent);
+  color: var(--text-primary);
+  background: var(--bg-accent);
 }
 
 .sessionTabQueueBadge svg {
@@ -2036,7 +2039,7 @@
   right: 14px;
   font-size: 11px;
   line-height: 1;
-  opacity: 0.35;
+  color: var(--text-primary);
   cursor: pointer;
   z-index: 2;
   transition: opacity 0.15s, filter 0.15s;
@@ -2919,7 +2922,7 @@
 }
 
 .sessionTabCardCompact .sessionTabTitle {
-  font-size: 8px;
+  font-size: 11px;
   text-align: left;
   /* Left-aligned compact title still needs to clear the corner badges. */
   padding: 0 14px;
@@ -3616,21 +3619,15 @@
   .convFilterPill,
   .convJumpLatest { min-height: 44px; }
   .convFilterPill { min-width: 44px; }
-  /* Small glyph buttons in dense rows: the drawn size stays, the hit area grows.
-     Room-header glyphs sit ~20px apart, so theirs grows to 36px, not 44 — a full
-     44px would overlap the next control's target. */
+  /* Room actions reserve actual space: overlapping pseudo-elements can steal a tap. */
   .convCopy,
-  .splitToggle,
-  .roomCollapseToggle,
-  .roomMoveToggle,
-  .roomAlertToggle,
-  .roomKillToggle { position: relative; }
+  .splitToggle { position: relative; }
   .convCopy::after,
   .splitToggle::after { content: ''; position: absolute; inset: -15px; }
-  .roomCollapseToggle::after,
-  .roomMoveToggle::after,
-  .roomAlertToggle::after,
-  .roomKillToggle::after { content: ''; position: absolute; inset: -10px; }
+  .roomHeaderRow { flex-wrap: wrap; row-gap: 4px; }
+  .roomHeaderRow :is(.roomCollapseToggle, .roomMoveToggle, .roomAlertToggle, .roomKillToggle),
+  .convSearchClear { min-width: 44px; min-height: 44px; opacity: 1; }
+  .roomKillToggle { margin-inline-start: 8px; }
 }
 
 /* AASC-11: note editor tabs and Save at a finger's 44px. */
@@ -3695,3 +3692,60 @@ button.frameRoomLabel:active { background: var(--bg-active, rgba(255, 255, 255, 
 button.frameRoomLabel:focus-visible { outline: 2px solid var(--accent-cyan, #00e5ff); outline-offset: 1px; }
 .frameRoomCount { flex: none; margin-left: auto; padding: 0 4px; font-weight: 500; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) { button.frameRoomLabel { transition: none; } }
+
+/* Narrow desktop windows still have an expanded switcher. Stack it above
+   the terminal so neither column has to fit in a 130px sliver. */
+@media (max-width: 600px) {
+  .panelInnerLeft:has(.switcherBarVertical:not(.switcherBarCollapsed)) {
+    flex-direction: column;
+  }
+  .panelInnerLeft .switcherBarVertical:not(.switcherBarCollapsed) {
+    width: 100%;
+    height: min(42dvh, 360px);
+    overflow-y: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .switcherBarVertical .switcherToggle,
+  .switcherBarVertical .stripSearch,
+  .switcherBarVertical .sessionTabStrip { flex: none; }
+  .switcherBarVertical .sessionTabStrip { overflow: visible; }
+}
+
+/* A narrow rail scrolls as one stack. Reserve every touch action's slot on
+   the card before hover or focus, including both actions in Recent. */
+@media (pointer: coarse) {
+  .switcherBarVertical .switcherToggle { flex-shrink: 0; }
+  .switcherBarVertical button.frameRoomLabel,
+  .switcherBarVertical .switcherRemark,
+  .moreTabs .tab, .planUsageChip, .switcherProjectButton {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .switcherBarVertical .sessionTabCard {
+    min-height: 48px;
+    padding-right: 60px;
+    justify-content: center;
+  }
+  .switcherBarVertical .sessionTabCardCompact { justify-content: flex-start; }
+  .switcherBarVertical .sessionTabPin {
+    top: 0;
+    right: 12px;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+  }
+  .switcherBarVertical :is(.sessionTabKill, .sessionTabPutDown) {
+    width: 44px;
+    height: 44px;
+  }
+  .switcherBarVertical :is(.sessionTabKillSlot, .sessionTabPutDownSlot) {
+    top: 2px;
+    right: 60px;
+  }
+  .switcherBarVertical .sessionTabHostPutDown .sessionTabKillSlot { right: 112px; }
+  .switcherBarVertical .sessionTabHostPutDown .sessionTabPutDownSlot { opacity: 1; }
+  .switcherBarVertical :is(.sessionTabHostPutDown, .sessionTabHostCurrent) .sessionTabCard { padding-right: 108px; }
+  .switcherBarVertical .sessionTabHostPutDown.sessionTabHostCurrent .sessionTabCard { padding-right: 160px; }
+}

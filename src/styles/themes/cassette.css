@@ -1,0 +1,38 @@
+/* Cassette Futurism */
+body[data-theme="cassette"] {
+  color-scheme: light;
+  --bg-primary: #ebe1cb;
+  --bg-card: #f8eedb;
+  --bg-card-hover: #f3e5cc;
+  --bg-panel: #f5ebd8;
+  --bg-header: #e7d8bb;
+  --border-glow: #913400;
+  --border-subtle: rgba(0, 0, 0, .14);
+  --border-faint: rgba(0, 0, 0, .07);
+  --border-subtle-strong: rgba(0, 0, 0, .25);
+  --border-accent: rgba(145, 52, 0, .25);
+  --border-accent-strong: rgba(145, 52, 0, .5);
+  --bg-accent: rgba(145, 52, 0, .08);
+  --bg-accent-strong: rgba(145, 52, 0, .14);
+  --bg-subtle: rgba(0, 0, 0, .04);
+  --bg-subtle-strong: rgba(0, 0, 0, .08);
+  --glow-accent: rgba(145, 52, 0, .1);
+  --glow-accent-strong: rgba(145, 52, 0, .2);
+  --inset-highlight: rgba(255, 255, 255, .12);
+  --inset-highlight-faint: rgba(255, 255, 255, .06);
+  --accent-cyan: #913400;
+  --accent-orange: #954000;
+  --accent-green: #24582d;
+  --accent-red: #941927;
+  --accent-purple: #623079;
+  --accent-yellow: #774000;
+  --text-primary: #211d18;
+  --text-secondary: #4f4231;
+  --text-dim: #63543e;
+  --mute-bg: rgba(235, 225, 203, .85);
+  --overlay-bg: rgba(0, 0, 0, .5);
+  --selection-text: #ffffff;
+  --ui-radius: 8px;
+  --ui-depth: inset 0 2px 1px #fffef4, inset 0 -3px 2px #a3947359, 0 2px 2px #47321740;
+  --ui-heading: 'Arial Black', system-ui, sans-serif;
+}

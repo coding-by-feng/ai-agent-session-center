@@ -463,6 +463,10 @@ const SCENE_THEMES: Record<ThemeName, Scene3DTheme> = {
   monokai: MONOKAI,
   light: LIGHT,
   blonde: BLONDE,
+  'blueprint': COMMAND_CENTER,
+  'aurora-glass': COMMAND_CENTER,
+  'cassette': LIGHT,
+  'classic-mono': LIGHT,
   'windows-xp': WINDOWS_XP,
 };
 

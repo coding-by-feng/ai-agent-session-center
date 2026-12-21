@@ -208,3 +208,5 @@
 .enableError {
   color: var(--accent-red, #ff4d6a);
 }
+
+.search::placeholder { color: var(--readable-secondary); opacity: 1; }

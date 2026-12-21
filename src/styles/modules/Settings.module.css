@@ -4,10 +4,10 @@
    sound controls, label settings, hook density, API key
    ============================================================ */
 
-.panel { max-width: 780px; max-height: 90vh; overflow-y: auto; }
+.panel { min-height: 0; max-width: 780px; overflow-y: auto; }
 
 /* Override Modal's default max-width: 400px */
-.settingsModal { max-width: 780px; width: 95vw; }
+.settingsModal { max-width: 780px; width: 95vw; max-height: calc(100dvh - 32px); display: flex; flex-direction: column; }
 
 .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
 .header h3 { font-size: 16px; }
@@ -18,8 +18,8 @@
 
 /* ---- Tabs ---- */
 
-.tabs { display: flex; border-bottom: 1px solid var(--border-subtle); padding: 0 20px; margin-bottom: 0; }
-.tab { background: none; border: none; color: var(--text-secondary); font-family: var(--font-mono); font-size: 11px; font-weight: 500; letter-spacing: 1px; padding: 10px 16px; cursor: pointer; border-bottom: 2px solid transparent; transition: color 0.2s, border-color 0.2s; }
+.tabs { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--border-subtle); padding: 0 20px; margin-bottom: 0; }
+.tab { background: none; border: none; color: var(--text-secondary); font-family: var(--font-mono); font-size: 12px; font-weight: 600; letter-spacing: .02em; padding: 12px; cursor: pointer; border-bottom: 2px solid transparent; transition: color 0.2s, border-color 0.2s; }
 .tab:hover { color: var(--text-primary); }
 .tab.active { color: var(--accent-text, var(--accent-cyan)); border-bottom-color: var(--accent-cyan); }
 
@@ -36,13 +36,38 @@
 
 /* ---- Theme Grid ---- */
 
-.themeGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(95px, 1fr)); gap: 10px; }
-.themeSwatch { background: var(--bg-card); border: 2px solid var(--border-subtle); border-radius: 8px; padding: 10px; cursor: pointer; transition: all 0.2s; text-align: center; font-family: var(--font-mono); }
-.themeSwatch:hover { border-color: var(--border-subtle-strong); }
-.themeSwatch.active { border-color: var(--accent-cyan); box-shadow: 0 0 15px var(--glow-accent); }
-.swatchColors { display: flex; gap: 4px; justify-content: center; margin-bottom: 6px; }
-.swatchColors span { width: 18px; height: 18px; border-radius: 50%; display: inline-block; border: 1px solid var(--border-subtle-strong); }
-.swatchLabel { font-size: 9px; color: var(--text-secondary); letter-spacing: 0.5px; }
+.themeGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(136px, 100%), 1fr));
+  gap: 8px;
+}
+.themeSwatch {
+  min-width: 0;
+  padding: 8px;
+  position: relative;
+  color: var(--text-primary);
+  border: 2px solid var(--border-subtle-strong);
+  background: var(--bg-card);
+  border-radius: var(--ui-radius);
+  font: 600 12px/1.4 var(--ui-face);
+  overflow-wrap: break-word;
+}
+.themeSwatch:hover { border-color: var(--control-line); }
+.themeSwatch:active { background: var(--bg-card-hover); }
+.themeSwatch.active { border-color: var(--accent-text); }
+.themeSwatch.active::after {
+  content: '\2713' / '';
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 20px;
+  line-height: 20px;
+  border-radius: 50%;
+  background: var(--accent-text);
+  color: var(--bg-primary);
+}
+.swatchColors { display: block; width: 100%; border-radius: 4px; margin-bottom: 8px; }
+.swatchLabel { display: block; }
 
 /* ---- Font Size ---- */
 
@@ -194,23 +219,17 @@
  */
 @media (max-width: 640px) {
   .tabs {
-    padding: 0 10px;
-    overflow-x: auto;
-    overflow-y: hidden;
-    flex-wrap: nowrap;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
+    padding: 0;
   }
-  .tabs::-webkit-scrollbar { display: none; }
+
 
   .tab {
-    padding: 10px 12px;
-    white-space: nowrap;
-    flex-shrink: 0;
+    padding: 8px;
+    flex: 1 1 auto;
   }
 
   .tabContent {
-    padding: 14px 14px;
+    padding: 16px 8px;
     /* dvh: iOS Safari's vh includes the URL bar, pushing the bottom of a
        scrollable panel out of reach. */
     max-height: 72dvh;
@@ -219,7 +238,7 @@
   .header { margin-bottom: 14px; }
   .header h3 { font-size: 14px; }
 
-  .themeGrid { grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)); gap: 8px; }
+  .themeGrid { grid-template-columns: repeat(auto-fill, minmax(min(112px, 100%), 1fr)); }
 }
 
 @media (pointer: coarse) {
@@ -298,3 +317,10 @@
 }
 section[data-settings-tab] + section[data-settings-tab] { margin-top: 16px; padding-top: 8px; border-top: 1px solid var(--border-subtle); }
 ::highlight(settings-search) { background-color: color-mix(in srgb, var(--accent-yellow, #ffd23f) 45%, transparent); color: inherit; }
+
+.tab:focus-visible { outline: 2px solid var(--accent-text); outline-offset: -2px; }
+.tab:active { background: var(--bg-accent); }
+.searchInput::placeholder { color: var(--readable-secondary); opacity: 1; }
+@media (pointer: coarse) {
+  .searchInput { min-height: 44px; }
+}

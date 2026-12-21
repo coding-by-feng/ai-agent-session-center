@@ -49,9 +49,10 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 12px;
+  padding: 16px;
   border: 1px solid var(--border-subtle);
-  border-radius: 8px;
+  border-radius: var(--ui-radius);
+  background: var(--bg-card);
 }
 
 /* Shrink the caption + select to their own width: stretched across the card,
@@ -111,10 +112,11 @@
   min-width: 0;
   overflow-x: auto;
   border: 1px solid var(--border-subtle);
-  border-radius: 8px;
+  border-radius: var(--ui-radius);
+  background: var(--bg-card);
 }
 
-.table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.table { width: 100%; border-collapse: collapse; font: 14px/1.5 var(--ui-face); }
 .table th,
 .table td { padding: 8px; border-bottom: 1px solid var(--border-subtle); text-align: left; vertical-align: middle; }
 .table th:first-child,
@@ -155,7 +157,7 @@
 .table tbody .added { color: var(--q-muted); font-size: 11px; white-space: nowrap; }
 .table tbody .text { color: var(--text-primary); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 
-.actionsRow { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.actionsRow { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 
 /* The Move button wears an "on" look while its menu is open, so the menu reads as
    belonging to it. The tint is lighter than a pressed Button's (10%, not 18%) and
@@ -213,4 +215,16 @@
   .compose .textarea { font-size: 16px; }
   .composeActions > button { min-width: 88px; }
   .actionsRow { gap: 8px; }
+}
+
+.text .automation {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  height: auto;
+  min-height: 20px;
+  padding: 4px 8px;
+  margin-bottom: 4px;
+  white-space: normal;
+  line-height: 1.4;
 }

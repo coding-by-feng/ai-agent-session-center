@@ -53,9 +53,9 @@
 
 .list {
   flex: 0 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr));
+  gap: 16px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -64,10 +64,14 @@
 /* ---- Row ------------------------------------------------------------------- */
 
 .row {
+  min-width: 0;
+  box-shadow: var(--ui-depth);
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
-  border-radius: 8px;
+  border-radius: var(--ui-radius);
 }
+.rowExpanded { grid-column: 1 / -1; }
+.row:not(.rowExpanded) .rowHeaderWrap { height: 100%; align-items: stretch; }
 .row:hover { border-color: var(--border-accent); }
 
 /* An open row keeps the card surface and says so with its border. A tinted
@@ -116,8 +120,8 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  font-size: 12px;
-  letter-spacing: 0.05em;
+  font: 650 14px/1.45 var(--ui-heading);
+  letter-spacing: .02em;
 }
 
 /* A long alias gives way before the chips do. */

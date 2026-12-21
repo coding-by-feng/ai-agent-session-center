@@ -14,6 +14,8 @@ vi.mock('@/lib/platform', async (importOriginal) => {
 });
 
 import { useTerminal } from './useTerminal';
+import { useSettingsStore } from '@/stores/settingsStore';
+import { phoneTerminalTheme } from '@/lib/chat/phoneThemes';
 import { THEMES } from '@/components/terminal/themes';
 
 beforeAll(() => {
@@ -74,5 +76,46 @@ describe('useTerminal — an explicit palette', () => {
     expect(container.style.background).toBe('rgb(40, 42, 54)');
     expect(localStorage.getItem('terminal-theme')).toBe('monokai'); // the desktop's saved theme is not touched
     hook.unmount();
+  });
+});
+
+describe('useTerminal — desktop Auto and manual themes', () => {
+  it.each([false, true])('follows appearance without recreating xterm or moving its view (remote=%s)', async (remote) => {
+    const saved = useSettingsStore.getState().themeName;
+    useSettingsStore.setState({ themeName: 'warm' });
+    const container = sizedContainer();
+    const fullscreen = sizedContainer();
+    const hook = renderHook(() => useTerminal({ ws: null, remote }));
+    try {
+      act(() => { hook.result.current.containerRef.current = container; });
+      await act(async () => {
+        hook.result.current.attach('term-auto');
+        await new Promise((r) => setTimeout(r, 300));
+      });
+      const term = hook.result.current.getTerminal()!;
+      expect(term.options.theme?.background).toBe(phoneTerminalTheme('warm').background);
+      await act(async () => new Promise<void>(done => term.write('preserved', done)));
+      act(() => hook.result.current.reparent(fullscreen));
+      act(() => useSettingsStore.setState({ themeName: 'dracula' }));
+      expect(hook.result.current.getTerminal()).toBe(term);
+      expect(term.buffer.active.getLine(0)?.translateToString(true)).toBe('preserved');
+      expect(term.options.theme?.background).toBe(THEMES.dracula.background);
+      expect(fullscreen.style.background).toBe('rgb(40, 42, 54)');
+      expect(localStorage.getItem('terminal-theme')).toBeNull();
+
+      act(() => hook.result.current.setTheme('monokai'));
+      act(() => useSettingsStore.setState({ themeName: 'windows-xp' }));
+      expect(term.options.theme?.background).toBe(THEMES.monokai.background);
+      expect(container.style.background).toBe('rgb(39, 40, 34)');
+      expect(localStorage.getItem('terminal-theme')).toBe('monokai');
+      act(() => hook.result.current.setTheme('auto'));
+      expect(term.options.theme?.background).toBe(phoneTerminalTheme('windows-xp').background);
+      expect(localStorage.getItem('terminal-theme')).toBe('auto');
+    } finally {
+      hook.unmount();
+      container.remove();
+      fullscreen.remove();
+      useSettingsStore.setState({ themeName: saved });
+    }
   });
 });

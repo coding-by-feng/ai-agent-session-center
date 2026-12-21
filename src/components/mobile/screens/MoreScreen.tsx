@@ -65,7 +65,7 @@ export default function MoreScreen() {
       <ListSection header="This phone">
         <ListRow
           title={macName ? `Paired with ${macName}` : 'Paired Mac'}
-          subtitle={`${CONNECTION_WORDS[connectionPath(window.location.hostname)]} · lock, unpair, version`}
+          subtitle={`${CONNECTION_WORDS[connectionPath(window.location.hostname)]} · security and versions`}
           chevron
           onClick={() => push('/more/phone')}
         />

@@ -22,6 +22,10 @@ import '@/styles/themes/light.css';
 import '@/styles/themes/warm.css';
 import '@/styles/themes/blonde.css';
 import '@/styles/themes/windows-xp.css';
+import '@/styles/themes/blueprint.css';
+import '@/styles/themes/aurora-glass.css';
+import '@/styles/themes/cassette.css';
+import '@/styles/themes/classic-mono.css';
 import '@/styles/themes/light-overrides.css';
 
 // Identify this device on every same-origin request. Must run BEFORE any

@@ -68,7 +68,7 @@
 .rowDiffers {
   position: relative; /* holds its visually hidden words */
   flex: none;
-  color: color-mix(in srgb, var(--accent-orange) 60%, var(--text-primary));
+  color: color-mix(in srgb, var(--accent-orange) 35%, var(--text-primary));
   font-weight: 700;
 }
 

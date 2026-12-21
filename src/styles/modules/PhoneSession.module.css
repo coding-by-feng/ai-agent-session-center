@@ -53,7 +53,6 @@
 .iconBtn:disabled,
 .toolsBtn:disabled,
 .key:disabled,
-.sendBtn:disabled,
 .bannerBtn:disabled,
 .sheetItem:disabled {
   opacity: 0.45;
@@ -324,6 +323,7 @@
   font-weight: 700;
   cursor: pointer;
 }
+.sendBtn:disabled { color: var(--readable-secondary); background: var(--bg-subtle); border: 1px dashed var(--control-line); cursor: not-allowed; }
 .sendBtn:hover:not(:disabled) { background: color-mix(in srgb, var(--accent-cyan) 32%, var(--bg-card)); }
 .sendBtn:active:not(:disabled) { transform: scale(0.96); }
 

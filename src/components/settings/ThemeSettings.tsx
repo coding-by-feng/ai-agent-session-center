@@ -1,3 +1,4 @@
+import ThemePreview from '@/components/ui/ThemePreview';
 import { useSettingsStore, THEMES, type ThemeName } from '@/stores/settingsStore';
 import { ROBOT_MODEL_TYPES, getModelLabel, getModelDescription, type RobotModelType } from '@/lib/robotModelMeta';
 import { IS_LITE } from '@/lib/edition';
@@ -30,13 +31,10 @@ export default function ThemeSettings() {
               key={t.name}
               className={`${styles.themeSwatch}${themeName === t.name ? ` ${styles.active}` : ''}`}
               onClick={() => setThemeName(t.name as ThemeName)}
+              aria-pressed={themeName === t.name}
               title={t.label}
             >
-              <div className={styles.swatchColors}>
-                {t.colors.map((color, i) => (
-                  <span key={i} style={{ background: color }} />
-                ))}
-              </div>
+              <ThemePreview name={t.name} className={styles.swatchColors} />
               <span className={styles.swatchLabel}>{t.label}</span>
             </button>
           ))}

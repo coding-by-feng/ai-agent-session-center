@@ -10,7 +10,7 @@ import {
 } from '@/types/terminal';
 
 // ---------------------------------------------------------------------------
-// Theme definitions (matching original 9 themes)
+// Dashboard and phone themes in picker order
 // ---------------------------------------------------------------------------
 
 export type ThemeName =
@@ -23,6 +23,10 @@ export type ThemeName =
   | 'monokai'
   | 'light'
   | 'blonde'
+  | 'blueprint'
+  | 'aurora-glass'
+  | 'cassette'
+  | 'classic-mono'
   | 'windows-xp';
 
 export interface ThemeDefinition {
@@ -32,9 +36,9 @@ export interface ThemeDefinition {
 }
 
 export const THEMES: ThemeDefinition[] = [
-  { name: 'command-center', label: 'Command Center', colors: ['#0a0a1a', '#00e5ff', '#ff9100'] },
+  { name: 'command-center', label: 'Command Center', colors: ['#0d1017', '#65deff', '#ff9100'] },
   { name: 'cyberpunk', label: 'Cyberpunk', colors: ['#0d0221', '#ff00ff', '#00ffff'] },
-  { name: 'warm', label: 'Warm', colors: ['#faf6f1', '#d97706', '#b87333'] },
+  { name: 'warm', label: 'Warm', colors: ['#faf6f1', '#a32e1a', '#b87333'] },
   { name: 'dracula', label: 'Dracula', colors: ['#282a36', '#bd93f9', '#50fa7b'] },
   { name: 'solarized', label: 'Solarized', colors: ['#002b36', '#2aa198', '#cb4b16'] },
   { name: 'nord', label: 'Nord', colors: ['#2e3440', '#88c0d0', '#d08770'] },
@@ -42,6 +46,10 @@ export const THEMES: ThemeDefinition[] = [
   { name: 'light', label: 'Light', colors: ['#f0f2f5', '#0ea5e9', '#3b82f6'] },
   { name: 'blonde', label: 'Blonde', colors: ['#fdf8ef', '#ca8a04', '#a16207'] },
   { name: 'windows-xp', label: 'Windows XP', colors: ['#ece9d8', '#0a5fd6', '#2e7d27'] },
+  { name: 'blueprint', label: 'Blueprint', colors: ['#062958', '#d1ff52', '#63f4ff'] },
+  { name: 'aurora-glass', label: 'Aurora Glass', colors: ['#101529', '#88ffe1', '#79f3ee'] },
+  { name: 'cassette', label: 'Cassette Futurism', colors: ['#ebe1cb', '#913400', '#954000'] },
+  { name: 'classic-mono', label: 'Classic Mono', colors: ['#f4f4f4', '#151515', '#222222'] },
 ];
 
 // ---------------------------------------------------------------------------

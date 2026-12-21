@@ -196,23 +196,23 @@
 .chipOk,
 .cov_scanned {
   background: color-mix(in srgb, var(--accent-green) 14%, transparent);
-  color: color-mix(in srgb, var(--accent-green) 65%, var(--text-primary));
+  color: color-mix(in srgb, var(--accent-green) 30%, var(--text-primary));
 }
 .chipWarn,
 .sev_warning,
 .cov_failed,
 .cov_inaccessible {
   background: color-mix(in srgb, var(--accent-orange) 14%, transparent);
-  color: color-mix(in srgb, var(--accent-orange) 65%, var(--text-primary));
+  color: color-mix(in srgb, var(--accent-orange) 30%, var(--text-primary));
 }
 .chipError,
 .sev_error {
   background: color-mix(in srgb, var(--accent-red) 14%, transparent);
-  color: color-mix(in srgb, var(--accent-red) 65%, var(--text-primary));
+  color: color-mix(in srgb, var(--accent-red) 30%, var(--text-primary));
 }
 .chipOrigin {
   background: color-mix(in srgb, var(--accent-purple) 14%, transparent);
-  color: color-mix(in srgb, var(--accent-purple) 70%, var(--text-primary));
+  color: color-mix(in srgb, var(--accent-purple) 30%, var(--text-primary));
 }
 /* Made by Anthropic or OpenAI — the publisher chip beside the origin chip. */
 .chipOfficial {
@@ -306,10 +306,10 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
-  padding: 8px 12px;
+  padding: 12px;
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
-  border-radius: 6px;
+  border-radius: var(--ui-radius);
   color: inherit;
   font: inherit;
   text-align: left;
@@ -324,8 +324,7 @@
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
-  font-size: 12px;
-  font-weight: 700;
+  font: 650 14px/1.4 var(--ui-heading);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

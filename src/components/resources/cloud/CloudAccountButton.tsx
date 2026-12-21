@@ -6,7 +6,7 @@
  *
  *   Library · Projects · Machines                ☁ kason-mac   ⟳ Rescan
  */
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import Button from '@/components/ui/Button';
 import EmptyState from '@/components/ui/EmptyState';
 import Modal from '@/components/ui/Modal';
@@ -16,6 +16,13 @@ import type { CloudStatus } from '@/types/cloud';
 import styles from '@/styles/modules/CloudResources.module.css';
 import { useCloudSession } from './cloudSession';
 
+import { PAGE_CENTER, REQUEST_USER_CENTER } from '@/components/layout/userCenterEvents';
+import { usePresenceStore, isLocalDevice } from '@/stores/presenceStore';
+import { getClientId } from '@/lib/deviceIdentity';
+import { IS_LITE } from '@/lib/edition';
+import { hostedParent } from '@/lib/hosted';
+
+const UserCenter = IS_LITE ? null : lazy(() => import('@/components/layout/UserCenter'));
 const CloudAccountPanel = lazy(() => import('./CloudAccountPanel'));
 
 export const CLOUD_ACCOUNT_MODAL_ID = 'cloud-account';
@@ -45,6 +52,23 @@ export default function CloudAccountButton({
   const { status, loaded, error } = useCloudSession();
   const activeModal = useUiStore((s) => s.activeModal);
   const openModal = useUiStore((s) => s.openModal);
+  // The header reuses this page's provider rather than creating a second
+  // status poll or applying a change outside the page's account epoch.
+  const local = usePresenceStore((s) => isLocalDevice(s.devices, getClientId()));
+  const allowCenter = !IS_LITE && local && !hostedParent();
+  useEffect(() => {
+    if (!allowCenter) return;
+    const claim = (event: Event) => {
+      event.preventDefault();
+      openModal(PAGE_CENTER);
+    };
+    document.addEventListener(REQUEST_USER_CENTER, claim);
+    return () => {
+      document.removeEventListener(REQUEST_USER_CENTER, claim);
+      const ui = useUiStore.getState();
+      if (ui.activeModal === PAGE_CENTER) ui.closeModal();
+    };
+  }, [allowCenter, openModal]);
   const words = label ?? accountWords(status, loaded, Boolean(error));
   return (
     <>
@@ -58,6 +82,9 @@ export default function CloudAccountButton({
       >
         <span className={styles.accountName}>{words.text}</span>
       </Button>
+      {UserCenter && allowCenter && activeModal === PAGE_CENTER && (
+        <Suspense fallback={null}><UserCenter inPage onClose={onClose} /></Suspense>
+      )}
       {activeModal === CLOUD_ACCOUNT_MODAL_ID && (
         // .dialog caps it at the window's height and scrolls inside: the account panel is taller
         // than most windows, and Modal alone let its title and close button run off the top.

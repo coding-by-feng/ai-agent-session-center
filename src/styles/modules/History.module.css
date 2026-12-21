@@ -289,10 +289,10 @@
    and none is hidden at any width (two classes beat the width rules above). */
 .list.cardGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 304px), 1fr));
+  gap: 16px;
 }
-.cardGrid .row { align-items: flex-start; padding: 4px 4px 4px 0; }
+.cardGrid .row { align-items: flex-start; padding: 8px 8px 8px 0; border-radius: var(--ui-radius); box-shadow: var(--ui-depth); }
 .cardGrid .rowOpen {
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas:
@@ -303,7 +303,7 @@
   row-gap: 4px;
   border-radius: 5px;
 }
-.cardGrid .rowTitle { grid-area: title; white-space: normal; }
+.cardGrid .rowTitle { grid-area: title; white-space: normal; font: 650 16px/1.35 var(--ui-heading); }
 .cardGrid .rowProject { grid-area: project; display: block; }
 .cardGrid .rowStatus { grid-area: status; justify-self: end; }
 .cardGrid .rowDate { grid-area: date; display: block; }
@@ -311,7 +311,7 @@
 .cardGrid .rowPrompts { grid-area: prompts; display: block; text-align: left; }
 .cardGrid .rowTools { grid-area: tools; display: block; }
 /* Delete set 8px from Resume (the row's gap is 4px). */
-.cardGrid .row > :last-child { margin-left: 4px; }
+.cardGrid .row > :last-child { margin-left: 8px; }
 
 @media (max-width: 480px), (max-height: 480px) and (pointer: coarse) {
   .view { padding: 8px 16px; }

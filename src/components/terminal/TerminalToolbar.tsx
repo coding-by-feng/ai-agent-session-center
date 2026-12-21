@@ -3,6 +3,7 @@
  * fullscreen toggle, and reconnect.
  */
 import { useMemo, useRef } from 'react';
+import { THEMES as appThemes, useSettingsStore } from '@/stores/settingsStore';
 import { getThemeNames } from './themes';
 import Select from '@/components/ui/Select';
 import type { SelectOption } from '@/components/ui/Select';
@@ -427,23 +428,28 @@ export default function TerminalToolbar({
     ...tooltips.termVoiceBlocked,
     description: `A call is live with ${voiceBlockedBy ?? 'a session'}. End it to use voice input here.`,
   };
+  const appearance = useSettingsStore((state) => state.themeName);
   const themeOptions = useMemo<SelectOption[]>(() => [
-    { value: 'auto', label: 'Auto' },
+    { value: 'auto', label: `Auto (${appThemes.find(t => t.name === appearance)?.label ?? appearance})` },
     ...getThemeNames().map((name) => ({
       value: name,
-      label: name.charAt(0).toUpperCase() + name.slice(1),
+      label: name === 'windows-xp' ? 'Windows XP Console'
+        : name === 'github-dark' ? 'GitHub Dark'
+        : name === 'solarized-dark' ? 'Solarized Dark'
+        : name.charAt(0).toUpperCase() + name.slice(1),
     })),
-  ], []);
+  ], [appearance]);
 
   return (
     <div className={styles.toolbar}>
-      <Tooltip {...tooltips.termThemePicker}>
-        <Select
-          value={themeName}
-          onChange={onThemeChange}
-          options={themeOptions}
-        />
-      </Tooltip>
+      <Select
+        className={styles.themePicker}
+        ariaLabel={tooltips.termThemePicker.label}
+        title={tooltips.termThemePicker.description}
+        value={themeName}
+        onChange={onThemeChange}
+        options={themeOptions}
+      />
 
       {/* The wrapper is hidden with its key: an empty Tooltip span still took a flex gap on a desktop. */}
       <Tooltip {...tooltips.termSendEsc} triggerClassName={styles.touchOnlyBtn}>
@@ -517,6 +523,7 @@ export default function TerminalToolbar({
           <button
             className={`${styles.toolbarBtn} ${wrapMode === 'pan' ? styles.autoScrollActiveBtn : ''}`}
             onClick={onToggleWrapMode}
+            aria-pressed={wrapMode === 'pan'}
             aria-label={(wrapMode === 'wrap' ? tooltips.termWrapOn : tooltips.termWrapOff).label}
           >
             <WrapModeIcon wrapping={wrapMode === 'wrap'} />
@@ -529,6 +536,7 @@ export default function TerminalToolbar({
           <button
             className={`${styles.toolbarBtn} ${autoScrollEnabled ? styles.autoScrollActiveBtn : ''}`}
             onClick={onToggleAutoScroll}
+            aria-pressed={!!autoScrollEnabled}
             aria-label={(autoScrollEnabled ? tooltips.termAutoScrollOn : tooltips.termAutoScrollOff).label}
           >
             <AutoScrollIcon enabled={autoScrollEnabled} />

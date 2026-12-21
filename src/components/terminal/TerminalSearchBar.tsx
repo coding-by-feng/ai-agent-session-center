@@ -23,6 +23,7 @@ import {
   type SearchResults,
 } from '@/lib/terminalSearch';
 import { isMac } from '@/lib/shortcutKeys';
+import IconButton from '@/components/ui/IconButton';
 import styles from '@/styles/modules/TerminalSearchBar.module.css';
 
 export interface TerminalSearchState {
@@ -166,37 +167,21 @@ export default function TerminalSearchBar({
         />
       </label>
       <span className={styles.count} role="status" aria-live="polite">{count}</span>
-      <button
-        type="button"
-        className={styles.toggle}
-        aria-pressed={caseSensitive}
-        aria-label="Match case"
-        title="Match case"
-        onClick={() => onChange({ caseSensitive: !caseSensitive })}
-      >
+      <IconButton label="Match case" pressed={caseSensitive} onClick={() => onChange({ caseSensitive: !caseSensitive })}>
         Aa
-      </button>
-      <button
-        type="button"
-        className={styles.toggle}
-        aria-pressed={regex}
-        aria-label="Use regular expression"
-        title="Use regular expression"
-        onClick={() => onChange({ regex: !regex })}
-      >
+      </IconButton>
+      <IconButton label="Use regular expression" pressed={regex} onClick={() => onChange({ regex: !regex })}>
         .*
-      </button>
-      <button type="button" className={styles.btn} aria-label="Previous match (Shift+Enter)" title="Previous match (Shift+Enter)"
-        disabled={nothing} onClick={() => step(true)}>
+      </IconButton>
+      <IconButton label="Previous match (Shift+Enter)" disabled={nothing} onClick={() => step(true)}>
         <ChevronIcon up />
-      </button>
-      <button type="button" className={styles.btn} aria-label="Next match (Enter)" title="Next match (Enter)"
-        disabled={nothing} onClick={() => step(false)}>
+      </IconButton>
+      <IconButton label="Next match (Enter)" disabled={nothing} onClick={() => step(false)}>
         <ChevronIcon up={false} />
-      </button>
-      <button type="button" className={styles.btn} aria-label="Close find (Esc)" title="Close find (Esc)" onClick={onClose}>
+      </IconButton>
+      <IconButton label="Close find (Esc)" onClick={onClose}>
         <CloseIcon />
-      </button>
+      </IconButton>
     </div>
     </div>
   );

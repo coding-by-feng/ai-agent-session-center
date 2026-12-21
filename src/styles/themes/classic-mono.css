@@ -1,0 +1,39 @@
+/* Classic Mono */
+body[data-theme="classic-mono"] {
+  color-scheme: light;
+  --bg-primary: #f4f4f4;
+  --bg-card: #ffffff;
+  --bg-card-hover: #eaeaea;
+  --bg-panel: #ffffff;
+  --bg-header: #ffffff;
+  --border-glow: #151515;
+  --border-subtle: rgba(0, 0, 0, .14);
+  --border-faint: rgba(0, 0, 0, .07);
+  --border-subtle-strong: rgba(0, 0, 0, .25);
+  --border-accent: rgba(21, 21, 21, .25);
+  --border-accent-strong: rgba(21, 21, 21, .5);
+  --bg-accent: rgba(21, 21, 21, .08);
+  --bg-accent-strong: rgba(21, 21, 21, .14);
+  --bg-subtle: rgba(0, 0, 0, .04);
+  --bg-subtle-strong: rgba(0, 0, 0, .08);
+  --glow-accent: rgba(21, 21, 21, .1);
+  --glow-accent-strong: rgba(21, 21, 21, .2);
+  --inset-highlight: rgba(255, 255, 255, .12);
+  --inset-highlight-faint: rgba(255, 255, 255, .06);
+  --accent-cyan: #151515;
+  --accent-orange: #222222;
+  --accent-green: #252525;
+  --accent-red: #151515;
+  --accent-purple: #202020;
+  --accent-yellow: #111111;
+  --text-primary: #101010;
+  --text-secondary: #303030;
+  --text-dim: #484848;
+  --mute-bg: rgba(244, 244, 244, .85);
+  --overlay-bg: rgba(0, 0, 0, .5);
+  --selection-text: #ffffff;
+  --ui-radius: 2px;
+  --ui-depth: 3px 3px 0 #111;
+  --ui-face: var(--font-mono);
+  --board-art: radial-gradient(#1313134a .7px, transparent .8px) 0 0 / 4px 4px;
+}

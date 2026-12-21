@@ -10,7 +10,8 @@ import { FitAddon } from '@xterm/addon-fit';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { CanvasAddon } from '@xterm/addon-canvas';
 import { SearchAddon } from '@xterm/addon-search';
-import { resolveTheme } from '@/components/terminal/themes';
+import { THEMES as terminalThemes } from '@/components/terminal/themes';
+import { phoneTerminalTheme } from '@/lib/chat/phoneThemes';
 import { useUiStore } from '@/stores/uiStore';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useWsStore } from '@/stores/wsStore';
@@ -661,6 +662,19 @@ function forceCanvasRepaint(
 // Hook
 // ---------------------------------------------------------------------------
 
+/** Repaint in place. Fullscreen moves the xterm element into a separate
+ * host, leaving the normal container mounted underneath. */
+function paintTerminal(active: ActiveTerminal | null, container: HTMLElement | null, theme: ITheme) {
+  if (active) active.term.options.theme = theme;
+  const host = active?.term.element?.parentElement;
+  if (host && host !== container) host.style.background = theme.background ?? '';
+  if (container) container.style.background = theme.background ?? '';
+}
+
+function resolveTheme(name: string, appTheme: string): ITheme {
+  return Object.hasOwn(terminalThemes, name) ? terminalThemes[name] : phoneTerminalTheme(appTheme);
+}
+
 export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFindRequest, sshHost = null, remote = false }: UseTerminalOptions): UseTerminalReturn {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const activeRef = useRef<ActiveTerminal | null>(null);
@@ -729,6 +743,7 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
   /** Saved scroll offsets (lines above bottom) per terminalId — restored after session switch */
   const savedScrollRef = useRef<Map<string, number>>(new Map());
   const themeNameRef = useRef(themeName);
+  const appTheme = useSettingsStore((s) => s.themeName);
   const paletteRef = useRef(palette);
   const wsRef = useRef(ws);
   /** The `/` list's view of typing (setInputTap); read by handlers installed once per terminal. */
@@ -787,14 +802,12 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
     themeNameRef.current = themeName;
   }, [themeName]);
 
-  // An explicit palette follows its owner live (the phone's theme picker).
+  // Explicit phone colours win over desktop preferences. Desktop Auto
+  // follows the same palette rules without replacing the terminal or PTY.
   useEffect(() => {
     paletteRef.current = palette;
-    if (!palette) return;
-    const active = activeRef.current;
-    if (active) active.term.options.theme = palette;
-    if (containerRef.current) containerRef.current.style.background = palette.background || '';
-  }, [palette]);
+    paintTerminal(activeRef.current, containerRef.current, palette ?? resolveTheme(themeNameRef.current, appTheme));
+  }, [palette, appTheme, themeName]);
 
   useEffect(() => {
     projectPathRef.current = projectPath;
@@ -899,18 +912,10 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
       const container: HTMLDivElement = containerOrNull;
       container.innerHTML = '';
 
-      // Restore theme
-      const savedTheme = (() => {
-        try {
-          return localStorage.getItem('terminal-theme') || 'auto';
-        } catch {
-          return 'auto';
-        }
-      })();
-      themeNameRef.current = savedTheme;
-
-      const theme = paletteRef.current ?? resolveTheme(savedTheme);
-      container.style.background = theme.background || '';
+      // The caller owns the choice shown in the toolbar. A different
+      // window may have changed the saved default since this one opened.
+      const theme = paletteRef.current ?? resolveTheme(themeNameRef.current, useSettingsStore.getState().themeName);
+      container.style.background = theme.background ?? '';
 
       // Clear stale pending output for this terminal
       pendingOutputRef.current.delete(terminalId);
@@ -1002,7 +1007,7 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
           fontWeightBold: '700',
           lineHeight: 1.15,
           letterSpacing: 0,
-          theme: paletteRef.current ?? resolveTheme(themeNameRef.current),
+          theme: paletteRef.current ?? resolveTheme(themeNameRef.current, useSettingsStore.getState().themeName),
           allowProposedApi: true,
           // OSC 8 hyperlinks otherwise use xterm's built-in confirm() warning.
           // HTTP(S) goes to the browser (Electron's setWindowOpenHandler routes
@@ -1841,6 +1846,7 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
 
     // Move xterm element to new container
     newContainer.appendChild(xtermEl);
+    newContainer.style.background = term.options.theme?.background ?? '';
 
     // Replace resize observer to track new container dimensions (#29: disconnect old before replacing)
     resizeObserver.disconnect();
@@ -1994,16 +2000,14 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
   }, []);
 
   const setThemeFn = useCallback((name: string) => {
+    if (paletteRef.current) return;
     themeNameRef.current = name;
     try {
       localStorage.setItem('terminal-theme', name);
     } catch {
       // ignore
     }
-    if (activeRef.current) {
-      const theme = resolveTheme(name);
-      activeRef.current.term.options.theme = theme;
-    }
+    paintTerminal(activeRef.current, containerRef.current, resolveTheme(name, useSettingsStore.getState().themeName));
   }, []);
 
   // Cleanup on unmount

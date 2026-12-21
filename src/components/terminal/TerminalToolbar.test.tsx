@@ -2,6 +2,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import TerminalToolbar from './TerminalToolbar';
+import { useSettingsStore } from '@/stores/settingsStore';
+import { tooltips } from '@/lib/tooltips';
 
 const base = {
   themeName: 'auto',
@@ -231,5 +233,25 @@ describe('TerminalToolbar — one microphone', () => {
     rerender(<TerminalToolbar {...base} agentVoice="toggle" agentVoiceActive onAgentVoiceToggle={toggle} voiceBlockedBy="KTS review" />);
     fireEvent.click(screen.getByRole('button', { name: 'Stop Codex voice' }));
     expect(toggle).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('TerminalToolbar — appearance', () => {
+  it('names the active Auto palette and preserves the manual picker values', () => {
+    const previous = useSettingsStore.getState().themeName;
+    try {
+      useSettingsStore.setState({ themeName: 'windows-xp' });
+      const onThemeChange = vi.fn();
+      render(<TerminalToolbar {...base} onThemeChange={onThemeChange} />);
+      const field = screen.getByRole('combobox', { name: 'Terminal theme' });
+      expect(field).toHaveTextContent('Auto (Windows XP)');
+      expect(field).toHaveAttribute('title', tooltips.termThemePicker.description);
+      expect(tooltips.termThemePicker.description).not.toContain('per session');
+      fireEvent.click(field);
+      fireEvent.mouseDown(screen.getByRole('option', { name: 'Windows XP Console' }));
+      expect(onThemeChange).toHaveBeenCalledWith('windows-xp');
+    } finally {
+      useSettingsStore.setState({ themeName: previous });
+    }
   });
 });

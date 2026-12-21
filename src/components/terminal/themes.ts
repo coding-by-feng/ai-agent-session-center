@@ -5,11 +5,11 @@ import type { ITheme } from '@xterm/xterm';
 
 export const THEMES: Record<string, ITheme> = {
   default: {
-    background: '#0a0a1a', foreground: '#e0e0e0', cursor: '#e0e0e0', cursorAccent: '#0a0a1a',
-    selectionBackground: 'rgba(0,229,255,0.3)', selectionForeground: '#ffffff',
-    black: '#0a0a1a', red: '#ff5555', green: '#50fa7b', yellow: '#f1fa8c',
-    blue: '#6272a4', magenta: '#ff79c6', cyan: '#00e5ff', white: '#e0e0e0',
-    brightBlack: '#555555', brightRed: '#ff6e6e', brightGreen: '#69ff94',
+    background: '#0d1017', foreground: '#f2f5fa', cursor: '#65deff', cursorAccent: '#0d1017',
+    selectionBackground: 'rgba(101,222,255,0.32)', selectionForeground: '#ffffff',
+    black: '#0d1017', red: '#ff5555', green: '#50fa7b', yellow: '#f1fa8c',
+    blue: '#779cfa', magenta: '#ff79c6', cyan: '#65deff', white: '#f2f5fa',
+    brightBlack: '#85859d', brightRed: '#ff6e6e', brightGreen: '#69ff94',
     brightYellow: '#ffffa5', brightBlue: '#d6acff', brightMagenta: '#ff92df',
     brightCyan: '#a4ffff', brightWhite: '#ffffff',
   },
@@ -25,10 +25,10 @@ export const THEMES: Record<string, ITheme> = {
   monokai: {
     background: '#272822', foreground: '#f8f8f2', cursor: '#f8f8f2', cursorAccent: '#272822',
     selectionBackground: 'rgba(73,72,62,0.6)', selectionForeground: '#ffffff',
-    black: '#272822', red: '#f92672', green: '#a6e22e', yellow: '#f4bf75',
-    blue: '#66d9ef', magenta: '#ae81ff', cyan: '#a1efe4', white: '#f8f8f2',
-    brightBlack: '#75715e', brightRed: '#f92672', brightGreen: '#a6e22e',
-    brightYellow: '#f4bf75', brightBlue: '#66d9ef', brightMagenta: '#ae81ff',
+    black: '#272822', red: '#ff5b8e', green: '#a6e22e', yellow: '#f4bf75',
+    blue: '#84aaff', magenta: '#ae81ff', cyan: '#a1efe4', white: '#f8f8f2',
+    brightBlack: '#a7a498', brightRed: '#ff5b8e', brightGreen: '#a6e22e',
+    brightYellow: '#f4bf75', brightBlue: '#a5c1ff', brightMagenta: '#ae81ff',
     brightCyan: '#a1efe4', brightWhite: '#f9f8f5',
   },
   dracula: {
@@ -36,26 +36,26 @@ export const THEMES: Record<string, ITheme> = {
     selectionBackground: 'rgba(68,71,90,0.6)', selectionForeground: '#ffffff',
     black: '#21222c', red: '#ff5555', green: '#50fa7b', yellow: '#f1fa8c',
     blue: '#bd93f9', magenta: '#ff79c6', cyan: '#8be9fd', white: '#f8f8f2',
-    brightBlack: '#6272a4', brightRed: '#ff6e6e', brightGreen: '#69ff94',
+    brightBlack: '#90a0cf', brightRed: '#ff6e6e', brightGreen: '#69ff94',
     brightYellow: '#ffffa5', brightBlue: '#d6acff', brightMagenta: '#ff92df',
     brightCyan: '#a4ffff', brightWhite: '#ffffff',
   },
   'solarized-dark': {
     background: '#002b36', foreground: '#839496', cursor: '#839496', cursorAccent: '#002b36',
-    selectionBackground: 'rgba(7,54,66,0.6)', selectionForeground: '#93a1a1',
-    black: '#073642', red: '#dc322f', green: '#859900', yellow: '#b58900',
-    blue: '#268bd2', magenta: '#d33682', cyan: '#2aa198', white: '#eee8d5',
-    brightBlack: '#586e75', brightRed: '#cb4b16', brightGreen: '#586e75',
-    brightYellow: '#657b83', brightBlue: '#839496', brightMagenta: '#6c71c4',
+    selectionBackground: 'rgba(62,159,192,0.32)', selectionForeground: '#fdf6e3',
+    black: '#073642', red: '#f16c64', green: '#859900', yellow: '#b58900',
+    blue: '#3b9fe3', magenta: '#f269a4', cyan: '#2aa198', white: '#eee8d5',
+    brightBlack: '#93a1a1', brightRed: '#ff8361', brightGreen: '#a9c548',
+    brightYellow: '#d4b557', brightBlue: '#839496', brightMagenta: '#af99e3',
     brightCyan: '#93a1a1', brightWhite: '#fdf6e3',
   },
   nord: {
     background: '#2e3440', foreground: '#d8dee9', cursor: '#d8dee9', cursorAccent: '#2e3440',
     selectionBackground: 'rgba(67,76,94,0.6)', selectionForeground: '#eceff4',
-    black: '#3b4252', red: '#bf616a', green: '#a3be8c', yellow: '#ebcb8b',
-    blue: '#81a1c1', magenta: '#b48ead', cyan: '#88c0d0', white: '#e5e9f0',
-    brightBlack: '#4c566a', brightRed: '#bf616a', brightGreen: '#a3be8c',
-    brightYellow: '#ebcb8b', brightBlue: '#81a1c1', brightMagenta: '#b48ead',
+    black: '#3b4252', red: '#ee9198', green: '#a3be8c', yellow: '#ebcb8b',
+    blue: '#81a1c1', magenta: '#c2a2bc', cyan: '#88c0d0', white: '#e5e9f0',
+    brightBlack: '#a5acbb', brightRed: '#ee9198', brightGreen: '#a3be8c',
+    brightYellow: '#ebcb8b', brightBlue: '#81a1c1', brightMagenta: '#c2a2bc',
     brightCyan: '#8fbcbb', brightWhite: '#eceff4',
   },
   // The XP-era cmd.exe palette: silver-on-black with the classic 16 console colors.
@@ -79,75 +79,27 @@ export const THEMES: Record<string, ITheme> = {
   },
 };
 
-/** Parse a hex color (#rgb or #rrggbb) into [r, g, b]. Returns null on failure. */
-function parseHex(hex: string): [number, number, number] | null {
-  const m = hex.match(/^#([0-9a-f]{3,8})$/i);
-  if (!m) return null;
-  const h = m[1];
-  if (h.length === 3) return [parseInt(h[0]+h[0],16), parseInt(h[1]+h[1],16), parseInt(h[2]+h[2],16)];
-  if (h.length >= 6) return [parseInt(h.slice(0,2),16), parseInt(h.slice(2,4),16), parseInt(h.slice(4,6),16)];
-  return null;
-}
-
-/** Relative luminance (0 = black, 1 = white). */
-function luminance(hex: string): number {
-  const rgb = parseHex(hex);
-  if (!rgb) return 0;
-  const [r, g, b] = rgb.map((c) => {
-    const s = c / 255;
-    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-/** True when the background is perceptually light. */
-function isLightBackground(hex: string): boolean {
-  return luminance(hex) > 0.4;
-}
-
-export function buildAutoTheme(): ITheme {
-  const s = getComputedStyle(document.body);
-  const v = (name: string) => s.getPropertyValue(name).trim();
-
-  const bg = v('--bg-primary') || THEMES.default.background!;
-  const fg = v('--text-primary') || THEMES.default.foreground!;
-  const light = isLightBackground(bg);
-
-  return {
-    background: bg,
-    foreground: fg,
-    cursor: fg,
-    cursorAccent: bg,
-    // Light bg: opaque accent selection with white text; dark bg: translucent overlay
-    selectionBackground: light
-      ? (v('--accent-cyan') || '#0284c7')
-      : 'rgba(0,229,255,0.30)',
-    selectionForeground: '#ffffff',
-    black: bg,
-    red: v('--accent-red') || THEMES.default.red,
-    green: v('--accent-green') || THEMES.default.green,
-    yellow: v('--accent-orange') || THEMES.default.yellow,
-    blue: v('--accent-cyan') || THEMES.default.blue,
-    magenta: v('--accent-purple') || THEMES.default.magenta,
-    cyan: v('--accent-cyan') || THEMES.default.cyan,
-    white: fg,
-    brightBlack: v('--text-dim') || THEMES.default.brightBlack,
-    brightRed: v('--accent-red') || THEMES.default.brightRed,
-    brightGreen: v('--accent-green') || THEMES.default.brightGreen,
-    brightYellow: v('--accent-orange') || THEMES.default.brightYellow,
-    brightBlue: v('--accent-cyan') || THEMES.default.brightBlue,
-    brightMagenta: v('--accent-purple') || THEMES.default.brightMagenta,
-    brightCyan: v('--accent-cyan') || THEMES.default.brightCyan,
-    brightWhite: light ? '#1e293b' : '#ffffff',
-  };
+/** The desktop picker stores a default for this browser profile, never an agent or session id. */
+export function readTerminalTheme(): string {
+  try {
+    const saved = localStorage.getItem('terminal-theme');
+    return saved && Object.hasOwn(THEMES, saved) ? saved : 'auto';
+  } catch {
+    return 'auto';
+  }
 }
 
 export function getThemeNames(): string[] {
   return Object.keys(THEMES);
 }
 
-export function resolveTheme(themeName: string): ITheme {
-  if (themeName === 'auto') return buildAutoTheme();
-  return THEMES[themeName] || THEMES.default;
-}
-
+/** Cassette's instrument display is deliberately dark inside a light console. */
+export const CASSETTE_DISPLAY: ITheme = {
+  background: '#201a15', foreground: '#ffe3ac', cursor: '#ffad4c', cursorAccent: '#201a15',
+  selectionBackground: 'rgba(255,168,45,0.34)', selectionForeground: '#fff9e9',
+  black: '#100d09', red: '#ff8a70', green: '#ace67b', yellow: '#ffc058',
+  blue: '#9fbcfa', magenta: '#dfa3ec', cyan: '#89d8c7', white: '#ffe3ac',
+  brightBlack: '#bda78c', brightRed: '#ffb29e', brightGreen: '#caff90',
+  brightYellow: '#ffdc80', brightBlue: '#bbd4ff', brightMagenta: '#fbbeef',
+  brightCyan: '#b6f7dc', brightWhite: '#fff9e9',
+};

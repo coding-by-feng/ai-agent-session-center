@@ -3,10 +3,8 @@
  * control lock shown in SessionControlBar.
  *
  * The panel is portaled to <body> as position: fixed, so its z-index competes
- * with full-screen overlays rather than with its own NavBar row — hence 10060,
- * in the same 10000+ band as Tooltip (10000) and SelectionPopup (10050).
- * Dropping it to a "reasonable-looking" small value would render it behind
- * .detailOverlay (100) and make the chip look like a dead button.
+ * with full-screen overlays rather than with its own NavBar row. Use the same
+ * portal layer as the device row menus so later menus stay on top.
  */
 
 .chip {
@@ -67,7 +65,7 @@
 
 .panel {
   position: fixed;
-  z-index: 10060;
+  z-index: var(--z-portal-menu);
   /* The component clamps using PANEL_WIDTH (320). This project sets no global
      box-sizing, so without border-box the rendered box would be 320 + 24 padding
      + 2 border = 346 and the clamp would let the panel overrun the right edge by
@@ -128,7 +126,7 @@
 .device {
   display: flex;
   align-items: flex-start;
-  gap: 9px;
+  gap: 8px;
 }
 
 .deviceIcon {
@@ -185,6 +183,7 @@
    monospace so it reads as a technical value rather than competing with the
    device's name/status for attention. */
 .deviceAddress {
+  overflow-wrap: break-word;
   color: var(--text-secondary);
   font-family: var(--font-mono);
   font-size: 10px;
@@ -270,8 +269,33 @@
 }
 
 .releaseBtn:hover {
-  border-color: var(--accent-orange, #ff9f43);
-  color: var(--accent-orange, #ff9f43);
+  border-color: var(--accent-text);
+  color: var(--accent-text);
+}
+
+:is(.releaseBtn, .chip, .copyBtn):active:not(:disabled) {
+  background: var(--bg-accent-strong);
+}
+
+:is(.releaseBtn, .chip, .copyBtn):focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+:is(.releaseBtn, .chip, .copyBtn):disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (pointer: coarse), (max-width: 480px) {
+  .releaseBtn, .chip, .copyBtn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .releaseBtn, .chip, .copyBtn { transition: none; }
 }
 
 /* --------------------------------------------- per-session control lock */

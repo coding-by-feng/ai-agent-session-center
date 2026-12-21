@@ -81,14 +81,14 @@
 /* The edge is the priority; a due date that needs you says so in its chip. */
 .card {
   --prio-dot: var(--text-secondary);
-  --ag-icon: color-mix(in srgb, var(--text-secondary) 70%, var(--bg-card));
+  --ag-icon: var(--readable-secondary);
   position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
   width: 100%;
   min-width: 0;
-  padding: 12px 8px 4px 8px;
+  padding: 16px 12px 8px;
   background: var(--bg-card);
   border: 1px solid var(--border-subtle-strong);
   border-radius: 8px;
@@ -136,7 +136,7 @@
   overflow-wrap: anywhere;
   line-height: 1.5;
 }
-.title { -webkit-line-clamp: 4; line-clamp: 4; color: var(--text-primary); font-size: 13px; font-weight: 500; }
+.title { -webkit-line-clamp: 4; line-clamp: 4; color: var(--text-primary); font: 650 15px/1.4 var(--ui-heading); }
 .description { -webkit-line-clamp: 2; line-clamp: 2; color: color-mix(in srgb, var(--text-primary) 60%, var(--text-secondary)); font-size: 12px; }
 .completed .title { color: var(--text-secondary); text-decoration: line-through; }
 .completed { box-shadow: none; }

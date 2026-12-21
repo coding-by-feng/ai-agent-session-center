@@ -58,6 +58,8 @@ it('disconnect_keeps_local_library and does not activate notes', async () => {
   );
   expect(await screen.findByText(/Cloud · disconnected/)).toBeInTheDocument();
   expect(screen.getByText(/Local resources and saved notes remain/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Sync notes now' })).not.toBeInTheDocument();
+  expect(screen.queryByText(/Available account: None/)).not.toBeInTheDocument();
   expect(activate).not.toHaveBeenCalled();
 });
 
@@ -252,11 +254,42 @@ it('a status failure is reported without inventing a connection', async () => {
   expect(
     (await screen.findByText('Cloud is unreachable')).closest('[role="alert"]'),
   ).not.toBeNull();
-  expect(screen.getByText(/Cloud · disconnected/)).toBeInTheDocument();
+  expect(screen.queryByText(/Cloud · disconnected/)).not.toBeInTheDocument();
 });
 it('has no Reconnect of its own: the pairing form is right below the status line', async () => {
   vi.mocked(cloudApi.status).mockResolvedValue({ connection: binding, state: 'revoked', lastError: 'revoked' });
   show();
   await screen.findByText(/Cloud · revoked/);
   expect(screen.queryByRole('button', { name: 'Reconnect' })).not.toBeInTheDocument();
+});
+
+it('shows one account identity and separates the device actions from the sync status', async () => {
+  vi.mocked(cloudApi.status).mockResolvedValue({
+    connection: { ...binding, accountEmail: 'owner@example.com' }, state: 'connected', lastError: null,
+  });
+  show();
+  await screen.findByText(/Cloud · connected/);
+  expect(screen.getAllByText(/owner@example.com/)).toHaveLength(1);
+  const actions = within(screen.getByRole('group', { name: 'Device access' }));
+  expect(actions.getByRole('button', { name: 'Disconnect' })).toBeInTheDocument();
+  expect(actions.getByRole('button', { name: 'Revoke this device' })).toBeInTheDocument();
+});
+
+it('does not report disconnected or offer sign-in after an initial failed read', async () => {
+  vi.mocked(cloudApi.status).mockRejectedValue(new Error('Offline'));
+  show();
+  await screen.findByRole('button', { name: 'Retry connection status' });
+  expect(screen.queryByText(/Cloud · disconnected/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Refresh connection' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Sign in' })).not.toBeInTheDocument();
+});
+
+it('preserves an unfinished pairing form through a temporary status failure', async () => {
+  vi.mocked(cloudApi.status).mockResolvedValue({ connection: null, state: 'disconnected', lastError: null });
+  show();
+  fireEvent.change(await screen.findByLabelText("This Mac's name"), { target: { value: 'Studio' } });
+  vi.mocked(cloudApi.status).mockRejectedValueOnce(new Error('Offline'));
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh connection' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry connection status' }));
+  expect(await screen.findByLabelText("This Mac's name")).toHaveValue('Studio');
 });

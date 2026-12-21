@@ -18,13 +18,13 @@
 
 .panel {
   background: var(--bg-panel); border: 2px solid var(--border-accent);
-  border-radius: 12px; padding: 24px; max-width: 400px; width: 90%;
+  border-radius: var(--ui-radius); padding: 24px; max-width: 400px; width: 90%;
   box-shadow: 0 0 60px rgba(0, 0, 0, 0.5);
 }
-.panel h3 { font-size: 14px; color: var(--text-primary); margin-bottom: 12px; }
+.panel h3 { font: 700 16px/1.4 var(--ui-heading); color: var(--text-primary); margin-bottom: 12px; }
 .panel p { font-size: 12px; color: var(--text-secondary); margin-bottom: 16px; line-height: 1.6; }
 
-.actions { display: flex; gap: 12px; justify-content: flex-end; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 /* A thin rule that sets a destructive action apart from its group (the kill dialog's KILL after ARCHIVE). */
 .actionDivider { align-self: stretch; width: 1px; margin: 4px 0; background: var(--border-subtle); }
 
@@ -322,3 +322,10 @@
 /* Up to four agents (Nov 29 2026): they wrap two to a row rather than squeeze a label. */
 .cliChoice { display: flex; flex-wrap: wrap; gap: 8px; }
 .cliChoice > button { flex: 1 1 128px; min-height: 44px; text-transform: none; letter-spacing: 0; font-size: 14px; }
+
+.panel :is(input, textarea)::placeholder { color: var(--readable-secondary); opacity: 1; }
+.closeBtn:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.closeBtn:active:not(:disabled) { background: var(--bg-accent-strong); }
+@media (prefers-reduced-motion: reduce) {
+  .overlay { animation: none; }
+}

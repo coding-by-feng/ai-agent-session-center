@@ -133,20 +133,20 @@ function BoardCard({ session, room, now, onOpen, onKill, draggable = false }: Bo
         </span>
         <span className={styles.title}>{title}</span>
         {note && (
-          <span id={noteId} className={styles.note} data-kind={note.kind}>
+          <span id={noteId} className={styles.note} title={note.text} data-kind={note.kind}>
             {note.text}
           </span>
         )}
         {(project || room) && (
           <span className={styles.footer}>
-            {project && <span className={styles.project}>{project}</span>}
+            {project && <span className={styles.project} title={project}>{project}</span>}
             {room && (
               <span
                 className={styles.room}
                 style={room.color ? ({ '--room-color': room.color } as CSSProperties) : undefined}
               >
                 <span className={styles.roomDot} aria-hidden="true" />
-                <span className={styles.roomName}>{room.name}</span>
+                <span className={styles.roomName} title={room.name}>{room.name}</span>
               </span>
             )}
           </span>

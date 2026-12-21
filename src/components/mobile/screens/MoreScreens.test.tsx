@@ -122,7 +122,7 @@ describe('MoreScreen', () => {
 });
 
 describe('Settings pages', () => {
-  it('offers the desktop’s ten themes as swatches; a tap picks one for this phone and saves it', async () => {
+  it('offers the desktop’s themes as swatches; a tap picks one for this phone and saves it', async () => {
     const user = userEvent.setup();
     useSettingsStore.setState({ themeName: 'windows-xp' });
     const persist = vi.spyOn(useSettingsStore.getState(), 'persistSetting').mockResolvedValue();
@@ -131,6 +131,7 @@ describe('Settings pages', () => {
     expect(themes.map((b) => b.getAttribute('aria-label'))).toEqual([
       'Command Center, dark', 'Cyberpunk, dark', 'Warm, light', 'Dracula, dark', 'Solarized, dark',
       'Nord, dark', 'Monokai, dark', 'Light, light', 'Blonde, light', 'Windows XP, light, selected',
+      'Blueprint, dark', 'Aurora Glass, dark', 'Cassette Futurism, light', 'Classic Mono, light',
     ]);
     expect(themes.every((b) => b.querySelector('[data-swatch]'))).toBe(true);
     // No separate light / dark switch any more: it comes with the theme.

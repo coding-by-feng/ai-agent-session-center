@@ -101,9 +101,10 @@
 .cardGrid .row {
   display: flex;
   flex-direction: column;
-  padding: 8px 12px;
+  padding: 16px;
   border: 1px solid var(--border-subtle);
-  border-radius: 6px;
+  border-radius: var(--ui-radius);
+  box-shadow: var(--ui-depth);
   background: var(--bg-card);
 }
 .cardGrid .row:hover { border-color: var(--border-strong, var(--border-subtle)); background: var(--bg-card-hover); }
@@ -150,8 +151,7 @@
 
 .rowText {
   color: var(--text-primary);
-  font-size: 13px;
-  line-height: 1.5;
+  font: 14px/1.55 var(--ui-face);
   white-space: pre-wrap;
   word-break: break-word;
   overflow-wrap: anywhere;

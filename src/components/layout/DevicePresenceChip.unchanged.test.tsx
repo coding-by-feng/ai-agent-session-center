@@ -167,12 +167,12 @@ describe('DevicePresenceChip — the panel is unchanged without the account chan
       <span class="_deviceName_42e01d" title="MacBook Pro">MacBook Pro</span>
       <span class="_youTag_42e01d">this device</span>
       </span>
-      <span class="_deviceMeta_42e01d">watching only · joined just now</span>
+      <span class="_deviceMeta_42e01d">Joined just now</span>
       <span class="_deviceAddress_42e01d">127.0.0.1</span>
       </span>
       </li>
       </ul>
-      <p class="_explainer_42e01d">Everyone sees every session live. Only the device driving a session can type into it — open a session to take over.</p>
+      <p class="_explainer_42e01d">Remote devices see only shared sessions. More than one device can type in a shared session.</p>
       <div class="_networkInfo_42e01d">
       <span class="_networkLabel_42e01d">Connect a phone at</span>
       <span class="_networkRow_42e01d">
@@ -259,12 +259,12 @@ describe('DevicePresenceChip — the panel is unchanged without the account chan
       <span class="_deviceName_42e01d" title="MacBook Pro">MacBook Pro</span>
       <span class="_youTag_42e01d">this device</span>
       </span>
-      <span class="_deviceMeta_42e01d">watching only · joined just now</span>
+      <span class="_deviceMeta_42e01d">Joined just now</span>
       <span class="_deviceAddress_42e01d">127.0.0.1</span>
       </span>
       </li>
       </ul>
-      <p class="_explainer_42e01d">Everyone sees every session live. Only the device driving a session can type into it — open a session to take over.</p>
+      <p class="_explainer_42e01d">Remote devices see only shared sessions. More than one device can type in a shared session.</p>
       <div class="_networkInfo_42e01d">
       <span class="_networkLabel_42e01d">Connect a phone at</span>
       <span class="_networkRow_42e01d">
@@ -299,12 +299,12 @@ describe('DevicePresenceChip — the panel is unchanged without the account chan
       <span class="_deviceName_42e01d" title="MacBook Pro">MacBook Pro</span>
       <span class="_youTag_42e01d">this device</span>
       </span>
-      <span class="_deviceMeta_42e01d">watching only · joined just now</span>
+      <span class="_deviceMeta_42e01d">Joined just now</span>
       <span class="_deviceAddress_42e01d">192.168.6.50</span>
       </span>
       </li>
       </ul>
-      <p class="_explainer_42e01d">Everyone sees every session live. Only the device driving a session can type into it — open a session to take over.</p>
+      <p class="_explainer_42e01d">Remote devices see only shared sessions. More than one device can type in a shared session.</p>
       <div class="_networkInfo_42e01d">
       <span class="_networkLabel_42e01d">Connect a phone at</span>
       <span class="_networkRow_42e01d">

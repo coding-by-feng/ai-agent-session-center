@@ -1,4 +1,4 @@
-// phoneThemes.test.ts — the desktop's ten themes on the phone (AASC-58): every
+// phoneThemes.test.ts — the desktop's themes on the phone (AASC-58): every
 // theme has a phone palette, light or dark follows the desktop theme, every
 // text pair clears WCAG contrast, the tokens reach an element, and the phone
 // terminal gets a palette that matches the theme.
@@ -105,10 +105,26 @@ function pairsFor(p: PhonePalette): Pair[] {
 const NAMES = THEMES.map((t) => t.name);
 
 describe('phone palettes', () => {
-  it('has one for each of the desktop’s ten themes, in the desktop’s order', () => {
-    expect(NAMES).toEqual(['command-center', 'cyberpunk', 'warm', 'dracula', 'solarized', 'nord', 'monokai', 'light', 'blonde', 'windows-xp']);
+  it('has one for each of the desktop themes, in the desktop’s order', () => {
+    expect(NAMES).toEqual(['command-center', 'cyberpunk', 'warm', 'dracula', 'solarized', 'nord', 'monokai', 'light', 'blonde', 'windows-xp', 'blueprint', 'aurora-glass', 'cassette', 'classic-mono']);
     expect(Object.keys(PHONE_PALETTES).sort()).toEqual([...NAMES].sort());
     for (const name of NAMES) expect(phonePalette(name).name).toBe(name);
+  });
+
+  it.each(NAMES)('%s keeps desktop text aligned with the phone and legible on all five surfaces', (name) => {
+    const css = readFileSync(resolve(process.cwd(), 'src/styles', name === 'command-center' ? 'base.css' : `themes/${name}.css`), 'utf8');
+    const token = (key: string) => {
+      const value = css.match(new RegExp(`--${key}:\\s*(#[0-9a-f]{6});`, 'i'))?.[1];
+      if (!value) throw new Error(`Missing ${name} --${key}`);
+      return value;
+    };
+    const palette = phonePalette(name);
+    const inks = [token('text-primary'), token('text-secondary'), token('text-dim')];
+    expect(inks).toEqual([palette.text, palette.textSecondary, palette.textTertiary]);
+    for (const key of ['primary', 'card', 'card-hover', 'panel', 'header']) {
+      const bg = token(`bg-${key}`);
+      for (const ink of inks) expect(contrast(ink, bg), `${ink} on ${bg}`).toBeGreaterThanOrEqual(BODY);
+    }
   });
 
   it('is light or dark exactly as the desktop theme declares (color-scheme in its stylesheet)', () => {
@@ -120,7 +136,7 @@ describe('phone palettes', () => {
       expect(PHONE_PALETTES[name].scheme, name).toBe(isLight ? 'light' : 'dark');
       if (isLight) light.push(name);
     }
-    expect(light).toEqual(['warm', 'light', 'blonde', 'windows-xp']);
+    expect(light).toEqual(['warm', 'light', 'blonde', 'windows-xp', 'cassette', 'classic-mono']);
   });
 
   it('falls back to the default theme for an unknown name', () => {
@@ -186,9 +202,11 @@ describe('applying a theme', () => {
     expect(el.style.getPropertyValue('--ph-bg')).toBe(PHONE_PALETTES.nord.bg);
     applyPhoneTheme(el, 'blonde');
     expect(el.getAttribute(PHONE_SCHEME_ATTR)).toBe('light');
+    expect(el.getAttribute('data-ph-theme')).toBe('blonde');
     expect(el.style.getPropertyValue('--ph-accent')).toBe(PHONE_PALETTES.blonde.accent);
     clearPhoneTheme(el);
     expect(el.hasAttribute(PHONE_SCHEME_ATTR)).toBe(false);
+    expect(el.hasAttribute('data-ph-theme')).toBe(false);
     expect(el.style.getPropertyValue('--ph-bg')).toBe('');
     expect(el.style.getPropertyValue('--ph-terminal-bg')).toBe('');
   });
@@ -214,11 +232,36 @@ describe('the phone terminal’s palette', () => {
     for (const c of ink) expect(contrast(c!, t.background!), `${name} ${c}`).toBeGreaterThanOrEqual(BODY);
   });
 
-  it('is light on a light theme and dark on a dark one (the terminal never fights the app)', () => {
+  it.each(NAMES)('%s keeps ANSI text legible and distinguishes blue from cyan', (name) => {
+    const term = phoneTerminalTheme(name);
+    const inks = [term.red, term.green, term.yellow, term.blue, term.magenta, term.cyan, term.white,
+      term.brightBlack, term.brightRed, term.brightGreen, term.brightYellow, term.brightBlue, term.brightMagenta,
+      term.brightCyan, term.brightWhite, term.cursor];
+    expect(term.blue).not.toBe(term.cyan);
+    expect(term.brightBlue).not.toBe(term.brightCyan);
+    for (const ink of inks) {
+      expect.soft(contrast(ink!, term.background!), ink).toBeGreaterThanOrEqual(BODY);
+    }
+  });
+
+  it.each([
+    ...NAMES.map(name => [name, phoneTerminalTheme(name)] as const),
+    ...Object.entries(XTERM_THEMES).map(([name, term]) => [`manual ${name}`, term] as const),
+  ])('%s keeps text, cursor and selection legible', (_, term) => {
+    expect(contrast(term.foreground!, term.background!)).toBeGreaterThanOrEqual(BODY);
+    expect(contrast(term.cursor!, term.background!)).toBeGreaterThanOrEqual(BODY);
+    expect(contrast(term.cursor!, term.cursorAccent!)).toBeGreaterThanOrEqual(BODY);
+    expect(term.selectionBackground).toMatch(/^rgba\(/);
+    const rgba = term.selectionBackground!.match(/[\d.]+/g)!.map(Number);
+    const selected = over([rgba[0], rgba[1], rgba[2]], rgba[3], term.background!);
+    expect(contrast(term.selectionForeground!, selected), selected).toBeGreaterThanOrEqual(BODY);
+  });
+
+  it('follows the app scheme except for the dark readout on the Cassette console', () => {
     for (const name of NAMES) {
       const t = phoneTerminalTheme(name);
       const dark = luminance(t.background!) < 0.2;
-      expect(dark, name).toBe(PHONE_PALETTES[name].scheme === 'dark');
+      expect(dark, name).toBe(name === 'cassette' || PHONE_PALETTES[name].scheme === 'dark');
     }
   });
 });

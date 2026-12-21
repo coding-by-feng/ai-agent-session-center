@@ -11,7 +11,7 @@
   background: linear-gradient(180deg, var(--bg-header) 0%, var(--bg-primary) 100%);
   border-bottom: 1px solid var(--border-accent);
   padding: var(--safe-top, 0px) calc(24px + var(--safe-right, 0px)) 0 calc(24px + var(--safe-left, 0px));
-  z-index: 15;
+  z-index: var(--z-sticky);
   position: relative;
   gap: 0;
 }
@@ -29,8 +29,8 @@
   --nav-accent: var(--accent-text);
   display: inline-flex; align-items: center; gap: 6px;
   background: none; border: none; color: var(--text-secondary);
-  font-family: var(--font-mono); font-size: 11px; font-weight: 500;
-  letter-spacing: 1.5px; padding: 10px 20px; cursor: pointer;
+  font: 650 12px/1.4 var(--ui-face);
+  letter-spacing: .04em; padding: 12px clamp(8px, 1.25vw, 20px); cursor: pointer;
   text-decoration: none; white-space: nowrap;
   border-bottom: 2px solid transparent;
   transition: color 0.2s, border-color 0.2s;
@@ -68,7 +68,7 @@
 /* ---- Responsive (Mobile) ---- */
 
 /* #61 — NavBar nav links: horizontal scroll on mobile instead of overflow-hidden */
-@media (max-width: 640px) {
+@media (max-width: 960px) {
   .nav {
     padding: 0 8px;
     overflow-x: auto;
@@ -80,8 +80,8 @@
 
   .navBtn {
     padding: 10px 12px;
-    font-size: 10px;
-    letter-spacing: 1px;
+    font-size: 12px;
+    letter-spacing: .02em;
     white-space: nowrap;
     flex-shrink: 0;
   }
@@ -102,4 +102,27 @@
   align-self: center;
   flex-shrink: 0;
   margin-right: 8px;
+}
+
+/* Carry the board's active state through every route. */
+:global(body[data-theme='windows-xp']) .navBtn.active {
+  color: white;
+  background: linear-gradient(#205bc5, #124298);
+  box-shadow: inset 0 2px 0 #88b5ff;
+  border-color: #ffb130;
+  border-radius: 6px 6px 0 0;
+}
+:global(body[data-theme='cassette']) .navBtn.active {
+  color: #fff3d7;
+  background: #29231f;
+  border-color: #ff9028;
+}
+:global(body[data-theme='classic-mono']) .navBtn.active,
+:global(body[data-theme='blueprint']) .navBtn.active {
+  background: var(--accent-text);
+  color: var(--bg-primary);
+}
+.navBtn.active:focus-visible { outline-color: currentColor; }
+@media (prefers-reduced-motion: reduce) {
+  .navBtn { transition: none; }
 }

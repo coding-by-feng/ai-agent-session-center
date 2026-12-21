@@ -134,11 +134,14 @@ describe('ResourcesView — shell', () => {
 
   // Connection became the cloud account dialog, opened from the end of the tab row on every tab.
   it('the cloud account button opens the connection in a dialog', async () => {
+    const { cloudApi } = await import('@/lib/cloudApi');
+    const status = vi.spyOn(cloudApi, 'status').mockResolvedValue({ connection: null, state: 'disconnected', lastError: null });
     renderView(); await ready();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: /^Cloud account/ }));
     const dialog = await screen.findByRole('dialog', { name: 'Cloud account' });
     expect(await within(dialog).findByRole('heading', { name: 'Device connection' }, LAZY)).toBeInTheDocument();
+    status.mockRestore();
   });
 
   it.each(['section=connection', 'section=cloud&cloudTab=connection'])('an old link (%s) opens the account dialog over the Library', async (query) => {

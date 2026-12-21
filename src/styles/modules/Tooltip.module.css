@@ -1,4 +1,4 @@
-/* Tooltip — themed cyan-on-navy, fade-in, portal-rendered. */
+/* Tooltip — themed surface, fade-in, portal-rendered. */
 
 .trigger {
   display: inline-flex;
@@ -12,19 +12,21 @@
   /* Its own width, not what is left right of its last `left`: a tooltip reopened near the
      right edge was measured narrow and crept left a few px each re-render (Oct 29 2026). */
   width: max-content;
-  max-width: 280px;
+  max-width: min(280px, calc(100vw - 16px));
   /* A path or URL has no break point: wrap it inside the box (floatingTextWrap.test.ts). */
   overflow-wrap: break-word;
   padding: 8px 10px;
-  background: #07071a;
-  color: var(--text-secondary, #cbd2e0);
+  background: var(--bg-card);
+  color: var(--readable-secondary);
   border: 1px solid var(--accent-cyan, #00e5ff);
-  border-radius: 4px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.55), 0 0 8px rgba(0, 229, 255, 0.18);
+  border-radius: var(--ui-radius);
+  box-shadow: 0 4px 16px #0003;
   font-size: 11px;
   line-height: 1.45;
   pointer-events: none;
-  animation: tooltipFadeIn 0.12s ease-out;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tooltip { animation: tooltipFadeIn var(--ui-motion) ease-out; }
 }
 
 /* A tooltip carrying a list (the strip's prompt peek, whole prompts since Oct 29 2026):
@@ -72,7 +74,7 @@
 
 .description {
   margin-top: 4px;
-  color: var(--text-secondary, #cbd2e0);
+  color: var(--readable-secondary);
   font-weight: 400;
   letter-spacing: 0.1px;
   text-transform: none;
@@ -85,8 +87,8 @@
 .shortcut kbd {
   display: inline-block;
   padding: 1px 6px;
-  background: rgba(0, 229, 255, 0.10);
-  border: 1px solid rgba(0, 229, 255, 0.35);
+  background: var(--bg-accent);
+  border: 1px solid var(--control-line);
   border-radius: 3px;
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font-size: 10px;

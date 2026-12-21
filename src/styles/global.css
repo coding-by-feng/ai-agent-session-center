@@ -20,6 +20,10 @@
 @import './themes/warm.css';
 @import './themes/blonde.css';
 @import './themes/windows-xp.css';
+@import './themes/blueprint.css';
+@import './themes/aurora-glass.css';
+@import './themes/cassette.css';
+@import './themes/classic-mono.css';
 @import './themes/light-overrides.css';
 
 /* Find-in-file match highlights (global class names used by FindInFileBar) */

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { useT } from '@/stores/languageStore';
 import Button from '@/components/ui/Button';
 import Field from '@/components/ui/Field';
 import NativeSelect from '@/components/ui/NativeSelect';
@@ -14,7 +15,8 @@ import styles from '@/styles/modules/CloudResources.module.css';
 const SIGN_IN_POLL_MS = 2_000;
 /** = the Mac's SIGN_IN_PENDING_MS: after this the Mac has dropped the sign-in anyway. */
 const SIGN_IN_WAIT_MS = 600_000;
-export default function CloudConnection({ onStatus }: { onStatus: (s: CloudStatus) => void }) {
+export default function CloudConnection({ onStatus, children }: { onStatus: (s: CloudStatus) => void; children?: ReactNode }) {
+  const t = useT();
   const session = useCloudSession(),
     action = useCloudAction();
   const [url, setUrl] = useState(session.status.connection?.backendOrigin ?? ''),
@@ -24,7 +26,8 @@ export default function CloudConnection({ onStatus }: { onStatus: (s: CloudStatu
   const saved = session.status.connection !== null;
   // Signing in (or pairing) is offered while this Mac has no working connection: none at all, or one
   // the backend revoked.
-  const offerSignIn = !saved || session.status.state === 'revoked';
+  const unavailable = !saved && Boolean(session.error);
+  const offerSignIn = !unavailable && (!saved || session.status.state === 'revoked');
   // A Mac that isn't connected starts with the AASC backend and its own name; typing first wins.
   useEffect(() => {
     if (!offerSignIn) return;
@@ -107,15 +110,13 @@ export default function CloudConnection({ onStatus }: { onStatus: (s: CloudStatu
       .catch((e) => setNoteError(e instanceof Error ? e.message : 'Notes action failed.'))
       .finally(() => setNoteBusy(false));
   }
+  // Keep drafts and a pending browser sign-in alive when a status poll fails.
+  // A failed read alone says nothing about whether this Mac is signed out.
+  if (unavailable) return null;
   return (
-    <div className={styles.grid}>
+    <>
       <section className={styles.card}>
         <h3>Device connection</h3>
-        <p>
-          {session.status.connection?.accountEmail
-            ? `Signed in as ${session.status.connection.accountEmail} · ${session.status.connection.deviceName}`
-            : `${session.status.state}${session.status.connection ? ` · ${session.status.connection.deviceName}` : ''}`}
-        </p>
         {session.status.connection && (
           <p className={styles.hint}>
             {session.status.connection.backendOrigin}
@@ -178,33 +179,7 @@ export default function CloudConnection({ onStatus }: { onStatus: (s: CloudStatu
             </details>
           </div>
         )}
-        {session.status.connection && (
-          <div className={styles.toolbar}>
-            <Button
-              disabled={action.busy}
-              onClick={() => action.run((b, s) => cloudApi.disconnect(b, s), changed, true)}
-            >
-              Disconnect
-            </Button>
-            <Button
-              disabled={action.busy || !action.enabled}
-              onClick={() => action.run((b, s) => cloudApi.revoke(b, s), changed)}
-            >
-              Revoke this device
-            </Button>
-          </div>
-        )}
-        <p className={styles.hint}>
-          Disconnecting stops every cloud request. Local resources and saved notes remain on this
-          device, and account notes stay editable offline. Connecting makes notes available; choose
-          below to activate them.
-        </p>
-        {action.error && (
-          <p role="alert" className={styles.error}>
-            {action.error}
-          </p>
-        )}
-        <CloudAccountActions onStatus={changed} />
+        {offerSignIn && action.error && <p role="alert" className={styles.error}>{action.error}</p>}
       </section>
       <section className={styles.card}>
         <h3>Notes and CLI aliases</h3>
@@ -214,12 +189,9 @@ export default function CloudConnection({ onStatus }: { onStatus: (s: CloudStatu
             ? `${notes.identity.backendOrigin} · ${notes.identity.accountId}`
             : 'Local notes'}
         </p>
-        <p>
-          Available account:{' '}
-          {notes.connection
-            ? `${notes.connection.backendOrigin} · ${notes.connection.accountId}`
-            : 'None'}
-        </p>
+        {notes.connection && !same && (
+          <p>Available account: {notes.connection.backendOrigin} · {notes.connection.accountId}</p>
+        )}
         <p role="status">
           {notes.ready ? 'Ready' : 'Loading saved notes'} · {notes.sync.pending} pending ·{' '}
           {notes.sync.conflicts} conflicts ·{' '}
@@ -231,7 +203,7 @@ export default function CloudConnection({ onStatus }: { onStatus: (s: CloudStatu
           </p>
         )}
         {notes.historyReset && <p>Cloud history was rebuilt. Pending edits were retained.</p>}
-        <div className={styles.toolbar}>
+        {(saved || notes.identity) && <div className={styles.toolbar}>
           <Button
             disabled={!ready || !action.enabled}
             onClick={() => noteRun(() => useSkillNotesStore.getState().previewImport())}
@@ -254,7 +226,7 @@ export default function CloudConnection({ onStatus }: { onStatus: (s: CloudStatu
           >
             Sync notes now
           </Button>
-        </div>
+        </div>}
         {notes.review && (
           <div className={styles.banner}>
             <h4>Notes activation review</h4>
@@ -324,12 +296,12 @@ export default function CloudConnection({ onStatus }: { onStatus: (s: CloudStatu
             {noteError}
           </p>
         )}
-        <p className={styles.hint}>
-          CLI intent is separate from installation on this device. Review the server-saved
-          abbreviation and target before Apply. Downloading resources never opts this device in.
-        </p>
         {notes.identity && (
           <>
+            <p className={styles.hint}>
+              Review the abbreviation and target before applying an alias. Downloading a resource
+              does not install its alias on this Mac.
+            </p>
             <Field label="Alias note">
               <NativeSelect
                 value={aliasKey}
@@ -351,6 +323,32 @@ export default function CloudConnection({ onStatus }: { onStatus: (s: CloudStatu
           </>
         )}
       </section>
-    </div>
+      {children}
+      <div className={styles.accountControls}>
+        {session.status.connection && (
+          <div role="group" aria-label={t('center.access')} className={styles.accessActions}>
+            <Button
+              disabled={action.busy}
+              onClick={() => action.run((b, s) => cloudApi.disconnect(b, s), changed, true)}
+            >
+              Disconnect
+            </Button>
+            <Button
+              variant="danger"
+              disabled={action.busy || !action.enabled}
+              onClick={() => action.run((b, s) => cloudApi.revoke(b, s), changed)}
+            >
+              Revoke this device
+            </Button>
+          </div>
+        )}
+        <p className={styles.hint}>
+          {session.status.connection && 'Disconnect stops cloud requests on this Mac. Revoke invalidates its cloud access. '}
+          Local resources and saved notes remain on this device.
+        </p>
+        {!offerSignIn && action.error && <p role="alert" className={styles.error}>{action.error}</p>}
+        <CloudAccountActions onStatus={changed} />
+      </div>
+    </>
   );
 }

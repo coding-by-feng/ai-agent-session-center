@@ -19,7 +19,7 @@ const mockAttach = vi.fn();
 const mockDetach = vi.fn();
 const mockContainerRef = { current: null };
 vi.mock('@/hooks/useTerminal', () => ({
-  useTerminal: () => ({
+  useTerminal: vi.fn(() => ({
     containerRef: mockContainerRef,
     attach: mockAttach,
     detach: mockDetach,
@@ -52,7 +52,7 @@ vi.mock('@/hooks/useTerminal', () => ({
     readRecentText: () => ({ text: '', absBottom: 0 }),
     getXtermSelection: () => null,
     hasXtermSelection: () => false,
-  }),
+  })),
 }));
 vi.mock('./TerminalToolbar', () => ({ default: () => <div data-testid="terminal-toolbar" /> }));
 vi.mock('./LocalEchoOverlay', () => ({
@@ -60,6 +60,8 @@ vi.mock('./LocalEchoOverlay', () => ({
 }));
 vi.mock('@xterm/xterm/css/xterm.css', () => ({}));
 
+import { useTerminal } from '@/hooks/useTerminal';
+import { phoneTerminalTheme } from '@/lib/chat/phoneThemes';
 import { settleLazy } from '@/__tests__/settleLazy';
 import TerminalContainer from './TerminalContainer';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -80,6 +82,13 @@ beforeEach(() => {
 });
 
 describe('TerminalContainer on a phone', () => {
+  it('labels its page scroll controls on keyboard focus', async () => {
+    render(<TerminalContainer terminalId="term-1" ws={null} />);
+    await settleLazy();
+    act(() => { screen.getByRole('button', { name: 'Scroll terminal up' }).focus(); });
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Scroll terminal up');
+  });
+
   it('draws no toolbar: keys and a compose box instead', async () => {
     render(<TerminalContainer terminalId="term-1" ws={null} originSessionId="s1" controlSessionId="s1" />);
     expect(await screen.findByRole('group', { name: 'Terminal keys' })).toBeInTheDocument();
@@ -153,4 +162,22 @@ describe('Instant typing on a phone', () => {
     render(<TerminalContainer terminalId="term-1" ws={null} originSessionId="s1" controlSessionId="s1" />);
     expect(screen.queryByTestId('local-echo')).toBeNull();
   });
+});
+
+it('uses the local phone palette for the AI popup, including a live change', async () => {
+  const saved = useSettingsStore.getState().themeName;
+  localStorage.setItem('terminal-theme', 'github-dark');
+  try {
+    useSettingsStore.setState({ themeName: 'warm' });
+    const view = render(<TerminalContainer terminalId="term-2" ws={null} inSheet />);
+    await screen.findByRole('textbox', { name: 'Message to send to the terminal' });
+    expect(useTerminal).toHaveBeenLastCalledWith(expect.objectContaining({ palette: phoneTerminalTheme('warm') }));
+    act(() => useSettingsStore.setState({ themeName: 'nord' }));
+    expect(useTerminal).toHaveBeenLastCalledWith(expect.objectContaining({ palette: phoneTerminalTheme('nord') }));
+    expect(localStorage.getItem('terminal-theme')).toBe('github-dark');
+    view.unmount();
+  } finally {
+    localStorage.removeItem('terminal-theme');
+    useSettingsStore.setState({ themeName: saved });
+  }
 });

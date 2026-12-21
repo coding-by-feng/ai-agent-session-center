@@ -9,6 +9,7 @@ vi.mock('@/lib/edition', async (importOriginal) => ({
 }));
 vi.mock('./MemoryChip', () => ({ default: () => <div data-testid="memory-chip" /> }));
 vi.mock('./DevicePresenceChip', () => ({ default: () => <div data-testid="devices-chip" /> }));
+vi.mock('./UserCenterButton', () => ({ default: () => <div data-testid="user-center" /> }));
 
 import Header from './Header';
 
@@ -24,6 +25,7 @@ describe('Header in the Lite build', () => {
   it('hides the memory chip and workspace export/import', () => {
     render(<Header />);
     expect(screen.queryByTestId('memory-chip')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('user-center')).not.toBeInTheDocument();
     expect(screen.queryByTitle('Export workspace')).not.toBeInTheDocument();
     expect(screen.queryByTitle('Import workspace')).not.toBeInTheDocument();
   });

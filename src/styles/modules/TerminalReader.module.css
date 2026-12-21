@@ -7,7 +7,7 @@
 .reader,
 :global(body.aasc-reader-tokens) {
   /* Type: the desktop reads at 100 % (the phone's base is 0.8). */
-  --ph-font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+  --ph-font: var(--ui-face);
   --ph-font-mono: var(--font-mono, 'JetBrains Mono', 'SF Mono', Menlo, monospace);
   --ph-text-scale: 0.9;
   --ph-size-large-title: calc(32px * var(--ph-text-scale));
@@ -28,8 +28,8 @@
   --ph-gutter: 16px; /* Dec 5 2026: 24px → 16px, so the chat gets the panel's width (the phone keeps its own) */
 
   --ph-radius-sm: 6px;
-  --ph-radius: 8px;
-  --ph-radius-card: 10px;
+  --ph-radius: var(--ui-radius);
+  --ph-radius-card: var(--ui-radius);
   --ph-radius-sheet: 12px;
   --ph-radius-pill: 999px;
 
@@ -72,20 +72,20 @@
   --ph-separator: var(--border-subtle);
   --ph-text: var(--text-primary);
   --ph-text-secondary: var(--text-secondary);
-  --ph-text-tertiary: var(--text-dim);
+  --ph-text-tertiary: var(--text-secondary);
   --ph-overlay: var(--overlay-bg, rgba(0, 0, 0, 0.4));
-  --ph-neutral-action: var(--text-dim);
+  --ph-neutral-action: var(--text-secondary);
   --ph-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 4px 16px rgba(0, 0, 0, 0.12);
   --ph-shadow-sheet: 0 -8px 32px rgba(0, 0, 0, 0.2);
 
-  --ph-accent: var(--accent-cyan);
+  --ph-accent: var(--accent-text);
   --ph-on-accent: var(--bg-primary);
   --ph-danger: var(--accent-red);
-  --ph-on-danger: #ffffff;
+  --ph-on-danger: var(--bg-primary);
   --ph-badge: var(--accent-red);
   --ph-status-approval: var(--accent-yellow);
   --ph-status-question: var(--accent-purple);
-  --ph-status-working: var(--accent-cyan);
+  --ph-status-working: var(--accent-text);
   --ph-status-finished: var(--accent-green);
   --ph-status-error: var(--ph-danger);
   --ph-status-idle: var(--ph-text-tertiary);
@@ -94,6 +94,14 @@
   --ph-warning-tint: color-mix(in srgb, var(--ph-status-approval) 14%, transparent);
   --ph-focus: var(--ph-accent);
   --ph-terminal-bg: var(--bg-primary);
+}
+
+@media (pointer: coarse) {
+  .reader,
+  :global(body.aasc-reader-tokens) {
+    --ph-target: 44px;
+    --ph-button: 44px;
+  }
 }
 
 .reader {

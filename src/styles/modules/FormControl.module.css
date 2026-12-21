@@ -19,8 +19,8 @@
   min-width: 0;
   padding: 0 12px;
   background-color: var(--bg-card);
-  border: 1px solid var(--border-subtle-strong);
-  border-radius: 6px;
+  border: 1px solid var(--control-line);
+  border-radius: min(8px, var(--ui-radius));
   color: var(--text-primary);
   font: inherit;
   font-size: 12px;
@@ -29,7 +29,7 @@
    --text-secondary on --bg-card measured 2.9:1 (solarized), 3.7 (nord), 4.3
    (monokai). Still visibly lighter than typed text. */
 .control::placeholder { color: color-mix(in srgb, var(--text-primary) 60%, var(--text-secondary)); opacity: 1; }
-.control:hover:not(:disabled) { border-color: var(--border-accent-strong); }
+.control:hover:not(:disabled) { border-color: var(--accent-text); }
 /* Invalid is an inset outline as well as a border: windows-xp's field rule
    (0-5-2) repaints border and box-shadow, but never outline, so the state
    still shows there. Declared before :focus-visible so focus wins on focus. */
@@ -69,8 +69,8 @@
 .field { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .fieldLabel {
   color: var(--text-secondary);
-  font-size: 10px;
-  letter-spacing: 0.12em;
+  font: 600 11px var(--ui-face);
+  letter-spacing: .06em;
   text-transform: uppercase;
   white-space: nowrap;
 }

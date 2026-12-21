@@ -1,0 +1,40 @@
+/* Blueprint */
+body[data-theme="blueprint"] {
+  color-scheme: dark;
+  --bg-primary: #062958;
+  --bg-card: #103562;
+  --bg-card-hover: #173d6e;
+  --bg-panel: #0a2c58;
+  --bg-header: #041e41;
+  --border-glow: #d1ff52;
+  --border-subtle: rgba(255, 255, 255, .14);
+  --border-faint: rgba(255, 255, 255, .07);
+  --border-subtle-strong: rgba(255, 255, 255, .25);
+  --border-accent: rgba(209, 255, 82, .25);
+  --border-accent-strong: rgba(209, 255, 82, .5);
+  --bg-accent: rgba(209, 255, 82, .08);
+  --bg-accent-strong: rgba(209, 255, 82, .14);
+  --bg-subtle: rgba(255, 255, 255, .04);
+  --bg-subtle-strong: rgba(255, 255, 255, .08);
+  --glow-accent: rgba(209, 255, 82, .1);
+  --glow-accent-strong: rgba(209, 255, 82, .2);
+  --inset-highlight: rgba(255, 255, 255, .12);
+  --inset-highlight-faint: rgba(255, 255, 255, .06);
+  --accent-cyan: #d1ff52;
+  --accent-orange: #63f4ff;
+  --accent-green: #6ffab1;
+  --accent-red: #ff9eab;
+  --accent-purple: #e6c1ff;
+  --accent-yellow: #ffd56a;
+  --text-primary: #f6fbff;
+  --text-secondary: #c5dff9;
+  --text-dim: #a2c9f6;
+  --mute-bg: rgba(6, 41, 88, .85);
+  --overlay-bg: rgba(0, 0, 0, .5);
+  --selection-text: #062958;
+  --ui-radius: 2px;
+  --ui-face: var(--font-mono);
+  --ui-heading: 'DIN Alternate', 'Arial Narrow', system-ui, sans-serif;
+  --board-art: linear-gradient(#6fcfff12 1px, transparent 1px) 0 0 / 24px 24px,
+    linear-gradient(90deg, #6fcfff12 1px, transparent 1px) 0 0 / 24px 24px;
+}

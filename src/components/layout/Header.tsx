@@ -2,6 +2,7 @@ import HostedConnectionMenu from '@/components/hosted/HostedConnectionMenu';
 import { useState, useCallback, useRef } from 'react';
 import { SettingsButton } from '@/components/settings/SettingsPanel';
 import DevicePresenceChip from './DevicePresenceChip';
+import UserCenterButton from './UserCenterButton';
 import MemoryChip from './MemoryChip';
 import AttentionBell from './AttentionBell';
 import CallAascButton from './CallAascButton';
@@ -19,7 +20,6 @@ import {
   loadFromFile,
   importSnapshot,
 } from '@/lib/workspaceSnapshot';
-import type { SessionSnapshot } from '@/lib/workspaceSnapshot';
 import styles from '@/styles/modules/Header.module.css';
 
 // ---------------------------------------------------------------------------
@@ -71,7 +71,7 @@ function WorkspaceButtons() {
         return;
       }
       await importSnapshot(snapshot, {
-        onSessionCreated: (terminalId: string, _snap: SessionSnapshot) => {
+        onSessionCreated: (terminalId: string) => {
           useSessionStore.getState().selectSession(terminalId);
         },
         onComplete: (created: number, failed: number) => {
@@ -94,7 +94,7 @@ function WorkspaceButtons() {
     try {
       const snapshot = await loadFromFile(file);
       await importSnapshot(snapshot, {
-        onSessionCreated: (terminalId: string, _snap: SessionSnapshot) => {
+        onSessionCreated: (terminalId: string) => {
           useSessionStore.getState().selectSession(terminalId);
         },
         onComplete: (created: number, failed: number) => {
@@ -264,9 +264,7 @@ export default function Header() {
       <div className={styles.stats}>
         <HostedConnectionMenu />
         <ShortcutsButton />
-        {/* Renders nothing unless a second device is connected — so this slot
-            collapses when you're on one device, nudging the icons to its right.
-            That shift was previously absorbed by NavBar's flex spacer. */}
+        {/* The device list, pairing and security are available even when working alone. */}
         <DevicePresenceChip />
         {/* What waits on you (Nov 26 2026): questions, approvals, proceed asks and centrals' alerts. Full only; it
             sits before the memory chip so Settings and Quit keep their corner. */}
@@ -279,6 +277,7 @@ export default function Header() {
             dialogs, snapshot files). A phone never gets this header: it has the
             phone app (AASC-48). */}
         {!IS_LITE && <WorkspaceButtons />}
+        {!IS_LITE && <UserCenterButton />}
         <SettingsButton />
         <ExitButton />
       </div>

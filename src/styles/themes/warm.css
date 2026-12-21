@@ -2,6 +2,8 @@
 
 body[data-theme="warm"] {
   color-scheme: light;
+  --ui-heading: Georgia, 'Times New Roman', serif;
+  --ui-radius: 3px;
   --bg-primary: #faf6f1;
   --bg-card: #fffcf7;
   --bg-card-hover: #f5efe7;
@@ -11,17 +13,17 @@ body[data-theme="warm"] {
   --border-subtle: rgba(0, 0, 0, 0.08);
   --border-faint: rgba(0, 0, 0, 0.04);
   --border-subtle-strong: rgba(0, 0, 0, 0.12);
-  --border-accent: rgba(180, 115, 51, 0.2);
-  --border-accent-strong: rgba(180, 115, 51, 0.35);
-  --bg-accent: rgba(180, 115, 51, 0.08);
-  --bg-accent-strong: rgba(180, 115, 51, 0.12);
+  --border-accent: rgba(163, 46, 26, 0.2);
+  --border-accent-strong: rgba(163, 46, 26, 0.35);
+  --bg-accent: rgba(163, 46, 26, 0.08);
+  --bg-accent-strong: rgba(163, 46, 26, 0.12);
   --bg-subtle: rgba(0, 0, 0, 0.03);
   --bg-subtle-strong: rgba(0, 0, 0, 0.06);
-  --glow-accent: rgba(180, 115, 51, 0.1);
-  --glow-accent-strong: rgba(180, 115, 51, 0.2);
+  --glow-accent: rgba(163, 46, 26, 0.1);
+  --glow-accent-strong: rgba(163, 46, 26, 0.2);
   --inset-highlight: rgba(255, 255, 255, 0.8);
   --inset-highlight-faint: rgba(255, 255, 255, 0.5);
-  --accent-cyan: #92400e;
+  --accent-cyan: #a32e1a;
   --accent-orange: #c2410c;
   --accent-green: #4d7c0f;
   --accent-red: #b91c1c;
@@ -29,7 +31,7 @@ body[data-theme="warm"] {
   --accent-yellow: #ca8a04;
   --text-primary: #292524;
   --text-secondary: #57534e;
-  --text-dim: #a8a29e;
+  --text-dim: #6a6663;
   --robot-body: #d6cec4;
   --robot-body-dark: #c4bab0;
   --robot-border: rgba(0, 0, 0, 0.1);

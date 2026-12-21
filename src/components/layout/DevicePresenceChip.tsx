@@ -69,6 +69,8 @@ import { usePairedPhones, usePanelNetwork } from '@/hooks/useDevicePanelData';
 import ConnectedDeviceList from '@/components/layout/ConnectedDeviceList';
 import PanelNetworkAddress from '@/components/layout/PanelNetworkAddress';
 import DeviceKindIcon from '@/components/layout/DeviceKindIcon';
+import { useT } from '@/stores/languageStore';
+import { OPEN_DEVICE_SETTINGS } from './userCenterEvents';
 import Tabs from '@/components/ui/Tabs';
 import { showToast } from '@/components/ui/ToastContainer';
 import { useIsDesktopApp } from '@/lib/platform';
@@ -98,6 +100,7 @@ export interface DevicePresenceChipProps {
 }
 
 export default function DevicePresenceChip({ chipless = false }: DevicePresenceChipProps = {}) {
+  const t = useT();
   const devices = usePresenceStore((s) => s.devices);
   // Subscribed so the per-device "driving N sessions" counts re-render when a
   // baton moves, and read directly (rather than via a getState() helper) so the
@@ -206,6 +209,20 @@ export default function DevicePresenceChip({ chipless = false }: DevicePresenceC
     };
   }, [open, place, placeInCorner, chipless, closeFromKeyboard]);
 
+  // User Center opens the local settings side, not the computer switcher.
+  useEffect(() => {
+    if (!isMac || chipless) return;
+    const openSettings = () => {
+      returnTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      takeFocus.current = true;
+      setPart('this-computer');
+      setArrival(false);
+      setOpen(true);
+    };
+    document.addEventListener(OPEN_DEVICE_SETTINGS, openSettings);
+    return () => document.removeEventListener(OPEN_DEVICE_SETTINGS, openSettings);
+  }, [isMac, chipless]);
+
   // The `switchDevice` key. setState from a listener's callback, never from the effect's own body.
   useEffect(() => {
     if (!hasSwitcher) return undefined;
@@ -238,8 +255,8 @@ export default function DevicePresenceChip({ chipless = false }: DevicePresenceC
     const { released } = await releaseAllControls();
     showToast(
       released.length > 0
-        ? `Released ${released.length} session${released.length === 1 ? '' : 's'} — any device can take them now`
-        : 'You were not driving any sessions',
+        ? t('center.cleared', { count: released.length })
+        : t('center.noActivity'),
       'info',
       3000,
     );
@@ -271,15 +288,14 @@ export default function DevicePresenceChip({ chipless = false }: DevicePresenceC
       <ConnectedDeviceList devices={devices} controllers={controllers} myId={myId} />
 
       <p className={styles.explainer}>
-        Everyone sees every session live. Only the device driving a session
-        can type into it — open a session to take over.
+        {t('center.sharing')}
       </p>
 
       {networkUrl && <PanelNetworkAddress url={networkUrl} />}
 
       {myControlled > 0 && (
         <button className={styles.releaseBtn} onClick={handleReleaseAll}>
-          Release my {myControlled} session{myControlled === 1 ? '' : 's'}
+          {t('center.clear')}
         </button>
       )}
 
@@ -335,7 +351,7 @@ export default function DevicePresenceChip({ chipless = false }: DevicePresenceC
             role="dialog"
             aria-label="Connected devices"
             // With the Switch part the key lands focus here first. Never a tab stop.
-            tabIndex={hasSwitcher ? -1 : undefined}
+            tabIndex={hasSwitcher || part === 'this-computer' ? -1 : undefined}
           >
             {hasSwitcher ? (
               <Tabs

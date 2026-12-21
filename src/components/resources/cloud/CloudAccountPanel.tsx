@@ -9,19 +9,20 @@ import CloudTeams from './CloudTeams';
 import CloudConnection from './CloudConnection';
 import CloudStatusBar from './CloudStatusBar';
 import { useCloudSession } from './cloudSession';
-import lib from '@/styles/modules/ResourceLibrary.module.css';
+import styles from '@/styles/modules/CloudResources.module.css';
 
 export default function CloudAccountPanel() {
   const session = useCloudSession();
   return (
-    <div className={lib.connection}>
+    <div className={styles.accountPanel}>
       {/* The pairing form is right below, so the bar needs no Reconnect of its own. */}
       <CloudStatusBar />
-      {session.loaded && <CloudConnection onStatus={session.apply} />}
-      {/* Agenda cloud sync (Dec 8 2026): Full only, like AGENDA itself. */}
-      {session.loaded && !IS_LITE && <CloudAgendaSync />}
-      {/* Teams (Dec 19 2026, plan Part E): Full only. */}
-      {session.loaded && !IS_LITE && <CloudTeams />}
+      {session.loaded && (
+        <CloudConnection onStatus={session.apply}>
+          {!IS_LITE && <CloudAgendaSync />}
+          {!IS_LITE && <CloudTeams />}
+        </CloudConnection>
+      )}
     </div>
   );
 }

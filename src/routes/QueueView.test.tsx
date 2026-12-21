@@ -73,6 +73,16 @@ afterEach(() => {
 // ---------------------------------------------------------------------------
 
 describe('QueueView — summary line', () => {
+  it('identifies paused loops and schedules once beside their prompt', () => {
+    seed({ s1: [
+      { ...item(1, 's1', 'Run checks'), disabled: true, type: 'loop', intervalMs: 60000 },
+      { ...item(2, 's1', 'Publish summary'), type: 'schedule', runAt: Date.now() + 3600000 },
+    ] }, [session('s1', 'alpha')]);
+    render(<QueueView />);
+    expect(screen.getByText(/Paused · Loop/).closest('tr')).toHaveTextContent('Run checks');
+    expect(screen.getByText(/^Scheduled · /).closest('tr')).toHaveTextContent('Publish summary');
+  });
+
   it('counts prompts and sessions, pluralised', () => {
     seed(
       { s1: [item(1, 's1', 'a'), item(2, 's1', 'b')], s2: [item(3, 's2', 'c')] },

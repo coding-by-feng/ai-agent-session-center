@@ -26,26 +26,17 @@
 }
 
 .reconnectPlaceholderBtn {
-  display: block;
-  margin: 14px auto 0;
-  padding: 8px 20px;
-  background: rgba(80, 250, 123, 0.08);
-  border: 1px solid rgba(80, 250, 123, 0.35);
-  border-radius: 4px;
-  color: var(--accent-green, #50fa7b);
-  font-family: var(--font-mono, 'JetBrains Mono', monospace);
-  font-size: 11px;
-  font-style: normal;
-  font-weight: 600;
-  letter-spacing: 1px;
-  text-transform: uppercase;
+  padding: 8px 16px;
+  background: var(--bg-card);
+  border: 1px solid var(--control-line);
+  border-radius: var(--ui-radius);
+  color: var(--accent-text);
+  font: 600 12px var(--ui-face);
   cursor: pointer;
-  transition: all 0.2s;
+  transition: background var(--ui-motion);
 }
 .reconnectPlaceholderBtn:hover {
-  background: rgba(80, 250, 123, 0.18);
-  border-color: rgba(80, 250, 123, 0.6);
-  box-shadow: 0 0 8px rgba(80, 250, 123, 0.2);
+  background: var(--bg-card-hover);
 }
 
 /* ---- Terminal Tab ---- */
@@ -58,29 +49,20 @@
      the control. */
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  padding: 2px 4px;
+  gap: 4px;
+  padding: 4px;
   margin-bottom: 4px;
+  background: var(--bg-panel);
+  border-radius: var(--ui-radius);
 }
 
-.themeSelect {
-  background: var(--bg-card, #12122a);
-  border: 1px solid var(--border-accent, rgba(0, 229, 255, 0.15));
-  color: var(--text-primary, #e0e0e0);
-  font-family: var(--font-mono, 'JetBrains Mono', monospace);
-  font-size: 10px;
-  padding: 2px 24px 2px 6px;
-  border-radius: 3px;
-  cursor: pointer;
-  transition:
-    border-color 0.2s,
-    box-shadow 0.2s;
+/* A stable width keeps switching from Auto to a named preset from rewrapping
+   the toolbar and resizing the terminal underneath. */
+.toolbar .themePicker {
+  width: min(200px, 100%);
+  min-width: 0;
 }
-.themeSelect:focus {
-  outline: none;
-  border-color: var(--accent-cyan, #00e5ff);
-  box-shadow: 0 0 8px rgba(0, 229, 255, 0.3);
-}
+
 
 .toolbarBtn {
   background: rgba(128, 128, 128, 0.08);
@@ -106,9 +88,58 @@
   color: var(--text-primary, #e0e0e0);
   border-color: rgba(128, 128, 128, 0.5);
 }
+.toolbar .toolbarBtn {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 4px;
+  border-radius: var(--ui-radius);
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font: 600 12px var(--ui-face);
+  transition: color var(--ui-motion), background var(--ui-motion), border-color var(--ui-motion);
+}
+
+.toolbar .toolbarBtn:hover:enabled:not([aria-disabled='true']) {
+  background: var(--bg-card-hover);
+  border-color: var(--control-line);
+  color: var(--text-primary);
+}
+
+.toolbar .toolbarBtn:active:enabled:not([aria-disabled='true']),
+.reconnectPlaceholderBtn:active {
+  background: color-mix(in srgb, var(--accent-text) 14%, var(--bg-card));
+  color: var(--text-primary);
+}
+
+.toolbarBtn:focus-visible,
+.reconnectPlaceholderBtn:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 1px;
+}
+
+@media (pointer: coarse) {
+  .toolbar .toolbarBtn,
+  .reconnectPlaceholderBtn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toolbar .toolbarBtn,
+  .reconnectPlaceholderBtn,
+  .terminalRow .container {
+    transition: none;
+  }
+}
+
 .toolbarBtn:disabled,
 .toolbarBtn[aria-disabled='true'] {
-  opacity: 0.45;
+  color: var(--readable-secondary);
+  background: transparent;
+  border-style: dashed;
+  opacity: 1;
   cursor: not-allowed;
 }
 
@@ -123,24 +154,19 @@
 }
 
 .kbdHint {
-  font-size: 8px;
+  font-size: 11px;
   font-weight: 400;
   letter-spacing: 0;
   color: var(--text-secondary);
-  opacity: 0.7;
-  padding: 0 3px;
-  border-radius: 2px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 0 4px;
+  border-radius: var(--ui-radius);
+  background: var(--bg-card);
+  border: 1px solid var(--control-line);
 }
 
-.reconnectBtn {
-  color: var(--accent-green, #50fa7b) !important;
-  border-color: rgba(80, 250, 123, 0.3) !important;
-}
-.reconnectBtn:hover {
-  background: rgba(80, 250, 123, 0.15) !important;
-  border-color: rgba(80, 250, 123, 0.5) !important;
+.toolbar .reconnectBtn {
+  color: var(--accent-text);
+  border-color: var(--control-line);
 }
 
 .closedOverlay {
@@ -150,8 +176,8 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 14px;
-  background: rgba(10, 10, 26, 0.85);
+  gap: 8px;
+  background: var(--bg-panel);
   z-index: 5;
 }
 .closedOverlayText {
@@ -172,14 +198,14 @@
   width: 100%;
   flex: 1 1 auto;
   min-height: 200px;
-  background: #0a0a1a;
-  border-radius: 6px;
+  background: var(--ph-terminal-bg, var(--bg-primary));
+  border-radius: var(--ui-radius);
   overflow: hidden;
   transition: border-color 0.2s;
 }
 .container.dropTarget {
-  border: 2px solid var(--accent-cyan);
-  box-shadow: 0 0 15px rgba(0, 229, 255, 0.3);
+  outline: 2px solid var(--accent-text);
+  outline-offset: -2px;
 }
 .container :global(.xterm) {
   padding: 6px;
@@ -240,7 +266,9 @@
 
 .queueHeader {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  row-gap: 4px;
 }
 
 .queueToggle {
@@ -254,7 +282,7 @@
   row-gap: 2px;
   min-width: 0;
   gap: 6px;
-  flex: 1;
+  flex: 1 1 88px;
   padding: 6px 8px;
   background: transparent;
   border: none;
@@ -504,7 +532,8 @@
   box-shadow: none;
 }
 .queueTextarea::placeholder {
-  color: var(--text-dim);
+  color: var(--readable-secondary);
+  opacity: 1;
   font-style: italic;
 }
 .queueTextarea:focus {
@@ -1360,10 +1389,6 @@
 .queueSnippetBtn:hover:not(:disabled) {
   color: var(--accent-purple, #aa66ff);
 }
-.queueSnippetBtn:disabled {
-  opacity: 0.3;
-  cursor: default;
-}
 .queueSnippetBtnOn {
   color: var(--accent-purple, #aa66ff);
 }
@@ -1375,7 +1400,7 @@
   transform: scale(0.94);
 }
 .queueTakeBtn:disabled[aria-busy='true'] {
-  opacity: 0.6;
+  opacity: 1;
   cursor: progress;
 }
 .queueTakeBtn:focus-visible {
@@ -1767,12 +1792,13 @@
 /* History / Auto-Enter / Auto-send: labelled pills, the state in words. */
 .queuePanelPhone .queuePhoneControl {
   width: auto;
+  max-width: 100%;
   height: auto;
   min-width: 44px;
   min-height: 44px;
   gap: 8px;
   margin: 0;
-  padding: 0 12px;
+  padding: 0 8px;
   border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
   border-radius: 8px;
   background: transparent;
@@ -1804,7 +1830,9 @@
   height: 16px;
 }
 .queuePhoneControlLabel {
-  white-space: nowrap;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: break-word;
   letter-spacing: 0;
 }
 .queuePhoneControlState {
@@ -2878,29 +2906,15 @@
     z-index: 10;
   }
 
-  .mobileScrollBtn {
+  .mobileScrollOverlay .mobileScrollBtn {
     width: 44px;
     height: 44px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: rgba(0, 0, 0, 0.6);
-    border: 1px solid rgba(255, 255, 255, 0.15);
-    border-radius: 8px;
-    color: rgba(255, 255, 255, 0.7);
-    cursor: pointer;
-    backdrop-filter: blur(4px);
-    -webkit-backdrop-filter: blur(4px);
+    background: var(--ph-surface, var(--bg-card));
+    border: 1px solid var(--ph-neutral-action, var(--control-line));
+    border-radius: var(--ph-radius, var(--ui-radius));
+    color: var(--ph-text, var(--text-primary));
+    box-shadow: var(--ph-shadow, var(--ui-depth));
     touch-action: manipulation;
-    transition:
-      background 0.15s,
-      border-color 0.15s;
-  }
-
-  .mobileScrollBtn:active {
-    background: rgba(0, 229, 255, 0.2);
-    border-color: rgba(0, 229, 255, 0.5);
-    color: #fff;
   }
 }
 
@@ -2918,11 +2932,6 @@
     padding: 2px;
   }
 
-  .themeSelect {
-    font-size: 8px;
-    padding: 2px 4px;
-  }
-
   .toolbarBtn {
     font-size: 8px;
     padding: 2px 6px;
@@ -2936,13 +2945,11 @@
 
 /* ---- Auto-scroll toggle ---- */
 
-.autoScrollActiveBtn {
-  color: var(--accent-green, #00ff88) !important;
-  border-color: color-mix(in srgb, var(--accent-green, #00ff88) 40%, transparent) !important;
-  background: color-mix(in srgb, var(--accent-green, #00ff88) 12%, transparent) !important;
-}
-.autoScrollActiveBtn:hover {
-  background: color-mix(in srgb, var(--accent-green, #00ff88) 20%, transparent) !important;
+.toolbar .autoScrollActiveBtn {
+  color: var(--text-primary);
+  border-color: var(--accent-text);
+  background: color-mix(in srgb, var(--accent-text) 12%, var(--bg-card));
+  box-shadow: inset 0 -2px var(--accent-text);
 }
 
 /* ---- Terminal Row ---- */
@@ -2982,7 +2989,7 @@
   position: fixed;
   inset: 0;
   z-index: 10000;
-  background: #0a0a1a;
+  background: var(--bg-primary);
   display: flex;
   flex-direction: column;
 }
@@ -2990,13 +2997,15 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 6px 16px;
-  background: var(--bg-header, #0e0e28);
+  gap: 8px;
+  padding: 8px;
+  background: var(--bg-header);
   border-bottom: 1px solid var(--border-accent, rgba(0, 229, 255, 0.15));
   flex-shrink: 0;
 }
 .fullscreenTopbar .toolbar {
+  min-width: 0;
+  background: transparent;
   margin-bottom: 0;
   padding: 0;
 }

@@ -136,7 +136,7 @@ export default function CloudAccountActions({ onStatus }: { onStatus: (s: CloudS
     <div role="group" aria-label="Your account" className={styles.account}>
       <h4>Your account</h4>
       <p className={styles.hint}>
-        Export saves everything AASC Cloud holds for {email} to a file in Downloads.
+        Export saves this account’s AASC Cloud data to Downloads.
       </p>
       <div className={styles.toolbar}>
         <Button disabled={action.busy || waiting || !action.enabled} onClick={exportData}>

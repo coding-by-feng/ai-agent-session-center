@@ -22,11 +22,11 @@
 
 :root {
   color-scheme: dark;
-  --bg-primary: #0a0a1a;
-  --bg-card: #12122a;
-  --bg-card-hover: #1a1a3a;
-  --bg-panel: #0e0e24;
-  --bg-header: #0e0e28;
+  --bg-primary: #0d1017;
+  --bg-card: #171b24;
+  --bg-card-hover: #202632;
+  --bg-panel: #121620;
+  --bg-header: #10141c;
   --border-glow: #00ffcc;
   --border-subtle: rgba(255, 255, 255, 0.06);
   --border-faint: rgba(255, 255, 255, 0.03);
@@ -41,21 +41,27 @@
   --glow-accent-strong: rgba(0, 229, 255, 0.3);
   --inset-highlight: rgba(255, 255, 255, 0.06);
   --inset-highlight-faint: rgba(255, 255, 255, 0.04);
-  --accent-cyan: #00e5ff;
+  --accent-cyan: #65deff;
   --accent-orange: #ff9100;
   --accent-green: #00ff88;
   --accent-red: #ff3355;
   --accent-purple: #aa66ff;
   --accent-yellow: #ffcc00;
-  --text-primary: #e0e0ff;
-  --text-secondary: #8888aa;
-  --text-dim: #555577;
+  --text-primary: #f2f5fa;
+  --text-secondary: #b7c3d3;
+  --text-dim: #97a7be;
   --robot-body: #2a2a4a;
   --robot-body-dark: #1a1a3a;
   --robot-border: rgba(255, 255, 255, 0.08);
   --mute-bg: rgba(10, 10, 26, 0.6);
   --overlay-bg: rgba(0, 0, 0, 0.5);
   --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+
+  /* Shared UI primitives. Code and terminal fonts stay independent. */
+  --ui-face: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --ui-radius: 8px;
+  --ui-depth: none;
+  --ui-motion: 180ms;
 
   /* Animation control */
   --anim-intensity: 1;
@@ -87,6 +93,8 @@
   --z-toast: 50;
   --z-tooltip: 60;
   --z-portal-menu: 10000;
+  /* Select lists can originate inside the selection popup (10050). */
+  --z-portal-list: 10160;
   /* A hint sits over every portaled menu and popup (10050–10150: SelectionPopup, Autocomplete, pickers) that
      opens it, below the title bar (99999); at 10000 it was drawn behind the AI popup (Nov 23 2026). It never takes
      pointer events. */
@@ -131,6 +139,9 @@ html, body {
 
 body {
   position: relative;
+  --control-line: color-mix(in srgb, var(--text-primary) 52%, var(--bg-card));
+  --ui-heading: var(--ui-face);
+  --readable-secondary: color-mix(in srgb, var(--text-secondary) 50%, var(--text-primary));
   /* Accent-coloured text (links, pressed toggles, the selected row): the cyan
      accent mixed toward the body text, so it holds 4.5:1 on its own tint in every
      theme (the raw accent is ~3:1 on the light whites). One token instead of
