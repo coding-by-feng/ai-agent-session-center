@@ -3749,3 +3749,246 @@ button.frameRoomLabel:focus-visible { outline: 2px solid var(--accent-cyan, #00e
   .switcherBarVertical :is(.sessionTabHostPutDown, .sessionTabHostCurrent) .sessionTabCard { padding-right: 108px; }
   .switcherBarVertical .sessionTabHostPutDown.sessionTabHostCurrent .sessionTabCard { padding-right: 160px; }
 }
+
+/* The left column owns navigation. Put the session identity over its tabs
+   without moving either the terminal or the session editors in React. */
+.sessionRail { display: contents; }
+.railHeading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  color: var(--text-primary);
+  font: 600 14px/1.3 var(--ui-face);
+}
+.railHeading strong { margin-right: auto; }
+.switcherBarVertical .railHeading .switcherLaunch { margin: 0; }
+.switcherBarVertical .switcherMeta::after { content: none; }
+@media (min-width: 960px) and (pointer: fine) {
+  .panelInnerLeft:has(> .switcherBarVertical > .sessionRail):not(:has(.localTabs[hidden])) {
+    display: grid;
+    grid-template-columns: clamp(264px, 22vw, 336px) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    background: var(--bg-primary);
+
+    & > .switcherBarVertical { display: contents; }
+    & > .mainCol { grid-area: 2 / 2; }
+    & .sessionRail {
+      grid-area: 1 / 1 / 3;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      background: var(--bg-panel);
+      border-right: 1px solid var(--border-subtle-strong);
+    }
+    & .railHeading { padding: 16px 16px 8px; font-size: 18px; }
+    & .stripSearch { padding: 8px 16px 16px; border: 0; }
+    & .switcherToggle {
+      grid-area: 1 / 2;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 52%);
+      align-items: start;
+      gap: 4px 16px;
+      padding: 16px 24px 8px;
+      background: transparent;
+      font-family: var(--ui-face);
+    }
+    & .switcherNameDisplay { grid-area: 1 / 1; }
+    & .switcherName { flex-basis: calc(100% - 48px); }
+    & .switcherNameText { font: 700 22px/1.25 var(--ui-heading, var(--ui-face)); }
+    & .switcherProject { flex: 1 1 112px; font: 13px/1.4 var(--ui-face); }
+    & .switcherTitleActions { flex: none; }
+    & .switcherUsageLine { order: 5; flex: 0 1 auto; max-width: 100%; gap: 8px; }
+    & .switcherPanelButtons { margin: 0; gap: 4px; }
+    & :is(.switcherRemark, .switcherRemarkInput) { grid-area: 2 / 1; margin: 0; }
+    & .switcherMeta {
+      grid-area: 1 / 2 / 3;
+      justify-content: flex-end;
+      gap: 8px;
+      min-width: 0;
+    }
+    & .switcherSessionButtons { margin: 0; }
+    & .switcherStatus { font-size: 14px; }
+    & .switcherMeta > :has(> .runtimeChip), & .switcherMeta > .detailModel { flex: 0 1 auto; }
+    & .switcherMeta .roomSelect { flex: 0 1 136px; }
+    & .tabs { margin: 0 24px; padding: 0; border-block: 1px solid var(--border-subtle-strong); }
+    & .tabContent { padding: 16px 24px; }
+  }
+}
+.localTabs .tab {
+  font: 500 13px/1.4 var(--ui-face);
+  letter-spacing: normal;
+  padding: 8px 16px;
+  min-height: 40px;
+}
+.tabCaption { display: block; text-transform: lowercase; }
+.localTabs [data-tab] > .tabCaption::first-letter { text-transform: uppercase; }
+.localTabs .tab.active { color: var(--text-primary); font-weight: 700; }
+.localTabs .tab:focus-visible, .sessionTabCard:focus-visible, .sessionTabPin:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: -2px;
+}
+.localTabs .tab:active, .sessionTabPin:active { background: var(--bg-accent); }
+
+/* The frame stays a drop target. Use a single section rule rather than
+   stacking shadows, floating labels and corner badges inside one another. */
+.switcherBarVertical .sessionTabStrip {
+  padding: 0 8px 8px;
+  gap: 0;
+  background: transparent;
+  font-family: var(--ui-face);
+}
+.switcherBarVertical .sessionTabRoomGroup:not([data-drop-over]):not(.roomGroupDragging) {
+  padding: 0;
+  gap: 0;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+.switcherBarVertical .sessionTabRoomGroupLabel {
+  top: 8px;
+  left: 32px;
+  max-width: calc(100% - 120px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: none;
+  color: var(--readable-secondary);
+  font: 700 11px/16px var(--ui-face);
+  letter-spacing: .06em;
+}
+.switcherBarVertical .sessionTabRoomGroup:not(:is(.centralRoomGroup, .recentRoomGroup, .pinnedRoomGroup)) > .sessionTabRoomGroupLabel {
+  position: static;
+  max-width: 100%;
+  padding: 8px 8px 0;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+.switcherBarVertical .roomHeaderRow {
+  min-height: 32px;
+  padding: 4px;
+  border-bottom: 1px solid var(--border-subtle);
+  gap: 4px;
+}
+.switcherBarVertical .roomCollapseToggle { margin-right: auto; }
+.switcherBarVertical .frameRoomLabel { font: 600 12px/1.3 var(--ui-face); padding: 8px; }
+.switcherBarVertical .frameRoomGroup { gap: 0; }
+.switcherBarVertical .sessionTabCard {
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 8px 36px;
+  gap: 4px;
+  font-family: var(--ui-face);
+}
+.switcherBarVertical .sessionTabCardCompact {
+  flex-direction: column;
+  align-items: flex-start;
+  flex-wrap: nowrap;
+  min-height: 56px;
+}
+.switcherBarVertical .sessionTabCard:hover { background: var(--bg-card-hover); }
+.switcherBarVertical .sessionTabCard:active { background: var(--bg-accent-strong); }
+.switcherBarVertical .sessionTabCardCurrent,
+.switcherBarVertical .sessionTabCardCurrent:hover {
+  background: var(--bg-accent);
+  box-shadow: inset 3px 0 var(--accent-cyan);
+}
+.switcherBarVertical .sessionTabCardAlerting { outline-offset: -2px; }
+.switcherBarVertical .sessionTabTitle {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  padding: 0;
+  width: 100%;
+}
+.switcherBarVertical .sessionTabIndex {
+  top: 32px;
+  left: 4px;
+  width: 28px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--readable-secondary);
+  font: 500 11px/16px var(--ui-face);
+  font-variant-numeric: tabular-nums;
+  box-shadow: none;
+}
+.switcherBarVertical :is(.sessionTabStatusBadge, .sessionTabAttentionBadge, .sessionTabProceedBadge) {
+  top: 8px;
+  left: 8px;
+  right: auto;
+  width: 20px;
+  height: 20px;
+  background: transparent;
+  color: color-mix(in srgb, var(--robot-color) 65%, var(--text-primary));
+  box-shadow: none;
+  animation: none;
+}
+.switcherBarVertical :is(.sessionTabStatusBadge, .sessionTabProceedBadge) svg { width: 16px; height: 16px; }
+.railSummary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  width: 100%;
+  gap: 8px;
+  font: 500 12px/1.35 var(--ui-face);
+  color: color-mix(in srgb, var(--robot-color) 36%, var(--text-primary));
+}
+.railSummary > span { overflow-wrap: break-word; min-width: 0; }
+.railSummary time {
+  color: var(--readable-secondary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.switcherBarVertical .sessionTabRoomPath {
+  padding: 0;
+  flex: none;
+  color: var(--readable-secondary);
+  font: 11px/1.4 var(--ui-face);
+}
+.sessionTabPinSlot {
+  position: absolute;
+  right: 14px;
+  top: 0;
+  z-index: 2;
+}
+.sessionTabPinSlot .sessionTabPin {
+  position: static;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--readable-secondary);
+  filter: none;
+}
+.sessionTabPin svg { width: 12px; height: 12px; }
+.sessionTabPinSlot .sessionTabPin.pinned, .sessionTabPinSlot .sessionTabPin:hover { color: var(--accent-text); }
+.sessionTabPinSlot .sessionTabPin:active { background: var(--bg-accent); }
+.switcherBarVertical .sessionTabPinSlot { top: 4px; right: 4px; }
+.switcherBarVertical .sessionTabPinSlot .sessionTabPin { width: 24px; height: 24px; }
+.switcherBarVertical .sessionTabPin svg { width: 14px; height: 14px; }
+@media (pointer: fine) {
+  .switcherBarVertical .sessionTabKillSlot,
+  .switcherBarVertical .sessionTabPutDownSlot { top: 32px; right: 4px; }
+  .switcherBarVertical .sessionTabHostPutDown .sessionTabKillSlot { right: 36px; }
+  .switcherBarVertical :is(.sessionTabKill, .sessionTabPutDown) { height: 20px; width: 20px; }
+  .switcherBarVertical .sessionTabCard { padding-right: 60px; }
+}
+@media (pointer: coarse) {
+  .switcherBarVertical .sessionTabPinSlot .sessionTabPin { width: 44px; height: 44px; }
+  .switcherBarVertical .sessionTabCard { padding-right: 56px; }
+  .switcherBarVertical .roomHeaderRow, .localTabs .tab { min-height: 44px; }
+  .switcherBarVertical .sessionTabRoomGroupLabel { top: 16px; left: 52px; }
+  .switcherBarVertical .roomCollapseToggle { width: 44px; height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .localTabs .tab, .sessionTabCard, .sessionTabPin { transition: none; }
+}

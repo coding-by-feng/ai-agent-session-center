@@ -3189,3 +3189,21 @@
     transition: none;
   }
 }
+
+/* A single framed console, with the action strip as its title bar. */
+.wrapper:has(> .toolbar) {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle-strong);
+  border-radius: var(--ui-radius);
+}
+.wrapper > .toolbar {
+  margin: 0;
+  padding: 4px 8px;
+  background: var(--bg-header);
+  border-radius: var(--ui-radius) var(--ui-radius) 0 0;
+  border-bottom: 1px solid var(--border-subtle-strong);
+}
+.wrapper:has(> .toolbar) .container { border-radius: 0 0 var(--ui-radius) var(--ui-radius); }
+@media (min-width: 960px) and (pointer: fine) {
+  .wrapper:has(> .toolbar) .container :global(.xterm) { padding: 12px 16px; }
+}

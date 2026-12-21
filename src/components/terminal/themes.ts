@@ -103,3 +103,33 @@ export const CASSETTE_DISPLAY: ITheme = {
   brightYellow: '#ffdc80', brightBlue: '#bbd4ff', brightMagenta: '#fbbeef',
   brightCyan: '#b6f7dc', brightWhite: '#fff9e9',
 };
+
+/** Canvas text must use a measured fixed-pitch face, even when the surrounding
+ * theme uses a proportional UI font (notably Luna). Keep zoom and fit independent. */
+export function terminalTypography(preset: string, appearance: string) {
+  const name = Object.hasOwn(THEMES, preset) ? preset : appearance;
+  const modern = "'JetBrains Mono', 'Cascadia Mono', Menlo, Consolas, monospace";
+  const humanist = "'SF Mono', 'Source Code Pro', Menlo, Consolas, monospace";
+  switch (name) {
+    case 'windows-xp':
+      return { fontFamily: "Consolas, 'Lucida Console', Monaco, Menlo, monospace", lineHeight: 1.25 };
+    case 'cassette':
+    case 'classic-mono':
+      return { fontFamily: "'Courier Prime', 'Courier New', Courier, monospace", lineHeight: 1.25 };
+    case 'blueprint':
+    case 'cyberpunk':
+      return { fontFamily: "'IBM Plex Mono', 'Cascadia Mono', Monaco, Consolas, monospace", lineHeight: 1.2 };
+    case 'warm':
+    case 'blonde':
+    case 'solarized':
+    case 'solarized-dark':
+      return { fontFamily: "'Source Code Pro', 'DejaVu Sans Mono', Menlo, Consolas, monospace", lineHeight: 1.3 };
+    case 'nord':
+    case 'aurora-glass':
+    case 'light':
+    case 'github-dark':
+      return { fontFamily: humanist, lineHeight: 1.25 };
+    default:
+      return { fontFamily: modern, lineHeight: 1.2 };
+  }
+}

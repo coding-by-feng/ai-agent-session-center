@@ -152,7 +152,9 @@ describe('DetailPanel', () => {
     });
     render(<DetailPanel />);
     // The shared StatusBadge (AASC-11): the LIVE card's words, glyph in the status colour.
-    const badge = screen.getByText('Approval needed').closest('[data-status]');
+    const badge = screen.getByText('Approval needed', { selector: 'span[data-status] > span' }).closest('[data-status]');
+    // The compact switcher also shows the state beside the activity time.
+    expect(screen.getAllByText('Approval needed', { selector: 'button[data-status] [aria-hidden="true"] > span' }).length).toBeGreaterThan(0);
     expect(badge).toHaveAttribute('data-status', 'approval');
     expect(badge?.querySelector('svg')).not.toBeNull();
   });

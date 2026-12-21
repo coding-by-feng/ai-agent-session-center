@@ -639,7 +639,7 @@ export default function DetailTabs({
               {tab.id === CALL_TAB.id && callLive && (
                 <span className={styles.tabLiveDot} aria-label="Call live" />
               )}
-              {tab.label}
+              <span className={styles.tabCaption}>{tab.label}</span>
               {/* Count badge — hidden entirely at 0 so an empty tab shows no chip */}
               {count > 0 && (
                 <span

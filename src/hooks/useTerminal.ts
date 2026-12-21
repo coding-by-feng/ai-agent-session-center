@@ -10,7 +10,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { CanvasAddon } from '@xterm/addon-canvas';
 import { SearchAddon } from '@xterm/addon-search';
-import { THEMES as terminalThemes } from '@/components/terminal/themes';
+import { THEMES as terminalThemes, terminalTypography } from '@/components/terminal/themes';
 import { phoneTerminalTheme } from '@/lib/chat/phoneThemes';
 import { useUiStore } from '@/stores/uiStore';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -664,8 +664,26 @@ function forceCanvasRepaint(
 
 /** Repaint in place. Fullscreen moves the xterm element into a separate
  * host, leaving the normal container mounted underneath. */
-function paintTerminal(active: ActiveTerminal | null, container: HTMLElement | null, theme: ITheme) {
-  if (active) active.term.options.theme = theme;
+function paintTerminal(
+  activeRef: React.MutableRefObject<ActiveTerminal | null>,
+  container: HTMLElement | null,
+  ws: WebSocket | null,
+  preset: string,
+  appearance: string,
+  palette?: ITheme,
+) {
+  const active = activeRef.current;
+  const theme = palette ?? resolveTheme(preset, appearance);
+  if (active) {
+    const { term, terminalId, fitAddon } = active;
+    term.options.theme = theme;
+    const type = terminalTypography(palette ? 'auto' : preset, appearance);
+    if (term.options.fontFamily !== type.fontFamily || term.options.lineHeight !== type.lineHeight) {
+      term.options = type;
+      // Reuse the visibility and settled-size checks from a fullscreen move.
+      forceCanvasRepaint(ws, terminalId, term, fitAddon, activeRef);
+    }
+  }
   const host = active?.term.element?.parentElement;
   if (host && host !== container) host.style.background = theme.background ?? '';
   if (container) container.style.background = theme.background ?? '';
@@ -806,7 +824,7 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
   // follows the same palette rules without replacing the terminal or PTY.
   useEffect(() => {
     paletteRef.current = palette;
-    paintTerminal(activeRef.current, containerRef.current, palette ?? resolveTheme(themeNameRef.current, appTheme));
+    paintTerminal(activeRef, containerRef.current, wsRef.current, themeNameRef.current, appTheme, palette);
   }, [palette, appTheme, themeName]);
 
   useEffect(() => {
@@ -1002,10 +1020,9 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
           cursorBlink: false,
           cursorStyle: 'bar',
           fontSize: getResponsiveFontSize(),
-          fontFamily: "'JetBrains Mono', 'Cascadia Code', 'Fira Code', 'Menlo', monospace",
+          ...terminalTypography(paletteRef.current ? 'auto' : themeNameRef.current, useSettingsStore.getState().themeName),
           fontWeight: '400',
           fontWeightBold: '700',
-          lineHeight: 1.15,
           letterSpacing: 0,
           theme: paletteRef.current ?? resolveTheme(themeNameRef.current, useSettingsStore.getState().themeName),
           allowProposedApi: true,
@@ -2007,7 +2024,7 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
     } catch {
       // ignore
     }
-    paintTerminal(activeRef.current, containerRef.current, resolveTheme(name, useSettingsStore.getState().themeName));
+    paintTerminal(activeRef, containerRef.current, wsRef.current, name, useSettingsStore.getState().themeName);
   }, []);
 
   // Cleanup on unmount

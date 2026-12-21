@@ -1277,7 +1277,9 @@ describe('SessionSwitcher — the current session is listed too', () => {
     useSessionStore.setState({ togglePin } as never);
     try {
       const { container, onSwitch } = renderSwitcher([sms, exm], [cur, other]);
-      const pin = container.querySelector('[aria-current="true"] [class*="sessionTabPin"]') as HTMLElement;
+      const host = container.querySelector('[aria-current="true"]')!.closest('[class*="sessionTabPutDownHost"]') as HTMLElement;
+      const pin = within(host).getByRole('button', { name: 'Pin session' });
+      expect(pin.closest('[aria-current]')).toBeNull();
       fireEvent.click(pin);
       expect(togglePin).toHaveBeenCalledWith('cur');
       expect(onSwitch).not.toHaveBeenCalled();

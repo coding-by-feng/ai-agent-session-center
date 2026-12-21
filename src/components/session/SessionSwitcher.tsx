@@ -16,6 +16,7 @@ import { ancestorsOf, roomPathOf, subtreeSessionIds } from '@/lib/roomTree';
 import { roomColor } from '@/lib/roomColor';
 import { roomsInListOrder } from '@/lib/roomOrder';
 import { foldGroups, groupByRoom, groupIdsOf, groupedOrder, mergeGroupOrder, type FrameCardGroup } from '@/lib/builtinFrameGroups';
+import { useT } from '@/stores/languageStore';
 import { useLabelStore } from '@/stores/labelStore';
 import { useQueueStore } from '@/stores/queueStore';
 import { useRoomDragReorder } from '@/hooks/useRoomDragReorder';
@@ -131,6 +132,7 @@ export default function SessionSwitcher({
   controls, model,
 }: Props) {
   // Sessions that finished work (transitioned to "waiting") but haven't been viewed
+  const t = useT();
   const [attentionIds, acknowledgeAttention] = useCompletionAttention(sessions, currentSession.sessionId);
 
   const handleSwitch = useCallback((id: string) => {
@@ -623,6 +625,38 @@ export default function SessionSwitcher({
 
   // ✎ Rename and ☠ Kill (Dec 16 2026): beside the name in the top bar; in the rail, on the usage line before the
   // panel's own buttons (Dec 17 2026). Kill is set apart from Rename by a fixed gap, never pushed to an edge.
+  const listActions = (
+    <>
+      <SessionViewMenu
+        className={styles.switcherViewMenu}
+        mode={sessionSortMode}
+        onModeChange={setSessionSortMode}
+        rooms={availableRooms}
+        selectedRoomIds={selectedRoomIds}
+        onToggleRoom={toggleRoom}
+        onClearRooms={clearRoomFilter}
+        computers={remoteComputers}
+        computerFilter={computerFilter}
+        onComputerFilterChange={setComputerFilter}
+        compact={isCompact}
+        onToggleCompact={toggleCardDisplayMode}
+        navPosition={navPosition}
+        onToggleNavPosition={toggleNavPosition}
+        maximized={maximized}
+        onToggleMaximized={toggleMaximized}
+      />
+      {/* Start a session: ＋ New (its menu starts one by project, so the recent-directories
+          folder that sat here was removed Nov 18 2026). In the left rail the collapse «
+          sits in the folder's old slot, so it no longer wraps onto a line of its own.
+          Main window only: a popped-out session window does not mount NewSessionModal. */}
+      {!isPopoutWindow() && (
+        <div className={styles.switcherLaunch}>
+          <NewButton />
+        </div>
+      )}
+    </>
+  );
+
   const sessionIcons = (
     <>
       <IconButton size="sm" label="Rename session" className={styles.switcherRenameBtn} onClick={beginHeaderEdit}>
@@ -837,44 +871,18 @@ export default function SessionSwitcher({
           {controls && (
             <span className={styles.switcherControls}>{controls}</span>
           )}
-          {/* One labelled View menu for grouping, rooms shown, card size, dock and
-              maximize — six bare icons before (AASC-11). */}
-          <SessionViewMenu
-            className={styles.switcherViewMenu}
-            mode={sessionSortMode}
-            onModeChange={setSessionSortMode}
-            rooms={availableRooms}
-            selectedRoomIds={selectedRoomIds}
-            onToggleRoom={toggleRoom}
-            onClearRooms={clearRoomFilter}
-            computers={remoteComputers}
-            computerFilter={computerFilter}
-            onComputerFilterChange={setComputerFilter}
-            compact={isCompact}
-            onToggleCompact={toggleCardDisplayMode}
-            navPosition={navPosition}
-            onToggleNavPosition={toggleNavPosition}
-            maximized={maximized}
-            onToggleMaximized={toggleMaximized}
-          />
-          {/* Start a session: ＋ New (its menu starts one by project, so the recent-directories
-              folder that sat here was removed Nov 18 2026). In the left rail the collapse «
-              sits in the folder's old slot, so it no longer wraps onto a line of its own.
-              Main window only: a popped-out session window does not mount NewSessionModal. */}
-          {!isPopoutWindow() && (
-            <div className={styles.switcherLaunch}>
-              <NewButton />
-            </div>
-          )}
-          {/* Hide or reshow the built-in PINNED frame. Rooms view only (the other
-              views draw no built-in frames), and not while maximized (the strip
-              is hidden). It stays when nothing is pinned, so the setting can be
-              changed. Outside the launch pair: a popped-out window has the strip too. */}
-          {/* In the rail these two sit on the usage line instead, after « (Dec 2 2026). */}
+          {!isVertical && listActions}
           {!isVertical && minimizeButton}
         </div>
       </div>
 
+      <div className={styles.sessionRail}>
+      {isVertical && (
+        <div className={styles.railHeading}>
+          <strong>{t('phone.tab.sessions')}</strong>
+          {listActions}
+        </div>
+      )}
       {/* ── Search box ── the rail's own row, above the scrolling list. The top
           bar has no row to spare: there it leads the strip (stickily). */}
       {!maximized && filteredSessions.length > 0 && isVertical && stripSearchBox}
@@ -1198,6 +1206,7 @@ export default function SessionSwitcher({
           <RemoteComputerFrames frames={remoteFrames} vertical={isVertical} divider={showLocalSessions} />
         </div>
       )}
+      </div>
     </div>
   );
 }
@@ -1342,6 +1351,9 @@ function SessionTabCard({
   // Hover peeks at the session (Oct 23 2026): its name, where it runs, your remark and
   // the last prompts you typed, in place of the native "title · project · status" title.
   // The prompts are whole (Oct 29), so the pointer may move in to scroll a long one.
+  const showSummary = peekPlacement === 'right' && isCompact;
+  const summary = proceed ? statusWords(PROCEED)
+    : !busy && !limited && needsAttention ? 'Ready for review' : statusTitle;
   const card = (
     <Tooltip
       label={title}
@@ -1370,17 +1382,6 @@ function SessionTabCard({
       title=""
       type="button"
     >
-      {/* Pin toggle — sits beside the status badge (top-right). See
-          .sessionTabPin: the old top-left placement put it under the opaque
-          sequence badge, so it never rendered. */}
-      <span
-        className={`${styles.sessionTabPin}${session.pinned ? ` ${styles.pinned}` : ''}`}
-        onClick={handlePinClick}
-        title={session.pinned ? 'Unpin session' : 'Pin session — keeps it at the top of the list'}
-        aria-label={session.pinned ? 'Unpin session' : 'Pin session'}
-      >
-        &#x1F4CC;
-      </span>
       {/* Top-right corner badge. When the session has just finished work it
           shows the green ✓ "completed" badge; otherwise it shows a distinct
           per-status glyph (approval "!", input "?", working spinner, etc.) so
@@ -1495,6 +1496,14 @@ function SessionTabCard({
           {title}
         </div>
       )}
+      {showSummary && (
+        <span className={styles.railSummary} aria-hidden="true">
+          <span>{summary}</span>
+          {session.lastActivityAt > 0 && (
+            <time>{new Date(session.lastActivityAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}</time>
+          )}
+        </span>
+      )}
       {roomPath && (
         <div
           className={styles.sessionTabRoomPath}
@@ -1530,7 +1539,7 @@ function SessionTabCard({
   );
   // Kill (Dec 15 2026): moved here from the title's icon row, on every card that still runs.
   const canKill = session.status !== 'ended';
-  if (!canPutDown && !canKill) return card;
+  const pinLabel = session.pinned ? 'Unpin session' : 'Pin session';
 
   // RECENT's Put down (Nov 24 2026) and Kill: their own buttons BESIDE the card's, never inside it (a button may not
   // hold a button, and the card's peek would open over this hint). The host is the card's box: absolute, so showing
@@ -1538,6 +1547,13 @@ function SessionTabCard({
   return (
     <div className={`${styles.sessionTabPutDownHost}${isCurrent ? ` ${styles.sessionTabHostCurrent}` : ''}${canPutDown ? ` ${styles.sessionTabHostPutDown}` : ''}`}>
       {card}
+      <Tooltip label={pinLabel} placement="top" triggerClassName={styles.sessionTabPinSlot}>
+        <button type="button" aria-label={pinLabel} aria-pressed={!!session.pinned}
+          className={`${styles.sessionTabPin}${session.pinned ? ` ${styles.pinned}` : ''}`}
+          onClick={handlePinClick}>
+          <PinIcon filled={!!session.pinned} />
+        </button>
+      </Tooltip>
       {canPutDown && (
         <Tooltip {...tooltips.recentPutDown} placement="top" triggerClassName={styles.sessionTabPutDownSlot}>
           <button
