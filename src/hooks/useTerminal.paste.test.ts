@@ -52,7 +52,7 @@ async function attached(tap?: TerminalInputTap, sshHost?: string) {
   return rest;
 }
 
-async function attachedWithHook(tap?: TerminalInputTap, sshHost?: string) {
+async function attachedWithHook(tap?: TerminalInputTap, sshHost?: string, remote = false) {
   let term: Terminal | null = null;
   let keyHandler: ((e: KeyboardEvent) => boolean) | null = null;
   keySpy = vi.spyOn(Terminal.prototype, 'attachCustomKeyEventHandler').mockImplementation(
@@ -63,7 +63,7 @@ async function attachedWithHook(tap?: TerminalInputTap, sshHost?: string) {
     },
   );
   const ws = { readyState: 1, send: vi.fn() } as unknown as WebSocket;
-  const hook = renderHook(() => useTerminal({ ws, sshHost }));
+  const hook = renderHook(() => useTerminal({ ws, sshHost, remote }));
   act(() => { hook.result.current.containerRef.current = sizedContainer(); });
   await act(async () => {
     hook.result.current.attach('term-paste');
@@ -170,6 +170,20 @@ describe('useTerminal — paste', () => {
     await vi.waitFor(() => expect(inputs(ws)).toEqual(['/tmp/f/1/report.pdf /tmp/f/2/notes.md']));
     // A typed path starts with `/`: the slash-command list must not open on it.
     expect(tap.onData).not.toHaveBeenCalled();
+  });
+
+  it('never sends a Finder path or uploads to this Mac when the remote cannot take files', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const { ws, term } = await attachedWithHook(undefined, undefined, true);
+    const png = new File(['img'], 'shot.png', { type: 'image/png' });
+    const pdf = new File(['doc'], 'brief.pdf', { type: 'application/pdf' });
+    const event = pasteEvent('/Users/local/shot.png /Users/local/brief.pdf', [png, pdf]);
+    act(() => { term.textarea!.dispatchEvent(event); });
+    expect(event.defaultPrevented).toBe(true);
+    act(() => { term.textarea!.dispatchEvent(pasteEvent('plain text', [])); });
+    await vi.waitFor(() => expect(inputs(ws)).toEqual(['plain text']));
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('an image that fails to upload falls back to the pasted text', async () => {

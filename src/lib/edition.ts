@@ -51,3 +51,6 @@ export function liteAllowsShortcut(actionId: string): boolean {
     || /^switchSession\d$/.test(actionId)
     || actionId.startsWith('fileBrowser');
 }
+
+/** The remote-only Lite Client opens a session directly, with the queue under its terminal. */
+export const LITE_CLIENT_TABS = ['terminal', 'project'] as const;

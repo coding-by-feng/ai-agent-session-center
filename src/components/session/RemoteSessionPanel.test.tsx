@@ -11,6 +11,7 @@ const terminal = vi.hoisted(() => ({
   closed: vi.fn(),
   tap: null as import('@/hooks/useTerminal').TerminalInputTap | null,
   sendKeys: vi.fn(),
+  scrollToBottom: vi.fn(),
 }));
 vi.mock('@/hooks/useTerminal', () => ({
   useTerminal: (opts: { ws: unknown; remote?: boolean }) => {
@@ -23,6 +24,7 @@ vi.mock('@/hooks/useTerminal', () => ({
       setInputTap: (t: import('@/hooks/useTerminal').TerminalInputTap | null) => { terminal.tap = t; },
       getCaretRect: () => ({ left: 100, top: 500, bottom: 518 }),
       sendKeys: terminal.sendKeys,
+      scrollToBottom: terminal.scrollToBottom,
       handleTerminalOutput: terminal.output,
       handleTerminalReady: vi.fn(),
       handleTerminalClosed: terminal.closed,
@@ -93,6 +95,36 @@ describe('RemoteSessionPanel', () => {
     expect(relay.send).toHaveBeenCalledWith(ID, '{"type":"terminal_subscribe","terminalId":"term-9"}');
     emit({ id: ID, kind: 'frame', data: '{"type":"terminal_output","terminalId":"term-9","data":"aGk="}' });
     expect(terminal.output).toHaveBeenCalledWith('term-9', 'aGk=');
+  });
+
+  it('keeps both terminal streams live while away, without replay or cross-delivery', () => {
+    const { relay, emit } = fakeRelay();
+    const next = { ...VIEW, sessionId: 's2' };
+    const { rerender } = render(<RemoteSessionPanel view={VIEW} relay={relay} />);
+    emit({ id: ID, kind: 'state', state: 'open', message: null });
+    emit({ id: ID, kind: 'sessions', sessions: [SESSION, { ...SESSION, sessionId: 's2', title: 'Docs', terminalId: 'term-2' }] });
+    const first = screen.getByRole('region', { name: 'Exmouth fix on Studio Mac' });
+    rerender(<RemoteSessionPanel view={next} relay={relay} />);
+    expect(first).not.toBeVisible();
+    expect(screen.getByRole('region', { name: 'Docs on Studio Mac' })).toBeVisible();
+    rerender(<RemoteSessionPanel view={null} relay={relay} />);
+    expect(screen.queryByRole('region')).toBeNull();
+    emit({ id: ID, kind: 'frame', data: '{"type":"terminal_output","terminalId":"term-9","data":"YXNk"}' });
+    expect(terminal.output.mock.calls).toEqual([['term-9', 'YXNk']]);
+    rerender(<RemoteSessionPanel view={{ ...VIEW }} relay={relay} />);
+    expect(screen.getByRole('region', { name: 'Exmouth fix on Studio Mac' })).toBe(first);
+    expect(relay.open).toHaveBeenCalledTimes(1);
+    expect(relay.close).not.toHaveBeenCalled();
+    expect(terminal.attach.mock.calls).toEqual([['term-9'], ['term-2']]);
+    expect(screen.queryByText(/Connecting/)).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Terminal theme' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /scroll to bottom/i }));
+    expect(terminal.scrollToBottom).toHaveBeenCalledOnce();
+    emit({ id: ID, kind: 'removed', sessionId: 's1' });
+    expect(screen.getByText(/no longer shares/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /scroll to bottom/i })).toBeNull();
+    emit({ id: ID, kind: 'frame', data: '{"type":"terminal_output","terminalId":"term-9","data":"Yg=="}' });
+    expect(terminal.output).toHaveBeenCalledOnce();
   });
 
   it('ignores another computer\'s events', () => {

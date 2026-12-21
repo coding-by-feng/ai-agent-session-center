@@ -91,6 +91,22 @@
   min-height: 0;
 }
 
+.screen {
+  display: flex;
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+
+.fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  background: var(--bg-card);
+}
+
+.panel[hidden],
 .terminal[hidden] {
   display: none;
 }

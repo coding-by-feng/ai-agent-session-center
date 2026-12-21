@@ -79,12 +79,13 @@ describe('useTerminal — an explicit palette', () => {
   });
 });
 
-describe('useTerminal — desktop Auto and manual themes', () => {
+describe('useTerminal — shared application appearance', () => {
   it.each([false, true])('follows appearance without recreating xterm or moving its view (remote=%s)', async (remote) => {
     const saved = useSettingsStore.getState().themeName;
     useSettingsStore.setState({ themeName: 'warm' });
     const container = sizedContainer();
     const fullscreen = sizedContainer();
+    localStorage.setItem('terminal-theme', 'monokai'); // a legacy override must never win
     const hook = renderHook(() => useTerminal({ ws: null, remote }));
     try {
       act(() => { hook.result.current.containerRef.current = container; });
@@ -106,20 +107,12 @@ describe('useTerminal — desktop Auto and manual themes', () => {
       expect(term.options.fontFamily).not.toBe(warmFace);
       expect(term.options.fontSize).toBe(size);
       expect(fullscreen.style.background).toBe('rgb(40, 42, 54)');
-      expect(localStorage.getItem('terminal-theme')).toBeNull();
-
-      act(() => hook.result.current.setTheme('monokai'));
       act(() => useSettingsStore.setState({ themeName: 'windows-xp' }));
-      expect(term.options.theme?.background).toBe(THEMES.monokai.background);
-      expect(term.options.fontFamily).toContain('JetBrains Mono');
-      expect(container.style.background).toBe('rgb(39, 40, 34)');
-      expect(localStorage.getItem('terminal-theme')).toBe('monokai');
-      act(() => hook.result.current.setTheme('auto'));
       expect(term.options.theme?.background).toBe(phoneTerminalTheme('windows-xp').background);
       expect(term.options.fontFamily).toContain('Lucida Console');
       expect(term.options.lineHeight).toBe(1.25);
       expect(term.options.fontSize).toBe(size);
-      expect(localStorage.getItem('terminal-theme')).toBe('auto');
+      expect(localStorage.getItem('terminal-theme')).toBe('monokai');
     } finally {
       hook.unmount();
       container.remove();

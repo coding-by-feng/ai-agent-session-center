@@ -1,14 +1,13 @@
+import { IS_LITE_CLIENT } from '@/lib/liteClient';
 /**
- * TerminalToolbar shows theme selector, ESC, paste icon, expand/collapse,
+ * TerminalToolbar shows ESC, paste icon, expand/collapse,
  * fullscreen toggle, and reconnect.
  */
-import { useMemo, useRef } from 'react';
-import { THEMES as appThemes, useSettingsStore } from '@/stores/settingsStore';
-import { getThemeNames } from './themes';
-import Select from '@/components/ui/Select';
-import type { SelectOption } from '@/components/ui/Select';
+import { useRef } from 'react';
 import type { TerminalWidthMode } from '@/lib/terminalGeometry';
 import type { AgentVoiceKind } from '@/lib/agentVoice';
+import IconButton from '@/components/ui/IconButton';
+import lite from '@/styles/modules/LiteClient.module.css';
 import Tooltip from '@/components/ui/Tooltip';
 import SwitchAgentMenu from './SwitchAgentMenu';
 import { tooltips } from '@/lib/tooltips';
@@ -318,8 +317,6 @@ function AttachFilesButton({ onAttachFiles }: { onAttachFiles: (files: File[]) =
 }
 
 interface TerminalToolbarProps {
-  themeName: string;
-  onThemeChange: (theme: string) => void;
   onFullscreen: () => void;
   onSendEscape: () => void;
   onSendArrowUp: () => void;
@@ -376,8 +373,6 @@ interface TerminalToolbarProps {
 }
 
 export default function TerminalToolbar({
-  themeName,
-  onThemeChange,
   onFullscreen,
   onSendEscape,
   onSendArrowUp,
@@ -428,29 +423,28 @@ export default function TerminalToolbar({
     ...tooltips.termVoiceBlocked,
     description: `A call is live with ${voiceBlockedBy ?? 'a session'}. End it to use voice input here.`,
   };
-  const appearance = useSettingsStore((state) => state.themeName);
-  const themeOptions = useMemo<SelectOption[]>(() => [
-    { value: 'auto', label: `Auto (${appThemes.find(t => t.name === appearance)?.label ?? appearance})` },
-    ...getThemeNames().map((name) => ({
-      value: name,
-      label: name === 'windows-xp' ? 'Windows XP Console'
-        : name === 'github-dark' ? 'GitHub Dark'
-        : name === 'solarized-dark' ? 'Solarized Dark'
-        : name.charAt(0).toUpperCase() + name.slice(1),
-    })),
-  ], [appearance]);
+
+  if (IS_LITE_CLIENT) {
+    return (
+      <div className={lite.toolbar} role="toolbar" aria-label="Terminal">
+        {onAttachFiles && <AttachFilesButton onAttachFiles={onAttachFiles} />}
+        <IconButton {...(isFullscreen ? tooltips.termFullscreenExit : tooltips.termFullscreen)} onClick={onFullscreen}>
+          {isFullscreen ? <MinimizeIcon /> : <MaximizeIcon />}
+        </IconButton>
+        {onToggleSearch && <IconButton {...tooltips.termSearch} pressed={searchOpen} onClick={onToggleSearch}><SearchIcon /></IconButton>}
+        {onPopOut && <IconButton {...tooltips.termPopOut} onClick={onPopOut}><PopOutIcon /></IconButton>}
+        {onFork && <IconButton {...tooltips.termFork} onClick={onFork}><ForkIcon /></IconButton>}
+        {onClone && <IconButton {...tooltips.termClone} onClick={onClone}><CloneIcon /></IconButton>}
+        {switchAgentSessionId && <SwitchAgentMenu sessionId={switchAgentSessionId} />}
+        {onRestart && <span className={lite.danger}>
+          <IconButton {...tooltips.termRestart} tone="danger" disabled={restartPending} onClick={onRestart}><RestartIcon /></IconButton>
+        </span>}
+      </div>
+    );
+  }
 
   return (
     <div className={styles.toolbar}>
-      <Select
-        className={styles.themePicker}
-        ariaLabel={tooltips.termThemePicker.label}
-        title={tooltips.termThemePicker.description}
-        value={themeName}
-        onChange={onThemeChange}
-        options={themeOptions}
-      />
-
       {/* The wrapper is hidden with its key: an empty Tooltip span still took a flex gap on a desktop. */}
       <Tooltip {...tooltips.termSendEsc} triggerClassName={styles.touchOnlyBtn}>
         <button

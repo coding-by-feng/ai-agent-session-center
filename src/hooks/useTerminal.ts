@@ -10,7 +10,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { CanvasAddon } from '@xterm/addon-canvas';
 import { SearchAddon } from '@xterm/addon-search';
-import { THEMES as terminalThemes, terminalTypography } from '@/components/terminal/themes';
+import { terminalTypography } from '@/components/terminal/themes';
 import { phoneTerminalTheme } from '@/lib/chat/phoneThemes';
 import { useUiStore } from '@/stores/uiStore';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -33,6 +33,7 @@ import {
 import { useIsMobile, useIsNativeMobileApp } from '@/lib/platform';
 import { logicalLineAt, locateBookmark, rowAtOffset } from '@/lib/terminalBookmarks';
 import { isPasteKey, readPasteData, stripTrailingNewlines } from '@/lib/terminalPaste';
+import { showToast } from '@/components/ui/ToastContainer';
 import { attachTerminalFiles } from '@/lib/terminalFiles';
 import { isMac } from '@/lib/shortcutKeys';
 import { TERMINAL_SEARCH_HIGHLIGHT_LIMIT, isTerminalFindKey } from '@/lib/terminalSearch';
@@ -71,13 +72,7 @@ interface ActiveTerminal {
 interface UseTerminalOptions {
   /** WebSocket instance for relay */
   ws: WebSocket | null;
-  /** Terminal theme name */
-  themeName?: string;
-  /**
-   * An explicit xterm palette (the phone app's theme, AASC-58). When given it
-   * wins over the saved terminal theme and a change restyles the open terminal
-   * at once; `setTheme` still writes the saved theme for terminals without one.
-   */
+  /** An explicit palette for the phone sheet. Otherwise follow Appearance. */
   palette?: ITheme;
   /** Project root path — enables clickable file paths in terminal output */
   projectPath?: string;
@@ -112,7 +107,6 @@ interface UseTerminalReturn {
   /** Upload files (the toolbar's 📎) and type their saved paths at the prompt (Nov 26 2026). */
   attachFiles: (files: File[]) => Promise<void>;
   refitTerminal: () => void;
-  setTheme: (themeName: string) => void;
   handleTerminalOutput: (terminalId: string, base64Data: string) => void;
   /** The server's `terminal_probe` reply (typing probe, dev flag only). */
   handleTerminalProbe: (terminalId: string, id: number, serverMs: number) => void;
@@ -668,16 +662,15 @@ function paintTerminal(
   activeRef: React.MutableRefObject<ActiveTerminal | null>,
   container: HTMLElement | null,
   ws: WebSocket | null,
-  preset: string,
   appearance: string,
   palette?: ITheme,
 ) {
   const active = activeRef.current;
-  const theme = palette ?? resolveTheme(preset, appearance);
+  const theme = palette ?? phoneTerminalTheme(appearance);
   if (active) {
     const { term, terminalId, fitAddon } = active;
     term.options.theme = theme;
-    const type = terminalTypography(palette ? 'auto' : preset, appearance);
+    const type = terminalTypography(appearance);
     if (term.options.fontFamily !== type.fontFamily || term.options.lineHeight !== type.lineHeight) {
       term.options = type;
       // Reuse the visibility and settled-size checks from a fullscreen move.
@@ -689,11 +682,7 @@ function paintTerminal(
   if (container) container.style.background = theme.background ?? '';
 }
 
-function resolveTheme(name: string, appTheme: string): ITheme {
-  return Object.hasOwn(terminalThemes, name) ? terminalThemes[name] : phoneTerminalTheme(appTheme);
-}
-
-export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFindRequest, sshHost = null, remote = false }: UseTerminalOptions): UseTerminalReturn {
+export function useTerminal({ ws, palette, projectPath, onFindRequest, sshHost = null, remote = false }: UseTerminalOptions): UseTerminalReturn {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const activeRef = useRef<ActiveTerminal | null>(null);
   // Bumped on every xterm selection change (Dec 4 2026): the AI popup opens only when a gesture changed it,
@@ -760,7 +749,6 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
   const probePaintRef = useRef(false);
   /** Saved scroll offsets (lines above bottom) per terminalId — restored after session switch */
   const savedScrollRef = useRef<Map<string, number>>(new Map());
-  const themeNameRef = useRef(themeName);
   const appTheme = useSettingsStore((s) => s.themeName);
   const paletteRef = useRef(palette);
   const wsRef = useRef(ws);
@@ -815,17 +803,10 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [terminalClosed, setTerminalClosed] = useState<{ terminalId: string; reason: string } | null>(null);
 
-  // Keep refs in sync
-  useEffect(() => {
-    themeNameRef.current = themeName;
-  }, [themeName]);
-
-  // Explicit phone colours win over desktop preferences. Desktop Auto
-  // follows the same palette rules without replacing the terminal or PTY.
   useEffect(() => {
     paletteRef.current = palette;
-    paintTerminal(activeRef, containerRef.current, wsRef.current, themeNameRef.current, appTheme, palette);
-  }, [palette, appTheme, themeName]);
+    paintTerminal(activeRef, containerRef.current, wsRef.current, appTheme, palette);
+  }, [palette, appTheme]);
 
   useEffect(() => {
     projectPathRef.current = projectPath;
@@ -930,9 +911,8 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
       const container: HTMLDivElement = containerOrNull;
       container.innerHTML = '';
 
-      // The caller owns the choice shown in the toolbar. A different
-      // window may have changed the saved default since this one opened.
-      const theme = paletteRef.current ?? resolveTheme(themeNameRef.current, useSettingsStore.getState().themeName);
+      // Resolve Appearance at attachment, including for a retained remote panel.
+      const theme = paletteRef.current ?? phoneTerminalTheme(useSettingsStore.getState().themeName);
       container.style.background = theme.background ?? '';
 
       // Clear stale pending output for this terminal
@@ -1020,11 +1000,11 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
           cursorBlink: false,
           cursorStyle: 'bar',
           fontSize: getResponsiveFontSize(),
-          ...terminalTypography(paletteRef.current ? 'auto' : themeNameRef.current, useSettingsStore.getState().themeName),
+          ...terminalTypography(useSettingsStore.getState().themeName),
           fontWeight: '400',
           fontWeightBold: '700',
           letterSpacing: 0,
-          theme: paletteRef.current ?? resolveTheme(themeNameRef.current, useSettingsStore.getState().themeName),
+          theme: paletteRef.current ?? phoneTerminalTheme(useSettingsStore.getState().themeName),
           allowProposedApi: true,
           // OSC 8 hyperlinks otherwise use xterm's built-in confirm() warning.
           // HTTP(S) goes to the browser (Electron's setWindowOpenHandler routes
@@ -1302,7 +1282,12 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
           inputTapRef.current?.onReset();
           const { text, files } = readPasteData(e.clipboardData);
           void (async () => {
-            if (files.length > 0 && !remoteRef.current) {
+            // Finder also includes local names in text/plain. Never type that fallback on another computer.
+            if (files.length > 0 && remoteRef.current) {
+              showToast('Open the remote dashboard to paste files into this terminal.', 'warning');
+              return;
+            }
+            if (files.length > 0) {
               const paths = await attachTerminalFiles(files, { sshHost: sshHostRef.current });
               if (paths.length > 0) {
                 pasteText(paths.join(' '));
@@ -1774,7 +1759,11 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
     // Strategy 1: Full Clipboard API (supports text + images)
     try {
       const { text, imageBlobs } = await readClipboard();
-      if (imageBlobs.length > 0 && !remoteRef.current) {
+      if (imageBlobs.length > 0 && remoteRef.current) {
+        showToast('Open the remote dashboard to paste files into this terminal.', 'warning');
+        return;
+      }
+      if (imageBlobs.length > 0) {
         const images = imageBlobs.map((blob, i) =>
           new File([blob], `clipboard-${Date.now()}-${i}.${blob.type.split('/')[1] || 'png'}`, { type: blob.type }));
         const paths = await attachTerminalFiles(images, { sshHost: sshHostRef.current });
@@ -1911,7 +1900,9 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
 
   // Listen for global shortcut event to scroll terminal to bottom
   useEffect(() => {
-    const handler = () => scrollToBottom();
+    const handler = () => {
+      if (activeRef.current?.term.element?.getClientRects().length) scrollToBottom();
+    };
     document.addEventListener('terminal:scrollToBottom', handler);
     return () => document.removeEventListener('terminal:scrollToBottom', handler);
   }, [scrollToBottom]);
@@ -2016,16 +2007,20 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
     }
   }, []);
 
-  const setThemeFn = useCallback((name: string) => {
-    if (paletteRef.current) return;
-    themeNameRef.current = name;
-    try {
-      localStorage.setItem('terminal-theme', name);
-    } catch {
-      // ignore
-    }
-    paintTerminal(activeRef, containerRef.current, wsRef.current, name, useSettingsStore.getState().themeName);
-  }, []);
+  // Retained sessions share one relay. Leaving the cache or losing a grant
+  // removes only this terminal's subscription, never the computer's other terminals.
+  useEffect(() => {
+    if (!remote || !ws || !activeTerminalId) return;
+    const holder = socketHolderRef.current;
+    return () => {
+      if (subscribedSocketRef.current !== ws || subscribedTerminalIdRef.current !== activeTerminalId) return;
+      if (releaseTerminal(ws, activeTerminalId, holder) && ws.readyState === 1) {
+        ws.send(JSON.stringify({ type: 'terminal_disconnect', terminalId: activeTerminalId }));
+      }
+      subscribedSocketRef.current = null;
+      subscribedTerminalIdRef.current = null;
+    };
+  }, [remote, ws, activeTerminalId]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -2044,6 +2039,7 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
       }
       if (activeRef.current) {
         activeRef.current.resizeObserver.disconnect();
+        activeRef.current.visibilityObserver?.disconnect();
         activeRef.current.ptyResize.cancel();
         disposeAfterOpenTimers(activeRef.current.term);
         activeRef.current = null;
@@ -2054,7 +2050,7 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
   // Alt+F11 fullscreen
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.key === 'F11' && e.altKey && activeRef.current) {
+      if (e.key === 'F11' && e.altKey && activeRef.current?.term.element?.getClientRects().length) {
         e.preventDefault();
         setIsFullscreen((prev) => !prev);
       }
@@ -2142,7 +2138,6 @@ export function useTerminal({ ws, themeName = 'auto', palette, projectPath, onFi
     pasteToTerminal,
     attachFiles,
     refitTerminal,
-    setTheme: setThemeFn,
     handleTerminalOutput,
     handleTerminalProbe,
     handleTerminalReady,

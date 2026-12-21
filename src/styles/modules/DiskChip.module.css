@@ -47,11 +47,11 @@
 }
 
 .chip[data-tone='low'] {
-  color: var(--accent-orange, #ff9100);
+  color: color-mix(in srgb, var(--accent-orange) 40%, var(--text-primary));
 }
 
 .chip[data-tone='critical'] {
-  color: var(--accent-red, #ff3355);
+  color: color-mix(in srgb, var(--accent-red) 40%, var(--text-primary));
   font-weight: 700;
 }
 

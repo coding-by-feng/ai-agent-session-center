@@ -6,7 +6,7 @@
  *   └───────────────────────────────────────────────────────────┘
  *
  * It runs over the relay main holds to that computer (one socket per computer, its sign-in never in this page):
- * `remotes.relay.open/close` while shown, state and frames as events. A RemoteRelaySocket per connection stands in
+ * `remotes.relay.open/close` while retained, state and frames as events. A RemoteRelaySocket per connection stands in
  * for the WebSocket, so `useTerminal` drives that terminal as it drives this computer's own. Only the terminal comes
  * across: ⧉ opens that computer's whole dashboard in its own window, as the strip's frame button does.
  * Typing `/` after prompt text opens the terminal command list with THAT computer's skills and commands
@@ -14,28 +14,30 @@
  * Plan Part B (Dec 19 2026): where that computer lets people here read it, Conversation and Queue tabs beside the
  * terminal, and its open dialog answered here by its id (RemoteSessionTabs).
  */
-import { readTerminalTheme } from '@/components/terminal/themes';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTerminal } from '@/hooks/useTerminal';
 import { RemoteRelaySocket } from '@/lib/remoteRelaySocket';
 import { statusColor, statusLabel } from '@/lib/sessionStatusStyle';
-import { useRemoteViewStore, type RemoteView } from '@/stores/remoteViewStore';
+import { REMOTE_RECENT_MAX, useRemoteViewStore, type RemoteView } from '@/stores/remoteViewStore';
 import IconButton from '@/components/ui/IconButton';
 import DetachIcon from '@/components/ui/DetachIcon';
 import Button from '@/components/ui/Button';
 import { openRemoteSession } from './openRemoteSession';
 import { remoteNotice } from '@/lib/remoteSessionNotice';
 import { fetchRemoteCommandIndex } from '@/lib/commandIndex';
+import TerminalToolbar from '@/components/terminal/TerminalToolbar';
+import TerminalSearchBar, { type TerminalSearchState } from '@/components/terminal/TerminalSearchBar';
 import TerminalCommandMenu from '@/components/terminal/TerminalCommandMenu';
 import type { RemoteRelayAPI, RemoteRelaySession, RemoteRelayState } from '@/types/electron';
 import { RemoteConversation, RemoteDialogCard, RemoteQueue, RemoteTabBar, type RemoteTab } from './RemoteSessionTabs';
 import { useRemoteControl } from '@/hooks/useRemoteControl';
+import { runRemoteAct } from './runRemoteAct';
 import RemoteFilesTab from './RemoteFilesTab';
 import term from '@/styles/modules/Terminal.module.css';
 import styles from '@/styles/modules/RemoteSessionPanel.module.css';
 
 interface Props {
-  view: RemoteView;
+  view: RemoteView | null;
   /** Tests only: the relay; `window.electronAPI.remotes.relay` otherwise. */
   relay?: RemoteRelayAPI;
 }
@@ -88,7 +90,7 @@ function useRelay(relay: RemoteRelayAPI | undefined, computerId: string, retry: 
             current = null;
           }
           const socket = current;
-          update(() => ({ state: event.state, message: event.message, socket }));
+          update(() => ({ state: event.state, message: event.message, socket, ...(!socket && { sessions: null }) }));
           return;
         }
         case 'sessions':
@@ -138,42 +140,91 @@ function useRelay(relay: RemoteRelayAPI | undefined, computerId: string, retry: 
   return view.key === key ? view : freshView(key);
 }
 
-export default function RemoteSessionPanel({ view, relay: relayProp }: Props) {
-  const relay = relayProp ?? window.electronAPI?.remotes?.relay;
-  const { computerId, computerName, sessionId } = view;
-  const [retry, setRetry] = useState(0);
-  const { state, message, sessions, socket, denied } = useRelay(relay, computerId, retry);
-  const session = sessions?.get(sessionId) ?? null;
-  const terminalId = session?.terminalId ?? null;
-  const [themeName] = useState(readTerminalTheme);
-  const clear = useRemoteViewStore((s) => s.clear);
-  const control = useRemoteControl(computerId, sessionId);
-  const [tabFor, setTabFor] = useState<{ key: string; tab: RemoteTab }>({ key: '', tab: 'terminal' });
-  const viewKey = `${computerId}:${sessionId}`;
-  // Another session opens on its terminal; so does Files once its grant no longer allows reading them.
-  const showFiles = control.row?.files === 'read' || control.row?.files === 'write';
-  const chosen: RemoteTab = tabFor.key === viewKey ? tabFor.tab : 'terminal';
-  const tab: RemoteTab = chosen === 'files' && !showFiles ? 'terminal' : chosen;
-  const setTab = (next: RemoteTab) => setTabFor({ key: viewKey, tab: next });
+function sameSession(a: RemoteView, b: RemoteView) {
+  return a.computerId === b.computerId && a.sessionId === b.sessionId;
+}
 
+/** Only retain terminals visited in this mounted panel. History alone never opens a connection. */
+export default function RemoteSessionPanel({ view, relay = window.electronAPI?.remotes?.relay }: Props) {
+  const [retained, setRetained] = useState<RemoteView[]>([]);
+  if (view && (!retained[0] || !sameSession(retained[0], view) || retained[0].computerName !== view.computerName)) {
+    setRetained([view, ...retained.filter((v) => !sameSession(v, view))].slice(0, REMOTE_RECENT_MAX));
+  }
+  const clear = useRemoteViewStore((state) => state.clear);
+  const close = (target: RemoteView) => {
+    setRetained((views) => views.filter((v) => !sameSession(v, target)));
+    clear();
+  };
+  const computers = new Set(retained.map((v) => v.computerId));
+  return [...computers].map((id) => (
+    <ComputerPanels key={id} computerId={id} relay={relay} shown={view}
+      views={retained.filter((v) => v.computerId === id)} onClose={close} />
+  ));
+}
+
+/** One socket and one retry lifecycle per computer, regardless of the number of its tabs. */
+function ComputerPanels({ computerId, relay, shown, views, onClose }: {
+  computerId: string;
+  relay?: RemoteRelayAPI;
+  shown: RemoteView | null;
+  views: RemoteView[];
+  onClose: (view: RemoteView) => void;
+}) {
+  const [retry, setRetry] = useState(0);
+  const connection = useRelay(relay, computerId, retry);
+  return views.map((view) => (
+    <SessionPane key={view.sessionId} view={view} relay={relay} connection={connection}
+      active={!!shown && sameSession(view, shown)} onRetry={() => setRetry((n) => n + 1)} onClose={() => onClose(view)} />
+  ));
+}
+
+function SessionPane({ view, relay, connection, active, onRetry, onClose }: {
+  view: RemoteView;
+  relay?: RemoteRelayAPI;
+  connection: RelayView;
+  active: boolean;
+  onRetry: () => void;
+  onClose: () => void;
+}) {
+  const { computerId, computerName, sessionId } = view;
+  const { state, message, sessions, socket, denied } = connection;
+  const session = sessions?.get(sessionId) ?? null;
+  const terminalId = session?.status === 'ended' ? null : session?.terminalId ?? null;
+  const control = useRemoteControl(computerId, sessionId);
+  const [chosen, setTab] = useState<RemoteTab>('terminal');
+  const showFiles = control.row?.files === 'read' || control.row?.files === 'write';
+  const tab = !control.row || !control.level || control.level === 'off' || (chosen === 'files' && !showFiles) ? 'terminal' : chosen;
+  const visible = active && tab === 'terminal';
+  const [search, setSearch] = useState<TerminalSearchState>({ query: '', caseSensitive: false, regex: false });
+  const [findSeq, setFindSeq] = useState(0);
+  const openFind = useCallback(() => setFindSeq((n) => n + 1), []);
+  const terminal = useTerminal({
+    ws: socket as unknown as WebSocket | null, remote: true, onFindRequest: openFind,
+  });
   const {
     containerRef, attach, detach, focusTerminal, setInputTap, getCaretRect, sendKeys,
     handleTerminalOutput, handleTerminalReady, handleTerminalClosed, handleTerminalGeometry, handleTerminalCleared,
-  } = useTerminal({ ws: socket as unknown as WebSocket | null, themeName, remote: true });
+    isFullscreen, toggleFullscreen, clearXtermSelection, getSearchAddon,
+  } = terminal;
+  const closeFind = () => {
+    setFindSeq(0);
+    clearXtermSelection();
+    focusTerminal();
+  };
 
   useEffect(() => {
     if (terminalId) attach(terminalId);
     else detach();
   }, [terminalId, attach, detach]);
 
-  // A new session or a reconnect: type into it at once. (focusTerminal is a new function each render.)
+  // Returning to a session or reconnecting: type into it at once. (focusTerminal is a new function each render.)
   const focusRef = useRef(focusTerminal);
   useEffect(() => { focusRef.current = focusTerminal; });
   useEffect(() => {
-    if (!terminalId || !socket) return;
+    if (!visible || !terminalId || !socket) return;
     const frame = requestAnimationFrame(() => focusRef.current());
     return () => cancelAnimationFrame(frame);
-  }, [terminalId, socket]);
+  }, [terminalId, socket, visible]);
 
   const [closed, setClosed] = useState<string | null>(null);
   useEffect(() => {
@@ -181,6 +232,7 @@ export default function RemoteSessionPanel({ view, relay: relayProp }: Props) {
     const handler = (event: { data: string }) => {
       try {
         const msg = JSON.parse(event.data);
+        if (!terminalId || msg.terminalId !== terminalId) return;
         if (msg.type === 'terminal_output' && msg.terminalId) handleTerminalOutput(msg.terminalId, msg.data);
         else if (msg.type === 'terminal_geometry' && msg.terminalId && typeof msg.cols === 'number') handleTerminalGeometry(msg.terminalId, msg.cols);
         else if (msg.type === 'terminal_cleared' && msg.terminalId) handleTerminalCleared(msg.terminalId);
@@ -197,7 +249,7 @@ export default function RemoteSessionPanel({ view, relay: relayProp }: Props) {
     };
     socket.addEventListener('message', handler);
     return () => socket.removeEventListener('message', handler);
-  }, [socket, handleTerminalOutput, handleTerminalGeometry, handleTerminalCleared, handleTerminalReady, handleTerminalClosed]);
+  }, [socket, terminalId, handleTerminalOutput, handleTerminalGeometry, handleTerminalCleared, handleTerminalReady, handleTerminalClosed]);
 
   // The `/` list: that computer's catalog for this session, through the relay (an older preload has no call).
   const cli = session?.cliSource === 'claude' || session?.cliSource === 'codex' ? session.cliSource : null;
@@ -211,6 +263,16 @@ export default function RemoteSessionPanel({ view, relay: relayProp }: Props) {
   );
 
   const title = session?.title || session?.projectName || 'Session';
+  const [restarting, setRestarting] = useState(false);
+  const restart = async () => {
+    if (restarting || !window.confirm(`Restart "${title}" on ${computerName}? The current turn will stop.`)) return;
+    setRestarting(true);
+    try {
+      await runRemoteAct(computerId, sessionId, 'restart');
+    } finally {
+      setRestarting(false);
+    }
+  };
   const notice = remoteNotice({
     hasRelay: !!relay, state, message, computerName, sessionsLoaded: sessions !== null, session, terminalId,
     closed: closed !== null && closed === terminalId,
@@ -219,7 +281,7 @@ export default function RemoteSessionPanel({ view, relay: relayProp }: Props) {
   const showDenied = !!denied && denied.socket === socket && (denied.terminalId === null || denied.terminalId === terminalId);
 
   return (
-    <section className={styles.panel} aria-label={`${title} on ${computerName}`} data-testid="remote-session-panel">
+    <section hidden={!active} className={`${styles.panel}${visible && isFullscreen ? ` ${styles.fullscreen}` : ''}`} aria-label={`${title} on ${computerName}`} data-testid="remote-session-panel">
       <header className={styles.header}>
         <span className={styles.computer} title={`Shared from ${computerName}`}>{computerName}</span>
         <span className={styles.sep} aria-hidden="true">›</span>
@@ -240,7 +302,7 @@ export default function RemoteSessionPanel({ view, relay: relayProp }: Props) {
           >
             <DetachIcon size={12} />
           </IconButton>
-          <IconButton size="sm" label="Close" ariaLabel={`Close ${title} on ${computerName}`} onClick={clear}>
+          <IconButton size="sm" label="Close" ariaLabel={`Close ${title} on ${computerName}`} onClick={onClose}>
             <span aria-hidden="true">✕</span>
           </IconButton>
         </span>
@@ -251,18 +313,43 @@ export default function RemoteSessionPanel({ view, relay: relayProp }: Props) {
           {' '}Your keys weren’t sent.
         </div>
       )}
-      {control.level && control.level !== 'off' && (
+      {active && control.row && control.level && control.level !== 'off' && (
         <RemoteTabBar tab={tab} onTab={setTab} queueCount={control.row?.queueCount ?? 0} files={showFiles} />
       )}
-      {control.level && control.row?.request && (
+      {active && control.level && control.row?.request && (
         <RemoteDialogCard computerId={computerId} sessionId={sessionId} request={control.row.request} level={control.level} />
       )}
-      {tab === 'conversation' && <RemoteConversation computerId={computerId} sessionId={sessionId} />}
-      {tab === 'queue' && control.level && <RemoteQueue computerId={computerId} sessionId={sessionId} level={control.level} />}
-      {tab === 'files' && showFiles && <RemoteFilesTab key={`${computerId}:${sessionId}`} computerId={computerId} sessionId={sessionId} />}
-      <div className={styles.body} hidden={tab !== 'terminal'}>
-        <div ref={containerRef} className={`${term.container} ${styles.terminal}`} hidden={!terminalId} />
-        {terminalId && cli && loadCommands && (
+      {active && control.row && tab === 'conversation' && <RemoteConversation computerId={computerId} sessionId={sessionId} />}
+      {active && control.row && tab === 'queue' && control.level && <RemoteQueue computerId={computerId} sessionId={sessionId} level={control.level} />}
+      {active && control.row && tab === 'files' && showFiles && <RemoteFilesTab key={`${computerId}:${sessionId}`} computerId={computerId} sessionId={sessionId} />}
+      <div className={`${styles.body} ${term.wrapper}`} hidden={tab !== 'terminal'}>
+        {visible && !notice && terminalId && (
+          <TerminalToolbar
+            onFullscreen={toggleFullscreen}
+            isFullscreen={isFullscreen}
+            onSendEscape={terminal.sendEscape}
+            onSendArrowUp={terminal.sendArrowUp}
+            onSendArrowDown={terminal.sendArrowDown}
+            onSendEnter={terminal.sendEnter}
+            onPaste={terminal.pasteToTerminal}
+            onScrollToBottom={terminal.scrollToBottom}
+            autoScrollEnabled={terminal.autoScrollEnabled}
+            onToggleAutoScroll={terminal.toggleAutoScroll}
+            onRefreshOutput={terminal.refreshOutput}
+            onRestart={control.level === 'manage' && control.row ? restart : undefined}
+            restartPending={restarting}
+            onToggleSearch={findSeq ? closeFind : openFind}
+            searchOpen={!!findSeq}
+          />
+        )}
+        <div className={styles.screen}>
+          {visible && !notice && terminalId && findSeq > 0 && (
+            <TerminalSearchBar {...search} terminalId={terminalId} getAddon={getSearchAddon}
+              openSeq={findSeq} onChange={(patch) => setSearch((cur) => ({ ...cur, ...patch }))} onClose={closeFind} />
+          )}
+          <div ref={containerRef} className={`${term.container} ${styles.terminal}`} hidden={!terminalId} />
+        </div>
+        {visible && !notice && terminalId && cli && loadCommands && (
           <TerminalCommandMenu
             key={`${computerId}:${terminalId}`}
             cli={cli}
@@ -275,7 +362,7 @@ export default function RemoteSessionPanel({ view, relay: relayProp }: Props) {
         {notice && (
           <div className={styles.notice} role={state === 'connecting' ? 'status' : 'alert'}>
             <span>{notice}</span>
-            {retryable && relay && <Button size="sm" onClick={() => setRetry((n) => n + 1)}>Try again</Button>}
+            {retryable && relay && <Button size="sm" onClick={onRetry}>Try again</Button>}
           </div>
         )}
       </div>

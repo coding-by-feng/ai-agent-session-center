@@ -111,12 +111,8 @@ test.describe('Terminal', () => {
       // Check toolbar elements
       const toolbar = page.locator('[class*="toolbar"]');
       if (await toolbar.isVisible()) {
-        // Theme selector should exist
-        const themeSelect = page.locator('select[title="Terminal theme"]');
-        await expect(themeSelect).toBeVisible({ timeout: 5000 });
-
-        // ESC button should exist
-        await expect(page.getByRole('button', { name: 'ESC' })).toBeVisible();
+        await expect(page.getByRole('combobox', { name: 'Terminal theme' })).toHaveCount(0);
+        await expect(page.getByRole('button', { name: 'Send Escape', includeHidden: true })).toBeAttached();
 
         // Fullscreen button should exist
         await expect(

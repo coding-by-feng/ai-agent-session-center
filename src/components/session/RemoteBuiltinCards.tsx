@@ -28,7 +28,6 @@ export default function RemoteBuiltinCards({ kind, vertical = false }: { kind: '
   const byComputer = useComputerControlStore((s) => s.byComputer);
   const computers = useRemoteChecksStore((s) => s.computers);
   const recent = useRemoteViewStore((s) => s.recent);
-  const shown = useRemoteViewStore((s) => s.shown);
 
   const cards = useMemo((): Card[] => {
     const nameOf = (id: string) => computers.find((c) => c.id === id)?.name ?? 'Another computer';
@@ -46,30 +45,33 @@ export default function RemoteBuiltinCards({ kind, vertical = false }: { kind: '
     });
   }, [kind, byComputer, computers, recent]);
 
-  if (cards.length === 0) return null;
+  return cards.map((card) => (
+    <RemoteBuiltinCard key={`${card.computerId}:${card.sessionId}`} card={card} kind={kind} vertical={vertical} />
+  ));
+}
+
+export function RemoteBuiltinCard({ card: c, kind, vertical }: {
+  card: Card;
+  kind: 'pinned' | 'recent';
+  vertical: boolean;
+}) {
+  const shown = useRemoteViewStore((s) => s.shown);
+  const current = shown?.computerId === c.computerId && shown.sessionId === c.sessionId;
   return (
-    <>
-      {cards.map((c) => {
-        const current = shown?.computerId === c.computerId && shown.sessionId === c.sessionId;
-        return (
-          <button
-            key={`${c.computerId}:${c.sessionId}`}
-            type="button"
-            className={`${styles.card}${vertical ? ` ${styles.cardRow}` : ''}`}
-            onClick={() => showRemoteSession(c.computerId, c.computerName, c.sessionId)}
-            aria-current={current ? 'true' : undefined}
-            aria-label={`${c.title}, ${statusLabel(c.status)}, on ${c.computerName}`}
-            title={`${c.title} · ${statusLabel(c.status)} · on ${c.computerName}`}
-            data-testid={`remote-${kind}-${c.sessionId}`}
-          >
-            <span className={styles.cardTop}>
-              <span className={styles.dot} style={{ background: statusColor(c.status) }} aria-hidden="true" />
-              <span className={styles.title}>{c.title}</span>
-            </span>
-            <span className={styles.age}>{c.computerName}</span>
-          </button>
-        );
-      })}
-    </>
+    <button
+      type="button"
+      className={`${styles.card}${vertical ? ` ${styles.cardRow}` : ''}`}
+      onClick={() => showRemoteSession(c.computerId, c.computerName, c.sessionId)}
+      aria-current={current ? 'true' : undefined}
+      aria-label={`${c.title}, ${statusLabel(c.status)}, on ${c.computerName}`}
+      title={`${c.title} · ${statusLabel(c.status)} · on ${c.computerName}`}
+      data-testid={`remote-${kind}-${c.sessionId}`}
+    >
+      <span className={styles.cardTop}>
+        <span className={styles.dot} style={{ background: statusColor(c.status) }} aria-hidden="true" />
+        <span className={styles.title}>{c.title}</span>
+      </span>
+      <span className={styles.age}>{c.computerName}</span>
+    </button>
   );
 }

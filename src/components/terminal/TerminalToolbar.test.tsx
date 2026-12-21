@@ -2,12 +2,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import TerminalToolbar from './TerminalToolbar';
-import { useSettingsStore } from '@/stores/settingsStore';
-import { tooltips } from '@/lib/tooltips';
 
 const base = {
-  themeName: 'auto',
-  onThemeChange: vi.fn(),
   onFullscreen: vi.fn(),
   onSendEscape: vi.fn(),
   onSendArrowUp: vi.fn(),
@@ -237,21 +233,13 @@ describe('TerminalToolbar — one microphone', () => {
 });
 
 describe('TerminalToolbar — appearance', () => {
-  it('names the active Auto palette and preserves the manual picker values', () => {
-    const previous = useSettingsStore.getState().themeName;
-    try {
-      useSettingsStore.setState({ themeName: 'windows-xp' });
-      const onThemeChange = vi.fn();
-      render(<TerminalToolbar {...base} onThemeChange={onThemeChange} />);
-      const field = screen.getByRole('combobox', { name: 'Terminal theme' });
-      expect(field).toHaveTextContent('Auto (Windows XP)');
-      expect(field).toHaveAttribute('title', tooltips.termThemePicker.description);
-      expect(tooltips.termThemePicker.description).not.toContain('per session');
-      fireEvent.click(field);
-      fireEvent.mouseDown(screen.getByRole('option', { name: 'Windows XP Console' }));
-      expect(onThemeChange).toHaveBeenCalledWith('windows-xp');
-    } finally {
-      useSettingsStore.setState({ themeName: previous });
+  it('leaves appearance to the app in both toolbar layouts', () => {
+    const { rerender } = render(<TerminalToolbar {...base} />);
+    for (const isFullscreen of [false, true]) {
+      rerender(<TerminalToolbar {...base} isFullscreen={isFullscreen} />);
+      expect(screen.getByRole('button', { name: /fullscreen/i })).toBeInTheDocument();
+      expect(screen.queryByRole('combobox', { name: /terminal theme/i })).toBeNull();
+      expect(screen.queryByText(/^Auto \(/)).toBeNull();
     }
   });
 });

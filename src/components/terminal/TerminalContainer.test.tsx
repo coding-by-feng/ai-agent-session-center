@@ -63,7 +63,6 @@ vi.mock('@/hooks/useTerminal', () => ({
 // Mock TerminalToolbar
 vi.mock('./TerminalToolbar', () => ({
   default: ({
-    themeName,
     onFullscreen,
     onSendEscape,
     onReconnect,
@@ -75,7 +74,6 @@ vi.mock('./TerminalToolbar', () => ({
     searchOpen,
     onToggleReader,
   }: {
-    themeName: string;
     onFullscreen: () => void;
     onSendEscape: () => void;
     onReconnect?: () => void;
@@ -87,7 +85,7 @@ vi.mock('./TerminalToolbar', () => ({
     searchOpen?: boolean;
     onToggleReader?: () => void;
   }) => (
-    <div data-testid="terminal-toolbar" data-theme={themeName}>
+    <div data-testid="terminal-toolbar">
       <button data-testid="escape-btn" onClick={onSendEscape}>ESC</button>
       <button data-testid="fullscreen-btn" onClick={onFullscreen}>Fullscreen</button>
       {onClearOutput && <button data-testid="clear-btn" onClick={onClearOutput}>Clear</button>}

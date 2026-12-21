@@ -1,3 +1,4 @@
+import { IS_LITE_CLIENT } from '@/lib/liteClient';
 import { lazy, Suspense, useState, useEffect, useCallback, useRef, useSyncExternalStore } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -114,6 +115,8 @@ const queryClient = new QueryClient({
   },
 });
 
+const LiteClientView = lazy(() => import('@/components/session/LiteClientView'));
+
 function AppLayout() {
   useKeyboardShortcuts();
   // Desktop app only: a system notification when a session waits for "proceed" (no-op without the bridge).
@@ -203,7 +206,8 @@ function Dashboard({ token }: { token: string | null }) {
   // A phone-sized screen gets the phone app instead of the layout below;
   // everything above keeps running when a resize or a turn swaps them (no
   // reconnect, no lost pairing).
-  const phoneApp = showsPhoneApp(useIsMobile(), window.location.pathname);
+  const mobile = useIsMobile();
+  const phoneApp = !IS_LITE_CLIENT && showsPhoneApp(mobile, window.location.pathname);
   useSettingsInit();
   useWebSocket(token);
   // The phone app opens a `?session=` link onto its own screens.
@@ -273,7 +277,17 @@ function Dashboard({ token }: { token: string | null }) {
         </Suspense>
       )}
       <WorkspaceLoadingOverlay />
-      {phoneApp ? (
+      {IS_LITE_CLIENT ? (
+        <BrowserRouter>
+          <Suspense fallback={<BootMark label="Loading…" />}>
+            <LiteClientView />
+          </Suspense>
+          <ToastContainer />
+          <NewSessionModal />
+          <SessionSwitchOverlay />
+          <FileOpenChooser />
+        </BrowserRouter>
+      ) : phoneApp ? (
         <Suspense fallback={<BootMark label="Loading…" />}>
           <PhoneAppFrame />
         </Suspense>
@@ -340,7 +354,7 @@ function AuthGate() {
     return <LoginScreen onLogin={login} lockedFor={lockedFor} passkeys={passkeys} onPasskey={passkeyLogin} />;
   }
 
-  return <><Dashboard token={token} /><PasskeyOfferMount />{hostedParent() && <Suspense fallback={null}><HostedWorkspace needsLogin={false} /></Suspense>}</>;
+  return <><Dashboard token={token} />{!IS_LITE_CLIENT && <PasskeyOfferMount />}{hostedParent() && <Suspense fallback={null}><HostedWorkspace needsLogin={false} /></Suspense>}</>;
 }
 
 export default function App() {

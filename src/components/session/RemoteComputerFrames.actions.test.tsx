@@ -51,6 +51,21 @@ afterEach(() => {
 const posts = () => fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
 
 describe('RemoteComputerFrames — acting on another computer’s card', () => {
+  it('keeps the age inside the opener and all actions together beside it on the rail', async () => {
+    level = 'manage';
+    pinned = true;
+    const now = Date.now();
+    const session = { ...FRAME.sessions[0], lastActivityAt: now - 23 * 60_000 };
+    render(<RemoteComputerFrames frames={[{ ...FRAME, sessions: [session] }]} vertical now={now} />);
+    const pin = await screen.findByRole('button', { name: 'Unpin API refactor on Studio' });
+    const open = screen.getByTestId('remote-card-s1');
+    const actions = screen.getByTestId('remote-actions-s1');
+    expect(open).toHaveTextContent('23m');
+    expect(open.parentElement).toBe(actions.parentElement);
+    expect(within(actions).getAllByRole('button')).toHaveLength(3);
+    expect(pin).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('reads what that computer allows with this launch’s key, and draws Proceed and pin, not kill, at act', async () => {
     render(<RemoteComputerFrames frames={[FRAME]} />);
     expect(await screen.findByRole('button', { name: 'Pin API refactor on Studio' })).toBeTruthy();

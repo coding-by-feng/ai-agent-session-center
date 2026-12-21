@@ -24,6 +24,8 @@ export function readPasteData(data: DataTransfer | null): TerminalPaste {
     const file = item.getAsFile();
     if (file) files.push(file);
   }
+  // Some clipboard providers expose a FileList without readable DataTransferItems.
+  if (files.length === 0) files.push(...Array.from(data.files ?? []));
   return { text: data.getData('text/plain') ?? '', files };
 }
 

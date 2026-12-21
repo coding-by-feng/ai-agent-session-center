@@ -1,3 +1,4 @@
+import { IS_LITE_CLIENT } from '@/lib/liteClient';
 /**
  * KillConfirmModal confirms killing a session process (SIGTERM -> SIGKILL).
  * Ported from the kill modal logic in public/js/sessionControls.js.
@@ -99,22 +100,22 @@ export default function KillConfirmModal() {
           Kill session &quot;{title}&quot;{where}? This will close its managed
           terminal or terminate its isolated agent process.
         </p>
-        <p>
+        {!IS_LITE_CLIENT && <p>
           Archive ends it the same way, then keeps it in HISTORY → Archived
           {roomLabel ? <> with its room, <strong>{roomLabel}</strong>,</> : null} to resume later.
-        </p>
+        </p>}
         <div className={styles.actions}>
           {/* The shared kit (AASC-11): one font and one height for all three, the danger
               look on the destructive one only, set apart by the divider (8px gap). */}
           <Button onClick={handleCancel}>CANCEL</Button>
-          <Button
+          {!IS_LITE_CLIENT && <Button
             variant="primary"
             onClick={() => void handleConfirm('archive')}
             disabled={killing !== null}
             aria-busy={killing === 'archive' || undefined}
           >
             {killing === 'archive' ? 'ARCHIVING...' : 'ARCHIVE'}
-          </Button>
+          </Button>}
           <span className={styles.actionDivider} aria-hidden="true" />
           <Button
             variant="danger"

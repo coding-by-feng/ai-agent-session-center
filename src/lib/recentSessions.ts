@@ -102,9 +102,13 @@ export function lastWorkAt(session: RecentCandidate): number {
  * worked or has ended, and then it is never listed.
  */
 export function recencyOf(session: RecentCandidate, now: number): number {
-  if (session.status === 'ended') return 0;
-  if (TURN_RUNNING.has(session.status)) return now;
-  return lastWorkAt(session);
+  return activityRank(session.status, lastWorkAt(session), now);
+}
+
+/** Remote summaries supply a timestamp and status without the private prompt/event history. */
+export function activityRank(status: string, work: number, now: number): number {
+  if (status === 'ended') return 0;
+  return TURN_RUNNING.has(status) ? now : work;
 }
 
 /**

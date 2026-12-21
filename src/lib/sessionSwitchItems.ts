@@ -1,11 +1,12 @@
 /**
  * sessionSwitchItems.ts — what the ⌘E / Ctrl+E switcher lists (Nov 30 2026).
  *
- * This computer's sessions first (the hook orders them), then each paired computer's shared sessions, from the
+ * Local and remote work share one order. Other computers' shared sessions come from the
  * checks the session strip already keeps (`remoteChecksStore`): the switcher never checks a computer itself, since
  * a check can sign in and push out that computer's open window.
  */
-import { buildRemoteFrames } from '@/lib/remoteStrip';
+import { lastWorkAt, activityRank } from '@/lib/recentSessions';
+import { buildRemoteFrames, type RemoteFrame } from '@/lib/remoteStrip';
 import type { StoredCheck } from '@/stores/remoteChecksStore';
 import type { Session } from '@/types';
 import type { RemoteComputer, RemoteSessionSummary } from '@/types/electron';
@@ -33,9 +34,25 @@ export function remoteSwitchItems(
   const fresh = Object.fromEntries(
     Object.entries(checks).flatMap(([id, stored]) => (stored && now - stored.at <= maxAgeMs ? [[id, stored.check]] : [])),
   );
-  return buildRemoteFrames(computers, fresh, 'all', '')
+  return frameSwitchItems(buildRemoteFrames(computers, fresh, 'all', ''));
+}
+
+export function frameSwitchItems(frames: readonly RemoteFrame[]): RemoteSwitchItem[] {
+  return frames
     .filter((frame) => frame.online)
     .flatMap((frame) => frame.sessions.map((session) => ({
       kind: 'remote' as const, computerId: frame.id, computerName: frame.name, session,
     })));
+}
+
+/** Rank the snapshot once per hold. A running turn counts as current on every machine.
+ * The remote summary has only lastActivityAt. Never substitute the time we checked or opened it. */
+export function orderSwitchItems(items: readonly SwitchItem[], now: number): SwitchItem[] {
+  return items.map((item) => {
+    const { session } = item;
+    const work = item.kind === 'local' ? lastWorkAt(item.session) : item.session.lastActivityAt ?? 0;
+    const at = activityRank(session.status, work, now);
+    return { item, at, work, title: session.title || (item.kind === 'local' ? item.session.projectName : '') || '' };
+  }).sort((a, b) => b.at - a.at || b.work - a.work || a.title.localeCompare(b.title)
+    || switchItemKey(a.item).localeCompare(switchItemKey(b.item))).map(({ item }) => item);
 }

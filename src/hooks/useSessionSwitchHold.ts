@@ -40,10 +40,10 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSessionStore } from '@/stores/sessionStore';
-import { sortByRecentWork } from '@/lib/recentSessions';
+import { useRemoteViewStore } from '@/stores/remoteViewStore';
 import { isMac } from '@/lib/shortcutKeys';
 import { IS_LITE } from '@/lib/edition';
-import { remoteSwitchItems, type SwitchItem } from '@/lib/sessionSwitchItems';
+import { orderSwitchItems, remoteSwitchItems, type SwitchItem } from '@/lib/sessionSwitchItems';
 import { useRemoteChecksStore } from '@/stores/remoteChecksStore';
 import { showRemoteSession } from '@/components/session/showRemoteSession';
 
@@ -59,9 +59,7 @@ function remoteCandidates(now: number): SwitchItem[] {
 
 export interface SessionSwitchHoldState {
   open: boolean;
-  /** Candidates, most recently worked first (`sortByRecentWork`, the RECENT frame's recency,
-   *  pinned not lifted), excluding the currently selected session and any that have ended; then other computers'
-   *  shared sessions (desktop Full), which open that computer's window instead of switching here. */
+  /** Snapshot of local and shared sessions by activity, excluding the visible one. */
   items: SwitchItem[];
   /** When the popup opened (ms): remote rows' ages are measured from it. */
   openedAt: number;
@@ -117,15 +115,14 @@ export function useSessionSwitchHold(): SessionSwitchHoldState {
       if (!openRef.current) {
         const { sessions, selectedSessionId } = useSessionStore.getState();
         const now = Date.now();
-        const candidates: SwitchItem[] = [
-          ...sortByRecentWork(
-            [...sessions.values()].filter(
-              (s) => s.status !== 'ended' && s.sessionId !== selectedSessionId,
-            ),
-            now,
-          ).map((session) => ({ kind: 'local' as const, session })),
-          ...remoteCandidates(now),
-        ];
+        const remote = useRemoteViewStore.getState().shown;
+        const candidates = orderSwitchItems([
+          ...[...sessions.values()]
+            .filter((s) => s.status !== 'ended' && (remote || s.sessionId !== selectedSessionId))
+            .map((session) => ({ kind: 'local' as const, session })),
+          ...remoteCandidates(now).filter((item) => item.kind === 'remote' && item.session.status !== 'ended'
+            && !(item.computerId === remote?.computerId && item.session.id === remote.sessionId)),
+        ], now);
         if (candidates.length === 0) return; // nothing to switch to — no-op
         itemsRef.current = candidates;
         indexRef.current = 0;

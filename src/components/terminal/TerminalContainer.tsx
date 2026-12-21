@@ -1,3 +1,4 @@
+import { IS_LITE_CLIENT } from '@/lib/liteClient';
 /**
  * TerminalContainer wraps xterm.js 5 with FitAddon, Unicode11Addon, and custom URL link provider.
  * Uses the useTerminal hook for lifecycle management.
@@ -7,7 +8,6 @@ import { useEffect, useMemo, useRef, useState, useCallback, memo, lazy, Suspense
 import { createPortal } from 'react-dom';
 import { useTerminal } from '@/hooks/useTerminal';
 import TerminalToolbar from './TerminalToolbar';
-import { readTerminalTheme } from './themes';
 import { phoneTerminalTheme } from '@/lib/chat/phoneThemes';
 import { useSettingsStore } from '@/stores/settingsStore';
 import SelectionPopup from '@/components/translate/SelectionPopup';
@@ -105,7 +105,6 @@ export default memo(function TerminalContainer({
   controlSessionId,
   inSheet = false,
 }: TerminalContainerProps) {
-  const [themeName, setThemeName] = useState(readTerminalTheme);
   // A phone's AI sheet follows Chat, including while a phone is rotated.
   const phoneTheme = useSettingsStore((s) => inSheet ? s.themeName : undefined);
   const palette = useMemo(() => phoneTheme ? phoneTerminalTheme(phoneTheme) : undefined, [phoneTheme]);
@@ -114,7 +113,7 @@ export default memo(function TerminalContainer({
 
   const fsContainerRef = useRef<HTMLDivElement | null>(null);
 
-  const isPhone = useIsMobile();
+  const isPhone = useIsMobile() && !IS_LITE_CLIENT;
 
   // ---- Find in terminal (Nov 6 2026; desktop only: the phone has its own terminal screen) ----
   /** The bar's query and toggles live here: fullscreen remounts the bar elsewhere. `seq`
@@ -160,7 +159,6 @@ export default memo(function TerminalContainer({
     pasteToTerminal,
     attachFiles,
     refitTerminal,
-    setTheme,
     handleTerminalOutput,
     handleTerminalProbe,
     handleTerminalGeometry,
@@ -189,7 +187,7 @@ export default memo(function TerminalContainer({
     focusTerminal,
     clearXtermSelection,
     activeTerminalId,
-  } = useTerminal({ ws, themeName, palette, projectPath, onFindRequest: isPhone ? undefined : openSearch, sshHost: terminalSshHost });
+  } = useTerminal({ ws, palette, projectPath, onFindRequest: isPhone ? undefined : openSearch, sshHost: terminalSshHost });
 
   useEffect(() => { selectionForSearchRef.current = getXtermSelection; }, [getXtermSelection]);
   const closeSearch = useCallback(() => {
@@ -396,14 +394,6 @@ export default memo(function TerminalContainer({
     return () => document.removeEventListener('visibilitychange', handler);
   }, [refitTerminal]);
 
-  const handleThemeChange = useCallback(
-    (name: string) => {
-      setThemeName(name);
-      setTheme(name);
-    },
-    [setTheme],
-  );
-
   // ---- Select-to-translate / explain popup ----
   const translationEnabled = useSettingsStore((s) => s.translationEnabled);
   const translationTrigger = useSettingsStore((s) => s.translationTrigger);
@@ -511,7 +501,7 @@ export default memo(function TerminalContainer({
   }, [readerSessionId, sendKeys, focusTerminal, terminalId]);
 
   const popup = useSelectionPopup({
-    enabled: translationEnabled && !!originSessionId && aiPopupEnabled,
+    enabled: !IS_LITE_CLIENT && translationEnabled && !!originSessionId && aiPopupEnabled,
     trigger: translationTrigger,
     containerRef: rootRef,
     extract: popupExtract,
@@ -600,8 +590,6 @@ export default memo(function TerminalContainer({
   return (
     <div className={styles.wrapper} ref={rootRef}>
       {!isPhone && <TerminalToolbar
-        themeName={themeName}
-        onThemeChange={handleThemeChange}
         onFullscreen={toggleFullscreen}
         onSendEscape={sendEscape}
         onSendArrowUp={sendArrowUp}
@@ -619,12 +607,12 @@ export default memo(function TerminalContainer({
         onToggleAutoScroll={toggleAutoScroll}
         wrapMode={showWrapToggle ? widthMode : undefined}
         onToggleWrapMode={showWrapToggle ? toggleWrapMode : undefined}
-        onFork={liteDesktop ? undefined : onFork}
-        onClone={liteDesktop ? undefined : onClone}
+        onFork={liteDesktop && !IS_LITE_CLIENT ? undefined : onFork}
+        onClone={liteDesktop && !IS_LITE_CLIENT ? undefined : onClone}
         onRestart={onRestart}
         restartPending={restartPending}
         switchAgentSessionId={switchAgentSessionId}
-        onPopOut={liteDesktop ? undefined : onPopOut}
+        onPopOut={liteDesktop && !IS_LITE_CLIENT ? undefined : onPopOut}
         onToggleSearch={showReader ? searchChat : toggleSearch}
         searchOpen={!showReader && search.open}
         onToggleReader={readerAvailable ? toggleReader : undefined}
@@ -642,7 +630,7 @@ export default memo(function TerminalContainer({
         onAgentVoiceToggle={agentVoice.toggle}
       />}
       {/* A phone types through its compose box, which has its own suggestions. */}
-      {terminalCli && !isPhone && (
+      {!IS_LITE_CLIENT && terminalCli && !isPhone && (
         <TerminalCommandMenu
           key={terminalId}
           cli={terminalCli}
@@ -732,8 +720,6 @@ export default memo(function TerminalContainer({
                 <PhoneFullscreenBar onExit={toggleFullscreen} />
               </Suspense>
             ) : <TerminalToolbar
-              themeName={themeName}
-              onThemeChange={handleThemeChange}
               onFullscreen={toggleFullscreen}
               onSendEscape={sendEscape}
               onSendArrowUp={sendArrowUp}
@@ -751,7 +737,9 @@ export default memo(function TerminalContainer({
               onToggleAutoScroll={toggleAutoScroll}
               wrapMode={showWrapToggle ? widthMode : undefined}
               onToggleWrapMode={showWrapToggle ? toggleWrapMode : undefined}
-              onFork={liteDesktop ? undefined : onFork}
+              onClone={IS_LITE_CLIENT ? onClone : undefined}
+              onPopOut={IS_LITE_CLIENT ? onPopOut : undefined}
+              onFork={liteDesktop && !IS_LITE_CLIENT ? undefined : onFork}
               onRestart={onRestart}
               restartPending={restartPending}
               switchAgentSessionId={switchAgentSessionId}

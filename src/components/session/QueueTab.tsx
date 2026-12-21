@@ -1,3 +1,8 @@
+import { IS_LITE_CLIENT } from '@/lib/liteClient';
+import IconButton from '@/components/ui/IconButton';
+import TextArea from '@/components/ui/TextArea';
+import { EditIcon, ResumeIcon, MoveRoomUpIcon, MoveRoomDownIcon } from '@/components/ui/icons';
+import lite from '@/styles/modules/LiteClient.module.css';
 /**
  * QueueTab - Per-session prompt queue management.
  * Features: compose + add, reorder (drag), edit, delete, send now,
@@ -336,7 +341,8 @@ export default function QueueTab({
   // Shared, not local: DetailPanel sizes the strip's row from it (collapsed, the
   // terminal gets the height) and both docked mounts must agree.
   const [dockedCollapsed, setDockedCollapsed] = useQueueStripCollapsed(sessionId);
-  const isMobile = useIsMobile();
+  const isMobile = useIsMobile() && !IS_LITE_CLIENT;
+  const [editing, setEditing] = useState<{ sessionId: string; id: number; text: string } | null>(null);
   // Claude's suggested next prompt (server/promptSuggestionCapture.ts): the empty box's placeholder,
   // and Tab takes it. Desktop only; a phone has its Composer's "Use suggestion" (and no Tab).
   const suggestion = !isMobile && composeText === '' ? currentSession?.promptSuggestion?.text ?? null : null;
@@ -723,7 +729,7 @@ export default function QueueTab({
       const parsed = Date.parse(composeRunAt);
       if (!Number.isNaN(parsed)) runAt = parsed;
     }
-    const newItem = applyTypeDefaults(base, composeType, { intervalMs, runAt });
+    const newItem = applyTypeDefaults(base, IS_LITE_CLIENT ? 'once' : composeType, { intervalMs, runAt });
     add(sessionId, newItem);
     // One patch, one store update. Reset the schedule time so the next
     // 'schedule' item asks for a new one, but keep type + interval — power
@@ -1243,6 +1249,60 @@ export default function QueueTab({
       )}
     </>
   );
+
+  if (IS_LITE_CLIENT) {
+    return <section className={lite.queue} aria-label="Prompt queue">
+      <div className={lite.queueHead}>
+        <Button aria-expanded={!collapsed} onClick={() => setDockedCollapsed(!collapsed)}>
+          {collapsed ? '▸' : '▾'} Queue · {items.length}
+        </Button>
+        <Button pressed={autoSend} onClick={() => setAutoSend(sessionId, !autoSend)}>
+          Auto-send {autoSend ? 'on' : 'off'}
+        </Button>
+      </div>
+      {!collapsed && <>
+        <div className={lite.compose}>
+          <TextArea rows={1} aria-label="Prompt" placeholder="Queue a prompt" value={composeText}
+            onChange={e => setComposeText(e.target.value)}
+            onKeyDown={e => {
+              if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !e.nativeEvent.isComposing) handleAdd();
+            }} />
+          <Button variant="primary" disabled={!composeText.trim()} onClick={handleAdd}>Add</Button>
+        </div>
+        {queueHold && items.length > 0 && <QueueHoldBanner hold={queueHold} sessionId={sessionId}
+          card={currentSession} runningSubagents={runningSubagents} runningBackground={runningBackground} />}
+        {items.map((item, index) => {
+          const busy = sendingIds.has(item.id);
+          const simple = itemType(item) === 'once' && !hasChain(item);
+          return <article className={lite.prompt} key={item.id}>
+            {editing?.sessionId === sessionId && editing.id === item.id ? <>
+              <TextArea aria-label="Edit prompt" value={editing.text} onChange={e => setEditing({ ...editing, text: e.target.value })} />
+              <Button disabled={!editing.text.trim()} onClick={() => {
+                updateItem(sessionId, item.id, { text: editing.text.trim() });
+                setEditing(null);
+              }}>Save</Button>
+              <IconButton label="Cancel" onClick={() => setEditing(null)}>×</IconButton>
+            </> : <>
+              <div className={lite.text}>{item.text}{item.images?.length ? ' · ' + item.images.length + ' attachments' : ''}</div>
+              <div className={lite.actions}>
+                {simple ? <Button disabled={busy || !terminalId} onClick={() => void handleSendNow(item)}>
+                  {submitOnSend ? 'Send' : 'Insert'}
+                </Button> : <span>{itemType(item)}</span>}
+                <IconButton label="Edit prompt" disabled={busy} onClick={() => setEditing({ sessionId, id: item.id, text: item.text })}><EditIcon /></IconButton>
+                <IconButton label="Move up" disabled={busy || !index} onClick={() => handleMove(item, -1)}><MoveRoomUpIcon /></IconButton>
+                <IconButton label="Move down" disabled={busy || index === items.length - 1} onClick={() => handleMove(item, 1)}><MoveRoomDownIcon /></IconButton>
+                <IconButton label={item.disabled ? 'Resume prompt' : 'Pause prompt'} disabled={busy} pressed={!!item.disabled}
+                  onClick={() => handleToggleEnabled(item)}>{item.disabled ? <ResumeIcon /> : <PauseIcon />}</IconButton>
+                <span className={lite.danger}>
+                  <IconButton label="Delete prompt" tone="danger" disabled={busy} onClick={() => remove(sessionId, item.id)}>×</IconButton>
+                </span>
+              </div>
+            </>}
+          </article>;
+        })}
+      </>}
+    </section>;
+  }
 
   return (
     <div

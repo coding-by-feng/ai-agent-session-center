@@ -1,5 +1,5 @@
 /**
- * Other computers' shared sessions in the ⌘E switcher (Nov 30 2026): listed after this computer's own, under the
+ * Other computers' shared sessions in the ⌘E switcher (Nov 30 2026): interleaved by activity, with the
  * computer's name, from the cached checks only; letting go on one opens that computer's window at the session.
  */
 import { describe, it, expect, beforeEach, afterEach, beforeAll, vi } from 'vitest';
@@ -7,6 +7,7 @@ import { render, screen, fireEvent, act } from '@testing-library/react';
 import SessionSwitchOverlay from './SessionSwitchOverlay';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useRemoteChecksStore } from '@/stores/remoteChecksStore';
+import { useRemoteViewStore } from '@/stores/remoteViewStore';
 import { isMac } from '@/lib/shortcutKeys';
 import type { Session } from '@/types';
 import type { RemoteComputer, RemoteComputerCheck } from '@/types/electron';
@@ -55,6 +56,7 @@ function seedRemote(at = Date.now()) {
 describe('SessionSwitchOverlay — other computers', () => {
   beforeEach(() => {
     open.mockClear();
+    useRemoteViewStore.setState({ shown: null, recent: [] });
     (window as unknown as { electronAPI: unknown }).electronAPI = { remotes: { open } };
     useSessionStore.setState({ sessions: new Map(), selectedSessionId: null });
     useRemoteChecksStore.setState({ checks: {}, computers: [] });
@@ -63,18 +65,30 @@ describe('SessionSwitchOverlay — other computers', () => {
     delete (window as unknown as { electronAPI?: unknown }).electronAPI;
   });
 
-  it('lists shared sessions after this computer’s, under the computer’s name', () => {
-    useSessionStore.setState({ sessions: new Map([['l1', local('l1', 'Local one')]]), selectedSessionId: null });
+  it('interleaves devices by work, keeping the computer name on every remote row', () => {
+    const session = local('l1', 'Local one');
+    session.events = [{ type: 'PostToolUse', timestamp: Date.now() - 30_000 } as Session['events'][number]];
+    useSessionStore.setState({ sessions: new Map([['l1', session]]), selectedSessionId: null });
     seedRemote();
     render(<SessionSwitchOverlay />);
     act(() => tapE());
-    const rows = screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'));
-    expect(rows[0]).toBe('Switch to Local one');
-    expect(rows.slice(1)).toEqual([
-      'Open Nightly build on Linux box (opens its window)',
+    expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
       'Open Scraper fix on Linux box (opens its window)',
+      'Switch to Local one',
+      'Open Nightly build on Linux box (opens its window)',
     ]);
-    expect(screen.getByText('Linux box')).toBeTruthy();
+    expect(screen.getAllByText('Linux box')).toHaveLength(2);
+  });
+
+  it('excludes only the foreground remote session, even if a local id matches', () => {
+    useSessionStore.setState({ sessions: new Map([['r2', local('r2', 'Local one')]]), selectedSessionId: 'r2' });
+    seedRemote();
+    useRemoteViewStore.setState({ shown: { computerId: 'lnx', computerName: 'Linux box', sessionId: 'r2' } });
+    render(<SessionSwitchOverlay />);
+    act(() => tapE());
+    expect(screen.queryByText('Scraper fix')).toBeNull();
+    expect(screen.getByText('Local one')).toBeInTheDocument();
+    expect(screen.getByText('Nightly build')).toBeInTheDocument();
   });
 
   it('letting go on a remote row opens that computer at the session, without selecting a local one', () => {

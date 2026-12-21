@@ -2,14 +2,11 @@
  * RemoteCardActions — what a person here may do to another computer's shared session, on its strip card (plan Part B,
  * Dec 19 2026): Proceed (the amber P), pin, and kill, each drawn only when that computer's level for people allows it.
  *
- *   ┌ ● Build fix ········ [P] 📌 ┊ ☠ ┐   P: Proceed flag (ask) · 📌 pin (act) · ☠ kill (manage), set 8px apart
- *   └ 4m ─────────────────────────────┘
- *
- * Laid over the card's corner (absolute), so a revealed control never moves anything (a touch reflow once deleted a
- * prompt). Pin and kill show on hover or focus; a pinned card keeps its filled pin, a card asking to proceed keeps P.
- * Kill asks first, naming the computer, and that computer ends only the card's own terminal.
+ * The action group keeps its own space in the card, even when buttons are hidden on a mouse.
+ * On touch all permitted actions stay visible. Kill still asks first and names the computer.
  */
 import { useState } from 'react';
+import IconButton from '@/components/ui/IconButton';
 import { PinIcon, SkullIcon } from '@/components/ui/icons';
 import { levelAllows, type ComputerAction, type ComputerLevel, type ComputerSessionRow } from '@/lib/computersApi';
 import { useComputerControlStore } from '@/stores/computerControlStore';
@@ -53,42 +50,45 @@ export default function RemoteCardActions({ computerId, computerName, title, row
   return (
     <span className={styles.cardActions} data-testid={`remote-actions-${row.id}`}>
       {canProceed && (
-        <button
-          type="button"
-          className={`${styles.cardAction} ${styles.proceed}`}
-          aria-label={`Proceed ${title} on ${computerName}`}
-          title="Proceed: type “proceed” there"
+        <IconButton
+          size="sm"
+          tone="warning"
+          className={styles.proceed}
+          ariaLabel={`Proceed ${title} on ${computerName}`}
+          label="Proceed"
+          description="Type “proceed” there"
           aria-busy={busy === 'proceed' || undefined}
           disabled={busy !== null}
           onClick={() => void run('proceed')}
         >
           P
-        </button>
+        </IconButton>
       )}
       {canPin && (
-        <button
-          type="button"
-          className={`${styles.cardAction}${row.pinned ? ` ${styles.kept}` : ''}`}
-          aria-label={row.pinned ? `Unpin ${title} on ${computerName}` : `Pin ${title} on ${computerName}`}
-          aria-pressed={row.pinned}
-          title={row.pinned ? 'Unpin there' : 'Pin there'}
+        <IconButton
+          size="sm"
+          className={row.pinned ? undefined : styles.reveal}
+          ariaLabel={row.pinned ? `Unpin ${title} on ${computerName}` : `Pin ${title} on ${computerName}`}
+          pressed={row.pinned}
+          label={row.pinned ? 'Unpin there' : 'Pin there'}
           disabled={busy !== null}
           onClick={() => void run('pin', { pinned: !row.pinned })}
         >
           <PinIcon filled={row.pinned} aria-hidden="true" />
-        </button>
+        </IconButton>
       )}
       {canKill && (
-        <button
-          type="button"
-          className={`${styles.cardAction} ${styles.kill}`}
-          aria-label={`Kill ${title} on ${computerName}`}
-          title={`Kill on ${computerName}…`}
+        <IconButton
+          size="sm"
+          tone="danger"
+          className={`${styles.reveal} ${styles.kill}`}
+          ariaLabel={`Kill ${title} on ${computerName}`}
+          label={`Kill on ${computerName}…`}
           disabled={busy !== null}
           onClick={() => onKill({ computerId, computerName, sessionId: row.id, title })}
         >
           <SkullIcon aria-hidden="true" />
-        </button>
+        </IconButton>
       )}
     </span>
   );

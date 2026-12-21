@@ -1,3 +1,5 @@
+import { isRoomWriter, requestRoomChange } from '@/lib/roomSync';
+import { IS_LITE_CLIENT } from '@/lib/liteClient';
 /**
  * DetailPanel is the slide-in panel from the right showing session details.
  * Uses ResizablePanel for width adjustment.
@@ -120,7 +122,17 @@ function PoppedOutTerminalPlaceholder({ label, onFocus }: { label: string; onFoc
   );
 }
 
-const TerminalContent = memo(function TerminalContent({
+function inheritRoom(roomId: string, sessionId: string) {
+  if (!IS_LITE_CLIENT) {
+    useRoomStore.getState().addSession(roomId, sessionId);
+    return;
+  }
+  void requestRoomChange({ type: 'move', roomId, sessionId }, isRoomWriter()).then(result => {
+    if (!result.ok) showToast(result.message, 'error');
+  });
+}
+
+export const TerminalContent = memo(function TerminalContent({
   sessionId,
   terminalId,
   source,
@@ -254,9 +266,7 @@ const TerminalContent = memo(function TerminalContent({
         if (data.ok && data.terminalId) {
           useSessionStore.getState().selectSession(data.terminalId);
           const room = useRoomStore.getState().getRoomForSession(sessionId);
-          if (room) {
-            useRoomStore.getState().addSession(room.id, data.terminalId);
-          }
+          if (room) inheritRoom(room.id, data.terminalId);
         } else {
           showToast(data.error || "Couldn't fork the session", 'error');
         }
@@ -271,9 +281,7 @@ const TerminalContent = memo(function TerminalContent({
         if (data.ok && data.terminalId) {
           useSessionStore.getState().selectSession(data.terminalId);
           const room = useRoomStore.getState().getRoomForSession(sessionId);
-          if (room) {
-            useRoomStore.getState().addSession(room.id, data.terminalId);
-          }
+          if (room) inheritRoom(room.id, data.terminalId);
         }
       })
       .catch(() => {});
@@ -294,7 +302,7 @@ const TerminalContent = memo(function TerminalContent({
             onClone={handleClone}
             onRestart={isSSH && terminalId && !session?.isFork ? handleRestart : undefined}
             restartPending={restartPendingFor === sessionId}
-            switchAgentSessionId={!IS_LITE && isSSH && terminalId && !session?.isFork && !session?.isFloating && !session?.central ? sessionId : undefined}
+            switchAgentSessionId={(!IS_LITE || IS_LITE_CLIENT) && isSSH && terminalId && !session?.isFork && !session?.isFloating && !session?.central ? sessionId : undefined}
             onPopOut={terminalId && !isNativeMobileApp() ? handlePopOut : undefined}
             projectPath={projectPath}
             originSessionId={sessionId}
@@ -566,6 +574,7 @@ export default function DetailPanel() {
   // Another computer's session shown here instead of this one's (remoteViewStore). This computer's tabs stay mounted
   // underneath, hidden, so coming back finds its terminal, scroll and project tree as they were.
   const remote = useRemoteViewStore((s) => s.shown);
+  const visitedRemote = useRemoteViewStore((s) => s.recent.length > 0);
 
   // Recently-visited sessions whose ProjectTabContainers stay mounted, ordered
   // least- → most-recently-used (Map preserves insertion order; the active
@@ -836,15 +845,15 @@ export default function DetailPanel() {
     });
   }, [searchMatchCount]);
 
-  const remotePanel = remote ? (
+  const remotePanel = remote || visitedRemote ? (
     <Suspense fallback={<div className={styles.tabEmpty}>Loading…</div>}>
-      <RemoteSessionPanel key={remote.computerId} view={remote} />
+      <RemoteSessionPanel view={remote} />
     </Suspense>
   ) : null;
 
   if (!displaySession) {
     // ⌘E can show another computer's session before any of this one's was ever opened.
-    if (!remotePanel) return null;
+    if (!remote) return null;
     return (
       <div className={styles.detailOverlay}>
         <ResizablePanel fullscreen>

@@ -3565,6 +3565,11 @@ describe('SessionSwitcher — ✎ and ☠ placement', () => {
     expect([...group.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))).toEqual(['Rename session', 'Pin session', 'Kill session']);
     expect(usage.contains(group)).toBe(false);
     expect(meta.contains(group)).toBe(true);
+    const state = meta.querySelector('[class*="switcherState"]')!;
+    expect(state.contains(group)).toBe(true);
+    expect(state.querySelector('[class*="switcherStatus"]')).toBeTruthy();
+    expect(state.querySelector('[class*="detailDuration"]')).toBeTruthy();
+    expect(state.querySelector('[class*="switcherControls"]')).toBeNull();
     const status = meta.querySelector('[class*="switcherStatus"]') as HTMLElement;
     const duration = meta.querySelector('[class*="detailDuration"]') as HTMLElement;
     expect(status.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

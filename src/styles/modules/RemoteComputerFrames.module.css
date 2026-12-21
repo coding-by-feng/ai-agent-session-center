@@ -63,8 +63,8 @@
   font-weight: 700;
 }
 
-/* A read-only card: its whole surface opens the session on its computer. A <button> declares align-items itself:
-   Electron's Chromium 132 gives buttons flex-start. */
+/* The surface belongs to the wrapper in computer frames. Pinned and Recent
+   also use .card directly, without a wrapper or secondary actions. */
 .card {
   position: relative;
   display: flex;
@@ -79,20 +79,25 @@
   font: inherit;
   text-align: left;
   color: var(--text-primary);
+  cursor: pointer;
+}
+
+.cardWrap,
+.card {
   background: var(--bg-card);
   border: 1.5px dotted var(--border-subtle);
   border-radius: 8px;
-  cursor: pointer;
-  transition: border-color 150ms, transform 150ms;
+  transition: border-color 150ms;
 }
 
+.cardWrap:hover,
 .card:hover {
   border-color: var(--text-dim);
-  transform: translateY(-2px);
 }
 
+.cardWrap:has(> .card:active),
 .card:active {
-  transform: translateY(0) scale(0.98);
+  background: var(--bg-accent);
 }
 
 .card:focus-visible {
@@ -101,6 +106,7 @@
 }
 
 /* The one shown in this window's panel (Dec 3 2026): a solid edge where the others are dotted. */
+.cardWrap:has(> .card[aria-current='true']),
 .card[aria-current='true'] {
   border-style: solid;
   border-color: color-mix(in srgb, var(--accent-cyan) 50%, var(--text-secondary));
@@ -144,111 +150,92 @@
 }
 
 .age {
+  flex: none;
+  white-space: nowrap;
   font-family: var(--font-mono);
   font-size: 9px;
   color: var(--text-secondary);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .card,
-  .card:hover,
-  .card:active {
-    transition: none;
-    transform: none;
-  }
+.card > .age {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
 }
 
-/* Plan Part B (Dec 19 2026): a card and the actions laid over its corner. The wrapper keeps the card's place in the
-   strip; the actions are absolute, so revealing them never moves anything. */
+.cardRow > .age {
+  max-width: 44%;
+}
+
+/* The open button and the actions are siblings in normal flow. The latter
+   always reserve their width, including when only the pin is visible. */
 .cardWrap {
   position: relative;
   display: flex;
-  flex-shrink: 0;
+  flex: none;
+  align-items: center;
+  min-width: 0;
 }
 
 .cardWrapRow {
   align-self: stretch;
+  flex-wrap: wrap;
+}
+
+.cardWrap > .card {
+  position: static;
+  border: 0;
+  background: transparent;
+  min-width: 88px;
+  justify-content: center;
+  align-self: stretch;
 }
 
 .cardWrapRow > .card {
-  flex: 1;
+  flex: 1 1 112px;
   min-width: 0;
+  justify-content: space-between;
+}
+
+/* Extend Open into the unused space. The later, positioned action group
+   keeps its own hit targets, including when it wraps on a narrow touch rail. */
+.cardWrap > .card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
 }
 
 .cardActions {
-  position: absolute;
-  top: 4px;
-  right: 4px;
+  position: relative;
   display: flex;
+  flex: none;
   align-items: center;
   gap: 4px;
-}
-
-.cardAction {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  font: inherit;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 700;
-  color: var(--text-secondary);
-  background: var(--bg-card);
-  border: 1px solid var(--border-subtle);
-  border-radius: 4px;
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity 150ms, color 150ms, border-color 150ms;
-}
-
-/* Shown while the card is hovered or anything in it has focus; P and a filled pin always show. */
-.cardWrap:hover .cardAction,
-.cardWrap:focus-within .cardAction,
-.cardAction.proceed,
-.cardAction.kept {
-  opacity: 1;
-}
-
-.cardAction:hover {
-  color: var(--text-primary);
-  border-color: var(--text-dim);
-}
-
-.cardAction:active {
-  transform: scale(0.94);
-}
-
-.cardAction:focus-visible {
-  opacity: 1;
-  outline: 2px solid var(--accent-cyan);
-  outline-offset: 1px;
-}
-
-.cardAction:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
+  margin-left: auto;
+  padding-right: 4px;
 }
 
 .proceed {
-  color: var(--accent-orange);
-  border-color: color-mix(in srgb, var(--accent-orange) 60%, transparent);
+  font: 700 12px/1 var(--font-mono);
 }
 
-.kept {
-  color: var(--accent-cyan);
-}
-
-/* Kill stands apart from the others by a fixed gap, never pushed to the far edge. */
-.kill {
+/* The gap plus this margin separates Kill by 8px, independent of rail width. */
+.cardActions .kill {
   margin-left: 4px;
 }
 
-.kill:hover {
-  color: var(--accent-red);
-  border-color: var(--accent-red);
+@media (hover: hover) and (pointer: fine) {
+  .cardWrap:not(:hover, :focus-within) .reveal {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cardWrap,
+  .card {
+    transition: none;
+  }
 }
 
 .allows {
@@ -268,12 +255,6 @@
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .cardAction {
-    transition: none;
-  }
 }
 
 /* "New session" on a team computer (RemoteStartSession, plan Part E). */

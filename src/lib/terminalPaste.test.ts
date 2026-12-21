@@ -8,6 +8,14 @@ const transfer = (text: string, items: Array<{ kind: string; type: string; file?
   }) as unknown as DataTransfer;
 
 describe('readPasteData', () => {
+  it('uses a FileList when items are missing and never duplicates files present in both', () => {
+    const file = new File(['test'], 'note.txt');
+    const data = { files: [file], getData: () => '' };
+    for (const items of [[], [{ kind: 'file', getAsFile: () => file }]]) {
+      expect(readPasteData({ ...data, items } as unknown as DataTransfer).files).toEqual([file]);
+    }
+  });
+
   it('reads the text and every pasted file, whatever its type (Nov 26 2026)', () => {
     const png = new File(['x'], 'a.png', { type: 'image/png' });
     const pdf = new File(['x'], 'a.pdf', { type: 'application/pdf' });

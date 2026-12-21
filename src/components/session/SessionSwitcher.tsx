@@ -82,7 +82,8 @@ import StatusBadge from './StatusBadge';
 import { isPopoutWindow } from '@/lib/windowRole';
 import RemoteComputerFrames from './RemoteComputerFrames';
 import ComputerScopeRow from './ComputerScopeRow';
-import RemoteBuiltinCards from './RemoteBuiltinCards';
+import RemoteBuiltinCards, { RemoteBuiltinCard } from './RemoteBuiltinCards';
+import { frameSwitchItems, orderSwitchItems, switchItemKey } from '@/lib/sessionSwitchItems';
 import { useRemoteStripData } from '@/hooks/useRemoteStripData';
 import { useComputerFilterStore } from '@/stores/remoteChecksStore';
 import { buildRemoteFrames, resolveComputerFilter, showsLocal } from '@/lib/remoteStrip';
@@ -199,8 +200,8 @@ export default function SessionSwitcher({
     filteredSessions,
     matchedSessions,
     searching,
-    items: tabRenderItems,
-    recentHasMore,
+    items: localItems,
+    recentHasMore: localHasMore,
     recentPutDown,
   } = useSessionStrip(sessions, currentSession.sessionId, stripQuery);
 
@@ -216,6 +217,25 @@ export default function SessionSwitcher({
     [remoteComputers, remote.checks, computerFilter, stripQuery],
   );
   const showLocalSessions = showsLocal(computerFilter);
+
+  // In the default activity order a computer is part of the row, not a separate group.
+  // Keep the explicit Created view: a remote summary has no creation timestamp.
+  const mixedRecent = useMemo(() => {
+    if (computerFilter !== 'all' || searching || recentRoomOrder !== 'active') return null;
+    const peers = frameSwitchItems(remoteFrames).filter(({ session }) =>
+      session.status !== 'ended' && (session.lastActivityAt || ['working', 'prompting', 'input', 'approval'].includes(session.status)));
+    if (!peers.length) return null;
+    const local = localItems.find((item) => item.type === 'recent')?.sessions ?? [];
+    return orderSwitchItems([...local.map((session) => ({ kind: 'local' as const, session })), ...peers], Number.MAX_SAFE_INTEGER);
+  }, [computerFilter, searching, recentRoomOrder, remoteFrames, localItems]);
+  const recentHasMore = localHasMore || (mixedRecent?.length ?? 0) > RECENT_LIMIT;
+  const tabRenderItems = useMemo(() => {
+    if (!mixedRecent || localItems.some((item) => item.type === 'recent')) return localItems;
+    const items = [...localItems];
+    const pos = items.findIndex((item) => item.type !== 'pinned' && item.type !== 'central');
+    items.splice(pos < 0 ? items.length : pos, 0, { type: 'recent', sessions: [] });
+    return items;
+  }, [localItems, mixedRecent]);
 
   // The `searchSessions` shortcut (`/`): bring the list back if it is folded or
   // hidden behind a maximized panel, then focus the box once it is drawn.
@@ -693,21 +713,13 @@ export default function SessionSwitcher({
       {/* The rail asks the kit for roomy touch icons (Button.module.css): 16px glyphs in the 44px target. */}
       <div className={styles.switcherToggle} data-touch-icons={isVertical ? 'roomy' : undefined}>
         <div className={styles.switcherNameDisplay}>
-          {/* The CLI's plan limits — first, so it is the top-left corner. Never in
-              .switcherMeta below: that row's icon count is what the rail is sized for.
-              The left rail's usage line holds the account and machine readings (plan, disk).
-              The model · effort · context chip sat on it Nov 18–29 2026, but beside the disk
-              chip the 213px line left its model name 0px; it now sits with the session's
-              state in .switcherMeta, as in the top bar. */}
+          {/* The rail stacks these groups on small screens. Wide panels align the
+              readings with the project and the panel buttons with the title. */}
           {isVertical ? (
-            <>
             <div className={styles.switcherUsageLine}>
               <PlanUsageChip session={currentSession} />
               {/* The disk this session works on (Nov 26 2026): room left, amber when low, red near full. */}
               {!IS_LITE && <DiskChip sessionId={currentSession.sessionId} compact />}
-              {/* The panel's own buttons (Dec 2 2026): « fold · − minimize (the PINNED hide toggle went Dec 16 2026), at the
-                  line's right end. They shared the View / ＋ New row with the session's controls;
-                  up here they use the half of the line the two chips leave empty. */}
               <span className={styles.switcherPanelButtons}>
                 {/* Agenda (Dec 5 2026): app-level, so it sits with the panel's own buttons, not the session's. */}
                 {showAgendaButton && <AgendaPanelButton />}
@@ -715,85 +727,86 @@ export default function SessionSwitcher({
                 {minimizeButton}
               </span>
             </div>
-            </>
           ) : (
             <>
               <PlanUsageChip session={currentSession} />
               {!IS_LITE && <DiskChip sessionId={currentSession.sessionId} />}
             </>
           )}
-          {/* The session's number — the badge its card carries, and what the switch
-              shortcuts use. The status dot that sat beside it repeated the status
-              badge below, so it is gone (AASC-11); the number now says what it is. */}
-          {currentIndex > 0 && (
-            <Tooltip label={`Session #${currentIndex}`} description={jumpHint} placement="bottom">
-              <span className={styles.switcherIndex}>
-                <span className={chipStyles.srOnly}>Session number </span>
-                {currentIndex}
-              </span>
-            </Tooltip>
-          )}
-          {headerEditing ? (
-            <input
-              ref={headerInputRef}
-              className={styles.switcherNameInput}
-              value={headerDraft}
-              onChange={(e) => setHeaderDraft(e.target.value)}
-              onBlur={commitHeaderEdit}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  commitHeaderEdit();
-                } else if (e.key === 'Escape') {
-                  e.preventDefault();
-                  cancelHeaderEdit();
-                }
-              }}
-              aria-label="Session title"
-              maxLength={200}
-            />
-          ) : (
-            <>
-              <span
-                className={styles.switcherName}
-                onDoubleClick={beginHeaderEdit}
-              >
-                {/* Hover peeks at the session (Oct 23 2026): where it runs, your remark and
-                    the last prompts you typed, each in full (Oct 29), so the pointer may move
-                    in to scroll a long one. Its first line is the full name, which the
-                    native title used to give when the rail clamps a long one. */}
-                <Tooltip
-                  label={primaryName}
-                  content={<SessionPromptPeek session={currentSession} />}
-                  wide
-                  interactive
-                  delay={PEEK_HOVER_DELAY_MS}
-                  placement={isVertical ? 'right' : 'bottom'}
-                  triggerClassName={styles.switcherNameTrigger}
-                >
-                  <span className={styles.switcherNameText}>{primaryName}</span>
-                </Tooltip>
-                {/* Rename sits by the name it renames (Nov 18 2026), not in the actions row below. In the rail both
-                    icons moved up to the usage line (Dec 17 2026), so the title has its row to itself. */}
-                {!isVertical && sessionIcons}
-              </span>
-              {/* Dec 15 2026: the title's icon row (Pin, Automation, Label, Remark, Pop out, Kill) is gone; Kill
-                  moved to each card in the list below. Only Hands off stays, and only on a session that is hands
-                  off: it is the one control that turns the flag off. */}
-              {currentSession.handsOff === true && (
-                <span className={styles.switcherTitleActions}>
-                  <HandsOffToggle key={currentSession.sessionId} session={currentSession} />
+          <div className={styles.switcherIdentity}>
+            {/* The session's number — the badge its card carries, and what the switch
+                shortcuts use. The status dot that sat beside it repeated the status
+                badge below, so it is gone (AASC-11); the number now says what it is. */}
+            {currentIndex > 0 && (
+              <Tooltip label={`Session #${currentIndex}`} description={jumpHint} placement="bottom">
+                <span className={styles.switcherIndex}>
+                  <span className={chipStyles.srOnly}>Session number </span>
+                  {currentIndex}
                 </span>
-              )}
-            </>
-          )}
-          {currentLabel && (
-            <LabelChip name={currentLabel} color={labelColor(currentLabel)} className={styles.switcherLabelChip} />
-          )}
-          {/* A central session (server/mcp): after the actions, never between them and the name. */}
-          {currentSession.central && (
-            <CentralBadge central={currentSession.central} className={styles.switcherCentral} />
-          )}
+              </Tooltip>
+            )}
+            {headerEditing ? (
+              <input
+                ref={headerInputRef}
+                className={styles.switcherNameInput}
+                value={headerDraft}
+                onChange={(e) => setHeaderDraft(e.target.value)}
+                onBlur={commitHeaderEdit}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    commitHeaderEdit();
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    cancelHeaderEdit();
+                  }
+                }}
+                aria-label="Session title"
+                maxLength={200}
+              />
+            ) : (
+              <>
+                <span
+                  className={styles.switcherName}
+                  onDoubleClick={beginHeaderEdit}
+                >
+                  {/* Hover peeks at the session (Oct 23 2026): where it runs, your remark and
+                      the last prompts you typed, each in full (Oct 29), so the pointer may move
+                      in to scroll a long one. Its first line is the full name, which the
+                      native title used to give when the rail clamps a long one. */}
+                  <Tooltip
+                    label={primaryName}
+                    content={<SessionPromptPeek session={currentSession} />}
+                    wide
+                    interactive
+                    delay={PEEK_HOVER_DELAY_MS}
+                    placement={isVertical ? 'right' : 'bottom'}
+                    triggerClassName={styles.switcherNameTrigger}
+                  >
+                    <span className={styles.switcherNameText}>{primaryName}</span>
+                  </Tooltip>
+                  {/* Rename sits by the name it renames (Nov 18 2026), not in the actions row below. In the rail both
+                      icons moved up to the usage line (Dec 17 2026), so the title has its row to itself. */}
+                  {!isVertical && sessionIcons}
+                </span>
+                {/* Dec 15 2026: the title's icon row (Pin, Automation, Label, Remark, Pop out, Kill) is gone; Kill
+                    moved to each card in the list below. Only Hands off stays, and only on a session that is hands
+                    off: it is the one control that turns the flag off. */}
+                {currentSession.handsOff === true && (
+                  <span className={styles.switcherTitleActions}>
+                    <HandsOffToggle key={currentSession.sessionId} session={currentSession} />
+                  </span>
+                )}
+              </>
+            )}
+            {currentLabel && (
+              <LabelChip name={currentLabel} color={labelColor(currentLabel)} className={styles.switcherLabelChip} />
+            )}
+            {/* A central session (server/mcp): after the actions, never between them and the name. */}
+            {currentSession.central && (
+              <CentralBadge central={currentSession.central} className={styles.switcherCentral} />
+            )}
+          </div>
           {/* The project folder (Dec 3 2026): hover or focus shows its full path, a click shows it here. Keyed by
               session, so switching session shows the name again. */}
           {secondaryName && (currentSession.projectPath ? (
@@ -842,35 +855,39 @@ export default function SessionSwitcher({
 
         {/* Right side: status + duration + display toggle + minimize */}
         <div className={styles.switcherMeta}>
-          {/* The shared status mark — the same glyph and words as the LIVE card (AASC-11). */}
-          {statusLabel && (
-            <StatusBadge
-              status={currentSession.asleepAt ? ASLEEP : isDisconnected ? 'ended' : statusOrCompacting(currentSession)}
-              className={styles.switcherStatus}
-            />
-          )}
-          {/* Claude: the model · effort it runs on NOW, following /model and /effort live.
-              Others (Codex) report neither, so they keep the launch model as plain text. */}
-          {hasRuntimeChip ? (
-            <SessionRuntimeChip session={currentSession} />
-          ) : model && (
-            /* title: the badge is clamped to one ellipsised line (see
-               .detailModel), so hover is the only way to read a long id. */
-            <span className={styles.detailModel} title={model}>{model}</span>
-          )}
-          {duration && (
-            <span className={styles.detailDuration}>{duration}</span>
-          )}
-          {/* The rail's ✎ Rename, 📍 Pin and ☠ Kill (Dec 20 2026): on the status line, after "Working · 39s". A line of
-              their own under the usage chips (Dec 19) cost a row; beside those chips (Dec 17–19) they squeezed the
-              disk chip to "3…". The top bar keeps them beside the name. */}
-          {isVertical && (
-            <div className={styles.switcherSessionButtons} role="group" aria-label="Session actions">{sessionIcons}</div>
-          )}
-          <HostedConnectionMenu />
-          {controls && (
-            <span className={styles.switcherControls}>{controls}</span>
-          )}
+          <div className={styles.switcherState}>
+            {/* The shared status mark — the same glyph and words as the LIVE card (AASC-11). */}
+            {statusLabel && (
+              <StatusBadge
+                status={currentSession.asleepAt ? ASLEEP : isDisconnected ? 'ended' : statusOrCompacting(currentSession)}
+                className={styles.switcherStatus}
+              />
+            )}
+            {duration && (
+              <span className={styles.detailDuration}>{duration}</span>
+            )}
+            {/* The rail's ✎ Rename, 📍 Pin and ☠ Kill (Dec 20 2026): on the status line, after "Working · 39s". A line of
+                their own under the usage chips (Dec 19) cost a row; beside those chips (Dec 17–19) they squeezed the
+                disk chip to "3…". The top bar keeps them beside the name. */}
+            {isVertical && (
+              <div className={styles.switcherSessionButtons} role="group" aria-label="Session actions">{sessionIcons}</div>
+            )}
+          </div>
+          <div className={styles.switcherSettings}>
+            {/* Claude: the model · effort it runs on NOW, following /model and /effort live.
+                Others (Codex) report neither, so they keep the launch model as plain text. */}
+            {hasRuntimeChip ? (
+              <SessionRuntimeChip session={currentSession} />
+            ) : model && (
+              /* title: the badge is clamped to one ellipsised line (see
+                 .detailModel), so hover is the only way to read a long id. */
+              <span className={styles.detailModel} title={model}>{model}</span>
+            )}
+            <HostedConnectionMenu />
+            {controls && (
+              <span className={styles.switcherControls}>{controls}</span>
+            )}
+          </div>
           {!isVertical && listActions}
           {!isVertical && minimizeButton}
         </div>
@@ -936,6 +953,8 @@ export default function SessionSwitcher({
               );
             }
             if (item.type === 'recent') {
+              const mixed = mixedRecent?.slice(0, recentRoomExpanded ? RECENT_EXPANDED_LIMIT : RECENT_LIMIT);
+              const count = mixed?.length ?? item.sessions.length;
               return (
                 <BuiltinFrame
                   key={RECENT_FRAME_KEY}
@@ -944,20 +963,25 @@ export default function SessionSwitcher({
                   className={styles.recentRoomGroup}
                   collapsed={recentRoomCollapsed}
                   onToggleCollapse={toggleRecentRoomCollapsed}
-                  count={item.sessions.length}
-                  headerControl={(item.sessions.length > 1 || recentHasMore || recentPutDown.length > 0) ? (
+                  count={count}
+                  headerControl={(count > 1 || recentHasMore || recentPutDown.length > 0) ? (
                     <>
                       {/* Order only means something with two cards or more (Dec 18 2026). */}
-                      {item.sessions.length > 1 && <RecentOrderToggle />}
+                      {count > 1 && <RecentOrderToggle />}
                       {recentHasMore && <RecentLimitToggle />}
                       <RecentPutDownMenu sessions={recentPutDown} />
                     </>
                   ) : undefined}
                 >
-                  {isVertical
-                    ? roomGroupRows('Recent', groupByRoom(item.sessions, roomsListed, 'first'), (list) => copyCards(list, { putDown: true, showPath: false }))
-                    : copyCards(item.sessions, { putDown: true })}
-                  {computerFilter === 'all' && <RemoteBuiltinCards kind="recent" vertical={isVertical} />}
+                  {mixed ? mixed.map((entry) => entry.kind === 'local'
+                    ? copyCards([entry.session], { putDown: true })[0]
+                    : <RemoteBuiltinCard key={switchItemKey(entry)} kind="recent" vertical={isVertical}
+                        card={{ computerId: entry.computerId, computerName: entry.computerName, sessionId: entry.session.id,
+                          title: entry.session.title, status: entry.session.status }} />)
+                    : isVertical
+                      ? roomGroupRows('Recent', groupByRoom(item.sessions, roomsListed, 'first'), (list) => copyCards(list, { putDown: true, showPath: false }))
+                      : copyCards(item.sessions, { putDown: true })}
+                  {computerFilter === 'all' && recentRoomOrder === 'created' && <RemoteBuiltinCards kind="recent" vertical={isVertical} />}
                 </BuiltinFrame>
               );
             }

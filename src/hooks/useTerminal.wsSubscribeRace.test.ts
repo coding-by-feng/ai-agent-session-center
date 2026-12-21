@@ -128,8 +128,8 @@ describe('useTerminal — subscribes once the socket actually opens', () => {
     // resubscribe loop — only a genuine transition should fire it.
     const ws = fakeSocket(1); // already open from the start
     const { result, rerender } = renderHook(
-      ({ ws, themeName }: { ws: WebSocket; themeName: string }) => useTerminal({ ws, themeName }),
-      { initialProps: { ws, themeName: 'auto' } },
+      ({ ws, palette }: { ws: WebSocket; palette: { background: string } }) => useTerminal({ ws, palette }),
+      { initialProps: { ws, palette: { background: '#ffffff' } } },
     );
     act(() => { result.current.containerRef.current = sizedContainer(); });
     await act(async () => {
@@ -142,7 +142,7 @@ describe('useTerminal — subscribes once the socket actually opens', () => {
 
     // Re-render for an UNRELATED reason (a different prop), same ws, same
     // readyState.
-    rerender({ ws, themeName: 'dracula' });
+    rerender({ ws, palette: { background: '#282a36' } });
 
     expect(subscribeCallsFor(ws).length).toBe(before); // unchanged — no extra send
   });

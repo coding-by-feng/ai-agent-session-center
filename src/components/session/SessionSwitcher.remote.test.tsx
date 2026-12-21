@@ -64,7 +64,8 @@ describe('other computers in the session strip', () => {
     const frame = await screen.findByTestId('remote-frame-studio');
     expect(within(frame).getByText('Remote build')).toBeInTheDocument();
     expect(localCards(container).length).toBeGreaterThan(0);
-    // Never one of this computer's own: not pinned, not recent, not in a room.
+    // Recent includes shared work even before it has been opened. Local rooms remain local.
+    expect(screen.getByTestId('remote-recent-r1')).toHaveTextContent('Studio');
     expect(useRoomStore.getState().rooms.flatMap((r) => r.sessionIds)).not.toContain('r1');
   });
 

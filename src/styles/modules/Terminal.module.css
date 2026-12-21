@@ -56,14 +56,6 @@
   border-radius: var(--ui-radius);
 }
 
-/* A stable width keeps switching from Auto to a named preset from rewrapping
-   the toolbar and resizing the terminal underneath. */
-.toolbar .themePicker {
-  width: min(200px, 100%);
-  min-width: 0;
-}
-
-
 .toolbarBtn {
   background: rgba(128, 128, 128, 0.08);
   border: 1px solid rgba(128, 128, 128, 0.3);

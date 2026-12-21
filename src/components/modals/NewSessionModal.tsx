@@ -1,3 +1,5 @@
+import { IS_LITE_CLIENT } from '@/lib/liteClient';
+import { isRoomWriter } from '@/lib/roomSync';
 /**
  * NewSessionModal - Local terminal creation form.
  * Fields: working dir, command, session title, room, API key,
@@ -134,7 +136,7 @@ export default function NewSessionModal() {
     phoneApp && (!saved.workingDir || saved.workingDir === '~') ? '' : saved.workingDir || '~'
   ));
   const [command, setCommand] = useState(() => (
-    phoneApp
+    phoneApp || IS_LITE_CLIENT
       ? (ALL_LAUNCHERS.some((c) => c.command === saved.command) ? saved.command! : 'claude')
       : saved.command || ''
   ));
@@ -195,7 +197,7 @@ export default function NewSessionModal() {
   const roomOptions = useMemo(() => rooms.map((r) => r.name), [rooms]);
 
   // May this window start a central? (Never a phone: the server refuses a new one from another device.)
-  const centralOffered = useMcpStore((s) => s.available === true) && !phoneApp;
+  const centralOffered = useMcpStore((s) => s.available === true) && !phoneApp && !IS_LITE_CLIENT;
   const passwordEnabled = useMcpStore((s) => s.passwordEnabled);
 
   const isClaudeCommand = command.trim().toLowerCase().startsWith('claude');
@@ -279,7 +281,7 @@ export default function NewSessionModal() {
     const body: CreateTerminalRequest = {
       workingDir: workingDir || '~',
       command: command || undefined,
-      apiKey: (!phoneApp && apiKey) || undefined,
+      apiKey: (!phoneApp && !IS_LITE_CLIENT && apiKey) || undefined,
       sessionTitle: sessionTitle || undefined,
       effortLevel: isClaudeCommand ? effortLevel || undefined : undefined,
       model: isClaudeCommand
@@ -287,9 +289,9 @@ export default function NewSessionModal() {
         : isCodexCommand
           ? codexModel || undefined
           : undefined,
-      enableOpsTerminal: (!phoneApp && enableOpsTerminal) || undefined,
+      enableOpsTerminal: (!phoneApp && !IS_LITE_CLIENT && enableOpsTerminal) || undefined,
       remoteControlName:
-        !phoneApp && isClaudeCommand && enableRemoteControl && effectiveRemoteControlName
+        !phoneApp && !IS_LITE_CLIENT && isClaudeCommand && enableRemoteControl && effectiveRemoteControlName
           ? effectiveRemoteControlName
           : undefined,
       forceNew: true,
@@ -322,7 +324,7 @@ export default function NewSessionModal() {
           codexModel: codexModel || undefined,
           effortLevel: effortLevel || undefined,
         });
-        if (!phoneApp) saveRemoteControlSettings({
+        if (!phoneApp && !IS_LITE_CLIENT) saveRemoteControlSettings({
           enabled: enableRemoteControl,
           autoEnable: autoEnableRemoteControl,
           lastName: remoteControlNameTouched ? remoteControlName : undefined,
@@ -331,7 +333,7 @@ export default function NewSessionModal() {
         if (data.terminalId) {
           useSessionStore.getState().selectSession(data.terminalId);
           // Assign to selected room. The phone app asks the Mac, which owns the list.
-          if (roomId && phoneApp) {
+          if (roomId && (phoneApp || (IS_LITE_CLIENT && !isRoomWriter()))) {
             void sendRoomOp({ type: 'move', sessionId: data.terminalId, roomId }).then((outcome) => {
               if (!outcome.ok) showToast(outcome.message, 'error');
             });
@@ -379,7 +381,7 @@ export default function NewSessionModal() {
         </div>
 
         {/* Command — in the phone app, a choice of the agents a phone may start */}
-        {phoneApp ? (
+        {phoneApp || IS_LITE_CLIENT ? (
           <div className={styles.sshField}>
             <span className={styles.phoneFieldLabel} id="new-session-cli">CLI</span>
             <div className={styles.cliChoice} role="group" aria-labelledby="new-session-cli">
@@ -439,7 +441,7 @@ export default function NewSessionModal() {
         )}
 
         {/* API key (not from the phone app: a phone may not set one) */}
-        {!phoneApp && (
+        {!phoneApp && !IS_LITE_CLIENT && (
         <div className={styles.sshField}>
           <label>
             API Key <span className={styles.sshFieldHint}>(override {apiKeyEnvName})</span>
@@ -454,7 +456,7 @@ export default function NewSessionModal() {
         )}
 
         {/* Remote control (Claude only; not from the phone app) */}
-        {!phoneApp && isClaudeCommand && (
+        {!phoneApp && !IS_LITE_CLIENT && isClaudeCommand && (
           <div className={styles.sshField}>
             <label className={styles.opsCheckboxRow} style={{ marginBottom: 4 }}>
               <input
@@ -555,7 +557,7 @@ export default function NewSessionModal() {
         )}
 
         {/* Ops terminal checkbox (a phone may not open a plain shell) */}
-        {!phoneApp && (
+        {!phoneApp && !IS_LITE_CLIENT && (
         <label className={styles.opsCheckboxRow}>
           <input
             type="checkbox"

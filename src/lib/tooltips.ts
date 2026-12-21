@@ -89,10 +89,6 @@ export const tooltips = {
   },
 
   // ---- TerminalToolbar ----
-  termTheme: {
-    label: 'Terminal theme',
-    description: 'Auto follows Appearance. Your choice is saved for new terminals on this device.',
-  },
   termSendEsc: {
     label: 'Send Escape',
     description: 'Press the Esc key inside the terminal — useful to dismiss menus or cancel input.',
@@ -249,10 +245,6 @@ export const tooltips = {
     label: 'Exit fullscreen',
     description: 'Return the terminal to its normal size.',
     shortcut: 'Alt+F11',
-  },
-  termThemePicker: {
-    label: 'Terminal theme',
-    description: 'Auto follows Appearance. Your choice is saved for new terminals on this device.',
   },
 
   // ---- Selection popup (translate / explain) ----
