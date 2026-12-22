@@ -284,11 +284,40 @@ describe('uiStore', () => {
     });
   });
 
+  // PINNED's flat view (Dec 22 2026): flat until the user picks By room, which is remembered.
+  describe('pinnedRoomFlat', () => {
+    async function freshStore(stored: string | null) {
+      localStorage.removeItem('pinned-room-flat');
+      if (stored !== null) localStorage.setItem('pinned-room-flat', stored);
+      vi.resetModules();
+      const mod = await import('./uiStore');
+      return mod.useUiStore;
+    }
+
+    it('starts flat when nothing is stored', async () => {
+      expect((await freshStore(null)).getState().pinnedRoomFlat).toBe(true);
+    });
+
+    it('keeps By room once chosen', async () => {
+      expect((await freshStore('0')).getState().pinnedRoomFlat).toBe(false);
+      expect((await freshStore('1')).getState().pinnedRoomFlat).toBe(true);
+    });
+
+    it('toggles and persists both ways', async () => {
+      const store = await freshStore(null);
+      store.getState().togglePinnedRoomFlat();
+      expect(store.getState().pinnedRoomFlat).toBe(false);
+      expect(localStorage.getItem('pinned-room-flat')).toBe('0');
+      store.getState().togglePinnedRoomFlat();
+      expect(store.getState().pinnedRoomFlat).toBe(true);
+      expect(localStorage.getItem('pinned-room-flat')).toBe('1');
+    });
+  });
+
   // The rail's built-in PINNED frame: its header folds it, like RECENT's (no hide toggle since Dec 16 2026).
   describe.each([
     ['pinnedRoomCollapsed', 'pinned-room-collapsed', 'togglePinnedRoomCollapsed'],
-    // Dec 22 2026: the rail's PINNED / RECENT flat view (no room rows), off = grouped by room.
-    ['pinnedRoomFlat', 'pinned-room-flat', 'togglePinnedRoomFlat'],
+    // Dec 22 2026: the rail's RECENT flat view (no room rows), off = grouped by room.
     ['recentRoomFlat', 'recent-room-flat', 'toggleRecentRoomFlat'],
   ] as const)('%s', (flag, key, toggle) => {
     async function freshStore(stored: string | null) {

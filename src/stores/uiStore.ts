@@ -121,7 +121,8 @@ interface UiState {
   /** Is the PINNED frame folded? Persisted to localStorage['pinned-room-collapsed']. */
   pinnedRoomCollapsed: boolean;
   /** Rail PINNED / RECENT as one flat list instead of cards under room rows (Dec 22 2026). Each frame's
-   *  header icon flips its own. Persisted to localStorage['pinned-room-flat'] / ['recent-room-flat'] as '1'. */
+   *  header icon flips its own. Persisted to localStorage['pinned-room-flat'] / ['recent-room-flat'] as '1' / '0'.
+   *  PINNED starts flat (Dec 22 2026, nothing stored = flat); RECENT starts grouped by room. */
   pinnedRoomFlat: boolean;
   recentRoomFlat: boolean;
   /** Is the CENTRAL frame (every central session, server/mcp) folded?
@@ -294,6 +295,15 @@ function loadFlag(key: string): boolean {
     return localStorage.getItem(key) === '1';
   } catch {
     return false;
+  }
+}
+
+/** A flag that is on unless the user turned it off (a stored '0'). */
+function loadFlagOn(key: string): boolean {
+  try {
+    return localStorage.getItem(key) !== '0';
+  } catch {
+    return true;
   }
 }
 
@@ -479,7 +489,7 @@ export const useUiStore = create<UiState>((set) => ({
   recentRoomExpanded: loadRecentRoomExpanded(),
   recentRoomOrder: loadRecentRoomOrder(),
   pinnedRoomCollapsed: loadFlag('pinned-room-collapsed'),
-  pinnedRoomFlat: loadFlag('pinned-room-flat'),
+  pinnedRoomFlat: loadFlagOn('pinned-room-flat'),
   recentRoomFlat: loadFlag('recent-room-flat'),
   centralRoomCollapsed: loadFlag('central-room-collapsed'),
   sessionJumpOpen: false,

@@ -3968,7 +3968,9 @@ button.frameRoomLabel:focus-visible { outline: 2px solid var(--accent-cyan, #00e
 /* The header's other icons share the chevron's class: only the chevron (first) pushes the rest right, so they sit
    together at the end instead of splitting the row between them (Dec 22 2026). */
 .switcherBarVertical .roomHeaderRow > .roomCollapseToggle ~ .roomCollapseToggle { margin-right: 0; }
-.switcherBarVertical .frameRoomLabel { font: 600 12px/1.3 var(--ui-face); padding: 8px; }
+/* Room rows in PINNED / RECENT (Dec 22 2026): 24px tall, the name near the cards' 36px text column
+   (12 + 9 chevron + 4 + 6 dot + 4 = 35). */
+.switcherBarVertical .frameRoomLabel { font: 600 12px/16px var(--ui-face); min-height: 24px; padding: 4px 8px 4px 12px; }
 .switcherBarVertical .frameRoomGroup { gap: 0; }
 .switcherBarVertical .sessionTabCard {
   border: 0;
