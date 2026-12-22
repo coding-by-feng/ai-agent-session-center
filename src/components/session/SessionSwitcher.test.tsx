@@ -1381,13 +1381,15 @@ describe('SessionSwitcher — built-in RECENT frame', () => {
       activeModal: null, roomKillTargetId: null, sessionSortMode: 'room',
       navPosition: 'left', maximized: false, navRailCollapsed: false,
       selectedRoomIds: new Set(), recentRoomCollapsed: false, recentRoomExpanded: false, recentRoomOrder: 'active',
+      recentRoomFlat: false,
     });
   });
 
   afterEach(() => {
     vi.useRealTimers();
     useRoomStore.setState({ rooms: [] });
-    useUiStore.setState({ navPosition: 'top', selectedRoomIds: new Set(), recentRoomCollapsed: false, recentRoomExpanded: false, sessionSortMode: 'room', frameGroupFolds: new Set() });
+    useUiStore.setState({ navPosition: 'top', selectedRoomIds: new Set(), recentRoomCollapsed: false, recentRoomExpanded: false, sessionSortMode: 'room', frameGroupFolds: new Set(), recentRoomFlat: false });
+    localStorage.removeItem('recent-room-flat');
   });
 
   it('sits above every room and lists recent sessions, newest prompt first', () => {
@@ -1470,11 +1472,32 @@ describe('SessionSwitcher — built-in RECENT frame', () => {
     expect(useUiStore.getState().frameGroupFolds.has('recent:room-sub')).toBe(true);
   });
 
+  // Dec 22 2026: the header icon switches the rail's RECENT to one flat list, each copy naming its room again.
+  it('switches to one flat list with the header icon, and back, remembering the choice', () => {
+    const { container } = renderSwitcher([qa, builder, sms, exm]);
+    const recent = () => recentOf(container)!;
+    const toggle = () => within(recent()).getByRole('button', { name: /flat list|group by room/ });
+    expect(toggle().getAttribute('aria-pressed')).toBe('false');
+    expect(recent().querySelector('[aria-label^="Recent: "]')).not.toBeNull();
+    fireEvent.click(toggle());
+    expect(useUiStore.getState().recentRoomCollapsed).toBe(false);
+    expect(toggle().getAttribute('aria-pressed')).toBe('true');
+    expect(recent().querySelector('[aria-label^="Recent: "]')).toBeNull();
+    expect(titlesIn(recent())).toEqual(['AASC Q & A', 'AASC Codex Builder', 'SMS Fixing']);
+    const card = within(recent()).getByText('SMS Fixing').closest('button') as HTMLElement;
+    expect(card.querySelector('[data-testid="session-room-path"]')?.textContent).toBe('SMS OPS');
+    expect(localStorage.getItem('recent-room-flat')).toBe('1');
+    fireEvent.click(toggle());
+    expect(recent().querySelector('[aria-label^="Recent: "]')).not.toBeNull();
+    expect(localStorage.getItem('recent-room-flat')).toBe('0');
+  });
+
   it('keeps the top bar flat: no room rows, each copy keeps its path line', () => {
     useUiStore.setState({ navPosition: 'top' });
     const { container } = renderSwitcher([qa, builder, sms, exm]);
     const recent = recentOf(container)!;
     expect(recent.querySelector('[aria-label^="Recent: "]')).toBeNull();
+    expect(within(recent).queryByRole('button', { name: /flat list|group by room/ })).toBeNull();
     const card = within(recent).getByText('SMS Fixing').closest('button') as HTMLElement;
     expect(card.querySelector('[data-testid="session-room-path"]')?.textContent).toBe('SMS OPS');
   });
@@ -1743,7 +1766,7 @@ describe('SessionSwitcher — built-in PINNED frame', () => {
     useUiStore.setState({
       activeModal: null, sessionSortMode: 'room', navPosition: 'left', maximized: false,
       navRailCollapsed: false, selectedRoomIds: new Set(), recentRoomCollapsed: false,
-      pinnedRoomCollapsed: false,
+      pinnedRoomCollapsed: false, pinnedRoomFlat: false,
     });
   });
 
@@ -1751,8 +1774,9 @@ describe('SessionSwitcher — built-in PINNED frame', () => {
     useRoomStore.setState({ rooms: [] });
     useUiStore.setState({
       navPosition: 'top', selectedRoomIds: new Set(), sessionSortMode: 'room',
-      pinnedRoomCollapsed: false,
+      pinnedRoomCollapsed: false, pinnedRoomFlat: false,
     });
+    localStorage.removeItem('pinned-room-flat');
   });
 
   it('sits above every other frame and lists every pinned session', () => {
@@ -1955,6 +1979,30 @@ describe('SessionSwitcher — built-in PINNED frame', () => {
       act(() => { fireEvent(window, new MouseEvent('pointermove', { clientX: 20, clientY: 400, bubbles: true, cancelable: true })); });
       act(() => { fireEvent(window, new Event('pointerup', { bubbles: true })); });
       expect(setPinnedOrder).toHaveBeenCalledWith(['x3', 'krt', 'sms']);
+    });
+
+    // Dec 22 2026: flat, the cards make one list in pinOrder, each naming its room, and a drag crosses rooms.
+    it('the header icon makes one flat list that a drag reorders across rooms', () => {
+      const setPinnedOrder = vi.fn();
+      useSessionStore.setState({ setPinnedOrder } as never);
+      const { container } = renderSwitcher(placed, phone);
+      const frame = pinnedOf(container)!;
+      fireEvent.click(within(frame).getByRole('button', { name: 'Grouped by room. Click for one flat list' }));
+      expect(useUiStore.getState().pinnedRoomFlat).toBe(true);
+      expect(frame.querySelector('[aria-label^="Pinned: "]')).toBeNull();
+      expect(titlesIn(frame)).toEqual(['Exmouth KRT', 'SMS', 'Exmouth 3D']);
+      const card = within(frame).getByText('SMS').closest('button') as HTMLElement;
+      expect(card.querySelector('[data-testid="session-room-path"]')?.textContent).toBe('SMS OPS');
+      const slots = slotsOf(frame);
+      slots.forEach((el, i) => {
+        el.getBoundingClientRect = () => ({ top: i * 50, bottom: i * 50 + 40, left: 0, right: 200, width: 200, height: 40, x: 0, y: i * 50, toJSON: () => ({}) }) as DOMRect;
+      });
+      const krtCard = within(slots[0]).getByRole('button', { name: /Exmouth KRT/ });
+      fireEvent.pointerDown(krtCard, { clientX: 20, clientY: 20, button: 0, pointerType: 'mouse' });
+      act(() => { fireEvent(window, new MouseEvent('pointermove', { clientX: 20, clientY: 40, bubbles: true, cancelable: true })); });
+      act(() => { fireEvent(window, new MouseEvent('pointermove', { clientX: 20, clientY: 400, bubbles: true, cancelable: true })); });
+      act(() => { fireEvent(window, new Event('pointerup', { bubbles: true })); });
+      expect(setPinnedOrder).toHaveBeenCalledWith(['sms', 'x3', 'krt']);
     });
 
     it('offers no drag while a room filter hides some pinned cards', () => {
@@ -3581,5 +3629,90 @@ describe('SessionSwitcher — ✎ and ☠ placement', () => {
     const c = renderIn('top');
     expect(c.querySelector('[class*="switcherSessionButtons"]')).toBeNull();
     expect(screen.getByRole('button', { name: 'Rename session' })).toBeInTheDocument();
+  });
+});
+
+/**
+ * A denser rail (Dec 22 2026): CENTRAL cards carry no room line, an all-quiet CENTRAL is one row of chips,
+ * the card's number and time share line 1 with its title, and the "Ungrouped" room line is gone.
+ */
+describe('SessionSwitcher — a denser rail (Dec 22 2026)', () => {
+  const NOW = 1_800_000_000_000;
+  const CENTRAL = { centralId: 'c1', kind: 'global', scopeRef: null } as const;
+  const makeSession = (over: Partial<Session> = {}): Session => ({
+    sessionId: 's1', title: 'Session', projectName: 'agent-manager', projectPath: '/Users/me/agent-manager',
+    status: 'idle', cliSource: 'claude', startedAt: NOW, lastActivityAt: NOW, events: [], promptHistory: [],
+    ...over,
+  } as Session);
+  const current = makeSession({ sessionId: 'cur', title: 'Current' });
+  const agenda = makeSession({ sessionId: 'ag', title: 'Agenda', central: { ...CENTRAL, centralId: 'c-ag' } });
+  const global = makeSession({ sessionId: 'gl', title: 'Global', central: { ...CENTRAL } });
+
+  function renderRail(others: Session[], onSwitch = vi.fn()) {
+    const all = [current, ...others];
+    return render(<SessionSwitcher currentSession={current} sessions={new Map(all.map((s) => [s.sessionId, s]))} onSwitch={onSwitch} />);
+  }
+  const centralFrame = (c: HTMLElement) => c.querySelector('[title^="Central: every central session"]') as HTMLElement;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: NOW });
+    useSessionStore.setState({ sessions: new Map() } as never);
+    useRoomStore.setState({ rooms: [
+      { id: 'r-un', name: 'Ungrouped', sessionIds: ['ag', 'gl', 'p1'], collapsed: false, roomIndex: 0, createdAt: 1 },
+    ] });
+    useUiStore.setState({
+      activeModal: null, sessionSortMode: 'room', navPosition: 'left', maximized: false, navRailCollapsed: false,
+      selectedRoomIds: new Set(), cardDisplayMode: 'compact', centralRoomCollapsed: false, pinnedRoomCollapsed: false,
+      recentRoomCollapsed: false, pinnedRoomFlat: true,
+    } as never);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) }));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    useRoomStore.setState({ rooms: [] });
+    useUiStore.setState({ navPosition: 'top', cardDisplayMode: 'detailed', pinnedRoomFlat: false, selectedRoomIds: new Set() } as never);
+    try { localStorage.clear(); } catch { /* ignore */ }
+    vi.unstubAllGlobals();
+  });
+
+  it('shows an all-quiet CENTRAL as one row of chips that open their session', () => {
+    const onSwitch = vi.fn();
+    const { container } = renderRail([agenda, global], onSwitch);
+    const frame = centralFrame(container);
+    const row = within(frame).getByTestId('central-chip-row');
+    expect([...row.querySelectorAll('button')].map((b) => b.textContent?.replace('★', '').trim())).toEqual(['Agenda', 'Global']);
+    expect(frame.querySelector('button[data-status]')).toBeNull();
+    fireEvent.click(within(row).getByText('Global'));
+    expect(onSwitch).toHaveBeenCalledWith('gl');
+  });
+
+  it('goes back to cards, with no room line, once a central works', () => {
+    const { container } = renderRail([agenda, { ...global, status: 'working' } as Session]);
+    const frame = centralFrame(container);
+    expect(within(frame).queryByTestId('central-chip-row')).toBeNull();
+    expect(frame.querySelectorAll('button[data-status]')).toHaveLength(2);
+    expect(frame.querySelector('[data-testid="session-room-path"]')).toBeNull();
+  });
+
+  it('keeps cards in the top strip', () => {
+    useUiStore.setState({ navPosition: 'top' } as never);
+    const { container } = renderRail([agenda, global]);
+    expect(within(centralFrame(container)).queryByTestId('central-chip-row')).toBeNull();
+  });
+
+  it('puts the number and time on the title line, the status words alone below', () => {
+    const pinned = makeSession({ sessionId: 'p1', title: 'Pinned one', pinned: true });
+    const { container } = renderRail([pinned]);
+    const card = [...container.querySelectorAll('button[data-status]')].find((b) => b.textContent?.includes('Pinned one')) as HTMLElement;
+    const head = card.querySelector('[class*="railHead"]') as HTMLElement;
+    expect(head.querySelector('[class*="sessionTabIndex"]')?.textContent).toMatch(/^\d+$/);
+    expect(head.querySelector('time')?.textContent).toMatch(/^\d\d:\d\d$/);
+    expect(card.querySelector('[class*="railSummary"]')?.textContent).toBe('Idle');
+  });
+
+  it('leaves out the room line of the "Ungrouped" room on a flat PINNED card', () => {
+    const pinned = makeSession({ sessionId: 'p1', title: 'Pinned one', pinned: true });
+    const { container } = renderRail([pinned]);
+    expect(container.querySelector('[data-testid="session-room-path"]')).toBeNull();
   });
 });

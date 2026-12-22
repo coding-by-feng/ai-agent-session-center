@@ -15,7 +15,6 @@ import { isNativeMobileApp } from '@/lib/platform';
 import { createPortal } from 'react-dom';
 import styles from '@/styles/modules/DetailPanel.module.css';
 import Tooltip from '@/components/ui/Tooltip';
-import Menu from '@/components/ui/Menu';
 import DetachIcon from '@/components/ui/DetachIcon';
 import TabLayoutMenu, { type TabLayoutItem } from './TabLayoutMenu';
 import { tooltips } from '@/lib/tooltips';
@@ -23,6 +22,7 @@ import { activeProjectFile, postOpenFile } from '@/lib/projectPopoutFile';
 import { useSessionStore } from '@/stores/sessionStore';
 import { IS_LITE, liteSessionTabs } from '@/lib/edition';
 import { countLiveAgents } from '@/lib/agentFlow';
+import { useMoreToTheRight } from '@/hooks/useMoreToTheRight';
 
 const STORAGE_KEY = 'active-tab';
 const SPLIT_KEY = 'split-terminal-project';
@@ -66,8 +66,8 @@ interface DetailTabsProps {
   searchInputRef?: React.RefObject<HTMLInputElement | null>;
 }
 
-// Dec 11 2026: the order of use. TERMINAL, CONVERSATION, PROJECT (BROWSER after it), then the rarely-opened ones,
-// which sit behind the strip's ⋯ menu (OVERFLOW_TAB_IDS) unless open.
+// Dec 11 2026: the order of use. TERMINAL, CONVERSATION, PROJECT, then the rarely-opened ones. Every tab sits on the
+// strip (Dec 22 2026: the ⋯ "More tabs" menu is gone); a narrow strip scrolls and fades its right edge.
 const BASE_TABS = [
   { id: 'terminal', label: 'TERMINAL' },
   { id: 'conversation', label: 'CONVERSATION' },
@@ -82,9 +82,6 @@ const ACTIVITY_TAB = { id: 'activity', label: 'ACTIVITY' } as const;
 
 /** The tab only the session in a voice call has (Dec 3 2026). Never saved as the remembered tab: it goes with the call. */
 const CALL_TAB = { id: 'call', label: 'CALL' } as const;
-
-/** Tabs behind the ⋯ menu (Dec 11 2026) unless open; AGENTS stays out while it has agents running. */
-const OVERFLOW_TAB_IDS: ReadonlySet<string> = new Set(['commands', 'aiPopups', 'agents']);
 
 /** The CALL tab's count: saved calls not reviewed yet (Dec 15 2026). */
 function callCountTitle(count: number): string {
@@ -404,6 +401,12 @@ export default function DetailTabs({
   // showing it is open. Scroll just enough to bring it into view — never
   // scrollIntoView, which would also scroll the panel's ancestors.
   const tabStripRef = useRef<HTMLDivElement>(null);
+  // Tabs past the right edge: the cut one fades, so it reads as "scroll" (Dec 22 2026).
+  const [moreRef, moreToTheRight] = useMoreToTheRight<HTMLDivElement>();
+  const setTabStrip = useCallback((node: HTMLDivElement | null) => {
+    tabStripRef.current = node;
+    moreRef(node);
+  }, [moreRef]);
 
   useEffect(() => {
     const strip = tabStripRef.current;
@@ -608,18 +611,15 @@ export default function DetailTabs({
       : '0 results'
     : '';
 
-  const tucked = (id: string) => !IS_LITE && OVERFLOW_TAB_IDS.has(id) && id !== shownTab && !(id === 'agents' && agentsCount > 0);
-  const stripTabs = tabs.filter((tab) => !tucked(tab.id));
-  const moreTabs = tabs.filter((tab) => tucked(tab.id));
-
   return (
     <>
       <div
         className={styles.tabs}
-        ref={tabStripRef}
+        ref={setTabStrip}
         data-tab-strip
+        data-more={moreToTheRight || undefined}
       >
-        {stripTabs.map((tab) => {
+        {tabs.map((tab) => {
           const tabIsTermOrProj = tab.id === 'terminal' || tab.id === 'project';
           const combinedTermProj = (isSplit || isStacked) && tabIsTermOrProj;
           const isActive = combinedTermProj
@@ -680,17 +680,6 @@ export default function DetailTabs({
             </button>
           );
         })}
-        {moreTabs.length > 0 && (
-          <Menu
-            label="More tabs"
-            triggerLabel="More tabs"
-            triggerDescription={moreTabs.map((t) => t.label).join(' · ')}
-            align="end"
-            className={styles.moreTabs}
-            plainTrigger={{ className: styles.tab, content: <span aria-hidden="true">⋯</span>, title: 'More tabs' }}
-            sections={[{ id: 'more', items: moreTabs.map((t) => ({ kind: 'action' as const, id: t.id, label: t.label, onSelect: () => handleTabClick(t.id) })) }]}
-          />
-        )}
       </div>
       {/* Search bar — appears between tabs and content */}
       <div className={`${styles.searchBar}${searchOpen ? '' : ` ${styles.hidden}`}`}>

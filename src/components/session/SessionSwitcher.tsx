@@ -13,6 +13,8 @@ import { useUiStore, type SessionSortMode } from '@/stores/uiStore';
 import { useRemoteViewStore } from '@/stores/remoteViewStore';
 import { useRoomStore } from '@/stores/roomStore';
 import { ancestorsOf, roomPathOf, subtreeSessionIds } from '@/lib/roomTree';
+import CentralChipRow from './CentralChipRow';
+import { centralsAllQuiet } from '@/lib/centralChips';
 import { roomColor } from '@/lib/roomColor';
 import { roomsInListOrder } from '@/lib/roomOrder';
 import { foldGroups, groupByRoom, groupIdsOf, groupedOrder, mergeGroupOrder, type FrameCardGroup } from '@/lib/builtinFrameGroups';
@@ -42,6 +44,7 @@ import ProjectFrameHeader from './ProjectFrameHeader';
 import SessionViewMenu from './SessionViewMenu';
 import RecentLimitToggle from './RecentLimitToggle';
 import RecentOrderToggle from './RecentOrderToggle';
+import FrameRoomViewToggle from './FrameRoomViewToggle';
 import RecentPutDownMenu from './RecentPutDownMenu';
 import RoomAlertToggle from './RoomAlertToggle';
 import RoomAlertLevelPicker from './RoomAlertLevelPicker';
@@ -165,6 +168,9 @@ export default function SessionSwitcher({
   const recentRoomExpanded = useUiStore((s) => s.recentRoomExpanded);
   const recentRoomOrder = useUiStore((s) => s.recentRoomOrder);
   const pinnedRoomCollapsed = useUiStore((s) => s.pinnedRoomCollapsed);
+  // Dec 22 2026: each frame's header icon can show its cards as one flat list instead (no room rows).
+  const pinnedRoomFlat = useUiStore((s) => s.pinnedRoomFlat);
+  const recentRoomFlat = useUiStore((s) => s.recentRoomFlat);
   const togglePinnedRoomCollapsed = useUiStore((s) => s.togglePinnedRoomCollapsed);
   const centralRoomCollapsed = useUiStore((s) => s.centralRoomCollapsed);
   const toggleCentralRoomCollapsed = useUiStore((s) => s.toggleCentralRoomCollapsed);
@@ -322,10 +328,11 @@ export default function SessionSwitcher({
   // Dec 19 2026: in the rail PINNED and RECENT show their cards under their room (builtinFrameGroups.ts).
   const roomsListed = useMemo(() => roomsInListOrder(allRooms), [allRooms]);
   const pinnedGroups = useMemo(() => {
-    if (!isVertical) return null;
+    // Flat: no groups, so cards name their room and a drag reorders the whole list.
+    if (!isVertical || pinnedRoomFlat) return null;
     const frame = tabRenderItems.find((i) => i.type === 'pinned');
     return frame && frame.type === 'pinned' ? groupByRoom(frame.sessions, roomsListed, 'rooms') : null;
-  }, [isVertical, tabRenderItems, roomsListed]);
+  }, [isVertical, pinnedRoomFlat, tabRenderItems, roomsListed]);
   // A drag moves a card within its own group only: the hook sees just that group's cards (set on press).
   const [pinnedDragGroup, setPinnedDragGroup] = useState<string[] | null>(null);
   const pinnedDragIds = useMemo(
@@ -417,7 +424,7 @@ export default function SessionSwitcher({
         key={s.sessionId}
         session={s}
         isCurrent={s.sessionId === currentSession.sessionId}
-        roomPath={showPath ? roomPathOf(allRooms, s.sessionId) : null}
+        roomPath={showPath ? shownRoomPath(roomPathOf(allRooms, s.sessionId)) : null}
         isCopy
         canPutDown={putDown}
         canDrag={canDrag}
@@ -932,7 +939,10 @@ export default function SessionSwitcher({
                   headerControl={<BuiltinSeats onOpen={handleSwitch} />}
                 >
                   {item.sessions.length === 0 && <p className={styles.centralEmpty}>No central yet. + starts a Global.</p>}
-                  {copyCards(item.sessions)}
+                  {/* Dec 22 2026: no room line on a central's card; all quiet in the rail, one row of chips. */}
+                  {isVertical && centralsAllQuiet(item.sessions, { currentId: currentSession.sessionId, attentionIds })
+                    ? <CentralChipRow sessions={item.sessions} onSwitch={handleSwitch} />
+                    : copyCards(item.sessions, { showPath: false })}
                 </BuiltinFrame>
               );
             }
@@ -946,6 +956,7 @@ export default function SessionSwitcher({
                   collapsed={pinnedRoomCollapsed}
                   onToggleCollapse={togglePinnedRoomCollapsed}
                   count={item.sessions.length}
+                  headerControl={isVertical ? <FrameRoomViewToggle frame="pinned" /> : undefined}
                 >
                   {pinnedGroups ? roomGroupRows('Pinned', pinnedGroups, pinnedCards) : pinnedCards(item.sessions)}
                   {computerFilter === 'all' && <RemoteBuiltinCards kind="pinned" vertical={isVertical} />}
@@ -955,6 +966,8 @@ export default function SessionSwitcher({
             if (item.type === 'recent') {
               const mixed = mixedRecent?.slice(0, recentRoomExpanded ? RECENT_EXPANDED_LIMIT : RECENT_LIMIT);
               const count = mixed?.length ?? item.sessions.length;
+              // Only the rail's local-only list is grouped by room; a list mixed with other computers is flat already.
+              const canGroupRecent = isVertical && !mixed && item.sessions.length > 0;
               return (
                 <BuiltinFrame
                   key={RECENT_FRAME_KEY}
@@ -964,8 +977,9 @@ export default function SessionSwitcher({
                   collapsed={recentRoomCollapsed}
                   onToggleCollapse={toggleRecentRoomCollapsed}
                   count={count}
-                  headerControl={(count > 1 || recentHasMore || recentPutDown.length > 0) ? (
+                  headerControl={(count > 1 || recentHasMore || recentPutDown.length > 0 || canGroupRecent) ? (
                     <>
+                      {canGroupRecent && <FrameRoomViewToggle frame="recent" />}
                       {/* Order only means something with two cards or more (Dec 18 2026). */}
                       {count > 1 && <RecentOrderToggle />}
                       {recentHasMore && <RecentLimitToggle />}
@@ -978,7 +992,7 @@ export default function SessionSwitcher({
                     : <RemoteBuiltinCard key={switchItemKey(entry)} kind="recent" vertical={isVertical}
                         card={{ computerId: entry.computerId, computerName: entry.computerName, sessionId: entry.session.id,
                           title: entry.session.title, status: entry.session.status }} />)
-                    : isVertical
+                    : canGroupRecent && !recentRoomFlat
                       ? roomGroupRows('Recent', groupByRoom(item.sessions, roomsListed, 'first'), (list) => copyCards(list, { putDown: true, showPath: false }))
                       : copyCards(item.sessions, { putDown: true })}
                   {computerFilter === 'all' && recentRoomOrder === 'created' && <RemoteBuiltinCards kind="recent" vertical={isVertical} />}
@@ -1242,6 +1256,11 @@ function proceedTitle(at: number | null | undefined, shellsRunning = false): str
   return `Asks you to proceed${since}${shellsRunning ? ' · background shells still running' : ''}. Click to send “proceed”`;
 }
 
+/** A copy card's room line, or none for the "Ungrouped" room a workspace restore files strays under (Dec 22 2026): it says nothing. */
+function shownRoomPath<T extends { label: string; parent?: unknown }>(path: T | null): T | null {
+  return path && !path.parent && path.label === 'Ungrouped' ? null : path;
+}
+
 function SessionTabCard({
   session,
   isCurrent = false,
@@ -1378,6 +1397,64 @@ function SessionTabCard({
   const showSummary = peekPlacement === 'right' && isCompact;
   const summary = proceed ? statusWords(PROCEED)
     : !busy && !limited && needsAttention ? 'Ready for review' : statusTitle;
+  const titleNode = editing ? (
+    <input
+      ref={inputRef}
+      className={styles.sessionTabTitleInput}
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onClick={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onBlur={commitEdit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commitEdit();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          cancelEdit();
+        }
+      }}
+      aria-label="Session title"
+      maxLength={200}
+    />
+  ) : (
+    <div
+      className={styles.sessionTabTitle}
+      onDoubleClick={beginEdit}
+      title={isCurrent ? 'Double-click to rename' : undefined}
+    >
+      {/* The agent's mark (Claude, Codex, OpenCode, Antigravity), always first: on a compact card the marks form one column to scan. */}
+      {cliMark && (
+        <span className={styles.sessionTabCli} role="img" aria-label={cliMark.label} title={cliMark.label}>
+          <cliMark.Icon size={11} />
+        </span>
+      )}
+      {/* A central session (server/mcp): the star next, before the queue chip; the card's hover names its scope. */}
+      {session.central && <CentralBadge central={session.central} bare className={styles.sessionTabCentral} />}
+      {queueLen > 0 && (
+        <span
+          className={styles.sessionTabQueueBadge}
+          title={`${queueLen} prompt${queueLen === 1 ? '' : 's'} queued`}
+          aria-label={`${queueLen} queued prompt${queueLen === 1 ? '' : 's'}`}
+        >
+          <QueueBadgeIcon />
+          {queueLen}
+        </span>
+      )}
+      {session.isExternal && (
+        <span
+          className={styles.sessionTabExternalBadge}
+          title="External session — running outside the dashboard (limited tracking)"
+          aria-label="External session"
+        >
+          ⌁
+        </span>
+      )}
+      {title}
+    </div>
+  );
   const card = (
     <Tooltip
       label={title}
@@ -1458,74 +1535,24 @@ function SessionTabCard({
         </>
       )}
 
-      {/* Sequence badge */}
-      {index > 0 && <span className={styles.sessionTabIndex}>{index}</span>}
+      {/* Sequence badge: the rail puts it at the head of the title's line (Dec 22 2026), elsewhere it is a corner ring. */}
+      {index > 0 && !showSummary && <span className={styles.sessionTabIndex}>{index}</span>}
 
-      {/* Text info */}
-      {editing ? (
-        <input
-          ref={inputRef}
-          className={styles.sessionTabTitleInput}
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onClick={(e) => e.stopPropagation()}
-          onMouseDown={(e) => e.stopPropagation()}
-          onDoubleClick={(e) => e.stopPropagation()}
-          onBlur={commitEdit}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              commitEdit();
-            } else if (e.key === 'Escape') {
-              e.preventDefault();
-              cancelEdit();
-            }
-          }}
-          aria-label="Session title"
-          maxLength={200}
-        />
-      ) : (
-        <div
-          className={styles.sessionTabTitle}
-          onDoubleClick={beginEdit}
-          title={isCurrent ? 'Double-click to rename' : undefined}
-        >
-          {/* The agent's mark (Claude, Codex, OpenCode, Antigravity), always first: on a compact card the marks form one column to scan. */}
-          {cliMark && (
-            <span className={styles.sessionTabCli} role="img" aria-label={cliMark.label} title={cliMark.label}>
-              <cliMark.Icon size={11} />
-            </span>
+      {/* Text info. The rail (Dec 22 2026): number, title and time on line 1, the status words alone on line 2. */}
+      {showSummary ? (
+        <div className={styles.railHead}>
+          {index > 0 && <span className={`${styles.sessionTabIndex} ${styles.railIndex}`}>{index}</span>}
+          {titleNode}
+          {session.lastActivityAt > 0 && (
+            <time className={styles.railTime}>
+              {new Date(session.lastActivityAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}
+            </time>
           )}
-          {/* A central session (server/mcp): the star next, before the queue chip; the card's hover names its scope. */}
-          {session.central && <CentralBadge central={session.central} bare className={styles.sessionTabCentral} />}
-          {queueLen > 0 && (
-            <span
-              className={styles.sessionTabQueueBadge}
-              title={`${queueLen} prompt${queueLen === 1 ? '' : 's'} queued`}
-              aria-label={`${queueLen} queued prompt${queueLen === 1 ? '' : 's'}`}
-            >
-              <QueueBadgeIcon />
-              {queueLen}
-            </span>
-          )}
-          {session.isExternal && (
-            <span
-              className={styles.sessionTabExternalBadge}
-              title="External session — running outside the dashboard (limited tracking)"
-              aria-label="External session"
-            >
-              ⌁
-            </span>
-          )}
-          {title}
         </div>
-      )}
+      ) : titleNode}
       {showSummary && (
         <span className={styles.railSummary} aria-hidden="true">
           <span>{summary}</span>
-          {session.lastActivityAt > 0 && (
-            <time>{new Date(session.lastActivityAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}</time>
-          )}
         </span>
       )}
       {roomPath && (

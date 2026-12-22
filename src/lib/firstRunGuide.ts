@@ -89,7 +89,7 @@ export function guideSteps(lite: boolean, opts: { skills?: boolean } = {}): read
     {
       id: 'tabs',
       chip: 'Tabs',
-      lead: lite ? 'History' : 'More tabs',
+      lead: lite ? 'History' : 'Tabs',
       text: lite
         ? 'the HISTORY tab above reopens a past session.'
         : 'the tabs above hold your history, prompts, queues, tasks and agent resources.',

@@ -120,6 +120,10 @@ interface UiState {
   recentRoomOrder: RecentOrder;
   /** Is the PINNED frame folded? Persisted to localStorage['pinned-room-collapsed']. */
   pinnedRoomCollapsed: boolean;
+  /** Rail PINNED / RECENT as one flat list instead of cards under room rows (Dec 22 2026). Each frame's
+   *  header icon flips its own. Persisted to localStorage['pinned-room-flat'] / ['recent-room-flat'] as '1'. */
+  pinnedRoomFlat: boolean;
+  recentRoomFlat: boolean;
   /** Is the CENTRAL frame (every central session, server/mcp) folded?
    *  Persisted to localStorage['central-room-collapsed']. */
   centralRoomCollapsed: boolean;
@@ -202,6 +206,8 @@ interface UiState {
   toggleRecentRoomOrder: () => void;
   toggleRecentRoomCollapsed: () => void;
   togglePinnedRoomCollapsed: () => void;
+  togglePinnedRoomFlat: () => void;
+  toggleRecentRoomFlat: () => void;
   toggleCentralRoomCollapsed: () => void;
   openSessionJump: () => void;
   closeSessionJump: () => void;
@@ -473,6 +479,8 @@ export const useUiStore = create<UiState>((set) => ({
   recentRoomExpanded: loadRecentRoomExpanded(),
   recentRoomOrder: loadRecentRoomOrder(),
   pinnedRoomCollapsed: loadFlag('pinned-room-collapsed'),
+  pinnedRoomFlat: loadFlag('pinned-room-flat'),
+  recentRoomFlat: loadFlag('recent-room-flat'),
   centralRoomCollapsed: loadFlag('central-room-collapsed'),
   sessionJumpOpen: false,
   sessionSortMode: loadSessionSortMode(),
@@ -595,6 +603,18 @@ export const useUiStore = create<UiState>((set) => ({
       const next = !s.pinnedRoomCollapsed;
       saveFlag('pinned-room-collapsed', next);
       return { pinnedRoomCollapsed: next };
+    }),
+  togglePinnedRoomFlat: () =>
+    set((s) => {
+      const next = !s.pinnedRoomFlat;
+      saveFlag('pinned-room-flat', next);
+      return { pinnedRoomFlat: next };
+    }),
+  toggleRecentRoomFlat: () =>
+    set((s) => {
+      const next = !s.recentRoomFlat;
+      saveFlag('recent-room-flat', next);
+      return { recentRoomFlat: next };
     }),
   toggleCentralRoomCollapsed: () =>
     set((s) => {

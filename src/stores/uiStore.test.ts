@@ -287,6 +287,9 @@ describe('uiStore', () => {
   // The rail's built-in PINNED frame: its header folds it, like RECENT's (no hide toggle since Dec 16 2026).
   describe.each([
     ['pinnedRoomCollapsed', 'pinned-room-collapsed', 'togglePinnedRoomCollapsed'],
+    // Dec 22 2026: the rail's PINNED / RECENT flat view (no room rows), off = grouped by room.
+    ['pinnedRoomFlat', 'pinned-room-flat', 'togglePinnedRoomFlat'],
+    ['recentRoomFlat', 'recent-room-flat', 'toggleRecentRoomFlat'],
   ] as const)('%s', (flag, key, toggle) => {
     async function freshStore(stored: string | null) {
       localStorage.removeItem(key);

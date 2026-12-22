@@ -72,5 +72,27 @@ export function RecentOrderIcon({ order }: { order: 'active' | 'created' }) {
   );
 }
 
+/** PINNED / RECENT view (Dec 22 2026): three plain lines for Flat, indented rows under a heading for By room. */
+export function FrameRoomViewIcon({ flat }: { flat: boolean }) {
+  return (
+    <svg
+      width="10"
+      height="10"
+      viewBox="0 0 12 12"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+    >
+      {flat
+        ? <path d="M1.5 3h9M1.5 6h9M1.5 9h9" />
+        : <path d="M1.5 2.5h9M4 6h6.5M4 9.5h6.5M1.5 6h0M1.5 9.5h0" />}
+    </svg>
+  );
+}
+
 /** RECENT's Put down glyph lives in its own CSS-free file, so the phone can draw it too (Nov 24 2026). */
 export { PutDownIcon } from './PutDownIcon';
