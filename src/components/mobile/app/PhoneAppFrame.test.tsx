@@ -22,7 +22,7 @@ import { useSessionStore } from '@/stores/sessionStore';
 import { useWsStore } from '@/stores/wsStore';
 import { PHONE_NAV_KEY, usePhoneNavStore } from '@/stores/phoneNavStore';
 import { resetPhoneAppearanceForTest, setPhoneTextScale } from '@/lib/chat/phoneAppearance';
-import { PHONE_PALETTES, PHONE_SCHEME_ATTR } from '@/lib/chat/phoneThemes';
+import { PHONE_PALETTES, PHONE_SCHEME_ATTR } from '@/lib/phoneThemes';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useComposerDraftStore } from '@/stores/composerDraftStore';
 import { usePhoneConfirmStore } from '@/stores/phoneConfirmStore';

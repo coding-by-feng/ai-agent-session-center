@@ -15,7 +15,10 @@
  * theirs reaches 4.5:1 without washing out.
  *
  * Import-light on purpose (types and the xterm palette table only): the phone
- * frame applies it to <body>, the phone terminal reads its palette.
+ * frame applies it to <body>, the phone terminal reads its palette, and since
+ * Dec 2026 the desktop terminal and ThemePreview read it too. That makes it
+ * shared, so it lives in lib/, not the phone-only lib/chat/ that
+ * phoneChunkBoundary.test.ts keeps out of the desktop entry chunk.
  */
 import type { ITheme } from '@xterm/xterm';
 import type { ThemeName } from '@/stores/settingsStore';

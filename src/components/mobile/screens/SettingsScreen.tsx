@@ -21,7 +21,7 @@ import { useSessionStore } from '@/stores/sessionStore';
 import { useWsStore } from '@/stores/wsStore';
 import { showToast } from '@/components/ui/ToastContainer';
 import { PHONE_TEXT_SCALES, phoneTextScaleLabel, setPhoneTextScale, stepPhoneTextScale, usePhoneTextScale } from '@/lib/chat/phoneAppearance';
-import { phonePalette } from '@/lib/chat/phoneThemes';
+import { phonePalette } from '@/lib/phoneThemes';
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import { isNativeMobileApp } from '@/lib/platform';
 import { nativeShellHomeUrl } from '@/lib/chat/thisPhone';

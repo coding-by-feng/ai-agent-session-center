@@ -15,7 +15,7 @@ vi.mock('@/lib/platform', async (importOriginal) => {
 
 import { useTerminal } from './useTerminal';
 import { useSettingsStore } from '@/stores/settingsStore';
-import { phoneTerminalTheme } from '@/lib/chat/phoneThemes';
+import { phoneTerminalTheme } from '@/lib/phoneThemes';
 import { THEMES } from '@/components/terminal/themes';
 
 beforeAll(() => {

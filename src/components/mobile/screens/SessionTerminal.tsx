@@ -57,7 +57,7 @@ import type { TerminalWidthMode } from '@/lib/terminalGeometry';
 import { pressKey, type KeyBarKey } from '@/lib/chat/terminalKeys';
 import { zoomLabel } from '@/lib/chat/terminalZoom';
 import { copyText } from '@/lib/chat/copyText';
-import { phoneTerminalTheme } from '@/lib/chat/phoneThemes';
+import { phoneTerminalTheme } from '@/lib/phoneThemes';
 import { showToast } from '@/components/ui/ToastContainer';
 import '@xterm/xterm/css/xterm.css';
 import styles from '@/styles/modules/mobile/PhoneTerminal.module.css';

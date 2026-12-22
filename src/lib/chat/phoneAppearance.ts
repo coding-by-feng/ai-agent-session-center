@@ -14,7 +14,7 @@
  */
 import { useLayoutEffect, useSyncExternalStore } from 'react';
 import { useSettingsStore } from '@/stores/settingsStore';
-import { applyPhoneTheme, clearPhoneTheme } from './phoneThemes';
+import { applyPhoneTheme, clearPhoneTheme } from '@/lib/phoneThemes';
 
 /**
  * The label 100 % is this physical scale. Oct 21 2026: what used to be the

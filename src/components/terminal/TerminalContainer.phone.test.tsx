@@ -61,7 +61,7 @@ vi.mock('./LocalEchoOverlay', () => ({
 vi.mock('@xterm/xterm/css/xterm.css', () => ({}));
 
 import { useTerminal } from '@/hooks/useTerminal';
-import { phoneTerminalTheme } from '@/lib/chat/phoneThemes';
+import { phoneTerminalTheme } from '@/lib/phoneThemes';
 import { settleLazy } from '@/__tests__/settleLazy';
 import TerminalContainer from './TerminalContainer';
 import { useSettingsStore } from '@/stores/settingsStore';

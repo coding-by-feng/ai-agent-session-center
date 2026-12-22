@@ -12,7 +12,7 @@ import {
   stepPhoneTextScale,
   usePhoneAppearanceOnBody,
 } from './phoneAppearance';
-import { PHONE_PALETTES, PHONE_SCHEME_ATTR } from './phoneThemes';
+import { PHONE_PALETTES, PHONE_SCHEME_ATTR } from '@/lib/phoneThemes';
 import { useSettingsStore } from '@/stores/settingsStore';
 
 describe('phoneAppearance', () => {

@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState, useCallback, memo, lazy, Suspense
 import { createPortal } from 'react-dom';
 import { useTerminal } from '@/hooks/useTerminal';
 import TerminalToolbar from './TerminalToolbar';
-import { phoneTerminalTheme } from '@/lib/chat/phoneThemes';
+import { phoneTerminalTheme } from '@/lib/phoneThemes';
 import { useSettingsStore } from '@/stores/settingsStore';
 import SelectionPopup from '@/components/translate/SelectionPopup';
 import TerminalCommandMenu from './TerminalCommandMenu';

@@ -80,7 +80,7 @@ vi.mock('@/stores/wsStore', async (importOriginal) => {
 import SessionTerminal from './SessionTerminal';
 import { usePresenceStore } from '@/stores/presenceStore';
 import { useSettingsStore } from '@/stores/settingsStore';
-import { phoneTerminalTheme } from '@/lib/chat/phoneThemes';
+import { phoneTerminalTheme } from '@/lib/phoneThemes';
 
 function device(clientId: string, isLocal: boolean): DevicePresence {
   return { clientId, label: clientId === 'desk' ? 'MacBook' : 'iPhone', address: '', isLocal, connections: 1, connectedAt: 1, lastSeenAt: 1 };

@@ -3700,14 +3700,20 @@ describe('SessionSwitcher — a denser rail (Dec 22 2026)', () => {
     expect(within(centralFrame(container)).queryByTestId('central-chip-row')).toBeNull();
   });
 
-  it('puts the number and time on the title line, the status words alone below', () => {
+  it('is two lines: number and title, then status · room · time', () => {
+    useRoomStore.setState({ rooms: [{ id: 'r-a', name: 'AASC', sessionIds: ['p1'], collapsed: false, roomIndex: 0, createdAt: 1 }] });
     const pinned = makeSession({ sessionId: 'p1', title: 'Pinned one', pinned: true });
     const { container } = renderRail([pinned]);
     const card = [...container.querySelectorAll('button[data-status]')].find((b) => b.textContent?.includes('Pinned one')) as HTMLElement;
     const head = card.querySelector('[class*="railHead"]') as HTMLElement;
     expect(head.querySelector('[class*="sessionTabIndex"]')?.textContent).toMatch(/^\d+$/);
-    expect(head.querySelector('time')?.textContent).toMatch(/^\d\d:\d\d$/);
-    expect(card.querySelector('[class*="railSummary"]')?.textContent).toBe('Idle');
+    expect(head.querySelector('time')).toBeNull();
+    const line2 = card.querySelector('[class*="railSummary"]') as HTMLElement;
+    expect(line2.querySelector('[class*="railStatus"]')?.textContent).toBe('Idle');
+    expect(line2.querySelector('[data-testid="session-room-path"]')?.textContent).toBe('AASC');
+    expect(line2.querySelector('time')?.textContent).toMatch(/^\d\d:\d\d$/);
+    // No third line: the room sits inside line 2.
+    expect([...card.children].filter((el) => el.matches('[data-testid="session-room-path"]'))).toHaveLength(0);
   });
 
   it('leaves out the room line of the "Ungrouped" room on a flat PINNED card', () => {

@@ -1256,6 +1256,21 @@ function proceedTitle(at: number | null | undefined, shellsRunning = false): str
   return `Asks you to proceed${since}${shellsRunning ? ' · background shells still running' : ''}. Click to send “proceed”`;
 }
 
+/** A copy card's room: its own line on a card, inline after the status on a rail card. */
+function roomPathNode(roomPath: { room: Room; label: string }, className: string) {
+  return (
+    <span
+      className={className}
+      data-testid="session-room-path"
+      title={`Room: ${roomPath.label}`}
+      style={{ '--room-color': roomColor(roomPath.room) } as React.CSSProperties}
+    >
+      <span className={styles.sessionTabRoomDot} aria-hidden="true" />
+      <span className={styles.sessionTabRoomName}>{roomPath.label}</span>
+    </span>
+  );
+}
+
 /** A copy card's room line, or none for the "Ungrouped" room a workspace restore files strays under (Dec 22 2026): it says nothing. */
 function shownRoomPath<T extends { label: string; parent?: unknown }>(path: T | null): T | null {
   return path && !path.parent && path.label === 'Ungrouped' ? null : path;
@@ -1538,34 +1553,26 @@ function SessionTabCard({
       {/* Sequence badge: the rail puts it at the head of the title's line (Dec 22 2026), elsewhere it is a corner ring. */}
       {index > 0 && !showSummary && <span className={styles.sessionTabIndex}>{index}</span>}
 
-      {/* Text info. The rail (Dec 22 2026): number, title and time on line 1, the status words alone on line 2. */}
+      {/* Text info. The rail is two lines (Dec 22 2026): number and a one-line title, then status · room · time. */}
       {showSummary ? (
         <div className={styles.railHead}>
           {index > 0 && <span className={`${styles.sessionTabIndex} ${styles.railIndex}`}>{index}</span>}
           {titleNode}
+        </div>
+      ) : titleNode}
+      {showSummary && (
+        <div className={styles.railSummary}>
+          {/* The badge carries the status's name; these words are for the eye. */}
+          <span className={styles.railStatus} aria-hidden="true">{summary}</span>
+          {roomPath && roomPathNode(roomPath, styles.railRoom)}
           {session.lastActivityAt > 0 && (
             <time className={styles.railTime}>
               {new Date(session.lastActivityAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}
             </time>
           )}
         </div>
-      ) : titleNode}
-      {showSummary && (
-        <span className={styles.railSummary} aria-hidden="true">
-          <span>{summary}</span>
-        </span>
       )}
-      {roomPath && (
-        <div
-          className={styles.sessionTabRoomPath}
-          data-testid="session-room-path"
-          title={`Room: ${roomPath.label}`}
-          style={{ '--room-color': roomColor(roomPath.room) } as React.CSSProperties}
-        >
-          <span className={styles.sessionTabRoomDot} aria-hidden="true" />
-          <span className={styles.sessionTabRoomName}>{roomPath.label}</span>
-        </div>
-      )}
+      {roomPath && !showSummary && roomPathNode(roomPath, styles.sessionTabRoomPath)}
       {/* A task a central handed this session that is not over (server/mcp): the task id alone in a compact card. */}
       <WorkerBadge sessionId={session.sessionId} compact={isCompact} className={styles.sessionTabWorker} />
       {label && isCompact && (

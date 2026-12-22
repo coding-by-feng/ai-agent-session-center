@@ -7,7 +7,7 @@
    frame lives in the lazy phone chunk, so the desktop never loads this file.
 
    Colour (AASC-58): the phone wears the desktop theme chosen on this phone
-   (More → Settings → Appearance). lib/chat/phoneThemes.ts holds each theme's
+   (More → Settings → Appearance). lib/phoneThemes.ts holds each theme's
    phone palette and sets its colours as inline --ph-* properties on <body>,
    with `data-ph-appearance="light|dark"` from the theme. The values below are
    what those override: the scheme-wide layers (fills, separators, overlay,

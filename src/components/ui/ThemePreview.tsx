@@ -1,5 +1,5 @@
 import type { ThemeName } from '@/stores/settingsStore';
-import { phonePalette, phoneTerminalTheme } from '@/lib/chat/phoneThemes';
+import { phonePalette, phoneTerminalTheme } from '@/lib/phoneThemes';
 
 /** A preview always uses the candidate palette, never the active theme or the user's terminal override. */
 export default function ThemePreview({ name, className }: { name: ThemeName; className: string }) {

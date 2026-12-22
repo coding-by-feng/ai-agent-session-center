@@ -3965,6 +3965,9 @@ button.frameRoomLabel:focus-visible { outline: 2px solid var(--accent-cyan, #00e
   gap: 4px;
 }
 .switcherBarVertical .roomCollapseToggle { margin-right: auto; }
+/* The header's other icons share the chevron's class: only the chevron (first) pushes the rest right, so they sit
+   together at the end instead of splitting the row between them (Dec 22 2026). */
+.switcherBarVertical .roomHeaderRow > .roomCollapseToggle ~ .roomCollapseToggle { margin-right: 0; }
 .switcherBarVertical .frameRoomLabel { font: 600 12px/1.3 var(--ui-face); padding: 8px; }
 .switcherBarVertical .frameRoomGroup { gap: 0; }
 .switcherBarVertical .sessionTabCard {
@@ -3981,7 +3984,11 @@ button.frameRoomLabel:focus-visible { outline: 2px solid var(--accent-cyan, #00e
   flex-direction: column;
   align-items: flex-start;
   flex-wrap: nowrap;
-  min-height: 56px;
+  /* Two lines (Dec 22 2026): 6px above and below, 2px between. */
+  min-height: 48px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  gap: 2px;
 }
 .switcherBarVertical .sessionTabCard:hover { background: var(--bg-card-hover); }
 .switcherBarVertical .sessionTabCard:active { background: var(--bg-accent-strong); }
@@ -4025,14 +4032,25 @@ button.frameRoomLabel:focus-visible { outline: 2px solid var(--accent-cyan, #00e
 .switcherBarVertical :is(.sessionTabStatusBadge, .sessionTabProceedBadge) svg { width: 16px; height: 16px; }
 .railSummary {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+  align-items: center;
   width: 100%;
-  gap: 8px;
+  min-width: 0;
+  gap: 4px;
   font: 500 12px/1.35 var(--ui-face);
   color: color-mix(in srgb, var(--robot-color) 36%, var(--text-primary));
 }
-.railSummary > span { overflow-wrap: break-word; min-width: 0; }
+/* Line 2 (Dec 22 2026): status · room · time. The room gives way first, the time never. */
+.railStatus { flex: none; white-space: nowrap; }
+.railRoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 11px;
+}
+.railRoom::before { content: '·'; color: var(--readable-secondary); }
+.railSummary .railTime { margin-left: auto; padding-left: 4px; }
 .railSummary time {
   color: var(--readable-secondary);
   font-size: 11px;
@@ -4046,7 +4064,7 @@ button.frameRoomLabel:focus-visible { outline: 2px solid var(--accent-cyan, #00e
   width: 100%;
   min-width: 0;
 }
-.railHead .sessionTabTitle { flex: 1 1 auto; width: auto; min-width: 0; padding: 0; }
+.railHead .sessionTabTitle { flex: 1 1 auto; width: auto; min-width: 0; padding: 0; -webkit-line-clamp: 1; line-clamp: 1; }
 .switcherBarVertical .railHead .railIndex {
   position: static;
   flex: none;
@@ -4092,7 +4110,7 @@ button.frameRoomLabel:focus-visible { outline: 2px solid var(--accent-cyan, #00e
 .switcherBarVertical .sessionTabPin svg { width: 14px; height: 14px; }
 @media (pointer: fine) {
   .switcherBarVertical .sessionTabKillSlot,
-  .switcherBarVertical .sessionTabPutDownSlot { top: 32px; right: 4px; }
+  .switcherBarVertical .sessionTabPutDownSlot { top: 26px; right: 4px; }
   .switcherBarVertical .sessionTabHostPutDown .sessionTabKillSlot { right: 36px; }
   .switcherBarVertical :is(.sessionTabKill, .sessionTabPutDown) { height: 20px; width: 20px; }
   .switcherBarVertical .sessionTabCard { padding-right: 60px; }
