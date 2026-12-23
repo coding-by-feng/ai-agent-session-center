@@ -16,7 +16,8 @@ import type { Session, SessionStatus, SubagentRun, ToolLogEntry } from '@/types'
 import { sessionDisplayTitle } from './sessionDisplayTitle';
 import { detectCli } from './cliDetect';
 
-export type AgentKind = 'leader' | 'subagent' | 'teammate';
+/** `opener`: the session that opened this one; `opened`: one this session opened (Session.openedBy, Dec 23 2026). */
+export type AgentKind = 'leader' | 'subagent' | 'teammate' | 'opener' | 'opened';
 /** `attention` = waiting on the user (approval / a question). */
 export type AgentState = 'working' | 'attention' | 'idle' | 'done' | 'ended';
 
@@ -52,6 +53,8 @@ export interface FlowLogRow {
 }
 
 export interface AgentFlow {
+  /** The session that opened the leader, when it is still on this device's list. */
+  opener: AgentNode | null;
   leader: AgentNode;
   agents: AgentNode[];
   log: FlowLogRow[];
@@ -132,8 +135,10 @@ function ownCurrentCall(session: Session): ToolLogEntry | null {
   return null;
 }
 
-function sessionNode(session: Session, kind: 'leader' | 'teammate'): AgentNode {
-  const state = stateOf(session.status, kind === 'leader' ? 'ended' : 'done');
+type SessionKind = 'leader' | 'teammate' | 'opener' | 'opened';
+
+function sessionNode(session: Session, kind: SessionKind): AgentNode {
+  const state = stateOf(session.status, kind === 'teammate' ? 'done' : 'ended');
   const call = state === 'working' ? ownCurrentCall(session) : null;
   const ownCalls = (session.toolLog ?? []).filter((t) => !t.agentId).length;
   const cli = session.cliSource || detectCli(session) || 'claude';
@@ -285,16 +290,22 @@ function buildLog(
     .map(({ row }) => row);
 }
 
-export function buildAgentFlow(leader: Session, teammates: readonly Session[]): AgentFlow {
+export function buildAgentFlow(
+  leader: Session,
+  teammates: readonly Session[],
+  family: { opener?: Session | null; opened?: readonly Session[] } = {},
+): AgentFlow {
   const runs = (leader.subagents ?? []).filter((r) => !isGhostRun(r));
   const leaderEnded = leader.status === 'ended';
   const all = [
     ...teammates.map((m) => sessionNode(m, 'teammate')),
+    ...(family.opened ?? []).map((c) => sessionNode(c, 'opened')),
     ...runs.map((r) => runNode(r, leaderEnded)),
   ].sort((a, b) => a.startedAt - b.startedAt);
   const { shown, hidden } = visibleAgents(all);
 
   return {
+    opener: family.opener ? sessionNode(family.opener, 'opener') : null,
     leader: sessionNode(leader, 'leader'),
     agents: shown,
     log: buildLog(leader, runs, teammates),
@@ -327,11 +338,46 @@ export function teammatesOf(session: Session, sessions: ReadonlyMap<string, Sess
   return out;
 }
 
-/** The AGENTS tab badge: subagents working plus teammates working or waiting on you. */
+/** Did `parent` open `child` (Session.openedBy)? A central's card is matched by its central id across relaunches. */
+export function isOpenedBy(child: Session, parent: Session): boolean {
+  const by = child.openedBy;
+  if (!by || child.sessionId === parent.sessionId) return false;
+  if (by.centralId !== null && parent.central?.centralId === by.centralId) return true;
+  return by.sessionId !== null && by.sessionId === parent.sessionId;
+}
+
+/** The sessions this one opened, oldest first. */
+export function openedSessionsOf(session: Session, sessions: ReadonlyMap<string, Session>): Session[] {
+  const out: Session[] = [];
+  for (const s of sessions.values()) if (isOpenedBy(s, session)) out.push(s);
+  return out.sort((a, b) => (a.openedBy?.at ?? 0) - (b.openedBy?.at ?? 0));
+}
+
+/**
+ * The session that opened this one, or null. A central opener is its live card when it has one (a relaunched central
+ * leaves its ended card behind), else the card it was opened from. Not on the list (hidden from a remote device,
+ * cleared): null, never a placeholder.
+ */
+export function openerOf(session: Session, sessions: ReadonlyMap<string, Session>): Session | null {
+  const by = session.openedBy;
+  if (!by) return null;
+  if (by.centralId !== null) {
+    let best: Session | null = null;
+    for (const s of sessions.values()) {
+      if (s.sessionId === session.sessionId || s.central?.centralId !== by.centralId) continue;
+      if (best === null || (best.status === 'ended' && s.status !== 'ended')) best = s;
+    }
+    if (best !== null) return best;
+  }
+  const byId = by.sessionId !== null ? sessions.get(by.sessionId) : undefined;
+  return byId && byId.sessionId !== session.sessionId ? byId : null;
+}
+
+/** The AGENTS tab badge: subagents working plus teammates and opened sessions working or waiting on you. */
 export function countLiveAgents(session: Session | undefined, sessions: ReadonlyMap<string, Session>): number {
   if (!session) return 0;
   const runs = session.status === 'ended' ? 0 : (session.subagents ?? []).filter((r) => r.status === 'working').length;
-  const mates = teammatesOf(session, sessions)
+  const mates = [...teammatesOf(session, sessions), ...openedSessionsOf(session, sessions)]
     .filter((m) => { const st = stateOf(m.status, 'done'); return st === 'working' || st === 'attention'; })
     .length;
   return runs + mates;

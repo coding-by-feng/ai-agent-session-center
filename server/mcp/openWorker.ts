@@ -45,6 +45,7 @@ import { LIVE_WORKERS_DEFAULT, LIVE_WORKERS_SETTING, LIVE_WORKERS_TOTAL_SETTING,
 import { parentRoomIdOf } from './subRoomCentral.js';
 import { titleRefusal } from './titleRule.js';
 import { workers as serverWorkers, type WorkerRegistry } from './workers.js';
+import { noteOpenedBy } from './sessionFamily.js';
 
 /** A Codex worker's choices; what is left out is the safe default (codexMode.ts `codexDefaultFor`). */
 export interface CodexAsk {
@@ -493,6 +494,7 @@ async function openReserved(
   }
   const { terminalId } = answer.data;
   registry.add({ centralId: ctx.central.centralId, terminalId, openedAt: deps.now(), folder, cli: s.cli });
+  noteOpenedBy(terminalId, ctx.central, deps.now());
   release();
   log.info('mcp', `A central opened its own ${s.cli} worker in terminal ${terminalId.slice(0, 12)}`);
 
@@ -630,6 +632,7 @@ export async function openThroughRoute(
     const { terminalId } = answer.data;
     if (open.own) {
       registry.add({ centralId: ctx.central.centralId, terminalId, openedAt: deps.now(), folder, cli: open.cli });
+      noteOpenedBy(terminalId, ctx.central, deps.now());
       log.info('mcp', `A central opened its own ${open.cli} worker in terminal ${terminalId.slice(0, 12)} from a card`);
     }
     return { terminalId, newTerminal: open.own || answer.data.newTerminal === true };

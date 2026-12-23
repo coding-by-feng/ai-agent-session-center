@@ -103,6 +103,8 @@ export function reKeyResumedSession(
     // Hands-off (server/mcp) is a protection, so a merge only ever adds it: the merged card is hands-off when
     // either card was, never freed by a card that did not know.
     if (oldSession.handsOff) existing.handsOff = true;
+    // Who opened it (sessionFamily.ts) is a fact of the session, kept from whichever card knew it.
+    if (oldSession.openedBy && !existing.openedBy) existing.openedBy = oldSession.openedBy;
     if (oldSession.opsTerminalId) existing.opsTerminalId = oldSession.opsTerminalId;
     if (oldSession.sshConfig) existing.sshConfig = oldSession.sshConfig;
     if (oldSession.sshHost) existing.sshHost = oldSession.sshHost;

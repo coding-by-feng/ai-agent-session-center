@@ -734,6 +734,13 @@ export interface Session {
    */
   central?: SessionCentralMarker;
   /**
+   * Who opened this session (server/mcp/sessionFamily.ts, Dec 23 2026): a central's worker, a central another one
+   * started, or a session a plain session opened with its own seat. The AGENTS tab draws it as the session's parent.
+   * Unlike a worker's ownership it is never lifted. `centralId` finds a central's card across relaunches (null for a
+   * plain session's seat, which is per terminal); `sessionId` is the opener's card id when it was opened.
+   */
+  openedBy?: SessionOpenedBy;
+  /**
    * The person marked this session hands-off: a central (server/mcp) may read it but never type into it,
    * hand it a task or queue work for it (server/mcp/policy.ts refuses with HANDS_OFF). Absent means
    * centrals may steer it, within their scope and the other rails. Only the person sets it.
@@ -817,4 +824,11 @@ export interface SessionSnapshot {
   projectSessionCounters: Record<string, number>;
   pidToSession: Record<string, string>;
   pendingResume: Record<string, PendingResume>;
+}
+
+/** Who opened a session: see `Session.openedBy`. */
+export interface SessionOpenedBy {
+  sessionId: string | null;
+  centralId: string | null;
+  at: number;
 }

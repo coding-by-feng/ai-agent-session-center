@@ -21,7 +21,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useSessionStore } from '@/stores/sessionStore';
 import { formatDuration } from '@/lib/format';
 import {
-  buildAgentFlow, teammatesOf, columnsFor, chunkRows, subagentNode, subagentLog, explainTargetOf,
+  buildAgentFlow, teammatesOf, openedSessionsOf, openerOf, columnsFor, chunkRows, subagentNode, subagentLog, explainTargetOf,
   AGENT_STATE_GLYPH, AGENT_STATE_LABEL,
   type AgentNode, type AgentState, type FlowLogRow,
 } from '@/lib/agentFlow';
@@ -53,9 +53,20 @@ const KIND_CLASS = {
   leader: styles.kindLeader,
   subagent: styles.kindSubagent,
   teammate: styles.kindTeammate,
+  opener: styles.kindOpener,
+  opened: styles.kindOpened,
 } as const;
 
 const NO_TEAMMATES: Session[] = [];
+/** A card that is another session switches to it; a subagent's opens its messages. */
+const CARD_TITLE: Record<AgentNode['kind'], string> = {
+  leader: '',
+  subagent: 'Open this agent’s messages',
+  teammate: 'Open this teammate’s session',
+  opener: 'Open the session that opened this one',
+  opened: 'Open this session',
+};
+const isSessionKind = (kind: AgentNode['kind']) => kind === 'teammate' || kind === 'opener' || kind === 'opened';
 
 const TIME_FORMAT: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false };
 
@@ -141,7 +152,7 @@ function AgentCard({ node, now, onOpen, buttonRef, explainRoom }: AgentCardProps
       ref={buttonRef}
       className={`${styles.card} ${styles.cardButton} ${KIND_CLASS[node.kind]}`}
       aria-label={label}
-      title={node.kind === 'teammate' ? 'Open this teammate’s session' : 'Open this agent’s messages'}
+      title={CARD_TITLE[node.kind]}
       onClick={() => onOpen(node)}
     >
       {content}
@@ -278,9 +289,18 @@ export default function AgentsTab({ sessionId, onOpenTeammate, backLayer, explai
     const self = s.sessions.get(sessionId);
     return self ? teammatesOf(self, s.sessions) : NO_TEAMMATES;
   }));
+  // Its family (Session.openedBy): the session that opened it and the ones it opened.
+  const openedKids = useSessionStore(useShallow((s) => {
+    const self = s.sessions.get(sessionId);
+    return self ? openedSessionsOf(self, s.sessions) : NO_TEAMMATES;
+  }));
+  const opener = useSessionStore((s) => {
+    const self = s.sessions.get(sessionId);
+    return self ? openerOf(self, s.sessions) : null;
+  });
   const flow = useMemo(
-    () => (leader ? buildAgentFlow(leader, teammates) : null),
-    [leader, teammates],
+    () => (leader ? buildAgentFlow(leader, teammates, { opener, opened: openedKids }) : null),
+    [leader, teammates, opener, openedKids],
   );
   const running = !!flow && (flow.live > 0 || flow.leader.state === 'working');
   const now = useNow(running);
@@ -301,7 +321,7 @@ export default function AgentsTab({ sessionId, onOpenTeammate, backLayer, explai
   useEffect(() => { returnFocusTo.current = null; }, [openId]);
 
   const openCard = useCallback((node: AgentNode) => {
-    if (node.kind === 'teammate') {
+    if (isSessionKind(node.kind)) {
       if (onOpenTeammate) onOpenTeammate(node.id);
       else useSessionStore.getState().selectSession(node.id);
     } else if (node.kind === 'subagent') setOpened({ sessionId, agentId: node.id });
@@ -405,12 +425,20 @@ export default function AgentsTab({ sessionId, onOpenTeammate, backLayer, explai
         <span className={`${styles.legendItem} ${styles.kindLeader}`}><span className={styles.swatch} aria-hidden="true" />leader</span>
         <span className={`${styles.legendItem} ${styles.kindSubagent}`}><span className={styles.swatch} aria-hidden="true" />subagent</span>
         <span className={`${styles.legendItem} ${styles.kindTeammate}`}><span className={styles.swatch} aria-hidden="true" />teammate</span>
+        {flow.opener && <span className={`${styles.legendItem} ${styles.kindOpener}`}><span className={styles.swatch} aria-hidden="true" />opened by</span>}
+        {openedKids.length > 0 && <span className={`${styles.legendItem} ${styles.kindOpened}`}><span className={styles.swatch} aria-hidden="true" />opened</span>}
         <span className={styles.counts}>
           {flow.live} working{flow.waiting > 0 ? ` · ${flow.waiting} waiting on you` : ''} · {flow.finished} finished
         </span>
       </div>
 
       <section className={styles.diagram} aria-label="Agent diagram" ref={setDiagramEl}>
+        {flow.opener && (
+          <div className={styles.openerRow}>
+            <AgentCard node={flow.opener} now={now} onOpen={openCard} buttonRef={cardRef(flow.opener.id)} />
+            <span className={styles.openerLink} data-link="opener" aria-hidden="true" />
+          </div>
+        )}
         <AgentCard node={flow.leader} now={now} />
         {rows.length > 0 && (
           <div className={styles.tree}>
@@ -468,7 +496,7 @@ export default function AgentsTab({ sessionId, onOpenTeammate, backLayer, explai
         {flow.agents.length === 0 && (
           <p className={styles.note}>
             {flow.reportsSubagents
-              ? 'No subagents or teammates yet. When this session spawns one, it appears here.'
+              ? 'No subagents, teammates or opened sessions yet. When this session starts one, it appears here.'
               : 'Codex doesn’t report subagents to AASC, so this session shows as one agent.'}
           </p>
         )}

@@ -29,6 +29,7 @@ import { ToolError, type CentralKind, type CliKind } from '../types.js';
 import { openWorkerDepsFor } from '../workerDeps.js';
 import { defineTool, refOf } from './define.js';
 import { namedRoom, roomLabel } from './sessionCreate.js';
+import { noteOpenedBy } from '../sessionFamily.js';
 
 /** What the launch is handed: everything already checked. */
 export interface CentralLaunchSpec {
@@ -221,6 +222,8 @@ const centralCreate = defineTool({
       }
       throw err;
     }
+    // The new central is one this session opened (sessionFamily.ts): the AGENTS tab shows it below.
+    noteOpenedBy(made.terminalId, ctx.central, Date.now());
     const what = kindWords(spec.kind);
     // A room central's card goes into its room, as the person's + files it, so the caller's scope takes it in.
     const filing = spec.kind === 'room' ? await deps.file(ctx, made.terminalId, spec.scopeRef) : { filed: false, note: null };

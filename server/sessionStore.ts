@@ -81,6 +81,7 @@ import { releaseRestoreLaunch } from './launchQueue.js';
 import { hookCliOf, inferCliSource } from './agentCli.js';
 import { nextPinOrder, placeVisiblePins, planPinnedOrder } from '../src/lib/pinOrder.js';
 import { legacyFlags, ownAlertLevel, type AlertLevel } from '../src/lib/attention.js';
+import { installSessionFamilySink, type OpenerRef } from './mcp/sessionFamily.js';
 
 const sessions = new Map<string, Session>();
 const projectSessionCounters = new Map<string, number>();
@@ -2335,6 +2336,26 @@ export function setSummary(sessionId: string, summary: string): Session | null {
  * (so a subsequent hook upsert re-writes the same value instead of blanking the
  * column) and write the column directly. An empty string clears the remark.
  */
+/**
+ * A central opened the session in `childTerminalId` (server/mcp/sessionFamily.ts): stamp who did, once. The AGENTS
+ * tab draws it as the session's parent. In place, like every setter here.
+ */
+export function setSessionOpenedBy(childTerminalId: string, opener: OpenerRef, at: number): Session | null {
+  const child = getSessionByTerminalId(childTerminalId);
+  if (!child || child.openedBy) return null;
+  const parentId = opener.terminalId ? getSessionIdByTerminalId(opener.terminalId) : null;
+  const centralId = opener.kind === 'self' ? null : opener.centralId;
+  if (parentId === null && centralId === null) return null;
+  const session = sessions.get(child.sessionId);
+  if (!session || session.sessionId === parentId) return null;
+  session.openedBy = { sessionId: parentId, centralId, at };
+  invalidateSessionsCache();
+  dropPendingSessionUpdates(session.sessionId);
+  void broadcastAsync({ type: WS_TYPES.SESSION_UPDATE, session: { ...session } });
+  return { ...session };
+}
+installSessionFamilySink((terminalId, opener, at) => void setSessionOpenedBy(terminalId, opener, at));
+
 export function setSessionRemark(sessionId: string, remark: string): Session | null {
   // By any id the card had: a central still holds the one it was opened under.
   const session = sessions.get(resolveSessionId(sessionId) ?? sessionId);

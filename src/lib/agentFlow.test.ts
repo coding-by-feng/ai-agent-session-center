@@ -14,6 +14,9 @@ import {
   subagentNode,
   subagentLog,
   explainTargetOf,
+  isOpenedBy,
+  openedSessionsOf,
+  openerOf,
 } from './agentFlow';
 import { TOOL_DETAIL_KEEP } from '../../server/sessionTrim';
 
@@ -473,5 +476,42 @@ describe('explainTargetOf (✦ Explain, Dec 3 2026)', () => {
     const row = buildAgentFlow(leader, [mate]).log.find((r) => r.target === 'npm run lint')!;
     expect(row.kind).toBe('teammate');
     expect(explainTargetOf(row)).toBeNull();
+  });
+});
+
+describe('session family (Session.openedBy)', () => {
+  const central = makeSession('C', { central: { centralId: 'c-1', kind: 'global', scopeRef: null } });
+  const worker = makeSession('W', { status: 'working', openedBy: { sessionId: 'C-old', centralId: 'c-1', at: T0 + 5 } });
+  const viaSeat = makeSession('S2', { openedBy: { sessionId: 'P', centralId: null, at: T0 + 9 } });
+  const plain = makeSession('P');
+  const map = (...l: Session[]) => new Map(l.map((s) => [s.sessionId, s]));
+
+  it('matches a central opener by its central id across relaunches, a plain one by its card id', () => {
+    expect(isOpenedBy(worker, central)).toBe(true);
+    expect(isOpenedBy(viaSeat, plain)).toBe(true);
+    expect(isOpenedBy(viaSeat, central)).toBe(false);
+    expect(isOpenedBy(plain, plain)).toBe(false);
+  });
+
+  it('lists what a session opened, oldest first, and finds the opener (live card first)', () => {
+    const late = makeSession('W2', { openedBy: { sessionId: 'C', centralId: 'c-1', at: T0 + 1 } });
+    expect(openedSessionsOf(central, map(central, worker, late, plain)).map((s) => s.sessionId)).toEqual(['W2', 'W']);
+    const endedCard = makeSession('C0', { status: 'ended', central: { centralId: 'c-1', kind: 'global', scopeRef: null } });
+    expect(openerOf(worker, map(endedCard, central, worker))?.sessionId).toBe('C');
+    expect(openerOf(viaSeat, map(plain, viaSeat))?.sessionId).toBe('P');
+  });
+
+  it('draws no opener it cannot see (hidden from this device)', () => {
+    expect(openerOf(viaSeat, map(viaSeat))).toBeNull();
+    expect(openerOf(plain, map(plain))).toBeNull();
+  });
+
+  it('puts opened sessions on the diagram and in the tab badge', () => {
+    const flow = buildAgentFlow(central, [], { opener: plain, opened: [worker] });
+    expect(flow.opener?.kind).toBe('opener');
+    expect(flow.agents.map((a) => [a.id, a.kind])).toEqual([['W', 'opened']]);
+    expect(flow.live).toBe(1);
+    expect(countLiveAgents(central, map(central, worker))).toBe(1);
+    expect(buildAgentFlow(central, []).opener).toBeNull();
   });
 });

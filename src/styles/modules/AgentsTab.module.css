@@ -365,3 +365,17 @@
   .cardTool { font-size: 12px; }
   .note { font-size: 13px; color: var(--text-primary); }
 }
+
+/* ---- Family (Dec 23 2026): the session that opened this one, above it; the ones it opened sit in the tree ---- */
+.kindOpener { --kind: var(--accent-yellow); }
+.kindOpened { --kind: var(--accent-green); }
+.openerRow { position: relative; padding-bottom: var(--link); }
+/* The opener → leader line, under the cards' left edge like the tree's trunk. */
+.openerLink {
+  position: absolute;
+  left: 24px;
+  bottom: 0;
+  width: 2px;
+  height: var(--link);
+  background-image: repeating-linear-gradient(to bottom, var(--line) 0 4px, transparent 4px 8px);
+}

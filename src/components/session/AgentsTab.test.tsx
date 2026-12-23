@@ -158,7 +158,7 @@ describe('AgentsTab', () => {
   it('explains an empty diagram', () => {
     seed(makeSession('L', { cliSource: 'claude' }));
     render(<AgentsTab sessionId="L" />);
-    expect(screen.getByText(/no subagents or teammates yet/i)).toBeTruthy();
+    expect(screen.getByText(/no subagents, teammates or opened sessions yet/i)).toBeTruthy();
   });
 
   it('says Codex does not report subagents', () => {
@@ -407,5 +407,18 @@ describe('AgentsTab — opening a log row', () => {
     expect(showsFull()).not.toBeNull();
     expect(within(log()).getByRole('button', { name: 'git push' })).toHaveAttribute('aria-expanded', 'false');
   });
-});
 
+  it('shows the session that opened this one above it, and the ones it opened as cards that switch to them', () => {
+    seed(
+      makeSession('P', { title: 'Global central', central: { centralId: 'c-1', kind: 'global', scopeRef: null } }),
+      makeSession('L', { title: 'Lead', openedBy: { sessionId: 'P', centralId: 'c-1', at: 1 } }),
+      makeSession('K', { title: 'Kid worker', status: 'working', openedBy: { sessionId: 'L', centralId: null, at: 2 } }),
+    );
+    render(<AgentsTab sessionId="L" />);
+    expect(screen.getByText('opened by')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /kid worker, opened/i }));
+    expect(useSessionStore.getState().selectedSessionId).toBe('K');
+    fireEvent.click(screen.getByRole('button', { name: /global central, opener/i }));
+    expect(useSessionStore.getState().selectedSessionId).toBe('P');
+  });
+});
