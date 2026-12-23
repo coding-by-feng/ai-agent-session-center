@@ -324,6 +324,17 @@ export function CompactModeIcon(props: IconProps) {
   );
 }
 
+/** One card above a row of two pills — Chips mode (Dec 23 2026): quiet sessions as chips. */
+export function ChipsModeIcon(props: IconProps) {
+  return (
+    <svg {...svg(14, '0 0 14 14', props)}>
+      <rect x="1" y="2" width="12" height="4" rx="1" stroke="currentColor" strokeWidth="1.3" />
+      <rect x="1" y="9" width="5" height="3" rx="1.5" stroke="currentColor" strokeWidth="1.3" />
+      <rect x="8" y="9" width="5" height="3" rx="1.5" stroke="currentColor" strokeWidth="1.3" />
+    </svg>
+  );
+}
+
 /** Panel with a left rail — the session bar docked on the left. */
 export function DockLeftIcon(props: IconProps) {
   return (

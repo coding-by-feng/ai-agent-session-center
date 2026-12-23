@@ -17,7 +17,13 @@ import { CloudContext, bindingKey, cloudError, type CloudSession } from './cloud
 
 const STATUS_POLL_MS = 15_000;
 
-export default function CloudSessionProvider({ children }: { children: ReactNode }) {
+/**
+ * `borrow` (Dec 23 2026, Settings › Account): a session another provider already runs (the page's,
+ * lent through pageCloudSession). While set, this one reads and polls nothing and passes that one on,
+ * so a consumer keeps one element whichever session it uses.
+ */
+export default function CloudSessionProvider({ children, borrow = null }: { children: ReactNode; borrow?: CloudSession | null }) {
+  const borrowing = borrow !== null;
   const [status, setStatus] = useState<CloudStatus>({
       connection: null,
       state: 'disconnected',
@@ -63,6 +69,7 @@ export default function CloudSessionProvider({ children }: { children: ReactNode
     [apply],
   );
   useEffect(() => {
+    if (borrowing) return undefined;
     refresh();
     const timer = setInterval(() => refresh(), STATUS_POLL_MS);
     const unsub = useSkillNotesStore.subscribe((next, prev) => {
@@ -82,7 +89,7 @@ export default function CloudSessionProvider({ children }: { children: ReactNode
       clearInterval(timer);
       unsub();
     };
-  }, [refresh]);
+  }, [refresh, borrowing]);
   const value = useMemo<CloudSession>(
     () => ({
       status,
@@ -96,5 +103,5 @@ export default function CloudSessionProvider({ children }: { children: ReactNode
     }),
     [status, epoch, refresh, changed, apply, loaded, error],
   );
-  return <CloudContext.Provider value={value}>{children}</CloudContext.Provider>;
+  return <CloudContext.Provider value={borrow ?? value}>{children}</CloudContext.Provider>;
 }

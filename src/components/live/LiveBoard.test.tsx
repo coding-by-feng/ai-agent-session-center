@@ -263,7 +263,7 @@ describe('LiveBoard — the Getting started guide (a new device)', () => {
   it('sits above the board in place of the tip, which says the same thing', () => {
     renderBoard([s('a')]);
     expect(guide()).toBeInTheDocument();
-    expect(guide()).toHaveTextContent(/1 of 5/);
+    expect(guide()).toHaveTextContent(/1 of 6/);
     expect(screen.queryByRole('note', { name: /tip/i })).toBeNull();
   });
 

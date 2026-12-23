@@ -1,6 +1,12 @@
 import { useState } from 'react'
 import type { StepProps } from '../SetupWizard'
+import { IS_LITE } from '@/lib/edition'
+import { skillsStepOffered } from '@/lib/skillSuites'
 import styles from '@/styles/modules/SetupWizard.module.css'
+
+// Dec 23 2026: the wizard runs before AASC's server, so it cannot start an install session itself; it points at the
+// Getting started card, whose first step (Skills) can. Full only, like that step.
+const SKILLS = skillsStepOffered(IS_LITE)
 
 export default function DoneStep({ config }: StepProps) {
   const [launching, setLaunching] = useState(false)
@@ -56,6 +62,10 @@ export default function DoneStep({ config }: StepProps) {
           Open in browser instead
         </button>
       </div>
+
+      {SKILLS && (
+        <p className={styles.nextHint}>Next: add skills for your work from Getting started on the LIVE page.</p>
+      )}
     </div>
   )
 }

@@ -25,7 +25,7 @@ import {
   SYNC_STATUS,
 } from './cloudMainShapes.js';
 import { askAndRun, askOf, cloudCtx, switchAccount } from './cloudWriteKit.js';
-import { envelope, NOW, run, runRefused, type ApiCall, type Answer } from './toolHarness.js';
+import { envelope, makeCentral, NOW, run, runRefused, type ApiCall, type Answer } from './toolHarness.js';
 
 vi.mock('../../server/logger.js', () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), debugJson: vi.fn(), isDebug: false },
@@ -422,6 +422,30 @@ describe('who may', () => {
     expect(h.client.calls).toEqual([]);
   });
 
+  // Dec 23 2026: the /aasc-sync skill. A plain session's own seat may sync, behind the sync card every time; it may
+  // not stop, resume or recheck.
+  it('a plain session’s own seat may ask to sync, and the card is the sync card; sync_set and recheck stay DENIED', async () => {
+    const h = cloudCtx({
+      central: makeCentral('self', 'term-a', { terminalId: 'term-a' }),
+      routes: {
+        [SYNC_STATUS_ROUTE]: envelope(SYNC_STATUS),
+        [SYNC_NOW_ROUTE]: envelope(SYNC_NOW_RESULT),
+        [SYNC_CONTROL_ROUTE]: envelope(SYNC_CONTROL_RESULT),
+        [`POST ${CLOUD}/recheck`]: envelope({}),
+      },
+    });
+
+    const ask = await askOf(h, 'cloud_sync_now', {});
+    expect(ask?.summary).toMatch(/AASC Cloud/);
+    expect((await runRefused('cloud_sync_set', { resourceId: RESOURCE_ID, action: 'stop' }, h.ctx)).code).toBe('DENIED');
+    expect((await runRefused('cloud_recheck', {}, h.ctx)).code).toBe('DENIED');
+    expect(posts(h.client.calls)).toEqual([]);
+
+    const { result } = await askAndRun(h, 'cloud_sync_now', {});
+    expect(result.summary).toMatch(/^Synced with AASC Cloud/);
+    expect(posts(h.client.calls).map((c) => c.path)).toEqual([`${CLOUD}/sync-now`]);
+  });
+
   it('refused calls (another central kind, refused input) spend no budget (P6-40)', async () => {
     const room = syncCtx({ [SYNC_CONTROL_ROUTE]: envelope(SYNC_CONTROL_RESULT), [`POST ${CLOUD}/recheck`]: envelope({}) }, 'room');
     const h = syncCtx({ [SYNC_CONTROL_ROUTE]: envelope(SYNC_CONTROL_RESULT) });
@@ -459,9 +483,12 @@ describe('the descriptions', () => {
     expect(byName('cloud_recheck')).toMatchObject({ risk: 'write', phase: 6, toolset: 'cloud' });
     expect(byName('cloud_sync_now')).toMatchObject({ risk: 'outward', phase: 6, toolset: 'cloud' });
     expect(byName('cloud_sync_set')).toMatchObject({ risk: 'write', phase: 6, toolset: 'cloud' });
-    for (const name of ['cloud_recheck', 'cloud_sync_now', 'cloud_sync_set']) {
+    for (const name of ['cloud_recheck', 'cloud_sync_set']) {
       expect(byName(name)?.description).toContain('Only a global central may do this; a room or project central is DENIED.');
     }
+    expect(byName('cloud_sync_now')?.description).toContain(
+      'Only a global central or a plain session’s own seat may do this; a room or project central is DENIED.',
+    );
     const now = byName('cloud_sync_now')?.description ?? '';
     expect(now).toContain('It waits for the person on the Mac first (an AASC card): NEEDS_CONFIRMATION means call confirm_wait with data.confirmId.');
     expect(now).toContain('It answers at once with data.jobId: follow it with cloud_job_get (waitSec up to 45).');

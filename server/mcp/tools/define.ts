@@ -38,6 +38,8 @@ export interface ToolSpec<Shape extends z.ZodRawShape> {
   phase: Phase;
   input: Shape;
   idempotent?: boolean;
+  /** registry.ts `ToolDef.askEveryTime`: the card never offers Always allow. */
+  askEveryTime?: boolean;
   /**
    * The question for the person of a tool whose risk waits for them (`ask`, `destructive`, `outward`; registry.ts
    * `ToolDef.confirm`), handed the same typed arguments.

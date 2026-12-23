@@ -232,6 +232,11 @@ export interface ToolDef {
    */
   confirm?(args: Record<string, unknown>, ctx: ToolContext): ConfirmAsk | null | Promise<ConfirmAsk | null>;
   /**
+   * The person is asked every time (Dec 23 2026): the card offers Allow once and Deny, never Always allow, and a grant
+   * saved for the tool some other way is not used. For a tool whose effect is a new agent of its own (central_create).
+   */
+  askEveryTime?: boolean;
+  /**
    * Runs the tool with arguments that already passed `input`. Throw a `ToolError` to refuse with a code
    * and a hint; any other error reaches the central as `UPSTREAM`, its details kept in the server log.
    */
@@ -257,7 +262,8 @@ export function allTools(): ToolDef[] {
  * status, the person's saved prompts, notes and agenda, and read-only summaries of the other cards. Since Dec 15 2026
  * also the tools that read another session, queue for it (paused), send it a prompt or a task, and open one: those in
  * selfReach.ts SELF_REACH_TOOLS, as far as the person's setting reaches, the acting ones behind an Allow card each time
- * (SELF_ASK_TOOLS). Nothing that ends a session, starts unattended sending, deletes, or leaves the Mac. A tool added
+ * (SELF_ASK_TOOLS). Nothing that ends a session, starts unattended sending or deletes. The only thing that leaves the
+ * Mac is cloud_sync_now (Dec 23 2026, the /aasc-sync skill), outward and so behind its sync card every time. A tool added
  * here stays on the seat's own card unless SELF_REACH_TOOLS names it too.
  */
 export const SELF_TOOLS: ReadonlySet<string> = new Set([
@@ -273,6 +279,9 @@ export const SELF_TOOLS: ReadonlySet<string> = new Set([
   // Other sessions (Dec 15 2026, selfReach.ts).
   'chat_read', 'chat_last_answer', 'prompt_send', 'session_create',
   'task_delegate', 'task_wait', 'task_get', 'task_list', 'task_cancel',
+  // Dec 23 2026: the /aasc-sync skill (skills/aasc-sync). It reads the sync list and follows a job; cloud_sync_now
+  // is outward, so the person allows each sync on its own card, and no Always allow skips it.
+  'cloud_sync_status', 'cloud_sync_now', 'cloud_job_get',
 ]);
 
 /** What the agenda central has beside the `agenda` toolset. */
@@ -298,6 +307,8 @@ export function toolsFor(
       // A plain session's own seat: the allow-list, whatever its toolsets say.
       (central.kind !== 'self' || SELF_TOOLS.has(tool.name)) &&
       // The person's other computers (peer control, Dec 8 2026) are a global central's only.
-      (central.kind === 'global' || !GLOBAL_ONLY_TOOLS.has(tool.name)),
+      (central.kind === 'global' || !GLOBAL_ONLY_TOOLS.has(tool.name)) &&
+      // Starting a central below it (Dec 23 2026): a global or room central's only; any other would be refused.
+      (tool.name !== 'central_create' || central.kind === 'global' || central.kind === 'room'),
   );
 }

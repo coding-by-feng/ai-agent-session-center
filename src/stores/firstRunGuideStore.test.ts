@@ -72,10 +72,13 @@ describe('progress', () => {
     expect(saved()).toEqual({ v: 1, closed: false, done: ['room'] });
   });
 
-  it('closes itself for good once all five are done', async () => {
+  // Dec 23 2026: suites ship now, so the Full guide's Skills step must be done too.
+  it('closes itself for good once every step is done, Skills included', async () => {
     const { guide } = await load();
     const { markDone } = guide.useFirstRunGuideStore.getState();
     for (const id of ['start', 'open', 'queue', 'room', 'tabs'] as const) markDone(id);
+    expect(guide.useFirstRunGuideStore.getState().closed).toBe(false);
+    markDone('skills');
     expect(guide.useFirstRunGuideStore.getState().closed).toBe(true);
     expect(saved().closed).toBe(true);
   });

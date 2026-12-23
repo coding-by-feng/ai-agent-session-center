@@ -17,11 +17,13 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import type { Session } from '../../../src/types/session.js';
 import { isQueueImageId } from '../../queueImages.js';
+import { resolveCentralSession } from '../centrals.js';
 import type { ActivityNote } from '../activity.js';
 import type { InternalResponse } from '../client.js';
 import { leadingCommand } from '../commandRules.js';
 import { stoppedWords } from '../ledgerParts.js';
-import { assertNotShellLine, MAX_FAN_OUT } from '../policy.js';
+import { notePromptHop } from '../handOffChain.js';
+import { assertFanOut, assertNotShellLine, MAX_FAN_OUT } from '../policy.js';
 import type { ToolContext, ToolDef } from '../registry.js';
 import { shortIdOf } from '../scope.js';
 import { ToolError, type CentralRecord, type ToolErrorCode } from '../types.js';
@@ -173,6 +175,11 @@ export interface SendRequest {
   key?: string;
   /** The activity row's words for a prompt the route took: AASC's own, never the text. */
   tookWords: string;
+  /**
+   * May a target be another central's own card, held to the hand-off rails (Dec 23 2026)? prompt_send only: a command
+   * line (command_run) never goes into another central.
+   */
+  toCentrals?: boolean;
 }
 
 /** One target's result: what a central reads of what happened to the prompt it sent there. */
@@ -252,17 +259,61 @@ async function sendOne(
 }
 
 /**
+ * A live central named by its id, as task_delegate takes one (Dec 23 2026): its own card, wherever that is filed (a
+ * room central's sub-room central need not sit in its room). The hand-off rails judge it next (`checkSendable`).
+ */
+function centralTarget(ctx: ToolContext, raw: string, target: Target): Target {
+  const id = raw.trim();
+  const child = id === ctx.central.centralId ? undefined : ctx.centrals().find((c) => c.centralId === id);
+  if (child === undefined) return target;
+  const card = resolveCentralSession(child.centralId, ctx.sessions());
+  if (card === null) {
+    return { ref: target.ref, session: null, refusal: new ToolError('UNAVAILABLE', 'That central has no session running now.', 'Try again once it is running.'), logged: false };
+  }
+  return { ref: target.ref, session: card, refusal: null };
+}
+
+/**
+ * The target after the rails, a live central's own card included (Dec 23 2026): that card is held to the hand-off
+ * rails (policy.ts `assertMayHandOff`: a global central to a room or project central, a room central to its sub-room's
+ * central, no deeper than three centrals), every other session to the steer rails as before.
+ */
+function checkSendable(ctx: ToolContext, target: Target, mode: SendRequest['mode']): Target {
+  if (target.refusal !== null) return target;
+  const marker = target.session.central;
+  const child = marker === undefined || marker.centralId === ctx.central.centralId ? undefined : ctx.centrals().find((c) => c.centralId === marker.centralId);
+  if (child === undefined) return checkSteerable(ctx, target);
+  try {
+    // Esc in another central (it may be showing the person a dialog) is the person's (security review, Dec 23 2026).
+    if (mode === 'interrupt') {
+      throw new ToolError('INVALID', 'Only the person presses Esc in another central.', 'Send it with mode now, which waits for its turn.');
+    }
+    ctx.mayDrive(target.session, { handOffTo: child });
+    return target;
+  } catch (err) {
+    if (err instanceof ToolError) return { ref: target.ref, session: target.session, refusal: err, logged: true };
+    throw err;
+  }
+}
+
+/**
  * Types the prompt into each target the call names, after the rails. With one target a refusal of the rails is thrown
  * (the call's own); with several, each is that target's result and the call goes on. The route's refusal is always a
  * result. Sequential: each target is checked right before its own send, so the 60-second rule sees the moment.
  */
 export async function sendPrompts(ctx: ToolContext, req: SendRequest): Promise<SendOutcome> {
-  const targets = resolveTargets(ctx, req.refs);
+  const named = resolveTargets(ctx, req.refs);
+  const targets = req.toCentrals === true ? named.map((t, i) => centralTarget(ctx, req.refs[i], t)) : named;
+  // A central named by its id and by its session is one target: refused before anything is typed, as resolveTargets does.
+  if (req.toCentrals === true) {
+    const ids = targets.flatMap((t) => (t.session === null ? [] : [t.session.sessionId]));
+    if (ids.length > 1) assertFanOut(ids);
+  }
   const lone = targets.length === 1;
   const results: SendResult[] = [];
   const notes: ActivityNote[] = [];
   for (const target of targets) {
-    const checked = checkSteerable(ctx, target);
+    const checked = req.toCentrals === true ? checkSendable(ctx, target, req.mode) : checkSteerable(ctx, target);
     if (checked.refusal !== null) {
       if (lone) throw checked.refusal;
       results.push(refusedResult(ctx, checked));
@@ -270,6 +321,10 @@ export async function sendPrompts(ctx: ToolContext, req: SendRequest): Promise<S
       continue;
     }
     const sent = await sendOne(ctx, checked.ref, checked.session, req);
+    // A prompt into another central is a link of a chain (handOffChain.ts), as a task handed down is.
+    if (sent.result.accepted && checked.session.central !== undefined && checked.session.terminalId) {
+      notePromptHop(ctx.central.centralId, checked.session.terminalId, ctx.now());
+    }
     results.push(sent.result);
     notes.push(sent.note);
   }
@@ -311,7 +366,10 @@ export const promptSend: ToolDef = defineTool({
   description:
     'Types a prompt into one session, or up to 8, and presses Enter, as the person would. AASC checks each session first: ' +
     'in your scope, not hands-off, not driven by a person in the last minute, not working on a task a central gave it ' +
-    '(use task_delegate for work you want an answer to). Text that starts with ! (a shell line) or / (a slash command: use ' +
+    '(use task_delegate for work you want an answer to). Another central takes a prompt only from the one above it: a ' +
+    'global central to a room or project central, a room central to its sub-room’s central; name it by its session or ' +
+    'its central id. Text that ' +
+    'starts with ! (a shell line) or / (a slash command: use ' +
     'command_run) is refused. accepted means AASC took the prompt and is typing it; prompt_status with the key says whether ' +
     'the session took it. mode now (the default) refuses a session that shows a dialog; interrupt presses Esc first and ' +
     'declines it. Attach up to 10 images by the ids image_upload gave. One session named: a refusal is the call’s error; ' +
@@ -349,6 +407,7 @@ export const promptSend: ToolDef = defineTool({
       mode,
       ...(args.key === undefined ? {} : { key: args.key }),
       tookWords: `Sent a prompt of ${args.text.length} characters.`,
+      toCentrals: true,
     });
     return {
       data: { mode, requested: outcome.results.length, sent: outcome.sent, results: outcome.results },

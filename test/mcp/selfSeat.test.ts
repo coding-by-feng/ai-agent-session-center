@@ -69,12 +69,24 @@ describe('the tools', () => {
   });
 
   // Dec 15 2026: prompt_send, task_delegate and session_create are in, each behind an Allow card (selfReach.test.ts).
-  it('hold nothing that runs a command, presses a key, ends a session, starts unattended sends or reaches the cloud', () => {
+  it('hold nothing that runs a command, presses a key, ends a session or starts unattended sends', () => {
     for (const banned of ['command_run', 'key_send', 'request_answer', 'session_kill', 'session_restart', 'session_interrupt',
       'session_close', 'queue_clear', 'queue_fire_now', 'queue_set_auto_send', 'snippet_delete', 'note_delete',
       'agenda_delete', 'central_list', 'central_set_runtime', 'chat_transcript']) {
       expect(names).not.toContain(banned);
     }
+  });
+
+  // Dec 23 2026: the /aasc-sync skill. The cloud reaches it only as the sync list, Sync now and a job's progress;
+  // Sync now is outward, so the person allows each one on its card (no Always allow).
+  it('reach the cloud only to read the sync list, follow a job and Sync now, which waits for the person each time', async () => {
+    const { allTools } = await import('../../server/mcp/registry.js');
+    const { grantableRisk } = await import('../../server/mcp/grants.js');
+    const cloud = names.filter((n) => n.startsWith('cloud_') || n.startsWith('remote_')).sort();
+    expect(cloud).toEqual(['cloud_job_get', 'cloud_sync_now', 'cloud_sync_status']);
+    const now = allTools().find((t) => t.name === 'cloud_sync_now');
+    expect(now?.risk).toBe('outward');
+    expect(grantableRisk('outward')).toBe(false);
   });
 
   it('let it queue for itself, read its card and status, and use the person’s library', () => {

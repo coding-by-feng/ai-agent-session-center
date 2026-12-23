@@ -32,6 +32,7 @@
 import type { Session } from '../../src/types/session.js';
 import { stripLeadingRun } from './commandRules.js';
 import { isEscHeld } from './escHold.js';
+import { MAX_CHAIN_CENTRALS } from './handOffChain.js';
 import { isLocalSession } from './scope.js';
 import { ToolError, type CentralRecord, type ToolErrorCode } from './types.js';
 
@@ -79,6 +80,11 @@ export interface SteerContext {
   subRoomCentral?(session: Session): CentralRecord | null;
   /** The parent room of a room, or null when it is top-level (Dec 14 2026). Left out: every room is top-level. */
   parentRoomId?(roomId: string): string | null;
+  /**
+   * How many centrals stand in the hand-off chain that ends at this central, itself included (handOffChain.ts,
+   * Dec 23 2026). Left out: 1, a chain of its own.
+   */
+  handOffDepth?(centralId: string): number;
   now(): number;
 }
 
@@ -303,8 +309,8 @@ function cardRefusal(child: CentralRecord, s: Session): string | null {
 
 /**
  * May the `caller` central hand a task down to the `child` central, typed into `childSession` (the child's card)?
- * Only a global caller to a room or project child, into its live local card with a terminal (INVALID otherwise); then
- * hands-off, a person and the lock, as `assertMaySteer`. Scope is not asked: a global central's covers every session.
+ * Only a global caller to a room or project child, into its live local card with a terminal (INVALID otherwise), and
+ * no deeper than MAX_CHAIN_CENTRALS (INVALID); then hands-off, a person and the lock, as `assertMaySteer`. Scope is not asked: a global central's covers every session.
  */
 export function assertMayHandOff(caller: CentralRecord, child: CentralRecord, childSession: Session, ctx: SteerContext): void {
   const refuse = refuserFor(childSession);
@@ -315,7 +321,8 @@ export function assertMayHandOff(caller: CentralRecord, child: CentralRecord, ch
     caller.scopeRef !== null &&
     child.scopeRef !== null &&
     ctx.parentRoomId?.(child.scopeRef) === caller.scopeRef;
-  const globalDown = caller.kind === 'global' && child.kind !== 'global';
+  // Room and project centrals only (Dec 23 2026): never the Agenda session, which reads text anyone wrote.
+  const globalDown = caller.kind === 'global' && (child.kind === 'room' || child.kind === 'project');
   if (!(globalDown || parentToSub) || caller.centralId === child.centralId) {
     refuse(
       'INVALID',
@@ -325,6 +332,14 @@ export function assertMayHandOff(caller: CentralRecord, child: CentralRecord, ch
   }
   const card = cardRefusal(child, childSession);
   if (card !== null) refuse('INVALID', card, 'Pick the room or project central’s own session (session_list shows them).');
+  // Dec 23 2026: a chain of hand-offs stops at MAX_CHAIN_CENTRALS, however deep the sub-rooms nest.
+  if ((ctx.handOffDepth?.(caller.centralId) ?? 1) + 1 > MAX_CHAIN_CENTRALS) {
+    refuse(
+      'INVALID',
+      `Too many hand-offs in one chain: at most ${MAX_CHAIN_CENTRALS} centrals take part in one.`,
+      'Do this part yourself, or open a session of your own for it (session_create).',
+    );
+  }
   assertPersonRails(childSession, ctx);
 }
 

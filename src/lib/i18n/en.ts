@@ -33,7 +33,6 @@ export const en = {
   'header.shortcutsHint': 'Keyboard shortcuts (?)',
   'header.quit': 'Quit',
   'header.quitApp': 'Quit application',
-  'header.userCenter': 'User Center',
   'center.security': 'Devices and security',
   'center.machines': 'Account devices and remote access',
   'center.sharing': 'Remote devices see only shared sessions. More than one device can type in a shared session.',
@@ -49,6 +48,7 @@ export const en = {
   'center.minutes': '{count}m ago',
   'center.hours': '{count}h ago',
   'header.settings': 'Settings',
+  'header.settingsAccount': 'Settings and account',
   'titlebar.saveQuit': 'Save & Quit',
 
   // Shared UI kit
@@ -67,6 +67,8 @@ export const en = {
   'settings.tab.translation': 'TRANSLATION',
   'settings.tab.shortcuts': 'SHORTCUTS',
   'settings.tab.advanced': 'ADVANCED',
+  'settings.tab.account': 'ACCOUNT',
+  'settings.account.loading': 'Loading the cloud account…',
   'settings.language': 'Language',
   'settings.language.system': 'Follow system ({name})',
   'settings.language.hint': 'Menus, buttons and settings. Agent replies, prompts and terminals stay as written.',

@@ -104,6 +104,8 @@ const SYNC_STATES = ['synced', 'local-changed', 'cloud-newer', 'cloud-only', 'co
 const SYNC_DEFAULT = 100;
 const SYNC_MAX = 200;
 const REASON_MAX = 500;
+/** A resource's name is written by whoever made it (a third-party skill too): one line, capped, since plain sessions read it (Dec 23 2026). */
+const NAME_MAX = 120;
 
 interface SyncRow {
   resourceId: string;
@@ -126,7 +128,7 @@ function syncRowOf(raw: Record<string, unknown>): SyncRow | null {
   return {
     resourceId,
     catalogId: catalogId === null || catalogId === '' ? null : catalogId,
-    name: str(raw.name) ?? '',
+    name: oneLine(str(raw.name) ?? '', NAME_MAX),
     agent: str(raw.agent) ?? '',
     kind: str(raw.kind) ?? '',
     scope: str(raw.scope) ?? '',

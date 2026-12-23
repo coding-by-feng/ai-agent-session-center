@@ -1,0 +1,96 @@
+/**
+ * SessionChipRow — quiet sessions in the rail as one wrapping row of chips (agent mark, ★ for a central, name) in place
+ * of a card each. CENTRAL since Dec 22 2026 (while every central is quiet); every rail frame in Chips mode since
+ * Dec 23 2026 (lib/centralChips.ts `splitQuiet`: the cards first, then this row).
+ *
+ *   ┌ Payments ─────────────────── ▾ ┐
+ *   │ [card: checkout  ✓]            │
+ *   │ [◎ refunds] [◎ docs] [★ Pay…]  │
+ *   └────────────────────────────────┘
+ *
+ * With `actions` a chip does what a card does in the rail: a click opens it, a drag files it into a room
+ * (startSessionDrag), the hover shows the prompt peek and Kill. Pin and Put down are on its card once it is open.
+ */
+import type { Session } from '@/types';
+import { useUiStore } from '@/stores/uiStore';
+import { startSessionDrag } from '@/hooks/useSessionRoomDrop';
+import { detectAgentKind } from '@/lib/cliDetect';
+import { launcherForKind } from '@/components/layout/cliLaunchers';
+import { PEEK_HOVER_DELAY_MS } from '@/lib/promptPeek';
+import { tooltips } from '@/lib/tooltips';
+import Tooltip from '@/components/ui/Tooltip';
+import CentralBadge from './CentralBadge';
+import SessionPromptPeek from './SessionPromptPeek';
+import { SkullIcon } from '@/components/ui/icons';
+import styles from '@/styles/modules/DetailPanel.module.css';
+
+function chipStatus(s: Session): string {
+  if (s.asleepAt) return 'Asleep: open it to resume.';
+  return s.status === 'waiting' ? 'Done. Click to open it.' : 'Idle. Click to open it.';
+}
+
+function SessionChip({ session, onSwitch, actions }: { session: Session; onSwitch: (id: string) => void; actions: boolean }) {
+  const name = session.title || session.projectName || '(untitled)';
+  const cliMark = actions ? launcherForKind(detectAgentKind(session)) : null;
+  const canKill = actions && session.status !== 'ended';
+  const chip = (
+    <button
+      type="button"
+      className={styles.centralChip}
+      onClick={() => onSwitch(session.sessionId)}
+      draggable={actions}
+      onDragStart={actions ? (e) => startSessionDrag(e, session.sessionId) : undefined}
+      data-session-id={session.sessionId}
+    >
+      {cliMark && (
+        <span className={styles.sessionTabCli} role="img" aria-label={cliMark.label}>
+          <cliMark.Icon size={11} />
+        </span>
+      )}
+      {session.central && <CentralBadge central={session.central} bare className={styles.sessionTabCentral} />}
+      <span className={styles.centralChipName}>{name}</span>
+    </button>
+  );
+  if (!actions) {
+    return <Tooltip label={name} description={chipStatus(session)} placement="right">{chip}</Tooltip>;
+  }
+  return (
+    <span className={styles.sessionChipHost}>
+      <Tooltip label={name} description={chipStatus(session)} content={<SessionPromptPeek session={session} />}
+        wide interactive delay={PEEK_HOVER_DELAY_MS} placement="right" triggerClassName={styles.sessionChipTrigger}>
+        {chip}
+      </Tooltip>
+      {canKill && (
+        <Tooltip {...tooltips.ctrlKill} placement="top" triggerClassName={styles.sessionChipKillSlot}>
+          <button
+            type="button"
+            className={styles.sessionTabKill}
+            onClick={(e) => {
+              e.stopPropagation();
+              useUiStore.getState().openSessionKill(session.sessionId);
+            }}
+            aria-label={tooltips.ctrlKill.label}
+            data-testid="session-chip-kill"
+            data-session-id={session.sessionId}
+          >
+            <SkullIcon />
+          </button>
+        </Tooltip>
+      )}
+    </span>
+  );
+}
+
+export default function SessionChipRow({ sessions, onSwitch, actions = false, testId = 'central-chip-row' }: {
+  sessions: readonly Session[];
+  onSwitch: (id: string) => void;
+  /** Drag into a room, the prompt peek and Kill: every frame but CENTRAL. */
+  actions?: boolean;
+  testId?: string;
+}) {
+  return (
+    <div className={styles.centralChipRow} data-testid={testId}>
+      {sessions.map((s) => <SessionChip key={s.sessionId} session={s} onSwitch={onSwitch} actions={actions} />)}
+    </div>
+  );
+}

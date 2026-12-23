@@ -1,6 +1,8 @@
 /**
  * SkillSuitesDialog — "Skill suites" (Dec 8 2026): starter sets of agent skills by topic (lib/skillSuites.ts), opened
- * from RESOURCES ▸ Skill suites… and the Getting started guide's Skills step.
+ * from RESOURCES ▸ Skill suites… and the Getting started guide's Skills step. Dec 23 2026: suites by industry
+ * (lib/skillSuitesCatalog.ts), with a chip per industry and a search; lazy-loaded by the guide, so the catalog never
+ * weighs on the LIVE page.
  *
  * A card per suite: title, blurb, how many skills and for which agents, **Preview** (every skill, what it does and
  * its source) and **Add** (one per agent the suite is for). Add asks first, in the card: it starts a session of
@@ -15,12 +17,20 @@ import type { CliCommand } from '@/components/layout/cliLaunchers';
 import { openSessionPanel } from '@/lib/liveSession';
 import { launchInProjectGroup } from '@/lib/projectLaunch';
 import { appendPromptToQueue } from '@/lib/queueAppend';
-import { installPrompt, SKILL_SUITES, type SkillSuite } from '@/lib/skillSuites';
+import SearchInput from '@/components/ui/SearchInput';
+import {
+  filterSuites,
+  industriesWithSuites,
+  installCommand,
+  installPrompt,
+  SKILL_SUITES_MODAL,
+  type IndustryId,
+  type SkillSuite,
+} from '@/lib/skillSuites';
+import { SKILL_SUITES } from '@/lib/skillSuitesCatalog';
 import { useFirstRunGuideStore } from '@/stores/firstRunGuideStore';
 import { useUiStore } from '@/stores/uiStore';
 import styles from '@/styles/modules/SkillSuites.module.css';
-
-export const SKILL_SUITES_MODAL = 'skill-suites';
 
 const agentName = (agent: CliCommand): string => launcherForKind(agent)?.label ?? agent;
 
@@ -34,7 +44,7 @@ function SuiteCard({ suite }: { suite: SkillSuite }) {
 
   async function start(agent: CliCommand): Promise<void> {
     setAsking({ agent, busy: true, error: null });
-    const result = await launchInProjectGroup({ launchPath: '~', sessions: [] }, agent);
+    const result = await launchInProjectGroup({ launchPath: '~', sessions: [] }, installCommand(agent));
     if (!result.ok || !result.terminalId) {
       setAsking({ agent, busy: false, error: result.ok ? 'The session did not start.' : result.error || 'The session did not start.' });
       return;
@@ -107,11 +117,50 @@ export function SkillSuitesList({ suites = SKILL_SUITES }: { suites?: readonly S
   );
 }
 
+/** A chip per industry that has a suite, after All; none when there is only one. */
+function IndustryChips({ suites, value, onChange }: {
+  suites: readonly SkillSuite[];
+  value: IndustryId | 'all';
+  onChange: (next: IndustryId | 'all') => void;
+}) {
+  const industries = industriesWithSuites(suites);
+  if (industries.length < 2) return null;
+  const options: ReadonlyArray<{ id: IndustryId | 'all'; label: string }> = [{ id: 'all', label: 'All' }, ...industries];
+  return (
+    <div className={styles.chips} role="group" aria-label="Industry">
+      {options.map((o) => (
+        <button key={o.id} type="button" className={styles.chip} aria-pressed={value === o.id} onClick={() => onChange(o.id)}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export default function SkillSuitesDialog({ suites = SKILL_SUITES }: { suites?: readonly SkillSuite[] }) {
+  const [industry, setIndustry] = useState<IndustryId | 'all'>('all');
+  const [query, setQuery] = useState('');
+  const shown = filterSuites(suites, industry, query);
   return (
     <Modal modalId={SKILL_SUITES_MODAL} title="Skill suites" panelClassName={styles.dialog}>
-      <p className={styles.intro}>Starter sets of skills for your agents, by what you work on.</p>
-      <SkillSuitesList suites={suites} />
+      <p className={styles.intro}>Starter sets of skills for your agents, by the work you do.</p>
+      {suites.length > 0 && (
+        <div className={styles.filters}>
+          <IndustryChips suites={suites} value={industry} onChange={setIndustry} />
+          <SearchInput
+            variant="field"
+            value={query}
+            onChange={setQuery}
+            debounceMs={0}
+            placeholder="Search suites…"
+            ariaLabel="Search suites"
+            className={styles.search}
+          />
+        </div>
+      )}
+      {suites.length > 0 && shown.length === 0
+        ? <p className={styles.empty}>No suite matches.</p>
+        : <SkillSuitesList suites={shown} />}
     </Modal>
   );
 }

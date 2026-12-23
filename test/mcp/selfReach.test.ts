@@ -122,10 +122,16 @@ beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(NOW); });
 afterEach(() => { vi.useRealTimers(); });
 
 describe('the sets', () => {
-  it('name only tools a plain session has, and nothing that ends, deletes or leaves the Mac', () => {
+  // Dec 23 2026: the /aasc-sync skill's three cloud tools are the one exception to "leaves the Mac" (selfSeat.test.ts).
+  it('name only tools a plain session has, and nothing that ends, deletes or leaves the Mac but the sync skill’s', () => {
+    const syncSkill = new Set(['cloud_sync_status', 'cloud_sync_now', 'cloud_job_get']);
     for (const name of SELF_REACH_TOOLS) expect(SELF_TOOLS.has(name), name).toBe(true);
     for (const name of SELF_ASK_TOOLS) expect(SELF_REACH_TOOLS.has(name), name).toBe(true);
-    for (const name of SELF_TOOLS) expect(name).not.toMatch(/kill|close_session|session_close|delete|cloud|peer|interrupt|restart/);
+    for (const name of syncSkill) expect(SELF_REACH_TOOLS.has(name), name).toBe(false);
+    for (const name of SELF_TOOLS) {
+      if (syncSkill.has(name)) continue;
+      expect(name).not.toMatch(/kill|close_session|session_close|delete|cloud|peer|interrupt|restart/);
+    }
   });
 
   it('ask for every reaching tool that types into or opens a session', () => {

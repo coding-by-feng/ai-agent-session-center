@@ -28,6 +28,7 @@ import { confirms as serverConfirms } from './confirm.js';
 import { unwired, unwiredLedger, type DeliverRuntime } from './deliver.js';
 import { holdsOf } from './globalHold.js';
 import { ledgerFor, type Ledger } from './ledger.js';
+import { handOffDepth, recentPromptHops } from './handOffChain.js';
 import { isOpen } from './ledgerParts.js';
 import { phoneMayAnswer, type PhoneAnswerDeps } from './phoneAnswerable.js';
 import {
@@ -148,6 +149,9 @@ function steering(
     // Sub-rooms (Dec 14 2026): a sub-room's own central drives it; a parent room central hands work down to it.
     subRoomCentral: (s) => subRoomCentralOf(central, s, deps.rooms(), deps.registry.list()),
     parentRoomId: (roomId) => parentRoomIdOf(deps.rooms(), roomId),
+    // Dec 23 2026: the chain of hand-offs this central stands in, read from every central's open tasks.
+    handOffDepth: (centralId) =>
+      handOffDepth(centralId, deps.registry.list(), [...deliver.ledger.list().filter(isOpen), ...recentPromptHops(now())]),
     now,
   });
   const logged = (session: Session, check: () => void, quiet = false): void => {

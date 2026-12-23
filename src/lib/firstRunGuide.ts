@@ -18,7 +18,7 @@
 export const GUIDE_STORAGE_KEY = 'first-run-guide';
 const RECORD_VERSION = 1;
 
-export const GUIDE_STEP_IDS = ['start', 'open', 'queue', 'room', 'tabs', 'skills'] as const;
+export const GUIDE_STEP_IDS = ['skills', 'start', 'open', 'queue', 'room', 'tabs'] as const;
 export type GuideStepId = (typeof GUIDE_STEP_IDS)[number];
 
 /**
@@ -29,7 +29,7 @@ export const BASE_GUIDE_STEP_IDS: readonly GuideStepId[] = ['start', 'open', 'qu
 
 /** The step ids a guide shows. */
 export function activeGuideStepIds(skills: boolean): readonly GuideStepId[] {
-  return skills ? [...BASE_GUIDE_STEP_IDS, 'skills'] : BASE_GUIDE_STEP_IDS;
+  return skills ? ['skills', ...BASE_GUIDE_STEP_IDS] : BASE_GUIDE_STEP_IDS;
 }
 
 /** The `data-guide` value Show me looks for; `skills` opens the Skill suites dialog instead of ringing a control. */
@@ -52,12 +52,14 @@ export function guideSteps(lite: boolean, opts: { skills?: boolean } = {}): read
     ? [{
         id: 'skills',
         chip: 'Skills',
-        lead: 'Skills for your agents',
-        text: 'add a starter set of skills by topic. An agent installs them while you watch.',
+        lead: 'Skills for your work',
+        text: 'add a set of skills by industry. An agent installs them while you watch.',
         target: 'skills',
       }]
     : [];
+  // Dec 23 2026: Skills first, so a new install is offered skills for its work before anything else.
   return [
+    ...skills,
     {
       id: 'start',
       chip: 'Start',
@@ -95,7 +97,6 @@ export function guideSteps(lite: boolean, opts: { skills?: boolean } = {}): read
         : 'the tabs above hold your history, prompts, queues, tasks and agent resources.',
       target: 'tab',
     },
-    ...skills,
   ];
 }
 

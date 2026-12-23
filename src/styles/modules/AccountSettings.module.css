@@ -1,0 +1,24 @@
+/* Settings › Account (Dec 23 2026; was the User Center dialog): two links, then the cloud panel. */
+.destinations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border-subtle-strong);
+}
+.destinations > :is(button, a) {
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: break-word;
+  text-decoration: none;
+}
+.content {
+  min-width: 0;
+  padding: 8px 0;
+  color: var(--text-primary);
+}
+.content h3 { margin: 0; }
+@media (max-width: 600px) {
+  .destinations > :is(button, a) { flex: 1 1 128px; }
+}

@@ -142,7 +142,7 @@ describe('uiStore', () => {
     });
   });
 
-  // Nov 13 2026: session cards start Compact; a saved choice is kept.
+  // Nov 13 2026: session cards start Compact; Dec 23 2026: Chips. A saved choice is kept.
   describe('cardDisplayMode (loaded at module init)', () => {
     async function freshStore(stored: string | null) {
       localStorage.removeItem('card-display-mode');
@@ -152,9 +152,16 @@ describe('uiStore', () => {
     }
     afterEach(() => localStorage.removeItem('card-display-mode'));
 
-    it('starts Compact when nothing is saved', async () => {
-      expect((await freshStore(null)).getState().cardDisplayMode).toBe('compact');
-      expect((await freshStore('nonsense')).getState().cardDisplayMode).toBe('compact');
+    it('starts as Chips when nothing is saved', async () => {
+      expect((await freshStore(null)).getState().cardDisplayMode).toBe('chips');
+      expect((await freshStore('nonsense')).getState().cardDisplayMode).toBe('chips');
+    });
+
+    it('saves the choice made in the View menu', async () => {
+      const store = await freshStore(null);
+      store.getState().setCardDisplayMode('compact');
+      expect(localStorage.getItem('card-display-mode')).toBe('compact');
+      expect((await freshStore('chips')).getState().cardDisplayMode).toBe('chips');
     });
 
     it('keeps a saved choice, Detailed included', async () => {
@@ -163,14 +170,14 @@ describe('uiStore', () => {
       expect((await freshStore('compact')).getState().cardDisplayMode).toBe('compact');
     });
 
-    it('starts Compact when storage cannot be read', async () => {
+    it('starts as Chips when storage cannot be read', async () => {
       const spy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
         throw new Error('blocked');
       });
       try {
         vi.resetModules();
         const store = (await import('./uiStore')).useUiStore;
-        expect(store.getState().cardDisplayMode).toBe('compact');
+        expect(store.getState().cardDisplayMode).toBe('chips');
       } finally {
         spy.mockRestore();
       }

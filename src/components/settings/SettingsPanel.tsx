@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react';
+import { lazy, Suspense, useState, useRef, useEffect } from 'react';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { useUiStore } from '@/stores/uiStore';
 import {
@@ -26,14 +26,20 @@ import LanguageSetting from './LanguageSetting';
 import { useT } from '@/stores/languageStore';
 import { useSettingsFilter } from '@/hooks/useSettingsFilter';
 import type { MessageKey } from '@/lib/i18n';
+import { focusSettingsTrigger, SETTINGS_TRIGGER_ATTR, useAccountOffered } from './accountOffered';
 import headerStyles from '@/styles/modules/Header.module.css';
 import styles from '@/styles/modules/Settings.module.css';
 
-type SettingsTab = 'appearance' | 'sound' | 'hooks' | 'apikeys' | 'translation' | 'shortcuts' | 'advanced';
+type SettingsTab = 'account' | 'appearance' | 'sound' | 'hooks' | 'apikeys' | 'translation' | 'shortcuts' | 'advanced';
+
+// Settings › Account (Dec 23 2026: the header's User Center moved here). Lazy: it carries the cloud panel.
+const AccountSettings = lazy(() => import('./AccountSettings'));
 
 // `hideInNativeApp`: HOOKS installs hooks into this Mac's CLI settings and
 // SHORTCUTS needs a hardware keyboard; neither is a phone setting (AASC-17).
+// ACCOUNT shows only where the account is offered (`useAccountOffered`), and never in search: it holds no settings.
 const TABS: Array<{ id: SettingsTab; label: MessageKey; hideInNativeApp?: boolean }> = [
+  { id: 'account', label: 'settings.tab.account' },
   { id: 'appearance', label: 'settings.tab.appearance' },
   { id: 'sound', label: 'settings.tab.sound' },
   { id: 'hooks', label: 'settings.tab.hooks', hideInNativeApp: true },
@@ -102,9 +108,17 @@ export default function SettingsPanel() {
     }
   }
 
-  const visibleTabs = TABS.filter((tab) => !(tab.hideInNativeApp && isNativeMobileApp()) && (!IS_LITE || LITE_SETTINGS_TABS.has(tab.id)));
+  const accountOffered = useAccountOffered();
+  const visibleTabs = TABS.filter((tab) =>
+    !(tab.hideInNativeApp && isNativeMobileApp()) &&
+    (!IS_LITE || LITE_SETTINGS_TABS.has(tab.id)) &&
+    (tab.id !== 'account' || accountOffered));
+  // The tab last used opens again; one no longer shown (the account went away) falls back to Appearance.
+  const shownTab: SettingsTab = visibleTabs.some((tab) => tab.id === activeTab) ? activeTab : 'appearance';
+  const searchedTabs = visibleTabs.filter((tab) => tab.id !== 'account');
   const tabContent = (tab: SettingsTab) => (
     <>
+      {tab === 'account' && <Suspense fallback={null}><AccountSettings /></Suspense>}
       {/* Language leads Appearance (Dec 10 2026): Lite keeps this tab, so Lite gets it too. */}
       {tab === 'appearance' && <LanguageSetting />}
       {tab === 'appearance' && <ThemeSettings />}
@@ -128,7 +142,8 @@ export default function SettingsPanel() {
   );
 
   return (
-    <Modal modalId="settings" title={t('settings.title')} panelClassName={styles.settingsModal}>
+    // Modal restores no focus: closing (Esc, ✕, backdrop) hands it back to the header button (Dec 23 2026).
+    <Modal modalId="settings" title={t('settings.title')} panelClassName={styles.settingsModal} onClose={focusSettingsTrigger}>
       <div className={styles.panel}>
         {/* Autosave indicator */}
         <div
@@ -158,7 +173,7 @@ export default function SettingsPanel() {
             {visibleTabs.map((tab) => (
               <button
                 key={tab.id}
-                className={`${styles.tab}${activeTab === tab.id ? ` ${styles.active}` : ''}`}
+                className={`${styles.tab}${shownTab === tab.id ? ` ${styles.active}` : ''}`}
                 onClick={() => setActiveTab(tab.id)}
               >
                 {t(tab.label)}
@@ -168,15 +183,15 @@ export default function SettingsPanel() {
         )}
 
         {/* Tab Content: one tab, or while searching every tab under its name, filtered (useSettingsFilter) */}
-        <div ref={resultsRef} style={{ padding: '16px 0', overflowY: 'auto', maxHeight: '72vh' }}>
+        <div ref={resultsRef} className={styles.tabBody}>
           {searching
-            ? visibleTabs.map((tab) => (
+            ? searchedTabs.map((tab) => (
               <section key={tab.id} data-settings-tab={tab.id} aria-label={t(tab.label)}>
                 <h3 className={styles.searchTabName}>{t(tab.label)}</h3>
                 {tabContent(tab.id)}
               </section>
             ))
-            : tabContent(activeTab)}
+            : tabContent(shownTab)}
         </div>
 
         {/* Hidden file input for import */}
@@ -196,22 +211,37 @@ export default function SettingsPanel() {
   );
 }
 
-// Settings gear button to trigger the modal
+// The header's Settings button. Where the account is offered it is "Settings and account", a person
+// with a small gear (Dec 23 2026: it replaced the User Center button); elsewhere the plain gear.
 export function SettingsButton() {
   const openModal = useUiStore((s) => s.openModal);
   const t = useT();
+  const account = useAccountOffered();
+  const label = account ? t('header.settingsAccount') : t('header.settings');
 
   return (
     <button
       onClick={() => openModal('settings')}
-      title={t('header.settings')}
-      aria-label={t('header.settings')}
+      title={label}
+      aria-label={label}
+      aria-haspopup="dialog"
       className={headerStyles.headerIconBtn}
+      {...{ [SETTINGS_TRIGGER_ATTR]: '' }}
     >
+      {account ? (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="9" cy="7" r="4" />
+          <path d="M10 15H6a4 4 0 0 0-4 4v2" />
+          <circle cx="18" cy="15" r="3" />
+          <path d="m21.7 16.4-.9-.3" /><path d="m15.2 13.9-.9-.3" /><path d="m16.6 18.7.3-.9" /><path d="m19.1 12.2.3-.9" />
+          <path d="m19.6 18.7-.4-1" /><path d="m16.8 12.3-.4-1" /><path d="m14.3 16.6 1-.4" /><path d="m20.7 13.8 1-.4" />
+        </svg>
+      ) : (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <circle cx="12" cy="12" r="3" />
         <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
       </svg>
+      )}
     </button>
   );
 }

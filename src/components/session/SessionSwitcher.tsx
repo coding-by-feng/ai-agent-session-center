@@ -13,8 +13,8 @@ import { useUiStore, type SessionSortMode } from '@/stores/uiStore';
 import { useRemoteViewStore } from '@/stores/remoteViewStore';
 import { useRoomStore } from '@/stores/roomStore';
 import { ancestorsOf, roomPathOf, subtreeSessionIds } from '@/lib/roomTree';
-import CentralChipRow from './CentralChipRow';
-import { centralsAllQuiet } from '@/lib/centralChips';
+import SessionChipRow from './SessionChipRow';
+import { centralsAllQuiet, splitQuiet } from '@/lib/centralChips';
 import { roomColor } from '@/lib/roomColor';
 import { roomsInListOrder } from '@/lib/roomOrder';
 import { foldGroups, groupByRoom, groupIdsOf, groupedOrder, mergeGroupOrder, type FrameCardGroup } from '@/lib/builtinFrameGroups';
@@ -152,7 +152,7 @@ export default function SessionSwitcher({
     onSwitch(id);
   }, [onSwitch, currentSession.sessionId, acknowledgeAttention]);
   const cardDisplayMode = useUiStore((s) => s.cardDisplayMode);
-  const toggleCardDisplayMode = useUiStore((s) => s.toggleCardDisplayMode);
+  const setCardDisplayMode = useUiStore((s) => s.setCardDisplayMode);
   const navPosition = useUiStore((s) => s.navPosition);
   const toggleNavPosition = useUiStore((s) => s.toggleNavPosition);
   const maximized = useUiStore((s) => s.maximized);
@@ -411,7 +411,24 @@ export default function SessionSwitcher({
     ? currentSession.projectName
     : null;
   const hasRuntimeChip = resolveRuntimeDisplay(currentSession) !== null;
-  const isCompact = cardDisplayMode === 'compact';
+  const isCompact = cardDisplayMode !== 'detailed';
+  // Chips mode (Dec 23 2026), left rail only: a frame's quiet sessions sit after its cards as one row of chips.
+  const queues = useQueueStore((s) => s.queues);
+  const queuedIds = useMemo(
+    () => new Set([...queues].flatMap(([id, items]) => (items.length > 0 ? [id] : []))),
+    [queues],
+  );
+  const chipsOn = isVertical && cardDisplayMode === 'chips';
+  const withChips = (list: Session[], cards: (list: Session[]) => React.ReactNode, testId = 'session-chip-row') => {
+    if (!chipsOn) return cards(list);
+    const split = splitQuiet(list, { currentId: currentSession.sessionId, attentionIds, queuedIds });
+    return (
+      <>
+        {split.cards.length > 0 && cards(split.cards)}
+        {split.chips.length > 0 && <SessionChipRow sessions={split.chips} onSwitch={handleSwitch} actions testId={testId} />}
+      </>
+    );
+  };
 
   // The built-in frames (CENTRAL, PINNED, RECENT) list second copies of cards that are
   // also in their own rooms (see BuiltinFrame).
@@ -665,8 +682,8 @@ export default function SessionSwitcher({
         computers={remoteComputers}
         computerFilter={computerFilter}
         onComputerFilterChange={setComputerFilter}
-        compact={isCompact}
-        onToggleCompact={toggleCardDisplayMode}
+        cardMode={cardDisplayMode}
+        onCardModeChange={setCardDisplayMode}
         navPosition={navPosition}
         onToggleNavPosition={toggleNavPosition}
         maximized={maximized}
@@ -941,7 +958,7 @@ export default function SessionSwitcher({
                   {item.sessions.length === 0 && <p className={styles.centralEmpty}>No central yet. + starts a Global.</p>}
                   {/* Dec 22 2026: no room line on a central's card; all quiet in the rail, one row of chips. */}
                   {isVertical && centralsAllQuiet(item.sessions, { currentId: currentSession.sessionId, attentionIds })
-                    ? <CentralChipRow sessions={item.sessions} onSwitch={handleSwitch} />
+                    ? <SessionChipRow sessions={item.sessions} onSwitch={handleSwitch} />
                     : copyCards(item.sessions, { showPath: false })}
                 </BuiltinFrame>
               );
@@ -958,7 +975,9 @@ export default function SessionSwitcher({
                   count={item.sessions.length}
                   headerControl={isVertical ? <FrameRoomViewToggle frame="pinned" /> : undefined}
                 >
-                  {pinnedGroups ? roomGroupRows('Pinned', pinnedGroups, pinnedCards) : pinnedCards(item.sessions)}
+                  {pinnedGroups
+                    ? roomGroupRows('Pinned', pinnedGroups, (list) => withChips(list, pinnedCards))
+                    : withChips(item.sessions, pinnedCards)}
                   {computerFilter === 'all' && <RemoteBuiltinCards kind="pinned" vertical={isVertical} />}
                 </BuiltinFrame>
               );
@@ -993,8 +1012,9 @@ export default function SessionSwitcher({
                         card={{ computerId: entry.computerId, computerName: entry.computerName, sessionId: entry.session.id,
                           title: entry.session.title, status: entry.session.status }} />)
                     : canGroupRecent && !recentRoomFlat
-                      ? roomGroupRows('Recent', groupByRoom(item.sessions, roomsListed, 'first'), (list) => copyCards(list, { putDown: true, showPath: false }))
-                      : copyCards(item.sessions, { putDown: true })}
+                      ? roomGroupRows('Recent', groupByRoom(item.sessions, roomsListed, 'first'),
+                          (list) => withChips(list, (l) => copyCards(l, { putDown: true, showPath: false })))
+                      : withChips(item.sessions, (l) => copyCards(l, { putDown: true }))}
                   {computerFilter === 'all' && recentRoomOrder === 'created' && <RemoteBuiltinCards kind="recent" vertical={isVertical} />}
                 </BuiltinFrame>
               );
@@ -1032,8 +1052,7 @@ export default function SessionSwitcher({
                       onMove: (direction) => moveProject(group.key, direction),
                     }}
                   />
-                  {!collapsed &&
-                    group.sessions.map((s) => (
+                  {!collapsed && withChips(group.sessions, (list) => list.map((s) => (
                       <SessionTabCard
                         key={s.sessionId}
                         session={s}
@@ -1043,7 +1062,7 @@ export default function SessionSwitcher({
                         index={sessionIndexMap.get(s.sessionId) ?? 0}
                         needsAttention={s.sessionId !== currentSession.sessionId && attentionIds.has(s.sessionId)}
                       />
-                    ))}
+                    )))}
                 </div>
               );
             }
@@ -1214,8 +1233,7 @@ export default function SessionSwitcher({
                       <span className={styles.roomCollapsedCount}>{item.subtreeCount ?? item.sessions.length}</span>
                     )}
                   </div>
-                  {!collapsed &&
-                    item.sessions.map((s) => (
+                  {!collapsed && withChips(item.sessions, (list) => list.map((s) => (
                       <SessionTabCard
                         key={s.sessionId}
                         session={s}
@@ -1225,7 +1243,7 @@ export default function SessionSwitcher({
                         index={sessionIndexMap.get(s.sessionId) ?? 0}
                         needsAttention={s.sessionId !== currentSession.sessionId && attentionIds.has(s.sessionId)}
                       />
-                    ))}
+                    )))}
                 </div>
               );
             }

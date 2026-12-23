@@ -49,6 +49,7 @@ export const CLOUD_CALLS_PER_MINUTE = 20;
 /** The rule sentences every P6 description is built from (Ruling 65: Codex never shows its model the instructions). */
 export const CLOUD_RULES = Object.freeze({
   global: 'Only a global central may do this; a room or project central is DENIED.',
+  globalOrSelf: 'Only a global central or a plain session’s own seat may do this; a room or project central is DENIED.',
   waits: 'It waits for the person on the Mac first (an AASC card): NEEDS_CONFIRMATION means call confirm_wait with data.confirmId.',
   ownPlan: 'Only a plan you made yourself in the last 30 minutes.',
   ownJob: 'Only a job you started yourself (in the last 24 hours).',

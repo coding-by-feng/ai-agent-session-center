@@ -591,6 +591,15 @@
   margin-bottom: 16px;
 }
 
+/* Dec 23 2026: one line pointing a new install at the skill suites (Getting started on LIVE). */
+.nextHint {
+  margin: 16px auto 0;
+  max-width: 320px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  overflow-wrap: break-word;
+}
+
 .browserLink {
   font-size: 11px;
   color: var(--text-secondary);

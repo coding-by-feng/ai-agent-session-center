@@ -2,7 +2,6 @@ import HostedConnectionMenu from '@/components/hosted/HostedConnectionMenu';
 import { useState, useCallback, useRef } from 'react';
 import { SettingsButton } from '@/components/settings/SettingsPanel';
 import DevicePresenceChip from './DevicePresenceChip';
-import UserCenterButton from './UserCenterButton';
 import MemoryChip from './MemoryChip';
 import AttentionBell from './AttentionBell';
 import CallAascButton from './CallAascButton';
@@ -277,7 +276,6 @@ export default function Header() {
             dialogs, snapshot files). A phone never gets this header: it has the
             phone app (AASC-48). */}
         {!IS_LITE && <WorkspaceButtons />}
-        {!IS_LITE && <UserCenterButton />}
         <SettingsButton />
         <ExitButton />
       </div>

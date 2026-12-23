@@ -209,19 +209,21 @@ export default function DevicePresenceChip({ chipless = false }: DevicePresenceC
     };
   }, [open, place, placeInCorner, chipless, closeFromKeyboard]);
 
-  // User Center opens the local settings side, not the computer switcher.
+  // Settings › Account's "Devices and security" opens the local settings side, not the computer switcher.
+  // The chip-less copy answers too (Dec 23 2026): with the header hidden it is the only chip mounted.
   useEffect(() => {
-    if (!isMac || chipless) return;
+    if (!isMac) return;
     const openSettings = () => {
       returnTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       takeFocus.current = true;
+      if (chipless) placeInCorner();
       setPart('this-computer');
       setArrival(false);
       setOpen(true);
     };
     document.addEventListener(OPEN_DEVICE_SETTINGS, openSettings);
     return () => document.removeEventListener(OPEN_DEVICE_SETTINGS, openSettings);
-  }, [isMac, chipless]);
+  }, [isMac, chipless, placeInCorner]);
 
   // The `switchDevice` key. setState from a listener's callback, never from the effect's own body.
   useEffect(() => {

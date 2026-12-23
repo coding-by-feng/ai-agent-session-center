@@ -8,19 +8,21 @@
  * up), so it pushes the board down instead of covering it, and the top bar's
  * sideways scroll cannot clip it.
  */
-import { useId, useState } from 'react';
+import { lazy, Suspense, useId, useState } from 'react';
 import { guideSteps, nextGuideStep, type GuideStep, type GuideStepId } from '@/lib/firstRunGuide';
 import { highlightGuideTarget } from '@/lib/guideHighlight';
 import { openSessionPanel } from '@/lib/liveSession';
 import { IS_LITE } from '@/lib/edition';
-import { skillsStepOffered } from '@/lib/skillSuites';
+import { SKILL_SUITES_MODAL, skillsStepOffered } from '@/lib/skillSuites';
 import { useUiStore } from '@/stores/uiStore';
-import SkillSuitesDialog, { SKILL_SUITES_MODAL } from '@/components/resources/SkillSuitesDialog';
 import { useFirstRunGuideStore } from '@/stores/firstRunGuideStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import Button from '@/components/ui/Button';
 import IconButton from '@/components/ui/IconButton';
 import styles from '@/styles/modules/FirstRunGuide.module.css';
+
+// Dec 23 2026: the dialog and its catalog load only when the suites open, never with the LIVE page.
+const SkillSuitesDialog = lazy(() => import('@/components/resources/SkillSuitesDialog'));
 
 const SKILLS = skillsStepOffered(IS_LITE);
 const STEPS = guideSteps(IS_LITE, { skills: SKILLS });
@@ -33,6 +35,7 @@ interface FirstRunGuideProps {
 export default function FirstRunGuide({ firstSessionId }: FirstRunGuideProps) {
   const done = useFirstRunGuideStore((s) => s.done);
   const dismiss = useFirstRunGuideStore((s) => s.dismiss);
+  const suitesOpen = useUiStore((s) => s.activeModal === SKILL_SUITES_MODAL);
   const [picked, setPicked] = useState<GuideStepId | null>(null);
   const headingId = useId();
 
@@ -41,7 +44,7 @@ export default function FirstRunGuide({ firstSessionId }: FirstRunGuideProps) {
   const doneCount = STEPS.filter((s) => done.has(s.id)).length;
 
   const showMe = () => {
-    // Skills (Dec 8 2026) has no control to ring: Show me opens the suites.
+    // Skills (Dec 8 2026) has no control to ring: its button (Choose skills…) opens the suites.
     if (shown.target === 'skills') {
       useUiStore.getState().openModal(SKILL_SUITES_MODAL);
       return;
@@ -99,9 +102,13 @@ export default function FirstRunGuide({ firstSessionId }: FirstRunGuideProps) {
         <p className={styles.text}>
           <strong className={styles.lead}>{shown.lead}:</strong> {shown.text}
         </p>
-        <Button size="sm" onClick={showMe}>Show me</Button>
+        <Button size="sm" onClick={showMe}>{shown.target === 'skills' ? 'Choose skills…' : 'Show me'}</Button>
       </div>
-      {SKILLS && <SkillSuitesDialog />}
+      {SKILLS && suitesOpen && (
+        <Suspense fallback={null}>
+          <SkillSuitesDialog />
+        </Suspense>
+      )}
     </section>
   );
 }

@@ -514,3 +514,47 @@ describe('Always allow: a standing grant (Dec 4 2026)', () => {
   });
 });
 
+describe('a tool that asks every time (Dec 23 2026: central_create)', () => {
+  it('opens a card with no Always allow, even with a grant on record', async () => {
+    const ask = askTool();
+    const every = { ...ask, def: { ...ask.def, askEveryTime: true } };
+    const grants: GrantStore = { has: () => true, add: () => false, remove: () => false, list: () => [] };
+    const g = world({ ask: every, grants });
+    const p = g.call(every.def, { id: 'w1' });
+    await settle(p);
+    expect(g.book.pending()).toHaveLength(1);
+    expect(g.book.pending()[0].once).toBe(true);
+    expect(every.runs).toEqual([]);
+  });
+});
+
+describe('a plain session’s own seat and Sync now (Dec 23 2026: the /aasc-sync skill)', () => {
+  const syncLike = (): AskStub => {
+    const ask = askTool(() => ({ summary: 'AASC Cloud: sync 2 resources as a@b', detail: SECRET_DETAIL, targetSessionId: null }));
+    return { ...ask, def: { ...ask.def, name: 'cloud_sync_now', toolset: 'cloud', risk: 'outward' as const } };
+  };
+  const selfSeat = (g: ReturnType<typeof world>) =>
+    g.deps.registry.mint({ kind: 'self', scopeRef: 'term-w1', cli: 'claude', permissionMode: null }).centralId;
+
+  it('always opens the card on the Mac, even with a grant on record for that seat', async () => {
+    const grants: GrantStore = { has: () => true, add: () => false, remove: () => false, list: () => [] };
+    const sync = syncLike();
+    const g = world({ ask: sync, grants });
+    const p = g.call(sync.def, { id: 'x' }, selfSeat(g));
+    await settle(p);
+    expect(g.book.pending()).toHaveLength(1);
+    // The card names the session that asks (it reads 'Session “<title>”' on the Mac).
+    expect(g.book.pending()[0].fromSessionId).toBe('w1');
+    expect(sync.runs).toEqual([]);
+  });
+
+  it('with only a phone connected it is NO_WINDOW: a phone cannot answer a sync card', async () => {
+    const sync = syncLike();
+    const g = world({ ask: sync, presence: macClosed() });
+    const err = await failureOf(g.call(sync.def, { id: 'x' }, selfSeat(g)));
+    expect(err.code).toBe('NO_WINDOW');
+    expect(g.book.pending()).toEqual([]);
+    expect(sync.runs).toEqual([]);
+  });
+});
+

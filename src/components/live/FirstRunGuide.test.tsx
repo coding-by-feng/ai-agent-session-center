@@ -12,6 +12,8 @@ vi.mock('@/lib/liveSession', () => ({ openSessionPanel: (id: string) => openPane
 import FirstRunGuide from './FirstRunGuide';
 import { useFirstRunGuideStore } from '@/stores/firstRunGuideStore';
 import { useSessionStore } from '@/stores/sessionStore';
+import { useUiStore } from '@/stores/uiStore';
+import { SKILL_SUITES_MODAL } from '@/lib/skillSuites';
 import type { GuideStepId } from '@/lib/firstRunGuide';
 
 function setDone(...ids: GuideStepId[]) {
@@ -23,7 +25,9 @@ beforeEach(() => {
   openPanel.mockClear();
   localStorage.clear();
   useSessionStore.setState({ selectedSessionId: null });
-  setDone('start');
+  useUiStore.setState({ activeModal: null });
+  // Skills (first since Dec 23 2026) and Start done: the steps below are about the rest.
+  setDone('skills', 'start');
 });
 
 const card = () => screen.getByRole('region', { name: /getting started/i });
@@ -31,7 +35,7 @@ const card = () => screen.getByRole('region', { name: /getting started/i });
 describe('FirstRunGuide', () => {
   it('names itself with its progress and shows the next step in one line', () => {
     render(<FirstRunGuide firstSessionId="s1" />);
-    expect(card()).toHaveTextContent(/1 of 5/);
+    expect(card()).toHaveTextContent(/2 of 6/);
     expect(screen.getByText(/click its card/i)).toBeInTheDocument();
   });
 
@@ -46,8 +50,8 @@ describe('FirstRunGuide', () => {
 
   it('moves on by itself when a step is done', () => {
     render(<FirstRunGuide firstSessionId="s1" />);
-    setDone('start', 'open');
-    expect(card()).toHaveTextContent(/2 of 5/);
+    setDone('skills', 'start', 'open');
+    expect(card()).toHaveTextContent(/3 of 6/);
     expect(screen.getByRole('button', { name: /^Queue/ })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText(/line up/i)).toBeInTheDocument();
   });
@@ -89,5 +93,19 @@ describe('FirstRunGuide', () => {
     render(<FirstRunGuide firstSessionId="s1" />);
     fireEvent.click(screen.getByRole('button', { name: /close the getting-started guide/i }));
     expect(useFirstRunGuideStore.getState().closed).toBe(true);
+  });
+
+  // Dec 23 2026: Skills comes first on a new install, and its button opens the suites.
+  it('a new install starts on Skills, whose button opens the suites', async () => {
+    setDone();
+    render(<FirstRunGuide firstSessionId="s1" />);
+    const chips = screen.getAllByRole('listitem').map((li) => li.textContent?.replace(/^\d/, ''));
+    expect(chips[0]).toBe('Skills');
+    expect(screen.getByText(/skills for your work/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show me' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Choose skills…' }));
+    expect(useUiStore.getState().activeModal).toBe(SKILL_SUITES_MODAL);
+    expect(highlight).not.toHaveBeenCalled();
+    expect(await screen.findByRole('dialog', { name: 'Skill suites' })).toBeInTheDocument();
   });
 });

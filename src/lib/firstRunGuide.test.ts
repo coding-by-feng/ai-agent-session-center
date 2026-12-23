@@ -21,7 +21,7 @@ describe('guideSteps', () => {
   it('walks the main features in order: start, open, queue, rooms, the other tabs', () => {
     expect(guideSteps(false).map((s) => s.id)).toEqual(['start', 'open', 'queue', 'room', 'tabs']);
     expect(BASE_GUIDE_STEP_IDS).toEqual(['start', 'open', 'queue', 'room', 'tabs']);
-    expect(GUIDE_STEP_IDS).toEqual([...BASE_GUIDE_STEP_IDS, 'skills']);
+    expect(GUIDE_STEP_IDS).toEqual(['skills', ...BASE_GUIDE_STEP_IDS]);
   });
 
   it('points each step at a real control', () => {
@@ -121,11 +121,13 @@ describe('ringsEveryTarget', () => {
 // Dec 8 2026: a sixth step, Skills, once AASC ships a skill suite (lib/skillSuites.ts).
 describe('the Skills step', () => {
   const done = (...ids: Parameters<typeof isGuideComplete>[0] extends ReadonlySet<infer T> ? T[] : never) => new Set(ids);
-  it('is shown only when asked for, last, and opens the suites', () => {
+  // Dec 23 2026: first, so a new install is offered skills for its work before anything else.
+  it('is shown only when asked for, first, and opens the suites', () => {
     expect(guideSteps(false).some((s) => s.id === 'skills')).toBe(false);
     const steps = guideSteps(false, { skills: true });
-    expect(steps.at(-1)).toMatchObject({ id: 'skills', chip: 'Skills', target: 'skills' });
-    expect(activeGuideStepIds(true)).toEqual([...BASE_GUIDE_STEP_IDS, 'skills']);
+    expect(steps[0]).toMatchObject({ id: 'skills', chip: 'Skills', target: 'skills', lead: 'Skills for your work' });
+    expect(steps[0].text).toMatch(/by industry/);
+    expect(activeGuideStepIds(true)).toEqual(['skills', ...BASE_GUIDE_STEP_IDS]);
   });
 
   it('a hidden Skills step never holds the guide open; a shown one must be done', () => {

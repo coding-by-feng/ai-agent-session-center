@@ -3,7 +3,8 @@
 // `cloud_sync_set` stops or resumes syncing one resource on this Mac. Filed under `cloud` by cloudP6.ts.
 //
 // Each changes what the account or ~/.claude and ~/.codex hold, so each is for a global central only (P6-4) and within
-// the call budget (P6-15). A sync leaves the Mac and writes into ~/.claude and ~/.codex, so it is `outward`: its card is
+// the call budget (P6-15). Since Dec 23 2026 a plain session's own seat may also call `cloud_sync_now` (the /aasc-sync
+// skill): it still waits for the person on its sync card, every time. A sync leaves the Mac and writes into ~/.claude and ~/.codex, so it is `outward`: its card is
 // made from the sync list read as the account the person reviews (cloudWrite.ts `reviewAccount`, P6-6), and says what
 // would move by the route's own rules (main server/cloud/resourceJobs.ts `syncNow`): a change here or a conflict chosen
 // "mine" goes up; a newer cloud copy, a resource only in the cloud or a conflict chosen "cloud" comes down; memory only
@@ -55,6 +56,14 @@ const RESOURCE = CanonicalCloudIdSchema.describe('A cloud resource id, as cloud_
 /** Only a global central changes what the account holds (P6-4). */
 const globalOnly = (ctx: ToolContext): void =>
   assertGlobal(ctx, 'changes what this Mac holds in AASC Cloud', 'the cloud account, ~/.claude and ~/.codex belong to the whole Mac');
+
+/**
+ * Sync now also for a plain session's own seat (Dec 23 2026, the /aasc-sync skill): it is the person's own session, and
+ * the tool is outward, so its sync card waits for the person every time. A room or project central stays DENIED.
+ */
+const globalOrSelfOnly = (ctx: ToolContext): void => {
+  if (ctx.central.kind !== 'self') globalOnly(ctx);
+};
 
 const BUDGET_WORDS = 'At most 20 cloud changes a minute (BUDGET).';
 
@@ -327,7 +336,7 @@ const cloudSyncNow = defineTool({
     `allows, not as it was when the card was made. ${DEPENDENCY_WORDS} A ` +
     'conflict moves only with a choice (choices: mine uploads this Mac’s copy, cloud downloads the cloud’s); a memory ' +
     'resource only when listed in memory; with only, nothing else moves. Stopped, removed and blocked resources never ' +
-    `move. cloud_sync_status shows the list first. ${CLOUD_RULES.global} ${CLOUD_RULES.waits} The card shows what ` +
+    `move. cloud_sync_status shows the list first. ${CLOUD_RULES.globalOrSelf} ${CLOUD_RULES.waits} The card shows what ` +
     'moves, which way, what it replaces, and the account; it runs only as that account, and if the list or the account ' +
     `changes before the person allows it nothing runs (call it again). ${CLOUD_RULES.job} It answers up to two jobs (an ` +
     'upload and a download) in data.jobIds, with their steps, and what it left out, with why, in data.skipped. If a ' +
@@ -345,7 +354,7 @@ const cloudSyncNow = defineTool({
     memory: z.array(RESOURCE).max(IDS_MAX).optional().describe('Memory resources that may sync this time; any other memory stays.'),
   },
   async confirm(args, ctx): Promise<ConfirmAsk> {
-    globalOnly(ctx);
+    globalOrSelfOnly(ctx);
     spendCloudCall(ctx);
     const account = await reviewAccount(ctx);
     const review = syncReview(await readSyncList(ctx, account.binding), args);

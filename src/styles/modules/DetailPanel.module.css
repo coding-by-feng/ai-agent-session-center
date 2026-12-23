@@ -3694,6 +3694,27 @@
 .centralChipName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (pointer: coarse) { .centralChip { min-height: 44px; } }
 @media (prefers-reduced-motion: reduce) { .centralChip { transition: none; } }
+/* Chips mode (Dec 23 2026, SessionChipRow with actions): the agent mark leads, and Kill shows over the chip's right
+   end on hover or focus. It is absolute, so showing it moves nothing; with no hover (touch) it stays hidden: the
+   chip opens the session, whose card has Kill. */
+.sessionChipHost { position: relative; display: inline-flex; max-width: 100%; min-width: 0; }
+.sessionChipTrigger { display: inline-flex; max-width: 100%; min-width: 0; }
+.sessionChipHost .sessionTabCli { display: inline-flex; flex-shrink: 0; color: var(--text-secondary); }
+.sessionChipKillSlot {
+  position: absolute;
+  top: 50%;
+  right: 3px;
+  z-index: 4;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-50%);
+  transition: opacity 150ms;
+}
+.sessionChipHost:hover .sessionChipKillSlot,
+.sessionChipHost:focus-within .sessionChipKillSlot { opacity: 1; pointer-events: auto; }
+.sessionChipKillSlot .sessionTabKill { width: 20px; height: 20px; border-radius: 10px; }
+@media (hover: none) { .sessionChipKillSlot { display: none; } }
+@media (prefers-reduced-motion: reduce) { .sessionChipKillSlot { transition: none; } }
 
 /* Dec 16 2026: CENTRAL with no central running: one line pointing at the header's + (BuiltinSeats). */
 .centralEmpty {

@@ -15,6 +15,7 @@ import { useMemo } from 'react';
 import Menu, { type MenuSection } from '@/components/ui/Menu';
 import {
   ActivityViewIcon,
+  ChipsModeIcon,
   CompactModeIcon,
   DetailedModeIcon,
   DockLeftIcon,
@@ -25,7 +26,7 @@ import {
   ViewIcon,
 } from '@/components/ui/icons';
 import { STATUS_COLORS, STATUS_LEGEND } from '@/lib/sessionStatusStyle';
-import type { SessionSortMode } from '@/stores/uiStore';
+import type { CardDisplayMode, SessionSortMode } from '@/stores/uiStore';
 import type { Room } from '@/stores/roomStore';
 import { computerFilterOf, type ComputerFilter } from '@/lib/remoteStrip';
 import styles from '@/styles/modules/SessionViewMenu.module.css';
@@ -60,8 +61,8 @@ export interface SessionViewMenuProps {
   computers?: readonly { id: string; name: string }[];
   computerFilter?: ComputerFilter;
   onComputerFilterChange?: (filter: ComputerFilter) => void;
-  compact: boolean;
-  onToggleCompact: () => void;
+  cardMode: CardDisplayMode;
+  onCardModeChange: (mode: CardDisplayMode) => void;
   navPosition: 'top' | 'left';
   onToggleNavPosition: () => void;
   maximized: boolean;
@@ -79,8 +80,8 @@ export default function SessionViewMenu({
   computers = NO_COMPUTERS,
   computerFilter = 'all',
   onComputerFilterChange,
-  compact,
-  onToggleCompact,
+  cardMode,
+  onCardModeChange,
   navPosition,
   onToggleNavPosition,
   maximized,
@@ -144,8 +145,19 @@ export default function SessionViewMenu({
         id: 'cards',
         title: 'Cards',
         items: [
-          { kind: 'radio' as const, id: 'cards-detailed', label: 'Detailed', icon: <DetailedModeIcon />, checked: !compact, onSelect: () => { if (compact) onToggleCompact(); } },
-          { kind: 'radio' as const, id: 'cards-compact', label: 'Compact', icon: <CompactModeIcon />, checked: compact, onSelect: () => { if (!compact) onToggleCompact(); } },
+          ...([
+            ['detailed', 'Detailed', <DetailedModeIcon key="i" />],
+            ['compact', 'Compact', <CompactModeIcon key="i" />],
+            // Dec 23 2026: compact, and in the left rail a quiet session is a one-line chip.
+            ['chips', 'Chips', <ChipsModeIcon key="i" />],
+          ] as const).map(([value, label, icon]) => ({
+            kind: 'radio' as const,
+            id: `cards-${value}`,
+            label,
+            icon,
+            checked: cardMode === value,
+            onSelect: () => { if (cardMode !== value) onCardModeChange(value); },
+          })),
         ],
       },
       {
@@ -166,7 +178,7 @@ export default function SessionViewMenu({
         ],
       },
     ];
-  }, [mode, onModeChange, rooms, filtering, selectedRoomIds, onToggleRoom, onClearRooms, computers, computerFilter, onComputerFilterChange, compact, onToggleCompact, navPosition, onToggleNavPosition, maximized, onToggleMaximized]);
+  }, [mode, onModeChange, rooms, filtering, selectedRoomIds, onToggleRoom, onClearRooms, computers, computerFilter, onComputerFilterChange, cardMode, onCardModeChange, navPosition, onToggleNavPosition, maximized, onToggleMaximized]);
 
   const state = [
     VIEW_LABELS[mode],

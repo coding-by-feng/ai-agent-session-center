@@ -39,7 +39,8 @@ export interface PendingFileChooser {
   kind?: 'dir';
 }
 
-export type CardDisplayMode = 'detailed' | 'compact';
+/** 'chips' (Dec 23 2026, the default): compact cards, and in the left rail a quiet session is a one-line chip. */
+export type CardDisplayMode = 'detailed' | 'compact' | 'chips';
 
 /** Prompt Queue (QueueTab) layout: 'list' (the original row layout) or 'card'
  *  (a wrapping grid, the default since Aug 2026). Both drag to reorder with the
@@ -194,7 +195,7 @@ interface UiState {
     kind?: 'dir',
   ) => void;
   clearFileChooser: () => void;
-  toggleCardDisplayMode: () => void;
+  setCardDisplayMode: (mode: CardDisplayMode) => void;
   setQueueViewMode: (mode: QueueViewMode) => void;
   setProjectViewMode: (mode: ProjectViewMode) => void;
   setNavPosition: (pos: NavPosition) => void;
@@ -229,12 +230,13 @@ interface UiState {
   markFocusedAiPopupOpened: () => void;
 }
 
-/** Session cards start Compact (Nov 13 2026; was Detailed): only a saved 'detailed' keeps Detailed. */
+/** Session cards start as Chips (Dec 23 2026; Compact from Nov 13, Detailed before): a saved choice is kept. */
 function loadCardDisplayMode(): CardDisplayMode {
   try {
-    return localStorage.getItem('card-display-mode') === 'detailed' ? 'detailed' : 'compact';
+    const saved = localStorage.getItem('card-display-mode');
+    return saved === 'detailed' || saved === 'compact' ? saved : 'chips';
   } catch {
-    return 'compact';
+    return 'chips';
   }
 }
 
@@ -522,16 +524,14 @@ export const useUiStore = create<UiState>((set) => ({
   openFileChooser: (filePath, projectPath, anchor, hostProjectPath, kind) =>
     set({ pendingFileChooser: { filePath, projectPath, anchor, ...(hostProjectPath !== undefined ? { hostProjectPath } : {}), ...(kind ? { kind } : {}) } }),
   clearFileChooser: () => set({ pendingFileChooser: null }),
-  toggleCardDisplayMode: () =>
-    set((s) => {
-      const next: CardDisplayMode = s.cardDisplayMode === 'detailed' ? 'compact' : 'detailed';
-      try {
-        localStorage.setItem('card-display-mode', next);
-      } catch {
-        /* ignore */
-      }
-      return { cardDisplayMode: next };
-    }),
+  setCardDisplayMode: (mode) => {
+    try {
+      localStorage.setItem('card-display-mode', mode);
+    } catch {
+      /* ignore */
+    }
+    set({ cardDisplayMode: mode });
+  },
   setQueueViewMode: (mode) =>
     set(() => {
       try {

@@ -24,6 +24,7 @@ import {
 } from '../../server/mcp/policy.js';
 import { allTools, type ToolContext, type ToolResult } from '../../server/mcp/registry.js';
 import { isInScope } from '../../server/mcp/scope.js';
+import { parentRoomIdOf } from '../../server/mcp/subRoomCentral.js';
 import { ALL_TOOLSETS, ToolError, WAITS_FOR_PERSON, type CentralKind, type CentralRecord } from '../../server/mcp/types.js';
 import { createWorkerRegistry, workersFor, type WorkerRegistry } from '../../server/mcp/workers.js';
 import { fakeBus } from './centralFixtures.js';
@@ -263,6 +264,8 @@ export function makeCtx(opts: CtxOptions = {}): Harness {
     controller: opts.controller ?? (() => null),
     isLocked: (id: string) => ledger.isLocked(id),
     isOpsTerminal: opts.isOpsTerminal ?? (() => false),
+    // As callContext.ts: a room central hands down to its sub-room's central (Dec 14 2026).
+    parentRoomId: (roomId: string) => parentRoomIdOf(rooms, roomId),
     now,
   });
   const ctx: ToolContext = {

@@ -6,7 +6,7 @@
  *
  *   Library · Projects · Machines                ☁ kason-mac   ⟳ Rescan
  */
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import Button from '@/components/ui/Button';
 import EmptyState from '@/components/ui/EmptyState';
 import Modal from '@/components/ui/Modal';
@@ -16,13 +16,9 @@ import type { CloudStatus } from '@/types/cloud';
 import styles from '@/styles/modules/CloudResources.module.css';
 import { useCloudSession } from './cloudSession';
 
-import { PAGE_CENTER, REQUEST_USER_CENTER } from '@/components/layout/userCenterEvents';
-import { usePresenceStore, isLocalDevice } from '@/stores/presenceStore';
-import { getClientId } from '@/lib/deviceIdentity';
-import { IS_LITE } from '@/lib/edition';
-import { hostedParent } from '@/lib/hosted';
+import { useAccountOffered } from '@/components/settings/accountOffered';
+import { lendPageCloudSession, returnPageCloudSession } from './pageCloudSession';
 
-const UserCenter = IS_LITE ? null : lazy(() => import('@/components/layout/UserCenter'));
 const CloudAccountPanel = lazy(() => import('./CloudAccountPanel'));
 
 export const CLOUD_ACCOUNT_MODAL_ID = 'cloud-account';
@@ -49,26 +45,27 @@ export default function CloudAccountButton({
   /** What the button says instead of the device name (AGENDA says whether its tasks sync). */
   label?: { text: string; spoken: string };
 }) {
-  const { status, loaded, error } = useCloudSession();
+  const session = useCloudSession();
+  const { status, loaded, error } = session;
   const activeModal = useUiStore((s) => s.activeModal);
   const openModal = useUiStore((s) => s.openModal);
-  // The header reuses this page's provider rather than creating a second
-  // status poll or applying a change outside the page's account epoch.
-  const local = usePresenceStore((s) => isLocalDevice(s.devices, getClientId()));
-  const allowCenter = !IS_LITE && local && !hostedParent();
+  // Settings › Account borrows this page's session rather than starting a second status poll or
+  // acting outside the page's account epoch (Dec 23 2026; it was the User Center's claim event).
+  const offered = useAccountOffered();
+  const [owner] = useState(() => Symbol('page-cloud-session'));
   useEffect(() => {
-    if (!allowCenter) return;
-    const claim = (event: Event) => {
-      event.preventDefault();
-      openModal(PAGE_CENTER);
-    };
-    document.addEventListener(REQUEST_USER_CENTER, claim);
-    return () => {
-      document.removeEventListener(REQUEST_USER_CENTER, claim);
-      const ui = useUiStore.getState();
-      if (ui.activeModal === PAGE_CENTER) ui.closeModal();
-    };
-  }, [allowCenter, openModal]);
+    if (offered) lendPageCloudSession(owner, session);
+    else returnPageCloudSession(owner);
+  }, [offered, owner, session]);
+  useEffect(() => () => returnPageCloudSession(owner), [owner]);
+  // Settings › Account can change what this page shows (AGENDA's "tasks sync" label): when Settings
+  // closes, run the page's onClose as the account dialog does, so it re-reads at once, not at its next poll.
+  const settingsOpen = activeModal === 'settings';
+  const wasSettingsOpen = useRef(settingsOpen);
+  useEffect(() => {
+    if (wasSettingsOpen.current && !settingsOpen && offered) onClose?.();
+    wasSettingsOpen.current = settingsOpen;
+  }, [settingsOpen, offered, onClose]);
   const words = label ?? accountWords(status, loaded, Boolean(error));
   return (
     <>
@@ -82,9 +79,6 @@ export default function CloudAccountButton({
       >
         <span className={styles.accountName}>{words.text}</span>
       </Button>
-      {UserCenter && allowCenter && activeModal === PAGE_CENTER && (
-        <Suspense fallback={null}><UserCenter inPage onClose={onClose} /></Suspense>
-      )}
       {activeModal === CLOUD_ACCOUNT_MODAL_ID && (
         // .dialog caps it at the window's height and scrolls inside: the account panel is taller
         // than most windows, and Modal alone let its title and close button run off the top.

@@ -327,7 +327,7 @@ async function gate(
   // "Always allow" (grants.ts): the person said yes to this central calling this tool, for good. Only the card is
   // skipped; the tool's own rails already ran or run as for any call. Never for an outward tool. Dec 16 2026: a plain
   // session's seat too (the person's choice), for that session and that action; its `selfAsk` rails ran just above.
-  if (grantableRisk(tool.risk) && grantsOf(run.deps).has(run.centralId, tool.name)) {
+  if (grantableRisk(tool.risk) && tool.askEveryTime !== true && grantsOf(run.deps).has(run.centralId, tool.name)) {
     audit.granted(ask.summary, ask.targetSessionId ?? null);
     person.allowed = true;
     person.answeredOn = null;
@@ -353,8 +353,9 @@ async function gate(
     targetSessionId: ask.targetSessionId ?? null,
     fingerprint: ask.fingerprint ?? null,
     fromSessionId: selfCardOf(ctx.central, ctx.sessions())?.sessionId ?? null,
-    // Dec 16 2026: a plain session's card offers Always allow too (no longer `once`).
-    once: false,
+    // Dec 16 2026: a plain session's card offers Always allow too (no longer `once`). Dec 23 2026: not for a tool that
+    // asks every time (`askEveryTime`, central_create).
+    once: tool.askEveryTime === true,
   });
   audit.asked(record);
   const state = await book.wait(record.confirmId, run.centralId, ASK_WAIT_MS, ctx.signal);

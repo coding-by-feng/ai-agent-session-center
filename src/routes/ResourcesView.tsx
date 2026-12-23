@@ -81,7 +81,8 @@ import CloudAccountButton, { CLOUD_ACCOUNT_MODAL_ID } from '@/components/resourc
 import { useResourceUsage } from '@/components/resources/useResourceUsage';
 import { isUsageCounted, readResourceSort, sortByUses } from '@/lib/resourceUsage';
 import { RESTORE_WINDOW_MS, UNINSTALL_MODAL_ID, UninstallDialog } from '@/components/resources/UninstallControls';
-import SkillSuitesDialog, { SKILL_SUITES_MODAL } from '@/components/resources/SkillSuitesDialog';
+import SkillSuitesDialog from '@/components/resources/SkillSuitesDialog';
+import { SKILL_SUITES_MODAL } from '@/lib/skillSuites';
 import styles from '@/styles/modules/Resources.module.css';
 import lib from '@/styles/modules/ResourceLibrary.module.css';
 

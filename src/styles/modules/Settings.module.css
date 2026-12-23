@@ -4,7 +4,11 @@
    sound controls, label settings, hook density, API key
    ============================================================ */
 
-.panel { min-height: 0; max-width: 780px; overflow-y: auto; }
+/* One scroll area (Dec 23 2026): the search and tabs stay put and only the tab's content scrolls.
+   It was a 72vh box inside this scrolling panel, so a short window showed two scrollbars. */
+.panel { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; max-width: 780px; overflow: hidden; }
+.panel > * { flex-shrink: 0; }
+.panel > .tabBody { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 0; }
 
 /* Override Modal's default max-width: 400px */
 .settingsModal { max-width: 780px; width: 95vw; max-height: calc(100dvh - 32px); display: flex; flex-direction: column; }

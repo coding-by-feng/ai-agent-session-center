@@ -345,7 +345,7 @@ function reserveSlot(ctx: ToolContext, registry: WorkerRegistry, deps: OpenWorke
   };
 }
 
-function assertPlanBudget(cli: CliKind, deps: OpenWorkerDeps): void {
+export function assertPlanBudget(cli: CliKind, deps: OpenWorkerDeps): void {
   const pct = deps.planWindowPct(cli);
   if (pct !== null && pct > PLAN_WINDOW_MAX_PCT) {
     throw new ToolError(

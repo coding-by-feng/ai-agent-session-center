@@ -238,6 +238,7 @@ describe('CLOUD_RULES', () => {
   it('holds the rule sentences the P6 descriptions are built from (Ruling 65)', () => {
     expect(CLOUD_RULES).toEqual({
       global: 'Only a global central may do this; a room or project central is DENIED.',
+      globalOrSelf: 'Only a global central or a plain session’s own seat may do this; a room or project central is DENIED.',
       waits: 'It waits for the person on the Mac first (an AASC card): NEEDS_CONFIRMATION means call confirm_wait with data.confirmId.',
       ownPlan: 'Only a plan you made yourself in the last 30 minutes.',
       ownJob: 'Only a job you started yourself (in the last 24 hours).',
