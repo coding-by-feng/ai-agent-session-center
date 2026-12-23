@@ -1,3 +1,4 @@
+import { hostedAcp } from '../server/hostedAcp.js';
 import { createHostedContinuationRouter } from '../server/hostedContinuation.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHmac, randomUUID } from 'node:crypto';
@@ -177,6 +178,7 @@ beforeEach(async () => {
       },
     }),
   );
+  app.use('/api/workspace/acp',authMiddleware,hostedAcp(config,{AASC_ACP_BINARY:join(process.cwd(),'test/fixtures/acp-agent.cjs'),AASC_ACP_PROJECT:dir}).router);
   app.use('/api/workspace/continuation',authMiddleware,createHostedContinuationRouter(config,(_req,id)=>id==='visible-session'));
   app.get('/api/private' , authMiddleware, (req, res) => res.json({ local: isLocalRequest(req) }));
   server = createServer(app);
@@ -825,3 +827,28 @@ describe('server-confirmed recovery without a running app bundle', () => {
     expect((await call('/hosted/logout-receipt.js?requestId=bad')).status).toBe(400);
   });
 });
+
+it('ACP accepts the owner in another browser and on paired desktop, refuses admin and an old owner',async()=>{
+ const launch=async(patch={})=>(await call('/hosted/launch',{ticket:ticket(patch)})).headers['set-cookie']![0].split(';')[0]
+ const first=await launch()
+ const other=await launch({edition:'lite'})
+ const desktop=createComputerToken('desktop-acp',getTokenHostedIdentity(first.split('=')[1])!)
+ const post=(json:object,credentials:{cookie?:string;bearer?:string;origin?:string})=>call('/api/workspace/acp',{json,origin:env.AASC_HOSTED_RUNTIME_ORIGIN,...credentials})
+ const started=await post({action:'start'},{cookie:first})
+ expect(started.status).toBe(200)
+ const id=JSON.parse(started.body).id
+ const poll={action:'poll',id}
+ expect((await post(poll,{cookie:other})).status).toBe(200)
+ expect((await post(poll,{cookie:first,origin:'https://wrong.example'})).status).toBe(403)
+ expect((await post(poll,{bearer:desktop})).status).toBe(404)
+ const paired=await post({action:'start'},{bearer:desktop})
+ expect(paired.status).toBe(200)
+ await post({action:'close',id:JSON.parse(paired.body).id},{bearer:desktop})
+ const admin=await launch({sub:'staff:one',accessMode:'admin',adminGrant:randomUUID()})
+ expect((await post(poll,{cookie:admin})).status).toBe(403)
+ expect((await post({action:'close',id},{cookie:first})).status).toBe(200)
+ const replacement=await launch({sub:'customer:next',ownerEpoch:1})
+ expect((await post({action:'available'},{cookie:first})).status).toBe(401)
+ expect((await post({action:'available'},{bearer:desktop})).status).toBe(403)
+ expect((await post({action:'available'},{cookie:replacement})).status).toBe(200)
+})
