@@ -10,17 +10,24 @@ import {
   AGENT_CARD_MIN_PX,
   AGENT_GAP_PX,
   LOG_LIMIT,
-  MAX_FINISHED_CARDS,
   subagentNode,
   subagentLog,
   explainTargetOf,
   isOpenedBy,
   openedSessionsOf,
   openerOf,
+  ancestorsOf,
+  familyOf,
+  FAMILY_MAX_CARDS,
+  FAMILY_MAX_DEPTH,
+  FAMILY_MAX_FINISHED,
 } from './agentFlow';
 import { TOOL_DETAIL_KEEP } from '../../server/sessionTrim';
 
 const T0 = 1_791_000_000_000;
+
+/** Children of the leader as family entries (depth 1). */
+const kids = (...l: Session[]) => ({ descendants: l.map((session) => ({ session, depth: 1, parentId: 'L' })) });
 
 function makeSession(id: string, overrides: Partial<Session> = {}): Session {
   return {
@@ -111,48 +118,47 @@ describe('buildAgentFlow: leader', () => {
 });
 
 describe('buildAgentFlow: agents', () => {
-  it('turns subagent runs and teammates into cards in start order', () => {
+  it('draws sessions only: a teammate is a card, a subagent run stays in the log (Dec 23 2026)', () => {
     const mate = makeSession('T', {
       teamId: 'team-L', teamRole: 'member', agentName: 'reviewer', agentType: 'code-reviewer',
       status: 'working', startedAt: T0 + 5,
       toolLog: [{ tool: 'Read', input: 'server/db.ts', timestamp: T0 + 6 }],
     });
-    const flow = buildAgentFlow(makeSession('L', { subagents: [makeRun()] }), [mate]);
-    expect(flow.agents.map((a) => [a.kind, a.name])).toEqual([['teammate', 'reviewer'], ['subagent', 'Explore']]);
+    const leader = makeSession('L', { teamId: 'team-L', subagents: [makeRun()] });
+    const flow = buildAgentFlow(leader, [mate], kids(mate));
+    expect(flow.agents.map((a) => [a.kind, a.name])).toEqual([['teammate', 'reviewer']]);
     expect(flow.agents[0]).toMatchObject({ state: 'working', tool: 'Read', target: 'server/db.ts', role: 'teammate' });
-    expect(flow.agents[1]).toMatchObject({
-      state: 'working', tool: 'Grep', target: 'agent_id', description: 'Find hook files', toolCount: 2, role: 'subagent',
-    });
+    expect(flow.log.some((r) => r.kind === 'subagent' && r.agentId === 'a1')).toBe(true);
   });
 
   it('shows a finished subagent as done or ended, without a current tool', () => {
-    const flow = buildAgentFlow(makeSession('L', {
+    const leader = makeSession('L', {
       subagents: [
         makeRun({ agentId: 'd', status: 'done', endedAt: T0 + 50, currentTool: null, currentTarget: null }),
         makeRun({ agentId: 'e', status: 'ended', endedAt: T0 + 60, currentTool: null, currentTarget: null }),
       ],
-    }), []);
-    expect(flow.agents.map((a) => a.state)).toEqual(['done', 'ended']);
-    expect(flow.agents[0].tool).toBeNull();
+    });
+    expect([subagentNode(leader, 'd')?.state, subagentNode(leader, 'e')?.state]).toEqual(['done', 'ended']);
+    expect(subagentNode(leader, 'd')?.tool).toBeNull();
   });
 
   it('shows an ended teammate as done', () => {
-    const mate = makeSession('T', { status: 'ended', agentName: 'r', endedAt: T0 + 9 });
-    expect(buildAgentFlow(makeSession('L'), [mate]).agents[0].state).toBe('done');
+    const child = makeSession('T', { status: 'ended', agentName: 'r', endedAt: T0 + 9, teamId: 'tm', teamRole: 'member' });
+    expect(buildAgentFlow(makeSession('L', { teamId: 'tm' }), [], kids(child)).agents[0].state).toBe('done');
   });
 
-  it('keeps every working agent but only the latest finished ones, and counts the rest', () => {
-    const runs = [makeRun({ agentId: 'w', startedAt: T0 })];
-    for (let i = 0; i < MAX_FINISHED_CARDS + 3; i++) {
-      runs.push(makeRun({ agentId: `d${i}`, status: 'done', startedAt: T0 + 1 + i, endedAt: T0 + 100 + i }));
+  it('keeps every working child but only the latest finished ones, dimmed, and counts the rest', () => {
+    const children = [makeSession('w', { status: 'working', startedAt: T0 })];
+    for (let i = 0; i < FAMILY_MAX_FINISHED + 3; i++) {
+      children.push(makeSession(`d${i}`, { status: 'ended', startedAt: T0 + 1 + i, endedAt: T0 + 100 + i }));
     }
-    const flow = buildAgentFlow(makeSession('L', { subagents: runs }), []);
-    expect(flow.agents).toHaveLength(1 + MAX_FINISHED_CARDS);
+    const flow = buildAgentFlow(makeSession('L'), [], kids(...children));
+    expect(flow.agents).toHaveLength(1 + FAMILY_MAX_FINISHED);
     expect(flow.agents[0].id).toBe('w');
     expect(flow.agents.some((a) => a.id === 'd0')).toBe(false);
     expect(flow.hiddenFinished).toBe(3);
     expect(flow.live).toBe(1);
-    expect(flow.finished).toBe(MAX_FINISHED_CARDS + 3);
+    expect(flow.finished).toBe(FAMILY_MAX_FINISHED + 3);
   });
 
   it('says a Codex session reports no subagents', () => {
@@ -300,9 +306,9 @@ describe('teammatesOf + countLiveAgents', () => {
     expect(teammatesOf(makeSession('solo'), sessions)).toEqual([]);
   });
 
-  it('counts working subagents plus working or waiting-on-you teammates', () => {
+  it('counts sessions only: working or waiting-on-you teammates, never subagent runs', () => {
     const withRuns = { ...leader, subagents: [makeRun(), makeRun({ agentId: 'd', status: 'done' })] };
-    expect(countLiveAgents(withRuns, sessions)).toBe(3);
+    expect(countLiveAgents(withRuns, sessions)).toBe(2);
     expect(countLiveAgents(undefined, sessions)).toBe(0);
   });
 });
@@ -336,7 +342,7 @@ describe('agentProgress (the phone Chat agents chip)', () => {
     expect(agentProgress(s, only(s))).toEqual({ running: 1, finished: 0, total: 1 });
   });
 
-  it('agrees with the Agents tab badge, teammates included', () => {
+  it('counts this turn\'s subagents plus teammates at work', () => {
     const leader = makeSession('L', {
       teamId: 'team-L', teamRole: 'leader', promptHistory: [{ text: 'go', timestamp: PROMPT_AT }],
       subagents: [makeRun({ startedAt: PROMPT_AT + 1 })],
@@ -346,7 +352,6 @@ describe('agentProgress (the phone Chat agents chip)', () => {
       ['T1', makeSession('T1', { teamId: 'team-L', teamRole: 'member', status: 'working' })],
     ]);
     const p = agentProgress(leader, sessions);
-    expect(p.running).toBe(countLiveAgents(leader, sessions));
     expect(p).toEqual({ running: 2, finished: 0, total: 2 });
   });
 
@@ -380,9 +385,8 @@ describe('layout helpers', () => {
 describe('review fixes', () => {
   it('shows no run as working once the leader has ended (a kill or crash sends no more hooks)', () => {
     const leader = makeSession('L', { status: 'ended', endedAt: T0 + 100, subagents: [makeRun()] });
-    const flow = buildAgentFlow(leader, []);
-    expect(flow.agents[0].state).toBe('ended');
-    expect(flow.live).toBe(0);
+    expect(subagentNode(leader, 'a1')?.state).toBe('ended');
+    expect(buildAgentFlow(leader, []).live).toBe(0);
     expect(countLiveAgents(leader, new Map([['L', leader]]))).toBe(0);
   });
 
@@ -410,7 +414,8 @@ describe('review fixes', () => {
 
   it('counts agents waiting on the user separately from working ones', () => {
     const mate = makeSession('T', { agentName: 'r', status: 'approval' });
-    const flow = buildAgentFlow(makeSession('L', { subagents: [makeRun()] }), [mate]);
+    const busy = makeSession('B', { status: 'working' });
+    const flow = buildAgentFlow(makeSession('L', { subagents: [makeRun()] }), [mate], kids(mate, busy));
     expect(flow.live).toBe(1);
     expect(flow.waiting).toBe(1);
   });
@@ -421,12 +426,11 @@ describe('helper-fork ghosts (unknown type, 0 tools, no task)', () => {
     agentId: id, agentType: 'unknown', description: null, toolCount: 0, status: 'done', endedAt: T0 + 20,
   });
 
-  it('are left out of the cards, the counts and the log', () => {
+  it('are left out of the log', () => {
     const real = makeRun({ agentId: 'r1', toolCount: 3, status: 'done', endedAt: T0 + 30 });
     const flow = buildAgentFlow(makeSession('L', { subagents: [ghost('g1'), real, ghost('g2')] }), []);
-    expect(flow.agents.map((a) => a.id)).toEqual(['r1']);
-    expect(flow.finished).toBe(1);
-    expect(flow.hiddenFinished).toBe(0);
+    expect(flow.agents).toEqual([]);
+    expect(flow.log.some((row) => row.agentId === 'r1')).toBe(true);
     expect(flow.log.some((row) => row.agentId === 'g1' || row.agentId === 'g2')).toBe(false);
   });
 
@@ -437,7 +441,8 @@ describe('helper-fork ghosts (unknown type, 0 tools, no task)', () => {
       makeRun({ agentId: 'live', agentType: 'unknown', description: null, toolCount: 0, status: 'working' }),
     ];
     const flow = buildAgentFlow(makeSession('L', { subagents: runs }), []);
-    expect(flow.agents.map((a) => a.id).sort()).toEqual(['live', 'task', 'tools']);
+    const logged = new Set(flow.log.map((r) => r.agentId).filter(Boolean));
+    expect([...logged].sort()).toEqual(['live', 'task', 'tools']);
   });
 });
 
@@ -507,11 +512,82 @@ describe('session family (Session.openedBy)', () => {
   });
 
   it('puts opened sessions on the diagram and in the tab badge', () => {
-    const flow = buildAgentFlow(central, [], { opener: plain, opened: [worker] });
-    expect(flow.opener?.kind).toBe('opener');
+    const flow = buildAgentFlow(central, [], { ancestors: [plain], descendants: [{ session: worker, depth: 1, parentId: 'C' }] });
+    expect(flow.ancestors.map((a) => a.kind)).toEqual(['opener']);
     expect(flow.agents.map((a) => [a.id, a.kind])).toEqual([['W', 'opened']]);
     expect(flow.live).toBe(1);
     expect(countLiveAgents(central, map(central, worker))).toBe(1);
-    expect(buildAgentFlow(central, []).opener).toBeNull();
+    expect(buildAgentFlow(central, []).ancestors).toEqual([]);
+  });
+});
+
+describe('lineage A → B → C (Dec 23 2026)', () => {
+  const link = (parent: string, at: number, via?: 'popup') => ({ openedBy: { sessionId: parent, centralId: null, at, via } });
+  const map = (...l: Session[]) => new Map(l.map((s) => [s.sessionId, s]));
+  const A = makeSession('A');
+  const B = makeSession('B', link('A', T0 + 1));
+  const C = makeSession('C', { ...link('B', T0 + 2), status: 'working' });
+
+  it('walks every ancestor up to the root, root first', () => {
+    expect(ancestorsOf(C, map(A, B, C)).map((s) => s.sessionId)).toEqual(['A', 'B']);
+    expect(ancestorsOf(A, map(A, B, C))).toEqual([]);
+  });
+
+  it('stops at a link loop instead of walking forever', () => {
+    const X = makeSession('X', link('Y', T0));
+    const Y = makeSession('Y', link('X', T0));
+    expect(ancestorsOf(X, map(X, Y)).map((s) => s.sessionId)).toEqual(['Y']);
+    expect(familyOf(X, map(X, Y)).descendants.map((d) => d.session.sessionId)).toEqual(['Y']);
+  });
+
+  it('nests descendants depth first, and counts the grandchild in the badge', () => {
+    const { descendants } = familyOf(A, map(A, B, C));
+    expect(descendants.map((d) => [d.session.sessionId, d.depth, d.parentId])).toEqual([['B', 1, 'A'], ['C', 2, 'B']]);
+    expect(countLiveAgents(A, map(A, B, C))).toBe(1);
+  });
+
+  it('caps depth and cards, and says how many lie below which card', () => {
+    const chain = [A];
+    for (let i = 1; i <= FAMILY_MAX_DEPTH + 2; i++) chain.push(makeSession(`L${i}`, link(i === 1 ? 'A' : `L${i - 1}`, T0 + i)));
+    const deep = familyOf(A, map(...chain));
+    expect(deep.descendants).toHaveLength(FAMILY_MAX_DEPTH);
+    expect(deep.hidden).toBe(2);
+    expect(deep.descendants[FAMILY_MAX_DEPTH - 1].hiddenBelow).toBe(2);
+
+    const wide = [A, ...Array.from({ length: FAMILY_MAX_CARDS + 4 }, (_, i) => makeSession(`k${i}`, link('A', T0 + i)))];
+    const fam = familyOf(A, map(...wide));
+    expect(fam.descendants).toHaveLength(FAMILY_MAX_CARDS);
+    expect(fam.hidden).toBe(4);
+  });
+
+  it('keeps AI popups off the cards and counts them', () => {
+    const pop = makeSession('P1', { ...link('A', T0 + 3, 'popup'), isFloating: true });
+    const { descendants } = familyOf(A, map(A, B, pop));
+    const flow = buildAgentFlow(A, [], { descendants });
+    expect(flow.agents.map((a) => a.id)).toEqual(['B']);
+    expect(flow.popups).toBe(1);
+  });
+
+  it('hides a popup’s own children with it, at any depth', () => {
+    const pop = makeSession('P1', { ...link('A', T0 + 3, 'popup'), isFloating: true });
+    const kid = makeSession('PK', link('P1', T0 + 4));
+    const grand = makeSession('PG', link('PK', T0 + 5));
+    const flow = buildAgentFlow(A, [], { descendants: familyOf(A, map(A, pop, kid, grand)).descendants });
+    expect(flow.agents).toEqual([]);
+    expect(flow.popups).toBe(1);
+  });
+
+  it('badges every working session below, past the diagram’s caps', () => {
+    const chain = [A];
+    for (let i = 1; i <= FAMILY_MAX_DEPTH + 2; i++) {
+      chain.push(makeSession(`L${i}`, { ...link(i === 1 ? 'A' : `L${i - 1}`, T0 + i), status: 'working' }));
+    }
+    expect(countLiveAgents(A, map(...chain))).toBe(FAMILY_MAX_DEPTH + 2);
+  });
+
+  it('a link loop never hangs the badge', () => {
+    const X = makeSession('X', { ...link('Y', T0), status: 'working' });
+    const Y = makeSession('Y', { ...link('X', T0), status: 'working' });
+    expect(countLiveAgents(X, map(X, Y))).toBe(1);
   });
 });

@@ -831,4 +831,10 @@ export interface SessionOpenedBy {
   sessionId: string | null;
   centralId: string | null;
   at: number;
+  /** How it was created (absent on a link from before Dec 23 2026's table). */
+  via?: SessionFamilyVia;
 }
+
+/** worker: a central opened it; session: a plain session's own seat; central: started by `central_create`;
+ *  fork: Fork or Clone; popup: a floating AI session; team: an agent-team teammate. */
+export type SessionFamilyVia = 'worker' | 'session' | 'central' | 'fork' | 'popup' | 'team';

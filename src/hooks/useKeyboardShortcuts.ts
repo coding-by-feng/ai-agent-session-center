@@ -229,6 +229,7 @@ const TAB_ACTION_MAP: Record<string, string> = {
   switchTabAiPopups: 'aiPopups',
   switchTabQueue: 'queue',
   switchTabAgents: 'agents',
+  switchTabNotes: 'notes',
 };
 
 const TERMINAL_ACTION_MAP: Record<string, string> = {

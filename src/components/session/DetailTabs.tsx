@@ -3,7 +3,7 @@ import { hostedUiPath } from '@/lib/hosted';
  * DetailTabs manages the tab bar and content switching for the detail panel.
  * Tabs: Project | Terminal | Commands | Conversation | AI Popups | Agents
  * (QUEUE left Dec 2 2026: the queue is the area under the terminal.)
- * (NOTES left the desktop tabs Nov 18 2026; the phone's Info › Notes still shows a session's notes.)
+ * (NOTES left the desktop tabs Nov 18 2026 and came back last on the strip Dec 23 2026; the phone keeps Info › Notes.)
  * (+ Activity, last, for a central session only: the panel passes `activityContent` for one)
  * (+ Call, after it, only on the session in a desktop voice call: the panel passes `callContent` (Dec 3 2026))
  *
@@ -22,6 +22,7 @@ import { activeProjectFile, postOpenFile } from '@/lib/projectPopoutFile';
 import { useSessionStore } from '@/stores/sessionStore';
 import { IS_LITE, liteSessionTabs } from '@/lib/edition';
 import { countLiveAgents } from '@/lib/agentFlow';
+import { useNotesStore } from '@/stores/notesStore';
 import { useMoreToTheRight } from '@/hooks/useMoreToTheRight';
 
 const STORAGE_KEY = 'active-tab';
@@ -37,6 +38,8 @@ interface DetailTabsProps {
   promptsContent: ReactNode;
   aiPopupsContent?: ReactNode;
   agentsContent?: ReactNode;
+  /** The session's notes (Dec 23 2026: NOTES is back on the desktop strip). Leave it out and the tab is not shown. */
+  notesContent?: ReactNode;
   /** A central session's log of what it did (server/mcp). Only a central has the ACTIVITY tab: leave it out for any other session. */
   activityContent?: ReactNode;
   /** A voice call with this session, or its saved calls (Dec 15 2026). Leave it out when it has neither. */
@@ -77,6 +80,9 @@ const BASE_TABS = [
   { id: 'agents', label: 'AGENTS' },
 ] as const;
 
+/** NOTES (back Dec 23 2026, last on the strip): Markdown notes with images and video, shared across devices. */
+const NOTES_TAB = { id: 'notes', label: 'NOTES' } as const;
+
 /** The tab only a central session has (DetailTabs shows it when it is given `activityContent`). */
 const ACTIVITY_TAB = { id: 'activity', label: 'ACTIVITY' } as const;
 
@@ -90,7 +96,11 @@ function callCountTitle(count: number): string {
 
 /** Hover/screen-reader text for a tab's count badge (the digit alone is mute). */
 function countTitle(count: number): string {
-  return `${count} agent${count === 1 ? '' : 's'} working or waiting on you`;
+  return `${count} session${count === 1 ? '' : 's'} it created working or waiting on you`;
+}
+
+function notesCountTitle(count: number): string {
+  return `${count} note${count === 1 ? '' : 's'}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -317,6 +327,7 @@ export default function DetailTabs({
   promptsContent,
   aiPopupsContent,
   agentsContent,
+  notesContent,
   activityContent,
   callContent,
   callLive = false,
@@ -350,6 +361,7 @@ export default function DetailTabs({
   // central rather than rewritten.
   const allTabs: ReadonlyArray<{ id: string; label: string }> = [
     ...BASE_TABS,
+    ...(notesContent ? [NOTES_TAB] : []),
     ...(activityContent ? [ACTIVITY_TAB] : []),
     ...(callContent ? [CALL_TAB] : []),
   ];
@@ -392,9 +404,15 @@ export default function DetailTabs({
   const projectPath = useSessionStore((s) =>
     sessionId ? s.sessions.get(sessionId)?.projectPath : undefined);
 
-  // Subagents working now plus teammates working or waiting on the user.
+  // Sessions it created (and theirs) working or waiting on the user.
   const agentsCount = useSessionStore((s) =>
     sessionId ? countLiveAgents(s.sessions.get(sessionId), s.sessions) : 0);
+  // NOTES mounts on demand, so the strip warms the notes cache itself for its count (notesStore).
+  const showNotes = !!notesContent;
+  const notesCount = useNotesStore((s) => (showNotes && sessionId ? s.notes.get(sessionId)?.length ?? 0 : 0));
+  useEffect(() => {
+    if (showNotes && sessionId) void useNotesStore.getState().loadNotes(sessionId);
+  }, [showNotes, sessionId]);
 
   // The strip scrolls sideways with its scrollbar hidden, so on a narrow
   // panel the active tab (AGENTS, last) can sit past the edge with nothing
@@ -581,6 +599,7 @@ export default function DetailTabs({
     conversation: <div key="scroll-conversation" className={styles.tabScroll}>{promptsContent}</div>,
     aiPopups: <div key="scroll-aiPopups" className={styles.tabScroll}>{aiPopupsContent}</div>,
     agents: <div key="scroll-agents" className={styles.tabScroll}>{agentsContent}</div>,
+    ...(notesContent ? { notes: <div key="scroll-notes" className={styles.tabScroll}>{notesContent}</div> } : {}),
     ...(activityContent
       ? { activity: <div key="scroll-activity" className={styles.tabScroll}>{activityContent}</div> }
       : {}),
@@ -625,7 +644,8 @@ export default function DetailTabs({
           const isActive = combinedTermProj
             ? shownTab === 'terminal' || shownTab === 'project'
             : shownTab === tab.id;
-          const count = tab.id === 'agents' ? agentsCount : tab.id === CALL_TAB.id ? callUnreviewed : 0;
+          const count = tab.id === 'agents' ? agentsCount : tab.id === NOTES_TAB.id ? notesCount : tab.id === CALL_TAB.id ? callUnreviewed : 0;
+          const badgeTitle = tab.id === CALL_TAB.id ? callCountTitle(count) : tab.id === NOTES_TAB.id ? notesCountTitle(count) : countTitle(count);
 
           return (
             <button
@@ -644,8 +664,8 @@ export default function DetailTabs({
               {count > 0 && (
                 <span
                   className={styles.tabCount}
-                  title={tab.id === CALL_TAB.id ? callCountTitle(count) : countTitle(count)}
-                  aria-label={tab.id === CALL_TAB.id ? callCountTitle(count) : countTitle(count)}
+                  title={badgeTitle}
+                  aria-label={badgeTitle}
                 >
                   {count > 99 ? '99+' : count}
                 </span>

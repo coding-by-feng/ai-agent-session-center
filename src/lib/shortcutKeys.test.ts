@@ -26,8 +26,9 @@ describe('the detail-tab keys (Nov 18 2026)', () => {
   const tab = (id: string) => bindings.find((b) => b.actionId === id);
 
   it('number the tabs by their position, AI Popups and Agents included', () => {
-    const ids = ['switchTabProject', 'switchTabTerminal', 'switchTabCommands', 'switchTabPrompts', 'switchTabAiPopups', 'switchTabQueue', 'switchTabAgents'];
-    expect(ids.map((id) => tab(id)?.combo?.key)).toEqual(['1', '2', '3', '4', '5', '6', '7']);
+    const ids = ['switchTabProject', 'switchTabTerminal', 'switchTabCommands', 'switchTabPrompts', 'switchTabAiPopups', 'switchTabQueue', 'switchTabAgents', 'switchTabNotes'];
+    expect(ids.map((id) => tab(id)?.combo?.key)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8']);
+    expect(tab('switchTabNotes')?.label).toBe('Switch to Notes tab');
     expect(tab('switchTabPrompts')?.label).toBe('Switch to Conversation tab');
   });
 

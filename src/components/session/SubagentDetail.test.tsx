@@ -67,11 +67,14 @@ function serve(respond: Responder) {
   }));
 }
 
+/** A session card (by its accessible name), or a subagent by its name in the log (Dec 23 2026: no subagent cards). */
 async function openCard(name: RegExp) {
   const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name }));
+  const sub = /^\/?(.+?), subagent/.exec(name.source);
+  await user.click(sub ? logName(sub[1]) : screen.getByRole('button', { name }));
   return user;
 }
+const logName = (agent: string) => screen.getAllByRole('button', { name: new RegExp(`open ${agent}'s messages`, 'i') })[0];
 
 describe('AGENTS tab — open a subagent', () => {
   beforeEach(() => {
@@ -80,9 +83,9 @@ describe('AGENTS tab — open a subagent', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it('a subagent card is a button; the leader card is not', () => {
+  it('a subagent opens from its name in the log; the leader card is not a button', () => {
     render(<AgentsTab sessionId="L" />);
-    expect(screen.getByRole('button', { name: /aasc20-rooms, subagent, working/i })).toBeTruthy();
+    expect(logName('aasc20-rooms')).toBeTruthy();
     expect(screen.getByRole('article', { name: /Session L, leader/i })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Session L, leader/i })).toBeNull();
   });
@@ -91,7 +94,7 @@ describe('AGENTS tab — open a subagent', () => {
     render(<AgentsTab sessionId="L" />);
     await openCard(/aasc20-rooms, subagent/i);
     const detail = screen.getByRole('region', { name: 'aasc20-rooms' });
-    expect(screen.queryByRole('region', { name: /agent diagram/i })).toBeNull();
+    expect(screen.queryByRole('region', { name: /session family/i })).toBeNull();
     expect(screen.queryByRole('table', { name: /agent activity/i })).toBeNull();
     expect(within(detail).getByText('AASC-20 rooms sync for phones')).toBeTruthy();
     expect(await within(detail).findByText(/Build the TypeScript \(web-side\) logic/)).toBeTruthy();
@@ -99,18 +102,18 @@ describe('AGENTS tab — open a subagent', () => {
     expect(calls[0]).toBe('/api/sessions/L/subagents/a1/transcript');
   });
 
-  it('moves focus to Back, and Back (or Esc) returns to the card it came from', async () => {
+  it('moves focus to Back, and Back (or Esc) returns to the name it came from', async () => {
     render(<AgentsTab sessionId="L" />);
     const user = await openCard(/aasc20-rooms, subagent/i);
     const back = screen.getByRole('button', { name: /back to all agents/i });
     expect(document.activeElement).toBe(back);
     await user.click(back);
-    expect(screen.getByRole('region', { name: /agent diagram/i })).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: /aasc20-rooms, subagent/i }));
+    expect(screen.getByRole('region', { name: /session family/i })).toBeTruthy();
+    expect(document.activeElement).toBe(logName('aasc20-rooms'));
 
-    await user.click(screen.getByRole('button', { name: /aasc20-rooms, subagent/i }));
+    await user.click(logName('aasc20-rooms'));
     await user.keyboard('{Escape}');
-    expect(screen.getByRole('region', { name: /agent diagram/i })).toBeTruthy();
+    expect(screen.getByRole('region', { name: /session family/i })).toBeTruthy();
   });
 
   it('Esc in the detail does not reach the panel\'s own Escape handling', async () => {
@@ -178,7 +181,7 @@ describe('AGENTS tab — open a subagent', () => {
     // The button is gone with nothing above: focus stays in the view, so Esc still goes back.
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('region', { name: 'aasc20-rooms' })));
     await user.keyboard('{Escape}');
-    expect(screen.getByRole('region', { name: /agent diagram/i })).toBeTruthy();
+    expect(screen.getByRole('region', { name: /session family/i })).toBeTruthy();
   });
 
   it('fetches again when the agent makes another call, from where the loaded pages end', async () => {
@@ -288,7 +291,7 @@ describe('AGENTS tab — open a subagent', () => {
     const { rerender } = render(<AgentsTab sessionId="L" />);
     await openCard(/aasc20-rooms, subagent/i);
     rerender(<AgentsTab sessionId="M" />);
-    expect(screen.getByRole('region', { name: /agent diagram/i })).toBeTruthy();
+    expect(screen.getByRole('region', { name: /session family/i })).toBeTruthy();
   });
 });
 

@@ -23,7 +23,7 @@ describe('buildBindings in the Lite build', () => {
   });
 
   it('binds nothing Lite leaves out', () => {
-    for (const id of ['terminalClone', 'terminalFork', 'terminalPopOut', 'terminalRefresh', 'switchTabAgents']) {
+    for (const id of ['terminalClone', 'terminalFork', 'terminalPopOut', 'terminalRefresh', 'switchTabAgents', 'switchTabNotes']) {
       expect(ids).not.toContain(id);
     }
   });

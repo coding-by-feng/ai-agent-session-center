@@ -19,9 +19,11 @@ function PlusIcon() {
 
 interface NewButtonProps {
   className?: string;
+  /** The + alone (Dec 23 2026: the rail's Sessions row, where the copied bell takes the word's room). */
+  compact?: boolean;
 }
 
-export default function NewButton({ className }: NewButtonProps) {
+export default function NewButton({ className, compact = false }: NewButtonProps) {
   const open = useQuickCreateStore((s) => s.open);
   const toggle = useQuickCreateStore((s) => s.toggle);
   const combo = useShortcutStore((s) => s.bindings.find((b) => b.actionId === 'newSession')?.combo ?? null);
@@ -41,7 +43,7 @@ export default function NewButton({ className }: NewButtonProps) {
       data-guide="new"
       {...{ [QUICK_CREATE_ANCHOR_ATTR]: '' }}
     >
-      New
+      {compact ? null : 'New'}
     </Button>
   );
 }

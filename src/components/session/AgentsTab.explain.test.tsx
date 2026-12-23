@@ -177,7 +177,7 @@ describe('✦ Explain on a log row', () => {
     expect(screen.queryByTestId('explain-popover')).toBeNull();
     await user.click(explain);
     await popup();
-    await user.click(screen.getByRole('region', { name: 'Agent diagram' }));
+    await user.click(screen.getByRole('region', { name: 'Session family' }));
     expect(screen.queryByTestId('explain-popover')).toBeNull();
   });
 
@@ -244,18 +244,6 @@ describe('✦ Explain when things change under it', () => {
 });
 
 describe('✦ Explain on a subagent', () => {
-  it('its card has ✦ over it; that asks about the subagent and doesn’t open the card', async () => {
-    const user = userEvent.setup();
-    render(<AgentsTab sessionId="L" />);
-    await user.click(screen.getByRole('button', { name: 'Explain Explore' }));
-    const dialog = await popup();
-    expect(within(dialog).getByRole('heading')).toHaveTextContent('Explain Explore subagent');
-    await within(dialog).findByText('Answer (simple)');
-    expect(explainCalls()[0].body).toEqual({ kind: 'subagent', agentId: 'a1', depth: 'simple' });
-    expect(screen.queryByRole('button', { name: 'Back to all agents' })).toBeNull();
-    expect(vi.mocked(saveExplanation).mock.calls[0][0].key).toBe('explain-step|L|subagent|a1|done:54|simple');
-  });
-
   it('its start and finish rows explain the subagent too', async () => {
     const user = userEvent.setup();
     render(<AgentsTab sessionId="L" />);
@@ -268,7 +256,7 @@ describe('✦ Explain on a subagent', () => {
   it('an opened subagent has Explain in its header', async () => {
     const user = userEvent.setup();
     render(<AgentsTab sessionId="L" />);
-    await user.click(screen.getByRole('button', { name: /Explore, subagent/i }));
+    await user.click(screen.getAllByRole('button', { name: /open Explore's messages/i })[0]);
     await user.click(await screen.findByRole('button', { name: 'Explain Explore' }));
     await within(await popup()).findByText('Answer (simple)');
     expect(explainCalls()[0].body).toEqual({ kind: 'subagent', agentId: 'a1', depth: 'simple' });
@@ -276,12 +264,14 @@ describe('✦ Explain on a subagent', () => {
 
   it('a subagent that has moved on is asked about afresh', async () => {
     const user = userEvent.setup();
-    seed(makeSession('L', { subagents: [makeRun({ status: 'working', endedAt: null, toolCount: 3 })] }));
+    const step = { toolLog: [{ tool: 'Grep', input: 'x', timestamp: T0 + 20, agentId: 'a1' }] };
+    seed(makeSession('L', { ...step, subagents: [makeRun({ status: 'working', endedAt: null, toolCount: 3 })] }));
     render(<AgentsTab sessionId="L" />);
-    await user.click(screen.getByRole('button', { name: 'Explain Explore' }));
+    await user.click(screen.getAllByRole('button', { name: /open Explore's messages/i })[0]);
+    await user.click(await screen.findByRole('button', { name: 'Explain Explore' }));
     await within(await popup()).findByText('Answer (simple)');
     await user.keyboard('{Escape}');
-    act(() => seed(makeSession('L', { subagents: [makeRun({ status: 'working', endedAt: null, toolCount: 9 })] })));
+    act(() => seed(makeSession('L', { ...step, subagents: [makeRun({ status: 'working', endedAt: null, toolCount: 9 })] })));
     await user.click(screen.getByRole('button', { name: 'Explain Explore' }));
     await within(await popup()).findByText('Answer (simple)');
     expect(explainCalls()).toHaveLength(2);
@@ -294,7 +284,7 @@ describe('where ✦ Explain is not offered', () => {
     render(<AgentsTab sessionId="L" explainable={false} />);
     await user.click(within(log()).getByRole('button', { name: LONG.slice(0, 40) }));
     expect(screen.queryByRole('button', { name: /^Explain/ })).toBeNull();
-    await user.click(screen.getByRole('button', { name: /Explore, subagent/i }));
+    await user.click(screen.getAllByRole('button', { name: /open Explore's messages/i })[0]);
     await screen.findByRole('button', { name: 'Back to all agents' });
     expect(screen.queryByRole('button', { name: /^Explain/ })).toBeNull();
   });

@@ -11,6 +11,7 @@ import { sanitizeModelId, extractModelFromCommand } from './config.js';
 import { encodeQueue, decodeQueueRow, nextQueueVersion } from './sessionQueueCodec.js';
 import { createCentralBook, installCentralBook } from './centralBook.js';
 import { createSessionLaunchStore, installSessionLaunch, moveSessionLaunch, noteSessionLaunch, removeSessionLaunch } from './sessionLaunch.js';
+import { createSessionFamilyStore, installSessionFamily, moveFamily, removeFamily } from './sessionFamily.js';
 import { migrateMobileDeviceCodeRefs } from './mobile/deviceCodeRefMigration.js';
 import { MOBILE_DEVICES_DDL, migrateMobileDevicePlatforms } from './mobile/devicePlatformMigration.js';
 import { migrateMobileDeviceOrigin } from './mobile/deviceOriginMigration.js';
@@ -300,6 +301,8 @@ const IN_SESSIONS = ' IN (SELECT value FROM json_each(?))';
 
 // How each session ran (sessionLaunch.ts), kept beside its row: a table of its own, so an older AASC ignores it.
 installSessionLaunch(createSessionLaunchStore(db));
+// Which session created which (sessionFamily.ts): a table of its own too.
+installSessionFamily(createSessionFamilyStore(db));
 // The centrals that ran here and their names (centralBook.ts).
 installCentralBook(createCentralBook(db));
 
@@ -590,6 +593,7 @@ export const deleteSessionCascade: (id: string) => void = db.transaction((id: st
   // may exist), so it would otherwise outlive the session forever.
   stmts.deleteSessionQueue.run(id);
   removeSessionLaunch(id);
+  removeFamily(id);
   stmts.deleteSession.run(id);
 });
 
@@ -1092,6 +1096,7 @@ export const migrateSessionId: (oldId: string, newId: string) => void = db.trans
   db.prepare('UPDATE events SET session_id = ? WHERE session_id = ?').run(newId, oldId);
   db.prepare('UPDATE notes SET session_id = ? WHERE session_id = ?').run(newId, oldId);
   moveSessionLaunch(oldId, newId);
+  moveFamily(oldId, newId);
 
   // Resolve the parent `sessions` row too — without this the old row is
   // orphaned in history (stale status, ever-growing duration, 0 prompts/tools

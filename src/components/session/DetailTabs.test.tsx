@@ -102,10 +102,15 @@ describe('DetailTabs', () => {
     expect(screen.getByText('AI Popups Content')).toBeInTheDocument();
   });
 
-  it('a stored NOTES tab (removed Nov 18 2026) opens TERMINAL instead', () => {
+  it('a stored NOTES tab opens NOTES again (back Dec 23 2026), and TERMINAL where no notes are given (Lite)', () => {
     localStorage.setItem('active-tab', 'notes');
+    const { unmount } = render(<DetailTabs {...defaultProps} notesContent={<div>Notes Content</div>} />);
+    expect(screen.getByText('Notes Content')).toBeInTheDocument();
+    expect(document.querySelector('[data-tab="notes"]')?.className).toMatch(/active/);
+    unmount();
     render(<DetailTabs {...defaultProps} />);
     expect(screen.getByText('Terminal Content')).toBeInTheDocument();
+    expect(document.querySelector('[data-tab="notes"]')).toBeNull();
   });
 });
 
@@ -265,17 +270,24 @@ describe('DetailTabs — QUEUE count badge', () => {
     expect(document.querySelector('[data-tab="terminal"]')?.className).toMatch(/active/);
   });
 
-  it('no longer fetches notes: there is no NOTES tab to badge', () => {
+  it('NOTES warms its notes and badges the count; without NOTES nothing is fetched', async () => {
     const urls: string[] = [];
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       urls.push(url);
       return { ok: true, json: async () => [] };
     }));
-
-    render(<DetailTabs {...defaultProps} sessionId="s1" />);
-
+    const { unmount } = render(<DetailTabs {...defaultProps} sessionId="s1" />);
     expect(urls.some((u) => u.includes('/notes'))).toBe(false);
+    unmount();
+
+    const note = (id: string) => ({ id, sessionId: 's1', text: id, createdAt: 1, updatedAt: 1 });
+    useNotesStore.setState({ notes: new Map([['s1', [note('n1'), note('n2')] as never]]) });
+    vi.spyOn(useNotesStore.getState(), 'loadNotes').mockResolvedValue(true);
+    render(<DetailTabs {...defaultProps} sessionId="s1" notesContent={<div>Notes</div>} />);
+    expect(document.querySelector('[data-tab="notes"]')?.textContent).toBe('NOTES2');
+    expect(screen.getByLabelText('2 notes')).toBeInTheDocument();
   });
+
 });
 
 describe('DetailTabs — AGENTS tab', () => {
@@ -314,11 +326,18 @@ describe('DetailTabs — AGENTS tab', () => {
     expect(screen.getByText('Agents Content')).toBeInTheDocument();
   });
 
-  it('badges AGENTS with the agents working right now, not the finished ones', () => {
+  it('badges AGENTS with the sessions it created that work or wait on you, never subagent runs (Dec 23 2026)', () => {
     seedSession([run('a', 'working'), run('b', 'working'), run('c', 'done')]);
+    const kid = (id: string, status: string) =>
+      ({ sessionId: id, status, subagents: [], openedBy: { sessionId: 's1', centralId: null, at: 1 } }) as never;
+    const sessions = new Map(useSessionStore.getState().sessions);
+    sessions.set('k1', kid('k1', 'working'));
+    sessions.set('k2', kid('k2', 'approval'));
+    sessions.set('k3', kid('k3', 'ended'));
+    useSessionStore.setState({ sessions });
     render(<DetailTabs {...defaultProps} sessionId="s1" />);
     expect(document.querySelector('[data-tab="agents"]')?.textContent).toBe('AGENTS2');
-    expect(screen.getByLabelText('2 agents working or waiting on you')).toBeInTheDocument();
+    expect(screen.getByLabelText('2 sessions it created working or waiting on you')).toBeInTheDocument();
   });
 
   it('stays on the strip with no chip when no agent is working (Dec 22 2026)', () => {

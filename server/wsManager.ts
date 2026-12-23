@@ -31,7 +31,8 @@ import { noteTypedInput } from './inputBoxCapture.js';
 import { isLineageAlive } from './authManager.js';
 import * as presence from './presenceManager.js';
 import { isLoopbackAddress } from './presenceManager.js';
-import { canSeeSession, filterVisibleSessions } from './sessionVisibility.js';
+import { canSeeSession, filterVisibleSessions, withRemoteFamily } from './sessionVisibility.js';
+import type { Session, SessionOpenedBy } from '../src/types/session.js';
 import { WS_TYPES } from './constants.js';
 import log from './logger.js';
 import { promoteRestoreLaunch } from './launchQueue.js';
@@ -209,7 +210,10 @@ export function handleConnection(ws: WebSocket, identity?: ClientIdentity): void
   const allSessions = getAllSessions();
   // Deny by default for anything that is not this machine. The snapshot is the
   // first and largest leak: it carries every session's full state on connect.
-  const sessions = filterVisibleSessions(client._isLocal, allSessions);
+  const visible = filterVisibleSessions(client._isLocal, allSessions);
+  const sessions = client._isLocal
+    ? visible
+    : Object.fromEntries(Object.entries(visible).map(([id, s]) => [id, withRemoteFamily(s, remoteParentVisible)]));
   const hiddenCount = Object.keys(allSessions).length - Object.keys(sessions).length;
   const teams = getAllTeams();
   const seq = getEventSeq();
@@ -377,7 +381,7 @@ export function handleConnection(ws: WebSocket, identity?: ClientIdentity): void
               // The replay buffer holds every session's updates; a remote device
               // gets only those it could have received live (AASC-27).
               if (!mayReplay(client, evt.data)) continue;
-              client.send(JSON.stringify(evt.data));
+              client.send(JSON.stringify(client._isLocal ? evt.data : withRemoteFamilyMsg(evt.data as { type: string; [key: string]: unknown })));
             }
           }
           break;
@@ -809,6 +813,10 @@ function broadcastToClients(data: { type: string; [key: string]: unknown }, crit
   // Serialized once for the common case; a hidden-from-remote session simply
   // isn't sent, so no second payload is ever built.
   const subject = broadcastSubject(data);
+  // Except a session whose parent (openedBy) a remote device may not see: it gets the card without that link. Worked
+  // out once, and only when a remote client is there to receive it.
+  let remoteMsg: string | null = null;
+  const remotePayload = (): string => (remoteMsg ??= JSON.stringify(withRemoteFamilyMsg(data)));
   log.debug('ws', `Broadcasting ${data.type} to ${clients.size} clients`);
   for (const client of clients) {
     if (client.readyState !== 1) continue;
@@ -821,6 +829,23 @@ function broadcastToClients(data: { type: string; [key: string]: unknown }, crit
       log.debug('ws', `Skipping ${data.type} for client (buffered=${client.bufferedAmount})`);
       continue;
     }
-    client.send(msg);
+    client.send(client._isLocal ? msg : remotePayload());
   }
+}
+
+/** A message as a remote device may get it: a session update whose parent it can't see loses the family link. */
+function withRemoteFamilyMsg<T extends { type: string; [key: string]: unknown }>(data: T): T {
+  if (data.type !== WS_TYPES.SESSION_UPDATE) return data;
+  const card = data.session as Session | undefined;
+  if (!card?.openedBy && !card?.originSessionId) return data;
+  return { ...data, session: withRemoteFamily(card, remoteParentVisible) };
+}
+
+/** Can a remote device see the session that created this one? Unknown parent: no. */
+function remoteParentVisible(session: { openedBy?: SessionOpenedBy; originSessionId?: string }): boolean {
+  const by = session.openedBy ?? (session.originSessionId ? { sessionId: session.originSessionId, centralId: null } : null);
+  if (!by) return true;
+  const parent = (by.sessionId ? getSession(by.sessionId) : null)
+    ?? (by.centralId ? Object.values(getAllSessions()).find((s) => s.central?.centralId === by.centralId) ?? null : null);
+  return canSeeSession(false, parent ?? UNRESOLVED_SUBJECT);
 }

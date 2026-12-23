@@ -223,7 +223,7 @@ const centralCreate = defineTool({
       throw err;
     }
     // The new central is one this session opened (sessionFamily.ts): the AGENTS tab shows it below.
-    noteOpenedBy(made.terminalId, ctx.central, Date.now());
+    noteOpenedBy(made.terminalId, ctx.central, Date.now(), 'central');
     const what = kindWords(spec.kind);
     // A room central's card goes into its room, as the person's + files it, so the caller's scope takes it in.
     const filing = spec.kind === 'room' ? await deps.file(ctx, made.terminalId, spec.scopeRef) : { filed: false, note: null };

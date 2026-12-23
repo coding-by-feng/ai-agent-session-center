@@ -6,6 +6,7 @@
  * members end (with 15s delay for the parent).
  */
 import { readFileSync } from 'fs';
+import { familyWouldLoop, recordFamilyLink } from './sessionFamily.js';
 import { join } from 'path';
 import { homedir } from 'os';
 import log from './logger.js';
@@ -83,6 +84,14 @@ export function linkByParentSessionId(
 
   // Store agent name on the child session
   const childSession = sessions.get(childSessionId);
+  // A teammate is a session its leader created (sessionFamily.ts). Only this link, from the CLI's own parent id, is
+  // recorded: a folder-and-timing guess (findPendingSubagentMatch) can match an unrelated session, and a link is kept
+  // for good. In place, like the team fields.
+  if (result && childSession && !childSession.openedBy
+      && !familyWouldLoop(childSessionId, parentSessionId, (id) => sessions.get(id)?.openedBy?.sessionId)) {
+    childSession.openedBy = { sessionId: parentSessionId, centralId: null, at: Date.now(), via: 'team' };
+    recordFamilyLink(childSessionId, childSession.openedBy);
+  }
   if (childSession && agentName) {
     childSession.agentName = agentName;
   }

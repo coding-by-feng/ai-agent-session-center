@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, createEvent, act, within } from '@testing-library/react';
 
 import { useRecentPutDownStore } from '@/stores/recentPutDownStore';
+import { MemoryRouter } from 'react-router';
 import SessionSwitcher from './SessionSwitcher';
 import type { PlanUsage, Session } from '@/types';
 import { useSessionStore } from '@/stores/sessionStore';
@@ -986,6 +987,26 @@ describe('SessionSwitcher — the current session is listed too', () => {
   afterEach(() => {
     useRoomStore.setState({ rooms: [] });
     useUiStore.setState({ navPosition: 'top', selectedRoomIds: new Set() });
+  });
+
+  it('the rail\'s Sessions header carries a copy of the header bell before VIEW (Dec 23 2026); the top strip does not', () => {
+    useRoomStore.setState({ rooms: [sms, exm] });
+    const tree = () => (
+      <MemoryRouter>
+        <SessionSwitcher currentSession={cur} sessions={new Map([[cur.sessionId, cur], [other.sessionId, other]])} onSwitch={vi.fn()} />
+      </MemoryRouter>
+    );
+    const { unmount } = render(tree());
+    const bell = screen.getByTestId('rail-attention-bell');
+    const view = screen.getByRole('button', { name: /view/i });
+    expect(bell.compareDocumentPosition(view) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Beside it ＋ New is the + alone (one line at the rail's 230px), still named for screen readers.
+    expect(screen.getByRole('button', { name: 'New session or room' }).textContent).toBe('');
+    unmount();
+    useUiStore.setState({ navPosition: 'top' });
+    render(tree());
+    expect(screen.queryByTestId('rail-attention-bell')).toBeNull();
+    expect(screen.getByRole('button', { name: 'New session or room' }).textContent).toContain('New');
   });
 
   it('shows the current session inside its room frame, even as that room\'s only session', () => {

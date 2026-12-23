@@ -81,6 +81,8 @@ const DEFAULTS: Record<ShortcutActionId, ShortcutDef> = {
   switchTabAiPopups:          { label: 'Switch to AI Popups tab',       section: 'Detail Tabs',    combo: tb('5') },
   switchTabQueue:             { label: 'Open the queue area',           section: 'Detail Tabs',    combo: tb('6') },
   switchTabAgents:            { label: 'Switch to Agents tab',          section: 'Detail Tabs',    combo: tb('7') },
+  // NOTES came back Dec 23 2026; its old 5 belongs to AI Popups now.
+  switchTabNotes:             { label: 'Switch to Notes tab',           section: 'Detail Tabs',    combo: tb('8') },
   // File Browser — all unbound by default
   fileBrowserSearch:          { label: 'Search files',                  section: 'File Browser',  combo: null },
   fileBrowserNewFile:         { label: 'New file',                      section: 'File Browser',  combo: null },
@@ -115,7 +117,7 @@ export const ACTION_IDS: ShortcutActionId[] = [
   'switchSession4', 'switchSession5', 'switchSession6',
   'switchSession7', 'switchSession8', 'switchSession9',
   'switchTabProject', 'switchTabTerminal', 'switchTabCommands',
-  'switchTabPrompts', 'switchTabAiPopups', 'switchTabQueue', 'switchTabAgents',
+  'switchTabPrompts', 'switchTabAiPopups', 'switchTabQueue', 'switchTabAgents', 'switchTabNotes',
   'fileBrowserSearch', 'fileBrowserNewFile', 'fileBrowserNewFolder',
   'fileBrowserRefresh', 'fileBrowserOpenNewTab', 'fileBrowserFormat',
   'fileBrowserToggleOutline', 'fileBrowserToggleBookmark', 'fileBrowserToggleWordWrap',

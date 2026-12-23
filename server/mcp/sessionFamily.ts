@@ -6,6 +6,7 @@
 // (their tests never load it).
 
 import type { CentralKind } from '../../src/types/central.js';
+import type { SessionFamilyVia } from '../../src/types/session.js';
 
 /** The central (or the plain session's own seat) that opened a session. */
 export interface OpenerRef {
@@ -15,7 +16,7 @@ export interface OpenerRef {
   terminalId: string | null;
 }
 
-type Sink = (childTerminalId: string, opener: OpenerRef, at: number) => void;
+type Sink = (childTerminalId: string, opener: OpenerRef, at: number, via: SessionFamilyVia) => void;
 let sink: Sink | null = null;
 
 export function installSessionFamilySink(next: Sink | null): void {
@@ -23,6 +24,7 @@ export function installSessionFamilySink(next: Sink | null): void {
 }
 
 /** A central opened the session in `childTerminalId`. A no-op until the session store is loaded. */
-export function noteOpenedBy(childTerminalId: string, opener: OpenerRef, at: number): void {
-  sink?.(childTerminalId, { centralId: opener.centralId, kind: opener.kind, terminalId: opener.terminalId }, at);
+export function noteOpenedBy(childTerminalId: string, opener: OpenerRef, at: number, via?: SessionFamilyVia): void {
+  const how: SessionFamilyVia = via ?? (opener.kind === 'self' ? 'session' : 'worker');
+  sink?.(childTerminalId, { centralId: opener.centralId, kind: opener.kind, terminalId: opener.terminalId }, at, how);
 }

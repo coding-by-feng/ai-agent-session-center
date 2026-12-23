@@ -21,7 +21,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useSessionStore } from '@/stores/sessionStore';
 import { formatDuration } from '@/lib/format';
 import {
-  buildAgentFlow, teammatesOf, openedSessionsOf, openerOf, columnsFor, chunkRows, subagentNode, subagentLog, explainTargetOf,
+  buildAgentFlow, teammatesOf, ancestorsOf, familyOf, subagentNode, subagentLog, explainTargetOf,
   AGENT_STATE_GLYPH, AGENT_STATE_LABEL,
   type AgentNode, type AgentState, type FlowLogRow,
 } from '@/lib/agentFlow';
@@ -29,17 +29,11 @@ import { explainKey, type ExplainSubject } from '@/lib/stepExplain';
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import type { Session } from '@/types';
 import Button from '@/components/ui/Button';
-import IconButton from '@/components/ui/IconButton';
 import CopyTextButton from './CopyTextButton';
 import SubagentDetail from './SubagentDetail';
 import styles from '@/styles/modules/AgentsTab.module.css';
 
 const ExplainPopover = lazy(() => import('./ExplainPopover'));
-
-/** Card columns the CSS has rules for (`data-cols`). */
-const MAX_COLS = 6;
-/** Left inset of the card rows, matching `.tree { margin-left }` in the CSS. */
-const TREE_INSET_PX = 40;
 
 const STATE_CLASS: Record<AgentState, string | undefined> = {
   working: styles.stateWorking,
@@ -58,6 +52,7 @@ const KIND_CLASS = {
 } as const;
 
 const NO_TEAMMATES: Session[] = [];
+const NO_FAMILY: (Session | string | number)[] = ['', 0];
 /** A card that is another session switches to it; a subagent's opens its messages. */
 const CARD_TITLE: Record<AgentNode['kind'], string> = {
   leader: '',
@@ -83,29 +78,44 @@ function useNow(active: boolean): number {
   return now;
 }
 
-/**
- * The element's width. Measured in the ref callback (commit time, before
- * paint) so the first frame already has its real column count, then kept up
- * to date by a ResizeObserver.
- */
-function useWidth(): [number, (el: HTMLElement | null) => void] {
-  const [width, setWidth] = useState(0);
-  const [el, setEl] = useState<HTMLElement | null>(null);
-  const attach = useCallback((node: HTMLElement | null) => {
-    setEl(node);
-    if (node) setWidth(node.getBoundingClientRect().width);
-  }, []);
-  useEffect(() => {
-    if (!el || typeof ResizeObserver === 'undefined') return undefined;
-    const ro = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [el]);
-  return [width, attach];
-}
-
 function plural(n: number, noun: string): string {
   return `${n} ${noun}${n === 1 ? '' : 's'}`;
+}
+
+interface FamilyTreeProps {
+  nodes: AgentNode[];
+  parentId: string;
+  now: number;
+  onOpen: (node: AgentNode) => void;
+  cardRef: (id: string) => (el: HTMLButtonElement | null) => void;
+  label?: string;
+}
+
+/** The sessions under one card, as nested lists so each level's line runs past the subtrees between its cards. */
+function FamilyTree({ nodes, parentId, now, onOpen, cardRef, label }: FamilyTreeProps) {
+  const kids = nodes.filter((n) => n.parentId === parentId);
+  if (kids.length === 0) return null;
+  return (
+    <ul className={styles.familyTree} aria-label={label}>
+      {kids.map((node) => (
+        <li
+          className={styles.familyItem}
+          data-depth={Math.min(node.depth ?? 1, 3)}
+          data-active={node.state === 'working'}
+          data-finished={node.state === 'done' || node.state === 'ended'}
+          key={node.id}
+        >
+          <AgentCard node={node} now={now} onOpen={onOpen} buttonRef={cardRef(node.id)} />
+          {(node.hiddenBelow ?? 0) > 0 && (
+            <button type="button" className={styles.moreBelow} onClick={() => onOpen(node)}>
+              +{plural(node.hiddenBelow ?? 0, 'more session')} below {node.name} ›
+            </button>
+          )}
+          <FamilyTree nodes={nodes} parentId={node.id} now={now} onOpen={onOpen} cardRef={cardRef} />
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 interface AgentCardProps {
@@ -200,7 +210,13 @@ function LogDetail({ row, onExplain }: { row: FlowLogRow; onExplain?: ExplainRow
   );
 }
 
-function LogTable({ rows, onExplain }: { rows: FlowLogRow[]; onExplain?: ExplainRow }) {
+function LogTable({ rows, onExplain, onOpenAgent, agentRef }: {
+  rows: FlowLogRow[];
+  onExplain?: ExplainRow;
+  onOpenAgent?: (agentId: string) => void;
+  /** Focus comes back to the name a subagent was opened from. */
+  agentRef?: (agentId: string) => (el: HTMLButtonElement | null) => void;
+}) {
   const idBase = useId();
   // Opened rows by key. Rows are keyed by the call, not by their place in the
   // capped tool log (agentFlow.toolKeys), so a row stays open as the log rolls.
@@ -240,7 +256,20 @@ function LogTable({ rows, onExplain }: { rows: FlowLogRow[]; onExplain?: Explain
                   screen-reader way in, and its click bubbles here exactly once. */}
               <tr className={classes || undefined} onClick={openable ? (e) => onRowClick(e, r.key) : undefined}>
                 <td className={styles.logTime}>{new Date(r.at).toLocaleTimeString([], TIME_FORMAT)}</td>
-                <td className={`${styles.logAgent} ${KIND_CLASS[r.kind]}`} title={r.agent}>{r.agent}</td>
+                <td className={`${styles.logAgent} ${KIND_CLASS[r.kind]}`} title={r.agent}>
+                  {/* A subagent has no card on the diagram (sessions only): its name opens its messages. */}
+                  {onOpenAgent && r.kind === 'subagent' && r.agentId ? (
+                    <button
+                      type="button"
+                      ref={agentRef?.(r.agentId)}
+                      className={styles.logAgentOpen}
+                      aria-label={`Open ${r.agent}'s messages`}
+                      onClick={(e) => { e.stopPropagation(); onOpenAgent(r.agentId!); }}
+                    >
+                      {r.agent}
+                    </button>
+                  ) : r.agent}
+                </td>
                 {/* The failure mark leads the cell: a trailing "(failed)" was cut off
                     at narrow widths, leaving colour alone to say it. */}
                 <td className={styles.logAction}>
@@ -289,22 +318,30 @@ export default function AgentsTab({ sessionId, onOpenTeammate, backLayer, explai
     const self = s.sessions.get(sessionId);
     return self ? teammatesOf(self, s.sessions) : NO_TEAMMATES;
   }));
-  // Its family (Session.openedBy): the session that opened it and the ones it opened.
-  const openedKids = useSessionStore(useShallow((s) => {
+  // Its family (Session.openedBy, sessionFamily.ts): every session above it and every one below, A → B → C.
+  const ancestors = useSessionStore(useShallow((s) => {
     const self = s.sessions.get(sessionId);
-    return self ? openedSessionsOf(self, s.sessions) : NO_TEAMMATES;
+    return self ? ancestorsOf(self, s.sessions) : NO_TEAMMATES;
   }));
-  const opener = useSessionStore((s) => {
+  const family = useSessionStore(useShallow((s) => {
     const self = s.sessions.get(sessionId);
-    return self ? openerOf(self, s.sessions) : null;
-  });
-  const flow = useMemo(
-    () => (leader ? buildAgentFlow(leader, teammates, { opener, opened: openedKids }) : null),
-    [leader, teammates, opener, openedKids],
-  );
+    if (!self) return NO_FAMILY;
+    const { descendants, hidden } = familyOf(self, s.sessions);
+    // Flat for the shallow compare: the sessions, then their places in the tree.
+    return [...descendants.map((d) => d.session), descendants.map((d) => `${d.depth}:${d.hiddenBelow ?? 0}:${d.parentId}`).join('|'), hidden];
+  }));
+  const flow = useMemo(() => {
+    if (!leader) return null;
+    const hidden = family[family.length - 1] as number;
+    const places = (family[family.length - 2] as string | undefined)?.split('|') ?? [];
+    const descendants = (family.slice(0, -2) as Session[]).map((session, i) => {
+      const [depth, hiddenBelow, ...rest] = places[i].split(':');
+      return { session, depth: Number(depth), hiddenBelow: Number(hiddenBelow), parentId: rest.join(':') };
+    });
+    return buildAgentFlow(leader, teammates, { ancestors, descendants, hiddenDescendants: hidden });
+  }, [leader, teammates, ancestors, family]);
   const running = !!flow && (flow.live > 0 || flow.leader.state === 'working');
   const now = useNow(running);
-  const [width, setDiagramEl] = useWidth();
 
   // The subagent whose messages are open, for the session it was opened in:
   // showing another session closes it without an effect.
@@ -326,6 +363,7 @@ export default function AgentsTab({ sessionId, onOpenTeammate, backLayer, explai
       else useSessionStore.getState().selectSession(node.id);
     } else if (node.kind === 'subagent') setOpened({ sessionId, agentId: node.id });
   }, [sessionId, onOpenTeammate]);
+  const openSubagent = useCallback((agentId: string) => setOpened({ sessionId, agentId }), [sessionId]);
   const closeDetail = useCallback(() => {
     returnFocusTo.current = openId;
     setOpened(null);
@@ -414,96 +452,57 @@ export default function AgentsTab({ sessionId, onOpenTeammate, backLayer, explai
     );
   }
 
-  const cols = Math.min(MAX_COLS, columnsFor(width - TREE_INSET_PX));
-  const rows = chunkRows(flow.agents, cols);
-  const isWorking = (n: AgentNode) => n.state === 'working';
-  const anyWorking = flow.live > 0;
+  const hasFamily = flow.ancestors.length > 0 || flow.agents.length > 0 || flow.popups > 0 || flow.hiddenFinished > 0;
 
   return (
     <div className={styles.root}>
       <div className={styles.legend}>
-        <span className={`${styles.legendItem} ${styles.kindLeader}`}><span className={styles.swatch} aria-hidden="true" />leader</span>
-        <span className={`${styles.legendItem} ${styles.kindSubagent}`}><span className={styles.swatch} aria-hidden="true" />subagent</span>
+        {flow.ancestors.length > 0 && <span className={`${styles.legendItem} ${styles.kindOpener}`}><span className={styles.swatch} aria-hidden="true" />created it</span>}
+        <span className={`${styles.legendItem} ${styles.kindLeader}`}><span className={styles.swatch} aria-hidden="true" />this session</span>
+        <span className={`${styles.legendItem} ${styles.kindOpened}`}><span className={styles.swatch} aria-hidden="true" />created by it</span>
         <span className={`${styles.legendItem} ${styles.kindTeammate}`}><span className={styles.swatch} aria-hidden="true" />teammate</span>
-        {flow.opener && <span className={`${styles.legendItem} ${styles.kindOpener}`}><span className={styles.swatch} aria-hidden="true" />opened by</span>}
-        {openedKids.length > 0 && <span className={`${styles.legendItem} ${styles.kindOpened}`}><span className={styles.swatch} aria-hidden="true" />opened</span>}
+        <span className={`${styles.legendItem} ${styles.kindSubagent}`}><span className={styles.swatch} aria-hidden="true" />subagent (log)</span>
         <span className={styles.counts}>
           {flow.live} working{flow.waiting > 0 ? ` · ${flow.waiting} waiting on you` : ''} · {flow.finished} finished
         </span>
       </div>
 
-      <section className={styles.diagram} aria-label="Agent diagram" ref={setDiagramEl}>
-        {flow.opener && (
-          <div className={styles.openerRow}>
-            <AgentCard node={flow.opener} now={now} onOpen={openCard} buttonRef={cardRef(flow.opener.id)} />
-            <span className={styles.openerLink} data-link="opener" aria-hidden="true" />
+      {/* Sessions only (Dec 23 2026): who created this session, up to the root, then what it created, and theirs. */}
+      <section className={styles.diagram} aria-label="Session family">
+        {flow.ancestors.map((node) => (
+          <div className={styles.familyUp} key={node.id}>
+            <AgentCard node={node} now={now} onOpen={openCard} buttonRef={cardRef(node.id)} />
           </div>
-        )}
+        ))}
         <AgentCard node={flow.leader} now={now} />
-        {rows.length > 0 && (
-          <div className={styles.tree}>
-            <span className={styles.trunk} data-link="trunk" data-active={anyWorking} aria-hidden="true" />
-            {rows.map((row, i) => (
-              <div className={styles.row} data-cols={cols} key={row[0].id}>
-                {/* A line flows when a working agent lies beyond it: the spine
-                    to any later row, a bus to any card further along its row. */}
-                {i < rows.length - 1 && (
-                  <span
-                    className={styles.spine}
-                    data-link="spine"
-                    data-active={rows.slice(i + 1).some((r) => r.some(isWorking))}
-                    aria-hidden="true"
-                  />
-                )}
-                {row.map((node, j) => (
-                  <div className={styles.slot} key={node.id}>
-                    <span
-                      className={j === 0 ? styles.busFirst : styles.bus}
-                      data-link={node.id}
-                      data-active={row.slice(j).some(isWorking)}
-                      aria-hidden="true"
-                    />
-                    <span className={styles.stub} data-stub={node.id} data-active={isWorking(node)} aria-hidden="true" />
-                    {explainable && node.kind === 'subagent' ? (
-                      // ✦ sits over the card, not in it (the card is a <button>, which can't hold one), in a box
-                      // the card's size: the grid cell grows to the row's tallest card.
-                      <div className={styles.cardWrap}>
-                        <AgentCard node={node} now={now} onOpen={openCard} buttonRef={cardRef(node.id)} explainRoom />
-                        <span className={styles.cardExplain}>
-                          <IconButton
-                            size="sm"
-                            label="Explain this subagent"
-                            ariaLabel={`Explain ${node.name}`}
-                            description="What it was asked to do and what it has done, in plain words"
-                            onClick={(e) => explainAgent(node.id, e.currentTarget)}
-                          >
-                            <span aria-hidden="true">✦</span>
-                          </IconButton>
-                        </span>
-                      </div>
-                    ) : (
-                      <AgentCard node={node} now={now} onOpen={openCard} buttonRef={cardRef(node.id)} />
-                    )}
-                  </div>
-                ))}
-              </div>
-            ))}
-          </div>
+        {flow.agents.length > 0 && (
+          <FamilyTree
+            nodes={flow.agents}
+            parentId={flow.leader.id}
+            now={now}
+            onOpen={openCard}
+            cardRef={cardRef}
+            label="Sessions it created"
+          />
         )}
-        {flow.hiddenFinished > 0 && (
-          <p className={styles.note}>{plural(flow.hiddenFinished, 'earlier finished agent')} — see the log below.</p>
+        {flow.popups > 0 && (
+          <p className={styles.note}>+{plural(flow.popups, 'AI popup')} opened from it (see AI POPUPS).</p>
         )}
-        {flow.agents.length === 0 && (
+        {flow.hiddenDescendants - flow.agents.reduce((n, a) => n + (a.hiddenBelow ?? 0), 0) > 0 && (
           <p className={styles.note}>
-            {flow.reportsSubagents
-              ? 'No subagents, teammates or opened sessions yet. When this session starts one, it appears here.'
-              : 'Codex doesn’t report subagents to AASC, so this session shows as one agent.'}
+            {plural(flow.hiddenDescendants - flow.agents.reduce((n, a) => n + (a.hiddenBelow ?? 0), 0), 'more session')} not shown.
           </p>
+        )}
+        {!hasFamily && (
+          <p className={styles.note}>No sessions created by this one yet. Sessions it opens, forks and teammates appear here.</p>
+        )}
+        {!flow.reportsSubagents && (
+          <p className={styles.note}>Codex doesn’t report subagents to AASC, so the log shows this session’s own steps only.</p>
         )}
       </section>
 
       {/* Keyed by session: opened rows belong to the session they were opened in. */}
-      <LogTable key={sessionId} rows={flow.log} onExplain={onExplainRow} />
+      <LogTable key={sessionId} rows={flow.log} onExplain={onExplainRow} onOpenAgent={openSubagent} agentRef={cardRef} />
       {popover}
     </div>
   );

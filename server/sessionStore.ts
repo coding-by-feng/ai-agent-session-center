@@ -82,6 +82,8 @@ import { hookCliOf, inferCliSource } from './agentCli.js';
 import { nextPinOrder, placeVisiblePins, planPinnedOrder } from '../src/lib/pinOrder.js';
 import { legacyFlags, ownAlertLevel, type AlertLevel } from '../src/lib/attention.js';
 import { installSessionFamilySink, type OpenerRef } from './mcp/sessionFamily.js';
+import { familyLinkOf, familyWouldLoop, moveFamily, recordFamilyLink } from './sessionFamily.js';
+import type { SessionFamilyVia, SessionOpenedBy } from '../src/types/session.js';
 
 const sessions = new Map<string, Session>();
 const projectSessionCounters = new Map<string, number>();
@@ -1558,6 +1560,15 @@ export function handleEvent(hookData: HookPayload): HandleEventResult | null {
     // after the session re-keys to its real Claude session ID.
     sessionAliases.set(session.replacesId, session_id);
     dbMigrateSessionId(session.replacesId, session_id);
+    repointFamily(session.replacesId, session_id);
+    // A restored card resumed an older conversation id (launchResumeId): links naming that id, as parent or child, follow.
+    const resumed = session.launchResumeId;
+    if (resumed && resumed !== session_id && resumed !== session.replacesId) {
+      moveFamily(resumed, session_id);
+      repointFamily(resumed, session_id);
+    }
+    hydrateFamily(session);
+    if (session.openedBy) result.session = { ...session };
     // Carry the multi-device control baton across the re-key. A session is
     // re-keyed from its `term-*` placeholder to the CLI's real UUID moments
     // after launch, so a baton claimed at creation would be stranded under an id
@@ -1923,7 +1934,15 @@ export async function createTerminalSession(terminalId: string, config: Terminal
   if (config.model) session.model = config.model;
   if (config.isFork) {
     session.isFork = true;
-    if (config.originSessionId) session.originSessionId = config.originSessionId;
+    if (config.originSessionId) {
+      session.originSessionId = config.originSessionId;
+      // A fork, clone or floating AI popup is the origin's child (sessionFamily.ts).
+      const parentId = resolveSessionId(config.originSessionId) ?? config.originSessionId;
+      if (parentId !== session.sessionId) {
+        session.openedBy = { sessionId: parentId, centralId: null, at: session.startedAt, via: config.isFloating ? 'popup' : 'fork' };
+        recordFamilyLink(session.sessionId, session.openedBy);
+      }
+    }
   }
   if (config.isFloating) session.isFloating = true;
   // A saved choice (a restore) wins; otherwise the "share new sessions" default (shareDefault.ts).
@@ -2340,21 +2359,46 @@ export function setSummary(sessionId: string, summary: string): Session | null {
  * A central opened the session in `childTerminalId` (server/mcp/sessionFamily.ts): stamp who did, once. The AGENTS
  * tab draws it as the session's parent. In place, like every setter here.
  */
-export function setSessionOpenedBy(childTerminalId: string, opener: OpenerRef, at: number): Session | null {
+export function setSessionOpenedBy(childTerminalId: string, opener: OpenerRef, at: number, via: SessionFamilyVia = 'worker'): Session | null {
   const child = getSessionByTerminalId(childTerminalId);
-  if (!child || child.openedBy) return null;
+  if (!child) return null;
   const parentId = opener.terminalId ? getSessionIdByTerminalId(opener.terminalId) : null;
   const centralId = opener.kind === 'self' ? null : opener.centralId;
   if (parentId === null && centralId === null) return null;
   const session = sessions.get(child.sessionId);
-  if (!session || session.sessionId === parentId) return null;
-  session.openedBy = { sessionId: parentId, centralId, at };
-  invalidateSessionsCache();
-  dropPendingSessionUpdates(session.sessionId);
-  void broadcastAsync({ type: WS_TYPES.SESSION_UPDATE, session: { ...session } });
+  return session ? recordSessionParent(session, { sessionId: parentId, centralId, at, via }) : null;
+}
+installSessionFamilySink((terminalId, opener, at, via) => void setSessionOpenedBy(terminalId, opener, at, via));
+
+/**
+ * Who created this session (server/sessionFamily.ts): set once on the live card (in place, like every setter here),
+ * kept in SQLite and broadcast. A card never names itself; one that has a link keeps it.
+ */
+export function recordSessionParent(session: Session, link: SessionOpenedBy): Session | null {
+  if (session.openedBy || link.sessionId === session.sessionId) return null;
+  if (familyWouldLoop(session.sessionId, link.sessionId, (id) => sessions.get(id)?.openedBy?.sessionId)) return null;
+  session.openedBy = link;
+  recordFamilyLink(session.sessionId, link);
+  // Through the shared path, so a queued hook update taken before this can't undo it.
+  void broadcastSessionUpdate(session);
   return { ...session };
 }
-installSessionFamilySink((terminalId, opener, at) => void setSessionOpenedBy(terminalId, opener, at));
+
+/** A session got a new id: every live card that names it as its parent follows (the table moves in db.ts). */
+function repointFamily(oldId: string, newId: string): void {
+  for (const s of sessions.values()) {
+    if (s.openedBy?.sessionId !== oldId) continue;
+    s.openedBy = { ...s.openedBy, sessionId: newId };
+    void broadcastSessionUpdate(s);
+  }
+}
+
+/** A card back from a restore or a re-key takes its link from the table (by its own id, then its conversation's). */
+function hydrateFamily(session: Session): void {
+  if (session.openedBy) return;
+  const link = familyLinkOf([session.sessionId, session.launchResumeId]);
+  if (link !== null && link.sessionId !== session.sessionId) session.openedBy = link;
+}
 
 export function setSessionRemark(sessionId: string, remark: string): Session | null {
   // By any id the card had: a central still holds the one it was opened under.
@@ -2626,6 +2670,10 @@ export function healSplitCard(sessionId: string): string {
   sessions.set(realId, merged);
   sessionAliases.set(sessionId, realId);
   dbMigrateSessionId(sessionId, realId);
+  repointFamily(sessionId, realId);
+  if (!merged.openedBy) merged.openedBy = card.openedBy ?? twin.openedBy;
+  if (!merged.openedBy) delete merged.openedBy;
+  hydrateFamily(merged);
   migrateControl(sessionId, realId);
   invalidateSessionsCache();
   broadcastAsync({ type: WS_TYPES.SESSION_UPDATE, session: { ...merged } }).catch(() => { /* the relaunch broadcasts again */ });

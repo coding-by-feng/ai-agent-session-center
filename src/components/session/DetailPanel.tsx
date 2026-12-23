@@ -22,6 +22,8 @@ import ConversationView from './ConversationView';
 // react-markdown/remark dependency (via PopupResponse) in the eager entry chunk.
 const AiPopupHistory = lazy(() => import('./AiPopupHistory'));
 const AgentsTab = lazy(() => import('./AgentsTab'));
+// NOTES (back on the desktop Dec 23 2026): its editor and Markdown renderer are heavy, so it mounts on demand.
+const NotesTab = lazy(() => import('./NotesTab'));
 // ACTIVITY (a central session's log of what it did) exists for central sessions only.
 const CentralActivity = lazy(() => import('./CentralActivity'));
 // The CALL tab's chat (Dec 3 2026): lazy, it carries the Markdown renderer.
@@ -960,6 +962,11 @@ export default function DetailPanel() {
               <AgentsTab sessionId={displaySession.sessionId} />
             </Suspense>
           }
+          notesContent={IS_LITE ? undefined : (
+            <Suspense fallback={<div className={styles.tabEmpty}>Loading…</div>}>
+              <NotesTab sessionId={displaySession.sessionId} projectPath={displaySession.projectPath} />
+            </Suspense>
+          )}
           activityContent={
             displaySession.central && canSeeCentralActivity ? (
               <Suspense fallback={<div className={styles.tabEmpty}>Loading…</div>}>

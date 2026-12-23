@@ -4189,3 +4189,8 @@ button.frameRoomLabel:focus-visible { outline: 2px solid var(--accent-cyan, #00e
 @media (prefers-reduced-motion: reduce) {
   .localTabs .tab, .sessionTabCard, .sessionTabPin { transition: none; }
 }
+
+/* The rail's copy of the header bell (Dec 23 2026): the Sessions row's height, beside VIEW. */
+.railHeading .railBell { width: 28px; min-width: 28px; height: 28px; flex: none; }
+/* ＋ New as the + alone beside the rail bell: square, the row's 28px. */
+.railHeading .newCompact { width: 28px; min-width: 28px; height: 28px; padding: 0; justify-content: center; }

@@ -369,9 +369,11 @@
 /* ---- Family (Dec 23 2026): the session that opened this one, above it; the ones it opened sit in the tree ---- */
 .kindOpener { --kind: var(--accent-yellow); }
 .kindOpened { --kind: var(--accent-green); }
-.openerRow { position: relative; padding-bottom: var(--link); }
-/* The opener → leader line, under the cards' left edge like the tree's trunk. */
-.openerLink {
+
+/* ---- Lineage (Dec 23 2026): sessions only. Who created it above, the root first; what it created below, nested ---- */
+.familyUp { position: relative; padding-bottom: var(--link); }
+.familyUp::after {
+  content: '';
   position: absolute;
   left: 24px;
   bottom: 0;
@@ -379,3 +381,55 @@
   height: var(--link);
   background-image: repeating-linear-gradient(to bottom, var(--line) 0 4px, transparent 4px 8px);
 }
+.familyTree { list-style: none; margin: 0; padding: 0; }
+.familyItem { position: relative; padding: var(--link) 0 0 32px; }
+/* The level's line: down the whole item (past this card's own subtree) to the next sibling; the last one stops at its elbow. */
+.familyItem::before {
+  content: '';
+  position: absolute;
+  left: 16px;
+  top: 0;
+  bottom: 0;
+  border-left: 2px dashed var(--line);
+}
+.familyItem:last-child::before { bottom: auto; height: calc(var(--link) + 24px); }
+/* The elbow into the card. */
+.familyItem::after {
+  content: '';
+  position: absolute;
+  left: 16px;
+  top: calc(var(--link) + 22px);
+  width: 16px;
+  border-top: 2px dashed var(--line);
+}
+.familyItem[data-active='true']::before,
+.familyItem[data-active='true']::after { border-color: var(--kind-active, var(--accent-green)); }
+.familyItem > .card { max-width: 360px; }
+.logAgentOpen {
+  all: unset;
+  cursor: pointer;
+  color: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
+.logAgentOpen:hover { color: var(--kind); }
+.logAgentOpen:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 2px; border-radius: 2px; }
+.familyItem[data-finished='true'] > .card { opacity: 0.6; }
+.familyItem[data-finished='true'] > .card:hover,
+.familyItem[data-finished='true'] > .card:focus-visible { opacity: 1; }
+.moreBelow {
+  display: block;
+  margin: 8px 0 0 16px;
+  padding: 4px 8px;
+  min-height: 28px;
+  background: none;
+  border: 1px dashed var(--border-subtle);
+  border-radius: 4px;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.moreBelow:hover { color: var(--text-primary); border-color: var(--text-secondary); }
+.moreBelow:active { transform: translateY(1px); }
+.moreBelow:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 2px; }

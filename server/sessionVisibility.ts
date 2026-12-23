@@ -91,3 +91,19 @@ export function countHiddenSessions<T extends VisibilityCandidate>(
   }
   return n;
 }
+
+/**
+ * A session as a remote device may get it (Dec 23 2026): who created it (`openedBy`, sessionFamily.ts) only when
+ * that device can see the parent too; a fork or popup also loses `originSessionId`, which names the same parent. (A teammate's `teamId` still carries its leader's id, as before.)
+ */
+export function withRemoteFamily<T extends VisibilityCandidate & { openedBy?: unknown; originSessionId?: unknown }>(
+  session: T,
+  parentVisible: (session: T) => boolean,
+): T {
+  if ((session.openedBy === undefined && session.originSessionId === undefined) || parentVisible(session)) return session;
+  // The fork / popup origin names the same parent, so it goes too.
+  const { openedBy: _hidden, originSessionId: _origin, ...rest } = session;
+  void _hidden;
+  void _origin;
+  return rest as T;
+}

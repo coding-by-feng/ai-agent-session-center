@@ -48,6 +48,7 @@ export type ShortcutActionId =
   | 'switchTabAiPopups'
   | 'switchTabQueue'
   | 'switchTabAgents'
+  | 'switchTabNotes'
   // File Browser
   | 'fileBrowserSearch'
   | 'fileBrowserNewFile'

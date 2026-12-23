@@ -41,6 +41,7 @@ import { IS_LITE } from '@/lib/edition';
 import SessionRuntimeChip from './SessionRuntimeChip';
 import { resolveRuntimeDisplay } from '@/lib/sessionRuntime';
 import ProjectFrameHeader from './ProjectFrameHeader';
+import RailAttentionBell from './RailAttentionBell';
 import SessionViewMenu from './SessionViewMenu';
 import RecentLimitToggle from './RecentLimitToggle';
 import RecentOrderToggle from './RecentOrderToggle';
@@ -669,8 +670,11 @@ export default function SessionSwitcher({
 
   // ✎ Rename and ☠ Kill (Dec 16 2026): beside the name in the top bar; in the rail, on the usage line before the
   // panel's own buttons (Dec 17 2026). Kill is set apart from Rename by a fixed gap, never pushed to an edge.
+  const railBell = isVertical && !IS_LITE && !isPopoutWindow();
   const listActions = (
     <>
+      {/* A copy of the header's bell (Dec 23 2026): in the left rail only, main window, Full. */}
+      {railBell && <RailAttentionBell />}
       <SessionViewMenu
         className={styles.switcherViewMenu}
         mode={sessionSortMode}
@@ -695,7 +699,8 @@ export default function SessionSwitcher({
           Main window only: a popped-out session window does not mount NewSessionModal. */}
       {!isPopoutWindow() && (
         <div className={styles.switcherLaunch}>
-          <NewButton />
+          {/* Beside the rail bell, ＋ New is the + alone, so the row stays one line at the rail's 230px. */}
+          <NewButton compact={railBell} className={railBell ? styles.newCompact : undefined} />
         </div>
       )}
     </>

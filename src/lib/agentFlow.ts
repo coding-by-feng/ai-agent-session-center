@@ -34,6 +34,11 @@ export interface AgentNode {
   toolCount: number;
   startedAt: number;
   endedAt: number | null;
+  /** A descendant's level below the open session (1 = a child), and the card it hangs from. */
+  depth?: number;
+  parentId?: string;
+  /** Sessions under this card the caps left out. */
+  hiddenBelow?: number;
 }
 
 export interface FlowLogRow {
@@ -53,8 +58,8 @@ export interface FlowLogRow {
 }
 
 export interface AgentFlow {
-  /** The session that opened the leader, when it is still on this device's list. */
-  opener: AgentNode | null;
+  /** The sessions above the leader, the root first (A, B for C); only those on this device's list. */
+  ancestors: AgentNode[];
   leader: AgentNode;
   agents: AgentNode[];
   log: FlowLogRow[];
@@ -66,6 +71,10 @@ export interface AgentFlow {
   finished: number;
   /** Finished agents left off the diagram to keep it readable. */
   hiddenFinished: number;
+  /** Descendant sessions past the depth or card cap (shown from a child's own tab). */
+  hiddenDescendants: number;
+  /** AI popups this session opened: a "+N popups" line, never cards (they are short-lived). */
+  popups: number;
   /** False for a CLI that never reports subagents to AASC (Codex). */
   reportsSubagents: boolean;
 }
@@ -191,10 +200,21 @@ function isGhostRun(r: SubagentRun): boolean {
 }
 
 /** Every working agent, plus the most recently finished few, in start order. */
-function visibleAgents(all: AgentNode[]): { shown: AgentNode[]; hidden: number } {
+function visibleAgents(all: AgentNode[], maxFinished = MAX_FINISHED_CARDS): { shown: AgentNode[]; hidden: number } {
   const finished = all.filter(isFinished).sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0));
-  const keep = new Set(finished.slice(0, MAX_FINISHED_CARDS));
+  const keep = new Set(finished.slice(0, maxFinished));
   const shown = all.filter((n) => !isFinished(n) || keep.has(n));
+  // A shown card's parent card must be shown too, or it would hang from nothing.
+  const byId = new Map(all.map((n) => [n.id, n]));
+  for (const n of [...shown]) {
+    let up = n.parentId ? byId.get(n.parentId) : undefined;
+    while (up && !shown.includes(up)) {
+      shown.push(up);
+      keep.add(up);
+      up = up.parentId ? byId.get(up.parentId) : undefined;
+    }
+  }
+  shown.sort((a, b) => all.indexOf(a) - all.indexOf(b));
   return { shown, hidden: finished.length - keep.size };
 }
 
@@ -290,22 +310,37 @@ function buildLog(
     .map(({ row }) => row);
 }
 
+/**
+ * The diagram is sessions only (Dec 23 2026): the leader's ancestors above it, its descendants below it (sessions it
+ * created, and theirs: `familyOf`). In-process subagents stay in the log. `teammates` is kept for the log's rows.
+ */
 export function buildAgentFlow(
   leader: Session,
   teammates: readonly Session[],
-  family: { opener?: Session | null; opened?: readonly Session[] } = {},
+  family: { ancestors?: readonly Session[]; descendants?: readonly FamilyEntry[]; hiddenDescendants?: number } = {},
 ): AgentFlow {
   const runs = (leader.subagents ?? []).filter((r) => !isGhostRun(r));
-  const leaderEnded = leader.status === 'ended';
-  const all = [
-    ...teammates.map((m) => sessionNode(m, 'teammate')),
-    ...(family.opened ?? []).map((c) => sessionNode(c, 'opened')),
-    ...runs.map((r) => runNode(r, leaderEnded)),
-  ].sort((a, b) => a.startedAt - b.startedAt);
-  const { shown, hidden } = visibleAgents(all);
+  const isPopup = (d: FamilyEntry) => d.session.openedBy?.via === 'popup' || d.session.isFloating === true;
+  const descendants = family.descendants ?? [];
+  // Depth-first order puts a parent before its children, so one pass hides a popup and everything under it.
+  const popupIds = new Set<string>();
+  const offCards = new Set<string>();
+  for (const d of descendants) {
+    if (isPopup(d)) popupIds.add(d.session.sessionId);
+    if (isPopup(d) || offCards.has(d.parentId)) offCards.add(d.session.sessionId);
+  }
+  const all = descendants.filter((d) => !offCards.has(d.session.sessionId)).map((d) => ({
+    ...sessionNode(d.session, d.session.teamRole === 'member' && d.session.teamId === leader.teamId ? 'teammate' : 'opened'),
+    depth: d.depth,
+    parentId: d.parentId,
+    hiddenBelow: d.hiddenBelow ?? 0,
+  }));
+  const { shown, hidden } = visibleAgents(all, FAMILY_MAX_FINISHED);
 
   return {
-    opener: family.opener ? sessionNode(family.opener, 'opener') : null,
+    popups: popupIds.size,
+    ancestors: (family.ancestors ?? []).map((a) => sessionNode(a, 'opener')),
+    hiddenDescendants: family.hiddenDescendants ?? 0,
     leader: sessionNode(leader, 'leader'),
     agents: shown,
     log: buildLog(leader, runs, teammates),
@@ -373,19 +408,107 @@ export function openerOf(session: Session, sessions: ReadonlyMap<string, Session
   return byId && byId.sessionId !== session.sessionId ? byId : null;
 }
 
-/** The AGENTS tab badge: subagents working plus teammates and opened sessions working or waiting on you. */
+/** A descendant session in tree (depth-first) order. */
+export interface FamilyEntry {
+  session: Session;
+  depth: number;
+  parentId: string;
+  /** Sessions under this one left out by the caps: a "+N more below" line that opens this session. */
+  hiddenBelow?: number;
+}
+
+/** Below the open session: this many levels, this many cards. */
+export const FAMILY_MAX_DEPTH = 3;
+export const FAMILY_MAX_CARDS = 12;
+/** Finished sessions below it kept as (dimmed) cards, newest first; the rest are counted. */
+export const FAMILY_MAX_FINISHED = 5;
+
+/** The sessions a session created directly: opened ones (openedBy) and its team's teammates, once each. */
+export function childrenOf(session: Session, sessions: ReadonlyMap<string, Session>): Session[] {
+  const out = openedSessionsOf(session, sessions);
+  const seen = new Set(out.map((s) => s.sessionId));
+  for (const m of teammatesOf(session, sessions)) if (!seen.has(m.sessionId)) out.push(m);
+  return out;
+}
+
+/** The sessions above this one, the root first. Stops at a session seen before (a link loop) or one not on the list. */
+export function ancestorsOf(session: Session, sessions: ReadonlyMap<string, Session>): Session[] {
+  const chain: Session[] = [];
+  const seen = new Set([session.sessionId]);
+  let cur = openerOf(session, sessions);
+  while (cur && !seen.has(cur.sessionId) && chain.length < 20) {
+    seen.add(cur.sessionId);
+    chain.unshift(cur);
+    cur = openerOf(cur, sessions);
+  }
+  return chain;
+}
+
+/** Every session below this one, depth first, within the depth and card caps; `hidden` counts the rest. */
+export function familyOf(session: Session, sessions: ReadonlyMap<string, Session>): { descendants: FamilyEntry[]; hidden: number } {
+  const descendants: FamilyEntry[] = [];
+  const seen = new Set([session.sessionId]);
+  let hidden = 0;
+  const below = new Map<string, number>();
+  const walk = (parent: Session, depth: number): void => {
+    for (const child of childrenOf(parent, sessions)) {
+      if (seen.has(child.sessionId)) continue;
+      seen.add(child.sessionId);
+      if (depth > FAMILY_MAX_DEPTH || descendants.length >= FAMILY_MAX_CARDS) {
+        const n = 1 + countBelow(child, sessions, seen);
+        hidden += n;
+        below.set(parent.sessionId, (below.get(parent.sessionId) ?? 0) + n);
+        continue;
+      }
+      descendants.push({ session: child, depth, parentId: parent.sessionId });
+      walk(child, depth + 1);
+    }
+  };
+  walk(session, 1);
+  return {
+    descendants: descendants.map((d) => (below.has(d.session.sessionId) ? { ...d, hiddenBelow: below.get(d.session.sessionId) } : d)),
+    hidden,
+  };
+}
+
+function countBelow(session: Session, sessions: ReadonlyMap<string, Session>, seen: Set<string>): number {
+  let n = 0;
+  for (const child of childrenOf(session, sessions)) {
+    if (seen.has(child.sessionId)) continue;
+    seen.add(child.sessionId);
+    n += 1 + countBelow(child, sessions, seen);
+  }
+  return n;
+}
+
+const isLive = (s: Session) => { const st = stateOf(s.status, 'done'); return st === 'working' || st === 'attention'; };
+
+/** The AGENTS tab badge: every session below this one (children and theirs, past the diagram's caps) working or waiting on you. */
 export function countLiveAgents(session: Session | undefined, sessions: ReadonlyMap<string, Session>): number {
   if (!session) return 0;
+  const seen = new Set([session.sessionId]);
+  let live = 0;
+  const stack = [session];
+  while (stack.length > 0) {
+    for (const child of childrenOf(stack.pop()!, sessions)) {
+      if (seen.has(child.sessionId)) continue;
+      seen.add(child.sessionId);
+      if (isLive(child)) live++;
+      stack.push(child);
+    }
+  }
+  return live;
+}
+
+/** The phone Chat's chip counts this turn's helpers: subagents working plus teammates working or waiting. */
+function liveHelpers(session: Session, sessions: ReadonlyMap<string, Session>): number {
   const runs = session.status === 'ended' ? 0 : (session.subagents ?? []).filter((r) => r.status === 'working').length;
-  const mates = [...teammatesOf(session, sessions), ...openedSessionsOf(session, sessions)]
-    .filter((m) => { const st = stateOf(m.status, 'done'); return st === 'working' || st === 'attention'; })
-    .length;
-  return runs + mates;
+  return runs + teammatesOf(session, sessions).filter(isLive).length;
 }
 
 /** The phone Chat's agents chip (Nov 8 2026): how this turn's agents are getting on. */
 export interface AgentProgress {
-  /** Working now: the same number as the Agents tab badge ({@link countLiveAgents}). */
+  /** Working now: subagents plus teammates (the Agents tab badge counts sessions only since Dec 23 2026). */
   running: number;
   /** This turn's subagent runs that have finished. */
   finished: number;
@@ -399,7 +522,7 @@ export interface AgentProgress {
  */
 export function agentProgress(session: Session | undefined, sessions: ReadonlyMap<string, Session>): AgentProgress {
   if (!session) return { running: 0, finished: 0, total: 0 };
-  const running = countLiveAgents(session, sessions);
+  const running = liveHelpers(session, sessions);
   const turnStart = (session.promptHistory ?? []).reduce((max, p) => Math.max(max, p.timestamp), 0);
   const leaderEnded = session.status === 'ended';
   const finished = (session.subagents ?? [])

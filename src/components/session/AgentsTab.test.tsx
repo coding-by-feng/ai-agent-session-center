@@ -42,51 +42,46 @@ describe('AgentsTab', () => {
   beforeEach(() => seed());
   afterEach(() => vi.unstubAllGlobals());
 
-  it('draws the leader, one card per agent, and animates only the working connectors', () => {
+  it('draws sessions only: a subagent is a log row whose name opens its messages, not a card (Dec 23 2026)', () => {
     seed(makeSession('L', {
       title: 'fix the queue', status: 'working', cliSource: 'claude',
-      subagents: [
-        makeRun(),
-        makeRun({ agentId: 'd', agentType: 'Plan', status: 'done', endedAt: T0 + 50, currentTool: null, currentTarget: null }),
-      ],
+      toolLog: [{ tool: 'Grep', input: 'agent_id', timestamp: T0 + 20, agentId: 'a1' }],
+      subagents: [makeRun()],
     }));
     render(<AgentsTab sessionId="L" />);
-
-    const diagram = screen.getByRole('region', { name: /agent diagram/i });
+    const diagram = screen.getByRole('region', { name: /session family/i });
     expect(within(diagram).getByRole('article', { name: /fix the queue, leader, working/i })).toBeTruthy();
-    const explore = within(diagram).getByRole('button', { name: /Explore, subagent, working/i });
-    expect(within(explore).getByText('Grep')).toBeTruthy();
-    expect(within(explore).getByText('Find hook files')).toBeTruthy();
-    expect(within(diagram).getByRole('button', { name: /Plan, subagent, done/i })).toBeTruthy();
-
-    const links = diagram.querySelectorAll('[data-link]');
-    const active = [...links].filter((el) => el.getAttribute('data-active') === 'true').map((el) => el.getAttribute('data-link'));
-    expect(active).toContain('a1');
-    expect(active).not.toContain('d');
-    expect(screen.getByText(/1 working · 1 finished/)).toBeTruthy();
+    expect(within(diagram).queryByRole('button', { name: /Explore, subagent/i })).toBeNull();
+    expect(screen.getAllByRole('button', { name: /open Explore's messages/i }).length).toBeGreaterThan(0);
   });
 
-  it('lights the whole path to a working agent, through the finished cards before it', () => {
-    // jsdom has no layout: report an 800px diagram so both cards share a row.
-    class WideObserver {
-      constructor(private cb: (entries: { contentRect: { width: number } }[]) => void) {}
-      observe() { this.cb([{ contentRect: { width: 800 } }]); }
-      disconnect() {}
-    }
-    vi.stubGlobal('ResizeObserver', WideObserver);
-    seed(makeSession('L', {
-      status: 'working',
-      subagents: [
-        makeRun({ agentId: 'first', status: 'done', startedAt: T0 + 1, endedAt: T0 + 5, currentTool: null }),
-        makeRun({ agentId: 'second', startedAt: T0 + 2 }),
-      ],
-    }));
+  it('draws the whole lineage A → B → C: ancestors above, descendants nested below, each a jump', () => {
+    seed(
+      makeSession('A', { title: 'Root' }),
+      makeSession('B', { title: 'Middle', openedBy: { sessionId: 'A', centralId: null, at: 1 } }),
+      makeSession('C', { title: 'Leaf', status: 'working', openedBy: { sessionId: 'B', centralId: null, at: 2 } }),
+      makeSession('D', { title: 'Grandkid', openedBy: { sessionId: 'C', centralId: null, at: 3 } }),
+    );
+    render(<AgentsTab sessionId="B" />);
+    const diagram = screen.getByRole('region', { name: /session family/i });
+    const tree = within(diagram).getByRole('list', { name: /sessions it created/i });
+    const items = within(tree).getAllByRole('listitem');
+    expect(items.map((li) => li.getAttribute('data-depth'))).toEqual(['1', '2']);
+    expect(items[0].getAttribute('data-active')).toBe('true');
+    fireEvent.click(within(diagram).getByRole('button', { name: /grandkid, opened/i }));
+    expect(useSessionStore.getState().selectedSessionId).toBe('D');
+    fireEvent.click(within(diagram).getByRole('button', { name: /root, opener/i }));
+    expect(useSessionStore.getState().selectedSessionId).toBe('A');
+  });
+
+  it('keeps AI popups off the cards behind a count', () => {
+    seed(
+      makeSession('L', { title: 'Lead' }),
+      makeSession('P1', { title: 'Popup', isFloating: true, openedBy: { sessionId: 'L', centralId: null, at: 1, via: 'popup' } }),
+    );
     render(<AgentsTab sessionId="L" />);
-    const diagram = screen.getByRole('region', { name: /agent diagram/i });
-    const attr = (sel: string) => diagram.querySelector(sel)?.getAttribute('data-active');
-    expect(attr('[data-link="first"]')).toBe('true');
-    expect(attr('[data-stub="first"]')).toBe('false');
-    expect(attr('[data-stub="second"]')).toBe('true');
+    expect(screen.queryByRole('button', { name: /popup, opened/i })).toBeNull();
+    expect(screen.getByText(/\+1 AI popup opened from it/)).toBeTruthy();
   });
 
   it('lists activity newest first', () => {
@@ -141,13 +136,13 @@ describe('AgentsTab', () => {
 
   it('hands an open subagent’s close to backLayer, and takes it back when it closes', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ success: true, data: null }), { status: 200 })));
-    seed(makeSession('L', { status: 'working', subagents: [makeRun()] }));
+    seed(makeSession('L', { status: 'working', subagents: [makeRun()], toolLog: [{ tool: 'Grep', input: 'x', timestamp: T0 + 20, agentId: 'a1' }] }));
     const undo = vi.fn();
     let close: (() => void) | null = null;
     const backLayer = vi.fn((c: () => void) => { close = c; return undo; });
     render(<AgentsTab sessionId="L" backLayer={backLayer} />);
     expect(backLayer).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: /Explore, subagent/i }));
+    fireEvent.click(screen.getAllByRole('button', { name: /open Explore's messages/i })[0]);
     expect(await screen.findByRole('button', { name: 'Back to all agents' })).toBeTruthy();
     expect(backLayer).toHaveBeenCalledTimes(1);
     act(() => close!());
@@ -158,36 +153,13 @@ describe('AgentsTab', () => {
   it('explains an empty diagram', () => {
     seed(makeSession('L', { cliSource: 'claude' }));
     render(<AgentsTab sessionId="L" />);
-    expect(screen.getByText(/no subagents, teammates or opened sessions yet/i)).toBeTruthy();
+    expect(screen.getByText(/no sessions created by this one yet/i)).toBeTruthy();
   });
 
   it('says Codex does not report subagents', () => {
     seed(makeSession('C', { cliSource: 'codex', model: 'gpt-5.5' }));
     render(<AgentsTab sessionId="C" />);
     expect(screen.getByText(/codex doesn.t report subagents/i)).toBeTruthy();
-  });
-
-  it('lays out at its real width on the first frame (no one-column flash)', () => {
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
-      { width: 800, height: 600, left: 0, right: 800, top: 0, bottom: 600, x: 0, y: 0, toJSON: () => ({}) } as DOMRect,
-    );
-    seed(makeSession('L', { subagents: [makeRun({ agentId: 'p' }), makeRun({ agentId: 'q' })] }));
-    render(<AgentsTab sessionId="L" />);
-    expect(document.querySelector('[data-cols]')?.getAttribute('data-cols')).toBe('4');
-    vi.restoreAllMocks();
-  });
-
-  it('stacks the agents top to bottom at a phone’s width (AASC-20)', () => {
-    // A 360px phone: the panel and the tab's own padding leave the diagram 344px.
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
-      { width: 344, height: 600, left: 0, right: 344, top: 0, bottom: 600, x: 0, y: 0, toJSON: () => ({}) } as DOMRect,
-    );
-    seed(makeSession('L', { subagents: [makeRun({ agentId: 'p' }), makeRun({ agentId: 'q' }), makeRun({ agentId: 'r' })] }));
-    render(<AgentsTab sessionId="L" />);
-    const rows = [...document.querySelectorAll('[data-cols]')];
-    expect(rows).toHaveLength(3);
-    expect(rows.every((r) => r.getAttribute('data-cols') === '1')).toBe(true);
-    vi.restoreAllMocks();
   });
 
   it('renders nothing for an unknown session', () => {
@@ -297,7 +269,7 @@ describe('AgentsTab — opening a log row', () => {
     seed(makeSession('L', { subagents: [makeRun({ description: '', status: 'working' })] }));
     render(<AgentsTab sessionId="L" />);
     const startRow = within(log()).getAllByRole('row').find((r) => within(r).queryByText('start'))!;
-    expect(within(startRow).queryByRole('button')).toBeNull();
+    expect(within(within(startRow).getAllByRole('cell')[3]).queryByRole('button')).toBeNull();
   });
 
   // The guard is for a drag-select that ends in a click on the row: it must look at THIS row's
@@ -415,7 +387,7 @@ describe('AgentsTab — opening a log row', () => {
       makeSession('K', { title: 'Kid worker', status: 'working', openedBy: { sessionId: 'L', centralId: null, at: 2 } }),
     );
     render(<AgentsTab sessionId="L" />);
-    expect(screen.getByText('opened by')).toBeInTheDocument();
+    expect(screen.getByText('created it')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /kid worker, opened/i }));
     expect(useSessionStore.getState().selectedSessionId).toBe('K');
     fireEvent.click(screen.getByRole('button', { name: /global central, opener/i }));

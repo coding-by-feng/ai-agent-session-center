@@ -118,8 +118,10 @@ describe('a Claude / Codex session', () => {
   });
 
   it('counts the agents at work on the Agents tab, as the desktop tab does', () => {
+    // Sessions it created, not subagent runs (Dec 23 2026).
     const busy = { ...claude, status: 'working', subagents: [{ agentId: 'a1', agentType: 'Explore', status: 'working', startedAt: 0, lastActivityAt: 0, toolCount: 1 }] } as unknown as Session;
-    useSessionStore.setState({ sessions: new Map([['s1', busy]]) });
+    const kid = { ...claude, sessionId: 'k1', status: 'working', openedBy: { sessionId: 's1', centralId: null, at: 1 } } as unknown as Session;
+    useSessionStore.setState({ sessions: new Map([['s1', busy], ['k1', kid]]) });
     show(busy, 'chat');
     expect(screen.getByRole('tab', { name: /^Agents/ }).textContent).toBe('Agents1, 1 agent working');
   });
