@@ -102,6 +102,11 @@ export function createPushNotifier(deps: PushNotifierDeps) {
   const lastSent = new Map<string, number>();
   // What became of the last push, for the Mac's "Phone notifications" line (pushStatus.ts). Kind and time only.
   let lastStatus: PushStatus | null = null;
+  // Each attempt's number: a slow answer to an older push never overwrites a newer outcome (a disconnect included).
+  let attempt = 0;
+  const record = (n: number, status: PushStatus | null) => {
+    if (status && n === attempt) lastStatus = status;
+  };
   const warnGate = createWarnGate(WARN_INTERVAL_MS, now);
   const warn = (message: string) => {
     if (warnGate(message)) deps.onError?.(message);
@@ -109,14 +114,15 @@ export function createPushNotifier(deps: PushNotifierDeps) {
 
   /** Send one message and keep what became of it. */
   function deliver(sink: PushSink, message: PushMessage, label: string): void {
+    const n = ++attempt;
+    const startedAt = now();
     sink.notify(message).then(
-      (result) => {
-        lastStatus = pushStatusFromResult(result, message.kind, now());
-      },
+      (result) => record(n, pushStatusFromResult(result, message.kind, startedAt)),
       (err: unknown) => {
-        lastStatus = pushStatusFromError(err, message.kind, now());
-        // Never the title or session content in a log line.
-        warn(`push ${label} failed: ${err instanceof Error ? err.message : String(err)}`);
+        const status = pushStatusFromError(err, message.kind, startedAt);
+        record(n, status);
+        // A collapsed or rate-limited push isn't a fault: no log line. Never the title or session content in one.
+        if (status) warn(`push ${label} failed: ${err instanceof Error ? err.message : String(err)}`);
       },
     );
   }
@@ -138,7 +144,7 @@ export function createPushNotifier(deps: PushNotifierDeps) {
     const sink = deps.sink();
     if (!sink) {
       // Due a push with no AASC Cloud connection: say so on the Mac instead of nothing.
-      lastStatus = { state: 'not_connected', at: now(), kind: sendAs };
+      record(++attempt, { state: 'not_connected', at: now(), kind: sendAs });
       return;
     }
     const message = buildPushMessage(sendAs, sendAs === kind ? live : { ...live, pendingTool: null }, randomUUID());
@@ -186,7 +192,7 @@ export function createPushNotifier(deps: PushNotifierDeps) {
       if (sentAt !== undefined && now() - sentAt < cooldownMs('input')) return;
       const sink = deps.sink();
       if (!sink) {
-        lastStatus = { state: 'not_connected', at: now(), kind: 'input' };
+        record(++attempt, { state: 'not_connected', at: now(), kind: 'input' });
         return;
       }
       const message = buildPushMessage('input', { ...live, pendingTool: null }, randomUUID());

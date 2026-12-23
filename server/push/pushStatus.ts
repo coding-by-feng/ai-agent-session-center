@@ -30,9 +30,16 @@ export function pushStatusFromResult(result: PushDelivery | void | undefined, ki
   return { state, at, kind };
 }
 
-/** The status a refused push leaves, from the cloud error's code. */
-export function pushStatusFromError(err: unknown, kind: PushKind, at: number): PushStatus {
+/**
+ * Refusals that say nothing about whether notifications work: `push_collapsed` (the backend just sent one for this
+ * session: approval then finished share its collapse key) and `rate_limited` (a pause). They leave the status alone.
+ */
+const NOT_A_FAULT: ReadonlySet<string> = new Set(['push_collapsed', 'rate_limited']);
+
+/** The status a refused push leaves, from the cloud error's code; null when it leaves the last status as it was. */
+export function pushStatusFromError(err: unknown, kind: PushKind, at: number): PushStatus | null {
   const code = (err as { code?: unknown } | null)?.code;
+  if (typeof code === 'string' && NOT_A_FAULT.has(code)) return null;
   const state: PushState = code === 'push_unconfigured'
     ? 'unconfigured'
     : code === 'disconnected' || code === 'offline'

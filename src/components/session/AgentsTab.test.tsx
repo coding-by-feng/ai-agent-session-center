@@ -86,8 +86,9 @@ describe('AgentsTab', () => {
       );
       render(<AgentsTab sessionId="P" />);
       const kid = screen.getByRole('button', { name: /kid, opened/i });
-      // The peek names it, so no native title doubles it.
+      // The peek names it, so no native title doubles it, on the card or inside it.
       expect(kid.getAttribute('title')).toBeNull();
+      expect(kid.querySelector('[title]')).toBeNull();
       fireEvent.mouseEnter(kid.parentElement as HTMLElement);
       act(() => { vi.advanceTimersByTime(500); });
       const peek = screen.getByRole('tooltip');
@@ -98,6 +99,20 @@ describe('AgentsTab', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('keeps the card button when its session leaves the store (same wrapper, peek off), and dims a finished card', () => {
+    seed(
+      makeSession('P', { title: 'Parent' }),
+      makeSession('K', { title: 'Kid', status: 'ended', endedAt: T0 + 9, openedBy: { sessionId: 'P', centralId: null, at: 1 } }),
+    );
+    render(<AgentsTab sessionId="P" />);
+    const kid = screen.getByRole('button', { name: /kid, opened/i });
+    // The dimming rule (.familyItem[data-finished] > .peekTrigger > .card) needs this exact shape.
+    expect(kid.closest('li')?.getAttribute('data-finished')).toBe('true');
+    expect(kid.parentElement?.parentElement).toBe(kid.closest('li'));
+    kid.focus();
+    expect(document.activeElement).toBe(kid);
   });
 
   it('keeps AI popups off the cards behind a count', () => {

@@ -23,7 +23,7 @@
 }
 
 .meta {
-  color: var(--text-secondary);
+  color: var(--readable-secondary);
   font-size: 10px;
 }
 
@@ -37,7 +37,7 @@
 /* The user's own words for the session: set apart from the prompts by a rule and italics. */
 .remark {
   padding-left: 8px;
-  border-left: 2px solid var(--text-secondary);
+  border-left: 2px solid var(--readable-secondary);
   font-style: italic;
   overflow-wrap: anywhere;
 }
@@ -59,7 +59,7 @@
 }
 
 .age {
-  color: var(--text-secondary);
+  color: var(--readable-secondary);
   font-size: 10px;
   font-variant-numeric: tabular-nums;
   text-align: right;
@@ -73,7 +73,7 @@
 }
 
 .empty {
-  color: var(--text-secondary);
+  color: var(--readable-secondary);
 }
 
 /* The status line and, at its right end, the Summary button (Nov 18 2026). */
@@ -121,7 +121,7 @@
 .recapButton:disabled {
   border-color: var(--border-subtle);
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--readable-secondary);
   cursor: not-allowed;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -151,7 +151,7 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  color: var(--text-secondary);
+  color: var(--readable-secondary);
   font-size: 10px;
 }
 .recapText {

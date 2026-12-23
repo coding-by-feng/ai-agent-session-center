@@ -379,6 +379,37 @@ describe('push status (Dec 24 2026: the Mac says what became of the last push)',
     expect(notifier.status()).toEqual({ state: 'not_connected', at: clock, kind: 'approval' });
   });
 
+  it('a collapsed second push keeps "on" and logs nothing', async () => {
+    let n = 0;
+    withSink(async () => {
+      n += 1;
+      if (n === 1) return { sent: 1, failed: 0, disabled: 0 };
+      throw Object.assign(new Error('A notification for this event was just sent.'), { code: 'push_collapsed' });
+    });
+    update({ status: 'approval', approvalSource: 'permission_request' });
+    await flush();
+    update({ status: 'waiting' });
+    advance(8_000);
+    await flush();
+    expect(n).toBe(2);
+    expect(notifier.status()?.state).toBe('on');
+    expect(errors).toHaveLength(0);
+  });
+
+  it('a slow answer to an older push never overwrites a newer outcome', async () => {
+    let release: (v: unknown) => void = () => {};
+    withSink(() => new Promise((r) => { release = r; }));
+    update({ status: 'approval', approvalSource: 'permission_request' }); // in flight
+    sinkEnabled = false;
+    update({ status: 'working' });
+    advance(61_000);
+    update({ status: 'approval', approvalSource: 'permission_request' }); // due, no sink
+    expect(notifier.status()?.state).toBe('not_connected');
+    release({ sent: 1, failed: 0, disabled: 0 });
+    await flush();
+    expect(notifier.status()?.state).toBe('not_connected');
+  });
+
   it('a proceed ask records its status as input', async () => {
     withSink(async () => ({ sent: 1, failed: 0, disabled: 0 }));
     update({ status: 'waiting', pendingProceedAt: clock } as Partial<Session>);

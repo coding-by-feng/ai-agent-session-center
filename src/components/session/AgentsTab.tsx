@@ -134,19 +134,20 @@ interface AgentCardProps {
 function AgentCard({ node, now, onOpen, buttonRef, explainRoom }: AgentCardProps) {
   // Every diagram card is a session (Dec 23 2026): resting on it shows the rail's prompt peek (Dec 24 2026).
   const session = useSessionStore((s) => s.sessions.get(node.id));
-  const card = <AgentCardBody node={node} now={now} onOpen={onOpen} buttonRef={buttonRef} explainRoom={explainRoom} peek={!!session} />;
-  if (!session) return card;
+  // Always the same wrapper (disabled without a session), so the card's button isn't remounted, and focus kept,
+  // when its session enters or leaves the store.
   return (
     <Tooltip
       label={node.name}
-      content={<SessionPromptPeek session={session} />}
+      content={session ? <SessionPromptPeek session={session} /> : undefined}
+      disabled={!session}
       wide
       interactive
       delay={PEEK_HOVER_DELAY_MS}
       placement="right"
       triggerClassName={styles.peekTrigger}
     >
-      {card}
+      <AgentCardBody node={node} now={now} onOpen={onOpen} buttonRef={buttonRef} explainRoom={explainRoom} peek={!!session} />
     </Tooltip>
   );
 }
@@ -158,7 +159,8 @@ function AgentCardBody({ node, now, onOpen, buttonRef, explainRoom, peek }: Agen
   const content = (
     <>
       <span className={styles.cardHead}>
-        <span className={styles.cardName} title={node.name}>{node.name}</span>
+        {/* With the peek open on hover, native titles would be a second tooltip on top of it. */}
+        <span className={styles.cardName} title={peek ? undefined : node.name}>{node.name}</span>
         <span className={`${styles.state} ${STATE_CLASS[node.state] ?? ''}`}>
           <span aria-hidden="true">{AGENT_STATE_GLYPH[node.state]}</span> {AGENT_STATE_LABEL[node.state]}
         </span>
@@ -169,10 +171,10 @@ function AgentCardBody({ node, now, onOpen, buttonRef, explainRoom, peek }: Agen
       {node.tool && (
         <span className={styles.cardTool}>
           <span className={styles.toolName}>{node.tool}</span>
-          {node.target && <span className={styles.toolTarget} title={node.target}>{node.target}</span>}
+          {node.target && <span className={styles.toolTarget} title={peek ? undefined : node.target}>{node.target}</span>}
         </span>
       )}
-      {node.description && <span className={styles.cardDesc} title={node.description}>{node.description}</span>}
+      {node.description && <span className={styles.cardDesc} title={peek ? undefined : node.description}>{node.description}</span>}
       <span className={`${styles.cardMeta}${explainRoom ? ` ${styles.cardMetaRoom}` : ''}`}>{plural(node.toolCount, 'tool')}</span>
     </>
   );

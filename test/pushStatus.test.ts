@@ -34,6 +34,10 @@ describe('pushStatusFromError', () => {
     expect(pushStatusFromError(new CloudError('disconnected', 'x'), 'input', AT).state).toBe('not_connected');
     expect(pushStatusFromError(new CloudError('offline', 'x'), 'input', AT).state).toBe('not_connected');
   });
+  it('leaves the status alone for a collapsed or rate-limited push (not a fault)', () => {
+    expect(pushStatusFromError(new CloudError('push_collapsed', 'x', 429), 'finished', AT)).toBeNull();
+    expect(pushStatusFromError(new CloudError('rate_limited', 'x', 429), 'finished', AT)).toBeNull();
+  });
   it('is a plain error otherwise', () => {
     expect(pushStatusFromError(new Error('boom'), 'input', AT).state).toBe('error');
     expect(pushStatusFromError(new CloudError('backend_error', 'x'), 'input', AT).state).toBe('error');

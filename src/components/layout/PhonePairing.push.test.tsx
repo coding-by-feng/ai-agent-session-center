@@ -58,7 +58,9 @@ describe('Phone notifications line', () => {
     expect(within(group).queryByTestId('push-status')).toBeNull();
   });
 
-  it('stays away with no phone paired and nothing tried (an older server sends no status)', async () => {
+  it('stays away with no phone or tablet paired, even after a push was tried (a computer-only Mac)', async () => {
+    phones = [{ ...iphone, id: 'm1', label: 'Studio Mac', platform: 'desktop' }];
+    pushStatus = { state: 'not_connected', at: Date.now(), kind: 'finished' };
     render(<PhonePairing />);
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith('/api/mobile/devices', expect.anything()));
     expect(screen.queryByRole('group', { name: 'Phone notifications' })).toBeNull();

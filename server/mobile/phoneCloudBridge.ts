@@ -186,7 +186,11 @@ export function createPhoneCloudBridge(deps: PhoneCloudBridgeDeps): PhoneCloudBr
 
   const sink: PushSink = {
     // The delivery counts go back to the notifier, so the Mac can say "no phone signed up" (pushStatus.ts).
-    notify: async (message) => (cloud ? notifyPush(cloud.client, message) : undefined),
+    notify: async (message) => {
+      // No connection by send time: a refusal, so the Mac reads "not connected", never "On" for a push that never left.
+      if (!cloud) throw new CloudError('disconnected', 'Cloud is disconnected.', 409);
+      return notifyPush(cloud.client, message);
+    },
   };
 
   return {

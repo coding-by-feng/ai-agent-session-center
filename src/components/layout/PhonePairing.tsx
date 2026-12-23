@@ -169,7 +169,7 @@ function cloudLine(n: number): string {
 
 /**
  * "Phone notifications" (Dec 24 2026): what became of the last push, one line, and which sessions push at all. Shown
- * once a phone or tablet is paired, or a push was tried. A refused push used to reach only the log.
+ * once a phone or tablet is paired. A refused push used to reach only the log.
  */
 function PushNotificationsLine({ status }: { status: PushStatus | null }) {
   const line = pushLine(status);
@@ -659,7 +659,9 @@ export default function PhonePairing() {
 
       {listed.some((p) => p.platform !== 'desktop') && <p className={styles.note}>{ACCESS_DETAIL}</p>}
 
-      {(pushStatus || listed.some((p) => p.platform !== 'desktop')) && <PushNotificationsLine status={pushStatus} />}
+      {/* Phones and tablets only: a Mac paired only to another computer (or using the cloud for sync alone) has no
+          phone to notify, and a "not connected" or "no phone" warning there could never be cleared. */}
+      {listed.some((p) => p.platform !== 'desktop') && <PushNotificationsLine status={pushStatus} />}
 
       {cloudUnlinked > 0 && (
         <div className={styles.cloudLeftover}>

@@ -404,7 +404,6 @@
 }
 .familyItem[data-active='true']::before,
 .familyItem[data-active='true']::after { border-color: var(--kind-active, var(--accent-green)); }
-.familyItem > .card,
 .familyItem > .peekTrigger { max-width: 360px; }
 .logAgentOpen {
   all: unset;
@@ -415,9 +414,9 @@
 }
 .logAgentOpen:hover { color: var(--kind); }
 .logAgentOpen:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 2px; border-radius: 2px; }
-.familyItem[data-finished='true'] > .card { opacity: 0.6; }
-.familyItem[data-finished='true'] > .card:hover,
-.familyItem[data-finished='true'] > .card:focus-visible { opacity: 1; }
+.familyItem[data-finished='true'] > .peekTrigger > .card { opacity: 0.6; }
+.familyItem[data-finished='true'] > .peekTrigger > .card:hover,
+.familyItem[data-finished='true'] > .peekTrigger > .card:focus-visible { opacity: 1; }
 .moreBelow {
   display: block;
   margin: 8px 0 0 16px;
