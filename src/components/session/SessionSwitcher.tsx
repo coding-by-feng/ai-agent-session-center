@@ -1112,7 +1112,6 @@ export default function SessionSwitcher({
                   aria-label={isSub ? `Sub-room ${item.room.name}` : `Room ${item.room.name}`}
                   {...sessionDrop.dropProps(item.room.id)}
                 >
-                  <span className={styles.sessionTabRoomGroupLabel}>{item.room.name}</span>
                   {/* Header controls live in one flex row so the drag handle,
                       collapse chevron, ▲▼ reorder buttons and the kill-all
                       skull all stay on the SAME line — in the vertical rail
@@ -1151,7 +1150,6 @@ export default function SessionSwitcher({
                     {/* A search draws every frame open, so the fold would only flip the
                         hidden stored state (seen once the box is cleared): no fold then. */}
                     {!searching && (
-                    <>
                     <button
                       type="button"
                       className={styles.roomCollapseToggle}
@@ -1165,7 +1163,13 @@ export default function SessionSwitcher({
                     >
                       <FrameCollapseIcon collapsed={collapsed} />
                     </button>
-                    {!isSub && (
+                    )}
+                    {/* In the row, so the rail shows name and controls on one line (Dec 23 2026); the top bar still
+                        floats it on the frame's border. */}
+                    <span className={styles.sessionTabRoomGroupLabel}>{item.room.name}</span>
+                    {/* The rail shows these while the row is hovered or focused, so the name has the row at rest. */}
+                    <span className={styles.roomHeaderActions}>
+                    {!searching && !isSub && (
                     <>
                     <span className={styles.roomHeaderDivider} aria-hidden="true" />
                     <button
@@ -1194,8 +1198,6 @@ export default function SessionSwitcher({
                     >
                       <MoveRoomDownIcon />
                     </button>
-                    </>
-                    )}
                     </>
                     )}
                     {roomLiveCount > 0 && (
@@ -1229,6 +1231,7 @@ export default function SessionSwitcher({
                       </button>
                       </>
                     )}
+                    </span>
                     {collapsed && (
                       <span className={styles.roomCollapsedCount}>{item.subtreeCount ?? item.sessions.length}</span>
                     )}

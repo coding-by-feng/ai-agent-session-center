@@ -17,3 +17,21 @@ describe('rail frame header icons', () => {
     );
   });
 });
+
+// Dec 23 2026: a room's name sat on its own line above its controls, and empty sub-rooms were dashed boxes in another
+// font, so rooms and sub-rooms read as one jumble.
+describe('rail room rows', () => {
+  it('keeps a room name in the row with its controls', () => {
+    expect(panel).toMatch(/\.switcherBarVertical \.roomHeaderRow > \.sessionTabRoomGroupLabel\s*\{\s*position:\s*static;/);
+  });
+  it('sets a sub-room and an empty sub-room in by the same step', () => {
+    expect(panel).toMatch(
+      /\.switcherBarVertical :is\(\.subRoomGroup, \.emptySubRoom\)\s*\{\s*margin-left:\s*calc\(16px \* var\(--room-depth, 1\)\);/,
+    );
+  });
+  it('hides resting controls by width, so the keyboard still reaches them', () => {
+    const rule = /> \.roomHeaderActions\s*\{\s*width:\s*0;[^}]*\}/.exec(panel)?.[0];
+    expect(rule).toBeTruthy();
+    expect(rule).not.toMatch(/display:\s*none|visibility:\s*hidden/);
+  });
+});

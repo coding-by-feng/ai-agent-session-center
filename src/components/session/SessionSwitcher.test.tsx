@@ -740,7 +740,8 @@ describe('SessionSwitcher — room reorder', () => {
     // both of which only render while the room has live sessions.
     expect(dividers.length).toBe(3);
 
-    const kids = [...row.children];
+    // In document order: the controls after the name sit in their own group (.roomHeaderActions).
+    const kids = [...row.querySelectorAll('*')];
     const collapseIdx = kids.indexOf(screen.getByLabelText('Collapse room Alpha'));
     const upIdx = kids.indexOf(screen.getByLabelText('Move room Alpha up'));
     const dividerIdx = kids.indexOf(dividers[0]);

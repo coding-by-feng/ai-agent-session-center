@@ -2418,6 +2418,9 @@
   flex-shrink: 0;
 }
 
+/* The controls after a room's name. Only the rail lays them out as a group (see .switcherBarVertical below). */
+.roomHeaderActions { display: contents; }
+
 .roomCollapseToggle {
   display: inline-flex;
   align-items: center;
@@ -3989,6 +3992,44 @@ button.frameRoomLabel:focus-visible { outline: 2px solid var(--accent-cyan, #00e
 /* The header's other icons share the chevron's class: only the chevron (first) pushes the rest right, so they sit
    together at the end instead of splitting the row between them (Dec 22 2026). */
 .switcherBarVertical .roomHeaderRow > .roomCollapseToggle ~ .roomCollapseToggle { margin-right: 0; }
+/* A room's row in the rail (Dec 23 2026): chevron, name, controls on one line. Names line up at 24px, a sub-room's
+   16px further per level, so the tree reads from the names alone. The grip sits in the strip's 8px side padding. */
+.switcherBarVertical .roomHeaderRow:has(> .roomHeaderActions) { position: relative; }
+.switcherBarVertical .roomHeaderRow > .roomCollapseToggle:has(+ .sessionTabRoomGroupLabel) { margin-right: 0; }
+.switcherBarVertical .roomHeaderRow > .sessionTabRoomGroupLabel {
+  position: static;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: none;
+  padding: 0;
+}
+.switcherBarVertical .roomHeaderRow > .roomDragHandle { position: absolute; left: -8px; }
+.switcherBarVertical :is(.subRoomGroup, .emptySubRoom) { margin-left: calc(16px * var(--room-depth, 1)); }
+.switcherBarVertical .subRoomGroup .sessionTabRoomGroupLabel,
+.switcherBarVertical .emptySubRoomName {
+  color: var(--readable-secondary);
+  font: 600 12px/16px var(--ui-face);
+  letter-spacing: normal;
+  text-transform: none;
+}
+.switcherBarVertical .emptySubRoom {
+  min-height: 32px;
+  padding: 0 4px 0 24px;
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  border-radius: 0;
+}
+.switcherBarVertical .roomHeaderActions { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+/* At rest a mouse user sees only the name. Zero width, not display: none, so Tab still reaches the controls. They stay
+   while their menu is open and where the room has an alert level of its own. */
+@media (hover: hover) and (pointer: fine) {
+  .switcherBarVertical .roomHeaderRow:has(> .roomHeaderActions):not(:hover, :has(:focus-visible, [aria-expanded='true'][aria-haspopup], .roomAlertSet)) > .roomHeaderActions {
+    width: 0;
+    overflow: hidden;
+    opacity: 0;
+  }
+  .switcherBarVertical .roomHeaderRow:has(> .roomHeaderActions):not(:hover) > .roomDragHandle { opacity: 0; }
+}
 /* Room rows in PINNED / RECENT (Dec 22 2026): 24px tall, the name near the cards' 36px text column
    (12 + 9 chevron + 4 + 6 dot + 4 = 35). */
 .switcherBarVertical .frameRoomLabel { font: 600 12px/16px var(--ui-face); min-height: 24px; padding: 4px 8px 4px 12px; }
