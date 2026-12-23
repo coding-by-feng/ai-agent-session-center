@@ -45,6 +45,8 @@ const onSignedOut = vi.fn();
 const onRemovedByOwner = vi.fn();
 /** Added to Date.now for deviceAuth and the router (the replaced-pairings rule reads days of quiet). */
 let skew = 0;
+/** What the notifier reports (Dec 24 2026). */
+let pushStatus: { state: string; at: number; kind?: string } | null = null;
 
 beforeEach(async () => {
   passwordEnabled = true;
@@ -59,6 +61,7 @@ beforeEach(async () => {
   onSignedOut.mockClear();
   onRemovedByOwner.mockClear();
   skew = 0;
+  pushStatus = null;
   const deviceAuth = createDeviceAuth({ store: memoryStore(), onRevoked, onSignedOut, onRemovedByOwner, now: () => Date.now() + skew });
   const app = express();
   app.use(express.json());
@@ -68,6 +71,7 @@ beforeEach(async () => {
     pairingOffered: () => offered,
     isPhoneOnline: (id) => onlinePhones.has(id),
     now: () => Date.now() + skew,
+    pushStatus: () => pushStatus as never,
     // Stands in for authMiddleware: the desktop page holds a dashboard session.
     requireSession: (_req, res, next) => (signedIn ? next() : res.status(401).json({ error: 'Unauthorized' })),
     createSessionToken,
@@ -632,5 +636,23 @@ describe('replaced pairings (Dec 20 2026)', () => {
     const { old } = await oldAndNew();
     signedIn = false;
     expect((await call('POST', '/devices/replaced/remove', { body: { ids: [old.deviceId] } })).status).toBe(401);
+  });
+});
+
+describe('GET /devices pushStatus (Dec 24 2026)', () => {
+  it('carries the last push outcome to this Mac, null before the first', async () => {
+    let res = await call('GET', '/devices');
+    expect(res.status).toBe(200);
+    expect(res.body.data.pushStatus).toBeNull();
+    pushStatus = { state: 'unconfigured', at: 123, kind: 'finished' };
+    res = await call('GET', '/devices');
+    expect(res.body.data.pushStatus).toEqual({ state: 'unconfigured', at: 123, kind: 'finished' });
+  });
+
+  it('is never shown to another device', async () => {
+    pushStatus = { state: 'on', at: 1 };
+    const res = await call('GET', '/devices', { headers: { 'x-forwarded-for': '203.0.113.5', host: 'mac.example.com' } });
+    expect(res.status).toBe(404);
+    expect(JSON.stringify(res.body)).not.toContain('pushStatus');
   });
 });

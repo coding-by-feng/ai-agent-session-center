@@ -47,6 +47,7 @@ const ENROLL_BUSY_RETRY_S = 5;
 /** Seconds to wait when too many enrolled phones haven't signed in yet (deviceAuth PROVISIONAL_ACCOUNT_TTL_MS). */
 const PROVISIONAL_BUSY_RETRY_S = 120;
 import log from '../logger.js';
+import type { PushStatus } from '../push/pushStatus.js';
 
 /** Where the QR sends the phone. The code rides in the fragment, which browsers never send to a server. */
 export const PAIRING_LINK_BASE = 'https://aasc.work/pair';
@@ -75,6 +76,11 @@ export interface MobileRouterDeps {
   isPhoneOnline?: (deviceId: string) => boolean;
   /** A paired computer has a live socket; computers carry no phone deviceId (wsManager isPairedComputerOnline). */
   isComputerOnline?: (deviceId: string) => boolean;
+  /**
+   * What became of the last phone push (Dec 24 2026, push/pushStatus.ts), for the panel's "Phone notifications" line.
+   * Omitted: never reported.
+   */
+  pushStatus?: () => PushStatus | null;
   /** The clock the replaced-pairings rule reads (replacedPairings.ts). Omitted: Date.now. */
   now?: () => number;
   /** Review links (reviewLinks.ts): long-lived self-approving links for a computer. Omitted: none offered. */
@@ -499,6 +505,8 @@ export function createMobileRouter(deps: MobileRouterDeps): Router {
         pairingOffered: pairingOffered(),
         // Plan 17: the "phones signed into my AASC Cloud account" switch. Absent from a build without it.
         ...(deps.accountEnroll ? { accountEnroll: deps.accountEnroll.status() } : {}),
+        // Dec 24 2026: the last push's outcome (kind and time only); null before the first.
+        ...(deps.pushStatus ? { pushStatus: deps.pushStatus() } : {}),
       },
     });
   });

@@ -61,6 +61,7 @@ import { IS_LITE } from '@/lib/edition';
 import { loadPeerLevels, type PeerComputer } from '@/lib/peerControlApi';
 import PeerControlToggle from './PeerControlToggle';
 import styles from '@/styles/modules/PhonePairing.module.css';
+import { PUSH_RULE, pushLine, type PushStatus } from '@/lib/phonePushStatus';
 
 /** How often the list refreshes while the panel is open. */
 const POLL_MS = 2000;
@@ -166,6 +167,26 @@ function cloudLine(n: number): string {
     : `${n} cloud phone devices aren’t linked to a paired phone.`;
 }
 
+/**
+ * "Phone notifications" (Dec 24 2026): what became of the last push, one line, and which sessions push at all. Shown
+ * once a phone or tablet is paired, or a push was tried. A refused push used to reach only the log.
+ */
+function PushNotificationsLine({ status }: { status: PushStatus | null }) {
+  const line = pushLine(status);
+  return (
+    <div className={styles.push} role="group" aria-label="Phone notifications">
+      <span className={styles.pushHead}>Phone notifications</span>
+      {line && (
+        <span className={`${styles.pushState} ${line.warn ? styles.pushWarn : ''}`} data-testid="push-status">
+          {line.warn && <span aria-hidden="true">▲ </span>}
+          {line.text}
+        </span>
+      )}
+      <span className={styles.note}>{PUSH_RULE}</span>
+    </div>
+  );
+}
+
 /** "2 older pairings, replaced by newer ones: iPhone 13, iPhone17" (Dec 20 2026). */
 function replacedLine(names: readonly string[]): string {
   const lead = names.length === 1 ? '1 older pairing, replaced by a newer one' : `${names.length} older pairings, replaced by newer ones`;
@@ -244,6 +265,8 @@ export default function PhonePairing() {
   const [cloudBusy, setCloudBusy] = useState(false);
   /** Rows a newer pairing replaced (Dec 20 2026), as the Mac said; folded into one line. */
   const [replacedIds, setReplacedIds] = useState<string[]>([]);
+  /** What became of the last phone push (Dec 24 2026), as the Mac said. */
+  const [pushStatus, setPushStatus] = useState<PushStatus | null>(null);
   const [confirmReplaced, setConfirmReplaced] = useState(false);
   const [replacedBusy, setReplacedBusy] = useState(false);
   /** This computer's addresses for the link choices; null from an older server, which gets its usual link. */
@@ -277,6 +300,7 @@ export default function PhonePairing() {
       setReplacedIds(state.replaced);
       setOffered(state.pairingOffered);
       setAccountEnrollState(state.accountEnroll);
+      setPushStatus(state.pushStatus);
     } catch (err) {
       if (signal?.aborted) return;
       setError(err instanceof Error ? err.message : String(err));
@@ -634,6 +658,8 @@ export default function PhonePairing() {
       )}
 
       {listed.some((p) => p.platform !== 'desktop') && <p className={styles.note}>{ACCESS_DETAIL}</p>}
+
+      {(pushStatus || listed.some((p) => p.platform !== 'desktop')) && <PushNotificationsLine status={pushStatus} />}
 
       {cloudUnlinked > 0 && (
         <div className={styles.cloudLeftover}>

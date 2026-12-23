@@ -4,6 +4,7 @@
 // Host, same-origin), so they are only ever called from the device panel when
 // this device is local.
 import { readJson } from '@/lib/requestJson';
+import { readPushStatus, type PushStatus } from './phonePushStatus';
 
 /** `desktop`: another computer's AASC paired as a remote (Oct 28 2026), not a phone. */
 export type PhonePlatform = 'ios' | 'android' | 'desktop';
@@ -110,12 +111,14 @@ export interface PhonePairingState {
    * one line by the panel. Empty from an older server.
    */
   replaced: string[];
+  /** Dec 24 2026: what became of the last phone push (lib/phonePushStatus.ts); null before one, or from an older server. */
+  pushStatus: PushStatus | null;
 }
 
 /** The paired phones, whether new ones may be paired, and the account switch. */
 export async function loadPhonePairing(signal?: AbortSignal): Promise<PhonePairingState> {
   const res = await fetch('/api/mobile/devices', { signal });
-  const body = await readJson<{ data?: { devices?: unknown; pairingOffered?: unknown; accountEnroll?: unknown; replaced?: unknown } }>(
+  const body = await readJson<{ data?: { devices?: unknown; pairingOffered?: unknown; accountEnroll?: unknown; replaced?: unknown; pushStatus?: unknown } }>(
     res, 'Could not load paired phones');
   const devices = Array.isArray(body.data?.devices) ? (body.data.devices as PairedPhone[]) : [];
   const replaced = Array.isArray(body.data?.replaced)
@@ -126,6 +129,7 @@ export async function loadPhonePairing(signal?: AbortSignal): Promise<PhonePairi
     pairingOffered: body.data?.pairingOffered === true,
     accountEnroll: readAccountEnroll(body.data?.accountEnroll),
     replaced,
+    pushStatus: readPushStatus(body.data?.pushStatus),
   };
 }
 

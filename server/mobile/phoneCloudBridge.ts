@@ -185,10 +185,8 @@ export function createPhoneCloudBridge(deps: PhoneCloudBridgeDeps): PhoneCloudBr
   }
 
   const sink: PushSink = {
-    notify: async (message) => {
-      if (!cloud) return;
-      await notifyPush(cloud.client, message);
-    },
+    // The delivery counts go back to the notifier, so the Mac can say "no phone signed up" (pushStatus.ts).
+    notify: async (message) => (cloud ? notifyPush(cloud.client, message) : undefined),
   };
 
   return {

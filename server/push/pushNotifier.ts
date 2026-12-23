@@ -19,6 +19,9 @@ import {
   decidePush, settleMs, cooldownMs, stillApplies, ttlSeconds,
   type PushKind, type PushView,
 } from './pushRules.js';
+import {
+  createWarnGate, pushStatusFromError, pushStatusFromResult, type PushDelivery, type PushStatus,
+} from './pushStatus.js';
 
 export interface PushMessage {
   mutationId: string;
@@ -31,8 +34,12 @@ export interface PushMessage {
 }
 
 export interface PushSink {
-  notify(message: PushMessage): Promise<void>;
+  /** The backend's delivery counts when it reports them (the cloud sink does; test sinks may not). */
+  notify(message: PushMessage): Promise<PushDelivery | void>;
 }
+
+/** A refused push is logged once an hour per message, not once a push (Dec 24 2026). */
+const WARN_INTERVAL_MS = 60 * 60_000;
 
 export interface PushNotifierDeps {
   getSession(sessionId: string): Session | null | undefined;
@@ -93,6 +100,26 @@ export function createPushNotifier(deps: PushNotifierDeps) {
   const lastSeen = new Map<string, PushView>();
   const pending = new Map<string, unknown>();
   const lastSent = new Map<string, number>();
+  // What became of the last push, for the Mac's "Phone notifications" line (pushStatus.ts). Kind and time only.
+  let lastStatus: PushStatus | null = null;
+  const warnGate = createWarnGate(WARN_INTERVAL_MS, now);
+  const warn = (message: string) => {
+    if (warnGate(message)) deps.onError?.(message);
+  };
+
+  /** Send one message and keep what became of it. */
+  function deliver(sink: PushSink, message: PushMessage, label: string): void {
+    sink.notify(message).then(
+      (result) => {
+        lastStatus = pushStatusFromResult(result, message.kind, now());
+      },
+      (err: unknown) => {
+        lastStatus = pushStatusFromError(err, message.kind, now());
+        // Never the title or session content in a log line.
+        warn(`push ${label} failed: ${err instanceof Error ? err.message : String(err)}`);
+      },
+    );
+  }
 
   function fire(sessionId: string, kind: PushKind): void {
     const key = `${sessionId}:${kind}`;
@@ -109,14 +136,15 @@ export function createPushNotifier(deps: PushNotifierDeps) {
     const sentAt = lastSent.get(sentKey);
     if (sentAt !== undefined && now() - sentAt < cooldownMs(sendAs)) return;
     const sink = deps.sink();
-    if (!sink) return;
+    if (!sink) {
+      // Due a push with no AASC Cloud connection: say so on the Mac instead of nothing.
+      lastStatus = { state: 'not_connected', at: now(), kind: sendAs };
+      return;
+    }
     const message = buildPushMessage(sendAs, sendAs === kind ? live : { ...live, pendingTool: null }, randomUUID());
     if (!message) return;
     lastSent.set(sentKey, now());
-    sink.notify(message).catch((err: unknown) => {
-      // Never the title or session content in a log line.
-      deps.onError?.(`push ${sendAs} failed: ${err instanceof Error ? err.message : String(err)}`);
-    });
+    deliver(sink, message, sendAs);
   }
 
   return {
@@ -157,13 +185,19 @@ export function createPushNotifier(deps: PushNotifierDeps) {
       const sentAt = lastSent.get(sentKey);
       if (sentAt !== undefined && now() - sentAt < cooldownMs('input')) return;
       const sink = deps.sink();
-      if (!sink) return;
+      if (!sink) {
+        lastStatus = { state: 'not_connected', at: now(), kind: 'input' };
+        return;
+      }
       const message = buildPushMessage('input', { ...live, pendingTool: null }, randomUUID());
       if (!message) return;
       lastSent.set(sentKey, now());
-      sink.notify(message).catch((err: unknown) => {
-        deps.onError?.(`push alert failed: ${err instanceof Error ? err.message : String(err)}`);
-      });
+      deliver(sink, message, 'alert');
+    },
+
+    /** What became of the last push this Mac tried, or null before the first (GET /api/mobile/devices). */
+    status(): PushStatus | null {
+      return lastStatus;
     },
 
     pendingCount(): number {

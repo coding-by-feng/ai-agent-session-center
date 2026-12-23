@@ -1,7 +1,7 @@
 /* SessionPromptPeek — the body of the session hover tooltip (strip cards, panel
- * header title). The tooltip bubble is the same dark navy in every theme
- * (Tooltip.module.css), so these colours are fixed like PlanUsageChip's tip body:
- * #e0e0ff text and #aab0d0 secondary text on #07071a measure about 15:1 and 9:1.
+ * header title, AGENTS cards). The bubble follows the theme now (Tooltip.module.css:
+ * var(--bg-card)), so these colours are theme variables too. The fixed dark-navy
+ * colours this used before painted var(--text-primary) on white in the light themes (Dec 24 2026).
  */
 
 .peek {
@@ -9,7 +9,7 @@
   row-gap: 8px;
   min-width: 240px;
   margin-top: 4px;
-  color: #e0e0ff;
+  color: var(--text-primary);
   font-family: var(--font-mono);
   font-size: 11px;
   line-height: 1.45;
@@ -23,13 +23,13 @@
 }
 
 .meta {
-  color: #aab0d0;
+  color: var(--text-secondary);
   font-size: 10px;
 }
 
 /* A central session's scope (server/mcp): the card's ★ is the star alone, so the words are here. */
 .central {
-  color: #c9b8ff;
+  color: var(--accent-purple);
   font-size: 10px;
   overflow-wrap: anywhere;
 }
@@ -37,7 +37,7 @@
 /* The user's own words for the session: set apart from the prompts by a rule and italics. */
 .remark {
   padding-left: 8px;
-  border-left: 2px solid #aab0d0;
+  border-left: 2px solid var(--text-secondary);
   font-style: italic;
   overflow-wrap: anywhere;
 }
@@ -47,7 +47,7 @@
   row-gap: 8px;
   margin: 0;
   padding: 8px 0 0;
-  border-top: 1px solid rgba(170, 176, 208, 0.25);
+  border-top: 1px solid var(--border-subtle);
   list-style: none;
 }
 
@@ -59,7 +59,7 @@
 }
 
 .age {
-  color: #aab0d0;
+  color: var(--text-secondary);
   font-size: 10px;
   font-variant-numeric: tabular-nums;
   text-align: right;
@@ -73,7 +73,7 @@
 }
 
 .empty {
-  color: #aab0d0;
+  color: var(--text-secondary);
 }
 
 /* The status line and, at its right end, the Summary button (Nov 18 2026). */
@@ -88,7 +88,7 @@
   overflow-wrap: anywhere;
 }
 
-/* Same fixed colours as the rest of the bubble (always dark navy): #e0e0ff on #07071a is ~15:1. */
+/* Theme colours, like the rest of the bubble. */
 .recapButton {
   display: inline-flex;
   flex: none;
@@ -96,10 +96,10 @@
   gap: 4px;
   height: 24px;
   padding: 0 8px;
-  border: 1px solid rgba(170, 176, 208, 0.45);
+  border: 1px solid var(--border-subtle-strong, var(--border-subtle));
   border-radius: 12px;
   background: transparent;
-  color: #e0e0ff;
+  color: var(--text-primary);
   font-family: inherit;
   font-size: 10px;
   line-height: 1;
@@ -108,20 +108,20 @@
   transition: background-color 150ms ease, border-color 150ms ease;
 }
 .recapButton:hover {
-  border-color: #c9b8ff;
-  background: rgba(201, 184, 255, 0.14);
+  border-color: var(--accent-purple);
+  background: color-mix(in srgb, var(--accent-purple) 14%, transparent);
 }
 .recapButton:active {
-  background: rgba(201, 184, 255, 0.26);
+  background: color-mix(in srgb, var(--accent-purple) 26%, transparent);
 }
 .recapButton:focus-visible {
-  outline: 2px solid #7fd4ff;
+  outline: 2px solid var(--accent-cyan);
   outline-offset: 2px;
 }
 .recapButton:disabled {
-  border-color: rgba(170, 176, 208, 0.25);
+  border-color: var(--border-subtle);
   background: transparent;
-  color: #aab0d0;
+  color: var(--text-secondary);
   cursor: not-allowed;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -132,7 +132,7 @@
 
 .spark {
   flex: none;
-  color: #c9b8ff;
+  color: var(--accent-purple);
 }
 
 /* What the session has done, in a few lines: above the prompts, set apart by a rule. */
@@ -140,7 +140,7 @@
   display: grid;
   row-gap: 4px;
   padding-top: 8px;
-  border-top: 1px solid rgba(170, 176, 208, 0.25);
+  border-top: 1px solid var(--border-subtle);
 }
 .recapHead,
 .recapText,
@@ -151,15 +151,14 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  color: #aab0d0;
+  color: var(--text-secondary);
   font-size: 10px;
 }
 .recapText {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-/* #ffb4b4 on #07071a measures about 11:1. */
 .recapError {
-  color: #ffb4b4;
+  color: var(--accent-red);
 }
 

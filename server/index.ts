@@ -765,6 +765,8 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
   app.use('/api/mobile', createMobileRouter({
     deviceAuth,
     reviewLinks,
+    // The last phone push's outcome, for the devices panel (Dec 24 2026).
+    pushStatus: () => pushNotifier.status(),
     isPasswordEnabled: deviceRoutesNeedPassword,
     // On unless server-config.json "phonePairing": false or AASC_PHONE_PAIRING=0.
     pairingOffered: () => isPhonePairingOffered(config, process.env),

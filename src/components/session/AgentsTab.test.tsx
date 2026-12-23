@@ -74,6 +74,32 @@ describe('AgentsTab', () => {
     expect(useSessionStore.getState().selectedSessionId).toBe('A');
   });
 
+  it('shows the rail’s prompt peek when the pointer rests on a session card (Dec 24 2026)', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      seed(
+        makeSession('P', { title: 'Parent' }),
+        makeSession('K', {
+          title: 'Kid', openedBy: { sessionId: 'P', centralId: null, at: 1 },
+          promptHistory: [{ text: 'restore the NOTES tab', timestamp: T0 + 5 }],
+        }),
+      );
+      render(<AgentsTab sessionId="P" />);
+      const kid = screen.getByRole('button', { name: /kid, opened/i });
+      // The peek names it, so no native title doubles it.
+      expect(kid.getAttribute('title')).toBeNull();
+      fireEvent.mouseEnter(kid.parentElement as HTMLElement);
+      act(() => { vi.advanceTimersByTime(500); });
+      const peek = screen.getByRole('tooltip');
+      expect(peek.textContent).toContain('restore the NOTES tab');
+      // Clicking still jumps to it.
+      fireEvent.click(kid);
+      expect(useSessionStore.getState().selectedSessionId).toBe('K');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps AI popups off the cards behind a count', () => {
     seed(
       makeSession('L', { title: 'Lead' }),

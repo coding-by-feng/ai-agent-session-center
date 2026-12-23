@@ -317,3 +317,73 @@ describe('notifyAlert: an alert a central raised (Nov 26 2026)', () => {
     expect(sent).toHaveLength(2);
   });
 });
+
+describe('push status (Dec 24 2026: the Mac says what became of the last push)', () => {
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+
+  function withSink(notify: (m: PushMessage) => Promise<unknown>) {
+    notifier = createPushNotifier({
+      getSession: (id) => live.get(id) ?? null,
+      canNotify: (s) => s.remoteVisible === true,
+      sink: () => (sinkEnabled ? { notify: notify as never } : null),
+      now: () => clock,
+      setTimer: (fn, ms) => { const t = { at: clock + ms, fn, cancelled: false }; timers.push(t); return t; },
+      clearTimer: (h) => { (h as { cancelled: boolean }).cancelled = true; },
+      onError: (m) => errors.push(m),
+    });
+    update({ status: 'working' });
+  }
+
+  it('is null before any push', () => {
+    expect(notifier.status()).toBeNull();
+  });
+
+  it('is on after a delivered approval', async () => {
+    withSink(async () => ({ sent: 1, failed: 0, disabled: 0 }));
+    update({ status: 'approval', approvalSource: 'permission_request' });
+    await flush();
+    expect(notifier.status()).toEqual({ state: 'on', at: clock, kind: 'approval' });
+  });
+
+  it('says no phone signed up when the backend had nobody to send to', async () => {
+    withSink(async () => ({ sent: 0, failed: 0, disabled: 0 }));
+    update({ status: 'approval', approvalSource: 'permission_request' });
+    await flush();
+    expect(notifier.status()?.state).toBe('no_phones');
+  });
+
+  it('names a backend without push keys, and logs it once an hour, not once a push', async () => {
+    const refusal = Object.assign(new Error('Push notifications are not configured on the backend.'), { code: 'push_unconfigured' });
+    withSink(async () => { throw refusal; });
+    update({ status: 'approval', approvalSource: 'permission_request' });
+    await flush();
+    expect(notifier.status()?.state).toBe('unconfigured');
+    expect(errors).toHaveLength(1);
+    // The next approval, past the 60 s cooldown: refused again, no second log line within the hour.
+    update({ status: 'working' });
+    advance(61_000);
+    update({ status: 'approval', approvalSource: 'permission_request' });
+    await flush();
+    expect(errors).toHaveLength(1);
+    update({ status: 'working' });
+    advance(60 * 60_000);
+    update({ status: 'approval', approvalSource: 'permission_request' });
+    await flush();
+    expect(errors).toHaveLength(2);
+    expect(errors.join(' ')).not.toContain('Fix login bug');
+  });
+
+  it('says not connected when a push was due and no AASC Cloud sink exists', () => {
+    sinkEnabled = false;
+    update({ status: 'approval', approvalSource: 'permission_request' });
+    expect(notifier.status()).toEqual({ state: 'not_connected', at: clock, kind: 'approval' });
+  });
+
+  it('a proceed ask records its status as input', async () => {
+    withSink(async () => ({ sent: 1, failed: 0, disabled: 0 }));
+    update({ status: 'waiting', pendingProceedAt: clock } as Partial<Session>);
+    advance(8_000);
+    await flush();
+    expect(notifier.status()?.kind).toBe('input');
+  });
+});

@@ -29,6 +29,9 @@ import { explainKey, type ExplainSubject } from '@/lib/stepExplain';
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import type { Session } from '@/types';
 import Button from '@/components/ui/Button';
+import Tooltip from '@/components/ui/Tooltip';
+import SessionPromptPeek from './SessionPromptPeek';
+import { PEEK_HOVER_DELAY_MS } from '@/lib/promptPeek';
 import CopyTextButton from './CopyTextButton';
 import SubagentDetail from './SubagentDetail';
 import styles from '@/styles/modules/AgentsTab.module.css';
@@ -129,6 +132,26 @@ interface AgentCardProps {
 }
 
 function AgentCard({ node, now, onOpen, buttonRef, explainRoom }: AgentCardProps) {
+  // Every diagram card is a session (Dec 23 2026): resting on it shows the rail's prompt peek (Dec 24 2026).
+  const session = useSessionStore((s) => s.sessions.get(node.id));
+  const card = <AgentCardBody node={node} now={now} onOpen={onOpen} buttonRef={buttonRef} explainRoom={explainRoom} peek={!!session} />;
+  if (!session) return card;
+  return (
+    <Tooltip
+      label={node.name}
+      content={<SessionPromptPeek session={session} />}
+      wide
+      interactive
+      delay={PEEK_HOVER_DELAY_MS}
+      placement="right"
+      triggerClassName={styles.peekTrigger}
+    >
+      {card}
+    </Tooltip>
+  );
+}
+
+function AgentCardBody({ node, now, onOpen, buttonRef, explainRoom, peek }: AgentCardProps & { peek: boolean }) {
   const elapsed = formatDuration((node.endedAt ?? now) - node.startedAt);
   const label = `${node.name}, ${node.kind}, ${AGENT_STATE_LABEL[node.state]}`;
   // Spans only: the same content sits inside a <button> for an openable card.
@@ -162,7 +185,8 @@ function AgentCard({ node, now, onOpen, buttonRef, explainRoom }: AgentCardProps
       ref={buttonRef}
       className={`${styles.card} ${styles.cardButton} ${KIND_CLASS[node.kind]}`}
       aria-label={label}
-      title={CARD_TITLE[node.kind]}
+      // The peek names the session; a native title on top of it would be a second tooltip.
+      title={peek ? undefined : CARD_TITLE[node.kind]}
       onClick={() => onOpen(node)}
     >
       {content}

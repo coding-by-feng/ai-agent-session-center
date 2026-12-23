@@ -404,7 +404,8 @@
 }
 .familyItem[data-active='true']::before,
 .familyItem[data-active='true']::after { border-color: var(--kind-active, var(--accent-green)); }
-.familyItem > .card { max-width: 360px; }
+.familyItem > .card,
+.familyItem > .peekTrigger { max-width: 360px; }
 .logAgentOpen {
   all: unset;
   cursor: pointer;
@@ -433,3 +434,9 @@
 .moreBelow:hover { color: var(--text-primary); border-color: var(--text-secondary); }
 .moreBelow:active { transform: translateY(1px); }
 .moreBelow:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 2px; }
+
+/* A session card's prompt-peek trigger (Dec 24 2026): a block the card's width, so the card keeps its
+   360px and the family lines still meet it. */
+.peekTrigger { display: block; max-width: 360px; min-width: 0; }
+.peekTrigger > .card { max-width: none; }
+@media (max-width: 480px), (max-height: 480px) and (pointer: coarse) { .peekTrigger { max-width: none; } }

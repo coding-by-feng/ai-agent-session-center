@@ -393,3 +393,25 @@
   line-height: 1.4;
   color: var(--text-primary, #e0e0f0);
 }
+
+/* "Phone notifications" (Dec 24 2026): a heading, the last push's outcome, which sessions push. */
+.push {
+  display: grid;
+  row-gap: 4px;
+  min-width: 0;
+}
+.pushHead {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-primary, #e0e0f0);
+}
+.pushState {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-primary, #e0e0f0);
+  overflow-wrap: break-word;
+}
+.pushWarn {
+  /* Yellow mixed with the text colour: the light theme's #d97706 alone is ~3:1 on white. */
+  color: color-mix(in srgb, var(--accent-yellow, #ffd166) 60%, var(--text-primary, #e0e0f0));
+}
