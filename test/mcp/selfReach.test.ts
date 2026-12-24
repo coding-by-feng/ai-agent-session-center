@@ -405,10 +405,15 @@ describe('opening a session', () => {
     expect(data.taskId).toMatch(/^T\d+$/);
   });
 
-  it('never opens one looser than itself', async () => {
+  it('opens one looser than itself when asked, the person allowing it on the card (no cap since Dec 24 2026)', async () => {
     const w = world({ me: { permissionMode: 'default' } });
-    expect((await refusal(w.call('session_create', { agent: 'claude', folder: PROJ, permissionMode: 'bypassPermissions' }))).code).toBe('DENIED');
-    expect(w.book.pending()).toEqual([]);
+    w.call('session_create', { agent: 'claude', folder: PROJ, permissionMode: 'bypassPermissions' });
+    await tick();
+    const [card] = w.book.pending();
+    expect(card.detail).toContain('bypassPermissions');
+    w.book.answer(card.cardId, 'allow');
+    await tick();
+    expect(w.writes()[0].body).toMatchObject({ command: 'claude --dangerously-skip-permissions', permissionMode: 'bypassPermissions' });
   });
 
   it('names the default mode on the command, so the person’s own config cannot pick a looser one', async () => {
@@ -420,9 +425,20 @@ describe('opening a session', () => {
     expect(w.writes()[0].body).toMatchObject({ command: 'claude --permission-mode default', permissionMode: 'default' });
   });
 
-  it('is capped at plan while the caller is in plan mode, whatever it was launched with', async () => {
-    const w = world({ me: { permissionMode: 'bypassPermissions', planMode: true } });
-    expect((await refusal(w.call('session_create', { agent: 'claude', folder: PROJ, permissionMode: 'bypassPermissions' }))).code).toBe('DENIED');
+  it('opens plan by default while the caller is in plan mode, and what it asks for when it asks', async () => {
+    const planning = world({ me: { permissionMode: 'bypassPermissions', planMode: true } });
+    planning.call('session_create', { agent: 'claude', folder: PROJ });
+    await tick();
+    planning.book.answer(planning.book.pending()[0].cardId, 'allow');
+    await tick();
+    expect(planning.writes()[0].body).toMatchObject({ command: 'claude --permission-mode plan', permissionMode: 'plan' });
+
+    const asking = world({ me: { permissionMode: 'bypassPermissions', planMode: true } });
+    asking.call('session_create', { agent: 'claude', folder: PROJ, permissionMode: 'bypassPermissions' });
+    await tick();
+    asking.book.answer(asking.book.pending()[0].cardId, 'allow');
+    await tick();
+    expect(asking.writes()[0].body).toMatchObject({ command: 'claude --dangerously-skip-permissions', permissionMode: 'bypassPermissions' });
   });
 
   it('shows everything it will open with, and one line for each', async () => {

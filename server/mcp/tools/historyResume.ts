@@ -1,21 +1,23 @@
 // tools/historyResume.ts — session_resume of a session that has no card: judged as a card resume is (its kind, title,
 // command, folder, mode and the budgets), asked of the person every time, and judged again once they allowed it.
 //
-// One looser than the central is resumed tightened to the central's own limit, and the confirmation says so. A mode
-// that is not known is refused, and so is a conversation whose file is gone: nothing else is ever started instead.
+// It goes back in the mode it last ran in, looser than the central's included (the permission cap, Ruling P4-5, was
+// removed Dec 24 2026 at the person's request); a Codex one keeps its own sandbox and approval, read with the folder's
+// config. A mode that is not known is refused, and so is a conversation whose file is gone: nothing else is ever
+// started instead.
 
 import type { Session } from '../../../src/types/session.js';
 import type { HistoryResumePlan } from '../../historyResume.js';
 import type { SessionLaunch } from '../../sessionLaunch.js';
 import { stableIdOf } from '../../stableIds.js';
 import type { InternalResponse } from '../client.js';
-import { codexDefaultFor, codexModeName, codexWithin, isModelName, resolveCodexMode, type CodexMode } from '../codexMode.js';
+import { codexModeName, isModelName, resolveCodexMode, type CodexMode } from '../codexMode.js';
 import { changedRefusal } from '../confirm.js';
 import { historyDeps } from '../historyDeps.js';
 import { historyCommand, historyFolder, type HistoryAsk } from '../historyOpen.js';
 import { isKnownProject } from '../launchRule.js';
 import { fileIntoRoom, judgeRoute, openThroughRoute, roomFor, type JudgedRoute, type OpenWorkerDeps, type RouteOpen } from '../openWorker.js';
-import { capOf, MODE_RANK, type Cap } from '../permissionCap.js';
+import { MODE_RANK } from '../permissionCap.js';
 import type { ConfirmAsk, ToolContext, ToolResult } from '../registry.js';
 import { shortIdOf } from '../scope.js';
 import { titleRefusal } from '../titleRule.js';
@@ -39,7 +41,6 @@ interface Judged {
   ask: HistoryAsk;
   open: RouteOpen;
   title: string;
-  tightened: boolean;
   recorded: boolean;
   roomId: string | null;
   deps: OpenWorkerDeps;
@@ -102,23 +103,19 @@ function assertKind(ctx: ToolContext, id: string, launch: SessionLaunch | null):
   if (ctx.ledger.isLocked(id)) throw new ToolError('BUSY', 'A central’s task holds that session.', 'Wait for it, or ask the person.');
 }
 
-/** The mode a Claude conversation goes back in: its own, or the central's when that is stricter. */
-function claudeMode(plan: HistoryResumePlan, cap: Cap): { mode: string; tightened: boolean } {
+/** The mode a Claude conversation goes back in: its own. */
+function claudeMode(plan: HistoryResumePlan): { mode: string } {
   const was = plan.permissionMode;
   if (was === undefined || !Object.hasOwn(MODE_RANK, was)) throw UNKNOWN_MODE();
-  return MODE_RANK[was] > MODE_RANK[cap.mode] ? { mode: cap.mode, tightened: true } : { mode: was, tightened: false };
+  return { mode: was };
 }
 
-/** The policy a Codex conversation goes back with: the first of its own, the central's default and reading that fits. */
-async function codexMode(plan: HistoryResumePlan, folder: string, cap: Cap, deps: OpenWorkerDeps): Promise<{ mode: CodexMode; tightened: boolean }> {
+/** The policy a Codex conversation goes back with: its own, as the folder's config makes it run. */
+async function codexMode(plan: HistoryResumePlan, folder: string, deps: OpenWorkerDeps): Promise<{ mode: CodexMode }> {
   if (plan.codexMode === null || plan.lastDir === undefined) throw UNKNOWN_MODE();
   const config = await deps.codexConfig(folder);
   if (config === null) throw UNKNOWN_MODE();
-  const safe = codexDefaultFor(cap.mode);
-  const choices = [plan.codexMode, safe, { ...safe, sandbox: 'read-only' as const }].map((m) => resolveCodexMode(m, config));
-  const fits = choices.findIndex((m) => MODE_RANK[codexModeName(m)] <= MODE_RANK[cap.mode] && (cap.codex === null || codexWithin(m, cap.codex)));
-  const at = fits === -1 ? choices.length - 1 : fits; // none fits: openThroughRoute refuses the strictest
-  return { mode: choices[at], tightened: at > 0 };
+  return { mode: resolveCodexMode(plan.codexMode, config) };
 }
 
 async function judge(ctx: ToolContext, args: HistoryResumeArgs): Promise<Judged & JudgedRoute> {
@@ -142,9 +139,8 @@ async function judge(ctx: ToolContext, args: HistoryResumeArgs): Promise<Judged 
   const launchDir = plan.workingDir ?? folder;
   // The row's folder follows the agent's `cd`; what opens is the conversation's own.
   if (![folder, launchDir].every(historyAllows(ctx))) throw OUTSIDE();
-  const cap = await capOf(ctx, deps.codexTurn);
   const real = await deps.realpath(folder).catch(() => folder);
-  const chosen = plan.cli === 'codex' ? await codexMode(plan, real, cap, deps) : claudeMode(plan, cap);
+  const chosen = plan.cli === 'codex' ? await codexMode(plan, real, deps) : claudeMode(plan);
   const mode = typeof chosen.mode === 'string' ? chosen.mode : null;
   const codex = typeof chosen.mode === 'string' ? undefined : chosen.mode;
   const command = historyCommand(plan.cli, mode, codex);
@@ -168,7 +164,6 @@ async function judge(ctx: ToolContext, args: HistoryResumeArgs): Promise<Judged 
     folder,
     alsoJudged: launchDir === folder ? [] : [launchDir],
     own: false,
-    mode: mode ?? '',
     ...(codex === undefined ? {} : { codexCommand: command, codexThread: id }),
     // The exact mode was judged with the folder's config, and the route names it on the line.
     call: () => ctx.client.post(`/sessions/${seg(id)}/resume`, { history: ask }),
@@ -178,7 +173,7 @@ async function judge(ctx: ToolContext, args: HistoryResumeArgs): Promise<Judged 
   const maybe = (s: Session): boolean => s.isExternal === true && s.status !== 'ended' && s.cliSource === 'codex' && s.projectPath === folder;
   if (plan.cli === 'codex' && ctx.sessions().some(maybe)) throw RUNNING();
   if ((await historyDeps().running(id)) !== false) throw RUNNING();
-  return { ask, open, title, tightened: chosen.tightened, recorded: launch !== null, roomId, deps, ...route };
+  return { ask, open, title, recorded: launch !== null, roomId, deps, ...route };
 }
 
 function modeWords(ask: HistoryAsk): string {
@@ -208,7 +203,7 @@ export async function askHistoryResume(args: HistoryResumeArgs, ctx: ToolContext
     `Title: ${clip(j.title, 200) || '(none)'}`,
     `Folder: ${j.ask.folder}`,
     `CLI: ${cli}`,
-    `Permission mode: ${modeWords(j.ask)}${j.ask.codex ? ` (${codexModeName(j.ask.codex)})` : ''}${j.tightened ? ' (tightened: it last ran looser than this central may)' : ''}`,
+    `Permission mode: ${modeWords(j.ask)}${j.ask.codex ? ` (${codexModeName(j.ask.codex)})` : ''}`,
     ...(j.ask.codex ? ['Your Codex allow rules still apply.'] : []),
     ...(j.recorded ? [] : ['Whether it was hands-off, a central, SSH or an AI popup: not recorded (it ran before AASC kept them).']),
     ...(j.ask.autoConfirmTrust === false ? ['AASC does not know this folder: the CLI asks you to trust it.'] : []),
@@ -264,7 +259,6 @@ export async function runHistoryResume(args: HistoryResumeArgs, ctx: ToolContext
       own: false,
       permissionMode: j.ask.permissionMode,
       ...(j.ask.codex ? { codex: j.ask.codex } : {}),
-      tightened: j.tightened,
       pinned: j.ask.pinned === true,
       ...(filing === null ? {} : { roomId: j.roomId, filed: filing.filed }),
     },

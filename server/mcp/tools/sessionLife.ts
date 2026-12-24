@@ -14,17 +14,18 @@
 //      as it was stored;
 //   3. `openThroughRoute` (openWorker.ts): the folder rules on the folder the route opens in (the SSH config's
 //      workingDir when the card has an SSH user, as every AASC-launched card does, else its folder) and on the card's
-//      own folder too (Ruling P3-24), the permission cap on the mode the card would relaunch in (permissionCap.ts
-//      `effectiveModeOf`: the looser of the card's mode and its commands') set against the central's own card, the plan
-//      window, then the budgets. Fork and clone are `own` (8 live, 10 a minute; they become the central's workers,
-//      recorded in the folder that opens); resume and reconnect count against the minute's opens only.
+//      own folder too (Ruling P3-24), a Codex card's mode read from its line and the folder's config (pinned on the
+//      relaunch), the plan window, then the budgets. A card relaunches in its own mode, looser than the central's
+//      included: the permission cap (Ruling P4-5) was removed Dec 24 2026 at the person's request. Fork and clone are
+//      `own` (8 live, 10 a minute; they become the central's workers, recorded in the folder that opens); resume and
+//      reconnect count against the minute's opens only.
 //
 // A resume never types into a terminal that is still open (C-M7): the route answers a central TERMINAL_OPEN instead,
 // and the tool says UNAVAILABLE. A fork's title passes the title rule (titleRule.ts): an explicit one is refused, and so
 // is a fork or a clone of a card whose own title fails it, because those routes type `-n "Fork of <title>"` /
 // `-n "Clone of <title>"` into the new card's command, and `ps` stores those words back loose.
 //
-// No POST carries a body: the routes read the card, and the cap is read from the cards, never from a request.
+// No POST of a Claude card carries a body: the routes read the card, never a request (a Codex one carries its pin).
 // `data` is `{ sourceSessionId, terminalId, newTerminal, own }`; the words never repeat a title or a command.
 
 import { sessionOfStableId, STABLE_ID } from '../../stableIds.js';
@@ -34,7 +35,6 @@ import type { ActivityNote } from '../activity.js';
 import type { InternalResponse } from '../client.js';
 import type { CodexMode } from '../codexMode.js';
 import { openThroughRoute } from '../openWorker.js';
-import { effectiveModeOf } from '../permissionCap.js';
 import type { ToolContext, ToolDef, ToolResult } from '../registry.js';
 import { RELAUNCH_REFUSAL, relaunchCommandRefusal, relaunchLineOf, storedCommandsOf, TERMINAL_OPEN_CODE } from '../relaunchRule.js';
 import { shortIdOf, toSessionCard } from '../scope.js';
@@ -49,9 +49,8 @@ const KIND_RULE = 'Never a hands-off session (resume, reconnect), another centra
 const COMMAND_RULE =
   'Only a session started as a bare claude or codex command with no flags but the ones AASC launches with (model, ' +
   'effort, permission mode, resume, a one-word or quoted name, which AASC rebuilds from the session’s title; Codex’s ' +
-  'sandbox and approval) and no other words, never looser than your own permission mode ' +
-  '(the session’s mode and its stored command’s, set against your own card’s), and only when both the folder it ' +
-  'works in and the folder it opens in are in your scope.';
+  'sandbox and approval) and no other words, and only when both the folder it works in and the folder it opens in ' +
+  'are in your scope. It runs in its own permission mode, whatever yours is.';
 const OWN_RULE = 'The new session is one of your own sessions (at most your cap open, 8 unless set: scope_get shows it; 10 opens a minute).';
 const HISTORY_HINT = 'Call session_list for the card ids; a session that is only in the history is named by its full id.';
 
@@ -84,7 +83,7 @@ export function cliOf(s: Session, hint = 'Only Claude Code and Codex sessions ar
 
 /**
  * The stored command a Codex relaunch is judged by: the first, as the routes read them. The pin goes on every one, so a
- * line that differs (as typed, and as ps printed it) runs no looser. INVALID when there is none, or one is no codex.
+ * line that differs (as typed, and as ps printed it) runs as the one read. INVALID when there is none, or one is no codex.
  */
 export function codexCommandOf(s: Session, cli: CliKind): string | undefined {
   const commands = [...new Set(storedCommandsOf(s))];
@@ -136,7 +135,7 @@ async function relaunch(ctx: ToolContext, s: Session, r: Relaunch): Promise<{ te
   };
   const cli = cliOf(s);
   const thread = r.route === 'clone' ? {} : { codexThread: resumeIdOf(s) };
-  return openThroughRoute(ctx, { cli, codexCommand: codexCommandOf(s, cli), ...thread, ...foldersOf(s), own: r.own, mode: effectiveModeOf(s), call }, openWorkerDepsFor(ctx));
+  return openThroughRoute(ctx, { cli, codexCommand: codexCommandOf(s, cli), ...thread, ...foldersOf(s), own: r.own, call }, openWorkerDepsFor(ctx));
 }
 
 /** The answer of a relaunch: the ids in `data`, AASC's words in the summary and the row. */
@@ -182,7 +181,7 @@ const sessionResume = defineTool({
     `while a central’s task holds it. ${KIND_RULE} ${COMMAND_RULE} It counts against your 10 opens a minute and stays ` +
     'the person’s session, not one of yours. Takes a card id from session_list, or the full id (or a worker’s stableId) of a session that is ' +
     'only in the history: that one the person is asked about every time (NEEDS_CONFIRMATION, then confirm_wait), it ' +
-    'opens as a new card with its own conversation, tightened to your permission mode when it ran looser, and room, ' +
+    'opens as a new card with its own conversation, in the permission mode it last ran in, and room, ' +
     'pinned and remark are on the card from the start. Never one that was hands-off, a central, SSH or an AI popup, ' +
     'nor one whose mode AASC does not know; NO_CONVERSATION when its conversation file is gone (nothing is started ' +
     'instead). One that is running already is answered with its card (alreadyRunning).',

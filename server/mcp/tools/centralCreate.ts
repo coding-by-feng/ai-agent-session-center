@@ -9,7 +9,8 @@
 //
 // The checks run before any card opens: the pair, the room or folder (the launch rule and the caller's scope, as
 // session_create judges a folder), the CLI's model and effort, and one central per scope ("That room has a central":
-// hand it the task instead). The new central opens no looser than its caller (permissionCap.ts, as a worker does).
+// hand it the task instead). The new central opens in the safe default for its caller, as a worker with no mode named
+// does (openWorker.ts `assertWorkerMode`, `assertWorkerCodex`).
 //
 // Every call shows the Mac's card (`ask`, `askEveryTime`): Allow once or Deny, never Always allow, and no phone answers
 // it (phoneAnswerable.ts does not list it). A new central is a new agent with AASC tools of its own, so each one is the
@@ -185,7 +186,7 @@ const centralCreate = defineTool({
     'of its own sub-rooms. Never a global central. The person allows each one on the Mac (NEEDS_CONFIRMATION → ' +
     'confirm_wait); there is no Always allow. A room or project that has a central already is refused: hand that ' +
     'central the task with task_delegate to its id. folder is where it starts (a project central’s project); it opens ' +
-    'no looser than your own permission mode. Once it is running, task_delegate to its centralId hands it work.',
+    'in the default permission mode (plan when you plan). Once it is running, task_delegate to its centralId hands it work.',
   risk: 'ask',
   askEveryTime: true,
   phase: 4,

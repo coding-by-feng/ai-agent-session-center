@@ -1,9 +1,11 @@
-// test/mcp/permissionCap.test.ts — the permission-mode cap (server/mcp/permissionCap.ts, Ruling P4-5): a central opens
-// or relaunches nothing looser than its own card runs in. The card's mode is read, then what its stored command says.
+// test/mcp/permissionCap.test.ts — permission-mode names and ranks, and the caller's own mode (server/mcp/permissionCap.ts).
+// Since Dec 24 2026 nothing here refuses a mode (the cap of Ruling P4-5 was removed at the person's request): the
+// caller's mode only picks the DEFAULT of a session it opens without naming one.
 import { describe, expect, it, vi } from 'vitest';
 import type { Session } from '../../src/types/session.js';
-import { assertWithinCap, centralCap, effectiveModeOf, MODE_RANK } from '../../server/mcp/permissionCap.js';
-import { ToolError, type CentralRecord } from '../../server/mcp/types.js';
+import * as permissionCap from '../../server/mcp/permissionCap.js';
+import { capOf, centralCap, MODE_RANK } from '../../server/mcp/permissionCap.js';
+import type { CentralRecord } from '../../server/mcp/types.js';
 import { makeCentral, makeCtx, makeSession } from './toolHarness.js';
 
 vi.mock('../../server/logger.js', () => ({
@@ -17,73 +19,17 @@ const cardOf = (central: CentralRecord, permissionMode: string | null): Session 
     central: { centralId: central.centralId, kind: central.kind, scopeRef: central.scopeRef },
   });
 
-const card = (over: Partial<Session>): Session => makeSession('w1', { terminalId: 'term-w1', ...over });
+const TURN = { sandbox: 'workspace-write', approval: 'on-request', network: false, extraRoots: false, reviewer: 'user' } as const;
 
-describe('effectiveModeOf', () => {
-  it('effectiveModeOf reads the card first, then the stored command (each Claude and Codex flag above), else default', () => {
-    expect(effectiveModeOf(card({ permissionMode: 'plan' }))).toBe('plan');
-    expect(effectiveModeOf(card({ permissionMode: 'acceptEdits', startupCommand: 'claude' }))).toBe('acceptEdits');
-    expect(effectiveModeOf(card({}))).toBe('default');
-    expect(effectiveModeOf(card({ permissionMode: null, startupCommand: 'claude' }))).toBe('default');
-
-    const fromCommand = (command: string): string => effectiveModeOf(card({ startupCommand: command }));
-    expect(fromCommand('claude --permission-mode acceptEdits')).toBe('acceptEdits');
-    expect(fromCommand('claude --permission-mode=plan')).toBe('plan');
-    expect(fromCommand('claude --dangerously-skip-permissions')).toBe('bypassPermissions');
-    expect(fromCommand('codex --dangerously-bypass-approvals-and-sandbox')).toBe('bypassPermissions');
-    expect(fromCommand('codex --yolo')).toBe('bypassPermissions');
-    expect(fromCommand('codex --sandbox danger-full-access')).toBe('bypassPermissions');
-    expect(fromCommand('codex -a never')).toBe('bypassPermissions');
-    expect(fromCommand('codex --ask-for-approval=never')).toBe('bypassPermissions');
-    expect(fromCommand('codex -c approval_policy="never"')).toBe('bypassPermissions');
-    expect(fromCommand('codex --full-auto')).toBe('acceptEdits');
-    expect(fromCommand('codex')).toBe('default');
-    // The SSH card's command is read the same way.
-    expect(effectiveModeOf(card({ sshConfig: { host: 'h', port: 22, command: 'claude --dangerously-skip-permissions' } }))).toBe(
-      'bypassPermissions',
-    );
-  });
-
-  it('an unknown card mode or --permission-mode value is kept as it is and ranks loosest (A-M1)', () => {
-    const central = makeCentral();
-    const { ctx } = makeCtx({ central, sessions: [cardOf(central, 'acceptEdits')] });
-    for (const s of [
-      card({ permissionMode: 'yolo' }),
-      card({ permissionMode: 'someNewMode', startupCommand: 'claude --permission-mode plan' }),
-      card({ startupCommand: 'claude --permission-mode wild' }),
-      card({ startupCommand: 'claude --permission-mode full-auto' }),
-    ]) {
-      const mode = effectiveModeOf(s);
-      expect(MODE_RANK[mode], mode).toBeUndefined();
-      expect(() => assertWithinCap(ctx, mode), mode).toThrow(ToolError);
-    }
-    expect(effectiveModeOf(card({ permissionMode: 'yolo' }))).toBe('yolo');
-    expect(effectiveModeOf(card({ startupCommand: 'claude --permission-mode wild' }))).toBe('wild');
-    // An empty mode is none.
-    expect(effectiveModeOf(card({ permissionMode: '' }))).toBe('default');
-  });
-
-  it('a Codex profile counts as bypass: it can set any approval policy and sandbox (A-M1)', () => {
-    const fromCommand = (command: string): string => effectiveModeOf(card({ startupCommand: command }));
-    expect(fromCommand('codex --profile work')).toBe('bypassPermissions');
-    expect(fromCommand('codex -p work')).toBe('bypassPermissions');
-    expect(fromCommand('codex --profile=work --model gpt-5')).toBe('bypassPermissions');
-  });
-
-  it('the card’s sshCommand is read too, as the relaunch routes reuse it (C-M6)', () => {
-    expect(effectiveModeOf(card({ permissionMode: 'plan', sshCommand: 'claude --dangerously-skip-permissions' }))).toBe('bypassPermissions');
-    expect(effectiveModeOf(card({ sshCommand: 'codex --full-auto' }))).toBe('acceptEdits');
-  });
-
-  it('a stored command looser than the card wins: a relaunch runs the command', () => {
-    expect(effectiveModeOf(card({ permissionMode: 'plan', startupCommand: 'claude --dangerously-skip-permissions' }))).toBe(
-      'bypassPermissions',
-    );
-    expect(effectiveModeOf(card({ permissionMode: 'acceptEdits', startupCommand: 'claude --permission-mode plan' }))).toBe('acceptEdits');
+describe('no cap', () => {
+  it('the module refuses nothing: the cap’s checks and the relaunch-mode reader are gone', () => {
+    const exported = Object.keys(permissionCap);
+    for (const gone of ['assertWithinCap', 'assertCodexWithin', 'effectiveModeOf']) expect(exported, gone).not.toContain(gone);
+    expect(Object.keys(MODE_RANK)).toEqual(['plan', 'default', 'acceptEdits', 'auto', 'dontAsk', 'bypassPermissions']);
   });
 });
 
-describe('centralCap', () => {
+describe('centralCap (the caller’s own mode, for its defaults)', () => {
   it('centralCap reads the central’s card, not its record, and unknown is default', () => {
     const central = makeCentral('global', null, { permissionMode: 'bypassPermissions' });
     expect(centralCap(makeCtx({ central, sessions: [cardOf(central, 'plan')] }).ctx)).toBe('plan');
@@ -97,28 +43,18 @@ describe('centralCap', () => {
   });
 });
 
-describe('assertWithinCap', () => {
-  it('assertWithinCap refuses looser, takes equal or stricter', () => {
-    const central = makeCentral();
-    const { ctx } = makeCtx({ central, sessions: [cardOf(central, 'acceptEdits')] });
+describe('capOf', () => {
+  it('a Claude central: its card’s mode', async () => {
+    const central = makeCentral('global', null, { terminalId: 'term-c' });
+    expect(await capOf(makeCtx({ central, sessions: [cardOf(central, 'auto')] }).ctx, async () => TURN)).toEqual({ mode: 'auto' });
+  });
 
-    expect(() => assertWithinCap(ctx, 'acceptEdits')).not.toThrow();
-    expect(() => assertWithinCap(ctx, 'default')).not.toThrow();
-    expect(() => assertWithinCap(ctx, 'plan')).not.toThrow();
-    for (const looser of ['auto', 'dontAsk', 'bypassPermissions', 'not-a-mode']) {
-      let err: unknown = null;
-      try {
-        assertWithinCap(ctx, looser);
-      } catch (e) {
-        err = e;
-      }
-      expect(err).toBeInstanceOf(ToolError);
-      expect(err).toMatchObject({
-        code: 'DENIED',
-        message: 'A central opens or relaunches sessions no looser than its own permission mode.',
-      });
-      expect((err as ToolError).message).not.toContain(looser);
-    }
-    expect(Object.keys(MODE_RANK)).toEqual(['plan', 'default', 'acceptEdits', 'auto', 'dontAsk', 'bypassPermissions']);
+  it('a Codex central: its latest turn, never looser than its card, and plan when the turn is not known', async () => {
+    const central = makeCentral('global', null, { cli: 'codex', terminalId: 'term-c' });
+    const ctx = (mode: string | null) => makeCtx({ central, sessions: [cardOf(central, mode)] }).ctx;
+    expect(await capOf(ctx('bypassPermissions'), async () => TURN)).toEqual({ mode: 'acceptEdits' });
+    expect(await capOf(ctx('bypassPermissions'), async () => ({ ...TURN, sandbox: 'read-only', approval: 'never' }))).toEqual({ mode: 'plan' });
+    expect(await capOf(ctx('default'), async () => ({ ...TURN, sandbox: 'danger-full-access', approval: 'never' }))).toEqual({ mode: 'default' });
+    expect(await capOf(ctx('bypassPermissions'), async () => null)).toEqual({ mode: 'plan' });
   });
 });
