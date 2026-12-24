@@ -623,6 +623,7 @@ export default memo(function TerminalContainer({
         onCall={sessionCall.onCall}
         callActive={sessionCall.active}
         callBlockedBy={sessionCall.blockedBy}
+        callPaused={sessionCall.paused}
         voiceBlockedBy={callWith}
         agentVoiceActive={agentVoice.active}
         onAgentVoiceStart={agentVoice.start}
@@ -751,6 +752,7 @@ export default memo(function TerminalContainer({
               onCall={sessionCall.onCall}
               callActive={sessionCall.active}
               callBlockedBy={sessionCall.blockedBy}
+              callPaused={sessionCall.paused}
               voiceBlockedBy={callWith}
               agentVoiceActive={agentVoice.active}
               onAgentVoiceStart={agentVoice.start}

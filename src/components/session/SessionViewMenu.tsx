@@ -187,22 +187,28 @@ export default function SessionViewMenu({
     maximized && 'list hidden',
   ].filter(Boolean).join(', ');
 
-  // The left rail's last row (View · + · folder · Pinned room … minimize · «) is
-  // 213px wide, and the sliders icon was the 6px too many: there the trigger is
-  // its word and chevron. The top bar has room for it.
+  // In the left rail's heading (`Sessions 📞N 🔔 VIEW +`) the trigger is its word and chevron, and in a narrow rail
+  // (under ~300px: a container query on the heading, Dec 24 2026) its icon alone, so "Sessions" shows whole. Both
+  // forms are drawn and CSS picks one; the name and the description stay the same. The top bar has room for all three.
   const inRail = navPosition === 'left' && !maximized;
+  const railTrigger = (
+    <>
+      <span className={styles.railViewIcon} aria-hidden="true"><ViewIcon /></span>
+      <span className={styles.railViewWord}>View</span>
+    </>
+  );
 
   return (
     <Menu
       label="View"
       triggerLabel={`View: ${state}`}
-      triggerText="View"
+      triggerText={inRail ? railTrigger : 'View'}
       triggerIcon={inRail ? undefined : <ViewIcon />}
       triggerDescription="Grouping, rooms and computers shown, card size and where the session list sits"
       active={mode !== 'room' || filtering || computerFilter !== 'all' || maximized}
       sections={sections}
       footer={<StatusLegend />}
-      className={className}
+      className={inRail ? `${className ?? ''} ${styles.railView}`.trim() : className}
     />
   );
 }

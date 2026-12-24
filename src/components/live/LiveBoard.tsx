@@ -49,6 +49,8 @@ import Field from '@/components/ui/Field';
 import IconButton from '@/components/ui/IconButton';
 import NativeSelect from '@/components/ui/NativeSelect';
 import { PhoneIcon, SkullIcon } from '@/components/ui/icons';
+import SessionCallMark from '@/components/voice/SessionCallMark';
+import { useCardCallDescription } from '@/hooks/useCardCallDescription';
 import { useSessionCall } from '@/hooks/useSessionCall';
 import LiveHintCallout from './LiveHintCallout';
 import FirstRunGuide from './FirstRunGuide';
@@ -78,8 +80,13 @@ interface BoardCardProps {
   draggable?: boolean;
 }
 
+/** The 📞 of a session whose call is paused (Dec 24 2026). */
+const RESUME_LABEL = 'Resume call';
+
 function BoardCard({ session, room, now, onOpen, onKill, draggable = false }: BoardCardProps) {
   const noteId = useId();
+  const callId = useId();
+  const callText = useCardCallDescription(session);
   const title = sessionDisplayTitle(session);
   // While its last answer asks you to proceed the card shows that, not "Idle" (Oct 23 2026).
   const shown = displayStatus(session);
@@ -117,7 +124,7 @@ function BoardCard({ session, room, now, onOpen, onKill, draggable = false }: Bo
         data-proceed={shown === PROCEED ? 'true' : undefined}
         style={{ '--status-color': statusColor(shown) } as CSSProperties}
         aria-label={name}
-        aria-describedby={note ? noteId : undefined}
+        aria-describedby={[note && noteId, callText && callId].filter(Boolean).join(' ') || undefined}
         onClick={() => onOpen(session.sessionId)}
         draggable={draggable || undefined}
         onDragStart={draggable ? (e) => startSessionDrag(e, session.sessionId) : undefined}
@@ -131,7 +138,9 @@ function BoardCard({ session, room, now, onOpen, onKill, draggable = false }: Bo
           {/* Only the exception is marked: nearly every card is Claude (AASC-11). */}
           {cli && cli !== 'claude' && <span className={styles.cli}>{CLI_NAMES[cli]}</span>}
         </span>
-        <span className={styles.title}>{title}</span>
+        {/* 📞 while it owns a voice call (Dec 24 2026): green live, grey paused, amber waiting. */}
+        <span className={styles.title}><SessionCallMark session={session} />{title}</span>
+        {callText && <span id={callId} hidden>{callText}</span>}
         {note && (
           <span id={noteId} className={styles.note} title={note.text} data-kind={note.kind}>
             {note.text}
@@ -158,9 +167,9 @@ function BoardCard({ session, room, now, onOpen, onKill, draggable = false }: Bo
         {call.onCall && (
           <IconButton
             size="sm"
-            label={call.blockedBy ? tooltips.termCallBlocked.label : call.active ? tooltips.termCallEnd.label : tooltips.termCall.label}
-            ariaLabel={`${call.active ? tooltips.termCallEnd.label : tooltips.termCall.label} ${title}`}
-            description={call.blockedBy ? `Codex voice is on in ${call.blockedBy}. Turn it off with 🎙 there to call.` : call.active ? tooltips.termCallEnd.description : tooltips.termCall.description}
+            label={call.blockedBy ? tooltips.termCallBlocked.label : call.paused ? RESUME_LABEL : call.active ? tooltips.termCallEnd.label : tooltips.termCall.label}
+            ariaLabel={`${call.paused ? `${RESUME_LABEL} with` : call.active ? tooltips.termCallEnd.label : tooltips.termCall.label} ${title}`}
+            description={call.blockedBy ? `Codex voice is on in ${call.blockedBy}. Turn it off with 🎙 there to call.` : call.paused ? 'Its call is paused: go back to it. The live call pauses.' : call.active ? tooltips.termCallEnd.description : tooltips.termCall.description}
             pressed={call.active}
             aria-disabled={call.blockedBy ? true : undefined}
             className={call.active ? styles.callLive : undefined}

@@ -244,7 +244,11 @@ const TERMINAL_ACTION_MAP: Record<string, string> = {
 // Session switching helper
 // ---------------------------------------------------------------------------
 
+/** The calls focus panel covers the window (Dec 24 2026): the session behind it is not switched by a key. */
+const callFocusCovers = (): boolean => useUiStore.getState().callFocusOpen;
+
 function switchToPreviousSession(): void {
+  if (callFocusCovers()) return;
   const { sessions, previousSessionId, selectedSessionId } = useSessionStore.getState();
   if (!previousSessionId) return;
   // Make sure the previous session still exists
@@ -258,6 +262,7 @@ function switchToPreviousSession(): void {
 }
 
 function switchToLatestFinishedSession(): void {
+  if (callFocusCovers()) return;
   const { sessions, selectedSessionId } = useSessionStore.getState();
   // Find sessions that just finished a task: "waiting" (Stop received) or recently became "idle"
   // Sorted by lastActivityAt descending — pick the most recent one that isn't already selected
@@ -274,6 +279,7 @@ function switchToLatestFinishedSession(): void {
 /** Alt+⌘+1…9: badge #(index+1). Same numbering and switch path as the
  *  "go to session #" box (lib/sessionJump.ts), which reaches any number. */
 function switchToSessionByIndex(index: number): void {
+  if (callFocusCovers()) return;
   jumpToSessionNumber(index + 1);
 }
 

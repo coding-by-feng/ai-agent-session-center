@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createTurnGate, QUIET_MS } from '../../server/voice/turnGate.js';
+import { CATCH_UP_MAX, PAUSED_NOTES_KEPT, catchUpNote, createTurnGate, holdWhilePaused, QUIET_MS, type TurnUpdate } from '../../server/voice/turnGate.js';
 
 describe('createTurnGate (Nov 22 2026: no spoken update over the person)', () => {
   it('sends at once when nobody has spoken', () => {
@@ -79,5 +79,79 @@ describe('createTurnGate (Nov 22 2026: no spoken update over the person)', () =>
     gate.clear();
     expect(gate.pending()).toBe(0);
     expect(gate.due(QUIET_MS)).toEqual([]);
+  });
+});
+
+describe('pause and alert levels (Dec 24 2026)', () => {
+  it('take() hands over what is held and forgets it', () => {
+    const gate = createTurnGate();
+    gate.heard(0);
+    gate.push({ kind: 'note', content: 'Model set.' }, 10);
+    expect(gate.take()).toEqual([{ kind: 'note', content: 'Model set.' }]);
+    expect(gate.pending()).toBe(0);
+    expect(gate.due(100_000)).toEqual([]);
+  });
+
+  it('says an urgent status first, ahead of held answers, still after the person stops', () => {
+    const gate = createTurnGate();
+    gate.heard(0);
+    gate.push({ kind: 'answer', delegationId: 'd1', content: 'Two sessions.' }, 10);
+    gate.push({ kind: 'status', finished: ['docs'], needsUser: [] }, 20);
+    gate.push({ kind: 'status', finished: [], needsUser: ['deploy'], urgent: true }, 30);
+    expect(gate.due(40)).toEqual([]);
+    expect(gate.due(QUIET_MS)).toEqual([
+      { delegationId: null, content: 'AASC update: "deploy" needs the user\'s answer.' },
+      { delegationId: 'd1', content: 'Two sessions.' },
+      { delegationId: null, content: 'AASC update: "docs" has finished.' },
+    ]);
+  });
+});
+
+describe('catchUpNote', () => {
+  it('is one line of only the held updates, urgent first', () => {
+    expect(catchUpNote([
+      { kind: 'status', finished: ['build-fix'], needsUser: [] },
+      { kind: 'note', content: 'Model set to Opus.' },
+      { kind: 'status', finished: [], needsUser: ['api-tests'], urgent: true },
+      { kind: 'answer', delegationId: 'd9', content: 'The tests pass.' },
+    ])).toBe('While paused: "api-tests" needs the user\'s answer. The tests pass. "build-fix" has finished. Model set to Opus.');
+  });
+
+  it('is empty when nothing was held', () => {
+    expect(catchUpNote([])).toBe('');
+    expect(catchUpNote([{ kind: 'status', finished: [], needsUser: [] }])).toBe('');
+  });
+
+  it('keeps a long catch-up to one spoken turn', () => {
+    const long = Array.from({ length: 40 }, (_, i) => ({ kind: 'note' as const, content: `Note number ${i} with some words in it.` }));
+    expect(catchUpNote(long).length).toBeLessThanOrEqual(CATCH_UP_MAX);
+  });
+});
+
+describe('holdWhilePaused (Dec 24 2026: any number of paused calls, each paused for hours)', () => {
+  it('keeps what a paused call holds bounded however much happens, and the catch-up the same as unmerged', () => {
+    let held: TurnUpdate[] = [];
+    const all: TurnUpdate[] = [];
+    for (let i = 0; i < 2_000; i += 1) {
+      const t = `s${i % 7}`;
+      const u: TurnUpdate = i % 3 === 0 ? { kind: 'status', finished: [], needsUser: [t], urgent: true }
+        : i % 3 === 1 ? { kind: 'status', finished: [t], needsUser: [] }
+        : { kind: 'note', content: `note ${i}` };
+      held = holdWhilePaused(held, u);
+      all.push(u);
+    }
+    expect(held.length).toBeLessThanOrEqual(2 + PAUSED_NOTES_KEPT);
+    const statuses = (h: TurnUpdate[]) => h.filter((u) => u.kind === 'status');
+    expect(catchUpNote(statuses(held))).toBe(catchUpNote(statuses(all)));
+    expect(held.filter((u) => u.kind === 'note').map((u) => (u as { content: string }).content))
+      .toEqual(all.filter((u) => u.kind === 'note').slice(-PAUSED_NOTES_KEPT).map((u) => (u as { content: string }).content));
+  });
+
+  it('keeps the newest state per session, in the order the sessions last changed', () => {
+    let held: TurnUpdate[] = [];
+    held = holdWhilePaused(held, { kind: 'status', finished: ['a'], needsUser: [] });
+    held = holdWhilePaused(held, { kind: 'status', finished: [], needsUser: ['b'] });
+    held = holdWhilePaused(held, { kind: 'status', finished: ['c'], needsUser: ['a'] });
+    expect(catchUpNote(held)).toBe('While paused: "c" has finished. "b", "a" need the user\'s answer.');
   });
 });

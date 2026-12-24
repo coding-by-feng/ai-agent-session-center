@@ -8,8 +8,12 @@
  *   │                    [Mute] [End call]│   open the line goes, so the two never repeat each other
  *   └─────────────────────────────────────┘
  *
- * – folds it into a round bot button (BotLogo, the app's logo) in the same corner: a ring that pulses while live,
- * red while muted, and the call time beside it; a click opens it again (Dec 3 2026). An end or failure opens it too.
+ * – folds it into a titled pill in the same corner (Dec 24 2026; a bare 48px round bot before): the bot (BotLogo, the app's
+ * logo) with a ring that pulses while live, red while muted, then the call's title and "● m:ss" or "⏸"; a click opens it
+ * again (Dec 3 2026). An end or failure opens it too.
+ *
+ * Several calls (Dec 24 2026): the panel shows only the store's current call (the live one, or the one just paused or
+ * ended here); the other paused calls wait in the rail's CALLS and the calls focus panel.
  *
  * The called session's agent mark (Claude, Codex, OpenCode, Antigravity: the rail card's) leads the title and
  * its own lines (Dec 5 2026); none while the session is gone or its agent unknown.
@@ -63,13 +67,14 @@ interface CallBotProps {
   phase: string;
   muted: boolean;
   paused: boolean;
+  title: string;
   time: string | null;
   label: string;
   onOpen: () => void;
 }
 
-/** The minimized call: the bot and its time, dragged anywhere (a short press opens the panel). */
-function CallBot({ phase, muted, paused, time, label, onOpen }: CallBotProps) {
+/** The minimized call: a pill of the bot, the call's title and its time, dragged anywhere (a short press opens it). */
+function CallBot({ phase, muted, paused, title, time, label, onOpen }: CallBotProps) {
   const { attach, handlers } = useDragPosition<HTMLButtonElement>(CALL_BOT_POSITION_KEY);
   return (
     <button
@@ -84,11 +89,12 @@ function CallBot({ phase, muted, paused, time, label, onOpen }: CallBotProps) {
       aria-label={`${label} · Open call panel`}
       title={`${label} · drag (or arrow keys) to move`}
     >
-      {time && <span className={styles.botTime} aria-hidden="true">{time}</span>}
       <span className={styles.botFace}>
         <BotLogo />
         {paused ? <span className={styles.botPaused} aria-hidden="true" /> : muted && <span className={styles.botMuted} aria-hidden="true" />}
       </span>
+      <span className={styles.botTitle} aria-hidden="true">{title}</span>
+      {(time || paused) && <span className={styles.botTime} aria-hidden="true">{paused ? '⏸' : `● ${time}`}</span>}
     </button>
   );
 }
@@ -147,6 +153,7 @@ export default function DesktopCallPanel() {
         phase={phase}
         muted={muted}
         paused={paused}
+        title={target.title}
         time={live ? formatDuration(now - (startedAt ?? now)) : null}
         label={`Call with ${target.title} · ${status}`}
         onOpen={() => setMinimized(false)}
@@ -168,7 +175,7 @@ export default function DesktopCallPanel() {
         <AgentMark kind={agentKind} size={16} className={styles.titleMark} />
         <h2 className={styles.title}>Call with {target.title}</h2>
         {over ? (
-          <button type="button" className={styles.close} onClick={dismiss} aria-label="Close call panel">✕</button>
+          <button type="button" className={styles.close} onClick={() => dismiss()} aria-label="Close call panel">✕</button>
         ) : (
           <button type="button" className={styles.close} onClick={() => setMinimized(true)} aria-label="Minimize call panel" title="Minimize">–</button>
         )}
@@ -217,11 +224,11 @@ export default function DesktopCallPanel() {
           </Button>
         )}
         {live && !transcriptShown && <CallAddButton />}
-        {live && <Button pressed={paused} onClick={togglePause}>{paused ? 'Resume' : 'Pause'}</Button>}
-        {live && <Button pressed={muted} disabled={paused} onClick={toggleMute}>{muted ? 'Unmute' : 'Mute'}</Button>}
+        {live && <Button pressed={paused} onClick={() => togglePause()}>{paused ? 'Resume' : 'Pause'}</Button>}
+        {live && <Button pressed={muted} disabled={paused} onClick={() => toggleMute()}>{muted ? 'Unmute' : 'Mute'}</Button>}
         {over
           ? <Button variant="primary" onClick={() => void start(target)}>Call again</Button>
-          : <Button variant="danger" onClick={end}>End call</Button>}
+          : <Button variant="danger" onClick={() => end()}>End call</Button>}
       </div>
     </section>,
     document.body,

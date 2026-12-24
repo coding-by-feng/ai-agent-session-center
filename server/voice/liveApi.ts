@@ -27,6 +27,18 @@ export interface Sideband {
   /** Told once, when the line closes for good. */
   onClose(listener: () => void): () => void;
   close(): void;
+  /**
+   * Pause (Dec 24 2026): drops the line to Google so nothing is billed, keeping what resumes it. Not a close: onClose
+   * is not told. A line without it can't pause (the call then only holds its updates).
+   */
+  suspend?(): void;
+  /**
+   * Opens the line again after suspend(): on the newest resumption handle ('resumed', the voice remembers the call),
+   * or a fresh session ('fresh') seeded silently with `freshContext()`. Rejects, and closes for good, when neither opens.
+   */
+  resume?(freshContext: () => string): Promise<'resumed' | 'fresh'>;
+  /** How the line builds the status digest at once when it is asked before one arrived (aasc_status). */
+  setStatusSource?(build: () => string): void;
 }
 
 /** An OpenAI HTTP status as a failure (dictation.ts). */

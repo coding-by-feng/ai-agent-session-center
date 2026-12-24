@@ -1027,6 +1027,16 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
   const voice = createServerVoice({
     tasks: (centralId) => mcpDeliver?.ledger.list({ centralId }) ?? [],
     ...(mcpDeliver?.settings ? { settingChanges: (listener) => mcpDeliver.settings?.onChange(listener) ?? (() => undefined) } : {}),
+    // Dec 24 2026: a session's alert level decides whether a call says its changes (Silent/Quiet never, Urgent first).
+    // Made once per digest: the rooms and the level table are read once, not per session.
+    alertLevels: () => {
+      const rooms = currentRooms();
+      const table = getAlertConfig();
+      return (session) => {
+        const level = alertLevelOf(session, rooms);
+        return { level, outputs: table.levels[level] };
+      };
+    },
   });
   // Answering a waiting request from a card (AASC-43). Mounted before apiRouter with
   // apiRouter's own visibility gate, so it is gated whatever the mount order.

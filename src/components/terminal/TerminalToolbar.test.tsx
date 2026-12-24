@@ -219,6 +219,16 @@ describe('TerminalToolbar — one microphone', () => {
     expect(onCall).not.toHaveBeenCalled();
   });
 
+  // Code review (Dec 24 2026): a paused call read "Call this session", and a click resumed it, pausing the live one.
+  it('📞 of a paused call says Resume call (label and tooltip), not Call', () => {
+    const onCall = vi.fn();
+    render(<TerminalToolbar {...base} onCall={onCall} callPaused />);
+    const btn = screen.getByRole('button', { name: 'Resume call' });
+    expect(btn.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(btn);
+    expect(onCall).toHaveBeenCalledTimes(1);
+  });
+
   it('🎙 can\'t start during a call, but a Codex voice already on can still be stopped', () => {
     const toggle = vi.fn();
     const { rerender } = render(<TerminalToolbar {...base} agentVoice="toggle" onAgentVoiceToggle={toggle} voiceBlockedBy="KTS review" />);

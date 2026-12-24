@@ -290,7 +290,21 @@ function MapControls({ controlsRef }: { controlsRef: React.RefObject<OrbitContro
 // Main Component (DOM side — ALL Zustand subscriptions live here)
 // ---------------------------------------------------------------------------
 
-export default function CyberdromeScene() {
+export interface CyberdromeSceneProps {
+  /**
+   * Show only these sessions' robots (Dec 24 2026, the calls focus panel). Absent: every robot, as before. Read in the
+   * DOM layer and passed to the Canvas as props, like every other input.
+   */
+  onlySessionIds?: ReadonlySet<string>;
+  /** Fly the camera to the first of these robots once it stands in the scene (the live call's, then the others). */
+  frameOn?: readonly string[];
+}
+
+/** How often the framing looks for its robot while the scene places them, and for how long. */
+const FRAME_RETRY_MS = 400;
+const FRAME_TRIES = 10;
+
+export default function CyberdromeScene({ onlySessionIds, frameOn }: CyberdromeSceneProps = {}) {
   const sessions = useSessionStore((s) => s.sessions);
   const selectedSessionId = useSessionStore((s) => s.selectedSessionId);
   const selectSession = useSessionStore((s) => s.selectSession);
@@ -367,9 +381,31 @@ export default function CyberdromeScene() {
   // clone/fork sessions set isFork only and DO get robots. LiveView's 3D empty
   // card decides from the same rule (lib/sessionSort.ts).
   const sessionArray = useMemo(
-    () => [...sessions.values()].filter(isSceneRobotSession),
-    [sessions],
+    () => [...sessions.values()].filter((s) => isSceneRobotSession(s) && (!onlySessionIds || onlySessionIds.has(s.sessionId))),
+    [sessions, onlySessionIds],
   );
+  // The room labels count what the scene shows: only the listed sessions under `onlySessionIds` (Dec 24 2026).
+  const labelSessions = useMemo(
+    () => (onlySessionIds ? new Map([...sessions].filter(([id]) => onlySessionIds.has(id))) : sessions),
+    [sessions, onlySessionIds],
+  );
+
+  // The calls focus panel frames its robots: fly to the first one placed (robots get their spot a moment after mount).
+  const frameKey = frameOn?.join('|') ?? '';
+  useEffect(() => {
+    if (!frameKey) return undefined;
+    const ids = frameKey.split('|');
+    let tries = 0;
+    const t = setInterval(() => {
+      tries += 1;
+      const pos = ids.map((id) => robotPositionStore.get(id)).find(Boolean);
+      if (pos) {
+        flyTo([pos.x + FLY_OFFSET_X, pos.y + FLY_OFFSET_Y, pos.z + FLY_OFFSET_Z], [pos.x, pos.y + 1, pos.z]);
+        clearInterval(t);
+      } else if (tries >= FRAME_TRIES) clearInterval(t);
+    }, FRAME_RETRY_MS);
+    return () => clearInterval(t);
+  }, [frameKey, flyTo]);
 
   // Precompute room index per session (eliminates useRoomStore inside Canvas).
   // Iterates rooms (typically 0-10) instead of sessions (can be 100+), so this
@@ -390,6 +426,7 @@ export default function CyberdromeScene() {
     const result: ConnectionData[] = [];
     for (const session of sessions.values()) {
       if (!session.teamId || session.teamRole !== 'member') continue;
+      if (onlySessionIds && !onlySessionIds.has(session.sessionId)) continue;
       const parentId = session.teamId.replace(/^team-/, '');
       if (!parentId || parentId === session.sessionId) continue;
       const parentSession = sessions.get(parentId);
@@ -397,10 +434,11 @@ export default function CyberdromeScene() {
       if (session.status === 'ended') continue;
       const parentColor = parentSession.accentColor ||
         PALETTE[(parentSession.colorIndex ?? 0) % PALETTE.length];
+      if (onlySessionIds && !onlySessionIds.has(parentId)) continue;
       result.push({ parentId, childId: session.sessionId, color: parentColor });
     }
     return result;
-  }, [sessions]);
+  }, [sessions, onlySessionIds]);
 
   return (
     <div style={{ position: 'absolute', inset: 0 }}>
@@ -449,7 +487,7 @@ export default function CyberdromeScene() {
             casualAreas={casualAreas}
             doors={doorWaypoints}
             sessionArray={sessionArray}
-            sessionsMap={sessions}
+            sessionsMap={labelSessions}
             connections={connections}
             sceneBackground={sceneTheme.background}
             sceneFogDensity={sceneTheme.fogDensity}

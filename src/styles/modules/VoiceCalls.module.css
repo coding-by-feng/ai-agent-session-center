@@ -1,0 +1,224 @@
+/* VoiceCalls — several desktop calls (Dec 24 2026): the rail's CALLS rows, the 📞 mark on session cards and the rail
+   heading's 📞N. Text colours mix the accent with --text-primary so they clear 4.5:1 on light and dark themes; icons
+   mix it too: the card mark can carry words ('OK?'). */
+
+/* ── Card mark ─────────────────────────────────────────────────────────── */
+.cardMark {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  margin-right: 4px;
+  vertical-align: -1px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  border-radius: 4px;
+}
+.cardMark[data-tone='live'] { color: color-mix(in srgb, var(--accent-green) 60%, var(--text-primary)); }
+.cardMark[data-tone='paused'] { color: var(--text-secondary); }
+.cardMark[data-tone='waiting'] { color: color-mix(in srgb, var(--accent-orange) 60%, var(--text-primary)); }
+.cardMark[data-tone='plain'] { color: var(--text-primary); }
+.cardMark:hover { filter: brightness(1.2); }
+.cardMark:active { transform: scale(0.92); }
+.cardMarkPause,
+.cardMarkWords { font-size: 10px; line-height: 1; }
+.cardMarkWords { font-weight: 600; }
+.cardMark[data-flash] { animation: callFlash 1.6s ease-in-out infinite; }
+
+@keyframes callFlash {
+  0%, 100% { opacity: 1; filter: drop-shadow(0 0 0 transparent); }
+  50% { opacity: 0.55; filter: drop-shadow(0 0 4px var(--accent-orange)); }
+}
+
+/* ── Rail heading 📞N ───────────────────────────────────────────────────── */
+/* The bell's 28px square (the heading stays one line: SessionSwitcher.railHeading.css.test.ts); N is a corner badge,
+   shown only while there is a call. `button.…[data-tone]` outranks .headerIconBtn's 32px (and its coarse 44px), whose
+   stylesheet can load after this one. */
+button.railCalls[data-tone] {
+  position: relative;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0;
+  flex: none;
+  color: var(--text-dim);
+}
+.railCalls[data-tone='calls'] { color: var(--text-primary); }
+.railCalls[data-tone='waiting'] { color: color-mix(in srgb, var(--accent-orange) 55%, var(--text-primary)); }
+.railCallsCount {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  background: var(--text-secondary);
+  color: var(--bg-primary);
+  font: 700 10px/16px var(--font-mono);
+  text-align: center;
+  pointer-events: none;
+}
+.railCalls[data-tone='waiting'] .railCallsCount { background: color-mix(in srgb, var(--accent-orange) 50%, var(--text-primary)); }
+@media (pointer: coarse) {
+  button.railCalls[data-tone] { width: 44px; min-width: 44px; height: 44px; }
+  .handle { min-height: 44px; }
+}
+
+/* ── CALLS frame ───────────────────────────────────────────────────────── */
+.callsFrame { --room-color: color-mix(in srgb, var(--accent-green) 55%, var(--text-primary)); }
+
+.waitingCount {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent-orange) 14%, transparent);
+  color: color-mix(in srgb, var(--accent-orange) 60%, var(--text-primary));
+  font: 600 11px/1.4 var(--ui-face);
+  white-space: nowrap;
+}
+
+/* "+N paused" / "Fewer" under the rows (many calls, Dec 24 2026): a quiet full-width text button. */
+.callsFold {
+  display: block;
+  width: calc(100% - 8px);
+  margin: 0 4px 4px;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 1px dashed var(--border-subtle);
+  border-radius: var(--ui-radius, 8px);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+.callsFold:hover { background: var(--bg-card); color: var(--text-primary); }
+.callsFold:active { background: color-mix(in srgb, var(--text-primary) 10%, var(--bg-card)); }
+.callsFold:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 2px; }
+.callsFold:disabled { opacity: 0.5; cursor: not-allowed; }
+@media (pointer: coarse) { .callsFold { min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .callsFold { transition: none; } }
+
+.callRows {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.callRow {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  border-radius: var(--ui-radius, 8px);
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+}
+.callRow[data-kind='live'] { border-color: color-mix(in srgb, var(--accent-green) 45%, transparent); }
+.callRow[data-kind='approval'],
+.callRow[data-kind='input'] { border-color: color-mix(in srgb, var(--accent-orange) 55%, transparent); }
+.callRow[data-kind='ended'],
+.callRow[data-kind='failed'] { opacity: 0.7; }
+
+.callRowTrigger { display: flex; flex: 1 1 140px; min-width: 0; }
+
+.callRowMain {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas: 'bot title' 'bot state';
+  align-items: center;
+  column-gap: 8px;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: var(--text-primary);
+  font: 500 13px/1.3 var(--ui-face);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--ui-motion, 180ms) ease;
+}
+.callRowMain:hover { background: var(--bg-card-hover); }
+.callRowMain:active { background: var(--bg-subtle-strong); }
+.callRowMain:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: -2px; }
+.callRowMain:disabled { cursor: not-allowed; opacity: 0.6; }
+
+.callRowBot { grid-area: bot; display: grid; place-items: center; }
+.callRowTitle {
+  grid-area: title;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.callRowState {
+  grid-area: state;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.callRow[data-kind='live'] .callRowState { color: color-mix(in srgb, var(--accent-green) 55%, var(--text-primary)); }
+.callRow[data-kind='approval'] .callRowState,
+.callRow[data-kind='input'] .callRowState { color: color-mix(in srgb, var(--accent-orange) 60%, var(--text-primary)); font-weight: 600; }
+
+.handle {
+  flex: none;
+  min-height: 32px;
+  margin: 0 8px 4px auto;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--accent-orange) 60%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent-orange) 12%, transparent);
+  color: color-mix(in srgb, var(--accent-orange) 60%, var(--text-primary));
+  font: 600 12px/1 var(--ui-face);
+  cursor: pointer;
+}
+.handle:hover { background: color-mix(in srgb, var(--accent-orange) 22%, transparent); }
+.handle:active { background: color-mix(in srgb, var(--accent-orange) 30%, transparent); }
+.handle:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 2px; }
+
+/* ▶ / ⏸ and ✕: laid over the row's end on hover or focus, so showing them moves nothing under the pointer. */
+.callRowActions {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 4px 0 12px;
+  border-radius: 0 var(--ui-radius, 8px) var(--ui-radius, 8px) 0;
+  background: linear-gradient(to right, transparent, var(--bg-card) 12px);
+  visibility: hidden;
+}
+.callRow:hover .callRowActions,
+.callRow:focus-within .callRowActions { visibility: visible; }
+.callRow:hover .callRowActions { background: linear-gradient(to right, transparent, var(--bg-card) 12px); }
+.rowAction { width: 44px; height: 44px; min-width: 44px; }
+
+/* A touch screen has no hover: the buttons always show, beside the row rather than over it. */
+@media (hover: none) {
+  .callRowActions { position: static; visibility: visible; background: none; margin-left: auto; padding: 0 4px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cardMark[data-flash] { animation: none; }
+  .cardMark:active { transform: none; }
+  .callRowMain { transition: none; }
+}

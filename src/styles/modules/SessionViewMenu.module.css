@@ -42,3 +42,26 @@
   height: 8px;
   border-radius: 50%;
 }
+
+/* The left rail's View trigger (Dec 24 2026; SessionSwitcher.railHeading.css.test.ts): word and chevron, or in a
+   narrow rail its icon alone, a 28px square like the bell's (44px on touch), so "Sessions" shows whole at the
+   default 230px. The heading (.railHeading) is the size container: under 280px of its content box (about a 296px
+   rail, less its 8px padding) the icon; a 300px rail keeps the word. */
+.railViewIcon { display: none; }
+
+@container (max-width: 279px) {
+  .railViewWord,
+  .railViewWord + * { display: none; }
+  .railViewIcon { display: inline-flex; }
+  .railView > button[aria-haspopup] {
+    width: 28px;
+    min-width: 28px;
+    height: 28px;
+    padding: 0;
+    gap: 0;
+    justify-content: center;
+  }
+  @media (pointer: coarse) {
+    .railView > button[aria-haspopup] { width: 44px; min-width: 44px; height: 44px; }
+  }
+}

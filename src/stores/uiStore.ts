@@ -1,6 +1,11 @@
 import { create } from 'zustand';
 import type { RecentOrder } from '@/lib/recentSessions';
 import { LIVE_HINT_STORAGE_KEY } from '@/lib/liveHint';
+import {
+  loadCallFocusExpanded, loadCallFocusOpen, loadCallFocusView, saveCallFocusExpanded, saveCallFocusOpen, saveCallFocusView,
+  loadRailCallsExpanded, saveRailCallsExpanded,
+  type CallFocusView,
+} from '@/lib/voice/callFocusPrefs';
 
 /** Modal id for the room "kill all sessions" confirm dialog. Defined here (not
  *  in the modal component) so `openRoomKill` can reference it without a store↔
@@ -173,6 +178,14 @@ interface UiState {
   /** The AI popup record a saved highlight asked this session's AI POPUPS tab to open (Lite, which has
    *  no REVIEW). `fresh` until the tab has opened it, once per click: the tab remounts on every visit. */
   focusedAiPopup: { sessionId: string; uuid: string; fresh: boolean } | null;
+  /** The calls focus panel fills the window (Dec 24 2026, Full only; voice-ui-spec Part 5). Kept across reloads. */
+  callFocusOpen: boolean;
+  /** Its view: call avatars (2D, the default), the 3D scene, or a list. Kept across reloads. */
+  callFocusView: CallFocusView;
+  /** Level-3 sessions whose "+N more" was opened in it. Kept across reloads. */
+  callFocusExpanded: ReadonlySet<string>;
+  /** The rail CALLS frame's "+N paused" is open. Kept across reloads. */
+  railCallsExpanded: boolean;
 
   openModal: (modalId: string) => void;
   /** Open the room-kill confirm modal targeting a specific room. */
@@ -228,6 +241,10 @@ interface UiState {
   setQueueStripChoice: (choice: { sessionId: string; collapsed: boolean; hadQueued: boolean } | null) => void;
   setFocusedAiPopup: (focus: { sessionId: string; uuid: string } | null) => void;
   markFocusedAiPopupOpened: () => void;
+  setCallFocusOpen: (open: boolean) => void;
+  setCallFocusView: (view: CallFocusView) => void;
+  toggleCallFocusExpanded: (sessionId: string) => void;
+  setRailCallsExpanded: (open: boolean) => void;
 }
 
 /** Session cards start as Chips (Dec 23 2026; Compact from Nov 13, Detailed before): a saved choice is kept. */
@@ -507,6 +524,10 @@ export const useUiStore = create<UiState>((set) => ({
   queuePanelCollapsed: loadQueuePanelCollapsed(),
   queueStripChoice: null,
   focusedAiPopup: null,
+  callFocusOpen: loadCallFocusOpen(),
+  callFocusView: loadCallFocusView(),
+  callFocusExpanded: loadCallFocusExpanded(),
+  railCallsExpanded: loadRailCallsExpanded(),
 
   openModal: (modalId) => set({ activeModal: modalId }),
   openRoomKill: (roomId) => set({ activeModal: ROOM_KILL_MODAL_ID, roomKillTargetId: roomId }),
@@ -716,4 +737,23 @@ export const useUiStore = create<UiState>((set) => ({
   markFocusedAiPopupOpened: () => set((s) => (
     s.focusedAiPopup?.fresh ? { focusedAiPopup: { ...s.focusedAiPopup, fresh: false } } : s
   )),
+  setCallFocusOpen: (open) => {
+    saveCallFocusOpen(open);
+    set({ callFocusOpen: open });
+  },
+  setCallFocusView: (view) => {
+    saveCallFocusView(view);
+    set({ callFocusView: view });
+  },
+  toggleCallFocusExpanded: (sessionId) => set((s) => {
+    const next = new Set(s.callFocusExpanded);
+    if (next.has(sessionId)) next.delete(sessionId);
+    else next.add(sessionId);
+    saveCallFocusExpanded(next);
+    return { callFocusExpanded: next };
+  }),
+  setRailCallsExpanded: (open) => {
+    saveRailCallsExpanded(open);
+    set({ railCallsExpanded: open });
+  },
 }));

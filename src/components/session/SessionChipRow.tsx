@@ -11,6 +11,7 @@
  * With `actions` a chip does what a card does in the rail: a click opens it, a drag files it into a room
  * (startSessionDrag), the hover shows the prompt peek and Kill. Pin and Put down are on its card once it is open.
  */
+import { useId } from 'react';
 import type { Session } from '@/types';
 import { useUiStore } from '@/stores/uiStore';
 import { startSessionDrag } from '@/hooks/useSessionRoomDrop';
@@ -20,6 +21,8 @@ import { PEEK_HOVER_DELAY_MS } from '@/lib/promptPeek';
 import { tooltips } from '@/lib/tooltips';
 import Tooltip from '@/components/ui/Tooltip';
 import CentralBadge from './CentralBadge';
+import SessionCallMark from '@/components/voice/SessionCallMark';
+import { useCardCallDescription } from '@/hooks/useCardCallDescription';
 import SessionPromptPeek from './SessionPromptPeek';
 import { SkullIcon } from '@/components/ui/icons';
 import styles from '@/styles/modules/DetailPanel.module.css';
@@ -33,10 +36,13 @@ function SessionChip({ session, onSwitch, actions }: { session: Session; onSwitc
   const name = session.title || session.projectName || '(untitled)';
   const cliMark = actions ? launcherForKind(detectAgentKind(session)) : null;
   const canKill = actions && session.status !== 'ended';
+  const callId = useId();
+  const callText = useCardCallDescription(session);
   const chip = (
     <button
       type="button"
       className={styles.centralChip}
+      aria-describedby={callText ? callId : undefined}
       onClick={() => onSwitch(session.sessionId)}
       draggable={actions}
       onDragStart={actions ? (e) => startSessionDrag(e, session.sessionId) : undefined}
@@ -48,7 +54,10 @@ function SessionChip({ session, onSwitch, actions }: { session: Session; onSwitc
         </span>
       )}
       {session.central && <CentralBadge central={session.central} bare className={styles.sessionTabCentral} />}
+      {/* 📞 while it owns a voice call (Dec 24 2026), as on its card. */}
+      <SessionCallMark session={session} />
       <span className={styles.centralChipName}>{name}</span>
+      {callText && <span id={callId} hidden>{callText}</span>}
     </button>
   );
   if (!actions) {

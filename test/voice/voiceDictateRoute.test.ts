@@ -40,7 +40,7 @@ function app(over: Partial<VoiceRouterDeps> = {}, caller: { local: boolean; key:
     brain: () => ({ state: 'no_central', centralId: null, title: null, shared: false }),
     startCall: vi.fn(),
     endCall: vi.fn(() => false),
-    activeCall: () => null,
+    calls: () => [],
     transcribe: vi.fn(async () => 'fix the login bug'),
     ...over,
   };

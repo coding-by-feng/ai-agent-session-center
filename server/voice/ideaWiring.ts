@@ -80,7 +80,7 @@ const toIdea = (s: Session): IdeaSession => ({
 const byTerminal = (terminalId: string): Session | undefined =>
   Object.values(getAllSessions()).find((s) => s.terminalId === terminalId || s.sessionId === terminalId);
 
-/** New sessions opened from remote calls in the last minute (all remote callers together: one call at a time). */
+/** New sessions opened from remote calls in the last minute: one budget for every remote call together (a cost bound, kept server-wide on purpose). */
 let remoteOpens: number[] = [];
 function takeRemoteOpen(now = Date.now()): boolean {
   remoteOpens = remoteOpens.filter((t) => now - t < 60_000);

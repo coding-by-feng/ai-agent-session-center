@@ -73,6 +73,8 @@ const QuickCreateMenu = lazy(() => import('@/components/session/QuickCreateMenu'
 const RoomManagerModal = lazy(() => import('@/components/modals/RoomManagerModal'));
 const InterruptedSessionsPrompt = lazy(() => import('@/components/modals/InterruptedSessionsPrompt'));
 const UpdateReadyBanner = lazy(() => import('@/components/layout/UpdateReadyBanner'));
+// The calls focus panel (Dec 24 2026, Full only): lazy, so its chunk loads with the first open.
+const CallFocusPanel = /* @__PURE__ */ lazy(() => import('@/components/voice/focus/CallFocusPanel'));
 // Another computer asks to send a project here (Nov 27 2026): loaded only while a request waits.
 const IncomingTransferPrompt = lazy(() => import('@/components/resources/transfer/IncomingTransferPrompt'));
 // The phone app (AASC-38, every phone since AASC-48): its own chunk, never part
@@ -150,7 +152,10 @@ function AppLayout() {
   // NavBar's route tabs doesn't trap the user.
   const selectedSessionId = useSessionStore((s) => s.selectedSessionId);
   const detailPanelMinimized = useUiStore((s) => s.detailPanelMinimized);
-  const hideTopBars = !!selectedSessionId && !detailPanelMinimized;
+  // The calls focus panel fills the main area (Full only): the routed page (and LIVE's 3D scene) unmounts, the detail
+  // panel stays mounted underneath, inert, so closing the panel finds its terminals as they were.
+  const callFocus = useUiStore((s) => s.callFocusOpen) && !IS_LITE;
+  const hideTopBars = callFocus || (!!selectedSessionId && !detailPanelMinimized);
 
   return (
     <div className={appLayout.appRoot}>
@@ -173,9 +178,16 @@ function AppLayout() {
       )}
       <main style={{ flex: 1, minHeight: 0, overflow: 'hidden', position: 'relative' }}>
         <Suspense fallback={<div style={{ padding: '2rem', color: '#8888aa', textAlign: 'center' }}>Loading...</div>}>
-          <Outlet />
+          {callFocus ? null : <Outlet />}
         </Suspense>
-        <DetailPanel />
+        <div className={appLayout.mainLayer} inert={callFocus} aria-hidden={callFocus || undefined}>
+          <DetailPanel />
+        </div>
+        {callFocus && (
+          <Suspense fallback={null}>
+            <CallFocusPanel />
+          </Suspense>
+        )}
       </main>
       <ToastContainer />
       <ConfirmStack />

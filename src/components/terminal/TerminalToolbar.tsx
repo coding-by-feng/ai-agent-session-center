@@ -364,6 +364,8 @@ interface TerminalToolbarProps {
   callActive?: boolean;
   /** The session whose Codex voice holds the microphone: 📞 is dimmed and says so. */
   callBlockedBy?: string | null;
+  /** This session's call is paused (Dec 24 2026): 📞 resumes it, so it says so. */
+  callPaused?: boolean;
   /** The session a call is live with: 🎙 can't start, and says so (it can still stop). */
   voiceBlockedBy?: string | null;
   agentVoiceActive?: boolean;
@@ -406,6 +408,7 @@ export default function TerminalToolbar({
   onCall,
   callActive = false,
   callBlockedBy = null,
+  callPaused = false,
   voiceBlockedBy = null,
   agentVoiceActive = false,
   onAgentVoiceStart,
@@ -413,11 +416,15 @@ export default function TerminalToolbar({
   onAgentVoiceToggle,
 }: TerminalToolbarProps) {
   // One microphone (Dec 3 2026): the blocked button stays, dimmed (aria-disabled keeps its tooltip), and names why.
-  const callBlocked = !callActive && !!callBlockedBy;
+  const callBlocked = !callActive && !callPaused && !!callBlockedBy;
   const callBlockedTip = {
     ...tooltips.termCallBlocked,
     description: `Codex voice is on in ${callBlockedBy ?? 'a session'}. Turn it off with 🎙 there to start a call.`,
   };
+  const callTip = callBlocked ? callBlockedTip
+    : callPaused ? tooltips.termCallResume
+    : callActive ? tooltips.termCallEnd
+    : tooltips.termCall;
   const voiceBlocked = !agentVoiceActive && !!voiceBlockedBy;
   const voiceBlockedTip = {
     ...tooltips.termVoiceBlocked,
@@ -657,14 +664,14 @@ export default function TerminalToolbar({
       )}
 
       {onCall && (
-        <Tooltip {...(callBlocked ? callBlockedTip : callActive ? tooltips.termCallEnd : tooltips.termCall)}>
+        <Tooltip {...callTip}>
           <button
             type="button"
             className={`${styles.toolbarBtn}${callActive ? ` ${styles.autoScrollActiveBtn}` : ''}`}
             onClick={callBlocked ? undefined : onCall}
             aria-pressed={callActive}
             aria-disabled={callBlocked || undefined}
-            aria-label={callBlocked ? callBlockedTip.label : (callActive ? tooltips.termCallEnd : tooltips.termCall).label}
+            aria-label={callTip.label}
           >
             <CallIcon active={callActive} />
           </button>
