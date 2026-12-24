@@ -55,7 +55,7 @@ describe('voice call attachments', () => {
       brain: () => ({ state: 'ready', centralId: 'c1', title: 'Voice', shared: true }),
       startCall: async () => ({ callId: 'call-1', sdp: '' }),
       endCall: () => true,
-      activeCall: () => null,
+      calls: () => [],
       transcribe: async () => '',
       // Only this caller's call-1 exists.
       callAttachments: (callId, caller) => (callId === 'call-1' && caller.key === 'lineage-phone' ? call : null),

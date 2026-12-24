@@ -85,3 +85,11 @@
   background: var(--bg-primary);
   color: var(--text-secondary);
 }
+
+/* Around the detail panel (Dec 24 2026): adds no box, so the panel lays out against <main> as before; the calls focus
+   panel makes it inert while it covers it. */
+.mainLayer { display: contents; }
+/* Under the calls focus panel (inert): hidden, all of it, as terminal fullscreen hides .detailOverlay. Its z-index 100
+   would otherwise paint over the panel (callFocusLayer.css.test.ts). Hidden, not unmounted: terminals keep their size. */
+.mainLayer[inert],
+.mainLayer[inert] * { visibility: hidden !important; }

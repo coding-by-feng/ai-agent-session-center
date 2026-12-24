@@ -12,7 +12,8 @@ import { useUiStore } from '@/stores/uiStore';
 import { useWsStore } from '@/stores/wsStore';
 import { useRoomStore } from '@/stores/roomStore';
 import { useMcpStore } from '@/stores/mcpStore';
-import { useVoiceCallStore } from '@/stores/voiceCallStore';
+import { callOfSession, useVoiceCallStore } from '@/stores/voiceCallStore';
+import { useSessionHasCall } from '@/hooks/useSessionCallView';
 import { callHistoryKey, useCallHistory, useVoiceCentralId } from '@/hooks/useCallHistory';
 import { useWakeAsleepSession } from '@/hooks/useWakeAsleepSession';
 import ResizablePanel from '@/components/ui/ResizablePanel';
@@ -565,9 +566,14 @@ export default function DetailPanel() {
   // May this window see what a central does? (This Mac, central sessions on: the same answer the Central picker
   // and the Hands off switch go by.) A central's ACTIVITY tab is offered only where its log can be read.
   const canSeeCentralActivity = useMcpStore((s) => s.available === true);
-  // The session a desktop voice call is with (or was, until its panel is closed): it alone has the CALL tab.
-  const callSessionId = useVoiceCallStore((s) => (s.phase !== 'idle' ? s.target?.sessionId ?? null : null));
-  const callLive = useVoiceCallStore((s) => s.phase === 'live');
+  // A desktop voice call with this session (open, or ended with its transcript kept): its CALL tab shows that call
+  // (Dec 24 2026: several calls, each session's tab shows its own).
+  const hasCall = useSessionHasCall(displaySession?.sessionId);
+  const callLive = useVoiceCallStore((s) => {
+    const id = displaySession?.sessionId;
+    const call = id ? callOfSession(s.calls, id) : undefined;
+    return call ? call.phase === 'live' : s.phase === 'live' && s.target?.sessionId === id;
+  });
   // Its saved calls (Dec 15 2026): the CALL tab stays for review while it has any; the Voice central's card lists the
   // Voice-central calls. Not for another computer's session.
   const voiceCentralId = useVoiceCentralId();
@@ -715,6 +721,8 @@ export default function DetailPanel() {
       if (e.key === 'Escape') dialogWasOpen = useUiStore.getState().activeModal !== null;
     };
     const handler = (e: KeyboardEvent) => {
+      // Under the calls focus panel (Dec 24 2026) this panel is hidden: its Escape is the focus panel's.
+      if (useUiStore.getState().callFocusOpen) return;
       if (e.key === 'Escape' && !dialogWasOpen && !(e.target as HTMLElement)?.closest?.('.xterm')) {
         if (searchOpen) {
           closeSearch();
@@ -975,9 +983,9 @@ export default function DetailPanel() {
             ) : undefined
           }
           callContent={
-            callSessionId !== null && callSessionId === displaySession.sessionId ? (
+            hasCall ? (
               <Suspense fallback={<div className={styles.tabEmpty}>Loading…</div>}>
-                <CallTranscript projectPath={displaySession.projectPath} />
+                <CallTranscript projectPath={displaySession.projectPath} sessionId={displaySession.sessionId} />
               </Suspense>
             ) : callHistory.calls.length > 0 ? (
               <Suspense fallback={<div className={styles.tabEmpty}>Loading…</div>}>

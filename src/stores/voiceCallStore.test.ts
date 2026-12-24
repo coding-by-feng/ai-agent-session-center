@@ -294,6 +294,8 @@ describe('Pause, and a finished call\'s transcript (Dec 8 2026)', () => {
     expect(useVoiceCallStore.getState().paused).toBe(true);
     expect(rtc.track.enabled).toBe(false);
     useVoiceCallStore.getState().togglePause();
+    // The desktop retakes the mic on resume (it let go of it while paused: releaseMicWhenPaused), a tick later.
+    await new Promise((r) => setTimeout(r, 0));
     expect(useVoiceCallStore.getState()).toMatchObject({ paused: false, muted: true });
     expect(rtc.track.enabled).toBe(false); // still muted
     useVoiceCallStore.getState().toggleMute();

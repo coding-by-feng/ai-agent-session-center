@@ -26,8 +26,11 @@ import { readClaudeChatPage } from '../chat/claudeTranscript.js';
 import { readCodexChatPage } from '../chat/codexTranscript.js';
 import { ASSISTANT_TEXT_CAP_MAX } from '../chat/chatEntries.js';
 import { createBrain, findBrain, type BrainDeps, type BrainEntry, type BrainSession } from './brain.js';
-import { createCallManager, type CallManager } from './callManager.js';
-import { collectCallProgress, type CollectSession } from './callProgress.js';
+import { createCallManager, mayControl, type CallManager, type CallOwner } from './callManager.js';
+import { collectCallProgress, waitingOf, type CollectSession } from './callProgress.js';
+import { createAskWindows, type AskWindows } from './askWindows.js';
+import { spokenRule } from './alertSpeech.js';
+import type { AlertLevel, AlertLevelOutputs } from '../../src/lib/attention.js';
 import type { McpTaskState } from '../../src/types/mcpEvents.js';
 import type { DigestSession } from './digest.js';
 import { briefing, type ContextSession, type SkillEntry } from './voiceContext.js';
@@ -36,7 +39,7 @@ import { toSessionCard } from '../mcp/scope.js';
 import { openGeminiCall, type LiveSocketLike } from './geminiLive.js';
 import { audioPathCall, relayCallAudio, type DeviceSocketLike } from './callAudioRelay.js';
 import { startVoiceCall, type VoiceCall } from './voiceCall.js';
-import { createVoiceRouter, dictateBodyParser, type BrainStatus } from './voiceRouter.js';
+import { createVoiceRouter, dictateBodyParser, type BrainStatus, type VoiceCallSummary } from './voiceRouter.js';
 import { readVoiceSettings, saveVoiceSettings } from './voiceSettings.js';
 import { transcribeAudio } from './dictation.js';
 import { dbHandle } from '../db.js';
@@ -104,16 +107,42 @@ function brainDeps(): BrainDeps {
   };
 }
 
-function digestSessions(isLocal: boolean, only?: string): DigestSession[] {
+/** A session's alert level and what it does (server/alertConfig.ts), from index.ts. */
+type AlertLevelOf = (session: Session) => { level: AlertLevel; outputs: AlertLevelOutputs };
+
+/** Whether a call says this session's changes aloud (alertSpeech.ts); unknown is the old behaviour (said at a pause). */
+function spokenOf(s: Session, alertLevel: AlertLevelOf | undefined): DigestSession['spoken'] {
+  if (!alertLevel) return undefined;
+  try {
+    const { level, outputs } = alertLevel(s);
+    return spokenRule(level, outputs);
+  } catch (err) {
+    log.warn('voice', `Reading a session's alert level failed: ${err instanceof Error ? err.message : String(err)}`);
+    return undefined;
+  }
+}
+
+/** `alertLevels` gives the level reader for this one read (the rooms and the table read once, not per session). */
+function digestSessions(isLocal: boolean, only?: string, alertLevels?: () => AlertLevelOf): DigestSession[] {
+  let alertLevel: AlertLevelOf | undefined;
+  try {
+    alertLevel = alertLevels?.();
+  } catch (err) {
+    log.warn('voice', `Reading the alert levels failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
   return allSessions()
     .filter((s) => canSeeSession(isLocal, s) && (only === undefined || s.sessionId === only))
-    .map((s) => ({
-      sessionId: s.sessionId,
-      title: sessionDisplayTitle(s),
-      status: s.status,
-      lastActivityAt: s.lastActivityAt,
-      isCentral: markerOf(s) !== undefined,
-    }));
+    .map((s) => {
+      const spoken = spokenOf(s, alertLevel);
+      return {
+        sessionId: s.sessionId,
+        title: sessionDisplayTitle(s),
+        status: s.status,
+        lastActivityAt: s.lastActivityAt,
+        isCentral: markerOf(s) !== undefined,
+        ...(spoken ? { spoken } : {}),
+      };
+    });
 }
 
 /** The project folders of the sessions this caller can see: the scopes call memory may use for it. */
@@ -252,6 +281,12 @@ export interface ServerVoiceOptions {
   tasks?(centralId: string): ReadonlyArray<{ taskId?: string; sessionId: string; state: McpTaskState; createdAt: number }>;
   /** Every model or effort change reaching a final state (server/mcp/runtimeChange.ts); none when centrals are off. */
   settingChanges?(listener: (change: SettingChange) => void): () => void;
+  /**
+   * A reader of sessions' alert levels and outputs (Dec 24 2026, server/alertConfig.ts with the Mac's rooms), made once
+   * per digest so the rooms are read once: decides whether a call says a session's changes aloud. Absent: every change
+   * is said, as before.
+   */
+  alertLevels?(): AlertLevelOf;
 }
 
 export function createServerVoice(options: ServerVoiceOptions = {}): ServerVoice {
@@ -313,19 +348,22 @@ export function createServerVoice(options: ServerVoiceOptions = {}): ServerVoice
     return found && 'centralId' in found ? found.centralId : null;
   };
 
-  /** The sessions the Voice central gave work to since `startedAt`, session id → its newest task id. */
-  const touchedSince = (startedAt: number) => (): ReadonlyMap<string, string | null> => {
+  /**
+   * The sessions the Voice central gave work to for this call, session id → its newest task id: tasks it made while
+   * one of this call's questions was with it (askWindows.ts), so two calls never claim each other's work.
+   */
+  const touchedBy = (startedAt: number, windows: AskWindows) => (): ReadonlyMap<string, string | null> => {
     const centralId = brainCentral();
     if (centralId === null) return new Map();
-    const tasks = (options.tasks?.(centralId) ?? []).filter((t) => t.createdAt >= startedAt);
+    const tasks = (options.tasks?.(centralId) ?? []).filter((t) => t.createdAt >= startedAt && windows.covers(t.createdAt));
     return new Map([...tasks].sort((a, b) => a.createdAt - b.createdAt).map((t) => [t.sessionId, t.taskId ?? null]));
   };
 
-  /** Lines for the call when a change the Voice central asked for is final, for sessions this caller may see. */
-  const settingNotes = (isLocal: boolean) => options.settingChanges
+  /** Lines for the call when a change the Voice central asked for during it is final, for sessions this caller may see. */
+  const settingNotes = (isLocal: boolean, windows: AskWindows) => options.settingChanges
     ? (listener: (text: string) => void) => options.settingChanges!((c) => {
         if (c.state !== 'confirmed' && c.state !== 'not-applied' && c.state !== 'expired') return;
-        if (c.centralId !== brainCentral()) return;
+        if (c.centralId !== brainCentral() || !windows.covers(c.askedAt)) return;
         const s = getSession(c.sessionId);
         if (!s || !canSeeSession(isLocal, s)) return;
         listener(settingNote({
@@ -372,7 +410,10 @@ export function createServerVoice(options: ServerVoiceOptions = {}): ServerVoice
       brain: sessionBrain,
       isLocal: input.owner.isLocal,
       asksPerMinute: input.owner.isLocal ? undefined : PHONE_PROMPTS_PER_MINUTE,
-      sessions: () => digestSessions(input.owner.isLocal, input.target.sessionId),
+      sessions: () => digestSessions(input.owner.isLocal, input.target.sessionId, options.alertLevels),
+      // Dec 24 2026: one read-only line about the other sessions this caller can see; never announced here.
+      others: () => digestSessions(input.owner.isLocal),
+      calledSessionId: input.target.sessionId,
       compose: sessionPrompt,
       finishedQuietMs: SESSION_CALL_FINISHED_QUIET_MS,
       onSessionsChanged,
@@ -389,21 +430,23 @@ export function createServerVoice(options: ServerVoiceOptions = {}): ServerVoice
     startCall: ({ sideband, owner, target }) => {
       if (target) return startSessionCall({ sideband, owner, target });
       const startedAt = Date.now();
+      // Dec 24 2026: the one Voice central may serve several calls; this call's own questions mark its work.
+      const windows = createAskWindows();
       const call = startVoiceCall({
       sideband,
-      brain,
+      brain: windows.wrap(brain),
       isLocal: owner.isLocal,
       // A phone's questions count like its Sends (phoneProfile's prompt budget); this Mac's are not limited.
       asksPerMinute: owner.isLocal ? undefined : PHONE_PROMPTS_PER_MINUTE,
-      sessions: () => digestSessions(owner.isLocal),
+      sessions: () => digestSessions(owner.isLocal, undefined, options.alertLevels),
       briefing: (request) => briefingFor(request, owner.isLocal),
-      touched: touchedSince(startedAt),
+      touched: touchedBy(startedAt, windows),
       // Peer Control R2 (Dec 10 2026): an ask the Voice central sent to another computer, answered after it stopped waiting.
       onRemoteAsk: (listener) => {
         const centralId = brainCentral();
-        return centralId === null ? () => undefined : watchAsks(centralId, startedAt, listener);
+        return centralId === null ? () => undefined : watchAsks(centralId, startedAt, listener, { accept: windows.covers });
       },
-      ...(options.settingChanges ? { onNote: settingNotes(owner.isLocal) } : {}),
+      ...(options.settingChanges ? { onNote: settingNotes(owner.isLocal, windows) } : {}),
       onSessionsChanged: (listener) => onBroadcast((m) => {
         if (SESSION_MESSAGES.has((m as { type?: string }).type ?? '')) listener();
       }),
@@ -430,6 +473,28 @@ export function createServerVoice(options: ServerVoiceOptions = {}): ServerVoice
     },
   });
 
+  /** The caller's own calls for the call screens (Dec 24 2026): a called session only while the caller can still see it. */
+  const listCalls = (caller: CallOwner): VoiceCallSummary[] => {
+    const brainNow = brainStatus();
+    const centralId = brainNow.state === 'ready' && (caller.isLocal || brainNow.shared) ? brainNow.centralId : null;
+    const at = Date.now();
+    return calls.calls().filter((c) => mayControl(c, caller)).map((c) => {
+      const s = c.target ? getSession(c.target.sessionId) : undefined;
+      const seen = s && canSeeSession(caller.isLocal, s) ? s : null;
+      return {
+        callId: c.callId,
+        startedAt: c.startedAt,
+        target: c.target ? { sessionId: c.target.sessionId, title: seen ? sessionDisplayTitle(seen) : c.target.title } : null,
+        ...(c.target === null && centralId !== null ? { centralId } : {}),
+        paused: c.paused,
+        pausedAt: c.pausedAt,
+        pausedForMs: c.pausedAt === null ? null : Math.max(0, at - c.pausedAt),
+        live: c.live,
+        waiting: seen ? waitingOf(seen.status) : null,
+      };
+    });
+  };
+
   const router = createVoiceRouter({
     isLocal: (req) => isLocalRequest(req),
     callerKey: (req) => getTokenLineage(extractToken(req)) ?? '',
@@ -447,7 +512,9 @@ export function createServerVoice(options: ServerVoiceOptions = {}): ServerVoice
     startCall: (input) => calls.start(input),
     sessionTarget: (sessionId, owner) => checkSessionTarget(sessionId, owner),
     endCall: (id, caller) => calls.end(id, caller),
-    activeCall: () => calls.active(),
+    calls: () => calls.calls(),
+    setPaused: (id, caller, paused) => calls.setPaused(id, caller, paused),
+    listCalls: (caller) => listCalls(caller),
     // The call screen's ＋ Add (Nov 24 2026): only the device that may control the call adds to it.
     callAttachments: (callId, caller) => calls.callFor(callId, caller)?.call ?? null,
     callProgress: (callId, caller) => {
@@ -480,10 +547,12 @@ export function createServerVoice(options: ServerVoiceOptions = {}): ServerVoice
     isLocal: (req) => isLocalRequest(req),
     projectsFor: visibleProjects,
     memory,
+    // The live call, else the newest (Dec 24 2026: several calls; a paused one can still be the one just spoken in).
     liveCall: () => {
-      const active = calls.active();
-      const found = active ? calls.callFor(active.callId, { isLocal: true, key: '' }) : null;
-      return active && found ? { callId: `call-${found.startedAt}`, lines: found.call.transcript() } : null;
+      const all = calls.calls();
+      const pick = all.find((c) => c.live) ?? all[all.length - 1];
+      const found = pick ? calls.callFor(pick.callId, { isLocal: true, key: '' }) : null;
+      return found ? { callId: `call-${found.startedAt}`, lines: found.call.transcript() } : null;
     },
   }));
   all.use(createCallRecordsRouter({

@@ -43,6 +43,11 @@ vi.mock('@/hooks/useSelectionPopup', () => ({
   },
 }));
 vi.mock('@xterm/xterm/css/xterm.css', () => ({}));
+// A paused call on this terminal's session (Dec 24 2026): in Lite the toolbar 📞 is the only way back to it.
+const onCall = vi.hoisted(() => () => {});
+vi.mock('@/hooks/useSessionCall', () => ({
+  useSessionCall: () => ({ onCall, active: false, blockedBy: null, paused: true }),
+}));
 
 import TerminalContainer from './TerminalContainer';
 import { useSettingsStore } from '@/stores/settingsStore';
@@ -70,6 +75,14 @@ describe('TerminalContainer in the Lite build', () => {
       for (const kept of ['onToggleAutoScroll', 'onScrollToBottom', 'onFullscreen', 'onToggleAiPopup', 'onClearOutput']) {
         expect(props[kept], kept).toEqual(expect.any(Function));
       }
+    }
+  });
+
+  it('tells both toolbars when this session\'s call is paused (their 📞 then reads Resume call)', () => {
+    mount();
+    for (const props of toolbar.all) {
+      expect(props.onCall).toBe(onCall);
+      expect(props.callPaused).toBe(true);
     }
   });
 

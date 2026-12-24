@@ -37,6 +37,8 @@ export interface PlayerLike {
   clear(): void;
   /** Pause: silent without dropping the call. */
   setSilent(silent: boolean): void;
+  /** Optional (the desktop's paused calls): stop or restart the audio clock behind it, to cost nothing while paused. */
+  suspend?(suspended: boolean): void;
   stop(): void;
 }
 
@@ -70,7 +72,16 @@ export interface CallAudioLine {
   close(): void;
 }
 
-export function createCallAudio(env: AudioEnv): CallAudioLine {
+export interface CallAudioOptions {
+  /**
+   * Desktop only (Dec 24 2026): a paused call lets go of its microphone and capture graph and suspends its player, and
+   * takes the mic again on resume, so calls kept paused are not open mics. The phone never sets it: its background
+   * audio session relies on the mic staying open across a pause.
+   */
+  releaseMicWhenPaused?: boolean;
+}
+
+export function createCallAudio(env: AudioEnv, options: CallAudioOptions = {}): CallAudioLine {
   let mic: MediaStreamLike | null = null;
   let capture: CaptureLike | null = null;
   let player: PlayerLike | null = null;
@@ -83,6 +94,47 @@ export function createCallAudio(env: AudioEnv): CallAudioLine {
   let endedByMac = false;
   const events: Array<(e: unknown) => void> = [];
   const drops: Array<() => void> = [];
+  /** Bumped by every pause and resume: a mic that comes back after a later pause (or a hang-up) is let go at once. */
+  let pauseGen = 0;
+
+  function dropLine(): void {
+    if (closed || dropped) return;
+    dropped = true;
+    for (const l of drops) l();
+  }
+
+  /** The mic, as PCM chunks to the Mac while live and unmuted. */
+  function startCapture(stream: MediaStreamLike): void {
+    capture = env.capture(stream, (chunk) => {
+      // Muted or paused: nothing is sent (the Mac keeps the Gemini line alive on its own).
+      if (socketOpen && !muted && !paused && !closed) socket?.send(JSON.stringify({ t: 'a', d: chunk }));
+    });
+  }
+
+  function releaseMic(): void {
+    capture?.stop();
+    capture = null;
+    for (const track of mic?.getTracks() ?? []) track.stop();
+    mic = null;
+  }
+
+  async function retakeMic(gen: number): Promise<void> {
+    let stream: MediaStreamLike;
+    try {
+      stream = await env.getMicrophone();
+    } catch {
+      // The mic was taken away while paused: the call can't go on.
+      if (gen === pauseGen) dropLine();
+      return;
+    }
+    if (closed || paused || gen !== pauseGen) {
+      for (const track of stream.getTracks()) track.stop();
+      return;
+    }
+    mic = stream;
+    applyMic();
+    startCapture(stream);
+  }
 
   function applyMic(): void {
     for (const track of mic?.getAudioTracks() ?? []) track.enabled = !muted && !paused;
@@ -126,10 +178,7 @@ export function createCallAudio(env: AudioEnv): CallAudioLine {
       applyMic();
       player = env.createPlayer();
       if (paused) player.setSilent(true);
-      capture = env.capture(stream, (chunk) => {
-        // Muted or paused: nothing is sent (the Mac keeps the Gemini line alive on its own).
-        if (socketOpen && !muted && !paused && !closed) socket?.send(JSON.stringify({ t: 'a', d: chunk }));
-      });
+      startCapture(stream);
     },
 
     connect(url, pin) {
@@ -156,10 +205,7 @@ export function createCallAudio(env: AudioEnv): CallAudioLine {
             return;
           }
           // The Mac said the call ended ({ t: 'closed' }): that is an end, not a drop.
-          if (!closed && !dropped && !endedByMac) {
-            dropped = true;
-            for (const l of drops) l();
-          }
+          if (!endedByMac) dropLine();
         });
       });
     },
@@ -170,9 +216,15 @@ export function createCallAudio(env: AudioEnv): CallAudioLine {
     },
 
     setPaused(next) {
+      const was = paused;
       paused = next;
+      pauseGen += 1;
       applyMic();
       player?.setSilent(paused);
+      if (!options.releaseMicWhenPaused || closed || was === next || !player) return;
+      player.suspend?.(paused);
+      if (paused) releaseMic();
+      else void retakeMic(pauseGen);
     },
 
     onEvent: (l) => { events.push(l); },
@@ -358,6 +410,9 @@ export function browserAudioEnv(openSocket: OpenCallSocket = (url) => browserSoc
         },
         setSilent(silent) {
           audio.muted = silent;
+        },
+        suspend(suspended) {
+          void (suspended ? ctx.suspend() : ctx.resume()).catch(() => undefined);
         },
         stop() {
           this.clear();

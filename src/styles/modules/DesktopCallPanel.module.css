@@ -162,37 +162,54 @@
   right: 16px;
   bottom: 16px;
   z-index: 10040;
+  /* Dec 24 2026: a titled pill (bot · title · ● m:ss / ⏸), not a bare round bot. */
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0;
-  border: none;
-  background: transparent;
-  font: inherit;
+  max-width: min(320px, calc(100vw - 32px));
+  min-height: 44px;
+  padding: 4px 16px 4px 4px;
+  border: 1px solid var(--border-subtle-strong, rgba(255, 255, 255, 0.12));
+  border-radius: 999px;
+  background: var(--bg-panel, #130330);
+  color: var(--text-primary, #e0e0ff);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  font: 500 13px/1.2 var(--ui-face, inherit);
   cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.bot:hover { background: var(--bg-card-hover, #202632); }
+.bot:active { background: var(--bg-card, #171b24); }
+
+.botTitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .botTime {
-  padding: 4px 8px;
-  border-radius: 12px;
-  background: var(--bg-panel, #130330);
-  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
-  color: var(--text-primary, #e0e0ff);
+  flex: none;
+  color: var(--text-secondary, #b7c3d3);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+}
+
+.bot[data-phase='live']:not([data-paused]):not([data-muted]) .botTime {
+  color: color-mix(in srgb, var(--accent-green, #00ff88) 70%, var(--text-primary, #fff));
 }
 
 .botFace {
   position: relative;
+  flex: none;
   display: grid;
   place-items: center;
-  width: 48px;
-  height: 48px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
-  background: var(--bg-panel, #130330);
+  background: var(--bg-card, #171b24);
   border: 2px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
   transition: transform 150ms ease, border-color 150ms ease;
 }
 
@@ -229,12 +246,11 @@
 
 .bot:hover .botFace { transform: scale(1.06); }
 .bot:active .botFace { transform: scale(0.95); }
-.bot:focus-visible { outline: none; }
-.bot:focus-visible .botFace { outline: 2px solid var(--accent-cyan, #00ffff); outline-offset: 2px; }
+.bot:focus-visible { outline: 2px solid var(--accent-cyan, #00ffff); outline-offset: 2px; }
 
 @keyframes botPulse {
-  0%, 100% { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), 0 0 0 0 color-mix(in srgb, var(--accent-green, #00ff88) 45%, transparent); }
-  50% { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35), 0 0 0 6px color-mix(in srgb, var(--accent-green, #00ff88) 0%, transparent); }
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-green, #00ff88) 45%, transparent); }
+  50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent-green, #00ff88) 0%, transparent); }
 }
 
 @media (prefers-reduced-motion: reduce) {

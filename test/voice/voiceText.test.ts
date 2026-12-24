@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  brainPrompt, finishPrompt, frontInstructions, settingNote, toSpeakable, SPEAKABLE_MAX, SPEECH_SHAPE, BRAIN_REQUEST_MAX,
+  brainPrompt, finishPrompt, frontInstructions, sessionInstructions, settingNote, toSpeakable, SPEAKABLE_MAX, SPEECH_SHAPE, BRAIN_REQUEST_MAX,
   splitScreen, SCREEN_MARKER,
 } from '../../server/voice/voiceText.js';
 
@@ -183,5 +183,13 @@ describe('the idea line (Dec 15 2026)', () => {
     expect(brainPrompt({ request: 'queue it for build fix: add dark mode', context: '' })).toMatch(/queue_add_item \(paused\)/);
     expect(brainPrompt({ request: 'start a new session for the parser idea', context: '' })).toMatch(/session_create with it as firstTask/);
     expect(brainPrompt({ request: 'how is the build going', context: '' })).not.toMatch(/queue_add_item/);
+  });
+});
+
+describe('never "I can\'t see that session" unchecked (Dec 24 2026)', () => {
+  it('both voices check aasc_status before saying a session can\'t be seen or found', () => {
+    for (const text of [frontInstructions(), sessionInstructions('build-fix')]) {
+      expect(text).toMatch(/Never say you can't see or find a session before checking aasc_status/);
+    }
   });
 });

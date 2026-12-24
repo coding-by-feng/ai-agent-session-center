@@ -6,6 +6,10 @@
 //                                 (callAudioRelay.ts). With sessionId, a call to that one session (sessionBrain.ts,
 //                                 Dec 2 2026), no central. A body with `sdp` is an app from before Gemini: 426.
 //   POST /voice/call/:id/end      end that call (this Mac: any call; a remote device: only its own)
+//   POST /voice/call/:id/pause { paused }  pause (no Gemini socket, updates held) or resume that call (Dec 24 2026);
+//                                 resuming pauses the call live now; same owner rule
+//   GET  /voice/active-calls      the caller's own calls, live and paused (Dec 24 2026; GET /voice/calls is the saved
+//                                 calls for review, callRecordsRouter.ts)
 //   GET  /voice/call/:id/progress what the Voice central is doing for that call (callProgress.ts), same owner rule
 //   POST /voice/call/:id/attach   a photo, video or file from the call screen's ＋ Add (raw bytes, Nov 24 2026),
 //                                 held for the person's next question (callAttach.ts); same owner rule
@@ -27,7 +31,7 @@ import { rmSync } from 'fs';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { z } from 'zod';
 import log from '../logger.js';
-import { CallBusyError, mayControl, type ActiveCall, type CallOwner } from './callManager.js';
+import { CallBusyError, SwitchTimeoutError, mayControl, type CallInfo, type CallOwner } from './callManager.js';
 import type { SessionTarget } from './sessionBrain.js';
 import type { CallProgressView } from './callProgress.js';
 import {
@@ -99,7 +103,12 @@ export interface VoiceRouterDeps {
   /** May this caller call that session (Dec 2 2026)? Its target, or why not. */
   sessionTarget?(sessionId: string, owner: CallOwner): SessionCallCheck;
   endCall(callId: string, caller: CallOwner): boolean;
-  activeCall(): ActiveCall | null;
+  /** Every call on this computer (callManager.calls); the routes show a caller only what mayControl allows. */
+  calls(): CallInfo[];
+  /** Pauses or resumes a call for a caller who may control it (callManager.setPaused); null: no such call for them. */
+  setPaused?(callId: string, caller: CallOwner, paused: boolean): Promise<{ paused: boolean; active: boolean } | null>;
+  /** The caller's own calls as the call screens list them (wiring.ts); absent: GET /voice/active-calls is 404. */
+  listCalls?(caller: CallOwner): VoiceCallSummary[];
   /** The progress of that call for this caller (callProgress.ts), or null when there is none they may see. */
   callProgress?(callId: string, caller: CallOwner): CallProgressView | null;
   /** A clip's words, through OpenAI (dictation.ts), with this caller's vocabulary; throws LiveApiError. */
@@ -109,6 +118,25 @@ export interface VoiceRouterDeps {
   /** Where attached files are saved; the prompt-media folder by default. */
   attachDir?: string;
   now?(): number;
+}
+
+/** One call as GET /voice/active-calls lists it (Dec 24 2026). */
+export interface VoiceCallSummary {
+  callId: string;
+  startedAt: number;
+  /** The called session; null for a call to the Voice central. */
+  target: { sessionId: string; title: string } | null;
+  /** The Voice central answering a Voice-central call, when one is ready. */
+  centralId?: string;
+  paused: boolean;
+  /** When it was paused, on this Mac's clock; null while live. */
+  pausedAt: number | null;
+  /** How long it has been paused (no clock to compare); null while live. */
+  pausedForMs: number | null;
+  /** The live one of this computer (at most one). */
+  live: boolean;
+  /** The called session waits on an approval or a question; always null for a Voice-central call. */
+  waiting: 'approval' | 'input' | null;
 }
 
 export type SessionCallCheck =
@@ -152,6 +180,17 @@ const settingsBody = z.object({
 }).strict();
 
 const brainBody = z.object({ centralId: z.string().min(1).max(128) }).strict();
+
+const pauseBody = z.object({ paused: z.boolean() }).strict();
+
+/** The call /voice/status names for a caller: its live one, else its newest, else (no id) the live call of another. */
+function statusCall(all: readonly CallInfo[], caller: CallOwner): { callId: string | null; startedAt: number; mine: boolean; paused: boolean } | null {
+  const mine = all.filter((c) => mayControl(c, caller));
+  const pick = mine.find((c) => c.live) ?? mine[mine.length - 1] ?? all.find((c) => c.live) ?? null;
+  if (!pick) return null;
+  const controls = mayControl(pick, caller);
+  return { callId: controls ? pick.callId : null, startedAt: pick.startedAt, mine: !caller.isLocal && controls, paused: pick.paused };
+}
 
 const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 
@@ -232,10 +271,7 @@ export function createVoiceRouter(deps: VoiceRouterDeps): Router {
     const caller = ownerOf(req);
     const seen = caller.isLocal || brain.shared ? brain : { ...brain, centralId: null, title: null };
     // Another device learns only that a call is on, never its id (the id is what ends it).
-    const active = deps.activeCall();
-    const call = active
-      ? { callId: mayControl(active, caller) ? active.callId : null, startedAt: active.startedAt, mine: !caller.isLocal && mayControl(active, caller) }
-      : null;
+    const call = statusCall(deps.calls(), caller);
     res.json({
       success: true,
       data: { configured: s.geminiApiKey !== null, voice: s.voice, brain: seen, call },
@@ -328,6 +364,28 @@ export function createVoiceRouter(deps: VoiceRouterDeps): Router {
     const id = String(req.params.id ?? '');
     if (!deps.endCall(id, ownerOf(req))) { refuse(res, 404, 'not_found', 'No such call'); return; }
     res.json({ success: true, data: { ended: id } });
+  });
+
+  router.post('/voice/call/:id/pause', async (req: Request, res: Response) => {
+    if (!deps.setPaused) { refuse(res, 404, 'not_found', 'No such call'); return; }
+    const parsed = pauseBody.safeParse(req.body);
+    if (!parsed.success) { refuse(res, 400, 'invalid', 'paused (true or false) is required'); return; }
+    const id = String(req.params.id ?? '');
+    try {
+      const done = await deps.setPaused(id, ownerOf(req), parsed.data.paused);
+      if (done === null) { refuse(res, 404, 'not_found', 'No such call'); return; }
+      if (!done.active) { refuse(res, 502, 'resume_failed', 'The call could not be resumed and has ended.'); return; }
+      res.json({ success: true, data: { callId: id, paused: done.paused } });
+    } catch (err) {
+      if (err instanceof SwitchTimeoutError) { refuse(res, 504, 'timeout', 'The call took too long to pause or resume: try again.'); return; }
+      log.error('voice', `Pausing a call failed: ${err instanceof Error ? err.message : String(err)}`);
+      refuse(res, 500, 'failed', 'The call could not be paused or resumed.');
+    }
+  });
+
+  router.get('/voice/active-calls', (req: Request, res: Response) => {
+    if (!deps.listCalls) { refuse(res, 404, 'not_found', 'Not found'); return; }
+    res.json({ success: true, data: { calls: deps.listCalls(ownerOf(req)) } });
   });
 
   router.get('/voice/call/:id/progress', (req: Request, res: Response) => {

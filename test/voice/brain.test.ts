@@ -192,4 +192,49 @@ describe('createBrain.ask', () => {
     expect(((await second) as BrainError).code).toBe('cancelled');
     expect(d.submit).toHaveBeenCalledTimes(1);
   });
+
+  // Review Dec 24 2026: a question its call stopped waiting on is still a turn of the central.
+  it('keeps the next question back until a cancelled turn really ends, and says when it did', async () => {
+    const d = deps();
+    const brain = createBrain(d);
+    const call = new AbortController();
+    const onTurnEnd = vi.fn();
+    const first = brain.ask(say('one'), { isLocal: true, signal: call.signal, onTurnEnd }).catch((e: unknown) => e);
+    await vi.waitFor(() => expect(d.submit).toHaveBeenCalledTimes(1));
+    call.abort();
+    expect(((await first) as BrainError).code).toBe('cancelled');
+    const second = brain.ask(say('two'), LOCAL);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(d.submit).toHaveBeenCalledTimes(1);
+    expect(onTurnEnd).not.toHaveBeenCalled();
+    d.emit({ event: 'Stop' }); // the cancelled turn ends
+    await vi.waitFor(() => expect(d.submit).toHaveBeenCalledTimes(2));
+    expect(onTurnEnd).toHaveBeenCalledTimes(1);
+    d.emit({ event: 'Stop' });
+    await expect(second).resolves.toBeTruthy();
+  });
+
+  it('stops holding the queue for a cancelled turn that never ends, after the turn timeout', async () => {
+    const d = deps();
+    const brain = createBrain(d, { turnTimeoutMs: 30 });
+    const call = new AbortController();
+    const onTurnEnd = vi.fn();
+    const first = brain.ask(say('one'), { isLocal: true, signal: call.signal, onTurnEnd }).catch((e: unknown) => e);
+    await vi.waitFor(() => expect(d.submit).toHaveBeenCalledTimes(1));
+    call.abort();
+    await first;
+    void brain.ask(say('two'), LOCAL).catch(() => undefined);
+    await vi.waitFor(() => expect(d.submit).toHaveBeenCalledTimes(2));
+    expect(onTurnEnd).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells onTurnEnd once for an answered question', async () => {
+    const d = deps();
+    const onTurnEnd = vi.fn();
+    const pending = createBrain(d).ask(say('x'), { isLocal: true, onTurnEnd });
+    await vi.waitFor(() => expect(d.submit).toHaveBeenCalled());
+    d.emit({ event: 'Stop' });
+    await pending;
+    expect(onTurnEnd).toHaveBeenCalledTimes(1);
+  });
 });

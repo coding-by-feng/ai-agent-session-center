@@ -9,10 +9,13 @@
  *
  * Not while Codex's own voice (`/voice`, 🎙) is on anywhere on this page (Dec 3 2026): both take this Mac's microphone and
  * both speak. The button then stays, dimmed, and `blockedBy` names the session to turn it off in.
+ *
+ * Several calls (Dec 24 2026): while this session's call is paused, the button resumes it (`paused`; the server pauses
+ * the live call) instead of ending it.
  */
 import { useCallback, useEffect, useState } from 'react';
 import { useSessionStore } from '@/stores/sessionStore';
-import { useVoiceCallStore } from '@/stores/voiceCallStore';
+import { callOfSession, useVoiceCallStore } from '@/stores/voiceCallStore';
 import { sessionCallBlocker } from '@/lib/voice/sessionCall';
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import { pageCanCall } from '@/lib/voice/desktopCall';
@@ -40,6 +43,8 @@ export interface SessionCallControls {
   active: boolean;
   /** The session whose Codex voice holds the microphone, while it blocks a new call; else null. */
   blockedBy: string | null;
+  /** This session's call is paused: the button resumes it. */
+  paused: boolean;
 }
 
 export function useSessionCall(terminalId: string | null | undefined, isPhone: boolean): SessionCallControls {
@@ -57,7 +62,11 @@ export function useSessionCall(terminalId: string | null | undefined, isPhone: b
     const s = sessionId ? st.sessions.get(sessionId) : undefined;
     return !!s && sessionCallBlocker(s) === null;
   });
-  const active = useVoiceCallStore((s) => (s.phase === 'starting' || s.phase === 'live') && s.target?.sessionId === sessionId);
+  const pausedKey = useVoiceCallStore((s) => {
+    const call = sessionId ? callOfSession(s.calls, sessionId) : undefined;
+    return call && call.phase === 'live' && call.paused ? call.key : null;
+  });
+  const active = useVoiceCallStore((s) => (s.phase === 'starting' || s.phase === 'live') && s.target?.sessionId === sessionId && !s.paused) && !pausedKey;
   const codexOn = useAgentVoiceStore((s) => s.codexOn);
   const codexTitle = useSessionStore((st) => codexVoiceSessionTitle(codexOn, st.sessions));
   const blockedBy = active ? null : codexTitle;
@@ -74,10 +83,11 @@ export function useSessionCall(terminalId: string | null | undefined, isPhone: b
   const onCall = useCallback(() => {
     if (!sessionId) return;
     const store = useVoiceCallStore.getState();
-    if (active) store.end();
+    if (pausedKey) void store.switchTo(pausedKey);
+    else if (active) store.end();
     else if (!blockedBy) void store.start({ sessionId, title });
-  }, [active, blockedBy, sessionId, title]);
+  }, [active, blockedBy, pausedKey, sessionId, title]);
 
   const offered = wanted && (!IS_LITE || liteReady);
-  return { onCall: offered || active ? onCall : undefined, active, blockedBy };
+  return { onCall: offered || active || pausedKey ? onCall : undefined, active, blockedBy: pausedKey ? null : blockedBy, paused: pausedKey !== null };
 }

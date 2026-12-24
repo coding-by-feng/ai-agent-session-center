@@ -22,11 +22,15 @@
  * Dec 8 2026: the transcript stays after the call ends (the corner panel's ✕ hides only that panel); **Close** here,
  * once the call is over, drops it and the tab (`clearCall`). A new call replaces it.
  *
+ * Dec 24 2026 (several calls): it shows its own session's call (`sessionId`, useSessionCallView), never another
+ * call's lines; ＋ Add and the corner panel's "transcript shown" apply only while that call is the current one.
+ *
  * Reached only through lazy() from DetailPanel: it pulls in NoteMarkdown (react-markdown), which must stay off the
  * boot path. While mounted it tells the store, so the corner panel doesn't repeat the lines.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useVoiceCallStore } from '@/stores/voiceCallStore';
+import { useSessionCallView } from '@/hooks/useSessionCallView';
 import { useCallClock } from '@/hooks/useCallClock';
 import { callLineTime, callStatusText, callThinking } from '@/lib/voice/callStatus';
 import NoteMarkdown from '@/components/session/NoteMarkdown';
@@ -43,16 +47,12 @@ const STICK_PX = 48;
 interface CallTranscriptProps {
   /** For clickable file paths in a reply's Markdown. */
   projectPath?: string;
+  /** The session whose call this tab shows; omitted: the current call. */
+  sessionId?: string;
 }
 
-export default function CallTranscript({ projectPath }: CallTranscriptProps) {
-  const phase = useVoiceCallStore((s) => s.phase);
-  const target = useVoiceCallStore((s) => s.target);
-  const lines = useVoiceCallStore((s) => s.lines);
-  const muted = useVoiceCallStore((s) => s.muted);
-  const paused = useVoiceCallStore((s) => s.paused);
-  const startedAt = useVoiceCallStore((s) => s.startedAt);
-  const sessionState = useVoiceCallStore((s) => s.sessionState);
+export default function CallTranscript({ projectPath, sessionId }: CallTranscriptProps) {
+  const { key, phase, target, lines, muted, paused, startedAt, sessionState, isCurrent } = useSessionCallView(sessionId);
   const now = useCallClock(phase === 'live');
   const addTarget = useCallAddTarget();
   const listRef = useRef<HTMLOListElement>(null);
@@ -62,10 +62,11 @@ export default function CallTranscript({ projectPath }: CallTranscriptProps) {
   const [seenTail, setSeenTail] = useState('');
 
   useEffect(() => {
+    if (!isCurrent) return undefined;
     const { setTranscriptShown } = useVoiceCallStore.getState();
     setTranscriptShown(true);
     return () => setTranscriptShown(false);
-  }, []);
+  }, [isCurrent]);
 
   // New or longer lines: follow them while at the bottom (that scroll fires onScroll, which marks them seen).
   const last = lines[lines.length - 1];
@@ -114,18 +115,18 @@ export default function CallTranscript({ projectPath }: CallTranscriptProps) {
       data-dragging={addTarget.dragging || undefined}
       // Focusable by click (not Tab), so ⌘V reaches the tab's paste handler.
       tabIndex={-1}
-      {...addTarget.handlers}
+      {...(isCurrent ? addTarget.handlers : {})}
     >
       <header className={styles.head}>
         <span className={styles.title}>Call with {target.title}</span>
         <span className={styles.status} data-live={phase === 'live' || undefined} data-muted={muted || paused || undefined} data-thinking={thinking || undefined}>{status}</span>
         {over && (
-          <Button size="sm" variant="quiet" className={styles.close} onClick={() => useVoiceCallStore.getState().clearCall()}>
+          <Button size="sm" variant="quiet" className={styles.close} onClick={() => useVoiceCallStore.getState().clearCall(key ?? undefined)}>
             Close
           </Button>
         )}
       </header>
-      {addTarget.live && <CallAddStrip />}
+      {addTarget.live && isCurrent && <CallAddStrip />}
       {lines.length === 0 && !thinking ? (
         <p className={styles.empty}>
           {phase === 'live' || phase === 'starting'
