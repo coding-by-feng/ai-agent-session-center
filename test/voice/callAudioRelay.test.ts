@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EventEmitter } from 'events';
-import { audioPathCall, relayCallAudio, SEND_BUFFER_MAX, type DeviceSocketLike, type RelayedCall } from '../../server/voice/callAudioRelay.js';
+import { audioPathCall, relayCallAudio, SEND_BUFFER_MAX, DEVICE_PING_MS, DEVICE_SILENT_MS, type DeviceSocketLike, type RelayedCall } from '../../server/voice/callAudioRelay.js';
 import type { GeminiCall } from '../../server/voice/geminiLive.js';
 import type { LiveEvent } from '../../server/voice/liveApi.js';
 
@@ -11,6 +11,10 @@ class FakeDevice extends EventEmitter implements DeviceSocketLike {
   closedWith: number | null = null;
   send(data: string): void { this.sent.push(JSON.parse(data)); }
   close(code = 1000): void { this.closedWith = code; this.readyState = 3; }
+  pings = 0;
+  terminated = false;
+  ping(): void { this.pings += 1; }
+  terminate(): void { this.terminated = true; }
   frame(f: unknown): void { this.emit('message', Buffer.from(JSON.stringify(f))); }
 }
 
@@ -139,5 +143,30 @@ describe('relayCallAudio', () => {
     relayCallAudio(dev, fakeLine().line, fakeCall(), 1_000);
     vi.advanceTimersByTime(1_000);
     expect(dev.sent).toEqual([{ t: 'k' }]);
+  });
+});
+
+describe('a device that vanished (Dec 24 2026)', () => {
+  it('ends the call once nothing has come back for a while', () => {
+    const device = new FakeDevice();
+    const call = fakeCall();
+    relayCallAudio(device, fakeLine().line, call);
+    vi.advanceTimersByTime(DEVICE_SILENT_MS - 1_000);
+    expect(device.pings).toBeGreaterThan(0);
+    expect(call.end).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(DEVICE_PING_MS + 1_000);
+    expect(call.end).toHaveBeenCalledTimes(1);
+    expect(device.terminated).toBe(true);
+  });
+
+  it('keeps a quiet, paused call whose device answers the pings', () => {
+    const device = new FakeDevice();
+    const call = fakeCall();
+    relayCallAudio(device, fakeLine().line, call);
+    for (let i = 0; i < 20; i += 1) {
+      vi.advanceTimersByTime(DEVICE_PING_MS);
+      device.emit('pong');
+    }
+    expect(call.end).not.toHaveBeenCalled();
   });
 });

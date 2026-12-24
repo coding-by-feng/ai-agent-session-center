@@ -11,6 +11,7 @@ import type { SavedMac } from '../savedMacs.js';
 import type { ShareTarget } from '../shareToQueue.js';
 import type { CallProgress, CallTranscriptLine, CentralOnScreen } from '../voiceCall.js';
 import type { AddedItem } from '../callAdd.js';
+import type { CallRow } from '../openCalls.js';
 
 export type ApproveState = 'waiting' | 'unreachable' | 'stalled' | 'refused' | 'error' | 'cancelling';
 export type UnpairStep = 'idle' | 'confirm' | 'busy' | 'unreachable';
@@ -111,6 +112,8 @@ export type Screen =
       addNotice: string | null;
       startedAt: number | null;
       now: number;
+      /** This phone's open calls, for the list on the page (Dec 24 2026); shown when there are several. */
+      calls: CallRow[];
     };
 
 export type ScreenName = Screen['name'];
@@ -168,6 +171,9 @@ export interface Actions {
   togglePause(): void;
   toggleMinimize(): void;
   retryCall(): void;
+  /** Dec 24 2026, several calls: go to one (Resume), or open the page of the session that waits for an answer. */
+  switchCall(key: string): void;
+  handleCall(key: string): void;
   /** Nov 24 2026: the ＋ Add sheet (callAddSheet.ts), and taking one added thing back. */
   openCallAdd(): void;
   removeCallItem(id: string): void;

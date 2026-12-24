@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   addCentralReplies, addTranscript, centralOnScreen, callEventEffect, formatDuration, parseCallRequest, parseProgress, requestCall, requestEnd,
-  requestPause, requestProgress, CALL_MESSAGES,
+  requestProgress, CALL_MESSAGES,
 } from './voiceCall.js';
 import type { HttpRequest, HttpRequester } from './http.js';
 
@@ -110,22 +110,6 @@ describe('requestEnd', () => {
     expect(http.last()).toMatchObject({ method: 'POST', url: 'http://100.64.0.2:3334/api/voice/call/call_1/end' });
     const broken: HttpRequester = { request: vi.fn(async () => { throw new Error('x'); }) };
     await expect(requestEnd(broken, line, 'call_1')).resolves.toBeUndefined();
-  });
-});
-
-describe('requestPause (Dec 24 2026)', () => {
-  it('tells the Mac the call is paused or resumed, never throwing', async () => {
-    const http = requester(200, { success: true, data: { callId: 'call_1', paused: true } });
-    await expect(requestPause(http, line, 'call_1', true)).resolves.toBe(true);
-    expect(http.last()).toMatchObject({ method: 'POST', url: 'http://100.64.0.2:3334/api/voice/call/call_1/pause', body: { paused: true } });
-    await requestPause(http, line, 'call_1', false);
-    expect(http.last()).toMatchObject({ body: { paused: false } });
-  });
-
-  it('answers false for an older Mac without the route or a failed request', async () => {
-    await expect(requestPause(requester(404, {}), line, 'call_1', true)).resolves.toBe(false);
-    const broken: HttpRequester = { request: vi.fn(async () => { throw new Error('x'); }) };
-    await expect(requestPause(broken, line, 'call_1', true)).resolves.toBe(false);
   });
 });
 

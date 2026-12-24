@@ -6,9 +6,9 @@
 // it keeps its line object, resumption handle, transcript and a bounded set of held updates (turnGate.ts
 // holdWhilePaused), and ends itself after PAUSED_MAX_MS. Google's concurrent-session caps (gemini-live-1: 5 on the Free
 // tier, 100 / 250 / 1,000 on Paid Tiers 1 to 3, per project; none stated for gemini-4-live; read Dec 24 2026 at
-// aistudio.google.com/docs/rate-limits) count open sockets, so one live call is always within them. A remote caller (a
-// phone's sign-in) keeps one call: its new one ends its previous one, as the phone app has no way to reach a paused
-// second call.
+// aistudio.google.com/docs/rate-limits) count open sockets, so one live call is always within them. A phone or a Client
+// keeps several calls too (Dec 24 2026; before, its new call ended its previous one). An older phone app hangs up its
+// call before it asks for another, and a device that vanished is noticed by its audio socket (callAudioRelay.ts).
 //
 // A new call is added only once its Gemini line is up (setupComplete): a refused setup (bad key, no access) leaves the
 // other calls alone. A second start while one is still being set up is refused (CallBusyError), so two overlapping
@@ -108,8 +108,6 @@ export interface CallManager {
 export function mayControl(call: ActiveCall, caller: CallOwner): boolean {
   return caller.isLocal || (!call.owner.isLocal && call.owner.key !== '' && call.owner.key === caller.key);
 }
-
-const sameRemoteOwner = (a: CallOwner, b: CallOwner): boolean => !a.isLocal && !b.isLocal && a.key === b.key;
 
 interface Entry extends ActiveCall {
   call: VoiceCall;
@@ -223,8 +221,6 @@ export function createCallManager(deps: CallManagerDeps): CallManager {
           call.end();
           throw new Error('The server is shutting down');
         }
-        // A remote caller keeps one call: its new one replaces its previous one.
-        for (const e of [...entries.values()]) if (sameRemoteOwner(e.owner, owner)) endEntry(e);
         const entry = add(owner, target, call, line);
         // The new call is up whatever happens here: a stuck switch only leaves another call unpaused, logged.
         await serial(() => pauseOthers(entry.callId)).catch((err: unknown) => {

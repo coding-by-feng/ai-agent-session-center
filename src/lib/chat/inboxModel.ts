@@ -7,16 +7,14 @@
  * the session screen's "N more need you ›" jump. Pure; built only from what the
  * phone already receives, so a session hidden from this device is simply absent.
  */
+import { needsYou } from '@/lib/needsYou';
 import { limitLabel } from '@/lib/sessionStatusStyle';
 import type { Session } from '@/types';
 
 type WaitingFields = Pick<Session, 'sessionId' | 'status' | 'lastActivityAt' | 'interruption'>;
 type AskFields = Pick<Session, 'status' | 'pendingTool' | 'pendingToolDetail' | 'waitingDetail' | 'interruption'>;
 
-export function needsYou(session: WaitingFields): boolean {
-  if (session.status === 'ended') return false;
-  return session.status === 'approval' || session.status === 'input' || !!session.interruption;
-}
+export { needsYou };
 
 /** The waiting sessions, the one waiting longest first (the triage order). */
 export function waitingSessions<S extends WaitingFields>(sessions: ReadonlyMap<string, S>): S[] {

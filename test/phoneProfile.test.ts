@@ -1397,10 +1397,12 @@ describe('adding to a voice call from a phone', () => {
 // ── Pausing a voice call (Dec 24 2026) ───────────────────────────────────────────────────────────────────
 
 describe('pausing a voice call from a phone', () => {
-  it('opens POST pause only; the live-call list stays this Mac\'s', () => {
+  it('opens POST pause, and reading the caller\'s own calls', () => {
     expect(phoneRuleFor('POST', '/voice/call/call_abc/pause')).toBe('allow');
     expect(phoneRuleFor('GET', '/voice/call/call_abc/pause')).toBeNull();
-    expect(phoneRuleFor('GET', '/voice/active-calls')).toBeNull();
+    // The phone's own calls, live and paused; the route lists only the caller's.
+    expect(phoneRuleFor('GET', '/voice/active-calls')).toBe('allow');
+    expect(phoneRuleFor('POST', '/voice/active-calls')).toBeNull();
   });
 });
 

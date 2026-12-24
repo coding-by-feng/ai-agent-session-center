@@ -10,7 +10,8 @@
 //                  { t: 'int' }  (the person spoke over the voice: drop queued audio)
 //                  { t: 'closed', reason }   { t: 'k' }  (keepalive, ignored)
 //
-// The device's socket closing ends the call: there is no other path for its audio.
+// The device's socket closing ends the call: there is no other path for its audio. A phone that lost its network closes
+// nothing, so each keepalive also pings, and a device silent for DEVICE_SILENT_MS is taken as gone (Dec 24 2026).
 
 import { AUDIO_CHUNK_MAX, type GeminiCall } from './geminiLive.js';
 import type { LiveEvent } from './liveApi.js';
@@ -23,6 +24,9 @@ export const TICKET_TTL_MS = 60_000;
  * 60 s request timeout (a muted call, a long silence), and a text frame is data, where a ping may not count.
  */
 export const DEVICE_PING_MS = 20_000;
+
+/** No pong and no frame from the device for this long: it is gone (three keepalives missed). */
+export const DEVICE_SILENT_MS = 65_000;
 
 /** The device is too far behind to keep up: audio for it is dropped rather than queued without end. */
 export const SEND_BUFFER_MAX = 1024 * 1024;
@@ -50,6 +54,11 @@ export interface DeviceSocketLike {
   readonly bufferedAmount: number;
   send(data: string): void;
   close(code?: number, reason?: string): void;
+  /** A WebSocket ping (ws); the device's own socket answers it with a pong. */
+  ping?(): void;
+  /** Drops the socket without waiting for the other side (ws). */
+  terminate?(): void;
+  on(event: 'pong', listener: () => void): unknown;
   on(event: 'message', listener: (data: Buffer | string) => void): unknown;
   on(event: 'close', listener: () => void): unknown;
 }
@@ -68,7 +77,17 @@ export function relayCallAudio(device: DeviceSocketLike, line: GeminiCall, call:
     return;
   }
   let done = false;
-  const pinger = setInterval(() => out({ t: 'k' }), pingMs);
+  let heardAt = Date.now();
+  const pinger = setInterval(() => {
+    if (device.ping && Date.now() - heardAt > DEVICE_SILENT_MS) {
+      stop();
+      call.end();
+      device.terminate?.();
+      return;
+    }
+    out({ t: 'k' });
+    if (device.readyState === OPEN) device.ping?.();
+  }, pingMs);
   (pinger as { unref?: () => void }).unref?.();
   const out = (frame: Record<string, unknown>, droppable = false): void => {
     if (done || device.readyState !== OPEN) return;
@@ -98,8 +117,11 @@ export function relayCallAudio(device: DeviceSocketLike, line: GeminiCall, call:
     for (const u of unsubs) u();
   }
 
+  device.on('pong', () => { heardAt = Date.now(); });
+
   device.on('message', (data) => {
     if (done) return;
+    heardAt = Date.now();
     let frame: unknown;
     try {
       frame = JSON.parse(typeof data === 'string' ? data : data.toString('utf8'));

@@ -3,6 +3,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { SavedMac } from '../savedMacs.js';
 import { renderCall } from './callScreen.js';
+import type { CallRow } from '../openCalls.js';
 import type { Screen, ScreenContext } from './screen.js';
 
 type CallScreen = Extract<Screen, { name: 'call' }>;
@@ -15,7 +16,7 @@ const ctx = {
 
 const call = (over: Partial<CallScreen> = {}): CallScreen => ({
   name: 'call', macId: 'm1', back: '/', phase: 'live', message: null, muted: false, paused: false, minimized: false,
-  lines: [], central: null, tasks: [], pending: [], adding: 0, addNotice: null, startedAt: 0, now: 68_000,
+  lines: [], central: null, tasks: [], pending: [], adding: 0, addNotice: null, startedAt: 0, now: 68_000, calls: [],
   ...over,
 });
 
@@ -159,5 +160,43 @@ describe('renderCall: fixing a misheard word (Dec 8 2026)', () => {
   it('has no ✎ once the call ended', () => {
     const el = renderCall(call({ phase: 'ended', lines: [{ role: 'you', text: 'open agent manger' }] }), mac, ctx);
     expect(el.querySelector('.call-fix')).toBeNull();
+  });
+});
+
+describe('renderCall: several calls (Dec 24 2026)', () => {
+  const row = (over: Partial<CallRow>): CallRow => ({ key: 'a', title: 'API tests', state: 'live', text: 'Live · 1:10', current: false, canResume: false, canHandle: false, ...over });
+  const rows = [
+    row({ current: true }),
+    row({ key: 'b', title: 'Build fix', state: 'paused', text: 'Paused 4 min', canResume: true }),
+    row({ key: 'c', title: 'Docs pass', state: 'approval', text: 'Needs your OK', canResume: true, canHandle: true }),
+  ];
+  const spied = () => {
+    const switchCall = vi.fn();
+    const handleCall = vi.fn();
+    const actions = new Proxy({ switchCall, handleCall }, { get: (t, k) => (t as Record<string | symbol, unknown>)[k] ?? vi.fn() });
+    return { switchCall, handleCall, ctx: { actions } as unknown as ScreenContext };
+  };
+
+  it('lists them with Resume or Handle, and gives the live call no second clock', () => {
+    const t = spied();
+    const el = renderCall(call({ calls: rows }), mac, t.ctx);
+    expect(text(el.querySelector('h1'))).toBe('Calls');
+    expect(Array.from(el.querySelectorAll('.call-row')).map((r) => [text(r.querySelector('.call-row-title')), text(r.querySelector('.call-row-state')), text(r.querySelector('.btn'))])).toEqual([
+      ['API tests', 'Live · 1:10', ''], ['Build fix', 'Paused 4 min', 'Resume'], ['Docs pass', 'Needs your OK', 'Handle'],
+    ]);
+    expect(el.querySelector('.call-clock')).toBeNull();
+    (el.querySelector('#call-resume-b') as HTMLButtonElement).click();
+    (el.querySelector('#call-go-c') as HTMLButtonElement).click();
+    (el.querySelector('#call-handle-c') as HTMLButtonElement).click();
+    expect(t.switchCall.mock.calls).toEqual([['b'], ['c']]);
+    expect(t.handleCall).toHaveBeenCalledWith('c');
+  });
+
+  it('shows no list for one call, and lists the others when a call is over', () => {
+    expect(renderCall(call({ calls: rows.slice(0, 1) }), mac, ctx).querySelector('.call-list')).toBeNull();
+    const ended = renderCall(call({ phase: 'ended', calls: rows.slice(1, 2) }), mac, ctx);
+    expect(ended.querySelectorAll('.call-row')).toHaveLength(1);
+    expect(text(ended.querySelector('#call-back'))).toBe('Back to your calls');
+    expect(text(renderCall(call({ phase: 'ended' }), mac, ctx).querySelector('#call-back'))).toBe('Back to Mac mini');
   });
 });

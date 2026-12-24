@@ -38,7 +38,7 @@ class FakeLayer implements CallLayer {
   canShow = true;
   shown: string[] = [];
   bubbles: CallBubble[] = [];
-  private listener: ((url: string | null) => void) | null = null;
+  private listener: ((url: string | null, asked: string | null) => void) | null = null;
   async show(url: string, bubble: CallBubble): Promise<boolean> {
     if (!this.canShow) return false;
     this.shown.push(url);
@@ -50,11 +50,13 @@ class FakeLayer implements CallLayer {
   async hide(): Promise<string | null> { this.visible = false; return this.url; }
   async close(): Promise<string | null> { const was = this.url; this.visible = false; this.url = null; return was; }
   bubble(b: CallBubble): void { this.bubbles.push(b); }
-  onExpand(l: (url: string | null) => void): void { this.listener = l; }
+  onExpand(l: (url: string | null, asked: string | null) => void): void { this.listener = l; }
   /** The person browses the Mac's page. */
   go(path: string): void { this.url = new URL(path, this.url ?? 'http://mac:3334').toString(); }
   /** The bubble is tapped (the native side hides itself first). */
-  tap(): void { this.visible = false; this.listener?.(this.url); }
+  tap(): void { this.visible = false; this.listener?.(this.url, null); }
+  /** The page tries to open the app's own page (Call this session). */
+  ask(url: string): void { this.visible = false; this.listener?.(this.url, url); }
 }
 
 /** The app's background audio (Dec 15 2026), as the native plugins behave. */
@@ -262,6 +264,7 @@ describe('createCallWiring', () => {
     expect(t.screen().paused).toBe(true);
     expect(t.track.enabled).toBe(false);
     t.wiring.actions.togglePause();
+    await vi.advanceTimersByTimeAsync(0); // the mic comes back
     expect(t.screen().paused).toBe(false);
     expect(t.track.enabled).toBe(false); // still muted
     t.wiring.actions.toggleMute();
@@ -296,16 +299,18 @@ describe('createCallWiring', () => {
     expect(t.screen()).toMatchObject({ minimized: true, phase: 'live' });
     expect(t.peer.closed).toBe(false);
     t.wiring.actions.toggleMinimize();
+    await vi.advanceTimersByTimeAsync(0);
     expect(t.screen().minimized).toBe(false);
   });
 
-  it('a new call starts expanded and not paused', async () => {
+  it('asking for the call that is already open goes back to it, expanded and not paused', async () => {
     const t = setup();
     await t.wiring.start(mac, '/');
     t.wiring.actions.togglePause();
     t.wiring.actions.toggleMinimize();
     await t.wiring.start(mac, '/');
     expect(t.screen()).toMatchObject({ paused: false, minimized: false });
+    expect(t.requests.filter((r) => r.url.endsWith('/api/voice/call'))).toHaveLength(1);
   });
 
   it('a dropped connection fails the call and tells the Mac', async () => {
@@ -399,6 +404,7 @@ describe('createCallWiring', () => {
     const t = setup({ progress: () => reply });
     await t.wiring.start(mac, '/');
     await vi.advanceTimersByTimeAsync(PROGRESS_POLL_MS);
+    t.wiring.actions.endCall();
     await t.wiring.start(mac, '/');
     expect(t.screen()).toMatchObject({ central: null, tasks: [], lines: [] });
     await vi.advanceTimersByTimeAsync(PROGRESS_POLL_MS);

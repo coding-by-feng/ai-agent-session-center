@@ -17,6 +17,8 @@ export const OUTPUT_RATE = 24_000;
 
 export interface TrackLike {
   enabled: boolean;
+  /** 'ended' once the system took the microphone away (MediaStreamTrack). */
+  readyState?: string;
   stop(): void;
 }
 
@@ -74,9 +76,9 @@ export interface CallAudioLine {
 
 export interface CallAudioOptions {
   /**
-   * Desktop only (Dec 24 2026): a paused call lets go of its microphone and capture graph and suspends its player, and
-   * takes the mic again on resume, so calls kept paused are not open mics. The phone never sets it: its background
-   * audio session relies on the mic staying open across a pause.
+   * A paused call lets go of its microphone and capture graph and suspends its player, and takes the mic again on
+   * resume (Dec 24 2026), so calls kept paused cost nothing. The desktop's mic really closes; the phone's calls share
+   * one that stays open (openCalls.ts shareMicrophone), as its background audio session needs it across a pause.
    */
   releaseMicWhenPaused?: boolean;
 }

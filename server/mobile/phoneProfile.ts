@@ -208,6 +208,8 @@ export const PHONE_ROUTES: readonly PhoneRoute[] = [
   route('POST', '/voice/call/:id/end', 'allow'),
   // Pause / resume a call (Dec 24 2026): the route answers only the call's own device.
   route('POST', '/voice/call/:id/pause', 'allow'),
+  // The phone's own calls, live and paused (Dec 24 2026): the route lists only the caller's.
+  route('GET', '/voice/active-calls', 'allow'),
   // What the Voice central is doing for that call (Nov 22 2026): the route answers only the call's own device.
   route('GET', '/voice/call/:id/progress', 'allow'),
   // The call screen's ＋ Add (Nov 24 2026): a file or a picked skill counts against the phone's upload budget (each

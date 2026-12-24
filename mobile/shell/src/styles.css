@@ -530,6 +530,29 @@ select.input { appearance: auto; }
 .call-md th { font-weight: 600; background: var(--surface-2); white-space: nowrap; }
 .call-md tbody tr:last-child td { border-bottom: none; }
 
+/* ── Voice call: your calls (Dec 24 2026) ─────────────────────────────
+   One bordered row per call, the current one outlined; its button beside the name. */
+.call-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.call-row { display: flex; align-items: center; gap: 8px; min-height: 64px; padding: 4px 8px 4px 16px; border: 1px solid var(--border-strong); border-radius: 16px; }
+.call-row[aria-current="true"] { border: 2px solid var(--accent); padding: 3px 7px 3px 15px; background: var(--surface); }
+.call-row[aria-current="true"][data-state="live"] { border-color: var(--safe); }
+.call-row-text {
+  flex: 1; min-width: 0; min-height: 44px; display: flex; flex-direction: column; justify-content: center; gap: 2px;
+  margin: 0; padding: 0; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left;
+}
+button.call-row-text { cursor: pointer; }
+button.call-row-text:hover .call-row-title { text-decoration: underline; }
+button.call-row-text:active { opacity: 0.7; }
+button.call-row-text:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.call-row-title { font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.call-row-state { font-size: 0.9375rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.call-row[data-state="live"] .call-row-state { color: var(--safe); }
+.call-row[data-state="approval"] .call-row-state, .call-row[data-state="input"] .call-row-state { color: var(--warn); }
+.call-row .btn { flex: none; width: auto; min-height: 48px; padding: 8px 16px; border-color: var(--accent); border-radius: 24px; background: transparent; color: var(--link); }
+.call-row .btn:hover:not(:disabled) { background: var(--surface-2); }
+.call-row-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.call-row-actions .btn { width: 100%; padding-inline: 8px; }
+
 /* ── Voice call: ＋ Add (Nov 24 2026) ─────────────────────────────────
    What waits for the next question, under the transcript; the sheet is drawn into <body> (callAddSheet.ts),
    outside the call screen that redraws every second. */

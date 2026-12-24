@@ -6,8 +6,9 @@
 //   hide()                              hide both, keeping the page loaded → { url }
 //   close()                             drop both → { url }
 //   bubble({ label, state, alert })     what the bubble shows: the clock, paused/muted, a red ring when the central needs you
-//   event `expand` { url }              the bubble was tapped, Back left the page's first screen, or the page tried to
-//                                       open the app's own page (a reauth, Call AASC): the layer hid itself
+//   event `expand` { url, asked }       the bubble was tapped, Back left the page's first screen, or the page tried to
+//                                       open the app's own page (a reauth, Call AASC, a second call): the layer hid
+//                                       itself; `asked` is that page, null otherwise
 // The page shares the app's cookies (the shell sets this call's session cookie first) and the shell WebView's user
 // agent, and stays on the origin it was opened on: other links open in the browser. No Capacitor bridge, no dictation
 // bridge (the call holds the mic). MainActivity sends Back here first (handleBack) and, with the biometric lock on,
@@ -168,18 +169,18 @@ class CallLayerPlugin : Plugin() {
     }
 
     /** Back to the call: hide the page and the bubble and tell the shell where the page was. */
-    private fun expand() {
+    private fun expand(asked: String? = null) {
         val web = page ?: return
         if (web.visibility != View.VISIBLE) return
         web.visibility = View.GONE
         bubble?.visibility = View.GONE
-        notifyListeners("expand", JSObject().put("url", web.url ?: JSObject.NULL))
+        notifyListeners("expand", JSObject().put("url", web.url ?: JSObject.NULL).put("asked", asked ?: JSObject.NULL))
     }
 
     /** Where a link that isn't on the page's own origin goes: the app's page → back to the call; the web → a browser. */
     private fun leave(url: String) {
         if (ShellRules.isShellPage(url, bridge.localUrl)) {
-            expand()
+            expand(url)
             return
         }
         val uri = Uri.parse(url)

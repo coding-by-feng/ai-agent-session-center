@@ -150,8 +150,9 @@ export interface CallLayer {
   close(): Promise<string | null>;
   bubble(bubble: CallBubble): void;
   /** The bubble was tapped, Back was pressed on the first page, or the page tried to open the app's own page: the
-   * layer has already hidden itself. `url` is where the page was. */
-  onExpand(listener: (url: string | null) => void): void;
+   * layer has already hidden itself. `url` is where the page was; `asked` (Dec 24 2026) is the app's own page it tried
+   * to open, such as a second call (`?call=1&session=…`), or null. */
+  onExpand(listener: (url: string | null, asked: string | null) => void): void;
 }
 
 /**

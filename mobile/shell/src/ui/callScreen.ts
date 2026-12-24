@@ -2,11 +2,13 @@
 // transcript, Mute and End call. Since Nov 22 2026 also the Voice central's panel (its state, current step, time on
 // this question, the sessions it handed work to) above the transcript, one line of it in the compact bar, and its
 // own replies in the transcript as "Central" lines. The remote audio plays from an element outside this screen, so redrawing it every
-// second does not interrupt the sound. Each button has an id, so a redraw keeps focus on it (app.ts render).
+// second does not interrupt the sound. With several calls (Dec 24 2026) the page opens with their list, the live one
+// first; everything under it is about the current one. Each button has an id, so a redraw keeps focus on it (app.ts render).
 import type { SavedMac } from '../savedMacs.js';
 import { renderMiniMarkdown } from './miniMarkdown.js';
 import { formatDuration, type CentralState, type TaskState } from '../voiceCall.js';
 import type { AddedItem } from '../callAdd.js';
+import type { CallRow } from '../openCalls.js';
 import { h, icon } from './dom.js';
 import { actions, alert, button, para, screen, status } from './parts.js';
 import type { Screen, ScreenContext } from './screen.js';
@@ -101,16 +103,59 @@ function centralPanel(s: CallScreen): HTMLElement | null {
       : null);
 }
 
+/**
+ * This phone's calls. Tapping a call's name, or Resume, switches to it; Handle opens the session that waits, while the
+ * call goes on. Not a live region: the clocks change every second.
+ */
+function callList(rows: readonly CallRow[], a: ScreenContext['actions']): HTMLElement | null {
+  if (rows.length === 0) return null;
+  return h('ul', { class: 'call-list', attrs: { 'aria-label': 'Your calls' } },
+    ...rows.map((r) => {
+      const words = [h('span', { class: 'call-row-title' }, r.title), h('span', { class: 'call-row-state' }, r.text)];
+      return h('li', { class: 'call-row', attrs: { 'data-state': r.state, 'aria-current': r.current ? 'true' : null } },
+        r.canResume && !r.current
+          ? h('button', {
+            class: 'call-row-text', attrs: { type: 'button', id: `call-go-${r.key}`, 'aria-label': `${r.title}, ${r.text}. Switch to this call` },
+            on: { click: () => a.switchCall(r.key) },
+          }, ...words)
+          : h('div', { class: 'call-row-text' }, ...words),
+        r.canHandle
+          ? button('Handle', () => a.handleCall(r.key), 'secondary', { id: `call-handle-${r.key}`, 'aria-label': `Handle what ${r.title} asks` })
+          : r.canResume && !r.current
+            ? button('Resume', () => a.switchCall(r.key), 'secondary', { id: `call-resume-${r.key}`, 'aria-label': `Resume the call with ${r.title}` })
+            : null);
+    }));
+}
+
+/** End call, then Pause, Mute and ＋ Add on one row, then Minimize. */
+function callButtons(s: CallScreen, a: ScreenContext['actions']): HTMLElement {
+  const live = s.phase === 'live';
+  return actions(
+    button('End call', a.endCall, 'danger', { id: 'call-end' }),
+    live
+      ? h('div', { class: 'call-row-actions' },
+        button(s.paused ? 'Resume' : 'Pause', a.togglePause, 'secondary', { id: 'call-pause', 'aria-pressed': s.paused ? 'true' : 'false' }),
+        button(s.muted ? 'Unmute' : 'Mute', a.toggleMute, 'secondary', { id: 'call-mute', 'aria-pressed': s.muted ? 'true' : 'false' }),
+        // Nov 24 2026: a photo, video, file, skill or command for the next question; the call memory.
+        button('＋ Add', a.openCallAdd, 'secondary', { id: 'call-add', 'aria-haspopup': 'dialog' }))
+      : null,
+    button('Minimize', a.toggleMinimize, 'quiet', { id: 'call-minimize' }));
+}
+
 export function renderCall(s: CallScreen, mac: SavedMac, ctx: ScreenContext): HTMLElement {
   const a = ctx.actions;
-  if (s.phase === 'failed' || s.phase === 'ended') {
+  // One call says it all below; the list is for several. A call that is over is not in it, so any row is another call.
+  const over = s.phase === 'failed' || s.phase === 'ended';
+  const list = callList(over || s.calls.length > 1 ? s.calls : [], a);
+  if (over) {
     return screen(s.phase === 'failed' ? 'Call didn’t work' : 'Call ended', null,
+      list,
       alert(s.phase === 'failed' ? s.message : null),
       s.phase === 'ended' && s.message ? para(s.message) : null,
       transcript(s),
       actions(
         button('Call again', a.retryCall, 'primary', { id: 'call-retry' }),
-        button(`Back to ${mac.name}`, a.endCall, 'secondary', { id: 'call-back' })));
+        button(list ? 'Back to your calls' : `Back to ${mac.name}`, a.endCall, 'secondary', { id: 'call-back' })));
   }
 
   // A call to one session (Dec 2 2026) is named after it; a call to the Voice central is "AASC".
@@ -139,19 +184,15 @@ export function renderCall(s: CallScreen, mac: SavedMac, ctx: ScreenContext): HT
     // Not a live region: it changes every second, and a screen reader would read each tick.
     : h('p', { class: 'status call-clock' }, clock);
 
-  return screen(`Call with ${callee}`, null,
-    line,
+  return screen(list ? 'Calls' : `Call with ${callee}`, null,
+    list,
+    // The list already gives the current call's state and time.
+    list ? null : line,
     centralPanel(s),
     s.phase === 'live' && s.lines.length === 0
       ? para(s.session ? 'Talk now. What you ask goes to this session, as if you typed it.' : 'Talk now. Ask about your sessions, or ask AASC to start one.', 'hint')
       : null,
     transcript(s, live ? a.fixCallLine : undefined),
     live ? addedPanel(s, a) : null,
-    actions(
-      button('End call', a.endCall, 'danger', { id: 'call-end' }),
-      live ? button(s.paused ? 'Resume' : 'Pause', a.togglePause, 'secondary', { id: 'call-pause', 'aria-pressed': s.paused ? 'true' : 'false' }) : null,
-      live ? button(s.muted ? 'Unmute' : 'Mute', a.toggleMute, 'secondary', { id: 'call-mute', 'aria-pressed': s.muted ? 'true' : 'false' }) : null,
-      // Nov 24 2026: a photo, video, file, skill or command for the next question; the call memory.
-      live ? button('＋ Add', a.openCallAdd, 'secondary', { id: 'call-add', 'aria-haspopup': 'dialog' }) : null,
-      button('Minimize', a.toggleMinimize, 'quiet', { id: 'call-minimize' })));
+    callButtons(s, a));
 }

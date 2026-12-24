@@ -104,7 +104,7 @@ describe('createCallManager', () => {
     }
   });
 
-  it('keeps a call whose ticket was used, and lets a replaced call\'s timer do nothing', async () => {
+  it('keeps a call whose ticket was used, and a second call has its own', async () => {
     vi.useFakeTimers();
     try {
       const { d, calls } = deps();
@@ -113,9 +113,10 @@ describe('createCallManager', () => {
       expect(m.claimAudio('call-1', 'ticket-1')).not.toBeNull();
       vi.advanceTimersByTime(120_000);
       expect(calls[0].end).not.toHaveBeenCalled();
-      await m.start({ owner: PHONE }); // replaces call-1
+      await m.start({ owner: PHONE });
       expect(m.claimAudio('call-2', 'ticket-2')).not.toBeNull();
       vi.advanceTimersByTime(120_000);
+      expect(calls[0].end).not.toHaveBeenCalled();
       expect(calls[1].end).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
@@ -128,16 +129,19 @@ describe('createCallManager', () => {
     await m.start({ owner: PHONE });
     await m.start({ owner: PHONE });
     expect(m.claimAudio('call-1', 'ticket-2')).toBeNull();
-    expect(m.claimAudio('call-1', 'ticket-1')).toBeNull();
+    expect(m.claimAudio('call-1', 'ticket-1')).not.toBeNull();
   });
 
-  it('a phone\'s new call ends that phone\'s previous one', async () => {
+  // Dec 24 2026: a phone or a Client keeps several calls, as this Mac does.
+  it('a phone\'s new call pauses that phone\'s previous one, and the phone can go back to it', async () => {
     const { d, calls } = deps();
     const m = createCallManager(d);
     await m.start({ owner: PHONE });
     await m.start({ owner: PHONE });
-    expect(calls[0].end).toHaveBeenCalled();
-    expect(m.calls().map((c) => c.callId)).toEqual(['call-2']);
+    expect(calls[0].end).not.toHaveBeenCalled();
+    expect(m.calls().map((c) => [c.callId, c.live])).toEqual([['call-1', false], ['call-2', true]]);
+    await m.setPaused('call-1', PHONE, false);
+    expect(m.calls().map((c) => [c.callId, c.live])).toEqual([['call-1', true], ['call-2', false]]);
   });
 
   it('forgets a call once it ends by itself', async () => {

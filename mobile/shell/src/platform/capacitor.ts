@@ -60,7 +60,7 @@ interface CallLayerPlugin {
   hide(): Promise<{ url?: string | null }>;
   close(): Promise<{ url?: string | null }>;
   bubble(options: CallBubble): Promise<void>;
-  addListener(event: 'expand', listener: (data: { url?: string | null }) => void): Promise<{ remove(): Promise<void> }>;
+  addListener(event: 'expand', listener: (data: { url?: string | null; asked?: string | null }) => void): Promise<{ remove(): Promise<void> }>;
 }
 
 /** Background calls (Dec 15 2026): CallAudioPlugin.swift / CallAudioPlugin.kt. */
@@ -115,7 +115,7 @@ const callLayer: CallLayer = {
   hide: async () => urlOf(await CallLayerNative.hide()),
   close: async () => urlOf(await CallLayerNative.close()),
   bubble: (bubble) => void CallLayerNative.bubble(bubble).catch(() => undefined),
-  onExpand: (listener) => void CallLayerNative.addListener('expand', (data) => listener(urlOf(data))),
+  onExpand: (listener) => void CallLayerNative.addListener('expand', (data) => listener(urlOf(data), urlOf({ url: data.asked }))),
 };
 
 /** A live call's audio in the background (audio session / microphone foreground service). */

@@ -1,26 +1,29 @@
-// callWiring.ts — a voice call wired into the shell app (Nov 15 2026): sign in to the Mac, open the mic, ask the Mac
-// for a call, open the call's audio socket to the Mac (Gemini Live since Dec 20 2026, voiceAudio.ts), then keep the
-// call screen up to date until it ends. Ending (or leaving)
-// returns the WebView to the Mac's page it came from, signed in again. With the app's call layer (Nov 22 2026),
-// Minimize lays the Mac's page and a draggable bubble over the call, which keeps running underneath.
+// callWiring.ts — the phone's voice calls wired into the shell app (Nov 15 2026): sign in to the Mac, open the mic, ask
+// the Mac for a call, open the call's audio socket to the Mac (Gemini Live since Dec 20 2026, voiceAudio.ts), then keep
+// the call page up to date until it ends. Ending the last call returns the WebView to the Mac's page it came from,
+// signed in again. With the app's call layer (Nov 22 2026), Minimize lays the Mac's page and a draggable bubble over
+// the call, which keeps running underneath.
+//
+// Several calls (Dec 24 2026): one is live, the others wait paused and cost nothing at Google. A call asked for on the
+// page over the call pauses the live one; Resume on the call page's list switches back. The page is always about one
+// call (`current`): the live one, or the one just paused or ended. The microphone is one for all calls (openCalls.ts).
 import { openSession } from './pairingClient.js';
 import { forgetMac, reach } from './shellFlows.js';
 import type { CallAudio, CallLayer, ShellDeps } from './native.js';
 import { readMacCredentials, type SavedMac } from './savedMacs.js';
 import type { Actions, Screen } from './ui/screen.js';
 import {
-  addCentralReplies, addTranscript, callBubble, callEventEffect, centralOnScreen, CALL_MESSAGES, pageOn, requestCall, requestEnd, requestPause, requestProgress, type CallLine, type CallSession,
+  addCentralReplies, addTranscript, callBubble, callEventEffect, centralOnScreen, CALL_MESSAGES, pageOn, parseCallRequest, requestCall, requestEnd, requestProgress, type CallLine, type CallSession,
 } from './voiceCall.js';
+import { requestActiveCalls, requestPause, type VoiceCallSummary } from './callControl.js';
+import { callRows, isLive, isOpen, newCall, shareMicrophone, type CallScreen, type PhoneCall } from './openCalls.js';
 import { CallAudioError, createCallAudio, type AudioEnv, type CallAudioLine } from './voiceAudio.js';
 import { pinFor } from './connectionPlan.js';
-import {
-  addSkillToCall, CALL_FILE_MAX_BYTES, decideMemory, fileToBase64, removeFromCall, requestCommands, requestMemory, saveCorrection, uploadToCall, type AddResult,
-} from './callAdd.js';
-import { openCallAddSheet, type CallAddSheet } from './ui/callAddSheet.js';
+import { createCallAdds } from './callAdds.js';
+import { deepLinkPath, tabForKind } from './notificationTap.js';
+import type { openCallAddSheet } from './ui/callAddSheet.js';
 
-export type CallActions = Pick<Actions, 'endCall' | 'toggleMute' | 'togglePause' | 'toggleMinimize' | 'retryCall' | 'openCallAdd' | 'removeCallItem' | 'fixCallLine'>;
-
-type CallScreen = Extract<Screen, { name: 'call' }>;
+export type CallActions = Pick<Actions, 'endCall' | 'toggleMute' | 'togglePause' | 'toggleMinimize' | 'retryCall' | 'switchCall' | 'handleCall' | 'openCallAdd' | 'removeCallItem' | 'fixCallLine'>;
 
 export interface CallHost {
   /** The Mac's API requests (native HTTP). */
@@ -55,11 +58,17 @@ export interface CallWiring {
   dispose(): void;
 }
 
-/** How often the call's clock redraws. */
+/** How often the calls' clocks redraw. */
 const TICK_MS = 1_000;
 
-/** How often a live call asks the Mac what the Voice central is doing (Nov 22 2026). */
+/** How often the calls ask the Mac what they are doing (Nov 22 2026) and which are open (Dec 24 2026). */
 export const PROGRESS_POLL_MS = 2_000;
+
+/** The Mac's own pause after a spoken "pause the call" comes up to 5.5 s later; until then its list still says live. */
+export const SPOKEN_PAUSE_HOLD_MS = 8_000;
+
+/** The Mac could not reopen a paused call's line, so it ended the call. */
+export const RESUME_FAILED_MESSAGE = 'The call couldn’t resume, so it ended.';
 
 export type LineResult = { ok: true; line: CallLine } | { ok: false; message: string; macs?: SavedMac[] };
 
@@ -77,36 +86,65 @@ export async function openCallLine(deps: ShellDeps, macs: readonly SavedMac[], m
 }
 
 export function createCallWiring(host: CallHost): CallWiring {
-  /** Bumped by each start and end: a late answer for an older call is dropped. */
-  let gen = 0;
-  let rtc: CallAudioLine | null = null;
-  let live: { line: CallLine; callId: string } | null = null;
+  /** The open calls in the order they started, and the one on screen when it is over. */
+  let calls: readonly PhoneCall[] = [];
+  let currentKey: string | null = null;
+  let minimized = false;
+  let mic: ReturnType<typeof shareMicrophone> | null = null;
   let ticker: ReturnType<typeof setInterval> | null = null;
   let poller: ReturnType<typeof setInterval> | null = null;
-  /** The replies already shown as Central lines in this call (by the Mac's `at`). */
-  let seenReplies: readonly number[] = [];
   const layer = host.layer ?? null;
   /** The Mac's page is over the call (Minimize with the layer). */
   let floated = false;
   /** The origin of the page shown over the call, and where it was last: a later Minimize and the end of the call go back there. */
   let page: { origin: string; path: string | null } | null = null;
-  /** The ＋ Add sheet while it is open (Nov 24 2026). */
-  let sheet: CallAddSheet | null = null;
-  /** The Voice central's CLI, from the last progress read: the sheet lists its commands. */
-  let centralCli: 'claude' | 'codex' = 'claude';
-  /** Picked files go to the Mac one at a time (each crosses the native bridge whole). */
-  let uploads: Promise<void> = Promise.resolve();
-  /** Bumped by each add or removal here, so a progress read that started before it can't undo it. */
-  let localEdits = 0;
   const audio = host.audio ?? null;
-  /** The background audio was started for the call now on (stopped once, by hangUp). */
+  /** The background audio is on: from the first open mic until the last call ends. */
   let audioOn = false;
 
-  /** host.update, and the bubble follows while the call floats. */
-  function update(patch: Partial<CallScreen>): void {
-    host.update(patch);
-    const s = host.screen();
-    if (floated && layer && s.name === 'call') layer.bubble(callBubble(s));
+  const current = (): PhoneCall | null => calls.find((c) => c.key === currentKey) ?? null;
+  const up = (c: PhoneCall): boolean => calls.includes(c) && isOpen(c);
+  const live = (): PhoneCall | null => calls.find(isLive) ?? null;
+  const starting = (): boolean => calls.some((c) => c.view.phase === 'starting');
+
+  // ── The page ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+  function screenOf(c: PhoneCall): CallScreen {
+    return { ...c.view, minimized, calls: callRows(calls, currentKey, host.now(), layer !== null) };
+  }
+
+  /** The call page as it is now, and the bubble while the call floats. */
+  function draw(): void {
+    const c = current();
+    if (!c || host.screen().name !== 'call') return;
+    const next = screenOf(c);
+    host.update(next);
+    if (floated && layer) layer.bubble(callBubble(next));
+  }
+
+  function patch(call: PhoneCall, p: Partial<CallScreen>): void {
+    call.view = { ...call.view, ...p };
+    draw();
+  }
+
+  const adds = createCallAdds({
+    requester: () => host.requester,
+    current: () => {
+      const c = current();
+      return c && host.screen().name === 'call' && c.view.phase === 'live' ? c : null;
+    },
+    isUp: up,
+    patch,
+    openSheet: host.openAddSheet,
+    readFile: host.readFile,
+  });
+
+  function setCurrent(call: PhoneCall): void {
+    if (currentKey !== call.key) adds.closeSheet();
+    currentKey = call.key;
+    // A call that is over stays only while its page is on screen.
+    calls = calls.filter((c) => isOpen(c) || c === call);
+    patch(call, { now: host.now() });
   }
 
   function remember(url: string | null): void {
@@ -115,114 +153,176 @@ export function createCallWiring(host: CallHost): CallWiring {
     if (path) page = { ...page, path };
   }
 
-  /** Takes the Mac's page off the call, remembering where it was. */
+  /** Takes the Mac's page off the call, remembering where it was; it stays loaded while calls are open. */
   async function sink(): Promise<void> {
     if (!floated || !layer) return;
     floated = false;
-    remember(await layer.close().catch(() => null));
+    remember(await (calls.some(isOpen) ? layer.hide() : layer.close()).catch(() => null));
   }
 
-  // A phone call or an alarm took the audio: pause, as the person's own Pause does, so AASC doesn't talk over it or
-  // wait for an answer it can't hear. Resume stays theirs: the call may have ended the conversation's thread.
-  audio?.onInterruption((began) => {
-    const s = host.screen();
-    if (!began || s.name !== 'call' || s.phase !== 'live' || s.paused) return;
-    rtc?.setPaused(true);
-    update({ paused: true });
-    tellPause(true);
-  });
-  // The ongoing-call notification's End.
-  audio?.onEnd(() => {
-    if (host.screen().name === 'call') leave();
-  });
+  /** The Mac's page over the call, signed in with this call's session. False when it couldn't show. */
+  async function float(call: PhoneCall): Promise<boolean> {
+    if (!layer || !call.line) return false;
+    const { origin, token } = call.line;
+    if (!page || page.origin !== origin) page = { origin, path: null };
+    await host.setCookie?.(origin, token).catch(() => undefined);
+    const c = current();
+    if (!c || !up(c)) return false;
+    const shown = await layer.show(`${origin}${page.path ?? call.view.back}`, callBubble(screenOf(c))).catch(() => false);
+    if (!up(c)) {
+      if (shown) void layer.close();
+      return false;
+    }
+    floated = shown;
+    return shown;
+  }
 
-  layer?.onExpand((url) => {
-    if (!floated) return;
-    floated = false;
-    remember(url);
-    if (host.screen().name === 'call') host.update({ minimized: false });
-  });
+  // ── Ending ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-  const onCall = (my: number): CallScreen | null => {
-    const s = host.screen();
-    return my === gen && s.name === 'call' ? s : null;
-  };
-
-  /** Lets go of the audio and the clock; tells the Mac when a call was live. */
-  function hangUp(): void {
-    sheet?.close();
-    sheet = null;
+  /** Lets go of a call's audio and tells the Mac; with no call left, of the mic, the clocks and the background too. */
+  function release(call: PhoneCall): void {
+    call.audio?.close();
+    call.audio = null;
+    if (call.line && call.callId !== null) void requestEnd(host.requester, call.line, call.callId);
+    call.callId = null;
+    if (calls.some(isOpen)) return;
     if (ticker !== null) clearInterval(ticker);
     ticker = null;
     if (poller !== null) clearInterval(poller);
     poller = null;
-    rtc?.close();
-    rtc = null;
-    if (audioOn) {
-      audioOn = false;
-      audio?.stop();
-    }
-    const ended = live;
-    live = null;
-    if (ended) void requestEnd(host.requester, ended.line, ended.callId);
+    mic?.release();
+    mic = null;
+    if (!audioOn) return;
+    audioOn = false;
+    audio?.stop();
   }
 
-  /** The call is over (failed or ended) while its screen stays: bring it back from under the Mac's page. */
-  function surface(my: number, patch: Partial<CallScreen>): void {
-    const was = floated;
-    hangUp();
-    if (onCall(my)) host.update(patch);
-    if (!was) return;
-    void sink().then(() => {
-      const s = onCall(my);
-      if (s) host.update({ minimized: false, back: page?.path ?? s.back });
-    });
+  function drop(call: PhoneCall): void {
+    if (call.key === currentKey) adds.closeSheet();
+    calls = calls.filter((c) => c !== call);
+    release(call);
   }
 
-  function fail(my: number, message: string): void {
-    surface(my, { phase: 'failed', message });
-  }
-
-  async function start(mac: SavedMac, back: string, session?: CallSession): Promise<void> {
-    hangUp();
-    void sink();
-    page = null;
-    gen += 1;
-    const my = gen;
-    seenReplies = [];
-    host.show({
-      name: 'call', macId: mac.id, back, ...(session ? { session } : {}), phase: 'starting', message: null, muted: false, paused: false, minimized: false,
-      lines: [], central: null, tasks: [], pending: [], adding: 0, addNotice: null, startedAt: null, now: host.now(),
-    });
-    centralCli = 'claude';
-    const env = host.rtcEnv();
-    if (!env) { fail(my, CALL_MESSAGES.failed); return; }
-
-    const opened = await host.openLine(mac);
-    if (!opened.ok && opened.macs) host.setMacs(opened.macs);
-    if (!onCall(my)) return;
-    if (!opened.ok) { fail(my, opened.message); return; }
-
-    const call = createCallAudio(env);
-    rtc = call;
-    call.onEvent((event) => {
-      const effect = callEventEffect(event);
-      const s = onCall(my);
-      if (!effect || !s) return;
-      if (effect.kind === 'transcript') update({ lines: addTranscript(s.lines, effect.role, effect.delta) });
-      else if (effect.kind === 'closed') {
-        surface(my, { phase: 'ended', message: effect.reason === 'expired' ? 'The call reached its time limit.' : null });
-      }
-    });
-    call.onDropped(() => fail(my, CALL_MESSAGES.dropped));
-
-    try {
-      await call.open();
-    } catch (err) {
-      fail(my, err instanceof CallAudioError && err.code === 'microphone' ? CALL_MESSAGES.microphone : CALL_MESSAGES.failed);
+  /** The call is over (failed or ended). On screen its page stays, brought back from under the Mac's page. */
+  function over(call: PhoneCall, phase: 'ended' | 'failed', message: string | null): void {
+    if (!up(call)) return;
+    if (call.key !== currentKey) {
+      drop(call);
+      draw();
       return;
     }
-    if (!onCall(my)) { call.close(); return; }
+    adds.closeSheet();
+    call.view = { ...call.view, phase, message, paused: false };
+    release(call);
+    if (!floated) {
+      draw();
+      return;
+    }
+    void sink().then(() => {
+      minimized = false;
+      if (calls.includes(call)) patch(call, { back: page?.path ?? call.view.back });
+    });
+    draw();
+  }
+
+  /** The last call is over: the Mac's page again, where the page over the call was, else where the call started. */
+  function leave(call: PhoneCall): void {
+    const go = () => {
+      const mac = host.macs().find((m) => m.id === call.mac.id);
+      if (mac) host.backToMac(mac, page?.path ?? call.view.back);
+    };
+    currentKey = null;
+    if (floated) void sink().then(go);
+    else {
+      void layer?.close().catch(() => null);
+      go();
+    }
+  }
+
+  // ── Pause, resume, switch ──────────────────────────────────────────────────────────────────────────────────────
+
+  function pauseHere(call: PhoneCall, at = host.now()): void {
+    if (!isLive(call)) return;
+    call.audio?.setPaused(true);
+    call.pausedAt = at;
+    call.changedAt = host.now();
+    patch(call, { paused: true });
+  }
+
+  function resumeHere(call: PhoneCall): void {
+    if (call.view.phase !== 'live' || !call.view.paused) return;
+    call.audio?.setPaused(false);
+    call.pausedAt = null;
+    call.changedAt = host.now();
+    patch(call, { paused: false });
+  }
+
+  /**
+   * Pause / Resume reach the Mac too (Dec 24 2026), so a paused call stops billing there. Not for a spoken "pause the
+   * call": the Mac pauses that one itself once the voice has said so, and a POST would cut the voice off.
+   */
+  async function tellPause(call: PhoneCall, paused: boolean): Promise<void> {
+    if (!call.line || call.callId === null) return;
+    call.switching += 1;
+    const res = await requestPause(host.requester, call.line, call.callId, paused);
+    call.switching -= 1;
+    if (!res.ok && res.ended && call.listed) over(call, 'ended', paused ? null : RESUME_FAILED_MESSAGE);
+  }
+
+  /** The live call makes way for one on `mac`: that Mac pauses it itself, another Mac has to be told. */
+  function pauseLiveFor(mac: SavedMac): PhoneCall | null {
+    const was = live();
+    if (!was) return null;
+    pauseHere(was);
+    if (was.mac.id !== mac.id) void tellPause(was, true);
+    return was;
+  }
+
+  /** Puts this call on screen and makes it the live one. Not while another call is starting: that one would pause it. */
+  function goTo(call: PhoneCall): void {
+    if (starting() && call.view.phase !== 'starting') return;
+    if (call.view.paused) {
+      pauseLiveFor(call.mac);
+      resumeHere(call);
+      void tellPause(call, false);
+    }
+    setCurrent(call);
+  }
+
+  // ── Starting ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+  /** The call's audio line, its frames wired to this call. */
+  function audioFor(call: PhoneCall, env: AudioEnv): CallAudioLine {
+    const line = createCallAudio(env, { releaseMicWhenPaused: true });
+    line.onEvent((event) => {
+      const effect = callEventEffect(event);
+      if (!effect || !up(call)) return;
+      if (effect.kind === 'transcript') patch(call, { lines: addTranscript(call.view.lines, effect.role, effect.delta) });
+      else if (effect.kind === 'closed') over(call, 'ended', effect.reason === 'expired' ? 'The call reached its time limit.' : null);
+    });
+    line.onDropped(() => over(call, 'failed', CALL_MESSAGES.dropped));
+    return line;
+  }
+
+  /** Sign-in, mic, POST /call and the audio socket. Why it failed, or null (also when the call was ended meanwhile). */
+  async function bringUp(call: PhoneCall): Promise<string | null> {
+    const env = host.rtcEnv();
+    if (!env) return CALL_MESSAGES.failed;
+    const opened = await host.openLine(call.mac);
+    if (!opened.ok && opened.macs) host.setMacs(opened.macs);
+    if (!up(call)) return null;
+    if (!opened.ok) return opened.message;
+    call.line = opened.line;
+
+    mic ??= shareMicrophone(env);
+    const line = audioFor(call, mic.env);
+    call.audio = line;
+    try {
+      await line.open();
+    } catch (err) {
+      return err instanceof CallAudioError && err.code === 'microphone' ? CALL_MESSAGES.microphone : CALL_MESSAGES.failed;
+    }
+    if (!up(call)) return null;
     // The mic is open and the app is in front: the moment a background call may begin (Android's microphone
     // service needs both). A refusal leaves the call working while the app is in front, as before.
     if (audio && !audioOn) {
@@ -230,224 +330,257 @@ export function createCallWiring(host: CallHost): CallWiring {
       void audio.start().catch(() => false);
     }
 
-    const started = await requestCall(host.requester, opened.line, session?.id);
-    if (!onCall(my)) {
-      call.close();
+    const started = await requestCall(host.requester, opened.line, call.view.session?.id);
+    if (!up(call)) {
       if (started.ok) void requestEnd(host.requester, opened.line, started.callId);
-      return;
+      return null;
     }
-    if (!started.ok) { fail(my, started.message); return; }
-    live = { line: opened.line, callId: started.callId };
+    if (!started.ok) return started.message;
+    call.callId = started.callId;
     try {
       // A pinned home-network Mac (https://<lan>) gets a pinned wss:// socket, like the app's native HTTP.
-      await call.connect(started.audioUrl, pinFor(opened.line.origin));
+      await line.connect(started.audioUrl, pinFor(opened.line.origin));
     } catch {
-      fail(my, CALL_MESSAGES.failed);
+      return CALL_MESSAGES.failed;
+    }
+    return null;
+  }
+
+  async function start(mac: SavedMac, back: string, session?: CallSession): Promise<void> {
+    // Already on a call with it: go there rather than open a second one.
+    const same = calls.find((c) => isOpen(c) && c.mac.id === mac.id && c.view.session?.id === session?.id);
+    if (same) {
+      minimized = false;
+      goTo(same);
       return;
     }
-    if (!onCall(my)) return;
-    host.update({ phase: 'live', startedAt: host.now(), now: host.now() });
-    ticker = setInterval(() => {
-      if (onCall(my)) update({ now: host.now() });
-    }, TICK_MS);
-    let reading = false;
-    poller = setInterval(() => {
-      const on = live;
-      if (reading || !on || !onCall(my)) return;
-      reading = true;
-      const editsAtRead = localEdits;
-      void requestProgress(host.requester, on.line, on.callId).then((progress) => {
-        reading = false;
-        const s = onCall(my);
-        // A failed read keeps what the screen shows; the next one tries again.
-        if (!progress || !s || live !== on) return;
-        const merged = addCentralReplies(s.lines, seenReplies, progress.replies);
-        seenReplies = merged.seen;
-        if (progress.central?.cli) centralCli = progress.central.cli;
-        // A spoken "pause the call" (Dec 15 2026): the Mac heard it, this phone holds the mic.
-        if (progress.pause && s.phase === 'live' && !s.paused) {
-          rtc?.setPaused(true);
-          update({ paused: true });
-        }
-        // The Mac's list is the truth: the next question takes everything that waited (Nov 24 2026).
-        update({ central: centralOnScreen(progress.central, host.now()), tasks: progress.tasks, lines: [...merged.lines], ...(editsAtRead === localEdits ? { pending: progress.pending } : {}) });
-      });
-    }, PROGRESS_POLL_MS);
-  }
+    adds.closeSheet();
+    if (!calls.some(isOpen)) {
+      void sink();
+      page = null;
+    }
+    const was = pauseLiveFor(mac);
+    const call = newCall(mac, back, session, host.now());
+    calls = [...calls.filter(isOpen), call];
+    currentKey = call.key;
+    minimized = false;
+    host.show(screenOf(call));
 
-  /**
-   * Pause / Resume reach the Mac too (Dec 24 2026), so a paused call stops billing there. Not for a spoken "pause the
-   * call": the Mac pauses that one itself once the voice has said so, and a POST would cut the voice off.
-   */
-  function tellPause(paused: boolean): void {
-    if (live) void requestPause(host.requester, live.line, live.callId, paused);
-  }
-
-  /** Leave the call screen for the Mac's page: where the page over the call was, else where the call started. */
-  function leave(): void {
-    const s = host.screen();
-    hangUp();
-    gen += 1;
-    if (s.name !== 'call') return;
-    const mac = host.macs().find((m) => m.id === s.macId);
-    const go = () => {
-      if (mac) host.backToMac(mac, page?.path ?? s.back);
-    };
-    if (floated) void sink().then(go);
-    else go();
-  }
-
-  /** Minimize with the layer: the Mac's page over the call, signed in with this call's session. */
-  async function float(s: CallScreen): Promise<void> {
-    const on = live;
-    if (!layer || !on) return;
-    const my = gen;
-    if (!page || page.origin !== on.line.origin) page = { origin: on.line.origin, path: null };
-    await host.setCookie?.(on.line.origin, on.line.token).catch(() => undefined);
-    if (!onCall(my) || live !== on) return;
-    const shown = await layer.show(`${on.line.origin}${page.path ?? s.back}`, callBubble(s)).catch(() => false);
-    if (!onCall(my) || live !== on) {
-      if (shown) void layer.close();
+    const failed = await bringUp(call);
+    if (!up(call)) return;
+    if (failed !== null) {
+      const reached = call.callId !== null;
+      over(call, 'failed', failed);
+      // The Mac never paused the other call for this one: it goes on.
+      if (!reached && was && up(was) && !live()) {
+        resumeHere(was);
+        if (was.mac.id !== mac.id) void tellPause(was, false);
+      }
       return;
     }
-    // Couldn't show the page: the compact bar, as without the layer.
-    floated = shown;
-    host.update({ minimized: true });
+    call.changedAt = host.now();
+    patch(call, { phase: 'live', startedAt: host.now(), now: host.now() });
+    ticker ??= setInterval(tick, TICK_MS);
+    poller ??= setInterval(readMacs, PROGRESS_POLL_MS);
   }
 
-  async function unfloat(): Promise<void> {
-    if (!floated || !layer) {
-      host.update({ minimized: false });
-      return;
+  // ── What the Mac says ──────────────────────────────────────────────────────────────────────────────────────────
+
+  function tick(): void {
+    const c = current();
+    if (c && isOpen(c)) patch(c, { now: host.now() });
+    else draw();
+  }
+
+  let readingProgress = false;
+  let readingList = false;
+
+  /** What the call on screen is doing: the central's or session's state, its replies, what ＋ Add holds. */
+  async function readProgress(call: PhoneCall): Promise<void> {
+    if (!call.line || call.callId === null) return;
+    const editsAtRead = call.edits;
+    const progress = await requestProgress(host.requester, call.line, call.callId);
+    // A failed read keeps what the screen shows; the next one tries again.
+    if (!progress || !up(call)) return;
+    const merged = addCentralReplies(call.view.lines, call.seen, progress.replies);
+    call.seen = merged.seen;
+    if (progress.central?.cli) call.cli = progress.central.cli;
+    // A spoken "pause the call" (Dec 15 2026): the Mac heard it, this phone holds the mic.
+    if (progress.pause && isLive(call)) {
+      call.holdUntil = host.now() + SPOKEN_PAUSE_HOLD_MS;
+      pauseHere(call);
     }
+    patch(call, {
+      central: centralOnScreen(progress.central, host.now()), tasks: progress.tasks, lines: [...merged.lines],
+      // The Mac's list is the truth: the next question takes everything that waited (Nov 24 2026).
+      ...(editsAtRead === call.edits ? { pending: progress.pending } : {}),
+    });
+  }
+
+  function applyList(mac: SavedMac, list: readonly VoiceCallSummary[], askedAt: number): void {
+    // A switch moves two calls at once: while any request waits, the list may still show the old state.
+    const switching = calls.some((c) => c.switching > 0) || starting();
+    for (const call of calls.filter((c) => c.mac.id === mac.id && c.view.phase === 'live' && c.callId !== null)) {
+      const seen = list.find((s) => s.callId === call.callId);
+      if (!seen) {
+        if (call.listed && call.changedAt < askedAt) over(call, 'ended', null);
+        continue;
+      }
+      call.listed = true;
+      call.waiting = seen.waiting;
+      if (switching || call.changedAt >= askedAt || call.holdUntil > host.now()) continue;
+      // Paused on the Mac for another device's call.
+      if (seen.paused && !call.view.paused) pauseHere(call, host.now() - (seen.pausedForMs ?? 0));
+      // The pause never reached the Mac: say it again. The mic never opens on the Mac's word.
+      else if (!seen.paused && call.view.paused) void tellPause(call, true);
+    }
+    draw();
+  }
+
+  /** Each Mac's list of this phone's calls: what they wait on, and which ended or were paused there. */
+  async function readLists(): Promise<void> {
+    const macs = [...new Map(calls.filter((c) => c.view.phase === 'live').map((c) => [c.mac.id, c])).values()];
+    await Promise.all(macs.map(async ({ mac, line }) => {
+      if (!line) return;
+      const askedAt = host.now();
+      const list = await requestActiveCalls(host.requester, line);
+      if (list) applyList(mac, list, askedAt);
+    }));
+  }
+
+  function readMacs(): void {
+    const c = current();
+    if (!readingProgress && c && c.view.phase === 'live') {
+      readingProgress = true;
+      void readProgress(c).finally(() => { readingProgress = false; });
+    }
+    if (readingList) return;
+    readingList = true;
+    void readLists().finally(() => { readingList = false; });
+  }
+
+  // ── The system and the page over the call ──────────────────────────────────────────────────────────────────────
+
+  // A phone call or an alarm took the audio: pause, as the person's own Pause does, so AASC doesn't talk over it or
+  // wait for an answer it can't hear. Resume stays theirs: the call may have ended the conversation's thread.
+  audio?.onInterruption((began) => {
+    const call = live();
+    if (!began || !call) return;
+    pauseHere(call);
+    void tellPause(call, true);
+  });
+  // The ongoing-call notification's End.
+  audio?.onEnd(() => endCall());
+
+  layer?.onExpand((url, asked) => {
+    if (!floated) return;
     floated = false;
-    remember(await layer.hide().catch(() => null));
-    if (host.screen().name === 'call') host.update({ minimized: false });
-  }
+    minimized = false;
+    remember(url);
+    const c = current();
+    const ask = asked ? parseCallRequest(new URL(asked).search) : null;
+    // A call asked for on that page (Dec 24 2026): it is the Mac of the call it lies over.
+    if (c && ask) void start(c.mac, ask.back, ask.session);
+    else draw();
+  });
 
-  /** The live call's screen and line, if this call is still the one on screen. */
-  function liveNow(): { s: CallScreen; on: { line: CallLine; callId: string } } | null {
-    const s = host.screen();
-    return s.name === 'call' && s.phase === 'live' && live ? { s, on: live } : null;
-  }
+  // ── The buttons ────────────────────────────────────────────────────────────────────────────────────────────────
 
-  /** Shows what the Mac now holds, or why it didn't take it. */
-  function settle(on: { line: CallLine; callId: string } | null, result: AddResult): void {
-    const s = host.screen();
-    if (s.name !== 'call' || live !== on || !on) return;
-    if (result.ok) {
-      localEdits += 1;
-      const pending = s.pending.some((p) => p.id === result.item.id) ? s.pending : [...s.pending, result.item];
-      update({ pending, addNotice: null });
-    } else {
-      update({ addNotice: result.message });
+  function endCall(): void {
+    const call = current();
+    if (!call) return;
+    const wasStarting = call.view.phase === 'starting';
+    drop(call);
+    const next = live() ?? calls.at(-1);
+    if (!next) {
+      leave(call);
+      return;
     }
+    setCurrent(next);
+    // The call it made way for stays paused; the Mac hears so, in case the ended one never got that far.
+    if (wasStarting && next.view.paused) void tellPause(next, true);
   }
 
-  function addFiles(files: readonly File[]): void {
-    const now = liveNow();
-    if (!now || files.length === 0) return;
-    const { on } = now;
-    update({ adding: now.s.adding + files.length, addNotice: null });
-    const read = host.readFile ?? fileToBase64;
-    for (const file of files) {
-      uploads = uploads.then(async () => {
-        let result: AddResult;
-        try {
-          // Checked before reading: a 1 GB video read as base64 would take the WebView, and the call, down.
-          result = live !== on
-            ? { ok: false, message: 'The call ended before it was sent.' }
-            : file.size > CALL_FILE_MAX_BYTES
-              ? { ok: false, message: `${file.name} is over 100 MB.` }
-              : await uploadToCall(host.requester, on.line, on.callId, { name: file.name, type: file.type, base64: await read(file), size: file.size });
-        } catch {
-          result = { ok: false, message: `Couldn’t read ${file.name}.` };
-        }
-        settle(on, result);
-        const s = host.screen();
-        if (s.name === 'call' && live === on) update({ adding: Math.max(0, s.adding - 1) });
-      });
-    }
+  async function handleCall(key: string): Promise<void> {
+    const call = calls.find((c) => c.key === key);
+    if (!call?.line || !call.view.session || !call.waiting || !layer || starting()) return;
+    const c = current();
+    if (!c || !up(c)) setCurrent(call);
+    const path = deepLinkPath(call.view.session.id, tabForKind(call.waiting) ?? 'terminal');
+    // A page still loaded would show where it was, not the session that asks.
+    await layer.close().catch(() => null);
+    page = { origin: call.line.origin, path };
+    if (!(await float(call))) return;
+    minimized = true;
+    draw();
   }
 
-  /** ＋ Add's sheet; with `fix`, opened on Fix misheard words for that transcript line instead (Dec 8 2026). */
-  function openCallAdd(fixText?: string): void {
-    const fix = fixText ? { fix: fixText } : undefined;
-    const now = liveNow();
-    if (!now || sheet) return;
-    const { on } = now;
-    sheet = (host.openAddSheet ?? openCallAddSheet)({
-      addFiles,
-      loadCommands: () => requestCommands(host.requester, on.line, centralCli),
-      pickCommand: (token) => {
-        update({ addNotice: null });
-        void addSkillToCall(host.requester, on.line, on.callId, token).then((result) => settle(on, result));
-      },
-      loadMemory: () => requestMemory(host.requester, on.line),
-      decideMemory: (id, action) => decideMemory(host.requester, on.line, id, action),
-      saveCorrection: (heard, meant) => saveCorrection(host.requester, on.line, heard, meant),
-      onClosed: () => {
-        sheet = null;
-        globalThis.document?.getElementById(fixing ?? 'call-add')?.focus();
-        fixing = null;
-      },
-    }, fix);
+  async function minimize(call: PhoneCall): Promise<void> {
+    // Couldn't show the page: the compact bar, as without the layer.
+    if (layer && call.view.phase === 'live') await float(call);
+    if (!up(call)) return;
+    minimized = true;
+    draw();
   }
 
-  /** The ✎ that opened the sheet on Fix misheard words, for focus when it closes. */
-  let fixing: string | null = null;
-
-  function fixCallLine(text: string): void {
-    fixing = (globalThis.document?.activeElement as HTMLElement | null)?.id || null;
-    openCallAdd(text);
+  async function expand(): Promise<void> {
+    await sink();
+    minimized = false;
+    draw();
   }
 
-  function removeCallItem(id: string): void {
-    const now = liveNow();
-    if (!now) return;
-    localEdits += 1;
-    update({ pending: now.s.pending.filter((p) => p.id !== id) });
-    // A refusal (already taken by a question) needs nothing more: the next progress read shows the Mac's list.
-    void removeFromCall(host.requester, now.on.line, now.on.callId, id);
-  }
+  /** The call on screen, when it is up. */
+  const talking = (): PhoneCall | null => {
+    const c = current();
+    return c && c.view.phase === 'live' && host.screen().name === 'call' ? c : null;
+  };
 
   return {
     start,
     actions: {
-      openCallAdd: () => openCallAdd(),
-      removeCallItem,
-      fixCallLine,
-      endCall: leave,
+      openCallAdd: () => adds.open(),
+      removeCallItem: adds.remove,
+      fixCallLine: adds.fixLine,
+      endCall,
+      switchCall: (key) => {
+        const call = calls.find((c) => c.key === key);
+        if (call && isOpen(call)) goTo(call);
+      },
+      handleCall: (key) => void handleCall(key),
       toggleMute: () => {
-        const s = host.screen();
-        if (s.name !== 'call' || s.phase !== 'live') return;
-        rtc?.setMuted(!s.muted);
-        update({ muted: !s.muted });
+        const call = talking();
+        if (!call) return;
+        call.audio?.setMuted(!call.view.muted);
+        patch(call, { muted: !call.view.muted });
       },
       togglePause: () => {
-        const s = host.screen();
-        if (s.name !== 'call' || s.phase !== 'live') return;
-        rtc?.setPaused(!s.paused);
-        update({ paused: !s.paused });
-        tellPause(!s.paused);
+        const call = talking();
+        if (!call) return;
+        if (call.view.paused) {
+          goTo(call);
+          return;
+        }
+        pauseHere(call);
+        void tellPause(call, true);
       },
       toggleMinimize: () => {
-        const s = host.screen();
-        if (s.name !== 'call' || (s.phase !== 'live' && s.phase !== 'starting')) return;
-        if (s.minimized) void unfloat();
-        else if (layer && live && s.phase === 'live') void float(s);
-        else host.update({ minimized: true });
+        const call = current();
+        if (!call || !isOpen(call)) return;
+        if (minimized) void expand();
+        else void minimize(call);
       },
       retryCall: () => {
-        const s = host.screen();
-        const mac = s.name === 'call' ? host.macs().find((m) => m.id === s.macId) : undefined;
-        if (s.name === 'call' && mac) void start(mac, s.back, s.session);
+        const call = current();
+        const mac = call ? host.macs().find((m) => m.id === call.mac.id) : undefined;
+        if (!call || !mac) return;
+        drop(call);
+        void start(mac, call.view.back, call.view.session);
       },
     },
     dispose: () => {
-      hangUp();
+      for (const call of calls) drop(call);
       void sink();
-      gen += 1;
+      currentKey = null;
     },
   };
 }

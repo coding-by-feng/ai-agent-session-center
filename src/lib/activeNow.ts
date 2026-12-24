@@ -4,7 +4,7 @@
  * waiting for you, in one flat list. It was "Recent", the 10 to 20 sessions that worked last, which repeated most of the
  * rooms below it. A quiet session is listed in its room only.
  */
-import { needsYou } from './chat/inboxModel';
+import { needsYou } from './needsYou';
 import { lastPromptAt, orderRecent, recencyOf, type RecentCandidate, type RecentOrder } from './recentSessions';
 import { busyMark, proceedShown } from './sessionStatusStyle';
 import type { Session } from '@/types/session';

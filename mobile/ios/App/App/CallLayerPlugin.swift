@@ -5,8 +5,9 @@
 //   hide()                              hide both, keeping the page loaded → { url }
 //   close()                             drop both → { url }
 //   bubble({ label, state, alert })     what the bubble shows: the clock, paused/muted, a dot when the central needs you
-//   event `expand` { url }              the bubble was tapped, or the page tried to open the app's own page (a
-//                                       reauth, Call AASC): the layer hid itself and the shell shows the call
+//   event `expand` { url, asked }       the bubble was tapped, or the page tried to open the app's own page (a
+//                                       reauth, Call AASC, a second call): the layer hid itself and the shell shows
+//                                       the call; `asked` is that page, null for a tap
 // The page shares the shell's cookies (the shell sets this call's session cookie first) and user agent, and stays on
 // the origin it was opened on: other links open in Safari. It has no Capacitor bridge, so it can't reach a plugin. It
 // gets the Live Activity and Download handlers the main page has, never the dictation one (the call holds the mic).
@@ -146,11 +147,11 @@ public class CallLayerPlugin: CAPPlugin, CAPBridgedPlugin, WKNavigationDelegate,
     }
 
     /// Back to the call: hide the page and the bubble and tell the shell where the page was.
-    private func expand() {
+    private func expand(asked: URL? = nil) {
         guard let page, !page.isHidden else { return }
         page.isHidden = true
         bubbleView?.isHidden = true
-        notifyListeners("expand", data: ["url": page.url?.absoluteString ?? NSNull()])
+        notifyListeners("expand", data: ["url": page.url?.absoluteString ?? NSNull(), "asked": asked?.absoluteString ?? NSNull()])
     }
 
     /// With the lock on and the relock time passed, the shell must decide before the Mac's page shows again.
@@ -170,7 +171,7 @@ public class CallLayerPlugin: CAPPlugin, CAPBridgedPlugin, WKNavigationDelegate,
     /// Where a link that isn't on the page's own origin goes: the app's page → back to the call; the web → Safari.
     private func leave(to url: URL) {
         if isShell(url) {
-            expand()
+            expand(asked: url)
         } else if url.scheme == "https" || url.scheme == "http" {
             UIApplication.shared.open(url)
         }
