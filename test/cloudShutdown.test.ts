@@ -59,8 +59,9 @@ async function harness(
     'machineAccountWiring',
     'accountDeviceReconcile',
     'fullControl',
+    'acp',
     code,
-  )(cloud, cloudJobs, server, null, lanAdvertiser, macPathsPublisher, transcriptWatch, log, noop, noop, noop, noop, noop, noop, noop, noop, closeDb, mcpRouter, { publisher: machineDirectoryPublisher }, accountDeviceReconcile, { control: { flush: noop } }) as (
+  )(cloud, cloudJobs, server, null, lanAdvertiser, macPathsPublisher, transcriptWatch, log, noop, noop, noop, noop, noop, noop, noop, noop, closeDb, mcpRouter, { publisher: machineDirectoryPublisher }, accountDeviceReconcile, { control: { flush: noop } }, null) as (
     signal: string,
   ) => Promise<void>;
   return { shutdown, closeDb, closed, server, log };
