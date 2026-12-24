@@ -296,7 +296,15 @@
   text-overflow: ellipsis;
   opacity: 0.85;
 }
-.rowChevron { flex: none; }
+/* A row and its ⋯, siblings in one card. */
+.rowPair {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-card);
+}
+.rowPair > .row { flex: 1; min-width: 0; border: 0; background: none; }
 
 /* ---------- search ---------- */
 

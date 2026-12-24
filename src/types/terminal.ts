@@ -88,6 +88,8 @@ export interface Terminal {
   pty: import('node-pty').IPty;
   sessionId: string | null;
   config: TerminalConfig;
+  /** The tmux session AASC made for it (`useTmux`). */
+  tmuxName?: string;
   /**
    * Every WebSocket currently watching this terminal.
    *

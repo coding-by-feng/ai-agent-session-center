@@ -84,7 +84,8 @@ const WORDS: Record<string, string> = {
 
 let keyPromise: Promise<string | null> | null = null;
 
-function windowKey(): Promise<string | null> {
+/** This launch's window key (server/computersRouter.ts); null outside the desktop app's own window. */
+export function windowKey(): Promise<string | null> {
   const ask = window.electronAPI?.remotes?.windowKey;
   if (!ask) return Promise.resolve(null);
   keyPromise ??= ask().catch(() => null);

@@ -8,7 +8,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 
 function renderAt(path: string) {
   render(
-    <PhoneFileView projectPath="/Users/me/proj" path={path} fullscreen={false} onToggleFullscreen={() => {}} onOpenFile={() => {}} />,
+    <PhoneFileView projectPath="/Users/me/proj" path={path} fullscreen={false} onToggleFullscreen={() => {}} onOpenFile={() => {}} onDownload={() => {}} onMoved={() => {}} />,
   );
 }
 

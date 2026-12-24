@@ -1,5 +1,5 @@
 /**
- * PhoneFileView — one file, read-only, filling the phone's PROJECT tab (or the
+ * PhoneFileView — one file, filling the phone's PROJECT tab (or the
  * whole screen) (AASC-20, features 47–50).
  *
  *   Markdown   rendered, with an OUTLINE sheet; or its source
@@ -9,7 +9,8 @@
  *   Text/code  numbered lines, coloured where highlight.js knows the language
  *              (AASC-56); a search match opens at its line, marked
  *
- * Every file, shown or not, has a Download button (⬇, Nov 7 2026: project/DownloadButton.tsx).
+ * ⋯ (Dec 24 2026, project/FileActions.tsx): edit a text file, download any file, rename, move, Trash. An edit not
+ * saved yet opens the editor again.
  *
  * Find in the file (AASC-56) works on the source lines and on a rendered
  * Markdown page (the page's own text, lit with the CSS Highlight API).
@@ -47,7 +48,9 @@ import {
 import PhoneImageViewer from './PhoneImageViewer';
 import SourceLines from './project/SourceLines';
 import FindBar from './project/FindBar';
-import DownloadButton from './project/DownloadButton';
+import FileActions, { type FileTarget } from './project/FileActions';
+import { loadDraft } from '@/lib/phoneFileOps';
+import { EllipsisIcon } from './kit/kitIcons';
 import { useDomFind } from './project/useDomFind';
 import { CollapseIcon, ExpandIcon, FindInFileIcon, OutlineIcon } from './projectIcons';
 import styles from '@/styles/modules/PhoneProject.module.css';
@@ -56,6 +59,7 @@ const PhoneMarkdown = lazy(() => import('./PhoneMarkdown'));
 const TexViewer = lazy(() => import('@/components/session/TexViewer'));
 const PdfViewer = lazy(() => import('@/components/session/PdfViewer'));
 const PhoneSelectionAi = lazy(() => import('./ai/PhoneSelectionAi'));
+const FileEditor = lazy(() => import('./project/FileEditor'));
 
 /** The file's absolute path: the project root joined with the tab's project-relative path. */
 function absolutePath(projectPath: string, path: string): string {
@@ -76,6 +80,9 @@ export interface PhoneFileViewProps {
   onOpenDir?: (path: string) => void;
   /** The session whose Project tab this is: its AI popups (AASC-57). None, no Ask AI. */
   aiSessionId?: string;
+  onDownload: (path: string, name: string) => void;
+  /** Renamed, moved (`to`) or put in the Trash (null). */
+  onMoved: (target: FileTarget, to: string | null) => void;
 }
 
 const KIND_LABEL: Record<PhoneViewerKind, string> = {
@@ -100,7 +107,11 @@ export default function PhoneFileView({
   onOpenFile,
   onOpenDir,
   aiSessionId,
+  onDownload,
+  onMoved,
 }: PhoneFileViewProps) {
+  const [editing, setEditing] = useState(() => loadDraft(projectPath, path) !== null);
+  const [actionsOpen, setActionsOpen] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const key = `${projectPath}\n${path}\n${attempt}`;
   const [loaded, setLoaded] = useState<{ key: string; result: FilesResult<FileData> } | null>(null);
@@ -222,7 +233,9 @@ export default function PhoneFileView({
           Wrap
         </button>
       )}
-      <DownloadButton projectPath={projectPath} path={path} name={file.name || path.split('/').pop() || 'file'} />
+      <button type="button" className={styles.iconBtn} onClick={() => setActionsOpen(true)} aria-label={`More for ${file.name}`} aria-haspopup="dialog">
+        <EllipsisIcon />
+      </button>
       <button
         type="button"
         className={styles.iconBtn}
@@ -234,6 +247,21 @@ export default function PhoneFileView({
       </button>
     </div>
   );
+
+  if (editing && file.content !== undefined) {
+    return (
+      <Suspense fallback={fallback}>
+        <FileEditor
+          projectPath={projectPath}
+          path={path}
+          name={file.name}
+          content={file.content}
+          mtimeMs={file.mtimeMs}
+          onDone={() => { setEditing(false); setAttempt((n) => n + 1); }}
+        />
+      </Suspense>
+    );
+  }
 
   let body: ReactNode;
   if (showSource) {
@@ -301,6 +329,15 @@ export default function PhoneFileView({
           <PhoneSelectionAi scopeId={aiScope} originSessionId={aiSessionId} source={aiSource} />
         </Suspense>
       )}
+      <FileActions
+        projectPath={projectPath}
+        target={actionsOpen ? { path, isDir: false } : null}
+        onClose={() => setActionsOpen(false)}
+        onDownload={onDownload}
+        // A file that isn't UTF-8 reads with U+FFFD where bytes were lost: saving it would lose them for good.
+        onEdit={file.content === undefined || file.content.includes('\uFFFD') ? undefined : () => setEditing(true)}
+        onMoved={onMoved}
+      />
       <BottomSheet open={outlineOpen} onClose={() => setOutlineOpen(false)} title="Outline">
         <ul className={styles.outline}>
           {headings.map((h, i) => (

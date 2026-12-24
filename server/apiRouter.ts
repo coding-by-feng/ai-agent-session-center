@@ -54,10 +54,10 @@ import { createSessionKeysRouter } from './sessionKeysRouter.js';
 import { createSessionInterruptRouter } from './sessionInterruptRouter.js';
 import type { PromptSubmitter } from './promptSubmit.js';
 import { centralEscBook } from './mcp/escHold.js';
-import { clearTerminalOutput, getForegroundProcess, readTerminalScreenCells } from './sshManager.js';
+import { clearTerminalOutput, getForegroundProcess, isLocalSshHost, readTerminalScreenCells } from './sshManager.js';
 import { isSendPending, noteTerminalWrite, noteTypedInput, peekInputBox, takeInputBox, typedImagePaths, type TakeRefusal, type TakenImage } from './inputBoxCapture.js';
 import { readClaudeImage } from './claudeImageCache.js';
-import { isAgentProcessName, launchFolderDecision } from './mobile/phoneProfile.js';
+import { isAgentProcessName, launchFolderDecision, phoneFolderKeep } from './mobile/phoneProfile.js';
 import { hasFullControl } from './mobile/fullControlGrant.js';
 import { notePhoneShellInput } from './mobile/shellLines.js';
 import { terminalHeard } from './heardTerminals.js';
@@ -116,7 +116,7 @@ import log from './logger.js';
 import { enqueueRestoreLaunch } from './launchQueue.js';
 import { searchFiles, invalidateCache, listTopEntries } from './fileIndexCache.js';
 import { attachmentDisposition, parseByteRange, refusesStreamSize } from './fileStreamPolicy.js';
-import { createFileTransferRouter } from './fileTransfer.js';
+import { createFileTransferRouter, insideRealRoot, sendFolderZip } from './fileTransfer.js';
 import { getCommandIndex } from './commandIndex.js';
 import { createCommandUsage, usageForEntries, usageScope } from './commandUsage.js';
 import { getCodexModelCatalog } from './codexModelCatalog.js';
@@ -2231,9 +2231,12 @@ router.post('/sessions/:id/reconnect-ops-terminal', async (req: Request, res: Re
     const capacity = checkTerminalCapacity(getTerminals(), { sessions: 0, ops: 1 });
     if (!capacity.ok) { res.status(429).json({ error: capacity.error }); return; }
 
+    const oldOpsId = session.opsTerminalId;
     const newOpsId = await createTerminal(opsConfig, null);
     const result = reconnectOpsTerminal(sessionId, newOpsId);
     if ('error' in result) { res.status(500).json({ error: result.error }); return; }
+    // The shell it takes the place of would run on with no card (a phone may ask for a new one often).
+    if (oldOpsId && oldOpsId !== newOpsId) closeTerminal(oldOpsId);
 
     const { broadcast } = await import('./wsManager.js');
     broadcast({ type: WS_TYPES.SESSION_UPDATE, session: result.session });
@@ -3056,7 +3059,10 @@ router.post('/tmux-sessions', async (req: Request, res: Response) => {
       password: body.password,
     };
     const sessions = await listTmuxSessions(config);
-    res.json({ sessions });
+    // A phone with Full control: not the ones that hold an unshared session (mobile/phoneTmux.ts).
+    const mayAttach = req.app.locals.phoneMayAttachTmux as ((name: string) => boolean) | undefined;
+    const hide = hasFullControl(req) && isLocalSshHost(body.host);
+    res.json({ sessions: hide ? sessions.filter((s) => mayAttach?.(s.name) === true) : sessions });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     log.error('api', `Tmux session list failed: ${msg}`);
@@ -4395,9 +4401,21 @@ router.get('/files/stream', (req: Request, res: Response) => {
     if (!existsSync(fullPath)) { res.status(404).json({ error: 'File not found' }); return; }
 
     const stat = statSync(fullPath);
-    if (stat.isDirectory()) { res.status(400).json({ error: 'Path is a directory' }); return; }
     const fileExt = extname(fullPath).toLowerCase();
     const download = str(req.query.download) === '1';
+    if (stat.isDirectory()) {
+      if (!download) { res.status(400).json({ error: 'Path is a directory' }); return; }
+      // A folder downloads as a .zip (Dec 24 2026), on this route because the phone apps save from no other.
+      const phone = getTokenDeviceId(extractToken(req)) !== null;
+      void insideRealRoot(root, fullPath).then((within) => (within
+        ? sendFolderZip(res, fullPath, relPath, phone ? phoneFolderKeep(fullPath, homedir()) : undefined)
+        : void res.status(400).json({ error: 'Path outside project root' })))
+        .catch((err: unknown) => {
+          log.error('api', `Folder download failed: ${err instanceof Error ? err.message : String(err)}`);
+          if (!res.headersSent) res.status(500).json({ error: 'Failed to download the folder' });
+        });
+      return;
+    }
     if (!download && !STREAMABLE_EXTENSIONS.has(fileExt)) { res.status(400).json({ error: 'File type not streamable' }); return; }
     if (!download && refusesStreamSize(fileExt, stat.size)) { res.status(413).json({ error: 'File too large' }); return; }
 

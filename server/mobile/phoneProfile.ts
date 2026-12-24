@@ -337,6 +337,21 @@ export function phoneMayRead(target: string, sharedProjects: readonly string[], 
   });
 }
 
+/**
+ * What of a folder a phone may take in its zip (Dec 24 2026): `phoneMayRead` for everything under a folder it already
+ * allowed, by name alone. The zip follows no links, so nothing under `folder` leads out of it.
+ */
+export function phoneFolderKeep(folder: string, home: string): (abs: string) => boolean {
+  const realHome = realOrNull(home);
+  const real = realOrNull(folder);
+  if (!realHome || !real) return () => false;
+  const dataDir = realOrNull(databaseDirectory()) ?? resolve(databaseDirectory());
+  return (abs) => {
+    const target = join(real, relative(folder, abs));
+    return !touchesSecret(relative(realHome, target)) && !inside(target, dataDir);
+  };
+}
+
 // ── Typing ───────────────────────────────────────────────────────────────────
 
 /** Foreground programs that are an agent, not a shell (node-pty reports the process name). */

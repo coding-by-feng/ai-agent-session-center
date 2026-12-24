@@ -1,12 +1,11 @@
 /**
  * PhoneProjectBrowser — a session's files on a phone: the session's Project tab
- * (AASC-56; before it, Info → Files, AASC-20). A read-only drill-down, folder →
+ * (AASC-56; before it, Info → Files, AASC-20). A drill-down, folder →
  * folder → file, one screen at a time, with a breadcrumb and Back, instead of the
  * desktop's split tree and editor.
  *
- * - Read-only by construction. A paired phone may only read inside a shared
- *   session's project (server/mobile/phoneProfile.ts); there is no edit, new,
- *   rename, delete, reveal or "open on the Mac" here at all.
+ * - A paired phone reads only inside a shared session's project (server/mobile/phoneProfile.ts). Changing files
+ *   (Dec 24 2026: ＋ for the folder, ⋯ on a row and on a file) needs Full control.
  * - A refused path answers a plain 404 (it must not be told from a missing
  *   one): every screen says so in words and offers a way out.
  * - Search finds names, or text; a text match opens the file at its line. Back
@@ -32,6 +31,7 @@ import {
   afterClosing,
   closedAllFiles,
   closedFile,
+  forgottenFile,
   loadProjectFiles,
   openedFile,
   recentNotOpen,
@@ -45,6 +45,12 @@ import ProjectSearch from './project/ProjectSearch';
 import { EMPTY_SEARCH, type SearchState } from './project/searchState';
 import OpenFilesSheet from './project/OpenFilesSheet';
 import OpenFileTabs from './project/OpenFileTabs';
+import FileActions, { type FileTarget } from './project/FileActions';
+import FolderMenu from './project/FolderMenu';
+import { useDownload } from './project/useDownload';
+import { useUploads } from './project/useUploads';
+import { PlusIcon } from './kit/kitIcons';
+import opStyles from '@/styles/modules/mobile/FileOps.module.css';
 import { dirStack, fileStack, folderOf, type ProjectScreen } from './project/projectScreens';
 import { BackIcon, FilesIcon, SearchIcon } from './projectIcons';
 import { SparkIcon } from './phoneIcons';
@@ -78,6 +84,13 @@ export default function PhoneProjectBrowser({ projectPath, sessionId }: PhonePro
   const [notice, setNotice] = useState<string | null>(null);
   const [search, setSearch] = useState<SearchState>(EMPTY_SEARCH);
   const [filesOpen, setFilesOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [actionsFor, setActionsFor] = useState<FileTarget | null>(null);
+  // Grows with every change to the project's files, so the folder on screen is read again.
+  const [version, setVersion] = useState(0);
+  const changed = useCallback(() => setVersion((n) => n + 1), []);
+  const { download } = useDownload(projectPath);
+  const { progress, upload, cancel } = useUploads(projectPath, changed);
   const top = stack[stack.length - 1];
   const folder = folderOf(stack);
   const reading = top.kind === 'file' ? top.path : null;
@@ -134,6 +147,18 @@ export default function PhoneProjectBrowser({ projectPath, sessionId }: PhonePro
     setFiles((f) => closedAllFiles(f));
     if (reading) goToDir(parentRel(reading));
   }, [reading, goToDir]);
+  /** Renamed, moved or in the Trash: the open files follow, and so does the screen when it was showing it. */
+  const onMoved = useCallback((target: FileTarget, to: string | null) => {
+    const under = (p: string) => p === target.path || (target.isDir && p.startsWith(`${target.path}/`));
+    setFiles((f) => [...f.open, ...f.recent].filter(under).reduce((s, p) => {
+      const closed = forgottenFile(s, p);
+      return to && s.open.includes(p) ? openedFile(closed, to + p.slice(target.path.length)) : closed;
+    }, f));
+    changed();
+    if (!reading || !under(reading)) return;
+    if (to) setStack(fileStack(to + reading.slice(target.path.length)));
+    else goToDir(parentRel(target.path));
+  }, [reading, goToDir, changed]);
   const closeFilesSheet = useCallback(() => setFilesOpen(false), []);
 
   // Nov 6 2026: a link that repeated the project's name ("second-brain/02-study/x.mp4" in
@@ -259,6 +284,11 @@ export default function PhoneProjectBrowser({ projectPath, sessionId }: PhonePro
       >
         <FilesIcon />
       </button>
+      {top.kind === 'dir' && (
+        <button type="button" className={styles.iconBtn} onClick={() => setMenuOpen(true)} aria-label="Add to this folder" aria-haspopup="dialog">
+          <PlusIcon />
+        </button>
+      )}
       {top.kind !== 'search' && (
         <button type="button" className={styles.iconBtn} onClick={() => push({ kind: 'search' })} aria-label="Search the project">
           <SearchIcon />
@@ -277,6 +307,8 @@ export default function PhoneProjectBrowser({ projectPath, sessionId }: PhonePro
         onOpenDir={(path) => push({ kind: 'dir', path })}
         onOpenFile={(path) => openFile(path)}
         onGoRoot={() => goToDir('/')}
+        onActions={setActionsFor}
+        version={version}
       />
     );
   } else if (top.kind === 'search') {
@@ -302,6 +334,8 @@ export default function PhoneProjectBrowser({ projectPath, sessionId }: PhonePro
         onOpenFile={(path) => openFile(path)}
         onOpenDir={(path) => push({ kind: 'dir', path })}
         aiSessionId={sessionId}
+        onDownload={download}
+        onMoved={onMoved}
       />
     );
   }
@@ -327,6 +361,13 @@ export default function PhoneProjectBrowser({ projectPath, sessionId }: PhonePro
           {notice}
         </p>
       )}
+      {progress && (
+        <div className={opStyles.upload} role="status">
+          <span className={opStyles.uploadName}>Uploading {progress.name}{progress.count > 1 ? ` (${progress.index} of ${progress.count})` : ''}</span>
+          <span className={opStyles.uploadPercent}>{progress.percent}%</span>
+          <button type="button" className={styles.textBtn} onClick={cancel}>Cancel</button>
+        </div>
+      )}
       <div className={styles.body}>{body}</div>
     </div>
   );
@@ -338,6 +379,16 @@ export default function PhoneProjectBrowser({ projectPath, sessionId }: PhonePro
     <>
       <div ref={attachSlot} className={styles.slot} />
       {createPortal(screen, host)}
+      <FileActions projectPath={projectPath} target={actionsFor} onClose={() => setActionsFor(null)} onDownload={download} onMoved={onMoved} />
+      <FolderMenu
+        projectPath={projectPath}
+        folder={folder}
+        open={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        onDownload={download}
+        onUpload={(list) => void upload(folder, list)}
+        onChanged={(file) => { changed(); if (file) openFile(file); }}
+      />
       <OpenFilesSheet
         open={filesOpen}
         onClose={closeFilesSheet}

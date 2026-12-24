@@ -85,6 +85,8 @@ export interface MobileRouterDeps {
   pushStatus?: () => PushStatus | null;
   /** Full control per phone (Dec 24 2026, fullControl.ts). Omitted: no switch. */
   fullControl?: Pick<FullControl, 'isOn' | 'setOn' | 'entriesOf'>;
+  /** The desktop window's key: the only one that may switch Full control on. Null on a server with no window. */
+  windowKey?: string | null;
   /** The clock the replaced-pairings rule reads (replacedPairings.ts). Omitted: Date.now. */
   now?: () => number;
   /** Review links (reviewLinks.ts): long-lived self-approving links for a computer. Omitted: none offered. */
@@ -610,7 +612,7 @@ export function createMobileRouter(deps: MobileRouterDeps): Router {
     res.json({ success: true, data: { device: view } });
   });
 
-  if (deps.fullControl) router.use(createFullControlDevicesRouter({ control: deps.fullControl, devices: () => deps.deviceAuth.list() }));
+  if (deps.fullControl) router.use(createFullControlDevicesRouter({ control: deps.fullControl, windowKey: deps.windowKey, devices: () => deps.deviceAuth.list() }));
 
   // End a phone's sessions without unpairing it: it signs in again with its key.
   router.post('/devices/:id/sign-out', (req, res) => {

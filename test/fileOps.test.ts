@@ -85,6 +85,9 @@ describe('POST /files/move', () => {
     writeFileSync(join(root, 'c.txt'), 'C');
     await post('/files/move', { root, exists: 'replace', items: [{ from: '/c.txt', to: '/b.txt' }] });
     expect(read('b.txt')).toBe('C');
+    // A folder is never replaced by something inside it: that would remove both.
+    const lost = await (await post('/files/move', { root, exists: 'replace', items: [{ from: '/src/lib', to: '/src' }] })).json();
+    expect(lost.results[0]).toMatchObject({ ok: false, code: 'into_itself' });
   });
 
   it('refuses a folder into itself, a way out of the project, the project itself and a missing source', async () => {

@@ -9,7 +9,8 @@ import EmptyState from '@/components/ui/EmptyState';
 import FileTypeIcon from '@/components/ui/FileTypeIcon';
 import { listDir, type DirItem, type FilesResult } from '@/lib/phoneFiles';
 import { baseName, fileErrorText, formatSize, joinRel } from '@/lib/phoneProject';
-import { ChevronIcon } from '../projectIcons';
+import { EllipsisIcon } from '../kit/kitIcons';
+import type { FileTarget } from './FileActions';
 import styles from '@/styles/modules/PhoneProject.module.css';
 
 export default function ProjectFolder({
@@ -18,26 +19,33 @@ export default function ProjectFolder({
   onOpenDir,
   onOpenFile,
   onGoRoot,
+  onActions,
+  version,
 }: {
   projectPath: string;
   path: string;
   onOpenDir: (path: string) => void;
   onOpenFile: (path: string) => void;
   onGoRoot: () => void;
+  /** A row's ⋯. */
+  onActions: (target: FileTarget) => void;
+  /** Grows when something in the project changed: read the folder again. */
+  version: number;
 }) {
   const [attempt, setAttempt] = useState(0);
-  const [loaded, setLoaded] = useState<{ attempt: number; result: FilesResult<{ items: DirItem[] }> } | null>(null);
+  const [loaded, setLoaded] = useState<{ result: FilesResult<{ items: DirItem[] }> } | null>(null);
 
   useEffect(() => {
     const ac = new AbortController();
     listDir(projectPath, path, ac.signal).then(
-      (result) => setLoaded({ attempt, result }),
+      (result) => setLoaded({ result }),
       () => { /* aborted */ },
     );
     return () => ac.abort();
-  }, [projectPath, path, attempt]);
+  }, [projectPath, path, attempt, version]);
 
-  const result = loaded?.attempt === attempt ? loaded.result : null;
+  // While it is read again the old list stays: no flash after a change.
+  const result = loaded?.result ?? null;
   if (!result) return <EmptyState busy title="Loading…" fill />;
   if (!result.ok) {
     const text = fileErrorText(result.status, 'folder');
@@ -49,7 +57,7 @@ export default function ProjectFolder({
         hint={text.hint}
         action={
           <>
-            <Button onClick={() => setAttempt((n) => n + 1)}>Try again</Button>
+            <Button onClick={() => { setLoaded(null); setAttempt((n) => n + 1); }}>Try again</Button>
             {path !== '/' && <Button onClick={onGoRoot}>Project folder</Button>}
           </>
         }
@@ -64,7 +72,7 @@ export default function ProjectFolder({
         const target = joinRel(path, item.name);
         const isDir = item.type === 'dir';
         return (
-          <li key={item.name}>
+          <li key={item.name} className={styles.rowPair}>
             <button
               type="button"
               className={styles.row}
@@ -78,7 +86,9 @@ export default function ProjectFolder({
                 <span className={styles.rowName}>{item.name}</span>
                 <span className={styles.rowMeta}>{isDir ? 'Folder' : formatSize(item.size)}</span>
               </span>
-              {isDir && <ChevronIcon className={styles.rowChevron} />}
+            </button>
+            <button type="button" className={styles.iconBtn} onClick={() => onActions({ path: target, isDir })} aria-label={`More for ${item.name}`} aria-haspopup="dialog">
+              <EllipsisIcon />
             </button>
           </li>
         );

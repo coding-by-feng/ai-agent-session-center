@@ -10,20 +10,30 @@
 // cookie, or a script put into the page, can't unlock anything.
 //
 // Unlocks live in memory: a restart locks every phone. The switches and the list of what each phone did are kept
-// in one small file (0600), written atomically. The list never holds file contents or keystrokes.
+// in one small file (0600), written atomically. The list never holds file contents. Secrets it recognises in a command
+// line are masked, but a command typed in the shell is a command typed in the shell: it can hold others.
+//
+// Not a wall against programs that already run as this Mac's user: one could edit that file, or on a headless server
+// use the owner's token. The desktop app's switch asks for its own window's key (fullControlDevicesRouter.ts), and the
+// phone's owner has to pass Face ID in any case.
 
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { databaseDirectory } from '../dbPaths.js';
 import log from '../logger.js';
+import { redactSecretsInString } from '../resourceMask.js';
 import { sameHash } from './deviceProofs.js';
 
 /** How long one Face ID lasts. Not extended by use: the phone asks again after this long. */
 export const UNLOCK_MS = 10 * 60_000;
 export const NONCE_TTL_MS = 60_000;
-/** What is kept of what phones did: the newest entries, over all phones. */
+/** What is kept of what one phone did: the newest entries, so no phone pushes out another's. */
 export const MAX_ENTRIES = 500;
+/** Over all phones, removed ones too. */
+const MAX_ALL_ENTRIES = 20 * MAX_ENTRIES;
+/** Entries are written to disk at most this often. */
+const SAVE_EVERY_MS = 1000;
 const MAX_DETAIL = 200;
 
 export type FullControlState = 'off' | 'locked' | 'open';
@@ -57,9 +67,20 @@ function defaultFile(): string {
     : join(databaseDirectory(), 'phone-full-control.json');
 }
 
-/** One line without control characters, at most MAX_DETAIL. */
+/** `mysql -pSECRET` and `curl -u me:SECRET`: the ones redactSecretsInString can't tell from ordinary flags. */
+function maskShortFlags(line: string): string {
+  return line
+    .replace(/\b(mysql\w*|mariadb\w*|sshpass)\b(.*?\s-p)[^\s-]\S*/g, '$1$2******')
+    .replace(/(\s(?:-u|--user)[ =]?[^\s:]+:)\S+/g, '$1******');
+}
+
+/** `NAME=value` where the name says it is a secret. */
+const SECRET_ASSIGNMENT = /\b(\w*(?:TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|CREDENTIALS?)\w*)=(?:"[^"]*"?|'[^']*'?|\S+)/gi;
+
+/** One line without control characters or the secrets it recognises, at most MAX_DETAIL. */
 export function cleanDetail(raw: string): string {
-  const line = raw.replace(/[\x00-\x1F\x7F-\x9F]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const flat = raw.slice(0, 4 * MAX_DETAIL).replace(/[\x00-\x1F\x7F-\x9F]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const line = redactSecretsInString(maskShortFlags(flat.replace(SECRET_ASSIGNMENT, '$1=******')));
   return line.length > MAX_DETAIL ? `${line.slice(0, MAX_DETAIL - 1)}…` : line;
 }
 
@@ -76,7 +97,7 @@ function load(file: string): Saved {
     const enabled = raw.enabled && typeof raw.enabled === 'object' && !Array.isArray(raw.enabled)
       ? Object.fromEntries(Object.entries(raw.enabled).filter((pair): pair is [string, number] => typeof pair[1] === 'number'))
       : {};
-    return { enabled, entries: Array.isArray(raw.entries) ? raw.entries.filter(isEntry).slice(-MAX_ENTRIES) : [] };
+    return { enabled, entries: Array.isArray(raw.entries) ? raw.entries.filter(isEntry).slice(-MAX_ALL_ENTRIES) : [] };
   } catch {
     return { enabled: {}, entries: [] };
   }
@@ -86,6 +107,8 @@ export function createFullControl(deps: FullControlDeps) {
   const file = deps.file ?? defaultFile();
   const now = deps.now ?? Date.now;
   let saved = load(file);
+  let lastSaveAt = 0;
+  let saveTimer: ReturnType<typeof setTimeout> | null = null;
   const unlockedUntil = new Map<string, number>();
   const nonces = new Map<string, { deviceId: string; expiresAt: number }>();
   const lockTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -96,6 +119,29 @@ export function createFullControl(deps: FullControlDeps) {
     writeFileSync(tmp, `${JSON.stringify(next)}\n`, { mode: 0o600 });
     renameSync(tmp, file);
     saved = next;
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = null;
+    lastSaveAt = Date.now();
+  }
+
+  /** What is in memory, written now if anything waits. */
+  function flush(): void {
+    if (!saveTimer) return;
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    try {
+      save(saved);
+    } catch (err) {
+      log.error('mobile', `Saving what a phone did failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  /** At most one write a second: a phone can send many lines, and each write is synchronous. */
+  function saveSoon(): void {
+    if (saveTimer) return;
+    saveTimer = setTimeout(flush, SAVE_EVERY_MS);
+    saveTimer.unref?.();
+    if (Date.now() - lastSaveAt >= SAVE_EVERY_MS) flush();
   }
 
   function lock(deviceId: string): void {
@@ -115,12 +161,10 @@ export function createFullControl(deps: FullControlDeps) {
 
   function record(deviceId: string, action: string, detail = ''): void {
     const entry = { at: now(), deviceId, action, detail: cleanDetail(detail) };
-    try {
-      save({ ...saved, entries: [...saved.entries, entry].slice(-MAX_ENTRIES) });
-    } catch (err) {
-      saved = { ...saved, entries: [...saved.entries, entry].slice(-MAX_ENTRIES) };
-      log.error('mobile', `Saving what a phone did failed: ${err instanceof Error ? err.message : String(err)}`);
-    }
+    const own = saved.entries.filter((e) => e.deviceId === deviceId);
+    const oldest = own.length >= MAX_ENTRIES ? own[0] : null;
+    saved = { ...saved, entries: [...saved.entries.filter((e) => e !== oldest), entry].slice(-MAX_ALL_ENTRIES) };
+    saveSoon();
   }
 
   return {
@@ -128,13 +172,16 @@ export function createFullControl(deps: FullControlDeps) {
     stateOf,
     lock,
     record,
+    flush,
     /** When the phone's unlock ends; null while locked or off. */
     openUntil: (deviceId: string): number | null => (stateOf(deviceId) === 'open' ? unlockedUntil.get(deviceId) ?? null : null),
     /** The Mac's switch for one phone. Off also locks it at once. Throws when it can't be saved. */
     setOn(deviceId: string, on: boolean): void {
       const { [deviceId]: _was, ...others } = saved.enabled;
       if (!on) lock(deviceId);
+      const was = isOn(deviceId);
       save({ ...saved, enabled: on ? { ...others, [deviceId]: now() } : others });
+      if (was !== on) record(deviceId, on ? 'Full control was turned on' : 'Full control was turned off');
     },
     /** The phone is gone (revoked, unpaired): its switch goes; what it did stays on the list. */
     forget(deviceId: string): void {

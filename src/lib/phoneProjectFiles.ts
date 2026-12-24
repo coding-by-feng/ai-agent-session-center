@@ -45,6 +45,11 @@ export function closedFile(state: ProjectFilesState, path: string): ProjectFiles
   };
 }
 
+/** Closed and out of the recent files: it isn't at `path` any more. */
+export function forgottenFile(state: ProjectFilesState, path: string): ProjectFilesState {
+  return { ...closedFile(state, path), recent: state.recent.filter((p) => p !== path) };
+}
+
 export function closedAllFiles(state: ProjectFilesState): ProjectFilesState {
   return { ...state, open: [], current: null };
 }

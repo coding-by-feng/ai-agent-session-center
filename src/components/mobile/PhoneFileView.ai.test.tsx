@@ -140,7 +140,7 @@ describe('Ask AI from a project file', () => {
     expect(screen.queryByRole('button', { name: 'Ask AI' })).toBeNull();
     unmount();
     render(
-      <PhoneFileView projectPath={ROOT} path="/docs/guide.md" fullscreen={false} onToggleFullscreen={() => {}} onOpenFile={() => {}} />,
+      <PhoneFileView projectPath={ROOT} path="/docs/guide.md" fullscreen={false} onToggleFullscreen={() => {}} onOpenFile={() => {}} onDownload={() => {}} onMoved={() => {}} />,
     );
     await settleLazy(() => import('./PhoneMarkdown'));
     await screen.findByText('The baton moves to the phone.');

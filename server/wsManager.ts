@@ -160,6 +160,8 @@ function startHeartbeat(): void {
       }
       ws._isAlive = false;
       ws.ping();
+      // The lock's timer pauses while this Mac sleeps; the clock doesn't.
+      if (ws._deviceId && phoneShell && !phoneShell.isOpen(ws._deviceId)) closePhoneShells(ws._deviceId);
     }
   }, HEARTBEAT_INTERVAL_MS);
 }

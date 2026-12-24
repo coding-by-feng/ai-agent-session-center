@@ -11,7 +11,7 @@ import type { Request, Response } from 'express';
 import log from '../logger.js';
 import { isSameOriginWrite } from '../resourceRouter.js';
 import type { FullControl } from './fullControl.js';
-import { grantFullControl } from './fullControlGrant.js';
+import { grantFullControl, holdWhileOpen } from './fullControlGrant.js';
 import { fullRouteFor, type FullRoute, type FullRouteDeps } from './phoneFullRoutes.js';
 
 export type FullGateResult = 'normal' | 'answered' | 'open';
@@ -36,13 +36,16 @@ function sameOrigin(req: Request): boolean {
 }
 
 export function createPhoneFullGate(deps: PhoneFullGateDeps): PhoneFullGate {
-  /** Listed once it worked: what failed was not done. */
+  /** Listed once it worked: what failed was not done. A phone that hung up may still have had it done, so that is listed too. */
   function listWhenDone(phone: string, route: FullRoute, req: Request, res: Response, path: string): void {
     const { action } = route;
     if (!action) return;
     // Read now: a route may change the body while it works.
     const detail = route.detail?.(req, path) ?? '';
-    res.on('finish', () => { if (res.statusCode < 400) deps.control.record(phone, action, detail); });
+    let listed = false;
+    const list = (what: string) => { if (!listed) { listed = true; deps.control.record(phone, action, what); } };
+    res.on('finish', () => { if (res.statusCode < 400) list(detail); else listed = true; });
+    res.on('close', () => { if (!res.writableFinished) list(`${detail} (hung up before the answer)`.trim()); });
   }
 
   return (phone, req, res, path = req.path) => {
@@ -74,6 +77,7 @@ export function createPhoneFullGate(deps: PhoneFullGateDeps): PhoneFullGate {
     listWhenDone(phone, route, req, res, path);
     route.prepare?.(req);
     grantFullControl(req);
+    holdWhileOpen(phone, req, res);
     return 'open';
   };
 }

@@ -1,7 +1,6 @@
 /**
  * phoneFiles — the phone project browser's reads of `/api/files/*` (AASC-20).
- * Read-only by construction: there is no write, mkdir, delete, reveal or
- * open-external here, because a paired phone may call none of them.
+ * Changes are phoneFileOps.ts: a paired phone needs Full control for those.
  *
  * Unlike `ApiFileSystemProvider`, every call keeps the HTTP status, so a
  * refused path (a paired phone's plain 404) can be told apart from a server
@@ -24,6 +23,8 @@ export interface FileData {
   content?: string;
   binary?: boolean;
   streamable?: boolean;
+  /** The file's time, sent back with a save so a file changed since is not overwritten. */
+  mtimeMs?: number;
 }
 
 export interface NameHit {

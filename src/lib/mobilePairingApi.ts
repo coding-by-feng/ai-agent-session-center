@@ -3,6 +3,7 @@
 // These routes answer only the AASC page on this machine (loopback, loopback
 // Host, same-origin), so they are only ever called from the device panel when
 // this device is local.
+import { windowKey } from '@/lib/computersApi';
 import { readJson } from '@/lib/requestJson';
 import { readPushStatus, type PushStatus } from './phonePushStatus';
 
@@ -206,10 +207,11 @@ export async function renamePhone(id: string, label: string): Promise<void> {
   await readJson(res, 'Could not rename the phone');
 }
 
-/** Turn Full control on or off for one phone. */
+/** Turn Full control on or off for one phone. The desktop app's server takes "on" only from its own window. */
 export async function setFullControl(id: string, on: boolean): Promise<void> {
+  const key = await windowKey();
   const res = await fetch(`/api/mobile/devices/${encodeURIComponent(id)}/full-control`, {
-    method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ on }),
+    method: 'PUT', headers: { ...JSON_HEADERS, ...(key ? { 'X-AASC-Window': key } : {}) }, body: JSON.stringify({ on }),
   });
   await readJson(res, 'Could not change Full control');
 }

@@ -1,0 +1,93 @@
+/* Changing files on the phone (Dec 24 2026): the name form, the editor, the upload line. Tokens: phoneTokens.css. */
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ph-space-3);
+  padding: var(--ph-space-2) var(--ph-gutter) var(--ph-space-4);
+}
+
+.input {
+  width: 100%;
+  min-height: 48px;
+  margin: 0;
+  padding: 0 var(--ph-space-3);
+  box-sizing: border-box;
+  border: 1px solid var(--ph-separator);
+  border-radius: var(--ph-radius);
+  outline: none;
+  background: var(--ph-surface);
+  color: var(--ph-text);
+  font: inherit;
+  font-size: 16px; /* 16px keeps iOS from zooming the page on focus */
+}
+.input:focus { border-color: var(--ph-accent); }
+.input[aria-invalid='true'] { border-color: var(--ph-danger); }
+
+.error {
+  margin: 0;
+  padding: 0 var(--ph-gutter);
+  color: var(--ph-danger);
+  font-size: var(--ph-size-secondary);
+  overflow-wrap: break-word;
+}
+.form .error { padding: 0; }
+
+.foot { padding: var(--ph-space-3) var(--ph-gutter) var(--ph-space-4); }
+
+.picker { display: none; }
+
+.editor {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--ph-space-2);
+  min-height: 0;
+}
+
+.editorBar {
+  display: flex;
+  flex: none;
+  justify-content: space-between;
+  gap: var(--ph-space-2);
+  padding: var(--ph-space-2) var(--ph-gutter) 0;
+}
+
+.text {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: var(--ph-space-3) var(--ph-gutter) calc(var(--ph-space-4) + var(--ph-safe-bottom));
+  box-sizing: border-box;
+  border: 0;
+  border-top: 1px solid var(--ph-separator);
+  outline: none;
+  resize: none;
+  background: var(--ph-surface);
+  color: var(--ph-text);
+  font-family: var(--ph-font-mono);
+  font-size: 16px;
+  line-height: 1.5;
+  tab-size: 2;
+}
+.text:focus-visible { box-shadow: inset 0 2px 0 var(--ph-focus); }
+
+.upload {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--ph-space-2);
+  padding: var(--ph-space-1) var(--ph-space-1) var(--ph-space-1) var(--ph-gutter);
+  border-bottom: 1px solid var(--ph-separator);
+  font-size: var(--ph-size-secondary);
+  color: var(--ph-text);
+}
+.uploadName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.uploadPercent { flex: none; font-variant-numeric: tabular-nums; }

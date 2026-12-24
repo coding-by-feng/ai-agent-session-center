@@ -34,6 +34,11 @@ describe('remoteFileAccess', () => {
 });
 
 describe('rootFromRequest', () => {
+  it('answers nothing when the query and the body name different folders', () => {
+    expect(rootFromRequest({ query: { root: '/a/b' }, body: { root: '/c/d' }, path: '/files/trash' })).toBe('');
+    expect(rootFromRequest({ query: { root: '/a/b' }, body: { root: '/a/b' }, path: '/files/trash' })).toBe('/a/b');
+  });
+
   it('reads the project root from the query, else the body, else the absolute path of /files/resolve', () => {
     expect(rootFromRequest({ query: { root: '/a/b' }, body: undefined, path: '/files/list' })).toBe('/a/b');
     expect(rootFromRequest({ query: {}, body: { root: '/c/d' }, path: '/files/write' })).toBe('/c/d');

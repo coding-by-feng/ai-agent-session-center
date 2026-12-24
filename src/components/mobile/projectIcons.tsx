@@ -44,8 +44,6 @@ export const CameraIcon = (p: IconProps) => (
 
 export const BackIcon = (p: IconProps) => <Svg {...p}><polyline points="15 18 9 12 15 6" /></Svg>;
 
-export const ChevronIcon = (p: IconProps) => <Svg {...p}><polyline points="9 6 15 12 9 18" /></Svg>;
-
 export const SearchIcon = (p: IconProps) => (
   <Svg {...p}>
     <circle cx="11" cy="11" r="7" />
@@ -145,10 +143,3 @@ export const PlusIcon = (p: IconProps) => (
   </Svg>
 );
 
-export const DownloadIcon = (p: IconProps) => (
-  <Svg {...p}>
-    <path d="M12 3v12" />
-    <polyline points="7 10 12 15 17 10" />
-    <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
-  </Svg>
-);

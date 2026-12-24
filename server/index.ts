@@ -28,7 +28,7 @@ import { parseKeepAwakeMode } from './keepAwake.js';
 import { getPushSink } from './push/pushSink.js';
 import { canSeeSession, filterVisibleSessions } from './sessionVisibility.js';
 import { getAllSessions, getSession, getSessionIdByTerminalId, clearPendingRequest, loadSnapshot, saveSnapshot, startPeriodicSave, stopPeriodicSave, startPlanUsage, stopPlanUsage, startSessionRuntime, stopSessionRuntime, getSessionsForRespawn, reconnectSessionTerminal, clearSessionCentral, setSessionCentralName, setSessionHandsOff, setSessionAsleep, healSplitCard, setCodexStartupRetry, markSessionStartupFailed, setSessionGroupPrivate } from './sessionStore.js';
-import { createTerminal, consumePendingLink, writeWhenReady, isOpsTerminal, getForegroundProcess, getTerminalSessionId, getTerminals, getTerminalOutputTail, getTerminalOutputBuffer, writeToTerminal, onTerminalExit, closeTerminal, closeTerminalAndWait, isTmuxBackedTerminal, getTerminalShellPids, getTerminalGeometry, isLocalSshHost } from './sshManager.js';
+import { createTerminal, consumePendingLink, writeWhenReady, isOpsTerminal, getForegroundProcess, getTerminalSessionId, getTerminals, getTerminalOutputTail, getTerminalOutputBuffer, writeToTerminal, onTerminalExit, closeTerminal, closeTerminalAndWait, isTmuxBackedTerminal, getTerminalShellPids, getTerminalGeometry, isLocalSshHost, localTmuxHolders } from './sshManager.js';
 import { WS_TYPES } from './constants.js';
 import type { Session } from '../src/types/session.js';
 import { closeDb, markStaleSessionsEnded, getPromptUsesSince, getSkillCallsSince, getSessionQueue, getProjectActivity, dbHandle, getAgendaTaskById, getAllAgendaTasks, upsertAgendaTask, deleteAgendaTask, getArchivedSharedSessions, getMobileDevice, isSharedArchivedRow } from './db.js';
@@ -144,6 +144,7 @@ import { workingProjectPaths } from './cloud/agentWork.js';
 import { createProjectTransferWiring, secureChannel } from './projectTransfer/wiring.js';
 import { createFullControlWiring } from './mobile/fullControlWiring.js';
 import { createPhoneFullGate } from './mobile/phoneFullGate.js';
+import { phoneMayAttachTmux } from './mobile/phoneTmux.js';
 import { createPeerControlWiring } from './peerControl/wiring.js';
 import { createComputersWiring } from './computersRouter.js';
 import { peerAccess, setPeerAccess, type PeerAccess } from './peers/peerAccess.js';
@@ -914,6 +915,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     // The last phone push's outcome, for the devices panel (Dec 24 2026).
     pushStatus: () => pushNotifier.status(),
     fullControl: fullControl.control,
+    windowKey: options.computersWindowKey ?? null,
     isPasswordEnabled: deviceRoutesNeedPassword,
     // On unless server-config.json "phonePairing": false or AASC_PHONE_PAIRING=0.
     pairingOffered: () => isPhonePairingOffered(config, process.env),
@@ -1081,6 +1083,12 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
       .filter((s) => (s.sshHost || 'localhost') === 'localhost')
       .map((s) => s.projectPath)
       .filter(Boolean);
+  const phoneMayAttachLocalTmux = (name: string): boolean => phoneMayAttachTmux(
+    name,
+    localTmuxHolders().map((h) => ({ name: h.name, sessionId: h.sessionId ?? getSessionIdByTerminalId(h.terminalId) })),
+    (sessionId) => canSeeSession(false, getSession(sessionId)),
+  );
+  app.locals.phoneMayAttachTmux = phoneMayAttachLocalTmux;
   const phoneFullGate = createPhoneFullGate({
     control: fullControl.control,
     isEncrypted: secureChannel,
@@ -1088,6 +1096,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     isOpsTerminal,
     foregroundProcess: getForegroundProcess,
     enabledClis: () => config.enabledClis ?? [],
+    mayAttachTmux: phoneMayAttachLocalTmux,
   });
   const phoneProfile = createPhoneProfile({
     full: phoneFullGate,
@@ -1737,6 +1746,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
       transcriptWatch.close();
       stopMqReader();
       stopTokenCleanup();
+      fullControl.control.flush();
       // Save final snapshot before exiting
       try { saveSnapshot(getMqOffset()); } catch { /* best effort */ }
       // Each terminal's screen, so the next start shows it before its CLI resumes (scrollbackStore.ts).

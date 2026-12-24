@@ -211,8 +211,10 @@ async function handleUpload(req: Request, res: Response, deps: FileTransferDeps)
 
 interface ArchiveEntry { abs: string; name: string; dir: boolean }
 
-/** Every file and empty folder under `top` (symlinks left out), or null past `cap` entries. */
-export async function listArchiveEntries(top: string, cap = MAX_ARCHIVE_ENTRIES): Promise<ArchiveEntry[] | null> {
+/** Every file and empty folder under `top` (symlinks and what `keep` refuses left out), or null past `cap` entries. */
+export async function listArchiveEntries(
+  top: string, cap = MAX_ARCHIVE_ENTRIES, keep: (abs: string) => boolean = () => true,
+): Promise<ArchiveEntry[] | null> {
   const out: ArchiveEntry[] = [];
   const walk = async (absDir: string, rel: string): Promise<boolean> => {
     let items: Dirent[];
@@ -225,6 +227,7 @@ export async function listArchiveEntries(top: string, cap = MAX_ARCHIVE_ENTRIES)
     for (const item of items) {
       if (item.isSymbolicLink()) continue;
       const abs = join(absDir, item.name);
+      if (!keep(abs)) continue;
       const name = rel ? `${rel}/${item.name}` : item.name;
       if (item.isDirectory()) {
         if (!(await walk(abs, name))) return false;
@@ -286,9 +289,14 @@ async function handleArchive(req: Request, res: Response, deps: FileTransferDeps
   if (!info) { res.status(404).json({ error: 'Folder not found' }); return; }
   if (!info.isDirectory()) { res.status(400).json({ error: 'Not a folder' }); return; }
 
-  const entries = await listArchiveEntries(full);
+  await sendFolderZip(res, full, relPath);
+}
+
+/** One folder as "<name>.zip". `keep`: a phone's zip leaves out what it may not read (phoneFolderKeep). */
+export async function sendFolderZip(res: Response, full: string, what: string, keep?: (abs: string) => boolean): Promise<void> {
+  const entries = await listArchiveEntries(full, MAX_ARCHIVE_ENTRIES, keep);
   if (!entries) { res.status(413).json({ error: `More than ${MAX_ARCHIVE_ENTRIES} files in this folder`, code: 'too_many' }); return; }
-  await sendZip(res, entries, `${basename(full) || 'project'}.zip`, relPath);
+  await sendZip(res, entries, `${basename(full) || 'project'}.zip`, what);
 }
 
 /** Streams `entries` as a .zip named `fileName`; `what` names it in the log. */

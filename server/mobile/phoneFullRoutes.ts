@@ -7,11 +7,16 @@
 // Never here, whatever the switch says: showing unshared sessions, approving phones and computers, the dashboard
 // password, the Mac's cloud sign-in, team invites and sharing the Mac with a team, saved API keys, hooks, updating
 // or resetting AASC, deleting files for good. Those stay on the Mac.
+//
+// These limits keep a phone from doing such things by its buttons. They don't contain someone who holds the unlocked
+// phone: Commands is a shell, and a shell reads and runs what this Mac's user can.
 
 import { homedir } from 'node:os';
-import { isAbsolute, resolve } from 'node:path';
+import { basename, isAbsolute, resolve } from 'node:path';
 import type { Request } from 'express';
 import { reconstructPermissionFlags } from '../config.js';
+import { rootFromRequest } from '../fileRoots.js';
+import { isLocalSshHost } from '../sshManager.js';
 import { isAgentProcessName, phoneClisFor, phoneLaunchLine, phoneMayRead, PHONE_LAUNCH_FIELDS, PHONE_START_MODES } from './phoneProfile.js';
 
 export interface FullRouteDeps {
@@ -21,6 +26,8 @@ export interface FullRouteDeps {
   /** What runs in front in a terminal (sshManager getForegroundProcess); omitted: unknown. */
   foregroundProcess?(terminalId: string): string | null;
   enabledClis?(): readonly string[];
+  /** May a phone attach to this tmux session of this Mac (phoneTmux.ts)? Omitted: none. */
+  mayAttachTmux?(name: string): boolean;
 }
 
 export interface FullRoute {
@@ -78,9 +85,12 @@ function namedPaths(req: Request): string[] | null {
 
 /** The project and every path in it must be ones the phone may read: a shared project's, never a secret. */
 function fileCheck(req: Request, _path: string, deps: FullRouteDeps): string | null {
-  const root = one(req.query.root) || one(bodyOf(req).root);
+  // Both the query and the body can name a root; when they differ this is '' (fileRoots.ts).
+  const root = rootFromRequest({ query: req.query as Record<string, unknown>, body: req.body, path: '' });
   const paths = namedPaths(req);
   if (!root || !isAbsolute(root) || !paths) return 'outside shared projects';
+  // Replacing removes what was there for good, whole folders too.
+  if (bodyOf(req).exists === 'replace' && Array.isArray(bodyOf(req).items)) return 'it can’t replace what is there';
   const shared = deps.sharedProjectPaths();
   const home = deps.home ?? homedir();
   const targets = [root, ...paths.map((p) => resolve(root, p.replace(/^[/\\]+/, '')))];
@@ -89,7 +99,8 @@ function fileCheck(req: Request, _path: string, deps: FullRouteDeps): string | n
 
 const fileDetail = (req: Request): string => {
   const paths = namedPaths(req) ?? [];
-  return `${paths.slice(0, 2).join(' → ')}${paths.length > 2 ? ` and ${paths.length - 2} more` : ''}`;
+  const root = rootFromRequest({ query: req.query as Record<string, unknown>, body: req.body, path: '' });
+  return `${basename(root)}: ${paths.slice(0, 2).join(' → ')}${paths.length > 2 ? ` and ${paths.length - 2} more` : ''}`;
 };
 
 const files = (method: string, path: string, action?: string): FullRoute => route(method, path, { check: fileCheck, action, detail: fileDetail });
@@ -113,9 +124,28 @@ function isFullLaunch(req: Request, _path: string, deps: FullRouteDeps): boolean
 
 const isClaudeCommand = (command: unknown): boolean => /^claude(?:\s|$)/.test(one(command).trim());
 
+/** Each agent's ways to reopen an earlier conversation. Codex's `-c` sets an option, so only its words count. */
+const REOPENS: Readonly<Record<string, RegExp>> = {
+  claude: /^(?:-[a-z]*[cr]|--(?:continue|resume|from-pr|teleport|session-id)(?:=.*)?)$/,
+  codex: /^(?:resume|fork)$/,
+  opencode: /^(?:-[cs]|--(?:continue|session|fork)(?:=.*)?)$/,
+  agy: /^(?:-c|--(?:continue|conversation)(?:=.*)?)$/,
+};
+
+/** Would this line reopen a conversation? It may be an unshared session's, and the new card would be shared. */
+function reopensConversation(command: string): boolean {
+  const words = command.trim().split(/\s+/);
+  const at = words.findIndex((w) => Object.hasOwn(REOPENS, basename(w)));
+  return at >= 0 && words.slice(at + 1).some((w) => REOPENS[basename(words[at])].test(w));
+}
+
 /** A run mode belongs to Claude: for another command it would be silently lost. */
-function launchCheck(req: Request): string | null {
-  const { permissionMode, command } = bodyOf(req);
+function launchCheck(req: Request, _path: string, deps: FullRouteDeps): string | null {
+  const { permissionMode, command, host, tmuxSession } = bodyOf(req);
+  if (isLocalSshHost(one(host).trim() || undefined)) {
+    if (tmuxSession !== undefined && !deps.mayAttachTmux?.(one(tmuxSession))) return 'that tmux session isn’t shared';
+    if (reopensConversation(one(command))) return 'reopen a session from History instead';
+  }
   return permissionMode === undefined || permissionMode === 'default'
     || (isClaudeCommand(command) && (permissionMode === 'bypassPermissions' || PHONE_START_MODES.has(permissionMode))) ? null : 'Only Claude has this run mode';
 }
@@ -130,7 +160,9 @@ function prepareLaunch(req: Request): void {
 
 function launchDetail(req: Request): string {
   const body = bodyOf(req);
-  return [one(body.command), one(body.host) && `on ${one(body.host)}`, one(body.workingDir) && `in ${one(body.workingDir)}`].filter(Boolean).join(' ');
+  const mode = one(body.permissionMode);
+  return [one(body.command), mode && mode !== 'default' && `(${mode === 'bypassPermissions' ? 'Bypass permissions' : mode})`,
+    one(body.tmuxSession) && `tmux ${one(body.tmuxSession)}`, one(body.host) && `on ${one(body.host)}`, one(body.workingDir) && `in ${one(body.workingDir)}`].filter(Boolean).join(' ');
 }
 
 // ── The table ────────────────────────────────────────────────────────────────

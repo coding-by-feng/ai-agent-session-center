@@ -1,7 +1,7 @@
 // test/filesStreamRoute.test.ts — the real /api/files/read and /api/files/stream routes over sparse
 // files (no 150 MB is written to disk): media past 100 MB opens and streams by Range, a PDF past
 // 100 MB is still refused, and a Range that names no byte gets 416 (fileStreamPolicy.ts, Nov 5 2026).
-import { closeSync, mkdtempSync, openSync, readdirSync, realpathSync, rmSync, ftruncateSync, writeSync } from 'node:fs';
+import { closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, realpathSync, rmSync, ftruncateSync, writeFileSync, writeSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -131,6 +131,16 @@ describe('/api/files/stream?download=1', () => {
     }
     await new Promise((r) => setTimeout(r, 300));
     expect(openFds() - before).toBeLessThan(3);
+  });
+
+  it('sends a folder as a .zip, and never without the flag (Dec 24 2026)', async () => {
+    mkdirSync(join(tmp, 'folder'));
+    writeFileSync(join(tmp, 'folder', 'a.txt'), 'hi');
+    const res = await fetch(download('/folder'));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-disposition')).toContain('folder.zip');
+    expect(Buffer.from(await res.arrayBuffer()).subarray(0, 2).toString()).toBe('PK');
+    expect((await fetch(url('stream', '/folder'))).status).toBe(400);
   });
 
   it('still refuses a path outside the root', async () => {

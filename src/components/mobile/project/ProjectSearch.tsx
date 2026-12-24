@@ -13,7 +13,6 @@ import { searchNames, searchText, type NameHit, type TextHit } from '@/lib/phone
 import { fileErrorText, normalizeRel, parentRel } from '@/lib/phoneProject';
 import Highlighted from './Highlighted';
 import type { SearchMode, SearchState } from './searchState';
-import { ChevronIcon } from '../projectIcons';
 import styles from '@/styles/modules/PhoneProject.module.css';
 
 const NAME_DEBOUNCE_MS = 350;
@@ -154,7 +153,6 @@ export default function ProjectSearch({
                         <span className={styles.rowName}>{hit.name}</span>
                         <span className={styles.rowMeta}>{parentRel(path) === '/' ? 'Project folder' : parentRel(path).slice(1)}</span>
                       </span>
-                      {isDir && <ChevronIcon className={styles.rowChevron} />}
                     </button>
                   </li>
                 );

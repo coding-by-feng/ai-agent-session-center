@@ -392,6 +392,8 @@ let fullMacs = """
 """
 expect(FullControlRules.macs(origin: "http://100.101.102.103:3333", savedMacs: fullMacs).map(\.id) == ["mac-aaaa", "mac-bbbb"], "both rows of one Mac, not one still waiting")
 expect(FullControlRules.macs(origin: "http://100.101.102.104:3333", savedMacs: fullMacs).isEmpty, "another address")
+expect(FullControlRules.isEncrypted("https://192.168.1.5:3443") && FullControlRules.isEncrypted("http://100.101.102.103:3333") && FullControlRules.isEncrypted("http://mac.tail1.ts.net:3333"), "TLS and Tailscale")
+expect(!FullControlRules.isEncrypted("http://192.168.1.5:3333") && !FullControlRules.isEncrypted("http://100.10.1.1:3333") && !FullControlRules.isEncrypted("http://100.64.evil.example") && !FullControlRules.isEncrypted(nil), "no plain http at home")
 let fullEntry = "{\"deviceId\":\"dev-1234\",\"deviceToken\":\"token-1\"}"
 expect(FullControlRules.token(fullEntry, device: "dev-1234") == "token-1", "this phone's key")
 expect(FullControlRules.token(fullEntry, device: "dev-9999") == nil && FullControlRules.token(nil, device: "dev-1234") == nil, "another phone's row")

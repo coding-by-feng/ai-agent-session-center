@@ -7,6 +7,7 @@ import { secureChannel } from '../projectTransfer/wiring.js';
 import { getForegroundProcess } from '../sshManager.js';
 import { closePhoneShells, setPhoneShellRule } from '../wsManager.js';
 import { createFullControl, type FullControl } from './fullControl.js';
+import { dropArriving } from './fullControlGrant.js';
 import { createFullControlRouter } from './fullControlRouter.js';
 import { createShellLines, setShellLines } from './shellLines.js';
 
@@ -15,6 +16,7 @@ export function createFullControlWiring(proofFor: (deviceId: string, nonce: stri
     proofFor,
     onLocked: (deviceId) => {
       closePhoneShells(deviceId);
+      dropArriving(deviceId);
       lines.forget(deviceId);
     },
   });

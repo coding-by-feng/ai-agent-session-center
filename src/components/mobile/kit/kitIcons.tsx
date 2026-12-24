@@ -66,6 +66,8 @@ export const ChevronRightIcon = (p: IconProps) => <Svg size={18} {...p}><polylin
 
 export const ChevronLeftIcon = (p: IconProps) => <Svg size={26} strokeWidth="2.2" {...p}><polyline points="15 5 8 12 15 19" /></Svg>;
 
+export const PlusIcon = (p: IconProps) => <Svg {...p}><path d="M12 5v14M5 12h14" /></Svg>;
+
 export const EllipsisIcon = (p: IconProps) => (
   <Svg {...p}>
     <circle cx="5.5" cy="12" r="1.4" fill="currentColor" stroke="none" />

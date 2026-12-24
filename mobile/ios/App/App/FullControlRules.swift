@@ -39,8 +39,9 @@ enum FullControlRules {
     }
 
     /// The paired Macs saved at `origin` (LiveActivityRules.macName's rule), each with the entry its key is kept under.
+    /// Never for a page over plain http on the home network: whoever sits between could pass the question on.
     static func macs(origin: String?, savedMacs json: String?) -> [Mac] {
-        guard let json, let data = json.data(using: .utf8),
+        guard isEncrypted(origin), let json, let data = json.data(using: .utf8),
               let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
         return rows.compactMap { row in
             guard let id = row["id"] as? String, matches(id, "[A-Za-z0-9-]{8,64}"), row["status"] as? String == "active",
@@ -48,6 +49,16 @@ enum FullControlRules {
                   let name = LiveActivityRules.macName(origin: origin, savedMacs: String(data: one, encoding: .utf8)) else { return nil }
             return Mac(id: id, name: name)
         }
+    }
+
+    /// HTTPS, or Tailscale, which encrypts by itself: 100.64.0.0/10 and *.ts.net (server/networkInfo.ts).
+    static func isEncrypted(_ origin: String?) -> Bool {
+        guard let origin, let url = URLComponents(string: origin), let host = url.host?.lowercased() else { return false }
+        if url.scheme == "https" { return true }
+        if host.hasSuffix(".ts.net") { return true }
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false).map { UInt8($0) }
+        guard parts.count == 4, let first = parts[0], let second = parts[1], parts[2] != nil, parts[3] != nil else { return false }
+        return first == 100 && (64...127).contains(second)
     }
 
     /// The device token out of a kept entry (savedMacs.ts writeMacCredentials), only when it is `device`'s.

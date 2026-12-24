@@ -118,6 +118,8 @@ export function createFileOpsRouter(deps: FileOpsDeps): Router {
         await mkdir(dirname(dst), { recursive: true });
         // The folder may have been created just now: check it again on its real path.
         if (!(await insideRealRoot(root, dirname(dst)))) throw new OpError('outside', 'Outside the project');
+        // Replacing a folder that holds the source would remove the source with it.
+        if (mode === 'replace' && dst !== src && within(src, dst)) throw new OpError('into_itself', 'It is inside the folder it would replace');
         dst = await landing(dst, dst === src ? 'rename' : mode);
         if (kind === 'move') await moveAcross(src, dst);
         else await cp(src, dst, { recursive: true, errorOnExist: true, force: false, verbatimSymlinks: true });

@@ -44,13 +44,17 @@ interface RootRequest { query: Record<string, unknown>; body: unknown; path: str
 
 const first = (v: unknown): string => (Array.isArray(v) ? String(v[0] ?? '') : typeof v === 'string' ? v : '');
 
-/** The folder a Files request works in: `root` from the query or the body; `/files/resolve` names an absolute path. */
+/**
+ * The folder a Files request works in: `root` from the query or the body; `/files/resolve` names an absolute path.
+ * '' (refused by every check) when the two name different folders: some routes read one, some the other, so a check
+ * of either alone could be led past (security review, Dec 24 2026).
+ */
 export function rootFromRequest(req: RootRequest): string {
   const fromQuery = first(req.query.root);
-  if (fromQuery) return fromQuery;
   const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
   const fromBody = first(body.root);
-  if (fromBody) return fromBody;
+  if (fromQuery && fromBody && fromQuery !== fromBody) return '';
+  if (fromQuery || fromBody) return fromQuery || fromBody;
   if (req.path === '/files/resolve') return first(req.query.path);
   return '';
 }

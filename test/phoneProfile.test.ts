@@ -63,7 +63,7 @@ vi.mock('../server/queueImages.js', async (importOriginal) => {
 import express from 'express';
 import { createServer, type Server } from 'http';
 import {
-  phoneRuleFor, phoneLaunchRefusal, phoneMayRead, phoneProjectRoot, createPhoneProfile, isAgentProcessName,
+  phoneRuleFor, phoneLaunchRefusal, phoneFolderKeep, phoneMayRead, phoneProjectRoot, createPhoneProfile, isAgentProcessName,
   phoneFloatingRefusal, PHONE_UPLOADS_PER_MINUTE, filterPhoneKnownProjects,
 } from '../server/mobile/phoneProfile.js';
 import { isQueueImageId } from '../server/queueImages.js';
@@ -487,6 +487,12 @@ describe('phoneMayRead', () => {
     expect(phoneMayRead(join(project, 'keys', 'id_ed25519'), [project], home)).toBe(false);
     expect(phoneMayRead(join(project, '.aws', 'credentials'), [project], home)).toBe(false);
     expect(phoneMayRead('relative/path', [project], home)).toBe(false);
+  });
+
+  it('leaves the same files out of a folder’s zip (Dec 24 2026)', () => {
+    const keep = phoneFolderKeep(project, home);
+    expect(['README.md', join('src', 'a.ts')].every((p) => keep(join(project, p)))).toBe(true);
+    for (const p of ['.env', join('src', '.env.local'), join('.git', 'config'), 'server.pem', 'app.sqlite']) expect(keep(join(project, p)), p).toBe(false);
   });
 
   it('ignores case when it checks secrets folders', () => {

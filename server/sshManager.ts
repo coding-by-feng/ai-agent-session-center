@@ -810,6 +810,8 @@ export function createTerminal(config: TerminalConfig, wsClient: WebSocket | nul
           } else if (config.useTmux) {
             // Wrap command in a new tmux session
             const tmuxName = `claude-${Date.now().toString(36)}`;
+            const own = terminals.get(terminalId);
+            if (own) own.tmuxName = tmuxName;
             let innerCmd = local ? '' : `cd '${shellEscapeSingleQuote(workDir)}' && `;
             // Export terminal ID for hook matching: env doesn't cross SSH, and locally a tmux server gives the CLI
             // its own environment (the first PTY's, or one AASC never started), not this PTY's — a hook without
@@ -1234,6 +1236,14 @@ export function getTerminalRelaunchSettings(terminalId: string): { apiKey?: stri
 export function isTmuxBackedTerminal(terminalId: string): boolean {
   const config = terminals.get(terminalId)?.config;
   return !!(config?.tmuxSession || config?.useTmux);
+}
+
+/** The tmux sessions of this Mac that AASC's own terminals hold, each with its card. */
+export function localTmuxHolders(): Array<{ name: string; sessionId: string | null; terminalId: string }> {
+  return [...terminals].flatMap(([terminalId, { config, tmuxName, sessionId }]) => {
+    const name = config.tmuxSession ?? tmuxName;
+    return name && isLocal(config.host) ? [{ name, sessionId, terminalId }] : [];
+  });
 }
 
 export function linkSession(terminalId: string, sessionId: string): void {
