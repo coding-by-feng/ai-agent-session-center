@@ -149,7 +149,8 @@
 .entryActions { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .entryActions:empty { display: none; }
 .handle,
-.callBtn {
+.callBtn,
+.termBtn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -172,10 +173,19 @@
   color: var(--text-primary);
 }
 .callBtn:hover { background: var(--bg-subtle-strong); }
+/* Terminal: quieter than Call (no fill), the same pill. */
+.termBtn {
+  border: 1px solid var(--border-subtle-strong);
+  background: transparent;
+  color: var(--text-secondary);
+}
+.termBtn:hover { background: var(--bg-subtle); color: var(--text-primary); }
 .handle:active,
-.callBtn:active { filter: brightness(0.92); }
+.callBtn:active,
+.termBtn:active { filter: brightness(0.92); }
 .handle:focus-visible,
-.callBtn:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 2px; }
+.callBtn:focus-visible,
+.termBtn:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 2px; }
 .callBtn:disabled { opacity: 0.5; cursor: not-allowed; }
 
 /* ── Descendant tree ── */
@@ -296,6 +306,7 @@
   .viewBtn,
   .handle,
   .callBtn,
+  .termBtn,
   .treeBtn,
   .more { min-height: 44px; }
 }
