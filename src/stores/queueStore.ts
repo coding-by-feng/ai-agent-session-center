@@ -10,6 +10,8 @@ import { unmergeableReason } from '@/lib/queueMergeDraft';
 import { cutOffMark, isSending } from '@/lib/queueStep';
 import { DEFAULT_MAX_RETRIES } from '@/lib/resumeWatchdog';
 import { isAsked } from '@/stores/queueAskStore';
+import { useSessionStore } from '@/stores/sessionStore';
+import { useWsStore } from '@/stores/wsStore';
 import type { ChainExecState, ChainStep, ExcludeWindow, QueueImageAttachment, QueueItem, QueueItemSend, QueueItemType } from '@/types/queue';
 
 export type {
@@ -499,6 +501,26 @@ function forgetSessionIfGone(sessionId: string): void {
   _installedAutomationByRemote.delete(sessionId);
 }
 
+/** Sessions whose queue the Mac wouldn't save from here because it doesn't show them to this device (a 404). */
+const _notShown = new Set<string>();
+
+/**
+ * A phone keeps the queues it once saw. When a session is no longer shared with it, the Mac refuses that queue every
+ * time, and the phone offered it again on every start (312 refusals in one day's log, Dec 24 2026). The Mac has the
+ * queue, so this copy goes. Only once the session list says that the session isn't there: just after the Mac's restart
+ * a session can be missing for a moment.
+ */
+function dropQueuesNotShown(): void {
+  if (_notShown.size === 0 || !useWsStore.getState().snapshotReceived) return;
+  const cards = useSessionStore.getState().sessions;
+  const gone = [..._notShown].filter((id) => !cards.has(id));
+  _notShown.clear();
+  if (gone.length === 0) return;
+  const { queues, automation } = useQueueStore.getState();
+  const without = <T>(map: Map<string, T>) => new Map([...map].filter(([id]) => !gone.includes(id)));
+  useQueueStore.setState({ queues: without(queues), automation: without(automation) });
+}
+
 /**
  * A queue left the store: its session took another id, or its new card has it. Nothing is saved under the id it leaves.
  * The Mac moves or drops its own copy, and would take an empty list for the queue the session has now.
@@ -563,6 +585,12 @@ function putQueue(
       // The session can have taken another id while this was on its way.
       applyStaleAnswer(queueIdNow(sessionId), answer as StaleAnswer | null);
       return 'stale';
+    }
+    if (res.status === 404) {
+      settlePush(sessionId, push, false);
+      _notShown.add(sessionId);
+      dropQueuesNotShown();
+      return 'lost';
     }
     const tooLarge = res.status === 400 || res.status === 413;
     if (tooLarge) _tooLarge.set(sessionId, items);
@@ -1437,6 +1465,11 @@ export const useQueueStore = create<QueueState>((set, get) => ({
 // ---------------------------------------------------------------------------
 // Persist subscription: write queue changes to IndexedDB
 // ---------------------------------------------------------------------------
+
+// A queue refused before the session list arrived is looked at once it has.
+useWsStore.subscribe((state, before) => {
+  if (state.snapshotReceived && !before.snapshotReceived) dropQueuesNotShown();
+});
 
 /** Track the previous queues map to detect which sessions changed. */
 let _prevQueues: Map<string, QueueItem[]> = new Map();
