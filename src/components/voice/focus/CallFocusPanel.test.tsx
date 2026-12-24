@@ -1,6 +1,6 @@
 // CallFocusPanel.test.tsx — the calls focus panel (Dec 24 2026, voice-ui-spec Part 5). Store seeded directly.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import type { Session } from '@/types';
 import { useVoiceCallStore, resetVoiceCallsForTests, type DesktopCall } from '@/stores/voiceCallStore';
@@ -79,6 +79,30 @@ describe('CallFocusPanel', () => {
     expect(openCallSession).toHaveBeenCalledWith('kid');
     fireEvent.click(screen.getByRole('button', { name: /^pin, .*Open it$/ }));
     expect(openCallSession).toHaveBeenLastCalledWith('pin');
+  });
+
+  it('every card jumps to its session’s TERMINAL tab, in a call or pinned, in both views (asked on a call, Dec 24 2026)', () => {
+    setup();
+    for (const id of ['live', 'paused', 'pin']) {
+      openCallSession.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: `Open ${id}’s terminal` }));
+      expect(openCallSession).toHaveBeenCalledWith(id, 'terminal');
+    }
+    expect(switchTo).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'A list (☰)' }));
+    openCallSession.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Open live’s terminal' }));
+    expect(openCallSession).toHaveBeenCalledWith('live', 'terminal');
+  });
+
+  it('a waiting card keeps Handle as its way to the terminal, with no second terminal button', () => {
+    setup();
+    act(() => {
+      useSessionStore.setState((st) => ({ sessions: new Map(st.sessions).set('pin', s('pin', { pinned: true, status: 'approval' } as Partial<Session>)) }));
+    });
+    expect(screen.queryByRole('button', { name: 'Open pin’s terminal' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Handle what pin asks' }));
+    expect(openCallSession).toHaveBeenCalledWith('pin', 'terminal');
   });
 
   it('a pinned session not in a call offers 📞 Call, which starts one', () => {

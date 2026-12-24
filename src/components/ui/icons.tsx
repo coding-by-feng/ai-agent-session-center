@@ -611,6 +611,17 @@ export function QueueBadgeIcon(props: IconProps) {
   );
 }
 
+/** Terminal window with a prompt — open a session's TERMINAL tab (Dec 24 2026: the calls focus panel). Not the
+ *  chat bubble or the eye (peek). */
+export function TerminalIcon(props: IconProps) {
+  return (
+    <svg {...svg(13, '0 0 24 24', props)}>
+      <rect x="3" y="4.5" width="18" height="15" rx="2.5" stroke="currentColor" strokeWidth="2" />
+      <path d="M7 10l3 2.5L7 15M12.5 15H17" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 /** Phone handset — a voice call (Dec 9 2026: the LIVE card's and the header's 📞). Filled while that call is live. */
 export function PhoneIcon({ filled = false, ...props }: IconProps & { filled?: boolean }) {
   return (
