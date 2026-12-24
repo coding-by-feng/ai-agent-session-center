@@ -11,6 +11,8 @@ export interface FullRouteDeps {
   enabledClis?(): readonly string[];
   /** May a phone attach to this tmux session of this Mac (phoneTmux.ts)? Omitted: none. */
   mayAttachTmux?(name: string): boolean;
+  /** Is this session a central's card? Omitted: none is. */
+  isCentral?(sessionId: string): boolean;
 }
 
 export interface FullRoute {

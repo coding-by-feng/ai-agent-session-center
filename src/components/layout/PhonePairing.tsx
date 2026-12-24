@@ -81,7 +81,8 @@ const COPIED_MS = 2000;
 const ACCESS_DETAIL =
   'Paired phones and tablets can watch and drive shared sessions, start Claude or Codex in a folder in your home folder, and read files '
   + 'in shared projects. They can’t run other commands, change files or change this Mac’s settings '
-  + 'unless you turn on Full control for one. It then asks for Face ID, a fingerprint or its passcode, and again after 10 minutes.';
+  + 'unless you turn on Full control for one. It then asks for Face ID, a fingerprint or its passcode, and again after 10 minutes. '
+  + 'With it, the phone also reaches projects you haven’t shared.';
 
 const PLATFORM_NAME: Record<PairedPhone['platform'], string> = { ios: 'iPhone', android: 'Android', desktop: 'Computer' };
 /** Words that already tell the platform when they appear in a phone's name (an iPad pairs as `ios` too). */

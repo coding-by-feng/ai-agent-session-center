@@ -54,11 +54,13 @@ import { createSessionKeysRouter } from './sessionKeysRouter.js';
 import { createSessionInterruptRouter } from './sessionInterruptRouter.js';
 import type { PromptSubmitter } from './promptSubmit.js';
 import { centralEscBook } from './mcp/escHold.js';
-import { clearTerminalOutput, getForegroundProcess, isLocalSshHost, readTerminalScreenCells } from './sshManager.js';
+import { clearTerminalOutput, getForegroundProcess, readTerminalScreenCells } from './sshManager.js';
+import { isThisMachineHost } from './thisMachine.js';
 import { isSendPending, noteTerminalWrite, noteTypedInput, peekInputBox, takeInputBox, typedImagePaths, type TakeRefusal, type TakenImage } from './inputBoxCapture.js';
 import { readClaudeImage } from './claudeImageCache.js';
 import { isAgentProcessName, launchFolderDecision, phoneFolderKeep } from './mobile/phoneProfile.js';
-import { hasFullControl } from './mobile/fullControlGrant.js';
+import { hasFullControl, mayManageMac } from './mobile/fullControlGrant.js';
+import { isCentralCard } from './mobile/phoneFullSettings.js';
 import { notePhoneShellInput } from './mobile/shellLines.js';
 import { terminalHeard } from './heardTerminals.js';
 import { QUEUE_IMAGES_DIR, queueImageId, saveQueueImages } from './queueImages.js';
@@ -186,6 +188,12 @@ function requireLocalOnly(req: Request, res: Response, next: NextFunction): void
   res.status(404).json({ error: 'Not found' });
 }
 
+/** This Mac, or a phone with Full control on a route its table opened (mobile/phoneFullRoutes.ts). */
+function requireMacManager(req: Request, res: Response, next: NextFunction): void {
+  if (mayManageMac(req)) { next(); return; }
+  res.status(404).json({ error: 'Not found' });
+}
+
 function remoteCanSeeSessionId(sessionId: unknown): boolean {
   return typeof sessionId === 'string' && sessionId !== '' && canSeeSession(false, getSession(sessionId));
 }
@@ -243,6 +251,8 @@ export function requireVisibleSession(req: Request, res: Response, next: NextFun
   if (fixedGate) { fixedGate(req, res, next); return; }
   const id = str(req.params.id);
   if (canSeeSession(false, getSession(id))) { next(); return; }
+  // Full control stops a central that isn't shared (mobile/phoneFullSettings.ts), and does nothing else to it.
+  if (hasFullControl(req) && req.method === 'POST' && req.path === '/kill' && isCentralCard(getSession(id))) { next(); return; }
   // Dec 19 2026 (plan D12): Resume of an archived session that was shared when archived. Its card is gone from
   // memory, so only its row can say so; nothing else about a session that is not live passes here.
   if (req.method === 'POST' && req.path === '/resume' && !getSession(id) && sharedArchivedRow(id)) { next(); return; }
@@ -331,16 +341,6 @@ try {
 
 function isLocalHost(host: string): boolean {
   return !host || LOCAL_HOSTS.has(host);
-}
-
-/**
- * Does this host name this machine, however it is spelled (case, a trailing dot, any 127.x, a mapped IPv4)?
- * The remote folder rule (F-1) uses it, so `LocalHost` or the Mac's own LAN address is never an SSH way round.
- */
-const LOCAL_HOSTS_LOWER = new Set([...LOCAL_HOSTS].map((h) => h.toLowerCase()));
-function isThisMachineHost(host: string): boolean {
-  const h = host.trim().toLowerCase().replace(/\.$/, '').replace(/^\[|\]$/g, '').replace(/^::ffff:/, '');
-  return !h || LOCAL_HOSTS_LOWER.has(h) || /^127\./.test(h);
 }
 
 /**
@@ -1001,14 +1001,14 @@ const keepAwakeState = () => ({
 
 /**
  * Keep this computer awake (AASC-16; three modes and saved since Nov 27 2026). This computer only: it
- * changes how the machine sleeps, which no remote device may decide (the phone profile refuses it too).
+ * changes how the machine sleeps, which no remote device may decide but a phone with Full control.
  * The mode is saved in server-config.json so a server with no window keeps it across restarts.
  */
-router.get('/config/keep-awake', requireLocalOnly, (_req: Request, res: Response) => {
+router.get('/config/keep-awake', requireMacManager, (_req: Request, res: Response) => {
   res.json({ success: true, data: keepAwakeState() });
 });
 
-router.post('/config/keep-awake', requireLocalOnly, (req: Request, res: Response) => {
+router.post('/config/keep-awake', requireMacManager, (req: Request, res: Response) => {
   const body = validateBody(keepAwakeSchema, req.body, res);
   if (!body) return;
   // The older switch's on (a desktop window, a central's aasc_set_keep_awake) never lowers Always to busy.
@@ -2290,7 +2290,8 @@ router.post('/sessions/:id/kill', async (req: Request, res: Response) => {
   // A person at a paired computer's window (`peer:`, peer control Part A, Dec 19 2026) gets the same rule: a peer
   // that sees only shared sessions must never reach a process by a pid scan that can match an unshared one.
   const killerId = clientIdFromRequest(req);
-  const fromCentral = killerId.startsWith(MCP_CLIENT_PREFIX) || killerId.startsWith('peer:');
+  const fromCentral = killerId.startsWith(MCP_CLIENT_PREFIX) || killerId.startsWith('peer:')
+    || (hasFullControl(req) && isCentralCard(mem)); // A phone's Stop on a central: the same careful way.
   if (fromCentral) {
     const refusal = centralKillRefusal(sessionId, mem, body.expectTerminalId);
     if (refusal) {
@@ -2831,6 +2832,22 @@ async function announceShared(ids: readonly string[]): Promise<void> {
   }
 }
 
+function setVisibleEverywhere(id: string, visible: boolean): void {
+  setSessionRemoteVisible(id, visible);
+  // Rooms name their sessions, so a remote device's copy of the room list
+  // changes with the sharing: re-cut and re-send it either way. So do the alerts a central raised about it.
+  roomsService.republish();
+  alertsService.republish();
+  republishNotifications();
+}
+
+/** Share a central a phone just started, as its other new sessions are (index.ts). */
+export function shareStartedCentral(id: string): void {
+  if (!isCentralCard(getSession(id))) return;
+  setVisibleEverywhere(id, true);
+  void announceShared([id]);
+}
+
 router.put('/sessions/:id/remote-visible', (req: Request, res: Response) => {
   if (!requestIsLocal(req)) {
     log.warn('api', 'Blocked remote attempt to change session visibility');
@@ -2840,12 +2857,7 @@ router.put('/sessions/:id/remote-visible', (req: Request, res: Response) => {
   const id = str(req.params.id);
   if (!getSession(id)) { res.status(404).json({ error: 'Session not found' }); return; }
   const visible = req.body?.remoteVisible === true;
-  setSessionRemoteVisible(id, visible);
-  // Rooms name their sessions, so a remote device's copy of the room list
-  // changes with the sharing: re-cut and re-send it either way. So do the alerts a central raised about it.
-  roomsService.republish();
-  alertsService.republish();
-  republishNotifications();
+  setVisibleEverywhere(id, visible);
   // Un-sharing cuts remote devices off at once (AASC-27): their terminal
   // subscriptions end and the card disappears, instead of streaming on until
   // they happen to resubscribe. wsManager is loaded lazily (see broadcastPresence).
@@ -2928,7 +2940,7 @@ router.put('/pinned-order', (req: Request, res: Response) => {
 });
 
 // Alert levels (Nov 25 2026): the level table, a session's level, and the older Mute and Alert routes as levels.
-router.use(createAlertLevelRouter({ getSession, setSessionAlertLevel, rooms: () => roomsService.current(), isLocal: requestIsLocal }));
+router.use(createAlertLevelRouter({ getSession, setSessionAlertLevel, rooms: () => roomsService.current(), isLocal: mayManageMac }));
 
 // Update session accent color
 router.put('/sessions/:id/accent-color', (req: Request, res: Response) => {
@@ -3061,7 +3073,7 @@ router.post('/tmux-sessions', async (req: Request, res: Response) => {
     const sessions = await listTmuxSessions(config);
     // A phone with Full control: not the ones that hold an unshared session (mobile/phoneTmux.ts).
     const mayAttach = req.app.locals.phoneMayAttachTmux as ((name: string) => boolean) | undefined;
-    const hide = hasFullControl(req) && isLocalSshHost(body.host);
+    const hide = hasFullControl(req) && isThisMachineHost(body.host || '');
     res.json({ sessions: hide ? sessions.filter((s) => mayAttach?.(s.name) === true) : sessions });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);

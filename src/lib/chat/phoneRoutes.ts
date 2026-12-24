@@ -40,7 +40,7 @@ export type SessionSegment = (typeof SESSION_SEGMENTS)[number];
 export const MORE_PAGES = [
   'history', 'prompts', 'saved-prompts', 'review', 'agenda', 'days',
   'settings', 'appearance', 'accounts', 'notifications', 'translation', 'advanced',
-  'phone', 'about', 'gallery', 'teams',
+  'phone', 'about', 'gallery', 'teams', 'mac-settings', 'centrals',
 ] as const;
 export type MorePage = (typeof MORE_PAGES)[number];
 

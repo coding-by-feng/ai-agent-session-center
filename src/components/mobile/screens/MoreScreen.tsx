@@ -66,6 +66,10 @@ export default function MoreScreen() {
       <ListSection header="Settings">
         <SettingsRows />
       </ListSection>
+      <ListSection header="Your Mac">
+        <ListRow title="Mac settings" subtitle="Keep awake, sleep, alerts and calls" chevron onClick={() => push(morePath('mac-settings'))} />
+        <ListRow title="Central sessions" subtitle="Start, stop and permissions" chevron onClick={() => push(morePath('centrals'))} />
+      </ListSection>
       <ListSection header="This phone">
         <ListRow
           title={macName ? `Paired with ${macName}` : 'Paired Mac'}

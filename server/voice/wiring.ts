@@ -14,6 +14,7 @@ import { getAllSessions, getSession } from '../sessionStore.js';
 import { onBroadcast } from '../wsManager.js';
 import { onTerminalHook } from '../hookSignals.js';
 import { isLocalRequest } from '../requestLocality.js';
+import { mayManageMac } from '../mobile/fullControlGrant.js';
 import { extractToken, getTokenLineage } from '../authManager.js';
 import { PHONE_PROMPTS_PER_MINUTE } from '../mobile/phoneProfile.js';
 import { canSeeSession } from '../sessionVisibility.js';
@@ -498,6 +499,7 @@ export function createServerVoice(options: ServerVoiceOptions = {}): ServerVoice
   };
 
   const router = createVoiceRouter({
+    mayManage: mayManageMac,
     isLocal: (req) => isLocalRequest(req),
     callerKey: (req) => getTokenLineage(extractToken(req)) ?? '',
     settings: () => readVoiceSettings(),

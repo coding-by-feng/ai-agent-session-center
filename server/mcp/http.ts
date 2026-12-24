@@ -118,6 +118,8 @@ export interface CentralsRouterDeps {
   workers?: CentralWorkers;
   /** The confirmations the person answers here (confirm.ts, confirmRoutes.ts); the server's book by default. */
   confirms?: ConfirmBook;
+  /** A central this request started just now (not one that was running already). */
+  onStarted?: (req: Request, sessionId: string) => void;
   /** The person's "Always allow" grants (grants.ts); the server's store by default. */
   grants?: GrantStore;
 }
@@ -337,7 +339,11 @@ export function createCentralsRouter(deps: CentralsRouterDeps): CentralsRouter {
       return;
     }
     try {
-      res.json({ ok: true, sessionId: await deps.seats.start(seat, body.data.cli === undefined ? {} : { cli: body.data.cli }) });
+      const { seats } = deps;
+      const running = registry.list().some((c) => seats.seatOf(c.centralId) === seat && seats.running(c.centralId) !== null);
+      const sessionId = await seats.start(seat, body.data.cli === undefined ? {} : { cli: body.data.cli });
+      if (!running) deps.onStarted?.(req, sessionId);
+      res.json({ ok: true, sessionId });
     } catch (err) {
       log.warn('mcp', `Starting the ${seat} session failed: ${describe(err)}`);
       res.status(500).json({ ok: false, error: describe(err).slice(0, 300) });
@@ -357,7 +363,9 @@ export function createCentralsRouter(deps: CentralsRouterDeps): CentralsRouter {
       return;
     }
     try {
-      res.json({ ok: true, sessionId: await deps.anotherGlobal(body.data.cli) });
+      const sessionId = await deps.anotherGlobal(body.data.cli);
+      deps.onStarted?.(req, sessionId);
+      res.json({ ok: true, sessionId });
     } catch (err) {
       log.warn('mcp', `Starting another Global session failed: ${describe(err)}`);
       res.status(500).json({ ok: false, error: describe(err).slice(0, 300) });

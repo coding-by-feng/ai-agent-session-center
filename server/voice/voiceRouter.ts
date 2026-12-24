@@ -89,6 +89,8 @@ export interface VoiceCentralChoice {
 
 export interface VoiceRouterDeps {
   isLocal(req: Request): boolean;
+  /** May this caller read and change the call settings: this Mac, or a phone with Full control? Omitted: `isLocal`. */
+  mayManage?(req: Request): boolean;
   /**
    * The Global centrals this caller may pick (plan D15): every one for this Mac, only those shared with remote
    * devices for anyone else. Absent: the two routes answer 404, as an older Mac would.
@@ -475,18 +477,23 @@ export function createVoiceRouter(deps: VoiceRouterDeps): Router {
     }
   });
 
+  const mayManage = deps.mayManage ?? deps.isLocal;
+  /** The last four characters of a key are for this Mac's own window. */
+  const settingsFor = (req: Request, s: VoiceSettings) =>
+    ({ ...publicVoiceSettings(s), ...(deps.isLocal(req) ? {} : { keyHint: null, dictationKeyHint: null }) });
+
   router.get('/voice/settings', (req: Request, res: Response) => {
-    if (!deps.isLocal(req)) { refuse(res, 404, 'not_found', 'Not found'); return; }
-    res.json({ success: true, data: publicVoiceSettings(deps.settings()) });
+    if (!mayManage(req)) { refuse(res, 404, 'not_found', 'Not found'); return; }
+    res.json({ success: true, data: settingsFor(req, deps.settings()) });
   });
 
   router.put('/voice/settings', (req: Request, res: Response) => {
-    if (!deps.isLocal(req)) { refuse(res, 404, 'not_found', 'Not found'); return; }
+    if (!mayManage(req)) { refuse(res, 404, 'not_found', 'Not found'); return; }
     const parsed = settingsBody.safeParse(req.body);
     if (!parsed.success) { refuse(res, 400, 'invalid', 'apiKey or geminiApiKey (20–300 characters, or null), voice (a Gemini voice name), brainCentralId, language (auto, en or zh) or vocabularyFromPrompts'); return; }
     try {
       const saved = deps.saveSettings(parsed.data as VoiceSettingsPatch);
-      res.json({ success: true, data: publicVoiceSettings(saved) });
+      res.json({ success: true, data: settingsFor(req, saved) });
     } catch (err) {
       log.error('voice', `Saving voice settings failed: ${err instanceof Error ? err.message : String(err)}`);
       refuse(res, 500, 'failed', 'Could not save the voice settings');

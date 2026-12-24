@@ -9,16 +9,18 @@
 // or resetting AASC, deleting files for good. Those stay on the Mac.
 //
 // These limits keep a phone from doing such things by its buttons. They don't contain someone who holds the unlocked
-// phone: Commands is a shell, and a shell reads and runs what this Mac's user can.
+// phone: Commands is a shell, and a shell reads and runs what this Mac's user can. RESOURCES, sync and Copy / Move cover
+// every project on this Mac, shared or not, as they do in the Mac's own window; the switch there says so.
 
 import { homedir } from 'node:os';
 import { basename, isAbsolute, resolve } from 'node:path';
 import type { Request } from 'express';
 import { reconstructPermissionFlags } from '../config.js';
 import { rootFromRequest } from '../fileRoots.js';
-import { isLocalSshHost } from '../sshManager.js';
+import { isThisMachineHost } from '../thisMachine.js';
 import { bodyOf, one, route, segment, sessionOf, type FullRoute, type FullRouteDeps } from './fullRoute.js';
 import { RESOURCE_FULL_ROUTES } from './phoneFullResources.js';
+import { SETTINGS_FULL_ROUTES } from './phoneFullSettings.js';
 import { isAgentProcessName, phoneClisFor, phoneLaunchLine, phoneMayRead, PHONE_LAUNCH_FIELDS, PHONE_START_MODES } from './phoneProfile.js';
 
 export type { FullRoute, FullRouteDeps } from './fullRoute.js';
@@ -106,7 +108,7 @@ function reopensConversation(command: string): boolean {
 /** A run mode belongs to Claude: for another command it would be silently lost. */
 function launchCheck(req: Request, _path: string, deps: FullRouteDeps): string | null {
   const { permissionMode, command, host, tmuxSession } = bodyOf(req);
-  if (isLocalSshHost(one(host).trim() || undefined)) {
+  if (isThisMachineHost(one(host))) {
     if (tmuxSession !== undefined && !deps.mayAttachTmux?.(one(tmuxSession))) return 'that tmux session isn’t shared';
     if (reopensConversation(one(command))) return 'reopen a session from History instead';
   }
@@ -163,6 +165,7 @@ export const PHONE_FULL_ROUTES: readonly FullRoute[] = [
   // History.
   route('DELETE', '/db/sessions/:id', { action: 'Deleted a session from History', detail: (_req, path) => segment(path, 3) }),
   ...RESOURCE_FULL_ROUTES,
+  ...SETTINGS_FULL_ROUTES,
 ];
 
 /** The Full-control route this request is, or null. */

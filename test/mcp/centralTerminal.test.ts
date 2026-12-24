@@ -297,7 +297,7 @@ describe.skipIf(process.platform === 'win32')(
         await settle();
 
         expect(lastPty().env[MCP_TOKEN_ENV]).toBeUndefined();
-        expect(lastPty().typed).toEqual(["tmux attach -t 'work'\r"]);
+        expect(lastPty().typed).toEqual(["tmux attach -t '=work'\r"]);
         expect(centrals.byId(record.centralId)?.terminalId).toBeNull();
       });
 

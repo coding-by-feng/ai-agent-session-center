@@ -806,7 +806,8 @@ export function createTerminal(config: TerminalConfig, wsClient: WebSocket | nul
 
           if (config.tmuxSession) {
             // Attach to existing tmux session (validated above as alphanumeric+dash+underscore+dot)
-            launchCmd = `tmux attach -t '${shellEscapeSingleQuote(config.tmuxSession)}'`;
+            // `=`: this exact name. Without it tmux also takes the start of a name, so a check of the name would not hold.
+            launchCmd = `tmux attach -t '=${shellEscapeSingleQuote(config.tmuxSession)}'`;
           } else if (config.useTmux) {
             // Wrap command in a new tmux session
             const tmuxName = `claude-${Date.now().toString(36)}`;

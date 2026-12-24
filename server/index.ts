@@ -48,7 +48,7 @@ import { createSessionSleepRouter, startSessionSleep } from './sessionSleep.js';
 import { createCliUpdateRestartRouter, startCliUpdateRestart } from './cliUpdateRestart.js';
 import { createCloseSuggestionsRouter } from './closeSuggestions.js';
 import { terminalLastOutputAt } from './terminalActivity.js';
-import apiRouter, { hookRateLimitMiddleware, requireVisibleSession, clientIdFromRequest, currentRooms, restartForCliUpdate, restartForCodexStartup } from './apiRouter.js';
+import apiRouter, { hookRateLimitMiddleware, requireVisibleSession, clientIdFromRequest, currentRooms, restartForCliUpdate, restartForCodexStartup, shareStartedCentral } from './apiRouter.js';
 import { createCodexStartupRetry } from './codexStartupRetry.js';
 import { isSessionRestarting } from './sessionRestart.js';
 import { hasTypedSinceEnter, isSendPending } from './inputBoxCapture.js';
@@ -146,6 +146,7 @@ import { createFullControlWiring } from './mobile/fullControlWiring.js';
 import { mayManageMac } from './mobile/fullControlGrant.js';
 import { createPhoneFullGate, createPhoneFullMount } from './mobile/phoneFullGate.js';
 import { phoneMayAttachTmux } from './mobile/phoneTmux.js';
+import { isCentralCard } from './mobile/phoneFullSettings.js';
 import { createPeerControlWiring } from './peerControl/wiring.js';
 import { createComputersWiring } from './computersRouter.js';
 import { peerAccess, setPeerAccess, type PeerAccess } from './peers/peerAccess.js';
@@ -1035,6 +1036,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     foregroundProcess: getForegroundProcess,
     enabledClis: () => config.enabledClis ?? [],
     mayAttachTmux: phoneMayAttachLocalTmux,
+    isCentral: (id) => isCentralCard(getSession(id)),
   });
   const phoneOf = (req: express.Request): string | null => getTokenDeviceId(extractToken(req));
   // RESOURCES and Copy / Move answer this Mac alone; a phone reaches them only through the Full-control table.
@@ -1228,6 +1230,9 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
   // feeds, local-only too) and the hands-off switch, which a central's own calls may not flip.
   const builtinSeats = serverBuiltinSeats();
   const centralsRouter = createCentralsRouter({
+    isLocal: mayManageMac,
+    // A phone sees only shared sessions, so a central it starts is shared, like every session it starts.
+    onStarted: (req, sessionId) => { if (!isLocalRequest(req)) shareStartedCentral(sessionId); },
     seats: builtinSeats,
     anotherGlobal: launchAnotherGlobal,
     registry: centrals,
@@ -1346,7 +1351,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
   app.use('/api/computers', authMiddleware, await createComputersWiring(options.computersWindowKey ?? null));
   // Team grants on this computer (plan Part E): this Mac only, 404 to anyone else (server/groups/).
   const groupGrantsRouter = createGroupGrantsRouter({ store: groupGrantStore, isLocal: isLocalRequest, setPrivate: setSessionGroupPrivate });
-  app.use('/api', authMiddleware, phoneProfile, fullControl.router, skillNoteFavorites, phoneCloudRouter, phoneResourcesRouter, createPhoneAgendaSyncRouter(() => agendaSync), createArchivedSharedRouter(() => getArchivedSharedSessions()), groupGrantsRouter, chatRouter, requestAnswer, terminalQuestions, createServerRunMode(), promptRouter, queueItemRouter, voice.router, folderRouter, cliVersionsRouter, cliAuthRouter, createCentralSettingRouter(), sessionMemory.router, diskUsageRouter, createSessionSleepRouter(), createCliUpdateRestartRouter(), closeSuggestionsRouter, centralsRouter, phoneConfirms, skillNoteOps, notificationsService.router, apiRouter);
+  app.use('/api', authMiddleware, phoneProfile, fullControl.router, skillNoteFavorites, phoneCloudRouter, phoneResourcesRouter, createPhoneAgendaSyncRouter(() => agendaSync), createArchivedSharedRouter(() => getArchivedSharedSessions()), groupGrantsRouter, chatRouter, requestAnswer, terminalQuestions, createServerRunMode(), promptRouter, queueItemRouter, voice.router, folderRouter, cliVersionsRouter, cliAuthRouter, createCentralSettingRouter({ isLocal: mayManageMac }), sessionMemory.router, diskUsageRouter, createSessionSleepRouter(mayManageMac), createCliUpdateRestartRouter(mayManageMac), closeSuggestionsRouter, centralsRouter, phoneConfirms, skillNoteOps, notificationsService.router, apiRouter);
   app.get('/api/sessions', authMiddleware, (_req, res) => {
     log.debug('api', 'GET /api/sessions');
     res.json(getAllSessions());

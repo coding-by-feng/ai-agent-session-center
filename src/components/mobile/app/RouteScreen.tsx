@@ -25,6 +25,8 @@ const DiffScreen = lazy(() => import('../screens/DiffScreen'));
 const ResourcesScreen = lazy(() => import('../screens/ResourcesScreen'));
 const ResourcesAllScreen = lazy(() => import('../screens/ResourcesAllScreen'));
 const TeamsScreen = lazy(() => import('../screens/TeamsScreen'));
+const MacSettingsScreen = lazy(() => import('../screens/MacSettingsScreen'));
+const CentralsScreen = lazy(() => import('../screens/CentralsScreen'));
 const ResourceItemScreen = lazy(() => import('../screens/ResourceItemScreen'));
 const ProjectItemScreen = lazy(() => import('../screens/ProjectItemScreen'));
 
@@ -68,6 +70,8 @@ export default function RouteScreen({ path }: { path: string }) {
     // About folded into This phone (Oct 20 2026); an old link lands there.
     case 'about': return <ThisPhoneScreen />;
     case 'teams': return <TeamsScreen />;
+    case 'mac-settings': return <MacSettingsScreen />;
+    case 'centrals': return <CentralsScreen />;
     case 'gallery': return <GalleryScreen />;
     default: return <LibraryScreen page={route.page} />;
   }

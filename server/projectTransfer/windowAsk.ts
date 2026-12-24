@@ -72,6 +72,7 @@ export function createWindowAskRouter(deps: WindowAskDeps): Router {
 
   /** Asks a window; `onClaim` once one took it. Null when none did, or it never answered. */
   function askWindow(what: Omit<TransferAsk, 'id'>, answerMs: number | null, onClaim?: () => void): Promise<unknown> {
+    forgetOld();
     if (asks.size >= MAX_ASKS) return Promise.resolve(null);
     return new Promise((resolve) => {
       const id = randomUUID();
@@ -114,7 +115,9 @@ export function createWindowAskRouter(deps: WindowAskDeps): Router {
     return { progress, result };
   }
 
+  /** Ends the ones whose window went silent (so their asks free their places), and drops the old finished ones. */
   function forgetOld(): void {
+    for (const id of [...transfers.keys()]) read(id);
     for (const [id, t] of transfers) if (t.result && now() - t.heardAt > KEEP_DONE_MS) transfers.delete(id);
   }
 
@@ -130,7 +133,6 @@ export function createWindowAskRouter(deps: WindowAskDeps): Router {
     if (!body.success) return refuse(res, 400, 'Choose a computer and a folder there.', 'invalid_request');
     const start: TransferStartArgs = body.data;
     const id = body.data.transferId;
-    forgetOld();
     const running = read(id);
     if (running && !running.result) return refuse(res, 409, 'That transfer is already running.', 'running');
     let started = false;

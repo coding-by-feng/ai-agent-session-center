@@ -22,6 +22,7 @@
  * Every answer is `{ success, data | error: { code, message } }`, never cached, in AASC's words.
  */
 import { Router, type NextFunction, type Request, type Response } from 'express';
+import { hasFullControl } from '../mobile/fullControlGrant.js';
 import { z } from 'zod';
 import {
   acceptInvite, createGroup, deleteGroup, getGroup, inviteMember, listGroups, listInvites, removeMember,
@@ -108,7 +109,9 @@ export function createGroupsRouter(deps: GroupsRoutesDeps, sameOrigin: (req: Req
     if (!id || !deviceId) return;
     await run(res, async () => {
       const group = await getGroup(deps.cloud.client, id);
-      return { ...group, deviceId, sharedHere: group.machines.some((m) => m.deviceId === deviceId) };
+      // A phone with Full control reads the team, not the addresses of its computers: only this Mac connects to them.
+      const machines = hasFullControl(req) ? group.machines.map((m) => ({ ...m, paths: null })) : group.machines;
+      return { ...group, machines, deviceId, sharedHere: group.machines.some((m) => m.deviceId === deviceId) };
     });
   });
 
