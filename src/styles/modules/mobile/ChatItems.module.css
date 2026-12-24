@@ -11,7 +11,7 @@
 }
 
 .item[data-kind='user'],
-.item[data-kind='queued'] {
+.item[data-kind='pending'] {
   padding-top: var(--ph-space-4);
 }
 
@@ -51,32 +51,6 @@
   display: inline-flex;
   align-items: center;
   gap: var(--ph-space-1);
-  font-size: var(--ph-size-caption);
-  line-height: var(--ph-line-caption);
-  color: var(--ph-text-secondary);
-}
-
-.queuedBubble {
-  max-width: 85%;
-  padding: 10px 14px;
-  border: 1px dashed var(--ph-separator);
-  border-radius: 18px 18px 6px 18px;
-  color: var(--ph-text-secondary);
-  font-size: var(--ph-size-body);
-  line-height: var(--ph-line-body);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-line-clamp: 6;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.queuedFacts {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--ph-space-2);
   font-size: var(--ph-size-caption);
   line-height: var(--ph-line-caption);
   color: var(--ph-text-secondary);

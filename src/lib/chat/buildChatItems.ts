@@ -16,7 +16,6 @@
  *   divider        a session event: compacted, stopped, model, resumed, background task, context
  *   notice         a notice from the CLI (an API error, a warning)
  *   pending        a prompt you just sent that the transcript hasn't shown yet (Dec 14 2026)
- *   queued         a prompt waiting in this session's queue, dimmed, at the end
  *
  * Folding (§6.2 of the redesign): only tool calls fold, never prose. A call that
  * failed, is still open, has no result, edits a file, proposes a plan or asks you
@@ -142,8 +141,7 @@ export interface SubagentItem extends ItemBase {
 export interface CommandItem extends ItemBase { kind: 'command'; name: string; args?: string; output?: string }
 export interface DividerItem extends ItemBase { kind: 'divider'; system: ChatSystemKind; label: string; text?: string }
 export interface NoticeItem extends ItemBase { kind: 'notice'; label: string; text: string }
-export interface PendingItem extends ItemBase { kind: 'pending'; text: string; images: number; how: 'send' | 'queue' }
-export interface QueuedItem extends ItemBase { kind: 'queued'; itemId: number; text: string; images: number; order: number }
+export interface PendingItem extends ItemBase { kind: 'pending'; text: string; images: number }
 
 export type ChatItem =
   | UserItem
@@ -157,27 +155,15 @@ export type ChatItem =
   | CommandItem
   | DividerItem
   | NoticeItem
-  | PendingItem
-  | QueuedItem;
-
-/** What the builder reads of a queue item (src/stores/queueStore.ts QueueItem). */
-export interface QueueLike {
-  id: number;
-  text: string;
-  position: number;
-  images?: readonly unknown[];
-  type?: string;
-  disabled?: boolean;
-}
+  | PendingItem;
 
 export interface BuildOptions {
   /** The session is working (or waiting on you): a trailing call without a result is still open, not cut off. */
   live?: boolean;
   /** The session waits for your approval or answer: its open call is waiting, not running. */
   awaiting?: boolean;
-  queue?: readonly QueueLike[];
   /** Prompts just sent that the transcript hasn't shown yet (lib/chat/pendingSends). */
-  pending?: readonly { id: string; text: string; images: number; how: 'send' | 'queue' }[];
+  pending?: readonly { id: string; text: string; images: number }[];
 }
 
 // ── Pairing ──────────────────────────────────────────────────────────────────
@@ -277,7 +263,7 @@ function dividerLabel(system: ChatSystemKind, label?: string): string {
 
 // ── The first pass: one row per entry (tools paired, thinking merged) ────────
 
-type Flat = Exclude<ChatItem, ToolGroupItem | QueuedItem | PendingItem>;
+type Flat = Exclude<ChatItem, ToolGroupItem | PendingItem>;
 
 function flatten(entries: readonly ChatEntry[], live: boolean, awaiting: boolean): Flat[] {
   const results = new Map<string, ChatToolResultEntry>();
@@ -494,31 +480,13 @@ function finish(items: ChatItem[], live: boolean): ChatItem[] {
   });
 }
 
-function queued(queue: readonly QueueLike[]): QueuedItem[] {
-  return queue
-    .filter((q) => (q.type ?? 'once') === 'once' && !q.disabled)
-    .sort((a, b) => a.position - b.position)
-    .map((q, i) => ({
-      kind: 'queued',
-      key: `queued:${q.id}`,
-      timestamp: 0,
-      itemId: q.id,
-      text: q.text,
-      images: q.images?.length ?? 0,
-      order: i + 1,
-      sig: `${i + 1}|${q.images?.length ?? 0}|${q.text}`,
-      searchText: q.text,
-    }));
-}
-
 export function buildChatItems(entries: readonly ChatEntry[], options: BuildOptions = {}): ChatItem[] {
   const items = finish(attachThoughts(fold(flatten(entries, !!options.live, !!options.awaiting))), !!options.live && !options.awaiting);
   const pending: PendingItem[] = (options.pending ?? []).map((p) => ({
-    kind: 'pending', key: p.id, timestamp: 0, text: p.text, images: p.images, how: p.how,
-    sig: `${p.how}|${p.images}|${p.text}`, searchText: p.text,
+    kind: 'pending', key: p.id, timestamp: 0, text: p.text, images: p.images,
+    sig: `${p.images}|${p.text}`, searchText: p.text,
   }));
-  const tail = [...pending, ...(options.queue?.length ? queued(options.queue) : [])];
-  return tail.length ? [...items, ...tail] : items;
+  return pending.length ? [...items, ...pending] : items;
 }
 
 /** Keys of the items matching `query`, in order (case-insensitive; a blank query matches none). */

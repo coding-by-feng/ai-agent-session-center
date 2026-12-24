@@ -39,6 +39,7 @@ function stubMac(): Call[] {
     if (url === '/api/queue-images') return reply(200, { ids: ['queue-img-1-shot.png'] });
     if (/\/prompt$/.test(url) && method === 'POST') return reply(202, { success: true, data: { accepted: true, key: body?.key } });
     if (/\/prompt\/[^/]+$/.test(url)) return reply(200, { success: true, data: { key: 'k', state: 'submitted' } });
+    if (/\/queue$/.test(url) && method === 'PUT') return reply(200, { ok: true, updatedAt: Date.now() });
     return reply(200, { ok: true });
   }));
   return calls;
@@ -102,16 +103,16 @@ describe('Composer — a prompt that is only a photo', () => {
     await waitFor(() => expect(calls.some((c) => c.url === '/api/sessions/s1/prompt')).toBe(true));
     const post = calls.find((c) => c.url === '/api/sessions/s1/prompt')!;
     expect(post.body).toMatchObject({ text: '', images: ['queue-img-1-shot.png'], mode: 'now' });
-    // The photo strip clears once it is sent.
-    expect(screen.queryByRole('button', { name: 'View shot.png' })).toBeNull();
+    // The photo strip clears once the Mac has it.
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'View shot.png' })).toBeNull());
   });
 
   it('queues a photo with no text while the agent works', async () => {
     stubMac();
     renderComposer(session({ status: 'working' }));
     await attachPhoto();
-    expect(sendButton()).toHaveTextContent('Queue');
-    fireEvent.click(sendButton());
+    fireEvent.click(screen.getByTestId('composer-queue'));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'View shot.png' })).toBeNull());
     const items = useQueueStore.getState().queues.get('s1') ?? [];
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ text: '', images: [{ name: 'shot.png' }] });

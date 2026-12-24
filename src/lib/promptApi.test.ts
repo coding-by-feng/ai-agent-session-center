@@ -162,6 +162,22 @@ describe('sendPrompt', () => {
     expect(bodyOf(calls[3]).images).toEqual(['b.png']);
   });
 
+  it('asks the Mac to keep what the agent doesn’t take, and passes on that it does', async () => {
+    const calls = stubFetch({ status: 202, body: { success: true, data: { accepted: true, key: 'k', kept: true } } });
+    expect(await sendPrompt('s1', { text: 'hi', mode: 'now', ifNotTaken: 'queue' })).toMatchObject({ ok: true, kept: true });
+    expect(bodyOf(calls[0]).ifNotTaken).toBe('queue');
+  });
+
+  it('pressing Send again after no answer uses the same key; another message, or one after a success, a new one', async () => {
+    const down = stubFetch('network');
+    await sendPrompt('retry', { text: 'hi', mode: 'now', ifNotTaken: 'queue' });
+    const up = stubFetch({ status: 202, body: { success: true, data: { accepted: true, key: 'k' } } });
+    await sendPrompt('retry', { text: 'hi', mode: 'now', ifNotTaken: 'queue' });
+    await sendPrompt('retry', { text: 'hi', mode: 'now', ifNotTaken: 'queue' });
+    expect(bodyOf(up[0]).key).toBe(bodyOf(down[0]).key);
+    expect(bodyOf(up[1]).key).not.toBe(bodyOf(up[0]).key);
+  });
+
   it('gives up with the reason on any other refusal', async () => {
     stubFetch({ status: 409, body: { code: 'busy' } });
     const result = await sendPrompt('s1', { text: 'hi', mode: 'now' });

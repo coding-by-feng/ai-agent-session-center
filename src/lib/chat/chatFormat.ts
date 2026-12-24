@@ -26,18 +26,6 @@ export function thoughtLabel(durationMs?: number): string {
   return rest ? `Thought for ${mins} min ${rest} s` : `Thought for ${mins} min`;
 }
 
-/** 1st, 2nd, 3rd, 4th, 11th, 12th, 13th, 21st. */
-export function ordinal(n: number): string {
-  const tens = n % 100;
-  if (tens >= 11 && tens <= 13) return `${n}th`;
-  switch (n % 10) {
-    case 1: return `${n}st`;
-    case 2: return `${n}nd`;
-    case 3: return `${n}rd`;
-    default: return `${n}th`;
-  }
-}
-
 /** "+42 −7", "+3", "−2"; '' for nothing. A real minus sign, as the design draws it. */
 export function formatCounts(counts: { added: number; removed: number } | null | undefined): string {
   if (!counts) return '';

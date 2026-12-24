@@ -4,7 +4,7 @@ import type { ChatEntry } from '@/types/chat';
 import { visiblePendingSends, type PendingSend } from './pendingSends';
 
 const T = 1_000_000;
-const send = (id: string, text: string, over: Partial<PendingSend> = {}): PendingSend => ({ id, text, images: 0, how: 'send', at: T, ...over });
+const send = (id: string, text: string, over: Partial<PendingSend> = {}): PendingSend => ({ id, text, images: 0, at: T, ...over });
 const user = (key: string, text: string, timestamp = T + 500, images?: number): ChatEntry => ({ kind: 'user', key, text, timestamp, ...(images ? { images } : {}) });
 
 describe('visiblePendingSends', () => {
@@ -28,13 +28,13 @@ describe('visiblePendingSends', () => {
     expect(visiblePendingSends([send('a', 'look [Image #1]')], [user('k', 'look')], new Set(), T + 900)).toEqual([]);
   });
 
-  it('a send gives up after 10 minutes; a queued one stays while the queue holds it', () => {
+  it('gives up after 10 minutes', () => {
+    expect(visiblePendingSends([send('a', 'x')], [], new Set(), T + 10 * 60_000)).toHaveLength(1);
     expect(visiblePendingSends([send('a', 'x')], [], new Set(), T + 10 * 60_000 + 1)).toEqual([]);
-    const q = send('q', 'later', { how: 'queue' });
-    expect(visiblePendingSends([q], [], new Set(['later']), T + 60 * 60_000)).toHaveLength(1);
-    // Left the queue a while ago (sent, removed or edited) and never reached the chat: gone.
-    expect(visiblePendingSends([{ ...q, seenInQueueAt: T + 1000 }], [], new Set(), T + 1000 + 60_001)).toEqual([]);
-    expect(visiblePendingSends([{ ...q, seenInQueueAt: T + 1000 }], [], new Set(), T + 1000 + 30_000)).toHaveLength(1);
+  });
+
+  it('goes once the queue holds it: the agent didn’t take it', () => {
+    expect(visiblePendingSends([send('a', 'x'), send('b', 'x')], [], new Set(['a']), T + 5).map((p) => p.id)).toEqual(['b']);
   });
 });
 
@@ -42,7 +42,7 @@ describe('visiblePendingSends', () => {
 describe('a pasted prompt’s row', () => {
   it('answers its bubble through the <pasted_content> wrapper', async () => {
     const { visiblePendingSends } = await import('./pendingSends');
-    const send = { id: 's1', text: 'Kason, I watched the entire video.\n\nMy honest impression…', images: 0, how: 'send' as const, at: 1000 };
+    const send = { id: 's1', text: 'Kason, I watched the entire video.\n\nMy honest impression…', images: 0, at: 1000 };
     const row = { kind: 'user', timestamp: 2000, text: '<pasted_content id="6cfb">\nKason, I watched the entire video.\n\nMy honest impression…\n</pasted_content>' };
     expect(visiblePendingSends([send], [row as never], new Set(), 3000)).toEqual([]);
   });

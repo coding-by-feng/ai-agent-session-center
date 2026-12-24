@@ -93,7 +93,7 @@ export default function TerminalReader({ sessionId, onTerminal, onTypeToTerminal
         {session ? (
           <Suspense fallback={<div className={styles.note}>Loading…</div>}>
             <div className={styles.chat}>
-              <ChatView session={session} onTerminal={onTerminal} onOpenFile={openFile} openOutsideFiles composer hideQueued />
+              <ChatView session={session} onTerminal={onTerminal} onOpenFile={openFile} openOutsideFiles composer />
             </div>
             <ChatFooter session={session} onTerminal={onTerminal} desktop={desktop} />
           </Suspense>

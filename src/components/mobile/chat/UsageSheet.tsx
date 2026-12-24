@@ -16,7 +16,7 @@
  */
 import { useEffect, useId, useState, type CSSProperties } from 'react';
 import type { Session } from '@/types';
-import { Sheet } from '../kit';
+import { ListRow, ListSection, Sheet } from '../kit';
 import { describeContextBreakdown, describeUsage, type ContextKindRow, type UsageContext, type UsageContextDetails } from '@/lib/chat/usageModel';
 import { fetchContextBreakdown, type ApiResult } from '@/lib/chat/chatApi';
 import type { ContextBreakdown } from '@/types/chat';
@@ -216,9 +216,11 @@ export interface UsageSheetProps {
   open: boolean;
   onClose: () => void;
   session: Session;
+  /** The session's model and effort, which open their own sheet (Dec 24 2026: they left the row under the box). */
+  model?: { label: string; blocked?: string; onChange: () => void };
 }
 
-export default function UsageSheet({ open, onClose, session }: UsageSheetProps) {
+export default function UsageSheet({ open, onClose, session, model }: UsageSheetProps) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!open) return undefined;
@@ -231,6 +233,11 @@ export default function UsageSheet({ open, onClose, session }: UsageSheetProps) 
 
   return (
     <Sheet open={open} onClose={onClose} title="Usage" detents={DETENTS} testId="usage-sheet">
+      {model && (
+        <ListSection label="Model and effort">
+          <ListRow title="Model and effort" value={model.label} onClick={model.onChange} disabledReason={model.blocked} chevron />
+        </ListSection>
+      )}
       <section className={styles.usageSection} aria-label="This session">
         <h3 className={styles.usageHeading}>This session</h3>
         {context && contextDetails ? (

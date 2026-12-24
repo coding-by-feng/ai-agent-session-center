@@ -43,6 +43,7 @@ function stubMac(upload: { status: number; body: unknown } = { status: 200, body
     }
     if (/\/prompt$/.test(url) && method === 'POST') return reply(202, { success: true, data: { accepted: true, key: (body as { key?: string })?.key } });
     if (/\/prompt\/[^/]+$/.test(url)) return reply(200, { success: true, data: { key: 'k', state: 'submitted' } });
+    if (/\/queue$/.test(url) && method === 'PUT') return reply(200, { ok: true, updatedAt: Date.now() });
     return reply(200, { ok: true });
   }));
   return { calls, finish };
@@ -121,7 +122,7 @@ describe('Composer — videos', () => {
     await waitFor(() => expect(mac.calls.some((c) => c.url === '/api/sessions/s1/prompt')).toBe(true));
     const post = mac.calls.find((c) => c.url === '/api/sessions/s1/prompt')!;
     expect(post.body).toMatchObject({ text: `the login button flickers\n${SAVED}`, mode: 'now' });
-    expect(screen.queryByTestId(/^composer-clip-/)).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId(/^composer-clip-/)).toBeNull());
   });
 
   it('puts the path in a queued message too', async () => {
@@ -131,7 +132,7 @@ describe('Composer — videos', () => {
     await act(async () => { mac.finish(); });
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('bug.mov ready'));
     type('look at this');
-    fireEvent.click(sendButton());
+    fireEvent.click(screen.getByTestId('composer-queue'));
     await waitFor(() => expect(useQueueStore.getState().queues.get('s1')?.length).toBe(1));
     expect(useQueueStore.getState().queues.get('s1')![0].text).toBe(`look at this\n${SAVED}`);
   });

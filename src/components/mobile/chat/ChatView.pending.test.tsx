@@ -36,9 +36,9 @@ beforeEach(() => {
 describe('ChatView: a prompt you just sent', () => {
   it('shows at once as "Sending…", and the transcript row takes its place without a duplicate', async () => {
     fetchChatPage.mockResolvedValue(page([old]));
-    render(<ChatView session={session()} onTerminal={() => {}} hideQueued />);
+    render(<ChatView session={session()} onTerminal={() => {}} />);
     await screen.findByText('Earlier answer');
-    act(() => { usePendingSendStore.getState().add('s1', { text: 'fix the bug', images: 0, how: 'send' }); });
+    act(() => { usePendingSendStore.getState().add('s1', { id: 'phone-1', text: 'fix the bug', images: 0 }); });
     expect(screen.getByText('fix the bug')).toBeInTheDocument();
     expect(screen.getByText('Sending…')).toBeInTheDocument();
 
@@ -49,23 +49,24 @@ describe('ChatView: a prompt you just sent', () => {
     await waitFor(() => expect(usePendingSendStore.getState().sends.s1).toHaveLength(0));
   });
 
-  it('a queued send shows in the Formatted view (queue rows hidden) while the queue holds it', async () => {
+  it('goes once the queue holds it: the agent didn’t take it', async () => {
     fetchChatPage.mockResolvedValue(page([old]));
-    useQueueStore.setState({ queues: new Map([['s1', [{ id: 7, text: 'then run the tests', position: 0 } as never]]]) });
-    render(<ChatView session={session()} onTerminal={() => {}} hideQueued />);
-    await screen.findByText('Earlier answer');
-    act(() => { usePendingSendStore.getState().add('s1', { text: 'then run the tests', images: 0, how: 'queue' }); });
-    expect(screen.getByText('then run the tests')).toBeInTheDocument();
-    expect(screen.getByText('Queued · sends when this turn ends')).toBeInTheDocument();
-  });
-
-  it('on the phone a queued send is not doubled: its queue row is already there', async () => {
-    fetchChatPage.mockResolvedValue(page([old]));
-    useQueueStore.setState({ queues: new Map([['s1', [{ id: 7, text: 'then run the tests', position: 0 } as never]]]) });
     render(<ChatView session={session()} onTerminal={() => {}} />);
     await screen.findByText('Earlier answer');
-    act(() => { usePendingSendStore.getState().add('s1', { text: 'then run the tests', images: 0, how: 'queue' }); });
-    expect(screen.getAllByText('then run the tests')).toHaveLength(1);
-    expect(screen.queryByText('Queued · sends when this turn ends')).not.toBeInTheDocument();
+    act(() => { usePendingSendStore.getState().add('s1', { id: 'phone-1', text: 'then run the tests', images: 0 }); });
+    expect(screen.getByText('then run the tests')).toBeInTheDocument();
+    act(() => useQueueStore.setState({ queues: new Map([['s1', [{ id: 7, text: 'then run the tests', position: 0, send: { id: 'phone-1', state: 'not-taken', at: 1 } } as never]]]) }));
+    await waitFor(() => expect(screen.queryByText('then run the tests')).toBeNull());
+    expect(usePendingSendStore.getState().sends.s1).toHaveLength(0);
+  });
+
+  it('asks the Mac about a bubble left from before, and drops it when it went nowhere', async () => {
+    fetchChatPage.mockResolvedValue(page([old]));
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ success: true, data: { key: 'phone-1', state: 'failed' } }) })));
+    usePendingSendStore.getState().add('s1', { id: 'phone-1', text: 'left behind', images: 0 });
+    render(<ChatView session={session()} onTerminal={() => {}} />);
+    await waitFor(() => expect(usePendingSendStore.getState().sends.s1).toHaveLength(0));
+    expect(screen.queryByText('left behind')).toBeNull();
+    vi.unstubAllGlobals();
   });
 });

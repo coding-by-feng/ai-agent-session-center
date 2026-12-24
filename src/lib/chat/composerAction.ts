@@ -1,31 +1,19 @@
 /**
- * composerAction.ts — what the phone composer's main button does (AASC-42). Pure.
+ * composerAction.ts — what the message box's two buttons do (AASC-42; two fixed buttons since Dec 24 2026). Pure.
  *
- *   waiting / idle      Send        sends now (POST /prompt, mode now)
- *     …queue waiting    Queue       behind the prompts the queue will still send
- *                                   (queueWaiting); a hold sends it ahead of them
- *                                   (mode now, confirmed: nothing runs to interrupt)
- *   working / prompting Queue       adds an active item to the session's queue,
- *                                   which the Mac's window sends when the turn
- *                                   ends; a hold offers Send now (interrupt, confirmed);
- *                                   Stop is offered beside it
- *   a card waits        Deny and tell Claude (a question: Send answer): the
- *                                   request is declined, then the text goes as a
- *                                   prompt; a hold offers the queue instead
- *   another device      the box is off, saying who drives
- *   connecting          Send        the Mac holds it until the agent is up, then types it
- *                                   (Nov 12 2026; it was refused); the model chip and the
- *                                   command sheet wait, saying why
- *   ended               nothing to send to, and why
- *   a Claude /btw       Ask         typed at once, mid-turn too (Dec 14 2026); a waiting card still comes first
+ *   Send   goes to the agent now (POST /prompt). While it works it gets the message without being stopped, ahead of
+ *          whatever waits in the queue. While a card waits it is the card's answer: "Answer" for a question, "Deny and
+ *          tell" for an approval (the request is declined, then the text goes as a prompt).
+ *   Q      only ever adds to the session's queue, which sends it when the turn ends.
+ *
+ *   connecting       Send works: the Mac holds the message until the agent is up (Nov 12 2026); a `/model` can't wait so
+ *   another device   the box is off, saying who drives
+ *   ended            nothing to send to, and why
  */
 import type { DevicePresence, SessionEvent } from '@/types';
 import type { CommandEntry } from '@/lib/commandIndex';
 
-export type ComposerPrimary = 'send' | 'queue' | 'deny-and-tell';
-
-/** What holding the main button offers: interrupt and send, send ahead of the queue, or queue. */
-export type ComposerHold = 'send-now' | 'send-ahead' | 'queue';
+export type ComposerPrimary = 'send' | 'deny-and-tell';
 
 export interface ComposerInput {
   status: string;
@@ -43,110 +31,69 @@ export interface ComposerInput {
   macWindowOpen: boolean;
   /** Prompts the session's queue will still send by itself (queueWaiting). */
   queueWaiting?: number;
-  /** The box holds a Claude `/btw <question>` (isBtwText): asked at once, even mid-turn. */
-  btw?: boolean;
 }
 
 export interface ComposerDecision {
   action: ComposerPrimary;
-  label: string;
-  /** The button may be pressed now. */
+  /** What Send says when it is more than an arrow. */
+  label: 'Answer' | 'Deny and tell' | null;
+  /** Its spoken name. */
+  name: string;
   canSend: boolean;
-  /** Why it can't, even with something typed. */
+  /** Q may be pressed now. */
+  canQueue: boolean;
+  /** Why neither can, even with something typed. */
   blockedReason?: string;
   /** Why the box itself is off. */
   fieldDisabledReason?: string;
   placeholder: string;
-  /** What holding the button offers. */
-  holdAction: ComposerHold | null;
-  /** Said under the box when a queued prompt can't be sent yet. */
+  /** Said under the box when what waits in the queue can't be sent yet. */
   queueNote?: string;
-  /** Why the model chip and the command sheet are off while the main button still sends (the agent is starting). */
+  /** Why model and effort can't be changed while Send still works (the agent is starting). */
   chipsBlockedReason?: string;
+  /** A command (`/model sonnet`) has to wait in the queue: a turn or a dialog would take it now. */
+  commandsWait: boolean;
 }
 
 export const NO_MAC_WINDOW_NOTE = 'Sent when AASC is open on your Mac';
 
 const BUSY = new Set(['working', 'prompting']);
 
-/**
- * A Claude `/btw <question>` (Dec 14 2026): a side question Claude answers WHILE it works, without touching the
- * turn. Queued, it would wait for the very turn it was meant to run beside, so the main button asks it at once.
- * Codex has no `/btw`. A bare `/btw` is not one (nothing to ask).
- */
-export function isBtwText(text: string, cli: 'claude' | 'codex' | null): boolean {
-  return cli === 'claude' && /^\/btw\s+\S/.test(text.trimStart());
-}
-
 export function composerAction(input: ComposerInput): ComposerDecision {
-  const name = input.cli === 'codex' ? 'Codex' : input.cli === 'claude' ? 'Claude' : null;
-  const reply = name ? `Reply to ${name}…` : 'Message the agent…';
+  const cliName = input.cli === 'codex' ? 'Codex' : input.cli === 'claude' ? 'Claude' : null;
+  const agent = cliName ?? 'the agent';
+  const busy = BUSY.has(input.status);
+  const send: ComposerDecision = {
+    action: 'send',
+    label: null,
+    name: `Send to ${agent} now`,
+    canSend: input.hasContent,
+    canQueue: input.hasContent,
+    placeholder: busy ? `Message ${agent}…` : cliName ? `Reply to ${cliName}…` : 'Message the agent…',
+    commandsWait: busy,
+    ...((input.queueWaiting ?? 0) > 0 && !input.macWindowOpen ? { queueNote: NO_MAC_WINDOW_NOTE } : {}),
+  };
+  const off = { canSend: false, canQueue: false };
 
-  if (input.status === 'ended') {
-    return { action: 'send', label: 'Send', canSend: false, fieldDisabledReason: 'This session has ended', placeholder: reply, holdAction: null };
-  }
-  if (input.spectator) {
-    return {
-      action: 'send',
-      label: 'Send',
-      canSend: false,
-      fieldDisabledReason: `${input.driverLabel ?? 'Another device'} is driving`,
-      placeholder: reply,
-      holdAction: null,
-    };
-  }
+  if (input.status === 'ended') return { ...send, ...off, fieldDisabledReason: 'This session has ended' };
+  if (input.spectator) return { ...send, ...off, fieldDisabledReason: `${input.driverLabel ?? 'Another device'} is driving` };
   // A start the Mac never heard (startHeard false, terminal kept): its CLI may sit at a question with no hook,
   // where typed text would answer it. A card back WITHOUT a terminal still takes Send: the Mac relaunches it.
-  if (input.startHeard === false) {
-    return {
-      action: 'send', label: 'Send', canSend: false, placeholder: reply, holdAction: null,
-      blockedReason: 'Agent startup was not confirmed. Open Terminal to recover.',
-    };
-  }
+  if (input.startHeard === false) return { ...send, ...off, blockedReason: 'Agent startup was not confirmed. Open Terminal to recover.' };
   if (input.card) {
     const question = input.card.kind === 'question';
     return {
+      ...send,
       action: 'deny-and-tell',
-      label: question ? 'Send answer' : `Deny and tell ${name ?? 'the agent'}`,
-      canSend: input.hasContent,
-      placeholder: question ? 'Answer in your own words…' : `Tell ${name ?? 'the agent'} what to do instead…`,
-      holdAction: 'queue',
+      label: question ? 'Answer' : 'Deny and tell',
+      name: question ? `Answer ${agent}` : `Deny and tell ${agent}`,
+      placeholder: question ? 'Answer in your own words…' : `Tell ${agent} what to do instead…`,
+      commandsWait: true,
     };
   }
-  if (input.btw) {
-    // Typed now even mid-turn: Claude answers a /btw beside the running turn (server: mode `now` types into the box).
-    const placeholder = BUSY.has(input.status) && name ? `Queue a message for ${name}…` : reply;
-    return {
-      action: 'send', label: 'Ask', canSend: input.hasContent, placeholder, holdAction: null,
-      ...(input.status === 'connecting' ? { chipsBlockedReason: 'The agent is still starting' } : {}),
-    };
-  }
-  if (BUSY.has(input.status)) {
-    return {
-      action: 'queue',
-      label: 'Queue',
-      canSend: input.hasContent,
-      placeholder: name ? `Queue a message for ${name}…` : 'Queue a message…',
-      holdAction: 'send-now',
-      ...(input.macWindowOpen ? {} : { queueNote: NO_MAC_WINDOW_NOTE }),
-    };
-  }
-  if (input.status !== 'connecting' && (input.queueWaiting ?? 0) > 0) {
-    // Behind what the queue will still send, not ahead of it.
-    return {
-      action: 'queue',
-      label: 'Queue',
-      canSend: input.hasContent,
-      placeholder: name ? `Queue a message for ${name}…` : 'Queue a message…',
-      holdAction: 'send-ahead',
-      ...(input.macWindowOpen ? {} : { queueNote: NO_MAC_WINDOW_NOTE }),
-    };
-  }
-  if (input.status === 'connecting') {
-    // The Mac holds the prompt until the agent is up (server/promptRouter.ts), so Send works; a picker would not.
-    return { action: 'send', label: 'Send', canSend: input.hasContent, chipsBlockedReason: 'The agent is still starting', placeholder: reply, holdAction: null };
-  }
-  return { action: 'send', label: 'Send', canSend: input.hasContent, placeholder: reply, holdAction: null };
+  // The Mac holds the prompt until the agent is up (server/promptRouter.ts), so Send works; a picker would not.
+  if (input.status === 'connecting') return { ...send, chipsBlockedReason: 'The agent is still starting' };
+  return send;
 }
 
 /**

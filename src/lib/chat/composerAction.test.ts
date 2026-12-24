@@ -1,6 +1,5 @@
-// composerAction.test.ts — what the phone composer's main button does (AASC-42):
-// Send when the agent can take a prompt, Queue while it works (hold: Send now),
-// "Deny and tell Claude" while a card waits, nothing while another device drives.
+// composerAction.test.ts — the message box's two buttons (AASC-42; fixed since Dec 24 2026): Send goes to the agent now,
+// whatever it is doing; Q only adds to the queue; while a card waits, Send is its answer.
 import { describe, it, expect } from 'vitest';
 import type { DevicePresence } from '@/types';
 import { composerAction, macWindowOpen, pickerSheetFor, pickerSheetForText, runningTool, type ComposerInput } from './composerAction';
@@ -10,95 +9,81 @@ function input(extra: Partial<ComposerInput> = {}): ComposerInput {
 }
 
 describe('composerAction', () => {
-  it.each([
-    { startHeard: false },
-  ])('blocks send, queue and quick reply until an unconfirmed start is recovered: %j', (readiness) => {
-    for (const status of ['idle', 'working', 'approval']) {
-      const d = composerAction(input({ status, ...readiness, queueWaiting: 2 }));
-      expect(d.canSend).toBe(false);
-      expect(d.holdAction).toBeNull();
-      expect(d.blockedReason).toMatch(/startup/i);
-      expect(d.fieldDisabledReason).toBeUndefined();
-    }
-  });
-
-  it.each(['waiting', 'idle'])('sends at once when the agent is %s', (status) => {
-    const d = composerAction(input({ status }));
-    expect(d).toMatchObject({ action: 'send', label: 'Send', canSend: true, holdAction: null });
-    expect(d.placeholder).toBe('Reply to Claude…');
-  });
-
-  it.each(['working', 'prompting'])('queues while the agent is %s, and offers Send now on a hold', (status) => {
-    const d = composerAction(input({ status }));
-    expect(d).toMatchObject({ action: 'queue', label: 'Queue', canSend: true, holdAction: 'send-now' });
-    expect(d.queueNote).toBeUndefined();
-  });
-
-  it.each(['waiting', 'idle'])('queues behind prompts still waiting in the queue when the agent is %s; a hold sends it ahead', (status) => {
-    const d = composerAction(input({ status, queueWaiting: 2 }));
-    expect(d).toMatchObject({ action: 'queue', label: 'Queue', canSend: true, holdAction: 'send-ahead' });
-    expect(d.placeholder).toBe('Queue a message for Claude…');
-    expect(composerAction(input({ status, queueWaiting: 2, macWindowOpen: false })).queueNote).toBe('Sent when AASC is open on your Mac');
-  });
-
-  it('a waiting queue changes nothing while a card waits, the session is starting, or it ended', () => {
-    expect(composerAction(input({ status: 'approval', card: { kind: 'permission' }, queueWaiting: 2 })).action).toBe('deny-and-tell');
-    expect(composerAction(input({ status: 'connecting', queueWaiting: 2 })).action).toBe('send');
-    expect(composerAction(input({ status: 'ended', queueWaiting: 2 })).canSend).toBe(false);
-    expect(composerAction(input({ status: 'working', queueWaiting: 2 })).holdAction).toBe('send-now');
-  });
-
-  it('says a queued prompt waits for the Mac when no AASC window is open there', () => {
-    expect(composerAction(input({ status: 'working', macWindowOpen: false })).queueNote).toBe('Sent when AASC is open on your Mac');
-    expect(composerAction(input({ status: 'waiting', macWindowOpen: false })).queueNote).toBeUndefined();
-  });
-
-  it('while a permission card waits, sending denies it and tells Claude instead', () => {
-    const d = composerAction(input({ status: 'approval', card: { kind: 'permission' } }));
-    expect(d).toMatchObject({ action: 'deny-and-tell', label: 'Deny and tell Claude', canSend: true, holdAction: 'queue' });
-    expect(d.placeholder).toBe('Tell Claude what to do instead…');
+  it.each(['idle', 'working', 'approval'])('blocks both buttons until an unconfirmed start is recovered (%s)', (status) => {
+    const d = composerAction(input({ status, startHeard: false, queueWaiting: 2 }));
+    expect(d).toMatchObject({ canSend: false, canQueue: false });
+    expect(d.blockedReason).toMatch(/startup/i);
     expect(d.fieldDisabledReason).toBeUndefined();
   });
 
-  it('uses Codex’s name for a Codex session', () => {
-    expect(composerAction(input({ cli: 'codex', status: 'approval', card: { kind: 'permission' } })).label).toBe('Deny and tell Codex');
-    expect(composerAction(input({ cli: 'codex' })).placeholder).toBe('Reply to Codex…');
+  it.each(['waiting', 'idle'])('starts a turn when the agent is %s; Q may be pressed too', (status) => {
+    const d = composerAction(input({ status }));
+    expect(d).toMatchObject({ action: 'send', label: null, name: 'Send to Claude now', canSend: true, canQueue: true, commandsWait: false });
+    expect(d.placeholder).toBe('Reply to Claude…');
   });
 
-  it('while a question waits, sending answers it in your own words', () => {
+  it.each(['working', 'prompting'])('still sends while the agent is %s: Send never turns into another button', (status) => {
+    const d = composerAction(input({ status, queueWaiting: 3 }));
+    expect(d).toMatchObject({ action: 'send', label: null, canSend: true, canQueue: true });
+    expect(d.placeholder).toBe('Message Claude…');
+  });
+
+  it('a waiting queue changes neither button', () => {
+    expect(composerAction(input({ queueWaiting: 2 }))).toEqual(composerAction(input()));
+  });
+
+  it('says that the queue waits for the Mac when prompts are in it and no AASC window is open there', () => {
+    expect(composerAction(input({ queueWaiting: 1, macWindowOpen: false })).queueNote).toBe('Sent when AASC is open on your Mac');
+    expect(composerAction(input({ queueWaiting: 1 })).queueNote).toBeUndefined();
+    expect(composerAction(input({ status: 'working', macWindowOpen: false })).queueNote).toBeUndefined();
+  });
+
+  it('while a permission card waits, Send denies it and tells the agent; Q still only queues', () => {
+    const d = composerAction(input({ status: 'approval', card: { kind: 'permission' } }));
+    expect(d).toMatchObject({ action: 'deny-and-tell', label: 'Deny and tell', name: 'Deny and tell Claude', canSend: true, canQueue: true, commandsWait: true });
+    expect(d.placeholder).toBe('Tell Claude what to do instead…');
+  });
+
+  it('while a question waits, Send answers it in your own words', () => {
     const d = composerAction(input({ status: 'input', card: { kind: 'question' } }));
-    expect(d).toMatchObject({ action: 'deny-and-tell', label: 'Send answer' });
+    expect(d).toMatchObject({ action: 'deny-and-tell', label: 'Answer', name: 'Answer Claude' });
     expect(d.placeholder).toBe('Answer in your own words…');
   });
 
-  it('keeps the box open but empty sends nothing', () => {
-    expect(composerAction(input({ hasContent: false })).canSend).toBe(false);
+  it('uses Codex’s name for a Codex session, and "the agent" for an unknown one', () => {
+    expect(composerAction(input({ cli: 'codex', status: 'approval', card: { kind: 'permission' } })).name).toBe('Deny and tell Codex');
+    expect(composerAction(input({ cli: 'codex' })).placeholder).toBe('Reply to Codex…');
+    expect(composerAction(input({ cli: null }))).toMatchObject({ placeholder: 'Message the agent…', name: 'Send to the agent now' });
+  });
+
+  it('keeps the box open but empty sends and queues nothing', () => {
+    expect(composerAction(input({ hasContent: false }))).toMatchObject({ canSend: false, canQueue: false });
     expect(composerAction(input({ hasContent: false })).fieldDisabledReason).toBeUndefined();
   });
 
   it('disables the box while another device drives, saying who', () => {
-    const d = composerAction(input({ spectator: true, driverLabel: 'MacBook' }));
-    expect(d.canSend).toBe(false);
-    expect(d.fieldDisabledReason).toBe('MacBook is driving');
+    expect(composerAction(input({ spectator: true, driverLabel: 'MacBook' }))).toMatchObject({
+      canSend: false, canQueue: false, fieldDisabledReason: 'MacBook is driving',
+    });
   });
 
   // Nov 12 2026: the Mac holds a prompt for a starting agent and types it once the agent is up (promptRouter), so
-  // Send works; only the model chip and the command sheet wait, since a picker can't be opened in a CLI not yet up.
-  it('sends to a session that is still starting; the chips wait and say why', () => {
+  // Send works; only model and effort wait, since a picker can't be opened in a CLI not yet up.
+  it('sends to a session that is still starting; model and effort wait and say why', () => {
     const d = composerAction(input({ status: 'connecting' }));
     expect(d).toMatchObject({ action: 'send', canSend: true, chipsBlockedReason: 'The agent is still starting' });
     expect(d.blockedReason).toBeUndefined();
-    expect(composerAction(input({ status: 'connecting', hasContent: false })).canSend).toBe(false);
   });
 
   it('cannot type into an ended session', () => {
-    const d = composerAction(input({ status: 'ended' }));
-    expect(d.canSend).toBe(false);
-    expect(d.fieldDisabledReason).toBe('This session has ended');
+    expect(composerAction(input({ status: 'ended', queueWaiting: 2 }))).toMatchObject({
+      canSend: false, canQueue: false, fieldDisabledReason: 'This session has ended',
+    });
   });
 
-  it('says "the agent" when the CLI is unknown', () => {
-    expect(composerAction(input({ cli: null })).placeholder).toBe('Message the agent…');
+  it('turns a /model into a queued one only while a turn or a card would take its keys', () => {
+    expect(composerAction(input({ status: 'working' })).commandsWait).toBe(true);
+    expect(composerAction(input({ status: 'idle', queueWaiting: 2 })).commandsWait).toBe(false);
   });
 });
 

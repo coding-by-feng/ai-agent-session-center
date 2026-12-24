@@ -4,8 +4,8 @@
  * Each picked or recorded video uploads to the Mac at once (lib/chat/videoAttach),
  * so Send waits only for what is still going up. Its chip shows the clip's first
  * frame from a local object URL, which is let go when the chip goes. A failed
- * upload drops its chip and says why. On send, `takePaths()` hands over the saved
- * paths for the message text and empties the strip.
+ * upload drops its chip and says why. A message carries their saved `paths` in its
+ * text; `clear()` empties the strip once the Mac has it.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { showToast } from '@/components/ui/ToastContainer';
@@ -73,13 +73,11 @@ export function useComposerVideos() {
     setVideos((prev) => prev.map((v) => (v.key === key && v.duration === null ? { ...v, duration } : v)));
   }, []);
 
-  /** The saved paths, in order, and an empty strip. */
-  const takePaths = useCallback((): string[] => {
-    const paths = latest.current.flatMap((v) => (v.path ? [v.path] : []));
+  /** Empty the strip: the message that carries them is on the Mac. */
+  const clear = useCallback(() => {
     for (const v of latest.current) release(v.previewUrl);
     latest.current = [];
     setVideos([]);
-    return paths;
   }, []);
 
   return {
@@ -88,6 +86,8 @@ export function useComposerVideos() {
     add,
     remove,
     setDuration,
-    takePaths,
+    /** Where the Mac saved them, in order. */
+    paths: videos.flatMap((v) => (v.path ? [v.path] : [])),
+    clear,
   };
 }

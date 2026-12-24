@@ -307,10 +307,6 @@ function CodexQuestion({ item, sessionId }: QuestionCardProps) {
     const text = codexReply(item.questions, next);
     if (!text) return;
     setSent(true);
-    if (decision.action === 'queue') {
-      sender.queue({ text });
-      return;
-    }
     const result = await sender.send({ text }, 'now');
     if (!result.ok) setSent(false);
   };
@@ -321,7 +317,7 @@ function CodexQuestion({ item, sessionId }: QuestionCardProps) {
     if (!several) void deliver(next);
   };
 
-  const line = sendStatusLine(sender.state, 'Codex', windowOpen);
+  const line = sendStatusLine(sender.state, 'Codex');
   return (
     <Shell item={item}>
       {item.questions.map((q, i) => (

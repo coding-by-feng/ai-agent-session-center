@@ -1,6 +1,6 @@
 // Phone Chat look (Dec 14 2026). jsdom has no layout, so the rules themselves are pinned:
 // - an answer's Copy / ✦ icons are light 32px glyphs, not 44px bordered cards, yet keep a 44px touch target;
-// - the model chip sits against the usage chip (a · between), not floating mid-row.
+// - the message box's Q and Send (Dec 24 2026).
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
@@ -10,7 +10,7 @@ const rule = (css: string, selector: string): string => {
   return css.slice(at, css.indexOf('}', at));
 };
 
-describe('phone Chat answer icons and model chip', () => {
+describe('phone Chat answer icons and send buttons', () => {
   const items = readFileSync('src/styles/modules/mobile/ChatItems.module.css', 'utf8');
   const composer = readFileSync('src/styles/modules/mobile/Composer.module.css', 'utf8');
 
@@ -25,9 +25,11 @@ describe('phone Chat answer icons and model chip', () => {
     expect(rule(items, '.answerActionsCompact')).toMatch(/gap:\s*12px/);
   });
 
-  it('joins the model chip to the usage chip', () => {
-    expect(rule(composer, '.chips > .modelChip:has(+ .usageChip)')).toMatch(/padding-right:\s*0/);
-    expect(rule(composer, '.chips > .modelChip:has(+ .usageChip)::after')).toMatch(/content:\s*'·'/);
-    expect(rule(composer, '.chips > .modelChip + .usageChip')).toMatch(/padding-left:\s*0/);
+  it('draws Q and Send as 36px circles with 44px touch areas, 16px apart', () => {
+    const q = rule(composer, '.queueBtn');
+    expect(q).toMatch(/width:\s*calc\(var\(--ph-target\) - 8px\)/);
+    expect(q).toMatch(/border:\s*1\.5px solid var\(--ph-accent\)/);
+    // 36px, 1.5px of border and 5.5px each side = 44px, inside the border box.
+    expect(rule(composer, '.queueBtn::before')).toMatch(/inset:\s*-5\.5px/);
   });
 });

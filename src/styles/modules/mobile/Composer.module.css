@@ -58,9 +58,51 @@
 /* A Stop the Mac couldn't write (Nov 13 2026: under the box, where the strip's line was). */
 .note[data-tone='error'] { color: var(--ph-danger); }
 
-.status[data-tone='error'] {
-  color: var(--ph-danger);
+/* The Mac didn't take the message: it is still in the box. */
+.status[data-tone='warning'] {
+  color: var(--ph-warning-text);
+  font-size: var(--ph-size-secondary);
+  font-weight: 600;
+  line-height: var(--ph-line-secondary);
 }
+
+/* A message that waits first in the queue because the agent didn't take it (NotTakenLine). */
+.notTaken {
+  display: flex;
+  align-items: center;
+  gap: var(--ph-space-2);
+  min-width: 0;
+  padding: 0 var(--ph-space-1);
+  color: var(--ph-warning-text);
+  font-size: var(--ph-size-secondary);
+  font-weight: 600;
+  line-height: var(--ph-line-secondary);
+}
+
+.notTaken > span { flex: 1; min-width: 0; overflow-wrap: break-word; }
+
+.sendAgain {
+  appearance: none;
+  flex: none;
+  min-height: var(--ph-target);
+  margin: 0;
+  /* 36px drawn in the 44px target, like Send. */
+  padding: 0 var(--ph-space-3);
+  border: 4px solid transparent;
+  border-radius: 14px;
+  background: var(--ph-accent);
+  background-clip: padding-box;
+  color: var(--ph-on-accent);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+@media (hover: hover) { .sendAgain:hover:not(:disabled) { filter: brightness(1.06); } }
+.sendAgain:active:not(:disabled) { transform: scale(0.97); }
+.sendAgain:focus-visible { outline: 2px solid var(--ph-focus); outline-offset: -2px; }
+.sendAgain:disabled { opacity: 0.55; cursor: not-allowed; }
 
 .status > span { flex: 1; min-width: 0; }
 
@@ -84,12 +126,11 @@
 .dismiss:active { background: var(--ph-fill-strong); }
 .dismiss:focus-visible { outline: 2px solid var(--ph-focus); outline-offset: -2px; }
 
-/* ---- Chips: queued, model · effort · context ---- */
+/* ---- Chips: work time, queue, agents, conversation size ---- */
 
 .chips {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--ph-space-2);
   min-width: 0;
   /* Under the box since Oct 30 2026. The chips keep 44px targets but overlap the gap above
@@ -132,40 +173,9 @@
 
 .chip svg { flex: none; }
 
-/* The agents chip (Nov 8 2026): a spinning ring round the robot while agents work, a green
-   tick once all of this turn's agents have finished. */
+/* The agents chip (Nov 8 2026): "2/5" while they work, a green tick once all of this turn's have finished. */
 .agentsChip { font-variant-numeric: tabular-nums; }
 .agentsChip[data-state='done'] { color: var(--ph-status-finished); }
-
-.agentsGlyph {
-  position: relative;
-  display: inline-flex;
-  flex: none;
-  /* Room for the ring, which sits 3px outside the robot. */
-  margin: 0 3px;
-}
-
-/* A narrow phone with double-digit counts: the chevron goes first, before the row overflows
-   (the chip's name still says it opens Agents). */
-@media (max-width: 359px) {
-  .agentsChip > svg:last-child { display: none; }
-}
-
-.agentsSpin {
-  position: absolute;
-  inset: -3px;
-  border: 2px solid transparent;
-  border-top-color: var(--ph-status-working);
-  border-right-color: var(--ph-status-working);
-  border-radius: 50%;
-  animation: agentsSpin 1s linear infinite;
-}
-
-@keyframes agentsSpin { to { transform: rotate(360deg); } }
-
-@media (prefers-reduced-motion: reduce) {
-  .agentsSpin { animation: none; border-color: var(--ph-status-working); opacity: 0.5; }
-}
 
 /* "↳ Use suggestion" (Oct 26 2026): Claude's suggested next prompt is the empty box's placeholder;
    this fills the box with it. A 44px target that overlaps the footer's padding like the chips. */
@@ -205,20 +215,6 @@
   color: var(--ph-text-secondary);
 }
 
-/* The model and the usage read as one runtime line on the right (Dec 14 2026): with both chips' own padding and
-   the row gap between them, the model floated ~24px off on its own. Their facing padding goes and a · joins them;
-   both stay 44px tall and meet edge to edge, so each still owns its own tap area. */
-.chips > .modelChip:has(+ .usageChip) { padding-right: 0; }
-.chips > .modelChip:has(+ .usageChip)::after {
-  content: '·';
-  margin-left: var(--ph-space-1);
-  color: var(--ph-text-tertiary);
-}
-.chips > .modelChip + .usageChip {
-  margin-left: calc(-1 * var(--ph-space-2) + var(--ph-space-1));
-  padding-left: 0;
-}
-
 .modelText {
   min-width: 0;
   overflow: hidden;
@@ -235,6 +231,9 @@
 
 .context[data-level='warn'] { color: var(--ph-status-approval); }
 .context[data-level='high'] { color: var(--ph-danger); }
+
+/* A prompt in the queue that wasn't sent: the row above the box, or the queue, says why. */
+.queueChip[data-stuck] { color: var(--ph-warning-text); }
 
 @media (hover: hover) {
   .chip:hover:not([aria-disabled='true']) { background: var(--ph-fill); }
@@ -566,27 +565,51 @@
 .tool[aria-disabled='true'] { opacity: 0.4; cursor: not-allowed; }
 .tool[aria-disabled='true']:active { background-color: transparent; }
 
-/* ■ Stop beside the send button needs the room on a narrow phone (Nov 13 2026): / and @
-   stay in ＋, which lists commands and files too. */
-@media (max-width: 374px) {
-  .toolbar:has(.stop) .inPlus { display: none; }
-}
-
-/* The mic takes a place too: on a phone / and @ stay in ＋ beside it. */
-@media (max-width: 430px) {
-  .toolbar:has(.mic) .inPlus { display: none; }
-}
-
-/* The smallest phones (320px): ＋, the quick reply, the mic, ■ Stop and the main button don't fit one
-   row, so the quick reply waits until the agent stops. */
+/* The smallest phones (320px): ＋, the mic, ■ Stop, Q and Send fill the row, so P is in ＋ (Composer TINY_PHONE). */
 @media (max-width: 339px) {
-  .toolbar:has(.stop):has(.mic) .optional { display: none; }
+  .optional { display: none; }
 }
 
-/* A long main label ("Deny and tell Claude") needs the room: / and @ stay in ＋. */
+/* "Deny and tell" needs the room, and P is off while a card waits anyway. */
 @media (max-width: 430px) {
   .toolbar[data-long] .optional { display: none; }
 }
+
+/* Q and Send: 36px circles in 44px targets, 16px apart as drawn (24px in 32px with a mouse on the desktop). */
+.queueBtn {
+  appearance: none;
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  /* As Send is drawn: the target less its 4px each side. */
+  width: calc(var(--ph-target) - 8px);
+  height: calc(var(--ph-target) - 8px);
+  /* With the toolbar's 4px gap: 16px to ■ or the mic's circle on the left, and to Send's on the right. */
+  margin: 0 var(--ph-space-2);
+  padding: 0;
+  border: 1.5px solid var(--ph-accent);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ph-accent);
+  font: inherit;
+  font-family: var(--ph-font);
+  font-size: calc(var(--ph-target) * 0.386);
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  user-select: none;
+  transition: background-color var(--ph-motion-fast) ease, transform var(--ph-motion-fast) ease;
+}
+
+.queueBtn::before { content: ''; position: absolute; inset: -5.5px; border-radius: 50%; }
+@media (hover: hover) { .queueBtn:hover:not([aria-disabled='true']) { background: var(--ph-accent-tint); } }
+.queueBtn:active:not([aria-disabled='true']) { background: var(--ph-accent-tint); transform: scale(0.97); }
+.queueBtn:focus-visible { outline: 2px solid var(--ph-focus); outline-offset: 2px; }
+.queueBtn[aria-disabled='true'] { border-color: var(--ph-fill-strong); color: var(--ph-text-secondary); cursor: not-allowed; }
 
 .primary {
   appearance: none;
@@ -599,7 +622,8 @@
   margin: 0;
   /* A 36px pill in a 44px tap box (Nov 28 2026): the transparent 4px border is the rest of the
      target, and the background stops at it. */
-  padding: 0 var(--ph-space-2) 0 var(--ph-space-3);
+  justify-content: center;
+  padding: 0;
   border: 4px solid transparent;
   border-radius: 22px;
   background: var(--ph-accent);
@@ -618,7 +642,14 @@
   transition: background-color var(--ph-motion-fast) ease, transform var(--ph-motion-fast) ease;
 }
 
-.primary[data-action='deny-and-tell'] {
+.primary[data-label] { padding: 0 var(--ph-space-2) 0 var(--ph-space-3); }
+@media (max-width: 339px) {
+  .toolbar[data-long] .primary[data-label] { padding: 0 var(--ph-space-1) 0 var(--ph-space-2); }
+  .toolbar[data-long] .queueBtn { margin-inline: var(--ph-space-1); }
+}
+
+/* Declining what the agent asked to do. An answer to its question is not a refusal. */
+.primary[data-tone='danger'] {
   /* background-color, not the shorthand: the shorthand resets background-clip and the fill
      would grow back to the 44px tap box. Same for the state rules below and on .tool. */
   background-color: var(--ph-danger);
@@ -640,6 +671,16 @@
 
 .primary[aria-busy='true'] { cursor: progress; }
 
+.sendSpinner {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: stop-spin 800ms linear infinite;
+}
+
 .srOnly {
   position: absolute;
   width: 1px;
@@ -650,7 +691,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .field, .tool, .primary, .suggestion { transition: none; }
+  .field, .tool, .primary, .queueBtn, .suggestion { transition: none; }
   .primary:active:not([aria-disabled='true']) { transform: none; }
 }
 
@@ -692,21 +733,9 @@
 
 /* On a narrow phone with the queue or agents chip up too, the chip keeps its mark and drops
    the time (still spoken, and in the open peek). */
-@media (max-width: 359px) {
+@media (max-width: 339px) {
   .chips:has(> .queueChip) .workingTime,
   .chips:has(> .agentsChip) .workingTime { display: none; }
-}
-
-/* Crowded: status, queued and agents leave the model chip no room (it shrank to an empty
-   16px stub, and the row overflowed). The header names the model already and a bare /model
-   opens its sheet, so the model chip steps aside and the status chip keeps only its mark (the
-   time is in its spoken name and the open peek). Under 360px the queue chip drops its › too,
-   as the agents chip does. */
-.chips:has(> .workingChip):has(> .queueChip):has(> .agentsChip) .modelChip,
-.chips:has(> .workingChip):has(> .queueChip):has(> .agentsChip) .workingTime { display: none; }
-
-@media (max-width: 359px) {
-  .chips:has(> .workingChip):has(> .queueChip):has(> .agentsChip) .queueChip > svg:last-child { display: none; }
 }
 
 /* ■ beside the send button: the phone's one Stop, a tap away. */
@@ -734,18 +763,20 @@
 
 @media (prefers-reduced-motion: reduce) {
   .workingMark { animation: none; }
-  .stopSpinner { animation: none; border-right-color: currentColor; border-top-color: transparent; }
+  .stopSpinner, .sendSpinner { animation: none; border-right-color: currentColor; border-top-color: transparent; }
 }
 
 /* Context window + plan limits (Oct 20 2026): its own chip after the model's. */
 .usageChip {
   flex: none;
-  gap: var(--ph-space-1);
+  gap: var(--ph-space-2);
+  margin-left: auto;
   color: var(--ph-text-secondary);
   font-variant-numeric: tabular-nums;
 }
 
-.planPart { white-space: nowrap; }
+/* Shown only from 85%: being there is the warning. */
+.planPart { color: var(--ph-warning-text); font-weight: 700; white-space: nowrap; }
 
 /* In the desktop terminal's Reader view (TerminalReader, Nov 18 2026) the queue and agents
    chips would open phone screens that don't exist there: the desktop has its QUEUE bar and
@@ -765,3 +796,4 @@
   min-width: 0;
 }
 .toolbarChips .chip { min-height: 32px; }
+.toolbarChips .usageChip { margin-left: 0; }

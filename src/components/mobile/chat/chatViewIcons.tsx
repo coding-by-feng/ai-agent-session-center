@@ -147,13 +147,6 @@ export const ArrowUpIcon = (p: IconProps) => (
   </Svg>
 );
 
-export const UndoIcon = (p: IconProps) => (
-  <Svg {...p}>
-    <path d="M9 14L4 9l5-5" />
-    <path d="M4 9h10a6 6 0 0 1 0 12h-3" />
-  </Svg>
-);
-
 export const WrapLinesIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M4 6h16M4 12h13a3 3 0 0 1 0 6h-4M4 18h5" />

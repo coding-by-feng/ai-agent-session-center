@@ -334,12 +334,12 @@ describe('QuestionCard — Codex', () => {
     await waitFor(() => expect(sendPrompt).toHaveBeenCalledWith('s1', expect.objectContaining({ text: 'Local', mode: 'now' })));
   });
 
-  it('queues the pick while Codex is still working', () => {
+  it('sends it while Codex is still working too', async () => {
     setSession({ status: 'working', cliSource: 'codex' });
     render(<QuestionCard item={questionOf(asked)} sessionId="s1" />);
     fireEvent.click(screen.getByRole('button', { name: 'Local' }));
-    expect(sendPrompt).not.toHaveBeenCalled();
-    expect(useQueueStore.getState().queues.get('s1')?.map((q) => q.text)).toEqual(['Local']);
+    await waitFor(() => expect(sendPrompt).toHaveBeenCalledWith('s1', expect.objectContaining({ text: 'Local', mode: 'now' })));
+    expect(useQueueStore.getState().queues.get('s1') ?? []).toEqual([]);
   });
 
   it('collects one pick per question, then sends them together', async () => {

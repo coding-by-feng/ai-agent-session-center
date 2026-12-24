@@ -21,8 +21,8 @@ export type PromptMode = 'now' | 'interrupt';
 /** Where a prompt is on the Mac (server/promptRouter.ts). */
 export type PromptState = 'pending' | 'submitted' | 'unconfirmed' | 'unknown-command' | 'stopped' | 'gave-up' | 'failed';
 
-/** How waiting for a prompt ended: the Mac's word, or why the phone stopped asking. */
-export type PromptWaitResult = Exclude<PromptState, 'pending'> | 'timeout' | 'unknown' | 'aborted';
+/** How waiting for a prompt ended: the Mac's word (`queued`: not taken, and first in the session's queue now), or why the phone stopped asking. */
+export type PromptWaitResult = Exclude<PromptState, 'pending'> | 'queued' | 'timeout' | 'unknown' | 'aborted';
 
 export type PromptErrorCode =
   | 'needs_argument'
@@ -53,13 +53,18 @@ export interface PromptError {
   retryAfter?: number;
 }
 
-export type PromptPostResult = { ok: true; key: string } | { ok: false; error: PromptError };
+export type PromptPostResult =
+  /** `kept`: the Mac wrote it down. If the agent doesn't take it, it is first in the queue: never lost. */
+  | { ok: true; key: string; kept?: boolean }
+  | { ok: false; error: PromptError };
 
 export interface PromptBody {
   text: string;
   images?: string[];
   mode: PromptMode;
   key: string;
+  /** What becomes of it when the agent doesn't take it (server/untakenPrompts.ts). An older Mac ignores this. */
+  ifNotTaken?: 'queue';
 }
 
 /**
@@ -151,6 +156,7 @@ export function promptErrorFor(status: number, reply: ErrorReply | null): Prompt
 export async function postPrompt(sessionId: string, body: PromptBody): Promise<PromptPostResult> {
   const payload: PromptBody = { text: body.text, mode: body.mode, key: body.key };
   if (body.images && body.images.length > 0) payload.images = body.images;
+  if (body.ifNotTaken) payload.ifNotTaken = body.ifNotTaken;
   let res: Response;
   try {
     res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/prompt`, {
@@ -161,10 +167,10 @@ export async function postPrompt(sessionId: string, body: PromptBody): Promise<P
   } catch {
     return { ok: false, error: { code: 'network', message: NETWORK_MESSAGE } };
   }
-  const reply = (await res.json().catch(() => null)) as (ErrorReply & { data?: { key?: unknown } }) | null;
+  const reply = (await res.json().catch(() => null)) as (ErrorReply & { data?: { key?: unknown; kept?: unknown } }) | null;
   if (res.status === 202 || res.ok) {
     const key = typeof reply?.data?.key === 'string' ? reply.data.key : body.key;
-    return { ok: true, key };
+    return { ok: true, key, ...(reply?.data?.kept === true ? { kept: true } : {}) };
   }
   return { ok: false, error: promptErrorFor(res.status, reply) };
 }
@@ -196,31 +202,65 @@ export interface SendPromptInput {
   text: string;
   images?: readonly QueueImageAttachment[];
   mode: PromptMode;
+  ifNotTaken?: 'queue';
+}
+
+/** A chat's message whose send hasn't been answered yet, or failed: the same message pressed again is the same request. */
+interface OpenTry {
+  key: string;
+  /** Its photos on the Mac, once uploaded. */
+  ids: string[] | null;
+}
+const openTries = new Map<string, { input: SendPromptInput; open: OpenTry }>();
+
+function isSameInput(a: SendPromptInput, b: SendPromptInput): boolean {
+  const [x, y] = [a.images ?? [], b.images ?? []];
+  return a.text === b.text && a.mode === b.mode && x.length === y.length && x.every((image, i) => image.dataUrl === y[i].dataUrl);
 }
 
 /**
  * Upload the photos, then post the prompt. One retry each for what a retry can
  * fix: a dropped connection (same key, so the Mac sends it once), a clashing
  * key (a new one), and photos the Mac had already swept (uploaded again).
+ *
+ * A chat's message (`ifNotTaken`) stays in its box when this fails, and the answer may be all that got lost: pressing
+ * Send again asks under the same key, so the Mac never sends it twice.
  */
 export async function sendPrompt(sessionId: string, input: SendPromptInput): Promise<PromptPostResult> {
   const images = input.images ?? [];
-  let upload = await uploadPromptImages(images);
-  if (!upload.ok) return upload;
-  let key = newPromptKey();
-  const post = () => postPrompt(sessionId, { text: input.text, images: upload.ok ? upload.ids : [], mode: input.mode, key });
+  const before = openTries.get(sessionId);
+  let open: OpenTry = before && input.ifNotTaken && isSameInput(before.input, input) ? before.open : { key: newPromptKey(), ids: null };
+  const change = (next: OpenTry): void => {
+    open = next;
+    if (input.ifNotTaken) openTries.set(sessionId, { input, open });
+  };
+  const upload = async (): Promise<PromptError | null> => {
+    const uploaded = await uploadPromptImages(images);
+    if (!uploaded.ok) return uploaded.error;
+    change({ ...open, ids: uploaded.ids });
+    return null;
+  };
+  const post = () => postPrompt(sessionId, {
+    text: input.text, images: open.ids ?? [], mode: input.mode, key: open.key, ...(input.ifNotTaken ? { ifNotTaken: input.ifNotTaken } : {}),
+  });
+  change(open);
+  if (!open.ids) {
+    const error = await upload();
+    if (error) return { ok: false, error };
+  }
   let result = await post();
   if (!result.ok && result.error.code === 'network') result = await post();
   if (!result.ok && result.error.code === 'key_reused') {
-    key = newPromptKey();
+    change({ ...open, key: newPromptKey() });
     result = await post();
   }
   if (!result.ok && result.error.code === 'image_not_found' && images.length > 0) {
-    upload = await uploadPromptImages(images);
-    if (!upload.ok) return upload;
-    key = newPromptKey();
+    change({ key: newPromptKey(), ids: null });
+    const error = await upload();
+    if (error) return { ok: false, error };
     result = await post();
   }
+  if (result.ok && openTries.get(sessionId)?.open === open) openTries.delete(sessionId);
   return result;
 }
 
@@ -237,13 +277,14 @@ export interface WaitOptions {
   sleep?: (ms: number) => Promise<void>;
 }
 
-/** The prompt's state, null for an unknown key, undefined when the Mac couldn't be asked. */
-async function readPromptState(sessionId: string, key: string): Promise<PromptState | null | undefined> {
+/** The prompt's state (`queued` when it wasn't taken), null for an unknown key, undefined when the Mac couldn't be asked. */
+async function readPromptState(sessionId: string, key: string): Promise<PromptState | 'queued' | null | undefined> {
   try {
     const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/prompt/${encodeURIComponent(key)}`);
     if (res.status === 404) return null;
     if (!res.ok) return undefined;
-    const reply = (await res.json().catch(() => null)) as { data?: { state?: unknown } } | null;
+    const reply = (await res.json().catch(() => null)) as { data?: { state?: unknown; queued?: unknown } } | null;
+    if (reply?.data?.queued === true) return 'queued';
     const state = reply?.data?.state;
     return typeof state === 'string' ? (state as PromptState) : undefined;
   } catch {
@@ -306,6 +347,8 @@ export function promptOutcome(result: PromptWaitResult, text?: string): PromptOu
       return { ok: false, message: 'Typed, but the agent never took it. Check the terminal.', unsure: false };
     case 'failed':
       return { ok: false, message: 'Not sent: the session’s terminal is gone.', unsure: false };
+    case 'queued':
+      return { ok: false, message: 'The agent didn’t take it. It is first in the queue.', unsure: true };
     case 'timeout':
       return { ok: false, message: 'No word from your Mac yet. Check the chat before sending it again.', unsure: true };
     case 'unknown':

@@ -1,6 +1,6 @@
 // ChatView.test.tsx — the phone chat (AASC-41): opens on the newest page, draws
-// prompts / replies / folded tool rows, keeps a failure visible, pulls a queued
-// prompt back into the draft, says when there is no transcript, searches with
+// prompts / replies / folded tool rows, keeps a failure visible, lists no
+// queued prompts, says when there is no transcript, searches with
 // previous / next, reads again when the session moves, and Stop writes Esc only
 // when this phone may type.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -131,24 +131,14 @@ describe('ChatView', () => {
     expect(screen.queryByRole('button', { name: /Read aloud/ })).toBeNull();
   });
 
-  it('pulls a queued prompt back into the composer draft', async () => {
+  // Dec 24 2026: what waits is in the queue (its count is under the box), not a row in the chat.
+  it('shows no queued rows', async () => {
     fetchChatPage.mockResolvedValue(claudePage());
     useQueueStore.setState({ queues: new Map([['s1', [{ id: 7, sessionId: 's1', text: 'then commit', position: 0, createdAt: 1 }]]]) });
     render(<ChatView session={session()} onTerminal={() => {}} />);
-    expect(await screen.findByText('then commit')).toBeInTheDocument();
-    expect(screen.getByText(/Queued · 1st/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: /Pull back the 1st queued prompt/ }));
-    expect(useQueueStore.getState().queues.get('s1')).toEqual([]);
-    expect(useComposerDraftStore.getState().drafts.s1).toBe('then commit');
-  });
-
-  it('shows no queued rows in the desktop Formatted view, where the QUEUE strip lists them (Dec 4 2026)', async () => {
-    fetchChatPage.mockResolvedValue(claudePage());
-    useQueueStore.setState({ queues: new Map([['s1', [{ id: 7, sessionId: 's1', text: 'then commit', position: 0, createdAt: 1 }]]]) });
-    render(<ChatView session={session()} onTerminal={() => {}} hideQueued />);
     await screen.findByText('Centre the minimize bar');
     expect(screen.queryByText('then commit')).toBeNull();
-    expect(screen.queryByText(/Queued · 1st/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /pull back/i })).toBeNull();
   });
 
   // Oct 23 2026: a chat with nothing in it yet shows the session's terminal, live, so a prompt

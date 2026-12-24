@@ -5,7 +5,7 @@
  *   Load earlier · Start of the conversation
  *   your prompts (bubbles) · the agent's text (Markdown, whole) · tool rows that
  *   fold and open · edit diffs · thinking · the plan · subagents · dividers
- *   queued prompts, dimmed, with Pull back
+ *   a prompt you just sent, until its row loads (a queued one is in the queue, not here)
  *   [ New activity ↓ ]
  *   the terminal's last lines, opened from the composer's status chip (while it works)
  *
@@ -27,16 +27,14 @@ import type { Session } from '@/types';
 import { useChatStore, type ChatViewMemory } from '@/stores/chatStore';
 import { NO_PENDING_SENDS, usePendingSendStore } from '@/stores/pendingSendStore';
 import type { ChatEntry } from '@/types/chat';
-import { normalizeSent, visiblePendingSends } from '@/lib/chat/pendingSends';
-import { useQueueStore } from '@/stores/queueStore';
-import { useComposerDraftStore } from '@/stores/composerDraftStore';
-import { buildChatItems, findMatches, type ChatItem, type QueuedItem } from '@/lib/chat/buildChatItems';
+import { visiblePendingSends } from '@/lib/chat/pendingSends';
+import { waitForPrompt } from '@/lib/promptApi';
+import { useQueueStore, type QueueItem } from '@/stores/queueStore';
+import { buildChatItems, findMatches, type ChatItem } from '@/lib/chat/buildChatItems';
 import { withBtwEntries } from '@/lib/chat/btwEntries';
-import { plural } from '@/lib/chat/chatFormat';
 import { isCompacting, isFinishingUp } from '@/lib/chat/phoneStatus';
 import { SELECTABLE_ATTR } from '@/lib/aiSelectable';
 import { matchesQuery, normalizeQuery } from '@/lib/textHighlight';
-import { showToast } from '@/components/ui/ToastContainer';
 import { Button, EmptyState, useScreenSlot } from '../kit';
 import ChatItemView from './items/ChatItemView';
 import CompactingRow from './items/CompactingRow';
@@ -62,8 +60,6 @@ export interface ChatViewProps {
   session: Session;
   /** Open the session's terminal (a screen pushed over the chat, AASC-56). */
   onTerminal: () => void;
-  /** Take a queued prompt back (default: out of the queue, into the composer's draft). */
-  onPullBack?: (item: QueuedItem) => void;
   /**
    * This chat is an AI popup's answer (AASC-57): Ask AI forks the popup (its terminal)
    * but shows the new popup under the root session, and the empty state speaks of the answer.
@@ -79,29 +75,13 @@ export interface ChatViewProps {
    * Absent (full-screen Chat, or the chat alone) means the strip shows: never no Stop at all.
    */
   composer?: boolean;
-  /**
-   * No queued-prompt rows ("Queued · 4th · Pull back"): the desktop Formatted view (Dec 4 2026), where the
-   * QUEUE strip under the terminal already lists them. A phone keeps them: its chat is where it sees the queue.
-   */
-  hideQueued?: boolean;
 }
 
-const EMPTY_QUEUE: never[] = [];
+const EMPTY_QUEUE: readonly QueueItem[] = [];
 
 /** Rows open by default: the newest plan, and a plan the agent proposes. */
 const openByDefault = (item: ChatItem): boolean =>
   (item.kind === 'todo' && item.latest) || (item.kind === 'tool' && item.call.name === 'ExitPlanMode');
-
-function defaultPullBack(sessionId: string, item: QueuedItem): void {
-  useQueueStore.getState().remove(sessionId, item.itemId);
-  useComposerDraftStore.getState().appendToDraft(sessionId, item.text);
-  showToast(
-    item.images > 0
-      ? `Moved back to your message. Its ${plural(item.images, 'image')} stayed behind.`
-      : 'Moved back to your message.',
-    'info',
-  );
-}
 
 function isWorking(status: string): boolean {
   return status === 'working' || status === 'prompting';
@@ -120,45 +100,57 @@ function openMembersOf(item: ChatItem, opened: Record<string, boolean>): string 
 
 const PENDING_TICK_MS = 15_000;
 
+/** Every prompt marked as not sent in the session's queue, by the key it was sent under. */
+function useQueuedKeys(sessionId: string): ReadonlySet<string> {
+  const items = useQueueStore((s) => s.queues.get(sessionId) ?? EMPTY_QUEUE);
+  return useMemo(() => new Set(items.flatMap((it) => (it.send && it.send.state !== 'sending' ? [it.send.id] : []))), [items]);
+}
+
 /**
- * The prompts just sent from the composer that the chat doesn't show yet (Dec 14 2026). A queued
- * one only where the queue rows are hidden (the Formatted view): the phone shows its queue row.
+ * Coming back to a chat with a bubble still waiting: whoever sent it stopped asking when the chat closed. One the Mac
+ * doesn't know any more, or says went nowhere, is no longer on its way.
  */
-function usePendingWaiting(
-  sessionId: string,
-  entries: readonly ChatEntry[] | undefined,
-  queueItems: readonly { text: string }[],
-  hideQueued: boolean,
-) {
+function useBubbleCheck(sessionId: string): void {
+  useEffect(() => {
+    const stop = new AbortController();
+    for (const { id } of usePendingSendStore.getState().sends[sessionId] ?? NO_PENDING_SENDS) {
+      void waitForPrompt(sessionId, id, { signal: stop.signal }).then((end) => {
+        if (end === 'aborted' || end === 'timeout' || end === 'submitted' || end === 'unconfirmed') return;
+        usePendingSendStore.getState().drop(sessionId, id);
+      });
+    }
+    return () => stop.abort();
+  }, [sessionId]);
+}
+
+/** The prompts just sent from the composer that the chat doesn't show yet (Dec 14 2026). */
+function usePendingWaiting(sessionId: string, entries: readonly ChatEntry[] | undefined) {
   const sends = usePendingSendStore((s) => s.sends[sessionId] ?? NO_PENDING_SENDS);
+  const queuedKeys = useQueuedKeys(sessionId);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (sends.length === 0) return;
     const timer = setInterval(() => setNow(Date.now()), PENDING_TICK_MS);
     return () => clearInterval(timer);
   }, [sends.length]);
-  const queueTexts = useMemo(() => new Set(queueItems.map((q) => normalizeSent(q.text))), [queueItems]);
+  useBubbleCheck(sessionId);
   const waiting = useMemo(
-    () => (sends.length === 0 ? NO_PENDING_SENDS : visiblePendingSends(sends, entries ?? [], queueTexts, Math.max(now, ...sends.map((p) => p.at)))),
-    [sends, entries, queueTexts, now],
+    () => (sends.length === 0 ? NO_PENDING_SENDS : visiblePendingSends(sends, entries ?? [], queuedKeys, Math.max(now, ...sends.map((p) => p.at)))),
+    [sends, entries, queuedKeys, now],
   );
   useEffect(() => {
-    if (sends.length === 0) return;
-    const seen = new Set(waiting.filter((p) => p.how === 'queue' && queueTexts.has(normalizeSent(p.text))).map((p) => p.id));
-    usePendingSendStore.getState().settle(sessionId, new Set(waiting.map((p) => p.id)), seen, Date.now());
-  }, [sessionId, sends.length, waiting, queueTexts]);
-  return useMemo(() => waiting.filter((p) => hideQueued || p.how === 'send'), [waiting, hideQueued]);
+    if (sends.length > 0) usePendingSendStore.getState().settle(sessionId, new Set(waiting.map((p) => p.id)));
+  }, [sessionId, sends.length, waiting]);
+  return waiting;
 }
 
-export default function ChatView({ session, onTerminal, onPullBack, popup, onOpenFile, openOutsideFiles = false, composer = false, hideQueued = false }: ChatViewProps) {
+export default function ChatView({ session, onTerminal, popup, onOpenFile, openOutsideFiles = false, composer = false }: ChatViewProps) {
   const { sessionId } = session;
   useChatLive(session);
   const data = useChatStore((s) => s.sessions[sessionId]);
   const loadOlderAction = useChatStore((s) => s.loadOlder);
   const rememberView = useChatStore((s) => s.rememberView);
-  const storedQueue = useQueueStore((s) => s.queues.get(sessionId) ?? EMPTY_QUEUE);
-  const queue = hideQueued ? EMPTY_QUEUE : storedQueue;
-  const pending = usePendingWaiting(sessionId, data?.entries, storedQueue, hideQueued);
+  const pending = usePendingWaiting(sessionId, data?.entries);
   const working = isWorking(session.status);
   const awaiting = isAwaiting(session.status);
   // A compaction shows the strip too, idle or not (the phone's "Compacting" hint), and so do
@@ -175,9 +167,9 @@ export default function ChatView({ session, onTerminal, onPullBack, popup, onOpe
   const btwAnswers = session.btwAnswers;
   const items = useMemo(
     () => (data
-      ? buildChatItems(withBtwEntries(data.entries, btwAnswers, data.hasOlder), { live: working || awaiting, awaiting, queue, pending })
+      ? buildChatItems(withBtwEntries(data.entries, btwAnswers, data.hasOlder), { live: working || awaiting, awaiting, pending })
       : []),
-    [data, btwAnswers, working, awaiting, queue, pending],
+    [data, btwAnswers, working, awaiting, pending],
   );
   // Nothing to show yet: no entries, and no transcript (or no cursor into one) behind them.
   const nothingYet = !!data && data.status === 'ready' && data.entries.length === 0
@@ -282,7 +274,6 @@ export default function ChatView({ session, onTerminal, onPullBack, popup, onOpe
       working={busy}
       peek={peek}
       composer={composer}
-      onPullBack={onPullBack}
       onTerminal={onTerminal}
       popup={popup}
     />
@@ -309,7 +300,6 @@ interface ChatBodyProps {
   peek: string[];
   /** A composer below carries the status and Stop: no strip, the peek opens from its chip. */
   composer: boolean;
-  onPullBack?: (item: QueuedItem) => void;
   onTerminal: () => void;
   popup?: { rootSessionId: string; terminalId: string };
 }
@@ -328,7 +318,6 @@ function ChatBody({
   working,
   peek,
   composer,
-  onPullBack,
   onTerminal,
   popup,
 }: ChatBodyProps) {
@@ -358,11 +347,6 @@ function ChatBody({
 
   // Stable (rows are memoised): each row says what it wants to become.
   const toggle = useCallback((key: string, open: boolean) => setOpened((s) => ({ ...s, [key]: open })), []);
-
-  const pullBack = useCallback(
-    (item: QueuedItem) => (onPullBack ? onPullBack(item) : defaultPullBack(sessionId, item)),
-    [onPullBack, sessionId],
-  );
 
   // ── Search: one predicate counts, orders and lights the matches ──
   const matches = useMemo(() => findMatches(items, query), [items, query]);
@@ -413,9 +397,9 @@ function ChatBody({
   }, [sessionId, openSearch]);
 
   const shown = items.slice(scroll.start);
-  // While compacting, a live row goes after the conversation and before queued prompts.
-  const firstQueued = shown.findIndex((item) => item.kind === 'queued' || item.kind === 'pending');
-  const compactingAt = isCompacting(session) ? (firstQueued === -1 ? shown.length : firstQueued) : -1;
+  // While compacting, a live row goes after the conversation and before a prompt just sent.
+  const firstPending = shown.findIndex((item) => item.kind === 'pending');
+  const compactingAt = isCompacting(session) ? (firstPending === -1 ? shown.length : firstPending) : -1;
   const rendered = useMemo(() => ({ start: scroll.start, items, opened }), [scroll.start, items, opened]);
   useSearchHighlight(listRef, query, currentKey, rendered);
 
@@ -461,7 +445,6 @@ function ChatBody({
                 openMembers={openMembersOf(item, opened)}
                 current={item.key === currentKey}
                 onToggle={toggle}
-                onPullBack={pullBack}
               />
               </Fragment>
             ))}

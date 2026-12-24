@@ -1,6 +1,6 @@
-// Composer.test.tsx — the phone composer (AASC-42): Send when idle, Queue while
-// working (hold: Send now, confirmed), "Deny and tell Claude" while a card waits,
-// off while another device drives, and the note when no AASC window is open.
+// Composer.test.tsx — the message box (AASC-42). Two fixed buttons since Dec 24 2026: Send goes to the agent now, also
+// while it works; Q adds to the queue. While a card waits, Send is its answer. The box empties once the Mac has the
+// message, and what the agent didn't take is said above it.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createRef } from 'react';
@@ -27,7 +27,7 @@ import { waitingCardModel } from '@/lib/chat/waitingCardModel';
 
 type Call = { url: string; method: string; body: Record<string, unknown> | null };
 
-function stubMac(over: { prompt?: { status: number; body: unknown }; answer?: { status: number; body: unknown } } = {}) {
+function stubMac(over: { prompt?: { status: number; body: unknown }; answer?: { status: number; body: unknown }; queue?: number } = {}) {
   const calls: Call[] = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
@@ -43,6 +43,7 @@ function stubMac(over: { prompt?: { status: number; body: unknown }; answer?: { 
       const r = over.answer ?? { status: 202, body: { success: true, data: { accepted: true } } };
       return reply(r.status, r.body);
     }
+    if (/queue/.test(url) && method === 'PUT') return reply(over.queue ?? 200, { ok: true, updatedAt: Date.now() });
     return reply(200, { ok: true });
   }));
   return calls;
@@ -78,6 +79,17 @@ function renderComposer(s: Session) {
 
 const type = (text: string) => fireEvent.change(screen.getByTestId('composer-input'), { target: { value: text } });
 const sendButton = () => screen.getByTestId('composer-send');
+const queueButton = () => screen.getByTestId('composer-queue');
+const draft = () => useComposerDraftStore.getState().drafts.s1;
+const queued = () => useQueueStore.getState().queues.get('s1') ?? [];
+const prompts = (calls: Call[]) => calls.filter((c) => c.url.endsWith('/prompt') && c.method === 'POST');
+
+/** ◔ under the box, then its Model and effort row. */
+async function openModel() {
+  fireEvent.click(screen.getByRole('button', { name: /Show details\.$/ }));
+  fireEvent.click(await screen.findByRole('button', { name: /^Model and effort/ }));
+  expect(await screen.findByTestId('model-sheet')).toBeInTheDocument();
+}
 
 beforeEach(() => {
   useComposerDraftStore.setState({ drafts: {} });
@@ -114,15 +126,15 @@ describe('Composer', () => {
     const calls = stubMac();
     renderComposer(session());
     type('run the tests');
-    expect(sendButton()).toHaveTextContent('Send');
+    expect(sendButton()).toHaveAccessibleName('Send to Claude now');
     fireEvent.click(sendButton());
 
     await waitFor(() => expect(calls.some((c) => c.url === '/api/sessions/s1/prompt')).toBe(true));
     const post = calls.find((c) => c.url === '/api/sessions/s1/prompt')!;
-    expect(post.body).toMatchObject({ text: 'run the tests', mode: 'now' });
+    expect(post.body).toMatchObject({ text: 'run the tests', mode: 'now', ifNotTaken: 'queue' });
     expect(String(post.body?.key)).toMatch(/^[A-Za-z0-9._:-]{8,64}$/);
-    expect(useComposerDraftStore.getState().drafts.s1).toBeUndefined();
     await screen.findByText('Sent');
+    expect(draft()).toBeUndefined();
     expect(calls.some((c) => /\/api\/sessions\/s1\/prompt\/.+/.test(c.url))).toBe(true);
   });
 
@@ -160,80 +172,106 @@ describe('Composer', () => {
     expect(JSON.parse(localStorage.getItem('aasc.composerDrafts') ?? '{}')).toEqual({ s1: 'half a thought' });
   });
 
-  it('while the agent works, queues an active item instead of sending', async () => {
+  it('while the agent works, Send passes the message on without stopping the work', async () => {
     const calls = stubMac();
     renderComposer(session({ status: 'working' }));
-    type('then update the docs');
-    expect(sendButton()).toHaveTextContent('Queue');
-    // One Stop (Oct 20 2026). Since Nov 13 2026 it is this ■ beside Queue: with a composer the
-    // chat draws no strip (ChatView.test.tsx, "with the composer below it").
+    type('also check the docs');
+    expect(sendButton()).toHaveAccessibleName('Send to Claude now');
     expect(screen.getAllByRole('button', { name: /Stop the agent/ })).toHaveLength(1);
     fireEvent.click(sendButton());
-
-    const items = useQueueStore.getState().queues.get('s1') ?? [];
-    expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({ text: 'then update the docs', type: 'once', nextFireAt: 0 });
-    expect(items[0].disabled).toBeUndefined();
-    expect(calls.some((c) => c.url.endsWith('/prompt'))).toBe(false);
-    expect(await screen.findByText('Queued · sent when Claude finishes')).toBeInTheDocument();
+    await waitFor(() => expect(prompts(calls)[0]?.body).toMatchObject({ text: 'also check the docs', mode: 'now' }));
+    await waitFor(() => expect(draft()).toBeUndefined());
+    expect(queued()).toEqual([]);
+    expect(calls.some((c) => c.url.endsWith('/write'))).toBe(false);
   });
 
-  describe('while prompts still wait in the queue', () => {
-    const waitingItem = { id: 1, sessionId: 's1', text: 'first, run the tests', type: 'once', nextFireAt: 0, createdAt: 1 } as unknown as QueueItem;
-
-    it('queues a new prompt behind them even though the agent is idle', async () => {
-      const calls = stubMac();
-      useQueueStore.setState({ queues: new Map([['s1', [waitingItem]]]) });
-      renderComposer(session({ status: 'waiting' }));
-      type('then update the docs');
-      expect(sendButton()).toHaveTextContent('Queue');
-      expect(screen.queryByTestId('composer-stop')).toBeNull();
-      fireEvent.click(sendButton());
-
-      const items = useQueueStore.getState().queues.get('s1') ?? [];
-      expect(items.map((i) => i.text)).toEqual(['first, run the tests', 'then update the docs']);
-      expect(calls.some((c) => c.url.endsWith('/prompt'))).toBe(false);
-    });
-
-    it('a hold sends it ahead of them, as a plain send (nothing runs to interrupt)', async () => {
-      const calls = stubMac();
-      useQueueStore.setState({ queues: new Map([['s1', [waitingItem]]]) });
-      renderComposer(session({ status: 'idle' }));
-      type('this one first');
-      fireEvent.contextMenu(sendButton());
-      expect(await screen.findByRole('dialog', { name: 'Send it now?' })).toBeInTheDocument();
-      fireEvent.click(screen.getByRole('button', { name: 'Send now' }));
-
-      await waitFor(() => expect(calls.find((c) => c.url.endsWith('/prompt'))?.body).toMatchObject({ mode: 'now', text: 'this one first' }));
-      expect(useQueueStore.getState().queues.get('s1')).toHaveLength(1);
-    });
-
-    it('sends as usual when the queue would not send them by itself (Auto-send off)', () => {
-      stubMac();
-      useQueueStore.setState({ queues: new Map([['s1', [waitingItem]]]) });
-      useQueueStore.getState().setAutoSend('s1', false);
-      renderComposer(session({ status: 'waiting' }));
-      type('go');
-      expect(sendButton()).toHaveTextContent('Send');
-    });
+  it.each(['working', 'waiting'] as const)('Q adds an active item to the queue and types nothing (%s)', async (status) => {
+    const calls = stubMac();
+    renderComposer(session({ status }));
+    type('then update the docs');
+    expect(queueButton()).toHaveAccessibleName('Add to the queue');
+    fireEvent.click(queueButton());
+    expect(await screen.findByText('Added to queue')).toBeInTheDocument();
+    expect(queued()).toHaveLength(1);
+    expect(queued()[0]).toMatchObject({ text: 'then update the docs', type: 'once', nextFireAt: 0 });
+    expect(queued()[0].disabled).toBeUndefined();
+    expect(prompts(calls)).toEqual([]);
+    expect(draft()).toBeUndefined();
   });
 
-  it('says a queued prompt waits for the Mac when no AASC window is open', () => {
+  it('Send goes ahead of the prompts that wait in the queue, and leaves them there', async () => {
+    const calls = stubMac();
+    useQueueStore.setState({ queues: new Map([['s1', [{ id: 1, sessionId: 's1', text: 'first, run the tests', type: 'once', nextFireAt: 0, createdAt: 1 } as unknown as QueueItem]]]) });
+    renderComposer(session({ status: 'waiting' }));
+    type('this one first');
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(prompts(calls)[0]?.body).toMatchObject({ mode: 'now', text: 'this one first' }));
+    expect(queued().map((i) => i.text)).toEqual(['first, run the tests']);
+  });
+
+  it('keeps the message, and says so, when the Mac doesn’t store the queued one', async () => {
+    stubMac({ queue: 500 });
+    renderComposer(session({ status: 'working' }));
+    type('later');
+    fireEvent.click(queueButton());
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your Mac didn’t save it. Your message is still here.');
+    expect(draft()).toBe('later');
+    expect(queued()).toEqual([]);
+  });
+
+  it('keeps the message in a locked box until the Mac has it, and one press sends one message', async () => {
+    let answer = () => {};
+    const calls: Call[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const body = typeof init?.body === 'string' ? JSON.parse(init.body) : null;
+      calls.push({ url, method: init?.method ?? 'GET', body });
+      if (url.endsWith('/prompt')) await new Promise<void>((r) => { answer = r; });
+      return { ok: true, status: 202, json: async () => ({ success: true, data: { accepted: true, key: body?.key, state: 'submitted' } }) };
+    }));
+    renderComposer(session());
+    type('run it');
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(prompts(calls)).toHaveLength(1));
+    const box = screen.getByTestId('composer-input');
+    expect(box).toHaveValue('run it');
+    expect(box).toHaveAttribute('readonly');
+    fireEvent.click(sendButton());
+    fireEvent.click(queueButton());
+    await act(async () => { answer(); });
+    await waitFor(() => expect(box).toHaveValue(''));
+    expect(box).not.toHaveAttribute('readonly');
+    expect(prompts(calls)).toHaveLength(1);
+    expect(queued()).toEqual([]);
+  });
+
+  it('says a waiting queue needs the Mac when no AASC window is open there', () => {
     stubMac();
     presence({ writer: 'phone' });
+    useQueueStore.setState({ queues: new Map([['s1', [{ id: 1, sessionId: 's1', text: 'next', type: 'once', nextFireAt: 0, position: 0, createdAt: 1 } as QueueItem]]]) });
     renderComposer(session({ status: 'working' }));
     expect(screen.getByText('Sent when AASC is open on your Mac')).toBeInTheDocument();
   });
 
-  it('holding Queue offers Send now, which interrupts after a confirm', async () => {
-    const calls = stubMac();
-    renderComposer(session({ status: 'working' }));
-    type('stop and do this instead');
-    fireEvent.contextMenu(sendButton());
-    expect(await screen.findByRole('dialog', { name: 'Send now?' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Stop and send' }));
+  describe('a message the agent didn’t take', () => {
+    const kept = (why: string) => ({ id: 5, sessionId: 's1', text: 'fix it', type: 'once', nextFireAt: 0, position: 0, createdAt: 1, send: { id: 'phone-abcdefgh', state: 'not-taken', why, at: 1 } }) as unknown as QueueItem;
+    const put = (item: QueueItem) => useQueueStore.setState({ queues: new Map([['s1', [item]]]) });
 
-    await waitFor(() => expect(calls.find((c) => c.url.endsWith('/prompt'))?.body).toMatchObject({ mode: 'interrupt', text: 'stop and do this instead' }));
+    it('is said above the box, with Send again', () => {
+      stubMac();
+      put(kept('unconfirmed'));
+      renderComposer(session());
+      const row = screen.getByTestId('composer-not-taken');
+      expect(row).toHaveTextContent('Typed, but Claude hasn’t taken it');
+      expect(screen.getByRole('button', { name: 'Send again' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: /^1 queued, 1 not sent/ })).toHaveAttribute('data-stuck');
+    });
+
+    it('says nothing about a prompt that the queue itself could not send', () => {
+      stubMac();
+      put({ ...kept('unconfirmed'), send: { id: 'queue-1', state: 'not-taken', at: 1 } } as QueueItem);
+      renderComposer(session());
+      expect(screen.queryByTestId('composer-not-taken')).toBeNull();
+    });
   });
 
   const bash: PendingRequest = { id: 'toolu_9', kind: 'permission', cli: 'claude', tool: 'Bash', raisedAt: 1, source: 'permission_request', input: { command: 'rm -rf dist' } };
@@ -242,7 +280,8 @@ describe('Composer', () => {
     const calls = stubMac();
     renderComposer(session({ status: 'approval', pendingRequest: bash }));
     type('use the clean script instead');
-    expect(sendButton()).toHaveTextContent('Deny and tell Claude');
+    expect(sendButton()).toHaveTextContent(/^Deny and tell$/);
+    expect(sendButton()).toHaveAccessibleName('Deny and tell Claude');
     fireEvent.click(sendButton());
 
     await waitFor(() => expect(calls.some((c) => c.url === '/api/sessions/s1/requests/toolu_9/answer')).toBe(true));
@@ -285,7 +324,7 @@ describe('Composer', () => {
     expect(screen.queryByPlaceholderText('Your Mac is driving')).toBeNull();
   });
 
-  it('puts the text back and says why when the Mac refuses it', async () => {
+  it('keeps the text and says why when the Mac refuses it', async () => {
     stubMac({ prompt: { status: 409, body: { code: 'busy' } } });
     renderComposer(session());
     type('one more');
@@ -311,8 +350,7 @@ describe('Composer', () => {
   it('applies the model, then the effort once the model has landed', async () => {
     const calls = stubMac();
     renderComposer(session());
-    fireEvent.click(screen.getByRole('button', { name: /^Model / }));
-    expect(await screen.findByTestId('model-sheet')).toBeInTheDocument();
+    await openModel();
     fireEvent.click(screen.getAllByRole('button', { name: /^Sonnet/ })[0]);
     fireEvent.click(screen.getAllByRole('button', { name: /^High/ })[0]);
     fireEvent.click(screen.getByRole('button', { name: /^Apply/ }));
@@ -340,36 +378,27 @@ describe('Composer', () => {
     useComposerDraftStore.setState({ sheetRequest: null });
   });
 
-  it('puts the queue · model · usage chips under the box, not above it', () => {
+  it('puts the queue and usage chips under the box, not above it, and no model name', () => {
     stubMac();
     useQueueStore.setState({ queues: new Map([['s1', [{ id: 1, sessionId: 's1', text: 'next', position: 0, createdAt: 1 } as QueueItem]]]) });
     renderComposer(session());
     const box = screen.getByTestId('composer-input');
-    for (const chip of [screen.getByRole('button', { name: /queued: open this session/ }), screen.getByRole('button', { name: /^Model / })]) {
+    for (const chip of [screen.getByRole('button', { name: /queued: open this session/ }), screen.getByRole('button', { name: /Show details\.$/ })]) {
       expect(box.compareDocumentPosition(chip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
-  });
-
-  it('offers the model chip with an empty box', async () => {
-    stubMac();
-    renderComposer(session());
-    const chip = screen.getByRole('button', { name: /^Model / });
-    expect(chip).not.toHaveAttribute('aria-disabled');
-    fireEvent.click(chip);
-    expect(await screen.findByTestId('model-sheet')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Model / })).toBeNull();
   });
 
   it.each([
     ['the session has ended', () => {}, session({ status: 'ended' }), 'This session has ended'],
     ['the agent is still starting', () => {}, session({ status: 'connecting' }), 'The agent is still starting'],
-  ])('turns the model chip off, saying why, while %s', async (_label, setup, s, reason) => {
+  ])('turns the model row off, saying why, while %s', async (_label, setup, s, reason) => {
     const calls = stubMac();
     setup();
     renderComposer(s);
-    const chip = screen.getByRole('button', { name: /^Model / });
-    expect(chip).toHaveAttribute('aria-disabled', 'true');
-    expect(chip).toHaveAccessibleDescription(reason);
-    fireEvent.click(chip);
+    fireEvent.click(screen.getByRole('button', { name: /Show details\.$/ }));
+    expect(await screen.findByTestId('usage-sheet')).toHaveTextContent(reason);
+    fireEvent.click(screen.getByText('Model and effort', { selector: 'span' }));
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(screen.queryByTestId('model-sheet')).not.toBeInTheDocument();
     expect(calls.some((c) => c.url.endsWith('/prompt'))).toBe(false);
@@ -400,11 +429,11 @@ describe('Composer', () => {
       expect(screen.queryByRole('button', { name: /agent/i })).not.toBeInTheDocument();
     });
 
-    it('shows running and finished-of-total while agents work, and spins', () => {
+    it('shows finished-of-total while agents work', () => {
       stubMac();
       renderComposer(withRuns([run('a', 'working'), run('b', 'working'), run('c', 'done')]));
       const chip = screen.getByRole('button', { name: '2 agents running, 1 of 3 finished: open Agents' });
-      expect(chip).toHaveTextContent('2 · 1/3');
+      expect(chip).toHaveTextContent(/^1\/3$/);
       expect(chip).toHaveAttribute('data-state', 'running');
     });
 
@@ -436,14 +465,11 @@ describe('Composer', () => {
       ...extra,
     } as Partial<Session>);
 
-    it('shows the context % and the busiest plan window on its own chip; the model chip only names the model', () => {
+    it('shows the conversation’s % alone; the plan limit is in its name and its sheet', () => {
       stubMac();
       renderComposer(withUsage());
       const chip = screen.getByRole('button', { name: /^Usage: context 59% used, 118k of 200k tokens\. Claude plan usage: 61% of the weekly limit used/ });
-      expect(chip).toHaveTextContent('59%');
-      expect(chip).toHaveTextContent('wk 61%');
-      const model = screen.getByRole('button', { name: /^Model / });
-      expect(model).not.toHaveTextContent('%');
+      expect(chip).toHaveTextContent(/^59%$/);
     });
 
     it('opens the Usage sheet: this session, then the account’s plan with resets and the reading’s age', async () => {
@@ -460,16 +486,16 @@ describe('Composer', () => {
       expect(sheet).toHaveTextContent(/updated 3m ago/);
     });
 
-    it('marks a limit at 85% or more with ▲ (not colour alone)', () => {
+    it('shows a plan limit once it is at 85% or more', () => {
       stubMac();
       renderComposer(withUsage({ planUsage: { cli: 'claude', asOf: now, windows: [{ minutes: 300, usedPercent: 91, resetsAt: now + 3_600_000 }] } } as Partial<Session>));
-      expect(screen.getByRole('button', { name: /^Usage:/ })).toHaveTextContent('5h 91% ▲');
+      expect(screen.getByRole('button', { name: /^Usage:/ })).toHaveTextContent('5h 91%');
     });
 
-    it('has no usage chip while nothing has been reported', () => {
+    it('shows no numbers while nothing has been reported', () => {
       stubMac();
       renderComposer(session());
-      expect(screen.queryByRole('button', { name: /^Usage:/ })).toBeNull();
+      expect(screen.getByRole('button', { name: /Show details\.$/ })).toHaveTextContent(/^$/);
     });
   });
 });

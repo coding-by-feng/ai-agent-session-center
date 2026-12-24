@@ -1,34 +1,25 @@
 /**
- * usePromptSender — how the phone composer delivers a message (AASC-42).
+ * usePromptSender — how the chat delivers a message (AASC-42).
  *
- * - send: the Mac's confirmed send (promptApi), then polling what became of it.
- *   A quiet inline state while it goes ("Sending…", "Still waiting for Claude to
- *   take it…", "Sent"); a toast when it surely went nowhere, with the text put
- *   back in the box so nothing typed is lost. While the Mac may still type it
- *   (it holds prompts for minutes behind a busy agent), the phone keeps asking
- *   and never puts the text back; past the Mac's memory of the key it just says
- *   "Check the chat". Only the newest send speaks on the status line, and
- *   leaving the chat stops the polling. A command or skill the session's CLI
- *   does not have (`unknown-command`, Nov 19 2026) is one that surely went
- *   nowhere: the CLI drops the words after it, so the whole message goes back.
- * - queue: an ACTIVE item on the session's queue, the same store write the phone
- *   queue makes (PUT /sessions/:id/queue with its echo guard). The Mac's window
- *   sends it when the turn ends.
- * - denyAndTell: decline the waiting request through its card's route, give the
- *   CLI a moment to close the dialog, then send the text as a prompt. If the
- *   dialog is still up, the prompt goes as `interrupt` (the Mac presses Esc,
- *   which is "No", then types).
- * - stop: Esc to the agent, through the terminal write path the key bar uses
- *   (the server checks the control baton).
+ * - send: the Mac's confirmed send (promptApi). It answers once the Mac has the message: until then the message stays in
+ *   the box, and a refusal leaves it there. From then on the chat shows it as a bubble, and the Mac keeps it: one the
+ *   agent doesn't take goes first in the session's queue (Dec 24 2026), whoever is looking. So nothing comes back into
+ *   the box, except from a Mac too old to keep it. Only the newest send speaks on the status line, and leaving the chat
+ *   stops the polling.
+ * - queue: an item on the session's queue, once the Mac says it holds it.
+ * - denyAndTell: decline the waiting request through its card's route, give the CLI a moment to close the dialog, then
+ *   send the text as a prompt. If the dialog is still up, the prompt goes as `interrupt` (the Mac presses Esc, which is
+ *   "No", then types).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PendingRequest } from '@/types';
 import { useSessionStore } from '@/stores/sessionStore';
-import { useQueueStore, type QueueImageAttachment, type QueueItem } from '@/stores/queueStore';
+import { queueIdNow, useQueueStore, type QueueImageAttachment, type QueueItem, type QueueOnServer } from '@/stores/queueStore';
+import { usePendingSendStore } from '@/stores/pendingSendStore';
 import { useComposerDraftStore } from '@/stores/composerDraftStore';
 import { showToast } from '@/components/ui/ToastContainer';
-import { writeTerminal } from '@/lib/terminalCompose';
 import { answerRequest } from '@/lib/chat/answerApi';
+import { itemNow } from '@/lib/queueEdit';
 import { promptOutcome, sendPrompt, waitForPrompt, type PromptError, type PromptMode } from '@/lib/promptApi';
 
 export type SendPhase =
@@ -45,17 +36,28 @@ export interface OutgoingMessage {
   images?: readonly QueueImageAttachment[];
 }
 
+export interface SendResult {
+  /** The Mac has it. */
+  ok: boolean;
+  error?: PromptError;
+}
+
+/** Said while the message is still in the box: the Mac can't be reached, or wouldn't store it. */
+export const NOT_SAVED = 'Your Mac didn’t save it. Your message is still here.';
+
+const failureWords = (error: PromptError): string => (error.code === 'network' || error.code === 'failed' ? NOT_SAVED : error.message);
+
 /**
  * What the status line says about a send: the composer's, and a chat question card's (Nov 2 2026). `starting`: the
  * session's agent isn't up yet (connecting, or no terminal), so the Mac starts it and holds the prompt (Nov 12 2026).
  */
-export function sendStatusLine(state: SendPhase, cliName: string, windowOpen: boolean, starting = false): string | null {
+export function sendStatusLine(state: SendPhase, cliName: string, starting = false): string | null {
   switch (state.phase) {
     case 'sending': return 'Sending…';
     case 'pending':
       if (starting) return state.slow ? `Still waiting for ${cliName} to start…` : `Starting ${cliName}… your message goes in when it’s ready`;
       return state.slow ? `Still waiting for ${cliName} to take it…` : `Sent to your Mac · waiting for ${cliName} to take it…`;
-    case 'sent': return state.queued ? (windowOpen ? `Queued · sent when ${cliName} finishes` : 'Queued · sent when AASC is open on your Mac') : 'Sent';
+    case 'sent': return state.queued ? 'Added to queue' : 'Sent';
     case 'failed': return state.message;
     case 'unsure': return state.message;
     default: return null;
@@ -68,7 +70,21 @@ const DONE_LINGER_MS = 2500;
 const DIALOG_CLOSE_WAIT_MS = 3000;
 const DIALOG_STATUSES = new Set(['approval', 'input']);
 
+/** How long the Mac has to say that it holds a queued message: long enough to carry its photos over a slow link. */
+const QUEUE_SAVE_WAIT_MS = 30_000;
+
 let nextQueueId = Date.now();
+
+/** Save the queue and say whether the Mac holds it, or `unreachable` when that takes too long. */
+function saveQueue(sessionId: string): Promise<QueueOnServer> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve({ state: 'unreachable' }), QUEUE_SAVE_WAIT_MS);
+    void useQueueStore.getState().saveNow(sessionId).then((saved) => {
+      clearTimeout(timer);
+      resolve(saved);
+    });
+  });
+}
 
 /** Resolves true once the session's status passes `test`, false after `timeoutMs`. */
 function whenSession(sessionId: string, test: (status: string) => boolean, timeoutMs: number): Promise<boolean> {
@@ -120,7 +136,7 @@ export function usePromptSender(sessionId: string) {
 
   const dismiss = useCallback(() => update({ phase: 'idle' }), [update]);
 
-  /** The text goes back into the box when a send fails after the box was cleared. */
+  /** A Mac that doesn't keep messages (an older AASC) lost this one: the text goes back into the box. */
   const putBack = useCallback((message: OutgoingMessage) => {
     useComposerDraftStore.getState().appendToDraft(sessionId, message.text);
   }, [sessionId]);
@@ -131,16 +147,19 @@ export function usePromptSender(sessionId: string) {
     return (next: SendPhase) => { if (mine === latest.current) update(next); };
   }, [update]);
 
-  const send = useCallback(async (message: OutgoingMessage, mode: PromptMode = 'now'): Promise<{ ok: boolean; error?: PromptError }> => {
+  const send = useCallback(async (message: OutgoingMessage, mode: PromptMode = 'now'): Promise<SendResult> => {
     const line = claimLine();
     line({ phase: 'sending' });
-    const result = await sendPrompt(sessionId, { text: message.text, images: message.images, mode });
+    const result = await sendPrompt(sessionId, { text: message.text, images: message.images, mode, ifNotTaken: 'queue' });
     if (!result.ok) {
-      line({ phase: 'failed', message: result.error.message, error: result.error });
+      line({ phase: 'failed', message: failureWords(result.error), error: result.error });
       return { ok: false, error: result.error };
     }
+    const { key, kept = false } = result;
+    const bubbles = usePendingSendStore.getState();
+    bubbles.add(sessionId, { id: key, text: message.text, images: message.images?.length ?? 0 });
     line({ phase: 'pending' });
-    void waitForPrompt(sessionId, result.key, {
+    void waitForPrompt(sessionId, key, {
       signal: polls.current?.signal,
       onSlow: () => line({ phase: 'pending', slow: true }),
     }).then((final) => {
@@ -151,10 +170,13 @@ export function usePromptSender(sessionId: string) {
         line({ phase: 'sent', queued: false });
         return;
       }
+      if (final === 'queued') bubbles.drop(sessionId, key);
       if (outcome.unsure) {
-        line({ phase: 'unsure', message: outcome.message });
+        // Kept: it is in the chat or in the queue, which say so themselves.
+        line(kept || final === 'queued' ? { phase: 'idle' } : { phase: 'unsure', message: outcome.message });
         return;
       }
+      bubbles.drop(sessionId, key);
       putBack(message);
       showToast(`${outcome.message} Your message is back in the box.`, 'error', 6000);
       line({ phase: 'failed', message: outcome.message });
@@ -167,7 +189,7 @@ export function usePromptSender(sessionId: string) {
    * the Mac refuses a second prompt while the first is still being typed, so each waits until
    * the one before has landed. Stops at the first that fails, saying so on the status line.
    */
-  const sendInOrder = useCallback(async (messages: OutgoingMessage[]): Promise<{ ok: boolean; error?: PromptError }> => {
+  const sendInOrder = useCallback(async (messages: OutgoingMessage[]): Promise<SendResult> => {
     const line = claimLine();
     for (const message of messages) {
       line({ phase: 'sending' });
@@ -193,24 +215,35 @@ export function usePromptSender(sessionId: string) {
     return { ok: true };
   }, [sessionId, claimLine]);
 
-  const queue = useCallback((message: OutgoingMessage) => {
+  const queue = useCallback(async (message: OutgoingMessage): Promise<SendResult> => {
+    const line = claimLine();
+    line({ phase: 'sending' });
     const store = useQueueStore.getState();
-    const items = store.queues.get(sessionId) ?? [];
+    const id = queueIdNow(sessionId);
     const item: QueueItem = {
       id: nextQueueId++,
-      sessionId,
+      sessionId: id,
       text: message.text,
-      position: items.length,
+      position: (store.queues.get(id) ?? []).length,
       createdAt: Date.now(),
       ...(message.images && message.images.length > 0 ? { images: [...message.images] } : {}),
       type: 'once',
       nextFireAt: 0,
     };
-    store.add(sessionId, item);
-    claimLine()({ phase: 'sent', queued: true });
+    store.add(id, item);
+    const saved = await saveQueue(id);
+    const now = itemNow(useQueueStore.getState().queues, id, item.id);
+    // Gone, or being sent: the Mac had it, whatever became of the answer.
+    if (saved.state === 'held' || !now || now.send) {
+      line({ phase: 'sent', queued: true });
+      return { ok: true };
+    }
+    store.remove(queueIdNow(id), item.id);
+    line({ phase: 'failed', message: saved.state === 'too-large' ? 'The photos in this queue are too large to save. Your message is still here.' : NOT_SAVED });
+    return { ok: false };
   }, [sessionId, claimLine]);
 
-  const denyAndTell = useCallback(async (message: OutgoingMessage, request: PendingRequest | null | undefined) => {
+  const denyAndTell = useCallback(async (message: OutgoingMessage, request: PendingRequest | null | undefined): Promise<SendResult> => {
     const line = claimLine();
     line({ phase: 'sending' });
     const answerable = !!request && request.source !== 'timer' && request.source !== 'notification' && !request.ambiguous;
@@ -227,14 +260,5 @@ export function usePromptSender(sessionId: string) {
     return send(message, closed ? 'now' : 'interrupt');
   }, [sessionId, send, claimLine]);
 
-  const stop = useCallback(async (terminalId: string | null) => {
-    if (!terminalId) {
-      showToast('This session has no terminal to stop.', 'error');
-      return;
-    }
-    const result = await writeTerminal(terminalId, '\x1b');
-    if (!result.ok) showToast(result.message, 'error', 4000);
-  }, []);
-
-  return { state, send, sendInOrder, queue, denyAndTell, stop, dismiss };
+  return { state, send, sendInOrder, queue, denyAndTell, dismiss };
 }

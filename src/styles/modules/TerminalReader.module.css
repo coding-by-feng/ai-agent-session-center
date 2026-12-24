@@ -84,6 +84,7 @@
   --ph-on-danger: var(--bg-primary);
   --ph-badge: var(--accent-red);
   --ph-status-approval: var(--accent-yellow);
+  --ph-warning-text: var(--warning-text);
   --ph-status-question: var(--accent-purple);
   --ph-status-working: var(--accent-text);
   --ph-status-finished: var(--accent-green);

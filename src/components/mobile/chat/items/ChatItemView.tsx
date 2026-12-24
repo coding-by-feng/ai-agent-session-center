@@ -5,7 +5,7 @@
  * one whose result arrived.
  */
 import { memo } from 'react';
-import type { ChatItem, QueuedItem } from '@/lib/chat/buildChatItems';
+import type { ChatItem } from '@/lib/chat/buildChatItems';
 import UserBubble from './UserBubble';
 import AssistantText from './AssistantText';
 import ThinkingRow from './ThinkingRow';
@@ -14,7 +14,6 @@ import ToolGroupRow from './ToolGroupRow';
 import TodoCard from './TodoCard';
 import QuestionCard from './QuestionCard';
 import SubagentCard from './SubagentCard';
-import QueuedBubble from './QueuedBubble';
 import PendingBubble from './PendingBubble';
 import { CommandRow, DividerRow, NoticeRow } from './EventRows';
 import styles from '@/styles/modules/mobile/ChatItems.module.css';
@@ -29,7 +28,6 @@ export interface ChatItemViewProps {
   current: boolean;
   /** `open`: what the row asks to become (a stable callback serves every row). */
   onToggle: (key: string, open: boolean) => void;
-  onPullBack: (item: QueuedItem) => void;
 }
 
 interface BodyProps extends Omit<ChatItemViewProps, 'current' | 'onToggle'> {
@@ -37,7 +35,7 @@ interface BodyProps extends Omit<ChatItemViewProps, 'current' | 'onToggle'> {
   onToggleMember: (key: string, open: boolean) => void;
 }
 
-function Body({ item, sessionId, expanded, openMembers, onToggle, onToggleMember, onPullBack }: BodyProps) {
+function Body({ item, sessionId, expanded, openMembers, onToggle, onToggleMember }: BodyProps) {
   switch (item.kind) {
     case 'user': return <UserBubble item={item} expanded={expanded} onToggle={onToggle} />;
     case 'assistant': return <AssistantText item={item} sessionId={sessionId} />;
@@ -51,12 +49,11 @@ function Body({ item, sessionId, expanded, openMembers, onToggle, onToggleMember
     case 'divider': return <DividerRow item={item} expanded={expanded} onToggle={onToggle} />;
     case 'notice': return <NoticeRow item={item} />;
     case 'pending': return <PendingBubble item={item} />;
-    case 'queued': return <QueuedBubble item={item} onPullBack={onPullBack} />;
     default: return null;
   }
 }
 
-function ChatItemView({ item, sessionId, expanded, openMembers, current, onToggle, onPullBack }: ChatItemViewProps) {
+function ChatItemView({ item, sessionId, expanded, openMembers, current, onToggle }: ChatItemViewProps) {
   return (
     <div className={styles.item} data-chat-key={item.key} data-kind={item.kind} data-current={current ? '' : undefined}>
       <Body
@@ -66,7 +63,6 @@ function ChatItemView({ item, sessionId, expanded, openMembers, current, onToggl
         openMembers={openMembers}
         onToggle={(key) => onToggle(key, !expanded)}
         onToggleMember={onToggle}
-        onPullBack={onPullBack}
       />
     </div>
   );
@@ -80,5 +76,4 @@ export default memo(ChatItemView, (a, b) =>
   && a.openMembers === b.openMembers
   && a.current === b.current
   && a.sessionId === b.sessionId
-  && a.onToggle === b.onToggle
-  && a.onPullBack === b.onPullBack);
+  && a.onToggle === b.onToggle);

@@ -132,13 +132,13 @@ describe('usePromptSender', () => {
 // Nov 12 2026: a prompt to an agent that isn't up yet is held on the Mac while it starts the agent.
 describe('sendStatusLine while the agent starts', () => {
   it('says the agent is starting and the message goes in when it is ready', () => {
-    expect(sendStatusLine({ phase: 'pending' }, 'Claude', true, true)).toBe('Starting Claude… your message goes in when it’s ready');
-    expect(sendStatusLine({ phase: 'pending', slow: true }, 'Claude', true, true)).toBe('Still waiting for Claude to start…');
+    expect(sendStatusLine({ phase: 'pending' }, 'Claude', true)).toBe('Starting Claude… your message goes in when it’s ready');
+    expect(sendStatusLine({ phase: 'pending', slow: true }, 'Claude', true)).toBe('Still waiting for Claude to start…');
   });
 
   it('says what it always said once the agent is up', () => {
-    expect(sendStatusLine({ phase: 'pending' }, 'Claude', true)).toBe('Sent to your Mac · waiting for Claude to take it…');
-    expect(sendStatusLine({ phase: 'sending' }, 'Claude', true, true)).toBe('Sending…');
-    expect(sendStatusLine({ phase: 'sent', queued: false }, 'Claude', true, true)).toBe('Sent');
+    expect(sendStatusLine({ phase: 'pending' }, 'Claude')).toBe('Sent to your Mac · waiting for Claude to take it…');
+    expect(sendStatusLine({ phase: 'sending' }, 'Claude', true)).toBe('Sending…');
+    expect(sendStatusLine({ phase: 'sent', queued: false }, 'Claude', true)).toBe('Sent');
   });
 });

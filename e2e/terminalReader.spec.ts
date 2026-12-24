@@ -190,16 +190,14 @@ test.describe('Formatted view', () => {
     await expect(page.getByTestId('composer-input')).toHaveValue('');
   });
 
-  test('while the agent works, the composer queues instead of typing over it', async ({ page, request }) => {
+  test('while the agent works, Q adds to the queue and types nothing', async ({ page, request }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openTerminal(page, f);
     await openReader(page);
     await hook(request, f, 'UserPromptSubmit', { prompt: 'keep going' });
     await hook(request, f, 'PreToolUse', { tool_name: 'Read', tool_input: { file_path: '/tmp/x' } });
-    const send = page.getByTestId('composer-send');
-    await expect(send).toHaveText(/Queue/, { timeout: 10_000 });
     await page.getByTestId('composer-input').fill('QUEUED-WHILE-WORKING');
-    await send.click();
+    await page.getByTestId('composer-queue').click();
     await expect(page.getByText(/QUEUE\s*\(1 active/)).toBeVisible({ timeout: 10_000 });
     await new Promise((r) => setTimeout(r, 1500));
     expect(received(f), 'a queued prompt must not reach the terminal while the agent works').not.toContain('QUEUED-WHILE-WORKING');

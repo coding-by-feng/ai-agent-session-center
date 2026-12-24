@@ -42,7 +42,7 @@ export function indexOfKey(items: readonly ChatItem[], key: string): number {
 const tailOf = (items: readonly ChatItem[]): string => {
   for (let i = items.length - 1; i >= 0; i -= 1) {
     const item = items[i];
-    if (item.kind !== 'queued') return `${i}|${item.key}|${item.sig}`;
+    if (item.kind !== 'pending') return `${i}|${item.key}|${item.sig}`;
   }
   return '';
 };

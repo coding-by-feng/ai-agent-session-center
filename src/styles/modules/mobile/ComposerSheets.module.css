@@ -117,11 +117,10 @@
 
 .usageSection {
   margin: 0 0 var(--ph-space-6);
-  padding: 0 var(--ph-space-4);
 }
 
 .usageHeading {
-  margin: 0 0 var(--ph-space-2);
+  margin: 0 var(--ph-space-4) var(--ph-space-2);
   font-size: var(--ph-size-caption);
   line-height: var(--ph-line-caption);
   font-weight: 600;

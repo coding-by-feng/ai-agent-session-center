@@ -89,6 +89,7 @@ const type = (text: string) => fireEvent.change(box(), { target: { value: text, 
 describe('Composer in the desktop Formatted view', () => {
   it("drops the phone's \"open on your Mac\" note: this window is the Mac's and sends the queue", () => {
     stubMac();
+    useQueueStore.setState({ queues: new Map([['s1', [{ id: 1, sessionId: 's1', text: 'next', type: 'once', nextFireAt: 0, position: 0, createdAt: 1 }]]]) });
     const { unmount } = renderComposer(session({ status: 'working' }));
     type('later please');
     expect(screen.getByText(NOTE)).toBeInTheDocument();
@@ -180,14 +181,14 @@ describe('Composer in the desktop Formatted view', () => {
 });
 
 describe('status chips in the box’s toolbar (Dec 11 2026)', () => {
-  it('puts the model chip beside Send on the desktop, and under the box on the phone', () => {
+  it('names the model beside Send on the desktop; the phone has it in the ◔ sheet', () => {
     const s = session();
     const { unmount } = renderComposer(s, { runInTerminal: vi.fn() });
     const chip = screen.getByRole('button', { name: /^Model .*: change$/ });
     expect(sendButton().parentElement?.contains(chip)).toBe(true);
     unmount();
     renderComposer(s);
-    const phoneChip = screen.getByRole('button', { name: /^Model .*: change$/ });
-    expect(sendButton().parentElement?.contains(phoneChip)).toBe(false);
+    expect(screen.queryByRole('button', { name: /^Model .*: change$/ })).toBeNull();
+    expect(sendButton().parentElement?.contains(screen.getByRole('button', { name: /Show details\.$/ }))).toBe(false);
   });
 });

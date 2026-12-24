@@ -73,13 +73,13 @@ describe('the quick reply button', () => {
     expect(useComposerDraftStore.getState().drafts.s1).toBe('half a thought');
   });
 
-  it('queues it while the agent works, as Send would', () => {
+  it('sends it while the agent works too, as Send does', async () => {
     const calls = stubMac();
     renderComposer(session({ status: 'working' }));
-    expect(quick()).toHaveAccessibleName('Queue “proceed”');
+    expect(quick()).toHaveAccessibleName('Send “proceed”');
     fireEvent.click(quick());
-    expect(useQueueStore.getState().queues.get('s1')?.map((i) => i.text)).toEqual(['proceed']);
-    expect(prompts(calls)).toEqual([]);
+    await waitFor(() => expect(prompts(calls)).toHaveLength(1));
+    expect(useQueueStore.getState().queues.get('s1') ?? []).toEqual([]);
   });
 
   it('is off while a card waits: Send would deny the tool call, so "proceed" never goes there', () => {

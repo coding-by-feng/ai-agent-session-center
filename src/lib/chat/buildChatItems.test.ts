@@ -1,8 +1,8 @@
 // buildChatItems.test.ts — the phone chat's item model (AASC-41), from Claude and
 // Codex entry streams: tool_use/tool_result pairing, consecutive calls folded into
 // one row with failures (and edits) kept visible, thinking merged, the latest plan
-// as a card, subagent cards with their report, session events as dividers, queued
-// prompts at the end, redacted inputs shown plainly, and one search predicate.
+// as a card, subagent cards with their report, session events as dividers,
+// redacted inputs shown plainly, and one search predicate.
 import { describe, it, expect } from 'vitest';
 import type { ChatEntry } from '@/types/chat';
 import { buildChatItems, findMatches, type ChatItem, type QuestionItem, type ToolItem, type ToolGroupItem } from './buildChatItems';
@@ -360,23 +360,6 @@ describe('buildChatItems — questions (Nov 2 2026)', () => {
       { kind: 'tool_result', toolUseId: 'q', isError: false, output: 'User has answered your questions: "Which layout?"="Cards".', truncated: false },
     )))!;
     expect(open.sig).not.toBe(done.sig);
-  });
-});
-
-describe('buildChatItems — queued prompts', () => {
-  it('appends the session’s one-off queued prompts, dimmed, in queue order', () => {
-    const items = buildChatItems(stream({ kind: 'assistant', text: 'ok' }), {
-      queue: [
-        { id: 4, text: 'second', position: 1, images: [{ name: 'a', dataUrl: 'x' }] },
-        { id: 1, text: 'next', position: 0 },
-        { id: 2, text: 'every hour', position: 2, type: 'loop' },
-        { id: 3, text: 'paused', position: 3, disabled: true },
-      ],
-    });
-    expect(items.slice(1)).toMatchObject([
-      { kind: 'queued', itemId: 1, text: 'next', order: 1, images: 0 },
-      { kind: 'queued', itemId: 4, text: 'second', order: 2, images: 1 },
-    ]);
   });
 });
 

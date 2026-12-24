@@ -70,9 +70,9 @@ export const QueueIcon = (p: IconProps) => (
   <Svg size={18} {...p}><rect x="4" y="4" width="12" height="12" rx="2" /><path d="M8 20h10a2 2 0 0 0 2-2V8" /></Svg>
 );
 
-/** The agents chip (Nov 8 2026): a small robot head; its running ring is drawn by the chip. */
+/** The agents chip: two people. */
 export const AgentsIcon = (p: IconProps) => (
-  <Svg size={18} {...p}><rect x="5" y="8" width="14" height="11" rx="3" /><path d="M12 8V5M9.5 13h.01M14.5 13h.01M3 13v2M21 13v2" /></Svg>
+  <Svg size={18} {...p}><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20v-1a5.5 5.5 0 0 1 5.5-5.5h2a5.5 5.5 0 0 1 5.5 5.5v1M15.5 4.8a3.5 3.5 0 0 1 0 6.4M18 14a5.5 5.5 0 0 1 3.5 5v1" /></Svg>
 );
 
 export const AgentsDoneIcon = (p: IconProps) => <Svg size={18} strokeWidth="2.2" {...p}><path d="M5 12.5l4.5 4.5L19 7.5" /></Svg>;
