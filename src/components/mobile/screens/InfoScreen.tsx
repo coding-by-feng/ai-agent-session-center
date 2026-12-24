@@ -103,9 +103,10 @@ function InfoBody({ session }: { session: Session }) {
   const openProject = () => showSegment(sessionId, 'project', sessionHasChat(detectCli(session)));
   const openAgents = () => showSegment(sessionId, 'agents', sessionHasChat(detectCli(session)));
   // Model is the composer's model sheet (Oct 20 2026): one sheet, and the change goes out as
-  // the composer sends it (queued behind a turn, /model before /effort). Only Claude Code and
-  // Codex have a model (modelBlocker), and both have a Chat.
+  // the composer sends it (queued behind a turn, /model before /effort). OpenCode and Antigravity
+  // have no Chat, so no composer: their sheet opens here (Dec 25 2026).
   const openModel = () => {
+    if (!sessionHasChat(detectCli(session))) { setSheet('model'); return; }
     useComposerDraftStore.getState().requestSheet(sessionId, 'model');
     showSegment(sessionId, 'chat', true);
   };

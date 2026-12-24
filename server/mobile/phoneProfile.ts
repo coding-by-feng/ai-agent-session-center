@@ -204,6 +204,9 @@ export const PHONE_ROUTES: readonly PhoneRoute[] = [
   route('POST', '/sessions/:id/terminal-question/answer', 'answer'),
   // Another run mode in a running Claude (runModeRouter.ts). Bypass is not among them: it needs a restart.
   route('POST', '/sessions/:id/run-mode', 'answer'),
+  // OpenCode's and Antigravity's models, and OpenCode's switch (agentModelRouter.ts, Dec 25 2026).
+  route('GET', '/sessions/:id/agent-models', 'allow'),
+  route('POST', '/sessions/:id/agent-model', 'answer'),
   // A voice call to the Voice central (Nov 15 2026): the route itself refuses one not shared with remote devices.
   route('GET', '/voice/status', 'allow'),
   // Which Global session answers Call AASC (Dec 19 2026, plan D15): shared ones only, checked by the route.

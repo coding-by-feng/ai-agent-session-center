@@ -40,6 +40,8 @@ export interface SendResult {
   /** The Mac has it. */
   ok: boolean;
   error?: PromptError;
+  /** The screen went away while it waited: the Mac has the message, nothing failed. */
+  aborted?: true;
 }
 
 /** Said while the message is still in the box: the Mac can't be reached, or wouldn't store it. */
@@ -204,7 +206,7 @@ export function usePromptSender(sessionId: string) {
         signal: polls.current?.signal,
         onSlow: () => line({ phase: 'pending', slow: true }),
       });
-      if (final === 'aborted') return { ok: false };
+      if (final === 'aborted') return { ok: false, aborted: true };
       const outcome = promptOutcome(final, message.text);
       if (!outcome.ok) {
         line(outcome.unsure ? { phase: 'unsure', message: outcome.message } : { phase: 'failed', message: outcome.message });

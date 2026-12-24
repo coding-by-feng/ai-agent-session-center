@@ -31,6 +31,7 @@ vi.mock('../server/db.js', () => ({
 import {
   handleEvent as rawHandleEvent,
   getSession,
+  noteAgentModel,
   startSessionRuntime,
   stopSessionRuntime,
 } from '../server/sessionStore.js';
@@ -91,6 +92,18 @@ describe('session runtime (model · effort) in the store', () => {
 
     appendFileSync(file, effortLine('low', 2));
     expect(await waitFor(() => getSession(id)?.runtime?.effort === 'low')).toBe(true);
+  });
+
+  it('an OpenCode model is shown and never becomes a launch flag', () => {
+    const id = 'ses_d578d07b5ffej4XvariSmIgSrn';
+    handleEvent({ session_id: id, hook_event_name: EVENT_TYPES.SESSION_START, cli_source: 'opencode', model_ref: 'p/a', model_effort: 'low' });
+    expect(getSession(id)?.runtime).toMatchObject({ model: 'p/a', effort: 'low' });
+    noteAgentModel(id, 'p/b', 'high');
+    expect(getSession(id)?.runtime).toMatchObject({ model: 'p/b', effort: 'high' });
+    expect(getSession(id)?.effortLevel).toBeUndefined();
+    noteAgentModel(id, 'p/c', null);
+    expect(getSession(id)?.runtime?.model).toBe('p/c');
+    expect(getSession(id)?.runtime?.effort ?? null).toBeNull();
   });
 
   it('a /model switch shows the new model and drops the old effort until the CLI reports one', async () => {

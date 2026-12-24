@@ -14,9 +14,13 @@ import { isLocalRequest } from './requestLocality.js';
 import type { AgentTerminalGate } from './requestAnswer.js';
 import { switchRunMode } from './runMode.js';
 import { createRunModeRouter } from './runModeRouter.js';
-import { getSession, noteRunMode, questionCardOn, setTerminalQuestion } from './sessionStore.js';
+import { createAgentModelRouter } from './agentModelRouter.js';
+import { getAgyModels } from './agyModelCatalog.js';
+import { askOpencode } from './opencodeControl.js';
+import { getSession, noteAgentModel, noteRunMode, questionCardOn, resumableIdOf, setTerminalQuestion } from './sessionStore.js';
 import {
   getForegroundProcess, getTerminals, onTerminalExit, readTerminalScreenCells, registerTerminalChunkCallback, writeToTerminal,
+  isLocalSshHost,
 } from './sshManager.js';
 import type { ScreenQuestion } from './screenQuestion.js';
 import { createTerminalQuestionAnswerRouter } from './terminalQuestionAnswer.js';
@@ -122,5 +126,20 @@ export function createServerRunMode(): Router {
     getSession,
     switchMode: (terminalId, mode) => switchRunMode(terminalId, mode, keys),
     noteMode: noteRunMode,
+  });
+}
+
+/** OpenCode's and Antigravity's models for the Model and effort sheet (agentModelRouter.ts). */
+export function createServerAgentModels(): Router {
+  return createAgentModelRouter({
+    ...gate,
+    requireVisibleSession,
+    runsHere: (session) => isLocalSshHost(session.sshConfig?.host ?? session.sshHost ?? undefined),
+    getSession,
+    agentSessionId: resumableIdOf,
+    askOpencode,
+    agyModels: getAgyModels,
+    screenRows: async (terminalId) => (await readTerminalScreenCells(terminalId))?.map((row) => row.map((cell) => cell.ch).join('')) ?? null,
+    noteModel: noteAgentModel,
   });
 }

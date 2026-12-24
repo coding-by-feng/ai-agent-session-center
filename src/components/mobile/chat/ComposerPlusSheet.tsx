@@ -1,8 +1,8 @@
-/** ComposerPlusSheet — ＋: photos, camera, video, a saved prompt, a command, a file. */
+/** ComposerPlusSheet — ＋: photos, camera, video, a saved prompt, a command, a file, the model. */
 import { useRef } from 'react';
 import { ListRow, ListSection, Sheet } from '../kit';
 import { MAX_PROMPT_IMAGES } from '@/lib/promptApi';
-import { CameraIcon, CommandsIcon, FileIcon, PhotoIcon, QuickReplyIcon, SnippetIcon, VideoIcon } from './chatIcons';
+import { CameraIcon, CommandsIcon, FileIcon, ModelIcon, PhotoIcon, QuickReplyIcon, SnippetIcon, VideoIcon } from './chatIcons';
 import { shortReply } from './QuickReplyButton';
 import type { ComposerMedia } from './useComposerMedia';
 
@@ -16,11 +16,13 @@ export interface ComposerPlusSheetProps {
   /** Absent for a session with no commands, or no project. */
   onCommand?: () => void;
   onFile?: () => void;
+  /** Its sheet, and why it can't be changed now. */
+  model?: { label: string | null; blocked?: string; onOpen: () => void };
   /** The quick reply, where the box has no room for its button. */
   quick?: { reply: string; blocked: string | null; onSend: () => void };
 }
 
-export default function ComposerPlusSheet({ open, onClose, media, onSaved, onCommand, onFile, quick }: ComposerPlusSheetProps) {
+export default function ComposerPlusSheet({ open, onClose, media, onSaved, onCommand, onFile, model, quick }: ComposerPlusSheetProps) {
   const photoInput = useRef<HTMLInputElement>(null);
   const cameraInput = useRef<HTMLInputElement>(null);
   const videoInput = useRef<HTMLInputElement>(null);
@@ -40,6 +42,7 @@ export default function ComposerPlusSheet({ open, onClose, media, onSaved, onCom
           <ListRow leading={<SnippetIcon />} title="Saved prompt" onClick={onSaved} chevron />
           {onCommand && <ListRow leading={<CommandsIcon />} title="Command or skill" onClick={onCommand} chevron />}
           {onFile && <ListRow leading={<FileIcon />} title="File from the project" onClick={onFile} chevron />}
+          {model && <ListRow leading={<ModelIcon />} title="Model and effort" value={model.label ?? undefined} onClick={model.onOpen} disabledReason={model.blocked} chevron />}
           {quick && (
             <ListRow
               leading={<QuickReplyIcon />}

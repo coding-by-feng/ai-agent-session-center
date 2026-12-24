@@ -55,6 +55,16 @@ describe('opencode plugin relay', () => {
     expect(lines[3]).toMatchObject({ error: 'HTTP 403' });
   });
 
+  it('says which model and variant the session runs, also after a switch', () => {
+    const { r, lines } = relay();
+    r.onEvent({ type: 'session.created', data: { sessionID: SES, model: { id: 'a', providerID: 'p' } } });
+    r.onEvent({ type: 'session.model.selected', data: { sessionID: SES, model: { id: 'b', providerID: 'p', variant: 'high' } } });
+    r.onPrompt({ sessionID: SES, prompt: { text: 'hi' } });
+    r.onEvent({ type: 'session.model.selected', data: { sessionID: SES, model: { id: 'a', providerID: 'p', variant: 'default' } } });
+    r.onEvent({ type: 'session.execution.succeeded', data: { sessionID: SES } });
+    expect(lines.map((l) => [l.model_ref, l.model_effort])).toEqual([['p/a', undefined], ['p/b', 'high'], ['p/a', undefined]]);
+  });
+
   it('never lets a subagent’s session take the card', () => {
     const { r, lines } = relay();
     r.onEvent({ type: 'session.created', data: { sessionID: SES } });

@@ -8,7 +8,7 @@
 import type { Session } from '@/types';
 import { restartNeedsConfirm } from '@/lib/restartSession';
 import { formatModelLabel } from '@/lib/modelLabel';
-import { detectCli } from '@/lib/cliDetect';
+import { detectAgentKind, detectCli } from '@/lib/cliDetect';
 import { faultMark, isCompacting, isFinishingUp, phoneStatus } from './phoneStatus';
 import { describeUsage } from './usageModel';
 
@@ -64,8 +64,7 @@ export function modelBlocker(session: Session): string | null {
   if (session.status === 'ended') return 'It has ended.';
   // The composer refuses commands until the agent is up; Info → Model opens its sheet.
   if (session.status === 'connecting') return 'The agent is still starting.';
-  const cli = detectCli(session);
-  if (cli !== 'claude' && cli !== 'codex') return 'Only Claude Code and Codex sessions have a model.';
+  if (!detectAgentKind(session)) return 'This session runs no agent, so it has no model.';
   return null;
 }
 

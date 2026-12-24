@@ -34,6 +34,7 @@
  */
 import type { SessionContextParts, SessionContextUsage, SessionRuntime } from '../src/types/session.js';
 import { modelFlagFromLabel, modelLabelKey } from '../src/lib/modelLabel.js';
+import { AGENT_EFFORT_RE, splitAgySlug } from '../src/lib/agentModels.js';
 
 /** One source's view. `effort: null` = known to be unknown (cleared at `effortAt`). */
 export interface RuntimeReading {
@@ -450,4 +451,26 @@ export function launchFlagsFromRuntime(runtime: SessionRuntime | undefined, curr
   if (!effort || !LAUNCH_EFFORT_LEVELS.has(effort)) return { model, effortLevel: undefined };
   const keepsUltracode = current.effortLevel === 'ultracode' && effort === 'xhigh' && runtime.effortSet !== true;
   return { model, effortLevel: keepsUltracode ? 'ultracode' : effort };
+}
+
+/** A model of OpenCode or Antigravity with its effort, as known now. */
+export function agentRuntimeReading(model: string, effort: string | null, now = Date.now()): RuntimeReading {
+  return { model, modelAt: now, effort, effortAt: now };
+}
+
+/** `provider/id`, or agy's slug: what goes to every browser. */
+const AGENT_MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}$/;
+
+/** What an OpenCode or Antigravity hook says its session runs, or null (another agent's hook, or it doesn't say). */
+export function agentModelReading(
+  hook: { cli_source?: unknown; model?: unknown; model_ref?: unknown; model_effort?: unknown }, now = Date.now(),
+): RuntimeReading | null {
+  const name = hook.cli_source === 'opencode' ? hook.model_ref : hook.cli_source === 'antigravity' ? hook.model : null;
+  if (typeof name !== 'string' || !AGENT_MODEL_RE.test(name)) return null;
+  if (hook.cli_source === 'antigravity') {
+    const { model, effort } = splitAgySlug(name);
+    return agentRuntimeReading(model, effort, now);
+  }
+  const effort = typeof hook.model_effort === 'string' && AGENT_EFFORT_RE.test(hook.model_effort) ? hook.model_effort : null;
+  return agentRuntimeReading(name, effort, now);
 }
