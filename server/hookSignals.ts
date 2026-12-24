@@ -28,6 +28,15 @@ type Listener = (signal: HookSignal) => void;
 
 const listeners = new Map<string, Set<Listener>>();
 
+/** Hears every session's hooks; `prompt` is what a UserPromptSubmit carried. */
+type EveryListener = (signal: HookSignal, prompt: string | null) => void;
+const everyListeners = new Set<EveryListener>();
+
+export function onEveryHook(listener: EveryListener): () => void {
+  everyListeners.add(listener);
+  return () => { everyListeners.delete(listener); };
+}
+
 /** Hear every hook processed for this terminal's session. Returns the unsubscribe. */
 export function onTerminalHook(terminalId: string, listener: Listener): () => void {
   const set = listeners.get(terminalId) ?? new Set<Listener>();
@@ -42,11 +51,11 @@ export function onTerminalHook(terminalId: string, listener: Listener): () => vo
 }
 
 /** Called by the hook pipeline after each processed hook. Never throws. */
-export function emitTerminalHook(event: string, session: HookSignalSession): void {
+export function emitTerminalHook(event: string, session: HookSignalSession, prompt: string | null = null): void {
   const terminalId = session.terminalId;
   if (!terminalId) return;
   const set = listeners.get(terminalId);
-  if (!set) return;
+  if (!set && everyListeners.size === 0) return;
   const signal: HookSignal = {
     event,
     sessionId: session.sessionId,
@@ -55,9 +64,9 @@ export function emitTerminalHook(event: string, session: HookSignalSession): voi
     userCancelledAt: session.userCancelledAt ?? null,
   };
   // A copy: a listener may unsubscribe (or subscribe another) while it is told.
-  for (const listener of [...set]) {
+  for (const tell of [...(set ?? []), ...[...everyListeners].map((every): Listener => (s) => every(s, prompt))]) {
     try {
-      listener(signal);
+      tell(signal);
     } catch (err: unknown) {
       log.error('hook', `Hook listener failed for terminal ${terminalId.slice(0, 12)}: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -66,4 +75,5 @@ export function emitTerminalHook(event: string, session: HookSignalSession): voi
 
 export function _resetHookSignalsForTests(): void {
   listeners.clear();
+  everyListeners.clear();
 }

@@ -55,6 +55,18 @@ afterAll(() => {
   rmSync(TMP, { recursive: true, force: true });
 });
 
+describe('sent_messages (live SQLite)', () => {
+  it('a message under way follows its session to the new id', async (ctx) => {
+    if (!db) return ctx.skip();
+    const { sqliteSentMessageStore } = await import('../server/untakenPrompts.js');
+    const store = sqliteSentMessageStore(db.dbHandle());
+    store.put({ key: 'phone-move', sessionId: SID, text: 'hi', images: [], at: 1 });
+    db.migrateSessionId(SID, SID2);
+    expect(store.all().find((m) => m.key === 'phone-move')?.sessionId).toBe(SID2);
+    store.remove('phone-move');
+  });
+});
+
 describe('session_queues table (live SQLite)', () => {
   beforeEach(() => {
     if (!db) return;

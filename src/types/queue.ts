@@ -65,8 +65,11 @@ export type QueueSendState = 'sending' | 'not-taken' | 'photo';
  *   'unknown-command' — the agent has no such command or skill
  *   'restarted'       — AASC restarted before the agent took it
  *   'terminal'        — the terminal closed, or its agent stopped
+ * and of a message sent from the chat (server/untakenPrompts.ts):
+ *   'not-typed'       — nothing was typed: the agent wasn't ready, or the session changed first
+ *   'photo-gone'      — a photo of it is no longer on the Mac
  */
-export type QueueSendWhy = 'question' | 'in-box' | 'not-shown' | 'unknown-command' | 'restarted' | 'terminal';
+export type QueueSendWhy = 'question' | 'in-box' | 'not-shown' | 'unknown-command' | 'restarted' | 'terminal' | 'not-typed' | 'photo-gone';
 
 /** Set by the Mac alone (server/queueItemSend.ts); a window only clears it, by editing or moving the item. */
 export interface QueueItemSend {

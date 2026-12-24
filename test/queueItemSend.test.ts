@@ -580,3 +580,27 @@ it('remembers a limited number of ended sends', async () => {
   // Forgotten: the mark reads as one from before a restart.
   expect((s.heal(S, old, true).items[0] as QueueItem).send?.state).toBe('not-taken');
 });
+
+describe('a prompt the agent took after all', () => {
+  const NOT_TAKEN = { id: 'phone-1', state: 'not-taken', at: 1, why: 'question' } as const;
+
+  it('leaves the queue, its photos and line breaks aside', () => {
+    put([item(1, { text: 'fix\nthe login', send: NOT_TAKEN }), item(2)]);
+    expect(sender().takenAfterAll(S, 'fix the login [Image #1]')).toBe(true);
+    expect(marks()).toEqual(['2']);
+    expect(told.sent).toEqual([[S, 'fix\nthe login']]);
+  });
+
+  it('a photo alone is known by being one', () => {
+    put([item(1, { text: '', images: [PHOTO], send: NOT_TAKEN })]);
+    expect(sender().takenAfterAll(S, 'something else')).toBe(false);
+    expect(sender().takenAfterAll(S, '[Image #1]')).toBe(true);
+    expect(items()).toEqual([]);
+  });
+
+  it('nothing else moves: other words, or an item nobody tried to send', () => {
+    put([item(1), item(2, { send: NOT_TAKEN })]);
+    expect(sender().takenAfterAll(S, 'prompt 1')).toBe(false);
+    expect(marks()).toEqual(['1', '2:not-taken:question']);
+  });
+});

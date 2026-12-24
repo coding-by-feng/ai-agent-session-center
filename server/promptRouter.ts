@@ -47,6 +47,11 @@
 // became of the prompt and, when the terminal showed it, `why` it wasn't sent
 // (promptScreenGuard.ts): `question`, `in-box`, `not-shown` or `no-agent`.
 //
+// A chat's message says `ifNotTaken: 'queue'` (Dec 24 2026): its box empties at the 202 (`kept: true`), so from then on
+// the Mac keeps the message, and one the agent didn't take goes first in the session's queue (untakenPrompts.ts); GET
+// then says `queued: true`. Sent while the agent asks something only its terminal shows, it is queued at once and goes
+// out after the answer.
+//
 // Mounted in front of the main API router, so it applies the visibility gate itself.
 
 import { createHash } from 'crypto';
@@ -60,6 +65,7 @@ import { createPromptKeyCache, type PromptOutcome, type PromptProblem, type Prom
 import { cleanPromptText } from './promptText.js';
 import { SESSION_STATUS } from './constants.js';
 import { centralEscBook } from './mcp/escHold.js';
+import type { UntakenPrompts } from './untakenPrompts.js';
 
 /** What the route reads of a session. */
 export type PromptRouterSession = PromptGateSession;
@@ -77,6 +83,10 @@ export interface PromptRouterDeps extends PromptGateDeps {
    * terminal is open. Absent: a person's prompt to an agent that hasn't started is refused, as before Nov 12 2026.
    */
   startAgent?(sessionId: string, req: Request): Promise<boolean>;
+  /** Keeps a chat's message until the agent took it. Absent: a message says so only through its key. */
+  untaken?: Pick<UntakenPrompts, 'accepted' | 'ended'>;
+  /** Is the question open there one that only the terminal shows (no hook reported it)? */
+  asksInTerminal?(sessionId: string): boolean;
   /** How long a held prompt waits for the agent (AGENT_START_WAIT_MS), and how often it looks; tests shorten them. */
   agentStartWaitMs?: number;
   agentStartPollMs?: number;
@@ -123,13 +133,14 @@ const promptBodySchema = z.object({
   images: z.array(z.string().max(80)).max(MAX_PROMPT_IMAGES).default([]),
   mode: z.enum(['now', 'interrupt']).default('now'),
   key: z.string().min(8).max(64).regex(PROMPT_KEY_RE, 'Letters, digits and . _ : - only'),
+  ifNotTaken: z.literal('queue').optional(),
 }).refine((b) => b.text.trim() !== '' || b.images.length > 0, { message: 'Type a prompt', path: ['text'] });
 
 const str = (v: unknown): string => (Array.isArray(v) ? String(v[0] ?? '') : typeof v === 'string' ? v : '');
 
 interface Accepted {
   success: true;
-  data: { accepted: true; key: string };
+  data: { accepted: true; key: string; kept?: true };
 }
 
 /** Where a prompt is: still being typed and confirmed, or how it ended. */
@@ -157,6 +168,8 @@ interface KeyRecord {
    */
   held: boolean;
   contentDigest: string;
+  /** The agent didn't take it, and it is in the session's queue now. */
+  queued: boolean;
 }
 
 /**
@@ -225,10 +238,17 @@ export function createPromptRouter(deps: PromptRouterDeps): Router {
   const settle = (key: string, sendId: number, result: PromptResult, stoppedBy: PromptStopReason | null): void => {
     const record = answered.get(key);
     if (!record || record.sendId !== sendId) return;
-    const retryable = !result.typed && (result.outcome === 'stopped' || result.outcome === 'failed');
+    const queued = deps.untaken?.ended(key, result) ?? false;
+    const retryable = !queued && !result.typed && (result.outcome === 'stopped' || result.outcome === 'failed');
     answered.set(key, {
-      ...record, state: result.outcome, retryable, why: result.why ?? null, stoppedBy: result.outcome === 'stopped' ? stoppedBy : null,
+      ...record, queued, state: result.outcome, retryable, why: result.why ?? null, stoppedBy: result.outcome === 'stopped' ? stoppedBy : null,
     });
+  };
+  /** The answer to a message, and with `keep` the Mac's promise that it won't get lost. */
+  const accept = (p: { key: string; sessionId: string; text: string; images: readonly string[]; keep: boolean }): Accepted => {
+    if (!p.keep) return { success: true, data: { accepted: true, key: p.key } };
+    deps.untaken!.accepted({ key: p.key, sessionId: p.sessionId, text: p.text, images: p.images, at: now() });
+    return { success: true, data: { accepted: true, key: p.key, kept: true } };
   };
   const callerName = (req: Request): string => (deps.isLocal(req) ? 'this Mac' : `device ${deps.clientIdOf(req).slice(0, 8)}`);
   // Does this key belong to the session the caller named? Either the id it was sent
@@ -246,7 +266,7 @@ export function createPromptRouter(deps: PromptRouterDeps): Router {
    */
   const holdAndSend = (
     req: Request, res: Response, session: PromptRouterSession,
-    p: { text: string; imagePaths: string[]; key: string; digest: string; contentDigest: string; start: boolean },
+    p: { text: string; images: string[]; imagePaths: string[]; key: string; digest: string; contentDigest: string; start: boolean; keep: boolean },
   ): void => {
     const card = session.sessionId;
     if ((heldPerCard.get(card) ?? 0) >= MAX_HELD_PER_CARD) {
@@ -259,11 +279,11 @@ export function createPromptRouter(deps: PromptRouterDeps): Router {
       sendRefusal(res, held);
       return;
     }
-    const accepted: Accepted = { success: true, data: { accepted: true, key: p.key } };
+    const accepted = accept({ ...p, sessionId: session.sessionId });
     const sendId = ++sends;
     answered.set(p.key, {
       body: accepted, digest: p.digest, sessionParam, sessionId: session.sessionId, state: 'pending', sendId, retryable: false, stoppedBy: null, why: null,
-      held: true, contentDigest: p.contentDigest,
+      held: true, contentDigest: p.contentDigest, queued: false,
     });
     res.status(202).json(accepted);
     heldPerCard.set(card, (heldPerCard.get(card) ?? 0) + 1);
@@ -311,8 +331,8 @@ export function createPromptRouter(deps: PromptRouterDeps): Router {
       res.status(404).json({ success: false, error: 'No prompt with that key for this session' });
       return;
     }
-    const { state, stoppedBy, why } = record;
-    res.json({ success: true, data: { key, state, ...(state === 'stopped' && stoppedBy ? { stoppedBy } : {}), ...(why ? { why } : {}) } });
+    const { state, stoppedBy, why, queued } = record;
+    res.json({ success: true, data: { key, state, ...(state === 'stopped' && stoppedBy ? { stoppedBy } : {}), ...(why ? { why } : {}), ...(queued ? { queued } : {}) } });
   });
 
   router.post('/sessions/:id/prompt', deps.requireVisibleSession, (req: Request, res: Response) => {
@@ -328,7 +348,8 @@ export function createPromptRouter(deps: PromptRouterDeps): Router {
       res.status(400).json({ success: false, error });
       return;
     }
-    const { text, images, mode, key } = parsed.data;
+    const { text, images, mode, key, ifNotTaken } = parsed.data;
+    const keep = ifNotTaken === 'queue' && !!deps.untaken && !gate.isCentral(req);
     if (isBarePickerCommand(text)) {
       refuse(res, 400, 'needs_argument', 'This command opens a picker; send it with its choice, like /model sonnet');
       return;
@@ -360,24 +381,30 @@ export function createPromptRouter(deps: PromptRouterDeps): Router {
       && (session.source === 'ssh' || !!session.startupCommand);
     const hold = !!deps.startAgent && !gate.isCentral(req) && (session.status === SESSION_STATUS.CONNECTING || canStart);
     if (hold) {
-      holdAndSend(req, res, session, { text, imagePaths: imagePaths as string[], key, digest, contentDigest, start: canStart });
+      holdAndSend(req, res, session, { text, images, imagePaths: imagePaths as string[], key, digest, contentDigest, start: canStart, keep });
       return;
     }
 
-    const refused = gate.refusal(req, session, { mode }) ?? gate.claim(req, session);
+    const inTheWay = gate.refusal(req, session, { mode });
+    const waits = keep && inTheWay?.code === 'awaiting_answer' && deps.asksInTerminal?.(session.sessionId) === true;
+    const refused = (waits ? null : inTheWay) ?? gate.claim(req, session);
     if (refused) {
       sendRefusal(res, refused);
       return;
     }
     const terminalId = session.terminalId as string;
 
-    const accepted: Accepted = { success: true, data: { accepted: true, key } };
+    const accepted = accept({ key, sessionId: session.sessionId, text, images, keep });
     const sendId = ++sends;
     answered.set(key, {
       body: accepted, digest, sessionParam, sessionId: session.sessionId, state: 'pending', sendId, retryable: false, stoppedBy: null, why: null,
-      held: false, contentDigest,
+      held: false, contentDigest, queued: false,
     });
     res.status(202).json(accepted);
+    if (waits) {
+      settle(key, sendId, { outcome: 'stopped', typed: false, why: 'question' }, null);
+      return;
+    }
     const rails = gate.railsFor(req);
     // Its own Esc's cancel stamp lands after this: it is the central's, not the person's.
     if (gate.isCentral(req) && mode === 'interrupt') noteCentralEsc(session.sessionId, terminalId);

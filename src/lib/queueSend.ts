@@ -65,7 +65,9 @@ export function sendWords(send: Pick<QueueItemSend, 'state' | 'why'>, agent = 't
   if (send.state === 'sending') return `Sending… waiting for ${agent} to take it`;
   if (send.state === 'photo') return PHOTO_WORDS;
   switch (send.why) {
-    case 'question': return `Typed, but not sent: ${agent} is asking something. Answer it first`;
+    case 'question': return `Not sent: ${agent} is asking something. Answer it first`;
+    case 'not-typed': return `Not sent: ${agent} wasn’t ready for it`;
+    case 'photo-gone': return 'Not sent: a photo of it is gone. Add it again';
     case 'unknown-command': return `Not sent: ${agent} has no such command or skill`;
     case 'restarted': return `AASC restarted while sending. Check the chat before you send it again`;
     case 'terminal': return `The terminal closed before ${agent} took it`;

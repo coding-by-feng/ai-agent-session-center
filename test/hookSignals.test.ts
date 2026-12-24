@@ -11,12 +11,25 @@ const handleEvent = vi.hoisted(() => vi.fn());
 vi.mock('../server/sessionStore.js', () => ({ handleEvent }));
 vi.mock('../server/wsManager.js', () => ({ broadcast: vi.fn() }));
 
-import { onTerminalHook, emitTerminalHook, _resetHookSignalsForTests } from '../server/hookSignals.js';
+import { onEveryHook, onTerminalHook, emitTerminalHook, _resetHookSignalsForTests } from '../server/hookSignals.js';
 import { processHookEvent } from '../server/hookProcessor.js';
 
 beforeEach(() => {
   _resetHookSignalsForTests();
   handleEvent.mockReset();
+});
+
+describe('onEveryHook', () => {
+  it('hears every session’s hooks, with the prompt a UserPromptSubmit carried', () => {
+    const cb = vi.fn();
+    const off = onEveryHook(cb);
+    handleEvent.mockReturnValue({ session: { sessionId: 's1', terminalId: 'term-1', status: 'prompting' } });
+    processHookEvent({ session_id: 's1', hook_event_name: 'UserPromptSubmit', prompt: 'fix it' } as never);
+    expect(cb).toHaveBeenCalledWith(expect.objectContaining({ event: 'UserPromptSubmit', sessionId: 's1' }), 'fix it');
+    off();
+    emitTerminalHook('Stop', { sessionId: 's1', terminalId: 'term-1', status: 'waiting' });
+    expect(cb).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('onTerminalHook', () => {

@@ -26,6 +26,11 @@ let baton: Map<string, { clientId: string; label: string }>;
 let images: Set<string>;
 let submit: ReturnType<typeof vi.fn<(req: PromptRequest) => Promise<PromptResult>>>;
 let room: boolean;
+/** The book of kept messages: what it was told, and whether an ended one went to the queue. */
+let kept: Array<Record<string, unknown>>;
+let endedKeys: string[];
+let toQueue: boolean;
+let terminalOnly: boolean;
 /** Per sign-in: may the remote caller (by client id) still reach the session? */
 let access: Map<string, boolean>;
 
@@ -44,6 +49,10 @@ beforeEach(async () => {
   submit = vi.fn(async () => ended('submitted'));
   room = true;
   access = new Map();
+  kept = [];
+  endedKeys = [];
+  toQueue = false;
+  terminalOnly = false;
   log.error.mockClear();
 
   const app = express();
@@ -79,6 +88,8 @@ beforeEach(async () => {
     },
     resolveImage: (id) => (images.has(id) ? `/tmp/claude-queue-images/${id}` : null),
     submitter: { submit, hasRoom: () => room },
+    untaken: { accepted: (m) => { kept.push({ ...m }); }, ended: (key) => { endedKeys.push(key); return toQueue; } },
+    asksInTerminal: () => terminalOnly,
   }));
   // Anything the router doesn't own falls through to the rest of the API.
   app.use('/api', (_req, res) => { res.status(418).json({ fellThrough: true }); });
@@ -480,5 +491,43 @@ describe('what became of a prompt (GET /sessions/:id/prompt/:key)', () => {
     sessions.set('cli-123', moved);
     sessions.set('term-x', moved);
     expect((await status('cli-123', 'key-rekeyed1')).status).toBe(200);
+  });
+});
+
+describe('a chat’s message the Mac keeps (ifNotTaken)', () => {
+  const status = async (key = 'key-00000001') => (await call(`/sessions/s1/prompt/${key}`, undefined, {}, 'GET')).json.data;
+  const KEEP = { ifNotTaken: 'queue' };
+
+  it('is written down before the answer, and says so', async () => {
+    const res = await send('s1', { ...KEEP, images: ['queue-img-1-a.png'] });
+    expect(res.json).toEqual({ success: true, data: { accepted: true, key: 'key-00000001', kept: true } });
+    expect(kept).toEqual([{ key: 'key-00000001', sessionId: 's1', text: 'fix the build', images: ['queue-img-1-a.png'], at: expect.any(Number) }]);
+    await vi.waitFor(async () => expect(await status()).toEqual({ key: 'key-00000001', state: 'submitted' }));
+  });
+
+  it('says when it went to the queue, and a repeat does not send it again', async () => {
+    toQueue = true;
+    submit.mockResolvedValueOnce({ outcome: 'stopped', typed: false });
+    await send('s1', KEEP);
+    await vi.waitFor(async () => expect(await status()).toMatchObject({ state: 'stopped', queued: true }));
+    expect((await send('s1', KEEP)).status).toBe(202);
+    expect(submit).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not kept unless asked, nor for a central', async () => {
+    expect((await send('s1', {})).json.data).not.toHaveProperty('kept');
+    expect((await send('s1', { ...KEEP, key: 'key-00000002' }, { 'x-test-client': 'mcp:abc' })).json.data ?? {}).not.toHaveProperty('kept');
+    expect(kept).toEqual([]);
+  });
+
+  it('waits for an answer only the terminal shows: queued at once, nothing typed', async () => {
+    sessions.set('s1', { sessionId: 's1', terminalId: 'term-1', status: 'input' });
+    toQueue = true;
+    expect((await send('s1', KEEP)).status).toBe(409);
+    terminalOnly = true;
+    expect((await send('s1', { text: 'no promise', key: 'key-00000003' })).status).toBe(409);
+    expect((await send('s1', KEEP)).status).toBe(202);
+    expect(await status()).toEqual({ key: 'key-00000001', state: 'stopped', why: 'question', queued: true });
+    expect(submit).not.toHaveBeenCalled();
   });
 });

@@ -23,6 +23,7 @@
 import { randomUUID } from 'node:crypto';
 import { MAX_QUEUE_IMAGES } from '../src/lib/queueImageLimits.js';
 import { advanceAfterFire, cutOffMark, getActiveStep, isExecuting, isSending, itemType, stepOf } from '../src/lib/queueStep.js';
+import { namesPhoto, samePrompt } from '../src/lib/samePrompt.js';
 import type { QueueImageAttachment, QueueItem, QueueItemSend, QueueSendWhy } from '../src/types/queue.js';
 import log from './logger.js';
 import type { PromptProblem, PromptRequest, PromptResult, PromptSubmitter } from './promptSubmit.js';
@@ -109,6 +110,8 @@ export interface QueueItemSender {
   heal(sessionId: string, items: readonly unknown[], current: boolean): { items: unknown[]; changed: boolean };
   /** Is this item being sent now? */
   isSending(sessionId: string, itemId: number): boolean;
+  /** The agent took this prompt just now: an item marked `not-taken` with the same words moves on. */
+  takenAfterAll(sessionId: string, prompt: string): boolean;
   /** At startup: the items a restart cut off. */
   sweep(rows: readonly { sessionId: string; items: unknown[]; automation: unknown | null }[]): void;
 }
@@ -410,6 +413,21 @@ export function createQueueItemSender(deps: QueueItemSenderDeps): QueueItemSende
     return { items: changed ? out : [...items], changed };
   }
 
+  function takenAfterAll(sessionId: string, prompt: string): boolean {
+    const row = deps.readQueue(sessionId);
+    const isIt = (item: QueueItem): boolean => {
+      const { text, images } = getActiveStep(item);
+      return (text ?? '').trim() === '' ? (images?.length ?? 0) > 0 && namesPhoto(prompt) : samePrompt(text, prompt);
+    };
+    const item = row?.items.map(asItem).find((it) => it?.send?.state === 'not-taken' && isIt(it));
+    if (!row || !item) return false;
+    const next = afterSend(item, { kind: 'taken', at: now() });
+    const items = next ? row.items.map((it) => (it === item ? next : it)) : row.items.filter((it) => it !== item);
+    deps.tellQueue(sessionId, deps.writeQueue(sessionId, items, row.automation));
+    deps.recordSent(sessionId, getActiveStep(item).text, now());
+    return true;
+  }
+
   function sweep(rows: readonly { sessionId: string; items: unknown[]; automation: unknown | null }[]): void {
     for (const row of rows) {
       const items = row.items.map((entry) => {
@@ -420,5 +438,5 @@ export function createQueueItemSender(deps: QueueItemSenderDeps): QueueItemSende
     }
   }
 
-  return { send, heal, sweep, isSending: (sessionId, itemId) => underWay(sessionId, itemId) !== null };
+  return { send, heal, sweep, takenAfterAll, isSending: (sessionId, itemId) => underWay(sessionId, itemId) !== null };
 }

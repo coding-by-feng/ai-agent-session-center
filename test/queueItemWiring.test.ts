@@ -107,7 +107,8 @@ beforeAll(async () => {
   const { default: apiRouter } = await import('../server/apiRouter.js');
   const app = express();
   app.use(express.json());
-  app.use('/api', createServerQueueItemRouter(), apiRouter);
+  const { createServerPromptRouter } = await import('../server/promptWiring.js');
+  app.use('/api', createServerQueueItemRouter(), createServerPromptRouter(), apiRouter);
   server = createServer(app);
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const addr = server.address();
@@ -218,4 +219,36 @@ describe('one queued prompt on the live server', () => {
   it('a prompt a restart cut off reads "not taken"', () => {
     expect(mem.queues.get('cut-off')!.items).toEqual([expect.objectContaining({ send: expect.objectContaining({ state: 'not-taken', why: 'restarted' }) })]);
   });
+});
+
+describe('a chat’s message that met a question on the live server', () => {
+  const sendMessage = async (key: string, text: string) => (await fetch(`${base}/api/sessions/${S}/prompt`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, text, ifNotTaken: 'queue' }),
+  })).status;
+  const stateOf = async (key: string) => ((await (await fetch(`${base}/api/sessions/${S}/prompt/${key}`)).json()) as { data: Record<string, unknown> }).data;
+
+  it('waits first in the queue, goes out once it is answered, and leaves when the agent has it', async () => {
+    mem.queues.set(S, { items: [item(1)], automation: null, updatedAt: 100 });
+    pty.screen = agentScreen('claude-question');
+    expect(await sendMessage('phone-wiring-1', 'and add a test')).toBe(202);
+    await vi.waitFor(async () => expect(await stateOf('phone-wiring-1')).toMatchObject({ queued: true, why: 'question' }), { timeout: 5_000 });
+    expect(typed()).toEqual([]);
+    expect(queue().map((i) => i.text)).toEqual(['and add a test', 'queued 1']);
+    pty.screen = null;
+    hook('Stop');
+    await vi.waitFor(() => expect(typed()).toEqual(['and add a test', '\r']), { timeout: 8_000 });
+    hook('UserPromptSubmit', { prompt: 'and add a test' });
+    await vi.waitFor(() => expect(queue().map((i) => i.text)).toEqual(['queued 1']));
+  }, 20_000);
+
+  it('leaves the queue unsent when the agent takes it by itself', async () => {
+    mem.queues.set(S, { items: [], automation: null, updatedAt: 200 });
+    pty.screen = agentScreen('claude-notice-menu');
+    await sendMessage('phone-wiring-2', 'keep going');
+    await vi.waitFor(() => expect(queue()).toHaveLength(1), { timeout: 5_000 });
+    pty.screen = null;
+    hook('UserPromptSubmit', { prompt: 'keep going' });
+    expect(queue()).toEqual([]);
+    expect(typed()).toEqual([]);
+  }, 20_000);
 });

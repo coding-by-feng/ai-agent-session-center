@@ -181,6 +181,15 @@ db.exec(`
     updated_at INTEGER NOT NULL
   );
 
+  -- Messages a chat sent and the agent hasn't taken yet (server/untakenPrompts.ts).
+  CREATE TABLE IF NOT EXISTS sent_messages (
+    key TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    text TEXT NOT NULL,
+    images TEXT NOT NULL,
+    at INTEGER NOT NULL
+  );
+
   -- The PROMPTS Days view's kept summaries (server/dailyReview.ts), one per local day.
   -- fingerprint names the prompts a summary was written from, so a newer prompt marks it stale.
   CREATE TABLE IF NOT EXISTS daily_reviews (
@@ -387,6 +396,7 @@ const stmts = {
   getSessionQueue: db.prepare('SELECT * FROM session_queues WHERE session_id = ?'),
   getAllSessionQueues: db.prepare('SELECT * FROM session_queues'),
   getQueuesBeingSent: db.prepare(`SELECT * FROM session_queues WHERE items LIKE '%"state":"sending"%'`),
+  moveSentMessages: db.prepare('UPDATE sent_messages SET session_id = ? WHERE session_id = ?'),
   moveSessionQueue: db.prepare('UPDATE OR REPLACE session_queues SET session_id = ? WHERE session_id = ?'),
   upsertSessionQueue: db.prepare(`
     INSERT INTO session_queues (session_id, items, automation, updated_at)
@@ -1137,6 +1147,7 @@ export const migrateSessionId: (oldId: string, newId: string) => SessionQueueRec
   moveSessionLaunch(oldId, newId);
   moveFamily(oldId, newId);
   const queue = moveSessionQueue(oldId, newId);
+  stmts.moveSentMessages.run(newId, oldId);
 
   // Resolve the parent `sessions` row too — without this the old row is
   // orphaned in history (stale status, ever-growing duration, 0 prompts/tools

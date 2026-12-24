@@ -300,7 +300,7 @@ describe('useGlobalQueueScheduler — one prompt at a time', () => {
 
   it.each([
     ['in-box', 'Typed, but the agent hasn’t taken it'],
-    ['question', 'Typed, but not sent: the agent is asking something. Answer it first'],
+    ['question', 'Not sent: the agent is asking something. Answer it first'],
   ] as const)('one the agent didn’t take (%s) stays first in the queue: it is said once, and nothing behind it goes', async (why, words) => {
     mac.agentTakes = false;
     setSession({});

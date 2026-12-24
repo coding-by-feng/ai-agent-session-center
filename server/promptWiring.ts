@@ -21,6 +21,7 @@ import type { PromptGateDeps } from './promptGate.js';
 import { createPromptRouter } from './promptRouter.js';
 import { createPromptSubmitter, type PromptSubmitter } from './promptSubmit.js';
 import { promptOnScreen } from './promptOnScreen.js';
+import { serverUntakenPrompts } from './untakenWiring.js';
 import { clearInputBox, forgetTypedInput, noteTerminalWrite, noteTypedInput } from './inputBoxCapture.js';
 
 const terminalExists = (terminalId: string): boolean => getTerminals().some((t) => t.terminalId === terminalId);
@@ -124,6 +125,7 @@ export function createServerPromptRouter(): Router {
     requireVisibleSession,
     resolveImage: (id) => resolveQueueImage(id),
     submitter: createServerPromptSubmitter(),
+    untaken: serverUntakenPrompts(),
     // A person's prompt to a card whose agent isn't running starts it the way RECONNECT does (Nov 12 2026).
     startAgent: (sessionId, req) => reconnectCardTerminal(sessionId, centralCaller(req)).then((outcome) => outcome.ok),
   });
