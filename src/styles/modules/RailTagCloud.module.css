@@ -1,0 +1,162 @@
+/* The rail tag cloud (RailTagCloud.tsx, Dec 24 2026): room and project chips under the search box and the computer
+   row. The chips are ComputerScopeRow's (composed, not copied), so the two rows read as one family. Each row wraps as
+   a unit and never paints past its own box: every chip may shrink (min-width: 0) and ellipsises its label. */
+.cloud {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding-bottom: 4px;
+}
+
+.row {
+  composes: row from './ComputerScopeRow.module.css';
+  align-items: center;
+  padding-top: 0;
+  padding-bottom: 0;
+  margin-top: 4px;
+}
+
+.rowLabel {
+  flex: none;
+  padding-right: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.chip {
+  composes: choice from './ComputerScopeRow.module.css';
+  max-width: min(160px, 100%);
+  overflow: hidden;
+}
+
+.chip:disabled,
+.more:disabled,
+.clear:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.chip:disabled:hover,
+.more:disabled:hover {
+  color: var(--text-secondary);
+  border-color: var(--border-subtle);
+}
+
+.chip:disabled:active,
+.more:disabled:active,
+.clear:disabled:active {
+  transform: none;
+}
+
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tag-color, var(--text-dim));
+}
+
+.label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.count {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-dim);
+}
+
+.chip[aria-pressed='true'] .count {
+  color: var(--text-secondary);
+}
+
+/* "+N" / "Fewer": the same chip, dashed, so it reads as "more of these" rather than one more tag. */
+.more {
+  composes: choice from './ComputerScopeRow.module.css';
+  flex: none;
+  justify-content: center;
+  min-width: 32px;
+  border-style: dashed;
+  color: var(--text-dim);
+}
+
+.filterLine {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  margin: 4px 0 0;
+  padding: 0 8px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.filterText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.clear {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  font: inherit;
+  font-size: 11px;
+  color: var(--text-dim);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  cursor: pointer;
+  transition: color 150ms, border-color 150ms, background 150ms;
+}
+
+.clear:hover {
+  color: var(--text-primary);
+  border-color: var(--border-subtle);
+}
+
+.clear:active {
+  transform: scale(0.94);
+  background: color-mix(in srgb, var(--accent-cyan) 14%, transparent);
+}
+
+.clear:focus-visible {
+  outline: 2px solid var(--accent-cyan);
+  outline-offset: 1px;
+}
+
+@media (pointer: coarse) {
+  .chip,
+  .more {
+    min-height: 44px;
+  }
+  .more {
+    min-width: 44px;
+  }
+  .clear {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .clear {
+    transition: none;
+  }
+  .clear:active {
+    transform: none;
+  }
+}

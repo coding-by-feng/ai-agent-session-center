@@ -31,6 +31,9 @@ beforeEach(() => useUiStore.setState({ cardDisplayMode: 'compact' }));
 const { KNOWN_PROJECTS } = vi.hoisted(() => ({ KNOWN_PROJECTS: [] as string[] }));
 // The disk chip reads its own route (DiskChip.test.tsx); here it would add fetches the call counts below don't expect.
 vi.mock('./DiskChip', () => ({ default: () => null }));
+// The rail tag cloud (Dec 24 2026) repeats every room's name as a chip; these tests read room frames by their names.
+// Its own tests: RailTagCloud.test.tsx and SessionSwitcher.railTags.test.tsx.
+vi.mock('./RailTagCloud', () => ({ default: () => null }));
 vi.mock('@/hooks/useKnownProjects', () => ({ useKnownProjects: () => KNOWN_PROJECTS }));
 const sendProceed = vi.fn<(id: string) => Promise<boolean>>(async () => true);
 vi.mock('@/lib/chat/sendProceed', () => ({ sendProceed: (id: string) => sendProceed(id) }));

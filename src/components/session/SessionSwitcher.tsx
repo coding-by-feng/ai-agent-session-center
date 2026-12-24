@@ -86,6 +86,8 @@ import StatusBadge from './StatusBadge';
 import { isPopoutWindow } from '@/lib/windowRole';
 import RemoteComputerFrames from './RemoteComputerFrames';
 import ComputerScopeRow from './ComputerScopeRow';
+import RailTagCloud from './RailTagCloud';
+import { projectTagChips, railFilterNames, roomTagChips } from '@/lib/railTags';
 import RemoteBuiltinCards, { RemoteBuiltinCard } from './RemoteBuiltinCards';
 import { frameSwitchItems, orderSwitchItems, switchItemKey } from '@/lib/sessionSwitchItems';
 import { useRemoteStripData } from '@/hooks/useRemoteStripData';
@@ -190,6 +192,9 @@ export default function SessionSwitcher({
   const selectedRoomIds = useUiStore((s) => s.selectedRoomIds);
   const toggleRoomFilter = useUiStore((s) => s.toggleRoomFilter);
   const clearRoomFilter = useUiStore((s) => s.clearRoomFilter);
+  // The rail tag cloud's project filter (Dec 24 2026); Full only, as the cloud is.
+  const selectedProjectKeys = useUiStore((s) => s.selectedProjectKeys);
+  const projectFilterCount = IS_LITE ? 0 : selectedProjectKeys.size;
   // The room filter, the view switch, the status legend, density, dock and
   // maximize live in one labelled View menu (SessionViewMenu, AASC-11).
 
@@ -200,6 +205,7 @@ export default function SessionSwitcher({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const {
+    sortedSessions,
     sessionIndexMap,
     currentIndex,
     activeSessionIds,
@@ -612,6 +618,16 @@ export default function SessionSwitcher({
     const combo = st.bindings.find((b) => b.actionId === 'searchSessions')?.combo ?? null;
     return combo ? keyComboToGlyphs(combo) : '';
   });
+  // What the no-match line says the search was inside: the chips that are on (rooms, then projects).
+  const noMatchScope = useMemo(() => {
+    if (!searching || matchedSessions.length > 0) return '';
+    if (selectedRoomIds.size === 0 && projectFilterCount === 0) return '';
+    const names = railFilterNames(
+      roomTagChips(allRooms, sortedSessions, selectedRoomIds),
+      projectFilterCount > 0 ? projectTagChips(sortedSessions, selectedProjectKeys) : [],
+    );
+    return names.length > 0 ? ` in ${names.join(', ')}` : ' in the rooms shown';
+  }, [searching, matchedSessions.length, selectedRoomIds, projectFilterCount, allRooms, sortedSessions, selectedProjectKeys]);
   const stripSearchBox = (
     <div className={styles.stripSearch} role="search">
       <SearchInput
@@ -683,6 +699,7 @@ export default function SessionSwitcher({
         selectedRoomIds={selectedRoomIds}
         onToggleRoom={toggleRoom}
         onClearRooms={clearRoomFilter}
+        selectedProjectCount={projectFilterCount}
         computers={remoteComputers}
         computerFilter={computerFilter}
         onComputerFilterChange={setComputerFilter}
@@ -938,13 +955,18 @@ export default function SessionSwitcher({
         <ComputerScopeRow computers={remoteComputers} checks={remote.checks} filter={computerFilter} onChange={setComputerFilter} />
       )}
 
+      {/* ── Rail tag cloud ── a chip per room and per project, with counts (Dec 24 2026). Left rail, Full only (the
+          component draws nothing in Lite). Remote sessions carry no room or project, so it counts this computer's
+          sessions and steps aside while another computer alone is shown. */}
+      {!maximized && isVertical && showLocalSessions && <RailTagCloud sessions={sortedSessions} />}
+
       {/* ── Session tab strip ── (hidden when the panel is maximized) */}
       {!maximized && (filteredSessions.length > 0 || remoteFrames.length > 0) && (
         <div className={`${styles.sessionTabStrip}${roomDrag.draggingId || pinnedDrag.draggingId ? ` ${styles.roomDragActive}` : ''}`}>
           {!isVertical && stripSearchBox}
           {searching && matchedSessions.length === 0 && (
             <p className={styles.stripSearchEmpty}>
-              No session matches “{stripQuery.trim()}”{selectedRoomIds.size > 0 ? ' in the rooms shown' : ''}.
+              No session matches “{stripQuery.trim()}”{noMatchScope}.
             </p>
           )}
           {showLocalSessions && tabRenderItems.map((item) => {
