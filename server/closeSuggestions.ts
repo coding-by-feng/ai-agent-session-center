@@ -99,7 +99,7 @@ export interface CloseSuggestionsDeps {
 }
 
 /** `?quietMinutes=`: absent is the default; anything else must be a whole number from the choices. */
-function readQuietMinutes(raw: unknown): number | null {
+export function readQuietMinutes(raw: unknown): number | null {
   if (raw === undefined) return DEFAULT_CLOSE_QUIET_MINUTES;
   if (typeof raw !== 'string' || !/^\d+$/.test(raw)) return null;
   const minutes = Number(raw);

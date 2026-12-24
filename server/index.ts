@@ -147,6 +147,7 @@ import { mayManageMac } from './mobile/fullControlGrant.js';
 import { createPhoneFullGate, createPhoneFullMount } from './mobile/phoneFullGate.js';
 import { phoneMayAttachTmux } from './mobile/phoneTmux.js';
 import { isCentralCard } from './mobile/phoneFullSettings.js';
+import { createSharedMemoryRouter } from './mobile/sharedMemory.js';
 import { createPeerControlWiring } from './peerControl/wiring.js';
 import { createComputersWiring } from './computersRouter.js';
 import { peerAccess, setPeerAccess, type PeerAccess } from './peers/peerAccess.js';
@@ -1298,6 +1299,11 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
   setCodexStartupRetry(createCodexStartupRetry({ restart: restartForCodexStartup, markFailed: markSessionStartupFailed }));
   // "Sessions to close" (Nov 17 2026): the header memory chip's list of idle and unused sessions. It only
   // suggests; closing goes through the ordinary kill route. This Mac only.
+  const sharedMemory = createSharedMemoryRouter({
+    sample: sessionMemory.sample,
+    sharedSessions: () => Object.values(filterVisibleSessions(false, getAllSessions())),
+    hasArmedQueue,
+  });
   const closeSuggestionsRouter = createCloseSuggestionsRouter({
     sessions: () => Object.values(getAllSessions()),
     hasArmedQueue,
@@ -1351,7 +1357,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
   app.use('/api/computers', authMiddleware, await createComputersWiring(options.computersWindowKey ?? null));
   // Team grants on this computer (plan Part E): this Mac only, 404 to anyone else (server/groups/).
   const groupGrantsRouter = createGroupGrantsRouter({ store: groupGrantStore, isLocal: isLocalRequest, setPrivate: setSessionGroupPrivate });
-  app.use('/api', authMiddleware, phoneProfile, fullControl.router, skillNoteFavorites, phoneCloudRouter, phoneResourcesRouter, createPhoneAgendaSyncRouter(() => agendaSync), createArchivedSharedRouter(() => getArchivedSharedSessions()), groupGrantsRouter, chatRouter, requestAnswer, terminalQuestions, createServerRunMode(), promptRouter, queueItemRouter, voice.router, folderRouter, cliVersionsRouter, cliAuthRouter, createCentralSettingRouter({ isLocal: mayManageMac }), sessionMemory.router, diskUsageRouter, createSessionSleepRouter(mayManageMac), createCliUpdateRestartRouter(mayManageMac), closeSuggestionsRouter, centralsRouter, phoneConfirms, skillNoteOps, notificationsService.router, apiRouter);
+  app.use('/api', authMiddleware, phoneProfile, fullControl.router, skillNoteFavorites, phoneCloudRouter, phoneResourcesRouter, createPhoneAgendaSyncRouter(() => agendaSync), createArchivedSharedRouter(() => getArchivedSharedSessions()), sharedMemory, groupGrantsRouter, chatRouter, requestAnswer, terminalQuestions, createServerRunMode(), promptRouter, queueItemRouter, voice.router, folderRouter, cliVersionsRouter, cliAuthRouter, createCentralSettingRouter({ isLocal: mayManageMac }), sessionMemory.router, diskUsageRouter, createSessionSleepRouter(mayManageMac), createCliUpdateRestartRouter(mayManageMac), closeSuggestionsRouter, centralsRouter, phoneConfirms, skillNoteOps, notificationsService.router, apiRouter);
   app.get('/api/sessions', authMiddleware, (_req, res) => {
     log.debug('api', 'GET /api/sessions');
     res.json(getAllSessions());

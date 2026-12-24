@@ -3,7 +3,8 @@
 //
 //   GET  /api/daily-review?day=YYYY-MM-DD        → the grouped day + its kept summary (stale or not)
 //   POST /api/daily-review/:day/summary          → writes the summary, answers it when done
-//   GET  /api/shared-daily-review?day=YYYY-MM-DD → the same day over shared sessions only, never the summary
+//   GET  /api/shared-daily-review?day=YYYY-MM-DD → the same day over shared sessions only
+//   POST /api/shared-daily-review/:day/summary   → a summary of those alone (kept in memory, Dec 24 2026)
 //                                                  (Dec 19 2026, plan D14: phones and other remote devices)
 //
 // Host only: apiRouter mounts `requireLocalForHistory` in front, because a day crosses every session
@@ -64,6 +65,7 @@ export type DailySummarizeResult =
   | { ok: true; summary: DailySummary }
   | { ok: false; status: 400 | 404 | 429 | 502; error: string };
 
+const MAX_SHARED_SUMMARIES = 60;
 const BAD_DAY = 'Pick a day as YYYY-MM-DD.';
 
 /** Words for the person: never a raw error, which can carry paths. */
@@ -111,11 +113,11 @@ export function createDailyReviewService(deps: DailyReviewDeps): {
     };
   };
 
-  // Shared sessions only, and no summary: the kept one was written from every session that day, so it
-  // can name the ones a remote device may not see. Nothing here starts a model run.
-  const readShared = (day: string): DailyReadResult => {
+  /** The summaries written for remote devices, from shared sessions alone. Never in the Mac's own table; gone at a restart. */
+  const sharedSummaries = new Map<string, StoredDailySummary>();
+  const groupedShared = (day: string) => {
     const bounds = dayBounds(day);
-    if (!bounds) return { ok: false, status: 400, error: BAD_DAY };
+    if (!bounds) return null;
     const isShared = deps.isShared ?? (() => false);
     const seen = new Map<string, boolean>();
     const rows = deps.readPrompts(bounds.from, bounds.to).filter((row) => {
@@ -126,16 +128,36 @@ export function createDailyReviewService(deps: DailyReviewDeps): {
       }
       return ok;
     });
-    const review = buildDailyReview(day, rows, (deps.sharedRoomOf ?? deps.roomOf)());
-    return { ok: true, review: { ...clipDailyText(review), summary: null, summarizing: false } };
+    return buildDailyReview(day, rows, (deps.sharedRoomOf ?? deps.roomOf)());
   };
 
-  const summarize = async (day: string): Promise<DailySummarizeResult> => {
-    const review = grouped(day);
+  // The Mac's kept summary covers every session that day, so it can name ones a remote device may not see: never shown
+  // here. One written for remote devices is shown only while the shared prompts are those it was written from: a session
+  // unshared since must not stay readable in it.
+  const readShared = (day: string): DailyReadResult => {
+    const review = groupedShared(day);
+    if (!review) return { ok: false, status: 400, error: BAD_DAY };
+    const kept = sharedSummaries.get(day);
+    const summary = kept && kept.fingerprint === fingerprint(review) ? toSummary(kept, kept.fingerprint) : null;
+    return { ok: true, review: { ...clipDailyText(review), summary, summarizing: running === `shared ${day}` } };
+  };
+  const keepShared = (row: StoredDailySummary): void => {
+    sharedSummaries.delete(row.day);
+    sharedSummaries.set(row.day, row);
+    if (sharedSummaries.size > MAX_SHARED_SUMMARIES) sharedSummaries.delete(sharedSummaries.keys().next().value!);
+  };
+
+  const summarize = (day: string): Promise<DailySummarizeResult> => write(day, day, grouped(day), deps.saveSummary);
+  const summarizeShared = (day: string): Promise<DailySummarizeResult> => write(day, `shared ${day}`, groupedShared(day), keepShared);
+
+  /** One model run at a time, for the Mac and remote devices together. */
+  const write = async (
+    day: string, name: string, review: ReturnType<typeof grouped>, save: (row: StoredDailySummary) => void,
+  ): Promise<DailySummarizeResult> => {
     if (!review) return { ok: false, status: 400, error: BAD_DAY };
     if (review.promptCount === 0) return { ok: false, status: 404, error: 'Nothing was typed on this day.' };
     if (running !== null) return { ok: false, status: 429, error: 'A summary is already being written. Try again when it is done.' };
-    running = day;
+    running = name;
     try {
       const answer = cleanDailySummary(await deps.runModel(`${DAILY_SUMMARY_INSTRUCTION}\n\n---\n${dailySummaryInput(review)}`));
       if (!answer) return { ok: false, status: 502, error: 'Could not summarize: the summarizer returned nothing.' };
@@ -148,7 +170,7 @@ export function createDailyReviewService(deps: DailyReviewDeps): {
         fingerprint: fingerprint(review),
         generatedAt: now(),
       };
-      deps.saveSummary(row);
+      save(row);
       return { ok: true, summary: toSummary(row, row.fingerprint) };
     } catch (err: unknown) {
       log.warn('daily-review', `Summary of ${day} failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -178,8 +200,8 @@ export function createDailyReviewService(deps: DailyReviewDeps): {
     }
     res.json(out.review);
   });
-  router.post('/daily-review/:day/summary', async (req: Request, res: Response) => {
-    const out = await summarize(String(req.params.day ?? ''));
+  router.post(['/daily-review/:day/summary', '/shared-daily-review/:day/summary'], async (req: Request, res: Response) => {
+    const out = await (req.path.startsWith('/shared-') ? summarizeShared : summarize)(String(req.params.day ?? ''));
     if (!out.ok) {
       res.status(out.status).json({ success: false, error: out.error });
       return;

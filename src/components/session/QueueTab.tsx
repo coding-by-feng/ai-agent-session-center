@@ -350,12 +350,12 @@ export default function QueueTab({
   /**
    * "Take the text from Claude's input box" (Nov 13 2026): the user dictates into Claude with its
    * own hold-Space voice (or types there), and this moves the text here to check and ADD. Claude
-   * cards with a terminal only; desktop Full (a phone has its own Composer; Lite has not opted in).
+   * cards with a terminal only; desktop Full and phones (Dec 24 2026). Desktop Lite has not opted in.
    */
-  const canTakeInput = !IS_LITE && !isMobile && !!terminalId && !!currentSession && detectCli(currentSession) === 'claude';
+  const canTakeInput = (!IS_LITE || isMobile) && !!terminalId && !!currentSession && detectCli(currentSession) === 'claude';
   // Text the user typed in Claude's ❯ box (Dec 4 2026), offered while this box is focused and empty; Tab moves it
   // here with the take above. It wins over Claude's own suggested next prompt: it is what the user wrote.
-  const terminalDraft = useTerminalDraft(canTakeInput ? terminalId ?? null : null, composeTextarea, composeText === '');
+  const terminalDraft = useTerminalDraft(canTakeInput && !isMobile ? terminalId ?? null : null, composeTextarea, composeText === '');
   // The session this tab shows now: the tab is reused across session switches, and a take can finish
   // after one.
   const shownSessionRef = useRef(sessionId);
@@ -372,7 +372,7 @@ export default function QueueTab({
     setTakingInput(false);
     const stillShown = shownSessionRef.current === sid;
     if (out.kind === 'empty') {
-      if (stillShown) showToast("Claude's input box is empty. Hold Space in the terminal to dictate first.", 'info', 3000);
+      if (stillShown) showToast(isMobile ? 'Claude’s input box is empty.' : "Claude's input box is empty. Hold Space in the terminal to dictate first.", 'info', 3000);
       return;
     }
     if (out.kind === 'error') {
@@ -401,7 +401,7 @@ export default function QueueTab({
     if (!out.cleared) {
       showToast("Moved to the queue box, but Claude's box still has text. Check it before you send there.", 'warning', 6000);
     }
-  }, [sessionId, terminalId, takingInput, composeTextarea, setComposeDraftPatch]);
+  }, [sessionId, terminalId, takingInput, composeTextarea, setComposeDraftPatch, isMobile]);
   /** List and Card are a desktop density choice; a phone has one layout (list rows, actions always shown). */
   const viewMode = isMobile ? 'list' : queueViewMode;
   /** Phone: the row whose "More" sheet is open, and the row waiting on a delete confirmation. */

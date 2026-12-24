@@ -26,6 +26,7 @@ const ResourcesScreen = lazy(() => import('../screens/ResourcesScreen'));
 const ResourcesAllScreen = lazy(() => import('../screens/ResourcesAllScreen'));
 const TeamsScreen = lazy(() => import('../screens/TeamsScreen'));
 const MacSettingsScreen = lazy(() => import('../screens/MacSettingsScreen'));
+const MemoryScreen = lazy(() => import('../screens/MemoryScreen'));
 const CentralsScreen = lazy(() => import('../screens/CentralsScreen'));
 const ResourceItemScreen = lazy(() => import('../screens/ResourceItemScreen'));
 const ProjectItemScreen = lazy(() => import('../screens/ProjectItemScreen'));
@@ -71,6 +72,7 @@ export default function RouteScreen({ path }: { path: string }) {
     case 'about': return <ThisPhoneScreen />;
     case 'teams': return <TeamsScreen />;
     case 'mac-settings': return <MacSettingsScreen />;
+    case 'memory': return <MemoryScreen />;
     case 'centrals': return <CentralsScreen />;
     case 'gallery': return <GalleryScreen />;
     default: return <LibraryScreen page={route.page} />;

@@ -180,10 +180,9 @@ describe('phoneRuleFor', () => {
     ['POST', '/sessions/abc/summarize'],
     ['GET', '/sessions/history'], ['GET', '/sessions/resume-command'], ['GET', '/sessions/spawn-floating'],
     ['POST', '/terminals/register'], ['POST', '/terminals/t1/prefill-output'],
-    ['POST', '/terminals/t1/take-input'], // Nov 13 2026: desktop queue only
+    ['GET', '/session-memory'], ['GET', '/session-close-suggestions'], // every session's: /shared-session-memory instead
     ['GET', '/teams/x/config'], ['POST', '/teams/x/members/y/terminal'],
     ['GET', '/db/sessions'], ['GET', '/db/search'], ['GET', '/db/projects'], ['DELETE', '/db/sessions/abc'],
-    ['POST', '/snippets/import'],
     ['PUT', '/rooms'], ['GET', '/rooms/ops'], ['DELETE', '/rooms'],
     ['POST', '/sessions/abc/subagents/a1b2/transcript'], ['GET', '/sessions/abc/subagents/a/b/transcript'],
     ['GET', '/sessions/abc/prompt'], ['PUT', '/sessions/abc/prompt'], ['POST', '/sessions/abc/prompt/now'],

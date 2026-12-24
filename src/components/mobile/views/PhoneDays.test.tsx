@@ -60,3 +60,19 @@ describe('shiftDay', () => {
     expect(shiftDay('2026-03-01', -1)).toBe('2026-02-28');
   });
 });
+
+// Dec 24 2026
+it('a phone writes the summary of its shared day', async () => {
+  host.value = false;
+  const today = localDay(new Date());
+  const posts: string[] = [];
+  const summary = { text: '- did it', model: 'haiku', promptCount: 1, generatedAt: Date.now(), stale: false };
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === 'POST') { posts.push(url); return new Response(JSON.stringify({ ok: true, summary })); }
+    return new Response(JSON.stringify({ ...empty(today), promptCount: 1, sessionCount: 1, summary: posts.length ? summary : null }));
+  }));
+  renderIt();
+  await userEvent.setup().click(await screen.findByRole('button', { name: 'Summarize' }));
+  expect(await screen.findByText(/did it/)).toBeInTheDocument();
+  expect(posts).toEqual([`/api/shared-daily-review/${today}/summary`]);
+});

@@ -3885,7 +3885,12 @@ function historyPathSessionId(req: Request): string {
   try { return decodeURIComponent(first); } catch { return ''; }
 }
 
-router.use('/db/sessions', requireSharedHistory(historyPathSessionId));
+const requireSharedSessionHistory = requireSharedHistory(historyPathSessionId);
+router.use('/db/sessions', (req, res, next) => {
+  // Full control deletes what the phone's Archived lists, too: a row archived while shared (mobile/archivedShared.ts).
+  if (hasFullControl(req) && req.method === 'DELETE' && sharedArchivedRow(historyPathSessionId(req))) { next(); return; }
+  requireSharedSessionHistory(req, res, next);
+});
 router.use('/db/prompts', requireSharedHistory((req) => str(req.query.session)));
 router.use('/db/search', requireLocalForHistory);
 router.use('/db/projects', requireLocalForHistory);
@@ -3941,12 +3946,19 @@ router.get('/db/sessions/:id', (req: Request, res: Response) => {
 });
 
 // Delete session from DB (cascade)
-router.delete('/db/sessions/:id', (req: Request, res: Response) => {
+router.delete('/db/sessions/:id', async (req: Request, res: Response) => {
   const id = str(req.params.id);
+  // A phone's History is the live list, so its ended card goes too. A running session keeps recording: not that one.
+  const card = hasFullControl(req) ? getSession(id) : null;
+  if (card && card.status !== SESSION_STATUS.ENDED) { res.status(409).json({ error: 'It’s still running. Close it first.' }); return; }
   // Files first: the cascade drops the notes that reference this media, after
   // which the orphan sweep can no longer tell it apart from a live upload.
   deleteNoteMediaForSession(id);
   db.deleteSessionCascade(id);
+  if (card && deleteSessionFromMemory(id)) {
+    const { broadcast } = await import('./wsManager.js');
+    broadcast({ type: WS_TYPES.SESSION_REMOVED, sessionId: id });
+  }
   res.json({ ok: true });
 });
 

@@ -14,6 +14,9 @@ import { groupArchivedByRoom, refileResumed, type ArchiveGroup } from '@/lib/ses
 import { useRoomStore } from '@/stores/roomStore';
 import { showToast } from '@/components/ui/ToastContainer';
 import Button from '@/components/ui/Button';
+import { ConfirmSheet } from '@/components/ui/BottomSheet';
+import { readJson } from '@/lib/requestJson';
+import { requireFullControl } from '@/stores/fullControlStore';
 import EmptyState from '@/components/ui/EmptyState';
 import type { DbSessionRow } from '@/types';
 import styles from '@/styles/modules/PhoneViews.module.css';
@@ -41,6 +44,7 @@ export default function PhoneArchivedShared({ search }: { search: string }) {
   const rooms = useRoomStore((s) => s.rooms);
   const liveRoomIds = useMemo(() => new Set(rooms.map((r) => r.id)), [rooms]);
   const [busy, setBusy] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<DbSessionRow | null>(null);
   const resuming = useRef(new Set<string>());
 
   const rows = useMemo(() => {
@@ -86,6 +90,22 @@ export default function PhoneArchivedShared({ search }: { search: string }) {
     setBusy(null);
   };
 
+  /** Delete needs Full control (Dec 24 2026): unlocked first, then asked. */
+  const askDelete = async (row: DbSessionRow) => { if (await requireFullControl('Delete a session')) setDeleting(row); };
+  const cancelDelete = useCallback(() => setDeleting(null), []);
+  const remove = async (row: DbSessionRow) => {
+    setBusy(row.id);
+    try {
+      await readJson<unknown>(await authFetch(`/api/db/sessions/${encodeURIComponent(row.id)}`, { method: 'DELETE' }), 'Could not delete the session');
+      showToast('Deleted from history', 'success');
+      void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err), 'error');
+    }
+    setBusy(null);
+    setDeleting(null);
+  };
+
   if (isLoading) return <EmptyState busy fill title="Loading archived sessions…" />;
   if (isError) return <EmptyState fill tone="error" title="Could not load archived sessions" hint={error?.message} action={<Button onClick={() => refetch()}>Retry</Button>} />;
   if (groups.length === 0) {
@@ -115,11 +135,22 @@ export default function PhoneArchivedShared({ search }: { search: string }) {
                 <Button size="sm" disabled={busy !== null} onClick={() => void resume(row.id)} aria-label={`Resume ${row.title || row.project_name}`}>
                   {busy === row.id ? 'Resuming…' : 'Resume'}
                 </Button>
+                <Button size="sm" variant="quiet" disabled={busy !== null} onClick={() => void askDelete(row)} aria-label={`Delete ${row.title || row.project_name}`}>Delete</Button>
               </li>
             ))}
           </ul>
         </section>
       ))}
+      <ConfirmSheet
+        open={deleting !== null}
+        title="Delete this session from history?"
+        message={`"${deleting?.title || deleting?.project_name || 'Untitled session'}" and everything recorded for it are removed. This cannot be undone.`}
+        confirmLabel="Delete"
+        danger
+        busy={deleting !== null && busy === deleting.id}
+        onConfirm={() => { if (deleting) void remove(deleting); }}
+        onCancel={cancelDelete}
+      />
     </>
   );
 }

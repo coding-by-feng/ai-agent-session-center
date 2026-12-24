@@ -3,14 +3,14 @@
  * project › room › session, with ‹ › to step days.
  *
  *  - On the Mac itself: the whole day and its kept summary (`/api/daily-review`).
- *  - A remote device: the sessions shared with it (`/api/shared-daily-review`); no summary, since the kept
- *    one was written from every session that day. Writing a summary stays on the Mac.
+ *  - A remote device: the sessions shared with it (`/api/shared-daily-review`), and a summary
+ *    written from those alone (Dec 24 2026): the Mac's own can name sessions this phone may not see.
  *
  *   ‹  Fri 19 Dec  ›                      12 prompts · 3 sessions
  *   agent-manager › Mobile › Phone polish   …
  */
 import { useCallback, useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { authFetch } from '@/hooks/useAuth';
 import { readJson } from '@/lib/requestJson';
@@ -19,11 +19,16 @@ import EmptyState from '@/components/ui/EmptyState';
 import Button from '@/components/ui/Button';
 import IconButton from '@/components/ui/IconButton';
 import DailyReviewTree from '@/components/prompts/DailyReviewTree';
+import DailySummaryCard from '@/components/prompts/DailySummaryCard';
+import { requestDailySummary } from '@/lib/dailyReviewApi';
 import { useIsHostDevice } from './hostAccess';
 import { HostOnlyNote } from './PhoneViewBar';
 import { localDay, shiftDay } from '@/lib/localDay';
 import type { DailyReview } from '@/types/dailyReview';
 import styles from '@/styles/modules/PhoneViews.module.css';
+
+/** How often the day is read again while the Mac says a summary is being written. */
+const SUMMARIZING_POLL_MS = 3000;
 
 function dayLabel(day: string): string {
   const [y, m, d] = day.split('-').map(Number);
@@ -48,7 +53,26 @@ export default function PhoneDays() {
       if (!review || typeof review !== 'object' || !Array.isArray(review.projects)) throw new Error('This Mac answered in a shape this phone can’t read');
       return review;
     },
+    refetchInterval: (query) => (query.state.data?.summarizing ? SUMMARIZING_POLL_MS : false),
   });
+
+  const queryClient = useQueryClient();
+  const [asking, setAsking] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ day: string; message: string } | null>(null);
+  const summarize = async () => {
+    const key = ['phone-days', path, day];
+    setAsking(day);
+    setFailure(null);
+    try {
+      const summary = await requestDailySummary(day, !host);
+      queryClient.setQueryData<DailyReview>(key, (old) => (old ? { ...old, summary } : old));
+    } catch (err) {
+      setFailure({ day, message: err instanceof Error ? err.message : 'Could not summarize this day.' });
+    } finally {
+      setAsking(null);
+      void queryClient.invalidateQueries({ queryKey: key });
+    }
+  };
 
   const open = useCallback((id: string) => {
     if (!sessions.has(id)) return;
@@ -66,7 +90,12 @@ export default function PhoneDays() {
     }
     return (
       <>
-        {data.summary && <p className={styles.daySummary}>{data.summary.text}</p>}
+        <DailySummaryCard
+          summary={data.summary}
+          busy={asking === day || data.summarizing === true}
+          error={failure?.day === day ? failure.message : null}
+          onSummarize={() => void summarize()}
+        />
         <DailyReviewTree review={data} liveIds={liveIds} onOpen={open} />
       </>
     );
@@ -84,7 +113,7 @@ export default function PhoneDays() {
         </div>
         <IconButton label="Next day" tooltip={false} disabled={day >= today} onClick={() => setDay((d) => shiftDay(d, 1))}>›</IconButton>
       </div>
-      {!host && <HostOnlyNote>The day’s summary and sessions not shared with this phone are on your Mac.</HostOnlyNote>}
+      {!host && <HostOnlyNote>Only sessions shared with this phone are here.</HostOnlyNote>}
       <div className={styles.scroll}>{body()}</div>
     </div>
   );

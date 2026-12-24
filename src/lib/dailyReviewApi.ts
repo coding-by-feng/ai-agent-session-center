@@ -15,10 +15,10 @@ export async function fetchDailyReview(day: string): Promise<DailyReview> {
   );
 }
 
-/** Write the day's summary; resolves when it is written (up to two minutes). */
-export async function requestDailySummary(day: string): Promise<DailySummary> {
+/** Write the day's summary; resolves when it is written (up to two minutes). `shared`: over the sessions a phone sees. */
+export async function requestDailySummary(day: string, shared = false): Promise<DailySummary> {
   const body = await readJson<{ summary: DailySummary }>(
-    await authFetch(`/api/daily-review/${encodeURIComponent(day)}/summary`, { method: 'POST' }),
+    await authFetch(`/api/${shared ? 'shared-' : ''}daily-review/${encodeURIComponent(day)}/summary`, { method: 'POST' }),
     'Could not summarize this day',
   );
   return body.summary;

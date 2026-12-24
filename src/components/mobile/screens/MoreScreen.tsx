@@ -69,6 +69,7 @@ export default function MoreScreen() {
       <ListSection header="Your Mac">
         <ListRow title="Mac settings" subtitle="Keep awake, sleep, alerts and calls" chevron onClick={() => push(morePath('mac-settings'))} />
         <ListRow title="Central sessions" subtitle="Start, stop and permissions" chevron onClick={() => push(morePath('centrals'))} />
+        <ListRow title="Memory" subtitle="What your sessions use, and which to close" chevron onClick={() => push(morePath('memory'))} />
       </ListSection>
       <ListSection header="This phone">
         <ListRow

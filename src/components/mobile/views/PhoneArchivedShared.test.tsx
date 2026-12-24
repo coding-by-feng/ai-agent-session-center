@@ -10,6 +10,7 @@ vi.mock('@/lib/sessionActions', async (orig) => ({ ...(await orig<typeof import(
 
 import PhoneArchivedShared from './PhoneArchivedShared';
 import { useRoomStore } from '@/stores/roomStore';
+import { useFullControlStore } from '@/stores/fullControlStore';
 
 const room = '{"id":"r1","name":"Mobile","path":"Mobile"}';
 const rows = [
@@ -48,4 +49,18 @@ describe('PhoneArchivedShared', () => {
     await userEvent.setup().click(await screen.findByRole('button', { name: 'Resume Loose' }));
     expect(requestSessionResume.mock.calls.map((c) => c[0])).toEqual(['c']);
   });
+});
+
+// Dec 24 2026
+it('Delete unlocks Full control, then asks, then deletes', async () => {
+  const user = userEvent.setup();
+  const ask = vi.spyOn(useFullControlStore.getState(), 'ask').mockResolvedValueOnce(false).mockResolvedValue(true);
+  useFullControlStore.setState({ ask });
+  renderIt();
+  await user.click(await screen.findByRole('button', { name: 'Delete Build' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Delete Build' }));
+  await screen.findByText('Delete this session from history?');
+  await user.click(screen.getByRole('button', { name: 'Delete' }));
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/db/sessions/b', expect.objectContaining({ method: 'DELETE' })));
 });

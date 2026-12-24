@@ -544,11 +544,9 @@
   font-size: 12px;
 }
 
-.daySummary {
-  margin: 0 0 16px;
-  color: var(--text-primary);
-  font-size: 13px;
-  line-height: 1.5;
-  white-space: pre-wrap;
+/* Beside its two buttons an archived row's name wraps; one line would cut it to a few letters. */
+.archivedText .rowTitle,
+.archivedText .rowMeta {
+  white-space: normal;
   overflow-wrap: break-word;
 }

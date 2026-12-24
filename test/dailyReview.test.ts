@@ -196,3 +196,29 @@ describe('routes', () => {
     expect(await out.json()).toMatchObject({ ok: true, summary: { text: '• agent-manager: shipped' } });
   });
 });
+
+// Dec 24 2026: a phone's own summary, from the sessions shared with it.
+describe('summarizing the shared day', () => {
+  let server: Server;
+  afterEach(() => new Promise<void>((r) => { server.close(() => r()); }));
+
+  it('sends the model shared prompts only, keeps it apart from the Mac’s, and drops it once the shared day changes', async () => {
+    let shared = ['s1'];
+    const app = express();
+    app.use(createDailyReviewService({ ...deps, isShared: (id) => shared.includes(id) }).router);
+    server = app.listen(0, '127.0.0.1');
+    await new Promise<void>((r) => { server.once('listening', () => r()); });
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const read = async () => (await (await fetch(`${base}/shared-daily-review?day=${DAY}`)).json()).summary;
+    const pending = fetch(`${base}/shared-daily-review/${DAY}/summary`, { method: 'POST' });
+    while (asked.length === 0) await settle();
+    expect(asked[0]).toContain('Plan 18');
+    expect(asked[0]).not.toContain('Sketch');
+    release[0]('- shared work');
+    expect((await pending).status).toBe(200);
+    expect(await read()).toMatchObject({ text: '• shared work', promptCount: 2 });
+    expect(stored.size).toBe(0);
+    shared = ['s2'];
+    expect(await read()).toBeNull();
+  });
+});

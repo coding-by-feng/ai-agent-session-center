@@ -5,7 +5,7 @@
 //    the project list): it lists the sessions shared with it, says what stays
 //    on the Mac, and opens one session's own history;
 //  - that history opens full screen, with Open session (and Resume once it has
-//    ended) but no Delete: a phone may not delete history;
+//    ended) but no Delete while it runs;
 //  - a 404 (nothing recorded) is said in words, with no Retry to loop on;
 //  - on the Mac itself the phone layout reads the whole history, and Delete
 //    asks first.

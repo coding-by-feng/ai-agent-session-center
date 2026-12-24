@@ -11,7 +11,7 @@
  *    already has. The session list, full-text search and the project list
  *    answer the host only, so they are never called; a line says so. Each
  *    shared session's own history (`GET /api/db/sessions/:id`) is open to it.
- *    No Delete: a phone may not delete history.
+ *    Delete, for one that isn't running, needs Full control (Dec 24 2026).
  */
 import { useCallback, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -51,6 +51,7 @@ import PhoneViewBar, { HostOnlyNote } from './PhoneViewBar';
 import PhoneDateInput from './PhoneDateInput';
 import styles from '@/styles/modules/PhoneViews.module.css';
 import PhoneArchivedShared from './PhoneArchivedShared';
+import { requireFullControl } from '@/stores/fullControlStore';
 
 const SORT_DIR_OPTIONS: readonly NativeSelectOption<'asc' | 'desc'>[] = [
   { value: 'desc', label: 'Descending' },
@@ -315,7 +316,14 @@ function SharedHistory() {
           </ul>
         )}
       </div>
-      {openId && <HistoryDetailSheet sessionId={openId} canDelete={false} onClose={closeDetail} />}
+      {openId && (
+        <HistoryDetailSheet
+          sessionId={openId}
+          canDelete={(sessions.get(openId)?.status ?? 'ended') === 'ended'}
+          onClose={closeDetail}
+          onDeleted={closeDetail}
+        />
+      )}
     </div>
   );
 }
@@ -328,7 +336,7 @@ interface HistoryDetailSheetProps {
   sessionId: string;
   /** The row it was opened from: names the sheet before the detail lands. */
   listed?: DbSessionRow;
-  /** A phone may not delete history; the Mac may. */
+  /** Offer Delete. On a phone it needs Full control, asked when it is tapped. */
   canDelete: boolean;
   onClose: () => void;
   onDeleted?: () => void;
@@ -338,6 +346,7 @@ function HistoryDetailSheet({ sessionId, listed, canDelete, onClose, onDeleted }
   const navigate = useNavigate();
   const live = useSessionStore((s) => s.sessions.get(sessionId));
   const selectSession = useSessionStore((s) => s.selectSession);
+  const host = useIsHostDevice();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState<'resume' | 'delete' | null>(null);
   // Stable: BottomSheet re-runs its focus handling whenever onClose changes,
@@ -381,6 +390,10 @@ function HistoryDetailSheet({ sessionId, listed, canDelete, onClose, onDeleted }
     } finally {
       setBusy(null);
     }
+  };
+
+  const askDelete = async () => {
+    if (host || await requireFullControl('Delete a session')) setConfirmDelete(true);
   };
 
   const remove = async () => {
@@ -432,7 +445,7 @@ function HistoryDetailSheet({ sessionId, listed, canDelete, onClose, onDeleted }
               </Button>
             )}
             {canDelete && (
-              <Button variant="danger" onClick={() => setConfirmDelete(true)} disabled={busy !== null}>Delete</Button>
+              <Button variant="danger" onClick={() => void askDelete()} disabled={busy !== null}>Delete</Button>
             )}
           </div>
         </div>

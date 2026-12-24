@@ -22,6 +22,7 @@ vi.mock('../server/db.js', () => ({
   getDistinctProjects: vi.fn(() => { data.calls.push('projects'); return []; }),
   fullTextSearch: vi.fn(() => { data.calls.push('search'); return { results: [] }; }),
   searchPrompts: vi.fn((p: { session?: string }) => { data.calls.push(`prompts:${p.session ?? '*'}`); return { prompts: [] }; }),
+  isSharedArchivedRow: vi.fn((id: string) => id === 'arch-shared'),
   getNotes: vi.fn((id: string) => { data.calls.push(`notes:${id}`); return []; }),
   updateNote: vi.fn((id: number, text: string) => { data.calls.push(`edit:${id}`); return { id, text }; }),
   deleteNote: vi.fn((id: number) => { data.calls.push(`unnote:${id}`); }),
@@ -65,6 +66,8 @@ beforeAll(async () => {
   const app = express();
   app.use(express.json());
   const { default: apiRouter } = await import('../server/apiRouter.js');
+  const { grantFullControl } = await import('../server/mobile/fullControlGrant.js');
+  app.use((req, _res, next) => { if (req.headers['x-test-full']) grantFullControl(req); next(); }); // the phone gate's part
   app.use('/api', apiRouter);
   server = createServer(app);
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
@@ -190,5 +193,30 @@ describe('queue count on the live connection', () => {
     expect(store.getSession('hist-hidden')?.queueCount ?? 0).toBe(0);
     expect(store.getSession('hist-shared')?.queueCount).toBe(3);
     socket.emit('close');
+  });
+});
+
+// Dec 24 2026: a phone with Full control deletes a session from History.
+describe('deleting from a phone with Full control', () => {
+  const FULL = () => ({ ...REMOTE, 'x-test-full': '1' });
+
+  it('takes a shared archived session, and no hidden one', async () => {
+    expect((await call('DELETE', '/db/sessions/arch-shared', REMOTE)).status).toBe(403);
+    expect((await call('DELETE', '/db/sessions/arch-hidden', FULL())).status).toBe(403);
+    expect((await call('GET', '/db/sessions/arch-shared', FULL())).status).toBe(403);
+    expect(data.calls).toEqual([]);
+    expect((await call('DELETE', '/db/sessions/arch-shared', FULL())).status).toBe(200);
+    expect(data.calls).toEqual(['delete:arch-shared']);
+  });
+
+  it('keeps a running session, and takes an ended one’s card with it', async () => {
+    await store.createTerminalSession('hist-done', { host: 'localhost', workingDir: '/tmp/hist/d', command: 'claude' });
+    store.setSessionRemoteVisible('hist-done', true);
+    expect((await call('DELETE', '/db/sessions/hist-done', FULL())).status).toBe(409);
+    expect(data.calls).toEqual([]);
+    store.killSession('hist-done');
+    expect((await call('DELETE', '/db/sessions/hist-done', FULL())).status).toBe(200);
+    expect(data.calls).toEqual(['delete:hist-done']);
+    expect(store.getSession('hist-done')).toBeNull();
   });
 });

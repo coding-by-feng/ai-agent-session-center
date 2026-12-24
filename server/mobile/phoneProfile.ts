@@ -164,6 +164,8 @@ export const PHONE_ROUTES: readonly PhoneRoute[] = [
   route('GET|POST', '/snippets', 'allow'),
   route('PATCH|DELETE', '/snippets/:id', 'allow'),
   route('POST', '/snippets/:id/use', 'allow'),
+  // This phone's own library from before the Mac kept it, merged in once (Dec 24 2026); MAX_SNIPPETS holds.
+  route('POST', '/snippets/import', 'allow'),
   // Rooms come from the Mac (AASC-20): read the cut it may see, and ask the Mac
   // for a change its screens make. Never PUT /rooms: only the Mac's window sets the list.
   route('GET', '/rooms', 'allow'),
@@ -186,6 +188,8 @@ export const PHONE_ROUTES: readonly PhoneRoute[] = [
   // Terminals of shared sessions, never an ops shell.
   route('GET', '/terminals/:id/output', 'terminal'),
   route('POST', '/terminals/:id/write', 'type'),
+  // Claude's input box into the queue box (Dec 24 2026): it clears the box, so typing's rule.
+  route('POST', '/terminals/:id/take-input', 'type'),
   // A prompt for a shared session's agent, typed and confirmed by the Mac (AASC-42).
   route('POST', '/sessions/:id/prompt', 'prompt'),
   // One item of a shared session's queue, sent by the Mac now (Dec 24 2026): a prompt like any other.
@@ -251,8 +255,11 @@ export const PHONE_ROUTES: readonly PhoneRoute[] = [
   route('GET', '/phone-agenda-sync', 'allow'),
   // HISTORY → Archived, only the sessions archived while shared (Dec 19 2026, plan D12, archivedShared.ts).
   route('GET', '/archived-shared', 'allow'),
-  // PROMPTS → Days over shared sessions only, without the day's summary (Dec 19 2026, plan D14).
+  // PROMPTS → Days over shared sessions only (Dec 19 2026, plan D14), and a summary written from those alone (Dec 24).
   route('GET', '/shared-daily-review', 'allow'),
+  route('POST', '/shared-daily-review/[0-9-]{10}/summary', 'allow'),
+  // More → Memory: the shared sessions' own use, and which to close (Dec 24 2026, sharedMemory.ts).
+  route('GET', '/shared-session-memory', 'allow'),
   route('GET', '/phone-resources/item/[a-f0-9]{16}(/file)?', 'allow'),
   // Its project actions (Dec 7 2026, plan 16 P2): Check, Pull, Push and Clone through the desktop's
   // own project jobs, and reading back a job the phone started. The router checks the connection,
