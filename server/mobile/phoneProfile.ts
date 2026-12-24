@@ -266,6 +266,10 @@ export const PHONE_ROUTES: readonly PhoneRoute[] = [
   // may be the only screen. The login line is fixed by the server (cliLoginTerminal.ts).
   route('GET', '/cli-auth', 'allow'),
   route('POST', '/cli-auth/(claude|codex)/login', 'allow'),
+  // Accounts (Dec 24 2026). A login answers only the device that opened it (cliLogins.ts).
+  route('GET', '/cli-auth/accounts', 'allow'),
+  route('GET', '/cli-auth/logins/:id', 'allow'),
+  route('POST', '/cli-auth/logins/:id/(code|cancel)', 'allow'),
   // A central's confirmations a phone may answer (P5-15, server/mcp/phoneConfirmRoutes.ts): only the tools whose
   // routes this table already lets a phone call, about sessions shared with it; the route checks both, at answer
   // time. Nothing under /mcp: that stays this Mac's own.

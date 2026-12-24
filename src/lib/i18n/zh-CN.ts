@@ -72,6 +72,7 @@ const zhCN = {
   'phone.tab.waiting': '{count} 个等你处理',
   'phone.settings.settings': '设置',
   'phone.settings.appearance': '外观',
+  'phone.settings.accounts': '账户',
   'phone.settings.notifications': '通知',
   'phone.settings.translation': '翻译',
   'phone.settings.advanced': '高级',

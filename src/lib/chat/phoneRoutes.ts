@@ -39,7 +39,7 @@ export type SessionSegment = (typeof SESSION_SEGMENTS)[number];
 
 export const MORE_PAGES = [
   'history', 'prompts', 'saved-prompts', 'review', 'agenda', 'days',
-  'settings', 'appearance', 'notifications', 'translation', 'advanced',
+  'settings', 'appearance', 'accounts', 'notifications', 'translation', 'advanced',
   'phone', 'about', 'gallery',
 ] as const;
 export type MorePage = (typeof MORE_PAGES)[number];
@@ -49,7 +49,7 @@ export const RESOURCES_TABS = ['library', 'projects'] as const;
 export type ResourcesTab = (typeof RESOURCES_TABS)[number];
 
 /** The Settings pages: pushed over the Settings list, at /more/settings/<section>. */
-export const SETTINGS_SECTIONS = ['appearance', 'notifications', 'translation', 'advanced'] as const;
+export const SETTINGS_SECTIONS = ['appearance', 'accounts', 'notifications', 'translation', 'advanced'] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 /** What a session's Info screen opens (AASC-46). Files moved to the Project segment (AASC-56), Agents to the Agents segment (Oct 22 2026). */
@@ -86,6 +86,7 @@ const CLOUD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
 const MORE_PARENT: Partial<Record<MorePage, MorePage>> = {
   gallery: 'phone',
   appearance: 'settings',
+  accounts: 'settings',
   notifications: 'settings',
   translation: 'settings',
   advanced: 'settings',

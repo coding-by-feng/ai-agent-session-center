@@ -56,6 +56,7 @@ export default function RouteScreen({ path }: { path: string }) {
   switch (route.page) {
     case 'settings':
     case 'appearance':
+    case 'accounts':
     case 'notifications':
     case 'translation':
     case 'advanced':

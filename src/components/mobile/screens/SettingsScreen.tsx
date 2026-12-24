@@ -4,12 +4,14 @@ import ThemePreview from '@/components/ui/ThemePreview';
  * a pushed screen:
  *
  *   Appearance     the desktop's themes (light or dark comes with each), text size
+ *   Accounts       who Claude and Codex are signed in as on the Mac, and switching (AccountsPage)
  *   Notifications  which sessions may notify this phone (mute = no pushes, no sounds)
  *   Translation    today's phone section
  *   Advanced       your Mac's agent CLIs and their update (confirms), Reset to defaults (confirms)
  *
  * Every setting here is this phone's own (settingsStore keeps them in this
- * phone's storage), except a session's notifications, which are the session's.
+ * phone's storage), except a session's notifications, which are the session's, and
+ * the Mac's accounts and CLIs.
  * Hooks, shortcuts and import / export stay on the Mac (AASC-20).
  */
 import { lazy, Suspense, useCallback, useMemo, useState } from 'react';
@@ -26,6 +28,7 @@ import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import { isNativeMobileApp } from '@/lib/platform';
 import { nativeShellHomeUrl } from '@/lib/chat/thisPhone';
 import { useSessionActions } from './info/useSessionActions';
+import AccountsPage from './AccountsPage';
 import AgentClisSection from './AgentClisSection';
 import { useLanguageStore, useT } from '@/stores/languageStore';
 import { LANGUAGES, languageHeading, languageName, resolveLanguage, type LanguageChoice, type MessageKey } from '@/lib/i18n';
@@ -33,11 +36,12 @@ import styles from '@/styles/modules/mobile/MoreScreens.module.css';
 
 const TranslationSettings = lazy(() => import('@/components/settings/TranslationSettings'));
 
-export type SettingsPage = 'settings' | 'appearance' | 'notifications' | 'translation' | 'advanced';
+export type SettingsPage = 'settings' | 'appearance' | 'accounts' | 'notifications' | 'translation' | 'advanced';
 
 const TITLES: Record<SettingsPage, MessageKey> = {
   settings: 'phone.settings.settings',
   appearance: 'phone.settings.appearance',
+  accounts: 'phone.settings.accounts',
   notifications: 'phone.settings.notifications',
   translation: 'phone.settings.translation',
   advanced: 'phone.settings.advanced',
@@ -196,6 +200,7 @@ export default function SettingsScreen({ page = 'settings' }: { page?: SettingsP
   const t = useT();
   let body;
   if (page === 'appearance') body = <AppearancePage />;
+  else if (page === 'accounts') body = <AccountsPage />;
   else if (page === 'notifications') body = <NotificationsPage />;
   else if (page === 'advanced') body = <AdvancedPage />;
   else if (page === 'translation') {

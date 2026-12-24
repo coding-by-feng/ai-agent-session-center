@@ -31,6 +31,34 @@ export interface CliAuthReport {
   clis: CliAuthInfo[];
 }
 
+/** Settings ▸ Accounts (Dec 24 2026, server/cliAccounts.ts): who each CLI is signed in as. */
+export interface CliAccount extends CliAuthInfo {
+  /** The account's address. Null when signed out, with an API key, or when the CLI's files don't say. */
+  email: string | null;
+}
+
+export interface CliAccountsReport {
+  host: string;
+  clis: CliAccount[];
+  /** The open Claude sessions this device sees that belong to another account: each asks before it sends anything. */
+  otherAccountSessions: string[];
+}
+
+/** A login under way in a terminal (server/cliLogins.ts). */
+export interface CliLoginProgress {
+  cli: AgentCli;
+  /** open: starting, or waiting for the person. finished: its terminal closed. stopped: the CLI ended without a login. */
+  state: 'open' | 'finished' | 'stopped';
+  /** The page to sign in on. Null until the CLI has printed it. */
+  url: string | null;
+  /** The code to enter on that page (Codex). */
+  code: string | null;
+  /** The CLI waits for the code that page gives (Claude). */
+  takesCode: boolean;
+  /** What the CLI said went wrong last. */
+  problem: string | null;
+}
+
 export const CLI_AUTH_LABELS: Record<AgentCli, string> = {
   claude: 'Claude Code',
   codex: 'Codex',

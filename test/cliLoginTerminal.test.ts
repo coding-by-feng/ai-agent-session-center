@@ -7,9 +7,10 @@ vi.mock('../server/sessionStore.js', () => ({ createTerminalSession: vi.fn() }))
 const { loginLineFor } = await import('../server/cliLoginTerminal.js');
 
 describe('loginLineFor', () => {
-  it('always runs claude auth login for Claude', () => {
-    for (const isLocal of [true, false]) {
-      for (const headless of [true, false]) expect(loginLineFor('claude', { isLocal, headless })).toBe('claude auth login');
+  it('runs claude auth login for Claude, without this machine’s browser when somebody else asked', () => {
+    for (const headless of [true, false]) {
+      expect(loginLineFor('claude', { isLocal: true, headless })).toBe('claude auth login');
+      expect(loginLineFor('claude', { isLocal: false, headless })).toMatch(/^(BROWSER=\/usr\/bin\/true )?claude auth login$/);
     }
   });
 

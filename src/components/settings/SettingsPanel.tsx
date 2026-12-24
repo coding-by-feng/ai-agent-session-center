@@ -13,6 +13,7 @@ import ApiKeySettings from './ApiKeySettings';
 import TranslationSettings from './TranslationSettings';
 
 import ShortcutSettings from './ShortcutSettings';
+import AgentAccountsSettings from './AgentAccountsSettings';
 import AgentCliSettings from './AgentCliSettings';
 import CentralSessionsSetting from './CentralSessionsSetting';
 import VoiceCallSetting from './VoiceCallSetting';
@@ -461,6 +462,7 @@ function AdvancedSettings({
       <AboutSection />
       <TerminalBufferControl />
       <KeepAwakeControl />
+      <AgentAccountsSettings />
       <AgentCliSettings />
       <SessionSleepSetting />
       <CliUpdateRestartSetting />

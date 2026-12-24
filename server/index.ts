@@ -83,13 +83,15 @@ import { createTailscaleProbe } from './tailscaleStatus.js';
 import { homedir, hostname } from 'os';
 import { createDeviceAuth, hashSecret } from './mobile/deviceAuth.js';
 import { sqliteAccountDenyList, sqliteBackendCodeLedger, sqliteMobileDeviceStore } from './mobile/deviceStore.js';
-import { createPhoneProfile } from './mobile/phoneProfile.js';
+import { createPhoneProfile, isAgentProcessName } from './mobile/phoneProfile.js';
 import { createFolderRouter } from './mobile/folderRouter.js';
 import { createServerCliVersions } from './cliVersions.js';
 import { createCliVersionsRouter } from './cliVersionsRouter.js';
 import { createCliAuthRouter } from './cliAuthRouter.js';
 import { createServerCliAuth } from './cliAuth.js';
 import { openCliLoginTerminal } from './cliLoginTerminal.js';
+import { claudeAccount, codexEmail, createOwnerReader, sessionsOfOtherAccounts } from './cliAccounts.js';
+import { createCliLogins } from './cliLogins.js';
 import { AGENT_CLIS, type AgentCli } from '../src/types/cliVersions.js';
 import { listKnownProjects, PROJECT_ACTIVITY_WINDOW_MS } from './knownProjects.js';
 import { createMobileRouter } from './mobile/mobileRouter.js';
@@ -1159,6 +1161,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
   // Are the enabled agent CLIs signed in, and a terminal running one's login (Oct 29 2026): every dashboard's
   // "Log in" strip, `aasc-server status/doctor`, and setup's offer after install.
   const enabledAgentClis = (): AgentCli[] => AGENT_CLIS.filter((cli) => config.enabledClis.includes(cli));
+  const transcriptOwner = createOwnerReader();
   const cliAuthRouter = createCliAuthRouter({
     service: createServerCliAuth(enabledAgentClis),
     enabledClis: enabledAgentClis,
@@ -1168,6 +1171,17 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
       return getTokenDeviceId(token) ?? getTokenLineage(token) ?? '';
     },
     openLogin: openCliLoginTerminal,
+    logins: createCliLogins({
+      tail: getTerminalOutputTail,
+      exists: (terminalId) => getTerminals().some((t) => t.terminalId === terminalId),
+      agentInFront: (terminalId) => isAgentProcessName(getForegroundProcess(terminalId)),
+      write: writeToTerminal,
+      close: closeTerminal,
+    }),
+    emailOf: async (cli) => (cli === 'claude' ? (await claudeAccount())?.email ?? null : codexEmail()),
+    otherAccountSessions: async (req) => sessionsOfOtherAccounts(
+      Object.values(filterVisibleSessions(isLocalRequest(req), getAllSessions())), await claudeAccount(), transcriptOwner,
+    ),
   });
   // The live centrals for the Central picker and the ★ badges (GET /api/mcp/centrals, and `centrals_update` to
   // this Mac's own windows): answered to this Mac only, and built from fields, never a token (server/mcp/http.ts).

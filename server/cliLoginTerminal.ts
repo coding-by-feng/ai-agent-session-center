@@ -21,7 +21,8 @@ import type { TerminalConfig } from '../src/types/terminal.js';
 
 /** The login line for a caller. Only fixed strings: nothing from the request is ever part of it. */
 export function loginLineFor(cli: AgentCli, { isLocal, headless }: { isLocal: boolean; headless: boolean }): string {
-  if (cli === 'claude') return 'claude auth login';
+  // Claude opens the sign-in page in this machine's browser. Someone at another screen opens it there instead.
+  if (cli === 'claude') return isLocal || process.platform === 'win32' ? 'claude auth login' : 'BROWSER=/usr/bin/true claude auth login';
   return isLocal && !headless ? 'codex login' : 'codex login --device-auth';
 }
 

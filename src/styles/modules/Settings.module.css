@@ -328,3 +328,13 @@ section[data-settings-tab] + section[data-settings-tab] { margin-top: 16px; padd
 @media (pointer: coarse) {
   .searchInput { min-height: 44px; }
 }
+
+/* Agent accounts: a sign-in under way, full width under its row (AgentAccountsSettings). */
+.accountLogin { flex-basis: 100%; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.accountForm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.accountForm a.fontBtn { text-decoration: none; }
+.accountForm .fontBtn:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 2px; }
+.accountInput { flex: 1 1 200px; min-width: 0; padding: 8px; background: var(--bg-input, var(--bg-card)); color: var(--text-primary); border: 1px solid var(--border-subtle-strong); border-radius: 4px; font: inherit; font-size: 12px; }
+.accountInput:hover { border-color: var(--text-secondary); }
+.accountInput:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 0; }
+.accountCode { font-family: var(--font-mono); font-size: 14px; letter-spacing: 1px; color: var(--text-primary); user-select: all; }

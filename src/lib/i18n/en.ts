@@ -81,6 +81,7 @@ export const en = {
   'phone.tab.waiting': '{count} waiting for you',
   'phone.settings.settings': 'Settings',
   'phone.settings.appearance': 'Appearance',
+  'phone.settings.accounts': 'Accounts',
   'phone.settings.notifications': 'Notifications',
   'phone.settings.translation': 'Translation',
   'phone.settings.advanced': 'Advanced',

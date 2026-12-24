@@ -1,0 +1,100 @@
+/* AccountsPage — phone Settings → Accounts (Dec 24 2026). Tokens: phoneTokens.css. */
+
+/* Doubled: the kit's own variant rule has the same weight. */
+.outline.outline {
+  flex: none;
+  min-width: 80px;
+  border: 1.5px solid var(--ph-accent);
+  border-radius: 22px;
+  background: transparent;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ph-space-3);
+  padding: 0 var(--ph-space-4) var(--ph-space-4);
+}
+
+.note {
+  margin: 0;
+  color: var(--ph-text-secondary);
+  font-size: var(--ph-size-secondary);
+  line-height: var(--ph-line-secondary);
+}
+
+.problem {
+  margin: 0;
+  color: var(--ph-danger);
+  font-size: var(--ph-size-secondary);
+  line-height: var(--ph-line-secondary);
+  overflow-wrap: break-word;
+}
+
+.link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--ph-target);
+  padding: 0 var(--ph-space-4);
+  border-radius: var(--ph-radius);
+  background: var(--ph-accent);
+  color: var(--ph-on-accent);
+  font-size: var(--ph-size-body);
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+  transition: opacity var(--ph-motion-fast) ease;
+}
+.link:active { opacity: 0.85; }
+.link:focus-visible { outline: 2px solid var(--ph-focus); outline-offset: 2px; }
+@media (hover: hover) {
+  .link:hover { filter: brightness(1.06); }
+}
+
+.codeRow {
+  display: flex;
+  align-items: center;
+  gap: var(--ph-space-2);
+}
+
+.deviceCode {
+  flex: 1;
+  min-width: 0;
+  color: var(--ph-text);
+  font-family: var(--font-mono);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  user-select: all;
+  -webkit-user-select: all;
+}
+
+.input {
+  appearance: none;
+  box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
+  min-height: var(--ph-target);
+  margin: 0;
+  padding: 0 var(--ph-space-3);
+  border: 1px solid var(--ph-separator);
+  border-radius: var(--ph-radius);
+  background: var(--ph-fill);
+  color: var(--ph-text);
+  font-family: var(--ph-font);
+  /* 16px at least: a smaller field makes iOS zoom the page on focus. */
+  font-size: max(16px, var(--ph-size-body));
+}
+.input::placeholder { color: var(--ph-text-secondary); }
+.input:focus { outline: 2px solid var(--ph-focus); outline-offset: 0; border-color: transparent; }
+
+.panelActions {
+  display: flex;
+  align-items: center;
+  gap: var(--ph-space-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .link { transition: none; }
+}

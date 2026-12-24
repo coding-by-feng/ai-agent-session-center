@@ -27,6 +27,7 @@ export const LIBRARY_PAGES: readonly MoreEntry[] = [
 
 export const SETTINGS_PAGES: readonly MoreEntry[] = [
   { page: 'appearance', title: 'Appearance', subtitle: 'Theme, text size' },
+  { page: 'accounts', title: 'Accounts', subtitle: 'Who Claude and Codex are signed in as' },
   { page: 'notifications', title: 'Notifications', subtitle: 'Which sessions may notify you' },
   { page: 'translation', title: 'Translation', subtitle: 'Select-to-translate languages' },
   { page: 'advanced', title: 'Advanced', subtitle: 'Reset this phone’s settings' },
