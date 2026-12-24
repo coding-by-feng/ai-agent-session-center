@@ -6,15 +6,18 @@
 import { basename } from 'node:path';
 import type { Request, Router } from 'express';
 import { getSession } from './sessionStore.js';
-import { getForegroundProcess, getTerminals, readTerminalScreenCells, tapTerminalOutput, writeToTerminal } from './sshManager.js';
+import { getForegroundProcess, getTerminalSessionId, getTerminals, readTerminalScreenCells, tapTerminalOutput, writeToTerminal } from './sshManager.js';
 import * as presence from './presenceManager.js';
 import { centralCaller, clientIdFromRequest, reconnectCardTerminal, requireVisibleSession } from './apiRouter.js';
 import { isLocalRequest } from './requestLocality.js';
 import { canSeeSession } from './sessionVisibility.js';
-import { extractToken, getTokenLineage, isLineageAlive } from './authManager.js';
+import { extractToken, getTokenDeviceId, getTokenLineage, isLineageAlive } from './authManager.js';
 import { onTerminalHook } from './hookSignals.js';
+import { terminalHeard } from './heardTerminals.js';
 import { resolveQueueImage } from './queueImages.js';
 import { isAgentProcessName } from './mobile/phoneProfile.js';
+import { agentPlace, behindOnScreen } from './agentPlace.js';
+import type { PromptGateDeps } from './promptGate.js';
 import { createPromptRouter } from './promptRouter.js';
 import { createPromptSubmitter, type PromptSubmitter } from './promptSubmit.js';
 import { promptOnScreen } from './promptOnScreen.js';
@@ -36,6 +39,14 @@ function remoteAccess(req: Request): (sessionId: string) => boolean {
 /** OpenCode and Antigravity draw their input box their own way: promptOnScreen.ts reads Claude Code's and Codex's. */
 const UNREAD_AGENTS: ReadonlySet<string> = new Set(['opencode', 'agy']);
 
+/** Which CLI draws this terminal: the program in front, or the session's own when that program is ssh or tmux. */
+function cliDrawing(terminalId: string): string {
+  const inFront = getForegroundProcess(terminalId);
+  if (agentPlace(inFront) !== 'behind') return basename(inFront ?? '').toLowerCase();
+  const sessionId = getTerminalSessionId(terminalId) ?? terminalId;
+  return (getSession(sessionId)?.cliSource ?? '').toLowerCase();
+}
+
 let shared: PromptSubmitter | null = null;
 
 /**
@@ -52,12 +63,15 @@ export function createServerPromptSubmitter(): PromptSubmitter {
     },
     getSession,
     isAgentForeground: (terminalId) => isAgentProcessName(getForegroundProcess(terminalId)),
+    isCarried: (terminalId) => agentPlace(getForegroundProcess(terminalId)) === 'behind',
+    seeBehind: async (terminalId) => behindOnScreen(await readTerminalScreenCells(terminalId)),
     onTerminalHook,
+    terminalHeard,
     // After a slash command's Enter: hears the CLI say it has no such command (promptSubmit.ts).
     tapOutput: tapTerminalOutput,
     // Before it types and before every Enter: is a question open, is the prompt still in the box (promptScreenGuard.ts)?
     look: async (terminalId) => {
-      if (UNREAD_AGENTS.has(basename(getForegroundProcess(terminalId) ?? '').toLowerCase())) return null;
+      if (UNREAD_AGENTS.has(cliDrawing(terminalId))) return null;
       const rows = await readTerminalScreenCells(terminalId);
       return (prompt) => (rows ? promptOnScreen(rows, prompt) : 'unreadable');
     },
@@ -70,11 +84,11 @@ export function createServerPromptSubmitter(): PromptSubmitter {
   return shared;
 }
 
-export function createServerPromptRouter(): Router {
-  const submitter = createServerPromptSubmitter();
-  return createPromptRouter({
-    requireVisibleSession,
+/** The gate every prompt passes (promptGate.ts), on the live server: sent now, or from the queue. */
+export function serverPromptGate(): PromptGateDeps {
+  return {
     isLocal: isLocalRequest,
+    isPhone: (req) => getTokenDeviceId(extractToken(req)) !== null,
     remoteAccess,
     stillShared: (sessionId) => {
       const s = getSession(sessionId);
@@ -87,8 +101,16 @@ export function createServerPromptRouter(): Router {
     noteControlActivity: presence.noteControlActivity,
     canControl: presence.canControl,
     controller: presence.getController,
+    submitter: createServerPromptSubmitter(),
+  };
+}
+
+export function createServerPromptRouter(): Router {
+  return createPromptRouter({
+    ...serverPromptGate(),
+    requireVisibleSession,
     resolveImage: (id) => resolveQueueImage(id),
-    submitter,
+    submitter: createServerPromptSubmitter(),
     // A person's prompt to a card whose agent isn't running starts it the way RECONNECT does (Nov 12 2026).
     startAgent: (sessionId, req) => reconnectCardTerminal(sessionId, centralCaller(req)).then((outcome) => outcome.ok),
   });

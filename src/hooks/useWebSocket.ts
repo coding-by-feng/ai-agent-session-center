@@ -249,6 +249,12 @@ export function useWebSocket(token: string | null): WsClient | null {
           break;
         }
 
+        // The Mac is sending one queued prompt, or the agent didn't take it: only that item's mark.
+        case 'queue_item': {
+          useQueueStore.getState().applyRemoteItem(msg);
+          break;
+        }
+
         // The Mac's queue sent a prompt (AASC-20): the CONVERSATION badge record.
         // Only sessions this device may see are sent here (broadcastSubject).
         case 'queue_sent': {

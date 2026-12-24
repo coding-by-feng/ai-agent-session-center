@@ -89,6 +89,21 @@ describe('queue_get', () => {
     expect(data.items[0]).toMatchObject({ intervalMs: null, runAt: null, nextFireAt: null, execState: null, firstFireOfDay: null, excludeWindows: [] });
   });
 
+  it('says what became of a prompt the Mac sent, while it still waits', async () => {
+    const marked = [
+      { id: 1, text: 'a', position: 0, send: { id: 'x', state: 'sending', at: 1 } },
+      { id: 2, text: 'b', position: 1, send: { id: 'y', state: 'not-taken', at: 1, why: 'in-box' } },
+      { id: 3, text: 'c', position: 2, send: { id: 'z', state: 'constructor' } },
+    ];
+    const { ctx } = makeCtx({ sessions: [s1], routes: { 'GET /sessions/s1/queue': ok(record('s1', marked)) } });
+
+    const { data, summary } = await run('queue_get', { id: 's1' }, ctx);
+
+    expect((data as QueueData).items.map((i) => i.sendState)).toEqual(['sending', 'not-taken', null]);
+    expect(summary).toContain('0. once · id 1 · "a" · being sent now');
+    expect(summary).toMatch(/1\. once · id 2 · "b" · typed, but the agent hasn’t taken it/);
+  });
+
   it('names each item’s id and timing in the text too, for a central that reads only the text', async () => {
     const { ctx } = asking();
 

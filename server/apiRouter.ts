@@ -59,7 +59,7 @@ import { isSendPending, noteTerminalWrite, noteTypedInput, peekInputBox, takeInp
 import { readClaudeImage } from './claudeImageCache.js';
 import { isAgentProcessName, launchFolderDecision } from './mobile/phoneProfile.js';
 import { terminalHeard } from './heardTerminals.js';
-import { QUEUE_IMAGES_DIR, queueImageId } from './queueImages.js';
+import { QUEUE_IMAGES_DIR, queueImageId, saveQueueImages } from './queueImages.js';
 import { createQueueMediaRouter } from './queueMediaRouter.js';
 import { createTerminalFilesRouter, defaultTerminalFilesDir } from './terminalFilesRouter.js';
 import { createPromptImagesRouter } from './promptImagesRouter.js';
@@ -89,6 +89,7 @@ import { ALL_CLAUDE_HOOK_EVENTS, CODEX_DENSITY_EVENTS, CODEX_HOOK_EVENTS, DENSIT
 import { reconstructPermissionFlags, appendSessionName, stripClaudeSessionName, extractSessionName, applyClaudeLaunchFlags, sanitizeModelInCommand } from './config.js';
 import { stripCentralLaunch } from './mcp/launch.js';
 import { recordQueuePut } from './mcp/queuePutRefusals.js';
+import { serverQueueSender } from './queueItemSend.js';
 import { MCP_CLIENT_PREFIX } from './mcp/policy.js';
 import { pinCodexCommand, type CodexMode } from './mcp/codexMode.js';
 import { codexPinSchema, historyAskSchema, historyCommand, historyFolder, historyLine, processNames, type HistoryAsk } from './mcp/historyOpen.js';
@@ -761,8 +762,7 @@ const remarkSchema = z.object({
  * the full QueueItem shape here would put a second copy of the client type on
  * the server that has to be updated in lockstep forever, and the failure mode
  * of forgetting is silent user-data loss (a new field stripped on every sync).
- * The server runs no logic on these values, so it has nothing to gain from
- * understanding them.
+ * Only the queue's sender reads an item, field by field (queueItemSend.ts).
  *
  * The size cap is the real guard: queue items can embed base64 image
  * attachments (up to 5 per item), and an unbounded body would be written to
@@ -2604,7 +2604,7 @@ router.put('/sessions/:id/queue', async (req: Request, res: Response) => {
   // returns, to be sent again (Nov 7 2026). Refuse it with the current list; the window merges its
   // own edit into that and saves again. The read and the write run in one tick, so nothing lands
   // between them.
-  const current = body.baseUpdatedAt == null ? null : db.getSessionQueue(sessionId);
+  const current = db.getSessionQueue(sessionId);
   if (current && isStaleQueueWrite(current.updatedAt, body.baseUpdatedAt)) {
     // Not recorded as a refused save (`recordQueuePut`): the server is not missing anything this
     // window holds — it holds newer. A mark here could also never clear: a window that is closing
@@ -2618,7 +2618,11 @@ router.put('/sessions/:id/queue', async (req: Request, res: Response) => {
     return;
   }
 
-  const record = db.upsertSessionQueue(sessionId, body.items, body.automation ?? null);
+  // What the Mac's sender did meanwhile: an item being sent keeps its mark, one the agent took doesn't come back
+  // (queueItemSend.ts). `newest`: this list was built on the version stored now.
+  const newest = !!current && body.baseUpdatedAt === current.updatedAt;
+  const healed = serverQueueSender()?.heal(sessionId, body.items, newest) ?? { items: body.items, changed: false };
+  const record = db.upsertSessionQueue(sessionId, healed.items, body.automation ?? null);
   recordQueuePut(sessionId, true, body.originClientId ?? undefined);
 
   // Fan out so other devices update live rather than only on their next
@@ -2636,10 +2640,11 @@ router.put('/sessions/:id/queue', async (req: Request, res: Response) => {
     items: record.items,
     automation: record.automation,
     updatedAt: record.updatedAt,
-    originClientId: body.originClientId ?? null,
+    // A list that was put right is news to its own window too.
+    originClientId: healed.changed ? null : body.originClientId ?? null,
   });
 
-  res.json({ ok: true, updatedAt: record.updatedAt });
+  res.json({ ok: true, updatedAt: record.updatedAt, ...(healed.changed ? { items: record.items } : {}) });
 });
 
 /**
@@ -3492,23 +3497,12 @@ router.post('/queue-images', (req: Request, res: Response) => {
     res.status(400).json({ ok: false, error: 'Invalid request' });
     return;
   }
-  try { mkdirSync(QUEUE_IMAGES_DIR, { recursive: true }); } catch { /* ignore */ }
   // Opportunistic cleanup on write — cheap when nothing is stale.
   cleanupQueueImages();
-  const paths: string[] = [];
-  for (const img of parsed.data.images) {
-    const match = img.dataUrl.match(/^data:image\/(\w+);base64,(.+)$/);
-    if (!match) continue;
-    try {
-      const ext = match[1] === 'jpeg' ? 'jpg' : match[1];
-      const buf = Buffer.from(match[2], 'base64');
-      const filename = `queue-img-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-      const filepath = join(QUEUE_IMAGES_DIR, filename);
-      writeFileSync(filepath, buf);
-      paths.push(filepath);
-    } catch { /* skip invalid */ }
-  }
-  res.json({ ok: true, paths, ids: paths.map(queueImageId) });
+  const saved = saveQueueImages(parsed.data.images, QUEUE_IMAGES_DIR);
+  const paths = saved.filter((path): path is string => path !== null);
+  // `failed`: how many of them have no path here. A sender must not type a prompt without its photo.
+  res.json({ ok: true, paths, ids: paths.map(queueImageId), failed: saved.length - paths.length });
 });
 
 // POST /api/queue-media — a prompt's video, streamed to the same folder (Oct 27 2026).

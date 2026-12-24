@@ -16,6 +16,7 @@ import type { CliUpdateMessage } from './cliVersions.js';
 import type { IncomingTransferRequest } from './projectTransfer.js';
 import type { AlertsUpdateMessage } from './alert.js';
 import type { NotificationsUpdatePayload } from './notification.js';
+import type { QueueItemSend } from './queue.js';
 
 // ---------------------------------------------------------------------------
 // Hook Stats (broadcast via HookStatsMessage)
@@ -88,6 +89,20 @@ export interface QueueUpdateMessage {
   automation: unknown | null;
   updatedAt: number;
   originClientId: string | null;
+}
+
+/**
+ * One queue item's mark changed: the Mac is sending it, or the agent didn't take it (server/queueItemSend.ts). The
+ * list itself is as it was, so only the mark travels. `prevUpdatedAt` is the version the queue had before: a window
+ * that isn't at it missed something and reads the whole queue again.
+ */
+export interface QueueItemMessage {
+  type: 'queue_item';
+  sessionId: string;
+  itemId: number;
+  send: QueueItemSend | null;
+  updatedAt: number;
+  prevUpdatedAt: number;
 }
 
 /** Team structure update */
@@ -303,6 +318,7 @@ export type ServerMessage =
   | SessionUpdateMessage
   | SessionRemovedMessage
   | QueueUpdateMessage
+  | QueueItemMessage
   | TeamUpdateMessage
   | HookStatsMessage
   | TerminalOutputMessage

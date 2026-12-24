@@ -9,31 +9,25 @@
  *   2. Among 'loop' and 'schedule', the one with the earliest `nextFireAt`
  *      that is ≤ now wins.
  *
+ * One prompt at a time (Dec 24 2026): while the Mac sends an item (`send`,
+ * server/queueItemSend.ts) nothing else goes. An item the agent didn't take waits
+ * for a person: a once item keeps its place and holds the once items behind it, a
+ * chain waits at that step, a schedule waits; a loop tries again at its next time.
+ *
  * The caller is responsible for checking pause state, the idle-guard, and
  * actually sending the prompt — this module never touches the DOM or fetch.
  */
-import type { ChainStep, ChainExecState, ExcludeWindow, QueueItem, QueueItemType } from '@/stores/queueStore';
+import type { ChainExecState, ExcludeWindow, QueueItem, QueueItemType } from '@/types/queue';
 import { isEffortCommand } from './queueEffort';
 import { isModelCommand } from './queueModel';
+import { getActiveStep, isExecuting, isSending, itemType, needsPerson } from './queueStep';
 
-/**
- * Treat anything without an explicit `type` as 'once' so legacy queue rows
- * keep their previous behaviour after migration.
- */
-export function itemType(item: QueueItem): QueueItemType {
-  return item.type ?? 'once';
-}
+export { advanceAfterFire, currentChainStep, getActiveStep, hasChain, isExecuting, itemType, totalChainSteps } from './queueStep';
 
 /** Effective next-fire timestamp; 'once' items always sort first. */
 export function effectiveNextFireAt(item: QueueItem): number {
   if (itemType(item) === 'once') return 0;
   return item.nextFireAt ?? 0;
-}
-
-/** True when the item is mid-execution of a chain (not idle). */
-export function isExecuting(item: QueueItem): boolean {
-  const s = item.execState;
-  return s === 'before' || s === 'main' || s === 'after';
 }
 
 /** Parse a 'HH:MM' string into total minutes since midnight (0..1439).
@@ -78,18 +72,6 @@ export function isInExcludeWindow(
   return false;
 }
 
-/**
- * Return what should be sent to the terminal RIGHT NOW for this item.
- *
- * - If the item is already mid-chain (execState ∈ before/after), return that
- *   step's text+images.
- * - Otherwise (idle / undefined / 'main'), an item that HAS a before-chain
- *   sends `beforeChain[0]` first; an item without a before-chain sends its
- *   own main prompt.
- *
- * A corrupted execStepIdx falls back to the main prompt so the queue never
- * deadlocks on a stale row.
- */
 export { isSendableStatus } from './sendableStatus';
 
 /**
@@ -248,11 +230,12 @@ export function trackStatus(prev: StatusSeen | undefined, status: string, now: n
  * The one item a held queue may send: one you forced with ⚡ NOW. Not
  * pickNext, whose first rule resumes an in-flight chain — while held that is
  * the very chain you just stopped. A forced row of that chain itself resumes
- * it; otherwise the first forced row goes. Disabled rows never, and nothing
- * at all into a card never heard from (`not-started`).
+ * it; otherwise the first forced row goes. Disabled rows never, nothing at all
+ * into a card never heard from (`not-started`), and nothing while the Mac is
+ * still sending an item.
  */
 export function pickWhileHeld(items: QueueItem[], hold?: QueueHold): QueueItem | null {
-  if (hold === 'not-started') return null;
+  if (hold === 'not-started' || items.some(isSending)) return null;
   const forced = items.filter((it) => !it.disabled && it.forceStart);
   return forced.find(isExecuting) ?? forced[0] ?? null;
 }
@@ -307,24 +290,6 @@ export function isBeforeDailyStart(item: QueueItem, now: number): boolean {
   return nowMinutes < clampMinutes;
 }
 
-export function getActiveStep(item: QueueItem): { text: string; images?: ChainStep['images'] } {
-  const idx = item.execStepIdx ?? 0;
-  if (item.execState === 'before') {
-    const step = item.beforeChain?.[idx];
-    if (step) return { text: step.text, images: step.images };
-  }
-  if (item.execState === 'after') {
-    const step = item.afterChain?.[idx];
-    if (step) return { text: step.text, images: step.images };
-  }
-  // Idle / undefined / 'main'
-  if (!isExecuting(item) && (item.beforeChain?.length ?? 0) > 0) {
-    const step = item.beforeChain![0];
-    return { text: step.text, images: step.images };
-  }
-  return { text: item.text, images: item.images };
-}
-
 /**
  * Must `item` wait for the session to be at rest before it types? True only when its next step is a
  * local command (`/model <name>`, `/effort <level>`) and the session is busy. Claude Code runs such a
@@ -370,6 +335,8 @@ export function pickNext(
   blockedByPrompting?: boolean,
 ): QueueItem | null {
   if (items.length === 0) return null;
+  // One prompt at a time: the Mac is typing this one, or waiting for the agent to take it.
+  if (items.some(isSending)) return null;
   // Per-item disable. Filtered up-front so in-flight detection, once-drain,
   // and loop/schedule selection all behave as if disabled items don't exist.
   // We intentionally DON'T resume a chain on a row that became disabled
@@ -390,6 +357,9 @@ export function pickNext(
   if (inFlight) {
     // The chain still respects idle-guard (we don't want to spam the CLI mid-
     // tool just because a chain happens to be in progress).
+    // Its step wasn't taken: the rest of the chain would run without it. Until a person sends it again (⚡), only
+    // another item they start themselves goes.
+    if (needsPerson(inFlight)) return items.find((it) => it.forceStart && !isExecuting(it)) ?? null;
     if (idleGuard && !sessionWaiting) return null;
     return inFlight;
   }
@@ -410,8 +380,9 @@ export function pickNext(
   // not automation). If the session is busy we MUST fall through so that a
   // loop/schedule item with idleGuard=false isn't blocked behind a stuck once
   // item.
+  // One the agent didn't take stays first in line: the ones behind it wait for the person too.
   const onceItem = items.find((it) => itemType(it) === 'once');
-  if (onceItem && sessionWaiting) {
+  if (onceItem && sessionWaiting && !needsPerson(onceItem)) {
     return onceItem;
   }
 
@@ -422,6 +393,8 @@ export function pickNext(
     if (t !== 'loop' && t !== 'schedule') continue;
     const due = effectiveNextFireAt(it);
     if (due > now) continue;
+    // Its one time has come and gone without the agent taking it: a person decides.
+    if (t === 'schedule' && needsPerson(it)) continue;
     if (idleGuard && !sessionWaiting) continue;
     // Time-of-day exclusion only applies to loops (schedules are explicit
     // one-shot times — the user already chose when it should fire). An
@@ -448,144 +421,6 @@ export function pickNext(
     }
   }
   return best;
-}
-
-/**
- * Produce the action to apply after a successful fire.
- *
- *   'continue'   — chain has more steps; patch advances execState/execStepIdx
- *   'remove'     — item is done (once / one-shot schedule)
- *   'reschedule' — loop completed a full chain; patch sets next-fire time
- *
- * The chain advances in this order for time-based items:
- *
- *   idle (or undefined) ┐
- *                       ├─→ before (steps 0..N-1) ─→ main ─→ after (steps 0..M-1) ─→ COMPLETE
- *                       │   (skipped if no before)         (skipped if no after)
- *                       └─→ main directly when no before
- *
- * Once items have no chain — `idle` advance goes straight to COMPLETE / remove.
- * A loop with a missing/invalid intervalMs is NOT removed — it is rescheduled
- * with a clamped 60s default (and the value is healed) so an enabled loop can
- * never vanish from the queue.
- */
-export function advanceAfterFire(
-  item: QueueItem,
-  now: number,
-):
-  | { action: 'remove' }
-  | { action: 'continue'; patch: Partial<QueueItem> }
-  | { action: 'reschedule'; patch: Partial<QueueItem> } {
-  const type = itemType(item);
-  const before = item.beforeChain ?? [];
-  const after = item.afterChain ?? [];
-
-  // ---- compute the next chain position ---------------------------------
-  // Treat undefined/idle as "we just sent the FIRST step" — figure out what
-  // came next. The phase we land in determines whether the chain completes.
-  let nextPhase: ChainExecState | 'done';
-  let nextIdx = 0;
-
-  switch (item.execState) {
-    case 'before': {
-      const idx = (item.execStepIdx ?? 0) + 1;
-      if (idx < before.length) {
-        nextPhase = 'before';
-        nextIdx = idx;
-      } else {
-        nextPhase = 'main';
-        nextIdx = 0;
-      }
-      break;
-    }
-    case 'main': {
-      if (after.length > 0) {
-        nextPhase = 'after';
-        nextIdx = 0;
-      } else {
-        nextPhase = 'done';
-      }
-      break;
-    }
-    case 'after': {
-      const idx = (item.execStepIdx ?? 0) + 1;
-      if (idx < after.length) {
-        nextPhase = 'after';
-        nextIdx = idx;
-      } else {
-        nextPhase = 'done';
-      }
-      break;
-    }
-    case 'idle':
-    case undefined:
-    default: {
-      // We just fired the implicit "start" of this execution. If the chain has
-      // a before-block we entered IT, otherwise we fired the main prompt.
-      // Either way we're now positioned at the next slot.
-      if (before.length > 0) {
-        if (before.length > 1) {
-          nextPhase = 'before';
-          nextIdx = 1;
-        } else {
-          // single before step → next is main
-          nextPhase = 'main';
-          nextIdx = 0;
-        }
-      } else {
-        // we just fired main directly
-        if (after.length > 0) {
-          nextPhase = 'after';
-          nextIdx = 0;
-        } else {
-          nextPhase = 'done';
-        }
-      }
-      break;
-    }
-  }
-
-  // ---- mid-chain: keep going ------------------------------------------
-  // `forceStart` is cleared on the FIRST advance (this is always step 1's
-  // outcome) — the manual bypass only needs to apply to the opening step; the
-  // rest of the chain is driven by `execState` + the saw-work gate, exactly
-  // like an automated cycle. Clearing it here means the pure helper owns the
-  // lifecycle and the scheduler hook doesn't special-case force fires.
-  if (nextPhase !== 'done') {
-    return {
-      action: 'continue',
-      patch: { execState: nextPhase, execStepIdx: nextIdx, forceStart: undefined },
-    };
-  }
-
-  // ---- chain complete: terminate or reschedule ------------------------
-  const totalFires = (item.totalFires ?? 0) + 1;
-  const completePatch: Partial<QueueItem> = {
-    execState: 'idle',
-    execStepIdx: undefined,
-    lastFiredAt: now,
-    totalFires,
-    forceStart: undefined,
-  };
-
-  if (type === 'once') return { action: 'remove' };
-  if (type === 'schedule') return { action: 'remove' };
-  if (type === 'loop') {
-    // A loop the user explicitly enabled must NEVER be silently deleted just
-    // because its interval is missing/zero/NaN — that is exactly the "my loop
-    // vanished" bug. Clamp to the same 60s default applyTypeDefaults uses and
-    // HEAL the stored value (patch.intervalMs) so the row self-repairs instead
-    // of disappearing on the next fire.
-    const intervalMs =
-      Number.isFinite(item.intervalMs) && (item.intervalMs as number) > 0
-        ? (item.intervalMs as number)
-        : 60_000;
-    return {
-      action: 'reschedule',
-      patch: { ...completePatch, nextFireAt: now + intervalMs, intervalMs },
-    };
-  }
-  return { action: 'remove' };
 }
 
 /**
@@ -982,45 +817,6 @@ export function applyTypeDefaults(
   // schedule
   const runAt = options.runAt ?? Date.now() + 60_000;
   return { ...base, type, runAt, nextFireAt: runAt, totalFires: 0 };
-}
-
-/**
- * Total step count across before-chain + main + after-chain.
- * 1 when no chains are configured.
- */
-export function totalChainSteps(item: QueueItem): number {
-  return 1 + (item.beforeChain?.length ?? 0) + (item.afterChain?.length ?? 0);
-}
-
-/**
- * True when the item has at least one before- or after-chain step.
- *
- * Chains are NOT type-scoped — `getActiveStep`/`advanceChain` drive
- * before→main→after for any type, and a completed `once` chain simply removes
- * the item. So the UI keys chain-aware behavior (⚡ NOW instead of SEND, the
- * chain badge) off this predicate rather than off `itemType(item) !== 'once'`.
- */
-export function hasChain(item: QueueItem): boolean {
-  return (item.beforeChain?.length ?? 0) + (item.afterChain?.length ?? 0) > 0;
-}
-
-/**
- * Position of the currently-executing step in the flat 1..N sequence
- * (1-indexed). Returns 0 when the item is not executing.
- */
-export function currentChainStep(item: QueueItem): number {
-  if (!isExecuting(item)) return 0;
-  const before = item.beforeChain?.length ?? 0;
-  switch (item.execState) {
-    case 'before':
-      return (item.execStepIdx ?? 0) + 1;
-    case 'main':
-      return before + 1;
-    case 'after':
-      return before + 1 + (item.execStepIdx ?? 0) + 1;
-    default:
-      return 0;
-  }
 }
 
 /**

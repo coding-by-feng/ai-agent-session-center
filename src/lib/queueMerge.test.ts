@@ -228,6 +228,41 @@ describe('mergeQueueItems', () => {
 });
 
 // `mergeAutomation(base, mine, theirs)`: the switches, key by key, against the config the server last held.
+// The Mac sends queue items itself and marks them meanwhile (`send`, server/queueItemSend.ts, Dec 24 2026).
+describe('the Mac’s mark on an item', () => {
+  const sending = { id: 'a', state: 'sending' as const, at: 1 };
+  const notTaken = { id: 'a', state: 'not-taken' as const, at: 2 };
+  const marks = (items: readonly QueueItem[]) => items.map((i) => i.send?.state ?? null);
+
+  it('is the remote’s, whatever this window last heard of it', () => {
+    const base = list(X, Y);
+    const local = list(item(1, { send: sending }), item(2, { text: 'edited' }));
+    expect(marks(mergeQueueItems(base, local, list(item(1, { send: notTaken }), item(2, { send: sending }))))).toEqual(['not-taken', 'sending']);
+    expect(marks(mergeQueueItems(base, local, list(X, Y)))).toEqual([null, null]);
+    // The edit beside it still counts.
+    expect(textOf(mergeQueueItems(base, local, list(X, item(2, { send: sending }))), 2)).toBe('edited');
+  });
+
+  it('is the remote’s for an item base never had', () => {
+    const merged = mergeQueueItems([], list(item(1, { text: 'mine' })), list(item(1, { send: sending })));
+    expect(merged[0]).toMatchObject({ text: 'mine', send: sending });
+  });
+
+  it('stays off when this window took it off by changing the item, until the Mac sends it again', () => {
+    const base = list(item(1, { send: notTaken }));
+    const local = list(item(1, { text: 'other words' }));
+    expect(mergeQueueItems(base, local, base)[0]).toEqual(local[0]);
+    const again = { ...sending, id: 'b' };
+    expect(mergeQueueItems(base, local, list(item(1, { send: again })))[0]).toMatchObject({ text: 'other words', send: again });
+  });
+
+  it('an item the Mac marked and no longer holds was sent or removed there: it does not come back', () => {
+    // Base never had it: this window's save of it was answered after a newer list had come in.
+    const local = list(item(1, { send: sending }), Z);
+    expect(ids(mergeQueueItems([], local, []))).toEqual([3]);
+  });
+});
+
 describe('mergeAutomation', () => {
   const cfg = (over: Partial<QueueAutomationConfig> = {}): QueueAutomationConfig => ({ ...DEFAULT_AUTOMATION, ...over });
 

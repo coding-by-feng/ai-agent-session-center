@@ -1402,6 +1402,50 @@ describe('pickWhileHeld — what ⚡ NOW may send while the queue is held', () =
   });
 });
 
+// Dec 24 2026: the Mac sends queue items itself and marks them meanwhile (server/queueItemSend.ts).
+describe('the Mac’s marks: one prompt at a time, and one that wasn’t taken waits for a person', () => {
+  const sending = { id: 'a', state: 'sending' as const, at: 1 };
+  const lost = { id: 'a', state: 'not-taken' as const, at: 1 };
+  const photo = { id: 'a', state: 'photo' as const, at: 1 };
+  const pick = (items: QueueItem[], waiting = true) => pickNext(items, 1_000, waiting, false)?.id ?? null;
+  const due = { type: 'loop' as const, intervalMs: 1_000, nextFireAt: 500 };
+
+  it('nothing goes while an item is being sent, forced or not, disabled or not', () => {
+    const others = [mkItem({ id: 2 }), mkItem({ id: 3, forceStart: true }), mkItem({ id: 4, ...due })];
+    expect(pick([mkItem({ id: 1, send: sending }), ...others])).toBeNull();
+    expect(pick([...others, mkItem({ id: 1, send: sending, disabled: true })])).toBeNull();
+    expect(pickWhileHeld([mkItem({ id: 1, send: sending }), ...others], 'cancelled')).toBeNull();
+  });
+
+  it.each([['not taken', lost], ['with a photo missing', photo]])('a prompt %s keeps its place and holds the ones behind it', (_what, send) => {
+    expect(pick([mkItem({ id: 1, send }), mkItem({ id: 2 })])).toBeNull();
+    // One in front of it is not behind it.
+    expect(pick([mkItem({ id: 2 }), mkItem({ id: 1, send })])).toBe(2);
+  });
+
+  it('switched off, it holds nothing', () => {
+    expect(pick([mkItem({ id: 1, send: lost, disabled: true }), mkItem({ id: 2 })])).toBe(2);
+  });
+
+  it('loops and schedules go on meanwhile', () => {
+    expect(pick([mkItem({ id: 1, send: lost }), mkItem({ id: 3, ...due })])).toBe(3);
+    expect(pick([mkItem({ id: 1, send: lost }), mkItem({ id: 4, type: 'schedule', runAt: 500, nextFireAt: 500 })])).toBe(4);
+  });
+
+  it('a loop that wasn’t taken goes again at its next time; a schedule waits', () => {
+    expect(pick([mkItem({ id: 3, ...due, send: lost })])).toBe(3);
+    expect(pick([mkItem({ id: 3, ...due, nextFireAt: 2_000, send: lost })])).toBeNull();
+    expect(pick([mkItem({ id: 4, type: 'schedule', runAt: 500, nextFireAt: 500, send: lost })])).toBeNull();
+  });
+
+  it('a chain waits at the step the agent didn’t take, and only what a person starts goes meanwhile', () => {
+    const chain = mkItem({ id: 1, execState: 'after', execStepIdx: 0, afterChain: [step(1, 'then')], send: lost });
+    expect(pick([chain, mkItem({ id: 2 }), mkItem({ id: 3, ...due })])).toBeNull();
+    expect(pick([chain, mkItem({ id: 5, forceStart: true })])).toBe(5);
+    expect(pick([{ ...chain, send: undefined }, mkItem({ id: 5, forceStart: true })])).toBe(1);
+  });
+});
+
 describe('isGateAtRest / latestSessionStartAt (the state /compact leaves behind)', () => {
   const evs = (...pairs: Array<[string, number]>) => pairs.map(([type, timestamp]) => ({ type, timestamp }));
   const memo = { afterCompact: true, sessionStartAtOpen: 100 };

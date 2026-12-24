@@ -112,6 +112,7 @@ import { createPhoneResources } from './mobile/phoneResources.js';
 import { createPhoneResourcesRouter } from './mobile/phoneResourcesRouter.js';
 import { createCloudReadLog } from './mobile/cloudReadLog.js';
 import { createServerPromptRouter } from './promptWiring.js';
+import { createServerQueueItemRouter } from './queueItemWiring.js';
 import { createServerVoice, dictateBodyParser, DICTATE_PATH } from './voice/wiring.js';
 import { createSkillNoteOpsWiring } from './skillNoteOpsWiring.js';
 import { createChatRouter } from './chat/chatRouter.js';
@@ -1023,6 +1024,8 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
   // A prompt the Mac types and confirms (AASC-42). In front of apiRouter, behind the
   // phone profile; it runs apiRouter's /sessions/:id visibility gate itself.
   const promptRouter = createServerPromptRouter();
+  // One item of a session's queue, sent by the same sender (Dec 24 2026).
+  const queueItemRouter = createServerQueueItemRouter();
   // Voice calls (Nov 15 2026): Gemini Live since Dec 20 2026 (audio relayed by this Mac), the Voice central doing the work (server/voice/).
   const voice = createServerVoice({
     tasks: (centralId) => mcpDeliver?.ledger.list({ centralId }) ?? [],
@@ -1205,7 +1208,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
   app.use('/api/computers', authMiddleware, await createComputersWiring(options.computersWindowKey ?? null));
   // Team grants on this computer (plan Part E): this Mac only, 404 to anyone else (server/groups/).
   const groupGrantsRouter = createGroupGrantsRouter({ store: groupGrantStore, isLocal: isLocalRequest, setPrivate: setSessionGroupPrivate });
-  app.use('/api', authMiddleware, phoneProfile, skillNoteFavorites, phoneCloudRouter, phoneResourcesRouter, createPhoneAgendaSyncRouter(() => agendaSync), createArchivedSharedRouter(() => getArchivedSharedSessions()), groupGrantsRouter, chatRouter, requestAnswer, promptRouter, voice.router, folderRouter, cliVersionsRouter, cliAuthRouter, createCentralSettingRouter(), sessionMemory.router, diskUsageRouter, createSessionSleepRouter(), createCliUpdateRestartRouter(), closeSuggestionsRouter, centralsRouter, phoneConfirms, skillNoteOps, notificationsService.router, apiRouter);
+  app.use('/api', authMiddleware, phoneProfile, skillNoteFavorites, phoneCloudRouter, phoneResourcesRouter, createPhoneAgendaSyncRouter(() => agendaSync), createArchivedSharedRouter(() => getArchivedSharedSessions()), groupGrantsRouter, chatRouter, requestAnswer, promptRouter, queueItemRouter, voice.router, folderRouter, cliVersionsRouter, cliAuthRouter, createCentralSettingRouter(), sessionMemory.router, diskUsageRouter, createSessionSleepRouter(), createCliUpdateRestartRouter(), closeSuggestionsRouter, centralsRouter, phoneConfirms, skillNoteOps, notificationsService.router, apiRouter);
   app.get('/api/sessions', authMiddleware, (_req, res) => {
     log.debug('api', 'GET /api/sessions');
     res.json(getAllSessions());

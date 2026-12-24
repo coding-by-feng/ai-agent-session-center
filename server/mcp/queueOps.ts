@@ -14,8 +14,8 @@
 //   * the queue's order is the items' `position`, numbered 0..n-1 whenever an op reorders;
 //   * timing edits mean what the editor's Save means (QueueItemEditModal `handleSave`); ⚡ NOW means what the Queue
 //     tab's button means (`handleTriggerNow`).
-// An item is stored as JSON the server never looks inside: every op spreads what it finds, so a field this build has
-// never heard of survives, and an entry that is not an item at all is kept where it stands.
+// Every op spreads what it finds in an item, so a field this build has never heard of survives, and an entry that is not
+// an item at all is kept where it stands. A prompt the Mac is typing (`send`, server/queueItemSend.ts) is BUSY.
 //
 // Text a central writes is typed into a person's CLI by the scheduler, so it passes the rails of the prompt route:
 // control bytes are dropped (an Esc sequence could drive the TUI) and a line that starts with `!` (a shell command in
@@ -166,6 +166,18 @@ function pick(items: readonly QueueItemLike[], itemId: number): { index: number;
 const replaceAt = (items: readonly QueueItemLike[], index: number, next: QueueItemLike): QueueItemLike[] =>
   items.map((entry, i) => (i === index ? next : entry));
 
+/** Is the Mac typing this item now (server/queueItemSend.ts)? */
+const isSending = (item: Record<string, unknown>): boolean => isRecord(item.send) && item.send.state === 'sending';
+
+/** As `pick`, for an op that must not touch a prompt while it is being typed: what the person sees go out would not be what is stored. */
+function pickIdle(items: readonly QueueItemLike[], itemId: number): { index: number; item: Record<string, unknown> } {
+  const found = pick(items, itemId);
+  if (isSending(found.item)) {
+    throw new ToolError('BUSY', 'That prompt is being sent right now.', 'Wait a few seconds, then call queue_get: it is gone once the agent has taken it.');
+  }
+  return found;
+}
+
 // ---------------------------------------------------------------------------
 // Text
 // ---------------------------------------------------------------------------
@@ -252,16 +264,17 @@ export function addItem(state: QueueState, input: AddItemInput, now: number): Qu
   return { items, automation: state.automation, result };
 }
 
-/** Replaces one item's text; its timing, steps, images and paused mark stay. */
+/** Replaces one item's text; its timing, steps, images and paused mark stay, a "not taken" goes. */
 export function editItem(state: QueueState, input: { itemId: number; text: string }): QueueChange<{ itemId: number }> {
-  const { index, item } = pick(state.items, input.itemId);
+  const { index, item } = pickIdle(state.items, input.itemId);
   const text = promptText(input.text);
-  return { items: replaceAt(state.items, index, { ...item, text }), automation: state.automation, result: { itemId: input.itemId } };
+  // Other words now: a "not taken" was about the old ones.
+  return { items: replaceAt(state.items, index, { ...without(item, 'send'), text }), automation: state.automation, result: { itemId: input.itemId } };
 }
 
 /** Takes one item out. The others keep their positions (the dashboard's own remove does not renumber either). */
 export function removeItem(state: QueueState, input: { itemId: number }): QueueChange<{ itemId: number }> {
-  const { index } = pick(state.items, input.itemId);
+  const { index } = pickIdle(state.items, input.itemId);
   return { items: state.items.filter((_, i) => i !== index), automation: state.automation, result: { itemId: input.itemId } };
 }
 
@@ -284,7 +297,7 @@ export function setItemEnabled(
   state: QueueState,
   input: { itemId: number; enabled: boolean },
 ): QueueChange<{ itemId: number }> {
-  const { index, item } = pick(state.items, input.itemId);
+  const { index, item } = pickIdle(state.items, input.itemId);
   const next = input.enabled ? without(item, 'disabled') : { ...item, disabled: true };
   return { items: replaceAt(state.items, index, next), automation: state.automation, result: { itemId: input.itemId } };
 }
@@ -400,7 +413,7 @@ function startToday(clock: string, now: number): number | null {
  * else (the editor keeps them too).
  */
 export function setItemSchedule(state: QueueState, input: ScheduleInput, now: number): QueueChange<{ itemId: number }> {
-  const { index, item } = pick(state.items, input.itemId);
+  const { index, item } = pickIdle(state.items, input.itemId);
   checkSchedule(input, now);
   let next: Record<string, unknown>;
   if (input.type === 'loop') {
@@ -433,11 +446,12 @@ const isPaused = (automation: QueueAutomationLike | null): boolean => isRecord(a
 /**
  * ⚡ NOW: flags the item so the window's scheduler starts it (its whole chain) at once, past the idle guard, quiet
  * hours and the auto-send switch. A fresh item starts from the top; one partway through its chain keeps its cursor and
- * the flag releases the step it waits on (`resumed`). Refused for a paused item and a paused queue: the scheduler
- * never fires either, so the flag would stay on and fire the moment a person turned them on.
+ * the flag releases the step it waits on (`resumed`). A prompt the agent didn't take ("not taken") is tried again.
+ * Refused for a paused item and a paused queue: the scheduler never fires either, so the flag would stay on and fire the
+ * moment a person turned them on.
  */
 export function fireNow(state: QueueState, input: { itemId: number }): QueueChange<{ itemId: number; resumed: boolean }> {
-  const { index, item } = pick(state.items, input.itemId);
+  const { index, item } = pickIdle(state.items, input.itemId);
   if (item.disabled === true) {
     throw invalid('That prompt is paused, so it cannot be started now.', 'A paused prompt runs once the person turns it on in AASC.');
   }
@@ -445,7 +459,7 @@ export function fireNow(state: QueueState, input: { itemId: number }): QueueChan
     throw invalid('That queue is paused, so nothing in it can be started now.', 'Resume the queue first (queue_set_paused), if the person wants it to run.');
   }
   const resumed = isExecuting(item);
-  const next = resumed ? { ...item, forceStart: true } : { ...without(item, 'execState', 'execStepIdx'), forceStart: true };
+  const next = { ...(resumed ? without(item, 'send') : without(item, 'send', 'execState', 'execStepIdx')), forceStart: true };
   return { items: replaceAt(state.items, index, next), automation: state.automation, result: { itemId: input.itemId, resumed } };
 }
 
@@ -484,7 +498,7 @@ function mustBeIdle(item: Record<string, unknown>): void {
 
 /** The item, its chain, and where the step stands in it. */
 function pickStep(state: QueueState, itemId: number, chain: ChainName, stepId: number) {
-  const { index, item } = pick(state.items, itemId);
+  const { index, item } = pickIdle(state.items, itemId);
   const key = chainKey(chain);
   const steps = stepsOf(item, key);
   const at = steps.findIndex((step) => idOf(step) === stepId);
@@ -511,7 +525,7 @@ export interface AddStepInput {
 
 /** Adds a step to an item's before or after chain, while the two hold fewer than MAX_ITEM_STEPS together. */
 export function addStep(state: QueueState, input: AddStepInput, now: number): QueueChange<{ itemId: number; stepId: number }> {
-  const { index, item } = pick(state.items, input.itemId);
+  const { index, item } = pickIdle(state.items, input.itemId);
   const key = chainKey(input.chain);
   mustBeIdle(item);
   const text = promptText(input.text);
@@ -535,7 +549,7 @@ export function editStep(
   const { index, item, key, steps, at } = pickStep(state, input.itemId, input.chain, input.stepId);
   const text = promptText(input.text);
   steps[at] = { ...(steps[at] as Record<string, unknown>), text };
-  return stepsChange(state, index, item, key, steps, { itemId: input.itemId, stepId: input.stepId });
+  return stepsChange(state, index, without(item, 'send'), key, steps, { itemId: input.itemId, stepId: input.stepId });
 }
 
 /** Takes one step out of its chain. */

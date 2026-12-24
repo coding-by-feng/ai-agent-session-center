@@ -1007,6 +1007,17 @@ describe('buildSnapshot — queue automation preservation', () => {
     expect(qi!.intervalMs).toBe(300_000);
   });
 
+  it('keeps what became of a prompt’s last send, so a restore doesn’t send it again', () => {
+    const lost: QueueItem = {
+      id: 1, sessionId: 'sess-loop', text: 'a', position: 0, createdAt: 1,
+      send: { id: 'x', state: 'not-taken', at: 5, why: 'in-box' },
+    };
+    useQueueStore.getState().setQueue('sess-loop', [lost, { ...lost, id: 2, send: undefined }]);
+    const items = buildSnapshot(new Map([['sess-loop', loopSession('sess-loop')]]), []).sessions[0].queueItems!;
+    expect(items[0].send).toEqual(lost.send);
+    expect(items[1]).not.toHaveProperty('send');
+  });
+
   it('captures effortLevel + model so a resume can re-apply the same effort', () => {
     const s = { ...loopSession('sess-effort'), effortLevel: 'ultracode', model: 'opus' } as unknown as Session;
     const snap = buildSnapshot(new Map([['sess-effort', s]]), []);
@@ -1160,6 +1171,30 @@ describe('importSnapshot — loop round-trip', () => {
     expect(ids[0]).toBe(1796073023344);
     expect(ids[1]).toBeGreaterThan(0);
     expect(ids[1]).not.toBe(ids[0]);
+  });
+
+  it('a prompt that was being sent when AASC closed waits for the person: nobody knows whether the agent took it', async () => {
+    setupFetchMock({
+      '/api/sessions/clear-all': () => mockResponse({ savedOutputs: [] }),
+      '/api/terminals': () => mockResponse({ ok: true, terminalId: 'new-send-1' }),
+    });
+    const prompt = (id: number, send?: QueueItem['send']) => ({ id, text: `p${id}`, position: id, createdAt: 1, ...(send ? { send } : {}) });
+    const snap: WorkspaceSnapshot = {
+      version: 1,
+      exportedAt: Date.now(),
+      sessions: [makeSnap({
+        originalSessionId: 'old-send',
+        queueItems: [
+          prompt(1, { id: 'x', state: 'sending', at: 5 }),
+          prompt(2, { id: 'y', state: 'photo', at: 6 }),
+          prompt(3),
+        ],
+      })],
+      rooms: [],
+    };
+    await importSnapshot(snap, { onSessionCreated: () => {}, onComplete: () => {} });
+    const restored = useQueueStore.getState().queues.get('new-send-1')!;
+    expect(restored.map((q) => [q.send?.state, q.send?.why])).toEqual([['not-taken', 'restarted'], ['photo', undefined], [undefined, undefined]]);
   });
 
   it('sends autoConfirmTrust: false in the restore POST so a restore never answers the trust prompt', async () => {

@@ -175,7 +175,7 @@ export const RESOURCE_DEFS: readonly ResourceDef[] = Object.freeze([
     uri: 'aasc://sessions/{id}/queue',
     tool: 'queue_get',
     follows: 'session',
-    updatesOn: ['queue_update'],
+    updatesOn: ['queue_update', 'queue_item'],
     args: idOnly,
   },
   {

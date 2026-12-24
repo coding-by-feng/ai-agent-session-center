@@ -14,6 +14,7 @@
 
 import { WS_TYPES } from '../constants.js';
 import * as db from '../db.js';
+import { serverQueueSender } from '../queueItemSend.js';
 import { broadcast } from '../wsManager.js';
 import type { QueueAutomationLike, QueueItemLike, QueueStore } from './queueOps.js';
 import { lastQueuePutRefused } from './queuePutRefusals.js';
@@ -41,7 +42,9 @@ export function serverQueueStore(): QueueStore {
     },
     write(sessionId, items, automation, originClientId) {
       if (lastQueuePutRefused(sessionId)) throw unsavedQueue();
-      const record = db.upsertSessionQueue(sessionId, items, automation);
+      // Read in the same step: an item being sent that is not in the list was taken out, and gets no more keystrokes.
+      const list = serverQueueSender()?.heal(sessionId, items, true).items ?? items;
+      const record = db.upsertSessionQueue(sessionId, list, automation);
       broadcast({
         type: WS_TYPES.QUEUE_UPDATE,
         sessionId,

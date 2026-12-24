@@ -1,7 +1,7 @@
 // tools/queue.ts — the queue toolset, P1: what is queued for a session, what its queue has sent, and every queue
 // in scope. All three only read. (Changing a queue is P2; clearing one, `queue_clear`, is P5 and in queueClear.ts.)
 //
-// The server keeps each queue as JSON it never looks inside (`session_queues`): clients write it, so every field
+// Each queue is stored as JSON (`session_queues`): clients write it, so every field
 // is read as if it might be missing or wrong. A queue is text a person, another device or a central wrote, so its
 // bodies (an item's text, a chain step's text, the resume prompt, a sent prompt) are fenced as untrusted in `data`
 // and the rows in the text sit in one block. Ids, positions, types, times and flags stay plain. An image is
@@ -64,6 +64,12 @@ const LAST = Number.MAX_SAFE_INTEGER;
 
 const ITEM_TYPES: ReadonlySet<string> = new Set(['once', 'loop', 'schedule']);
 const EXEC_STATES: ReadonlySet<string> = new Set(['idle', 'before', 'main', 'after']);
+/** The marks the Mac's sender leaves on an item (server/queueItemSend.ts), in words. */
+const SEND_WORDS: Readonly<Record<string, string>> = {
+  sending: 'being sent now',
+  'not-taken': 'typed, but the agent hasn’t taken it: it waits until it is started again',
+  photo: 'a photo is missing: it waits until it is started again',
+};
 /** `HH:MM`, 24-hour: how the queue writes a time of day. */
 const CLOCK = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
@@ -103,6 +109,8 @@ export interface ItemView {
   excludeWindows: WindowView[];
   execState: string | null;
   execStepIdx: number | null;
+  /** What became of its last send, while it waits: being typed, not taken by the agent, or a photo that couldn't be saved. */
+  sendState: string | null;
   /** How many steps the chain has, whether or not they are all listed. */
   beforeCount: number;
   afterCount: number;
@@ -179,6 +187,7 @@ export function itemOf(sessionId: string, raw: Record<string, unknown>, caps: Ca
   const type = str(raw.type) ?? '';
   const execState = str(raw.execState) ?? '';
   const firstFire = str(raw.firstFireOfDay) ?? '';
+  const sendState = isRecord(raw.send) ? (str(raw.send.state) ?? '') : '';
   const before = chainOf(sessionId, 'before', raw.beforeChain, caps);
   const after = chainOf(sessionId, 'after', raw.afterChain, caps);
   const text = fenced(sessionSource(sessionId), 'queue-item', body, caps.text);
@@ -200,6 +209,7 @@ export function itemOf(sessionId: string, raw: Record<string, unknown>, caps: Ca
     excludeWindows: windowsOf(raw.excludeWindows),
     execState: EXEC_STATES.has(execState) ? execState : null,
     execStepIdx: num(raw.execStepIdx),
+    sendState: Object.hasOwn(SEND_WORDS, sendState) ? sendState : null,
     beforeCount: before.count,
     afterCount: after.count,
     beforeSteps: before.steps,
@@ -209,6 +219,7 @@ export function itemOf(sessionId: string, raw: Record<string, unknown>, caps: Ca
   const notes = [
     before.count + after.count > 0 ? `steps: ${before.count} before, ${after.count} after` : null,
     view.images > 0 ? plural(view.images, 'image') : null,
+    view.sendState !== null ? SEND_WORDS[view.sendState] : null,
   ].filter((n): n is string => n !== null);
   const named = view.id === null ? [] : [`id ${view.id}`];
   return { view, rows: [[lead, ...named, JSON.stringify(oneLine(body, ROW_TEXT)), ...notes].join(' · '), ...before.rows, ...after.rows] };

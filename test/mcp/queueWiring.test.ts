@@ -99,6 +99,19 @@ describe('the server’s queue store', () => {
     expect(live.sent[0].automation).toBeNull();
   });
 
+  it('asks the Mac’s sender about the list first: a prompt taken out while it is typed gets no more keystrokes', async () => {
+    const { setServerQueueSender } = await import('../../server/queueItemSend.js');
+    const heal = vi.fn((_id: string, items: readonly unknown[]) => ({ items: [...items, item(9)], changed: true }));
+    setServerQueueSender({ heal } as never);
+    try {
+      serverQueueStore().write('s1', queueOf(1), null, 'mcp:central-1');
+    } finally {
+      setServerQueueSender(null);
+    }
+    expect(heal).toHaveBeenCalledWith('s1', queueOf(1), true);
+    expect(live.sent[0].items).toEqual([...queueOf(1), item(9)]);
+  });
+
   it('tells nobody when the database refuses the write, and lets the failure through', () => {
     live.failUpsert = true;
 

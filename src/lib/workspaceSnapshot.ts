@@ -10,6 +10,7 @@ import type { Room } from '@/stores/roomStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { canWriteWorkspace } from '@/stores/presenceStore';
 import { keptItemIds } from '@/lib/queueItemIds';
+import { cutOffMark } from '@/lib/queueStep';
 import { useQueueStore } from '@/stores/queueStore';
 import type { QueueItem, QueueAutomationConfig } from '@/stores/queueStore';
 import { useFloatingSessionsStore } from '@/stores/floatingSessionsStore';
@@ -106,6 +107,7 @@ export interface SessionSnapshot {
       | 'firstFireOfDay'
       | 'disabled'
       | 'totalFires'
+      | 'send'
     > & {
       /** Its id, so a restored item is the same item (src/lib/queueItemIds.ts). Absent in an older snapshot. */
       id?: number;
@@ -251,6 +253,7 @@ export function buildSnapshot(
           firstFireOfDay: q.firstFireOfDay,
           disabled: q.disabled,
           totalFires: q.totalFires,
+          ...(q.send ? { send: q.send } : {}),
         }))
       : undefined;
     const previousIds = [
@@ -1125,6 +1128,8 @@ export async function importSnapshot(
               disabled: item.disabled,
               totalFires: item.totalFires,
               nextFireAt,
+              // One the agent didn't take waits for the person here too, and so does one the restart cut off.
+              ...(item.send ? { send: cutOffMark(item.send, restoreNow) } : {}),
             };
           });
           useQueueStore.getState().setQueue(data.terminalId, restoredItems);

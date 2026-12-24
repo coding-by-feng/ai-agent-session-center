@@ -57,7 +57,7 @@ export interface End {
 const QUESTION: End = { outcome: 'stopped', why: 'question' };
 const TAKEN: End = { outcome: 'submitted' };
 
-export interface GuardDeps extends Pick<PromptSubmitDeps, 'write' | 'look' | 'clearInput' | 'onTerminalHook'> {
+export interface GuardDeps extends Pick<PromptSubmitDeps, 'write' | 'look' | 'clearInput' | 'onTerminalHook' | 'terminalHeard'> {
   /** The prompt's session, while it still runs in the prompt's terminal. */
   current(req: PromptRequest): PromptSessionView | null;
   /** Its agent still in front, and the requesting device still allowed to drive it. */
@@ -79,6 +79,8 @@ export interface ScreenGuard {
   confirmSlash(req: PromptRequest, enterAt: number): Promise<End>;
   /** Remember what this Mac typed last in a terminal. */
   noteTyped(req: PromptRequest): void;
+  /** Does the terminal show a question, menu or panel where the input box should be? */
+  menuOpen(terminalId: string): Promise<boolean>;
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
@@ -163,6 +165,7 @@ export function createScreenGuard(deps: GuardDeps): ScreenGuard {
     const { heard, stop } = listen(req, sentBusy);
     const cancelFloor = enterAt + (req.mode === 'interrupt' ? deps.cancelGraceMs : 0);
     let seen = seenBefore;
+    let readable = seenBefore;
     let gone = false;
     let presses = 0;
     let next = FIRST_LOOK_MS;
@@ -180,6 +183,9 @@ export function createScreenGuard(deps: GuardDeps): ScreenGuard {
 
         const there = view === 'in-box' || view === 'mixed';
         seen ||= there;
+        readable ||= view !== 'unreadable';
+        // No hook ever comes from this terminal, and its screen can't be read: waiting longer would tell nothing.
+        if (!readable && elapsed >= SUBMIT_RETRY_AFTER_MS[0] && deps.terminalHeard?.(terminalId) === false) return { outcome: 'unconfirmed' };
         const left = seen && (view === 'box-empty' || view === 'other-text');
         if (left && gone) return TAKEN;
         gone = left;
@@ -223,5 +229,7 @@ export function createScreenGuard(deps: GuardDeps): ScreenGuard {
     if (lastTyped.size > LAST_TYPED_MAX) lastTyped.delete(lastTyped.keys().next().value as string);
   }
 
-  return { beforeTyping, untilShown, confirm, confirmSlash, noteTyped };
+  const menuOpen = async (terminalId: string): Promise<boolean> => (await look(terminalId))?.({ text: '' }) === 'menu';
+
+  return { beforeTyping, untilShown, confirm, confirmSlash, noteTyped, menuOpen };
 }

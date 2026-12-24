@@ -3,122 +3,21 @@ import { create } from 'zustand';
 import { db } from '@/lib/db';
 import type { DbQueueAutomation } from '@/lib/db';
 import { getWindowOriginId } from '@/lib/deviceIdentity';
-import { mergeAutomation, mergeQueueItems } from '@/lib/queueMerge';
+import { mergeAutomation, mergeQueueItems, sameValue, withMark } from '@/lib/queueMerge';
 import { unmergeableReason } from '@/lib/queueMergeDraft';
+import { cutOffMark, isSending } from '@/lib/queueStep';
 import { DEFAULT_MAX_RETRIES } from '@/lib/resumeWatchdog';
+import type { ChainExecState, ChainStep, ExcludeWindow, QueueImageAttachment, QueueItem, QueueItemSend, QueueItemType } from '@/types/queue';
 
-export interface QueueImageAttachment {
-  name: string;
-  dataUrl: string;
-}
-
-/** Automation type for queue items. */
-export type QueueItemType = 'once' | 'loop' | 'schedule';
-
-/**
- * Execution phase for a time-based item's per-firing chain:
- *   'idle'   — not currently executing (or no execState at all)
- *   'before' — running the before-chain at index `execStepIdx`
- *   'main'   — running the item's own prompt
- *   'after'  — running the after-chain at index `execStepIdx`
- */
-export type ChainExecState = 'idle' | 'before' | 'main' | 'after';
-
-/** A single step in a before- or after-chain — same shape as a queue item's
- *  text+images, but without scheduling metadata. */
-export interface ChainStep {
-  id: number;
-  text: string;
-  images?: QueueImageAttachment[];
-}
-
-/**
- * A time-of-day window during which a loop item must NOT fire.
- *
- * Format: 'HH:MM' (24-hour). Both ends accepted in [00:00, 23:59].
- * Semantics:
- *   - start < end           → exclusion is [start, end) within one day
- *   - start > end           → exclusion wraps midnight: [start, 24:00) ∪ [00:00, end)
- *   - start === end         → invalid (no exclusion applied)
- *   - end === '00:00' with start > 0 → naturally wraps; the [00:00, 00:00) half is empty
- *
- * Comparison is done in the user's local timezone — the dashboard runs on the
- * same machine as the AI agent, so local time is what matters.
- */
-export interface ExcludeWindow {
-  id: number;
-  startHHMM: string;
-  endHHMM: string;
-}
-
-export interface QueueItem {
-  id: number;
-  sessionId: string;
-  text: string;
-  position: number;
-  createdAt: number;
-  images?: QueueImageAttachment[];
-
-  /** Automation type — 'once' (default) consumes the item on fire,
-   *  'loop' re-fires every intervalMs, 'schedule' fires once at runAt. */
-  type?: QueueItemType;
-  /** Loop interval in milliseconds (only when type='loop'). */
-  intervalMs?: number;
-  /** Schedule one-shot fire time as unix ms (only when type='schedule'). */
-  runAt?: number;
-  /** Next fire time as unix ms; 0 for 'once' so they win priority sort. */
-  nextFireAt?: number;
-  /** Last successful send timestamp (unix ms). */
-  lastFiredAt?: number;
-  /** Total successful fires. */
-  totalFires?: number;
-
-  /** Steps that run BEFORE the main prompt, in array order. */
-  beforeChain?: ChainStep[];
-  /** Steps that run AFTER the main prompt, in array order. */
-  afterChain?: ChainStep[];
-  /** Time-of-day windows during which a loop item is paused. Only meaningful
-   *  for type='loop'. In-flight chains are unaffected — exclusions only block
-   *  the START of a new cycle. */
-  excludeWindows?: ExcludeWindow[];
-  /** Current execution phase. Persisted so a chain resumes mid-step
-   *  across browser reloads. */
-  execState?: ChainExecState;
-  /** Cursor inside `beforeChain`/`afterChain`. Undefined for main/idle. */
-  execStepIdx?: number;
-  /** When set, this item is favorited and the value is the matching
-   *  queueHistory.id. Renders a filled ★. Stays set even if the user later
-   *  edits the local row — the saved history entry is a snapshot. Cleared
-   *  by the queueHistoryStore when the matching history entry is removed. */
-  historyId?: number;
-  /** When true, the scheduler completely skips this item — loops don't tick,
-   *  schedules don't fire, once items stay queued. The row is dimmed in the
-   *  UI but stays in place; the user can re-enable any time without losing
-   *  the chain / timing config. Default undefined (=enabled). */
-  disabled?: boolean;
-  /** Loop-only. Local-time 'HH:MM' (24-hour). When set, the scheduler refuses
-   *  to fire the loop before this clock time on any given day — effectively
-   *  a morning quiet window from 00:00 to HH:MM. Schedule items have an
-   *  explicit `runAt` and ignore this. Once items don't repeat. */
-  firstFireOfDay?: string;
-  /** Transient, IN-MEMORY ONLY — deliberately absent from the IndexedDB
-   *  mapping (a field whitelist), so it never persists and can never fire a
-   *  stale chain after a reload. Set by the manual "⚡ NOW" button to make the
-   *  global scheduler START this item's FULL before→main→after chain
-   *  immediately, bypassing idle-guard, quiet-hours, the daily-start clamp,
-   *  skip-prompting, AND the auto-send toggle. Cleared automatically once the
-   *  first step fires (the remaining steps proceed via `execState` + the
-   *  saw-work gate, exactly like an automated cycle).
-   *
-   *  On an item that is ALREADY executing the same flag means "resume": it
-   *  releases the chain gate for the step the row is parked on
-   *  (`chainGateDecision`'s `manualOverride`) WITHOUT touching
-   *  `execState`/`execStepIdx`, so the chain continues from its cursor instead
-   *  of re-typing step 1 over a running agent. That is the only user-reachable
-   *  escape from a chain whose gate is waiting on a CLI signal that never
-   *  came. Same one-shot lifetime — `advanceAfterFire` clears it. */
-  forceStart?: boolean;
-}
+export type {
+  ChainExecState,
+  ChainStep,
+  ExcludeWindow,
+  QueueImageAttachment,
+  QueueItem,
+  QueueItemSend,
+  QueueItemType,
+} from '@/types/queue';
 
 /**
  * Per-session automation controls. Persisted to IndexedDB so that a closed
@@ -191,6 +90,25 @@ export interface QueueComposeDraft {
   runAt: string;
 }
 
+/** One item's mark set or taken off by the Mac (`queue_item`, server/queueItemSend.ts). */
+export interface QueueItemMark {
+  sessionId: string;
+  itemId: number;
+  send: QueueItemSend | null;
+  /** The version the queue has with this change, and the one it had before it. */
+  updatedAt: number;
+  prevUpdatedAt: number;
+}
+
+/**
+ * Does the Mac hold this window's list? It sends an item from its own copy, so what asks it to send
+ * (`askMacToSend`) looks here first.
+ *   held         yes, as this version
+ *   too-large    it won't: the photos in it are over what one queue may save
+ *   unreachable  it couldn't be asked, or doesn't know the session
+ */
+export type QueueOnServer = { state: 'held'; version: number } | { state: 'too-large' } | { state: 'unreachable' };
+
 interface QueueState {
   queues: Map<string, QueueItem[]>;
   /** Per-session pause + idle-guard + auto-send/auto-enter. Defaults to
@@ -225,7 +143,8 @@ interface QueueState {
     sources?: readonly QueueItem[],
   ) => boolean;
   setQueue: (sessionId: string, items: QueueItem[]) => void;
-  /** Apply a partial patch to a single queue item. */
+  /** Apply a partial patch to a single queue item. New words, or ⚡, take a "not taken" off it (it goes again); the
+   *  words of an item the Mac is typing stay as they are. */
   updateItem: (sessionId: string, itemId: number, patch: Partial<QueueItem>) => void;
 
   /** Get (or initialize) the automation config for a session. */
@@ -304,6 +223,17 @@ interface QueueState {
     /** The version the server stored this list as (`updatedAt`), when the message carried one. */
     updatedAt?: number | null,
   ) => void;
+
+  /** Apply one item's mark (the `queue_item` WS message, or the answer to a send). A window that missed something in
+   *  between reads the whole queue again. */
+  applyRemoteItem: (mark: QueueItemMark) => void;
+
+  /** Read one session's queue from the server. `none`: it holds no record. */
+  pullQueue: (sessionId: string) => Promise<'held' | 'none' | 'unreachable'>;
+
+  /** Save what this window has changed and not saved yet, without waiting out the debounce, and say whether the Mac
+   *  holds the list now. */
+  saveNow: (sessionId: string) => Promise<QueueOnServer>;
 }
 
 /**
@@ -509,6 +439,18 @@ const _unsynced = new Set<string>();
 const _newestPush = new Map<string, number>();
 let _pushCount = 0;
 
+/**
+ * How one save ended. `stale`: refused as built on an older list; what the server holds is merged in and waits to be
+ * saved. `too-large`: over the server's cap, so the same list is refused every time. `lost`: anything else.
+ */
+type PushEnd = 'saved' | 'stale' | 'too-large' | 'lost';
+
+/** Per session, how its newest push ends, for `saveNow` to wait on. */
+const _newestAnswer = new Map<string, Promise<PushEnd>>();
+
+/** Per session, the list the server refused as too large: only another list is worth sending again. */
+const _tooLarge = new Map<string, QueueItem[]>();
+
 /** Does this window hold edits the server may not have: a push waiting, on the wire, or failed? */
 function hasUnsentEdits(sessionId: string): boolean {
   return _pending.has(sessionId) || _inFlight.has(sessionId) || _unsynced.has(sessionId);
@@ -525,6 +467,8 @@ function forgetSessionIfGone(sessionId: string): void {
   if (_pending.has(sessionId) || _inFlight.has(sessionId)) return;
   _unsynced.delete(sessionId);
   _newestPush.delete(sessionId);
+  _newestAnswer.delete(sessionId);
+  _tooLarge.delete(sessionId);
   _syncedBase.delete(sessionId);
   _syncedAutomation.delete(sessionId);
   _syncedVersion.delete(sessionId);
@@ -562,7 +506,7 @@ function putQueue(
   items: QueueItem[],
   automation: QueueAutomationConfig | null,
   keepalive: boolean,
-): void {
+): Promise<PushEnd> {
   // Built first: a body that cannot be (a value JSON has no form for) must not leave a push counted as on the wire.
   const baseUpdatedAt = _syncedVersion.get(sessionId);
   const body = JSON.stringify({
@@ -575,33 +519,51 @@ function putQueue(
   const push = ++_pushCount;
   _newestPush.set(sessionId, push);
   _inFlight.set(sessionId, (_inFlight.get(sessionId) ?? 0) + 1);
-  void fetch(`/api/sessions/${encodeURIComponent(sessionId)}/queue`, {
+  const ended = fetch(`/api/sessions/${encodeURIComponent(sessionId)}/queue`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body,
     ...(keepalive ? { keepalive: true } : {}),
-  }).then(async (res) => {
-    const answer = (await res.json().catch(() => null)) as StaleAnswer | { updatedAt?: unknown } | null;
+  }).then(async (res): Promise<PushEnd> => {
+    const answer = (await res.json().catch(() => null)) as StaleAnswer | SavedAnswer | null;
     if (res.status === 409) {
       settlePush(sessionId, push, false);
       applyStaleAnswer(sessionId, answer as StaleAnswer | null);
-      return;
+      return 'stale';
     }
+    const tooLarge = res.status === 400 || res.status === 413;
+    if (tooLarge) _tooLarge.set(sessionId, items);
+    else if (res.ok) _tooLarge.delete(sessionId);
     // The server holds exactly this list now — unless another window's list was
     // applied while the request was out, in which case the base it set is newer.
     if (res.ok && (_remoteEpoch.get(sessionId) ?? 0) === epoch) {
       _syncedBase.set(sessionId, items);
       if (automation) _syncedAutomation.set(sessionId, automation);
     }
+    const saved = res.ok ? (answer as SavedAnswer | null) : null;
     if (res.ok) {
-      noteVersion(sessionId, (answer as { updatedAt?: unknown } | null)?.updatedAt);
+      if (!saved?.items) noteVersion(sessionId, saved?.updatedAt);
       _staleStreak.delete(sessionId);
     }
     settlePush(sessionId, push, res.ok);
-  }, () => {
+    // Put right as it was stored: a prompt the Mac sent meanwhile is gone from it, or carries its mark.
+    if (Array.isArray(saved?.items)) {
+      useQueueStore.getState().applyRemoteQueue(sessionId, saved.items as QueueItem[], null, null, saved.updatedAt as number);
+    }
+    return res.ok ? 'saved' : tooLarge ? 'too-large' : 'lost';
+  }).catch((): PushEnd => {
     // offline — local copy remains the source of truth
     settlePush(sessionId, push, false);
+    return 'lost';
   });
+  _newestAnswer.set(sessionId, ended);
+  return ended;
+}
+
+/** The route's answer to a save: the version it is stored as, and the list when the server put it right. */
+interface SavedAnswer {
+  updatedAt?: unknown;
+  items?: unknown;
 }
 
 /** The route's 409: the save was built on an older list than the one stored, which it carries. */
@@ -644,18 +606,51 @@ function pushQueueToServer(
 ): void {
   const existing = _pending.get(sessionId);
   if (existing) clearTimeout(existing.timer);
-  const timer = setTimeout(() => {
-    _pending.delete(sessionId);
-    // Anything but the merged retry of a refusal is a new save: its refusals are counted afresh.
-    if (!_mergedRetry.delete(sessionId)) _staleStreak.delete(sessionId);
-    try {
-      putQueue(sessionId, items, automation, false);
-    } catch {
-      // A body that cannot be built (see `putQueue`) loses only its own push — the local IndexedDB copy remains —
-      // and must not throw out of a timer.
-    }
-  }, PUSH_DEBOUNCE_MS);
+  const timer = setTimeout(() => void sendPending(sessionId), PUSH_DEBOUNCE_MS);
   _pending.set(sessionId, { timer, items, automation });
+}
+
+/** Send the push that waits out its debounce. Never throws: it runs from a timer. */
+function sendPending(sessionId: string): Promise<PushEnd> {
+  const pending = _pending.get(sessionId);
+  if (!pending) return Promise.resolve('saved');
+  clearTimeout(pending.timer);
+  _pending.delete(sessionId);
+  // Anything but the merged retry of a refusal is a new save: its refusals are counted afresh.
+  if (!_mergedRetry.delete(sessionId)) _staleStreak.delete(sessionId);
+  try {
+    return putQueue(sessionId, pending.items, pending.automation, false);
+  } catch {
+    // A body that cannot be built (see `putQueue`) loses only its own push: the local IndexedDB copy remains.
+    return Promise.resolve('lost');
+  }
+}
+
+/** One step of `saveNow`: send what waits, wait for what is on the wire, or save again what failed. */
+function saveOnce(sessionId: string): Promise<PushEnd> {
+  if (_pending.has(sessionId)) return sendPending(sessionId);
+  if (_inFlight.has(sessionId)) return _newestAnswer.get(sessionId) ?? Promise.resolve('lost');
+  const { queues, automation } = useQueueStore.getState();
+  const items = queues.get(sessionId) ?? [];
+  if (_tooLarge.get(sessionId) === items) return Promise.resolve('too-large');
+  try {
+    return putQueue(sessionId, items, automation.get(sessionId) ?? null, false);
+  } catch {
+    return Promise.resolve('lost');
+  }
+}
+
+/** The fields that are what the agent is told: changing one makes the item another prompt. */
+const PROMPT_FIELDS = ['text', 'images', 'beforeChain', 'afterChain'] as const;
+
+/** `item` with an edit applied: see `updateItem`. */
+function withEdit(item: QueueItem, patch: Partial<QueueItem>): QueueItem {
+  const next = { ...item, ...patch };
+  if (isSending(item)) {
+    return { ...next, text: item.text, images: item.images, beforeChain: item.beforeChain, afterChain: item.afterChain };
+  }
+  const reworded = PROMPT_FIELDS.some((key) => key in patch && !sameValue(patch[key], item[key]));
+  return item.send && !('send' in patch) && (reworded || patch.forceStart) ? withMark(next, null) : next;
 }
 
 /**
@@ -668,7 +663,7 @@ function flushPendingPushes(): void {
   for (const [sessionId, pending] of _pending) {
     clearTimeout(pending.timer);
     try {
-      putQueue(sessionId, pending.items, pending.automation, true);
+      void putQueue(sessionId, pending.items, pending.automation, true);
     } catch {
       // A body that cannot be built (see `putQueue`) loses only its own push — the local IndexedDB copy remains —
       // and must not skip the sessions after it or leave `_pending` uncleared.
@@ -745,8 +740,9 @@ export const useQueueStore = create<QueueState>((set, get) => ({
       const moving: QueueItem[] = [];
       const remaining: QueueItem[] = [];
       for (const item of fromItems) {
-        if (idsToMove.has(item.id)) {
-          moving.push(item);
+        // One the Mac is typing stays: it goes to the agent it is being typed into. A "not taken" was about that agent.
+        if (idsToMove.has(item.id) && !isSending(item)) {
+          moving.push(withMark(item, null));
         } else {
           remaining.push(item);
         }
@@ -809,7 +805,7 @@ export const useQueueStore = create<QueueState>((set, get) => ({
       const updated = items.map((it) => {
         if (it.id !== itemId) return it;
         changed = true;
-        return { ...it, ...patch };
+        return withEdit(it, patch);
       });
       if (!changed) return state;
       const next = new Map(state.queues);
@@ -1079,6 +1075,11 @@ export const useQueueStore = create<QueueState>((set, get) => ({
           execStateRaw === 'idle'
             ? execStateRaw
             : undefined;
+        let send: QueueItemSend | undefined;
+        if (d.send) {
+          // A send this window didn't see the end of. The server's list, read next, says what became of it.
+          try { send = cutOffMark(JSON.parse(d.send) as QueueItemSend, Date.now()); } catch { /* ignore */ }
+        }
         items.push({
           id: d.id!,
           sessionId: d.sessionId,
@@ -1100,6 +1101,7 @@ export const useQueueStore = create<QueueState>((set, get) => ({
           historyId: d.historyId,
           disabled: d.disabled ? true : undefined,
           firstFireOfDay: d.firstFireOfDay,
+          ...(send ? { send } : {}),
         });
         bySession.set(d.sessionId, items);
       }
@@ -1172,6 +1174,9 @@ export const useQueueStore = create<QueueState>((set, get) => ({
 
   applyRemoteQueue: (sessionId, items, automation, originClientId, updatedAt) =>
     set((state) => {
+      // A list older than one this window already heard (a read that crossed a newer broadcast) would bring back what
+      // left the queue since, such as a prompt the Mac has sent.
+      if (typeof updatedAt === 'number' && updatedAt < (_syncedVersion.get(sessionId) ?? 0)) return state;
       // Even our own echo says which version the server stored.
       noteVersion(sessionId, updatedAt);
       // Our own echo. Applying it would be harmless data-wise but would mark
@@ -1236,6 +1241,59 @@ export const useQueueStore = create<QueueState>((set, get) => ({
       }
       return patch;
     }),
+
+  applyRemoteItem: ({ sessionId, itemId, send, updatedAt, prevUpdatedAt }) => {
+    const known = _syncedVersion.get(sessionId) ?? 0;
+    // Heard already: the answer to a send and its broadcast say the same thing.
+    if (updatedAt <= known) return;
+    const marked = (list: QueueItem[]) => list.map((it) => (it.id === itemId ? withMark(it, send) : it));
+    const base = _syncedBase.get(sessionId);
+    if (base) _syncedBase.set(sessionId, marked(base));
+    set((state) => {
+      const local = state.queues.get(sessionId);
+      if (!local?.some((it) => it.id === itemId)) return state;
+      const next = marked(local);
+      // The server holds exactly this, unless this window has changes it hasn't saved: those go out with the mark.
+      if (!hasUnsentEdits(sessionId)) _installedByRemote.set(sessionId, next);
+      return { queues: new Map(state.queues).set(sessionId, next) };
+    });
+    if (known === prevUpdatedAt) noteVersion(sessionId, updatedAt);
+    else void get().pullQueue(sessionId);
+  },
+
+  pullQueue: async (sessionId) => {
+    try {
+      const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/queue`);
+      if (!res.ok) return 'unreachable';
+      const record = (await res.json()) as Partial<ServerQueueRecord> | null;
+      if (!record || !Array.isArray(record.items)) return 'none';
+      get().applyRemoteQueue(
+        sessionId,
+        record.items as QueueItem[],
+        (record.automation ?? null) as QueueAutomationConfig | null,
+        null,
+        record.updatedAt,
+      );
+      return 'held';
+    } catch {
+      return 'unreachable';
+    }
+  },
+
+  saveNow: async (sessionId) => {
+    let end: PushEnd = 'saved';
+    // A refused save is merged with what the server holds and goes again; another writer can't keep that up for long.
+    for (let tries = 0; tries <= MAX_STALE_RETRIES && hasUnsentEdits(sessionId); tries++) {
+      end = await saveOnce(sessionId);
+      if (end === 'too-large' || end === 'lost') break;
+    }
+    if (hasUnsentEdits(sessionId)) return { state: end === 'too-large' ? 'too-large' : 'unreachable' };
+    // Never heard which version the server holds (this window has just loaded): read it, or save the first one.
+    if (!_syncedVersion.has(sessionId) && (await get().pullQueue(sessionId)) === 'none') end = await saveOnce(sessionId);
+    const version = _syncedVersion.get(sessionId);
+    if (version !== undefined) return { state: 'held', version };
+    return { state: end === 'too-large' ? 'too-large' : 'unreachable' };
+  },
 }));
 
 // ---------------------------------------------------------------------------
@@ -1396,6 +1454,7 @@ async function doPersistSessionQueue(sessionId: string, items: QueueItem[]): Pro
             historyId: item.historyId,
             disabled: item.disabled ? 1 : undefined,
             firstFireOfDay: item.firstFireOfDay,
+            send: item.send ? JSON.stringify(item.send) : undefined,
           })),
         );
       }

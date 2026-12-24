@@ -107,6 +107,9 @@ export interface DbQueueItem {
   /** Loop-only daily clamp — 'HH:MM' 24-hour local time. Loop won't fire
    *  before this clock time on any given day. Non-indexed; no schema bump. */
   firstFireOfDay?: string;
+  /** JSON-serialized QueueItemSend: what became of its last send, so a prompt the agent didn't take isn't sent again
+   *  after a reload. Non-indexed; no schema bump. */
+  send?: string;
 }
 
 export interface DbAlert {

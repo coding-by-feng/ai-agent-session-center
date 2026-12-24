@@ -94,7 +94,7 @@ describe('the resource table', () => {
       'aasc://sessions/{id}/changes': ['chat_grew'],
       'aasc://sessions/{id}/changes/{fileIndex}': ['chat_grew'],
       'aasc://sessions/{id}/terminal': [],
-      'aasc://sessions/{id}/queue': ['queue_update'],
+      'aasc://sessions/{id}/queue': ['queue_update', 'queue_item'],
       'aasc://sessions/{id}/subagents/{agentId}': ['session_update'],
       'aasc://tasks/{taskId}': [],
       // rooms_update never reaches the broadcast feed (roomsMirror sends it per device), so nothing can be pushed.

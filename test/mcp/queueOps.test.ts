@@ -746,6 +746,38 @@ describe('automation', () => {
   });
 });
 
+// The Mac sends queue items itself (Dec 24 2026, server/queueItemSend.ts) and marks them meanwhile.
+describe('a prompt the Mac is typing', () => {
+  const step = { id: 9, text: 'then' };
+  const sending = () => stateOf([item(1, { afterChain: [step], send: { id: 'x', state: 'sending', at: 1 } }), item(2)]);
+
+  it.each<[string, () => unknown]>([
+    ['edit', () => editItem(sending(), { itemId: 1, text: 'other' })],
+    ['remove', () => removeItem(sending(), { itemId: 1 })],
+    ['pause', () => setItemEnabled(sending(), { itemId: 1, enabled: false })],
+    ['schedule', () => setItemSchedule(sending(), { itemId: 1, type: 'once' }, NOW)],
+    ['start', () => fireNow(sending(), { itemId: 1 })],
+    ['add a step', () => addStep(sending(), { itemId: 1, chain: 'after', text: 'more' }, NOW)],
+    ['edit a step', () => editStep(sending(), { itemId: 1, chain: 'after', stepId: 9, text: 'more' })],
+    ['remove a step', () => removeStep(sending(), { itemId: 1, chain: 'after', stepId: 9 })],
+  ])('is BUSY for: %s', (_what, op) => {
+    expect(refusalOf(op).code).toBe('BUSY');
+  });
+
+  it('may still be moved in the queue', () => {
+    expect(idsOf(moveItem(sending(), { itemId: 1, position: 1 }).items)).toEqual([2, 1]);
+  });
+
+  it('a "not taken" goes with new words, and when it is started again', () => {
+    const lost = () => stateOf([item(1, { afterChain: [step], send: { id: 'x', state: 'not-taken', at: 1 } })]);
+    expect(editItem(lost(), { itemId: 1, text: 'other' }).items[0]).not.toHaveProperty('send');
+    expect(editStep(lost(), { itemId: 1, chain: 'after', stepId: 9, text: 'more' }).items[0]).not.toHaveProperty('send');
+    expect(fireNow(lost(), { itemId: 1 }).items[0]).toMatchObject({ forceStart: true });
+    expect(fireNow(lost(), { itemId: 1 }).items[0]).not.toHaveProperty('send');
+    expect(setItemEnabled(lost(), { itemId: 1, enabled: false }).items[0]).toHaveProperty('send');
+  });
+});
+
 describe('what is not a kind of timing or a chain', () => {
   it('is refused as INVALID, including names every object has', () => {
     for (const type of ['weekly', 'constructor', '__proto__', 'toString']) {

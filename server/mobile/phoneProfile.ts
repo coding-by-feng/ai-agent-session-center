@@ -186,6 +186,8 @@ export const PHONE_ROUTES: readonly PhoneRoute[] = [
   route('POST', '/terminals/:id/write', 'type'),
   // A prompt for a shared session's agent, typed and confirmed by the Mac (AASC-42).
   route('POST', '/sessions/:id/prompt', 'prompt'),
+  // One item of a shared session's queue, sent by the Mac now (Dec 24 2026): a prompt like any other.
+  route('POST', '/sessions/:id/queue/items/\\d+/send', 'prompt'),
   // What became of that prompt: typed and confirmed, or why not.
   route('GET', '/sessions/:id/prompt/[A-Za-z0-9._:-]+', 'allow'),
   // Answering a waiting request from its card (AASC-43): the Mac picks the keys and types

@@ -131,4 +131,29 @@ describe('session_queues table (live SQLite)', () => {
     db.deleteSessionCascade(SID);
     expect(db.getSessionQueue(SID)).toBeNull();
   });
+
+  it('follows its session to a new id, with its version, so the windows can go on saving', (ctx) => {
+    if (!db) return ctx.skip();
+    const { updatedAt } = db.upsertSessionQueue(SID, [{ id: 1 }], { autoSend: false });
+    db.migrateSessionId(SID, SID2);
+    expect(db.getSessionQueue(SID)).toBeNull();
+    expect(db.getSessionQueue(SID2)).toEqual({ sessionId: SID2, items: [{ id: 1 }], automation: { autoSend: false }, updatedAt });
+  });
+
+  it('a queue already stored under the new id stays, and the old one is kept', (ctx) => {
+    if (!db) return ctx.skip();
+    db.upsertSessionQueue(SID, [{ id: 1 }], null);
+    db.upsertSessionQueue(SID2, [{ id: 2 }], null);
+    db.migrateSessionId(SID, SID2);
+    expect(db.getSessionQueue(SID2)!.items).toEqual([{ id: 2 }]);
+    expect(db.getSessionQueue(SID)!.items).toEqual([{ id: 1 }]);
+  });
+
+  it('finds the queues with a prompt that was being sent when AASC stopped', (ctx) => {
+    if (!db) return ctx.skip();
+    db.upsertSessionQueue(SID, [{ id: 1, text: 'a', send: { id: 'x', state: 'sending', at: 1 } }], null);
+    // The words in a prompt are no mark: JSON escapes their quotes.
+    db.upsertSessionQueue(SID2, [{ id: 2, text: 'write {"state":"sending"} to the file', send: { id: 'y', state: 'not-taken', at: 1 } }], null);
+    expect(db.getQueuesBeingSent().map((q) => q.sessionId)).toEqual([SID]);
+  });
 });

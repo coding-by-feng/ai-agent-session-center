@@ -793,8 +793,8 @@ export function broadcast(data: { type: string; [key: string]: unknown }): void 
  */
 function broadcastSubject(data: { type: string; [key: string]: unknown }):
   { remoteVisible?: boolean | null } | null {
-  // queue_sent carries the head of a sent prompt (AASC-20), chat_grew that a session is busy: the same rule.
-  if (data.type === WS_TYPES.QUEUE_UPDATE || data.type === WS_TYPES.QUEUE_SENT || data.type === WS_TYPES.CHAT_GREW) {
+  // queue_sent carries the head of a sent prompt (AASC-20), queue_item and chat_grew that a session is busy: the same rule.
+  if (SESSION_ID_MESSAGES.has(data.type)) {
     const sessionId = typeof data.sessionId === 'string' ? data.sessionId : '';
     // A session that cannot be resolved (removed, archived, an id nobody has heard of, a
     // malformed message) is not visible to a remote client: for a visibility gate the
@@ -804,6 +804,11 @@ function broadcastSubject(data: { type: string; [key: string]: unknown }):
   const session = data.session as { remoteVisible?: boolean | null } | undefined;
   return session && typeof session === 'object' ? session : null;
 }
+
+/** Messages that name their session only by its id. */
+const SESSION_ID_MESSAGES: ReadonlySet<string> = new Set([
+  WS_TYPES.QUEUE_UPDATE, WS_TYPES.QUEUE_ITEM, WS_TYPES.QUEUE_SENT, WS_TYPES.CHAT_GREW,
+]);
 
 /** Stands in for a session that cannot be found: no `remoteVisible`, so hidden from remote clients. */
 const UNRESOLVED_SUBJECT: { remoteVisible?: boolean | null } = Object.freeze({});

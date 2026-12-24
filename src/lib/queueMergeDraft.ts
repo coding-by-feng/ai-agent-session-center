@@ -19,6 +19,7 @@
  */
 import type { QueueItem, QueueImageAttachment } from '@/stores/queueStore';
 import { MAX_PROMPT_IMAGES_CHARS, MAX_QUEUE_IMAGES } from './queueImageLimits';
+import { isSending } from './queueStep';
 
 /** A trailing `/command` or `$skill` token at the very end of a text. */
 const TRAILING_COMMAND = /(?:^|\s)([/$][A-Za-z][\w:.-]*)\s*$/;
@@ -33,7 +34,7 @@ export function unmergeableReason(item: QueueItem): string | null {
   if ((item.beforeChain?.length ?? 0) > 0 || (item.afterChain?.length ?? 0) > 0) {
     return 'Prompts with chain steps can’t be merged';
   }
-  if ((item.execState && item.execState !== 'idle') || item.forceStart) return 'This prompt is being sent';
+  if ((item.execState && item.execState !== 'idle') || item.forceStart || isSending(item)) return 'This prompt is being sent';
   if (LEADING_COMMAND.test(item.text)) return 'A prompt that starts with a command can’t be merged';
   return null;
 }

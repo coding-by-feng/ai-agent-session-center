@@ -131,6 +131,7 @@ const PROBLEM_WORDS: Readonly<Record<PromptProblem, string>> = {
   question: 'A question or menu is open in its terminal, so AASC pressed nothing: the person answers it first.',
   'in-box': 'The text is still in the session’s input box, unsent.',
   'not-shown': 'The text never showed in the session’s input box.',
+  'no-agent': 'No agent shows in its terminal, so AASC typed nothing.',
 };
 
 /** The route's `why`, or null for none, or for one this version doesn't know. */

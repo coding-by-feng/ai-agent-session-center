@@ -6,11 +6,13 @@
 // images it saved itself can be typed.
 //
 // Checked the way a terminal write is (POST /terminals/:id/write and the phone
-// profile's `type` rule), before anything is typed:
+// profile's `type` rule), before anything is typed (promptGate.ts, which the queue asks too):
 //   - the session must be visible to the caller: apiRouter's own /sessions/:id gate,
 //     404 for hidden and unknown alike;
 //   - its agent must be the terminal's foreground program, or the text would run in
-//     the shell underneath: 409 AGENT_NOT_RUNNING (also for an ended session);
+//     the shell underneath: 409 AGENT_NOT_RUNNING (also for an ended session). An agent opened over
+//     SSH or in tmux runs behind that program: the sender looks for it on the screen (agentPlace.ts),
+//     and a central is refused;
 //   - a session still starting (`connecting`) may be showing a dialog that fires no
 //     hook (trusting the folder): 409 agent_not_ready; so may any card whose terminal AASC
 //     has not heard a hook from (a timeout-idle CLI, a shell card the person started a CLI
@@ -43,7 +45,7 @@
 // thing: then the repeat sends it. The same key with a different prompt is a client
 // bug and gets 409 key_reused rather than a silent drop. GET with the key says what
 // became of the prompt and, when the terminal showed it, `why` it wasn't sent
-// (promptScreenGuard.ts): `question`, `in-box` or `not-shown`.
+// (promptScreenGuard.ts): `question`, `in-box`, `not-shown` or `no-agent`.
 //
 // Mounted in front of the main API router, so it applies the visibility gate itself.
 
@@ -51,72 +53,25 @@ import { createHash } from 'crypto';
 import { Router } from 'express';
 import type { Request, Response, RequestHandler } from 'express';
 import { z } from 'zod';
+import { agentPlace } from './agentPlace.js';
 import log from './logger.js';
-import { isAgentProcessName } from './mobile/phoneProfile.js';
+import { createPromptGate, sendRefusal, SENDABLE_STATUSES, type PromptGateDeps, type PromptGateSession, type PromptStopReason, type SendRails } from './promptGate.js';
 import { createPromptKeyCache, type PromptOutcome, type PromptProblem, type PromptResult, type PromptSubmitter } from './promptSubmit.js';
+import { cleanPromptText } from './promptText.js';
 import { SESSION_STATUS } from './constants.js';
-import { centralEscBook, isEscHeld } from './mcp/escHold.js';
-import { terminalHeard } from './heardTerminals.js';
-import { NOT_STARTED_ERROR, NOT_STARTED_HINT } from './mcp/ledgerReroute.js';
-import { HUMAN_ACTIVE_MS, MCP_CLIENT_PREFIX } from './mcp/policy.js';
+import { centralEscBook } from './mcp/escHold.js';
 
 /** What the route reads of a session. */
-export interface PromptRouterSession {
-  sessionId: string;
-  terminalId?: string | null;
-  status: string;
-  /** The person marked it hands-off: a central's prompt stops. */
-  handsOff?: boolean;
-  /** The person stopped its turn with Esc (sessionStore): a central's prompt stops until they prompt it again. */
-  userCancelledAt?: number | null;
-  /** `false`: startup timed out before a hook confirmed readiness; prompts are refused until Terminal recovery. */
-  startHeard?: boolean;
-  /** How the card relaunches (RECONNECT): an SSH card, or one whose launch line AASC captured. */
-  source?: string;
-  startupCommand?: string | null;
-}
+export type PromptRouterSession = PromptGateSession;
 
-/** Why a central's send was stopped by its rails: the session went hands-off, or a person took it. */
-export type PromptStopReason = 'hands-off' | 'person';
-
-export interface PromptRouterDeps {
+export interface PromptRouterDeps extends PromptGateDeps {
   /** apiRouter's /sessions/:id visibility gate. */
   requireVisibleSession: RequestHandler;
-  /** Did the request come from this Mac (requestLocality)? */
-  isLocal(req: Request): boolean;
-  /**
-   * For a remote caller, taken when its prompt is accepted: may that caller still
-   * reach the session (still shared with remote devices, its sign-in not revoked,
-   * signed out or expired)? Checked before every keystroke of the send.
-   */
-  remoteAccess(req: Request): (sessionId: string) => boolean;
-  /**
-   * Is the session still shared with other devices? For a person at a paired computer's window (`peer:`, peer
-   * control, Dec 19 2026): the call comes over loopback, so it is "this Mac" here, but the peer may type only into a
-   * session that stays shared for the whole send. Absent: not checked.
-   */
-  stillShared?(sessionId: string): boolean;
-  /** The device the request speaks for (bound to its sign-in), or '' for none. */
-  clientIdOf(req: Request): string;
-  getSession(sessionId: string): PromptRouterSession | null;
-  terminalExists(terminalId: string): boolean;
-  /** The terminal's foreground program (node-pty's process name), or null when unknown. */
-  foregroundProcess(terminalId: string): string | null;
-  /** Take or refresh the session's control baton for this device; false while another device holds it. */
-  noteControlActivity(sessionId: string, clientId: string): boolean;
-  /** May this device drive the session now? Never claims. */
-  canControl(sessionId: string, clientId: string): boolean;
-  /** Who holds the session's baton, for a refusal to name (and, for a central's send, how recently they drove it). */
-  controller(sessionId: string): { label: string; online: boolean; clientId?: string; lastActivityAt?: number; lastInputAt?: number } | null;
   /** The path of an uploaded queue image, by id, or null when it is gone. */
   resolveImage(id: string): string | null;
   submitter: Pick<PromptSubmitter, 'submit' | 'hasRoom'>;
-  /** When a central last pressed Esc in the session or its terminal; the server's book of central Escs by default. */
-  centralEscAt?(sessionId: string, terminalId: string | null): number | null;
   /** A central is about to press Esc there (its `interrupt` prompt); the server's book by default. */
   noteCentralEsc?(sessionId: string, terminalId: string | null): void;
-  /** Has AASC heard a hook from the CLI in this terminal (Ruling P4-50)? The server's heard set by default. */
-  terminalHeard?(terminalId: string): boolean;
   /**
    * Start the card's agent in a new terminal, as RECONNECT does (joining a start already under way); true once its
    * terminal is open. Absent: a person's prompt to an agent that hasn't started is refused, as before Nov 12 2026.
@@ -125,7 +80,6 @@ export interface PromptRouterDeps {
   /** How long a held prompt waits for the agent (AGENT_START_WAIT_MS), and how often it looks; tests shorten them. */
   agentStartWaitMs?: number;
   agentStartPollMs?: number;
-  now?(): number;
 }
 
 /**
@@ -158,25 +112,7 @@ export function isBarePickerCommand(text: string): boolean {
   return !!match && BARE_PICKER_COMMANDS.has(match[1].toLowerCase());
 }
 
-/** Statuses where the CLI shows a dialog: typed text would answer it. */
-const DIALOG_STATUSES: ReadonlySet<string> = new Set([SESSION_STATUS.APPROVAL, SESSION_STATUS.INPUT]);
-/** Statuses where typed text reaches the input box (a busy CLI queues it). */
-const SENDABLE_STATUSES: ReadonlySet<string> = new Set([
-  SESSION_STATUS.WAITING, SESSION_STATUS.IDLE, SESSION_STATUS.PROMPTING, SESSION_STATUS.WORKING,
-]);
-
-/**
- * The text as typed: line breaks as "\n" (a "\r" would press Enter mid-prompt),
- * no other control bytes (an Esc sequence could drive the TUI), trailing blanks
- * dropped as the phone's compose box does.
- */
-export function cleanPromptText(text: string): string {
-  return text
-    .replace(/\r\n?/g, '\n')
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\x00-\x08\x0B-\x1F\x7F-\x9F]/g, '')
-    .replace(/\s+$/, '');
-}
+export { cleanPromptText };
 
 /** A request key: what the phone names a prompt by, to retry it and to ask what became of it. */
 const PROMPT_KEY_RE = /^[A-Za-z0-9._:-]+$/;
@@ -243,9 +179,9 @@ function contentDigestOf(text: string, images: readonly string[], mode: string):
  */
 export const MAX_HELD_PER_CARD = 2;
 
-function refuse(res: Response, status: number, code: string, error: string): void {
-  res.status(status).json({ success: false, error, code });
-}
+const refuse = (res: Response, status: number, code: string, error: string): void => sendRefusal(res, { status, code, error });
+
+const railsOf = ({ mayDrive, behind }: SendRails): SendRails => ({ ...(mayDrive ? { mayDrive } : {}), ...(behind ? { behind } : {}) });
 
 export function createPromptRouter(deps: PromptRouterDeps): Router {
   const router = Router();
@@ -255,15 +191,14 @@ export function createPromptRouter(deps: PromptRouterDeps): Router {
   const heldPerCard = new Map<string, number>();
   let sends = 0;
   const now = deps.now ?? Date.now;
-  const centralEscAt = deps.centralEscAt ?? ((sessionId, terminalId) => centralEscBook.at(sessionId, terminalId));
+  const gate = createPromptGate(deps);
   const noteCentralEsc = deps.noteCentralEsc ?? ((sessionId, terminalId) => centralEscBook.note(sessionId, terminalId));
-  const heard = deps.terminalHeard ?? terminalHeard;
   const startWaitMs = deps.agentStartWaitMs ?? AGENT_START_WAIT_MS;
   const startPollMs = deps.agentStartPollMs ?? AGENT_START_POLL_MS;
   /** Is the card's agent up and listening: in front of its terminal, heard from, and in a state typing reaches? */
   const agentReady = (s: PromptRouterSession): s is PromptRouterSession & { terminalId: string } =>
     !!s.terminalId && s.status !== SESSION_STATUS.CONNECTING && SENDABLE_STATUSES.has(s.status)
-    && deps.terminalExists(s.terminalId) && isAgentProcessName(deps.foregroundProcess(s.terminalId)) && heard(s.terminalId);
+    && deps.terminalExists(s.terminalId) && agentPlace(deps.foregroundProcess(s.terminalId)) !== 'none' && gate.heard(s.terminalId);
   /**
    * A held prompt's wait: start the card when asked, then look until its agent is ready. Answers the card as it is
    * then (its id may have changed: term-* re-keys to the CLI's), or null when it ended, vanished or took too long.
@@ -295,31 +230,7 @@ export function createPromptRouter(deps: PromptRouterDeps): Router {
       ...record, state: result.outcome, retryable, why: result.why ?? null, stoppedBy: result.outcome === 'stopped' ? stoppedBy : null,
     });
   };
-  /**
-   * Did a person (not a central) give the session input less than HUMAN_ACTIVE_MS ago? Input only (`lastInputAt`), as
-   * the policy's rule: a resize, a focus report or the terminal's own replies are not a person driving it.
-   */
-  const personActive = (sessionId: string): boolean => {
-    const holder = deps.controller(sessionId);
-    return typeof holder?.clientId === 'string' && !holder.clientId.startsWith(MCP_CLIENT_PREFIX)
-      && typeof holder.lastInputAt === 'number' && now() - holder.lastInputAt < HUMAN_ACTIVE_MS;
-  };
-  /**
-   * A central's rails, checked before every keystroke of its send: false once the session is hands-off, a person
-   * drove it, or the person stopped it with Esc. `stoppedBy` says which stopped it.
-   */
-  const centralRails = (): { mayDrive: (sessionId: string) => boolean; stoppedBy: () => PromptStopReason | null } => {
-    let reason: PromptStopReason | null = null;
-    const mayDrive = (sessionId: string): boolean => {
-      const s = deps.getSession(sessionId);
-      if (s?.handsOff === true) reason = 'hands-off';
-      else if (personActive(sessionId)) reason = 'person';
-      else if (s && isEscHeld(s.userCancelledAt, centralEscAt(s.sessionId, s.terminalId ?? null))) reason = 'person';
-      else return true;
-      return false;
-    };
-    return { mayDrive, stoppedBy: () => reason };
-  };
+  const callerName = (req: Request): string => (deps.isLocal(req) ? 'this Mac' : `device ${deps.clientIdOf(req).slice(0, 8)}`);
   // Does this key belong to the session the caller named? Either the id it was sent
   // with, or the same session after a re-key (term-* → the CLI's id).
   const belongsTo = (record: KeyRecord, sessionParam: string): boolean => {
@@ -343,16 +254,9 @@ export function createPromptRouter(deps: PromptRouterDeps): Router {
       return;
     }
     const sessionParam = str(req.params.id);
-    const remote = !deps.isLocal(req);
-    const clientId = remote ? deps.clientIdOf(req) : '';
-    if (remote && (!clientId || !deps.noteControlActivity(session.sessionId, clientId))) {
-      const holder = deps.controller(session.sessionId);
-      res.status(423).json({
-        success: false,
-        error: 'This device was not recognised. Reload it and try again.',
-        code: 'control_held',
-        driver: holder ? { label: holder.label, online: holder.online } : null,
-      });
+    const held = gate.claim(req, session);
+    if (held) {
+      sendRefusal(res, held);
       return;
     }
     const accepted: Accepted = { success: true, data: { accepted: true, key: p.key } };
@@ -368,11 +272,9 @@ export function createPromptRouter(deps: PromptRouterDeps): Router {
       if (left > 0) heldPerCard.set(card, left);
       else heldPerCard.delete(card);
     };
-    const reachable = remote ? deps.remoteAccess(req) : null;
-    // A paired computer's person (`peer:`): the session must still be shared once its agent has started.
-    const peerShared = !remote && deps.stillShared && deps.clientIdOf(req).startsWith('peer:') ? deps.stillShared : null;
+    const rails = gate.railsFor(req);
     const short = session.sessionId.slice(0, 8);
-    log.info('prompt', `Prompt for ${short} held until its agent starts${p.start ? ' (starting it)' : ''}, from ${remote ? `device ${clientId.slice(0, 8)}` : 'this Mac'}`);
+    log.info('prompt', `Prompt for ${short} held until its agent starts${p.start ? ' (starting it)' : ''}, from ${callerName(req)}`);
     void (async () => {
       const ready = await awaitAgent(session.sessionId, p.start, req);
       if (!ready) {
@@ -380,15 +282,8 @@ export function createPromptRouter(deps: PromptRouterDeps): Router {
         settle(p.key, sendId, { outcome: 'failed', typed: false }, null);
         return;
       }
-      if (reachable && !(deps.canControl(ready.sessionId, clientId) && reachable(ready.sessionId))) {
-        settle(p.key, sendId, { outcome: 'stopped', typed: false }, null);
-        return;
-      }
-      if (peerShared && !peerShared(ready.sessionId)) {
-        settle(p.key, sendId, { outcome: 'stopped', typed: false }, null);
-        return;
-      }
-      if (!deps.submitter.hasRoom(ready.terminalId)) {
+      // Its caller may have lost the session while the agent started.
+      if (rails.mayDrive?.(ready.sessionId) === false || !deps.submitter.hasRoom(ready.terminalId)) {
         settle(p.key, sendId, { outcome: 'stopped', typed: false }, null);
         return;
       }
@@ -398,8 +293,7 @@ export function createPromptRouter(deps: PromptRouterDeps): Router {
         text: p.text,
         imagePaths: p.imagePaths,
         mode: 'now',
-        ...(reachable ? { mayDrive: (sessionId: string) => deps.canControl(sessionId, clientId) && reachable(sessionId) } : {}),
-        ...(peerShared ? { mayDrive: peerShared } : {}),
+        ...railsOf(rails),
       });
       settle(p.key, sendId, result, null);
     })().catch((err: unknown) => {
@@ -461,67 +355,21 @@ export function createPromptRouter(deps: PromptRouterDeps): Router {
     }
 
     // A person's prompt to an agent that hasn't started is held, and the card started if it has no terminal.
-    const fromCentral = deps.clientIdOf(req).startsWith(MCP_CLIENT_PREFIX);
     const noTerminal = !session.terminalId || !deps.terminalExists(session.terminalId);
     const canStart = noTerminal && session.status !== SESSION_STATUS.ENDED
       && (session.source === 'ssh' || !!session.startupCommand);
-    const hold = !!deps.startAgent && !fromCentral && (session.status === SESSION_STATUS.CONNECTING || canStart);
+    const hold = !!deps.startAgent && !gate.isCentral(req) && (session.status === SESSION_STATUS.CONNECTING || canStart);
     if (hold) {
       holdAndSend(req, res, session, { text, imagePaths: imagePaths as string[], key, digest, contentDigest, start: canStart });
       return;
     }
 
-    if (session.status === SESSION_STATUS.CONNECTING) {
-      refuse(res, 409, 'agent_not_ready', 'The agent is still starting; try again in a moment');
+    const refused = gate.refusal(req, session, { mode }) ?? gate.claim(req, session);
+    if (refused) {
+      sendRefusal(res, refused);
       return;
     }
-    // Its CLI may be showing a question that fires no hook (its folder-trust prompt), where a central's text would
-    // answer it. Every mode: an interrupt's Esc would answer it too. Positive (Ruling P4-50): the terminal must have
-    // been heard, whatever the card's command. A person can recover through the terminal; Chat below also refuses
-    // a startup explicitly marked unconfirmed, while keeping the central's stronger heard-terminal rule.
-    const unheard = session.startHeard === false || (!!session.terminalId && !heard(session.terminalId));
-    if (unheard && deps.clientIdOf(req).startsWith(MCP_CLIENT_PREFIX)) {
-      res.status(409).json({ success: false, error: `${NOT_STARTED_ERROR} ${NOT_STARTED_HINT}`, code: 'not_started', hint: NOT_STARTED_HINT });
-      return;
-    }
-    const terminalId = session.terminalId ?? null;
-    if (!terminalId || session.status === SESSION_STATUS.ENDED || !deps.terminalExists(terminalId)
-      || !isAgentProcessName(deps.foregroundProcess(terminalId))) {
-      refuse(res, 409, 'AGENT_NOT_RUNNING', 'The agent is not running in this session’s terminal');
-      return;
-    }
-    if (session.startHeard === false) {
-      refuse(res, 409, 'agent_not_ready', 'Agent startup was not confirmed. Open Terminal to recover the session');
-      return;
-    }
-    if (DIALOG_STATUSES.has(session.status)) {
-      if (mode === 'now') {
-        refuse(res, 409, 'awaiting_answer', 'The agent is waiting for an answer; answer it or interrupt');
-        return;
-      }
-    } else if (!SENDABLE_STATUSES.has(session.status)) {
-      refuse(res, 409, 'agent_not_ready', 'The agent can’t take a prompt right now');
-      return;
-    }
-
-    if (!deps.submitter.hasRoom(terminalId)) {
-      refuse(res, 409, 'busy', 'Another prompt is already waiting to be typed here; try again in a moment');
-      return;
-    }
-
-    // Last, because it takes the baton: a refused request must not.
-    const remote = !deps.isLocal(req);
-    const clientId = remote ? deps.clientIdOf(req) : '';
-    if (remote && (!clientId || !deps.noteControlActivity(session.sessionId, clientId))) {
-      const holder = deps.controller(session.sessionId);
-      res.status(423).json({
-        success: false,
-        error: 'This device was not recognised. Reload it and try again.',
-        code: 'control_held',
-        driver: holder ? { label: holder.label, online: holder.online } : null,
-      });
-      return;
-    }
+    const terminalId = session.terminalId as string;
 
     const accepted: Accepted = { success: true, data: { accepted: true, key } };
     const sendId = ++sends;
@@ -530,24 +378,19 @@ export function createPromptRouter(deps: PromptRouterDeps): Router {
       held: false, contentDigest,
     });
     res.status(202).json(accepted);
-    const reachable = remote ? deps.remoteAccess(req) : null;
-    const rails = !remote && deps.clientIdOf(req).startsWith(MCP_CLIENT_PREFIX) ? centralRails() : null;
-    const stillShared = deps.stillShared;
-    const peer = !remote && stillShared && deps.clientIdOf(req).startsWith('peer:') ? stillShared : null;
+    const rails = gate.railsFor(req);
     // Its own Esc's cancel stamp lands after this: it is the central's, not the person's.
-    if (rails && mode === 'interrupt') noteCentralEsc(session.sessionId, terminalId);
+    if (gate.isCentral(req) && mode === 'interrupt') noteCentralEsc(session.sessionId, terminalId);
 
-    log.info('prompt', `Prompt for ${session.sessionId.slice(0, 8)} accepted (${mode}, ${imagePaths.length} image(s)) from ${remote ? `device ${clientId.slice(0, 8)}` : 'this Mac'}`);
+    log.info('prompt', `Prompt for ${session.sessionId.slice(0, 8)} accepted (${mode}, ${imagePaths.length} image(s)) from ${callerName(req)}`);
     deps.submitter.submit({
       sessionId: session.sessionId,
       terminalId,
       text,
       imagePaths: imagePaths as string[],
       mode,
-      ...(reachable ? { mayDrive: (sessionId: string) => deps.canControl(sessionId, clientId) && reachable(sessionId) } : {}),
-      ...(rails ? { mayDrive: rails.mayDrive } : {}),
-      ...(peer ? { mayDrive: peer } : {}),
-    }).then((result) => settle(key, sendId, result, rails?.stoppedBy() ?? null)).catch((err: unknown) => {
+      ...railsOf(rails),
+    }).then((result) => settle(key, sendId, result, rails.stoppedBy())).catch((err: unknown) => {
       settle(key, sendId, { outcome: 'failed', typed: true }, null);
       log.error('prompt', `Prompt for ${session.sessionId.slice(0, 8)} failed: ${err instanceof Error ? err.message : String(err)}`);
     });

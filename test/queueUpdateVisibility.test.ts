@@ -180,4 +180,17 @@ describe('chat_grew', () => {
     expect(remote.received(WS_TYPES.CHAT_GREW).map((m) => m.sessionId)).toEqual(['qv-shared']);
     expect(local.received(WS_TYPES.CHAT_GREW)).toHaveLength(3);
   });
+
+  it('queue_item (one item is being sent) follows the same rule', () => {
+    const change = (sessionId: string) => ({
+      type: WS_TYPES.QUEUE_ITEM, sessionId, itemId: 1, send: { id: 'x', state: 'sending', at: 1 }, updatedAt: 2, prevUpdatedAt: 1,
+    });
+    const local = connect(LOCAL);
+    const remote = connect(REMOTE);
+    for (const id of ['qv-private', 'qv-does-not-exist']) ws.broadcast(change(id));
+    expect(remote.received(WS_TYPES.QUEUE_ITEM)).toHaveLength(0);
+    expect(local.received(WS_TYPES.QUEUE_ITEM)).toHaveLength(2);
+    ws.broadcast(change('qv-shared'));
+    expect(remote.received(WS_TYPES.QUEUE_ITEM)).toHaveLength(1);
+  });
 });

@@ -25,14 +25,22 @@ function renumber(items: readonly unknown[]): unknown[] {
   return items.map((item, position) => (item && typeof item === 'object' ? { ...(item as Item), position } : item));
 }
 
-export function applyQueueOp(items: readonly unknown[], op: QueueOp): { ok: true; items: unknown[] } | { ok: false } {
+/** Is this computer typing the item now (server/queueItemSend.ts)? */
+const isSending = (item: Item): boolean => (item.send as { state?: unknown } | undefined)?.state === 'sending';
+
+/** `busy`: the item is being typed into the agent, so its words can't change any more. */
+export function applyQueueOp(items: readonly unknown[], op: QueueOp): { ok: true; items: unknown[] } | { ok: false; busy?: true } {
   const list = ordered(items);
   const at = list.findIndex((item) => idOf(item) === op.itemId);
   if (at < 0) return { ok: false };
   const item = list[at] as Item;
   switch (op.op) {
-    case 'edit':
-      return { ok: true, items: renumber(list.map((x, i) => (i === at ? { ...item, text: op.text } : x))) };
+    case 'edit': {
+      if (isSending(item)) return { ok: false, busy: true };
+      // Other words: a "not taken" was about the old ones.
+      const { send: _send, ...rest } = item;
+      return { ok: true, items: renumber(list.map((x, i) => (i === at ? { ...rest, text: op.text } : x))) };
+    }
     case 'pause':
       return { ok: true, items: renumber(list.map((x, i) => (i === at ? { ...item, disabled: op.paused } : x))) };
     case 'remove':

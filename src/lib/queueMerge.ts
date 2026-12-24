@@ -33,7 +33,11 @@
  *     one window while its text is being edited in another, and keeping either
  *     side's whole copy would throw the other's change away.
  *   - An item only this window has, and base never had, is its own pending add:
- *     kept, after the remote items.
+ *     kept, after the remote items. Unless the Mac marked it (`send`): then the Mac
+ *     had it, and it is gone because the agent took it or a person removed it.
+ *   - The Mac's mark (`send`, server/queueItemSend.ts) is always the remote's: only
+ *     the Mac sets it. A window can only have taken that same mark off, by changing
+ *     the item.
  *
  * It is NOT a protocol. Two pushes that are on the wire at the same moment are
  * still resolved by whichever the server handles last; this only covers the long
@@ -48,12 +52,13 @@ import type { QueueAutomationConfig, QueueItem } from '@/stores/queueStore';
 /**
  * Fields that do not make an item "changed". `position` is the item's place in the
  * list, which the merge decides; `sessionId` is the key the list lives under, which
- * differs only when a window has re-keyed the session first.
+ * differs only when a window has re-keyed the session first; `send` has a rule of its
+ * own (`mergedMark`).
  */
-const IGNORED_FIELDS: ReadonlySet<string> = new Set(['position', 'sessionId']);
+const IGNORED_FIELDS: ReadonlySet<string> = new Set(['position', 'sessionId', 'send']);
 
 /** Structural equality for JSON-shaped values; an `undefined` field equals an absent one. */
-function sameValue(a: unknown, b: unknown): boolean {
+export function sameValue(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
   if (Array.isArray(a) || Array.isArray(b)) {
@@ -107,17 +112,32 @@ export function mergeAutomation(
   return sameValue(merged, local) ? mine : (merged as unknown as QueueAutomationConfig);
 }
 
+/** `item` with this mark, or with none. */
+export function withMark(item: QueueItem, send: QueueItem['send'] | null): QueueItem {
+  const next = { ...item };
+  if (send) next.send = send;
+  else delete next.send;
+  return next;
+}
+
+/** The mark both copies come to: the remote's, unless this window took that very mark off by changing the item. */
+function mergedMark(before: QueueItem | undefined, mine: QueueItem, theirs: QueueItem): QueueItem['send'] {
+  const takenOff = !!before?.send && !mine.send && theirs.send?.id === before.send.id && theirs.send.state === before.send.state;
+  return takenOff ? undefined : theirs.send;
+}
+
 /**
  * The one item both sides hold. `before` is its copy in base, if base had one: with
  * none there is nothing to say which side changed what, and this window's copy is the
  * one carrying the edits it is trying not to lose.
  */
 function mergeItem(before: QueueItem | undefined, mine: QueueItem, theirs: QueueItem): QueueItem {
-  if (!before) return mine;
+  const send = mergedMark(before, mine, theirs);
+  if (!before) return sameValue(mine.send, send) ? mine : withMark(mine, send);
   const mineChanged = changedFields(before, mine);
-  if (mineChanged.length === 0) return theirs;
+  if (mineChanged.length === 0) return sameValue(theirs.send, send) ? theirs : withMark(theirs, send);
 
-  const merged = { ...theirs } as unknown as Record<string, unknown>;
+  const merged = withMark(theirs, send) as unknown as Record<string, unknown>;
   const local = mine as unknown as Record<string, unknown>;
   for (const key of mineChanged) {
     // A field this window cleared is cleared in the result too, not left at the remote's value.
@@ -157,8 +177,8 @@ export function mergeQueueItems(
 
   for (const mine of local) {
     if (remoteIds.has(mine.id)) continue;
-    // Base had it and remote does not: the remote removed it, and that wins.
-    if (baseById.has(mine.id)) continue;
+    // Base had it and remote does not: the remote removed it, and that wins. The same for one the Mac marked.
+    if (baseById.has(mine.id) || mine.send) continue;
     merged.push(mine);
   }
 

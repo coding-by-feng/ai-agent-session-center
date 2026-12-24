@@ -136,10 +136,12 @@ export function createPeerQueueDeps(): PeerQueueDeps {
     async update(sessionId, change) {
       // db.js opens SQLite when it loads: loaded on first use, so importing this module stays cheap. From the read to
       // the write below nothing is awaited, so no other save lands between them.
-      const db = await import('../db.js');
+      const [db, { serverQueueSender }] = await Promise.all([import('../db.js'), import('../queueItemSend.js')]);
       const current = db.getSessionQueue(sessionId);
-      const items = change(current?.items ?? []);
-      if (items === null) return false;
+      const changed = change(current?.items ?? []);
+      if (changed === null) return false;
+      // Taking out a prompt that is being sent stops its keystrokes.
+      const items = serverQueueSender()?.heal(sessionId, changed, true).items ?? changed;
       const record = db.upsertSessionQueue(sessionId, items, current?.automation ?? null);
       void import('../wsManager.js').then(({ broadcast }) => broadcast({
         type: WS_TYPES.QUEUE_UPDATE, sessionId, items: record.items, automation: record.automation, updatedAt: record.updatedAt, originClientId: null,

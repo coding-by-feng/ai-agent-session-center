@@ -425,6 +425,7 @@ export function createPeerControlRouter(deps: PeerControlRouterDeps): Router {
         try {
           const saved = await q.update(found.sessionId, (items) => {
             const changed = applyQueueOp(items, op);
+            if (!changed.ok && changed.busy) throw new Error('that prompt is being sent');
             return changed.ok ? changed.items : null;
           });
           if (!saved) {

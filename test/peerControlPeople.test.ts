@@ -241,6 +241,21 @@ describe('queue items, in place', () => {
     expect(call).not.toHaveBeenCalled();
   });
 
+  it('a prompt this computer is typing keeps its words; one that wasn’t taken gets new ones', () => {
+    const items = [
+      { id: 1, text: 'a', position: 0, send: { id: 'x', state: 'sending', at: 1 } },
+      { id: 2, text: 'b', position: 1, send: { id: 'y', state: 'not-taken', at: 1 } },
+    ];
+    expect(applyQueueOp(items, { op: 'edit', itemId: 1, text: 'other' })).toEqual({ ok: false, busy: true });
+    expect(applyQueueOp(items, { op: 'edit', itemId: 2, text: 'other' })).toEqual({ ok: true, items: [items[0], { id: 2, text: 'other', position: 1 }] });
+    expect(applyQueueOp(items, { op: 'remove', itemId: 1 })).toMatchObject({ ok: true, items: [{ id: 2 }] });
+  });
+
+  it('editing the prompt that is being sent is refused, not "not found"', async () => {
+    queues.set('aaaaaaaa-1111', [{ id: 1, text: 'a', position: 0, send: { id: 'x', state: 'sending', at: 1 } }]);
+    expect((await act({ action: 'queue_edit', args: { itemId: 1, text: 'uno' } })).status).toBe(409);
+  });
+
   it('applyQueueOp never changes the list it was given', () => {
     const items = [{ id: 1, text: 'a', position: 0 }, { id: 2, text: 'b', position: 1 }];
     const snapshot = JSON.stringify(items);

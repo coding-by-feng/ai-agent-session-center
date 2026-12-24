@@ -177,6 +177,9 @@ export const WS_TYPES = {
    *  full items + automation so a receiver needs no follow-up fetch, plus the
    *  originating device id so the sender can ignore its own echo. */
   QUEUE_UPDATE: 'queue_update',
+  /** Server -> clients: one queue item's mark changed (being sent, or not taken). Small: the whole list, which can
+   *  carry megabytes of photos, stays home. Gated like queue_update. */
+  QUEUE_ITEM: 'queue_item',
   /** The prompt queue sent a prompt (AASC-20): the CONVERSATION badge record, per session. */
   QUEUE_SENT: 'queue_sent',
   /** Server -> clients: a session's transcript grew while a phone reads its chat (Oct 22 2026).

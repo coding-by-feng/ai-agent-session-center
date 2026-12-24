@@ -40,6 +40,11 @@
 //     word), are cleared first, or two prompts would go as one. Anyone else's words are left as they are.
 // A CLI without a reader keeps the schedule above.
 //
+// An agent opened over SSH or inside tmux runs behind that program (agentPlace.ts): the screen says whether it is still
+// there before anything is typed, and a shell waiting for a command gets nothing.
+//
+// `enter: false` (the queue with Auto-Enter off) only types: the person reads it and presses Enter.
+//
 // A slash command the CLI does not have is the exception that IS noticed (Nov 19 2026): Claude Code
 // answers `Unknown command: /name`, fires no hook and empties the input box, so the words typed
 // after the name are gone while the phone was told "Sent". The Mac listens to the terminal's output
@@ -86,6 +91,9 @@ export const INTERRUPT_CANCEL_GRACE_MS = 5_000;
  * retry), so it fires only when the one before is parked behind a long turn.
  */
 export const PREVIOUS_PROMPT_WAIT_MS = 90_000;
+/** How long an agent behind ssh or tmux may take to show itself, and how often the Mac looks for it. */
+export const BEHIND_WAIT_MS = 3_000;
+const BEHIND_LOOK_MS = 500;
 
 /** After a slash command (never confirmed), the next prompt waits for a hook or this long. */
 export const SLASH_SETTLE_MS = 3_000;
@@ -170,8 +178,9 @@ export type PromptOutcome = 'submitted' | 'unconfirmed' | 'unknown-command' | 's
  * - question   a question, menu or panel is open there
  * - in-box     its text is still in the input box
  * - not-shown  its text never showed up in the input box
+ * - no-agent   the agent behind ssh or tmux isn't there: a shell is waiting for a command
  */
-export type PromptProblem = 'question' | 'in-box' | 'not-shown';
+export type PromptProblem = 'question' | 'in-box' | 'not-shown' | 'no-agent';
 
 /** How a send ended, and whether any of its text reached the terminal. */
 export interface PromptResult {
@@ -215,6 +224,12 @@ export interface PromptSubmitDeps {
   look?(terminalId: string): Promise<ScreenLook | null>;
   /** Empty the agent's input box; false when it still holds text (inputBoxCapture.clearInputBox). */
   clearInput?(terminalId: string): Promise<boolean>;
+  /** Has a hook ever come from this terminal? One that never sent any says nothing by staying quiet. Yes when absent. */
+  terminalHeard?(terminalId: string): boolean;
+  /** Is a program in front of the terminal that shows another one (ssh, tmux; agentPlace.ts)? Never when absent. */
+  isCarried?(terminalId: string): boolean;
+  /** What such a terminal shows: its agent, a shell waiting for a command, or neither. */
+  seeBehind?(terminalId: string): Promise<'agent' | 'shell' | 'unclear'>;
 }
 
 export interface PromptRequest {
@@ -225,6 +240,13 @@ export interface PromptRequest {
   /** Absolute paths of uploaded images, typed under the text as the queue does. */
   imagePaths?: readonly string[];
   mode: PromptMode;
+  /** False: only type it, for the person to read and send. It ends `unconfirmed`. */
+  enter?: boolean;
+  /**
+   * May its agent run behind ssh or tmux? `seen`: only while the screen shows it (a phone, which must never reach a
+   * shell). `likely`: also when the screen can't tell, but never at a shell prompt. Absent: only in front.
+   */
+  behind?: 'seen' | 'likely';
   /** May the requesting device still drive the session? Checked before every keystroke. */
   mayDrive?: (sessionId: string) => boolean;
 }
@@ -233,6 +255,12 @@ export interface PromptSubmitter {
   /** Is there room for one more prompt on this terminal (none waiting behind the one in progress)? */
   hasRoom(terminalId: string): boolean;
   submit(req: PromptRequest): Promise<PromptResult>;
+  /**
+   * Is something in the way of a prompt there right now: a question on the screen, or a shell where the agent was? Types
+   * nothing. The queue asks before it shows an item as being sent. Null too while another prompt is under way: this one
+   * would wait for it.
+   */
+  inTheWay(req: Pick<PromptRequest, 'terminalId' | 'behind'>): Promise<PromptProblem | null>;
   /**
    * An `interrupt` prompt's Esc, alone: pressed only while the session still runs in that terminal, mid-turn or at
    * a dialog (which it declines), with its agent in front; then waits, at most INTERRUPT_WAIT_MS, for the turn to
@@ -285,9 +313,24 @@ export function createPromptSubmitter(deps: PromptSubmitDeps): PromptSubmitter {
     return session && session.terminalId === req.terminalId ? session : null;
   }
 
-  /** May the requesting device still drive it, and is its agent still in front? */
+  /** May the requesting device still drive it, and is its agent still in front (or behind ssh or tmux, when it may be)? */
   function stillOurs(req: PromptRequest, session: PromptSessionView): boolean {
-    return deps.isAgentForeground(req.terminalId) && (!req.mayDrive || req.mayDrive(session.sessionId));
+    const there = deps.isAgentForeground(req.terminalId) || (!!req.behind && deps.isCarried?.(req.terminalId) === true);
+    return there && (!req.mayDrive || req.mayDrive(session.sessionId));
+  }
+
+  /** Behind ssh or tmux only the screen says whether the agent is still there: a shell would run the text. */
+  async function agentGone({ terminalId, behind }: Pick<PromptRequest, 'terminalId' | 'behind'>): Promise<boolean> {
+    const from = Date.now();
+    while (behind && !deps.isAgentForeground(terminalId)) {
+      const seen = (await deps.seeBehind?.(terminalId)) ?? 'unclear';
+      if (seen === 'shell') return true;
+      if (seen === 'agent' || behind === 'likely') return false;
+      // It may be drawing its box.
+      if (Date.now() - from >= BEHIND_WAIT_MS) return true;
+      await sleep(BEHIND_LOOK_MS);
+    }
+    return false;
   }
 
   /** Is a keystroke now safe: the session in its terminal, no dialog open, the agent in front, ours to drive? */
@@ -297,7 +340,8 @@ export function createPromptSubmitter(deps: PromptSubmitDeps): PromptSubmitter {
   }
 
   const screen = createScreenGuard({
-    write: deps.write, look: deps.look, clearInput: deps.clearInput, onTerminalHook: deps.onTerminalHook, current, stillOurs, mayType,
+    write: deps.write, look: deps.look, clearInput: deps.clearInput, onTerminalHook: deps.onTerminalHook, terminalHeard: deps.terminalHeard,
+    current, stillOurs, mayType,
     cancelGraceMs: INTERRUPT_CANCEL_GRACE_MS,
   });
 
@@ -489,7 +533,8 @@ export function createPromptSubmitter(deps: PromptSubmitDeps): PromptSubmitter {
     try {
       if (!deps.write(terminalId, typed)) return false;
       progress.typed = true;
-      screen.noteTyped(req);
+      // Text left for the person to send is theirs from here: the next prompt must not clear it.
+      if (req.enter !== false) screen.noteTyped(req);
       await sleep(submitDelayFor(imagePaths.length, typed.length));
       // Still taking the pastes in? Wait for a quiet terminal, within the cap.
       while (long) {
@@ -510,10 +555,15 @@ export function createPromptSubmitter(deps: PromptSubmitDeps): PromptSubmitter {
     // Checked again before each keystroke: an interrupt or a previous prompt may have
     // waited seconds, and the pause before Enter is one or two more.
     if (!mayType(req)) return { outcome: 'stopped' };
+    if (req.behind && !deps.isAgentForeground(terminalId)) {
+      if (await agentGone(req)) return { outcome: 'stopped', why: 'no-agent' };
+      if (!mayType(req)) return { outcome: 'stopped' };
+    }
     const start = deps.look ? await screen.beforeTyping(req) : 'blind';
     if (typeof start === 'object') return start;
     if (start === 'enter') progress.typed = true;
     else if (!(await typeAndSettle(req, progress))) return { outcome: 'failed' };
+    if (req.enter === false) return { outcome: 'unconfirmed' };
     // A dialog that opened meanwhile would take this Enter as its answer.
     if (!mayType(req)) return { outcome: 'stopped' };
     let seen = start === 'enter';
@@ -610,6 +660,11 @@ export function createPromptSubmitter(deps: PromptSubmitDeps): PromptSubmitter {
   return {
     hasRoom: (terminalId) => (lines.get(terminalId)?.length ?? 0) < MAX_PER_TERMINAL,
     submit,
+    inTheWay: async (req) => {
+      if (lines.has(req.terminalId)) return null;
+      if (await agentGone(req)) return 'no-agent';
+      return (await screen.menuOpen(req.terminalId)) ? 'question' : null;
+    },
     interrupt: (target) =>
       interrupt({ sessionId: target.sessionId, terminalId: target.terminalId, text: '', mode: 'interrupt' }, target.beforeEsc),
   };

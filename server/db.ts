@@ -165,13 +165,14 @@ db.exec(`
   -- a full list on the other. This table is the shared source of truth.
   --
   -- items and automation are stored as JSON documents rather than normalized
-  -- columns ON PURPOSE: the server performs no logic on queue items (the
-  -- scheduler is entirely client-side), so it is pure transport+storage.
+  -- columns ON PURPOSE. The windows decide when an item goes; the server only
+  -- sends the one it is asked to and moves it on (server/queueItemSend.ts,
+  -- Dec 24 2026), with the client's own type (src/types/queue.ts).
   -- Normalizing would mean mirroring ~18 QueueItem fields here and keeping
-  -- them in lockstep with the client type forever, where a missed field
-  -- silently drops user data. A JSON blob carries new fields for free and
-  -- cannot drift. (No backticks in this comment — it sits inside a JS
-  -- template literal, where one would terminate the SQL string early.)
+  -- them in lockstep with that type forever, where a missed field silently
+  -- drops user data. A JSON blob carries new fields for free and cannot
+  -- drift. (No backticks in this comment — it sits inside a JS template
+  -- literal, where one would terminate the SQL string early.)
   CREATE TABLE IF NOT EXISTS session_queues (
     session_id TEXT PRIMARY KEY,
     items TEXT NOT NULL,
@@ -384,6 +385,8 @@ const stmts = {
   // ---- Shared per-session prompt queue ----
   getSessionQueue: db.prepare('SELECT * FROM session_queues WHERE session_id = ?'),
   getAllSessionQueues: db.prepare('SELECT * FROM session_queues'),
+  getQueuesBeingSent: db.prepare(`SELECT * FROM session_queues WHERE items LIKE '%"state":"sending"%'`),
+  moveSessionQueue: db.prepare('UPDATE OR IGNORE session_queues SET session_id = ? WHERE session_id = ?'),
   upsertSessionQueue: db.prepare(`
     INSERT INTO session_queues (session_id, items, automation, updated_at)
     VALUES (@session_id, @items, @automation, @updated_at)
@@ -710,7 +713,7 @@ export function deleteNoteMediaRow(id: string): void {
 
 // ---- Shared per-session prompt queue -------------------------------------
 //
-// The server stores these as opaque JSON and never inspects them — see the
+// Stored as opaque JSON: nothing in this file looks inside an item — see the
 // `session_queues` table comment for why that is deliberate rather than lazy.
 
 export function getSessionQueue(sessionId: string): SessionQueueRecord | null {
@@ -720,6 +723,12 @@ export function getSessionQueue(sessionId: string): SessionQueueRecord | null {
 /** Every stored queue, for a client's one-shot hydration on connect. */
 export function getAllSessionQueues(): SessionQueueRecord[] {
   const rows = stmts.getAllSessionQueues.all() as SessionQueueRow[];
+  return rows.map(decodeQueueRow).filter((r): r is SessionQueueRecord => r !== null);
+}
+
+/** The queues with an item marked as being sent: at startup, the ones a restart cut off (queueItemSend.ts `sweep`). */
+export function getQueuesBeingSent(): SessionQueueRecord[] {
+  const rows = stmts.getQueuesBeingSent.all() as SessionQueueRow[];
   return rows.map(decodeQueueRow).filter((r): r is SessionQueueRecord => r !== null);
 }
 
@@ -1097,6 +1106,10 @@ export const migrateSessionId: (oldId: string, newId: string) => void = db.trans
   db.prepare('UPDATE notes SET session_id = ? WHERE session_id = ?').run(newId, oldId);
   moveSessionLaunch(oldId, newId);
   moveFamily(oldId, newId);
+  // The queue follows, with its version, so the windows go on saving the list they have (Dec 24 2026: a queued `/clear`
+  // changes the id while its item is being sent). A queue already stored under the new id stays, and so does the old
+  // one: a window carries its own list over (queueStore.migrateSession).
+  stmts.moveSessionQueue.run(newId, oldId);
 
   // Resolve the parent `sessions` row too — without this the old row is
   // orphaned in history (stale status, ever-growing duration, 0 prompts/tools

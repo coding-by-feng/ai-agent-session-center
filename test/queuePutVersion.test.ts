@@ -7,7 +7,7 @@
 // current list, and changes nothing.
 import express from 'express';
 import { createServer, type Server } from 'http';
-import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 
 const mem = vi.hoisted(() => ({
   queues: new Map<string, { items: unknown[]; automation: unknown; updatedAt: number }>(),
@@ -121,5 +121,50 @@ describe('PUT /sessions/:id/queue with a base version', () => {
   it('refuses a base that is not a whole number', async () => {
     const res = await put('qv', { items: [], automation: null, originClientId: 'phone:1', baseUpdatedAt: 'yesterday' });
     expect(res.status).toBe(400);
+  });
+});
+
+// The Mac sends queue items itself (Dec 24 2026, queueItemSend.ts): a window's list may have been built before a prompt
+// was marked, or before the agent took it.
+describe('PUT /sessions/:id/queue while the Mac sends from it', () => {
+  const heard = async () => {
+    const ws = await import('../server/wsManager.js');
+    return vi.spyOn(ws, 'broadcast').mockImplementation(() => {});
+  };
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    (await import('../server/queueItemSend.js')).setServerQueueSender(null);
+  });
+
+  it('stores the list as the sender puts it right, and tells the window that saved it', async () => {
+    const { setServerQueueSender } = await import('../server/queueItemSend.js');
+    const heal = vi.fn((_id: string, items: readonly unknown[], _current: boolean) => ({ items: items.slice(1), changed: true }));
+    setServerQueueSender({ heal } as never);
+    const broadcast = await heard();
+    mem.queues.set('qv', { items: [item(1), item(2)], automation: null, updatedAt: 1000 });
+    const res = await put('qv', { items: [item(1), item(2)], automation: null, originClientId: 'mac:1', baseUpdatedAt: 1000 });
+    expect(heal).toHaveBeenCalledWith('qv', [item(1), item(2)], true);
+    expect(res.json).toMatchObject({ ok: true, items: [item(2)] });
+    expect(mem.queues.get('qv')!.items).toEqual([item(2)]);
+    expect(broadcast).toHaveBeenCalledWith(expect.objectContaining({ type: 'queue_update', items: [item(2)], originClientId: null }));
+  });
+
+  it('leaves a list that needs nothing alone: its window ignores its own echo', async () => {
+    const { setServerQueueSender } = await import('../server/queueItemSend.js');
+    setServerQueueSender({ heal: (_id: string, items: readonly unknown[]) => ({ items: [...items], changed: false }) } as never);
+    const broadcast = await heard();
+    const res = await put('qv', { items: [item(1)], automation: null, originClientId: 'mac:1' });
+    expect('items' in res.json).toBe(false);
+    expect(broadcast).toHaveBeenCalledWith(expect.objectContaining({ type: 'queue_update', originClientId: 'mac:1' }));
+  });
+
+  it('says when a list names no version, or none is stored: it may be an old one', async () => {
+    const { setServerQueueSender } = await import('../server/queueItemSend.js');
+    const heal = vi.fn((_id: string, items: readonly unknown[], _current: boolean) => ({ items: [...items], changed: false }));
+    setServerQueueSender({ heal } as never);
+    await put('qv', { items: [item(1)], automation: null, baseUpdatedAt: 5 });
+    await put('qv', { items: [item(1)], automation: null });
+    expect(heal.mock.calls.map(([, , current]) => current)).toEqual([false, false]);
   });
 });
