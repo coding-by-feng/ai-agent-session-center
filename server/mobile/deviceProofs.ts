@@ -51,6 +51,13 @@ export const PATHS_PROOF_PREFIX = 'aasc-paths:';
  */
 export const TLS_PROOF_PREFIX = 'aasc-tls:';
 
+/**
+ * Full control (fullControl.ts, Dec 24 2026): the app's native half answers this Mac's nonce over
+ * FULL_CONTROL_PREFIX + nonce, only after Face ID, a fingerprint or the passcode. A fifth prefix: a sign-in or an
+ * address proof never unlocks, and an unlock never signs in.
+ */
+export const FULL_CONTROL_PREFIX = 'aasc-full:';
+
 export function sameHash(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
   return timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));

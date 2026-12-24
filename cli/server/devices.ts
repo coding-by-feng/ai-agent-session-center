@@ -1,5 +1,5 @@
 /**
- * `aasc-server devices [--json]`, `devices revoke <id>`, `devices rename <id> <name>`
+ * `aasc-server devices [--json]`, `devices revoke <id>`, `devices rename <id> <name>`, `devices full-control <id> [on|off]`
  * (terminal-editions plan §8.1, §8.4): the paired phones and computers, as the desktop's Settings
  * list them. Revoking closes the device's sockets at once (deviceAuth's onRevoked).
  *
@@ -15,6 +15,8 @@ interface DeviceRow {
   confirmCode: string | null;
   lastSeenAt: number | null;
   online?: boolean;
+  /** Phones only: may it do the protected things once unlocked (server/mobile/fullControl.ts)? */
+  fullControl?: boolean;
 }
 
 export interface DevicesDeps {
@@ -30,7 +32,7 @@ export const kindOf = (platform: string): string => (platform === 'desktop' ? 'c
 
 function statusOf(d: DeviceRow): string {
   if (d.status === 'pending') return 'waiting for Allow';
-  return d.online ? 'online' : 'paired';
+  return `${d.online ? 'online' : 'paired'}${d.fullControl ? ', full control' : ''}`;
 }
 
 export function ago(at: number | null, now: number): string {
@@ -62,6 +64,36 @@ function findOne(devices: DeviceRow[], prefix: string): DeviceRow | string {
   return matches[0];
 }
 
+/** The switch for one phone, or with neither on nor off, whether it is on and what the phone did with it. */
+async function fullControl({ client, out, now }: DevicesDeps, device: DeviceRow, path: string, to: string | undefined): Promise<number> {
+  const label = safeText(device.label);
+  if (kindOf(device.platform) !== 'phone') {
+    out(`${label} is a computer: Full control is for phones.`);
+    return EXIT.FAILED;
+  }
+  if (to !== undefined && to !== 'on' && to !== 'off') {
+    out('Say on or off: devices full-control <id> on|off.');
+    return EXIT.FAILED;
+  }
+  const res = to === undefined
+    ? await client.request('GET', `${path}/full-control`)
+    : await client.request('PUT', `${path}/full-control`, { on: to === 'on' });
+  if (res.status !== 200) {
+    out(errorOf(res, `Could not ${to === undefined ? 'read' : 'change'} Full control for ${label}`));
+    return EXIT.FAILED;
+  }
+  if (to !== undefined) {
+    out(to === 'on'
+      ? `✓ Full control is on for ${label}. The phone asks for Face ID, a fingerprint or its passcode first, and again after 10 minutes.`
+      : `✓ Full control is off for ${label}.`);
+    return EXIT.OK;
+  }
+  const entries = (res.body?.data?.entries ?? []) as Array<{ at: number; action: string; detail: string }>;
+  out(`Full control is ${res.body?.data?.on ? 'on' : 'off'} for ${label}.`);
+  for (const e of entries.slice(0, 50)) out(`  ${ago(e.at, now()).padEnd(12)} ${safeText(e.action)}${e.detail ? `: ${safeText(e.detail)}` : ''}`);
+  return EXIT.OK;
+}
+
 export async function runDevices(deps: DevicesDeps): Promise<number> {
   const { client, out } = deps;
   const devices = await fetchDevices(client);
@@ -87,8 +119,8 @@ export async function runDevices(deps: DevicesDeps): Promise<number> {
     return EXIT.OK;
   }
 
-  if (action !== 'revoke' && action !== 'rename') {
-    out(`Unknown devices command "${safeText(action)}". Use: devices, devices revoke <id>, devices rename <id> <name>.`);
+  if (action !== 'revoke' && action !== 'rename' && action !== 'full-control') {
+    out(`Unknown devices command "${safeText(action)}". Use: devices, devices revoke <id>, devices rename <id> <name>, devices full-control <id> [on|off].`);
     return EXIT.FAILED;
   }
   const device = findOne(devices, idPrefix);
@@ -108,6 +140,8 @@ export async function runDevices(deps: DevicesDeps): Promise<number> {
     out(`✓ Revoked ${label}. Its connections were closed.`);
     return EXIT.OK;
   }
+
+  if (action === 'full-control') return fullControl(deps, device, path, name[0]);
 
   const newName = name.join(' ').trim();
   if (!newName) {

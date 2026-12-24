@@ -48,6 +48,8 @@ const ENROLL_BUSY_RETRY_S = 5;
 const PROVISIONAL_BUSY_RETRY_S = 120;
 import log from '../logger.js';
 import type { PushStatus } from '../push/pushStatus.js';
+import type { FullControl } from './fullControl.js';
+import { createFullControlDevicesRouter } from './fullControlDevicesRouter.js';
 
 /** Where the QR sends the phone. The code rides in the fragment, which browsers never send to a server. */
 export const PAIRING_LINK_BASE = 'https://aasc.work/pair';
@@ -81,6 +83,8 @@ export interface MobileRouterDeps {
    * Omitted: never reported.
    */
   pushStatus?: () => PushStatus | null;
+  /** Full control per phone (Dec 24 2026, fullControl.ts). Omitted: no switch. */
+  fullControl?: Pick<FullControl, 'isOn' | 'setOn' | 'entriesOf'>;
   /** The clock the replaced-pairings rule reads (replacedPairings.ts). Omitted: Date.now. */
   now?: () => number;
   /** Review links (reviewLinks.ts): long-lived self-approving links for a computer. Omitted: none offered. */
@@ -490,6 +494,9 @@ export function createMobileRouter(deps: MobileRouterDeps): Router {
     return deps.deviceAuth.list().map((d) => ({
       ...d,
       online: d.platform === 'desktop' ? isComputerOnline(d.id) : isPhoneOnline(d.id),
+      ...(deps.fullControl && d.platform !== 'desktop' 
+        ? { fullControl: deps.fullControl.isOn(d.id), fullControlUsed: deps.fullControl.entriesOf(d.id).length > 0 }
+         : {}),
     }));
   };
   const clock = deps.now ?? Date.now;
@@ -602,6 +609,8 @@ export function createMobileRouter(deps: MobileRouterDeps): Router {
     }
     res.json({ success: true, data: { device: view } });
   });
+
+  if (deps.fullControl) router.use(createFullControlDevicesRouter({ control: deps.fullControl, devices: () => deps.deviceAuth.list() }));
 
   // End a phone's sessions without unpairing it: it signs in again with its key.
   router.post('/devices/:id/sign-out', (req, res) => {

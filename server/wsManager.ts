@@ -63,6 +63,8 @@ interface WsClient extends WebSocket {
   /** The paired phone or computer this socket belongs to, so revoking either closes it (Oct 28 2026).
    *  Separate from `_deviceId`: a computer must never fall under the phone rules. */
   _pairedId: string | null;
+  /** An encrypted connection: a phone's Full control works over nothing else (Dec 24 2026). */
+  _encrypted: boolean;
   /** Declared role=cli (`aasc`): presence must know which kind of connection closes (D10). */
   _cli: boolean;
   /** Last time we told this client it lacks control of a session — throttles the notice. */
@@ -86,6 +88,8 @@ export interface ClientIdentity {
   deviceId?: string | null;
   /** The paired phone's or computer's id, for revoke; defaults to `deviceId`. */
   pairedId?: string | null;
+  /** TLS, Tailscale or a hosted HTTPS front (projectTransfer/wiring.ts secureChannel). Absent: no. */
+  encrypted?: boolean;
   /** A terminal client (`aasc`, role=cli: clientRole.ts), never the workspace writer (D10). */
   cli?: boolean;
 }
@@ -98,6 +102,35 @@ export interface ClientIdentity {
 const CONTROL_DENY_NOTICE_MS = 3000;
 
 const clients = new Set<WsClient>();
+
+/** Who may use a session's Commands shell from a phone: one with Full control, unlocked now (fullControl.ts). */
+export interface PhoneShellRule {
+  isOpen(deviceId: string): boolean;
+  /** What a phone typed into the shell, for the Mac's list (mobile/shellLines.ts). */
+  typed(deviceId: string, terminalId: string, data: string): void;
+}
+let phoneShell: PhoneShellRule | null = null;
+export function setPhoneShellRule(rule: PhoneShellRule | null): void {
+  phoneShell = rule;
+}
+const mayUsePhoneShell = (client: WsClient): boolean =>
+  client._deviceId !== null && client._encrypted && phoneShell?.isOpen(client._deviceId) === true;
+
+/** The phone was locked again: its Commands shells stop streaming to it. The shells themselves keep running. */
+export function closePhoneShells(deviceId: string): void {
+  for (const client of clients) {
+    if (client._deviceId !== deviceId) continue;
+    for (const terminalId of [...client._terminalIds]) {
+      if (!isOpsTerminal(terminalId)) continue;
+      removeWsClient(terminalId, client);
+      client._terminalIds.delete(terminalId);
+      if (client.readyState !== 1) continue;
+      try {
+        client.send(JSON.stringify({ type: WS_TYPES.TERMINAL_CLOSED, terminalId, reason: 'locked' }));
+      } catch { /* client disconnected */ }
+    }
+  }
+}
 const MAX_WS_CONNECTIONS = 50;
 const MAX_MSG_PER_SECOND = 100;
 
@@ -167,6 +200,7 @@ export function handleConnection(ws: WebSocket, identity?: ClientIdentity): void
   client._label = presence.sanitizeDeviceLabel(identity?.label ?? '');
   client._deviceId = identity?.deviceId ?? null;
   client._pairedId = identity?.pairedId ?? client._deviceId;
+  client._encrypted = identity?.encrypted === true;
   client._cli = identity?.cli === true;
   // A remote device must not borrow the desktop's id: that id passes the
   // control check and would demote the desktop to "remote" in presence
@@ -270,7 +304,9 @@ export function handleConnection(ws: WebSocket, identity?: ClientIdentity): void
             // A paired phone types only into a running agent: every agent
             // terminal is a login shell underneath, so after the agent exits the
             // same keystrokes would be shell commands (AASC-28).
-            if (client._deviceId && !isAgentProcessName(getForegroundProcess(msg.terminalId))) {
+            // In Commands (Full control) a shell is what it types into; holdsControl checked that it may.
+            if (client._deviceId && isOpsTerminal(msg.terminalId)) phoneShell?.typed(client._deviceId, msg.terminalId, msg.data);
+            else if (client._deviceId && !isAgentProcessName(getForegroundProcess(msg.terminalId))) {
               noticeAgentNotRunning(client, msg.terminalId);
               break;
             }
@@ -496,9 +532,10 @@ function sessionIdForTerminal(terminalId: string): string | null {
 function canSubscribeToTerminal(client: WsClient, terminalId: string): boolean {
   if (client._isLocal) return true;
   // A paired phone never sees or types into an ops shell: it is a plain command
-  // prompt, the one thing the phone profile exists to keep out of reach (AASC-28).
+  // prompt, the one thing the phone profile exists to keep out of reach (AASC-28),
+  // unless the owner gave it Full control and it is unlocked now (Dec 24 2026).
   // Typing goes through holdsControl, which asks this same question.
-  if (client._deviceId && isOpsTerminal(terminalId)) return false;
+  if (client._deviceId && isOpsTerminal(terminalId) && !mayUsePhoneShell(client)) return false;
   const sessionId = sessionIdForTerminal(terminalId);
   if (!sessionId) return false;
   return canSeeSession(false, getSession(sessionId));

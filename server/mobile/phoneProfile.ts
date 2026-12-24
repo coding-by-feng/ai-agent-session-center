@@ -34,6 +34,7 @@ import type { RoomOp } from '../../src/types/room.js';
 import log from '../logger.js';
 import { databaseDirectory } from '../dbPaths.js';
 import { browsableFolder, expandHome, inside, realOrNull, touchesSecret, writtenFolder } from './homeFolders.js';
+import type { PhoneFullGate } from './phoneFullGate.js';
 import { isShowSecretsOnPhonesOn } from './phoneSecretsSetting.js';
 import {
   filterPhoneChangesAnswer,
@@ -277,6 +278,9 @@ export const PHONE_ROUTES: readonly PhoneRoute[] = [
   // time. Nothing under /mcp: that stays this Mac's own.
   route('GET', '/phone-confirms', 'allow'),
   route('POST', '/phone-confirms/[^/]+', 'allow'),
+  // Full control (fullControlRouter.ts, Dec 24 2026): is it on for this phone, and its unlock.
+  route('GET', '/phone-control', 'allow'),
+  route('POST', '/phone-control/(challenge|unlock|lock)', 'allow'),
 ];
 
 /** The rule for a phone request, or null when phones may not call it at all. */
@@ -402,7 +406,7 @@ const BUDGET_WINDOW_MS = 60_000;
 /** The routes that open a new agent terminal: launch, resume, restart, reconnect, fork, clone, switch agent, AI popup. */
 const TERMINAL_OPENING: ReadonlyArray<{ method: string; path: RegExp }> = [
   { method: 'POST', path: /^\/terminals\/?$/ },
-  { method: 'POST', path: /^\/sessions\/[^/]+\/(resume|restart-terminal|reconnect-terminal|fork|clone|switch-agent)\/?$/ },
+  { method: 'POST', path: /^\/sessions\/[^/]+\/(resume|restart-terminal|reconnect-terminal|reconnect-ops-terminal|fork|clone|switch-agent)\/?$/ },
   { method: 'POST', path: /^\/sessions\/spawn-floating\/?$/ },
   { method: 'POST', path: /^\/cli-auth\/(claude|codex)\/login\/?$/ },
 ];
@@ -479,12 +483,12 @@ function orList(items: readonly string[]): string {
  * command, an ops shell, SSH or tmux settings, an API key, Remote Control and a resume
  * id. A run mode since Dec 24 2026, for Claude and never bypass.
  */
-const PHONE_LAUNCH_FIELDS = new Set([
+export const PHONE_LAUNCH_FIELDS: ReadonlySet<string> = new Set([
   'workingDir', 'command', 'forceNew', 'requireExistingDir', 'sessionTitle', 'label', 'model', 'effortLevel', 'permissionMode',
 ]);
 
 /** The run modes a phone may start Claude in. Never bypass, which would let it run anything unasked. */
-const PHONE_START_MODES: ReadonlySet<unknown> = new Set(SWITCHABLE_MODES);
+export const PHONE_START_MODES: ReadonlySet<unknown> = new Set(SWITCHABLE_MODES);
 
 /** The line a phone's launch runs: its CLI, plus the run mode it chose. */
 export function phoneLaunchLine(fields: { command?: unknown; permissionMode?: unknown }): string {
@@ -622,6 +626,8 @@ export interface PhoneProfileDeps {
   foregroundProcess(terminalId: string): string | null;
   /** The agents enabled in Settings → Hooks (`enabledClis`), read per launch; absent means Claude and Codex only. */
   enabledClis?(): readonly string[];
+  /** The routes that need Full control (phoneFullGate.ts), asked before the table above. Absent: none open. */
+  full?: PhoneFullGate;
   home?: string;
   now?: () => number;
 }
@@ -735,10 +741,12 @@ export function createPhoneProfile(deps: PhoneProfileDeps): RequestHandler {
       next();
       return;
     }
+    const full = deps.full?.(phone, req, res) ?? 'normal';
+    if (full === 'answered') return;
     const rule = phoneRuleFor(req.method, req.path);
     let reason: string | null;
     try {
-      reason = rule ? refusal(rule, req, res, phone) : 'not open to phones';
+      reason = full === 'open' ? null : rule ? refusal(rule, req, res, phone) : 'not open to phones';
     } catch {
       reason = 'malformed request';
     }

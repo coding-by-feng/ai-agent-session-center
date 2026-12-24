@@ -60,6 +60,7 @@ import DeviceKindIcon from '@/components/layout/DeviceKindIcon';
 import { IS_LITE } from '@/lib/edition';
 import { loadPeerLevels, type PeerComputer } from '@/lib/peerControlApi';
 import PeerControlToggle from './PeerControlToggle';
+import FullControlToggle from './FullControlToggle';
 import styles from '@/styles/modules/PhonePairing.module.css';
 import { PUSH_RULE, pushLine, type PushStatus } from '@/lib/phonePushStatus';
 
@@ -79,7 +80,8 @@ const DESKTOP_ALLOW_WARNING =
 const COPIED_MS = 2000;
 const ACCESS_DETAIL =
   'Paired phones and tablets can watch and drive shared sessions, start Claude or Codex in a folder in your home folder, and read files '
-  + 'in shared projects. They can’t run other commands, change files or change this Mac’s settings.';
+  + 'in shared projects. They can’t run other commands, change files or change this Mac’s settings '
+  + 'unless you turn on Full control for one. It then asks for Face ID, a fingerprint or its passcode, and again after 10 minutes.';
 
 const PLATFORM_NAME: Record<PairedPhone['platform'], string> = { ios: 'iPhone', android: 'Android', desktop: 'Computer' };
 /** Words that already tell the platform when they appear in a phone's name (an iPad pairs as `ios` too). */
@@ -587,6 +589,9 @@ export default function PhonePairing() {
                     onChanged={() => setPeerReload((n) => n + 1)}
                     onError={setError}
                   />
+                )}
+                {p.fullControl !== undefined && p.status === 'active' && (
+                  <FullControlToggle phone={p} onChanged={() => void refresh()} onError={setError} />
                 )}
                 {editing?.id !== p.id && (
                   <span className={`${styles.actions} ${styles.phoneActions}`}>

@@ -141,7 +141,9 @@ import { createPasskeyFreshness, createPasskeyRouter, createPasskeyStore, PASSKE
 import { startNoteMediaSweeper } from './noteMedia.js';
 import { cloudJsonParser } from './cloud/router.js';
 import { workingProjectPaths } from './cloud/agentWork.js';
-import { createProjectTransferWiring } from './projectTransfer/wiring.js';
+import { createProjectTransferWiring, secureChannel } from './projectTransfer/wiring.js';
+import { createFullControlWiring } from './mobile/fullControlWiring.js';
+import { createPhoneFullGate } from './mobile/phoneFullGate.js';
 import { createPeerControlWiring } from './peerControl/wiring.js';
 import { createComputersWiring } from './computersRouter.js';
 import { peerAccess, setPeerAccess, type PeerAccess } from './peers/peerAccess.js';
@@ -828,9 +830,11 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
   });
   // Removing or signing out a phone also ends its voice calls (Dec 24 2026): their audio sockets hold no sign-in, so
   // nothing else would. Set once the calls exist, further down.
+  const fullControl = createFullControlWiring((deviceId, nonce) => deviceAuth.fullControlProof(deviceId, nonce));
   let endVoiceCallsOf: (deviceId: string) => void = () => {};
   const cutPhoneOff = (deviceId: string): void => {
     endVoiceCallsOf(deviceId);
+    fullControl.control.lock(deviceId);
     disconnectDevice(deviceId);
   };
   const deviceAuth = createDeviceAuth({
@@ -842,7 +846,10 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     // device it created from the backend code the Mac issued it: one revoke cuts both.
     onRevoked: createPhoneRevokedHandler({
       revokeTokens: revokeTokensForDevice,
-      disconnect: cutPhoneOff,
+      disconnect: (deviceId) => {
+        cutPhoneOff(deviceId);
+        fullControl.control.forget(deviceId);
+      },
       revokeBackend: (codeRef) => phoneCloud.revokeBackendPhone(codeRef),
       info: (message) => log.info('mobile', message),
     }),
@@ -906,6 +913,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     reviewLinks,
     // The last phone push's outcome, for the devices panel (Dec 24 2026).
     pushStatus: () => pushNotifier.status(),
+    fullControl: fullControl.control,
     isPasswordEnabled: deviceRoutesNeedPassword,
     // On unless server-config.json "phonePairing": false or AASC_PHONE_PAIRING=0.
     pairingOffered: () => isPhonePairingOffered(config, process.env),
@@ -1073,7 +1081,15 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
       .filter((s) => (s.sshHost || 'localhost') === 'localhost')
       .map((s) => s.projectPath)
       .filter(Boolean);
+  const phoneFullGate = createPhoneFullGate({
+    control: fullControl.control,
+    isEncrypted: secureChannel,
+    sharedProjectPaths,
+    isOpsTerminal,
+    enabledClis: () => config.enabledClis ?? [],
+  });
   const phoneProfile = createPhoneProfile({
+    full: phoneFullGate,
     phoneOf: (req) => getTokenDeviceId(extractToken(req)),
     sharedProjectPaths,
     knownProjectPaths: listKnownProjects,
@@ -1315,7 +1331,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
   app.use('/api/computers', authMiddleware, await createComputersWiring(options.computersWindowKey ?? null));
   // Team grants on this computer (plan Part E): this Mac only, 404 to anyone else (server/groups/).
   const groupGrantsRouter = createGroupGrantsRouter({ store: groupGrantStore, isLocal: isLocalRequest, setPrivate: setSessionGroupPrivate });
-  app.use('/api', authMiddleware, phoneProfile, skillNoteFavorites, phoneCloudRouter, phoneResourcesRouter, createPhoneAgendaSyncRouter(() => agendaSync), createArchivedSharedRouter(() => getArchivedSharedSessions()), groupGrantsRouter, chatRouter, requestAnswer, terminalQuestions, createServerRunMode(), promptRouter, queueItemRouter, voice.router, folderRouter, cliVersionsRouter, cliAuthRouter, createCentralSettingRouter(), sessionMemory.router, diskUsageRouter, createSessionSleepRouter(), createCliUpdateRestartRouter(), closeSuggestionsRouter, centralsRouter, phoneConfirms, skillNoteOps, notificationsService.router, apiRouter);
+  app.use('/api', authMiddleware, phoneProfile, fullControl.router, skillNoteFavorites, phoneCloudRouter, phoneResourcesRouter, createPhoneAgendaSyncRouter(() => agendaSync), createArchivedSharedRouter(() => getArchivedSharedSessions()), groupGrantsRouter, chatRouter, requestAnswer, terminalQuestions, createServerRunMode(), promptRouter, queueItemRouter, voice.router, folderRouter, cliVersionsRouter, cliAuthRouter, createCentralSettingRouter(), sessionMemory.router, diskUsageRouter, createSessionSleepRouter(), createCliUpdateRestartRouter(), closeSuggestionsRouter, centralsRouter, phoneConfirms, skillNoteOps, notificationsService.router, apiRouter);
   app.get('/api/sessions', authMiddleware, (_req, res) => {
     log.debug('api', 'GET /api/sessions');
     res.json(getAllSessions());
@@ -1455,6 +1471,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
       label,
       address: req.socket.remoteAddress ?? '',
       isLocal: !wsIsRemote,
+      encrypted: secureChannel(req),
       lineage: wsLineage,
       deviceId: wsDeviceId,
       pairedId: wsPairedId,

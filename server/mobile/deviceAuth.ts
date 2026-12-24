@@ -18,7 +18,7 @@ import type { HostedIdentity } from '../hostedAuthority.js';
 
 import { randomBytes, randomInt, randomUUID } from 'crypto';
 import {
-  challengeProof, hashSecret, machineProver, sameHash, PATHS_PROOF_PREFIX, TLS_PROOF_PREFIX, WHO_TAG_PREFIX, type MachineProver,
+  challengeProof, hashSecret, machineProver, sameHash, FULL_CONTROL_PREFIX, PATHS_PROOF_PREFIX, TLS_PROOF_PREFIX, WHO_TAG_PREFIX, type MachineProver,
 } from './deviceProofs.js';
 import { PHONE_ACCESS, type PhoneAccess } from './phoneProfile.js';
 
@@ -701,6 +701,16 @@ export function createDeviceAuth(opts: DeviceAuthOptions) {
       const rec = store.get(deviceId);
       if (!rec || rec.status !== 'active' || rec.credentialEpoch !== currentEpoch()) return null;
       return challengeProof(rec.tokenHash, `${TLS_PROOF_PREFIX}${nonce}:${fingerprint}`);
+    },
+
+    /**
+     * What this phone's app answers to an unlock nonce (fullControl.ts). Null unless it is a phone, approved, under
+     * the current password: a paired computer has no phone limits and never unlocks anything.
+     */
+    fullControlProof(deviceId: string, nonce: string): string | null {
+      const rec = store.get(deviceId);
+      if (!rec || rec.platform === 'desktop' || rec.status !== 'active' || rec.credentialEpoch !== currentEpoch()) return null;
+      return challengeProof(rec.tokenHash, `${FULL_CONTROL_PREFIX}${nonce}`);
     },
 
     /**

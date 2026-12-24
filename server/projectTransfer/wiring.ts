@@ -28,7 +28,7 @@ export interface ProjectTransferWiring {
 }
 
 /** The peer address without an IPv4-mapped prefix. */
-function peerOf(req: Request): string {
+function peerOf(req: Pick<Request, 'socket'>): string {
   const raw = req.socket?.remoteAddress ?? '';
   return raw.startsWith('::ffff:') ? raw.slice(7) : raw;
 }
@@ -46,7 +46,7 @@ function computerOf(req: Request): { id: string; label: string } | null {
  * Tailscale (WireGuard), the same-port HTTPS (lanTls.ts, a pinned TLS socket from anywhere) or a hosted server's
  * HTTPS front: never plain HTTP over a LAN or the Internet.
  */
-export function secureChannel(req: Request): boolean {
+export function secureChannel(req: Pick<Request, 'socket'>): boolean {
   return isEncryptedSocket(req.socket) || isTailnetAddress(peerOf(req)) || getHostedConfig() !== null;
 }
 

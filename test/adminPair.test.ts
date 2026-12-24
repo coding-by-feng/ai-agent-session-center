@@ -243,6 +243,24 @@ describe('aasc-server devices', () => {
     expect(calls).toContainEqual({ method: 'PATCH', path: '/api/mobile/devices/a1b2c3d4-1111', body: { label: 'Air' } });
   });
 
+  it('turns Full control on for a phone, says what it did, and refuses a computer or another word', async () => {
+    const at = '/api/mobile/devices/e5f6a7b8-2222/full-control';
+    const { client, calls } = fakeServer([list], {
+      [`PUT ${at}`]: { status: 200, body: { success: true } },
+      [`GET ${at}`]: { status: 200, body: { success: true, data: { on: true, entries: [{ at: NOW - 60_000, action: 'Ran a command', detail: 'npm \u001b[31mtest' }] } } },
+    });
+    const lines: string[] = [];
+    const run = (...args: string[]) => runDevices({ client, args: ['full-control', ...args], json: false, out: (l) => lines.push(l), now: () => NOW });
+    expect(await run('e5f6a7b8', 'on')).toBe(EXIT.OK);
+    expect(calls).toContainEqual({ method: 'PUT', path: at, body: { on: true } });
+    expect(await run('e5f6a7b8')).toBe(EXIT.OK);
+    expect(lines.join('\n')).toMatch(/Full control is on for iPhone\.\n.*Ran a command: npm/);
+    expect(lines.join('')).not.toContain('\u001b');
+    expect(await run('e5f6a7b8', 'yes')).toBe(EXIT.FAILED);
+    expect(await run('a1b2', 'on')).toBe(EXIT.FAILED);
+    expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1);
+  });
+
   it('refuses an unknown or ambiguous id', async () => {
     const { client, calls } = fakeServer([list]);
     expect(await runDevices({ client, args: ['revoke', 'ffff'], json: false, out: () => {}, now: () => NOW })).toBe(EXIT.FAILED);

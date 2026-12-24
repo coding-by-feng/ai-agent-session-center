@@ -1110,6 +1110,42 @@ describe('ops shells on the live connection', () => {
     ipad.emit('close');
   });
 
+  it('a phone with Full control uses Commands over an encrypted connection, until it is locked (Dec 24 2026)', async () => {
+    const ws = await import('../server/wsManager.js');
+    const presence = await import('../server/presenceManager.js');
+    for (const id of ['phone-a', 'ipad-ws', 'phone-plain', 'phone-ws3']) presence.releaseAllControls(id);
+    let open = true;
+    const typed = vi.fn();
+    ws.setPhoneShellRule({ isOpen: (id) => open && id === 'dev-phone-a', typed });
+    const join = (clientId: string, deviceId: string, encrypted: boolean) => {
+      const socket = new FakeSocket();
+      ws.handleConnection(socket as never, { clientId, label: 'Phone', address: '192.168.1.60', isLocal: false, lineage: clientId, deviceId, encrypted });
+      socket.say({ type: 'terminal_subscribe', terminalId: 'ops-shared' });
+      return socket;
+    };
+    pty.fg.set('ops-shared', 'zsh');
+    try {
+      const plain = join('phone-plain', 'dev-phone-a', false);
+      plain.say({ type: 'terminal_input', terminalId: 'ops-shared', data: 'id\r' });
+      const other = join('phone-other', 'dev-phone-b', true);
+      other.say({ type: 'terminal_input', terminalId: 'ops-shared', data: 'id\r' });
+      expect(pty.write).not.toHaveBeenCalled();
+      const phone = join('phone-ws3', 'dev-phone-a', true);
+      phone.say({ type: 'terminal_input', terminalId: 'ops-shared', data: 'id\r' });
+      expect(pty.write).toHaveBeenCalledWith('ops-shared', 'id\r');
+      expect(typed).toHaveBeenCalledWith('dev-phone-a', 'ops-shared', 'id\r');
+      open = false;
+      pty.write.mockClear();
+      ws.closePhoneShells('dev-phone-a');
+      expect(phone.sent.some((m) => m.type === 'terminal_closed' && m.reason === 'locked')).toBe(true);
+      phone.say({ type: 'terminal_input', terminalId: 'ops-shared', data: 'id\r' });
+      expect(pty.write).not.toHaveBeenCalled();
+      for (const socket of [plain, other, phone]) socket.emit('close');
+    } finally {
+      ws.setPhoneShellRule(null);
+    }
+  });
+
   it('a phone types into the agent terminal only while the agent runs, and is told why not', async () => {
     const ws = await import('../server/wsManager.js');
     const presence = await import('../server/presenceManager.js');

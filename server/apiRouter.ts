@@ -58,6 +58,8 @@ import { clearTerminalOutput, getForegroundProcess, readTerminalScreenCells } fr
 import { isSendPending, noteTerminalWrite, noteTypedInput, peekInputBox, takeInputBox, typedImagePaths, type TakeRefusal, type TakenImage } from './inputBoxCapture.js';
 import { readClaudeImage } from './claudeImageCache.js';
 import { isAgentProcessName, launchFolderDecision } from './mobile/phoneProfile.js';
+import { hasFullControl } from './mobile/fullControlGrant.js';
+import { notePhoneShellInput } from './mobile/shellLines.js';
 import { terminalHeard } from './heardTerminals.js';
 import { QUEUE_IMAGES_DIR, queueImageId, saveQueueImages } from './queueImages.js';
 import { createQueueMediaRouter } from './queueMediaRouter.js';
@@ -1849,7 +1851,7 @@ router.post('/sessions/:id/reconnect-terminal', async (req: Request, res: Respon
 router.post('/sessions/:id/restart-terminal', async (req: Request, res: Response) => {
   const body = validateBody(restartSessionSchema, req.body, res);
   if (!body) return;
-  if (body.permissionMode && getTokenDeviceId(extractToken(req)) !== null) {
+  if (body.permissionMode && getTokenDeviceId(extractToken(req)) !== null && !hasFullControl(req)) {
     log.warn('api', 'Refused a restart in bypass mode from a paired phone');
     res.status(403).json({ ok: false, code: 'FULL_CONTROL', error: 'A phone can’t turn on Bypass permissions' });
     return;
@@ -3630,6 +3632,8 @@ router.post('/terminals/:id/write', requireVisibleTerminal, (req: Request, res: 
   // A send's text half, until its Enter: the queue's take-input waits for it (inputBoxCapture.ts).
   noteTerminalWrite(terminalId, data);
   noteTypedInput(terminalId, data);
+  // A phone in Commands: the line it ran goes on this Mac's list.
+  if (hasFullControl(req)) notePhoneShellInput(getTokenDeviceId(extractToken(req)), terminalId, data);
   writeToTerminal(terminalId, data);
   res.json({ ok: true });
 });

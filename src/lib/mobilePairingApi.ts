@@ -28,6 +28,17 @@ export interface PairedPhone {
   origin?: 'code' | 'account';
   /** The AASC Cloud account an `account` device enrolled through. */
   accountEmail?: string | null;
+  /** Full control (Dec 24 2026), phones only; absent from an older server and for a computer. */
+  fullControl?: boolean;
+  /** This computer's list of what the phone did with it has something in it. */
+  fullControlUsed?: boolean;
+}
+
+/** One thing a phone did with Full control, as this computer recorded it. */
+export interface FullControlEntry {
+  at: number;
+  action: string;
+  detail: string;
 }
 
 /** Why the account switch is greyed out: phone pairing off, no dashboard password, or no usable AASC Cloud. */
@@ -193,6 +204,21 @@ export async function renamePhone(id: string, label: string): Promise<void> {
     method: 'PATCH', headers: JSON_HEADERS, body: JSON.stringify({ label }),
   });
   await readJson(res, 'Could not rename the phone');
+}
+
+/** Turn Full control on or off for one phone. */
+export async function setFullControl(id: string, on: boolean): Promise<void> {
+  const res = await fetch(`/api/mobile/devices/${encodeURIComponent(id)}/full-control`, {
+    method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ on }),
+  });
+  await readJson(res, 'Could not change Full control');
+}
+
+/** What the phone did with Full control, newest first. */
+export async function loadFullControl(id: string): Promise<FullControlEntry[]> {
+  const res = await fetch(`/api/mobile/devices/${encodeURIComponent(id)}/full-control`);
+  const body = await readJson<{ data?: { entries?: unknown } }>(res, 'Could not read what the phone did');
+  return Array.isArray(body.data?.entries) ? (body.data.entries as FullControlEntry[]) : [];
 }
 
 /** End an approved phone's sessions without unpairing it: it signs in again from the app. */

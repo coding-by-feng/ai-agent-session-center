@@ -415,3 +415,43 @@
   /* Yellow mixed with the text colour: the light theme's #d97706 alone is ~3:1 on white. */
   color: color-mix(in srgb, var(--accent-yellow, #ffd166) 60%, var(--text-primary, #e0e0f0));
 }
+
+/* Full control for one phone (Dec 24 2026): the switch, and the list of what the phone did, in its own scroll box. */
+.fullControlHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 8px;
+}
+.fullControlList {
+  list-style: none;
+  margin: 0;
+  padding: 8px;
+  max-height: 200px;
+  overflow-y: auto;
+  display: grid;
+  row-gap: 8px;
+  border: 1px solid var(--border-subtle, rgba(128, 128, 160, 0.3));
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-primary, #e0e0f0);
+}
+.fullControlList:focus-visible {
+  outline: 2px solid var(--accent-cyan, #00e5ff);
+  outline-offset: 2px;
+}
+.fullControlList li {
+  display: grid;
+  min-width: 0;
+}
+.fullControlList time {
+  color: var(--text-secondary, #8a8aa8);
+}
+.fullControlList code {
+  display: block;
+  font-family: var(--font-mono, monospace);
+  overflow-wrap: break-word;
+  min-width: 0;
+}
