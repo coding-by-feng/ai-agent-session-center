@@ -1,0 +1,280 @@
+/** terminalIcons — the glyphs of the terminal's buttons and of their More menu. */
+/** Clipboard/paste SVG icon. */
+export function PasteIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="8" y="2" width="8" height="4" rx="1" ry="1" />
+      <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+    </svg>
+  );
+}
+
+/** Arrow-up SVG icon (send Up key). */
+export function ArrowUpIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <line x1="12" y1="19" x2="12" y2="5" />
+      <polyline points="5 12 12 5 19 12" />
+    </svg>
+  );
+}
+
+/** Enter/return SVG icon. */
+export function EnterIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <polyline points="9 10 4 15 9 20" />
+      <path d="M20 4v7a4 4 0 0 1-4 4H4" />
+    </svg>
+  );
+}
+
+/** Arrow-down SVG icon (send Down key). */
+export function ArrowDownIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <line x1="12" y1="5" x2="12" y2="19" />
+      <polyline points="19 12 12 19 5 12" />
+    </svg>
+  );
+}
+
+/** Magnifier: find in the terminal's output. */
+export function SearchIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="11" cy="11" r="7" />
+      <line x1="21" y1="21" x2="16.65" y2="16.65" />
+    </svg>
+  );
+}
+
+/** Maximize/fullscreen SVG icon. */
+export function MaximizeIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <polyline points="15 3 21 3 21 9" />
+      <polyline points="9 21 3 21 3 15" />
+      <line x1="21" y1="3" x2="14" y2="10" />
+      <line x1="3" y1="21" x2="10" y2="14" />
+    </svg>
+  );
+}
+
+/** Minimize/exit-fullscreen SVG icon. */
+export function MinimizeIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <polyline points="4 14 10 14 10 20" />
+      <polyline points="20 10 14 10 14 4" />
+      <line x1="14" y1="10" x2="21" y2="3" />
+      <line x1="3" y1="21" x2="10" y2="14" />
+    </svg>
+  );
+}
+
+/** Scroll-to-bottom SVG icon (down arrow with baseline). */
+export function ScrollToBottomIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <line x1="12" y1="4" x2="12" y2="16" />
+      <polyline points="5 10 12 17 19 10" />
+      <line x1="4" y1="20" x2="20" y2="20" />
+    </svg>
+  );
+}
+
+/** Auto-scroll toggle icon: down arrow with circular "auto" indicator. */
+/** Wrap mode: a line turning back on itself. Pan mode: a horizontal
+ *  double-arrow. Two distinct shapes rather than one icon plus a slash, so the
+ *  current mode is readable at 14px without comparing against a remembered
+ *  default. */
+export function WrapModeIcon({ wrapping }: { wrapping: boolean }) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      {wrapping ? (
+        <>
+          <path d="M4 6h13a4 4 0 0 1 0 8h-9" />
+          <polyline points="11 11 8 14 11 17" />
+          <line x1="4" y1="18" x2="6" y2="18" />
+        </>
+      ) : (
+        <>
+          <polyline points="7 8 3 12 7 16" />
+          <polyline points="17 8 21 12 17 16" />
+          <line x1="3" y1="12" x2="21" y2="12" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+/** Sparkle — the AI selection popup. Distinct silhouette from every other
+ *  toolbar glyph so the on/off state reads at 14px without a label. */
+export function AiPopupIcon({ active }: { active?: boolean }) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 3l1.8 4.9L18.7 9.7l-4.9 1.8L12 16.4l-1.8-4.9L5.3 9.7l4.9-1.8z" />
+      {active
+        ? <circle cx="18.5" cy="17.5" r="1.8" fill="currentColor" stroke="none" />
+        : <line x1="4" y1="20" x2="20" y2="4" />}
+    </svg>
+  );
+}
+
+export function AutoScrollIcon({ enabled }: { enabled: boolean }) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <polyline points="7 13 12 18 17 13" />
+      <line x1="12" y1="6" x2="12" y2="18" />
+      {enabled && <circle cx="12" cy="3" r="2" fill="currentColor" stroke="none" />}
+      {!enabled && <line x1="10" y1="1" x2="14" y2="5" />}
+      {!enabled && <line x1="14" y1="1" x2="10" y2="5" />}
+    </svg>
+  );
+}
+
+/** Clone/copy SVG icon (new session with same config). */
+export function CloneIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="8" y="8" width="13" height="13" rx="2" />
+      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+      <line x1="14" y1="11" x2="14" y2="17" />
+      <line x1="11" y1="14" x2="17" y2="14" />
+    </svg>
+  );
+}
+
+/** Pop-out SVG icon (open in a separate window — two offset panes). */
+export function PopOutIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="3" width="12" height="12" rx="1.5" />
+      <path d="M9 9h11a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H10a1 1 0 0 1-1-1V9z" fill="var(--bg-panel)" />
+    </svg>
+  );
+}
+
+/** Fork/branch SVG icon (git fork). */
+export function ForkIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="18" r="3" />
+      <circle cx="6" cy="6" r="3" />
+      <circle cx="18" cy="6" r="3" />
+      <path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9" />
+      <line x1="12" y1="12" x2="12" y2="15" />
+    </svg>
+  );
+}
+
+/** Refresh/replay SVG icon (circular arrow). */
+export function RefreshIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <polyline points="23 4 23 10 17 10" />
+      <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+    </svg>
+  );
+}
+
+/** An eraser (Lucide's): "clear output". Not a bin, which would read as
+ *  deleting the session. */
+export function ClearIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21" />
+      <path d="M22 21H7" />
+      <path d="m5 11 9 9" />
+    </svg>
+  );
+}
+
+/** Power symbol whose ring ends in an arrowhead: "quit and start again". Drawn
+ *  apart from RefreshIcon's plain loop arrow, which sits next to it and only
+ *  repaints the screen, and from a bare power glyph, which would read as "quit". */
+export function RestartIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M18.4 6.6a9 9 0 1 1-12.77.04" />
+      <polyline points="2.4 6.6 5.6 6.6 5.6 9.9" />
+      <line x1="12" y1="2" x2="12" y2="10" />
+    </svg>
+  );
+}
+
+/** A phone handset: a voice call with this session (Dec 2 2026). */
+export function CallIcon({ active }: { active?: boolean }) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"
+      fill={active ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z" />
+    </svg>
+  );
+}
+
+/** Microphone with sound arcs: the agent CLI's own voice input. */
+export function VoiceInputIcon({ active }: { active?: boolean }) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24"
+      fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="9" y="3" width="6" height="11" rx="3" fill={active ? 'currentColor' : 'none'} />
+      <path d="M6 11a6 6 0 0 0 12 0" />
+      <line x1="12" y1="17" x2="12" y2="21" />
+      <path d="M3.5 6c-1.4 2.5-1.4 6.5 0 9" />
+      <path d="M20.5 6c1.4 2.5 1.4 6.5 0 9" />
+    </svg>
+  );
+}
+
+/** ESC key SVG icon. */
+export function EscIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="2" y="4" width="20" height="16" rx="2" />
+      <text x="12" y="15" textAnchor="middle" fill="currentColor" stroke="none"
+        fontSize="8" fontWeight="700" fontFamily="sans-serif">ESC</text>
+    </svg>
+  );
+}
+
+export const ReaderIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M2 4h6a4 4 0 0 1 4 4v12a3 3 0 0 0-3-3H2z" />
+    <path d="M22 4h-6a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h7z" />
+  </svg>
+);
+
+export const PaperclipIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+  </svg>
+);
+
+export function SwitchIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 7h13" /><polyline points="14 4 17 7 14 10" />
+      <path d="M20 17H7" /><polyline points="10 14 7 17 10 20" />
+    </svg>
+  );
+}

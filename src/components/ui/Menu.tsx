@@ -58,7 +58,8 @@ interface MenuItemBase {
 export type MenuItem =
   | (MenuItemBase & { kind: 'radio'; checked: boolean; onSelect: () => void })
   | (MenuItemBase & { kind: 'checkbox'; checked: boolean; onSelect: () => void })
-  | (MenuItemBase & { kind: 'action'; onSelect: () => void });
+  /** `stays`: it changes what the menu lists (a choice behind an item), so the menu stays open. */
+  | (MenuItemBase & { kind: 'action'; stays?: boolean; onSelect: () => void });
 
 export interface MenuSection {
   id: string;
@@ -96,6 +97,8 @@ export interface MenuProps {
   align?: 'start' | 'end';
   /** `roomy`: a row's or a bar's "More", whose items are named actions (232px wide, 36px rows, the system's face). */
   look?: 'compact' | 'roomy';
+  /** The menu opens: a list that changes with `stays` items starts over. */
+  onOpen?: () => void;
   className?: string;
   /** The icon-only trigger's own size and place (its 28px chip by default). */
   triggerClassName?: string;
@@ -124,6 +127,7 @@ export default function Menu({
   footer,
   align = 'start',
   look = 'compact',
+  onOpen,
   className,
   triggerClassName,
   plainTrigger,
@@ -181,13 +185,14 @@ export default function Menu({
   const focusedRef = useRef(false);
   useEffect(() => {
     if (!open) { focusedRef.current = false; return; }
-    if (!placed || focusedRef.current) return;
     const pop = popRef.current;
-    if (!pop) return;
+    if (!placed || !pop) return;
+    // Once, and again when the item that had the focus went with the list it was in (`stays`).
+    if (focusedRef.current && document.activeElement !== document.body) return;
     focusedRef.current = true;
     const items = [...pop.querySelectorAll<HTMLElement>(ITEM_SELECTOR)];
     (items.find((el) => el.getAttribute('aria-checked') === 'true') ?? items[0])?.focus();
-  }, [open, placed]);
+  }, [open, placed, sections]);
 
   // Escape is caught on the document (capture) while open, not only on the wrapper:
   // a click on a caption or the footer can leave focus on <body>, outside both, and
@@ -243,7 +248,7 @@ export default function Menu({
 
   const choose = (item: MenuItem) => {
     if (item.disabled) return;
-    if (item.kind === 'checkbox') {
+    if (item.kind === 'checkbox' || (item.kind === 'action' && item.stays)) {
       item.onSelect();
       return;
     }
@@ -252,7 +257,14 @@ export default function Menu({
     item.onSelect();
   };
 
-  const toggle = () => (open ? close(false) : setOpen(true));
+  const toggle = () => {
+    if (open) {
+      close(false);
+      return;
+    }
+    onOpen?.();
+    setOpen(true);
+  };
   const triggerProps = {
     ref: triggerRef,
     'aria-haspopup': 'menu' as const,

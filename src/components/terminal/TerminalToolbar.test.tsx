@@ -1,7 +1,10 @@
-// TerminalToolbar.test.tsx — the "Clear output" button.
-import { describe, it, expect, vi } from 'vitest';
+// TerminalToolbar.test.tsx — the terminal's buttons and its More menu.
+import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import TerminalToolbar from './TerminalToolbar';
+import { tooltips } from '@/lib/tooltips';
+import { useSessionStore } from '@/stores/sessionStore';
+import type { Session } from '@/types';
 
 const base = {
   onFullscreen: vi.fn(),
@@ -13,73 +16,80 @@ const base = {
   isFullscreen: false,
 };
 
-describe('TerminalToolbar — Clear output', () => {
-  it('is an icon button named for screen readers, and calls back on click', () => {
-    const onClearOutput = vi.fn();
-    render(<TerminalToolbar {...base} onRefreshOutput={vi.fn()} onClearOutput={onClearOutput} />);
-    const clear = screen.getByRole('button', { name: 'Clear output' });
-    expect(clear.textContent).toBe('');
-    expect(clear.querySelector('svg')).not.toBeNull();
-    fireEvent.click(clear);
-    expect(onClearOutput).toHaveBeenCalledTimes(1);
+const openMore = () => fireEvent.click(screen.getByRole('button', { name: 'More terminal actions' }));
+const items = () => screen.getAllByRole('menuitem').map((el) => el.textContent);
+const all = {
+  onAttachFiles: vi.fn(), onToggleAiPopup: vi.fn(), onScrollToBottom: vi.fn(), agentVoice: 'toggle' as const, onAgentVoiceToggle: vi.fn(),
+  onCall: vi.fn(), onToggleSearch: vi.fn(), onToggleAutoScroll: vi.fn(), autoScrollEnabled: false, onRefreshOutput: vi.fn(),
+  onClearOutput: vi.fn(), onRestart: vi.fn(), onClone: vi.fn(), onFork: vi.fn(), onPopOut: vi.fn(), onToggleReader: vi.fn(),
+};
+
+describe('TerminalToolbar — eight buttons, the rest in More by name', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('keeps what you use while reading, with More before full screen', () => {
+    const { container } = render(<TerminalToolbar {...base} {...all} />);
+    const shown = [...container.querySelectorAll<HTMLElement>('button')].filter((b) => !b.className.includes('touchOnlyBtn'));
+    expect(shown.map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Attach files', tooltips.termAiPopupOff.label, tooltips.termScrollBottom.label, 'Start Codex voice', tooltips.termCall.label,
+      'Find in terminal', 'More terminal actions', 'Fullscreen terminal',
+    ]);
   });
 
-  it('sits right after Refresh, its nearest relative', () => {
-    render(<TerminalToolbar {...base} onRefreshOutput={vi.fn()} onClearOutput={vi.fn()} />);
-    const names = screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'));
-    const refresh = names.indexOf('Refresh terminal');
-    expect(refresh).toBeGreaterThanOrEqual(0);
-    expect(names[refresh + 1]).toBe('Clear output');
+  it('names every other action', () => {
+    render(<TerminalToolbar {...base} {...all} />);
+    openMore();
+    expect(items()).toEqual([
+      'Auto-scroll: off', 'Refresh the screen', 'Clear output', 'Restart session', 'Clone session', 'Fork session', 'Pop out to a window', 'Formatted view',
+    ]);
   });
 
-  it('is not offered without a handler', () => {
-    render(<TerminalToolbar {...base} onRefreshOutput={vi.fn()} />);
-    expect(screen.queryByRole('button', { name: 'Clear output' })).toBeNull();
+  it.each([
+    ['Auto-scroll: off', 'onToggleAutoScroll'], ['Refresh the screen', 'onRefreshOutput'], ['Clear output', 'onClearOutput'], ['Restart session', 'onRestart'],
+    ['Clone session', 'onClone'], ['Fork session', 'onFork'], ['Pop out to a window', 'onPopOut'], ['Formatted view', 'onToggleReader'],
+  ] as const)('%s does it, and closes the menu', (name, handler) => {
+    render(<TerminalToolbar {...base} {...all} />);
+    openMore();
+    fireEvent.click(screen.getByRole('menuitem', { name }));
+    expect(all[handler]).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('menu')).toBeNull();
   });
-});
 
-describe('TerminalToolbar — Restart session', () => {
-  it('is an icon button named for screen readers, and calls back on click', () => {
-    const onRestart = vi.fn();
-    render(<TerminalToolbar {...base} onRestart={onRestart} />);
-    const restart = screen.getByRole('button', { name: 'Restart session' });
-    expect(restart.textContent).toBe('');
-    expect(restart.querySelector('svg')).not.toBeNull();
+  it('offers only what this terminal can do, and no More without any of it', () => {
+    const { rerender } = render(<TerminalToolbar {...base} onRefreshOutput={vi.fn()} />);
+    openMore();
+    expect(items()).toEqual(['Refresh the screen']);
+    rerender(<TerminalToolbar {...base} />);
+    expect(screen.queryByRole('button', { name: 'More terminal actions' })).toBeNull();
+  });
+
+  it('a restart under way can not be fired twice', () => {
+    render(<TerminalToolbar {...base} {...all} restartPending />);
+    expect(screen.getByRole('button', { name: 'More terminal actions' })).toHaveAttribute('aria-busy', 'true');
+    openMore();
+    const restart = screen.getByRole('menuitem', { name: 'Restart session' });
+    expect(restart).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(restart);
-    expect(onRestart).toHaveBeenCalledTimes(1);
+    expect(all.onRestart).not.toHaveBeenCalled();
   });
 
-  it('sits right after Clear output, before Clone, and apart from the Refresh arrow it must not be mistaken for', () => {
-    render(<TerminalToolbar {...base} onRefreshOutput={vi.fn()} onClearOutput={vi.fn()} onRestart={vi.fn()} onClone={vi.fn()} />);
-    const names = screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'));
-    const clear = names.indexOf('Clear output');
-    expect(names[clear + 1]).toBe('Restart session');
-    expect(names[clear + 2]).toBe('Clone session');
-
-    const glyph = (label: string) => screen.getByRole('button', { name: label }).querySelector('svg')!.innerHTML;
-    expect(glyph('Restart session')).not.toBe(glyph('Refresh terminal'));
+  it('says how to leave the Formatted view while it is open', () => {
+    render(<TerminalToolbar {...base} {...all} readerOpen />);
+    openMore();
+    expect(items()?.at(-1)).toBe('Back to the terminal');
   });
 
-  it('is not offered without a handler', () => {
-    render(<TerminalToolbar {...base} onRefreshOutput={vi.fn()} onClearOutput={vi.fn()} />);
-    expect(screen.queryByRole('button', { name: 'Restart session' })).toBeNull();
-  });
-
-  it('is disabled and marked busy while a restart is pending, so it cannot be fired twice', () => {
-    const onRestart = vi.fn();
-    render(<TerminalToolbar {...base} onRestart={onRestart} restartPending />);
-    const restart = screen.getByRole('button', { name: 'Restart session' });
-    expect(restart).toBeDisabled();
-    expect(restart).toHaveAttribute('aria-busy', 'true');
-    fireEvent.click(restart);
-    expect(onRestart).not.toHaveBeenCalled();
-  });
-
-  it('is enabled and not busy otherwise', () => {
-    render(<TerminalToolbar {...base} onRestart={vi.fn()} />);
-    const restart = screen.getByRole('button', { name: 'Restart session' });
-    expect(restart).toBeEnabled();
-    expect(restart).not.toHaveAttribute('aria-busy');
+  it('Switch agent lists the agents in the same menu, and opening it again starts over', async () => {
+    useSessionStore.setState({ sessions: new Map([['s1', { sessionId: 's1', status: 'idle', cliSource: 'claude', startupCommand: 'claude' } as unknown as Session]]) });
+    render(<TerminalToolbar {...base} {...all} switchAgentSessionId="s1" />);
+    openMore();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Switch agent' }));
+    expect(items()).toEqual(['Codex', 'OpenCode', 'Antigravity'].map((n) => expect.stringContaining(n)));
+    expect(screen.getByRole('menu').contains(document.activeElement)).toBe(true);
+    openMore();
+    expect(screen.queryByRole('menu')).toBeNull();
+    openMore();
+    expect(items()).toContain('Switch agent');
   });
 });
 
@@ -137,24 +147,6 @@ describe('TerminalToolbar — agent CLI voice', () => {
   it('is not offered without a kind', () => {
     render(<TerminalToolbar {...base} onAgentVoiceStart={vi.fn()} onAgentVoiceStop={vi.fn()} onAgentVoiceToggle={vi.fn()} />);
     expect(screen.queryByRole('button', { name: /Claude|Codex voice/ })).toBeNull();
-  });
-});
-
-describe('TerminalToolbar — Formatted view', () => {
-  it('is a pressed-state icon button that calls back on click', () => {
-    const onToggleReader = vi.fn();
-    const { rerender } = render(<TerminalToolbar {...base} onToggleReader={onToggleReader} />);
-    const btn = screen.getByRole('button', { name: 'Formatted view' });
-    expect(btn.getAttribute('aria-pressed')).toBe('false');
-    fireEvent.click(btn);
-    expect(onToggleReader).toHaveBeenCalledTimes(1);
-    rerender(<TerminalToolbar {...base} onToggleReader={onToggleReader} readerOpen />);
-    expect(screen.getByRole('button', { name: 'Formatted view' }).getAttribute('aria-pressed')).toBe('true');
-  });
-
-  it('is not offered without a handler', () => {
-    render(<TerminalToolbar {...base} />);
-    expect(screen.queryByRole('button', { name: 'Formatted view' })).toBeNull();
   });
 });
 

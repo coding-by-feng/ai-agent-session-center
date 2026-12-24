@@ -1,5 +1,5 @@
 /**
- * SwitchAgentMenu — the terminal toolbar's "Switch agent" (Dec 11 2026): restart this card on another agent CLI
+ * SwitchAgentMenu — "Switch agent" (Dec 11 2026), in the terminal's More menu and as the Lite Client's button: restart this card on another agent CLI
  * (Claude Code, Codex, OpenCode, Antigravity) with a handoff of the conversation so far. See src/lib/agentSwitch.ts.
  * Full edition only: DetailPanel leaves it out in Lite.
  */
@@ -11,25 +11,23 @@ import { useEnabledAgentsStore } from '@/stores/enabledAgentsStore';
 import { AGENT_KINDS, agentKindInfo } from '@/lib/agentKinds';
 import { currentAgent, requestAgentSwitch, switchBlockedReason, switchConfirmMessage } from '@/lib/agentSwitch';
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
+import { SwitchIcon } from './terminalIcons';
 import styles from '@/styles/modules/Terminal.module.css';
 
-function SwitchIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M4 7h13" /><polyline points="14 4 17 7 14 10" />
-      <path d="M20 17H7" /><polyline points="10 14 7 17 10 20" />
-    </svg>
-  );
+export interface AgentSwitch {
+  section: MenuSection;
+  pending: boolean;
 }
 
-export default function SwitchAgentMenu({ sessionId }: { sessionId: string }) {
-  const session = useSessionStore((s) => s.sessions.get(sessionId));
+/** The agents this card can go on with; null while it has none to switch from. */
+export function useAgentSwitch(sessionId: string | undefined): AgentSwitch | null {
+  const session = useSessionStore((s) => (sessionId ? s.sessions.get(sessionId) : undefined));
   const enabledClis = useEnabledAgentsStore((s) => s.enabledClis);
   const [pending, setPending] = useState(false);
   useEffect(() => { void useEnabledAgentsStore.getState().load(); }, []);
 
   const from = currentAgent(session);
-  if (!session || !from) return null;
+  if (!sessionId || !session || !from) return null;
   const fromLabel = agentKindInfo(from).label;
 
   const pick = async (to: typeof AGENT_KINDS[number]['id']) => {
@@ -50,7 +48,7 @@ export default function SwitchAgentMenu({ sessionId }: { sessionId: string }) {
     }
   };
 
-  const sections: MenuSection[] = [{
+  const section: MenuSection = {
     id: 'agents',
     title: `Now: ${fromLabel}`,
     items: AGENT_KINDS.filter((a) => a.id !== from).map((a) => {
@@ -64,15 +62,21 @@ export default function SwitchAgentMenu({ sessionId }: { sessionId: string }) {
         onSelect: () => { void pick(a.id); },
       };
     }),
-  }];
+  };
+  return { section, pending };
+}
+
+export default function SwitchAgentMenu({ sessionId }: { sessionId: string }) {
+  const choices = useAgentSwitch(sessionId);
+  if (!choices) return null;
 
   return (
     <Menu
       label="Switch agent"
       triggerLabel="Switch agent"
-      sections={sections}
+      sections={[choices.section]}
       align="end"
-      plainTrigger={{ className: styles.toolbarBtn, content: <SwitchIcon />, title: 'Switch agent', held: pending, busy: pending }}
+      plainTrigger={{ className: styles.toolbarBtn, content: <SwitchIcon />, title: 'Switch agent', held: choices.pending, busy: choices.pending }}
     />
   );
 }

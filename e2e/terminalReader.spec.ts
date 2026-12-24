@@ -86,19 +86,35 @@ async function hook(request: APIRequestContext, f: Fixture, event: string, extra
   expect(res.ok()).toBeTruthy();
 }
 
+const moreButton = (page: Page) => page.getByRole('button', { name: 'More terminal actions' });
+
+/** The Formatted view's item in the terminal's More menu: it names what it does next, so it says whether the view is open. */
+async function toggleReader(page: Page): Promise<void> {
+  await moreButton(page).click();
+  await page.getByRole('menuitem', { name: /^(Formatted view|Back to the terminal)$/ }).click();
+}
+
+async function expectReaderClosed(page: Page): Promise<void> {
+  await expect(page.getByRole('heading', { name: 'Release plan' })).toBeHidden();
+}
+
 async function openTerminal(page: Page, f: Fixture): Promise<void> {
   await page.route(/\/(kill|close|terminate)(\b|$)/, (r) => r.abort());
   await page.goto('/');
   const card = page.locator(`[data-session-id="${f.sessionId}"]`).first();
   await expect(card).toBeVisible({ timeout: 15_000 });
   await card.click();
-  await expect(page.getByTestId('terminal-reader-toggle')).toBeVisible({ timeout: 10_000 });
+  await expect(moreButton(page)).toBeVisible({ timeout: 10_000 });
 }
 
 async function openReader(page: Page): Promise<void> {
-  const toggle = page.getByTestId('terminal-reader-toggle');
-  if ((await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  const heading = page.getByRole('heading', { name: 'Release plan' });
+  if (!(await heading.isVisible())) {
+    await moreButton(page).click();
+    const open = page.getByRole('menuitem', { name: 'Formatted view' });
+    if (await open.isVisible()) await open.click();
+    else await page.keyboard.press('Escape');
+  }
   await expect(page.getByRole('heading', { name: 'Release plan' })).toBeVisible({ timeout: 10_000 });
 }
 
@@ -221,7 +237,7 @@ test.describe('Formatted view', () => {
     await openReader(page);
     await page.getByRole('heading', { name: 'Release plan' }).click();
     await page.keyboard.type('typed-through');
-    await expect(page.getByTestId('terminal-reader-toggle')).toHaveAttribute('aria-pressed', 'false');
+    await expectReaderClosed(page);
     // Every key reaches the terminal, the first one (which closed the view) included, once each.
     const got = await terminalGot(f, 'typed-through');
     expect(got).toContain('typed-through');
@@ -232,8 +248,8 @@ test.describe('Formatted view', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openTerminal(page, f);
     await openReader(page);
-    await page.getByTestId('terminal-reader-toggle').click();
-    await expect(page.getByTestId('terminal-reader-toggle')).toHaveAttribute('aria-pressed', 'false');
+    await toggleReader(page);
+    await expectReaderClosed(page);
     await expect(page.locator('.xterm-helper-textarea').first()).toBeFocused();
     await page.keyboard.type('after-toggle-off');
     await page.keyboard.press('Enter');
@@ -246,11 +262,11 @@ test.describe('Formatted view', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openTerminal(page, f);
     await openReader(page);
-    await page.getByTestId('terminal-reader-toggle').click();
+    await toggleReader(page);
     await page.reload();
     const card = page.locator(`[data-session-id="${f.sessionId}"]`).first();
     await card.click();
-    await expect(page.getByTestId('terminal-reader-toggle')).toHaveAttribute('aria-pressed', 'false');
+    await expectReaderClosed(page);
   });
 
   // Dec 8 2026: the sheets opened UNDER the session panel (their z-index token was 40 on <body>, the panel is 100),
