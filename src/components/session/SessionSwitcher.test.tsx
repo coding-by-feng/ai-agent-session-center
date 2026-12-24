@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, fireEvent, createEvent, act, within } from '@testing-library/react';
+import { render, screen, fireEvent, act, within } from '@testing-library/react';
 
 import { useRecentPutDownStore } from '@/stores/recentPutDownStore';
 import { MemoryRouter } from 'react-router';
@@ -41,7 +41,7 @@ vi.mock('@/lib/chat/sendProceed', () => ({ sendProceed: (id: string) => sendProc
 /**
  * Progress remark — the row below the title exists only once there is something
  * to show, and a click on it edits it. The note icon that opened an empty one left
- * the title row on Dec 15 2026. See SessionSwitcher.tsx "Progress remark" block.
+ * the title row on Dec 15 2026. See SessionHeading.tsx "Progress remark" block.
  */
 describe('SessionSwitcher — progress remark', () => {
   const makeSession = (over: Partial<Session> = {}): Session => ({
@@ -192,7 +192,7 @@ describe('SessionSwitcher — progress remark', () => {
 /**
  * Queue-hint badge — the session tab card shows a cyan list-glyph + count when
  * that session has queued prompts (source: client queueStore). See the
- * `.sessionTabQueueBadge` block in SessionSwitcher.tsx.
+ * `.sessionTabQueueBadge` block in SessionTabCard.tsx.
  */
 describe('SessionSwitcher — queue hint badge', () => {
   const makeSession = (over: Partial<Session> = {}): Session => ({
@@ -431,7 +431,7 @@ describe('SessionSwitcher — queue hint badge', () => {
 /**
  * Pin toggle — the header icon row's own pin button (distinct from the
  * other-session tab cards' 📌 emoji .sessionTabPin further down), but the
- * same togglePin store action. See SessionSwitcher.tsx's PinIcon block.
+ * same togglePin store action. See SessionTabCard.tsx's PinIcon block.
  */
 describe('SessionSwitcher — pin toggle', () => {
   const makeSession = (over: Partial<Session> = {}): Session => ({
@@ -1869,7 +1869,7 @@ describe('SessionSwitcher — built-in PINNED frame', () => {
     expect('pinnedRoomHidden' in useUiStore.getState()).toBe(false);
     expect('togglePinnedRoomHidden' in useUiStore.getState()).toBe(false);
     const read = (rel: string) => readFileSync(resolve(__dirname, rel), 'utf8');
-    for (const rel of ['../../stores/uiStore.ts', '../../hooks/useSessionStrip.ts', './SessionSwitcher.tsx', '../../lib/tooltips.ts']) {
+    for (const rel of ['../../stores/uiStore.ts', '../../hooks/useSessionStrip.ts', './SessionSwitcher.tsx', './RailFrames.tsx', './useRailDrag.ts', '../../lib/tooltips.ts']) {
       expect(read(rel), rel).not.toMatch(/pinned-room-hidden|pinnedRoomHidden|pinnedRoomShown|pinnedRoomEmpty/);
     }
   });

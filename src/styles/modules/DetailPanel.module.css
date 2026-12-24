@@ -2692,7 +2692,7 @@
 /* Hairline separator between the room header's control clusters:
    [grip collapse] | [move up/down] | [kill all]. Paired with the glyph-family
    split (filled triangle for collapse, arrow-with-shaft for move) — see the
-   icon comments in SessionSwitcher.tsx. Two independent signals, because
+   icon comments in SessionTabCard.tsx. Two independent signals, because
    these controls are 9-10px tall and dimmed, where a single subtle one is
    not enough to tell "fold this room" from "move this room down". */
 .roomHeaderDivider {

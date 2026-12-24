@@ -8,7 +8,7 @@ import { resolve } from 'node:path';
 const read = (f: string) => readFileSync(resolve(process.cwd(), f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 const panel = read('src/styles/modules/DetailPanel.module.css');
 const kit = read('src/styles/modules/Button.module.css');
-const switcher = readFileSync(resolve(process.cwd(), 'src/components/session/SessionSwitcher.tsx'), 'utf8');
+const heading = readFileSync(resolve(process.cwd(), 'src/components/session/SessionHeading.tsx'), 'utf8');
 
 /** The `@media (pointer: coarse)` blocks of a stylesheet, joined. */
 function coarse(css: string): string {
@@ -61,7 +61,7 @@ describe('the session rail on a touch screen', () => {
   });
 
   it('grows the glyphs to fit the target when the rail asks for roomy icons', () => {
-    expect(switcher).toContain("data-touch-icons={isVertical ? 'roomy' : undefined}");
+    expect(heading).toContain("data-touch-icons={isVertical ? 'roomy' : undefined}");
     const touch = coarse(kit);
     expect(touch).toMatch(/\[data-touch-icons='roomy'\] \.iconSm svg\s*\{[^}]*width:\s*16px/);
     expect(touch).toMatch(/\[data-touch-icons='roomy'\] \.iconSm::before\s*\{[^}]*inset:\s*4px/);
