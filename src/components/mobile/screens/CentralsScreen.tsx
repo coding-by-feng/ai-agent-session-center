@@ -47,14 +47,14 @@ function Permissions({ grants, onRemove }: { grants: CentralGrant[]; onRemove: (
   return (
     <>
       {every && (
-        <ListSection header="Other sessions" footer="You still allow each prompt, task and new session.">
+        <ListSection header="Other sessions" footer="You still allow each prompt, task and new session. Give them a wider reach on your Mac.">
           <ListRow
             title="Give every session AASC tools"
             subtitle="From the next session you start"
             toggle={{ checked: every.enabled, onChange: (enabled) => void save({ enabled }) }}
           />
           {every.enabled && every.reach && (
-            <ChoiceRow title="Each one reaches" choices={REACHES} value={every.reach} onChoose={(reach) => void save({ reach })} />
+            <ChoiceRow title="Each one reaches" choices={REACHES.slice(0, REACHES.findIndex((r) => r.value === every.reach) + 1)} value={every.reach} onChoose={(reach) => void save({ reach })} />
           )}
         </ListSection>
       )}
@@ -99,7 +99,7 @@ function StartSheet({ seat, another, onStarted, onClose }: {
   return (
     <Sheet open onClose={onClose} title={another ? 'Start another Global' : `Start ${title}`} detents={FIT}>
       {error && <p className={styles.problem} role="alert">{error}</p>}
-      <ListSection header="Agent">
+      <ListSection header="Agent" footer={seat === 'agenda' ? undefined : 'Every phone paired with your Mac can use it, and it can read sessions you haven’t shared.'}>
         {CLIS.filter((c) => seat !== 'agenda' || c.cli === 'claude').map((c) => (
           <ListRow
             key={c.cli} title={c.label} value={busy === c.cli ? 'Starting…' : undefined}

@@ -515,7 +515,7 @@ function chunkedRoutes(router: Router, deps: FileTransferDeps): void {
 }
 
 /**
- * PUT /api/files/content?root&path (Dec 16 2026, P3): an edited text file, as the raw body (no JSON, no 10 MB cap; the upload limit and free-space floor apply). With
+ * PUT /api/files/content?root&path (Dec 16 2026, P3): an edited text file, as the raw body (no JSON, no size cap: a chunked upload may be larger than one request's; the free-space floor applies). With
  * `X-AASC-Base-Mtime` (the `mtimeMs` /files/read gave), a file changed since then is refused 412 `{ code: 'changed' }`
  * and left as it is: someone else's save, or an agent's edit, is never lost to an editor that read it earlier. Without
  * it (a new file, or the person chose Overwrite) it saves. Written to a temp file and renamed into place.
@@ -536,9 +536,8 @@ async function handleContent(req: Request, res: Response, deps: FileTransferDeps
     res.status(412).json({ error: 'It was changed on this computer since you opened it', code: 'changed', mtimeMs: current.mtimeMs });
     return;
   }
-  const max = deps.maxUploadBytes ?? MAX_UPLOAD_BYTES;
   const free = await (deps.freeBytes ?? defaultFreeBytes)(await nearestExisting(dirname(full)));
-  const room = free === null ? max : Math.min(max, free - MIN_FREE_AFTER_BYTES);
+  const room = free === null ? Infinity : free - MIN_FREE_AFTER_BYTES;
   const dir = dirname(full);
   const temp = join(dir, `.${basename(full)}${TEMP_MARK}${randomUUID().slice(0, 8)}`);
   try {
@@ -550,8 +549,8 @@ async function handleContent(req: Request, res: Response, deps: FileTransferDeps
     await rm(temp, { force: true }).catch(() => {});
     if (res.headersSent) return;
     if (err instanceof TooLarge) {
-      if (room < max) res.status(507).json({ error: 'Not enough free disk space on this computer', code: 'no_space' });
-      else res.status(413).json({ error: `Larger than the ${Math.round(max / 1024 ** 2)} MB limit`, code: 'too_large' });
+      // The rest of the body is never read, so this connection can't carry another request.
+      res.set('Connection', 'close').status(507).json({ error: 'Not enough free disk space on this computer', code: 'no_space' });
       return;
     }
     if (req.destroyed || req.aborted) return;

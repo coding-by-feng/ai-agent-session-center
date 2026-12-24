@@ -62,6 +62,8 @@ export interface BuiltinSeats {
   start(seat: BuiltinSeatId, opts?: { cli?: CentralCli }): Promise<string>;
   /** The session that holds this card's seat when it is not the card itself: the card must not be relaunched. */
   heldElsewhere(card: Pick<Session, 'sessionId' | 'central'>): string | null;
+  /** Is a start of this seat under way? */
+  isStarting?(seat: BuiltinSeatId): boolean;
   /** When the start of this central's seat, if one is under way, is over. Never rejects. */
   settled(centralId: string): Promise<void>;
   /**
@@ -224,5 +226,5 @@ export function createBuiltinSeats(deps: BuiltinSeatsDeps): BuiltinSeats {
     return () => { listeners.delete(listener); };
   }
 
-  return { seatOf, running, start, heldElsewhere, settled, onChange };
+  return { seatOf, running, isStarting: (id) => starting.has(id), start, heldElsewhere, settled, onChange };
 }

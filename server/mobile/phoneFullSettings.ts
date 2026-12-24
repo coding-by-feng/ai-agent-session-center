@@ -2,7 +2,8 @@
 //
 // Rows of the Full-control table (phoneFullRoutes.ts), one by one. Left out on purpose, so they stay on the Mac:
 // sharing (which sessions phones see), secret files, the password, API keys (`voiceCheck`), hooks, and a central's
-// "Always allow" (a phone takes one back here, and allows a request once on its card: phoneConfirmRoutes.ts).
+// "Always allow" (a phone takes one back here; phoneConfirmRoutes.ts answers a request's card). A session's reach can only be
+// narrowed (mcp/settingRoutes.ts).
 
 import type { Request } from 'express';
 import type { Session } from '../../src/types/session.js';

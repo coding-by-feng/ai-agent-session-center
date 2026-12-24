@@ -62,13 +62,14 @@ describe('a central a phone starts', () => {
     const minted = registry.mint({ kind: 'global', cli: 'claude' } as never);
     const centralId = (minted as { centralId: string }).centralId;
     let running: string | null = null;
+    let starting = false;
     const onStarted = vi.fn();
     const app = express();
     app.use(express.json());
     app.use('/api', createCentralsRouter({
       isLocal: () => true, onStarted, registry, sessions: () => [], broadcastByLocality: () => {}, deliver: testDeliver().deliver,
       anotherGlobal: async () => 'other',
-      seats: { seatOf: (id: string) => (id === centralId ? 'global' : null), running: () => running, start: async () => 'card' },
+      seats: { seatOf: (id: string) => (id === centralId ? 'global' : null), running: () => running, isStarting: () => starting, start: async () => 'card' },
     } as never));
     server = createServer(app);
     await new Promise<void>((done) => { server!.listen(0, '127.0.0.1', done); });
@@ -80,7 +81,54 @@ describe('a central a phone starts', () => {
     running = 'card';
     expect((await post('start', { start: true })).status).toBe(200);
     expect(onStarted).toHaveBeenCalledTimes(1);
+    running = null;
+    starting = true; // the Mac's own Start, not finished yet: not the phone's to share
+    expect((await post('start', { start: true })).status).toBe(200);
+    expect(onStarted).toHaveBeenCalledTimes(1);
     await post('another', { another: true, cli: 'claude' });
     expect(onStarted).toHaveBeenLastCalledWith(expect.anything(), 'other');
+  });
+});
+
+// Security review, Dec 24 2026: what outlives the unlock must not show unshared sessions.
+describe('reach and grants, asked by a phone', () => {
+  const REMOTE = { 'X-Forwarded-For': '192.168.1.50', 'Content-Type': 'application/json' };
+  let server: Server | null = null;
+  afterEach(() => new Promise<void>((done) => { if (server) server.close(() => done()); else done(); }));
+
+  it('narrows a session’s reach but never widens it', async () => {
+    const { createCentralSettingRouter } = await import('../server/mcp/settingRoutes.js');
+    let reach: 'self' | 'project' | 'all' = 'project';
+    const app = express();
+    app.use(express.json());
+    app.use(createCentralSettingRouter({ isLocal: () => true, readEverySession: () => ({ enabled: true, reach }), saveEverySession: () => {}, saveReach: (r) => { reach = r; } }));
+    server = createServer(app);
+    await new Promise<void>((done) => { server!.listen(0, '127.0.0.1', done); });
+    const put = async (value: string, headers: Record<string, string>) => (await fetch(`http://127.0.0.1:${(server!.address() as AddressInfo).port}/every-session-setting`, {
+      method: 'PUT', headers, body: JSON.stringify({ reach: value }),
+    })).status;
+    expect(await put('all', REMOTE)).toBe(403);
+    expect(await put('self', REMOTE)).toBe(200);
+    expect(await put('project', REMOTE)).toBe(403);
+    expect(reach).toBe('self');
+    expect(await put('all', { 'Content-Type': 'application/json' })).toBe(200);
+  });
+
+  it('names no session in the grants list', async () => {
+    const { mountConfirmRoutes, SESSION_GRANT_PREFIX } = await import('../server/mcp/confirmRoutes.js');
+    const app = express();
+    const router = express.Router();
+    const pass = (_q: unknown, _s: unknown, next: () => void) => next();
+    mountConfirmRoutes(router, {
+      confirms: { onChange: () => () => {}, onAdd: () => () => {}, onResolved: () => () => {}, list: () => [], pending: () => [] },
+      gate: pass, notForCentral: () => pass, send: () => {},
+      grants: { list: () => [{ centralId: 'c', tool: 't', centralName: `${SESSION_GRANT_PREFIX}Secret plan”`, grantedAt: 1 }, { centralId: 'g', tool: 't', centralName: 'Global', grantedAt: 1 }] },
+    } as never);
+    app.use(router);
+    server = createServer(app);
+    await new Promise<void>((done) => { server!.listen(0, '127.0.0.1', done); });
+    const names = async (headers: Record<string, string>) => ((await (await fetch(`http://127.0.0.1:${(server!.address() as AddressInfo).port}/mcp/grants`, { headers })).json()).grants as { centralName: string }[]).map((g) => g.centralName);
+    expect(await names(REMOTE)).toEqual(['A session', 'Global']);
+    expect((await names({}))[0]).toContain('Secret plan');
   });
 });

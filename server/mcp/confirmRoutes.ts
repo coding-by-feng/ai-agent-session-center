@@ -24,6 +24,7 @@ import {
   type McpConfirmView,
 } from '../../src/types/mcpConfirm.js';
 import log from '../logger.js';
+import { isLocalRequest } from '../requestLocality.js';
 import { scrubText } from './activity.js';
 import { CONFIRM_DETAIL_MAX, CONFIRM_SUMMARY_MAX, type ConfirmBook, type PendingConfirm } from './confirm.js';
 import { answerCard, grants as serverGrants, type GrantStore } from './grants.js';
@@ -44,6 +45,9 @@ export interface ConfirmRouteDeps {
   /** A central's name for a grant's Settings row; null when unknown. */
   centralName?(centralId: string): string | null;
 }
+
+/** How http.ts names a plain session's grant: `Session “its title”`. */
+export const SESSION_GRANT_PREFIX = 'Session “';
 
 /** A card id is a UUID; anything much longer is none. */
 const CARD_ID_MAX = 64;
@@ -124,8 +128,10 @@ export function mountConfirmRoutes(router: Router, deps: ConfirmRouteDeps): () =
     },
   );
 
-  router.get('/mcp/grants', gate, notForCentral('read the grants'), (_req, res) => {
-    res.json({ ok: true, grants: store.list() });
+  router.get('/mcp/grants', gate, notForCentral('read the grants'), (req, res) => {
+    // A plain session's grant is named after it, and that session may not be shared: a phone gets no such title.
+    const seen = (g: ReturnType<GrantStore['list']>[number]) => (isLocalRequest(req) || !g.centralName?.startsWith(SESSION_GRANT_PREFIX) ? g : { ...g, centralName: 'A session' });
+    res.json({ ok: true, grants: store.list().map(seen) });
   });
   router.delete('/mcp/grants', gate, notForCentral('remove a grant'), express.json({ limit: '1kb' }), (req: Request, res: Response) => {
     const body = grantBody.safeParse(req.body);

@@ -70,6 +70,12 @@ export function createCentralSettingRouter(deps: CentralSettingRouterDeps = {}):
     const parsed = everySchema.safeParse(req.body);
     if (!parsed.success) { res.status(400).json({ ok: false, error: 'Send enabled (true or false), reach (self, project or all), or both' }); return; }
     const { enabled, reach } = parsed.data;
+    // A wider reach lets any session a phone can prompt read ones that aren't shared, long after Full control locks
+    // again. Showing unshared sessions stays on the Mac; a phone may only narrow it.
+    if (reach !== undefined && !isLocalRequest(req) && EVERY_SESSION_REACHES.indexOf(reach) > EVERY_SESSION_REACHES.indexOf(readEvery().reach ?? 'self')) {
+      res.status(403).json({ ok: false, error: 'Sessions can be given a wider reach only on the Mac' });
+      return;
+    }
     try {
       if (enabled !== undefined) saveEvery(enabled);
       if (reach !== undefined) saveReach(reach);

@@ -105,6 +105,7 @@ describe('history from a remote device', () => {
     // Nov 20 2026: PROMPTS → Days reads one day across every session, so it is host only too.
     ['a day across every session', 'GET', '/daily-review?day=2026-11-20&sessionId=hist-shared'],
     ['summarizing a day', 'POST', '/daily-review/2026-11-20/summary?sessionId=hist-shared'],
+    ['summarizing a day, in other letter case', 'POST', '/Daily-Review/2026-11-20/summary'],
   ])('refuses %s', async (_label, method, path) => {
     const res = await call(method, path, REMOTE);
     expect(res.status).toBe(403);
@@ -219,4 +220,11 @@ describe('deleting from a phone with Full control', () => {
     expect(data.calls).toEqual(['delete:hist-done']);
     expect(store.getSession('hist-done')).toBeNull();
   });
+});
+
+// Dec 24 2026: Express matches a path in any letter case; the shared route must stay the shared one.
+it('a shared day’s summary in any letter case never reads the Mac’s own', async () => {
+  const res = await call('POST', '/Shared-Daily-review/2026-11-20/summary', REMOTE);
+  expect(res.status).toBe(404); // nothing shared was typed that day
+  expect(data.calls).not.toContain('save-summary');
 });

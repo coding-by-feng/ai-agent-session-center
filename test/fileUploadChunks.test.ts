@@ -179,6 +179,14 @@ describe('PUT /files/content', () => {
     expect(temps()).toEqual([]);
   });
 
+  it('keeps the free-space floor, and leaves the file as it was', async () => {
+    writeFileSync(join(root, 'n.md'), 'old');
+    free = 10;
+    expect((await save('/n.md', 'more')).status).toBe(507);
+    expect(readFileSync(join(root, 'n.md'), 'utf8')).toBe('old');
+    expect(temps()).toEqual([]);
+  });
+
   it('refuses a folder and a path out of the project', async () => {
     mkdirSync(join(root, 'dir'));
     expect((await save('/dir', 'x')).status).toBe(409);

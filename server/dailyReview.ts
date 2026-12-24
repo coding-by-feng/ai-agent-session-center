@@ -66,6 +66,9 @@ export type DailySummarizeResult =
   | { ok: false; status: 400 | 404 | 429 | 502; error: string };
 
 const MAX_SHARED_SUMMARIES = 60;
+/** Model runs all remote devices together may start in an hour: each spends the owner's plan. */
+const SHARED_RUNS_PER_HOUR = 10;
+const HOUR_MS = 3_600_000;
 const BAD_DAY = 'Pick a day as YYYY-MM-DD.';
 
 /** Words for the person: never a raw error, which can carry paths. */
@@ -148,7 +151,17 @@ export function createDailyReviewService(deps: DailyReviewDeps): {
   };
 
   const summarize = (day: string): Promise<DailySummarizeResult> => write(day, day, grouped(day), deps.saveSummary);
-  const summarizeShared = (day: string): Promise<DailySummarizeResult> => write(day, `shared ${day}`, groupedShared(day), keepShared);
+  let sharedRuns: readonly number[] = [];
+  const summarizeShared = async (day: string): Promise<DailySummarizeResult> => {
+    const review = groupedShared(day);
+    if (review && review.promptCount > 0 && running === null) {
+      const at = now();
+      sharedRuns = sharedRuns.filter((t) => at - t < HOUR_MS);
+      if (sharedRuns.length >= SHARED_RUNS_PER_HOUR) return { ok: false, status: 429, error: 'Too many summaries this hour. Try again later.' };
+      sharedRuns = [...sharedRuns, at];
+    }
+    return write(day, `shared ${day}`, review, keepShared);
+  };
 
   /** One model run at a time, for the Mac and remote devices together. */
   const write = async (
@@ -200,14 +213,18 @@ export function createDailyReviewService(deps: DailyReviewDeps): {
     }
     res.json(out.review);
   });
-  router.post(['/daily-review/:day/summary', '/shared-daily-review/:day/summary'], async (req: Request, res: Response) => {
-    const out = await (req.path.startsWith('/shared-') ? summarizeShared : summarize)(String(req.params.day ?? ''));
+  // Two routes, each with its own function: Express matches a path in any letter case, so telling them apart by
+  // `req.path` once let `/Shared-daily-review` run the whole day past the host-only guard.
+  const answerWith = (run: (day: string) => Promise<DailySummarizeResult>) => async (req: Request, res: Response): Promise<void> => {
+    const out = await run(String(req.params.day ?? ''));
     if (!out.ok) {
       res.status(out.status).json({ success: false, error: out.error });
       return;
     }
     res.json({ ok: true, summary: out.summary });
-  });
+  };
+  router.post('/daily-review/:day/summary', answerWith(summarize));
+  router.post('/shared-daily-review/:day/summary', answerWith(summarizeShared));
 
   return { read, readShared, summarize, router };
 }

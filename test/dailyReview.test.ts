@@ -221,4 +221,17 @@ describe('summarizing the shared day', () => {
     shared = ['s2'];
     expect(await read()).toBeNull();
   });
+
+  it('keeps the shared route shared in any letter case, and stops at ten runs an hour', async () => {
+    const app = express();
+    app.use(createDailyReviewService({ ...deps, isShared: (id) => id === 's1', runModel: async (p) => { asked.push(p); return '- ok'; } }).router);
+    server = app.listen(0, '127.0.0.1');
+    await new Promise<void>((r) => { server.once('listening', () => r()); });
+    const post = () => fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/Shared-daily-review/${DAY}/summary`, { method: 'POST' });
+    for (let i = 0; i < 10; i += 1) expect((await post()).status).toBe(200);
+    expect((await post()).status).toBe(429);
+    expect(asked).toHaveLength(10);
+    expect(asked.join()).not.toContain('Sketch');
+    expect(stored.size).toBe(0);
+  });
 });

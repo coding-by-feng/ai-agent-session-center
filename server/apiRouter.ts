@@ -2283,6 +2283,8 @@ router.post('/sessions/:id/kill', async (req: Request, res: Response) => {
     return;
   }
   if (refuseWhileRestarting(sessionId, res)) return;
+  // Full control stops a central that isn't shared; filing it under Archived is more than that.
+  if (body.archive && !requestIsLocal(req) && !canSeeSession(false, mem)) { res.status(404).json({ success: false, error: 'Session not found' }); return; }
   const cached = typeof mem.cachedPid === 'number' && mem.cachedPid > 0 ? mem.cachedPid : null;
   // A central's kill never signals a pid (Ruling P5-33): the pgrep fallback killed eight live sessions on Oct 8, and a
   // hook-reported pid can be stale, reused or planted. It ends the session only by closing the card's own managed
@@ -3888,7 +3890,7 @@ function historyPathSessionId(req: Request): string {
 const requireSharedSessionHistory = requireSharedHistory(historyPathSessionId);
 router.use('/db/sessions', (req, res, next) => {
   // Full control deletes what the phone's Archived lists, too: a row archived while shared (mobile/archivedShared.ts).
-  if (hasFullControl(req) && req.method === 'DELETE' && sharedArchivedRow(historyPathSessionId(req))) { next(); return; }
+  if (hasFullControl(req) && req.method === 'DELETE' && !getSession(historyPathSessionId(req)) && sharedArchivedRow(historyPathSessionId(req))) { next(); return; }
   requireSharedSessionHistory(req, res, next);
 });
 router.use('/db/prompts', requireSharedHistory((req) => str(req.query.session)));
@@ -3951,9 +3953,14 @@ router.delete('/db/sessions/:id', async (req: Request, res: Response) => {
   // A phone's History is the live list, so its ended card goes too. A running session keeps recording: not that one.
   const card = hasFullControl(req) ? getSession(id) : null;
   if (card && card.status !== SESSION_STATUS.ENDED) { res.status(409).json({ error: 'It’s still running. Close it first.' }); return; }
+  if (card && refuseWhileRestarting(id, res)) return;
   // Files first: the cascade drops the notes that reference this media, after
   // which the orphan sweep can no longer tell it apart from a live upload.
   deleteNoteMediaForSession(id);
+  // An ended card's shells can still be open: closed as DELETE /sessions/:id closes them. Unpinned first, as there.
+  if (card?.pinned) setSessionPinned(id, false);
+  if (card?.terminalId) { noteTerminalCloser(card.terminalId, clientIdFromRequest(req)); closeTerminal(card.terminalId); }
+  if (card?.opsTerminalId) closeTerminal(card.opsTerminalId);
   db.deleteSessionCascade(id);
   if (card && deleteSessionFromMemory(id)) {
     const { broadcast } = await import('./wsManager.js');

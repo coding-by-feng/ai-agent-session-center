@@ -12,6 +12,8 @@ export interface TmuxHolder {
 const OWN_NAME = /^claude-[0-9a-z]+$/;
 
 export function phoneMayAttachTmux(name: string, holders: readonly TmuxHolder[], isShared: (sessionId: string) => boolean): boolean {
+  // tmux reads `.` and `:` in a target as window and pane, and no session name holds one.
+  if (/[.:]/.test(name)) return false;
   const held = holders.filter((h) => h.name === name);
   if (held.length === 0) return !OWN_NAME.test(name);
   return held.every((h) => h.sessionId !== null && isShared(h.sessionId));

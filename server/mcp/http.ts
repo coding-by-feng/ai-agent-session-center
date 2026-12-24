@@ -50,7 +50,7 @@ import { scrubDetail, scrubText, type ActivityLog } from './activity.js';
 import { resolveCentralSession, type CentralRegistry } from './centrals.js';
 import { confirms as serverConfirms, type ConfirmBook } from './confirm.js';
 import type { GrantStore } from './grants.js';
-import { mountConfirmRoutes, type ConfirmFeedMessage } from './confirmRoutes.js';
+import { mountConfirmRoutes, SESSION_GRANT_PREFIX, type ConfirmFeedMessage } from './confirmRoutes.js';
 import { toTaskView, type DeliverRuntime } from './deliver.js';
 import type { Ledger, TaskState } from './ledger.js';
 import { MCP_CLIENT_PREFIX } from './policy.js';
@@ -79,6 +79,8 @@ export interface DashboardSeats {
   seatOf: (centralId: string) => BuiltinSeatId | null;
   running: (centralId: string) => string | null;
   start: (seat: BuiltinSeatId, opts?: { cli?: CentralCli }) => Promise<string>;
+  /** Is a start of this seat under way? */
+  isStarting?: (seat: BuiltinSeatId) => boolean;
   /** A seat now names another central: windows re-read which row is which seat. */
   onChange?: (listener: () => void) => () => void;
 }
@@ -340,7 +342,8 @@ export function createCentralsRouter(deps: CentralsRouterDeps): CentralsRouter {
     }
     try {
       const { seats } = deps;
-      const running = registry.list().some((c) => seats.seatOf(c.centralId) === seat && seats.running(c.centralId) !== null);
+      const running = registry.list().some((c) => seats.seatOf(c.centralId) === seat && seats.running(c.centralId) !== null)
+        || (seats.isStarting?.(seat) ?? false); // the Mac's own Start, still under way: not the phone's to share
       const sessionId = await seats.start(seat, body.data.cli === undefined ? {} : { cli: body.data.cli });
       if (!running) deps.onStarted?.(req, sessionId);
       res.json({ ok: true, sessionId });
@@ -453,7 +456,7 @@ export function createCentralsRouter(deps: CentralsRouterDeps): CentralsRouter {
         if (listed) return listed.name ?? null;
         const seat = registry.byId(id);
         const card = seat ? selfCardOf(seat, deps.sessions()) : null;
-        return card ? `Session “${sessionDisplayTitle(card)}”` : null;
+        return card ? `${SESSION_GRANT_PREFIX}${sessionDisplayTitle(card)}”` : null;
       },
     }),
   ];
