@@ -143,6 +143,29 @@ describe('Claude records → chat entries', () => {
     expect(JSON.stringify(entries)).not.toContain('QUJD');
   });
 
+  it('shows a prompt sent while Claude worked: Claude keeps it as a queued_command attachment, not a user line (Dec 25 2026)', async () => {
+    const midTurn = (prompt: unknown, extra: Record<string, unknown> = {}) => ({
+      type: 'attachment',
+      timestamp: '2026-12-24T14:35:58.533Z',
+      attachment: { type: 'queued_command', prompt, commandMode: 'prompt', origin: { kind: 'human' }, humanTurn: true, ...extra },
+    });
+    const entries = await entriesOf([
+      claude.assistant('Working on it.'),
+      midTurn('can’t scroll fix bug\n/tmp/claude-queue-images/queue-img-1798122955894-6d9cna.jpg'),
+      midTurn([claude.text('and this one'), { type: 'image', source: { type: 'base64', data: 'QUJD' } }]),
+      // Queued the same way but nobody typed them: a background task's note, another session's message.
+      midTurn('<task-notification>done</task-notification>', { origin: { kind: 'task-notification' }, humanTurn: false }),
+      midTurn('from a peer', { origin: { kind: 'peer' }, humanTurn: false }),
+      midTurn('/compact', { commandMode: 'bash' }),
+    ]);
+    expect(bare(entries)).toEqual([
+      { kind: 'assistant', text: 'Working on it.' },
+      { kind: 'user', text: 'can’t scroll fix bug\n/tmp/claude-queue-images/queue-img-1798122955894-6d9cna.jpg' },
+      { kind: 'user', text: 'and this one', images: 1 },
+    ]);
+    expect(JSON.stringify(entries)).not.toContain('QUJD');
+  });
+
   it('skips sidechain and bookkeeping records', async () => {
     const entries = await entriesOf([
       { type: 'attachment', timestamp: '2026-10-15T10:00:00.000Z', attachment: { type: 'x' } },

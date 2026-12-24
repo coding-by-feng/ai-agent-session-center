@@ -90,7 +90,7 @@ import { homedir, userInfo, networkInterfaces, hostname } from 'os';
 import { fileURLToPath } from 'url';
 import { hookLevelConfigOf, isLiteHookLevel } from './sessionHookLevel.js';
 import { ALL_CLAUDE_HOOK_EVENTS, CODEX_DENSITY_EVENTS, CODEX_HOOK_EVENTS, DENSITY_EVENTS, SESSION_STATUS, WS_TYPES } from './constants.js';
-import { reconstructPermissionFlags, appendSessionName, stripClaudeSessionName, extractSessionName, applyClaudeLaunchFlags, sanitizeModelInCommand } from './config.js';
+import { reconstructPermissionFlags, appendSessionName, stripClaudeSessionName, extractSessionName, applyClaudeLaunchFlags, sanitizeModelInCommand, LOOSE_WORD } from './config.js';
 import { stripCentralLaunch } from './mcp/launch.js';
 import { recordQueuePut } from './mcp/queuePutRefusals.js';
 import { serverQueueSender } from './queueItemSend.js';
@@ -392,6 +392,8 @@ function commandStartsWithCli(command: string | undefined | null, cli: 'claude' 
 // `claude "draft this"` or `claude /init` aren't truncated.
 const CLAUDE_SESSION_UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
+const FORK_FLAG_RE = new RegExp(String.raw`\s+--fork-session(?:\s+'[^']*'(?:\\''[^']*')*|(?:\s+${LOOSE_WORD})+)?(?=\s|$)`, 'g');
+
 export function stripClaudeSessionFlags(command: string): string {
   return command
     .replace(/^(\S*\/)claude/, 'claude')
@@ -403,8 +405,10 @@ export function stripClaudeSessionFlags(command: string): string {
       new RegExp(`^(claude)\\s+(?:'(${CLAUDE_SESSION_UUID_RE.source})'|"(${CLAUDE_SESSION_UUID_RE.source})"|(${CLAUDE_SESSION_UUID_RE.source}))(?=\\s|$)`, 'i'),
       '$1',
     )
-    .replace(/\s+--(?:resume\s+'[^']*'|resume\s+\S+|continue)\b/g, '')
-    .replace(/\s+--fork-session(?:\s+'[^']*'|\s+\S+)?/g, '')
+    .replace(/\s+--(?:resume\s+(?:'[^']*'|\S+)|continue)(?=\s|$)/g, '')
+    // With the prompt a floating fork carries, quoted or as `ps` prints it, but never the flag after it: taking the
+    // `-n` left a fork's title behind as a prompt.
+    .replace(FORK_FLAG_RE, '')
     .trim();
 }
 
