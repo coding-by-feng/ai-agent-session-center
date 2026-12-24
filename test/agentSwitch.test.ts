@@ -49,6 +49,11 @@ describe('planSwitch', () => {
     expect(plan.agentHistory).toEqual([{ kind: 'claude', sessionId: UUID, command: 'claude --model opus', at: 100 }]);
   });
 
+  it('remembers Claude in the run mode it is left in, not the Bypass it was started in', () => {
+    const plan = planSwitch(card({ startupCommand: 'claude --dangerously-skip-permissions', permissionMode: 'default' }), 'codex', UUID, line, 100);
+    expect(plan.agentHistory?.[0].command).toBe('claude --allow-dangerously-skip-permissions --permission-mode default');
+  });
+
   it('switching back resumes that agent’s own conversation and drops it from the history', () => {
     const codexId = '99999999-2222-3333-4444-555555555555';
     const onCodex = card({ sessionId: codexId, cliSource: 'codex', startupCommand: 'codex',

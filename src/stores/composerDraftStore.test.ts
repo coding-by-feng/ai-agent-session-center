@@ -1,5 +1,5 @@
 // composerDraftStore.test.ts — the composer's per-session draft (AASC-41/44/42): set,
-// clear, text appended on a line of its own (Pull back, a diff line's Comment), and
+// clear, text appended on a line of its own (a suggestion, a diff line's Comment), and
 // kept in localStorage so a reload keeps it.
 import { describe, it, expect, beforeEach } from 'vitest';
 import { appendedDraft, useComposerDraftStore } from './composerDraftStore';

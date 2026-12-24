@@ -213,9 +213,10 @@ interface OpenTry {
 }
 const openTries = new Map<string, { input: SendPromptInput; open: OpenTry }>();
 
+/** The mode doesn't count: a card that closed since turns `interrupt` into `now`, and it is still the same message. */
 function isSameInput(a: SendPromptInput, b: SendPromptInput): boolean {
   const [x, y] = [a.images ?? [], b.images ?? []];
-  return a.text === b.text && a.mode === b.mode && x.length === y.length && x.every((image, i) => image.dataUrl === y[i].dataUrl);
+  return a.text === b.text && x.length === y.length && x.every((image, i) => image.dataUrl === y[i].dataUrl);
 }
 
 /**

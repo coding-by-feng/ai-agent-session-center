@@ -32,12 +32,12 @@ export interface ScreenOption {
 }
 
 export interface ScreenQuestion {
-  /** Names this question, by its words and its options: an answer to another one is refused. */
+  /** Names this question, by every word of it: an answer to another one (the same buttons under another command) is refused. */
   id: string;
   /** What it asks. Empty when a panel shows no name. */
   title: string;
   detail?: string;
-  /** Its answers, as drawn. Empty: it can't be answered by picking one row. */
+  /** Its answers, as drawn. Empty: it can't be answered by picking one row, or not all of what it asks is on the screen. */
   options: ScreenOption[];
   /** The option the keys are on; -1 without options. */
   at: number;
@@ -45,15 +45,20 @@ export interface ScreenQuestion {
   canClose: boolean;
 }
 
-/** A dialog's top edge: Claude draws a rule over a question and a heavier one over a panel. */
-const TOP_EDGE_RE = /^\s*(?:─{10,}|▔{20,})\s*$/u;
+/**
+ * A dialog's top edge: Claude draws a rule over a question and a heavier one over a panel, from the first column to the
+ * last. Everything inside is set in, so a rule among a command's own lines never counts.
+ */
+const TOP_EDGE_RE = /^(?:─{10,}|▔{20,})$/u;
 /** Lines inside a dialog that carry no words. */
 const DRAWN_RE = /^[\s─▔╌═━]+$/u;
 const POINTER_RE = /^(\s*)[❯›]\s*(?=\S)/u;
 const NUMBER_RE = /^(\d{1,2})[.)]\s+(?=\S)/u;
 const CHOSEN_RE = /^[✔✓]\s*/u;
-/** The rows of the conversation above a dialog without an edge (Codex). */
-const CONVERSATION_RE = /^[\s│┃|╎┆]*[❯›⏺⎿✻∷•]/u;
+/** The rows of the conversation above a dialog without an edge (Codex). A dialog's own words are set in. */
+const CONVERSATION_RE = /^[❯›⏺⎿✻∷•]/u;
+/** An option that lets the agent do something: only with all of what it asks in sight. */
+const ALLOWS_RE = /^(?:yes|allow|approve|accept|proceed)\b/iu;
 /** The keys a dialog takes, at its foot. */
 const KEYS_RE = /\b(?:esc|escape|enter|return|space|tab|ctrl\+[a-z])\s+(?:to\s+)?[a-z]+|[↑↓←→][^·]{0,8}\sto\s+[a-z]+/iu;
 const CLOSES_RE = /\besc(?:ape)?\s+(?:to\s+)?(?:cancel|close|go back|back|dismiss|exit)\b/iu;
@@ -68,7 +73,7 @@ const MAX_OPTIONS = 12;
 /** The tallest dialog without an edge. */
 const MAX_ROWS = 28;
 const MAX_TITLE = 300;
-const MAX_DETAIL = 1_000;
+const MAX_DETAIL = 4_000;
 
 const textOf = (cells: readonly ScreenCell[]): string => cells.map((c) => c.ch).join('').replace(/\s+$/u, '');
 const indentOf = (row: string): number => row.length - row.trimStart().length;
@@ -154,31 +159,34 @@ function readList(rows: readonly string[], from: number, to: number, cols: numbe
 }
 
 /** The words above the options: the question itself, and the rest. */
-function readWords(rows: readonly string[]): { title: string; detail: string } {
+function readWords(rows: readonly string[]): { title: string; detail: string; whole: boolean } {
   const paragraphs: string[][] = [[]];
   for (const row of rows) {
     if (isBlank(row)) paragraphs.push([]);
     else paragraphs[paragraphs.length - 1].push(row.trim());
   }
   const filled = paragraphs.filter((p) => p.length > 0);
-  if (filled.length === 0) return { title: '', detail: '' };
+  if (filled.length === 0) return { title: '', detail: '', whole: true };
   // The last paragraph that asks something ("Do you want to proceed?"), else the dialog's first row.
   const asks = filled.map((p) => p.join(' ')).map((p) => /[?？]$/u.test(p) && p.length <= MAX_TITLE);
   const question = asks.lastIndexOf(true);
   const [title, rest] = question >= 0
     ? [filled[question].join(' '), filled.filter((_, i) => i !== question)]
     : [filled[0][0], [filled[0].slice(1), ...filled.slice(1)]];
-  return { title: title.slice(0, MAX_TITLE), detail: rest.filter((p) => p.length > 0).map((p) => p.join('\n')).join('\n').slice(0, MAX_DETAIL) };
+  const detail = rest.filter((p) => p.length > 0).map((p) => p.join('\n')).join('\n');
+  return { title: title.slice(0, MAX_TITLE), detail: detail.slice(0, MAX_DETAIL), whole: title.length <= MAX_TITLE && detail.length <= MAX_DETAIL };
 }
 
 /** Where the dialog starts: under its top edge, or under the last row of the conversation. */
-function topOf(rows: readonly string[], bottom: number): { from: number; edged: boolean } {
-  for (let y = bottom - 1; y >= 0; y--) if (TOP_EDGE_RE.test(rows[y])) return { from: y + 1, edged: true };
+function topOf(rows: readonly string[], bottom: number, cols: number): { from: number; edged: boolean; found: boolean } {
+  for (let y = bottom - 1; y >= 0; y--) {
+    if (TOP_EDGE_RE.test(rows[y]) && rows[y].length >= cols - 1) return { from: y + 1, edged: true, found: true };
+  }
   const floor = Math.max(0, bottom - MAX_ROWS);
   for (let y = bottom - 1; y >= floor; y--) {
-    if (CONVERSATION_RE.test(rows[y]) && listRow(rows[y]).number === null) return { from: y + 1, edged: false };
+    if (CONVERSATION_RE.test(rows[y]) && listRow(rows[y]).number === null) return { from: y + 1, edged: false, found: true };
   }
-  return { from: floor, edged: false };
+  return { from: floor, edged: false, found: false };
 }
 
 /** Without an edge (Codex), the words that go with the list at `first` end where two blank rows set them apart. */
@@ -189,8 +197,8 @@ function wordsFrom(rows: readonly string[], from: number, first: number): number
   return y;
 }
 
-const idOf = (title: string, options: readonly ScreenOption[]): string =>
-  createHash('sha256').update(JSON.stringify([title, ...options.map((o) => o.label)])).digest('hex').slice(0, 16);
+const idOf = (title: string, detail: string, options: readonly ScreenOption[]): string =>
+  createHash('sha256').update(JSON.stringify([title, detail, ...options.map((o) => [o.label, o.detail ?? ''])])).digest('hex').slice(0, 16);
 
 /** The question on this screen, or null when the agent's input box is there (or nothing that can be told). Pure. */
 export function questionOnScreen(cells: readonly ScreenCell[][]): ScreenQuestion | null {
@@ -203,21 +211,25 @@ export function questionOnScreen(cells: readonly ScreenCell[][]): ScreenQuestion
   // The keys may take two rows on a narrow screen.
   const keys = rows.slice(Math.max(0, bottom - 1), Math.min(rows.length, bottom + 2)).join(' ');
 
-  const { from, edged } = topOf(rows, bottom);
+  const { from, edged, found } = topOf(rows, bottom, cols);
   const searching = rows.slice(from, bottom).some((row) => SEARCH_RE.test(row));
   const list = searching ? null : readList(rows, from, bottom, cols);
-  const options = list?.options ?? [];
+  const allows = list?.options.some((o) => ALLOWS_RE.test(o.label)) ?? false;
   const pointer = rows.findIndex((row, y) => y >= from && y < bottom && POINTER_RE.test(row));
   const end = list?.first ?? (pointer >= 0 ? pointer : bottom);
   // Without an edge and without a list, the rows above are the conversation's, not the panel's.
-  const words = list || edged ? readWords(rows.slice(edged ? from : wordsFrom(rows, from, end), end)) : { title: '', detail: '' };
+  // Above a "Yes" nothing is left out: what looks like the start of the question may be a command's own blank lines.
+  const start = edged || allows ? from : wordsFrom(rows, from, end);
+  const words = list || edged ? readWords(rows.slice(start, end)) : { title: '', detail: '', whole: true };
+  // Its top is off the screen, or it is too long for a card: a "Yes" from there would allow something nobody saw.
+  const options = list && !(allows && !(found && words.whole)) ? list.options : [];
   return {
-    id: idOf(words.title, options),
+    id: idOf(words.title, list ? words.detail : '', options),
     title: words.title,
     // A panel's own rows (settings, a status) say nothing on a button.
     ...(list && words.detail !== '' ? { detail: words.detail } : {}),
     options,
-    at: list?.at ?? -1,
+    at: options.length > 0 ? list!.at : -1,
     // A tall panel leaves no room for its key hints, and Esc closes every panel with an edge.
     canClose: CLOSES_RE.test(keys) || (foot < 0 && edged),
   };

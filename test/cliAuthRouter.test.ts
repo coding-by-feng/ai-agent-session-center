@@ -108,6 +108,12 @@ describe('POST /api/cli-auth/:cli/login', () => {
     expect(openLogin).toHaveBeenCalledTimes(3);
   });
 
+  it('lets a device that cancelled its login start again at once', async () => {
+    await login('claude', phone('p1'));
+    await fetch(`${base}/cli-auth/logins/term-1/cancel`, { method: 'POST', headers: phone('p1') });
+    expect((await login('claude', phone('p1'))).status).toBe(201);
+  });
+
   it('does not limit this machine', async () => {
     expect((await login('claude')).status).toBe(201);
     expect((await login('claude')).status).toBe(201);

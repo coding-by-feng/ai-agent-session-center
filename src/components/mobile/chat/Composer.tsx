@@ -301,7 +301,7 @@ export default function Composer({ session, card, inputRef, desktop }: ComposerP
   const failed = state.phase === 'failed';
   const shown = failed || state.phase === 'unsure' || (state.phase === 'pending' && (starting || state.slow));
   const boxLocked = fieldOff || sending;
-  const waitsForVideo = media.videos.uploading;
+  const waitsForMedia = media.reading || media.videos.uploading;
 
   const chips = (
     <ComposerChips
@@ -389,7 +389,7 @@ export default function Composer({ session, card, inputRef, desktop }: ComposerP
             className={styles.queueBtn}
             aria-label="Add to the queue"
             title={desktop ? 'Add to the queue' : undefined}
-            aria-disabled={decision.canQueue && !sending && !waitsForVideo ? undefined : true}
+            aria-disabled={decision.canQueue && !sending && !waitsForMedia ? undefined : true}
             onClick={() => void submit('queue')}
             data-testid="composer-queue"
           >
@@ -403,7 +403,7 @@ export default function Composer({ session, card, inputRef, desktop }: ComposerP
             data-tone={decision.label === 'Deny and tell' ? 'danger' : undefined}
             aria-label={decision.name}
             title={desktop ? decision.name : undefined}
-            aria-disabled={decision.canSend && !sending && !waitsForVideo ? undefined : true}
+            aria-disabled={decision.canSend && !sending && !waitsForMedia ? undefined : true}
             aria-busy={sending || undefined}
             onClick={() => void submit('send')}
             data-testid="composer-send"

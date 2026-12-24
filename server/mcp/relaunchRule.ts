@@ -11,7 +11,7 @@
 //     a line (config.ts `applyClaudeLaunchFlags`, `reconstructPermissionFlags`, `appendSessionName`; apiRouter.ts's
 //     resume, fork and clone lines; openWorker.ts `workerCommandFor`; codexNoDaemon.ts), each value a plain token or
 //     one of its known values:
-//       Claude: `--model`, `--effort`, `--permission-mode`, `--dangerously-skip-permissions`, `--resume [id]`,
+//       Claude: `--model`, `--effort`, `--permission-mode`, `--[allow-]dangerously-skip-permissions`, `--resume [id]`,
 //               `--continue`, `--fork-session`, and `-n`/`--name` with exactly one word (Ruling P3-36: a `ps`-printed
 //               title of more words would come back as positionals, and `claude -n x mcp add …` runs `mcp add`);
 //       Codex:  `--model`/`-m`, `-c`/`--config` with `model_reasoning_effort=<level>` or one of codexMode.ts's
@@ -66,6 +66,7 @@ const CLAUDE_FLAGS: ReadonlyMap<string, ValueRule | null> = new Map([
   ['--effort', oneOf(FLAG_EFFORT_LEVELS)],
   ['--permission-mode', plain],
   ['--dangerously-skip-permissions', null],
+  ['--allow-dangerously-skip-permissions', null],
   ['--continue', null],
   ['--fork-session', null],
 ]);

@@ -5,7 +5,7 @@
  * so Send waits only for what is still going up. Its chip shows the clip's first
  * frame from a local object URL, which is let go when the chip goes. A failed
  * upload drops its chip and says why. A message carries their saved `paths` in its
- * text; `clear()` empties the strip once the Mac has it.
+ * text; `clear(keys)` takes them off the strip once the Mac has it.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { showToast } from '@/components/ui/ToastContainer';
@@ -73,11 +73,11 @@ export function useComposerVideos() {
     setVideos((prev) => prev.map((v) => (v.key === key && v.duration === null ? { ...v, duration } : v)));
   }, []);
 
-  /** Empty the strip: the message that carries them is on the Mac. */
-  const clear = useCallback(() => {
-    for (const v of latest.current) release(v.previewUrl);
-    latest.current = [];
-    setVideos([]);
+  /** Take these off the strip: the message that carries them is on the Mac. */
+  const clear = useCallback((keys: readonly string[]) => {
+    for (const v of latest.current) if (keys.includes(v.key)) release(v.previewUrl);
+    latest.current = latest.current.filter((v) => !keys.includes(v.key));
+    setVideos((prev) => prev.filter((v) => !keys.includes(v.key)));
   }, []);
 
   return {

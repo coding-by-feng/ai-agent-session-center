@@ -27,6 +27,8 @@ export function useComposerMedia(sessionId: string, inputRef: RefObject<HTMLText
     take(useComposerDraftStore.getState().imagesRequest);
     return useComposerDraftStore.subscribe((st) => take(st.imagesRequest));
   }, [sessionId]);
+  /** Photos picked but still being read: Send waits for them, or the message would go without them. */
+  const [reading, setReading] = useState(0);
   const videos = useComposerVideos();
   const attached = images.length + videos.videos.length;
 
@@ -45,11 +47,12 @@ export function useComposerMedia(sessionId: string, inputRef: RefObject<HTMLText
     // The photos already held count toward the size cap too (~6 MB together: a queued message syncs in the queue).
     const heldChars = images.reduce((n, i) => n + i.dataUrl.length, 0);
     const photoRoom = MAX_PROMPT_IMAGES - held;
+    setReading((n) => n + 1);
     void readQueueImages(photoFiles, images.length, undefined, heldChars).then(({ images: read, message }) => {
       if (read.length > 0) setImages((prev) => [...prev, ...read.slice(0, photoRoom)]);
       if (read.length > photoRoom) showToast(`Up to ${MAX_PROMPT_IMAGES} photos and videos a message.`, 'warning');
       else if (message) showToast(message, 'warning');
-    });
+    }).finally(() => setReading((n) => n - 1));
   }, [images, attached, videos]);
 
   const onPhotos = useCallback((e: ChangeEvent<HTMLInputElement>) => {
@@ -88,13 +91,13 @@ export function useComposerMedia(sessionId: string, inputRef: RefObject<HTMLText
 
   const removeImage = useCallback((index: number) => setImages((prev) => prev.filter((_, i) => i !== index)), []);
   const { clear: clearVideos } = videos;
-  /** The Mac has the message: its photos and videos leave the box. */
-  const clear = useCallback(() => {
-    setImages([]);
-    clearVideos();
+  /** The Mac has the message: its photos and videos leave the box. What was added since stays. */
+  const clear = useCallback((sent: { images: readonly QueueImageAttachment[]; videoKeys: readonly string[] }) => {
+    setImages((prev) => prev.filter((image) => !sent.images.includes(image)));
+    clearVideos(sent.videoKeys);
   }, [clearVideos]);
 
-  return { images, videos, attached, onPhotos, addFiles, removeImage, clear };
+  return { images, reading: reading > 0, videos, attached, onPhotos, addFiles, removeImage, clear };
 }
 
 export type ComposerMedia = ReturnType<typeof useComposerMedia>;

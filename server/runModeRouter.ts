@@ -14,13 +14,14 @@ import type { Session } from '../src/types/session.js';
 import { SESSION_STATUS } from './constants.js';
 import log from './logger.js';
 import { agentTerminalFor, answerBudget, answerDeviceOf, refuseAnswer, type AgentTerminalGate } from './requestAnswer.js';
-import type { RunModeResult } from './runMode.js';
+import type { RunModeOutcome, RunModeResult, ScreenMode } from './runMode.js';
 
 export interface RunModeRouterDeps extends AgentTerminalGate {
   requireVisibleSession: RequestHandler;
   getSession(sessionId: string): Session | null;
-  switchMode(terminalId: string, mode: SwitchableMode): Promise<RunModeResult>;
-  noteMode(sessionId: string, mode: SwitchableMode): void;
+  switchMode(terminalId: string, mode: SwitchableMode): Promise<RunModeOutcome>;
+  /** The mode its terminal names now, also after a switch that failed. */
+  noteMode(sessionId: string, mode: ScreenMode): void;
   now?: () => number;
 }
 
@@ -71,9 +72,9 @@ export function createRunModeRouter(deps: RunModeRouterDeps): Router {
     const { mode } = parsed.data;
     switching.add(terminalId);
     try {
-      const result = await deps.switchMode(terminalId, mode);
-      log.info('run-mode', `session=${session.sessionId.slice(0, 8)} ${mode} → ${result}`);
-      if (result === 'switched') deps.noteMode(session.sessionId, mode);
+      const { result, mode: now } = await deps.switchMode(terminalId, mode);
+      log.info('run-mode', `session=${session.sessionId.slice(0, 8)} ${mode} → ${result}, now ${now ?? 'unknown'}`);
+      if (now) deps.noteMode(session.sessionId, now);
       tell(res, result, mode);
     } catch (err) {
       log.error('run-mode', err instanceof Error ? err.message : String(err));

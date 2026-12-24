@@ -19,7 +19,7 @@
  *      chat …                 ╭───╮●   top-right, under the bars: the bottom holds the
  *                             │ ✦ │2   composer and waiting cards of any height
  *                             ╰───╯
- *   [ Queue a message for Claude… ]
+ *   [ Message Claude…      Q  Send ]
  *
  * Answer is the popup's OWN session as a chat (ChatView + ChatFooter, the session
  * screen's own pieces): its answer rows carry Copy and Read aloud, and a follow-up

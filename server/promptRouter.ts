@@ -356,9 +356,11 @@ export function createPromptRouter(deps: PromptRouterDeps): Router {
     }
 
     const digest = requestDigest(session.terminalId ?? '', text, images, mode);
-    const contentDigest = contentDigestOf(text, images, mode);
+    // A chat's message pressed again is the same message, also when a card closed meanwhile (`interrupt` → `now`) or the
+    // session has another terminal: its box still held it only because the first answer got lost.
+    const contentDigest = contentDigestOf(text, images, keep ? 'keep' : mode);
     const first = answered.get(key);
-    const sameHeld = !!first && first.held && first.contentDigest === contentDigest && belongsTo(first, sessionParam);
+    const sameHeld = !!first && (first.held || first.body.data.kept === true) && first.contentDigest === contentDigest && belongsTo(first, sessionParam);
     if (first && first.digest !== digest && !sameHeld) {
       refuse(res, 409, 'key_reused', 'This request key was already used for another prompt');
       return;

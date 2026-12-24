@@ -18,13 +18,14 @@ import { getSession, noteRunMode, questionCardOn, setTerminalQuestion } from './
 import {
   getForegroundProcess, getTerminals, onTerminalExit, readTerminalScreenCells, registerTerminalChunkCallback, writeToTerminal,
 } from './sshManager.js';
+import type { ScreenQuestion } from './screenQuestion.js';
 import { createTerminalQuestionAnswerRouter } from './terminalQuestionAnswer.js';
 import { registerQuestionNudge } from './terminalQuestionNudge.js';
 import { createQuestionWatch, type QuestionWatch } from './terminalQuestionWatch.js';
 import { serverUntakenPrompts } from './untakenWiring.js';
 
 /** Someone gave the session input this recently: they see its question themselves, or just opened that menu. */
-const AT_TERMINAL_MS = 20_000;
+export const AT_TERMINAL_MS = 20_000;
 /** The CLIs whose screens questionOnScreen can read. */
 const READABLE: ReadonlySet<string> = new Set(['claude', 'codex']);
 /**
@@ -39,6 +40,16 @@ function personAtTerminal(sessionId: string): boolean {
     && typeof holder.lastInputAt === 'number' && Date.now() - holder.lastInputAt < AT_TERMINAL_MS;
 }
 
+/** They sent something from a phone and put it away, or left the terminal: a question still open then alerts after all. */
+function alertLater(terminalId: string, question: ScreenQuestion): void {
+  setTimeout(() => {
+    const card = questionCardOn(terminalId);
+    if (card?.shown !== question.id || !card.look) return;
+    if (personAtTerminal(card.sessionId)) alertLater(terminalId, question);
+    else setTerminalQuestion(terminalId, question, true);
+  }, AT_TERMINAL_MS).unref();
+}
+
 function startWatch(): QuestionWatch {
   const watch = createQuestionWatch({
     card: (terminalId) => {
@@ -51,7 +62,9 @@ function startWatch(): QuestionWatch {
     show: (terminalId, question) => {
       const card = questionCardOn(terminalId);
       if (!card) return;
-      setTerminalQuestion(terminalId, question, !personAtTerminal(card.sessionId));
+      const attended = personAtTerminal(card.sessionId);
+      setTerminalQuestion(terminalId, question, !attended);
+      if (question && attended) alertLater(terminalId, question);
       // A message that met the question goes out once it is answered.
       serverUntakenPrompts().look(card.sessionId);
     },
@@ -82,7 +95,8 @@ const gate: AgentTerminalGate = {
 const keys = {
   read: readTerminalScreenCells,
   write: (id: string, data: string): boolean => {
-    if (!gate.terminalExists(id)) return false;
+    // The agent may have ended since the screen was read: a key would reach the shell under it.
+    if (!gate.terminalExists(id) || agentPlace(getForegroundProcess(id)) === 'none') return false;
     writeToTerminal(id, data);
     return true;
   },

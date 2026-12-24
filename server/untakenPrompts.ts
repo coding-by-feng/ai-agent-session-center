@@ -64,8 +64,20 @@ export interface UntakenPrompts {
 
 /** After the question is gone, how long the agent has to take the message by itself. */
 export const AFTER_ANSWER_MS = 3_000;
+/** A message the queue couldn't take (the database is locked, the disk full) is tried again after these waits. */
+export const QUEUE_AGAIN_MS: readonly number[] = [1_000, 5_000, 15_000, 60_000];
 
 interface Row { key: string; session_id: string; text: string; images: string; at: number }
+
+/** The photos of a stored message; none when the row can't be read, so its text still comes back. */
+function idsIn(images: string): string[] {
+  try {
+    const ids: unknown = JSON.parse(images);
+    return Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
 
 /** On disk, so a restart can't lose a message the phone no longer has. */
 export function sqliteSentMessageStore(db: Database.Database): SentMessageStore {
@@ -82,7 +94,7 @@ export function sqliteSentMessageStore(db: Database.Database): SentMessageStore 
   return {
     put: (m) => { put.run(m.key, m.sessionId, m.text, JSON.stringify(m.images), m.at); },
     remove: (key) => { remove.run(key); },
-    all: () => (all.all() as Row[]).map((r) => ({ key: r.key, sessionId: r.session_id, text: r.text, images: JSON.parse(r.images) as string[], at: r.at })),
+    all: () => (all.all() as Row[]).map((r) => ({ key: r.key, sessionId: r.session_id, text: r.text, images: idsIn(r.images), at: r.at })),
   };
 }
 
@@ -133,25 +145,36 @@ export function createUntakenPrompts(deps: UntakenPromptsDeps): UntakenPrompts {
     return { sessionId, itemId: item.id };
   }
 
+  /**
+   * Into the queue, and only then off the disk. While the queue can't take it, it stays there and is tried again; the
+   * next start of AASC finds what is left. False: its session is gone.
+   */
+  function moveToQueue(message: SentMessage, why: QueueSendWhy | undefined, outcome: string, tries = 0): boolean {
+    try {
+      const sessionId = deps.resolveSessionId(message.sessionId);
+      const place = sessionId ? queueFirst(sessionId, message, why) : null;
+      if (place && why === 'question') afterAnswer.set(message.key, place);
+      log.info('prompt', `A message for ${message.sessionId.slice(0, 8)} wasn't taken (${why ?? outcome}): ${place ? 'first in its queue' : 'its session is gone'}`);
+      onDisk('Forgetting', (store) => store.remove(message.key));
+      return place !== null;
+    } catch (err: unknown) {
+      log.error('prompt', `Queueing a message for ${message.sessionId.slice(0, 8)} failed: ${err instanceof Error ? err.message : String(err)}`);
+      const again = QUEUE_AGAIN_MS[tries];
+      if (again !== undefined) void wait(again).then(() => moveToQueue(message, why, outcome, tries + 1));
+      return true;
+    }
+  }
+
   function ended(key: string, result: PromptResult): boolean {
     const message = underWay.get(key);
     if (!message) return false;
     underWay.delete(key);
-    let queued = false;
     if (!isTaken(result)) {
       const why = whyOf(result, deps.isAsked(message.sessionId));
-      try {
-        const sessionId = deps.resolveSessionId(message.sessionId);
-        const place = sessionId ? queueFirst(sessionId, message, why) : null;
-        queued = place !== null;
-        if (place && why === 'question') afterAnswer.set(key, place);
-        log.info('prompt', `A message for ${message.sessionId.slice(0, 8)} wasn't taken (${why ?? result.outcome}): ${place ? 'first in its queue' : 'its session is gone'}`);
-      } catch (err: unknown) {
-        log.error('prompt', `Queueing a message for ${message.sessionId.slice(0, 8)} failed: ${err instanceof Error ? err.message : String(err)}`);
-      }
+      return moveToQueue(message, why, result.outcome);
     }
     onDisk('Forgetting', (store) => store.remove(key));
-    return queued;
+    return false;
   }
 
   /** Its item, while nobody changed, sent or removed it. */
@@ -194,8 +217,10 @@ export function createUntakenPrompts(deps: UntakenPromptsDeps): UntakenPrompts {
       onDisk('Finding', (store) => {
         for (const message of store.all()) {
           // Its session may only come back later: its queue is stored under the id either way.
-          queueFirst(deps.resolveSessionId(message.sessionId) ?? message.sessionId, message, 'restarted');
-          store.remove(message.key);
+          onDisk('Queueing', () => {
+            queueFirst(deps.resolveSessionId(message.sessionId) ?? message.sessionId, message, 'restarted');
+            store.remove(message.key);
+          });
         }
       });
     },

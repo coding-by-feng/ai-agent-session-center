@@ -148,6 +148,16 @@ describe('an item stays in the queue until the agent took it', () => {
     expect(told.queues).toEqual([]);
   });
 
+  it('keeps the mark it had when nothing was typed: only a person sends it again', async () => {
+    const send = { id: 'phone-abc', state: 'not-taken' as const, why: 'question' as const, at: 5 };
+    put([item(1, { send })]);
+    await sender().send(ask(1));
+    expect(marks()).toEqual(['1:sending']);
+    await sent[0].end({ outcome: 'stopped', typed: false, why: 'no-agent' });
+    expect(items()).toEqual([item(1, { send })]);
+    expect(told.items.at(-1)).toMatchObject({ itemId: 1, send });
+  });
+
   it('a sender that breaks counts as typed: it must not go out twice', async () => {
     put([item(1)]);
     const s = createBroken();

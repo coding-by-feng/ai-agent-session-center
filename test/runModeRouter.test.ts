@@ -25,7 +25,7 @@ beforeEach(async () => {
     noteControlActivity: vi.fn(() => true),
     terminalExists: vi.fn(() => true),
     foregroundProcess: vi.fn(() => 'claude'),
-    switchMode: vi.fn(async () => 'switched'),
+    switchMode: vi.fn(async (_id: string, mode: string) => ({ result: 'switched', mode })),
     noteMode: vi.fn(),
     now: vi.fn(() => 1_000),
   };
@@ -82,11 +82,17 @@ describe('changing the run mode', () => {
   it.each([
     ['no-terminal', 409], ['not-offered', 422], ['unreadable', 422],
   ])('says so when the switch ends in %s', async (result, status) => {
-    deps.switchMode.mockResolvedValue(result);
+    deps.switchMode.mockResolvedValue({ result, mode: null });
     const reply = await post({ mode: 'plan' });
     expect(reply.status).toBe(status);
     expect(reply.body.error).toBeTruthy();
     expect(deps.noteMode).not.toHaveBeenCalled();
+  });
+
+  it('notes the mode a failed switch left it in', async () => {
+    deps.switchMode.mockResolvedValue({ result: 'unreadable', mode: 'bypassPermissions' });
+    expect((await post({ mode: 'plan' })).status).toBe(422);
+    expect(deps.noteMode).toHaveBeenCalledWith('s1', 'bypassPermissions');
   });
 
   it('refuses a device that may not drive the session, and an agent that is not running', async () => {
@@ -99,12 +105,12 @@ describe('changing the run mode', () => {
   });
 
   it('takes one change at a time per terminal', async () => {
-    let finish = (_: string): void => {};
+    let finish = (_: unknown): void => {};
     deps.switchMode.mockImplementation(() => new Promise((done) => { finish = done; }));
     const first = post({ mode: 'plan' });
     await vi.waitFor(() => expect(deps.switchMode).toHaveBeenCalledTimes(1));
     expect((await post({ mode: 'auto' })).status).toBe(409);
-    finish('switched');
+    finish({ result: 'switched', mode: 'plan' });
     expect((await first).status).toBe(200);
   });
 });

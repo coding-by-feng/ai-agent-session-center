@@ -64,7 +64,7 @@ import { savePromptImages } from './promptImages.js';
 import { toArchivedSession, pushPrompt, trimCurrentPrompt, toolInputDetail, dropStaleToolDetail } from './sessionTrim.js';
 import { nextPendingRequest, guessPendingRequest, requestCliOf } from './pendingRequests.js';
 import type { ScreenQuestion } from './screenQuestion.js';
-import type { SwitchableMode } from '../src/lib/runMode.js';
+import type { ScreenMode } from './runMode.js';
 import { endsTerminalQuestion, mayAskOnScreen, questionPatch, raisedByScreen, withoutQuestion } from './terminalQuestionState.js';
 import { nextCompacting } from './compactingState.js';
 import { nextStopHooksSince, stopHooksSettled } from './stopHooksState.js';
@@ -1672,7 +1672,7 @@ export function setTerminalQuestion(terminalId: string, question: ScreenQuestion
 }
 
 /** The run mode a device just switched this session to (runMode.ts): the next hook would say so, but only once it works. */
-export function noteRunMode(sessionId: string, mode: SwitchableMode): void {
+export function noteRunMode(sessionId: string, mode: ScreenMode): void {
   const resolved = resolveSessionId(sessionId);
   const session = resolved ? sessions.get(resolved) : undefined;
   if (!session) return;

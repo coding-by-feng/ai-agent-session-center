@@ -132,7 +132,7 @@ export const BUSY_PARK_CHECK_MS = 5_000;
 export const BUSY_PARK_MAX_MS = 15 * 60_000;
 
 /** How long a request key is remembered: a repeat inside this window never sends twice. */
-export const PROMPT_KEY_TTL_MS = 5 * 60_000;
+export const PROMPT_KEY_TTL_MS = 60 * 60_000;
 
 /** Request keys kept at most; the oldest go first. */
 export const PROMPT_KEY_MAX = 1_000;

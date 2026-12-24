@@ -7,6 +7,7 @@
  *
  * The client sends the handoff prompt (POST /api/sessions/:id/prompt), which waits while the card is CONNECTING.
  */
+import { reconstructPermissionFlags } from './config.js';
 import { join } from 'node:path';
 import type { AgentHistoryEntry, Session } from '../src/types/session.js';
 import { AGENT_KINDS, agentKindInfo, agentKindOfCommand, type AgentKind } from '../src/lib/agentKinds.js';
@@ -71,7 +72,10 @@ export function switchRefusal(session: Session, to: string, enabledClis: readonl
 export function planSwitch(session: Session, to: AgentKind, resumableId: string, buildLine: LineBuilder, now = Date.now()): SwitchPlan {
   const from = currentAgentOf(session) as AgentKind;
   const history = session.agentHistory ?? [];
-  const left: AgentHistoryEntry = { kind: from, sessionId: resumableId, command: session.startupCommand || agentKindInfo(from).command, at: now };
+  const stored = session.startupCommand || agentKindInfo(from).command;
+  // Back to this agent, it comes in the run mode it was left in, not the one it was started with.
+  const leftCommand = from === 'claude' ? reconstructPermissionFlags(stored, session.permissionMode) : stored;
+  const left: AgentHistoryEntry = { kind: from, sessionId: resumableId, command: leftCommand, at: now };
   const remembered = [...history].reverse().find((h) => h.kind === to);
   const base = { title: session.title, projectPath: session.projectPath, permissionMode: null, transcriptPath: null };
   const startupCommand = remembered?.command || agentKindInfo(to).command;

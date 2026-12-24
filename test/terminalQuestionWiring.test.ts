@@ -38,7 +38,8 @@ vi.mock('../server/sshManager.js', async (importOriginal) => {
 });
 
 const { handleEvent, getSession, linkTerminalToSession } = await import('../server/sessionStore.js');
-const { createServerTerminalQuestions } = await import('../server/terminalQuestionWiring.js');
+const { AT_TERMINAL_MS, createServerTerminalQuestions } = await import('../server/terminalQuestionWiring.js');
+const { noteControlActivity } = await import('../server/presenceManager.js');
 
 /** The trust dialog with `❯` on row `at`, as Claude redraws it. */
 const TRUST = agentScreen('claude-trust');
@@ -91,11 +92,49 @@ describe('a terminal question, end to end', () => {
     expect(untaken.look).toHaveBeenLastCalledWith('wired');
   });
 
+  it('presses nothing once the agent has ended, though its question is still drawn', async () => {
+    pty.keys.length = 0;
+    pty.screen = TRUST;
+    pty.chunk?.('term-w', '❯ No, exit');
+    await vi.waitFor(() => expect(getSession('wired')?.terminalQuestion?.title).toBe('Trust this folder?'), { timeout: 4000 });
+    const { id } = getSession('wired')!.terminalQuestion!;
+    // In front when the request comes in, gone by the time of the key.
+    let asked = 0;
+    Object.defineProperty(pty, 'front', { configurable: true, get: () => ((asked += 1) > 1 ? 'zsh' : 'claude') });
+    const res = await fetch(`${base}/sessions/wired/terminal-question/answer`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, choice: 1 }),
+    });
+    Object.defineProperty(pty, 'front', { configurable: true, writable: true, value: 'claude' });
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(pty.keys).toEqual([]);
+  });
+
+  it('a question met right after a message from a phone alerts once the phone is quiet', async () => {
+    pty.screen = EMPTY;
+    pty.chunk?.('term-w', '> ');
+    await vi.waitFor(() => expect(getSession('wired')?.terminalQuestion).toBeNull(), { timeout: 4000 });
+    noteControlActivity('wired', 'phone-1');
+    const later = vi.spyOn(globalThis, 'setTimeout');
+    pty.screen = TRUST;
+    pty.chunk?.('term-w', '❯ No, exit');
+    await vi.waitFor(() => expect(getSession('wired')?.terminalQuestion?.title).toBe('Trust this folder?'), { timeout: 4000 });
+    expect(getSession('wired')?.status).toBe('idle');
+    const check = later.mock.calls.find(([, ms]) => ms === AT_TERMINAL_MS)![0] as () => void;
+    later.mockRestore();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + AT_TERMINAL_MS + 1);
+    check();
+    clock.mockRestore();
+    expect(getSession('wired')?.status).toBe('input');
+  });
+
   it('does not read a shell', async () => {
+    pty.screen = EMPTY;
+    pty.chunk?.('term-w', '> ');
+    await vi.waitFor(() => expect(getSession('wired')?.terminalQuestion).toBeNull(), { timeout: 4000 });
     pty.front = 'zsh';
     pty.screen = TRUST;
     pty.chunk?.('term-w', '❯ ls');
     await new Promise((done) => setTimeout(done, 3200));
     expect(getSession('wired')?.terminalQuestion).toBeNull();
-  });
+  }, 15_000);
 });

@@ -2,7 +2,7 @@
  * composerDraftStore — what the phone's composer holds for each session before
  * it is sent (AASC-41 / AASC-42 / AASC-44).
  *
- * Others put text into a draft: the chat's "Pull back" on a queued prompt, a
+ * Others put text into a draft: Claude's suggested next prompt, a
  * diff line's "Comment" ("src/ui/icons.tsx:41 — "). The composer reads and edits
  * the same draft, so the text is waiting there when you get back to the chat.
  * Kept in localStorage on this phone (never credentials), so a draft survives a

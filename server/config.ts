@@ -148,7 +148,16 @@ export function getWaitingLabel(toolName: string, detail: string): string | null
  * - "full-auto" / "full_auto" → --permission-mode full-auto (or --yolo)
  *
  * The regex-based approach ensures we don't double-add flags already in the command.
+ *
+ * The recorded mode wins over the flags of a stored line (Dec 24 2026): a session started in Bypass and then lowered must
+ * not come back in Bypass. It may still be switched to again (`--allow-…`), as before the relaunch.
  */
+const CLAUDE_MODES: Readonly<Record<string, string>> = {
+  default: 'default', manual: 'default', acceptedits: 'acceptEdits', auto: 'auto', plan: 'plan', dontask: 'dontAsk',
+};
+const BYPASS_FLAG_RE = /(^|\s)--dangerously-skip-permissions(?=\s|$)/gu;
+const MODE_FLAG_RE = /\s+--permission-mode(?:\s+|=)\S+/u;
+
 export function reconstructPermissionFlags(baseCmd: string, permissionMode?: string | null): string {
   if (!permissionMode) return baseCmd;
 
@@ -160,6 +169,12 @@ export function reconstructPermissionFlags(baseCmd: string, permissionMode?: str
       return `${baseCmd} --dangerously-skip-permissions`;
     }
     return baseCmd;
+  }
+
+  const named = CLAUDE_MODES[mode.replace(/-/g, '')];
+  const lowered = named ? baseCmd.replace(BYPASS_FLAG_RE, '$1--allow-dangerously-skip-permissions') : baseCmd;
+  if (named && (lowered !== baseCmd || MODE_FLAG_RE.test(baseCmd))) {
+    return `${lowered.replace(MODE_FLAG_RE, '')} --permission-mode ${named}`;
   }
 
   // --permission-mode <value> variants

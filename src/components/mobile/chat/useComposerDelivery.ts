@@ -7,6 +7,7 @@
 import { useCallback } from 'react';
 import type { Session } from '@/types';
 import { useComposerDraftStore } from '@/stores/composerDraftStore';
+import { queueIdNow } from '@/stores/queueStore';
 import { detectCli } from '@/lib/cliDetect';
 import { withVideoPaths } from '@/lib/chat/videoAttach';
 import { isTerminalOnlyCommand } from '@/lib/terminalOnlyCommands';
@@ -28,11 +29,13 @@ export interface DeliveryDeps {
   runInTerminal?: (command: string) => void;
 }
 
-/** Take what was sent out of the draft. Words dictated or added meanwhile stay. */
+/** Take what was sent out of the draft, also when the session changed its id meanwhile. Words added since stay. */
 function takeFromDraft(sessionId: string, sent: string): void {
   const { drafts, setDraft } = useComposerDraftStore.getState();
-  const now = drafts[sessionId] ?? '';
-  if (now.startsWith(sent)) setDraft(sessionId, now.slice(sent.length).trimStart());
+  for (const id of new Set([sessionId, queueIdNow(sessionId)])) {
+    const now = drafts[id] ?? '';
+    if (now.startsWith(sent)) setDraft(id, now.slice(sent.length).trimStart());
+  }
 }
 
 export function useComposerDelivery({ session, decision, text, hasContent, media, onPicker, runInTerminal }: DeliveryDeps) {
@@ -41,10 +44,14 @@ export function useComposerDelivery({ session, decision, text, hasContent, media
   const sender = usePromptSender(sessionId);
   const { send, sendInOrder, queue, denyAndTell } = sender;
   const sending = sender.state.phase === 'sending';
-  const { images, videos, clear } = media;
+  const { images, reading, videos, clear } = media;
 
   const submit = useCallback(async (how: 'send' | 'queue') => {
     if (sending || !hasContent || !(how === 'queue' ? decision.canQueue : decision.canSend)) return;
+    if (reading) {
+      showToast('Wait for the photo to load.', 'info');
+      return;
+    }
     if (videos.uploading) {
       showToast('Wait for the video to finish uploading.', 'info');
       return;
@@ -67,8 +74,8 @@ export function useComposerDelivery({ session, decision, text, hasContent, media
     else result = await send(message);
     if (!result.ok) return;
     takeFromDraft(sessionId, text);
-    clear();
-  }, [sending, hasContent, decision, videos, images, text, cli, onPicker, runInTerminal, queue, denyAndTell, send, pendingRequest, sessionId, clear]);
+    clear({ images, videoKeys: videos.videos.map((v) => v.key) });
+  }, [sending, hasContent, decision, videos, images, reading, text, cli, onPicker, runInTerminal, queue, denyAndTell, send, pendingRequest, sessionId, clear]);
 
   /** `/model sonnet`, then `/effort high`: each waits until the one before has landed. */
   const runCommands = useCallback(async (commands: string[]) => {

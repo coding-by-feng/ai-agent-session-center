@@ -50,7 +50,7 @@ export function serverUntakenPrompts(): UntakenPrompts {
     sendItem: async (sessionId, itemId) => {
       const terminalId = getSession(sessionId)?.terminalId;
       const sender = serverQueueSender();
-      return terminalId && sender ? sender.send({ sessionId, terminalId, itemId, enter: true }) : { state: 'gone' };
+      return terminalId && sender ? sender.send({ sessionId, terminalId, itemId, enter: true, behind: 'seen' }) : { state: 'gone' };
     },
   });
   shared = book;

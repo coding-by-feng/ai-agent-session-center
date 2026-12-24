@@ -170,7 +170,7 @@ describe('sendPrompt', () => {
 
   it('pressing Send again after no answer uses the same key; another message, or one after a success, a new one', async () => {
     const down = stubFetch('network');
-    await sendPrompt('retry', { text: 'hi', mode: 'now', ifNotTaken: 'queue' });
+    await sendPrompt('retry', { text: 'hi', mode: 'interrupt', ifNotTaken: 'queue' });
     const up = stubFetch({ status: 202, body: { success: true, data: { accepted: true, key: 'k' } } });
     await sendPrompt('retry', { text: 'hi', mode: 'now', ifNotTaken: 'queue' });
     await sendPrompt('retry', { text: 'hi', mode: 'now', ifNotTaken: 'queue' });

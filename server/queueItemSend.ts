@@ -137,6 +137,8 @@ interface Active {
   sessionId: string;
   cursor: Cursor;
   mark: QueueItemSend;
+  /** The mark it had before: it is back when nothing was typed. */
+  before: QueueItemSend | undefined;
   /** The person took the item out of the queue: no more keystrokes. */
   cancelled: boolean;
 }
@@ -145,7 +147,7 @@ interface Active {
 type End =
   | { kind: 'taken'; at: number }
   | { kind: 'marked'; at: number; mark: QueueItemSend }
-  | { kind: 'left' };
+  | { kind: 'left'; before: QueueItemSend | undefined };
 
 interface Finished {
   sessionId: string;
@@ -172,7 +174,7 @@ function withPatch(item: QueueItem, patch: Partial<QueueItem>): QueueItem {
 
 /** The item once its send ended so: null when it is done and leaves the queue. */
 function afterSend(item: QueueItem, end: End): QueueItem | null {
-  if (end.kind === 'left') return withPatch(item, { send: undefined });
+  if (end.kind === 'left') return withPatch(item, { send: end.before });
   if (end.kind === 'taken') {
     const advance = advanceAfterFire(item, end.at);
     return advance.action === 'remove' ? null : withPatch(item, { ...advance.patch, send: undefined });
@@ -184,9 +186,9 @@ function afterSend(item: QueueItem, end: End): QueueItem | null {
 }
 
 /** What the sender's answer means for the item. */
-function endOf(result: PromptResult, sendId: string, at: number): End {
+function endOf(result: PromptResult, { mark: { id: sendId }, before }: Active, at: number): End {
   if (result.outcome === 'submitted' || result.outcome === 'unconfirmed') return { kind: 'taken', at };
-  if (!result.typed) return { kind: 'left' };
+  if (!result.typed) return { kind: 'left', before };
   const why: QueueSendWhy | undefined = result.outcome === 'unknown-command' ? 'unknown-command'
     : result.outcome === 'failed' || result.why === 'no-agent' ? 'terminal'
       : result.why;
@@ -260,7 +262,7 @@ export function createQueueItemSender(deps: QueueItemSenderDeps): QueueItemSende
     const next = afterSend(item, end);
     // Only its mark changed: the small message says it all.
     if (end.kind === 'left') {
-      mark(sessionId, row, item, null);
+      mark(sessionId, row, item, end.before ?? null);
       return;
     }
     const items = next ? row.items.map((it) => (it === item ? next : it)) : row.items.filter((it) => it !== item);
@@ -339,6 +341,7 @@ export function createQueueItemSender(deps: QueueItemSenderDeps): QueueItemSende
       sessionId: req.sessionId,
       cursor: cursorOf(item),
       mark: { id: newId(), state: 'sending', at: now() },
+      before: item.send?.state === 'sending' ? undefined : item.send,
       cancelled: false,
     };
     active.set(entry.mark.id, entry);
@@ -358,7 +361,7 @@ export function createQueueItemSender(deps: QueueItemSenderDeps): QueueItemSende
       // Typed as far as anyone knows: it must not go out twice.
       return { outcome: 'failed', typed: true };
     }).then((result) => {
-      const end = endOf(result, entry.mark.id, now());
+      const end = endOf(result, entry, now());
       finish(entry, end);
       if (end.kind === 'taken' && req.enter) deps.recordSent(currentId(req.sessionId), text, end.at);
       if (end.kind === 'marked') log.info('queue', `A queued prompt for ${req.sessionId.slice(0, 8)} wasn't taken${end.mark.why ? ` (${end.mark.why})` : ''}`);

@@ -89,8 +89,11 @@ export function createCliAuthRouter({ service, enabledClis, isLocal, deviceKeyOf
   });
 
   router.post('/cli-auth/logins/:terminalId/cancel', (req: Request, res: Response) => {
-    if (logins.cancel(idOf(req), ownerOf(req))) res.json({ success: true });
-    else res.status(404).json({ success: false, error: 'No such login' });
+    if (logins.cancel(idOf(req), ownerOf(req))) {
+      // Its terminal is closed, so there is none to go back to: this device may open the next at once.
+      for (const cli of cliSchema.options) lastRemote.delete(`${ownerOf(req)}:${cli}`);
+      res.json({ success: true });
+    } else res.status(404).json({ success: false, error: 'No such login' });
   });
 
   router.get('/cli-auth', async (req: Request, res: Response) => {

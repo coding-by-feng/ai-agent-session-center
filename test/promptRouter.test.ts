@@ -514,6 +514,14 @@ describe('a chat’s message the Mac keeps (ifNotTaken)', () => {
     expect(submit).toHaveBeenCalledTimes(1);
   });
 
+  it('pressed again after its answer got lost, it is the same message: also in a new terminal, or once a card closed', async () => {
+    await send('s1', { ...KEEP, mode: 'interrupt' });
+    sessions.set('s1', { ...sessions.get('s1')!, terminalId: 'term-2' });
+    expect((await send('s1', { ...KEEP, mode: 'now' })).status).toBe(202);
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect((await send('s1', { ...KEEP, text: 'other words' })).json).toMatchObject({ code: 'key_reused' });
+  });
+
   it('is not kept unless asked, nor for a central', async () => {
     expect((await send('s1', {})).json.data).not.toHaveProperty('kept');
     expect((await send('s1', { ...KEEP, key: 'key-00000002' }, { 'x-test-client': 'mcp:abc' })).json.data ?? {}).not.toHaveProperty('kept');

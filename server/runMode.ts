@@ -13,6 +13,12 @@ import { inputBoxOnScreen } from './promptOnScreen.js';
 
 export type ScreenMode = SwitchableMode | 'bypassPermissions' | 'dontAsk';
 
+/** How it ended, and the mode the terminal named last: a switch that failed halfway may have left it in another one. */
+export interface RunModeOutcome {
+  result: RunModeResult;
+  mode: ScreenMode | null;
+}
+
 export type RunModeResult =
   | 'switched'
   /** No input box: a question, a panel, or a terminal too narrow to name its mode. */
@@ -32,8 +38,8 @@ const SHIFT_TAB = '\x1b[Z';
 const LOOK_EVERY_MS = 80;
 /** How long the line may take to change after a key. */
 const CHANGE_WAIT_MS = 1_500;
-/** Five modes and one to spare. */
-const MAX_PRESSES = 6;
+/** More modes than there are: a way out should they never come round. */
+const MAX_PRESSES = 8;
 
 const RULE_RE = /─{10,}/u;
 const MODE_RE = /(manual mode|accept edits|plan mode|auto mode|bypass permissions|don['’]t ask) on\b/iu;
@@ -53,24 +59,28 @@ export function modeOnScreen(cells: readonly ScreenCell[][]): ScreenMode | null 
   return null;
 }
 
-export async function switchRunMode(terminalId: string, target: SwitchableMode, deps: RunModeDeps): Promise<RunModeResult> {
+export async function switchRunMode(terminalId: string, target: SwitchableMode, deps: RunModeDeps): Promise<RunModeOutcome> {
   const look = async (): Promise<ScreenMode | null | 'gone'> => {
     const cells = await deps.read(terminalId);
     return cells ? modeOnScreen(cells) : 'gone';
   };
   let mode = await look();
+  const start = mode;
+  let named: ScreenMode | null = null;
   for (let presses = 0; ; presses += 1) {
-    if (mode === 'gone') return 'no-terminal';
-    if (mode === null) return 'unreadable';
-    if (mode === target) return 'switched';
-    if (presses === MAX_PRESSES) return 'not-offered';
-    if (!deps.write(terminalId, SHIFT_TAB)) return 'no-terminal';
+    if (mode === 'gone') return { result: 'no-terminal', mode: named };
+    if (mode === null) return { result: 'unreadable', mode: named };
+    named = mode;
+    if (mode === target) return { result: 'switched', mode };
+    // Once around: it is back where it was, never left in one of the modes on the way (Bypass may be one).
+    if (presses > 0 && (mode === start || presses === MAX_PRESSES)) return { result: 'not-offered', mode };
+    if (!deps.write(terminalId, SHIFT_TAB)) return { result: 'no-terminal', mode };
     const before = mode;
     for (let waited = 0; waited < CHANGE_WAIT_MS && mode === before; waited += LOOK_EVERY_MS) {
       await deps.wait(LOOK_EVERY_MS);
       mode = await look();
     }
     // The key did nothing: pressing on blindly could overshoot once it catches up.
-    if (mode === before) return 'unreadable';
+    if (mode === before) return { result: 'unreadable', mode };
   }
 }

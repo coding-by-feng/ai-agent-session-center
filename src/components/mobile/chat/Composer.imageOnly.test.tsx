@@ -25,6 +25,7 @@ import { usePresenceStore } from '@/stores/presenceStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useComposerDraftStore } from '@/stores/composerDraftStore';
 import { useQueueStore } from '@/stores/queueStore';
+import { readQueueImages } from '@/lib/queueImageAttach';
 import { waitingCardModel } from '@/lib/chat/waitingCardModel';
 
 type Call = { url: string; method: string; body: Record<string, unknown> | null };
@@ -92,6 +93,35 @@ describe('Composer — a prompt that is only a photo', () => {
     stubMac();
     renderComposer(session());
     expect(sendButton()).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('waits for a photo that is still being read, so the message never goes without it', async () => {
+    const calls = stubMac();
+    let read = (): void => {};
+    vi.mocked(readQueueImages).mockImplementationOnce(() => new Promise((done) => {
+      read = () => done({ images: [{ name: 'slow.png', dataUrl: 'data:image/png;base64,c2xvdw==' }], message: null });
+    }));
+    renderComposer(session());
+    fireEvent.change(screen.getByTestId('composer-input'), { target: { value: 'look' } });
+    fireEvent.change(screen.getByTestId('composer-photo-input'), { target: { files: [new File([new Uint8Array([1])], 'slow.png', { type: 'image/png' })] } });
+    expect(sendButton()).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(sendButton());
+    expect(calls.some((c) => /\/prompt$/.test(c.url))).toBe(false);
+    read();
+    await waitFor(() => expect(sendButton()).not.toHaveAttribute('aria-disabled'));
+    fireEvent.click(sendButton());
+    await waitFor(() => expect(calls.find((c) => /\/prompt$/.test(c.url))?.body).toMatchObject({ text: 'look', images: ['queue-img-1-shot.png'] }));
+  });
+
+  it('empties the box also when the session changed its id while it was sent', async () => {
+    stubMac();
+    renderComposer(session());
+    fireEvent.change(screen.getByTestId('composer-input'), { target: { value: 'hello' } });
+    fireEvent.click(sendButton());
+    useQueueStore.getState().migrateSession('s1', 's2');
+    useComposerDraftStore.getState().moveDraft('s1', 's2');
+    await waitFor(() => expect(useComposerDraftStore.getState().drafts).toEqual({}));
+    useQueueStore.getState().migrateSession('s2', 's1');
   });
 
   it('sends a photo with no text: the prompt carries the image and empty text', async () => {

@@ -138,7 +138,7 @@ export function usePromptSender(sessionId: string) {
 
   /** A Mac that doesn't keep messages (an older AASC) lost this one: the text goes back into the box. */
   const putBack = useCallback((message: OutgoingMessage) => {
-    useComposerDraftStore.getState().appendToDraft(sessionId, message.text);
+    useComposerDraftStore.getState().appendToDraft(queueIdNow(sessionId), message.text);
   }, [sessionId]);
 
   /** A status-line writer for one send: silent once a newer one has started. */
@@ -157,7 +157,8 @@ export function usePromptSender(sessionId: string) {
     }
     const { key, kept = false } = result;
     const bubbles = usePendingSendStore.getState();
-    bubbles.add(sessionId, { id: key, text: message.text, images: message.images?.length ?? 0 });
+    // The session may have changed its id while the Mac answered: the bubble goes where the chat is now.
+    bubbles.add(queueIdNow(sessionId), { id: key, text: message.text, images: message.images?.length ?? 0 });
     line({ phase: 'pending' });
     void waitForPrompt(sessionId, key, {
       signal: polls.current?.signal,
@@ -170,13 +171,13 @@ export function usePromptSender(sessionId: string) {
         line({ phase: 'sent', queued: false });
         return;
       }
-      if (final === 'queued') bubbles.drop(sessionId, key);
+      if (final === 'queued') bubbles.drop(queueIdNow(sessionId), key);
       if (outcome.unsure) {
         // Kept: it is in the chat or in the queue, which say so themselves.
         line(kept || final === 'queued' ? { phase: 'idle' } : { phase: 'unsure', message: outcome.message });
         return;
       }
-      bubbles.drop(sessionId, key);
+      bubbles.drop(queueIdNow(sessionId), key);
       putBack(message);
       showToast(`${outcome.message} Your message is back in the box.`, 'error', 6000);
       line({ phase: 'failed', message: outcome.message });

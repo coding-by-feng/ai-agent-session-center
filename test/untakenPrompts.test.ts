@@ -140,10 +140,22 @@ describe('a message is written down until its send ends', () => {
     expect(brief()).toHaveLength(1);
   });
 
-  it('answers no when the queue can not be stored, so the phone keeps the words', () => {
-    const u = untaken({ writeQueue: () => { throw new Error('disk full'); } });
+  it('stays on the disk while the queue can not be stored, and goes in when it can', async () => {
+    let full = true;
+    const u = untaken({ writeQueue: (id, list, automation) => {
+      if (full) throw new Error('disk full');
+      const row = { items: list, automation, updatedAt: 1 };
+      queues.set(id, row);
+      return row;
+    } });
     u.accepted(message());
-    expect(u.ended(KEY, { outcome: 'gave-up', typed: true })).toBe(false);
+    expect(u.ended(KEY, { outcome: 'gave-up', typed: true, why: 'in-box' })).toBe(true);
+    expect(store.all()).toEqual([message()]);
+    full = false;
+    waits.shift()!();
+    await flush();
+    expect(brief()).toEqual(['0:fix the login:not-taken:in-box']);
+    expect(store.all()).toEqual([]);
   });
 });
 
@@ -158,6 +170,17 @@ describe('a restart', () => {
     store.put(message());
     untaken().sweep();
     expect(brief()).toHaveLength(1);
+  });
+});
+
+describe('a restart that meets a message it can not queue', () => {
+  it('still brings back the others, and keeps that one', () => {
+    store.put(message({ sessionId: 'bad' }));
+    store.put(message({ key: 'phone-2', text: 'other', at: 2 }));
+    const read = (id: string) => { if (id === 'bad') throw new Error('broken row'); return queues.get(id) ?? null; };
+    untaken({ readQueue: read }).sweep();
+    expect(brief()).toEqual(['0:other:not-taken:restarted']);
+    expect(store.all().map((m) => m.sessionId)).toEqual(['bad']);
   });
 });
 

