@@ -9,12 +9,12 @@
 //   2. the folder: the launch rule (launchRule.ts) and the central's scope, on the folder as written, then again on
 //      its real path (a link is judged by where it leads); a folder that is not there is INVALID
 //   3. the room: one the Mac has (NOT_FOUND); a room central files into its own room only (DENIED), by default
-//   4. the permission cap from the central's card (Ruling P4-5): `plan` < `default` < `acceptEdits` < `auto`/`dontAsk`
-//      < `bypassPermissions`. A mode looser than the central's is DENIED; a central whose mode AASC does not know (a
-//      Codex central's card has none) caps at `default`; nothing asked gives the stricter of `default` and the
-//      central's. The flag goes into `command` (`--dangerously-skip-permissions` only for a bypassing central's ask)
-//      and `permissionMode` is sent so a resume rebuilds it. A Codex worker
-//      takes a sandbox, an approval and a network choice instead, all named on its line (codexMode.ts, Dec 2026)
+//   4. the permission mode: any mode the central asks for is used as asked, looser than its own included (the cap of
+//      Ruling P4-5 was removed Dec 24 2026 at the person's request); a name that is no mode is INVALID. Nothing asked
+//      gives the stricter of `default` and the caller's own mode (permissionCap.ts `capOf`: a Codex central's latest
+//      turn, else `plan`). The flag goes into `command` (`--dangerously-skip-permissions` for bypassPermissions) and
+//      `permissionMode` is sent so a resume rebuilds it. A Codex worker takes a sandbox, an approval and a network
+//      choice instead, all named on its line (codexMode.ts, Dec 2026); left out, codexDefaultFor the caller's mode
 //   5. the plan budget (BUDGET): none while that CLI's 5-hour plan window is above 90 %
 //   6. POST /terminals with exactly the fields below; never `central` (the route refuses it from a central, P4-4),
 //      `startupCommand`, SSH, tmux, an API key, an ops shell, sharing, hands-off, pinning or other card metadata
@@ -23,10 +23,10 @@
 //
 // `openThroughRoute` is the same gate for a relaunch of a card (resume, reconnect, fork, clone; Ruling P3-8): the folder
 // rules on the folder the route opens in and on every other folder the tool names (Ruling P3-24: a card's folder and
-// its SSH config's workingDir, which is where the routes open it), the cap (permissionCap.ts, on the mode the card would
-// run in), the plan window and the budgets, then the route the tool names. Fork and clone become the central's own
-// workers, recorded in the folder that opens; resume and reconnect count against the minute's opens only
-// (`workers.noteOpen`).
+// its SSH config's workingDir, which is where the routes open it), a Codex card's mode read from its line and config (to
+// pin it, never to refuse it), the plan window and the budgets, then the route the tool names. Fork and clone become
+// the central's own workers, recorded in the folder that opens; resume and reconnect count against the minute's opens
+// only (`workers.noteOpen`).
 //
 // The words of every refusal are AASC's own: they never repeat the folder, the title or what the route said.
 
@@ -38,7 +38,7 @@ import { pendingFilings, type FilingTry, type PendingFilings } from './pendingFi
 import { expandHomePath, inCentralScope, isKnownProject, launchRefusal, LAUNCH_REFUSALS } from './launchRule.js';
 import type { ActivityNote } from './activity.js';
 import { codexDefaultFor, codexModeName, isModelName, pinCodexCommand, readCodexFlags, resolveCodexMode, CODEX_APPROVALS, CODEX_SANDBOXES, type CodexApproval, type CodexConfig, type CodexMode, type CodexSandbox } from './codexMode.js';
-import { assertCodexWithin, assertWithinCap, BYPASS_MODE, capOf, DEFAULT_MODE, MODE_RANK, type Cap, type CodexTurnReader } from './permissionCap.js';
+import { BYPASS_MODE, capOf, DEFAULT_MODE, MODE_RANK, type Cap, type CodexTurnReader } from './permissionCap.js';
 import type { ToolContext } from './registry.js';
 import { ToolError, type CliKind } from './types.js';
 import { LIVE_WORKERS_DEFAULT, LIVE_WORKERS_SETTING, LIVE_WORKERS_TOTAL_SETTING, liveWorkerCap, totalWorkerCap, type LiveWorkerCap } from './routerConfig.js';
@@ -206,14 +206,14 @@ export async function assertLaunchFolder(ctx: ToolContext, folder: string, deps:
   return realFolder(ctx, folder, await deps.knownProjects(), deps);
 }
 
-/** The mode a Claude session would open in, or the refusal openWorker would give. */
+/** The mode a Claude session would open in (the ask, else the caller's default), or INVALID for a name that is no mode. */
 export async function assertWorkerMode(ctx: ToolContext, asked: string | undefined, deps: OpenWorkerDeps): Promise<string> {
-  return permissionFor(asked, (await capOf(ctx, deps.codexTurn)).mode);
+  return permissionFor(asked, asked === undefined ? (await capOf(ctx, deps.codexTurn)).mode : DEFAULT_MODE);
 }
 
 /** The sandbox and approval a Codex session would open with, or the refusal openWorker would give. */
 export async function assertWorkerCodex(ctx: ToolContext, asked: CodexAsk, folder: string, deps: OpenWorkerDeps): Promise<CodexMode> {
-  return codexModeFor(ctx, asked, folder, await capOf(ctx, deps.codexTurn), deps);
+  return codexModeFor(asked, folder, await capOf(ctx, deps.codexTurn), deps);
 }
 
 /**
@@ -249,8 +249,12 @@ async function codexConfigFor(folder: string, deps: OpenWorkerDeps): Promise<Cod
   return config;
 }
 
-/** The sandbox and approval a new Codex worker runs with, every choice named, never looser than the central. */
-async function codexModeFor(ctx: ToolContext, asked: CodexAsk, folder: string, cap: Cap, deps: OpenWorkerDeps): Promise<CodexMode> {
+/**
+ * The sandbox and approval a new Codex worker runs with, every choice named: what was asked, as asked, the rest from
+ * codexDefaultFor the caller's mode. With nothing asked, a default the person's config would make looser than the
+ * caller (workspace-write with roots outside the folder) falls back to reading.
+ */
+async function codexModeFor(asked: CodexAsk, folder: string, cap: Cap, deps: OpenWorkerDeps): Promise<CodexMode> {
   const config = await codexConfigFor(folder, deps);
   const safe = codexDefaultFor(cap.mode);
   const chosen = Object.values(asked).some((v) => v !== undefined);
@@ -265,15 +269,12 @@ async function codexModeFor(ctx: ToolContext, asked: CodexAsk, folder: string, c
   }
   if (!chosen && MODE_RANK[codexModeName(mode)] > MODE_RANK[cap.mode]) {
     // The person's config lets workspace-write write outside the folder: the default falls back to reading.
-    const reading = resolve({ ...safe, sandbox: 'read-only' });
-    assertCodexWithin(ctx, reading, cap);
-    return reading;
+    return resolve({ ...safe, sandbox: 'read-only' });
   }
-  assertCodexWithin(ctx, mode, cap);
   return mode;
 }
 
-/** The mode a Claude worker runs in (Ruling P4-5), or the refusal. */
+/** The mode a Claude worker runs in: the one asked for, as asked, else the stricter of `default` and the caller's. */
 function permissionFor(asked: string | undefined, cap: string): string {
   if (asked !== undefined && MODE_RANK[asked] === undefined) {
     throw invalid(
@@ -282,13 +283,6 @@ function permissionFor(asked: string | undefined, cap: string): string {
     );
   }
   if (asked === undefined) return MODE_RANK[cap] < MODE_RANK[DEFAULT_MODE] ? cap : DEFAULT_MODE;
-  if (MODE_RANK[asked] > MODE_RANK[cap]) {
-    throw new ToolError(
-      'DENIED',
-      'A central opens sessions no looser than its own permission mode.',
-      'Ask for your own mode or a stricter one, or leave it out.',
-    );
-  }
   return asked;
 }
 
@@ -467,7 +461,7 @@ async function openReserved(
     throw invalid('Sandbox, approval and network are Codex choices.', 'Give permissionMode for a Claude session instead.');
   }
   const cap = await capOf(ctx, deps.codexTurn);
-  const codex = s.cli === 'codex' ? await codexModeFor(ctx, s.codex ?? {}, folder, cap, deps) : null;
+  const codex = s.cli === 'codex' ? await codexModeFor(s.codex ?? {}, folder, cap, deps) : null;
   const permissionMode = s.cli === 'codex' ? null : permissionFor(s.permissionMode, cap.mode);
   assertPlanBudget(s.cli, deps);
 
@@ -519,8 +513,8 @@ async function openReserved(
 
 /**
  * A resume, reconnect, fork or clone of a card, as its tool hands it here: the card's CLI and folder, whether the open
- * becomes the central's own worker (fork and clone) or not (resume and reconnect relaunch the card itself), the mode
- * it would run in (permissionCap.ts `effectiveModeOf`, never a body), and the call of its route.
+ * becomes the central's own worker (fork and clone) or not (resume and reconnect relaunch the card itself), and the call
+ * of its route. The card relaunches in its own mode, whatever the central's (no cap since Dec 24 2026).
  */
 export interface RouteOpen {
   cli: CliKind;
@@ -529,7 +523,6 @@ export interface RouteOpen {
   /** Other folders that must pass the folder rules too (the card's own folder when the route opens another). */
   alsoJudged?: readonly string[];
   own: boolean;
-  mode: string;
   /** A Codex card's stored command: what is judged then is the mode it names and the config, and the call pins it. */
   codexCommand?: string;
   /** The Codex conversation it goes back to; none for a clone, which starts afresh. */
@@ -571,24 +564,20 @@ async function assertSameFolder(open: Pick<RouteOpen, 'codexCommand' | 'codexThr
   }
 }
 
-/** DENIED when the card would run looser than the central; a Codex card's mode, to pin, else null. */
+/**
+ * A Codex card's mode, read from its stored line and the folder's config, to pin on the relaunch; null for Claude (its
+ * route relaunches the card's own command). UNAVAILABLE when AASC cannot tell what Codex would run with.
+ */
 export async function relaunchMode(
-  ctx: ToolContext,
-  open: Pick<RouteOpen, 'cli' | 'mode' | 'codexCommand' | 'codexThread'>,
+  open: Pick<RouteOpen, 'cli' | 'codexCommand' | 'codexThread'>,
   folder: string,
   deps: OpenWorkerDeps,
 ): Promise<CodexMode | null> {
-  const cap = await capOf(ctx, deps.codexTurn);
-  if (open.cli !== 'codex') {
-    assertWithinCap(ctx, open.mode, cap.mode);
-    return null;
-  }
+  if (open.cli !== 'codex') return null;
   const flags = readCodexFlags(open.codexCommand ?? '');
   if (flags === null) throw new ToolError('UNAVAILABLE', CODEX_UNKNOWN, CODEX_UNKNOWN_HINT);
   await assertSameFolder(open, folder, deps);
-  const mode = resolveCodexMode(flags, await codexConfigFor(folder, deps));
-  assertCodexWithin(ctx, mode, cap);
-  return mode;
+  return resolveCodexMode(flags, await codexConfigFor(folder, deps));
 }
 
 export interface JudgedRoute {
@@ -596,19 +585,19 @@ export interface JudgedRoute {
   pin: CodexMode | null;
 }
 
-/** The checks of openThroughRoute before its budgets: the folders, the permission cap and the plan window. */
+/** The checks of openThroughRoute before its budgets: the folders, a Codex card's mode and the plan window. */
 export async function judgeRoute(ctx: ToolContext, open: Omit<RouteOpen, 'call'>, deps: OpenWorkerDeps): Promise<JudgedRoute> {
   const known = await deps.knownProjects();
   const folder = await realFolder(ctx, open.folder, known, deps);
   for (const other of open.alsoJudged ?? []) await realFolder(ctx, other, known, deps);
-  const pin = await relaunchMode(ctx, open, folder, deps);
+  const pin = await relaunchMode(open, folder, deps);
   assertPlanBudget(open.cli, deps);
   return { folder, pin };
 }
 
 /**
  * Opens a terminal through the route `open.call` names, after the checks every open passes, in order: the folder rules
- * (the launch rule and scope, as written and real, on the folder it opens and on each of `alsoJudged`), the permission cap, the plan window, then the budgets (an own open
+ * (the launch rule and scope, as written and real, on the folder it opens and on each of `alsoJudged`), a Codex card's mode, the plan window, then the budgets (an own open
  * takes a slot of the live-worker cap and the 10 a minute; any other counts against the 10 a minute only). The route's refusal is
  * told in fixed words; an own open is recorded as the central's worker in the real folder.
  */

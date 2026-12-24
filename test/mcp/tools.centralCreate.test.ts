@@ -96,7 +96,7 @@ describe('central_create: the tool', () => {
 });
 
 describe('central_create: who opens which', () => {
-  it('a global central starts a room central for a room it names, no looser than itself', async () => {
+  it('a global central starts a room central for a room it names, in the default mode', async () => {
     const ask = await confirmOf(global, { kind: 'room', room: 'Payments', folder: FOLDER });
     expect(ask?.summary).toBe('start a room central for “Payments” (claude, default)');
     expect(ask?.targetSessionId).toBeNull();

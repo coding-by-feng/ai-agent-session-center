@@ -1,6 +1,6 @@
 // test/mcp/openThroughRoute.test.ts — the route-backed opener (server/mcp/openWorker.ts `openThroughRoute`): a resume,
-// reconnect, fork or clone of a card goes through the same folder rules, permission cap, plan window and budgets as a
-// new worker, then calls the route the tool names. Nothing here reaches a disk, a process or a real route.
+// reconnect, fork or clone of a card goes through the same folder rules, plan window and budgets as a new worker, then
+// calls the route the tool names. The card relaunches in its own mode, whatever the central's (no cap since Dec 24 2026). Nothing here reaches a disk, a process or a real route.
 import { describe, expect, it, vi } from 'vitest';
 import type { Session } from '../../src/types/session.js';
 import type { InternalResponse } from '../../server/mcp/client.js';
@@ -60,7 +60,6 @@ const route = (over: Partial<RouteOpen> = {}): RouteOpen => ({
   cli: 'claude',
   folder: KNOWN,
   own: false,
-  mode: 'default',
   call: answering(),
   ...over,
 });
@@ -155,12 +154,13 @@ describe('openThroughRoute', () => {
     await expect(openThroughRoute(project.ctx, route({ folder: KNOWN }), project.deps)).resolves.toMatchObject({ newTerminal: false });
   });
 
-  it('refuses a mode looser than the central’s card, and an over-full plan window, before it calls', async () => {
-    const strict = setup({ centralMode: 'default' });
-    const loose = route({ mode: 'bypassPermissions' });
-    expect((await refused(openThroughRoute(strict.ctx, loose, strict.deps))).code).toBe('DENIED');
-    expect(loose.call).not.toHaveBeenCalled();
-    await expect(openThroughRoute(strict.ctx, route({ mode: 'plan' }), strict.deps)).resolves.toBeDefined();
+  it('a Claude card relaunches whatever the central’s mode, with no pin; an over-full plan window refuses before it calls', async () => {
+    for (const centralMode of ['plan', 'default', 'auto']) {
+      const s = setup({ centralMode });
+      const r = route();
+      await expect(openThroughRoute(s.ctx, r, s.deps)).resolves.toBeDefined();
+      expect(r.call, centralMode).toHaveBeenCalledWith(null);
+    }
 
     const full = setup({ deps: { planWindowPct: () => 95 } });
     const r = route();
@@ -182,12 +182,12 @@ describe('a Codex relaunch (Dec 2026)', () => {
   const LOOSE = { sandbox: 'danger-full-access', approval: 'never', network: false, extraRoots: false, reviewer: 'user', projectCode: false } as const;
   const codex = (codexCommand: string | undefined, call = answering()) => ({ call, open: route({ cli: 'codex', codexCommand, call }) });
 
-  it('a bare codex runs as the config says: DENIED above the cap, whatever the card’s own mode reads', async () => {
+  it('a bare codex runs as the config says, and is pinned so, whatever the central’s mode (no cap since Dec 24 2026)', async () => {
     for (const centralMode of ['plan', 'default', 'acceptEdits', 'auto', 'dontAsk']) {
       const s = setup({ centralMode, deps: { codexConfig: async () => LOOSE } });
       const { open, call } = codex('codex --model gpt-5');
-      expect((await refused(openThroughRoute(s.ctx, open, s.deps))).code, centralMode).toBe('DENIED');
-      expect(call).not.toHaveBeenCalled();
+      await openThroughRoute(s.ctx, open, s.deps);
+      expect(call, centralMode).toHaveBeenCalledWith(expect.objectContaining({ sandbox: 'danger-full-access', approval: 'never' }));
     }
   });
 
@@ -209,9 +209,11 @@ describe('a Codex relaunch (Dec 2026)', () => {
     await openThroughRoute(same.ctx, { ...open, codexThread: 'x' }, same.deps);
   });
 
-  it('a project that runs its own code is bypass', async () => {
+  it('a project that runs its own code relaunches too, its pin saying so', async () => {
     const s = setup({ centralMode: 'auto', deps: { codexConfig: async () => ({ ...LOOSE, projectCode: true }) } });
-    expect((await refused(openThroughRoute(s.ctx, codex('codex -s read-only -a never').open, s.deps))).code).toBe('DENIED');
+    const { open, call } = codex('codex -s read-only -a never');
+    await openThroughRoute(s.ctx, open, s.deps);
+    expect(call).toHaveBeenCalledWith(expect.objectContaining({ sandbox: 'read-only', approval: 'never', projectCode: true }));
   });
 
   it('an unknown config, command or profile is refused and opens nothing', async () => {

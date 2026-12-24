@@ -79,7 +79,7 @@ describe('a history session is asked for, every time', () => {
 
   it('Codex: its sandbox and approval, and that the person’s allow rules still apply', async () => {
     const card = await ask(world({ history: { plan: async () => codex() } }).ctx);
-    expect(card?.detail).toMatch(/workspace-write.*on-request/);
+    expect(card?.detail).toMatch(/danger-full-access.*never/);
     expect(card?.detail).toMatch(/allow rules/i);
   });
 
@@ -170,26 +170,27 @@ describe('what it opens', () => {
   });
 
   it.each([
-    ['default', 'bypassPermissions', 'default'],
-    ['plan', 'auto', 'plan'],
-    ['auto', 'bypassPermissions', 'auto'],
-    ['auto', 'plan', 'plan'],
-    ['bypassPermissions', 'bypassPermissions', 'bypassPermissions'],
-  ])('a %s central and a session in %s: %s, never looser', async (mode, was, opens) => {
+    ['default', 'bypassPermissions'],
+    ['plan', 'auto'],
+    ['auto', 'bypassPermissions'],
+    ['auto', 'plan'],
+    ['bypassPermissions', 'bypassPermissions'],
+  ])('a %s central and a session in %s: the mode it ran in, never tightened (no cap since Dec 24 2026)', async (mode, was) => {
     const w = world({ mode, history: { plan: async () => claude({ permissionMode: was }) } });
     const card = await ask(w.ctx);
-    await run(w.ctx);
-    expect((w.sent()[0].body as { history: { permissionMode: string } }).history.permissionMode).toBe(opens);
-    expect(/tightened/i.test(card?.detail ?? '')).toBe(was !== opens);
+    const r = await run(w.ctx);
+    expect((w.sent()[0].body as { history: { permissionMode: string } }).history.permissionMode).toBe(was);
+    expect(card?.detail).not.toMatch(/tighten/i);
+    expect(r.data).not.toHaveProperty('tightened');
   });
 
   it.each([
-    ['auto', CODEX_FULL, 'workspace-write', 'on-request'],
+    ['auto', CODEX_FULL, 'danger-full-access', 'never'],
     ['auto', CODEX_READ, 'read-only', 'never'],
-    ['plan', CODEX_FULL, 'read-only', 'never'],
-    ['default', CODEX_FULL, 'read-only', 'on-request'],
+    ['plan', CODEX_FULL, 'danger-full-access', 'never'],
+    ['default', CODEX_FULL, 'danger-full-access', 'never'],
     ['bypassPermissions', CODEX_FULL, 'danger-full-access', 'never'],
-  ])('a %s central and Codex in %j: %s / %s', async (mode, codexMode, sandbox, approval) => {
+  ])('a %s central and Codex in %j: its own %s / %s', async (mode, codexMode, sandbox, approval) => {
     const w = world({ mode, history: { plan: async () => codex({ codexMode }) } });
     await run(w.ctx);
     expect(w.sent()[0].body).toMatchObject({ history: { cli: 'codex', permissionMode: null, codex: { sandbox, approval } } });
@@ -293,7 +294,6 @@ describe('never opened, and never even asked for', () => {
     ['Claude in a mode named like a built-in', { history: { plan: async () => claude({ permissionMode: 'constructor' }) } }, 'UNAVAILABLE'],
     ['Codex in no known mode', { history: { plan: async () => codex({ codexMode: null }) } }, 'UNAVAILABLE'],
     ['a Codex config that cannot be read', { history: { plan: async () => codex() }, deps: { codexConfig: async () => null } }, 'UNAVAILABLE'],
-    ['a project that runs its own code', { history: { plan: async () => codex() }, deps: { codexConfig: async () => ({ sandbox: null, approval: null, network: false, extraRoots: false, reviewer: 'user', projectCode: true }) } }, 'DENIED'],
     ['a title that would be a flag', { history: { row: async () => row({ title: 'x --yolo' }) } }, 'INVALID'],
     ['a title with shell syntax', { history: { row: async () => row({ title: 'a$(b)' }) } }, 'INVALID'],
     ['a model that would be a flag', { history: { plan: async () => claude({ model: '--yolo' }) } }, 'INVALID'],
@@ -317,12 +317,19 @@ describe('never opened, and never even asked for', () => {
     expect((await refusal(ask(held))).code).toBe('BUSY');
   });
 
-  it('a Codex central: no part looser than its own, in what it opens', async () => {
-    // It writes with the network off; the row ran with it on, which ranks no higher than its `never`.
+  it('a Codex central: the conversation keeps every part of its own mode, even one the central lacks', async () => {
+    // It writes with the network off; the row ran with it on: it goes back with it on.
     const own = { sandbox: 'workspace-write', approval: 'never', network: false, extraRoots: false, reviewer: 'user' } as const;
     const w = world({ mode: 'bypassPermissions', central: makeCentral('global', null, { terminalId: 'term-c', cli: 'codex' }), history: { plan: async () => codex({ codexMode: { ...own, network: true } }) }, deps: { codexTurn: async () => own } });
     await run(w.ctx);
-    expect(w.sent()[0].body).toMatchObject({ history: { codex: { network: false, sandbox: 'workspace-write', approval: 'on-request' } } });
+    expect(w.sent()[0].body).toMatchObject({ history: { codex: { network: true, sandbox: 'workspace-write', approval: 'never' } } });
+  });
+
+  it('a project that runs its own code is resumed too, and the card says so', async () => {
+    const w = world({ history: { plan: async () => codex() }, deps: { codexConfig: async () => ({ sandbox: null, approval: null, network: false, extraRoots: false, reviewer: 'user', projectCode: true }) } });
+    expect((await ask(w.ctx))?.detail).toMatch(/project.*outside the sandbox/i);
+    await runOnly(w.ctx);
+    expect(w.sent()[0].body).toMatchObject({ history: { codex: { projectCode: true } } });
   });
 
   it('a Codex config that cannot be read is told as a mode AASC does not know', async () => {
