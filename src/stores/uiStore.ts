@@ -82,6 +82,12 @@ export interface WorkspaceLoadState {
   currentTitle: string;
 }
 
+/** The rail tag cloud's rows (RailTagCloud): open past the two-line fold or not. */
+export interface RailTagsOpen {
+  rooms: boolean;
+  projects: boolean;
+}
+
 interface UiState {
   activeModal: string | null;
   /** Room whose sessions the room-kill confirm modal targets. Set alongside
@@ -157,6 +163,11 @@ interface UiState {
   workspaceLoad: WorkspaceLoadState;
   /** Room filter: persisted across session switches */
   selectedRoomIds: Set<string>;
+  /** Project filter (the rail tag cloud, Dec 24 2026), by `projectKey` (host|path). Several = any of them; with a
+   *  room filter both must match. Persisted to localStorage['project-filter'] as a JSON array. */
+  selectedProjectKeys: Set<string>;
+  /** Which rail tag cloud rows are open past their two-line fold. This device only: localStorage['rail-tags-open']. */
+  railTagsOpen: RailTagsOpen;
   /** The LIVE board's one-time tip has been retired on this device (lib/liveHint.ts).
    *  Persisted to localStorage['live-hint-dismissed']. */
   liveHintDismissed: boolean;
@@ -236,6 +247,9 @@ interface UiState {
   finishWorkspaceLoad: () => void;
   toggleRoomFilter: (roomId: string) => void;
   clearRoomFilter: () => void;
+  toggleProjectFilter: (key: string) => void;
+  clearProjectFilter: () => void;
+  setRailTagsOpen: (row: keyof RailTagsOpen, open: boolean) => void;
   dismissLiveHint: () => void;
   setQueuePanelCollapsed: (collapsed: boolean) => void;
   setQueueStripChoice: (choice: { sessionId: string; collapsed: boolean; hadQueued: boolean } | null) => void;
@@ -481,6 +495,34 @@ function saveRoomFilter(ids: Set<string>): void {
   }
 }
 
+function loadProjectFilter(): Set<string> {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem('project-filter') ?? '[]');
+    return Array.isArray(parsed) ? new Set(parsed.filter((k): k is string => typeof k === 'string')) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function saveProjectFilter(keys: Set<string>): void {
+  try {
+    if (keys.size === 0) localStorage.removeItem('project-filter');
+    else localStorage.setItem('project-filter', JSON.stringify([...keys]));
+  } catch {
+    /* ignore — still applies for this visit */
+  }
+}
+
+function loadRailTagsOpen(): RailTagsOpen {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem('rail-tags-open') ?? '{}');
+    const o = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
+    return { rooms: o.rooms === true, projects: o.projects === true };
+  } catch {
+    return { rooms: false, projects: false };
+  }
+}
+
 function loadLiveHintDismissed(): boolean {
   try {
     return localStorage.getItem(LIVE_HINT_STORAGE_KEY) === '1';
@@ -519,6 +561,8 @@ export const useUiStore = create<UiState>((set) => ({
   projectOrder: loadProjectOrder(),
   workspaceLoad: { active: false, total: 0, done: 0, currentTitle: '' },
   selectedRoomIds: loadRoomFilter(),
+  selectedProjectKeys: loadProjectFilter(),
+  railTagsOpen: loadRailTagsOpen(),
   liveHintDismissed: loadLiveHintDismissed(),
   workspaceRestorePending: true,
   queuePanelCollapsed: loadQueuePanelCollapsed(),
@@ -716,6 +760,28 @@ export const useUiStore = create<UiState>((set) => ({
     saveRoomFilter(new Set());
     set({ selectedRoomIds: new Set() });
   },
+  toggleProjectFilter: (key) =>
+    set((s) => {
+      const next = new Set(s.selectedProjectKeys);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      saveProjectFilter(next);
+      return { selectedProjectKeys: next };
+    }),
+  clearProjectFilter: () => {
+    saveProjectFilter(new Set());
+    set({ selectedProjectKeys: new Set() });
+  },
+  setRailTagsOpen: (row, open) =>
+    set((s) => {
+      const next = { ...s.railTagsOpen, [row]: open };
+      try {
+        localStorage.setItem('rail-tags-open', JSON.stringify(next));
+      } catch {
+        /* ignore — still applies for this visit */
+      }
+      return { railTagsOpen: next };
+    }),
   dismissLiveHint: () => {
     try {
       localStorage.setItem(LIVE_HINT_STORAGE_KEY, '1');

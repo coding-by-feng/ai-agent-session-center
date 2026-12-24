@@ -57,6 +57,8 @@ export interface SessionViewMenuProps {
   selectedRoomIds: ReadonlySet<string>;
   onToggleRoom: (roomId: string) => void;
   onClearRooms: () => void;
+  /** How many projects the rail tag cloud's project filter shows (Dec 24 2026); 0 or absent = no project filter. */
+  selectedProjectCount?: number;
   /** Other computers whose shared sessions the strip can list (Nov 29 2026); none hides the Computers section. */
   computers?: readonly { id: string; name: string }[];
   computerFilter?: ComputerFilter;
@@ -77,6 +79,7 @@ export default function SessionViewMenu({
   selectedRoomIds,
   onToggleRoom,
   onClearRooms,
+  selectedProjectCount = 0,
   computers = NO_COMPUTERS,
   computerFilter = 'all',
   onComputerFilterChange,
@@ -180,9 +183,11 @@ export default function SessionViewMenu({
     ];
   }, [mode, onModeChange, rooms, filtering, selectedRoomIds, onToggleRoom, onClearRooms, computers, computerFilter, onComputerFilterChange, cardMode, onCardModeChange, navPosition, onToggleNavPosition, maximized, onToggleMaximized]);
 
+  const projectsFiltered = selectedProjectCount > 0;
   const state = [
     VIEW_LABELS[mode],
     filtering && `${selectedRoomIds.size} room${selectedRoomIds.size === 1 ? '' : 's'} shown`,
+    projectsFiltered && `${selectedProjectCount} project${selectedProjectCount === 1 ? '' : 's'} shown`,
     computerFilterText(computerFilter, computers),
     maximized && 'list hidden',
   ].filter(Boolean).join(', ');
@@ -205,7 +210,7 @@ export default function SessionViewMenu({
       triggerText={inRail ? railTrigger : 'View'}
       triggerIcon={inRail ? undefined : <ViewIcon />}
       triggerDescription="Grouping, rooms and computers shown, card size and where the session list sits"
-      active={mode !== 'room' || filtering || computerFilter !== 'all' || maximized}
+      active={mode !== 'room' || filtering || projectsFiltered || computerFilter !== 'all' || maximized}
       sections={sections}
       footer={<StatusLegend />}
       className={inRail ? `${className ?? ''} ${styles.railView}`.trim() : className}
