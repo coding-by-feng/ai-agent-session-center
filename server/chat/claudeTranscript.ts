@@ -6,7 +6,9 @@
  *   { type: 'user', message: { content: string | blocks } }       prompts, tool results, harness text
  *   { type: 'assistant', message: { content: blocks } }           text, thinking, tool calls
  *   { type: 'system', subtype: 'compact_boundary' | 'local_command' | 'informational' }
- * Everything else (attachments, file-history snapshots, turn durations, hook summaries, sidechain
+ *   { type: 'attachment', attachment: { type: 'queued_command', origin: { kind: 'human' } } }
+ *                                                                 a prompt sent while Claude worked
+ * Everything else (other attachments, file-history snapshots, turn durations, hook summaries, sidechain
  * records of in-file subagents) is bookkeeping and holds no entry.
  *
  * Harness text arrives as user turns nobody typed: slash commands (`<command-name>`), their output
@@ -192,6 +194,19 @@ function userEntries(rec: Rec, content: unknown): ChatEntryDraft[] {
   return out;
 }
 
+/**
+ * A prompt the person sent while Claude worked (Dec 25 2026). Claude keeps it as a `queued_command` attachment and
+ * writes no user line for it, so without this the chat never showed it and its "Sending…" bubble waited out its
+ * ten minutes. Notifications and other sessions' messages queue the same way under another origin: not shown here.
+ * The desktop's conversation reads it the same way (extractPreviousAnswer's midTurnPrompt).
+ */
+function midTurnPromptEntries(rec: Rec): ChatEntryDraft[] {
+  const a = rec.attachment;
+  if (!isRec(a) || a.type !== 'queued_command' || a.commandMode !== 'prompt') return [];
+  if (!isRec(a.origin) || a.origin.kind !== 'human') return [];
+  return userEntries({}, a.prompt).filter((entry) => entry.kind === 'user');
+}
+
 function systemEntries(rec: Rec): ChatEntryDraft[] {
   switch (rec.subtype) {
     case 'compact_boundary': {
@@ -223,6 +238,8 @@ export function claudeRecordEntries(record: unknown, assistantCap: number = TEXT
       return userEntries(record, content);
     case 'system':
       return systemEntries(record);
+    case 'attachment':
+      return midTurnPromptEntries(record);
     default:
       return [];
   }
