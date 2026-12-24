@@ -10,7 +10,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 
 const script = join(process.cwd(), 'scripts/verify-lite-bundle.mjs');
-const KEEP = ['HistoryView-a.js', 'PhoneAppFrame-a.js', 'ProjectTab-a.js', 'AiPopupHistory-a.js', 'PopoutTerminalView-a.js'];
+const KEEP = ['ResourcesView-a.js', 'HistoryView-a.js', 'PhoneAppFrame-a.js', 'ProjectTab-a.js', 'AiPopupHistory-a.js', 'PopoutTerminalView-a.js'];
 
 function check(files: string[]) {
   const root = mkdtempSync(join(tmpdir(), 'lite-bundle-'));
@@ -29,7 +29,7 @@ describe('verify-lite-bundle', () => {
     expect(result.status, result.stderr).toBe(0);
   });
 
-  it.each(['CyberdromeScene-b.js', 'AgendaView-b.js', 'PromptsView-b.js', 'QueueView-b.js', 'ReviewView-b.js', 'ResourcesView-b.js'])(
+  it.each(['CyberdromeScene-b.js', 'AgendaView-b.js', 'PromptsView-b.js', 'QueueView-b.js', 'ReviewView-b.js'])(
     'fails on %s, which Lite should have dropped',
     (chunk) => {
       const result = check([...KEEP, chunk]);

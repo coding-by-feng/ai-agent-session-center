@@ -6,8 +6,9 @@
 import { readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-const DROPPED = ['CyberdromeScene', 'AgendaView', 'PromptsView', 'QueueView', 'ReviewView', 'ResourcesView'];
-const KEPT = ['HistoryView', 'PhoneAppFrame', 'ProjectTab', 'AiPopupHistory', 'PopoutTerminalView'];
+const DROPPED = ['CyberdromeScene', 'AgendaView', 'PromptsView', 'QueueView', 'ReviewView'];
+// ResourcesView: Lite's own window has no RESOURCES, but a paired phone's Manage resources is that page (Dec 24 2026).
+const KEPT = ['ResourcesView', 'HistoryView', 'PhoneAppFrame', 'ProjectTab', 'AiPopupHistory', 'PopoutTerminalView'];
 
 const folder = resolve(process.argv[2] ?? 'dist/client-lite');
 let chunks;
