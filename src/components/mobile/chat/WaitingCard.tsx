@@ -8,6 +8,9 @@
  *   Tell Claude what to do instead…      ›  = deny with a message (the composer)
  *   Open terminal                        ›  always there, the fallback
  *
+ * A question only the terminal shows (`card.screen`, Dec 24 2026) reads "Claude asks in the terminal" with the
+ * terminal's own answers, numbered; what you type below waits until it is answered.
+ *
  * The model (lib/chat/waitingCardModel) decides what shows and which choices;
  * useRequestAnswer answers through the Mac's checked route. Answered elsewhere →
  * "Already answered on your Mac"; the Mac can't tell the choices → only "Open
@@ -98,6 +101,7 @@ export function CardDetailView({ detail }: { detail: CardDetail }) {
         <div className={styles.detail}>
           {detail.header && <p className={styles.caption}>{detail.header}</p>}
           <p className={styles.question}>{detail.question}</p>
+          {detail.note && <p className={styles.caption}>{detail.note}</p>}
         </div>
       );
     case 'plan':
@@ -123,8 +127,8 @@ function scrollToChatQuestion(): void {
 
 export default function WaitingCard({ session, card, onTerminal, onTell }: WaitingCardProps) {
   const titleId = useId();
-  const { busy, outcome, confirm, cancelConfirm, answer, spectator, driver } = useRequestAnswer(session.sessionId, card.requestId, card.cliName);
-  const tone = card.kind === 'question' ? 'question' : 'approval';
+  const { busy, outcome, confirm, cancelConfirm, answer, spectator, driver } = useRequestAnswer(session.sessionId, card.requestId, card.cliName, card.screen);
+  const tone = card.screen ? 'terminal' : card.kind === 'question' ? 'question' : 'approval';
   const terminalOnly = card.terminalOnly || outcome?.kind === 'terminal-only';
   const settled = outcome?.kind === 'sent' || outcome?.kind === 'stale';
   const isQuestion = card.kind === 'question';
@@ -137,10 +141,12 @@ export default function WaitingCard({ session, card, onTerminal, onTell }: Waiti
   /** The chat shows this question whole: keep the title, Other… and the terminal, nothing it repeats. */
   const compact = answerable && inChat;
   const { offered, reasons } = offeredChoices(card.choices);
+  /** Numbered as in the terminal, for whoever sees both. */
+  const numbered = card.screen && offered.length > 1;
 
   const choices = showChoices && offered.length > 0 && (
     <div className={isQuestion ? styles.options : styles.choices} role="group" aria-label="Answers">
-      {offered.map((choice) => {
+      {offered.map((choice, i) => {
         const primary = choice.tone === 'primary';
         const label = spectator && primary ? `Take control and ${choice.label.toLowerCase()}` : choice.label;
         return (
@@ -154,7 +160,7 @@ export default function WaitingCard({ session, card, onTerminal, onTell }: Waiti
           >
             {isQuestion ? (
               <span className={styles.optionText}>
-                <span>{label}</span>
+                <span>{numbered ? `${i + 1}. ${label}` : label}</span>
                 {choice.description && <span className={styles.optionNote}>{choice.description}</span>}
               </span>
             ) : label}
@@ -219,7 +225,7 @@ export default function WaitingCard({ session, card, onTerminal, onTell }: Waiti
             </button>
           )}
           <button type="button" className={styles.link} onClick={onTerminal} data-testid="waiting-card-terminal">
-            <span className={styles.linkLead}><TerminalIcon /> Open terminal</span>
+            <span className={styles.linkLead}><TerminalIcon /> {card.screen ? 'Show the terminal' : 'Open terminal'}</span>
             <ChevronRightIcon />
           </button>
         </div>

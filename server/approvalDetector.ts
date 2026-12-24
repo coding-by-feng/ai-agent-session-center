@@ -11,6 +11,7 @@ import { SESSION_STATUS, ANIMATION_STATE } from './constants.js';
 import { stripAnsi } from '../src/lib/ansi.js';
 import log from './logger.js';
 import { guessPendingRequest, requestCliOf } from './pendingRequests.js';
+import { nudgeQuestionWatch } from './terminalQuestionNudge.js';
 import type { Session } from '../src/types/session.js';
 
 /**
@@ -186,6 +187,8 @@ export function startApprovalTimer(
         );
         target.animationState = ANIMATION_STATE.WAITING;
         target.waitingDetail = getWaitingLabel(target.pendingTool, target.pendingToolDetail || '');
+        // The dialog was drawn while the card still said `working`: its screen is worth a look now.
+        if (target.terminalId) nudgeQuestionWatch(target.terminalId);
         try {
           await broadcastFn(target);
         } catch (e: unknown) {

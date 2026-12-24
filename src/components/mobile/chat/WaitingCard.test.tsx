@@ -180,3 +180,25 @@ describe('WaitingCard', () => {
     expect(onTell).toHaveBeenCalled();
   });
 });
+
+describe('a question only the terminal shows (Dec 24 2026)', () => {
+  const asking = { ...session(null, 'input'), terminalQuestion: {
+    id: 'q1', title: 'Which account?', options: [{ label: 'Mine' }, { label: 'Exit' }], canClose: true, raisedAt: 1,
+  } } as Session;
+
+  it('numbers its answers and sends the option, not a key', async () => {
+    const calls = stubAnswer(200);
+    renderCard(asking);
+    expect(screen.getByText('Claude asks in the terminal')).toBeTruthy();
+    expect(screen.getByText('Show the terminal')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '2. Exit' }));
+    await waitFor(() => expect(calls).toEqual([{ url: '/api/sessions/s1/terminal-question/answer', body: { id: 'q1', choice: 1 } }]));
+  });
+
+  it('closes a panel', async () => {
+    const calls = stubAnswer(200);
+    renderCard({ ...asking, status: 'waiting', terminalQuestion: { ...asking.terminalQuestion!, options: [] } } as Session);
+    fireEvent.click(screen.getByRole('button', { name: 'Close it' }));
+    await waitFor(() => expect(calls[0]?.body).toEqual({ id: 'q1', choice: 'close' }));
+  });
+});

@@ -9,6 +9,7 @@ import { SESSION_STATUS, ANIMATION_STATE, WS_TYPES } from './constants.js';
 import log from './logger.js';
 import { terminalLastOutputAt } from './terminalActivity.js';
 import { timerApprovalDisproved } from './dialogCloseWatch.js';
+import { raisedByScreen } from './terminalQuestionState.js';
 import type { Session, PendingResume } from '../src/types/session.js';
 import type { ServerMessage } from '../src/types/websocket.js';
 
@@ -84,7 +85,9 @@ export function startAutoIdle(
         session.pendingTool = null;
         session.pendingToolDetail = null;
         session.waitingDetail = null;
-      } else if (session.status === SESSION_STATUS.INPUT && elapsed > AUTO_IDLE_TIMEOUTS.input) {
+      } else if (session.status === SESSION_STATUS.INPUT && elapsed > AUTO_IDLE_TIMEOUTS.input
+        // Read off the screen, where it still stands: its own watch says when it is gone.
+        && !raisedByScreen(session)) {
         session.status = SESSION_STATUS.IDLE;
         session.animationState = ANIMATION_STATE.IDLE;
         session.emote = null;

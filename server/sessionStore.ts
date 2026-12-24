@@ -63,6 +63,8 @@ import {
 import { savePromptImages } from './promptImages.js';
 import { toArchivedSession, pushPrompt, trimCurrentPrompt, toolInputDetail, dropStaleToolDetail } from './sessionTrim.js';
 import { nextPendingRequest, guessPendingRequest, requestCliOf } from './pendingRequests.js';
+import type { ScreenQuestion } from './screenQuestion.js';
+import { endsTerminalQuestion, mayAskOnScreen, questionPatch, raisedByScreen, withoutQuestion } from './terminalQuestionState.js';
 import { nextCompacting } from './compactingState.js';
 import { nextStopHooksSince, stopHooksSettled } from './stopHooksState.js';
 import { planCliOf } from './planUsageCodec.js';
@@ -199,9 +201,11 @@ export function saveSnapshot(mqOffset?: number): void {
       // A waiting request is live-only: no PTY survives a restart, and its tool
       // input (a command, a diff) has no business on disk. So is Claude's suggested
       // next prompt: it describes the input box on screen now, not after a restart.
-      const { pendingRequest: _liveOnly, promptSuggestion: _onScreenOnly, ...persisted } = session;
+      const atRest = raisedByScreen(session) ? { ...session, ...withoutQuestion(session) } : session;
+      const { pendingRequest: _liveOnly, promptSuggestion: _onScreenOnly, terminalQuestion: _onScreenToo, ...persisted } = atRest;
       void _liveOnly;
       void _onScreenOnly;
+      void _onScreenToo;
       sessionsObj[key] = persisted;
     }
     const countersObj: Record<string, number> = {};
@@ -1077,6 +1081,9 @@ export function handleEvent(hookData: HookPayload): HandleEventResult | null {
   };
   if (hook_event_name !== EVENT_TYPES.PRE_TOOL_USE) applySubagentEvent(null);
 
+  // Before the event sets the status: what the screen showed is over, or the hooks tell it from here.
+  if (endsTerminalQuestion(hook_event_name)) dropTerminalQuestion(session);
+
   // What the session waits on, structured for the phone's cards (AASC-43): raised by
   // PermissionRequest and PreToolUse of a question or plan, cleared when the call ends.
   const requestBefore = session.pendingRequest ?? null;
@@ -1633,6 +1640,36 @@ export function clearPendingRequest(sessionId: string, requestId: string): Sessi
   return { ...session };
 }
 
+/** The session on this terminal, live. */
+function sessionOnTerminal(terminalId: string): Session | undefined {
+  for (const s of sessions.values()) if (s.terminalId === terminalId) return s;
+  return undefined;
+}
+
+/** The question its terminal showed is over: the card is what it was before. */
+function dropTerminalQuestion(session: Session): void {
+  if (session.terminalQuestion) Object.assign(session, withoutQuestion(session));
+}
+
+/** What the screen watch needs of a terminal's card (terminalQuestionWiring.ts); null without one. No copy: runs often. */
+export function questionCardOn(terminalId: string): { sessionId: string; look: boolean; shown: string | null; cli: string | null } | null {
+  const s = sessionOnTerminal(terminalId);
+  if (!s || s.status === SESSION_STATUS.ENDED) return null;
+  return { sessionId: s.sessionId, look: mayAskOnScreen(s), shown: s.terminalQuestion?.id ?? null, cli: s.cliSource ?? null };
+}
+
+/** The terminal shows this question now, or none (null). `alert`: nobody is at it, so the card asks for an answer. */
+export function setTerminalQuestion(terminalId: string, question: ScreenQuestion | null, alert: boolean): void {
+  const session = sessionOnTerminal(terminalId);
+  if (!session || session.status === SESSION_STATUS.ENDED || (!question && !session.terminalQuestion)) return;
+  Object.assign(session, question ? questionPatch(session, question, alert, Date.now()) : withoutQuestion(session));
+  log.info('session', question
+    ? `Terminal question on ${session.sessionId.slice(0, 8)}: ${question.options.length} answers, ${session.status}`
+    : `Terminal question gone from ${session.sessionId.slice(0, 8)}`);
+  invalidateSessionsCache();
+  void broadcastSessionUpdate(session);
+}
+
 /** Is the session on this terminal waiting for the user? No copy: runs per keystroke (dialogCloseWatch). */
 export function isAwaitingAnswerOnTerminal(terminalId: string): boolean {
   for (const s of sessions.values()) {
@@ -1662,6 +1699,7 @@ export function releaseAnsweredDialog(terminalId: string): boolean {
   session.pendingRequest = null;
   session.waitingDetail = null;
   session.approvalSource = null;
+  session.terminalQuestion = null;
   statusUnderSubagentDialog.delete(session);
   log.info('session', `Dialog answered in terminal: ${session.sessionId.slice(0, 8)} back to working`);
   invalidateSessionsCache();
@@ -2208,6 +2246,7 @@ export function killSession(sessionId: string): Session | null {
   session.animationState = ANIMATION_STATE.DEATH;
   session.archived = 1;
   session.pendingRequest = null;
+  session.terminalQuestion = null;
   session.lastActivityAt = Date.now();
   session.endedAt = Date.now();
   // No hook will ever close its subagents now.
@@ -2430,6 +2469,7 @@ export function setSessionAsleep(sessionId: string, at: number): Session | null 
   session.animationState = ANIMATION_STATE.IDLE;
   session.endedAt = at;
   session.pendingRequest = null;
+  session.terminalQuestion = null;
   invalidateSessionsCache();
   void broadcastSessionUpdate(session);
   return session;
@@ -3040,6 +3080,7 @@ registerTerminalExitCallback((terminalId: string) => {
     target.session.terminalId = null;
     // Nothing is asking any more; a reconnect gets a fresh shell that must not take an answer.
     target.session.pendingRequest = null;
+    dropTerminalQuestion(target.session);
     log.info('session', `Terminal ${terminalId} exited — unlinked from session ${target.id.slice(0, 8)}`);
   }
   invalidateSessionsCache();
@@ -3480,6 +3521,7 @@ export function beginSessionRestart(
   session.pendingTool = null;
   session.waitingDetail = null;
   session.pendingRequest = null;
+  session.terminalQuestion = null;
   session.interruption = null;
   session.startupError = null;
   session.userCancelledAt = null;
@@ -3521,6 +3563,7 @@ export function failSessionRestart(sessionId: string, oldTerminalId: string): Se
   session.lastTerminalId = oldTerminalId;
   session.terminalId = null;
   session.pendingRequest = null;
+  session.terminalQuestion = null;
   if (session.source === 'ssh') session.isHistorical = true;
   session.events.push({
     type: 'RestartFailed',

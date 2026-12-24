@@ -12,7 +12,7 @@
  * question taking several picks), the card keeps only "Open terminal" and says
  * why, rather than guess.
  */
-import type { PendingRequest, PendingRequestQuestion, Session } from '@/types';
+import type { PendingRequest, PendingRequestQuestion, Session, TerminalQuestion } from '@/types';
 import type { Answer } from './answerApi';
 
 export interface DiffLine {
@@ -25,7 +25,7 @@ export type CardDetail =
   | { type: 'command'; command: string; description?: string }
   | { type: 'diff'; file: string; lines: DiffLine[]; added: number; removed: number; truncated: boolean }
   | { type: 'url'; url: string; prompt?: string }
-  | { type: 'question'; question: string; header?: string }
+  | { type: 'question'; question: string; header?: string; note?: string }
   | { type: 'plan'; text: string }
   | { type: 'text'; text: string }
   | { type: 'none' };
@@ -64,11 +64,13 @@ export interface WaitingCard {
   tell: { label: string } | null;
   terminalOnly: boolean;
   terminalOnlyReason?: string;
+  /** Read off the terminal's screen (`session.terminalQuestion`): its answers go to that question, as drawn there. */
+  screen?: true;
 }
 
 type CardSession = Pick<
   Session,
-  'status' | 'pendingRequest' | 'pendingTool' | 'pendingToolDetail' | 'waitingDetail' | 'projectName' | 'projectPath' | 'cliSource'
+  'status' | 'pendingRequest' | 'pendingTool' | 'pendingToolDetail' | 'waitingDetail' | 'projectName' | 'projectPath' | 'cliSource' | 'terminalQuestion'
 >;
 
 export interface CardOptions {
@@ -340,9 +342,52 @@ function terminalOnly(card: Omit<WaitingCard, 'choices' | 'tell' | 'terminalOnly
   return { ...card, choices: [], tell: null, terminalOnly: true, terminalOnlyReason: reason };
 }
 
+/**
+ * The question the agent's terminal shows, with its own answers. `behind`: what the hooks said of the same dialog, when
+ * they said something but not how to answer it (a plan, a guess): its title and detail stay.
+ */
+function screenCard(session: CardSession, question: TerminalQuestion, behind: WaitingCard | null): WaitingCard {
+  const cliName = session.cliSource === 'codex' ? 'Codex' : 'Claude';
+  const choices = question.options.map((option, optionIndex): CardChoice => ({
+    answer: { choice: 'option', optionIndex },
+    label: option.label,
+    ...(option.detail ? { description: option.detail } : {}),
+    tone: 'secondary',
+  }));
+  const base: WaitingCard = {
+    requestId: question.id,
+    kind: 'question',
+    cliName,
+    tool: '',
+    title: question.options.length > 0 ? `${cliName} asks in the terminal` : `${cliName} has a panel open`,
+    detail: question.title
+      ? { type: 'question', question: question.title, ...(question.detail ? { note: question.detail } : {}) }
+      : question.detail ? { type: 'text', text: question.detail } : { type: 'none' },
+    choices: choices.length > 0 || !question.canClose
+      ? choices
+      : [{ answer: { choice: 'close' }, label: 'Close it', tone: 'secondary' }],
+    tell: null,
+    terminalOnly: false,
+    screen: true,
+  };
+  // Of a question the screen shows it all; of a plan or a tool, only the hooks know what it is about.
+  if (!behind || behind.detail.type === 'none' || behind.detail.type === 'question') return base;
+  return { ...base, title: behind.title, tool: behind.tool, detail: behind.detail };
+}
+
 /** The card for a session waiting on the user, or null when nothing waits. */
 export function waitingCardModel(session: CardSession, opts: CardOptions = {}): WaitingCard | null {
   if (session.status === 'ended') return null;
+  const card = reportedCard(session, opts);
+  const question = session.terminalQuestion;
+  // The hooks' own card answers better where it can: it knows the command, and which choice is safe.
+  if (!question || (card && !card.terminalOnly)) return card;
+  if (question.options.length === 0 && (card || !question.canClose)) return card;
+  return screenCard(session, question, card);
+}
+
+/** The card for what the hooks reported. */
+function reportedCard(session: CardSession, opts: CardOptions): WaitingCard | null {
   const request = session.pendingRequest ?? null;
   const waiting = session.status === 'approval' || session.status === 'input';
   if (!request && !waiting) return null;

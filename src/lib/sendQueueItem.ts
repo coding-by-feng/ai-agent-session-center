@@ -18,6 +18,7 @@ import {
 import { itemNow } from '@/lib/queueEdit';
 import { refusalWords, sendQueuedNow, sendWords } from '@/lib/queueSend';
 import { isSending } from '@/lib/queueStep';
+import { asksInTerminal } from '@/lib/terminalQuestion';
 import { sendEnd } from '@/lib/queueWatch';
 import { beginAsk, endAsk } from '@/stores/queueAskStore';
 import {
@@ -28,13 +29,13 @@ import type { PendingRequest, Session } from '@/types';
 
 /** The session a prompt goes to, as far as its Send needs to know it. */
 export type SendTarget = { sessionId: string; status: string; pendingRequest?: Pick<PendingRequest, 'kind'> | null }
-  & Partial<Pick<Session, 'startHeard' | 'cliSource' | 'startupCommand' | 'sshCommand' | 'sshConfig' | 'model' | 'events'>>;
+  & Partial<Pick<Session, 'terminalQuestion' | 'startHeard' | 'cliSource' | 'startupCommand' | 'sshCommand' | 'sshConfig' | 'model' | 'events'>>;
 
 export type SendPlan = { kind: 'now' } | { kind: 'when-free' } | { kind: 'refuse'; reason: string };
 
 /** Does the agent wait for an answer: to a permission, a question, a plan? */
-export function isAsking(session: Pick<SendTarget, 'status' | 'pendingRequest'>): boolean {
-  return !!session.pendingRequest || isAskingStatus(session.status);
+export function isAsking(session: Pick<SendTarget, 'status' | 'pendingRequest' | 'terminalQuestion'>): boolean {
+  return !!session.pendingRequest || isAskingStatus(session.status) || asksInTerminal(session);
 }
 
 const isBusy = (status: string): boolean => status === 'working' || status === 'prompting';

@@ -29,6 +29,7 @@ import {
   type CloseSuggestion,
   type CloseSuggestionsResponse,
 } from '../src/lib/closeSuggestions.js';
+import { asksInTerminal } from '../src/lib/terminalQuestion.js';
 import type { Session } from '../src/types/session.js';
 
 const MS_PER_MINUTE = 60_000;
@@ -43,7 +44,7 @@ export interface CloseContext {
 export type CloseSession = Pick<
   Session,
   'sessionId' | 'status' | 'terminalId' | 'pinned' | 'central' | 'handsOff' | 'backgroundTaskCount'
-  | 'pendingRequest' | 'startedAt' | 'lastActivityAt' | 'asleepAt' | 'isFloating' | 'teamRole' | 'isSubagent'
+  | 'pendingRequest' | 'terminalQuestion' | 'startedAt' | 'lastActivityAt' | 'asleepAt' | 'isFloating' | 'teamRole' | 'isSubagent'
   | 'isExternal' | 'promptHistory'
 >;
 
@@ -71,7 +72,7 @@ export function closeRefusal(s: CloseSession, ctx: CloseContext): string | null 
   // A teammate sits idle between tasks while its leader works.
   if (s.teamRole === 'member' || s.isSubagent) return 'team-member';
   if ((s.backgroundTaskCount ?? 0) > 0) return 'background-shells';
-  if (s.pendingRequest) return 'asking';
+  if (s.pendingRequest || asksInTerminal(s)) return 'asking';
   if (ctx.now - lastUsedAt(s) < ctx.quietMinutes * MS_PER_MINUTE) return 'recent';
   if (ctx.hasArmedQueue(s.sessionId)) return 'queue-armed';
   return null;

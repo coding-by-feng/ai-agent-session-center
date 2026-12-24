@@ -21,6 +21,7 @@ import type { Request, Response } from 'express';
 import { z } from 'zod';
 import log from './logger.js';
 import { isLocalRequest } from './requestLocality.js';
+import { asksInTerminal } from '../src/lib/terminalQuestion.js';
 import type { Session } from '../src/types/session.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -104,7 +105,7 @@ export interface UpdateRestartContext {
 
 export type UpdateRestartSession = Pick<
   Session,
-  'sessionId' | 'status' | 'terminalId' | 'backgroundTaskCount' | 'pendingRequest' | 'lastActivityAt'
+  'sessionId' | 'status' | 'terminalId' | 'backgroundTaskCount' | 'pendingRequest' | 'terminalQuestion' | 'lastActivityAt'
   | 'asleepAt' | 'startupCommand' | 'sshCommand' | 'sshConfig' | 'isFloating' | 'isFork' | 'launchResumeId'
 >;
 
@@ -133,7 +134,7 @@ export function updateRestartRefusal(s: UpdateRestartSession, ctx: UpdateRestart
   if (!UUID_RE.test(resumeId)) return { reason: 'not-resumable', drop: true };
   if (ctx.isRestarting(s.sessionId)) return { reason: 'restarting', drop: false };
   if (s.status !== 'idle' && s.status !== 'waiting') return { reason: 'busy', drop: false };
-  if (s.pendingRequest) return { reason: 'asking', drop: false };
+  if (s.pendingRequest || asksInTerminal(s)) return { reason: 'asking', drop: false };
   if ((s.backgroundTaskCount ?? 0) > 0) return { reason: 'background-shells', drop: false };
   if (ctx.hasUnsentInput(s.terminalId)) return { reason: 'typing', drop: false };
   const quietSince = Math.max(s.lastActivityAt ?? 0, ctx.lastOutputAt(s.terminalId) ?? 0);

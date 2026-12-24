@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { extname } from 'node:path';
 import type { QueueImageAttachment } from '../src/types/queue.js';
+import { asksInTerminal } from '../src/lib/terminalQuestion.js';
 import { SESSION_STATUS, WS_TYPES } from './constants.js';
 import * as db from './db.js';
 import { onEveryHook } from './hookSignals.js';
@@ -25,8 +26,9 @@ function readImage(id: string): QueueImageAttachment | null {
 }
 
 function isAsked(sessionId: string): boolean {
-  const status = getSession(sessionId)?.status;
-  return status === SESSION_STATUS.APPROVAL || status === SESSION_STATUS.INPUT;
+  const session = getSession(sessionId);
+  if (!session) return false;
+  return session.status === SESSION_STATUS.APPROVAL || session.status === SESSION_STATUS.INPUT || asksInTerminal(session);
 }
 
 let shared: UntakenPrompts | null = null;

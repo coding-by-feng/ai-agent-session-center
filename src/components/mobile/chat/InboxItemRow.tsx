@@ -48,7 +48,7 @@ const KIND_ICON = {
 
 function Answers({ item, session, onOpen, onRead }: { item: InboxItem; session: Session; onOpen: InboxItemRowProps['onOpen']; onRead: (id: string) => void }) {
   const card = waitingCardModel(session, { inbox: true });
-  const { busy, outcome, confirm, cancelConfirm, answer, spectator, driver } = useRequestAnswer(session.sessionId, card?.requestId ?? null, card?.cliName);
+  const { busy, outcome, confirm, cancelConfirm, answer, spectator, driver } = useRequestAnswer(session.sessionId, card?.requestId ?? null, card?.cliName, card?.screen);
   if (!card) return null;
   const terminalOnly = card.terminalOnly || outcome?.kind === 'terminal-only';
   const { offered, reasons } = offeredChoices(card.choices);

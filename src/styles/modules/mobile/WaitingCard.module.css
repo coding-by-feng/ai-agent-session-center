@@ -23,6 +23,19 @@
 
 .card[data-tone='question'] { --card-tone: var(--ph-status-question); }
 
+/* A question only the terminal shows: nothing goes on until it is answered, so it stands out most. */
+.card[data-tone='terminal'] {
+  --card-tone: var(--ph-warning-text);
+  padding: 16px 16px var(--ph-space-1);
+  border: 1.5px solid var(--ph-warning-line);
+  border-radius: 18px;
+}
+.card[data-tone='terminal'] .title { color: var(--ph-warning-text); font-size: var(--ph-size-secondary); }
+.card[data-tone='terminal'] .question { font-size: var(--ph-size-body); font-weight: 600; line-height: var(--ph-line-body); }
+.card[data-tone='terminal'] .option { min-height: 48px; }
+.card[data-tone='terminal'] .links { margin: 0 -16px; }
+.card[data-tone='terminal'] .link { padding: 0 16px; }
+
 .header {
   display: flex;
   flex: none;

@@ -12,13 +12,15 @@
  *   in the shell, and a page served by the Mac has no bridge to it (AASC-17's
  *   emulator check), so the gate here is a confirm sheet.
  *
+ * `screen`: the card is a question read off the terminal, which has its own route.
+ *
  * State belongs to one request: a new request starts clean.
  */
 import { useCallback, useState } from 'react';
 import { useControlBaton } from '@/hooks/useControlBaton';
 import { claimControl } from '@/lib/presenceClient';
 import { showToast } from '@/components/ui/ToastContainer';
-import { answerRequest, type Answer, type AnswerChoice } from '@/lib/chat/answerApi';
+import { answerRequest, answerTerminalQuestion, type Answer, type AnswerChoice } from '@/lib/chat/answerApi';
 import type { CardChoice } from '@/lib/chat/waitingCardModel';
 import { useDriverName } from './useDriverName';
 
@@ -61,7 +63,7 @@ interface State {
 
 const lower = (label: string) => label.charAt(0).toLowerCase() + label.slice(1);
 
-export function useRequestAnswer(sessionId: string, requestId: string | null, cliName = 'Claude'): RequestAnswer {
+export function useRequestAnswer(sessionId: string, requestId: string | null, cliName = 'Claude', screen = false): RequestAnswer {
   const baton = useControlBaton(sessionId);
   const spectator = baton.mode === 'spectator';
   const driver = useDriverName(baton.holder?.clientId, baton.holder?.label);
@@ -83,7 +85,7 @@ export function useRequestAnswer(sessionId: string, requestId: string | null, cl
         return;
       }
     }
-    const result = await answerRequest(sessionId, requestId, choice.answer);
+    const result = await (screen ? answerTerminalQuestion : answerRequest)(sessionId, requestId, choice.answer);
     if (result.ok) {
       navigator.vibrate?.(10);
       settle({ kind: 'sent', choice: choice.answer.choice });
@@ -99,7 +101,7 @@ export function useRequestAnswer(sessionId: string, requestId: string | null, cl
     }
     showToast(result.message, 'error', 4000);
     settle({ kind: 'error', message: result.message });
-  }, [sessionId, requestId, driver]);
+  }, [sessionId, requestId, driver, screen]);
 
   const answer = useCallback((choice: CardChoice) => {
     if (choice.disabledReason || current.busy) return;

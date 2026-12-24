@@ -28,6 +28,7 @@ export type {
   PendingRequest,
   PendingRequestOption,
   PendingRequestQuestion,
+  TerminalQuestion,
   PromptSuggestion,
   Session,
   AgentHistoryEntry,

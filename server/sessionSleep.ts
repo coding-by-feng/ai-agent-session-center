@@ -25,6 +25,7 @@ import log from './logger.js';
 import { isLocalRequest } from './requestLocality.js';
 // Minutes a person may pick (0 is off): one list with the dropdown.
 import { SLEEP_CHOICES } from '../src/lib/sessionSleepChoices.js';
+import { asksInTerminal } from '../src/lib/terminalQuestion.js';
 import type { Session } from '../src/types/session.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -93,7 +94,7 @@ export interface SleepContext {
 type SleepSession = Pick<
   Session,
   'sessionId' | 'status' | 'terminalId' | 'pinned' | 'central' | 'handsOff' | 'backgroundTaskCount'
-  | 'pendingRequest' | 'lastActivityAt' | 'asleepAt' | 'startupCommand' | 'sshConfig' | 'isFloating' | 'isFork'
+  | 'pendingRequest' | 'terminalQuestion' | 'lastActivityAt' | 'asleepAt' | 'startupCommand' | 'sshConfig' | 'isFloating' | 'isFork'
 >;
 
 /** The CLI word a launch line starts with (after any `VAR=value` prefixes). */
@@ -116,7 +117,7 @@ export function sleepRefusal(s: SleepSession, ctx: SleepContext): string | null 
   if (s.handsOff) return 'hands-off';
   if (s.isFloating || s.isFork) return 'floating';
   if ((s.backgroundTaskCount ?? 0) > 0) return 'background-shells';
-  if (s.pendingRequest) return 'asking';
+  if (s.pendingRequest || asksInTerminal(s)) return 'asking';
   // Only a CLI session `--resume` can bring back: a real session id, a claude/codex launch, this Mac.
   if (!UUID_RE.test(s.sessionId)) return 'not-resumable';
   const word = commandWord(s.startupCommand || s.sshConfig?.command);

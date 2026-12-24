@@ -309,3 +309,38 @@ describe('offeredChoices', () => {
     expect(offeredChoices(card.choices)).toEqual({ offered: card.choices, reasons: [] });
   });
 });
+
+describe('a question only the terminal shows (Dec 24 2026)', () => {
+  const asks = (over = {}) => ({
+    id: 'q1', title: 'Which account?', options: [{ label: 'Mine', detail: 'sam@example.com' }, { label: 'Exit' }], canClose: true, raisedAt: 1, ...over,
+  });
+
+  it('shows its own answers, whether or not the card counts as waiting', () => {
+    for (const status of ['input', 'waiting', 'connecting'] as const) {
+      const card = waitingCardModel(session({ status, terminalQuestion: asks() }))!;
+      expect(card).toMatchObject({
+        requestId: 'q1', screen: true, terminalOnly: false, tell: null, title: 'Claude asks in the terminal',
+        detail: { type: 'question', question: 'Which account?' },
+      });
+      expect(card.choices[0]).toMatchObject({ label: 'Mine', description: 'sam@example.com', answer: { choice: 'option', optionIndex: 0 } });
+    }
+  });
+
+  it('answers a plan the hooks report but can’t answer, and keeps the plan', () => {
+    const plan = request({ kind: 'plan', tool: 'ExitPlanMode', source: 'pre_tool_use', input: { plan: '1. Do it' } });
+    const card = waitingCardModel(session({ pendingRequest: plan, terminalQuestion: asks({ title: 'Ready to code?' }) }))!;
+    expect(card).toMatchObject({ screen: true, requestId: 'q1', title: 'Claude has a plan for you to approve', detail: { type: 'plan', text: '1. Do it' } });
+  });
+
+  it('leaves a permission the card can answer itself alone', () => {
+    const card = waitingCardModel(session({ pendingRequest: request({ input: { command: 'ls' } }), terminalQuestion: asks() }))!;
+    expect(card.screen).toBeUndefined();
+    expect(card.requestId).toBe('toolu_1');
+  });
+
+  it('offers to close a panel, and nothing when Esc would not', () => {
+    const panel = asks({ title: '', options: [] });
+    expect(labels(waitingCardModel(session({ status: 'waiting', terminalQuestion: panel })))).toEqual(['Close it']);
+    expect(waitingCardModel(session({ status: 'waiting', terminalQuestion: { ...panel, canClose: false } }))).toBeNull();
+  });
+});

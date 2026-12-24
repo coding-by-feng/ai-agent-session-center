@@ -85,6 +85,7 @@
   --ph-badge: var(--accent-red);
   --ph-status-approval: var(--accent-yellow);
   --ph-warning-text: var(--warning-text);
+  --ph-warning-line: #b45309;
   --ph-status-question: var(--accent-purple);
   --ph-status-working: var(--accent-text);
   --ph-status-finished: var(--accent-green);

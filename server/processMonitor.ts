@@ -66,6 +66,7 @@ export function startMonitoring(
         // The process is gone, so no hook will close its subagents, or its open dialog.
         session.subagents = endAllRuns(session.subagents ?? [], Date.now());
         session.pendingRequest = null;
+        session.terminalQuestion = null;
 
         session.events.push({
           type: 'SessionEnd',

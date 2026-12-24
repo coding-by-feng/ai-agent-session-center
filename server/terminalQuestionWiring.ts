@@ -1,0 +1,91 @@
+// terminalQuestionWiring.ts — questions only an agent's terminal shows (terminalQuestionWatch.ts), on the live server:
+// they reach the card (`session.terminalQuestion`), alert when nobody is at that terminal, and take an answer from any
+// device through POST /api/sessions/:id/terminal-question/answer (terminalQuestionAnswer.ts).
+
+import type { Request, Router } from 'express';
+import { agentPlace } from './agentPlace.js';
+import { answerOnScreen } from './answerOnScreen.js';
+import { clientIdFromRequest, requireVisibleSession } from './apiRouter.js';
+import { onEveryHook } from './hookSignals.js';
+import { MCP_CLIENT_PREFIX } from './mcp/policy.js';
+import * as presence from './presenceManager.js';
+import { isLocalRequest } from './requestLocality.js';
+import { getSession, questionCardOn, setTerminalQuestion } from './sessionStore.js';
+import {
+  getForegroundProcess, getTerminals, onTerminalExit, readTerminalScreenCells, registerTerminalChunkCallback, writeToTerminal,
+} from './sshManager.js';
+import { createTerminalQuestionAnswerRouter } from './terminalQuestionAnswer.js';
+import { registerQuestionNudge } from './terminalQuestionNudge.js';
+import { createQuestionWatch, type QuestionWatch } from './terminalQuestionWatch.js';
+import { serverUntakenPrompts } from './untakenWiring.js';
+
+/** Someone gave the session input this recently: they see its question themselves, or just opened that menu. */
+const AT_TERMINAL_MS = 20_000;
+/** The CLIs whose screens questionOnScreen can read. */
+const READABLE: ReadonlySet<string> = new Set(['claude', 'codex']);
+/**
+ * What a dialog's drawing has in it: its pointer, or the keys at its foot. A status line that redraws in an idle
+ * terminal has neither, and a look costs a replay of the terminal's output.
+ */
+const DIALOG_MARK_RE = /[❯›▔]|\b(?:esc|enter)\b/iu;
+
+function personAtTerminal(sessionId: string): boolean {
+  const holder = presence.getController(sessionId);
+  return !!holder && !holder.clientId.startsWith(MCP_CLIENT_PREFIX)
+    && typeof holder.lastInputAt === 'number' && Date.now() - holder.lastInputAt < AT_TERMINAL_MS;
+}
+
+function startWatch(): QuestionWatch {
+  const watch = createQuestionWatch({
+    card: (terminalId) => {
+      const card = questionCardOn(terminalId);
+      if (!card) return null;
+      const readable = READABLE.has((card.cli ?? 'claude').toLowerCase());
+      return { shown: card.shown, look: card.look && readable && agentPlace(getForegroundProcess(terminalId)) !== 'none' };
+    },
+    read: readTerminalScreenCells,
+    show: (terminalId, question) => {
+      const card = questionCardOn(terminalId);
+      if (!card) return;
+      setTerminalQuestion(terminalId, question, !personAtTerminal(card.sessionId));
+      // A message that met the question goes out once it is answered.
+      serverUntakenPrompts().look(card.sessionId);
+    },
+  });
+  registerTerminalChunkCallback((terminalId, data) => {
+    // A question on the card may be gone after any output; a new one draws a mark.
+    if (DIALOG_MARK_RE.test(data) || questionCardOn(terminalId)?.shown) watch.noteOutput(terminalId);
+  });
+  registerQuestionNudge((terminalId) => watch.noteOutput(terminalId));
+  // A turn that ended, or a permission a hook only guessed at: what was drawn meanwhile was not looked at.
+  onEveryHook((signal) => {
+    if (questionCardOn(signal.terminalId)?.look) watch.noteOutput(signal.terminalId);
+  });
+  onTerminalExit((terminalId) => watch.forget(terminalId));
+  return watch;
+}
+
+export function createServerTerminalQuestions(onAnswered: (sessionId: string, req: Request) => void): Router {
+  const watch = startWatch();
+  return createTerminalQuestionAnswerRouter({
+    requireVisibleSession,
+    getSession,
+    clientIdOf: clientIdFromRequest,
+    isLocal: isLocalRequest,
+    canControl: presence.canControl,
+    noteControlActivity: presence.noteControlActivity,
+    terminalExists: (terminalId) => getTerminals().some((t) => t.terminalId === terminalId),
+    foregroundProcess: getForegroundProcess,
+    answer: (terminalId, questionId, choice) => answerOnScreen(terminalId, questionId, choice, {
+      read: readTerminalScreenCells,
+      write: (id, data) => {
+        if (!getTerminals().some((t) => t.terminalId === id)) return false;
+        writeToTerminal(id, data);
+        return true;
+      },
+      wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    }),
+    lookNow: (terminalId) => watch.lookNow(terminalId),
+    onAnswered,
+  });
+}

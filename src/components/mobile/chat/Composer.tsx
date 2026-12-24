@@ -134,7 +134,8 @@ export default function Composer({ session, card, inputRef, desktop }: ComposerP
     hasContent,
     spectator: baton.mode === 'spectator',
     driverLabel: driver,
-    card: card ? { kind: card.kind } : null,
+    // A question only the terminal shows takes one of its own answers: what is typed here is a message, which waits.
+    card: card && !card.screen ? { kind: card.kind } : null,
     macWindowOpen: windowOpen,
     queueWaiting: queueWaiting(queueItems, automation),
   });
@@ -155,7 +156,7 @@ export default function Composer({ session, card, inputRef, desktop }: ComposerP
 
   // Claude's suggested next prompt (server/promptSuggestionCapture.ts), offered only in an empty box
   // this phone may type into: the placeholder shows it, the chip fills it in to edit or send.
-  const suggestion = !fieldOff && draft === '' ? session.promptSuggestion?.text ?? null : null;
+  const suggestion = !fieldOff && !card && draft === '' ? session.promptSuggestion?.text ?? null : null;
   const runtime = resolveRuntimeDisplay(session);
   const modelLabel = runtime ? [runtime.model, runtime.effort].filter(Boolean).join(' · ') : cli === 'codex' && session.model ? formatModelLabel(session.model) : null;
 

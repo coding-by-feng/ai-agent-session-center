@@ -117,6 +117,12 @@ export function registerTerminalBtwCallback(cb: OnTerminalBtwCallback): void {
   onTerminalBtwCallback = cb;
 }
 
+/** Every chunk an agent's terminal prints, for the watch that reads its questions (terminalQuestionWiring.ts). */
+let onTerminalChunkCallback: ((terminalId: string, data: string) => void) | null = null;
+export function registerTerminalChunkCallback(cb: (terminalId: string, data: string) => void): void {
+  onTerminalChunkCallback = cb;
+}
+
 /** A terminal's output ring and size, for the screen readers; null once it is gone or empty. */
 function screenSnapshot(terminalId: string): { bytes: Buffer; cols: number; rows: number } | null {
   const term = terminals.get(terminalId);
@@ -198,6 +204,7 @@ function notePtyOutput(terminalId: string, data: string): void {
     if (onTerminalUpdateBannerCallback && scanUpdateBanner(terminalId, data)) onTerminalUpdateBannerCallback(terminalId);
     if (onTerminalBtwCallback) noteBtwChunk(terminalId, data, btwDeps);
     if (onTerminalSuggestionCallback) noteSuggestionChunk(terminalId, data, suggestionDeps);
+    onTerminalChunkCallback?.(terminalId, data);
     outputTaps.get(terminalId)?.forEach((tap) => tap(data));
   } catch (e: unknown) {
     // Detection is best-effort — it must never break terminal streaming.

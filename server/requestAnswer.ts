@@ -86,7 +86,7 @@ function str(value: unknown): string {
  * Who an answer counts against: the paired phone, else the sign-in, else this Mac. Not
  * the client id: one sign-in may bind any number of them (clientBinding.ts).
  */
-function deviceOf(req: Request, local: boolean): string {
+export function answerDeviceOf(req: Request, local: boolean): string {
   if (local) return 'local';
   const token = extractToken(req);
   const phone = getTokenDeviceId(token);
@@ -95,18 +95,15 @@ function deviceOf(req: Request, local: boolean): string {
   return lineage ? `signin:${lineage}` : `remote:${req.ip ?? ''}`;
 }
 
-function refuse(res: Response, status: number, code: string, error: string, extra: Record<string, unknown> = {}): void {
+export function refuseAnswer(res: Response, status: number, code: string, error: string, extra: Record<string, unknown> = {}): void {
   res.status(status).json({ success: false, error, code, ...extra });
 }
+const refuse = refuseAnswer;
 
-export function createRequestAnswerRouter(deps: RequestAnswerDeps): Router {
-  const router = Router();
-  const env = deps.env ?? process.env;
-  const now = deps.now ?? Date.now;
+/** Counts one more answer in a device's minute: the seconds to wait when it goes over, else 0. */
+export function answerBudget(now: () => number): (device: string) => number {
   const budgets = new Map<string, { windowStart: number; count: number }>();
-
-  /** Count one more answer in this device's minute; the seconds to wait when it goes over, else 0. */
-  function overBudget(device: string): number {
+  return (device) => {
     const t = now();
     if (budgets.size > BUDGET_SWEEP_SIZE) {
       for (const [key, old] of budgets) if (t - old.windowStart >= BUDGET_WINDOW_MS) budgets.delete(key);
@@ -119,7 +116,13 @@ export function createRequestAnswerRouter(deps: RequestAnswerDeps): Router {
     budgets.set(device, { ...bucket, count: bucket.count + 1 });
     if (bucket.count + 1 <= ANSWERS_PER_MINUTE) return 0;
     return Math.max(1, Math.ceil((bucket.windowStart + BUDGET_WINDOW_MS - t) / 1000));
-  }
+  };
+}
+
+export function createRequestAnswerRouter(deps: RequestAnswerDeps): Router {
+  const router = Router();
+  const env = deps.env ?? process.env;
+  const overBudget = answerBudget(deps.now ?? Date.now);
 
   router.post('/sessions/:id/requests/:requestId/answer', deps.requireVisibleSession, (req: Request, res: Response) => {
     const parsed = AnswerSchema.safeParse(req.body);
@@ -137,7 +140,7 @@ export function createRequestAnswerRouter(deps: RequestAnswerDeps): Router {
     const requestId = str(req.params.requestId);
     const local = deps.isLocal(req);
     const clientId = deps.clientIdOf(req);
-    const device = deviceOf(req, local);
+    const device = answerDeviceOf(req, local);
 
     const retryAfter = overBudget(device);
     if (retryAfter > 0) {

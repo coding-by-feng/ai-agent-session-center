@@ -8,7 +8,7 @@ import { justCompleted } from '../../src/lib/sessionAttention.js';
 export type PushKind = 'approval' | 'input' | 'finished' | 'interrupted';
 
 /** How the session came to need approval. The timeout guess is the least reliable. */
-export type ApprovalSource = 'permission_request' | 'notification' | 'timer';
+export type ApprovalSource = 'permission_request' | 'notification' | 'timer' | 'screen';
 
 export interface PushView {
   status: string;

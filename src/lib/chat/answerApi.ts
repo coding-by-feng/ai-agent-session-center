@@ -12,7 +12,7 @@
  */
 import type { PromptDriver } from '@/lib/promptApi';
 
-export type AnswerChoice = 'allow_once' | 'allow_always' | 'deny' | 'option' | 'options' | 'answers';
+export type AnswerChoice = 'allow_once' | 'allow_always' | 'deny' | 'option' | 'options' | 'answers' | 'close';
 
 /** One question's answer (Nov 18 2026): the choices picked, and/or a typed one ("Type something"). */
 export interface QuestionAnswer {
@@ -23,6 +23,7 @@ export interface QuestionAnswer {
 }
 
 export interface Answer {
+  /** `close`: Esc, for a panel the terminal shows (`terminalQuestion`). */
   choice: AnswerChoice;
   /** 0-based, for `option`. */
   optionIndex?: number;
@@ -118,6 +119,16 @@ function failureFor(status: number, reply: Reply | null): AnswerResult {
   return { ok: false, code: 'failed', message: 'Your Mac couldn’t answer right now. Try again, or use the terminal.' };
 }
 
+/**
+ * Answer the question only the agent's terminal shows (`session.terminalQuestion`, server/terminalQuestionAnswer.ts).
+ * The Mac answers once the question is gone from the screen, which can take a few seconds. Never throws.
+ */
+export async function answerTerminalQuestion(sessionId: string, questionId: string, answer: Answer): Promise<AnswerResult> {
+  return post(`/api/sessions/${encodeURIComponent(sessionId)}/terminal-question/answer`, {
+    id: questionId, choice: answer.choice === 'close' ? 'close' : answer.optionIndex,
+  });
+}
+
 /** Answer request `requestId` of session `sessionId`. Never throws. */
 export async function answerRequest(sessionId: string, requestId: string, answer: Answer): Promise<AnswerResult> {
   const body: Answer = answer.choice === 'option'
@@ -127,12 +138,13 @@ export async function answerRequest(sessionId: string, requestId: string, answer
       : answer.choice === 'answers'
         ? { choice: 'answers', answers: answer.answers }
         : { choice: answer.choice };
+  return post(`/api/sessions/${encodeURIComponent(sessionId)}/requests/${encodeURIComponent(requestId)}/answer`, body);
+}
+
+async function post(url: string, body: unknown): Promise<AnswerResult> {
   let res: Response;
   try {
-    res = await fetch(
-      `/api/sessions/${encodeURIComponent(sessionId)}/requests/${encodeURIComponent(requestId)}/answer`,
-      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
-    );
+    res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   } catch {
     return { ok: false, code: 'network', message: 'Couldn’t reach your Mac. Check the connection and try again.' };
   }

@@ -116,6 +116,8 @@
   --ph-status-approval: color-mix(in srgb, var(--accent-yellow, #d97706) 55%, #000);
   /* Words that warn: the same as the desktop's --warning-text. */
   --ph-warning-text: #92400e;
+  /* The edge of a card nothing goes on without. */
+  --ph-warning-line: #b45309;
   --ph-status-question: color-mix(in srgb, var(--accent-purple, #7c3aed) 62%, #000);
   --ph-status-working: color-mix(in srgb, var(--accent-cyan, #0284c7) 55%, #000);
   --ph-status-finished: color-mix(in srgb, var(--accent-green, #16a34a) 55%, #000);

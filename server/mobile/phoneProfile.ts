@@ -194,6 +194,8 @@ export const PHONE_ROUTES: readonly PhoneRoute[] = [
   // them into the session's own agent terminal. The route checks visibility, the baton
   // and a per-device limit itself.
   route('POST', '/sessions/:id/requests/[^/]+/answer', 'answer'),
+  // A question only the terminal shows (terminalQuestionAnswer.ts): the option's number, never keys.
+  route('POST', '/sessions/:id/terminal-question/answer', 'answer'),
   // A voice call to the Voice central (Nov 15 2026): the route itself refuses one not shared with remote devices.
   route('GET', '/voice/status', 'allow'),
   // Which Global session answers Call AASC (Dec 19 2026, plan D15): shared ones only, checked by the route.

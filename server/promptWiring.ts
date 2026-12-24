@@ -5,6 +5,7 @@
 
 import { basename } from 'node:path';
 import type { Request, Router } from 'express';
+import { asksInTerminal } from '../src/lib/terminalQuestion.js';
 import { getSession } from './sessionStore.js';
 import { getForegroundProcess, getTerminalSessionId, getTerminals, readTerminalScreenCells, tapTerminalOutput, writeToTerminal } from './sshManager.js';
 import * as presence from './presenceManager.js';
@@ -126,6 +127,10 @@ export function createServerPromptRouter(): Router {
     resolveImage: (id) => resolveQueueImage(id),
     submitter: createServerPromptSubmitter(),
     untaken: serverUntakenPrompts(),
+    asksInTerminal: (sessionId) => {
+      const s = getSession(sessionId);
+      return !!s && asksInTerminal(s);
+    },
     // A person's prompt to a card whose agent isn't running starts it the way RECONNECT does (Nov 12 2026).
     startAgent: (sessionId, req) => reconnectCardTerminal(sessionId, centralCaller(req)).then((outcome) => outcome.ok),
   });

@@ -267,7 +267,13 @@ describe('answering a waiting request from a phone (AASC-43)', () => {
     expect(phoneRuleFor('POST', '/sessions/abc/requests/0b9c6a3e-1f2d-4c5b-9a8e-7d6c5b4a3f21/answer/')).toBe('answer');
   });
 
+  it('is open on the terminal question’s answer route, under the same rule', () => {
+    expect(phoneRuleFor('POST', '/sessions/abc/terminal-question/answer')).toBe('answer');
+  });
+
   it.each([
+    ['GET', '/sessions/abc/terminal-question/answer'],
+    ['POST', '/sessions/abc/terminal-question'],
     ['GET', '/sessions/abc/requests/r1/answer'],
     ['PUT', '/sessions/abc/requests/r1/answer'],
     ['POST', '/sessions/abc/requests/answer'],

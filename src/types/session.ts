@@ -356,6 +356,23 @@ export interface PendingRequest {
   source: 'permission_request' | 'notification' | 'pre_tool_use' | 'timer';
 }
 
+/**
+ * A question or menu the agent's terminal shows that no hook reported (Dec 24 2026): "Trust this folder?", the one that
+ * asks which account goes on, `/model`'s list. The Mac read it off the screen (server/screenQuestion.ts).
+ */
+export interface TerminalQuestion {
+  /** Names this very question; an answer to another one is refused. */
+  id: string;
+  /** Empty when a panel shows no name. */
+  title: string;
+  detail?: string;
+  /** Its answers, as drawn. Empty: a panel that can only be closed, or a list no single pick answers. */
+  options: { label: string; detail?: string }[];
+  /** Esc closes it, by its own words. */
+  canClose: boolean;
+  raisedAt: number;
+}
+
 // ---------------------------------------------------------------------------
 // Plan usage (the CLI's subscription limits — what `/usage` and `/status` show)
 // ---------------------------------------------------------------------------
@@ -572,12 +589,14 @@ export interface Session {
   stopHooksSince?: number | null;
   /**
    * How the session came to need approval (AASC-16 push): a PermissionRequest hook,
-   * a permission_prompt Notification, or the approval timeout guess. Live-only;
-   * never archived.
+   * a permission_prompt Notification, or the approval timeout guess. `screen`: it is at `input` because
+   * its terminal shows a question (`terminalQuestion`). Live-only; never archived.
    */
-  approvalSource?: 'permission_request' | 'notification' | 'timer' | null;
+  approvalSource?: 'permission_request' | 'notification' | 'timer' | 'screen' | null;
   /** What the session waits on, structured (AASC-43); null once answered or gone. Live-only. */
   pendingRequest?: PendingRequest | null;
+  /** What its terminal asks, when no hook said so. Live-only. */
+  terminalQuestion?: TerminalQuestion | null;
 
   /**
    * The CLI's plan limits (5-hour / weekly usage and when they reset), as last
