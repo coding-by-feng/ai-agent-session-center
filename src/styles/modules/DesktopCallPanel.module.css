@@ -167,6 +167,8 @@
   align-items: center;
   gap: 8px;
   max-width: min(320px, calc(100vw - 32px));
+  /* One line on purpose: a long title is cut by .botTitle's ellipsis (test/floatingTextWrap.test.ts). */
+  white-space: nowrap;
   min-height: 44px;
   padding: 4px 16px 4px 4px;
   border: 1px solid var(--border-subtle-strong, rgba(255, 255, 255, 0.12));
