@@ -15,6 +15,7 @@ import { cmdCp } from './cp.js';
 import { cmdWatch } from './watchCommand.js';
 import { cmdOpen } from './openCommand.js';
 import { cmdRemote } from './remoteSetup.js';
+import { backgroundDone } from './connect.js';
 import { cleanText } from './sanitize.js';
 
 declare const __AASC_VERSION__: string | undefined;
@@ -61,7 +62,8 @@ server added before that is reached over Tailscale until you add it again with a
 
 Exit codes: 0 done · 1 usage · 2 unreachable · 3 not signed in · 4 session not found
             or not shared · 5 SSH failed · 6 only reachable unencrypted: pair again
-Files: $XDG_CONFIG_HOME/aasc (default ~/.config/aasc), 0700; keys are 0600 files.`;
+Files: $XDG_CONFIG_HOME/aasc (default ~/.config/aasc), 0700; keys and the last sign-in
+       are 0600 files.`;
 
 type Command = (ctx: Ctx, args: ParsedArgs) => Promise<number>;
 
@@ -110,5 +112,9 @@ export async function main(argv: string[], makeCtx: () => Ctx = () => processCtx
     const message = (err instanceof Error ? err.message : String(err)).split('\n').map(cleanText).join('\n');
     (ctx?.err ?? ((l: string) => process.stderr.write(`${l}\n`)))(message);
     return err instanceof CliError ? err.code : EXIT.USAGE;
+  } finally {
+    // The command has done its work and said so. An address check started beside it may still
+    // be out: it gets the rest of its own deadline, and no more, before the process exits.
+    await backgroundDone();
   }
 }

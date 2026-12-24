@@ -128,6 +128,12 @@ export interface TerminalOutputMessage {
 export interface TerminalReadyMessage {
   type: 'terminal_ready';
   terminalId: string;
+  /** The output stream this terminal is on; a new one starts when its history is rewritten (Nov 2026). */
+  stream?: string;
+  /** The stream position at which the bytes that follow begin. */
+  offset?: number;
+  /** `full`: the whole replay ring follows. `tail`: only what came after the position the device named. */
+  mode?: 'full' | 'tail';
 }
 
 /** Terminal has been closed */
@@ -366,6 +372,8 @@ export interface TerminalDisconnectMessage {
 export interface TerminalSubscribeMessage {
   type: 'terminal_subscribe';
   terminalId: string;
+  /** A reconnect of a terminal that is still on screen: send only what came after this position. */
+  resume?: { stream: string; offset: number };
 }
 
 /** Clear a terminal's output for every device (its replay ring included).
@@ -382,10 +390,10 @@ export interface UpdateQueueCountMessage {
   count: number;
 }
 
-/** Replay missed events since a sequence number */
-export interface ReplayMessage {
-  type: 'replay';
-  sinceSeq: number;
+/** A `session_patch` did not apply to the revision this page holds: send the session whole (sessionMirror.ts). */
+export interface SessionResyncMessage {
+  type: 'session_resync';
+  sessionId: string;
 }
 
 /** Union of all client-to-server messages */
@@ -396,4 +404,4 @@ export type ClientMessage =
   | TerminalSubscribeMessage
   | TerminalClearMessage
   | UpdateQueueCountMessage
-  | ReplayMessage;
+  | SessionResyncMessage;

@@ -3,13 +3,13 @@ import {
   getAllSessions,
   getAllTeams,
   getEventSeq,
-  getEventsSince,
   updateQueueCount,
   getSessionIdByTerminalId,
   getSession,
   isAwaitingAnswerOnTerminal,
   releaseAnsweredDialog,
 } from './sessionStore.js';
+import { createSessionWire } from './sessionWire.js';
 import {
   writeToTerminal,
   resizeTerminal,
@@ -49,6 +49,16 @@ const dialogCloseWatch = createDialogCloseWatch({
 interface WsClient extends WebSocket {
   _terminalIds: Set<string>;
   _isAlive: boolean;
+  /** Bytes the kernel had taken from this socket at the last heartbeat (see `deliveredBytes`). */
+  _beatDelivered: number;
+  /** Heartbeats in a row this socket was silent but spared because its queue was still moving. */
+  _graceBeats: number;
+  /** This device takes a session update as a patch (`caps=patch`); every other device gets it whole. */
+  _patch: boolean;
+  /** This device takes terminal output as a binary frame (`caps=bin`, ptyOutput.ts) rather than base64 JSON. */
+  _binaryTerminal: boolean;
+  /** When each session was last sent whole on this socket's request (`session_resync`), to limit the rate. */
+  _resyncAt: Map<string, number>;
   _msgCount: number;
   _msgWindowStart: number;
   /** Which device this socket belongs to (see presenceManager). '' when unidentified. */
@@ -92,6 +102,11 @@ export interface ClientIdentity {
   encrypted?: boolean;
   /** A terminal client (`aasc`, role=cli: clientRole.ts), never the workspace writer (D10). */
   cli?: boolean;
+  /**
+   * What the client said it understands beyond the original protocol (`?caps=` on the socket URL):
+   * `patch` = a session update may be sent as only what changed (sessionWire.ts).
+   */
+  caps?: readonly string[];
 }
 
 /**
@@ -134,9 +149,32 @@ export function closePhoneShells(deviceId: string): void {
 const MAX_WS_CONNECTIONS = 50;
 const MAX_MSG_PER_SECOND = 100;
 
-// Heartbeat: ping every 30s, terminate connections that don't pong within 10s
+// Heartbeat: ping every 30 s. A socket that has not ponged since the previous ping is terminated, unless
+// its send queue is still being delivered (see `stillDelivering`). What a device SENDS is no sign of life:
+// one that never reads could send for ever while the server queued for it.
 const HEARTBEAT_INTERVAL_MS = 30000;
+/** How many heartbeats in a row a silent socket is spared while its queue keeps moving (2 more minutes). */
+export const HEARTBEAT_GRACE_BEATS = 4;
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+
+/**
+ * Bytes the kernel has accepted from this socket: `ws` exposes the TCP socket, whose `bytesWritten` also
+ * counts what still waits in this process. 0 when the transport hides it.
+ */
+function deliveredBytes(ws: WebSocket): number {
+  const socket = (ws as unknown as { _socket?: { bytesWritten?: unknown; writableLength?: unknown } })._socket;
+  if (!socket || typeof socket.bytesWritten !== 'number') return 0;
+  return socket.bytesWritten - (typeof socket.writableLength === 'number' ? socket.writableLength : 0);
+}
+
+/**
+ * Is this silent socket only slow? On a slow or lossy link the ping waits behind queued data, so no pong
+ * can come back yet. While data is queued and the kernel keeps taking it, the device is still receiving.
+ * Dropping it would cost a reconnect, a fresh snapshot and every open terminal's replay on that same link.
+ */
+function stillDelivering(ws: WsClient): boolean {
+  return ws.bufferedAmount > 0 && deliveredBytes(ws) > ws._beatDelivered;
+}
 
 // Backpressure: skip non-critical updates if client buffer exceeds 1MB
 const MAX_BUFFERED_AMOUNT = 1 * 1024 * 1024;
@@ -147,17 +185,40 @@ let pendingHookStats: unknown = null;
 let hookStatsTimer: ReturnType<typeof setTimeout> | null = null;
 const HOOK_STATS_THROTTLE_MS = 1000;
 
+// Session updates as patches (sessionWire.ts). State is kept only while a connected device takes
+// patches: with none, every message is built exactly as it always was.
+// Two states, never one: a remote device gets a card without the link to a parent it can't see (withRemoteFamily), so a
+// patch or a resync made from this Mac's copy would hand it that link.
+const wires = {
+  local: { wire: createSessionWire(), patchClients: 0 },
+  remote: { wire: createSessionWire(), patchClients: 0 },
+};
+const wireSide = (isLocal: boolean): (typeof wires)['local'] => (isLocal ? wires.local : wires.remote);
+/** A device gets a session whole on request at most this often. */
+const RESYNC_MIN_INTERVAL_MS = 1000;
+/** Sessions whose last resync time one socket remembers (the server holds at most 50 sessions). */
+const RESYNC_TRACKED_MAX = 256;
+
 function startHeartbeat(): void {
   if (heartbeatTimer) return;
   heartbeatTimer = setInterval(() => {
     for (const ws of clients) {
       if (ws._isAlive === false) {
-        // Didn't respond to last ping — terminate
-        log.info('ws', 'Terminating unresponsive client');
-        ws.terminate();
-        clients.delete(ws);
-        continue;
+        if (!stillDelivering(ws) || ws._graceBeats >= HEARTBEAT_GRACE_BEATS) {
+          // No sign of life since the last ping, and nothing is getting through — terminate
+          log.info('ws', 'Terminating unresponsive client');
+          ws.terminate();
+          // The whole cleanup, not only the client list: removing it from the list alone made the close
+          // handler's own detachClient a no-op, so the device stayed in the presence list (and on its
+          // terminals' subscriber sets) for good. On a lossy link the heartbeat is how most sockets end.
+          detachClient(ws);
+          continue;
+        }
+        ws._graceBeats++;
+      } else {
+        ws._graceBeats = 0;
       }
+      ws._beatDelivered = deliveredBytes(ws);
       ws._isAlive = false;
       ws.ping();
       // The lock's timer pauses while this Mac sleeps; the clock doesn't.
@@ -192,6 +253,11 @@ export function handleConnection(ws: WebSocket, identity?: ClientIdentity): void
   clients.add(client);
   client._terminalIds = new Set();
   client._isAlive = true;
+  client._beatDelivered = 0;
+  client._graceBeats = 0;
+  client._patch = identity?.caps?.includes('patch') === true;
+  client._binaryTerminal = identity?.caps?.includes('bin') === true;
+  client._resyncAt = new Map();
   client._msgCount = 0;
   client._msgWindowStart = Date.now();
   client._clientId = identity?.clientId ?? '';
@@ -199,6 +265,7 @@ export function handleConnection(ws: WebSocket, identity?: ClientIdentity): void
   // in. Callers that only know an address (tests) fall back to the loopback
   // check; an unknown address still fails CLOSED (treated as remote).
   client._isLocal = identity?.isLocal ?? isLoopbackAddress(identity?.address ?? '');
+  if (client._patch) wireSide(client._isLocal).patchClients++; // after _isLocal: it names the side
   client._label = presence.sanitizeDeviceLabel(identity?.label ?? '');
   client._deviceId = identity?.deviceId ?? null;
   client._pairedId = identity?.pairedId ?? client._deviceId;
@@ -256,8 +323,10 @@ export function handleConnection(ws: WebSocket, identity?: ClientIdentity): void
   log.debug('ws', `Sending snapshot: ${Object.keys(sessions).length} sessions`
     + `${hiddenCount ? ` (${hiddenCount} hidden from remote)` : ''}`
     + `, ${Object.keys(teams).length} teams, seq=${seq}`);
+  // A device that takes patches is told each session's revision: what it is sent next builds on these.
+  const revs = client._patch ? wireSide(client._isLocal).wire.refresh(Object.values(sessions)) : undefined;
   // hiddenCount lets the client say "18 hidden" rather than looking broken.
-  client.send(JSON.stringify({ type: WS_TYPES.SNAPSHOT, sessions, teams, seq, hiddenCount }));
+  client.send(JSON.stringify({ type: WS_TYPES.SNAPSHOT, sessions, teams, seq, hiddenCount, ...(revs ? { revs } : {}) }));
 
   // Tell everyone (including this client) who is now connected and what they
   // control, so the joining device knows immediately that it is a spectator and
@@ -376,7 +445,9 @@ export function handleConnection(ws: WebSocket, identity?: ClientIdentity): void
               log.warn('ws', `Blocked remote terminal subscribe to ${msg.terminalId} (session hidden)`);
               break;
             }
-            const exists = setWsClient(msg.terminalId, client);
+            // `resume` (optional): where a reconnecting device's copy of this terminal stops, so it is sent
+            // only what came after (ptyOutput.ts checks it; anything unusable gets the whole ring).
+            const exists = setWsClient(msg.terminalId, client, msg.resume);
             if (exists) {
               client._terminalIds.add(msg.terminalId);
               // A restored card still waiting for its launch slot starts now that someone is looking at it.
@@ -412,21 +483,13 @@ export function handleConnection(ws: WebSocket, identity?: ClientIdentity): void
             }
           }
           break;
-        case WS_TYPES.REPLAY:
-          // Client reconnected and wants events since a certain sequence number
-          if (typeof msg.sinceSeq === 'number' && msg.sinceSeq >= 0) {
-            const missed = getEventsSince(msg.sinceSeq);
-            log.debug('ws', `Replaying ${missed.length} events since seq=${msg.sinceSeq}`);
-            for (const evt of missed) {
-              // The replay buffer holds every session's updates; a remote device
-              // gets only those it could have received live (AASC-27).
-              if (!mayReplay(client, evt.data)) continue;
-              client.send(JSON.stringify(client._isLocal ? evt.data : withRemoteFamilyMsg(evt.data as { type: string; [key: string]: unknown })));
-            }
-          }
+        case WS_TYPES.SESSION_RESYNC:
+          resyncSession(client, msg.sessionId);
           break;
         default:
-          break; // Silently ignore unknown types
+          // Unknown types are ignored. That includes `replay`, which a page older than Nov 2026 still sends on
+          // reconnect: the snapshot this socket got on connect is the whole catch-up.
+          break;
       }
     } catch (e: unknown) {
       const errMsg = e instanceof Error ? e.message : String(e);
@@ -460,6 +523,11 @@ export function handleConnection(ws: WebSocket, identity?: ClientIdentity): void
  */
 function detachClient(client: WsClient): void {
   if (!clients.delete(client)) return; // already detached (close after error)
+  if (client._patch) {
+    const side = wireSide(client._isLocal);
+    side.patchClients = Math.max(0, side.patchClients - 1);
+    if (side.patchClients === 0) side.wire.clear();
+  }
   removeClientFromAllTerminals(client);
   client._terminalIds.clear();
   if (client._clientId) presence.unregisterClient(client._clientId, { cli: client._cli });
@@ -732,19 +800,6 @@ export function broadcastPresence(): void {
   }
 }
 
-/** May this client receive a buffered event on replay? Mirrors the live broadcast rule, using current visibility. */
-function mayReplay(client: WsClient, data: unknown): boolean {
-  if (client._isLocal) return true;
-  if (!data || typeof data !== 'object') return true;
-  const subject = broadcastSubject(data as { type: string; [key: string]: unknown });
-  if (!subject) return true;
-  const sessionId = (subject as { sessionId?: unknown }).sessionId;
-  const live = typeof sessionId === 'string' ? getSession(sessionId) : null;
-  // Both the session as it was and as it is now must be visible: an event from
-  // while it was shared is not replayed after it was hidden.
-  return canSeeSession(false, subject) && canSeeSession(false, live ?? UNRESOLVED_SUBJECT);
-}
-
 /**
  * A session stopped being shared: cut every remote device off it at once
  * (AASC-27). Their terminal subscriptions end, and the session card goes away.
@@ -855,14 +910,25 @@ const SESSION_ID_MESSAGES: ReadonlySet<string> = new Set([
 const UNRESOLVED_SUBJECT: { remoteVisible?: boolean | null } = Object.freeze({});
 
 function broadcastToClients(data: { type: string; [key: string]: unknown }, critical: boolean): void {
-  const msg = JSON.stringify(data);
-  // Serialized once for the common case; a hidden-from-remote session simply
-  // isn't sent, so no second payload is ever built.
+  // Serialized at most once per side: this Mac gets the message as it is, a remote device a session card without the
+  // link to a parent (openedBy) it may not see. A hidden-from-remote session simply isn't sent to it.
+  // `patch` is the same update as only what changed, for the devices that take patches (null = it must go whole).
+  const payloadsFor = (isLocal: boolean): { full: string; patch: string | null } => {
+    const { wire, patchClients } = wireSide(isLocal);
+    const own = isLocal ? data : withRemoteFamilyMsg(data);
+    return data.type === WS_TYPES.SESSION_UPDATE && patchClients > 0
+      ? wire.encode(own)
+      : { full: JSON.stringify(own), patch: null };
+  };
+  // A side with patch devices moves its revision on every update, even one no device was sent.
+  const isUpdate = data.type === WS_TYPES.SESSION_UPDATE;
+  let localOut = isUpdate && wires.local.patchClients > 0 ? payloadsFor(true) : null;
+  let remoteOut = isUpdate && wires.remote.patchClients > 0 ? payloadsFor(false) : null;
+  if (data.type === WS_TYPES.SESSION_REMOVED && typeof data.sessionId === 'string') {
+    wires.local.wire.forget(data.sessionId);
+    wires.remote.wire.forget(data.sessionId);
+  }
   const subject = broadcastSubject(data);
-  // Except a session whose parent (openedBy) a remote device may not see: it gets the card without that link. Worked
-  // out once, and only when a remote client is there to receive it.
-  let remoteMsg: string | null = null;
-  const remotePayload = (): string => (remoteMsg ??= JSON.stringify(withRemoteFamilyMsg(data)));
   log.debug('ws', `Broadcasting ${data.type} to ${clients.size} clients`);
   for (const client of clients) {
     if (client.readyState !== 1) continue;
@@ -875,7 +941,8 @@ function broadcastToClients(data: { type: string; [key: string]: unknown }, crit
       log.debug('ws', `Skipping ${data.type} for client (buffered=${client.bufferedAmount})`);
       continue;
     }
-    client.send(client._isLocal ? msg : remotePayload());
+    const out = client._isLocal ? (localOut ??= payloadsFor(true)) : (remoteOut ??= payloadsFor(false));
+    client.send(out.patch !== null && client._patch ? out.patch : out.full);
   }
 }
 
@@ -894,4 +961,29 @@ function remoteParentVisible(session: { openedBy?: SessionOpenedBy; originSessio
   const parent = (by.sessionId ? getSession(by.sessionId) : null)
     ?? (by.centralId ? Object.values(getAllSessions()).find((s) => s.central?.centralId === by.centralId) ?? null : null);
   return canSeeSession(false, parent ?? UNRESOLVED_SUBJECT);
+}
+
+/**
+ * A device holds another revision of a session than the patch it was sent applies to (it missed an
+ * update, or never had the session): send it the session whole, as last sent to anyone, so the patches
+ * that follow apply. Same visibility rule as every other send; anything else is ignored.
+ */
+function resyncSession(client: WsClient, sessionId: unknown): void {
+  if (!client._patch || typeof sessionId !== 'string' || sessionId.length === 0 || sessionId.length > 200) return;
+  // A whole session per request must not become a way to make the server queue without end: nothing
+  // while megabytes already wait for this device, and one a second per session. The page asks again
+  // after a few seconds if no whole copy came (sessionMirror.ts).
+  if (client.bufferedAmount > MAX_BUFFERED_AMOUNT) return;
+  const now = Date.now();
+  if (now - (client._resyncAt.get(sessionId) ?? 0) < RESYNC_MIN_INTERVAL_MS) return;
+  const session = getSession(sessionId);
+  if (!session || !canSeeSession(client._isLocal, session)) return;
+  if (client._resyncAt.size >= RESYNC_TRACKED_MAX) client._resyncAt.clear();
+  client._resyncAt.set(sessionId, now);
+  const { wire } = wireSide(client._isLocal);
+  // A remote copy is always stated afresh: the parent may have been hidden since it was last sent.
+  if (!client._isLocal) wire.refresh([withRemoteFamily(session, remoteParentVisible)]);
+  else if (wire.current(session.sessionId) === null) wire.refresh([session]);
+  const whole = wire.current(session.sessionId);
+  if (whole !== null && client.readyState === 1) client.send(whole);
 }

@@ -32,7 +32,6 @@ export type {
   PromptSuggestion,
   Session,
   AgentHistoryEntry,
-  BufferedEvent,
   HandleEventResult,
   PendingResume,
   PendingLink,
@@ -88,7 +87,6 @@ export type {
   TerminalDisconnectMessage,
   TerminalSubscribeMessage,
   UpdateQueueCountMessage,
-  ReplayMessage,
   ClientMessage,
 } from './websocket.js';
 

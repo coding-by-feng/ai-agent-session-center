@@ -9,7 +9,7 @@ import { homedir, constants } from 'os';
 import { resolveDataDir, isCheckout } from '../hooks/dataDir.js';
 
 /** The owner's commands on the box (P2): cli/server, authenticated with <data>/owner.token. */
-export const ADMIN_COMMANDS = ['pair', 'devices', 'status', 'doctor', 'logs', 'share-default', 'transfers', 'keep-awake', 'central-grants', 'peer-control', 'agenda-sync', 'review-link'];
+export const ADMIN_COMMANDS = ['pair', 'devices', 'status', 'doctor', 'logs', 'share-default', 'transfers', 'keep-awake', 'central-grants', 'peer-control', 'agenda-sync', 'review-link', 'sleep-idle'];
 
 export const COMMANDS = [
   'serve', 'setup', 'set-password', 'install-service', 'uninstall-service', 'install-hooks', 'uninstall-hooks', 'help',
@@ -152,7 +152,8 @@ export function planTool(command, { projectRoot, rest, env = process.env, platfo
     case 'central-grants':
     case 'peer-control':
     case 'agenda-sync':
-    case 'review-link': {
+    case 'review-link':
+    case 'sleep-idle': {
       // A checkout runs the sources with tsx (development); a package runs the bundle.
       if (isSourceCheckout(projectRoot)) {
         return { command: tsxBin(projectRoot), args: [join(projectRoot, 'cli', 'server', 'index.ts'), command, '--data-dir', dir, ...args], env: childEnv, dataDir: dir, dataSource: source };

@@ -18,11 +18,12 @@ vi.mock('../server/db.js', () => ({
 
 import {
   handleEvent as rawHandleEvent, getAllSessions, getSession, setSessionTitle,
-  pushEvent, getEventsSince, getEventSeq,
+  getEventSeq,
   killSession, archiveSession, deleteSessionFromMemory,
   setSummary, setSessionAccentColor, setSessionCharacterModel,
   updateQueueCount, linkTerminalToSession,
 } from '../server/sessionStore.js';
+import * as sessionStoreModule from '../server/sessionStore.js';
 import { EVENT_TYPES, SESSION_STATUS, ANIMATION_STATE, EMOTE } from '../server/constants.js';
 import { TOOL_DETAIL_KEEP } from '../server/sessionTrim.js';
 
@@ -552,21 +553,19 @@ describe('sessionStore', () => {
     });
   });
 
-  describe('event ring buffer', () => {
-    it('pushEvent increments sequence', () => {
-      const seq1 = getEventSeq();
-      pushEvent('test', { foo: 'bar' });
-      const seq2 = getEventSeq();
-      expect(seq2).toBeGreaterThan(seq1);
+  describe('event sequence', () => {
+    it('counts each session update', () => {
+      createSession('store-test-seq-1');
+      const before = getEventSeq();
+      handleEvent({ session_id: 'store-test-seq-1', hook_event_name: EVENT_TYPES.USER_PROMPT_SUBMIT, prompt: 'hi' });
+      expect(getEventSeq()).toBe(before + 1);
     });
 
-    it('getEventsSince returns events after given sequence', () => {
-      const before = getEventSeq();
-      pushEvent('test_type', { data: 1 });
-      pushEvent('test_type', { data: 2 });
-      const events = getEventsSince(before);
-      expect(events.length).toBeGreaterThanOrEqual(2);
-      expect(events.every(e => e.seq > before)).toBe(true);
+    // The reconnect replay is gone (Nov 2026): every new socket gets a full snapshot, and the replayed frames
+    // carried no `type`, so no client ever read them. Keeping 500 whole-session copies cost memory for nothing.
+    it('keeps no copy of past updates', () => {
+      expect(sessionStoreModule.getEventsSince).toBeUndefined();
+      expect(sessionStoreModule.pushEvent).toBeUndefined();
     });
   });
 

@@ -10,6 +10,7 @@
 //   Stop            -> waiting  (ThumbsUp/Dance + Waiting)
 //   SessionEnd      -> ended   (Death, removed after 10s)
 import { homedir } from 'os';
+import { createHash } from 'crypto';
 import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync } from 'fs';
 import { join } from 'path';
 import { hookQueueDir } from './hookQueueDir.js';
@@ -74,7 +75,7 @@ import { createPlanUsageService, applyUsageToSessions, kickDelayFor, type PlanUs
 import { launchFlagsFromRuntime, mergeRuntime, runtimeVisiblyChanged, type RuntimeReading } from './sessionRuntime.js';
 import { createRuntimeWatch } from './sessionRuntimeWatch.js';
 import { findCodexRollout } from './codexRollout.js';
-import type { Session, HandleEventResult, BufferedEvent, PendingResume, SessionEvent, PlanCli, SessionHookLevel } from '../src/types/session.js';
+import type { Session, HandleEventResult, PendingResume, SessionEvent, PlanCli, SessionHookLevel } from '../src/types/session.js';
 import type { HookPayload } from '../src/types/hook.js';
 import type { TerminalConfig } from '../src/types/terminal.js';
 import type { TeamSerialized } from '../src/types/team.js';
@@ -132,27 +133,11 @@ function invalidateSessionsCache(): void {
 }
 
 // Event ring buffer for reconnect replay
-const EVENT_BUFFER_MAX = 500;
+// How many session updates this server has produced (the snapshot's `seq`). Nothing is kept per update:
+// until Nov 2026 each one was deep-cloned into a 500-slot buffer for a reconnect replay. A reconnecting
+// socket gets a full snapshot anyway, and the replayed frames carried no `type`, so no client read them:
+// 500 whole-session copies in memory, and megabytes down the wire on every reconnect, for nothing.
 let eventSeq = 0;
-const eventBuffer: BufferedEvent[] = [];
-
-/**
- * Push an event to the ring buffer for WebSocket reconnect replay.
- */
-// #36: Deep-clone data before pushing to ring buffer to avoid stale references
-export function pushEvent(type: string, data: unknown): number {
-  eventSeq++;
-  const cloned = typeof data === 'object' && data !== null
-    ? JSON.parse(JSON.stringify(data))
-    : data;
-  eventBuffer.push({ seq: eventSeq, type, data: cloned, timestamp: Date.now() });
-  if (eventBuffer.length > EVENT_BUFFER_MAX) eventBuffer.shift();
-  return eventSeq;
-}
-
-export function getEventsSince(sinceSeq: number): BufferedEvent[] {
-  return eventBuffer.filter(e => e.seq > sinceSeq);
-}
 
 export function getEventSeq(): number {
   return eventSeq;
@@ -168,6 +153,8 @@ const SNAPSHOT_FILE = join(SNAPSHOT_DIR, 'sessions-snapshot.json');
 const SNAPSHOT_INTERVAL_MS = 10_000; // Save every 10s
 let snapshotTimer: ReturnType<typeof setInterval> | null = null;
 let lastSnapshotMqOffset = 0; // Stores the MQ byte offset at snapshot time
+/** Digest of the snapshot last written, so an unchanged one is not written again (see saveSnapshot). */
+let lastSnapshotDigest: string | null = null;
 
 /**
  * Check if a PID is still alive.
@@ -224,20 +211,25 @@ export function saveSnapshot(mqOffset?: number): void {
     for (const [termId, info] of pendingResume) {
       pendingResumeObj[termId] = info;
     }
-    const snapshot = {
+    const body = JSON.stringify({
       version: 1,
-      savedAt: Date.now(),
       eventSeq,
       mqOffset: lastSnapshotMqOffset,
       sessions: sessionsObj,
       projectSessionCounters: countersObj,
       pidToSession: pidObj,
       pendingResume: pendingResumeObj,
-    };
+    });
+    // This runs every 10 s. Written unconditionally it cost a disk write of every session each time, on a
+    // server where nothing had happened. Nothing reads `savedAt`, so an identical snapshot is left as it is.
+    const digest = createHash('sha1').update(body).digest('base64');
+    if (digest === lastSnapshotDigest && existsSync(SNAPSHOT_FILE)) return;
     mkdirSync(SNAPSHOT_DIR, { recursive: true, mode: 0o700 });
     const tmpFile = SNAPSHOT_FILE + '.tmp';
-    writeFileSync(tmpFile, JSON.stringify(snapshot), { mode: 0o600 });
+    // `savedAt` is spliced in so the digest above covers everything but the time of writing.
+    writeFileSync(tmpFile, `{"savedAt":${Date.now()},${body.slice(1)}`, { mode: 0o600 });
     renameSync(tmpFile, SNAPSHOT_FILE);
+    lastSnapshotDigest = digest;
     log.debug('session', `Snapshot saved: ${Object.keys(sessionsObj).length} sessions`);
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -1601,8 +1593,7 @@ export function handleEvent(hookData: HookPayload): HandleEventResult | null {
     if (teamData) result.team = teamData;
   }
 
-  // Push to ring buffer for reconnect replay
-  pushEvent(WS_TYPES.SESSION_UPDATE, result);
+  eventSeq++;
 
   return result;
 }

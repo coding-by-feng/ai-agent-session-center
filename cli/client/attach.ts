@@ -2,8 +2,14 @@
  * `aasc attach` (plan §9.6–§9.7): this terminal becomes a window on a session's PTY.
  *
  *   stdin (raw)  ── terminal_input ──▶  PTY        Ctrl-] detaches; Ctrl-] twice types one
- *   stdout       ◀─ terminal_output ──  PTY        raw bytes (base64 on the wire)
+ *   stdout       ◀─ terminal_output ──  PTY        raw bytes: a binary frame, or base64 in JSON
  *   SIGWINCH     ── terminal_resize ──▶ PTY size   cols ≤ 500, rows ≤ 200
+ *
+ * Output arrives one of two ways. Attach connects with `caps=bin` (ATTACH_CAPS), and a server
+ * that knows it sends each chunk as a binary frame: the PTY's own bytes behind a short header
+ * (src/lib/terminalFrame.ts), a third smaller than base64 and far better compressed. An older
+ * server ignores the capability and sends `terminal_output` JSON with base64, as it always did.
+ * Both are read, in the order they arrive, and treated the same from there on.
  *
  * The size (Q4): the attached client sets the size, tmux-style, and the last one to act
  * wins. A terminal_geometry that isn't the echo of our own resize means another device
@@ -18,6 +24,7 @@
 import WebSocket from 'ws';
 import { pinnedWsOptions } from '../../electron/remote/pinnedTransport.js';
 import { StringDecoder } from 'string_decoder';
+import { decodeTerminalFrame } from '../../src/lib/terminalFrame.js';
 import { cleanText } from './sanitize.js';
 
 export const RESTORE_SEQUENCE =
@@ -79,15 +86,33 @@ export interface AttachResult {
   code: number;
   reason: AttachReason;
   message?: string;
+  /**
+   * With `refused`: the server did not take the session token (HTTP 401 at the upgrade, or close
+   * 4001 before the terminal was attached), so a new sign-in could help. A 403, a close 4003, or
+   * a 4001 once the session was under way is a refusal no new socket should follow.
+   */
+  unauthorized?: boolean;
 }
+
+/**
+ * What attach's socket understands beyond the original protocol, sent as `caps=` on its URL
+ * (the names are server/wsCaps.ts's): `bin`, terminal output as a binary frame. Watch reads no
+ * terminal output and names none.
+ */
+export const ATTACH_CAPS: readonly string[] = ['bin'];
 
 /**
  * The WebSocket URL: identity in the query (the server reads it at upgrade), the token only in
  * a header. With `socketPath` (the SSH tunnel's local end) it's ws's IPC form,
- * `ws+unix://<socket>:/?…`.
+ * `ws+unix://<socket>:/?…`. `caps` names what the socket's reader understands beyond the
+ * original protocol; with none, the URL is what it always was.
  */
-export function buildWsUrl(origin: string, ident: { clientId: string; label: string }, socketPath?: string): string {
-  const query = new URLSearchParams({ clientId: ident.clientId, label: ident.label, role: 'cli' }).toString();
+export function buildWsUrl(
+  origin: string, ident: { clientId: string; label: string }, socketPath?: string, caps: readonly string[] = [],
+): string {
+  const params = new URLSearchParams({ clientId: ident.clientId, label: ident.label, role: 'cli' });
+  if (caps.length > 0) params.set('caps', caps.join(','));
+  const query = params.toString();
   if (socketPath) return `ws+unix://${socketPath}:/?${query}`;
   const u = new URL(origin);
   u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -159,7 +184,7 @@ export function attach(opts: AttachOptions): Promise<AttachResult> {
     let flushTimer: ReturnType<typeof setTimeout> | null = null;
     let pendingInput = '';
     /** Output that arrives before we're attached (the replay): written after our screen is up. */
-    let heldOutput: Buffer[] = [];
+    let heldOutput: Uint8Array[] = [];
     let lastFlushAt = 0;
     let unResize: () => void = () => {};
 
@@ -321,7 +346,20 @@ export function attach(opts: AttachOptions): Promise<AttachResult> {
       geometryTimer = setTimeout(begin, opts.geometryWaitMs ?? GEOMETRY_WAIT_MS);
     });
 
-    ws.on('message', (raw: WebSocket.RawData) => {
+    /** This terminal's output, whichever way it travelled: written once attached, held while our screen isn't up yet. */
+    const onOutput = (bytes: Uint8Array): void => {
+      if (phase === 'attached') io.stdout.write(bytes);
+      else if (phase === 'waiting-geometry') heldOutput.push(bytes);
+    };
+
+    ws.on('message', (raw: WebSocket.RawData, isBinary: boolean) => {
+      if (isBinary) {
+        // caps=bin: output as the PTY's own bytes. Nothing else travels as a binary message, so a
+        // frame this version can't read, or one for another terminal, is simply not ours.
+        const frame = decodeTerminalFrame(Array.isArray(raw) ? Buffer.concat(raw) : raw);
+        if (frame && frame.terminalId === terminalId) onOutput(frame.bytes);
+        return;
+      }
       let msg: Record<string, unknown>;
       try {
         msg = JSON.parse(raw.toString()) as Record<string, unknown>;
@@ -331,9 +369,8 @@ export function attach(opts: AttachOptions): Promise<AttachResult> {
       if (msg.terminalId !== undefined && msg.terminalId !== terminalId) return;
       switch (msg.type) {
         case 'terminal_output':
-          if (typeof msg.data !== 'string') break;
-          if (phase === 'attached') io.stdout.write(Buffer.from(msg.data, 'base64'));
-          else if (phase === 'waiting-geometry') heldOutput.push(Buffer.from(msg.data, 'base64'));
+          // The original form, and all an older server sends: base64 in JSON.
+          if (typeof msg.data === 'string') onOutput(Buffer.from(msg.data, 'base64'));
           break;
         case 'terminal_geometry':
           if (Number.isInteger(msg.cols) && Number.isInteger(msg.rows)) {
@@ -364,13 +401,16 @@ export function attach(opts: AttachOptions): Promise<AttachResult> {
       const status = res.statusCode ?? 0;
       res.resume();
       finish(status === 401 || status === 403
-        ? { code: 3, reason: 'refused', message: `The server refused this computer (${status}).` }
+        ? { code: 3, reason: 'refused', message: `The server refused this computer (${status}).`, ...(status === 401 ? { unauthorized: true } : {}) }
         : { code: 2, reason: 'lost', message: `The server answered ${status} instead of opening a connection.` });
     });
 
     ws.on('close', (code: number) => {
       if (code === 4001 || code === 4003) {
-        finish({ code: 3, reason: 'refused', message: 'The server refused this computer’s sign-in.' });
+        // A new sign-in helps only a socket refused before the session began. Once this terminal
+        // was attached, opening the socket again would attach a second time, unasked.
+        const retryable = code === 4001 && phase !== 'attached';
+        finish({ code: 3, reason: 'refused', message: 'The server refused this computer’s sign-in.', ...(retryable ? { unauthorized: true } : {}) });
         return;
       }
       if (code === 4004) {

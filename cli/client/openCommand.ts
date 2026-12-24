@@ -12,7 +12,7 @@
  * by showing the browser a self-signed certificate to click past.
  */
 import { execFile } from 'child_process';
-import { connect } from './connect.js';
+import { connect, connectDeps } from './connect.js';
 import { onCleanup } from './cleanup.js';
 import { serversFor } from './sessionCommands.js';
 import { browserPlan, openPinnedProxy } from './pinnedProxy.js';
@@ -38,7 +38,8 @@ function openBrowser(ctx: Ctx, url: string): void {
 export async function cmdOpen(ctx: Ctx, args: ParsedArgs): Promise<number> {
   const servers = serversFor(ctx, args.positionals[0]);
   if (servers.length > 1) throw new CliError(EXIT.USAGE, `Name one: aasc open ${servers.map((s) => s.name).join(' | ')}`);
-  const conn = await connect(servers[0], { store: ctx.store, fetch: ctx.fetch, spawn: ctx.spawn, transport: 'tcp' });
+  // No saved sign-in here: open makes no request of its own, so only a sign-in shows which address answers now.
+  const conn = await connect(servers[0], { ...connectDeps(ctx), transport: 'tcp', reuse: false });
   const url = `${conn.auth.origin}/`;
   if (conn.via !== 'ssh') {
     conn.close();
@@ -46,6 +47,7 @@ export async function cmdOpen(ctx: Ctx, args: ParsedArgs): Promise<number> {
     if (plan.kind === 'direct') {
       ctx.out(`Opening ${plan.url}. Sign in there with ${servers[0].name}’s dashboard password.`);
       openBrowser(ctx, plan.url);
+      conn.checkAddress(); // after the browser is on its way: open makes no request to start it beside
       return EXIT.OK;
     }
     const proxy = await openPinnedProxy(plan);
@@ -53,6 +55,7 @@ export async function cmdOpen(ctx: Ctx, args: ParsedArgs): Promise<number> {
     ctx.out(`Secure tunnel open: ${local} → ${servers[0].name}, checked against its certificate key. Sign in with its dashboard password. Ctrl-C closes it.`);
     ctx.out('While it is open, other users on this computer can reach that port too.');
     openBrowser(ctx, local);
+    conn.checkAddress();
     onCleanup(() => {
       void proxy.close();
       ctx.out('Tunnel closed.');

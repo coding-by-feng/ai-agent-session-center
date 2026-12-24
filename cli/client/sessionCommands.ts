@@ -1,12 +1,12 @@
 /** `aasc ls`, `attach`, `send` and `queue` (plan §9.4, §9.6, §9.8). */
 import { sessionDisplayTitle } from '../../src/lib/sessionDisplayTitle.js';
-import { attach, buildWsUrl, type AttachIo } from './attach.js';
+import { attach, buildWsUrl, ATTACH_CAPS, type AttachIo, type AttachResult } from './attach.js';
 import { onCleanup } from './cleanup.js';
 import { cleanText, safeJson } from './sanitize.js';
-import { connect, viaLabel, type Connection } from './connect.js';
+import { connect, connectDeps, viaLabel, withSignInRetry, type Connection } from './connect.js';
 import { identityHeaders } from './http.js';
 import { renderSessionTable, cleanCell, plural } from './render.js';
-import { matchSession, orderSessions, parseSessions, resolveRef, type RemoteSession } from './sessions.js';
+import { matchSession, orderSessions, parseSessions, resolveRef, type MatchResult, type RemoteSession } from './sessions.js';
 import { queuePrompt, sendNow } from './send.js';
 import type { LastLsEntry, ServerRecord } from './store.js';
 import { flagBool, type ParsedArgs } from './args.js';
@@ -42,7 +42,7 @@ type ServerListing =
 async function listOne(ctx: Ctx, server: ServerRecord): Promise<ServerListing> {
   let conn: Connection | null = null;
   try {
-    conn = await connect(server, { store: ctx.store, fetch: ctx.fetch, spawn: ctx.spawn });
+    conn = await connect(server, connectDeps(ctx));
     const sessions = orderSessions(await fetchSessions(conn));
     return { server, ok: true, via: viaLabel(conn.via), sessions };
   } catch (err) {
@@ -103,7 +103,7 @@ export async function resolveSession(ctx: Ctx, ref: string | undefined): Promise
   if (candidates.length === 0) throw new CliError(EXIT.USAGE, `No server called "${r.server}". Run aasc servers.`);
   if ('sessionId' in r) {
     const server = candidates[0];
-    const conn = await connect(server, { store: ctx.store, fetch: ctx.fetch, spawn: ctx.spawn });
+    const conn = await connect(server, connectDeps(ctx));
     try {
       const session = (await fetchSessions(conn)).find((s) => s.sessionId === r.sessionId && s.status !== 'ended');
       const n = lastLs.find((e) => e.server === server.name && e.sessionId === r.sessionId)?.n;
@@ -122,18 +122,39 @@ export async function resolveSession(ctx: Ctx, ref: string | undefined): Promise
   return resolveQuery(ctx, candidates, r.query, lastLs);
 }
 
+/** What one server said to a query: its connection (when one opened) and the match, or what went wrong. */
+type Asked =
+  | { conn: Connection; match: MatchResult }
+  | { conn: Connection | null; error: unknown };
+
+/** Ask one server. Never rejects: a failure is part of the answer, read in the server's turn. */
+async function askServer(ctx: Ctx, server: ServerRecord, query: string): Promise<Asked> {
+  let conn: Connection | null = null;
+  try {
+    conn = await connect(server, connectDeps(ctx));
+    return { conn, match: matchSession(query, orderSessions(await fetchSessions(conn))) };
+  } catch (error) {
+    return { conn, error };
+  }
+}
+
 async function resolveQuery(ctx: Ctx, servers: ServerRecord[], query: string, lastLs: LastLsEntry[]): Promise<Resolved> {
+  // Every server is asked at once, like aasc ls. The answers are then read in the servers' own
+  // order, one at a time, so what is chosen, refused and reported is what asking them in turn gave.
+  const asked = servers.map((server) => askServer(ctx, server, query));
   const conns: Connection[] = [];
   const hits: { conn: Connection; session: RemoteSession }[] = [];
   const errors: CliError[] = [];
   let kept: Connection | null = null;
+  let read = 0;
   try {
     for (const server of servers) {
+      const answer = await asked[read++];
+      if (answer.conn) conns.push(answer.conn);
       try {
-        const conn = await connect(server, { store: ctx.store, fetch: ctx.fetch, spawn: ctx.spawn });
-        conns.push(conn);
-        const m = matchSession(query, orderSessions(await fetchSessions(conn)));
-        if (m.ok) hits.push({ conn, session: m.session });
+        if (!('match' in answer)) throw answer.error;
+        const m = answer.match;
+        if (m.ok) hits.push({ conn: answer.conn, session: m.session });
         else if (m.reason === 'ambiguous') throw new CliError(EXIT.USAGE, `${server.name}: ${m.error}`);
       } catch (err) {
         if (err instanceof CliError && err.code === EXIT.USAGE) throw err;
@@ -153,6 +174,8 @@ async function resolveQuery(ctx: Ctx, servers: ServerRecord[], query: string, la
     return { conn, session, label: `${conn.server.name}:${n ?? cleanText(session.sessionId).slice(0, 8)}` };
   } finally {
     for (const c of conns) if (c !== kept) c.close();
+    // A refusal can end the reading early. A server not read yet is closed once it has answered.
+    for (const late of asked.slice(read)) void late.then((answer) => answer.conn?.close());
   }
 }
 
@@ -175,15 +198,22 @@ export async function cmdAttach(ctx: Ctx, args: ParsedArgs): Promise<number> {
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw new CliError(EXIT.USAGE, 'aasc attach needs a terminal on both stdin and stdout.');
   const { conn, session, label } = await resolveSession(ctx, args.positionals[0]);
   try {
-    if (!session.terminalId) throw new CliError(EXIT.NOT_FOUND, `${label} has no terminal to attach to.`);
+    const terminalId = session.terminalId;
+    if (!terminalId) throw new CliError(EXIT.NOT_FOUND, `${label} has no terminal to attach to.`);
     ctx.err(`Attaching to ${label} “${cleanCell(sessionDisplayTitle(session))}”. Ctrl-] detaches.`);
-    const result = await attach({
-      url: buildWsUrl(conn.auth.origin, { clientId: conn.auth.clientId, label: conn.auth.label }, conn.socketPath),
-      headers: identityHeaders(conn.auth),
-      ...(conn.pin ? { pin: conn.pin } : {}),
-      terminalId: session.terminalId,
-      io: processAttachIo(),
-    });
+    const open = (): Promise<AttachResult> => {
+      // Read once, at each try: the address and the token of one sign-in, and on a retry the one that replaced the saved one.
+      const auth = conn.auth;
+      return attach({
+        url: buildWsUrl(auth.origin, { clientId: auth.clientId, label: auth.label }, conn.socketPath, ATTACH_CAPS),
+        headers: identityHeaders(auth),
+        ...(conn.pin ? { pin: conn.pin } : {}),
+        terminalId,
+        io: processAttachIo(),
+      });
+    };
+    // A refused socket has not touched the terminal yet, so it can simply be opened again.
+    const result = await withSignInRetry(conn, open, (r) => (r.unauthorized ? 'refused' : null));
     ctx.err(result.message ? `${result.message} (${label})` : `Detached from ${label}.`);
     return result.code;
   } finally {

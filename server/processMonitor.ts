@@ -200,30 +200,60 @@ async function resolveCwd(pid: number): Promise<string> {
   }
 }
 
+/** What a discovery pass needs from the machine. Injected in tests, so they never reach a real process. */
+export interface DiscoveryDeps {
+  run: (command: string, args: string[], options: { timeout: number; maxBuffer?: number }) => Promise<{ stdout: string }>;
+  platform: NodeJS.Platform;
+  selfPid: number;
+  cwdOf: (pid: number) => Promise<string>;
+  /** Is this parent pid one of the dashboard's own terminals? */
+  isOurPty: (ppid: number | null) => boolean;
+}
+
+const defaultDiscoveryDeps: DiscoveryDeps = {
+  run: (command, args, options) => execFileAsync(command, args, options),
+  platform: process.platform,
+  selfPid: process.pid,
+  cwdOf: resolveCwd,
+  isOurPty: (ppid) => Boolean(getTerminalByPtyPid(ppid)),
+};
+
+/** `<pid> <full command line>`, as `pgrep -fa` (Linux) and `pgrep -fl` (macOS) print it. */
+function parsePgrepLine(line: string): { pid: number; args: string } | null {
+  const m = /^\s*(\d+)\s+(.+)$/.exec(line);
+  if (!m) return null;
+  const pid = validatePid(m[1]);
+  return pid === null ? null : { pid, args: m[2].trim() };
+}
+
 /**
  * One discovery pass: find untracked interactive claude sessions and register them.
  * Fully async (execFile, not execFileSync) so the periodic scan never blocks the
  * event loop — hook processing, WS relays, and HTTP stay responsive during the pass.
+ *
+ * Two OS calls a pass, whatever is running (Nov 2026). `pgrep -f claude` matches every command line
+ * that mentions claude (MCP servers under ~/.claude, shells sourcing its snapshots), and each untracked
+ * match used to cost three `ps` calls before the filter could drop it: about 100 matches for 47 real
+ * sessions on the dev Mac, every 20 s. Now pgrep prints the command line itself, the filter runs here,
+ * and one `ps` reads tty and parent for the few that are left.
  */
-async function discoverExternalSessions(
+export async function discoverExternalSessions(
   sessions: Map<string, Session>,
   pidToSession: Map<number, string>,
   registerDiscovered: (proc: DiscoveredProcess) => void,
+  deps: DiscoveryDeps = defaultDiscoveryDeps,
 ): Promise<void> {
-  let pidsOut = '';
+  let listing = '';
   try {
-    const { stdout } = await execFileAsync('pgrep', ['-f', 'claude'], { timeout: 5000 });
-    pidsOut = stdout;
+    // -a (procps) and -l with -f (macOS) both print "<pid> <command line>".
+    const { stdout } = await deps.run('pgrep', [deps.platform === 'darwin' ? '-fl' : '-fa', 'claude'], {
+      timeout: 5000,
+      maxBuffer: 8 * 1024 * 1024,
+    });
+    listing = stdout;
   } catch {
     return; // pgrep exits non-zero when no matches
   }
-  const myPid = process.pid;
-  const pids = pidsOut
-    .trim()
-    .split('\n')
-    .map((p) => validatePid(p.trim()))
-    .filter((p): p is number => p !== null && p !== myPid);
-  if (pids.length === 0) return;
 
   // Everything already bound to a session (by hook or a prior discovery pass).
   // `external-<pid>` cards are deliberately NOT treated as tracked: their pid must
@@ -236,36 +266,47 @@ async function discoverExternalSessions(
   for (const [pid, sid] of pidToSession) if (!discoveredIds.has(sid)) tracked.add(pid);
   for (const [id, s] of sessions) if (s.cachedPid && !discoveredIds.has(id)) tracked.add(s.cachedPid);
 
-  for (const pid of pids) {
-    if (tracked.has(pid)) continue;
-    let args = '';
-    let tty = '';
-    let ppid: number | null = null;
-    try {
-      const [aRes, tRes, pRes] = await Promise.all([
-        execFileAsync('ps', ['-o', 'args=', '-p', String(pid)], { timeout: 3000 }),
-        execFileAsync('ps', ['-o', 'tty=', '-p', String(pid)], { timeout: 3000 }),
-        execFileAsync('ps', ['-o', 'ppid=', '-p', String(pid)], { timeout: 3000 }),
-      ]);
-      args = aRes.stdout.trim();
-      tty = tRes.stdout.trim();
-      ppid = parsePpid(pRes.stdout);
-    } catch {
-      continue; // process vanished between pgrep and ps
-    }
-    if (!isInteractiveClaude(args)) continue;
+  const candidates = new Map<number, string>();
+  for (const line of listing.split('\n')) {
+    const row = parsePgrepLine(line);
+    if (!row || row.pid === deps.selfPid || tracked.has(row.pid)) continue;
+    if (!isInteractiveClaude(row.args)) continue;
+    candidates.set(row.pid, row.args);
+  }
+  if (candidates.size === 0) return;
+
+  // tty and parent of every candidate in one call. A pid that ended since pgrep has no row.
+  const facts = new Map<number, { ppid: number | null; tty: string }>();
+  let rows = '';
+  try {
+    rows = (await deps.run('ps', ['-o', 'pid=,ppid=,tty=', '-p', [...candidates.keys()].join(',')], { timeout: 3000 })).stdout;
+  } catch (err) {
+    // ps exits non-zero when every pid is gone, and on some systems when any is: keep what it printed.
+    const printed = (err as { stdout?: unknown } | null)?.stdout;
+    rows = typeof printed === 'string' ? printed : '';
+  }
+  for (const line of rows.split('\n')) {
+    const m = /^\s*(\d+)\s+(\d+)\s+(\S+)\s*$/.exec(line);
+    if (m) facts.set(Number(m[1]), { ppid: parsePpid(m[2]), tty: m[3] });
+  }
+  if (facts.size === 0) return;
+
+  for (const [pid, args] of candidates) {
+    const fact = facts.get(pid);
+    if (!fact) continue; // process vanished between pgrep and ps
+    const { tty, ppid } = fact;
     if (!tty || tty === '??' || tty === '?') continue; // interactive sessions have a real tty
     // A pid already held by a discovered card is re-examined every pass (see the
     // `tracked` note above) so a card minted before its PTY became identifiable can
     // be reconciled away. Once the parent is visibly NOT one of ours the session is
     // genuinely external and nothing will change — skip it before paying for the
     // comparatively expensive cwd lookup below.
-    if (pidToSession.has(pid) && !getTerminalByPtyPid(ppid)) continue;
+    if (pidToSession.has(pid) && !deps.isOurPty(ppid)) continue;
     registerDiscovered({
       pid,
       tty,
       ppid,
-      cwd: await resolveCwd(pid),
+      cwd: await deps.cwdOf(pid),
       name: parseNameFlag(args),
       model: parseModelFlag(args),
     });

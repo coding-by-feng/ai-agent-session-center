@@ -128,6 +128,7 @@ import { createExposedTokenHandler, createOwnTailnetAddresses, guardPlainHttp, p
 import { resolveBindAddress, needsLoopbackCompanion, startLoopbackCompanion } from './bindAddress.js';
 import { writeOwnerToken, removeOwnerToken, ownerTokenWanted, discardOwnerToken } from './ownerToken.js';
 import { clientRoleOf } from './clientRole.js';
+import { capsOf } from './wsCaps.js';
 import {
   isPasswordEnabled, verifyPassword, createToken, validateToken, revokeExposedToken,
   removeToken, parseCookieToken, extractToken, authMiddleware,
@@ -182,6 +183,7 @@ import { isMcpEnabled, recordMcpPort } from './mcp/runtime.js';
 import { bareCliCommand, discardCentralTerminal } from './mcp/centralLaunch.js';
 import { spawnRespawnTerminal } from './mcp/respawn.js';
 import { mountClientStatic } from './clientStatic.js';
+import { httpCompression } from './httpCompression.js';
 import { mountHostedUi } from './hostedUi.js';
 import { hostedAcp } from './hostedAcp.js';
 import { createHostedContinuationRouter } from './hostedContinuation.js';
@@ -451,6 +453,10 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
       })
     : null;
   if (googleSignIn) app.get(GOOGLE_CALLBACK_PATH, createGoogleCallbackRouter(googleSignIn));
+
+  // Answers to another device are compressed (httpCompression.ts). Ahead of every route, parser and the
+  // static files: a route registered before this line would answer uncompressed.
+  app.use(httpCompression());
 
   // Team members (plan Part E): before every other /api route, a member device reaches only Peer Control's session
   // routes, where its team's grants apply; anything else is 404 (server/groups/memberGate.ts).
@@ -1490,10 +1496,12 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     // so an async hello would race its own first broadcast.
     let clientId = '';
     let label = '';
+    let caps: string[] = [];
     try {
       const params = new URL(req.url ?? '', 'http://localhost').searchParams;
       clientId = (params.get('clientId') ?? '').slice(0, 128);
       label = (params.get('label') ?? '').slice(0, 200);
+      caps = capsOf(params);
     } catch {
       /* malformed URL — connect as an unidentified client */
     }
@@ -1508,6 +1516,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
       pairedId: wsPairedId,
       // `aasc` is never the workspace writer (D10, clientRole.ts).
       cli: clientRoleOf(req) === 'cli',
+      caps,
     });
   });
 

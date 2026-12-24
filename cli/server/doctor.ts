@@ -3,7 +3,7 @@
  * each with the fix it prints. Nothing here talks to the server's API or changes anything; every
  * system command is an argument array handed to `deps.run` (execFile, or a recorder in tests).
  *
- * Exit 0 when nothing failed (warnings allowed), else 1.
+ * Exit 0 when nothing failed (warnings and notes allowed), else 1.
  */
 import { existsSync, lstatSync, readFileSync } from 'fs';
 import { connect } from 'net';
@@ -11,9 +11,12 @@ import { join } from 'path';
 import { isLockLive, readLock, type LockRecord } from '../../server/instanceLock.js';
 import { EXIT, readConfig } from './http.js';
 import { unitPath, type RunResult } from './service.js';
+import { boxAdvice, readBox, type BoxFinding, type BoxReads } from './boxChecks.js';
 import type { CliAuthInfo, CliAuthReport } from '../../src/types/cliAuth.js';
 
-export type CheckState = 'ok' | 'warn' | 'fail';
+/** `note` is advice with nothing wrong behind it. Only `fail` changes the exit code. */
+export type CheckState = 'ok' | 'note' | 'warn' | 'fail';
+/** `fix` is what to run or do: one step, or several with a line break between them. */
 export interface CheckResult { state: CheckState; name: string; detail: string; fix?: string }
 
 /** The minimum the bundle and `engines` ask for. */
@@ -125,6 +128,8 @@ export interface DoctorDeps {
   portAnswers(port: number): Promise<boolean>;
   /** The running server's reading of the CLIs' sign-in (GET /api/cli-auth); null when it can't be asked. */
   cliAuth?: () => Promise<CliAuthReport | null>;
+  /** This machine's /proc and CPU count, for the Box rows (boxChecks.ts). Without it there are none. */
+  box?: BoxReads;
   out(line: string): void;
 }
 
@@ -163,6 +168,19 @@ function servicePath(deps: DoctorDeps): string | null {
   }
 }
 
+/**
+ * Does the installed unit keep the service running when the kernel ends one of its processes for lack
+ * of memory? Null when no unit is installed. A unit written before Nov 2026 lacks the line, and
+ * systemd's default then stops the whole service: every session's agent dies with the one that ballooned.
+ */
+function unitSurvivesOom(deps: DoctorDeps): boolean | null {
+  try {
+    return /^OOMPolicy=continue$/m.test(readFileSync(unitPath(deps.home, deps.env), 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
 function onPath(tool: string, pathEnv: string): boolean {
   return pathEnv.split(':').some((dir) => dir.startsWith('/') && existsSync(join(dir, tool)));
 }
@@ -180,6 +198,12 @@ function modeCheck(name: string, path: string, wanted: number, uid: number | nul
   if (uid !== null && st.uid !== uid) return { state: 'fail', name, detail: `${path} belongs to another user`, fix: 'run the server as the user who owns its data folder' };
   if ((mode & 0o077) !== 0) return { state: 'fail', name, detail: `${path} is ${mode.toString(8)}`, fix: `chmod ${wanted.toString(8)} ${path}` };
   return { state: 'ok', name, detail: `${mode.toString(8)}` };
+}
+
+/** A box finding as a row: its first line is the detail, the lines after it are the steps. */
+function boxRow({ level, text }: BoxFinding): CheckResult {
+  const [detail, ...steps] = text.split('\n');
+  return { state: level, name: 'Box', detail, fix: steps.join('\n') || undefined };
 }
 
 export async function runChecks(deps: DoctorDeps): Promise<CheckResult[]> {
@@ -262,6 +286,16 @@ export async function runChecks(deps: DoctorDeps): Promise<CheckResult[]> {
   }
 
   if (deps.platform === 'linux') {
+    const survives = unitSurvivesOom(deps);
+    if (survives === true) add({ state: 'ok', name: 'Service', detail: 'keeps running when one session runs out of memory' });
+    if (survives === false) {
+      add({
+        state: 'warn',
+        name: 'Service',
+        detail: 'the unit is from an older version: when one session runs out of memory, systemd stops them all',
+        fix: 'aasc-server install-service',
+      });
+    }
     const linger = await deps.run('loginctl', ['show-user', deps.user, '--property=Linger']);
     add(/Linger=yes/.test(linger.stdout)
       ? { state: 'ok', name: 'Linger', detail: 'on: the service survives logout' }
@@ -287,17 +321,23 @@ export async function runChecks(deps: DoctorDeps): Promise<CheckResult[]> {
   if (cloud === 'encrypted') add({ state: 'warn', name: 'AASC Cloud', detail: CLOUD_RECONNECT });
   else if (cloud === 'damaged') add({ state: 'warn', name: 'AASC Cloud', detail: 'its saved sign-in is damaged', fix: 'connect again from RESOURCES ▸ Cloud in a browser' });
 
+  // What a small box can hold (Linux only). Advice: a finding is ok, note or warn, so no row here can
+  // fail the run.
+  const box = deps.box ? readBox({ ...deps.box, platform: deps.platform }) : null;
+  if (box) boxAdvice(box).forEach((finding) => add(boxRow(finding)));
+
   return results;
 }
 
-const MARK: Record<CheckState, string> = { ok: '✓', warn: '!', fail: '✗' };
+const MARK: Record<CheckState, string> = { ok: '✓', note: '·', warn: '!', fail: '✗' };
 
 export async function runDoctor(deps: DoctorDeps): Promise<number> {
   const results = await runChecks(deps);
   const width = Math.max(...results.map((r) => r.name.length));
   for (const r of results) {
     deps.out(`${MARK[r.state]} ${r.name.padEnd(width)}  ${r.detail}`);
-    if (r.fix && r.state !== 'ok') deps.out(`  ${' '.repeat(width)}  → ${r.fix}`);
+    const steps = r.fix && r.state !== 'ok' ? r.fix.split('\n') : [];
+    for (const step of steps) deps.out(`  ${' '.repeat(width)}  → ${step}`);
   }
   deps.out('');
   deps.out(AUTOMATION_NOTE);

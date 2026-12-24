@@ -24,6 +24,7 @@ it('serves both edition entries and deep links with isolated assets and the same
       `<html><head></head><body>${edition}</body></html>`,
     );
     writeFileSync(join(dir, edition, 'assets', 'entry.js'), `// ${edition}`);
+    writeFileSync(join(dir, edition, 'assets', 'index-AbCd1234.js'), `// hashed ${edition}`);
   }
   const app = express();
   mountHostedUi(app, { root: dir, websiteOrigin: 'https://xclaude.dev' });
@@ -41,7 +42,12 @@ it('serves both edition entries and deep links with isolated assets and the same
     expect(await (await fetch(`${base}/ui/${edition}/assets/entry.js`)).text()).toBe(
       `// ${edition}`,
     );
-    expect((await fetch(`${base}/ui/${edition}/assets/missing.js`)).status).toBe(404);
+    const missing = await fetch(`${base}/ui/${edition}/assets/missing.js`);
+    expect(missing.status).toBe(404);
+    expect(missing.headers.get('cache-control')).toBe('no-store');
+    // A content-hashed file may be kept for a year; one without a hash is checked every time.
+    expect((await fetch(`${base}/ui/${edition}/assets/index-AbCd1234.js`)).headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+    expect((await fetch(`${base}/ui/${edition}/assets/entry.js`)).headers.get('cache-control')).toBe('no-cache');
   }
   expect((await fetch(`${base}/ui/invalid/`)).status).toBe(404);
   expect(await (await fetch(`${base}/api/example`)).json()).toEqual({ runtime: 'one' });

@@ -1,4 +1,5 @@
 /** What every `aasc` command gets: the store, output, and the outside world it may touch (injected in tests). */
+import type { networkInterfaces } from 'os';
 import { createInterface } from 'readline';
 import type { FetchLike } from '../../electron/remote/remoteClient.js';
 import type { SpawnLike } from './ssh.js';
@@ -14,6 +15,8 @@ export interface Ctx {
   now(): number;
   fetch?: FetchLike;
   spawn?: SpawnLike;
+  /** This computer's network interfaces (connect.ts reads its own Tailscale address there). Default: os.networkInterfaces. */
+  networkInterfaces?: typeof networkInterfaces;
   env: NodeJS.ProcessEnv;
 }
 

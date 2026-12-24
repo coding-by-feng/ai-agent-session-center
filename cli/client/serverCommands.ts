@@ -1,7 +1,7 @@
 /** `aasc add`, `aasc servers` and `aasc remove` (plan §9.1–§9.3, §9.5). */
 import { readRemotePairingLink, type RemotePairingLink } from '../../electron/remote/pairingLinkRules.js';
 import { pair, signIn, unpair, unreachableMessage } from '../../electron/remote/remoteClient.js';
-import { clientLabel, connect, pairAgainMessage, remoteDeps, targetOf } from './connect.js';
+import { clientLabel, connect, connectDeps, pairAgainMessage, remoteDeps, targetOf } from './connect.js';
 import { parseSessions } from './sessions.js';
 import { isValidServerName, type ServerRecord } from './store.js';
 import { parseSshTarget, remoteTokenPath } from './ssh.js';
@@ -122,7 +122,7 @@ export async function addSsh(ctx: Ctx, args: ParsedArgs, rawTarget: string): Pro
   });
   ctx.out(`Checking ${target.destination} over SSH…`);
   try {
-    const conn = await connect(server, { store: ctx.store, fetch: ctx.fetch, spawn: ctx.spawn });
+    const conn = await connect(server, connectDeps(ctx));
     try {
       const a = await conn.request('GET', '/api/sessions');
       if (a.status !== 200) throw new CliError(EXIT.NOT_SIGNED_IN, `The server refused the owner token (${a.status}). Is it new enough to accept SSH owners?`);

@@ -47,6 +47,7 @@ Commands:
   peer-control        let a paired computer's centrals read (and ask) shared sessions · allow|allow-ask|off <computer> · activity
   review-link         a self-approving pairing link for a reviewer's computer · create [--days N] [--uses N]|list|revoke <ref>
   agenda-sync         the agenda's AASC Cloud sync (on while signed in) · status · now
+  sleep-idle          close the CLI of a session left idle, to free memory · off|<minutes>|status
   help                show this help
 `;
 

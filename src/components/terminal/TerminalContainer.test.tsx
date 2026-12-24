@@ -264,6 +264,20 @@ describe('TerminalContainer', () => {
     expect(mockHandleTerminalCleared).toHaveBeenCalledWith('term-1');
   });
 
+  it('hands a binary output frame to the terminal as its bytes, and terminal_ready with its stream position', () => {
+    const mockWs = { addEventListener: vi.fn(), removeEventListener: vi.fn() } as unknown as WebSocket;
+    render(<TerminalContainer terminalId="term-1" ws={mockWs} />);
+    const handler = (mockWs.addEventListener as ReturnType<typeof vi.fn>).mock.calls
+      .find((c) => c[0] === 'message')?.[1] as (e: MessageEvent) => void;
+    const id = [...'term-1'].map((c) => c.charCodeAt(0));
+    handler({ data: new Uint8Array([1, id.length, ...id, 104, 105]).buffer } as MessageEvent);
+    const [terminalId, bytes] = mockHandleTerminalOutput.mock.calls.at(-1) as [string, Uint8Array];
+    expect(terminalId).toBe('term-1');
+    expect(Array.from(bytes)).toEqual([104, 105]);
+    handler({ data: JSON.stringify({ type: 'terminal_ready', terminalId: 'term-1', stream: 'abc', offset: 7, mode: 'tail' }) } as MessageEvent);
+    expect(mockHandleTerminalReady).toHaveBeenCalledWith('term-1', expect.objectContaining({ stream: 'abc', offset: 7 }));
+  });
+
   it('listens for WS terminal messages', () => {
     const mockWs = {
       addEventListener: vi.fn(),

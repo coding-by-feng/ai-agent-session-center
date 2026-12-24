@@ -77,6 +77,12 @@ describe('buildUnit', () => {
     expect(text).toContain('[Install]\nWantedBy=default.target\n');
   });
 
+  // Measured Nov 2026 on a 2 GB box: one session ran out of memory, the kernel ended that one process, and
+  // systemd's default (OOMPolicy=stop) then stopped the whole service: every other session's agent died too.
+  it('keeps the service running when the kernel ends one process in it for lack of memory', () => {
+    expect(buildUnit(input)).toContain('\nOOMPolicy=continue\n');
+  });
+
   it('escapes what systemd would expand or split, and refuses a newline', () => {
     const text = buildUnit({ ...input, cliPath: '/opt/my apps/100%/a"b\\c/$X/cli.js', dataDir: '/d/50%' });
     expect(text).toContain('"/opt/my apps/100%%/a\\"b\\\\c/$$X/cli.js" serve');

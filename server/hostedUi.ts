@@ -1,6 +1,8 @@
 import express, { type Express, type Request, type Response } from 'express';
 import { readFile, access } from 'node:fs/promises';
 import { join } from 'node:path';
+import { compressedAssets } from './assetCompression.js';
+import { missingAsset, setStaticCacheHeaders } from './staticCache.js';
 
 /** Both interfaces share API/WS and authentication, never a second runtime. */
 export function mountHostedUi(
@@ -32,10 +34,9 @@ export function mountHostedUi(
       }
     };
     app.get([prefix, prefix + '/', prefix + '/index.html'], index);
-    app.use(prefix, express.static(directory, { index: false }));
-    app.use(prefix + '/assets', (_req, res) => {
-      res.status(404).end();
-    });
+    app.use(prefix + '/assets', compressedAssets(join(directory, 'assets')));
+    app.use(prefix, express.static(directory, { index: false, setHeaders: setStaticCacheHeaders }));
+    app.use(prefix + '/assets', missingAsset);
     app.get(prefix + '/{*path}', index);
   }
   app.use('/ui', (_req, res) => {
