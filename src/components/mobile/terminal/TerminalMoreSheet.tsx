@@ -1,8 +1,7 @@
 /**
  * TerminalMoreSheet — the Terminal segment's ⋯ (AASC-45): what the desktop
  * toolbar does, as rows. Wrap, follow output, full screen, copy the screen, the
- * terminal's bookmarks (hold a line to make one), Commands (the session's plain
- * shell), refresh, and clear, which asks first: it empties the screen and the
+ * terminal's bookmarks (hold a line to make one), refresh, and clear, which asks first: it empties the screen and the
  * replay on every device. With AI popups on, "Ask AI about the terminal" (AASC-57).
  */
 import { useCallback, useState } from 'react';
@@ -10,10 +9,8 @@ import { ConfirmSheet, ListRow, ListSection, Sheet } from '../kit';
 import { CloseIcon } from '../kit/kitIcons';
 import { bookmarkLabel, type TerminalBookmark } from '@/lib/terminalBookmarks';
 import { BookmarkIcon, EraseIcon, FollowIcon, ReconnectIcon, RefreshIcon, SparkIcon, ToBottomIcon, WrapIcon } from '../phoneIcons';
-import { CommandsIcon, CopyIcon, FullscreenIcon } from '../chat/chatIcons';
+import { CopyIcon, FullscreenIcon } from '../chat/chatIcons';
 import styles from '@/styles/modules/mobile/PhoneTerminal.module.css';
-
-export type CommandsRow = { kind: 'switch'; showing: 'agent' | 'shell'; onClick: () => void };
 
 export interface TerminalMoreSheetProps {
   open: boolean;
@@ -30,7 +27,6 @@ export interface TerminalMoreSheetProps {
   onClear: () => void;
   onReconnect?: () => void;
   bookmarks: { list: readonly TerminalBookmark[]; onJump: (b: TerminalBookmark) => void; onRemove: (id: string) => void };
-  commands: CommandsRow | null;
   /** Ask AI about the terminal's text (AASC-57); absent while AI popups are off for the session. */
   onAskAi?: () => void;
 }
@@ -40,7 +36,7 @@ const DETENTS = ['medium', 'large'] as const;
 const timeOf = (ts: number) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 export default function TerminalMoreSheet(props: TerminalMoreSheetProps) {
-  const { open, onClose, bookmarks, commands } = props;
+  const { open, onClose, bookmarks } = props;
   const [confirmClear, setConfirmClear] = useState(false);
   const cancelClear = useCallback(() => setConfirmClear(false), []);
   // Close first, then act: the sheet must not sit over what the action changes.
@@ -100,15 +96,6 @@ export default function TerminalMoreSheet(props: TerminalMoreSheetProps) {
             </li>
           ))}
         </ListSection>
-        {commands && (
-          <ListSection header="Commands">
-            <ListRow
-              leading={<CommandsIcon />}
-              title={commands.showing === 'agent' ? 'Open Commands (a plain shell)' : 'Back to the agent'}
-              onClick={run(commands.onClick)}
-            />
-          </ListSection>
-        )}
         <ListSection header="Connection">
           <ListRow leading={<RefreshIcon />} title="Refresh output" onClick={run(props.onRefresh)} />
           {props.onReconnect && <ListRow leading={<ReconnectIcon />} title="Reconnect terminal" onClick={run(props.onReconnect)} />}

@@ -611,3 +611,83 @@
   overflow-wrap: anywhere;
   min-height: 18px;
 }
+
+/* ---- Commands (Dec 24 2026): five keys that share the width, then the line to run and its Run ---- */
+
+.commandKeys {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--ph-space-2);
+}
+
+.commandKey {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--ph-separator);
+  border-radius: var(--ph-radius);
+  background: var(--ph-surface);
+  color: var(--ph-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  user-select: none;
+}
+
+.commandLine {
+  display: flex;
+  align-items: center;
+  gap: var(--ph-space-2);
+  margin: 0;
+}
+
+.commandInput {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  margin: 0;
+  padding: 0 var(--ph-space-4);
+  border: 1px solid var(--ph-separator);
+  border-radius: var(--ph-radius);
+  outline: none;
+  background: var(--ph-surface);
+  color: var(--ph-text);
+  font-family: var(--ph-font-mono);
+  font-size: 16px; /* 16px keeps iOS from zooming the page on focus */
+}
+.commandInput:focus { border-color: var(--ph-accent); }
+.commandInput::placeholder { color: var(--ph-text-tertiary); font-family: var(--ph-font); }
+
+.commandRun {
+  appearance: none;
+  flex: none;
+  min-width: 72px;
+  height: 48px;
+  margin: 0;
+  padding: 0 var(--ph-space-4);
+  border: 0;
+  border-radius: 24px;
+  background: var(--ph-accent);
+  color: var(--ph-on-accent);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .commandKey:hover:not(:disabled),
+  .commandRun:hover:not(:disabled) { filter: brightness(0.96); }
+}
+.commandKey:active:not(:disabled) { background: var(--ph-fill-strong); }
+.commandRun:active:not(:disabled) { filter: brightness(0.9); }
+.commandKey:focus-visible,
+.commandRun:focus-visible { outline: 2px solid var(--ph-focus); outline-offset: 2px; }
+.commandKey:disabled,
+.commandRun:disabled,
+.commandInput:disabled { opacity: 0.45; cursor: not-allowed; }

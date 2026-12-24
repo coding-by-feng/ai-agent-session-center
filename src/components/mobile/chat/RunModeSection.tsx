@@ -1,13 +1,13 @@
 /**
  * RunModeSection — Claude's run modes at the top of the model sheet (AA, Dec 24 2026). A tap selects, like a model;
- * Apply switches. Bypass permissions is its own action: Claude must restart for it, so it asks first. The phone app
- * can't turn it on.
+ * Apply switches. Bypass permissions is its own action: Claude must restart for it, so it asks first. In the phone app
+ * it needs Full control.
  */
 import { useState } from 'react';
 import { ConfirmSheet, ListRow, ListSection } from '../kit';
 import { SuccessIcon } from '../kit/kitIcons';
 import { restartInBypass } from '@/lib/chat/runModeApi';
-import { isNativeMobileApp } from '@/lib/platform';
+import { requireFullControl } from '@/stores/fullControlStore';
 import { RUN_MODES, type RunModeId, type SwitchableMode } from '@/lib/runMode';
 import { showToast } from '@/components/ui/ToastContainer';
 import styles from '@/styles/modules/mobile/ComposerSheets.module.css';
@@ -40,22 +40,18 @@ export default function RunModeSection({ sessionId, mode, current, onPick, onRes
   return (
     <>
       <ListSection header="Run mode">
-        {RUN_MODES.map(({ id, label, note }) => {
-          const bypass = id === 'bypassPermissions';
-          return (
+        {RUN_MODES.map(({ id, label, note }) => (
             <ListRow
               key={id}
               title={label}
               subtitle={note}
               trailing={mode === id ? <span className={styles.check} aria-label="Current"><SuccessIcon /></span> : null}
-              disabledReason={bypass && current !== id && isNativeMobileApp() ? 'Turn it on from your Mac' : undefined}
               onClick={() => {
                 if (id !== 'bypassPermissions') onPick(id);
-                else if (current !== id) setAsking(true);
+                else if (current !== id) void requireFullControl('Bypass permissions').then((open) => { if (open) setAsking(true); });
               }}
             />
-          );
-        })}
+        ))}
       </ListSection>
       <ConfirmSheet
         open={asking}

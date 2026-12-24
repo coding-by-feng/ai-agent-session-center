@@ -2,7 +2,7 @@
  * phoneRoutes.ts — the screens of the new phone frame (AASC-39), as paths.
  *
  *   /sessions                     Sessions tab root
- *   /sessions/<id>/chat|changes|project|prompts|agents   a session, on one segment (AASC-56)
+ *   /sessions/<id>/chat|changes|project|prompts|agents|commands   a session, on one segment (AASC-56)
  *   /sessions/<id>/terminal       a Claude / Codex session's terminal: a screen pushed
  *                                 over its Chat (Back returns to Chat); a plain
  *                                 shell's Terminal segment (Terminal · Project)
@@ -34,7 +34,7 @@ export const PHONE_TABS = ['sessions', 'inbox', 'queue', 'more'] as const;
 export type PhoneTab = (typeof PHONE_TABS)[number];
 
 /** Every session path's last part. Which ones a session shows as tabs: `segmentsFor`. */
-export const SESSION_SEGMENTS = ['chat', 'changes', 'project', 'prompts', 'agents', 'terminal'] as const;
+export const SESSION_SEGMENTS = ['chat', 'changes', 'project', 'prompts', 'agents', 'commands', 'terminal'] as const;
 export type SessionSegment = (typeof SESSION_SEGMENTS)[number];
 
 export const MORE_PAGES = [
@@ -320,9 +320,9 @@ export function sessionHasChat(cli: string | null): boolean {
   return defaultSegment(cli) === 'chat';
 }
 
-/** The tabs a session shows: Chat · Changes · Project · Prompts · Agents, or Terminal · Project for a shell. */
+/** The tabs a session shows: Chat · Changes · Project · Prompts · Agents · Commands, or Terminal · Project · Commands for a shell. */
 export function segmentsFor(hasChat: boolean): readonly SessionSegment[] {
-  return hasChat ? ['chat', 'changes', 'project', 'prompts', 'agents'] : ['terminal', 'project'];
+  return hasChat ? ['chat', 'changes', 'project', 'prompts', 'agents', 'commands'] : ['terminal', 'project', 'commands'];
 }
 
 /**

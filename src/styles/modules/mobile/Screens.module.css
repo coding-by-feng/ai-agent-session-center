@@ -132,6 +132,8 @@
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
+  /* The shown tab scrolls clear of the edge fade below. */
+  scroll-padding-inline: 24px;
   padding-block: 6px;
   margin-block: -6px;
 }

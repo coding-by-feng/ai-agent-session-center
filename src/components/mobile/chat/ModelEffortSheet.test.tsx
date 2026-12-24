@@ -1,10 +1,11 @@
 // ModelEffortSheet — pick a model (with its version) and an effort in one visit, then Apply once
 // (Oct 2026, by request). Taps select; Apply sends only what changed, model first.
 import { afterEach, describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import type { Session } from '@/types';
 import ModelEffortSheet from './ModelEffortSheet';
 import { resetClaudeModelsForTests } from '@/lib/claudeModels';
+import { useFullControlStore } from '@/stores/fullControlStore';
 
 function session(over: Partial<Session> = {}): Session {
   return {
@@ -178,7 +179,6 @@ describe('ModelEffortSheet — Codex effort', () => {
 });
 
 describe('run modes (Dec 24 2026)', () => {
-  const PHONE_UA = 'Mozilla/5.0 (iPhone) AASC-Mobile/1.2.0+9';
   afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
   function stub(reply: { ok: boolean; body?: unknown } = { ok: true }) {
@@ -223,19 +223,24 @@ describe('run modes (Dec 24 2026)', () => {
   });
 
   it('asks before it restarts in Bypass', async () => {
+    const needs = vi.spyOn(useFullControlStore.getState(), 'ask').mockResolvedValue(true);
     const calls = stub();
     renderSheet(vi.fn(), session({ permissionMode: 'default' }));
     fireEvent.click(row(/^Bypass permissions/));
     expect(calls).toEqual([]);
     fireEvent.click(await screen.findByRole('button', { name: 'Restart' }));
     await waitFor(() => expect(calls).toEqual([{ url: '/api/sessions/s1/restart-terminal', body: { confirm: true, permissionMode: 'bypassPermissions' } }]));
+    expect(needs).toHaveBeenCalledWith('Bypass permissions');
+    needs.mockRestore();
   });
 
-  it('can’t turn Bypass on in the phone app', () => {
-    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(PHONE_UA);
+  it('offers no restart in Bypass while Full control stays closed', async () => {
+    const needs = vi.spyOn(useFullControlStore.getState(), 'ask').mockResolvedValue(false);
     renderSheet(vi.fn(), session({ permissionMode: 'default' }));
-    expect(row(/^Bypass permissions/)).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(row(/^Bypass permissions/));
+    await waitFor(() => expect(needs).toHaveBeenCalled());
+    await act(async () => {});
+    needs.mockRestore();
     expect(screen.queryByRole('button', { name: 'Restart' })).toBeNull();
   });
 

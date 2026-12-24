@@ -5,7 +5,7 @@
  *   ‹      agent-manager-2       ⋯
  *      Working · Opus 5.5 · high
  *   2 more need you ›                     only while other sessions wait
- *   [ Chat │ Changes │ Project │ Prompts │ Agents ] a plain shell: [ Terminal │ Project ]
+ *   [ Chat │ Changes │ Project │ Prompts │ Agents │ Commands ] a plain shell: [ Terminal │ Project │ Commands ]
  *                                         (the row scrolls sideways when it does not fit)
  *   …the segment…
  *
@@ -35,6 +35,7 @@ import SessionTerminal from './SessionTerminal';
 import SessionProjectSegment from './SessionProjectSegment';
 import SessionPromptsSegment from './SessionPromptsSegment';
 import SessionAgentsSegment from './SessionAgentsSegment';
+import SessionCommands from './SessionCommands';
 import ChatFooter from '../chat/ChatFooter';
 import ConnectionBanner from './ConnectionBanner';
 import RestartBanner from './RestartBanner';
@@ -76,6 +77,7 @@ const LABELS: Record<SessionSegment, string> = {
   project: 'Project',
   prompts: 'Prompts',
   agents: 'Agents',
+  commands: 'Commands',
   terminal: 'Terminal',
 };
 
@@ -353,6 +355,7 @@ function SessionFrame({ session, segment }: { session: Session; segment: Session
           {shown === 'changes' && <ChangesView session={session} onTerminal={openTerminal} />}
           {shown === 'project' && <SessionProjectSegment session={session} />}
           {shown === 'prompts' && <SessionPromptsSegment sessionId={sessionId} onUseAgain={useAgain} openAt={promptToOpen} onOpenAtDone={promptOpened} />}
+          {shown === 'commands' && <SessionCommands session={session} />}
           {shown === 'agents' && <SessionAgentsSegment sessionId={sessionId} />}
         </div>
       )}

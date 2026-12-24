@@ -1086,6 +1086,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     isEncrypted: secureChannel,
     sharedProjectPaths,
     isOpsTerminal,
+    foregroundProcess: getForegroundProcess,
     enabledClis: () => config.enabledClis ?? [],
   });
   const phoneProfile = createPhoneProfile({

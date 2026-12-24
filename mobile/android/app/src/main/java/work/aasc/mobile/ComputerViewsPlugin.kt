@@ -224,10 +224,14 @@ class ComputerViewsPlugin : Plugin() {
             if (other == id) continue
             entry.view.visibility = View.GONE
             DictationBridge.current?.detach(entry.view)
+            FullControlBridge.current?.detach(entry.view)
         }
         view.visibility = View.VISIBLE
         view.bringToFront()
-        if (front != id) DictationBridge.current?.attach(bridge, view)
+        if (front != id) {
+            DictationBridge.current?.attach(bridge, view)
+            FullControlBridge.current?.attach(bridge, view)
+        }
         front = id
         order.remove(id)
         order.add(id)
@@ -255,6 +259,7 @@ class ComputerViewsPlugin : Plugin() {
         for (entry in entries.values) {
             entry.view.visibility = View.GONE
             DictationBridge.current?.detach(entry.view)
+            FullControlBridge.current?.detach(entry.view)
         }
         front = null
     }
@@ -262,6 +267,7 @@ class ComputerViewsPlugin : Plugin() {
     private fun dropView(id: String) {
         val entry = entries.remove(id) ?: return
         DictationBridge.current?.detach(entry.view)
+        FullControlBridge.current?.detach(entry.view)
         entry.view.stopLoading()
         (entry.view.parent as? ViewGroup)?.removeView(entry.view)
         entry.view.destroy()

@@ -304,11 +304,13 @@ export function handleConnection(ws: WebSocket, identity?: ClientIdentity): void
             // A paired phone types only into a running agent: every agent
             // terminal is a login shell underneath, so after the agent exits the
             // same keystrokes would be shell commands (AASC-28).
-            // In Commands (Full control) a shell is what it types into; holdsControl checked that it may.
-            if (client._deviceId && isOpsTerminal(msg.terminalId)) phoneShell?.typed(client._deviceId, msg.terminalId, msg.data);
-            else if (client._deviceId && !isAgentProcessName(getForegroundProcess(msg.terminalId))) {
-              noticeAgentNotRunning(client, msg.terminalId);
-              break;
+            // Full control lifts that: in Commands, or in a session that runs a command of its own.
+            if (client._deviceId && (isOpsTerminal(msg.terminalId) || !isAgentProcessName(getForegroundProcess(msg.terminalId)))) {
+              if (!mayUsePhoneShell(client)) {
+                noticeAgentNotRunning(client, msg.terminalId);
+                break;
+              }
+              phoneShell?.typed(client._deviceId, msg.terminalId, msg.data);
             }
             if (msg.probe !== undefined) noteInputProbe(msg.terminalId, client, msg.probe);
             writeToTerminal(msg.terminalId, msg.data);

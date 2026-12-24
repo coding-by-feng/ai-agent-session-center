@@ -1146,6 +1146,32 @@ describe('ops shells on the live connection', () => {
     }
   });
 
+  it('a phone with Full control types into a session that runs no agent, until it is locked (Dec 24 2026)', async () => {
+    const ws = await import('../server/wsManager.js');
+    const presence = await import('../server/presenceManager.js');
+    for (const id of ['phone-a', 'phone-ws', 'phone-ws3', 'ipad-ws']) presence.releaseAllControls(id);
+    let open = true;
+    const typed = vi.fn();
+    ws.setPhoneShellRule({ isOpen: () => open, typed });
+    pty.fg.set('t-shared', 'htop');
+    const phone = new FakeSocket();
+    ws.handleConnection(phone as never, { clientId: 'phone-ws4', label: 'Phone', address: '192.168.1.60', isLocal: false, lineage: 'l4', deviceId: 'dev-phone-a', encrypted: true });
+    try {
+      phone.say({ type: 'terminal_subscribe', terminalId: 't-shared' });
+      phone.say({ type: 'terminal_input', terminalId: 't-shared', data: 'q' });
+      expect(pty.write).toHaveBeenCalledWith('t-shared', 'q');
+      expect(typed).toHaveBeenCalledWith('dev-phone-a', 't-shared', 'q');
+      open = false;
+      pty.write.mockClear();
+      phone.say({ type: 'terminal_input', terminalId: 't-shared', data: 'q' });
+      expect(pty.write).not.toHaveBeenCalled();
+    } finally {
+      ws.setPhoneShellRule(null);
+      phone.emit('close');
+      presence.releaseAllControls('phone-ws4');
+    }
+  });
+
   it('a phone types into the agent terminal only while the agent runs, and is told why not', async () => {
     const ws = await import('../server/wsManager.js');
     const presence = await import('../server/presenceManager.js');

@@ -219,19 +219,22 @@ public class ComputerViewsPlugin: CAPPlugin, CAPBridgedPlugin, WKNavigationDeleg
         bringToFront(id, view)
     }
 
-    /// The Live Activity and the hold-to-talk mic answer only the page in front.
+    /// The Live Activity, the hold-to-talk mic and Full control answer only the page in front.
     private func attachFrontHandlers(_ view: WKWebView) {
         let ucc = view.configuration.userContentController
         ucc.removeScriptMessageHandler(forName: LiveActivityBridge.handlerName)
         ucc.removeScriptMessageHandler(forName: DictationBridge.handlerName)
         ucc.add(LiveActivityBridge(), name: LiveActivityBridge.handlerName)
+        ucc.removeScriptMessageHandler(forName: FullControlBridge.handlerName)
         ucc.add(DictationBridge(webView: view), name: DictationBridge.handlerName)
+        ucc.add(FullControlBridge(webView: view), name: FullControlBridge.handlerName)
     }
 
     private func detachFrontHandlers(_ view: WKWebView) {
         let ucc = view.configuration.userContentController
         ucc.removeScriptMessageHandler(forName: LiveActivityBridge.handlerName)
         ucc.removeScriptMessageHandler(forName: DictationBridge.handlerName)
+        ucc.removeScriptMessageHandler(forName: FullControlBridge.handlerName)
     }
 
     private func hideEvery() {

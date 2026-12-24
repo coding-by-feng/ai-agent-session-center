@@ -26,6 +26,9 @@ public class MainActivity extends BridgeActivity {
     /** The hold-to-talk mic in Chat and the terminal's compose box (DictationBridge.kt, Nov 16 2026). */
     private DictationBridge dictation;
 
+    /** Full control's fingerprint, face or screen-lock question (FullControlBridge.kt, Dec 24 2026). */
+    private FullControlBridge fullControl;
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         // The app's own plugins (AASC-17): all serve the bundled shell page only.
@@ -60,6 +63,8 @@ public class MainActivity extends BridgeActivity {
         // Created here, before the activity starts, because it registers the permission request.
         dictation = new DictationBridge(this);
         if (getBridge() != null) dictation.install(getBridge());
+        fullControl = new FullControlBridge(this);
+        if (getBridge() != null && getBridge().getWebView() != null) fullControl.attach(getBridge(), getBridge().getWebView());
         // Added after the plugins (super), so it is asked first: on a Mac's page the page decides
         // (BackRules, AASC-48); the shell and an older Mac UI get Capacitor's own back.
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -85,10 +90,11 @@ public class MainActivity extends BridgeActivity {
         });
     }
 
-    /** Every touch passes here first: the hold-to-talk mic records only just after a finger went down. */
+    /** Every touch passes here first: the mic and Full control answer only just after a finger went down. */
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
         if (dictation != null && event.getActionMasked() == MotionEvent.ACTION_DOWN) dictation.onTouchDown();
+        if (fullControl != null && event.getActionMasked() == MotionEvent.ACTION_DOWN) fullControl.onTouchDown();
         return super.dispatchTouchEvent(event);
     }
 
@@ -182,6 +188,15 @@ public class MainActivity extends BridgeActivity {
             returningForTap = false;
             return;
         }
+        // Full control's screen-lock question paused the app itself: the lock is checked only if it isn't passed.
+        final long away = pausedAt;
+        if (fullControl != null && fullControl.putOffLockCheck(() -> checkLock(away))) return;
+        checkLock(away);
+    }
+
+    /** With the lock due, the shell shows (and asks) before any Mac's page does. `pausedAt`: when the app was left. */
+    private void checkLock(long pausedAt) {
+        if (getBridge() == null || getBridge().getWebView() == null) return;
         // A Mac's page over a call: the shell (and its lock) shows again first when the lock is due.
         CallLayerPlugin layer = CallLayerPlugin.active;
         if (layer != null) layer.checkLock(pausedAt, System.currentTimeMillis());

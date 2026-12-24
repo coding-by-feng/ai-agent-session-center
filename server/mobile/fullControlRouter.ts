@@ -1,8 +1,8 @@
 // fullControlRouter.ts — the phone's half of Full control: is it on, and the unlock (fullControl.ts).
 //
-//   GET  /phone-control            { state, until, encrypted }
-//   POST /phone-control/challenge  { nonce }                      409 while off
-//   POST /phone-control/unlock     { nonce, proof } → { until }   401 when the proof isn't this phone's
+//   GET  /phone-control            { state, openForMs, encrypted }
+//   POST /phone-control/challenge  { nonce, device }              409 while off; `device`: this phone's id, for its app
+//   POST /phone-control/unlock     { nonce, proof } → { openForMs }   401 when the proof isn't this phone's
 //   POST /phone-control/lock       lock it now
 // A paired phone only: 404 to anyone else, this Mac included (its switch is in the devices panel, mobileRouter.ts).
 
@@ -46,14 +46,14 @@ export function createFullControlRouter(deps: FullControlRouterDeps): Router {
   };
 
   router.get('/phone-control', forPhone((phone, req, res) => {
-    res.json({ success: true, data: { state: deps.control.stateOf(phone), until: deps.control.openUntil(phone), encrypted: deps.isEncrypted(req) } });
+    res.json({ success: true, data: { state: deps.control.stateOf(phone), openForMs: Math.max(0, (deps.control.openUntil(phone) ?? 0) - now()), encrypted: deps.isEncrypted(req) } });
   }));
 
   router.post('/phone-control/challenge', forPhone((phone, req, res) => {
     if (!deps.isEncrypted(req)) { res.status(403).json(PLAIN); return; }
     const nonce = deps.control.challenge(phone);
     if (!nonce) { res.status(409).json({ error: 'Full control is off for this phone', code: 'FULL_CONTROL_OFF' }); return; }
-    res.json({ success: true, data: { nonce } });
+    res.json({ success: true, data: { nonce, device: phone } });
   }));
 
   router.post('/phone-control/unlock', forPhone((phone, req, res) => {
@@ -63,7 +63,7 @@ export function createFullControlRouter(deps: FullControlRouterDeps): Router {
     if (overTries(phone)) { res.status(429).json({ error: 'Too many tries. Wait a minute and try again.', code: 'PHONE_RATE_LIMITED' }); return; }
     const until = deps.control.unlock(phone, parsed.data.nonce, parsed.data.proof);
     if (until === null) { res.status(401).json({ error: 'That didn’t unlock. Try again.', code: 'FULL_CONTROL_REFUSED' }); return; }
-    res.json({ success: true, data: { until } });
+    res.json({ success: true, data: { openForMs: Math.max(0, until - now()) } });
   }));
 
   router.post('/phone-control/lock', forPhone((phone, _req, res) => {

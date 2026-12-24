@@ -59,6 +59,7 @@ export function createPhoneFullGate(deps: PhoneFullGateDeps): PhoneFullGate {
       return 'answered';
     };
     const state = deps.control.stateOf(phone);
+    if (route.extra && (state !== 'open' || !deps.isEncrypted(req))) return 'normal';
     if (state === 'off') return refuse(OFF, 'Full control is off');
     if (!deps.isEncrypted(req)) return refuse(PLAIN, 'Full control over a plain connection');
     if (state === 'locked') return refuse(LOCKED, 'Full control is locked');

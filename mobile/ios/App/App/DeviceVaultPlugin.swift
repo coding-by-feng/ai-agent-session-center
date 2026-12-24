@@ -18,6 +18,18 @@ public class DeviceVaultPlugin: CAPPlugin, CAPBridgedPlugin {
 
     private static let service = "work.aasc.mobile.vault"
 
+    /// One entry for the app's own native code (FullControlBridge.swift), never for a page. Nil when it can't be read.
+    static func read(_ key: String) -> String? {
+        guard ShellRules.isVaultKey(key) else { return nil }
+        let q: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: key,
+            kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
     private func query(_ key: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: Self.service,

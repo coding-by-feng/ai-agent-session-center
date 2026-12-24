@@ -38,7 +38,8 @@ import RawInputLine from '../terminal/RawInputLine';
 import DictateButton from '../DictateButton';
 import { usePhoneDictation } from '@/hooks/usePhoneDictation';
 import { insertDictation } from '@/lib/phoneDictation';
-import TerminalMoreSheet, { type CommandsRow } from '../terminal/TerminalMoreSheet';
+import CommandsInput from '../terminal/CommandsInput';
+import TerminalMoreSheet from '../terminal/TerminalMoreSheet';
 import { useAtBottom } from '../terminal/useAtBottom';
 import { ExitFullscreenIcon } from '../phoneIcons';
 import { useTerminal } from '@/hooks/useTerminal';
@@ -50,7 +51,6 @@ import type { AiSource } from '@/lib/floatingSpawn';
 import { phoneTerminalAiScope } from '@/lib/phoneAiScopes';
 import { useWsStore } from '@/stores/wsStore';
 import { useSettingsStore } from '@/stores/settingsStore';
-import { isNativeMobileApp } from '@/lib/platform';
 import { submitComposed } from '@/lib/terminalCompose';
 import { bookmarkLabel, type TerminalBookmark } from '@/lib/terminalBookmarks';
 import type { TerminalWidthMode } from '@/lib/terminalGeometry';
@@ -103,11 +103,14 @@ interface ViewProps {
   terminalId: string;
   /** The session whose baton gates typing; null for the plain shell (no baton). */
   controlSessionId: string | null;
-  commands: CommandsRow | null;
+  /** The Commands tab's plain shell (SessionCommands): its own keys and line, no status row. */
+  shell?: boolean;
   onReconnect?: () => void;
+  /** The terminal ended, or was closed to this phone. */
+  onClosed?: () => void;
 }
 
-function PhoneTerminalView({ ws, session, terminalId, controlSessionId, commands, onReconnect }: ViewProps) {
+export function PhoneTerminalView({ ws, session, terminalId, controlSessionId, shell = false, onReconnect, onClosed }: ViewProps) {
   // The phone's theme paints its terminal too (AASC-58), live as it changes.
   const themeName = useSettingsStore((s) => s.themeName);
   const palette = useMemo(() => phoneTerminalTheme(themeName), [themeName]);
@@ -163,14 +166,17 @@ function PhoneTerminalView({ ws, session, terminalId, controlSessionId, commands
       else if (msg.type === 'terminal_ready') handleTerminalReady(msg.terminalId);
       else if (msg.type === 'terminal_closed') {
         handleTerminalClosed(msg.terminalId, msg.reason);
-        if (msg.terminalId === terminalId) setClosed(true);
+        if (msg.terminalId === terminalId) {
+          setClosed(true);
+          onClosed?.();
+        }
       } else if (msg.type === 'terminal_error' && msg.terminalId === terminalId && typeof msg.error === 'string') {
         setNotice(msg.error);
       }
     };
     ws.addEventListener('message', handler);
     return () => ws.removeEventListener('message', handler);
-  }, [ws, terminalId, handleTerminalOutput, handleTerminalGeometry, handleTerminalCleared, handleTerminalReady, handleTerminalClosed]);
+  }, [ws, terminalId, handleTerminalOutput, handleTerminalGeometry, handleTerminalCleared, handleTerminalReady, handleTerminalClosed, onClosed]);
 
   // Full screen moves the xterm element into the overlay and back.
   useEffect(() => {
@@ -279,6 +285,17 @@ function PhoneTerminalView({ ws, session, terminalId, controlSessionId, commands
       {dictation.line && !dictationError && (
         <p className={styles.dictateLine} role="status" data-testid="dictation-line">{dictation.line.text}</p>
       )}
+      {shell ? (
+        <CommandsInput
+          folder={session.projectPath?.split('/').filter(Boolean).pop() ?? ''}
+          value={line}
+          onChange={setLine}
+          onKey={sendKeys}
+          onRun={() => (line.trim() === '' ? sendKeys('\r') : void sendLine())}
+          disabled={typingOff}
+          sending={sending}
+        />
+      ) : (<>
       <RawInputLine
         value={line}
         onChange={setLine}
@@ -295,6 +312,7 @@ function PhoneTerminalView({ ws, session, terminalId, controlSessionId, commands
         trailing={<DictateButton dictation={dictation} disabled={typingOff} className={`${styles.rawSend} ${styles.rawMic}`} />}
       />
       <PhoneKeyBar ctrl={ctrl} disabled={typingOff} onKey={onKey} />
+      </>)}
     </div>
   );
 
@@ -335,7 +353,7 @@ function PhoneTerminalView({ ws, session, terminalId, controlSessionId, commands
 
   return (
     <div className={styles.segment} data-testid="phone-session-terminal">
-      <div className={styles.statusRow}>
+      {!shell && <div className={styles.statusRow}>
         <p className={styles.state}>
           <span className={styles.dot} data-tone={liveTone} aria-hidden="true" />
           <span className={styles.stateText}>
@@ -345,7 +363,8 @@ function PhoneTerminalView({ ws, session, terminalId, controlSessionId, commands
         <button type="button" className={styles.iconButton} onClick={() => setMoreOpen(true)} aria-label="More terminal actions" aria-haspopup="dialog">
           <EllipsisIcon />
         </button>
-      </div>
+      </div>}
+      {shell && live !== 'Live' && !closed && <p className={styles.fitNote} role="status">{live}</p>}
       {prefs.mode === 'wrap' && <p className={styles.fitNote}>Wrapping long lines. Tables and boxes may break up.</p>}
 
       {viewer(containerRef, wrapRef, 'phone-terminal-viewport', !isFullscreen)}
@@ -366,7 +385,6 @@ function PhoneTerminalView({ ws, session, terminalId, controlSessionId, commands
         onClear={term.clearOutput}
         onReconnect={closed ? onReconnect : undefined}
         bookmarks={{ list: bookmarks, onJump: jumpTo, onRemove: removeBookmark }}
-        commands={commands}
         onAskAi={aiOn ? askAi : undefined}
       />
 
@@ -404,25 +422,13 @@ export default function SessionTerminal({ session }: { session: Session }) {
   // Re-read on every store change: the client is stable but swaps its socket on a
   // reconnect, so a cached socket would freeze the terminal.
   const ws = useWsStore((s) => s.client?.getRawSocket() ?? null);
-  const [showing, setShowing] = useState<'agent' | 'shell'>('agent');
   const { sessionId } = session;
-  const native = isNativeMobileApp();
-  const opsId = session.opsTerminalId ?? null;
-  const onShell = showing === 'shell' && !!opsId && !native;
-  const terminalId = onShell ? opsId : session.terminalId ?? null;
+  const terminalId = session.terminalId ?? null;
   const canReconnect = session.source === 'ssh' || !!session.startupCommand;
 
   const reconnect = useCallback(() => {
     fetch(`/api/sessions/${encodeURIComponent(sessionId)}/reconnect-terminal`, { method: 'POST' }).catch(() => {});
   }, [sessionId]);
-
-  // The COMMANDS tab: a plain shell on the Mac, which the phone app is never given (AASC-28),
-  // so the app lists no row for it (Oct 20 2026: it was a row that could only say no).
-  const commands: CommandsRow | null = native
-    ? null
-    : opsId
-      ? { kind: 'switch', showing: onShell ? 'shell' : 'agent', onClick: () => setShowing(onShell ? 'agent' : 'shell') }
-      : null;
 
   if (!terminalId) {
     return (
@@ -442,9 +448,8 @@ export default function SessionTerminal({ session }: { session: Session }) {
       ws={ws}
       session={session}
       terminalId={terminalId}
-      controlSessionId={onShell ? null : sessionId}
-      commands={commands}
-      onReconnect={canReconnect && !onShell ? reconnect : undefined}
+      controlSessionId={sessionId}
+      onReconnect={canReconnect ? reconnect : undefined}
     />
   );
 }

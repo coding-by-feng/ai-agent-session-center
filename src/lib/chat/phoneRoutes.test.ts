@@ -315,8 +315,8 @@ describe('the session segments (AASC-56): Chat · Changes · Project, a shell Te
   });
 
   it('lists the segments a session shows', () => {
-    expect(segmentsFor(true)).toEqual(['chat', 'changes', 'project', 'prompts', 'agents']);
-    expect(segmentsFor(false)).toEqual(['terminal', 'project']);
+    expect(segmentsFor(true)).toEqual(['chat', 'changes', 'project', 'prompts', 'agents', 'commands']);
+    expect(segmentsFor(false)).toEqual(['terminal', 'project', 'commands']);
   });
 
   it('shows a shell’s chat or changes path as its Terminal; a chat session keeps its path', () => {
@@ -325,8 +325,9 @@ describe('the session segments (AASC-56): Chat · Changes · Project, a shell Te
     expect(shownSegment('prompts', false)).toBe('terminal'); // a shell has no prompts
     expect(shownSegment('agents', false)).toBe('terminal'); // nor agents
     expect(shownSegment('project', false)).toBe('project');
+    expect(shownSegment('commands', false)).toBe('commands');
     expect(shownSegment('terminal', false)).toBe('terminal');
-    for (const seg of ['chat', 'changes', 'project', 'prompts', 'agents', 'terminal'] as const) expect(shownSegment(seg, true)).toBe(seg);
+    for (const seg of ['chat', 'changes', 'project', 'prompts', 'agents', 'commands', 'terminal'] as const) expect(shownSegment(seg, true)).toBe(seg);
   });
 
   it('reads a Prompts path (Oct 19 2026)', () => {

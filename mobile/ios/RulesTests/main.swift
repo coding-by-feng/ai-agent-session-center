@@ -379,5 +379,23 @@ expect(LiveActivityRules.macName(origin: "https://192.168.4.20:3333", savedMacs:
 expect(LiveActivityRules.macName(origin: "http://100.101.102.103:3333", savedMacs: pinnedMacs) == "kason-mac", "tailnet stays http")
 expect(LockRules.resumeUrl(nil, shell: "capacitor://localhost", current: nil, pausedAt: 0, now: 0) == nil, "lock rules still compile")
 
+// Full control (Dec 24 2026) = FullControlRulesTest.kt.
+let fullNonce = String(repeating: "Az09_-xy", count: 4)
+let fullAsk: [String: Any] = ["id": "u1", "action": "unlock", "nonce": fullNonce, "device": "dev-1234"]
+expect(FullControlRules.request(fullAsk) == FullControlRequest(id: "u1", nonce: fullNonce, device: "dev-1234"), "an unlock request")
+for (key, bad) in [("action", "sign"), ("nonce", "short"), ("nonce", fullNonce + "\n"), ("nonce", "aasc-mac:" + fullNonce), ("device", "a b"), ("id", "x'")] {
+    expect(FullControlRules.request(fullAsk.merging([key: bad]) { _, new in new }) == nil, "refuses \(key) \(bad)")
+}
+expect(FullControlRules.proof(token: "token-1", nonce: fullNonce) == "62dc6df68e270adab825d005291e1329c318462961d3f4edf4453fb0e4e5de4f", "the Mac's own answer")
+let fullMacs = """
+[{"id":"mac-aaaa","name":"Old","port":3333,"tailnet":"100.101.102.103","lanAllowed":false,"status":"active"},{"id":"mac-bbbb","name":"Mac","port":3333,"tailnet":"100.101.102.103","lanAllowed":false,"status":"active"},{"id":"mac-cccc","name":"New","port":3333,"tailnet":"100.101.102.103","lanAllowed":false,"status":"pending"}]
+"""
+expect(FullControlRules.macs(origin: "http://100.101.102.103:3333", savedMacs: fullMacs).map(\.id) == ["mac-aaaa", "mac-bbbb"], "both rows of one Mac, not one still waiting")
+expect(FullControlRules.macs(origin: "http://100.101.102.104:3333", savedMacs: fullMacs).isEmpty, "another address")
+let fullEntry = "{\"deviceId\":\"dev-1234\",\"deviceToken\":\"token-1\"}"
+expect(FullControlRules.token(fullEntry, device: "dev-1234") == "token-1", "this phone's key")
+expect(FullControlRules.token(fullEntry, device: "dev-9999") == nil && FullControlRules.token(nil, device: "dev-1234") == nil, "another phone's row")
+expect(FullControlRules.outcomeScript(id: "u1", state: "cancelled")?.contains("aasc-full-control") == true, "the answer's event")
+
 print("\(checks - failures)/\(checks) checks passed")
 exit(failures == 0 ? 0 : 1)

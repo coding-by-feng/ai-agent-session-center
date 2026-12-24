@@ -19,6 +19,8 @@ class AppViewController: CAPBridgeViewController {
             webView.configuration.userContentController.add(FileSaveBridge(host: self, webView: webView), name: FileSaveBridge.handlerName)
             // The hold-to-talk mic in Chat and the terminal's compose box (DictationBridge.swift, Nov 16 2026).
             webView.configuration.userContentController.add(DictationBridge(webView: webView), name: DictationBridge.handlerName)
+            // Full control's Face ID (FullControlBridge.swift, Dec 24 2026).
+            webView.configuration.userContentController.add(FullControlBridge(webView: webView), name: FullControlBridge.handlerName)
         }
         #if DEBUG
         if #available(iOS 16.2, *) { MainActor.assumeIsolated { LiveActivityController.showDemoIfAsked() } }

@@ -165,6 +165,7 @@ describe('the gate', () => {
   let server: Server;
   let base = '';
   let encrypted = true;
+  let front = 'claude';
   let phone: string | null = 'p1';
   let home = '';
   let project = '';
@@ -172,6 +173,7 @@ describe('the gate', () => {
 
   beforeEach(async () => {
     encrypted = true;
+    front = 'claude';
     phone = 'p1';
     reached.mockClear();
     home = join(dir, 'home');
@@ -181,7 +183,7 @@ describe('the gate', () => {
     mkdirSync(join(home, 'hidden'));
     writeFileSync(join(project, '.env'), 'A=1');
     symlinkSync(join(home, '.ssh'), join(project, 'keys'));
-    const rules = { home, sharedProjectPaths: () => [project], isOpsTerminal: (id: string) => id.startsWith('ops-') };
+    const rules = { home, sharedProjectPaths: () => [project], isOpsTerminal: (id: string) => id.startsWith('ops-'), foregroundProcess: () => front };
     const app = express();
     app.use(express.json());
     app.use('/api/mobile', createFullControlDevicesRouter({
@@ -200,7 +202,6 @@ describe('the gate', () => {
       isSharedSession: () => true,
       sessionOfTerminal: () => 's1',
       terminalOfSession: () => 't1',
-      foregroundProcess: () => 'claude',
     }), createFullControlRouter({ control, phoneOf: () => phone, isEncrypted: () => encrypted, now: () => clock }), (req, res) => {
       reached({ path: req.path, full: hasFullControl(req), body: req.body });
       res.status(req.headers['x-fail'] ? 500 : 200).json({ ok: true });
@@ -308,6 +309,21 @@ describe('the gate', () => {
     expect((await call('POST', '/sessions/a/reconnect-ops-terminal')).status).toBe(200);
   });
 
+  it('types into a session that runs a command of its own only while open; the normal rule answers otherwise', async () => {
+    front = 'htop';
+    expect((await call('POST', '/terminals/t1/write', { data: 'x' })).body.code).toBe('AGENT_NOT_RUNNING');
+    control.setOn('p1', true);
+    await unlockOver();
+    await call('POST', '/terminals/t1/write', { data: 'x' });
+    expect(reached).toHaveBeenLastCalledWith(expect.objectContaining({ full: true }));
+    encrypted = false;
+    expect((await call('POST', '/terminals/t1/write', { data: 'x' })).body.code).toBe('AGENT_NOT_RUNNING');
+    encrypted = true;
+    front = 'claude';
+    await call('POST', '/terminals/t1/write', { data: 'x' });
+    expect(reached).toHaveBeenLastCalledWith(expect.objectContaining({ full: false }));
+  });
+
   it('leaves a password sign-in alone, and answers the unlock routes to phones only', async () => {
     phone = null;
     expect((await call('POST', '/files/trash', trash())).status).toBe(200);
@@ -335,6 +351,6 @@ describe('the gate', () => {
 it('names what each change is, for the Mac’s list', () => {
   const quiet = PHONE_FULL_ROUTES.filter((r) => !r.action && !r.method.test('GET')).map((r) => r.path.source.replaceAll('\\', ''));
   // Steps of something already listed, a list of tmux sessions, and typing (shellLines.ts lists the commands).
-  expect(quiet).toEqual(['^/terminals/[^/]+/write/?$', '^/files/uploads/[^/]+/complete/?$', '^/tmux-sessions/?$']);
+  expect(quiet).toEqual(['^/terminals/[^/]+/write/?$', '^/terminals/[^/]+/write/?$', '^/files/uploads/[^/]+/complete/?$', '^/tmux-sessions/?$']);
   expect(fullRouteFor({ method: 'GET', query: {}, body: undefined } as never, '/nothing', { sharedProjectPaths: () => [], isOpsTerminal: () => false })).toBeNull();
 });

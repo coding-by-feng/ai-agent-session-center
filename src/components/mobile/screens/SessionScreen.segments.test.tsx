@@ -77,7 +77,7 @@ beforeEach(() => {
 describe('a Claude / Codex session', () => {
   it('shows Chat · Changes · Project, and no Terminal tab', () => {
     show(claude, 'chat');
-    expect(tabNames()).toEqual(['Chat', 'Changes', 'Project', 'Prompts', 'Agents']);
+    expect(tabNames()).toEqual(['Chat', 'Changes', 'Project', 'Prompts', 'Agents', 'Commands']);
     expect(screen.getByRole('tab', { name: 'Chat' })).toHaveAttribute('aria-selected', 'true');
   });
 
@@ -233,9 +233,9 @@ describe('its terminal screen, kept honest (AASC-56 review)', () => {
 });
 
 describe('a plain shell session (no chat)', () => {
-  it('shows Terminal · Project', () => {
+  it('shows Terminal · Project · Commands', () => {
     show(shell, 'terminal');
-    expect(tabNames()).toEqual(['Terminal', 'Project']);
+    expect(tabNames()).toEqual(['Terminal', 'Project', 'Commands']);
     expect(screen.getByTestId('terminal').textContent).toBe('sh');
   });
 

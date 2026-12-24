@@ -33,6 +33,7 @@ import { ScreenSlotContext } from '../kit/screenSlot';
 import RouteScreen from './RouteScreen';
 import { ListPaneContext } from './listPane';
 import { InboxTabIcon, MoreTabIcon, QueueTabIcon, SessionsTabIcon } from '../kit/kitIcons';
+import FullControlSheet from '../FullControlSheet';
 import PhoneStack from './PhoneStack';
 import { useKeyboardKeepsSplit, useSoftKeyboardOpen } from './useSoftKeyboardOpen';
 import { useLiveActivityFeed } from './useLiveActivityFeed';
@@ -308,6 +309,7 @@ export default function PhoneAppFrame() {
         <GlobalSearchModal />
         <FloatingTerminalRoot />
         <FileOpenChooser />
+        <FullControlSheet />
       </div>
     </MemoryRouter>
   );

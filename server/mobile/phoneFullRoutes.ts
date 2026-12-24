@@ -18,6 +18,8 @@ export interface FullRouteDeps {
   home?: string;
   sharedProjectPaths(): string[];
   isOpsTerminal(terminalId: string): boolean;
+  /** What runs in front in a terminal (sshManager getForegroundProcess); omitted: unknown. */
+  foregroundProcess?(terminalId: string): string | null;
   enabledClis?(): readonly string[];
 }
 
@@ -26,6 +28,8 @@ export interface FullRoute {
   path: RegExp;
   /** Only this kind of request to the route needs Full control; any other falls to the normal phone rule. */
   when?(req: Request, path: string, deps: FullRouteDeps): boolean;
+  /** Full control only adds to this route: while it isn't open, the normal phone rule answers as ever. */
+  extra?: true;
   /** Why it is refused even with Full control; null when it may go on to the route's own checks. */
   check?(req: Request, path: string, deps: FullRouteDeps): string | null;
   /** Rewrites the request into what the route takes; runs after `check`, once Full control is open. */
@@ -141,6 +145,8 @@ export const PHONE_FULL_ROUTES: readonly FullRoute[] = [
   route('POST', '/sessions/:id/reconnect-ops-terminal', { action: 'Opened Commands', detail: sessionOf }),
   route('GET', '/terminals/:id/output', { when: isOps }),
   route('POST', '/terminals/:id/write', { when: isOps }),
+  // A session that is no agent (a command of one's own, a server over SSH), or whose agent has ended.
+  route('POST', '/terminals/:id/write', { when: (_req, path, deps) => !isAgentProcessName(deps.foregroundProcess?.(segment(path, 2))), extra: true }),
   route('DELETE', '/terminals/:id', { when: isOps, action: 'Closed Commands' }),
   // Changing files in a shared project. Delete goes to AASC's Trash; nothing here deletes for good.
   files('PUT', '/files/content', 'Saved a file'),
