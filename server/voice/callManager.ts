@@ -86,6 +86,8 @@ export interface CallInfo extends ActiveCall {
 export interface CallManager {
   start(input: { owner: CallOwner; target?: SessionTarget | null }): Promise<{ callId: string; ticket: string }>;
   end(callId: string, caller: CallOwner): boolean;
+  /** Ends every call of a remote sign-in that is gone (a revoked phone). */
+  endFor(ownerKey: string): void;
   /** Every call, oldest first (filter with mayControl before showing one to a caller). */
   calls(): CallInfo[];
   /** The call with this id and when it started, when `caller` may control it (mayControl); else null. */
@@ -238,6 +240,11 @@ export function createCallManager(deps: CallManagerDeps): CallManager {
       if (!entry || !mayControl(entry, caller)) return false;
       endEntry(entry);
       return true;
+    },
+
+    endFor(ownerKey) {
+      if (ownerKey === '') return;
+      for (const e of [...entries.values()]) if (!e.owner.isLocal && e.owner.key === ownerKey) endEntry(e);
     },
 
     calls: () => [...entries.values()].map((e) => {

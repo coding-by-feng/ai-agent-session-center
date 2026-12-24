@@ -71,6 +71,20 @@ describe('createCallManager', () => {
     expect(m.calls()).toEqual([{ callId: 'call-1', startedAt: 42, owner: MAC, target: null, paused: false, pausedAt: null, live: true }]);
   });
 
+  it('ends a removed phone’s calls, and nobody else’s', async () => {
+    const { d, calls } = deps();
+    const m = createCallManager(d);
+    await m.start({ owner: PHONE });
+    await m.start({ owner: OTHER_PHONE });
+    await m.start({ owner: MAC });
+    await m.start({ owner: PHONE });
+    m.endFor('');
+    expect(m.calls()).toHaveLength(4);
+    m.endFor(PHONE.key);
+    expect(m.calls().map((c) => c.callId)).toEqual(['call-2', 'call-3']);
+    expect(calls.map((c) => c.ended)).toEqual([true, false, false, true]);
+  });
+
   // Dec 20 2026: the device's audio socket proves itself with the ticket, once and only for a minute.
   it('gives the call\'s line once for its ticket, within the ticket\'s minute', async () => {
     const { d, calls, tick } = deps();

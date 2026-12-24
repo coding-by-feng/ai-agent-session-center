@@ -257,6 +257,8 @@ export interface ServerVoice {
   router: Router;
   /** Takes a WebSocket on a call's audio path (true), or leaves it to the dashboard socket (false). */
   audioSocket(ws: DeviceSocketLike, url: string | undefined): boolean;
+  /** Ends every call of a remote sign-in that is gone (a revoked phone's). */
+  endCallsFor(ownerKey: string): void;
   close(): void;
 }
 
@@ -582,5 +584,5 @@ export function createServerVoice(options: ServerVoiceOptions = {}): ServerVoice
     return true;
   };
 
-  return { router: all, audioSocket, close: () => calls.close() };
+  return { router: all, audioSocket, endCallsFor: calls.endFor, close: () => calls.close() };
 }

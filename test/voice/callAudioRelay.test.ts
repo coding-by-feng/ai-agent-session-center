@@ -159,6 +159,15 @@ describe('a device that vanished (Dec 24 2026)', () => {
     expect(device.terminated).toBe(true);
   });
 
+  it('is not fooled by a Mac that slept: time without a ping does not count', () => {
+    const device = new FakeDevice();
+    const call = fakeCall();
+    relayCallAudio(device, fakeLine().line, call);
+    vi.setSystemTime(Date.now() + 8 * 60 * 60_000);
+    vi.advanceTimersByTime(DEVICE_PING_MS);
+    expect(call.end).not.toHaveBeenCalled();
+  });
+
   it('keeps a quiet, paused call whose device answers the pings', () => {
     const device = new FakeDevice();
     const call = fakeCall();

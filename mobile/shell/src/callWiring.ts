@@ -107,6 +107,44 @@ export function createCallWiring(host: CallHost): CallWiring {
   const live = (): PhoneCall | null => calls.find(isLive) ?? null;
   const starting = (): boolean => calls.some((c) => c.view.phase === 'starting');
 
+  // ── The sign-in ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  const renewals = new Map<string, Promise<CallLine | null>>();
+
+  /** A fresh sign-in for this Mac's calls, once for all that ask at the same time. */
+  function renew(mac: SavedMac): Promise<CallLine | null> {
+    const running = renewals.get(mac.id);
+    if (running) return running;
+    const next = host.openLine(mac).then((opened) => {
+      if (!opened.ok) return null;
+      for (const c of calls) if (c.mac.id === mac.id && c.line) c.line = opened.line;
+      return opened.line;
+    }, () => null).finally(() => { renewals.delete(mac.id); });
+    renewals.set(mac.id, next);
+    return next;
+  }
+
+  /**
+   * The Mac's API for open calls. A sign-in lasts an hour and the Mac keeps only a few per phone, but a call can stay
+   * paused for hours: on a 401 the phone signs in again and asks once more.
+   */
+  const requester: ShellDeps['requester'] = {
+    async request(req) {
+      const res = await host.requester.request(req);
+      if (res.status !== 401) return res;
+      const auth = req.headers?.Authorization;
+      const call = calls.find((c) => c.line && req.url.startsWith(`${c.line.origin}/`));
+      if (!call?.line || !auth) return res;
+      const old = call.line;
+      // Another request may have signed in again already.
+      const line = auth === `Bearer ${old.token}` ? await renew(call.mac) : old;
+      if (!line) return res;
+      return host.requester.request({
+        ...req, url: line.origin + req.url.slice(old.origin.length), headers: { ...req.headers, Authorization: `Bearer ${line.token}` },
+      });
+    },
+  };
+
   // ── The page ───────────────────────────────────────────────────────────────────────────────────────────────────
 
   function screenOf(c: PhoneCall): CallScreen {
@@ -128,7 +166,7 @@ export function createCallWiring(host: CallHost): CallWiring {
   }
 
   const adds = createCallAdds({
-    requester: () => host.requester,
+    requester: () => requester,
     current: () => {
       const c = current();
       return c && host.screen().name === 'call' && c.view.phase === 'live' ? c : null;
@@ -183,7 +221,7 @@ export function createCallWiring(host: CallHost): CallWiring {
   function release(call: PhoneCall): void {
     call.audio?.close();
     call.audio = null;
-    if (call.line && call.callId !== null) void requestEnd(host.requester, call.line, call.callId);
+    if (call.line && call.callId !== null) void requestEnd(requester, call.line, call.callId);
     call.callId = null;
     if (calls.some(isOpen)) return;
     if (ticker !== null) clearInterval(ticker);
@@ -264,9 +302,15 @@ export function createCallWiring(host: CallHost): CallWiring {
   async function tellPause(call: PhoneCall, paused: boolean): Promise<void> {
     if (!call.line || call.callId === null) return;
     call.switching += 1;
-    const res = await requestPause(host.requester, call.line, call.callId, paused);
+    const res = await requestPause(requester, call.line, call.callId, paused);
     call.switching -= 1;
-    if (!res.ok && res.ended && call.listed) over(call, 'ended', paused ? null : RESUME_FAILED_MESSAGE);
+    if (res.ok || res.unsure) return;
+    if (res.ended) {
+      if (call.listed) over(call, 'ended', paused ? null : RESUME_FAILED_MESSAGE);
+      return;
+    }
+    // Refused, though signed in again: the Mac still has it paused, so the mic must not stay open for it.
+    if (!paused) pauseHere(call);
   }
 
   /** The live call makes way for one on `mac`: that Mac pauses it itself, another Mac has to be told. */
@@ -330,9 +374,14 @@ export function createCallWiring(host: CallHost): CallWiring {
       void audio.start().catch(() => false);
     }
 
-    const started = await requestCall(host.requester, opened.line, call.view.session?.id);
+    const started = await requestCall(requester, opened.line, call.view.session?.id);
     if (!up(call)) {
-      if (started.ok) void requestEnd(host.requester, opened.line, started.callId);
+      if (started.ok) {
+        await requestEnd(requester, opened.line, started.callId);
+        // The Mac paused the others for this call: the one resumed here meanwhile goes on there too.
+        const on = live();
+        if (on && on.mac.id === call.mac.id) void tellPause(on, false);
+      }
       return null;
     }
     if (!started.ok) return started.message;
@@ -399,7 +448,7 @@ export function createCallWiring(host: CallHost): CallWiring {
   async function readProgress(call: PhoneCall): Promise<void> {
     if (!call.line || call.callId === null) return;
     const editsAtRead = call.edits;
-    const progress = await requestProgress(host.requester, call.line, call.callId);
+    const progress = await requestProgress(requester, call.line, call.callId);
     // A failed read keeps what the screen shows; the next one tries again.
     if (!progress || !up(call)) return;
     const merged = addCentralReplies(call.view.lines, call.seen, progress.replies);
@@ -443,7 +492,7 @@ export function createCallWiring(host: CallHost): CallWiring {
     await Promise.all(macs.map(async ({ mac, line }) => {
       if (!line) return;
       const askedAt = host.now();
-      const list = await requestActiveCalls(host.requester, line);
+      const list = await requestActiveCalls(requester, line);
       if (list) applyList(mac, list, askedAt);
     }));
   }
@@ -469,8 +518,15 @@ export function createCallWiring(host: CallHost): CallWiring {
     pauseHere(call);
     void tellPause(call, true);
   });
-  // The ongoing-call notification's End.
-  audio?.onEnd(() => endCall());
+  // The ongoing-call notification's End: the call being spoken, even when another call's page is on screen.
+  audio?.onEnd(() => {
+    const talkingTo = live();
+    if (!talkingTo || talkingTo.key === currentKey) endCall();
+    else {
+      drop(talkingTo);
+      draw();
+    }
+  });
 
   layer?.onExpand((url, asked) => {
     if (!floated) return;

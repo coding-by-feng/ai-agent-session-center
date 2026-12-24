@@ -133,7 +133,7 @@ import {
   removeToken, parseCookieToken, extractToken, authMiddleware,
   startTokenCleanup, stopTokenCleanup, checkLoginRateLimit,
   recordLoginAttempt, clearLoginAttempts, loginLockedMessage, LOGIN_MAX_ATTEMPTS, refreshToken, getTokenTTL,
-  localhostOnlyMiddleware, TOKEN_TTL_SECONDS, getTokenLineage, getTokenDeviceId, getTokenComputerId, holdToken, revokeTokensForDevice, createComputerToken,
+  localhostOnlyMiddleware, TOKEN_TTL_SECONDS, getTokenLineage, getTokenDeviceId, getTokenComputerId, holdToken, revokeTokensForDevice, deviceLineage, createComputerToken,
   bearerSession, isOwnerRequest, getTokenHostedIdentity, revokeHostedTokens,
 } from './authManager.js';
 import { createPasswordRouter } from './authPassword.js';
@@ -826,6 +826,13 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     file: join(CONFIG_DIR, 'review-links.json'),
     warn: (message) => log.warn('mobile', message),
   });
+  // Removing or signing out a phone also ends its voice calls (Dec 24 2026): their audio sockets hold no sign-in, so
+  // nothing else would. Set once the calls exist, further down.
+  let endVoiceCallsOf: (deviceId: string) => void = () => {};
+  const cutPhoneOff = (deviceId: string): void => {
+    endVoiceCallsOf(deviceId);
+    disconnectDevice(deviceId);
+  };
   const deviceAuth = createDeviceAuth({
     store: sqliteMobileDeviceStore,
     reviewLinks,
@@ -835,7 +842,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     // device it created from the backend code the Mac issued it: one revoke cuts both.
     onRevoked: createPhoneRevokedHandler({
       revokeTokens: revokeTokensForDevice,
-      disconnect: disconnectDevice,
+      disconnect: cutPhoneOff,
       revokeBackend: (codeRef) => phoneCloud.revokeBackendPhone(codeRef),
       info: (message) => log.info('mobile', message),
     }),
@@ -843,7 +850,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     // keeps its pairing and signs in again with its key.
     onSignedOut: (device) => {
       revokeTokensForDevice(device.id);
-      disconnectDevice(device.id);
+      cutPhoneOff(device.id);
     },
     // Plan 17 (review H1): Revoke / Unpair of an account phone also signs it out of AASC Cloud and refuses it here.
     // Plan 18: Revoke of an account computer refuses it here (it is never signed out of AASC Cloud).
@@ -1114,6 +1121,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
       };
     },
   });
+  endVoiceCallsOf = (deviceId) => voice.endCallsFor(deviceLineage(deviceId));
   // Answering a waiting request from a card (AASC-43). Mounted before apiRouter with
   // apiRouter's own visibility gate, so it is gated whatever the mount order.
   const requestAnswer = createRequestAnswerRouter({

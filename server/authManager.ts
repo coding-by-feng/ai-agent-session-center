@@ -220,12 +220,17 @@ export function verifyPassword(password: string, stored: string): boolean {
 /** Live sessions one paired phone may hold (app + extensions); older ones are dropped. */
 const MAX_SESSIONS_PER_DEVICE = 4;
 
+/** The lineage every sign-in of this paired phone carries. */
+export function deviceLineage(deviceId: string): string {
+  return `device:${deviceId}`;
+}
+
 export function createToken(deviceId?: string, hosted?: HostedIdentity): string {
   // A paired phone's sign-ins share one lineage: it signs in again after an app reinstall or a
   // lapsed session and keeps its client id, which stays bound to the lineage that first used it
   // (clientBinding.ts). A fresh lineage per sign-in locked the phone out of its own id for up to
   // an hour. Another phone still can't borrow it: its lineage names a different device.
-  const token = issueToken(deviceId ? `device:${deviceId}` : randomBytes(16).toString('hex'), deviceId);
+  const token = issueToken(deviceId ? deviceLineage(deviceId) : randomBytes(16).toString('hex'), deviceId);
   if (hosted) tokens.get(token)!.hosted = hosted;
   return token;
 }

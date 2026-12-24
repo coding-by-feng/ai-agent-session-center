@@ -152,7 +152,8 @@ export function createCallAudio(env: AudioEnv, options: CallAudioOptions = {}): 
     if (!frame || typeof frame !== 'object') return;
     const f = frame as { t?: unknown; d?: unknown };
     if (f.t === 'a') {
-      if (typeof f.d === 'string' && f.d) player?.play(f.d);
+      // Paused: what still arrives is not kept, or it would be spoken on resume.
+      if (typeof f.d === 'string' && f.d && !paused) player?.play(f.d);
       return;
     }
     if (f.t === 'int') {
@@ -223,6 +224,7 @@ export function createCallAudio(env: AudioEnv, options: CallAudioOptions = {}): 
       pauseGen += 1;
       applyMic();
       player?.setSilent(paused);
+      if (paused) player?.clear();
       if (!options.releaseMicWhenPaused || closed || was === next || !player) return;
       player.suspend?.(paused);
       if (paused) releaseMic();

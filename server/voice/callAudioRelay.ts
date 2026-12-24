@@ -77,15 +77,18 @@ export function relayCallAudio(device: DeviceSocketLike, line: GeminiCall, call:
     return;
   }
   let done = false;
-  let heardAt = Date.now();
+  /** Pings sent since the device last answered. Counted, not timed: a Mac that slept sent none meanwhile. */
+  let unanswered = 0;
+  const givenUpAt = Math.max(1, Math.floor(DEVICE_SILENT_MS / pingMs));
   const pinger = setInterval(() => {
-    if (device.ping && Date.now() - heardAt > DEVICE_SILENT_MS) {
+    if (device.ping && unanswered >= givenUpAt) {
       stop();
       call.end();
       device.terminate?.();
       return;
     }
     out({ t: 'k' });
+    unanswered += 1;
     if (device.readyState === OPEN) device.ping?.();
   }, pingMs);
   (pinger as { unref?: () => void }).unref?.();
@@ -117,11 +120,11 @@ export function relayCallAudio(device: DeviceSocketLike, line: GeminiCall, call:
     for (const u of unsubs) u();
   }
 
-  device.on('pong', () => { heardAt = Date.now(); });
+  device.on('pong', () => { unanswered = 0; });
 
   device.on('message', (data) => {
     if (done) return;
-    heardAt = Date.now();
+    unanswered = 0;
     let frame: unknown;
     try {
       frame = JSON.parse(typeof data === 'string' ? data : data.toString('utf8'));

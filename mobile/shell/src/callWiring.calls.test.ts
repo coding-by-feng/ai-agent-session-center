@@ -27,7 +27,7 @@ class Socket implements CallSocket {
 
 interface MacCall { callId: string; sessionId: string | null; paused: boolean; waiting: 'approval' | 'input' | null }
 
-function setup(over: { lists?: boolean; refuse?: () => boolean; holdStart?: Promise<void> } = {}) {
+function setup(over: { lists?: boolean; refuse?: () => boolean; holdStart?: Promise<void>; expired?: () => boolean; signIn?: () => boolean } = {}) {
   let screen: Screen = { name: 'macs', notice: null };
   let clock = 1_000;
   let macCalls: MacCall[] = [];
@@ -52,6 +52,7 @@ function setup(over: { lists?: boolean; refuse?: () => boolean; holdStart?: Prom
 
   async function answer(req: HttpRequest): Promise<{ status: number; data: unknown }> {
     const path = req.url.slice(ORIGIN.length);
+    if (over.expired?.() && req.headers?.Authorization === 'Bearer t') return { status: 401, data: {} };
     if (path === '/api/voice/call') {
       if (over.holdStart && ids > 0) await over.holdStart;
       if (over.refuse?.()) return { status: 409, data: { error: 'Share this session first.' } };
@@ -87,7 +88,9 @@ function setup(over: { lists?: boolean; refuse?: () => boolean; holdStart?: Prom
     requester: { request: async (req) => { requests.push(req); return answer(req); } },
     macs: () => [mac],
     setMacs: vi.fn(),
-    openLine: async () => ({ ok: true, line: { origin: ORIGIN, token: 't' } }),
+    openLine: async () => (over.signIn?.() === false
+      ? { ok: false, message: 'off' }
+      : { ok: true, line: { origin: ORIGIN, token: over.expired?.() ? 't2' : 't' } }),
     screen: () => screen,
     show: (next) => { screen = next; },
     update: (patch) => { screen = { ...screen, ...patch } as Screen; },
@@ -304,6 +307,41 @@ describe('several calls on one phone (Dec 24 2026)', () => {
     await t.wiring.start(mac, '/', build);
     t.sockets[0].frame({ t: 'closed', reason: 'ended' });
     expect(t.rows()).toEqual([['Build fix', 'Live · 0:00', true]]);
+  });
+
+  it('signs in again when a call outlives its sign-in, and resumes it on the Mac', async () => {
+    let expired = false;
+    const t = await two({ expired: () => expired });
+    expired = true;
+    t.wiring.actions.switchCall(t.key('API tests'));
+    await t.flush();
+    expect(t.mac.calls().map((c) => [c.callId, c.paused])).toEqual([['c1', false], ['c2', true]]);
+    await t.pass(PROGRESS_POLL_MS * 3);
+    expect(t.screen()).toMatchObject({ phase: 'live', paused: false });
+  });
+
+  it('goes back to paused, mic shut, when it can’t sign in again', async () => {
+    let expired = false;
+    const t = await two({ expired: () => expired, signIn: () => !expired });
+    expired = true;
+    t.wiring.actions.switchCall(t.key('API tests'));
+    await t.flush();
+    expect(t.screen()).toMatchObject({ phase: 'live', paused: true });
+    expect(t.captures.some((c) => c.on)).toBe(false);
+  });
+
+  it('the notification’s End ends the call being spoken, not another call’s page', async () => {
+    let refuse = false;
+    const t = setup({ refuse: () => refuse });
+    await t.wiring.start(mac, '/', api);
+    refuse = true;
+    await t.wiring.start(mac, '/', build);
+    await t.flush();
+    expect(t.screen().phase).toBe('failed');
+    t.audio.end();
+    await t.flush();
+    expect(t.mac.calls()).toEqual([]);
+    expect(t.captures.some((c) => c.on)).toBe(false);
   });
 
   it('a phone call pauses the live one, and the notification’s End ends the one on screen', async () => {
