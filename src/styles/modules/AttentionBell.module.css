@@ -59,7 +59,58 @@
 .panel {
   max-height: min(60vh, 480px);
   overflow-y: auto;
-  padding: 8px 0;
+  padding: 0 0 8px;
+}
+
+/* Now · History (Dec 21 2026): the kit's Tabs, held at the top while the list scrolls. */
+.tabs {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  gap: 4px;
+  padding: 8px 8px 0;
+  border-bottom: 1px solid var(--border-subtle, #2a2a44);
+  background: var(--bg-panel, #14142a);
+}
+
+.tab {
+  min-height: 32px;
+  padding: 0 12px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-secondary, #8a8aa8);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
+}
+
+.tab:hover {
+  color: var(--text-primary, #e8e8f0);
+}
+
+.tab:active {
+  color: var(--accent-text, var(--accent-cyan, #00e5ff));
+}
+
+.tab:focus-visible {
+  outline: 2px solid var(--accent-cyan, #00e5ff);
+  outline-offset: -2px;
+}
+
+.tabActive {
+  border-bottom-color: var(--accent-cyan, #00e5ff);
+  color: var(--accent-text, var(--accent-cyan, #00e5ff));
+}
+
+.tabPanel {
+  padding-top: 8px;
+}
+
+.tabPanel section + section {
+  margin-top: 8px;
 }
 
 .panelHead {
@@ -182,6 +233,11 @@
   color: var(--accent-orange, #ff9100);
 }
 
+.glyphFinished {
+  background: color-mix(in srgb, var(--accent-green, #00e676) 18%, transparent);
+  color: var(--accent-green, #00e676);
+}
+
 .glyphAlert {
   background: color-mix(in srgb, var(--accent-orange, #ff9100) 24%, transparent);
   color: var(--accent-orange, #ff9100);
@@ -235,6 +291,56 @@
 
 .iconBtn:active {
   background: var(--border-subtle, #2a2a44);
+}
+
+/* ---- History (Dec 21 2026) ---- */
+
+.history {
+  display: flex;
+  flex-direction: column;
+}
+
+.historyFilters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 16px 8px;
+}
+
+.historyFilters > * {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+/* Where · when · how it ended: wraps, since who answered or hid it is the point of the trace. */
+.historyEnd {
+  color: var(--text-muted, var(--text-secondary, #8a8aa8));
+  overflow-wrap: break-word;
+}
+
+.historyNote {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  color: var(--text-secondary, #8a8aa8);
+  overflow-wrap: break-word;
+}
+
+.historyMore {
+  display: flex;
+  justify-content: center;
+  padding: 8px 16px 0;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 /* ---- The hint ---- */

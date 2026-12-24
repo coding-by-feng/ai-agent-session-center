@@ -49,6 +49,8 @@ export interface RequestAnswerDeps {
   /** The PTY write path POST /terminals/:id/write uses. */
   writeToTerminal(terminalId: string, data: string): void;
   clearPendingRequest(sessionId: string, requestId: string): Session | null;
+  /** The notifications center (Dec 21 2026): this device answered the session's dialog. */
+  onAnswered?(sessionId: string, req: Request): void;
   broadcastSession(session: Session): void;
   env?: NodeJS.ProcessEnv;
   now?: () => number;
@@ -203,6 +205,7 @@ export function createRequestAnswerRouter(deps: RequestAnswerDeps): Router {
     } else {
       deps.writeToTerminal(terminalId, keys);
     }
+    deps.onAnswered?.(sessionId, req);
     const updated = deps.clearPendingRequest(sessionId, requestId);
     if (updated) deps.broadcastSession(updated);
     // A typed answer is logged by its length only, never its text.

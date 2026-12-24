@@ -16,7 +16,9 @@
 import type { AlertLevel, AlertLevelOutputs } from './attention';
 import { raisedAlertLevel } from './raisedAlerts';
 import { sessionDisplayTitle } from './sessionDisplayTitle';
+import { waitDetailOf, waitKindOf as sharedWaitKindOf } from './waitKind';
 import type { RaisedAlert } from '@/types/alert';
+import { waitItemKeyOf, type NotificationRecord } from '@/types/notification';
 
 /** How long a hint shows; a moment that comes meanwhile folds into it and shows it this long again. */
 export const HINT_SHOW_MS = 6_000;
@@ -56,6 +58,9 @@ export interface WaitItem {
   alertId?: string;
   /** A central's alert about another card: the title of the central's card. */
   from?: string;
+  /** A paired computer's session (Dec 21 2026): that computer's record id and name. Absent for this Mac. */
+  computerId?: string;
+  computer?: string;
 }
 
 export interface InboxContext {
@@ -66,18 +71,11 @@ export interface InboxContext {
 }
 
 export function waitKindOf(s: InboxSession): Exclude<WaitKind, 'alert'> | null {
-  if (s.status === 'input' || (s.status === 'approval' && s.pendingRequest?.kind === 'question')) return 'question';
-  if (s.status === 'approval') return 'approval';
-  if (s.pendingProceedAt && (s.status === 'waiting' || s.status === 'idle')) return 'proceed';
-  return null;
+  return sharedWaitKindOf(s);
 }
 
 function detailOf(kind: Exclude<WaitKind, 'alert'>, s: InboxSession): string {
-  if (kind === 'question') return 'needs your answer';
-  if (kind === 'proceed') return 'asks to proceed';
-  if (s.pendingRequest?.kind === 'plan') return 'approve plan';
-  const tool = (s.pendingRequest?.tool ?? s.pendingTool ?? '').replace(/[^A-Za-z0-9_.:-]/g, '').slice(0, 40);
-  return tool ? `approve ${tool}` : 'approval';
+  return waitDetailOf(kind, s);
 }
 
 function sinceOf(kind: Exclude<WaitKind, 'alert'>, s: InboxSession, key: string, seenAt: ReadonlyMap<string, number>): number {
@@ -157,4 +155,60 @@ export function mergeHint(current: Hint | null, fresh: readonly WaitItem[], now:
     return { item: newest, more: current.more + fresh.length, shownAt: now };
   }
   return { item: newest, more: fresh.length - 1, shownAt: now };
+}
+
+// ---- The notifications center (Dec 21 2026): the Mac's shared record, grouped ----
+
+/** The order and names of the live list's groups. */
+export const WAIT_GROUPS: ReadonlyArray<{ kind: WaitKind; label: string }> = [
+  { kind: 'question', label: 'Questions' },
+  { kind: 'approval', label: 'Approvals' },
+  { kind: 'proceed', label: 'Proceed asks' },
+  { kind: 'alert', label: 'Alerts' },
+];
+
+export interface WaitGroup {
+  kind: WaitKind;
+  label: string;
+  items: WaitItem[];
+}
+
+/** The items by kind, in WAIT_GROUPS order, each newest first; empty groups left out. */
+export function groupItems(items: readonly WaitItem[]): WaitGroup[] {
+  return WAIT_GROUPS.flatMap(({ kind, label }) => {
+    const mine = items.filter((i) => i.kind === kind);
+    return mine.length > 0 ? [{ kind, label, items: mine }] : [];
+  });
+}
+
+/** The live keys any device hid with × (the Mac's record says who and when). */
+export function dismissedKeys(records: readonly NotificationRecord[]): ReadonlySet<string> {
+  return new Set(records.filter((r) => r.dismissedAt !== null).map(waitItemKeyOf));
+}
+
+/**
+ * A paired computer's open waits, from the Mac's record, as bell items. Their level is unknown here, so Normal; they
+ * hint like this Mac's own.
+ */
+export function remoteWaitItems(records: readonly NotificationRecord[]): WaitItem[] {
+  return records.flatMap((r) => {
+    if (r.computerId === null || r.kind === 'alert' || r.kind === 'finished') return [];
+    return [{
+      key: waitItemKeyOf(r),
+      kind: r.kind,
+      sessionId: r.sessionId,
+      title: r.title,
+      detail: r.detail,
+      since: r.raisedAt,
+      level: 'normal' as AlertLevel,
+      computerId: r.computerId,
+      computer: r.computer ?? 'Another computer',
+    }];
+  });
+}
+
+/** The Mac's record key for a live item (server/notifications/notificationTracker.ts `waitKey`). */
+export function recordKeyOf(item: WaitItem): string {
+  if (item.kind === 'alert' && item.alertId) return `alert:${item.alertId}`;
+  return `${item.computerId ?? 'local'}|${item.sessionId}:${item.kind}`;
 }

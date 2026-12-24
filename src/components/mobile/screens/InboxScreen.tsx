@@ -10,6 +10,7 @@
  *   ✓ website-1 · 12m        "Updated the pricing page…"
  *
  * A central's alerts (alert_raise, Nov 26 2026) wait in Waiting like a question; Dismiss closes one for every device.
+ * History (Dec 21 2026) lists the Mac's record of what asked and how each one ended (InboxHistory).
  * A central's confirmations (AASC P5-15) wait above the filter chips, in every filter: they expire on their own
  * and count as denied, so they are never filtered away. Oldest first, so a new card never moves an older one's buttons.
  *
@@ -31,6 +32,7 @@ import { useWsStore } from '@/stores/wsStore';
 import { usePhoneConfirmStore } from '@/stores/phoneConfirmStore';
 import { useAttentionStore } from '@/stores/attentionStore';
 import { useInboxAlerts } from '../chat/useInboxAlerts';
+import InboxHistory from '../chat/InboxHistory';
 import { useOpenScreen, useOpenTerminalScreen } from '../app/listPane';
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import { sessionHasChat, sessionPath } from '@/lib/chat/phoneRoutes';
@@ -111,7 +113,8 @@ export default function InboxScreen() {
   const offer = useSyncExternalStore(subscribeInterrupted, getInterruptedOffer, () => null);
   const alerts = useInboxAlerts();
   const now = useNow();
-  const [filter, setFilter] = useState<InboxFilter>('waiting');
+  // History (Dec 21 2026) is the Mac's record, beside the live filters.
+  const [filter, setFilter] = useState<InboxFilter | 'history'>('waiting');
   const [read, setRead] = useState<ReadState>(loadReadState);
   const { busy, run } = useContinue(sessions);
 
@@ -157,8 +160,11 @@ export default function InboxScreen() {
         <Chip label="Waiting" count={waitingCount(items)} selected={filter === 'waiting'} onClick={() => setFilter('waiting')} />
         <Chip label="Finished" count={finished.length} selected={filter === 'finished'} onClick={() => setFilter('finished')} />
         <Chip label="All" selected={filter === 'all'} onClick={() => setFilter('all')} />
+        <Chip label="History" selected={filter === 'history'} onClick={() => setFilter('history')} />
       </div>
-      {!snapshotReceived ? (
+      {filter === 'history' ? (
+        <InboxHistory />
+      ) : !snapshotReceived ? (
         <EmptyState live title="Loading…" />
       ) : shown.length === 0 ? (
         <EmptyState

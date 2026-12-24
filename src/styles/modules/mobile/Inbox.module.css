@@ -200,3 +200,46 @@ button.main:focus-visible { outline: 2px solid var(--ph-focus); outline-offset: 
 .state { color: var(--ph-text); font-weight: 600; }
 .note { color: var(--ph-text-secondary); }
 .error { color: var(--ph-danger); }
+
+/* History (Dec 21 2026): the Mac's record, by day. */
+.historyDay {
+  margin: var(--ph-space-2) var(--ph-gutter) var(--ph-space-1);
+  font-family: var(--ph-font);
+  font-size: var(--ph-size-caption);
+  font-weight: 600;
+  color: var(--ph-text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.historyLine {
+  overflow: hidden;
+  font-size: var(--ph-size-secondary);
+  line-height: var(--ph-line-secondary);
+  color: var(--ph-text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.historyEnd {
+  padding-bottom: var(--ph-space-2);
+  font-size: var(--ph-size-caption);
+  line-height: var(--ph-line-caption);
+  color: var(--ph-text-secondary);
+  overflow-wrap: break-word;
+}
+
+.historyMore {
+  display: flex;
+  justify-content: center;
+  margin: 0 var(--ph-gutter) var(--ph-space-6);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

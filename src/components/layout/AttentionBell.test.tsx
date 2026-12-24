@@ -10,6 +10,10 @@ import { useAlertConfigStore } from '@/stores/alertConfigStore';
 import { DEFAULT_ALERT_CONFIG } from '@/lib/attention';
 import { HINT_SETTLE_MS, HINT_SHOW_MS } from '@/lib/attentionInbox';
 import type { RaisedAlert, Session } from '@/types';
+import type { NotificationRecord } from '@/types/notification';
+
+const remote = vi.hoisted(() => ({ show: vi.fn() }));
+vi.mock('@/components/session/showRemoteSession', () => ({ showRemoteSession: remote.show }));
 
 const sound = vi.hoisted(() => ({ play: vi.fn(), playLoud: vi.fn() }));
 vi.mock('@/lib/soundEngine', () => ({ soundEngine: sound }));
@@ -44,6 +48,12 @@ function renderBell() {
 
 const bell = () => screen.getByRole('button', { name: /waiting on you/i });
 
+const rec = (over: Partial<NotificationRecord> & { id: string }): NotificationRecord => ({
+  key: `pc1|r1:question`, kind: 'question', sessionId: 'r1', computerId: 'pc1', computer: 'MacBook Air', title: 'ETL job',
+  detail: 'needs your answer', raisedAt: Date.now() - 120_000, endedAt: null, end: null, endedBy: null, dismissedAt: null,
+  dismissedBy: null, alertId: null, ...over,
+});
+
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: false });
   fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ ok: true }) });
@@ -51,7 +61,7 @@ beforeEach(() => {
   useSessionStore.setState({ sessions: new Map(), selectedSessionId: null });
   useRoomStore.setState({ rooms: [] });
   useAlertConfigStore.setState({ config: DEFAULT_ALERT_CONFIG });
-  useAttentionStore.setState({ alerts: [], hidden: new Set(), seenAt: new Map(), hint: null });
+  useAttentionStore.setState({ alerts: [], records: [], hidden: new Set(), seenAt: new Map(), hint: null });
   sound.play.mockClear();
   sound.playLoud.mockClear();
 });
@@ -78,12 +88,12 @@ describe('AttentionBell', () => {
     setSessions([mk('q', { status: 'input', title: 'Pipeline Build' })]);
     renderBell();
     fireEvent.click(bell());
-    const list = screen.getByRole('dialog', { name: 'Waiting on you' });
+    const list = screen.getByRole('dialog', { name: 'Notifications' });
     expect(within(list).getByText('Pipeline Build')).toBeInTheDocument();
     expect(within(list).getByText(/needs your answer/)).toBeInTheDocument();
     fireEvent.click(within(list).getByRole('button', { name: 'Open Pipeline Build' }));
     expect(useSessionStore.getState().selectedSessionId).toBe('q');
-    expect(screen.queryByRole('dialog', { name: 'Waiting on you' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Notifications' })).not.toBeInTheDocument();
   });
 
   it('× hides a session’s wait until that moment is over, then the next one shows', () => {
@@ -103,11 +113,12 @@ describe('AttentionBell', () => {
     act(() => useAttentionStore.getState().setAlerts([alert({ sessionId: 's1' })]));
     renderBell();
     fireEvent.click(bell());
-    const list = screen.getByRole('dialog', { name: 'Waiting on you' });
+    const list = screen.getByRole('dialog', { name: 'Notifications' });
     expect(within(list).getByText('Package stuck 45m')).toBeInTheDocument();
     expect(within(list).getByText(/from Content Central/)).toBeInTheDocument();
     fireEvent.click(within(list).getByRole('button', { name: 'Dismiss Pipeline Build' }));
-    expect(fetchMock).toHaveBeenCalledWith('/api/alerts/a1/dismiss', expect.objectContaining({ method: 'POST' }));
+    // Through the notifications center (Dec 21 2026), so its History names the device that dismissed it.
+    expect(fetchMock).toHaveBeenCalledWith('/api/notifications/dismiss', expect.objectContaining({ method: 'POST', body: JSON.stringify({ key: 'alert:a1' }) }));
     expect(bell()).toHaveAccessibleName('Nothing waiting on you');
   });
 
@@ -157,5 +168,69 @@ describe('AttentionBell', () => {
     act(() => { vi.advanceTimersByTime(HINT_SETTLE_MS + 10); });
     expect(sound.playLoud).toHaveBeenCalledTimes(1);
     expect(sound.play).toHaveBeenCalledWith('inputNeeded');
+  });
+
+  // ---- The notifications center (Dec 21 2026) ----
+
+  it('groups what waits by kind, in a fixed order, with a count on each group', () => {
+    setSessions([
+      mk('a', { status: 'approval', pendingTool: 'Bash', title: 'Web' }),
+      mk('q', { status: 'input', title: 'Api' }),
+      mk('q2', { status: 'input', title: 'Docs' }),
+    ]);
+    renderBell();
+    fireEvent.click(bell());
+    const list = screen.getByRole('dialog', { name: 'Notifications' });
+    const groups = within(list).getAllByRole('region');
+    expect(groups.map((g) => g.getAttribute('aria-label'))).toEqual(['Questions (2)', 'Approvals (1)']);
+    expect(within(groups[1]).getByText('Web')).toBeInTheDocument();
+    expect(within(list).getByRole('tab', { name: 'Now (3)' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it("lists a paired computer's wait with its computer, and Open shows it from that computer", () => {
+    setSessions([mk('q', { status: 'input', title: 'Api' })]);
+    act(() => useAttentionStore.getState().setRecords([rec({ id: 'n1' })]));
+    renderBell();
+    expect(bell()).toHaveAccessibleName('2 waiting on you');
+    fireEvent.click(bell());
+    const list = screen.getByRole('dialog', { name: 'Notifications' });
+    expect(within(list).getByText(/MacBook Air · 2m/)).toBeInTheDocument();
+    expect(within(list).getByText(/This Mac · /)).toBeInTheDocument();
+    fireEvent.click(within(list).getByRole('button', { name: 'Open ETL job' }));
+    expect(remote.show).toHaveBeenCalledWith('pc1', 'MacBook Air', 'r1');
+    expect(useSessionStore.getState().selectedSessionId).toBeNull();
+  });
+
+  it('× records the hide on the Mac for every device, and a hide from another device hides it here', () => {
+    setSessions([mk('q', { status: 'input', title: 'Api' }), mk('p', { status: 'input', title: 'Pay' })]);
+    renderBell();
+    fireEvent.click(bell());
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Api' }));
+    expect(fetchMock).toHaveBeenCalledWith('/api/notifications/dismiss', expect.objectContaining({ body: JSON.stringify({ key: 'local|q:question' }) }));
+    act(() => useAttentionStore.getState().setRecords([
+      rec({ id: 'n2', key: 'local|p:question', sessionId: 'p', computerId: null, computer: null, dismissedAt: 5, dismissedBy: 'Pixel 9' }),
+    ]));
+    expect(bell()).toHaveAccessibleName('Nothing waiting on you');
+  });
+
+  it('History reads the Mac’s record and says how each one ended and where', async () => {
+    vi.useRealTimers();
+    const now = Date.now();
+    fetchMock.mockImplementation(async (url: string) => (String(url).startsWith('/api/notifications?state=history')
+      ? { ok: true, json: async () => ({ ok: true, more: false, records: [
+        rec({ id: 'h1', computerId: null, computer: null, title: 'Web', kind: 'approval', detail: 'approve Bash', raisedAt: now - 60_000, endedAt: now, end: 'answered', endedBy: 'Pixel 9' }),
+        rec({ id: 'h2', title: 'ETL job', kind: 'finished', detail: 'finished — ready for review', raisedAt: now - 1000, endedAt: now - 1000, end: 'finished' }),
+      ] }) }
+      : { ok: true, json: async () => ({ ok: true }) }));
+    renderBell();
+    fireEvent.click(bell());
+    fireEvent.click(screen.getByRole('tab', { name: 'History' }));
+    const today = await screen.findByRole('region', { name: 'Today' });
+    expect(within(today).getByText(/This Mac · .* · answered on Pixel 9 after 1m/)).toBeInTheDocument();
+    expect(within(today).getByText('finished — ready for review')).toBeInTheDocument();
+    expect(within(today).getByText(/^MacBook Air · [^·]+$/)).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Computer' })).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Kind' }), { target: { value: 'approval' } });
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('kind=approval'), expect.anything()));
   });
 });

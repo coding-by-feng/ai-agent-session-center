@@ -66,6 +66,7 @@ import { createPromptImagesRouter } from './promptImagesRouter.js';
 import { createRoomsService } from './roomsRouter.js';
 import { alertStore } from './alerts/alertStore.js';
 import { createAlertsService } from './alerts/alertsRouter.js';
+import { republishNotifications } from './notifications/notificationsRouter.js';
 import { createAlertLevelRouter } from './alertLevelRouter.js';
 import { ALERT_LEVELS } from '../src/lib/attention.js';
 import { parseRoomList, roomsViewFor } from './roomsMirror.js';
@@ -2777,6 +2778,7 @@ router.put('/sessions/:id/remote-visible', (req: Request, res: Response) => {
   // changes with the sharing: re-cut and re-send it either way. So do the alerts a central raised about it.
   roomsService.republish();
   alertsService.republish();
+  republishNotifications();
   // Un-sharing cuts remote devices off at once (AASC-27): their terminal
   // subscriptions end and the card disappears, instead of streaming on until
   // they happen to resubscribe. wsManager is loaded lazily (see broadcastPresence).
@@ -2827,6 +2829,7 @@ router.post('/sessions/share-all', async (req: Request, res: Response) => {
   if (changed.length > 0) {
     roomsService.republish();
     alertsService.republish();
+    republishNotifications();
     const { broadcast } = await import('./wsManager.js');
     for (const id of changed) {
       const session = getSession(id);

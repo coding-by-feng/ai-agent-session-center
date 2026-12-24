@@ -30,7 +30,7 @@ import { handleKeepAwakeOpMessage, handleSkillNoteOpMessage } from '@/lib/skillN
 import { useAgendaStore } from '@/stores/agendaStore';
 import { useAgendaMediaStore } from '@/stores/agendaMediaStore';
 import { showAgendaSyncConflicts } from '@/lib/agendaSyncConflicts';
-import { fetchAlerts, useAttentionStore } from '@/stores/attentionStore';
+import { fetchAlerts, fetchNotificationRecords, useAttentionStore } from '@/stores/attentionStore';
 import { useProjectTransferStore } from '@/stores/projectTransferStore';
 
 export function useWebSocket(token: string | null): WsClient | null {
@@ -310,6 +310,12 @@ export function useWebSocket(token: string | null): WsClient | null {
           break;
         }
 
+        // The notifications center (Dec 21 2026): the Mac's open records, cut for this device.
+        case 'notifications_update': {
+          useAttentionStore.getState().setRecords(msg.open);
+          break;
+        }
+
         // Other computers asking to send a project here (Nov 27 2026): the whole pending list.
         case 'project_transfer_requests': {
           useProjectTransferStore.getState().setRequests(msg.requests);
@@ -411,7 +417,10 @@ export function useWebSocket(token: string | null): WsClient | null {
       if (status === 'connected') onRoomsSocketConnected();
       // The raised alerts too (an `alerts_update` sent while the socket was down is not replayed): the desktop bell
       // and, since Nov 26 2026, the phone's Inbox. Not a pop-out, which shows neither.
-      if (status === 'connected' && !popout) void fetchAlerts();
+      if (status === 'connected' && !popout) {
+        void fetchAlerts();
+        void fetchNotificationRecords();
+      }
       // The live centrals are read on each (re)connect too: a `centrals_update` sent while the
       // socket was down is never replayed. Only the dashboard window uses them (the New Session
       // form lives there; a phone may not start a central, and its read would only be refused).

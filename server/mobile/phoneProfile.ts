@@ -170,6 +170,10 @@ export const PHONE_ROUTES: readonly PhoneRoute[] = [
   // alerts router cuts them and 404s a hidden one). Raising (POST /alerts) stays this Mac's centrals': no rule.
   route('GET', '/alerts', 'allow'),
   route('POST', '/alerts/:id/dismiss', 'allow'),
+  // The notifications center (Dec 21 2026): the open and ended records of sessions it may see (the router cuts them,
+  // and never hands a phone a paired computer's), and × for every device.
+  route('GET', '/notifications', 'allow'),
+  route('POST', '/notifications/dismiss', 'allow'),
   // Notes and history of a shared session (the history and note gates check the owner).
   route('GET', '/db/sessions/:id', 'allow'),
   route('GET|POST', '/db/sessions/:id/notes', 'allow'),

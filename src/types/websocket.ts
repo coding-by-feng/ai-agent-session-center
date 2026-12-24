@@ -15,6 +15,7 @@ import type { Room, RoomOp } from './room.js';
 import type { CliUpdateMessage } from './cliVersions.js';
 import type { IncomingTransferRequest } from './projectTransfer.js';
 import type { AlertsUpdateMessage } from './alert.js';
+import type { NotificationsUpdatePayload } from './notification.js';
 
 // ---------------------------------------------------------------------------
 // Hook Stats (broadcast via HookStatsMessage)
@@ -288,6 +289,7 @@ export type ServerMessage =
   | RoomsUpdateMessage
   | RoomOpMessage
   | AlertsUpdateMessage
+  | NotificationsUpdatePayload
   | CentralsUpdateMessage
   | McpActivityMessage
   | McpTaskUpdateMessage

@@ -2,7 +2,8 @@
  * AttentionBell — the header's 🔔 (Nov 26 2026, Full only): how many things wait on the person (questions, approvals,
  * proceed asks, and alerts centrals raise), a short hint when a new one comes, and the list behind a click. Rules:
  * src/lib/attentionInbox.ts; what a new moment does: useAttentionInbox. Open takes the person to that session on LIVE;
- * × hides a session's wait until its next moment, or dismisses a central's alert for every device.
+ * × hides a session's wait on every device until its next moment, or dismisses a central's alert for every device.
+ * Since Dec 21 2026 the list also has a History tab and lists paired computers' shared sessions.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -12,6 +13,7 @@ import { useAttentionStore } from '@/stores/attentionStore';
 import { useAttentionInbox } from '@/hooks/useAttentionInbox';
 import { HINT_SHOW_MS, type WaitItem } from '@/lib/attentionInbox';
 import { AttentionHint, AttentionList } from './AttentionPanels';
+import { showRemoteSession } from '@/components/session/showRemoteSession';
 import headerStyles from '@/styles/modules/Header.module.css';
 import styles from '@/styles/modules/AttentionBell.module.css';
 
@@ -41,8 +43,12 @@ export default function AttentionBell() {
   }, [hint, held]);
 
   const openItem = useCallback((item: WaitItem) => {
-    useSessionStore.getState().selectSession(item.sessionId);
-    useUiStore.getState().restoreDetailPanel();
+    // A paired computer's session opens in this window's remote panel (or that computer's own window).
+    if (item.computerId) showRemoteSession(item.computerId, item.computer ?? 'Another computer', item.sessionId);
+    else {
+      useSessionStore.getState().selectSession(item.sessionId);
+      useUiStore.getState().restoreDetailPanel();
+    }
     navigate('/');
     setOpen(false);
     setHeld(false);

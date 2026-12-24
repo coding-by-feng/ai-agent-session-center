@@ -226,7 +226,8 @@ describe('InboxScreen: a central’s alert', () => {
     expect(screen.getByRole('button', { name: /Waiting.*4/ })).toBeTruthy();
 
     fireEvent.click(within(row).getByRole('button', { name: 'Dismiss the alert on website-1' }));
-    await waitFor(() => expect(calls.some((c) => c.url === '/api/alerts/al1/dismiss')).toBe(true));
+    // Through the notifications center (Dec 21 2026), which closes the alert and records this phone.
+    await waitFor(() => expect(calls.some((c) => c.url === '/api/notifications/dismiss' && c.body?.key === 'alert:al1')).toBe(true));
     expect(screen.getAllByTestId('inbox-item').some((r) => r.getAttribute('data-kind') === 'alert')).toBe(false);
   });
 
@@ -235,5 +236,41 @@ describe('InboxScreen: a central’s alert', () => {
     useAttentionStore.setState({ alerts: [raised] });
     render(<InboxScreen />);
     expect(screen.getAllByTestId('inbox-item').some((r) => r.getAttribute('data-kind') === 'alert')).toBe(false);
+  });
+});
+
+// Dec 21 2026: History is the Mac's record of what asked and how each one ended.
+describe('InboxScreen: History', () => {
+  beforeEach(() => load());
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('reads the record from the Mac and says how each one ended, by day', async () => {
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      calls.push(url);
+      return {
+        ok: true, status: 200,
+        json: async () => ({ ok: true, more: false, records: [{
+          id: 'h1', key: 'local|a:approval', kind: 'approval', sessionId: 'a', computerId: null, computer: null,
+          title: 'agent-manager-2', detail: 'approve Bash', raisedAt: NOW - 60_000, endedAt: NOW, end: 'answered',
+          endedBy: 'iPhone', dismissedAt: null, dismissedBy: null, alertId: null,
+        }] }),
+      };
+    }));
+    render(<InboxScreen />);
+    fireEvent.click(screen.getByRole('button', { name: /History/ }));
+    const row = await screen.findByTestId('inbox-history-item');
+    expect(calls.some((u) => u.startsWith('/api/notifications?state=history'))).toBe(true);
+    expect(within(row).getByText('approve Bash')).toBeTruthy();
+    expect(within(row).getByText('answered on iPhone after 1m')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Today' })).toBeTruthy();
+  });
+
+  it('offers Retry when the Mac cannot be read', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 503, json: async () => ({}) })));
+    render(<InboxScreen />);
+    fireEvent.click(screen.getByRole('button', { name: /History/ }));
+    expect(await screen.findByText('History could not be read')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
   });
 });

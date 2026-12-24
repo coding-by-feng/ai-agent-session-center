@@ -16,7 +16,7 @@ import { useUiStore } from '@/stores/uiStore';
 import { useAlertConfigStore } from '@/stores/alertConfigStore';
 import { useAttentionStore } from '@/stores/attentionStore';
 import { alertOf } from '@/lib/sessionAlertLevel';
-import { HINT_SETTLE_MS, newMoments, waitingItems, type InboxSession, type WaitItem } from '@/lib/attentionInbox';
+import { dismissedKeys, HINT_SETTLE_MS, newMoments, remoteWaitItems, waitingItems, type InboxSession, type WaitItem } from '@/lib/attentionInbox';
 import { soundEngine } from '@/lib/soundEngine';
 import type { AlertConfig } from '@/lib/attention';
 
@@ -44,21 +44,28 @@ export function useAttentionInbox(): { items: WaitItem[]; count: number } {
   const config = useAlertConfigStore((s) => s.config);
   const alerts = useAttentionStore((s) => s.alerts);
   const hidden = useAttentionStore((s) => s.hidden);
+  const records = useAttentionStore((s) => s.records);
   const seenAt = useAttentionStore((s) => s.seenAt);
 
   const items = useMemo(
     () =>
-      waitingItems(sessions.values() as Iterable<InboxSession>, alerts, {
-        alertOf: (s) => {
-          const a = alertOf(s, rooms, config);
-          return { level: a.level, outputs: a.outputs };
-        },
-        outputsOf: (level) => config.levels[level],
-        seenAt,
-      }),
-    [sessions, alerts, rooms, config, seenAt],
+      [
+        ...waitingItems(sessions.values() as Iterable<InboxSession>, alerts, {
+          alertOf: (s) => {
+            const a = alertOf(s, rooms, config);
+            return { level: a.level, outputs: a.outputs };
+          },
+          outputsOf: (level) => config.levels[level],
+          seenAt,
+        }),
+        // Paired computers' shared sessions (Dec 21 2026), from the Mac's record.
+        ...remoteWaitItems(records),
+      ].sort((a, b) => b.since - a.since),
+    [sessions, alerts, rooms, config, seenAt, records],
   );
-  const visible = useMemo(() => items.filter((i) => !hidden.has(i.key)), [items, hidden]);
+  // Hidden here with ×, or by any device (the Mac's record).
+  const hiddenEverywhere = useMemo(() => dismissedKeys(records), [records]);
+  const visible = useMemo(() => items.filter((i) => !hidden.has(i.key) && !hiddenEverywhere.has(i.key)), [items, hidden, hiddenEverywhere]);
 
   const latest = useRef<WaitItem[]>(visible);
   const prevKeys = useRef<ReadonlySet<string> | null>(null);

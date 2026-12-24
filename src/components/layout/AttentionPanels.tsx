@@ -2,10 +2,16 @@
  * AttentionPanels — the bell's list and its hint (Nov 26 2026). Both are portaled to <body> as `position: fixed`,
  * hang under the bell right-aligned, and are clamped inside the viewport (see DevicePresenceChip for why a header
  * popover must be portaled). An alert's text was written by an agent: it is only ever rendered as text.
+ *
+ * Since Dec 21 2026 the list is the notifications center: Now groups what waits by kind (Questions, Approvals,
+ * Proceed asks, Alerts) and names the computer of a paired computer's session; History is the Mac's record of how
+ * each moment ended (NotificationHistory).
  */
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { waitAge, type Hint, type WaitItem, type WaitKind } from '@/lib/attentionInbox';
+import { groupItems, waitAge, type Hint, type WaitItem, type WaitKind } from '@/lib/attentionInbox';
+import Tabs from '@/components/ui/Tabs';
+import NotificationHistory from './NotificationHistory';
 import styles from '@/styles/modules/AttentionBell.module.css';
 
 const VIEWPORT_PAD = 8;
@@ -113,43 +119,69 @@ export function AttentionList({ anchor, items, onOpen, onDismiss, onClose }: Lis
     };
   }, [anchor, panelRef, onClose]);
 
+  const [tab, setTab] = useState<'now' | 'history'>('now');
+  const groups = groupItems(items);
+  const anyRemote = items.some((i) => i.computerId);
+  const metaOf = (item: WaitItem): string => [
+    anyRemote ? (item.computer ?? 'This Mac') : '',
+    item.from ? `from ${item.from}` : '',
+    waitAge(item.since, now),
+  ].filter(Boolean).join(' · ');
+
+  const nowPanel = items.length === 0 ? (
+    <p className={styles.empty}>Nothing waiting on you</p>
+  ) : (
+    <>
+      {groups.map((group) => (
+        <section key={group.kind} aria-label={`${group.label} (${group.items.length})`}>
+          <div className={styles.panelHead}>{group.label} ({group.items.length})</div>
+          <ul className={styles.list}>
+            {group.items.map((item) => (
+              <li key={item.key} className={styles.row}>
+                <Glyph kind={item.kind} />
+                <div className={styles.rowMain}>
+                  <span className={styles.rowTitle} title={item.title}>{item.title}</span>
+                  <Detail item={item} meta={metaOf(item)} />
+                </div>
+                <button type="button" className={styles.openBtn} onClick={() => onOpen(item)} aria-label={`Open ${item.title}`}>
+                  Open
+                </button>
+                <button
+                  type="button"
+                  className={styles.iconBtn}
+                  onClick={() => onDismiss(item)}
+                  aria-label={`${item.alertId ? 'Dismiss' : 'Hide'} ${item.title}`}
+                  title={item.alertId ? 'Dismiss this alert on every device' : 'Hide on every device until it next needs you'}
+                >
+                  <CloseIcon />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </>
+  );
+
   return createPortal(
     <div
       ref={panelRef}
       role="dialog"
-      aria-label="Waiting on you"
+      aria-label="Notifications"
       className={styles.panel}
     >
-      {items.length === 0 ? (
-        <p className={styles.empty}>Nothing waiting on you</p>
-      ) : (
-        <>
-        <div className={styles.panelHead}>Waiting on you ({items.length})</div>
-        <ul className={styles.list}>
-          {items.map((item) => (
-            <li key={item.key} className={styles.row}>
-              <Glyph kind={item.kind} />
-              <div className={styles.rowMain}>
-                <span className={styles.rowTitle} title={item.title}>{item.title}</span>
-                <Detail item={item} meta={[item.from ? `from ${item.from}` : '', waitAge(item.since, now)].filter(Boolean).join(' · ')} />
-              </div>
-              <button type="button" className={styles.openBtn} onClick={() => onOpen(item)} aria-label={`Open ${item.title}`}>
-                Open
-              </button>
-              <button
-                type="button"
-                className={styles.iconBtn}
-                onClick={() => onDismiss(item)}
-                aria-label={`${item.alertId ? 'Dismiss' : 'Hide'} ${item.title}`}
-                title={item.alertId ? 'Dismiss this alert' : 'Hide until it next needs you'}
-              >
-                <CloseIcon />
-              </button>
-            </li>
-          ))}
-        </ul>
-        </>
-      )}
+      <Tabs
+        tabs={[
+          { id: 'now', label: items.length > 0 ? `Now (${items.length})` : 'Now', content: nowPanel },
+          { id: 'history', label: 'History', content: <NotificationHistory /> },
+        ]}
+        activeTab={tab}
+        onTabChange={(id) => setTab(id === 'history' ? 'history' : 'now')}
+        tabListClassName={styles.tabs}
+        tabClassName={styles.tab}
+        activeTabClassName={styles.tabActive}
+        panelClassName={styles.tabPanel}
+      />
     </div>,
     document.body,
   );

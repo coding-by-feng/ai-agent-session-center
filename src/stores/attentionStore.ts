@@ -6,18 +6,26 @@
  */
 import { create } from 'zustand';
 import type { Hint, WaitItem } from '@/lib/attentionInbox';
-import { mergeHint, pruneHidden } from '@/lib/attentionInbox';
+import { mergeHint, pruneHidden, recordKeyOf } from '@/lib/attentionInbox';
+import { dismissNotification, fetchOpenNotifications } from '@/lib/notificationsApi';
 import type { RaisedAlert } from '@/types';
+import type { NotificationRecord } from '@/types/notification';
 
 interface AttentionState {
   alerts: RaisedAlert[];
-  /** Keys of session items the person hid with ×, until that moment is over. */
+  /**
+   * The Mac's open notification records (Dec 21 2026; `GET /api/notifications` after each connect, then every
+   * `notifications_update`, cut for this device): paired computers' waits, and what any device hid with ×.
+   */
+  records: NotificationRecord[];
+  /** Keys of items hidden with × in this window, until the Mac's record says so too (or the moment is over). */
   hidden: ReadonlySet<string>;
   /** When each listed item was first seen in this window. */
   seenAt: ReadonlyMap<string, number>;
   hint: Hint | null;
   setAlerts: (alerts: RaisedAlert[]) => void;
-  /** × on a row: a session's item hides here; a central's alert is dismissed for everyone. */
+  setRecords: (records: NotificationRecord[]) => void;
+  /** × on a row: hidden on every device until that moment is over; a central's alert is dismissed for everyone. */
   dismiss: (item: WaitItem) => void;
   /** Close a central's alert for every device (the bell's ×, the phone Inbox's Dismiss). */
   dismissAlert: (alertId: string) => void;
@@ -29,11 +37,14 @@ interface AttentionState {
 
 export const useAttentionStore = create<AttentionState>((set, get) => ({
   alerts: [],
+  records: [],
   hidden: new Set(),
   seenAt: new Map(),
   hint: null,
 
   setAlerts: (alerts) => set({ alerts: Array.isArray(alerts) ? alerts : [] }),
+
+  setRecords: (records) => set({ records: Array.isArray(records) ? records : [] }),
 
   dismiss: (item) => {
     const { hint } = get();
@@ -44,14 +55,21 @@ export const useAttentionStore = create<AttentionState>((set, get) => ({
       return;
     }
     set((s) => ({ hidden: new Set([...s.hidden, item.key]), ...clearedHint }));
+    // The Mac records it for every device; the next notifications_update confirms it.
+    void dismissNotification(recordKeyOf(item));
   },
 
   dismissAlert: (id) => {
     set((s) => ({ alerts: s.alerts.filter((a) => a.id !== id) }));
-    fetch(`/api/alerts/${encodeURIComponent(id)}/dismiss`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: '{}',
+    // Through the notifications center, so its History names this device; an alert it has no record of (an older
+    // Mac) closes through the alerts route as before.
+    void dismissNotification(`alert:${id}`).then((ok) => {
+      if (ok) return;
+      return fetch(`/api/alerts/${encodeURIComponent(id)}/dismiss`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      }).then(() => undefined);
     }).catch(() => { /* the next alerts_update says what the server has */ });
   },
 
@@ -88,4 +106,10 @@ export async function fetchAlerts(): Promise<void> {
   } catch {
     /* best-effort: the next alerts_update brings the list */
   }
+}
+
+/** Read the Mac's open notification records once (after each connect: an update sent while the socket was down is lost). */
+export async function fetchNotificationRecords(): Promise<void> {
+  const open = await fetchOpenNotifications();
+  if (open) useAttentionStore.getState().setRecords(open);
 }

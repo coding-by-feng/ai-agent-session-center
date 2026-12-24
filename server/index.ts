@@ -30,7 +30,8 @@ import { canSeeSession, filterVisibleSessions } from './sessionVisibility.js';
 import { getAllSessions, getSession, getSessionIdByTerminalId, clearPendingRequest, loadSnapshot, saveSnapshot, startPeriodicSave, stopPeriodicSave, startPlanUsage, stopPlanUsage, startSessionRuntime, stopSessionRuntime, getSessionsForRespawn, reconnectSessionTerminal, clearSessionCentral, setSessionCentralName, setSessionHandsOff, setSessionAsleep, healSplitCard, setCodexStartupRetry, markSessionStartupFailed, setSessionGroupPrivate } from './sessionStore.js';
 import { createTerminal, consumePendingLink, writeWhenReady, isOpsTerminal, getForegroundProcess, getTerminalSessionId, getTerminals, getTerminalOutputTail, getTerminalOutputBuffer, writeToTerminal, onTerminalExit, closeTerminal, closeTerminalAndWait, isTmuxBackedTerminal, getTerminalShellPids, getTerminalGeometry, isLocalSshHost } from './sshManager.js';
 import { WS_TYPES } from './constants.js';
-import { closeDb, markStaleSessionsEnded, getPromptUsesSince, getSkillCallsSince, getSessionQueue, getProjectActivity, dbHandle, getAgendaTaskById, getAllAgendaTasks, upsertAgendaTask, deleteAgendaTask, getArchivedSharedSessions } from './db.js';
+import type { Session } from '../src/types/session.js';
+import { closeDb, markStaleSessionsEnded, getPromptUsesSince, getSkillCallsSince, getSessionQueue, getProjectActivity, dbHandle, getAgendaTaskById, getAllAgendaTasks, upsertAgendaTask, deleteAgendaTask, getArchivedSharedSessions, getMobileDevice, isSharedArchivedRow } from './db.js';
 import { createAgendaSync, type AgendaSync } from './cloud/agendaSync.js';
 import { createAgendaSyncStore } from './cloud/agendaSyncStore.js';
 import { setAgendaSyncSink } from './agendaSyncHooks.js';
@@ -137,7 +138,12 @@ import { workingProjectPaths } from './cloud/agentWork.js';
 import { createProjectTransferWiring } from './projectTransfer/wiring.js';
 import { createPeerControlWiring } from './peerControl/wiring.js';
 import { createComputersWiring } from './computersRouter.js';
-import { setPeerAccess, type PeerAccess } from './peers/peerAccess.js';
+import { peerAccess, setPeerAccess, type PeerAccess } from './peers/peerAccess.js';
+import { peerRequestAsPerson } from './peers/peerClient.js';
+import { sqliteNotificationStore } from './notifications/notificationStore.js';
+import { createNotificationTracker, LOCAL_DEVICE } from './notifications/notificationTracker.js';
+import { createNotificationsService, setNotificationsRepublisher } from './notifications/notificationsRouter.js';
+import { startComputerWatch } from './notifications/computerWatch.js';
 import { createCloudConnection } from './cloud/connection.js';
 import { createEncryptedSecretStore, createFileSecretStore } from './cloud/secretStore.js';
 import { cloudStateBase } from './cloud/paths.js';
@@ -168,6 +174,17 @@ import { mountHostedUi } from './hostedUi.js';
 import { createHostedContinuationRouter } from './hostedContinuation.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
+
+/**
+ * Who a notifications-center request speaks for, as History shows it (server/notifications/): this Mac, a paired
+ * phone by its name, else "another device". Labels only: never a token or an address.
+ */
+function notificationDeviceOf(req: import('express').Request): string {
+  if (isLocalRequest(req)) return LOCAL_DEVICE;
+  const phoneId = getTokenDeviceId(extractToken(req));
+  const phone = phoneId ? getMobileDevice(phoneId) : null;
+  return phone?.label ? phone.label.slice(0, 60) : 'another device';
+}
 
 /** Turn on home-network HTTPS for `server`; the pin, or null when it is off or couldn't start. */
 function setUpLanTls(server: ReturnType<typeof createServer>): string | null {
@@ -621,6 +638,47 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     if (getAlertConfig().levels[level].push) pushNotifier.notifyAlert(session.sessionId);
   });
 
+  // -- Notifications center (Dec 21 2026): every wait, alert and finished turn as a record all devices share --
+  const notificationStore = sqliteNotificationStore(dbHandle());
+  const notificationTracker = createNotificationTracker({
+    store: notificationStore,
+    getSession: (id) => getSession(id) ?? null,
+    shouldRecord: (session) => alertOutputsOf(session as Session, currentRooms()).hint,
+    dismissAlert: (id) => { alertStore.dismiss(id); },
+    openAlertIds: () => new Set(alertStore.list().map((a) => a.id)),
+    onChange: () => notificationsService.republish(),
+  });
+  const notificationsService = createNotificationsService({
+    store: notificationStore,
+    tracker: notificationTracker,
+    isLocal: isLocalRequest,
+    deviceOf: notificationDeviceOf,
+    remoteCanSee: (id) => {
+      const session = getSession(id);
+      if (session) return canSeeSession(false, session);
+      // A gone session: only an archived row that was shared when archived (as archivedShared.ts reads it).
+      return isSharedArchivedRow(id);
+    },
+    publish: (local, remote) => broadcastByLocality(local, remote),
+  });
+  setNotificationsRepublisher(notificationsService.republish);
+  onBroadcast((data) => {
+    if (data.type !== WS_TYPES.SESSION_UPDATE || !data.session) return;
+    const session = data.session as Session;
+    notificationTracker.observeSession(session, session.replacesId ?? null);
+  });
+  alertStore.onChange((change) => notificationTracker.observeAlert(change));
+  // No sweep at start: sessions are restored later, and a sweep now would expire every standing wait.
+  notificationStore.prune(Date.now());
+  setInterval(() => notificationTracker.sweep(), 60_000).unref();
+  setInterval(() => notificationStore.prune(Date.now()), 60 * 60_000).unref();
+  // Paired computers' waits: Full only, like the bell (Lite has no notifications center to show them in).
+  if (!options.appInfo?.lite) startComputerWatch({
+    tracker: notificationTracker,
+    access: peerAccess,
+    get: (access, peer, path) => peerRequestAsPerson({ access }, peer, 'GET', path),
+  });
+
   // -- Keep-awake (AASC-16, optional): re-check whenever a session changes --
   // Electron subscribed before this ran and holds its own blocker; a server with no window holds the
   // platform's (keepAwakeHolder.ts). Then the saved mode (server-config.json `keepAwake`, Nov 27 2026).
@@ -984,6 +1042,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     terminalOutputTail: (terminalId) => getTerminalOutputTail(terminalId),
     writeToTerminal,
     clearPendingRequest,
+    onAnswered: (sessionId, req) => notificationTracker.noteAnswer(sessionId, notificationDeviceOf(req)),
     broadcastSession: (session) => {
       // A hook update still waiting out its throttle must not put the answered request back.
       refreshPendingSessionUpdate(session.sessionId, session);
@@ -1146,7 +1205,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
   app.use('/api/computers', authMiddleware, await createComputersWiring(options.computersWindowKey ?? null));
   // Team grants on this computer (plan Part E): this Mac only, 404 to anyone else (server/groups/).
   const groupGrantsRouter = createGroupGrantsRouter({ store: groupGrantStore, isLocal: isLocalRequest, setPrivate: setSessionGroupPrivate });
-  app.use('/api', authMiddleware, phoneProfile, skillNoteFavorites, phoneCloudRouter, phoneResourcesRouter, createPhoneAgendaSyncRouter(() => agendaSync), createArchivedSharedRouter(() => getArchivedSharedSessions()), groupGrantsRouter, chatRouter, requestAnswer, promptRouter, voice.router, folderRouter, cliVersionsRouter, cliAuthRouter, createCentralSettingRouter(), sessionMemory.router, diskUsageRouter, createSessionSleepRouter(), createCliUpdateRestartRouter(), closeSuggestionsRouter, centralsRouter, phoneConfirms, skillNoteOps, apiRouter);
+  app.use('/api', authMiddleware, phoneProfile, skillNoteFavorites, phoneCloudRouter, phoneResourcesRouter, createPhoneAgendaSyncRouter(() => agendaSync), createArchivedSharedRouter(() => getArchivedSharedSessions()), groupGrantsRouter, chatRouter, requestAnswer, promptRouter, voice.router, folderRouter, cliVersionsRouter, cliAuthRouter, createCentralSettingRouter(), sessionMemory.router, diskUsageRouter, createSessionSleepRouter(), createCliUpdateRestartRouter(), closeSuggestionsRouter, centralsRouter, phoneConfirms, skillNoteOps, notificationsService.router, apiRouter);
   app.get('/api/sessions', authMiddleware, (_req, res) => {
     log.debug('api', 'GET /api/sessions');
     res.json(getAllSessions());
