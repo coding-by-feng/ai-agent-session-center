@@ -94,3 +94,18 @@ describe('buildStartupLaunchCommand — absent input', () => {
     expect(buildStartupLaunchCommand(LIVE_BAD, undefined)).toBe(LIVE_BAD);
   });
 });
+
+describe('buildStartupLaunchCommand — a stray fork title', () => {
+  it('is removed from a stored line, and a quoted prompt is left alone', () => {
+    expect(buildStartupLaunchCommand('claude --model opus Fork of My app -n Fork of My app', 'Fork of My app'))
+      .toBe('claude --model opus -n "Fork of My app"');
+    expect(buildStartupLaunchCommand('claude "Fork of what?"', 'T')).toBe('claude "Fork of what?" -n "T"');
+    expect(buildStartupLaunchCommand('claude Fork of A || claude', 'T')).toBe('claude -n "T"');
+  });
+
+  it('never cuts into a quoted argument', () => {
+    expect(buildStartupLaunchCommand('claude "Explain the Fork of repo"', 'x; touch PWNED'))
+      .toBe('claude "Explain the Fork of repo" -n "x; touch PWNED"');
+    expect(buildStartupLaunchCommand("claude 'Explain the Fork of repo'", 'T')).toBe(`claude 'Explain the Fork of repo' -n "T"`);
+  });
+});

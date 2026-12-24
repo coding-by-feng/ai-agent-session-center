@@ -258,3 +258,48 @@ describe('OpenCode / Antigravity resume lines from a live `ps` line (Nov 23 2026
       .toBe('agy --dangerously-skip-permissions --conversation 7a7d88fb-0284-4a77-8c04-825c3772d528 || agy --dangerously-skip-permissions');
   });
 });
+
+// Dec 24 2026: a resumed fork sent "Fork" to Claude as a prompt on every restart. The stored command is the live
+// CLI's `ps` args, so the title is unquoted, and dropping `--fork-session` took the word after it: the `-n`.
+describe('buildResumeCommand — a fork keeps its title out of the prompt', () => {
+  const TITLE = 'Fork of localhost:/Users/me/agent-manager';
+  const clean = `claude --model opus --effort high -n "${TITLE}" --resume '${VALID_UUID}' || claude --model opus --effort high -n "${TITLE}"`;
+  const resume = (startupCommand: string, title = TITLE) =>
+    buildResumeCommand({ startupCommand, title, model: 'opus', effortLevel: 'high' }, VALID_UUID);
+
+  it('drops --fork-session without taking the flag after it', () => {
+    expect(resume(`claude --model opus --effort high --resume ${VALID_UUID} --fork-session -n ${TITLE}`)).toBe(clean);
+    expect(resume(`claude --resume ${VALID_UUID} --fork-session --model opus --effort high -n ${TITLE}`)).toBe(clean);
+  });
+
+  it('repairs a stored command that already carries the stray title', () => {
+    expect(resume(`claude --model opus --effort high ${TITLE} -n ${TITLE} --resume ${VALID_UUID}`)).toBe(clean);
+  });
+
+  it('repairs it after the session was renamed', () => {
+    expect(resume(`claude --model opus --effort high ${TITLE} -n Hook work --resume ${VALID_UUID}`, 'Hook work'))
+      .toBe(clean.replaceAll(TITLE, 'Hook work'));
+  });
+
+  it('does not replay any word of a floating fork\'s prompt, quoted or as ps prints it', () => {
+    expect(resume(`claude --resume '${VALID_UUID}' --fork-session 'Translate this text' -n "${TITLE}"`)).toBe(clean);
+    expect(resume(`claude --resume '${VALID_UUID}' --fork-session 'What'\\''s this - now?' -n "${TITLE}"`)).toBe(clean);
+    expect(resume(`claude --resume ${VALID_UUID} --fork-session Translate this text -n ${TITLE}`)).toBe(clean);
+  });
+
+  it('drops a quoted --resume id whole, with no quote left open', () => {
+    expect(resume(`claude --resume '${VALID_UUID}' --model opus`)).toBe(clean);
+  });
+
+  it('keeps a lone dash or ampersand inside the title', () => {
+    const title = 'Fork of SMS - prod & test';
+    expect(resume(`claude --resume ${VALID_UUID} --fork-session -n ${title} --model opus`, title))
+      .toBe(clean.replaceAll(TITLE, title));
+    expect(resume(`claude --effort high ${title} -n ${title} --resume ${VALID_UUID}`, title))
+      .toBe(clean.replaceAll(TITLE, title));
+  });
+
+  it('resumes from an old unquoted line that still has its fallback', () => {
+    expect(resume(`claude -n Foo Bar --resume '${VALID_UUID}' || claude -n Foo Bar`)).toBe(clean);
+  });
+});

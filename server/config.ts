@@ -664,9 +664,25 @@ export function appendSessionName(command: string, sessionTitle?: string | null)
   const title = sessionTitle?.replace(CONTROL_CHARS_RE, ' ').trim();
   // No replacement title: leave whatever the command already has untouched.
   if (!title) return command;
-  const stripped = stripClaudeSessionName(command);
+  const stripped = stripClaudeSessionName(command).replace(STRAY_FORK_TITLE_RE, (_, quoted?: string) => quoted ?? '');
   return `${stripped} -n ${quoteSessionTitle(title)}`;
 }
+
+/**
+ * One more word of an unquoted value (a title or prompt as `ps` prints it): anything but the next flag or `--`. A lone
+ * `-` belongs to the value ("SMS - prod"), and so do `&&` and `||`: left behind, the rest of the title would run.
+ */
+export const LOOSE_WORD = String.raw`(?!--?[A-Za-z]|--(?:\s|$))\S+`;
+
+/**
+ * A fork's title loose in the command. Until Dec 24 2026 a resume dropped `--fork-session` together with the `-n`
+ * after it, so `claude` read "Fork" as a prompt, and the broken line was stored and typed again on every restart.
+ * Quoted arguments match first and are put back, so the cut never lands inside one.
+ */
+const STRAY_FORK_TITLE_RE = new RegExp(
+  String.raw`('[^']*'|"(?:[^"\\]|\\.)*")|\s+Fork of(?:\s+${LOOSE_WORD})+`,
+  'g',
+);
 
 /**
  * Strip `-n <value>` / `--name <value>` (and `=` form) from a Claude command,
@@ -681,7 +697,7 @@ export function appendSessionName(command: string, sessionTitle?: string | null)
  * escaped title stranded in the command as loose shell words. The unquoted
  * alternative is kept only to parse LEGACY malformed commands.
  */
-const SESSION_NAME_VALUE = String.raw`(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+(?:\s+(?!-)\S+)*))`;
+const SESSION_NAME_VALUE = String.raw`(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+(?:\s+${LOOSE_WORD})*))`;
 const STRIP_SESSION_NAME_RE = new RegExp(
   String.raw`\s+(?:-n|--name)(?:\s+|=)` + SESSION_NAME_VALUE,
   'g',
