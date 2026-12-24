@@ -132,3 +132,17 @@ describe('round-trip through extract / strip', () => {
     expect(extractSessionName('claude -n KTS Deployment')).toBe('KTS Deployment');
   });
 });
+
+describe('an unquoted stored title, as ps prints it', () => {
+  it('goes whole, so no part of it runs as a shell command', () => {
+    for (const title of ['Build && touch PWNED', 'Build || touch PWNED', 'SMS - prod', 'Exmouth & KTS']) {
+      expect(appendSessionName(`claude --model opus -n ${title}`, title)).toBe(`claude --model opus -n "${title}"`);
+      expect(extractSessionName(`claude -n ${title} --model opus`)).toBe(title);
+    }
+  });
+
+  it('stops at the next flag and at --', () => {
+    expect(stripClaudeSessionName('claude -n foo bar --model opus')).toBe('claude --model opus');
+    expect(stripClaudeSessionName('claude -n foo -- "fix -x bug"')).toBe('claude -- "fix -x bug"');
+  });
+});
