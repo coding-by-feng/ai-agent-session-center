@@ -106,6 +106,7 @@ export const teamsApi = {
   withdraw: (id: string, inviteId: string) => call(`${TEAMS}/${enc(id)}/invites/${enc(inviteId)}`, 'DELETE', null),
   setRole: (id: string, ownerId: string, role: 'admin' | 'member') => call(`${TEAMS}/${enc(id)}/members/${enc(ownerId)}`, 'PUT', null, { role }),
   removeMember: (id: string, ownerId: string) => call(`${TEAMS}/${enc(id)}/members/${enc(ownerId)}`, 'DELETE', null),
+  leave: (id: string) => call(`${TEAMS}/${enc(id)}/leave`, 'POST', null),
   share: (id: string, shared: boolean) => call(`${TEAMS}/${enc(id)}/share`, 'PUT', null, { shared }),
   grants: async (): Promise<TeamGrant[]> => (await call('/api/group-grants', 'GET', GrantsSchema)).grants,
   putGrant: async (grant: TeamGrant): Promise<TeamGrant[]> => (await call('/api/group-grants', 'PUT', GrantsSchema, grant)).grants,

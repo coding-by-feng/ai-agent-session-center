@@ -166,4 +166,17 @@ describe('the local Team routes', () => {
     expect(onTeamClosed).toHaveBeenCalledWith(G);
     expect((await fetch(`${base}/not-a-uuid`, { headers: same })).status).toBe(400);
   });
+
+  it('leaves for this account only, and never for the owner', async () => {
+    const c = client((_m, path) => (path === `/v1/groups/${G}` ? detail({ role: 'member', you: BO }) : {}));
+    const { base, onTeamClosed } = await serve(c);
+    const leave = (url: string) => fetch(`${url}/${G}/leave`, { method: 'POST', headers: same, body: '{}' });
+    expect((await leave(base)).status).toBe(200);
+    expect(c.calls.at(-1)).toEqual(['DELETE', `/v1/groups/${G}/members/${BO}`, undefined]);
+    expect(onTeamClosed).toHaveBeenCalledWith(G);
+    server!.close(); server = null;
+    const own = client(() => detail({ role: 'owner', you: CY }));
+    expect((await leave((await serve(own)).base)).status).toBe(409);
+    expect(own.calls.map(([m]) => m)).toEqual(['GET']);
+  });
 });

@@ -5,5 +5,7 @@
  */
 export const SKILL_NOTE_OP = 'skill_note_op' as const;
 export interface SkillNoteChange { fav?: boolean; tags?: string[]; abbr?: string | null }
-export interface SkillNoteOpMessage { type: typeof SKILL_NOTE_OP; opId: string; key: string; set: SkillNoteChange }
+/** What the caller saw before the change (a phone reads the synced copy): the window refuses when its own differs. */
+export interface SkillNoteSeen { tags: string[]; abbr: string | null }
+export interface SkillNoteOpMessage { type: typeof SKILL_NOTE_OP; opId: string; key: string; set: SkillNoteChange; seen?: SkillNoteSeen }
 export interface SkillNoteOpResult { ok: boolean; error?: string }

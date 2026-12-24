@@ -5,26 +5,27 @@
  */
 import type { Request, Router } from 'express';
 import type { Session } from '../../src/types/session.js';
-import type { IncomingTransferRequest } from '../../src/types/projectTransfer.js';
+import type { IncomingTransferRequest, TransferAsk } from '../../src/types/projectTransfer.js';
 import { bearerSession } from '../authManager.js';
 import { workingProjectPaths } from '../cloud/agentWork.js';
 import { getHostedConfig } from '../hostedConfig.js';
 import { sqliteMobileDeviceStore } from '../mobile/deviceStore.js';
 import { isTailnetAddress } from '../networkInfo.js';
 import { isEncryptedSocket } from '../lanTls.js';
-import { isLocalRequest } from '../requestLocality.js';
+import { mayManageMac } from '../mobile/fullControlGrant.js';
 import { exportAascBundle, importAascBundle } from './aascBundle.js';
 import { createAllowList, createMovedLog, transferDataDir } from './records.js';
 import { createReceiver } from './receiver.js';
 import { createProjectTransferRouter } from './router.js';
 import { createSender } from './sender.js';
+import { createWindowAskRouter, PROJECT_TRANSFER_ASK } from './windowAsk.js';
 
 export const PROJECT_TRANSFER_REQUESTS = 'project_transfer_requests';
 
 export interface ProjectTransferWiring {
   sessions(): Session[];
   /** Send to this computer's own windows only (wsManager.broadcastByLocality with no remote side). */
-  broadcastLocal(message: { type: string; requests: IncomingTransferRequest[] }): void;
+  broadcastLocal(message: { type: string; requests: IncomingTransferRequest[] } | { type: string; ask: TransferAsk }): void;
 }
 
 /** The peer address without an IPv4-mapped prefix. */
@@ -68,7 +69,9 @@ export function createProjectTransferWiring(wiring: ProjectTransferWiring): Rout
     sender,
     receiver,
     moved: createMovedLog(dir),
-    isLocal: (req) => isLocalRequest(req),
+    // This computer, or a phone with Full control on the few routes its table opens (phoneFullResources.ts).
+    isLocal: mayManageMac,
+    windowAsk: createWindowAskRouter({ broadcast: (ask) => wiring.broadcastLocal({ type: PROJECT_TRANSFER_ASK, ask }) }),
     computerOf,
     secureChannel,
   });

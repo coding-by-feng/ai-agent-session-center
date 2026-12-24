@@ -9,6 +9,7 @@
  *     POST   /plan/:id/move-check       → { root, trash: [paths] } or 409 agents_working
  *     DELETE /plan/:id
  *     GET    /moved · POST /moved       the "Moved to …" markers
+ *     /window/*                         a phone's Copy / Move, carried out by the desktop app (windowAsk.ts)
  *   This computer as the TARGET, its owner (loopback only):
  *     GET    /requests                  pending Allows
  *     POST   /requests/:id/allow | /decline
@@ -41,6 +42,8 @@ export interface ProjectTransferRouterDeps {
   computerOf(req: Request): { id: string; label: string } | null;
   /** Did the request arrive over Tailscale, or this server's hosted HTTPS front? */
   secureChannel(req: Request): boolean;
+  /** Copy / Move asked from a phone and carried out by the desktop app's window (windowAsk.ts). */
+  windowAsk?: Router;
   /** The computers allowed to send here (the owner's `aasc-server transfers`, or a dashboard). */
   allowed?: { list(): { computerId: string; label: string; allowedAt: number }[]; forget(computerId: string): boolean };
 }
@@ -128,6 +131,7 @@ export function createProjectTransferRouter(deps: ProjectTransferRouterDeps): Ro
       return null;
     }),
   );
+  if (deps.windowAsk) local.use('/window', deps.windowAsk);
   local.get('/requests', (_req, res) => send(res, () => deps.receiver.requests()));
   local.post('/requests/:id/:answer', (req, res) =>
     send(res, () => {

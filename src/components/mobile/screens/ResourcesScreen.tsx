@@ -11,11 +11,11 @@
  * tab again; the Mac reads AASC Cloud and git for Projects at most every 10 s.
  */
 import { lazy, Suspense, useCallback, useEffect, useRef } from 'react';
-import { EmptyState, Screen, SegmentedControl } from '../kit';
+import { EmptyState, ListRow, ListSection, Screen, SegmentedControl } from '../kit';
 import { RefreshIcon } from '../phoneIcons';
 import { usePhoneNavStore } from '@/stores/phoneNavStore';
 import { usePullToRefresh, type PullPhase } from '@/hooks/usePullToRefresh';
-import { RESOURCES_TABS, resourcesPath, type ResourcesTab } from '@/lib/chat/phoneRoutes';
+import { RESOURCES_ALL_PATH, RESOURCES_TABS, resourcesPath, type ResourcesTab } from '@/lib/chat/phoneRoutes';
 import { RESOURCES_TAB_LABELS } from '@/lib/chat/phoneResourcesModel';
 import styles from '@/styles/modules/mobile/Cloud.module.css';
 import resourceStyles from '@/styles/modules/mobile/Resources.module.css';
@@ -35,6 +35,7 @@ export type RegisterRefresh = (refresh: (() => Promise<void>) | null) => void;
 export default function ResourcesScreen({ tab }: { tab: ResourcesTab }) {
   const pop = usePhoneNavStore((s) => s.pop);
   const replace = usePhoneNavStore((s) => s.replace);
+  const push = usePhoneNavStore((s) => s.push);
   const refreshRef = useRef<(() => Promise<void>) | null>(null);
   const register = useCallback<RegisterRefresh>((refresh) => {
     refreshRef.current = refresh;
@@ -74,6 +75,14 @@ export default function ResourcesScreen({ tab }: { tab: ResourcesTab }) {
             </span>
           )}
         </div>
+        <ListSection label="All of Resources">
+          <ListRow
+            title="Manage resources"
+            subtitle="Everything the Mac’s Resources page does"
+            chevron
+            onClick={() => push(RESOURCES_ALL_PATH)}
+          />
+        </ListSection>
         <div className={resourceStyles.tabs}>
           <SegmentedControl
             label="Show"

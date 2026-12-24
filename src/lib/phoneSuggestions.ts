@@ -182,7 +182,7 @@ export function fetchPhoneSkillNotes(now = Date.now()): Promise<SkillNotes> {
   return request;
 }
 
-/** Tests only: forget the cached answer. */
+/** Forget the cached answer: a note was just changed (and tests). */
 export function resetPhoneSkillNotesCache(): void {
   cache = null;
   inflight = null;

@@ -49,7 +49,8 @@ const changeSchema = z
   })
   .refine((c) => c.fav !== undefined || c.tags !== undefined || c.abbr !== undefined, { message: 'nothing to change' });
 
-const opSchema = z.strictObject({ agent: AGENT, name: NAME, set: changeSchema });
+const seenSchema = z.strictObject({ tags: z.array(TAG).max(MAX_TAGS), abbr: ABBR.nullable() });
+const opSchema = z.strictObject({ agent: AGENT, name: NAME, set: changeSchema, seen: seenSchema.optional() });
 const keepAwakeSchema = z.strictObject({ on: z.boolean() });
 const resultSchema = z.object({ ok: z.boolean(), error: z.string().max(2_000).optional() });
 
@@ -194,7 +195,9 @@ export function createSkillNoteOpsRouter(deps: SkillNoteOpsDeps): Router {
       return;
     }
     const key = `${op.data.agent}:${op.data.name}`;
-    await carryOut(res, SKILL_NOTE_OP, (opId) => ({ type: SKILL_NOTE_OP, opId, key, set: op.data.set }));
+    await carryOut(res, SKILL_NOTE_OP, (opId) => ({
+      type: SKILL_NOTE_OP, opId, key, set: op.data.set, ...(op.data.seen ? { seen: op.data.seen } : {}),
+    }));
   });
 
   router.post('/keep-awake/ops', async (req: Request, res: Response) => {

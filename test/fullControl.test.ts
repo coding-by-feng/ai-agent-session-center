@@ -431,6 +431,12 @@ it('drops a file still coming in when the phone is locked, and nothing else', ()
 it('names what each change is, for the Mac’s list', () => {
   const quiet = PHONE_FULL_ROUTES.filter((r) => !r.action && !r.method.test('GET')).map((r) => r.path.source.replaceAll('\\', ''));
   // Steps of something already listed, a list of tmux sessions, and typing (shellLines.ts lists the commands).
-  expect(quiet).toEqual(['^/terminals/[^/]+/write/?$', '^/terminals/[^/]+/write/?$', '^/files/uploads/[^/]+/complete/?$', '^/tmux-sessions/?$']);
+  expect(quiet).toEqual(['^/terminals/[^/]+/write/?$', '^/terminals/[^/]+/write/?$', '^/files/uploads/[^/]+/complete/?$', '^/tmux-sessions/?$',
+    // RESOURCES: looking again, a review before its run, a job's own buttons, and measuring that is thrown away.
+    '^/resources/scan/?$', '^/resources/cloud/recheck/?$', '^/resources/cloud/(?:publish-plans|install-plans)/?$',
+    '^/resources/cloud/jobs/[^/]+/(?:cancel|retry)/?$', '^/resources/cloud/projects/[^/]+/(?:check|meta)/?$',
+    '^/resources/cloud/projects/jobs/[^/]+/(?:resources-plan|retry-resources)/?$', '^/resources/sync/devices/[^/]+/pulls/?$',
+    '^/resources/sync/(?:links/[^/]+/compare|pulls/[^/]+/cancel|runs/[^/]+/decisions|runs/[^/]+/cancel)/?$',
+    '^/project-transfer/plan/[^/]+/?$', '^/project-transfer/window/transfers/[^/]+/cancel/?$']);
   expect(fullRouteFor({ method: 'GET', query: {}, body: undefined } as never, '/nothing', { sharedProjectPaths: () => [], isOpsTerminal: () => false })).toBeNull();
 });

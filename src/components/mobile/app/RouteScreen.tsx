@@ -23,6 +23,8 @@ const InfoPageScreen = lazy(() => import('../screens/info/InfoPageScreen'));
 const GalleryScreen = lazy(() => import('../screens/GalleryScreen'));
 const DiffScreen = lazy(() => import('../screens/DiffScreen'));
 const ResourcesScreen = lazy(() => import('../screens/ResourcesScreen'));
+const ResourcesAllScreen = lazy(() => import('../screens/ResourcesAllScreen'));
+const TeamsScreen = lazy(() => import('../screens/TeamsScreen'));
 const ResourceItemScreen = lazy(() => import('../screens/ResourceItemScreen'));
 const ProjectItemScreen = lazy(() => import('../screens/ProjectItemScreen'));
 
@@ -40,6 +42,7 @@ export default function RouteScreen({ path }: { path: string }) {
   if (route.kind === 'session') return <SessionScreen sessionId={route.sessionId} segment={route.segment} />;
   if (route.kind === 'diff') return <DiffScreen sessionId={route.sessionId} fileIndex={route.fileIndex} />;
   if (route.kind === 'resources') return <ResourcesScreen tab={route.tab} />;
+  if (route.kind === 'resources-all') return <ResourcesAllScreen />;
   if (route.kind === 'resource-item') return <ResourceItemScreen id={route.id} />;
   if (route.kind === 'project-item') return <ProjectItemScreen id={route.id} />;
   if (route.kind === 'session-info') {
@@ -64,6 +67,7 @@ export default function RouteScreen({ path }: { path: string }) {
     case 'phone': return <ThisPhoneScreen />;
     // About folded into This phone (Oct 20 2026); an old link lands there.
     case 'about': return <ThisPhoneScreen />;
+    case 'teams': return <TeamsScreen />;
     case 'gallery': return <GalleryScreen />;
     default: return <LibraryScreen page={route.page} />;
   }

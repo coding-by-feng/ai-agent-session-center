@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { isNativeMobileApp } from '@/lib/platform';
 import Button from '@/components/ui/Button';
 import { buttonClass } from '@/components/ui/buttonClass';
 import Chip, { type ChipTone } from '@/components/ui/Chip';
@@ -182,7 +183,7 @@ export default function CloudJob({
             Open project
           </a>
         )}
-        {job.kind === 'download' && job.state === 'complete' && !zipSaved && (
+        {job.kind === 'download' && job.state === 'complete' && !zipSaved && !isNativeMobileApp() && (
           <Button
             disabled={action.busy || !action.enabled || !owned}
             onClick={() =>

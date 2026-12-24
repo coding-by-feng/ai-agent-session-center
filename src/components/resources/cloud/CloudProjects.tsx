@@ -11,6 +11,7 @@
  * one at a time per project (useProjectMeta.ts). A folder Sources knows can also sync with an SSH
  * server (Project Sync, Oct 31 2026; useSyncCards.tsx).
  */
+import { isNativeMobileApp } from '@/lib/platform';
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type {
   GithubAccounts,
@@ -519,7 +520,7 @@ export default function CloudProjects({
                     key={j.job.id}
                     job={j.job}
                     owned={j.generation === session.status.connection?.generation}
-                    openUrl={locals[row.project.id]?.openUrl}
+                    openUrl={isNativeMobileApp() ? null : locals[row.project.id]?.openUrl}
                     onChange={(next) => jobChanged(next, j)}
                   />
                 ))}

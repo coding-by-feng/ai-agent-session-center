@@ -26,6 +26,7 @@ import {
   tagsInUse,
   validateAbbr,
 } from '@/lib/skillNotes';
+import { isNativeMobileApp } from '@/lib/platform';
 import Button from '@/components/ui/Button';
 import CloudAliasControls from './CloudAliasControls';
 import IconButton from '@/components/ui/IconButton';
@@ -39,7 +40,8 @@ export function FavToggle({ resource }: { resource: ResourceSummary }) {
   const fav = useSkillNotesStore((s) => s.notes[key]?.fav ?? false);
   const toggleFav = useSkillNotesStore((s) => s.toggleFav);
   const ready = useSkillNotesStore((s) => s.ready);
-  if (!isNotable(resource)) return null;
+  // The phone changes notes on the Notes tab (PhoneSkillNotes): this store is this browser's own.
+  if (!isNotable(resource) || isNativeMobileApp()) return null;
   return (
     <IconButton
       className={styles.favToggle}

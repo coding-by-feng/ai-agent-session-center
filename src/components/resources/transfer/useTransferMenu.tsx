@@ -1,21 +1,21 @@
 /**
  * useTransferMenu — a Projects row's part of Copy / Move to another computer (Nov 27 2026): two
  * ⋯ menu items, the "Moved to …" line a Move left here, and the dialog (its own chunk, loaded on
- * first open). Desktop app (Full) only, and only for a folder on this computer.
+ * first open). The Full desktop app and the phone app only (lib/transferHost.ts), and only for a folder on this computer.
  */
 import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { TransferMode } from '@/types/projectTransfer';
 import type { MenuItem } from '@/components/ui/Menu';
-import { IS_LITE } from '@/lib/edition';
+import { transferHost } from '@/lib/transferHost';
 import { movedLine } from '@/lib/projectTransferFormat';
 import { refreshMoved, useMovedProject } from './movedProjects';
 
 const TransferDialog = lazy(() => import('./TransferDialog'));
 
-/** Electron main can send a project (the Full desktop app). */
+/** The Full desktop app sends a project itself; the phone app asks the Mac's window to. */
 export function canTransferProjects(): boolean {
-  return !IS_LITE && typeof window.electronAPI?.remotes?.projectTransferStart === 'function';
+  return transferHost() !== null;
 }
 
 export interface TransferMenu {

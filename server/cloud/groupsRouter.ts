@@ -13,6 +13,7 @@
  *   DELETE /:id/invites/:inviteId             (admins)
  *   PUT    /:id/members/:ownerId              { role: admin | member } (owner)
  *   DELETE /:id/members/:ownerId              remove someone, or leave (this account)
+ *   POST   /:id/leave                         leave (this account, not the owner)
  *   PUT    /:id/share                         { shared }: share THIS computer with the team, or stop
  *   POST   /:id/machines/:deviceId/ticket     { clientKey } → a member ticket to that team computer
  *
@@ -156,6 +157,22 @@ export function createGroupsRouter(deps: GroupsRoutesDeps, sameOrigin: (req: Req
       // that team's member devices here too. Removing someone else changes nothing here until the reconcile.
       if ((await listGroups(deps.cloud.client)).every((g) => g.id !== id)) deps.onTeamClosed?.(id);
     });
+  });
+
+  // Leaving names nobody: a phone with Full control may leave a team, never remove someone else from one.
+  router.post('/:id/leave', jsonOnly, async (req, res) => {
+    const id = param(req, res, 'id');
+    if (!id || !connected(res)) return;
+    try {
+      const { you, role } = await getGroup(deps.cloud.client, id);
+      if (role === 'owner') return fail(res, 409, 'owner', 'You own this team. Delete it on the Mac instead.');
+      if (!you) return fail(res, 409, 'unsupported', 'Leave this team on the computer that runs AASC.');
+      await removeMember(deps.cloud.client, id, you);
+      deps.onTeamClosed?.(id);
+      res.json({ success: true, data: {} });
+    } catch (error) {
+      cloudFailure(res, error);
+    }
   });
 
   router.put('/:id/share', jsonOnly, async (req, res) => {

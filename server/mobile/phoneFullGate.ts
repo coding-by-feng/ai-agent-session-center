@@ -7,7 +7,7 @@
 //   open      go on: the request carries the Full-control mark (fullControlGrant.ts), and once it succeeded the
 //             Mac's list says what was done
 
-import type { Request, Response } from 'express';
+import type { Request, RequestHandler, Response } from 'express';
 import log from '../logger.js';
 import { isSameOriginWrite } from '../resourceRouter.js';
 import type { FullControl } from './fullControl.js';
@@ -79,5 +79,14 @@ export function createPhoneFullGate(deps: PhoneFullGateDeps): PhoneFullGate {
     grantFullControl(req);
     holdWhileOpen(phone, req, res);
     return 'open';
+  };
+}
+
+/** The gate for a router mounted beside the phone's own (`/api<prefix>`): a phone's other requests get that router's own refusal. */
+export function createPhoneFullMount(gate: PhoneFullGate, phoneOf: (req: Request) => string | null) {
+  return (prefix: string): RequestHandler => (req, res, next) => {
+    const phone = phoneOf(req);
+    if (phone && gate(phone, req, res, `${prefix}${req.path === '/' ? '' : req.path}`) === 'answered') return;
+    next();
   };
 }

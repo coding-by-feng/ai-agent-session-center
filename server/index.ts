@@ -143,7 +143,8 @@ import { cloudJsonParser } from './cloud/router.js';
 import { workingProjectPaths } from './cloud/agentWork.js';
 import { createProjectTransferWiring, secureChannel } from './projectTransfer/wiring.js';
 import { createFullControlWiring } from './mobile/fullControlWiring.js';
-import { createPhoneFullGate } from './mobile/phoneFullGate.js';
+import { mayManageMac } from './mobile/fullControlGrant.js';
+import { createPhoneFullGate, createPhoneFullMount } from './mobile/phoneFullGate.js';
 import { phoneMayAttachTmux } from './mobile/phoneTmux.js';
 import { createPeerControlWiring } from './peerControl/wiring.js';
 import { createComputersWiring } from './computersRouter.js';
@@ -1013,9 +1014,35 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
   let resourceCatalog: ResourceCatalogService | null = null;
   let getCloudJobs: (() => Promise<ResourceJobs>) | null = null;
   let getCloudProjects: (() => Promise<ProjectJobs>) | null = null;
+  // Local sessions only: an SSH session's project path names a folder on
+  // another machine, and must not unlock the same path on this disk.
+  const sharedProjectPaths = (): string[] =>
+    Object.values(filterVisibleSessions(false, getAllSessions()))
+      .filter((s) => (s.sshHost || 'localhost') === 'localhost')
+      .map((s) => s.projectPath)
+      .filter(Boolean);
+  const phoneMayAttachLocalTmux = (name: string): boolean => phoneMayAttachTmux(
+    name,
+    localTmuxHolders().map((h) => ({ name: h.name, sessionId: h.sessionId ?? getSessionIdByTerminalId(h.terminalId) })),
+    (sessionId) => canSeeSession(false, getSession(sessionId)),
+  );
+  app.locals.phoneMayAttachTmux = phoneMayAttachLocalTmux;
+  const phoneFullGate = createPhoneFullGate({
+    control: fullControl.control,
+    isEncrypted: secureChannel,
+    sharedProjectPaths,
+    isOpsTerminal,
+    foregroundProcess: getForegroundProcess,
+    enabledClis: () => config.enabledClis ?? [],
+    mayAttachTmux: phoneMayAttachLocalTmux,
+  });
+  const phoneOf = (req: express.Request): string | null => getTokenDeviceId(extractToken(req));
+  // RESOURCES and Copy / Move answer this Mac alone; a phone reaches them only through the Full-control table.
+  const phoneFullMount = createPhoneFullMount(phoneFullGate, phoneOf);
   // Skill/command uses for the Library (Oct 23 2026): typed prompts + Claude's Skill calls, 90 days.
   const resourceUsage = createResourceUsage({ prompts: getPromptUsesSince, skillCalls: getSkillCallsSince });
-  app.use('/api/resources', authMiddleware, createResourceRouter({
+  app.use('/api/resources', authMiddleware, phoneFullMount('/resources'), createResourceRouter({
+    isLocalRequest: mayManageMac,
     usageCounts: () => resourceUsage.counts(),
     onCatalogReady: (catalog) => { resourceCatalog = catalog; },
     sessionProjectPaths: () =>
@@ -1076,31 +1103,9 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
   // -- Protected API routes --
   // A paired phone gets a narrower set than a password sign-in (AASC-28):
   // shared sessions, a known project to launch in, read-only project files.
-  // Local sessions only: an SSH session's project path names a folder on
-  // another machine, and must not unlock the same path on this disk.
-  const sharedProjectPaths = (): string[] =>
-    Object.values(filterVisibleSessions(false, getAllSessions()))
-      .filter((s) => (s.sshHost || 'localhost') === 'localhost')
-      .map((s) => s.projectPath)
-      .filter(Boolean);
-  const phoneMayAttachLocalTmux = (name: string): boolean => phoneMayAttachTmux(
-    name,
-    localTmuxHolders().map((h) => ({ name: h.name, sessionId: h.sessionId ?? getSessionIdByTerminalId(h.terminalId) })),
-    (sessionId) => canSeeSession(false, getSession(sessionId)),
-  );
-  app.locals.phoneMayAttachTmux = phoneMayAttachLocalTmux;
-  const phoneFullGate = createPhoneFullGate({
-    control: fullControl.control,
-    isEncrypted: secureChannel,
-    sharedProjectPaths,
-    isOpsTerminal,
-    foregroundProcess: getForegroundProcess,
-    enabledClis: () => config.enabledClis ?? [],
-    mayAttachTmux: phoneMayAttachLocalTmux,
-  });
   const phoneProfile = createPhoneProfile({
     full: phoneFullGate,
-    phoneOf: (req) => getTokenDeviceId(extractToken(req)),
+    phoneOf,
     sharedProjectPaths,
     knownProjectPaths: listKnownProjects,
     isOpsTerminal,
@@ -1240,7 +1245,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     sink: () => getPushSink() ?? phoneCloud.pushSink(), onError: (message) => log.warn('push', message),
   });
   // A central's skill-note change or keep-awake switch, carried out by the workspace writer's window on this Mac.
-  const skillNoteOps = createSkillNoteOpsWiring(presence, { isLocal: isLocalRequest, clientId: clientIdFromRequest, isPhone: isPairedPhoneClient, sendToClient: sendToClientId });
+  const skillNoteOps = createSkillNoteOpsWiring(presence, { isLocal: mayManageMac, clientId: clientIdFromRequest, isPhone: isPairedPhoneClient, sendToClient: sendToClientId });
   // Memory per session and idle sleep (Oct 28 2026): which session holds what, and an opt-in sweep that
   // closes the terminals of long-idle sessions (their cards stay; opening one resumes it). This Mac only.
   const sessionMemory = createSessionMemory({
@@ -1295,7 +1300,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
   if (hosted) app.use('/api/workspace/continuation', authMiddleware, phoneProfile, createHostedContinuationRouter(hosted, (_req, id) => canSeeSession(false, getSession(id))));
   // Copy / Move a project to another computer (docs/plans/project-transfer.md). Its own gates: loopback for this
   // computer's routes, a paired computer's Bearer session over Tailscale or HTTPS for /incoming.
-  app.use('/api/project-transfer', authMiddleware, createProjectTransferWiring({
+  app.use('/api/project-transfer', authMiddleware, phoneFullMount('/project-transfer'), createProjectTransferWiring({
     sessions: () => Object.values(getAllSessions()),
     broadcastLocal: (message) => broadcastByLocality(message, null),
   }));

@@ -6,6 +6,7 @@
  * origin is not on GitHub or that AASC won't read (it says why). The last two only open, but any
  * of them can sync with a server (Project Sync, Oct 31 2026): its ⋯ menu, then a Sync button.
  */
+import { isNativeMobileApp } from '@/lib/platform';
 import type { ProjectViewMode } from '@/stores/uiStore';
 import Menu, { type MenuItem } from '@/components/ui/Menu';
 import { MoreActionsIcon } from '@/components/ui/icons';
@@ -49,7 +50,8 @@ export default function ProjectFolderRow({
   const { folder, state, project } = row;
   const status = folderStatus(state, folder.blocked);
   const name = folderName(folder.path);
-  const openUrl = `/project-browser?path=${encodeURIComponent(folder.path)}`;
+  // The Mac's own page: a phone would open it signed out, in its browser.
+  const openUrl = isNativeMobileApp() ? null : `/project-browser?path=${encodeURIComponent(folder.path)}`;
   const hint =
     state === 'unlinked' && project
       ? alike > 1
@@ -63,7 +65,7 @@ export default function ProjectFolderRow({
   const openSync = sync?.menuItems.find((i) => i.id === 'sync')?.onSelect;
   const transfer = useTransferMenu(folder.path, openSync);
   const items: MenuItem[] = [
-    ...(status.primary !== 'open'
+    ...(openUrl && status.primary !== 'open'
       ? [
           {
             kind: 'action' as const,

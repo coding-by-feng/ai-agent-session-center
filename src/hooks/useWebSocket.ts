@@ -328,6 +328,12 @@ export function useWebSocket(token: string | null): WsClient | null {
           break;
         }
 
+        // A phone with Full control copies or moves a project: only the desktop app's window can send one.
+        case 'project_transfer_ask': {
+          void import('@/lib/transferAsks').then((m) => m.handleTransferAsk(msg.ask));
+          break;
+        }
+
         // Another device asked for a room change; only the Mac's main window applies it.
         case 'room_op': {
           handleRoomOpMessage(msg);

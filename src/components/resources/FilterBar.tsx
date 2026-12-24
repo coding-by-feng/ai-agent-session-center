@@ -8,6 +8,7 @@
 import { useMemo } from 'react';
 import type { ResourceProject } from '@/types/resources';
 import type { AgentFilter, ResourceViewParams, ScopeFilter } from '@/lib/resourceFilters';
+import { isNativeMobileApp } from '@/lib/platform';
 import Button from '@/components/ui/Button';
 import { HeartIcon } from '@/components/ui/icons';
 import Field from '@/components/ui/Field';
@@ -147,9 +148,12 @@ export default function FilterBar({
             />
           </Field>
         )}
-        <Button pressed={favOnly} icon={<HeartIcon filled={favOnly} />} onClick={onFav}>
-          Favourites
-        </Button>
+        {/* These notes are this browser's own; the phone's More → Resources shows the Mac's. */}
+        {!isNativeMobileApp() && (
+          <Button pressed={favOnly} icon={<HeartIcon filled={favOnly} />} onClick={onFav}>
+            Favourites
+          </Button>
+        )}
         <Menu
           label="More filters"
           triggerLabel={moreOn > 0 ? `More filters, ${moreOn} on` : 'More filters'}

@@ -180,3 +180,13 @@
   font-size: 13px;
   overflow-wrap: break-word;
 }
+
+/* Manage resources (ResourcesAllScreen.tsx): the Mac's page, filling the screen under the nav bar. */
+.everything {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+}
+.everything > * { flex: 1; min-height: 0; }

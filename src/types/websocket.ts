@@ -13,7 +13,7 @@ import type { Session } from './session.js';
 import type { TeamSerialized } from './team.js';
 import type { Room, RoomOp } from './room.js';
 import type { CliUpdateMessage } from './cliVersions.js';
-import type { IncomingTransferRequest } from './projectTransfer.js';
+import type { IncomingTransferRequest, TransferAsk } from './projectTransfer.js';
 import type { AlertsUpdateMessage } from './alert.js';
 import type { NotificationsUpdatePayload } from './notification.js';
 import type { QueueItemSend } from './queue.js';
@@ -294,7 +294,14 @@ export interface ProjectTransferRequestsMessage {
   requests: IncomingTransferRequest[];
 }
 
+/** A phone's Copy / Move, for this computer's own windows: one of them carries it out (src/lib/transferAsks.ts). */
+export interface ProjectTransferAskMessage {
+  type: 'project_transfer_ask';
+  ask: TransferAsk;
+}
+
 export type ServerMessage =
+  | ProjectTransferAskMessage
   | ProjectTransferRequestsMessage
   | CliUpdateMessage
   | QueueSentMessage

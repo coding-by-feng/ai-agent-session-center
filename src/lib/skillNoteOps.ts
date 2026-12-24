@@ -27,7 +27,7 @@
  */
 import { MAX_TAGS, normalizeTag, resourceNoteKey, isNotable, validateAbbr, type SkillNotes, type AbbrCheck } from '@/lib/skillNotes';
 import { isRoomWriter } from '@/lib/roomSync';
-import type { SkillNoteChange, SkillNoteOpMessage, SkillNoteOpResult } from '@/types/skillNoteOps';
+import type { SkillNoteChange, SkillNoteSeen, SkillNoteOpMessage, SkillNoteOpResult } from '@/types/skillNoteOps';
 
 /** How long a keep-awake op waits for this window's settings to load: inside the route's 5 s wait. */
 export const SETTINGS_LOAD_WAIT_MS = 3_000;
@@ -80,6 +80,19 @@ function onlyClears(set: SkillNoteChange, note: SkillNotes[string] | undefined):
   return set.tags === undefined || set.tags.every((tag) => note.tags.includes(tag));
 }
 
+/** Does the note still hold what the caller saw? A change made from an old or missing copy would drop tags. */
+function sameAsSeen(note: SkillNotes[string] | undefined, seen: SkillNoteSeen): boolean {
+  const held = note?.tags ?? [];
+  return held.length === seen.tags.length && held.every((t) => seen.tags.includes(t)) && (note?.abbr ?? null) === seen.abbr;
+}
+
+/** The `seen` of a message, null when it isn't one. */
+function readSeen(raw: unknown): SkillNoteSeen | null {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  if (!Array.isArray(r.tags) || !r.tags.every((t): t is string => typeof t === 'string')) return null;
+  return r.abbr === null || typeof r.abbr === 'string' ? { tags: [...r.tags], abbr: r.abbr } : null;
+}
+
 async function applyChange(msg: SkillNoteOpMessage, deps: SkillNoteOpDeps): Promise<SkillNoteOpResult> {
   const { key, set } = msg;
   const store = () => deps.store.getState();
@@ -87,6 +100,8 @@ async function applyChange(msg: SkillNoteOpMessage, deps: SkillNoteOpDeps): Prom
 
   const tags = set.tags === undefined ? undefined : wantedTags(set.tags);
   if (tags === null) return refused('bad-tags');
+
+  if (msg.seen && !sameAsSeen(store().notes[key], msg.seen)) return refused('changed');
 
   const clearing = onlyClears(set, store().notes[key]);
   let realNames: ReadonlySet<string>;
@@ -192,7 +207,8 @@ export async function handleSkillNoteOpMessage(msg: unknown, deps?: SkillNoteOpD
   if (typeof m.opId !== 'string' || m.opId === '') return;
   const resolved = deps ?? (await defaultDeps());
   const set = readChange(m.set);
-  if (!isNoteKey(m.key) || set === null) {
+  const seen = m.seen === undefined ? undefined : readSeen(m.seen);
+  if (!isNoteKey(m.key) || set === null || seen === null) {
     try {
       await resolved.post(`/api/skill-notes/ops/${encodeURIComponent(m.opId)}/result`, refused('bad-op'));
     } catch {
@@ -200,7 +216,7 @@ export async function handleSkillNoteOpMessage(msg: unknown, deps?: SkillNoteOpD
     }
     return;
   }
-  await applySkillNoteOp({ type: 'skill_note_op', opId: m.opId, key: m.key, set }, resolved);
+  await applySkillNoteOp({ type: 'skill_note_op', opId: m.opId, key: m.key, set, ...(seen ? { seen } : {}) }, resolved);
 }
 
 // ---------------------------------------------------------------------------

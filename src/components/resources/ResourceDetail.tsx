@@ -48,6 +48,8 @@ import ConfigDetail from './ConfigDetail';
 import ResourceCompare from './ResourceCompare';
 import { UninstallAction } from './UninstallControls';
 import SkillNotes, { FavToggle } from './SkillNotes';
+import PhoneSkillNotes from './PhoneSkillNotes';
+import { isNativeMobileApp } from '@/lib/platform';
 import ResourceUsageFacts from './ResourceUsageFacts';
 import HeaderTags from './HeaderTags';
 import type { LibraryUsage } from './useResourceUsage';
@@ -193,7 +195,7 @@ function DetailHeader({
         </div>
       )}
       {/* Tags right here (Dec 2 2026): before, only the NOTES tab could add one. */}
-      <HeaderTags resource={summary} />
+      {!isNativeMobileApp() && <HeaderTags resource={summary} />}
       <ShortcutRows summary={summary} shortcuts={shortcuts} onSelect={onSelect} />
     </header>
   );
@@ -373,7 +375,9 @@ function DetailBody({ id, detail, summary, byId, projectsById, realNames, tab: w
         {active === 'preview' && <Preview detail={detail} />}
         {active === 'files' && <FilesView id={id} files={detail.files ?? []} />}
         {active === 'compare' && <ResourceCompare id={id} options={compareOptions} />}
-        {active === 'notes' && realNames && <SkillNotes resource={summary} realNames={realNames} />}
+        {active === 'notes' && realNames && (isNativeMobileApp()
+          ? <PhoneSkillNotes resource={summary} />
+          : <SkillNotes resource={summary} realNames={realNames} />)}
       </div>
       {detail.findings.length > 0 && <FindingsList findings={detail.findings} />}
     </>

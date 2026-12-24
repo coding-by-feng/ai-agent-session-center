@@ -9,6 +9,10 @@ import type {
   MovedProject,
   TransferOptions,
   TransferPlanInfo,
+  TransferProgress,
+  TransferStartArgs,
+  TransferTarget,
+  WindowTransfer,
 } from '@/types/projectTransfer';
 
 /** A refusal with the server's sentence and, when it gave one, its code. */
@@ -64,4 +68,16 @@ export const projectTransferApi = {
   decline: (id: string) => request<null>(`/requests/${enc(id)}/decline`, post()),
   /** The markers a Move left on this computer. */
   moved: () => request<MovedProject[]>('/moved'),
+};
+
+/** Copy / Move from a phone, carried out by the Mac's AASC window (server/projectTransfer/windowAsk.ts). */
+export const windowTransferApi = {
+  computers: () => request<TransferTarget[]>('/window/computers'),
+  start: (args: TransferStartArgs) => request<null>('/window/transfers', post(args)),
+  read: (id: string) => request<WindowTransfer>(`/window/transfers/${enc(id)}`),
+  cancel: (id: string, discard: boolean) => request<null>(`/window/transfers/${enc(id)}/cancel`, post({ discard })),
+  // The window's side.
+  claim: (askId: string) => request<true>(`/window/asks/${enc(askId)}/claim`, post()),
+  answer: (askId: string, result: unknown) => request<null>(`/window/asks/${enc(askId)}/answer`, post({ result })),
+  progress: (transferId: string, progress: TransferProgress | null) => request<null>('/window/progress', post({ transferId, progress })),
 };

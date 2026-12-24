@@ -98,6 +98,13 @@ describe('applySkillNoteOp', () => {
     expect(store.getState().notes[KEY]?.tags).toEqual([]);
   });
 
+  it('is refused when the note is not what the caller saw', async () => {
+    const store = fakeStore({ [KEY]: { fav: false, tags: ['mine'] } });
+    expect(await applySkillNoteOp(op({ tags: ['new'] }, { seen: { tags: [], abbr: null } }), deps(store))).toEqual({ ok: false, error: 'changed' });
+    expect(store.getState().notes[KEY].tags).toEqual(['mine']);
+    expect(await applySkillNoteOp(op({ tags: ['mine', 'new'] }, { seen: { tags: ['mine'], abbr: null } }), deps(store))).toMatchObject({ ok: true });
+  });
+
   it('a tag that cannot be kept is refused before anything changes', async () => {
     const store = fakeStore({ [KEY]: { fav: false, tags: ['a'] } });
     const result = await applySkillNoteOp(op({ fav: true, tags: ['***'] }), deps(store));

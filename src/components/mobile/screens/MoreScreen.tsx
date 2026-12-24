@@ -4,6 +4,7 @@
  *   (Call AASC moved to the Sessions title bar on Nov 22 2026)
  *   LIBRARY     History · Prompt Trace (on the Mac itself) · Saved prompts · Review · Agenda
  *   RESOURCES   Resources: the desktop's Library and Projects, through the Mac (plan 16)
+ *   CLOUD       Teams (Dec 24 2026; needs Full control)
  *   SETTINGS    Appearance · Notifications · Voice · Translation · Advanced
  *   THIS PHONE  the paired Mac and how this phone reaches it; lock and unpair; AASC's
  *               version (About folded in here, Oct 20 2026); in the app, Switch AASC → the
@@ -58,6 +59,9 @@ export default function MoreScreen() {
       </ListSection>
       <ListSection header="Resources">
         <ListRow title={RESOURCES_ENTRY.title} subtitle={RESOURCES_ENTRY.subtitle} chevron onClick={() => push(resourcesPath())} />
+      </ListSection>
+      <ListSection header="Cloud">
+        <ListRow title="Teams" subtitle="Create, join or leave a team" chevron onClick={() => push(morePath('teams'))} />
       </ListSection>
       <ListSection header="Settings">
         <SettingsRows />

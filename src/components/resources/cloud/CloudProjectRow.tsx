@@ -6,6 +6,7 @@
  * touches a folder. Each "…" opens a small panel under the row. A checkout here can also sync
  * with a server (Project Sync, Oct 31 2026): "Sync with a server…", then a Sync button.
  */
+import { isNativeMobileApp } from '@/lib/platform';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type {
   GithubAccounts,
@@ -114,7 +115,7 @@ export default function CloudProjectRow({
       ? [{ value: chosen, label: `${chosen} (signed out)` }]
       : []),
   ];
-  const openUrl = local?.openUrl ?? null;
+  const openUrl = isNativeMobileApp() ? null : local?.openUrl ?? null; // The Mac's own page.
   // "Sync with a server…" doubles as the way out when the folder already exists on the other computer.
   const openSync = sync?.menuItems.find((i) => i.id === 'sync')?.onSelect;
   const transfer = useTransferMenu(path, openSync);

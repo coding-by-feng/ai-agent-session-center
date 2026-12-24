@@ -40,7 +40,7 @@ export type SessionSegment = (typeof SESSION_SEGMENTS)[number];
 export const MORE_PAGES = [
   'history', 'prompts', 'saved-prompts', 'review', 'agenda', 'days',
   'settings', 'appearance', 'accounts', 'notifications', 'translation', 'advanced',
-  'phone', 'about', 'gallery',
+  'phone', 'about', 'gallery', 'teams',
 ] as const;
 export type MorePage = (typeof MORE_PAGES)[number];
 
@@ -65,6 +65,8 @@ export type PhoneRoute =
   | { kind: 'more'; page: MorePage }
   /** More → Resources on one of its tabs (plan 16). */
   | { kind: 'resources'; tab: ResourcesTab }
+  /** Resources → Everything: the Mac's own page (Dec 24 2026, Full control). */
+  | { kind: 'resources-all' }
   /** One Library resource, by its catalog id (plan 16). */
   | { kind: 'resource-item'; id: string }
   /** One project saved to AASC Cloud, by its cloud id (Nov 2 2026). */
@@ -118,6 +120,9 @@ export function resourcesPath(tab: ResourcesTab = 'library'): string {
   return tab === 'library' ? '/more/resources' : `/more/resources/${tab}`;
 }
 
+/** The Mac's whole RESOURCES page, over the Library. */
+export const RESOURCES_ALL_PATH = '/more/resources/all';
+
 /** One Library resource (plan 16). */
 export function resourceItemPath(id: string): string {
   return `/more/resources/item/${id}`;
@@ -134,6 +139,7 @@ export function phonePath(route: PhoneRoute): string {
   if (route.kind === 'diff') return diffPath(route.sessionId, route.fileIndex);
   if (route.kind === 'session-info') return infoPath(route.sessionId, route.page);
   if (route.kind === 'resources') return resourcesPath(route.tab);
+  if (route.kind === 'resources-all') return RESOURCES_ALL_PATH;
   if (route.kind === 'resource-item') return resourceItemPath(route.id);
   if (route.kind === 'project-item') return projectItemPath(route.id);
   return morePath(route.page);
@@ -207,6 +213,7 @@ function parseResourcesPath(parts: string[]): PhoneRoute | null {
   if (parts[1] === 'cloud' && (parts.length === 2 || (parts.length === 3 && CLOUD_ID.test(parts[2])))) return syncLinkLanding();
   if (parts[1] !== 'resources') return null;
   if (parts.length === 2) return { kind: 'resources', tab: 'library' };
+  if (parts.length === 3 && parts[2] === 'all') return { kind: 'resources-all' };
   // Resources → Cloud sync.
   if (parts.length === 3 && parts[2] === 'cloud') return syncLinkLanding();
   if (parts.length === 3 && parts[2] !== 'library' && isOneOf(RESOURCES_TABS, parts[2])) return { kind: 'resources', tab: parts[2] };
@@ -220,7 +227,7 @@ export function tabOfPath(path: string): PhoneTab {
   const route = parsePhonePath(path);
   if (!route) return 'sessions';
   if (route.kind === 'tab-root') return route.tab;
-  return route.kind === 'more' || route.kind === 'resources'
+  return route.kind === 'more' || route.kind === 'resources' || route.kind === 'resources-all'
     || route.kind === 'resource-item' || route.kind === 'project-item'
     ? 'more'
     : 'sessions';
@@ -245,6 +252,7 @@ export function pathChain(path: string): string[] {
     return route.page ? [...base, path] : base;
   }
   if (route.kind === 'resources') return [tabRootPath('more'), resourcesPath(route.tab)];
+  if (route.kind === 'resources-all') return [tabRootPath('more'), resourcesPath('library'), path];
   if (route.kind === 'resource-item') return [tabRootPath('more'), resourcesPath('library'), path];
   if (route.kind === 'project-item') return [tabRootPath('more'), resourcesPath('projects'), path];
   const chain: string[] = [];

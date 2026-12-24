@@ -17,8 +17,8 @@ import type {
   TransferPlanInfo,
   TransferProgress,
   TransferStartResult,
+  TransferTarget,
 } from '@/types/projectTransfer';
-import type { RemoteComputer } from '@/types/electron';
 import { projectTransferApi } from '@/lib/projectTransferApi';
 import {
   destinationProblem,
@@ -26,9 +26,9 @@ import {
   formatBytes,
   progressFraction,
   progressLine,
-  reachesSecurely,
   summaryLines,
 } from '@/lib/projectTransferFormat';
+import { transferHost } from '@/lib/transferHost';
 import Button from '@/components/ui/Button';
 import Field from '@/components/ui/Field';
 import Modal from '@/components/ui/Modal';
@@ -82,8 +82,8 @@ function TransferDialogBody({
   onOpenProjectSync,
   onDone,
 }: TransferDialogProps) {
-  const remotesApi = window.electronAPI?.remotes;
-  const [remotes, setRemotes] = useState<RemoteComputer[] | null>(null);
+  const host = transferHost();
+  const [remotes, setRemotes] = useState<TransferTarget[] | null>(null);
   const [remotesError, setRemotesError] = useState<string | null>(null);
   const [chosenId, setChosenId] = useState<string | null>(null);
   const [destEdit, setDestEdit] = useState<string | null>(null);
@@ -115,8 +115,8 @@ function TransferDialogBody({
 
   useEffect(() => {
     let live = true;
-    if (!remotesApi) return;
-    remotesApi.list().then(
+    if (!host) return;
+    host.computers().then(
       (list) => live && setRemotes(list),
       (e: unknown) => {
         if (!live) return;
@@ -127,18 +127,18 @@ function TransferDialogBody({
     return () => {
       live = false;
     };
-  }, [remotesApi]);
+  }, [host]);
 
   useEffect(() => {
-    const off = remotesApi?.onProjectTransferProgress?.((p) => {
+    const off = host?.onProgress((p) => {
       const follow = followRef.current;
       if (follow.running && p.transferId === follow.id) setProgress(p);
     });
     return () => off?.();
-  }, [remotesApi]);
+  }, [host]);
 
   const active = (remotes ?? []).filter((c) => c.status === 'active');
-  const reachable = active.filter(reachesSecurely);
+  const reachable = active.filter((c) => c.secure);
   const remote = reachable.find((c) => c.id === chosenId) ?? reachable[0] ?? null;
   const canPlan = active.length > 0;
   const planKey = `${attempt}|${+options.memory}|${+options.aasc}|${+options.includeNodeModules}`;
@@ -185,7 +185,7 @@ function TransferDialogBody({
 
   /** A new transfer gets a fresh id; Resume passes the earlier one, which the target may still hold. */
   async function start(resumeId?: string) {
-    if (!info || !remote || !remotesApi?.projectTransferStart) return;
+    if (!info || !remote || !host) return;
     const id = resumeId ?? crypto.randomUUID();
     followRef.current = { running: true, id };
     setTransferId(id);
@@ -194,7 +194,7 @@ function TransferDialogBody({
     setPhase({ kind: 'running' });
     let result: TransferStartResult;
     try {
-      result = await remotesApi.projectTransferStart({
+      result = await host.start({
         remoteId: remote.id,
         planId: info.planId,
         destination: destination.trim(),
@@ -219,13 +219,13 @@ function TransferDialogBody({
 
   async function cancel(discard: boolean) {
     const id = (phase.kind === 'failed' && phase.failure?.transferId) || transferId;
-    if (!id || !remotesApi?.projectTransferCancel) {
+    if (!id || !host) {
       if (discard) setPhase({ kind: 'idle' });
       return;
     }
     setActionError(null);
     try {
-      const r = await remotesApi.projectTransferCancel(id, discard);
+      const r = await host.cancel(id, discard);
       if (!r.ok) {
         setActionError(r.error);
         return;
@@ -243,7 +243,7 @@ function TransferDialogBody({
     setOptions((o) => ({ ...o, [key]: e.target.checked }));
 
   function body() {
-    if (!remotesApi) return <p className={styles.line}>Available in the desktop app.</p>;
+    if (!host) return <p className={styles.line}>Available in the desktop app.</p>;
     if (remotes === null) return <p className={styles.hint}>Loading…</p>;
     if (remotesError) return <div className={styles.error}>{remotesError}</div>;
     if (active.length === 0)
@@ -283,8 +283,8 @@ function TransferDialogBody({
                 ...(remote ? [] : [{ value: '', label: 'Choose a computer', disabled: true }]),
                 ...active.map((c) => ({
                   value: c.id,
-                  label: reachesSecurely(c) ? c.name : `${c.name} (needs Tailscale)`,
-                  disabled: !reachesSecurely(c),
+                  label: c.secure ? c.name : `${c.name} (needs Tailscale)`,
+                  disabled: !c.secure,
                 })),
               ]}
             />

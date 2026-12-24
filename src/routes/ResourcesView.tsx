@@ -56,6 +56,7 @@ import EmptyState from '@/components/ui/EmptyState';
 import IconButton from '@/components/ui/IconButton';
 import { RefreshListIcon, SuitesIcon } from '@/components/ui/icons';
 import { groupCount, groupResources } from '@/lib/resourceGroups';
+import { isNativeMobileApp } from '@/lib/platform';
 import { useUiStore } from '@/stores/uiStore';
 import { buildResourceShortcuts } from '@/lib/commandShortcuts';
 import { useSkillNotesStore } from '@/stores/skillNotesStore';
@@ -366,7 +367,12 @@ function ResourcesScreen() {
     () => updateParams({ section: null, cloudTab: null, checks: params.checks ? null : '1', id: null }),
     [updateParams, params.checks],
   );
-  const openAccount = useCallback(() => openModal(CLOUD_ACCOUNT_MODAL_ID), [openModal]);
+  // The phone app shows this page under its own title (ResourcesAllScreen); signing in stays on the Mac.
+  const onPhone = isNativeMobileApp();
+  const openAccount = useCallback(() => {
+    if (onPhone) showToast('Sign in to AASC Cloud on your Mac: Resources, then the cloud button.', 'info');
+    else openModal(CLOUD_ACCOUNT_MODAL_ID);
+  }, [onPhone, openModal]);
 
   // ---- Select, then Save to cloud or Sync now (Dec 7 2026 for skills; Dec 17 for every type the
   // cloud carries). The sync list is read whenever the Mac is connected (on connect and each scan,
@@ -451,10 +457,10 @@ function ResourcesScreen() {
     <div className={detailOpen ? `${styles.view} ${styles.viewDetailOpen}` : styles.view}>
       <header className={styles.header}>
         <div className={styles.titleRow}>
-          <h1 className={styles.title}>Resources</h1>
+          {!onPhone && <h1 className={styles.title}>Resources</h1>}
           <SectionTabs baseId={baseId} section={params.section} badges={badges} onSelect={goSection} />
           <div className={styles.titleActions}>
-            <CloudAccountButton onClose={closeAccount} />
+            {!onPhone && <CloudAccountButton onClose={closeAccount} />}
             {inLibrary && (
               // Checks + Sources (the Health tab until Nov 13 2026). The badge counts errors only.
               <Button pressed={params.checks} onClick={toggleChecks}>

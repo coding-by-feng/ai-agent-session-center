@@ -194,6 +194,34 @@ export interface TransferFailure {
   resumable: boolean;
 }
 
+// ---- A phone's Copy / Move, carried out by the desktop app's window (server/projectTransfer/windowAsk.ts) ----
+
+export type TransferAskMethod = 'list' | 'start' | 'cancel';
+
+/** The server to this computer's own windows; the first desktop window to claim it does it. */
+export interface TransferAsk {
+  id: string;
+  method: TransferAskMethod;
+  /** `start` only. */
+  start?: TransferStartArgs;
+  /** `cancel` only. */
+  cancel?: { transferId: string; discard: boolean };
+}
+
+/** A computer a project can go to, as a phone sees it: no address. */
+export interface TransferTarget {
+  id: string;
+  name: string;
+  status: 'pending' | 'active' | 'revoked';
+  secure: boolean;
+}
+
+/** What the phone reads while the Mac's window sends. */
+export interface WindowTransfer {
+  progress: TransferProgress | null;
+  result: TransferStartResult | null;
+}
+
 /** What `projectTransferStart` answers: a failure that can be resumed carries `failure`. */
 export type TransferStartResult =
   | { ok: true; data: TransferOutcome }
