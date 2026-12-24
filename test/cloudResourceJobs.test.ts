@@ -204,13 +204,27 @@ sqliteIt('exact dependency versions install first and conflicting dependency dia
     await f.cleanup();
   }
 });
-sqliteIt('missing source dependencies and broad memory selection produce actionable blockers', async () => {
+sqliteIt('a reference to a file outside the catalog blocks the resource and says which file', async () => {
+  const f = await cloudFixture();
+  try {
+    await mkdir(join(f.home, '.claude', 'drafts'), { recursive: true });
+    await writeFile(join(f.home, '.claude', 'drafts', 'notes.md'), 'draft');
+    await writeFile(join(f.resource.entry.absPath, 'SKILL.md'), 'Use ../../drafts/notes.md');
+    const plan = await f.jobs.buildPublicationPlan([{ scope: 'global', include: true }], f.binding);
+    expect(plan.blocked[0].reason).toMatch(/drafts\/notes\.md, which isn't in the catalog/);
+    expect(plan.items).toEqual([]);
+    expect(f.calls).toHaveLength(0);
+  } finally {
+    await f.cleanup();
+  }
+});
+sqliteIt('a reference to a path that does not exist is an example in the text, and blocks nothing', async () => {
   const f = await cloudFixture();
   try {
     await writeFile(join(f.resource.entry.absPath, 'SKILL.md'), 'Use ../absent/SKILL.md');
     const plan = await f.jobs.buildPublicationPlan([{ scope: 'global', include: true }], f.binding);
-    expect(plan.blocked[0].reason).toMatch(/dependency/i);
-    expect(f.calls).toHaveLength(0);
+    expect(plan.blocked).toEqual([]);
+    expect(plan.items.map((i) => i.manifest.name)).toEqual(['demo']);
   } finally {
     await f.cleanup();
   }
