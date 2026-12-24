@@ -1,0 +1,214 @@
+/* Info's summary card and the quick buttons under it and on the ⋯ sheet (Dec 25 2026). */
+
+.card {
+  margin: var(--ph-space-3) var(--ph-gutter) var(--ph-space-4);
+  padding: var(--ph-space-4);
+  border-radius: var(--ph-radius-card);
+  background: var(--ph-surface);
+  color: var(--ph-text);
+  font-family: var(--ph-font);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--ph-space-3);
+}
+
+.headText {
+  flex: 1;
+  min-width: 0;
+}
+
+.status {
+  margin: 0;
+  font-size: var(--ph-size-body);
+  font-weight: 600;
+  line-height: var(--ph-line-body);
+}
+
+.where {
+  display: flex;
+  align-items: center;
+  gap: var(--ph-space-2);
+  min-width: 0;
+  margin: 0;
+  font-size: var(--ph-size-secondary);
+  line-height: var(--ph-line-secondary);
+  color: var(--ph-text-secondary);
+}
+
+.whereName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.room {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.roomDot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+  background: var(--room-color, var(--ph-accent));
+}
+
+.remark {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: var(--ph-space-3);
+  width: 100%;
+  min-height: var(--ph-target);
+  margin: var(--ph-space-2) 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ph-radius-sm);
+  background: transparent;
+  color: var(--ph-text);
+  font: inherit;
+  font-size: var(--ph-size-secondary);
+  line-height: var(--ph-line-secondary);
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.remark > svg { flex: none; margin-left: auto; color: var(--ph-accent); }
+
+.remarkText {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+
+.remarkNone { color: var(--ph-text-secondary); }
+
+/* Side by side on a phone; two and two on the narrowest. */
+.gauges {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
+  gap: var(--ph-space-2);
+  margin-top: var(--ph-space-2);
+}
+
+@media (max-width: 350px) { .gauges { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.gauge {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.gaugeLabel,
+.gaugeNote {
+  font-size: var(--ph-size-caption);
+  line-height: var(--ph-line-caption);
+  color: var(--ph-text-secondary);
+}
+
+.gaugeValue {
+  font-size: calc(var(--ph-size-body) * 1.1);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: var(--ph-line-body);
+  white-space: nowrap;
+}
+
+.bar {
+  height: 4px;
+  margin-top: var(--ph-space-1);
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--ph-fill-strong);
+}
+
+.fill {
+  display: block;
+  width: var(--filled, 0%);
+  height: 100%;
+  border-radius: 2px;
+  background: var(--ph-accent);
+}
+
+.gauge[data-tone='warn'] .fill { background: var(--ph-status-approval); }
+.gauge[data-tone='high'] .fill { background: var(--ph-danger); }
+.gauge[data-tone='warn'] .gaugeNote { color: var(--ph-status-approval); font-weight: 600; }
+.gauge[data-tone='high'] .gaugeNote { color: var(--ph-danger); font-weight: 600; }
+
+.lastTyped {
+  margin: var(--ph-space-3) 0 0;
+  overflow-wrap: anywhere;
+  font-size: var(--ph-size-caption);
+  line-height: var(--ph-line-caption);
+  color: var(--ph-text-secondary);
+}
+
+/* ---- Call · Terminal · Pin · Rename ---- */
+
+.quickRow {
+  --quick-bg: var(--ph-surface);
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: var(--ph-space-2);
+  margin: 0 var(--ph-gutter) var(--ph-space-4);
+}
+
+/* On the ⋯ sheet: the sheet's own lifted surface, as its lists. */
+.quickRow[data-on-sheet] {
+  --quick-bg: var(--ph-sheet-group);
+}
+
+.quick {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ph-space-1);
+  min-height: 60px;
+  margin: 0;
+  padding: var(--ph-space-2) var(--ph-space-1);
+  border: 0;
+  border-radius: var(--ph-radius-card);
+  background: var(--quick-bg);
+  color: var(--ph-accent);
+  font-family: var(--ph-font);
+  font-size: var(--ph-size-caption);
+  font-weight: 500;
+  line-height: var(--ph-line-caption);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+@media (hover: hover) {
+  .quick:not([aria-disabled='true']):hover { background: color-mix(in srgb, var(--quick-bg) 90%, var(--ph-text)); }
+}
+
+.quick:active:not([aria-disabled='true']) { background: color-mix(in srgb, var(--quick-bg) 84%, var(--ph-text)); }
+
+.quick[aria-disabled='true'] {
+  color: var(--ph-text-tertiary);
+  cursor: not-allowed;
+}
+
+.quick:focus-visible,
+.remark:focus-visible {
+  outline: 2px solid var(--ph-focus);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) { .remark:hover { background: var(--ph-fill); } }
+.remark:active { background: var(--ph-fill-strong); }

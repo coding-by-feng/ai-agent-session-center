@@ -11,6 +11,7 @@ import { formatModelLabel } from '@/lib/modelLabel';
 import { detectAgentKind, detectCli } from '@/lib/cliDetect';
 import { faultMark, isCompacting, isFinishingUp, phoneStatus } from './phoneStatus';
 import { describeUsage } from './usageModel';
+import { diskTone, formatBytes, usedPercent, type DiskReading } from '@/lib/diskUsage';
 
 /** Restart is the terminal toolbar's: the agent's own terminal, never a fork's. */
 export function canRestartSession(session: Pick<Session, 'source' | 'terminalId' | 'isFork' | 'status'>): boolean {
@@ -76,23 +77,53 @@ export function modelWords(session: Pick<Session, 'model' | 'runtime' | 'effortL
   return words || null;
 }
 
-/** "38 %" of the context window, or null when the CLI hasn't said. */
-export function contextWords(session: Pick<Session, 'runtime'>): string | null {
-  const pct = session.runtime?.context?.pct;
-  return typeof pct === 'number' && Number.isFinite(pct) ? `${Math.round(pct)}% used` : null;
+/** One number on Info's summary card: "Context 46%" with a bar, and a word once it is worth attention. */
+export interface InfoGauge {
+  key: string;
+  label: string;
+  value: string;
+  /** How full the bar is, 0–100. */
+  pct: number;
+  tone: 'ok' | 'warn' | 'high';
+  /** Said beside the colour: "Nearly full", "Old reading". */
+  note: string | null;
 }
 
+const CONTEXT_NOTES = { ok: null, warn: 'Filling up', high: 'Nearly full' } as const;
+const PLAN_NOTES = { ok: null, warn: 'Getting high', high: 'Nearly used up' } as const;
+const DISK_NOTES = { ok: null, low: 'Running low', critical: 'Almost full' } as const;
+const DISK_TONES = { ok: 'ok', low: 'warn', critical: 'high' } as const;
+
 /**
- * "5-hour 42% · Weekly 61%", or null when no session of this CLI has reported its
- * limits. The desktop chip's rules (describePlanUsage, Oct 20 2026): a window that has
- * reset is dropped, an old reading says so; the words are the Usage sheet's.
+ * The summary card's numbers (Dec 25 2026): context, each running plan window (the desktop chip's rules: one that has
+ * reset is dropped, an old reading says so) and the free disk. A number nobody reported is left out.
  */
-export function planWords(session: Session, now: number): string | null {
-  const plan = describeUsage(session, now).plan;
-  if (!plan) return null;
-  if (plan.state !== 'ready') return plan.state === 'expired' ? plan.reason : null;
-  const rows = plan.rows.map((r) => `${r.name.charAt(0).toUpperCase()}${r.name.slice(1)} ${r.percentText}`);
-  return [...rows, ...(plan.stale ? ['an old reading'] : [])].join(' · ');
+export function infoGauges(session: Session, now: number, disk: DiskReading | null): InfoGauge[] {
+  const { context, plan } = describeUsage(session, now);
+  const gauges: InfoGauge[] = [];
+  if (context) {
+    gauges.push({ key: 'context', label: 'Context', value: context.pctText, pct: context.pct, tone: context.level, note: CONTEXT_NOTES[context.level] });
+  }
+  if (plan?.state === 'ready') {
+    for (const row of plan.rows) {
+      gauges.push({
+        key: `plan-${row.minutes}`,
+        label: `${row.name.charAt(0).toUpperCase()}${row.name.slice(1)}`,
+        value: row.percentText,
+        pct: row.usedPercent,
+        tone: row.severity,
+        note: plan.stale ? 'Old reading' : PLAN_NOTES[row.severity],
+      });
+    }
+  }
+  if (disk) {
+    const tone = diskTone(disk.freeBytes, disk.totalBytes);
+    gauges.push({
+      key: 'disk', label: 'Disk free', value: formatBytes(disk.freeBytes), pct: usedPercent(disk.freeBytes, disk.totalBytes),
+      tone: DISK_TONES[tone], note: DISK_NOTES[tone],
+    });
+  }
+  return gauges;
 }
 
 export type CommandResult = { ok: true } | { ok: false; error: string };

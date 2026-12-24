@@ -41,7 +41,9 @@ vi.mock('../PhoneProjectBrowser', () => ({
   default: ({ projectPath, sessionId }: { projectPath: string; sessionId: string }) => <div data-testid="project">{sessionId}:{projectPath}</div>,
 }));
 
+vi.mock('@/components/session/NotesTab', () => ({ default: ({ sessionId, keepDraft }: { sessionId: string; keepDraft?: boolean }) => <div data-testid="notes">{sessionId}:{String(keepDraft)}</div> }));
 import SessionScreen from './SessionScreen';
+import { useNotesStore } from '@/stores/notesStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useWsStore } from '@/stores/wsStore';
 import { usePhoneNavStore, defaultStacks } from '@/stores/phoneNavStore';
@@ -77,8 +79,18 @@ beforeEach(() => {
 describe('a Claude / Codex session', () => {
   it('shows Chat · Changes · Project, and no Terminal tab', () => {
     show(claude, 'chat');
-    expect(tabNames()).toEqual(['Chat', 'Changes', 'Project', 'Prompts', 'Agents', 'Commands']);
+    expect(tabNames()).toEqual(['Chat', 'Changes', 'Project', 'Prompts', 'Agents', 'Commands', 'Notes']);
     expect(screen.getByRole('tab', { name: 'Chat' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('shows its notes in the Notes tab, with how many (Dec 25 2026)', async () => {
+    const note = (id: number) => ({ id, sessionId: 's1', text: 'n', createdAt: id, updatedAt: id });
+    useNotesStore.setState({ notes: new Map([['s1', [note(2), note(1)]]]), loadNotes: vi.fn(async () => true) });
+    show(claude, 'notes');
+    expect(screen.getByRole('tab', { name: /^Notes/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: /^Notes/ }).textContent).toBe('Notes2, 2 notes');
+    expect((await screen.findByTestId('notes')).textContent).toBe('s1:true');
+    act(() => useNotesStore.setState({ notes: new Map() }));
   });
 
   it('uses the compact tabs, to leave the conversation more room', () => {
@@ -235,7 +247,7 @@ describe('its terminal screen, kept honest (AASC-56 review)', () => {
 describe('a plain shell session (no chat)', () => {
   it('shows Terminal · Project · Commands', () => {
     show(shell, 'terminal');
-    expect(tabNames()).toEqual(['Terminal', 'Project', 'Commands']);
+    expect(tabNames()).toEqual(['Terminal', 'Project', 'Commands', 'Notes']);
     expect(screen.getByTestId('terminal').textContent).toBe('sh');
   });
 

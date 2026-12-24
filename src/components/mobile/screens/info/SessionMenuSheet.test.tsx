@@ -25,6 +25,7 @@ import { usePhoneNavStore, defaultStacks } from '@/stores/phoneNavStore';
 import { requestSessionKill, requestSessionResume } from '@/lib/sessionActions';
 import { requestSessionRestart } from '@/lib/restartSession';
 import { copySession } from '@/lib/sessionCopy';
+import { showToast } from '@/components/ui/ToastContainer';
 
 const make = (over: Partial<Session> = {}) => ({
   sessionId: 's1', title: 'web', projectName: 'web', status: 'idle', source: 'ssh', terminalId: 'term-1', cliSource: 'claude',
@@ -45,11 +46,24 @@ beforeEach(() => {
 });
 
 describe('SessionMenuSheet', () => {
-  it('offers the four actions and Info, and no Pin', () => {
+  it('offers its actions and Info with no explanations', () => {
     const { sheet } = setup();
     const rows = within(sheet).getAllByRole('button').map((b) => b.textContent ?? '');
     for (const label of ['Restart', 'Fork', 'Mute', 'Info', 'Kill session']) expect(rows.some((t) => t.startsWith(label))).toBe(true);
-    expect(rows.some((t) => /Pin/.test(t))).toBe(false);
+    expect(sheet.textContent).not.toMatch(/A fresh terminal|Continue this conversation|No pushes/);
+  });
+
+  // Dec 25 2026: Call, Terminal, Pin and Rename as buttons on top, the same four as Info's.
+  it('pins and renames from the buttons on top', async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn(async () => new Response('{"success":true}'));
+    vi.stubGlobal('fetch', fetchMock);
+    const { sheet } = setup({ pinned: false });
+    await user.click(within(sheet).getByRole('button', { name: 'Pin' }));
+    expect(fetchMock).toHaveBeenCalledWith('/api/sessions/s1/pinned', expect.objectContaining({ method: 'PUT', body: '{"pinned":true}' }));
+    await user.click(within(sheet).getByRole('button', { name: 'Rename' }));
+    expect(await screen.findByRole('dialog', { name: 'Rename' })).toBeTruthy();
+    expect(screen.queryByTestId('session-menu-sheet')).toBeNull();
   });
 
   it('offers Terminal when the screen gives it a way there (AASC-56), and closes first', async () => {
@@ -70,16 +84,15 @@ describe('SessionMenuSheet', () => {
   });
 
   // Oct 21 2026: the chat's search bar opens from here, not by scrolling up.
-  it('offers Search this chat, second, when the screen gives it a way there, and closes first', async () => {
+  it('offers Search this chat, first of the rows, when the screen gives it a way there, and closes first', async () => {
     const user = userEvent.setup();
     useSessionStore.setState({ sessions: new Map([['s1', make()]]) });
     const onClose = vi.fn();
     const onSearch = vi.fn();
     render(<SessionMenuSheet sessionId="s1" onClose={onClose} onTerminal={() => {}} onSearch={onSearch} />);
     const sheet = screen.getByRole('dialog', { name: 'web' });
-    const rows = within(sheet).getAllByRole('button').map((b) => b.textContent ?? '').filter((t) => t.trim() !== '');
-    expect(rows[0]).toMatch(/^Terminal/);
-    expect(rows[1]).toMatch(/^Search this chat/);
+    const rows = within(within(sheet).getByRole('region', { name: 'Session actions' })).getAllByRole('button').map((b) => b.textContent);
+    expect(rows[0]).toBe('Search this chat');
     await user.click(within(sheet).getByRole('button', { name: /^Search this chat/ }));
     expect(onClose).toHaveBeenCalled();
     expect(onSearch).toHaveBeenCalledTimes(1);
@@ -209,11 +222,14 @@ describe('SessionMenuSheet', () => {
       }
     });
 
-    it('says why an ended or non-Claude/Codex session cannot be called', () => {
+    it('says why an ended or non-Claude/Codex session cannot be called', async () => {
+      const user = userEvent.setup();
       const ua = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(APP_UA);
       try {
         const row = within(setup({ cliSource: 'opencode' }).sheet).getByRole('button', { name: /Call this session/ });
         expect(row).toHaveAttribute('aria-disabled', 'true');
+        await user.click(row);
+        expect(showToast).toHaveBeenCalledWith('Only Claude Code and Codex sessions can be called.', 'info');
       } finally {
         ua.mockRestore();
       }

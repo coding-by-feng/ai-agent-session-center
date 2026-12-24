@@ -29,6 +29,7 @@ vi.mock('@/hooks/useKnownProjects', () => ({
   useRankedProjects: () => ['/w/agent-manager', '/w/site'],
 }));
 
+vi.mock('@/hooks/useCalledSessions', () => ({ useCalledSessions: () => new Set() }));
 import SessionsScreen from './SessionsScreen';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useWsStore } from '@/stores/wsStore';
@@ -79,32 +80,12 @@ beforeEach(() => {
   useLabelStore.setState({ labels: {} });
   usePhoneNavStore.setState({ tab: 'sessions', stacks: defaultStacks() });
   useAgendaStore.setState({ loaded: true, loading: false });
-  useUiStore.setState({ frameGroupFolds: new Set(), recentRoomOrder: 'active', pinnedRoomCollapsed: false, recentRoomCollapsed: false });
+  useUiStore.setState({ recentRoomOrder: 'active', pinnedRoomCollapsed: false, recentRoomCollapsed: false });
 });
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe('Pinned by room, and Active now, on the phone (plan D7)', () => {
-  it('lists Pinned’s copies under their room rows, in room order', () => {
-    render(<SessionsScreen />);
-    const pinned = screen.getByTestId('room-group-pinned');
-    const rows = within(pinned).getAllByRole('button', { name: /in Pinned/ }).map((b) => b.getAttribute('aria-label'));
-    expect(rows).toEqual(['Fold Mobile in Pinned, 1', 'Fold Backend in Pinned, 1']);
-    expect(within(pinned).getByText('Approve me')).toBeInTheDocument();
-  });
-
-  it('folds one room row on this device, with its count, and opens it again', async () => {
-    const user = userEvent.setup();
-    render(<SessionsScreen />);
-    const pinned = screen.getByTestId('room-group-pinned');
-    await user.click(within(pinned).getByRole('button', { name: 'Fold Mobile in Pinned, 1' }));
-    expect(useUiStore.getState().frameGroupFolds.has('pinned:r1')).toBe(true);
-    expect(within(pinned).queryByText('Approve me')).toBeNull();
-    expect(within(pinned).getByText('Working one')).toBeInTheDocument();
-    await user.click(within(pinned).getByRole('button', { name: 'Show Mobile in Pinned, 1' }));
-    expect(within(pinned).getByText('Approve me')).toBeInTheDocument();
-  });
-
+describe('Active now on the phone (plan D7)', () => {
   it('lists Active now flat, and switches it between last work and newest created', async () => {
     const user = userEvent.setup();
     render(<SessionsScreen />);

@@ -16,9 +16,11 @@ export interface ChipProps {
   icon?: ReactNode;
   onClick?: () => void;
   disabledReason?: string;
+  /** Spoken instead of the label (and count), when that needs context. */
+  ariaLabel?: string;
 }
 
-export default function Chip({ label, selected, count, icon, onClick, disabledReason }: ChipProps) {
+export default function Chip({ label, selected, count, icon, onClick, disabledReason, ariaLabel }: ChipProps) {
   const reasonId = useId();
   const pill = (
     <span className={styles.pill}>
@@ -33,7 +35,7 @@ export default function Chip({ label, selected, count, icon, onClick, disabledRe
       type="button"
       className={styles.chip}
       aria-pressed={selected === undefined ? undefined : selected}
-      aria-label={count != null ? `${label} ${count}` : undefined}
+      aria-label={ariaLabel ?? (count != null ? `${label} ${count}` : undefined)}
       aria-disabled={disabledReason ? true : undefined}
       aria-describedby={disabledReason ? reasonId : undefined}
       onClick={() => { if (!disabledReason) onClick(); }}

@@ -37,12 +37,12 @@ export const SESSIONS_FILTERS: ReadonlyArray<{ value: SessionsFilter; label: str
   { value: 'working', label: 'Working' },
 ];
 
-/** `chip`: what the Sessions tab's grouping chip says (short: it shares a row with the filters). */
+/** The View sheet's groupings, in order. `chip`: how the View button says the one in use aloud. */
 export const GROUP_BY_OPTIONS: ReadonlyArray<{ value: SessionsGroupBy; label: string; chip: string }> = [
-  { value: 'status', label: 'Status', chip: 'By status' },
   { value: 'room', label: 'Room', chip: 'By room' },
   { value: 'project', label: 'Project', chip: 'By project' },
-  { value: 'activity', label: 'Recent activity', chip: 'By recent' },
+  { value: 'status', label: 'Status', chip: 'By status' },
+  { value: 'activity', label: 'Recent', chip: 'By recent' },
 ];
 
 const SECTION_TITLES: Record<StatusSection, string> = {
@@ -198,6 +198,8 @@ export interface GroupInput {
   recentOrder?: RecentOrder;
   /** Sessions put down from Active now today on this device (recentPutDown.ts, Nov 24 2026): left out before the cut. */
   putDown?: readonly string[];
+  /** Leave empty rooms out (the list is narrowed to chosen rooms or projects, Dec 25 2026). */
+  hideEmptyRooms?: boolean;
 }
 
 const byRecent = (a: Session, b: Session) =>
@@ -213,7 +215,7 @@ const byLongestWaiting = (a: Session, b: Session) =>
 const SECTION_ORDER: readonly StatusSection[] = ['needs-you', 'working', 'finished', 'idle'];
 
 /** The listed groups, in the order they are drawn; empty groups are left out. */
-export function groupSessions({ sessions, groupBy, filter, query, rooms, reads, now, showCentral = true, projectOrder = [], recentOrder = 'active', putDown = [] }: GroupInput): SessionGroup[] {
+export function groupSessions({ sessions, groupBy, filter, query, rooms, reads, now, showCentral = true, projectOrder = [], recentOrder = 'active', putDown = [], hideEmptyRooms = false }: GroupInput): SessionGroup[] {
   // Live, never a floating AI popup (it shows over its own session), filtered and searched.
   const live = numberedSessions(sessions).filter((s) => !s.isFloating);
   const listed = live.filter((s) => matchesFilter(s, filter) && matchesSearch(s, query));
@@ -260,7 +262,7 @@ export function groupSessions({ sessions, groupBy, filter, query, rooms, reads, 
   // AASC-55: unfiltered, every room has a group, an empty one too — something
   // to drop a session into, and to reorder, fold or kill like any other. The
   // desktop strip leaves empty rooms out; filtered or searched, so does the phone.
-  const showEmptyRooms = groupBy === 'room' && filter === 'all' && !query.trim();
+  const showEmptyRooms = groupBy === 'room' && filter === 'all' && !query.trim() && !hideEmptyRooms;
   const framed = new Set(items.flatMap((item) => (item.type === 'room' ? [item.room.id] : [])));
   // Tree order (Dec 14 2026): an empty sub-room sits under its parent, after the parent's other sub-rooms in list order.
   const ordered = showEmptyRooms ? roomsInTreeOrder(rooms) : [];

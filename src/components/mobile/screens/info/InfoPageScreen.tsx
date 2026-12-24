@@ -1,10 +1,9 @@
 /**
- * InfoPageScreen — what a session's Info opens (AASC-46): Notes, Queue, AI popups,
+ * InfoPageScreen — what a session's Info opens (AASC-46): Queue, AI popups, Calls,
  * each a pushed screen with today's working phone piece inside. (Files is the
- * session's Project tab since AASC-56, Agents its Agents tab since Oct 22 2026:
- * Info goes back to them.)
+ * session's Project tab since AASC-56, Agents its Agents tab since Oct 22 2026,
+ * Notes its Notes tab since Dec 25 2026.)
  *
- *   Notes      NotesTab: notes, photos from the camera, delete confirms
  *   Queue      QueueTab: this session's queue, compose, chains, loops, history
  *   AI popups  AiPopupHistory: past popups, Open on a running one
  *   Calls      CallHistory: the session's saved calls, opened read-only and marked reviewed (Dec 15 2026)
@@ -26,13 +25,11 @@ import dress from '@/styles/modules/PhoneDress.module.css';
 /** Info's pages: the desktop's components in the phone's dress. */
 const dressed = `${styles.tab} ${dress.dress}`;
 
-const NotesTab = lazy(() => import('@/components/session/NotesTab'));
 const QueueTab = lazy(() => import('@/components/session/QueueTab'));
 const AiPopupHistory = lazy(() => import('@/components/session/AiPopupHistory'));
 const CallHistory = lazy(() => import('@/components/voice/CallHistory'));
 
 const TITLES: Record<InfoPage, string> = {
-  notes: 'Notes',
   queue: 'Queue',
   popups: 'AI popups',
   calls: 'Calls',
@@ -69,9 +66,7 @@ export default function InfoPageScreen({ sessionId, page }: { sessionId: string;
   }
 
   let body: ReactNode;
-  if (page === 'notes') {
-    body = <div className={dressed}><NotesTab sessionId={sessionId} projectPath={session.projectPath} /></div>;
-  } else if (page === 'queue') {
+  if (page === 'queue') {
     body = (
       <div className={dressed}>
         <QueueTab sessionId={sessionId} sessionStatus={session.status} terminalId={session.terminalId} fullHeight />

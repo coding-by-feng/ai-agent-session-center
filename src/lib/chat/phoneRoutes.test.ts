@@ -90,13 +90,21 @@ describe('parsePhonePath / phonePath', () => {
     expect(infoPath('term-1')).toBe('/sessions/term-1/info');
     expect(parsePhonePath('/sessions/term-1/info')).toEqual({ kind: 'session-info', sessionId: 'term-1', page: null });
     expect(phonePath({ kind: 'session-info', sessionId: 'term-1', page: null })).toBe('/sessions/term-1/info');
-    expect([...INFO_PAGES]).toEqual(['notes', 'queue', 'popups', 'calls']);
+    expect([...INFO_PAGES]).toEqual(['queue', 'popups', 'calls']);
     for (const page of INFO_PAGES) {
       const path = `/sessions/term-1/info/${page}`;
       expect(infoPath('term-1', page)).toBe(path);
       expect(parsePhonePath(path)).toEqual({ kind: 'session-info', sessionId: 'term-1', page });
       expect(phonePath({ kind: 'session-info', sessionId: 'term-1', page })).toBe(path);
     }
+  });
+
+  it('opens the Notes tab for an old Info → Notes link (Dec 25 2026)', () => {
+    expect(parsePhonePath('/sessions/term-1/info/notes')).toEqual({ kind: 'session', sessionId: 'term-1', segment: 'notes' });
+    expect(parsePhonePath('/sessions/term-1/notes')).toEqual({ kind: 'session', sessionId: 'term-1', segment: 'notes' });
+    expect(segmentsFor(true).at(-1)).toBe('notes');
+    expect(segmentsFor(false).at(-1)).toBe('notes');
+    expect(shownSegment('notes', false)).toBe('notes');
   });
 
   it('refuses a malformed Info path', () => {
@@ -132,7 +140,7 @@ describe('renameSessionInPath', () => {
   it('moves every screen of a re-keyed session to its new id, keeping the screen', () => {
     expect(renameSessionInPath('/sessions/term-1/terminal', 'term-1', 'abc')).toBe('/sessions/abc/terminal');
     expect(renameSessionInPath('/sessions/term-1/info', 'term-1', 'abc')).toBe('/sessions/abc/info');
-    expect(renameSessionInPath('/sessions/term-1/info/notes', 'term-1', 'abc')).toBe('/sessions/abc/info/notes');
+    expect(renameSessionInPath('/sessions/term-1/info/queue', 'term-1', 'abc')).toBe('/sessions/abc/info/queue');
     expect(renameSessionInPath('/sessions/term-1/changes/2', 'term-1', 'abc')).toBe('/sessions/abc/changes/2');
   });
 
@@ -152,7 +160,7 @@ describe('tabOfPath / pathChain', () => {
     expect(tabOfPath('/queue')).toBe('queue');
     expect(tabOfPath('/more/gallery')).toBe('more');
     expect(tabOfPath('/sessions/x/changes/2')).toBe('sessions');
-    expect(tabOfPath('/sessions/x/info/notes')).toBe('sessions');
+    expect(tabOfPath('/sessions/x/info/queue')).toBe('sessions');
     expect(tabOfPath('/more/settings/appearance')).toBe('more');
   });
 
@@ -168,7 +176,7 @@ describe('tabOfPath / pathChain', () => {
 
   it('stacks Info over its session, and an Info screen over Info', () => {
     expect(pathChain('/sessions/x/info')).toEqual(['/sessions', '/sessions/x/chat', '/sessions/x/info']);
-    expect(pathChain('/sessions/x/info/notes')).toEqual(['/sessions', '/sessions/x/chat', '/sessions/x/info', '/sessions/x/info/notes']);
+    expect(pathChain('/sessions/x/info/queue')).toEqual(['/sessions', '/sessions/x/chat', '/sessions/x/info', '/sessions/x/info/queue']);
   });
 
   it('stacks a settings page over Settings', () => {
@@ -315,8 +323,8 @@ describe('the session segments (AASC-56): Chat · Changes · Project, a shell Te
   });
 
   it('lists the segments a session shows', () => {
-    expect(segmentsFor(true)).toEqual(['chat', 'changes', 'project', 'prompts', 'agents', 'commands']);
-    expect(segmentsFor(false)).toEqual(['terminal', 'project', 'commands']);
+    expect(segmentsFor(true)).toEqual(['chat', 'changes', 'project', 'prompts', 'agents', 'commands', 'notes']);
+    expect(segmentsFor(false)).toEqual(['terminal', 'project', 'commands', 'notes']);
   });
 
   it('shows a shell’s chat or changes path as its Terminal; a chat session keeps its path', () => {

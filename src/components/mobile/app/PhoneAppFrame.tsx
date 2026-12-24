@@ -66,6 +66,7 @@ import { detectCli } from '@/lib/cliDetect';
 import { usePhoneAppearanceOnBody } from '@/lib/chat/phoneAppearance';
 import { rekeyedSessions } from '@/lib/chat/sessionRekey';
 import { moveSessionRead } from '@/lib/chat/sessionReads';
+import { useNoteDraftStore } from '@/lib/noteDrafts';
 import { useComposerDraftStore } from '@/stores/composerDraftStore';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { PHONE_SPLIT_MEDIA_QUERY } from '@/lib/platform';
@@ -159,7 +160,7 @@ function useLegacyDeepLink(search: string): void {
 /**
  * A session re-keyed (/clear, a resume): every screen of it follows the new id in
  * place, under the top too (Info, a diff, the session under them), on the same
- * segment, and its composer draft and read stamp move with it. Subscribed before
+ * segment, and its composer draft, note draft and read stamp move with it. Subscribed before
  * the selection bridge, so the selection following the new id finds the session
  * screen already renamed and opens nothing.
  */
@@ -168,6 +169,7 @@ function useSessionRekey(): void {
     for (const [oldId, newId] of rekeyedSessions(prev.sessions, state.sessions)) {
       usePhoneNavStore.getState().renameSession(oldId, newId);
       useComposerDraftStore.getState().moveDraft(oldId, newId);
+      useNoteDraftStore.getState().moveDraft(oldId, newId);
       moveSessionRead(oldId, newId);
     }
   }), []);

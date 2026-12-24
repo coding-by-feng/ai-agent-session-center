@@ -89,15 +89,19 @@ describe('InfoScreen', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('AASC Q & A');
     expect(screen.getByText('Claude Code · Working · 1h 12m')).toBeTruthy();
     expect(row('Model').textContent).toContain('Opus 5.5 · high');
-    expect(row('Context').textContent).toContain('38% used');
-    expect(row('Plan usage').textContent).toContain('5-hour 42% · Weekly 61%');
-    expect(row('Project').textContent).toContain('agent-manager');
+    const card = within(screen.getByRole('region', { name: 'Summary' }));
+    expect(card.getByText('Working · 1h 12m')).toBeTruthy();
+    expect(card.getByText('agent-manager')).toBeTruthy();
+    expect(card.getByText('Mobile')).toBeTruthy();
+    expect(card.getByRole('meter', { name: 'Context' })).toHaveAttribute('aria-valuetext', '38%');
+    expect(card.getByRole('meter', { name: '5-hour' })).toHaveAttribute('aria-valuetext', '42%');
+    expect(card.getByRole('meter', { name: 'Weekly' })).toHaveAttribute('aria-valuetext', '61%, Getting high');
     expect(row('Room').textContent).toContain('Mobile');
     // Labels are each device's own, never synced (labelStore): the phone shows none (Oct 20 2026).
     expect(screen.queryByRole('button', { name: /^Label/ })).toBeNull();
-    expect(row('Remark').textContent).toContain('Polish pass');
+    expect(card.getByRole('button', { name: 'Remark: Polish pass. Edit' })).toBeTruthy();
     // Nobody has typed yet: no "Last typed from" row (Oct 2026: any device drives directly).
-    expect(screen.queryByText('Last typed from')).toBeNull();
+    expect(screen.queryByText(/Last typed from/)).toBeNull();
     expect(screen.queryByText(/baton|PTY/i)).toBeNull();
   });
 
@@ -117,9 +121,43 @@ describe('InfoScreen', () => {
       ? new Response(JSON.stringify({ ok: true, freeBytes: 3 * 1024 ** 3, totalBytes: 500 * 1024 ** 3, path: '/w/agent-manager' }), { status: 200 })
       : new Response('{}', { status: 202 })));
     setup();
-    const disk = await screen.findByText('Disk');
-    expect(disk.closest('li')?.textContent).toMatch(/Almost full|Running low/);
-    expect(disk.closest('li')?.textContent).toContain('free of');
+    const disk = await screen.findByRole('meter', { name: 'Disk free' });
+    expect(disk).toHaveAttribute('aria-valuetext', '3 GB, Almost full');
+    expect(screen.getByText('Almost full')).toBeTruthy();
+  });
+
+  // Dec 25 2026: the summary card.
+  it('leaves out the numbers nobody reported, and warns in words on a high one', () => {
+    const { unmount } = setup({ runtime: undefined, planUsage: undefined } as Partial<Session>);
+    expect(screen.queryAllByRole('meter')).toEqual([]);
+    unmount();
+    setup({ runtime: { model: 'claude-opus-5-5', context: { pct: 94, size: 200_000 } }, planUsage: undefined } as Partial<Session>);
+    expect(screen.getByRole('meter', { name: 'Context' })).toHaveAttribute('aria-valuetext', '94%, Nearly full');
+    expect(screen.getByText('Nearly full')).toBeTruthy();
+  });
+
+  it('edits the remark from the card, or adds a first one', async () => {
+    const user = userEvent.setup();
+    const { unmount } = setup();
+    await user.click(screen.getByRole('button', { name: 'Remark: Polish pass. Edit' }));
+    expect(await screen.findByRole('dialog', { name: 'Remark' })).toBeTruthy();
+    unmount();
+    setup({ remark: '' });
+    expect(screen.getByRole('button', { name: 'Add a remark' })).toBeTruthy();
+  });
+
+  it('opens the terminal over Chat from its buttons; Call shows in the app only', async () => {
+    const user = userEvent.setup();
+    setup();
+    const actions = within(screen.getByRole('group', { name: 'Quick actions' }));
+    expect(actions.getAllByRole('button').map((b) => b.textContent)).toEqual(['Terminal', 'Pin', 'Rename']);
+    await user.click(actions.getByRole('button', { name: 'Terminal' }));
+    expect(usePhoneNavStore.getState().stacks.sessions).toEqual(['/sessions', '/sessions/s1/chat', '/sessions/s1/terminal']);
+  });
+
+  it('leaves the tabs to the session screen: no Files, Agents, Notes or Manage rooms rows', () => {
+    setup();
+    for (const name of ['Files', 'Agents', 'Notes', 'Manage rooms', 'Move to room', 'Project']) expect(screen.queryByText(name)).toBeNull();
   });
 
   // Dec 19 2026 (plan D3): Pin and Unpin in Info, through the Mac's route, as the long-press menu does.
@@ -228,14 +266,14 @@ describe('InfoScreen', () => {
       workspaceWriter: 'mac',
     });
     setup();
-    expect(row('Last typed from').textContent).toContain('MacBook');
+    expect(screen.getByText('Last typed from MacBook')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Take control|Ask for control|Release control/ })).toBeNull();
   });
 
-  it('opens Notes, Queue and AI popups as screens', async () => {
+  it('opens Queue and AI popups as screens', async () => {
     const user = userEvent.setup();
     setup();
-    for (const [name, page] of [['Notes', 'notes'], ['Queue', 'queue'], ['AI popups', 'popups']] as const) {
+    for (const [name, page] of [['Queue', 'queue'], ['AI popups', 'popups']] as const) {
       await user.click(screen.getByRole('button', { name: new RegExp(`^${name}`) }));
       const stack = usePhoneNavStore.getState().stacks.sessions;
       expect(stack[stack.length - 1]).toBe(`/sessions/s1/info/${page}`);
@@ -259,35 +297,6 @@ describe('InfoScreen', () => {
     await userEvent.setup().click(row);
     const stack = usePhoneNavStore.getState().stacks.sessions;
     expect(stack[stack.length - 1]).toBe('/sessions/s1/info/calls');
-  });
-
-  it('opens Files as the session’s Project tab, closing Info (AASC-56)', async () => {
-    const user = userEvent.setup();
-    setup();
-    await user.click(screen.getByRole('button', { name: /^Files/ }));
-    expect(usePhoneNavStore.getState().stacks.sessions).toEqual(['/sessions', '/sessions/s1/project']);
-  });
-
-  it('opens Agents as the session’s Agents tab, closing Info (Oct 22 2026)', async () => {
-    const user = userEvent.setup();
-    setup();
-    await user.click(screen.getByRole('button', { name: /^Agents/ }));
-    expect(usePhoneNavStore.getState().stacks.sessions).toEqual(['/sessions', '/sessions/s1/agents']);
-  });
-
-  it('opens the Project tab from the Project row too', async () => {
-    const user = userEvent.setup();
-    setup();
-    await user.click(screen.getByRole('button', { name: /^Project agent-manager/ }));
-    expect(usePhoneNavStore.getState().stacks.sessions).toEqual(['/sessions', '/sessions/s1/project']);
-  });
-
-  it('opens a shell’s Project tab over its Terminal tab', async () => {
-    const user = userEvent.setup();
-    usePhoneNavStore.setState({ tab: 'sessions', stacks: { ...defaultStacks(), sessions: ['/sessions', '/sessions/s1/terminal', '/sessions/s1/info'] } });
-    setup({ cliSource: undefined, model: undefined, runtime: undefined, planUsage: undefined } as Partial<Session>);
-    await user.click(screen.getByRole('button', { name: /^Files/ }));
-    expect(usePhoneNavStore.getState().stacks.sessions).toEqual(['/sessions', '/sessions/s1/project']);
   });
 
   it('opens the chat composer’s model sheet, the one model sheet (Oct 20 2026)', async () => {

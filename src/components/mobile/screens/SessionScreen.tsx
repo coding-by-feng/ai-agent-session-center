@@ -5,7 +5,7 @@
  *   ‹      agent-manager-2       ⋯
  *      Working · Opus 5.5 · high
  *   2 more need you ›                     only while other sessions wait
- *   [ Chat │ Changes │ Project │ Prompts │ Agents │ Commands ] a plain shell: [ Terminal │ Project │ Commands ]
+ *   [ Chat │ Changes │ Project │ Prompts │ Agents │ Commands │ Notes ] a plain shell: [ Terminal │ Project │ Commands │ Notes ]
  *                                         (the row scrolls sideways when it does not fit)
  *   …the segment…
  *
@@ -36,6 +36,7 @@ import SessionProjectSegment from './SessionProjectSegment';
 import SessionPromptsSegment from './SessionPromptsSegment';
 import SessionAgentsSegment from './SessionAgentsSegment';
 import SessionCommands from './SessionCommands';
+import SessionNotesSegment from './SessionNotesSegment';
 import ChatFooter from '../chat/ChatFooter';
 import ConnectionBanner from './ConnectionBanner';
 import RestartBanner from './RestartBanner';
@@ -43,6 +44,7 @@ import ChatView from '../chat/ChatView';
 import ChangesView, { ChangesBadge } from '../chat/ChangesView';
 import { useSessionChangesTotal } from '@/stores/changesStore';
 import { useSessionStore } from '@/stores/sessionStore';
+import { useNotesStore } from '@/stores/notesStore';
 import { useWsStore } from '@/stores/wsStore';
 import { useUiStore } from '@/stores/uiStore';
 import { useComposerDraftStore } from '@/stores/composerDraftStore';
@@ -78,32 +80,37 @@ const LABELS: Record<SessionSegment, string> = {
   prompts: 'Prompts',
   agents: 'Agents',
   commands: 'Commands',
+  notes: 'Notes',
   terminal: 'Terminal',
 };
 
-/** The session's tabs, with how many files changed on Changes ("Changes 12") and how many agents work on Agents ("Agents 2"). */
+/** The session's tabs, with how many files changed on Changes ("Changes 12") and how many agents work on Agents ("Agents 2") and how many notes it has. */
 function useSegments(sessionId: string, hasChat: boolean) {
   const total = useSessionChangesTotal(sessionId);
   const added = total?.added ?? 0;
   const removed = total?.removed ?? 0;
   const files = total?.files ?? 0;
   const agents = useSessionStore((s) => countLiveAgents(s.sessions.get(sessionId), s.sessions));
+  const notes = useNotesStore((s) => s.notes.get(sessionId)?.length ?? 0);
+  // The count is right before the tab is opened, as on the desktop.
+  useEffect(() => { void useNotesStore.getState().loadNotes(sessionId); }, [sessionId]);
   return useMemo(
     () => segmentsFor(hasChat).map((value) => {
       if (value === 'changes' && files > 0) return { value, label: LABELS[value], badge: <ChangesBadge total={{ added, removed, files }} /> };
-      if (value === 'agents' && agents > 0) return { value, label: LABELS[value], badge: <AgentsBadge count={agents} /> };
+      if (value === 'agents' && agents > 0) return { value, label: LABELS[value], badge: <CountBadge count={agents} words={`${agents === 1 ? 'agent' : 'agents'} working`} /> };
+      if (value === 'notes' && notes > 0) return { value, label: LABELS[value], badge: <CountBadge count={notes} words={notes === 1 ? 'note' : 'notes'} /> };
       return { value, label: LABELS[value] };
     }),
-    [hasChat, added, removed, files, agents],
+    [hasChat, added, removed, files, agents, notes],
   );
 }
 
 /** "Agents 2": the count is seen, and read with what it counts. */
-function AgentsBadge({ count }: { count: number }) {
+function CountBadge({ count, words }: { count: number; words: string }) {
   return (
     <>
       <span aria-hidden="true">{count}</span>
-      <span className={styles.srOnly}>, {count} {count === 1 ? 'agent' : 'agents'} working</span>
+      <span className={styles.srOnly}>, {count} {words}</span>
     </>
   );
 }
@@ -356,6 +363,7 @@ function SessionFrame({ session, segment }: { session: Session; segment: Session
           {shown === 'project' && <SessionProjectSegment session={session} />}
           {shown === 'prompts' && <SessionPromptsSegment sessionId={sessionId} onUseAgain={useAgain} openAt={promptToOpen} onOpenAtDone={promptOpened} />}
           {shown === 'commands' && <SessionCommands session={session} />}
+          {shown === 'notes' && <SessionNotesSegment session={session} />}
           {shown === 'agents' && <SessionAgentsSegment sessionId={sessionId} />}
         </div>
       )}
