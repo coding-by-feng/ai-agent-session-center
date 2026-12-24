@@ -1,6 +1,7 @@
 // terminalQuestionWiring.ts — questions only an agent's terminal shows (terminalQuestionWatch.ts), on the live server:
 // they reach the card (`session.terminalQuestion`), alert when nobody is at that terminal, and take an answer from any
-// device through POST /api/sessions/:id/terminal-question/answer (terminalQuestionAnswer.ts).
+// device through POST /api/sessions/:id/terminal-question/answer (terminalQuestionAnswer.ts). Also the run mode switch
+// (runModeRouter.ts), which presses keys behind the same gates.
 
 import type { Request, Router } from 'express';
 import { agentPlace } from './agentPlace.js';
@@ -10,7 +11,10 @@ import { onEveryHook } from './hookSignals.js';
 import { MCP_CLIENT_PREFIX } from './mcp/policy.js';
 import * as presence from './presenceManager.js';
 import { isLocalRequest } from './requestLocality.js';
-import { getSession, questionCardOn, setTerminalQuestion } from './sessionStore.js';
+import type { AgentTerminalGate } from './requestAnswer.js';
+import { switchRunMode } from './runMode.js';
+import { createRunModeRouter } from './runModeRouter.js';
+import { getSession, noteRunMode, questionCardOn, setTerminalQuestion } from './sessionStore.js';
 import {
   getForegroundProcess, getTerminals, onTerminalExit, readTerminalScreenCells, registerTerminalChunkCallback, writeToTerminal,
 } from './sshManager.js';
@@ -65,27 +69,44 @@ function startWatch(): QuestionWatch {
   return watch;
 }
 
+const gate: AgentTerminalGate = {
+  clientIdOf: clientIdFromRequest,
+  isLocal: isLocalRequest,
+  canControl: presence.canControl,
+  noteControlActivity: presence.noteControlActivity,
+  terminalExists: (terminalId) => getTerminals().some((t) => t.terminalId === terminalId),
+  foregroundProcess: getForegroundProcess,
+};
+
+/** Keys into a terminal whose screen is read back after each one. */
+const keys = {
+  read: readTerminalScreenCells,
+  write: (id: string, data: string): boolean => {
+    if (!gate.terminalExists(id)) return false;
+    writeToTerminal(id, data);
+    return true;
+  },
+  wait: (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms)),
+};
+
 export function createServerTerminalQuestions(onAnswered: (sessionId: string, req: Request) => void): Router {
   const watch = startWatch();
   return createTerminalQuestionAnswerRouter({
+    ...gate,
     requireVisibleSession,
     getSession,
-    clientIdOf: clientIdFromRequest,
-    isLocal: isLocalRequest,
-    canControl: presence.canControl,
-    noteControlActivity: presence.noteControlActivity,
-    terminalExists: (terminalId) => getTerminals().some((t) => t.terminalId === terminalId),
-    foregroundProcess: getForegroundProcess,
-    answer: (terminalId, questionId, choice) => answerOnScreen(terminalId, questionId, choice, {
-      read: readTerminalScreenCells,
-      write: (id, data) => {
-        if (!getTerminals().some((t) => t.terminalId === id)) return false;
-        writeToTerminal(id, data);
-        return true;
-      },
-      wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-    }),
+    answer: (terminalId, questionId, choice) => answerOnScreen(terminalId, questionId, choice, keys),
     lookNow: (terminalId) => watch.lookNow(terminalId),
     onAnswered,
+  });
+}
+
+export function createServerRunMode(): Router {
+  return createRunModeRouter({
+    ...gate,
+    requireVisibleSession,
+    getSession,
+    switchMode: (terminalId, mode) => switchRunMode(terminalId, mode, keys),
+    noteMode: noteRunMode,
   });
 }

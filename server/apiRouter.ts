@@ -28,7 +28,7 @@ import { getLocalIP } from './networkInfo.js';
 import { isShareNewSessionsOn, setShareNewSessions } from './shareDefault.js';
 import { createPhoneSecretsRouter } from './mobile/phoneSecretsSetting.js';
 import { isHeadless } from './edition.js';
-import { isPasswordEnabled, getTokenLineage, isLineageAlive, extractToken } from './authManager.js';
+import { isPasswordEnabled, getTokenLineage, isLineageAlive, extractToken, getTokenDeviceId } from './authManager.js';
 import { createTerminal, closeTerminal, closeTerminalAndWait, isTmuxBackedTerminal, getTerminals, listSshKeys, listTmuxSessions, writeToTerminal, writeWhenReady, maybeInjectUltracode, attachToTmuxPane, consumePendingLink, prefillTerminalOutput, setReplayBufferBytes, getTerminalSessionId } from './sshManager.js';
 import { terminateProcessTree } from './processMonitor.js';
 import { restartSessionTerminal, isSessionRestarting, holdSessionClosing } from './sessionRestart.js';
@@ -736,6 +736,8 @@ const killSessionSchema = z.object({
  */
 const restartSessionSchema = z.object({
   confirm: z.literal(true),
+  /** Come back without asking for anything (Claude's bypass): a running session can't be switched to it. */
+  permissionMode: z.literal('bypassPermissions').optional(),
 });
 
 /** Switch agent (agentSwitch.ts): the CLI the card runs next. A JSON body, so it needs a preflight, like restart. */
@@ -1845,7 +1847,13 @@ router.post('/sessions/:id/reconnect-terminal', async (req: Request, res: Respon
 // place and resume the same session in it (same id, title, model, effort). The
 // terminal toolbar's Restart button. See sessionRestart.ts for the ordering rules.
 router.post('/sessions/:id/restart-terminal', async (req: Request, res: Response) => {
-  if (!validateBody(restartSessionSchema, req.body, res)) return;
+  const body = validateBody(restartSessionSchema, req.body, res);
+  if (!body) return;
+  if (body.permissionMode && getTokenDeviceId(extractToken(req)) !== null) {
+    log.warn('api', 'Refused a restart in bypass mode from a paired phone');
+    res.status(403).json({ ok: false, code: 'FULL_CONTROL', error: 'A phone can’t turn on Bypass permissions' });
+    return;
+  }
   const requestedId = str(req.params.id);
   // Same guard as /resume: the id ends up inside a shell command line.
   if (!/^[a-zA-Z0-9_-]+$/.test(requestedId)) {
@@ -1884,12 +1892,19 @@ router.post('/sessions/:id/restart-terminal', async (req: Request, res: Response
     return;
   }
 
+  if (body.permissionMode && !commandStartsWithCli(launchCommand, 'claude')) {
+    res.status(400).json({ ok: false, error: 'Only a Claude session has this run mode' });
+    return;
+  }
   const pinned = withCodexPin(session, codexPinOf(req));
   if (!pinned) { res.status(400).json(CODEX_PIN_REFUSED); return; }
+  const relaunched = body.permissionMode
+    ? { ...pinned, permissionMode: body.permissionMode, startupCommand: launchCommand.replace(/\s+--permission-mode(?:\s+|=)\S+/gu, '') }
+    : pinned;
   try {
     const outcome = await restartSessionTerminal(
       session.sessionId,
-      buildResumeCommand(pinned, resumeId),
+      buildResumeCommand(relaunched, resumeId),
       centralCaller(req),
     );
     if (!outcome.ok) {

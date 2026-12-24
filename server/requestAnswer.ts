@@ -17,6 +17,7 @@
 import { Router } from 'express';
 import type { Request, RequestHandler, Response } from 'express';
 import { z } from 'zod';
+import { agentPlace } from './agentPlace.js';
 import { answerKeysFor } from './answerKeys/index.js';
 import { isAgentBusyOutput } from './approvalDetector.js';
 import { extractToken, getTokenDeviceId, getTokenLineage } from './authManager.js';
@@ -99,6 +100,42 @@ export function refuseAnswer(res: Response, status: number, code: string, error:
   res.status(status).json({ success: false, error, code, ...extra });
 }
 const refuse = refuseAnswer;
+
+export interface AgentTerminalGate {
+  clientIdOf(req: Request): string;
+  isLocal(req: Request): boolean;
+  canControl(sessionId: string, clientId: string): boolean;
+  noteControlActivity(sessionId: string, clientId: string): boolean;
+  terminalExists(terminalId: string): boolean;
+  foregroundProcess(terminalId: string): string | null;
+}
+
+/**
+ * The session's terminal, for keys this device asked for: it may drive the session, the terminal is live, and its
+ * agent is in it. Null: refused, and told why. `busy`: another device's keys are under way there.
+ */
+export function agentTerminalFor(req: Request, res: Response, session: Session, gate: AgentTerminalGate, busy: ReadonlySet<string>): string | null {
+  const clientId = gate.clientIdOf(req);
+  if ((!gate.isLocal(req) && !clientId) || (clientId && !gate.canControl(session.sessionId, clientId))) {
+    refuseAnswer(res, 423, 'control_held', 'This device was not recognised. Reload it and try again.', { driver: null });
+    return null;
+  }
+  const terminalId = session.terminalId;
+  if (!terminalId || session.status === SESSION_STATUS.ENDED || !gate.terminalExists(terminalId)) {
+    refuseAnswer(res, 409, 'no_terminal', 'The session has no live terminal');
+    return null;
+  }
+  if (agentPlace(gate.foregroundProcess(terminalId)) === 'none') {
+    refuseAnswer(res, 409, 'AGENT_NOT_RUNNING', 'The agent is not running in this session’s terminal');
+    return null;
+  }
+  if (busy.has(terminalId)) {
+    refuseAnswer(res, 409, 'stale', 'Already being answered');
+    return null;
+  }
+  if (clientId) gate.noteControlActivity(session.sessionId, clientId);
+  return terminalId;
+}
 
 /** Counts one more answer in a device's minute: the seconds to wait when it goes over, else 0. */
 export function answerBudget(now: () => number): (device: string) => number {

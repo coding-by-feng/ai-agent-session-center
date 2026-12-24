@@ -721,3 +721,37 @@ describe('POST /api/sessions/:id/restart-terminal — failures leave a card the 
     expect(handled).not.toBeNull();
   });
 });
+
+describe('POST /api/sessions/:id/restart-terminal — into Bypass permissions', () => {
+  const BYPASS = { confirm: true, permissionMode: 'bypassPermissions' };
+  const typed = () => String(mocks.writeWhenReady.mock.calls.at(-1)?.[1] ?? '');
+
+  it('resumes the same conversation with the bypass flag', async () => {
+    await liveSession();
+    expect((await restart(UUID, BYPASS)).status).toBe(200);
+    expect(typed()).toContain('--dangerously-skip-permissions');
+    expect(typed()).toContain(`--resume '${UUID}'`);
+  });
+
+  it('drops the mode it was started in: two would contradict each other', async () => {
+    await liveSession();
+    store.setSessionAgent(UUID, { cliSource: 'claude', startupCommand: 'claude --permission-mode plan', agentHistory: [] } as never);
+    expect((await restart(UUID, BYPASS)).status).toBe(200);
+    expect(typed()).toContain('--dangerously-skip-permissions');
+    expect(typed()).not.toContain('--permission-mode');
+  });
+
+  it('is refused for a paired phone, and nothing is stopped', async () => {
+    await liveSession();
+    store.setSessionRemoteVisible(UUID, true);
+    const auth = await import('../server/authManager.js');
+    const headers = { 'X-Forwarded-For': '192.168.1.81', Authorization: `Bearer ${auth.createToken('dev-phone-bypass')}` };
+    expect(await restart(UUID, BYPASS, headers)).toMatchObject({ status: 403, json: { code: 'FULL_CONTROL' } });
+    expect(mocks.closeTerminalAndWait).not.toHaveBeenCalled();
+  });
+
+  it('takes no other mode', async () => {
+    await liveSession();
+    expect((await restart(UUID, { confirm: true, permissionMode: 'plan' })).status).toBe(400);
+  });
+});

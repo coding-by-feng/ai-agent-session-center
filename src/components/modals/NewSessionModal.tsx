@@ -59,6 +59,8 @@ import {
   EFFORT_LEVELS,
   normalizeEffortLevel,
 } from '@/lib/remoteControlName';
+import { commandForMode } from '@/lib/launchPermission';
+import { RUN_MODES, SWITCHABLE_MODES, type SwitchableMode } from '@/lib/runMode';
 import styles from '@/styles/modules/Modal.module.css';
 
 // Phone-only (the phone kit): never in the desktop's entry chunk.
@@ -119,6 +121,8 @@ function saveWorkdir(dir: string): void {
   localStorage.setItem(WORKDIR_HISTORY_KEY, JSON.stringify(history.slice(0, MAX_WORKDIR_HISTORY)));
 }
 
+const START_MODES = SWITCHABLE_MODES.map((id) => ({ value: id, label: RUN_MODES.find((m) => m.id === id)!.label }));
+
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
@@ -148,6 +152,7 @@ export default function NewSessionModal() {
   const [sessionPrefs] = useState(() => loadSessionPrefs());
   const [effortLevel, setEffortLevel] = useState(normalizeEffortLevel(sessionPrefs.effortLevel));
   const [claudeModel, setClaudeModel] = useState(sessionPrefs.model || '');
+  const [runMode, setRunMode] = useState<SwitchableMode>('default');
   const [codexModel, setCodexModel] = useState(sessionPrefs.codexModel || '');
   const [codexModels, setCodexModels] = useState<CodexModelOption[]>([]);
   const [codexModelStatus, setCodexModelStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
@@ -280,7 +285,9 @@ export default function NewSessionModal() {
     // PTY and falls back to the OS user.
     const body: CreateTerminalRequest = {
       workingDir: workingDir || '~',
-      command: command || undefined,
+      // A phone names the mode and its Mac writes the line; the Lite Client sends the line itself.
+      command: (IS_LITE_CLIENT && isClaudeCommand && runMode !== 'default' ? commandForMode('claude', runMode) : command) || undefined,
+      permissionMode: (phoneApp && isClaudeCommand && runMode !== 'default' && runMode) || undefined,
       apiKey: (!phoneApp && !IS_LITE_CLIENT && apiKey) || undefined,
       sessionTitle: sessionTitle || undefined,
       effortLevel: isClaudeCommand ? effortLevel || undefined : undefined,
@@ -407,6 +414,19 @@ export default function NewSessionModal() {
             <span className={styles.sshFieldError}>Required</span>
           )}
         </div>
+        )}
+
+        {/* Claude's run mode; elsewhere it is part of the command. Bypass is chosen on the Mac. */}
+        {(phoneApp || IS_LITE_CLIENT) && isClaudeCommand && (
+          <div className={styles.sshField}>
+            <label>Run mode <span className={styles.sshFieldHint}>({RUN_MODES.find((m) => m.id === runMode)?.note})</span></label>
+            <Select
+              value={runMode}
+              onChange={(value) => setRunMode(value as SwitchableMode)}
+              options={START_MODES}
+              title="Run mode"
+            />
+          </div>
         )}
 
         {/* Session title */}

@@ -11,21 +11,14 @@ import { Router } from 'express';
 import type { Request, RequestHandler, Response } from 'express';
 import { z } from 'zod';
 import type { Session } from '../src/types/session.js';
-import { agentPlace } from './agentPlace.js';
 import type { AnswerResult } from './answerOnScreen.js';
 import { SESSION_STATUS } from './constants.js';
 import log from './logger.js';
-import { answerBudget, answerDeviceOf, refuseAnswer } from './requestAnswer.js';
+import { agentTerminalFor, answerBudget, answerDeviceOf, refuseAnswer, type AgentTerminalGate } from './requestAnswer.js';
 
-export interface TerminalQuestionAnswerDeps {
+export interface TerminalQuestionAnswerDeps extends AgentTerminalGate {
   requireVisibleSession: RequestHandler;
   getSession(sessionId: string): Session | null;
-  clientIdOf(req: Request): string;
-  isLocal(req: Request): boolean;
-  canControl(sessionId: string, clientId: string): boolean;
-  noteControlActivity(sessionId: string, clientId: string): boolean;
-  terminalExists(terminalId: string): boolean;
-  foregroundProcess(terminalId: string): string | null;
   answer(terminalId: string, questionId: string, choice: number | 'close'): Promise<AnswerResult>;
   /** Read the terminal again, so every device sees what it shows now. */
   lookNow(terminalId: string): Promise<unknown>;
@@ -69,25 +62,8 @@ export function createTerminalQuestionAnswerRouter(deps: TerminalQuestionAnswerD
       refuseAnswer(res, 422, 'unknown_prompt', 'That is not one of its answers');
       return null;
     }
-    const clientId = deps.clientIdOf(req);
-    if ((!local && !clientId) || (clientId && !deps.canControl(session.sessionId, clientId))) {
-      refuseAnswer(res, 423, 'control_held', 'This device was not recognised. Reload it and try again.', { driver: null });
-      return null;
-    }
-    const terminalId = session.terminalId;
-    if (!terminalId || !deps.terminalExists(terminalId)) {
-      refuseAnswer(res, 409, 'no_terminal', 'The session has no live terminal');
-      return null;
-    }
-    if (agentPlace(deps.foregroundProcess(terminalId)) === 'none') {
-      refuseAnswer(res, 409, 'AGENT_NOT_RUNNING', 'The agent is not running in this session’s terminal');
-      return null;
-    }
-    if (answering.has(terminalId)) {
-      refuseAnswer(res, 409, 'stale', 'Already being answered');
-      return null;
-    }
-    if (clientId) deps.noteControlActivity(session.sessionId, clientId);
+    const terminalId = agentTerminalFor(req, res, session, deps, answering);
+    if (!terminalId) return null;
     return { session, terminalId };
   }
 

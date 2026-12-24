@@ -87,7 +87,7 @@ const prompts = (calls: Call[]) => calls.filter((c) => c.url.endsWith('/prompt')
 /** ◔ under the box, then its Model and effort row. */
 async function openModel() {
   fireEvent.click(screen.getByRole('button', { name: /Show details\.$/ }));
-  fireEvent.click(await screen.findByRole('button', { name: /^Model and effort/ }));
+  fireEvent.click(await screen.findByRole('button', { name: /^Run mode, model and effort/ }));
   expect(await screen.findByTestId('model-sheet')).toBeInTheDocument();
 }
 
@@ -364,7 +364,7 @@ describe('Composer', () => {
     stubMac();
     useComposerDraftStore.getState().requestSheet('s1', 'model');
     renderComposer(session({ status: 'waiting' }));
-    expect(await screen.findByRole('dialog', { name: 'Model and effort' })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'Run mode, model and effort' })).toBeInTheDocument();
     expect(useComposerDraftStore.getState().sheetRequest).toBeNull();
   });
 
@@ -373,7 +373,7 @@ describe('Composer', () => {
     useComposerDraftStore.getState().requestSheet('other', 'model');
     renderComposer(session({ status: 'waiting' }));
     await new Promise((r) => setTimeout(r, 20));
-    expect(screen.queryByRole('dialog', { name: 'Model and effort' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Run mode, model and effort' })).toBeNull();
     expect(useComposerDraftStore.getState().sheetRequest).toMatchObject({ sessionId: 'other' });
     useComposerDraftStore.setState({ sheetRequest: null });
   });
@@ -398,7 +398,7 @@ describe('Composer', () => {
     renderComposer(s);
     fireEvent.click(screen.getByRole('button', { name: /Show details\.$/ }));
     expect(await screen.findByTestId('usage-sheet')).toHaveTextContent(reason);
-    fireEvent.click(screen.getByText('Model and effort', { selector: 'span' }));
+    fireEvent.click(screen.getByText('Run mode, model and effort', { selector: 'span' }));
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(screen.queryByTestId('model-sheet')).not.toBeInTheDocument();
     expect(calls.some((c) => c.url.endsWith('/prompt'))).toBe(false);

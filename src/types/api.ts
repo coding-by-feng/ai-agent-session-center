@@ -4,8 +4,8 @@
  */
 
 import type { CentralLaunchRequest } from './central.js';
-import type { Session, SessionSource } from './session.js';
-import type { TeamSerialized, TeamConfig } from './team.js';
+import type { SessionSource } from './session.js';
+import type { TeamConfig } from './team.js';
 import type { HookStats } from './websocket.js';
 import type { TerminalInfo, TmuxSessionInfo, SshKeyInfo } from './terminal.js';
 
@@ -172,6 +172,8 @@ export interface CreateTerminalRequest extends SshConnectionConfig {
   requireExistingDir?: boolean;
   /** Effort level to auto-apply after Claude Code starts (low/medium/high/xhigh/max/ultracode) */
   effortLevel?: string;
+  /** Claude’s run mode, from a paired phone: its Mac adds the flag to the command (phoneProfile.ts). */
+  permissionMode?: string;
   /** Model launch override for Claude or Codex. */
   model?: string;
   /** If set, run `/remote-control <name>` automatically after Claude Code starts. */

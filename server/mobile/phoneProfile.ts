@@ -29,6 +29,7 @@ import { existsSync } from 'fs';
 import { homedir } from 'os';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'path';
 import type { Request, Response, NextFunction, RequestHandler } from 'express';
+import { SWITCHABLE_MODES } from '../../src/lib/runMode.js';
 import type { RoomOp } from '../../src/types/room.js';
 import log from '../logger.js';
 import { databaseDirectory } from '../dbPaths.js';
@@ -196,6 +197,8 @@ export const PHONE_ROUTES: readonly PhoneRoute[] = [
   route('POST', '/sessions/:id/requests/[^/]+/answer', 'answer'),
   // A question only the terminal shows (terminalQuestionAnswer.ts): the option's number, never keys.
   route('POST', '/sessions/:id/terminal-question/answer', 'answer'),
+  // Another run mode in a running Claude (runModeRouter.ts). Bypass is not among them: it needs a restart.
+  route('POST', '/sessions/:id/run-mode', 'answer'),
   // A voice call to the Voice central (Nov 15 2026): the route itself refuses one not shared with remote devices.
   route('GET', '/voice/status', 'allow'),
   // Which Global session answers Call AASC (Dec 19 2026, plan D15): shared ones only, checked by the route.
@@ -467,12 +470,21 @@ function orList(items: readonly string[]): string {
 /**
  * What a phone's launch may carry: the quick-launch request plus the new-session
  * form's name, model and effort. Anything else is refused, among them a startup
- * command, an ops shell, SSH or tmux settings, an API key, Remote Control, a resume
- * id and a permission mode.
+ * command, an ops shell, SSH or tmux settings, an API key, Remote Control and a resume
+ * id. A run mode since Dec 24 2026, for Claude and never bypass.
  */
 const PHONE_LAUNCH_FIELDS = new Set([
-  'workingDir', 'command', 'forceNew', 'requireExistingDir', 'sessionTitle', 'label', 'model', 'effortLevel',
+  'workingDir', 'command', 'forceNew', 'requireExistingDir', 'sessionTitle', 'label', 'model', 'effortLevel', 'permissionMode',
 ]);
+
+/** The run modes a phone may start Claude in. Never bypass, which would let it run anything unasked. */
+const PHONE_START_MODES: ReadonlySet<unknown> = new Set(SWITCHABLE_MODES);
+
+/** The line a phone's launch runs: its CLI, plus the run mode it chose. */
+export function phoneLaunchLine(fields: { command?: unknown; permissionMode?: unknown }): string {
+  const mode = fields.permissionMode;
+  return mode && mode !== 'default' ? `${String(fields.command)} --permission-mode ${String(mode)}` : String(fields.command);
+}
 
 const OUTSIDE_HOME = 'A phone can start sessions only in a folder inside your home folder that isn’t hidden or private';
 
@@ -512,6 +524,9 @@ export function phoneLaunchDecision(
   const clis = phoneClisFor(enabledClis);
   if (typeof fields.command !== 'string' || !clis.includes(fields.command)) {
     return { ok: false, reason: `A phone can start only ${orList(clis)}` };
+  }
+  if (fields.permissionMode !== undefined && (fields.command !== 'claude' || !PHONE_START_MODES.has(fields.permissionMode))) {
+    return { ok: false, reason: 'A phone can’t start a session in that run mode' };
   }
   return launchFolderDecision(fields.workingDir, allowedDirs, home, trustedDirs);
 }
@@ -682,7 +697,8 @@ export function createPhoneProfile(deps: PhoneProfileDeps): RequestHandler {
         if (!decision.ok) return decision.reason;
         // Start in the folder that was checked (`~` expanded, links followed), and only there:
         // never the home-folder fallback if it is gone by the time the terminal opens.
-        req.body = { ...(req.body as Record<string, unknown>), workingDir: decision.workingDir, requireExistingDir: true };
+        const asked = req.body as Record<string, unknown>;
+        req.body = { ...asked, command: phoneLaunchLine(asked), permissionMode: undefined, workingDir: decision.workingDir, requireExistingDir: true };
         // The folder rule ran here against this profile's home (Dec 19 2026): the route's own F-1 check skips it.
         res.locals.phoneLaunchChecked = true;
         // In a new folder the person on the phone answers Claude's trust prompt (its hooks and

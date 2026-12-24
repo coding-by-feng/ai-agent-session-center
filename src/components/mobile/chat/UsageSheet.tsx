@@ -234,8 +234,8 @@ export default function UsageSheet({ open, onClose, session, model }: UsageSheet
   return (
     <Sheet open={open} onClose={onClose} title="Usage" detents={DETENTS} testId="usage-sheet">
       {model && (
-        <ListSection label="Model and effort">
-          <ListRow title="Model and effort" value={model.label} onClick={model.onChange} disabledReason={model.blocked} chevron />
+        <ListSection label="Run mode, model and effort">
+          <ListRow title="Run mode, model and effort" value={model.label} onClick={model.onChange} disabledReason={model.blocked} chevron />
         </ListSection>
       )}
       <section className={styles.usageSection} aria-label="This session">

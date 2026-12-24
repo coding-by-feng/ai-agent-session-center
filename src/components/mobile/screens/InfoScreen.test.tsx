@@ -297,7 +297,7 @@ describe('InfoScreen', () => {
     await user.click(screen.getByRole('button', { name: /^Model/ }));
     expect(usePhoneNavStore.getState().stacks.sessions).toEqual(['/sessions', '/sessions/s1/chat']);
     expect(useComposerDraftStore.getState().sheetRequest).toMatchObject({ sessionId: 's1', sheet: 'model' });
-    expect(screen.queryByRole('dialog', { name: 'Model and effort' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Run mode, model and effort' })).toBeNull();
   });
 
   it('can’t change the model while the agent is still starting, and says why (the composer would drop it)', () => {

@@ -171,6 +171,26 @@ describe('NewSessionModal in the phone app', () => {
     const allowed = new Set(['workingDir', 'command', 'forceNew', 'requireExistingDir', 'sessionTitle', 'label', 'model', 'effortLevel']);
     expect(Object.keys(body).filter((k) => !allowed.has(k))).toEqual([]);
   });
+
+  it('offers Claude’s run modes, never Bypass, and names the picked one to the Mac', async () => {
+    const fetchMock = vi.fn<(url: string, options?: RequestInit) => Promise<Response>>(() => Promise.resolve({ ok: true, json: async () => ({ ok: true, terminalId: 't', models: [] }) } as Response));
+    vi.stubGlobal('fetch', fetchMock);
+    useSessionStore.setState({ sessions: new Map([['x', { sessionId: 'x', projectPath: '/w/app' } as never]]) });
+    useUiStore.setState({ activeModal: 'new-session' });
+    render(<NewSessionModal />);
+    fireEvent.change(screen.getByPlaceholderText('Choose a project folder'), { target: { value: '/w/app' } });
+    // Codex takes no run mode from a phone.
+    fireEvent.click(screen.getByRole('button', { name: 'Codex' }));
+    expect(screen.queryByTitle('Run mode')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Claude' }));
+    fireEvent.click(screen.getByTitle('Run mode'));
+    expect(screen.queryByRole('option', { name: /Bypass/ })).toBeNull();
+    fireEvent.mouseDown(screen.getByRole('option', { name: 'Plan' }));
+    fireEvent.click(screen.getByText('CREATE'));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/terminals', expect.anything()));
+    const body = JSON.parse(String(fetchMock.mock.calls.find(([url]) => url === '/api/terminals')?.[1]?.body)) as Record<string, unknown>;
+    expect(body).toMatchObject({ command: 'claude', permissionMode: 'plan' });
+  });
 });
 
 // AASC-54: any folder under the Mac's home folder, found by browsing; a new one is confirmed first.

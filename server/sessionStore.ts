@@ -64,6 +64,7 @@ import { savePromptImages } from './promptImages.js';
 import { toArchivedSession, pushPrompt, trimCurrentPrompt, toolInputDetail, dropStaleToolDetail } from './sessionTrim.js';
 import { nextPendingRequest, guessPendingRequest, requestCliOf } from './pendingRequests.js';
 import type { ScreenQuestion } from './screenQuestion.js';
+import type { SwitchableMode } from '../src/lib/runMode.js';
 import { endsTerminalQuestion, mayAskOnScreen, questionPatch, raisedByScreen, withoutQuestion } from './terminalQuestionState.js';
 import { nextCompacting } from './compactingState.js';
 import { nextStopHooksSince, stopHooksSettled } from './stopHooksState.js';
@@ -1666,6 +1667,18 @@ export function setTerminalQuestion(terminalId: string, question: ScreenQuestion
   log.info('session', question
     ? `Terminal question on ${session.sessionId.slice(0, 8)}: ${question.options.length} answers, ${session.status}`
     : `Terminal question gone from ${session.sessionId.slice(0, 8)}`);
+  invalidateSessionsCache();
+  void broadcastSessionUpdate(session);
+}
+
+/** The run mode a device just switched this session to (runMode.ts): the next hook would say so, but only once it works. */
+export function noteRunMode(sessionId: string, mode: SwitchableMode): void {
+  const resolved = resolveSessionId(sessionId);
+  const session = resolved ? sessions.get(resolved) : undefined;
+  if (!session) return;
+  // Plan is a passing stop, as in the hooks: the mode it returns to stays.
+  session.planMode = mode === 'plan';
+  if (mode !== 'plan') session.permissionMode = mode;
   invalidateSessionsCache();
   void broadcastSessionUpdate(session);
 }

@@ -53,7 +53,7 @@ import { createCodexStartupRetry } from './codexStartupRetry.js';
 import { isSessionRestarting } from './sessionRestart.js';
 import { hasTypedSinceEnter, isSendPending } from './inputBoxCapture.js';
 import { createRequestAnswerRouter } from './requestAnswer.js';
-import { createServerTerminalQuestions } from './terminalQuestionWiring.js';
+import { createServerRunMode, createServerTerminalQuestions } from './terminalQuestionWiring.js';
 import { refreshPendingSessionUpdate } from './hookProcessor.js';
 import * as presence from './presenceManager.js';
 import type { ResourceJobs } from './cloud/resourceJobs.js';
@@ -1293,7 +1293,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
   app.use('/api/computers', authMiddleware, await createComputersWiring(options.computersWindowKey ?? null));
   // Team grants on this computer (plan Part E): this Mac only, 404 to anyone else (server/groups/).
   const groupGrantsRouter = createGroupGrantsRouter({ store: groupGrantStore, isLocal: isLocalRequest, setPrivate: setSessionGroupPrivate });
-  app.use('/api', authMiddleware, phoneProfile, skillNoteFavorites, phoneCloudRouter, phoneResourcesRouter, createPhoneAgendaSyncRouter(() => agendaSync), createArchivedSharedRouter(() => getArchivedSharedSessions()), groupGrantsRouter, chatRouter, requestAnswer, terminalQuestions, promptRouter, queueItemRouter, voice.router, folderRouter, cliVersionsRouter, cliAuthRouter, createCentralSettingRouter(), sessionMemory.router, diskUsageRouter, createSessionSleepRouter(), createCliUpdateRestartRouter(), closeSuggestionsRouter, centralsRouter, phoneConfirms, skillNoteOps, notificationsService.router, apiRouter);
+  app.use('/api', authMiddleware, phoneProfile, skillNoteFavorites, phoneCloudRouter, phoneResourcesRouter, createPhoneAgendaSyncRouter(() => agendaSync), createArchivedSharedRouter(() => getArchivedSharedSessions()), groupGrantsRouter, chatRouter, requestAnswer, terminalQuestions, createServerRunMode(), promptRouter, queueItemRouter, voice.router, folderRouter, cliVersionsRouter, cliAuthRouter, createCentralSettingRouter(), sessionMemory.router, diskUsageRouter, createSessionSleepRouter(), createCliUpdateRestartRouter(), closeSuggestionsRouter, centralsRouter, phoneConfirms, skillNoteOps, notificationsService.router, apiRouter);
   app.get('/api/sessions', authMiddleware, (_req, res) => {
     log.debug('api', 'GET /api/sessions');
     res.json(getAllSessions());

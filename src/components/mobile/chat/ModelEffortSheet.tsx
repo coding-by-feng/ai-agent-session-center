@@ -14,7 +14,8 @@
  *
  * Claude (Oct 2026, by request): taps only select, so a model — every row names its
  * version — and an effort are picked in one visit; Apply sends what changed, model
- * first (the composer waits for each to land before the next).
+ * first (the composer waits for each to land before the next). Its run modes lead the sheet
+ * (Dec 24 2026, RunModeSection.tsx): Apply switches the mode first, and stays open if that fails.
  */
 import { useEffect, useState } from 'react';
 import Button from '../kit/Button';
@@ -29,6 +30,10 @@ import { codexModelStepText, isModelAlias, modelStepText } from '@/lib/queueMode
 import { useClaudeModels } from '@/lib/claudeModels';
 import { EFFORT_STEP_LEVELS, effortLevelSavesDefault, effortStepText } from '@/lib/queueEffort';
 import type { EffortLevel } from '@/lib/queueEffort';
+import { changeRunMode } from '@/lib/chat/runModeApi';
+import { RUN_MODES, currentRunMode, type SwitchableMode } from '@/lib/runMode';
+import { showToast } from '@/components/ui/ToastContainer';
+import RunModeSection from './RunModeSection';
 import styles from '@/styles/modules/mobile/ComposerSheets.module.css';
 
 export interface ModelEffortSheetProps {
@@ -104,13 +109,15 @@ export default function ModelEffortSheet({ open, onClose, session, focus = 'mode
   // Claude: what's picked so far (null = keep the current one). Reset each time the sheet opens.
   const [pickedModel, setPickedModel] = useState<string | null>(null);
   const [pickedEffort, setPickedEffort] = useState<string | null>(null);
+  const [pickedMode, setPickedMode] = useState<SwitchableMode | null>(null);
+  const [switching, setSwitching] = useState(false);
   // The fixed versions start open when the session runs one, so its tick is in view.
   const runsPinned = currentModel !== '' && !isModelAlias(currentModel);
   const [showPinned, setShowPinned] = useState(runsPinned);
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
     setWasOpen(open);
-    if (open) { setPickedModel(null); setPickedEffort(null); setShowPinned(runsPinned); }
+    if (open) { setPickedModel(null); setPickedEffort(null); setPickedMode(null); setShowPinned(runsPinned); }
   }
 
   if (codex) {
@@ -181,8 +188,13 @@ export default function ModelEffortSheet({ open, onClose, session, focus = 'mode
   const aliases = claudeModels.options.filter((m) => isModelAlias(m));
   const pinned = claudeModels.options.filter((m) => !isModelAlias(m));
   const running = resolveRuntimeDisplay(session);
-  const now = running ? `Now ${[running.model, running.effort ? `effort ${running.effort}` : ''].filter(Boolean).join(' · ')}` : null;
+  const claude = detectCli(session) === 'claude';
+  const currentMode = claude ? currentRunMode(session) : null;
+  const modeName = (id: string | null) => RUN_MODES.find((m) => m.id === id)?.label ?? '';
+  const nowParts = [modeName(currentMode), running?.model, running?.effort ? `effort ${running.effort}` : ''].filter(Boolean);
+  const now = nowParts.length > 0 ? `Now ${nowParts.join(' · ')}` : null;
 
+  const modeChanged = pickedMode !== null && pickedMode !== currentMode;
   const model = pickedModel ?? currentModel;
   const effort = pickedEffort ?? currentEffort ?? '';
   const modelChanged = pickedModel !== null && pickedModel !== currentModel;
@@ -190,17 +202,25 @@ export default function ModelEffortSheet({ open, onClose, session, focus = 'mode
   const claudeEffort = pickedEffort as EffortLevel | null;
   const isModel = (m: string) => (isModelAlias(m) ? model === m : model !== '' && !isModelAlias(model) && modelLabelKey(m) === modelLabelKey(model));
 
-  const apply = () => {
+  const apply = async () => {
+    if (switching) return;
     const commands = [
       ...(modelChanged ? [modelStepText(pickedModel!)] : []),
       ...(effortChanged ? [effortStepText(claudeEffort!)] : []),
     ];
-    if (commands.length === 0) return;
+    if (commands.length === 0 && !modeChanged) return;
+    if (modeChanged) {
+      setSwitching(true);
+      const reply = await changeRunMode(session.sessionId, pickedMode!);
+      setSwitching(false);
+      if (!reply.ok) { showToast(reply.error, 'error'); return; }
+    }
     onClose();
-    onApply(commands);
+    if (commands.length > 0) onApply(commands);
   };
-  const applyLabel = modelChanged || effortChanged
-    ? `Apply · ${[modelName(model, claudeModels.aliasVersions), EFFORT_LABELS[effort] ?? effort].filter(Boolean).join(' · ')}`
+  const changed = modeChanged || modelChanged || effortChanged;
+  const applyLabel = changed
+    ? `Apply · ${[modeChanged ? modeName(pickedMode) : '', modelName(model, claudeModels.aliasVersions), EFFORT_LABELS[effort] ?? effort].filter(Boolean).join(' · ')}`
     : 'Apply';
 
   const modelSection = (
@@ -252,8 +272,9 @@ export default function ModelEffortSheet({ open, onClose, session, focus = 'mode
       <Button
         variant="primary"
         block
-        onClick={apply}
-        disabledReason={modelChanged || effortChanged ? undefined : 'Pick a model or an effort to change'}
+        onClick={() => void apply()}
+        loading={switching}
+        disabledReason={changed ? undefined : claude ? 'Pick a mode, a model or an effort to change' : 'Pick a model or an effort to change'}
       >
         {applyLabel}
       </Button>
@@ -261,8 +282,17 @@ export default function ModelEffortSheet({ open, onClose, session, focus = 'mode
   );
 
   return (
-    <Sheet open={open} onClose={onClose} title={focus === 'effort' ? 'Effort and model' : 'Model and effort'} detents={DETENTS} initialDetent="large" testId="model-sheet" footer={footer}>
+    <Sheet open={open} onClose={onClose} title={claude ? 'Run mode, model and effort' : 'Model and effort'} detents={DETENTS} initialDetent="large" testId="model-sheet" footer={footer}>
       {now && <p className={styles.note}>{now}</p>}
+      {claude && (
+        <RunModeSection
+          sessionId={session.sessionId}
+          mode={pickedMode ?? currentMode}
+          current={currentMode}
+          onPick={setPickedMode}
+          onRestarted={onClose}
+        />
+      )}
       {focus === 'effort' ? <>{effortSection}{modelSection}{pinnedSection}</> : <>{modelSection}{pinnedSection}{effortSection}</>}
     </Sheet>
   );
