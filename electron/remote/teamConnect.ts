@@ -18,6 +18,7 @@ import {
   type AccountClientDeps, type AccountConnectResult, type AccountTarget, type LocalServer, type TicketResult,
 } from './accountDirectory.js'
 import { isPrivateLanAddress, isPublicAddress, isTailnetAddress } from './pairingLinkRules.js'
+import { isTlsPin } from './pinnedTransport.js'
 import { commonRefusal, jsonField, type JsonAnswer } from './remoteClient.js'
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
@@ -40,11 +41,14 @@ function addresses(raw: unknown): AccountTarget | null {
     const v = jsonField(raw, [key])
     return typeof v === 'string' && ok(v) ? v : null
   }
+  const fp = jsonField(raw, ['fp'])
   return {
     lan: pick('lan', isPrivateLanAddress),
     tailnet: pick('tailnet', isTailnetAddress),
     publicAddress: pick('public', isPublicAddress),
     port,
+    // The machine's TLS pin as the team lists it (Dec 24 2026); without it only Tailscale is dialled.
+    ...(isTlsPin(fp) ? { tlsFingerprint: fp } : {}),
   }
 }
 

@@ -12,6 +12,11 @@ export const EXIT = {
   NOT_FOUND: 4,
   /** SSH failed: the tunnel or the token read. */
   SSH: 5,
+  /**
+   * Only an unencrypted connection was left (encrypted-only network access, Dec 24 2026): nothing was sent. The server
+   * must be added again with a new pairing link, which carries its TLS pin.
+   */
+  NOT_SECURE: 6,
 } as const;
 
 /** A failure that ends the command with `code` and prints `message`. */

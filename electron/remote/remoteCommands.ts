@@ -12,10 +12,12 @@
  */
 import { readCommandCatalog, RELAY_MAX_CATALOG_BYTES, RELAY_TERMINAL_ID, type RelayCommandCatalog } from './relayRules.js'
 import type { RelaySignIn } from './remoteRelay.js'
+import { pinnedFetch, type PinnedInit } from './pinnedTransport.js'
 
 export const REMOTE_COMMANDS_TIMEOUT_MS = 8_000
 
-type FetchLike = (url: string, init: RequestInit) => Promise<Response>
+/** A fetch that takes the computer's pin for an https origin (pinnedTransport.ts); the default is the pinned one. */
+type FetchLike = (url: string, init: PinnedInit) => Promise<Response>
 
 export interface RemoteCommandsDeps {
   /** The relay's session for that computer (`relaySignIn(id, false)`: the held one, never a new sign-in first). */
@@ -48,7 +50,7 @@ async function readCapped(res: Response, max: number): Promise<string | null> {
 }
 
 export function createRemoteCommands(deps: RemoteCommandsDeps) {
-  const doFetch: FetchLike = deps.fetch ?? ((url, init) => fetch(url, init))
+  const doFetch: FetchLike = deps.fetch ?? pinnedFetch
   return async function commandsFor(id: string, sessionId: unknown, cli: unknown): Promise<RemoteCommandsResult> {
     if (cli !== 'claude' && cli !== 'codex') return { ok: false, reason: 'unsupported agent' }
     if (typeof sessionId !== 'string' || !RELAY_TERMINAL_ID.test(sessionId)) return { ok: false, reason: 'bad session' }
@@ -70,6 +72,8 @@ export function createRemoteCommands(deps: RemoteCommandsDeps) {
         headers: { Cookie: `auth_token=${signed.token}`, Accept: 'application/json' },
         redirect: 'error',
         signal: AbortSignal.timeout(deps.timeoutMs ?? REMOTE_COMMANDS_TIMEOUT_MS),
+        // The relay's session goes only to the certificate the computer was paired with.
+        ...(signed.pin ? { pin: signed.pin } : {}),
       })
       if (!res.ok) return { ok: false, reason: `that computer answered ${res.status}` }
       const body = await readCapped(res, RELAY_MAX_CATALOG_BYTES)

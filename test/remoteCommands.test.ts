@@ -47,6 +47,16 @@ describe('remote `/` list', () => {
     });
   });
 
+  it('hands the computer’s pin to the transport for a pinned https origin (Dec 24 2026)', async () => {
+    const pin = 'ab'.repeat(32);
+    const signIn = vi.fn(async () => ({ ok: true, origin: 'https://192.168.0.9:3333', token: 'tok-1', pin } as const));
+    const fetch = vi.fn(async () => new Response(JSON.stringify(catalogBody), { status: 200 }));
+    await createRemoteCommands({ signIn, fetch, projectPathOf: () => null })(ID, 'sess-1', 'claude');
+    const [url, init] = fetch.mock.calls[0] as unknown as [string, { pin?: string }];
+    expect(url.startsWith('https://192.168.0.9:3333/api/commands')).toBe(true);
+    expect(init.pin).toBe(pin);
+  });
+
   it('a session with no folder asks for the catalog without one', async () => {
     const { fetch, commandsFor } = setup({ path: null });
     await commandsFor(ID, 'sess-1', 'codex');

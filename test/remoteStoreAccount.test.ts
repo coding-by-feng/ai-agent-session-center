@@ -219,6 +219,38 @@ describe('an account record’s addresses', () => {
     expect(statSync(file).ino).toBe(before);
   });
 
+  it('take the machine’s TLS pin from the directory when the record has none, and keep it when the directory lists none (Dec 24 2026)', () => {
+    const PIN = 'cd'.repeat(32);
+    const store = open();
+    store.add(account, TOKEN);
+    expect(store.refreshAddresses(idAt(1), { ...moved, tlsFingerprint: PIN })?.tlsFingerprint).toBe(PIN);
+    expect(store.refreshAddresses(idAt(1), moved)?.tlsFingerprint).toBe(PIN);
+    expect(store.refreshAddresses(idAt(1), { ...moved, tlsFingerprint: 'junk' })?.tlsFingerprint).toBe(PIN);
+    expect(open().get(idAt(1))?.tlsFingerprint).toBe(PIN);
+  });
+
+  // Security review (Dec 24 2026): a pin from the link, a sealed answer or a proved /paths is the machine's own word; the
+  // directory is only a hint and fills in a record that has none.
+  it('never let the directory replace a pin the record already has', () => {
+    const SEALED = 'ab'.repeat(32);
+    const LISTED = 'cd'.repeat(32);
+    const store = open();
+    store.add({ ...account, tlsFingerprint: SEALED }, TOKEN);
+    expect(store.refreshAddresses(idAt(1), { ...moved, tlsFingerprint: LISTED })?.tlsFingerprint).toBe(SEALED);
+    expect(open().get(idAt(1))?.tlsFingerprint).toBe(SEALED);
+    // The addresses still follow the directory.
+    expect(open().get(idAt(1))).toMatchObject({ lan: moved.lan, port: moved.port });
+  });
+
+  it('give a computer removed and connected again a new id, so its window starts in a fresh partition', () => {
+    const store = open();
+    const first = store.add(account, TOKEN);
+    const firstId = first.ok ? first.data.id : '';
+    store.remove(firstId);
+    const again = store.add(account, TOKEN);
+    expect(again.ok && again.data.id).not.toBe(firstId);
+  });
+
   it('are nothing for a computer that isn’t there', () => {
     expect(open().refreshAddresses(idAt(9), moved)).toBeNull();
   });

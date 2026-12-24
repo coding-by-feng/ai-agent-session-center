@@ -131,7 +131,7 @@ describe('MachineAccountSettings — saves, one at a time', () => {
     expect(box(AUTO).getAttribute('aria-busy')).toBe('true');
     expect(server.calls.filter((c) => c.method === 'GET')).toHaveLength(1);
 
-    fireEvent.click(box('Public IP, unencrypted'));
+    fireEvent.click(box('Public IP, encrypted'));
     await act(async () => out[0](answer(settings({ computerEnroll: 'auto' }))));
     await waitFor(() => expect(server.puts()).toHaveLength(2));
     await act(async () => out[1](answer(settings({ computerEnroll: 'auto', addresses: { lan: true, tailnet: false, public: false } }))));
@@ -140,7 +140,7 @@ describe('MachineAccountSettings — saves, one at a time', () => {
     await act(async () => out[2](answer(settings({ computerEnroll: 'auto', addresses: { lan: true, tailnet: false, public: true } }))));
     expect(box(AUTO).checked).toBe(true);
     expect(box('Tailscale').checked).toBe(false);
-    expect(box('Public IP, unencrypted').checked).toBe(true);
+    expect(box('Public IP, encrypted').checked).toBe(true);
     expect(box(AUTO).getAttribute('aria-busy')).toBe('false');
     expect(server.calls.filter((c) => c.method === 'GET')).toHaveLength(1);
   });

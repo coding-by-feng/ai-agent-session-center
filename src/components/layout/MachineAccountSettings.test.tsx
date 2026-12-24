@@ -31,7 +31,7 @@ describe('MachineAccountSettings — when it shows', () => {
     expect(box(SHOW).checked).toBe(true);
     expect(box('Home network').checked).toBe(true);
     expect(box('Tailscale').checked).toBe(false);
-    expect(box('Public IP, unencrypted').checked).toBe(true);
+    expect(box('Public IP, encrypted').checked).toBe(true);
     expect(box(AUTO).checked).toBe(true);
     expect(server.calls).toEqual([{ method: 'GET', body: undefined, contentType: null }]);
   });
@@ -95,11 +95,11 @@ describe('MachineAccountSettings — a change', () => {
 
   it('changes one address and leaves the rest of the choice as it was', async () => {
     await shown();
-    fireEvent.click(box('Public IP, unencrypted'));
+    fireEvent.click(box('Public IP, encrypted'));
     await waitFor(() => expect(server.puts()).toHaveLength(1));
     expect(server.puts()[0].body).toEqual({ showOnAccount: true, addresses: { lan: true, tailnet: true, public: true }, computerEnroll: 'ask' });
-    await waitFor(() => expect(box('Public IP, unencrypted').getAttribute('aria-busy')).toBe('false'));
-    expect(box('Public IP, unencrypted').checked).toBe(true);
+    await waitFor(() => expect(box('Public IP, encrypted').getAttribute('aria-busy')).toBe('false'));
+    expect(box('Public IP, encrypted').checked).toBe(true);
   });
 
   it('ticked means the account’s computers connect without asking; unticked asks again', async () => {
@@ -117,10 +117,10 @@ describe('MachineAccountSettings — a change', () => {
   it('shows the server’s values even where they differ from what was sent', async () => {
     server.onPut = () => answer(settings({ showOnAccount: true, addresses: { lan: true, tailnet: false, public: false } }));
     await shown();
-    fireEvent.click(box('Public IP, unencrypted'));
+    fireEvent.click(box('Public IP, encrypted'));
     await waitFor(() => expect(server.puts()).toHaveLength(1));
     await waitFor(() => expect(box('Tailscale').checked).toBe(false));
-    expect(box('Public IP, unencrypted').checked).toBe(false);
+    expect(box('Public IP, encrypted').checked).toBe(false);
   });
 
   it.each([
@@ -165,7 +165,7 @@ describe('MachineAccountSettings — a change', () => {
   it('holds the three address boxes while "Show this computer" is off', async () => {
     server.onGet = () => answer(settings({ showOnAccount: false, publisher: { state: 'off', published: null } }));
     await shown();
-    for (const name of ['Home network', 'Tailscale', 'Public IP, unencrypted']) expect(box(name).disabled).toBe(true);
+    for (const name of ['Home network', 'Tailscale', 'Public IP, encrypted']) expect(box(name).disabled).toBe(true);
     expect(box(SHOW).disabled).toBe(false);
     expect(box(AUTO).disabled).toBe(false);
     fireEvent.click(box(SHOW));
@@ -213,7 +213,7 @@ describe('MachineAccountSettings — the status line', () => {
     ['published at two addresses', PUBLISHED, 'Listed at 192.168.1.57 (home network) and 100.101.102.103 (Tailscale), port 3333.'],
     ['published at one', published('192.168.1.57', null, null), 'Listed at 192.168.1.57 (home network), port 3333.'],
     ['published on Tailscale alone', published(null, '100.101.102.103', null), 'Listed at 100.101.102.103 (Tailscale), port 3333.'],
-    ['published at all three', published('192.168.1.57', '100.101.102.103', '45.63.31.79'), 'Listed at 192.168.1.57 (home network), 100.101.102.103 (Tailscale) and 45.63.31.79 (public IP, unencrypted), port 3333.'],
+    ['published at all three', published('192.168.1.57', '100.101.102.103', '45.63.31.79'), 'Listed at 192.168.1.57 (home network), 100.101.102.103 (Tailscale) and 45.63.31.79 (public IP, encrypted), port 3333.'],
     ['pending', { state: 'pending', published: null }, 'Checking…'],
     ['off', { state: 'off', published: null }, null],
     ['pairing-off', { state: 'pairing-off', published: null }, 'Not listed: device pairing is off on this computer.'],

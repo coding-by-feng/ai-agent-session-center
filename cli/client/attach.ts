@@ -16,6 +16,7 @@
  * is a bug this app has hit before (Codex /logout).
  */
 import WebSocket from 'ws';
+import { pinnedWsOptions } from '../../electron/remote/pinnedTransport.js';
 import { StringDecoder } from 'string_decoder';
 import { cleanText } from './sanitize.js';
 
@@ -63,6 +64,8 @@ export interface AttachIo {
 export interface AttachOptions {
   url: string;
   headers: Record<string, string>;
+  /** The server's TLS pin for a wss:// address (Dec 24 2026): the socket is checked against it before the upgrade. */
+  pin?: string;
   terminalId: string;
   io: AttachIo;
   escapeWindowMs?: number;
@@ -94,14 +97,18 @@ export function buildWsUrl(origin: string, ident: { clientId: string; label: str
   return u.toString();
 }
 
-/** A client socket as aasc opens them: no redirects, a handshake deadline, Host: localhost through a Unix socket. */
-export function openWebSocket(url: string, headers: Record<string, string>): WebSocket {
+/**
+ * A client socket as aasc opens them: no redirects, a handshake deadline, Host: localhost through a Unix socket. With
+ * `pin` (a wss:// address), the TLS socket is checked against it before the upgrade and its token header go out.
+ */
+export function openWebSocket(url: string, headers: Record<string, string>, pin?: string): WebSocket {
   return new WebSocket(url, {
     headers: url.startsWith('ws+unix:') ? { Host: 'localhost', ...headers } : headers,
     followRedirects: false,
     handshakeTimeout: HANDSHAKE_TIMEOUT_MS,
     maxPayload: MAX_PAYLOAD,
-  });
+    ...(pin && url.startsWith('wss:') ? pinnedWsOptions(pin) : {}),
+  } as WebSocket.ClientOptions);
 }
 
 export function clampSize(size: Size): Size {
@@ -133,7 +140,7 @@ export function attach(opts: AttachOptions): Promise<AttachResult> {
   const throttleMs = opts.inputThrottleMs ?? INPUT_THROTTLE_MS;
 
   return new Promise((resolve) => {
-    const ws = openWebSocket(opts.url, opts.headers);
+    const ws = openWebSocket(opts.url, opts.headers, opts.pin);
     const decoder = new StringDecoder('utf8');
 
     let phase: 'connecting' | 'waiting-geometry' | 'attached' | 'done' = 'connecting';

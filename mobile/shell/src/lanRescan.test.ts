@@ -163,9 +163,10 @@ describe('findMac', () => {
 
 describe('rediscover', () => {
   it('goes on with the sweep when the Bonjour browse never answers', async () => {
-    const mac = createFakeMac({ reachable: ['http://192.168.1.57:3333'] });
+    const mac = createFakeMac({ reachable: ['https://192.168.1.57:3333'] });
     const creds = mac.seedDevice('active');
     const deps = { requester: mac.requester, http: mac.http, discovery: { browse: () => new Promise<never>(() => undefined) } };
-    expect(await rediscover(deps, { lan: '192.168.1.20', port: 3333 }, creds, () => true, 20)).toBe('192.168.1.57');
+    const pinned = { lan: '192.168.1.20', port: 3333, tlsFingerprint: 'e5'.repeat(32) };
+    expect(await rediscover(deps, pinned, creds, () => true, 20)).toBe('192.168.1.57');
   });
 });

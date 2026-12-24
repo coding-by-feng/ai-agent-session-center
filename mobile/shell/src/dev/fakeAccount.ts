@@ -25,6 +25,8 @@ export interface FakeAccountMac {
   /** Plan 18, GET /v1/machines only: the home-network and public addresses the Mac publishes (default none). */
   lan?: string | null;
   public?: string | null;
+  /** GET /v1/machines only: the Mac's home-network TLS pin it publishes (`paths.fp`, Dec 24 2026); default none. */
+  fp?: string;
   /** GET /v1/machines only: can it redeem a ticket (default true), and how the account relates to it (default 'self'). */
   connectable?: boolean;
   relation?: string;
@@ -100,7 +102,7 @@ function machineEntry(m: FakeAccountMac) {
     current: false, connectable: m.connectable ?? true, relation: m.relation ?? 'self',
     paths: m.port === null
       ? null
-      : { lan: m.lan ?? null, tailnet: m.tailnet, public: m.public ?? null, port: m.port, updatedAt: PATHS_UPDATED_AT },
+      : { lan: m.lan ?? null, tailnet: m.tailnet, public: m.public ?? null, port: m.port, updatedAt: PATHS_UPDATED_AT, ...(m.fp ? { fp: m.fp } : {}) },
   };
 }
 

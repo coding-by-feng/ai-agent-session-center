@@ -43,7 +43,7 @@ A session is its number in the last `aasc ls`, an id prefix, or words from its t
 
 ## Security
 
-A paired computer sees only the sessions the server shares with it. Keys are stored in `~/.config/aasc` (mode 0700). A pairing link's public address is plain HTTP over the Internet and is refused unless you pass `--insecure`; prefer a home network, Tailscale or `--ssh`.
+A paired computer sees only the sessions the server shares with it. Keys are stored in `~/.config/aasc` (mode 0700). A server's home-network and public addresses are used only over HTTPS, checked against the certificate key in its pairing link; plain HTTP is used only over Tailscale. A link without that key (from an older AASC) works over Tailscale alone; otherwise update the server and pair again, or use `--ssh`. `aasc open` shows such a server through a local tunnel on 127.0.0.1 that checks the key, never by asking your browser to accept its certificate.
 
 ## Links
 

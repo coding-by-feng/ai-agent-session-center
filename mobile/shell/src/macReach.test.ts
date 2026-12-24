@@ -15,9 +15,11 @@ const listed = (over: Partial<AccountMac> = {}): AccountMac => ({
 });
 
 describe('reachTargets', () => {
-  it('probes a saved computer on the paths opening it would use: no home network unless allowed', () => {
+  it('probes a saved computer on the paths opening it would use: no home network unless allowed and pinned', () => {
     expect(reachTargets([saved()], [])).toEqual([{ key: 'mac-1', origins: ['http://100.101.102.103:3333'] }]);
-    expect(reachTargets([saved({ lanAllowed: true })], [])[0].origins).toEqual(['http://192.168.1.20:3333', 'http://100.101.102.103:3333']);
+    expect(reachTargets([saved({ lanAllowed: true })], [])[0].origins).toEqual(['http://100.101.102.103:3333']);
+    expect(reachTargets([saved({ lanAllowed: true, tlsFingerprint: 'e5'.repeat(32) })], [])[0].origins)
+      .toEqual(['https://192.168.1.20:3333', 'http://100.101.102.103:3333']);
   });
 
   it('skips a computer still waiting for approval', () => {
@@ -25,8 +27,8 @@ describe('reachTargets', () => {
   });
 
   it('probes an account computer on its listed addresses, and on nothing without a port', () => {
-    expect(reachTargets([], [listed({ lan: '192.168.1.30' })])).toEqual([
-      { key: accountReachKey('7d3e9a2c-1b4f-4c6d-8e2f-3a5b6c7d8e9f'), origins: ['http://192.168.1.30:3333', 'http://100.64.0.9:3333'] },
+    expect(reachTargets([], [listed({ lan: '192.168.1.30', tlsFingerprint: 'e5'.repeat(32) })])).toEqual([
+      { key: accountReachKey('7d3e9a2c-1b4f-4c6d-8e2f-3a5b6c7d8e9f'), origins: ['https://192.168.1.30:3333', 'http://100.64.0.9:3333'] },
     ]);
     expect(reachTargets([], [listed({ port: null })])[0].origins).toEqual([]);
     expect(reachTargets([], [listed({ tailnet: '8.8.8.8', lan: '8.8.4.4' })])[0].origins).toEqual([]);

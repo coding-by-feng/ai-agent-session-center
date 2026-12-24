@@ -4,6 +4,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { IpcMainInvokeEvent } from 'electron';
 
+// These run as on a computer with Tailscale on, whatever this machine's own state is (localTailnet.ts, Dec 24 2026).
+vi.mock('../electron/remote/localTailnet.js', () => ({ hasLocalTailnet: () => true }));
+
 const handlers = new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown>();
 
 vi.mock('electron', () => ({
@@ -17,8 +20,10 @@ vi.mock('electron', () => ({
   shell: {},
 }));
 
-const COMPUTER = { id: 'abc', name: 'Studio', lan: '192.168.1.20', tailnet: null, port: 3334, status: 'active' };
-const ORIGIN = 'http://192.168.1.20:3334';
+/** Paired with its TLS pin (Dec 24 2026): its home-network address is https. */
+const PIN = 'ab'.repeat(32);
+const COMPUTER = { id: 'abc', name: 'Studio', lan: '192.168.1.20', tailnet: null, port: 3334, status: 'active', tlsFingerprint: PIN };
+const ORIGIN = 'https://192.168.1.20:3334';
 const TAILNET_IP = '100.64.0.20';
 const TAILNET_ORIGIN = `http://${TAILNET_IP}:3334`;
 const store = {
@@ -144,10 +149,10 @@ describe.each([
     expect(client.signIn).not.toHaveBeenCalled();
   });
 
-  // new URL drops :80, so the window's origin isn't spelled the way the address plan spells it.
-  it('still names the address on port 80, or a public address would lose its "unencrypted" warning', async () => {
-    windows.openRemoteOrigin.mockReturnValue('http://192.168.1.20');
-    store.get.mockReturnValue({ ...COMPUTER, port: 80 });
+  // new URL drops :443, so the window's origin isn't spelled the way the address plan spells it.
+  it('still names the address on port 443, or a public address would lose its "unencrypted" warning', async () => {
+    windows.openRemoteOrigin.mockReturnValue('https://192.168.1.20');
+    store.get.mockReturnValue({ ...COMPUTER, port: 443 });
     const { check } = await setUp(options);
     expect((await check()).data).toMatchObject({ state: 'online', via: 'lan' });
   });

@@ -23,16 +23,20 @@
 //      account's Mac device; the caller then opens it the normal way (signInAndOpen). The Mac drops an
 //      account phone that opens no /session within 2 minutes, so if the user moved on during the save,
 //      a session is opened here instead (nothing navigates).
+// Dec 24 2026 (encrypted-only): a home-network candidate (hinted or found) is dialled only as https://<lan> pinned to
+// the pin the account's directory publishes for this Mac (accountMacs.ts `tlsFingerprint`); without one the phone
+// enrolls over Tailscale only, never plain LAN. The Mac also seals its pin into the answer (`fp`), which the saved row
+// keeps, so a Mac enrolled over Tailscale can be reached at home later.
 // No ticket, token or key goes into an outcome, Preferences, a URL or a log.
 import { listAccountMacs, type AccountMac } from './accountMacs.js';
 import { accountCredentialState, signInUnreadableText, signOutAccount } from './accountSignIn.js';
-import type { Candidate } from './connectionPlan.js';
+import { pinOrigin, type Candidate } from './connectionPlan.js';
 import { newEnrollNonce, newPhoneKey, openSealedCredentials, SEAL_SECRET, type PhoneKey } from './enrollCrypto.js';
 import { errorCode, field, jsonHeaders } from './http.js';
 import { BROWSE_BUDGET_MS, DISCOVERY_MS, whenCancelled, withinMs, type BrowseResult } from './lanRescan.js';
 import type { ShellDeps } from './native.js';
 import { openSession, unpairSelf, type HttpResponse } from './pairingClient.js';
-import { isBackendHost, isPrivateLanAddress, isTailnetAddress } from './pairingLink.js';
+import { isBackendHost, isFingerprint, isPrivateLanAddress, isTailnetAddress } from './pairingLink.js';
 import { saveMacs, withMac, writeMacCredentials, type SavedMac } from './savedMacs.js';
 import { probeWith } from './shellFlows.js';
 
@@ -73,8 +77,8 @@ async function browse(deps: EnrollDeps, proceed: () => boolean, budgetMs: number
   }
 }
 
-/** A home-network address as a candidate: plain HTTP, whether the account listed it or Bonjour found it. */
-const homeNetwork = (host: string, port: number): Candidate => ({ kind: 'lan', origin: `http://${host}:${port}`, encrypted: false });
+/** A home-network address as a candidate, whether the account listed it or Bonjour found it: https, pinned to `pin`. */
+const homeNetwork = (host: string, port: number, pin: string): Candidate => ({ kind: 'lan', origin: pinOrigin(host, port, pin), encrypted: true });
 
 /**
  * The addresses to try, each once: the listed Tailscale address, the home-network address the account hints at
@@ -89,12 +93,14 @@ export function enrollCandidates(mac: AccountMac, services: BrowseResult['servic
   if (mac.tailnet && isTailnetAddress(mac.tailnet) && mac.port !== null) {
     add({ kind: 'tailnet', origin: `http://${mac.tailnet}:${mac.port}`, encrypted: true });
   }
-  // Checked again here, as Bonjour's are below: plain HTTP is only ever dialled to a private address.
-  if (mac.lan && isPrivateLanAddress(mac.lan) && mac.port !== null) add(homeNetwork(mac.lan, mac.port));
+  // The home network only with this Mac's pin (never plain HTTP), and only at private addresses.
+  const pin = mac.tlsFingerprint;
+  if (!isFingerprint(pin)) return out;
+  if (mac.lan && isPrivateLanAddress(mac.lan) && mac.port !== null) add(homeNetwork(mac.lan, mac.port, pin));
   const lan = services.filter((s) => typeof s?.host === 'string' && isPrivateLanAddress(s.host)
     && Number.isInteger(s.port) && s.port >= 1 && s.port <= 65535);
   const ordered = [...lan.filter((s) => s.port === mac.port), ...lan.filter((s) => s.port !== mac.port)];
-  for (const s of ordered) add(homeNetwork(s.host, s.port));
+  for (const s of ordered) add(homeNetwork(s.host, s.port, pin));
   return out.slice(0, MAX_ENROLL_CANDIDATES);
 }
 
@@ -193,16 +199,27 @@ const unreachable = (mac: AccountMac): Failure => fail(
 );
 
 /** The Mac saved and its key in the vault; a vault that won't store takes this phone off the Mac again. */
+/**
+ * The pin to save: over the home network, the one the connection was pinned to (it just held); over Tailscale, the
+ * one the Mac sealed into its answer, else the directory's. Each came from a source the phone trusts (contract).
+ */
+function pinToSave(mac: AccountMac, reached: Candidate, sealed: string | undefined): string | null {
+  const dialled = reached.kind === 'lan' && isFingerprint(mac.tlsFingerprint) ? mac.tlsFingerprint : null;
+  return dialled ?? (isFingerprint(sealed) ? sealed : null) ?? (isFingerprint(mac.tlsFingerprint) ? mac.tlsFingerprint : null);
+}
+
 async function save(
   deps: EnrollDeps, macs: readonly SavedMac[], mac: AccountMac, reached: Candidate, creds: { deviceId: string; deviceToken: string },
-  phoneName: string,
+  phoneName: string, sealedPin?: string,
 ): Promise<EnrollOutcome> {
   const url = new URL(reached.origin);
   const hostname = url.hostname;
+  const pin = pinToSave(mac, reached, sealedPin);
   const saved: SavedMac = {
     id: deps.newId(), name: mac.name, port: dialledPort(url), lan: reached.kind === 'lan' ? hostname : null,
     tailnet: reached.kind === 'tailnet' ? hostname : null, lanAllowed: reached.kind === 'lan', backendDeviceId: mac.deviceId,
     status: 'active', confirmCode: null, phoneName, lastPath: reached.kind, unconfirmed: true,
+    ...(pin ? { tlsFingerprint: pin } : {}),
   };
   try {
     await writeMacCredentials(deps.vault, saved.id, creds);
@@ -285,17 +302,18 @@ export async function enrollViaAccount(
       continue;
     }
     const url = new URL(c.origin);
-    const creds = await openSealedCredentials(session.key, field(res.data, ['data']), nonce, url.hostname, dialledPort(url), session.sealSecret);
-    if (!creds) {
+    const opened = await openSealedCredentials(session.key, field(res.data, ['data']), nonce, url.hostname, dialledPort(url), session.sealSecret);
+    if (!opened) {
       // A box sealing its own token, or a relay (whose Mac then holds a used ticket: the next real answer stops).
       remember({ rank: RANK.badSeal, failure: fail('invalid', `${mac.name}’s answer didn’t check out for the address this phone reached, so nothing was saved.`) });
       continue;
     }
+    const { tlsFingerprint: sealedPin, ...creds } = opened;
     if (!proceed()) {
       await unpairSelf(deps.http, c.origin, creds);
       return cancelled;
     }
-    const out = await save(deps, macs, mac, c, creds, opts.phoneName);
+    const out = await save(deps, macs, mac, c, creds, opts.phoneName, sealedPin);
     // Saved, but the user left meanwhile, so the caller won't open it: confirm the row with a session now.
     if (out.ok && !proceed()) return confirmInBackground(deps, out, c.origin, creds);
     return out;

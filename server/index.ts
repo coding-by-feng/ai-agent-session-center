@@ -118,11 +118,12 @@ import { createTranscriptWatch } from './chat/transcriptWatch.js';
 import { isLocalRequest, rateLimitAddress, setTrustForwardedFor, resolveTrustForwardedFor } from './requestLocality.js';
 import { resolveRemoteListenerPort, startRemoteListener } from './remoteListener.js';
 import { acceptTlsOnSamePort, loadOrCreateLanTlsIdentity } from './lanTls.js';
+import { createExposedTokenHandler, createOwnTailnetAddresses, guardPlainHttp, plainLanAllowedByEnv, type OwnTailnetDeps } from './plainHttpGate.js';
 import { resolveBindAddress, needsLoopbackCompanion, startLoopbackCompanion } from './bindAddress.js';
 import { writeOwnerToken, removeOwnerToken, ownerTokenWanted, discardOwnerToken } from './ownerToken.js';
 import { clientRoleOf } from './clientRole.js';
 import {
-  isPasswordEnabled, verifyPassword, createToken, validateToken,
+  isPasswordEnabled, verifyPassword, createToken, validateToken, revokeExposedToken,
   removeToken, parseCookieToken, extractToken, authMiddleware,
   startTokenCleanup, stopTokenCleanup, checkLoginRateLimit,
   recordLoginAttempt, clearLoginAttempts, loginLockedMessage, LOGIN_MAX_ATTEMPTS, refreshToken, getTokenTTL,
@@ -169,18 +170,64 @@ import { createHostedContinuationRouter } from './hostedContinuation.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
+/** What other devices are left with when HTTPS can't serve them: the plain-HTTP gate still refuses them. */
+const NO_HTTPS_CONSEQUENCE = 'other devices can connect only over Tailscale (plain HTTP is accepted only from this computer and Tailscale)';
+
 /** Turn on home-network HTTPS for `server`; the pin, or null when it is off or couldn't start. */
 function setUpLanTls(server: ReturnType<typeof createServer>): string | null {
-  if (process.env.AASC_LAN_TLS === '0') return null;
+  if (process.env.AASC_LAN_TLS === '0') {
+    log.warn('lan-tls', `HTTPS is off (AASC_LAN_TLS=0): ${NO_HTTPS_CONSEQUENCE}.`);
+    return null;
+  }
   try {
     const dir = process.env.APP_USER_DATA ?? join(__dirname, '..', 'data');
     const identity = loadOrCreateLanTlsIdentity(dir, { name: hostname().replace(/\.local$/, '') });
     acceptTlsOnSamePort(server, identity);
     return identity.fingerprint;
   } catch (err) {
-    log.warn('lan-tls', `Home-network HTTPS is off: ${err instanceof Error ? err.message : String(err)}`);
+    log.warn('lan-tls', `HTTPS could not start (${err instanceof Error ? err.message : String(err)}): ${NO_HTTPS_CONSEQUENCE}.`);
     return null;
   }
+}
+
+/**
+ * Encrypted-only network access (plainHttpGate.ts, Dec 24 2026): the main listener refuses plain HTTP from any peer
+ * but this computer and a verified Tailscale peer, whether or not HTTPS started. Installed before setUpLanTls, so the
+ * TLS sniffer hands it decrypted sockets. AASC_ALLOW_PLAIN_LAN=1 leaves it out, for development only.
+ */
+function setUpPlainHttpGate(
+  server: ReturnType<typeof createServer>,
+  probe: OwnTailnetDeps['probe'],
+): boolean {
+  if (plainLanAllowedByEnv(process.env)) {
+    log.warn('server', '************************************************************');
+    log.warn('server', 'AASC_ALLOW_PLAIN_LAN=1: plain, UNENCRYPTED HTTP is accepted from ANY device that can reach this port.');
+    log.warn('server', 'Passwords, tokens, prompts and terminal output cross the network readable. Development only.');
+    log.warn('server', '************************************************************');
+    return false;
+  }
+  const told = new Set<string>();
+  const ownTailnetAddresses = createOwnTailnetAddresses({ probe });
+  ownTailnetAddresses(); // the Tailscale probe starts now, so it has answered before the first connection
+  guardPlainHttp(server, {
+    ownTailnetAddresses,
+    onRefused: (remote) => {
+      // Once per address at info (a phone retrying would flood the log), then debug.
+      if (told.has(remote) || told.size >= 256) {
+        log.debug('server', `Refused plain HTTP from ${remote} (TLS required)`);
+        return;
+      }
+      told.add(remote);
+      log.info('server', `Refused plain HTTP from ${remote}: only encrypted connections are accepted from other devices`);
+    },
+    // An old client's first plain request carries its session in clear: end it, whoever else read it.
+    onCredentials: createExposedTokenHandler({
+      revoke: revokeExposedToken,
+      warn: (m) => log.warn('server', m),
+      debug: (m) => log.debug('server', m),
+    }),
+  });
+  return true;
 }
 
 // Auto-open browser
@@ -337,9 +384,15 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
 
   const app = express();
   const server = createServer(app);
-  // Home-network HTTPS on this same port (lanTls.ts, Nov 28 2026): a phone that has this certificate's pin (from
-  // the QR or a key-proved /paths answer) uses https://<lan>; everything else keeps plain HTTP. AASC_LAN_TLS=0 turns
-  // it off. A failure here costs only the encryption: phones then stay on plain HTTP as before.
+  // The one source of this Mac's Tailscale address: the pairing QR, /paths, the cloud, Remote access and the plain-HTTP
+  // gate read it (AASC-60).
+  const tailscaleProbe = createTailscaleProbe();
+  // Encrypted-only network access (Dec 24 2026): plain HTTP only from this computer and Tailscale. Before the TLS
+  // sniffer, which then hands the gate decrypted sockets; it stays in force if HTTPS fails to start.
+  const plainHttpGated = setUpPlainHttpGate(server, tailscaleProbe);
+  // Home-network HTTPS on this same port (lanTls.ts, Nov 28 2026): a device that has this certificate's pin (from
+  // the QR, a key-proved /paths answer, the account directory or a sealed enroll answer) uses https://<lan>.
+  // AASC_LAN_TLS=0 turns it off; then, as after a failure here, other devices can connect only over Tailscale.
   const lanTlsFingerprint = setUpLanTls(server);
   const hostedSockets = new Map<string, Set<WebSocket>>();
   /** Open sockets of password sign-ins, by lineage: a password change closes them (authPassword.ts). */
@@ -654,11 +707,11 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     pairingOffered: () => isPhonePairingOffered(config, process.env),
     passwordEnabled: isPasswordEnabled,
     denyList: sqliteAccountDenyList,
+    // Sealed into each enroll answer as `fp`, so the phone can pin this Mac's HTTPS (encrypted-only access).
+    tlsFingerprint: () => lanTlsFingerprint,
     info: (message) => log.info('mobile', message),
     warn: (message) => log.warn('mobile', message),
   });
-  // The one source of this Mac's Tailscale address: the pairing QR, /paths, the cloud and Remote access read it (AASC-60).
-  const tailscaleProbe = createTailscaleProbe();
   // Where other devices find this Mac: the pairing link, /paths and the account's directory all read this one.
   const pairingTarget = createPairingTarget({
     name: () => hostname().replace(/\.local$/, ''),
@@ -683,6 +736,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     passwordEnabled: isPasswordEnabled,
     target: pairingTarget,
     denyList: sqliteAccountDenyList,
+    tlsFingerprint: () => lanTlsFingerprint,
     rememberedFile: cloudSetup ? join(cloudSetup.directory, 'machine-directory.json') : null,
     info: (message) => log.info('mobile', message),
     warn: (message) => log.warn('mobile', message),
@@ -1432,8 +1486,14 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     const localIP = getLocalIP();
     log.info('server', 'AI Agent Session Center');
     log.info('server', `Local:   http://localhost:${PORT}`);
-    if (localIP) {
-      log.info('server', `Network: http://${localIP}:${PORT}`);
+    if (!plainHttpGated) {
+      if (localIP) log.info('server', `Network: http://${localIP}:${PORT} (AASC_ALLOW_PLAIN_LAN=1: unencrypted, development only)`);
+    } else if (lanTlsFingerprint) {
+      if (localIP) log.info('server', `Network: phones and computers pair by link or QR code, then connect encrypted (${localIP}:${PORT})`);
+      log.info('server', 'Browsers on other machines are not supported over the home network; use this computer or Tailscale.');
+      log.info('server', 'Plain HTTP is accepted only from this computer and Tailscale.');
+    } else {
+      log.info('server', `Network: HTTPS is off, so ${NO_HTTPS_CONSEQUENCE}.`);
     }
     if (hosted) {
       log.info('server', `Hosted Lite: ${hosted.runtimeOrigin}; order ticket sessions required (1h TTL).`);

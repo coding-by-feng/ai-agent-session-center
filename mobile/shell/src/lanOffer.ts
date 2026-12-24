@@ -3,10 +3,13 @@
 // A Mac paired with the home network off is reached only over Tailscale, which may relay and be slow even when the
 // phone sits on the same Wi-Fi (an iPhone at home then waited on the Mac page's "Loading..."). When that Mac answers
 // on its saved home address, the phone is at home: offer the home network, once per Mac. The check runs beside the
-// normal opening, so away from home it costs nothing. The home network stays the user's choice: it is plain HTTP.
+// normal opening, so away from home it costs nothing. The home network stays the user's choice. Dec 24 2026
+// (encrypted-only): the probe goes over https with the Mac's pin, and a Mac without a pin is never offered it (it
+// refuses plain HTTP from the LAN, and nothing is dialled to find that out).
 import { answersAsAasc } from './lanRescan.js';
 import type { ShellDeps } from './native.js';
-import { isPrivateLanAddress } from './pairingLink.js';
+import { pinOrigin } from './connectionPlan.js';
+import { isFingerprint, isPrivateLanAddress } from './pairingLink.js';
 import type { SavedMac } from './savedMacs.js';
 
 /** Preferences key: ids of the Macs already offered the home network (JSON array). */
@@ -23,11 +26,12 @@ async function offeredIds(store: ShellDeps['store']): Promise<string[]> {
   }
 }
 
-/** Should opening `mac` offer the home network: off for it, not offered before, and the Mac answers there now. */
+/** Should opening `mac` offer the home network: off for it, pinned, not offered before, and the Mac answers there now. */
 export async function lanOfferDue(deps: Pick<ShellDeps, 'store' | 'requester'>, mac: SavedMac): Promise<boolean> {
-  if (mac.status !== 'active' || mac.lanAllowed || !isPrivateLanAddress(mac.lan)) return false;
+  const pin = mac.tlsFingerprint;
+  if (mac.status !== 'active' || mac.lanAllowed || !isPrivateLanAddress(mac.lan) || !isFingerprint(pin)) return false;
   if ((await offeredIds(deps.store)).includes(mac.id)) return false;
-  return answersAsAasc(deps, `http://${mac.lan}:${mac.port}`, LAN_OFFER_PROBE_MS).catch(() => false);
+  return answersAsAasc(deps, pinOrigin(mac.lan!, mac.port, pin), LAN_OFFER_PROBE_MS).catch(() => false);
 }
 
 /** The offer was answered (either way): never ask for this Mac again. */

@@ -44,6 +44,8 @@ export interface MachineAccountWiringDeps {
   target: () => Promise<DirectoryTarget>;
   /** Devices the owner removed on purpose (the table account phones use: backend device ids). */
   denyList: AccountDenyList;
+  /** This computer's TLS pin (lanTls.ts), sealed into each enroll answer; null while it serves no HTTPS. */
+  tlsFingerprint?: () => string | null;
   /** A private file for the account the publisher last published to; null keeps it in memory only. */
   rememberedFile: string | null;
   info: (message: string) => void;
@@ -165,6 +167,7 @@ export function createMachineAccountWiring(deps: MachineAccountWiringDeps): Mach
       ? redeemMachineTicket(cloud.client, ticket)
       : Promise.reject(new MachineRedeemError('cloud-failed'))),
     deviceAuth,
+    tlsFingerprint: deps.tlsFingerprint,
     info: deps.info,
   });
 
@@ -189,6 +192,7 @@ export function createMachineAccountWiring(deps: MachineAccountWiringDeps): Mach
       }
     },
     deviceAuth,
+    tlsFingerprint: deps.tlsFingerprint,
     info: deps.info,
   });
 

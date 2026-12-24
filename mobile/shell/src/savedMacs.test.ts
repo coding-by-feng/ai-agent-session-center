@@ -55,9 +55,10 @@ describe('saved Macs', () => {
     expect(withoutMac(renamed, MAC.id)).toEqual([]);
   });
 
-  it('allows plain HTTP only to the paths each Mac may use', () => {
+  it('allows only the paths each Mac may use: plain HTTP to Tailscale, the home network as pinned https', () => {
     expect(allowedOrigins([MAC])).toEqual(['http://100.101.102.103:3333']);
-    expect(allowedOrigins([{ ...MAC, lanAllowed: true }])).toEqual(['http://192.168.1.20:3333', 'http://100.101.102.103:3333']);
+    expect(allowedOrigins([{ ...MAC, lanAllowed: true }])).toEqual(['http://100.101.102.103:3333']);
+    expect(allowedOrigins([{ ...MAC, lanAllowed: true, tlsFingerprint: 'e5'.repeat(32) }])).toEqual(['https://192.168.1.20:3333', 'http://100.101.102.103:3333']);
   });
 });
 

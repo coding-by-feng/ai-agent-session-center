@@ -8,13 +8,20 @@
  * and a sniffed exchange on the home network can't be replayed.
  *
  * Pure: fetch, the clock and the random source are injected, so tests never touch
- * the network. Plain HTTP goes only to addresses pairingLinkRules.ts validated
- * (private LAN or Tailscale, or a public IPv4 the link named in `pub=`, tried last), redirects are never followed (a 3xx is just a failed
- * answer), each try gives up after a few seconds, and no token is ever put in an
- * error message.
+ * the network. Addresses are only those pairingLinkRules.ts validated (private LAN or
+ * Tailscale, or a public IPv4 the link named in `pub=`, tried last), redirects are never
+ * followed (a 3xx is just a failed answer), each try gives up after a few seconds, and no
+ * token is ever put in an error message.
+ *
+ * Encrypted only (Dec 24 2026): the home network and a public address are dialled over
+ * HTTPS by the computer's certificate pin (`tlsFingerprint`, pinnedTransport.ts checks it
+ * before a byte is written), and not at all without one. Plain HTTP goes to Tailscale alone
+ * (WireGuard encrypts it). A computer with no pin and no Tailscale address is `pair-again`.
  */
 import { createHash, createHmac, timingSafeEqual } from 'crypto'
 import { isHostedOrigin, isPrivateLanAddress, isPublicAddress, isTailnetAddress, type RemotePairingLink } from './pairingLinkRules.js'
+import { isTlsPin } from './pinnedTransport.js'
+import { hasLocalTailnet } from './localTailnet.js'
 
 /** The slice of a fetch Response this client reads. */
 export interface FetchResponse {
@@ -30,6 +37,8 @@ export type FetchLike = (url: string, init: {
   body?: string
   redirect: 'manual'
   signal: AbortSignal
+  /** For an https URL of a paired computer: the certificate pin the transport must see before it sends anything. */
+  pin?: string
 }) => Promise<FetchResponse>
 
 export interface RemoteClientDeps {
@@ -38,6 +47,8 @@ export interface RemoteClientDeps {
   randomHex(n: number): string
   /** Per-try budget for each address; default TRY_TIMEOUT_MS. */
   timeoutMs?: number
+  /** The computer's certificate pin, handed to `fetch` with every https call (the functions that take a target set it). */
+  tlsFingerprint?: string | null
 }
 
 /** Where a remote listens: its addresses from the link (tailnet maybe refreshed by /paths). */
@@ -48,6 +59,8 @@ export interface RemoteTarget {
   httpsOrigin?: string | null
   publicAddress?: string | null
   port: number
+  /** The computer's TLS pin (Dec 24 2026): with it the home network and a public address are HTTPS; without, unused. */
+  tlsFingerprint?: string | null
 }
 
 export interface RemoteCredentials {
@@ -71,6 +84,8 @@ export const PATHS_PROOF_PREFIX = 'aasc-paths:'
 export const WHO_TAG_PREFIX = 'aasc-who:'
 /** = server/mobile/deviceAuth.ts MAC_PROOF_PREFIX: the machine's proof is over this + nonce + ':' + the address it was reached at. */
 export const MAC_PROOF_PREFIX = 'aasc-mac:'
+/** = server/mobile/deviceProofs.ts TLS_PROOF_PREFIX: a /paths pin counts with the device key's proof over this + nonce + ':' + pin. */
+export const TLS_PROOF_PREFIX = 'aasc-tls:'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 /** A sign-in nonce as the remote issues them (its DeviceProof schema): base64url, no ':'. */
@@ -88,17 +103,71 @@ function sameHex(a: string, b: string): boolean {
   return timingSafeEqual(Buffer.from(a), Buffer.from(b))
 }
 
-/** The addresses to try, in order: the home network first (fast, direct), then Tailscale, then a public address. */
-export function addressPlan(target: RemoteTarget): { via: Via; origin: string }[] {
+/**
+ * The addresses to try, in order: the home network first (fast, direct), then Tailscale, then a public address. The
+ * home network and a public address are https by the pin, and left out when there is none: nothing but Tailscale is
+ * ever plain HTTP.
+ */
+/** Whether this computer is on a tailnet now (localTailnet.ts); a test seam, read on every plan. */
+let localTailnetProbe: () => boolean = () => hasLocalTailnet()
+
+/** Replace the "is Tailscale on here" check (tests); null puts the real one back. */
+export function setLocalTailnetProbe(probe: (() => boolean) | null): void {
+  localTailnetProbe = probe ?? (() => hasLocalTailnet())
+}
+
+export interface AddressPlanOptions {
+  /** Is this computer on a tailnet? Default: ask its network interfaces now. */
+  tailnetUp?: boolean
+}
+
+export function addressPlan(target: RemoteTarget, opts: AddressPlanOptions = {}): { via: Via; origin: string }[] {
   if (target.httpsOrigin !== undefined && target.httpsOrigin !== null) return isHostedOrigin(target.httpsOrigin) ? [{via: 'https', origin: target.httpsOrigin}] : []
   const plan: { via: Via; origin: string }[] = []
   if (!Number.isInteger(target.port) || target.port < 1 || target.port > 65535) return plan
-  if (target.lan && isPrivateLanAddress(target.lan)) plan.push({ via: 'lan', origin: `http://${target.lan}:${target.port}` })
-  if (target.tailnet && isTailnetAddress(target.tailnet)) plan.push({ via: 'tailnet', origin: `http://${target.tailnet}:${target.port}` })
-  if (target.publicAddress && isPublicAddress(target.publicAddress)) {
-    plan.push({ via: 'public', origin: `http://${target.publicAddress}:${target.port}` })
+  const pinned = isTlsPin(target.tlsFingerprint)
+  if (pinned && target.lan && isPrivateLanAddress(target.lan)) plan.push({ via: 'lan', origin: `https://${target.lan}:${target.port}` })
+  // Plain HTTP to a tailnet address only while this computer is on a tailnet: the range alone could be any network's.
+  if (target.tailnet && isTailnetAddress(target.tailnet) && (opts.tailnetUp ?? localTailnetProbe())) {
+    plan.push({ via: 'tailnet', origin: `http://${target.tailnet}:${target.port}` })
+  }
+  if (pinned && target.publicAddress && isPublicAddress(target.publicAddress)) {
+    plan.push({ via: 'public', origin: `https://${target.publicAddress}:${target.port}` })
   }
   return plan
+}
+
+/**
+ * Does this computer have a home-network or public address it may not use for want of a pin? Those are reached only
+ * over HTTPS by the pin a pairing (or the account) gave; one paired before Dec 24 2026 has none.
+ */
+export function lacksPin(target: RemoteTarget): boolean {
+  if (target.httpsOrigin || isTlsPin(target.tlsFingerprint)) return false
+  return !!(target.lan && isPrivateLanAddress(target.lan)) || !!(target.publicAddress && isPublicAddress(target.publicAddress))
+}
+
+/** What every edition says when only an unencrypted connection is left: the computer must be paired again. */
+export const PAIR_AGAIN = 'Pair again to connect securely.'
+
+/** This computer has no address it may use at all: its addresses need a pin it doesn't have, and it has no Tailscale. */
+export function needsPairAgain(target: RemoteTarget): boolean {
+  return lacksPin(target) && addressPlan(target).length === 0
+}
+
+/** It has a Tailscale address, but this computer isn't on a tailnet now. */
+function tailscaleOffHere(target: RemoteTarget): boolean {
+  return !!target.tailnet && isTailnetAddress(target.tailnet) && !localTailnetProbe()
+}
+
+/** The pair-again sentence for `target`: with a Tailscale address, turning Tailscale on here is the other way in. */
+export function pairAgainMessageFor(target: RemoteTarget): string {
+  return tailscaleOffHere(target) ? `Tailscale isn’t on here. Turn it on, or ${PAIR_AGAIN.charAt(0).toLowerCase()}${PAIR_AGAIN.slice(1)}` : PAIR_AGAIN
+}
+
+/** The deps for a call to `target`: its pin goes with every https call. */
+function pinnedFor(deps: RemoteClientDeps, target: RemoteTarget): RemoteClientDeps {
+  const pin = isTlsPin(target.tlsFingerprint) ? target.tlsFingerprint : null
+  return pin === (deps.tlsFingerprint ?? null) ? deps : { ...deps, tlsFingerprint: pin }
 }
 
 interface Answer {
@@ -155,8 +224,10 @@ async function call(
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? deps.timeoutMs ?? TRY_TIMEOUT_MS)
   try {
+    const pin = new URL(url).protocol === 'https:' && isTlsPin(deps.tlsFingerprint) ? deps.tlsFingerprint : null
     const headers: Record<string, string> = { Accept: 'application/json' }
-    if (opts.sameOrigin || new URL(url).protocol === 'https:') headers.Origin = new URL(url).origin
+    // A hosted https server wants its own Origin; a computer reached by its pin gets what plain HTTP always sent.
+    if (opts.sameOrigin || (new URL(url).protocol === 'https:' && !pin)) headers.Origin = new URL(url).origin
     if (opts.body !== undefined) headers['Content-Type'] = 'application/json'
     if (opts.bearer) headers.Authorization = `Bearer ${opts.bearer}`
     if (opts.cookie) headers.Cookie = opts.cookie
@@ -166,6 +237,7 @@ async function call(
       body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
       redirect: 'manual',
       signal: controller.signal,
+      ...(pin ? { pin } : {}),
     })
     const text = await readCapped(res, opts.maxBytes ?? HANDSHAKE_MAX_BYTES)
     let data: unknown = null
@@ -186,19 +258,36 @@ async function call(
  */
 class NotAasc extends Error {}
 
-/** Throw NotAasc unless the body parsed as a JSON object, as every AASC answer does. */
+/**
+ * The computer refused an unencrypted connection (426 TLS_REQUIRED, encrypted-only network access): it took nothing
+ * from the request, so the next address is tried, and when none answers otherwise the computer needs pairing again.
+ */
+class TlsRequired extends Error {}
+
+function isTlsRequired(a: Answer): boolean {
+  return a.status === 426 || field(a.data, ['code']) === 'TLS_REQUIRED'
+}
+
+/** Throw NotAasc unless the body parsed as a JSON object, as every AASC answer does; TlsRequired for a 426. */
 function aascAnswer(a: Answer): Answer {
+  if (isTlsRequired(a)) throw new TlsRequired()
   if (!a.data || typeof a.data !== 'object' || Array.isArray(a.data)) throw new NotAasc()
   return a
 }
 
+/** What a walk over the addresses saw when none of them answered: whether any refused plain HTTP (426). */
+interface Walk {
+  tlsRequired: boolean
+}
+
 async function firstAnswer<T>(
-  target: RemoteTarget, fn: (origin: string) => Promise<T>,
+  target: RemoteTarget, fn: (origin: string) => Promise<T>, walk: Walk = { tlsRequired: false },
 ): Promise<{ via: Via; origin: string; value: T } | null> {
   for (const { via, origin } of addressPlan(target)) {
     try {
       return { via, origin, value: await fn(origin) }
-    } catch {
+    } catch (err) {
+      if (err instanceof TlsRequired) walk.tlsRequired = true
       // unreachable here: try the next address
     }
   }
@@ -210,6 +299,7 @@ const NO_PASSWORD = 'That computer has no dashboard password, so it accepts no r
 
 /** A refusal every public pairing route can give, as a sentence; null when it's none of these. */
 function commonRefusal(a: Answer): string | null {
+  if (isTlsRequired(a)) return PAIR_AGAIN
   if (a.status === 429) return RATE_LIMITED
   if (a.status === 403 && field(a.data, ['code']) === 'REMOTE_PASSWORD_REQUIRED') return NO_PASSWORD
   if (a.status >= 300 && a.status < 400) return 'That address answered with a redirect, which isn’t AASC. Check the link.'
@@ -218,6 +308,12 @@ function commonRefusal(a: Answer): string | null {
 
 export function unreachableMessage(target: RemoteTarget): string {
   if (target.httpsOrigin) return `No answer from ${target.httpsOrigin}. Check your internet connection and the order status, then retry.`
+  if (needsPairAgain(target)) return pairAgainMessageFor(target)
+  if (addressPlan(target).length === 0 && tailscaleOffHere(target)) return 'Tailscale isn’t on here. Turn it on to connect.'
+  if (lacksPin(target)) {
+    // Only Tailscale may be used: the home network and a public address wait for a pin.
+    return `No answer from ${target.tailnet} on port ${target.port}. Is AASC running there, and is this computer on Tailscale? On the home network: ${PAIR_AGAIN}`
+  }
   const addrs = [target.lan, target.tailnet, target.publicAddress].filter(Boolean).join(' or ')
   const reach = target.publicAddress
     ? 'is its port open to this computer, or is this computer on the same network or Tailscale?'
@@ -227,14 +323,32 @@ export function unreachableMessage(target: RemoteTarget): string {
 
 export type PairResult =
   | { ok: true; deviceId: string; deviceToken: string; confirmCode: string; via: Via; approved?: boolean }
-  | { ok: false; error: string }
+  | { ok: false; error: string; pairAgain?: true }
+
+/** A link with addresses this computer may only use by a pin, and no pin: an AASC from before HTTPS on the home network. */
+export function noPinLinkMessage(name: string): string {
+  return `${name}’s pairing link has no security key, so this computer won’t send it the pairing code unencrypted. Update AASC on ${name} and show a new link, or sign both computers in to Tailscale.`
+}
+
+/** The target a pairing link names, its pin included. */
+export function linkTarget(link: RemotePairingLink): RemoteTarget {
+  return {
+    httpsOrigin: link.httpsOrigin, lan: link.lan, tailnet: link.tailnet, publicAddress: link.publicAddress ?? null, port: link.port,
+    tlsFingerprint: link.tlsFingerprint ?? null,
+  }
+}
 
 /** Redeem the link's one-time code: the remote makes a pending device for this computer. */
 export async function pair(deps: RemoteClientDeps, link: RemotePairingLink, label: string): Promise<PairResult> {
-  const target = { httpsOrigin: link.httpsOrigin, lan: link.lan, tailnet: link.tailnet, publicAddress: link.publicAddress ?? null, port: link.port }
-  const hit = await firstAnswer(target, async (origin) => aascAnswer(await call(deps, 'POST', `${origin}/api/mobile/pair`, {
+  const target = linkTarget(link)
+  // The one-time code is a credential: it goes only over HTTPS by the link's pin, or over Tailscale.
+  if (needsPairAgain(target)) return { ok: false, error: noPinLinkMessage(link.name), pairAgain: true }
+  const walk: Walk = { tlsRequired: false }
+  const d = pinnedFor(deps, target)
+  const hit = await firstAnswer(target, async (origin) => aascAnswer(await call(d, 'POST', `${origin}/api/mobile/pair`, {
     body: { code: link.macCode, label: label.slice(0, 200) || 'Computer', platform: 'desktop' },
-  })))
+  })), walk)
+  if (!hit && walk.tlsRequired) return { ok: false, error: noPinLinkMessage(link.name), pairAgain: true }
   if (!hit) return { ok: false, error: unreachableMessage(target) }
   const a = hit.value
   if (a.status !== 201) {
@@ -283,9 +397,10 @@ export function dialledAddress(origin: string): string | null {
 
 /**
  * What a machine proved about itself at an address (verifyMachineProof). `mismatch` and `none`: something answered,
- * with a proof for another address or with none. `silent`: nothing answered at all.
+ * with a proof for another address or with none. `silent`: nothing answered at all. `tls-required`: it refused plain
+ * HTTP (426) and took nothing.
  */
-export type MachineProof = 'verified' | 'mismatch' | 'none' | 'silent'
+export type MachineProof = 'verified' | 'mismatch' | 'none' | 'silent' | 'tls-required'
 
 /**
  * How much a sign-in asks of the machine's proof (plan 18, contract C):
@@ -313,6 +428,7 @@ export async function verifyMachineProof(deps: RemoteClientDeps, origin: string,
     if (!HEX64.test(nonce) || !address) return 'silent' // nothing was asked
     const tag = deviceProof(creds.deviceToken, `${WHO_TAG_PREFIX}${nonce}`)
     const a = await call(deps, 'POST', `${origin}/api/mobile/identify`, { body: { tag, nonce } })
+    if (isTlsRequired(a)) return 'tls-required'
     const proof = field(a.data, ['data', 'proof'])
     if (a.status !== 200 || typeof proof !== 'string' || !HEX64.test(proof)) return 'none'
     return sameHex(proof, deviceProof(creds.deviceToken, `${MAC_PROOF_PREFIX}${nonce}:${address}`)) ? 'verified' : 'mismatch'
@@ -339,6 +455,11 @@ export type SignInResult =
   | { state: 'revoked'; verified: boolean; origin: string; via: Via }
   | { state: 'offline'; message: string }
   | { state: 'error'; message: string }
+  /**
+   * Only an unencrypted connection was left (Dec 24 2026): the computer's addresses need a pin this computer doesn't
+   * have and there is no Tailscale address, or every address refused plain HTTP (426). Nothing was sent.
+   */
+  | { state: 'pair-again'; message: string }
 
 /**
  * A sign-in that asked for the machine's proof first. `unverified`: something answered, but nothing proved it is the
@@ -360,6 +481,7 @@ async function openSession(
     return { state: 'offline', message: unreachableMessage(target) }
   }
   const code = field(a.data, ['code'])
+  if (isTlsRequired(a)) return { state: 'pair-again', message: PAIR_AGAIN }
   if (a.status === 200) {
     const token = field(a.data, ['data', 'token'])
     const expiresIn = field(a.data, ['data', 'expiresIn'])
@@ -387,9 +509,14 @@ async function openSession(
  */
 async function provedSignIn(deps: RemoteClientDeps, target: RemoteTarget, creds: RemoteCredentials): Promise<ProvedSignInResult> {
   let wrong: { origin: string; via: Via } | null = null
+  let tlsRequired = false
   for (const { via, origin } of addressPlan(target)) {
     const proof = await verifyMachineProof(deps, origin, creds)
     if (proof === 'silent') continue
+    if (proof === 'tls-required') {
+      tlsRequired = true
+      continue
+    }
     if (proof !== 'verified') {
       wrong ??= { origin, via }
       continue
@@ -397,7 +524,8 @@ async function provedSignIn(deps: RemoteClientDeps, target: RemoteTarget, creds:
     let proven: Awaited<ReturnType<typeof provenBody>>
     try {
       proven = await provenBody(deps, origin, creds)
-    } catch {
+    } catch (err) {
+      if (err instanceof TlsRequired) tlsRequired = true
       continue // gone quiet since its proof: the next address
     }
     if (proven.ok === false) {
@@ -405,7 +533,8 @@ async function provedSignIn(deps: RemoteClientDeps, target: RemoteTarget, creds:
     }
     return openSession(deps, target, origin, via, proven.body)
   }
-  return wrong ? { state: 'unverified', ...wrong } : { state: 'offline', message: unreachableMessage(target) }
+  if (wrong) return { state: 'unverified', ...wrong }
+  return tlsRequired ? { state: 'pair-again', message: PAIR_AGAIN } : { state: 'offline', message: unreachableMessage(target) }
 }
 
 /**
@@ -419,21 +548,27 @@ export function signIn(
 export async function signIn(
   deps: RemoteClientDeps, target: RemoteTarget, creds: RemoteCredentials, proof: ProofRule = 'skip',
 ): Promise<ProvedSignInResult> {
-  if (proof === 'required') return provedSignIn(deps, target, creds)
+  // Nothing to dial but unencrypted addresses: no challenge goes anywhere.
+  if (needsPairAgain(target)) return { state: 'pair-again', message: pairAgainMessageFor(target) }
+  const d = pinnedFor(deps, target)
+  if (proof === 'required') return provedSignIn(d, target, creds)
   // Only the challenge picks the address: once one answers, the session goes to the same one.
-  const hit = await firstAnswer(target, (origin) => provenBody(deps, origin, creds))
-  if (!hit) return { state: 'offline', message: unreachableMessage(target) }
+  const walk: Walk = { tlsRequired: false }
+  const hit = await firstAnswer(target, (origin) => provenBody(d, origin, creds), walk)
+  if (!hit) return walk.tlsRequired ? { state: 'pair-again', message: PAIR_AGAIN } : { state: 'offline', message: unreachableMessage(target) }
   const { origin, via } = hit
   if (hit.value.ok === false) {
     return { state: 'error', message: commonRefusal(hit.value.answer) ?? `Sign-in failed (${hit.value.answer.status}).` }
   }
-  return openSession(deps, target, origin, via, hit.value.body)
+  return openSession(d, target, origin, via, hit.value.body)
 }
 
 /** What the remote proves about its own addresses (POST /paths). */
 export interface RemotePaths {
   tailnet: string | null
   port: number
+  /** Its TLS pin, when it sent one with its own proof (TLS_PROOF_PREFIX over the same nonce). */
+  tlsFingerprint?: string
 }
 
 /**
@@ -458,7 +593,14 @@ export async function fetchPaths(
     if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) return null
     if (typeof proof !== 'string' || !HEX64.test(proof)) return null
     const expected = deviceProof(creds.deviceToken, `${PATHS_PROOF_PREFIX}${nonce}:${tailnet ?? '-'}:${port}`)
-    return sameHex(proof, expected) ? { tailnet: tailnet as string | null, port } : null
+    if (!sameHex(proof, expected)) return null
+    // The pin counts only with its own proof over the same nonce (= the phone's fetchMacPaths): a missing or wrong one
+    // costs only the pin, never the rest of the answer.
+    const fp = field(a.data, ['data', 'tlsFingerprint'])
+    const tlsProof = field(a.data, ['data', 'tlsProof'])
+    const pinProved = isTlsPin(fp) && typeof tlsProof === 'string' && HEX64.test(tlsProof)
+      && sameHex(tlsProof, deviceProof(creds.deviceToken, `${TLS_PROOF_PREFIX}${nonce}:${fp}`))
+    return { tailnet: tailnet as string | null, port, ...(pinProved ? { tlsFingerprint: fp as string } : {}) }
   } catch {
     return null
   }
@@ -471,11 +613,12 @@ export async function fetchPaths(
 export async function unpair(
   deps: RemoteClientDeps, target: RemoteTarget, creds: RemoteCredentials, proof: ProofRule = 'skip',
 ): Promise<boolean> {
+  const d = pinnedFor(deps, target)
   const hit = await firstAnswer(target, async (origin) => {
-    if (!(await machineProved(deps, origin, creds, proof))) throw new NotAasc() // not the machine, as far as it proved: the next address
-    const proven = await provenBody(deps, origin, creds)
+    if (!(await machineProved(d, origin, creds, proof))) throw new NotAasc() // not the machine, as far as it proved: the next address
+    const proven = await provenBody(d, origin, creds)
     if (!proven.ok) return false
-    const a = await call(deps, 'POST', `${origin}/api/mobile/unpair`, { body: proven.body })
+    const a = await call(d, 'POST', `${origin}/api/mobile/unpair`, { body: proven.body })
     return a.status === 200
   })
   return hit?.value ?? false
@@ -636,5 +779,5 @@ export async function remoteSessionState(deps: RemoteClientDeps, origin: string,
 }
 
 /** For accountDirectory.ts, which makes the same kind of call: capped, timed, redirects never followed. */
-export { call as requestJson, field as jsonField, aascAnswer, commonRefusal, NotAasc }
+export { call as requestJson, field as jsonField, aascAnswer, commonRefusal, pinnedFor, NotAasc, TlsRequired }
 export type { Answer as JsonAnswer }

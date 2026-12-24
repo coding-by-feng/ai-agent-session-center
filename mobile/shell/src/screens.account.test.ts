@@ -6,7 +6,7 @@ import { LOCK_SETTINGS_KEY } from './lockGate';
 import type { ShellTiming } from './app';
 import type { AuthSessionResult } from './native';
 import { loadMacs, MACS_KEY } from './savedMacs';
-import { buttonNamed, click, createHarness, heading, KASON_MBP, LAN, seedMac, TAILNET, until, type Harness, type HarnessOptions } from './testing/shellHarness';
+import { buttonNamed, click, createHarness, heading, KASON_MBP, LAN, PIN, seedMac, TAILNET, until, type Harness, type HarnessOptions } from './testing/shellHarness';
 
 afterEach(() => {
   document.body.replaceChildren();
@@ -435,12 +435,12 @@ describe('a sign-in whose email can’t be stored', () => {
 // the only source of before. The hint is asked for once the list is on show, changes no row, and is used only when
 // the Mac's Tailscale address does not answer. The account-enroll flow asks no home-network question either way (it
 // never did): it names the home network while it tries, and a Mac reached that way is saved with the home network
-// on, which Your computers then marks unencrypted.
+// on and the directory's pin (Dec 24 2026: the home network is https, pinned; without the pin it is never dialled).
 describe('an account Mac and the directory’s home-network hint', () => {
   const MBP = '7d3e9a2c-1b4f-4c6d-8e2f-3a5b6c7d8e9f';
   const HOME = new URL(LAN).hostname;
   const MACHINES = 'https://api.aasc.work/v1/machines';
-  const withHint = { macs: [{ deviceId: MBP, name: 'Kason-MBP', lan: HOME, tailnet: '100.101.102.103', port: 3333 }] };
+  const withHint = { macs: [{ deviceId: MBP, name: 'Kason-MBP', lan: HOME, tailnet: '100.101.102.103', port: 3333, fp: PIN }] };
   const urls = (t: Harness) => t.mac.calls.map((c) => c.url);
 
   /**
@@ -462,11 +462,11 @@ describe('an account Mac and the directory’s home-network hint', () => {
 
   it.each<[string, HarnessOptions]>([
     ['found by Bonjour', {
-      mac: { reachable: [LAN], account: { macs: [{ deviceId: MBP, name: 'Kason-MBP', tailnet: null, port: 3333 }] } },
+      mac: { reachable: [LAN], account: { macs: [{ deviceId: MBP, name: 'Kason-MBP', tailnet: null, port: 3333, fp: PIN }] } },
       discovery: async () => ({ services: [{ host: HOME, port: 3333 }], local: ['192.168.1.5'] }),
     }],
     ['hinted by the directory', {
-      mac: { reachable: [LAN], account: { macs: [{ deviceId: MBP, name: 'Kason-MBP', lan: HOME, tailnet: null, port: 3333 }] } },
+      mac: { reachable: [LAN], account: { macs: [{ deviceId: MBP, name: 'Kason-MBP', lan: HOME, tailnet: null, port: 3333, fp: PIN }] } },
     }],
   ])('%s: the same words while trying, no question asked, the same row saved', async (_how, opts) => {
     const t = createHarness({ authSession: true, ...opts });

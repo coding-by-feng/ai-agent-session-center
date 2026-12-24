@@ -12,7 +12,7 @@ import { accountCredentialState, signOutAccount } from './accountSignIn.js';
 import { bearer, field } from './http.js';
 import { withinMs } from './lanRescan.js';
 import type { ShellDeps } from './native.js';
-import { isBackendHost, isPrivateLanAddress, isTailnetAddress } from './pairingLink.js';
+import { isBackendHost, isFingerprint, isPrivateLanAddress, isTailnetAddress } from './pairingLink.js';
 import type { SavedMac } from './savedMacs.js';
 import { cleanLabel } from './text.js';
 
@@ -29,6 +29,11 @@ export interface AccountMac {
   name: string;
   /** The Mac's home-network address: never from the list itself, only a hint the directory adds (withDirectoryHints). */
   lan: string | null;
+  /**
+   * The Mac's home-network TLS pin (Dec 24 2026), from the directory (`paths.fp`, which the Mac publishes over the
+   * account's TLS): the only way the phone dials `lan` (https, pinned). Absent: the home network is not dialled.
+   */
+  tlsFingerprint?: string | null;
   tailnet: string | null;
   port: number | null;
   lastUsedAt: string | null;
@@ -100,7 +105,8 @@ export const DIRECTORY_HINTS_MS = 3_000;
  * adds what the list lacks for a Mac it also names as the account's own (`relation: 'self'`, same device id):
  *  - `lan`: its home-network address, when that is a private address (the list never has one);
  *  - `tailnet`: only when the list has none, and only a Tailscale address;
- *  - `port`: only when the list has none.
+ *  - `port`: only when the list has none;
+ *  - `tlsFingerprint`: the Mac's pin (`paths.fp`, absent until the backend stores it), when it is one: 64 lowercase hex.
  * Never a new row, a removed row or another name; `connectable` and `current` are not read, nor is the public
  * address (this app has no public path). Like the list's own addresses these are hints: an address counts only
  * once the Mac there seals this phone's token for the address the phone dialled (accountEnroll.ts).
@@ -130,16 +136,20 @@ async function directoryHints(deps: Pick<ShellDeps, 'vault' | 'requester'>, macs
   if (res.status !== 200 || !Array.isArray(listed)) return macs;
   const own = listed.slice(0, MAX_DIRECTORY).filter((entry) => field(entry, ['relation']) === 'self');
   const hinted = macs.map((mac) => {
-    const paths = field(own.find((entry) => field(entry, ['deviceId']) === mac.deviceId), ['paths']);
+    const entry = own.find((e) => field(e, ['deviceId']) === mac.deviceId);
+    const paths = field(entry, ['paths']);
     const lan = field(paths, ['lan']);
     const tailnet = field(paths, ['tailnet']);
+    const fp = field(paths, ['fp']);
     const next: AccountMac = {
       ...mac,
       lan: typeof lan === 'string' && isPrivateLanAddress(lan) ? lan : mac.lan,
       tailnet: mac.tailnet ?? (typeof tailnet === 'string' && isTailnetAddress(tailnet) ? tailnet : null),
       port: mac.port ?? validPort(field(paths, ['port'])),
+      ...(isFingerprint(fp) ? { tlsFingerprint: fp } : {}),
     };
-    return next.lan === mac.lan && next.tailnet === mac.tailnet && next.port === mac.port ? mac : next;
+    const same = next.lan === mac.lan && next.tailnet === mac.tailnet && next.port === mac.port && next.tlsFingerprint === mac.tlsFingerprint;
+    return same ? mac : next;
   });
   return hinted.every((mac, i) => mac === macs[i]) ? macs : hinted;
 }

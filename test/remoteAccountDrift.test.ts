@@ -5,6 +5,9 @@
 import { createHash } from 'crypto';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+// These run as on a computer with Tailscale on, whatever this machine's own state is (localTailnet.ts, Dec 24 2026).
+vi.mock('../electron/remote/localTailnet.js', () => ({ hasLocalTailnet: () => true }));
+
 vi.mock('../server/logger.js', () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), debugJson: vi.fn(), isDebug: false },
 }));
@@ -18,13 +21,13 @@ import { ACCESS_SEAL_INFO as SERVER_SEAL_INFO, createComputerEnroll, type Comput
 import { createDeviceAuth, type MobileDeviceRecord, type MobileDeviceStore } from '../server/mobile/deviceAuth.js';
 import { isLocalRequest } from '../server/requestLocality.js';
 import {
-  fakeAccount, fakeNetwork, localServerBox, machine, LOCAL_ORIGIN, MACHINE_ID, type Box, type FakeAccount, type FakeNetwork,
+  fakeAccount, fakeNetwork, localServerBox, machine, FIXTURE_PIN, LOCAL_ORIGIN, MACHINE_ID, type Box, type FakeAccount, type FakeNetwork,
 } from './remoteAccountFixture.js';
 
 const CLIENT_DEVICE_ID = '2c5ea4c0-4067-11e9-8bad-9b1deb4d3b7d';
-const LAN = 'http://192.168.1.20:3333';
+const LAN = 'https://192.168.1.20:3333';
 const TS = 'http://100.101.102.103:3333';
-const PUB = 'http://45.63.31.79:3333';
+const PUB = 'https://45.63.31.79:3333';
 /** What the machine publishes to the directory beside its home-network address. */
 const PUBLISHED: PublishedAddresses = { public: '45.63.31.79', tailnet: '100.101.102.103', port: 3333 };
 const SESSION_TOKEN = 'a'.repeat(64);
@@ -104,13 +107,15 @@ function server(account: FakeAccount, mode: ComputerEnrollMode): Server {
 let net: FakeNetwork;
 let account: FakeAccount;
 let nonces: number;
-const deps = (): RemoteClientDeps => ({ fetch: net.fetch, randomHex: () => (++nonces).toString(16).padStart(64, '0'), timeoutMs: 50 });
+const deps = (): RemoteClientDeps => ({
+  fetch: net.fetch, randomHex: () => (++nonces).toString(16).padStart(64, '0'), timeoutMs: 50, tlsFingerprint: FIXTURE_PIN,
+});
 const local = { port: 3333 };
 
 beforeEach(() => {
   nonces = 0;
   net = fakeNetwork();
-  account = fakeAccount([machine({ paths: { lan: '192.168.1.20', tailnet: '100.101.102.103', public: '45.63.31.79', port: 3333, updatedAt: 'x' } })]);
+  account = fakeAccount([machine({ paths: { lan: '192.168.1.20', tailnet: '100.101.102.103', public: '45.63.31.79', port: 3333, updatedAt: 'x', fp: FIXTURE_PIN } })]);
   net.at(LOCAL_ORIGIN, localServerBox(account));
 });
 
@@ -250,7 +255,7 @@ describe('the client and the server agree', () => {
     const held = machineAt.auth.redeem({ code, label: 'kason-mbp', platform: 'desktop' })!;
     machineAt.auth.approve(held.device.id);
     net.calls.length = 0;
-    const out = await signIn(deps(), { lan: '192.168.1.20', tailnet: null, port: 3333 }, { deviceId: held.device.id, deviceToken: held.deviceToken }, 'required');
+    const out = await signIn(deps(), { lan: '192.168.1.20', tailnet: null, port: 3333, tlsFingerprint: FIXTURE_PIN }, { deviceId: held.device.id, deviceToken: held.deviceToken }, 'required');
     expect(out).toEqual({ state: 'unverified', origin: LAN, via: 'lan' });
     expect(net.calls.map((c) => c.path)).toEqual(['/api/mobile/identify']);
   });

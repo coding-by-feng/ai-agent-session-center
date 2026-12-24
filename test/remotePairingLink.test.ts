@@ -49,6 +49,22 @@ describe('readRemotePairingLink', () => {
     if (!read.ok) expect(read.error).toContain('names no address');
   });
 
+  // Encrypted-only network access (Dec 24 2026): the link's TLS pin is kept, and a broken one refuses the link.
+  it('keeps the link’s TLS pin (fp=)', () => {
+    const fp = 'c0'.repeat(32);
+    const read = readRemotePairingLink(link(`v=2&name=Studio&lan=192.168.1.20&p=3333&mc=${MC}&fp=${fp}`));
+    expect(read).toEqual({
+      ok: true,
+      link: { version: 2, name: 'Studio', lan: '192.168.1.20', tailnet: null, port: 3333, macCode: MC, tlsFingerprint: fp },
+    });
+  });
+
+  it('refuses a link whose pin is broken rather than drop the pin (that would mean dialling without one)', () => {
+    for (const fp of ['C0'.repeat(32), 'c0'.repeat(31), 'zz'.repeat(32), '']) {
+      expect(readRemotePairingLink(link(`v=2&name=Studio&lan=192.168.1.20&p=3333&mc=${MC}&fp=${fp}`)), fp).toMatchObject({ ok: false, why: 'not-a-pairing-link' });
+    }
+  });
+
   it('refuses non-string input', () => {
     expect(readRemotePairingLink(42 as unknown as string).ok).toBe(false);
   });
@@ -142,6 +158,10 @@ describe('drift with the phone shell’s readPairingLink', () => {
     ['no hash', 'https://aasc.work/pair'],
     ['bare fragment', `v=2&name=Mac&lan=10.0.0.1&p=3333&mc=${MC}`],
     ['legacy backend fields ignored', link(`v=2&name=Mac&lan=10.0.0.1&p=3333&mc=${MC}&be=x.aasc.work&bc=abc&md=1`)],
+    ['with a TLS pin', link(`v=2&name=Mac&lan=10.0.0.1&p=3333&mc=${MC}&fp=${'ab'.repeat(32)}`)],
+    ['uppercase TLS pin', link(`v=2&name=Mac&lan=10.0.0.1&p=3333&mc=${MC}&fp=${'AB'.repeat(32)}`)],
+    ['short TLS pin', link(`v=2&name=Mac&lan=10.0.0.1&p=3333&mc=${MC}&fp=${'ab'.repeat(31)}`)],
+    ['empty TLS pin', link(`v=2&name=Mac&lan=10.0.0.1&p=3333&mc=${MC}&fp=`)],
     ['garbage', 'not a link at all'],
     ['empty', ''],
   ];

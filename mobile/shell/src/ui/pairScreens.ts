@@ -63,7 +63,8 @@ export function renderPair(s: PairScreen, ctx: ScreenContext): HTMLElement {
   },
   field({
     id: 'manual-address', label: 'Mac address', value: s.address,
-    hint: 'Its Tailscale address (100.x.y.z), or its home-network address.',
+    // Dec 24 2026 (encrypted-only): a typed home-network address carries no pin, so only the QR pairs over it.
+    hint: 'Its Tailscale address (100.x.y.z). Over the home network, scan the QR: it carries the Mac’s certificate.',
     error: err?.field === 'address' ? err.message : null,
     attrs: { inputmode: 'decimal', placeholder: '100.101.102.103' },
     onInput: (address) => a.remember({ address }),
@@ -97,25 +98,30 @@ export function renderConfirm(s: ConfirmScreen, ctx: ScreenContext): HTMLElement
   const a = ctx.actions;
   const { link } = s;
   const lanOnly = link.lan !== null && link.tailnet === null;
+  // Dec 24 2026 (encrypted-only): a QR without the Mac's pin has no usable home network (the Mac refuses plain HTTP).
+  const pinned = Boolean(link.tlsFingerprint);
   const busy = s.busy !== null;
-  const canPair = !busy && (!lanOnly || s.allowLan);
+  const canPair = !busy && (!lanOnly || (pinned && s.allowLan));
 
   const paths = h('ul', { class: 'paths', attrs: { 'aria-label': `How this ${ctx.device} reaches the Mac` } },
     link.tailnet ? pathRow('tailnet', link.tailnet, link.port) : null,
     link.lan && s.allowLan ? pathRow('lan', link.lan, link.port, undefined, !!link.tlsFingerprint) : null);
 
-  const lanToggle = link.lan
+  const unpinnedLan = link.lan && !pinned
+    ? para(lanOnly
+      ? 'This QR has no encrypted path to the Mac: its home network now needs the Mac’s certificate. Update AASC on the Mac and show a new QR, or turn on Tailscale on both devices.'
+      : `${link.lan} needs encryption this QR doesn’t carry, so pairing uses Tailscale. You can turn the home network on later in this Mac’s settings.`,
+    lanOnly ? 'lead' : 'hint')
+    : null;
+
+  const lanToggle = link.lan && pinned
     ? toggle({
         id: 'allow-lan',
         label: lanOnly ? 'Use the home network' : 'Also use the home network',
         checked: s.allowLan,
-        hint: link.tlsFingerprint
-          ? (lanOnly
-            ? `This Mac has no Tailscale address, so pairing uses ${link.lan}, encrypted with this Mac’s own certificate.`
-            : `${link.lan} is faster at home, and encrypted with this Mac’s own certificate. You can change this later.`)
-          : lanOnly
-            ? `This Mac has no Tailscale address, so pairing needs ${link.lan}. It is unencrypted: use it only on a network you trust.`
-            : `${link.lan} is faster at home but unencrypted: others on the same network could read it. You can change this later.`,
+        hint: lanOnly
+          ? `This Mac has no Tailscale address, so pairing uses ${link.lan}, encrypted with this Mac’s own certificate.`
+          : `${link.lan} is faster at home, and encrypted with this Mac’s own certificate. You can change this later.`,
         onChange: (allowLan) => a.update({ allowLan }),
       })
     : null;
@@ -125,7 +131,7 @@ export function renderConfirm(s: ConfirmScreen, ctx: ScreenContext): HTMLElement
   return screen(`Pair with ${link.name}?`, { label: 'Back', onClick: a.cancelPair },
     para('Continue only if you just pressed Pair a phone or computer on this Mac.'),
     paths,
-    lanToggle,
+    lanToggle ?? unpinnedLan,
     field({
       id: 'phone-name', label: `Name for this ${ctx.device}`, value: s.phoneName,
       hint: `Your Mac shows it when it asks you to allow this ${ctx.device}.`,

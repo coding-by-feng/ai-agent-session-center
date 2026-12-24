@@ -39,7 +39,7 @@ describe('DevicesSwitcher — row badges', () => {
     await waitFor(() => expect(tones(rowOf('VPS'))).toEqual(['offline:Offline']));
     expect(within(rowOf('VPS')).getByText('No address answered')).toBeTruthy();
     const link = rowOf(world.stored[2].name);
-    expect(tones(link)).toEqual(['online:Online', 'warn:Public IP, unencrypted', 'neutral:0 shared']);
+    expect(tones(link)).toEqual(['online:Online', 'neutral:Public IP', 'neutral:0 shared']);
   });
 
   it('an account computer never connected to says so in one grey pill', async () => {

@@ -9,11 +9,15 @@ import type { NotificationLike } from '../pushPayload.js';
 import { loadMacs, saveMacs, withMac, writeMacCredentials, type SavedMac } from '../savedMacs.js';
 
 export const TAILNET = 'http://100.101.102.103:3333';
-export const LAN = 'http://192.168.1.20:3333';
-export const LINK = 'https://aasc.work/pair#v=2&name=Kason-MBP&lan=192.168.1.20&ts=100.101.102.103&p=3333&mc=K7Q2M9XPZT';
+/** The fake Mac's TLS pin (its QR's `fp=`): its home network is https, checked against it (Dec 24 2026, encrypted-only). */
+export const PIN = 'e5'.repeat(32);
+export const LAN = 'https://192.168.1.20:3333';
+export const LINK = `https://aasc.work/pair#v=2&name=Kason-MBP&lan=192.168.1.20&ts=100.101.102.103&p=3333&mc=K7Q2M9XPZT&fp=${PIN}`;
 /** A QR from before AASC-52: it also carried a backend code, which the shell now ignores. */
 export const LEGACY_LINK = `${LINK}&be=api.aasc.work&bc=abcdefghijklmnopqrstuv&md=7d3e9a2c-1b4f-4c6d-8e2f-3a5b6c7d8e9f`;
-export const LAN_ONLY_LINK = 'https://aasc.work/pair#v=2&name=Home-Mac&lan=192.168.1.20&p=3333&mc=K7Q2M9XPZT';
+export const LAN_ONLY_LINK = `https://aasc.work/pair#v=2&name=Home-Mac&lan=192.168.1.20&p=3333&mc=K7Q2M9XPZT&fp=${PIN}`;
+/** A QR from before the pin (Nov 28 2026): its home network is plain HTTP, which a Mac now refuses. */
+export const UNPINNED_LAN_ONLY_LINK = 'https://aasc.work/pair#v=2&name=Home-Mac&lan=192.168.1.20&p=3333&mc=K7Q2M9XPZT';
 
 export interface HarnessOptions {
   mac?: FakeMacOptions;
@@ -252,6 +256,7 @@ export type Harness = ReturnType<typeof createHarness>;
 export const KASON_MBP: SavedMac = {
   id: '6f1c2a10-0000-4000-8000-000000000001', name: 'Kason-MBP', port: 3333, lan: '192.168.1.20', tailnet: '100.101.102.103',
   lanAllowed: false, backendDeviceId: null, status: 'active', confirmCode: null, phoneName: 'Pixel', lastPath: 'tailnet',
+  tlsFingerprint: PIN,
 };
 export const STUDIO: SavedMac = {
   id: '6f1c2a10-0000-4000-8000-000000000002', name: 'Studio', port: 3333, lan: null, tailnet: '100.88.1.7',

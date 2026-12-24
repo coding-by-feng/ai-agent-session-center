@@ -112,7 +112,7 @@ describe('accountRowDetail', () => {
   it.each([
     ['online on Tailscale', record({}), check({}), 'Online · Tailscale · 4 shared'],
     ['online at home', record({}), check({ via: 'lan', sharedSessions: 1 }), 'Online · Home network · 1 shared'],
-    ['online over a public address', record({}), check({ via: 'public', sharedSessions: 0 }), 'Online · Public IP, unencrypted · 0 shared'],
+    ['online over a public address', record({}), check({ via: 'public', sharedSessions: 0 }), 'Online · Public IP · 0 shared'],
     // The code is formatted as the link rows format it, and held together with no-break spaces so it never wraps.
     ['waiting for Allow', record({ status: 'pending', confirmCode: '482913' }), check({ state: 'pending', via: null, sharedSessions: null }), 'Waiting for Allow on Mac mini · code\u00a0482\u00a0913'],
     ['waiting, before any check', record({ status: 'pending', confirmCode: '482913' }), undefined, 'Waiting for Allow on Mac mini · code\u00a0482\u00a0913'],
@@ -125,6 +125,7 @@ describe('accountRowDetail', () => {
     ['a stored revoked record', record({ status: 'revoked' }), undefined, 'Removed on that computer'],
     ['an answer that proved nothing', record({}), check({ state: 'offline', via: null, sharedSessions: null, message: 'Something else answered at Mac mini’s address.', unproved: true }), 'Offline: Something else answered at Mac mini’s address.'],
     ['not checked yet', record({}), undefined, 'Checking…'],
+    ['reachable only without encryption', record({}), check({ state: 'offline', via: null, sharedSessions: null, message: 'Pair again to connect securely.', pairAgain: true }), 'Pair again to connect securely'],
   ])('%s', (_label, c, latest, words) => {
     expect(accountRowDetail(c, latest, false)).toBe(words);
   });
@@ -142,6 +143,8 @@ describe('needsConnect', () => {
     ['removed on that computer (stored)', record({ status: 'revoked' }), undefined, true],
     ['removed on that computer (the check says so)', record({}), check({ state: 'revoked', via: 'lan', sharedSessions: null }), true],
     ['something answered and proved nothing', record({}), unproved, true],
+    // Connect learns the pin from the account's directory and the sealed answer (Dec 24 2026).
+    ['reachable only without encryption', record({}), check({ state: 'offline', via: null, sharedSessions: null, message: 'Pair again to connect securely.', pairAgain: true }), true],
     ['plain offline: nothing answered', record({}), check({ state: 'offline', via: null, sharedSessions: null, message: 'No answer.' }), false],
     ['online', record({}), check({}), false],
     ['waiting for Allow', record({ status: 'pending' }), check({ state: 'pending', via: null, sharedSessions: null }), false],
@@ -166,6 +169,11 @@ describe('rowState and rowDetail (computers paired by link, unchanged)', () => {
     expect(rowDetail(record({ status: 'revoked' }), check({}))).toBe('Removed on that computer');
     expect(rowDetail(record({ status: 'pending', confirmCode: '123456' }), undefined)).toBe('Waiting for Allow · code 123 456');
     expect(rowDetail(record({}), check({ via: 'https', sharedSessions: 1 }))).toBe('Online · Secure HTTPS · 1 shared');
+  });
+
+  it('says to pair again, not "Offline", when only an unencrypted connection was left (Dec 24 2026)', () => {
+    const latest = check({ state: 'offline', via: null, sharedSessions: null, message: 'Pair again to connect securely.', pairAgain: true });
+    expect(rowDetail(record({ origin: 'link' }), latest)).toBe('Pair again to connect securely');
   });
 });
 

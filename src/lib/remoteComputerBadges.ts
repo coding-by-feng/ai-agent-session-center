@@ -7,7 +7,7 @@
  * accessible text: the pills are a look, not new data.
  */
 import { formatConfirmCode } from '@/lib/mobilePairingApi';
-import { rowState } from '@/lib/remoteComputerRows';
+import { PAIR_AGAIN_LINE, rowState } from '@/lib/remoteComputerRows';
 import type { RemoteComputer, RemoteComputerCheck } from '@/types/electron';
 
 /** One look per meaning: green online, grey offline, amber waiting or worth a look, red removed. */
@@ -39,7 +39,8 @@ const VIA: Record<NonNullable<RemoteComputerCheck['via']>, { label: string; tone
   lan: { label: 'Home network', tone: 'neutral' },
   tailnet: { label: 'Tailscale', tone: 'neutral' },
   https: { label: 'Secure HTTPS', tone: 'neutral' },
-  public: { label: 'Public IP, unencrypted', tone: 'warn' },
+  // Since Dec 24 2026 a public address is reached only over HTTPS by the computer's pin.
+  public: { label: 'Public IP', tone: 'neutral' },
 };
 
 function needsBadge(count: number | null | undefined): RowBadge[] {
@@ -69,6 +70,10 @@ export function rowBadges(c: RemoteComputer, check: RemoteComputerCheck | undefi
   }
   if (state === 'revoked') {
     return { badges: [{ id: 'state', tone: opts.account ? 'offline' : 'removed', label: 'Removed on that computer' }], reason: null };
+  }
+  if (state === 'offline' && check?.pairAgain) {
+    // Reachable only without encryption, so nothing was sent: the one thing to do is pair again.
+    return { badges: [{ id: 'state', tone: 'warn', label: PAIR_AGAIN_LINE }], reason: null };
   }
   if (state === 'offline') {
     const reason = check?.message && !opts.checkFailed ? sentenceCase(check.message) : null;

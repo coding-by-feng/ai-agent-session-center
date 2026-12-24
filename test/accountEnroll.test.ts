@@ -144,6 +144,18 @@ describe('createAccountEnroll', () => {
     redeem = vi.fn(async () => redeemed());
   });
 
+  it('seals this Mac\'s TLS pin as fp beside the token when HTTPS is on, and nothing more when it is off', async () => {
+    const pin = '12'.repeat(32);
+    const on = await make({ tlsFingerprint: () => pin }).enroll(input());
+    if (!on.ok) throw new Error('expected an enroll');
+    const opened = (await openSeal(on.answer, phone, sealSecret, NONCE, REACHED_AT)) as Record<string, unknown>;
+    expect(Object.keys(opened).sort()).toEqual(['deviceId', 'deviceToken', 'fp']);
+    expect(opened.fp).toBe(pin);
+    const off = await make({ tlsFingerprint: () => null }).enroll(input());
+    if (!off.ok) throw new Error('expected an enroll');
+    expect(Object.keys((await openSeal(off.answer, phone, sealSecret, NONCE, REACHED_AT)) as object).sort()).toEqual(['deviceId', 'deviceToken']);
+  });
+
   it('enrolls an active phone and seals its token so the phone can open it with WebCrypto', async () => {
     const out = await make().enroll(input());
     expect(out.ok).toBe(true);

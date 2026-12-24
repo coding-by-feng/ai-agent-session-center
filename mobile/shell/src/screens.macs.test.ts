@@ -20,12 +20,12 @@ async function twoMacs(opts: Parameters<typeof createHarness>[0] = {}) {
 }
 
 describe('Your computers', () => {
-  it('lists every Mac with the path it uses, the unencrypted one marked', async () => {
+  it('lists every Mac with the path it uses (the home network is pinned https, so nothing is marked)', async () => {
     const t = await twoMacs();
     expect(heading(t.root)).toBe('Your computers');
     const rows = Array.from(t.root.querySelectorAll('.mac')).map((r) => r.querySelector('.mac-open')?.textContent);
-    expect(rows).toEqual(['Kason-MBPHome network · unencrypted', 'StudioTailscale']);
-    expect(t.root.querySelector('.mac-sub.warn')).not.toBeNull();
+    expect(rows).toEqual(['Kason-MBPHome network', 'StudioTailscale']);
+    expect(t.root.querySelector('.mac-sub.warn')).toBeNull();
     expect(buttonNamed(t.root, 'Settings for Studio')).not.toBeNull();
   });
 
@@ -347,7 +347,7 @@ describe('Can’t reach', () => {
     const paths = Array.from(t.root.querySelectorAll('.path')).map((p) => p.textContent);
     expect(paths).toEqual([
       'Tailscale100.101.102.103:3333 · encrypted · no answer',
-      'Home network192.168.1.20:3333 · unencrypted · not allowed',
+      'Home network192.168.1.20:3333 · encrypted · not allowed',
     ]);
     click(t.root, 'Allow the home network…');
     const lan = fieldLabelled(t.root, 'Use the home network') as HTMLInputElement;

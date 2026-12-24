@@ -8,9 +8,12 @@ vi.mock('electron', () => ({ BrowserWindow: class {}, session: {}, shell: {} }))
 
 const {
   remoteWindowWebPreferences, remotePartition, classifyRemoteUrl, remotePermissionAllowed, remoteOriginsToTreatAsSecure, pairedSecureOriginsValue,
+  pinnedCertVerdict, applyRemotePin, CERT_ACCEPT, CERT_REFUSE, CERT_CHROMIUM,
   mayOpenRemoteWindow, mayOpenExternal, remoteStartUrl, MAX_REMOTE_WINDOWS, EXTERNAL_OPEN_GAP_MS, isLocalAppSenderUrl, isPasteShortcut, attachPasteShortcut,
 } = await import('../electron/remote/remoteWindow.js');
 import type { RemoteTarget } from '../electron/remote/remoteClient.js';
+import { createSelfSignedCertificate } from '../server/lanTlsCert.js';
+import { fingerprintOf } from '../server/lanTls.js';
 
 const ID = '1b4e28ba-2fa1-41d2-883f-0016d3cca427';
 const ORIGIN = 'http://192.168.1.20:3333';
@@ -136,11 +139,13 @@ describe('remotePermissionAllowed', () => {
 describe('remoteOriginsToTreatAsSecure', () => {
   const remote = (over: Partial<RemoteTarget>): RemoteTarget => ({ lan: null, tailnet: null, publicAddress: null, port: 3333, ...over });
 
-  it('names the home-network and Tailscale addresses of each paired computer', () => {
+  // Since Dec 24 2026 a home-network address is reached only over HTTPS by its pin (secure already), never plain HTTP.
+  it('names the Tailscale addresses of each paired computer, and never a home-network one', () => {
     expect(remoteOriginsToTreatAsSecure([
       remote({ lan: '192.168.4.20', tailnet: '100.64.1.2' }),
       remote({ tailnet: '100.100.7.9', port: 4444 }),
-    ])).toEqual(['http://192.168.4.20:3333', 'http://100.64.1.2:3333', 'http://100.100.7.9:4444']);
+      remote({ lan: '192.168.4.21', tlsFingerprint: 'ab'.repeat(32) }),
+    ])).toEqual(['http://100.64.1.2:3333', 'http://100.100.7.9:4444']);
   });
 
   it('never a public address, an https one (already secure) or a bad one', () => {
@@ -160,15 +165,45 @@ describe('remoteOriginsToTreatAsSecure', () => {
       const rec = { id: ID, name: 'Studio', deviceId: 'd', token: 'enc', lan: '192.168.4.20', tailnet: '100.64.1.2', port: 3333,
         status: 'active', confirmCode: null, addedAt: 1, lastSeenAt: null };
       writeFileSync(file, JSON.stringify({ version: 1, computers: [rec, { ...rec, id: 'bad' }] }));
-      expect(pairedSecureOriginsValue(file)).toBe('http://192.168.4.20:3333,http://100.64.1.2:3333');
+      expect(pairedSecureOriginsValue(file)).toBe('http://100.64.1.2:3333');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
   it('lists each origin once', () => {
-    expect(remoteOriginsToTreatAsSecure([remote({ lan: '192.168.4.20' }), remote({ lan: '192.168.4.20' })]))
-      .toEqual(['http://192.168.4.20:3333']);
+    expect(remoteOriginsToTreatAsSecure([remote({ tailnet: '100.64.1.2' }), remote({ tailnet: '100.64.1.2' })]))
+      .toEqual(['http://100.64.1.2:3333']);
+  });
+});
+
+// The window partition's certificate check (Dec 24 2026): setCertificateVerifyProc calls this on every handshake.
+describe('pinnedCertVerdict', () => {
+  const paired = createSelfSignedCertificate({ commonName: 'AASC paired', ipAddresses: ['192.168.4.20'] });
+  const other = createSelfSignedCertificate({ commonName: 'AASC other', ipAddresses: ['192.168.4.20'] });
+  const PIN = fingerprintOf(paired.certPem);
+  const pinned = { pin: PIN, hosts: ['192.168.4.20'] };
+  const ask = (hostname: string, certPem: string) => ({ hostname, certificate: { data: certPem } });
+
+  it('accepts the pinned certificate at the paired host, whatever CA signed it', () => {
+    expect(pinnedCertVerdict(ask('192.168.4.20', paired.certPem), pinned)).toBe(CERT_ACCEPT);
+  });
+
+  it('refuses any other certificate at the paired host, so the cookie never goes to it', () => {
+    expect(pinnedCertVerdict(ask('192.168.4.20', other.certPem), pinned)).toBe(CERT_REFUSE);
+    expect(pinnedCertVerdict(ask('192.168.4.20', 'not a certificate'), pinned)).toBe(CERT_REFUSE);
+  });
+
+  it('leaves every other host to Chromium’s own CA check: never a blanket accept', () => {
+    expect(pinnedCertVerdict(ask('cdn.jsdelivr.net', paired.certPem), pinned)).toBe(CERT_CHROMIUM);
+    expect(pinnedCertVerdict(ask('192.168.4.21', paired.certPem), pinned)).toBe(CERT_CHROMIUM);
+    expect(pinnedCertVerdict(ask('192.168.4.20', paired.certPem), null)).toBe(CERT_CHROMIUM);
+    expect(pinnedCertVerdict(ask('192.168.4.20', paired.certPem), { pin: 'nope', hosts: ['192.168.4.20'] })).toBe(CERT_CHROMIUM);
+  });
+
+  it('matches an IPv6 host with or without brackets, and a name in any case', () => {
+    expect(pinnedCertVerdict(ask('fe80::1', paired.certPem), { pin: PIN, hosts: ['[fe80::1]'] })).toBe(CERT_ACCEPT);
+    expect(pinnedCertVerdict(ask('Mac-Mini.local', paired.certPem), { pin: PIN, hosts: ['mac-mini.local'] })).toBe(CERT_ACCEPT);
   });
 });
 
@@ -248,3 +283,48 @@ describe('remoteStartUrl', () => {
     expect(remoteStartUrl(ORIGIN, id)).toBe(`${ORIGIN}/`);
   });
 });
+
+// Security review (Dec 24 2026): Chromium keeps connections (and their verdicts) per partition, so a changed pin or
+// pinned host must not ride on a connection that was checked against the old one.
+describe('applyRemotePin', () => {
+  const PIN_A = 'aa'.repeat(32);
+  const PIN_B = 'bb'.repeat(32);
+  type Proc = (req: { hostname: string; certificate: { data: string } }, cb: (verdict: number) => void) => void;
+  function fakeSession() {
+    let proc: Proc | null = null;
+    return {
+      setCertificateVerifyProc: vi.fn((p: Proc) => { proc = p; }),
+      closeAllConnections: vi.fn(async () => undefined),
+      verdict: (hostname: string, certPem: string) => {
+        let out = NaN;
+        proc?.({ hostname, certificate: { data: certPem } }, (v) => { out = v; });
+        return out;
+      },
+    };
+  }
+  const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+
+  it('closes the partition’s connections when the pin or the pinned host changes, and only then', async () => {
+    const ses = fakeSession();
+    await applyRemotePin(ses, id(1), 'https://192.168.4.20:3333', PIN_A);
+    expect(ses.closeAllConnections).toHaveBeenCalledTimes(1);
+    await applyRemotePin(ses, id(1), 'https://192.168.4.20:3333', PIN_A);
+    expect(ses.closeAllConnections).toHaveBeenCalledTimes(1);
+    await applyRemotePin(ses, id(1), 'https://192.168.4.20:3333', PIN_B);
+    expect(ses.closeAllConnections).toHaveBeenCalledTimes(2);
+    await applyRemotePin(ses, id(1), 'https://203.0.113.7:3333', PIN_B);
+    expect(ses.closeAllConnections).toHaveBeenCalledTimes(3);
+    await applyRemotePin(ses, id(1), 'http://100.64.1.2:3333', null);
+    expect(ses.closeAllConnections).toHaveBeenCalledTimes(4);
+  });
+
+  it('checks every handshake against the pin as it is now', async () => {
+    const paired = createSelfSignedCertificate({ commonName: 'AASC a', ipAddresses: ['192.168.4.20'] });
+    const ses = fakeSession();
+    await applyRemotePin(ses, id(2), 'https://192.168.4.20:3333', fingerprintOf(paired.certPem));
+    expect(ses.verdict('192.168.4.20', paired.certPem)).toBe(CERT_ACCEPT);
+    await applyRemotePin(ses, id(2), 'https://192.168.4.20:3333', PIN_B);
+    expect(ses.verdict('192.168.4.20', paired.certPem)).toBe(CERT_REFUSE);
+  });
+});
+

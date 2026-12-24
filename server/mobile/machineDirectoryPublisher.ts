@@ -12,6 +12,11 @@
  *  - there is an address to give: the home-network one, the Tailscale one and, only when "Public IP" is
  *    ticked, the public one, each from the pairing target (the one source the pairing link and /paths use).
  *
+ * Beside the addresses it publishes this computer's TLS pin as `fp` (Dec 24 2026: other devices reach a home-network
+ * or public address only over https, checked against it). A backend from before that refuses the field (400
+ * invalid_request: its schema is strict); then the same addresses go again without it, and that account is sent
+ * none until a sign-in or a saved setting (`retryRefused`) or the next start offers it again.
+ *
  * It asks only when something changed (an address, the port, a tick, the account). The account it last published
  * to is remembered across restarts (`remembered`), so a computer that never published makes no request, and one
  * whose setting was turned off while it was down still withdraws at its first check. A refusal for good (403: a
@@ -68,6 +73,8 @@ export interface DirectoryTarget {
   tailnet: string | null;
   publicAddress?: string | null;
   port: number;
+  /** This computer's TLS pin (lanTls.ts), absent or null while it serves no HTTPS. */
+  tlsFingerprint?: string | null;
 }
 
 export interface MachineDirectoryDeps {
@@ -109,7 +116,8 @@ export type Unreachable = Extract<DirectoryState, 'pairing-off' | 'no-password'>
 type Quiet = Extract<DirectoryState, 'off' | 'no-address'> | Unreachable;
 /** The addresses this computer tells its account, each null when it is not told. */
 export interface DirectoryAddresses { lan: string | null; tailnet: string | null; public: string | null; port: number }
-type Published = DirectoryAddresses;
+/** What was sent: the addresses, and the pin when the backend took it. */
+type Published = DirectoryAddresses & { fp: string | null };
 
 /**
  * What this computer would publish from `target` under `settings`: the addresses the ticks allow, each only
@@ -153,7 +161,10 @@ const view = (state: DirectoryState, published: (Published & { at: number }) | n
 });
 
 const same = (a: Published, b: Published): boolean =>
-  a.lan === b.lan && a.tailnet === b.tailnet && a.public === b.public && a.port === b.port;
+  a.lan === b.lan && a.tailnet === b.tailnet && a.public === b.public && a.port === b.port && a.fp === b.fp;
+
+/** A backend from before `fp` refuses a body naming it as a whole (its schema is strict). */
+const refusesFp = (err: unknown): boolean => err instanceof CloudError && err.status === 400 && err.code === 'invalid_request';
 
 export function createMachineDirectoryPublisher(deps: MachineDirectoryDeps): MachineDirectoryPublisher {
   const { cloud, log } = deps;
@@ -163,6 +174,8 @@ export function createMachineDirectoryPublisher(deps: MachineDirectoryDeps): Mac
   let shared: (Published & { account: string; at: number }) | null = null;
   /** A refusal for good, remembered for one account. */
   let refused: { account: string; state: Refusal } | null = null;
+  /** The account whose backend refused `fp`: sent without it until `retryRefused` (or the next start). */
+  let fpRefusedBy: string | null = null;
   /** How the last check ended, and for which account. */
   let settled: { account: string; view: DirectoryView } | null = null;
   let checked = false;
@@ -236,13 +249,26 @@ export function createMachineDirectoryPublisher(deps: MachineDirectoryDeps): Mac
   }
 
   async function publish(account: string, options: DirectoryCheckOptions): Promise<DirectoryView> {
-    const want = directoryAddresses(await deps.target(), deps.settings());
-    if (!want.lan && !want.tailnet && !want.public) return leave(account, 'no-address', options);
+    const target = await deps.target();
+    const addresses = directoryAddresses(target, deps.settings());
+    if (!addresses.lan && !addresses.tailnet && !addresses.public) return leave(account, 'no-address', options);
+    if (options.retryRefused && fpRefusedBy === account) fpRefusedBy = null;
+    const pin = fpRefusedBy === account ? null : (target.tlsFingerprint ?? null);
+    let want: Published = { ...addresses, fp: pin };
     if (shared?.account === account && same(shared, want)) return view('published', shared);
     if (refused?.account === account && !options.retryRefused) return view(refused.state);
     acting = true;
     try {
-      await publishMachinePaths(cloud.client, want);
+      try {
+        await publishMachinePaths(cloud.client, want);
+      } catch (err) {
+        if (!want.fp || !refusesFp(err)) throw err;
+        want = { ...want, fp: null };
+        await publishMachinePaths(cloud.client, want);
+        // Only now: the same addresses went through without the pin, so it was the pin the backend refused.
+        log.debug('This computer\'s AASC Cloud backend does not take its TLS pin yet; published its addresses without it');
+        fpRefusedBy = account;
+      }
     } catch (err) {
       return view(rejected(account, err));
     }
