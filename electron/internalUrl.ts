@@ -42,3 +42,18 @@ export function isInternalAppUrl(url: string, port: string): boolean {
   // An explicit port is required: a bare `http://localhost/` (port 80) is not us.
   return parsed.port !== '' && parsed.port === String(port)
 }
+
+/**
+ * Where a navigation of one of this app's own windows may go (Dec 24 2026). Those windows carry the preload, so a
+ * foreign page in one would get electronAPI and the window key that signs the window in: only this app's own server
+ * port stays in the window, another web address opens in the system browser, and anything else is dropped.
+ */
+export function navigationTarget(url: string, port: string): 'stay' | 'external' | 'block' {
+  if (isInternalAppUrl(url, port)) return 'stay'
+  try {
+    const { protocol } = new URL(url)
+    return protocol === 'http:' || protocol === 'https:' ? 'external' : 'block'
+  } catch {
+    return 'block'
+  }
+}

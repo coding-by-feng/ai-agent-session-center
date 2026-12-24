@@ -57,3 +57,24 @@ describe('isInternalAppUrl', () => {
     });
   });
 });
+
+// Dec 24 2026 (security review of the window-key sign-in): an app window with the preload must never show another
+// page, or that page gets electronAPI and the window key. Navigations stay only on this app's own server port; any
+// other web address goes to the system browser, and anything else (file:, javascript:, custom schemes) is dropped.
+describe('navigationTarget', () => {
+  it.each([
+    ['http://localhost:3333/?popout=queue', 'stay'],
+    ['http://127.0.0.1:3333/', 'stay'],
+    ['http://localhost:8123/', 'external'],
+    ['http://localhost/', 'external'],
+    ['https://example.com/page', 'external'],
+    ['file:///etc/passwd', 'block'],
+    ['javascript:alert(1)', 'block'],
+    ['data:text/html,<b>x</b>', 'block'],
+    ['aasc-client://home/', 'block'],
+    ['not a url', 'block'],
+  ])('%s → %s', async (url, expected) => {
+    const { navigationTarget } = await import('../electron/internalUrl.js');
+    expect(navigationTarget(url, '3333')).toBe(expected);
+  });
+});
