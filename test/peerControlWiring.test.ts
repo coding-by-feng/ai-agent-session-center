@@ -38,6 +38,17 @@ describe('channelOf', () => {
     expect(channelOf(reqFrom(''))).toBe('public');
   });
 
+  it('is https for a TLS socket from the LAN or the Internet (a pinned same-port HTTPS client)', () => {
+    const tlsFrom = (remoteAddress: string): Request => ({ socket: { remoteAddress, encrypted: true }, headers: {} }) as unknown as Request;
+    expect(channelOf(tlsFrom('192.168.4.51'))).toBe('https');
+    expect(channelOf(tlsFrom('::ffff:10.0.0.3'))).toBe('https');
+    expect(channelOf(tlsFrom('203.0.113.9'))).toBe('https');
+    expect(channelOf(tlsFrom('100.70.1.2'))).toBe('https');
+    // This computer stays local, TLS or not; a socket that only claims a truthy non-boolean stays plain.
+    expect(channelOf(tlsFrom('127.0.0.1'))).toBe('local');
+    expect(channelOf({ socket: { remoteAddress: '192.168.4.51', encrypted: 'yes' }, headers: {} } as unknown as Request)).toBe('lan');
+  });
+
   it('is https behind a hosted (TLS) setup', () => {
     hosted.value = { publicUrl: 'https://example.test' };
     expect(channelOf(reqFrom('127.0.0.1'))).toBe('https');

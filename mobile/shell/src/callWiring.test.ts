@@ -268,6 +268,27 @@ describe('createCallWiring', () => {
     expect(t.track.enabled).toBe(true);
   });
 
+  it('Pause and Resume tell the Mac, so a paused call stops costing (Dec 24 2026)', async () => {
+    const t = setup();
+    await t.wiring.start(mac, '/');
+    t.wiring.actions.togglePause();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.requests.at(-1)).toMatchObject({ method: 'POST', url: 'http://mac:3334/api/voice/call/call_1/pause', body: { paused: true } });
+    t.wiring.actions.togglePause();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.requests.at(-1)).toMatchObject({ url: 'http://mac:3334/api/voice/call/call_1/pause', body: { paused: false } });
+  });
+
+  it('a phone call taking the audio pauses the call on the Mac too', async () => {
+    const audio = new FakeAudio();
+    const t = setup({ audio });
+    await t.wiring.start(mac, '/');
+    audio.interrupt(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.screen().paused).toBe(true);
+    expect(t.requests.some((r) => r.url.endsWith('/call_1/pause') && (r.body as { paused?: boolean }).paused === true)).toBe(true);
+  });
+
   it('Minimize collapses and expands without touching the call', async () => {
     const t = setup();
     await t.wiring.start(mac, '/');
@@ -328,6 +349,8 @@ describe('createCallWiring', () => {
     await vi.advanceTimersByTimeAsync(PROGRESS_POLL_MS);
     expect(t.screen().paused).toBe(true);
     expect(t.track.enabled).toBe(false);
+    // The Mac pauses the call itself after the voice says "Paused…": a POST now would cut it off.
+    expect(t.requests.some((r) => r.url.endsWith('/pause'))).toBe(false);
     t.wiring.actions.togglePause();
     await vi.advanceTimersByTimeAsync(PROGRESS_POLL_MS * 2);
     expect(t.screen().paused).toBe(false);

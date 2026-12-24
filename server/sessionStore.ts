@@ -1099,12 +1099,12 @@ export function handleEvent(hookData: HookPayload): HandleEventResult | null {
   }
 
   // Every hook carries the session's permission mode, and Shift+Tab changes it mid-session (Nov 25 2026): read at
-  // SessionStart and PermissionRequest only, a central switched to `auto` kept a null mode, `centralCap` answered
-  // `default`, and the worker card it asked for was refused. An event without one keeps the mode. `plan` is a passing
+  // SessionStart and PermissionRequest only, a central switched to `auto` kept a null mode and `centralCap` answered
+  // `default` (then a cap; since Dec 24 2026 only the default of a session it opens). An event without one keeps the mode. `plan` is a passing
   // stop, never recorded here, so a restart does not reopen in it (a session STARTED in plan still records it below).
   const eventMode = 'permission_mode' in hookData && typeof hookData.permission_mode === 'string' ? hookData.permission_mode : '';
   if (eventMode !== '' && eventMode !== 'plan' && eventMode !== session.permissionMode) session.permissionMode = eventMode;
-  // Kept apart for the permission cap of a plain session's own tools (mcp/permissionCap.ts, Dec 15 2026).
+  // Kept apart for the default mode of the sessions a plain session opens (mcp/permissionCap.ts, Dec 15 2026).
   if (eventMode !== '' && (eventMode === 'plan') !== (session.planMode === true)) session.planMode = eventMode === 'plan';
   // A restored launch holds one of the few restore slots until its CLI reports (launchQueue.ts, Nov 25 2026).
   if (session.terminalId) releaseRestoreLaunch(session.terminalId);

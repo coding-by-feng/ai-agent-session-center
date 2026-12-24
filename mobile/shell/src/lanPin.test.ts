@@ -39,7 +39,8 @@ describe('candidates with a pin', () => {
       { kind: 'lan', origin: 'https://192.168.4.20:3333', encrypted: true },
       { kind: 'tailnet', origin: 'http://100.100.1.2:3333', encrypted: true },
     ]);
-    expect(candidates(server())[0]).toEqual({ kind: 'lan', origin: 'http://192.168.4.20:3333', encrypted: false });
+    // Dec 24 2026 (encrypted-only): without a pin there is no home path at all.
+    expect(candidates(server()).map((c) => c.kind)).toEqual(['tailnet']);
   });
 
   it('gives the native request the pin of an https path it built, and nothing for any other URL', () => {
@@ -52,7 +53,7 @@ describe('candidates with a pin', () => {
   });
 
   it('ignores a pin that is not one', () => {
-    expect(candidates(server({ tlsFingerprint: 'nope' }))[0].origin).toBe('http://192.168.4.20:3333');
+    expect(candidates(server({ tlsFingerprint: 'nope' })).map((c) => c.origin)).toEqual(['http://100.100.1.2:3333']);
   });
 });
 
@@ -68,9 +69,9 @@ describe('the navigation guard', () => {
     expect(isAllowedNavigation('https://aasc.work/pair', macs)).toBe(true);
   });
 
-  it('keeps a Mac without a pin on plain http, as before', () => {
+  it('never opens the home network of a Mac without a pin, under either scheme (encrypted-only)', () => {
     expect(isAllowedNavigation('https://192.168.4.20:3333/', [server()])).toBe(false);
-    expect(isAllowedNavigation('http://192.168.4.20:3333/', [server()])).toBe(true);
+    expect(isAllowedNavigation('http://192.168.4.20:3333/', [server()])).toBe(false);
   });
 });
 
@@ -82,7 +83,7 @@ describe('saved rows and the WebView’s allow list', () => {
 
   it('pairs each https origin with its pin, and names no pin for an http one', () => {
     const macs = [saved({ tlsFingerprint: FP }), saved({ id: 'mac-00000002', lan: '10.0.0.5', tailnet: null })];
-    expect(allowedOrigins(macs)).toEqual(['https://192.168.4.20:3333', 'http://100.100.1.2:3333', 'http://10.0.0.5:3333']);
+    expect(allowedOrigins(macs)).toEqual(['https://192.168.4.20:3333', 'http://100.100.1.2:3333']);
     expect(allowedPins(macs)).toEqual({ 'https://192.168.4.20:3333': FP });
   });
 });
@@ -98,10 +99,10 @@ describe('adoptPin', () => {
 });
 
 describe('what the list says', () => {
-  it('marks the home network unencrypted only without a pin', () => {
-    expect(pathSummary(saved({ lastPath: 'lan' }))).toEqual({ text: 'Home network · unencrypted', warn: true });
+  it('marks a home network without a pin as needing pairing again (encrypted-only: it is never used)', () => {
+    expect(pathSummary(saved({ lastPath: 'lan' }))).toEqual({ text: 'Home network · pair again', warn: true });
     expect(pathSummary(saved({ lastPath: 'lan', tlsFingerprint: FP }))).toEqual({ text: 'Home network', warn: false });
     expect(pathSummary(saved({ tlsFingerprint: FP }))).toEqual({ text: 'Home network, then Tailscale', warn: false });
-    expect(pathSummary(saved())).toEqual({ text: 'Home network, then Tailscale', warn: true });
+    expect(pathSummary(saved())).toEqual({ text: 'Tailscale · pair again for the home network', warn: true });
   });
 });

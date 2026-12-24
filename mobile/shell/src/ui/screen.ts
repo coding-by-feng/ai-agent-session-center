@@ -57,7 +57,8 @@ export type Screen =
   | { name: 'connecting'; macId: string; back: string; reauth: boolean; status: string }
   /** Nov 10 2026: the Mac answered on its home address with the home network off (lanOffer.ts); asked once. */
   | { name: 'lan-offer'; macId: string; back: string; reauth: boolean }
-  | { name: 'offline'; macId: string; back: string; reauth: boolean; tried: Candidate[]; message: string | null }
+  /** `insecure` (Dec 24 2026): nothing answered because a path needs encryption: the screen offers Pair again. */
+  | { name: 'offline'; macId: string; back: string; reauth: boolean; tried: Candidate[]; message: string | null; insecure?: boolean }
   /** AASC-21: an item shared from another app, on its way to a session's queue (paused). */
   | {
       name: 'share';

@@ -27,7 +27,8 @@ export interface RelaySocketLike {
 }
 
 export type RelaySignIn =
-  | { ok: true; origin: string; token: string }
+  /** `pin`: the computer's TLS pin for an https origin (Dec 24 2026); the socket is opened only to that certificate. */
+  | { ok: true; origin: string; token: string; pin?: string | null }
   | { ok: false; state: 'pending' | 'revoked' | 'offline' | 'error'; message: string }
 
 export interface RelayDeps {
@@ -35,7 +36,8 @@ export interface RelayDeps {
   signIn(id: string, fresh: boolean): Promise<RelaySignIn>
   /** The relay closed: the held session is no longer this relay's. */
   release(id: string): void
-  connect(url: string, headers: Record<string, string>): RelaySocketLike
+  /** Open the socket; with `pin`, only to a certificate with that SHA-256 (pinnedTransport.ts). */
+  connect(url: string, headers: Record<string, string>, pin?: string | null): RelaySocketLike
   emit(event: RemoteRelayEvent): void
   /** This computer's presence id on that computer: stable while the app runs. */
   clientId(id: string): string
@@ -161,7 +163,7 @@ export function createRelayHub(deps: RelayDeps): RelayHub {
         Cookie: `auth_token=${signed.token}`,
         // The computer refuses a socket whose Origin names another host (CSWSH guard): this one is its own.
         Origin: signed.origin,
-      })
+      }, signed.pin ?? null)
     } catch {
       setState(r, 'error', SIGN_IN_FAILED)
       scheduleRetry(r)

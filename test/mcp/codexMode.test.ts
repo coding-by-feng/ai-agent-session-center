@@ -5,7 +5,6 @@ import {
   codexCapName,
   codexDefaultFor,
   codexModeName,
-  codexWithin,
   countAllowRules,
   normalizeCodexConfig,
   pinCodexCommand,
@@ -42,7 +41,7 @@ describe('codexModeName: the one table', () => {
   ])('%s', (_n, over, want) => expect(codexModeName(mode(over))).toBe(want));
 });
 
-describe('a Codex central’s own cap never rounds up', () => {
+describe('a Codex central’s own rank (its defaults) never rounds up', () => {
   it.each<[string, Partial<CodexMode>, string]>([
     ['read-only, never, automatic reviewer', { sandbox: 'read-only', approval: 'never', reviewer: 'auto' }, 'plan'],
     ['read-only, on-request, automatic reviewer', { sandbox: 'read-only', reviewer: 'auto' }, 'default'],
@@ -52,17 +51,8 @@ describe('a Codex central’s own cap never rounds up', () => {
     ['full access, on-request', { sandbox: 'danger-full-access' }, 'bypassPermissions'],
   ])('%s', (_n, over, want) => expect(codexCapName(mode(over))).toBe(want));
 
-  it('a Codex worker is compared part by part, whatever the ranks say', () => {
-    const own = mode({ approval: 'never' });
-    expect(codexWithin(own, own)).toBe(true);
-    expect(codexWithin(mode({ sandbox: 'read-only' }), own)).toBe(true);
-    for (const looser of [{ network: true }, { extraRoots: true }, { reviewer: 'auto' as const }, { sandbox: 'danger-full-access' as const }]) {
-      expect(codexWithin(mode(looser), own)).toBe(false);
-    }
-    expect(codexWithin(mode({ approval: 'never' }), mode())).toBe(false);
-    expect(codexWithin(mode({ sandbox: 'danger-full-access' }), mode({ sandbox: 'danger-full-access', approval: 'never' }))).toBe(true);
-    // Full access has the network and every root already.
-    expect(codexWithin(mode({ network: true, extraRoots: true }), mode({ sandbox: 'danger-full-access', approval: 'never' }))).toBe(true);
+  it('no part-by-part comparison with the central is left: a Codex worker is never held to its caller (Dec 24 2026)', async () => {
+    expect(Object.keys(await import('../../server/mcp/codexMode.js'))).not.toContain('codexWithin');
   });
 });
 
@@ -81,7 +71,7 @@ it('a model is never a flag or a subcommand, and an override never breaks out of
 });
 
 describe('codexDefaultFor', () => {
-  it('is the safe default no looser than the caller', () => {
+  it('is the safe default for the caller’s mode, used only when nothing is asked', () => {
     expect(codexDefaultFor('plan')).toMatchObject({ sandbox: 'read-only', approval: 'never', network: false });
     expect(codexDefaultFor('default')).toMatchObject({ sandbox: 'read-only', approval: 'on-request', network: false });
     for (const cap of ['acceptEdits', 'auto', 'dontAsk', 'bypassPermissions']) {

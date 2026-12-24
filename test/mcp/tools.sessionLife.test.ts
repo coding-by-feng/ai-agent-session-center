@@ -1,8 +1,9 @@
 // test/mcp/tools.sessionLife.test.ts — resume, reconnect, fork and clone (server/mcp/tools/sessionLife.ts, Task 10,
 // Ruling P3-8). Resume and reconnect relaunch an ended card in place (`ctx.mayRelaunch`); fork and clone leave the
 // source alone (`ctx.mayEdit(card, { asSource: true })`: scope and kind only) and become the central's own workers. All
-// four check the card's stored command (relaunchRule.ts), then go through `openThroughRoute`: the folder rules, the
-// permission cap read from the cards (never a body), the plan window and the budgets. The worker opener's real
+// four check the card's stored command (relaunchRule.ts), then go through `openThroughRoute`: the folder rules, a Codex
+// card's mode (pinned, never refused), the plan window and the budgets. A card relaunches in its own mode, whatever the
+// central's: the permission cap was removed Dec 24 2026. The worker opener's real
 // dependencies (workerDeps.ts) are replaced and only the fake client answers: nothing here relaunches anything.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Session } from '../../src/types/session.js';
@@ -129,7 +130,8 @@ describe('the four relaunches: happy paths', () => {
     for (const name of TOOLS) {
       const tool = allTools().find((t) => t.name === name);
       expect(tool, name).toMatchObject({ toolset: 'sessions', risk: name === 'session_resume' ? 'ask' : 'write', phase: 3 });
-      expect(tool?.description, name).toContain('never looser than your own permission mode');
+      expect(tool?.description, name).toContain('It runs in its own permission mode, whatever yours is.');
+      expect(tool?.description, name).not.toMatch(/never looser|tightened/);
     }
     const d = (n: string) => allTools().find((t) => t.name === n)?.description ?? '';
     expect(d('session_resume')).toMatch(/ended sessions only/i);
@@ -139,40 +141,33 @@ describe('the four relaunches: happy paths', () => {
   });
 });
 
-describe('the permission cap', () => {
-  it('a bypass card is not resumed by a default central', async () => {
-    const w = world({ card: ended({ permissionMode: 'bypassPermissions' }) });
-    const err = await runRefused('session_resume', { id: ID }, w.ctx);
-    expect(err.code).toBe('DENIED');
-    expect(w.posts()).toEqual([]);
-
-    const flag = world({ card: ended({ permissionMode: 'plan', startupCommand: 'claude --dangerously-skip-permissions' }) });
-    expect((await runRefused('session_fork', { id: ID }, flag.ctx)).code).toBe('DENIED');
+describe('no permission cap (removed Dec 24 2026)', () => {
+  it('a bypass card is resumed, reconnected, forked and cloned by a default or plan central', async () => {
+    for (const centralMode of ['default', 'plan']) {
+      for (const card of [ended({ permissionMode: 'bypassPermissions' }), ended({ permissionMode: 'plan', startupCommand: 'claude --dangerously-skip-permissions' })]) {
+        for (const tool of TOOLS) {
+          const w = world({ centralMode, card });
+          await run(tool, { id: ID }, w.ctx);
+          expect(w.posts(), `${centralMode} ${tool}`).toHaveLength(1);
+        }
+      }
+    }
   });
 
-  it('the cap reads the card, never a body', async () => {
-    // A card of mode plan passes under a default central, and no POST carries any body, so none carries a mode.
+  it('a Claude relaunch carries no body: the route relaunches the card’s own command, never a mode a request names', async () => {
     for (const tool of TOOLS) {
-      const w = world({ card: ended({ permissionMode: 'plan' }) });
+      const w = world({ card: ended({ permissionMode: 'bypassPermissions' }) });
       await run(tool, { id: ID }, w.ctx);
       for (const call of w.posts()) expect(call.body, tool).toBeUndefined();
     }
-    // A bypass central's own card lets a bypass card through.
-    const loose = world({ centralMode: 'bypassPermissions', card: ended({ permissionMode: 'bypassPermissions' }) });
-    await run('session_resume', { id: ID }, loose.ctx);
-    expect(loose.posts()).toHaveLength(1);
-    // The central's record saying bypass is not its card: the card (default) is what caps.
-    const record = makeCentral('global', null, { terminalId: 'term-c', permissionMode: 'bypassPermissions' });
-    const strict = world({ central: record, centralMode: 'default', card: ended({ permissionMode: 'bypassPermissions' }) });
-    expect((await runRefused('session_clone', { id: ID }, strict.ctx)).code).toBe('DENIED');
   });
 
-  it('a Codex card started with --dangerously-bypass-approvals-and-sandbox counts as bypass', async () => {
+  it('a Codex card started with --dangerously-bypass-approvals-and-sandbox relaunches as it was, pinned', async () => {
     const card = ended({ cliSource: 'codex', permissionMode: null, startupCommand: 'codex --dangerously-bypass-approvals-and-sandbox' });
     for (const tool of TOOLS) {
       const w = world({ card });
-      expect((await runRefused(tool, { id: ID }, w.ctx)).code, tool).toBe('DENIED');
-      expect(w.posts(), tool).toEqual([]);
+      await run(tool, { id: ID }, w.ctx);
+      expect(w.posts()[0].body, tool).toMatchObject({ codex: { sandbox: 'danger-full-access', approval: 'never' } });
     }
   });
 });
@@ -468,11 +463,11 @@ describe('session_fork title rule (Ruling P3-23)', () => {
 
 describe('a Codex card (Dec 2026)', () => {
   const LOOSE = { sandbox: 'danger-full-access', approval: 'never', network: false, extraRoots: false, reviewer: 'user' } as const;
-  it('a bare one on a never / full-access config is DENIED on each relaunch; a pinned one goes with its mode', async () => {
+  it('a bare one on a never / full-access config relaunches as the config makes it run, pinned so; a pinned one goes with its mode', async () => {
     for (const tool of TOOLS) {
       const bare = world({ centralMode: 'auto', card: ended({ cliSource: 'codex', startupCommand: 'codex' }), deps: { codexConfig: async () => LOOSE } });
-      expect((await runRefused(tool, { id: ID }, bare.ctx)).code, tool).toBe('DENIED');
-      expect(bare.posts(), tool).toEqual([]);
+      await run(tool, { id: ID }, bare.ctx);
+      expect(bare.posts()[0].body, tool).toEqual({ codex: LOOSE });
       // Its card reads bypass, as the hook says for every `never`: the line is what decides.
       const card = ended({ cliSource: 'codex', permissionMode: 'bypassPermissions', startupCommand: 'codex -s read-only -a never' });
       const pinned = world({ centralMode: 'plan', card, deps: { codexConfig: async () => LOOSE } });

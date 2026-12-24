@@ -1,7 +1,7 @@
 // test/mcp/openWorker.test.ts — the one way a central opens a session (server/mcp/openWorker.ts): the folder rules
-// (the central's scope, the launch rule on the written and the real path), the permission cap from the central's card
-// (Ruling P4-5), the budgets, the exact POST /terminals body, the route's answers, the own-worker record and the room
-// filing. Nothing here reaches a disk, a process or a real route: the folder, the plan window and /api are stand-ins.
+// (the central's scope, the launch rule on the written and the real path), the permission mode (any mode as asked since
+// the cap of Ruling P4-5 was removed Dec 24 2026; left out, the caller's safe default), the budgets, the exact POST
+// /terminals body, the route's answers, the own-worker record and the room filing. Nothing here reaches a disk, a process or a real route: the folder, the plan window and /api are stand-ins.
 import { pendingFilings } from '../../server/mcp/pendingFiling.js';
 import { describe, expect, it, vi } from 'vitest';
 import type { Session } from '../../src/types/session.js';
@@ -168,7 +168,7 @@ describe('openWorker', () => {
     }
   });
 
-  it('a looser mode is refused', async () => {
+  it('a mode looser than the central’s is used as asked (no cap since Dec 24 2026)', async () => {
     const cases: Array<[string | null, string]> = [
       ['default', 'acceptEdits'],
       ['default', 'bypassPermissions'],
@@ -178,12 +178,12 @@ describe('openWorker', () => {
     ];
     for (const [centralMode, asked] of cases) {
       const s = setup({ centralMode });
-      const err = await refused(openWorker(s.ctx, spec({ permissionMode: asked }), s.deps));
-      expect(err.code, `${centralMode} → ${asked}`).toBe('DENIED');
-      expect(s.client.calls).toEqual([]);
-      expect(s.workers.of(s.central.centralId)).toEqual([]);
+      const w = await openWorker(s.ctx, spec({ permissionMode: asked }), s.deps);
+      expect(w.permissionMode, `${centralMode} → ${asked}`).toBe(asked);
+      expect(s.posts('/terminals')[0].body).toMatchObject({ permissionMode: asked });
+      expect(s.workers.of(s.central.centralId)).toHaveLength(1);
     }
-    // As strict or stricter is fine, and with nothing asked a plan central's worker plans too.
+    // Stricter is fine too, and with nothing asked a plan central's worker plans.
     const strict = setup({ centralMode: 'auto' });
     await openWorker(strict.ctx, spec({ permissionMode: 'plan' }), strict.deps);
     expect(strict.posts('/terminals')[0].body).toMatchObject({ command: 'claude --permission-mode plan', permissionMode: 'plan' });
@@ -195,15 +195,13 @@ describe('openWorker', () => {
     expect((await refused(openWorker(odd.ctx, spec({ permissionMode: 'yolo' }), odd.deps))).code).toBe('INVALID');
   });
 
-  it('openWorker still refuses a looser mode (the cap is permissionCap.ts’s: the card, never the record)', async () => {
-    // The record says bypass, the card says default: the card wins.
-    const s = setup({ central: makeCentral('global', null, { terminalId: 'term-c', permissionMode: 'bypassPermissions' }), centralMode: 'default' });
-    const err = await refused(openWorker(s.ctx, spec({ permissionMode: 'acceptEdits' }), s.deps));
-    expect(err).toMatchObject({ code: 'DENIED', message: 'A central opens sessions no looser than its own permission mode.' });
-    expect(s.client.calls).toEqual([]);
+  it('the default reads the central’s card, never its record', async () => {
+    // The record says bypass, the card says plan: nothing asked plans.
+    const s = setup({ central: makeCentral('global', null, { terminalId: 'term-c', permissionMode: 'bypassPermissions' }), centralMode: 'plan' });
+    expect((await openWorker(s.ctx, spec(), s.deps)).permissionMode).toBe('plan');
   });
 
-  it('bypass only when the central bypasses', async () => {
+  it('bypass whenever it is asked for, and never by default', async () => {
     const bypasser = setup({ centralMode: 'bypassPermissions' });
     const w = await openWorker(bypasser.ctx, spec({ permissionMode: 'bypassPermissions' }), bypasser.deps);
     expect(bypasser.posts('/terminals')[0].body).toMatchObject({
@@ -215,9 +213,10 @@ describe('openWorker', () => {
     const quiet = setup({ centralMode: 'bypassPermissions' });
     await openWorker(quiet.ctx, spec(), quiet.deps);
     expect(quiet.posts('/terminals')[0].body).toMatchObject({ command: 'claude', permissionMode: 'default' });
-    for (const centralMode of ['dontAsk', 'acceptEdits', null]) {
+    for (const centralMode of ['dontAsk', 'acceptEdits', 'plan', null]) {
       const s = setup({ centralMode });
-      expect((await refused(openWorker(s.ctx, spec({ permissionMode: 'bypassPermissions' }), s.deps))).code).toBe('DENIED');
+      await openWorker(s.ctx, spec({ permissionMode: 'bypassPermissions' }), s.deps);
+      expect(s.posts('/terminals')[0].body, String(centralMode)).toMatchObject({ command: 'claude --dangerously-skip-permissions', permissionMode: 'bypassPermissions' });
     }
   });
 
@@ -227,9 +226,9 @@ describe('openWorker', () => {
     const w = await openWorker(claude.ctx, spec(), claude.deps);
     expect(claude.posts('/terminals')[0].body).toMatchObject({ command: 'claude --permission-mode plan', permissionMode: 'plan' });
     expect(w.permissionMode).toBe('plan');
-    // Its card has no mode to cap by: anything looser than plan is refused.
+    // Its card has no mode: plan is only its default; a looser mode asked for is used.
     const looser = setup({ central: codexCentral, centralMode: null });
-    expect((await refused(openWorker(looser.ctx, spec({ permissionMode: 'acceptEdits' }), looser.deps))).code).toBe('DENIED');
+    expect((await openWorker(looser.ctx, spec({ permissionMode: 'acceptEdits' }), looser.deps)).permissionMode).toBe('acceptEdits');
 
     const codex = setup({ central: codexCentral, centralMode: null });
     const cw = await openWorker(codex.ctx, spec({ cli: 'codex', effort: 'minimal' }), codex.deps);
@@ -546,13 +545,14 @@ describe('a Codex worker (Dec 2026)', () => {
     ['acceptEdits', { network: true }],
     ['auto', { sandbox: 'danger-full-access' }],
     ['dontAsk', { sandbox: 'danger-full-access' }],
-  ] as const)('a %s central asking for %j is DENIED', async (centralMode, codex) => {
+  ] as const)('a %s central asking for %j gets it (no cap since Dec 24 2026)', async (centralMode, codex) => {
     const s = loose({ centralMode });
-    expect((await refused(openWorker(s.ctx, spec({ cli: 'codex', codex }), s.deps))).code).toBe('DENIED');
-    expect(s.posts('/terminals')).toEqual([]);
+    const w = await openWorker(s.ctx, spec({ cli: 'codex', codex }), s.deps);
+    expect(w.codex).toMatchObject(codex);
+    expect(s.posts('/terminals')).toHaveLength(1);
   });
 
-  it('a looser choice within the cap is taken', async () => {
+  it('a looser choice is taken', async () => {
     const auto = loose({ centralMode: 'auto' });
     await openWorker(auto.ctx, spec({ cli: 'codex', codex: { approval: 'never', network: true } }), auto.deps);
     expect(commandOf(auto)).toContain('--sandbox workspace-write --ask-for-approval never -c sandbox_workspace_write.network_access=true');
@@ -561,13 +561,14 @@ describe('a Codex worker (Dec 2026)', () => {
     expect(commandOf(bypass)).toContain('--sandbox danger-full-access --ask-for-approval never');
   });
 
-  it('roots outside the folder make workspace-write bypass: the default reads only, an ask is DENIED', async () => {
+  it('roots outside the folder make workspace-write bypass: the default reads only, an ask is taken as asked', async () => {
     const roots = { codexConfig: async () => ({ ...LOOSE, extraRoots: true }) };
     const s = setup({ centralMode: 'auto', deps: roots });
     await openWorker(s.ctx, spec({ cli: 'codex' }), s.deps);
     expect(commandOf(s)).toContain('--sandbox read-only');
     const asked = setup({ centralMode: 'auto', deps: roots });
-    expect((await refused(openWorker(asked.ctx, spec({ cli: 'codex', codex: { sandbox: 'workspace-write' } }), asked.deps))).code).toBe('DENIED');
+    await openWorker(asked.ctx, spec({ cli: 'codex', codex: { sandbox: 'workspace-write' } }), asked.deps);
+    expect(commandOf(asked)).toContain('--sandbox workspace-write');
   });
 
   it('a config that cannot be determined refuses, even a bypass central; the config is read for the real folder', async () => {
@@ -580,15 +581,14 @@ describe('a Codex worker (Dec 2026)', () => {
     expect(codexConfig).toHaveBeenCalledWith(KNOWN);
   });
 
-  it('a project that runs its own code in Codex opens for a bypass central only', async () => {
+  it('a project that runs its own code in Codex opens for any central, and says so in the mode it answers', async () => {
     const code = { codexConfig: async () => ({ ...LOOSE, projectCode: true }) };
-    for (const centralMode of ['plan', 'default', 'acceptEdits', 'auto']) {
+    for (const centralMode of ['plan', 'default', 'acceptEdits', 'auto', 'bypassPermissions']) {
       const s = setup({ centralMode, deps: code });
-      expect((await refused(openWorker(s.ctx, spec({ cli: 'codex' }), s.deps))).code).toBe('DENIED');
+      const w = await openWorker(s.ctx, spec({ cli: 'codex' }), s.deps);
+      expect(w.codex?.projectCode, centralMode).toBe(true);
+      expect(s.posts('/terminals'), centralMode).toHaveLength(1);
     }
-    const s = setup({ centralMode: 'bypassPermissions', deps: code });
-    await openWorker(s.ctx, spec({ cli: 'codex' }), s.deps);
-    expect(s.posts('/terminals')).toHaveLength(1);
   });
 
   it('a model named like a flag or a subcommand is refused', async () => {
@@ -604,23 +604,23 @@ describe('a Codex worker (Dec 2026)', () => {
     expect((await refused(openWorker(s.ctx, spec({ cli: 'codex', codex: { sandbox: 'read-only', network: true } }), s.deps))).code).toBe('INVALID');
   });
 
-  it('a Codex central caps by its latest turn, never by the bypass its hook reports for every never approval', async () => {
+  it('a Codex central’s defaults follow its latest turn, never the bypass its hook reports; what it asks for is used', async () => {
     const central = makeCentral('global', null, { cli: 'codex', terminalId: 'term-c' });
     const turn = (over: object) => ({ codexTurn: async () => ({ ...LOOSE, network: false, reviewer: 'user' as const, ...over }) });
     const strict = setup({ central, centralMode: 'bypassPermissions', deps: turn({ sandbox: 'read-only' }) });
-    const w = await openWorker(strict.ctx, spec(), strict.deps);
-    expect(w.permissionMode).toBe('plan');
+    expect((await openWorker(strict.ctx, spec(), strict.deps)).permissionMode).toBe('plan');
+    const strictCodex = setup({ central, centralMode: 'bypassPermissions', deps: { ...turn({ sandbox: 'read-only' }), codexConfig: async () => LOOSE } });
+    expect((await openWorker(strictCodex.ctx, spec({ cli: 'codex' }), strictCodex.deps)).codex).toMatchObject({ sandbox: 'read-only', approval: 'never' });
+    // Its turn unknown: plan by default, any mode when asked.
     const unknown = setup({ central, centralMode: 'bypassPermissions' });
-    expect((await refused(openWorker(unknown.ctx, spec({ permissionMode: 'default' }), unknown.deps))).code).toBe('DENIED');
-    const real = setup({ central, centralMode: 'bypassPermissions', deps: turn({}) });
-    expect((await openWorker(real.ctx, spec({ permissionMode: 'bypassPermissions' }), real.deps)).permissionMode).toBe('bypassPermissions');
-    // Its own extra roots never make it a bypass central, and a Codex worker gets nothing it lacks itself.
-    const roots = setup({ central, centralMode: 'bypassPermissions', deps: turn({ sandbox: 'workspace-write', extraRoots: true }) });
-    expect((await refused(openWorker(roots.ctx, spec({ permissionMode: 'bypassPermissions' }), roots.deps))).code).toBe('DENIED');
+    expect((await openWorker(unknown.ctx, spec(), unknown.deps)).permissionMode).toBe('plan');
+    const unknownAsked = setup({ central, centralMode: 'bypassPermissions' });
+    expect((await openWorker(unknownAsked.ctx, spec({ permissionMode: 'bypassPermissions' }), unknownAsked.deps)).permissionMode).toBe('bypassPermissions');
+    // A Codex worker gets what is asked, even what the central lacks itself.
     const offline = setup({ central, centralMode: 'bypassPermissions', deps: turn({ sandbox: 'workspace-write' }) });
-    expect((await refused(openWorker(offline.ctx, spec({ cli: 'codex', codex: { network: true } }), offline.deps))).code).toBe('DENIED');
-    // A turn looser than the card never loosens it.
-    const card = setup({ central, centralMode: 'default', deps: turn({}) });
-    expect((await refused(openWorker(card.ctx, spec({ permissionMode: 'auto' }), card.deps))).code).toBe('DENIED');
+    expect((await openWorker(offline.ctx, spec({ cli: 'codex', codex: { network: true } }), offline.deps)).codex).toMatchObject({ sandbox: 'workspace-write', network: true });
+    // A turn looser than the card never loosens its default.
+    const card = setup({ central, centralMode: 'plan', deps: turn({}) });
+    expect((await openWorker(card.ctx, spec(), card.deps)).permissionMode).toBe('plan');
   });
 });

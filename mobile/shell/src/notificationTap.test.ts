@@ -10,7 +10,9 @@ import type { SessionResult } from './pairingClient';
 import type { SessionsResult } from './sessions';
 import { parseSessionDeepLink } from '../../../src/lib/deepLink';
 
-const MAC_A: PairedServer = { id: 'mac-a', name: 'Studio', port: 3333, lan: '192.168.1.20', tailnet: '100.101.102.103', lanAllowed: true };
+const MAC_A: PairedServer = {
+  id: 'mac-a', name: 'Studio', port: 3333, lan: '192.168.1.20', tailnet: '100.101.102.103', lanAllowed: true, tlsFingerprint: 'e5'.repeat(32),
+};
 const MAC_B: PairedServer = { id: 'mac-b', name: 'Laptop', port: 4444, lan: null, tailnet: '100.64.0.9', lanAllowed: false };
 const NO_HINTS: TapHints = { lastServerId: null, sessionOwners: [] };
 
@@ -84,7 +86,7 @@ describe('openFromTap', () => {
   it('opens the session on the first path that answers (LAN when allowed)', async () => {
     const d = deps({ reachable: ['192.168.1.20', '100.101.102.103'] });
     expect(await openFromTap(tap('approval'), d)).toEqual({
-      action: 'navigate', serverId: 'mac-a', url: 'http://192.168.1.20:3333/?session=sess-1&tab=terminal', message: null,
+      action: 'navigate', serverId: 'mac-a', url: 'https://192.168.1.20:3333/?session=sess-1&tab=terminal', message: null,
     });
   });
 

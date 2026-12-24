@@ -20,6 +20,8 @@ import { isListedSession, numberedSessions, sortSessionsByActivity } from '@/lib
 import { orderRecent, pickRecentSessions, RECENT_EXPANDED_LIMIT, RECENT_LIMIT, RECENT_TICK_MS, type RecentOrder } from '@/lib/recentSessions';
 import { buildStripItems, filterByRooms, filterBySearch, type StripItem } from '@/lib/sessionStrip';
 import { ancestorsOf } from '@/lib/roomTree';
+import { filterByProjects } from '@/lib/railTags';
+import { IS_LITE } from '@/lib/edition';
 import { useLabelStore } from '@/stores/labelStore';
 import { useRecentPutDownStore } from '@/stores/recentPutDownStore';
 import { putDownToday } from '@/lib/recentPutDown';
@@ -41,6 +43,8 @@ export function recentRailIds(
   return orderRecent(pickRecentSessions(listed, now, limit), order).map((s) => s.sessionId);
 }
 
+const NO_PROJECT_KEYS: ReadonlySet<string> = new Set();
+
 export interface SessionStrip {
   /** Every listed session in strip order (status order; recency in the Recent view). */
   sortedSessions: Session[];
@@ -52,7 +56,7 @@ export interface SessionStrip {
   activeSessionIds: Set<string>;
   /** Rooms that hold a live session: the ones the room filter can show. */
   availableRooms: Room[];
-  /** What the room filter lets through, in strip order. */
+  /** What the room filter, then the project filter (rail tag cloud), lets through, in strip order. */
   filteredSessions: Session[];
   /** What the search box then lets through (all of filteredSessions when it is empty). */
   matchedSessions: Session[];
@@ -74,6 +78,9 @@ export function useSessionStrip(
   const sessionSortMode = useUiStore((s) => s.sessionSortMode);
   const projectOrder = useUiStore((s) => s.projectOrder);
   const selectedRoomIds = useUiStore((s) => s.selectedRoomIds);
+  // The rail tag cloud's project filter is Full only: Lite has no chip to clear a saved one with.
+  const storedProjectKeys = useUiStore((s) => s.selectedProjectKeys);
+  const selectedProjectKeys = IS_LITE ? NO_PROJECT_KEYS : storedProjectKeys;
   const recentExpanded = useUiStore((s) => s.recentRoomExpanded);
   const recentOrder = useUiStore((s) => s.recentRoomOrder);
   // No CENTRAL frame while central sessions are off (centralFeatureStore).
@@ -187,11 +194,11 @@ export function useSessionStrip(
     [rooms, activeSessionIds],
   );
 
-  // Apply the room filter. It treats the current session's card like any other;
-  // the header above the strip always shows it.
+  // Apply the room filter, then the project filter (the rail tag cloud, Dec 24 2026: with both on, a session must
+  // match both). It treats the current session's card like any other; the header above the strip always shows it.
   const filteredSessions = useMemo(
-    () => filterByRooms(sortedSessions, selectedRoomIds, rooms),
-    [sortedSessions, selectedRoomIds, rooms],
+    () => filterByProjects(filterByRooms(sortedSessions, selectedRoomIds, rooms), selectedProjectKeys),
+    [sortedSessions, selectedRoomIds, rooms, selectedProjectKeys],
   );
 
   // Then the search box, on top of the room filter. A search lists each match

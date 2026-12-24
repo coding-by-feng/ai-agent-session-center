@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { loadMacs, readBackendCredential, readMacCredentials } from './savedMacs';
 import { SESSION_COOKIE_MAX_AGE } from './shellFlows';
-import { click, createHarness, heading, LAN, LEGACY_LINK, pairUntilApproval, TAILNET, until } from './testing/shellHarness';
+import { click, createHarness, heading, LAN, LEGACY_LINK, LINK, pairUntilApproval, TAILNET, until } from './testing/shellHarness';
 
 afterEach(() => {
   document.body.replaceChildren();
@@ -65,8 +65,7 @@ describe('Approve on your Mac', () => {
   it('allows the home network when it was turned on at pairing, and tries it first', async () => {
     const t = createHarness({ mac: { reachable: [TAILNET, LAN], approveAfter: 0 } });
     await t.app.start();
-    const link = 'https://aasc.work/pair#v=2&name=Kason-MBP&lan=192.168.1.20&ts=100.101.102.103&p=3333&mc=K7Q2M9XPZT';
-    t.openLink(link);
+    t.openLink(LINK);
     const lan = t.root.querySelector<HTMLInputElement>('#allow-lan');
     lan!.checked = true;
     lan!.dispatchEvent(new Event('change', { bubbles: true }));

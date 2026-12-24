@@ -14,8 +14,8 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-const MOVED = 'http://192.168.1.57:3333';
-const STRANGER = 'http://192.168.1.30:3333';
+const MOVED = 'https://192.168.1.57:3333';
+const STRANGER = 'https://192.168.1.30:3333';
 /** Saved at pairing: home network allowed, 192.168.1.20; its Tailscale address doesn't answer here. */
 const HOME_MAC = { ...KASON_MBP, lanAllowed: true, lastPath: 'lan' as const };
 
@@ -70,7 +70,7 @@ describe('LAN rescan', () => {
   });
 
   it('never opens a relay that passes the question on to the real Mac', async () => {
-    const RELAY = 'http://192.168.1.3:3333';
+    const RELAY = 'https://192.168.1.3:3333';
     const t = await open({ mac: { reachable: [MOVED], relays: [RELAY] }, discovery: async () => ({ services: [{ host: '192.168.1.3', port: 3333 }] }) });
     await until(t.root, () => t.navigations.length > 0);
     expect(t.navigations).toEqual([`${MOVED}/`]);
@@ -87,11 +87,11 @@ describe('LAN rescan', () => {
 
   it('finds the Mac through Bonjour on another network', async () => {
     const t = await open({
-      mac: { reachable: ['http://10.0.0.7:3333'] },
+      mac: { reachable: ['https://10.0.0.7:3333'] },
       discovery: async () => ({ services: [{ host: '10.0.0.7', port: 3333 }] }),
     });
     await until(t.root, () => t.navigations.length > 0);
-    expect(t.navigations).toEqual(['http://10.0.0.7:3333/']);
+    expect(t.navigations).toEqual(['https://10.0.0.7:3333/']);
     expect((await loadMacs(t.deps.store))[0].lan).toBe('10.0.0.7');
   });
 
@@ -104,7 +104,7 @@ describe('LAN rescan', () => {
 
   // Oct 21 2026 review: the old address answering as someone else's AASC used to wipe the pairing.
   it('keeps its pairing when another AASC took the Mac\'s old address, and finds the Mac', async () => {
-    const OLD = 'http://192.168.1.20:3333';
+    const OLD = 'https://192.168.1.20:3333';
     const t = await open({ mac: { reachable: [MOVED], strangers: [OLD] } });
     await until(t.root, () => t.navigations.length > 0);
     expect(t.navigations).toEqual([`${MOVED}/`]);
@@ -113,7 +113,7 @@ describe('LAN rescan', () => {
   });
 
   it('keeps its pairing when another AASC took the old address and the Mac is nowhere', async () => {
-    const t = await open({ mac: { reachable: [], strangers: ['http://192.168.1.20:3333'] } });
+    const t = await open({ mac: { reachable: [], strangers: ['https://192.168.1.20:3333'] } });
     await until(t.root, () => heading(t.root) === 'Can’t reach Kason-MBP');
     expect((await loadMacs(t.deps.store))[0].lan).toBe('192.168.1.20');
     expect(await readMacCredentials(t.deps.vault, HOME_MAC.id)).not.toBeNull();
@@ -122,7 +122,7 @@ describe('LAN rescan', () => {
   it('sweeps only the network the phone is on', async () => {
     const t = await open({ mac: { reachable: [MOVED] }, discovery: async () => ({ services: [], local: ['10.0.0.9'] }) });
     await until(t.root, () => heading(t.root) === 'Can’t reach Kason-MBP');
-    expect(t.mac.calls.filter((c) => c.url.startsWith('http://192.168.1.') && !c.url.startsWith('http://192.168.1.20:'))).toEqual([]);
+    expect(t.mac.calls.filter((c) => c.url.startsWith('https://192.168.1.') && !c.url.startsWith('https://192.168.1.20:'))).toEqual([]);
   });
 
   it('sweeps when the phone is on the saved address\'s network', async () => {
@@ -134,7 +134,7 @@ describe('LAN rescan', () => {
   it('probes the home network with the short sweep timeout', async () => {
     const t = await open({ mac: { reachable: [MOVED] } });
     await until(t.root, () => t.navigations.length > 0);
-    const probes = t.mac.calls.filter((c) => c.url.startsWith('http://192.168.1.') && c.url.endsWith('/api/auth/status') && !c.url.startsWith('http://192.168.1.20:'));
+    const probes = t.mac.calls.filter((c) => c.url.startsWith('https://192.168.1.') && c.url.endsWith('/api/auth/status') && !c.url.startsWith('https://192.168.1.20:'));
     expect(probes.length).toBeGreaterThan(10);
     expect(new Set(probes.map((c) => c.timeoutMs))).toEqual(new Set([SWEEP_PROBE_MS]));
   });
@@ -145,8 +145,8 @@ describe('LAN rescan', () => {
     const t = await open({ mac: { reachable: [MOVED] } }, { ...KASON_MBP, lanAllowed: false });
     await until(t.root, () => heading(t.root) === 'Can’t reach Kason-MBP');
     expect(identifyCalls(t)).toEqual([]);
-    const home = t.mac.calls.filter((c) => c.url.startsWith('http://192.168.1.'));
-    expect(home.map((c) => `${c.method} ${c.url}`)).toEqual(['GET http://192.168.1.20:3333/api/auth/status']);
+    const home = t.mac.calls.filter((c) => c.url.startsWith('https://192.168.1.'));
+    expect(home.map((c) => `${c.method} ${c.url}`)).toEqual(['GET https://192.168.1.20:3333/api/auth/status']);
     expect(Object.keys(home[0].headers ?? {}).map((k) => k.toLowerCase())).not.toContain('authorization');
     expect(home[0].body ?? null).toBeNull();
   });
@@ -194,7 +194,7 @@ describe('AASC Cloud lookup', () => {
   const OFF_HOME = async (): Promise<BrowseResult> => ({ services: [], local: ['10.0.0.9'] });
 
   const cloudAsks = (t: Harness) => t.mac.calls.filter((c) => c.url === BACKEND_LIST);
-  const sweeps = (t: Harness) => t.mac.calls.filter((c) => c.url.startsWith('http://192.168.1.') && !c.url.startsWith('http://192.168.1.20:'));
+  const sweeps = (t: Harness) => t.mac.calls.filter((c) => c.url.startsWith('https://192.168.1.') && !c.url.startsWith('https://192.168.1.20:'));
   const asks = (t: Harness) => t.mac.calls.filter((c) => c.url.endsWith('/api/mobile/backend-code')).length;
 
   /** A phone with one saved Mac and a backend token of its own, not started yet (a test may need to hold a request first). */
@@ -325,7 +325,7 @@ describe('AASC Cloud lookup', () => {
   // The saved paths stop at the first that answers. When that is a stranger at the saved home address (a café that
   // reuses its /24), the saved Tailscale address was never tried, so the cloud may name it.
   describe('a stranger holds the saved home address', () => {
-    const STRANGER = 'http://192.168.1.20:3333';
+    const STRANGER = 'https://192.168.1.20:3333';
     /** The phone is on the saved home network's /24, so the sweep runs too. */
     const CAFE = async (): Promise<BrowseResult> => ({ services: [], local: ['192.168.1.33'] });
     const origins = (calls: Array<{ url: string }>) => calls.map((c) => new URL(c.url).origin);

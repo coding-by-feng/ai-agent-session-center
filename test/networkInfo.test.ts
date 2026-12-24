@@ -188,3 +188,22 @@ describe('isPrivateLanAddress', () => {
       expect(isPrivateLanAddress(s)).toBe(false);
   });
 });
+
+describe('getTailscaleInterfaceIP (Dec 24 2026: what may stand in for the Tailscale CLI)', () => {
+  let getTailscaleInterfaceIP: typeof import('../server/networkInfo.js').getTailscaleInterfaceIP;
+  beforeEach(async () => {
+    ({ getTailscaleInterfaceIP } = await import('../server/networkInfo.js'));
+  });
+
+  it('takes a 100.64.0.0/10 address on Linux tailscale0 or the Windows "Tailscale" adapter', () => {
+    mockNetworkInterfaces.mockReturnValue({ en0: [ipv4('192.168.1.5')], tailscale0: [ipv4('100.99.0.1')] });
+    expect(getTailscaleInterfaceIP()).toBe('100.99.0.1');
+    mockNetworkInterfaces.mockReturnValue({ Ethernet: [ipv4('10.0.0.2')], Tailscale: [ipv4('100.101.2.3')] });
+    expect(getTailscaleInterfaceIP()).toBe('100.101.2.3');
+  });
+
+  it('never takes a carrier-grade NAT lease on a real NIC, nor a macOS utun (WARP and others use 100.64/10 too)', () => {
+    mockNetworkInterfaces.mockReturnValue({ en0: [ipv4('100.70.0.5')], utun4: [ipv4('100.96.0.2')], eth0: [ipv4('100.80.1.1')] });
+    expect(getTailscaleInterfaceIP()).toBeNull();
+  });
+});

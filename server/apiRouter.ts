@@ -2438,6 +2438,9 @@ router.delete('/sessions/:id', async (req: Request, res: Response) => {
   const sessionId = resolveSessionId(requestedSessionId) ?? requestedSessionId;
   if (refuseWhileRestarting(sessionId, res)) return;
   const session = getSession(sessionId);
+  // A close is final, like a kill (Dec 24 2026): unpin BEFORE the terminal closes, so the ENDED its exit
+  // broadcasts never says pinned:true, which every client's pinnedRespawn would relaunch. test/closePinnedSession.test.ts
+  if (session?.pinned) setSessionPinned(sessionId, false);
   // Close terminals if still active — including the ops shell, which otherwise
   // outlives the deleted card and keeps holding a slot in the terminal budget.
   if (session && session.terminalId) {

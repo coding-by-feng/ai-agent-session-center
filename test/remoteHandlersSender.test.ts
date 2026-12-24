@@ -83,6 +83,7 @@ describe('the sender rule', () => {
 // Plan Part A security review (Dec 19 2026): /api/computers' window key reaches this app's own dashboard only.
 describe('remote:windowKey', () => {
   it('answers the local dashboard with this launch’s key, and nobody else', async () => {
+    vi.stubEnv('SERVER_PORT', '3333');
     await registered();
     const { computersWindowKey } = await import('../electron/remote/windowKey.js');
     const ask = (sender: unknown) => handlers.get('remote:windowKey')!(sender as IpcMainInvokeEvent);
@@ -91,5 +92,33 @@ describe('remote:windowKey', () => {
     expect(String(key)).toMatch(/^[0-9a-f]{64}$/);
     expect(await ask(event('http://192.168.1.20:3334/'))).toBeNull();
     expect(await ask({ senderFrame: null })).toBeNull();
+  });
+
+  // Dec 24 2026: the key now signs the window in (POST /api/auth/window), so it reaches only pages from this app's own
+  // server port: another local server's page in an app window (a dev server, Jupyter) gets nothing.
+  it('answers only pages from this app’s own server port', async () => {
+    vi.stubEnv('SERVER_PORT', '3333');
+    try {
+      await registered();
+      const ask = (url: string) => handlers.get('remote:windowKey')!(event(url));
+      expect(await ask('http://localhost:3333/?popout=queue')).toMatch(/^[0-9a-f]{64}$/);
+      expect(await ask('http://127.0.0.1:3333/')).toMatch(/^[0-9a-f]{64}$/);
+      expect(await ask('http://localhost:8123/')).toBeNull();
+      expect(await ask('http://localhost:5173/')).toBeNull();
+      expect(await ask('http://localhost/')).toBeNull();
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it('also answers the dev renderer port the app says it loads (electron:dev)', async () => {
+    vi.stubEnv('SERVER_PORT', '3333');
+    try {
+      handlers.clear();
+      vi.resetModules();
+      const { registerRemoteHandlers } = await import('../electron/ipc/remoteHandlers.js');
+      registerRemoteHandlers({ appPorts: () => ['3333', '3332'] });
+      const ask = (url: string) => handlers.get('remote:windowKey')!(event(url));
+      expect(await ask('http://localhost:3332/')).toMatch(/^[0-9a-f]{64}$/);
+      expect(await ask('http://localhost:3334/')).toBeNull();
+    } finally { vi.unstubAllEnvs(); }
   });
 });

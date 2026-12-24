@@ -2,9 +2,10 @@
  * How a signed-in session reached a paired computer, from the origin it was made at (peer control, Dec 8 2026).
  * Pure and Electron-free, so it is tested on its own.
  *
- * HTTPS (a hosted server) and Tailscale are encrypted; a private home-network address is plain HTTP inside the home;
- * anything else (a public address, a name this rule can't place) counts as `public`: plain HTTP across the Internet,
- * which peer control refuses.
+ * HTTPS and Tailscale are encrypted. Since Dec 24 2026 a home-network or public address is reached only over HTTPS by
+ * the computer's pin, so an https origin is `https` whatever its host; a plain-http private address (never dialled by
+ * this app any more) is `lan`; anything else (a name this rule can't place) counts as `public`, which peer control
+ * refuses.
  */
 import { isPrivateLanAddress, isTailnetAddress } from './pairingLinkRules.js'
 

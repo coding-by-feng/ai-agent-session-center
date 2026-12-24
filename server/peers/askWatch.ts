@@ -56,6 +56,11 @@ export interface AskWatchDeps {
   get?: (access: PeerAccess, peer: PeerInfo, path: string) => Promise<PeerResult<unknown>>;
   now?: () => number;
   pollMs?: number;
+  /**
+   * Which asks are this watcher's, by when they were sent (Dec 24 2026): several voice calls may share one central,
+   * and each hears only the asks made during its own questions (voice/askWindows.ts). Absent: every ask from `since`.
+   */
+  accept?: (at: number) => boolean;
 }
 
 /**
@@ -74,7 +79,8 @@ export function watchAsks(centralId: string, since: number, onEnd: (outcome: Ask
     running = true;
     try {
       const at = now();
-      const mine = asks.filter((a) => a.centralId === centralId && a.at >= since && !a.reported && at - a.at >= ASK_WATCH_GRACE_MS);
+      const mine = asks.filter((a) => a.centralId === centralId && a.at >= since && !a.reported && at - a.at >= ASK_WATCH_GRACE_MS
+        && (deps.accept?.(a.at) ?? true));
       const access = mine.length > 0 ? accessOf() : null;
       for (const ask of mine) {
         if (stopped || !access) break;

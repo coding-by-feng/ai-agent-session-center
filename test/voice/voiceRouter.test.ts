@@ -3,7 +3,7 @@ import express from 'express';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { CALL_STARTS_PER_MINUTE, createVoiceRouter, type VoiceRouterDeps } from '../../server/voice/voiceRouter.js';
-import { CallBusyError } from '../../server/voice/callManager.js';
+import { CallBusyError, SwitchTimeoutError } from '../../server/voice/callManager.js';
 import { LiveApiError } from '../../server/voice/liveApi.js';
 
 const KEY = 'sk-proj-abcdefghijklmnopqrstuvwxyz0123';
@@ -45,7 +45,7 @@ function app(over: Partial<VoiceRouterDeps> = {}, local = true) {
     brain: () => ({ state: 'ready', centralId: 'c1', title: 'Voice', shared: true }),
     startCall: vi.fn(async () => ({ callId: 'call-1', ticket: 'tk-1' })),
     endCall: vi.fn(() => true),
-    activeCall: () => null,
+    calls: () => [],
     transcribe: vi.fn(async () => ''),
     ...over,
   };
@@ -181,13 +181,83 @@ describe('voice routes', () => {
   });
 
   it('GET /voice/status shows a call id only to the device that may end it', async () => {
-    const call = { callId: 'call-9', startedAt: 5, owner: { isLocal: false, key: 'lineage-mine' } };
-    const other = app({ activeCall: () => call }, false);
-    expect((await request(other.a).get('/api/voice/status')).body.data.call).toEqual({ callId: null, startedAt: 5, mine: false });
-    const mine = app({ activeCall: () => call, callerKey: () => 'lineage-mine' }, false);
-    expect((await request(mine.a).get('/api/voice/status')).body.data.call).toEqual({ callId: 'call-9', startedAt: 5, mine: true });
-    const mac = app({ activeCall: () => call });
+    const call = { callId: 'call-9', startedAt: 5, owner: { isLocal: false, key: 'lineage-mine' }, target: null, paused: false, pausedAt: null, live: true };
+    const other = app({ calls: () => [call] }, false);
+    expect((await request(other.a).get('/api/voice/status')).body.data.call).toEqual({ callId: null, startedAt: 5, mine: false, paused: false });
+    const mine = app({ calls: () => [call], callerKey: () => 'lineage-mine' }, false);
+    expect((await request(mine.a).get('/api/voice/status')).body.data.call).toEqual({ callId: 'call-9', startedAt: 5, mine: true, paused: false });
+    const mac = app({ calls: () => [call] });
     expect((await request(mac.a).get('/api/voice/status')).body.data.call).toMatchObject({ callId: 'call-9' });
+  });
+
+  // Dec 24 2026: several calls; the status names the caller's live one first, else its newest.
+  it('GET /voice/status picks the caller\'s live call among several', async () => {
+    const base = { owner: { isLocal: true, key: '' }, target: null };
+    const calls = [
+      { ...base, callId: 'c-1', startedAt: 1, paused: false, pausedAt: null, live: true },
+      { ...base, callId: 'c-2', startedAt: 2, paused: true, pausedAt: 3, live: false },
+    ];
+    const { a } = app({ calls: () => calls });
+    expect((await request(a).get('/api/voice/status')).body.data.call).toEqual({ callId: 'c-1', startedAt: 1, mine: false, paused: false });
+    const paused = app({ calls: () => calls.map((c) => ({ ...c, paused: true, live: false })) });
+    expect((await request(paused.a).get('/api/voice/status')).body.data.call).toMatchObject({ callId: 'c-2', paused: true });
+  });
+
+  describe('POST /voice/call/:id/pause (Dec 24 2026)', () => {
+    it('pauses and resumes a call its caller may control', async () => {
+      const setPaused = vi.fn(async (_id: string, _c: unknown, paused: boolean) => ({ paused, active: true }));
+      const { a } = app({ setPaused });
+      const res = await request(a).post('/api/voice/call/call-1/pause').send({ paused: true });
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ success: true, data: { callId: 'call-1', paused: true } });
+      expect(setPaused).toHaveBeenCalledWith('call-1', { isLocal: true, key: '' }, true);
+      expect((await request(a).post('/api/voice/call/call-1/pause').send({ paused: false })).body.data.paused).toBe(false);
+    });
+
+    it('is 404 for an unknown or another device\'s call', async () => {
+      const { a } = app({ setPaused: vi.fn(async () => null) }, false);
+      const res = await request(a).post('/api/voice/call/call-1/pause').send({ paused: true });
+      expect(res.status).toBe(404);
+      expect(res.body.code).toBe('not_found');
+    });
+
+    it('refuses a body that is not exactly { paused: boolean }', async () => {
+      const setPaused = vi.fn();
+      const { a } = app({ setPaused });
+      for (const body of [{}, { paused: 'yes' }, { paused: true, extra: 1 }]) {
+        expect((await request(a).post('/api/voice/call/call-1/pause').send(body)).status).toBe(400);
+      }
+      expect(setPaused).not.toHaveBeenCalled();
+    });
+
+    it('says 504 timeout when a switch never finished', async () => {
+      const { a } = app({ setPaused: vi.fn(async () => { throw new SwitchTimeoutError(); }) });
+      const res = await request(a).post('/api/voice/call/call-1/pause').send({ paused: false });
+      expect(res.status).toBe(504);
+      expect(res.body.code).toBe('timeout');
+    });
+
+    it('says when a resume could not reopen the line and the call ended', async () => {
+      const { a } = app({ setPaused: vi.fn(async () => ({ paused: false, active: false })) });
+      const res = await request(a).post('/api/voice/call/call-1/pause').send({ paused: false });
+      expect(res.status).toBe(502);
+      expect(res.body.code).toBe('resume_failed');
+    });
+  });
+
+  describe('GET /voice/active-calls (Dec 24 2026)', () => {
+    it('lists the caller\'s own calls', async () => {
+      const listCalls = vi.fn(() => [{ callId: 'c-1', startedAt: 1, target: null, centralId: 'c1', paused: false, pausedAt: null, pausedForMs: null, live: true, waiting: null }]);
+      const { a } = app({ listCalls }, false);
+      const res = await request(a).get('/api/voice/active-calls');
+      expect(res.body).toEqual({ success: true, data: { calls: listCalls.mock.results[0].value } });
+      expect(listCalls).toHaveBeenCalledWith({ isLocal: false, key: 'lineage-phone' });
+    });
+
+    it('is 404 on a server without it', async () => {
+      const { a } = app();
+      expect((await request(a).get('/api/voice/active-calls')).status).toBe(404);
+    });
   });
 
   it('answers 409 busy while another call is being set up', async () => {

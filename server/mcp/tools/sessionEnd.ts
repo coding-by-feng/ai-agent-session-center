@@ -34,7 +34,6 @@ import type { CodexMode } from '../codexMode.js';
 import { expandHomePath } from '../launchRule.js';
 import { openThroughRoute, relaunchMode, type OpenWorkerDeps } from '../openWorker.js';
 import { ownIdleReason } from '../ownIdle.js';
-import { effectiveModeOf } from '../permissionCap.js';
 import type { QueueItemLike } from '../queueOps.js';
 import type { ConfirmAsk, ToolContext, ToolDef, ToolResult } from '../registry.js';
 import { shortIdOf } from '../scope.js';
@@ -202,7 +201,7 @@ const sessionInterrupt = defineTool({
 /** The folder as Codex sees it (a link by where it leads); as written when it is not there: the run refuses that. */
 const codexFolder = (folder: string, deps: OpenWorkerDeps): Promise<string> => deps.realpath(expandHomePath(folder, deps.home) ?? folder).catch(() => folder);
 
-/** The restart's own checks (P5-9), before any card: not ended, a CLI session id, the relaunch rule, the cap. */
+/** The restart's own checks (P5-9), before any card: not ended, a CLI session id, the relaunch rule. */
 function assertRestartable(ctx: ToolContext, s: Session): CliKind {
   if (s.status === 'ended') {
     throw new ToolError('INVALID', 'That session has ended: a restart is for a running one.', 'Use session_resume to bring it back.');
@@ -227,8 +226,8 @@ const sessionRestart = defineTool({
     'Restarts a running session as the toolbar’s Restart does: its agent stops (its turn, if any, ends), and AASC opens ' +
     'a new terminal in the same place and resumes the same conversation there. Not an ended session (INVALID: use ' +
     'session_resume), nor one that has not reported its CLI session id yet (UNAVAILABLE). Only a session started as a ' +
-    'bare claude or codex command with no flags but the ones AASC launches with, never looser than your own permission ' +
-    'mode, and only when the folder it opens in is in your scope. It counts against your 10 opens a minute. After a ' +
+    'bare claude or codex command with no flags but the ones AASC launches with, and only when the folder it opens in ' +
+    'is in your scope; it keeps its own permission mode. It counts against your 10 opens a minute. After a ' +
     `restart the session is no longer one of your own: it is the person’s. ${OWN_IDLE_RULE} ${ASK_RULE} ${RAILS_RULE}`,
   risk: 'destructive',
   phase: 5,
@@ -239,7 +238,7 @@ const sessionRestart = defineTool({
     // Judged before the person is asked, and again as it runs.
     const codexCommand = codexCommandOf(s, cli);
     const deps = openWorkerDepsFor(ctx);
-    await relaunchMode(ctx, { cli, mode: effectiveModeOf(s), codexCommand, codexThread: resumeIdOf(s) }, await codexFolder(foldersOf(s).folder, deps), deps);
+    await relaunchMode({ cli, codexCommand, codexThread: resumeIdOf(s) }, await codexFolder(foldersOf(s).folder, deps), deps);
     if (!(await needsCardUnlessOwnIdle(ctx, s))) return null;
     return {
       summary: `restart session ${refOf(ctx)(s.sessionId)} in a new terminal (its turn, if any, ends)`,
@@ -257,7 +256,7 @@ const sessionRestart = defineTool({
       if (refusal !== null && refusal.code !== 'NOT_FOUND') throw refusal;
       return r;
     };
-    const opened = await openThroughRoute(ctx, { cli, codexCommand: codexCommandOf(s, cli), codexThread: resumeIdOf(s), ...foldersOf(s), own: false, mode: effectiveModeOf(s), call }, openWorkerDepsFor(ctx));
+    const opened = await openThroughRoute(ctx, { cli, codexCommand: codexCommandOf(s, cli), codexThread: resumeIdOf(s), ...foldersOf(s), own: false, call }, openWorkerDepsFor(ctx));
     return {
       data: { sessionId: s.sessionId, terminalId: opened.terminalId, own: false },
       summary:

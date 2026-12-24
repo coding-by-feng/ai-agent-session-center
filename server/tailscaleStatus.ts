@@ -12,7 +12,9 @@
  *     answer down with it. It is the authority whenever its answer parses and names a known
  *     `BackendState`: the address is then the first IPv4 in 100.64.0.0/10 it lists for this Mac
  *     (none if it lists none), and no interface is consulted.
- *  2. The network interface (`getTailnetIP`: the first 100.64.0.0/10 address an interface holds).
+ *  2. The network interface (`getTailscaleInterfaceIP`: the first 100.64.0.0/10 address on an interface that is
+ *     clearly Tailscale's, Linux tailscale0 or the Windows "Tailscale" adapter; Dec 24 2026 security review: never a
+ *     real NIC's carrier-grade NAT lease, nor a macOS utun, which other VPNs use too).
  *     It stands in when there is no usable CLI answer: no CLI installed (a 100.64.0.0/10
  *     interface then means the Mac is on a tailnet, whatever manages it, say a `tailscaled`
  *     whose CLI lives somewhere this module does not look), or a CLI that fails, times out,
@@ -31,7 +33,7 @@ import { promisify } from 'util';
 import { z } from 'zod';
 import type { TailscaleState, TailscaleStatus } from '../src/types/remoteAccess.js';
 import log from './logger.js';
-import { getTailnetIP, isTailnetAddress } from './networkInfo.js';
+import { getTailscaleInterfaceIP, isTailnetAddress } from './networkInfo.js';
 
 export const TAILSCALE_PROBE_TIMEOUT_MS = 3_000;
 export const TAILSCALE_CACHE_MS = 5_000;
@@ -67,7 +69,7 @@ export interface TailscaleProbeDeps {
     args: string[],
     opts: { timeout: number; env: NodeJS.ProcessEnv; maxBuffer: number },
   ) => Promise<{ stdout: string }>;
-  /** This Mac's Tailscale interface address, or null. Default: `getTailnetIP`. */
+  /** This Mac's Tailscale interface address, or null. Default: `getTailscaleInterfaceIP`. */
   interfaceAddress?: () => string | null;
   /** The clock, in ms, for the cache. Default: `Date.now`. */
   now?: () => number;
@@ -187,7 +189,7 @@ export function createTailscaleProbe(deps: TailscaleProbeDeps = {}): {
   const platform = deps.platform ?? process.platform;
   const exists = deps.exists ?? fileExists;
   const run = deps.run ?? runProgram;
-  const interfaceAddress = deps.interfaceAddress ?? getTailnetIP;
+  const interfaceAddress = deps.interfaceAddress ?? getTailscaleInterfaceIP;
   const now = deps.now ?? (() => Date.now());
 
   /** The first CLI of this platform that is installed, or null. */

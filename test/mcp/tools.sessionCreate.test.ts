@@ -319,14 +319,24 @@ describe('session_create and the activity log', () => {
   it('refusals are logged with their reason', async () => {
     const w = logged();
 
-    await expect(w.call({ agent: 'claude', folder: PROJ, permissionMode: 'bypassPermissions' })).rejects.toBeInstanceOf(ToolError);
+    // A mode looser than the caller's is no refusal since Dec 24 2026; a name that is no mode is.
+    await expect(w.call({ agent: 'claude', folder: PROJ, permissionMode: 'yolo' })).rejects.toBeInstanceOf(ToolError);
 
     const rows = w.activity.listActivity();
     expect(rows).toEqual([
-      expect.objectContaining({ tool: 'session_create', outcome: 'refused', detail: { code: 'DENIED' }, summary: expect.stringMatching(/no looser/) }),
+      expect.objectContaining({ tool: 'session_create', outcome: 'refused', detail: { code: 'INVALID' }, summary: expect.stringMatching(/not a permission mode/) }),
     ]);
     expect(JSON.stringify(rows)).not.toContain(PROJ);
     expect(w.api.calls.filter((c) => c.method === 'POST')).toEqual([]);
+  });
+
+  it('a mode looser than the caller’s opens and is logged as an open, not a refusal', async () => {
+    const w = logged();
+
+    await w.call({ agent: 'claude', folder: PROJ, permissionMode: 'bypassPermissions' });
+
+    expect(w.activity.listActivity()).toEqual([expect.objectContaining({ tool: 'session_create', outcome: 'ok' })]);
+    expect(w.api.calls.find((c) => c.method === 'POST' && c.path === '/terminals')?.body).toMatchObject({ command: 'claude --dangerously-skip-permissions' });
   });
 
   it('an open is logged in AASC’s words, never the folder or the title', async () => {

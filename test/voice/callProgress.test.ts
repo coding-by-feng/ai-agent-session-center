@@ -232,3 +232,28 @@ describe('a reply\'s on-screen part (Nov 23 2026)', () => {
     expect(lines.endsWith('…')).toBe(true);
   });
 });
+
+describe('pause and waiting in the progress (Dec 24 2026)', () => {
+  const session = (id: string, over: Record<string, unknown> = {}) => ({ sessionId: id, title: id, status: 'idle', toolLog: [], ...over });
+  const base = { startedAt: 0, now: 10_000, tasks: () => [], canSee: () => true };
+
+  it('says whether the call is paused, since when, and for how long', async () => {
+    const { collectCallProgress } = await import('../../server/voice/callProgress.js');
+    const paused = collectCallProgress({ ...base, central: null, getSession: () => null,
+      call: { replies: () => [], busySince: () => null, pauseState: () => ({ paused: true, pausedAt: 4_000 }) } });
+    expect(paused).toMatchObject({ paused: true, pausedAt: 4_000, pausedForMs: 6_000, waiting: null });
+    const live = collectCallProgress({ ...base, central: null, getSession: () => null, call: { replies: () => [], busySince: () => null } });
+    expect(live).toMatchObject({ paused: false, pausedAt: null, pausedForMs: null });
+  });
+
+  it('a session call says what its session waits on; a Voice-central call never does', async () => {
+    const { collectCallProgress } = await import('../../server/voice/callProgress.js');
+    const call = { replies: () => [], busySince: () => null };
+    const sessionCall = collectCallProgress({ ...base, call, central: { centralId: '', sessionId: 's1' }, getSession: (id: string) => session(id, { status: 'approval' }) });
+    expect(sessionCall.waiting).toBe('approval');
+    const centralCall = collectCallProgress({ ...base, call, central: { centralId: 'c1', sessionId: 'c' }, getSession: (id: string) => session(id, { status: 'input' }) });
+    expect(centralCall.waiting).toBeNull();
+    const hidden = collectCallProgress({ ...base, call, central: { centralId: '', sessionId: 's1' }, getSession: (id: string) => session(id, { status: 'input' }), canSee: () => false });
+    expect(hidden.waiting).toBeNull();
+  });
+});

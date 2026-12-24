@@ -1,50 +1,47 @@
-// voiceCallStore.ts — the desktop's voice call (Dec 2 2026, phase 2 of session calls): at most one, to one session.
+// voiceCallStore.ts — the desktop's voice calls (Dec 2 2026, phase 2 of session calls; several calls since Dec 24 2026).
 //
-// The audio (createCallAudio, Gemini Live through the Mac since Dec 20 2026) and the requests (requestCall / requestEnd / requestProgress) are the phone app's own pure
-// modules; this store runs them for a page on the computer and keeps what DesktopCallPanel draws. The audio line and its socket
-// live outside the state (they are not data). The server allows one call per computer: starting one here ends any
-// other, the phone's included.
+// The audio (createCallAudio, Gemini Live through the Mac since Dec 20 2026) and the requests (requestCall / requestEnd /
+// requestProgress) are the phone app's own pure modules; this store runs them for a page on the computer.
+//
+// Several calls (voice-ui-spec Part 3): `calls` holds each call this window made, by a local key (the server's callId is
+// known only once the call starts, so it is a field). At most one is live; the others are paused: their audio socket
+// stays open (closing it ends the call) and they send nothing, play nothing. Starting a call pauses the live one (the
+// server does it; the store mirrors), switching resumes one (POST pause false; the server pauses the other) and the mic
+// moves with it. Each call's lines, mute, timer and added things are its own. A poll of `/voice/active-calls` keeps the
+// list in step with the server (a pause made elsewhere, what each call's session waits on, a call that ended).
+//
+// The flat fields (phase, target, lines, …) mirror the **current** call: the one the corner panel shows (the live call,
+// or the one just paused or ended in it). Older readers (DesktopCallPanel, the thinking sounds, ＋ Add) read those.
+// The audio lines and their sockets live outside the state (they are not data).
 import { create } from 'zustand';
 import { createCallAudio, browserAudioEnv, CallAudioError, type CallAudioLine, type AudioEnv } from '../../mobile/shell/src/voiceAudio';
 import {
   addCentralReplies, addTranscript, callEventEffect, requestCall, requestEnd, requestProgress, CALL_MESSAGES,
-  type CallTranscriptLine, type CentralState,
+  type CentralState,
 } from '../../mobile/shell/src/voiceCall';
 import type { HttpRequester } from '../../mobile/shell/src/http';
-import { removeFromCall, type AddedKind } from '../../mobile/shell/src/callAdd';
+import { removeFromCall } from '../../mobile/shell/src/callAdd';
 import { pageLine, pageRequester } from '@/lib/voice/desktopCall';
 import { CALL_ADD_MAX, CALL_FILE_MAX_BYTES, uploadFileToCall, type CallAddResult } from '@/lib/voice/callAdd';
+import { requestActiveCalls, requestPause, type CallWaiting, type PauseResult, type VoiceCallSummary } from '@/lib/voice/callControl';
+import { reconcileAdded, stampLines, type CallAddedChip, type DesktopCallLine } from '@/lib/voice/callLines';
 import { useAgentVoiceStore } from '@/stores/agentVoiceStore';
+
+export { reconcileAdded, stampLines, type CallAddedChip, type DesktopCallLine };
 
 /** Shown when a call is asked for while Codex voice holds the microphone. */
 export const CODEX_VOICE_ON_MESSAGE = "Codex voice is on. Turn it off with 🎙 to start a call.";
 
 export type DesktopCallPhase = 'idle' | 'starting' | 'live' | 'ended' | 'failed';
 
-/** How often a live call asks the server for the session's state and replies (the phone's PROGRESS_POLL_MS). */
+/** How often the calls ask the server for their state, replies and the live-call list (the phone's PROGRESS_POLL_MS). */
 export const DESKTOP_PROGRESS_POLL_MS = 2_000;
 
 /** Lines a desktop call keeps: the CALL tab shows the whole call (Dec 3 2026), the phone's screen only its last 40. */
 export const DESKTOP_TRANSCRIPT_LINES = 400;
 
-/** A transcript line with the time it began (ms), for the CALL tab's bubbles. Stamped here, on the desktop only. */
-export type DesktopCallLine = CallTranscriptLine & { at: number };
-
-/**
- * Carries each line's time over from `prev` to `next`: a line kept as is, or the last line grown by a delta, keeps its
- * time; a new line gets `now`. The shared helpers (addTranscript, addCentralReplies) know nothing of `at`.
- */
-export function stampLines(prev: readonly DesktopCallLine[], next: readonly CallTranscriptLine[], now: number): DesktopCallLine[] {
-  const last = prev[prev.length - 1];
-  return next.map((line) => {
-    const kept = prev.find((p) => p === line);
-    if (kept) return kept;
-    if (last && line.role === last.role && line.text.startsWith(last.text) && next[next.length - 1] === line) {
-      return { ...line, at: last.at };
-    }
-    return { ...line, at: now };
-  });
-}
+/** Said when a paused call could not be brought back (502 resume_failed): the server ended it. */
+export const RESUME_FAILED_MESSAGE = 'The call couldn’t resume, so it ended.';
 
 /** Desktop wording where the phone's says "the Mac" or "this phone". */
 const DESKTOP_MESSAGES = {
@@ -73,59 +70,106 @@ export interface CallTarget {
 /** The header's Call AASC target. */
 export const AASC_CALL_TARGET: CallTarget = Object.freeze({ sessionId: null, title: 'AASC' });
 
-/**
- * One thing added for the next question (Dec 8 2026, ＋ Add): shown at once while it uploads, then `ready` with the
- * server's id, or `failed` with why (kept until ✕). A ready chip goes once the server no longer holds it (the next
- * question took it); `readyAt` keeps a progress answer asked for before the upload finished from clearing it.
- */
-export interface CallAddedChip {
+/** One call this window made. `phase: 'live'` covers a paused call too (`paused`): it is still connected. */
+export interface DesktopCall {
   key: string;
-  name: string;
-  kind: AddedKind | null;
-  state: 'uploading' | 'ready' | 'failed';
-  id: string | null;
+  callId: string | null;
+  target: CallTarget;
+  phase: Exclude<DesktopCallPhase, 'idle'>;
   message: string | null;
-  /** An object URL for an image's thumbnail; revoked when the chip goes. */
-  preview: string | null;
-  readyAt: number | null;
+  muted: boolean;
+  paused: boolean;
+  /** When it was paused, on this page's clock; null while live. */
+  pausedAt: number | null;
+  startedAt: number | null;
+  lines: readonly DesktopCallLine[];
+  sessionState: CentralState | null;
+  /** What the called session waits on, from the server's live-call list (always null for a Voice-central call). */
+  waiting: CallWaiting | null;
+  /** The Voice central answering a Call AASC call, once the server names it. */
+  centralId: string | null;
+  added: readonly CallAddedChip[];
+  /** When it ended or failed (this page's clock); the rail drops it a few seconds later. */
+  endedAt: number | null;
+  /** Its corner panel was closed after it ended: its transcript stays in the CALL tab until Close. */
+  panelClosed: boolean;
+  /** Last local change of pause or connection: a server list asked for before it can't undo it. */
+  changedAt: number;
 }
 
-interface VoiceCallState {
+export type CallsByKey = Readonly<Record<string, DesktopCall>>;
+
+const isOpen = (c: DesktopCall): boolean => c.phase === 'starting' || c.phase === 'live';
+
+/** The call with this session: an open one first, else the last one that ended (its CALL tab still shows it). */
+export function callOfSession(calls: CallsByKey, sessionId: string): DesktopCall | undefined {
+  let found: DesktopCall | undefined;
+  for (const c of Object.values(calls)) {
+    if (c.target.sessionId !== sessionId) continue;
+    if (!found || (isOpen(c) && !isOpen(found))) found = c;
+  }
+  return found;
+}
+
+/** Open calls (starting, live or paused), oldest first. */
+export function openCalls(calls: CallsByKey): DesktopCall[] {
+  return Object.values(calls).filter(isOpen);
+}
+
+/** The one call that holds the microphone, if any. */
+export function liveCallOf(calls: CallsByKey): DesktopCall | undefined {
+  return Object.values(calls).find((c) => c.phase === 'live' && !c.paused);
+}
+
+interface MirrorFields {
   phase: DesktopCallPhase;
   target: CallTarget | null;
   callId: string | null;
   message: string | null;
   muted: boolean;
-  /** Pause (Dec 8 2026): the mic is off and AASC's voice is silent, the call still connected (`CallAudioLine.setPaused`). */
   paused: boolean;
-  /**
-   * The corner panel of a call that is over was closed (Dec 8 2026). The call stays `ended` / `failed` with its
-   * lines, so the session's CALL tab keeps the transcript until its own Close (`clearCall`) or the next call.
-   */
   panelClosed: boolean;
   startedAt: number | null;
   lines: readonly DesktopCallLine[];
-  /** True while a CALL tab shows this call's transcript, so the corner panel doesn't repeat it. */
-  transcriptShown: boolean;
-  /** The corner panel is folded into its bot button (Dec 3 2026). Every new call, end and failure opens it again. */
-  minimized: boolean;
-  /** The session's state as the server last said (working, needs you, …); null until the first read. */
   sessionState: CentralState | null;
-  /** What waits for the person's next spoken question (＋ Add, paste, drop). */
   added: readonly CallAddedChip[];
+}
+
+const EMPTY_MIRROR: MirrorFields = {
+  phase: 'idle', target: null, callId: null, message: null, muted: false, paused: false, panelClosed: false,
+  startedAt: null, lines: [], sessionState: null, added: [],
+};
+
+function mirrorOf(call: DesktopCall | undefined): MirrorFields {
+  if (!call) return EMPTY_MIRROR;
+  const { phase, target, callId, message, muted, paused, panelClosed, startedAt, lines, sessionState, added } = call;
+  return { phase, target, callId, message, muted, paused, panelClosed, startedAt, lines, sessionState, added };
+}
+
+interface VoiceCallState extends MirrorFields {
+  calls: CallsByKey;
+  /** The call the corner panel shows and the flat fields mirror. */
+  currentKey: string | null;
+  /** True while a CALL tab shows the current call's transcript, so the corner panel doesn't repeat it. */
+  transcriptShown: boolean;
+  /** The corner panel is folded into its pill (Dec 3 2026). Every new call, end and failure opens it again. */
+  minimized: boolean;
   start(target: CallTarget): Promise<void>;
-  /** Uploads each file to the live call; one chip per file, failures included. */
+  /** Uploads each file to the current call; one chip per file, failures included. */
   addFiles(files: readonly File[]): Promise<void>;
-  /** ✕ on a chip: a ready one is taken back from the server too. */
+  /** ✕ on a chip of the current call: a ready one is taken back from the server too. */
   removeAdded(key: string): void;
-  end(): void;
-  toggleMute(): void;
-  /** Pause / Resume a live call (Dec 8 2026). Resume puts Mute back as it was. */
-  togglePause(): void;
+  /** Ends a call (the current one when no key is given). */
+  end(key?: string): void;
+  toggleMute(key?: string): void;
+  /** Pause / Resume a call (the current one by default). Resume pauses the live call and puts Mute back as it was. */
+  togglePause(key?: string): void;
+  /** Makes this call the current one, resuming it when paused (the server pauses the live one). */
+  switchTo(key: string): Promise<void>;
   /** Hides the corner panel of a call that is over; its transcript stays in the CALL tab. */
-  dismiss(): void;
+  dismiss(key?: string): void;
   /** Drops a call that is over, transcript and CALL tab included (the tab's Close). */
-  clearCall(): void;
+  clearCall(key?: string): void;
   setTranscriptShown(shown: boolean): void;
   setMinimized(minimized: boolean): void;
 }
@@ -160,287 +204,494 @@ const upload = (callId: string, file: File, signal?: AbortSignal): Promise<CallA
   env.upload ? env.upload(callId, file, signal) : uploadFileToCall(callId, file, { origin: env.origin(), signal });
 const previewOf = (file: File): string | null => (env.previewOf ?? defaultPreview)(file);
 const revokePreview = (url: string): void => (env.revokePreview ?? defaultRevoke)(url);
-
-let chipSeq = 0;
-/** Each uploading chip's abort, so ✕ stops the upload itself. Not state: nothing renders it. */
-const uploads = new Map<string, AbortController>();
-/** Ids ✕'d on this call: a progress answer read before the DELETE landed must not bring them back. */
-let removedIds = new Set<string>();
-
-/**
- * The server's `pending` is the truth (Dec 8 2026, review): a question takes every item, and one the session never
- * answered puts them back (voiceCall.ts `putBack`); an upload that timed out here may have landed there. So a ready
- * chip the server no longer holds goes, and an item it holds that no chip shows comes back as a ready chip (no
- * thumbnail), replacing a failed chip of the same name. A chip ready after the read was asked for stays as it is.
- */
-export function reconcileAdded(
-  chips: readonly CallAddedChip[],
-  pending: readonly { id: string; kind: AddedKind; name: string }[],
-  askedAt: number,
-  removed: ReadonlySet<string>,
-  nextKey: () => string,
-): { added: CallAddedChip[]; dropped: CallAddedChip[] } {
-  const held = new Set(pending.map((p) => p.id));
-  const shown = new Set(chips.map((c) => c.id).filter((id): id is string => id !== null));
-  const back = pending.filter((p) => !shown.has(p.id) && !removed.has(p.id));
-  const backNames = new Set(back.map((p) => p.name));
-  const dropped = chips.filter(
-    (c) =>
-      (c.state === 'ready' && c.readyAt !== null && c.readyAt <= askedAt && c.id !== null && !held.has(c.id)) ||
-      (c.state === 'failed' && backNames.has(c.name)),
-  );
-  if (dropped.length === 0 && back.length === 0) return { added: [...chips], dropped: [] };
-  return {
-    added: [
-      ...chips.filter((c) => !dropped.includes(c)),
-      ...back.map((p): CallAddedChip => ({
-        key: nextKey(), name: p.name, kind: p.kind, state: 'ready', id: p.id, message: null, preview: null, readyAt: askedAt,
-      })),
-    ],
-    dropped,
-  };
-}
+const line = () => pageLine(env.origin());
 
 /** Tests only. */
 export function setVoiceCallEnv(next: VoiceCallEnv): void {
   env = next;
 }
 
-let rtc: CallAudioLine | null = null;
+/** What a call runs on that is not data: its audio line, its generation and its uploads. */
+interface CallRuntime {
+  rtc: CallAudioLine | null;
+  /** Bumped by its end, so a slow step of an ended call changes nothing. */
+  gen: number;
+  seen: readonly number[];
+  uploads: Map<string, AbortController>;
+  /** Ids ✕'d on this call: a progress answer read before the DELETE landed must not bring them back. */
+  removedIds: Set<string>;
+  /**
+   * Pause/resume POSTs still waiting (a switch can take up to 35 s): meanwhile the live-call list may still show the old
+   * state, so it must not undo what this window just did (applyServerList). Read again once they answer.
+   */
+  pausing: number;
+  /**
+   * A spoken "pause the call": paused here at once, while the Mac pauses its side only after the voice says "Paused…"
+   * (COMMAND_PAUSE_GRACE_MS, 5.5 s). Until then the live-call list still says live, so it is not read for this call.
+   */
+  holdUntil: number;
+}
+
+const runtimes = new Map<string, CallRuntime>();
+let keySeq = 0;
+let chipSeq = 0;
 let poll: ReturnType<typeof setTimeout> | null = null;
-let seen: readonly number[] = [];
-/** Bumped by every start and end, so a slow step of an older call changes nothing. */
-let gen = 0;
+/** Bumped by every switch (switchTo, start): a call that comes up after a later switch began starts paused. */
+let switchSeq = 0;
+/** The Mac's grace before it pauses on a spoken "pause the call" (5.5 s), and a margin. */
+export const SPOKEN_PAUSE_HOLD_MS = 8_000;
 
 function stopPoll(): void {
   if (poll) clearTimeout(poll);
   poll = null;
 }
 
-function hangUp(): void {
-  stopPoll();
-  rtc?.close();
-  rtc = null;
-}
-
 export const useVoiceCallStore = create<VoiceCallState>((set, get) => {
-  /** Drops every chip (the call ended: the server deletes what it still held) and frees their thumbnails. */
-  const clearAdded = (): void => {
-    for (const ctl of uploads.values()) ctl.abort();
-    uploads.clear();
-    removedIds = new Set();
-    for (const chip of get().added) if (chip.preview) revokePreview(chip.preview);
-    if (get().added.length > 0) set({ added: [] });
+  /** Replaces the calls (and the current key), keeping the flat mirror in step. */
+  const commit = (calls: CallsByKey, currentKey: string | null = get().currentKey, extra: Partial<VoiceCallState> = {}): void => {
+    const key = currentKey && calls[currentKey] ? currentKey : null;
+    set({ calls, currentKey: key, ...mirrorOf(key ? calls[key] : undefined), ...extra });
   };
-  const patchChip = (key: string, patch: Partial<CallAddedChip>): void => {
-    set({ added: get().added.map((c) => (c.key === key ? { ...c, ...patch } : c)) });
+  const callAt = (key: string): DesktopCall | undefined => get().calls[key];
+  const patch = (key: string, p: Partial<DesktopCall>, currentKey?: string | null, extra?: Partial<VoiceCallState>): void => {
+    const c = callAt(key);
+    if (!c) return;
+    commit({ ...get().calls, [key]: { ...c, ...p } }, currentKey === undefined ? get().currentKey : currentKey, extra);
   };
-
-  const fail = (my: number, message: string): void => {
-    if (my !== gen) return;
-    gen += 1; // late uploads and progress answers of this call are dropped, as after end()
-    const { callId } = get();
-    hangUp();
-    clearAdded();
-    if (callId) void requestEnd(env.http, pageLine(env.origin()), callId);
-    set({ phase: 'failed', message, callId: null, minimized: false, paused: false, panelClosed: false });
+  const alive = (key: string, my: number): boolean => runtimes.get(key)?.gen === my;
+  /** The call an action means: the key given, else the current call (`onClick={end}` passes an event, not a key). */
+  const pick = (key: unknown): string | null => (typeof key === 'string' ? key : get().currentKey);
+  /** The call that should be current when the current one goes: the live one, else the newest open one. */
+  const nextCurrent = (calls: CallsByKey, except: string | null): string | null => {
+    const open = Object.values(calls).filter((c) => c.key !== except && isOpen(c));
+    return (open.find((c) => c.phase === 'live' && !c.paused) ?? open[open.length - 1])?.key ?? null;
   };
 
-  const schedulePoll = (my: number): void => {
-    stopPoll();
-    poll = setTimeout(async () => {
-      const { callId } = get();
-      if (my !== gen || !callId) return;
-      const askedAt = env.now();
-      const progress = await requestProgress(env.http, pageLine(env.origin()), callId);
-      if (my !== gen) return;
-      if (progress) {
-        const added = addCentralReplies(get().lines, seen, progress.replies, DESKTOP_TRANSCRIPT_LINES);
-        seen = added.seen;
-        const synced = reconcileAdded(get().added, progress.pending, askedAt, removedIds, () => `add-${(chipSeq += 1)}`);
-        for (const chip of synced.dropped) if (chip.preview) revokePreview(chip.preview);
-        const changed = synced.dropped.length > 0 || synced.added.length !== get().added.length;
-        set({
-          lines: stampLines(get().lines, added.lines, env.now()),
-          sessionState: progress.central?.state ?? null,
-          ...(changed ? { added: synced.added } : {}),
-        });
-        // A spoken "pause the call" (Dec 15 2026): the Mac heard it; this window holds the mic.
-        if (progress.pause && get().phase === 'live' && !get().paused) get().togglePause();
+  /** Drops a call's chips (the server deletes what it still held) and frees their thumbnails. */
+  const clearAddedOf = (key: string): readonly CallAddedChip[] => {
+    const rt = runtimes.get(key);
+    if (rt) {
+      for (const ctl of rt.uploads.values()) ctl.abort();
+      rt.uploads.clear();
+      rt.removedIds = new Set();
+    }
+    for (const chip of callAt(key)?.added ?? []) if (chip.preview) revokePreview(chip.preview);
+    return [];
+  };
+
+  /** Stops a call's line here and marks it over. `tellServer`: it is ended on our side, so say so. */
+  const finish = (key: string, phase: 'ended' | 'failed', message: string | null, tellServer: boolean): void => {
+    const c = callAt(key);
+    const rt = runtimes.get(key);
+    if (rt) {
+      rt.gen += 1;
+      rt.rtc?.close();
+      rt.rtc = null;
+    }
+    if (!c) return;
+    const added = clearAddedOf(key);
+    if (tellServer && c.callId) void requestEnd(env.http, line(), c.callId);
+    const isCurrent = get().currentKey === key;
+    patch(key, { phase, message, callId: null, paused: false, pausedAt: null, panelClosed: false, endedAt: env.now(), added },
+      undefined, isCurrent ? { minimized: false } : {});
+    if (openCalls(get().calls).length === 0) stopPoll();
+  };
+
+  /** Pauses a call here only: mic off, voice silent, socket kept. */
+  const pauseHere = (key: string, pausedAt: number = env.now()): void => {
+    const c = callAt(key);
+    if (!c || c.phase !== 'live' || c.paused) return;
+    runtimes.get(key)?.rtc?.setPaused(true);
+    patch(key, { paused: true, pausedAt, changedAt: env.now() });
+  };
+
+  /** Resumes a call here only (the mic moves to it); every other live call is paused here. */
+  const resumeHere = (key: string): void => {
+    const c = callAt(key);
+    if (!c || c.phase !== 'live') return;
+    for (const other of openCalls(get().calls)) if (other.key !== key) pauseHere(other.key);
+    if (!c.paused) return;
+    const rt = runtimes.get(key);
+    rt?.rtc?.setPaused(false);
+    // setPaused(false) puts the mic back as Mute said: keep the line's own mute in step.
+    rt?.rtc?.setMuted(c.muted);
+    patch(key, { paused: false, pausedAt: null, changedAt: env.now() });
+  };
+
+  /** The live-call list, read now (askedAt first, so a change made while it is in flight is kept). */
+  const reread = async (): Promise<void> => {
+    const askedAt = env.now();
+    const list = await requestActiveCalls(env.http, line());
+    if (list) applyServerList(list, askedAt);
+  };
+
+  /** POST pause/resume for one call, holding the live-call list off that call's pause state while it waits. */
+  const askPause = async (key: string, callId: string, paused: boolean): Promise<PauseResult> => {
+    const rt = runtimes.get(key);
+    if (rt) rt.pausing += 1;
+    try {
+      return await requestPause(env.http, line(), callId, paused);
+    } finally {
+      if (rt) rt.pausing -= 1;
+    }
+  };
+
+  const sendPause = (key: string, paused: boolean): void => {
+    const c = callAt(key);
+    if (!c?.callId) return;
+    const my = runtimes.get(key)?.gen ?? -1;
+    void askPause(key, c.callId, paused).then(async (res) => {
+      if (!alive(key, my) || res.ok) return;
+      if (res.ended) finish(key, 'ended', paused ? null : RESUME_FAILED_MESSAGE, false);
+      else if (res.unsure) await reread(); // a 504: it may still settle either way, so ask how it did
+    });
+  };
+
+  const applyServerList = (list: readonly VoiceCallSummary[], askedAt: number): void => {
+    // A switch moves two calls at once, so while any pause/resume POST waits, every call's pause state in the list may
+    // be the old one: keep this window's until they answer (what each waits on, and calls that ended, still apply).
+    const switching = [...runtimes.values()].some((rt) => rt.pausing > 0);
+    const now = env.now();
+    for (const c of openCalls(get().calls)) {
+      if (c.phase !== 'live' || !c.callId) continue;
+      const s = list.find((x) => x.callId === c.callId);
+      if (!s) {
+        if (c.changedAt < askedAt) finish(c.key, 'ended', null, false);
+        continue;
       }
-      schedulePoll(my);
+      const centralId = s.centralId ?? null;
+      if (s.waiting !== c.waiting || centralId !== c.centralId) patch(c.key, { waiting: s.waiting, centralId });
+      // Changed here since (or as) the list was asked, a switch still waiting, or a spoken pause in its grace.
+      const held = (runtimes.get(c.key)?.holdUntil ?? 0) > now;
+      if (c.changedAt >= askedAt || switching || held) continue;
+      if (s.paused && !c.paused) pauseHere(c.key, env.now() - (s.pausedForMs ?? 0));
+      else if (!s.paused && c.paused) {
+        resumeHere(c.key);
+        patch(c.key, {}, c.key);
+      }
+    }
+  };
+
+  const tick = async (): Promise<void> => {
+    const askedAt = env.now();
+    const [list, progresses] = await Promise.all([
+      requestActiveCalls(env.http, line()),
+      Promise.all(openCalls(get().calls).filter((c) => c.phase === 'live' && c.callId).map(async (c) => {
+        const my = runtimes.get(c.key)?.gen ?? -1;
+        return { key: c.key, my, progress: await requestProgress(env.http, line(), c.callId as string) };
+      })),
+    ]);
+    for (const { key, my, progress } of progresses) {
+      const c = callAt(key);
+      const rt = runtimes.get(key);
+      if (!progress || !c || !rt || !alive(key, my)) continue;
+      const added = addCentralReplies(c.lines, rt.seen, progress.replies, DESKTOP_TRANSCRIPT_LINES);
+      rt.seen = added.seen;
+      const synced = reconcileAdded(c.added, progress.pending, askedAt, rt.removedIds, () => `add-${(chipSeq += 1)}`);
+      for (const chip of synced.dropped) if (chip.preview) revokePreview(chip.preview);
+      const changed = synced.dropped.length > 0 || synced.added.length !== c.added.length;
+      patch(key, {
+        lines: stampLines(c.lines, added.lines, env.now()),
+        sessionState: progress.central?.state ?? null,
+        ...(changed ? { added: synced.added } : {}),
+      });
+      // A spoken "pause the call" (Dec 15 2026): pause here at once; the Mac pauses its side itself a moment later,
+      // after the voice says "Paused…" (a POST now would cut it off).
+      if (progress.pause) {
+        pauseHere(key);
+        rt.holdUntil = env.now() + SPOKEN_PAUSE_HOLD_MS;
+      }
+    }
+    if (list) applyServerList(list, askedAt);
+  };
+
+  const schedulePoll = (): void => {
+    if (poll) return;
+    poll = setTimeout(async () => {
+      poll = null;
+      if (!openCalls(get().calls).some((c) => c.phase === 'live')) return;
+      await tick();
+      if (openCalls(get().calls).some((c) => c.phase === 'live')) schedulePoll();
     }, DESKTOP_PROGRESS_POLL_MS);
   };
 
+  const newCall = (target: CallTarget, p: Partial<DesktopCall>): DesktopCall => {
+    keySeq += 1;
+    return {
+      key: `call-${keySeq}`, callId: null, target, phase: 'starting', message: null, muted: false, paused: false, pausedAt: null,
+      startedAt: null, lines: [], sessionState: null, waiting: null, centralId: null, added: [], endedAt: null,
+      panelClosed: false, changedAt: env.now(), ...p,
+    };
+  };
+
+  /** Removes the calls that are over for this target: a new call replaces them (one transcript per CALL tab). */
+  const withoutOverFor = (calls: CallsByKey, target: CallTarget): Record<string, DesktopCall> => {
+    const next: Record<string, DesktopCall> = {};
+    for (const c of Object.values(calls)) {
+      if (!isOpen(c) && c.target.sessionId === target.sessionId) {
+        clearAddedOf(c.key);
+        runtimes.delete(c.key);
+        continue;
+      }
+      next[c.key] = c;
+    }
+    return next;
+  };
+
+  /** The rest of a start: the audio line, POST /call, the socket. */
+  const startLine = async (target: CallTarget, key: string, rt: CallRuntime, my: number, wasLive: string | null, mySwitch: number): Promise<void> => {
+    const failStart = (message: string): void => {
+      if (!alive(key, my)) return;
+      const callId = callAt(key)?.callId ?? null;
+      finish(key, 'failed', message, callId !== null);
+      const back = wasLive ? callAt(wasLive) : undefined;
+      // The server never paused it (this call did not start): its mic comes back here.
+      if (back && back.phase === 'live' && back.paused && callId === null) resumeHere(wasLive as string);
+      // The live call keeps its panel and pill; the failure stays on this session's CALL tab and rail row.
+      if (get().currentKey === key) {
+        const next = nextCurrent(get().calls, key);
+        if (next) commit(get().calls, next);
+      }
+    };
+
+    const rtcEnv = env.rtcEnv();
+    if (!rtcEnv) { failStart(DESKTOP_MESSAGES.failed); return; }
+    // A paused desktop call lets go of its mic and capture (the phone keeps them: its background audio needs it).
+    const audio = createCallAudio(rtcEnv, { releaseMicWhenPaused: true });
+    rt.rtc = audio;
+    audio.onEvent((event) => {
+      if (!alive(key, my)) return;
+      const effect = callEventEffect(event);
+      const c = callAt(key);
+      if (!c) return;
+      if (effect?.kind === 'transcript') {
+        patch(key, { lines: stampLines(c.lines, addTranscript(c.lines, effect.role, effect.delta, DESKTOP_TRANSCRIPT_LINES), env.now()) });
+      } else if (effect?.kind === 'closed') {
+        finish(key, 'ended', effect.reason === 'expired' ? 'The call reached its time limit.' : null, false);
+      }
+    });
+    audio.onDropped(() => { if (alive(key, my)) finish(key, 'failed', DESKTOP_MESSAGES.dropped, true); });
+
+    try {
+      await audio.open();
+    } catch (err) {
+      failStart(err instanceof CallAudioError && err.code === 'microphone' ? DESKTOP_MESSAGES.microphone : DESKTOP_MESSAGES.failed);
+      return;
+    }
+    if (!alive(key, my)) { audio.close(); return; }
+    const started = await requestCall(env.http, line(), target.sessionId ?? undefined);
+    if (!alive(key, my)) {
+      audio.close();
+      if (started.ok) void requestEnd(env.http, line(), started.callId);
+      return;
+    }
+    if (!started.ok) { failStart(desktopMessage(started.message)); return; }
+    patch(key, { callId: started.callId, changedAt: env.now() });
+    try {
+      // Same origin as this page: no pin (the browser checks the page's own certificate).
+      await audio.connect(started.audioUrl, null);
+    } catch {
+      failStart(DESKTOP_MESSAGES.failed);
+      return;
+    }
+    if (!alive(key, my)) return;
+    patch(key, { phase: 'live', startedAt: env.now(), changedAt: env.now() });
+    // A switch began after this start did: that call is the live one, so this one comes up paused.
+    if (switchSeq !== mySwitch) pauseHere(key);
+    schedulePoll();
+  };
+
+  const chipsOf = (key: string) => ({
+    get: () => callAt(key)?.added ?? [],
+    put: (added: readonly CallAddedChip[]) => patch(key, { added }),
+  });
+
   return {
-    phase: 'idle',
-    target: null,
-    callId: null,
-    message: null,
-    muted: false,
-    paused: false,
-    panelClosed: false,
-    startedAt: null,
-    lines: [],
+    ...EMPTY_MIRROR,
+    calls: {},
+    currentKey: null,
     transcriptShown: false,
     minimized: false,
-    sessionState: null,
-    added: [],
 
     async start(target) {
       // One microphone: never while Codex's own voice is on (agentVoiceStore). The 📞 button is dimmed then too.
       if (Object.keys(useAgentVoiceStore.getState().codexOn).length > 0) {
-        set({ phase: 'failed', target, callId: null, message: CODEX_VOICE_ON_MESSAGE, minimized: false, paused: false, panelClosed: false });
+        const failed = newCall(target, { phase: 'failed', message: CODEX_VOICE_ON_MESSAGE, endedAt: env.now() });
+        const calls = { ...withoutOverFor(get().calls, target), [failed.key]: failed };
+        // A live call keeps its panel; the refusal shows on this session's CALL tab (and the rail row).
+        const next = nextCurrent(calls, failed.key);
+        commit(calls, next ?? failed.key, next ? {} : { minimized: false });
         return;
       }
-      const before = get();
-      if (before.phase === 'starting' || before.phase === 'live') get().end();
-      gen += 1;
-      const my = gen;
-      seen = [];
-      clearAdded();
-      set({ phase: 'starting', target, callId: null, message: null, muted: false, paused: false, panelClosed: false, startedAt: null, lines: [], sessionState: null, minimized: false });
-      const rtcEnv = env.rtcEnv();
-      if (!rtcEnv) { fail(my, DESKTOP_MESSAGES.failed); return; }
-      const call = createCallAudio(rtcEnv);
-      rtc = call;
-      call.onEvent((event) => {
-        if (my !== gen) return;
-        const effect = callEventEffect(event);
-        if (effect?.kind === 'transcript') {
-          set({ lines: stampLines(get().lines, addTranscript(get().lines, effect.role, effect.delta, DESKTOP_TRANSCRIPT_LINES), env.now()) });
-        } else if (effect?.kind === 'closed') {
-          gen += 1;
-          hangUp();
-          clearAdded();
-          set({ phase: 'ended', callId: null, message: effect.reason === 'expired' ? 'The call reached its time limit.' : null, minimized: false, paused: false, panelClosed: false });
-        }
-      });
-      call.onDropped(() => fail(my, DESKTOP_MESSAGES.dropped));
-
+      // This session is already on a call: go to it rather than open a second one.
+      const existing = openCalls(get().calls).find((c) => c.target.sessionId === target.sessionId);
+      if (existing) {
+        await get().switchTo(existing.key);
+        return;
+      }
+      // The live call goes quiet now; the server pauses it once this call starts. A refusal gives it back.
+      const wasLive = liveCallOf(get().calls)?.key ?? null;
+      if (wasLive) pauseHere(wasLive);
+      switchSeq += 1;
+      const mySwitch = switchSeq;
+      const call = newCall(target, {});
+      const key = call.key;
+      const rt: CallRuntime = { rtc: null, gen: 0, seen: [], uploads: new Map(), removedIds: new Set(), pausing: 0, holdUntil: 0 };
+      runtimes.set(key, rt);
+      const my = rt.gen;
+      commit({ ...withoutOverFor(get().calls, target), [key]: call }, key, { minimized: false });
+      // Until this start settles the Mac still holds the old call live (it pauses it once POST /call answers): the
+      // live-call list must not bring it back meanwhile.
+      const wasRt = wasLive ? runtimes.get(wasLive) : undefined;
+      if (wasRt) wasRt.pausing += 1;
       try {
-        await call.open();
-      } catch (err) {
-        fail(my, err instanceof CallAudioError && err.code === 'microphone' ? DESKTOP_MESSAGES.microphone : DESKTOP_MESSAGES.failed);
-        return;
+        await startLine(target, key, rt, my, wasLive, mySwitch);
+      } finally {
+        if (wasRt) wasRt.pausing -= 1;
       }
-      if (my !== gen) { call.close(); return; }
-      const line = pageLine(env.origin());
-      const started = await requestCall(env.http, line, target.sessionId ?? undefined);
-      if (my !== gen) {
-        call.close();
-        if (started.ok) void requestEnd(env.http, line, started.callId);
-        return;
-      }
-      if (!started.ok) { fail(my, desktopMessage(started.message)); return; }
-      set({ callId: started.callId });
-      try {
-        // Same origin as this page: no pin (the browser checks the page's own certificate).
-        await call.connect(started.audioUrl, null);
-      } catch {
-        fail(my, DESKTOP_MESSAGES.failed);
-        return;
-      }
-      if (my !== gen) return;
-      set({ phase: 'live', startedAt: env.now() });
-      schedulePoll(my);
     },
 
-    end() {
-      const { callId, phase } = get();
-      gen += 1;
-      hangUp();
-      clearAdded();
-      if (callId) void requestEnd(env.http, pageLine(env.origin()), callId);
-      if (phase === 'starting' || phase === 'live') set({ phase: 'ended', callId: null, message: null, minimized: false, paused: false, panelClosed: false });
+    end(given) {
+      const key = pick(given);
+      if (!key) return;
+      const c = callAt(key);
+      if (!c) return;
+      if (!isOpen(c)) {
+        // Over already: still stop anything left of it (an older caller ends twice).
+        runtimes.get(key)?.rtc?.close();
+        return;
+      }
+      finish(key, 'ended', null, true);
     },
 
     async addFiles(files) {
-      const { callId, phase } = get();
-      if (phase !== 'live' || !callId) return;
-      const my = gen;
+      const key = get().currentKey;
+      const c = key ? callAt(key) : undefined;
+      const rt = key ? runtimes.get(key) : undefined;
+      if (!key || !c || !rt || c.phase !== 'live' || !c.callId) return;
+      const callId = c.callId;
+      const my = rt.gen;
+      const chips = chipsOf(key);
       const jobs: Promise<void>[] = [];
       for (const file of files) {
         chipSeq += 1;
-        const key = `add-${chipSeq}`;
-        const taken = get().added.filter((c) => c.state !== 'failed').length;
+        const chipKey = `add-${chipSeq}`;
+        const taken = chips.get().filter((x) => x.state !== 'failed').length;
         const refusal =
           taken >= CALL_ADD_MAX ? `Your next question already carries ${CALL_ADD_MAX} things.`
           : file.size > CALL_FILE_MAX_BYTES ? `${file.name} is over 100 MB.`
           : file.size === 0 ? `${file.name} is empty.`
           : null;
         const chip: CallAddedChip = {
-          key, name: file.name, kind: null, state: refusal ? 'failed' : 'uploading', id: null, message: refusal,
+          key: chipKey, name: file.name, kind: null, state: refusal ? 'failed' : 'uploading', id: null, message: refusal,
           preview: refusal ? null : previewOf(file), readyAt: null,
         };
-        set({ added: [...get().added, chip] });
+        chips.put([...chips.get(), chip]);
         if (refusal) continue;
         const ctl = new AbortController();
-        uploads.set(key, ctl);
+        rt.uploads.set(chipKey, ctl);
         jobs.push(
           upload(callId, file, ctl.signal).then((result) => {
-            uploads.delete(key);
-            // The call ended (or another began) meanwhile: its chips are gone, and the server dropped the file.
-            if (my !== gen) return;
-            if (!get().added.some((c) => c.key === key)) {
+            rt.uploads.delete(chipKey);
+            // The call ended meanwhile: its chips are gone, and the server dropped the file.
+            if (!alive(key, my)) return;
+            if (!chips.get().some((x) => x.key === chipKey)) {
               // ✕ while it was still uploading and the abort came too late: take it back, or it would go anyway.
               if (result.ok) {
-                removedIds.add(result.item.id);
-                void removeFromCall(env.http, pageLine(env.origin()), callId, result.item.id);
+                rt.removedIds.add(result.item.id);
+                void removeFromCall(env.http, line(), callId, result.item.id);
               }
               return;
             }
-            if (!result.ok) { patchChip(key, { state: 'failed', message: result.message }); return; }
+            if (!result.ok) {
+              chips.put(chips.get().map((x) => (x.key === chipKey ? { ...x, state: 'failed' as const, message: result.message } : x)));
+              return;
+            }
             // A progress read may have shown it already (the server held it before the answer got here): keep ours.
-            const twin = get().added.find((c) => c.key !== key && c.id === result.item.id);
-            set({
-              added: get().added
-                .filter((c) => c !== twin)
-                .map((c) => (c.key === key ? { ...c, state: 'ready' as const, id: result.item.id, kind: result.item.kind, readyAt: env.now() } : c)),
-            });
+            const twin = chips.get().find((x) => x.key !== chipKey && x.id === result.item.id);
+            chips.put(chips.get()
+              .filter((x) => x !== twin)
+              .map((x) => (x.key === chipKey ? { ...x, state: 'ready' as const, id: result.item.id, kind: result.item.kind, readyAt: env.now() } : x)));
           }),
         );
       }
       await Promise.all(jobs);
     },
 
-    removeAdded(key) {
-      const chip = get().added.find((c) => c.key === key);
+    removeAdded(chipKey) {
+      const key = get().currentKey;
+      const c = key ? callAt(key) : undefined;
+      if (!key || !c) return;
+      const chip = c.added.find((x) => x.key === chipKey);
       if (!chip) return;
+      const rt = runtimes.get(key);
       if (chip.preview) revokePreview(chip.preview);
-      uploads.get(key)?.abort();
-      uploads.delete(key);
-      set({ added: get().added.filter((c) => c.key !== key) });
-      const { callId } = get();
-      if (chip.state === 'ready' && chip.id && callId) {
-        removedIds.add(chip.id);
-        void removeFromCall(env.http, pageLine(env.origin()), callId, chip.id);
+      rt?.uploads.get(chipKey)?.abort();
+      rt?.uploads.delete(chipKey);
+      patch(key, { added: c.added.filter((x) => x.key !== chipKey) });
+      if (chip.state === 'ready' && chip.id && c.callId) {
+        rt?.removedIds.add(chip.id);
+        void removeFromCall(env.http, line(), c.callId, chip.id);
       }
     },
 
-    toggleMute() {
-      const muted = !get().muted;
-      rtc?.setMuted(muted);
-      set({ muted });
+    toggleMute(given) {
+      const key = pick(given);
+      const c = key ? callAt(key) : undefined;
+      if (!key || !c) return;
+      const muted = !c.muted;
+      // A paused line stays quiet whatever Mute says; its own setPaused(false) brings Mute back.
+      runtimes.get(key)?.rtc?.setMuted(muted);
+      patch(key, { muted });
     },
 
-    togglePause() {
-      if (get().phase !== 'live') return;
-      const paused = !get().paused;
-      rtc?.setPaused(paused);
-      set({ paused });
+    togglePause(given) {
+      const key = pick(given);
+      const c = key ? callAt(key) : undefined;
+      if (!key || !c || c.phase !== 'live') return;
+      if (c.paused) {
+        void get().switchTo(key);
+        return;
+      }
+      pauseHere(key);
+      sendPause(key, true);
     },
 
-    dismiss() {
-      const { phase, target } = get();
-      if (phase === 'starting' || phase === 'live' || !target) return;
-      set({ panelClosed: true });
+    async switchTo(key) {
+      const c = callAt(key);
+      if (!c) return;
+      switchSeq += 1;
+      patch(key, {}, key);
+      if (c.phase !== 'live' || !c.paused) return;
+      resumeHere(key);
+      if (!c.callId) return;
+      const my = runtimes.get(key)?.gen ?? -1;
+      const res = await askPause(key, c.callId, false);
+      if (!alive(key, my) || res.ok) return;
+      if (res.ended) finish(key, 'ended', RESUME_FAILED_MESSAGE, false);
+      // A 504 (over the server's 35 s switch cap) or no answer: it may still finish, so read how it settled.
+      else if (res.unsure) await reread();
+      else pauseHere(key); // refused: still paused on the server, so say so here too
     },
 
-    clearCall() {
-      if (get().phase === 'starting' || get().phase === 'live') return;
-      clearAdded();
-      set({ phase: 'idle', target: null, message: null, lines: [], sessionState: null, paused: false, panelClosed: false });
+    dismiss(given) {
+      const key = pick(given);
+      const c = key ? callAt(key) : undefined;
+      if (!key || !c || isOpen(c)) return;
+      // Current moves on to the call still open (the live one keeps its panel); with none it stays, closed.
+      const next = get().currentKey === key ? nextCurrent(get().calls, key) : null;
+      patch(key, { panelClosed: true }, next ?? undefined);
+    },
+
+    clearCall(given) {
+      const key = pick(given);
+      const c = key ? callAt(key) : undefined;
+      if (!key || !c || isOpen(c)) return;
+      clearAddedOf(key);
+      runtimes.delete(key);
+      const rest = Object.fromEntries(Object.entries(get().calls).filter(([k]) => k !== key));
+      const current = get().currentKey === key ? nextCurrent(rest, null) : get().currentKey;
+      commit(rest, current);
     },
 
     setMinimized(minimized) {
@@ -452,3 +703,14 @@ export const useVoiceCallStore = create<VoiceCallState>((set, get) => {
     },
   };
 });
+
+/** Tests only: ends and forgets every call, with no request. */
+export function resetVoiceCallsForTests(): void {
+  stopPoll();
+  for (const rt of runtimes.values()) {
+    rt.gen += 1;
+    rt.rtc?.close();
+  }
+  runtimes.clear();
+  useVoiceCallStore.setState({ calls: {}, currentKey: null, ...EMPTY_MIRROR, minimized: false, transcriptShown: false });
+}

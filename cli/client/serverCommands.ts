@@ -1,7 +1,7 @@
 /** `aasc add`, `aasc servers` and `aasc remove` (plan §9.1–§9.3, §9.5). */
 import { readRemotePairingLink, type RemotePairingLink } from '../../electron/remote/pairingLinkRules.js';
 import { pair, signIn, unpair, unreachableMessage } from '../../electron/remote/remoteClient.js';
-import { clientLabel, connect, remoteDeps, targetOf } from './connect.js';
+import { clientLabel, connect, pairAgainMessage, remoteDeps, targetOf } from './connect.js';
 import { parseSessions } from './sessions.js';
 import { isValidServerName, type ServerRecord } from './store.js';
 import { parseSshTarget, remoteTokenPath } from './ssh.js';
@@ -35,13 +35,17 @@ function chooseName(ctx: Ctx, wanted: string | undefined, fallback: string): str
 /** 482913 → "482 913", the way the server shows it. */
 const spaced = (code: string): string => `${code.slice(0, 3)} ${code.slice(3)}`;
 
-/** A public address is plain HTTP over the Internet: kept only with --insecure. */
-function linkForThisClient(link: RemotePairingLink, insecure: boolean): RemotePairingLink {
-  if (!link.publicAddress || insecure) return link;
+/**
+ * A link with the server's TLS pin (`fp=`, Dec 24 2026) is used whole: its home LAN and public addresses are dialled
+ * over HTTPS by the pin. A link without one (an AASC from before HTTPS) keeps only what Tailscale can reach; its
+ * public address is dropped, and a public-only link is refused. There is no plain-HTTP way round it any more.
+ */
+export function linkForThisClient(link: RemotePairingLink): RemotePairingLink {
+  if (link.tlsFingerprint || !link.publicAddress) return link;
   if (!link.lan && !link.tailnet) {
-    throw new CliError(EXIT.USAGE,
-      'This link names only a public address: plain HTTP over the Internet, where your sign-in and terminal bytes travel unencrypted. '
-      + 'Use Tailscale or aasc add --ssh instead, or add --insecure to accept that.');
+    throw new CliError(EXIT.NOT_SECURE,
+      'This link names only a public address and has no security key, so aasc won’t send it anything unencrypted. '
+      + 'Update AASC on that server and show a new link, or use Tailscale or aasc add --ssh instead.');
   }
   const { publicAddress: _dropped, ...rest } = link;
   return rest;
@@ -62,6 +66,10 @@ async function waitForAllow(ctx: Ctx, server: ServerRecord, deviceToken: string)
       ctx.out(`✕ ${server.name} denied this computer. Nothing was kept.`);
       return EXIT.NOT_SIGNED_IN;
     }
+    if (r.state === 'pair-again') {
+      ctx.err(pairAgainMessage(server.name));
+      return EXIT.NOT_SECURE;
+    }
     if ((r.state === 'offline' || r.state === 'error') && !saidOffline) {
       saidOffline = true;
       ctx.err(`(${r.message} Still waiting.)`);
@@ -77,17 +85,22 @@ async function addPaired(ctx: Ctx, args: ParsedArgs): Promise<number> {
   if (!raw) throw new CliError(EXIT.USAGE, 'Usage: aasc add \'<pairing link>\' [--name vps]   or   aasc add --ssh you@host');
   const read = readRemotePairingLink(raw);
   if (!read.ok) throw new CliError(EXIT.USAGE, read.error);
-  const link = linkForThisClient(read.link, flagBool(args, 'insecure'));
+  if (flagBool(args, 'insecure')) ctx.err('(--insecure no longer does anything: aasc never signs in over plain HTTP outside Tailscale.)');
+  const link = linkForThisClient(read.link);
   // Check the name before pairing: pairing spends the link's one-time code.
   const name = chooseName(ctx, flagString(args, 'name'), link.name);
-  const target = { lan: link.lan, tailnet: link.tailnet, publicAddress: link.publicAddress ?? null, port: link.port };
+  const target = {
+    lan: link.lan, tailnet: link.tailnet, publicAddress: link.publicAddress ?? null, port: link.port, tlsFingerprint: link.tlsFingerprint ?? null,
+  };
   const paired = await pair(remoteDeps(ctx.fetch), link, clientLabel());
   if (!paired.ok) {
-    throw new CliError(paired.error === unreachableMessage(target) ? EXIT.UNREACHABLE : EXIT.USAGE, paired.error);
+    const code = paired.pairAgain ? EXIT.NOT_SECURE : paired.error === unreachableMessage(target) ? EXIT.UNREACHABLE : EXIT.USAGE;
+    throw new CliError(code, paired.error);
   }
   const server = ctx.store.addServer({
     name, mode: 'paired', deviceId: paired.deviceId, port: link.port,
     addresses: { lan: link.lan, tailnet: link.tailnet, public: link.publicAddress ?? null },
+    ...(link.tlsFingerprint ? { tlsFingerprint: link.tlsFingerprint } : {}),
   }, paired.deviceToken);
   const shown = cleanText(link.name);
   ctx.out(`Added "${name}" (${shown}).`);
@@ -131,12 +144,14 @@ export function cmdAdd(ctx: Ctx, args: ParsedArgs): Promise<number> {
 
 function describe(s: ServerRecord): string {
   if (s.mode === 'ssh') return `ssh ${s.sshTarget ?? '?'} · port ${s.port}${s.remoteDataDir ? ` · ${s.remoteDataDir}` : ''}`;
+  // Without a pin the home LAN and public addresses aren't dialled at all (Dec 24 2026): say so beside them.
+  const unused = s.tlsFingerprint ? '' : ' (unused: no TLS pin)';
   const where = [
-    s.addresses?.lan ? `LAN ${s.addresses.lan}` : null,
+    s.addresses?.lan ? `LAN ${s.addresses.lan}${unused}` : null,
     s.addresses?.tailnet ? `Tailscale ${s.addresses.tailnet}` : null,
-    s.addresses?.public ? `public ${s.addresses.public} (insecure)` : null,
+    s.addresses?.public ? `public ${s.addresses.public}${unused}` : null,
   ].filter(Boolean).join(' · ');
-  return `paired · ${where} · port ${s.port}`;
+  return `paired · ${where} · port ${s.port}${s.tlsFingerprint ? ' · HTTPS, pinned' : ''}`;
 }
 
 export async function cmdServers(ctx: Ctx, args: ParsedArgs): Promise<number> {

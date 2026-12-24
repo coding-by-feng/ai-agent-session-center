@@ -1,9 +1,9 @@
 // statusScreens.ts — Approve on your Mac, Opening…, and Can't reach (AASC-17).
-import { candidates } from '../connectionPlan.js';
+import { plannedPaths } from '../connectionPlan.js';
 import { isFingerprint } from '../pairingLink.js';
 import type { SavedMac } from '../savedMacs.js';
 import { h } from './dom.js';
-import { actions, alert, button, candidateRow, para, pathRow, screen, status } from './parts.js';
+import { actions, alert, button, candidateRow, para, pathRow, screen, status, unusablePathRow } from './parts.js';
 import type { Screen, ScreenContext } from './screen.js';
 
 type ApproveScreen = Extract<Screen, { name: 'approve' }>;
@@ -55,9 +55,10 @@ export function renderConnecting(s: ConnectingScreen, mac: SavedMac, ctx: Screen
 /** Nov 10 2026: the Mac answered on this Wi-Fi with the home network off for it (lanOffer.ts). Asked once per Mac. */
 export function renderLanOffer(mac: SavedMac, ctx: ScreenContext): HTMLElement {
   const a = ctx.actions;
+  // Offered only for a Mac whose pin this phone holds (lanOffer.ts), so the home network is encrypted too.
   return screen('Use the home network?', null,
     para(`${mac.name} is on this Wi-Fi (${mac.lan}). Opening it over the home network is faster here than Tailscale.`),
-    para('The home network isn’t encrypted. Use it only on a network you trust. You can change this later in this Mac’s settings.', 'hint'),
+    para('It’s encrypted with this Mac’s own certificate. You can change this later in this Mac’s settings.', 'hint'),
     actions(
       button('Use the home network', () => a.useHomeNetwork(mac.id), 'primary'),
       button('Not now', () => a.skipHomeNetwork(mac.id), 'quiet')));
@@ -65,22 +66,30 @@ export function renderLanOffer(mac: SavedMac, ctx: ScreenContext): HTMLElement {
 
 export function renderOffline(s: OfflineScreen, mac: SavedMac, ctx: ScreenContext): HTMLElement {
   const a = ctx.actions;
-  const tried = s.tried.length ? s.tried : candidates(mac);
-  const lanUnused = mac.lan !== null && !mac.lanAllowed;
+  const tried = s.tried.length ? s.tried : plannedPaths(mac);
+  const pinned = isFingerprint(mac.tlsFingerprint);
+  // Dec 24 2026 (encrypted-only): a home network without a pin is never tried; it is listed as needing a new pairing.
+  const lanUnused = mac.lan !== null && pinned && !mac.lanAllowed;
+  const lanNeedsPairing = mac.lan !== null && !pinned;
 
   const list = h('ul', { class: 'paths', attrs: { 'aria-label': 'Paths tried' } },
     ...tried.map((c) => candidateRow(c, mac.port, 'no answer')),
-    lanUnused && mac.lan ? pathRow('lan', mac.lan, mac.port, 'not allowed', isFingerprint(mac.tlsFingerprint)) : null);
+    lanUnused && mac.lan ? pathRow('lan', mac.lan, mac.port, 'not allowed', true) : null,
+    lanNeedsPairing && mac.lan ? unusablePathRow(mac.lan, mac.port) : null);
 
   const title = s.message ? `Couldn’t open ${mac.name}` : `Can’t reach ${mac.name}`;
+  const listed = tried.length || lanUnused || lanNeedsPairing;
   return screen(title, { label: 'Your computers', onClick: a.showMacs },
     alert(s.message),
-    tried.length || lanUnused ? h('h2', {}, tried.length ? 'Tried' : 'Paths') : null,
+    listed ? h('h2', {}, tried.length ? 'Tried' : 'Paths') : null,
     list,
-    tried.length === 0 ? para('This Mac has no Tailscale address and the home network isn’t allowed for it.', 'lead') : null,
+    tried.length === 0 && !s.insecure ? para('This Mac has no Tailscale address and the home network isn’t allowed for it.', 'lead') : null,
     s.message ? null : para('Check that Tailscale is on for both devices and AASC is running on the Mac.', 'hint'),
-    lanUnused ? para(`At home? Allowing the home network for this Mac may reach it${isFingerprint(mac.tlsFingerprint) ? '' : ' (unencrypted)'}.`, 'hint') : null,
-    actions(
-      button('Try again', a.retry, 'primary'),
-      lanUnused ? button('Allow the home network…', () => a.showSettings(mac.id), 'secondary') : button('Mac settings', () => a.showSettings(mac.id), 'secondary')));
+    lanUnused ? para('At home? Allowing the home network for this Mac may reach it.', 'hint') : null,
+    lanNeedsPairing && !s.insecure ? para('At home? Pair again to use the home network: it now needs this Mac’s certificate.', 'hint') : null,
+    s.insecure
+      ? actions(button('Pair again', a.showPair, 'primary'), button('Try again', a.retry, 'secondary'))
+      : actions(
+        button('Try again', a.retry, 'primary'),
+        lanUnused ? button('Allow the home network…', () => a.showSettings(mac.id), 'secondary') : button('Mac settings', () => a.showSettings(mac.id), 'secondary')));
 }

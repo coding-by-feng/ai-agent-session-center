@@ -10,6 +10,12 @@
 //   every spoken update → through turnGate.ts (Nov 22 2026): held while the person is talking, said after QUIET_MS
 //   session.closed, end(), or IDLE_MS of silence → the call ends
 //   sideband lost       → re-attached (REATTACH_DELAYS_MS); OpenAI replays the last 3 s, de-duplicated here
+//   setPaused(true)     → the line is suspended (no Gemini socket, nothing billed); every spoken update is held here;
+//                         PAUSED_MAX_MS replaces the idle limit (Dec 24 2026)
+//   setPaused(false)    → the line resumes (or a fresh one is seeded with this call's words); ONE catch-up note of
+//                         only this call's held updates is said
+//
+// A session's alert level decides whether its change is said (alertSpeech.ts): `spoken` on each DigestSession.
 //
 // Delegations run one after another (the brain answers one question at a time). Interrupting the voice does not
 // cancel anything: work already handed to the Voice central keeps running. Ending the call drops the questions
@@ -17,13 +23,13 @@
 
 import { rmSync } from 'fs';
 import log from '../logger.js';
-import { buildDigest, statusChanges, type DigestSession } from './digest.js';
+import { buildDigest, othersLine, statusChanges, type DigestSession, type SpokenRule } from './digest.js';
 import type { AskOptions } from './brain.js';
 import type { LiveEvent, Sideband } from './liveApi.js';
 import type { CallReply } from './callProgress.js';
 import { createPendingList, type CallAttachment } from './callAttach.js';
 import { createTranscriptLog, type TranscriptLine } from './transcriptLog.js';
-import { createTurnGate, type TurnUpdate } from './turnGate.js';
+import { catchUpNote, createTurnGate, holdWhilePaused, PAUSED_NOTES_KEPT, QUIET_MS, type TurnUpdate } from './turnGate.js';
 import { COMMAND_SPOKEN, voiceCommand, type VoiceCommand } from './voiceCommand.js';
 import { BRAIN_CONTEXT_MAX, brainPrompt, finishPrompt, remoteAnswerPrompt, remoteAskLine, splitScreen, toSpeakable, type BrainPromptInput, type RemoteAskEnd } from './voiceText.js';
 
@@ -35,6 +41,15 @@ export const COMMAND_QUIET_MS = 1_500;
 
 /** After "end the call", the voice gets this long to say "Ending the call." before the call ends. */
 export const COMMAND_END_GRACE_MS = 3_000;
+
+/**
+ * After "pause the call", the voice gets this long to say "Paused…" before the line is suspended: its answer may wait
+ * QUIET_MS for the person to stop (turnGate.ts), then needs about as long as "Ending the call." to be said.
+ */
+export const COMMAND_PAUSE_GRACE_MS = QUIET_MS + COMMAND_END_GRACE_MS;
+
+/** A paused call ends after this long (Dec 24 2026): the idle hang-up does not apply while paused. */
+export const PAUSED_MAX_MS = 4 * 60 * 60_000;
 
 /** After a delegation, wait this long for the transcript of what was just said to arrive. */
 const TRANSCRIPT_SETTLE_MS = 600;
@@ -52,7 +67,7 @@ export const REATTACH_DELAYS_MS = [1_000, 2_000, 4_000];
 const SEEN_EVENTS_MAX = 500;
 
 /** After `session.close`, the socket is dropped this long later if OpenAI has not closed it. */
-const CLOSE_GRACE_MS = 3_000;
+export const CLOSE_GRACE_MS = 3_000;
 
 export interface VoiceCallDeps {
   sideband: Sideband;
@@ -65,6 +80,13 @@ export interface VoiceCallDeps {
   asksPerMinute?: number;
   /** The sessions this call may hear about (already filtered for the calling device). */
   sessions(): DigestSession[];
+  /**
+   * A session call (Dec 24 2026): every session the caller can see, for one read-only line in the digest about the
+   * others (digest.ts othersLine). Never announced: changes are said only for `sessions()`.
+   */
+  others?(): DigestSession[];
+  /** The called session's id, left out of that line. */
+  calledSessionId?: string;
   /** voiceContext.ts: what the Voice central is told with these words (sessions, skills, how to act); '' for nothing. */
   briefing?(request: string): string;
   onSessionsChanged(listener: () => void): () => void;
@@ -91,6 +113,8 @@ export interface VoiceCallDeps {
   finishedQuietMs?: number;
   now?: () => number;
   idleMs?: number;
+  /** Test seam for PAUSED_MAX_MS. */
+  pausedMaxMs?: number;
   /** Test seam for REATTACH_DELAYS_MS. */
   reattachDelaysMs?: readonly number[];
 }
@@ -115,6 +139,12 @@ export interface VoiceCall {
   detach(id: string): boolean;
   /** What the next question will carry. */
   pending(): readonly CallAttachment[];
+  /**
+   * Pauses (the line is suspended, updates are held) or resumes (the line comes back, one catch-up note is said) the
+   * call (Dec 24 2026). Settles once done; a resume that can't reopen the line ends the call ('connection_lost').
+   */
+  setPaused(paused: boolean): Promise<void>;
+  pauseState(): { paused: boolean; pausedAt: number | null };
 }
 
 /** Replies kept per call; older ones are dropped. */
@@ -165,8 +195,25 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
     if (active) sb.send({ ...event, event_id: `aasc_${(seq += 1)}` });
   };
 
-  /** Say an update now, or once the person has finished their turn (turnGate.ts). */
+  // ---- pause (Dec 24 2026) ----
+  let paused = false;
+  let pausedAt: number | null = null;
+  /** What this call would have said while paused, for its one catch-up note (bounded: holdWhilePaused). */
+  let pausedHeld: TurnUpdate[] = [];
+  /** Remote answers that arrived while paused: the Voice central reads them once the call is back, not before. */
+  let pausedRemote: RemoteAskEnd[] = [];
+  let pausedTimer: ReturnType<typeof setTimeout> | undefined;
+  let pauseGraceTimer: ReturnType<typeof setTimeout> | undefined;
+  let resuming: Promise<void> | null = null;
+  /** A pause asked for while a resume was still reopening the line. */
+  let pauseAfterResume = false;
+
+  /** Say an update now, or once the person has finished their turn (turnGate.ts); held while paused. */
   function say(update: TurnUpdate): void {
+    if (paused) {
+      pausedHeld = holdWhilePaused(pausedHeld, update);
+      return;
+    }
     sayAll(gate.push(update, now()));
   }
 
@@ -177,8 +224,17 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
     if (at !== null && active) gateTimer = setTimeout(() => sayAll(gate.due(now())), Math.max(0, at - now()));
   }
 
+  /** The status digest now; a session call's carries one line about the other sessions. */
+  function digestNow(): string {
+    const own = buildDigest(deps.sessions(), now());
+    const others = deps.others ? othersLine(deps.others(), deps.calledSessionId ?? '') : '';
+    return others ? `${own} ${others}` : own;
+  }
+
   function sendDigest(): void {
-    const digest = buildDigest(deps.sessions(), now());
+    // A suspended line has no use for it: aasc_status and a fresh line build the status at once (setStatusSource).
+    if (paused) return;
+    const digest = digestNow();
     if (digest === lastDigest) return;
     lastDigest = digest;
     send({ type: 'session.thinking.append', delegation_id: null, content: digest });
@@ -186,6 +242,7 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
 
   function armIdle(): void {
     clearTimeout(idleTimer);
+    if (paused) return;
     idleTimer = setTimeout(() => {
       log.info('voice', 'Hanging up a call that has been silent too long');
       end();
@@ -199,15 +256,25 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
     const changes = statusChanges(statuses, next);
     const quiet = deps.finishedQuietMs !== undefined
       && (busySince !== null || (answeredAt !== null && now() - answeredAt < deps.finishedQuietMs));
-    const { finished, finishedIds } = quiet ? { finished: [], finishedIds: [] } : changes;
-    const { needsUser } = changes;
+    const finishedIds = quiet ? [] : changes.finishedIds;
     statuses = new Map(next.map((s) => [s.sessionId, s.status]));
     sendDigest();
-    if (finished.length > 0 || needsUser.length > 0) say({ kind: 'status', finished, needsUser });
+    // Each session's alert level (alertSpeech.ts): never said, said at the next pause, or said first.
+    const rule = new Map<string, SpokenRule>(next.map((s) => [s.sessionId, s.spoken ?? 'pause']));
+    const titleOf = new Map(next.map((s) => [s.sessionId, s.title]));
+    const pick = (ids: readonly string[], want: SpokenRule): string[] =>
+      ids.filter((id) => rule.get(id) === want).map((id) => titleOf.get(id) ?? '');
+    for (const want of ['first', 'pause'] as const) {
+      const finished = pick(finishedIds, want);
+      const needsUser = pick(changes.needsUserIds, want);
+      if (finished.length > 0 || needsUser.length > 0) say({ kind: 'status', finished, needsUser, ...(want === 'first' ? { urgent: true } : {}) });
+    }
+    // A paused call asks for no summaries (summarize), so it skips reading which sessions it gave work to.
+    if (paused) return;
     const touched = touchedNow();
-    finishedIds.forEach((id, i) => {
-      if (touched.has(id)) summarize(finished[i], touched.get(id) ?? null);
-    });
+    for (const id of finishedIds) {
+      if (touched.has(id) && rule.get(id) !== 'never') summarize(titleOf.get(id) ?? '', touched.get(id) ?? null);
+    }
   }
 
   function touchedNow(): ReadonlyMap<string, string | null> {
@@ -221,12 +288,18 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
 
   /** Asks the Voice central what a session this call gave work to did and found, and says it (held while the person talks). */
   function summarize(title: string, taskId: string | null): void {
+    // A paused call asks the (paid) central nothing: its catch-up names the finished session instead.
+    if (paused) return;
     askAndSay((tag) => finishPrompt({ title, taskId, tag }));
   }
 
   /** A remote ask ended: an answer is read by the Voice central; anything else is said as it is. */
   function onRemoteAsk(end: RemoteAskEnd): void {
     if (!active) return;
+    if (end.state === 'answered' && paused) {
+      pausedRemote = [...pausedRemote, end].slice(-PAUSED_NOTES_KEPT);
+      return;
+    }
     if (end.state === 'answered') askAndSay((tag) => remoteAnswerPrompt(end, tag));
     else work = work.then(() => { if (active) say({ kind: 'note', content: remoteAskLine(end) }); });
   }
@@ -288,7 +361,7 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
       const command = voiceCommand(request);
       if (command !== null) {
         runCommand(command);
-        say({ kind: 'answer', delegationId, content: COMMAND_SPOKEN[command] });
+        say({ kind: 'answer', delegationId, content: COMMAND_SPOKEN[command], command: true });
         return;
       }
       const context = log_.recent(BRAIN_CONTEXT_MAX);
@@ -337,6 +410,9 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
     log.info('voice', `Spoken command on the call: ${command}`);
     if (command === 'pause') {
       control = 'pause';
+      // Paused here too (Dec 24 2026), once the voice has said so: nothing more is said or billed.
+      clearTimeout(pauseGraceTimer);
+      pauseGraceTimer = setTimeout(pauseNow, COMMAND_PAUSE_GRACE_MS);
       return;
     }
     // Time for the voice to say "Ending the call." first.
@@ -369,7 +445,7 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
         if (typeof event.delta !== 'string') return;
         const role = event.type === 'session.input_transcript.delta' ? 'user' : 'assistant';
         log_.add(role, event.delta, num(event.start_ms), num(event.end_ms, num(event.start_ms)));
-        if (role === 'user') {
+        if (role === 'user' && !paused) {
           armIdle();
           gate.heard(now());
           armCommandCheck();
@@ -395,6 +471,8 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
 
   function bindSideband(next: Sideband): void {
     sb = next;
+    // aasc_status answers at once even before the first digest arrives (Dec 24 2026).
+    next.setStatusSource?.(digestNow);
     sidebandUnsubs = [next.onEvent(onEvent), next.onClose(() => onSidebandLost(next))];
     next.ready.then(() => {
       if (!active || sb !== next) return;
@@ -447,6 +525,10 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
     clearTimeout(gateTimer);
     clearTimeout(commandTimer);
     clearTimeout(endTimer);
+    clearTimeout(pausedTimer);
+    clearTimeout(pauseGraceTimer);
+    pausedHeld = [];
+    pausedRemote = [];
     gate.clear();
     for (const u of [...unsubscribers, ...sidebandUnsubs]) u();
     sb.close();
@@ -458,6 +540,83 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
     ending = true;
     send({ type: 'session.close' });
     closeTimer = setTimeout(() => finish('close_requested'), CLOSE_GRACE_MS);
+  }
+
+  /** Suspends the line and holds everything said from now on, the updates waiting for a pause in speech included. */
+  function pauseNow(): void {
+    clearTimeout(pauseGraceTimer);
+    // Still reopening (and so still marked paused): pause again as soon as the line is back.
+    if (resuming) { pauseAfterResume = true; return; }
+    if (!active || paused) return;
+    paused = true;
+    pausedAt = now();
+    // The voice's own "Paused…" still waiting for a pause in speech is moot now: never part of the catch-up.
+    pausedHeld = gate.take()
+      .filter((u) => !(u.kind === 'answer' && u.command === true))
+      .reduce(holdWhilePaused, pausedHeld);
+    clearTimeout(gateTimer);
+    clearTimeout(idleTimer);
+    clearTimeout(pausedTimer);
+    pausedTimer = setTimeout(() => {
+      log.info('voice', 'Ending a call that stayed paused too long');
+      finish('paused_limit');
+    }, deps.pausedMaxMs ?? PAUSED_MAX_MS);
+    sb.suspend?.();
+  }
+
+  /** What a fresh line is told of this call, silently (geminiLive.ts seeds it with the digest too). */
+  const callContext = (): string => {
+    const earlier = log_.recent(BRAIN_CONTEXT_MAX);
+    return earlier ? `Earlier in this call: ${earlier}` : '';
+  };
+
+  /**
+   * Held status changes that still hold now: "needs the user" only while it still does, "finished" only while it is not
+   * busy again (review, Dec 24 2026). A session no longer listed is not said to need anyone.
+   */
+  function stillTrue(held: readonly TurnUpdate[]): TurnUpdate[] {
+    const status = new Map(deps.sessions().map((s) => [s.title, s.status]));
+    const needs = (t: string): boolean => status.get(t) === 'approval' || status.get(t) === 'input';
+    const busy = (t: string): boolean => ['working', 'prompting', 'connecting'].includes(status.get(t) ?? '');
+    return held.flatMap((u): TurnUpdate[] => {
+      if (u.kind !== 'status') return [u];
+      const kept = { ...u, finished: u.finished.filter((t) => !busy(t)), needsUser: u.needsUser.filter(needs) };
+      return kept.finished.length + kept.needsUser.length > 0 ? [kept] : [];
+    });
+  }
+
+  async function reopen(): Promise<void> {
+    try {
+      await (sb.resume?.(callContext) ?? Promise.resolve('resumed'));
+    } catch (err) {
+      log.warn('voice', `The paused call could not be resumed: ${err instanceof Error ? err.message : String(err)}`);
+      finish('connection_lost');
+      return;
+    }
+    if (!active) return;
+    paused = false;
+    pausedAt = null;
+    clearTimeout(pausedTimer);
+    const held = stillTrue(pausedHeld);
+    const remote = pausedRemote;
+    pausedHeld = [];
+    pausedRemote = [];
+    armIdle();
+    sendDigest();
+    const note = catchUpNote(held);
+    if (note) say({ kind: 'note', content: note });
+    for (const end of remote) onRemoteAsk(end);
+  }
+
+  function resumeNow(): Promise<void> {
+    clearTimeout(pauseGraceTimer);
+    pauseAfterResume = false;
+    if (!active || !paused) return resuming ?? Promise.resolve();
+    resuming ??= reopen().finally(() => {
+      resuming = null;
+      if (pauseAfterResume) pauseNow();
+    });
+    return resuming;
   }
 
   bindSideband(sb);
@@ -496,5 +655,13 @@ export function startVoiceCall(deps: VoiceCallDeps): VoiceCall {
     },
     detach: (id) => active && added.remove(id),
     pending: () => added.items(),
+    setPaused(next) {
+      if (next) {
+        pauseNow();
+        return Promise.resolve();
+      }
+      return resumeNow();
+    },
+    pauseState: () => ({ paused, pausedAt }),
   };
 }

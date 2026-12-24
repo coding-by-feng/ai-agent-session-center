@@ -15,10 +15,17 @@
  * this build knows. Contract v1 is additive, so a key the backend adds later is dropped, never passed on and
  * never a failure; a known field of the wrong shape refuses the whole answer. The backend's own words never
  * cross the boundary.
+ *
+ * `fp` (Dec 24 2026, encrypted-only access): the computer's TLS pin (lanTls.ts), so another device of the account
+ * can dial its home-network or public address over https and check the certificate. Optional both ways: a
+ * backend from before it refuses a body that names it (400, its schema is strict; machineDirectoryPublisher.ts
+ * then publishes without it), and lists none. A pin of the wrong shape reads as absent rather than refusing the
+ * list: absent is the safe reading of a pin (no https to that address without pairing again).
  */
 import { z } from 'zod';
 import { isPrivateLanAddress, isPublicAddress, isTailnetAddress } from '../networkInfo.js';
 import { CloudError, type CloudClient } from './types.js';
+import { FINGERPRINT_RE } from '../lanTls.js';
 
 /** The backend never lists more (its MACHINES_LIST_MAX). */
 export const MACHINES_LIST_MAX = 50;
@@ -38,12 +45,16 @@ const PublicAddress = z.string().refine(isPublicAddress);
 /** A short lower-case word (macos, lite, …): shown, never acted on, so a value added later still lists. */
 const Word = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/);
 
+/** A TLS pin: SHA-256 of the certificate's DER bytes, 64 lower-case hex. */
+const Fingerprint = z.string().regex(FINGERPRINT_RE);
+
 const PathsSchema = z.object({
   lan: LanAddress.nullable(),
   tailnet: TailnetAddress.nullable(),
   public: PublicAddress.nullable(),
   port: Port,
   updatedAt: z.iso.datetime(),
+  fp: Fingerprint.nullable().optional().catch(undefined),
 });
 
 const MachineSchema = z.object({
@@ -71,6 +82,7 @@ const PublishInputSchema = z
     tailnet: TailnetAddress.nullable().optional(),
     public: PublicAddress.nullable().optional(),
     port: Port,
+    fp: Fingerprint.nullable().optional(),
   })
   .strict()
   .refine((input) => Boolean(input.lan ?? input.tailnet ?? input.public));
@@ -79,6 +91,8 @@ export interface MachinePathsInput {
   tailnet?: string | null;
   public?: string | null;
   port: number;
+  /** This computer's TLS pin; null or absent while it serves no HTTPS. */
+  fp?: string | null;
 }
 
 const TicketInputSchema = z.object({ machineId: Uuid, clientKey: z.string().regex(MACHINE_KEY_RE) }).strict();
@@ -174,12 +188,13 @@ export async function publishMachinePaths(
   const parsed = PublishInputSchema.safeParse(input);
   if (!parsed.success) throw new CloudError('invalid_input', 'Invalid addresses or port for this computer.', 400);
   // Rebuilt field by field: the body is these and nothing else.
-  const { lan, tailnet, public: publicAddress, port } = parsed.data;
+  const { lan, tailnet, public: publicAddress, port, fp } = parsed.data;
   const body = {
     ...(lan ? { lan } : {}),
     ...(tailnet ? { tailnet } : {}),
     ...(publicAddress ? { public: publicAddress } : {}),
     port,
+    ...(fp ? { fp } : {}),
   };
   const data = await client.request<unknown>('PUT', '/v1/machines/self', body, signal);
   const result = z.object({ updatedAt: z.iso.datetime() }).safeParse(data);

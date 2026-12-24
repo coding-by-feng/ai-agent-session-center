@@ -2,7 +2,7 @@
 // (server/mcp/tools/sessionEnd.ts, P5 Task 4). All four are `destructive`: `confirm` names the target (`resolveTarget`),
 // asks the ending rails (`ctx.mayEnd`, P5-8), runs the tool's own checks, then decides the card:
 //   interrupt  none on the caller's own worker; refused before any card when nothing runs, or the turn is its own task
-//   restart    none for the caller's own idle worker (ownIdle.ts, P5-4); the relaunch rule and the cap first (P5-9)
+//   restart    none for the caller's own idle worker (ownIdle.ts, P5-4); the relaunch rule first (P5-9); no mode cap
 //   kill       always asks (P5-5); refused before any card when AASC cannot tell which process is the session's (P5-6)
 //   close      none for the caller's own idle worker; a pinned card asks
 // `run` asks the rails again; an exempt call whose card needs asking by then is INVALID (`allowedByPerson` false). The
@@ -499,12 +499,11 @@ describe('the fingerprints (P5-3, P5-34)', () => {
 });
 
 describe('session_restart', () => {
-  it('restart of a bypass card by a default central is DENIED', async () => {
-    const w = world({ own: false, card: worker({ permissionMode: 'bypassPermissions' }) });
-    const e = await refusal(confirmOf(w, 'session_restart'));
-
-    expect(e.code).toBe('DENIED');
-    expect(w.client.calls).toEqual([]);
+  it('restart of a bypass card by a default central is asked for and runs: it keeps its own mode (no cap since Dec 24 2026)', async () => {
+    const w = world({ own: false, allowed: true, card: worker({ permissionMode: 'bypassPermissions', startupCommand: 'claude --dangerously-skip-permissions' }) });
+    expect(await confirmOf(w, 'session_restart')).not.toBeNull();
+    await runOf(w, 'session_restart');
+    expect(w.client.calls.find((c) => c.path.endsWith('/restart-terminal'))?.body).toEqual({ confirm: true });
   });
 
   it('restart of a card whose stored command fails the relaunch rule is INVALID', async () => {
@@ -516,13 +515,13 @@ describe('session_restart', () => {
     expect(w.client.calls).toEqual([]);
   });
 
-  it('restart of a bare Codex card on a loose config is DENIED before the person is asked; a pinned one carries its mode', async () => {
+  it('restart of a bare Codex card on a loose config runs pinned as the config makes it run; a pinned one carries its mode', async () => {
     const loose = { sandbox: 'danger-full-access', approval: 'never', network: false, extraRoots: false, reviewer: 'user' } as const;
     const bare = world({ own: false, allowed: true, centralMode: 'auto', card: worker({ cliSource: 'codex', startupCommand: 'codex' }) });
     seam.open = { ...(seam.open as object), codexConfig: async () => loose };
-    expect((await refusal(confirmOf(bare, 'session_restart'))).code).toBe('DENIED');
-    expect((await refusal(runOf(bare, 'session_restart'))).code).toBe('DENIED');
-    expect(bare.client.calls.filter((c) => c.method === 'POST')).toEqual([]);
+    expect(await confirmOf(bare, 'session_restart')).not.toBeNull();
+    await runOf(bare, 'session_restart');
+    expect(bare.client.calls.find((c) => c.path.endsWith('/restart-terminal'))?.body).toEqual({ confirm: true, codex: loose });
 
     const pinned = world({ own: false, allowed: true, card: worker({ cliSource: 'codex', startupCommand: 'codex -s read-only -a on-request' }), routes: { [`POST /sessions/${ID}/restart-terminal`]: ok({ ok: true, terminalId: 'term-r' }) } });
     seam.open = { ...(seam.open as object), codexConfig: async () => loose };

@@ -61,4 +61,24 @@ describe('watchAsks', () => {
     await vi.advanceTimersByTimeAsync(1_000);
     expect(heard.map((h) => h.state)).toEqual(['no-answer']);
   });
+
+  // Dec 24 2026: with several calls on one Voice central, each hears only the asks made during its own questions.
+  it('leaves an ask the watcher does not accept to the call it belongs to', async () => {
+    stop();
+    const mine: AskOutcome[] = [];
+    const theirs: AskOutcome[] = [];
+    const stopMine = watchAsks('voice', 0, (o) => mine.push(o), { access: () => access, get, now: () => clock, pollMs: 1_000, accept: (at) => at < 2_000 });
+    const stopTheirs = watchAsks('voice', 0, (o) => theirs.push(o), { access: () => access, get, now: () => clock, pollMs: 1_000, accept: (at) => at >= 2_000 });
+    clock = 1_500;
+    ask('ask-mine0000');
+    clock = 2_500;
+    ask('ask-theirs00');
+    clock += ASK_WATCH_GRACE_MS;
+    state = 'answered';
+    await vi.advanceTimersByTimeAsync(2_000);
+    stopMine();
+    stopTheirs();
+    expect(mine.map((o) => o.key)).toEqual(['ask-mine0000']);
+    expect(theirs.map((o) => o.key)).toEqual(['ask-theirs00']);
+  });
 });

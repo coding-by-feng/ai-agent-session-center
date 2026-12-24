@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildDigest, statusChanges, DIGEST_MAX, type DigestSession } from '../../server/voice/digest.js';
+import { buildDigest, othersLine, statusChanges, DIGEST_MAX, OTHERS_MAX, type DigestSession } from '../../server/voice/digest.js';
 
 const NOW = Date.UTC(2026, 10, 15, 7, 0, 0);
 const s = (over: Partial<DigestSession>): DigestSession => ({
@@ -63,12 +63,44 @@ describe('statusChanges', () => {
       s({ sessionId: 'c', title: 'C', status: 'waiting' }),
       s({ sessionId: 'd', title: 'D', status: 'working' }),
     ];
-    expect(statusChanges(prev, next)).toEqual({ finished: ['A'], finishedIds: ['a'], needsUser: ['B'] });
+    expect(statusChanges(prev, next)).toEqual({ finished: ['A'], finishedIds: ['a'], needsUser: ['B'], needsUserIds: ['b'] });
   });
 
   it('ignores centrals and sessions it never saw', () => {
     const prev = new Map([['a', 'working']]);
     const next = [s({ sessionId: 'a', isCentral: true, status: 'waiting' }), s({ sessionId: 'z', status: 'waiting' })];
-    expect(statusChanges(prev, next)).toEqual({ finished: [], finishedIds: [], needsUser: [] });
+    expect(statusChanges(prev, next)).toEqual({ finished: [], finishedIds: [], needsUser: [], needsUserIds: [] });
+  });
+});
+
+describe('statusChanges ids (Dec 24 2026)', () => {
+  it('gives the ids of sessions that now need the user, in order', () => {
+    const prev = new Map([['a', 'working'], ['b', 'working']]);
+    const next = [
+      { sessionId: 'a', title: 'A', status: 'approval', lastActivityAt: 0, isCentral: false },
+      { sessionId: 'b', title: 'B', status: 'input', lastActivityAt: 0, isCentral: false },
+    ];
+    expect(statusChanges(prev, next).needsUserIds).toEqual(['a', 'b']);
+  });
+});
+
+describe('othersLine (a session call\'s view of the rest, Dec 24 2026)', () => {
+  const s = (id: string, status: string, title = id, isCentral = false) => ({ sessionId: id, title, status, lastActivityAt: 0, isCentral });
+
+  it('counts the other open sessions and names those that need the user, never the called one', () => {
+    const line = othersLine([
+      s('me', 'approval', 'build-fix'), s('a', 'working'), s('b', 'prompting'), s('c', 'input', 'api-tests'),
+      s('d', 'ended'), s('central', 'working', 'Voice', true), s('e', 'idle'),
+    ], 'me');
+    expect(line).toBe('Other sessions (for reference; this call works only with its own session): 4 open, 2 working, 1 needs the user: "api-tests".');
+  });
+
+  it('is empty when no other session is open', () => {
+    expect(othersLine([s('me', 'working')], 'me')).toBe('');
+  });
+
+  it('stays short with many sessions waiting', () => {
+    const many = Array.from({ length: 50 }, (_, i) => s(`x${i}`, 'approval', `session number ${i}`));
+    expect(othersLine(many, 'me').length).toBeLessThanOrEqual(OTHERS_MAX);
   });
 });

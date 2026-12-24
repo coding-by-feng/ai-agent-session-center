@@ -35,7 +35,21 @@ export type SessionResult =
    *  dropped; otherwise it doesn't know the key (DEVICE_UNKNOWN), and the failed proof cost a login-limit strike. */
   | { status: 'revoked'; verified?: boolean }
   | { status: 'unreachable' }
-  | { status: 'error'; message: string };
+  /** `tlsRequired`: the Mac refused plain HTTP (426 TLS_REQUIRED, Dec 24 2026): not offline; this path needs a pin. */
+  | { status: 'error'; message: string; tlsRequired?: true };
+
+/** What the phone says when a Mac answered 426 TLS_REQUIRED, or holds no pin for its home network. */
+export const TLS_REQUIRED_TEXT = 'This computer accepts only encrypted connections. Pair again to connect securely.';
+
+/**
+ * The Mac's connection-level refusal of plain HTTP from the LAN or the internet (server: 426 + `{ code: 'TLS_REQUIRED' }`,
+ * WebSocket upgrades too): either sign counts, since a native layer may not hand back the body or the status intact.
+ */
+export function isTlsRequired(res: HttpResponse | null | undefined): boolean {
+  return res?.status === 426 || errorCode(res?.data) === 'TLS_REQUIRED';
+}
+
+class TlsRequiredError extends Error {}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -43,6 +57,7 @@ export async function pairWithMac(
   http: HttpClient, origin: string, link: PairingLink, label: string, platform: 'ios' | 'android',
 ): Promise<MacPairing> {
   const res = await http.post(`${origin}/api/mobile/pair`, { code: link.macCode, label, platform });
+  if (isTlsRequired(res)) throw new Error(TLS_REQUIRED_TEXT);
   if (res.status !== 201) {
     const reason = field(res.data, ['code']);
     throw new Error(reason === 'INVALID_PAIRING_CODE' ? 'The pairing code expired. Show a new QR on your Mac.' : `Pairing failed (${res.status})`);
@@ -145,7 +160,7 @@ function sameHex(a: string, b: string): boolean {
  */
 export async function verifyMac(http: HttpClient, origin: string, creds: MacCredentials): Promise<boolean> {
   const nonce = randomNonce();
-  const { hostname, port } = new URL(origin);
+  const { hostname, port, protocol } = new URL(origin);
   let res: HttpResponse;
   try {
     const tag = await deviceProof(creds.deviceToken, `${WHO_TAG_PREFIX}${nonce}`);
@@ -155,7 +170,7 @@ export async function verifyMac(http: HttpClient, origin: string, creds: MacCred
   }
   const proof = field(res.data, ['data', 'proof']);
   if (res.status !== 200 || typeof proof !== 'string' || !/^[0-9a-f]{64}$/.test(proof)) return false;
-  return sameHex(proof, await deviceProof(creds.deviceToken, `${MAC_PROOF_PREFIX}${nonce}:${hostname}:${port || '80'}`));
+  return sameHex(proof, await deviceProof(creds.deviceToken, `${MAC_PROOF_PREFIX}${nonce}:${hostname}:${port || (protocol === 'https:' ? '443' : '80')}`));
 }
 
 /** How long opening a Mac waits for its Tailscale address (POST /api/mobile/paths, AASC-60) before going on without it. */
@@ -221,6 +236,7 @@ const SIGN_IN_NONCE = /^[A-Za-z0-9_-]{16,64}$/;
 /** Ask the Mac for a nonce and answer it: the body for /session or /unpair. */
 async function provenRequest(http: HttpClient, origin: string, creds: MacCredentials): Promise<{ deviceId: string; nonce: string; proof: string }> {
   const challenge = await http.post(`${origin}/api/mobile/challenge`, { deviceId: creds.deviceId });
+  if (isTlsRequired(challenge)) throw new TlsRequiredError();
   const nonce = field(challenge.data, ['data', 'nonce']);
   if (challenge.status !== 200 || typeof nonce !== 'string' || !SIGN_IN_NONCE.test(nonce)) throw new Error(`Challenge failed (${challenge.status})`);
   return { deviceId: creds.deviceId, nonce, proof: await deviceProof(creds.deviceToken, nonce) };
@@ -231,9 +247,10 @@ export async function openSession(http: HttpClient, origin: string, creds: MacCr
   let res: HttpResponse;
   try {
     res = await http.post(`${origin}/api/mobile/session`, await provenRequest(http, origin, creds));
-  } catch {
-    return { status: 'unreachable' };
+  } catch (err) {
+    return err instanceof TlsRequiredError ? { status: 'error', message: TLS_REQUIRED_TEXT, tlsRequired: true } : { status: 'unreachable' };
   }
+  if (isTlsRequired(res)) return { status: 'error', message: TLS_REQUIRED_TEXT, tlsRequired: true };
   if (res.status === 200) {
     const token = field(res.data, ['data', 'token']);
     return typeof token === 'string' ? { status: 'ok', token } : { status: 'error', message: 'Unexpected answer' };

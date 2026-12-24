@@ -31,6 +31,9 @@ beforeEach(() => useUiStore.setState({ cardDisplayMode: 'compact' }));
 const { KNOWN_PROJECTS } = vi.hoisted(() => ({ KNOWN_PROJECTS: [] as string[] }));
 // The disk chip reads its own route (DiskChip.test.tsx); here it would add fetches the call counts below don't expect.
 vi.mock('./DiskChip', () => ({ default: () => null }));
+// The rail tag cloud (Dec 24 2026) repeats every room's name as a chip; these tests read room frames by their names.
+// Its own tests: RailTagCloud.test.tsx and SessionSwitcher.railTags.test.tsx.
+vi.mock('./RailTagCloud', () => ({ default: () => null }));
 vi.mock('@/hooks/useKnownProjects', () => ({ useKnownProjects: () => KNOWN_PROJECTS }));
 const sendProceed = vi.fn<(id: string) => Promise<boolean>>(async () => true);
 vi.mock('@/lib/chat/sendProceed', () => ({ sendProceed: (id: string) => sendProceed(id) }));
@@ -1926,17 +1929,24 @@ describe('SessionSwitcher — built-in PINNED frame', () => {
     expect(framesOf(container)[0]).toBe(pinnedOf(container));
   });
 
-  // The rail's last row is View · + · folder · Pinned room … minimize · «, in 213px.
-  // With the View trigger's sliders icon it came out 6px wide and « wrapped onto a
-  // line of its own, so the rail's trigger is the word and its chevron.
-  it('makes room in the rail: the View trigger drops its leading icon there, not in the top bar', () => {
-    const viewTriggerIcons = () => screen.getByRole('button', { name: /^View:/ }).querySelectorAll('svg').length;
+  // The rail heading `Sessions 📞N 🔔 VIEW +` (Dec 24 2026): in a narrow rail (a container query on the heading,
+  // below ~300px) the View trigger is its icon alone, so "Sessions" shows whole at the default 230px; wider, it is the
+  // word and its chevron. Both parts are in the DOM and CSS picks one (SessionSwitcher.railHeading.css.test.ts); the
+  // name (aria-label) and the description (title) are the same either way. The top bar keeps icon, word and chevron.
+  it('the rail View trigger carries an icon-only form for a narrow rail, and keeps its name and description', () => {
+    const trigger = () => screen.getByRole('button', { name: /^View:/ });
     const { unmount } = renderSwitcher();
-    expect(viewTriggerIcons()).toBe(1); // the chevron
+    const icon = trigger().querySelector('[class*="railViewIcon"]');
+    const word = trigger().querySelector('[class*="railViewWord"]');
+    expect(icon?.querySelector('svg')).toBeTruthy();
+    expect(icon?.getAttribute('aria-hidden')).toBe('true');
+    expect(word?.textContent).toBe('View');
+    expect(trigger().getAttribute('title')).toMatch(/Grouping/);
     unmount();
     useUiStore.setState({ navPosition: 'top' });
     renderSwitcher();
-    expect(viewTriggerIcons()).toBe(2);
+    expect(trigger().querySelector('[class*="railViewIcon"]')).toBeNull();
+    expect(trigger().querySelectorAll('svg').length).toBe(2); // the leading icon and the chevron
   });
 
   // The strip renders in a popped-out session window too, and so does PINNED,

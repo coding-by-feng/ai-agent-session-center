@@ -24,6 +24,7 @@ import { browserAudioEnv } from './voiceAudio.js';
 import { createCallWiring, openCallLine } from './callWiring.js';
 import { allowedOrigins, allowedPins, LAST_MAC_KEY, loadMacs, loadUnknownTwins, saveMacs, saveUnknownTwins, withMac, type SavedMac } from './savedMacs.js';
 import { pairNewMac, probeWith, SESSION_COOKIE_MAX_AGE, signInAndOpen, unpairMac, type OpenOutcome } from './shellFlows.js';
+import { TLS_REQUIRED_TEXT } from './pairingClient.js';
 import { reachOne, reachTargets, type Reach } from './macReach.js';
 import { listableMacs, loadMacSessions, loadMacSessionsFully, needsYou, refusalKey, withinListTime, type MacSessions } from './allSessions.js';
 import { deepLinkPath } from './notificationTap.js';
@@ -615,7 +616,7 @@ export function createShellApp(
         show(homeScreen(REVOKED_TEXT[out.why](mac.name)));
         return;
       case 'offline':
-        show({ name: 'offline', macId: mac.id, back, reauth, tried: out.tried, message: null });
+        show({ name: 'offline', macId: mac.id, back, reauth, tried: out.tried, message: out.insecure ? TLS_REQUIRED_TEXT : null, insecure: out.insecure === true });
         return;
       case 'error':
         show({ name: 'offline', macId: mac.id, back, reauth, tried: [], message: out.message });

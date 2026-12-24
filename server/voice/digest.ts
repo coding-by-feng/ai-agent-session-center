@@ -5,6 +5,12 @@
 // The caller passes only the sessions the calling device may see (sessionVisibility.ts): a phone hears only shared
 // sessions, the same rule as every other remote read.
 
+/**
+ * Whether a call says a change of this session aloud (Dec 24 2026, from its alert level, alertSpeech.ts): never (a
+ * hint on screen only), at the next pause in the person's speech (turnGate.ts), or first among what is held.
+ */
+export type SpokenRule = 'never' | 'pause' | 'first';
+
 /** What the digest reads of a session. */
 export interface DigestSession {
   sessionId: string;
@@ -13,6 +19,8 @@ export interface DigestSession {
   lastActivityAt: number;
   /** Central sessions (the Voice central among them) are left out: they are the backend, not the work. */
   isCentral: boolean;
+  /** How a call announces its changes; absent is 'pause' (every change said once the person stops). */
+  spoken?: SpokenRule;
 }
 
 /** The longest digest (a `session.thinking.append` holds at most 500 tokens). */
@@ -79,6 +87,8 @@ export interface StatusChanges {
   finishedIds: string[];
   /** Titles of sessions that now wait on an approval or a question. */
   needsUser: string[];
+  /** Their session ids, in the same order. */
+  needsUserIds: string[];
 }
 
 /** What changed since `prev` (session id → status) worth saying aloud. Sessions not in `prev` are skipped. */
@@ -86,15 +96,38 @@ export function statusChanges(prev: ReadonlyMap<string, string>, next: readonly 
   const finished: string[] = [];
   const finishedIds: string[] = [];
   const needsUser: string[] = [];
+  const needsUserIds: string[] = [];
   for (const s of next) {
     if (s.isCentral) continue;
     const before = prev.get(s.sessionId);
     if (before === undefined || before === s.status) continue;
-    if (NEEDS_USER.has(s.status) && !NEEDS_USER.has(before)) needsUser.push(s.title);
-    else if (s.status === 'waiting' && BUSY.has(before)) {
+    if (NEEDS_USER.has(s.status) && !NEEDS_USER.has(before)) {
+      needsUser.push(s.title);
+      needsUserIds.push(s.sessionId);
+    } else if (s.status === 'waiting' && BUSY.has(before)) {
       finished.push(s.title);
       finishedIds.push(s.sessionId);
     }
   }
-  return { finished, finishedIds, needsUser };
+  return { finished, finishedIds, needsUser, needsUserIds };
+}
+
+/** The longest "other sessions" line a session call's digest carries. */
+export const OTHERS_MAX = 300;
+
+/**
+ * A session call's one line about the rest (Dec 24 2026): how many other sessions the caller can see are open,
+ * working, and need them (named). Read-only context, so "is anything else waiting?" is answered without a central;
+ * the call still works only with its own session. '' when no other session is open.
+ */
+export function othersLine(sessions: readonly DigestSession[], calledId: string): string {
+  const open = sessions.filter((s) => s.sessionId !== calledId && s.status !== 'ended' && !s.isCentral);
+  if (open.length === 0) return '';
+  const working = open.filter((s) => BUSY.has(s.status) || s.status === 'connecting').length;
+  const needs = open.filter((s) => NEEDS_USER.has(s.status)).map((s) => `"${short(s.title)}"`);
+  const head = 'Other sessions (for reference; this call works only with its own session): ';
+  const counts = [`${open.length} open`, ...(working > 0 ? [`${working} working`] : [])];
+  const needsPart = needs.length > 0 ? `, ${needs.length} ${needs.length === 1 ? 'needs' : 'need'} the user: ` : '';
+  const room = OTHERS_MAX - head.length - counts.join(', ').length - needsPart.length - 1;
+  return `${head}${counts.join(', ')}${needsPart}${needs.length > 0 ? listWithin(needs, Math.max(room, 20)) : ''}.`.slice(0, OTHERS_MAX);
 }

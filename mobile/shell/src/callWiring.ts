@@ -9,7 +9,7 @@ import type { CallAudio, CallLayer, ShellDeps } from './native.js';
 import { readMacCredentials, type SavedMac } from './savedMacs.js';
 import type { Actions, Screen } from './ui/screen.js';
 import {
-  addCentralReplies, addTranscript, callBubble, callEventEffect, centralOnScreen, CALL_MESSAGES, pageOn, requestCall, requestEnd, requestProgress, type CallLine, type CallSession,
+  addCentralReplies, addTranscript, callBubble, callEventEffect, centralOnScreen, CALL_MESSAGES, pageOn, requestCall, requestEnd, requestPause, requestProgress, type CallLine, type CallSession,
 } from './voiceCall.js';
 import { CallAudioError, createCallAudio, type AudioEnv, type CallAudioLine } from './voiceAudio.js';
 import { pinFor } from './connectionPlan.js';
@@ -129,6 +129,7 @@ export function createCallWiring(host: CallHost): CallWiring {
     if (!began || s.name !== 'call' || s.phase !== 'live' || s.paused) return;
     rtc?.setPaused(true);
     update({ paused: true });
+    tellPause(true);
   });
   // The ongoing-call notification's End.
   audio?.onEnd(() => {
@@ -272,6 +273,14 @@ export function createCallWiring(host: CallHost): CallWiring {
         update({ central: centralOnScreen(progress.central, host.now()), tasks: progress.tasks, lines: [...merged.lines], ...(editsAtRead === localEdits ? { pending: progress.pending } : {}) });
       });
     }, PROGRESS_POLL_MS);
+  }
+
+  /**
+   * Pause / Resume reach the Mac too (Dec 24 2026), so a paused call stops billing there. Not for a spoken "pause the
+   * call": the Mac pauses that one itself once the voice has said so, and a POST would cut the voice off.
+   */
+  function tellPause(paused: boolean): void {
+    if (live) void requestPause(host.requester, live.line, live.callId, paused);
   }
 
   /** Leave the call screen for the Mac's page: where the page over the call was, else where the call started. */
@@ -420,6 +429,7 @@ export function createCallWiring(host: CallHost): CallWiring {
         if (s.name !== 'call' || s.phase !== 'live') return;
         rtc?.setPaused(!s.paused);
         update({ paused: !s.paused });
+        tellPause(!s.paused);
       },
       toggleMinimize: () => {
         const s = host.screen();

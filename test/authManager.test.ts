@@ -18,6 +18,7 @@ import {
   getTokenDeviceId,
   refreshToken,
   revokeTokensForDevice,
+  revokeExposedToken,
   bearerSession,
   checkLoginRateLimit,
   recordLoginAttempt,
@@ -29,6 +30,27 @@ import {
 describe('authManager', () => {
   afterEach(() => {
     stopTokenCleanup();
+  });
+
+  describe('revokeExposedToken (a session token seen in clear on plain HTTP, Dec 24 2026)', () => {
+    it('ends that token and every token of its sign-in, refreshed ones included', () => {
+      const leaked = createToken('phone-1');
+      const other = createToken('phone-2');
+      const renewed = refreshToken(createToken('phone-3'))!;
+      const sibling = refreshToken(leaked)!; // the same sign-in, refreshed after the leak
+      expect(validateToken(sibling)).toBe(true);
+      expect(revokeExposedToken(sibling)).toBe(true);
+      expect(validateToken(sibling)).toBe(false);
+      expect(validateToken(other)).toBe(true);
+      expect(validateToken(renewed)).toBe(true);
+    });
+
+    it('answers false for a token it never issued, and changes nothing', () => {
+      const kept = createToken();
+      expect(revokeExposedToken('not-a-token')).toBe(false);
+      expect(revokeExposedToken('')).toBe(false);
+      expect(validateToken(kept)).toBe(true);
+    });
   });
 
   describe('hashPassword', () => {

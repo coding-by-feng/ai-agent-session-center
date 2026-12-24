@@ -155,6 +155,18 @@ describe('listAccountMachines', () => {
     await expect(listAccountMachines(f.cloud.client)).resolves.toEqual([MACHINE]);
   });
 
+  it('passes a computer\'s TLS pin (paths.fp) through, and reads one of the wrong shape as absent', async () => {
+    const FP = 'ab'.repeat(32);
+    const pinned = { ...MACHINE, paths: { ...MACHINE.paths, fp: FP } };
+    const f = await connected(ok({ machines: [pinned, SELF_MACHINE] }));
+    await expect(listAccountMachines(f.cloud.client)).resolves.toEqual([pinned, SELF_MACHINE]);
+    for (const bad of ['AB'.repeat(32), 'ab'.repeat(31), 7, null]) {
+      const g = await connected(ok({ machines: [{ ...MACHINE, paths: { ...MACHINE.paths, fp: bad } }] }));
+      const [machine] = await listAccountMachines(g.cloud.client);
+      expect(machine.paths?.fp ?? null, String(bad)).toBeNull();
+    }
+  });
+
   it('leaves out a computer whose relation this build does not know (groups come later)', async () => {
     const f = await connected(ok({ machines: [{ ...MACHINE, relation: 'group' }, SELF_MACHINE] }));
     await expect(listAccountMachines(f.cloud.client)).resolves.toEqual([SELF_MACHINE]);
@@ -217,7 +229,17 @@ describe('publishMachinePaths', () => {
     expect(f.calls[0].body).toEqual({ lan: '10.0.0.5', tailnet: '100.64.0.1', public: '45.63.31.79', port: 8443 });
   });
 
+  it('sends this computer\'s TLS pin as fp when it has one', async () => {
+    const f = await connected(ok({ updatedAt: AT }));
+    const fp = 'cd'.repeat(32);
+    await publishMachinePaths(f.cloud.client, { lan: '192.168.1.57', port: 3333, fp });
+    expect(f.calls[0].body).toEqual({ lan: '192.168.1.57', port: 3333, fp });
+    await publishMachinePaths(f.cloud.client, { lan: '192.168.1.57', port: 3333, fp: null });
+    expect(f.calls[1].body).toEqual({ lan: '192.168.1.57', port: 3333 });
+  });
+
   it.each([
+    ['a pin that is not 64 lower-case hex', { lan: '192.168.1.57', port: 3333, fp: 'AB'.repeat(32) }],
     ['no address at all', { port: 3333 }],
     ['only null addresses', { lan: null, tailnet: null, public: null, port: 3333 }],
     ['a public address as the home-network one', { lan: '45.63.31.79', port: 3333 }],

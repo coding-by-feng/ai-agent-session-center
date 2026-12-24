@@ -14,8 +14,11 @@ import { describe, it, expect, vi, beforeAll, beforeEach, afterAll, afterEach } 
 import { readFileSync, statSync, existsSync, writeFileSync, symlinkSync, readdirSync, rmSync } from 'fs';
 import { join } from 'path';
 import { networkInterfaces } from 'os';
+import { createHash } from 'crypto';
+import { request as httpsRequest } from 'https';
+import type { PeerCertificate } from 'tls';
 import { EventEmitter } from 'events';
-import type { Socket } from 'net';
+import { connect, type Socket } from 'net';
 import type { Request, Response } from 'express';
 import WebSocket from 'ws';
 import {
@@ -209,12 +212,57 @@ describe('authMiddleware and the owner token', () => {
 // 3. The real bundle
 // ---------------------------------------------------------------------------
 
-/** A non-loopback address of this machine, so a request to it arrives from a non-loopback peer. */
-function lanAddress(): string | null {
+/**
+ * A non-loopback address of this machine, so a request to it arrives from a non-loopback peer. Not a 100.64.0.0/10
+ * one: from this machine's own Tailscale address to itself, plain HTTP is allowed (plainHttpGate.ts).
+ */
+function lanAddresses(): string[] {
+  const found: string[] = [];
   for (const list of Object.values(networkInterfaces())) {
-    for (const a of list ?? []) if (a.family === 'IPv4' && !a.internal) return a.address;
+    for (const a of list ?? []) {
+      if (a.family !== 'IPv4' || a.internal) continue;
+      const [x, y] = a.address.split('.').map(Number);
+      if (x === 100 && y >= 64 && y <= 127) continue;
+      if (!found.includes(a.address)) found.push(a.address);
+    }
   }
-  return null;
+  return found;
+}
+function lanAddress(): string | null {
+  return lanAddresses()[0] ?? null;
+}
+
+/**
+ * Send `text` to host:port from this machine's other address `from`, and read the answer until the server closes.
+ * From a second address of this machine the peer differs from the address reached, as it would for another device.
+ */
+function rawFrom(from: string, host: string, port: number, text: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const socket = connect({ host, port, localAddress: from }, () => socket.write(text));
+    let got = '';
+    socket.on('data', (d) => (got += d.toString('latin1')));
+    socket.on('close', () => resolve(got));
+    socket.on('error', reject);
+  });
+}
+
+/** GET over the same-port HTTPS, trusting only the certificate in `certPem` (as a paired device trusts its pin). */
+function pinnedGet(url: string, certPem: string, headers: Record<string, string>): Promise<number> {
+  const pin = createHash('sha256').update(Buffer.from(certPem.replace(/-----[^-]+-----|\s/g, ''), 'base64')).digest('hex');
+  return new Promise((resolve, reject) => {
+    const req = httpsRequest(url, {
+      headers,
+      agent: false,
+      ca: certPem,
+      checkServerIdentity: (_host: string, cert: PeerCertificate) =>
+        createHash('sha256').update(cert.raw).digest('hex') === pin ? undefined : new Error('pin mismatch'),
+    }, (res) => {
+      res.resume();
+      resolve(res.statusCode ?? 0);
+    });
+    req.on('error', reject);
+    req.end();
+  });
 }
 
 describe('the bundle, started headless', () => {
@@ -303,10 +351,37 @@ describe('the bundle, started headless', () => {
   }, 60_000);
 
   const lan = lanAddress();
-  (lan ? it : it.skip)('refuses it from a non-loopback address', async () => {
-    const { box, port } = await boot();
-    const res = await fetch(`http://${lan}:${port}/api/sessions`, { headers: { authorization: `Bearer ${readToken(box.dataDir)}` } });
-    expect(res.status).toBe(401);
+  (lan ? it : it.skip)('refuses it from a non-loopback address, over plain HTTP to this machine’s own LAN address and over HTTPS', async () => {
+    const { box, port, run } = await boot();
+    // The start log says how other devices get in, and that a browser elsewhere on the home network can't.
+    expect(run.output()).toMatch(new RegExp(`Network: phones and computers pair by link or QR code, then connect encrypted \\([^)\\s]+:${port}\\)`));
+    expect(run.output()).toContain('Browsers on other machines are not supported over the home network; use this computer or Tailscale.');
+    expect(run.output()).not.toContain('devices trust it by its pin');
+    const headers = { authorization: `Bearer ${readToken(box.dataDir)}` };
+    // This machine reaching its own LAN address over plain HTTP reaches the app (Dec 24 2026), which still honours
+    // the owner token on loopback only.
+    expect((await fetch(`http://${lan}:${port}/api/sessions`, { headers })).status).toBe(401);
+    const certPem = readFileSync(join(box.dataDir, 'lan-tls-cert.pem'), 'utf8');
+    expect(await pinnedGet(`https://${lan}:${port}/api/sessions`, certPem, headers)).toBe(401);
+  }, 60_000);
+
+  const [lanTo, lanFrom] = lanAddresses();
+  (lanTo && lanFrom ? it : it.skip)('refuses plain HTTP from another address outright, and ends the session it carried in clear', async () => {
+    const { port, run } = await boot();
+    const login = await fetch(`http://127.0.0.1:${port}/api/auth/login`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: 'Aa1!aaaaaa' }),
+    });
+    const session = /auth_token=([^;]+)/.exec(login.headers.get('set-cookie') ?? '')?.[1] ?? '';
+    expect(session).not.toBe('');
+    const cookie = { cookie: `auth_token=${session}` };
+    expect((await fetch(`http://127.0.0.1:${port}/api/sessions`, { headers: cookie })).status).toBe(200);
+    // An old client on the network: its first plain request carries the session in clear.
+    const answer = await rawFrom(lanFrom!, lanTo!, port, `GET /api/sessions HTTP/1.1\r\nHost: ${lanTo}:${port}\r\nCookie: auth_token=${session}\r\n\r\n`);
+    expect(answer).toMatch(/^HTTP\/1\.1 426 /);
+    expect(answer).toContain('"code":"TLS_REQUIRED"');
+    // Anyone on the way could have read it: it no longer works, even from this machine.
+    expect((await fetch(`http://127.0.0.1:${port}/api/sessions`, { headers: cookie })).status).toBe(401);
+    expect(run.output()).not.toContain(session);
   }, 60_000);
 
   it('opens the WebSocket for a local owner, and closes it 4001 through the remote-only listener', async () => {

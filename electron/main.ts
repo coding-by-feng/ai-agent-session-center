@@ -13,7 +13,7 @@ import { closeRemoteRelays, registerRemoteRelayHandlers } from './ipc/remoteRela
 import { TREAT_AS_SECURE_SWITCH, pairedSecureOriginsValue } from './remote/remoteWindow.js'
 import { registerNotifyHandlers } from './ipc/notifyHandlers.js'
 import { initCrashLogger, logMainError } from './crashLogger.js'
-import { isInternalAppUrl } from './internalUrl.js'
+import { isInternalAppUrl, navigationTarget } from './internalUrl.js'
 import { desktopAppName, readDesktopEdition } from './edition.js'
 import { chooseLitePort, portMovedMessage, resolveServerPort } from './portPreflight.js'
 import { claimSingleInstance, revealRunningWindow } from './singleInstance.js'
@@ -245,6 +245,16 @@ function openInternalWindow(url: string): void {
  *  site that reached for `window.open('/project-browser?…')` used to escape the
  *  app and pop the user's default browser open on `http://localhost:<port>/…`. */
 function attachWindowOpenPolicy(win: BrowserWindow): void {
+  // Dec 24 2026: a preload window never shows another page (it would get electronAPI and the window key that signs
+  // the window in). Same-port navigations stay; other web addresses open in the system browser; the rest is dropped.
+  const guardNavigation = (event: { preventDefault: () => void }, url: string): void => {
+    const target = navigationTarget(url, originPort(win))
+    if (target === 'stay') return
+    event.preventDefault()
+    if (target === 'external') void shell.openExternal(url)
+  }
+  win.webContents.on('will-navigate', guardNavigation)
+  win.webContents.on('will-redirect', guardNavigation)
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (isInternalAppUrl(url, originPort(win))) {
       openInternalWindow(url)
@@ -545,7 +555,8 @@ app.whenReady().then(async () => {
   // Register IPC handlers first so renderer can call them on load
   registerSetupHandlers()
   registerAppHandlers()
-  registerRemoteHandlers()
+  // The window key signs the window in: only this app's own pages may get it (Vite's renderer port under electron:dev).
+  registerRemoteHandlers({ appPorts: () => [process.env.SERVER_PORT ?? '3333', ...(isDev ? ['3332'] : [])] })
   // Another computer's shared session in this window, over one socket per computer (Dec 3 2026). Full only.
   registerRemoteRelayHandlers()
   registerNotifyHandlers(() => mainWindowRef)

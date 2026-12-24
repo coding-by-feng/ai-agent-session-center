@@ -46,7 +46,7 @@ function setUp(over: {
   settings?: Partial<MachineAccountSettings> & { addresses?: Partial<MachineAccountSettings['addresses']> };
   /** Why no computer could connect here, when none could. */
   blocked?: 'pairing-off' | 'no-password' | null;
-  target?: { lan: string | null; tailnet: string | null; publicAddress?: string | null; port: number };
+  target?: { lan: string | null; tailnet: string | null; publicAddress?: string | null; port: number; tlsFingerprint?: string | null };
   remembered?: string | null;
   reply?: (call: Call, nth: number) => unknown;
 } = {}) {
@@ -96,6 +96,67 @@ function gate() {
 
 const PUT = (body: Record<string, unknown>): Call => ({ method: 'PUT', path: '/v1/machines/self', body });
 const DELETE: Call = { method: 'DELETE', path: '/v1/machines/self', body: undefined };
+
+const PIN = 'ef'.repeat(32);
+const invalidRequest = () => new CloudError('invalid_request', 'Invalid request', 400);
+
+describe('the TLS pin (encrypted-only access, Dec 24 2026)', () => {
+  it('publishes the pin as fp beside the addresses, and again when it changes', async () => {
+    const f = setUp({ target: { lan: LAN, tailnet: TAILNET, port: PORT, tlsFingerprint: PIN } });
+    await f.publisher.check();
+    expect(f.calls).toEqual([PUT({ lan: LAN, tailnet: TAILNET, port: PORT, fp: PIN })]);
+    await f.publisher.check();
+    expect(f.calls).toHaveLength(1); // nothing changed
+    f.state.target = { ...f.state.target, tlsFingerprint: 'aa'.repeat(32) };
+    await f.publisher.check();
+    expect(f.calls[1]).toEqual(PUT({ lan: LAN, tailnet: TAILNET, port: PORT, fp: 'aa'.repeat(32) }));
+  });
+
+  it('sends no fp with HTTPS off', async () => {
+    const f = setUp({ target: { lan: LAN, tailnet: TAILNET, port: PORT, tlsFingerprint: null } });
+    await f.publisher.check();
+    expect(f.calls).toEqual([PUT({ lan: LAN, tailnet: TAILNET, port: PORT })]);
+  });
+
+  it('falls back to the addresses alone for a backend that refuses fp (400), and stops sending it to that account', async () => {
+    const f = setUp({
+      target: { lan: LAN, tailnet: TAILNET, port: PORT, tlsFingerprint: PIN },
+      reply: (call) => {
+        if (call.method === 'PUT' && (call.body as { fp?: string }).fp) throw invalidRequest();
+        return call.method === 'PUT' ? { updatedAt: AT } : { withdrawn: true };
+      },
+    });
+    expect((await f.publisher.check()).state).toBe('published');
+    expect(f.calls).toEqual([
+      PUT({ lan: LAN, tailnet: TAILNET, port: PORT, fp: PIN }),
+      PUT({ lan: LAN, tailnet: TAILNET, port: PORT }),
+    ]);
+    // The next look sends nothing (published, unchanged), and a changed address goes without fp at once.
+    await f.publisher.check();
+    expect(f.calls).toHaveLength(2);
+    f.state.target = { ...f.state.target, lan: '192.168.1.58' };
+    await f.publisher.check();
+    expect(f.calls[2]).toEqual(PUT({ lan: '192.168.1.58', tailnet: TAILNET, port: PORT }));
+    // A sign-in or a saved setting (retryRefused) offers fp again: a backend updated since takes it.
+    await f.publisher.check({ retryRefused: true });
+    expect(f.calls[3]).toEqual(PUT({ lan: '192.168.1.58', tailnet: TAILNET, port: PORT, fp: PIN }));
+  });
+
+  it('keeps offering fp when the 400 was not about it (the body without fp is refused too)', async () => {
+    const f = setUp({ target: { lan: LAN, tailnet: TAILNET, port: PORT, tlsFingerprint: PIN }, reply: () => { throw invalidRequest(); } });
+    expect((await f.publisher.check()).state).toBe('failed');
+    expect(f.calls).toHaveLength(2);
+    f.state.reply = (call) => (call.method === 'PUT' ? { updatedAt: AT } : { withdrawn: true });
+    await f.publisher.check();
+    expect(f.calls[2]).toEqual(PUT({ lan: LAN, tailnet: TAILNET, port: PORT, fp: PIN }));
+  });
+
+  it('does not retry without fp on a 400 for a body without one', async () => {
+    const f = setUp({ target: { lan: LAN, tailnet: TAILNET, port: PORT }, reply: () => { throw invalidRequest(); } });
+    expect((await f.publisher.check()).state).toBe('failed');
+    expect(f.calls).toHaveLength(1);
+  });
+});
 
 describe('what it publishes', () => {
   it('publishes the home-network and Tailscale addresses by default, never the public one', async () => {

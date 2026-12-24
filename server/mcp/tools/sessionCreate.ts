@@ -1,7 +1,8 @@
 // tools/sessionCreate.ts — `session_create`: a central opens a session of its own (a P3 tool of the catalog, built
 // with P4, which needs it). Everything it opens goes through openWorker.ts, the one way a central opens a session: the
-// launch rule and its scope on the folder (as written and real), the permission cap from its card (Ruling P4-5), the
-// budgets, the exact POST /terminals body, the own-worker record (Ruling P4-3) and the room filing.
+// launch rule and its scope on the folder (as written and real), the permission mode (any mode, as asked: the cap of
+// Ruling P4-5 was removed Dec 24 2026; left out, the safe default for the caller), the budgets, the exact POST
+// /terminals body, the own-worker record (Ruling P4-3) and the room filing.
 //
 // What the central leaves out comes from the folder's profile (projectIndex.ts `profileOf`: the CLI, model, effort and
 // room of the folder's newest session): the model and effort only when that session ran the same CLI. The room is
@@ -136,7 +137,7 @@ const sessionCreate: ToolDef = defineTool({
   description:
     'Opens a new Claude or Codex session of your own in a project folder, and files it into a room. What you leave ' +
     'out (model, effort, room) is copied from the folder’s newest session; a room central’s session always goes into ' +
-    'its own room, and a plain session’s into the room it is in. With no AASC window open to file it, it is filed once one is. Never looser than your own permission mode: a Codex session is always started with its sandbox and approval named, whatever the person’s Codex config says, and refused (UNAVAILABLE) when AASC cannot tell them; at most your cap of your own open (8 unless set; scope_get shows it), 10 opens a minute. A title ' +
+    'its own room, and a plain session’s into the room it is in. With no AASC window open to file it, it is filed once one is. Any permission mode you ask for is used as asked, looser than your own included; left out, the safe default. A Codex session is always started with its sandbox and approval named, whatever the person’s Codex config says, and refused (UNAVAILABLE) when AASC cannot tell them; at most your cap of your own open (8 unless set; scope_get shows it), 10 opens a minute. A title ' +
     'is plain words: no shell syntax, quotes, wildcards or line breaks, and no word starting with a dash (INVALID ' +
     'otherwise); the default one is cleaned of those. With firstTask, AASC hands it that task once it has started and ' +
     'gives the task id: task_wait for the answer.',
@@ -147,8 +148,8 @@ const sessionCreate: ToolDef = defineTool({
     folder: z.string().min(1).max(4_096).describe('The project folder (absolute or ~/…; project_resolve lists them).'),
     model: z.string().min(1).max(100).optional().describe('The model it starts with, as the CLI takes it.'),
     effort: z.string().min(1).max(20).optional().describe('Its effort (Claude: low … max, ultracode; Codex: minimal … xhigh).'),
-    permissionMode: z.string().min(1).max(40).optional().describe('plan, default, acceptEdits, auto, dontAsk or bypassPermissions; never looser than yours. Claude only.'),
-    sandbox: z.enum(CODEX_SANDBOXES).optional().describe('Codex only: what its commands may write. Never looser than your own mode; left out, the safe default (workspace-write for an acceptEdits or looser caller, else read-only).'),
+    permissionMode: z.string().min(1).max(40).optional().describe('plan, default, acceptEdits, auto, dontAsk or bypassPermissions, any of them whatever your own mode is; left out, default (plan for a plan caller). Claude only.'),
+    sandbox: z.enum(CODEX_SANDBOXES).optional().describe('Codex only: what its commands may write, any of them whatever your own mode is; left out, the safe default (workspace-write for an acceptEdits or looser caller, else read-only).'),
     approval: z.enum(CODEX_APPROVALS).optional().describe('Codex only: on-request (default; never for a plan caller) asks to leave the sandbox, never does not ask.'),
     network: z.boolean().optional().describe('Codex workspace-write only: network inside the sandbox (off by default; counts as auto).'),
     title: z.string().min(1).max(500).optional().describe('Its title, plain words (by default the first task’s words, else the folder’s name).'),

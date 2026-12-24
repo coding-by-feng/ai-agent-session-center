@@ -10,11 +10,17 @@
 // address (verifyMac): another AASC, a relay, or anything else is never saved
 // or opened.
 //
+// Dec 24 2026 (encrypted-only): every candidate is asked over https with the Mac's own saved pin (pinOrigin: by the
+// Mac's identity, since the address is new), so the status probe, /identify and the sign-in that follows never cross
+// the LAN in the clear, and a box at a candidate address fails the pinned handshake before it sees a byte. A Mac
+// without a pin is not looked for here at all: it refuses plain HTTP from the LAN.
+//
 // `answersAsAasc`, `withinMs` and `whenCancelled` are shared with cloudFind.ts, which looks for the Mac the same way
 // (answer, then proof) at the addresses AASC Cloud lists.
 import type { ShellDeps } from './native.js';
 import { verifyMac, type MacCredentials } from './pairingClient.js';
-import { isPrivateLanAddress } from './pairingLink.js';
+import { pinOrigin } from './connectionPlan.js';
+import { isFingerprint, isPrivateLanAddress } from './pairingLink.js';
 import { field } from './http.js';
 
 /** Probes in flight at once: 254 addresses in about 8 rounds. */
@@ -178,14 +184,17 @@ function browseResult(raw: unknown): BrowseResult {
  * The Mac's new home-network address, or null. Bonjour first (when the phone
  * has it, within `browseBudgetMs`), then the sweep while the phone is on the
  * saved address's network; only an address whose Mac proves `creds` counts.
+ * Null at once, with nothing asked, for a Mac without a pin.
  */
 export async function rediscover(
   deps: Pick<ShellDeps, 'requester' | 'http' | 'discovery'>,
-  mac: { lan: string | null; port: number },
+  mac: { lan: string | null; port: number; tlsFingerprint?: string | null },
   creds: MacCredentials,
   proceed: () => boolean = () => true,
   browseBudgetMs = BROWSE_BUDGET_MS,
 ): Promise<string | null> {
+  const pin = mac.tlsFingerprint;
+  if (!isFingerprint(pin)) return null;
   let browsed: BrowseResult = { services: [] };
   if (deps.discovery) {
     const cancelled = whenCancelled(proceed, null);
@@ -196,7 +205,7 @@ export async function rediscover(
     }
   }
   if (!proceed()) return null;
-  const origin = (host: string) => `http://${host}:${mac.port}`;
+  const origin = (host: string) => pinOrigin(host, mac.port, pin);
   return findMac(rescanHosts(mac, browsed.services, browsed.local), {
     answers: (host) => answersAsAasc(deps, origin(host)),
     proves: (host) => withinMs(verifyMac(deps.http, origin(host), creds), IDENTIFY_MS, false),

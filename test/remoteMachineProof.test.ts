@@ -5,6 +5,9 @@
 // server's own deviceAuth.macProof, so the client can't drift from it.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+// These run as on a computer with Tailscale on, whatever this machine's own state is (localTailnet.ts, Dec 24 2026).
+vi.mock('../electron/remote/localTailnet.js', () => ({ hasLocalTailnet: () => true }));
+
 vi.mock('../server/logger.js', () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), debugJson: vi.fn(), isDebug: false },
 }));
@@ -19,9 +22,11 @@ import {
 } from '../server/mobile/deviceAuth.js';
 
 const NONCE = 'c'.repeat(64);
-const LAN = 'http://192.168.1.20:3333';
+/** A pinned computer (Dec 24 2026): its home network and public address are https. */
+const PIN = 'f0'.repeat(32);
+const LAN = 'https://192.168.1.20:3333';
 const TS = 'http://100.101.102.103:3333';
-const PUB = 'http://45.63.31.79:3333';
+const PUB = 'https://45.63.31.79:3333';
 const HOSTED = 'https://order-abc123.aasc.work';
 const SESSION_TOKEN = 'a'.repeat(64);
 
@@ -169,7 +174,7 @@ describe('machineProved', () => {
 });
 
 describe('signIn', () => {
-  const target = { lan: '192.168.1.20', tailnet: '100.101.102.103', port: 3333 };
+  const target = { lan: '192.168.1.20', tailnet: '100.101.102.103', port: 3333, tlsFingerprint: PIN };
 
   it('checks nothing unless asked: a caller that passes no rule gets the sign-in as before', async () => {
     const m = machine({});
@@ -179,7 +184,7 @@ describe('signIn', () => {
 
   describe('for a record made through the account', () => {
     const SIGN_IN = ['/api/mobile/identify', '/api/mobile/challenge', '/api/mobile/session'];
-    const lanOnly = { lan: '192.168.1.20', tailnet: null, port: 3333 };
+    const lanOnly = { lan: '192.168.1.20', tailnet: null, port: 3333, tlsFingerprint: PIN };
 
     it('asks the machine to prove itself first, then signs in at that same address', async () => {
       const m = machine(HONEST);
@@ -213,8 +218,8 @@ describe('signIn', () => {
 
     it('needs the proof over Tailscale and a public address too', async () => {
       const m = machine({ [TS]: { address: '127.0.0.1:3333' }, [PUB]: { address: '192.168.1.20:3333' } });
-      expect(await signIn(deps(m.fetch), { lan: null, tailnet: '100.101.102.103', port: 3333 }, creds, 'required')).toMatchObject({ state: 'unverified', via: 'tailnet' });
-      expect(await signIn(deps(m.fetch), { lan: null, tailnet: null, publicAddress: '45.63.31.79', port: 3333 }, creds, 'required')).toMatchObject({ state: 'unverified', via: 'public' });
+      expect(await signIn(deps(m.fetch), { lan: null, tailnet: '100.101.102.103', port: 3333, tlsFingerprint: PIN }, creds, 'required')).toMatchObject({ state: 'unverified', via: 'tailnet' });
+      expect(await signIn(deps(m.fetch), { lan: null, tailnet: null, publicAddress: '45.63.31.79', port: 3333, tlsFingerprint: PIN }, creds, 'required')).toMatchObject({ state: 'unverified', via: 'public' });
       expect(m.identifies()).toHaveLength(m.calls.length);
     });
 
@@ -283,8 +288,8 @@ describe('signIn', () => {
     it('keeps today’s behaviour: no proof is asked for on any path', async () => {
       const m = machine({});
       expect(await signIn(deps(m.fetch), target, creds, 'skip')).toMatchObject({ state: 'ok', origin: LAN, via: 'lan' });
-      expect(await signIn(deps(m.fetch), { lan: null, tailnet: '100.101.102.103', port: 3333 }, creds, 'skip')).toMatchObject({ state: 'ok', via: 'tailnet' });
-      expect(await signIn(deps(m.fetch), { lan: null, tailnet: null, publicAddress: '45.63.31.79', port: 3333 }, creds, 'skip')).toMatchObject({ state: 'ok', via: 'public' });
+      expect(await signIn(deps(m.fetch), { lan: null, tailnet: '100.101.102.103', port: 3333, tlsFingerprint: PIN }, creds, 'skip')).toMatchObject({ state: 'ok', via: 'tailnet' });
+      expect(await signIn(deps(m.fetch), { lan: null, tailnet: null, publicAddress: '45.63.31.79', port: 3333, tlsFingerprint: PIN }, creds, 'skip')).toMatchObject({ state: 'ok', via: 'public' });
       expect(await signIn(deps(m.fetch), { lan: null, tailnet: null, httpsOrigin: HOSTED, port: 443 }, creds, 'skip')).toMatchObject({ state: 'ok', via: 'https' });
       expect(m.identifies()).toEqual([]);
     });

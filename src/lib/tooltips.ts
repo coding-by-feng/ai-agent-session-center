@@ -155,6 +155,10 @@ export const tooltips = {
     label: 'End call',
     description: 'Ends the voice call with this session.',
   },
+  termCallResume: {
+    label: 'Resume call',
+    description: 'Its call is paused: go back to it. The call that is live now pauses.',
+  },
   // Dec 9 2026: the header's Call AASC (the Voice central, as on the phone) and the LIVE card's 📞.
   callAasc: {
     label: 'Call AASC',

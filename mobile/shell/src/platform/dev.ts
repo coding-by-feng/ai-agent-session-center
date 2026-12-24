@@ -28,7 +28,9 @@ import type { KeyValueStore } from '../pushRegistration.js';
 import { LAST_MAC_KEY, saveMacs, writeMacCredentials, type SavedMac } from '../savedMacs.js';
 
 const TAILNET = 'http://100.101.102.103:3333';
-const LAN = 'http://192.168.1.20:3333';
+/** The fake Mac's home network: https, checked against its pin (Dec 24 2026, encrypted-only). */
+const LAN = 'https://192.168.1.20:3333';
+const DEV_PIN = 'e5'.repeat(32);
 /** A 1×1 PNG. */
 const DOT_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const STUDIO_TAILNET = 'http://100.88.1.7:3333';
@@ -56,7 +58,7 @@ export async function devDeps(search: string): Promise<ShellDeps> {
     ...(directory === 'forbidden' || directory === 'absent' ? { directory } : {}),
     // At home (?scenario=lan) the directory also has the Mac's home-network address, the only one that answers.
     ...(scenario === 'lan'
-      ? { macs: [{ deviceId: FAKE_MAC_DEVICE_ID, name: 'Kason-MBP', lan: new URL(LAN).hostname, tailnet: new URL(TAILNET).hostname, port: 3333 }] }
+      ? { macs: [{ deviceId: FAKE_MAC_DEVICE_ID, name: 'Kason-MBP', lan: new URL(LAN).hostname, tailnet: new URL(TAILNET).hostname, port: 3333, fp: DEV_PIN }] }
       : {}),
   };
   const mac = createFakeMac({
@@ -77,7 +79,7 @@ export async function devDeps(search: string): Promise<ShellDeps> {
   if (q.get('seed') === '1') {
     const seeded: SavedMac[] = [
       { id: 'dev-studio-0001', name: 'Studio', port: 3333, lan: null, tailnet: '100.88.1.7', lanAllowed: false, backendDeviceId: null, status: 'active', confirmCode: null, phoneName: 'Android phone', lastPath: 'tailnet' },
-      { id: 'dev-kason-mbp-01', name: 'Kason-MBP', port: 3333, lan: '192.168.1.20', tailnet: '100.101.102.103', lanAllowed: true, backendDeviceId: null, status: 'active', confirmCode: null, phoneName: 'Android phone', lastPath: 'lan' },
+      { id: 'dev-kason-mbp-01', name: 'Kason-MBP', port: 3333, lan: '192.168.1.20', tailnet: '100.101.102.103', lanAllowed: true, backendDeviceId: null, status: 'active', confirmCode: null, phoneName: 'Android phone', lastPath: 'lan', tlsFingerprint: DEV_PIN },
     ];
     for (const m of seeded) await writeMacCredentials(vault, m.id, mac.seedDevice('active'));
     await saveMacs(store, seeded);

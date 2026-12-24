@@ -58,6 +58,19 @@ export interface CallProgressView {
   pending?: Array<{ id: string; kind: CallAttachment['kind']; name: string }>;
   /** A spoken "pause the call" for this device to apply now (Dec 15 2026), given once. */
   control?: 'pause';
+  /** Paused on this Mac (Dec 24 2026): no Gemini socket, updates held for one catch-up note on resume. */
+  paused?: boolean;
+  /** When it was paused, on this Mac's clock; null while live. Prefer `pausedForMs` for showing it. */
+  pausedAt?: number | null;
+  /** How long it has been paused, so the device needs no clock of the Mac's; null while live. */
+  pausedForMs?: number | null;
+  /** The called session waits on an approval or a question; null for a Voice-central call (Dec 24 2026). */
+  waiting?: 'approval' | 'input' | null;
+}
+
+/** What a session waits on from the person, from its status; null when nothing. */
+export function waitingOf(status: string): 'approval' | 'input' | null {
+  return status === 'approval' || status === 'input' ? status : null;
 }
 
 export interface CallProgressInput {
@@ -200,10 +213,16 @@ export interface CollectSession {
 }
 
 export interface CollectInput<S extends CollectSession> {
-  call: { replies(): readonly CallReply[]; busySince(): number | null; pending?(): readonly CallAttachment[]; takeControl?(): 'pause' | null };
+  call: {
+    replies(): readonly CallReply[];
+    busySince(): number | null;
+    pending?(): readonly CallAttachment[];
+    takeControl?(): 'pause' | null;
+    pauseState?(): { paused: boolean; pausedAt: number | null };
+  };
   startedAt: number;
   now: number;
-  /** The Voice central now (findBrain), or null when there is none. */
+  /** The Voice central now (findBrain), or null when there is none; a session call passes its session with centralId ''. */
   central: { centralId: string; sessionId: string } | null;
   /** That central's tasks (the task ledger). */
   tasks(centralId: string): ReadonlyArray<{ sessionId: string; state: McpTaskState; createdAt: number }>;
@@ -237,5 +256,16 @@ export function collectCallProgress<S extends CollectSession>(input: CollectInpu
   const pending = (input.call.pending?.() ?? []).map(({ id, kind, name }) => ({ id, kind, name }));
   const cli = centralSession?.cli;
   const control = input.call.takeControl?.() ?? null;
-  return { ...view, central: view.central && cli ? { ...view.central, cli } : view.central, pending, ...(control ? { control } : {}) };
+  const { paused, pausedAt } = input.call.pauseState?.() ?? { paused: false, pausedAt: null };
+  const waiting = input.central?.centralId === '' && centralSession ? waitingOf(centralSession.status) : null;
+  return {
+    ...view,
+    central: view.central && cli ? { ...view.central, cli } : view.central,
+    pending,
+    ...(control ? { control } : {}),
+    paused,
+    pausedAt,
+    pausedForMs: pausedAt === null ? null : Math.max(0, input.now - pausedAt),
+    waiting,
+  };
 }

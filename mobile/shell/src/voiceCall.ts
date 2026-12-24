@@ -90,6 +90,22 @@ export async function requestEnd(http: HttpRequester, line: CallLine, callId: st
   }).catch(() => undefined);
 }
 
+/**
+ * Tells the Mac this call is paused or resumed (Dec 24 2026). A paused call closes its paid Gemini line on the Mac and
+ * holds updates until Resume. True when the Mac took it; false on an older Mac (no route) or a failed request: the
+ * phone still pauses its own mic and speaker either way.
+ */
+export async function requestPause(http: HttpRequester, line: CallLine, callId: string, paused: boolean): Promise<boolean> {
+  try {
+    const res = await http.request({
+      method: 'POST', url: `${line.origin}/api/voice/call/${encodeURIComponent(callId)}/pause`, headers: jsonHeaders(line.token), body: { paused }, timeoutMs: 15_000,
+    });
+    return res.status >= 200 && res.status < 300;
+  } catch {
+    return false;
+  }
+}
+
 /** `central`: the Voice central's own reply, word for word (Nov 22 2026); the voice says it in its own words. */
 export type CallRole = 'you' | 'aasc' | 'central';
 

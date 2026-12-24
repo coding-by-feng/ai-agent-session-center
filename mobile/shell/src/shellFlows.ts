@@ -7,10 +7,12 @@
 import { currentAccount } from './accountSignIn.js';
 import { linkBackend } from './backendLink.js';
 import { findViaCloud } from './cloudFind.js';
-import { candidates, isAllowedNavigation, pickPreferred, type Candidate } from './connectionPlan.js';
+import {
+  candidates, dropPin, isAllowedNavigation, lanNeedsPin, pickPreferred, pinOrigin, plannedPaths, type Candidate,
+} from './connectionPlan.js';
 import { rediscover } from './lanRescan.js';
 import {
-  fetchMacPaths, openSession, pairWithMac, PATHS_BUDGET_MS, unpairSelf, type MacCredentials, type MacPaths, type SessionResult,
+  fetchMacPaths, isTlsRequired, openSession, pairWithMac, PATHS_BUDGET_MS, unpairSelf, type MacCredentials, type MacPaths, type SessionResult,
 } from './pairingClient.js';
 import { isFingerprint, isTailnetAddress, type PairingLink } from './pairingLink.js';
 import { removePushTarget } from './pushRegistration.js';
@@ -32,7 +34,13 @@ export { PATHS_BUDGET_MS };
 /** How long opening a Mac spends retiring this phone's older rows for it before going on. */
 export const RETIRE_BUDGET_MS = 5_000;
 
-export function probeWith(deps: Pick<ShellDeps, 'requester'>): (origin: string) => Promise<boolean> {
+/**
+ * GET /api/auth/status within PROBE_TIMEOUT_MS: true for a 200. `onTlsRequired` hears of an origin whose Mac refused
+ * plain HTTP (426 TLS_REQUIRED, Dec 24 2026), which is no answer for the probe but no offline Mac either.
+ */
+export function probeWith(
+  deps: Pick<ShellDeps, 'requester'>, onTlsRequired?: (origin: string) => void,
+): (origin: string) => Promise<boolean> {
   return async (origin) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<boolean>((resolve) => {
@@ -40,7 +48,10 @@ export function probeWith(deps: Pick<ShellDeps, 'requester'>): (origin: string) 
     });
     try {
       const answer = deps.requester.request({ method: 'GET', url: `${origin}/api/auth/status` })
-        .then((res) => res.status === 200, () => false);
+        .then((res) => {
+          if (isTlsRequired(res)) onTlsRequired?.(origin);
+          return res.status === 200;
+        }, () => false);
       return await Promise.race([answer, timeout]);
     } finally {
       clearTimeout(timer);
@@ -72,10 +83,21 @@ async function within<T>(work: (signal: AbortSignal) => Promise<T>, ms: number, 
  * `onTry` names the path it is waiting on (for the status line).
  */
 export async function reach(
-  deps: Pick<ShellDeps, 'requester'>, mac: SavedMac, onTry?: (c: Candidate) => void,
+  deps: Pick<ShellDeps, 'requester'>, mac: SavedMac, onTry?: (c: Candidate) => void, onTlsRequired?: (origin: string) => void,
 ): Promise<Candidate | null> {
-  return pickPreferred(candidates(mac), probeWith(deps), onTry, mac.lastPath);
+  return pickPreferred(candidates(mac), probeWith(deps, onTlsRequired), onTry, mac.lastPath);
 }
+
+/**
+ * Nothing reached `mac`, and that is about encryption, not a Mac that is off (Dec 24 2026): a path answered 426
+ * TLS_REQUIRED, or the home network is its only path and the phone holds no pin for it. Pairing again fixes both.
+ */
+function insecureOnly(mac: SavedMac, tlsRefused: boolean): boolean {
+  return tlsRefused || (lanNeedsPin(mac) && !plannedPaths(mac).some((c) => c.kind === 'tailnet'));
+}
+
+/** What pairing says when a QR's only path needs encryption it doesn't carry, or the Mac refused plain HTTP. */
+export const PAIR_INSECURE_TEXT = 'This QR has no encrypted path to the Mac. Update AASC on the Mac and show a new QR, or turn on Tailscale on both devices.';
 
 // ── Pairing ──────────────────────────────────────────────────────────────
 
@@ -98,7 +120,9 @@ export async function pairNewMac(
     status: 'pending', confirmCode: null, phoneName: opts.phoneName, lastPath: null,
     ...(link.tlsFingerprint ? { tlsFingerprint: link.tlsFingerprint } : {}),
   };
-  const reached = await reach(deps, draft, onTry);
+  let tlsRefused = false;
+  const reached = await reach(deps, draft, onTry, () => { tlsRefused = true; });
+  if (!reached && insecureOnly(draft, tlsRefused)) return { ok: false, reason: 'unreachable', message: PAIR_INSECURE_TEXT };
   if (!reached) {
     return { ok: false, reason: 'unreachable', message: `Can’t reach ${link.name}. Check that Tailscale is on for both devices and AASC is running on the Mac.` };
   }
@@ -132,7 +156,8 @@ export type OpenOutcome =
   /** `unfinished` (plan 17): an account-enrolled row the Mac dropped before its first session, with the account
    *  still signed in here; the Mac shows again in the account list with Connect. */
   | { kind: 'revoked'; mac: SavedMac; macs: SavedMac[]; why: 'revoked' | 'key-missing' | 'unfinished' }
-  | { kind: 'offline'; mac: SavedMac; tried: Candidate[] }
+  /** `insecure` (Dec 24 2026): nothing answered because a path needs encryption (insecureOnly, or a 426 at sign-in). */
+  | { kind: 'offline'; mac: SavedMac; tried: Candidate[]; insecure?: true }
   /** `macs`: the saved list, when this sign-in had already retired other rows (releasedTwins). */
   | { kind: 'error'; mac: SavedMac; message: string; macs?: SavedMac[] };
 
@@ -168,12 +193,15 @@ async function search(
   if (mac.status !== 'active') return null;
   const proceed = opts.proceed ?? (() => true);
   const hasCloud = (await readBackendCredential(deps.vault, mac.id).catch(() => null)) !== null;
-  if (!mac.lanAllowed && !hasCloud) return null;
+  // The home network is searched only over https with this Mac's pin (rediscover); without one it is not searched.
+  const pin = mac.tlsFingerprint;
+  const lanSearch = mac.lanAllowed && isFingerprint(pin);
+  if (!lanSearch && !hasCloud) return null;
   opts.onSearch?.();
-  if (mac.lanAllowed) {
+  if (lanSearch) {
     const lan = await rediscover(deps, mac, creds, proceed);
     if (!proceed()) return null;
-    if (lan) return { mac: { ...mac, lan }, reached: { kind: 'lan', origin: `http://${lan}:${mac.port}`, encrypted: false } };
+    if (lan) return { mac: { ...mac, lan }, reached: { kind: 'lan', origin: pinOrigin(lan, mac.port, pin), encrypted: true } };
   }
   if (!hasCloud) return null;
   const host = await findViaCloud(deps, mac, creds, proceed, { triedTailnet });
@@ -184,8 +212,9 @@ async function search(
 /** The first saved path that answers; failing that, the search for the Mac (`search`). */
 async function reachOrRescan(
   deps: ShellDeps, mac: SavedMac, onTry: ((c: Candidate) => void) | undefined, opts: OpenOptions,
+  onTlsRequired?: (origin: string) => void,
 ): Promise<Reached | null> {
-  const reached = await reach(deps, mac, onTry);
+  const reached = await reach(deps, mac, onTry, onTlsRequired);
   if (reached) return { mac, reached };
   const creds = await readMacCredentials(deps.vault, mac.id).catch(() => null);
   return creds ? search(deps, mac, creds, opts, true) : null;
@@ -244,8 +273,11 @@ export async function signInAndOpen(
   opts: OpenOptions = {},
 ): Promise<OpenOutcome> {
   const { linkMs = LINK_BUDGET_MS, retireMs = RETIRE_BUDGET_MS, proceed = () => true } = opts;
-  let found = await reachOrRescan(deps, saved, onTry, opts);
-  if (!found) return { kind: 'offline', mac: saved, tried: candidates(saved) };
+  let tlsRefused = false;
+  let found = await reachOrRescan(deps, saved, onTry, opts, () => { tlsRefused = true; });
+  if (!found) {
+    return { kind: 'offline', mac: saved, tried: plannedPaths(saved), ...(insecureOnly(saved, tlsRefused) ? { insecure: true as const } : {}) };
+  }
   let creds: MacCredentials | null;
   try {
     creds = await readMacCredentials(deps.vault, saved.id);
@@ -261,7 +293,7 @@ export async function signInAndOpen(
   let session = await openSession(deps.http, found.reached.origin, creds);
   if (strangerAtSavedAddress(saved, found, session)) {
     found = await search(deps, saved, creds, opts, false);
-    if (!found) return { kind: 'offline', mac: saved, tried: candidates(saved) };
+    if (!found) return { kind: 'offline', mac: saved, tried: plannedPaths(saved) };
     session = await openSession(deps.http, found.reached.origin, creds);
   }
   const { mac, reached } = found;
@@ -274,8 +306,9 @@ export async function signInAndOpen(
       return { kind: 'revoked', mac, macs: await forgetMac(deps, macs, saved), why: unfinished ? 'unfinished' : 'revoked' };
     }
     case 'unreachable':
-      return { kind: 'offline', mac: saved, tried: candidates(saved) };
+      return { kind: 'offline', mac: saved, tried: plannedPaths(saved) };
     case 'error':
+      if (session.tlsRequired) return { kind: 'offline', mac: saved, tried: plannedPaths(saved), insecure: true };
       return { kind: 'error', mac, message: session.message };
     case 'ok':
       break;
@@ -318,7 +351,10 @@ export async function signInAndOpen(
   try {
     // Found at a new address (the home network moved, or the Mac named a new Tailscale address): the session at the
     // old one goes (the WebView may no longer load it anyway).
-    if (mac.lan !== saved.lan && saved.lan) await deps.cookies.clear(`http://${saved.lan}:${saved.port}`).catch(() => undefined);
+    // Both schemes: a row saved before its pin used http://<lan>; a pinned one https://<lan>.
+    if (mac.lan !== saved.lan && saved.lan) {
+      await Promise.allSettled([`http://${saved.lan}:${saved.port}`, `https://${saved.lan}:${saved.port}`].map((o) => deps.cookies.clear(o)));
+    }
     if (opened.tailnet !== saved.tailnet && saved.tailnet) await deps.cookies.clear(`http://${saved.tailnet}:${saved.port}`).catch(() => undefined);
     await deps.cookies.set(reached.origin, session.token, SESSION_COOKIE_MAX_AGE);
     // The page about to open is on `reached.origin`. A pin learned just now moves the saved home path to https, so
@@ -363,7 +399,7 @@ async function releasedTwins(
 ): Promise<SavedMac[]> {
   const go = () => !signal.aborted && opts.proceed();
   const twins = macs.filter((m) => m.id !== mac.id && !opts.skip.includes(twinKey(m, origin))
-    && candidates({ ...m, lanAllowed: true }).some((c) => c.origin === origin));
+    && plannedPaths({ ...m, lanAllowed: true }).some((c) => c.origin === origin));
   const released: SavedMac[] = [];
   for (const twin of twins) {
     if (!go() || opts.unknown.length > 0) break;
@@ -389,8 +425,13 @@ async function releasedTwins(
 export async function forgetMac(deps: ShellDeps, macs: readonly SavedMac[], mac: SavedMac): Promise<SavedMac[]> {
   await forgetCredentials(deps.vault, mac.id);
   await forgetBackendRelink(deps.store, mac.id).catch(() => undefined); // a record left behind is harmless; a failure here must not keep the Mac
-  await Promise.allSettled(candidates({ ...mac, lanAllowed: true }).map((c) => deps.cookies.clear(c.origin)));
+  // Plus the plain home address a row used before encrypted-only (Dec 24 2026), which candidates no longer names.
+  const legacy = mac.lan ? [`http://${mac.lan}:${mac.port}`] : [];
+  await Promise.allSettled([...plannedPaths({ ...mac, lanAllowed: true }).map((c) => c.origin), ...legacy].map((o) => deps.cookies.clear(o)));
   const next = withoutMac(macs, mac.id);
+  // Its pin goes too, unless another row still holds it (the same Mac paired again).
+  const pin = mac.tlsFingerprint;
+  if (isFingerprint(pin) && !next.some((m) => m.tlsFingerprint === pin)) dropPin(pin);
   await saveMacs(deps.store, next);
   await deps.navigator.allowOrigins(allowedOrigins(next), allowedPins(next)).catch(() => undefined);
   return next;

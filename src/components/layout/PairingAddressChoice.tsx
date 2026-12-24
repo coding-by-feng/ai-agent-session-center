@@ -3,7 +3,7 @@
  *
  * One checkbox per address the server names (GET /api/mobile/pairing/addresses), showing the address
  * itself so "Public IP" reads as 45.63.31.79 before it is handed out. Home network and Tailscale are
- * ticked by default; Public IP is not, since everything to it crosses the Internet unencrypted. The
+ * ticked by default; Public IP is not: it is encrypted (HTTPS, checked against this computer's pin), but its port is open to the Internet. The
  * choice is remembered on this computer. A link with neither home network nor Tailscale is one the
  * phone app refuses, so the panel says it is for computers only.
  */
@@ -41,7 +41,7 @@ export default function PairingAddressChoice({ addresses, choice, onChange }: Pr
       ))}
       {chosen.includes('public') && (
         <span className={styles.warning}>
-          Unencrypted over the Internet: open the port only to the computer that pairs.
+          Encrypted and checked against this computer’s certificate, but the port is open to the Internet: open it only to the computer that pairs.
         </span>
       )}
       {chosen.length > 0 && !chosen.includes('lan') && !chosen.includes('tailnet') && (

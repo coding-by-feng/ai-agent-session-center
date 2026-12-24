@@ -12,7 +12,7 @@
 // only the computer used last among rows that share an address (they may be one Mac's old and new keys), and
 // reports a refusal (`onRefused`, the moment it happens, even after the list stopped waiting) for the caller to add
 // to that list, so it is never proved there again.
-import { candidates } from './connectionPlan.js';
+import { plannedPaths } from './connectionPlan.js';
 import { withinMs } from './lanRescan.js';
 import type { ShellDeps } from './native.js';
 import { openSession } from './pairingClient.js';
@@ -51,7 +51,7 @@ export const refusalKey = (macId: string, origin: string): string => `${macId} $
  * have, and, where rows share an address, only the one used last (`lastId`); none of them when it isn't among them.
  */
 export function listableMacs(macs: readonly SavedMac[], lastId: string | null, refused: readonly string[]): SavedMac[] {
-  const origins = (m: SavedMac) => candidates({ ...m, lanAllowed: true }).map((c) => c.origin);
+  const origins = (m: SavedMac) => plannedPaths({ ...m, lanAllowed: true }).map((c) => c.origin);
   return macs.filter((m) => {
     if (m.status !== 'active' || m.unconfirmed === true) return false;
     const mine = origins(m);

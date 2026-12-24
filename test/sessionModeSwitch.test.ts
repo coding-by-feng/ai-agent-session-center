@@ -5,7 +5,8 @@
  * card and was refused each time: the store read `permission_mode` only on SessionStart and PermissionRequest, so
  * the central's card still had no mode, `centralCap` answered `default`, and a looser card was DENIED. Every Claude
  * Code hook carries the mode, so any event that has one now records it, except `plan` (a passing Shift+Tab stop a
- * restart must not reopen in). These go through the real `handleEvent`.
+ * restart must not reopen in). These go through the real `handleEvent`. (Since Dec 24 2026 the central's mode no longer
+ * caps what it opens; `centralCap` only picks the default of a session it opens without naming a mode.)
  */
 import { describe, it, expect, vi, afterAll } from 'vitest';
 
@@ -68,7 +69,7 @@ afterAll(() => {
 });
 
 describe('a permission mode switched mid-session', () => {
-  it('is recorded from the next prompt, so the central’s cap is that mode (the refused-card report)', () => {
+  it('is recorded from the next prompt, so the central’s own mode (its defaults) is that mode (the refused-card report)', () => {
     const id = startedWithoutMode();
     expect(modeOf(id)).toBeNull();
 

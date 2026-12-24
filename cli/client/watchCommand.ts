@@ -31,6 +31,7 @@ export function watchSocket(
     const ws = openWebSocket(
       buildWsUrl(conn.auth.origin, { clientId: conn.auth.clientId, label: conn.auth.label }, conn.socketPath),
       identityHeaders(conn.auth),
+      conn.pin,
     );
     // Heartbeat: no pong since the last ping means the connection is gone, whatever it looks like.
     let alive = true;

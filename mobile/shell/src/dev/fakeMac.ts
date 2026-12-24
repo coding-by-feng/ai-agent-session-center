@@ -79,6 +79,13 @@ export interface FakeMacOptions {
    * seal secret (it never had it).
    */
   strangerEnroll?: Readonly<Record<string, StrangerEnroll>>;
+  /**
+   * Encrypted-only access (Dec 24 2026): origins where this Mac refuses plain HTTP at the connection, as the server does
+   * for a LAN or public peer: every request there answers 426 `{ code: 'TLS_REQUIRED' }`.
+   */
+  refusePlain?: readonly string[];
+  /** The home-network TLS pin this Mac seals into its enroll answer (`fp`); absent: none, as a Mac without TLS. */
+  sealPin?: string;
 }
 
 export type StrangerEnroll =
@@ -301,7 +308,7 @@ export function createFakeMac(opts: FakeMacOptions = {}) {
     const at = reachedAt.lastIndexOf(':');
     const sealed = await crypto.subtle.encrypt(
       { name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(enrollAad(nonce, reachedAt.slice(0, at), Number(reachedAt.slice(at + 1)))), tagLength: 128 },
-      key, new TextEncoder().encode(JSON.stringify(creds)),
+      key, new TextEncoder().encode(JSON.stringify(opts.sealPin ? { ...creds, fp: opts.sealPin } : creds)),
     );
     return { macKey: b64urlEncode(macKey), iv: b64urlEncode(iv), sealed: b64urlEncode(new Uint8Array(sealed)) };
   }
@@ -342,7 +349,8 @@ export function createFakeMac(opts: FakeMacOptions = {}) {
       devices.set(deviceId, { token, status: 'pending', confirmCode, attempts: 0 });
       return ok(201, { success: true, data: { deviceId, deviceToken: token, confirmCode, status: 'pending' } });
     }
-    if (path === '/api/mobile/identify') return identify(body, reachedAt);
+    // The server proves the socket's own address:port, so a URL without a port is the scheme's default.
+    if (path === '/api/mobile/identify') return identify(body, socketAt);
     if (path === '/api/mobile/enroll') return enroll(body, socketAt);
     if (path === '/api/mobile/challenge') {
       const nonce = randomHex(16);
@@ -443,7 +451,7 @@ export function createFakeMac(opts: FakeMacOptions = {}) {
     const body = (req.body ?? {}) as Record<string, unknown>;
     if (relays.has(url.origin) && req.method === 'POST' && url.pathname === '/api/mobile/identify') {
       const mac = [...reachable][0];
-      return mac ? identify(body, new URL(mac).host) : strangerRoute(url.pathname, req.method);
+      return mac ? identify(body, socketAddress(new URL(mac))) : strangerRoute(url.pathname, req.method);
     }
     // Plan 17: a relay passes the enrollment on too; the Mac seals for the address it was reached at, not the relay's.
     if (relays.has(url.origin) && req.method === 'POST' && url.pathname === '/api/mobile/enroll') {
@@ -456,6 +464,9 @@ export function createFakeMac(opts: FakeMacOptions = {}) {
     }
     if (strangers.has(url.origin) || relays.has(url.origin)) return strangerRoute(url.pathname, req.method);
     if (!reachable.has(url.origin)) throw new Error('network unreachable');
+    if (url.protocol === 'http:' && opts.refusePlain?.includes(url.origin)) {
+      return ok(426, { code: 'TLS_REQUIRED', error: 'This computer accepts only encrypted connections.' });
+    }
     return macRoute(url.pathname, req.method, body, req.headers ?? {}, url.host, socketAddress(url));
   }
 

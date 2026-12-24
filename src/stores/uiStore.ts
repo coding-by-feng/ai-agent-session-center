@@ -1,6 +1,11 @@
 import { create } from 'zustand';
 import type { RecentOrder } from '@/lib/recentSessions';
 import { LIVE_HINT_STORAGE_KEY } from '@/lib/liveHint';
+import {
+  loadCallFocusExpanded, loadCallFocusOpen, loadCallFocusView, saveCallFocusExpanded, saveCallFocusOpen, saveCallFocusView,
+  loadRailCallsExpanded, saveRailCallsExpanded,
+  type CallFocusView,
+} from '@/lib/voice/callFocusPrefs';
 
 /** Modal id for the room "kill all sessions" confirm dialog. Defined here (not
  *  in the modal component) so `openRoomKill` can reference it without a store↔
@@ -75,6 +80,12 @@ export interface WorkspaceLoadState {
   total: number;
   done: number;
   currentTitle: string;
+}
+
+/** The rail tag cloud's rows (RailTagCloud): open past the two-line fold or not. */
+export interface RailTagsOpen {
+  rooms: boolean;
+  projects: boolean;
 }
 
 interface UiState {
@@ -152,6 +163,11 @@ interface UiState {
   workspaceLoad: WorkspaceLoadState;
   /** Room filter: persisted across session switches */
   selectedRoomIds: Set<string>;
+  /** Project filter (the rail tag cloud, Dec 24 2026), by `projectKey` (host|path). Several = any of them; with a
+   *  room filter both must match. Persisted to localStorage['project-filter'] as a JSON array. */
+  selectedProjectKeys: Set<string>;
+  /** Which rail tag cloud rows are open past their two-line fold. This device only: localStorage['rail-tags-open']. */
+  railTagsOpen: RailTagsOpen;
   /** The LIVE board's one-time tip has been retired on this device (lib/liveHint.ts).
    *  Persisted to localStorage['live-hint-dismissed']. */
   liveHintDismissed: boolean;
@@ -173,6 +189,14 @@ interface UiState {
   /** The AI popup record a saved highlight asked this session's AI POPUPS tab to open (Lite, which has
    *  no REVIEW). `fresh` until the tab has opened it, once per click: the tab remounts on every visit. */
   focusedAiPopup: { sessionId: string; uuid: string; fresh: boolean } | null;
+  /** The calls focus panel fills the window (Dec 24 2026, Full only; voice-ui-spec Part 5). Kept across reloads. */
+  callFocusOpen: boolean;
+  /** Its view: call avatars (2D, the default), the 3D scene, or a list. Kept across reloads. */
+  callFocusView: CallFocusView;
+  /** Level-3 sessions whose "+N more" was opened in it. Kept across reloads. */
+  callFocusExpanded: ReadonlySet<string>;
+  /** The rail CALLS frame's "+N paused" is open. Kept across reloads. */
+  railCallsExpanded: boolean;
 
   openModal: (modalId: string) => void;
   /** Open the room-kill confirm modal targeting a specific room. */
@@ -223,11 +247,18 @@ interface UiState {
   finishWorkspaceLoad: () => void;
   toggleRoomFilter: (roomId: string) => void;
   clearRoomFilter: () => void;
+  toggleProjectFilter: (key: string) => void;
+  clearProjectFilter: () => void;
+  setRailTagsOpen: (row: keyof RailTagsOpen, open: boolean) => void;
   dismissLiveHint: () => void;
   setQueuePanelCollapsed: (collapsed: boolean) => void;
   setQueueStripChoice: (choice: { sessionId: string; collapsed: boolean; hadQueued: boolean } | null) => void;
   setFocusedAiPopup: (focus: { sessionId: string; uuid: string } | null) => void;
   markFocusedAiPopupOpened: () => void;
+  setCallFocusOpen: (open: boolean) => void;
+  setCallFocusView: (view: CallFocusView) => void;
+  toggleCallFocusExpanded: (sessionId: string) => void;
+  setRailCallsExpanded: (open: boolean) => void;
 }
 
 /** Session cards start as Chips (Dec 23 2026; Compact from Nov 13, Detailed before): a saved choice is kept. */
@@ -464,6 +495,34 @@ function saveRoomFilter(ids: Set<string>): void {
   }
 }
 
+function loadProjectFilter(): Set<string> {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem('project-filter') ?? '[]');
+    return Array.isArray(parsed) ? new Set(parsed.filter((k): k is string => typeof k === 'string')) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function saveProjectFilter(keys: Set<string>): void {
+  try {
+    if (keys.size === 0) localStorage.removeItem('project-filter');
+    else localStorage.setItem('project-filter', JSON.stringify([...keys]));
+  } catch {
+    /* ignore — still applies for this visit */
+  }
+}
+
+function loadRailTagsOpen(): RailTagsOpen {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem('rail-tags-open') ?? '{}');
+    const o = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
+    return { rooms: o.rooms === true, projects: o.projects === true };
+  } catch {
+    return { rooms: false, projects: false };
+  }
+}
+
 function loadLiveHintDismissed(): boolean {
   try {
     return localStorage.getItem(LIVE_HINT_STORAGE_KEY) === '1';
@@ -502,11 +561,17 @@ export const useUiStore = create<UiState>((set) => ({
   projectOrder: loadProjectOrder(),
   workspaceLoad: { active: false, total: 0, done: 0, currentTitle: '' },
   selectedRoomIds: loadRoomFilter(),
+  selectedProjectKeys: loadProjectFilter(),
+  railTagsOpen: loadRailTagsOpen(),
   liveHintDismissed: loadLiveHintDismissed(),
   workspaceRestorePending: true,
   queuePanelCollapsed: loadQueuePanelCollapsed(),
   queueStripChoice: null,
   focusedAiPopup: null,
+  callFocusOpen: loadCallFocusOpen(),
+  callFocusView: loadCallFocusView(),
+  callFocusExpanded: loadCallFocusExpanded(),
+  railCallsExpanded: loadRailCallsExpanded(),
 
   openModal: (modalId) => set({ activeModal: modalId }),
   openRoomKill: (roomId) => set({ activeModal: ROOM_KILL_MODAL_ID, roomKillTargetId: roomId }),
@@ -695,6 +760,28 @@ export const useUiStore = create<UiState>((set) => ({
     saveRoomFilter(new Set());
     set({ selectedRoomIds: new Set() });
   },
+  toggleProjectFilter: (key) =>
+    set((s) => {
+      const next = new Set(s.selectedProjectKeys);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      saveProjectFilter(next);
+      return { selectedProjectKeys: next };
+    }),
+  clearProjectFilter: () => {
+    saveProjectFilter(new Set());
+    set({ selectedProjectKeys: new Set() });
+  },
+  setRailTagsOpen: (row, open) =>
+    set((s) => {
+      const next = { ...s.railTagsOpen, [row]: open };
+      try {
+        localStorage.setItem('rail-tags-open', JSON.stringify(next));
+      } catch {
+        /* ignore — still applies for this visit */
+      }
+      return { railTagsOpen: next };
+    }),
   dismissLiveHint: () => {
     try {
       localStorage.setItem(LIVE_HINT_STORAGE_KEY, '1');
@@ -716,4 +803,23 @@ export const useUiStore = create<UiState>((set) => ({
   markFocusedAiPopupOpened: () => set((s) => (
     s.focusedAiPopup?.fresh ? { focusedAiPopup: { ...s.focusedAiPopup, fresh: false } } : s
   )),
+  setCallFocusOpen: (open) => {
+    saveCallFocusOpen(open);
+    set({ callFocusOpen: open });
+  },
+  setCallFocusView: (view) => {
+    saveCallFocusView(view);
+    set({ callFocusView: view });
+  },
+  toggleCallFocusExpanded: (sessionId) => set((s) => {
+    const next = new Set(s.callFocusExpanded);
+    if (next.has(sessionId)) next.delete(sessionId);
+    else next.add(sessionId);
+    saveCallFocusExpanded(next);
+    return { callFocusExpanded: next };
+  }),
+  setRailCallsExpanded: (open) => {
+    saveRailCallsExpanded(open);
+    set({ railCallsExpanded: open });
+  },
 }));

@@ -24,7 +24,7 @@ function app(local: boolean, over: Partial<VoiceRouterDeps> = {}) {
     brain: () => ({ state: 'ready', centralId: null, title: null, shared: false }),
     startCall: vi.fn(),
     endCall: vi.fn(() => true),
-    activeCall: () => null,
+    calls: () => [],
     transcribe: vi.fn(async () => ''),
     centralChoices: (isLocal) => (isLocal ? ALL : ALL.filter((c) => c.centralId === 'g-shared')),
     ...over,

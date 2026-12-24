@@ -8,7 +8,7 @@ import type { SavedMac } from '../savedMacs.js';
 import type { SessionLite, SessionStatus } from '../sessions.js';
 import { renderAccountSection } from './accountScreens.js';
 import { h, icon } from './dom.js';
-import { actions, alert, button, notice, para, pathRow, pathSummary, screen, status, toggle } from './parts.js';
+import { actions, alert, button, notice, para, pathRow, pathSummary, screen, status, toggle, unusablePathRow } from './parts.js';
 import type { Actions, Screen, ScreenContext, UnpairStep } from './screen.js';
 
 type MacsScreen = Extract<Screen, { name: 'macs' }>;
@@ -144,16 +144,18 @@ export function renderSettings(s: SettingsScreen, mac: SavedMac, ctx: ScreenCont
 
   const paths = h('ul', { class: 'paths', attrs: { 'aria-label': 'Addresses' } },
     mac.tailnet ? pathRow('tailnet', mac.tailnet, mac.port) : null,
-    mac.lan ? pathRow('lan', mac.lan, mac.port, mac.lanAllowed ? 'tried first' : 'not used', isFingerprint(mac.tlsFingerprint)) : null);
+    mac.lan && !isFingerprint(mac.tlsFingerprint) ? unusablePathRow(mac.lan, mac.port) : null,
+    mac.lan && isFingerprint(mac.tlsFingerprint) ? pathRow('lan', mac.lan, mac.port, mac.lanAllowed ? 'tried first' : 'not used', true) : null);
 
-  const lan = mac.lan
+  // Dec 24 2026 (encrypted-only): without the Mac's pin the home network can't be used, so there is no switch for it.
+  const lan = mac.lan && !isFingerprint(mac.tlsFingerprint)
+    ? para(`The home network now needs this Mac’s certificate, which this ${ctx.device} doesn’t have. It learns it the next time it opens the Mac over Tailscale; otherwise pair again.`, 'hint')
+    : mac.lan
     ? toggle({
         id: 'settings-lan',
         label: 'Use the home network',
         checked: mac.lanAllowed,
-        hint: isFingerprint(mac.tlsFingerprint)
-          ? 'Faster at home, and encrypted: the app accepts only this Mac’s own certificate.'
-          : 'Faster at home, but unencrypted: others on the same network could read it. Tailscale stays encrypted.',
+        hint: 'Faster at home, and encrypted: the app accepts only this Mac’s own certificate.',
         onChange: (allowed) => a.setLanAllowed(mac.id, allowed),
       })
     : para('This Mac has no home-network address, so only Tailscale is used.', 'hint');

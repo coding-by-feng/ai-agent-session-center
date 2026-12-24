@@ -1,7 +1,7 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
-  addressPlan, deviceProof, fetchPaths, pair, remoteSessionState, sharedCounts, sharedSnapshot, signIn, unpair,
-  REMOTE_SESSIONS_MAX,
+  addressPlan, deviceProof, fetchPaths, needsPairAgain, pair, remoteSessionState, sharedCounts, sharedSnapshot, signIn, unpair,
+  unreachableMessage, setLocalTailnetProbe, PAIR_AGAIN, TLS_PROOF_PREFIX, REMOTE_SESSIONS_MAX,
   NEEDS_YOU_STATUSES, PATHS_PROOF_PREFIX, HANDSHAKE_MAX_BYTES, SESSIONS_MAX_BYTES, type FetchLike, type RemoteClientDeps,
 } from '../electron/remote/remoteClient.js';
 // The statuses a session can have, as the remote's own code names them.
@@ -9,29 +9,35 @@ import { SESSION_STATUS } from '../server/constants.js';
 import type { RemotePairingLink } from '../electron/remote/pairingLinkRules.js';
 // The remote's own proof functions: the client must agree with them byte for byte.
 import { proofForToken, PATHS_PROOF_PREFIX as SERVER_PATHS_PREFIX } from '../server/mobile/deviceAuth.js';
+import { TLS_PROOF_PREFIX as SERVER_TLS_PREFIX } from '../server/mobile/deviceProofs.js';
 
 const DEVICE_ID = '1b4e28ba-2fa1-41d2-883f-0016d3cca427';
 const DEVICE_TOKEN = 'dGhpcyBpcyBhIGRldmljZSB0b2tlbiBmb3IgdGVzdHM';
 const SESSION_TOKEN = 'a'.repeat(64);
 const NONCE = 'c'.repeat(64);
 const SIGN_IN_NONCE = 'srvNonce_abcdefghijklmnopqrstuv';
-const LAN = 'http://192.168.1.20:3333';
+/** The computer's TLS pin (Dec 24 2026): with it the home network is https; without it, never dialled. */
+const PIN = 'f0'.repeat(32);
+const LAN = 'https://192.168.1.20:3333';
 const TS = 'http://100.101.102.103:3333';
 const creds = { deviceId: DEVICE_ID, deviceToken: DEVICE_TOKEN };
-const target = { lan: '192.168.1.20', tailnet: '100.101.102.103', port: 3333 };
+const target = { lan: '192.168.1.20', tailnet: '100.101.102.103', port: 3333, tlsFingerprint: PIN };
 const link: RemotePairingLink = {
-  version: 2, name: 'Studio', lan: '192.168.1.20', tailnet: '100.101.102.103', port: 3333, macCode: 'ABCDEFGH23',
+  version: 2, name: 'Studio', lan: '192.168.1.20', tailnet: '100.101.102.103', port: 3333, macCode: 'ABCDEFGH23', tlsFingerprint: PIN,
 };
 
 type Handler = (url: string, init: Parameters<FetchLike>[1]) => { status: number; body?: unknown } | 'network-error' | 'hang';
 
-interface Call { url: string; method: string; headers: Record<string, string>; body: unknown; redirect: string }
+interface Call { url: string; method: string; headers: Record<string, string>; body: unknown; redirect: string; pin?: string }
 
 /** A fake fetch: never the network. 'hang' resolves only when the client aborts. */
 function fakeFetch(handler: Handler): { fetch: FetchLike; calls: Call[] } {
   const calls: Call[] = [];
   const fetch: FetchLike = (url, init) => {
-    calls.push({ url, method: init.method, headers: init.headers, body: init.body ? JSON.parse(init.body) : undefined, redirect: init.redirect });
+    calls.push({
+      url, method: init.method, headers: init.headers, body: init.body ? JSON.parse(init.body) : undefined, redirect: init.redirect,
+      ...(init.pin ? { pin: init.pin } : {}),
+    });
     const out = handler(url, init);
     if (out === 'network-error') return Promise.reject(new TypeError('fetch failed'));
     if (out === 'hang') {
@@ -64,6 +70,39 @@ function signInRemote(session: { status: number; body?: unknown }, opts: { lanDo
   };
 }
 
+
+
+// Every other test runs as on a computer with Tailscale on, whatever this machine's own state is.
+beforeEach(() => setLocalTailnetProbe(() => true));
+afterEach(() => setLocalTailnetProbe(null));
+
+// Security review (Dec 24 2026): a tailnet address is dialled in plain HTTP only while this computer is on a tailnet.
+describe('the address plan when Tailscale is off here', () => {
+  const both = { lan: '192.168.1.20', tailnet: '100.101.102.103', publicAddress: null, port: 3333 };
+
+  it('drops the Tailscale address, and keeps a pinned home network', () => {
+    setLocalTailnetProbe(() => false);
+    expect(addressPlan({ ...both, tlsFingerprint: PIN })).toEqual([{ via: 'lan', origin: 'https://192.168.1.20:3333' }]);
+    expect(addressPlan(both)).toEqual([]);
+    setLocalTailnetProbe(() => true);
+    expect(addressPlan(both)).toEqual([{ via: 'tailnet', origin: 'http://100.101.102.103:3333' }]);
+  });
+
+  it('an unpinned computer then needs Tailscale on or a new pairing, and nothing is sent', async () => {
+    setLocalTailnetProbe(() => false);
+    const net = fakeFetch(() => ({ status: 500 }));
+    const r = await signIn(deps(net.fetch), both, { deviceId: 'd', deviceToken: 't' });
+    expect(r).toEqual({ state: 'pair-again', message: 'Tailscale isn’t on here. Turn it on, or pair again to connect securely.' });
+    expect(net.calls).toEqual([]);
+    expect(unreachableMessage(both)).toBe('Tailscale isn’t on here. Turn it on, or pair again to connect securely.');
+  });
+
+  it('can be told Tailscale is on, for a plan read once at launch', () => {
+    setLocalTailnetProbe(() => false);
+    expect(addressPlan(both, { tailnetUp: true })).toEqual([{ via: 'tailnet', origin: 'http://100.101.102.103:3333' }]);
+  });
+});
+
 describe('deviceProof', () => {
   it('matches the remote’s proofForToken', () => {
     expect(deviceProof(DEVICE_TOKEN, 'some-nonce')).toBe(proofForToken(DEVICE_TOKEN, 'some-nonce'));
@@ -78,10 +117,28 @@ describe('addressPlan', () => {
 
   it('tries a public address last, after the home network and Tailscale', () => {
     expect(addressPlan({ ...target, publicAddress: '45.63.31.79' })).toEqual([
-      { via: 'lan', origin: LAN }, { via: 'tailnet', origin: TS }, { via: 'public', origin: 'http://45.63.31.79:3333' },
+      { via: 'lan', origin: LAN }, { via: 'tailnet', origin: TS }, { via: 'public', origin: 'https://45.63.31.79:3333' },
     ]);
-    expect(addressPlan({ lan: null, tailnet: null, publicAddress: '45.63.31.79', port: 3333 }))
-      .toEqual([{ via: 'public', origin: 'http://45.63.31.79:3333' }]);
+    expect(addressPlan({ lan: null, tailnet: null, publicAddress: '45.63.31.79', port: 3333, tlsFingerprint: PIN }))
+      .toEqual([{ via: 'public', origin: 'https://45.63.31.79:3333' }]);
+  });
+
+  // Encrypted-only network access (Dec 24 2026).
+  it('without a pin, never dials the home network or a public address: Tailscale alone is plain HTTP', () => {
+    const unpinned = { lan: '192.168.1.20', tailnet: '100.101.102.103', publicAddress: '45.63.31.79', port: 3333 };
+    expect(addressPlan(unpinned)).toEqual([{ via: 'tailnet', origin: TS }]);
+    expect(addressPlan({ ...unpinned, tailnet: null })).toEqual([]);
+    expect(addressPlan({ ...unpinned, tlsFingerprint: 'not-a-pin' })).toEqual([{ via: 'tailnet', origin: TS }]);
+    expect(addressPlan({ ...unpinned, tlsFingerprint: PIN }).every((a) => a.via === 'tailnet' || a.origin.startsWith('https://'))).toBe(true);
+  });
+
+  it('says a computer with only unencrypted addresses must be paired again', () => {
+    expect(needsPairAgain({ lan: '192.168.1.20', tailnet: null, port: 3333 })).toBe(true);
+    expect(needsPairAgain({ lan: null, tailnet: null, publicAddress: '45.63.31.79', port: 3333 })).toBe(true);
+    expect(needsPairAgain({ lan: '192.168.1.20', tailnet: '100.101.102.103', port: 3333 })).toBe(false);
+    expect(needsPairAgain({ lan: '192.168.1.20', tailnet: null, port: 3333, tlsFingerprint: PIN })).toBe(false);
+    expect(unreachableMessage({ lan: '192.168.1.20', tailnet: null, port: 3333 })).toBe(PAIR_AGAIN);
+    expect(unreachableMessage({ lan: '192.168.1.20', tailnet: '100.101.102.103', port: 3333 })).toContain(PAIR_AGAIN);
   });
 
   it('never dials a "public" address that is private, Tailscale or local', () => {
@@ -109,7 +166,8 @@ describe('pair', () => {
       body: { success: true, data: { deviceId: DEVICE_ID, deviceToken: DEVICE_TOKEN, confirmCode: '042137', status: 'pending' } },
     }));
     expect(await pair(deps(ok.fetch), pub, 'kason-mbp')).toMatchObject({ ok: true, via: 'public' });
-    expect(ok.calls.map((c) => c.url)).toEqual(['http://45.63.31.79:3333/api/mobile/pair']);
+    expect(ok.calls.map((c) => c.url)).toEqual(['https://45.63.31.79:3333/api/mobile/pair']);
+    expect(ok.calls[0].pin).toBe(PIN);
 
     const down = fakeFetch(() => 'network-error');
     const out = await pair(deps(down.fetch), pub, 'kason-mbp');
@@ -129,6 +187,32 @@ describe('pair', () => {
     expect(calls[0].body).toEqual({ code: 'ABCDEFGH23', label: 'kason-mbp', platform: 'desktop' });
     expect(calls[0].headers['Content-Type']).toBe('application/json');
     expect(calls[0].redirect).toBe('manual');
+    // The transport is handed the link's pin with the https call, so it checks the certificate before sending the code.
+    expect(calls[0].pin).toBe(PIN);
+  });
+
+  it('never sends the pairing code unencrypted: a link without a pin pairs over Tailscale only', async () => {
+    const { tlsFingerprint: _no, ...unpinned } = link;
+    const { fetch, calls } = fakeFetch(() => ({
+      status: 201, body: { data: { deviceId: DEVICE_ID, deviceToken: DEVICE_TOKEN, confirmCode: '000001' } },
+    }));
+    expect(await pair(deps(fetch), unpinned, 'x')).toMatchObject({ ok: true, via: 'tailnet' });
+    expect(calls.map((c) => c.url)).toEqual([`${TS}/api/mobile/pair`]);
+    expect(calls[0].pin).toBeUndefined();
+  });
+
+  it('refuses a link without a pin and without Tailscale before sending anything', async () => {
+    const { tlsFingerprint: _no, ...unpinned } = link;
+    const { fetch, calls } = fakeFetch(() => ({ status: 201, body: {} }));
+    const out = await pair(deps(fetch), { ...unpinned, tailnet: null }, 'x');
+    expect(out).toMatchObject({ ok: false, pairAgain: true, error: expect.stringMatching(/no security key/) });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('a computer that refuses plain HTTP (426 TLS_REQUIRED) took nothing: says pair again, not “expired”', async () => {
+    const { tlsFingerprint: _no, ...unpinned } = link;
+    const { fetch } = fakeFetch(() => ({ status: 426, body: { code: 'TLS_REQUIRED', error: 'Use HTTPS' } }));
+    expect(await pair(deps(fetch), unpinned, 'x')).toMatchObject({ ok: false, pairAgain: true });
   });
 
   it('falls back to Tailscale when the home network doesn’t answer', async () => {
@@ -194,8 +278,33 @@ describe('signIn', () => {
     expect(out).toEqual({ state: 'ok', token: SESSION_TOKEN, expiresIn: 3600, origin: LAN, via: 'lan' });
     expect(calls.map((c) => c.url)).toEqual([`${LAN}/api/mobile/challenge`, `${LAN}/api/mobile/session`]);
     expect(calls[0].body).toEqual({ deviceId: DEVICE_ID });
+    expect(calls.every((c) => c.pin === PIN)).toBe(true);
     // The token itself never travels.
     expect(JSON.stringify(calls)).not.toContain(DEVICE_TOKEN);
+  });
+
+  it('a computer paired before HTTPS (no pin) signs in over Tailscale only; the pin never goes to plain HTTP', async () => {
+    const { fetch, calls } = fakeFetch(signInRemote({ status: 200, body: { data: { token: SESSION_TOKEN, expiresIn: 3600 } } }));
+    const out = await signIn(deps(fetch), { lan: '192.168.1.20', tailnet: '100.101.102.103', port: 3333 }, creds);
+    expect(out).toMatchObject({ state: 'ok', origin: TS, via: 'tailnet' });
+    expect(calls.map((c) => c.url)).toEqual([`${TS}/api/mobile/challenge`, `${TS}/api/mobile/session`]);
+    expect(calls.some((c) => c.pin)).toBe(false);
+  });
+
+  it('with no pin and no Tailscale address, is pair-again and sends nothing', async () => {
+    const { fetch, calls } = fakeFetch(signInRemote({ status: 200, body: { data: { token: SESSION_TOKEN } } }));
+    expect(await signIn(deps(fetch), { lan: '192.168.1.20', tailnet: null, port: 3333 }, creds))
+      .toEqual({ state: 'pair-again', message: PAIR_AGAIN });
+    expect(await signIn(deps(fetch), { lan: '192.168.1.20', tailnet: null, port: 3333 }, creds, 'required'))
+      .toEqual({ state: 'pair-again', message: PAIR_AGAIN });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('is pair-again when every address refused plain HTTP (426), never a generic offline', async () => {
+    const { fetch } = fakeFetch(() => ({ status: 426, body: { code: 'TLS_REQUIRED', error: 'x' } }));
+    const unpinned = { lan: '192.168.1.20', tailnet: '100.101.102.103', port: 3333 };
+    expect(await signIn(deps(fetch), unpinned, creds)).toEqual({ state: 'pair-again', message: PAIR_AGAIN });
+    expect(await signIn(deps(fetch), unpinned, creds, 'required')).toEqual({ state: 'pair-again', message: PAIR_AGAIN });
   });
 
   it('reports pending while the remote hasn’t allowed this computer', async () => {
@@ -247,6 +356,26 @@ describe('fetchPaths', () => {
     expect(await fetchPaths(deps(fetch), LAN, SESSION_TOKEN, creds)).toEqual({ tailnet: '100.88.1.2', port: 3333 });
     expect(calls[0].body).toEqual({ nonce: NONCE });
     expect(calls[0].headers.Authorization).toBe(`Bearer ${SESSION_TOKEN}`);
+  });
+
+  // The pin (Dec 24 2026): learnt from /paths only with its own proof over the same nonce, as the phone learns it.
+  const pinnedPathsRemote = (fp: string, signFp: string = fp): Handler => (url, init) => {
+    if (!url.endsWith('/api/mobile/paths')) return { status: 404 };
+    const { nonce } = JSON.parse(init.body ?? '{}');
+    const proof = proofForToken(DEVICE_TOKEN, `${SERVER_PATHS_PREFIX}${nonce}:100.88.1.2:3333`);
+    const tlsProof = proofForToken(DEVICE_TOKEN, `${SERVER_TLS_PREFIX}${nonce}:${signFp}`);
+    return { status: 200, body: { success: true, data: { tailnet: '100.88.1.2', port: 3333, proof, tlsFingerprint: fp, tlsProof } } };
+  };
+
+  it('learns the TLS pin from a proved answer (the server’s own proof prefix)', async () => {
+    expect(TLS_PROOF_PREFIX).toBe(SERVER_TLS_PREFIX);
+    const { fetch } = fakeFetch(pinnedPathsRemote(PIN));
+    expect(await fetchPaths(deps(fetch), TS, SESSION_TOKEN, creds)).toEqual({ tailnet: '100.88.1.2', port: 3333, tlsFingerprint: PIN });
+  });
+
+  it('drops a pin whose proof is for another one (a box rewrote it), keeping the rest', async () => {
+    const { fetch } = fakeFetch(pinnedPathsRemote('ee'.repeat(32), PIN));
+    expect(await fetchPaths(deps(fetch), TS, SESSION_TOKEN, creds)).toEqual({ tailnet: '100.88.1.2', port: 3333 });
   });
 
   it('accepts a proved "no Tailscale" answer', async () => {

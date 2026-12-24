@@ -77,6 +77,35 @@ describe('remoteStore', () => {
     expect(readFileSync(file,'utf8')).not.toContain(TOKEN);
   });
 
+  // Encrypted-only network access (Dec 24 2026): the computer's TLS pin is kept with the record.
+  it('keeps the TLS pin from the link and reads it back from disk; a record without one reads as none', () => {
+    const PIN = 'ab'.repeat(32);
+    const store = createRemoteStore({ file, crypto: fakeCrypto(), newId });
+    store.add({ ...base, tlsFingerprint: PIN }, TOKEN);
+    store.add(base, TOKEN);
+    const again = createRemoteStore({ file, crypto: fakeCrypto(), newId });
+    expect(again.get(newIdAt(1))?.tlsFingerprint).toBe(PIN);
+    expect(again.get(newIdAt(2))).not.toHaveProperty('tlsFingerprint');
+  });
+
+  it('learns a pin by update, but never drops one or takes a malformed one', () => {
+    const PIN = 'ab'.repeat(32);
+    const store = createRemoteStore({ file, crypto: fakeCrypto(), newId });
+    store.add(base, TOKEN);
+    expect(store.update(newIdAt(1), { tlsFingerprint: PIN })?.tlsFingerprint).toBe(PIN);
+    expect(store.update(newIdAt(1), { tlsFingerprint: 'AB'.repeat(32) })?.tlsFingerprint).toBe(PIN);
+    expect(store.update(newIdAt(1), { tlsFingerprint: undefined, name: 'Renamed' })).toMatchObject({ name: 'Renamed', tlsFingerprint: PIN });
+  });
+
+  it('drops a saved record whose pin is malformed rather than read it as unpinned', () => {
+    const store = createRemoteStore({ file, crypto: fakeCrypto(), newId });
+    store.add(base, TOKEN);
+    const saved = JSON.parse(readFileSync(file, 'utf8'));
+    saved.computers[0].tlsFingerprint = 'nope';
+    writeFileSync(file, JSON.stringify(saved));
+    expect(createRemoteStore({ file, crypto: fakeCrypto(), newId }).list()).toEqual([]);
+  });
+
   it('reads a record saved before public addresses as having none', () => {
     const store = createRemoteStore({ file, crypto: fakeCrypto(), newId });
     store.add(base, TOKEN);

@@ -51,7 +51,7 @@ function needWords(count: number | null | undefined): string | null {
 /** State · path · counts, in that order. */
 function onlineWords(check: RemoteComputerCheck | undefined): string {
   const via = check?.via === 'tailnet' ? 'Tailscale' : check?.via === 'lan' ? 'Home network'
-    : check?.via === 'https' ? 'Secure HTTPS' : check?.via === 'public' ? 'Public IP, unencrypted' : null;
+    : check?.via === 'https' ? 'Secure HTTPS' : check?.via === 'public' ? 'Public IP' : null;
   const shared = check?.sharedSessions != null ? `${check.sharedSessions} shared` : null;
   return ['Online', via, shared, needWords(check?.needsYou)].filter(Boolean).join(' · ');
 }
@@ -77,9 +77,16 @@ export function matchesName(name: string, text: string): boolean {
   return name.toLowerCase().includes(text.trim().toLowerCase());
 }
 
+/**
+ * A computer this one can reach only without encryption (Dec 24 2026: paired before HTTPS, with no Tailscale address):
+ * nothing was sent, and the row says so instead of "Offline".
+ */
+export const PAIR_AGAIN_LINE = 'Pair again to connect securely';
+
 /** The second line of a computer paired by link. It always names the state, so the dot's colour is never the only sign. */
 export function rowDetail(c: RemoteComputer, check: RemoteComputerCheck | undefined): string {
   const state = rowState(c, check);
+  if (state === 'offline' && check?.pairAgain) return PAIR_AGAIN_LINE;
   if (state === 'online') return onlineWords(check);
   if (state === 'pending') {
     return c.confirmCode ? `Waiting for Allow · code ${formatConfirmCode(c.confirmCode)}` : 'Waiting for Allow';
@@ -104,6 +111,7 @@ export function accountRowDetail(c: RemoteComputer, check: RemoteComputerCheck |
   }
   if (state === 'checking') return 'Checking…';
   if (state === 'revoked') return 'Removed on that computer';
+  if (check?.pairAgain) return PAIR_AGAIN_LINE;
   return check?.message && !checkFailed ? `Offline: ${check.message}` : 'Offline';
 }
 
@@ -111,12 +119,13 @@ export function accountRowDetail(c: RemoteComputer, check: RemoteComputerCheck |
  * Whether an account computer's row offers Connect in Open's place: Open could never work, and `accountConnect`
  * enrolls again into the same row. True when the machine removed this computer, which shows either as `revoked` or,
  * for an active record, as a check marked `unproved` (something answered at its address and no proof verified).
- * Plain offline (nothing answered) keeps Open, which retries. Never true for a computer paired by link.
+ * Plain offline (nothing answered) keeps Open, which retries. Never true for a computer paired by link. Also true
+ * (Dec 24 2026) when it could be reached only without encryption: Connect learns its TLS pin from the account.
  */
 export function needsConnect(c: RemoteComputer, check: RemoteComputerCheck | undefined): boolean {
   if (!isAccountRecord(c)) return false;
   const state = rowState(c, check);
-  return state === 'revoked' || (state === 'offline' && check?.unproved === true);
+  return state === 'revoked' || (state === 'offline' && (check?.unproved === true || check?.pairAgain === true));
 }
 
 function isAccountRecord(c: RemoteComputer): boolean {

@@ -2,6 +2,8 @@
 // Plan 17: enrolling this phone with an account Mac (ticket → POST /api/mobile/enroll → sealed token).
 // Plan 18: the home-network address the account's directory hints at is one more address to try, on the same path
 // as one Bonjour found, and only when the listed Tailscale address does not answer.
+// Dec 24 2026 (encrypted-only): the home network is dialled only as https pinned to the pin the account's directory
+// publishes for the Mac, so the Macs these tests enroll carry it (`signedIn`), as accountWiring's hints give it.
 import { afterEach, describe, expect, it } from 'vitest';
 import { enrollCandidates, enrollViaAccount, MAX_ENROLL_CANDIDATES, type EnrollOutcome } from './accountEnroll';
 import { listAccountMacs, withDirectoryHints, type AccountMac } from './accountMacs';
@@ -10,13 +12,13 @@ import type { Candidate } from './connectionPlan';
 import type { FakeEnrollRefusal, FakeMacOptions, StrangerEnroll } from './dev/fakeMac';
 import type { BrowseResult } from './lanRescan';
 import { loadMacs, MACS_KEY, readMacCredentials } from './savedMacs';
-import { createHarness, LAN, TAILNET } from './testing/shellHarness';
+import { createHarness, LAN, PIN, TAILNET } from './testing/shellHarness';
 
 afterEach(() => {
   document.body.replaceChildren();
 });
 
-const RELAY = 'http://192.168.1.30:3333';
+const RELAY = 'https://192.168.1.30:3333';
 const bonjour = (...hosts: string[]) => async (): Promise<BrowseResult> => ({
   services: hosts.map((h) => ({ host: new URL(h).hostname, port: Number(new URL(h).port) })),
   local: ['192.168.1.5'],
@@ -28,7 +30,7 @@ async function signedIn(opts: Parameters<typeof createHarness>[0] = {}) {
   const listed = await listAccountMacs(t.deps);
   if (listed.status !== 'ok') throw new Error(listed.status);
   t.mac.calls.length = 0;
-  return { t, listed: listed.macs };
+  return { t, listed: listed.macs.map((m) => ({ ...m, tlsFingerprint: PIN })) };
 }
 
 const enrollCalls = (t: ReturnType<typeof createHarness>) => t.mac.calls.filter((c) => c.url.endsWith('/api/mobile/enroll'));
@@ -181,7 +183,7 @@ describe('enrollViaAccount', () => {
   });
 
   it('a box that seals its own token to this phone’s key for the dialled address is refused, nothing saved (C1)', async () => {
-    const BOX = 'http://192.168.1.30:3333';
+    const BOX = 'https://192.168.1.30:3333';
     const { t, listed } = await signedIn({ mac: { reachable: [], strangers: [BOX], strangerEnroll: { [BOX]: 'FORGE' } }, discovery: bonjour(BOX) });
     const out = await enrollViaAccount(t.deps, [], { ...listed[0], tailnet: null }, { phoneName: 'Pixel' });
     expect(out).toMatchObject({ ok: false, reason: 'invalid' });
@@ -199,15 +201,15 @@ describe('enrollViaAccount', () => {
     for (const c of after) expect(JSON.stringify(c)).not.toContain(ticketAnswerSecret);
   });
 
-  it('a Mac on the default port 80 is sealed for and saved with port 80', async () => {
-    const PORT80 = 'http://192.168.1.20';
+  it('a Mac on https’s default port 443 is sealed for and saved with port 443', async () => {
+    const PORT443 = 'https://192.168.1.20';
     const { t, listed } = await signedIn({
-      mac: { reachable: [PORT80] },
-      discovery: async () => ({ services: [{ host: '192.168.1.20', port: 80 }], local: ['192.168.1.5'] }),
+      mac: { reachable: [PORT443] },
+      discovery: async () => ({ services: [{ host: '192.168.1.20', port: 443 }], local: ['192.168.1.5'] }),
     });
-    const out = await enrollViaAccount(t.deps, [], { ...listed[0], tailnet: null, port: 80 }, { phoneName: 'Pixel' });
+    const out = await enrollViaAccount(t.deps, [], { ...listed[0], tailnet: null, port: 443 }, { phoneName: 'Pixel' });
     if (!out.ok) throw new Error(out.message);
-    expect(out.mac).toMatchObject({ lan: '192.168.1.20', port: 80 });
+    expect(out.mac).toMatchObject({ lan: '192.168.1.20', port: 443 });
   });
 
   it('the real Mac’s own TOO_MANY_NEW_PHONES and ENROLL_BUSY are refusals with their own words, nothing saved', async () => {
@@ -359,8 +361,11 @@ describe('enrollViaAccount', () => {
 });
 
 describe('enrollCandidates', () => {
-  const MAC: AccountMac = { deviceId: '7d3e9a2c-1b4f-4c6d-8e2f-3a5b6c7d8e9f', name: 'Kason-MBP', lan: '192.168.1.20', tailnet: '100.101.102.103', port: 3333, lastUsedAt: null };
-  const LISTED_LAN: Candidate = { kind: 'lan', origin: LAN, encrypted: false };
+  const MAC: AccountMac = {
+    deviceId: '7d3e9a2c-1b4f-4c6d-8e2f-3a5b6c7d8e9f', name: 'Kason-MBP', lan: '192.168.1.20', tailnet: '100.101.102.103', port: 3333, lastUsedAt: null,
+    tlsFingerprint: PIN,
+  };
+  const LISTED_LAN: Candidate = { kind: 'lan', origin: LAN, encrypted: true };
   const LISTED_TAILNET: Candidate = { kind: 'tailnet', origin: TAILNET, encrypted: true };
   const found = (host: string, port = 3333) => ({ host, port });
 
@@ -368,12 +373,12 @@ describe('enrollCandidates', () => {
     expect(enrollCandidates(MAC, [found('192.168.1.31', 4000), found('192.168.1.30')])).toEqual([
       LISTED_TAILNET,
       LISTED_LAN,
-      { kind: 'lan', origin: 'http://192.168.1.30:3333', encrypted: false },
-      { kind: 'lan', origin: 'http://192.168.1.31:4000', encrypted: false },
+      { kind: 'lan', origin: 'https://192.168.1.30:3333', encrypted: true },
+      { kind: 'lan', origin: 'https://192.168.1.31:4000', encrypted: true },
     ]);
   });
 
-  it('a listed home-network address is the same kind of candidate as a Bonjour one: the home network, unencrypted', () => {
+  it('a listed home-network address is the same kind of candidate as a Bonjour one: the home network, pinned https', () => {
     const [listed] = enrollCandidates({ ...MAC, tailnet: null }, []);
     const [byBonjour] = enrollCandidates({ ...MAC, lan: null, tailnet: null }, [found('192.168.1.20')]);
     expect(listed).toEqual(byBonjour);
@@ -382,13 +387,13 @@ describe('enrollCandidates', () => {
 
   it('each origin once: Bonjour finding the listed address adds nothing', () => {
     expect(enrollCandidates(MAC, [found('192.168.1.20'), found('192.168.1.20'), found('192.168.1.30')])).toEqual([
-      LISTED_TAILNET, LISTED_LAN, { kind: 'lan', origin: 'http://192.168.1.30:3333', encrypted: false },
+      LISTED_TAILNET, LISTED_LAN, { kind: 'lan', origin: 'https://192.168.1.30:3333', encrypted: true },
     ]);
   });
 
   it('the listed host on another port is another origin, tried after the listed ones', () => {
     expect(enrollCandidates(MAC, [found('192.168.1.20', 4000)])).toEqual([
-      LISTED_TAILNET, LISTED_LAN, { kind: 'lan', origin: 'http://192.168.1.20:4000', encrypted: false },
+      LISTED_TAILNET, LISTED_LAN, { kind: 'lan', origin: 'https://192.168.1.20:4000', encrypted: true },
     ]);
   });
 
@@ -400,7 +405,7 @@ describe('enrollCandidates', () => {
     ['no port', { port: null }],
   ])('a listed home-network address that is %s is not a candidate', (_what, over) => {
     const out = enrollCandidates({ ...MAC, tailnet: null, ...over }, [found('192.168.1.30')]);
-    expect(out).toEqual([{ kind: 'lan', origin: 'http://192.168.1.30:3333', encrypted: false }]);
+    expect(out).toEqual([{ kind: 'lan', origin: 'https://192.168.1.30:3333', encrypted: true }]);
   });
 
   it('with no listed home-network address the list is what it was before plan 18', () => {
@@ -418,7 +423,7 @@ describe('enrollCandidates', () => {
 
 describe('enrollViaAccount: the home-network address the account hints at (plan 18)', () => {
   const HOME = '192.168.1.20'; // LAN's host
-  const OTHER = 'http://192.168.1.44:3333'; // something else Bonjour finds on this Wi-Fi
+  const OTHER = 'https://192.168.1.44:3333'; // something else Bonjour finds on this Wi-Fi
   const line = (c: { method: string; url: string }) => `${c.method} ${c.url}`;
 
   /**
@@ -586,7 +591,7 @@ describe('enrollViaAccount: the home-network address the account hints at (plan 
 
   it('names the home network before anything is asked of it, as for a Bonjour address', async () => {
     const { did } = await atHome('hinted', { reachable: [LAN] });
-    expect(did.tried).toEqual([{ kind: 'lan', origin: LAN, encrypted: false }]);
+    expect(did.tried).toEqual([{ kind: 'lan', origin: LAN, encrypted: true }]);
     // By then only the probe has gone out: no ticket yet, and nothing posted to the address.
     expect(did.askedBeforeTheFirstTry).toEqual([`GET ${LAN}/api/auth/status`]);
   });

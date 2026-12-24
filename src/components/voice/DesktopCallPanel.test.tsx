@@ -78,14 +78,14 @@ describe('DesktopCallPanel', () => {
     expect(screen.getByRole('button', { name: 'End call' })).toBeTruthy();
   });
 
-  it('– folds a live call into the bot button, which shows the time and opens the panel again', async () => {
+  it('– folds a live call into a titled pill (bot · title · ● m:ss), which opens the panel again (Dec 24 2026)', async () => {
     const user = userEvent.setup();
     useVoiceCallStore.setState({ phase: 'live', target: TARGET, startedAt: Date.now() - 65_000, sessionState: 'working' });
     render(<DesktopCallPanel />);
     await user.click(screen.getByRole('button', { name: 'Minimize call panel' }));
     expect(screen.queryByRole('region', { name: 'Call with KTS review' })).toBeNull();
     const bot = screen.getByRole('button', { name: /^Call with KTS review · Live · 1:0\d · Working · Open call panel$/ });
-    expect(bot.textContent).toMatch(/^1:0\d$/);
+    expect(bot.textContent).toMatch(/^KTS review● 1:0\d$/);
     expect(bot.querySelector('svg')).toBeTruthy();
     await user.click(bot);
     expect(screen.getByRole('region', { name: 'Call with KTS review' })).toBeTruthy();
@@ -234,7 +234,9 @@ describe('DesktopCallPanel: Pause and closing a finished call', () => {
   it('the folded bot shows a paused call', () => {
     useVoiceCallStore.setState({ phase: 'live', target: TARGET, startedAt: Date.now(), paused: true, minimized: true });
     render(<DesktopCallPanel />);
-    expect(screen.getByRole('button', { name: /Paused/ }).getAttribute('data-paused')).toBe('true');
+    const pill = screen.getByRole('button', { name: /Paused/ });
+    expect(pill.getAttribute('data-paused')).toBe('true');
+    expect(pill.textContent).toBe('KTS review⏸');
   });
 
   it('a finished call whose panel was closed draws nothing (its CALL tab keeps the transcript)', () => {

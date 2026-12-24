@@ -9,6 +9,7 @@ import { bearerSession } from '../authManager.js';
 import { getHostedConfig } from '../hostedConfig.js';
 import { sqliteMobileDeviceStore } from '../mobile/deviceStore.js';
 import { isPrivateLanAddress, isTailnetAddress } from '../networkInfo.js';
+import { isEncryptedSocket } from '../lanTls.js';
 import { isLocalRequest } from '../requestLocality.js';
 import { canSeeSession } from '../sessionVisibility.js';
 import { createPeerActivityLog, createPeerLevelStore, peerControlDataDir } from './records.js';
@@ -46,6 +47,8 @@ export function channelOf(req: Request): PeerChannel {
   if (getHostedConfig() !== null) return 'https';
   const address = peerAddressOf(req);
   if (address === '127.0.0.1' || address === '::1') return 'local';
+  // The same-port HTTPS (lanTls.ts), which a client reaches only with this computer's pin: encrypted from anywhere.
+  if (isEncryptedSocket(req.socket)) return 'https';
   if (isTailnetAddress(address)) return 'tailnet';
   if (isPrivateLanAddress(address) || isPrivateV6(address)) return 'lan';
   return 'public';

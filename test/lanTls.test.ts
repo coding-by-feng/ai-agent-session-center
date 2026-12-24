@@ -188,6 +188,26 @@ describe('acceptTlsOnSamePort', () => {
     }
   });
 
+  it('closes a connection that opens a TLS handshake and never finishes it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const sock = connect(port, '127.0.0.1');
+      sock.on('error', () => undefined);
+      const closed = new Promise<void>((resolve) => sock.on('close', () => resolve()));
+      await new Promise((r) => sock.once('connect', r));
+      sock.write(Buffer.from([0x16])); // the first byte of a ClientHello, and nothing more
+      await vi.waitFor(async () => {
+        const n = await new Promise<number>((resolve) => server.getConnections((_e, c) => resolve(c)));
+        expect(n).toBe(1);
+      });
+      await new Promise((r) => setImmediate(r)); // the sniffer has read the byte and started TLS
+      vi.advanceTimersByTime(FIRST_BYTE_TIMEOUT_MS + 1);
+      await closed;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('carries WebSockets over both ws and wss', async () => {
     const echo = (url: string, opts: object): Promise<string> =>
       new Promise((resolve, reject) => {

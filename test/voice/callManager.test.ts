@@ -1,5 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
-import { CallBusyError, createCallManager, type CallManagerDeps } from '../../server/voice/callManager.js';
+import { readFileSync } from 'node:fs';
+import * as callManagerModule from '../../server/voice/callManager.js';
+import { CallBusyError, SWITCH_TIMEOUT_MS, SwitchTimeoutError, createCallManager, type CallManagerDeps } from '../../server/voice/callManager.js';
 
 const MAC = { isLocal: true, key: '' };
 const PHONE = { isLocal: false, key: 'lineage-phone' };
@@ -8,10 +10,17 @@ import { LiveApiError } from '../../server/voice/liveApi.js';
 import type { VoiceCall } from '../../server/voice/voiceCall.js';
 import type { GeminiCall } from '../../server/voice/geminiLive.js';
 
-function fakeCall(): VoiceCall & { fireEnded: (r: string) => void; ended: boolean } {
+function fakeCall(): VoiceCall & { fireEnded: (r: string) => void; ended: boolean; paused: boolean; failResume: boolean } {
   const listeners = new Set<(r: string) => void>();
   const call = {
     ended: false,
+    paused: false,
+    failResume: false,
+    setPaused: vi.fn(async (p: boolean) => {
+      if (!p && call.failResume) { call.fireEnded('connection_lost'); return; }
+      call.paused = p;
+    }),
+    pauseState: () => ({ paused: call.paused, pausedAt: call.paused ? 1 : null }),
     isActive: () => !call.ended,
     end: vi.fn(() => { call.ended = true; for (const l of [...listeners]) l('close_requested'); }),
     onEnded: (l: (r: string) => void) => { listeners.add(l); return () => listeners.delete(l); },
@@ -59,7 +68,7 @@ describe('createCallManager', () => {
     await expect(m.start({ owner: MAC })).resolves.toEqual({ callId: 'call-1', ticket: 'ticket-1' });
     expect(d.openLine).toHaveBeenCalledWith(expect.objectContaining({ apiKey: 'AIza-key-1234567890abcdefghij', voice: 'Kore' }));
     expect(d.startCall).toHaveBeenCalledWith(expect.objectContaining({ owner: MAC, sideband: expect.anything() }));
-    expect(m.active()).toEqual({ callId: 'call-1', startedAt: 42, owner: MAC, target: null });
+    expect(m.calls()).toEqual([{ callId: 'call-1', startedAt: 42, owner: MAC, target: null, paused: false, pausedAt: null, live: true }]);
   });
 
   // Dec 20 2026: the device's audio socket proves itself with the ticket, once and only for a minute.
@@ -89,7 +98,7 @@ describe('createCallManager', () => {
       expect(calls[0].end).not.toHaveBeenCalled();
       vi.advanceTimersByTime(2_000);
       expect(calls[0].end).toHaveBeenCalled();
-      expect(m.active()).toBeNull();
+      expect(m.calls()).toEqual([]);
     } finally {
       vi.useRealTimers();
     }
@@ -122,13 +131,13 @@ describe('createCallManager', () => {
     expect(m.claimAudio('call-1', 'ticket-1')).toBeNull();
   });
 
-  it('ends the call in progress before starting another', async () => {
+  it('a phone\'s new call ends that phone\'s previous one', async () => {
     const { d, calls } = deps();
     const m = createCallManager(d);
-    await m.start({ owner: MAC });
+    await m.start({ owner: PHONE });
     await m.start({ owner: PHONE });
     expect(calls[0].end).toHaveBeenCalled();
-    expect(m.active()?.callId).toBe('call-2');
+    expect(m.calls().map((c) => c.callId)).toEqual(['call-2']);
   });
 
   it('forgets a call once it ends by itself', async () => {
@@ -136,7 +145,7 @@ describe('createCallManager', () => {
     const m = createCallManager(d);
     await m.start({ owner: MAC });
     calls[0].fireEnded('remote_hangup');
-    expect(m.active()).toBeNull();
+    expect(m.calls()).toEqual([]);
   });
 
   // Dec 15 2026: every finished call goes to review (callRecords.ts); a failing save never touches the call.
@@ -151,7 +160,7 @@ describe('createCallManager', () => {
     const m2 = createCallManager(broken.d);
     await m2.start({ owner: MAC });
     expect(() => broken.calls[0].fireEnded('idle')).not.toThrow();
-    expect(m2.active()).toBeNull();
+    expect(m2.calls()).toEqual([]);
   });
 
   it('end(id) ends only the current call', async () => {
@@ -182,7 +191,7 @@ describe('createCallManager', () => {
     await m.start({ owner: MAC, target });
     expect(d.openLine).toHaveBeenCalledWith(expect.objectContaining({ instructions: expect.stringContaining('"KTS"') }));
     expect(d.startCall).toHaveBeenCalledWith(expect.objectContaining({ target }));
-    expect(m.active()).toMatchObject({ target });
+    expect(m.calls()[0]).toMatchObject({ target });
   });
 
   it('adds this caller\'s vocabulary to the instructions, and a failing vocabulary costs only the vocabulary (Dec 8 2026)', async () => {
@@ -221,7 +230,7 @@ describe('createCallManager', () => {
     release();
     await first;
     expect(calls).toHaveLength(1);
-    expect(m.active()?.callId).toBe('call-1');
+    expect(m.calls().map((c) => c.callId)).toEqual(['call-1']);
   });
 
   it('a refused setup leaves the call in progress alone', async () => {
@@ -233,7 +242,7 @@ describe('createCallManager', () => {
     await expect(m.start({ owner: PHONE })).rejects.toBeInstanceOf(LiveApiError);
     expect(refused.close).toHaveBeenCalled();
     expect(calls[0].end).not.toHaveBeenCalled();
-    expect(m.active()?.callId).toBe('call-1');
+    expect(m.calls().map((c) => c.callId)).toEqual(['call-1']);
   });
 
   it('a call whose setup finishes after close() is ended at once', async () => {
@@ -245,7 +254,7 @@ describe('createCallManager', () => {
     held.release();
     await expect(first).rejects.toThrow(/shutting down/);
     expect(calls[0].end).toHaveBeenCalled();
-    expect(m.active()).toBeNull();
+    expect(m.calls()).toEqual([]);
   });
 
   it('passes a Gemini failure through and starts nothing', async () => {
@@ -253,7 +262,147 @@ describe('createCallManager', () => {
     const m = createCallManager(d);
     await expect(m.start({ owner: MAC })).rejects.toBeInstanceOf(LiveApiError);
     expect(d.startCall).not.toHaveBeenCalled();
-    expect(m.active()).toBeNull();
+    expect(m.calls()).toEqual([]);
+  });
+
+  describe('several calls (Dec 24 2026)', () => {
+    it('a new call from this Mac pauses its live call instead of ending it', async () => {
+      const { d, calls } = deps();
+      const m = createCallManager(d);
+      await m.start({ owner: MAC });
+      await m.start({ owner: MAC, target: { sessionId: 's1', title: 'build-fix' } });
+      expect(calls[0].end).not.toHaveBeenCalled();
+      expect(calls[0].setPaused).toHaveBeenCalledWith(true);
+      expect(m.calls().map((c) => [c.callId, c.live])).toEqual([['call-1', false], ['call-2', true]]);
+    });
+
+    // Dec 24 2026 (user decision): no cap on calls. Exactly one is live; any number wait paused.
+    it('keeps any number of calls on this Mac: six started, all kept, one live, five paused', async () => {
+      const { d, calls } = deps();
+      const m = createCallManager(d);
+      for (let i = 0; i < 6; i += 1) await m.start({ owner: MAC });
+      expect(d.openLine).toHaveBeenCalledTimes(6);
+      expect(m.calls().map((c) => [c.callId, c.live, c.paused])).toEqual([
+        ['call-1', false, true], ['call-2', false, true], ['call-3', false, true],
+        ['call-4', false, true], ['call-5', false, true], ['call-6', true, false],
+      ]);
+      expect(calls.every((c, i) => c.ended === false && c.paused === (i < 5))).toBe(true);
+    });
+
+    it('has no call limit left: no MAX_CALLS, no TooManyCallsError, no 409 too_many_calls', () => {
+      expect('MAX_CALLS' in callManagerModule).toBe(false);
+      expect('TooManyCallsError' in callManagerModule).toBe(false);
+      for (const f of ['server/voice/callManager.ts', 'server/voice/voiceRouter.ts']) {
+        expect(readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8')).not.toMatch(/too_many_calls|TooManyCalls|MAX_CALLS/);
+      }
+    });
+
+    it('keeps at most one call live on this computer: resuming one pauses the other', async () => {
+      const { d, calls } = deps();
+      const m = createCallManager(d);
+      await m.start({ owner: MAC });
+      await m.start({ owner: MAC });
+      await expect(m.setPaused('call-1', MAC, false)).resolves.toEqual({ paused: false, active: true });
+      expect(calls[1].setPaused).toHaveBeenCalledWith(true);
+      expect(m.calls().filter((c) => c.live).map((c) => c.callId)).toEqual(['call-1']);
+      await expect(m.setPaused('call-1', MAC, true)).resolves.toEqual({ paused: true, active: true });
+      expect(m.calls().filter((c) => c.live)).toEqual([]);
+    });
+
+    it('a phone\'s call pauses this Mac\'s live call, and the other way round', async () => {
+      const { d, calls } = deps();
+      const m = createCallManager(d);
+      await m.start({ owner: MAC });
+      await m.start({ owner: PHONE });
+      expect(calls[0].setPaused).toHaveBeenCalledWith(true);
+      expect(calls[0].end).not.toHaveBeenCalled();
+      await m.setPaused('call-1', MAC, false);
+      expect(calls[1].setPaused).toHaveBeenCalledWith(true);
+    });
+
+    it('two resumes at once still leave one call live (a reopening call is not live yet)', async () => {
+      const { d, calls } = deps();
+      const m = createCallManager(d);
+      await m.start({ owner: MAC });
+      await m.start({ owner: MAC });
+      await m.setPaused('call-2', MAC, true);
+      // Reopening a line takes a while: the call stays paused until it is back.
+      for (const c of calls) {
+        c.setPaused.mockImplementation(async (p: boolean) => {
+          if (!p) await new Promise((r) => setTimeout(r, 5));
+          c.paused = p;
+        });
+      }
+      await Promise.all([m.setPaused('call-1', MAC, false), m.setPaused('call-2', MAC, false)]);
+      expect(m.calls().filter((c) => c.live).map((c) => c.callId)).toEqual(['call-2']);
+    });
+
+    it('a switch that never settles times out and never locks later switches or starts', async () => {
+      vi.useFakeTimers();
+      try {
+        const { d, calls } = deps();
+        const m = createCallManager(d);
+        await m.start({ owner: MAC });
+        await m.start({ owner: MAC });
+        calls[0].setPaused.mockImplementation((p: boolean) => (p ? Promise.resolve() : new Promise<void>(() => {})));
+        const stuck = m.setPaused('call-1', MAC, false);
+        const caught = stuck.catch((e: unknown) => e);
+        await vi.advanceTimersByTimeAsync(SWITCH_TIMEOUT_MS + 1);
+        expect(await caught).toBeInstanceOf(SwitchTimeoutError);
+        await expect(m.setPaused('call-2', MAC, true)).resolves.toEqual({ paused: true, active: true });
+        await expect(m.start({ owner: MAC })).resolves.toMatchObject({ callId: 'call-3' });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('pause is only for whoever may control the call', async () => {
+      const { d } = deps();
+      const m = createCallManager(d);
+      await m.start({ owner: PHONE });
+      await expect(m.setPaused('call-1', OTHER_PHONE, true)).resolves.toBeNull();
+      await expect(m.setPaused('call-9', MAC, true)).resolves.toBeNull();
+      await expect(m.setPaused('call-1', PHONE, true)).resolves.toEqual({ paused: true, active: true });
+    });
+
+    it('a resume that fails reports the call ended and forgets it', async () => {
+      const { d, calls } = deps();
+      const m = createCallManager(d);
+      await m.start({ owner: MAC });
+      await m.setPaused('call-1', MAC, true);
+      calls[0].failResume = true;
+      await expect(m.setPaused('call-1', MAC, false)).resolves.toEqual({ paused: false, active: false });
+      expect(m.calls()).toEqual([]);
+    });
+
+    it('each call keeps its own ticket and its own unused-ticket timer', async () => {
+      vi.useFakeTimers();
+      try {
+        const { d, calls } = deps();
+        const m = createCallManager(d);
+        await m.start({ owner: MAC });
+        await m.start({ owner: MAC });
+        expect(m.claimAudio('call-1', 'ticket-2')).toBeNull();
+        expect(m.claimAudio('call-2', 'ticket-2')?.call).toBe(calls[1]);
+        vi.advanceTimersByTime(62_000);
+        expect(calls[0].end).toHaveBeenCalled(); // call-1's ticket was never used
+        expect(calls[1].end).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('end and close act per call', async () => {
+      const { d, calls } = deps();
+      const m = createCallManager(d);
+      await m.start({ owner: MAC });
+      await m.start({ owner: MAC });
+      expect(m.end('call-1', MAC)).toBe(true);
+      expect(calls[1].end).not.toHaveBeenCalled();
+      expect(m.calls().map((c) => c.callId)).toEqual(['call-2']);
+      m.close();
+      expect(calls[1].end).toHaveBeenCalled();
+    });
   });
 
   it('refuses to start without a key', async () => {

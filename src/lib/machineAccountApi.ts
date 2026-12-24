@@ -131,7 +131,7 @@ const NOT_LISTED: Record<string, string> = {
 const ADDRESS_NAME: Record<AccountAddressKind, string> = {
   lan: 'home network',
   tailnet: 'Tailscale',
-  public: 'public IP, unencrypted',
+  public: 'public IP, encrypted',
 };
 
 /** "A", "A and B", "A, B and C". */

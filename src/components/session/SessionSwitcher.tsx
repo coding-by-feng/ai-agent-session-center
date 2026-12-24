@@ -6,7 +6,7 @@ import HostedConnectionMenu from '@/components/hosted/HostedConnectionMenu';
  * Below: always-visible horizontal tab strip showing all other active sessions
  *        as mini robot cards (icon + title + project name + label).
  */
-import { useMemo, useCallback, useState, useRef, useEffect } from 'react';
+import { useMemo, useCallback, useState, useRef, useEffect, useId } from 'react';
 import type { Room, Session } from '@/types';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useUiStore, type SessionSortMode } from '@/stores/uiStore';
@@ -42,6 +42,10 @@ import SessionRuntimeChip from './SessionRuntimeChip';
 import { resolveRuntimeDisplay } from '@/lib/sessionRuntime';
 import ProjectFrameHeader from './ProjectFrameHeader';
 import RailAttentionBell from './RailAttentionBell';
+import RailCallsButton from '@/components/voice/RailCallsButton';
+import RailCallsFrame from '@/components/voice/RailCallsFrame';
+import SessionCallMark from '@/components/voice/SessionCallMark';
+import { useCardCallDescription } from '@/hooks/useCardCallDescription';
 import SessionViewMenu from './SessionViewMenu';
 import RecentLimitToggle from './RecentLimitToggle';
 import RecentOrderToggle from './RecentOrderToggle';
@@ -86,6 +90,8 @@ import StatusBadge from './StatusBadge';
 import { isPopoutWindow } from '@/lib/windowRole';
 import RemoteComputerFrames from './RemoteComputerFrames';
 import ComputerScopeRow from './ComputerScopeRow';
+import RailTagCloud from './RailTagCloud';
+import { projectTagChips, railFilterNames, roomTagChips } from '@/lib/railTags';
 import RemoteBuiltinCards, { RemoteBuiltinCard } from './RemoteBuiltinCards';
 import { frameSwitchItems, orderSwitchItems, switchItemKey } from '@/lib/sessionSwitchItems';
 import { useRemoteStripData } from '@/hooks/useRemoteStripData';
@@ -190,6 +196,9 @@ export default function SessionSwitcher({
   const selectedRoomIds = useUiStore((s) => s.selectedRoomIds);
   const toggleRoomFilter = useUiStore((s) => s.toggleRoomFilter);
   const clearRoomFilter = useUiStore((s) => s.clearRoomFilter);
+  // The rail tag cloud's project filter (Dec 24 2026); Full only, as the cloud is.
+  const selectedProjectKeys = useUiStore((s) => s.selectedProjectKeys);
+  const projectFilterCount = IS_LITE ? 0 : selectedProjectKeys.size;
   // The room filter, the view switch, the status legend, density, dock and
   // maximize live in one labelled View menu (SessionViewMenu, AASC-11).
 
@@ -200,6 +209,7 @@ export default function SessionSwitcher({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const {
+    sortedSessions,
     sessionIndexMap,
     currentIndex,
     activeSessionIds,
@@ -612,6 +622,16 @@ export default function SessionSwitcher({
     const combo = st.bindings.find((b) => b.actionId === 'searchSessions')?.combo ?? null;
     return combo ? keyComboToGlyphs(combo) : '';
   });
+  // What the no-match line says the search was inside: the chips that are on (rooms, then projects).
+  const noMatchScope = useMemo(() => {
+    if (!searching || matchedSessions.length > 0) return '';
+    if (selectedRoomIds.size === 0 && projectFilterCount === 0) return '';
+    const names = railFilterNames(
+      roomTagChips(allRooms, sortedSessions, selectedRoomIds),
+      projectFilterCount > 0 ? projectTagChips(sortedSessions, selectedProjectKeys) : [],
+    );
+    return names.length > 0 ? ` in ${names.join(', ')}` : ' in the rooms shown';
+  }, [searching, matchedSessions.length, selectedRoomIds, projectFilterCount, allRooms, sortedSessions, selectedProjectKeys]);
   const stripSearchBox = (
     <div className={styles.stripSearch} role="search">
       <SearchInput
@@ -674,6 +694,8 @@ export default function SessionSwitcher({
   const listActions = (
     <>
       {/* A copy of the header's bell (Dec 23 2026): in the left rail only, main window, Full. */}
+      {/* 📞N (Dec 24 2026): the calls focus panel; Sessions 📞N 🔔 +. */}
+      {railBell && <RailCallsButton />}
       {railBell && <RailAttentionBell />}
       <SessionViewMenu
         className={styles.switcherViewMenu}
@@ -683,6 +705,7 @@ export default function SessionSwitcher({
         selectedRoomIds={selectedRoomIds}
         onToggleRoom={toggleRoom}
         onClearRooms={clearRoomFilter}
+        selectedProjectCount={projectFilterCount}
         computers={remoteComputers}
         computerFilter={computerFilter}
         onComputerFilterChange={setComputerFilter}
@@ -938,15 +961,22 @@ export default function SessionSwitcher({
         <ComputerScopeRow computers={remoteComputers} checks={remote.checks} filter={computerFilter} onChange={setComputerFilter} />
       )}
 
+      {/* ── Rail tag cloud ── a chip per room and per project, with counts (Dec 24 2026). Left rail, Full only (the
+          component draws nothing in Lite). Remote sessions carry no room or project, so it counts this computer's
+          sessions and steps aside while another computer alone is shown. */}
+      {!maximized && isVertical && showLocalSessions && <RailTagCloud sessions={sortedSessions} />}
+
       {/* ── Session tab strip ── (hidden when the panel is maximized) */}
       {!maximized && (filteredSessions.length > 0 || remoteFrames.length > 0) && (
         <div className={`${styles.sessionTabStrip}${roomDrag.draggingId || pinnedDrag.draggingId ? ` ${styles.roomDragActive}` : ''}`}>
           {!isVertical && stripSearchBox}
           {searching && matchedSessions.length === 0 && (
             <p className={styles.stripSearchEmpty}>
-              No session matches “{stripQuery.trim()}”{selectedRoomIds.size > 0 ? ' in the rooms shown' : ''}.
+              No session matches “{stripQuery.trim()}”{noMatchScope}.
             </p>
           )}
+          {/* CALLS (Dec 24 2026): this window's voice calls, at the top while there is one (it hides itself otherwise). */}
+          {railBell && <RailCallsFrame />}
           {showLocalSessions && tabRenderItems.map((item) => {
             if (item.type === 'central') {
               return (
@@ -1332,6 +1362,9 @@ function SessionTabCard({
   index: number;
   needsAttention?: boolean;
 }) {
+  // The call's state for a screen reader (Dec 24 2026): the 📞 mark in the title is aria-hidden.
+  const callId = useId();
+  const callText = useCardCallDescription(session);
   // A compaction, or background shells still running, is busy whatever the status says, so it
   // shows over the P and the ✓ below.
   const busy = busyMark(session);
@@ -1474,6 +1507,8 @@ function SessionTabCard({
       )}
       {/* A central session (server/mcp): the star next, before the queue chip; the card's hover names its scope. */}
       {session.central && <CentralBadge central={session.central} bare className={styles.sessionTabCentral} />}
+      {/* 📞 while this session owns a voice call (Dec 24 2026): in the title's line, so it covers no corner control. */}
+      <SessionCallMark session={session} />
       {queueLen > 0 && (
         <span
           className={styles.sessionTabQueueBadge}
@@ -1523,7 +1558,9 @@ function SessionTabCard({
       // frame's native title (the nearest ancestor's) over the peek.
       title=""
       type="button"
+      aria-describedby={callText ? callId : undefined}
     >
+      {callText && <span id={callId} hidden>{callText}</span>}
       {/* Top-right corner badge. When the session has just finished work it
           shows the green ✓ "completed" badge; otherwise it shows a distinct
           per-status glyph (approval "!", input "?", working spinner, etc.) so

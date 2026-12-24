@@ -2,7 +2,8 @@
 //
 // A bare `codex` takes its sandbox and approval from ~/.codex/config.toml, a profile and the folder's own
 // .codex/config.toml, and a resume takes the sandbox from them too, not from the conversation. So a central's Codex
-// launch always names both, and the cap (permissionCap.ts) judges the mode that will run:
+// launch always names both, and AASC reads the mode that will run (to name it, show it and pin it on a relaunch; it
+// refuses none for being looser than the central since Dec 24 2026):
 //   flags on the line  >  the effective config for the folder (`codex app-server` config/read)  >  Codex's defaults.
 // Anything that cannot be determined is refused: a config that does not read, a value not in the table, a profile, and
 // a project config Codex ignores only until its folder is trusted (AASC answers that dialog for a known folder).
@@ -56,27 +57,14 @@ export function codexModeName(m: CodexMode): string {
   return m.approval === 'never' ? 'auto' : 'acceptEdits';
 }
 
-/** A Codex central's own rank, for its cap. It never rounds up as the table above does: that would loosen the cap. */
+/** A Codex central's own rank, for its defaults. It never rounds up as the table above does: that would loosen them. */
 export function codexCapName(m: CodexMode): string {
   if (m.sandbox === 'danger-full-access') return 'bypassPermissions';
   if (m.sandbox === 'read-only') return m.approval === 'never' ? 'plan' : 'default';
   return m.approval === 'never' ? 'auto' : 'acceptEdits';
 }
 
-/** Is `worker` no looser than the Codex central's own mode, part by part? Ranks alone cannot tell the parts apart. */
-export function codexWithin(worker: CodexMode, own: CodexMode): boolean {
-  const looserApproval = worker.approval === 'never' && own.approval !== 'never' && worker.sandbox !== 'read-only';
-  if (looserApproval) return false;
-  if (own.sandbox === 'danger-full-access') return true;
-  return (
-    CODEX_SANDBOXES.indexOf(worker.sandbox) <= CODEX_SANDBOXES.indexOf(own.sandbox) &&
-    (!worker.network || own.network) &&
-    (!worker.extraRoots || own.extraRoots) &&
-    (worker.reviewer === 'user' || own.reviewer === 'auto')
-  );
-}
-
-/** What a worker runs with when the central says nothing: no looser than `cap`. */
+/** What a worker runs with when the central names nothing: the safe default for a caller in mode `cap`. */
 export function codexDefaultFor(cap: string): CodexMode {
   const strict = { network: false, extraRoots: false, reviewer: 'user' } as const;
   if (cap === 'plan') return { sandbox: 'read-only', approval: 'never', ...strict };

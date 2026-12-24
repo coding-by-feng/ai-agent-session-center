@@ -1,9 +1,10 @@
 // connectionPlan.ts — which address to reach the Mac on, in what order (AASC-17).
 //
 // Tailscale is encrypted end to end (WireGuard) and works anywhere; the home
-// network is faster, opt-in per server, and plain HTTP unless the phone holds the
-// Mac's TLS pin (Nov 28 2026): then it is https://<lan>, trusted by that pin alone
-// in the native layer, and shown as encrypted. Tailscale stays http (WireGuard).
+// network is faster, opt-in per server, and https://<lan> trusted by the Mac's TLS
+// pin alone in the native layer (Nov 28 2026). Dec 24 2026 (encrypted-only): a Mac
+// refuses plain HTTP from the LAN (426 TLS_REQUIRED), so a row without a pin has no
+// home-network path at all: Tailscale, or pair again. Tailscale stays http (WireGuard).
 import { isFingerprint, isPrivateLanAddress, isTailnetAddress } from './pairingLink.js';
 
 export type PathKind = 'lan' | 'tailnet';
@@ -14,11 +15,11 @@ export interface PairedServer {
   port: number;
   lan: string | null;
   tailnet: string | null;
-  /** The user allowed unencrypted home-network connections to this Mac. */
+  /** The user allowed home-network connections to this Mac (used only with a pin: https). */
   lanAllowed: boolean;
   /** This Mac's backend device id from the pairing link (`md`), which every push it sends carries. */
   backendDeviceId?: string | null;
-  /** The Mac's home-network TLS pin, from the QR or a key-proved /paths answer; absent or null: plain HTTP. */
+  /** The Mac's home-network TLS pin (QR, key-proved /paths, account directory or sealed enroll answer); absent: no home path. */
   tlsFingerprint?: string | null;
 }
 
@@ -29,9 +30,11 @@ export interface Candidate {
 }
 
 /**
- * The pin for each https origin a candidate named, for the native request (platform/capacitor.ts). Filled here, so
- * any path the plan builds can be dialled, a pairing's draft row included. Two rows at one address with different
- * pins leave the later one: a request with the wrong pin fails its handshake, it never trusts the wrong Mac.
+ * The pin for each https origin the phone is about to dial, for the native request (platform/capacitor.ts). Only
+ * dialling writes it (`candidates`, `pinOrigin`); what merely lists or checks paths reads `plannedPaths`, which writes
+ * nothing. The Mac dialled last at an origin owns its entry, and a forgotten Mac's pin goes (`dropPin`). Two Macs at
+ * one address dialled at the same moment (two networks using the same range) can still cross: a request with the
+ * wrong pin fails its handshake, it never trusts the wrong Mac (availability only).
  */
 const PINS = new Map<string, string>();
 
@@ -45,21 +48,44 @@ export function pinFor(url: string): string | null {
   }
 }
 
-export function candidates(server: PairedServer): Candidate[] {
+/**
+ * `https://<host>:<port>`, with `fp` noted as its pin for the native request. Every home-network address the phone
+ * dials goes through here with the pin of the Mac it is looking for (that Mac's identity, not whatever origin it was
+ * once saved at): a rescan's or an enroll's candidates, the offer probe, the Online dot.
+ */
+export function pinOrigin(host: string, port: number, fp: string): string {
+  const origin = `https://${host}:${port}`;
+  PINS.set(origin, fp);
+  return origin;
+}
+
+/** Forget every origin pinned to `fp` (a forgotten Mac's): its handshakes are no longer this phone's to make. */
+export function dropPin(fp: string): void {
+  for (const [origin, pin] of PINS) if (pin === fp) PINS.delete(origin);
+}
+
+/** The home network is allowed for this Mac but unusable: the phone holds no pin for it (a QR from before Nov 28 2026). */
+export function lanNeedsPin(server: Pick<PairedServer, 'lan' | 'lanAllowed' | 'tlsFingerprint'>): boolean {
+  return server.lanAllowed && isPrivateLanAddress(server.lan) && !isFingerprint(server.tlsFingerprint);
+}
+
+/** The paths to `server`, in the order to try them, without touching the pin table: for lists, guards and checks. */
+export function plannedPaths(server: PairedServer): Candidate[] {
   const out: Candidate[] = [];
-  // At home the LAN answers first; elsewhere it simply fails its probe.
-  if (server.lanAllowed && isPrivateLanAddress(server.lan)) {
-    if (isFingerprint(server.tlsFingerprint)) {
-      const origin = `https://${server.lan}:${server.port}`;
-      PINS.set(origin, server.tlsFingerprint);
-      out.push({ kind: 'lan', origin, encrypted: true });
-    } else {
-      out.push({ kind: 'lan', origin: `http://${server.lan}:${server.port}`, encrypted: false });
-    }
+  // At home the LAN answers first; elsewhere it simply fails its probe. Never without a pin (encrypted-only).
+  if (server.lanAllowed && isPrivateLanAddress(server.lan) && isFingerprint(server.tlsFingerprint)) {
+    out.push({ kind: 'lan', origin: `https://${server.lan}:${server.port}`, encrypted: true });
   }
   if (isTailnetAddress(server.tailnet)) {
     out.push({ kind: 'tailnet', origin: `http://${server.tailnet}:${server.port}`, encrypted: true });
   }
+  return out;
+}
+
+/** The paths to dial for `server` (plannedPaths), with its pin noted for the https one. */
+export function candidates(server: PairedServer): Candidate[] {
+  const out = plannedPaths(server);
+  if (out[0]?.kind === 'lan' && isFingerprint(server.tlsFingerprint)) pinOrigin(server.lan!, server.port, server.tlsFingerprint);
   return out;
 }
 
@@ -140,7 +166,7 @@ export async function pickReachable(
 
 /**
  * The shell's navigation guard. Plain HTTP is allowed only to the exact
- * addresses and port of a paired server, never to any other host, so a link
+ * Tailscale address and port of a paired server, never to any other host, so a link
  * in the loaded UI can't lead the WebView to an unencrypted foreign page.
  */
 export function isAllowedNavigation(url: string, servers: PairedServer[]): boolean {
@@ -153,5 +179,5 @@ export function isAllowedNavigation(url: string, servers: PairedServer[]): boole
   if (parsed.protocol === 'https:' && /(?:^|\.)aasc\.work$/.test(parsed.hostname)) return true;
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
   // A paired Mac's path, scheme included: http://<lan> is not navigable once that Mac's home network is https.
-  return servers.some((s) => candidates(s).some((c) => new URL(c.origin).origin === parsed.origin));
+  return servers.some((s) => plannedPaths(s).some((c) => new URL(c.origin).origin === parsed.origin));
 }

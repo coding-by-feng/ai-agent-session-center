@@ -6,6 +6,9 @@
 // rails: its scope, policy, ledger and confirm cards. There is no second permission path.
 //
 // One question at a time: the answer is "the central's next reply", which only holds while one prompt is in flight.
+// A question its call stopped waiting on (cancelled, timed out) is still a turn of the central: the next question is
+// typed only once that turn really ends (or TURN_TIMEOUT_MS more pass), and `onTurnEnd` says when a turn ended, so the
+// work it did is never counted as the next call's (askWindows.ts, review Dec 24 2026).
 
 import { EVENT_TYPES, SESSION_STATUS } from '../constants.js';
 import type { HookSignal } from '../hookSignals.js';
@@ -128,6 +131,11 @@ export interface AskOptions {
   request?: string;
   /** How the prompt is sent: `now` (the default; a busy CLI holds it until its turn ends) or `interrupt`. */
   mode?: PromptMode;
+  /**
+   * Told once when the central's turn for this question is over: at its Stop (or the session ending), even after the
+   * ask itself gave up waiting; never for a question that was not taken.
+   */
+  onTurnEnd?: () => void;
 }
 
 export interface Brain {
@@ -151,6 +159,8 @@ export function createBrain(deps: BrainDeps, opts: BrainOptions = {}): Brain {
   const find = opts.find ?? (() => findBrain(deps));
   const fail = (code: BrainErrorCode, detail?: string): BrainError => new BrainError(code, detail, opts.spoken?.[code]);
   let line: Promise<unknown> = Promise.resolve();
+  /** The turn of a question nobody waits for any more, still running: the next question waits for it. */
+  let orphan: Promise<void> = Promise.resolve();
   let asked = 0;
   const run = Math.random().toString(36).slice(2, 6);
 
@@ -178,36 +188,75 @@ export function createBrain(deps: BrainDeps, opts: BrainOptions = {}): Brain {
     let submitted = false;
     let finish: (outcome: 'done' | 'ended' | 'cancelled') => void = () => {};
     const turnOver = new Promise<'done' | 'ended' | 'cancelled'>((resolve) => { finish = resolve; });
+    /** The central's turn really ended (Stop or the session ending), whatever the ask did meanwhile. */
+    let ended: () => void = () => {};
+    const turnEnded = new Promise<void>((resolve) => { ended = resolve; });
     const onAbort = (): void => finish('cancelled');
     ask.signal?.addEventListener('abort', onAbort, { once: true });
     // Subscribed before typing, so a fast turn's Stop is not missed; only hooks after the prompt was taken count.
     const unsubscribe = deps.onTerminalHook(terminalId, (signal) => {
-      if (signal.event === EVENT_TYPES.SESSION_END || signal.status === SESSION_STATUS.ENDED) finish('ended');
-      else if (submitted && TURN_OVER.has(signal.event)) finish('done');
+      if (signal.event === EVENT_TYPES.SESSION_END || signal.status === SESSION_STATUS.ENDED) { finish('ended'); ended(); }
+      else if (submitted && TURN_OVER.has(signal.event)) { finish('done'); ended(); }
     });
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let orphaned = false;
     try {
       const result = await deps.submit({ sessionId: session.sessionId, terminalId, text: compose(tag), mode: ask.mode ?? 'now' });
       if (result.outcome !== 'submitted') throw fail('not_taken', result.outcome);
       submitted = true;
       const timeout = new Promise<'timeout'>((resolve) => { timer = setTimeout(() => resolve('timeout'), turnTimeoutMs); });
       const how = await Promise.race([turnOver, timeout]);
-      if (how === 'timeout') throw fail('timeout');
+      if (how === 'timeout' || how === 'cancelled') {
+        orphaned = true;
+        throw fail(how);
+      }
       if (how === 'ended') throw fail('not_running');
-      if (how === 'cancelled') throw fail('cancelled');
       return await readAnswer(session, voiceHeader(tag));
     } finally {
       clearTimeout(timer);
-      unsubscribe();
       ask.signal?.removeEventListener('abort', onAbort);
+      if (orphaned) orphan = outlive(turnEnded, unsubscribe, ask.onTurnEnd);
+      else {
+        unsubscribe();
+        if (submitted) ask.onTurnEnd?.();
+      }
     }
+  }
+
+  /**
+   * A question still waiting in line whose call ended is answered `cancelled` at once; it keeps its place, and askNow
+   * drops it untyped when its turn comes.
+   */
+  function untilAborted<T>(answer: Promise<T>, signal?: AbortSignal): Promise<T> {
+    if (!signal) return answer;
+    return new Promise<T>((resolve, reject) => {
+      const onAbort = (): void => reject(fail('cancelled'));
+      if (signal.aborted) onAbort();
+      else signal.addEventListener('abort', onAbort, { once: true });
+      answer.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+    });
+  }
+
+  /** Waits for a turn nobody waits on any more to end, at most turnTimeoutMs more; then says so. */
+  function outlive(turnEnded: Promise<void>, unsubscribe: () => void, onTurnEnd?: () => void): Promise<void> {
+    let cap: ReturnType<typeof setTimeout> | undefined;
+    const capped = new Promise<void>((resolve) => {
+      cap = setTimeout(resolve, turnTimeoutMs);
+      (cap as { unref?: () => void }).unref?.();
+    });
+    return Promise.race([turnEnded, capped]).then(() => {
+      clearTimeout(cap);
+      unsubscribe();
+      onTurnEnd?.();
+    });
   }
 
   return {
     ask(compose, ask) {
       const next = line.then(() => askNow(compose, ask));
-      line = next.catch(() => {});
-      return next;
+      // The next question also waits for a turn this one left running (cancelled or timed out).
+      line = next.catch(() => {}).then(() => orphan);
+      return untilAborted(next, ask.signal);
     },
   };
 }

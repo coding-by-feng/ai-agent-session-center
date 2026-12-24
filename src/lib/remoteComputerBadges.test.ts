@@ -23,10 +23,11 @@ describe('rowBadges', () => {
     expect(b.reason).toBeNull();
   });
 
-  it('names each connection, and marks the unencrypted one', () => {
+  // Since Dec 24 2026 every connection is encrypted: a home-network or public address only by the computer's pin.
+  it('names each connection', () => {
     expect(labels(rowBadges(record(), check({ via: 'lan' })))[1]).toBe('neutral:Home network');
     expect(labels(rowBadges(record(), check({ via: 'https' })))[1]).toBe('neutral:Secure HTTPS');
-    expect(labels(rowBadges(record(), check({ via: 'public' })))[1]).toBe('warn:Public IP, unencrypted');
+    expect(labels(rowBadges(record(), check({ via: 'public' })))[1]).toBe('neutral:Public IP');
     expect(labels(rowBadges(record(), check({ via: null })))).not.toContain('neutral:Tailscale');
   });
 
@@ -68,5 +69,11 @@ describe('sessionBadges', () => {
     expect(sessionBadges(12, 2).map((x) => x.label)).toEqual(['12 sessions', '2 need you']);
     expect(sessionBadges(1, 0).map((x) => x.label)).toEqual(['1 session']);
     expect(sessionBadges(0, 0)).toEqual([]);
+  });
+
+  it('a computer reachable only without encryption says to pair again, as a warning (Dec 24 2026)', () => {
+    const b = rowBadges(record(), check({ state: 'offline', via: null, sharedSessions: null, needsYou: null, message: 'Pair again to connect securely.', pairAgain: true }));
+    expect(labels(b)).toEqual(['warn:Pair again to connect securely']);
+    expect(b.reason).toBeNull();
   });
 });

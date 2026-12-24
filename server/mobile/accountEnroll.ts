@@ -24,7 +24,10 @@
 //   key  = HKDF-SHA256(ikm  = shared ‖ sealSecret (32 bytes, from the redeem answer; review C1),
 //                      salt = utf8(nonce),
 //                      info = utf8('aasc-enroll-v1') ‖ phoneKeyRaw (65) ‖ macKeyRaw (65), 32 bytes)
-//   iv   = 12 random bytes;  AES-256-GCM over utf8(JSON.stringify({ deviceId, deviceToken }))
+//   iv   = 12 random bytes;  AES-256-GCM over utf8(JSON.stringify({ deviceId, deviceToken, fp? }))
+//          (fp, Dec 24 2026: this Mac's TLS pin while it serves HTTPS. Sealed, so a phone that enrolled over https
+//          without a pin may keep the pin only when it equals the certificate that very connection presented, and
+//          one that enrolled over Tailscale learns the pin for the home network. Older phones ignore it.)
 //   aad  = utf8('aasc-enroll-v1:' + nonce + ':' + reachedAt)
 //   answer { macKey: b64u(65-byte point), iv: b64u(12), sealed: b64u(ciphertext ‖ 16-byte tag) }
 // Without the sealSecret, which reaches only the phone and the named Mac over TLS, a box on the LAN that saw the
@@ -110,6 +113,8 @@ export interface AccountEnrollDeps {
   deviceAuth: Pick<DeviceAuth, 'enrollActive' | 'provisionalAccountCount'>;
   /** Phones the owner removed on purpose (accountPhoneRevocation.ts). Omitted: none. */
   denyList?: Pick<AccountDenyList, 'has'>;
+  /** This Mac's TLS pin (lanTls.ts), sealed into the answer as `fp`; null or omitted while it serves no HTTPS. */
+  tlsFingerprint?: () => string | null;
   info?: (message: string) => void;
 }
 
@@ -158,8 +163,10 @@ export function createAccountEnroll(deps: AccountEnrollDeps) {
         throw error;
       }
       const { device, deviceToken } = enrolled;
+      const fp = deps.tlsFingerprint?.() ?? null;
       const sealed = sealAnswer(
-        ENROLL_SEAL_INFO, prepared, input.nonce, input.reachedAt, JSON.stringify({ deviceId: device.id, deviceToken }),
+        ENROLL_SEAL_INFO, prepared, input.nonce, input.reachedAt,
+        JSON.stringify({ deviceId: device.id, deviceToken, ...(fp ? { fp } : {}) }),
       );
       const answer: EnrollAnswer = { macKey: sealed.ownKey, iv: sealed.iv, sealed: sealed.sealed };
       deps.info?.(`Phone paired via account: ${device.label} (${device.platform})`);

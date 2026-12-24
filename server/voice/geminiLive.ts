@@ -17,6 +17,15 @@
 // Session resumption: each `sessionResumptionUpdate` handle is kept; a `goAway` or a dropped socket reconnects with
 // the newest one (RECONNECT_DELAYS_MS), invisibly to the call. Shapes: aistudio.google.com/api-reference/live and
 // docs/live-api/capabilities (read Dec 20 2026).
+//
+// Status in context (Dec 24 2026): the first digest of a line that starts with no memory (the call's first, or a fresh
+// line after a pause) also goes in as a silent note, because the voice often answers before it calls aasc_status
+// ("I can't see that session"). Later digests only change what aasc_status answers: a note per change would be
+// re-billed on every turn as context.
+//
+// Pause (Dec 24 2026): suspend() closes the socket (nothing is billed: Gemini bills tokens, and keepalives stop) and
+// keeps the handle; resume() reconnects on it, or opens a fresh line seeded with the call's own words when the handle
+// is too old or refused. The object the audio relay holds stays the same throughout.
 
 import log from '../logger.js';
 import { LiveApiError, type LiveEvent, type LiveFailure, type Sideband } from './liveApi.js';
@@ -43,6 +52,17 @@ export const RECONNECT_DELAYS_MS = [500, 1_500, 3_000];
 
 /** Gemini closes a socket that hears nothing for 120 s: a muted or paused call says "no audio" this often. */
 export const KEEPALIVE_MS = 60_000;
+
+/**
+ * How long after a suspend the newest resumption handle is still tried. Google: "resumption handle tokens are valid for
+ * 2 hours after the last session's termination on `gemini-4-live` and earlier models" (gemini-live-1: the session is
+ * evicted after 1 hour with no connected client), aistudio.google.com/docs/live-api/session-management, read Dec 24
+ * 2026. Ten minutes are kept back for clock and network slack; swapping GEMINI_LIVE_MODEL to gemini-live-1 needs 50 min.
+ */
+export const HANDLE_VALID_MS = 2 * 60 * 60_000 - 10 * 60_000;
+
+/** What aasc_status answers when no status can be built at all (never "No status yet": the voice would believe it). */
+export const STATUS_UNAVAILABLE = 'AASC could not read the sessions just now. Ask AASC with ask_aasc instead of guessing.';
 
 /** The longest base64 audio chunk passed on from a device (~1.5 s of 16 kHz PCM). */
 export const AUDIO_CHUNK_MAX = 64 * 1024;
@@ -175,10 +195,27 @@ export function openGeminiCall(input: GeminiCallInput): GeminiCall {
   let speaking = false;
   /** The status digest aasc_status answers with (the call's latest `session.thinking.append`). */
   let status = '';
+  /** Builds the digest at once (setStatusSource); preferred, being always current. */
+  let statusSource: (() => string) | null = null;
+  /** The current Gemini session has had a digest put into its context. */
+  let seeded = false;
+  /** suspend(): the socket is closed on purpose and nothing reconnects until resume(). */
+  let suspended = false;
+  let suspendedAt = 0;
+  /** The handle the current socket was set up with (null: a fresh session with no memory). */
+  let lineHandle: string | null = null;
+  /** A resume() waiting for its line. */
+  let resuming: {
+    context: () => string;
+    resolve: (how: 'resumed' | 'fresh') => void;
+    reject: (err: Error) => void;
+    /** A fresh line was already tried for this resume: one more failure ends the call. */
+    freshTried: boolean;
+  } | null = null;
   /** ask_aasc calls on the current session waiting for their answer, id → name. */
   const asks = new Map<string, string>();
   /** User-turn notes and silent notices held while the voice speaks (a clientContent would cut it off). */
-  let held: Array<{ text: string; turnComplete: boolean }> = [];
+  let held: Array<{ text: string; turnComplete: boolean; digest?: true }> = [];
   let localIds = 0;
 
   let settle: (ok: boolean, err?: Error) => void = () => {};
@@ -230,13 +267,42 @@ export function openGeminiCall(input: GeminiCallInput): GeminiCall {
     sendHeld();
   }
 
+  /** Silent context for the voice: no turn of its own. */
+  function context(content: string): void {
+    if (!content) return;
+    held.push({ text: `[AASC context, no reply needed: ${content}]`, turnComplete: false });
+    sendHeld();
+  }
+
+  /** The status now: built at once when the call gave a source, else the latest digest; '' when there is none. */
+  function currentStatus(): string {
+    if (statusSource) {
+      try {
+        const built = statusSource();
+        if (built) return built;
+      } catch (err) {
+        log.warn('voice', `Building the call's status failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    return status;
+  }
+
+  /** A digest arrived: aasc_status answers it; a session with no digest in its context also gets it, once. */
+  function onDigest(content: string): void {
+    status = content;
+    if (seeded || !content) return;
+    seeded = true;
+    held.push({ text: `[AASC context, no reply needed: ${content}]`, turnComplete: false, digest: true });
+    sendHeld();
+  }
+
   function onToolCall(call: Record<string, unknown>): void {
     const calls = Array.isArray(call.functionCalls) ? call.functionCalls : [];
     for (const c of calls) {
       if (!isObj(c) || typeof c.name !== 'string') continue;
       const id = typeof c.id === 'string' && c.id ? c.id : `local_${(localIds += 1)}`;
       if (c.name === STATUS_TOOL) {
-        raw({ toolResponse: { functionResponses: [{ id, name: STATUS_TOOL, response: { result: status || 'No status yet.' } }] } });
+        raw({ toolResponse: { functionResponses: [{ id, name: STATUS_TOOL, response: { result: currentStatus() || STATUS_UNAVAILABLE } }] } });
       } else if (c.name === ASK_TOOL) {
         asks.set(id, ASK_TOOL);
         emit({ type: 'session.delegation.created', delegation: { id, target: 'client' }, offset_ms: offsetMs() });
@@ -292,6 +358,10 @@ export function openGeminiCall(input: GeminiCallInput): GeminiCall {
       reconnectTries = 0;
       lastClientAt = now();
       settle(true);
+      if (lineHandle === null && resuming) seedFresh(resuming.context);
+      const done = resuming;
+      resuming = null;
+      done?.resolve(lineHandle === null ? 'fresh' : 'resumed');
       sendHeld();
       return;
     }
@@ -311,21 +381,55 @@ export function openGeminiCall(input: GeminiCallInput): GeminiCall {
     }
   }
 
+  /**
+   * A fresh session after a pause knows nothing: the call's own recent words, then the latest status, go in first as
+   * silent context (ahead of anything held meanwhile).
+   */
+  function seedFresh(callContext: () => string): void {
+    let earlier = '';
+    try { earlier = callContext(); } catch { /* the transcript is only a help */ }
+    const digest = currentStatus();
+    seeded = digest !== '';
+    const seed = [earlier, digest].filter(Boolean).map((t) => ({ text: `[AASC context, no reply needed: ${t}]`, turnComplete: false }));
+    // A digest held while suspended is replaced by the newest one above: the status goes in exactly once.
+    held = [...seed, ...held.filter((h) => h.digest !== true)];
+  }
+
   function finish(): void {
     if (closed) return;
     closed = true;
     live = false;
+    suspended = false;
     clearTimeout(reconnectTimer);
     clearTimeout(setupTimer);
     clearInterval(keepalive);
     held = [];
     asks.clear();
+    const waiting = resuming;
+    resuming = null;
+    waiting?.reject(new LiveApiError('upstream', 0, 'Gemini did not take the call back'));
     for (const l of [...closes]) l();
+  }
+
+  /**
+   * A resume's line did not open: a refused or stale handle gets ONE fresh try per resume; when that fails too (or the
+   * resume began fresh), the resume rejects and the call ends. Counted per resume, never from lineHandle: a connect()
+   * that throws never sets it, which once retried forever (review, Dec 24 2026).
+   */
+  function loseWhileResuming(): void {
+    const r = resuming;
+    if (r && !r.freshTried) {
+      resuming = { ...r, freshTried: true };
+      handle = null;
+      reconnectTimer = setTimeout(connect, reconnectDelays[0] ?? 0);
+      return;
+    }
+    finish();
   }
 
   /** The current socket is gone (dropped, timed out, or told to go): reconnect with the newest handle, or end. */
   function lose(): void {
-    if (closed) return;
+    if (closed || suspended) return;
     const old = socket;
     socket = null;
     live = false;
@@ -334,6 +438,10 @@ export function openGeminiCall(input: GeminiCallInput): GeminiCall {
     // Calls of the old session can't be answered on the new one: their answers become notes.
     asks.clear();
     try { old?.close(1000); } catch { /* already gone */ }
+    if (resuming) {
+      loseWhileResuming();
+      return;
+    }
     if (!everLive || handle === null || reconnectTries >= reconnectDelays.length) {
       finish();
       return;
@@ -347,6 +455,7 @@ export function openGeminiCall(input: GeminiCallInput): GeminiCall {
   function connect(): void {
     if (closed) return;
     let s: LiveSocketLike;
+    lineHandle = handle;
     try {
       s = input.connect(url);
     } catch (err) {
@@ -362,7 +471,7 @@ export function openGeminiCall(input: GeminiCallInput): GeminiCall {
     }, input.setupTimeoutMs ?? SETUP_TIMEOUT_MS);
     s.on('open', () => {
       if (socket !== s) return;
-      s.send(JSON.stringify(setupMessage({ instructions: input.instructions, voice: input.voice, handle })));
+      s.send(JSON.stringify(setupMessage({ instructions: input.instructions, voice: input.voice, handle: lineHandle })));
     });
     s.on('message', (data) => {
       if (socket === s) onMessage(data);
@@ -406,13 +515,9 @@ export function openGeminiCall(input: GeminiCallInput): GeminiCall {
         }
         case 'session.thinking.append': {
           const content = typeof event.content === 'string' ? event.content : '';
-          if (event.notice === true) {
-            // Silent context for the voice (something added on the call screen): no turn of its own.
-            held.push({ text: `[AASC context, no reply needed: ${content}]`, turnComplete: false });
-            sendHeld();
-          } else {
-            status = content;
-          }
+          // A notice is silent context (something added on the call screen); anything else is the status digest.
+          if (event.notice === true) context(content);
+          else onDigest(content);
           return;
         }
         case 'session.close':
@@ -421,6 +526,45 @@ export function openGeminiCall(input: GeminiCallInput): GeminiCall {
           return;
         default:
       }
+    },
+    suspend() {
+      if (closed || suspended) return;
+      suspended = true;
+      suspendedAt = now();
+      const old = socket;
+      socket = null;
+      live = false;
+      speaking = false;
+      clearTimeout(reconnectTimer);
+      clearTimeout(setupTimer);
+      // Their answers become notes on whichever line comes back.
+      asks.clear();
+      try { old?.close(1000); } catch { /* already gone */ }
+    },
+    resume(callContext) {
+      if (closed) return Promise.reject(new LiveApiError('upstream', 0, 'The call is over'));
+      // A second resume while the first is still connecting waits for the same line.
+      if (resuming) {
+        const first = resuming;
+        return new Promise<'resumed' | 'fresh'>((resolve, reject) => {
+          resuming = {
+            ...first,
+            resolve: (how) => { first.resolve(how); resolve(how); },
+            reject: (err) => { first.reject(err); reject(err); },
+          };
+        });
+      }
+      if (!suspended) return Promise.resolve('resumed' as const);
+      suspended = false;
+      reconnectTries = 0;
+      if (handle !== null && now() - suspendedAt >= HANDLE_VALID_MS) handle = null;
+      return new Promise<'resumed' | 'fresh'>((resolve, reject) => {
+        resuming = { context: callContext, resolve, reject, freshTried: handle === null };
+        connect();
+      });
+    },
+    setStatusSource(build) {
+      statusSource = build;
     },
     onEvent(listener) {
       events.add(listener);

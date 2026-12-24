@@ -2,7 +2,9 @@
  * From a stored server to a signed-in connection: an origin to call and a bearer token.
  *
  *   paired  challenge → HMAC(SHA-256(device key), nonce) → /session, at the first address
- *           that answers: home LAN → Tailscale → public (only if added with --insecure).
+ *           that answers: home LAN → Tailscale → public. The home LAN and public addresses are
+ *           dialled only over HTTPS by the server's TLS pin (pinnedTransport.ts checks the
+ *           certificate before a byte goes out); with no pin, only Tailscale (Dec 24 2026).
  *           The session token lives in memory for this command; only the device key is on disk.
  *   ssh     the owner token, read over SSH, through a fresh `ssh -L` tunnel to the server's
  *           loopback: a private Unix socket (TCP only for aasc open). close() kills the tunnel.
@@ -13,8 +15,9 @@
 import { randomBytes } from 'crypto';
 import { hostname } from 'os';
 import {
-  fetchPaths, signIn, type FetchLike, type RemoteClientDeps, type RemoteTarget, type Via,
+  addressPlan, fetchPaths, lacksPin, signIn, type FetchLike, type RemoteClientDeps, type RemoteTarget, type Via,
 } from '../../electron/remote/remoteClient.js';
+import { pinnedFetch } from '../../electron/remote/pinnedTransport.js';
 import { createRequester, unixSocketFetch, type ApiAuth, type Requester } from './http.js';
 import { openTunnel, parseSshTarget, readOwnerToken, type SpawnLike } from './ssh.js';
 import type { ServerRecord, Store } from './store.js';
@@ -26,6 +29,8 @@ export interface Connection {
   via: Via | 'ssh';
   /** Set when the tunnel's local end is a Unix socket: HTTP and the WebSocket go through it. */
   socketPath?: string;
+  /** The server's TLS pin when `auth.origin` is its https address: every socket there checks it first. */
+  pin?: string;
   request: Requester;
   close(): void;
 }
@@ -62,7 +67,8 @@ export function clientLabel(): string {
   return `aasc on ${host || 'a terminal'}`;
 }
 
-const defaultFetch: FetchLike = (url, init) => fetch(url, init) as ReturnType<FetchLike>;
+/** The global fetch, except an https call with a pin, which goes over a socket checked against it first. */
+const defaultFetch: FetchLike = (url, init) => pinnedFetch(url, init) as ReturnType<FetchLike>;
 
 export function remoteDeps(f: FetchLike = defaultFetch): RemoteClientDeps {
   return { fetch: f, randomHex: (n) => randomBytes(n).toString('hex') };
@@ -74,16 +80,22 @@ export function targetOf(server: ServerRecord): RemoteTarget {
     tailnet: server.addresses?.tailnet ?? null,
     publicAddress: server.addresses?.public ?? null,
     port: server.port,
+    tlsFingerprint: server.tlsFingerprint ?? null,
   };
 }
 
+const PLAN_NAME: Record<Via, string> = { lan: 'the home LAN', tailnet: 'Tailscale', public: 'its public address', https: 'HTTPS' };
+
+/** The addresses this command dialled, by name: with no pin, only Tailscale. */
 function reachNames(server: ServerRecord): string {
-  const names = [
-    server.addresses?.lan ? 'the home LAN' : null,
-    server.addresses?.tailnet ? 'Tailscale' : null,
-    server.addresses?.public ? 'its public address' : null,
-  ].filter(Boolean);
+  const names = addressPlan(targetOf(server)).map((a) => PLAN_NAME[a.via]);
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}` : (names[0] ?? 'any address');
+}
+
+/** What to do when only an unencrypted connection is left: add the server again with a new link. */
+export function pairAgainMessage(name: string): string {
+  return `${name} can only be reached without encryption from here, so nothing was sent. `
+    + `aasc remove ${name}, then add it again with a new pairing link to connect securely (or sign both computers in to Tailscale).`;
 }
 
 async function connectPaired(server: ServerRecord, deps: ConnectDeps): Promise<Connection> {
@@ -93,8 +105,16 @@ async function connectPaired(server: ServerRecord, deps: ConnectDeps): Promise<C
   }
   const rd = remoteDeps(deps.fetch);
   const creds = { deviceId: server.deviceId, deviceToken: key };
-  const r = await signIn(rd, targetOf(server), creds);
-  if (r.state === 'offline') throw new CliError(EXIT.UNREACHABLE, `Can’t reach ${server.name} on ${reachNames(server)}.`);
+  const target = targetOf(server);
+  const r = await signIn(rd, target, creds);
+  if (r.state === 'pair-again') throw new CliError(EXIT.NOT_SECURE, pairAgainMessage(server.name));
+  if (r.state === 'offline') {
+    // An unpinned server's home LAN and public addresses weren't tried: say so, or "can't reach" reads as a network fault.
+    const skipped = lacksPin(target) && (target.lan || target.publicAddress)
+      ? ` Its home LAN and public addresses are used only over HTTPS: aasc remove ${server.name}, then add it again with a new pairing link.`
+      : '';
+    throw new CliError(EXIT.UNREACHABLE, `Can’t reach ${server.name} on ${reachNames(server)}.${skipped}`);
+  }
   if (r.state === 'pending') throw new CliError(EXIT.NOT_SIGNED_IN, `Press Allow on ${server.name} first.`);
   if (r.state === 'revoked') {
     throw new CliError(EXIT.NOT_SIGNED_IN, r.verified
@@ -103,16 +123,30 @@ async function connectPaired(server: ServerRecord, deps: ConnectDeps): Promise<C
   }
   if (r.state === 'error') throw new CliError(EXIT.NOT_SIGNED_IN, `${server.name}: ${r.message}`);
 
-  // Like the desktop: keep the Tailscale address current, but only on the server's proof.
-  const paths = await fetchPaths(rd, r.origin, r.token, creds);
-  if (paths && paths.port === server.port && paths.tailnet !== (server.addresses?.tailnet ?? null)) {
+  // Like the desktop: keep the Tailscale address and the TLS pin current, but only on the server's proof. A server added
+  // before HTTPS learns its pin here over Tailscale, and its home LAN is used (over HTTPS) from the next command on.
+  const pin = server.tlsFingerprint ?? null;
+  const paths = await fetchPaths({ ...rd, tlsFingerprint: pin }, r.origin, r.token, creds);
+  const tailnetMoved = !!paths && paths.port === server.port && paths.tailnet !== (server.addresses?.tailnet ?? null);
+  const pinLearnt = !!paths?.tlsFingerprint && paths.tlsFingerprint !== pin;
+  if (paths && (tailnetMoved || pinLearnt)) {
     try {
-      deps.store.updateServer({ ...server, addresses: { lan: server.addresses?.lan ?? null, public: server.addresses?.public ?? null, tailnet: paths.tailnet } });
+      deps.store.updateServer({
+        ...server,
+        ...(tailnetMoved ? { addresses: { lan: server.addresses?.lan ?? null, public: server.addresses?.public ?? null, tailnet: paths.tailnet } } : {}),
+        ...(pinLearnt ? { tlsFingerprint: paths.tlsFingerprint } : {}),
+      });
     } catch { /* a refresh is best effort */ }
   }
 
   const auth: ApiAuth = { origin: r.origin, bearer: r.token, clientId: server.clientId, label: clientLabel() };
-  return { server, auth, via: r.via, request: guarded(createRequester({ fetch: rd.fetch }, auth), server, r.via), close: () => {} };
+  // Every later call to an https address carries the pin, so the transport checks the certificate before sending.
+  const httpsPin = r.origin.startsWith('https:') && pin ? pin : undefined;
+  const apiFetch: FetchLike = httpsPin ? (url, init) => rd.fetch(url, { ...init, pin: httpsPin }) : rd.fetch;
+  return {
+    server, auth, via: r.via, ...(httpsPin ? { pin: httpsPin } : {}),
+    request: guarded(createRequester({ fetch: apiFetch }, auth), server, r.via), close: () => {},
+  };
 }
 
 async function connectSsh(server: ServerRecord, deps: ConnectDeps): Promise<Connection> {
