@@ -15,7 +15,7 @@ import { pageCanCall } from '@/lib/voice/desktopCall';
 import { statusLabel } from '@/lib/sessionStatusStyle';
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import { PALETTE } from '@/lib/robotPalette';
-import { PhoneIcon } from '@/components/ui/icons';
+import { PhoneIcon, TerminalIcon } from '@/components/ui/icons';
 import type { Session } from '@/types';
 import styles from '@/styles/modules/CallFocus.module.css';
 
@@ -60,7 +60,9 @@ export function activateEntry(entry: FocusEntry): void {
   if (entry.sessionId) openCallSession(entry.sessionId);
 }
 
-/** [Handle] for a waiting entry, [📞 Call] for a pinned one not in a call. */
+/** [Handle] for a waiting entry, [📞 Call] for a pinned one not in a call, and [Terminal] on every other entry with a
+ *  session: it jumps to that session's TERMINAL tab without switching the live call (asked on a call, Dec 24 2026).
+ *  A waiting entry's Handle already goes there, so it gets no second terminal button. */
 export function EntryActions({ entry, look }: { entry: FocusEntry; look: EntryLook }) {
   const waiting = look === 'waiting' && entry.sessionId;
   const session = entry.session;
@@ -71,6 +73,12 @@ export function EntryActions({ entry, look }: { entry: FocusEntry; look: EntryLo
         <button type="button" className={styles.handle} onClick={() => openCallSession(entry.sessionId as string, 'terminal')}
           aria-label={`Handle what ${entry.title} asks`}>
           Handle
+        </button>
+      )}
+      {!waiting && entry.sessionId && (
+        <button type="button" className={styles.termBtn} onClick={() => openCallSession(entry.sessionId as string, 'terminal')}
+          aria-label={`Open ${entry.title}’s terminal`} title={`Open ${entry.title}’s terminal`}>
+          <TerminalIcon width={13} height={13} /> Terminal
         </button>
       )}
       {!entry.call && session && (
