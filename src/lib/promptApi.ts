@@ -72,7 +72,7 @@ export interface PromptBody {
  * 75 s, but it may hold an accepted prompt much longer before typing it: up to
  * 90 s behind an earlier prompt, and up to 15 min parked while the agent is busy
  * (server/promptSubmit.ts). So the phone asks once a second at first, then
- * every 5 s, for as long as the Mac remembers the key (PROMPT_KEY_TTL_MS, 5 min);
+ * every 5 s for 5 min (the Mac remembers the key for an hour, PROMPT_KEY_TTL_MS);
  * giving up sooner and putting the text back would invite a second send.
  */
 export const PROMPT_POLL_INTERVAL_MS = 1_000;

@@ -89,7 +89,7 @@ describe('the timings are the desktop queue’s', () => {
     expect([...SUBMIT_RETRY_AFTER_MS]).toEqual([3_000, 8_000, 15_000, 30_000, 60_000]);
     expect(SUBMIT_GIVE_UP_GRACE_MS).toBe(15_000);
     expect(INTERRUPT_WAIT_MS).toBe(10_000);
-    expect(PROMPT_KEY_TTL_MS).toBe(5 * 60_000);
+    expect(PROMPT_KEY_TTL_MS).toBe(60 * 60_000);
     // Longer than the previous prompt's slowest path: interrupt wait, image pause, every retry.
     expect(PREVIOUS_PROMPT_WAIT_MS).toBeGreaterThan(INTERRUPT_WAIT_MS + IMAGE_SUBMIT_ENTER_DELAY_MS + LAST_RETRY + SUBMIT_GIVE_UP_GRACE_MS);
     expect(SLASH_SETTLE_MS).toBe(3_000);
