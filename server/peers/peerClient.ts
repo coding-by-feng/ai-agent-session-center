@@ -7,7 +7,8 @@
  * session's plain-HTTP LAN address can belong to someone else on another network), bounded in time and size. Every failure comes back as a fixed reason; the
  * other computer's own words are never passed on.
  */
-import type { PeerAccess, PeerInfo } from './peerAccess.js';
+import type { PeerAccess, PeerInfo, PeerSession } from './peerAccess.js';
+import { pinnedFetch } from './pinnedFetch.js';
 
 export const PEER_TIMEOUT_MS = 8_000;
 export const PEER_MAX_BYTES = 2 * 1024 * 1024;
@@ -91,6 +92,12 @@ function refusal(reason: PeerRefusal, message: string): PeerResult<never> {
 
 type Attempt<T> = PeerResult<T> | { retry: true };
 
+/** An https origin with a pin goes through the pin (that computer's certificate is self-signed); anything else, fetch. */
+function fetchFor(session: Extract<PeerSession, { ok: true }>): FetchLike {
+  if (session.fp && session.origin.startsWith('https:')) return pinnedFetch(session.fp);
+  return (url, init) => fetch(url, init);
+}
+
 async function attempt<T>(deps: PeerClientDeps, peer: PeerInfo, request: PeerRequest, central: string, fresh: boolean): Promise<Attempt<T>> {
   const session = await deps.access.session(peer.id, fresh);
   if (!session.ok) {
@@ -98,7 +105,7 @@ async function attempt<T>(deps: PeerClientDeps, peer: PeerInfo, request: PeerReq
     return refusal(reason, session.message);
   }
   if (session.via !== 'tailnet' && session.via !== 'https') return refusal('insecure', 'only plain HTTP');
-  const doFetch = deps.fetch ?? ((url, init) => fetch(url, init));
+  const doFetch = deps.fetch ?? fetchFor(session);
   let res: Response;
   try {
     const headers: Record<string, string> = { Authorization: `Bearer ${session.token}`, Accept: 'application/json', 'X-AASC-Central': encodeURIComponent(central) };

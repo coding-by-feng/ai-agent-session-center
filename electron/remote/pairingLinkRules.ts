@@ -9,8 +9,12 @@
  * Tailscale (100.64.0.0/10) IPv4 passes, and one bad address refuses the whole link.
  *
  * `pub` (Oct 28 2026, by request) is the one exception: a routable public IPv4, for a server
- * with no shared network. It is plain HTTP over the Internet, so it is only ever read from
- * its own parameter (never `lan`/`ts`) and dialled last. The phone shell does not read it.
+ * with no shared network. It is only ever read from its own parameter (never `lan`/`ts`) and
+ * dialled last. The phone shell does not read it.
+ *
+ * `fp` (Dec 24 2026, encrypted-only network access): the computer's TLS pin. The home network
+ * and a public address are dialled only over HTTPS by this pin (pinnedTransport.ts); Tailscale
+ * stays plain HTTP inside WireGuard.
  *
  * Kept import-free: `electron/` cannot import from `mobile/` (tsconfig rootDir), so this
  * is a mirror, and test/remotePairingLink.test.ts runs one table through both.
@@ -26,6 +30,11 @@ export interface RemotePairingLink {
   httpsOrigin?: string
   port: number
   macCode: string
+  /**
+   * SHA-256 of the computer's TLS certificate (`fp=`, server/lanTls.ts), 64 lowercase hex (Dec 24 2026). With it the
+   * home network and a public address are dialled over HTTPS by this pin; without it they are never dialled at all.
+   */
+  tlsFingerprint?: string
 }
 
 export type RemotePairingLinkRead =
@@ -36,6 +45,8 @@ export type RemotePairingLinkRead =
 const LINK_ORIGINS = ['https://xclaude.dev', 'https://aasc.work']
 const LINK_PATH = '/pair'
 const MAC_CODE = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{10}$/
+/** = pinnedTransport.ts TLS_PIN, kept here so this file stays import-free. */
+const TLS_FINGERPRINT = /^[0-9a-f]{64}$/
 
 export const NOT_A_PAIRING_LINK =
   'That isn’t an AASC pairing link. Copy the link again from the other computer’s pairing panel.'
@@ -133,10 +144,13 @@ export function readRemotePairingLink(input: string): RemotePairingLinkRead {
   const httpsOrigin = p.get('https')
   const port = Number(p.get('p'))
   const macCode = p.get('mc') ?? ''
+  const fp = p.get('fp')
 
   if (!name) return notALink
   if (!Number.isInteger(port) || port < 1 || port > 65535) return notALink
   if (!MAC_CODE.test(macCode)) return notALink
+  // A broken pin is refused, never dropped: dropping it would mean dialling without one (= the phone shell's rule).
+  if (fp !== null && !TLS_FINGERPRINT.test(fp)) return notALink
   if (httpsOrigin !== null) {
     if (!isHostedOrigin(httpsOrigin) || port !== 443 || lan !== null || tailnet !== null || pub !== null
       || ['https','mc','name','p','v'].some(k => p.getAll(k).length !== 1)) return notALink
@@ -158,6 +172,7 @@ export function readRemotePairingLink(input: string): RemotePairingLinkRead {
       version: 2, name, lan: lanOk ? lan : null, tailnet: tsOk ? tailnet : null,
       ...(pubOk ? { publicAddress: pub } : {}),
       port, macCode,
+      ...(fp !== null ? { tlsFingerprint: fp } : {}),
     },
   }
 }

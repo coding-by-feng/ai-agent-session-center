@@ -51,7 +51,15 @@ export interface FakeRequest {
   method: string;
   headers: Record<string, string>;
   body: unknown;
+  /** The pin the caller handed the transport with an https call (Dec 24 2026). */
+  pin?: string;
 }
+
+/**
+ * The machines' TLS certificate pin (encrypted-only network access, Dec 24 2026). Like the real pinned transport, the
+ * fake network lets an https call through only with this pin: any other (or none) fails before a box sees anything.
+ */
+export const FIXTURE_PIN = 'a1'.repeat(32);
 
 export type FakeAnswer = { status: number; body?: unknown } | 'network-error' | 'hang';
 export type Box = (req: FakeRequest) => FakeAnswer | Promise<FakeAnswer>;
@@ -71,7 +79,10 @@ export function fakeNetwork(): FakeNetwork {
     const u = new URL(url);
     const req: FakeRequest = {
       url, path: u.pathname, method: init.method, headers: init.headers, body: init.body ? JSON.parse(init.body) : undefined,
+      ...(init.pin ? { pin: init.pin } : {}),
     };
+    // The handshake: a certificate that isn't the pinned one ends the connection before any request is written.
+    if (u.protocol === 'https:' && init.pin !== FIXTURE_PIN) throw new TypeError('fetch failed (certificate)');
     calls.push(req);
     const box = boxes.get(u.origin);
     // Like a real fetch, a request whose caller gives up (its deadline passed) rejects, however late the box answers.
@@ -109,7 +120,7 @@ export interface DirectoryMachine {
   current: boolean;
   connectable: boolean;
   relation: string;
-  paths: { lan: string | null; tailnet: string | null; public: string | null; port: number; updatedAt: string } | null;
+  paths: { lan: string | null; tailnet: string | null; public: string | null; port: number; updatedAt: string; fp?: string } | null;
 }
 
 interface Ticket {
@@ -224,6 +235,12 @@ export interface TargetOptions {
   password?: boolean;
   /** The same machine at another of its addresses: this socket knows that one's devices. */
   sameMachineAs?: FakeTarget;
+  /** Seal this TLS pin with the device (`fp`, Dec 24 2026). */
+  sealPin?: string;
+  /** Answer /api/mobile/paths with this TLS pin and its proof (the server's `aasc-tls:` proof, Dec 24 2026). */
+  pathsPin?: string;
+  /** This machine's Tailscale address, as /api/mobile/paths reports it. */
+  pathsTailnet?: string | null;
 }
 
 export interface FakeTarget {
@@ -243,7 +260,8 @@ export function fakeTarget(account: FakeAccount, options: TargetOptions): FakeTa
   const devices: FakeDevice[] = options.sameMachineAs?.devices ?? [];
   const tokens: string[] = options.sameMachineAs?.tokens ?? [];
   const nonces = new Map<string, string>();
-  const sessions = new Set<string>();
+  /** Session token → the device it was minted for. */
+  const sessions = new Map<string, string>();
   const state: FakeTarget = {
     devices, tokens, enrollCalls: 0, sessionsMinted: 0,
     box: (req) => {
@@ -270,7 +288,10 @@ export function fakeTarget(account: FakeAccount, options: TargetOptions): FakeTa
         tokens.push(device.deviceToken);
         const data = sealAsMachine({
           clientKey: body.clientKey, sealSecret: redeemed.sealSecret, nonce: body.nonce, boundAddress: bound,
-          plaintext: { deviceId: device.deviceId, deviceToken: device.deviceToken, status: device.status, confirmCode: device.confirmCode },
+          plaintext: {
+            deviceId: device.deviceId, deviceToken: device.deviceToken, status: device.status, confirmCode: device.confirmCode,
+            ...(options.sealPin ? { fp: options.sealPin } : {}),
+          },
         });
         return { status: 201, body: { success: true, data } };
       }
@@ -288,7 +309,7 @@ export function fakeTarget(account: FakeAccount, options: TargetOptions): FakeTa
         if (device.status === 'revoked') return { status: 401, body: { error: 'Revoked', code: 'DEVICE_REVOKED' } };
         if (device.status === 'pending') return { status: 403, body: { error: 'Pending', code: 'DEVICE_PENDING' } };
         const token = randomBytes(32).toString('hex');
-        sessions.add(token);
+        sessions.set(token, device.deviceId);
         state.sessionsMinted += 1;
         return { status: 200, body: { success: true, data: { token, expiresIn: 3600 } } };
       }
@@ -299,6 +320,19 @@ export function fakeTarget(account: FakeAccount, options: TargetOptions): FakeTa
           ? hmac(device.deviceToken, `aasc-mac:${body.nonce}:${bound}`)
           : createHmac('sha256', 'decoy').update(`${body.tag}:${body.nonce}:${bound}`).digest('hex');
         return { status: 200, body: { success: true, data: { proof } } };
+      }
+      if (req.method === 'POST' && req.path === '/api/mobile/paths') {
+        // server mobile/pairingRouter.ts: proved with the device's token over the caller's nonce.
+        const bearer = (Object.entries(req.headers).find(([name]) => name.toLowerCase() === 'authorization')?.[1] ?? '').replace(/^Bearer /, '');
+        const device = devices.find((d) => d.deviceId === sessions.get(bearer));
+        if (!device) return { status: 401, body: { error: 'Unauthorized' } };
+        const tailnet = options.pathsTailnet ?? null;
+        const port = Number(options.address.split(':').pop());
+        const proof = hmac(device.deviceToken, `aasc-paths:${body.nonce}:${tailnet ?? '-'}:${port}`);
+        const pin = options.pathsPin
+          ? { tlsFingerprint: options.pathsPin, tlsProof: hmac(device.deviceToken, `aasc-tls:${body.nonce}:${options.pathsPin}`) }
+          : {};
+        return { status: 200, body: { success: true, data: { tailnet, port, proof, ...pin } } };
       }
       if (req.method === 'POST' && req.path === '/api/mobile/unpair') {
         const at = devices.findIndex((d) => d.deviceId === body.deviceId && body.proof === hmac(d.deviceToken, body.nonce));
@@ -338,7 +372,7 @@ export function machine(over: Partial<DirectoryMachine> = {}): DirectoryMachine 
   return {
     deviceId: MACHINE_ID, name: 'Mac mini', platform: 'macos', edition: 'full', appVersion: '2.11.0',
     lastUsedAt: '2026-11-19T20:15:00.000Z', current: false, connectable: true, relation: 'self',
-    paths: { lan: '192.168.1.20', tailnet: '100.101.102.103', public: null, port: 3333, updatedAt: '2026-11-19T20:15:00.000Z' },
+    paths: { lan: '192.168.1.20', tailnet: '100.101.102.103', public: null, port: 3333, updatedAt: '2026-11-19T20:15:00.000Z', fp: FIXTURE_PIN },
     ...over,
   };
 }

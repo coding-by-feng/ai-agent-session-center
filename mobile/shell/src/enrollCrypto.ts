@@ -14,6 +14,8 @@
 // for the Mac's address, which doesn't open here (plan 17 rule 1). The private key and the secret never
 // leave the caller's memory; nothing here logs.
 
+import { isFingerprint } from './pairingLink.js';
+
 export const ENROLL_INFO = 'aasc-enroll-v1';
 /** The ticket's seal secret: 32 bytes, base64url. */
 export const SEAL_SECRET = /^[A-Za-z0-9_-]{43}$/;
@@ -120,6 +122,8 @@ export interface SealedAnswer {
 export interface SealedCredentials {
   deviceId: string;
   deviceToken: string;
+  /** The Mac's home-network TLS pin, sealed with the token (Dec 24 2026): bound to the seal, so trusted like the QR's. */
+  tlsFingerprint?: string;
 }
 
 function field(raw: unknown, key: string): unknown {
@@ -157,5 +161,7 @@ export async function openSealedCredentials(
   const deviceId = field(plain, 'deviceId');
   const deviceToken = field(plain, 'deviceToken');
   if (typeof deviceId !== 'string' || !UUID.test(deviceId) || typeof deviceToken !== 'string' || deviceToken.length < 20) return null;
-  return { deviceId, deviceToken };
+  // A pin that isn't one is dropped, not the answer: the token still checks out, only the home network stays unused.
+  const fp = field(plain, 'fp');
+  return { deviceId, deviceToken, ...(isFingerprint(fp) ? { tlsFingerprint: fp } : {}) };
 }

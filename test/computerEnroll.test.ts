@@ -141,6 +141,18 @@ describe('createComputerEnroll', () => {
     expect(ACCESS_SEAL_INFO).toBe('aasc-access-v1');
   });
 
+  it('seals this machine\'s TLS pin as fp when HTTPS is on, and leaves it out when it is off', async () => {
+    const pin = '34'.repeat(32);
+    const on = await make({ tlsFingerprint: () => pin }).enroll(input());
+    if (!on.ok) throw new Error('expected an enroll');
+    const opened = (await openSeal(on.answer, client, sealSecret, NONCE, BOUND)) as Record<string, unknown>;
+    expect(Object.keys(opened).sort()).toEqual(['confirmCode', 'deviceId', 'deviceToken', 'fp', 'status']);
+    expect(opened.fp).toBe(pin);
+    const off = await make({ tlsFingerprint: () => null }).enroll(input());
+    if (!off.ok) throw new Error('expected an enroll');
+    expect(Object.keys((await openSeal(off.answer, client, sealSecret, NONCE, BOUND)) as object)).not.toContain('fp');
+  });
+
   it('ask: makes a pending computer and seals its token, status and confirm code for the client', async () => {
     const out = await make().enroll(input());
     expect(out.ok).toBe(true);

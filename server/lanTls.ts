@@ -37,6 +37,14 @@ export interface LanTlsIdentity {
 
 export const FINGERPRINT_RE = /^[0-9a-f]{64}$/;
 
+/**
+ * Did this connection arrive over TLS? True for the decrypted socket acceptTlsOnSamePort hands the HTTP parser (a
+ * TLSSocket), never for plain HTTP. Peer control and project transfer count it as encrypted, beside Tailscale.
+ */
+export function isEncryptedSocket(socket: unknown): boolean {
+  return typeof socket === 'object' && socket !== null && (socket as { encrypted?: unknown }).encrypted === true;
+}
+
 export function fingerprintOf(certPem: string): string {
   return createHash('sha256').update(new X509Certificate(certPem).raw).digest('hex');
 }
@@ -132,8 +140,13 @@ export function acceptTlsOnSamePort(server: Server, identity: Pick<LanTlsIdentit
     const tls = new TLSSocket(streamOver(raw), { isServer: true, secureContext, ALPNProtocols: ['http/1.1'] });
     for (const field of ADDRESS_FIELDS) Object.defineProperty(tls, field, { get: () => raw[field] });
     let secured = false;
+    // A handshake that never finishes (one 0x16 byte, then silence) would hold the socket for good: no HTTP timeout
+    // applies before 'secure', and every device but this one now has to come through here.
+    const handshakeTimer = setTimeout(() => raw.destroy(), FIRST_BYTE_TIMEOUT_MS);
+    raw.once('close', () => clearTimeout(handshakeTimer));
     tls.once('secure', () => {
       secured = true;
+      clearTimeout(handshakeTimer);
       toHttp(tls);
     });
     // A hang-up mid-handshake (a phone with another pin, a scanner) ends only that connection. The stream allows

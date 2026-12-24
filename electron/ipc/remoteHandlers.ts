@@ -22,10 +22,11 @@ import {
 import { connectThroughTeam } from '../remote/teamConnect.js'
 import { readRemotePairingLink } from '../remote/pairingLinkRules.js'
 import {
-  addressPlan, fetchPaths, machineProved, pair, remoteSessionState, sharedSnapshot, signIn, unpair, unreachableMessage,
-  type FetchLike, type ProofRule, type ProvedSignInResult, type RemoteClientDeps, type RemoteCredentials, type RemoteTarget,
-  type SharedSnapshot, type Via,
+  addressPlan, fetchPaths, machineProved, pair, pinnedFor, remoteSessionState, sharedSnapshot, signIn, unpair, unreachableMessage,
+  PAIR_AGAIN, type FetchLike, type ProofRule, type ProvedSignInResult, type RemoteClientDeps, type RemoteCredentials,
+  type RemoteTarget, type SharedSnapshot, type Via,
 } from '../remote/remoteClient.js'
+import { pinnedFetch } from '../remote/pinnedTransport.js'
 import { createRemoteStore, BACKEND_DEVICE_ID, NO_KEYCHAIN, REMOTE_ID, type RemoteStore } from '../remote/remoteStore.js'
 import {
   closeRemoteWindows, focusRemoteWindow, forgetRemoteWindow, isLocalAppSenderUrl, openRemoteOrigin, openRemoteWindow,
@@ -93,9 +94,29 @@ function remoteStore(): RemoteStore {
   return store
 }
 
+/**
+ * Every call to another computer: an https one by its pin (pinnedTransport.ts checks the certificate before anything is
+ * written), plain http to Tailscale and this computer's own server, CA-checked https to a hosted one.
+ */
 const clientDeps: RemoteClientDeps = {
-  fetch: ((url, init) => fetch(url, init)) as FetchLike,
+  fetch: ((url, init) => pinnedFetch(url, init)) as FetchLike,
   randomHex: (n) => randomBytes(n).toString('hex'),
+}
+
+/** The deps for calls to one computer's addresses: its pin goes with every https call. */
+function depsFor(r: RemoteComputer): RemoteClientDeps {
+  return pinnedFor(clientDeps, targetOf(r))
+}
+
+/** The pin to hand a window or a socket for `origin`: the record's, for an https address of its own; else none. */
+function pinFor(r: RemoteComputer, origin: string): string | null {
+  return origin.startsWith('https:') && r.tlsFingerprint && !r.httpsOrigin ? r.tlsFingerprint : null
+}
+
+/** `{ pin }` for a relay session at `origin`, or nothing when it needs none. */
+function pinOf(r: RemoteComputer, origin: string): { pin?: string } {
+  const pin = pinFor(r, origin)
+  return pin ? { pin } : {}
 }
 
 /** This computer's name on the remote's devices list: its hostname without `.local`. */
@@ -115,7 +136,23 @@ function cleanName(name: unknown): string | null {
 }
 
 function targetOf(r: RemoteComputer): RemoteTarget {
-  return { httpsOrigin: r.httpsOrigin, lan: r.lan, tailnet: r.tailnet, publicAddress: r.publicAddress ?? null, port: r.port }
+  return {
+    httpsOrigin: r.httpsOrigin, lan: r.lan, tailnet: r.tailnet, publicAddress: r.publicAddress ?? null, port: r.port,
+    tlsFingerprint: r.tlsFingerprint ?? null,
+  }
+}
+
+/**
+ * Keep what a proved /paths answer says (the remote's key vouches for it): its Tailscale address, and its TLS pin,
+ * which is how a computer paired before HTTPS learns one over Tailscale and can use its home network again.
+ */
+async function learnPaths(r: RemoteComputer, origin: string, token: string, creds: RemoteCredentials): Promise<void> {
+  const paths = await fetchPaths(depsFor(r), origin, token, creds)
+  if (!paths) return
+  const patch: { tailnet?: string; tlsFingerprint?: string } = {}
+  if (paths.tailnet && paths.tailnet !== r.tailnet) patch.tailnet = paths.tailnet
+  if (paths.tlsFingerprint && paths.tlsFingerprint !== r.tlsFingerprint && !r.httpsOrigin) patch.tlsFingerprint = paths.tlsFingerprint
+  if (Object.keys(patch).length > 0) remoteStore().update(r.id, patch)
 }
 
 function fail<T>(error: string): RemoteResult<T> {
@@ -143,6 +180,11 @@ function recordSignIn(id: string, result: ProvedSignInResult, now: number): void
 function pendingMessage(r: RemoteComputer): string {
   const code = r.confirmCode ? ` Check the code there is ${r.confirmCode}.` : ''
   return `Waiting for Allow on ${r.name}.${code}`
+}
+
+/** Only an unencrypted connection was left: nothing was sent. */
+function pairAgainMessage(r: RemoteComputer): string {
+  return `${r.name} can only be reached without encryption from here. ${PAIR_AGAIN}`
 }
 
 function revokedMessage(r: RemoteComputer): string {
@@ -187,6 +229,7 @@ async function add(link: unknown): Promise<RemoteResult<RemoteComputer>> {
     tailnet: read.link.tailnet,
     ...(read.link.httpsOrigin ? { httpsOrigin: read.link.httpsOrigin } : {}),
     ...(read.link.publicAddress ? { publicAddress: read.link.publicAddress } : {}),
+    ...(read.link.tlsFingerprint ? { tlsFingerprint: read.link.tlsFingerprint } : {}),
     port: read.link.port,
     status: paired.approved ? 'active' : 'pending',
     confirmCode: paired.approved ? null : paired.confirmCode,
@@ -227,12 +270,12 @@ async function checkOpenWindow(
   const origins = [windowOrigin, ...plan.map((address) => address.origin).filter((origin) => origin !== windowOrigin)]
   for (const origin of origins) {
     // The window already talks to its own address. Any other one gets its session only once the machine proved itself there.
-    if (origin !== windowOrigin && !(await machineProved(clientDeps, origin, creds, proofRule(r)))) continue
-    const state = await remoteSessionState(clientDeps, origin, token)
+    if (origin !== windowOrigin && !(await machineProved(depsFor(r), origin, creds, proofRule(r)))) continue
+    const state = await remoteSessionState(depsFor(r), origin, token)
     if (state === 'no-answer') continue
     if (state === 'no-password' || (state === 'signed-out' && !handlerOptions.keepSignedIn)) return null
     const via = plan.find((address) => address.origin === origin)?.via ?? null
-    const counts = state === 'signed-in' && token ? await sharedSnapshot(clientDeps, origin, token, { teamMember: r.origin === 'team' }) : null
+    const counts = state === 'signed-in' && token ? await sharedSnapshot(depsFor(r), origin, token, { teamMember: r.origin === 'team' }) : null
     return { ok: true, data: { state: 'online', via, ...countsOf(counts), message: null } }
   }
   return { ok: true, data: { state: 'offline', via: null, ...NO_COUNTS, message: unreachableMessage(target) } }
@@ -242,11 +285,14 @@ async function checkOpenWindow(
 async function revive(id: string): Promise<void> {
   const origin = openRemoteOrigin(id)
   if (!origin) return
-  if (await remoteSessionState(clientDeps, origin, await remoteSessionToken(id, origin)) !== 'signed-out') return
   const s = remoteStore()
   const r = s.get(id)
   const creds = s.credentials(id)
   if (!r || !creds) return
+  // A window left at an address this computer no longer dials (plain HTTP to a home network, Dec 24 2026) is never
+  // handed a session: only an address in the plan, or a hosted one, gets one.
+  if (!r.httpsOrigin && !addressPlan(targetOf(r)).some((a) => new URL(a.origin).origin === origin)) return
+  if (await remoteSessionState(depsFor(r), origin, await remoteSessionToken(id, origin)) !== 'signed-out') return
   const rule = proofRule(r)
   const result = await signIn(clientDeps, targetOf(r), creds, rule)
   recordSignIn(id, result, Date.now())
@@ -255,7 +301,7 @@ async function revive(id: string): Promise<void> {
   if (result.state !== 'ok') return
   // On the window's own address: its session is good at any of them, and this one just answered. When the sign-in
   // went to another address, the window's own has proved nothing yet, and the new session is not handed to it unproved.
-  if (new URL(result.origin).origin !== origin && !(await machineProved(clientDeps, origin, creds, rule))) return
+  if (new URL(result.origin).origin !== origin && !(await machineProved(depsFor(r), origin, creds, rule))) return
   await signBackIn(id, origin, result.token, result.expiresIn)
 }
 
@@ -285,12 +331,14 @@ async function check(id: unknown): Promise<RemoteResult<RemoteComputerCheck>> {
   recordSignIn(id, result, Date.now())
   switch (result.state) {
     case 'ok': {
-      // A Tailscale address counts only with the remote's proof; a missing one keeps the old.
-      const paths = await fetchPaths(clientDeps, result.origin, result.token, creds)
-      if (paths?.tailnet && paths.tailnet !== r.tailnet) s.update(id, { tailnet: paths.tailnet })
-      const counts = await sharedSnapshot(clientDeps, result.origin, result.token, { teamMember: r.origin === 'team' })
+      // A Tailscale address and a TLS pin count only with the remote's proof; a missing one keeps the old.
+      await learnPaths(r, result.origin, result.token, creds)
+      const counts = await sharedSnapshot(depsFor(r), result.origin, result.token, { teamMember: r.origin === 'team' })
       return { ok: true, data: { state: 'online', via: result.via, ...countsOf(counts), message: null } }
     }
+    case 'pair-again':
+      // Only an unencrypted connection was left, so nothing was sent: the row says to pair again.
+      return { ok: true, data: { state: 'offline', via: null, ...NO_COUNTS, message: result.message, pairAgain: true } }
     case 'pending':
       return { ok: true, data: { state: 'pending', via: result.via, ...NO_COUNTS, message: pendingMessage(r) } }
     case 'revoked':
@@ -329,7 +377,7 @@ async function open(id: unknown, sessionId?: unknown): Promise<RemoteResult<null
   if (held && left !== null && left >= HELD_MIN_LEFT_S) {
     await openRemoteWindow({
       id, name: r.name, origin: held.origin, token: held.token, expiresIn: left,
-      beforeLoad: handlerOptions.beforeLoad, sessionId: cleanSessionId,
+      beforeLoad: handlerOptions.beforeLoad, sessionId: cleanSessionId, pin: pinFor(r, held.origin),
     })
     handlerOptions.onOpened?.(id)
     return { ok: true, data: null }
@@ -338,6 +386,8 @@ async function open(id: unknown, sessionId?: unknown): Promise<RemoteResult<null
   recordSignIn(id, result, Date.now())
   switch (result.state) {
     case 'ok':
+      // A computer paired before HTTPS learns its pin over Tailscale here too, before its window opens.
+      if (!r.tlsFingerprint && !r.httpsOrigin) await learnPaths(r, result.origin, result.token, creds)
       await openRemoteWindow({
         id,
         name: r.name,
@@ -347,9 +397,13 @@ async function open(id: unknown, sessionId?: unknown): Promise<RemoteResult<null
         beforeLoad: handlerOptions.beforeLoad,
         // remoteStartUrl checks it again; only a session id ever reaches the address.
         sessionId: cleanSessionId,
+        // The window's partition accepts the certificate with this pin at this computer's addresses, and no other.
+        pin: pinFor(r, result.origin),
       })
       handlerOptions.onOpened?.(id)
       return { ok: true, data: null }
+    case 'pair-again':
+      return fail(pairAgainMessage(r))
     case 'pending':
       return fail(pendingMessage(r))
     case 'revoked':
@@ -450,7 +504,16 @@ function targetAt(target: AccountTarget, via: Via): RemoteTarget {
     tailnet: via === 'tailnet' ? target.tailnet : null,
     publicAddress: via === 'public' ? target.publicAddress : null,
     port: target.port,
+    tlsFingerprint: target.tlsFingerprint ?? null,
   }
+}
+
+/**
+ * The pin a record made through the account (or a team) keeps: the one the machine sealed with the device, which is
+ * bound to the seal and the address dialled, else the directory's (Dec 24 2026).
+ */
+function recordPin(sealed: string | undefined, listed: string | null | undefined): string | null {
+  return sealed ?? listed ?? null
 }
 
 async function accountConnect(e: IpcMainInvokeEvent, machineId: string): Promise<RemoteResult<RemoteComputer>> {
@@ -469,7 +532,8 @@ async function accountConnect(e: IpcMainInvokeEvent, machineId: string): Promise
   const existing = s.list().find((r) => r.origin === 'account' && r.backendDeviceId === machineId)
   if (existing && existing.status !== 'revoked') {
     const answer = await check(existing.id)
-    const unproved = answer.ok && answer.data.unproved === true
+    // Unproved, or (Dec 24 2026) reachable only unencrypted: connecting again learns the pin from the directory and seal.
+    const unproved = answer.ok && (answer.data.unproved === true || answer.data.pairAgain === true)
     if (!(existing.status === 'active' && unproved)) {
       const now = s.get(existing.id)
       if (!now) return fail(NOT_PAIRED)
@@ -483,11 +547,13 @@ async function accountConnect(e: IpcMainInvokeEvent, machineId: string): Promise
   const out = await connectThroughAccount(clientDeps, server, machineId, directory)
   if (out.ok === false) return fail(out.error)
   const creds = { deviceId: out.access.deviceId, deviceToken: out.access.deviceToken }
+  const pin = recordPin(out.access.tlsFingerprint, out.target.tlsFingerprint)
   const record = {
     name: out.name,
     lan: out.target.lan,
     tailnet: out.target.tailnet,
     ...(out.target.publicAddress ? { publicAddress: out.target.publicAddress } : {}),
+    ...(pin ? { tlsFingerprint: pin } : {}),
     port: out.target.port,
     status: out.access.status,
     confirmCode: out.access.confirmCode,
@@ -541,11 +607,13 @@ async function teamConnect(e: IpcMainInvokeEvent, teamId: string, machineId: str
   const out = await connectThroughTeam(clientDeps, await localServer(e), teamId, machineId)
   if (out.ok === false) return fail(out.error)
   const creds = { deviceId: out.access.deviceId, deviceToken: out.access.deviceToken }
+  const pin = recordPin(out.access.tlsFingerprint, out.target.tlsFingerprint)
   const record = {
     name: `${out.name} · ${out.teamName ?? 'team'}`.slice(0, 120),
     lan: out.target.lan,
     tailnet: out.target.tailnet,
     ...(out.target.publicAddress ? { publicAddress: out.target.publicAddress } : {}),
+    ...(pin ? { tlsFingerprint: pin } : {}),
     port: out.target.port,
     status: out.access.status,
     confirmCode: out.access.confirmCode,
@@ -612,7 +680,7 @@ function local<T>(e: IpcMainInvokeEvent, run: () => Promise<RemoteResult<T>>): P
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const NOT_SECURE = (name: string): string =>
-  `Projects are sent only over Tailscale or HTTPS, and ${name} has no Tailscale address here. Turn Tailscale on on both computers, then try again.`
+  `Projects are sent only over Tailscale or HTTPS, and ${name} has neither here. Turn Tailscale on on both computers, or pair again, then try again.`
 
 /** Running transfers, and which computer each one (running or failed) went to, for Cancel and Discard. */
 const runningTransfers = new Map<string, AbortController>()
@@ -629,24 +697,43 @@ const transferDeps: TransferDeps = {
   now: () => Date.now(),
 }
 
-/** Signed in to the computer over Tailscale or HTTPS only: never its home-network or public HTTP address. */
-async function secureSession(remoteId: string): Promise<{ origin: string; token: string; name: string } | { error: string }> {
+/**
+ * The transfer's fetch for one computer: its pinned https address by the pin (pinnedTransport.ts checks the certificate
+ * before a header or a byte of the pack goes out), everything else (this computer's own server, Tailscale) as before.
+ */
+function transferDepsFor(remote: { origin: string; pin: string | null }): TransferDeps {
+  if (!remote.pin) return transferDeps
+  const pin = remote.pin
+  return {
+    ...transferDeps,
+    fetch: (url, init) => pinnedFetch(url, { ...(init as RequestInit), ...(new URL(url).origin === remote.origin ? { pin } : {}) }),
+  }
+}
+
+/**
+ * Signed in to the computer over Tailscale or HTTPS only: a hosted server, or (Dec 24 2026) its home-network or
+ * public address by its TLS pin. Never plain HTTP to either.
+ */
+async function secureSession(remoteId: string): Promise<{ origin: string; token: string; name: string; pin: string | null } | { error: string }> {
   const s = remoteStore()
   const r = s.get(remoteId)
   const creds = s.credentials(remoteId)
   if (!r || !creds || r.status === 'revoked') return { error: NOT_PAIRED }
-  const secure: RemoteTarget = { ...targetOf(r), lan: null, publicAddress: null }
+  const secure: RemoteTarget = targetOf(r)
   if (addressPlan(secure).length === 0) return { error: NOT_SECURE(r.name) }
   const result = await signIn(clientDeps, secure, creds, proofRule(r))
   recordSignIn(remoteId, result, Date.now())
   switch (result.state) {
-    case 'ok':
-      return result.via === 'tailnet' || result.via === 'https'
-        ? { origin: result.origin, token: result.token, name: r.name }
+    case 'ok': {
+      const origin = new URL(result.origin).origin
+      return result.via === 'tailnet' || origin.startsWith('https:')
+        ? { origin, token: result.token, name: r.name, pin: pinFor(r, origin) }
         : { error: NOT_SECURE(r.name) }
+    }
     case 'pending': return { error: pendingMessage(r) }
     case 'revoked': return { error: revokedMessage(r) }
     case 'unverified': return { error: impostorMessage(r) }
+    case 'pair-again': return { error: pairAgainMessage(r) }
     case 'offline': return { error: result.message }
     case 'error': return { error: result.message }
   }
@@ -677,7 +764,7 @@ async function projectTransferStart(e: IpcMainInvokeEvent, raw: unknown): Promis
     if ('error' in remote) return failure(remote.error, 'sign_in', true)
     const { port, sessionToken } = await localServer(e)
     if (!Number.isInteger(port) || port < 1 || port > 65535) return failure('This computer’s AASC server isn’t running.', 'local', false)
-    const client = createTransferClient(transferDeps, {
+    const client = createTransferClient(transferDepsFor(remote), {
       transferId,
       local: { origin: `http://127.0.0.1:${port}`, sessionToken },
       remote,
@@ -707,7 +794,7 @@ async function projectTransferCancel(transferId: unknown, discard: unknown): Pro
   if (!remoteId) return { ok: true, data: null }
   const remote = await secureSession(remoteId)
   if ('error' in remote) return fail(remote.error)
-  if (!(await discardRemote(transferDeps, remote, transferId))) return fail(`${remote.name} did not answer. What it received stays there until you try again.`)
+  if (!(await discardRemote(transferDepsFor(remote), remote, transferId))) return fail(`${remote.name} did not answer. What it received stays there until you try again.`)
   transferTargets.delete(transferId)
   return { ok: true, data: null }
 }
@@ -743,12 +830,12 @@ export async function relaySignIn(id: string, fresh: boolean): Promise<RelaySign
   if (!r || !creds) return { ok: false, state: 'error', message: NOT_PAIRED }
   if (!fresh) {
     const held = heldSession(id)
-    if (held) return { ok: true, origin: held.origin, token: held.token }
+    if (held) return { ok: true, origin: held.origin, token: held.token, ...pinOf(r, held.origin) }
     const windowOrigin = openRemoteOrigin(id)
     const windowToken = windowOrigin ? await remoteSessionToken(id, windowOrigin) : null
-    if (windowOrigin && windowToken && await remoteSessionState(clientDeps, windowOrigin, windowToken) === 'signed-in') {
+    if (windowOrigin && windowToken && await remoteSessionState(depsFor(r), windowOrigin, windowToken) === 'signed-in') {
       holdSession(id, { origin: windowOrigin, token: windowToken, expiresIn: null, issuedAt: Date.now() })
-      return { ok: true, origin: windowOrigin, token: windowToken }
+      return { ok: true, origin: windowOrigin, token: windowToken, ...pinOf(r, windowOrigin) }
     }
   }
   releaseSession(id)
@@ -758,8 +845,10 @@ export async function relaySignIn(id: string, fresh: boolean): Promise<RelaySign
     case 'ok': {
       const origin = new URL(result.origin).origin
       holdSession(id, { origin, token: result.token, expiresIn: result.expiresIn, issuedAt: Date.now() })
-      return { ok: true, origin, token: result.token }
+      return { ok: true, origin, token: result.token, ...pinOf(r, origin) }
     }
+    case 'pair-again':
+      return { ok: false, state: 'error', message: pairAgainMessage(r) }
     case 'pending':
       return { ok: false, state: 'pending', message: pendingMessage(r) }
     case 'revoked':

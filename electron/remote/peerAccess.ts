@@ -17,7 +17,11 @@ export interface PeerInfo {
 }
 
 export type PeerSession =
-  | { ok: true; origin: string; token: string; via: PeerVia }
+  /**
+   * `fp`: the computer's TLS pin for an https origin (Dec 24 2026), the field server/peers/peerAccess.ts reads:
+   * peerClient.ts checks the certificate against it before sending.
+   */
+  | { ok: true; origin: string; token: string; via: PeerVia; fp?: string }
   | { ok: false; state: 'pending' | 'revoked' | 'offline' | 'error'; message: string }
 
 export interface PeerAccess {
@@ -34,7 +38,7 @@ async function signedIn(id: string, fresh: boolean): Promise<PeerSession> {
   const result = await relaySignIn(id, fresh)
   // `in`, not `!result.ok`: tsconfig.electron.json is not strict, and only `in` narrows the union there.
   if ('state' in result) return { ok: false, state: result.state, message: result.message }
-  return { ok: true, origin: result.origin, token: result.token, via: peerViaOf(result.origin) }
+  return { ok: true, origin: result.origin, token: result.token, via: peerViaOf(result.origin), ...(result.pin ? { fp: result.pin } : {}) }
 }
 
 export function createPeerAccess(): PeerAccess {

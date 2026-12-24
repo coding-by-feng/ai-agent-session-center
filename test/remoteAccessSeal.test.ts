@@ -67,6 +67,19 @@ describe('openSealedAccess', () => {
     expect(openSealedAccess(coded.key, coded.answer, NONCE, ADDRESS, coded.sealSecret)).toEqual(ACTIVE);
   });
 
+  // Encrypted-only network access (Dec 24 2026): the machine seals its TLS pin with the device.
+  it('keeps the TLS pin sealed with the device, and drops a malformed one without failing the rest', () => {
+    const PIN = 'd4'.repeat(32);
+    const pinned = sealed({ ...ACTIVE, fp: PIN });
+    expect(openSealedAccess(pinned.key, pinned.answer, NONCE, ADDRESS, pinned.sealSecret)).toEqual({ ...ACTIVE, tlsFingerprint: PIN });
+    const pendingPinned = sealed({ ...PENDING, fp: PIN });
+    expect(openSealedAccess(pendingPinned.key, pendingPinned.answer, NONCE, ADDRESS, pendingPinned.sealSecret)).toEqual({ ...PENDING, tlsFingerprint: PIN });
+    for (const bad of ['D4'.repeat(32), 'd4'.repeat(31), 42, null]) {
+      const broken = sealed({ ...ACTIVE, fp: bad });
+      expect(openSealedAccess(broken.key, broken.answer, NONCE, ADDRESS, broken.sealSecret)).toEqual(ACTIVE);
+    }
+  });
+
   it('does not open for another address: a relay’s answer is sealed for the machine’s own', () => {
     const { key, sealSecret, answer } = sealed(PENDING);
     expect(openSealedAccess(key, answer, NONCE, '192.168.1.66:3333', sealSecret)).toBeNull();

@@ -62,17 +62,32 @@ export function pathRow(kind: PathKind, address: string, port: number, extra?: s
       h('span', { class: 'path-detail' }, `${address}:${port} · ${encrypted ? 'encrypted' : 'unencrypted'}${extra ? ` · ${extra}` : ''}`)));
 }
 
+/** A home network the phone won't use: it holds no pin for it (Dec 24 2026, encrypted-only). Nothing goes over it. */
+export function unusablePathRow(address: string, port: number): HTMLLIElement {
+  return h('li', { class: 'path path-warn' },
+    icon('warning'),
+    h('span', { class: 'path-text' },
+      h('span', { class: 'path-name' }, PATH_LABEL.lan),
+      h('span', { class: 'path-detail' }, `${address}:${port} · needs pairing again`)));
+}
+
 export function candidateRow(c: Candidate, port: number, extra?: string): HTMLLIElement {
   return pathRow(c.kind, new URL(c.origin).hostname, port, extra, c.encrypted);
 }
 
-/** "Tailscale", "Home network" (pinned TLS), "Home network · unencrypted", or the order it will try. */
+/**
+ * "Tailscale", "Home network" (pinned TLS), or the order it will try. Dec 24 2026 (encrypted-only): a home network
+ * without a pin is never used, so a row whose home network is on without one says to pair again.
+ */
 export function pathSummary(mac: SavedMac): { text: string; warn: boolean } {
   const pinned = isFingerprint(mac.tlsFingerprint);
-  const home = pinned ? { text: 'Home network', warn: false } : { text: 'Home network · unencrypted', warn: true };
+  const home = pinned ? { text: 'Home network', warn: false } : { text: 'Home network · pair again', warn: true };
   if (mac.lastPath === 'lan') return home;
   if (mac.lastPath === 'tailnet') return { text: 'Tailscale', warn: false };
-  if (mac.lanAllowed && mac.lan) return mac.tailnet ? { text: 'Home network, then Tailscale', warn: !pinned } : home;
+  if (mac.lanAllowed && mac.lan) {
+    if (!mac.tailnet) return home;
+    return pinned ? { text: 'Home network, then Tailscale', warn: false } : { text: 'Tailscale · pair again for the home network', warn: true };
+  }
   return { text: 'Tailscale', warn: false };
 }
 

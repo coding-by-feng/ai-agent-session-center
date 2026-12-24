@@ -11,6 +11,7 @@ import { workingProjectPaths } from '../cloud/agentWork.js';
 import { getHostedConfig } from '../hostedConfig.js';
 import { sqliteMobileDeviceStore } from '../mobile/deviceStore.js';
 import { isTailnetAddress } from '../networkInfo.js';
+import { isEncryptedSocket } from '../lanTls.js';
 import { isLocalRequest } from '../requestLocality.js';
 import { exportAascBundle, importAascBundle } from './aascBundle.js';
 import { createAllowList, createMovedLog, transferDataDir } from './records.js';
@@ -41,9 +42,12 @@ function computerOf(req: Request): { id: string; label: string } | null {
   return { id: record.id, label: record.label };
 }
 
-/** Tailscale (WireGuard) or a hosted server's HTTPS front: never plain HTTP over a LAN or the Internet. */
-function secureChannel(req: Request): boolean {
-  return isTailnetAddress(peerOf(req)) || getHostedConfig() !== null;
+/**
+ * Tailscale (WireGuard), the same-port HTTPS (lanTls.ts, a pinned TLS socket from anywhere) or a hosted server's
+ * HTTPS front: never plain HTTP over a LAN or the Internet.
+ */
+export function secureChannel(req: Request): boolean {
+  return isEncryptedSocket(req.socket) || isTailnetAddress(peerOf(req)) || getHostedConfig() !== null;
 }
 
 export function createProjectTransferWiring(wiring: ProjectTransferWiring): Router {

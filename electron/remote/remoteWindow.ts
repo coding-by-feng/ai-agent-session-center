@@ -14,6 +14,7 @@
 import { BrowserWindow, session, shell, type Session, type WebPreferences } from 'electron'
 import { addressPlan, type RemoteTarget } from './remoteClient.js'
 import { createRemoteStore } from './remoteStore.js'
+import { fingerprintOfPem, isTlsPin } from './pinnedTransport.js'
 
 /** One partition per remote: its sign-in cookie and storage stay there. */
 export function remotePartition(id: string): string {
@@ -86,18 +87,51 @@ export function remotePermissionAllowed(permission: string, media?: MediaAsk): b
 
 /**
  * The paired computers' plain-http addresses a window may treat as secure, so a call there can reach the microphone
- * (Dec 2 2026): Chromium offers none to an http page that isn't this computer. Only the home network and Tailscale
- * (WireGuard-encrypted): a public address is plain HTTP across the Internet, and an https one is secure already.
- * Read once at launch (`unsafely-treat-insecure-origin-as-secure` is a startup switch), so a computer paired or moved
- * since shows no call button until the app starts again.
+ * (Dec 2 2026): Chromium offers none to an http page that isn't this computer. Only Tailscale (WireGuard-encrypted):
+ * since Dec 24 2026 a home-network or public address is reached only over HTTPS by its pin, which is secure already,
+ * and is never treated as secure in plain HTTP. Read once at launch (`unsafely-treat-insecure-origin-as-secure` is a
+ * startup switch), so a computer paired or moved since shows no call button until the app starts again.
  */
 export function remoteOriginsToTreatAsSecure(remotes: readonly RemoteTarget[]): string[] {
   const out = new Set<string>()
   for (const r of remotes) {
     if (r.httpsOrigin) continue
-    for (const a of addressPlan(r)) if (a.via === 'lan' || a.via === 'tailnet') out.add(a.origin)
+    // Read at launch, when Tailscale may not be up yet: list the address either way (a window only loads it once it is).
+    for (const a of addressPlan(r, { tailnetUp: true })) if (a.via === 'tailnet' && a.origin.startsWith('http:')) out.add(a.origin)
   }
   return [...out]
+}
+
+/** What Electron's `setCertificateVerifyProc` hands over, as far as the pin needs it. */
+export interface CertVerifyRequest {
+  hostname: string
+  certificate: { data: string }
+}
+
+/** A remote's pin and the hosts it is for (its addresses dialled over HTTPS). */
+export interface PinnedHosts {
+  pin: string
+  hosts: readonly string[]
+}
+
+/** Chromium's verdicts: 0 accept, -2 refuse, -3 use Chromium's own (CA) verdict. */
+export const CERT_ACCEPT = 0
+export const CERT_REFUSE = -2
+export const CERT_CHROMIUM = -3
+
+const bareHost = (host: string): string => host.replace(/^\[|\]$/g, '').toLowerCase()
+
+/**
+ * The verdict on a certificate in a remote's partition (Dec 24 2026). At a host the remote was paired with over HTTPS,
+ * only the certificate whose SHA-256 is the pin is accepted, whatever CA signed it, and any other is refused: the
+ * cookie goes on the request only after this. Every other host (a hosted remote, a CDN) keeps Chromium's own CA
+ * check: never a blanket accept.
+ */
+export function pinnedCertVerdict(request: CertVerifyRequest, pinned: PinnedHosts | null | undefined): number {
+  if (!pinned || !isTlsPin(pinned.pin)) return CERT_CHROMIUM
+  const host = bareHost(request.hostname)
+  if (!pinned.hosts.some((h) => bareHost(h) === host)) return CERT_CHROMIUM
+  return fingerprintOfPem(request.certificate.data) === pinned.pin ? CERT_ACCEPT : CERT_REFUSE
 }
 
 /** The Chromium switch that makes `remoteOriginsToTreatAsSecure` take effect. */
@@ -170,6 +204,43 @@ export function mayOpenExternal(lastAt: number | undefined, now: number): boolea
 const remoteWindows = new Map<string, BrowserWindow>()
 const preparedSessions = new WeakSet<Session>()
 const lastExternalAt = new Map<string, number>()
+/** Each remote's pin and the hosts it covers, read by its partition's certificate check at every handshake. */
+const pinnedHosts = new Map<string, PinnedHosts>()
+const verifyingSessions = new WeakSet<object>()
+
+/** The part of Electron's Session the pin needs (a test passes a stand-in). */
+export interface PinnableSession {
+  setCertificateVerifyProc(proc: (request: CertVerifyRequest, callback: (verdict: number) => void) => void): void
+  closeAllConnections(): Promise<void>
+}
+
+function nextPin(id: string, origin: string, pin: string | null | undefined): PinnedHosts | null {
+  if (!pin || !isTlsPin(pin) || !origin.startsWith('https:')) return null
+  const host = new URL(origin).hostname
+  const kept = pinnedHosts.get(id)
+  return { pin, hosts: kept && kept.pin === pin ? [...new Set([...kept.hosts, host])] : [host] }
+}
+
+const samePin = (a: PinnedHosts | null | undefined, b: PinnedHosts | null): boolean =>
+  (a ?? null) === null ? b === null : !!b && a!.pin === b.pin && a!.hosts.length === b.hosts.length && a!.hosts.every((h, i) => h === b.hosts[i])
+
+/**
+ * Pin this remote's partition to `pin` at `origin`'s host (no pin: Chromium's own CA check), before any request of it.
+ * The partition's certificate check reads the pin at every handshake. When the pin or its hosts change, every open
+ * connection of the partition is closed (security review, Dec 24 2026): Chromium reuses a connection, and the verdict
+ * it was opened with, so one checked against the old pin would otherwise carry on.
+ */
+export async function applyRemotePin(ses: PinnableSession, id: string, origin: string, pin: string | null | undefined): Promise<void> {
+  if (!verifyingSessions.has(ses)) {
+    verifyingSessions.add(ses)
+    ses.setCertificateVerifyProc((request, callback) => callback(pinnedCertVerdict(request, pinnedHosts.get(id))))
+  }
+  const next = nextPin(id, origin, pin)
+  if (samePin(pinnedHosts.get(id), next)) return
+  if (next) pinnedHosts.set(id, next)
+  else pinnedHosts.delete(id)
+  await ses.closeAllConnections()
+}
 
 function prepareSession(ses: Session): void {
   if (preparedSessions.has(ses)) return
@@ -292,6 +363,8 @@ export interface OpenRemoteOptions {
   beforeLoad?: (ses: Session, origin: string) => void | Promise<void>
   /** Open at this session (`remoteStartUrl`); a window already open is only focused. */
   sessionId?: string
+  /** The remote's TLS pin for an https `origin` of its own (Dec 24 2026): the partition accepts only that certificate. */
+  pin?: string | null
 }
 
 const AUTH_COOKIE = 'auth_token'
@@ -304,7 +377,8 @@ function setSessionCookie(ses: Session, origin: string, token: string, expiresIn
     value: token,
     path: '/',
     httpOnly: true,
-    secure: false,
+    // An https remote's cookie never goes over plain HTTP to the same host (Dec 24 2026); Tailscale stays http.
+    secure: origin.startsWith('https:'),
     sameSite: 'strict',
     expirationDate: Math.floor(now() / 1000) + expiresIn,
   })
@@ -318,6 +392,7 @@ function setSessionCookie(ses: Session, origin: string, token: string, expiresIn
 export async function openRemoteWindow(opts: OpenRemoteOptions): Promise<void> {
   if (focusRemoteWindow(opts.id)) return
   const ses = session.fromPartition(remotePartition(opts.id))
+  await applyRemotePin(ses, opts.id, opts.origin, opts.pin)
   prepareSession(ses)
   await opts.beforeLoad?.(ses, opts.origin)
   await setSessionCookie(ses, opts.origin, opts.token, opts.expiresIn, opts.now ?? Date.now)
@@ -369,8 +444,12 @@ export async function forgetRemoteWindow(id: string): Promise<void> {
   for (const win of windowsOf(id)) win.close()
   remoteWindows.delete(id)
   lastExternalAt.delete(id)
+  pinnedHosts.delete(id)
   try {
-    await session.fromPartition(partition).clearStorageData()
+    const ses = session.fromPartition(partition)
+    // No connection of a forgotten computer outlives it; a computer added again gets a new id, so a new partition.
+    await ses.closeAllConnections()
+    await ses.clearStorageData()
   } catch {
     // nothing stored, or already gone
   }

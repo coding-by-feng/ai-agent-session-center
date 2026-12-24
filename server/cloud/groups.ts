@@ -23,6 +23,7 @@
  */
 import { z } from 'zod';
 import { CloudError, type CloudClient } from './types.js';
+import { FINGERPRINT_RE } from '../lanTls.js';
 import { MACHINE_KEY_RE, MACHINE_TICKET_RE, MachineRedeemError, type MachineRedeemReason, type RedeemedMachineTicket } from './machines.js';
 
 const Uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
@@ -42,6 +43,8 @@ export type GroupSummary = z.infer<typeof GroupSummarySchema>;
 const PathsSchema = z.object({
   lan: z.string().max(64).nullable(), tailnet: z.string().max(64).nullable(), public: z.string().max(64).nullable(),
   port: z.number().int().min(1).max(65_535), updatedAt: z.iso.datetime(),
+  // The computer's TLS pin (machines.ts), once the backend carries it; one of the wrong shape reads as absent.
+  fp: z.string().regex(FINGERPRINT_RE).nullable().optional().catch(undefined),
 });
 const GroupDetailSchema = z.object({
   id: Uuid,

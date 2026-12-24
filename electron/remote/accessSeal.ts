@@ -55,6 +55,11 @@ export interface SealedAccess {
   status: 'pending' | 'active'
   /** While pending: the 6-digit code the machine shows beside its Allow button. */
   confirmCode: string | null
+  /**
+   * The machine's TLS pin, sealed with the rest (`fp`, Dec 24 2026), so it is bound to the seal and the address dialled.
+   * Absent from a machine before then, or when it serves no TLS.
+   */
+  tlsFingerprint?: string
 }
 
 function field(raw: unknown, key: string): unknown {
@@ -102,12 +107,15 @@ export function openSealedAccess(
   const deviceToken = field(plain, 'deviceToken')
   const status = field(plain, 'status')
   const confirmCode = field(plain, 'confirmCode')
+  const fp = field(plain, 'fp')
   if (typeof deviceId !== 'string' || !UUID.test(deviceId)) return null
   if (typeof deviceToken !== 'string' || deviceToken.length < 20 || deviceToken.length > 512) return null
+  // A malformed pin inside an authentic seal is dropped (the seal itself still opened), never trusted.
+  const pin = typeof fp === 'string' && HEX64.test(fp) ? { tlsFingerprint: fp } : {}
   if (status === 'active') {
     if (confirmCode !== null && confirmCode !== undefined && typeof confirmCode !== 'string') return null
-    return { deviceId, deviceToken, status, confirmCode: null }
+    return { deviceId, deviceToken, status, confirmCode: null, ...pin }
   }
   if (status !== 'pending' || typeof confirmCode !== 'string' || !/^\d{6}$/.test(confirmCode)) return null
-  return { deviceId, deviceToken, status, confirmCode }
+  return { deviceId, deviceToken, status, confirmCode, ...pin }
 }

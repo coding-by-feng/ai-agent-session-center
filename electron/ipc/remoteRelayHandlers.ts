@@ -13,7 +13,8 @@
  */
 import { ipcMain, type WebContents } from 'electron'
 import { randomUUID } from 'crypto'
-import { WebSocket } from 'ws'
+import { WebSocket, type ClientOptions } from 'ws'
+import { pinnedWsOptions } from '../remote/pinnedTransport.js'
 import type { RemoteRelayEvent } from '../../src/types/electron.js'
 import { createRelayHub, type RelayHub, type RelaySocketLike } from '../remote/remoteRelay.js'
 import { createRemoteCommands } from '../remote/remoteCommands.js'
@@ -49,7 +50,10 @@ export function registerRemoteRelayHandlers(): void {
   hub = createRelayHub({
     signIn: relaySignIn,
     release: releaseSession,
-    connect: (url, headers) => new WebSocket(url, { headers, handshakeTimeout: HANDSHAKE_TIMEOUT_MS }) as unknown as RelaySocketLike,
+    // A pinned https computer: the socket is opened only once its certificate matched the pin, before the cookie is sent.
+    connect: (url, headers, pin) => new WebSocket(url, {
+      headers, handshakeTimeout: HANDSHAKE_TIMEOUT_MS, ...(pin ? pinnedWsOptions(pin) : {}),
+    } as ClientOptions) as unknown as RelaySocketLike,
     emit,
     clientId: (id) => {
       let clientId = clientIds.get(id)

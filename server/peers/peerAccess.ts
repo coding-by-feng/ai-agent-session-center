@@ -25,7 +25,11 @@ export interface PeerInfo {
 }
 
 export type PeerSession =
-  | { ok: true; origin: string; token: string; via: PeerVia }
+  /**
+   * `fp` (Dec 24 2026, encrypted-only access): that computer's TLS pin, for an https origin on its home-network or
+   * public address (its same-port certificate is self-signed). peerClient.ts then checks the certificate against it.
+   */
+  | { ok: true; origin: string; token: string; via: PeerVia; fp?: string }
   | { ok: false; state: 'pending' | 'revoked' | 'offline' | 'error'; message: string };
 
 export interface PeerAccess {

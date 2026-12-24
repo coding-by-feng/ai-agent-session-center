@@ -6,11 +6,16 @@
  * A browser can't dial a Unix socket, so this is the one command whose SSH tunnel is a TCP
  * port on 127.0.0.1, which other local users can reach while it's open. The dashboard
  * password still guards it; the owner token never travels through it.
+ *
+ * A server reached over HTTPS by its pin (Dec 24 2026) is opened the same way: through a
+ * proxy on 127.0.0.1 that checks every connection against the pin (pinnedProxy.ts), never
+ * by showing the browser a self-signed certificate to click past.
  */
 import { execFile } from 'child_process';
 import { connect } from './connect.js';
 import { onCleanup } from './cleanup.js';
 import { serversFor } from './sessionCommands.js';
+import { browserPlan, openPinnedProxy } from './pinnedProxy.js';
 import type { ParsedArgs } from './args.js';
 import { CliError, EXIT } from './exitCodes.js';
 import type { Ctx } from './context.js';
@@ -37,9 +42,22 @@ export async function cmdOpen(ctx: Ctx, args: ParsedArgs): Promise<number> {
   const url = `${conn.auth.origin}/`;
   if (conn.via !== 'ssh') {
     conn.close();
-    ctx.out(`Opening ${url}. Sign in there with ${servers[0].name}’s dashboard password.`);
-    openBrowser(ctx, url);
-    return EXIT.OK;
+    const plan = browserPlan(conn);
+    if (plan.kind === 'direct') {
+      ctx.out(`Opening ${plan.url}. Sign in there with ${servers[0].name}’s dashboard password.`);
+      openBrowser(ctx, plan.url);
+      return EXIT.OK;
+    }
+    const proxy = await openPinnedProxy(plan);
+    const local = `http://127.0.0.1:${proxy.port}/`;
+    ctx.out(`Secure tunnel open: ${local} → ${servers[0].name}, checked against its certificate key. Sign in with its dashboard password. Ctrl-C closes it.`);
+    ctx.out('While it is open, other users on this computer can reach that port too.');
+    openBrowser(ctx, local);
+    onCleanup(() => {
+      void proxy.close();
+      ctx.out('Tunnel closed.');
+    });
+    return new Promise<number>(() => { /* until a signal */ });
   }
   ctx.out(`Tunnel open: ${url}  (sign in with the dashboard password). Ctrl-C closes it.`);
   ctx.out('While it is open, other users on this computer can reach that port too.');

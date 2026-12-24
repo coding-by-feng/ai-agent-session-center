@@ -4,6 +4,8 @@ import { parsePairingLink, isPrivateLanAddress, isTailnetAddress } from './pairi
 import { candidates, pickReachable, isAllowedNavigation, type PairedServer } from './connectionPlan';
 import { pairWithMac, pairWithBackend, requestBackendCode, openSession, unpairSelf, deviceProof, type HttpClient } from './pairingClient';
 import type { HttpRequest, HttpRequester } from './http';
+
+const PIN = 'e5'.repeat(32);
 import { proofForToken } from '../../../server/mobile/deviceAuth';
 import { parseReauthRequest, returnUrl } from './reauth';
 
@@ -74,13 +76,14 @@ describe('parsePairingLink', () => {
 const server: PairedServer = { id: 's', name: 'Mac', port: 3333, lan: '192.168.1.20', tailnet: '100.101.102.103', lanAllowed: false };
 
 describe('connection plan', () => {
-  it('uses only Tailscale unless the home network was allowed', () => {
+  it('uses only Tailscale unless the home network was allowed, and pinned (Dec 24 2026: encrypted-only)', () => {
     expect(candidates(server).map((c) => c.kind)).toEqual(['tailnet']);
-    expect(candidates({ ...server, lanAllowed: true }).map((c) => [c.kind, c.encrypted])).toEqual([['lan', false], ['tailnet', true]]);
+    expect(candidates({ ...server, lanAllowed: true }).map((c) => c.kind)).toEqual(['tailnet']);
+    expect(candidates({ ...server, lanAllowed: true, tlsFingerprint: PIN }).map((c) => [c.kind, c.encrypted])).toEqual([['lan', true], ['tailnet', true]]);
   });
 
   it('picks the first path that answers', async () => {
-    const list = candidates({ ...server, lanAllowed: true });
+    const list = candidates({ ...server, lanAllowed: true, tlsFingerprint: PIN });
     const probe = vi.fn(async (origin: string) => origin.includes('100.101'));
     expect((await pickReachable(list, probe))?.kind).toBe('tailnet');
     expect(probe).toHaveBeenCalledTimes(2);
@@ -88,15 +91,16 @@ describe('connection plan', () => {
   });
 
   it('only lets the WebView navigate to paired addresses or aasc.work over https', () => {
-    const servers = [{ ...server, lanAllowed: true }];
+    const servers = [{ ...server, lanAllowed: true, tlsFingerprint: PIN }];
     expect(isAllowedNavigation('http://100.101.102.103:3333/queue', servers)).toBe(true);
-    expect(isAllowedNavigation('http://192.168.1.20:3333/', servers)).toBe(true);
-    expect(isAllowedNavigation('http://192.168.1.20:8080/', servers)).toBe(false);
+    expect(isAllowedNavigation('https://192.168.1.20:3333/', servers)).toBe(true);
+    expect(isAllowedNavigation('http://192.168.1.20:3333/', servers)).toBe(false); // never the plain home network
+    expect(isAllowedNavigation('https://192.168.1.20:8080/', servers)).toBe(false);
     expect(isAllowedNavigation('http://example.com/', servers)).toBe(false);
     expect(isAllowedNavigation('https://mac-kason.aasc.work/', servers)).toBe(true);
     expect(isAllowedNavigation('https://evil.example/', servers)).toBe(false);
     expect(isAllowedNavigation('javascript:alert(1)', servers)).toBe(false);
-    expect(isAllowedNavigation('http://192.168.1.20:3333/', [server])).toBe(false); // LAN not allowed for this Mac
+    expect(isAllowedNavigation('https://192.168.1.20:3333/', [{ ...server, tlsFingerprint: PIN }])).toBe(false); // LAN not allowed for this Mac
   });
 });
 

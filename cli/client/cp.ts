@@ -15,6 +15,7 @@
 import { createReadStream, createWriteStream, existsSync, statSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { request as httpRequest, type IncomingMessage } from 'node:http';
 import { request as httpsRequest } from 'node:https';
+import { pinnedCreateConnection } from '../../electron/remote/pinnedTransport.js';
 import { basename, join, relative, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { randomBytes } from 'node:crypto';
@@ -73,7 +74,10 @@ export function rawRequest(conn: Connection, method: 'GET' | 'PUT', path: string
     };
     const req = conn.socketPath
       ? httpRequest({ socketPath: conn.socketPath, method, path, headers: { ...all, Host: 'localhost' } }, onResponse)
-      : (conn.auth.origin.startsWith('https:') ? httpsRequest : httpRequest)(new URL(path, conn.auth.origin), { method, headers: all }, onResponse);
+      : conn.auth.origin.startsWith('https:')
+        // A pinned server: the request's only socket is one checked against the pin, before a header or a byte goes out.
+        ? httpsRequest(new URL(path, conn.auth.origin), { method, headers: all, ...(conn.pin ? { createConnection: pinnedCreateConnection(conn.pin) as never } : {}) }, onResponse)
+        : httpRequest(new URL(path, conn.auth.origin), { method, headers: all }, onResponse);
     req.on('error', fail);
     if (body) {
       body.on('error', (e) => req.destroy(e));

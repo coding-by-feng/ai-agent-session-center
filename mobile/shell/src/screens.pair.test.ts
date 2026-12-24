@@ -125,13 +125,13 @@ describe('Pair with <Mac>?', () => {
 
   it('leaves the home network off unless the user turns it on', async () => {
     const t = await confirm();
-    expect(t.root.textContent).not.toContain('192.168.1.20:3333 · unencrypted');
+    expect(t.root.textContent).not.toContain('192.168.1.20:3333 · encrypted');
     const lan = fieldLabelled(t.root, 'Also use the home network') as HTMLInputElement;
     expect(lan.checked).toBe(false);
     lan.focus(); // as a tap does
     lan.checked = true;
     lan.dispatchEvent(new Event('change', { bubbles: true }));
-    expect(t.root.textContent).toContain('192.168.1.20:3333 · unencrypted');
+    expect(t.root.textContent).toContain('192.168.1.20:3333 · encrypted');
     expect(document.activeElement?.id).toBe('allow-lan');
   });
 

@@ -25,6 +25,8 @@ export interface AccountEnrollWiringDeps {
   pairingOffered: () => boolean;
   passwordEnabled: () => boolean;
   denyList: AccountDenyList;
+  /** This Mac's TLS pin (lanTls.ts), sealed into each enroll answer; null while it serves no HTTPS. */
+  tlsFingerprint?: () => string | null;
   info: (message: string) => void;
   warn: (message: string) => void;
 }
@@ -56,6 +58,7 @@ export function createAccountEnrollWiring(deps: AccountEnrollWiringDeps): Accoun
       ? redeemEnrollTicket(cloud.client, ticket)
       : Promise.reject(new EnrollRedeemError('cloud-failed'))),
     deviceAuth,
+    tlsFingerprint: deps.tlsFingerprint,
     info: deps.info,
   });
   return { setting, onRemovedByOwner, createEnroll };

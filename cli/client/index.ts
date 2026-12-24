@@ -23,7 +23,7 @@ export const VERSION = typeof __AASC_VERSION__ === 'string' ? __AASC_VERSION__ :
 export const HELP = `aasc ${VERSION}: the AASC terminal client
 
 Usage:
-  aasc add '<pairing link>' [--name vps] [--insecure]
+  aasc add '<pairing link>' [--name vps]
                                   pair as a computer; waits for Allow on the server
   aasc add --ssh you@host[:port] [--name vps] [--port 3333] [--remote-data-dir DIR]
                                   owner mode over SSH: no pairing, every session
@@ -46,18 +46,21 @@ Usage:
   aasc watch [<server>] [--notify]
                                   status changes as they happen; bell on approval/input
   aasc open [<server>]            the server's web UI in your browser; with an --ssh
-                                  server it opens a TCP port on 127.0.0.1 (a browser
-                                  can't use a socket), reachable by this computer's
-                                  other users while open. Every other command tunnels
+                                  server, or one reached over HTTPS, it opens a TCP port
+                                  on 127.0.0.1 (for HTTPS, checked against the server's
+                                  certificate key), reachable by this computer's other
+                                  users while open. Every other --ssh command tunnels
                                   over a private Unix socket.
 
 A session is its number in the last aasc ls, an id prefix, or words from its title.
 With several servers, prefix the server: vps:2, vps:migrate db.
 
---insecure accepts a pairing link's public address: plain HTTP over the Internet.
+A paired server's home LAN and public addresses are used only over HTTPS, checked against
+the certificate key in its pairing link; Tailscale stays plain HTTP inside WireGuard. A
+server added before that is reached over Tailscale until you add it again with a new link.
 
 Exit codes: 0 done · 1 usage · 2 unreachable · 3 not signed in · 4 session not found
-            or not shared · 5 SSH failed
+            or not shared · 5 SSH failed · 6 only reachable unencrypted: pair again
 Files: $XDG_CONFIG_HOME/aasc (default ~/.config/aasc), 0700; keys are 0600 files.`;
 
 type Command = (ctx: Ctx, args: ParsedArgs) => Promise<number>;

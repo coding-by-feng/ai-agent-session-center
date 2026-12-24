@@ -10,9 +10,12 @@ import type { IpcMainInvokeEvent } from 'electron';
 import type { AccountDirectory, RemoteComputer, RemoteComputerCheck, RemoteResult } from '../src/types/electron.js';
 import {
   fakeAccount, fakeNetwork, fakeTarget, localServerBox, machine, relayTo, sharing,
-  LOCAL_ORIGIN, MACHINE_ID, THIS_MACHINE_ID,
+  FIXTURE_PIN, LOCAL_ORIGIN, MACHINE_ID, THIS_MACHINE_ID,
   type Box, type FakeAccount, type FakeNetwork, type FakeTarget, type LocalServerOptions, type TargetOptions,
 } from './remoteAccountFixture.js';
+
+// These run as on a computer with Tailscale on, whatever this machine's own state is (localTailnet.ts, Dec 24 2026).
+vi.mock('../electron/remote/localTailnet.js', () => ({ hasLocalTailnet: () => true }));
 
 const handlers = new Map<string, (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown>();
 const host = vi.hoisted(() => ({ dir: '', keychain: true, encryptFails: false }));
@@ -48,10 +51,21 @@ const windows = vi.hoisted(() => ({
 }));
 vi.mock('../electron/remote/remoteWindow.js', async (actual) => ({ ...await actual<object>(), ...windows }));
 
+// The pinned transport (Dec 24 2026) would dial a real socket for an https address: here it is the fixture's network,
+// which keeps the pin and refuses an https call without the machines' own.
+const transport = vi.hoisted(() => ({ fetch: null as null | ((url: string, init: unknown) => Promise<unknown>) }));
+vi.mock('../electron/remote/pinnedTransport.js', async (actual) => ({
+  ...await actual<object>(),
+  pinnedFetch: (url: string, init: unknown) => {
+    if (!transport.fetch) throw new Error('a test reached the network');
+    return transport.fetch(url, init);
+  },
+}));
+
 const logged = vi.hoisted(() => ({ lines: [] as string[] }));
 vi.mock('../electron/crashLogger.js', () => ({ logMainError: (line: string) => { logged.lines.push(line); } }));
 
-const LAN = 'http://192.168.1.20:3333';
+const LAN = 'https://192.168.1.20:3333';
 const TS = 'http://100.101.102.103:3333';
 /** Where a relay box reaches the machine: an address this computer never dials. */
 const HIDDEN = 'http://10.99.99.9:3333';
@@ -87,6 +101,7 @@ function world(options: { local?: LocalServerOptions; target?: Partial<TargetOpt
   net.at(LAN, lan.box);
   net.at(TS, tailnet.box);
   vi.stubGlobal('fetch', net.fetch);
+  transport.fetch = net.fetch as (url: string, init: unknown) => Promise<unknown>;
   return { net, account, lan, tailnet };
 }
 
@@ -138,14 +153,19 @@ function behindRelay(): void {
   w.net.at(LAN, relayTo(w.net, HIDDEN));
 }
 
-/** A record paired by link before plan 18, written the way the store wrote it then (no origin). */
-function seedLinkRecord(name = 'Old NUC'): void {
+/**
+ * A record paired by link before plan 18, written the way the store wrote it then (no origin), with the link's TLS pin
+ * (Dec 24 2026). `pin: null`, `tailnet: null`: a record from before HTTPS, or with no Tailscale address.
+ */
+function seedLinkRecord(name = 'Old NUC', over: { pin?: string | null; tailnet?: string | null } = {}): void {
   const token = Buffer.from(`enc:${Buffer.from(LINK_DEVICE.deviceToken).toString('hex')}`).toString('base64');
+  const pin = over.pin === undefined ? FIXTURE_PIN : over.pin;
   writeFileSync(file(), JSON.stringify({
     version: 1,
     computers: [{
-      id: LINK_ID, name, lan: '192.168.1.20', tailnet: '100.101.102.103', port: 3333, status: 'active', confirmCode: null,
-      addedAt: 1_000, lastSeenAt: null, deviceId: LINK_DEVICE.deviceId, token,
+      id: LINK_ID, name, lan: '192.168.1.20', tailnet: over.tailnet === undefined ? '100.101.102.103' : over.tailnet, port: 3333,
+      status: 'active', confirmCode: null, addedAt: 1_000, lastSeenAt: null, deviceId: LINK_DEVICE.deviceId, token,
+      ...(pin ? { tlsFingerprint: pin } : {}),
     }],
   }));
   w.lan.devices.push({ ...LINK_DEVICE });
@@ -264,6 +284,8 @@ describe('remote:accountConnect', () => {
       data: {
         id: expect.stringMatching(/^[0-9a-f-]{36}$/), name: 'Mac mini', lan: '192.168.1.20', tailnet: '100.101.102.103', port: 3333,
         status: 'pending', confirmCode: '482913', addedAt: expect.any(Number), lastSeenAt: null, origin: 'account', backendDeviceId: MACHINE_ID,
+        // The machine's TLS pin, from its sealed answer (else the directory): its home network is reached over HTTPS.
+        tlsFingerprint: FIXTURE_PIN,
       },
     });
     expect(await list()).toEqual([out.ok && out.data]);
@@ -521,12 +543,12 @@ describe('remote:accountConnect', () => {
 // Plan 18: a record made through the account trusts no address before the machine proves itself there, so it can take
 // the machine's addresses from the account's directory whenever that is read. A record paired by link never does.
 describe('an account record follows the machine’s addresses in the directory', () => {
-  const NEW_LAN = 'http://192.168.1.77:3333';
+  const NEW_LAN = 'https://192.168.1.77:3333';
   const check = (id: string) => invoke<RemoteResult<RemoteComputerCheck>>('remote:check', [id]);
 
   /** The Mac mini got a new lease at home, and its Tailscale is off. */
   function moveMachine(): void {
-    w.account.machines[1] = machine({ paths: { lan: '192.168.1.77', tailnet: null, public: null, port: 3333, updatedAt: 'x' } });
+    w.account.machines[1] = machine({ paths: { lan: '192.168.1.77', tailnet: null, public: null, port: 3333, updatedAt: 'x', fp: FIXTURE_PIN } });
     w.net.at(LAN, null);
     w.net.at(TS, null);
     w.net.at(NEW_LAN, fakeTarget(w.account, { address: '192.168.1.77:3333', machineId: MACHINE_ID, sameMachineAs: w.lan }).box);
@@ -1113,5 +1135,63 @@ describe('the machine proves itself before its session is used', () => {
       await open(id);
       expect(windows.signBackIn).toHaveBeenCalledWith(id, TS, expect.any(String), 3600);
     });
+  });
+});
+
+// Encrypted-only network access (Dec 24 2026): a record from before HTTPS has no pin, so its home-network address is
+// never dialled; it signs in over Tailscale and learns the pin there from a proved /paths answer.
+describe('a record paired before HTTPS (no TLS pin)', () => {
+  const check = (id: string) => invoke<RemoteResult<RemoteComputerCheck>>('remote:check', [id]);
+  const open = (id: string) => invoke<RemoteResult<null>>('remote:open', [id]);
+  const stored = () => (JSON.parse(readFileSync(file(), 'utf8')) as { computers: Array<{ tlsFingerprint?: string }> }).computers[0];
+
+  it('signs in over Tailscale only, learns the pin there, and uses its home network from then on', async () => {
+    w.net.at(TS, fakeTarget(w.account, {
+      address: '100.101.102.103:3333', machineId: MACHINE_ID, sameMachineAs: w.lan, pathsPin: FIXTURE_PIN, pathsTailnet: '100.101.102.103',
+    }).box);
+    seedLinkRecord('Old NUC', { pin: null });
+    await register();
+    expect(await check(LINK_ID)).toMatchObject({ ok: true, data: { state: 'online', via: 'tailnet' } });
+    expect(w.net.calls.filter((c) => c.url.includes('192.168.1.20'))).toEqual([]);
+    expect(stored().tlsFingerprint).toBe(FIXTURE_PIN);
+    w.net.calls.length = 0;
+    expect(await check(LINK_ID)).toMatchObject({ ok: true, data: { state: 'online', via: 'lan' } });
+    expect(w.net.calls.filter((c) => c.url.startsWith(LAN)).every((c) => c.pin === FIXTURE_PIN)).toBe(true);
+  });
+
+  it('keeps no pin from a /paths answer whose pin proof is wrong', async () => {
+    const forged: Box = (req) => {
+      const answer = w.tailnet.box(req);
+      if (req.path !== '/api/mobile/paths' || answer.status !== 200) return answer;
+      const data = (answer.body as { data: Record<string, unknown> }).data;
+      return { status: 200, body: { success: true, data: { ...data, tlsFingerprint: 'cd'.repeat(32), tlsProof: 'ee'.repeat(32) } } };
+    };
+    w.net.at(TS, forged);
+    seedLinkRecord('Old NUC', { pin: null });
+    await register();
+    expect(await check(LINK_ID)).toMatchObject({ ok: true, data: { state: 'online', via: 'tailnet' } });
+    expect(stored().tlsFingerprint).toBeUndefined();
+  });
+
+  it('with no Tailscale address, says to pair again and sends the machine nothing', async () => {
+    seedLinkRecord('Old NUC', { pin: null, tailnet: null });
+    await register();
+    expect(await check(LINK_ID)).toEqual({
+      ok: true,
+      data: {
+        state: 'offline', via: null, sharedSessions: null, needsYou: null, sessions: null,
+        message: 'Pair again to connect securely.', pairAgain: true,
+      },
+    });
+    expect(await open(LINK_ID)).toEqual({ ok: false, error: 'Old NUC can only be reached without encryption from here. Pair again to connect securely.' });
+    expect(w.net.calls).toEqual([]);
+    expect(windows.openRemoteWindow).not.toHaveBeenCalled();
+  });
+
+  it('hands the window the pin for its home-network address, and none for Tailscale', async () => {
+    seedLinkRecord();
+    await register();
+    expect(await open(LINK_ID)).toEqual({ ok: true, data: null });
+    expect(windows.openRemoteWindow.mock.calls[0][0]).toMatchObject({ origin: LAN, pin: FIXTURE_PIN });
   });
 });

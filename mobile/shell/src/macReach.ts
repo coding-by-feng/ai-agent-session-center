@@ -4,10 +4,12 @@
 // not on this phone yet on the addresses the account lists (hints only: answering proves nothing about who it is,
 // and nothing is sent but the same `GET /api/auth/status` opening a computer starts with). All paths at once; the first
 // answer is Online; none within REACH_MS is Offline. Until then a row says nothing: no claim either way.
+// Dec 24 2026 (encrypted-only): a home-network address is probed only over https with the Mac's pin (the account
+// directory's `fp` for one not saved here); without a pin it is left out. Tailscale stays http.
 import type { AccountMac } from './accountMacs.js';
-import { candidates } from './connectionPlan.js';
+import { candidates, pinOrigin } from './connectionPlan.js';
 import { withinMs } from './lanRescan.js';
-import { isPrivateLanAddress, isTailnetAddress } from './pairingLink.js';
+import { isFingerprint, isPrivateLanAddress, isTailnetAddress } from './pairingLink.js';
 import type { SavedMac } from './savedMacs.js';
 
 export type Reach = 'online' | 'offline';
@@ -30,7 +32,7 @@ export function reachTargets(saved: readonly SavedMac[], account: readonly Accou
     .map((m) => ({ key: m.id, origins: candidates(m).map((c) => c.origin) }));
   const listed = account.map((m) => {
     const origins: string[] = [];
-    if (m.port !== null && isPrivateLanAddress(m.lan)) origins.push(`http://${m.lan}:${m.port}`);
+    if (m.port !== null && isPrivateLanAddress(m.lan) && isFingerprint(m.tlsFingerprint)) origins.push(pinOrigin(m.lan!, m.port, m.tlsFingerprint));
     if (m.port !== null && isTailnetAddress(m.tailnet)) origins.push(`http://${m.tailnet}:${m.port}`);
     return { key: accountReachKey(m.deviceId), origins };
   });

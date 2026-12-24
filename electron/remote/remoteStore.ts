@@ -12,11 +12,16 @@
  * Plan 18: a record also says how it was made (`origin`: by a pairing `link`, or through
  * the AASC Cloud `account`, which then names the machine there in `backendDeviceId`).
  * A record from before plan 18 has neither field and reads as paired by link.
+ *
+ * Encrypted-only network access (Dec 24 2026): a record keeps the computer's TLS pin (`tlsFingerprint`), from its
+ * pairing link, a proved /paths answer, the account directory or a sealed enroll answer. Without one, its home-network
+ * and public addresses are never dialled (remoteClient.addressPlan). A record from before then has none.
  */
 import { chmodSync, readFileSync, renameSync, writeFileSync } from 'fs'
 import { randomUUID } from 'crypto'
 import type { RemoteComputer } from '../../src/types/electron.js'
 import { CLOUD_METADATA_ADDRESS, isHostedOrigin, isPrivateLanAddress, isPublicAddress, isTailnetAddress } from './pairingLinkRules.js'
+import { isTlsPin } from './pinnedTransport.js'
 
 export interface RemoteCrypto {
   isAvailable(): boolean
@@ -42,8 +47,8 @@ export type NewRemote = Omit<RemoteComputer, 'id'> & { deviceId: string }
 /** The machine's device id on the AASC Cloud account: a lowercase UUID, as the backend writes them. */
 export const BACKEND_DEVICE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
-/** What `update` may change: never the id, the addresses' port, or the key. */
-export type RemotePatch = Partial<Pick<RemoteComputer, 'name' | 'tailnet' | 'status' | 'confirmCode' | 'lastSeenAt'>>
+/** What `update` may change: never the id, the addresses' port, or the key. A pin only for another valid pin. */
+export type RemotePatch = Partial<Pick<RemoteComputer, 'name' | 'tailnet' | 'status' | 'confirmCode' | 'lastSeenAt' | 'tlsFingerprint'>>
 
 /** Where the account's directory says a machine listens (plan 18): what `refreshAddresses` takes. */
 export interface DirectoryAddresses {
@@ -51,6 +56,8 @@ export interface DirectoryAddresses {
   tailnet: string | null
   publicAddress: string | null
   port: number
+  /** The machine's TLS pin as the directory lists it (Dec 24 2026): used only by a record that has none. */
+  tlsFingerprint?: string | null
 }
 
 /** Every address listed is of its own kind, there is at least one, and the port is one. */
@@ -85,6 +92,7 @@ function readRecord(raw: unknown): StoredRemote | null {
   if (!isNullableString(r.lan) || !isNullableString(r.tailnet) || !isNullableString(r.confirmCode)) return null
   if (r.httpsOrigin !== undefined && !isHostedOrigin(r.httpsOrigin)) return null
   if (r.publicAddress !== undefined && !(typeof r.publicAddress === 'string' && isPublicAddress(r.publicAddress))) return null
+  if (r.tlsFingerprint !== undefined && !isTlsPin(r.tlsFingerprint)) return null
   if (typeof r.port !== 'number' || typeof r.status !== 'string' || !STATUSES.has(r.status)) return null
   if (typeof r.addedAt !== 'number' || !(r.lastSeenAt === null || typeof r.lastSeenAt === 'number')) return null
   // Plan 18: a record from before it has neither field and was paired by link.
@@ -97,6 +105,7 @@ function readRecord(raw: unknown): StoredRemote | null {
     id: r.id, name: r.name, lan: r.lan, tailnet: r.tailnet,
     ...(typeof r.httpsOrigin === 'string' ? { httpsOrigin: r.httpsOrigin } : {}),
     ...(typeof r.publicAddress === 'string' ? { publicAddress: r.publicAddress } : {}),
+    ...(typeof r.tlsFingerprint === 'string' ? { tlsFingerprint: r.tlsFingerprint } : {}),
     port: r.port, status: r.status as RemoteComputer['status'], confirmCode: r.confirmCode,
     addedAt: r.addedAt, lastSeenAt: r.lastSeenAt as number | null,
     origin: r.origin === 'account' || r.origin === 'team' ? r.origin : 'link',
@@ -111,6 +120,7 @@ function toView(r: StoredRemote): RemoteComputer {
     id: r.id, name: r.name, lan: r.lan, tailnet: r.tailnet,
     ...(r.httpsOrigin ? { httpsOrigin: r.httpsOrigin } : {}),
     ...(r.publicAddress ? { publicAddress: r.publicAddress } : {}),
+    ...(r.tlsFingerprint ? { tlsFingerprint: r.tlsFingerprint } : {}),
     port: r.port, status: r.status, confirmCode: r.confirmCode, addedAt: r.addedAt, lastSeenAt: r.lastSeenAt,
     origin: r.origin ?? 'link',
     ...(r.backendDeviceId ? { backendDeviceId: r.backendDeviceId } : {}),
@@ -200,6 +210,7 @@ export function createRemoteStore(deps: RemoteStoreDeps) {
         id: old >= 0 ? all[old].id : newId(), name: input.name, lan: input.lan, tailnet: input.tailnet,
         ...(input.httpsOrigin ? { httpsOrigin: input.httpsOrigin } : {}),
         ...(input.publicAddress ? { publicAddress: input.publicAddress } : {}),
+        ...(isTlsPin(input.tlsFingerprint) ? { tlsFingerprint: input.tlsFingerprint } : {}),
         port: input.port,
         status: input.status, confirmCode: input.confirmCode, addedAt: input.addedAt, lastSeenAt: input.lastSeenAt,
         origin: viaAccount ? 'account' : viaTeam ? 'team' : 'link',
@@ -215,7 +226,9 @@ export function createRemoteStore(deps: RemoteStoreDeps) {
       const all = load()
       const i = all.findIndex((x) => x.id === id)
       if (i < 0) return null
-      const next = { ...all[i], ...patch }
+      // A pin is replaced only by another pin: never removed, never a malformed one (it would mean no pin at all).
+      const { tlsFingerprint, ...rest } = patch
+      const next = { ...all[i], ...rest, ...(isTlsPin(tlsFingerprint) ? { tlsFingerprint } : {}) }
       save([...all.slice(0, i), next, ...all.slice(i + 1)])
       return toView(next)
     },
@@ -231,14 +244,18 @@ export function createRemoteStore(deps: RemoteStoreDeps) {
       const i = all.findIndex((x) => x.id === id)
       if (i < 0 || (all[i].origin !== 'account' && all[i].origin !== 'team') || !usableAddresses(addresses)) return null
       const old = all[i]
+      // The directory only fills in a pin the record lacks: one from the link, a sealed answer or a proved /paths is the
+      // machine's own word, and a directory entry never replaces it (security review, Dec 24 2026).
+      const pin = old.tlsFingerprint ?? (isTlsPin(addresses.tlsFingerprint) ? addresses.tlsFingerprint : undefined)
       if (old.lan === addresses.lan && old.tailnet === addresses.tailnet && (old.publicAddress ?? null) === addresses.publicAddress
-        && old.port === addresses.port) {
+        && old.port === addresses.port && old.tlsFingerprint === pin) {
         return toView(old)
       }
-      const { publicAddress: _dropped, ...rest } = old
+      const { publicAddress: _dropped, tlsFingerprint: _pin, ...rest } = old
       const next: StoredRemote = {
         ...rest, lan: addresses.lan, tailnet: addresses.tailnet, port: addresses.port,
         ...(addresses.publicAddress ? { publicAddress: addresses.publicAddress } : {}),
+        ...(pin ? { tlsFingerprint: pin } : {}),
       }
       save([...all.slice(0, i), next, ...all.slice(i + 1)])
       return toView(next)

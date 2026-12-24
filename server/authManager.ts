@@ -425,6 +425,19 @@ export function revokePasswordSessions(keepLineage: string | null = null): strin
   return [...lineages];
 }
 
+/**
+ * A session token was seen in clear (an old client's plain-HTTP request from the network, refused by plainHttpGate.ts,
+ * Dec 24 2026): end it and every token of its sign-in, since whoever read it could have refreshed it over HTTPS.
+ * True when something was ended.
+ */
+export function revokeExposedToken(token: string): boolean {
+  if (!token) return false;
+  const lineage = tokens.get(token)?.lineage;
+  if (lineage === undefined) return false;
+  revokeLineages(new Set([lineage]));
+  return true;
+}
+
 /** End every token of these sign-ins (Dec 18 2026: a removed passkey's sessions). Returns the lineages that had one. */
 export function revokeLineages(lineages: ReadonlySet<string>): string[] {
   const ended = new Set<string>();

@@ -104,6 +104,22 @@ describe('createRelayHub', () => {
     f.hub.closeAll();
   });
 
+  it('opens the socket with the sign-in’s TLS pin, so connect can check the certificate first (Dec 24 2026)', async () => {
+    const pin = 'ab'.repeat(32);
+    const pins: Array<string | null | undefined> = [];
+    const hub = createRelayHub({
+      signIn: async () => ({ ok: true, origin, token: 'tok-1', pin }),
+      release: () => undefined,
+      connect: (url, headers, p) => { pins.push(p); return new WebSocket(url, { headers }) as unknown as RelaySocketLike; },
+      emit: () => undefined, clientId: () => 'aasc-desktop-test', label: () => 'Test Mac',
+      setTimeout: () => null, clearTimeout: () => undefined,
+    });
+    hub.open(ID);
+    await until(() => pins.length > 0);
+    expect(pins).toEqual([pin]);
+    hub.closeAll();
+  });
+
   it("keeps a shared session's folder for the `/` list without sending it to the page (Dec 14 2026)", async () => {
     const f = makeHub();
     expect(f.hub.projectPathOf(ID, 's1')).toBeUndefined();

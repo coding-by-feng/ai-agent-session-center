@@ -28,9 +28,10 @@ import type { AccountMachine } from '../../src/types/electron.js'
 import { ACCESS_SEAL_INFO, newClientKey, openSealedAccess, B64U43, type ClientKey, type SealedAccess } from './accessSeal.js'
 import { CLOUD_METADATA_ADDRESS, isPrivateLanAddress, isPublicAddress, isTailnetAddress } from './pairingLinkRules.js'
 import {
-  aascAnswer, addressPlan, commonRefusal, dialledAddress, jsonField, remoteSessionState, requestJson, unreachableMessage,
-  NotAasc, RequestTimedOut, type JsonAnswer, type RemoteClientDeps, type Via,
+  aascAnswer, addressPlan, commonRefusal, dialledAddress, jsonField, lacksPin, pinnedFor, remoteSessionState, requestJson,
+  unreachableMessage, NotAasc, RequestTimedOut, TlsRequired, type JsonAnswer, type RemoteClientDeps, type Via,
 } from './remoteClient.js'
+import { isTlsPin } from './pinnedTransport.js'
 
 /** What these calls need: the remote client's, and the enroll's own budget. */
 export interface AccountClientDeps extends RemoteClientDeps {
@@ -126,6 +127,9 @@ function readAddresses(raw: unknown): DirectoryMachine['addresses'] {
     tailnet: tailnetOk ? (p.tailnet as string) : null,
     publicAddress: publicOk ? (p.public as string) : null,
     port: p.port,
+    // The machine's TLS pin as it published it to the account (Dec 24 2026): a trusted source, reached over TLS by this
+    // computer's own server. A malformed one is left out, never trusted.
+    ...(isTlsPin(p.fp) ? { tlsFingerprint: p.fp } : {}),
   }
 }
 
@@ -174,6 +178,16 @@ export interface AccountTarget {
   tailnet: string | null
   publicAddress: string | null
   port: number
+  /** Its TLS pin from the directory: without it, only Tailscale is dialled. */
+  tlsFingerprint?: string | null
+}
+
+/** A machine the account lists with no TLS pin and no Tailscale path from here: nothing is sent to it. */
+export function noPinMachineMessage(name: string): string {
+  // The real cause (Dec 24 2026): the account's directory has no pin for it yet (the cloud lists `fp` only after its
+  // deploy), and the ticket never goes to a certificate nothing vouches for. Not "update AASC": it may be up to date.
+  return `${name}’s security key isn’t in your account yet, so nothing was sent to it unencrypted. `
+    + `Connect over Tailscale (turn it on on both computers), or pair ${name} with a link from it.`
 }
 
 export type AccountConnectResult =
@@ -274,6 +288,8 @@ export async function connectThroughAccount(
   if (!machine.connectable) return fail(`Sign in to AASC Cloud again on ${name}, then connect.`)
   const target: AccountTarget | null = machine.addresses
   const plan = target ? addressPlan(target) : []
+  // The ticket is a credential: it never goes to an unencrypted address.
+  if (target && plan.length === 0 && lacksPin(target)) return fail(noPinMachineMessage(name))
   if (!target || plan.length === 0) {
     // The account only knows there is no address, not why (Nov 27 2026): a missing dashboard password is the
     // common cause (the computer publishes nothing without one), so name it beside the setting.
@@ -307,16 +323,20 @@ export interface EnrollPlan {
  * Steps 2–4 of the header: try the machine's addresses in order, probe each, spend one ticket, enroll, and open the
  * sealed answer for the address dialled. Never throws.
  */
-export async function enrollAcross(deps: AccountClientDeps, p: EnrollPlan): Promise<AccountConnectResult> {
+export async function enrollAcross(accountDeps: AccountClientDeps, p: EnrollPlan): Promise<AccountConnectResult> {
   const { name, machineId, target } = p
   const plan = addressPlan(target)
+  if (plan.length === 0 && lacksPin(target)) return fail(noPinMachineMessage(name))
   if (plan.length === 0) return fail(`Can’t reach ${name}. ${unreachableMessage(target)}`)
+  // Every https call goes out with the machine's pin; the transport checks it before the ticket is written.
+  const deps: AccountClientDeps = { ...pinnedFor(accountDeps, target), enrollTimeoutMs: accountDeps.enrollTimeoutMs }
   // One nonce per address, all made before anything is sent: a random source that fails spends no ticket.
   const nonces = plan.map(() => deps.randomHex(32))
   if (!nonces.every((n) => typeof n === 'string' && HEX64.test(n))) return fail('This computer couldn’t start the connection. Try again.')
 
   let session: { key: ClientKey; ticket: string; sealSecret: string } | null = null
   let noPassword = false
+  let tlsRequired = false
   for (const [i, { via, origin }] of plan.entries()) {
     // The probe: the question anyone may ask, so a dead address costs 3 s and never sees the ticket.
     const there = await remoteSessionState(deps, origin, null)
@@ -339,6 +359,11 @@ export async function enrollAcross(deps: AccountClientDeps, p: EnrollPlan): Prom
         timeoutMs: deps.enrollTimeoutMs ?? ENROLL_TIMEOUT_MS,
       }))
     } catch (err) {
+      // It refused plain HTTP (426) before reading anything: the same ticket is still good for the next address.
+      if (err instanceof TlsRequired) {
+        tlsRequired = true
+        continue
+      }
       // It answered the probe, took the request, and then nothing usable came back in time: the machine may have
       // redeemed the ticket, so it goes nowhere else.
       if (err instanceof RequestTimedOut || err instanceof NotAasc) return fail(`Couldn’t finish connecting to ${name}. Try again.`)
@@ -354,5 +379,6 @@ export async function enrollAcross(deps: AccountClientDeps, p: EnrollPlan): Prom
     return { ok: true, access, origin, via, name, target }
   }
   if (noPassword) return fail(`The AASC at ${name}’s address has no dashboard password, so it accepts no remote devices. Set one there first.`)
+  if (tlsRequired) return fail(noPinMachineMessage(name))
   return fail(`Can’t reach ${name}. ${unreachableMessage(target)}`)
 }

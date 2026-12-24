@@ -7,7 +7,7 @@ import type { HttpRequest, HttpRequester } from './http';
 import { deviceProof, type HttpResponse } from './pairingClient';
 import { loadMacs, readMacCredentials, type SavedMac } from './savedMacs';
 import { adoptTailnet, LINK_BUDGET_MS, PATHS_BUDGET_MS, signInAndOpen, type OpenOutcome } from './shellFlows';
-import { createHarness, KASON_MBP, LAN, seedMac, STUDIO, until, type Harness, type HarnessOptions } from './testing/shellHarness';
+import { createHarness, KASON_MBP, LAN, seedMac, STUDIO, TAILNET, until, type Harness, type HarnessOptions } from './testing/shellHarness';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -101,12 +101,13 @@ describe('learning the Mac’s Tailscale address at sign-in', () => {
   });
 
   it('learns it over the home address the rescan just found the Mac on', async () => {
-    const moved = 'http://192.168.1.57:3333';
+    const moved = 'https://192.168.1.57:3333';
     const t = await launch(HOME_ONLY, { mac: { reachable: [moved], tailnetAnswer: NEW_ADDRESS } });
     expect(t.navigations).toEqual([`${moved}/`]);
     expect(pathsCalls(t).map((c) => new URL(c.url).origin)).toEqual([moved]);
     expect((await loadMacs(t.deps.store))[0]).toMatchObject({ lan: '192.168.1.57', tailnet: NEW_ADDRESS });
-    expect(t.cleared).toEqual([LAN]); // the old home address's session goes; no old Tailscale address to drop
+    // The old home address's session goes, under either scheme it was used with; no old Tailscale address to drop.
+    expect(t.cleared).toEqual(['http://192.168.1.20:3333', LAN]);
   });
 
   it('and later reaches the Mac over Tailscale alone, with no pairing again', async () => {
@@ -203,21 +204,25 @@ describe('learning the Mac’s home-network TLS pin at sign-in (Nov 28 2026)', (
     };
   }
 
-  it('saves a proved pin, and keeps the http page it is about to open allowed for this sign-in', async () => {
-    const t = createHarness({ mac: { reachable: [LAN] } });
-    await seedMac(t, HOME_ONLY);
-    const out = navigated(await signInAndOpen({ ...t.deps, requester: withPin(t, HOME_ONLY) }, [HOME_ONLY], HOME_ONLY, '/'));
-    expect(out.url).toBe(`${LAN}/`);
+  // Dec 24 2026 (encrypted-only): a row from a QR before the pin has no home path; it learns the pin over Tailscale,
+  // and its home network is https from then on.
+  const { tlsFingerprint: _pin, ...unpinned } = KASON_MBP;
+  const OLD_ROW: SavedMac = { ...unpinned, lanAllowed: true };
+
+  it('saves a proved pin learned over Tailscale, which opens the home network as https', async () => {
+    const t = createHarness({ mac: { reachable: [TAILNET] } });
+    await seedMac(t, OLD_ROW);
+    const out = navigated(await signInAndOpen({ ...t.deps, requester: withPin(t, OLD_ROW) }, [OLD_ROW], OLD_ROW, '/'));
+    expect(out.url).toBe(`${TAILNET}/`);
     expect((await loadMacs(t.deps.store))[0].tlsFingerprint).toBe(FP);
-    const https = LAN.replace('http://', 'https://');
-    expect(t.allowed.at(-1)).toEqual(expect.arrayContaining([LAN, https]));
-    expect(t.pinned.at(-1)).toEqual({ [https]: FP });
+    expect(t.allowed.at(-1)).toEqual(expect.arrayContaining([TAILNET, LAN]));
+    expect(t.pinned.at(-1)).toEqual({ [LAN]: FP });
   });
 
   it('saves no pin whose proof was not made with this phone’s key', async () => {
-    const t = createHarness({ mac: { reachable: [LAN] } });
-    await seedMac(t, HOME_ONLY);
-    navigated(await signInAndOpen({ ...t.deps, requester: withPin(t, HOME_ONLY, true) }, [HOME_ONLY], HOME_ONLY, '/'));
+    const t = createHarness({ mac: { reachable: [TAILNET] } });
+    await seedMac(t, OLD_ROW);
+    navigated(await signInAndOpen({ ...t.deps, requester: withPin(t, OLD_ROW, true) }, [OLD_ROW], OLD_ROW, '/'));
     expect((await loadMacs(t.deps.store))[0].tlsFingerprint).toBeUndefined();
     expect(t.pinned.at(-1)).toEqual({});
   });

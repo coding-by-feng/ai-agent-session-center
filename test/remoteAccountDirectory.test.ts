@@ -1,20 +1,23 @@
 // remoteAccountDirectory.test.ts — "one account, all devices" on the client desktop (plan 18, stage 2, contract F):
 // reading the account's computers from THIS computer's own server, and connecting to one with a ticket instead of a
 // pairing link. The local server, the backend's tickets and the target machines are the fixture's; the seal is real.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   connectThroughAccount, readAccountDirectory, ENROLL_TIMEOUT_MS, type AccountClientDeps, type LocalServer,
 } from '../electron/remote/accountDirectory.js';
 import { dialledAddress, signIn, TRY_TIMEOUT_MS } from '../electron/remote/remoteClient.js';
 import {
   aascBox, fakeAccount, fakeNetwork, fakeTarget, localServerBox, machine, relayTo, sealAsMachine,
-  LOCAL_ORIGIN, MACHINE_ID, OTHER_MACHINE_ID, THIS_MACHINE_ID,
+  FIXTURE_PIN, LOCAL_ORIGIN, MACHINE_ID, OTHER_MACHINE_ID, THIS_MACHINE_ID,
   type Box, type DirectoryMachine, type FakeAnswer, type FakeNetwork, type LocalServerOptions, type TargetOptions,
 } from './remoteAccountFixture.js';
 
-const LAN = 'http://192.168.1.20:3333';
+// These run as on a computer with Tailscale on, whatever this machine's own state is (localTailnet.ts, Dec 24 2026).
+vi.mock('../electron/remote/localTailnet.js', () => ({ hasLocalTailnet: () => true }));
+
+const LAN = 'https://192.168.1.20:3333';
 const TS = 'http://100.101.102.103:3333';
-const PUB = 'http://45.63.31.79:3333';
+const PUB = 'https://45.63.31.79:3333';
 const local: LocalServer = { port: 3333 };
 const ENROLL = '/api/mobile/enroll-computer';
 const PROBE = '/api/auth/status';
@@ -49,6 +52,10 @@ const enrollCalls = (net: FakeNetwork) => net.calls.filter((c) => c.path === ENR
 const probeCalls = (net: FakeNetwork) => net.calls.filter((c) => c.path === PROBE);
 const ticketCalls = (net: FakeNetwork) => net.calls.filter((c) => c.path.endsWith('/ticket'));
 
+
+/** A machine the account lists with no TLS pin yet (the cloud has no `fp` column before its deploy, Dec 24 2026). */
+const NO_PIN_YET = 'Mac mini’s security key isn’t in your account yet, so nothing was sent to it unencrypted. Connect over Tailscale (turn it on on both computers), or pair Mac mini with a link from it.';
+
 describe('readAccountDirectory', () => {
   it('lists the account’s computers with what the UI shows of each', async () => {
     const { net } = world();
@@ -63,7 +70,7 @@ describe('readAccountDirectory', () => {
         {
           deviceId: MACHINE_ID, name: 'Mac mini', platform: 'macos', edition: 'full', appVersion: '2.11.0',
           lastUsedAt: Date.parse('2026-11-19T20:15:00.000Z'), current: false, connectable: true, relation: 'self',
-          addresses: { lan: '192.168.1.20', tailnet: '100.101.102.103', publicAddress: null, port: 3333 },
+          addresses: { lan: '192.168.1.20', tailnet: '100.101.102.103', publicAddress: null, port: 3333, tlsFingerprint: FIXTURE_PIN },
         },
       ],
     });
@@ -179,7 +186,7 @@ describe('connectThroughAccount', () => {
     const out = await connectThroughAccount(deps(net), local, MACHINE_ID);
     expect(out).toEqual({
       ok: true, via: 'lan', origin: LAN, name: 'Mac mini',
-      target: { lan: '192.168.1.20', tailnet: '100.101.102.103', publicAddress: null, port: 3333 },
+      target: { lan: '192.168.1.20', tailnet: '100.101.102.103', publicAddress: null, port: 3333, tlsFingerprint: FIXTURE_PIN },
       access: { deviceId: lan.devices[0].deviceId, deviceToken: lan.devices[0].deviceToken, status: 'pending', confirmCode: '482913' },
     });
     expect(net.calls.map((c) => `${c.method} ${c.url}`)).toEqual([
@@ -204,6 +211,39 @@ describe('connectThroughAccount', () => {
     // The machine never sees this computer's dashboard session, and no request names another origin.
     expect(enroll.headers).toEqual({ Accept: 'application/json', 'Content-Type': 'application/json' });
     expect(tailnet.enrollCalls).toBe(0);
+    // Every call to the machine's home-network address carried the directory's pin for the transport to check.
+    expect(net.calls.filter((c) => c.url.startsWith(LAN)).every((c) => c.pin === FIXTURE_PIN)).toBe(true);
+  });
+
+  // Encrypted-only network access (Dec 24 2026).
+  it('returns the pin the machine sealed with the device (`fp`), bound to the seal', async () => {
+    const PIN2 = 'b2'.repeat(32);
+    const { net } = world({ target: { sealPin: PIN2 } });
+    const out = await connectThroughAccount(deps(net), local, MACHINE_ID);
+    expect(out).toMatchObject({ ok: true, via: 'lan', access: { tlsFingerprint: PIN2 } });
+  });
+
+  it('sends no ticket to a machine that lists no pin and no Tailscale address (an AASC from before HTTPS)', async () => {
+    const { net } = world({ machines: [machine({ paths: { lan: '192.168.1.20', tailnet: null, public: '45.63.31.79', port: 3333, updatedAt: 'x' } })] });
+    const out = await connectThroughAccount(deps(net), local, MACHINE_ID);
+    expect(out).toEqual({ ok: false, error: NO_PIN_YET });
+    expect(JSON.stringify(out)).not.toMatch(/Update AASC/);
+    expect(net.calls.map((c) => c.url)).toEqual([`${LOCAL_ORIGIN}${MACHINES}`]);
+  });
+
+  it('stops when the machine refuses plain HTTP even over Tailscale (426 TLS_REQUIRED): the ticket goes nowhere else', async () => {
+    const { net } = world({ machines: [machine({ paths: { lan: '192.168.1.20', tailnet: '100.101.102.103', public: null, port: 3333, updatedAt: 'x' } })] });
+    net.at(TS, aascBox({ status: 426, body: { error: 'TLS required', code: 'TLS_REQUIRED' } }));
+    const out = await connectThroughAccount(deps(net), local, MACHINE_ID);
+    expect(out).toEqual({ ok: false, error: NO_PIN_YET });
+    expect(JSON.stringify(out)).not.toMatch(/Update AASC/);
+    expect(net.calls.some((c) => c.url.includes('192.168.1.20'))).toBe(false);
+  });
+
+  it('with no pin listed, connects over Tailscale alone', async () => {
+    const { net } = world({ machines: [machine({ paths: { lan: '192.168.1.20', tailnet: '100.101.102.103', public: null, port: 3333, updatedAt: 'x' } })] });
+    expect(await connectThroughAccount(deps(net), local, MACHINE_ID)).toMatchObject({ ok: true, via: 'tailnet' });
+    expect(net.calls.some((c) => c.url.includes('192.168.1.20'))).toBe(false);
   });
 
   it('opens an active record when the machine connects its account’s computers without asking', async () => {
@@ -262,7 +302,7 @@ describe('connectThroughAccount', () => {
 
     it('tries a public address last', async () => {
       const { net, account } = world({
-        machines: [machine({ paths: { lan: '192.168.1.20', tailnet: '100.101.102.103', public: '45.63.31.79', port: 3333, updatedAt: 'x' } })],
+        machines: [machine({ paths: { lan: '192.168.1.20', tailnet: '100.101.102.103', public: '45.63.31.79', port: 3333, updatedAt: 'x', fp: FIXTURE_PIN } })],
       });
       net.at(LAN, null);
       net.at(TS, null);
@@ -414,7 +454,7 @@ describe('connectThroughAccount', () => {
 
     it('opens an answer from a machine reached through a port forward only at the address dialled', async () => {
       // The machine sees a private socket address; without the contract's Host rule its seal names that one.
-      const { net, account } = world({ machines: [machine({ paths: { lan: null, tailnet: null, public: '45.63.31.79', port: 3333, updatedAt: 'x' } })] });
+      const { net, account } = world({ machines: [machine({ paths: { lan: null, tailnet: null, public: '45.63.31.79', port: 3333, updatedAt: 'x', fp: FIXTURE_PIN } })] });
       net.at(PUB, fakeTarget(account, { address: '192.168.1.20:3333', machineId: MACHINE_ID }).box);
       const out = await connectThroughAccount(deps(net), local, MACHINE_ID);
       expect(out).toEqual({ ok: false, error: 'Something else answered at Mac mini’s address. Nothing was saved.' });
@@ -426,7 +466,7 @@ describe('connectThroughAccount', () => {
   // Host this computer sends must be exactly the address it dialled and opens with.
   describe('the Host a machine sees', () => {
     const PUBLISHED = ['100.101.102.103:3333', '45.63.31.79:3333'];
-    const everywhere = [machine({ paths: { lan: '192.168.1.20', tailnet: '100.101.102.103', public: '45.63.31.79', port: 3333, updatedAt: 'x' } })];
+    const everywhere = [machine({ paths: { lan: '192.168.1.20', tailnet: '100.101.102.103', public: '45.63.31.79', port: 3333, updatedAt: 'x', fp: FIXTURE_PIN } })];
 
     it('is never set by this client: fetch names the address dialled, which is the one the answer is opened with', async () => {
       const { net, account } = world({ machines: everywhere });
@@ -463,11 +503,12 @@ describe('connectThroughAccount', () => {
 
     it('still refuses a box at an address the machine does not publish, whatever Host reaches the machine', async () => {
       // The directory lists a stale home-network address, where a box now passes requests on to the machine.
-      const stale = [machine({ paths: { lan: '192.168.1.99', tailnet: '100.101.102.103', public: null, port: 3333, updatedAt: 'x' } })];
+      const stale = [machine({ paths: { lan: '192.168.1.99', tailnet: '100.101.102.103', public: null, port: 3333, updatedAt: 'x', fp: FIXTURE_PIN } })];
       const { net, account } = world({ machines: stale });
       const target = fakeTarget(account, { address: '100.101.102.103:3333', machineId: MACHINE_ID, publishes: PUBLISHED });
       net.at(TS, target.box);
-      net.at('http://192.168.1.99:3333', relayTo(net, TS));
+      // (Passing TLS through untouched, the box shows the machine's own certificate, so the pin alone doesn't stop it.)
+      net.at('https://192.168.1.99:3333', relayTo(net, TS));
       expect(await connectThroughAccount(deps(net), local, MACHINE_ID)).toEqual({ ok: false, error: 'Something else answered at Mac mini’s address. Nothing was saved.' });
     });
 

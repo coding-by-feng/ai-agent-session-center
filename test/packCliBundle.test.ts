@@ -10,7 +10,11 @@ const ROOT = resolve(__dirname, '..');
  * The only electron/ files the terminal client may bundle: pure Node (crypto + each other).
  * They stay in electron/remote/ because tsconfig.electron.json's rootDir is `electron`.
  */
-const ALLOWED_ELECTRON_INPUTS = ['electron/remote/remoteClient.ts', 'electron/remote/pairingLinkRules.ts'];
+// pinnedTransport.ts and localTailnet.ts (Dec 24 2026): HTTPS by the server's TLS pin, and "is Tailscale on here";
+// Node built-ins only, like the other two.
+const ALLOWED_ELECTRON_INPUTS = [
+  'electron/remote/remoteClient.ts', 'electron/remote/pairingLinkRules.ts', 'electron/remote/pinnedTransport.ts', 'electron/remote/localTailnet.ts',
+];
 
 describe('the aasc bundle', () => {
   let text = '';
@@ -32,7 +36,7 @@ describe('the aasc bundle', () => {
     expect(nonBuiltinRequires(text).outside).toEqual([]);
   });
 
-  it('takes from electron/ only the two pure remote modules', () => {
+  it('takes from electron/ only the four pure remote modules', () => {
     const fromElectron = inputs.filter((p) => p.startsWith('electron/')).sort();
     expect(fromElectron).toEqual([...ALLOWED_ELECTRON_INPUTS].sort());
   });

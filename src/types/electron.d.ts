@@ -134,6 +134,11 @@ export interface RemoteComputer {
   publicAddress?: string
   httpsOrigin?: string
   port: number
+  /**
+   * The remote's TLS certificate pin (SHA-256 of its DER, 64 lowercase hex; Dec 24 2026). With it the home-network and
+   * public addresses are reached over HTTPS by this pin; without it they are not used at all. Not a secret.
+   */
+  tlsFingerprint?: string
   /** pending: waiting for Allow on the remote; active: allowed; revoked: the remote removed it. */
   status: 'pending' | 'active' | 'revoked'
   /** While pending: the 6-digit code the remote shows beside its Allow button. */
@@ -175,6 +180,12 @@ export interface RemoteComputerCheck {
   sessions?: RemoteSessionSummary[] | null
   /** A short reason when offline or refused. */
   message: string | null
+  /**
+   * Only an unencrypted connection was left (Dec 24 2026): the remote's addresses need a TLS pin this computer doesn't
+   * hold and it has no Tailscale address, or it refused plain HTTP. Set with `state: 'offline'`; the row says
+   * "Pair again to connect securely" (`message`).
+   */
+  pairAgain?: true
   /**
    * The machine did not prove itself: Connect enrolls again. Set only for an active record made through the account
    * when something answered at an address and no proof verified ("Something else answered at <name>’s address.").
@@ -222,7 +233,7 @@ export interface AccountMachine {
    * Where it says it can be reached; null when it shows none, or lists an address that is not of its kind. Hints
    * only: nothing is trusted at an address until the machine proves itself there.
    */
-  addresses: { lan: string | null; tailnet: string | null; publicAddress: string | null; port: number } | null
+  addresses: { lan: string | null; tailnet: string | null; publicAddress: string | null; port: number; tlsFingerprint?: string | null } | null
   /**
    * This computer's record for that machine, made through the account; null until `accountConnect` succeeds. Its
    * addresses follow `addresses` above: every read of the directory replaces them.

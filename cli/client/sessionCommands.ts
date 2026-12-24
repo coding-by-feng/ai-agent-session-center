@@ -180,6 +180,7 @@ export async function cmdAttach(ctx: Ctx, args: ParsedArgs): Promise<number> {
     const result = await attach({
       url: buildWsUrl(conn.auth.origin, { clientId: conn.auth.clientId, label: conn.auth.label }, conn.socketPath),
       headers: identityHeaders(conn.auth),
+      ...(conn.pin ? { pin: conn.pin } : {}),
       terminalId: session.terminalId,
       io: processAttachIo(),
     });

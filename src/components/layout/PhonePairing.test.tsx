@@ -549,10 +549,12 @@ describe('PhonePairing — choosing the link’s addresses', () => {
     expect(screen.queryByRole('checkbox', { name: /Public IP/ })).toBeNull();
   });
 
-  it('warns that a public address is unencrypted, and says a public-only link is for computers', async () => {
+  // Since Dec 24 2026 a public address is reached only over HTTPS by this computer's pin: encrypted, but open to the Internet.
+  it('says a public address is encrypted but open to the Internet, and that a public-only link is for computers', async () => {
     render(<PhonePairing />);
     fireEvent.click(await screen.findByRole('checkbox', { name: /Public IP/ }));
-    expect(screen.getByText(/Unencrypted over the Internet/)).toBeTruthy();
+    expect(screen.getByText(/Encrypted and checked against this computer’s certificate, but the port is open to the Internet/)).toBeTruthy();
+    expect(screen.queryByText(/Unencrypted/)).toBeNull();
     expect(screen.queryByText(/computers only/)).toBeNull();
     fireEvent.click(box(/Home network/));
     fireEvent.click(box(/Tailscale/));

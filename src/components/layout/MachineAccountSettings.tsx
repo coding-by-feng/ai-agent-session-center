@@ -4,7 +4,7 @@
  *
  *   Account
  *   [x] Show this computer to my account
- *       [x] Home network   [x] Tailscale   [ ] Public IP, unencrypted
+ *       [x] Home network   [x] Tailscale   [ ] Public IP, encrypted
  *   [ ] Connect my account’s computers without asking
  *   Listed at 192.168.1.57 (home network) and 100.101.102.103 (Tailscale), port 3333.
  *
@@ -37,7 +37,8 @@ const PINNED_NOTE = 'Set by this computer’s environment';
 const ADDRESS_LABEL: Record<AccountAddressKind, string> = {
   lan: 'Home network',
   tailnet: 'Tailscale',
-  public: 'Public IP, unencrypted',
+  // Reached only over HTTPS by this computer's pin since Dec 24 2026; plain HTTP is for Tailscale alone.
+  public: 'Public IP, encrypted',
 };
 /** How often the settings are read again while the publisher is still looking. */
 const PENDING_POLL_MS = 3_000;

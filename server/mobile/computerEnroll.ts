@@ -23,8 +23,10 @@
 //      answer from the machine it dialled itself, and the token never crosses the network in clear.
 //
 // The sealed plaintext: utf8(JSON.stringify({ deviceId, deviceToken, status: 'pending' | 'active',
-// confirmCode: string | null })). The status and the confirm code are sealed too, so a box on the way can
-// neither show the person another code nor tell the client it was allowed.
+// confirmCode: string | null, fp? })). The status and the confirm code are sealed too, so a box on the way can
+// neither show the person another code nor tell the client it was allowed. `fp` (Dec 24 2026) is this machine's TLS
+// pin while it serves HTTPS: sealed, so a client that enrolled over https without a pin keeps it only when it equals
+// the certificate that connection presented, and one that enrolled over Tailscale learns it. Older clients ignore it.
 //
 // Nothing here logs a ticket, key, nonce, secret, token, code or email.
 
@@ -84,6 +86,8 @@ export interface ComputerEnrollDeps<R extends RedeemedMachineTicket = RedeemedMa
   deviceAuth: Pick<DeviceAuth, 'enrollComputer' | 'waitingAccountCount'>;
   /** Clients the owner revoked here on purpose. Omitted: none. */
   denyList?: Pick<AccountDenyList, 'has'>;
+  /** This machine's TLS pin (lanTls.ts), sealed into the answer as `fp`; null or omitted while it serves no HTTPS. */
+  tlsFingerprint?: () => string | null;
   info?: (message: string) => void;
 }
 
@@ -137,11 +141,13 @@ export function createComputerEnroll<R extends RedeemedMachineTicket = RedeemedM
       const { device, deviceToken } = enrolled;
       deps.afterEnroll?.(toView(device), redeemed);
       const pending = device.status === 'pending';
+      const fp = deps.tlsFingerprint?.() ?? null;
       const sealed = sealAnswer(sealInfo, prepared, input.nonce, input.boundAddress, JSON.stringify({
         deviceId: device.id,
         deviceToken,
         status: pending ? 'pending' : 'active',
         confirmCode: pending ? device.confirmCode : null,
+        ...(fp ? { fp } : {}),
       }));
       deps.info?.(`Computer ${pending ? 'asks to connect' : 'connected'} via account (${device.status}): ${device.label}`);
       return {

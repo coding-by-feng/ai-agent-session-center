@@ -31,7 +31,7 @@ export function isValidServerName(name: string): boolean {
 const AddressesSchema = z.object({
   lan: z.string().max(64).nullable(),
   tailnet: z.string().max(64).nullable(),
-  /** Present only when the server was added with --insecure: plain HTTP over the Internet. */
+  /** A public address: dialled only over HTTPS by the server's TLS pin (Dec 24 2026). */
   public: z.string().max(64).nullable(),
 });
 
@@ -42,6 +42,11 @@ const ServerSchema = z.object({
   /** Paired: the remote's device list entry. Not secret (it travels in every challenge). */
   deviceId: z.string().max(64).optional(),
   addresses: AddressesSchema.optional(),
+  /**
+   * Paired: the server's TLS pin (SHA-256 of its certificate, 64 lowercase hex) from the pairing link's `fp=` or a
+   * `/paths` answer the server proved with this device's key (Dec 24 2026). Without one, only Tailscale is dialled.
+   */
+  tlsFingerprint: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   port: z.number().int().min(1).max(65535),
   sshTarget: z.string().max(300).optional(),
   remoteDataDir: z.string().max(1024).optional(),

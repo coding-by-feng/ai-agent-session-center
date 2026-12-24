@@ -15,12 +15,12 @@ const online: RemoteComputerCheck = { state: 'online', via: 'public', sharedSess
 describe('RowBadges', () => {
   it('draws a pill per fact, hidden from screen readers, with the sentence kept for them', () => {
     const b = rowBadges(record, online);
-    const { container } = render(<RowBadges badges={b.badges} reason={b.reason} sentence="Online · Public IP, unencrypted · 4 shared · 2 need you" />);
+    const { container } = render(<RowBadges badges={b.badges} reason={b.reason} sentence="Online · Public IP · 4 shared · 2 need you" />);
     const pills = [...container.querySelectorAll('[data-tone]')];
     expect(pills.map((p) => `${p.getAttribute('data-tone')}:${p.textContent}`))
-      .toEqual(['online:Online', 'warn:Public IP, unencrypted', 'neutral:4 shared', 'warn:2 need you']);
+      .toEqual(['online:Online', 'neutral:Public IP', 'neutral:4 shared', 'warn:2 need you']);
     expect(pills[0].parentElement?.getAttribute('aria-hidden')).toBe('true');
-    expect(screen.getByText('Online · Public IP, unencrypted · 4 shared · 2 need you')).toBeTruthy();
+    expect(screen.getByText('Online · Public IP · 4 shared · 2 need you')).toBeTruthy();
   });
 
   it('a lone pill that says the whole sentence is the text, read once', () => {

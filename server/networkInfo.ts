@@ -129,7 +129,32 @@ export function isPublicAddress(address: string): boolean {
 }
 
 /**
- * The first 100.64.0.0/10 IPv4 address a network interface holds, or null. An interface scan cannot tell Tailscale's
+ * Interfaces that are clearly Tailscale's: Linux `tailscale0`, the Windows adapter named "Tailscale". A macOS utun
+ * is not: Cloudflare WARP (100.96.0.0/12), NordVPN Meshnet and others also put 100.64.0.0/10 addresses on utun
+ * interfaces, and the macOS Tailscale apps always ship the CLI, which is the authority there.
+ */
+export const TAILSCALE_INTERFACE = /^tailscale/i;
+
+/**
+ * The first 100.64.0.0/10 IPv4 address on an interface that is clearly Tailscale's, or null (Dec 24 2026 security
+ * review). What may stand in for the Tailscale CLI (tailscaleStatus.ts): a carrier-grade NAT lease on a real NIC, or
+ * another VPN's tunnel, must never be taken for this machine's Tailscale address, since the plain-HTTP gate trusts
+ * it and the pairing link's `ts=`, `/paths` and the account directory publish it.
+ */
+export function getTailscaleInterfaceIP(): string | null {
+  const nets = networkInterfaces();
+  for (const name of Object.keys(nets)) {
+    if (!TAILSCALE_INTERFACE.test(name)) continue;
+    for (const cfg of nets[name] ?? []) {
+      if (cfg.family === 'IPv4' && !cfg.internal && isTailnetAddress(cfg.address)) return cfg.address;
+    }
+  }
+  return null;
+}
+
+/**
+ * The first 100.64.0.0/10 IPv4 address a network interface holds, or null. Not for Tailscale's address any more:
+ * use getTailscaleInterfaceIP. An interface scan cannot tell Tailscale's
  * address from another VPN's, so since AASC-60 it is only the Tailscale probe's fallback when there is no usable CLI
  * answer (server/tailscaleStatus.ts). The pairing QR, `/paths` and the published address all come from that probe.
  */

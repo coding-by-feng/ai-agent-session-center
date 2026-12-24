@@ -17,8 +17,10 @@ vi.mock('electron', () => ({
   shell: {},
 }));
 
-const COMPUTER = { id: 'abc', name: 'Studio', lan: '192.168.1.20', tailnet: null, port: 3334, status: 'active' };
-const ORIGIN = 'http://192.168.1.20:3334';
+/** Paired with its TLS pin (Dec 24 2026): its home-network address is https. */
+const PIN = 'ab'.repeat(32);
+const COMPUTER = { id: 'abc', name: 'Studio', lan: '192.168.1.20', tailnet: null, port: 3334, status: 'active', tlsFingerprint: PIN };
+const ORIGIN = 'https://192.168.1.20:3334';
 const store = {
   get: vi.fn(() => COMPUTER),
   list: vi.fn(() => [COMPUTER]),
@@ -85,8 +87,8 @@ beforeEach(() => {
 describe('relaySignIn', () => {
   it('signs in once and holds the session; the next ask reuses it', async () => {
     const { relaySignIn, held } = await setUp();
-    expect(await relaySignIn('abc', false)).toEqual({ ok: true, origin: ORIGIN, token: 'tok-1' });
-    expect(await relaySignIn('abc', false)).toEqual({ ok: true, origin: ORIGIN, token: 'tok-1' });
+    expect(await relaySignIn('abc', false)).toEqual({ ok: true, origin: ORIGIN, token: 'tok-1', pin: PIN });
+    expect(await relaySignIn('abc', false)).toEqual({ ok: true, origin: ORIGIN, token: 'tok-1', pin: PIN });
     expect(client.signIn).toHaveBeenCalledOnce();
     expect(held.heldSession('abc')).toMatchObject({ origin: ORIGIN, token: 'tok-1', expiresIn: 3600 });
   });
@@ -94,7 +96,7 @@ describe('relaySignIn', () => {
   it('signs in afresh when the computer refused the held session', async () => {
     const { relaySignIn } = await setUp();
     await relaySignIn('abc', false);
-    expect(await relaySignIn('abc', true)).toEqual({ ok: true, origin: ORIGIN, token: 'tok-2' });
+    expect(await relaySignIn('abc', true)).toEqual({ ok: true, origin: ORIGIN, token: 'tok-2', pin: PIN });
     expect(client.signIn).toHaveBeenCalledTimes(2);
   });
 
@@ -102,7 +104,7 @@ describe('relaySignIn', () => {
     windows.openRemoteOrigin.mockReturnValue(ORIGIN);
     windows.remoteSessionToken.mockResolvedValue('window-token');
     const { relaySignIn } = await setUp();
-    expect(await relaySignIn('abc', false)).toEqual({ ok: true, origin: ORIGIN, token: 'window-token' });
+    expect(await relaySignIn('abc', false)).toEqual({ ok: true, origin: ORIGIN, token: 'window-token', pin: PIN });
     expect(client.signIn).not.toHaveBeenCalled();
   });
 
