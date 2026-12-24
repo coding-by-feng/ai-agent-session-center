@@ -1,0 +1,451 @@
+{"fn":"matchFault","args":["  padded  "],"ok":null}
+{"fn":"matchFault","args":["﻿bom"],"ok":null}
+{"fn":"matchFault","args":["key_name-1"],"ok":null}
+{"fn":"matchFault","args":["ΣΊΣΥΦΟΣ"],"ok":null}
+{"fn":"matchFault","args":["a.b.c"],"ok":null}
+{"fn":"matchFault","args":[{"$undefined":true}],"ok":null}
+{"fn":"matchFault","args":["é"],"ok":null}
+{"fn":"matchFault","args":["src/a/b.ts"],"ok":null}
+{"fn":"matchFault","args":["hello"],"ok":null}
+{"fn":"matchFault","args":["trailing."],"ok":null}
+{"fn":"matchFault","args":["{name} has {count} items"],"ok":null}
+{"fn":"matchFault","args":["tab\tseparated"],"ok":null}
+{"fn":"matchFault","args":[""],"ok":null}
+{"fn":"matchFault","args":["日本語のテキスト"],"ok":null}
+{"fn":"matchFault","args":["😀"],"ok":null}
+{"fn":"matchFault","args":[":"],"ok":null}
+{"fn":"matchFault","args":["hello worldHELLO"],"ok":null}
+{"fn":"matchFault","args":["İstanbul"],"ok":null}
+{"fn":"matchFault","args":["HELLO"],"ok":null}
+{"fn":"matchFault","args":["emoji 👍🏽 mix"],"ok":null}
+{"fn":"matchFault","args":["a:b:c"],"ok":null}
+{"fn":"matchFault","args":["a..b"],"ok":null}
+{"fn":"matchFault","args":["./x/**/*.json"],"ok":null}
+{"fn":"matchFault","args":["ünïcödé"],"ok":null}
+{"fn":"matchFault","args":["hello world"],"ok":null}
+{"fn":"matchFault","args":["tab\tseparated😀"],"ok":null}
+{"fn":"matchFault","args":["a😀b😀c"],"ok":null}
+{"fn":"matchFault","args":["straße"],"ok":null}
+{"fn":"matchFault","args":[".leading./x/**/*.json"],"ok":null}
+{"fn":"matchFault","args":["tab\tseparated  padded  "],"ok":null}
+{"fn":"matchFault","args":["ns:key.path"],"ok":null}
+{"fn":"matchFault","args":["Hello World"],"ok":null}
+{"fn":"matchFault","args":["line1\nline2"],"ok":null}
+{"fn":"matchFault","args":["tab\tseparatedé"],"ok":null}
+{"fn":"matchFault","args":["ΣΊΣΥΦΟΣa.b.c"],"ok":null}
+{"fn":"matchFault","args":["a.b.chello"],"ok":null}
+{"fn":"matchFault","args":["abc"],"ok":null}
+{"fn":"matchFault","args":["ns:key.path😀"],"ok":null}
+{"fn":"matchFault","args":[".leading"],"ok":null}
+{"fn":"matchFault","args":["trailing.src/a/b.ts"],"ok":null}
+{"fn":"matchFault","args":["ab"],"ok":null}
+{"fn":"matchFault","args":["﻿bomstraße"],"ok":null}
+{"fn":"matchFault","args":["日本語のテキストa:b:c"],"ok":null}
+{"fn":"matchFault","args":["src/a/b.ts😀"],"ok":null}
+{"fn":"matchFault","args":["a"],"ok":null}
+{"fn":"matchFault","args":["aa"],"ok":null}
+{"fn":"matchFault","args":["Hello Worldstraße"],"ok":null}
+{"fn":"matchFault","args":["İstanbulΣΊΣΥΦΟΣ"],"ok":null}
+{"fn":"matchFault","args":["ΣΊΣΥΦΟΣ{name} has {count} items"],"ok":null}
+{"fn":"matchFault","args":["😀:"],"ok":null}
+{"fn":"matchFault","args":["日本語のテキストstraße"],"ok":null}
+{"fn":"matchFault","args":["{name} has {count} itemsİstanbul"],"ok":null}
+{"fn":"matchFault","args":["tab\tseparateda.b.c"],"ok":null}
+{"fn":"matchFault","args":["a.b.ca..b"],"ok":null}
+{"fn":"matchFault","args":["aİstanbul"],"ok":null}
+{"fn":"matchFault","args":["helloİstanbul"],"ok":null}
+{"fn":"matchFault","args":["a..b{name} has {count} items"],"ok":null}
+{"fn":"matchFault","args":["Hello Worldtrailing."],"ok":null}
+{"fn":"matchFault","args":[".leadingline1\nline2"],"ok":null}
+{"fn":"matchFault","args":["ns:key.pathé"],"ok":null}
+{"fn":"matchFault","args":["straßesrc/a/b.ts"],"ok":null}
+{"fn":"matchFault","args":["﻿bomtrailing."],"ok":null}
+{"fn":"matchFault","args":["aHELLO"],"ok":null}
+{"fn":"matchFault","args":[":straße"],"ok":null}
+{"fn":"matchFault","args":["İstanbulline1\nline2"],"ok":null}
+{"fn":"matchFault","args":[".leading  padded  "],"ok":null}
+{"fn":"matchFault","args":["emoji 👍🏽 mixhello"],"ok":null}
+{"fn":"matchFault","args":["src/a/b.tshello"],"ok":null}
+{"fn":"matchFault","args":["ünïcödéabc"],"ok":null}
+{"fn":"matchFault","args":["tab\tseparated:"],"ok":null}
+{"fn":"matchFault","args":["ünïcödékey_name-1"],"ok":null}
+{"fn":"matchFault","args":["a..bsrc/a/b.ts"],"ok":null}
+{"fn":"matchFault","args":["ΣΊΣΥΦΟΣ日本語のテキスト"],"ok":null}
+{"fn":"matchFault","args":["😀a😀b😀c"],"ok":null}
+{"fn":"matchFault","args":["emoji 👍🏽 mix  padded  "],"ok":null}
+{"fn":"matchFault","args":["a😀b😀c{name} has {count} items"],"ok":null}
+{"fn":"matchFault","args":["Hello World:"],"ok":null}
+{"fn":"matchFault","args":["日本語のテキスト:"],"ok":null}
+{"fn":"matchFault","args":["HELLO:"],"ok":null}
+{"fn":"matchFault","args":["﻿bomemoji 👍🏽 mix"],"ok":null}
+{"fn":"matchFault","args":["atab\tseparated"],"ok":null}
+{"fn":"matchFault","args":["İstanbulns:key.path"],"ok":null}
+{"fn":"matchFault","args":["a..b日本語のテキスト"],"ok":null}
+{"fn":"matchFault","args":["a.b.cünïcödé"],"ok":null}
+{"fn":"matchFault","args":["HELLO  padded  "],"ok":null}
+{"fn":"matchFault","args":["hello world﻿bom"],"ok":null}
+{"fn":"matchFault","args":[".leading{name} has {count} items"],"ok":null}
+{"fn":"matchFault","args":[":hello world"],"ok":null}
+{"fn":"matchFault","args":["ns:key.path日本語のテキスト"],"ok":null}
+{"fn":"matchFault","args":["a😀b😀chello"],"ok":null}
+{"fn":"matchFault","args":["hello worldhello world"],"ok":null}
+{"fn":"matchFault","args":["src/a/b.ts日本語のテキスト"],"ok":null}
+{"fn":"matchFault","args":["a😀b😀chello world"],"ok":null}
+{"fn":"matchFault","args":["akey_name-1"],"ok":null}
+{"fn":"matchFault","args":["日本語のテキストHELLO"],"ok":null}
+{"fn":"matchFault","args":["a:b:c日本語のテキスト"],"ok":null}
+{"fn":"matchFault","args":["﻿bomhello"],"ok":null}
+{"fn":"matchFault","args":[":hello"],"ok":null}
+{"fn":"matchFault","args":["emoji 👍🏽 mixΣΊΣΥΦΟΣ"],"ok":null}
+{"fn":"matchFault","args":[".leadingé"],"ok":null}
+{"fn":"matchFault","args":["src/a/b.tsemoji 👍🏽 mix"],"ok":null}
+{"fn":"matchFault","args":["straßea..b"],"ok":null}
+{"fn":"matchFault","args":["HELLOa..b"],"ok":null}
+{"fn":"matchFault","args":[":日本語のテキスト"],"ok":null}
+{"fn":"matchFault","args":[":a"],"ok":null}
+{"fn":"matchFault","args":["key_name-1{name} has {count} items"],"ok":null}
+{"fn":"matchFault","args":["trailing.日本語のテキスト"],"ok":null}
+{"fn":"matchFault","args":["line1\nline2ns:key.path"],"ok":null}
+{"fn":"matchFault","args":["straßetab\tseparated"],"ok":null}
+{"fn":"matchFault","args":["tab\tseparatedünïcödé"],"ok":null}
+{"fn":"matchFault","args":["ΣΊΣΥΦΟΣ﻿bom"],"ok":null}
+{"fn":"matchFault","args":["trailing.hello world"],"ok":null}
+{"fn":"matchFault","args":["a:b:c﻿bom"],"ok":null}
+{"fn":"matchFault","args":["😀hello"],"ok":null}
+{"fn":"matchFault","args":["src/a/b.tsa😀b😀c"],"ok":null}
+{"fn":"matchFault","args":["HELLOhello"],"ok":null}
+{"fn":"matchFault","args":["line1\nline2a😀b😀c"],"ok":null}
+{"fn":"matchFault","args":["src/a/b.tssrc/a/b.ts"],"ok":null}
+{"fn":"matchFault","args":["a:b:ca..b"],"ok":null}
+{"fn":"matchFault","args":["trailing.é"],"ok":null}
+{"fn":"matchFault","args":["İstanbulhello"],"ok":null}
+{"fn":"matchFault","args":["ΣΊΣΥΦΟΣa"],"ok":null}
+{"fn":"matchFault","args":["﻿bomkey_name-1"],"ok":null}
+{"fn":"matchFault","args":["a..bline1\nline2"],"ok":null}
+{"fn":"matchFault","args":["a😀b😀cline1\nline2"],"ok":null}
+{"fn":"matchFault","args":["  padded    padded  "],"ok":null}
+{"fn":"matchFault","args":[".leadingabc"],"ok":null}
+{"fn":"matchFault","args":["abΣΊΣΥΦΟΣ"],"ok":null}
+{"fn":"matchFault","args":["éa😀b😀c"],"ok":null}
+{"fn":"matchFault","args":["emoji 👍🏽 mixtrailing."],"ok":null}
+{"fn":"matchFault","args":["Hello Worldsrc/a/b.ts"],"ok":null}
+{"fn":"matchFault","args":["ΣΊΣΥΦΟΣhello world"],"ok":null}
+{"fn":"matchFault","args":["éHello World"],"ok":null}
+{"fn":"matchFault","args":[":ns:key.path"],"ok":null}
+{"fn":"matchFault","args":["./x/**/*.jsona😀b😀c"],"ok":null}
+{"fn":"matchFault","args":["éa..b"],"ok":null}
+{"fn":"matchFault","args":["日本語のテキストsrc/a/b.ts"],"ok":null}
+{"fn":"matchFault","args":["ab.leading"],"ok":null}
+{"fn":"matchFault","args":["HELLOİstanbul"],"ok":null}
+{"fn":"matchFault","args":[".leadingns:key.path"],"ok":null}
+{"fn":"matchFault","args":["tab\tseparatedtab\tseparated"],"ok":null}
+{"fn":"matchFault","args":["emoji 👍🏽 mixHello World"],"ok":null}
+{"fn":"matchFault","args":["emoji 👍🏽 mixa:b:c"],"ok":null}
+{"fn":"matchFault","args":["﻿bom  padded  "],"ok":null}
+{"fn":"matchFault","args":["a..bhello"],"ok":null}
+{"fn":"matchFault","args":["trailing.ab"],"ok":null}
+{"fn":"matchFault","args":["Hello Worldns:key.path"],"ok":null}
+{"fn":"matchFault","args":["a..bab"],"ok":null}
+{"fn":"matchFault","args":["HELLOab"],"ok":null}
+{"fn":"matchFault","args":["😀abc"],"ok":null}
+{"fn":"matchFault","args":["HELLOkey_name-1"],"ok":null}
+{"fn":"matchFault","args":["é./x/**/*.json"],"ok":null}
+{"fn":"matchFault","args":["hello world{name} has {count} items"],"ok":null}
+{"fn":"matchFault","args":["a..b😀"],"ok":null}
+{"fn":"matchFault","args":["a:b:cab"],"ok":null}
+{"fn":"matchFault","args":["étab\tseparated"],"ok":null}
+{"fn":"matchFault","args":["straßea😀b😀c"],"ok":null}
+{"fn":"matchFault","args":["日本語のテキストabc"],"ok":null}
+{"fn":"matchFault","args":["src/a/b.ts  padded  "],"ok":null}
+{"fn":"matchFault","args":["aa..b"],"ok":null}
+{"fn":"matchFault","args":["a.b.cemoji 👍🏽 mix"],"ok":null}
+{"fn":"matchFault","args":["a..b./x/**/*.json"],"ok":null}
+{"fn":"matchFault","args":["a😀b😀c./x/**/*.json"],"ok":null}
+{"fn":"matchFault","args":["ΣΊΣΥΦΟΣünïcödé"],"ok":null}
+{"fn":"matchFault","args":["İstanbulkey_name-1"],"ok":null}
+{"fn":"matchFault","args":["straße.leading"],"ok":null}
+{"fn":"matchFault","args":["a..b.leading"],"ok":null}
+{"fn":"matchFault","args":["straßehello"],"ok":null}
+{"fn":"matchFault","args":["a..bé"],"ok":null}
+{"fn":"matchFault","args":["ésrc/a/b.ts"],"ok":null}
+{"fn":"matchFault","args":["a😀b😀cHello World"],"ok":null}
+{"fn":"matchFault","args":["İstanbul:"],"ok":null}
+{"fn":"matchFault","args":[":line1\nline2"],"ok":null}
+{"fn":"matchFault","args":["İstanbula:b:c"],"ok":null}
+{"fn":"matchFault","args":["abns:key.path"],"ok":null}
+{"fn":"matchFault","args":["﻿bomΣΊΣΥΦΟΣ"],"ok":null}
+{"fn":"matchFault","args":["tab\tseparated./x/**/*.json"],"ok":null}
+{"fn":"matchFault","args":["😀a"],"ok":null}
+{"fn":"matchFault","args":["ns:key.path./x/**/*.json"],"ok":null}
+{"fn":"matchFault","args":["key_name-1trailing."],"ok":null}
+{"fn":"matchFault","args":["ns:key.path  padded  "],"ok":null}
+{"fn":"matchFault","args":["emoji 👍🏽 mixHELLO"],"ok":null}
+{"fn":"matchFault","args":["key_name-1tab\tseparated"],"ok":null}
+{"fn":"matchFault","args":["a:b:cstraße"],"ok":null}
+{"fn":"matchFault","args":["İstanbul﻿bom"],"ok":null}
+{"fn":"matchFault","args":["emoji 👍🏽 mixa..b"],"ok":null}
+{"fn":"matchFault","args":["  padded  trailing."],"ok":null}
+{"fn":"matchFault","args":[".leadinga.b.c"],"ok":null}
+{"fn":"matchFault","args":["ns:key.path{name} has {count} items"],"ok":null}
+{"fn":"matchFault","args":["abctab\tseparated"],"ok":null}
+{"fn":"matchFault","args":["Hello WorldΣΊΣΥΦΟΣ"],"ok":null}
+{"fn":"matchFault","args":["src/a/b.tsa.b.c"],"ok":null}
+{"fn":"matchFault","args":["ünïcödéemoji 👍🏽 mix"],"ok":null}
+{"fn":"matchFault","args":["Hello Worldkey_name-1"],"ok":null}
+{"fn":"matchFault","args":["straße﻿bom"],"ok":null}
+{"fn":"matchFault","args":["abcabc"],"ok":null}
+{"fn":"matchFault","args":[".leadinghello world"],"ok":null}
+{"fn":"matchFault","args":["日本語のテキスト  padded  "],"ok":null}
+{"fn":"matchFault","args":["src/a/b.tsa..b"],"ok":null}
+{"fn":"matchFault","args":["ünïcödéé"],"ok":null}
+{"fn":"matchFault","args":["héllo wörld"],"ok":null}
+{"fn":"matchFault","args":["👍🏽 thumbs"],"ok":null}
+{"fn":"matchFault","args":["日本語"],"ok":null}
+{"fn":"matchFault","args":["ılık ırmak"],"ok":null}
+{"fn":"matchFault","args":["👨‍👩‍👧 family"],"ok":null}
+{"fn":"matchFault","args":["a b"],"ok":null}
+{"fn":"matchFault","args":["a😀b"],"ok":null}
+{"fn":"matchFault","args":["a²b x½ y①"],"ok":null}
+{"fn":"matchFault","args":["aⅠb Ⅻ"],"ok":null}
+{"fn":"matchFault","args":["a𐐀b 𝐀bc"],"ok":null}
+{"fn":"matchFault","args":["कि ٣٤"],"ok":null}
+{"fn":"scanChunk","args":["hello","a😀b😀c"],"ok":null}
+{"fn":"scanChunk","args":["","key_name-1",{"$num":"-0"}],"ok":null}
+{"fn":"scanChunk","args":["straße",".leadinga😀b😀c"],"ok":null}
+{"fn":"scanChunk","args":["ix","emoji 👍🏽 mix",{"$num":"NaN"}],"ok":null}
+{"fn":"scanChunk","args":["emoji 👍🏽 mix","{name} has {count} items",42],"ok":null}
+{"fn":"scanChunk","args":["a:b:c","src/a/b.ts",{"$undefined":true}],"ok":null}
+{"fn":"scanChunk","args":["b","﻿bom",3],"ok":null}
+{"fn":"scanChunk","args":[":","😀",10],"ok":null}
+{"fn":"scanChunk","args":["a..b:","hello world",1000],"ok":null}
+{"fn":"scanChunk","args":["😀","trailing.",{"$num":"Infinity"}],"ok":null}
+{"fn":"scanChunk","args":["ASS","key_name-1straße",1000000],"ok":null}
+{"fn":"scanChunk","args":["emoji 👍🏽 mix","line1\nline2",{"$num":"-Infinity"}],"ok":null}
+{"fn":"scanChunk","args":["..B","a..b",{"$num":"-0"}],"ok":null}
+{"fn":"scanChunk","args":["a😀b😀c","key_name-1",{"$num":"-Infinity"}],"ok":null}
+{"fn":"scanChunk","args":["a.b.c","a:b:c",1000],"ok":null}
+{"fn":"scanChunk","args":["straße","Hello World"],"ok":null}
+{"fn":"scanChunk","args":["ASSE","straße",2],"ok":null}
+{"fn":"scanChunk","args":["src/a/b.ts","ab",2147483648],"ok":null}
+{"fn":"scanChunk","args":["﻿bom","  padded  ",10],"ok":null}
+{"fn":"scanChunk","args":["OR","Hello World",-2.5],"ok":null}
+{"fn":"scanChunk","args":["a😀b😀c","Hello WorldHELLO"],"ok":null}
+{"fn":"scanChunk","args":["abc","hello worldünïcödé",-2.5],"ok":null}
+{"fn":"scanChunk","args":["ΣΊΣΥΦΟΣ","é",10],"ok":null}
+{"fn":"scanChunk","args":["ΣΊΣΥΦΟΣ","./x/**/*.json",{"$undefined":true}],"ok":null}
+{"fn":"scanChunk","args":["a  padded  ","added "],"ok":null}
+{"fn":"scanChunk","args":["d",".leading",-2.5],"ok":null}
+{"fn":"scanChunk","args":["a.b.c","﻿bom",{"$num":"-0"}],"ok":null}
+{"fn":"scanChunk","args":["a","{name} has {count} items",1],"ok":null}
+{"fn":"scanChunk","args":["d","  padded  ",1],"ok":null}
+{"fn":"scanChunk","args":["el","hello",100],"ok":null}
+{"fn":"scanChunk","args":["src/a/b.ts","  padded  ﻿bom",2147483648],"ok":null}
+{"fn":"scanChunk","args":["llo","hello",{"$undefined":true}],"ok":null}
+{"fn":"scanChunk","args":["  padded  line1\nline2","﻿bom",0],"ok":null}
+{"fn":"scanChunk","args":["😀","😀",{"$num":"-0"}],"ok":null}
+{"fn":"scanChunk","args":["é","😀",{"$undefined":true}],"ok":null}
+{"fn":"scanChunk","args":["straßeline1\nline2","trailing.",{"$num":"-Infinity"}],"ok":null}
+{"fn":"scanChunk","args":["İstanbula:b:c","{name} has {count} itemsabc",3],"ok":null}
+{"fn":"scanChunk","args":["key_name-1","ΣΊΣΥΦΟΣ",{"$num":"-0"}],"ok":null}
+{"fn":"scanChunk","args":["s","src/a/b.ts",-1],"ok":null}
+{"fn":"scanChunk","args":["trailing.ΣΊΣΥΦΟΣ","ng.ΣΊΣΥΦΟΣ",9007199254740992],"ok":null}
+{"fn":"scanChunk","args":["line1\nline2","{name} has {count} items./x/**/*.json",-1],"ok":null}
+{"fn":"scanChunk","args":["﻿bom","trailing.",1000000],"ok":null}
+{"fn":"scanChunk","args":["İstanbul",".leadinga",0],"ok":null}
+{"fn":"scanChunk","args":["  padded  😀","ünïcödé"],"ok":null}
+{"fn":"scanChunk","args":["./x/**/*.json","straße",0],"ok":null}
+{"fn":"scanChunk","args":["./x/**/*.json","😀",0.5],"ok":null}
+{"fn":"scanChunk","args":["a.b.ctab\tseparated","r",-1],"ok":null}
+{"fn":"scanChunk","args":["İstanbul","hello world",{"$undefined":true}],"ok":null}
+{"fn":"scanChunk","args":["é","line1\nline2",{"$num":"NaN"}],"ok":null}
+{"fn":"scanChunk","args":["tab\tseparated","﻿bom",1],"ok":null}
+{"fn":"scanChunk","args":["abc","AB",{"$undefined":true}],"ok":null}
+{"fn":"scanChunk","args":[".lead",".leading"],"ok":null}
+{"fn":"scanChunk","args":["a:b:c","a..b",10],"ok":null}
+{"fn":"scanChunk","args":["éHello World",":",1000],"ok":null}
+{"fn":"scanChunk","args":["src/a/b.ts","s",{"$undefined":true}],"ok":null}
+{"fn":"scanChunk","args":["a","a😀b😀c",2],"ok":null}
+{"fn":"scanChunk","args":["{name} has {count} items","src/a/b.ts",100],"ok":null}
+{"fn":"scanChunk","args":["Hello World","hello",1],"ok":null}
+{"fn":"scanChunk","args":["emoji 👍🏽 mix","i",2147483648],"ok":null}
+{"fn":"scanChunk","args":["emoji 👍🏽 mix",":",1],"ok":null}
+{"fn":"scanChunk","args":["hello world","a😀b😀c",9007199254740992],"ok":null}
+{"fn":"scanChunk","args":["trailing.trailing.","hello worldΣΊΣΥΦΟΣ",1000000],"ok":null}
+{"fn":"scanChunk","args":["trailing.",".leading",{"$undefined":true}],"ok":null}
+{"fn":"scanChunk","args":["{name} has {count} items","src/a/b.ts"],"ok":null}
+{"fn":"scanChunk","args":["a","a",{"$num":"-Infinity"}],"ok":null}
+{"fn":"scanChunk","args":["TRASSE.LEAD","straße.leading",-2.5],"ok":null}
+{"fn":"scanChunk","args":[":",":",0],"ok":null}
+{"fn":"scanChunk","args":["trailing.","./x/**/*.json",0],"ok":null}
+{"fn":"scanChunk","args":["a","abcİstanbul"],"ok":null}
+{"fn":"scanChunk","args":["😀","a.b.c",{"$undefined":true}],"ok":null}
+{"fn":"scanChunk","args":["a","a",10],"ok":null}
+{"fn":"scanChunk","args":["./x/**/*.json","a.b.c"],"ok":null}
+{"fn":"scanChunk","args":["hello worldHello World","./x/**/*.json"],"ok":null}
+{"fn":"scanChunk","args":["cöd","tab\tseparatedünïcödé",{"$num":"Infinity"}],"ok":null}
+{"fn":"scanChunk","args":["a:","a:b:c",0.5],"ok":null}
+{"fn":"scanChunk","args":["İstanbul","  padded  "],"ok":null}
+{"fn":"scanChunk","args":["a.b.c","straße",1000000],"ok":null}
+{"fn":"scanChunk","args":["a.b.c","Hello Worlda:b:c",42],"ok":null}
+{"fn":"scanChunk","args":["abc","abc",2],"ok":null}
+{"fn":"scanChunk","args":["﻿bom","o",100],"ok":null}
+{"fn":"scanChunk","args":["stanbul","İstanbul",1000000],"ok":null}
+{"fn":"scanChunk","args":["HELLO日本語のテキスト","ΣΊΣΥΦΟΣ",{"$undefined":true}],"ok":null}
+{"fn":"scanChunk","args":["HELLO","İstanbul",1000000],"ok":null}
+{"fn":"scanChunk","args":["hello./x/**/*.json","emoji 👍🏽 mix",{"$undefined":true}],"ok":null}
+{"fn":"scanChunk","args":["ünïcödé","ab",-1],"ok":null}
+{"fn":"scanChunk","args":["tab\tseparated","tab\tseparated",2],"ok":null}
+{"fn":"scanChunk","args":["straße","  padded  "],"ok":null}
+{"fn":"scanChunk","args":["line1\nline2key_name-1",":",-1],"ok":null}
+{"fn":"scanChunk","args":["  padded  ","{name} has {count} items",{"$num":"NaN"}],"ok":null}
+{"fn":"scanChunk","args":["Hello World","src/a/b.ts",{"$undefined":true}],"ok":null}
+{"fn":"scanChunk","args":["ne2emoji 👍🏽 ","line1\nline2emoji 👍🏽 mix",-1],"ok":null}
+{"fn":"scanChunk","args":["hello world","a.b.c",3],"ok":null}
+{"fn":"scanChunk","args":["ab","{name} has {count} itemsé",{"$undefined":true}],"ok":null}
+{"fn":"scanChunk","args":["straße","./x/**/*.json"],"ok":null}
+{"fn":"scanChunk","args":["emoji 👍🏽 mix","hello worldİstanbul",{"$num":"-Infinity"}],"ok":null}
+{"fn":"scanChunk","args":["  padded  ","İstanbul",{"$num":"Infinity"}],"ok":null}
+{"fn":"scanChunk","args":["  padded  HELLO","😀",42],"ok":null}
+{"fn":"scanChunk","args":["straßeemoji 👍🏽 mix","a:b:c",{"$undefined":true}],"ok":null}
+{"fn":"scanChunk","args":["D","  padded  ",9007199254740992],"ok":null}
+{"fn":"scanChunk","args":["  padded  ","hello:",{"$undefined":true}],"ok":null}
+{"fn":"scanChunk","args":["Hello World",":",-1],"ok":null}
+{"fn":"scanChunk","args":["ünïcödé  padded  ","src/a/b.ts"],"ok":null}
+{"fn":"scanChunk","args":["a..b","trailing."],"ok":null}
+{"fn":"scanChunk","args":["AB","ab",{"$undefined":true}],"ok":null}
+{"fn":"scanChunk","args":["ΣΊΣΥΦΟΣé","a:b:c",{"$num":"-Infinity"}],"ok":null}
+{"fn":"scanChunk","args":["ab日本語のテキスト","é",{"$num":"-0"}],"ok":null}
+{"fn":"scanChunk","args":["ünïcödé",":"],"ok":null}
+{"fn":"scanChunk","args":["emoji 👍🏽 mix","a😀b😀cé",3],"ok":null}
+{"fn":"scanChunk","args":["line1\nline2","line1\nline2",10],"ok":null}
+{"fn":"scanChunk","args":["leading",".leading",42],"ok":null}
+{"fn":"scanChunk","args":["tab\tseparated","src/a/b.ts",0.5],"ok":null}
+{"fn":"scanChunk","args":["hello world","İstanbul"],"ok":null}
+{"fn":"scanChunk","args":["2","line1\nline2",-2.5],"ok":null}
+{"fn":"scanChunk","args":["a","a",2],"ok":null}
+{"fn":"scanChunk","args":["abc","hello"],"ok":null}
+{"fn":"scanChunk","args":["Hello World","日本語のテキスト",2],"ok":null}
+{"fn":"scanChunk","args":["adin",".leading",{"$undefined":true}],"ok":null}
+{"fn":"scanChunk","args":["hellons:key.path",""],"ok":null}
+{"fn":"scanChunk","args":["a😀b😀c","a:b:c",{"$num":"-Infinity"}],"ok":null}
+{"fn":"scanChunk","args":["line1\nline2","INE1\nLINE",1000000],"ok":null}
+{"fn":"scanChunk","args":["Y_NA","key_name-1",1000000],"ok":null}
+{"fn":"scanChunk","args":["  padded  ","😀",0],"ok":null}
+{"fn":"scanChunk","args":["日本語のテキスト","﻿bom",1000000],"ok":null}
+{"fn":"scanChunk","args":["a..bns:key.path",".leading",9007199254740992],"ok":null}
+{"fn":"scanChunk","args":["  padded  ","hello world"],"ok":null}
+{"fn":"scanChunk","args":["a..b","..b",100],"ok":null}
+{"fn":"scanChunk","args":[":","emoji 👍🏽 mix",2],"ok":null}
+{"fn":"scanChunk","args":["Hello World","tab\tseparated",1],"ok":null}
+{"fn":"scanChunk","args":["trailing.","aΣΊΣΥΦΟΣ",3],"ok":null}
+{"fn":"scanChunk","args":["A","a"],"ok":null}
+{"fn":"scanChunk","args":["key_name-1  padded  ",":ΣΊΣΥΦΟΣ",2],"ok":null}
+{"fn":"scanChunk","args":["😀","a.b.c"],"ok":null}
+{"fn":"scanChunk","args":["emoji 👍🏽 mixtab\tseparated",":",10],"ok":null}
+{"fn":"scanChunk","args":["a.b.c","straße日本語のテキスト"],"ok":null}
+{"fn":"scanChunk","args":[":","trailing.",1000],"ok":null}
+{"fn":"scanChunk","args":["ns:key.pathline1\nline2","s:key.pathlin",0.5],"ok":null}
+{"fn":"scanChunk","args":["HELLO","straße😀",{"$num":"-Infinity"}],"ok":null}
+{"fn":"scanChunk","args":["hello","﻿bom",{"$undefined":true}],"ok":null}
+{"fn":"scanChunk","args":["hello","a:b:c",1],"ok":null}
+{"fn":"scanChunk","args":["﻿bomhello world","é",0.5],"ok":null}
+{"fn":"scanChunk","args":["line1\nline2","emoji 👍🏽 mix",{"$num":"-0"}],"ok":null}
+{"fn":"scanChunk","args":["line1\nline2a..b","éstraße",{"$num":"-Infinity"}],"ok":null}
+{"fn":"scanChunk","args":["a..b","src/a/b.ts",{"$num":"-0"}],"ok":null}
+{"fn":"scanChunk","args":["trailing.","İstanbul",0],"ok":null}
+{"fn":"scanChunk","args":["emoji 👍🏽 mixa","HELLO",0.5],"ok":null}
+{"fn":"scanChunk","args":["src/a/b.ts","key_name-1ΣΊΣΥΦΟΣ",{"$undefined":true}],"ok":null}
+{"fn":"scanChunk","args":["Hello Worlda..b","a."],"ok":null}
+{"fn":"scanChunk","args":["ΣΊΣΥΦΟΣtrailing.","ΣΊΣΥΦΟΣ"],"ok":null}
+{"fn":"scanChunk","args":["é","emoji 👍🏽 mix",{"$undefined":true}],"ok":null}
+{"fn":"scanChunk","args":["src/a/b.ts","a.b.c",2],"ok":null}
+{"fn":"scanChunk","args":["emoji 👍🏽 mix","hello world",{"$num":"NaN"}],"ok":null}
+{"fn":"scanChunk","args":["adde","  padded  ",0],"ok":null}
+{"fn":"scanChunk","args":["日本語のテキスト","",{"$num":"-0"}],"ok":null}
+{"fn":"scanChunk","args":[".leading","",{"$num":"NaN"}],"ok":null}
+{"fn":"scanChunk","args":[".leading","trailing.tab\tseparated",2147483648],"ok":null}
+{"fn":"scanChunk","args":[":.leading","日本語のテキストns:key.path",0.5],"ok":null}
+{"fn":"scanChunk","args":["ab","ab",1000],"ok":null}
+{"fn":"scanChunk","args":["a:b:c",".leading"],"ok":null}
+{"fn":"scanChunk","args":["﻿bom","a.b.c",0.5],"ok":null}
+{"fn":"scanChunk","args":["key_name-1","",{"$num":"-Infinity"}],"ok":null}
+{"fn":"scanChunk","args":["hello world","abc",0],"ok":null}
+{"fn":"scanChunk","args":["😀  padded  ","ΣΊΣΥΦΟΣ",1000000],"ok":null}
+{"fn":"scanChunk","args":["ab","line1\nline2",{"$undefined":true}],"ok":null}
+{"fn":"scanChunk","args":["ab",".leading",{"$undefined":true}],"ok":null}
+{"fn":"scanChunk","args":["key_name-1","a.b.c",2],"ok":null}
+{"fn":"scanChunk","args":["a😀b😀ca","a.b.c",100],"ok":null}
+{"fn":"scanChunk","args":["emoji 👍🏽 mix﻿bom","emoji 👍🏽 mixa..b",{"$num":"NaN"}],"ok":null}
+{"fn":"scanChunk","args":["line1\nline2","straße😀",3],"ok":null}
+{"fn":"scanChunk","args":["日本語のテキストa.b.c","ΣΊΣΥΦΟΣ",0],"ok":null}
+{"fn":"scanChunk","args":["ΣΊΣΥΦΟΣ","line1\nline2",10],"ok":null}
+{"fn":"scanChunk","args":["ΣΊΣΥΦΟΣ","Φ"],"ok":null}
+{"fn":"scanChunk","args":["1","key_name-1",{"$num":"-0"}],"ok":null}
+{"fn":"scanChunk","args":["trailing.","in",10],"ok":null}
+{"fn":"scanChunk","args":["emoji 👍🏽 mix","emoji 👍🏽 mix",{"$undefined":true}],"ok":null}
+{"fn":"scanChunk","args":["Hello World","日本語のテキスト",-2.5],"ok":null}
+{"fn":"scanChunk","args":["İstanbul","",1],"ok":null}
+{"fn":"scanChunk","args":["😀","😀",0],"ok":null}
+{"fn":"scanChunk","args":["in","line1\nline2tab\tseparated",10],"ok":null}
+{"fn":"scanChunk","args":["line1\nline2","😀",{"$num":"NaN"}],"ok":null}
+{"fn":"scanChunk","args":["straße","",{"$undefined":true}],"ok":null}
+{"fn":"scanChunk","args":["emoji 👍🏽 mix","key_name-1key_name-1",1000],"ok":null}
+{"fn":"scanChunk","args":["ns:key.path","{name} has {count} items",0],"ok":null}
+{"fn":"scanChunk","args":["straße","é",{"$undefined":true}],"ok":null}
+{"fn":"scanChunk","args":["straße","a.b.c",1000000],"ok":null}
+{"fn":"scanChunk","args":["日本語のテキスト","{name} has {count} items",{"$undefined":true}],"ok":null}
+{"fn":"scanChunk","args":["HELLO","hello world",0],"ok":null}
+{"fn":"scanChunk","args":["raße","straße",{"$undefined":true}],"ok":null}
+{"fn":"scanChunk","args":["a:b:c","B:",-2.5],"ok":null}
+{"fn":"scanChunk","args":["abc","Hello World",{"$num":"NaN"}],"ok":null}
+{"fn":"scanChunk","args":["a:b:c","trailing.",2],"ok":null}
+{"fn":"scanChunk","args":["Ί","ΣΊΣΥΦΟΣ",{"$num":"NaN"}],"ok":null}
+{"fn":"scanChunk","args":["ΣΊΣΥΦΟΣ","trailing.{name} has {count} items",42],"ok":null}
+{"fn":"scanChunk","args":["a","a😀b😀c",{"$undefined":true}],"ok":null}
+{"fn":"scanChunk","args":["src/a/b.ts","ab",1000000],"ok":null}
+{"fn":"scanChunk","args":["日本語のテキスト","ΣΊΣΥΦΟΣ",{"$num":"NaN"}],"ok":null}
+{"fn":"scanChunk","args":["a.b.c","line1\nline2",9007199254740992],"ok":null}
+{"fn":"scanChunk","args":["./x/**/*.json","line1\nline2",{"$num":"NaN"}],"ok":null}
+{"fn":"scanChunk","args":["a.b.c  padded  ","a:b:c",2],"ok":null}
+{"fn":"scanChunk","args":["日本語のテ","日本語のテキスト",{"$num":"-0"}],"ok":null}
+{"fn":"scanChunk","args":["./x/**/*.json","  padded  "],"ok":null}
+{"fn":"matchFault","args":["\n⏺ API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check\nhttps://status.claude.com.\n"],"ok":{"kind":"api_error","line":"⏺ API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check"}}
+{"fn":"matchFault","args":["\u001b[33m● API Error: 500 Internal Server Error\u001b[0m\n"],"ok":{"kind":"api_error","line":"● API Error: 500 Internal Server Error"}}
+{"fn":"matchFault","args":["API Error: 429 Too Many Requests"],"ok":{"kind":"rate_limit","line":"API Error: 429 Too Many Requests"}}
+{"fn":"matchFault","args":["Rate limited by the provider, usage limit reached for this hour"],"ok":{"kind":"rate_limit","line":"Rate limited by the provider, usage limit reached for this hour"}}
+{"fn":"matchFault","args":["  ⎿  You've hit your 5-hour limit · resets 1:30pm (Pacific/Auckland)\n"],"ok":{"kind":"usage_limit","line":"⎿  You've hit your 5-hour limit · resets 1:30pm (Pacific/Auckland)"}}
+{"fn":"matchFault","args":["You've hit your weekly limit · resets Nov 21 at 7pm (Pacific/Auckland)"],"ok":{"kind":"usage_limit","line":"You've hit your weekly limit · resets Nov 21 at 7pm (Pacific/Auckland)"}}
+{"fn":"matchFault","args":["You’ve hit your session limit · resets 7pm (Pacific/Auckland)"],"ok":{"kind":"usage_limit","line":"You’ve hit your session limit · resets 7pm (Pacific/Auckland)"}}
+{"fn":"matchFault","args":["■ You've hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again in 2 days 3 hours."],"ok":{"kind":"usage_limit","line":"■ You've hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again in 2 days 3 hours."}}
+{"fn":"matchFault","args":["Claude AI usage limit reached|1794920000"],"ok":{"kind":"usage_limit","line":"Claude AI usage limit reached|1794920000"}}
+{"fn":"matchFault","args":["You have hit your usage limit reached for this hour"],"ok":{"kind":"usage_limit","line":"You have hit your usage limit reached for this hour"}}
+{"fn":"matchFault","args":["● When a session prints You've hit your 5-hour limit, the rail shows an hourglass."],"ok":null}
+{"fn":"matchFault","args":["Connection error. Retrying..."],"ok":{"kind":"network","line":"Connection error. Retrying..."}}
+{"fn":"matchFault","args":["  fetch failed  "],"ok":{"kind":"network","line":"fetch failed"}}
+{"fn":"matchFault","args":["read ECONNRESET"],"ok":{"kind":"network","line":"read ECONNRESET"}}
+{"fn":"matchFault","args":["✓ 42 tests passed\n$ "],"ok":null}
+{"fn":"matchFault","args":[""],"ok":null}
+{"fn":"matchFault","args":[null],"ok":null}
+{"fn":"matchFault","args":["The retry helper in src/net/client.ts wraps every outbound call so that a transient API Error: 529 from the upstream provider is retried with exponential backoff and jitter, instead of surfacing the raw failure to the caller directly."],"ok":null}
+{"fn":"matchFault","args":["API Error: 500 oops\nsome work\nConnection error\n"],"ok":{"kind":"network","line":"Connection error"}}
+{"fn":"scanChunk","args":["t1","⏺ API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check\n",1000],"ok":{"kind":"api_error","line":"⏺ API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check"}}
+{"fn":"matchFault","args":["⏺ API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check\n"],"ok":{"kind":"api_error","line":"⏺ API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check"}}
+{"fn":"scanChunk","args":["t1","⏺ API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check\n",2000],"ok":null}
+{"fn":"scanChunk","args":["t1","⏺ API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check\n",30000],"ok":null}
+{"fn":"matchFault","args":["⏺ API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check\n⏺ API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check\n"],"ok":{"kind":"api_error","line":"⏺ API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check"}}
+{"fn":"scanChunk","args":["t1","npm test\n",200000],"ok":{"kind":"api_error","line":"⏺ API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check"}}
+{"fn":"matchFault","args":["npm test\n"],"ok":null}
+{"fn":"scanChunk","args":["t1","API Err",1000],"ok":null}
+{"fn":"matchFault","args":["API Err"],"ok":null}
+{"fn":"scanChunk","args":["t1","or: 529 Overloaded\n",1001],"ok":{"kind":"api_error","line":"API Error: 529 Overloaded"}}
+{"fn":"matchFault","args":["API Error: 529 Overloaded\n"],"ok":{"kind":"api_error","line":"API Error: 529 Overloaded"}}
+{"fn":"scanChunk","args":["t1","Connection error\n",1000],"ok":{"kind":"network","line":"Connection error"}}
+{"fn":"matchFault","args":["Connection error\n"],"ok":{"kind":"network","line":"Connection error"}}
+{"fn":"scanChunk","args":["t1","Connection error\n",62000],"ok":{"kind":"network","line":"Connection error"}}
+{"fn":"scanChunk","args":["t1","API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check\n",1500],"ok":{"kind":"api_error","line":"API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check"}}
+{"fn":"matchFault","args":["API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check\n"],"ok":{"kind":"api_error","line":"API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check"}}
+{"fn":"scanChunk","args":["t1","fetch failed\n",1000],"ok":{"kind":"network","line":"fetch failed"}}
+{"fn":"matchFault","args":["fetch failed\n"],"ok":{"kind":"network","line":"fetch failed"}}
+{"fn":"scanChunk","args":["t2","fetch failed\n",1000],"ok":{"kind":"network","line":"fetch failed"}}
+{"fn":"scanChunk","args":["t1","fetch failed\n",1200],"ok":null}
+{"fn":"scanChunk","args":["t1","",1000],"ok":null}

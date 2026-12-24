@@ -1,0 +1,118 @@
+[
+ {
+  "name": "SESSION_UPDATE",
+  "type": "session_update"
+ },
+ {
+  "name": "SESSION_REMOVED",
+  "type": "session_removed"
+ },
+ {
+  "name": "TEAM_UPDATE",
+  "type": "team_update"
+ },
+ {
+  "name": "HOOK_STATS",
+  "type": "hook_stats"
+ },
+ {
+  "name": "SNAPSHOT",
+  "type": "snapshot"
+ },
+ {
+  "name": "TERMINAL_OUTPUT",
+  "type": "terminal_output"
+ },
+ {
+  "name": "TERMINAL_READY",
+  "type": "terminal_ready"
+ },
+ {
+  "name": "TERMINAL_CLOSED",
+  "type": "terminal_closed"
+ },
+ {
+  "name": "TERMINAL_INPUT",
+  "type": "terminal_input"
+ },
+ {
+  "name": "TERMINAL_RESIZE",
+  "type": "terminal_resize"
+ },
+ {
+  "name": "TERMINAL_DISCONNECT",
+  "type": "terminal_disconnect"
+ },
+ {
+  "name": "TERMINAL_SUBSCRIBE",
+  "type": "terminal_subscribe"
+ },
+ {
+  "name": "TERMINAL_GEOMETRY",
+  "type": "terminal_geometry"
+ },
+ {
+  "name": "TERMINAL_CLEAR",
+  "type": "terminal_clear"
+ },
+ {
+  "name": "TERMINAL_CLEARED",
+  "type": "terminal_cleared"
+ },
+ {
+  "name": "QUEUE_UPDATE",
+  "type": "queue_update"
+ },
+ {
+  "name": "QUEUE_SENT",
+  "type": "queue_sent"
+ },
+ {
+  "name": "CHAT_GREW",
+  "type": "chat_grew"
+ },
+ {
+  "name": "SNIPPETS_UPDATE",
+  "type": "snippets_update"
+ },
+ {
+  "name": "ROOMS_UPDATE",
+  "type": "rooms_update"
+ },
+ {
+  "name": "ROOM_OP",
+  "type": "room_op"
+ },
+ {
+  "name": "CLI_UPDATE",
+  "type": "cli_update"
+ },
+ {
+  "name": "CENTRALS_UPDATE",
+  "type": "centrals_update"
+ },
+ {
+  "name": "UPDATE_QUEUE_COUNT",
+  "type": "update_queue_count"
+ },
+ {
+  "name": "REPLAY",
+  "type": "replay"
+ },
+ {
+  "name": "CLEAR_BROWSER_DB",
+  "type": "clearBrowserDb"
+ },
+ {
+  "name": "PRESENCE_UPDATE",
+  "type": "presence_update"
+ },
+ {
+  "name": "CONTROL_REQUESTED",
+  "type": "control_requested"
+ },
+ {
+  "name": "CONTROL_DENIED",
+  "type": "control_denied"
+ }
+]

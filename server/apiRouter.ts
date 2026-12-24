@@ -392,7 +392,7 @@ function commandStartsWithCli(command: string | undefined | null, cli: 'claude' 
 // `claude "draft this"` or `claude /init` aren't truncated.
 const CLAUDE_SESSION_UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
-function stripClaudeSessionFlags(command: string): string {
+export function stripClaudeSessionFlags(command: string): string {
   return command
     .replace(/^(\S*\/)claude/, 'claude')
     // Strip a UUID-shaped positional immediately after `claude` (optionally
@@ -561,7 +561,7 @@ function buildResumeLine(session: { startupCommand?: string; sshCommand?: string
   return originalCmd;
 }
 
-function buildForkCommand(session: { startupCommand?: string; sshCommand?: string; sshConfig?: { command?: string }; permissionMode?: string | null; model?: string; effortLevel?: string }, sessionId: string): string {
+export function buildForkCommand(session: { startupCommand?: string; sshCommand?: string; sshConfig?: { command?: string }; permissionMode?: string | null; model?: string; effortLevel?: string }, sessionId: string): string {
   const originalCmd = session.startupCommand || session.sshCommand || session.sshConfig?.command || '';
   const safeId = shellEscapeSingle(sessionId);
   const canUseSessionId = !sessionId.startsWith('term-') && /^[a-zA-Z0-9_-]+$/.test(sessionId);

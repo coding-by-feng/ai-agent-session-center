@@ -87,7 +87,7 @@ export function resolveOriginCli(origin: Pick<Session, 'cliSource' | 'startupCom
   );
 }
 
-function buildLaunchCommand(cli: CliKind, prompt: string): string {
+export function buildLaunchCommand(cli: CliKind, prompt: string): string {
   const escaped = shellEscapeSingle(prompt);
   // Both Claude and Codex accept a positional prompt.
   return `${cli} '${escaped}'`;
@@ -98,7 +98,7 @@ function buildLaunchCommand(cli: CliKind, prompt: string): string {
  *  - Otherwise (e.g. dashboard `term-…` placeholder), fork the most recent
  *    session in the cwd.
  */
-function buildForkCommand(cli: 'claude' | 'codex', originSessionId: string, prompt: string): string {
+export function buildForkCommand(cli: 'claude' | 'codex', originSessionId: string, prompt: string): string {
   const escapedPrompt = shellEscapeSingle(prompt);
   const isInternalId = originSessionId.startsWith('term-');
   const safeId = /^[a-zA-Z0-9_\-]+$/.test(originSessionId) ? originSessionId : '';

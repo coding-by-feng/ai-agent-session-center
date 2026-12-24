@@ -1,0 +1,26 @@
+{
+  "unit": "server/",
+  "files": 1,
+  "fingerprint": "005e78a83f8b9e34",
+  "loosened": {
+    "float_tolerance": null,
+    "ignore_key_order": false
+  },
+  "cases": 2798,
+  "cases_hash": "984d67f3d3e50d98",
+  "coverage": {
+    "lines": 471,
+    "reached": 471,
+    "files": [
+      {
+        "file": "server/planUsageCodec.ts",
+        "lines": 471,
+        "reached": 471,
+        "missed": ""
+      }
+    ]
+  },
+  "generated": 2798,
+  "dropped": 0,
+  "inapplicable": 0
+}

@@ -1,0 +1,2375 @@
+[
+ {
+  "method": "GET",
+  "path": "/alert-levels",
+  "router": "router",
+  "file": "server/alertLevelRouter.ts",
+  "line": 60
+ },
+ {
+  "method": "PUT",
+  "path": "/alert-levels",
+  "router": "router",
+  "file": "server/alertLevelRouter.ts",
+  "line": 64
+ },
+ {
+  "method": "PUT",
+  "path": "/sessions/:id/alert-level",
+  "router": "router",
+  "file": "server/alertLevelRouter.ts",
+  "line": 85
+ },
+ {
+  "method": "PUT",
+  "path": "/sessions/:id/muted",
+  "router": "router",
+  "file": "server/alertLevelRouter.ts",
+  "line": 110
+ },
+ {
+  "method": "PUT",
+  "path": "/sessions/:id/alerted",
+  "router": "router",
+  "file": "server/alertLevelRouter.ts",
+  "line": 120
+ },
+ {
+  "method": "GET",
+  "path": "/alerts",
+  "router": "router",
+  "file": "server/alerts/alertsRouter.ts",
+  "line": 96
+ },
+ {
+  "method": "POST",
+  "path": "/alerts",
+  "router": "router",
+  "file": "server/alerts/alertsRouter.ts",
+  "line": 100
+ },
+ {
+  "method": "POST",
+  "path": "/alerts/:id/dismiss",
+  "router": "router",
+  "file": "server/alerts/alertsRouter.ts",
+  "line": 142
+ },
+ {
+  "method": "GET",
+  "path": "/hook-stats",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 833
+ },
+ {
+  "method": "POST",
+  "path": "/hook-stats/reset",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 837
+ },
+ {
+  "method": "GET",
+  "path": "/config/keep-awake",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 867
+ },
+ {
+  "method": "POST",
+  "path": "/config/keep-awake",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 871
+ },
+ {
+  "method": "POST",
+  "path": "/config/terminal-buffer",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 892
+ },
+ {
+  "method": "POST",
+  "path": "/reset",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 900
+ },
+ {
+  "method": "GET",
+  "path": "/mq-stats",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 907
+ },
+ {
+  "method": "GET",
+  "path": "/hooks/status",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 965
+ },
+ {
+  "method": "POST",
+  "path": "/hooks/install",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 1022
+ },
+ {
+  "method": "POST",
+  "path": "/hooks/uninstall",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 1053
+ },
+ {
+  "method": "POST",
+  "path": "/sessions/clear-all",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 1071
+ },
+ {
+  "method": "POST",
+  "path": "/sessions/:id/resume",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 1244
+ },
+ {
+  "method": "POST",
+  "path": "/sessions/:id/reconnect-terminal",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 1518
+ },
+ {
+  "method": "POST",
+  "path": "/sessions/:id/restart-terminal",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 1530
+ },
+ {
+  "method": "POST",
+  "path": "/sessions/:id/fork",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 1584
+ },
+ {
+  "method": "POST",
+  "path": "/sessions/:id/clone",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 1664
+ },
+ {
+  "method": "POST",
+  "path": "/sessions/spawn-floating",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 1742
+ },
+ {
+  "method": "POST",
+  "path": "/sessions/:id/reconnect-ops-terminal",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 1798
+ },
+ {
+  "method": "POST",
+  "path": "/sessions/:id/kill",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 1856
+ },
+ {
+  "method": "DELETE",
+  "path": "/sessions/:id",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 1996
+ },
+ {
+  "method": "GET",
+  "path": "/sessions/:id/source",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 2026
+ },
+ {
+  "method": "GET",
+  "path": "/sessions/:id/transcript",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 2036
+ },
+ {
+  "method": "PUT",
+  "path": "/sessions/:id/title",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 2095
+ },
+ {
+  "method": "PUT",
+  "path": "/sessions/:id/remark",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 2105
+ },
+ {
+  "method": "GET",
+  "path": "/sessions/:id/queue",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 2136
+ },
+ {
+  "method": "PUT",
+  "path": "/sessions/:id/queue",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 2142
+ },
+ {
+  "method": "POST",
+  "path": "/sessions/:id/queue/items",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 2224
+ },
+ {
+  "method": "POST",
+  "path": "/sessions/:id/queue/resume",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 2267
+ },
+ {
+  "method": "PUT",
+  "path": "/sessions/:id/ai-popup",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 2281
+ },
+ {
+  "method": "PUT",
+  "path": "/sessions/:id/hook-level",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 2301
+ },
+ {
+  "method": "PUT",
+  "path": "/sessions/:id/remote-visible",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 2318
+ },
+ {
+  "method": "GET",
+  "path": "/sharing-default",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 2349
+ },
+ {
+  "method": "PUT",
+  "path": "/sharing-default",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 2354
+ },
+ {
+  "method": "POST",
+  "path": "/sessions/share-all",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 2370
+ },
+ {
+  "method": "PUT",
+  "path": "/sessions/:id/pinned",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 2388
+ },
+ {
+  "method": "PUT",
+  "path": "/pinned-order",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 2397
+ },
+ {
+  "method": "PUT",
+  "path": "/sessions/:id/accent-color",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 2414
+ },
+ {
+  "method": "PUT",
+  "path": "/sessions/:id/character-model",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 2422
+ },
+ {
+  "method": "POST",
+  "path": "/sessions/:id/summarize",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 2446
+ },
+ {
+  "method": "POST",
+  "path": "/sessions/:id/recap",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 2499
+ },
+ {
+  "method": "GET",
+  "path": "/ssh-keys",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 2510
+ },
+ {
+  "method": "POST",
+  "path": "/tmux-sessions",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 2516
+ },
+ {
+  "method": "POST",
+  "path": "/terminals",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 2556
+ },
+ {
+  "method": "GET",
+  "path": "/terminals",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 2866
+ },
+ {
+  "method": "POST",
+  "path": "/terminals/register",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 2892
+ },
+ {
+  "method": "DELETE",
+  "path": "/terminals/:id",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 2916
+ },
+ {
+  "method": "GET",
+  "path": "/terminals/:id/output",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 2925
+ },
+ {
+  "method": "POST",
+  "path": "/queue-images",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 2963
+ },
+ {
+  "method": "POST",
+  "path": "/terminals/:id/prefill-output",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 3002
+ },
+ {
+  "method": "POST",
+  "path": "/terminals/:id/write",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 3033
+ },
+ {
+  "method": "POST",
+  "path": "/terminals/:id/take-input",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 3100
+ },
+ {
+  "method": "GET",
+  "path": "/teams/:teamId/config",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 3136
+ },
+ {
+  "method": "POST",
+  "path": "/teams/:teamId/members/:sessionId/terminal",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 3155
+ },
+ {
+  "method": "GET",
+  "path": "/db/sessions",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 3291
+ },
+ {
+  "method": "GET",
+  "path": "/db/sessions/:id",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 3313
+ },
+ {
+  "method": "DELETE",
+  "path": "/db/sessions/:id",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 3320
+ },
+ {
+  "method": "GET",
+  "path": "/db/projects",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 3330
+ },
+ {
+  "method": "POST",
+  "path": "/plan-usage/sync",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 3339
+ },
+ {
+  "method": "GET",
+  "path": "/db/search",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 3357
+ },
+ {
+  "method": "GET",
+  "path": "/db/prompts",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 3380
+ },
+ {
+  "method": "GET",
+  "path": "/db/sessions/:id/notes",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 3425
+ },
+ {
+  "method": "POST",
+  "path": "/db/sessions/:id/notes",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 3429
+ },
+ {
+  "method": "PUT",
+  "path": "/db/notes/:id",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 3436
+ },
+ {
+  "method": "DELETE",
+  "path": "/db/notes/:id",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 3452
+ },
+ {
+  "method": "POST",
+  "path": "/db/sessions/:id/note-media",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 3460
+ },
+ {
+  "method": "GET",
+  "path": "/note-media/:id",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 3479
+ },
+ {
+  "method": "GET",
+  "path": "/note-media/:id/meta",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 3499
+ },
+ {
+  "method": "GET",
+  "path": "/sessions/history",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 3518
+ },
+ {
+  "method": "GET",
+  "path": "/known-projects",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 3533
+ },
+ {
+  "method": "GET",
+  "path": "/files/list",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 3621
+ },
+ {
+  "method": "GET",
+  "path": "/files/read",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 3681
+ },
+ {
+  "method": "GET",
+  "path": "/files/stream",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 3744
+ },
+ {
+  "method": "POST",
+  "path": "/files/write",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 3829
+ },
+ {
+  "method": "POST",
+  "path": "/files/mkdir",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 3865
+ },
+ {
+  "method": "POST",
+  "path": "/files/delete",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 3892
+ },
+ {
+  "method": "GET",
+  "path": "/files/search",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 3921
+ },
+ {
+  "method": "GET",
+  "path": "/files/grep",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 3956
+ },
+ {
+  "method": "POST",
+  "path": "/files/search/invalidate",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 4081
+ },
+ {
+  "method": "GET",
+  "path": "/commands",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 4100
+ },
+ {
+  "method": "GET",
+  "path": "/codex/models",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 4121
+ },
+ {
+  "method": "GET",
+  "path": "/claude/models",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 4133
+ },
+ {
+  "method": "GET",
+  "path": "/files/resolve",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 4150
+ },
+ {
+  "method": "POST",
+  "path": "/files/reveal",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 4190
+ },
+ {
+  "method": "POST",
+  "path": "/files/open-external",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 4224
+ },
+ {
+  "method": "GET",
+  "path": "/health-check",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 4260
+ },
+ {
+  "method": "GET",
+  "path": "/config",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 4264
+ },
+ {
+  "method": "GET",
+  "path": "/queues",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 4303
+ },
+ {
+  "method": "GET",
+  "path": "/sessions",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 4312
+ },
+ {
+  "method": "GET",
+  "path": "/sessions/resume-command",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 4326
+ },
+ {
+  "method": "POST",
+  "path": "/workspace/save",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 4353
+ },
+ {
+  "method": "GET",
+  "path": "/workspace/load",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 4406
+ },
+ {
+  "method": "POST",
+  "path": "/workspace/restore-claim",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 4501
+ },
+ {
+  "method": "POST",
+  "path": "/workspace/restore-claim/release",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 4524
+ },
+ {
+  "method": "GET",
+  "path": "/presence",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 4529
+ },
+ {
+  "method": "POST",
+  "path": "/presence/control/claim",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 4555
+ },
+ {
+  "method": "POST",
+  "path": "/presence/control/release",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 4576
+ },
+ {
+  "method": "POST",
+  "path": "/presence/control/release-all",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 4589
+ },
+ {
+  "method": "POST",
+  "path": "/presence/control/request",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 4600
+ },
+ {
+  "method": "POST",
+  "path": "/presence/control/grant",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 4628
+ },
+ {
+  "method": "GET",
+  "path": "/agenda",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 4668
+ },
+ {
+  "method": "POST",
+  "path": "/agenda",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 4681
+ },
+ {
+  "method": "PUT",
+  "path": "/agenda/:id",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 4706
+ },
+ {
+  "method": "DELETE",
+  "path": "/agenda/:id",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 4743
+ },
+ {
+  "method": "PATCH",
+  "path": "/agenda/:id/toggle",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 4760
+ },
+ {
+  "method": "POST",
+  "path": "/tts/synthesize",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 4805
+ },
+ {
+  "method": "POST",
+  "path": "/tts/status",
+  "router": "router",
+  "file": "server/apiRouter.ts",
+  "line": 4824
+ },
+ {
+  "method": "POST",
+  "path": "/",
+  "router": "router",
+  "file": "server/authPassword.ts",
+  "line": 83
+ },
+ {
+  "method": "GET",
+  "path": "/sessions/:id/chat",
+  "router": "router",
+  "file": "server/chat/chatRouter.ts",
+  "line": 118
+ },
+ {
+  "method": "GET",
+  "path": "/sessions/:id/changes",
+  "router": "router",
+  "file": "server/chat/chatRouter.ts",
+  "line": 183
+ },
+ {
+  "method": "GET",
+  "path": "/sessions/:id/context-breakdown",
+  "router": "router",
+  "file": "server/chat/chatRouter.ts",
+  "line": 201
+ },
+ {
+  "method": "GET",
+  "path": "/sessions/:id/context-usage",
+  "router": "router",
+  "file": "server/chat/chatRouter.ts",
+  "line": 215
+ },
+ {
+  "method": "GET",
+  "path": "/sessions/:id/changes/:fileIndex",
+  "router": "router",
+  "file": "server/chat/chatRouter.ts",
+  "line": 238
+ },
+ {
+  "method": "GET",
+  "path": "/cli-auth",
+  "router": "router",
+  "file": "server/cliAuthRouter.ts",
+  "line": 44
+ },
+ {
+  "method": "POST",
+  "path": "/cli-auth/:cli/login",
+  "router": "router",
+  "file": "server/cliAuthRouter.ts",
+  "line": 54
+ },
+ {
+  "method": "GET",
+  "path": "/cli-versions",
+  "router": "router",
+  "file": "server/cliVersionsRouter.ts",
+  "line": 50
+ },
+ {
+  "method": "POST",
+  "path": "/cli-versions/:cli/update",
+  "router": "router",
+  "file": "server/cliVersionsRouter.ts",
+  "line": 66
+ },
+ {
+  "method": "GET",
+  "path": "/session-close-suggestions",
+  "router": "router",
+  "file": "server/closeSuggestions.ts",
+  "line": 111
+ },
+ {
+  "method": "GET",
+  "path": "/",
+  "router": "router",
+  "file": "server/cloud/accountDevicesRouter.ts",
+  "line": 96
+ },
+ {
+  "method": "DELETE",
+  "path": "/:id",
+  "router": "router",
+  "file": "server/cloud/accountDevicesRouter.ts",
+  "line": 106
+ },
+ {
+  "method": "POST",
+  "path": "/device",
+  "router": "router",
+  "file": "server/cloud/aliasRouter.ts",
+  "line": 58
+ },
+ {
+  "method": "POST",
+  "path": "/status",
+  "router": "router",
+  "file": "server/cloud/aliasRouter.ts",
+  "line": 65
+ },
+ {
+  "method": "POST",
+  "path": "/preview",
+  "router": "router",
+  "file": "server/cloud/aliasRouter.ts",
+  "line": 69
+ },
+ {
+  "method": "POST",
+  "path": "/reconcile",
+  "router": "router",
+  "file": "server/cloud/aliasRouter.ts",
+  "line": 73
+ },
+ {
+  "method": "GET",
+  "path": "/",
+  "router": "router",
+  "file": "server/cloud/machinesRouter.ts",
+  "line": 134
+ },
+ {
+  "method": "GET",
+  "path": "/settings",
+  "router": "router",
+  "file": "server/cloud/machinesRouter.ts",
+  "line": 168
+ },
+ {
+  "method": "PUT",
+  "path": "/settings",
+  "router": "router",
+  "file": "server/cloud/machinesRouter.ts",
+  "line": 172
+ },
+ {
+  "method": "POST",
+  "path": "/:id/ticket",
+  "router": "router",
+  "file": "server/cloud/machinesRouter.ts",
+  "line": 194
+ },
+ {
+  "method": "GET",
+  "path": "/status",
+  "router": "router",
+  "file": "server/cloud/notesRouter.ts",
+  "line": 82
+ },
+ {
+  "method": "POST",
+  "path": "/batch",
+  "router": "router",
+  "file": "server/cloud/notesRouter.ts",
+  "line": 165
+ },
+ {
+  "method": "DELETE",
+  "path": "/all",
+  "router": "router",
+  "file": "server/cloud/notesRouter.ts",
+  "line": 184
+ },
+ {
+  "method": "GET",
+  "path": "/projects",
+  "router": "router",
+  "file": "server/cloud/projectRouter.ts",
+  "line": 47
+ },
+ {
+  "method": "GET",
+  "path": "/projects/github-accounts",
+  "router": "router",
+  "file": "server/cloud/projectRouter.ts",
+  "line": 59
+ },
+ {
+  "method": "GET",
+  "path": "/projects/candidates",
+  "router": "router",
+  "file": "server/cloud/projectRouter.ts",
+  "line": 64
+ },
+ {
+  "method": "GET",
+  "path": "/projects/folders",
+  "router": "router",
+  "file": "server/cloud/projectRouter.ts",
+  "line": 73
+ },
+ {
+  "method": "GET",
+  "path": "/projects/meta",
+  "router": "router",
+  "file": "server/cloud/projectRouter.ts",
+  "line": 80
+ },
+ {
+  "method": "POST",
+  "path": "/projects/:id/meta",
+  "router": "router",
+  "file": "server/cloud/projectRouter.ts",
+  "line": 87
+ },
+ {
+  "method": "POST",
+  "path": "/projects",
+  "router": "router",
+  "file": "server/cloud/projectRouter.ts",
+  "line": 95
+ },
+ {
+  "method": "PUT",
+  "path": "/projects/:id",
+  "router": "router",
+  "file": "server/cloud/projectRouter.ts",
+  "line": 111
+ },
+ {
+  "method": "GET",
+  "path": "/projects/:id",
+  "router": "router",
+  "file": "server/cloud/projectRouter.ts",
+  "line": 120
+ },
+ {
+  "method": "POST",
+  "path": "/projects/:id/associate",
+  "router": "router",
+  "file": "server/cloud/projectRouter.ts",
+  "line": 126
+ },
+ {
+  "method": "POST",
+  "path": "/projects/:id/get",
+  "router": "router",
+  "file": "server/cloud/projectRouter.ts",
+  "line": 135
+ },
+ {
+  "method": "POST",
+  "path": "/projects/:id/remove",
+  "router": "router",
+  "file": "server/cloud/projectRouter.ts",
+  "line": 145
+ },
+ {
+  "method": "POST",
+  "path": "/projects/:id/check",
+  "router": "router",
+  "file": "server/cloud/projectRouter.ts",
+  "line": 154
+ },
+ {
+  "method": "POST",
+  "path": "/projects/:id/push",
+  "router": "router",
+  "file": "server/cloud/projectRouter.ts",
+  "line": 164
+ },
+ {
+  "method": "PUT",
+  "path": "/projects/:id/account",
+  "router": "router",
+  "file": "server/cloud/projectRouter.ts",
+  "line": 173
+ },
+ {
+  "method": "POST",
+  "path": "/projects/:id/pull",
+  "router": "router",
+  "file": "server/cloud/projectRouter.ts",
+  "line": 182
+ },
+ {
+  "method": "GET",
+  "path": "/projects/:id/local",
+  "router": "router",
+  "file": "server/cloud/projectRouter.ts",
+  "line": 191
+ },
+ {
+  "method": "POST",
+  "path": "/projects/jobs/:id/resources-plan",
+  "router": "router",
+  "file": "server/cloud/projectRouter.ts",
+  "line": 199
+ },
+ {
+  "method": "POST",
+  "path": "/projects/jobs/:id/retry-resources",
+  "router": "router",
+  "file": "server/cloud/projectRouter.ts",
+  "line": 211
+ },
+ {
+  "method": "GET",
+  "path": "/",
+  "router": "router",
+  "file": "server/cloud/remoteAccessRouter.ts",
+  "line": 58
+ },
+ {
+  "method": "POST",
+  "path": "/refresh",
+  "router": "router",
+  "file": "server/cloud/remoteAccessRouter.ts",
+  "line": 62
+ },
+ {
+  "method": "POST",
+  "path": "/open-tailscale",
+  "router": "router",
+  "file": "server/cloud/remoteAccessRouter.ts",
+  "line": 66
+ },
+ {
+  "method": "POST",
+  "path": "/publish-plans",
+  "router": "router",
+  "file": "server/cloud/resourceRouter.ts",
+  "line": 79
+ },
+ {
+  "method": "POST",
+  "path": "/publish-plans/:id/run",
+  "router": "router",
+  "file": "server/cloud/resourceRouter.ts",
+  "line": 88
+ },
+ {
+  "method": "GET",
+  "path": "/sync-status",
+  "router": "router",
+  "file": "server/cloud/resourceRouter.ts",
+  "line": 97
+ },
+ {
+  "method": "POST",
+  "path": "/sync-now",
+  "router": "router",
+  "file": "server/cloud/resourceRouter.ts",
+  "line": 104
+ },
+ {
+  "method": "POST",
+  "path": "/sync-control",
+  "router": "router",
+  "file": "server/cloud/resourceRouter.ts",
+  "line": 113
+ },
+ {
+  "method": "POST",
+  "path": "/install-plans",
+  "router": "router",
+  "file": "server/cloud/resourceRouter.ts",
+  "line": 121
+ },
+ {
+  "method": "POST",
+  "path": "/install-plans/:id/run",
+  "router": "router",
+  "file": "server/cloud/resourceRouter.ts",
+  "line": 129
+ },
+ {
+  "method": "POST",
+  "path": "/downloads",
+  "router": "router",
+  "file": "server/cloud/resourceRouter.ts",
+  "line": 138
+ },
+ {
+  "method": "GET",
+  "path": "/downloads/:id/file",
+  "router": "router",
+  "file": "server/cloud/resourceRouter.ts",
+  "line": 146
+ },
+ {
+  "method": "GET",
+  "path": "/resources",
+  "router": "router",
+  "file": "server/cloud/resourceRouter.ts",
+  "line": 162
+ },
+ {
+  "method": "GET",
+  "path": "/jobs/:id",
+  "router": "router",
+  "file": "server/cloud/resourceRouter.ts",
+  "line": 176
+ },
+ {
+  "method": "POST",
+  "path": "/jobs/:id/cancel",
+  "router": "router",
+  "file": "server/cloud/resourceRouter.ts",
+  "line": 182
+ },
+ {
+  "method": "POST",
+  "path": "/jobs/:id/retry",
+  "router": "router",
+  "file": "server/cloud/resourceRouter.ts",
+  "line": 189
+ },
+ {
+  "method": "POST",
+  "path": "/installs/:id/restore",
+  "router": "router",
+  "file": "server/cloud/resourceRouter.ts",
+  "line": 197
+ },
+ {
+  "method": "GET",
+  "path": "/status",
+  "router": "router",
+  "file": "server/cloud/router.ts",
+  "line": 46
+ },
+ {
+  "method": "GET",
+  "path": "/defaults",
+  "router": "router",
+  "file": "server/cloud/router.ts",
+  "line": 48
+ },
+ {
+  "method": "GET",
+  "path": "/google/state",
+  "router": "router",
+  "file": "server/cloud/router.ts",
+  "line": 57
+ },
+ {
+  "method": "POST",
+  "path": "/connect",
+  "router": "router",
+  "file": "server/cloud/router.ts",
+  "line": 80
+ },
+ {
+  "method": "POST",
+  "path": "/google/start",
+  "router": "router",
+  "file": "server/cloud/router.ts",
+  "line": 86
+ },
+ {
+  "method": "POST",
+  "path": "/google/cancel",
+  "router": "router",
+  "file": "server/cloud/router.ts",
+  "line": 110
+ },
+ {
+  "method": "POST",
+  "path": "/account/export",
+  "router": "router",
+  "file": "server/cloud/router.ts",
+  "line": 117
+ },
+ {
+  "method": "POST",
+  "path": "/recheck",
+  "router": "router",
+  "file": "server/cloud/router.ts",
+  "line": 133
+ },
+ {
+  "method": "POST",
+  "path": "/disconnect",
+  "router": "router",
+  "file": "server/cloud/router.ts",
+  "line": 137
+ },
+ {
+  "method": "POST",
+  "path": "/revoke",
+  "router": "router",
+  "file": "server/cloud/router.ts",
+  "line": 142
+ },
+ {
+  "method": "GET",
+  "path": "/daily-review",
+  "router": "router",
+  "file": "server/dailyReview.ts",
+  "line": 136
+ },
+ {
+  "method": "POST",
+  "path": "/daily-review/:day/summary",
+  "router": "router",
+  "file": "server/dailyReview.ts",
+  "line": 145
+ },
+ {
+  "method": "GET",
+  "path": "/sessions/:id/disk",
+  "router": "router",
+  "file": "server/diskUsage.ts",
+  "line": 62
+ },
+ {
+  "method": "POST",
+  "path": "/",
+  "router": "router",
+  "file": "server/hookRouter.ts",
+  "line": 8
+ },
+ {
+  "method": "POST",
+  "path": "/hosted/logout",
+  "router": "router",
+  "file": "server/hostedAccess.ts",
+  "line": 234
+ },
+ {
+  "method": "GET",
+  "path": "/hosted/logout-receipt.js",
+  "router": "router",
+  "file": "server/hostedAccess.ts",
+  "line": 262
+ },
+ {
+  "method": "POST",
+  "path": "/hosted/admin-check",
+  "router": "router",
+  "file": "server/hostedAccess.ts",
+  "line": 271
+ },
+ {
+  "method": "GET",
+  "path": "/hosted/launch-error.js",
+  "router": "router",
+  "file": "server/hostedAccess.ts",
+  "line": 286
+ },
+ {
+  "method": "POST",
+  "path": "/hosted/launch",
+  "router": "router",
+  "file": "server/hostedAccess.ts",
+  "line": 294
+ },
+ {
+  "method": "POST",
+  "path": "/api/hosted/default-sessions",
+  "router": "router",
+  "file": "server/hostedAccess.ts",
+  "line": 351
+ },
+ {
+  "method": "GET",
+  "path": "/api/hosted/status",
+  "router": "router",
+  "file": "server/hostedAccess.ts",
+  "line": 369
+ },
+ {
+  "method": "POST",
+  "path": "/hosted/order-pairing",
+  "router": "router",
+  "file": "server/hostedPairing.ts",
+  "line": 22
+ },
+ {
+  "method": "GET",
+  "path": "/api/hosted/phones",
+  "router": "router",
+  "file": "server/hostedPairing.ts",
+  "line": 111
+ },
+ {
+  "method": "POST",
+  "path": "/api/hosted/phones/pairing",
+  "router": "router",
+  "file": "server/hostedPairing.ts",
+  "line": 114
+ },
+ {
+  "method": "POST",
+  "path": "/api/hosted/phones/:id/approve",
+  "router": "router",
+  "file": "server/hostedPairing.ts",
+  "line": 127
+ },
+ {
+  "method": "DELETE",
+  "path": "/api/hosted/phones/:id",
+  "router": "router",
+  "file": "server/hostedPairing.ts",
+  "line": 135
+ },
+ {
+  "method": "GET",
+  "path": "/api/auth/status",
+  "router": "app",
+  "file": "server/index.ts",
+  "line": 410
+ },
+ {
+  "method": "POST",
+  "path": "/api/auth/login",
+  "router": "app",
+  "file": "server/index.ts",
+  "line": 419
+ },
+ {
+  "method": "POST",
+  "path": "/api/auth/refresh",
+  "router": "app",
+  "file": "server/index.ts",
+  "line": 460
+ },
+ {
+  "method": "POST",
+  "path": "/api/auth/logout",
+  "router": "app",
+  "file": "server/index.ts",
+  "line": 482
+ },
+ {
+  "method": "GET",
+  "path": "/api/sessions",
+  "router": "app",
+  "file": "server/index.ts",
+  "line": 969
+ },
+ {
+  "method": "GET",
+  "path": "/{*splat}",
+  "router": "app",
+  "file": "server/index.ts",
+  "line": 987
+ },
+ {
+  "method": "GET",
+  "path": "/mcp/confirms",
+  "router": "router",
+  "file": "server/mcp/confirmRoutes.ts",
+  "line": 68
+ },
+ {
+  "method": "POST",
+  "path": "/mcp/confirm/:cardId",
+  "router": "router",
+  "file": "server/mcp/confirmRoutes.ts",
+  "line": 74
+ },
+ {
+  "method": "GET",
+  "path": "/mcp/centrals",
+  "router": "router",
+  "file": "server/mcp/http.ts",
+  "line": 255
+ },
+ {
+  "method": "GET",
+  "path": "/mcp/activity",
+  "router": "router",
+  "file": "server/mcp/http.ts",
+  "line": 259
+ },
+ {
+  "method": "GET",
+  "path": "/mcp/tasks",
+  "router": "router",
+  "file": "server/mcp/http.ts",
+  "line": 280
+ },
+ {
+  "method": "PUT",
+  "path": "/mcp/sessions/:id/hands-off",
+  "router": "router",
+  "file": "server/mcp/http.ts",
+  "line": 297
+ },
+ {
+  "method": "POST",
+  "path": "/",
+  "router": "router",
+  "file": "server/mcp/index.ts",
+  "line": 414
+ },
+ {
+  "method": "GET",
+  "path": "/",
+  "router": "router",
+  "file": "server/mcp/index.ts",
+  "line": 415
+ },
+ {
+  "method": "DELETE",
+  "path": "/",
+  "router": "router",
+  "file": "server/mcp/index.ts",
+  "line": 416
+ },
+ {
+  "method": "ALL",
+  "path": "/",
+  "router": "router",
+  "file": "server/mcp/index.ts",
+  "line": 417
+ },
+ {
+  "method": "GET",
+  "path": "/phone-confirms",
+  "router": "router",
+  "file": "server/mcp/phoneConfirmRoutes.ts",
+  "line": 118
+ },
+ {
+  "method": "POST",
+  "path": "/phone-confirms/:cardId",
+  "router": "router",
+  "file": "server/mcp/phoneConfirmRoutes.ts",
+  "line": 126
+ },
+ {
+  "method": "GET",
+  "path": "/central-sessions-setting",
+  "router": "router",
+  "file": "server/mcp/settingRoutes.ts",
+  "line": 30
+ },
+ {
+  "method": "PUT",
+  "path": "/central-sessions-setting",
+  "router": "router",
+  "file": "server/mcp/settingRoutes.ts",
+  "line": 35
+ },
+ {
+  "method": "POST",
+  "path": "/enroll-computer",
+  "router": "router",
+  "file": "server/mobile/computerEnrollRouter.ts",
+  "line": 78
+ },
+ {
+  "method": "GET",
+  "path": "/folders",
+  "router": "router",
+  "file": "server/mobile/folderRouter.ts",
+  "line": 23
+ },
+ {
+  "method": "POST",
+  "path": "/pairing",
+  "router": "router",
+  "file": "server/mobile/mobileRouter.ts",
+  "line": 314
+ },
+ {
+  "method": "DELETE",
+  "path": "/pairing/:codeRef",
+  "router": "router",
+  "file": "server/mobile/mobileRouter.ts",
+  "line": 378
+ },
+ {
+  "method": "GET",
+  "path": "/pairing/addresses",
+  "router": "router",
+  "file": "server/mobile/mobileRouter.ts",
+  "line": 392
+ },
+ {
+  "method": "GET",
+  "path": "/devices",
+  "router": "router",
+  "file": "server/mobile/mobileRouter.ts",
+  "line": 397
+ },
+ {
+  "method": "PUT",
+  "path": "/pairing/account-enroll",
+  "router": "router",
+  "file": "server/mobile/mobileRouter.ts",
+  "line": 416
+ },
+ {
+  "method": "POST",
+  "path": "/devices/:id/approve",
+  "router": "router",
+  "file": "server/mobile/mobileRouter.ts",
+  "line": 445
+ },
+ {
+  "method": "DELETE",
+  "path": "/devices/:id",
+  "router": "router",
+  "file": "server/mobile/mobileRouter.ts",
+  "line": 465
+ },
+ {
+  "method": "PATCH",
+  "path": "/devices/:id",
+  "router": "router",
+  "file": "server/mobile/mobileRouter.ts",
+  "line": 475
+ },
+ {
+  "method": "POST",
+  "path": "/devices/:id/sign-out",
+  "router": "router",
+  "file": "server/mobile/mobileRouter.ts",
+  "line": 490
+ },
+ {
+  "method": "GET",
+  "path": "/cloud-phones",
+  "router": "router",
+  "file": "server/mobile/mobileRouter.ts",
+  "line": 502
+ },
+ {
+  "method": "POST",
+  "path": "/cloud-phones/remove-unlinked",
+  "router": "router",
+  "file": "server/mobile/mobileRouter.ts",
+  "line": 514
+ },
+ {
+  "method": "POST",
+  "path": "/pair",
+  "router": "router",
+  "file": "server/mobile/mobileRouter.ts",
+  "line": 529
+ },
+ {
+  "method": "POST",
+  "path": "/enroll",
+  "router": "router",
+  "file": "server/mobile/mobileRouter.ts",
+  "line": 564
+ },
+ {
+  "method": "POST",
+  "path": "/challenge",
+  "router": "router",
+  "file": "server/mobile/mobileRouter.ts",
+  "line": 606
+ },
+ {
+  "method": "POST",
+  "path": "/identify",
+  "router": "router",
+  "file": "server/mobile/mobileRouter.ts",
+  "line": 620
+ },
+ {
+  "method": "POST",
+  "path": "/session",
+  "router": "router",
+  "file": "server/mobile/mobileRouter.ts",
+  "line": 651
+ },
+ {
+  "method": "POST",
+  "path": "/backend-code",
+  "router": "router",
+  "file": "server/mobile/mobileRouter.ts",
+  "line": 685
+ },
+ {
+  "method": "POST",
+  "path": "/paths",
+  "router": "router",
+  "file": "server/mobile/mobileRouter.ts",
+  "line": 719
+ },
+ {
+  "method": "POST",
+  "path": "/unpair",
+  "router": "router",
+  "file": "server/mobile/mobileRouter.ts",
+  "line": 751
+ },
+ {
+  "method": "GET",
+  "path": "/phone-cloud/status",
+  "router": "router",
+  "file": "server/mobile/phoneCloud.ts",
+  "line": 449
+ },
+ {
+  "method": "GET",
+  "path": "/phone-cloud/browse",
+  "router": "router",
+  "file": "server/mobile/phoneCloud.ts",
+  "line": 453
+ },
+ {
+  "method": "GET",
+  "path": "/phone-cloud/resources/:id/versions",
+  "router": "router",
+  "file": "server/mobile/phoneCloud.ts",
+  "line": 462
+ },
+ {
+  "method": "GET",
+  "path": "/phone-resources/library",
+  "router": "router",
+  "file": "server/mobile/phoneResourcesRouter.ts",
+  "line": 54
+ },
+ {
+  "method": "GET",
+  "path": "/phone-resources/item/:id",
+  "router": "router",
+  "file": "server/mobile/phoneResourcesRouter.ts",
+  "line": 63
+ },
+ {
+  "method": "GET",
+  "path": "/phone-resources/item/:id/file",
+  "router": "router",
+  "file": "server/mobile/phoneResourcesRouter.ts",
+  "line": 76
+ },
+ {
+  "method": "GET",
+  "path": "/phone-resources/sync",
+  "router": "router",
+  "file": "server/mobile/phoneResourcesRouter.ts",
+  "line": 90
+ },
+ {
+  "method": "GET",
+  "path": "/phone-resources/projects",
+  "router": "router",
+  "file": "server/mobile/phoneResourcesRouter.ts",
+  "line": 97
+ },
+ {
+  "method": "GET",
+  "path": "/skill-notes/favorites",
+  "router": "router",
+  "file": "server/mobile/skillNoteFavorites.ts",
+  "line": 152
+ },
+ {
+  "method": "GET",
+  "path": "/",
+  "router": "router",
+  "file": "server/projectSync/router.ts",
+  "line": 137
+ },
+ {
+  "method": "POST",
+  "path": "/devices",
+  "router": "router",
+  "file": "server/projectSync/router.ts",
+  "line": 138
+ },
+ {
+  "method": "POST",
+  "path": "/devices/:id/remove",
+  "router": "router",
+  "file": "server/projectSync/router.ts",
+  "line": 141
+ },
+ {
+  "method": "GET",
+  "path": "/devices/:id/browse",
+  "router": "router",
+  "file": "server/projectSync/router.ts",
+  "line": 145
+ },
+ {
+  "method": "POST",
+  "path": "/devices/:id/pulls",
+  "router": "router",
+  "file": "server/projectSync/router.ts",
+  "line": 155
+ },
+ {
+  "method": "GET",
+  "path": "/pulls/:id",
+  "router": "router",
+  "file": "server/projectSync/router.ts",
+  "line": 161
+ },
+ {
+  "method": "POST",
+  "path": "/pulls/:id/start",
+  "router": "router",
+  "file": "server/projectSync/router.ts",
+  "line": 164
+ },
+ {
+  "method": "POST",
+  "path": "/pulls/:id/cancel",
+  "router": "router",
+  "file": "server/projectSync/router.ts",
+  "line": 167
+ },
+ {
+  "method": "POST",
+  "path": "/pulls/:id/undo",
+  "router": "router",
+  "file": "server/projectSync/router.ts",
+  "line": 170
+ },
+ {
+  "method": "POST",
+  "path": "/links",
+  "router": "router",
+  "file": "server/projectSync/router.ts",
+  "line": 173
+ },
+ {
+  "method": "POST",
+  "path": "/links/:id/update",
+  "router": "router",
+  "file": "server/projectSync/router.ts",
+  "line": 176
+ },
+ {
+  "method": "POST",
+  "path": "/links/:id/remove",
+  "router": "router",
+  "file": "server/projectSync/router.ts",
+  "line": 179
+ },
+ {
+  "method": "POST",
+  "path": "/links/:id/compare",
+  "router": "router",
+  "file": "server/projectSync/router.ts",
+  "line": 183
+ },
+ {
+  "method": "GET",
+  "path": "/runs/:id",
+  "router": "router",
+  "file": "server/projectSync/router.ts",
+  "line": 186
+ },
+ {
+  "method": "GET",
+  "path": "/runs/:id/entries",
+  "router": "router",
+  "file": "server/projectSync/router.ts",
+  "line": 189
+ },
+ {
+  "method": "GET",
+  "path": "/runs/:id/entries/:entryId/diff",
+  "router": "router",
+  "file": "server/projectSync/router.ts",
+  "line": 198
+ },
+ {
+  "method": "POST",
+  "path": "/runs/:id/decisions",
+  "router": "router",
+  "file": "server/projectSync/router.ts",
+  "line": 201
+ },
+ {
+  "method": "POST",
+  "path": "/runs/:id/run",
+  "router": "router",
+  "file": "server/projectSync/router.ts",
+  "line": 204
+ },
+ {
+  "method": "POST",
+  "path": "/runs/:id/cancel",
+  "router": "router",
+  "file": "server/projectSync/router.ts",
+  "line": 207
+ },
+ {
+  "method": "POST",
+  "path": "/runs/:id/undo",
+  "router": "router",
+  "file": "server/projectSync/router.ts",
+  "line": 210
+ },
+ {
+  "method": "POST",
+  "path": "/plan",
+  "router": "local",
+  "file": "server/projectTransfer/router.ts",
+  "line": 85
+ },
+ {
+  "method": "POST",
+  "path": "/plan/:id/refresh",
+  "router": "local",
+  "file": "server/projectTransfer/router.ts",
+  "line": 92
+ },
+ {
+  "method": "GET",
+  "path": "/plan/:id/items",
+  "router": "local",
+  "file": "server/projectTransfer/router.ts",
+  "line": 93
+ },
+ {
+  "method": "GET",
+  "path": "/plan/:id/pack",
+  "router": "local",
+  "file": "server/projectTransfer/router.ts",
+  "line": 94
+ },
+ {
+  "method": "POST",
+  "path": "/plan/:id/move-check",
+  "router": "local",
+  "file": "server/projectTransfer/router.ts",
+  "line": 111
+ },
+ {
+  "method": "DELETE",
+  "path": "/plan/:id",
+  "router": "local",
+  "file": "server/projectTransfer/router.ts",
+  "line": 112
+ },
+ {
+  "method": "GET",
+  "path": "/moved",
+  "router": "local",
+  "file": "server/projectTransfer/router.ts",
+  "line": 113
+ },
+ {
+  "method": "POST",
+  "path": "/moved",
+  "router": "local",
+  "file": "server/projectTransfer/router.ts",
+  "line": 114
+ },
+ {
+  "method": "GET",
+  "path": "/allowed",
+  "router": "local",
+  "file": "server/projectTransfer/router.ts",
+  "line": 122
+ },
+ {
+  "method": "DELETE",
+  "path": "/allowed/:computerId",
+  "router": "local",
+  "file": "server/projectTransfer/router.ts",
+  "line": 123
+ },
+ {
+  "method": "GET",
+  "path": "/requests",
+  "router": "local",
+  "file": "server/projectTransfer/router.ts",
+  "line": 131
+ },
+ {
+  "method": "POST",
+  "path": "/requests/:id/:answer",
+  "router": "local",
+  "file": "server/projectTransfer/router.ts",
+  "line": 132
+ },
+ {
+  "method": "POST",
+  "path": "/",
+  "router": "incoming",
+  "file": "server/projectTransfer/router.ts",
+  "line": 162
+ },
+ {
+  "method": "GET",
+  "path": "/:id",
+  "router": "incoming",
+  "file": "server/projectTransfer/router.ts",
+  "line": 163
+ },
+ {
+  "method": "PUT",
+  "path": "/:id/pack",
+  "router": "incoming",
+  "file": "server/projectTransfer/router.ts",
+  "line": 164
+ },
+ {
+  "method": "POST",
+  "path": "/:id/commit",
+  "router": "incoming",
+  "file": "server/projectTransfer/router.ts",
+  "line": 169
+ },
+ {
+  "method": "DELETE",
+  "path": "/:id",
+  "router": "incoming",
+  "file": "server/projectTransfer/router.ts",
+  "line": 170
+ },
+ {
+  "method": "GET",
+  "path": "/sessions/:id/prompt/:key",
+  "router": "router",
+  "file": "server/promptRouter.ts",
+  "line": 393
+ },
+ {
+  "method": "POST",
+  "path": "/sessions/:id/prompt",
+  "router": "router",
+  "file": "server/promptRouter.ts",
+  "line": 405
+ },
+ {
+  "method": "GET",
+  "path": "/snippets",
+  "router": "router",
+  "file": "server/promptSnippets.ts",
+  "line": 177
+ },
+ {
+  "method": "POST",
+  "path": "/snippets",
+  "router": "router",
+  "file": "server/promptSnippets.ts",
+  "line": 181
+ },
+ {
+  "method": "PATCH",
+  "path": "/snippets/:id",
+  "router": "router",
+  "file": "server/promptSnippets.ts",
+  "line": 197
+ },
+ {
+  "method": "POST",
+  "path": "/snippets/:id/use",
+  "router": "router",
+  "file": "server/promptSnippets.ts",
+  "line": 205
+ },
+ {
+  "method": "DELETE",
+  "path": "/snippets/:id",
+  "router": "router",
+  "file": "server/promptSnippets.ts",
+  "line": 211
+ },
+ {
+  "method": "POST",
+  "path": "/snippets/import",
+  "router": "router",
+  "file": "server/promptSnippets.ts",
+  "line": 224
+ },
+ {
+  "method": "POST",
+  "path": "/queue-media",
+  "router": "router",
+  "file": "server/queueMediaRouter.ts",
+  "line": 71
+ },
+ {
+  "method": "GET",
+  "path": "/sessions/:id/queue/sent",
+  "router": "router",
+  "file": "server/queueSent.ts",
+  "line": 84
+ },
+ {
+  "method": "POST",
+  "path": "/sessions/:id/queue/sent",
+  "router": "router",
+  "file": "server/queueSent.ts",
+  "line": 93
+ },
+ {
+  "method": "POST",
+  "path": "/sessions/:id/requests/:requestId/answer",
+  "router": "router",
+  "file": "server/requestAnswer.ts",
+  "line": 122
+ },
+ {
+  "method": "GET",
+  "path": "/",
+  "router": "router",
+  "file": "server/resourceRouter.ts",
+  "line": 337
+ },
+ {
+  "method": "GET",
+  "path": "/usage",
+  "router": "router",
+  "file": "server/resourceRouter.ts",
+  "line": 344
+ },
+ {
+  "method": "POST",
+  "path": "/scan",
+  "router": "router",
+  "file": "server/resourceRouter.ts",
+  "line": 357
+ },
+ {
+  "method": "GET",
+  "path": "/item/:id",
+  "router": "router",
+  "file": "server/resourceRouter.ts",
+  "line": 366
+ },
+ {
+  "method": "GET",
+  "path": "/item/:id/file",
+  "router": "router",
+  "file": "server/resourceRouter.ts",
+  "line": 377
+ },
+ {
+  "method": "GET",
+  "path": "/item/:id/compare",
+  "router": "router",
+  "file": "server/resourceRouter.ts",
+  "line": 389
+ },
+ {
+  "method": "POST",
+  "path": "/item/:id/uninstall",
+  "router": "router",
+  "file": "server/resourceRouter.ts",
+  "line": 417
+ },
+ {
+  "method": "POST",
+  "path": "/trash/:trashId/restore",
+  "router": "router",
+  "file": "server/resourceRouter.ts",
+  "line": 430
+ },
+ {
+  "method": "POST",
+  "path": "/aliases",
+  "router": "router",
+  "file": "server/resourceRouter.ts",
+  "line": 446
+ },
+ {
+  "method": "DELETE",
+  "path": "/aliases",
+  "router": "router",
+  "file": "server/resourceRouter.ts",
+  "line": 469
+ },
+ {
+  "method": "GET",
+  "path": "/rooms",
+  "router": "router",
+  "file": "server/roomsRouter.ts",
+  "line": 107
+ },
+ {
+  "method": "PUT",
+  "path": "/rooms",
+  "router": "router",
+  "file": "server/roomsRouter.ts",
+  "line": 111
+ },
+ {
+  "method": "POST",
+  "path": "/rooms/ops",
+  "router": "router",
+  "file": "server/roomsRouter.ts",
+  "line": 128
+ },
+ {
+  "method": "POST",
+  "path": "/sessions/:id/interrupt",
+  "router": "router",
+  "file": "server/sessionInterruptRouter.ts",
+  "line": 59
+ },
+ {
+  "method": "POST",
+  "path": "/sessions/:id/keys",
+  "router": "router",
+  "file": "server/sessionKeysRouter.ts",
+  "line": 147
+ },
+ {
+  "method": "POST",
+  "path": "/terminals/:id/clear",
+  "router": "router",
+  "file": "server/sessionKeysRouter.ts",
+  "line": 176
+ },
+ {
+  "method": "GET",
+  "path": "/session-memory",
+  "router": "router",
+  "file": "server/sessionMemory.ts",
+  "line": 153
+ },
+ {
+  "method": "GET",
+  "path": "/session-sleep-setting",
+  "router": "router",
+  "file": "server/sessionSleep.ts",
+  "line": 202
+ },
+ {
+  "method": "PUT",
+  "path": "/session-sleep-setting",
+  "router": "router",
+  "file": "server/sessionSleep.ts",
+  "line": 206
+ },
+ {
+  "method": "POST",
+  "path": "/skill-notes/ops",
+  "router": "router",
+  "file": "server/skillNoteOpsRouter.ts",
+  "line": 184
+ },
+ {
+  "method": "POST",
+  "path": "/keep-awake/ops",
+  "router": "router",
+  "file": "server/skillNoteOpsRouter.ts",
+  "line": 199
+ },
+ {
+  "method": "POST",
+  "path": "/skill-notes/ops/:opId/result",
+  "router": "router",
+  "file": "server/skillNoteOpsRouter.ts",
+  "line": 213
+ },
+ {
+  "method": "POST",
+  "path": "/keep-awake/ops/:opId/result",
+  "router": "router",
+  "file": "server/skillNoteOpsRouter.ts",
+  "line": 214
+ },
+ {
+  "method": "GET",
+  "path": "/sessions/:id/subagents/:agentId/transcript",
+  "router": "router",
+  "file": "server/subagentTranscript.ts",
+  "line": 366
+ },
+ {
+  "method": "POST",
+  "path": "/terminal-files",
+  "router": "router",
+  "file": "server/terminalFilesRouter.ts",
+  "line": 102
+ },
+ {
+  "method": "GET",
+  "path": "/voice/memory",
+  "router": "router",
+  "file": "server/voice/memoryRouter.ts",
+  "line": 55
+ },
+ {
+  "method": "POST",
+  "path": "/voice/memory",
+  "router": "router",
+  "file": "server/voice/memoryRouter.ts",
+  "line": 60
+ },
+ {
+  "method": "POST",
+  "path": "/voice/memory/:id",
+  "router": "router",
+  "file": "server/voice/memoryRouter.ts",
+  "line": 78
+ },
+ {
+  "method": "GET",
+  "path": "/voice/status",
+  "router": "router",
+  "file": "server/voice/voiceRouter.ts",
+  "line": 190
+ },
+ {
+  "method": "POST",
+  "path": "/voice/call",
+  "router": "router",
+  "file": "server/voice/voiceRouter.ts",
+  "line": 207
+ },
+ {
+  "method": "POST",
+  "path": "/voice/dictate",
+  "router": "router",
+  "file": "server/voice/voiceRouter.ts",
+  "line": 250
+ },
+ {
+  "method": "POST",
+  "path": "/voice/call/:id/end",
+  "router": "router",
+  "file": "server/voice/voiceRouter.ts",
+  "line": 279
+ },
+ {
+  "method": "GET",
+  "path": "/voice/call/:id/progress",
+  "router": "router",
+  "file": "server/voice/voiceRouter.ts",
+  "line": 285
+ },
+ {
+  "method": "POST",
+  "path": "/voice/call/:id/attach",
+  "router": "router",
+  "file": "server/voice/voiceRouter.ts",
+  "line": 291
+ },
+ {
+  "method": "POST",
+  "path": "/voice/call/:id/skill",
+  "router": "router",
+  "file": "server/voice/voiceRouter.ts",
+  "line": 328
+ },
+ {
+  "method": "DELETE",
+  "path": "/voice/call/:id/attach/:attachId",
+  "router": "router",
+  "file": "server/voice/voiceRouter.ts",
+  "line": 339
+ },
+ {
+  "method": "GET",
+  "path": "/voice/settings",
+  "router": "router",
+  "file": "server/voice/voiceRouter.ts",
+  "line": 348
+ },
+ {
+  "method": "PUT",
+  "path": "/voice/settings",
+  "router": "router",
+  "file": "server/voice/voiceRouter.ts",
+  "line": 353
+ },
+ {
+  "method": "GET",
+  "path": "/",
+  "router": "router",
+  "file": "server/workspaceContinuation.ts",
+  "line": 106
+ },
+ {
+  "method": "PUT",
+  "path": "/",
+  "router": "router",
+  "file": "server/workspaceContinuation.ts",
+  "line": 131
+ }
+]

@@ -1,0 +1,145 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../..",
+  "unit": "server/",
+  "language": "ts",
+  "kind": "napi",
+  "crate_name": "server-rs",
+  "exports": [
+    {
+      "name": "encodeQueue",
+      "file": "server/sessionQueueCodec.ts",
+      "line": 20,
+      "params": [
+        {
+          "name": "items",
+          "ts_type": "unknown[]",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "automation",
+          "ts_type": "unknown | null",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "{ items: string; automation: string | null }",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "decodeQueueRow",
+      "file": "server/sessionQueueCodec.ts",
+      "line": 34,
+      "params": [
+        {
+          "name": "row",
+          "ts_type": "SessionQueueRow | undefined | null",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "SessionQueueRecord | null",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "nextQueueVersion",
+      "file": "server/sessionQueueCodec.ts",
+      "line": 67,
+      "params": [
+        {
+          "name": "previous",
+          "ts_type": "number | null | undefined",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "now",
+          "ts_type": "number",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "number",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "isStaleQueueWrite",
+      "file": "server/sessionQueueCodec.ts",
+      "line": 72,
+      "params": [
+        {
+          "name": "stored",
+          "ts_type": "number | null | undefined",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "base",
+          "ts_type": "number | null | undefined",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "appendPausedItem",
+      "file": "server/sessionQueueCodec.ts",
+      "line": 77,
+      "params": [
+        {
+          "name": "items",
+          "ts_type": "readonly unknown[]",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "sessionId",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "text",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "now",
+          "ts_type": "number",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "images",
+          "ts_type": "ReadonlyArray<{ name: string; dataUrl: string }>",
+          "optional": true,
+          "rest": false
+        }
+      ],
+      "returns": "unknown[]",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": [],
+  "end_state": "scaffold"
+}

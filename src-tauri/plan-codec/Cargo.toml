@@ -1,0 +1,10 @@
+[package]
+name = "liteplus-plan-codec"
+description = "AASC Lite Plus: the gated port of server/planUsageCodec.ts, without its Node bindings"
+version.workspace = true
+edition = "2024"
+license.workspace = true
+
+[dependencies]
+serde = "1"
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }

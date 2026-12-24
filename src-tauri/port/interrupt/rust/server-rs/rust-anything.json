@@ -1,0 +1,74 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../..",
+  "unit": "server/",
+  "language": "ts",
+  "kind": "napi",
+  "crate_name": "server-rs",
+  "exports": [
+    {
+      "name": "matchFault",
+      "file": "server/interruptionDetector.ts",
+      "line": 50,
+      "params": [
+        {
+          "name": "text",
+          "ts_type": "string | null | undefined",
+          "optional": false,
+          "rest": false
+        }
+      ],
+      "returns": "FaultMatch | null",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    },
+    {
+      "name": "scanChunk",
+      "file": "server/interruptionDetector.ts",
+      "line": 77,
+      "params": [
+        {
+          "name": "terminalId",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "chunk",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false
+        },
+        {
+          "name": "now",
+          "ts_type": "number",
+          "optional": true,
+          "rest": false
+        }
+      ],
+      "returns": "FaultMatch | null",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false
+    }
+  ],
+  "classes": [],
+  "js_only": [
+    {
+      "name": "clearFaultState",
+      "file": "server/interruptionDetector.ts",
+      "line": 111,
+      "reason": "returns nothing: the recording only compares return values, so a port that does nothing would pass"
+    },
+    {
+      "name": "resetFaultStates",
+      "file": "server/interruptionDetector.ts",
+      "line": 116,
+      "reason": "returns nothing: the recording only compares return values, so a port that does nothing would pass"
+    }
+  ],
+  "end_state": "scaffold"
+}
