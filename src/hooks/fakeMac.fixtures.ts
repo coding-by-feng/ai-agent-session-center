@@ -55,6 +55,8 @@ export function createFakeMac() {
     prompts,
     /** False: what is typed stays `sending` until the test ends it. */
     agentTakes: true,
+    /** How long its answer to an ask is on its way. */
+    answerAfter: 0,
     /** How it refuses every item, or every prompt, while set. */
     refusal: null as Refusal | null,
     promptRefusal: null as Refusal | null,
@@ -66,6 +68,10 @@ export function createFakeMac() {
     change(sessionId: string, items: QueueItem[], by: string | null = null) {
       rows.set(sessionId, { items, updatedAt: ++version });
       useQueueStore.getState().applyRemoteQueue(sessionId, items, null, by, version);
+    },
+    /** The queue changed there, and this window hasn't heard. */
+    changeUnheard(sessionId: string, items: QueueItem[]) {
+      rows.set(sessionId, { items, updatedAt: ++version });
     },
     /** A person's Send, from a window or phone that isn't this one. */
     personSends(sessionId: string, itemId: number) {
@@ -100,7 +106,15 @@ export function createFakeMac() {
       if (row.updatedAt !== body.baseUpdatedAt) {
         return answer({ code: 'stale', queue: { items: row.items, automation: null, updatedAt: row.updatedAt } }, 409);
       }
-      asked.push({ sessionId, itemId, text: getActiveStep(item).text, enter: body.enter, released: body.released === true, at: Date.now() });
+      const { text } = getActiveStep(item);
+      // Nothing to type: it moves on, as after any step that was taken.
+      if (text === '') {
+        const prevUpdatedAt = row.updatedAt;
+        const next = afterSend(item, 'taken');
+        mac.change(sessionId, next ? row.items.map((it) => (it === item ? next : it)) : row.items.filter((it) => it !== item));
+        return answer({ success: true, data: { change: { sessionId, itemId, send: null, updatedAt: version, prevUpdatedAt } } }, 202);
+      }
+      asked.push({ sessionId, itemId, text, enter: body.enter, released: body.released === true, at: Date.now() });
       const send = sending();
       rows.set(sessionId, { items: row.items.map((it) => (it === item ? { ...it, send } : it)), updatedAt: ++version });
       if (mac.agentTakes) setTimeout(() => mac.end('taken'), AGENT_TAKES_MS);
@@ -111,7 +125,11 @@ export function createFakeMac() {
       const [, sessionId = '', rest = ''] = /^\/api\/sessions\/([^/]+)\/(.*)$/.exec(url) ?? [];
       const body = init?.body ? JSON.parse(String(init.body)) : {};
       const itemId = /^queue\/items\/(\d+)\/send$/.exec(rest)?.[1];
-      if (itemId) return mac.send(sessionId, Number(itemId), body);
+      if (itemId) {
+        const reply = mac.send(sessionId, Number(itemId), body);
+        if (mac.answerAfter > 0) await new Promise((resolve) => setTimeout(resolve, mac.answerAfter));
+        return reply;
+      }
       if (rest === 'prompt') {
         if (mac.promptRefusal) return answer(mac.promptRefusal.body, mac.promptRefusal.status);
         prompts.push({ sessionId, text: body.text });

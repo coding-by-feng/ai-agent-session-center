@@ -68,7 +68,7 @@ export async function requestAgentSwitch(sessionId: string, to: AgentKind): Prom
   if (!reply.prompt) return { ok: true, resumed: !!reply.resumed, promptSent: false };
   // Loaded on use: lib/chat is phone-only and must stay out of the desktop entry chunk (phoneChunkBoundary.test.ts).
   const text = reply.prompt;
-  const sent = await import('@/lib/chat/promptApi')
+  const sent = await import('@/lib/promptApi')
     .then(({ sendPrompt }) => sendPrompt(sessionId, { text, mode: 'now' }))
     .catch(() => null);
   return { ok: true, resumed: !!reply.resumed, promptSent: !!sent && sent.ok };

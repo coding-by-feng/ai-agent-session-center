@@ -1,0 +1,172 @@
+/* What happened to a queued prompt, and what can be done with it (QueueItemActions.tsx, Dec 24 2026). Every size comes
+   from `--queue-target`: 32px in a card, 24px in a List row, 44px under a finger. */
+.foot {
+  --queue-target: 32px;
+  min-width: 0;
+  /* 8px above, with the 6px a card leaves between its parts. */
+  margin-top: 2px;
+}
+
+.status {
+  margin: 0 0 8px;
+  color: var(--text-secondary);
+  font: 600 13px/1.4 var(--ui-face);
+  overflow-wrap: break-word;
+}
+.status[data-tone='warning'] {
+  color: var(--warning-text);
+}
+.status[data-tone='error'] {
+  color: var(--error-text);
+}
+
+/* The whole prompt stands out while it waits for the person. */
+[data-queue-item]:has(.status:is([data-tone='warning'], [data-tone='error'])) {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--accent-orange) 10%, var(--bg-card));
+  outline: 1px solid color-mix(in srgb, var(--accent-orange) 55%, transparent);
+  /* Inside the box: a phone's list ends where its rows do. */
+  outline-offset: -1px;
+}
+/* A switched-off prompt is faded; what happened to it must still be read. */
+[data-queue-item]:has(.foot[data-noted]) {
+  opacity: 1;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.icons {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.send {
+  flex: none;
+  min-height: var(--queue-target);
+  padding: 0 14px;
+  border: 1px solid var(--accent-cyan);
+  border-radius: min(8px, var(--ui-radius));
+  background: transparent;
+  color: var(--accent-text);
+  font: 600 13px/1 var(--ui-face);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.send:hover:not([aria-disabled]) {
+  background: var(--bg-accent);
+}
+.send:active:not([aria-disabled]) {
+  background: var(--bg-accent-strong);
+}
+.send:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+.send[aria-disabled] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.send[aria-busy] {
+  cursor: progress;
+}
+.send[data-filled] {
+  border-color: var(--action-bg);
+  background: var(--action-bg);
+  color: var(--on-action);
+}
+.send[data-filled]:hover:not([aria-disabled]) {
+  background: color-mix(in srgb, var(--action-bg) 88%, var(--on-action));
+}
+.send[data-filled]:active:not([aria-disabled]) {
+  background: color-mix(in srgb, var(--action-bg) 76%, var(--on-action));
+}
+
+/* The shared icon button, in this row's size (`.actions .icon` outranks its own). */
+.actions .icon {
+  width: var(--queue-target);
+  height: var(--queue-target);
+}
+.actions .icon svg {
+  width: 16px;
+  height: 16px;
+}
+.actions .delete {
+  margin-left: 8px;
+  /* Not --accent-red: on the tinted card of the dark themes it falls under 3:1. */
+  color: var(--error-text);
+}
+
+/* ---- A List row: its buttons end the line, or, once it says something, make a second one ---- */
+.foot[data-layout='line'] {
+  --queue-target: 24px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 8px;
+  /* An unfolded prompt sends them to a line of their own (`.queueItemExpanded`). */
+  margin: 0 0 0 auto;
+}
+.foot[data-layout='line'][data-noted] {
+  flex: 1 1 100%;
+  justify-content: space-between;
+}
+.foot[data-layout='line'] .status {
+  margin: 0;
+}
+.foot[data-layout='line'] .send {
+  padding: 0 8px;
+  font-size: 12px;
+}
+.foot[data-layout='line'] .icon svg {
+  width: 14px;
+  height: 14px;
+}
+[data-queue-item]:has(.foot[data-layout='line'][data-noted]) {
+  flex-wrap: wrap;
+}
+
+/* A mouse finds them by pointing, the keyboard by the row's switch. A finger has neither, so there they always show:
+   what a tap uncovers would move the row under it. An open menu keeps its button. */
+@media (hover: hover) {
+  .foot[data-layout='line']:not([data-noted]) {
+    display: none;
+  }
+  [data-queue-item]:is(:hover, :focus-within) .foot[data-layout='line'],
+  .foot[data-layout='line']:has(.actions [aria-expanded='true']) {
+    display: flex;
+  }
+}
+
+/* ---- A phone ---- */
+.foot[data-layout='touch'] {
+  --queue-target: 44px;
+  flex: 1 1 100%;
+  margin-top: 0;
+}
+/* 44px targets bring their own air. */
+.foot[data-layout='touch'] .icons {
+  gap: 0;
+}
+.foot[data-layout='touch'] .icon::before {
+  inset: 4px;
+}
+
+@media (pointer: coarse) {
+  .foot,
+  .foot[data-layout='line'] {
+    --queue-target: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .send {
+    transition: background-color 150ms ease;
+  }
+}

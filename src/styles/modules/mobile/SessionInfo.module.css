@@ -38,7 +38,7 @@
    PhoneDress's `.dress` (the phone font, no tracking or forced capitals), which the
    queue editor a phone opens full screen wears too (Oct 23 2026). */
 /* The phone's font sets wider than the desktop's mono: 2px less side padding keeps a
-   queue row's five actions (⚡ NOW · EDIT · MOVE · DEL · ⋯) on one line at 360px. */
+   queue row's five buttons (Send again · Edit · Move · More · Delete) on one line at 360px. */
 .tab.tab :global(button) {
   padding-inline: min(10px, var(--ph-space-3));
 }

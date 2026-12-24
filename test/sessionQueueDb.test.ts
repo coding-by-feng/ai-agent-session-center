@@ -140,13 +140,40 @@ describe('session_queues table (live SQLite)', () => {
     expect(db.getSessionQueue(SID2)).toEqual({ sessionId: SID2, items: [{ id: 1 }], automation: { autoSend: false }, updatedAt });
   });
 
-  it('a queue already stored under the new id stays, and the old one is kept', (ctx) => {
+  it('joins the queue already stored under the new id, as every window does, and says so', (ctx) => {
     if (!db) return ctx.skip();
+    const before = db.upsertSessionQueue(SID2, [{ id: 2, position: 0 }, { id: 3, position: 1, text: 'as it was' }], { autoSend: false });
+    db.upsertSessionQueue(SID, [{ id: 3, position: 0, text: 'edited since' }, { id: 1, position: 1 }], { autoSend: true });
+    const joined = db.migrateSessionId(SID, SID2);
+    expect(joined).toEqual({
+      sessionId: SID2,
+      items: [{ id: 2, position: 0 }, { id: 3, position: 1, text: 'edited since' }, { id: 1, position: 2 }],
+      automation: { autoSend: false },
+      updatedAt: expect.any(Number),
+    });
+    // Another list than either window copy: a save built on one of them is refused, and merged.
+    expect(joined!.updatedAt).toBeGreaterThan(before.updatedAt);
+    expect(db.getSessionQueue(SID2)).toEqual(joined);
+    expect(db.getSessionQueue(SID)).toBeNull();
+  });
+
+  it('tells the queue the new id had when the old one had none, and nothing when the new id had none', (ctx) => {
+    if (!db) return ctx.skip();
+    const there = db.upsertSessionQueue(SID2, [{ id: 2 }], null);
+    expect(db.migrateSessionId(SID, SID2)).toEqual(there);
+    db.deleteSessionQueue(SID2);
     db.upsertSessionQueue(SID, [{ id: 1 }], null);
-    db.upsertSessionQueue(SID2, [{ id: 2 }], null);
-    db.migrateSessionId(SID, SID2);
-    expect(db.getSessionQueue(SID2)!.items).toEqual([{ id: 2 }]);
-    expect(db.getSessionQueue(SID)!.items).toEqual([{ id: 1 }]);
+    expect(db.migrateSessionId(SID, SID2)).toBeNull();
+    expect(db.getSessionQueue(SID2)!.items).toEqual([{ id: 1 }]);
+  });
+
+  it('puts a restored queue under its new card and drops the copies it came from, in one step', (ctx) => {
+    if (!db) return ctx.skip();
+    db.upsertSessionQueue(SID, [{ id: 1 }, { id: 2 }], null);
+    const record = db.replaceSessionQueue(SID2, [SID, 'never-heard-of', SID2], [{ id: 2 }], { autoSend: false });
+    expect(record).toEqual({ sessionId: SID2, items: [{ id: 2 }], automation: { autoSend: false }, updatedAt: expect.any(Number) });
+    expect(db.getSessionQueue(SID2)).toEqual(record);
+    expect(db.getSessionQueue(SID)).toBeNull();
   });
 
   it('finds the queues with a prompt that was being sent when AASC stopped', (ctx) => {

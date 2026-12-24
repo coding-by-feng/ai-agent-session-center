@@ -14,10 +14,6 @@ import { DICTATION_EVENT, DICTATION_HANDLER } from '@/lib/phoneDictation';
 import { settleLazy } from '@/__tests__/settleLazy';
 import type { Session } from '@/types';
 
-vi.mock('@/lib/terminalSend', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/terminalSend')>()),
-  sendPromptToTerminal: vi.fn(async () => true),
-}));
 const platform = vi.hoisted(() => ({ isMobile: true }));
 vi.mock('@/lib/platform', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/platform')>()),

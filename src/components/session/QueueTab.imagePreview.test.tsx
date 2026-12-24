@@ -7,16 +7,11 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 
 import QueueTab from './QueueTab';
-import { sendPromptToTerminal } from '@/lib/terminalSend';
 import { useQueueStore } from '@/stores/queueStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useUiStore } from '@/stores/uiStore';
 import type { Session } from '@/types';
 
-vi.mock('@/lib/terminalSend', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/terminalSend')>()),
-  sendPromptToTerminal: vi.fn(async () => true),
-}));
 vi.mock('./QueueItemEditModal', () => ({ default: () => null }));
 vi.mock('./QueueHistorySheet', () => ({ default: () => null }));
 vi.mock('./LoopExcludeWindowsModal', () => ({ default: () => null }));
@@ -67,7 +62,6 @@ describe('queued item thumbnails', () => {
     useQueueStore.setState({
       queues: new Map([['s1', [{ id: 7, sessionId: 's1', text: 'check the layout', position: 0, createdAt: 1, images: [QUEUED] }]]]),
     });
-    vi.mocked(sendPromptToTerminal).mockClear();
   });
 
   for (const mode of ['list', 'card'] as const) {
@@ -77,7 +71,7 @@ describe('queued item thumbnails', () => {
       fireEvent.click(screen.getByRole('button', { name: 'View queued.png' }));
       const dialog = screen.getByRole('dialog', { name: 'queued.png' });
       expect(dialog.querySelector('img')?.getAttribute('src')).toBe(QUEUED.dataUrl);
-      expect(sendPromptToTerminal).not.toHaveBeenCalled();
+      expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/send'))).toEqual([]);
       fireEvent.click(screen.getByRole('button', { name: 'Close preview' }));
       expect(screen.queryByRole('dialog', { name: 'queued.png' })).toBeNull();
       expect(useQueueStore.getState().queues.get('s1')).toHaveLength(1);

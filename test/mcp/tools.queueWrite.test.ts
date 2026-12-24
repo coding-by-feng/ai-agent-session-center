@@ -311,7 +311,7 @@ describe('queue_set_item_schedule', () => {
 });
 
 // ---------------------------------------------------------------------------
-// ⚡ NOW and the window
+// Starting a prompt now, and the window
 // ---------------------------------------------------------------------------
 
 describe('queue_fire_now', () => {

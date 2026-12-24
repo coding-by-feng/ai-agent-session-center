@@ -3,7 +3,7 @@
 //
 // A queued prompt that is turned on, auto-send, auto-enter and the auto-resume watchdog make the AASC window type into a
 // session without anyone asking. That is how a central could get work done in a person's session while nobody watches,
-// so a central may not turn any of them ON, nor ⚡ NOW a prompt (it would run at once), in a session it did not open.
+// so a central may not turn any of them ON, nor start a prompt now (`queue_fire_now`), in a session it did not open.
 // Turning one OFF, pausing, and every change that starts no send stay allowed.
 //
 // Rulings 43, 52 and 53 close the side doors to the same thing. The window sends a prompt that is on by itself, so

@@ -23,7 +23,7 @@ let writes: string[];
 let session: PromptSessionView;
 /** The program in front: the agent itself, or ssh/tmux carrying it, or a shell. */
 let front: 'agent' | 'carrier' | 'shell';
-let behind: Array<'agent' | 'shell' | 'unclear'>;
+let behind: Array<'agent' | 'shell' | 'unclear' | 'unread'>;
 let box: string;
 let covered: boolean;
 let readable: boolean;
@@ -111,29 +111,35 @@ describe('an agent behind ssh or tmux', () => {
     expect(sent.result).toEqual({ outcome: 'stopped', typed: false, why: 'no-agent' });
   });
 
-  it('for a phone: waits until it shows, then types', async () => {
+  it.each(['seen', 'likely'] as const)('waits until it shows, then types (%s)', async (how) => {
     behind = ['unclear', 'unclear', 'agent'];
-    track(sender().submit(req({ behind: 'seen' })));
+    track(sender().submit(req({ behind: how })));
     await pass(400);
     expect(writes).toEqual([]);
     await pass(SENT);
     expect(writes).toEqual(['go on', '\r']);
   });
 
-  it('for a phone: gives up when it never shows', async () => {
+  it.each(['seen', 'likely'] as const)('gives up when it never shows: a shell may hide behind a prompt AASC doesn’t know (%s)', async (how) => {
     behind = ['unclear'];
-    const sent = track<PromptResult>(sender().submit(req({ behind: 'seen' })));
+    const sent = track<PromptResult>(sender().submit(req({ behind: how })));
     await pass(BEHIND_WAIT_MS + 600);
     expect(writes).toEqual([]);
     expect(sent.result).toEqual({ outcome: 'stopped', typed: false, why: 'no-agent' });
   });
 
-  it('for this Mac: a screen that can’t be read is no reason to stop', async () => {
-    behind = ['unclear'];
+  it('one whose screen AASC doesn’t know gets it from this Mac, never from a phone', async () => {
+    behind = ['unread'];
     readable = false;
     track(sender().submit(req({ behind: 'likely' })));
     await pass(SENT);
     expect(writes).toEqual(['go on', '\r']);
+
+    writes = [];
+    const phone = track<PromptResult>(sender().submit(req({ behind: 'seen' })));
+    await pass(BEHIND_WAIT_MS + 600);
+    expect(writes).toEqual([]);
+    expect(phone.result).toMatchObject({ outcome: 'stopped', why: 'no-agent' });
   });
 
   it('presses no Enter once ssh ended and the shell is in front', async () => {

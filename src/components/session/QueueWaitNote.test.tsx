@@ -13,14 +13,16 @@ vi.mock('@/lib/deviceIdentity', async (orig) => ({
 
 import QueueWaitNote from './QueueWaitNote';
 import { usePresenceStore } from '@/stores/presenceStore';
+import { useQueueBlockStore } from '@/stores/queueBlockStore';
 
 const props = {
-  items: [{ type: 'once', disabled: false }, { type: 'once', disabled: true }],
+  sessionId: 's1',
+  items: [{ id: 1, type: 'once' as const, disabled: false }, { id: 2, type: 'once' as const, disabled: true }],
   autoSend: true,
   automationPaused: false,
   held: false,
   sessionStatus: 'working',
-  cliName: 'Claude',
+  agent: 'Claude',
   phone: true,
 };
 
@@ -28,6 +30,14 @@ describe('QueueWaitNote', () => {
   beforeEach(() => {
     native.app = false;
     usePresenceStore.setState({ received: true, workspaceWriter: 'mac-1' } as never);
+    useQueueBlockStore.setState({ blocks: new Map() });
+  });
+
+  it('says why the Mac wouldn’t send this session’s next prompt', () => {
+    useQueueBlockStore.setState({ blocks: new Map([['s1', { itemId: 1, why: 'no-agent' }], ['s2', { itemId: 1, why: 'failed' }]]) });
+    render(<QueueWaitNote {...props} sessionStatus="idle" />);
+    expect(screen.getByTestId('queue-wait-note')).toHaveAttribute('data-kind', 'refused');
+    expect(screen.getByRole('status')).toHaveTextContent('Claude isn’t running in this session’s terminal');
   });
 
   it('says the next prompt waits for the turn to end', () => {

@@ -9,13 +9,14 @@
  * store (the photos in it are over what one queue may save) is no reason to hold it back: the item itself goes along.
  */
 import {
-  DEFAULT_AUTOMATION, useQueueStore, type QueueAutomationConfig, type QueueItem, type QueueItemMark, type QueueItemSend,
+  queueIdNow, useQueueStore, type QueueAutomationConfig, type QueueItem, type QueueItemMark, type QueueItemSend,
 } from '@/stores/queueStore';
 import { withMark } from '@/lib/queueMerge';
+import { stepOf } from '@/lib/queueStep';
 
 /** Why the Mac didn't take the item. Nothing was typed; it stays in the queue as it was (`photo`: marked). */
 export type SendRefusal =
-  | 'question' | 'no-agent' | 'not-ready' | 'busy' | 'photo' | 'too-large'
+  | 'question' | 'no-agent' | 'not-ready' | 'busy' | 'photo' | 'too-large' | 'too-long'
   | 'rate-limited' | 'not-recognised' | 'old-server' | 'unreachable' | 'failed';
 
 export type SendAnswer =
@@ -48,6 +49,7 @@ export function refusalWords(why: SendRefusal, agent = 'The agent'): string {
     case 'busy': return 'Another prompt is being typed here. Try again in a moment';
     case 'photo': return PHOTO_WORDS;
     case 'too-large': return 'This prompt’s photos are too large to send. Remove some';
+    case 'too-long': return 'This prompt is too long to send. Split it into parts';
     case 'rate-limited': return 'Too many prompts from this device. Wait a moment';
     case 'not-recognised': return 'The Mac didn’t recognise this device. Reload the page and try again';
     case 'old-server': return 'That computer runs an older AASC. Update it to send queued prompts';
@@ -78,7 +80,10 @@ const BY_CODE: Readonly<Record<string, SendRefusal>> = {
   busy: 'busy',
   photo: 'photo',
   too_large: 'too-large',
+  too_long: 'too-long',
   rate_limited: 'rate-limited',
+  // A paired phone's own limit (server/mobile/phoneProfile.ts).
+  PHONE_PROMPT_LIMIT: 'rate-limited',
   control_held: 'not-recognised',
 };
 
@@ -123,11 +128,13 @@ export async function askMacToSend(sessionId: string, itemId: number, ask: SendA
   const store = useQueueStore.getState();
   const saved = await orLate(store.saveNow(sessionId), { state: 'unreachable' }, SEND_ANSWER_TIMEOUT_MS);
   if (saved.state === 'unreachable') return refused('unreachable');
-  const list = useQueueStore.getState().queues.get(sessionId) ?? [];
+  // The session can take another id (a /clear) while either answer is on its way.
+  const idNow = () => queueIdNow(sessionId);
+  const list = useQueueStore.getState().queues.get(idNow()) ?? [];
   const item = list.find((it) => it.id === itemId);
   if (!item || (ask.pickedFrom && list !== ask.pickedFrom)) return { state: 'changed' };
 
-  const answer = await post(sessionId, itemId, {
+  const answer = await post(idNow(), itemId, {
     enter: ask.enter,
     ...(ask.released ? { released: true } : {}),
     ...(saved.state === 'held' ? { baseUpdatedAt: saved.version } : { item: withMark(item, null) }),
@@ -138,7 +145,7 @@ export async function askMacToSend(sessionId: string, itemId: number, ask: SendA
   if (status === 202 && reply?.data?.change) {
     const { change } = reply.data;
     if (!change.send) {
-      await store.pullQueue(sessionId);
+      await store.pullQueue(idNow());
       return { state: 'passed' };
     }
     store.applyRemoteItem(change);
@@ -147,13 +154,13 @@ export async function askMacToSend(sessionId: string, itemId: number, ask: SendA
   const code = typeof reply?.code === 'string' ? reply.code : '';
   if (code === 'stale' && Array.isArray(reply?.queue?.items) && typeof reply.queue.updatedAt === 'number') {
     const { items, automation, updatedAt } = reply.queue;
-    store.applyRemoteQueue(sessionId, items as QueueItem[], (automation ?? null) as QueueAutomationConfig | null, null, updatedAt);
+    store.applyRemoteQueue(idNow(), items as QueueItem[], (automation ?? null) as QueueAutomationConfig | null, null, updatedAt);
     return { state: 'changed' };
   }
   if (code === 'item_gone') {
     // The Mac had one this window handed over before, and the agent took it.
-    if (saved.state === 'too-large') store.remove(sessionId, itemId);
-    else await store.pullQueue(sessionId);
+    if (saved.state === 'too-large') store.remove(idNow(), itemId);
+    else await store.pullQueue(idNow());
     return { state: 'changed' };
   }
   if (code === 'photo' && reply?.change) store.applyRemoteItem(reply.change);
@@ -164,11 +171,16 @@ export async function askMacToSend(sessionId: string, itemId: number, ask: SendA
 
 /**
  * A person's Send. They chose the prompt, so a queue that changed meanwhile is no reason to refuse while the prompt is
- * still in it: it is asked for once more, on the queue as it is now.
+ * still in it, at the step they saw: it is asked for once more, on the queue as it is now.
  */
-export async function sendQueuedNow(sessionId: string, itemId: number): Promise<SendAnswer> {
-  const enter = (useQueueStore.getState().automation.get(sessionId) ?? DEFAULT_AUTOMATION).autoEnter;
-  const first = await askMacToSend(sessionId, itemId, { enter });
-  const there = useQueueStore.getState().queues.get(sessionId)?.some((it) => it.id === itemId);
-  return first.state === 'changed' && there ? askMacToSend(sessionId, itemId, { enter }) : first;
+export async function sendQueuedNow(sessionId: string, itemId: number, ask: Pick<SendAsk, 'enter' | 'released'>): Promise<SendAnswer> {
+  const { enter, released } = ask;
+  const step = (): string | null => {
+    const item = useQueueStore.getState().queues.get(queueIdNow(sessionId))?.find((it) => it.id === itemId);
+    return item ? stepOf(item) : null;
+  };
+  const chosen = step();
+  const first = await askMacToSend(sessionId, itemId, { enter, released });
+  if (first.state !== 'changed' || chosen === null || step() !== chosen) return first;
+  return askMacToSend(queueIdNow(sessionId), itemId, { enter, released });
 }

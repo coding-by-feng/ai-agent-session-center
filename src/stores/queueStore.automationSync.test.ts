@@ -103,6 +103,16 @@ describe('a switch the person flipped while a central writes the queue', () => {
     expect(lastPut('s1')?.automation?.autoResume).toBe(false);
   });
 
+  it('a flip in a window that was never told the switches keeps, beside the ones the Mac has', async () => {
+    const store = await openWindow();
+    const onMac = { ...store.getState().getAutomation('s1'), paused: true, autoResume: false };
+    store.getState().setAutoSend('s1', false);
+    store.getState().applyRemoteQueue('s1', [mk(1)], clone(onMac), null); // the Mac refused the save: it has a queue
+    await pushOut();
+    expect(lastPut('s1')).toMatchObject({ automation: { autoSend: false, paused: true, autoResume: false } });
+    expect(ids(lastPut('s1')?.items)).toEqual([1]);
+  });
+
   it("a central's queue_pause during a pending autoEnter flip keeps both", async () => {
     const store = await openWindow();
     const stored = { ...store.getState().getAutomation('s1'), autoEnter: true };

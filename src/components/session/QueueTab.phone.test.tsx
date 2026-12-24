@@ -3,14 +3,14 @@
  *
  * `useIsMobile()` is pinned per test. What is pinned here is the phone's
  * contract, not its pixels: the QUEUE tab never folds, every row carries its
- * controls (no hover reveal), DEL asks first, MOVE is a sheet, a press and hold
+ * controls (no hover reveal), Delete asks first, Move is a sheet, a press and hold
  * reorders — with real touch pointer moves — and a quick swipe does not.
  * The pixels are checked in the phone harness (scratch/phone-harness).
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import QueueTab from './QueueTab';
@@ -19,12 +19,7 @@ import { useQueueStore, type QueueItem } from '@/stores/queueStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useUiStore } from '@/stores/uiStore';
 import type { Session } from '@/types';
-import { sendPromptToTerminal } from '@/lib/terminalSend';
-
-vi.mock('@/lib/terminalSend', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/terminalSend')>()),
-  sendPromptToTerminal: vi.fn(async () => true),
-}));
+import { createFakeMac } from '@/hooks/fakeMac.fixtures';
 
 const platform = vi.hoisted(() => ({ isMobile: true }));
 vi.mock('@/lib/platform', async (importOriginal) => ({
@@ -51,7 +46,17 @@ function seed(texts: string[]) {
 
 const order = () => (useQueueStore.getState().queues.get('s1') ?? []).map((i) => i.text);
 const rows = () => Array.from(document.querySelectorAll<HTMLElement>('[data-queue-item]'));
-const renderTab = () => render(<QueueTab sessionId="s1" sessionStatus="waiting" terminalId="term-1" fullHeight />);
+const renderTab = (sessionId = 's1') => render(<QueueTab sessionId={sessionId} sessionStatus="waiting" terminalId="term-1" fullHeight />);
+
+/** A session of its own with Auto-Enter off, on a pretend Mac: the queue store remembers what a session's Mac held. */
+function macHolding(sessionId: string, text: string) {
+  const mac = createFakeMac();
+  vi.stubGlobal('fetch', mac.fetch);
+  mac.change(sessionId, [{ ...item(1, text, 0), sessionId }]);
+  useQueueStore.getState().setAutoEnter(sessionId, false);
+  return mac;
+}
+afterEach(() => vi.unstubAllGlobals());
 
 beforeEach(() => {
   platform.isMobile = true;
@@ -90,27 +95,24 @@ describe('QueueTab on a phone — the QUEUE tab is the queue', () => {
     expect(screen.getByRole('button', { name: /Auto-send/ })).toHaveTextContent(/off/i);
   });
 
-  it("SEND on a phone submits the prompt even when the session's Auto-Enter was turned off on the Mac", async () => {
-    useQueueStore.getState().setAutoEnter('s1', false);
-    renderTab();
-    await userEvent.setup().click(within(rows()[0]).getByRole('button', { name: /^SEND$/ }));
-    expect(vi.mocked(sendPromptToTerminal)).toHaveBeenCalledWith('term-1', 'first', true, expect.any(Number));
+  it("Send on a phone presses Enter even when the session's Auto-Enter was turned off on the Mac", async () => {
+    const mac = macHolding('ph-send', 'first');
+    renderTab('ph-send');
+    await userEvent.setup().click(within(rows()[0]).getByRole('button', { name: 'Send prompt 1' }));
+    await waitFor(() => expect(mac.asked).toMatchObject([{ sessionId: 'ph-send', text: 'first', enter: true }]));
     // The shared flag is the Mac's to change: the phone never flips it.
-    expect(useQueueStore.getState().automation.get('s1')?.autoEnter).toBe(false);
+    expect(useQueueStore.getState().automation.get('ph-send')?.autoEnter).toBe(false);
   });
 
-  it('every row carries SEND, EDIT, MOVE, DEL and More; ▲ ▼ ★ live in the More sheet', () => {
+  it('every row shows its buttons without hover: Send, Edit, Move, More and Delete; the rest is in the More sheet', () => {
     renderTab();
-    const first = within(rows()[0]);
-    for (const name of [/^SEND$/, /^EDIT$/, /^MOVE$/, /Delete prompt 1/, /More for prompt 1/]) {
-      expect(first.getByRole('button', { name })).toBeInTheDocument();
-    }
-    expect(first.queryByRole('button', { name: 'Move up' })).toBeNull();
-    expect(first.queryByRole('button', { name: 'Toggle favorite' })).toBeNull();
+    const names = within(rows()[0]).getAllByRole('button').map((b) => b.getAttribute('aria-label'));
+    expect(names.slice(-5)).toEqual(['Send prompt 1', 'Edit prompt 1', 'Move prompt 1 to another session', 'More for prompt 1', 'Delete prompt 1']);
+    expect(rows()[0].querySelector('[data-layout="touch"]')).not.toBeNull();
   });
 });
 
-describe('QueueTab on a phone — DEL asks first', () => {
+describe('QueueTab on a phone — Delete asks first', () => {
   it('Cancel keeps the prompt; Delete removes it', async () => {
     const user = userEvent.setup();
     renderTab();
@@ -130,7 +132,7 @@ describe('QueueTab on a phone — DEL asks first', () => {
   });
 });
 
-describe('QueueTab on a phone — More and MOVE are sheets', () => {
+describe('QueueTab on a phone — More and Move are sheets', () => {
   it('More moves a prompt up, and to the top, staying open on it', async () => {
     const user = userEvent.setup();
     renderTab();
@@ -145,10 +147,10 @@ describe('QueueTab on a phone — More and MOVE are sheets', () => {
     expect(screen.getByRole('button', { name: /Move up/ })).toBeDisabled();
   });
 
-  it('MOVE lists the other sessions in a sheet; picking one moves the prompt there', async () => {
+  it('Move lists the other sessions in a sheet; picking one moves the prompt there', async () => {
     const user = userEvent.setup();
     renderTab();
-    await user.click(within(rows()[0]).getByRole('button', { name: /^MOVE$/ }));
+    await user.click(within(rows()[0]).getByRole('button', { name: 'Move prompt 1 to another session' }));
     const sheet = await screen.findByRole('dialog', { name: 'Move to another session' });
     expect(within(sheet).queryByText('agent-manager')).toBeNull(); // not its own session
     // The session's name leads; its folder is the second line.
@@ -237,35 +239,43 @@ describe('QueueTab on a phone — press and hold to reorder', () => {
 
   it('a press on a row\'s button is a tap, never a drag', () => {
     renderTab();
-    down(within(rows()[0]).getByRole('button', { name: /^EDIT$/ }), 40);
+    down(within(rows()[0]).getByRole('button', { name: 'Edit prompt 1' }), 40);
     act(() => { vi.advanceTimersByTime(HOLD_MS * 2); });
     expect(rows()[0].className).not.toMatch(/dragging/);
   });
 });
 
-describe('QueueTab on a desktop is unchanged', () => {
-  it('keeps the Auto-Enter toggle, and SEND follows the stored flag', async () => {
-    platform.isMobile = false;
-    useQueueStore.getState().setAutoEnter('s1', false);
-    renderTab();
-    expect(screen.getByRole('button', { name: /Auto-Enter OFF/ })).toBeInTheDocument();
-    vi.mocked(sendPromptToTerminal).mockClear();
-    const user = userEvent.setup();
-    await user.hover(rows()[0]);
-    await user.click(within(rows()[0]).getByRole('button', { name: /^SEND$/ }));
-    expect(vi.mocked(sendPromptToTerminal)).toHaveBeenCalledWith('term-1', 'first', false, expect.any(Number));
-  });
-
-  it('keeps the hover row (▲ ▼ ★, DEL removes at once, no More) and the collapse button', async () => {
+describe('QueueTab on a desktop', () => {
+  beforeEach(() => {
     platform.isMobile = false;
     useUiStore.setState({ queuePanelCollapsed: false });
+  });
+
+  it('has the Auto-Enter toggle, and its button follows it: Insert types, the person presses Enter', async () => {
+    const mac = macHolding('dt-send', 'first');
+    renderTab('dt-send');
+    expect(screen.getByRole('button', { name: /Auto-Enter OFF/ })).toBeInTheDocument();
+    await userEvent.setup().click(within(rows()[0]).getByRole('button', { name: 'Insert prompt 1' }));
+    await waitFor(() => expect(mac.asked).toMatchObject([{ text: 'first', enter: false }]));
+  });
+
+  it('More is a menu: move up, move down, save to history', async () => {
+    const user = userEvent.setup();
     renderTab();
-    const first = within(rows()[0]);
-    expect(first.getByRole('button', { name: 'Move up' })).toBeInTheDocument();
-    expect(first.getByRole('button', { name: 'Toggle favorite' })).toBeInTheDocument();
-    expect(first.queryByRole('button', { name: /More for prompt/ })).toBeNull();
+    await user.click(within(rows()[1]).getByRole('button', { name: 'More for prompt 2' }));
+    const menu = screen.getByRole('menu', { name: 'More for prompt 2' });
+    expect(within(menu).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Move up', 'Move down', 'Save to history']);
+    await user.click(within(menu).getByRole('menuitem', { name: 'Move up' }));
+    expect(order()).toEqual(['second', 'first', 'third']);
+    // The first can't go further up.
+    await user.click(within(rows()[0]).getByRole('button', { name: 'More for prompt 1' }));
+    expect(screen.getByRole('menuitem', { name: 'Move up' })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('Delete removes at once; the strip has its collapse button', async () => {
+    renderTab();
     expect(screen.getByRole('button', { name: 'Collapse the queue' })).toBeInTheDocument();
-    await userEvent.setup().click(first.getByRole('button', { name: 'DEL' }));
+    await userEvent.setup().click(within(rows()[0]).getByRole('button', { name: 'Delete prompt 1' }));
     expect(order()).toEqual(['second', 'third']);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -299,9 +309,5 @@ describe('Terminal.module.css — the phone rows hand a swipe to the browser', (
     expect(rule('.queuePanelPhone .queueTextarea')).toMatch(/transition:\s*min-height 150ms ease 350ms;/);
     expect(css).toMatch(/\.queuePanelPhone \.queueTextarea:focus,\s*\n\.queuePanelPhone \.queueTextarea:not\(:placeholder-shown\) \{\s*\n\s*min-height: 88px;\s*\n\s*transition-delay: 0s;/);
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\n\s*\.queuePanelPhone \.queueTextarea \{ transition-duration: 0s; \}/);
-  });
-
-  it('phone rows show their actions without hover', () => {
-    expect(css).toMatch(/\.queuePanelPhone \.queueItem \.queueActions,\s*\n\.queuePanelPhone \.queueItem:hover \.queueActions \{\s*\n\s*display: flex;/);
   });
 });

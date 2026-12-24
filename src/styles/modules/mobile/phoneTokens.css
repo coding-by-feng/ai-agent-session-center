@@ -231,6 +231,10 @@ body.phoneApp #root > div > nav:first-of-type {
   --accent-red: var(--ph-danger);
   --accent-purple: var(--ph-status-question);
   --accent-text: var(--ph-accent);
+  --action-bg: var(--ph-accent);
+  --on-action: var(--ph-on-accent);
+  --warning-text: var(--ph-status-approval);
+  --error-text: var(--ph-danger);
   --text-primary: var(--ph-text);
   --text-secondary: var(--ph-text-secondary);
   --text-dim: var(--ph-text-tertiary);

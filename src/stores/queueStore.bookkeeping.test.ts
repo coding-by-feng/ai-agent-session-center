@@ -81,7 +81,7 @@ describe('a session whose queue is gone', () => {
     failing.add('s1');
     store.getState().setQueue('s1', [mk(1)]);
     await pushOut(); // refused: the window holds an older list than the server
-    // The card is re-keyed: the queue leaves s1 (its own removal push is refused too).
+    // The card is re-keyed: the queue leaves s1.
     store.getState().migrateSession('s1', 's2');
     await pushOut();
     failing.delete('s1');
@@ -96,34 +96,29 @@ describe('a session whose queue is gone', () => {
     expect(putsFor('s1')).toEqual([]);
   });
 
+  it('is not saved empty: the Mac moves its own copy, and would take that for the queue the session has now', async () => {
+    const store = await openWindow();
+    store.getState().setQueue('s1', [mk(1)]);
+    await pushOut();
+    store.getState().remove('s1', 1);
+    store.getState().add('s1', mk(2)); // waits out its debounce
+    puts = [];
+    store.getState().migrateSession('s1', 's2');
+    await pushOut();
+    expect(putsFor('s1')).toEqual([]);
+    expect(putsFor('s2').map((p) => p.items.map((i) => i.id))).toEqual([[2]]);
+  });
+
   it('a push that is still out when the queue goes keeps counting until it is answered, then is forgotten', async () => {
     const store = await openWindow();
     holding.add('s1');
     store.getState().setQueue('s1', [mk(1)]);
-    await pushOut(); // PUT #1 is on the wire and stays there
-    store.getState().migrateSession('s1', 's2'); // the removal push (an empty list) follows it
-    await pushOut(); // PUT #2 is on the wire too
-    expect(held.filter((h) => h.sessionId === 's1')).toHaveLength(2);
-
-    await answerHeld('s1'); // #1 comes back; #2 is still out, so the session must not be forgotten yet
-    puts = [];
-    store.getState().applyRemoteQueue('s1', [mk(1), mk(5)], null, 'another-window');
+    await pushOut(); // the PUT is on the wire and stays there
+    store.getState().migrateSession('s1', 's2');
     await pushOut();
+    expect(held.filter((h) => h.sessionId === 's1')).toHaveLength(1);
 
-    // Still unsent edits (#2): the list is merged against what #1 left the server holding ([1]), so the removal of
-    // item 1 survives, and the merged list is pushed back. A forgotten session would install the list as it is.
-    expect(store.getState().queues.get('s1')?.map((i) => i.id)).toEqual([5]);
-    expect(putsFor('s1').length).toBeGreaterThan(0);
-
-    await answerHeld('s1'); // the push sent by the merge
-    await answerHeld('s1'); // #2
-    await pushOut();
-    puts = [];
-
-    // Everything is answered: nothing is counted any more, so a later list is installed as it is, never echoed.
-    holding.delete('s1');
-    store.getState().migrateSession('s1', 's3');
-    await pushOut();
+    await answerHeld('s1');
     puts = [];
     store.getState().applyRemoteQueue('s1', [mk(9)], null, 'another-window');
     await pushOut();

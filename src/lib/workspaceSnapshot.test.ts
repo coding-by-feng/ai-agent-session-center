@@ -1173,6 +1173,86 @@ describe('importSnapshot — loop round-trip', () => {
     expect(ids[1]).not.toBe(ids[0]);
   });
 
+  describe('the queue as the Mac holds it now', () => {
+    const SAVED_AT = 5_000;
+    const prompt = (id: number) => ({ id, text: `p${id}`, position: id, createdAt: 1 });
+    /** Bring a session back whose queue is `saved` in the workspace and `rows` on the Mac; the new card's queue. */
+    async function restored(saved: ReturnType<typeof prompt>[] | undefined, rows: Record<string, [number, number[]]>, over: Partial<SessionSnapshot> = {}) {
+      let n = 0;
+      const { calls } = setupFetchMock({
+        '/api/queues': () => mockResponse({
+          queues: Object.entries(rows).map(([sessionId, [updatedAt, ids]]) => ({ sessionId, items: ids.map(prompt), automation: null, updatedAt })),
+        }),
+        '/api/sessions/clear-all': () => mockResponse({ savedOutputs: [] }),
+        '/api/terminals': () => mockResponse({ ok: true, terminalId: `term-back-${++n}` }),
+      });
+      const snap: WorkspaceSnapshot = {
+        version: 1, exportedAt: SAVED_AT, rooms: [],
+        sessions: [makeSnap({ originalSessionId: `thread-${++round}`, queueItems: saved, ...over })],
+      };
+      await importSnapshot(snap, { onSessionCreated: () => {}, onComplete: () => {} });
+      const { queues } = useQueueStore.getState();
+      return { ids: queues.get('term-back-1')?.map((q) => q.id), queues, calls };
+    }
+    let round = 0;
+    const thread = () => `thread-${round + 1}`;
+
+    it('counts when it changed after the workspace was saved: what was sent since doesn’t come back', async () => {
+      const id = thread();
+      const { ids, queues } = await restored([prompt(1), prompt(2)], { [id]: [SAVED_AT + 1, [2, 3]] });
+      expect(ids).toEqual([2, 3]);
+      expect(queues.has(id)).toBe(false); // or it would join in when the agent takes that id up again
+      expect(queues.get('term-back-1')!.every((q) => q.sessionId === 'term-back-1')).toBe(true);
+    });
+
+    it('also when everything was sent', async () => {
+      const { ids } = await restored([prompt(1)], { [thread()]: [SAVED_AT + 1, []] });
+      expect(ids).toBeUndefined();
+    });
+
+    it('is the older one when the workspace was saved after it', async () => {
+      const id = thread();
+      const { ids, queues } = await restored([prompt(2)], { [id]: [SAVED_AT - 1, [1, 2]] });
+      expect(ids).toEqual([2]);
+      expect(queues.has(id)).toBe(false);
+    });
+
+    it('goes when the workspace knew the queue was empty', async () => {
+      const id = thread();
+      const { ids, queues } = await restored([], { [id]: [SAVED_AT - 1, [1]] });
+      expect(ids).toEqual([]);
+      expect(queues.has(id)).toBe(false);
+    });
+
+    it('is put back when the workspace knew of none', async () => {
+      const { ids } = await restored(undefined, { [thread()]: [SAVED_AT - 1, [1]] });
+      expect(ids).toEqual([1]);
+    });
+
+    it('is found under the card’s id while no hook had named the session', async () => {
+      const id = thread();
+      const { ids, queues } = await restored(
+        [prompt(1), prompt(2)],
+        { 'term-card': [SAVED_AT + 1, [2]], [id]: [SAVED_AT - 9, [1, 2]] },
+        { previousSessionIds: ['an-earlier-thread', 'term-card'] },
+      );
+      expect(ids).toEqual([2]);
+      expect([queues.has('term-card'), queues.has(id)]).toEqual([false, false]);
+    });
+
+    it('nothing is saved for a session that never had a queue', async () => {
+      const { ids, queues } = await restored(undefined, {});
+      expect(ids).toBeUndefined();
+      expect(queues.has('term-back-1')).toBe(false);
+    });
+  });
+
+  it('a workspace tells a queue known to be empty from one this window knows nothing of', () => {
+    useQueueStore.setState({ queues: new Map([['known', []]]) });
+    const saved = buildSnapshot(new Map([['known', loopSession('known')], ['unknown', loopSession('unknown')]]), []);
+    expect(saved.sessions.map((s) => s.queueItems)).toEqual([[], undefined]);
+  });
+
   it('a prompt that was being sent when AASC closed waits for the person: nobody knows whether the agent took it', async () => {
     setupFetchMock({
       '/api/sessions/clear-all': () => mockResponse({ savedOutputs: [] }),

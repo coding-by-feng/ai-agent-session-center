@@ -130,7 +130,7 @@ export interface QueueItem {
   firstFireOfDay?: string;
   /** Transient, IN-MEMORY ONLY — deliberately absent from the IndexedDB
    *  mapping (a field whitelist), so it never persists and can never fire a
-   *  stale chain after a reload. Set by the manual "⚡ NOW" button to make the
+   *  stale chain after a reload. Set by a person's Send (sendQueueItem.ts) to make the
    *  global scheduler START this item's FULL before→main→after chain
    *  immediately, bypassing idle-guard, quiet-hours, the daily-start clamp,
    *  skip-prompting, AND the auto-send toggle. Cleared automatically once the

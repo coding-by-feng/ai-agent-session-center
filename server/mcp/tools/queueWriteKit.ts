@@ -8,7 +8,7 @@
 // write, so a refusal costs no route call; the queue itself is only run by the desktop window's scheduler, so every
 // answer says when no window is open ("runs when the AASC window is open").
 //
-// A call that would make the window send without anyone asking (turn a prompt on, ⚡ NOW, auto-send, auto-enter or
+// A call that would make the window send without anyone asking (turn a prompt on, start one now, auto-send, auto-enter or
 // auto-resume on, resume the queue, release a cancel's hold, loosen a guard or the resume prompt) goes through
 // `startTarget` instead: the session by id, then the lock of Ruling 42 (`assertMayStartUnattended`, unattended.ts: until
 // P4 a central starts no unattended run, so it refuses DENIED), then the same rails. The lock comes first, so nothing is
@@ -289,7 +289,7 @@ export async function windowOpen(ctx: ToolContext): Promise<boolean | null> {
   }
 }
 
-/** ⚡ NOW is carried out by the window: refuses NO_WINDOW when none is open, and the presence route's failure when it cannot say. */
+/** Starting a prompt now is carried out by the window: refuses NO_WINDOW when none is open, and the presence route's failure when it cannot say. */
 export async function requireWindow(ctx: ToolContext): Promise<void> {
   if (!(await writerConnected(ctx))) {
     throw new ToolError(

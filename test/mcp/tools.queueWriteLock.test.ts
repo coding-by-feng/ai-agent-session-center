@@ -1,6 +1,6 @@
 // test/mcp/tools.queueWriteLock.test.ts — Ruling 42: a central starts no unattended run in a session it did not open
 // itself. So the calls that would make the window send without anyone asking are refused DENIED, with one hint: turning a
-// prompt ON (`queue_set_item_enabled`), ⚡ NOW (`queue_fire_now`), turning auto-send ON (`queue_set_auto_send`), turning
+// prompt ON (`queue_set_item_enabled`), starting a prompt now (`queue_fire_now`), turning auto-send ON (`queue_set_auto_send`), turning
 // auto-enter or auto-resume ON (`queue_set_automation`), and (Ruling 43) resuming a paused queue and releasing a cancel's
 // hold. Turning any of them OFF, and pausing, stay allowed. The refusal is one helper (`assertMayStartUnattended`), the
 // single place P4 relaxes, for the central's own workers (Ruling P4-12, server/mcp/workers.ts): there the calls go ahead

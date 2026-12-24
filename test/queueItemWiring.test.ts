@@ -72,7 +72,7 @@ vi.mock('../server/queueImages.js', async (importOriginal) => {
 
 import express from 'express';
 import { createServer, type Server } from 'http';
-import { agentScreen } from './helpers/agentScreens.js';
+import { agentScreen, plainScreen } from './helpers/agentScreens.js';
 
 let server: Server;
 let base = '';
@@ -168,12 +168,37 @@ describe('one queued prompt on the live server', () => {
     expect(queue()).toEqual([item(1)]);
   });
 
-  it('types nothing at the shell that ssh fell back to', async () => {
+  it.each([
+    ['the shell that ssh fell back to', () => agentScreen('tmux-claude-left')],
+    ['a prompt AASC doesn’t know, with no agent in sight', () => plainScreen('Resume this session with:', '╭─ kason@vps ~/site  main', '╰─ ', '')],
+  ])('types nothing at %s', async (_where, screen) => {
     mem.queues.set(S, { items: [item(1)], automation: null, updatedAt: 100 });
     pty.front = 'tmux';
-    pty.screen = agentScreen('tmux-claude-left');
+    pty.screen = screen();
     expect(await send(1)).toMatchObject({ status: 409, json: { code: 'AGENT_NOT_RUNNING' } });
     expect(typed()).toEqual([]);
+  });
+
+  it('typed for the person to send (Auto-Enter off): AASC knows those words are still in the box', async () => {
+    const { hasTypedSinceEnter, isSendPending } = await import('../server/inputBoxCapture.js');
+    mem.queues.set(S, { items: [item(1)], automation: null, updatedAt: 100 });
+    expect((await send(1, { enter: false })).status).toBe(202);
+    await vi.waitFor(() => expect(typed()).toEqual(['queued 1']));
+    // Nothing moves them to the queue box between a send's text and its Enter…
+    expect(isSendPending(T)).toBe(true);
+    await vi.waitFor(() => expect(queue()).toEqual([]), { timeout: 3_000 });
+    // …and no Claude update restarts the session over them.
+    expect(hasTypedSinceEnter(T)).toBe(true);
+  });
+
+  it('sent: nothing is left in the box', async () => {
+    const { hasTypedSinceEnter, isSendPending } = await import('../server/inputBoxCapture.js');
+    mem.queues.set(S, { items: [item(1)], automation: null, updatedAt: 100 });
+    await send(1);
+    await vi.waitFor(() => expect(typed()).toContain('\r'), { timeout: 3_000 });
+    expect([hasTypedSinceEnter(T), isSendPending(T)]).toEqual([false, false]);
+    hook('UserPromptSubmit', { prompt: 'queued 1' });
+    await vi.waitFor(() => expect(queue()).toEqual([]));
   });
 
   it('a window that saves an older list doesn’t bring a sent prompt back', async () => {

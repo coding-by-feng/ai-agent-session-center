@@ -53,7 +53,7 @@ import { describeUsage } from '@/lib/chat/usageModel';
 import { useClock } from '@/lib/chat/clock';
 import { formatModelLabel } from '@/lib/modelLabel';
 import { parsePhonePath } from '@/lib/chat/phoneRoutes';
-import { MAX_PROMPT_IMAGES } from '@/lib/chat/promptApi';
+import { MAX_PROMPT_IMAGES } from '@/lib/promptApi';
 import { composerAction, isBtwText, macWindowOpen, pickerSheetFor, pickerSheetForText } from '@/lib/chat/composerAction';
 import { queueWaiting } from '@/lib/chat/queueWaiting';
 import type { WaitingCard } from '@/lib/chat/waitingCardModel';

@@ -29,7 +29,7 @@ import { useComposerDraftStore } from '@/stores/composerDraftStore';
 import { showToast } from '@/components/ui/ToastContainer';
 import { writeTerminal } from '@/lib/terminalCompose';
 import { answerRequest } from '@/lib/chat/answerApi';
-import { promptOutcome, sendPrompt, waitForPrompt, type PromptError, type PromptMode } from '@/lib/chat/promptApi';
+import { promptOutcome, sendPrompt, waitForPrompt, type PromptError, type PromptMode } from '@/lib/promptApi';
 
 export type SendPhase =
   | { phase: 'idle' }

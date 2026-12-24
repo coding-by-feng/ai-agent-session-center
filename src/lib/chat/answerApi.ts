@@ -10,7 +10,7 @@
  * does), and it knows which keys the CLI's dialog takes (422: only the
  * terminal can answer). Then it presses the keys itself (server/requestAnswer.ts).
  */
-import type { PromptDriver } from './promptApi';
+import type { PromptDriver } from '@/lib/promptApi';
 
 export type AnswerChoice = 'allow_once' | 'allow_always' | 'deny' | 'option' | 'options' | 'answers';
 

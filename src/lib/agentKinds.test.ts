@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   AGENT_KINDS, agentKindInCommand, agentKindOfCommand, agentLabel, extraAgentResumeLine, isAgentKind, withOpencodeStandalone,
 } from './agentKinds';
+import { agentName } from './cliDetect';
 
 describe('agentKinds', () => {
   it('lists each agent once, with a unique command and hook source', () => {
@@ -35,6 +36,13 @@ describe('agentKinds', () => {
     expect(agentLabel(undefined)).toBeNull();
     expect(isAgentKind('opencode')).toBe(true);
     expect(isAgentKind('gemini')).toBe(false);
+  });
+
+  it('names a session’s agent as a person does in a sentence', () => {
+    expect(agentName({ cliSource: 'claude' })).toBe('Claude');
+    expect(agentName({ startupCommand: 'codex --yolo' })).toBe('Codex');
+    expect(agentName({ startupCommand: 'agy' })).toBe('Antigravity');
+    expect(agentName({ startupCommand: 'zsh' })).toBeNull();
   });
 
   describe('withOpencodeStandalone', () => {

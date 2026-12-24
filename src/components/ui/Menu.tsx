@@ -94,7 +94,11 @@ export interface MenuProps {
   footer?: ReactNode;
   /** Which trigger edge the menu lines up with before clamping. */
   align?: 'start' | 'end';
+  /** `roomy`: a row's or a bar's "More", whose items are named actions (232px wide, 36px rows, the system's face). */
+  look?: 'compact' | 'roomy';
   className?: string;
+  /** The icon-only trigger's own size and place (its 28px chip by default). */
+  triggerClassName?: string;
   /**
    * A trigger of the caller's own look (a project frame's launch chip), in place
    * of the Button / IconButton, with this menu's placement, keyboard and
@@ -102,6 +106,9 @@ export interface MenuProps {
    */
   plainTrigger?: MenuPlainTrigger;
 }
+
+/** A roomy menu hangs this far under its trigger. */
+const ROOMY_GAP = 8;
 
 const ITEM_SELECTOR = '[role="menuitem"]:not([aria-disabled="true"]), [role="menuitemradio"]:not([aria-disabled="true"]), [role="menuitemcheckbox"]:not([aria-disabled="true"])';
 
@@ -116,7 +123,9 @@ export default function Menu({
   sections,
   footer,
   align = 'start',
+  look = 'compact',
   className,
+  triggerClassName,
   plainTrigger,
 }: MenuProps) {
   const [open, setOpen] = useState(false);
@@ -146,7 +155,8 @@ export default function Menu({
       // scrollHeight is the full content height even while maxHeight caps the box.
       // (Never clear maxHeight on the node to measure: when the new position equals
       // the old, React does not write the style back and the cap is lost.)
-      setPos(placeMenu(t, { width: m.offsetWidth, height: m.scrollHeight }, { width: window.innerWidth, height: window.innerHeight }, align));
+      const viewport = { width: window.innerWidth, height: window.innerHeight };
+      setPos(placeMenu(t, { width: m.offsetWidth, height: m.scrollHeight }, viewport, align, look === 'roomy' ? ROOMY_GAP : undefined));
     };
     // A scroll inside the list is the user reading it, not the page moving under it.
     const onScroll = (e: Event) => {
@@ -161,7 +171,7 @@ export default function Menu({
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', onScroll, true);
     };
-  }, [open, align, sections]);
+  }, [open, align, look, sections]);
 
   // Opening moves focus to the checked item, else the first, so the menu is
   // usable from the keyboard straight away. Only once it is placed: until then it
@@ -284,7 +294,7 @@ export default function Menu({
           label={triggerLabel}
           description={triggerDescription}
           size={size}
-          className={active ? styles.triggerActive : undefined}
+          className={[active && styles.triggerActive, triggerClassName].filter(Boolean).join(' ') || undefined}
         >
           {triggerIcon}
         </IconButton>
@@ -295,6 +305,7 @@ export default function Menu({
           // Focusable itself, so a click on a caption or the footer keeps focus here.
           tabIndex={-1}
           className={styles.popover}
+          data-look={look}
           style={pos ? { top: pos.top, left: pos.left, maxHeight: pos.maxHeight } : { visibility: 'hidden', top: 0, left: 0 }}
           data-menu-popover=""
         >

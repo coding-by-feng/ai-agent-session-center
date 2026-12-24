@@ -347,9 +347,7 @@ export default function QueueHistorySheet({
         <div className={styles.body}>
           {entries.length === 0 ? (
             <div className={styles.empty}>
-              {isMobile
-                ? 'No saved items yet. Open ⋯ on a queue item and choose Save to history.'
-                : 'No saved items yet. Click the ★ next to a queue item to save it for later.'}
+              No saved items yet. Open ⋯ on a queue item and choose Save to history.
             </div>
           ) : visible.length === 0 ? (
             <div className={styles.empty}>No entries match the current filter.</div>

@@ -1,5 +1,5 @@
 // tools/queueWrite.ts — the queue toolset's P2 writes: what a central does to a session's shared prompt queue. This
-// module holds the tools about the prompts themselves (add, edit, remove, move, on/off, timing, ⚡ NOW) and files the
+// module holds the tools about the prompts themselves (add, edit, remove, move, on/off, timing, start now) and files the
 // whole set (`queueWriteTools`); the chain steps are in queueWriteSteps.ts and the automation switches in
 // queueWriteAutomation.ts. The queue is read by queue_get, queue_list_all and queue_sent (queue.ts).
 //
@@ -291,7 +291,7 @@ const fireNowTool = (deps: QueueWriteDeps): ToolDef =>
   defineTool({
     name: 'queue_fire_now',
     toolset: 'queue',
-    title: 'Start a queued prompt now (⚡ NOW)',
+    title: 'Start a queued prompt now (Send)',
     description:
       'Starts one queued prompt, with its whole before and after chain, right away: past the idle guard, quiet hours ' +
       'and the auto-send switch. That is an unattended run. ' +
@@ -307,7 +307,7 @@ const fireNowTool = (deps: QueueWriteDeps): ToolDef =>
     async run(args, ctx) {
       const s = startTarget(deps, ctx, args.id);
       // A flagged prompt is typed past the idle guard, so into an open dialog too, and its Enter would answer it
-      // (the phone's ⚡ refuses the same way). The other writes wait for the scheduler, which sends only when ready.
+      // (a person's Send refuses the same way). The other writes wait for the scheduler, which sends only when ready.
       if (waitsOnPerson(s)) {
         throw new ToolError(
           'BUSY',

@@ -3,7 +3,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
 const sendPrompt = vi.fn();
-vi.mock('@/lib/chat/promptApi', () => ({ sendPrompt: (...a: unknown[]) => sendPrompt(...a) }));
+vi.mock('@/lib/promptApi', () => ({ sendPrompt: (...a: unknown[]) => sendPrompt(...a) }));
 import { currentAgent, requestAgentSwitch, switchBlockedReason } from './agentSwitch';
 
 afterEach(() => { vi.unstubAllGlobals(); sendPrompt.mockReset(); });

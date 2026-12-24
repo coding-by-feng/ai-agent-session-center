@@ -1,22 +1,22 @@
 // QueueScreen.test.tsx — the phone's Queue tab (AASC-47): who sends queued
 // prompts, every session's queue with its automation state, the edit form, ⚡,
-// reorder (hold and drag, or the arrow keys), move, delete with a confirm. The
-// send is mocked at its helper: nothing here reaches a terminal.
+// reorder (hold and drag, or the arrow keys), move, delete with a confirm. A
+// pretend Mac answers its sends: nothing here reaches a terminal.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Session } from '@/types';
 
 vi.mock('@/components/ui/ToastContainer', () => ({ showToast: vi.fn() }));
-vi.mock('@/lib/chat/queueSendNow', () => ({ sendQueueItemNow: vi.fn(async () => true) }));
 vi.mock('@/lib/deviceIdentity', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/deviceIdentity')>()),
   getClientId: () => 'phone',
 }));
 vi.mock('@/components/session/QueueItemEditModal', () => ({
-  default: ({ item, onClose, onSave }: { item: { text: string }; onClose: () => void; onSave: (p: { text: string }) => void }) => (
+  default: ({ item, notice, onClose, onSave }: { item: { text: string }; notice?: string; onClose: () => void; onSave: (p: { text: string }) => void }) => (
     <div role="dialog" aria-label="Edit queue item">
       <span>{item.text}</span>
+      <span>{notice}</span>
       <button type="button" onClick={() => onSave({ text: 'edited' })}>Save</button>
       <button type="button" onClick={onClose}>Close</button>
     </div>
@@ -29,7 +29,8 @@ import { useWsStore } from '@/stores/wsStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { usePresenceStore } from '@/stores/presenceStore';
 import { usePhoneNavStore, defaultStacks } from '@/stores/phoneNavStore';
-import { sendQueueItemNow } from '@/lib/chat/queueSendNow';
+import { createFakeMac } from '@/hooks/fakeMac.fixtures';
+import { showToast } from '@/components/ui/ToastContainer';
 
 const sess = (id: string, title: string, status = 'idle') =>
   ({ sessionId: id, title, projectName: title, status, terminalId: `term-${id}`, lastActivityAt: 0 }) as unknown as Session;
@@ -50,7 +51,7 @@ beforeEach(() => {
   });
   usePresenceStore.getState().applyPresence({ devices: [mac], controllers: [], restoreOwner: 'mac', workspaceWriter: 'mac' });
   usePhoneNavStore.setState({ tab: 'queue', stacks: defaultStacks() });
-  vi.mocked(sendQueueItemNow).mockClear();
+  vi.mocked(showToast).mockClear();
 });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -135,23 +136,75 @@ describe('QueueScreen', () => {
     expect(useQueueStore.getState().queues.get('s1')?.find((i) => i.id === 2)?.text).toBe('edited');
   });
 
-  it('sends a prompt now with ⚡', async () => {
+  it('keeps the edit form open when its prompt is sent meanwhile', async () => {
     const user = userEvent.setup();
     render(<QueueScreen />);
-    await user.click(screen.getByRole('button', { name: 'Send prompt 1 for web now' }));
-    expect(sendQueueItemNow).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 's1' }), expect.objectContaining({ id: 1 }));
+    await user.click(screen.getByRole('button', { name: /^Prompt 2 for web: second prompt/ }));
+    act(() => useQueueStore.getState().remove('s1', 2));
+    const form = screen.getByRole('dialog', { name: 'Edit queue item' });
+    expect(form.textContent).toContain('This prompt has left the queue. Save adds your version as a new one');
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    expect(useQueueStore.getState().queues.get('s1')?.map((i) => i.text)).toEqual(['first prompt', 'nightly check', 'edited']);
+  });
+
+  it('says how a prompt goes aloud, offers no Move while it is on its way, and keeps the keyboard’s place', async () => {
+    const show = (send?: QueueItem['send']) => act(() => useQueueStore.setState({
+      queues: new Map([['s1', [qi(1, 's1', 'first prompt', 0, { send }), qi(2, 's1', 'second prompt', 1)]]]),
+    }));
+    show();
+    render(<QueueScreen />);
+    const row = screen.getByTestId('queue-row-1');
+    const live = row.querySelector('[aria-live="polite"]');
+    expect(live).toBeEmptyDOMElement();
+    act(() => screen.getByRole('button', { name: 'Send prompt 1 for web now' }).focus());
+    show({ id: 'a', state: 'sending', at: 1 });
+    expect(live).toHaveTextContent('web: Sending… waiting for the agent to take it');
+    expect(within(row).queryByText('Move')).toBeNull();
+    expect(within(screen.getByTestId('queue-row-2')).getByText('Move')).toBeTruthy();
+    fireEvent.contextMenu(screen.getByRole('button', { name: /^Prompt 1 for web/ }));
+    expect(await screen.findByRole('menuitem', { name: /Move to another session/ })).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    act(() => screen.getByRole('button', { name: 'Send prompt 1 for web now' }).focus());
+    act(() => useQueueStore.getState().remove('s1', 1));
+    expect(screen.getByTestId('queue-row-2')).toHaveFocus();
+  });
+
+  it('sends a prompt now with ⚡, always with its Enter, and says when the agent didn’t take it', async () => {
+    const mac = createFakeMac();
+    mac.agentTakes = false;
+    vi.stubGlobal('fetch', mac.fetch);
+    mac.change('q9', [qi(1, 'q9', 'first prompt', 0)]);
+    useSessionStore.setState({ sessions: new Map([['q9', { ...sess('q9', 'web'), cliSource: 'claude' } as Session]]) });
+    useQueueStore.setState({ automation: new Map([['q9', { ...DEFAULT_AUTOMATION, autoEnter: false }]]) });
+    const user = userEvent.setup();
+    render(<QueueScreen />);
+    const row = within(screen.getByTestId('queue-row-1'));
+    await user.click(row.getByRole('button', { name: 'Send prompt 1 for web now' }));
+    await waitFor(() => expect(mac.asked).toMatchObject([{ sessionId: 'q9', itemId: 1, enter: true }]));
+    expect(row.getByText('Sending… waiting for Claude to take it')).toBeTruthy();
+    const bolt = row.getByRole('button', { name: 'Send prompt 1 for web now' });
+    expect(bolt).toHaveAttribute('aria-busy', 'true');
+    await user.click(bolt);
+    expect(mac.asked).toHaveLength(1);
+    act(() => mac.end('in-box'));
+    expect(row.getByText('Typed, but Claude hasn’t taken it')).toBeTruthy();
+    expect(row.getByRole('button', { name: 'Send again: prompt 1 for web' })).toHaveTextContent('Send again');
   });
 
   it('blocks ⚡ while the session waits on an approval, and says why', async () => {
+    const user = userEvent.setup();
     render(<QueueScreen />);
     const bolt = screen.getByRole('button', { name: /^Send prompt 1 for api now/ });
     expect(bolt).toHaveAttribute('aria-disabled', 'true');
-    expect(bolt.getAttribute('aria-label')).toContain('Answer the waiting approval first.');
+    const why = 'The agent is asking you something. Answer it first';
+    expect(bolt).toHaveAccessibleName(`Send prompt 1 for api now: ${why}`);
+    await user.click(bolt);
+    expect(showToast).toHaveBeenCalledWith(why, 'info');
     expect(screen.getByRole('button', { name: 'Send prompt 1 for web now' })).not.toHaveAttribute('aria-disabled');
     fireEvent.contextMenu(screen.getByRole('button', { name: /^Prompt 1 for api:/ }));
     const item = await screen.findByRole('menuitem', { name: /Send now/ });
     expect(item).toHaveAttribute('aria-disabled', 'true');
-    expect(item.textContent).toContain('Answer the waiting approval first.');
+    expect(item.textContent).toContain(why);
   });
 
   it('reorders with the arrow keys on the handle', async () => {

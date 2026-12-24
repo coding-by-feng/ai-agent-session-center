@@ -18,14 +18,15 @@ export function placeMenu(
   menu: { width: number; height: number },
   viewport: { width: number; height: number },
   align: 'start' | 'end' = 'start',
+  gap: number = MENU_GAP,
 ): MenuPosition {
   const pad = MENU_VIEWPORT_PAD;
-  const below = viewport.height - trigger.bottom - MENU_GAP - pad;
-  const above = trigger.top - MENU_GAP - pad;
+  const below = viewport.height - trigger.bottom - gap - pad;
+  const above = trigger.top - gap - pad;
   const flip = menu.height > below && above > below;
   const room = Math.max(0, flip ? above : below);
   const height = Math.min(menu.height, room);
-  const top = flip ? trigger.top - MENU_GAP - height : trigger.bottom + MENU_GAP;
+  const top = flip ? trigger.top - gap - height : trigger.bottom + gap;
   const preferredLeft = align === 'end' ? trigger.right - menu.width : trigger.left;
   const left = Math.max(pad, Math.min(viewport.width - menu.width - pad, preferredLeft));
   return { top: Math.max(pad, top), left, maxHeight: room };

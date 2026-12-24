@@ -6,11 +6,8 @@
  */
 import { z } from 'zod';
 import { sessionDisplayTitle } from '../../src/lib/sessionDisplayTitle.js';
-import { isSendableStatus } from '../../src/lib/sendableStatus.js';
 import type { LastLsEntry } from './store.js';
 import { cleanText } from './sanitize.js';
-
-export { isSendableStatus };
 
 /** What `aasc` reads is checked; everything else the server sends is kept as is, for `ls --json`. */
 const SessionSchema = z.looseObject({

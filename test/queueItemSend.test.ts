@@ -2,14 +2,14 @@
 // The window used to type it, and took it off the queue the moment the text was written: a prompt the agent never took
 // was gone, a photo that failed to upload was left out, and two senders typed into each other. The store, the sender
 // and the windows are fakes here: nothing reaches a real terminal, database or process.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../server/logger.js', () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), debugJson: vi.fn(), isDebug: false },
 }));
 
 import {
-  createQueueItemSender, FINISHED_MAX, type QueueItemChange, type QueueItemSenderDeps, type QueueRow, type QueueSendRequest,
+  createQueueItemSender, FINISHED_MAX, MAX_QUEUED_TEXT, STORE_AGAIN_MS, type QueueItemChange, type QueueItemSenderDeps, type QueueRow, type QueueSendRequest,
 } from '../server/queueItemSend.js';
 import type { PromptProblem, PromptRequest, PromptResult } from '../server/promptSubmit.js';
 import type { QueueItem } from '../src/types/queue.js';
@@ -33,6 +33,8 @@ let sent: Sent[];
 let room: boolean;
 let inTheWay: () => Promise<PromptProblem | null>;
 let saveImages: QueueItemSenderDeps['saveImages'];
+/** How many more times the store refuses to write (a locked or full disk). */
+let diskFails: number;
 let told: { items: QueueItemChange[]; queues: Array<{ sessionId: string; row: QueueRow }>; sent: Array<[string, string]> };
 
 const item = (id: number, extra: Partial<QueueItem> = {}): QueueItem =>
@@ -46,6 +48,7 @@ function sender() {
   return createQueueItemSender({
     readQueue: (id) => store.get(id) ?? null,
     writeQueue: (id, list, automation) => {
+      if (diskFails > 0) { diskFails -= 1; throw new Error('database is locked'); }
       const row = { items: list, automation, updatedAt: Math.max(clock, (store.get(id)?.updatedAt ?? 0) + 1) };
       store.set(id, row);
       return row;
@@ -83,6 +86,7 @@ beforeEach(() => {
   room = true;
   inTheWay = async () => null;
   saveImages = (images) => images.map((_, i) => `/q/photo-${i}.png`);
+  diskFails = 0;
   told = { items: [], queues: [], sent: [] };
 });
 
@@ -264,6 +268,31 @@ describe('what stops an item before it is typed', () => {
     inTheWay = async () => { put([item(2)]); store.get(S)!.updatedAt = START + 5; return null; };
     expect(await sender().send(ask(1))).toMatchObject({ state: 'stale' });
     expect(sent).toEqual([]);
+  });
+
+  it('a step no send may carry: its words would hold the terminal for minutes', async () => {
+    put([item(1, { text: 'x'.repeat(MAX_QUEUED_TEXT + 1) }), item(2, { images: Array(11).fill(PHOTO) }), item(3, { text: 'x'.repeat(MAX_QUEUED_TEXT), images: Array(10).fill(PHOTO) })]);
+    const s = sender();
+    expect(await s.send(ask(1))).toEqual({ state: 'too-large', what: 'text' });
+    expect(await s.send(ask(2))).toEqual({ state: 'too-large', what: 'photos' });
+    expect(sent).toEqual([]);
+    expect(marks()).toEqual(['1', '2', '3']);
+    expect((await s.send(ask(3))).state).toBe('sending');
+  });
+
+  it('a caller that may not have the session is only asked once nothing else is in the way', async () => {
+    put([item(1)]);
+    const claim = vi.fn(() => false);
+    const s = sender();
+    expect(await s.send(ask(1, { baseUpdatedAt: 1, claim }))).toMatchObject({ state: 'stale' });
+    inTheWay = async () => 'question';
+    expect(await s.send(ask(1, { claim }))).toMatchObject({ state: 'in-the-way' });
+    expect(claim).not.toHaveBeenCalled();
+    inTheWay = async () => null;
+    expect(await s.send(ask(1, { claim }))).toEqual({ state: 'held' });
+    expect(claim).toHaveBeenCalledOnce();
+    expect(sent).toEqual([]);
+    expect(marks()).toEqual(['1']);
   });
 
   it('an item that is gone, a session without a queue, and a full line', async () => {
@@ -479,7 +508,53 @@ describe('the session gets another id while its item is being sent (/clear)', ()
   });
 });
 
+describe('the end of a send can’t be stored at once', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('it is stored a little later: the item doesn’t read "Sending…" for good', async () => {
+    put([item(1), item(2)]);
+    const s = sender();
+    await s.send(ask(1));
+    diskFails = 2;
+    await sent[0].end(TAKEN);
+    expect(marks()).toEqual(['1:sending', '2']);
+    // Asked again meanwhile: still the same send, not a second one.
+    expect(s.isSending(S, 1)).toBe(true);
+    expect((await s.send(ask(1))).state).toBe('sending');
+    expect(sent).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(STORE_AGAIN_MS[0]);
+    expect(marks()).toEqual(['1:sending', '2']);
+    await vi.advanceTimersByTimeAsync(STORE_AGAIN_MS[1]);
+    expect(marks()).toEqual(['2']);
+    expect(s.isSending(S, 1)).toBe(false);
+    expect(told.sent).toEqual([[S, 'prompt 1']]);
+  });
+
+  it('given up: the next saved list puts it right', async () => {
+    put([item(1), item(2)]);
+    const s = sender();
+    await s.send(ask(1));
+    const before = items();
+    diskFails = 99;
+    await sent[0].end(TAKEN);
+    await vi.advanceTimersByTimeAsync(STORE_AGAIN_MS.reduce((a, b) => a + b, 0));
+    expect(s.isSending(S, 1)).toBe(false);
+    expect(s.heal(S, before, true)).toEqual({ items: [item(2)], changed: true });
+  });
+});
+
 describe('after a restart', () => {
+  it('a loop that was cut off waits for its next time, as one that wasn’t taken does', () => {
+    const loop = (id: number) => item(id, { type: 'loop', intervalMs: 60_000, nextFireAt: 900, forceStart: true, send: { id: `x${id}`, state: 'sending', at: 1 } });
+    put([loop(1)]);
+    sender().sweep([{ sessionId: S, items: items(), automation: null }]);
+    expect(items()[0]).toMatchObject({ nextFireAt: 65_000, send: { state: 'not-taken', why: 'restarted' } });
+    expect(items()[0]).not.toHaveProperty('forceStart');
+    // The same in a list a window saves later.
+    expect(sender().heal(S, [loop(2)], true).items[0]).toMatchObject({ nextFireAt: 65_000, send: { state: 'not-taken', why: 'restarted' } });
+  });
+
   it('an item that was being sent reads "not taken", the others stay', () => {
     const lost = item(1, { send: { id: 'x', state: 'sending', at: 1 } });
     const seen = item(2, { send: { id: 'y', state: 'not-taken', at: 1, why: 'in-box' } });

@@ -17,7 +17,7 @@ import {
   type PromptOutcome, type PromptRequest, type PromptResult, type PromptSessionView,
 } from '../server/promptSubmit.js';
 import { onTerminalHook, emitTerminalHook, _resetHookSignalsForTests } from '../server/hookSignals.js';
-import { submitDelayFor } from '../src/lib/terminalSend.js';
+import { submitDelayFor } from '../src/lib/submitTiming.js';
 
 const T = 'term-1';
 let t0 = 0;

@@ -2,19 +2,16 @@
  * terminalCompose — what the phone's compose box and key bar send to a terminal
  * (AASC-18), and why a write failed when it did.
  *
- * The compose box submits the way the queue does (`terminalSend.ts`): the whole
- * text in one write, then Enter as a write of its own after a short pause. A
- * single `text + "\r"` write reads to Claude Code and Codex as a paste, and the
- * trailing carriage return lands as a newline in the input box instead of
- * submitting it. One tap of Send is still one action: the text, then its Enter.
+ * The compose box writes the whole text, then Enter as a write of its own after a
+ * short pause (`submitTiming.ts` says why). One tap of Send is still one action.
  *
- * Unlike `sendPromptToTerminal`, a failure here says why, because a phone has
+ * A failure says why, because a phone has
  * two refusals a person can act on: another device holds the session's control
  * baton (409 CONTROL_HELD), or the agent is no longer the terminal's foreground
  * program, so the keystrokes would reach the shell underneath (409
  * AGENT_NOT_RUNNING, server/mobile/phoneProfile.ts).
  */
-import { SUBMIT_ENTER_DELAY_MS } from './terminalSend';
+import { SUBMIT_ENTER_DELAY_MS } from './submitTiming';
 
 /** The keys on the phone's key bar, in the order they are drawn. */
 export const PHONE_KEYS = ['esc', 'tab', 'up', 'down', '1', '2', '3', 'enter'] as const;

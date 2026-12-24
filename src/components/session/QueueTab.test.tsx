@@ -28,7 +28,7 @@ import { useUiStore } from '@/stores/uiStore';
 import { setReleaseWindow, useStartReleaseStore } from '@/stores/startReleaseStore';
 import { installClipHarness } from '@/__tests__/clipHarness';
 import { openQueuePopout } from '@/lib/queuePopout';
-import { sendPromptToTerminal, IMAGE_SUBMIT_ENTER_DELAY_MS } from '@/lib/terminalSend';
+import { createFakeMac } from '@/hooks/fakeMac.fixtures';
 import type { QueueItem } from '@/stores/queueStore';
 
 // The float button's only job is to call this; what it does (IPC / window.open) is
@@ -36,12 +36,6 @@ import type { QueueItem } from '@/stores/queueStore';
 vi.mock('@/lib/queuePopout', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/queuePopout')>()),
   openQueuePopout: vi.fn(),
-}));
-
-// The PTY write is the boundary for the SEND tests; nothing else here sends.
-vi.mock('@/lib/terminalSend', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/terminalSend')>()),
-  sendPromptToTerminal: vi.fn(async () => true),
 }));
 
 // A phone is a viewport, not a capability: tests flip this to see the phone layout.
@@ -725,74 +719,80 @@ describe('QueueTab — drag to reorder', () => {
   });
 });
 
-describe('QueueTab — manual SEND', () => {
-  const IMG = '/tmp/claude-queue-images/queue-img-1-abc.png';
-  const send = vi.mocked(sendPromptToTerminal);
+/** A person's Send: the Mac types it (server/queueItemSend.ts), the row says how it went. */
+describe('QueueTab — Send', () => {
+  let n = 0;
+  let sid = '';
+  let mac: ReturnType<typeof createFakeMac>;
+  const prompt = (id: number, text: string, over: Partial<QueueItem> = {}): QueueItem =>
+    ({ id, sessionId: sid, text, position: id, createdAt: id, type: 'once', ...over });
+  const claude = (over: Record<string, unknown> = {}) =>
+    useSessionStore.setState({ sessions: new Map([[sid, { sessionId: sid, status: 'waiting', cliSource: 'claude', ...over } as never]]), selectedSessionId: sid });
+  const tab = (status = 'waiting') => render(<QueueTab sessionId={sid} sessionStatus={status} terminalId="term-1" />);
+  const row = (id: number) => within(document.querySelector<HTMLElement>(`[data-queue-item="${id}"]`)!);
 
   beforeEach(() => {
-    send.mockReset();
-    send.mockImplementation(async () => true);
-    vi.stubGlobal('fetch', vi.fn(async (url: string) =>
-      url === '/api/queue-images'
-        ? new Response(JSON.stringify({ paths: [IMG] }), { status: 200 })
-        : new Response('{}', { status: 200 }),
-    ));
-    const item: QueueItem = {
-      id: 7, sessionId: 's1', text: 'describe this', position: 0, createdAt: 1, type: 'once',
-      images: [{ name: 'shot.png', dataUrl: 'data:image/png;base64,AAAA' }],
-    };
-    useQueueStore.setState({ queues: new Map([['s1', [item]]]), automation: new Map(), composeDrafts: new Map() });
-    useSessionStore.setState({ sessions: new Map(), selectedSessionId: null });
+    sid = `send-${++n}`;
+    mac = createFakeMac();
+    mac.agentTakes = false;
+    vi.stubGlobal('fetch', mac.fetch);
+    useQueueStore.setState({ queues: new Map(), automation: new Map(), composeDrafts: new Map() });
+    claude();
   });
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
   });
 
-  it('gives an image prompt the longer pause before its Enter', async () => {
-    render(<QueueTab sessionId="s1" sessionStatus="waiting" terminalId="term-1" />);
-    await userEvent.setup().click(screen.getByRole('button', { name: 'SEND' }));
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(send.mock.calls[0][1]).toBe(`describe this\n${IMG}`);
-    expect(send.mock.calls[0][3]).toBe(IMAGE_SUBMIT_ENTER_DELAY_MS);
-  });
-
-  it('a second click while the first send is still waiting to press Enter does not type it twice', async () => {
-    let finish: (ok: boolean) => void = () => {};
-    send.mockImplementationOnce(() => new Promise<boolean>((resolve) => { finish = resolve; }));
-    render(<QueueTab sessionId="s1" sessionStatus="waiting" terminalId="term-1" />);
+  it('says Sending… from the press on, and the row goes once the agent took it', async () => {
+    mac.change(sid, [prompt(7, 'describe this', { images: [{ name: 'shot.png', dataUrl: 'data:image/png;base64,AAAA' }] })]);
+    tab();
     const user = userEvent.setup();
-    const button = screen.getByRole('button', { name: 'SEND' });
-    await user.click(button);
-    await user.click(button);
-    expect(send).toHaveBeenCalledTimes(1);
-    finish(true);
-  });
-
-  // Oct 21 2026: nothing on screen changed for the seconds an image prompt takes to send.
-  it('SEND shows it is busy until the send finishes, then the row goes', async () => {
-    let finish: (ok: boolean) => void = () => {};
-    send.mockImplementationOnce(() => new Promise<boolean>((resolve) => { finish = resolve; }));
-    render(<QueueTab sessionId="s1" sessionStatus="waiting" terminalId="term-1" />);
-    await userEvent.setup().click(screen.getByRole('button', { name: 'SEND' }));
-    const busy = await screen.findByRole('button', { name: 'Sending…' });
+    await user.click(screen.getByRole('button', { name: 'Send prompt 1' }));
+    const busy = screen.getByRole('button', { name: 'Sending… prompt 1' });
     expect(busy).toHaveAttribute('aria-busy', 'true');
-    expect(busy).toBeDisabled();
-    // The label keeps its place (hidden under the spinner), so the row's other buttons don't move.
-    expect(busy).toHaveTextContent('SEND');
-    finish(true);
-    await waitFor(() => expect(useQueueStore.getState().queues.get('s1') ?? []).toHaveLength(0));
-    expect(screen.queryByRole('button', { name: 'Sending…' })).toBeNull();
+    expect(row(7).getByText('Sending… waiting for Claude to take it')).toBeInTheDocument();
+    await user.click(busy);
+    await waitFor(() => expect(mac.asked).toHaveLength(1));
+    act(() => mac.end('taken'));
+    expect(document.querySelector('[data-queue-item]')).toBeNull();
   });
 
-  it('a failed send puts SEND back, ready for another try', async () => {
-    send.mockImplementationOnce(async () => false);
-    render(<QueueTab sessionId="s1" sessionStatus="waiting" terminalId="term-1" />);
-    await userEvent.setup().click(screen.getByRole('button', { name: 'SEND' }));
-    const again = await screen.findByRole('button', { name: 'SEND' });
-    expect(again).not.toHaveAttribute('aria-busy');
-    expect(again).toBeEnabled();
-    expect(useQueueStore.getState().queues.get('s1')).toHaveLength(1);
+  it('a prompt Claude didn’t take stays first, says so and goes again only when asked', async () => {
+    mac.change(sid, [prompt(1, 'first'), prompt(2, 'second')]);
+    tab();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Send prompt 1' }));
+    act(() => mac.end('in-box'));
+    expect(row(1).getByText('Typed, but Claude hasn’t taken it')).toBeInTheDocument();
+    expect(row(2).getByRole('button', { name: 'Send prompt 2' })).toBeInTheDocument();
+    await user.click(row(1).getByRole('button', { name: 'Send again prompt 1' }));
+    await waitFor(() => expect(mac.typed()).toEqual(['first', 'first']));
+  });
+
+  it('while Claude asks something no prompt can be sent, and the first one says why', async () => {
+    mac.change(sid, [prompt(1, 'first'), prompt(2, 'second')]);
+    claude({ status: 'approval' });
+    render(<ToastContainer />);
+    tab('approval');
+    const words = 'Claude is asking you something. Answer it first';
+    expect(row(1).getByText(words)).toBeInTheDocument();
+    expect(row(2).queryByText(words)).toBeNull();
+    for (const id of [1, 2]) expect(row(id).getByRole('button', { name: `Send prompt ${id}` })).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.setup().click(row(2).getByRole('button', { name: 'Send prompt 2' }));
+    expect(await screen.findAllByText(words)).toHaveLength(2);
+    expect(mac.asked).toEqual([]);
+  });
+
+  it('a refusal is said, and Send is ready for another try', async () => {
+    mac.refusal = { status: 409, body: { code: 'AGENT_NOT_RUNNING' } };
+    mac.change(sid, [prompt(1, 'first')]);
+    render(<ToastContainer />);
+    tab();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Send prompt 1' }));
+    expect(await screen.findByText('Claude isn’t running in this session’s terminal')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send prompt 1' })).not.toHaveAttribute('aria-busy');
+    expect(useQueueStore.getState().queues.get(sid)).toHaveLength(1);
   });
 });
 

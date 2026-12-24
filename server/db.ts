@@ -15,6 +15,7 @@ import { createSessionFamilyStore, installSessionFamily, moveFamily, removeFamil
 import { migrateMobileDeviceCodeRefs } from './mobile/deviceCodeRefMigration.js';
 import { MOBILE_DEVICES_DDL, migrateMobileDevicePlatforms } from './mobile/devicePlatformMigration.js';
 import { migrateMobileDeviceOrigin } from './mobile/deviceOriginMigration.js';
+import { joinQueues } from '../src/lib/queueJoin.js';
 import type { SessionQueueRecord, SessionQueueRow } from './sessionQueueCodec.js';
 import type { ProjectActivity } from './knownProjects.js';
 import type { Session } from '../src/types/session.js';
@@ -386,7 +387,7 @@ const stmts = {
   getSessionQueue: db.prepare('SELECT * FROM session_queues WHERE session_id = ?'),
   getAllSessionQueues: db.prepare('SELECT * FROM session_queues'),
   getQueuesBeingSent: db.prepare(`SELECT * FROM session_queues WHERE items LIKE '%"state":"sending"%'`),
-  moveSessionQueue: db.prepare('UPDATE OR IGNORE session_queues SET session_id = ? WHERE session_id = ?'),
+  moveSessionQueue: db.prepare('UPDATE OR REPLACE session_queues SET session_id = ? WHERE session_id = ?'),
   upsertSessionQueue: db.prepare(`
     INSERT INTO session_queues (session_id, items, automation, updated_at)
     VALUES (@session_id, @items, @automation, @updated_at)
@@ -755,6 +756,33 @@ export function deleteSessionQueue(sessionId: string): void {
   stmts.deleteSessionQueue.run(sessionId);
 }
 
+/** Save a queue that takes the place of those stored under `from`, and drop them, in one step: see `replaces` in
+ *  apiRouter.ts. */
+export const replaceSessionQueue: (
+  sessionId: string, from: readonly string[], items: unknown[], automation: unknown | null,
+) => SessionQueueRecord = db.transaction((sessionId: string, from: readonly string[], items: unknown[], automation: unknown | null) => {
+  for (const id of from) if (id !== sessionId) stmts.deleteSessionQueue.run(id);
+  return upsertSessionQueue(sessionId, items, automation);
+});
+
+/**
+ * A session's queue follows it to its new id. One stored there already is joined with it (queueJoin.ts, the rule every
+ * window goes by), keeping its own switches, and comes back so the windows can be told: a phone holds the queues of the
+ * sessions it can see only. Otherwise the queue moves with its version, so the windows go on saving the list they have
+ * (a queued `/clear` changes the id while its item is being sent).
+ */
+function moveSessionQueue(oldId: string, newId: string): SessionQueueRecord | null {
+  const there = getSessionQueue(newId);
+  if (!there) {
+    stmts.moveSessionQueue.run(newId, oldId);
+    return null;
+  }
+  const moved = getSessionQueue(oldId);
+  if (!moved) return there;
+  stmts.deleteSessionQueue.run(oldId);
+  return upsertSessionQueue(newId, joinQueues(there.items, moved.items), there.automation ?? moved.automation);
+}
+
 /** True when any note's text still embeds this media id. */
 export function isNoteMediaReferenced(id: string): boolean {
   const row = stmts.countNotesReferencing.get(id) as { n: number } | undefined;
@@ -1097,8 +1125,10 @@ export function deleteAgendaTask(id: string): void {
 
 // ---- Session ID migration ----
 
-export const migrateSessionId: (oldId: string, newId: string) => void = db.transaction((oldId: string, newId: string) => {
-  if (oldId === newId) return;
+/** Everything kept under a session's old id goes to its new one. Returns the queue the new id already had, with the old
+ *  one's prompts joined in (`moveSessionQueue`); null when it had none. */
+export const migrateSessionId: (oldId: string, newId: string) => SessionQueueRecord | null = db.transaction((oldId: string, newId: string) => {
+  if (oldId === newId) return null;
   db.prepare('UPDATE prompts SET session_id = ? WHERE session_id = ?').run(newId, oldId);
   db.prepare('UPDATE responses SET session_id = ? WHERE session_id = ?').run(newId, oldId);
   db.prepare('UPDATE tool_calls SET session_id = ? WHERE session_id = ?').run(newId, oldId);
@@ -1106,10 +1136,7 @@ export const migrateSessionId: (oldId: string, newId: string) => void = db.trans
   db.prepare('UPDATE notes SET session_id = ? WHERE session_id = ?').run(newId, oldId);
   moveSessionLaunch(oldId, newId);
   moveFamily(oldId, newId);
-  // The queue follows, with its version, so the windows go on saving the list they have (Dec 24 2026: a queued `/clear`
-  // changes the id while its item is being sent). A queue already stored under the new id stays, and so does the old
-  // one: a window carries its own list over (queueStore.migrateSession).
-  stmts.moveSessionQueue.run(newId, oldId);
+  const queue = moveSessionQueue(oldId, newId);
 
   // Resolve the parent `sessions` row too — without this the old row is
   // orphaned in history (stale status, ever-growing duration, 0 prompts/tools
@@ -1122,6 +1149,7 @@ export const migrateSessionId: (oldId: string, newId: string) => void = db.trans
   } else {
     db.prepare('UPDATE sessions SET id = ? WHERE id = ?').run(newId, oldId);
   }
+  return queue;
 });
 
 /**

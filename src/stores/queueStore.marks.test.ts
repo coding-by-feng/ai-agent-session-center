@@ -9,6 +9,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { QueueItem } from './queueStore';
 
+const { showToast } = vi.hoisted(() => ({ showToast: vi.fn() }));
+vi.mock('@/components/ui/ToastContainer', () => ({ showToast }));
+
 type QueueModule = typeof import('./queueStore');
 
 const mk = (id: number, over: Partial<QueueItem> = {}): QueueItem => ({ id, sessionId: 's1', text: `Prompt #${id}`, position: id - 1, createdAt: id, ...over });
@@ -49,6 +52,7 @@ function fakeServer(start: { items: QueueItem[] | null; updatedAt: number } = { 
 
 let store: QueueModule['useQueueStore'];
 const queue = (id = 's1') => store.getState().queues.get(id) ?? [];
+const toasts = () => showToast.mock.calls.map(([words]) => words);
 const hear = (items: QueueItem[], updatedAt: number) => store.getState().applyRemoteQueue('s1', items, null, null, updatedAt);
 const mark = (itemId: number, send: QueueItem['send'] | null, updatedAt: number, prevUpdatedAt = updatedAt - 1) =>
   store.getState().applyRemoteItem({ sessionId: 's1', itemId, send: send ?? null, updatedAt, prevUpdatedAt });
@@ -74,6 +78,7 @@ async function open(rows: Array<Record<string, unknown>> = []) {
 
 beforeEach(async () => {
   vi.useFakeTimers();
+  showToast.mockClear();
   await open();
 });
 
@@ -143,6 +148,71 @@ describe('a mark from the Mac', () => {
     hear([mk(2)], 12); // the agent took prompt 1
     hear([mk(1), mk(2)], 10); // a slow answer from before
     expect(queue().map((i) => i.id)).toEqual([2]);
+  });
+});
+
+describe('words saved too late', () => {
+  const WORDS = 'This prompt was sent before your change was saved. Your version is in the queue, switched off';
+  const shown = () => queue().map((i) => [i.text, i.disabled ?? false, i.send?.state ?? null]);
+
+  it('become a prompt of their own behind the one the Mac is typing, and the person hears it', async () => {
+    const server = fakeServer({ items: [mk(1), mk(2)], updatedAt: 11 });
+    hear([mk(1), mk(2)], 10);
+    store.getState().updateItem('s1', 1, { text: 'better words' });
+    mark(1, sending, 11);
+    const expected = [['Prompt #1', false, 'sending'], ['better words', true, null], ['Prompt #2', false, null]];
+    expect(shown()).toEqual(expected);
+    expect(toasts()).toEqual([WORDS]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(server.puts).toHaveLength(1);
+    expect(server.puts[0]).toMatchObject({ baseUpdatedAt: 11 });
+    expect(server.items?.map((i) => i.text)).toEqual(['Prompt #1', 'better words', 'Prompt #2']);
+    expect(toasts()).toHaveLength(1);
+  });
+
+  it('the same when the mark comes with a list', () => {
+    fakeServer();
+    hear([mk(1), mk(2)], 10);
+    store.getState().updateItem('s1', 1, { text: 'better words' });
+    hear([mk(1, { send: sending }), mk(2)], 12);
+    expect(shown()).toEqual([['Prompt #1', false, 'sending'], ['better words', true, null], ['Prompt #2', false, null]]);
+    expect(toasts()).toEqual([WORDS]);
+  });
+
+  it('nothing is said when the words had been saved in time', () => {
+    fakeServer();
+    hear([mk(1)], 10);
+    mark(1, sending, 11);
+    expect(queue()).toHaveLength(1);
+    expect(toasts()).toEqual([]);
+  });
+});
+
+describe('a prompt that is taken out while this window asks for it', () => {
+  it('was taken out, not taken by the agent, once the Mac’s answer arrives', async () => {
+    fakeServer({ items: [mk(1), mk(2)], updatedAt: 10 });
+    hear([mk(1), mk(2)], 10);
+    const { beginAsk } = await import('./queueAskStore');
+    const { wasTakenOut } = await import('./queueStore');
+    beginAsk(1, 'queue');
+    store.getState().remove('s1', 1);
+    // Its save was answered first, so the mark is older than what this window knows.
+    hear([mk(2)], 20);
+    mark(1, sending, 11);
+    expect(wasTakenOut('send-1')).toBe(true);
+    expect(queue().map((i) => i.id)).toEqual([2]);
+  });
+
+  it('while it is asked for, it is not moved away or merged', async () => {
+    fakeServer();
+    hear([mk(1), mk(2)], 10);
+    const { beginAsk, endAsk } = await import('./queueAskStore');
+    beginAsk(1, 'queue');
+    expect(store.getState().moveToSession([1, 2], 's1', 's2')).toEqual([2]);
+    hear([mk(1), mk(2)], 12);
+    expect(store.getState().mergeItems('s1', [1, 2], { text: 'both' })).toBe(false);
+    endAsk(1, 'queue');
+    expect(store.getState().mergeItems('s1', [1, 2], { text: 'both' })).toBe(true);
   });
 });
 

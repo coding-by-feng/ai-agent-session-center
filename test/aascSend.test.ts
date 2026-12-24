@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { sendNow, queuePrompt, type SendDeps, type SendTarget } from '../cli/client/send.js';
+import { ASK_FOR_MS, sendNow, queuePrompt, type SendDeps, type SendTarget } from '../cli/client/send.js';
 import { createRequester, unixSocketFetch, type Requester } from '../cli/client/http.js';
 import { createServer, type IncomingMessage } from 'http';
 import { mkdtempSync, rmSync } from 'fs';
@@ -8,9 +8,10 @@ import { join } from 'path';
 import type { FetchLike } from '../electron/remote/remoteClient.js';
 
 type Step = { kind: 'request'; method: string; path: string; body: unknown } | { kind: 'sleep'; ms: number };
+type Answer = { status: number; data?: unknown };
 
 /** A fake server answering every request with `answer`, and a log of requests and sleeps in order. */
-function harness(answer: (method: string, path: string, body: unknown) => { status: number; data?: unknown } = () => ({ status: 200, data: { ok: true } })) {
+function harness(answer: (method: string, path: string, body: unknown) => Answer = () => ({ status: 200, data: { ok: true } })) {
   const steps: Step[] = [];
   const out: string[] = [];
   const confirm = vi.fn(async (_q: string) => false);
@@ -25,60 +26,125 @@ function harness(answer: (method: string, path: string, body: unknown) => { stat
     confirm,
     out: (line: string) => { out.push(line); },
   };
-  return { deps, steps, out, confirm };
+  const requests = (method?: string) => steps.filter((s): s is Extract<Step, { kind: 'request' }> => s.kind === 'request' && (!method || s.method === method));
+  return { deps, steps, out, confirm, requests };
 }
 
+const accepted: Answer = { status: 202, data: { success: true, data: { accepted: true } } };
+/** A server that takes the prompt and then answers each question about it with the next of `states`, the last one for good. */
+const promptServer = (...states: ({ state: string; why?: string } | number)[]) => {
+  let asked = 0;
+  return (method: string): Answer => {
+    if (method === 'POST') return accepted;
+    const said = states[Math.min(asked++, states.length - 1)];
+    return typeof said === 'number' ? { status: said } : { status: 200, data: { success: true, data: said } };
+  };
+};
+
 const idle: SendTarget = { ref: 'vps:2', session: { sessionId: 'sess-2', status: 'waiting', terminalId: 'term-9' } };
-const busy: SendTarget = { ref: 'vps:2', session: { sessionId: 'sess-2', status: 'working', terminalId: 'term-9' } };
+const withStatus = (status: string): SendTarget => ({ ...idle, session: { ...idle.session, status } });
+const busy = withStatus('working');
 
 describe('aasc send', () => {
-  it('writes the text, waits 1000 ms, then writes a standalone \\r', async () => {
-    const h = harness();
+  it('hands the prompt to the server, asks until it says how it went, and says that', async () => {
+    const h = harness(promptServer({ state: 'pending' }, 500, { state: 'submitted' }));
     await expect(sendNow(h.deps, idle, 'yes, apply the migration', { force: false })).resolves.toBe(0);
-    expect(h.steps).toEqual([
-      { kind: 'request', method: 'POST', path: '/api/terminals/term-9/write', body: { data: 'yes, apply the migration' } },
-      { kind: 'sleep', ms: 1000 },
-      { kind: 'request', method: 'POST', path: '/api/terminals/term-9/write', body: { data: '\r' } },
-    ]);
+    const [post, ...asks] = h.requests();
+    expect(post).toMatchObject({ method: 'POST', path: '/api/sessions/sess-2/prompt', body: { text: 'yes, apply the migration', mode: 'now' } });
+    const { key } = post.body as { key: string };
+    expect(key).toMatch(/^aasc-[A-Za-z0-9._:-]{8,}$/);
+    expect(asks.map((a) => `${a.method} ${a.path}`)).toEqual(Array(3).fill(`GET /api/sessions/sess-2/prompt/${key}`));
     expect(h.confirm).not.toHaveBeenCalled();
-    expect(h.out.join('\n')).toContain('✓ sent');
+    expect(h.out).toEqual(['✓ sent to vps:2']);
   });
 
-  it('asks before typing into a session that is not sendable, and sends nothing on N', async () => {
+  it.each([
+    ['gave-up', 'in-box', 'Typed, but vps:2 hasn’t taken it. Look at it:  aasc attach vps:2'],
+    ['stopped', 'question', 'Not sent: vps:2 is asking you something. Answer it first:  aasc attach vps:2'],
+    ['stopped', undefined, 'Not sent: vps:2 changed before it could be typed (a question, a stop or another device).'],
+    ['unknown-command', undefined, 'Not sent: vps:2 has no such command or skill.'],
+    ['failed', undefined, 'Not sent: no agent is running in vps:2.'],
+  ])('a prompt that ended %s (%s) is not called sent', async (state, why, words) => {
+    const h = harness(promptServer({ state, why }));
+    await expect(sendNow(h.deps, idle, '/x', { force: false })).resolves.toBe(1);
+    expect(h.out).toEqual([words]);
+  });
+
+  it('says so when it can’t know: the server forgot the prompt, or never said', async () => {
+    const forgot = harness(promptServer(404));
+    await expect(sendNow(forgot.deps, idle, 'hi', { force: false })).resolves.toBe(1);
+    expect(forgot.out.join('\n')).toMatch(/lost track of the prompt.*before you send it again/);
+
+    const silent = harness(promptServer({ state: 'pending' }));
+    await expect(sendNow(silent.deps, idle, 'hi', { force: false })).resolves.toBe(1);
+    expect(silent.out[0]).toBe('Waiting for the agent in vps:2 to take it…');
+    expect(silent.out.at(-1)).toMatch(/No word.*before you send it again/);
+    expect(silent.steps.reduce((ms, s) => ms + (s.kind === 'sleep' ? s.ms : 0), 0)).toBeGreaterThanOrEqual(ASK_FOR_MS);
+  });
+
+  it('a lost connection is tried once more with the same key, which the server sends once', async () => {
+    const h = harness(promptServer({ state: 'submitted' }));
+    const real = h.deps.request;
+    let lost = 1;
+    h.deps.request = async (...args) => {
+      const answer = await real(...args);
+      if (args[0] === 'POST' && lost-- > 0) throw new Error('socket hang up');
+      return answer;
+    };
+    await expect(sendNow(h.deps, idle, 'hi', { force: false })).resolves.toBe(0);
+    const [first, second] = h.requests('POST');
+    expect(second.body).toEqual(first.body);
+
+    lost = 2;
+    await expect(sendNow(h.deps, idle, 'hi', { force: false })).rejects.toMatchObject({ code: 2, message: expect.stringMatching(/may have the prompt/) });
+  });
+
+  it('asks before sending to a busy session, and sends nothing on N', async () => {
     const h = harness();
     await expect(sendNow(h.deps, busy, 'hi', { force: false })).resolves.toBe(1);
     expect(h.confirm).toHaveBeenCalledWith('vps:2 is working. Send anyway?');
     expect(h.steps).toEqual([]);
   });
 
-  it('sends after a y', async () => {
-    const h = harness();
+  it('sends after a y; --force skips the question', async () => {
+    const h = harness(promptServer({ state: 'submitted' }));
     h.confirm.mockResolvedValueOnce(true);
     await expect(sendNow(h.deps, busy, 'hi', { force: false })).resolves.toBe(0);
-    expect(h.steps.filter((s) => s.kind === 'request')).toHaveLength(2);
+    const forced = harness(promptServer({ state: 'submitted' }));
+    await expect(sendNow(forced.deps, busy, 'hi', { force: true })).resolves.toBe(0);
+    expect(forced.confirm).not.toHaveBeenCalled();
   });
 
-  it('--force skips the question', async () => {
-    const h = harness();
-    await expect(sendNow(h.deps, busy, 'hi', { force: true })).resolves.toBe(0);
-    expect(h.confirm).not.toHaveBeenCalled();
-    expect(h.steps).toHaveLength(3);
-  });
-
-  it('treats idle, waiting and input as sendable, like the queue', async () => {
-    for (const status of ['idle', 'waiting', 'input']) {
-      const h = harness();
-      await sendNow(h.deps, { ...idle, session: { ...idle.session, status } }, 'x', { force: false });
+  it('asks nothing for an idle or waiting session, like the queue', async () => {
+    for (const status of ['idle', 'waiting']) {
+      const h = harness(promptServer({ state: 'submitted' }));
+      await sendNow(h.deps, withStatus(status), 'x', { force: false });
       expect(h.confirm, status).not.toHaveBeenCalled();
     }
   });
 
-  it('sends no Enter when the text write fails, and says why', async () => {
-    const h = harness(() => ({ status: 409, data: { code: 'CONTROL_HELD', error: 'This device was not recognised.' } }));
-    const code = await sendNow(h.deps, idle, 'hi', { force: false });
-    expect(code).not.toBe(0);
-    expect(h.steps).toHaveLength(1);
-    expect(h.out.join('\n')).toMatch(/not recognised/);
+  it('never types into an open question, --force or not', async () => {
+    for (const status of ['input', 'approval']) {
+      const h = harness();
+      await expect(sendNow(h.deps, withStatus(status), 'yes', { force: true })).resolves.toBe(1);
+      expect(h.steps, status).toEqual([]);
+      expect(h.out).toEqual(['Not sent: vps:2 is asking you something. Answer it first:  aasc attach vps:2']);
+    }
+  });
+
+  it.each([
+    [409, { code: 'awaiting_answer' }, 1, /asking you something/],
+    [409, { code: 'AGENT_NOT_RUNNING' }, 1, /no agent is running/],
+    [409, { code: 'busy' }, 1, /another prompt is still being typed/],
+    [400, { code: 'needs_argument' }, 1, /opens a menu/],
+    [423, { code: 'control_held', error: 'This device was not recognised.' }, 1, /refused \(423\): This device was not recognised/],
+    [401, {}, 3, /didn’t accept this computer’s sign-in/],
+    [404, { error: 'Session not found' }, 4, /isn’t there any more, or isn’t shared/],
+  ])('a refusal (%i %o) says why and asks nothing more', async (status, data, code, words) => {
+    const h = harness(() => ({ status, data }));
+    await expect(sendNow(h.deps, idle, 'hi', { force: false })).resolves.toBe(code);
+    expect(h.requests()).toHaveLength(1);
+    expect(h.out.join('\n')).toMatch(words);
   });
 
   it('a session without a terminal is exit 4', async () => {
@@ -88,21 +154,16 @@ describe('aasc send', () => {
     expect(h.steps).toEqual([]);
   });
 
-  it('a 404 from the server is exit 4 (gone, or not shared)', async () => {
-    const h = harness(() => ({ status: 404, data: { error: 'Terminal not found' } }));
-    await expect(sendNow(h.deps, idle, 'hi', { force: false })).resolves.toBe(4);
-  });
-
   it('refuses empty text as a usage error', async () => {
     const h = harness();
     await expect(sendNow(h.deps, idle, '', { force: false })).resolves.toBe(1);
     expect(h.steps).toEqual([]);
   });
 
-  it('escapes the terminal id in the path', async () => {
-    const h = harness();
-    await sendNow(h.deps, { ...idle, session: { ...idle.session, terminalId: 'a/b?c' } }, 'x', { force: true });
-    expect((h.steps[0] as { path: string }).path).toBe('/api/terminals/a%2Fb%3Fc/write');
+  it('escapes the session id in the path', async () => {
+    const h = harness(promptServer({ state: 'submitted' }));
+    await sendNow(h.deps, { ...idle, session: { ...idle.session, sessionId: 'a/b?c' } }, 'x', { force: true });
+    expect(h.requests()[0].path).toBe('/api/sessions/a%2Fb%3Fc/prompt');
   });
 });
 

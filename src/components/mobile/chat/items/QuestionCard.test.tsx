@@ -15,7 +15,7 @@ vi.mock('@/lib/presenceClient', () => ({
   releaseControl: vi.fn(async () => ({ ok: true, released: true })),
 }));
 vi.mock('@/components/ui/ToastContainer', () => ({ showToast: vi.fn() }));
-vi.mock('@/lib/chat/promptApi', () => ({
+vi.mock('@/lib/promptApi', () => ({
   sendPrompt: vi.fn(async () => ({ ok: true, key: 'k1' })),
   waitForPrompt: vi.fn(() => new Promise(() => {})),
   promptOutcome: vi.fn(() => ({ ok: true })),
@@ -26,7 +26,7 @@ import WaitingCard from '../WaitingCard';
 import { ChatTerminalContext } from '../chatQuestions';
 import { buildChatItems, type QuestionItem } from '@/lib/chat/buildChatItems';
 import { waitingCardModel } from '@/lib/chat/waitingCardModel';
-import { sendPrompt } from '@/lib/chat/promptApi';
+import { sendPrompt } from '@/lib/promptApi';
 import { usePresenceStore } from '@/stores/presenceStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useQueueStore } from '@/stores/queueStore';

@@ -10,7 +10,7 @@
  *
  * ## The two thresholds, and why both are needed
  *
- * A queue card is covered in buttons (SEND / EDIT / MOVE / DEL / ★ / ▲▼).
+ * A queue card is covered in buttons (Send, Edit, Move, More, Delete).
  * Starting a drag on `pointerdown` would hijack every one of them.
  *
  *   HOLD_MS      — a press must dwell before it becomes a drag, so a tap stays
@@ -300,7 +300,7 @@ export function useQueueDragReorder(
 
   const onPointerDown = useCallback((e: React.PointerEvent, id: number) => {
     // Never start a gesture from an interactive control inside the card —
-    // otherwise a press on SEND/EDIT/DEL becomes a drag instead of a click.
+    // otherwise a press on Send, Edit or Delete becomes a drag instead of a click.
     const target = e.target as HTMLElement | null;
     if (target?.closest('button, a, input, textarea, select')) return;
     // Secondary/middle buttons are not drags.

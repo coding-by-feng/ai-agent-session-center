@@ -11,6 +11,7 @@
 //   item_gone          no such item
 //   too_large          the item handed over is over what a queue can carry
 //   photo              a photo couldn't be saved; the item is marked
+//   too_long           its text is over what one prompt may type (too_large: its photos are)
 //   awaiting_answer    a question is open (its hook said so, or the screen shows one)
 //   AGENT_NOT_RUNNING, agent_not_ready, busy, control_held: as for a prompt
 // A central starts a queued prompt with its own tool (`queue_fire_now`), which leaves the timing to the window.
@@ -52,9 +53,10 @@ const str = (v: unknown): string => (Array.isArray(v) ? String(v[0] ?? '') : typ
 
 const QUESTION: Refusal = { status: 409, code: 'awaiting_answer', error: 'A question is open in this session’s terminal; answer it first' };
 const NO_AGENT: Refusal = { status: 409, code: 'AGENT_NOT_RUNNING', error: 'The agent is not running in this session’s terminal' };
+const HELD: Refusal = { status: 423, code: 'control_held', error: 'Another device is using this session' };
 
 /** What the caller hears when the item wasn't sent. */
-function refusalOf(answer: Exclude<QueueSendAnswer, { state: 'sending' }>): Refusal {
+function refusalOf(answer: Exclude<QueueSendAnswer, { state: 'sending' | 'held' }>): Refusal {
   switch (answer.state) {
     case 'stale':
       return {
@@ -69,6 +71,10 @@ function refusalOf(answer: Exclude<QueueSendAnswer, { state: 'sending' }>): Refu
       return { status: 409, code: 'photo', error: 'A photo couldn’t be saved, so nothing was typed', more: { change: answer.change } };
     case 'in-the-way':
       return answer.why === 'no-agent' ? NO_AGENT : QUESTION;
+    case 'too-large':
+      return answer.what === 'text'
+        ? { status: 413, code: 'too_long', error: 'This prompt is too long to send; split it up' }
+        : { status: 413, code: 'too_large', error: 'This prompt has too many photos to send; remove some' };
   }
 }
 
@@ -98,13 +104,16 @@ export function createQueueItemRouter(deps: QueueItemRouterDeps): Router {
       return;
     }
     // Asked again while it is being sent: the same answer, whatever its terminal shows by now.
-    if (!deps.sender.isSending(session.sessionId, itemId)) {
-      const refused = gate.refusal(req, session, { mode: 'now', released: body.data.released }) ?? gate.claim(req, session);
-      if (refused) {
-        sendRefusal(res, refused);
-        return;
-      }
+    let refused = deps.sender.isSending(session.sessionId, itemId) ? null : gate.refusal(req, session, { mode: 'now', released: body.data.released });
+    if (refused) {
+      sendRefusal(res, refused);
+      return;
     }
+    // Last of the checks, and after the sender's own look at the terminal: a send that goes nowhere takes nothing over.
+    const claim = (): boolean => {
+      refused = gate.claim(req, session);
+      return refused === null;
+    };
     try {
       const { mayDrive, behind } = gate.railsFor(req);
       const answer = await deps.sender.send({
@@ -114,11 +123,12 @@ export function createQueueItemRouter(deps: QueueItemRouterDeps): Router {
         ...(body.data.baseUpdatedAt != null ? { baseUpdatedAt: body.data.baseUpdatedAt } : {}),
         ...(lent ? { item: lent as unknown as QueueItem } : {}),
         enter: body.data.enter,
+        claim,
         ...(mayDrive ? { mayDrive } : {}),
         ...(behind ? { behind } : {}),
       });
       if (answer.state === 'sending') res.status(202).json({ success: true, data: { change: answer.change } });
-      else sendRefusal(res, refusalOf(answer));
+      else sendRefusal(res, answer.state === 'held' ? refused ?? HELD : refusalOf(answer));
     } catch (err: unknown) {
       log.error('queue', `Sending item ${itemId} of ${session.sessionId.slice(0, 8)} failed: ${err instanceof Error ? err.message : String(err)}`);
       res.status(500).json({ success: false, error: 'This prompt could not be sent' });

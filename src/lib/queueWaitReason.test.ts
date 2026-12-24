@@ -1,14 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import { queueWaitReason, type QueueWaitInput } from './queueWaitReason';
 
-const once = (disabled = false) => ({ type: 'once' as const, disabled });
+const once = (disabled = false, id = 1) => ({ id, type: 'once' as const, disabled });
 const base: QueueWaitInput = {
   items: [once(), once(true)],
   autoSend: true,
   automationPaused: false,
   held: false,
   sessionStatus: 'working',
-  cliName: 'Claude',
+  agent: 'Claude',
   noSender: false,
 };
 
@@ -18,15 +18,45 @@ describe('queueWaitReason', () => {
     expect(queueWaitReason({ ...base, sessionStatus: 'prompting' })?.kind).toBe('busy');
   });
 
-  it('waiting on an approval: after you answer', () => {
-    expect(queueWaitReason({ ...base, sessionStatus: 'approval', cliName: 'Codex' })).toEqual({
-      kind: 'approval',
-      text: 'Sends the next prompt after you answer Codex.',
-    });
+  it('an agent it has no name for is "the agent"', () => {
+    expect(queueWaitReason({ ...base, agent: null })?.text).toBe('Sends the next prompt when the agent finishes this turn.');
   });
 
-  it('ready to send: no line', () => {
-    for (const s of ['waiting', 'idle', 'input']) expect(queueWaitReason({ ...base, sessionStatus: s }), s).toBeNull();
+  it('ready to send: no line; an open question is said on the first prompt', () => {
+    for (const s of ['waiting', 'idle', 'input', 'approval']) expect(queueWaitReason({ ...base, sessionStatus: s }), s).toBeNull();
+  });
+
+  describe('what the Mac answered when it was asked for the next prompt', () => {
+    const asked = { ...base, items: [once()], sessionStatus: 'waiting' };
+    const refused = { kind: 'refused', text: 'Claude isn’t running in this session’s terminal' };
+
+    it('is said while that prompt is still in the queue', () => {
+      const block = { itemId: 1, why: 'no-agent' as const };
+      expect(queueWaitReason({ ...asked, block })).toEqual(refused);
+      expect(queueWaitReason({ ...asked, agent: null, block })?.text).toBe('The agent isn’t running in this session’s terminal');
+      expect(queueWaitReason({ ...asked, block: { itemId: 9, why: 'no-agent' } })).toBeNull();
+      expect(queueWaitReason({ ...asked, items: [once(true), once(false, 2)], block })).toBeNull();
+    });
+
+    it('for a loop that is due, and for a prompt a person sent with Auto-send off', () => {
+      const block = { itemId: 1, why: 'no-agent' as const };
+      expect(queueWaitReason({ ...asked, items: [{ id: 1, type: 'loop' }], block })).toEqual(refused);
+      expect(queueWaitReason({ ...asked, autoSend: false, block })).toEqual(refused);
+    });
+
+    it('not what the prompt says itself, nor what is over in a moment', () => {
+      for (const why of ['question', 'photo', 'busy'] as const) expect(queueWaitReason({ ...asked, block: { itemId: 1, why } })).toBeNull();
+      const items = [{ ...once(), send: { id: 'a', state: 'not-taken' as const, at: 1 } }];
+      expect(queueWaitReason({ ...asked, items, block: { itemId: 1, why: 'no-agent' } })).toBeNull();
+    });
+
+    it('comes after the reasons a person can see coming', () => {
+      const block = { itemId: 1, why: 'no-agent' as const };
+      expect(queueWaitReason({ ...base, block })?.kind).toBe('busy');
+      expect(queueWaitReason({ ...asked, noSender: true, block })?.kind).toBe('no-sender');
+      expect(queueWaitReason({ ...asked, automationPaused: true, block })).toBeNull();
+      expect(queueWaitReason({ ...asked, held: true, block })).toBeNull();
+    });
   });
 
   it('every prompt switched off says so, whatever the session is doing', () => {
@@ -54,7 +84,7 @@ describe('queueWaitReason', () => {
     expect(queueWaitReason({ ...base, held: true })).toBeNull();
     expect(queueWaitReason({ ...base, items: [] })).toBeNull();
     // A Loop or Schedule item brings the automation status row, which covers the wait.
-    expect(queueWaitReason({ ...base, items: [once(), { type: 'loop' as const, disabled: false }] })).toBeNull();
+    expect(queueWaitReason({ ...base, items: [once(), { id: 2, type: 'loop' as const, disabled: false }] })).toBeNull();
     // Ended or unknown: nothing to promise.
     expect(queueWaitReason({ ...base, sessionStatus: 'ended' })).toBeNull();
   });

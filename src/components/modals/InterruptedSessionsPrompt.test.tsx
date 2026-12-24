@@ -3,7 +3,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
 
-const runner = vi.hoisted(() => vi.fn(async () => ({ sent: [], skipped: [] })));
+const runner = vi.hoisted(() => vi.fn(async () => ({ sent: [], left: [] })));
 vi.mock('@/lib/interruptedRestore', async (orig) => {
   const real = await orig<typeof import('@/lib/interruptedRestore')>();
   return { ...real, continueInterrupted: runner };

@@ -21,7 +21,7 @@ import type { PromptGateDeps } from './promptGate.js';
 import { createPromptRouter } from './promptRouter.js';
 import { createPromptSubmitter, type PromptSubmitter } from './promptSubmit.js';
 import { promptOnScreen } from './promptOnScreen.js';
-import { clearInputBox } from './inputBoxCapture.js';
+import { clearInputBox, forgetTypedInput, noteTerminalWrite, noteTypedInput } from './inputBoxCapture.js';
 
 const terminalExists = (terminalId: string): boolean => getTerminals().some((t) => t.terminalId === terminalId);
 
@@ -36,8 +36,10 @@ function remoteAccess(req: Request): (sessionId: string) => boolean {
   return (sessionId) => lineage !== null && isLineageAlive(lineage) && canSeeSession(false, getSession(sessionId));
 }
 
-/** OpenCode and Antigravity draw their input box their own way: promptOnScreen.ts reads Claude Code's and Codex's. */
-const UNREAD_AGENTS: ReadonlySet<string> = new Set(['opencode', 'agy']);
+/** promptOnScreen.ts reads the screens these draw, by a session's `cliSource`. */
+const READ_AGENTS: ReadonlySet<string> = new Set(['claude', 'codex']);
+/** OpenCode and Antigravity (whose program is `agy`) draw their input box their own way. */
+const UNREAD_AGENTS: ReadonlySet<string> = new Set(['opencode', 'antigravity', 'agy']);
 
 /** Which CLI draws this terminal: the program in front, or the session's own when that program is ssh or tmux. */
 function cliDrawing(terminalId: string): string {
@@ -58,13 +60,20 @@ export function createServerPromptSubmitter(): PromptSubmitter {
   shared ??= createPromptSubmitter({
     write: (terminalId, data) => {
       if (!terminalExists(terminalId)) return false;
+      // As POST /terminals/:id/write notes it: words without their Enter are still in the box, so nothing takes them out
+      // of it and no Claude update restarts the session over them (cliUpdateRestart.ts).
+      noteTerminalWrite(terminalId, data);
+      noteTypedInput(terminalId, data);
       writeToTerminal(terminalId, data);
       return true;
     },
     getSession,
     isAgentForeground: (terminalId) => isAgentProcessName(getForegroundProcess(terminalId)),
     isCarried: (terminalId) => agentPlace(getForegroundProcess(terminalId)) === 'behind',
-    seeBehind: async (terminalId) => behindOnScreen(await readTerminalScreenCells(terminalId)),
+    seeBehind: async (terminalId) => {
+      const seen = behindOnScreen(await readTerminalScreenCells(terminalId));
+      return seen === 'unclear' && !READ_AGENTS.has(cliDrawing(terminalId)) ? 'unread' : seen;
+    },
     onTerminalHook,
     terminalHeard,
     // After a slash command's Enter: hears the CLI say it has no such command (promptSubmit.ts).
@@ -75,11 +84,15 @@ export function createServerPromptSubmitter(): PromptSubmitter {
       const rows = await readTerminalScreenCells(terminalId);
       return (prompt) => (rows ? promptOnScreen(rows, prompt) : 'unreadable');
     },
-    clearInput: (terminalId) => clearInputBox(terminalId, {
-      readScreen: readTerminalScreenCells,
-      write: writeToTerminal,
-      wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-    }),
+    clearInput: async (terminalId) => {
+      const cleared = await clearInputBox(terminalId, {
+        readScreen: readTerminalScreenCells,
+        write: writeToTerminal,
+        wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      });
+      if (cleared) forgetTypedInput(terminalId);
+      return cleared;
+    },
   });
   return shared;
 }

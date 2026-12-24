@@ -160,6 +160,35 @@ describe('an Enter never lands in a question', () => {
     expect(enters()).toEqual([]);
   });
 
+  it('nor when the running turn asks for permission while the Mac looks at the screen', async () => {
+    session = { ...session, status: 'working' };
+    cli.onTake = () => {};
+    cli.swallow = 1;
+    let opens = false;
+    // The look answers with what was there when it began; the question's hook is here before its answer.
+    const look = async () => {
+      if (!opens) return view;
+      opens = false;
+      cli.covered = true;
+      session = { ...session, status: 'approval' };
+      return (): PromptOnScreen => 'in-box';
+    };
+    const sent = track(sender({ look }).submit(req('also check the queue')));
+    await pass(SUBMIT_ENTER_DELAY_MS + 2_000);
+    opens = true;
+    await pass(60_000);
+    expect(cli.answers).toBe(0);
+    expect(enters()).toEqual([1_000]);
+    expect(sent.result).toBeNull();
+
+    // Answered: the prompt still sits in the box, and now the Enter is safe.
+    cli.covered = false;
+    session = { ...session, status: 'working' };
+    await pass(20_000);
+    expect(cli.taken).toEqual(['also check the queue']);
+    expect(sent.result).toEqual({ outcome: 'submitted', typed: true });
+  });
+
   it('says so when the session’s own state reports the question', async () => {
     session = { ...session, status: 'approval' };
     const sent = track(sender().submit(req('go on')));

@@ -1,7 +1,8 @@
 /**
- * promptApi.ts — the phone composer's prompt to the Mac (AASC-42).
+ * promptApi.ts — a prompt that isn't in the queue, sent by the Mac: the phone composer's (AASC-42), auto-resume's, the
+ * after-restart reminder's, a switch of agent's.
  *
- * The phone sends intent, not keystrokes: `POST /api/sessions/:id/prompt` with
+ * A window sends intent, not keystrokes: `POST /api/sessions/:id/prompt` with
  * the text, the ids of photos it uploaded first (`POST /api/queue-images`), the
  * mode (`now`, or `interrupt`: stop the turn first) and a request key. The Mac
  * types it, presses Enter, and presses it again until the CLI acknowledges the

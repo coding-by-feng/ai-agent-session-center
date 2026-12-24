@@ -4,7 +4,7 @@
 // runs the tools through `runTool` on a deliver runtime with a real activity log.
 //
 // The tools are LOCKED by default, as the server's are (Ruling 42: until P4 a central starts no unattended run, so
-// turning a prompt or auto-send on, and ⚡ NOW, are refused DENIED; Rulings 43 and 53 add changes to a prompt that is on,
+// turning a prompt or auto-send on, and starting a prompt now, are refused DENIED; Rulings 43 and 53 add changes to a prompt that is on,
 // resuming the queue, releasing a cancel's hold and the looser automation rules). `unlocked: true` stands in for what P4
 // will do for a central's own worker: the lock's one helper lets the call through, and everything after it (the
 // steering rails, the dialog guard, the window check, the ops) is what the tests of those pieces run.

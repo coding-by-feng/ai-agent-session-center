@@ -1,12 +1,13 @@
 import { IS_LITE_CLIENT } from '@/lib/liteClient';
 import IconButton from '@/components/ui/IconButton';
 import TextArea from '@/components/ui/TextArea';
-import { EditIcon, ResumeIcon, MoveRoomUpIcon, MoveRoomDownIcon } from '@/components/ui/icons';
+import { ResumeIcon, MoveRoomUpIcon, MoveRoomDownIcon } from '@/components/ui/icons';
 import lite from '@/styles/modules/LiteClient.module.css';
 /**
  * QueueTab - Per-session prompt queue management.
- * Features: compose + add, reorder (drag), edit, delete, send now,
- * move to another session, auto-send on "waiting" status.
+ * Features: compose + add, reorder (drag), edit, delete, send, move to another
+ * session, auto-send on "waiting" status. The Mac does the sending (queueSend.ts);
+ * a row says how it went (QueueItemActions).
  * Uses Terminal.module.css queue styles.
  *
  * EDIT opens `QueueItemEditModal` for EVERY item type — the same editor the
@@ -20,31 +21,23 @@ import {
   useQueueStore,
   DEFAULT_AUTOMATION,
   DEFAULT_COMPOSE_DRAFT,
+  queueIdNow,
   type QueueItem,
   type QueueImageAttachment,
   type QueueItemType,
 } from '@/stores/queueStore';
-import {
-  applyTypeDefaults,
-  itemType,
-  describeNextFire,
-  formatInterval,
-  hasChain,
-  isBeforeDailyStart,
-  isExecuting,
-  isItemInQuietHours,
-  isSendableStatus,
-  totalChainSteps,
-  currentChainStep,
-  queueHoldReason,
-} from '@/lib/queueScheduler';
+import { applyTypeDefaults, itemType, queueHoldReason } from '@/lib/queueScheduler';
 import { IS_LITE } from '@/lib/edition';
-import { detectCli } from '@/lib/cliDetect';
+import { agentName, detectCli } from '@/lib/cliDetect';
+import { LEFT_QUEUE_WORDS, saveQueueEdit } from '@/lib/queueEdit';
+import { refusalWords } from '@/lib/queueSend';
+import { isSending } from '@/lib/queueStep';
+import { isAsking, queueItemStatus, sendQueueItem, type QueueItemStatus, type SendTarget } from '@/lib/sendQueueItem';
 import { insertAtCaret, takeTerminalInput } from '@/lib/takeTerminalInput';
+import { useNow } from '@/hooks/useNow';
+import { useRowFocus } from '@/hooks/useRowFocus';
 import { useTerminalDraft } from '@/hooks/useTerminalDraft';
-import { parseHHMM } from '@/lib/timePicker';
-import { sendPromptToTerminal, submitDelayFor } from '@/lib/terminalSend';
-import { recordQueueSent } from '@/stores/queueSentStore';
+import { asShown, useQueueAskStore } from '@/stores/queueAskStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useQueueStripCollapsed } from '@/hooks/useQueueStripCollapsed';
 import { useUiStore } from '@/stores/uiStore';
@@ -70,14 +63,19 @@ import { appendSnippet } from '@/lib/promptSnippetInsert';
 import { useQueueDragReorder } from '@/hooks/useQueueDragReorder';
 import type { DragRect } from '@/lib/queueDragReorder';
 import QueueItemEditModal from './QueueItemEditModal';
-import QueueMovePicker, { MOVE_TRIGGER_ATTR } from './QueueMovePicker';
+import QueueItemEditor, { type OpenQueueEdit } from './QueueItemEditor';
+import QueueItemActions from './QueueItemActions';
+import QueueItemMeta from './QueueItemMeta';
+import QueueStatusRow from './QueueStatusRow';
+import QueueMovePicker from './QueueMovePicker';
 import { queueMoveTargets } from '@/lib/queueMoveTargets';
 import QueueItemText from './QueueItemText';
 import QueueHistorySheet from './QueueHistorySheet';
 import LoopExcludeWindowsModal from './LoopExcludeWindowsModal';
 import BottomSheet, { ConfirmSheet } from '@/components/ui/BottomSheet';
 import Button from '@/components/ui/Button';
-import { AutoEnterIcon, AutoSendIcon, CheckIcon, ClockIcon, LoopIcon, MergeIcon, PauseIcon, QueueGripIcon, SelectItemsIcon, StarIcon } from '@/components/ui/icons';
+import type { MenuSection } from '@/components/ui/Menu';
+import { AutoEnterIcon, AutoSendIcon, CheckIcon, MergeIcon, PauseIcon, QueueGripIcon, SelectItemsIcon, StarIcon } from '@/components/ui/icons';
 import { mergeQueueDraft, unmergeableReason } from '@/lib/queueMergeDraft';
 import QueueTypeLabel from './QueueTypeLabel';
 import ImagePreview from '@/components/ui/ImagePreview';
@@ -101,12 +99,8 @@ function localId(): number {
   return nextLocalId++;
 }
 
-/** Format an HH:MM 24-hour string as a 12-hour display string ("9:00 AM"). */
-function formatClampDisplay(hhmm: string | undefined): string {
-  const parts = parseHHMM(hhmm);
-  if (!parts) return hhmm ?? '';
-  return `${parts.hour}:${String(parts.minute).padStart(2, '0')} ${parts.ampm}`;
-}
+/** How often the hold notice looks at the time: a hold ends by itself after half an hour of silence. */
+const HOLD_TICK_MS = 30_000;
 
 /** Stable empty array — prevents useSyncExternalStore infinite loop from `?? []` */
 const EMPTY_QUEUE: QueueItem[] = [];
@@ -189,9 +183,6 @@ export default function QueueTab({
    *  re-render loop when no entry exists yet (default state for most
    *  sessions). */
   const automationConfig = useQueueStore((s) => s.automation.get(sessionId) ?? DEFAULT_AUTOMATION);
-  const setPaused = useQueueStore((s) => s.setPaused);
-  const setIdleGuard = useQueueStore((s) => s.setIdleGuard);
-  const setSkipWhenPrompting = useQueueStore((s) => s.setSkipWhenPrompting);
   const setLoopExcludeWindows = useQueueStore((s) => s.setLoopExcludeWindows);
   /** List (rows, drag-to-reorder) vs Card (wrapping grid) layout. Persisted —
    *  see queueViewMode's doc comment in uiStore.ts. */
@@ -208,7 +199,8 @@ export default function QueueTab({
   // Same rule the scheduler applies (useGlobalQueueScheduler), so the notice
   // can never claim a hold the scheduler is not enforcing, or vice versa.
   const startReleased = useIsStartReleased(currentSession);
-  const queueHold = currentSession ? queueHoldReason({ ...currentSession, startReleased }, Date.now()) : null;
+  const now = useNow(HOLD_TICK_MS);
+  const queueHold = currentSession ? queueHoldReason({ ...currentSession, startReleased }, now) : null;
   const runningSubagents = currentSession?.subagentCount ?? 0;
   const runningBackground = currentSession?.backgroundTaskCount ?? 0;
 
@@ -328,9 +320,9 @@ export default function QueueTab({
   const [composeTextarea, setComposeTextarea] = useState<HTMLTextAreaElement | null>(null);
   /** A take from Claude's input box is in flight. */
   const [takingInput, setTakingInput] = useState(false);
-  /** Item id open in the edit modal. EDIT on any row (once / loop / schedule)
+  /** The item open in the edit modal. EDIT on any row (once / loop / schedule)
    *  sets this — there is no separate inline-edit mode. */
-  const [chainEditId, setChainEditId] = useState<number | null>(null);
+  const [openEdit, setOpenEdit] = useState<OpenQueueEdit | null>(null);
   // Select → Merge (Dec 14 2026, queueMergeDraft.ts): choose prompts, review one merged draft, save it in their place.
   const [selecting, setSelecting] = useState(false);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<number>>(() => new Set());
@@ -342,7 +334,8 @@ export default function QueueTab({
   // terminal gets the height) and both docked mounts must agree.
   const [dockedCollapsed, setDockedCollapsed] = useQueueStripCollapsed(sessionId);
   const isMobile = useIsMobile() && !IS_LITE_CLIENT;
-  const [editing, setEditing] = useState<{ sessionId: string; id: number; text: string } | null>(null);
+  /** The Lite Client's own form, inside the list. */
+  const [editing, setEditing] = useState<(OpenQueueEdit & { text: string }) | null>(null);
   // Claude's suggested next prompt (server/promptSuggestionCapture.ts): the empty box's placeholder,
   // and Tab takes it. Desktop only; a phone has its Composer's "Use suggestion" (and no Tab).
   const suggestion = !isMobile && composeText === '' ? currentSession?.promptSuggestion?.text ?? null : null;
@@ -437,13 +430,12 @@ export default function QueueTab({
   // and the actual firing stay in lockstep.
   const autoSend = automationConfig.autoSend;
   const autoEnter = automationConfig.autoEnter;
-  // In the phone app Auto-Enter is always on: no switch, and its own SEND always
+  // In the phone app Auto-Enter is always on: no switch, and its own Send always
   // submits. The stored flag is left alone; it is the Mac's (its toggle and its
   // scheduler's sends), and a phone never flips it.
   const submitOnSend = isMobile || autoEnter;
   const setAutoSend = useQueueStore((s) => s.setAutoSend);
   const setAutoEnter = useQueueStore((s) => s.setAutoEnter);
-  const setAutoResume = useQueueStore((s) => s.setAutoResume);
   const [movingItemId, setMovingItemId] = useState<number | null>(null);
   /** The MOVE button the picker hangs off. The picker portals out to <body>, so
    *  it can no longer derive placement from its parent row — it needs the
@@ -515,88 +507,27 @@ export default function QueueTab({
     }
   }, [autoSend, composeType, setComposeType]);
 
-  // ---- Live countdown tick ----
-  // `describeNextFire` reads Date.now() on render, so the countdown freezes
-  // unless we re-render every second. Only LOOP items need this — schedule
-  // items render their configured datetime statically, and Once items have
-  // no time display at all. Limiting the ticker to loops keeps Once-only and
-  // Schedule-only queues fully tick-free.
-  const hasLoopItem = items.some((it) => itemType(it) === 'loop');
-  const [, setTickNow] = useState(0);
-  useEffect(() => {
-    if (!hasLoopItem) return;
-    const id = setInterval(() => setTickNow((n) => n + 1), 1000);
-    return () => clearInterval(id);
-  }, [hasLoopItem]);
-
-  // #13: Reset transient row state when the session changes — an open modal or
-  // picker belongs to the session it was opened from.
-  useEffect(() => {
-    setChainEditId(null);
+  // An open modal or picker belongs to the session it was opened from: gone with the session.
+  const [shownFor, setShownFor] = useState(sessionId);
+  if (shownFor !== sessionId) {
+    setShownFor(sessionId);
+    // Not when it is the same session under a new id (/clear): the form keeps what was typed.
+    if (openEdit && queueIdNow(openEdit.sessionId) !== sessionId) setOpenEdit(null);
     setMovingItemId(null);
     setSnippetAnchor(null);
     setMoreItemId(null);
     setDeleteItemId(null);
-  }, [sessionId]);
+  }
 
   // Notify parent of queue count changes
   useEffect(() => {
     onQueueCountChange?.(sessionId, items.length);
   }, [items.length, sessionId, onQueueCountChange]);
 
-  // ---- Upload images to server and get back file paths ----
-  const uploadImages = useCallback(async (images: QueueImageAttachment[]): Promise<string[]> => {
-    try {
-      const res = await fetch('/api/queue-images', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ images }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        return data.paths ?? [];
-      }
-    } catch {
-      /* ignore */
-    }
-    return [];
-  }, []);
-
-  // ---- Send a queue item to terminal (text + optional images) ----
-  const sendItemToTerminal = useCallback(
-    async (item: QueueItem): Promise<boolean> => {
-      if (!terminalId) {
-        showToast('No terminal attached', 'error');
-        return false;
-      }
-      let textToSend = item.text.replace(/\\n/g, '\n');
-      let imageCount = 0;
-      if (item.images && item.images.length > 0) {
-        const paths = await uploadImages(item.images);
-        if (paths.length > 0) textToSend += '\n' + paths.join('\n');
-        imageCount = paths.length;
-      }
-      // Auto-Enter submits with a SEPARATE Enter keystroke. Concatenating "\r"
-      // onto the text makes Claude Code / Codex TUIs insert a newline in
-      // the input box instead of submitting; a standalone "\r" sent after the text
-      // registers as a real Enter keypress. See sendPromptToTerminal; image paths
-      // need the longer pause (submitDelayFor).
-      const ok = await sendPromptToTerminal(terminalId, textToSend, submitOnSend, submitDelayFor(imageCount, textToSend.length));
-      if (!ok) {
-        showToast('Failed to send to terminal', 'error');
-        return false;
-      }
-      // Same record as the scheduler's sends, so the CONVERSATION tab badges "send now" too.
-      if (submitOnSend) recordQueueSent(item.sessionId, { text: item.text.replace(/\\n/g, '\n'), sentAt: Date.now() });
-      return true;
-    },
-    [terminalId, uploadImages, submitOnSend],
-  );
-
   // The actual 1s scheduler tick lives in `useGlobalQueueScheduler`
   // (mounted in App.tsx Dashboard) so it keeps evaluating background
   // sessions even when their QueueTab is unmounted. This tab only handles
-  // UI, compose, and manual "send now".
+  // UI, compose, and a person's Send (sendQueueItem).
 
   // Autocomplete (slash commands / @ files) is owned by <AutocompleteTextarea>;
   // both the compose row and every prompt textarea inside QueueItemEditModal
@@ -704,7 +635,8 @@ export default function QueueTab({
   // and the rows it passes slide aside; a card (Oct 22 2026) moves both ways and
   // the cards it passes step one cell aside, wrapping across rows.
   const getItemEl = useCallback((id: number) => itemElsRef.current.get(id), []);
-  const drag = useQueueDragReorder(itemIds, getDragRects, handleDragReorder, getItemEl, viewMode);
+  const { draggingId, shifts, cardShifts, onPointerDown: startDrag, scrollGuardRef } =
+    useQueueDragReorder(itemIds, getDragRects, handleDragReorder, getItemEl, viewMode);
 
   // ---- Add to queue ----
   const handleAdd = useCallback(() => {
@@ -767,114 +699,19 @@ export default function QueueTab({
     }
   }, [saveSnippet, composeText]);
 
-  // ---- Send now (first item or specific item) — only remove after successful send ----
-  // Used for 'once' items: send the text and consume the queue entry. For loop
-  // and schedule items, prefer `handleTriggerNow` which preserves loop config
-  // and advances nextFireAt properly.
-  // The row stays in the list until its Enter is written (2.5 s for an image
-  // prompt), so a second click in that window must not type it again.
-  const sendingIdsRef = useRef<Set<number>>(new Set());
-  // What the rows draw: SEND shows it is busy until its send resolves (Oct 21 2026: an image
-  // prompt took seconds with nothing on screen). The ref stays the synchronous double-tap guard.
-  const [sendingIds, setSendingIds] = useState<ReadonlySet<number>>(() => new Set());
-  const handleSendNow = useCallback(
-    async (item: QueueItem) => {
-      if (sendingIdsRef.current.has(item.id)) return;
-      sendingIdsRef.current.add(item.id);
-      setSendingIds((prev) => new Set([...prev, item.id]));
-      try {
-        const sent = await sendItemToTerminal(item);
-        if (sent) {
-          remove(sessionId, item.id);
-        }
-      } finally {
-        sendingIdsRef.current.delete(item.id);
-        setSendingIds((prev) => new Set([...prev].filter((id) => id !== item.id)));
-      }
-    },
-    [sendItemToTerminal, remove, sessionId],
-  );
+  // ---- Send ----
+  // Every kind of prompt goes the same way (lib/sendQueueItem.ts): the Mac sends it and the row says how it went.
+  const asked = useQueueAskStore((s) => s.asked);
+  const agent = currentSession ? agentName(currentSession) : null;
+  const target: SendTarget = { ...currentSession, sessionId, status: sessionStatus };
+  /** The agent asks something: whatever is typed now would answer it, so no prompt goes. */
+  const askingWords = isAsking(target) ? refusalWords('question', agent ?? 'The agent') : null;
+  const statusOf = (item: QueueItem, idx: number): QueueItemStatus | null =>
+    queueItemStatus(item, agent) ?? (askingWords && idx === 0 ? { tone: 'warning', text: askingWords } : null);
+  const handleSend = (item: QueueItem) => void sendQueueItem(target, item, { enter: submitOnSend, released: startReleased });
 
-  // ---- Trigger now for loop / schedule items ----
-  // Hands the item's FULL before→main→after chain to the global scheduler
-  // (useGlobalQueueScheduler), which drives it step-by-step with the saw-work
-  // gate — each step waits for the previous step's turn to actually finish
-  // before the next is sent, so prompts never pile up in the CLI input box.
-  // `forceStart` makes the scheduler begin immediately, bypassing idle-guard /
-  // quiet-hours / daily-start / skip-prompting AND the auto-send toggle (a
-  // manual trigger is a deliberate user action). On completion the scheduler
-  // reschedules a loop (next cycle = now + interval) or removes a schedule.
-  // The first step fires on the next scheduler tick (≤1s) rather than perfectly
-  // synchronously — the deliberate trade for keeping the gate machinery a
-  // single source of truth instead of duplicating it here. Items with no chain
-  // behave exactly as before (just the main prompt, then reschedule/remove).
-  const handleTriggerNow = useCallback(
-    async (item: QueueItem) => {
-      const t = itemType(item);
-      if (t === 'once' && !hasChain(item)) {
-        // A plain 'once' item is a single prompt — keep the direct
-        // send-and-remove path. A CHAINED 'once' falls through to the
-        // forceStart path below so its before→main→after steps are driven by
-        // the scheduler (and paced by the saw-work gate) instead of being
-        // flattened to a single send that would silently drop the chain.
-        await handleSendNow(item);
-        return;
-      }
-      // Defensive: a paused row's ⚡ button is disabled, but never force-fire a
-      // disabled item even if the click slips through (pickNext filters it).
-      if (item.disabled) return;
-      // Session-level Pause is a HARD stop — the scheduler bails before any
-      // force path runs (automationConfig.paused), so honor it here rather than
-      // setting forceStart that would sit silently until Resume and then fire
-      // unexpectedly. The button is disabled too; this is the belt-and-braces.
-      if (automationConfig.paused) {
-        showToast('Session automation paused — Resume to fire', 'info', 2200);
-        return;
-      }
-      // ⚡ NOW on a row whose chain is ALREADY mid-flight means "send the step
-      // it is parked on", not "start over". `execState`/`execStepIdx` are left
-      // ALONE — resetting them is what would re-type step 1 on top of a running
-      // agent, so the cursor is preserved and only the chain gate is overridden
-      // (see `chainGateDecision`'s `manualOverride`).
-      //
-      // This is the escape hatch for a chain that can no longer un-park itself:
-      // the gate waits for the CLI to acknowledge the previous step and then
-      // reach Stop, so if that step's text was deleted out of the input line by
-      // hand — or the turn decayed working → idle instead of stopping — the row
-      // sits at "step N/M" until the 5-minute no-work fallback, or forever.
-      // Before, this button was inert in exactly that state.
-      if (isExecuting(item)) {
-        updateItem(sessionId, item.id, { forceStart: true });
-        const stepLabel = `step ${currentChainStep(item)}/${totalChainSteps(item)}`;
-        showToast(
-          isSendableStatus(sessionStatus)
-            ? `Resuming chain — sending ${stepLabel} now…`
-            : `Agent is busy — ${stepLabel} fires as soon as it's free`,
-          'info',
-          2200,
-        );
-        return;
-      }
-      updateItem(sessionId, item.id, {
-        forceStart: true,
-        // Always start the chain from the top — clear any stale execution
-        // cursor left over from a previous run.
-        execState: undefined,
-        execStepIdx: undefined,
-      });
-      const steps = totalChainSteps(item);
-      showToast(
-        steps > 1
-          ? `Firing chain now — ${steps} steps in sequence…`
-          : t === 'loop'
-            ? 'Loop firing now…'
-            : 'Scheduled prompt firing now…',
-        'info',
-        1800,
-      );
-    },
-    [updateItem, sessionId, handleSendNow, automationConfig.paused, sessionStatus],
-  );
+  // A prompt that was sent leaves the list; the keyboard's place stays.
+  const rowFocus = useRowFocus();
 
   // ---- Move to another session ----
   /** Single close path, so the anchor never outlives the open picker. */
@@ -886,9 +723,9 @@ export default function QueueTab({
   const handleMoveConfirm = useCallback(
     (targetSessionId: string) => {
       if (movingItemId === null) return;
-      moveToSession([movingItemId], sessionId, targetSessionId);
+      const moved = moveToSession([movingItemId], sessionId, targetSessionId).length > 0;
       closeMovePicker();
-      showToast('Prompt moved', 'info', 2000);
+      showToast(moved ? 'Prompt moved' : 'Not moved: this prompt is being sent', moved ? 'info' : 'warning', moved ? 2000 : 3500);
     },
     [movingItemId, sessionId, moveToSession, closeMovePicker],
   );
@@ -900,11 +737,10 @@ export default function QueueTab({
   // (preserving each item's other fields incl. execState) and persists via the
   // store subscription. Dragging an in-flight chain item just moves its list
   // position; its execState is kept, so the scheduler never double-fires.
-  // ---- Click/keyboard reorder (▲/▼) ----
-  // A discoverable, keyboard-reachable alternative to the drag grip (native
-  // HTML5 DnD has no keyboard path). Swaps the item one slot in `dir` and calls
-  // the same `reorder()` the drag path uses — which re-stamps only `position`,
-  // so an in-flight loop/schedule chain keeps its execState and never re-fires.
+  // ---- Click/keyboard reorder (More: Move up / Move down) ----
+  // A keyboard-reachable alternative to the drag grip. Swaps the item one slot in
+  // `dir` and calls the same `reorder()` the drag path uses — which re-stamps only
+  // `position`, so an in-flight loop/schedule chain keeps its execState and never re-fires.
   const handleMove = useCallback(
     (item: QueueItem, dir: -1 | 1) => {
       const fromIdx = items.findIndex((i) => i.id === item.id);
@@ -951,82 +787,6 @@ export default function QueueTab({
     );
   };
 
-  // Type chip + next-fire + chain badge. Extracted (rather than left as the
-  // inline IIFE it used to be) so both List and Card layouts render the exact
-  // same quiet-hours/daily-start-clamp/chain-progress logic — duplicating this
-  // conditional block across two layouts is exactly the kind of thing that
-  // drifts out of sync the first time only one copy gets a bugfix.
-  const renderItemMeta = (item: QueueItem) => {
-    const t = itemType(item);
-    const beforeCount = item.beforeChain?.length ?? 0;
-    const afterCount = item.afterChain?.length ?? 0;
-    const chained = beforeCount + afterCount > 0;
-    // A plain 'once' row has nothing to report — unless it is paused, which every
-    // row says (Oct 21 2026: a paused one-off said nothing). A CHAINED 'once' does —
-    // it shows its chain badge / step progress, but no type chip and no
-    // next-fire (it has no cadence, it drains on demand).
-    if (t === 'once' && !chained && !item.disabled) return null;
-    const chipClass = t === 'loop' ? styles.queueTypeChipLoop : styles.queueTypeChipSchedule;
-    const chipLabel = t === 'loop'
-      ? <><LoopIcon width={10} height={10} />{item.intervalMs ? formatInterval(item.intervalMs) : 'loop'}</>
-      : <><ClockIcon width={10} height={10} />sched</>;
-    const total = totalChainSteps(item);
-    const cur = currentChainStep(item);
-    // Loops silenced by per-item or session-level quiet hours get
-    // "— in quiet hours —" instead of a misleading "due now".
-    const inQuietHours = isItemInQuietHours(item, automationConfig.loopExcludeWindows, Date.now());
-    // Daily-start clamp — only relevant for loops with a clamp set AND the
-    // current time is still before that clamp today.
-    const beforeDailyStart = isBeforeDailyStart(item, Date.now());
-    return (
-      <span className={styles.queueItemMeta}>
-        {t !== 'once' && (
-          <span className={`${styles.queueTypeChip} ${chipClass}`}>{chipLabel}</span>
-        )}
-        {item.disabled ? (
-          <span className={styles.queuePausedChip} data-paused-chip="">Paused</span>
-        ) : isExecuting(item) ? (
-          <span className={styles.queueNextFire}>
-            step {cur}/{total}
-          </span>
-        ) : t === 'once' ? null : inQuietHours ? (
-          <span className={`${styles.queueNextFire} ${styles.queueNextFirePaused}`}>
-            — in quiet hours —
-          </span>
-        ) : beforeDailyStart ? (
-          <span className={`${styles.queueNextFire} ${styles.queueNextFirePaused}`}>
-            — waits until {formatClampDisplay(item.firstFireOfDay)} today —
-          </span>
-        ) : (
-          <span className={styles.queueNextFire}>{describeNextFire(item)}</span>
-        )}
-        {chained && !isExecuting(item) && !item.disabled && (
-          <span className={styles.queueNextFire}>
-            {/* On a 'once' row this badge leads the meta group, so it must
-                not open with a dangling separator. */}
-            {t !== 'once' ? '· ' : ''}
-            {beforeCount > 0 ? `${beforeCount} before` : ''}
-            {beforeCount > 0 && afterCount > 0 ? ' · ' : ''}
-            {afterCount > 0 ? `${afterCount} after` : ''}
-          </span>
-        )}
-        {(item.totalFires ?? 0) > 0 && (
-          <span className={styles.queueNextFire}>· {item.totalFires}×</span>
-        )}
-      </span>
-    );
-  };
-
-  // The 7-button action group (▲ ▼ ★ SEND|⚡NOW EDIT MOVE DEL) plus its
-  // per-item Move-to picker. Extracted for the same reason as renderItemMeta
-  // — List and Card share every handler; only the surrounding layout differs.
-  // `.queueActions` already wraps rather than overflowing at narrow widths
-  // (see the comment at its List-mode use site), so Card mode reuses it
-  // unchanged rather than growing a second, condensed action set.
-  // On a phone the row shows its actions all the time, on their own line, so it
-  // carries the frequent ones only: SEND|⚡ NOW, EDIT, MOVE, DEL and a "More"
-  // sheet with ▲ ▼ and ★ (a long press is the phone's way to reorder). DEL asks
-  // first — a stray tap must not cost a prompt. Same handlers as the desktop row.
   /** While selecting, a whole row/card is one checkbox: click, Space or Enter toggles it (or says why it can't merge). */
   const selectProps = (item: QueueItem) => {
     if (!selecting) return {};
@@ -1056,140 +816,43 @@ export default function QueueTab({
     </span>
   );
 
+  const moreSections = (item: QueueItem, idx: number): MenuSection[] => [{
+    id: 'more',
+    items: [
+      { kind: 'action', id: 'up', label: 'Move up', icon: <MoveRoomUpIcon />, disabled: idx === 0, onSelect: () => handleMove(item, -1) },
+      { kind: 'action', id: 'down', label: 'Move down', icon: <MoveRoomDownIcon />, disabled: idx === items.length - 1, onSelect: () => handleMove(item, 1) },
+      {
+        kind: 'action', id: 'save', label: item.historyId != null ? 'Remove from history' : 'Save to history',
+        icon: <StarIcon filled={item.historyId != null} />, onSelect: () => { void handleToggleFavorite(item); },
+      },
+    ],
+  }];
+
+  // One row of buttons for the List, the Cards and a phone. A phone's More is a sheet (a long press is its way to
+  // reorder) and its Delete asks first: a stray tap must not cost a prompt.
   const renderItemActions = (item: QueueItem, idx: number) => (
     <>
-      <div className={styles.queueActions}>
-        {!isMobile && (
-          <>
-            <button
-              className={`${styles.queueActionBtn} ${styles.queueReorder}`}
-              onClick={() => handleMove(item, -1)}
-              disabled={idx === 0}
-              title="Move up"
-              aria-label="Move up"
-            >
-              ▲
-            </button>
-            <button
-              className={`${styles.queueActionBtn} ${styles.queueReorder}`}
-              onClick={() => handleMove(item, 1)}
-              disabled={idx === items.length - 1}
-              title="Move down"
-              aria-label="Move down"
-            >
-              ▼
-            </button>
-            <button
-              className={`${styles.queueFavBtn}${item.historyId != null ? ` ${styles.queueFavBtnOn}` : ''}`}
-              onClick={() => {
-                void handleToggleFavorite(item);
-              }}
-              title={
-                item.historyId != null
-                  ? 'Saved to history — click to remove'
-                  : 'Save to history — reuse this in other sessions later'
-              }
-              aria-label="Toggle favorite"
-            >
-              <StarIcon filled={item.historyId != null} />
-            </button>
-          </>
-        )}
-        {/* A chained 'once' gets ⚡ NOW, not SEND: SEND flattens the item to a
-            single item.text write and removes it, which would silently drop
-            the configured chain. */}
-        {itemType(item) === 'once' && !hasChain(item) ? (
-          // While it sends, a spinner sits over the label, which stays (hidden) so the button keeps
-          // its width: the row's other buttons must not move under a thumb (DEL is one of them).
-          <button
-            className={`${styles.queueActionBtn} ${styles.queueSend}${sendingIds.has(item.id) ? ` ${styles.queueSendBusy}` : ''}`}
-            onClick={() => handleSendNow(item)}
-            disabled={sendingIds.has(item.id)}
-            aria-busy={sendingIds.has(item.id) || undefined}
-            aria-label={sendingIds.has(item.id) ? 'Sending…' : undefined}
-            title={sendingIds.has(item.id) ? 'Sending…' : 'Send now (and remove)'}
-          >
-            <span className={styles.queueSendLabel}>SEND</span>
-            {sendingIds.has(item.id) && <span className={styles.queueSendSpinner} aria-hidden="true" />}
-          </button>
-        ) : (
-          <button
-            className={`${styles.queueActionBtn} ${styles.queueTriggerNow}`}
-            onClick={() => {
-              void handleTriggerNow(item);
-            }}
-            /* Deliberately NOT disabled while the chain is in flight: a chain
-               parked between steps had no other way out. */
-            disabled={item.disabled || automationConfig.paused}
-            title={
-              item.disabled
-                ? 'Paused — re-enable this item to fire it'
-                : automationConfig.paused
-                  ? 'Session automation paused — Resume to fire'
-                  : isExecuting(item)
-                    ? `Send step ${currentChainStep(item)}/${totalChainSteps(item)} now — use this if the chain is stuck waiting between steps`
-                    : itemType(item) === 'loop'
-                      ? 'Fire now — runs the full before→main→after chain in sequence, then restarts the cadence'
-                      : 'Fire now — runs the full before→main→after chain in sequence, then removes'
-            }
-          >
-            ⚡ NOW
-          </button>
-        )}
-        {/* One editor for every type. This replaced BOTH the old
-            type-branching EDIT (inline textarea for 'once') and the separate
-            ⚙ button that existed only because EDIT couldn't reach the modal
-            for a 'once' item. */}
-        <button
-          className={`${styles.queueActionBtn} ${styles.queueEdit}`}
-          onClick={() => setChainEditId(item.id)}
-          title="Edit — prompt, type, before/after chain, images"
-        >
-          EDIT
-        </button>
-        <button
-          className={`${styles.queueActionBtn} ${styles.queueMove}`}
-          {...{ [MOVE_TRIGGER_ATTR]: item.id }}
-          onClick={(e) => {
-            // Capture the trigger before state flips — the picker measures
-            // its placement from this element's rect.
-            if (movingItemId === item.id) {
-              closeMovePicker();
-            } else {
-              setMoveAnchor(e.currentTarget);
-              setMovingItemId(item.id);
-            }
-          }}
-          aria-haspopup="listbox"
-          aria-expanded={movingItemId === item.id}
-          title="Move to another session"
-        >
-          MOVE
-        </button>
-        <button
-          className={`${styles.queueActionBtn} ${styles.queueDelete}`}
-          onClick={() => (isMobile ? setDeleteItemId(item.id) : remove(sessionId, item.id))}
-          title="Remove"
-          aria-label={isMobile ? `Delete prompt ${idx + 1}` : undefined}
-        >
-          DEL
-        </button>
-        {isMobile && (
-          <button
-            type="button"
-            className={`${styles.queueActionBtn} ${styles.queueMore}`}
-            onClick={() => setMoreItemId(item.id)}
-            aria-haspopup="dialog"
-            aria-label={`More for prompt ${idx + 1}`}
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <circle cx="5" cy="12" r="2" />
-              <circle cx="12" cy="12" r="2" />
-              <circle cx="19" cy="12" r="2" />
-            </svg>
-          </button>
-        )}
-      </div>
+      <QueueItemActions
+        item={asShown(item, asked)}
+        number={idx + 1}
+        status={statusOf(asShown(item, asked), idx)}
+        blocked={askingWords}
+        enter={submitOnSend}
+        layout={isMobile ? 'touch' : viewMode === 'card' ? 'card' : 'line'}
+        onSend={() => handleSend(item)}
+        onEdit={() => setOpenEdit({ sessionId, item })}
+        onMoveTo={(trigger) => {
+          if (movingItemId === item.id) {
+            closeMovePicker();
+            return;
+          }
+          setMoveAnchor(trigger);
+          setMovingItemId(item.id);
+        }}
+        moving={movingItemId === item.id}
+        onDelete={() => (isMobile ? setDeleteItemId(item.id) : remove(sessionId, item.id))}
+        {...(isMobile ? { onMore: () => setMoreItemId(item.id) } : { more: moreSections(item, idx) })}
+      />
 
       {/* Move-to picker (the phone's is one sheet for the whole list, below) */}
       {!isMobile && movingItemId === item.id && (
@@ -1203,7 +866,7 @@ export default function QueueTab({
     </>
   );
 
-  // ---- Phone sheets: More (▲ ▼ ★) and the delete confirmation ----
+  // ---- Phone sheets: More and the delete confirmation ----
   const moreIdx = moreItemId === null ? -1 : items.findIndex((i) => i.id === moreItemId);
   const moreItem = moreIdx >= 0 ? items[moreIdx] : null;
   const deleteIdx = deleteItemId === null ? -1 : items.findIndex((i) => i.id === deleteItemId);
@@ -1251,7 +914,10 @@ export default function QueueTab({
   );
 
   if (IS_LITE_CLIENT) {
-    return <section className={lite.queue} aria-label="Prompt queue">
+    const openForm = editing && queueIdNow(editing.sessionId) === sessionId ? editing : null;
+    // Its prompt was sent meanwhile: the form keeps its row, on top, where the queue sends from.
+    const formLeft = openForm !== null && !items.some((it) => it.id === openForm.item.id);
+    return <section className={lite.queue} aria-label="Prompt queue" {...rowFocus}>
       <div className={lite.queueHead}>
         <Button aria-expanded={!collapsed} onClick={() => setDockedCollapsed(!collapsed)}>
           {collapsed ? '▸' : '▾'} Queue · {items.length}
@@ -1271,32 +937,30 @@ export default function QueueTab({
         </div>
         {queueHold && items.length > 0 && <QueueHoldBanner hold={queueHold} sessionId={sessionId}
           card={currentSession} runningSubagents={runningSubagents} runningBackground={runningBackground} />}
-        {items.map((item, index) => {
-          const busy = sendingIds.has(item.id);
-          const simple = itemType(item) === 'once' && !hasChain(item);
-          return <article className={lite.prompt} key={item.id}>
-            {editing?.sessionId === sessionId && editing.id === item.id ? <>
-              <TextArea aria-label="Edit prompt" value={editing.text} onChange={e => setEditing({ ...editing, text: e.target.value })} />
-              <Button disabled={!editing.text.trim()} onClick={() => {
-                updateItem(sessionId, item.id, { text: editing.text.trim() });
-                setEditing(null);
+        {(formLeft ? [openForm.item, ...items] : items).map((item, row) => {
+          const index = formLeft ? row - 1 : row;
+          const shown = asShown(item, asked);
+          const type = itemType(item);
+          return <article className={lite.prompt} key={item.id} data-queue-item={item.id}>
+            {openForm?.item.id === item.id ? <>
+              <div role="status">{formLeft && <p className={lite.notice}>{LEFT_QUEUE_WORDS}</p>}</div>
+              <TextArea aria-label="Edit prompt" value={openForm.text} onChange={e => setEditing({ ...openForm, text: e.target.value })} />
+              <Button disabled={!openForm.text.trim()} onClick={() => {
+                if (saveQueueEdit(sessionId, openForm.item, { text: openForm.text.trim() })) setEditing(null);
               }}>Save</Button>
               <IconButton label="Cancel" onClick={() => setEditing(null)}>×</IconButton>
             </> : <>
-              <div className={lite.text}>{item.text}{item.images?.length ? ' · ' + item.images.length + ' attachments' : ''}</div>
-              <div className={lite.actions}>
-                {simple ? <Button disabled={busy || !terminalId} onClick={() => void handleSendNow(item)}>
-                  {submitOnSend ? 'Send' : 'Insert'}
-                </Button> : <span>{itemType(item)}</span>}
-                <IconButton label="Edit prompt" disabled={busy} onClick={() => setEditing({ sessionId, id: item.id, text: item.text })}><EditIcon /></IconButton>
-                <IconButton label="Move up" disabled={busy || !index} onClick={() => handleMove(item, -1)}><MoveRoomUpIcon /></IconButton>
-                <IconButton label="Move down" disabled={busy || index === items.length - 1} onClick={() => handleMove(item, 1)}><MoveRoomDownIcon /></IconButton>
-                <IconButton label={item.disabled ? 'Resume prompt' : 'Pause prompt'} disabled={busy} pressed={!!item.disabled}
-                  onClick={() => handleToggleEnabled(item)}>{item.disabled ? <ResumeIcon /> : <PauseIcon />}</IconButton>
-                <span className={lite.danger}>
-                  <IconButton label="Delete prompt" tone="danger" disabled={busy} onClick={() => remove(sessionId, item.id)}>×</IconButton>
-                </span>
+              <div className={lite.text}>
+                {type !== 'once' && <span className={lite.type}>{type}</span>}
+                {item.text}{item.images?.length ? ' · ' + item.images.length + ' attachments' : ''}
               </div>
+              <QueueItemActions item={shown} number={index + 1} status={statusOf(shown, index)} blocked={askingWords}
+                enter={submitOnSend} layout="card" more={moreSections(item, index)}
+                onSend={() => handleSend(item)} onEdit={() => setEditing({ sessionId, item, text: item.text })}
+                onDelete={() => remove(sessionId, item.id)}>
+                <IconButton label={item.disabled ? 'Resume prompt' : 'Pause prompt'} disabled={isSending(shown)} pressed={!!item.disabled}
+                  onClick={() => handleToggleEnabled(item)}>{item.disabled ? <ResumeIcon /> : <PauseIcon />}</IconButton>
+              </QueueItemActions>
             </>}
           </article>;
         })}
@@ -1406,7 +1070,7 @@ export default function QueueTab({
                 ? autoSend
                   ? 'Auto-Enter ON — prompts send & submit automatically'
                   : 'Auto-Enter ON — prompts will be typed & submitted when sent, '
-                    + 'but Auto-send is OFF so nothing fires on its own (use ⚡ NOW)'
+                    + 'but Auto-send is OFF so nothing goes on its own (use Send)'
                 : 'Auto-Enter disabled — prompt typed only, press Enter yourself',
               'info',
               2200,
@@ -1503,7 +1167,7 @@ export default function QueueTab({
       </div>
 
       {/* Body */}
-      <div className={styles.queueBody} data-queue-body="">
+      <div className={styles.queueBody} data-queue-body="" {...rowFocus}>
         {selecting && (
           <div className={styles.queueSelectBar} role="toolbar" aria-label="Merge selected prompts">
             <span className={styles.queueSelectCount}>
@@ -1560,18 +1224,16 @@ export default function QueueTab({
             runningBackground={runningBackground}
           />
         )}
-        {/* Why a plain queue isn't sending right now (Nov 28 2026): mid-turn, an approval, every
-            prompt switched off, or a phone app with no Mac window to send. */}
+        {/* Why the queue isn't sending right now (Nov 28 2026): mid-turn, every prompt switched off,
+            the Mac wouldn't send the next one, or a phone app with no Mac window to send. */}
         <QueueWaitNote
+          sessionId={sessionId}
           items={items}
           autoSend={autoSend}
           automationPaused={automationConfig.paused}
           held={!!queueHold}
           sessionStatus={sessionStatus}
-          cliName={(() => {
-            const cli = currentSession ? detectCli(currentSession) : null;
-            return cli === 'codex' ? 'Codex' : cli === 'claude' ? 'Claude' : 'the agent';
-          })()}
+          agent={agent}
           phone={isMobile}
         />
         {/* Compose */}
@@ -1658,7 +1320,7 @@ export default function QueueTab({
             )}
             {/* Keep / insert a saved prompt. Two distinct marks on purpose: the
               single bookmark captures THIS text, the bookmark stack opens the
-              library. Both are separate from the row-level ★, which saves a
+              library. Both are separate from a row's Save to history, which saves a
               whole queue item (type + interval + chains) rather than text. */}
             <button
               className={`${styles.toolbarBtn} ${styles.queueSnippetBtn}${composeSnippetSaved ? ` ${styles.queueSnippetBtnOn}` : ''}`}
@@ -1840,22 +1502,22 @@ export default function QueueTab({
 
         {/* Queue list — List (rows) or Card (wrapping grid); both drag to
             reorder, with the same grip (QueueDragGrip). Both share every
-            per-item handler and the extracted renderItemMeta/renderItemActions,
-            so they can never disagree about what a given item's state means. */}
+            per-item handler, QueueItemMeta and renderItemActions, so they can
+            never disagree about what a given item's state means. */}
         {isMobile && items.length > 1 && (
           <p className={phoneStyles.hint}>Press and hold a prompt to drag it to a new place.</p>
         )}
         {viewMode === 'list' ? (
-          <div className={`${styles.queueList}${drag.draggingId !== null ? ` ${styles.queueListCarry}` : ''}`} ref={drag.scrollGuardRef}>
+          <div className={`${styles.queueList}${draggingId !== null ? ` ${styles.queueListCarry}` : ''}`} ref={scrollGuardRef}>
             {items.length === 0
               ? null
               : items.map((item, idx) => (
                   <div
                     key={item.id}
                     ref={(el) => registerItemEl(item.id, el)}
-                    className={`${styles.queueItem}${drag.draggingId === item.id ? ` ${styles.dragging}` : ''}${item.disabled ? ` ${styles.queueItemDisabled}` : ''}${expandedIds.has(item.id) ? ` ${styles.queueItemExpanded}` : ''}${selectClass(item)}`}
-                    style={drag.shifts.has(item.id) ? ({ '--queue-shift': `${drag.shifts.get(item.id)}px` } as CSSProperties) : undefined}
-                    onPointerDown={selecting ? undefined : (e) => drag.onPointerDown(e, item.id)}
+                    className={`${styles.queueItem}${draggingId === item.id ? ` ${styles.dragging}` : ''}${item.disabled ? ` ${styles.queueItemDisabled}` : ''}${expandedIds.has(item.id) ? ` ${styles.queueItemExpanded}` : ''}${selectClass(item)}`}
+                    style={shifts.has(item.id) ? ({ '--queue-shift': `${shifts.get(item.id)}px` } as CSSProperties) : undefined}
+                    onPointerDown={selecting ? undefined : (e) => startDrag(e, item.id)}
                     data-queue-item={item.id}
                     {...selectProps(item)}
                   >
@@ -1905,25 +1567,25 @@ export default function QueueTab({
                       {renderItemImages(item)}
                     </div>
 
-                    {renderItemMeta(item)}
+                    <QueueItemMeta item={item} windows={automationConfig.loopExcludeWindows} />
 
                     {!selecting && renderItemActions(item, idx)}
                   </div>
                 ))}
           </div>
         ) : (
-          <div className={`${styles.queueCardGrid}${drag.draggingId !== null ? ` ${styles.queueCardGridCarry}` : ''}`} ref={drag.scrollGuardRef}>
+          <div className={`${styles.queueCardGrid}${draggingId !== null ? ` ${styles.queueCardGridCarry}` : ''}`} ref={scrollGuardRef}>
             {items.length === 0
               ? null
               : items.map((item, idx) => {
-                const shift = drag.cardShifts.get(item.id);
+                const shift = cardShifts.get(item.id);
                 return (
                   <div
                     key={item.id}
                     ref={(el) => registerItemEl(item.id, el)}
-                    className={`${styles.queueCard}${drag.draggingId === item.id ? ` ${styles.dragging}` : ''}${item.disabled ? ` ${styles.queueItemDisabled}` : ''}${selectClass(item)}`}
+                    className={`${styles.queueCard}${draggingId === item.id ? ` ${styles.dragging}` : ''}${item.disabled ? ` ${styles.queueItemDisabled}` : ''}${selectClass(item)}`}
                     style={shift ? ({ '--queue-shift-x': `${shift.x}px`, '--queue-shift-y': `${shift.y}px` } as CSSProperties) : undefined}
-                    onPointerDown={selecting ? undefined : (e) => drag.onPointerDown(e, item.id)}
+                    onPointerDown={selecting ? undefined : (e) => startDrag(e, item.id)}
                     data-queue-item={item.id}
                     {...selectProps(item)}
                   >
@@ -1931,7 +1593,7 @@ export default function QueueTab({
                       first (a wrapping grid was said to have no clear drop
                       target), then a fade and a caret line; since Oct 22 2026 the
                       held card is carried both ways and the cards it passes step
-                      aside, as List rows do. ▲/▼ remain for keyboard and precision. */}
+                      aside, as List rows do. More has Move up and Move down, for the keyboard. */}
                     <div className={styles.queueCardHeader}>
                       {selecting ? (
                         selectBox(item)
@@ -1980,7 +1642,7 @@ export default function QueueTab({
                       {renderItemImages(item)}
                     </div>
 
-                    {renderItemMeta(item)}
+                    <QueueItemMeta item={item} windows={automationConfig.loopExcludeWindows} />
 
                     {!selecting && renderItemActions(item, idx)}
                   </div>
@@ -1989,120 +1651,16 @@ export default function QueueTab({
           </div>
         )}
 
-        {/* Automation status row — shown only when there's at least one
-            time-based item so the queue stays uncluttered for plain Once use. */}
-        {items.some((it) => itemType(it) !== 'once') &&
-          (() => {
-            const sendable = isSendableStatus(sessionStatus);
-            // True when the scheduler is silently held back by idle-guard and
-            // the session isn't sendable — surface this whether the item is
-            // in-flight OR just sitting at its due time. Without this widening,
-            // a loop with nextFireAt in the past during a 'working' state shows
-            // "due now · ..." next to "Loop active" with no explanation.
-            const hasDueOrInflightItem = items.some(
-              (it) =>
-                isExecuting(it) || (itemType(it) !== 'once' && (it.nextFireAt ?? 0) <= Date.now()),
-            );
-            const blockedByIdleGuard =
-              !automationConfig.paused &&
-              automationConfig.idleGuard &&
-              !sendable &&
-              hasDueOrInflightItem;
-            const blockedByPrompting =
-              !automationConfig.paused &&
-              automationConfig.skipWhenPrompting &&
-              sessionStatus === 'prompting' &&
-              hasDueOrInflightItem;
-            // Status-row suffix gathers per-item pause + quiet-hours + daily-start
-            // signals so a "Loop active" status doesn't lie when every loop is
-            // currently silenced. Collapse into one parenthetical so suffixes
-            // don't visually stack.
-            const pausedCount = items.filter((it) => it.disabled && itemType(it) !== 'once').length;
-            const nowMs = Date.now();
-            const anyLoopInQuietHours = items.some(
-              (it) =>
-                itemType(it) === 'loop' &&
-                !it.disabled &&
-                isItemInQuietHours(it, automationConfig.loopExcludeWindows, nowMs),
-            );
-            const anyLoopBeforeDailyStart = items.some(
-              (it) => !it.disabled && isBeforeDailyStart(it, nowMs),
-            );
-            const suffixParts: string[] = [];
-            if (anyLoopInQuietHours) suffixParts.push('in quiet hours');
-            if (anyLoopBeforeDailyStart) suffixParts.push('waiting for daily start');
-            if (pausedCount > 0) suffixParts.push(`${pausedCount} paused`);
-            const statusSuffix = suffixParts.length > 0 ? ` (${suffixParts.join(', ')})` : '';
-            return (
-              <div className={styles.queueStatusRow}>
-                <span className={styles.queueGlyphLabel}>
-                  {automationConfig.paused
-                    ? <><PauseIcon width={10} height={10} />Paused</>
-                    : blockedByPrompting
-                      ? <><ClockIcon width={10} height={10} />Holding fire — session is mid-prompt (skip-prompting on)</>
-                      : blockedByIdleGuard
-                        ? <><ClockIcon width={10} height={10} />{`Waiting for session to be idle (status: ${sessionStatus})`}</>
-                        : items.some((it) => itemType(it) === 'loop')
-                          ? <><LoopIcon width={10} height={10} />{`Loop active${statusSuffix}`}</>
-                          : <><ClockIcon width={10} height={10} />{`Scheduler armed${statusSuffix}`}</>}
-                </span>
-                <button
-                  className={`${styles.queueStatusToggle}${automationConfig.paused ? ` ${styles.queueStatusToggleOn}` : ''}`}
-                  onClick={() => setPaused(sessionId, !automationConfig.paused)}
-                  title={
-                    automationConfig.paused ? 'Resume automation' : 'Pause all loop/schedule firing'
-                  }
-                >
-                  {automationConfig.paused ? 'Resume' : 'Pause'}
-                </button>
-                <button
-                  className={`${styles.queueStatusToggle}${automationConfig.idleGuard ? ` ${styles.queueStatusToggleOn}` : ''}`}
-                  onClick={() => setIdleGuard(sessionId, !automationConfig.idleGuard)}
-                  title={
-                    automationConfig.idleGuard
-                      ? 'Idle-guard ON — loop/schedule items wait for the session to be idle before firing'
-                      : 'Idle-guard OFF — loop/schedule items fire at their scheduled time regardless of session state'
-                  }
-                >
-                  Idle-guard {automationConfig.idleGuard ? 'on' : 'off'}
-                </button>
-                <button
-                  className={`${styles.queueStatusToggle}${automationConfig.skipWhenPrompting ? ` ${styles.queueStatusToggleOn}` : ''}`}
-                  onClick={() =>
-                    setSkipWhenPrompting(sessionId, !automationConfig.skipWhenPrompting)
-                  }
-                  title={
-                    automationConfig.skipWhenPrompting
-                      ? 'Skip-when-prompting ON — pause fires the moment the CLI is mid-prompt-submit, even if idle-guard is off'
-                      : 'Skip-when-prompting OFF — fire even while the session is processing a fresh prompt (NOT recommended)'
-                  }
-                >
-                  Skip-prompting {automationConfig.skipWhenPrompting ? 'on' : 'off'}
-                </button>
-                <button
-                  className={`${styles.queueStatusToggle}${automationConfig.autoResume ? ` ${styles.queueStatusToggleOn}` : ''}`}
-                  onClick={() => setAutoResume(sessionId, !automationConfig.autoResume)}
-                  title={
-                    automationConfig.autoResume
-                      ? `Auto-resume ON — if a turn dies on an API/network error, send a continuation prompt (up to ${automationConfig.resumeMaxRetries}× per 30 min, with backoff)`
-                      : 'Auto-resume OFF — a turn killed by an API or network error stays parked until you continue it yourself'
-                  }
-                >
-                  🩺 Auto-resume {automationConfig.autoResume ? 'on' : 'off'}
-                </button>
-                <button
-                  className={`${styles.queueStatusToggle}${(automationConfig.loopExcludeWindows?.length ?? 0) > 0 ? ` ${styles.queueStatusToggleOn}` : ''}`}
-                  onClick={() => setQuietHoursOpen(true)}
-                  title="Edit session-wide quiet hours — pause time ranges that apply to all loops in this session"
-                >
-                  ⏰ Quiet hours
-                  {(automationConfig.loopExcludeWindows?.length ?? 0) > 0
-                    ? ` (${automationConfig.loopExcludeWindows!.length})`
-                    : ''}
-                </button>
-              </div>
-            );
-          })()}
+        {/* Only with a loop or a schedule in the queue, so plain one-offs stay uncluttered. */}
+        {items.some((it) => itemType(it) !== 'once') && (
+          <QueueStatusRow
+            sessionId={sessionId}
+            status={sessionStatus}
+            items={items}
+            config={automationConfig}
+            onQuietHours={() => setQuietHoursOpen(true)}
+          />
+        )}
       </div>
       {quietHoursOpen && (
         <LoopExcludeWindowsModal
@@ -2111,29 +1669,7 @@ export default function QueueTab({
           onSave={(windows) => setLoopExcludeWindows(sessionId, windows)}
         />
       )}
-      {chainEditId !== null &&
-        (() => {
-          const target = items.find((i) => i.id === chainEditId);
-          if (!target) {
-            // Item was removed externally while modal was open — close it.
-            if (chainEditId !== null) setChainEditId(null);
-            return null;
-          }
-          return (
-            <QueueItemEditModal
-              item={target}
-              autoSendEnabled={autoSend}
-              sessionId={sessionId}
-              projectPath={currentProjectPath}
-              onClose={() => setChainEditId(null)}
-              onSave={(patch) => updateItem(sessionId, target.id, patch)}
-              onDelete={() => {
-                remove(sessionId, target.id);
-                setChainEditId(null);
-              }}
-            />
-          );
-        })()}
+      {openEdit && <QueueItemEditor {...openEdit} onClose={() => setOpenEdit(null)} />}
       {mergeDraft && (
         <QueueItemEditModal
           item={mergeDraft.item}
@@ -2144,15 +1680,20 @@ export default function QueueTab({
           onClose={() => setMergeDraft(null)}
           onSave={(patch) => {
             const merged = mergeItems(
-              mergeDraft.sessionId,
+              queueIdNow(mergeDraft.sessionId),
               mergeDraft.ids,
               { ...patch, text: patch.text ?? mergeDraft.item.text },
               mergeDraft.sources,
             );
+            if (!merged) {
+              // The form stays, with what was written in it.
+              showToast('Not merged: one of those prompts was sent, edited or removed meanwhile', 'warning', 3500);
+              return false;
+            }
             setMergeDraft(null);
             exitSelecting();
-            if (merged) showToast(`Merged ${mergeDraft.ids.length} prompts into one`, 'success', 1800);
-            else showToast('Not merged: one of those prompts was sent, edited or removed meanwhile', 'warning', 3500);
+            showToast(`Merged ${mergeDraft.ids.length} prompts into one`, 'success', 1800);
+            return true;
           }}
         />
       )}
@@ -2182,11 +1723,8 @@ export default function QueueTab({
                   <Button onClick={() => handleMove(moreItem, 1)} disabled={moreIdx === items.length - 1}>
                     ▼ Move down
                   </Button>
-                  <Button
-                    pressed={moreItem.historyId != null}
-                    onClick={() => { void handleToggleFavorite(moreItem); }}
-                  >
-                    {moreItem.historyId != null ? '★ Saved to history' : '☆ Save to history'}
+                  <Button onClick={() => { void handleToggleFavorite(moreItem); }}>
+                    {moreItem.historyId != null ? 'Remove from history' : 'Save to history'}
                   </Button>
                 </div>
               </>

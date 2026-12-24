@@ -555,6 +555,15 @@ export function MoveRoomDownIcon(props: IconProps) {
 
 // ---- Prompt queue ------------------------------------------------------------------
 
+/** Arrow to the right — hand a queued prompt to another session. Not a step up or down in the list (MoveRoomUpIcon). */
+export function MoveToSessionIcon(props: IconProps) {
+  return (
+    <svg {...svg(14, '0 0 24 24', props)} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M5 12h14M13 6l6 6-6 6" />
+    </svg>
+  );
+}
+
 /** Six-dot grip — drag a queued prompt to a new place: the session's queue (desktop and the
  *  phone's Info → Queue) and the phone's Queue tab, so the two never differ. The dots of
  *  RoomDragHandleIcon, drawn taller for a prompt row. Visual only; the hit box is its own. */

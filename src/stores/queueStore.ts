@@ -3,10 +3,13 @@ import { create } from 'zustand';
 import { db } from '@/lib/db';
 import type { DbQueueAutomation } from '@/lib/db';
 import { getWindowOriginId } from '@/lib/deviceIdentity';
-import { mergeAutomation, mergeQueueItems, sameValue, withMark } from '@/lib/queueMerge';
+import { showToast } from '@/components/ui/ToastContainer';
+import { joinQueues } from '@/lib/queueJoin';
+import { freshItemId, hasLateEdit, mergeAutomation, mergeQueueItems, sameValue, withLateEdit, withMark } from '@/lib/queueMerge';
 import { unmergeableReason } from '@/lib/queueMergeDraft';
 import { cutOffMark, isSending } from '@/lib/queueStep';
 import { DEFAULT_MAX_RETRIES } from '@/lib/resumeWatchdog';
+import { isAsked } from '@/stores/queueAskStore';
 import type { ChainExecState, ChainStep, ExcludeWindow, QueueImageAttachment, QueueItem, QueueItemSend, QueueItemType } from '@/types/queue';
 
 export type {
@@ -129,7 +132,8 @@ interface QueueState {
   add: (sessionId: string, item: QueueItem) => void;
   remove: (sessionId: string, itemId: number) => void;
   reorder: (sessionId: string, orderedIds: number[]) => void;
-  moveToSession: (itemIds: number[], fromSessionId: string, toSessionId: string) => void;
+  /** Move items to the end of another session's queue, and say which went: one being sent stays where it is. */
+  moveToSession: (itemIds: number[], fromSessionId: string, toSessionId: string) => number[];
   /** Replace the items `itemIds` with one item built from `merged` (a Once item unless the editor chose
    *  otherwise), at the first one's place (queueMergeDraft.ts). One write, so no device sees the merge half done. */
   /**
@@ -143,6 +147,9 @@ interface QueueState {
     sources?: readonly QueueItem[],
   ) => boolean;
   setQueue: (sessionId: string, items: QueueItem[]) => void;
+  /** A restored workspace puts a session's queue on its new card. The copies under the ids it had go, here and on the
+   *  Mac: left there, one would join in when the agent takes that id up again, with what left the queue meanwhile. */
+  restoreQueue: (sessionId: string, items: QueueItem[], from: readonly string[]) => void;
   /** Apply a partial patch to a single queue item. New words, or ⚡, take a "not taken" off it (it goes again); the
    *  words of an item the Mac is typing stay as they are. */
   updateItem: (sessionId: string, itemId: number, patch: Partial<QueueItem>) => void;
@@ -183,7 +190,8 @@ interface QueueState {
   setComposeDraft: (sessionId: string, patch: Partial<QueueComposeDraft>) => void;
 
   /** Re-key queue items (and automation config) when a session is replaced
-   *  (e.g., claude --resume). */
+   *  (e.g., claude --resume). The new id can have a queue already: they are joined, as the Mac does with its copies
+   *  (queueJoin.ts). */
   migrateSession: (oldSessionId: string, newSessionId: string) => void;
 
   /** Load all queues from IndexedDB. Call once on app mount. */
@@ -375,10 +383,16 @@ const _syncedAutomation = new Map<string, QueueAutomationConfig>();
  * hold: from a pull, a broadcast or its own save's answer. Each save names it as its base
  * (`baseUpdatedAt`), and the server refuses one whose base is no longer the stored version — a
  * window that missed an update would otherwise put back an item another window's queue already
- * sent, to be sent again (Nov 7 2026). Unknown until heard: the save then names none and is
- * written as before.
+ * sent, to be sent again (Nov 7 2026). Unknown until heard: the save then names `NEVER_HEARD`.
  */
 const _syncedVersion = new Map<string, number>();
+
+/**
+ * The version a save names when this window was never told what the Mac holds for the session. It is no queue's, so one
+ * the Mac has refuses the save and is joined: a prompt queued from a phone, on a session shared a moment ago, took the
+ * place of the whole queue (Dec 24 2026).
+ */
+const NEVER_HEARD = 0;
 
 /** Versions only move forward: an answer that arrives late must not move one back. */
 function noteVersion(sessionId: string, updatedAt: unknown): void {
@@ -451,6 +465,9 @@ const _newestAnswer = new Map<string, Promise<PushEnd>>();
 /** Per session, the list the server refused as too large: only another list is worth sending again. */
 const _tooLarge = new Map<string, QueueItem[]>();
 
+/** Per restored card, the ids whose copies on the Mac its queue takes the place of, until a save said so (`restoreQueue`). */
+const _replaces = new Map<string, readonly string[]>();
+
 /** Does this window hold edits the server may not have: a push waiting, on the wire, or failed? */
 function hasUnsentEdits(sessionId: string): boolean {
   return _pending.has(sessionId) || _inFlight.has(sessionId) || _unsynced.has(sessionId);
@@ -465,6 +482,8 @@ function forgetSessionIfGone(sessionId: string): void {
   const { queues, automation } = useQueueStore.getState();
   if (queues.has(sessionId) || automation.has(sessionId)) return;
   if (_pending.has(sessionId) || _inFlight.has(sessionId)) return;
+  // The Mac still holds its list: no save has said yet that a restored card's takes its place.
+  if ([..._replaces.values()].some((ids) => ids.includes(sessionId))) return;
   _unsynced.delete(sessionId);
   _newestPush.delete(sessionId);
   _newestAnswer.delete(sessionId);
@@ -475,8 +494,20 @@ function forgetSessionIfGone(sessionId: string): void {
   _staleStreak.delete(sessionId);
   _mergedRetry.delete(sessionId);
   _remoteEpoch.delete(sessionId);
+  _replaces.delete(sessionId);
   _installedByRemote.delete(sessionId);
   _installedAutomationByRemote.delete(sessionId);
+}
+
+/**
+ * A queue left the store: its session took another id, or its new card has it. Nothing is saved under the id it leaves.
+ * The Mac moves or drops its own copy, and would take an empty list for the queue the session has now.
+ */
+function letGoOf(sessionId: string): void {
+  const pending = _pending.get(sessionId);
+  if (pending) clearTimeout(pending.timer);
+  _pending.delete(sessionId);
+  forgetSessionIfGone(sessionId);
 }
 
 /** A PUT came back (or never got there): it is off the wire, and the newest one says whether the server has this window's list. */
@@ -508,12 +539,13 @@ function putQueue(
   keepalive: boolean,
 ): Promise<PushEnd> {
   // Built first: a body that cannot be (a value JSON has no form for) must not leave a push counted as on the wire.
-  const baseUpdatedAt = _syncedVersion.get(sessionId);
+  const replaces = _replaces.get(sessionId);
   const body = JSON.stringify({
     items,
     automation,
     originClientId: getWindowOriginId(),
-    ...(baseUpdatedAt !== undefined ? { baseUpdatedAt } : {}),
+    baseUpdatedAt: _syncedVersion.get(sessionId) ?? NEVER_HEARD,
+    ...(replaces !== undefined ? { replaces } : {}),
   });
   const epoch = _remoteEpoch.get(sessionId) ?? 0;
   const push = ++_pushCount;
@@ -528,7 +560,8 @@ function putQueue(
     const answer = (await res.json().catch(() => null)) as StaleAnswer | SavedAnswer | null;
     if (res.status === 409) {
       settlePush(sessionId, push, false);
-      applyStaleAnswer(sessionId, answer as StaleAnswer | null);
+      // The session can have taken another id while this was on its way.
+      applyStaleAnswer(queueIdNow(sessionId), answer as StaleAnswer | null);
       return 'stale';
     }
     const tooLarge = res.status === 400 || res.status === 413;
@@ -544,11 +577,15 @@ function putQueue(
     if (res.ok) {
       if (!saved?.items) noteVersion(sessionId, saved?.updatedAt);
       _staleStreak.delete(sessionId);
+      if (replaces && _replaces.get(sessionId) === replaces) {
+        _replaces.delete(sessionId);
+        replaces.forEach(forgetSessionIfGone);
+      }
     }
     settlePush(sessionId, push, res.ok);
     // Put right as it was stored: a prompt the Mac sent meanwhile is gone from it, or carries its mark.
     if (Array.isArray(saved?.items)) {
-      useQueueStore.getState().applyRemoteQueue(sessionId, saved.items as QueueItem[], null, null, saved.updatedAt as number);
+      useQueueStore.getState().applyRemoteQueue(queueIdNow(sessionId), saved.items as QueueItem[], null, null, saved.updatedAt as number);
     }
     return res.ok ? 'saved' : tooLarge ? 'too-large' : 'lost';
   }).catch((): PushEnd => {
@@ -655,15 +692,24 @@ function withEdit(item: QueueItem, patch: Partial<QueueItem>): QueueItem {
 
 /** Sends whose item a person took out of the queue while the Mac was typing it, oldest first. */
 const _takenOut = new Set<string>();
+/** Items taken out while this window was asking the Mac to send them: its answer names the send (`applyRemoteItem`). */
+const _takenOutAsked = new Set<number>();
 /** Asked about within a second or two of the removal, so a few are plenty. */
 const TAKEN_OUT_MAX = 100;
+
+/** `into` with `value`, without its oldest once it holds too many. */
+function noteFew<T>(into: Set<T>, value: T): void {
+  into.add(value);
+  if (into.size > TAKEN_OUT_MAX) into.delete(into.values().next().value as T);
+}
 
 /** Note the items being sent that `after` no longer holds: the person removed them, the agent didn't take them. */
 function noteTakenOut(before: readonly QueueItem[] | undefined, after: readonly QueueItem[]): void {
   for (const item of before ?? []) {
-    if (item.send && isSending(item) && !after.some((it) => it.id === item.id)) _takenOut.add(item.send.id);
+    if (after.some((it) => it.id === item.id)) continue;
+    if (item.send && isSending(item)) noteFew(_takenOut, item.send.id);
+    else if (isAsked(item.id)) noteFew(_takenOutAsked, item.id);
   }
-  while (_takenOut.size > TAKEN_OUT_MAX) _takenOut.delete(_takenOut.values().next().value as string);
 }
 
 /**
@@ -672,6 +718,30 @@ function noteTakenOut(before: readonly QueueItem[] | undefined, after: readonly 
  */
 export function wasTakenOut(sendId: string): boolean {
   return _takenOut.has(sendId);
+}
+
+/** The ids sessions had before the one they have now (`migrateSession`), each with the next. */
+const _movedTo = new Map<string, string>();
+
+/** The id this session's queue is kept under now: another one than `sessionId` once the session changed it. */
+export function queueIdNow(sessionId: string): string {
+  let id = sessionId;
+  for (let next = _movedTo.get(id); next !== undefined; next = _movedTo.get(id)) id = next;
+  return id;
+}
+
+/**
+ * The queue the Mac holds for this session, when it is newer than `at`; null when it is older, or there is none. A saved
+ * workspace holds the queue of the time it was saved, which after a crash still has prompts that were sent since.
+ */
+export function queueHeldSince(sessionId: string, at: number): QueueItem[] | null {
+  if ((_syncedVersion.get(sessionId) ?? 0) <= at) return null;
+  return useQueueStore.getState().queues.get(sessionId) ?? null;
+}
+
+/** Words changed here after the Mac had begun to type the prompt: they are kept beside it (`withLateEdit`). */
+function tellLateEdit(): void {
+  showToast('This prompt was sent before your change was saved. Your version is in the queue, switched off', 'warning', 8000);
 }
 
 /**
@@ -709,6 +779,7 @@ function sourcesUnchanged(items: readonly QueueItem[], ids: ReadonlySet<number>,
       !!now &&
       ids.has(was.id) &&
       unmergeableReason(now) === null &&
+      !isAsked(now.id) &&
       now.text === was.text &&
       JSON.stringify(now.images ?? []) === JSON.stringify(was.images ?? [])
     );
@@ -752,7 +823,8 @@ export const useQueueStore = create<QueueState>((set, get) => ({
       return { queues: next };
     }),
 
-  moveToSession: (itemIds, fromSessionId, toSessionId) =>
+  moveToSession: (itemIds, fromSessionId, toSessionId) => {
+    let moved: number[] = [];
     set((state) => {
       const next = new Map(state.queues);
       const fromItems = next.get(fromSessionId) ?? [];
@@ -763,12 +835,14 @@ export const useQueueStore = create<QueueState>((set, get) => ({
       const remaining: QueueItem[] = [];
       for (const item of fromItems) {
         // One the Mac is typing stays: it goes to the agent it is being typed into. A "not taken" was about that agent.
-        if (idsToMove.has(item.id) && !isSending(item)) {
+        if (idsToMove.has(item.id) && !isSending(item) && !isAsked(item.id)) {
           moving.push(withMark(item, null));
         } else {
           remaining.push(item);
         }
       }
+      if (moving.length === 0) return state;
+      moved = moving.map((it) => it.id);
 
       let maxPos = toItems.length > 0 ? Math.max(...toItems.map((i) => i.position)) : -1;
       const ids = keptItemIds([...toItems, ...moving], Date.now()).slice(toItems.length);
@@ -780,7 +854,9 @@ export const useQueueStore = create<QueueState>((set, get) => ({
       next.set(fromSessionId, remaining);
       next.set(toSessionId, toItems);
       return { queues: next };
-    }),
+    });
+    return moved;
+  },
 
   mergeItems: (sessionId, itemIds, merged, sources) => {
     let done = false;
@@ -788,7 +864,7 @@ export const useQueueStore = create<QueueState>((set, get) => ({
       const items = state.queues.get(sessionId) ?? [];
       const ids = new Set(itemIds);
       const first = items.find((i) => ids.has(i.id));
-      if (!first || ids.size < 2) return state;
+      if (!first || ids.size < 2 || itemIds.some(isAsked)) return state;
       if (sources && !sourcesUnchanged(items, ids, sources)) return state;
       const { images, ...rest } = merged;
       const kept: QueueItem = {
@@ -815,6 +891,16 @@ export const useQueueStore = create<QueueState>((set, get) => ({
   setQueue: (sessionId, items) =>
     set((state) => {
       const next = new Map(state.queues);
+      next.set(sessionId, items);
+      return { queues: next };
+    }),
+
+  restoreQueue: (sessionId, items, from) =>
+    set((state) => {
+      const gone = from.filter((id) => id !== sessionId);
+      if (gone.length > 0) _replaces.set(sessionId, gone);
+      const next = new Map(state.queues);
+      for (const id of gone) next.delete(id);
       next.set(sessionId, items);
       return { queues: next };
     }),
@@ -961,20 +1047,29 @@ export const useQueueStore = create<QueueState>((set, get) => ({
 
   migrateSession: (oldSessionId, newSessionId) =>
     set((state) => {
+      if (oldSessionId === newSessionId) return state;
+      const there = state.queues.get(newSessionId) ?? [];
+      // The Mac's record moves with its version, or is joined with the new id's own (db.ts `migrateSessionId`). So the
+      // first save names that version; where this window joins a list of its own, the one that list has. A record that is
+      // another by now refuses it, and is merged: a list from before a restart holds prompts that were sent since.
+      if (there.length === 0) noteVersion(newSessionId, _syncedVersion.get(oldSessionId));
+      _syncedVersion.delete(oldSessionId);
       // The merge base is keyed by session too. Carried across even when the queue
       // itself is empty: a window that has removed everything still needs to know what
-      // it removed. An id that already has a base keeps it.
-      // A version is not carried: it names the old id's stored record, not the new id's, so
-      // the first save under the new id names none (or the one heard for it).
-      _syncedVersion.delete(oldSessionId);
+      // it removed.
       _staleStreak.delete(oldSessionId);
       _mergedRetry.delete(oldSessionId);
+      const replaced = _replaces.get(oldSessionId)?.filter((id) => id !== newSessionId) ?? [];
+      _replaces.delete(oldSessionId);
+      if (replaced.length > 0) _replaces.set(newSessionId, replaced);
+      _movedTo.delete(newSessionId);
+      _movedTo.set(oldSessionId, newSessionId);
+      const renamed = (list: readonly QueueItem[]) => list.map((i) => ({ ...i, sessionId: newSessionId }));
       const base = _syncedBase.get(oldSessionId);
       if (base) {
         _syncedBase.delete(oldSessionId);
-        if (!_syncedBase.has(newSessionId)) {
-          _syncedBase.set(newSessionId, base.map((i) => ({ ...i, sessionId: newSessionId })));
-        }
+        const known = _syncedBase.get(newSessionId);
+        _syncedBase.set(newSessionId, known ? joinQueues(known, renamed(base)) : renamed(base));
       }
       const automationBase = _syncedAutomation.get(oldSessionId);
       if (automationBase) {
@@ -988,18 +1083,15 @@ export const useQueueStore = create<QueueState>((set, get) => ({
       _restoredAutomation.delete(oldSessionId);
       const draft = state.composeDrafts.get(oldSessionId);
       // Nothing to carry across — leave all three maps untouched.
-      if ((!items || items.length === 0) && !auto && !draft) return state;
+      if ((!items || (items.length === 0 && !hasUnsentEdits(oldSessionId))) && !auto && !draft) return state;
 
       const patch: Partial<QueueState> = {};
 
-      if (items && items.length > 0) {
+      // An emptied queue the Mac hasn't heard of counts: its last prompt would come back.
+      if (items && (items.length > 0 || hasUnsentEdits(oldSessionId))) {
         const nextQueues = new Map(state.queues);
         nextQueues.delete(oldSessionId);
-        // Re-key each item's sessionId to the new ID
-        nextQueues.set(
-          newSessionId,
-          items.map((i) => ({ ...i, sessionId: newSessionId })),
-        );
+        nextQueues.set(newSessionId, there.length > 0 ? joinQueues(there, renamed(items)) : renamed(items));
         patch.queues = nextQueues;
       }
 
@@ -1059,6 +1151,8 @@ export const useQueueStore = create<QueueState>((set, get) => ({
         // Mark these sessionIds so the persist subscription doesn't echo
         // the load straight back into Dexie.
         for (const sid of next.keys()) _skipAutomationPersist.add(sid);
+        // What this window knows the switches to be until the server says otherwise, as `_syncedBase` is for the items.
+        for (const [sid, cfg] of next) _syncedAutomation.set(sid, cfg);
         useQueueStore.setState({ automation: next });
         setTimeout(() => _skipAutomationPersist.clear(), 0);
       }
@@ -1194,11 +1288,13 @@ export const useQueueStore = create<QueueState>((set, get) => ({
     }
   },
 
-  applyRemoteQueue: (sessionId, items, automation, originClientId, updatedAt) =>
+  applyRemoteQueue: (sessionId, items, automation, originClientId, updatedAt) => {
+    let late = false;
     set((state) => {
       // A list older than one this window already heard (a read that crossed a newer broadcast) would bring back what
-      // left the queue since, such as a prompt the Mac has sent.
-      if (typeof updatedAt === 'number' && updatedAt < (_syncedVersion.get(sessionId) ?? 0)) return state;
+      // left the queue since, such as a prompt the Mac has sent. So would the one a restored card took over.
+      const known = _syncedVersion.get(sessionId) ?? 0;
+      if (typeof updatedAt === 'number' && (updatedAt < known || (updatedAt === known && !state.queues.has(sessionId)))) return state;
       // Even our own echo says which version the server stored.
       noteVersion(sessionId, updatedAt);
       // Our own echo. Applying it would be harmless data-wise but would mark
@@ -1225,6 +1321,7 @@ export const useQueueStore = create<QueueState>((set, get) => ({
       const next = hasUnpushedEdits
         ? mergeQueueItems(_syncedBase.get(sessionId) ?? [], local ?? [], remote)
         : remote;
+      late = hasLateEdit(next, local ?? [], remote);
 
       // The server holds `remote` whatever this window ends up showing.
       _syncedBase.set(sessionId, remote);
@@ -1243,19 +1340,20 @@ export const useQueueStore = create<QueueState>((set, get) => ({
       patch.queues = nextQueues;
 
       // Automation: with nothing unsent the incoming record is the newer one and is
-      // installed whole. While this window holds unsent edits and knows what the
-      // server last held (Ruling 62, widened by P4-20), the switches are merged key by
-      // key against that: one the window changed since keeps the window's value (the
-      // person wins a key both changed), every other takes the server's. A central's
+      // installed whole. While this window holds unsent edits (Ruling 62, widened by
+      // P4-20), the switches are merged key by key against what the server last held, or
+      // against the defaults when this window was never told: one the window changed since
+      // keeps the window's value (the person wins a key both changed), every other takes
+      // the server's. A central's
       // queue tool stores the WHOLE record back (`queue_pause` sends every switch), so
       // comparing the record as one value would let its pause undo a flip the person
       // made in the last 400 ms. The merged record is not what the server holds, so it
       // is not marked as installed from it: it goes out with the merged list.
       if (automation) {
-        const before = _syncedAutomation.get(sessionId);
+        const before = _syncedAutomation.get(sessionId) ?? DEFAULT_AUTOMATION;
         const mine = state.automation.get(sessionId);
         _syncedAutomation.set(sessionId, automation);
-        const merges = hasUnpushedEdits && before !== undefined && mine !== undefined;
+        const merges = hasUnpushedEdits && mine !== undefined;
         const nextValue = merges ? mergeAutomation(before, mine, automation) : automation;
         if (nextValue !== mine) {
           const nextAutomation = new Map(state.automation);
@@ -1265,23 +1363,36 @@ export const useQueueStore = create<QueueState>((set, get) => ({
         }
       }
       return patch;
-    }),
+    });
+    if (late) tellLateEdit();
+  },
 
   applyRemoteItem: ({ sessionId, itemId, send, updatedAt, prevUpdatedAt }) => {
+    // Its item left while this window asked for it, which no list the Mac sends can say.
+    if (send && isSending({ send }) && _takenOutAsked.delete(itemId)) noteFew(_takenOut, send.id);
     const known = _syncedVersion.get(sessionId) ?? 0;
     // Heard already: the answer to a send and its broadcast say the same thing.
     if (updatedAt <= known) return;
     const marked = (list: QueueItem[]) => list.map((it) => (it.id === itemId ? withMark(it, send) : it));
     const base = _syncedBase.get(sessionId);
+    const before = base?.find((it) => it.id === itemId);
     if (base) _syncedBase.set(sessionId, marked(base));
+    let late = false;
     set((state) => {
       const local = state.queues.get(sessionId);
-      if (!local?.some((it) => it.id === itemId)) return state;
-      const next = marked(local);
+      const mine = local?.find((it) => it.id === itemId);
+      if (!local || !mine) return state;
       // The server holds exactly this, unless this window has changes it hasn't saved: those go out with the mark.
-      if (!hasUnsentEdits(sessionId)) _installedByRemote.set(sessionId, next);
+      const unsent = hasUnsentEdits(sessionId);
+      const both = unsent && before ? withLateEdit(before, mine, withMark(before, send), () => freshItemId(Date.now(), local)) : [];
+      late = both.length > 1;
+      const next = late
+        ? local.flatMap((it) => (it === mine ? both : [it])).map((it, position) => ({ ...it, position }))
+        : marked(local);
+      if (!unsent) _installedByRemote.set(sessionId, next);
       return { queues: new Map(state.queues).set(sessionId, next) };
     });
+    if (late) tellLateEdit();
     if (known === prevUpdatedAt) noteVersion(sessionId, updatedAt);
     else void get().pullQueue(sessionId);
   },
@@ -1293,7 +1404,7 @@ export const useQueueStore = create<QueueState>((set, get) => ({
       const record = (await res.json()) as Partial<ServerQueueRecord> | null;
       if (!record || !Array.isArray(record.items)) return 'none';
       get().applyRemoteQueue(
-        sessionId,
+        queueIdNow(sessionId),
         record.items as QueueItem[],
         (record.automation ?? null) as QueueAutomationConfig | null,
         null,
@@ -1307,15 +1418,17 @@ export const useQueueStore = create<QueueState>((set, get) => ({
 
   saveNow: async (sessionId) => {
     let end: PushEnd = 'saved';
+    // The session can take another id while a save is on its way: what is left to save goes under that one.
+    const idNow = () => queueIdNow(sessionId);
     // A refused save is merged with what the server holds and goes again; another writer can't keep that up for long.
-    for (let tries = 0; tries <= MAX_STALE_RETRIES && hasUnsentEdits(sessionId); tries++) {
-      end = await saveOnce(sessionId);
+    for (let tries = 0; tries <= MAX_STALE_RETRIES && hasUnsentEdits(idNow()); tries++) {
+      end = await saveOnce(idNow());
       if (end === 'too-large' || end === 'lost') break;
     }
-    if (hasUnsentEdits(sessionId)) return { state: end === 'too-large' ? 'too-large' : 'unreachable' };
+    if (hasUnsentEdits(idNow())) return { state: end === 'too-large' ? 'too-large' : 'unreachable' };
     // Never heard which version the server holds (this window has just loaded): read it, or save the first one.
-    if (!_syncedVersion.has(sessionId) && (await get().pullQueue(sessionId)) === 'none') end = await saveOnce(sessionId);
-    const version = _syncedVersion.get(sessionId);
+    if (!_syncedVersion.has(idNow()) && (await get().pullQueue(idNow())) === 'none') end = await saveOnce(idNow());
+    const version = _syncedVersion.get(idNow());
     if (version !== undefined) return { state: 'held', version };
     return { state: end === 'too-large' ? 'too-large' : 'unreachable' };
   },
@@ -1352,6 +1465,10 @@ useQueueStore.subscribe((state) => {
     if (fromServer) _installedByRemote.delete(sid);
     if (_skipPersist.has(sid)) continue;
     persistSessionQueue(sid, items);
+    if (!nextQueues.has(sid)) {
+      letGoOf(sid);
+      continue;
+    }
     // Mirror to the server so other devices see it. Guarded separately from
     // `_skipPersist`: that one suppresses the IndexedDB write after a local
     // DB load, this one suppresses the push after a REMOTE update — different
@@ -1361,8 +1478,6 @@ useQueueStore.subscribe((state) => {
     if (!fromServer) {
       pushQueueToServer(sid, items, nextAutomation.get(sid) ?? null);
     }
-    // The queue left the store (a re-key): once nothing of it is waiting or on the wire, so does its bookkeeping.
-    if (!nextQueues.has(sid)) forgetSessionIfGone(sid);
   }
 
   // -- automation config (paused / idleGuard / loopExcludeWindows) --

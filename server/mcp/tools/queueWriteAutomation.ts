@@ -54,7 +54,7 @@ const setPausedTool = (deps: QueueWriteDeps): ToolDef =>
     toolset: 'queue',
     title: 'Pause or resume a session’s queue',
     description:
-      'Pauses or resumes a session’s whole queue. While it is paused nothing in it is sent, ⚡ NOW included; the ' +
+      'Pauses or resumes a session’s whole queue. While it is paused nothing in it is sent, queue_fire_now included; the ' +
       'prompts and their timing stay as they are. Pausing is always allowed. Resuming lets AASC send the queue by ' +
       `itself again. ${OWN_WORKERS_ONLY} (A person’s cancel is a different hold: queue_resume_after_cancel.) ` +
       `${NEEDS_RECORD} ${RAILS}`,
@@ -82,7 +82,7 @@ const setAutoSendTool = (deps: QueueWriteDeps): ToolDef =>
     toolset: 'queue',
     title: 'Turn a session’s auto-send on or off',
     description:
-      'Turns a session’s auto-send on or off. Off is always allowed: only ⚡ NOW sends then. On lets the AASC window ' +
+      'Turns a session’s auto-send on or off. Off is always allowed: then only queue_fire_now, or a person’s own Send, sends. On lets the AASC window ' +
       'send queued prompts into the session on its own whenever it is ready, an unattended run. On is refused ' +
       '(UNAVAILABLE) for a session that has not reported that it started: it may be showing a question only the ' +
       `person answers. ${OWN_WORKERS_ONLY} ${NEEDS_RECORD} ${RAILS}`,

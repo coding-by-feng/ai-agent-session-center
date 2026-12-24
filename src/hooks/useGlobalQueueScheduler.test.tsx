@@ -22,6 +22,9 @@ import { useGlobalQueueScheduler } from './useGlobalQueueScheduler';
 import { AGENT_TAKES_MS, createFakeMac, type FakeMac } from './fakeMac.fixtures';
 import { showToast } from '@/components/ui/ToastContainer';
 import { useSessionStore } from '@/stores/sessionStore';
+import { saveQueueEdit } from '@/lib/queueEdit';
+import { sendQueueItem } from '@/lib/sendQueueItem';
+import { useQueueAskStore } from '@/stores/queueAskStore';
 import { useQueueBlockStore } from '@/stores/queueBlockStore';
 import { useQueueStore, DEFAULT_AUTOMATION, type QueueAutomationConfig, type QueueItem } from '@/stores/queueStore';
 import { isReleaseWindow, useStartReleaseStore } from '@/stores/startReleaseStore';
@@ -88,9 +91,11 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // While the timers are still pretend: emptying the store starts a save, which must not land in the next test.
+  useQueueStore.setState({ queues: new Map(), automation: new Map() });
+  useQueueAskStore.setState({ asked: new Set(), askedByQueue: new Set() });
   vi.useRealTimers();
   vi.unstubAllGlobals();
-  useQueueStore.setState({ queues: new Map(), automation: new Map() });
 });
 
 describe('useGlobalQueueScheduler — what counts as "turn finished"', () => {
@@ -425,6 +430,90 @@ describe('useGlobalQueueScheduler — one prompt at a time', () => {
     expect(mac.typed()).toEqual(['first', 'second']);
   });
 
+  it.each<[string, () => void, () => void]>([
+    ['the queue empty', () => {}, () => {}],
+    ['Auto-send off', () => automation({ autoSend: false }), () => automation({ autoSend: true })],
+    ['the queue paused', () => automation({ paused: true }), () => automation({ paused: false })],
+  ])('a turn seen to end with %s is over: a prompt goes later, although the session has turned idle since', async (_what, before, after) => {
+    setSession({});
+    queue(mk(1, 'first'));
+    render(<Harness />);
+    await advance(4000);
+    act(before);
+    await turn();
+    await advance(5 * 60_000);
+    act(() => { setSession({ status: 'idle' }); }); // the server's own decay: no hook
+    await advance(3000);
+    act(() => { mac.change(S, [mk(2, 'second')]); });
+    act(after);
+    await advance(4000);
+    expect(mac.typed()).toEqual(['first', 'second']);
+  });
+
+  it('a turn whose subagents still run is not over: what they hand back is waited for', async () => {
+    setSession({});
+    queue(mk(1, 'first'), mk(2, 'second'));
+    render(<Harness />);
+    await advance(4000);
+    hook({ status: 'working', subagentCount: 2 });
+    await advance(1500);
+    hook({ status: 'waiting' });
+    await advance(5000);
+    hook({ status: 'working', subagentCount: 0 });
+    await advance(3000);
+    act(() => { setSession({ status: 'idle' }); }); // a long silent think decays the same way
+    await advance(5000);
+    expect(mac.typed()).toEqual(['first']);
+    hook({ status: 'waiting' });
+    await advance(3000);
+    expect(mac.typed()).toEqual(['first', 'second']);
+  });
+
+  it('with the idle guard off, a chain’s next step still never goes into a turn the person started', async () => {
+    setSession({});
+    automation({ idleGuard: false });
+    queue(mk(1, 'main step', { afterChain: [{ id: 9, text: 'after step' }] }));
+    render(<Harness />);
+    await advance(4000);
+    act(() => { automation({ idleGuard: false, paused: true }); });
+    await turn();
+    await advance(3000);
+    hook({ status: 'working' }); // typed by hand
+    act(() => { automation({ idleGuard: false }); });
+    await advance(5000);
+    expect(mac.typed()).toEqual(['main step']);
+    hook({ status: 'waiting' });
+    await advance(3000);
+    expect(mac.typed()).toEqual(['main step', 'after step']);
+  });
+
+  it('a prompt behind a loop waits for the loop’s turn, like behind any other', async () => {
+    setSession({});
+    queue(mk(1, 'every hour', { type: 'loop', intervalMs: 3_600_000, nextFireAt: T0 }));
+    render(<Harness />);
+    await advance(2500);
+    act(() => { useQueueStore.getState().add(S, mk(2, 'after it')); });
+    await advance(8000); // its hooks are late
+    expect(mac.typed()).toEqual(['every hour']);
+    await turn();
+    await advance(3000);
+    expect(mac.typed()).toEqual(['every hour', 'after it']);
+  });
+
+  it('a chain step that was taken out while it waited sends nothing in its place', async () => {
+    setSession({});
+    queue(mk(1, 'main step', { afterChain: [{ id: 9, text: 'after step' }] }));
+    render(<Harness />);
+    await advance(4000);
+    hook({ status: 'working' });
+    act(() => { useQueueStore.getState().updateItem(S, 1, { afterChain: undefined }); });
+    await advance(1500);
+    hook({ status: 'waiting' });
+    await advance(5000);
+    expect(mac.typed()).toEqual(['main step']);
+    expect(list()).toEqual([]);
+  });
+
   it('a window that doesn’t fire the queue sends nothing and follows nothing', async () => {
     baton.mine = false;
     setSession({});
@@ -436,6 +525,61 @@ describe('useGlobalQueueScheduler — one prompt at a time', () => {
     await advance(3000);
     expect(mac.typed()).toEqual([]);
     expect(toast).not.toHaveBeenCalled();
+  });
+});
+
+/** The Mac's answer takes a moment, over a real link: what a person does in that moment counts. */
+describe('useGlobalQueueScheduler — while the Mac is asked', () => {
+  /** Run until the queue has asked, with the answer still on its way. */
+  async function untilAsked() {
+    for (let i = 0; i < 40 && mac.asked.length === 0; i++) await advance(100);
+    expect(mac.asked).toHaveLength(1);
+  }
+
+  beforeEach(() => {
+    mac.answerAfter = 300;
+    mac.agentTakes = false;
+    setSession({});
+    queue(mk(1, 'first'), mk(2, 'second'));
+    render(<Harness />);
+  });
+
+  it('an edit is not saved over it, and says so; the row says nothing yet, since the Mac may refuse', async () => {
+    await untilAsked();
+    let saved: boolean | null = null;
+    act(() => { saved = saveQueueEdit(S, list()[0], { text: 'new words' }); });
+    expect(saved).toBe(false);
+    expect(toast).toHaveBeenCalledWith('Not saved: this prompt is being sent', 'warning', 3500);
+    expect(useQueueAskStore.getState().asked.size).toBe(0);
+    await advance(1000);
+    act(() => mac.end('left'));
+    act(() => { saved = saveQueueEdit(S, list()[0], { text: 'new words' }); });
+    expect(saved).toBe(true);
+  });
+
+  it('it is neither merged into another nor moved to another session', async () => {
+    await untilAsked();
+    const { mergeItems, moveToSession } = useQueueStore.getState();
+    expect(mergeItems(S, [1, 2], { text: 'both' }, list())).toBe(false);
+    expect(moveToSession([1, 2], S, 'elsewhere')).toEqual([2]);
+    expect(list().map((it) => it.id)).toEqual([1]);
+  });
+
+  it('taken out of the queue in that moment, it stops: the next one goes, and nothing says it was sent', async () => {
+    await untilAsked();
+    act(() => { useQueueStore.getState().remove(S, 1); });
+    await advance(6000);
+    expect(mac.typed()).toEqual(['first', 'second']);
+    expect(notes()).toEqual([]);
+  });
+
+  it('a person’s Send of the same prompt meanwhile sends nothing twice', async () => {
+    const target = useSessionStore.getState().sessions.get(S)!;
+    mac.answerAfter = 1500;
+    await act(async () => { void sendQueueItem(target, list()[0], { enter: true }); await vi.advanceTimersByTimeAsync(0); });
+    expect(mac.asked).toHaveLength(1);
+    await advance(4000);
+    expect(mac.asked).toHaveLength(1);
   });
 });
 
@@ -495,6 +639,34 @@ describe('useGlobalQueueScheduler — the Mac refuses', () => {
     expect(block()).toBeNull();
   });
 
+  it('the reason goes when Auto-send is switched off: nothing is asked for any more', async () => {
+    refuse(409, 'AGENT_NOT_RUNNING');
+    setSession({});
+    queue(mk(1, 'next prompt'));
+    render(<Harness />);
+    await advance(3000);
+    expect(block()).toBe('no-agent');
+    act(() => automation({ autoSend: false }));
+    await advance(2000);
+    expect(block()).toBeNull();
+  });
+
+  it('a prompt that is too long is asked for again once it is changed, not when the session is', async () => {
+    refuse(413, 'too_long');
+    setSession({});
+    queue(mk(1, 'next prompt'));
+    render(<Harness />);
+    await advance(3000);
+    expect(block()).toBe('too-long');
+    await turn();
+    await advance(60_000);
+    expect(asks()).toBe(1);
+    mac.refusal = null;
+    act(() => { useQueueStore.getState().updateItem(S, 1, { text: 'shorter' }); });
+    await advance(3000);
+    expect(mac.typed()).toEqual(['shorter']);
+  });
+
   it('a photo the Mac couldn’t save marks the prompt: it is said, and not tried again by itself', async () => {
     setSession({});
     queue(mk(1, 'look at this', { images: [{ name: 'shot.png', dataUrl: 'data:image/png;base64,AAAA' }] }));
@@ -512,6 +684,20 @@ describe('useGlobalQueueScheduler — the Mac refuses', () => {
 });
 
 describe('useGlobalQueueScheduler — loops', () => {
+  it('sent again after a “not taken”, its next step waits for the turn: the old mark’s time says nothing about it', async () => {
+    setSession({});
+    queue(mk(1, 'main step', {
+      type: 'loop', intervalMs: 3_600_000, nextFireAt: T0, afterChain: [{ id: 9, text: 'after step' }],
+      send: { id: 'old', state: 'not-taken', at: T0 - 60_000, why: 'in-box' },
+    }));
+    render(<Harness />);
+    await advance(10_000); // its hooks are late
+    expect(mac.typed()).toEqual(['main step']);
+    await turn();
+    await advance(3000);
+    expect(mac.typed()).toEqual(['main step', 'after step']);
+  });
+
   it('a loop the agent didn’t take goes again at its next time', async () => {
     mac.agentTakes = false;
     setSession({});

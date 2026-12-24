@@ -20,13 +20,14 @@
  * loop). "Read" is this phone's own. Nothing here is answerable from the lock
  * screen: notifications only open the app.
  */
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import type { Session } from '@/types';
 import { Button, Chip, EmptyState, Screen } from '../kit';
 import { InboxTabIcon } from '../kit/kitIcons';
 import ConnectionBanner from './ConnectionBanner';
 import InboxItemRow from '../chat/InboxItemRow';
 import { PhoneConfirmList } from '../chat/PhoneConfirmCard';
+import { useNow } from '@/hooks/useNow';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useWsStore } from '@/stores/wsStore';
 import { usePhoneConfirmStore } from '@/stores/phoneConfirmStore';
@@ -51,22 +52,13 @@ import {
 } from '@/lib/chat/inboxItems';
 import { CONTINUE_AFTER_RESTART_PROMPT, dismissInterrupted, getInterruptedOffer, subscribeInterrupted } from '@/lib/interruptedRestore';
 import { DEFAULT_RESUME_PROMPT } from '@/lib/resumeWatchdog';
-import { promptOutcome, sendPrompt, waitForPrompt } from '@/lib/chat/promptApi';
+import { promptOutcome, sendPrompt, waitForPrompt } from '@/lib/promptApi';
 import { showToast } from '@/components/ui/ToastContainer';
 import styles from '@/styles/modules/mobile/Inbox.module.css';
 
+/** "now", "2m"… stay current while the screen is open. */
 const TICK_MS = 30_000;
 const plural = (n: number) => `${n} session${n === 1 ? '' : 's'}`;
-
-/** "now", "2m"… stay current while the screen is open. */
-function useNow(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), TICK_MS);
-    return () => clearInterval(id);
-  }, []);
-  return now;
-}
 
 /** Continue one or several stopped sessions through the Mac's confirmed send. */
 function useContinue(sessions: ReadonlyMap<string, Session>) {
@@ -112,7 +104,7 @@ export default function InboxScreen() {
   const pruneConfirms = usePhoneConfirmStore((s) => s.prune);
   const offer = useSyncExternalStore(subscribeInterrupted, getInterruptedOffer, () => null);
   const alerts = useInboxAlerts();
-  const now = useNow();
+  const now = useNow(TICK_MS);
   // History (Dec 21 2026) is the Mac's record, beside the live filters.
   const [filter, setFilter] = useState<InboxFilter | 'history'>('waiting');
   const [read, setRead] = useState<ReadState>(loadReadState);

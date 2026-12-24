@@ -6,7 +6,7 @@
  * Shared by SessionRobot (badge rendering) and AlarmEngine (per-CLI sound profiles).
  */
 import type { Session } from '@/types';
-import { agentKindOfCommand, isAgentKind, type AgentKind } from './agentKinds';
+import { agentKindOfCommand, agentLabel, isAgentKind, type AgentKind } from './agentKinds';
 
 /** Supported CLI identifiers matching SoundSettings.perCli keys */
 export type CliName = 'claude' | 'codex';
@@ -79,4 +79,10 @@ export function detectAgentKind(session: AgentSessionFields): AgentKind | null {
   const explicit = (session.cliSource || '').toLowerCase();
   if (isAgentKind(explicit)) return explicit;
   return agentKindOfCommand(launchCommandOf(session)) ?? detectCli(session);
+}
+
+/** The agent by its name in a sentence: "Claude", "Codex", "OpenCode"…; null when the session doesn't say which it runs. */
+export function agentName(session: AgentSessionFields): string | null {
+  const kind = detectAgentKind(session);
+  return kind === 'claude' ? 'Claude' : agentLabel(kind);
 }

@@ -1,6 +1,6 @@
 // queueSentStore.test.ts — AASC-20: the QUEUE badge record comes from the Mac, per session.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { useQueueSentStore, recordQueueSent } from './queueSentStore';
+import { useQueueSentStore } from './queueSentStore';
 
 const T = 1_700_000_000_000;
 
@@ -37,15 +37,5 @@ describe('queueSentStore', () => {
     expect(after).not.toBe(before);
     expect(after.get('s1')).toEqual([{ text: 'one', sentAt: T }]);
     expect(after.get('s2')).toEqual([{ text: 'two', sentAt: T }]);
-  });
-
-  it('records a send on the Mac and never throws', async () => {
-    const fetchMock = vi.fn(async () => { throw new Error('offline'); });
-    vi.stubGlobal('fetch', fetchMock);
-    expect(() => recordQueueSent('s1', { text: 'hello', sentAt: T })).not.toThrow();
-    expect(fetchMock).toHaveBeenCalledWith('/api/sessions/s1/queue/sent', expect.objectContaining({
-      method: 'POST',
-      body: JSON.stringify({ text: 'hello', sentAt: T }),
-    }));
   });
 });

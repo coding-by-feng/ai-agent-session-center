@@ -21,6 +21,7 @@
 // `not-taken`, because nobody can say whether the agent took it.
 
 import { randomUUID } from 'node:crypto';
+import { MAX_QUEUE_IMAGES } from '../src/lib/queueImageLimits.js';
 import { advanceAfterFire, cutOffMark, getActiveStep, isExecuting, isSending, itemType, stepOf } from '../src/lib/queueStep.js';
 import type { QueueImageAttachment, QueueItem, QueueItemSend, QueueSendWhy } from '../src/types/queue.js';
 import log from './logger.js';
@@ -79,6 +80,11 @@ export interface QueueSendRequest {
   enter: boolean;
   mayDrive?: PromptRequest['mayDrive'];
   behind?: PromptRequest['behind'];
+  /**
+   * May the caller have the session (the control baton)? Asked last, once nothing else is in the way: a request that
+   * goes nowhere must not count as a person's input.
+   */
+  claim?(): boolean;
 }
 
 export type QueueSendAnswer =
@@ -90,7 +96,11 @@ export type QueueSendAnswer =
   /** A photo couldn't be saved; the item says so. */
   | { state: 'photo'; change: QueueItemChange }
   /** Nothing was typed: a question is open there, or no agent. */
-  | { state: 'in-the-way'; why: PromptProblem };
+  | { state: 'in-the-way'; why: PromptProblem }
+  /** More than one prompt may carry. */
+  | { state: 'too-large'; what: 'text' | 'photos' }
+  /** `claim` said no. */
+  | { state: 'held' };
 
 export interface QueueItemSender {
   /** Send one item. Answers once it is under way; how it ends shows in the item. */
@@ -105,6 +115,13 @@ export interface QueueItemSender {
 
 /** Ended sends remembered, for lists saved late. */
 export const FINISHED_MAX = 300;
+/** How a send ended is stored again after these waits, when the database can't take it (locked, or a full disk). */
+export const STORE_AGAIN_MS: readonly number[] = [1_000, 5_000, 15_000, 60_000];
+/**
+ * The longest text one step may type. The pause before its Enter grows with it (submitTiming.ts: 76 s here), and nothing
+ * else reaches that terminal meanwhile.
+ */
+export const MAX_QUEUED_TEXT = 500_000;
 
 /** Where an item stood when it was sent: a saved list that still has it there was built before the send ended. */
 interface Cursor {
@@ -214,11 +231,24 @@ export function createQueueItemSender(deps: QueueItemSenderDeps): QueueItemSende
     return change;
   }
 
-  function finish(entry: Active, end: End): void {
+  /** Store how a send ended. Until that worked the item counts as being sent; given up, `heal` puts the next saved list right. */
+  function finish(entry: Active, end: End, tries = 0): void {
+    try {
+      storeEnd(entry, end);
+    } catch (err: unknown) {
+      const again = STORE_AGAIN_MS[tries];
+      log.error('queue', `Settling a queued prompt for ${entry.sessionId.slice(0, 8)} failed${again === undefined ? '' : ', trying again'}: ${err instanceof Error ? err.message : String(err)}`);
+      if (again !== undefined) {
+        setTimeout(() => finish(entry, end, tries + 1), again);
+        return;
+      }
+    }
     active.delete(entry.mark.id);
     finished.set(entry.mark.id, { sessionId: entry.sessionId, cursor: entry.cursor, sendId: entry.mark.id, end });
     while (finished.size > FINISHED_MAX) finished.delete(finished.keys().next().value as string);
+  }
 
+  function storeEnd(entry: Active, end: End): void {
     const sessionId = currentId(entry.sessionId);
     const row = deps.readQueue(sessionId);
     const item = row?.items.map(asItem).find((it) => it?.id === entry.cursor.itemId && it.createdAt === entry.cursor.createdAt);
@@ -289,6 +319,8 @@ export function createQueueItemSender(deps: QueueItemSenderDeps): QueueItemSende
     const text = queuedPromptText(typeof step.text === 'string' ? step.text : '');
     const images = step.images ?? [];
     if (text.trim() === '' && images.length === 0) return skipEmpty(req, row, item);
+    if (text.length > MAX_QUEUED_TEXT) return { state: 'too-large', what: 'text' };
+    if (images.length > MAX_QUEUE_IMAGES) return { state: 'too-large', what: 'photos' };
     const paths = images.length > 0 ? deps.saveImages(images) : [];
     if (paths.some((path) => path === null)) {
       const end: End = { kind: 'marked', at: now(), mark: { id: newId(), state: 'photo', at: now() } };
@@ -298,6 +330,7 @@ export function createQueueItemSender(deps: QueueItemSenderDeps): QueueItemSende
       log.warn('queue', `A photo of a queued prompt for ${req.sessionId.slice(0, 8)} couldn't be saved; nothing was typed`);
       return { state: 'photo', change: { sessionId: req.sessionId, itemId: item.id, send: end.mark, updatedAt: written.updatedAt, prevUpdatedAt: row.updatedAt } };
     }
+    if (req.claim?.() === false) return { state: 'held' };
 
     const entry: Active = {
       sessionId: req.sessionId,
@@ -332,6 +365,12 @@ export function createQueueItemSender(deps: QueueItemSenderDeps): QueueItemSende
     return { state: 'sending', change };
   }
 
+  /** An item whose send nobody followed to its end: marked like one that wasn't taken, so a loop waits for its next time. */
+  function cutOff(item: QueueItem, send: QueueItemSend): QueueItem {
+    const at = now();
+    return afterSend(item, { kind: 'marked', at, mark: cutOffMark(send, at) }) as QueueItem;
+  }
+
   function heal(sessionId: string, items: readonly unknown[], current: boolean): { items: unknown[]; changed: boolean } {
     let changed = false;
     const here = new Set<string>();
@@ -359,7 +398,7 @@ export function createQueueItemSender(deps: QueueItemSenderDeps): QueueItemSende
         continue;
       }
       changed = true;
-      const next = ended ? afterSend(item, ended.end) : withPatch(item, { send: cutOffMark(marked!, now()) });
+      const next = ended ? afterSend(item, ended.end) : cutOff(item, marked!);
       if (next) out.push(next);
     }
     // Built on the newest version and without an item being sent: the person took it out.
@@ -375,7 +414,7 @@ export function createQueueItemSender(deps: QueueItemSenderDeps): QueueItemSende
     for (const row of rows) {
       const items = row.items.map((entry) => {
         const item = asItem(entry);
-        return item?.send && isSending(item) ? withPatch(item, { send: cutOffMark(item.send, now()) }) : entry;
+        return item?.send && isSending(item) ? cutOff(item, item.send) : entry;
       });
       if (items.some((entry, i) => entry !== row.items[i])) deps.writeQueue(row.sessionId, items, row.automation);
     }

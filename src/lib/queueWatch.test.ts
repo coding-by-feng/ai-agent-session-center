@@ -60,6 +60,11 @@ describe('the gate it leaves', () => {
     expect(late.activityAtOpen).toBe(T0);
   });
 
+  it('takes nothing from the mark of an earlier try', () => {
+    const again = watchSend(item({ send: { id: 'old', state: 'not-taken', at: T0 - 60_000 } }), 'a', session(), { enter: true, mine: true, now: T0 });
+    expect(again.activityAtOpen).toBe(T0 - 5_000);
+  });
+
   it('knows a command that starts a session from one that fires no turn', () => {
     expect(watch(item({ text: '/clear' })).memo).toMatchObject({ startsSession: true, localCommand: false });
     expect(watch(item({ text: '/effort high' })).memo).toMatchObject({ startsSession: false, localCommand: true });

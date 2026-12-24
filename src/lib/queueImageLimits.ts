@@ -1,10 +1,11 @@
 /**
  * queueImageLimits — how many images one queued prompt may hold, and how much of
  * them together (Oct 21 2026: 10, was 5; ~6 MB, since the whole queue syncs as one
- * 8 MB payload). Shared by the desktop's paste / pick / drop, the queue editor and
- * the phone's photo reader (queueImageAttach, which is phone-only).
+ * 8 MB payload). Shared by the desktop's paste / pick / drop, the queue editor, the
+ * phone's photo reader (queueImageAttach, which is phone-only) and the Mac's sender
+ * (server/queueItemSend.ts: relative imports only).
  */
-import type { QueueImageAttachment } from '@/stores/queueStore';
+import type { QueueImageAttachment } from '../types/queue.js';
 
 export const MAX_QUEUE_IMAGES = 10;
 /** One prompt's images together, as data URLs: room left in the 8 MB queue payload (Share's 6 MB). */

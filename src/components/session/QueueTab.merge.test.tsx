@@ -4,22 +4,18 @@
  * queueStore.merge.test.ts's. This proves the panel is wired to both.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import QueueTab from './QueueTab';
 import { useQueueStore, type QueueItem } from '@/stores/queueStore';
 import { useSessionStore } from '@/stores/sessionStore';
 
-vi.mock('@/lib/terminalSend', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/terminalSend')>()),
-  sendPromptToTerminal: vi.fn(async () => true),
-}));
 // The editor is the real one elsewhere; here it shows what it was given and saves it as is.
 vi.mock('./QueueItemEditModal', () => ({
-  default: (p: { item: QueueItem; title?: string; onSave: (patch: Partial<QueueItem>) => void; onClose: () => void; onDelete?: () => void }) => (
+  default: (p: { item: QueueItem; title?: string; onSave: (patch: Partial<QueueItem>) => boolean | void; onClose: () => void; onDelete?: () => void }) => (
     <div role="dialog" aria-label={p.title}>
       <pre data-testid="draft">{p.item.text}</pre>
       <span data-testid="has-delete">{p.onDelete ? 'yes' : 'no'}</span>
-      <button onClick={() => { p.onSave({ type: 'once', text: p.item.text, images: p.item.images }); p.onClose(); }}>Save draft</button>
+      <button onClick={() => { if (p.onSave({ type: 'once', text: p.item.text, images: p.item.images }) !== false) p.onClose(); }}>Save draft</button>
     </div>
   ),
 }));
@@ -76,6 +72,18 @@ describe('QueueTab — Select → Merge', () => {
       [3, 'tick every minute'],
     ]);
     expect(screen.queryByRole('toolbar', { name: 'Merge selected prompts' })).toBeNull();
+  });
+
+  it('keeps the merged draft open when one of its prompts was sent meanwhile', () => {
+    render(<QueueTab sessionId="s1" sessionStatus="idle" terminalId={null} floating />);
+    fireEvent.click(screen.getByRole('button', { name: 'Select prompts to merge' }));
+    fireEvent.click(rowOf('help me finish these'));
+    fireEvent.click(rowOf('suggest gaming patterns'));
+    fireEvent.click(screen.getByRole('button', { name: /Merge 2/ }));
+    act(() => useQueueStore.getState().remove('s1', 1));
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    expect(screen.getByRole('dialog', { name: 'Merge 2 prompts' })).toBeInTheDocument();
+    expect(useQueueStore.getState().queues.get('s1')!.map((i) => i.id)).toEqual([2, 3, 4]);
   });
 
   it('does not select a Loop prompt and says why', () => {

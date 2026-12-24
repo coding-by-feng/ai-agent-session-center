@@ -11,7 +11,7 @@
  *   - `project_path` is re-rooted from `sourceRoot` to `toRoot`; a session outside it is skipped.
  *   - A session id the target already has is skipped with all its rows.
  *   - Sessions arrive `ended` and hidden from remote devices (`remote_visible = 0`).
- *   - Queues arrive with `automation.paused = true`, the queue's hard stop (⚡ NOW included), so
+ *   - Queues arrive with `automation.paused = true`, the queue's hard stop, so
  *     nothing imported ever sends on its own.
  *   - Only known columns are written; the in-memory session store is not touched.
  *
@@ -327,7 +327,7 @@ const SAFE_AUTOMATION: Readonly<Record<string, unknown>> = Object.freeze({
   resumePrompt: '',
 });
 
-/** An imported queue is always paused: the scheduler's hard stop, ⚡ NOW included. */
+/** An imported queue is always paused: the scheduler's hard stop. */
 export function pausedAutomation(stored: Record<string, unknown> | null): Record<string, unknown> {
   return { ...(stored ?? SAFE_AUTOMATION), paused: true };
 }

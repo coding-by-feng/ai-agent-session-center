@@ -4,9 +4,10 @@
  *
  * The CONVERSATION tab badges a prompt the queue sent. The record lived in each
  * browser's localStorage, so a phone never saw the badge for sends made by the
- * Mac's queue. Now the sender posts each send to the Mac, a window loads the
- * records for the session it shows, and `queue_sent` broadcasts add new ones
- * live. Matching is unchanged (`isQueueSent` in lib/queueSentLog.ts).
+ * Mac's queue. Now the Mac, which sends queued prompts itself
+ * (server/queueItemSend.ts), records each one; a window loads the records for the
+ * session it shows, and `queue_sent` broadcasts add new ones live. Matching is
+ * unchanged (`isQueueSent` in lib/queueSentLog.ts).
  */
 import { create } from 'zustand';
 import { appendQueueSent, type QueueSent } from '@/lib/queueSentLog';
@@ -46,16 +47,3 @@ export const useQueueSentStore = create<QueueSentState>((set) => ({
     set((s) => ({ bySession: new Map(s.bySession).set(sessionId, appendQueueSent(s.bySession.get(sessionId) ?? [], rec)) }));
   },
 }));
-
-/**
- * Tell the Mac the queue just sent this prompt to `sessionId`. Fire and forget:
- * the badge is a hint, never worth failing a send over. The Mac broadcasts it
- * back, so this window's store fills in through `add` like every other one.
- */
-export function recordQueueSent(sessionId: string, rec: QueueSent): void {
-  void fetch(`/api/sessions/${encodeURIComponent(sessionId)}/queue/sent`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text: rec.text, sentAt: rec.sentAt }),
-  }).catch(() => {});
-}

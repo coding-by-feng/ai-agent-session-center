@@ -47,6 +47,8 @@ export function watchSend(
   opts: { enter: boolean; mine: boolean; now: number },
 ): SendWatch {
   const { text } = getActiveStep(item);
+  // The item may still carry the mark of an earlier try.
+  const began = item.send?.id === sendId ? item.send.at : Infinity;
   return {
     sendId,
     item,
@@ -54,7 +56,7 @@ export function watchSend(
     since: opts.now,
     sawWork: false,
     // A send first noticed late (another window's, or this window took over): what happened since it began counts.
-    activityAtOpen: Math.min(session.lastActivityAt, item.send?.at ?? Infinity),
+    activityAtOpen: Math.min(session.lastActivityAt, began),
     memo: {
       startsSession: endsInSessionStart(text),
       // `/effort <level>` and `/model <name>` fire no turn (LOCAL_COMMAND_RELEASE_MS). Only when Enter is pressed: with
@@ -76,7 +78,7 @@ export function watchSend(
  */
 export type SendEnd = 'going' | 'taken' | 'taken-out' | 'marked' | 'left';
 
-export function sendEnd(watch: SendWatch, items: readonly QueueItem[], takenOut: boolean): SendEnd {
+export function sendEnd(watch: Pick<SendWatch, 'item' | 'sendId'>, items: readonly QueueItem[], takenOut: boolean): SendEnd {
   const item = items.find((it) => it.id === watch.item.id);
   if (!item) return takenOut ? 'taken-out' : 'taken';
   if (isSending(item) && item.send?.id === watch.sendId) return 'going';

@@ -37,18 +37,15 @@ export function stepOf(item: Pick<QueueItem, 'execState' | 'execStepIdx' | 'last
  *   sends `beforeChain[0]` first; an item without a before-chain sends its
  *   own main prompt.
  *
- * A corrupted execStepIdx falls back to the main prompt so the queue never
- * deadlocks on a stale row.
+ * A step that is no longer there (its chain was edited while it waited) sends
+ * nothing: the Mac passes over an empty step (queueItemSend.ts `skipEmpty`), so
+ * the queue goes on. Not the main prompt, which has gone out already (Dec 24 2026).
  */
 export function getActiveStep(item: QueueItem): { text: string; images?: ChainStep['images'] } {
-  const idx = item.execStepIdx ?? 0;
-  if (item.execState === 'before') {
-    const step = item.beforeChain?.[idx];
-    if (step) return { text: step.text, images: step.images };
-  }
-  if (item.execState === 'after') {
-    const step = item.afterChain?.[idx];
-    if (step) return { text: step.text, images: step.images };
+  if (item.execState === 'before' || item.execState === 'after') {
+    const chain = item.execState === 'before' ? item.beforeChain : item.afterChain;
+    const step = chain?.[item.execStepIdx ?? 0];
+    return step ? { text: step.text, images: step.images } : { text: '' };
   }
   // Idle / undefined / 'main'
   if (!isExecuting(item) && (item.beforeChain?.length ?? 0) > 0) {
@@ -209,7 +206,7 @@ export function totalChainSteps(item: QueueItem): number {
  *
  * Chains are NOT type-scoped — `getActiveStep`/`advanceChain` drive
  * before→main→after for any type, and a completed `once` chain simply removes
- * the item. So the UI keys chain-aware behavior (⚡ NOW instead of SEND, the
+ * the item. So the UI keys chain-aware behavior (Send starts the whole chain, the
  * chain badge) off this predicate rather than off `itemType(item) !== 'once'`.
  */
 export function hasChain(item: QueueItem): boolean {

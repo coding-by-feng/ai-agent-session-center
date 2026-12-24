@@ -127,9 +127,30 @@
   border-top: 1px solid var(--border-subtle);
 }
 
+/* Roomy: a row's or a bar's "More" (Dec 24 2026). Its items are named actions, read as words, so they take the
+   system's face and a line's height; the compact menu above is a panel's dense option list. */
+.popover[data-look='roomy'] {
+  width: 232px;
+  max-width: calc(100vw - 16px);
+  padding: 6px;
+  border-radius: min(12px, var(--ui-radius));
+  font: 500 14px/1.3 var(--ui-face);
+}
+.popover[data-look='roomy'] .item {
+  gap: 12px;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: min(8px, var(--ui-radius));
+}
+.popover[data-look='roomy'] .itemIcon svg {
+  width: 16px;
+  height: 16px;
+}
+
 /* A finger needs 44px; a mouse does not, so only coarse pointers grow. */
 @media (pointer: coarse) {
-  .item {
+  .item,
+  .popover[data-look='roomy'] .item {
     min-height: 44px;
   }
 }

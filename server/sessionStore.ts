@@ -542,6 +542,14 @@ async function broadcastAsync(data: unknown): Promise<void> {
   broadcast(data as { type: string; [key: string]: unknown });
 }
 
+/** What is stored under a session's old id goes to its new one. The windows hear the queue the new id had already: a
+ *  phone holds the queues of the sessions it can see only. */
+function migrateStored(oldId: string, newId: string): void {
+  const queue = dbMigrateSessionId(oldId, newId);
+  if (!queue || queue.items.length === 0) return;
+  broadcastAsync({ type: WS_TYPES.QUEUE_UPDATE, ...queue, originClientId: null }).catch(() => { /* the next save tells them */ });
+}
+
 // #48: Reduced from 50ms to 20ms for snappier real-time updates
 const BROADCAST_DEBOUNCE_MS = 20;
 let pendingBroadcasts: Array<{ type: string; session?: Session; [key: string]: unknown }> = [];
@@ -1559,7 +1567,7 @@ export function handleEvent(hookData: HookPayload): HandleEventResult | null {
     // FloatingTerminalPanel can still use terminalId as originSessionId
     // after the session re-keys to its real Claude session ID.
     sessionAliases.set(session.replacesId, session_id);
-    dbMigrateSessionId(session.replacesId, session_id);
+    migrateStored(session.replacesId, session_id);
     repointFamily(session.replacesId, session_id);
     // A restored card resumed an older conversation id (launchResumeId): links naming that id, as parent or child, follow.
     const resumed = session.launchResumeId;
@@ -2669,7 +2677,7 @@ export function healSplitCard(sessionId: string): string {
   sessions.delete(sessionId);
   sessions.set(realId, merged);
   sessionAliases.set(sessionId, realId);
-  dbMigrateSessionId(sessionId, realId);
+  migrateStored(sessionId, realId);
   repointFamily(sessionId, realId);
   if (!merged.openedBy) merged.openedBy = card.openedBy ?? twin.openedBy;
   if (!merged.openedBy) delete merged.openedBy;

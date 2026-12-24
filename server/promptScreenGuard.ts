@@ -12,11 +12,12 @@
 //                   holding other words, twice in a row: taken. A question: stop. Nothing readable: press nothing.
 //
 // Sent while the agent works, a question may be the running turn's own and says nothing about the prompt, so it waits
-// for it to go away. A look takes 50–200 ms, so everything is checked again after it.
+// for it to go away. A look takes 50–200 ms, so everything is checked again after it: its hook may be here before the
+// question is drawn, and an Enter would allow what it asks.
 
 import { EVENT_TYPES, SESSION_STATUS } from './constants.js';
 import log from './logger.js';
-import { SUBMIT_GIVE_UP_GRACE_MS, SUBMIT_RETRY_AFTER_MS, retriesElapsed } from '../src/lib/submitConfirm.js';
+import { SUBMIT_GIVE_UP_AFTER_MS, SUBMIT_RETRY_AFTER_MS, retriesElapsed } from '../src/lib/submitTiming.js';
 import type { TypedPrompt } from './promptOnScreen.js';
 import type { PromptOutcome, PromptProblem, PromptRequest, PromptSessionView, PromptSubmitDeps, ScreenLook } from './promptSubmit.js';
 
@@ -41,9 +42,6 @@ export const PARKED_MAX_MS = 15 * 60_000;
 const LAST_TYPED_MAX = 200;
 
 const ENTER = '\r';
-const LAST_RETRY_MS = SUBMIT_RETRY_AFTER_MS[SUBMIT_RETRY_AFTER_MS.length - 1];
-/** After this, an idle agent that said nothing has not taken it. */
-const GIVE_UP_AFTER_MS = LAST_RETRY_MS + SUBMIT_GIVE_UP_GRACE_MS;
 
 const QUIET_STATUSES: ReadonlySet<string> = new Set([SESSION_STATUS.WAITING, SESSION_STATUS.IDLE]);
 const BUSY_STATUSES: ReadonlySet<string> = new Set([SESSION_STATUS.PROMPTING, SESSION_STATUS.WORKING]);
@@ -94,7 +92,7 @@ function within<T>(promise: Promise<T>, ms: number): Promise<T | null> {
 
 /** The next look, `elapsed` ms after the Enter: the retry schedule, then the last word, then the parked pace. */
 function nextLookAfter(elapsed: number): number {
-  return [...SUBMIT_RETRY_AFTER_MS, GIVE_UP_AFTER_MS].find((at) => at > elapsed) ?? elapsed + PARKED_LOOK_MS;
+  return [...SUBMIT_RETRY_AFTER_MS, SUBMIT_GIVE_UP_AFTER_MS].find((at) => at > elapsed) ?? elapsed + PARKED_LOOK_MS;
 }
 
 export function createScreenGuard(deps: GuardDeps): ScreenGuard {
@@ -193,15 +191,15 @@ export function createScreenGuard(deps: GuardDeps): ScreenGuard {
         if (view === 'in-box') {
           // The user pressed Esc after this Enter: the box is theirs now.
           if ((deps.current(req)?.userCancelledAt ?? 0) > cancelFloor) return { outcome: 'stopped', why: 'in-box' };
-          if (elapsed >= (SUBMIT_RETRY_AFTER_MS[presses] ?? Infinity)) {
+          if (elapsed >= (SUBMIT_RETRY_AFTER_MS[presses] ?? Infinity) && deps.mayType(req)) {
             presses = retriesElapsed(elapsed);
             if (!deps.write(terminalId, ENTER)) return { outcome: 'failed' };
           }
         }
-        if (elapsed >= (sentBusy && !there ? PARKED_MAX_MS : GIVE_UP_AFTER_MS)) {
+        if (elapsed >= (sentBusy && !there ? PARKED_MAX_MS : SUBMIT_GIVE_UP_AFTER_MS)) {
           return { outcome: 'gave-up', ...(there ? { why: 'in-box' as const } : seen ? {} : { why: 'not-shown' as const }) };
         }
-        next = left ? elapsed + EMPTY_AGAIN_MS : view === 'menu' ? elapsed + COVERED_LOOK_MS : nextLookAfter(elapsed);
+        next = left ? elapsed + EMPTY_AGAIN_MS : view === 'menu' || !deps.mayType(req) ? elapsed + COVERED_LOOK_MS : nextLookAfter(elapsed);
       }
     } finally {
       stop();
@@ -214,7 +212,7 @@ export function createScreenGuard(deps: GuardDeps): ScreenGuard {
       if (view !== 'in-box') return { outcome: 'unconfirmed' };
       if (!deps.mayType(req)) return { outcome: 'stopped', why: 'in-box' };
       const elapsed = Date.now() - enterAt;
-      if (elapsed >= GIVE_UP_AFTER_MS) return { outcome: 'gave-up', why: 'in-box' };
+      if (elapsed >= SUBMIT_GIVE_UP_AFTER_MS) return { outcome: 'gave-up', why: 'in-box' };
       if (elapsed >= (SUBMIT_RETRY_AFTER_MS[presses] ?? Infinity)) {
         presses = retriesElapsed(elapsed);
         if (!deps.write(req.terminalId, ENTER)) return { outcome: 'failed' };

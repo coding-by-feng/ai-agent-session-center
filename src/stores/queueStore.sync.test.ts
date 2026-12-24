@@ -751,7 +751,7 @@ describe('a window that missed an update saves an edit (versioned saves, Nov 7 2
     expect(server.stale).toHaveLength(0);
   });
 
-  it('names no version before it has heard one, so it is written as before', async () => {
+  it('before it has heard one, it says so: written where the Mac has no queue', async () => {
     begin();
     const w = await openWindow();
     const server = startServer(() => [w], { versioned: true });
@@ -760,8 +760,21 @@ describe('a window that missed an update saves an edit (versioned saves, Nov 7 2
 
     w.store.getState().remove('s1', 1);
     await vi.advanceTimersByTimeAsync(1000);
-    expect(server.putsFor('s1')[0].baseUpdatedAt).toBeUndefined();
+    expect(server.putsFor('s1')[0].baseUpdatedAt).toBe(0);
     expect(server.final('s1')).toEqual([2]);
+  });
+
+  it('and joined to the queue the Mac has, which this window was never told of (a session shared a moment ago)', async () => {
+    begin();
+    const phone = await openWindow();
+    const server = startServer(() => [phone], { versioned: true });
+    vi.stubGlobal('fetch', server.fetchMock);
+    server.preload('s1', [mk(1), mk(2)]);
+
+    phone.store.getState().add('s1', mk(3));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(server.final('s1')).toEqual([1, 2, 3]);
+    expect(queueOf(phone)).toEqual([1, 2, 3]);
   });
 
   it('stops retrying after repeated refusals and keeps its own list', async () => {

@@ -60,7 +60,11 @@ beforeEach(async () => {
     controller: () => (baton ? { label: 'Studio Mac', online: true } : null),
     submitter: { hasRoom: () => room },
     sender: {
-      send: async (req) => { asked.push(req); return answer; },
+      send: async (req) => {
+        asked.push(req);
+        // The real one asks for the session last, once nothing else is in the way.
+        return answer.state === 'sending' && req.claim && !req.claim() ? { state: 'held' } : answer;
+      },
       isSending: () => sending,
     },
   }));
@@ -142,6 +146,8 @@ describe('what the sender says when it didn’t', () => {
     [{ state: 'photo', change: { ...CHANGE, send: { id: 'x', state: 'photo', at: 1 } } }, 409, 'photo'],
     [{ state: 'in-the-way', why: 'question' }, 409, 'awaiting_answer'],
     [{ state: 'in-the-way', why: 'no-agent' }, 409, 'AGENT_NOT_RUNNING'],
+    [{ state: 'too-large', what: 'text' }, 413, 'too_long'],
+    [{ state: 'too-large', what: 'photos' }, 413, 'too_large'],
   ])('%j', async (given, status, code) => {
     answer = given;
     expect(await send()).toMatchObject({ status, json: { success: false, code } });
@@ -186,7 +192,15 @@ describe('the same checks as a prompt sent now', () => {
   it('423 without a device to give the session to', async () => {
     baton = 'mac-1';
     expect(await send({}, { headers: PHONE })).toMatchObject({ status: 423, json: { code: 'control_held' } });
-    expect(asked).toEqual([]);
+  });
+
+  it('a phone whose send goes nowhere has not taken the session over', async () => {
+    answer = { state: 'in-the-way', why: 'question' };
+    expect((await send({}, { headers: PHONE })).status).toBe(409);
+    expect(baton).toBeNull();
+    answer = { state: 'sending', change: CHANGE };
+    expect((await send({}, { headers: PHONE })).status).toBe(202);
+    expect(baton).toBe('phone-1');
   });
 
   it('403 for a central: it starts a queued prompt with its own tool', async () => {

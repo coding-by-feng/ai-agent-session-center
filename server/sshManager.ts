@@ -125,10 +125,14 @@ function screenSnapshot(terminalId: string): { bytes: Buffer; cols: number; rows
   return { bytes: ringSnapshot(term), ...geometry };
 }
 
-/** A terminal's screen as it looks now, cell by cell; null once it is gone or empty (inputBoxCapture.ts). */
+/**
+ * A terminal's screen, cell by cell; null once it is gone or empty (inputBoxCapture.ts). As it is when the answer comes:
+ * what the terminal prints while it is being read is on it too, because a key may be pressed by what it shows
+ * (promptScreenGuard.ts).
+ */
 export async function readTerminalScreenCells(terminalId: string): Promise<ScreenCell[][] | null> {
   const screen = screenSnapshot(terminalId);
-  return screen ? renderScreenCells(screen) : null;
+  return screen ? renderScreenCells(screen, (draw) => tapTerminalOutput(terminalId, draw)) : null;
 }
 
 const btwDeps: BtwCaptureDeps = {

@@ -7,7 +7,7 @@
  *
  * Rules:
  *  - Only plain Once items merge: no Loop or Schedule, no before/after chain
- *    steps, not mid-chain and not forced by ⚡ NOW. A paused (disabled) Once
+ *    steps, not mid-chain and not already sent. A paused (disabled) Once
  *    item may merge; the result is active.
  *  - Texts join in queue order with a blank line between them.
  *  - Slash commands and Codex `$skills` a part ENDS with (`… /skill-finder /rar`)

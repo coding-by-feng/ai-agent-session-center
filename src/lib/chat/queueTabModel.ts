@@ -1,7 +1,6 @@
 /**
  * queueTabModel.ts — the phone's Queue tab (AASC-47): every session's queue in
- * one list, who sends queued prompts, and what ⚡ "Send now" does with an item.
- * Pure.
+ * one list, and who sends queued prompts. Pure.
  *
  * The Mac's queue scheduler (not the phone) sends queued prompts (principle 5),
  * so the tab always says whether it is there to do it: a workspace writer
@@ -10,7 +9,7 @@
 import type { Session, DevicePresence } from '@/types';
 import type { QueueAutomationConfig, QueueItem } from '@/stores/queueStore';
 import { numberedSessions } from '@/lib/sessionSort';
-import { hasChain, isExecuting, itemType, totalChainSteps } from '@/lib/queueScheduler';
+import { isExecuting, itemType, totalChainSteps } from '@/lib/queueScheduler';
 
 export interface QueueGroup {
   session: Session;
@@ -101,21 +100,6 @@ export function automationWords(a: QueueAutomationConfig): string {
   return `Auto-Enter ${a.autoEnter ? 'on' : 'off'} · Auto-send ${a.autoSend ? 'on' : 'off'}`;
 }
 
-/**
- * What ⚡ "Send now" does with an item (the session queue's ⚡ NOW rules,
- * QueueTab's handleTriggerNow, plus never while the session waits on an answer):
- *   send     a plain once item: the Mac types and confirms it, then it leaves the queue
- *   start    a chain, loop or schedule: the Mac's scheduler starts it at once
- *   resume   a chain parked mid-way: send the step it waits on
- *   refuse   an approval or a question is open; paused (the item, or the
- *            session's automation); with why
- */
-export type SendNowPlan =
-  | { kind: 'send' }
-  | { kind: 'start'; steps: number }
-  | { kind: 'resume' }
-  | { kind: 'refuse'; reason: string };
-
 type WaitingFields = Pick<Session, 'status'> & { pendingRequest?: Pick<NonNullable<Session['pendingRequest']>, 'kind'> | null };
 
 /**
@@ -128,17 +112,6 @@ export function waitingBlocker(session: WaitingFields): string | null {
   if (kind === 'question' || (!kind && session.status === 'input')) return 'Answer the waiting question first.';
   if (kind === 'plan') return 'Answer the waiting plan first.';
   return null;
-}
-
-export function sendNowPlan(item: QueueItem, automation: Pick<QueueAutomationConfig, 'paused'>, session: WaitingFields = { status: 'idle' }): SendNowPlan {
-  const waiting = waitingBlocker(session);
-  if (waiting) return { kind: 'refuse', reason: waiting };
-  if (item.disabled) return { kind: 'refuse', reason: 'This prompt is paused. Turn it back on first.' };
-  // A plain prompt is typed straight away, as the session queue's SEND does, paused session or not.
-  if (itemType(item) === 'once' && !hasChain(item)) return { kind: 'send' };
-  if (automation.paused) return { kind: 'refuse', reason: 'This session’s queue is paused. Resume it first.' };
-  if (isExecuting(item)) return { kind: 'resume' };
-  return { kind: 'start', steps: totalChainSteps(item) };
 }
 
 /** The ids in their new order after moving `from` to `to` (indexes clamped). */

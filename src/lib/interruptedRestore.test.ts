@@ -1,12 +1,18 @@
 // interruptedRestore.test.ts — the reminder to continue sessions a quit interrupted.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-const send = vi.hoisted(() => vi.fn(async () => true));
-const press = vi.hoisted(() => vi.fn(async () => true));
+type Posted = Awaited<ReturnType<typeof import('./promptApi').sendPrompt>>;
+type Ended = Awaited<ReturnType<typeof import('./promptApi').waitForPrompt>>;
+const send = vi.hoisted(() => vi.fn<(sessionId: string, input: unknown) => Promise<Posted>>());
+const wait = vi.hoisted(() => vi.fn<(sessionId: string, key: string) => Promise<Ended>>());
 const toast = vi.hoisted(() => vi.fn());
 const sessions = vi.hoisted(() => ({ map: new Map<string, unknown>() }));
 
-vi.mock('@/lib/terminalSend', () => ({ sendPromptToTerminal: send, pressEnterInTerminal: press }));
+vi.mock('@/lib/promptApi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./promptApi')>()),
+  sendPrompt: send,
+  waitForPrompt: wait,
+}));
 vi.mock('@/components/ui/ToastContainer', () => ({ showToast: toast }));
 vi.mock('@/stores/sessionStore', () => ({
   useSessionStore: { getState: () => ({ sessions: sessions.map }) },
@@ -16,7 +22,6 @@ import {
   CONTINUE_AFTER_RESTART_PROMPT,
   READY_SETTLE_MS,
   READY_TIMEOUT_MS,
-  confirmContinueSubmitted,
   continueInterrupted,
   getInterruptedOffer,
   isReadyToContinue,
@@ -106,135 +111,76 @@ describe('the offer channel', () => {
 
 describe('continueInterrupted', () => {
   const restoreAt = 2_000_000;
+  const refuse = (code: string): Posted => ({ ok: false, error: { code: code as never, message: 'no' } });
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(restoreAt);
-    send.mockClear();
+    send.mockReset().mockResolvedValue({ ok: true, key: 'k1' });
+    wait.mockReset().mockResolvedValue('submitted');
     toast.mockClear();
     sessions.map = new Map();
   });
   afterEach(() => vi.useRealTimers());
 
-  const live = (id: string, terminalId: string, status: string, startAt: number | null) => ({
+  const live = (id: string, terminalId: string, status = 'idle', startAt: number | null = restoreAt + 1) => ({
     sessionId: id,
     terminalId,
     status,
     events: startAt === null ? [] : [{ type: 'SessionStart', timestamp: startAt }],
   });
+  const item = (terminalId: string, title: string) => ({ terminalId, title, status: 'working' });
+  const prompt = { text: CONTINUE_AFTER_RESTART_PROMPT, mode: 'now' };
 
-  it('sends the prompt to each session once it is ready, by terminal id, with Enter', async () => {
-    // t1 is ready soon; t2 re-keys to a new session id first, then becomes ready later.
-    sessions.map.set('term-1', live('term-1', 't1', 'idle', restoreAt + 100));
-    const run = continueInterrupted(
-      [
-        { terminalId: 't1', title: 'A', status: 'working' },
-        { terminalId: 't2', title: 'B', status: 'prompting' },
-      ],
-      restoreAt,
-    );
+  it('sends to each session once it is ready, by the id it has then', async () => {
+    // t1 is ready soon; t2 becomes ready later, under a new id.
+    sessions.map.set('term-1', live('term-1', 't1'));
+    const run = continueInterrupted([item('t1', 'A'), item('t2', 'B')], restoreAt);
     await vi.advanceTimersByTimeAsync(READY_SETTLE_MS + 1_000);
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(send).toHaveBeenCalledWith('t1', CONTINUE_AFTER_RESTART_PROMPT, true);
+    expect(send.mock.calls).toEqual([['term-1', prompt]]);
+    expect(wait).toHaveBeenCalledWith('term-1', 'k1');
 
     sessions.map.set('uuid-2', live('uuid-2', 't2', 'idle', Date.now()));
+    await vi.advanceTimersByTimeAsync(READY_SETTLE_MS + 2_000);
+    expect(send.mock.calls.slice(1)).toEqual([['uuid-2', prompt]]);
+    expect(await run).toEqual({ sent: ['A', 'B'], left: [] });
+    expect(toast.mock.calls).toEqual([['Sent "continue" to 2 sessions.', 'success']]);
+  });
+
+  it('one slow session does not hold up the others', async () => {
+    let end: (r: Ended) => void = () => {};
+    wait.mockImplementationOnce(() => new Promise((r) => { end = r; }));
+    sessions.map.set('s1', live('s1', 't1'));
+    sessions.map.set('s2', live('s2', 't2'));
+    const run = continueInterrupted([item('t1', 'Slow'), item('t2', 'B')], restoreAt);
     await vi.advanceTimersByTimeAsync(READY_SETTLE_MS + 1_000);
     expect(send).toHaveBeenCalledTimes(2);
-    expect(send).toHaveBeenLastCalledWith('t2', CONTINUE_AFTER_RESTART_PROMPT, true);
-
-    const result = await run;
-    expect(result).toEqual({ sent: ['A', 'B'], skipped: [] });
-    expect(toast).toHaveBeenCalledWith('Sent "continue" to 2 sessions.', 'success');
-  });
-
-  it('gives up on a session that never finishes resuming, and says which', async () => {
-    sessions.map.set('term-1', live('term-1', 't1', 'working', null));
-    const run = continueInterrupted([{ terminalId: 't1', title: 'Slow one', status: 'working' }], restoreAt);
-    await vi.advanceTimersByTimeAsync(READY_TIMEOUT_MS + 2_000);
-    const result = await run;
-    expect(send).not.toHaveBeenCalled();
-    expect(result).toEqual({ sent: [], skipped: ['Slow one'] });
-    expect(toast).toHaveBeenCalledWith(
-      expect.stringContaining('Slow one'),
-      'warning',
-      expect.any(Number),
-    );
-  });
-
-  it('counts a session as skipped when the terminal write fails', async () => {
-    send.mockResolvedValueOnce(false);
-    sessions.map.set('term-1', live('term-1', 't1', 'idle', restoreAt + 1));
-    const run = continueInterrupted([{ terminalId: 't1', title: 'A', status: 'working' }], restoreAt);
-    await vi.advanceTimersByTimeAsync(READY_SETTLE_MS + 1_000);
-    expect(await run).toEqual({ sent: [], skipped: ['A'] });
-  });
-
-  it('sends nothing to a session that went away', async () => {
-    const run = continueInterrupted([{ terminalId: 'gone', title: 'Gone', status: 'working' }], restoreAt);
-    await vi.advanceTimersByTimeAsync(READY_TIMEOUT_MS + 2_000);
-    expect(send).not.toHaveBeenCalled();
-    expect((await run).skipped).toEqual(['Gone']);
-  });
-});
-
-describe('confirmContinueSubmitted', () => {
-  // Nov 12 2026: the resumed CLI was still drawing ("Background agent … didn't finish")
-  // when the Enter landed; the prompt sat typed in the input box, never sent.
-  const t0 = 3_000_000;
-  beforeEach(() => {
-    vi.useFakeTimers();
-    vi.setSystemTime(t0);
-    press.mockClear();
-    toast.mockClear();
-    sessions.map = new Map();
-  });
-  afterEach(() => vi.useRealTimers());
-
-  const at = (status: string, lastActivityAt: number, extra: Record<string, unknown> = {}) => ({
-    sessionId: 's1',
-    terminalId: 't1',
-    status,
-    lastActivityAt,
-    ...extra,
-  });
-
-  it('presses Enter again while the prompt sits unsent, and stops once a hook acknowledges it', async () => {
-    sessions.map.set('s1', at('idle', 100));
-    const run = confirmContinueSubmitted({ terminalId: 't1', title: 'A', status: 'working' }, t0, 100);
-    await vi.advanceTimersByTimeAsync(3_500);
-    expect(press).toHaveBeenCalledTimes(1);
-    expect(press).toHaveBeenCalledWith('t1');
-
-    sessions.map.set('s1', at('prompting', Date.now()));
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(press).toHaveBeenCalledTimes(1);
-    expect(await run).toBe(true);
     expect(toast).not.toHaveBeenCalled();
+    end('submitted');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect((await run).sent).toEqual(['B', 'Slow']);
   });
 
-  it('never presses Enter when the first one was taken', async () => {
-    sessions.map.set('s1', at('prompting', t0 + 10));
-    const run = confirmContinueSubmitted({ terminalId: 't1', title: 'A', status: 'working' }, t0, 100);
-    await vi.advanceTimersByTimeAsync(2_000);
-    expect(await run).toBe(true);
-    expect(press).not.toHaveBeenCalled();
+  it('asks again while the agent is still starting', async () => {
+    send.mockResolvedValueOnce(refuse('agent_not_ready'));
+    sessions.map.set('s1', live('s1', 't1'));
+    const run = continueInterrupted([item('t1', 'A')], restoreAt);
+    await vi.advanceTimersByTimeAsync(READY_SETTLE_MS + 3_000);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect((await run).sent).toEqual(['A']);
   });
 
-  it('stops pressing when a dialog opens or the user cancels', async () => {
-    sessions.map.set('s1', at('approval', 100));
-    expect(await (async () => {
-      const r = confirmContinueSubmitted({ terminalId: 't1', title: 'A', status: 'working' }, t0, 100);
-      await vi.advanceTimersByTimeAsync(5_000);
-      return r;
-    })()).toBe(true);
-    expect(press).not.toHaveBeenCalled();
-  });
-
-  it('tells the user which session is still unsent after every retry', async () => {
-    sessions.map.set('s1', at('idle', 100));
-    const run = confirmContinueSubmitted({ terminalId: 't1', title: 'Stuck', status: 'working' }, t0, 100);
-    await vi.advanceTimersByTimeAsync(80_000);
-    expect(await run).toBe(false);
-    expect(press).toHaveBeenCalledTimes(5);
-    expect(toast).toHaveBeenCalledWith(expect.stringContaining('Stuck'), 'warning', expect.any(Number));
+  // Nov 12 2026: the prompt sat typed in the input box. The Mac presses Enter again itself now, and says when that failed.
+  it('leaves for the person what the Mac refused, what the agent didn’t take and what never got ready', async () => {
+    send.mockImplementation(async (id) => (id === 's1' ? refuse('agent_not_running') : { ok: true, key: 'k' }));
+    wait.mockImplementation(async (id) => (id === 's2' ? 'gave-up' : 'submitted'));
+    sessions.map.set('s1', live('s1', 't1'));
+    sessions.map.set('s2', live('s2', 't2'));
+    sessions.map.set('s3', live('s3', 't3'));
+    sessions.map.set('s4', live('s4', 't4', 'working', null));
+    const run = continueInterrupted([item('t1', 'A'), item('t2', 'B'), item('t3', 'C'), item('t4', 'D'), item('gone', 'E')], restoreAt);
+    await vi.advanceTimersByTimeAsync(READY_TIMEOUT_MS + 2_000);
+    expect(await run).toEqual({ sent: ['C'], left: ['A', 'B', 'D', 'E'] });
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(toast.mock.calls).toEqual([['Sent "continue" to 1 session. Continue by hand: A, B, D…', 'warning', 10_000]]);
   });
 });

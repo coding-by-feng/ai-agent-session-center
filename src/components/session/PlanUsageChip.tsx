@@ -34,9 +34,10 @@
  * ↻, PromptsView's, also means refresh); ▲ after the number says "high usage" (it is
  * NOT a trend or direction, nor the filled disclosure triangle the fold toggles use).
  */
-import { useEffect, useState, type CSSProperties } from 'react';
+import type { CSSProperties } from 'react';
 import { CLI_LAUNCHERS } from '@/components/layout/cliLaunchers';
 import Tooltip from '@/components/ui/Tooltip';
+import { useNow } from '@/hooks/useNow';
 import { useSyncPlanUsage } from '@/hooks/useSyncPlanUsage';
 import { detectCli } from '@/lib/cliDetect';
 import {
@@ -51,15 +52,6 @@ import styles from '@/styles/modules/DetailPanel.module.css';
 
 /** How often the countdown (and the "has this window reset yet?" check) refreshes. */
 const CLOCK_TICK_MS = 60_000;
-
-function useNow(intervalMs: number): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), intervalMs);
-    return () => window.clearInterval(timer);
-  }, [intervalMs]);
-  return now;
-}
 
 /** `--pct` carries the percentage to the stylesheet, which draws the bar from it. */
 const pctStyle = (usedPercent: number): CSSProperties => ({ '--pct': `${usedPercent}%` }) as CSSProperties;

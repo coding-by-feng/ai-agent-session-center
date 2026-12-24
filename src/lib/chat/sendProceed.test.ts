@@ -2,14 +2,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('@/components/ui/ToastContainer', () => ({ showToast: vi.fn() }));
-vi.mock('@/lib/chat/promptApi', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/chat/promptApi')>()),
+vi.mock('@/lib/promptApi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/promptApi')>()),
   sendPrompt: vi.fn(),
   waitForPrompt: vi.fn(),
 }));
 
 import { sendProceed, PROCEED_TEXT } from './sendProceed';
-import { sendPrompt, waitForPrompt } from '@/lib/chat/promptApi';
+import { sendPrompt, waitForPrompt } from '@/lib/promptApi';
 import { showToast } from '@/components/ui/ToastContainer';
 
 const post = vi.mocked(sendPrompt);

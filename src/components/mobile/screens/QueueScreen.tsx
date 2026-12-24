@@ -8,13 +8,15 @@
  *   AGENT-MANAGER-2 · 3                              ›    → this session's queue
  *   Auto-send on · Auto-Enter on
  *   │ ≡  1  Run the tests again            ⚡ │      hold ≡ to reorder; ⚡ send now
- *   │ ≡  2  Then update the docs           ⚡ │      tap = the full edit form
+ *   │ ≡  2  Then update the docs  [Send again] │      tap = the full edit form
+ *   │       Typed, but Claude hasn’t taken it  │      how its last try went
  *
  * Swipe a row for Move and Delete (Delete confirms); hold it for the same plus
  * Edit, Send now and Move up / down. The edit form is the session queue's own
  * (chains, loops, quiet hours, photos), full screen; the group header opens the
  * session's queue screen for adding prompts, automation switches and history.
- * The Mac's scheduler, not this phone, sends queued prompts.
+ * The Mac, not this phone, sends queued prompts; ⚡ asks it to send one now
+ * (lib/sendQueueItem.ts, the session queue's own rules).
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type CSSProperties } from 'react';
 import type { Session } from '@/types';
@@ -23,9 +25,9 @@ import type { ContextMenuItem, SwipeAction } from '../kit';
 import { ChevronRightIcon, QueueTabIcon } from '../kit/kitIcons';
 import { PlusIcon } from '../phoneIcons';
 import ConnectionBanner from './ConnectionBanner';
-import QueueItemEditModal from '@/components/session/QueueItemEditModal';
+import QueueItemEditor, { type OpenQueueEdit } from '@/components/session/QueueItemEditor';
 import QueueMoveSheet from '@/components/session/QueueMoveSheet';
-import { DEFAULT_AUTOMATION, useQueueStore, type QueueItem } from '@/stores/queueStore';
+import { DEFAULT_AUTOMATION, queueIdNow, useQueueStore, type QueueItem } from '@/stores/queueStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { usePresenceStore } from '@/stores/presenceStore';
 import { useWsStore } from '@/stores/wsStore';
@@ -35,9 +37,13 @@ import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import { queueMoveTargets } from '@/lib/queueMoveTargets';
 import { infoPath } from '@/lib/chat/phoneRoutes';
 import { automationWords, dropIndex, itemSummary, moveId, promptLine, queueGroups, senderLine, waitingBlocker, type QueueGroup } from '@/lib/chat/queueTabModel';
-import { sendQueueItemNow } from '@/lib/chat/queueSendNow';
+import { agentName } from '@/lib/cliDetect';
+import { isSending, needsPerson } from '@/lib/queueStep';
+import { queueItemStatus, sendLabel, sendPlan, sendQueueItem } from '@/lib/sendQueueItem';
+import { asShown, useQueueAskStore } from '@/stores/queueAskStore';
 import { showToast } from '@/components/ui/ToastContainer';
 import PromptTokens, { PromptSkillChips } from '@/components/ui/PromptTokens';
+import { useRowFocus } from '@/hooks/useRowFocus';
 import { useTextClipped } from '@/hooks/useTextClipped';
 import { AutoEnterIcon, AutoSendIcon, QueueGripIcon } from '@/components/ui/icons';
 import styles from '@/styles/modules/mobile/PhoneQueue.module.css';
@@ -95,7 +101,6 @@ interface RowProps {
 function QueueRow({ session, item, index, count, drag, onEdit, onMove, onDelete, onReorder, onDragChange }: RowProps) {
   const rowRef = useRef<HTMLLIElement>(null);
   const hold = useRef<Hold | null>(null);
-  const [sendingNow, setSendingNow] = useState(false);
   const n = index + 1;
   const line = promptLine(item);
   // The preview is the first line, clamped to two: a skill past the "…" or on a later
@@ -104,9 +109,12 @@ function QueueRow({ session, item, index, count, drag, onEdit, onMove, onDelete,
   const lineClipped = useTextClipped(lineRef, line);
   const hidesText = lineClipped || item.text.replace(/\\n/g, '\n').trim() !== line;
   const summary = itemSummary(item);
-  // The pill says "Paused" on screen; the spoken name keeps it with the other words.
-  const spoken = [summary, item.disabled ? 'paused' : ''].filter(Boolean).join(', ');
   const sid = session.sessionId;
+  const asked = useQueueAskStore((s) => s.asked);
+  const shown = asShown(item, asked);
+  const status = queueItemStatus(shown, agentName(session));
+  // The pill says "Paused" on screen; the spoken name keeps it with the other words.
+  const spoken = [summary, item.disabled ? 'paused' : '', status?.text].filter(Boolean).join(', ');
   // Every group has a prompt 1: the session's name keeps the spoken names apart.
   const whose = `prompt ${n} for ${sessionDisplayTitle(session)}`;
 
@@ -118,18 +126,14 @@ function QueueRow({ session, item, index, count, drag, onEdit, onMove, onDelete,
     if (drag.from > drag.target && index < drag.from && index >= drag.target) offset = drag.rowH;
   }
 
-  // While the session waits on an answer nothing may be sent: ⚡ says why (and refuses).
-  const waiting = waitingBlocker(session);
-  const sendBlocker = waiting ?? (item.disabled ? 'This prompt is paused.' : null);
-
-  const sendNow = async () => {
-    if (sendingNow) return;
-    setSendingNow(true);
-    try {
-      await sendQueueItemNow(session, item);
-    } finally {
-      setSendingNow(false);
-    }
+  // ⚡ says why nothing may be sent now, and a press says it too. A phone always presses Enter.
+  const automation = useQueueStore((s) => s.automation.get(sid) ?? DEFAULT_AUTOMATION);
+  const plan = sendPlan(item, automation, session);
+  const sendBlocker = plan.kind === 'refuse' ? plan.reason : null;
+  const sending = isSending(shown);
+  const again = needsPerson(shown) ? sendLabel(shown, true) : null;
+  const sendNow = () => {
+    if (!sending) void sendQueueItem(session, item, { enter: true });
   };
 
   const endHold = () => {
@@ -212,17 +216,18 @@ function QueueRow({ session, item, index, count, drag, onEdit, onMove, onDelete,
     }
   };
 
+  // One being sent goes to this session's agent: it can be taken out, not handed on.
   const swipeActions: SwipeAction[] = [
-    { id: 'move', label: 'Move', onAction: () => onMove(item) },
+    ...(sending ? [] : [{ id: 'move', label: 'Move', onAction: () => onMove(item) }]),
     { id: 'delete', label: 'Delete', tone: 'destructive', onAction: () => onDelete(item) },
   ];
   const menuItems: ContextMenuItem[] = [
     { id: 'edit', label: 'Edit', onSelect: () => onEdit(item) },
-    { id: 'now', label: 'Send now', disabledReason: sendBlocker ?? undefined, onSelect: () => void sendNow() },
+    { id: 'now', label: 'Send now', disabledReason: sending ? 'It is being sent.' : sendBlocker ?? undefined, onSelect: sendNow },
     { id: 'top', label: 'Move to top', disabledReason: index === 0 ? 'It is first already.' : undefined, onSelect: () => onReorder(sid, index, 0) },
     { id: 'up', label: 'Move up', disabledReason: index === 0 ? 'It is first already.' : undefined, onSelect: () => onReorder(sid, index, index - 1) },
     { id: 'down', label: 'Move down', disabledReason: index === count - 1 ? 'It is last already.' : undefined, onSelect: () => onReorder(sid, index, index + 1) },
-    { id: 'move', label: 'Move to another session…', onSelect: () => onMove(item) },
+    { id: 'move', label: 'Move to another session…', disabledReason: sending ? 'It is being sent.' : undefined, onSelect: () => onMove(item) },
     { id: 'delete', label: 'Delete…', destructive: true, onSelect: () => onDelete(item) },
   ];
 
@@ -235,6 +240,7 @@ function QueueRow({ session, item, index, count, drag, onEdit, onMove, onDelete,
       data-shifted={offset !== 0 ? '' : undefined}
       style={{ '--drag-y': `${dragging ? drag!.dy : offset}px` } as CSSProperties}
       data-testid={`queue-row-${item.id}`}
+      data-queue-item={item.id}
     >
       <SwipeRow actions={swipeActions}>
         <ContextMenu items={menuItems} label={`Actions for ${whose}`}>
@@ -268,21 +274,23 @@ function QueueRow({ session, item, index, count, drag, onEdit, onMove, onDelete,
                     {summary && <span className={styles.summary}>{summary}</span>}
                   </span>
                 )}
+                {status && <span className={styles.status} data-tone={status.tone}>{status.text}</span>}
               </span>
             </button>
             <button
               type="button"
-              className={styles.now}
-              onClick={() => void sendNow()}
-              aria-label={sendBlocker ? `Send ${whose} now: ${sendBlocker}` : `Send ${whose} now`}
-              aria-disabled={sendBlocker || sendingNow ? true : undefined}
-              aria-busy={sendingNow || undefined}
+              className={again ? styles.again : styles.now}
+              onClick={sendNow}
+              aria-label={`${again ? `${again}: ${whose}` : `Send ${whose} now`}${sendBlocker ? `: ${sendBlocker}` : ''}`}
+              aria-disabled={sendBlocker || sending ? true : undefined}
+              aria-busy={sending || undefined}
             >
-              <BoltIcon />
+              {again ? <span>{again}</span> : <BoltIcon />}
             </button>
           </div>
         </ContextMenu>
       </SwipeRow>
+      <span className={styles.srOnly} aria-live="polite">{status ? `${sessionDisplayTitle(session)}: ${status.text}` : ''}</span>
     </li>
   );
 }
@@ -332,15 +340,16 @@ export default function QueueScreen() {
   // In the iPad's split view the list opens into the right pane (listPane.ts).
   const push = useOpenScreen();
   const reorder = useQueueStore((s) => s.reorder);
-  const updateItem = useQueueStore((s) => s.updateItem);
   const remove = useQueueStore((s) => s.remove);
   const moveToSession = useQueueStore((s) => s.moveToSession);
 
   const groups = useMemo(() => queueGroups(queues, sessions), [queues, sessions]);
   const sender = useMemo(() => senderLine({ received, workspaceWriter, devices }, getClientId()), [received, workspaceWriter, devices]);
 
+  // ⚡ takes a prompt off its list; the keyboard's place stays.
+  const rowFocus = useRowFocus();
   const [drag, setDrag] = useState<Drag | null>(null);
-  const [editing, setEditing] = useState<{ sessionId: string; itemId: number } | null>(null);
+  const [editing, setEditing] = useState<OpenQueueEdit | null>(null);
   const [moving, setMoving] = useState<QueueItem | null>(null);
   const [deleting, setDeleting] = useState<QueueItem | null>(null);
   const [picking, setPicking] = useState(false);
@@ -360,9 +369,6 @@ export default function QueueScreen() {
     if (next.join() !== ids.join()) reorder(sessionId, next);
   }, [reorder]);
 
-  const editItem = editing ? (queues.get(editing.sessionId) ?? []).find((i) => i.id === editing.itemId) : undefined;
-  const editSession = editing ? sessions.get(editing.sessionId) : undefined;
-  const editAutomation = useQueueStore((s) => (editing ? s.automation.get(editing.sessionId) ?? DEFAULT_AUTOMATION : DEFAULT_AUTOMATION));
   const moveTargets = useMemo(
     () => (moving ? queueMoveTargets(sessions.values(), moving.sessionId) : []),
     [moving, sessions],
@@ -392,7 +398,7 @@ export default function QueueScreen() {
           title="Nothing queued"
           message="Queue a prompt for a session and your Mac sends it when the session is free."
         />
-      ) : groups.map((group) => (
+      ) : <div {...rowFocus}>{groups.map((group) => (
         <ListSection
           key={group.session.sessionId}
           header={<GroupHeader group={group} onOpen={() => push(infoPath(group.session.sessionId, 'queue'))} />}
@@ -406,7 +412,7 @@ export default function QueueScreen() {
               index={index}
               count={group.items.length}
               drag={activeDrag}
-              onEdit={(it) => setEditing({ sessionId: group.session.sessionId, itemId: it.id })}
+              onEdit={(it) => setEditing({ sessionId: group.session.sessionId, item: it })}
               onMove={setMoving}
               onDelete={setDeleting}
               onReorder={onReorder}
@@ -414,29 +420,18 @@ export default function QueueScreen() {
             />
           ))}
         </ListSection>
-      ))}
+      ))}</div>}
 
-      {editItem && editSession && editing && (
-        <QueueItemEditModal
-          item={editItem}
-          autoSendEnabled={editAutomation.autoSend}
-          sessionId={editing.sessionId}
-          projectPath={editSession.projectPath}
-          onClose={() => setEditing(null)}
-          onSave={(patch) => updateItem(editing.sessionId, editItem.id, patch)}
-          onDelete={() => {
-            remove(editing.sessionId, editItem.id);
-            setEditing(null);
-          }}
-        />
+      {editing && sessions.has(queueIdNow(editing.sessionId)) && (
+        <QueueItemEditor {...editing} onClose={() => setEditing(null)} />
       )}
       <QueueMoveSheet
         open={moving !== null}
         targets={moveTargets}
         onSelect={(to) => {
           if (moving) {
-            moveToSession([moving.id], moving.sessionId, to);
-            showToast('Prompt moved', 'info');
+            const moved = moveToSession([moving.id], queueIdNow(moving.sessionId), to).length > 0;
+            showToast(moved ? 'Prompt moved' : 'Not moved: this prompt is being sent', moved ? 'info' : 'warning');
           }
           setMoving(null);
         }}

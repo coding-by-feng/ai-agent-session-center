@@ -62,6 +62,9 @@
   --ui-radius: 8px;
   --ui-depth: none;
   --ui-motion: 180ms;
+  /* The one filled button of a surface, whatever the theme's accent: white on it measures 5.9:1. */
+  --action-bg: #0369a1;
+  --on-action: #fff;
 
   /* Animation control */
   --anim-intensity: 1;
@@ -150,6 +153,10 @@ body {
      solarized — measured on each theme's accent tint). On <body>, never :root: themes set their
      colours on <body>, and a :root color-mix would freeze the default palette. */
   --accent-text: color-mix(in srgb, var(--accent-cyan) 80%, var(--text-primary));
+  /* Words that warn or report a failure: read as text, so they don't follow a theme's accents. The light themes set
+     theirs in light-overrides.css, the phone in phoneTokens.css. */
+  --warning-text: #fdba74;
+  --error-text: #fca5a5;
 }
 
 #root {

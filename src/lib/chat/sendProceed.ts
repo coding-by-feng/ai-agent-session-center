@@ -10,7 +10,7 @@
  */
 import { showToast } from '@/components/ui/ToastContainer';
 import { DEFAULT_QUICK_REPLY } from './quickReply';
-import { promptOutcome, sendPrompt, waitForPrompt } from './promptApi';
+import { promptOutcome, sendPrompt, waitForPrompt } from '@/lib/promptApi';
 
 export const PROCEED_TEXT = DEFAULT_QUICK_REPLY;
 

@@ -4,11 +4,10 @@
 // lone Enter a second later, and nothing after that. When Claude Code swallowed the
 // Enter (it takes a pasted image path in slowly, and an Enter that lands too early
 // is lost) the prompt sat typed but unsent, and a phone that locked right after
-// sending never knew. The desktop queue already handles this by pressing Enter again
-// until a hook acknowledges the prompt (src/lib/submitConfirm.ts); this is the same
-// logic on the Mac, so it no longer depends on a browser window staying open.
+// sending never knew. The desktop queue pressed Enter again from its window; the Mac
+// does it for everyone now, so nothing depends on a browser window staying open.
 //
-// The rules are the queue's, taken from the same module so they can't drift:
+// The rules (the numbers are in src/lib/submitTiming.ts):
 //   - the text, then a STANDALONE "\r" after 1 s (with images 2.5 s, +0.3 s each after the first: submitDelayFor): a single
 //     `text + "\r"` write reads as a paste and the Enter lands as a newline;
 //   - Enter again at 3 / 8 / 15 / 30 / 60 s after the first Enter, only while the
@@ -18,7 +17,7 @@
 //     the send, or another device took the session over;
 //   - never confirm a slash command (`/model` opens a picker an Enter would answer);
 //   - give up 15 s after the last retry.
-// On top of the queue's rules, the Mac checks before EVERY keystroke it writes (the
+// The Mac also checks before EVERY keystroke it writes (the
 // text, the first Enter, each repeat) that the session still runs in that terminal,
 // shows no dialog, still has its agent in the foreground (a crashed agent sends no
 // SessionEnd, and an Enter would reach the shell), and that the requesting device
@@ -65,9 +64,9 @@ import { EVENT_TYPES, SESSION_STATUS } from './constants.js';
 import log from './logger.js';
 import type { HookSignal } from './hookSignals.js';
 import {
-  SUBMIT_RETRY_AFTER_MS, SUBMIT_GIVE_UP_GRACE_MS, mayConfirmSubmit, retriesElapsed, submitRetryDecision,
-} from '../src/lib/submitConfirm.js';
-import { SUBMIT_ENTER_DELAY_MS, IMAGE_SUBMIT_ENTER_DELAY_MS, LONG_PASTE_CHARS, submitDelayFor } from '../src/lib/terminalSend.js';
+  SUBMIT_ENTER_DELAY_MS, IMAGE_SUBMIT_ENTER_DELAY_MS, LONG_PASTE_CHARS, submitDelayFor,
+  SUBMIT_RETRY_AFTER_MS, SUBMIT_GIVE_UP_AFTER_MS, SUBMIT_GIVE_UP_GRACE_MS, retriesElapsed, submitRetryDecision,
+} from '../src/lib/submitTiming.js';
 import { stripAnsi } from '../src/lib/ansi.js';
 import type { PromptOnScreen, TypedPrompt } from './promptOnScreen.js';
 import { createScreenGuard, type End } from './promptScreenGuard.js';
@@ -228,8 +227,11 @@ export interface PromptSubmitDeps {
   terminalHeard?(terminalId: string): boolean;
   /** Is a program in front of the terminal that shows another one (ssh, tmux; agentPlace.ts)? Never when absent. */
   isCarried?(terminalId: string): boolean;
-  /** What such a terminal shows: its agent, a shell waiting for a command, or neither. */
-  seeBehind?(terminalId: string): Promise<'agent' | 'shell' | 'unclear'>;
+  /**
+   * What such a terminal shows: its agent, a shell waiting for a command, or neither (`unclear`: a prompt AASC doesn't
+   * know, or something is drawing). `unread`: its agent draws in a way AASC can't read, so its absence says nothing.
+   */
+  seeBehind?(terminalId: string): Promise<'agent' | 'shell' | 'unclear' | 'unread'>;
 }
 
 export interface PromptRequest {
@@ -244,7 +246,7 @@ export interface PromptRequest {
   enter?: boolean;
   /**
    * May its agent run behind ssh or tmux? `seen`: only while the screen shows it (a phone, which must never reach a
-   * shell). `likely`: also when the screen can't tell, but never at a shell prompt. Absent: only in front.
+   * shell). `likely`: also an agent whose screen AASC can't read, unless a shell prompt is there. Absent: only in front.
    */
   behind?: 'seen' | 'likely';
   /** May the requesting device still drive the session? Checked before every keystroke. */
@@ -323,10 +325,10 @@ export function createPromptSubmitter(deps: PromptSubmitDeps): PromptSubmitter {
   async function agentGone({ terminalId, behind }: Pick<PromptRequest, 'terminalId' | 'behind'>): Promise<boolean> {
     const from = Date.now();
     while (behind && !deps.isAgentForeground(terminalId)) {
-      const seen = (await deps.seeBehind?.(terminalId)) ?? 'unclear';
+      const seen = (await deps.seeBehind?.(terminalId)) ?? 'unread';
       if (seen === 'shell') return true;
-      if (seen === 'agent' || behind === 'likely') return false;
-      // It may be drawing its box.
+      if (seen === 'agent' || (seen === 'unread' && behind === 'likely')) return false;
+      // It may be drawing its box. An agent that never shows is gone, whatever the shell's prompt looks like.
       if (Date.now() - from >= BEHIND_WAIT_MS) return true;
       await sleep(BEHIND_LOOK_MS);
     }
@@ -427,8 +429,7 @@ export function createPromptSubmitter(deps: PromptSubmitDeps): PromptSubmitter {
       };
 
       const schedule = (): void => {
-        const after = SUBMIT_RETRY_AFTER_MS[attempts]
-          ?? SUBMIT_RETRY_AFTER_MS[SUBMIT_RETRY_AFTER_MS.length - 1] + SUBMIT_GIVE_UP_GRACE_MS;
+        const after = SUBMIT_RETRY_AFTER_MS[attempts] ?? SUBMIT_GIVE_UP_AFTER_MS;
         timer = setTimeout(guarded(step), Math.max(0, clockFrom + after - Date.now()));
       };
       const unpark = (): void => {
@@ -452,20 +453,17 @@ export function createPromptSubmitter(deps: PromptSubmitDeps): PromptSubmitter {
       const step = (): void => {
         const session = current(req);
         if (!session || !stillOurs(req, session)) { done('stopped'); return; }
-        const now = Date.now();
-        const decision = submitRetryDecision({ terminalId, enterAt: clockFrom, attempts }, {
-          now,
-          status: session.status,
-          terminalId,
-          // An interrupt's own Esc stamps a cancel around this Enter; only a later one is the user's.
-          userCancelled: (session.userCancelledAt ?? 0) > cancelFloor,
-          // This request IS the submit: there is no Auto-Enter toggle to switch off.
-          autoEnter: true,
-        });
-        if (decision === 'done') { done(BUSY_STATUSES.has(session.status) ? 'submitted' : 'stopped'); return; }
+        // An interrupt's own Esc stamps a cancel around this Enter; only a later one is the user's.
+        const cancelled = (session.userCancelledAt ?? 0) > cancelFloor;
+        if (cancelled || !RETRYABLE_STATUSES.has(session.status)) {
+          done(BUSY_STATUSES.has(session.status) ? 'submitted' : 'stopped');
+          return;
+        }
+        const elapsed = Date.now() - clockFrom;
+        const decision = submitRetryDecision(attempts, elapsed);
         if (decision === 'give-up') { done('gave-up'); return; }
         if (decision === 'retry') {
-          attempts = retriesElapsed(now - clockFrom);
+          attempts = retriesElapsed(elapsed);
           if (!deps.write(terminalId, ENTER)) { done('failed'); return; }
         }
         schedule();
@@ -573,7 +571,8 @@ export function createPromptSubmitter(deps: PromptSubmitDeps): PromptSubmitter {
       if (!mayType(req)) return { outcome: 'stopped' };
       seen = shown.seen;
     }
-    const slash = !mayConfirmSubmit(text, true);
+    // `/model` opens a picker, and another Enter there would choose from it.
+    const slash = text.trimStart().startsWith('/');
     const needle = slash && deps.tapOutput ? unknownCommandNeedle(text) : null;
     const watch = needle ? watchUnknownCommand(terminalId, needle) : null;
     let entered = false;

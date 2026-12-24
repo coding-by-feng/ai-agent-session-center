@@ -38,15 +38,18 @@
  *   - The Mac's mark (`send`, server/queueItemSend.ts) is always the remote's: only
  *     the Mac sets it. A window can only have taken that same mark off, by changing
  *     the item.
+ *   - Words this window changed while the Mac was already typing the prompt as it
+ *     was come too late. The item keeps the Mac's, and this window's become a prompt
+ *     of their own right behind it, switched off (`withLateEdit`).
  *
  * It is NOT a protocol. Two pushes that are on the wire at the same moment are
  * still resolved by whichever the server handles last; this only covers the long
  * window in which one side's push is waiting out its debounce. See
  * `queueStore.applyRemoteQueue`.
  *
- * Pure and dependency-free (a type import only), like the other queue helpers, so
- * the rules are testable without a store.
+ * Pure, like the other queue helpers, so the rules are testable without a store.
  */
+import { getActiveStep, isSending, itemType } from '@/lib/queueStep';
 import type { QueueAutomationConfig, QueueItem } from '@/stores/queueStore';
 
 /**
@@ -147,6 +150,42 @@ function mergeItem(before: QueueItem | undefined, mine: QueueItem, theirs: Queue
   return merged as unknown as QueueItem;
 }
 
+/** Did this window change the very words the Mac is typing? Not for a loop: it has the new ones from its next time on. */
+function editCameLate(before: QueueItem | undefined, mine: QueueItem, theirs: QueueItem): boolean {
+  if (!isSending(theirs) || itemType(theirs) === 'loop') return false;
+  const { execState, execStepIdx } = theirs;
+  const typed = (item: QueueItem) => getActiveStep({ ...item, execState, execStepIdx });
+  return !sameValue(typed(mine), typed(theirs)) && (!before || !sameValue(typed(mine), typed(before)));
+}
+
+/**
+ * An item the Mac has started to type, beside this window's copy of it. Usually one item. Words that were saved too late
+ * can't be sent any more, nor may they be lost or go out as a second prompt by themselves: they become an item of their
+ * own, switched off until a person turns it on.
+ */
+export function withLateEdit(before: QueueItem | undefined, mine: QueueItem, theirs: QueueItem, newId: () => number): QueueItem[] {
+  if (!editCameLate(before, mine, theirs)) return [mergeItem(before, mine, theirs)];
+  const copy: QueueItem = { ...withMark(mine, null), id: newId(), disabled: true };
+  delete copy.execState;
+  delete copy.execStepIdx;
+  delete copy.forceStart;
+  return [theirs, copy];
+}
+
+/** Does `merged` hold words that were saved too late: an item neither side had? */
+export function hasLateEdit(merged: readonly QueueItem[], local: readonly QueueItem[], remote: readonly QueueItem[]): boolean {
+  const known = new Set([...local, ...remote].map((it) => it.id));
+  return merged.some((it) => !known.has(it.id));
+}
+
+/** An id no item in these lists has: the time, or the next one free. */
+export function freshItemId(now: number, ...lists: ReadonlyArray<readonly QueueItem[]>): number {
+  const taken = new Set(lists.flat().map((it) => it.id));
+  let id = now;
+  while (taken.has(id)) id += 1;
+  return id;
+}
+
 /**
  * Merge `local` and `remote` against the `base` both descend from. Returns a new
  * list with dense positions; none of the inputs is modified. See the module comment
@@ -156,6 +195,7 @@ export function mergeQueueItems(
   base: readonly QueueItem[],
   local: readonly QueueItem[],
   remote: readonly QueueItem[],
+  now = Date.now(),
 ): QueueItem[] {
   const baseById = new Map(base.map((it) => [it.id, it]));
   const localById = new Map(local.map((it) => [it.id, it]));
@@ -172,7 +212,7 @@ export function mergeQueueItems(
       if (!before) merged.push(theirs);
       continue;
     }
-    merged.push(mergeItem(before, mine, theirs));
+    merged.push(...withLateEdit(before, mine, theirs, () => freshItemId(now, base, local, remote, merged)));
   }
 
   for (const mine of local) {

@@ -6,15 +6,14 @@
  * the next launch `useWorkspaceAutoLoad` restores them (`claude --resume …`), but a
  * resumed agent just sits at its prompt: the turn it was in the middle of is gone.
  * This module picks the ones that were mid-turn, holds the offer for the reminder
- * modal, and — only after the user clicks Continue — types a continuation prompt
- * into each once its CLI has actually started again.
+ * modal, and — only after the user clicks Continue — asks the Mac to send each a
+ * continuation prompt once its CLI has actually started again.
  *
  * Kept free of React and of Three.js-touching imports so App.tsx can read the offer
  * without pulling anything heavy into the eager chunk; the modal itself is lazy.
  */
 import { showToast } from '@/components/ui/ToastContainer';
-import { pressEnterInTerminal, sendPromptToTerminal } from '@/lib/terminalSend';
-import { submitRetryDecision, type PendingSubmit } from '@/lib/submitConfirm';
+import { promptOutcome, sendPrompt, waitForPrompt, type PromptErrorCode } from '@/lib/promptApi';
 import { isSendableStatus, latestSessionStartAt } from '@/lib/queueScheduler';
 import { useSessionStore } from '@/stores/sessionStore';
 import type { SessionSnapshot } from '@/lib/workspaceSnapshot';
@@ -72,9 +71,6 @@ export function pickInterrupted(
 interface ReadinessView {
   status: string;
   events?: ReadonlyArray<{ type: string; timestamp?: number }>;
-  terminalId?: string | null;
-  lastActivityAt?: number;
-  userCancelledAt?: number | null;
 }
 
 /**
@@ -130,90 +126,70 @@ export function subscribeInterrupted(listener: () => void): () => void {
 // The runner: after the user's click, continue each session once it is ready.
 // ---------------------------------------------------------------------------
 
-function sessionOnTerminal(terminalId: string): ReadinessView | undefined {
+/** By its terminal: the card's id changes when the resumed CLI reports in (`term-*` → the CLI's id). */
+function sessionOnTerminal(terminalId: string) {
   for (const s of useSessionStore.getState().sessions.values()) {
     if (s.terminalId === terminalId) return s;
   }
   return undefined;
 }
 
-/**
- * Make sure the continue prompt was actually submitted. A just-resumed CLI is often
- * still drawing (a "Background agent … didn't finish" notice, SessionStart hooks) when
- * the Enter lands, and swallows it: the prompt sits typed in the input box (Nov 12
- * 2026). Same cure as the queue (`submitConfirm.ts`): while no hook acknowledges it
- * and the session sits idle/waiting, press Enter again on the retry schedule. An
- * Enter in an empty box is a no-op, so a prompt that was taken is not sent twice.
- * Resolves true once acknowledged (or no longer safe to press), false on give-up.
- */
-export async function confirmContinueSubmitted(
-  item: InterruptedItem,
-  enterAt: number,
-  activityAtOpen: number | undefined,
-): Promise<boolean> {
-  let pending: PendingSubmit = { terminalId: item.terminalId, enterAt, activityAtOpen, attempts: 0 };
-  for (;;) {
-    await new Promise((r) => setTimeout(r, POLL_MS));
-    const s = sessionOnTerminal(item.terminalId);
-    if (!s) return true;
-    const decision = submitRetryDecision(pending, {
-      now: Date.now(),
-      status: s.status,
-      activityAt: s.lastActivityAt,
-      terminalId: s.terminalId,
-      userCancelled: (s.userCancelledAt ?? 0) > enterAt,
-      autoEnter: true,
-    });
-    if (decision === 'done') return true;
-    if (decision === 'give-up') {
-      showToast(`"${item.title}" didn't take the continue prompt — it's in the input box; press Enter there.`, 'warning', 10_000);
-      return false;
-    }
-    if (decision === 'retry') {
-      pending = { ...pending, attempts: pending.attempts + 1 };
-      await pressEnterInTerminal(item.terminalId);
-    }
-  }
+/** The Mac's refusals that pass by themselves. */
+const ASK_AGAIN: ReadonlySet<PromptErrorCode> = new Set(['agent_not_ready', 'busy', 'rate_limited']);
+
+/** One session: the Mac types the prompt and says whether the agent took it (server/promptSubmit.ts). */
+async function sendContinue(sessionId: string): Promise<'sent' | 'not-sent' | 'later'> {
+  const posted = await sendPrompt(sessionId, { text: CONTINUE_AFTER_RESTART_PROMPT, mode: 'now' });
+  if (!posted.ok) return ASK_AGAIN.has(posted.error.code) ? 'later' : 'not-sent';
+  return promptOutcome(await waitForPrompt(sessionId, posted.key)).ok ? 'sent' : 'not-sent';
 }
 
 const plural = (n: number) => `${n} session${n === 1 ? '' : 's'}`;
 
+/** One toast: how many go on, and which ones are left for the person. */
+function sayWhatHappened(sent: readonly string[], left: readonly string[]): void {
+  const went = `Sent "continue" to ${plural(sent.length)}.`;
+  if (left.length === 0) {
+    showToast(went, 'success');
+    return;
+  }
+  const names = left.slice(0, 3).join(', ') + (left.length > 3 ? '…' : '');
+  showToast(`${sent.length > 0 ? `${went} ` : ''}Continue by hand: ${names}`, 'warning', 10_000);
+}
+
 /**
- * Type the continuation prompt (with Enter) into each terminal once its session is
- * ready, one at a time; give up on any that isn't ready within READY_TIMEOUT_MS.
- * Ends with one toast saying what happened.
+ * Send the continuation prompt to each session once it is ready, side by side; one that isn't ready within
+ * READY_TIMEOUT_MS, or whose agent didn't take the prompt, is left for the person.
  */
 export async function continueInterrupted(
   items: readonly InterruptedItem[],
   restoreStartedAt: number,
-): Promise<{ sent: string[]; skipped: string[] }> {
+): Promise<{ sent: string[]; left: string[] }> {
   const deadline = Date.now() + READY_TIMEOUT_MS;
-  const pending = new Map(items.map((i) => [i.terminalId, i]));
+  const waiting = new Map(items.map((i) => [i.terminalId, i]));
   const sent: string[] = [];
-  const skipped: string[] = [];
+  const left: string[] = [];
 
-  while (pending.size > 0 && Date.now() <= deadline) {
-    for (const item of [...pending.values()]) {
-      if (!isReadyToContinue(sessionOnTerminal(item.terminalId), restoreStartedAt, Date.now())) continue;
-      pending.delete(item.terminalId);
-      const activityAtOpen = sessionOnTerminal(item.terminalId)?.lastActivityAt;
-      const ok = await sendPromptToTerminal(item.terminalId, CONTINUE_AFTER_RESTART_PROMPT, true);
-      (ok ? sent : skipped).push(item.title);
-      if (ok) void confirmContinueSubmitted(item, Date.now(), activityAtOpen);
+  const start = async (item: InterruptedItem, sessionId: string): Promise<void> => {
+    const end = await sendContinue(sessionId);
+    if (end === 'later') waiting.set(item.terminalId, item);
+    else (end === 'sent' ? sent : left).push(item.title);
+  };
+  const running = new Set<Promise<void>>();
+
+  while ((waiting.size > 0 || running.size > 0) && Date.now() <= deadline) {
+    for (const item of [...waiting.values()]) {
+      const session = sessionOnTerminal(item.terminalId);
+      if (!session || !isReadyToContinue(session, restoreStartedAt, Date.now())) continue;
+      waiting.delete(item.terminalId);
+      const run = start(item, session.sessionId).finally(() => running.delete(run));
+      running.add(run);
     }
-    if (pending.size > 0) await new Promise((r) => setTimeout(r, POLL_MS));
+    await new Promise((r) => setTimeout(r, POLL_MS));
   }
-  for (const item of pending.values()) skipped.push(item.title);
+  await Promise.all(running);
+  left.push(...[...waiting.values()].map((i) => i.title));
 
-  if (skipped.length === 0) {
-    showToast(`Sent "continue" to ${plural(sent.length)}.`, 'success');
-  } else {
-    const names = skipped.slice(0, 3).join(', ') + (skipped.length > 3 ? '…' : '');
-    showToast(
-      `Sent "continue" to ${plural(sent.length)}. ${plural(skipped.length)} wasn't ready — continue by hand: ${names}`,
-      'warning',
-      10_000,
-    );
-  }
-  return { sent, skipped };
+  sayWhatHappened(sent, left);
+  return { sent, left };
 }

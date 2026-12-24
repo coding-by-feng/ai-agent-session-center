@@ -145,6 +145,19 @@ section.group > ul {
 
 /* Rows step aside smoothly only while one is held: the drop itself moves the
    rows in the DOM and clears the offsets in the same frame, with no slide. */
+.item:focus-visible {
+  z-index: 1;
+  outline: 2px solid var(--ph-focus);
+  outline-offset: -2px;
+}
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .item[data-reordering] {
   transition: transform var(--ph-motion-fast) var(--ph-ease);
 }
@@ -193,7 +206,8 @@ section.group > ul {
 
 .handle,
 .main,
-.now {
+.now,
+.again {
   appearance: none;
   margin: 0;
   border: 0;
@@ -331,6 +345,35 @@ section.group > ul {
 .now[aria-disabled='true'] { color: var(--ph-text-tertiary); cursor: not-allowed; }
 .now[aria-busy='true'] { opacity: 0.6; }
 
+/* How the prompt's last try went (Dec 24 2026), and ⚡ in words while it waits for the person: "Send again". */
+.status {
+  font-size: var(--ph-size-caption);
+  font-weight: 600;
+  line-height: var(--ph-line-caption);
+  color: var(--ph-text-secondary);
+}
+.status[data-tone='warning'] { color: var(--ph-status-approval); }
+.status[data-tone='error'] { color: var(--ph-danger); }
+
+.again {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: var(--ph-target);
+  padding: 0 var(--ph-space-2);
+}
+.again > span {
+  padding: 6px var(--ph-space-3);
+  border-radius: var(--ph-radius-sm);
+  background: var(--ph-accent);
+  color: var(--ph-on-accent);
+  font-size: var(--ph-size-secondary);
+  font-weight: 600;
+  line-height: var(--ph-line-secondary);
+  white-space: nowrap;
+}
+.again[aria-disabled='true'] { opacity: 0.55; cursor: not-allowed; }
+
 @media (hover: hover) {
   .handle:hover,
   .main:hover,
@@ -340,10 +383,12 @@ section.group > ul {
 .handle:active,
 .main:active,
 .now:active:not([aria-disabled='true']) { background: var(--ph-fill-strong); }
+.again:active:not([aria-disabled='true']) > span { opacity: 0.8; }
 
 .handle:focus-visible,
 .main:focus-visible,
-.now:focus-visible {
+.now:focus-visible,
+.again:focus-visible {
   outline: 2px solid var(--ph-focus);
   outline-offset: -2px;
 }

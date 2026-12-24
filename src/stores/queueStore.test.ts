@@ -3,6 +3,7 @@ import {
   useQueueStore,
   automationConfigFromRow,
   DEFAULT_AUTOMATION,
+  queueIdNow,
   type QueueItem,
 } from './queueStore';
 import { getClientId, getWindowOriginId } from '@/lib/deviceIdentity';
@@ -167,6 +168,25 @@ describe('queueStore', () => {
       expect(items[1].sessionId).toBe('new-id');
       expect(items[0].id).toBe(1);
       expect(items[1].id).toBe(2);
+    });
+
+    it('joins the queue the new id already has: `claude --resume` in a fresh terminal brings the old one back', () => {
+      useQueueStore.getState().add('hook-1', makeItem(1, 'hook-1', 0));
+      useQueueStore.getState().add('hook-1', makeItem(2, 'hook-1', 1));
+      useQueueStore.getState().add('term-1', makeItem(3, 'term-1', 0)); // queued while the CLI was starting
+
+      useQueueStore.getState().migrateSession('term-1', 'hook-1');
+
+      const items = useQueueStore.getState().queues.get('hook-1')!;
+      expect(items.map((i) => [i.id, i.position, i.sessionId])).toEqual([[1, 0, 'hook-1'], [2, 1, 'hook-1'], [3, 2, 'hook-1']]);
+    });
+
+    it('queueIdNow follows a session to the id it has now, and back again', () => {
+      useQueueStore.getState().migrateSession('a-1', 'b-1');
+      useQueueStore.getState().migrateSession('b-1', 'c-1');
+      expect(['a-1', 'b-1', 'c-1', 'other'].map(queueIdNow)).toEqual(['c-1', 'c-1', 'c-1', 'other']);
+      useQueueStore.getState().migrateSession('c-1', 'a-1');
+      expect(['a-1', 'b-1', 'c-1'].map(queueIdNow)).toEqual(['a-1', 'a-1', 'a-1']);
     });
 
     it('is a no-op when old session has no queue', () => {
@@ -662,7 +682,7 @@ describe('queueStore — server sync', () => {
   });
 
   it('applies an empty remote queue — a clear on one device must propagate', () => {
-    useQueueStore.getState().add('s1', makeItem(1, 's1', 0));
+    useQueueStore.getState().applyRemoteQueue('s1', [makeItem(1, 's1', 0)], null, null);
     useQueueStore.getState().applyRemoteQueue('s1', [], null, 'other');
     expect(useQueueStore.getState().queues.get('s1')).toEqual([]);
   });

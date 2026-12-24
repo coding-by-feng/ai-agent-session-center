@@ -25,6 +25,52 @@ const Z = item(3);
 // server to hold, local is what it holds now (with edits the server has not seen), and
 // remote is what just arrived. The result is what to hold AND push next.
 describe('mergeQueueItems', () => {
+  describe('words saved too late: the Mac is typing the prompt as it was', () => {
+    const NOW = 1_800_000_000_000;
+    const sending = { id: 'send-1', state: 'sending' as const, at: 5 };
+    const merge = (base: QueueItem[], local: QueueItem[], remote: QueueItem[]) => mergeQueueItems(list(...base), list(...local), list(...remote), NOW);
+
+    it('become a prompt of their own right behind it, switched off', () => {
+      const merged = merge([X, Y], [{ ...X, text: 'better words' }, Y], [{ ...X, send: sending }, Y]);
+      expect(merged.map((i) => [i.id, i.text, i.disabled ?? false, i.send?.state ?? null])).toEqual([
+        [1, 'prompt 1', false, 'sending'],
+        [NOW, 'better words', true, null],
+        [2, 'prompt 2', false, null],
+      ]);
+      expect(merged.map((i) => i.position)).toEqual([0, 1, 2]);
+    });
+
+    it('so do photos, and the whole of a chain; the copy starts from its first step', () => {
+      const chain = item(1, { beforeChain: [{ id: 7, text: 'first' }], execState: 'main', execStepIdx: 0, forceStart: true });
+      const photo = [{ name: 'a.png', dataUrl: 'data:,' }];
+      const merged = merge([chain], [{ ...chain, images: photo }], [{ ...chain, send: sending }]);
+      expect(merged).toHaveLength(2);
+      expect(merged[0].images).toBeUndefined();
+      expect(merged[1]).toMatchObject({ images: photo, beforeChain: chain.beforeChain, disabled: true });
+      expect([merged[1].execState, merged[1].execStepIdx, merged[1].forceStart]).toEqual([undefined, undefined, undefined]);
+    });
+
+    it('not when only a later step changed, or something the agent never reads', () => {
+      const chain = item(1, { afterChain: [{ id: 7, text: 'then' }] });
+      const later = merge([chain], [{ ...chain, afterChain: [{ id: 7, text: 'then this' }], historyId: 4 }], [{ ...chain, send: sending }]);
+      expect(later).toHaveLength(1);
+      expect(later[0]).toMatchObject({ send: sending, historyId: 4, afterChain: [{ id: 7, text: 'then this' }] });
+    });
+
+    it('not for a loop, which has the new words from its next time on', () => {
+      const loop = item(1, { type: 'loop', intervalMs: 60_000 });
+      const merged = merge([loop], [{ ...loop, text: 'better words' }], [{ ...loop, send: sending }]);
+      expect(merged).toHaveLength(1);
+      expect(merged[0]).toMatchObject({ text: 'better words', send: sending });
+    });
+
+    it('not when the other side changed the words and this one didn’t', () => {
+      const merged = merge([X], [{ ...X, disabled: undefined }], [{ ...X, text: 'theirs', send: sending }]);
+      expect(merged).toHaveLength(1);
+      expect(merged[0].text).toBe('theirs');
+    });
+  });
+
   it('is just the remote list when this window has changed nothing since base', () => {
     const base = list(X, Y);
     const remote = list(X, Y, Z);
@@ -236,24 +282,26 @@ describe('the Mac’s mark on an item', () => {
 
   it('is the remote’s, whatever this window last heard of it', () => {
     const base = list(X, Y);
-    const local = list(item(1, { send: sending }), item(2, { text: 'edited' }));
+    const local = list(item(1, { send: sending }), item(2, { historyId: 4 }));
     expect(marks(mergeQueueItems(base, local, list(item(1, { send: notTaken }), item(2, { send: sending }))))).toEqual(['not-taken', 'sending']);
     expect(marks(mergeQueueItems(base, local, list(X, Y)))).toEqual([null, null]);
-    // The edit beside it still counts.
-    expect(textOf(mergeQueueItems(base, local, list(X, item(2, { send: sending }))), 2)).toBe('edited');
+    // The change beside it still counts.
+    expect(mergeQueueItems(base, local, list(X, item(2, { send: sending })))[1]).toMatchObject({ historyId: 4, send: sending });
   });
 
   it('is the remote’s for an item base never had', () => {
-    const merged = mergeQueueItems([], list(item(1, { text: 'mine' })), list(item(1, { send: sending })));
-    expect(merged[0]).toMatchObject({ text: 'mine', send: sending });
+    const merged = mergeQueueItems([], list(item(1, { historyId: 4 })), list(item(1, { send: sending })));
+    expect(merged).toEqual(list(item(1, { historyId: 4, send: sending })));
   });
 
   it('stays off when this window took it off by changing the item, until the Mac sends it again', () => {
     const base = list(item(1, { send: notTaken }));
     const local = list(item(1, { text: 'other words' }));
     expect(mergeQueueItems(base, local, base)[0]).toEqual(local[0]);
+    // Sent again from another window, with the words it had there.
     const again = { ...sending, id: 'b' };
-    expect(mergeQueueItems(base, local, list(item(1, { send: again })))[0]).toMatchObject({ text: 'other words', send: again });
+    const both = mergeQueueItems(base, local, list(item(1, { send: again })));
+    expect(both.map((i) => [i.text, i.send?.id ?? null, i.disabled ?? false])).toEqual([['prompt 1', 'b', false], ['other words', null, true]]);
   });
 
   it('an item the Mac marked and no longer holds was sent or removed there: it does not come back', () => {

@@ -554,6 +554,8 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  /* As tall at rest as with its buttons showing (24px, QueueItemActions): pointing at a row moves nothing. */
+  min-height: 34px;
   padding: 4px 6px;
   margin-bottom: 2px;
   background: rgba(255, 255, 255, 0.02);
@@ -613,8 +615,7 @@
   opacity: 0.9;
   color: var(--accent-text, var(--accent-cyan));
 }
-/* A card shows its controls at rest (`.queueCard .queueActions`), so its grip is at
-   full strength too: at the List's 0.45 it measured 2.06–2.84:1 against the card in
+/* A card shows its controls at rest, so its grip is at full strength too: at the List's 0.45 it measured 2.06–2.84:1 against the card in
    all ten themes, under the 3:1 a graphic needs. Full strength is the colour of the
    position number beside it (5.56–7.94:1). Hover still turns it the accent. */
 .queueCard .queueDragHandle,
@@ -680,16 +681,13 @@
    that floats the power toggle and the number to the middle of it. It also
    wraps: an expanded prompt needs a real measure, and with the actions revealed
    the column used to be left a few pixels wide — a character per line — so the
-   actions drop to their own line instead of taking the text's width. */
+   actions (QueueItemActions) drop to their own line instead of taking the text's width. */
 .queueItem.queueItemExpanded {
   align-items: flex-start;
   flex-wrap: wrap;
 }
 .queueItem.queueItemExpanded > .queueTextCol {
   flex: 1 1 180px;
-}
-.queueItem.queueItemExpanded > .queueActions {
-  margin-left: auto;
 }
 
 /* ---- Where the toggle sits in a LIST ROW: it must not move or be clipped ----
@@ -718,19 +716,17 @@
 .queuePanelPhone .queueItem .queueSkillLine {
   padding-left: 48px;
 }
-/* 2. Never squeezed out. A loop row's chips plus the seven revealed buttons (205px
-      at 390px wide) left the text column ~0px wide, and its `overflow: hidden`
+/* 2. Never squeezed out. A loop row's chips plus the revealed buttons left the text column ~0px wide, and its `overflow: hidden`
       clipped the toggle: present in the layout, absent from hit-testing, so the
       tap hit the row. The minimum is the toggle and its gap. */
 .queueItem > .queueTextCol {
   min-width: 22px;
-  /* 3. Never slid down. The revealed actions wrap onto a second line in a narrow
-        row (28px → 48px) and a centred column moved 10px with it. While the row is
-        hovered the column is pinned to its top; `min-height` is the toggle's own
-        18px — how tall a one-line row's content already is — so at rest nothing
-        moves, where without it a plain one-line prompt (15px) would jump 1px up on
-        every hover. */
-  min-height: 18px;
+  /* 3. Never slid down. The revealed actions can wrap onto a second line in a narrow
+        row, and a centred column moved down with it. While the row is hovered the
+        column is pinned to its top; `min-height` is the row's own content height (34px
+        less its padding and border), so at rest nothing moves, where without it a plain
+        one-line prompt (15px) would jump up on every hover. */
+  min-height: 24px;
   justify-content: center;
 }
 .queueItem:hover > .queueTextCol {
@@ -785,46 +781,6 @@
   }
 }
 
-/* flex-wrap + right-justify so the action group (7 buttons: ▲ ▼ ★ SEND|⚡NOW
-   EDIT MOVE DEL — the 4th slot is one or the other, never both) wraps to a
-   second line at very narrow panel widths instead of overflowing the row's
-   right border — the viewport-safety rule. */
-.queueActions {
-  display: none;
-  gap: 4px;
-  opacity: 1;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-.queueItem:hover .queueActions {
-  display: flex;
-}
-.queueActionBtn {
-  background: transparent;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: var(--text-secondary, #888);
-  font-family: var(--font-mono, 'JetBrains Mono', monospace);
-  font-size: 9px;
-  font-weight: 600;
-  letter-spacing: 0.5px;
-  padding: 1px 5px;
-  border-radius: 3px;
-  cursor: pointer;
-}
-/* A disabled queue action must not read as clickable. There was no :disabled
-   rule at all, so a disabled ⚡ NOW kept its full amber accent AND still lit up
-   on hover — a click that did nothing looked like a broken queue rather than an
-   off control. The accent hover rules below use !important, so the dimmed hover
-   needs it too; :disabled:hover outranks them on specificity. */
-.queueActionBtn:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-.queueActionBtn:disabled:hover {
-  background: transparent !important;
-  border-color: rgba(255, 255, 255, 0.1) !important;
-}
-
 /* ---- Card view (queueViewMode: 'card' in uiStore.ts) --------------------
    A wrapping grid alternative to .queueList above. Every card renders through
    the SAME renderItemMeta/renderItemActions as the list row — only the
@@ -834,7 +790,7 @@
   display: grid;
   /* Raised from 200px: at 200px the grid's 1fr already stretched cards to
      ~450-480px on a wide panel, but .queueText's single-line ellipsis
-     (below) truncated regardless of that extra width, and 7 action buttons
+     (below) truncated regardless of that extra width, and the action buttons
      didn't reliably fit one row either. 280px trades some column count for
      enough width that both problems are addressed by the card-specific
      overrides below, not by the floor alone. */
@@ -885,83 +841,6 @@
   align-items: center;
   gap: 6px;
 }
-/* List rows hide .queueActions until hover to stay dense (see .queueItem
-   above) — a card is already spaced out, so hiding its only controls behind
-   hover would just make them harder to find. Higher specificity than the
-   plain .queueActions rule below, so this wins regardless of source order. */
-.queueCard .queueActions {
-  display: flex;
-}
-
-/* The card tint and action hover fill are composited underneath the text.
-   Blend in body ink to keep the status hue legible on light surfaces too. */
-.queueSend {
-  color: color-mix(in srgb, var(--accent-green) 60%, var(--text-primary)) !important;
-  border-color: rgba(80, 250, 123, 0.3) !important;
-}
-.queueSend:hover {
-  background: rgba(80, 250, 123, 0.15) !important;
-}
-/* SEND while its prompt is on the way (Oct 21 2026): the label stays, hidden, so the
-   button keeps its width (the row's other buttons must not move under a thumb), and a
-   spinner sits on top. Busy reads as working, not off: no :disabled dimming. */
-.queueSendBusy {
-  position: relative;
-}
-.queueActionBtn.queueSendBusy:disabled {
-  opacity: 1;
-  cursor: progress;
-}
-.queueSendBusy .queueSendLabel {
-  visibility: hidden;
-}
-.queueSendSpinner {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 1.1em;
-  height: 1.1em;
-  margin: -0.55em 0 0 -0.55em;
-  box-sizing: border-box;
-  border: 1.5px solid currentColor;
-  border-right-color: transparent;
-  border-radius: 50%;
-  animation: queue-send-spin 0.8s linear infinite;
-}
-@keyframes queue-send-spin {
-  to { transform: rotate(360deg); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .queueSendSpinner {
-    animation: none;
-    border-right-color: currentColor;
-    opacity: 0.6;
-  }
-}
-.queueTriggerNow {
-  color: var(--accent-yellow, #ffd866) !important;
-  border-color: rgba(255, 216, 102, 0.4) !important;
-}
-.queueTriggerNow:hover {
-  background: rgba(255, 216, 102, 0.15) !important;
-  border-color: rgba(255, 216, 102, 0.6) !important;
-}
-.queueEdit {
-  color: var(--accent-text, var(--accent-cyan));
-}
-.queueEdit:hover {
-  background: rgba(0, 229, 255, 0.1);
-  border-color: rgba(0, 229, 255, 0.3);
-}
-.queueDelete {
-  color: var(--accent-red);
-}
-.queueDelete:hover {
-  background: rgba(255, 51, 85, 0.1) !important;
-  color: var(--accent-red, #ff5555) !important;
-  border-color: rgba(255, 51, 85, 0.3) !important;
-}
-
 .dailyStartLabel {
   font-size: 10px;
   text-transform: uppercase;
@@ -1048,57 +927,6 @@
 .queueNextFirePaused {
   color: var(--text-dim, #555) !important;
   font-style: italic;
-}
-
-.queueFavBtn {
-  background: transparent;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: var(--text-secondary);
-  font-family: var(--font-mono, 'JetBrains Mono', monospace);
-  font-size: 12px;
-  line-height: 1;
-  padding: 1px 5px;
-  border-radius: 3px;
-  cursor: pointer;
-  transition:
-    color 0.15s ease,
-    background 0.15s ease,
-    border-color 0.15s ease;
-}
-.queueFavBtn:hover {
-  color: var(--accent-yellow, #ffd866);
-  border-color: rgba(255, 216, 102, 0.4);
-  background: rgba(255, 216, 102, 0.08);
-}
-.queueFavBtnOn {
-  color: var(--accent-yellow, #ffd866) !important;
-  border-color: rgba(255, 216, 102, 0.5) !important;
-  background: rgba(255, 216, 102, 0.1) !important;
-}
-.queueMove {
-  color: color-mix(in srgb, var(--accent-orange) 60%, var(--text-primary));
-}
-.queueMove:hover {
-  background: rgba(255, 184, 108, 0.15);
-  border-color: rgba(255, 184, 108, 0.3);
-}
-
-/* ▲/▼ click-reorder buttons (compact, so the 7-button action group stays as
-   narrow as possible). Dimmed + non-interactive at the list ends. */
-.queueReorder {
-  color: var(--text-secondary, #888);
-  font-size: 11px;
-  line-height: 1;
-  padding: 1px 4px;
-}
-.queueReorder:hover:not(:disabled) {
-  color: var(--accent-cyan, #00e5ff);
-  background: rgba(0, 229, 255, 0.1);
-  border-color: rgba(0, 229, 255, 0.3);
-}
-.queueReorder:disabled {
-  opacity: 0.25;
-  cursor: default;
 }
 
 /* ---- Move-to-session picker -------------------------------------------------
@@ -2024,27 +1852,6 @@
   height: 44px;
   border-radius: 4px;
 }
-.queuePanelPhone .queueItem .queueActions,
-.queuePanelPhone .queueItem:hover .queueActions {
-  display: flex;
-  flex: 1 1 100%;
-  flex-wrap: wrap;
-  justify-content: flex-start;
-  gap: 8px;
-  margin-left: 0;
-}
-.queuePanelPhone .queueActionBtn {
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 12px;
-  border-radius: 8px;
-  font-size: 12px;
-  transition: background 150ms ease, transform 150ms ease;
-}
-.queuePanelPhone .queueActionBtn:active:not(:disabled) {
-  transform: scale(0.96);
-}
-.queuePanelPhone .queueActionBtn:focus-visible,
 .queuePanelPhone .queueToggleBtn:focus-visible,
 .queuePanelPhone .queueTypePill:focus-visible,
 .queuePanelPhone .queueStatusToggle:focus-visible,
@@ -2053,31 +1860,16 @@
   outline: 2px solid var(--accent-text, var(--accent-cyan));
   outline-offset: 2px;
 }
-/* The row's "More" sheet: ⤒ ▲ ▼ ★. Last, at the end of the line. */
-.queueMore {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text-primary, #e0e0e0);
-}
-.queuePanelPhone .queueActions .queueMore {
-  margin-left: auto;
-}
-.queueMore:hover {
-  background: var(--bg-subtle);
-}
 .queuePanelPhone .queueItem.dragging {
   opacity: 0.5;
   transform: scale(0.98);
 }
 @media (prefers-reduced-motion: reduce) {
   .queuePanelPhone .queuePhoneControl,
-  .queuePanelPhone .queueActionBtn,
-  .queuePanelPhone .queueTextarea {
+    .queuePanelPhone .queueTextarea {
     transition: none;
   }
   .queuePanelPhone .queuePhoneControl:active,
-  .queuePanelPhone .queueActionBtn:active:not(:disabled),
   .queuePanelPhone .queueItem.dragging {
     transform: none;
   }
@@ -2408,6 +2200,15 @@
 .chainCloseBtn:hover {
   background: rgba(255, 255, 255, 0.06);
   color: var(--text-primary);
+}
+.chainModalNotice {
+  margin: 0;
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--warning-text);
+  background: color-mix(in srgb, var(--accent-orange) 10%, transparent);
 }
 .chainModalBody {
   padding: 14px 16px;

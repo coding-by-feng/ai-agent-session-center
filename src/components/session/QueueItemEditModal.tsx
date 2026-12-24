@@ -60,7 +60,8 @@ import dress from '@/styles/modules/PhoneDress.module.css';
 interface QueueItemEditModalProps {
   item: QueueItem;
   onClose: () => void;
-  onSave: (patch: Partial<QueueItem>) => void;
+  /** False keeps the form open: nothing was saved (queueEdit.ts). */
+  onSave: (patch: Partial<QueueItem>) => boolean | void;
   /** Absent for a draft that isn't an item yet (QUEUE's Merge): no Delete button then. */
   onDelete?: () => void;
   /** Whether Auto-send is currently enabled on the parent session. When OFF,
@@ -69,6 +70,8 @@ interface QueueItemEditModalProps {
   /** Header text. Defaults to "Edit queue item". The history sheet passes
    *  "Edit history entry" so the title reflects what's being modified. */
   title?: string;
+  /** Said above the form: its prompt has left the queue, say (QueueItemEditor). */
+  notice?: string;
   /** Session id — passed through to the autocomplete in every prompt textarea
    *  so `/` lookups use the right CLI's command/skill index. */
   sessionId: string;
@@ -127,6 +130,7 @@ export default function QueueItemEditModal({
   onDelete,
   autoSendEnabled,
   title = 'Edit queue item',
+  notice,
   sessionId,
   projectPath,
 }: QueueItemEditModalProps) {
@@ -453,7 +457,7 @@ export default function QueueItemEditModal({
       patch.firstFireOfDay = undefined;
     }
 
-    onSave(patch);
+    if (onSave(patch) === false) return;
     onClose();
   };
 
@@ -602,6 +606,7 @@ export default function QueueItemEditModal({
             ✕
           </button>
         </div>
+        <div role="status">{notice && <p className={styles.chainModalNotice}>{notice}</p>}</div>
 
         <div className={styles.chainModalBody}>
           {/* Type selector */}

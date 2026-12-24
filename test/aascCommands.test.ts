@@ -31,7 +31,7 @@ interface Call { method: string; url: string; headers: Record<string, string>; b
  * answer DEVICE_PENDING before Allow.
  */
 function fakeRemote(opts: {
-  pendingFor?: number; sessions?: Record<string, unknown>; offline?: boolean; failSessions?: boolean; failWrite?: boolean;
+  pendingFor?: number; sessions?: Record<string, unknown>; offline?: boolean; failSessions?: boolean; failPrompt?: boolean;
   /** Where it answers: its home LAN (https, by the pin) by default, or Tailscale. */
   at?: string; tlsRequired?: boolean; pathsPin?: string;
 } = {}) {
@@ -70,9 +70,11 @@ function fakeRemote(opts: {
     }
     if (path === '/api/mobile/unpair') return reply(200, { ok: true });
     if (path === '/api/sessions' && opts.failSessions) throw new Error('socket hang up');
-    if (path.endsWith('/write') && opts.failWrite) throw new Error('socket hang up');
+    if (path.endsWith('/prompt') && opts.failPrompt) throw new Error('socket hang up');
     if (path === '/api/sessions') return reply(200, sessions);
-    if (path.endsWith('/write') || path.endsWith('/queue/items')) return reply(200, { ok: true });
+    if (path.endsWith('/prompt')) return reply(202, { success: true, data: { accepted: true, key: body.key } });
+    if (path.includes('/prompt/')) return reply(200, { success: true, data: { state: 'submitted' } });
+    if (path.endsWith('/queue/items')) return reply(200, { ok: true });
     return reply(404, { error: 'not here' });
   };
   return { fetch, calls };
@@ -218,7 +220,7 @@ describe('aasc commands (paired, against a fake remote)', () => {
     store.writeLastLs([{ n: 1, server: 'vps', sessionId: 's-1' }, { n: 2, server: 'vps', sessionId: 's-hidden' }]);
     expect(await main(['send', 'vps:2', 'hello'], ctxWith(remote.fetch))).toBe(4);
     expect(err.join('\n')).toContain('vps:2 isn’t shared with this computer');
-    expect(remote.calls.some((c) => c.url.includes('/write'))).toBe(false);
+    expect(remote.calls.some((c) => c.url.includes('/prompt'))).toBe(false);
   });
 
   it('a pending device is exit 3', async () => {
@@ -256,7 +258,7 @@ describe('aasc commands (paired, against a fake remote)', () => {
     await main(['add', LINK, '--name', 'vps'], ctxWith(remote.fetch));
     store.writeLastLs([{ n: 1, server: 'vps', sessionId: 's-1' }]);
     expect(await main(['send', 'vps:1', 'hi'], ctxWith(fakeRemote({ failSessions: true }).fetch))).toBe(2);
-    expect(await main(['send', 'vps:1', 'hi'], ctxWith(fakeRemote({ failWrite: true }).fetch))).toBe(2);
+    expect(await main(['send', 'vps:1', 'hi'], ctxWith(fakeRemote({ failPrompt: true }).fetch))).toBe(2);
     expect(await main(['queue', 'vps:1', 'hi'], ctxWith(fakeRemote({ failSessions: true }).fetch))).toBe(2);
   });
 

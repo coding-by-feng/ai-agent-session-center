@@ -11,6 +11,17 @@ body[data-theme="windows-xp"]::after {
   background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.01) 2px, rgba(0,0,0,0.01) 4px);
 }
 
+/* Light themes: words that warn or report a failure (base.css has the dark ones) */
+body[data-theme="light"],
+body[data-theme="warm"],
+body[data-theme="blonde"],
+body[data-theme="cassette"],
+body[data-theme="classic-mono"],
+body[data-theme="windows-xp"] {
+  --warning-text: #92400e;
+  --error-text: #b91c1c;
+}
+
 /* Light themes: fix elements with hardcoded dark-theme colors */
 body[data-theme="light"] .header-title,
 body[data-theme="warm"] .header-title,

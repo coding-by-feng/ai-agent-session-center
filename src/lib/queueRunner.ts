@@ -7,23 +7,25 @@
  *
  * The switches are read per session on every tick (`QueueAutomationConfig`), so a click counts at once, and one
  * session's Auto-send never touches another's. With Auto-send off nothing goes by itself. Two things still do: what a
- * person starts (⚡ NOW), and a chain already under way, which finishes what it began.
+ * person starts (Send), and a chain already under way, which finishes what it began.
  *
  * Used by `useGlobalQueueScheduler`, one per window.
  */
 import { showToast } from '@/components/ui/ToastContainer';
-import { sendPrompt } from '@/lib/chat/promptApi';
+import { sendPrompt } from '@/lib/promptApi';
 import { askMacToSend, refusalWords, sendWords, type SendRefusal } from '@/lib/queueSend';
 import {
   advanceAfterFire, advanceBlockedLoops, chainGateDecision, holdsForRest, isAskingStatus, isExecuting, isGateAtRest, isSendableStatus,
-  itemType, onceGateDecision, pickNext, pickWhileHeld, queueHoldReason, resolveNoWorkFallbackMs, statusSettled, trackStatus,
+  itemType, noteRest, onceGateDecision, pickNext, pickWhileHeld, queueHoldReason, resolveNoWorkFallbackMs, statusSettled, trackStatus,
   type ChainGate, type OnceGate, type QueueHold, type StatusSeen,
 } from '@/lib/queueScheduler';
-import { isSending } from '@/lib/queueStep';
+import { sameValue } from '@/lib/queueMerge';
+import { getActiveStep, isSending, stepOf } from '@/lib/queueStep';
 import { gateAfter, sendEnd, sentWords, watchSend, type SendEnd, type SendWatch } from '@/lib/queueWatch';
 import { decideResume, DEFAULT_RESUME_PROMPT, faultLabel, type WatchdogState } from '@/lib/resumeWatchdog';
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import { firesQueue } from '@/stores/presenceStore';
+import { beginAsk, endAsk } from '@/stores/queueAskStore';
 import { setQueueBlock } from '@/stores/queueBlockStore';
 import { DEFAULT_AUTOMATION, useQueueStore, wasTakenOut, type QueueAutomationConfig, type QueueItem } from '@/stores/queueStore';
 import { useSessionStore } from '@/stores/sessionStore';
@@ -51,17 +53,22 @@ const ASK_AGAIN_MS: Readonly<Record<SendRefusal, number>> = {
   'not-recognised': 60_000,
   'old-server': 5 * 60_000,
   'too-large': 10 * 60_000,
+  'too-long': 10 * 60_000,
   // The item says so and waits for a person: it isn't picked again.
   photo: 0,
 };
 
-/** Don't ask for this item again before `until`, unless the session changed or a person asks for it (⚡). */
+/**
+ * The Mac refuses these for what is in the prompt: only another prompt is worth asking for, whatever the session does.
+ */
+const ABOUT_THE_PROMPT: ReadonlySet<SendRefusal> = new Set(['too-large', 'too-long']);
+
+/** Don't ask for this item again before `until`, unless it or the session changed, or a person asks for it (⚡). */
 interface BackOff {
   until: number;
-  itemId: number;
-  forced: boolean;
-  status: string;
-  activityAt: number;
+  item: QueueItem;
+  /** The session as it was; null where the prompt itself is refused. */
+  session: { status: string; activityAt: number } | null;
 }
 
 /** What this window remembers of one session between ticks. */
@@ -96,6 +103,12 @@ const configOf = (sessionId: string): QueueAutomationConfig => useQueueStore.get
 /** What goes with Auto-send off, too: what a person started, and a chain under way. */
 const goesAnyway = (item: QueueItem): boolean => !!item.forceStart || isExecuting(item);
 
+/** Is this the item as it was refused: the same words at the same step, and no ⚡ pressed since? */
+function isSamePrompt(was: QueueItem, item: QueueItem): boolean {
+  return was.id === item.id && !!was.forceStart === !!item.forceStart && stepOf(was) === stepOf(item)
+    && sameValue(getActiveStep(was), getActiveStep(item));
+}
+
 /** Every message names its session: it may not be the one on screen. */
 function say(session: Session, words: string, tone: 'info' | 'error', ms: number): void {
   showToast(`[${sessionDisplayTitle(session)}] ${words}`, tone, ms);
@@ -119,6 +132,13 @@ export function createQueueRunner(): QueueRunner {
     if (lane.watches.some((w) => !w.sawWork)) lane.watches = lane.watches.map((w) => ({ ...w, sawWork: true }));
   }
 
+  /** And for its end, which can come long before the next prompt is queued (`noteRest`). */
+  function noteEnd(lane: Lane, session: Session, now: number): void {
+    const settled = !!lane.seen && statusSettled(lane.seen, now);
+    if (lane.chainGate) lane.chainGate = noteRest(lane.chainGate, session, settled);
+    if (lane.onceGate) lane.onceGate = noteRest(lane.onceGate, session, settled);
+  }
+
   /** The watch on this send. A session can change its id meanwhile (/clear, a first prompt), so look at every lane. */
   function adoptWatch(sendId: string): SendWatch | null {
     for (const lane of lanes.values()) {
@@ -130,7 +150,7 @@ export function createQueueRunner(): QueueRunner {
     return null;
   }
 
-  /** Nothing of this queue goes before the turn `gate` stands for is over: not a once item, nor a chain's next step. */
+  /** Nothing of this queue goes before the turn `gate` stands for is over: neither a once item nor a chain's next step. */
   function holdUntilTurnEnds(lane: Lane, gate: OnceGate, items: readonly QueueItem[]): void {
     lane.onceGate = gate;
     const chain = items.find(isExecuting);
@@ -145,15 +165,14 @@ export function createQueueRunner(): QueueRunner {
       return;
     }
     if (end === 'left') {
-      lane.backOff = backOffFor(watch.item, session, now + LEFT_AGAIN_MS);
+      lane.backOff = { until: now + LEFT_AGAIN_MS, item: watch.item, session: seenIn(session) };
       return;
     }
     const gate = gateAfter(watch, end, session, now);
     if (!gate) return;
     const next = advanceAfterFire(watch.item, now);
     if (next.action === 'continue') lane.chainGate = { ...gate, itemId: watch.item.id };
-    else if (next.action === 'remove' && itemType(watch.item) === 'once') holdUntilTurnEnds(lane, gate, items);
-    else if (lane.chainGate?.itemId === watch.item.id) lane.chainGate = undefined;
+    else holdUntilTurnEnds(lane, gate, items);
     lane.coolDownUntil = now + COOL_DOWN_MS;
     if (watch.mine && end === 'taken') say(session, sentWords(watch.item, next.action === 'continue'), 'info', 2000);
   }
@@ -256,7 +275,10 @@ export function createQueueRunner(): QueueRunner {
       return null;
     }
     const { autoSend } = config;
-    if (!autoSend && !items.some((it) => !it.disabled && goesAnyway(it))) return null;
+    if (!autoSend && !items.some((it) => !it.disabled && goesAnyway(it))) {
+      setQueueBlock(sessionId, null);
+      return null;
+    }
     const { status } = session;
     // A question is open: whatever is typed now would answer it, forced or not.
     if (isAskingStatus(status)) return null;
@@ -288,26 +310,24 @@ export function createQueueRunner(): QueueRunner {
     return passesGate(session, lane, pick, { waiting, settled, enter: config.autoEnter, now }) ? pick : null;
   }
 
-  function backOffFor(item: QueueItem, session: Session, until: number): BackOff {
-    return { until, itemId: item.id, forced: !!item.forceStart, status: session.status, activityAt: session.lastActivityAt };
-  }
+  const seenIn = (session: Session) => ({ status: session.status, activityAt: session.lastActivityAt });
 
   function isBackedOff({ backOff }: Lane, item: QueueItem, session: Session, now: number): boolean {
-    return (
-      !!backOff && now < backOff.until && backOff.itemId === item.id && backOff.forced === !!item.forceStart
-      && backOff.status === session.status && backOff.activityAt === session.lastActivityAt
-    );
+    if (!backOff || now >= backOff.until || !isSamePrompt(backOff.item, item)) return false;
+    return !backOff.session || (backOff.session.status === session.status && backOff.session.activityAt === session.lastActivityAt);
   }
 
   /** Ask the Mac to send this item, and follow it. */
   async function ask(sessionId: string, session: Session, lane: Lane, pick: QueueItem, enter: boolean, released: boolean): Promise<void> {
+    // A person pressed its Send a moment ago.
+    if (!beginAsk(pick.id, 'queue')) return;
     lane.busy = true;
     try {
       const answer = await askMacToSend(sessionId, pick.id, { enter, released, pickedFrom: useQueueStore.getState().queues.get(sessionId) });
       if (stopped) return;
       const now = Date.now();
       if (answer.state === 'refused') {
-        lane.backOff = backOffFor(pick, session, now + ASK_AGAIN_MS[answer.why]);
+        lane.backOff = { until: now + ASK_AGAIN_MS[answer.why], item: pick, session: ABOUT_THE_PROMPT.has(answer.why) ? null : seenIn(session) };
         // A photo's failure is on the item itself.
         const news = setQueueBlock(sessionId, answer.why === 'photo' ? null : { itemId: pick.id, why: answer.why });
         // A person who pressed ⚡ hears it; the queue itself says it for the rest (QueueWaitNote).
@@ -322,6 +342,7 @@ export function createQueueRunner(): QueueRunner {
       }
     } finally {
       lane.busy = false;
+      endAsk(pick.id, 'queue');
     }
   }
 
@@ -330,9 +351,16 @@ export function createQueueRunner(): QueueRunner {
     if (!session) return;
     const lane = laneOf(sessionId);
     const now = Date.now();
-    // Both before any early return, so nothing that happens on a skipped tick is missed.
+    const { terminalId } = session;
+    // The person stopped the turn, or its subagents still run: both read as finished, and nothing automatic may go on
+    // from there, an auto-resume included.
+    const released = isStartReleased({ sessionId, terminalId });
+    const hold = queueHoldReason({ ...session, startReleased: released }, now);
+    // All before any early return, so nothing that happens on a skipped tick is missed. While subagents or a background
+    // task still run, the turn may yet go on by itself.
     lane.seen = trackStatus(lane.seen, session.status, now, session.lastActivityAt);
     noteWork(lane, session.status);
+    if (hold !== 'subagents' && hold !== 'background') noteEnd(lane, session, now);
     if (lane.busy) return;
 
     // This runs in every window that is open. Two that both fired would send the same item twice and spend the
@@ -344,13 +372,8 @@ export function createQueueRunner(): QueueRunner {
     const config = configOf(sessionId);
     // Before the pause: a send already under way still ends, and its gate must stand once the queue goes on.
     if (followSends(sessionId, session, lane, now)) return;
-    const { terminalId } = session;
     if (config.paused || !terminalId || now < lane.coolDownUntil) return;
 
-    // The person stopped the turn, or its subagents still run: both read as finished, and nothing automatic may go on
-    // from there, an auto-resume included.
-    const released = isStartReleased({ sessionId, terminalId });
-    const hold = queueHoldReason({ ...session, startReleased: released }, now);
     // A session an API error cut off needs rescuing whether or not it has a queue.
     if (!hold && (await autoResume(sessionId, session, lane, config, now))) return;
 

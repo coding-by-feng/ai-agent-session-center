@@ -12,13 +12,15 @@ import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } 
 const mem = vi.hoisted(() => ({
   queues: new Map<string, { items: unknown[]; automation: unknown; updatedAt: number }>(),
   clock: 1000,
+  /** What moving a session's queue to its new id finds there (db.ts `migrateSessionId`). */
+  joined: null as null | { sessionId: string; items: unknown[]; automation: unknown; updatedAt: number },
 }));
 
 vi.mock('../server/db.js', async () => {
   const { nextQueueVersion } = await import('../server/sessionQueueCodec.js');
   return {
     upsertSession: vi.fn(), updateSessionTitle: vi.fn(), updateSessionSummary: vi.fn(), updateSessionRemark: vi.fn(),
-    updateSessionArchived: vi.fn(), migrateSessionId: vi.fn(), getPromptsForSession: vi.fn(() => []),
+    updateSessionArchived: vi.fn(), migrateSessionId: vi.fn(() => mem.joined), getPromptsForSession: vi.fn(() => []),
     insertFullPrompt: vi.fn(), getRecentSessions: vi.fn(() => []), getSessionById: vi.fn(() => null),
     deleteSession: vi.fn(), getAllSessionQueues: vi.fn(() => []),
     dbHandle: () => null,
@@ -28,6 +30,12 @@ vi.mock('../server/db.js', async () => {
     },
     upsertSessionQueue: (id: string, items: unknown[], automation: unknown) => {
       const updatedAt = nextQueueVersion(mem.queues.get(id)?.updatedAt, mem.clock);
+      mem.queues.set(id, { items, automation, updatedAt });
+      return { sessionId: id, items, automation, updatedAt };
+    },
+    replaceSessionQueue: (id: string, from: string[], items: unknown[], automation: unknown) => {
+      const updatedAt = nextQueueVersion(mem.queues.get(id)?.updatedAt, mem.clock);
+      for (const other of from) mem.queues.delete(other);
       mem.queues.set(id, { items, automation, updatedAt });
       return { sessionId: id, items, automation, updatedAt };
     },
@@ -126,6 +134,111 @@ describe('PUT /sessions/:id/queue with a base version', () => {
 
 // The Mac sends queue items itself (Dec 24 2026, queueItemSend.ts): a window's list may have been built before a prompt
 // was marked, or before the agent took it.
+describe('a window that still names the session by its old id (a /clear, a resume)', () => {
+  const NOW = 'aaaaaaaa-1111-4222-8333-444444444444';
+  beforeAll(async () => {
+    const store = await import('../server/sessionStore.js');
+    const hooks = await import('../server/hookProcessor.js');
+    await store.createTerminalSession('term-old', { host: 'localhost', workingDir: '/tmp/qv-old', command: 'claude' });
+    hooks.processHookEvent({ session_id: NOW, hook_event_name: 'SessionStart', agent_terminal_id: 'term-old', cwd: '/tmp/qv-old', tty_path: '/dev/ttys952' } as never);
+    expect(store.getSession('term-old')?.sessionId).toBe(NOW);
+  });
+  beforeEach(() => { mem.queues.set(NOW, { items: [item(2)], automation: null, updatedAt: 500 }); });
+
+  it('reads, and saves over, the queue the session has now', async () => {
+    const read = await fetch(`${base}/api/sessions/term-old/queue`);
+    expect(await read.json()).toMatchObject({ items: [item(2)], updatedAt: 500 });
+    expect(await put('term-old', { items: [item(1), item(2)], automation: null, baseUpdatedAt: 400 })).toMatchObject({ status: 409, json: { code: 'stale' } });
+    expect((await put('term-old', { items: [item(3)], automation: null, baseUpdatedAt: 500 })).status).toBe(200);
+    expect(mem.queues.get(NOW)!.items).toEqual([item(3)]);
+    expect(mem.queues.has('term-old')).toBe(false);
+  });
+
+  it('letting go of the old id empties nothing: a window from before this version saves an empty list there, naming no version', async () => {
+    const res = await put('term-old', { items: [], automation: null, originClientId: 'mac:1' });
+    expect(res.status).toBe(200);
+    expect(mem.queues.get(NOW)!.items).toEqual([item(2)]);
+    expect(mem.queues.has('term-old')).toBe(false);
+  });
+
+  it('removing the last prompt counts, before the window has heard the new id', async () => {
+    expect((await put('term-old', { items: [], automation: null, originClientId: 'mac:1', baseUpdatedAt: 500 })).status).toBe(200);
+    expect(mem.queues.get(NOW)!.items).toEqual([]);
+  });
+
+  it('a prompt shared to it joins that queue', async () => {
+    const res = await fetch(`${base}/api/sessions/term-old/queue/items`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: 'from the share sheet' }),
+    });
+    expect(res.status).toBe(200);
+    expect(mem.queues.get(NOW)!.items).toEqual([item(2), expect.objectContaining({ text: 'from the share sheet', disabled: true })]);
+    expect(mem.queues.has('term-old')).toBe(false);
+  });
+});
+
+describe('a queue a window or a phone was never told of', () => {
+  afterEach(() => { vi.restoreAllMocks(); mem.joined = null; });
+  const heard = async () => {
+    const ws = await import('../server/wsManager.js');
+    const spy = vi.spyOn(ws, 'broadcast').mockImplementation(() => {});
+    return () => spy.mock.calls.map(([m]) => m as Record<string, unknown>).filter((m) => m.type === 'queue_update');
+  };
+
+  it('is told when a session takes the id it was stored under', async () => {
+    const THREAD = 'cccccccc-1111-4222-8333-444444444444';
+    mem.joined = { sessionId: THREAD, items: [item(1), item(2)], automation: null, updatedAt: 77 };
+    const updates = await heard();
+    const store = await import('../server/sessionStore.js');
+    const hooks = await import('../server/hookProcessor.js');
+    await store.createTerminalSession('term-join', { host: 'localhost', workingDir: '/tmp/qv-join', command: 'claude' });
+    hooks.processHookEvent({ session_id: THREAD, hook_event_name: 'SessionStart', agent_terminal_id: 'term-join', cwd: '/tmp/qv-join', tty_path: '/dev/ttys953' } as never);
+    await vi.waitFor(() => expect(updates()).toEqual([{ type: 'queue_update', ...mem.joined, originClientId: null }]));
+  });
+
+  it('is told when the person shares its session', async () => {
+    mem.queues.set('qv', { items: [item(1)], automation: null, updatedAt: 1000 });
+    const updates = await heard();
+    const res = await fetch(`${base}/api/sessions/qv/remote-visible`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ remoteVisible: true }),
+    });
+    expect(res.status).toBe(200);
+    await vi.waitFor(() => expect(updates()).toEqual([{ type: 'queue_update', sessionId: 'qv', items: [item(1)], automation: null, updatedAt: 1000, originClientId: null }]));
+  });
+
+  it('is told when the person shares every session, and an empty one isn’t worth telling', async () => {
+    const store = await import('../server/sessionStore.js');
+    await store.createTerminalSession('qv-empty', { host: 'localhost', workingDir: '/tmp/qv-e', command: 'claude' });
+    store.setSessionRemoteVisible('qv', false);
+    store.setSessionRemoteVisible('qv-empty', false);
+    mem.queues.set('qv', { items: [item(1)], automation: null, updatedAt: 1000 });
+    mem.queues.set('qv-empty', { items: [], automation: null, updatedAt: 1000 });
+    const updates = await heard();
+    expect((await fetch(`${base}/api/sessions/share-all`, { method: 'POST' })).status).toBe(200);
+    expect(updates().map((m) => m.sessionId)).toEqual(['qv']);
+  });
+});
+
+describe('a restored workspace puts a session’s queue on its new card', () => {
+  const OLD = 'bbbbbbbb-1111-4222-8333-444444444444';
+
+  it('takes the copies under the ids it had in the same step, so none comes back when the agent takes one up again', async () => {
+    mem.queues.set(OLD, { items: [item(1), item(2)], automation: null, updatedAt: 900 });
+    const res = await put('qv', { items: [item(2)], automation: null, originClientId: 'mac:1', replaces: [OLD] });
+    expect(res.status).toBe(200);
+    expect(mem.queues.get('qv')!.items).toEqual([item(2)]);
+    expect(mem.queues.has(OLD)).toBe(false);
+  });
+
+  it('leaves them alone when the save is refused, and its own when it names itself', async () => {
+    mem.queues.set(OLD, { items: [item(1)], automation: null, updatedAt: 900 });
+    mem.queues.set('qv', { items: [item(3)], automation: null, updatedAt: 1000 });
+    expect((await put('qv', { items: [item(2)], automation: null, baseUpdatedAt: 5, replaces: [OLD] })).status).toBe(409);
+    expect(mem.queues.has(OLD)).toBe(true);
+    expect((await put('qv', { items: [item(2)], automation: null, replaces: ['qv'] })).status).toBe(200);
+    expect(mem.queues.get('qv')!.items).toEqual([item(2)]);
+  });
+});
+
 describe('PUT /sessions/:id/queue while the Mac sends from it', () => {
   const heard = async () => {
     const ws = await import('../server/wsManager.js');

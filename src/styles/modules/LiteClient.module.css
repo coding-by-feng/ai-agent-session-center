@@ -105,7 +105,11 @@
   border-radius: 8px;
 }
 .text { flex: 1 1 192px; min-width: 0; overflow-wrap: break-word; white-space: pre-wrap; }
-.actions { flex-wrap: wrap; }
+.type { margin-right: 8px; color: var(--readable-secondary); font-weight: 600; }
+.prompt > [role="status"]:not(:empty) { flex: 1 1 100%; }
+.notice { margin: 0; color: var(--warning-text); font-weight: 600; }
+/* What happened to a prompt gets a line of its own, over its buttons. */
+.prompt > [data-noted] { flex: 1 1 100%; }
 @media (hover: hover) {
   .row:hover, .tab:hover, .group .pick:hover, .list summary:hover { background: var(--bg-card-hover); }
 }

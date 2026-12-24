@@ -9,10 +9,9 @@ import { useRoomStore } from '@/stores/roomStore';
 import type { Room } from '@/stores/roomStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { canWriteWorkspace } from '@/stores/presenceStore';
-import { keptItemIds } from '@/lib/queueItemIds';
-import { cutOffMark } from '@/lib/queueStep';
+import { restoreSessionQueue, type SavedQueueItem } from '@/lib/restoredQueue';
 import { useQueueStore } from '@/stores/queueStore';
-import type { QueueItem, QueueAutomationConfig } from '@/stores/queueStore';
+import type { QueueAutomationConfig } from '@/stores/queueStore';
 import { useFloatingSessionsStore } from '@/stores/floatingSessionsStore';
 import { useUiStore } from '@/stores/uiStore';
 
@@ -87,32 +86,9 @@ export interface SessionSnapshot {
   projectTabs: { tabs: ProjectSubTab[]; active: string } | null;
   /** Open file tabs per project sub-tab: key = subTabId, value = { tabs, active } */
   fileTabs?: Record<string, { tabs: { path: string; name: string }[]; active: string | null }>;
-  /** Queued prompts at export time. Carries the full loop/schedule automation
-   *  so a restored loop keeps looping — previously only text/position/images
-   *  survived, so a loop came back with no `type` (→ treated as 'once') and was
-   *  consumed/deleted on its first fire. */
-  queueItems?: Array<
-    Pick<
-      QueueItem,
-      | 'text'
-      | 'position'
-      | 'createdAt'
-      | 'images'
-      | 'type'
-      | 'intervalMs'
-      | 'runAt'
-      | 'beforeChain'
-      | 'afterChain'
-      | 'excludeWindows'
-      | 'firstFireOfDay'
-      | 'disabled'
-      | 'totalFires'
-      | 'send'
-    > & {
-      /** Its id, so a restored item is the same item (src/lib/queueItemIds.ts). Absent in an older snapshot. */
-      id?: number;
-    }
-  >;
+  /** Queued prompts at export time, loop and schedule settings included. Empty: the queue was known to be empty.
+   *  Absent: this window knew of none, so a restore asks the Mac's own copy (restoredQueue.ts). */
+  queueItems?: SavedQueueItem[];
   /** Per-session queue automation (paused / quiet-hours / auto-send / auto-enter).
    *  Carried through restore so a session the user paused or silenced stays
    *  that way — without this, the config reset to defaults on every restart and
@@ -232,10 +208,9 @@ export function buildSnapshot(
         (rawAutomation.loopExcludeWindows?.length ?? 0) > 0)
         ? { ...rawAutomation }
         : undefined;
-    const rawQueue = queueState.queues.get(session.sessionId)?.length
-      ? queueState.queues.get(session.sessionId)
-      : splitCard && queueState.queues.get(splitCard.sessionId);
-    const queueItems = rawQueue && rawQueue.length > 0
+    const ownQueue = queueState.queues.get(session.sessionId);
+    const rawQueue = ownQueue?.length ? ownQueue : (splitCard && queueState.queues.get(splitCard.sessionId)) ?? ownQueue;
+    const queueItems = rawQueue
       ? rawQueue.map((q) => ({
           id: q.id,
           text: q.text,
@@ -805,6 +780,8 @@ export async function importSnapshot(
   // and any auto-save firing in that window writes a corrupt accumulated snapshot.
   _importInProgress = true;
   cancelAutoSave();
+  // The queues as the Mac holds them now: prompts were sent, or added, after the workspace was last saved.
+  await useQueueStore.getState().syncFromServer({ seed: false });
   // Track titles of sessions whose creation failed so the UX layer can surface them.
   const failedTitles: string[] = [];
 
@@ -1090,50 +1067,7 @@ export async function importSnapshot(
           }
         }
 
-        // Restore queued prompts under the new session ID, preserving the
-        // loop/schedule automation so an enabled loop keeps looping. Timing is
-        // re-armed from now (a loop counts a fresh interval; a schedule keeps
-        // its absolute runAt; once items sort first at 0). execState is NOT
-        // restored — a chain can't safely resume into a freshly recreated
-        // terminal, so the item comes back idle.
-        if (sessionSnap.queueItems && sessionSnap.queueItems.length > 0) {
-          const restoreNow = Date.now();
-          const ids = keptItemIds(sessionSnap.queueItems, restoreNow);
-          const restoredItems: QueueItem[] = sessionSnap.queueItems.map((item, idx) => {
-            const type = item.type ?? 'once';
-            const safeInterval =
-              Number.isFinite(item.intervalMs) && (item.intervalMs as number) > 0
-                ? (item.intervalMs as number)
-                : 60_000;
-            const nextFireAt =
-              type === 'loop'
-                ? restoreNow + safeInterval
-                : type === 'schedule'
-                  ? item.runAt ?? restoreNow + 60_000
-                  : 0;
-            return {
-              id: ids[idx],
-              sessionId: data.terminalId,
-              text: item.text,
-              position: item.position,
-              createdAt: item.createdAt,
-              images: item.images,
-              type: item.type,
-              intervalMs: item.intervalMs,
-              runAt: item.runAt,
-              beforeChain: item.beforeChain,
-              afterChain: item.afterChain,
-              excludeWindows: item.excludeWindows,
-              firstFireOfDay: item.firstFireOfDay,
-              disabled: item.disabled,
-              totalFires: item.totalFires,
-              nextFireAt,
-              // One the agent didn't take waits for the person here too, and so does one the restart cut off.
-              ...(item.send ? { send: cutOffMark(item.send, restoreNow) } : {}),
-            };
-          });
-          useQueueStore.getState().setQueue(data.terminalId, restoredItems);
-        }
+        restoreSessionQueue(sessionSnap, snapshot.exportedAt, data.terminalId);
 
         // Restore the per-session automation (paused / quiet-hours / auto-send)
         // under the new terminal id BEFORE any loop re-arms, so a paused or

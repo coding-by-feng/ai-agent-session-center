@@ -18,6 +18,7 @@
  */
 import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
+import { useNow } from '@/hooks/useNow';
 import { useSessionStore } from '@/stores/sessionStore';
 import { formatDuration } from '@/lib/format';
 import {
@@ -71,15 +72,6 @@ const TIME_FORMAT: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-di
 /** Elapsed-time clock: every second while something runs, every 15 s otherwise. */
 const TICK_ACTIVE_MS = 1000;
 const TICK_IDLE_MS = 15_000;
-
-function useNow(active: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), active ? TICK_ACTIVE_MS : TICK_IDLE_MS);
-    return () => clearInterval(id);
-  }, [active]);
-  return now;
-}
 
 function plural(n: number, noun: string): string {
   return `${n} ${noun}${n === 1 ? '' : 's'}`;
@@ -367,7 +359,7 @@ export default function AgentsTab({ sessionId, onOpenTeammate, backLayer, explai
     return buildAgentFlow(leader, teammates, { ancestors, descendants, hiddenDescendants: hidden });
   }, [leader, teammates, ancestors, family]);
   const running = !!flow && (flow.live > 0 || flow.leader.state === 'working');
-  const now = useNow(running);
+  const now = useNow(running ? TICK_ACTIVE_MS : TICK_IDLE_MS);
 
   // The subagent whose messages are open, for the session it was opened in:
   // showing another session closes it without an effect.

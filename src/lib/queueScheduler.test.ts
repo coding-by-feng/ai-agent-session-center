@@ -6,6 +6,7 @@ import {
   chainGateDecision,
   onceGateDecision,
   isGateAtRest,
+  noteRest,
   latestSessionStartAt,
   endsInSessionStart,
   NO_WORK_FALLBACK_MS,
@@ -29,6 +30,7 @@ import {
   statusSettled,
   STATUS_SETTLE_MS,
   pickWhileHeld,
+  type OnceGate,
 } from './queueScheduler';
 import type { ChainStep, ExcludeWindow, QueueItem } from '@/stores/queueStore';
 
@@ -530,9 +532,11 @@ describe('queueScheduler', () => {
       expect(getActiveStep(it).text).toBe('/compact');
     });
 
-    it('falls back to main when execStepIdx is out of range', () => {
-      const it: QueueItem = { ...loopWithChain(), execState: 'before', execStepIdx: 99 };
-      expect(getActiveStep(it).text).toBe('main prompt');
+    it('a step that was taken out of its chain meanwhile sends nothing, never the main prompt again', () => {
+      expect(getActiveStep({ ...loopWithChain(), execState: 'before', execStepIdx: 99 }).text).toBe('');
+      const cut: QueueItem = { ...loopWithChain(), execState: 'after', execStepIdx: 0, afterChain: undefined };
+      expect(getActiveStep(cut)).toEqual({ text: '' });
+      expect(advanceAfterFire({ ...cut, type: 'once' }, 1000)).toEqual({ action: 'remove' });
     });
 
     it('skips the before-chain when empty and idle', () => {
@@ -1433,6 +1437,35 @@ describe('isGateAtRest / latestSessionStartAt (the state /compact leaves behind)
 // Nov 16 2026: a ⚡-forced `/model sonnet` was typed while Claude was mid-turn; Claude Code ran it
 // and declined ("Kept model as `Opus 5.5`"). A forced row may skip every timing rule, but a local
 // command still needs the session at rest.
+describe('noteRest (a turn is over from when it was seen to end)', () => {
+  const gate: OnceGate = { sawWork: true, openedAt: 0, activityAtOpen: 100 };
+  const at = (status: string, over: { lastActivityAt?: number; events?: Array<{ type: string; timestamp?: number }> } = {}) =>
+    ({ status, lastActivityAt: 200, ...over });
+
+  it('notes it once, and the session may turn idle after that', () => {
+    const rested = noteRest(gate, at('waiting'), true);
+    expect(rested).toEqual({ ...gate, rested: true });
+    expect(noteRest(rested, at('working'), true)).toBe(rested);
+    expect(isGateAtRest('idle', true, [], rested)).toBe(true);
+    expect(isGateAtRest('idle', false, [], rested)).toBe(false);
+    // Another turn runs now: a person's, say.
+    expect(isGateAtRest('working', true, [], rested)).toBe(false);
+  });
+
+  it('not before the agent took the prompt, before the status has held, or on an idle that nothing explains', () => {
+    const quiet = { ...gate, sawWork: false };
+    expect(noteRest(quiet, at('waiting', { lastActivityAt: 100 }), true)).toBe(quiet);
+    expect(noteRest(gate, at('waiting'), false)).toBe(gate);
+    expect(noteRest(gate, at('idle'), true)).toBe(gate);
+    expect(noteRest(gate, at('working'), true)).toBe(gate);
+  });
+
+  it('a finished /clear counts, by its SessionStart', () => {
+    const clear = { ...gate, startsSession: true, sessionStartAtOpen: 50 };
+    expect(noteRest(clear, at('idle', { events: [{ type: 'SessionStart', timestamp: 150 }] }), true)).toEqual({ ...clear, rested: true });
+  });
+});
+
 describe('holdsForRest (a local command never fires mid-turn)', () => {
   it('holds a forced /model or /effort row while the session is busy', () => {
     expect(holdsForRest(mkItem({ type: 'once', text: '/model sonnet', forceStart: true }), false)).toBe(true);

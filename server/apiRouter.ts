@@ -782,6 +782,10 @@ const sessionQueueSchema = z.object({
    *  refused (409 + the current list) once the stored list has moved on; one that names none is
    *  written as before. */
   baseUpdatedAt: z.number().int().nonnegative().nullish(),
+  /** A restored workspace puts a session's queue on its new card: the ids whose copies this list takes the place of. Left
+   *  there, one would join in when the agent takes its id up again (db.ts `migrateSessionId`), with everything that left
+   *  the queue meanwhile. All change in one step, so a restart in between finds the old copies or the new one. */
+  replaces: z.array(z.string().min(1).max(200)).max(50).nullish(),
 }).refine(
   (v) => JSON.stringify(v.items).length <= MAX_QUEUE_PAYLOAD_BYTES,
   { message: 'Queue payload too large to sync (over 8MB — likely oversized image attachments)' },
@@ -2582,23 +2586,39 @@ router.put('/sessions/:id/remark', (req: Request, res: Response) => {
 // of a session that hasn't been shared with it — without a second, separately
 // maintained permission check that could drift out of step with the first.
 
+/**
+ * The session whose queue a request means. A window may still name it by the id from before a /clear or a resume, and
+ * its queue moved to the new one: a list saved under the old id would be kept where no card shows it.
+ */
+function queueSessionId(req: Request): string {
+  const id = str(req.params.id);
+  return resolveSessionId(id) ?? id;
+}
+
 /** One session's shared queue. `null` fields mean "server has no record yet",
  *  which the client distinguishes from "an empty queue" — see the seeding
  *  logic in queueStore.syncFromServer. */
 router.get('/sessions/:id/queue', (req: Request, res: Response) => {
-  const record = db.getSessionQueue(str(req.params.id));
-  res.json(record ?? { sessionId: str(req.params.id), items: null, automation: null, updatedAt: 0 });
+  const sessionId = queueSessionId(req);
+  res.json(db.getSessionQueue(sessionId) ?? { sessionId, items: null, automation: null, updatedAt: 0 });
 });
 
 /** Replace a session's queue and tell every other device. */
 router.put('/sessions/:id/queue', async (req: Request, res: Response) => {
-  const sessionId = str(req.params.id);
+  const sessionId = queueSessionId(req);
   const body = validateBody(sessionQueueSchema, req.body, res);
   if (!body) {
     // The window keeps the list it could not save, so a central must not write over it until a save goes through.
     // The body failed validation, so its window id is read raw (only a short string counts).
     const origin: unknown = req.body?.originClientId;
     recordQueuePut(sessionId, false, typeof origin === 'string' && origin.length <= 200 ? origin : undefined);
+    return;
+  }
+
+  // Not the session's list: a window from before this version lets go of the id a session had by saving an empty one
+  // there, naming no version. Now that the old id leads to the session's queue, that would empty it.
+  if (body.items.length === 0 && body.baseUpdatedAt == null && sessionId !== str(req.params.id)) {
+    res.json({ ok: true });
     return;
   }
 
@@ -2625,7 +2645,10 @@ router.put('/sessions/:id/queue', async (req: Request, res: Response) => {
   // (queueItemSend.ts). `newest`: this list was built on the version stored now.
   const newest = !!current && body.baseUpdatedAt === current.updatedAt;
   const healed = serverQueueSender()?.heal(sessionId, body.items, newest) ?? { items: body.items, changed: false };
-  const record = db.upsertSessionQueue(sessionId, healed.items, body.automation ?? null);
+  // Only this Mac restores a workspace, and only it may name a queue it isn't saving.
+  const record = body.replaces && isLocalRequest(req)
+    ? db.replaceSessionQueue(sessionId, body.replaces, healed.items, body.automation ?? null)
+    : db.upsertSessionQueue(sessionId, healed.items, body.automation ?? null);
   recordQueuePut(sessionId, true, body.originClientId ?? undefined);
 
   // Fan out so other devices update live rather than only on their next
@@ -2679,7 +2702,7 @@ const queueAppendSchema = z.object({
  * in one synchronous step, then broadcasts like the PUT does.
  */
 router.post('/sessions/:id/queue/items', async (req: Request, res: Response) => {
-  const sessionId = str(req.params.id);
+  const sessionId = queueSessionId(req);
   const body = validateBody(queueAppendSchema, req.body, res);
   if (!body) return;
   const current = db.getSessionQueue(sessionId);
@@ -2772,6 +2795,22 @@ router.put('/sessions/:id/hook-level', (req: Request, res: Response) => {
   res.json({ success: true, hookLevel: updated.hookLevel ?? null, appliesOnRestart: updated.status !== 'ended' });
 });
 
+/** Sessions the person just shared: the other devices get each card and its queue, neither of which they were told of. */
+async function announceShared(ids: readonly string[]): Promise<void> {
+  try {
+    const { broadcast } = await import('./wsManager.js');
+    for (const id of ids) {
+      const session = getSession(id);
+      if (!session) continue;
+      broadcast({ type: WS_TYPES.SESSION_UPDATE, session });
+      const queue = db.getSessionQueue(session.sessionId);
+      if (queue && queue.items.length > 0) broadcast({ type: WS_TYPES.QUEUE_UPDATE, ...queue, originClientId: null });
+    }
+  } catch (err) {
+    log.warn('api', `Shared, but the other devices weren't told: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
 router.put('/sessions/:id/remote-visible', (req: Request, res: Response) => {
   if (!requestIsLocal(req)) {
     log.warn('api', 'Blocked remote attempt to change session visibility');
@@ -2798,6 +2837,8 @@ router.put('/sessions/:id/remote-visible', (req: Request, res: Response) => {
         ws.broadcastPresence();
       } catch { /* ignore */ }
     })();
+  } else {
+    void announceShared([id]);
   }
   res.json({ success: true, remoteVisible: visible });
 });
@@ -2838,11 +2879,7 @@ router.post('/sessions/share-all', async (req: Request, res: Response) => {
     roomsService.republish();
     alertsService.republish();
     republishNotifications();
-    const { broadcast } = await import('./wsManager.js');
-    for (const id of changed) {
-      const session = getSession(id);
-      if (session) broadcast({ type: WS_TYPES.SESSION_UPDATE, session });
-    }
+    await announceShared(changed);
   }
   res.json({ ok: true, shared: changed.length });
 });

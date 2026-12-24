@@ -37,10 +37,6 @@ vi.mock('@/lib/queuePopout', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/queuePopout')>()),
   openQueuePopout: vi.fn(),
 }));
-vi.mock('@/lib/terminalSend', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/terminalSend')>()),
-  sendPromptToTerminal: vi.fn(async () => true),
-}));
 vi.mock('./QueueItemEditModal', () => ({ default: () => null }));
 vi.mock('./QueueMovePicker', () => ({ default: () => null, MOVE_TRIGGER_ATTR: 'data-move-trigger' }));
 vi.mock('./QueueHistorySheet', () => ({ default: () => null }));

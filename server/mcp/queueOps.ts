@@ -12,8 +12,8 @@
 //     `appendPausedItem`, the phone's share path); a step's id is `max(now, the highest step id + 1)`;
 //   * a position is clamped into the queue; an item or step that is not there is NOT_FOUND;
 //   * the queue's order is the items' `position`, numbered 0..n-1 whenever an op reorders;
-//   * timing edits mean what the editor's Save means (QueueItemEditModal `handleSave`); ⚡ NOW means what the Queue
-//     tab's button means (`handleTriggerNow`).
+//   * timing edits mean what the editor's Save means (QueueItemEditModal `handleSave`); starting one now
+//     (`fireNow`) means what the Queue tab's Send means for a chain, a loop or a schedule (src/lib/sendQueueItem.ts).
 // Every op spreads what it finds in an item, so a field this build has never heard of survives, and an entry that is not
 // an item at all is kept where it stands. A prompt the Mac is typing (`send`, server/queueItemSend.ts) is BUSY.
 //
@@ -444,7 +444,7 @@ const isExecuting = (item: Record<string, unknown>): boolean =>
 const isPaused = (automation: QueueAutomationLike | null): boolean => isRecord(automation) && automation.paused === true;
 
 /**
- * ⚡ NOW: flags the item so the window's scheduler starts it (its whole chain) at once, past the idle guard, quiet
+ * Start it now: flags the item so the window's scheduler starts it (its whole chain) at once, past the idle guard, quiet
  * hours and the auto-send switch. A fresh item starts from the top; one partway through its chain keeps its cursor and
  * the flag releases the step it waits on (`resumed`). A prompt the agent didn't take ("not taken") is tried again.
  * Refused for a paused item and a paused queue: the scheduler never fires either, so the flag would stay on and fire the
@@ -635,7 +635,7 @@ const automationChange = (state: QueueState, automation: Record<string, unknown>
 });
 
 /**
- * The queue's Pause (`automation.paused`): a hard stop for everything the scheduler sends, ⚡ NOW included. Pausing is
+ * The queue's Pause (`automation.paused`): a hard stop for everything the scheduler sends, `fireNow` included. Pausing is
  * allowed with no record stored (it only stops things); resuming is not.
  */
 export function setPaused(state: QueueState, paused: boolean): QueueChange<{ changed: string[] }> {

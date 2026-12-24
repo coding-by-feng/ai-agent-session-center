@@ -89,7 +89,7 @@ export interface PromptRouterDeps extends PromptGateDeps {
 export const AGENT_START_WAIT_MS = 90_000;
 export const AGENT_START_POLL_MS = 500;
 
-/** Prompt images per send, as the phone's composer allows (src/lib/chat/promptApi.ts; 10 since Oct 21 2026, was 4). */
+/** Prompt images per send, as the phone's composer allows (src/lib/promptApi.ts; 10 since Oct 21 2026, was 4). */
 export const MAX_PROMPT_IMAGES = 10;
 export const MAX_PROMPT_TEXT = 65_536;
 

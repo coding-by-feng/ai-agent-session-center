@@ -1,7 +1,7 @@
 /** Asking the Mac to send one queue item (Dec 24 2026): what goes to the route, and what this window does with its answer. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { askMacToSend, refusalWords, sendQueuedNow, sendWords, SEND_ANSWER_TIMEOUT_MS, type SendRefusal } from './queueSend';
-import { DEFAULT_AUTOMATION, useQueueStore, type QueueItem } from '@/stores/queueStore';
+import { useQueueStore, type QueueItem } from '@/stores/queueStore';
 
 /** Each test has its own session: the store keeps a record per session of what the Mac holds. */
 let S = '';
@@ -103,6 +103,45 @@ describe('askMacToSend', () => {
     expect(list().map((i) => i.id)).toEqual([2]);
   });
 
+  it('follows a session that takes another id meanwhile', async () => {
+    held([mk(1), mk(2)]);
+    const NOW = `${S}-now`;
+    // The Mac's list says the agent took prompt 1; before it arrives, this window hears the new id.
+    answer = () => {
+      store().migrateSession(S, NOW);
+      return json({ code: 'stale', queue: { items: [mk(2)], automation: null, updatedAt: version + 5 } }, 409);
+    };
+    expect(await askMacToSend(S, 1, { enter: true })).toEqual({ state: 'changed' });
+    expect(store().queues.has(S)).toBe(false);
+    expect(store().queues.get(NOW)?.map((i) => i.id)).toEqual([2]);
+  });
+
+  it('and saves what is left to save under that id', async () => {
+    held([mk(1)]);
+    const NOW = `${S}-now`;
+    store().add(S, mk(2));
+    answer = () => json({ success: true, data: { change: { ...change(2, version + 1), sessionId: NOW } } }, 202);
+    let first = true;
+    const puts: string[] = [];
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (String(url).endsWith('/send')) {
+        asked.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+        return answer();
+      }
+      puts.push(String(url));
+      if (first) {
+        first = false;
+        store().migrateSession(S, NOW);
+        store().add(NOW, mk(3));
+      }
+      return json({ ok: true, updatedAt: ++version });
+    });
+    await askMacToSend(S, 2, { enter: true });
+    expect(puts).toEqual([`/api/sessions/${S}/queue`, `/api/sessions/${NOW}/queue`]);
+    expect(asked.map((a) => a.url)).toEqual([`/api/sessions/${NOW}/queue/items/2/send`]);
+    expect(asked[0].body.baseUpdatedAt).toBe(version);
+  });
+
   it('reads the queue again when the item has gone, or had nothing in it to type', async () => {
     held([mk(1), mk(2)]);
     onMac = { items: [mk(2)], updatedAt: version + 5 };
@@ -131,8 +170,10 @@ describe('askMacToSend', () => {
     [409, { code: 'agent_not_ready' }, 'not-ready'],
     [409, { code: 'busy' }, 'busy'],
     [413, { code: 'too_large' }, 'too-large'],
+    [413, { code: 'too_long' }, 'too-long'],
     [423, { code: 'control_held' }, 'not-recognised'],
     [429, { code: 'rate_limited' }, 'rate-limited'],
+    [429, { code: 'PHONE_PROMPT_LIMIT' }, 'rate-limited'],
     [500, { error: 'x' }, 'failed'],
     [404, { error: 'Session not found' }, 'failed'],
   ])('%i %j reads "%s", in words', async (status, body, why) => {
@@ -185,21 +226,23 @@ describe('sendQueuedNow, a person’s Send', () => {
     const first = json({ success: false, code: 'stale', queue: { items: [mk(1)], automation: null, updatedAt: version + 5 } }, 409);
     const answers = [first, json({ success: true, data: { change: change(1, version + 6) } }, 202)];
     answer = () => answers.shift()!;
-    expect(await sendQueuedNow(S, 1)).toMatchObject({ state: 'sending' });
-    expect(asked.map((a) => a.body.baseUpdatedAt)).toEqual([version, version + 5]);
+    expect(await sendQueuedNow(S, 1, { enter: true, released: true })).toMatchObject({ state: 'sending' });
+    expect(asked.map((a) => a.body)).toEqual([version, version + 5].map((baseUpdatedAt) => ({ enter: true, released: true, baseUpdatedAt })));
+  });
+
+  it('not when the prompt has moved on meanwhile: the person meant the step it showed', async () => {
+    const chain = mk(1, { afterChain: [{ id: 7, text: 'then' }] });
+    held([chain]);
+    const moved = { ...chain, execState: 'after' as const, execStepIdx: 0 };
+    answer = () => json({ success: false, code: 'stale', queue: { items: [moved], automation: null, updatedAt: version + 5 } }, 409);
+    expect(await sendQueuedNow(S, 1, { enter: true })).toEqual({ state: 'changed' });
+    expect(asked).toHaveLength(1);
   });
 
   it('not when the prompt has left it', async () => {
     held([mk(1), mk(2)]);
     answer = () => json({ success: false, code: 'stale', queue: { items: [mk(2)], automation: null, updatedAt: version + 5 } }, 409);
-    expect(await sendQueuedNow(S, 1)).toEqual({ state: 'changed' });
+    expect(await sendQueuedNow(S, 1, { enter: true })).toEqual({ state: 'changed' });
     expect(asked).toHaveLength(1);
-  });
-
-  it('presses Enter as the session’s switch says', async () => {
-    held([mk(1)]);
-    useQueueStore.setState({ automation: new Map([[S, { ...DEFAULT_AUTOMATION, autoEnter: false }]]) });
-    await sendQueuedNow(S, 1);
-    expect(asked[0].body.enter).toBe(false);
   });
 });

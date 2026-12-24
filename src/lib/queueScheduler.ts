@@ -115,6 +115,8 @@ export interface GateRestMemo {
   localCommand?: boolean;
   /** Timestamp of the session's `SessionStart` when the step was sent (0 = none). */
   sessionStartAtOpen?: number;
+  /** The step's turn was seen to end ({@link noteRest}): a session left alone since then may well read `idle`. */
+  rested?: boolean;
 }
 
 /**
@@ -123,7 +125,7 @@ export interface GateRestMemo {
  * (the server maps it to `idle`), so a gate guarding one is also at rest on an `idle`
  * whose latest event is a `SessionStart` NEWER than the one seen when it was sent. Any
  * other `idle` (decayed, or an automatic mid-turn compaction that is about to carry on)
- * is not rest.
+ * is not rest, unless the turn was seen to end before it.
  */
 export function isGateAtRest(
   status: string,
@@ -133,9 +135,25 @@ export function isGateAtRest(
 ): boolean {
   if (!settled) return false;
   if (status === 'waiting') return true;
-  if (status !== 'idle' || !gate?.startsSession) return false;
+  if (status !== 'idle') return false;
+  if (gate?.rested) return true;
+  if (!gate?.startsSession) return false;
   const startAt = latestSessionStartAt(events);
   return startAt !== null && startAt > (gate.sessionStartAtOpen ?? 0);
+}
+
+/**
+ * Note the end of the turn a gate waits for as it is seen, not only when a prompt is there to go (Dec 24 2026). The
+ * server turns a finished session `idle` a few minutes later, and that alone says nothing: the last prompt's gate held
+ * whatever was queued after it, for good.
+ */
+export function noteRest<G extends OnceGate>(
+  gate: G,
+  session: { status: string; events?: ReadonlyArray<{ type: string; timestamp?: number }>; lastActivityAt: number },
+  settled: boolean,
+): G {
+  if (gate.rested || !gateAccepted(gate.sawWork, gate.activityAtOpen, session.lastActivityAt)) return gate;
+  return isGateAtRest(session.status, settled, session.events, gate) ? { ...gate, rested: true } : gate;
 }
 
 /**
@@ -159,8 +177,8 @@ export type QueueHold = 'not-started' | 'cancelled' | 'subagents' | 'background'
  *    P4-41). The CLI may be showing a question that fires no hook, such as its
  *    folder-trust prompt, where a typed prompt and its Enter would answer it.
  *    Codex sends its first hook only at its first prompt, so a fresh Codex
- *    card stays here until someone types into it. Nothing sends, ⚡ NOW
- *    included (a central can press it too), until that first hook clears it, or
+ *    card stays here until someone types into it. Nothing sends, a
+ *    person's Send included (a central can start one too), until that first hook clears it, or
  *    the person presses "It is ready — send anyway" in this window
  *    (`startReleased`, Ruling P4-54).
  *
@@ -173,7 +191,7 @@ export type QueueHold = 'not-started' | 'cancelled' | 'subagents' | 'background'
  *    `userCancelledAt` when the transcript records the stop (Claude Code's
  *    "[Request interrupted by user]" entry, Codex's `turn_aborted`),
  *    and clears it on the user's next prompt (or the queue's Resume). Nothing
- *    sends until then, except an item you force with ⚡ NOW (pickWhileHeld).
+ *    sends until then, except an item a person sends (pickWhileHeld).
  *  - `subagents`: the main agent stopped but its subagents are still running.
  *  - `background`: it stopped but a background shell (or monitor) is still running.
  *
@@ -228,7 +246,7 @@ export function trackStatus(prev: StatusSeen | undefined, status: string, now: n
 }
 
 /**
- * The one item a held queue may send: one you forced with ⚡ NOW. Not
+ * The one item a held queue may send: one a person sent (`forceStart`). Not
  * pickNext, whose first rule resumes an in-flight chain — while held that is
  * the very chain you just stopped. A forced row of that chain itself resumes
  * it; otherwise the first forced row goes. Disabled rows never, nothing at all
@@ -294,7 +312,7 @@ export function isBeforeDailyStart(item: QueueItem, now: number): boolean {
 /**
  * Must `item` wait for the session to be at rest before it types? True only when its next step is a
  * local command (`/model <name>`, `/effort <level>`) and the session is busy. Claude Code runs such a
- * command mid-turn and declines it: on Nov 16 2026 a ⚡-forced `/model sonnet` answered "Kept model as
+ * command mid-turn and declines it: on Nov 16 2026 a forced `/model sonnet` answered "Kept model as
  * `Opus 5.5`". A forced row skips every timing rule (pickNext PRIORITY 0.5, pickWhileHeld) but not this
  * one. An ordinary prompt is never held: typed mid-turn, the CLI queues it itself.
  */
@@ -358,14 +376,14 @@ export function pickNext(
   if (inFlight) {
     // The chain still respects idle-guard (we don't want to spam the CLI mid-
     // tool just because a chain happens to be in progress).
-    // Its step wasn't taken: the rest of the chain would run without it. Until a person sends it again (⚡), only
+    // Its step wasn't taken: the rest of the chain would run without it. Until a person sends it again, only
     // another item they start themselves goes.
     if (needsPerson(inFlight)) return items.find((it) => it.forceStart && !isExecuting(it)) ?? null;
     if (idleGuard && !sessionWaiting) return null;
     return inFlight;
   }
 
-  // PRIORITY 0.5: a manually force-started item (the "⚡ NOW" button set
+  // PRIORITY 0.5: a manually force-started item (a person's Send set
   // `forceStart`) begins its chain immediately, bypassing EVERY start-edge
   // timing rule — due-time, idle-guard, quiet-hours, and the daily-start
   // clamp. The user explicitly asked for it to fire now. Only a FRESH
@@ -611,7 +629,7 @@ export function chainGateDecision(
   /** `session.lastActivityAt` this tick. Omit to fall back to `sawWork` only. */
   sessionActivityAt?: number,
   /**
-   * The user pressed "⚡ NOW" on a row that is ALREADY mid-chain (`forceStart`
+   * The user pressed Send on a row that is ALREADY mid-chain (`forceStart`
    * set on an executing item). Releases the gate for exactly the step the row
    * is parked on — `execState`/`execStepIdx` are untouched, so this resumes the
    * chain rather than restarting it.

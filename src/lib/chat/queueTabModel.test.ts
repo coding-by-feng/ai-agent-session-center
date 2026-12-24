@@ -1,10 +1,10 @@
 // queueTabModel.test.ts — the phone Queue tab's model (AASC-47): groups in the
-// desktop's order, who sends queued prompts, item words, and what ⚡ does.
+// desktop's order, who sends queued prompts, and item words.
 import { describe, it, expect } from 'vitest';
 import type { DevicePresence, Session } from '@/types';
 import type { QueueItem } from '@/stores/queueStore';
 import { DEFAULT_AUTOMATION } from '@/stores/queueStore';
-import { automationWords, dropIndex, itemSummary, moveId, promptLine, queueGroups, sendNowPlan, senderLine, waitingBlocker } from './queueTabModel';
+import { automationWords, dropIndex, itemSummary, moveId, promptLine, queueGroups, senderLine, waitingBlocker } from './queueTabModel';
 
 const sess = (id: string, over: Partial<Session> = {}) =>
   ({ sessionId: id, status: 'idle', title: id, projectName: id, lastActivityAt: 0, ...over }) as unknown as Session;
@@ -92,33 +92,6 @@ describe('waitingBlocker', () => {
     expect(waitingBlocker({ status: 'working', pendingRequest: { kind: 'plan' } as never })).toBe('Answer the waiting plan first.');
     expect(waitingBlocker({ status: 'waiting' })).toBeNull();
     expect(waitingBlocker({ status: 'working', pendingRequest: null })).toBeNull();
-  });
-});
-
-describe('sendNowPlan', () => {
-  const run = { paused: false };
-
-  it('refuses every kind while the session waits on an approval or a question', () => {
-    for (const it of [item(1), item(2, { type: 'loop', intervalMs: 60_000 }), item(3, { beforeChain: [{ id: 1, text: '/clear' }] })]) {
-      expect(sendNowPlan(it, run, { status: 'approval' })).toEqual({ kind: 'refuse', reason: 'Answer the waiting approval first.' });
-      expect(sendNowPlan(it, run, { status: 'input' })).toEqual({ kind: 'refuse', reason: 'Answer the waiting question first.' });
-    }
-  });
-
-  it('types a plain prompt straight away, even with the queue paused', () => {
-    expect(sendNowPlan(item(1), run)).toEqual({ kind: 'send' });
-    expect(sendNowPlan(item(1), { paused: true })).toEqual({ kind: 'send' });
-  });
-
-  it('starts a chain, loop or schedule on the Mac, and resumes one parked mid-way', () => {
-    expect(sendNowPlan(item(1, { type: 'loop', intervalMs: 60_000 }), run)).toEqual({ kind: 'start', steps: 1 });
-    expect(sendNowPlan(item(1, { beforeChain: [{ id: 1, text: '/clear' }] }), run)).toEqual({ kind: 'start', steps: 2 });
-    expect(sendNowPlan(item(1, { type: 'loop', execState: 'after', afterChain: [{ id: 1, text: 'x' }] }), run)).toEqual({ kind: 'resume' });
-  });
-
-  it('refuses a paused prompt or a paused session\'s chain, saying why', () => {
-    expect(sendNowPlan(item(1, { disabled: true }), run)).toMatchObject({ kind: 'refuse' });
-    expect(sendNowPlan(item(1, { type: 'loop' }), { paused: true })).toMatchObject({ kind: 'refuse', reason: expect.stringMatching(/paused/) });
   });
 });
 

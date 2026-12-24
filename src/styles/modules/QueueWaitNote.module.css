@@ -14,8 +14,7 @@
   line-height: 1.4;
 }
 
-.note[data-kind='no-sender'],
-.note[data-kind='all-off'] {
+.note:is([data-kind='no-sender'], [data-kind='all-off'], [data-kind='refused']) {
   border-left-color: var(--accent-orange, #ffb86c);
   background: color-mix(in srgb, var(--accent-orange, #ffb86c) 6%, transparent);
 }
@@ -35,7 +34,6 @@
   line-height: 1.45;
 }
 
-.note[data-phone][data-kind='no-sender'],
-.note[data-phone][data-kind='all-off'] {
+.note[data-phone]:is([data-kind='no-sender'], [data-kind='all-off'], [data-kind='refused']) {
   border-left-color: var(--ph-status-approval, var(--accent-orange, #ffb86c));
 }
