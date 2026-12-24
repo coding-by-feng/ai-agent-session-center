@@ -3,9 +3,10 @@
 // apart from promptRouter.ts so that the router and the submitter stay testable
 // without the session store, and this wiring is testable on its own.
 
+import { basename } from 'node:path';
 import type { Request, Router } from 'express';
 import { getSession } from './sessionStore.js';
-import { getForegroundProcess, getTerminals, tapTerminalOutput, writeToTerminal } from './sshManager.js';
+import { getForegroundProcess, getTerminals, readTerminalScreenCells, tapTerminalOutput, writeToTerminal } from './sshManager.js';
 import * as presence from './presenceManager.js';
 import { centralCaller, clientIdFromRequest, reconnectCardTerminal, requireVisibleSession } from './apiRouter.js';
 import { isLocalRequest } from './requestLocality.js';
@@ -16,6 +17,8 @@ import { resolveQueueImage } from './queueImages.js';
 import { isAgentProcessName } from './mobile/phoneProfile.js';
 import { createPromptRouter } from './promptRouter.js';
 import { createPromptSubmitter, type PromptSubmitter } from './promptSubmit.js';
+import { promptOnScreen } from './promptOnScreen.js';
+import { clearInputBox } from './inputBoxCapture.js';
 
 const terminalExists = (terminalId: string): boolean => getTerminals().some((t) => t.terminalId === terminalId);
 
@@ -30,13 +33,18 @@ function remoteAccess(req: Request): (sessionId: string) => boolean {
   return (sessionId) => lineage !== null && isLineageAlive(lineage) && canSeeSession(false, getSession(sessionId));
 }
 
+/** OpenCode and Antigravity draw their input box their own way: promptOnScreen.ts reads Claude Code's and Codex's. */
+const UNREAD_AGENTS: ReadonlySet<string> = new Set(['opencode', 'agy']);
+
+let shared: PromptSubmitter | null = null;
+
 /**
- * A submitter on the live terminals, sessions and hook signals: the prompt route's, and the one a central's task
- * cancel presses its Esc through (server/mcp/deliverWiring.ts). An Esc needs no place in a terminal's line of
- * prompts, so the two need not share one.
+ * The server's one sender, on the live terminals, sessions and hook signals. Everything that types a prompt gets this
+ * same one (the prompt route, a voice call, a central's notices and its Esc): its line of prompts per terminal is what
+ * keeps two of them from typing into each other. Each used to have its own, with its own line (Dec 24 2026).
  */
 export function createServerPromptSubmitter(): PromptSubmitter {
-  return createPromptSubmitter({
+  shared ??= createPromptSubmitter({
     write: (terminalId, data) => {
       if (!terminalExists(terminalId)) return false;
       writeToTerminal(terminalId, data);
@@ -47,7 +55,19 @@ export function createServerPromptSubmitter(): PromptSubmitter {
     onTerminalHook,
     // After a slash command's Enter: hears the CLI say it has no such command (promptSubmit.ts).
     tapOutput: tapTerminalOutput,
+    // Before it types and before every Enter: is a question open, is the prompt still in the box (promptScreenGuard.ts)?
+    look: async (terminalId) => {
+      if (UNREAD_AGENTS.has(basename(getForegroundProcess(terminalId) ?? '').toLowerCase())) return null;
+      const rows = await readTerminalScreenCells(terminalId);
+      return (prompt) => (rows ? promptOnScreen(rows, prompt) : 'unreadable');
+    },
+    clearInput: (terminalId) => clearInputBox(terminalId, {
+      readScreen: readTerminalScreenCells,
+      write: writeToTerminal,
+      wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    }),
   });
+  return shared;
 }
 
 export function createServerPromptRouter(): Router {

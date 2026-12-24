@@ -4,6 +4,7 @@ import type { ChatEntry } from '../../src/types/chat.js';
 import type { McpTaskRoute, McpTaskState } from '../../src/types/mcpEvents.js';
 import type { Session } from '../../src/types/session.js';
 import type { HookSignal } from '../hookSignals.js';
+import type { PromptProblem } from '../promptSubmit.js';
 import type { CentralRecord } from './types.js';
 
 export type TaskState = McpTaskState;
@@ -59,6 +60,8 @@ export interface PromptOutcomeView {
   state: PromptOutcomeState;
   /** For `stopped`: what the route stopped it for, when it was one of the rails. */
   stoppedBy?: PromptStopReason;
+  /** What the terminal showed when it wasn't sent (promptScreenGuard.ts). */
+  why?: PromptProblem;
 }
 
 export interface SubmitAnswer {

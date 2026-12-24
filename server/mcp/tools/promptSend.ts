@@ -21,7 +21,7 @@ import { resolveCentralSession } from '../centrals.js';
 import type { ActivityNote } from '../activity.js';
 import type { InternalResponse } from '../client.js';
 import { leadingCommand } from '../commandRules.js';
-import { stoppedWords } from '../ledgerParts.js';
+import { problemWords, promptProblemOf, stoppedWords } from '../ledgerParts.js';
 import { notePromptHop } from '../handOffChain.js';
 import { assertFanOut, assertNotShellLine, MAX_FAN_OUT } from '../policy.js';
 import type { ToolContext, ToolDef } from '../registry.js';
@@ -450,15 +450,20 @@ export const promptStatus: ToolDef = defineTool({
     if (!ownsKey(ctx.central, args.key)) {
       throw new ToolError('NOT_FOUND', 'No prompt with that key for this session.', 'Use the key prompt_send gave you.');
     }
-    const body = unwrap<{ state?: unknown; stoppedBy?: unknown }>(await ctx.client.get(`/sessions/${seg(s.sessionId)}/prompt/${seg(args.key)}`));
+    const body = unwrap<{ state?: unknown; stoppedBy?: unknown; why?: unknown }>(await ctx.client.get(`/sessions/${seg(s.sessionId)}/prompt/${seg(args.key)}`));
     const state = isRecord(body) && typeof body.state === 'string' && Object.hasOwn(STATE_WORDS, body.state) ? body.state : null;
     if (state === null) throw new ToolError('UPSTREAM', 'AASC answered with a state it does not know.', RETRY);
     // Who stopped a stopped prompt (Ruling 66: a fact a central acts on is in data): hands-off or a person's Esc.
     const stoppedBy = state === 'stopped' && isRecord(body) && (body.stoppedBy === 'hands-off' || body.stoppedBy === 'person') ? body.stoppedBy : null;
-    const why = stoppedBy === null ? '' : ` ${stoppedWords({ state: 'stopped', stoppedBy }).error}`;
+    // What its terminal showed: a question open, or the text still in the input box.
+    const why = isRecord(body) ? promptProblemOf(body.why) : null;
+    const reason = stoppedBy !== null ? ` ${stoppedWords({ state: 'stopped', stoppedBy }).error}` : why === null ? '' : ` ${problemWords(why)}`;
     return {
-      data: { id: s.sessionId, shortId: refOf(ctx)(s.sessionId), key: args.key, state, ...(stoppedBy === null ? {} : { stoppedBy }) },
-      summary: `Prompt ${args.key} for ${refOf(ctx)(s.sessionId)}: ${state}. ${STATE_WORDS[state]}${why}`,
+      data: {
+        id: s.sessionId, shortId: refOf(ctx)(s.sessionId), key: args.key, state,
+        ...(stoppedBy === null ? {} : { stoppedBy }), ...(why === null ? {} : { why }),
+      },
+      summary: `Prompt ${args.key} for ${refOf(ctx)(s.sessionId)}: ${state}. ${STATE_WORDS[state]}${reason}`,
     };
   },
 });

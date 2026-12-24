@@ -7,9 +7,9 @@
 // Kept apart from deliver.ts and the ledger so that they stay testable without the store, the PTYs or SQLite; this
 // module only joins them (test/mcp/deliverWiring.test.ts mocks what it imports).
 //
-// A cancel presses its Esc through a submitter of its own (createServerPromptSubmitter): the prompt route's Esc,
+// A cancel presses its Esc through the server's one sender (createServerPromptSubmitter): the prompt route's Esc,
 // with its checks (the session still in that terminal, mid-turn or at a dialog, its agent in front). An Esc takes no
-// place in a terminal's line of prompts, so the two submitters need not be one. The ledger notes each Esc in the
+// place in a terminal's line of prompts. The ledger notes each Esc in the
 // server's book of central Escs (escHold.ts), which the policy reads for the person's Esc hold (Ruling 47).
 //
 // Also from here: the agent-in-front check (Ruling 50: the terminal's foreground program, as the prompt route reads

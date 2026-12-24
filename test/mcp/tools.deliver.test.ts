@@ -481,6 +481,18 @@ describe('prompt_status', () => {
     expect(result.summary).toMatch(words);
   });
 
+  it('says what the terminal showed when a prompt wasn’t sent', async () => {
+    const { ctx } = deliverCtx({
+      sessions: [worker('w1')],
+      routes: { [`GET /sessions/w1/prompt/${KEY1}`]: ok({ success: true, data: { key: KEY1, state: 'stopped', why: 'question' } }) },
+    });
+
+    const result = await run('prompt_status', { id: 'w1', key: KEY1 }, ctx);
+
+    expect(result.data).toEqual({ id: 'w1', shortId: 'w1', key: KEY1, state: 'stopped', why: 'question' });
+    expect(result.summary).toContain('A question or menu is open in its terminal');
+  });
+
   it('leaves stoppedBy out when the route sends none, or one it does not know, or the prompt was not stopped', async () => {
     for (const [state, stoppedBy] of [['stopped', undefined], ['stopped', 'robot'], ['submitted', 'person']] as const) {
       const { ctx } = deliverCtx({

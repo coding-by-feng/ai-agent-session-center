@@ -31,7 +31,8 @@
  * start of the visual row, and on an empty row it deletes the line break, so 2×rows presses clear any
  * box; extra presses on an empty box do nothing, and Claude offers Ctrl+Y to paste the text back.
  * Not Ctrl+C (it interrupts a working turn, and a second press exits) and not Esc Esc (it opens the
- * rewind menu on an empty box).
+ * rewind menu on an empty box). In small runs, looking again after each (Dec 24 2026): Claude Code 2.1.357
+ * takes 124 presses in one write for a paste and clears nothing, so a tall box used to stay full.
  *
  * **Never inside a send.** A queue send writes its text, waits (1–5 s), then writes Enter. A take in
  * that gap would move the queued prompt here and leave the Enter to submit an empty box, while the
@@ -49,7 +50,8 @@
  * picked a command, a recalled prompt, and Claude's own Ctrl+V. Those all used to refuse. `[Pasted text #N]` is always refused: AASC can't recover that text.
  */
 import type { ScreenCell } from './headlessScreen.js';
-import { PROMPT_RE, RULE_RE, TOP_RULE_RE } from './claudeInputBoxRules.js';
+import { PROMPT_RE, RULE_RE, TOP_RULE_RE, isHintUnderCursor, readBoxFooter } from './claudeInputBoxRules.js';
+import { inputBoxOnScreen } from './promptOnScreen.js';
 /** Claude's stand-in for pasted text: the text itself is not on screen and AASC can't recover it. */
 const PASTE_RE = /\[Pasted text #\d+[^\]]*\]/;
 /** Claude's stand-in for an image, and a run of them with the spaces around it (for removal). */
@@ -65,10 +67,12 @@ const CJK_RE = /[぀-ヿ㐀-䶿一-鿿가-힯＀-￯]/u;
 const RIGHT_MARGIN = 2;
 /** A long dictation fills many rows; a box taller than this is not Claude's input box. */
 const MAX_BOX_ROWS = 60;
-/** Rows Claude draws under the box (mode line, hints, notices). A dialog is taller. */
-const MAX_FOOTER_ROWS = 6;
 /** Claude's "delete to start of line". */
 const CTRL_U = '\x15';
+/** The most presses in one write: 48 still clear, 124 read as a paste (Claude Code 2.1.357). */
+const CLEAR_RUN_MAX = 32;
+/** How often a box that still holds text is cleared again: 8 runs clear about 120 rows. */
+const CLEAR_RUNS = 8;
 /** Time for Claude to redraw the box after the Ctrl+U burst. */
 const CLEAR_SETTLE_MS = 400;
 /** The longest a send waits between its text and its Enter (10 images ≈ 5.2 s), with margin. */
@@ -121,8 +125,7 @@ export function parseInputBox(rows: readonly ScreenCell[][]): InputBoxReading | 
   let close = rows.length - 1;
   while (close >= 0 && !RULE_RE.test(textOf(rows[close]))) close--;
   if (close < 2) return null;
-  const footer = rows.slice(close + 1).filter((r) => !isBlank(r));
-  if (footer.length > MAX_FOOTER_ROWS || footer.some((r) => PROMPT_RE.test(textOf(r)))) return null;
+  if (!readBoxFooter(rows.slice(close + 1).map(textOf))) return null;
 
   let top = close - 1;
   // The top rule may carry the session's name (claudeInputBoxRules.ts); the bottom one never does.
@@ -132,6 +135,7 @@ export function parseInputBox(rows: readonly ScreenCell[][]): InputBoxReading | 
   if (!PROMPT_RE.test(first)) return null;
 
   const glyph = PROMPT_RE.exec(first)?.[0].length ?? 0;
+  if (close - top === 2 && isHintUnderCursor(rows[top + 1].slice(glyph))) return { text: '', rows: 1 };
   const lines: BoxLine[] = rows.slice(top + 1, close).map((cells, i) => {
     const typed = typedOf(cells);
     const lastCell = typed.trimEnd().length - 1;
@@ -144,9 +148,32 @@ export function parseInputBox(rows: readonly ScreenCell[][]): InputBoxReading | 
   return { text: joinRows(lines), rows: lines.length };
 }
 
-/** The Ctrl+U burst that clears a box of `rows` screen rows. */
+/** The Ctrl+U run for a box of `rows` screen rows; a tall box takes several (`clearInputBox`). */
 export function clearKeysFor(rows: number): string {
-  return CTRL_U.repeat(Math.max(1, rows) * 2 + 2);
+  return CTRL_U.repeat(Math.min(Math.max(1, rows) * 2 + 2, CLEAR_RUN_MAX));
+}
+
+/**
+ * Empty the input box (Claude's or Codex's), looking after each run of presses. True once it is empty; false when it
+ * still holds text after CLEAR_RUNS, or no input box is on screen (then nothing is written: a dialog would take the keys).
+ * `seen` is the box as the caller has just read it.
+ */
+export async function clearInputBox(
+  terminalId: string,
+  deps: Pick<InputBoxDeps, 'readScreen' | 'write' | 'wait'>,
+  seen?: InputBoxReading,
+): Promise<boolean> {
+  const read = async (): Promise<InputBoxReading | null> => {
+    const screen = await deps.readScreen(terminalId);
+    return screen ? inputBoxOnScreen(screen) : null;
+  };
+  for (let run = 0, box = seen ?? await read(); ; run++, box = await read()) {
+    if (!box) return false;
+    if (box.text === '') return true;
+    if (run >= CLEAR_RUNS) return false;
+    deps.write(terminalId, clearKeysFor(box.rows));
+    await deps.wait(CLEAR_SETTLE_MS);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -311,11 +338,7 @@ export async function takeInputBox(terminalId: string, deps: InputBoxDeps): Prom
   if (PASTE_RE.test(box.text)) return { ok: false, reason: 'has-paste' };
   const images = await imagesFor(terminalId, box.text, deps);
   if (!images) return { ok: false, reason: 'unknown-image' };
-  deps.write(terminalId, clearKeysFor(box.rows));
-  await deps.wait(CLEAR_SETTLE_MS);
-  const after = await deps.readScreen(terminalId);
-  const left = after ? parseInputBox(after) : null;
-  const cleared = left !== null && left.text === '';
+  const cleared = await clearInputBox(terminalId, deps, box);
   // Its images now belong to the queue box: a later take must not pair them with new placeholders.
   if (cleared) forgetTypedInput(terminalId);
   const text = images.length ? box.text.replace(IMAGE_RUN_RE, ' ').trim() : box.text;

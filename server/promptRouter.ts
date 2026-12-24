@@ -41,7 +41,9 @@
 // (promptSubmit.ts checks again before every keystroke). A repeated key answers with
 // the first answer without sending again, unless that send ended before typing a
 // thing: then the repeat sends it. The same key with a different prompt is a client
-// bug and gets 409 key_reused rather than a silent drop.
+// bug and gets 409 key_reused rather than a silent drop. GET with the key says what
+// became of the prompt and, when the terminal showed it, `why` it wasn't sent
+// (promptScreenGuard.ts): `question`, `in-box` or `not-shown`.
 //
 // Mounted in front of the main API router, so it applies the visibility gate itself.
 
@@ -51,7 +53,7 @@ import type { Request, Response, RequestHandler } from 'express';
 import { z } from 'zod';
 import log from './logger.js';
 import { isAgentProcessName } from './mobile/phoneProfile.js';
-import { createPromptKeyCache, type PromptOutcome, type PromptResult, type PromptSubmitter } from './promptSubmit.js';
+import { createPromptKeyCache, type PromptOutcome, type PromptProblem, type PromptResult, type PromptSubmitter } from './promptSubmit.js';
 import { SESSION_STATUS } from './constants.js';
 import { centralEscBook, isEscHeld } from './mcp/escHold.js';
 import { terminalHeard } from './heardTerminals.js';
@@ -211,6 +213,8 @@ interface KeyRecord {
   retryable: boolean;
   /** A central's send its rails stopped, and why. */
   stoppedBy: PromptStopReason | null;
+  /** What the terminal showed when it wasn't sent: a question open, the text still in the input box, or no text at all. */
+  why: PromptProblem | null;
   /**
    * Held for an agent that hadn't started: its own start gives the card a new terminal, so a repeat of the key (a
    * lost 202) carries another terminal in its digest. It is the same request when `contentDigest` matches.
@@ -287,7 +291,9 @@ export function createPromptRouter(deps: PromptRouterDeps): Router {
     const record = answered.get(key);
     if (!record || record.sendId !== sendId) return;
     const retryable = !result.typed && (result.outcome === 'stopped' || result.outcome === 'failed');
-    answered.set(key, { ...record, state: result.outcome, retryable, stoppedBy: result.outcome === 'stopped' ? stoppedBy : null });
+    answered.set(key, {
+      ...record, state: result.outcome, retryable, why: result.why ?? null, stoppedBy: result.outcome === 'stopped' ? stoppedBy : null,
+    });
   };
   /**
    * Did a person (not a central) give the session input less than HUMAN_ACTIVE_MS ago? Input only (`lastInputAt`), as
@@ -352,7 +358,7 @@ export function createPromptRouter(deps: PromptRouterDeps): Router {
     const accepted: Accepted = { success: true, data: { accepted: true, key: p.key } };
     const sendId = ++sends;
     answered.set(p.key, {
-      body: accepted, digest: p.digest, sessionParam, sessionId: session.sessionId, state: 'pending', sendId, retryable: false, stoppedBy: null,
+      body: accepted, digest: p.digest, sessionParam, sessionId: session.sessionId, state: 'pending', sendId, retryable: false, stoppedBy: null, why: null,
       held: true, contentDigest: p.contentDigest,
     });
     res.status(202).json(accepted);
@@ -411,8 +417,8 @@ export function createPromptRouter(deps: PromptRouterDeps): Router {
       res.status(404).json({ success: false, error: 'No prompt with that key for this session' });
       return;
     }
-    const stopped = record.state === 'stopped' && record.stoppedBy !== null ? { stoppedBy: record.stoppedBy } : {};
-    res.json({ success: true, data: { key, state: record.state, ...stopped } });
+    const { state, stoppedBy, why } = record;
+    res.json({ success: true, data: { key, state, ...(state === 'stopped' && stoppedBy ? { stoppedBy } : {}), ...(why ? { why } : {}) } });
   });
 
   router.post('/sessions/:id/prompt', deps.requireVisibleSession, (req: Request, res: Response) => {
@@ -520,7 +526,7 @@ export function createPromptRouter(deps: PromptRouterDeps): Router {
     const accepted: Accepted = { success: true, data: { accepted: true, key } };
     const sendId = ++sends;
     answered.set(key, {
-      body: accepted, digest, sessionParam, sessionId: session.sessionId, state: 'pending', sendId, retryable: false, stoppedBy: null,
+      body: accepted, digest, sessionParam, sessionId: session.sessionId, state: 'pending', sendId, retryable: false, stoppedBy: null, why: null,
       held: false, contentDigest,
     });
     res.status(202).json(accepted);

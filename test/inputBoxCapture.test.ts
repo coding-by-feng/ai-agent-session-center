@@ -3,6 +3,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
+  clearInputBox,
   clearKeysFor,
   forgetTerminalWrites,
   forgetTypedInput,
@@ -17,6 +18,7 @@ import {
   type InputBoxDeps,
 } from '../server/inputBoxCapture.js';
 import { renderScreenCells, type ScreenCell } from '../server/headlessScreen.js';
+import { agentScreen } from './helpers/agentScreens.js';
 
 /** Screen width: rows are padded with blanks to it, as a real terminal's are. */
 const W = 60;
@@ -56,6 +58,13 @@ describe('parseInputBox', () => {
     expect(parseInputBox([row(RULE), row('❯ Try "create a util logging.py that..."', (i) => i >= 2), row(RULE)]))
       .toEqual({ text: '', rows: 1 });
     expect(parseInputBox([row(RULE), row('❯ ', allDim), row(RULE)])).toEqual({ text: '', rows: 1 });
+  });
+
+  it('reads no typed letter off a hint whose first letter the cursor draws bright (Dec 24 2026)', () => {
+    const hint = [row(RULE), row('❯ Press up to edit queued messages', (i) => i > 2), row(RULE), FOOTER];
+    expect(parseInputBox(hint)).toEqual({ text: '', rows: 1 });
+    const typed = [row(RULE), row('❯ P'), row(RULE), FOOTER];
+    expect(parseInputBox(typed)).toEqual({ text: 'P', rows: 1 });
   });
 
   it('keeps typed text and drops a dim tail drawn after it', () => {
@@ -131,6 +140,51 @@ describe('parseInputBox', () => {
     const rows = await renderScreenCells({ bytes: Buffer.from(fixture.chunks.join('')), cols: fixture.cols, rows: fixture.rows });
     expect(parseInputBox(rows)).toEqual({ text: 'fix the queue so a paused item keeps its place', rows: 1 });
   });
+
+  it('reads it with nine agents listed there: five already made the footer too tall for the old rule', () => {
+    expect(parseInputBox(agentScreen('claude-agents-typed'))).toEqual({ text: 'and also check the queue', rows: 1 });
+    expect(parseInputBox(agentScreen('claude-agents-narrow'))).toEqual({ text: 'and also check the queue', rows: 1 });
+    expect(parseInputBox(agentScreen('claude-agents'))?.text).toBe('');
+  });
+});
+
+describe('clearInputBox', () => {
+  const W32 = '\x15'.repeat(32);
+  /** A box that loses two rows' worth per four presses, as Claude's does. */
+  function fakeBox(rows: number) {
+    let left = rows;
+    const writes: string[] = [];
+    return {
+      writes,
+      deps: {
+        readScreen: async () => (left > 0 ? [...box(...Array.from({ length: left }, (_, i) => `row ${i}`)), FOOTER] : [row(RULE), row('❯ '), row(RULE), FOOTER]),
+        write: (_t: string, data: string) => { writes.push(data); left = Math.max(0, left - Math.floor(data.length / 2)); },
+        wait: async () => {},
+      },
+    };
+  }
+
+  it('clears a tall box in several short runs: Claude takes 124 presses at once for a paste', async () => {
+    const tall = fakeBox(50);
+    await expect(clearInputBox('t1', tall.deps)).resolves.toBe(true);
+    expect(tall.writes.length).toBeGreaterThan(1);
+    expect(tall.writes.every((w) => w.length <= W32.length)).toBe(true);
+  });
+
+  it('presses nothing into an empty box, or where no box is', async () => {
+    const empty = fakeBox(0);
+    await expect(clearInputBox('t1', empty.deps)).resolves.toBe(true);
+    const write = vi.fn();
+    await expect(clearInputBox('t1', { readScreen: async () => [row(' Proceed?'), row(' ❯ 1. Yes'), row('   2. No')], write, wait: async () => {} })).resolves.toBe(false);
+    expect(empty.writes).toEqual([]);
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('gives up on a box that will not clear', async () => {
+    const write = vi.fn();
+    await expect(clearInputBox('t1', { readScreen: async () => [...box('stuck'), FOOTER], write, wait: async () => {} })).resolves.toBe(false);
+    expect(write.mock.calls.length).toBeLessThan(12);
+  });
 });
 
 describe('clearKeysFor', () => {
@@ -138,6 +192,7 @@ describe('clearKeysFor', () => {
     // Claude's Ctrl+U deletes to the start of the visual row; on an empty row it eats the line break.
     expect(clearKeysFor(1)).toBe('\x15'.repeat(4));
     expect(clearKeysFor(3)).toBe('\x15'.repeat(8));
+    expect(clearKeysFor(60)).toBe('\x15'.repeat(32));
   });
 });
 

@@ -254,6 +254,20 @@ describe('the same request key twice', () => {
     expect(submit).toHaveBeenCalledTimes(2);
   });
 
+  it('says why it wasn’t sent, when the terminal showed that', async () => {
+    const outcome = async (key: string) => (await call(`/sessions/s1/prompt/${key}`, undefined, {}, 'GET')).json.data;
+    submit.mockResolvedValueOnce({ outcome: 'stopped', typed: false, why: 'question' });
+    await send('s1', { key: 'why-key-0001' });
+    await vi.waitFor(async () => expect(await outcome('why-key-0001')).toEqual({ key: 'why-key-0001', state: 'stopped', why: 'question' }));
+    // Nothing was typed, so the same key sends it once the question is answered, and then there is nothing to explain.
+    await send('s1', { key: 'why-key-0001' });
+    await vi.waitFor(async () => expect(await outcome('why-key-0001')).toEqual({ key: 'why-key-0001', state: 'submitted' }));
+
+    submit.mockResolvedValueOnce({ outcome: 'gave-up', typed: true, why: 'in-box' });
+    await send('s1', { key: 'why-key-0002' });
+    await vi.waitFor(async () => expect(await outcome('why-key-0002')).toEqual({ key: 'why-key-0002', state: 'gave-up', why: 'in-box' }));
+  });
+
   it('matches a repeat by terminal, so a retry after the session was re-keyed is still the same request', async () => {
     sessions.set('term-x', { sessionId: 'term-x', terminalId: 'term-1', status: 'waiting' });
     await send('term-x', { key: 'retry-key-8' });

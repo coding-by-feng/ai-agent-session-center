@@ -10,6 +10,7 @@
 import type { ChatEntry, ChatPage } from '../../src/types/chat.js';
 import log from '../logger.js';
 import type { InternalClient, InternalResponse } from './client.js';
+import { promptProblemOf } from './ledgerParts.js';
 import { ANSWER_MAX } from './ledgerTurn.js';
 import type { LedgerDeps, PromptOutcomeState, PromptOutcomeView, PromptStopReason, SubmitAnswer } from './ledgerTypes.js';
 import { isRecord, nonEmptyString, oneLine, seg, unwrap } from './tools/define.js';
@@ -64,9 +65,12 @@ export function ledgerApi(
       const state = isRecord(data) ? data.state : null;
       if (typeof state !== 'string' || !OUTCOMES.has(state)) return null;
       const by = isRecord(data) ? data.stoppedBy : null;
-      return typeof by === 'string' && STOP_REASONS.has(by)
-        ? { state: state as PromptOutcomeState, stoppedBy: by as PromptStopReason }
-        : { state: state as PromptOutcomeState };
+      const why = isRecord(data) ? promptProblemOf(data.why) : null;
+      return {
+        state: state as PromptOutcomeState,
+        ...(typeof by === 'string' && STOP_REASONS.has(by) ? { stoppedBy: by as PromptStopReason } : {}),
+        ...(why === null ? {} : { why }),
+      };
     },
 
     async readChat(sessionId, head, since, centralId): Promise<readonly ChatEntry[]> {

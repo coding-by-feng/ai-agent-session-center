@@ -29,6 +29,17 @@
 // Sent while the agent is busy, only its UserPromptSubmit counts: the running turn's
 // hooks are not about it. It presses nothing until the session is waiting again.
 //
+// It also LOOKS at the terminal (Dec 24 2026, promptScreenGuard.ts), for the CLIs whose screen AASC can read. A repeated
+// Enter used to go by the clock alone, and after an account switch it picked an answer in a question no hook reports:
+// five sessions closed. So:
+//   - nothing is typed, and no Enter pressed, while a question, menu or panel covers the input box;
+//   - Enter is pressed again only while the prompt's own text is still in the box, a slash command's too;
+//   - a box that emptied after the Enter, and stays empty, means the CLI took it: it holds a prompt while its Stop hooks
+//     run, and queues one while it works, long before (or without) a UserPromptSubmit;
+//   - words this Mac typed earlier, or the session's last prompt (Claude puts it back when Esc comes before its first
+//     word), are cleared first, or two prompts would go as one. Anyone else's words are left as they are.
+// A CLI without a reader keeps the schedule above.
+//
 // A slash command the CLI does not have is the exception that IS noticed (Nov 19 2026): Claude Code
 // answers `Unknown command: /name`, fires no hook and empties the input box, so the words typed
 // after the name are gone while the phone was told "Sent". The Mac listens to the terminal's output
@@ -53,6 +64,8 @@ import {
 } from '../src/lib/submitConfirm.js';
 import { SUBMIT_ENTER_DELAY_MS, IMAGE_SUBMIT_ENTER_DELAY_MS, LONG_PASTE_CHARS, submitDelayFor } from '../src/lib/terminalSend.js';
 import { stripAnsi } from '../src/lib/ansi.js';
+import type { PromptOnScreen, TypedPrompt } from './promptOnScreen.js';
+import { createScreenGuard, type End } from './promptScreenGuard.js';
 
 export { SUBMIT_RETRY_AFTER_MS, SUBMIT_GIVE_UP_GRACE_MS, SUBMIT_ENTER_DELAY_MS, IMAGE_SUBMIT_ENTER_DELAY_MS };
 
@@ -126,6 +139,8 @@ const RETRYABLE_STATUSES: ReadonlySet<string> = new Set([SESSION_STATUS.WAITING,
 const BUSY_STATUSES: ReadonlySet<string> = new Set([SESSION_STATUS.PROMPTING, SESSION_STATUS.WORKING]);
 /** Statuses in which typing reaches the input box (a busy CLI queues it); anything else could answer a dialog. */
 const TYPABLE_STATUSES: ReadonlySet<string> = new Set([...RETRYABLE_STATUSES, ...BUSY_STATUSES]);
+/** The agent waits for an answer: typing would give one. */
+const DIALOG_STATUSES: ReadonlySet<string> = new Set([SESSION_STATUS.APPROVAL, SESSION_STATUS.INPUT]);
 /** Something an Esc stops: a running turn, or a dialog it declines. */
 const INTERRUPTIBLE_STATUSES: ReadonlySet<string> = new Set([
   SESSION_STATUS.PROMPTING, SESSION_STATUS.WORKING, SESSION_STATUS.APPROVAL, SESSION_STATUS.INPUT,
@@ -150,12 +165,24 @@ export type PromptMode = 'now' | 'interrupt';
  */
 export type PromptOutcome = 'submitted' | 'unconfirmed' | 'unknown-command' | 'stopped' | 'gave-up' | 'failed';
 
+/**
+ * Why a prompt was not taken, when the terminal says so:
+ * - question   a question, menu or panel is open there
+ * - in-box     its text is still in the input box
+ * - not-shown  its text never showed up in the input box
+ */
+export type PromptProblem = 'question' | 'in-box' | 'not-shown';
+
 /** How a send ended, and whether any of its text reached the terminal. */
 export interface PromptResult {
   outcome: PromptOutcome;
   /** False when it ended before typing: sending it again can't double it up. */
   typed: boolean;
+  why?: PromptProblem;
 }
+
+/** One look at a terminal: what it shows of a prompt. */
+export type ScreenLook = (prompt: TypedPrompt) => PromptOnScreen;
 
 /** What the submitter reads of the session a prompt is for. */
 export interface PromptSessionView {
@@ -163,6 +190,8 @@ export interface PromptSessionView {
   terminalId?: string | null;
   status: string;
   userCancelledAt?: number | null;
+  /** The last prompt the CLI reported. */
+  currentPrompt?: string | null;
 }
 
 export interface PromptSubmitDeps {
@@ -179,6 +208,13 @@ export interface PromptSubmitDeps {
    * Without it a slash command is never checked for the CLI's "unknown command" answer.
    */
   tapOutput?(terminalId: string, tap: (chunk: string) => void): () => void;
+  /**
+   * The terminal's screen now, to be asked what it shows of a prompt (promptOnScreen.ts); null for a CLI whose screen
+   * AASC can't read. Without it, Enters go by the clock alone.
+   */
+  look?(terminalId: string): Promise<ScreenLook | null>;
+  /** Empty the agent's input box; false when it still holds text (inputBoxCapture.clearInputBox). */
+  clearInput?(terminalId: string): Promise<boolean>;
 }
 
 export interface PromptRequest {
@@ -260,6 +296,11 @@ export function createPromptSubmitter(deps: PromptSubmitDeps): PromptSubmitter {
     return !!session && TYPABLE_STATUSES.has(session.status) && stillOurs(req, session);
   }
 
+  const screen = createScreenGuard({
+    write: deps.write, look: deps.look, clearInput: deps.clearInput, onTerminalHook: deps.onTerminalHook, current, stillOurs, mayType,
+    cancelGraceMs: INTERRUPT_CANCEL_GRACE_MS,
+  });
+
   /** Resolves on the terminal's next hook, or after `ms`. */
   function nextHookOr(terminalId: string, ms: number): Promise<void> {
     return new Promise<void>((resolve) => {
@@ -303,7 +344,8 @@ export function createPromptSubmitter(deps: PromptSubmitDeps): PromptSubmitter {
   }
 
   /**
-   * Press Enter again until the prompt is acknowledged, or it is no longer safe.
+   * Press Enter again until the prompt is acknowledged, or it is no longer safe: by the clock alone, for a CLI whose
+   * screen AASC can't read (screen.confirm does it for the others).
    *
    * Sent while the agent was busy, the CLI queues the prompt, and the running
    * turn's own hooks (and its busy status) say nothing about it: only its
@@ -434,13 +476,10 @@ export function createPromptSubmitter(deps: PromptSubmitDeps): PromptSubmitter {
     };
   }
 
-  async function run(req: PromptRequest, progress: Progress): Promise<PromptOutcome> {
+  /** Type the prompt and wait until the CLI had time to take it in. False when the terminal is gone. */
+  async function typeAndSettle(req: PromptRequest, progress: Progress): Promise<boolean> {
     const { terminalId, text } = req;
     const imagePaths = req.imagePaths ?? [];
-    if (req.mode === 'interrupt') await interrupt(req);
-    // Checked again before each keystroke: an interrupt or a previous prompt may have
-    // waited seconds, and the pause before Enter is one or two more.
-    if (!mayType(req)) return 'stopped';
     // No text (an image-only prompt): just the paths — a leading "\n" would be a stray blank line first.
     const typed = imagePaths.length === 0 ? text : [...(text ? [text] : []), ...imagePaths].join('\n');
     const long = typed.length > LONG_PASTE_CHARS && !!deps.tapOutput;
@@ -448,8 +487,9 @@ export function createPromptSubmitter(deps: PromptSubmitDeps): PromptSubmitter {
     const offPasteTap = long ? deps.tapOutput!(terminalId, () => { lastOutputAt = Date.now(); }) : () => {};
     const typedAt = Date.now();
     try {
-      if (!deps.write(terminalId, typed)) return 'failed';
+      if (!deps.write(terminalId, typed)) return false;
       progress.typed = true;
+      screen.noteTyped(req);
       await sleep(submitDelayFor(imagePaths.length, typed.length));
       // Still taking the pastes in? Wait for a quiet terminal, within the cap.
       while (long) {
@@ -458,11 +498,31 @@ export function createPromptSubmitter(deps: PromptSubmitDeps): PromptSubmitter {
         if (left <= 0) break;
         await sleep(left);
       }
+      return true;
     } finally {
       offPasteTap();
     }
+  }
+
+  async function run(req: PromptRequest, progress: Progress): Promise<End> {
+    const { terminalId, text } = req;
+    if (req.mode === 'interrupt') await interrupt(req);
+    // Checked again before each keystroke: an interrupt or a previous prompt may have
+    // waited seconds, and the pause before Enter is one or two more.
+    if (!mayType(req)) return { outcome: 'stopped' };
+    const start = deps.look ? await screen.beforeTyping(req) : 'blind';
+    if (typeof start === 'object') return start;
+    if (start === 'enter') progress.typed = true;
+    else if (!(await typeAndSettle(req, progress))) return { outcome: 'failed' };
     // A dialog that opened meanwhile would take this Enter as its answer.
-    if (!mayType(req)) return 'stopped';
+    if (!mayType(req)) return { outcome: 'stopped' };
+    let seen = start === 'enter';
+    if (start === 'type') {
+      const shown = await screen.untilShown(req);
+      if ('outcome' in shown) return shown;
+      if (!mayType(req)) return { outcome: 'stopped' };
+      seen = shown.seen;
+    }
     const slash = !mayConfirmSubmit(text, true);
     const needle = slash && deps.tapOutput ? unknownCommandNeedle(text) : null;
     const watch = needle ? watchUnknownCommand(terminalId, needle) : null;
@@ -472,21 +532,28 @@ export function createPromptSubmitter(deps: PromptSubmitDeps): PromptSubmitter {
     } finally {
       if (!entered) watch?.stop();
     }
-    if (!entered) return 'failed';
+    if (!entered) return { outcome: 'failed' };
     const enterAt = Date.now();
-    if (!slash) return confirm(req, enterAt);
-    if (!watch) return 'unconfirmed';
-    const heard = await watch.wait();
+    if (!slash) return start === 'blind' ? { outcome: await confirm(req, enterAt) } : screen.confirm(req, enterAt, seen);
+    if (watch) {
+      const heard = await watch.wait();
+      progress.settledMs = Date.now() - enterAt;
+      progress.hookSeen = heard === 'hook';
+      if (heard === 'unknown') return { outcome: 'unknown-command' };
+      if (heard === 'hook') return { outcome: 'unconfirmed' };
+    }
+    if (start === 'blind') return { outcome: 'unconfirmed' };
+    const end = await screen.confirmSlash(req, enterAt);
     progress.settledMs = Date.now() - enterAt;
-    progress.hookSeen = heard === 'hook';
-    return heard === 'unknown' ? 'unknown-command' : 'unconfirmed';
+    return end;
   }
 
   /**
    * May a prompt go after `previous` has finished? Only when the input box is
    * known to be empty: the previous one was taken, typed nothing, or was a slash
    * command. Text left behind by one that stopped or gave up would be sent along
-   * with this one. Waits at most PREVIOUS_PROMPT_WAIT_MS.
+   * with this one, unless the box can be read and cleared (screen.beforeTyping).
+   * Waits at most PREVIOUS_PROMPT_WAIT_MS.
    */
   async function mayFollow(terminalId: string, previous: Slot): Promise<boolean> {
     const before = await within(previous.done, PREVIOUS_PROMPT_WAIT_MS);
@@ -494,7 +561,8 @@ export function createPromptSubmitter(deps: PromptSubmitDeps): PromptSubmitter {
       log.info('prompt', `Prompt for ${terminalId.slice(0, 12)} dropped: the one before it is still in progress`);
       return false;
     }
-    return before.outcome === 'submitted' || before.outcome === 'unconfirmed' || before.outcome === 'unknown-command' || !before.typed;
+    return before.outcome === 'submitted' || before.outcome === 'unconfirmed' || before.outcome === 'unknown-command' || !before.typed
+      || (!!deps.look && !!deps.clearInput);
   }
 
   function leave(terminalId: string, slot: Slot): void {
@@ -514,21 +582,26 @@ export function createPromptSubmitter(deps: PromptSubmitDeps): PromptSubmitter {
     const previous = line[line.length - 1];
     lines.set(terminalId, [...line, slot]);
     const progress: Progress = { typed: false, settledMs: 0, hookSeen: false };
-    let outcome: PromptOutcome = 'failed';
+    let result: PromptResult = { outcome: 'failed', typed: false };
     try {
-      outcome = previous && !(await mayFollow(terminalId, previous)) ? 'stopped' : await run(req, progress);
-      const level = outcome === 'failed' || outcome === 'gave-up' ? 'warn' : outcome === 'stopped' || outcome === 'unknown-command' ? 'info' : 'debug';
-      log[level]('prompt', `Prompt for ${terminalId.slice(0, 12)} (${req.mode}): ${outcome}`);
-      return { outcome, typed: progress.typed };
+      const end: End = previous && !(await mayFollow(terminalId, previous)) ? { outcome: 'stopped' } : await run(req, progress);
+      const why = end.why ?? (end.outcome === 'stopped' && DIALOG_STATUSES.has(current(req)?.status ?? '') ? 'question' : undefined);
+      result = { outcome: end.outcome, typed: progress.typed, ...(why ? { why } : {}) };
+      const level = result.outcome === 'failed' || result.outcome === 'gave-up' ? 'warn' : result.outcome === 'stopped' || result.outcome === 'unknown-command' ? 'info' : 'debug';
+      log[level]('prompt', `Prompt for ${terminalId.slice(0, 12)} (${req.mode}): ${result.outcome}${why ? `, ${why}` : ''}`);
+      return result;
+    } catch (err: unknown) {
+      result = { outcome: 'failed', typed: progress.typed };
+      throw err;
     } finally {
-      const result = { outcome, typed: progress.typed };
-      if (outcome === 'unconfirmed' && !progress.hookSeen) {
+      const ended = result;
+      if (ended.outcome === 'unconfirmed' && !progress.hookSeen) {
         // A slash command fires no UserPromptSubmit and may still be running (a /clear's
         // SessionStart hooks): the next prompt waits for its first hook, or SLASH_SETTLE_MS
         // from the Enter (the time spent listening for an "unknown command" counts toward it).
-        void nextHookOr(terminalId, Math.max(0, SLASH_SETTLE_MS - progress.settledMs)).then(() => { slot.release(result); leave(terminalId, slot); });
+        void nextHookOr(terminalId, Math.max(0, SLASH_SETTLE_MS - progress.settledMs)).then(() => { slot.release(ended); leave(terminalId, slot); });
       } else {
-        slot.release(result);
+        slot.release(ended);
         leave(terminalId, slot);
       }
     }

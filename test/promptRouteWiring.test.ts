@@ -21,6 +21,7 @@ vi.mock('../server/db.js', () => ({
 const pty = vi.hoisted(() => ({
   terminals: new Set<string>(),
   fg: new Map<string, string>(),
+  screens: new Map<string, unknown>(),
   write: vi.fn(),
 }));
 vi.mock('../server/sshManager.js', async (importOriginal) => {
@@ -34,6 +35,7 @@ vi.mock('../server/sshManager.js', async (importOriginal) => {
     getTerminalSessionId: () => null,
     isOpsTerminal: () => false,
     getForegroundProcess: (id: string) => pty.fg.get(id) ?? null,
+    readTerminalScreenCells: async (id: string) => pty.screens.get(id) ?? null,
   };
 });
 
@@ -61,6 +63,7 @@ vi.mock('../server/queueImages.js', async (importOriginal) => {
 import express from 'express';
 import { createServer, type Server } from 'http';
 import { createPhoneProfile } from '../server/mobile/phoneProfile.js';
+import { agentScreen } from './helpers/agentScreens.js';
 
 let tmp = '';
 let project = '';
@@ -132,6 +135,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   pty.write.mockClear();
+  pty.screens.clear();
   pty.fg.set(T_SHARED, 'claude');
   pty.fg.set(T_HIDDEN, 'claude');
   presence.releaseAllControls('phone-w');
@@ -241,6 +245,44 @@ describe('the prompt route on the live server', () => {
     await vi.waitFor(() => expect(writesTo(T_SHARED)).toEqual(['\x1b', 'stop and do this', '\r']), { timeout: 3_000 });
     hook('UserPromptSubmit', SHARED, T_SHARED, { prompt: 'stop and do this' });
   });
+
+  // Dec 24 2026: a question no hook reports (which account should this session use?) took AASC's Enters as its answer.
+  it('types nothing into a question that only the screen shows', async () => {
+    hook('Stop', SHARED, T_SHARED);
+    pty.screens.set(T_SHARED, agentScreen('claude-question'));
+    const res = await prompt(SHARED, { text: 'go on' });
+    expect(res.status).toBe(202);
+    await vi.waitFor(async () => expect(await stateOf(SHARED, res.key)).toBe('stopped'), { timeout: 2_000 });
+    expect(writesTo(T_SHARED)).toEqual([]);
+  });
+
+  it('goes by the clock for a CLI whose screen it has no samples of', async () => {
+    hook('Stop', SHARED, T_SHARED);
+    pty.fg.set(T_SHARED, 'opencode');
+    pty.screens.set(T_SHARED, agentScreen('claude-question'));
+    expect((await prompt(SHARED, { text: 'to another CLI' })).status).toBe(202);
+    await vi.waitFor(() => expect(writesTo(T_SHARED)).toEqual(['to another CLI', '\r']), { timeout: 3_000 });
+    hook('UserPromptSubmit', SHARED, T_SHARED, { prompt: 'to another CLI' });
+    hook('Stop', SHARED, T_SHARED);
+  });
+
+  // The route, a voice call and a central's notices each had a sender of their own, and could type into each other.
+  it('two senders at once take turns: the phone’s message waits for the voice call’s', async () => {
+    const { createServerPromptSubmitter } = await import('../server/promptWiring.js');
+    const voice = createServerPromptSubmitter();
+    expect(createServerPromptSubmitter()).toBe(voice);
+    const spoken = voice.submit({ sessionId: SHARED, terminalId: T_SHARED, text: 'spoken line', mode: 'now' });
+    const res = await prompt(SHARED, { text: 'typed on the phone' });
+    expect(res.status).toBe(202);
+    await vi.waitFor(() => expect(writesTo(T_SHARED)).toEqual(['spoken line', '\r']), { timeout: 3_000 });
+    hook('UserPromptSubmit', SHARED, T_SHARED, { prompt: 'spoken line' });
+    await expect(spoken).resolves.toEqual({ outcome: 'submitted', typed: true });
+    hook('Stop', SHARED, T_SHARED);
+    await vi.waitFor(() => expect(writesTo(T_SHARED)).toEqual(['spoken line', '\r', 'typed on the phone', '\r']), { timeout: 3_000 });
+    hook('UserPromptSubmit', SHARED, T_SHARED, { prompt: 'typed on the phone' });
+    hook('Stop', SHARED, T_SHARED);
+  });
+
   it('un-sharing the session mid-send stops the Enter retries', async () => {
     hook('Stop', SHARED, T_SHARED); // waiting for a prompt: a swallowed Enter is retried
     const res = await prompt(SHARED, { text: 'until it is hidden' });

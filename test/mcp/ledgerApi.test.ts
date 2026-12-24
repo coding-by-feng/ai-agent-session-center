@@ -100,10 +100,14 @@ describe('promptOutcome', () => {
       'GET /sessions/w1/prompt/k-hands-1': envelope({ key: 'k-hands-1', state: 'stopped', stoppedBy: 'hands-off' }),
       'GET /sessions/w1/prompt/k-person-1': envelope({ key: 'k-person-1', state: 'stopped', stoppedBy: 'person' }),
       'GET /sessions/w1/prompt/k-odd-1': envelope({ key: 'k-odd-1', state: 'stopped', stoppedBy: 'a gremlin' }),
+      'GET /sessions/w1/prompt/k-asked-1': envelope({ key: 'k-asked-1', state: 'stopped', why: 'question' }),
+      'GET /sessions/w1/prompt/k-odd-2': envelope({ key: 'k-odd-2', state: 'gave-up', why: 'a gremlin' }),
     });
 
     expect(await deps.promptOutcome('w1', 'k-hands-1', 'c1')).toEqual({ state: 'stopped', stoppedBy: 'hands-off' });
     expect(await deps.promptOutcome('w1', 'k-person-1', 'c1')).toEqual({ state: 'stopped', stoppedBy: 'person' });
+    expect(await deps.promptOutcome('w1', 'k-asked-1', 'c1')).toEqual({ state: 'stopped', why: 'question' });
+    expect(await deps.promptOutcome('w1', 'k-odd-2', 'c1')).toEqual({ state: 'gave-up' });
     expect(await deps.promptOutcome('w1', 'k-odd-1', 'c1')).toEqual({ state: 'stopped' });
   });
 

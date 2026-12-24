@@ -3,6 +3,7 @@
 
 import type { Session } from '../../src/types/session.js';
 import { EVENT_TYPES } from '../constants.js';
+import type { PromptProblem } from '../promptSubmit.js';
 import { MAX_WAIT_MS } from './events.js';
 import type { CreateTaskInput, PromptOutcomeView, TaskRecord, TaskState } from './ledgerTypes.js';
 import { ToolError } from './types.js';
@@ -125,6 +126,19 @@ export function waitUntil<T>(
   });
 }
 
+/** What a terminal showed when a prompt wasn't sent, in a central's words. */
+const PROBLEM_WORDS: Readonly<Record<PromptProblem, string>> = {
+  question: 'A question or menu is open in its terminal, so AASC pressed nothing: the person answers it first.',
+  'in-box': 'The text is still in the session’s input box, unsent.',
+  'not-shown': 'The text never showed in the session’s input box.',
+};
+
+/** The route's `why`, or null for none, or for one this version doesn't know. */
+export const promptProblemOf = (why: unknown): PromptProblem | null =>
+  (typeof why === 'string' && Object.hasOwn(PROBLEM_WORDS, why) ? why as PromptProblem : null);
+
+export const problemWords = (why: PromptProblem): string => PROBLEM_WORDS[why];
+
 /** Why the prompt route stopped a send, as the task's error and its history note. */
 export function stoppedWords(view: PromptOutcomeView): { error: string; note: string } {
   if (view.stoppedBy === 'hands-off') {
@@ -133,7 +147,8 @@ export function stoppedWords(view: PromptOutcomeView): { error: string; note: st
   if (view.stoppedBy === 'person') {
     return { error: 'A person took over the session before AASC finished typing the prompt.', note: 'a person took over' };
   }
-  return { error: `The session never took the prompt (${view.state}).`, note: `the prompt was not taken (${view.state})` };
+  const why = view.why ? ` ${problemWords(view.why)}` : '';
+  return { error: `The session never took the prompt (${view.state}).${why}`, note: `the prompt was not taken (${view.why ?? view.state})` };
 }
 
 // ---------------------------------------------------------------------------
