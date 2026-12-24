@@ -335,35 +335,6 @@ describe('SessionsScreen', () => {
     });
   });
 
-  describe('Recent 10 ↔ 20 (Nov 18 2026)', () => {
-    const busy = () => new Map(Array.from({ length: 12 }, (_, i) => {
-      const id = `r${i}`;
-      return [id, session(id, `Busy ${i}`, 'working', { promptHistory: [{ text: 'go', timestamp: NOW - (i + 1) * 60_000 }] as never })];
-    }));
-
-    it('lists 10 until asked, then 20, and remembers it on this phone', async () => {
-      const user = userEvent.setup();
-      localStorage.setItem('aasc.phoneSessionsGroup', 'room');
-      useRoomStore.setState({ rooms: [] });
-      useSessionStore.setState({ sessions: busy() });
-      const { unmount } = render(<SessionsScreen />);
-      expect(screen.getByRole('heading', { level: 2, name: /^Recent/ }).textContent).toBe('Recent · 10');
-      await user.click(screen.getByRole('button', { name: 'Show the 20 most recent' }));
-      expect(screen.getByRole('heading', { level: 2, name: /^Recent/ }).textContent).toBe('Recent · 12');
-      expect(localStorage.getItem('aasc.phone.recentExpanded')).toBe('20');
-      expect(screen.getByRole('button', { name: 'Show only the 10 most recent' })).toHaveAttribute('aria-pressed', 'true');
-      unmount();
-      render(<SessionsScreen />);
-      expect(screen.getByRole('heading', { level: 2, name: /^Recent/ }).textContent).toBe('Recent · 12');
-    });
-
-    it('has no toggle when 10 or fewer qualify', () => {
-      localStorage.setItem('aasc.phoneSessionsGroup', 'room');
-      render(<SessionsScreen />);
-      expect(screen.queryByRole('button', { name: /most recent$/ })).toBeNull();
-    });
-  });
-
   it('renames from the long-press menu, never saving an untouched name', async () => {
     const user = userEvent.setup();
     const setTitle = vi.spyOn(useSessionStore.getState(), 'setSessionTitle');
@@ -387,8 +358,8 @@ describe('SessionsScreen', () => {
       render(<SessionsScreen />);
       expect(screen.getByRole('button', { name: 'By room' })).toBeTruthy();
       expect(screen.getByRole('button', { name: 'More actions' })).toBeTruthy();
-      // Recent first, as the desktop rail's RECENT frame (s1 and s2 have a turn running).
-      expect(headings()).toEqual(['Recent · 2', 'Mobile · 2', 'Backend · 1', 'No room · 1']);
+      // Active now first, as the desktop rail's frame (s1 and s2 have a turn running).
+      expect(headings()).toEqual(['Active now · 2', 'Mobile · 2', 'Backend · 1', 'No room · 1']);
       // Not a choice this phone made: nothing is saved until it picks one.
       expect(localStorage.getItem('aasc.phoneSessionsGroup')).toBeNull();
     });
@@ -457,7 +428,7 @@ describe('SessionsScreen', () => {
     render(<SessionsScreen />);
     await user.click(screen.getByRole('button', { name: 'By status' }));
     await user.click(within(await screen.findByRole('dialog', { name: 'Group sessions by' })).getByRole('button', { name: /^Room/ }));
-    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Recent · 2', 'Mobile · 2', 'Backend · 1', 'Spare · 0', 'No room · 1']);
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Active now · 2', 'Mobile · 2', 'Backend · 1', 'Spare · 0', 'No room · 1']);
     expect(screen.getByText(/No sessions\. Hold a session’s ≡/)).toBeTruthy();
   });
 
@@ -515,12 +486,12 @@ describe('SessionsScreen', () => {
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
-    describe('Recent, the desktop rail\'s built-in frame (Oct 20 2026)', () => {
+    describe('Active now, the desktop rail\'s built-in frame (Oct 20 2026)', () => {
       beforeEach(() => useUiStore.setState({ recentRoomCollapsed: false }));
 
-      it('comes first: the sessions with a turn running or work in the last 30 min, each also in its own room', () => {
+      it('comes first: the sessions working or waiting for you, each also in its own room', () => {
         render(<SessionsScreen />);
-        expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Recent · 2', 'Mobile · 2', 'Backend · 1', 'No room · 1']);
+        expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Active now · 2', 'Mobile · 2', 'Backend · 1', 'No room · 1']);
         expect(names(screen.getByTestId('room-group-recent'))).toEqual(['s1', 's2']);
         expect(names(screen.getByTestId('room-group-r1'))).toEqual(['s1', 's3']);
         expect(names(screen.getByTestId('room-group-r2'))).toEqual(['s2']);
@@ -536,13 +507,13 @@ describe('SessionsScreen', () => {
         expect(within(screen.getByTestId('room-group-r1')).getByTestId('session-grip-s1')).toBeTruthy();
       });
 
-      it('folds with the desktop\'s own Recent flag, on this device', async () => {
+      it('folds with the desktop\'s own flag, on this device', async () => {
         const user = userEvent.setup();
         render(<SessionsScreen />);
-        await user.click(screen.getByRole('button', { name: /^Recent, 2 sessions/ }));
+        await user.click(screen.getByRole('button', { name: /^Active now, 2 sessions/ }));
         expect(useUiStore.getState().recentRoomCollapsed).toBe(true);
         expect(within(screen.getByTestId('room-group-recent')).queryByTestId('session-row-s1')).toBeNull();
-        expect(screen.getByRole('button', { name: /^Recent, 2 sessions.*folded/ }).getAttribute('aria-expanded')).toBe('false');
+        expect(screen.getByRole('button', { name: /^Active now, 2 sessions.*folded/ }).getAttribute('aria-expanded')).toBe('false');
         expect(within(screen.getByTestId('room-group-r1')).getByTestId('session-row-s1')).toBeTruthy();
       });
 
@@ -550,7 +521,7 @@ describe('SessionsScreen', () => {
         localStorage.setItem('aasc.phoneSessionsGroup', 'status');
         render(<SessionsScreen />);
         expect(screen.queryByTestId('room-group-recent')).toBeNull();
-        expect(screen.queryByRole('heading', { name: /^Recent/ })).toBeNull();
+        expect(screen.queryByRole('heading', { name: /^Active now/ })).toBeNull();
       });
 
       // The desktop card's Alert ring, on the phone (Nov 24 2026): Alert on and it needs you or finished unseen.
@@ -577,7 +548,7 @@ describe('SessionsScreen', () => {
           return screen.findByRole('menu');
         };
 
-        it('is offered on Recent\'s copy only, and hides it from Recent while it stays in its room', { timeout: 30_000 }, async () => {
+        it('is offered on Active now\'s copy only, and hides it there while it stays in its room', { timeout: 30_000 }, async () => {
           const user = userEvent.setup();
           render(<SessionsScreen />);
           const roomMenu = await menuOf(screen.getByTestId('room-group-r1'), 's1');
@@ -590,7 +561,7 @@ describe('SessionsScreen', () => {
           expect(names(screen.getByTestId('room-group-r1'))).toEqual(['s1', 's3']);
         });
 
-        it('swipes to Put down in Mute\'s place on Recent rows; Mute stays on room rows', () => {
+        it('swipes to Put down in Mute\'s place on Active now rows; Mute stays on room rows', () => {
           render(<SessionsScreen />);
           const recentRow = within(screen.getByTestId('room-group-recent')).getByTestId('session-row-s2').closest('li')!;
           const roomRow = within(screen.getByTestId('room-group-r2')).getByTestId('session-row-s2').closest('li')!;
@@ -600,7 +571,7 @@ describe('SessionsScreen', () => {
           expect(swipeLabels(roomRow)).toEqual(expect.arrayContaining(['Mute']));
         });
 
-        it('keeps Recent with its Put back chip while all are put down, and puts each back from the sheet', { timeout: 30_000 }, async () => {
+        it('keeps Active now with its Put back chip while all are put down, and puts each back from the sheet', { timeout: 30_000 }, async () => {
           const user = userEvent.setup();
           act(() => {
             useRecentPutDownStore.getState().putDownSession('s1');
@@ -611,15 +582,15 @@ describe('SessionsScreen', () => {
           expect(within(recent).queryAllByTestId(/^session-row-/)).toHaveLength(0);
           expect(within(recent).getByText('All put down for today.')).toBeTruthy();
 
-          await user.click(within(recent).getByRole('button', { name: '2 put down from Recent today' }));
-          const sheet = await screen.findByRole('dialog', { name: 'Put back in Recent' });
-          await user.click(within(sheet).getByRole('button', { name: 'Put Approve me back in Recent' }));
+          await user.click(within(recent).getByRole('button', { name: '2 put down from Active now today' }));
+          const sheet = await screen.findByRole('dialog', { name: 'Put back in Active now' });
+          await user.click(within(sheet).getByRole('button', { name: 'Put Approve me back in Active now' }));
           expect(names(screen.getByTestId('room-group-recent'))).toEqual(['s1']);
 
-          await user.click(within(screen.getByTestId('room-group-recent')).getByRole('button', { name: '1 put down from Recent today' }));
-          await user.click(within(await screen.findByRole('dialog', { name: 'Put back in Recent' })).getByRole('button', { name: 'Put Working one back in Recent' }));
+          await user.click(within(screen.getByTestId('room-group-recent')).getByRole('button', { name: '1 put down from Active now today' }));
+          await user.click(within(await screen.findByRole('dialog', { name: 'Put back in Active now' })).getByRole('button', { name: 'Put Working one back in Active now' }));
           expect(names(screen.getByTestId('room-group-recent'))).toEqual(['s1', 's2']);
-          expect(within(screen.getByTestId('room-group-recent')).queryByRole('button', { name: /put down from Recent today/ })).toBeNull();
+          expect(within(screen.getByTestId('room-group-recent')).queryByRole('button', { name: /put down from Active now today/ })).toBeNull();
         });
       });
     });
@@ -632,10 +603,10 @@ describe('SessionsScreen', () => {
       };
       beforeEach(() => useUiStore.setState({ pinnedRoomCollapsed: false, recentRoomCollapsed: false }));
 
-      it('comes before Recent with the pinned sessions, each also in its own room', () => {
+      it('comes before Active now with the pinned sessions, each also in its own room', () => {
         pinS3();
         render(<SessionsScreen />);
-        expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Pinned · 1', 'Recent · 2', 'Mobile · 2', 'Backend · 1', 'No room · 1']);
+        expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Pinned · 1', 'Active now · 2', 'Mobile · 2', 'Backend · 1', 'No room · 1']);
         expect(names(screen.getByTestId('room-group-pinned'))).toEqual(['s3']);
         expect(names(screen.getByTestId('room-group-r1'))).toContain('s3');
       });
@@ -671,7 +642,7 @@ describe('SessionsScreen', () => {
       it('comes first, before Pinned, with the central sessions, each also in its own room', () => {
         centralS3();
         render(<SessionsScreen />);
-        expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Central · 1', 'Pinned · 1', 'Recent · 2', 'Mobile · 2', 'Backend · 1', 'No room · 1']);
+        expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Central · 1', 'Pinned · 1', 'Active now · 2', 'Mobile · 2', 'Backend · 1', 'No room · 1']);
         expect(names(screen.getByTestId('room-group-central'))).toEqual(['s3']);
         expect(names(screen.getByTestId('room-group-r1'))).toContain('s3');
       });
@@ -702,7 +673,7 @@ describe('SessionsScreen', () => {
       expect(toggle.getAttribute('aria-expanded')).toBe('true');
       await user.click(toggle);
       expect(screen.getByRole('button', { name: /^Mobile, 2 sessions, folded/ }).getAttribute('aria-expanded')).toBe('false');
-      // The room folds; s1 is still listed in Recent, which is not this room.
+      // The room folds; s1 is still listed in Active now, which is not this room.
       const inMobile = () => within(screen.getByTestId('room-group-r1'));
       expect(inMobile().queryByTestId('session-row-s1')).toBeNull();
       expect(within(screen.getByTestId('room-group-recent')).getByTestId('session-row-s1')).toBeTruthy();
@@ -722,7 +693,7 @@ describe('SessionsScreen', () => {
       await user.click(within(menu).getByRole('button', { name: 'Move down' }));
       await waitFor(() => expect(opBodies()).toEqual([{ type: 'reorder', roomIds: ['r2', 'r1'] }]));
       // The accepted reorder shows here at once; the 3D slots stay as they were.
-      await waitFor(() => expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Recent · 2', 'Backend · 1', 'Mobile · 2', 'No room · 1']));
+      await waitFor(() => expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Active now · 2', 'Backend · 1', 'Mobile · 2', 'No room · 1']));
       expect(useRoomStore.getState().rooms.map((r) => r.roomIndex)).toEqual([0, 1]);
     });
 

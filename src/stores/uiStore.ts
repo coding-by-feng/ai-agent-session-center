@@ -121,22 +121,17 @@ interface UiState {
    *  the content. Only takes effect when navPosition === 'left' && !maximized.
    *  Persisted to localStorage['nav-rail-collapsed']. */
   navRailCollapsed: boolean;
-  /** Is the rail's built-in RECENT frame folded? That frame is not a Room, so
+  /** Is the rail's built-in ACTIVE NOW frame folded? That frame is not a Room, so
    *  this cannot live on room.collapsed. Persisted to
    *  localStorage['recent-room-collapsed']. */
   recentRoomCollapsed: boolean;
-  /** The desktop rail's RECENT shows 20 (the default since Nov 18 2026) rather than 10; its header toggle
-   *  flips it. Persisted to localStorage['recent-room-limit'] as '20' / '10'. */
-  recentRoomExpanded: boolean;
-  /** RECENT's order (Dec 18 2026): last work first, or newest created first. Same sessions either way. */
+  /** ACTIVE NOW's order (Dec 18 2026): last work first, or newest created first. Same sessions either way. */
   recentRoomOrder: RecentOrder;
   /** Is the PINNED frame folded? Persisted to localStorage['pinned-room-collapsed']. */
   pinnedRoomCollapsed: boolean;
-  /** Rail PINNED / RECENT as one flat list instead of cards under room rows (Dec 22 2026). Each frame's
-   *  header icon flips its own. Persisted to localStorage['pinned-room-flat'] / ['recent-room-flat'] as '1' / '0'.
-   *  PINNED starts flat (Dec 22 2026, nothing stored = flat); RECENT starts grouped by room. */
+  /** The rail's PINNED as one flat list (the default) instead of cards under room rows (Dec 22 2026). Persisted to
+   *  localStorage['pinned-room-flat'] as '1' / '0'. */
   pinnedRoomFlat: boolean;
-  recentRoomFlat: boolean;
   /** Is the CENTRAL frame (every central session, server/mcp) folded?
    *  Persisted to localStorage['central-room-collapsed']. */
   centralRoomCollapsed: boolean;
@@ -152,8 +147,8 @@ interface UiState {
    *  frames are not Rooms, so there is no room.collapsed to keep this on.
    *  Persisted to localStorage['collapsed-projects'] as a JSON array. */
   collapsedProjects: Set<string>;
-  /** Folded room / sub-room rows inside the rail's PINNED and RECENT frames (Dec 19 2026), as `pinned:<roomId>` /
-   *  `recent:<roomId>` (`ungrouped` for that row). Apart from the rooms' own frame folds. This device only:
+  /** Folded room / sub-room rows inside the PINNED frame (Dec 19 2026), as `pinned:<roomId>`
+   *  (`ungrouped` for that row). Apart from the rooms' own frame folds. This device only:
    *  localStorage['frame-group-folds'] as a JSON array. */
   frameGroupFolds: Set<string>;
   /** Project frames' order, by `projectKey`, once one was dragged or ▲▼-moved (Dec 3 2026);
@@ -228,12 +223,10 @@ interface UiState {
   toggleMaximized: () => void;
   setNavRailCollapsed: (on: boolean) => void;
   toggleNavRailCollapsed: () => void;
-  toggleRecentRoomExpanded: () => void;
   toggleRecentRoomOrder: () => void;
   toggleRecentRoomCollapsed: () => void;
   togglePinnedRoomCollapsed: () => void;
   togglePinnedRoomFlat: () => void;
-  toggleRecentRoomFlat: () => void;
   toggleCentralRoomCollapsed: () => void;
   openSessionJump: () => void;
   closeSessionJump: () => void;
@@ -348,19 +341,7 @@ function saveFlag(key: string, on: boolean): void {
   }
 }
 
-/** RECENT's 20 ↔ 10 choice. Anything but a stored '10' is 20. The key replaced the unreleased
- *  'recent-room-expanded' (Nov 18 2026), so a fold to 10 saved while trying that toggle can't hide the new default. */
-const RECENT_ROOM_LIMIT_KEY = 'recent-room-limit';
-
-function loadRecentRoomExpanded(): boolean {
-  try {
-    return localStorage.getItem(RECENT_ROOM_LIMIT_KEY) !== '10';
-  } catch {
-    return true;
-  }
-}
-
-/** RECENT's order: anything but a stored 'created' is Active. */
+/** ACTIVE NOW's order: anything but a stored 'created' is Active. */
 const RECENT_ROOM_ORDER_KEY = 'recent-room-order';
 
 function loadRecentRoomOrder(): RecentOrder {
@@ -374,14 +355,6 @@ function loadRecentRoomOrder(): RecentOrder {
 function saveRecentRoomOrder(order: RecentOrder): void {
   try {
     localStorage.setItem(RECENT_ROOM_ORDER_KEY, order);
-  } catch {
-    /* ignore */
-  }
-}
-
-function saveRecentRoomExpanded(expanded: boolean): void {
-  try {
-    localStorage.setItem(RECENT_ROOM_LIMIT_KEY, expanded ? '20' : '10');
   } catch {
     /* ignore */
   }
@@ -547,11 +520,9 @@ export const useUiStore = create<UiState>((set) => ({
   maximized: false,
   navRailCollapsed: loadNavRailCollapsed(),
   recentRoomCollapsed: loadFlag('recent-room-collapsed'),
-  recentRoomExpanded: loadRecentRoomExpanded(),
   recentRoomOrder: loadRecentRoomOrder(),
   pinnedRoomCollapsed: loadFlag('pinned-room-collapsed'),
   pinnedRoomFlat: loadFlagOn('pinned-room-flat'),
-  recentRoomFlat: loadFlag('recent-room-flat'),
   centralRoomCollapsed: loadFlag('central-room-collapsed'),
   sessionJumpOpen: false,
   sessionSortMode: loadSessionSortMode(),
@@ -667,12 +638,6 @@ export const useUiStore = create<UiState>((set) => ({
       saveRecentRoomOrder(next);
       return { recentRoomOrder: next };
     }),
-  toggleRecentRoomExpanded: () =>
-    set((s) => {
-      const next = !s.recentRoomExpanded;
-      saveRecentRoomExpanded(next);
-      return { recentRoomExpanded: next };
-    }),
   togglePinnedRoomCollapsed: () =>
     set((s) => {
       const next = !s.pinnedRoomCollapsed;
@@ -684,12 +649,6 @@ export const useUiStore = create<UiState>((set) => ({
       const next = !s.pinnedRoomFlat;
       saveFlag('pinned-room-flat', next);
       return { pinnedRoomFlat: next };
-    }),
-  toggleRecentRoomFlat: () =>
-    set((s) => {
-      const next = !s.recentRoomFlat;
-      saveFlag('recent-room-flat', next);
-      return { recentRoomFlat: next };
     }),
   toggleCentralRoomCollapsed: () =>
     set((s) => {

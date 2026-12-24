@@ -1,6 +1,6 @@
 /**
  * @module sessionStrip
- * What the session strip lists and in what order: the frames (PINNED, RECENT,
+ * What the session strip lists and in what order: the frames (PINNED, ACTIVE NOW,
  * rooms, projects) and the loose cards between them, for each of the three views
  * (Rooms / Projects / Recent activity). Pure; the store-reading half is
  * hooks/useSessionStrip.ts.
@@ -23,17 +23,17 @@ export type StripItem =
   // `sub`: a sub-room's frame (Dec 14 2026), drawn right after its parent's and indented; it takes no part in room
   // reordering (it follows its parent). `subtreeCount`: a parent's sessions plus its sub-rooms' (what its header counts).
   | { type: 'room'; room: Room; sessions: Session[]; color: string; sub?: boolean; subtreeCount?: number; depth?: number }
-  // The built-in RECENT frame. Not a Room: nothing stores it, and it is not
+  // The built-in ACTIVE NOW frame. Not a Room: nothing stores it, and it is not
   // part of room reordering (only type 'room' is).
   | { type: 'recent'; sessions: Session[] }
   // The built-in PINNED frame: every pinned session, worked out from the pin
-  // flag. Not a Room either, for the same reasons as RECENT.
+  // flag. Not a Room either, for the same reasons as ACTIVE NOW.
   | { type: 'pinned'; sessions: Session[] }
   // The built-in CENTRAL frame: every central session (server/mcp), worked out
-  // from the card's `central` marker. Not a Room either, for RECENT's reasons.
+  // from the card's `central` marker. Not a Room either, for ACTIVE NOW's reasons.
   | { type: 'central'; sessions: Session[] }
   // One project's frame (Projects view). Worked out from the sessions' paths,
-  // so, like RECENT, it is not a Room and takes no part in room reordering.
+  // so, like ACTIVE NOW, it is not a Room and takes no part in room reordering.
   | { type: 'project'; group: ProjectGroup; color: string };
 
 /**
@@ -99,7 +99,7 @@ export interface StripItemsInput {
   all: Session[];
   rooms: readonly Room[];
   mode: SessionSortMode;
-  /** The RECENT frame's ids in order (Rooms and Projects views; empty for none). */
+  /** The ACTIVE NOW frame's ids in order (Rooms and Projects views; empty for none). */
   recentIds: readonly string[];
   /** Rooms view: list this sub-room though it has no session (under a parent that shows). The desktop strip asks for
    *  it unless a search or the room filter hides it (Dec 15 2026); the phone lists every empty room itself. */
@@ -114,7 +114,7 @@ export interface StripItemsInput {
   keepCentral?: boolean;
   /** The central that holds the global seat: first in CENTRAL. */
   globalSeatId?: string;
-  /** Draw RECENT even when it lists nothing: sessions are put down from it today and its header puts them back
+  /** Draw ACTIVE NOW even when it lists nothing: sessions are put down from it today and its header puts them back
    *  (Nov 23 2026). */
   keepRecent?: boolean;
   /** Projects view: the frames' saved order by key (uiStore `projectOrder`); unmoved ones follow alphabetically. */
@@ -122,7 +122,7 @@ export interface StripItemsInput {
 }
 
 /**
- * The PINNED then RECENT frames, for the Rooms and Projects views. PINNED is in
+ * The PINNED then ACTIVE NOW frames, for the Rooms and Projects views. PINNED is in
  * strip order (the cards' numbers). Each session in them also stays in its own
  * room or project frame below, and both take from `filtered`, so the room filter
  * narrows them too.
@@ -166,7 +166,7 @@ export function centralCard(sessions: Iterable<Session>, centralId: string): Ses
  * all over a recency-ranked list.
  *
  * The Projects view swaps the room frames for one frame per project directory,
- * under the same PINNED and RECENT frames (Oct 28 2026; not CENTRAL). Rooms draw
+ * under the same PINNED and ACTIVE NOW frames (Oct 28 2026; not CENTRAL). Rooms draw
  * no frames there, though the room filter still narrows `filtered` first. A
  * session with no project path follows the frames as a plain card, like a
  * room-less one does.
@@ -198,7 +198,7 @@ export function buildStripItems({
   const items: StripItem[] = [];
 
   // CENTRAL goes first: the sessions that steer the others. Like PINNED and
-  // RECENT, its sessions stay in their own rooms below and the room filter narrows it.
+  // ACTIVE NOW, its sessions stay in their own rooms below and the room filter narrows it.
   if (showCentral) {
     // The global seat, then the Agenda session, then the rest in the strip's order.
     const rank = (s: Session): number =>
@@ -251,7 +251,7 @@ export function buildStripItems({
 
 /**
  * The sessions in the order the list shows them, each once: the order the
- * phone's swipe walks. CENTRAL, PINNED and RECENT are skipped (their sessions are listed
+ * phone's swipe walks. CENTRAL, PINNED and ACTIVE NOW are skipped (their sessions are listed
  * again in their own rooms, which is where they stay put); a folded frame still counts, since
  * folding hides cards, not sessions.
  */

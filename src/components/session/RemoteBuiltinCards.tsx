@@ -1,7 +1,8 @@
 /**
- * RemoteBuiltinCards — other computers' sessions inside this window's PINNED and RECENT frames (plan Part B, decision
- * D2, Dec 19 2026): a session pinned on its own computer shows under Pinned here, and one opened here lately under
- * Recent, each naming its computer. A click shows it in this window's panel, as its computer frame's card does.
+ * RemoteBuiltinCards — other computers' sessions inside this window's built-in frames (plan Part B, decision D2, Dec 19
+ * 2026), each naming its computer. RemotePinnedCards: the ones pinned on their own computer, under Pinned here. Active
+ * now draws its own with RemoteBuiltinCard (SessionSwitcher mixes them in). A click shows the session in this window's
+ * panel, as its computer frame's card does.
  *
  *   PINNED ┌ ● Build fix   ┐ ┌ ● Release notes · Mac mini ┐
  *
@@ -24,29 +25,20 @@ interface Card {
   status: string;
 }
 
-export default function RemoteBuiltinCards({ kind, vertical = false }: { kind: 'pinned' | 'recent'; vertical?: boolean }) {
+export default function RemotePinnedCards({ vertical = false }: { vertical?: boolean }) {
   const byComputer = useComputerControlStore((s) => s.byComputer);
   const computers = useRemoteChecksStore((s) => s.computers);
-  const recent = useRemoteViewStore((s) => s.recent);
 
   const cards = useMemo((): Card[] => {
     const nameOf = (id: string) => computers.find((c) => c.id === id)?.name ?? 'Another computer';
-    if (kind === 'pinned') {
-      return Object.entries(byComputer).flatMap(([computerId, control]) =>
-        Object.values(control.rows)
-          .filter((row) => row.pinned)
-          .map((row) => ({ computerId, computerName: nameOf(computerId), sessionId: row.id, title: row.title, status: row.status })));
-    }
-    return recent.flatMap((view) => {
-      const row = byComputer[view.computerId]?.rows[view.sessionId];
-      // A session no longer shared there leaves Recent too.
-      if (byComputer[view.computerId] && !row) return [];
-      return [{ computerId: view.computerId, computerName: view.computerName, sessionId: view.sessionId, title: row?.title ?? 'Session', status: row?.status ?? 'unknown' }];
-    });
-  }, [kind, byComputer, computers, recent]);
+    return Object.entries(byComputer).flatMap(([computerId, control]) =>
+      Object.values(control.rows)
+        .filter((row) => row.pinned)
+        .map((row) => ({ computerId, computerName: nameOf(computerId), sessionId: row.id, title: row.title, status: row.status })));
+  }, [byComputer, computers]);
 
   return cards.map((card) => (
-    <RemoteBuiltinCard key={`${card.computerId}:${card.sessionId}`} card={card} kind={kind} vertical={vertical} />
+    <RemoteBuiltinCard key={`${card.computerId}:${card.sessionId}`} card={card} kind="pinned" vertical={vertical} />
   ));
 }
 

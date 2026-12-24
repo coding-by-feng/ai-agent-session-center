@@ -84,11 +84,11 @@ export default function SessionTabCard({
   roomPath?: { room: Room; parent?: Room; label: string } | null;
   /** The session this panel is showing — listed like the rest, marked apart. */
   isCurrent?: boolean;
-  /** This card is a built-in frame's (PINNED, RECENT) second listing of the
+  /** This card is a built-in frame's (PINNED, ACTIVE NOW) second listing of the
    *  session. It looks the same, but leaves aria-current to the copy in the
    *  session's own room: one list should announce one current item. */
   isCopy?: boolean;
-  /** A RECENT copy: shows Put down (hides it from RECENT for the rest of today). */
+  /** An ACTIVE NOW copy: shows Put down (hides it from ACTIVE NOW for the rest of today). */
   canPutDown?: boolean;
   /** May be dragged into a room's frame (useSessionRoomDrop). */
   canDrag?: boolean;
@@ -397,7 +397,7 @@ export default function SessionTabCard({
   const canKill = session.status !== 'ended';
   const pinLabel = session.pinned ? 'Unpin session' : 'Pin session';
 
-  // RECENT's Put down (Nov 24 2026) and Kill: their own buttons BESIDE the card's, never inside it (a button may not
+  // ACTIVE NOW's Put down (Nov 24 2026) and Kill: their own buttons BESIDE the card's, never inside it (a button may not
   // hold a button, and the card's peek would open over this hint). The host is the card's box: absolute, so showing
   // a control on hover or focus moves nothing in the row before a click lands.
   return (
@@ -416,7 +416,7 @@ export default function SessionTabCard({
             type="button"
             className={styles.sessionTabPutDown}
             onClick={handlePutDownClick}
-            aria-label="Put down from Recent for today"
+            aria-label="Put down from Active now for today"
           >
             <PutDownIcon />
           </button>

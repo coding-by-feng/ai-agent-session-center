@@ -54,6 +54,7 @@ import { useUiStore } from '@/stores/uiStore';
 import { useCentralSessionsShown } from '@/stores/centralFeatureStore';
 import { useRecentPutDownStore } from '@/stores/recentPutDownStore';
 import { putDownToday } from '@/lib/recentPutDown';
+import { isActiveNow } from '@/lib/activeNow';
 import { isAlerting } from '@/lib/alertNotify';
 import { sessionAlertOf } from '@/lib/sessionAlertLevel';
 import { PutDownIcon } from '@/components/session/PutDownIcon';
@@ -173,20 +174,17 @@ function ComputerButton() {
 interface RoomGrouping {
   collapsed: ReadonlySet<string>;
   onToggleRoom: (roomId: string) => void;
-  /** The built-in Central, Pinned and Recent groups' folds: the desktop's own flags, on this device. */
+  /** The built-in Central, Pinned and Active now groups' folds: the desktop's own flags, on this device. */
   centralCollapsed: boolean;
   onToggleCentral: () => void;
   recentCollapsed: boolean;
   onToggleRecent: () => void;
-  /** Recent lists 20, not 10 (this phone's ⌄⌄; the desktop keeps its own choice). */
-  recentExpanded: boolean;
-  onToggleRecentLimit: () => void;
-  /** The live sessions put down from Recent today (Nov 24 2026): the header's Put back chip lists them. */
+  /** The sessions put down from Active now today (Nov 24 2026): the header's Put back chip lists them. */
   recentPutDown: readonly Session[];
   pinnedCollapsed: boolean;
   onTogglePinned: () => void;
-  /** Dec 19 2026 (plan D7): Pinned and Recent list their copies under room rows, each row folding on this device
-   *  (`pinned:<key>` / `recent:<key>`, the desktop rail's keys), and Recent's order switch. */
+  /** Dec 19 2026 (plan D7): Pinned and Active now list their copies under room rows, each row folding on this device
+   *  (`pinned:<key>` / `recent:<key>`, the desktop rail's keys), and Active now's order switch. */
   roomList: readonly Room[];
   frameFolds: ReadonlySet<string>;
   onToggleFrameFold: (key: string) => void;
@@ -222,7 +220,7 @@ interface GroupProps {
   now: number;
   folded: boolean;
   onToggleFold: () => void;
-  /** `inRecent`: the row is Recent's copy, which alone offers Put down (as on the desktop). */
+  /** `inRecent`: the row is Active now's copy, which alone offers Put down (as on the desktop). */
   rowProps: (session: Session, inRecent: boolean) => { swipeActions: SwipeAction[]; menuItems: ContextMenuItem[]; alerting: boolean };
   onOpen: (session: Session) => void;
   /** Set when grouped by room. */
@@ -231,12 +229,6 @@ interface GroupProps {
   projects?: ProjectFrames;
   /** A project group's ＋: a new session in its folder, as the desktop's project frames offer. */
   onNewHere?: (dir: string) => void;
-}
-
-/** This phone's Recent limit: '20' or '10' (absent = 10). The desktop's own key is separate. */
-const RECENT_EXPANDED_KEY = 'aasc.phone.recentExpanded';
-function readRecentExpanded(): boolean {
-  try { return localStorage.getItem(RECENT_EXPANDED_KEY) === '20'; } catch { return false; }
 }
 
 /** "Move up / down in Pinned" for a pinned row, leaving out a step past either end. */
@@ -281,7 +273,6 @@ function GroupSection({ group, foldable, groupBy, now, folded, onToggleFold, row
       count={count}
       collapsed={frameFolded}
       onToggle={rooms.onToggleRecent}
-      limit={group.recentHasMore ? { expanded: rooms.recentExpanded, onToggle: rooms.onToggleRecentLimit } : undefined}
       order={{ value: rooms.recentOrder, onToggle: rooms.onToggleRecentOrder }}
       putDown={rooms.recentPutDown}
     />
@@ -363,10 +354,10 @@ function GroupSection({ group, foldable, groupBy, now, folded, onToggleFold, row
             {...rowProps(s, group.kind === 'recent')}
           />
         );
-        if (!rooms || (group.kind !== 'pinned' && group.kind !== 'recent')) return group.sessions.map(rowFor);
-        // Dec 19 2026 (plan D7): under their room rows, as the desktop rail's PINNED and RECENT.
+        if (!rooms || (group.kind !== 'pinned')) return group.sessions.map(rowFor);
+        // Dec 19 2026 (plan D7): under their room rows, as the desktop rail's PINNED can be.
         const frame = group.kind;
-        const rows = groupByRoom(group.sessions, rooms.roomList, frame === 'pinned' ? 'rooms' : 'first');
+        const rows = groupByRoom(group.sessions, rooms.roomList);
         return foldGroups(rows, (key) => rooms.frameFolds.has(`${frame}:${key}`)).map((g) => (
           <Fragment key={g.key}>
             <li className={roomStyles.frameRoomRow} data-depth={g.depth || undefined}>
@@ -475,28 +466,19 @@ export default function SessionsScreen() {
   }, []);
 
   const showCentral = useCentralSessionsShown();
-  // Recent's 10 ↔ 20 on this phone (Nov 18 2026): 10 until asked, so the rooms stay near the top.
-  const [recentExpanded, setRecentExpanded] = useState(readRecentExpanded);
-  const toggleRecentLimit = useCallback(() => {
-    setRecentExpanded((was) => {
-      const next = !was;
-      try { localStorage.setItem(RECENT_EXPANDED_KEY, next ? '20' : '10'); } catch { /* lasts until reload */ }
-      return next;
-    });
-  }, []);
   // Put down (Nov 24 2026): this device's list, the desktop's rules (recentPutDown.ts); the clock brings them back at midnight.
   const putDownState = useRecentPutDownStore((st) => st.putDown);
   const putDownIds = useMemo(() => putDownToday(putDownState, now), [putDownState, now]);
   const recentPutDown = useMemo(
     () => putDownIds.flatMap((id) => {
       const s = sessions.get(id);
-      return s && s.status !== 'ended' && !s.isFloating ? [s] : [];
+      return s && !s.isFloating && isActiveNow(s) ? [s] : [];
     }),
     [putDownIds, sessions],
   );
   const groups = useMemo(
-    () => groupSessions({ sessions: sessions.values(), groupBy, filter, query, rooms, reads, now, showCentral, projectOrder, recentExpanded, recentOrder, putDown: putDownIds }),
-    [sessions, groupBy, filter, query, rooms, reads, now, showCentral, projectOrder, recentExpanded, recentOrder, putDownIds],
+    () => groupSessions({ sessions: sessions.values(), groupBy, filter, query, rooms, reads, now, showCentral, projectOrder, recentOrder, putDown: putDownIds }),
+    [sessions, groupBy, filter, query, rooms, reads, now, showCentral, projectOrder, recentOrder, putDownIds],
   );
   // What the live sessions said and did, for a search (the desktop's ⇧⌘F search, Oct 20 2026).
   const contentHits = useMemo(() => {
@@ -565,7 +547,7 @@ export default function SessionsScreen() {
   const rowProps = useCallback((s: Session, inRecent: boolean) => {
     const id = s.sessionId;
     const unread = isUnreadFinish(s, reads);
-    // Recent's copy swipes to Put down in Mute's place (Nov 24 2026): still three actions, and Mute stays in the menu.
+    // Active now's copy swipes to Put down in Mute's place (Nov 24 2026): still three actions, and Mute stays in the menu.
     const swipeActions: SwipeAction[] = [
       // Dec 19 2026 (plan D2): a last answer that asks to proceed swipes to Proceed first.
       ...(proceedShown(s) ? [{ id: 'proceed', label: 'Proceed', tone: 'accent' as const, onAction: () => void proceedNow(id) }] : []),
@@ -583,7 +565,7 @@ export default function SessionsScreen() {
       ...(callOne ? [{ id: 'call', label: 'Call this session', icon: <PhoneCallIcon />, disabledReason: sessionCallBlocker(s) ?? undefined, onSelect: () => window.location.assign(callOne) }] : []),
       { id: 'read', label: 'Mark read', disabledReason: unread ? undefined : 'Nothing new since you read it.', onSelect: () => markRead(s) },
       { id: 'mute', label: s.muted ? 'Turn notifications on' : 'Mute notifications', icon: <SpeakerIcon />, onSelect: () => setNotifications(s, !!s.muted) },
-      // Out of Recent until midnight; it stays in its room (the desktop's RECENT put-down, Nov 24 2026).
+      // Out of Active now until midnight; it stays in its room (the desktop's ACTIVE NOW put-down, Nov 24 2026).
       ...(inRecent ? [{ id: 'put-down', label: 'Put down for today', icon: <PutDownIcon size={20} />, onSelect: () => putDownSession(id) }] : []),
       // The desktop's PINNED frame and respawn (Nov 2 2026; AASC-50 had kept a phone from pinning).
       { id: 'pin', label: s.pinned ? 'Unpin' : 'Pin', icon: <PinIcon />, onSelect: () => void setPinned(s, !s.pinned) },
@@ -677,8 +659,6 @@ export default function SessionsScreen() {
     onToggleCentral: toggleCentral,
     recentCollapsed,
     onToggleRecent: toggleRecent,
-    recentExpanded,
-    onToggleRecentLimit: toggleRecentLimit,
     recentPutDown,
     pinnedCollapsed,
     onTogglePinned: togglePinned,
@@ -696,7 +676,7 @@ export default function SessionsScreen() {
     registerGroup: sessionDrag.registerGroup,
     gripFor: sessionDrag.gripFor,
     sessionDrag: sessionDrag.drag,
-  } : undefined), [byRoom, collapsedRooms, centralCollapsed, toggleCentral, recentCollapsed, toggleRecent, recentExpanded, toggleRecentLimit, recentPutDown, pinnedCollapsed, togglePinned, roomsListed, frameGroupFolds, toggleFrameGroupFold, recentOrder, toggleRecentOrder, toggleRoom, frameDrag.onPointerDown, frameDrag.draggingId, frameDrag.shifts,
+  } : undefined), [byRoom, collapsedRooms, centralCollapsed, toggleCentral, recentCollapsed, toggleRecent, recentPutDown, pinnedCollapsed, togglePinned, roomsListed, frameGroupFolds, toggleFrameGroupFold, recentOrder, toggleRecentOrder, toggleRoom, frameDrag.onPointerDown, frameDrag.draggingId, frameDrag.shifts,
     registerFrameEl, sessionDrag.registerGroup, sessionDrag.gripFor, sessionDrag.drag]);
 
   const projectFrames = useMemo<ProjectFrames | undefined>(() => (byProject ? {

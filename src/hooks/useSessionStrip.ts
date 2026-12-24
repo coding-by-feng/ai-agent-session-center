@@ -1,6 +1,6 @@
 /**
  * useSessionStrip — the session list the strip shows, read from the stores:
- * the numbered order, the room filter, the PINNED and RECENT frames and the
+ * the numbered order, the room filter, the PINNED and ACTIVE NOW frames and the
  * frames of the chosen view (lib/sessionStrip.ts). Desktop only: SessionSwitcher
  * is the one caller (the classic phone drawer went in AASC-48), and PINNED
  * (`showPinned`) is the desktop strip's. The phone app's Sessions list calls
@@ -17,7 +17,8 @@ import { useMcpStore } from '@/stores/mcpStore';
 import { useCentralSessionsShown } from '@/stores/centralFeatureStore';
 import { detectCli } from '@/lib/cliDetect';
 import { isListedSession, numberedSessions, sortSessionsByActivity } from '@/lib/sessionSort';
-import { orderRecent, pickRecentSessions, RECENT_EXPANDED_LIMIT, RECENT_LIMIT, RECENT_TICK_MS, type RecentOrder } from '@/lib/recentSessions';
+import { RECENT_TICK_MS, type RecentOrder } from '@/lib/recentSessions';
+import { isActiveNow, pickActiveNow } from '@/lib/activeNow';
 import { buildStripItems, filterByRooms, filterBySearch, type StripItem } from '@/lib/sessionStrip';
 import { ancestorsOf } from '@/lib/roomTree';
 import { filterByProjects } from '@/lib/railTags';
@@ -29,18 +30,17 @@ import { nextCompletionAttention } from '@/lib/sessionAttention';
 import type { Session } from '@/types';
 
 /**
- * The RECENT frame's session ids, newest work first. Only listed sessions: an AI popup
+ * The Active now frame's session ids. Only listed sessions: an AI popup
  * (`isFloating`) belongs to its popup, and listing it left a card behind after the popup
  * was closed, until the CLI's SessionEnd arrived.
  */
 export function recentRailIds(
-  sessions: ReadonlyMap<string, Session>, now: number, limit = RECENT_LIMIT, putDown: readonly string[] = [],
+  sessions: ReadonlyMap<string, Session>, now: number, putDown: readonly string[] = [],
   order: RecentOrder = 'active',
 ): string[] {
-  // A session put down today (recentPutDown.ts) is left out before the cut, so the next most recent takes its slot.
+  // Put down today (recentPutDown.ts): out of this frame, still in its room.
   const listed = [...sessions.values()].filter((s) => isListedSession(s) && !putDown.includes(s.sessionId));
-  // The order (Dec 18 2026) only re-sorts the cut: the same sessions are listed either way.
-  return orderRecent(pickRecentSessions(listed, now, limit), order).map((s) => s.sessionId);
+  return pickActiveNow(listed, now, order).map((s) => s.sessionId);
 }
 
 const NO_PROJECT_KEYS: ReadonlySet<string> = new Set();
@@ -64,9 +64,7 @@ export interface SessionStrip {
   searching: boolean;
   /** The frames and loose cards, in the order they are drawn. */
   items: StripItem[];
-  /** More than `RECENT_LIMIT` sessions qualify for RECENT: its 10 ↔ 20 toggle has something to show. */
-  recentHasMore: boolean;
-  /** Live sessions put down from RECENT today, in the order they were put down (its header's Put back list). */
+  /** Sessions put down from Active now today that would be in it, in the order they were put down (its header's Put back list). */
   recentPutDown: Session[];
 }
 
@@ -81,7 +79,6 @@ export function useSessionStrip(
   // The rail tag cloud's project filter is Full only: Lite has no chip to clear a saved one with.
   const storedProjectKeys = useUiStore((s) => s.selectedProjectKeys);
   const selectedProjectKeys = IS_LITE ? NO_PROJECT_KEYS : storedProjectKeys;
-  const recentExpanded = useUiStore((s) => s.recentRoomExpanded);
   const recentOrder = useUiStore((s) => s.recentRoomOrder);
   // No CENTRAL frame while central sessions are off (centralFeatureStore).
   const showCentral = useCentralSessionsShown();
@@ -147,37 +144,29 @@ export function useSessionStrip(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionsSignature, currentSessionId, sortByActivity]);
 
-  // ---- Built-in RECENT frame (Rooms and Projects views: each session is also listed in its own room or project) ----
-  // Membership depends on the clock as well as on updates: a session leaves
-  // RECENT when it has been quiet for the whole window, and no update arrives
-  // to say so. The tick re-checks once a minute.
+  // ---- Built-in Active now frame (Rooms and Projects views: each session is also listed in its own room or project) ----
+  // Membership depends on the clock too (background work and a compaction age out, a put-down ends at midnight), and no
+  // update arrives to say so. The tick re-checks once a minute.
   const [recentNow, setRecentNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setRecentNow(Date.now()), RECENT_TICK_MS);
     return () => clearInterval(timer);
   }, []);
-  // The RECENT ids in order, as one string. It is rebuilt from the fresh
+  // The ids in order, as one string. It is rebuilt from the fresh
   // `sessions` on every update and tick, but it only changes when a session
   // joins, leaves or moves, so everything downstream stays put otherwise.
-  // 10, or 20 after the frame's toggle. Picked with the real limit, never sliced from the 20: the
-  // list is ordered pinned-first after the cut, so its first 10 are not the 10 newest.
   // Sessions put down today stay out; the minute tick also brings them back at midnight.
   const putDownState = useRecentPutDownStore((s) => s.putDown);
   const putDownIds = useMemo(() => putDownToday(putDownState, recentNow), [putDownState, recentNow]);
-  const { recentIdsKey, recentHasMore } = useMemo(() => {
-    if (sessionSortMode === 'activity') return { recentIdsKey: '', recentHasMore: false };
-    const wide = recentRailIds(sessions, recentNow, RECENT_EXPANDED_LIMIT, putDownIds);
-    const hasMore = wide.length > RECENT_LIMIT;
-    const ids = recentExpanded || !hasMore ? wide : recentRailIds(sessions, recentNow, RECENT_LIMIT, putDownIds);
-    // Re-sorted after the cut: `wide` decided hasMore in its own (Active) order.
-    const ordered = recentOrder === 'created' ? recentRailIds(sessions, recentNow, ids.length, putDownIds, 'created') : ids;
-    return { recentIdsKey: ordered.join('\n'), recentHasMore: hasMore };
-  }, [sessions, sessionSortMode, recentNow, recentExpanded, recentOrder, putDownIds]);
-  // The put-down sessions still live and listed, for RECENT's Put back list.
+  const recentIdsKey = useMemo(
+    () => (sessionSortMode === 'activity' ? '' : recentRailIds(sessions, recentNow, putDownIds, recentOrder).join('\n')),
+    [sessions, sessionSortMode, recentNow, recentOrder, putDownIds],
+  );
+  // The put-down sessions that would be listed, for ACTIVE NOW's Put back list.
   const recentPutDown = useMemo(
     () => putDownIds.flatMap((id) => {
       const s = sessions.get(id);
-      return s && isListedSession(s) && s.status !== 'ended' ? [s] : [];
+      return s && isListedSession(s) && isActiveNow(s) ? [s] : [];
     }),
     [sessions, putDownIds],
   );
@@ -202,7 +191,7 @@ export function useSessionStrip(
   );
 
   // Then the search box, on top of the room filter. A search lists each match
-  // once: CENTRAL, PINNED and RECENT only repeat cards that are in a room below.
+  // once: CENTRAL, PINNED and ACTIVE NOW only repeat cards that are in a room below.
   const labels = useLabelStore((s) => s.labels);
   const searching = searchQuery.trim() !== '';
   const matchedSessions = useMemo(
@@ -220,7 +209,7 @@ export function useSessionStrip(
       rooms,
       mode: sessionSortMode,
       recentIds: recentIdsKey && !searching ? recentIdsKey.split('\n') : [],
-      // PINNED has no hide toggle since Dec 16 2026 (a hidden frame looked lost); it folds, like RECENT.
+      // PINNED has no hide toggle since Dec 16 2026 (a hidden frame looked lost); it folds, like ACTIVE NOW.
       showPinned: !searching,
       showCentral: showCentral && !searching,
       keepCentral: seatsOffered && !searching,
@@ -236,7 +225,7 @@ export function useSessionStrip(
 
   return {
     sortedSessions, sessionIndexMap, currentIndex, activeSessionIds, availableRooms,
-    filteredSessions, matchedSessions, searching, items, recentHasMore, recentPutDown,
+    filteredSessions, matchedSessions, searching, items, recentPutDown,
   };
 }
 

@@ -1,15 +1,12 @@
 /**
- * builtinFrameGroups — the PINNED and RECENT frames grouped by room (Dec 19 2026).
+ * builtinFrameGroups — the PINNED frame grouped by room (Dec 19 2026).
  *
- * Both frames list second copies of sessions that also sit in their own room frames. In the left rail they now show
+ * It lists second copies of sessions that also sit in their own room frames. In the left rail it can show
  * those copies under their room, with sub-rooms nested one level, and "Ungrouped" last, so a card no longer needs
  * its own room path line. Two levels at most: a deeper sub-room's cards join their level-1 ancestor's group, which
  * keeps the 213px rail readable.
  *
- * - `order: 'rooms'` (PINNED): groups follow the room list (the same order as the room frames below them).
- * - `order: 'first'` (RECENT): groups follow their first card in the frame's own order, so the room with the newest
- *   session stays on top.
- * Cards keep the frame's order inside each group. Pure: no store, no React.
+ * Groups follow the room list (the same order as the room frames below them). Cards keep the frame's order inside each group. Pure: no store, no React.
  */
 import { ancestorsOf, type TreeRoom } from './roomTree';
 import { roomColor } from './roomColor';
@@ -42,7 +39,7 @@ const nameOf = (r: GroupRoom) => (typeof r.name === 'string' && r.name.trim() ? 
  * holding no card itself still gets a row when a sub-room under it does, so the nesting reads.
  */
 export function groupByRoom<S extends { sessionId: string }, R extends GroupRoom>(
-  sessions: readonly S[], rooms: readonly R[], order: 'rooms' | 'first',
+  sessions: readonly S[], rooms: readonly R[],
 ): FrameCardGroup<S, R>[] {
   const roomOf = new Map<string, R>();
   for (const room of rooms) for (const id of Array.isArray(room.sessionIds) ? room.sessionIds : []) if (!roomOf.has(id)) roomOf.set(id, room);
@@ -76,14 +73,14 @@ export function groupByRoom<S extends { sessionId: string }, R extends GroupRoom
 
   const listRank = new Map(rooms.map((r, i) => [r.id, i]));
   const byList = (a: string, b: string) => (listRank.get(a) ?? 0) - (listRank.get(b) ?? 0);
-  const orderedTops = order === 'rooms' ? [...topOrder].sort(byList) : topOrder;
+  const orderedTops = [...topOrder].sort(byList);
 
   const out: FrameCardGroup<S, R>[] = [];
   for (const topId of orderedTops) {
     const t = tops.get(topId)!;
     const color = roomColor(t.room);
     out.push({ key: t.room.id, room: t.room, depth: 0, label: nameOf(t.room), color, sessions: t.own });
-    const kids = order === 'rooms' ? [...t.childOrder].sort(byList) : t.childOrder;
+    const kids = [...t.childOrder].sort(byList);
     for (const kid of kids) {
       const c = t.children.get(kid)!;
       out.push({ key: c.room.id, room: c.room, depth: 1, label: nameOf(c.room), color: c.room.color ?? color, sessions: c.sessions });

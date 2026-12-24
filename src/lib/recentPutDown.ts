@@ -1,8 +1,8 @@
 /**
  * @module recentPutDown
- * RECENT's "Put down" (Nov 23 2026): a session put down leaves the rail's RECENT frame for the rest of the local
- * day, even if it works again, and its slot goes to the next most recent session. "Put back" returns it. It hides
- * RECENT's copy only: the session is never paused or changed, and it stays in its own room. Kept per device
+ * ACTIVE NOW's "Put down" (Nov 23 2026): a session put down leaves the rail's ACTIVE NOW frame for the rest of the local
+ * day, even if it works again. "Put back" returns it. It hides
+ * ACTIVE NOW's copy only: the session is never paused or changed, and it stays in its own room. Kept per device
  * (stores/recentPutDownStore.ts); a new day reads as nothing put down.
  */
 
@@ -31,7 +31,7 @@ export function putDown(state: PutDownState, id: string, now: number): PutDownSt
   return { day: dayKey(now), ids: today.includes(id) ? today : [...today, id] };
 }
 
-/** `id` back in RECENT. */
+/** `id` back in ACTIVE NOW. */
 export function putBack(state: PutDownState, id: string, now: number): PutDownState {
   return { day: dayKey(now), ids: putDownToday(state, now).filter((x) => x !== id) };
 }

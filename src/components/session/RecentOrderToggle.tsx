@@ -1,5 +1,5 @@
 /**
- * RecentOrderToggle — RECENT's order toggle (Dec 18 2026): Active (last work first, the default) ↔ Created
+ * RecentOrderToggle — ACTIVE NOW's order toggle (Dec 18 2026): Active (last work first, the default) ↔ Created
  * (newest session first, `orderRecent`). Same sessions either way; Created holds the cards still while they work.
  * Remembered in the ui store (`recentRoomOrder`).
  */

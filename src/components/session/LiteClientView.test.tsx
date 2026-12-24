@@ -46,7 +46,15 @@ describe('Lite Client session shell', () => {
     expect(screen.getByText('Terminal a')).toBeTruthy();
     expect(localStorage.getItem('lite-client-last-session')).toBe('a');
     expect(screen.getByText('Pinned')).toBeTruthy();
-    expect(screen.getByText('Recent')).toBeTruthy();
+    expect(screen.queryByText('Active now')).toBeNull();
+  });
+
+  it('lists the sessions working or waiting for you under Active now', () => {
+    useSessionStore.setState({ sessions: new Map([['a', { ...session('a'), status: 'working' as const }], ['c', session('c')]]) });
+    render(<LiteClientView />);
+    const active = screen.getByText('Active now').closest('details')!;
+    expect(within(active).getByRole('button', { name: 'a' })).toBeTruthy();
+    expect(within(active).queryByRole('button', { name: 'c' })).toBeNull();
   });
 
   it('opens creation even with no sessions and preserves pending selection until the server responds', () => {

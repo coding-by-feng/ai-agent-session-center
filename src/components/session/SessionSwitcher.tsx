@@ -10,7 +10,7 @@ import { useRemoteViewStore } from '@/stores/remoteViewStore';
 import { useRoomStore } from '@/stores/roomStore';
 import { roomsInListOrder } from '@/lib/roomOrder';
 import { useT } from '@/stores/languageStore';
-import { RECENT_LIMIT } from '@/lib/recentSessions';
+import { isActiveStatus } from '@/lib/activeNow';
 import { SESSION_SEARCH_FOCUS_EVENT, stripSessionOrder } from '@/lib/sessionStrip';
 import SearchInput from '@/components/ui/SearchInput';
 import { useCompletionAttention, useSessionStrip } from '@/hooks/useSessionStrip';
@@ -100,7 +100,7 @@ export default function SessionSwitcher({
   // The room filter, the view switch, the status legend, density, dock and
   // maximize live in one labelled View menu (SessionViewMenu, AASC-11).
 
-  // The list itself (numbers, room filter, RECENT, the view's frames) is
+  // The list itself (numbers, room filter, ACTIVE NOW, the view's frames) is
   // useSessionStrip.
   // The search box above the list (Nov 9 2026): narrows the cards as you type.
   const [stripQuery, setStripQuery] = useState('');
@@ -116,7 +116,6 @@ export default function SessionSwitcher({
     matchedSessions,
     searching,
     items: localItems,
-    recentHasMore: localHasMore,
     recentPutDown,
   } = useSessionStrip(sessions, currentSession.sessionId, stripQuery);
 
@@ -133,17 +132,18 @@ export default function SessionSwitcher({
   );
   const showLocalSessions = showsLocal(computerFilter);
 
-  // In the default activity order a computer is part of the row, not a separate group.
-  // Keep the explicit Created view: a remote summary has no creation timestamp.
+  // Active now lists other computers' sessions too, each naming its computer. By created, they follow this computer's: a
+  // remote summary has no creation time.
   const mixedRecent = useMemo(() => {
-    if (computerFilter !== 'all' || searching || recentRoomOrder !== 'active') return null;
-    const peers = frameSwitchItems(remoteFrames).filter(({ session }) =>
-      session.status !== 'ended' && (session.lastActivityAt || ['working', 'prompting', 'input', 'approval'].includes(session.status)));
+    if (computerFilter !== 'all' || searching) return null;
+    const peers = frameSwitchItems(remoteFrames).filter(({ session }) => isActiveStatus(session.status));
     if (!peers.length) return null;
-    const local = localItems.find((item) => item.type === 'recent')?.sessions ?? [];
-    return orderSwitchItems([...local.map((session) => ({ kind: 'local' as const, session })), ...peers], Number.MAX_SAFE_INTEGER);
+    const own = (localItems.find((item) => item.type === 'recent')?.sessions ?? [])
+      .map((session) => ({ kind: 'local' as const, session }));
+    return recentRoomOrder === 'created'
+      ? [...own, ...orderSwitchItems(peers, Number.MAX_SAFE_INTEGER)]
+      : orderSwitchItems([...own, ...peers], Number.MAX_SAFE_INTEGER);
   }, [computerFilter, searching, recentRoomOrder, remoteFrames, localItems]);
-  const recentHasMore = localHasMore || (mixedRecent?.length ?? 0) > RECENT_LIMIT;
   const tabRenderItems = useMemo(() => {
     if (!mixedRecent || localItems.some((item) => item.type === 'recent')) return localItems;
     const items = [...localItems];
@@ -171,7 +171,7 @@ export default function SessionSwitcher({
     searchInputRef.current?.select();
   }, [searchFocusRequest]);
 
-  // Dec 19 2026: in the rail PINNED and RECENT show their cards under their room (builtinFrameGroups.ts).
+  // Dec 19 2026: in the rail PINNED and ACTIVE NOW show their cards under their room (builtinFrameGroups.ts).
   const roomsListed = useMemo(() => roomsInListOrder(allRooms), [allRooms]);
   const drag = useRailDrag({ items: tabRenderItems, rooms: roomsListed, isVertical, searching });
 
@@ -350,9 +350,7 @@ export default function SessionSwitcher({
               currentId={currentSession.sessionId}
               indexOf={sessionIndexMap}
               attentionIds={attentionIds}
-              roomsListed={roomsListed}
               mixedRecent={mixedRecent}
-              recentHasMore={recentHasMore}
               recentPutDown={recentPutDown}
               computerFilter={computerFilter}
               searching={searching}

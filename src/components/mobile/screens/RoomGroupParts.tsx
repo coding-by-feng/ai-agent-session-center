@@ -33,7 +33,6 @@ import { requestRoomChange, useIsRoomWriter } from '@/lib/roomSync';
 import { reorderOpFor } from '@/lib/chat/roomsListModel';
 import { killSharedRoomSessions, roomKillSummary, sharedRoomTargets } from '@/lib/chat/phoneRoomKill';
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
-import { RECENT_EXPANDED_LIMIT, RECENT_LIMIT } from '@/lib/recentSessions';
 import { useRecentPutDownStore } from '@/stores/recentPutDownStore';
 import { PutDownIcon } from '@/components/session/PutDownIcon';
 import type { RoomOp, Session } from '@/types';
@@ -209,32 +208,28 @@ export function ProjectGroupHeader({ projectKey, title, count, color, collapsed,
 }
 
 /**
- * The built-in Recent group's header (By room, Oct 20 2026): the desktop rail's
- * RECENT frame. It folds like a room but is not one, so no ≡ and no ⋯; its clock
+ * The built-in Active now group's header (By room, Oct 20 2026): the desktop rail's
+ * ACTIVE NOW frame. It folds like a room but is not one, so no ≡ and no ⋯; its clock
  * sits where ≡ sits, so its chevron lines up with the rooms' chevrons.
  *
- * Put back (Nov 24 2026, the desktop's RECENT put-down on the phone): while any
+ * Put back (Nov 24 2026, the desktop's ACTIVE NOW put-down on the phone): while any
  * session is put down today, an eye-off + N chip opens a sheet that puts each back,
  * or all. The put-down list is this device's own (recentPutDownStore).
  */
-export function RecentGroupHeader({ count, collapsed, onToggle, limit, order, putDown = [] }: {
+export function RecentGroupHeader({ count, collapsed, onToggle, order, putDown = [] }: {
   count: number;
   collapsed: boolean;
   onToggle: () => void;
-  /** Dec 19 2026 (plan D7): Active (last work first) or Created (newest first), the desktop's RECENT switch. */
+  /** Dec 19 2026 (plan D7): Active (last work first) or Created (newest first), the desktop's ACTIVE NOW switch. */
   order?: { value: 'active' | 'created'; onToggle: () => void };
-  /** The 10 ↔ 20 toggle (Nov 18 2026), given only when more than 10 qualify; shown while open. */
-  limit?: { expanded: boolean; onToggle: () => void };
-  /** The live sessions put down from Recent today, newest put down last. */
+  /** The sessions put down from Active now today, newest put down last. */
   putDown?: readonly Session[];
 }) {
-  const shown = limit?.expanded ? RECENT_EXPANDED_LIMIT : RECENT_LIMIT;
-  const name = limit?.expanded ? `Show only the ${RECENT_LIMIT} most recent` : `Show the ${RECENT_EXPANDED_LIMIT} most recent`;
   const [sheetOpen, setSheetOpen] = useState(false);
   const putBack = useRecentPutDownStore((st) => st.putBackSession);
   const putBackAll = useRecentPutDownStore((st) => st.putBackAll);
   const downCount = putDown.length;
-  const chipName = `${downCount} put down from Recent today`;
+  const chipName = `${downCount} put down from Active now today`;
   // Closes on the last put-back, so the sheet never stays open over nothing.
   const back = (id: string) => {
     putBack(id);
@@ -243,12 +238,12 @@ export function RecentGroupHeader({ count, collapsed, onToggle, limit, order, pu
   return (
     <>
       <BuiltinGroupHeader
-        title="Recent"
+        title="Active now"
         icon={<ClockIcon />}
         count={count}
         collapsed={collapsed}
         onToggle={onToggle}
-        describe={`the ${shown} most recently active`}
+        describe="working or waiting for you"
       >
         {downCount > 0 && (
           <button
@@ -267,21 +262,16 @@ export function RecentGroupHeader({ count, collapsed, onToggle, limit, order, pu
             type="button"
             className={styles.orderChip}
             onClick={order.onToggle}
-            aria-label={order.value === 'created' ? 'Recent: newest created first. Sort by last work' : 'Recent: last work first. Sort by newest created'}
+            aria-label={order.value === 'created' ? 'Active now: newest created first. Sort by last work' : 'Active now: last work first. Sort by newest created'}
           >
             {order.value === 'created' ? 'Created' : 'Active'}
           </button>
         )}
-        {limit && !collapsed && (
-          <button type="button" className={styles.menuButton} onClick={limit.onToggle} aria-label={name} aria-pressed={limit.expanded}>
-            <RecentLimitGlyph expanded={limit.expanded} />
-          </button>
-        )}
       </BuiltinGroupHeader>
-      <Sheet open={sheetOpen && downCount > 0} onClose={() => setSheetOpen(false)} title="Put back in Recent" detents={FIT} testId="recent-put-back-sheet">
+      <Sheet open={sheetOpen && downCount > 0} onClose={() => setSheetOpen(false)} title="Put back in Active now" detents={FIT} testId="recent-put-back-sheet">
         <ListSection label="Put down today" footer="Put-down sessions stay in their rooms and come back at midnight.">
           {putDown.map((s) => (
-            <ListRow key={s.sessionId} title={sessionDisplayTitle(s)} value="Put back" ariaLabel={`Put ${sessionDisplayTitle(s)} back in Recent`} onClick={() => back(s.sessionId)} />
+            <ListRow key={s.sessionId} title={sessionDisplayTitle(s)} value="Put back" ariaLabel={`Put ${sessionDisplayTitle(s)} back in Active now`} onClick={() => back(s.sessionId)} />
           ))}
         </ListSection>
         {downCount > 1 && (
@@ -291,17 +281,6 @@ export function RecentGroupHeader({ count, collapsed, onToggle, limit, order, pu
         )}
       </Sheet>
     </>
-  );
-}
-
-/** ⌄⌄ offers more rows, ⌃⌃ fewer: stroked, so it reads apart from the solid fold chevron. */
-function RecentLimitGlyph({ expanded }: { expanded: boolean }) {
-  return (
-    <svg viewBox="0 0 12 12" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {expanded
-        ? <path d="M2.5 6.5 6 3l3.5 3.5M2.5 10 6 6.5 9.5 10" />
-        : <path d="M2.5 2 6 5.5 9.5 2M2.5 6.5 6 10l3.5-3.5" />}
-    </svg>
   );
 }
 
@@ -323,7 +302,7 @@ function BuiltinGroupHeader({ title, icon, count, collapsed, onToggle, describe,
   onToggle: () => void;
   /** What its sessions have in common, for the spoken name ("pinned"). */
   describe: string;
-  /** A control at the header's right end (Recent's 10 ↔ 20). */
+  /** A control at the header's right end (Active now's order). */
   children?: ReactNode;
 }) {
   return (

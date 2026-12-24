@@ -1,7 +1,7 @@
 /**
- * RecentPutDownMenu — RECENT's header chip for the sessions put down today (Nov 23 2026): eye-off + N, and a menu that
+ * RecentPutDownMenu — Active now's header chip for the sessions put down today (Nov 23 2026): eye-off + N, and a menu that
  * puts each back (or all). Shown only while one is put down. The shared Menu owns the placement (portaled, clamped
- * inside the viewport), the keyboard and outside clicks. Put down itself is the eye-off on each RECENT card.
+ * inside the viewport), the keyboard and outside clicks. Put down itself is the eye-off on each of its cards.
  */
 import Menu, { type MenuSection } from '@/components/ui/Menu';
 import Tooltip from '@/components/ui/Tooltip';
@@ -18,12 +18,12 @@ export default function RecentPutDownMenu({ sessions }: { sessions: readonly Ses
   const sections: MenuSection[] = [
     {
       id: 'put-back',
-      title: 'Put back in Recent',
+      title: 'Put back in Active now',
       items: sessions.map((s) => ({
         kind: 'action' as const,
         id: s.sessionId,
         label: s.title || s.projectName || '(untitled)',
-        hint: 'Show it in Recent again',
+        hint: 'Show it in Active now again',
         onSelect: () => putBack(s.sessionId),
       })),
     },
@@ -31,13 +31,13 @@ export default function RecentPutDownMenu({ sessions }: { sessions: readonly Ses
       ? [{ id: 'all', items: [{ kind: 'action' as const, id: 'all', label: 'Put all back', onSelect: putBackAll }] }]
       : []),
   ];
-  const name = `${count} put down from Recent today`;
+  const name = `${count} put down from Active now today`;
   // The shared Tooltip (Nov 24 2026), so the hint shows on keyboard focus too; opening the menu moves focus into
   // it, which closes the hint, as for every icon-button menu.
   return (
-    <Tooltip label={name} description="Click to put them back in Recent." placement="bottom">
+    <Tooltip label={name} description="Click to put them back in Active now." placement="bottom">
       <Menu
-        label="Put back in Recent"
+        label="Put back in Active now"
         triggerLabel={name}
         sections={sections}
         plainTrigger={{

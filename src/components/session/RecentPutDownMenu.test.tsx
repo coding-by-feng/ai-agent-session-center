@@ -25,7 +25,7 @@ describe('RecentPutDownMenu', () => {
 
   it('shows the count and puts one back', () => {
     render(<RecentPutDownMenu sessions={[s('a', 'Exmouth KRT'), s('b', 'AASC Codex')]} />);
-    const chip = screen.getByRole('button', { name: '2 put down from Recent today' });
+    const chip = screen.getByRole('button', { name: '2 put down from Active now today' });
     expect(chip.textContent).toBe('2');
     fireEvent.click(chip);
     fireEvent.click(screen.getByRole('menuitem', { name: /Exmouth KRT/ }));
@@ -34,7 +34,7 @@ describe('RecentPutDownMenu', () => {
 
   it('puts all back', () => {
     render(<RecentPutDownMenu sessions={[s('a', 'Exmouth KRT'), s('b', 'AASC Codex')]} />);
-    fireEvent.click(screen.getByRole('button', { name: /put down from Recent/ }));
+    fireEvent.click(screen.getByRole('button', { name: /put down from Active now/ }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Put all back' }));
     expect(today()).toEqual([]);
   });

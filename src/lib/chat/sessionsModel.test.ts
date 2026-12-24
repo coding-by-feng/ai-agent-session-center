@@ -225,16 +225,16 @@ describe('groupSessions', () => {
     const titles = (over: Partial<GroupInput>) => groupSessions(input(list, { groupBy: 'room', rooms, ...over }))
       .map((g) => `${g.title}:${g.sessions.length}`);
     // b is working, so it is also in Recent, first.
-    expect(titles({})).toEqual(['Recent:1', 'First:1', 'Empty:0', 'Third:1']);
+    expect(titles({})).toEqual(['Active now:1', 'First:1', 'Empty:0', 'Third:1']);
     const empty = groupSessions(input(list, { groupBy: 'room', rooms }))[2];
     expect(empty).toMatchObject({ key: 'room:empty', kind: 'room', room: { id: 'empty' } });
     expect(empty.color).toBeTruthy();
-    expect(titles({ filter: 'working' })).toEqual(['Recent:1', 'Third:1']);
+    expect(titles({ filter: 'working' })).toEqual(['Active now:1', 'Third:1']);
     expect(titles({ query: 'zzz' })).toEqual([]);
   });
 
-  // The desktop rail's built-in RECENT frame, by its own rules (recentSessions.ts).
-  describe('Recent, first when grouped by room', () => {
+  // The desktop rail's built-in Active now frame, by its own rules (activeNow.ts).
+  describe('Active now, first when grouped by room', () => {
     const MIN = 60_000;
     const N = T + 120 * MIN; // the clock: T itself is too early to count back 30 min from
     const prompted = (at: number) => ({ promptHistory: [{ text: 'go', timestamp: at }] }) as Partial<Session>;
@@ -249,79 +249,43 @@ describe('groupSessions', () => {
     ];
     const byRoom = (over: Partial<GroupInput> = {}) => groupSessions(input(list, { groupBy: 'room', rooms, now: N, ...over }));
 
-    it('lists the most recently worked live sessions, newest work first (Nov 26 2026: running turns first, pinned in place)', () => {
+    it('lists the sessions working or waiting for you, and no quiet one', () => {
       const recent = byRoom().find((g) => g.kind === 'recent')!;
-      expect(recent).toMatchObject({ key: 'recent', kind: 'recent', title: 'Recent' });
-      expect(recent.sessions.map((s) => s.sessionId)).toEqual(['run', 'loose', 'fresh', 'pin', 'quiet']);
+      expect(recent).toMatchObject({ key: 'recent', kind: 'recent', title: 'Active now' });
+      expect(recent.sessions.map((s) => s.sessionId)).toEqual(['run', 'loose']);
     });
 
     it('keeps each of them in its own room as well', () => {
       const groups = byRoom();
       expect(groups.map((g) => [g.title, g.sessions.map((s) => s.sessionId)])).toEqual([
         ['Pinned', ['pin']],
-        ['Recent', ['run', 'loose', 'fresh', 'pin', 'quiet']],
+        ['Active now', ['run', 'loose']],
         ['First', ['pin', 'run', 'fresh', 'quiet']], // the room's own order: pinned first
         ['No room', ['loose']],
       ]);
     });
 
-    it('keeps quiet sessions however long ago they worked, never an ended one (RECENT_LIMIT, Nov 2)', () => {
-      const later = byRoom({ now: N + 600 * MIN }).find((g) => g.kind === 'recent')!.sessions.map((s) => s.sessionId);
-      expect(later).toEqual(['run', 'loose', 'fresh', 'pin', 'quiet']);
-      expect(later).not.toContain('gone');
-    });
-
-    it('narrows with the filter and the search, and is left out when none is recent', () => {
+    it('narrows with the filter and the search, and is left out when none is active', () => {
       expect(byRoom({ filter: 'needs-you' })[0].sessions.map((s) => s.sessionId)).toEqual(['loose']);
-      expect(byRoom({ query: 'fresh' }).map((g) => g.title)).toEqual(['Recent', 'First']);
-      expect(byRoom({ query: 'quiet' }).map((g) => g.title)).toEqual(['Recent', 'First']);
+      expect(byRoom({ query: 'run' }).map((g) => g.title)).toEqual(['Active now', 'First']);
+      expect(byRoom({ query: 'quiet' }).map((g) => g.title)).toEqual(['First']);
       expect(byRoom({ query: 'gone' }).map((g) => g.title)).toEqual([]);
-    });
-
-    // The desktop's 10 ↔ 20 toggle on the phone (Nov 18 2026): 10 unless this phone asked for 20.
-    describe('10 or 20', () => {
-      const many = Array.from({ length: 14 }, (_, i) => mk(`s${String(i).padStart(2, '0')}`, { status: 'waiting', ...prompted(N - (i + 1) * MIN) }));
-      const recentOf = (over: Partial<GroupInput> = {}) =>
-        groupSessions(input(many, { groupBy: 'room', rooms: [], now: N, ...over })).find((g) => g.kind === 'recent')!;
-
-      it('lists 10 by default and says that more qualify', () => {
-        const recent = recentOf();
-        expect(recent.sessions).toHaveLength(10);
-        expect(recent.recentHasMore).toBe(true);
-      });
-
-      it('lists up to 20 once expanded', () => {
-        expect(recentOf({ recentExpanded: true }).sessions).toHaveLength(14);
-      });
-
-      it('has nothing more to offer when 10 or fewer qualify', () => {
-        expect(byRoom().find((g) => g.kind === 'recent')!.recentHasMore).toBe(false);
-      });
     });
 
     // The desktop rail's Put down, on the phone (Nov 24 2026): out of Recent for today, still in its room.
     describe('put down', () => {
-      it('leaves a put-down session out of Recent but keeps it in its room', () => {
-        const groups = byRoom({ putDown: ['fresh'] });
-        expect(groups.find((g) => g.kind === 'recent')!.sessions.map((s) => s.sessionId)).toEqual(['run', 'loose', 'pin', 'quiet']);
-        expect(groups.find((g) => g.title === 'First')!.sessions.map((s) => s.sessionId)).toContain('fresh');
+      it('leaves a put-down session out of Active now but keeps it in its room', () => {
+        const groups = byRoom({ putDown: ['run'] });
+        expect(groups.find((g) => g.kind === 'recent')!.sessions.map((s) => s.sessionId)).toEqual(['loose']);
+        expect(groups.find((g) => g.title === 'First')!.sessions.map((s) => s.sessionId)).toContain('run');
       });
 
-      it('lets the next most recent take its slot before the cut', () => {
-        const many = Array.from({ length: 11 }, (_, i) => mk(`s${String(i).padStart(2, '0')}`, { status: 'waiting', ...prompted(N - (i + 1) * MIN) }));
-        const recent = groupSessions(input(many, { groupBy: 'room', rooms: [], now: N, putDown: ['s00'] })).find((g) => g.kind === 'recent')!;
-        expect(recent.sessions).toHaveLength(10);
-        expect(recent.sessions.map((s) => s.sessionId)).toContain('s10');
-        expect(recent.recentHasMore).toBe(false);
-      });
-
-      it('keeps an empty Recent while a live session is put down, so it can be put back', () => {
-        const solo = [mk('only', { status: 'waiting', ...prompted(N - 5 * MIN) })];
-        const groups = groupSessions(input(solo, { groupBy: 'room', rooms: [], now: N, putDown: ['only'] }));
-        expect(groups.find((g) => g.kind === 'recent')).toMatchObject({ sessions: [] });
-        // An id that is no longer a live session keeps nothing.
-        const none = groupSessions(input(solo, { groupBy: 'room', rooms: [], now: N, putDown: ['gone-long-ago'] }));
-        expect(none.find((g) => g.kind === 'recent')!.sessions.map((s) => s.sessionId)).toEqual(['only']);
+      it('keeps the group, empty, only while a put-down session belongs in it, so it can be put back', () => {
+        const group = (status: Session['status'], putDown: string[]) =>
+          groupSessions(input([mk('only', { status })], { groupBy: 'room', rooms: [], now: N, putDown })).find((g) => g.kind === 'recent');
+        expect(group('working', ['only'])).toMatchObject({ sessions: [] });
+        expect(group('waiting', ['only'])).toBeUndefined();
+        expect(group('working', ['gone-long-ago'])!.sessions.map((s) => s.sessionId)).toEqual(['only']);
       });
     });
 
@@ -332,7 +296,7 @@ describe('groupSessions', () => {
     });
 
     // The desktop rail's built-in PINNED frame (Oct 22 2026): first, by the strip's own rule.
-    describe('Pinned, before Recent', () => {
+    describe('Pinned, before Active now', () => {
       const pinRooms = [room('r1', 'First', ['b', 'a'], 0)];
       const pins = [
         mk('a', { status: 'idle', pinned: true }),

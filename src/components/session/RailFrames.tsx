@@ -1,5 +1,5 @@
 /**
- * RailFrames — the session list's frames: CENTRAL, PINNED, RECENT, then one per room or project, each with its cards.
+ * RailFrames — the session list's frames: CENTRAL, PINNED, ACTIVE NOW, then one per room or project, each with its cards.
  */
 import { useMemo } from 'react';
 import type { Room, Session } from '@/types';
@@ -8,15 +8,14 @@ import { useRoomStore } from '@/stores/roomStore';
 import { ancestorsOf, roomPathOf, subtreeSessionIds } from '@/lib/roomTree';
 import SessionChipRow from './SessionChipRow';
 import { centralsAllQuiet, splitQuiet } from '@/lib/centralChips';
-import { foldGroups, groupByRoom, type FrameCardGroup } from '@/lib/builtinFrameGroups';
+import { foldGroups, type FrameCardGroup } from '@/lib/builtinFrameGroups';
 import { useQueueStore } from '@/stores/queueStore';
 import { useSessionRoomDrop } from '@/hooks/useSessionRoomDrop';
-import { RECENT_EXPANDED_LIMIT, RECENT_LIMIT, type RecentOrder } from '@/lib/recentSessions';
+import { type RecentOrder } from '@/lib/recentSessions';
 import BuiltinSeats from './BuiltinSeats';
 import EmptySubRoomRow from './EmptySubRoomRow';
 import { IS_LITE } from '@/lib/edition';
 import ProjectFrameHeader from './ProjectFrameHeader';
-import RecentLimitToggle from './RecentLimitToggle';
 import RecentOrderToggle from './RecentOrderToggle';
 import FrameRoomViewToggle from './FrameRoomViewToggle';
 import RecentPutDownMenu from './RecentPutDownMenu';
@@ -25,7 +24,7 @@ import RoomAlertLevelPicker from './RoomAlertLevelPicker';
 import BuiltinFrame from './BuiltinFrame';
 import { FrameCollapseIcon } from './SessionFrameIcons';
 import { MoveRoomDownIcon, MoveRoomUpIcon, RoomDragHandleIcon, SkullIcon } from '@/components/ui/icons';
-import RemoteBuiltinCards, { RemoteBuiltinCard } from './RemoteBuiltinCards';
+import RemotePinnedCards, { RemoteBuiltinCard } from './RemoteBuiltinCards';
 import styles from '@/styles/modules/DetailPanel.module.css';
 import SessionTabCard from './SessionTabCard';
 import type { StripItem } from '@/lib/sessionStrip';
@@ -35,8 +34,8 @@ import type { RailDrag } from './useRailDrag';
 const RECENT_FRAME_KEY = 'builtin:recent';
 /** Where a built-in frame's cards are listed again: their room, or in the Projects view their project. */
 const alsoListedIn = (mode: SessionSortMode) => `Each is also listed in its own ${mode === 'project' ? 'project' : 'room'}.`;
-const recentFrameTitle = (mode: SessionSortMode, expanded: boolean, order: RecentOrder = 'active') =>
-  `Recent: the ${expanded ? RECENT_EXPANDED_LIMIT : RECENT_LIMIT} most recently active sessions${order === 'created' ? ', newest created first' : ''}. ${alsoListedIn(mode)}`;
+const recentFrameTitle = (mode: SessionSortMode, order: RecentOrder) =>
+  `Active now: the sessions working or waiting for you${order === 'created' ? ', newest created first' : ''}. ${alsoListedIn(mode)}`;
 const PINNED_FRAME_KEY = 'builtin:pinned';
 const pinnedFrameTitle = (mode: SessionSortMode) => `Pinned: every pinned session. Drag a card to reorder. ${alsoListedIn(mode)}`;
 const CENTRAL_FRAME_KEY = 'builtin:central';
@@ -267,10 +266,8 @@ interface Props {
   indexOf: ReadonlyMap<string, number>;
   attentionIds: ReadonlySet<string>;
   /** Rooms in list order. */
-  roomsListed: Room[];
-  /** RECENT with other computers' sessions in it, or null for this computer's own. */
+  /** Active now with other computers' sessions in it, or null for this computer's own. */
   mixedRecent: SwitchItem[] | null;
-  recentHasMore: boolean;
   recentPutDown: Session[];
   computerFilter: string;
   searching: boolean;
@@ -280,7 +277,7 @@ interface Props {
 }
 
 export default function RailFrames({
-  items, sessions, currentId, indexOf, attentionIds, roomsListed, mixedRecent, recentHasMore, recentPutDown,
+  items, sessions, currentId, indexOf, attentionIds, mixedRecent, recentPutDown,
   computerFilter, searching, isVertical, drag, onSwitch,
 }: Props) {
   const allRooms = useRoomStore((s) => s.rooms);
@@ -289,10 +286,8 @@ export default function RailFrames({
   const sessionSortMode = useUiStore((s) => s.sessionSortMode);
   const recentRoomCollapsed = useUiStore((s) => s.recentRoomCollapsed);
   const toggleRecentRoomCollapsed = useUiStore((s) => s.toggleRecentRoomCollapsed);
-  const recentRoomExpanded = useUiStore((s) => s.recentRoomExpanded);
   const recentRoomOrder = useUiStore((s) => s.recentRoomOrder);
   // Dec 22 2026: each frame's header icon can show its cards as one flat list instead (no room rows).
-  const recentRoomFlat = useUiStore((s) => s.recentRoomFlat);
   const pinnedRoomCollapsed = useUiStore((s) => s.pinnedRoomCollapsed);
   const togglePinnedRoomCollapsed = useUiStore((s) => s.togglePinnedRoomCollapsed);
   const centralRoomCollapsed = useUiStore((s) => s.centralRoomCollapsed);
@@ -319,10 +314,10 @@ export default function RailFrames({
     );
   };
 
-  // The built-in frames (CENTRAL, PINNED, RECENT) list second copies of cards that are
+  // The built-in frames (CENTRAL, PINNED, ACTIVE NOW) list second copies of cards that are
   // also in their own rooms (see BuiltinFrame).
-  // RECENT's copies also carry Put down (Nov 23 2026, recentPutDown.ts): out of RECENT for the rest of today.
-  // Dec 16 2026: a built-in frame's copy (RECENT, PINNED) says which room, and parent room, the session sits in.
+  // ACTIVE NOW's copies also carry Put down (Nov 23 2026, recentPutDown.ts): out of ACTIVE NOW for the rest of today.
+  // Dec 16 2026: a built-in frame's copy (ACTIVE NOW, PINNED) says which room, and parent room, the session sits in.
   // Under a room group (Dec 19 2026) the card leaves the path out: the group row says it.
   const copyCards = (list: Session[], { putDown = false, canDrag = true, showPath = true } = {}) =>
     list.map((s) => (
@@ -428,49 +423,42 @@ export default function RailFrames({
       collapsed={pinnedRoomCollapsed}
       onToggleCollapse={togglePinnedRoomCollapsed}
       count={item.sessions.length}
-      headerControl={isVertical ? <FrameRoomViewToggle frame="pinned" /> : undefined}
+      headerControl={isVertical ? <FrameRoomViewToggle /> : undefined}
     >
       {drag.pinned.groups
         ? roomGroupRows('Pinned', drag.pinned.groups, (list) => withChips(list, pinnedCards))
         : withChips(item.sessions, pinnedCards)}
-      {computerFilter === 'all' && <RemoteBuiltinCards kind="pinned" vertical={isVertical} />}
+      {computerFilter === 'all' && <RemotePinnedCards vertical={isVertical} />}
     </BuiltinFrame>
   );
 
   const recentFrame = (item: ItemOf<'recent'>) => {
-    const mixed = mixedRecent?.slice(0, recentRoomExpanded ? RECENT_EXPANDED_LIMIT : RECENT_LIMIT);
-    const count = mixed?.length ?? item.sessions.length;
-    // Only the rail's local-only list is grouped by room; a list mixed with other computers is flat already.
-    const canGroupRecent = isVertical && !mixed && item.sessions.length > 0;
+    const count = mixedRecent?.length ?? item.sessions.length;
+    // In the rail each card's room is right below, so only the top bar's copies name it.
+    const cards = (list: Session[]) => copyCards(list, { putDown: true, showPath: !isVertical });
     return (
       <BuiltinFrame
         key={RECENT_FRAME_KEY}
-        label="Recent"
-        title={recentFrameTitle(sessionSortMode, recentRoomExpanded && recentHasMore, recentRoomOrder)}
+        label="Active now"
+        title={recentFrameTitle(sessionSortMode, recentRoomOrder)}
         className={styles.recentRoomGroup}
         collapsed={recentRoomCollapsed}
         onToggleCollapse={toggleRecentRoomCollapsed}
         count={count}
-        headerControl={(count > 1 || recentHasMore || recentPutDown.length > 0 || canGroupRecent) ? (
+        headerControl={(count > 1 || recentPutDown.length > 0) ? (
           <>
-            {canGroupRecent && <FrameRoomViewToggle frame="recent" />}
             {/* Order only means something with two cards or more (Dec 18 2026). */}
             {count > 1 && <RecentOrderToggle />}
-            {recentHasMore && <RecentLimitToggle />}
             <RecentPutDownMenu sessions={recentPutDown} />
           </>
         ) : undefined}
       >
-        {mixed ? mixed.map((entry) => entry.kind === 'local'
-          ? copyCards([entry.session], { putDown: true })[0]
+        {mixedRecent ? mixedRecent.map((entry) => entry.kind === 'local'
+          ? cards([entry.session])[0]
           : <RemoteBuiltinCard key={switchItemKey(entry)} kind="recent" vertical={isVertical}
               card={{ computerId: entry.computerId, computerName: entry.computerName, sessionId: entry.session.id,
                 title: entry.session.title, status: entry.session.status }} />)
-          : canGroupRecent && !recentRoomFlat
-            ? roomGroupRows('Recent', groupByRoom(item.sessions, roomsListed, 'first'),
-                (list) => withChips(list, (l) => copyCards(l, { putDown: true, showPath: false })))
-            : withChips(item.sessions, (l) => copyCards(l, { putDown: true }))}
-        {computerFilter === 'all' && recentRoomOrder === 'created' && <RemoteBuiltinCards kind="recent" vertical={isVertical} />}
+          : cards(item.sessions)}
       </BuiltinFrame>
     );
   };

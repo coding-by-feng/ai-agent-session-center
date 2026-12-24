@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { LITE_CLIENT_TABS } from '@/lib/edition';
-import { sortByRecentWork, RECENT_LIMIT, RECENT_TICK_MS } from '@/lib/recentSessions';
+import { sortByRecentWork, RECENT_TICK_MS } from '@/lib/recentSessions';
+import { pickActiveNow } from '@/lib/activeNow';
 import { ancestorsOf, roomsInTreeOrder } from '@/lib/roomTree';
 import { isRoomWriter, requestRoomChange } from '@/lib/roomSync';
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
@@ -83,7 +84,7 @@ export default function LiteClientView() {
   const room = tree.find(r => id && r.sessionIds.includes(id));
   const assigned = new Set(tree.flatMap(r => r.sessionIds));
   const pinned = ordered.filter(s => s.pinned);
-  const recent = ordered.filter(s => !s.pinned).slice(0, RECENT_LIMIT);
+  const recent = pickActiveNow(ordered.filter(s => !s.pinned), now);
   const rest = ordered.filter(s => !s.pinned && !recent.includes(s) && !assigned.has(s.sessionId));
   const rows = (list: Session[]) => list.map(s =>
     <SessionRow key={s.sessionId} session={s} active={s === current} />);
@@ -108,7 +109,7 @@ export default function LiteClientView() {
         </div>
         <div className={styles.list}>
           {pinned.length > 0 && <details open><summary>Pinned</summary>{rows(pinned)}</details>}
-          {recent.length > 0 && <details open><summary>Recent</summary>{rows(recent)}</details>}
+          {recent.length > 0 && <details open><summary>Active now</summary>{rows(recent)}</details>}
           <div className={styles.group}>Rooms<IconButton label="New room" onClick={() => setCreating({})}>+</IconButton></div>
           {creating && <form className={styles.compose} onSubmit={e => {
             e.preventDefault();

@@ -6,7 +6,7 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 const show = vi.hoisted(() => vi.fn());
 vi.mock('./showRemoteSession', () => ({ showRemoteSession: show }));
 
-import RemoteBuiltinCards from './RemoteBuiltinCards';
+import RemotePinnedCards from './RemoteBuiltinCards';
 import { useComputerControlStore } from '@/stores/computerControlStore';
 import { useRemoteChecksStore } from '@/stores/remoteChecksStore';
 import { useRemoteViewStore, REMOTE_RECENT_MAX } from '@/stores/remoteViewStore';
@@ -29,7 +29,7 @@ afterEach(cleanup);
 
 describe('RemoteBuiltinCards', () => {
   it('PINNED lists only the sessions pinned on their own computer, naming it, and opens one here', () => {
-    render(<RemoteBuiltinCards kind="pinned" />);
+    render(<RemotePinnedCards />);
     const card = screen.getByTestId('remote-pinned-a');
     expect(card).toHaveTextContent('Release notes');
     expect(card).toHaveTextContent('Mac mini');
@@ -38,17 +38,7 @@ describe('RemoteBuiltinCards', () => {
     expect(show).toHaveBeenCalledWith('mini', 'Mac mini', 'a');
   });
 
-  it('RECENT lists what was opened here, newest first, and drops a session no longer shared', () => {
-    const { show: open } = useRemoteViewStore.getState();
-    open({ computerId: 'mini', computerName: 'Mac mini', sessionId: 'b' });
-    open({ computerId: 'mini', computerName: 'Mac mini', sessionId: 'gone' });
-    open({ computerId: 'mini', computerName: 'Mac mini', sessionId: 'a' });
-    render(<RemoteBuiltinCards kind="recent" />);
-    expect(screen.getAllByRole('button').map((b) => b.getAttribute('data-testid'))).toEqual(['remote-recent-a', 'remote-recent-b']);
-    expect(screen.getByTestId('remote-recent-a').getAttribute('aria-current')).toBe('true');
-  });
-
-  it('keeps at most a few recent ones', () => {
+  it('remembers at most a few of the sessions opened here', () => {
     const { show: open } = useRemoteViewStore.getState();
     for (let i = 0; i < REMOTE_RECENT_MAX + 3; i++) open({ computerId: 'x', computerName: 'X', sessionId: `s${i}` });
     expect(useRemoteViewStore.getState().recent).toHaveLength(REMOTE_RECENT_MAX);

@@ -16,7 +16,8 @@ import type { Session } from '@/types';
 import type { Room } from '@/stores/roomStore';
 import { needsYou, waitingLine } from './inboxModel';
 import { buildStripItems } from '@/lib/sessionStrip';
-import { orderRecent, pickRecentSessions, RECENT_EXPANDED_LIMIT, RECENT_LIMIT, type RecentOrder } from '@/lib/recentSessions';
+import type { RecentOrder } from '@/lib/recentSessions';
+import { isActiveNow, pickActiveNow } from '@/lib/activeNow';
 import { applyProjectOrder } from './projectsListModel';
 import { roomsInTreeOrder } from '@/lib/roomOrder';
 import { ancestorsOf } from '@/lib/roomTree';
@@ -156,7 +157,7 @@ export function connectionPath(hostname: string): ConnectionPath {
 export interface SessionGroup {
   /** Stable: React key and fold state. */
   key: string;
-  /** central / pinned / recent: the desktop rail's built-in CENTRAL, PINNED and RECENT frames (By room only); not rooms. */
+  /** central / pinned / recent: the desktop rail's built-in CENTRAL, PINNED and ACTIVE NOW frames (By room only); not rooms. */
   kind: 'status' | 'room' | 'project' | 'none' | 'central' | 'recent' | 'pinned';
   title: string;
   sessions: Session[];
@@ -178,8 +179,6 @@ export interface SessionGroup {
   /** Project groups: where a new session starts, and whether it can start here. */
   launchPath?: string;
   local?: boolean;
-  /** The Recent group: more than RECENT_LIMIT sessions qualify, so its 10 ↔ 20 toggle has something to show. */
-  recentHasMore?: boolean;
 }
 
 export interface GroupInput {
@@ -189,17 +188,15 @@ export interface GroupInput {
   query: string;
   rooms: readonly Room[];
   reads: ReadMap;
-  /** The clock Recent is measured against (a session leaves it after 30 quiet minutes). */
+  /** The clock Active now is ordered by. */
   now: number;
   /** Draw the Central group (By room). False while central sessions are off (centralFeatureStore). */
   showCentral?: boolean;
   /** By project: the order this phone keeps (project keys); A to Z without one. */
   projectOrder?: readonly string[];
-  /** Recent lists up to RECENT_EXPANDED_LIMIT instead of RECENT_LIMIT (this phone's ⌄⌄, Nov 18 2026). */
-  recentExpanded?: boolean;
-  /** Recent's order (Dec 19 2026, plan D7): last work first, or newest created first, as the desktop's switch. */
+  /** Active now's order (Dec 19 2026, plan D7): last work first, or newest created first, as the desktop's switch. */
   recentOrder?: RecentOrder;
-  /** Sessions put down from Recent today on this device (recentPutDown.ts, Nov 24 2026): left out before the cut. */
+  /** Sessions put down from Active now today on this device (recentPutDown.ts, Nov 24 2026): left out before the cut. */
   putDown?: readonly string[];
 }
 
@@ -216,7 +213,7 @@ const byLongestWaiting = (a: Session, b: Session) =>
 const SECTION_ORDER: readonly StatusSection[] = ['needs-you', 'working', 'finished', 'idle'];
 
 /** The listed groups, in the order they are drawn; empty groups are left out. */
-export function groupSessions({ sessions, groupBy, filter, query, rooms, reads, now, showCentral = true, projectOrder = [], recentExpanded = false, recentOrder = 'active', putDown = [] }: GroupInput): SessionGroup[] {
+export function groupSessions({ sessions, groupBy, filter, query, rooms, reads, now, showCentral = true, projectOrder = [], recentOrder = 'active', putDown = [] }: GroupInput): SessionGroup[] {
   // Live, never a floating AI popup (it shows over its own session), filtered and searched.
   const live = numberedSessions(sessions).filter((s) => !s.isFloating);
   const listed = live.filter((s) => matchesFilter(s, filter) && matchesSearch(s, query));
@@ -238,19 +235,16 @@ export function groupSessions({ sessions, groupBy, filter, query, rooms, reads, 
     return listed.length > 0 ? [{ key: 'activity', kind: 'none', title: 'Recent activity', sessions: [...listed].sort(byNewestActivity) }] : [];
   }
 
-  // By room, Central, Pinned then Recent go first, as the desktop rail's CENTRAL, PINNED and
-  // RECENT frames (Oct 22 2026 for Pinned, Oct 27 2026 for Central): their rules and order
+  // By room, Central, Pinned then Active now go first, as the desktop rail's
+  // frames (Oct 22 2026 for Pinned, Oct 27 2026 for Central): their rules and order
   // (sessionStrip.ts, recentSessions.ts), narrowed by the filter and search; each session also
   // stays in its room.
   const byRoom = groupBy === 'room';
-  // Picked with the real limit, never sliced from the 20: the list is ordered pinned-first after the cut.
-  // A session put down today is left out first, so the next most recent takes its slot, as on the desktop.
-  const recentPool = putDown.length > 0 ? listed.filter((s) => !putDown.includes(s.sessionId)) : listed;
-  const wideRecent = byRoom ? pickRecentSessions(recentPool, now, RECENT_EXPANDED_LIMIT) : [];
-  const recentHasMore = wideRecent.length > RECENT_LIMIT;
-  const recentIds = (recentExpanded || !recentHasMore ? wideRecent : pickRecentSessions(recentPool, now)).map((s) => s.sessionId);
-  // While a live session is put down Recent is drawn even when empty, or nothing could put it back.
-  const keepRecent = byRoom && live.some((s) => putDown.includes(s.sessionId));
+  const recentIds = byRoom
+    ? pickActiveNow(listed.filter((s) => !putDown.includes(s.sessionId)), now, recentOrder).map((s) => s.sessionId)
+    : [];
+  // While a session that belongs in Active now is put down, the group is drawn even when empty, or nothing could put it back.
+  const keepRecent = byRoom && live.some((s) => putDown.includes(s.sessionId) && isActiveNow(s));
   const items = buildStripItems({ filtered: listed, all: listed, rooms, mode: groupBy, recentIds, showPinned: byRoom, showCentral: byRoom && showCentral, keepRecent });
   const groups: SessionGroup[] = [];
   const loose: Session[] = [];
@@ -285,7 +279,7 @@ export function groupSessions({ sessions, groupBy, filter, query, rooms, reads, 
     } else if (item.type === 'pinned') {
       groups.push({ key: 'pinned', kind: 'pinned', title: 'Pinned', sessions: item.sessions });
     } else if (item.type === 'recent') {
-      groups.push({ key: 'recent', kind: 'recent', title: 'Recent', sessions: orderRecent(item.sessions, recentOrder), recentHasMore });
+      groups.push({ key: 'recent', kind: 'recent', title: 'Active now', sessions: item.sessions });
     } else if (item.type === 'room') {
       placeEmptyBefore(item.room);
       const g = roomGroup(item.room, item.sessions, item.color);

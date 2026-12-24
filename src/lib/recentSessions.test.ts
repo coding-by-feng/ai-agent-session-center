@@ -1,12 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
-  RECENT_EXPANDED_LIMIT,
-  RECENT_LIMIT,
   recencyOf,
   lastPromptAt,
   lastWorkAt,
   lastWorkEventAt,
-  pickRecentSessions,
   sortByRecentWork,
   createdAtOf,
   orderRecent,
@@ -84,78 +81,6 @@ describe('recencyOf', () => {
   });
 });
 
-describe('pickRecentSessions', () => {
-  it('keeps a session that went quiet long ago, the one that worked last first (Nov 26 2026: not the newest prompt)', () => {
-    const old = make({ sessionId: 'old', title: 'Old', promptHistory: [prompt(90)], events: [ev('Stop', 80)] });
-    // A was prompted before B but finished after it: A worked more recently.
-    const a = make({ sessionId: 'a', title: 'A', promptHistory: [prompt(20)], events: [ev('Stop', 2)] });
-    const b = make({ sessionId: 'b', title: 'B', promptHistory: [prompt(4)], events: [ev('Stop', 3)] });
-    const never = make({ sessionId: 'never', title: 'Never' });
-    expect(pickRecentSessions([old, a, b, never], NOW).map((s) => s.sessionId)).toEqual(['a', 'b', 'old']);
-  });
-
-  it(`keeps the ${RECENT_LIMIT} that worked most recently, running turns included`, () => {
-    const quiet = Array.from({ length: 12 }, (_, i) =>
-      make({ sessionId: `q${i}`, title: `Q${i}`, promptHistory: [prompt(100 + i * 10)] }));
-    const running = make({ sessionId: 'run', title: 'Run', status: 'working', promptHistory: [prompt(500)] });
-    const picked = pickRecentSessions([...quiet, running], NOW).map((s) => s.sessionId);
-    expect(picked).toHaveLength(RECENT_LIMIT);
-    expect(picked).toContain('run'); // ranked as now, though its prompt is the oldest
-    expect(picked).not.toContain('q9'); // the oldest quiet ones fall off
-    expect(picked).not.toContain('q11');
-  });
-
-  it(`keeps up to ${RECENT_EXPANDED_LIMIT} when asked for the extended list`, () => {
-    const quiet = Array.from({ length: 25 }, (_, i) =>
-      make({ sessionId: `q${i}`, title: `Q${i}`, promptHistory: [prompt(100 + i * 10)] }));
-    const picked = pickRecentSessions(quiet, NOW, RECENT_EXPANDED_LIMIT).map((s) => s.sessionId);
-    expect(picked).toHaveLength(RECENT_EXPANDED_LIMIT);
-    expect(picked).toContain('q19');
-    expect(picked).not.toContain('q20');
-    expect(pickRecentSessions(quiet, NOW)).toHaveLength(RECENT_LIMIT);
-  });
-
-  it('lists the 10 as the first 10 of the 20: one order, newest work first', () => {
-    const quiet = Array.from({ length: 15 }, (_, i) =>
-      make({ sessionId: `q${i}`, title: `Q${i}`, promptHistory: [prompt(100 + i * 10)] }));
-    const oldPinned = make({ sessionId: 'pin', title: 'Pin', pinned: true, promptHistory: [prompt(900)] });
-    const ten = pickRecentSessions([...quiet, oldPinned], NOW).map((s) => s.sessionId);
-    const twenty = pickRecentSessions([...quiet, oldPinned], NOW, RECENT_EXPANDED_LIMIT).map((s) => s.sessionId);
-    expect(ten).not.toContain('pin');
-    expect(twenty.slice(0, RECENT_LIMIT)).toEqual(ten);
-    expect(twenty[twenty.length - 1]).toBe('pin');
-  });
-
-  it('orders by prompt, not by the latest event, so busy cards do not swap places', () => {
-    // A was prompted earlier but its tools are firing right now. Ordering by
-    // the latest event would flip A and B on every tool call.
-    const a = make({ sessionId: 'a', title: 'A', status: 'working', promptHistory: [prompt(6)], events: [ev('PostToolUse', 0)] });
-    const b = make({ sessionId: 'b', title: 'B', status: 'working', promptHistory: [prompt(2)], events: [ev('PostToolUse', 1)] });
-    expect(pickRecentSessions([a, b], NOW).map((s) => s.sessionId)).toEqual(['b', 'a']);
-  });
-
-  it('leaves a pinned session at its real place (Nov 26 2026: PINNED already lists it)', () => {
-    const a = make({ sessionId: 'a', title: 'A', promptHistory: [prompt(1)] });
-    const p = make({ sessionId: 'p', title: 'P', pinned: true, promptHistory: [prompt(10)] });
-    expect(pickRecentSessions([p, a], NOW).map((s) => s.sessionId)).toEqual(['a', 'p']);
-  });
-
-  it('puts a running turn first, even one never prompted, then breaks ties by title and id', () => {
-    const running = make({ sessionId: 'r', title: 'Running', status: 'working' });
-    const z = make({ sessionId: 'z2', title: 'Same', promptHistory: [prompt(5)] });
-    const y = make({ sessionId: 'z1', title: 'Same', promptHistory: [prompt(5)] });
-    expect(pickRecentSessions([z, y, running], NOW).map((s) => s.sessionId)).toEqual(['r', 'z1', 'z2']);
-  });
-
-  it('does not reorder the array it was given', () => {
-    const a = make({ sessionId: 'a', promptHistory: [prompt(9)] });
-    const b = make({ sessionId: 'b', promptHistory: [prompt(1)] });
-    const input = [a, b];
-    pickRecentSessions(input, NOW);
-    expect(input.map((s) => s.sessionId)).toEqual(['a', 'b']);
-  });
-});
-
 describe('lastWorkEventAt — the newest work hook event, never a prompt', () => {
   it('is the time of the newest work event', () => {
     const session = make({ events: [ev('PreToolUse', 30), ev('Stop', 12), ev('Notification', 11)] });
@@ -230,12 +155,11 @@ describe('RECENT’s Created order (Dec 18 2026)', () => {
     expect(createdAtOf(make({ startedAt: NOW - 60 * MIN, promptHistory: [prompt(30)] }))).toBe(NOW - 60 * MIN);
   });
 
-  it('orders the same sessions newest created first, and Active keeps the picked order', () => {
+  it('orders the same sessions newest created first, and Active keeps the order given', () => {
     const old = make({ sessionId: 'old', title: 'Old', startedAt: NOW - 1 * MIN, promptHistory: [prompt(500)], status: 'working' });
     const mid = make({ sessionId: 'mid', title: 'Mid', startedAt: NOW - 90 * MIN, promptHistory: [prompt(80)] });
     const young = make({ sessionId: 'young', title: 'Young', startedAt: NOW - 20 * MIN, promptHistory: [prompt(15)] });
-    const picked = pickRecentSessions([mid, young, old], NOW);
-    expect(picked.map((s) => s.sessionId)).toEqual(['old', 'young', 'mid']);
+    const picked = [old, young, mid];
     expect(orderRecent(picked, 'active').map((s) => s.sessionId)).toEqual(['old', 'young', 'mid']);
     expect(orderRecent(picked, 'created').map((s) => s.sessionId)).toEqual(['young', 'mid', 'old']);
     expect(orderRecent(picked, 'created')).not.toBe(picked);

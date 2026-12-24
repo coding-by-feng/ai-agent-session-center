@@ -97,7 +97,7 @@ function usePinnedDrag({ items, rooms, isVertical, searching }: Options) {
     // Flat: no groups, so cards name their room and a drag reorders the whole list.
     if (!isVertical || flat) return null;
     const frame = items.find((i) => i.type === 'pinned');
-    return frame && frame.type === 'pinned' ? groupByRoom(frame.sessions, rooms, 'rooms') : null;
+    return frame && frame.type === 'pinned' ? groupByRoom(frame.sessions, rooms) : null;
   }, [isVertical, flat, items, rooms]);
   // A drag moves a card within its own group only: the hook sees just that group's cards (set on press).
   const [dragGroup, setDragGroup] = useState<string[] | null>(null);

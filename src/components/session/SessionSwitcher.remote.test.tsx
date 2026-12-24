@@ -22,7 +22,7 @@ const local = {
 const STUDIO = { id: 'studio', name: 'Studio', status: 'active' } as RemoteComputer;
 const CHECK: RemoteComputerCheck = {
   state: 'online', via: 'lan', sharedSessions: 1, needsYou: 0, message: null,
-  sessions: [{ id: 'r1', title: 'Remote build', status: 'idle', agent: 'codex', lastActivityAt: Date.now() }],
+  sessions: [{ id: 'r1', title: 'Remote build', status: 'working', agent: 'codex', lastActivityAt: Date.now() }],
 };
 
 const remotes = {
@@ -64,7 +64,7 @@ describe('other computers in the session strip', () => {
     const frame = await screen.findByTestId('remote-frame-studio');
     expect(within(frame).getByText('Remote build')).toBeInTheDocument();
     expect(localCards(container).length).toBeGreaterThan(0);
-    // Recent includes shared work even before it has been opened. Local rooms remain local.
+    // Active now lists their running work too. Local rooms remain local.
     expect(screen.getByTestId('remote-recent-r1')).toHaveTextContent('Studio');
     expect(useRoomStore.getState().rooms.flatMap((r) => r.sessionIds)).not.toContain('r1');
   });

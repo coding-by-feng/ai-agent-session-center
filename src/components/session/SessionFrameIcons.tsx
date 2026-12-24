@@ -1,5 +1,5 @@
 /**
- * Glyphs shared by the session strip's frame headers (room, RECENT and project
+ * Glyphs shared by the session strip's frame headers (room, ACTIVE NOW and project
  * frames). They live apart from SessionSwitcher so a frame header that is its
  * own component, like ProjectFrameHeader, can use them without importing the
  * switcher that renders it.
@@ -27,30 +27,7 @@ export function FrameCollapseIcon({ collapsed }: { collapsed: boolean }) {
   );
 }
 
-/** Double chevron for RECENT's 10 ↔ 20 toggle: pointing down offers more rows, up offers fewer. Stroked, so it
- *  reads as a different control from the solid fold triangle beside it. */
-export function RecentLimitIcon({ expanded }: { expanded: boolean }) {
-  return (
-    <svg
-      width="10"
-      height="10"
-      viewBox="0 0 12 12"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-hidden="true"
-    >
-      {expanded
-        ? <path d="M2.5 6.5 6 3l3.5 3.5M2.5 10 6 6.5 9.5 10" />
-        : <path d="M2.5 2 6 5.5 9.5 2M2.5 6.5 6 10l3.5-3.5" />}
-    </svg>
-  );
-}
-
-/** RECENT's order (Dec 18 2026): a clock for Active (last work), a plus for Created (newest first). */
+/** ACTIVE NOW's order (Dec 18 2026): a clock for Active (last work), a plus for Created (newest first). */
 export function RecentOrderIcon({ order }: { order: 'active' | 'created' }) {
   return (
     <svg
@@ -72,7 +49,7 @@ export function RecentOrderIcon({ order }: { order: 'active' | 'created' }) {
   );
 }
 
-/** PINNED / RECENT view (Dec 22 2026): three plain lines for Flat, indented rows under a heading for By room. */
+/** PINNED / ACTIVE NOW view (Dec 22 2026): three plain lines for Flat, indented rows under a heading for By room. */
 export function FrameRoomViewIcon({ flat }: { flat: boolean }) {
   return (
     <svg
@@ -94,5 +71,5 @@ export function FrameRoomViewIcon({ flat }: { flat: boolean }) {
   );
 }
 
-/** RECENT's Put down glyph lives in its own CSS-free file, so the phone can draw it too (Nov 24 2026). */
+/** ACTIVE NOW's Put down glyph lives in its own CSS-free file, so the phone can draw it too (Nov 24 2026). */
 export { PutDownIcon } from './PutDownIcon';

@@ -1,4 +1,4 @@
-// SessionsScreen.frameRooms.test.tsx — Pinned and Recent by room on the phone (Dec 19 2026, plan D7): each copy sits
+// SessionsScreen.frameRooms.test.tsx — Pinned by room, and Active now, on the phone (Dec 19 2026, plan D7): each copy sits
 // after its parent's with no ≡, folds away with it, and the room menu offers New sub-room / Put inside / Move out.
 // The header (mocks, fixtures) is SessionsScreen.subRooms.test.tsx's; fetch is stubbed.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -84,7 +84,7 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe('Pinned and Recent by room on the phone (plan D7)', () => {
+describe('Pinned by room, and Active now, on the phone (plan D7)', () => {
   it('lists Pinned’s copies under their room rows, in room order', () => {
     render(<SessionsScreen />);
     const pinned = screen.getByTestId('room-group-pinned');
@@ -105,11 +105,12 @@ describe('Pinned and Recent by room on the phone (plan D7)', () => {
     expect(within(pinned).getByText('Approve me')).toBeInTheDocument();
   });
 
-  it('switches Recent between last work and newest created', async () => {
+  it('lists Active now flat, and switches it between last work and newest created', async () => {
     const user = userEvent.setup();
     render(<SessionsScreen />);
-    await user.click(screen.getByRole('button', { name: 'Recent: last work first. Sort by newest created' }));
+    expect(within(screen.getByTestId('room-group-recent')).queryByRole('button', { name: /^(Fold|Show) / })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Active now: last work first. Sort by newest created' }));
     expect(useUiStore.getState().recentRoomOrder).toBe('created');
-    expect(screen.getByRole('button', { name: 'Recent: newest created first. Sort by last work' })).toHaveTextContent('Created');
+    expect(screen.getByRole('button', { name: 'Active now: newest created first. Sort by last work' })).toHaveTextContent('Created');
   });
 });

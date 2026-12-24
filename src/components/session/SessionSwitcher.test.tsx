@@ -1160,8 +1160,10 @@ describe('SessionSwitcher — the current session is listed too', () => {
   it('the current card shows P too: looking at it is not the reply', () => {
     const b = makeSession({ sessionId: 'x', title: 'Exmouth', status: 'idle', pendingProceedAt: 1_800_000_000_000 });
     const { container } = renderSwitcher([sms, exm], [b, cur]); // the first session is the current one
-    expect(cardOf(container, 'Exmouth').getAttribute('aria-current')).toBe('true');
-    expect(proceedOf(container)).toBeTruthy();
+    // In its room; it is listed under Active now too (a reply is owed), and only the room's card is marked current.
+    const current = container.querySelector('[aria-current="true"]')!;
+    expect(current.textContent).toContain('Exmouth');
+    expect(current.querySelector('[class*="sessionTabProceedBadge"]')).toBeTruthy();
   });
 
   it('clicking the P sends "proceed" to that session, without switching to it', async () => {
@@ -1366,9 +1368,9 @@ describe('SessionSwitcher — built-in RECENT frame', () => {
     ...over,
   });
 
-  const qa = makeSession({ sessionId: 'qa', title: 'AASC Q & A', ...worked(2, 1) });
-  const builder = makeSession({ sessionId: 'b', title: 'AASC Codex Builder', ...worked(9, 4) });
-  const sms = makeSession({ sessionId: 'sms', title: 'SMS Fixing', ...worked(20, 15) });
+  const qa = makeSession({ sessionId: 'qa', status: 'working', title: 'AASC Q & A', ...worked(2, 1) });
+  const builder = makeSession({ sessionId: 'b', status: 'working', title: 'AASC Codex Builder', ...worked(9, 4) });
+  const sms = makeSession({ sessionId: 'sms', status: 'working', title: 'SMS Fixing', ...worked(20, 15) });
   const exm = makeSession({ sessionId: 'x', title: 'Exmouth' }); // restored, never worked since
   const roomSms = makeRoom({ id: 'room-sms', name: 'SMS OPS', sessionIds: ['sms'], roomIndex: 0 });
   const roomExm = makeRoom({ id: 'room-exm', name: 'EXMOUTH', sessionIds: ['x'], roomIndex: 1 });
@@ -1395,10 +1397,10 @@ describe('SessionSwitcher — built-in RECENT frame', () => {
     [...frame.querySelectorAll('[class*="sessionTabTitle"]')].map((el) => el.textContent);
   const roomFrame = (container: HTMLElement, name: string) =>
     framesOf(container).find((f) => f.getAttribute('title') === name) as HTMLElement;
-  /** A RECENT card's Put down: a sibling of the card's own button, in the card's host. */
+  /** A Active now card's Put down: a sibling of the card's own button, in the card's host. */
   const putDownOf = (frame: HTMLElement, title: string) => {
     const host = within(frame).getByText(title).closest('[class*="sessionTabPutDownHost"]') as HTMLElement;
-    return within(host).getByRole('button', { name: 'Put down from Recent for today' });
+    return within(host).getByRole('button', { name: 'Put down from Active now for today' });
   };
 
   beforeEach(() => {
@@ -1407,123 +1409,55 @@ describe('SessionSwitcher — built-in RECENT frame', () => {
     useUiStore.setState({
       activeModal: null, roomKillTargetId: null, sessionSortMode: 'room',
       navPosition: 'left', maximized: false, navRailCollapsed: false,
-      selectedRoomIds: new Set(), recentRoomCollapsed: false, recentRoomExpanded: false, recentRoomOrder: 'active',
-      recentRoomFlat: false,
+      selectedRoomIds: new Set(), recentRoomCollapsed: false, recentRoomOrder: 'active',
     });
   });
 
   afterEach(() => {
     vi.useRealTimers();
     useRoomStore.setState({ rooms: [] });
-    useUiStore.setState({ navPosition: 'top', selectedRoomIds: new Set(), recentRoomCollapsed: false, recentRoomExpanded: false, sessionSortMode: 'room', frameGroupFolds: new Set(), recentRoomFlat: false });
-    localStorage.removeItem('recent-room-flat');
+    useUiStore.setState({ navPosition: 'top', selectedRoomIds: new Set(), recentRoomCollapsed: false, sessionSortMode: 'room', frameGroupFolds: new Set() });
   });
 
-  it('sits above every room and lists recent sessions, newest prompt first', () => {
+  it('sits above every room and lists the sessions working or waiting for you, newest prompt first', () => {
     const { container } = renderSwitcher([qa, builder, sms, exm]);
     const frames = framesOf(container);
     expect(frames[0]).toBe(recentOf(container));
-    expect(within(frames[0]).getByText('Recent')).toBeInTheDocument();
+    expect(within(frames[0]).getByText('Active now')).toBeInTheDocument();
     expect(titlesIn(frames[0])).toEqual(['AASC Q & A', 'AASC Codex Builder', 'SMS Fixing']);
   });
 
-  it('keeps each recent session in its own room too, under the same number', () => {
+  it('keeps each of them in its own room too, under the same number', () => {
     const { container } = renderSwitcher([qa, builder, sms, exm]);
     const recent = recentOf(container)!;
     const aasc = roomFrame(container, 'AASC');
-    // The room keeps its own order (status, then title); RECENT has its own.
+    // The room keeps its own order (status, then title); Active now has its own.
     expect([...titlesIn(aasc)].sort()).toEqual(['AASC Codex Builder', 'AASC Q & A']);
     const numberIn = (frame: HTMLElement, title: string) =>
       within(frame).getByText(title).closest('button')!.querySelector('[class*="sessionTabIndex"]')!.textContent;
     expect(numberIn(recent, 'AASC Codex Builder')).toBe(numberIn(aasc, 'AASC Codex Builder'));
   });
 
-  // Dec 16 2026: a RECENT copy said which room (and parent room) the session sits in. Dec 19 2026: in the rail the
-  // copies sit under their room's row instead (sub-rooms nested, Ungrouped last) and carry no path line.
-  it("puts each copy under its room, a sub-room under its parent, and a session in no room under Ungrouped", () => {
-    const sub = makeRoom({ id: 'room-sub', name: 'Codex', sessionIds: ['b'], parentId: 'room-aasc', roomIndex: 3 });
-    const aasc = { ...roomAasc, sessionIds: ['qa'] };
-    const loose = makeSession({ sessionId: 'loose', title: 'Loose work', ...worked(3, 2) });
-    const { container } = renderSwitcher([qa, builder, sms, exm, loose], [roomSms, roomExm, aasc, sub]);
-    const recent = recentOf(container)!;
-    const pathOf = (title: string) => {
-      const card = within(recent).getByText(title).closest('button') as HTMLElement;
-      return card.querySelector('[data-testid="session-room-path"]')?.textContent ?? null;
-    };
-    for (const t of ['AASC Q & A', 'AASC Codex Builder', 'SMS Fixing', 'Loose work']) expect(pathOf(t), t).toBeNull();
-    const groupOf = (title: string) => within(recent).getByText(title).closest('[role="group"]')?.getAttribute('aria-label');
-    expect(groupOf('AASC Q & A')).toBe('Recent: AASC');
-    expect(groupOf('AASC Codex Builder')).toBe('Recent: Codex');
-    expect(groupOf('SMS Fixing')).toBe('Recent: SMS OPS');
-    expect(groupOf('Loose work')).toBe('Recent: Ungrouped');
-    const labels = [...recent.querySelectorAll('[role="group"]')].map((g) => g.getAttribute('aria-label'));
-    expect(labels[labels.length - 1]).toBe('Recent: Ungrouped');
-    expect(labels.indexOf('Recent: Codex')).toBe(labels.indexOf('Recent: AASC') + 1);
-    // The card in its own room shows none: it already sits there.
-    expect(roomFrame(container, 'AASC').querySelector('[data-testid="session-room-path"]')).toBeNull();
-  });
-
-  // Dec 19 2026: each room / sub-room row folds; a folded room hides its sub-rooms; RECENT folds apart from the room frame.
-  it('folds a room row and its sub-rooms, shows the count, and remembers it', () => {
-    const sub = makeRoom({ id: 'room-sub', name: 'Codex', sessionIds: ['b'], parentId: 'room-aasc', roomIndex: 3 });
-    const aasc = { ...roomAasc, sessionIds: ['qa'] };
-    const { container, unmount } = renderSwitcher([qa, builder, sms, exm], [roomSms, roomExm, aasc, sub]);
-    const recent = () => recentOf(container)!;
-    const row = (name: string) => within(recent()).getByRole('button', { name: new RegExp(`^${name}`) });
-    expect(row('AASC').getAttribute('aria-expanded')).toBe('true');
-    fireEvent.click(row('AASC'));
-    expect(row('AASC').getAttribute('aria-expanded')).toBe('false');
-    expect(row('AASC').textContent).toMatch(/AASC2$/);
-    expect(within(recent()).queryByText('AASC Q & A')).toBeNull();
-    expect(within(recent()).queryByText('AASC Codex Builder')).toBeNull();
-    expect(recent().querySelector('[aria-label="Recent: Codex"]')).toBeNull();
-    expect(within(recent()).getByText('SMS Fixing')).toBeInTheDocument();
-    // The room's own frame stays open.
-    expect(within(roomFrame(container, 'AASC')).getByText('AASC Q & A')).toBeInTheDocument();
-    expect(JSON.parse(localStorage.getItem('frame-group-folds') ?? '[]')).toEqual(['recent:room-aasc']);
-    unmount();
-    const again = renderSwitcher([qa, builder, sms, exm], [roomSms, roomExm, aasc, sub]);
-    expect(within(recentOf(again.container)!).queryByText('AASC Q & A')).toBeNull();
-    fireEvent.click(within(recentOf(again.container)!).getByRole('button', { name: /^AASC/ }));
-    expect(within(recentOf(again.container)!).getByText('AASC Q & A')).toBeInTheDocument();
-  });
-
-  it('folds a sub-room alone, leaving its parent room open', () => {
-    const sub = makeRoom({ id: 'room-sub', name: 'Codex', sessionIds: ['b'], parentId: 'room-aasc', roomIndex: 3 });
-    const aasc = { ...roomAasc, sessionIds: ['qa'] };
-    const { container } = renderSwitcher([qa, builder, sms, exm], [roomSms, roomExm, aasc, sub]);
-    const recent = recentOf(container)!;
-    fireEvent.click(within(recent).getByRole('button', { name: /^Codex/ }));
-    expect(within(recent).queryByText('AASC Codex Builder')).toBeNull();
-    expect(within(recent).getByText('AASC Q & A')).toBeInTheDocument();
-    expect(useUiStore.getState().frameGroupFolds.has('recent:room-sub')).toBe(true);
-  });
-
-  // Dec 22 2026: the header icon switches the rail's RECENT to one flat list, each copy naming its room again.
-  it('switches to one flat list with the header icon, and back, remembering the choice', () => {
+  it('is one flat list in the rail: no room rows, no room names (each room is right below)', () => {
     const { container } = renderSwitcher([qa, builder, sms, exm]);
-    const recent = () => recentOf(container)!;
-    const toggle = () => within(recent()).getByRole('button', { name: /flat list|group by room/ });
-    expect(toggle().getAttribute('aria-pressed')).toBe('false');
-    expect(recent().querySelector('[aria-label^="Recent: "]')).not.toBeNull();
-    fireEvent.click(toggle());
-    expect(useUiStore.getState().recentRoomCollapsed).toBe(false);
-    expect(toggle().getAttribute('aria-pressed')).toBe('true');
-    expect(recent().querySelector('[aria-label^="Recent: "]')).toBeNull();
-    expect(titlesIn(recent())).toEqual(['AASC Q & A', 'AASC Codex Builder', 'SMS Fixing']);
-    const card = within(recent()).getByText('SMS Fixing').closest('button') as HTMLElement;
-    expect(card.querySelector('[data-testid="session-room-path"]')?.textContent).toBe('SMS OPS');
-    expect(localStorage.getItem('recent-room-flat')).toBe('1');
-    fireEvent.click(toggle());
-    expect(recent().querySelector('[aria-label^="Recent: "]')).not.toBeNull();
-    expect(localStorage.getItem('recent-room-flat')).toBe('0');
+    const recent = recentOf(container)!;
+    expect(within(recent).queryByRole('button', { name: /flat list|group by room/ })).toBeNull();
+    expect(recent.querySelector('[role="group"]')).toBeNull();
+    expect(recent.querySelector('[data-testid="session-room-path"]')).toBeNull();
+    expect(recent.getAttribute('title')).toMatch(/^Active now: the sessions working or waiting for you\./);
   });
 
-  it('keeps the top bar flat: no room rows, each copy keeps its path line', () => {
+  it('a session leaves it once it goes quiet, and stays in its room', () => {
+    const done = { ...sms, status: 'waiting' as const };
+    const { container } = renderSwitcher([qa, builder, done, exm]);
+    expect(titlesIn(recentOf(container)!)).toEqual(['AASC Q & A', 'AASC Codex Builder']);
+    expect(titlesIn(roomFrame(container, 'SMS OPS'))).toEqual(['SMS Fixing']);
+  });
+
+  it('keeps the top bar flat too, each copy naming its room', () => {
     useUiStore.setState({ navPosition: 'top' });
     const { container } = renderSwitcher([qa, builder, sms, exm]);
     const recent = recentOf(container)!;
-    expect(recent.querySelector('[aria-label^="Recent: "]')).toBeNull();
     expect(within(recent).queryByRole('button', { name: /flat list|group by room/ })).toBeNull();
     const card = within(recent).getByText('SMS Fixing').closest('button') as HTMLElement;
     expect(card.querySelector('[data-testid="session-room-path"]')?.textContent).toBe('SMS OPS');
@@ -1535,7 +1469,7 @@ describe('SessionSwitcher — built-in RECENT frame', () => {
     expect(titlesIn(roomFrame(container, 'EXMOUTH'))).toEqual(['Exmouth']);
   });
 
-  it('is absent when nothing is recent', () => {
+  it('is absent when nothing is active', () => {
     const { container } = renderSwitcher([exm]);
     expect(recentOf(container)).toBeNull();
   });
@@ -1543,26 +1477,26 @@ describe('SessionSwitcher — built-in RECENT frame', () => {
   it('has a collapse toggle and nothing else — no grip, no ▲▼, no kill-all', () => {
     const { container } = renderSwitcher([qa, builder, sms, exm]);
     const recent = recentOf(container)!;
-    expect(within(recent).getByRole('button', { name: 'Collapse Recent' })).toBeInTheDocument();
+    expect(within(recent).getByRole('button', { name: 'Collapse Active now' })).toBeInTheDocument();
     expect(recent.querySelector('[class*="roomDragHandle"]')).toBeNull();
     expect(recent.querySelector('[class*="roomMoveToggle"]')).toBeNull();
     expect(recent.querySelector('[class*="roomKillToggle"]')).toBeNull();
   });
 
-  it('Put down hides a RECENT card for today and keeps it in its room; Put back returns it (Nov 23 2026)', () => {
+  it('Put down hides an Active now card for today and keeps it in its room; Put back returns it (Nov 23 2026)', () => {
     act(() => { useRecentPutDownStore.getState().putBackAll(); });
     const { container } = renderSwitcher([qa, builder, sms, exm]);
     const recent = () => recentOf(container)!;
-    // The put-down control is only on RECENT's copies, never on the room cards.
-    expect(within(roomFrame(container, 'AASC')).queryAllByLabelText('Put down from Recent for today')).toHaveLength(0);
+    // The put-down control is only on Active now's copies, never on the room cards.
+    expect(within(roomFrame(container, 'AASC')).queryAllByLabelText('Put down from Active now for today')).toHaveLength(0);
     fireEvent.click(putDownOf(recent(), 'AASC Codex Builder'));
     expect(titlesIn(recent())).toEqual(['AASC Q & A', 'SMS Fixing']);
     expect(titlesIn(roomFrame(container, 'AASC'))).toContain('AASC Codex Builder');
     // The header counts it and puts it back.
-    fireEvent.click(within(recent()).getByRole('button', { name: '1 put down from Recent today' }));
+    fireEvent.click(within(recent()).getByRole('button', { name: '1 put down from Active now today' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'AASC Codex Builder' }));
     expect(titlesIn(recent())).toEqual(['AASC Q & A', 'AASC Codex Builder', 'SMS Fixing']);
-    expect(within(recent()).queryByRole('button', { name: /put down from Recent/ })).toBeNull();
+    expect(within(recent()).queryByRole('button', { name: /put down from Active now/ })).toBeNull();
   });
 
   it('Put down is its own keyboard button beside the card, not inside it, and does not open the card (Nov 24 2026)', () => {
@@ -1595,12 +1529,12 @@ describe('SessionSwitcher — built-in RECENT frame', () => {
     expect(ringOf('AASC Q & A')).toBeNull();
   });
 
-  it('keeps RECENT (empty) while every recent session is put down, so they can be put back', () => {
+  it('keeps Active now (empty) while all of them are put down, so they can be put back', () => {
     act(() => { useRecentPutDownStore.getState().putBackAll(); });
     const { container } = renderSwitcher([qa, exm]);
-    fireEvent.click(within(recentOf(container)!).getByLabelText('Put down from Recent for today'));
+    fireEvent.click(within(recentOf(container)!).getByLabelText('Put down from Active now for today'));
     expect(titlesIn(recentOf(container)!)).toEqual([]);
-    expect(within(recentOf(container)!).getByRole('button', { name: '1 put down from Recent today' })).toBeInTheDocument();
+    expect(within(recentOf(container)!).getByRole('button', { name: '1 put down from Active now today' })).toBeInTheDocument();
     act(() => { useRecentPutDownStore.getState().putBackAll(); });
   });
 
@@ -1613,61 +1547,19 @@ describe('SessionSwitcher — built-in RECENT frame', () => {
 
   it('collapses to a count, and remembers it through the ui store', () => {
     const { container } = renderSwitcher([qa, builder, sms, exm]);
-    fireEvent.click(within(recentOf(container)!).getByRole('button', { name: 'Collapse Recent' }));
+    fireEvent.click(within(recentOf(container)!).getByRole('button', { name: 'Collapse Active now' }));
     expect(useUiStore.getState().recentRoomCollapsed).toBe(true);
     const recent = recentOf(container)!;
     expect(titlesIn(recent)).toEqual([]);
     expect(recent.querySelector('[class*="roomCollapsedCount"]')!.textContent).toBe('3');
-    expect(within(recent).getByRole('button', { name: 'Expand Recent' })).toHaveAttribute('aria-expanded', 'false');
-  });
-
-  describe('10 or 20', () => {
-    /** `n` sessions that all worked, newest first (one minute apart), in one room. */
-    const many = (n: number) => Array.from({ length: n }, (_, i) =>
-      makeSession({ sessionId: `m${i}`, title: `Worked ${i}`, ...worked(i + 1) }));
-    const roomOf = (sessions: Session[]) => [makeRoom({ id: 'room-m', name: 'MANY', sessionIds: sessions.map((s) => s.sessionId), roomIndex: 0 })];
-    const showMore = (frame: HTMLElement) => within(frame).queryByRole('button', { name: 'Show the 20 most recent' });
-
-    it('shows 10, and extends to 20 with the header toggle, remembered in the ui store', () => {
-      const sessions = many(25);
-      const { container } = renderSwitcher(sessions, roomOf(sessions));
-      expect(titlesIn(recentOf(container)!)).toHaveLength(10);
-      expect(recentOf(container)!.getAttribute('title')).toMatch(/^Recent: the 10 most recently active sessions\./);
-
-      fireEvent.click(showMore(recentOf(container)!)!);
-      expect(useUiStore.getState().recentRoomExpanded).toBe(true);
-      const recent = recentOf(container)!;
-      expect(titlesIn(recent)).toHaveLength(20);
-      expect(titlesIn(recent)).toContain('Worked 19');
-      expect(recent.getAttribute('title')).toMatch(/^Recent: the 20 most recently active sessions\./);
-
-      const fold = within(recent).getByRole('button', { name: 'Show only the 10 most recent' });
-      expect(fold).toHaveAttribute('aria-pressed', 'true');
-      fireEvent.click(fold);
-      expect(titlesIn(recentOf(container)!)).toHaveLength(10);
-      expect(useUiStore.getState().recentRoomExpanded).toBe(false);
-    });
-
-    it('offers no toggle when 10 or fewer sessions qualify: there is nothing more to show', () => {
-      const sessions = many(10);
-      const { container } = renderSwitcher(sessions, roomOf(sessions));
-      expect(showMore(recentOf(container)!)).toBeNull();
-      expect(within(recentOf(container)!).queryByRole('button', { name: 'Show only the 10 most recent' })).toBeNull();
-    });
-
-    it('hides the toggle while the frame is folded', () => {
-      const sessions = many(15);
-      const { container } = renderSwitcher(sessions, roomOf(sessions));
-      fireEvent.click(within(recentOf(container)!).getByRole('button', { name: 'Collapse Recent' }));
-      expect(showMore(recentOf(container)!)).toBeNull();
-    });
+    expect(within(recent).getByRole('button', { name: 'Expand Active now' })).toHaveAttribute('aria-expanded', 'false');
   });
 
   describe('sort: active or created (Dec 18 2026)', () => {
     // Worked order: Busy (1 min) → Mid (5) → Fresh (9). Created order: Fresh → Mid → Busy.
-    const busy = makeSession({ sessionId: 'o1', title: 'Busy old', startedAt: NOW - 600 * MIN, ...worked(1) });
-    const mid = makeSession({ sessionId: 'o2', title: 'Mid', startedAt: NOW - 300 * MIN, ...worked(5) });
-    const fresh = makeSession({ sessionId: 'o3', title: 'Fresh', startedAt: NOW - 20 * MIN, ...worked(9) });
+    const busy = makeSession({ sessionId: 'o1', status: 'working', title: 'Busy old', startedAt: NOW - 600 * MIN, ...worked(1) });
+    const mid = makeSession({ sessionId: 'o2', status: 'working', title: 'Mid', startedAt: NOW - 300 * MIN, ...worked(5) });
+    const fresh = makeSession({ sessionId: 'o3', status: 'working', title: 'Fresh', startedAt: NOW - 20 * MIN, ...worked(9) });
     const room = [makeRoom({ id: 'room-o', name: 'ORDER', sessionIds: ['o1', 'o2', 'o3'], roomIndex: 0 })];
     const toActivity = (frame: HTMLElement) => within(frame).queryByRole('button', { name: /Click to sort by recent activity/ });
     const toCreated = (frame: HTMLElement) => within(frame).queryByRole('button', { name: /Click to sort by created/ });
@@ -1697,7 +1589,7 @@ describe('SessionSwitcher — built-in RECENT frame', () => {
     const marked = container.querySelectorAll('[aria-current="true"]');
     expect(marked).toHaveLength(1);
     expect(roomFrame(container, 'AASC').contains(marked[0])).toBe(true);
-    // The RECENT copy still looks current.
+    // The Active now copy still looks current.
     const copy = within(recentOf(container)!).getByText('AASC Q & A').closest('button')!;
     expect(copy.className).toMatch(/sessionTabCardCurrent/);
   });
@@ -1714,21 +1606,13 @@ describe('SessionSwitcher — built-in RECENT frame', () => {
     expect(recentOf(container)).toBeNull();
   });
 
-  it('keeps a session that went quiet, however much time passes (RECENT_LIMIT, Nov 2)', () => {
-    const quiet = makeSession({ sessionId: 'n', title: 'Long quiet', ...worked(40, 29) });
-    const { container } = renderSwitcher([qa, quiet], [makeRoom({ id: 'r', name: 'R', sessionIds: ['qa', 'n'] })]);
-    expect(titlesIn(recentOf(container)!)).toEqual(['AASC Q & A', 'Long quiet']);
-    act(() => { vi.advanceTimersByTime(120 * MIN); });
-    expect(titlesIn(recentOf(container)!)).toEqual(['AASC Q & A', 'Long quiet']);
-  });
-
   it('shows in the top-bar layout too, first', () => {
     useUiStore.setState({ navPosition: 'top' });
     const { container } = renderSwitcher([qa, builder, sms, exm]);
     expect(framesOf(container)[0]).toBe(recentOf(container));
   });
 
-  it('a card in RECENT switches to its session like any other card', () => {
+  it('a card in Active now switches to its session like any other card', () => {
     useRoomStore.setState({ rooms: allRooms });
     const onSwitch = vi.fn();
     const sessions = [qa, builder, sms, exm];

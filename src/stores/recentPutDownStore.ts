@@ -1,5 +1,5 @@
 /**
- * recentPutDownStore — the sessions put down from the rail's RECENT frame today (lib/recentPutDown.ts).
+ * recentPutDownStore — the sessions put down from the rail's ACTIVE NOW frame today (lib/recentPutDown.ts).
  * Per device: saved in localStorage['recent-put-down'] as `{day, ids}`; a new day reads as nothing put down.
  */
 import { create } from 'zustand';
@@ -25,9 +25,9 @@ function save(state: PutDownState): void {
 
 interface RecentPutDownState {
   putDown: PutDownState;
-  /** Hide `sessionId` from RECENT for the rest of today. */
+  /** Hide `sessionId` from ACTIVE NOW for the rest of today. */
   putDownSession: (sessionId: string) => void;
-  /** Return `sessionId` to RECENT. */
+  /** Return `sessionId` to ACTIVE NOW. */
   putBackSession: (sessionId: string) => void;
   /** Return every session put down today. */
   putBackAll: () => void;
