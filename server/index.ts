@@ -183,6 +183,7 @@ import { bareCliCommand, discardCentralTerminal } from './mcp/centralLaunch.js';
 import { spawnRespawnTerminal } from './mcp/respawn.js';
 import { mountClientStatic } from './clientStatic.js';
 import { mountHostedUi } from './hostedUi.js';
+import { hostedAcp } from './hostedAcp.js';
 import { createHostedContinuationRouter } from './hostedContinuation.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -410,6 +411,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
   // terminal. One that is no TCP port leaves centrals unwired, with a warning; it never stops the start.
   recordMcpPort(PORT);
 
+  const acp = hosted && hostedAcp(hosted);
   const app = express();
   const server = createServer(app);
   // The one source of this Mac's Tailscale address: the pairing QR, /paths, the cloud, Remote access and the plain-HTTP
@@ -652,6 +654,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     if (hosted && !hostedOriginAllowed(hosted, req.headers.origin)) { res.status(403).json({ error: 'Same origin required' }); return; }
     const token = parseCookieToken(req.headers.cookie);
     const lineage = getTokenLineage(token);
+    if (lineage && token === extractToken(req)) acp?.closeOwner(req);
     removeToken(token ?? '');
     if (hosted && lineage) for (const ws of hostedSockets.get(lineage) ?? []) ws.terminate();
     res.setHeader('Set-Cookie', hosted ? hostedCookie('', 0) : 'auth_token=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
@@ -870,7 +873,9 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
       machineAccountWiring.onRemovedByOwner(device, how);
     },
   });
+  if (acp) app.use('/api/workspace/acp', authMiddleware, acp.router);
   hostedAccessRevoked = () => {
+    acp?.close();
     if (hosted) revokeHostedTokens(hosted.orderId);
     for (const sockets of hostedSockets.values()) for (const ws of sockets) ws.terminate();
     for (const device of deviceAuth.list()) revokeTokensForDevice(device.id);
@@ -1750,6 +1755,7 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     if (shutdownPromise) return shutdownPromise;
     // Published before cleanup begins, so a reentrant caller waits for the same work.
     shutdownPromise = Promise.resolve().then(async () => {
+      acp?.close();
       log.info('server', `Received ${signal}, shutting down...`);
       // Abort in-flight cloud requests; the saved connection is kept for next start.
       const cloudStopped = cloud ? cloud.stop() : Promise.resolve();

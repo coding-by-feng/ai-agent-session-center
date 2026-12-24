@@ -168,3 +168,21 @@ Admin desktop codes carry the same grant through the device row's `hosted_identi
 `POST /hosted/admin-check` accepts a one-time admin-only assertion for this exact endpoint. It reports Lite/Full entry-file and referenced JS/CSS availability, plus `claude auth status --json` (four-second timeout, metadata only). A missing CLI/status returns unknown. It does not invoke a model, confirm allocation, or complete delivery.
 
 Rollout requires website migration `0019_admin_workspace.sql`, the website admin workspace service/UI, and this runtime version with both hosted UI bundles. Older runtimes refuse the new admin ticket mode. Native client installation and real customer-network reachability remain separate rollout checks.
+
+## Remote ACP (opt-in)
+
+The connection menu in hosted Lite / Full and the paired desktop client offers **Remote ACP · Claude Code** when the order runtime is configured. The existing workspace and proxy paths keep their own behavior. ACP neither routes a local model API nor guarantees account safety.
+
+### Operator setup
+
+1. Use an isolated Linux order VPS with a non-root service account. Install the reviewed Claude Agent ACP adapter under a fixed prefix (tested with `npm install --prefix /opt/xclaude-acp --save-exact @agentclientprotocol/claude-agent-acp@0.119.2`). The adapter runs the Claude Agent SDK. Configure a supported model login for that account. Never put an order launch key in Claude settings.
+2. Set the runtime environment `AASC_ACP_BINARY=/opt/xclaude-acp/node_modules/.bin/claude-agent-acp` and `AASC_ACP_PROJECT` to the absolute path of the customer's existing project directory. Choose a trusted project and review its hooks. The working directory sets initial context only. Tools run with the service user's OS permissions. Retain the VM isolation boundary.
+3. Build the server, hosted clients and desktop UI with the lockfile. Restart the isolated runtime. No additional public ports. The availability probe checks file access only. Verify a real session and provider reply separately. Removing both variables and restarting disables ACP.
+
+### Session and file behavior
+
+`server/hostedAcp.ts` binds authenticated POST /api/workspace/acp requests to the current order, subject, owner epoch and token lineage. Verification, staff, phone and stale owner sessions are excluded. The owner can use another signed-in browser with the same lineage. Paired desktops have independent sessions. `server/remoteAcp.ts` starts a separate stdio process for each session (four per runtime). It returns revisioned snapshots of text and tool notifications, forwards one-time permission decisions, and supports cancel and close. An unanswered cancellation has a ten-second deadline. Sessions stop after 90 seconds without polling, at 15 minutes per turn or on runtime shutdown. Browser logout closes the matching lineage. The server retains up to 300 recent entries and 256,000 characters in memory. The SDK and provider may retain their own history.
+
+`src/components/hosted/RemoteAcp.tsx` previews one UTF-8 file up to 48,000 bytes per send. Explicit consent includes its name and content in the prompt. The local path is never requested. The customer may preview and edit a reply and download a new text copy. No directory sync or overwriting local files. Server-side ACP filesystem and terminal requests are not delegated to the client.
+
+Run `npx vitest run test/remoteAcp.test.ts test/hostedAccess.test.ts test/packServerManifest.test.ts src/components/hosted` and `npx tsx scripts/test-remote-acp.ts`. The latter uses a local fixture agent and headless Chrome.

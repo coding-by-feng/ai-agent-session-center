@@ -18,3 +18,15 @@ it('shows recovery when disconnected and closes on Escape',()=>{
  expect(screen.getByRole('menuitem',{name:'重新连接'})).toBeTruthy();fireEvent.keyDown(screen.getByRole('menu'),{key:'Escape'});expect(screen.queryByRole('menu')).toBeNull();
 });
 it('does not add a connection control to ordinary local clients',()=>{meta.remove();const {container}=render(<HostedConnectionMenu />);expect(container.childElementCount).toBe(0);});
+
+it('exposes remote ACP to a paired desktop only after its server advertises availability',async()=>{
+ meta.name='aasc-remote-client';
+ const reply=vi.fn(async()=>Response.json({available:true}));
+ vi.stubGlobal('fetch',reply);
+ try{
+ render(<HostedConnectionMenu/>);
+ fireEvent.click(await screen.findByRole('button',{name:'工作区连接：已连接'}));
+ expect(await screen.findByRole('menuitem',{name:'Remote ACP · Claude Code'})).toBeTruthy();
+ expect(reply).toHaveBeenCalledWith('/api/workspace/acp',expect.objectContaining({body:JSON.stringify({action:'available'})}));
+ }finally{vi.unstubAllGlobals()}
+})

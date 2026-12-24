@@ -1,0 +1,118 @@
+.panel {
+  width: min(650px, 94vw);
+  max-height: 90dvh;
+  margin: auto;
+  border-radius: 16px;
+  border: 1px solid var(--border-subtle-strong);
+  background: var(--bg-primary, #17171f);
+  color: var(--text-primary, #eee);
+  padding: 18px;
+  line-height: 1.5;
+  overflow: auto;
+  overflow-wrap: break-word;
+  font-size: 14px;
+}
+.panel::backdrop {
+  background: #0009;
+}
+.panel header,
+.panel footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.panel pre {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font: inherit;
+  margin: 6px 0;
+}
+.panel section pre {
+  max-height: 23vh;
+  overflow: auto;
+}
+.panel article,
+.panel section {
+  padding: 12px;
+  margin: 8px 0;
+  border-radius: 10px;
+  background: rgba(128, 128, 128, 0.12);
+}
+.panel button,
+.panel footer label {
+  border-radius: 9px;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 9px 12px;
+  cursor: pointer;
+  color: inherit;
+  background: rgba(128, 128, 128, 0.16);
+  border: 1px solid var(--border-subtle-strong);
+  display: inline-flex;
+  align-items: center;
+  position: relative;
+}
+.panel button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.panel footer button {
+  background: #176960;
+  color: white;
+}
+.panel input[type='file'] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.panel label:focus-within {
+  outline: 2px solid currentColor;
+}
+.panel textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  min-height: 88px;
+  background: transparent;
+  border: 1px solid currentColor;
+  color: inherit;
+  padding: 12px;
+  border-radius: 10px;
+  margin: 12px 0;
+}
+.panel p {
+  margin: 12px 0;
+}
+.log {
+  max-height: 42dvh;
+  overflow: auto;
+}
+.panel,
+.panel * {
+  box-sizing: border-box;
+}
+.panel {
+  font-family: system-ui, sans-serif;
+}
+.panel section button {
+  margin: 6px 8px 0 0;
+}
+.panel textarea {
+  font: inherit;
+}
+.panel header strong {
+  font-size: 16px;
+}
+.panel article strong {
+  font-size: 12px;
+  opacity: 0.84;
+}
+.panel :focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
