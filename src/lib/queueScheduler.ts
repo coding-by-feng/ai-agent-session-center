@@ -72,7 +72,7 @@ export function isInExcludeWindow(
   return false;
 }
 
-export { isSendableStatus } from './sendableStatus';
+export { isAskingStatus, isSendableStatus } from './sendableStatus';
 
 /**
  * Events that can trail a session's `SessionStart` without meaning anything started:
@@ -97,32 +97,33 @@ export function latestSessionStartAt(
   return null;
 }
 
-/** True for a queued `/compact` (with or without arguments). */
-export function isCompactCommand(text: string): boolean {
-  return /^\s*\/compact(\s|$)/.test(text);
+/**
+ * True for a command the CLI finishes with a `SessionStart` and no `Stop`: `/compact`, and `/clear` under any of its
+ * names (`/new`, `/reset`).
+ */
+export function endsInSessionStart(text: string): boolean {
+  return /^\s*\/(?:compact|clear|new|reset)(?:\s|$)/.test(text);
 }
 
-/** What a gate remembers about the step it guards, to recognise a finished `/compact`
- *  and a silent local command. */
+/** What a gate remembers about the step it guards, to recognise a finished `/compact` or
+ *  `/clear`, and a silent local command. */
 export interface GateRestMemo {
-  /** The guarded step was a `/compact`. */
-  afterCompact?: boolean;
+  /** The guarded step ends in a `SessionStart` ({@link endsInSessionStart}). */
+  startsSession?: boolean;
   /** The guarded step was a silent local command (`/effort <level>`): it fires no
    *  hook, so the gate may release on {@link LOCAL_COMMAND_RELEASE_MS}. */
   localCommand?: boolean;
-  /** Timestamp of the session's `SessionStart` when the gate opened (0 = none). */
+  /** Timestamp of the session's `SessionStart` when the step was sent (0 = none). */
   sessionStartAtOpen?: number;
-  /** When the scheduler pressed the extra Enter of {@link localCommandFlush} (unset = not yet). */
-  flushedAt?: number;
 }
 
 /**
  * Has the CLI finished the turn a gate is waiting on? The genuine `Stop` signal is
- * `waiting`. `/compact` never sends a `Stop`: it keeps the session id and ends with
- * `SessionStart` (the server maps it to `idle`), so a gate guarding a `/compact` is also
- * at rest on an `idle` whose latest event is a `SessionStart` NEWER than the one seen
- * when the gate opened. Any other `idle` (decayed, or an automatic mid-turn compaction
- * that is about to carry on) is not rest.
+ * `waiting`. `/compact` and `/clear` never send a `Stop`: they end with `SessionStart`
+ * (the server maps it to `idle`), so a gate guarding one is also at rest on an `idle`
+ * whose latest event is a `SessionStart` NEWER than the one seen when it was sent. Any
+ * other `idle` (decayed, or an automatic mid-turn compaction that is about to carry on)
+ * is not rest.
  */
 export function isGateAtRest(
   status: string,
@@ -132,7 +133,7 @@ export function isGateAtRest(
 ): boolean {
   if (!settled) return false;
   if (status === 'waiting') return true;
-  if (status !== 'idle' || !gate?.afterCompact) return false;
+  if (status !== 'idle' || !gate?.startsSession) return false;
   const startAt = latestSessionStartAt(events);
   return startAt !== null && startAt > (gate.sessionStartAtOpen ?? 0);
 }
@@ -505,7 +506,7 @@ export const NO_WORK_FALLBACK_MS = 300_000;
 /**
  * The no-work fallback when the session's `autoEnter` is OFF.
  *
- * With autoEnter off, `sendToTerminal` types the prompt into the terminal and
+ * With autoEnter off, the Mac types the prompt into the terminal and
  * deliberately does NOT press Enter — the human decides when to submit (or
  * whether to at all). Until they do, the CLI never receives the prompt, so
  * NEITHER acceptance signal `gateAccepted` checks can ever fire: no busy
@@ -544,9 +545,10 @@ export function resolveNoWorkFallbackMs(autoEnter: boolean, localCommand = false
  *
  * Probed against Claude Code 2.1.296 with a hook on every event: three `/effort`
  * commands produced no hook at all, no busy status and no `lastActivityAt` move.
- * Neither acceptance signal can ever fire, so such a gate is indistinguishable from
- * a prompt the CLI never took — and without this it would hold the next step for
- * the full {@link NO_WORK_FALLBACK_MS}.
+ * Neither acceptance signal can ever fire, so without this the gate would hold the
+ * next step for the full {@link NO_WORK_FALLBACK_MS}. That the CLI took the command
+ * is known before the gate opens: the Mac saw it leave the input box
+ * (server/promptScreenGuard.ts `confirmSlash`).
  *
  * Applies ONLY with autoEnter on (see {@link resolveNoWorkFallbackMs}): with it off
  * the command is merely typed, so quiet proves nothing and the long fallback stays.
@@ -554,58 +556,6 @@ export function resolveNoWorkFallbackMs(autoEnter: boolean, localCommand = false
  * session must still read as sendable for it to release.
  */
 export const LOCAL_COMMAND_RELEASE_MS = 3_000;
-
-/**
- * How long after {@link localCommandFlush}'s extra Enter the gate waits before it releases,
- * so the TUI has answered a command that Enter submitted before the next prompt is typed.
- */
-export const LOCAL_COMMAND_FLUSH_SETTLE_MS = 1_500;
-
-/** Statuses in which an extra Enter can only submit what is in the input box (as `submitConfirm.ts`). */
-const FLUSHABLE_STATUSES: ReadonlySet<string> = new Set(['waiting', 'idle']);
-
-/** What a tick sees of the session, for {@link localCommandFlush}. */
-export interface LocalCommandFlushSeen {
-  status: string;
-  /** The session's Auto-Enter toggle now. */
-  autoEnter: boolean;
-  now: number;
-  /** `session.lastActivityAt` this tick. */
-  activityAt?: number;
-}
-
-/**
- * Before a silent local command's gate releases, press Enter once more.
- *
- * A silent command fires no hook whether the CLI took it or not, so its gate releases on
- * {@link LOCAL_COMMAND_RELEASE_MS} blind. On Oct 20 2026 Claude did not take the Enter of a
- * queued `/effort xhigh` (sent ~3 s after a Stop); the gate released and the next queued
- * prompt was typed onto the same line, and the Enter after it ran only the `/effort`: the
- * prompt was lost, and the one after it waited out the 5-minute fallback. An Enter in an
- * empty input box is a no-op (the Enter-retry in `submitConfirm.ts` relies on the same), so
- * pressing it again before releasing submits a command still sitting there and costs nothing
- * otherwise. `/effort <level>` and `/model <name>` set their value directly, with no picker
- * for that Enter to choose in.
- *
- * - `flush`: the release window has passed and Enter was not pressed again yet. The caller
- *   presses it, records `flushedAt`, and skips the tick.
- * - `settling`: pressed less than {@link LOCAL_COMMAND_FLUSH_SETTLE_MS} ago. Hold.
- * - `none`: nothing to do; the gate decision applies as before. Always for any other gate, with
- *   Auto-Enter off (the human submits), outside `waiting`/`idle` (Enter answers a question or
- *   an approval there), and once a hook acknowledged the step (it was taken).
- */
-export function localCommandFlush(
-  gate: (GateRestMemo & { sawWork: boolean; openedAt: number; activityAtOpen?: number }) | undefined,
-  seen: LocalCommandFlushSeen,
-): 'flush' | 'settling' | 'none' {
-  if (!gate?.localCommand || !seen.autoEnter) return 'none';
-  if (gate.flushedAt !== undefined) {
-    return seen.now - gate.flushedAt < LOCAL_COMMAND_FLUSH_SETTLE_MS ? 'settling' : 'none';
-  }
-  if (!FLUSHABLE_STATUSES.has(seen.status)) return 'none';
-  if (gateAccepted(gate.sawWork, gate.activityAtOpen, seen.activityAt)) return 'none';
-  return seen.now - gate.openedAt >= LOCAL_COMMAND_RELEASE_MS ? 'flush' : 'none';
-}
 
 export interface ChainGate extends GateRestMemo {
   /** The in-flight item this gate guards. Cleared/reset when the item id changes. */
@@ -615,7 +565,7 @@ export interface ChainGate extends GateRestMemo {
   /** When the gate was opened (unix ms) — drives the no-work fallback. */
   openedAt: number;
   /**
-   * `session.lastActivityAt` sampled when the gate opened. See
+   * `session.lastActivityAt` from just before the send. See
    * {@link OnceGate.activityAtOpen} — same event-driven acceptance signal, so a
    * chain step can't be skipped past by a missed 1Hz `sawWork` sample.
    */
@@ -654,7 +604,7 @@ export function chainGateDecision(
   pickId: number,
   /** status === 'waiting' — the genuine Stop / turn-complete signal. */
   atRest: boolean,
-  /** isSendableStatus(status) — waiting/idle/input. Used for the no-op fallback. */
+  /** isSendableStatus(status) — waiting/idle. Used for the no-op fallback. */
   sessionSendable: boolean,
   now: number,
   noWorkFallbackMs: number,
@@ -704,11 +654,10 @@ export interface OnceGate extends GateRestMemo {
   /** When the gate was opened (unix ms) — drives the no-work fallback. */
   openedAt: number;
   /**
-   * `session.lastActivityAt` sampled at the moment the gate opened. The server
+   * `session.lastActivityAt` from just before the send. The server
    * stamps `lastActivityAt` on EVERY hook event, so any later value strictly
    * greater than this proves the CLI acknowledged the prompt we just sent —
-   * a signal a 1Hz `sawWork` poll can miss entirely. Optional so a gate
-   * persisted by an older build still behaves like the pre-existing logic.
+   * a signal a 1Hz `sawWork` poll can miss entirely.
    */
   activityAtOpen?: number;
 }
@@ -762,9 +711,9 @@ export function onceGateDecision(
 /**
  * Did the CLI acknowledge the prompt we just sent? True when a tick saw the
  * session go busy, OR when a hook event stamped `lastActivityAt` strictly after
- * the gate opened. A stale/equal stamp is NOT acceptance — it predates the send.
+ * the send. A stale/equal stamp is NOT acceptance — it predates the send.
  */
-function gateAccepted(
+export function gateAccepted(
   sawWork: boolean,
   activityAtOpen: number | undefined,
   sessionActivityAt: number | undefined,

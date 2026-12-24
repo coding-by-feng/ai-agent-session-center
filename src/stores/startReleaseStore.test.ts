@@ -60,9 +60,9 @@ describe('startReleaseStore', () => {
       'QueueHoldBanner.tsx',
       'QueueTab.test.tsx',
       'QueueTab.tsx',
+      'queueRunner.ts',
       'startReleaseStore.test.ts',
       'useGlobalQueueScheduler.test.tsx',
-      'useGlobalQueueScheduler.ts',
     ]);
   });
 });

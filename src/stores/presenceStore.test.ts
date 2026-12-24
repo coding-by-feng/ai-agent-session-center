@@ -1,6 +1,6 @@
 // presenceStore.test.ts — the client mirror of the server's control rules.
 //
-// `canControlSession` is not just cosmetic: `useGlobalQueueScheduler` gates on
+// `canControlSession` is not just cosmetic: the queue scheduler gates on
 // it, and that scheduler ticks once a second on EVERY connected client. Get it
 // wrong in the permissive direction and two devices each fire the same queued
 // prompt into one PTY (and each burn an auto-resume attempt from a budget sized

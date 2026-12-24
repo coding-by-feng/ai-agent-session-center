@@ -21,6 +21,14 @@ export function isExecuting(item: QueueItem): boolean {
 }
 
 /**
+ * Where an item stands: its place in its chain, and its last completed cycle. It changes once the agent took what the
+ * item sent, so an item still at the same step has not moved on.
+ */
+export function stepOf(item: Pick<QueueItem, 'execState' | 'execStepIdx' | 'lastFiredAt'>): string {
+  return `${item.execState ?? 'idle'}/${item.execStepIdx ?? 0}/${item.lastFiredAt ?? 0}`;
+}
+
+/**
  * Return what should be sent to the terminal RIGHT NOW for this item.
  *
  * - If the item is already mid-chain (execState ∈ before/after), return that

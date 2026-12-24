@@ -190,8 +190,8 @@ const CONTROL_BYTES = /[\x00-\x08\x0B-\x1F\x7F-\x9F]/g;
 const cleaned = (raw: string): string => raw.replace(/\r\n?/g, '\n').replace(CONTROL_BYTES, '').trim();
 
 /**
- * The scheduler turns the two characters `\n` into a line break before it types (useGlobalQueueScheduler
- * `sendToTerminal`), so a shell line is looked for in what it will type, not in what was stored.
+ * The queue's sender turns the two characters `\n` into a line break before it types (promptText.ts
+ * `queuedPromptText`), so a shell line is looked for in what it will type, not in what was stored.
  */
 const typed = (text: string): string => text.replace(/\\n/g, '\n');
 

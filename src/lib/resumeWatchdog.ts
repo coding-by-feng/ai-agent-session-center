@@ -4,8 +4,8 @@
  * which decides only THAT a fault happened).
  *
  * Pure by design — no React, no store, no clock of its own — so every branch of
- * the loop guard below is testable without a PTY. `useGlobalQueueScheduler`
- * owns the ref map and the actual send.
+ * the loop guard below is testable without a PTY. `queueRunner.ts` keeps the
+ * state per session and asks the Mac to send.
  *
  * **The attempt ledger is the real loop guard, not the phase.** A tempting
  * design keys the retry count off the current fault and resets it whenever a

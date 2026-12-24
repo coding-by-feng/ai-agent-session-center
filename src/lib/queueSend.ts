@@ -8,7 +8,9 @@
  * The Mac sends from its own copy of the queue, so what this window has changed is saved first. A list the Mac can't
  * store (the photos in it are over what one queue may save) is no reason to hold it back: the item itself goes along.
  */
-import { DEFAULT_AUTOMATION, useQueueStore, type QueueAutomationConfig, type QueueItem, type QueueItemMark } from '@/stores/queueStore';
+import {
+  DEFAULT_AUTOMATION, useQueueStore, type QueueAutomationConfig, type QueueItem, type QueueItemMark, type QueueItemSend,
+} from '@/stores/queueStore';
 import { withMark } from '@/lib/queueMerge';
 
 /** Why the Mac didn't take the item. Nothing was typed; it stays in the queue as it was (`photo`: marked). */
@@ -37,23 +39,36 @@ export interface SendAsk {
 /** Longest wait for the Mac to answer: long enough to carry a prompt's photos over a slow link. */
 export const SEND_ANSWER_TIMEOUT_MS = 60_000;
 
-const WORDS: Record<SendRefusal, string> = {
-  question: 'A question is open in this session. Answer it first.',
-  'no-agent': 'The agent isn’t running in this session’s terminal.',
-  'not-ready': 'The agent is still starting.',
-  busy: 'Another prompt is being typed here. Try again in a moment.',
-  photo: 'A photo couldn’t be saved, so nothing was sent.',
-  'too-large': 'This prompt’s photos are too large to send. Remove some.',
-  'rate-limited': 'Too many prompts from this device. Wait a moment.',
-  'not-recognised': 'The Mac didn’t recognise this device. Reload the page and try again.',
-  'old-server': 'That computer runs an older AASC. Update it to send queued prompts.',
-  unreachable: 'Can’t reach AASC. The prompt stays in the queue.',
-  failed: 'The prompt couldn’t be sent. It stays in the queue.',
-};
+/** A refusal, for the person. `agent` starts a sentence: "Claude", "Codex", or "The agent". */
+export function refusalWords(why: SendRefusal, agent = 'The agent'): string {
+  switch (why) {
+    case 'question': return `${agent} is asking you something. Answer it first`;
+    case 'no-agent': return `${agent} isn’t running in this session’s terminal`;
+    case 'not-ready': return `${agent} is still starting`;
+    case 'busy': return 'Another prompt is being typed here. Try again in a moment';
+    case 'photo': return PHOTO_WORDS;
+    case 'too-large': return 'This prompt’s photos are too large to send. Remove some';
+    case 'rate-limited': return 'Too many prompts from this device. Wait a moment';
+    case 'not-recognised': return 'The Mac didn’t recognise this device. Reload the page and try again';
+    case 'old-server': return 'That computer runs an older AASC. Update it to send queued prompts';
+    case 'unreachable': return 'Can’t reach AASC. The prompt stays in the queue';
+    case 'failed': return 'The prompt couldn’t be sent. It stays in the queue';
+  }
+}
 
-/** A refusal, for the person. */
-export function refusalWords(why: SendRefusal): string {
-  return WORDS[why];
+const PHOTO_WORDS = 'A photo didn’t upload, so nothing was sent';
+
+/** What became of an item's last try, for the person. `agent` is inside a sentence: "Claude", "Codex", or "the agent". */
+export function sendWords(send: Pick<QueueItemSend, 'state' | 'why'>, agent = 'the agent'): string {
+  if (send.state === 'sending') return `Sending… waiting for ${agent} to take it`;
+  if (send.state === 'photo') return PHOTO_WORDS;
+  switch (send.why) {
+    case 'question': return `Typed, but not sent: ${agent} is asking something. Answer it first`;
+    case 'unknown-command': return `Not sent: ${agent} has no such command or skill`;
+    case 'restarted': return `AASC restarted while sending. Check the chat before you send it again`;
+    case 'terminal': return `The terminal closed before ${agent} took it`;
+    default: return `Typed, but ${agent} hasn’t taken it`;
+  }
 }
 
 const BY_CODE: Readonly<Record<string, SendRefusal>> = {

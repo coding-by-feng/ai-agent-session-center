@@ -31,11 +31,11 @@ export type {
  */
 export interface QueueAutomationConfig {
   paused: boolean;
-  /** Per-session "auto-send a queued prompt when this session is waiting/input"
+  /** Per-session "auto-send a queued prompt when this session is free"
    *  toggle (the ➤ paper-plane icon). Defaults to true. Scoped to ONE session —
    *  toggling it on session A never affects session B. Both every `QueueTab`
-   *  instance for this session AND `useGlobalQueueScheduler` read this one value,
-   *  so the visible toggle and the actual firing can never disagree. */
+   *  instance for this session AND the scheduler (`queueRunner.ts`) read this one
+   *  value, so the visible toggle and the actual firing can never disagree. */
   autoSend: boolean;
   /** Per-session "append a real Enter keystroke (\r) when sending" toggle (the
    *  ↵ icon). Defaults to true. Controls HOW a prompt is delivered (auto-send
@@ -43,7 +43,7 @@ export interface QueueAutomationConfig {
    *  `autoSend` in both directions — toggling one never changes the other
    *  (see `setAutoEnter`'s comment for why that's deliberate). */
   autoEnter: boolean;
-  /** When true, schedule/loop items only fire while session.status ∈ waiting/input/idle. */
+  /** When true, schedule/loop items only fire while the session is free (waiting or idle). */
   idleGuard: boolean;
   /**
    * When true, the scheduler also skips firing while `session.status === 'prompting'`
@@ -653,6 +653,27 @@ function withEdit(item: QueueItem, patch: Partial<QueueItem>): QueueItem {
   return item.send && !('send' in patch) && (reworded || patch.forceStart) ? withMark(next, null) : next;
 }
 
+/** Sends whose item a person took out of the queue while the Mac was typing it, oldest first. */
+const _takenOut = new Set<string>();
+/** Asked about within a second or two of the removal, so a few are plenty. */
+const TAKEN_OUT_MAX = 100;
+
+/** Note the items being sent that `after` no longer holds: the person removed them, the agent didn't take them. */
+function noteTakenOut(before: readonly QueueItem[] | undefined, after: readonly QueueItem[]): void {
+  for (const item of before ?? []) {
+    if (item.send && isSending(item) && !after.some((it) => it.id === item.id)) _takenOut.add(item.send.id);
+  }
+  while (_takenOut.size > TAKEN_OUT_MAX) _takenOut.delete(_takenOut.values().next().value as string);
+}
+
+/**
+ * Did a person take this send's item out of the queue, here or in another window? An item that leaves the queue while
+ * it is being sent reads as taken by the agent otherwise (queueWatch.ts).
+ */
+export function wasTakenOut(sendId: string): boolean {
+  return _takenOut.has(sendId);
+}
+
 /**
  * The page is going away: send what is still waiting NOW. An edit made in the last
  * `PUSH_DEBOUNCE_MS` before a window closes (a float is closed in a click) would
@@ -711,6 +732,7 @@ export const useQueueStore = create<QueueState>((set, get) => ({
     set((state) => {
       const next = new Map(state.queues);
       const items = (next.get(sessionId) ?? []).filter((i) => i.id !== itemId);
+      noteTakenOut(next.get(sessionId), items);
       next.set(sessionId, items);
       return { queues: next };
     }),
@@ -842,9 +864,9 @@ export const useQueueStore = create<QueueState>((set, get) => ({
       // ON whenever Auto-Enter turned on, to stop "Auto-Enter ON, Auto-send
       // OFF" from reading as a silent no-op. That traded away a real, valid
       // combo: Auto-send OFF + Auto-Enter ON means the user drives WHEN
-      // manually (⚡ NOW / forceStart still bypasses the Auto-send gate — see
-      // useGlobalQueueScheduler.ts) but still wants a real Enter keystroke,
-      // not typed-only, whenever they do fire something. Forcing Auto-send on
+      // manually (their Send, and forceStart, pass the Auto-send gate — see
+      // queueScheduler.ts) but still wants a real Enter keystroke, not
+      // typed-only, whenever they do fire something. Forcing Auto-send on
       // took that choice away every time, and — worse — the restore path
       // (loadFromDb below) re-imposed it on every reload even after a user
       // explicitly turned Auto-send back off, silently reverting their choice
@@ -1188,6 +1210,9 @@ export const useQueueStore = create<QueueState>((set, get) => ({
 
       const remote = [...items].sort((a, b) => a.position - b.position);
       const local = state.queues.get(sessionId);
+      // Another window saved a queue without an item that is being sent: someone took it out there. (The Mac's own word
+      // that a prompt was taken names no window.)
+      if (originClientId) noteTakenOut(local, remote);
 
       // A push waiting out its debounce, still on the wire, or failed means this
       // window holds edits the server has not seen. Replacing the list would undo

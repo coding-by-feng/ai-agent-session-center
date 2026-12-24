@@ -86,13 +86,8 @@ describe('decideResume — arming', () => {
     expect(decideResume(null, input({ status: 'working' })).state?.phase).toBe('idle');
   });
 
-  it.each(['approval', 'input'])('will not arm while the session is at a %s prompt', (status) => {
-    // `input` IS sendable for the queue, but an approval prompt must never be
-    // auto-answered — that is the queue's own gate, asserted here so a change
-    // to isSendableStatus is caught.
-    const d = decideResume(null, input({ status }));
-    if (status === 'approval') expect(d.state?.phase).toBe('idle');
-    else expect(d.state?.phase).toBe('armed');
+  it.each(['approval', 'input'])('will not arm while the session is at a %s prompt: the resume text would answer it', (status) => {
+    expect(decideResume(null, input({ status })).state?.phase).toBe('idle');
   });
 
   it('arms once settled and at rest', () => {

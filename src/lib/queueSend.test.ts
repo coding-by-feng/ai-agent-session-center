@@ -1,6 +1,6 @@
 /** Asking the Mac to send one queue item (Dec 24 2026): what goes to the route, and what this window does with its answer. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { askMacToSend, refusalWords, sendQueuedNow, SEND_ANSWER_TIMEOUT_MS } from './queueSend';
+import { askMacToSend, refusalWords, sendQueuedNow, sendWords, SEND_ANSWER_TIMEOUT_MS, type SendRefusal } from './queueSend';
 import { DEFAULT_AUTOMATION, useQueueStore, type QueueItem } from '@/stores/queueStore';
 
 /** Each test has its own session: the store keeps a record per session of what the Mac holds. */
@@ -139,7 +139,7 @@ describe('askMacToSend', () => {
     held([mk(1)]);
     answer = () => json(body, status);
     expect(await askMacToSend(S, 1, { enter: true })).toEqual({ state: 'refused', why });
-    expect(refusalWords(why as Parameters<typeof refusalWords>[0])).toMatch(/\.$/);
+    expect(refusalWords(why as SendRefusal)).toMatch(/^[A-Z].*[^.]$/);
     expect(list()[0]).not.toHaveProperty('send');
   });
 
@@ -160,6 +160,22 @@ describe('askMacToSend', () => {
     const waiting = askMacToSend(S, 2, { enter: true });
     await vi.advanceTimersByTimeAsync(SEND_ANSWER_TIMEOUT_MS + 1);
     expect(await waiting).toEqual({ state: 'refused', why: 'unreachable' });
+  });
+});
+
+describe('the words', () => {
+  it('name the agent when it is known', () => {
+    expect(refusalWords('question', 'Claude')).toBe('Claude is asking you something. Answer it first');
+    expect(refusalWords('no-agent')).toBe('The agent isn’t running in this session’s terminal');
+    expect(sendWords({ state: 'sending' }, 'Claude')).toBe('Sending… waiting for Claude to take it');
+    expect(sendWords({ state: 'not-taken', why: 'in-box' }, 'Claude')).toBe('Typed, but Claude hasn’t taken it');
+    expect(sendWords({ state: 'not-taken' })).toBe('Typed, but the agent hasn’t taken it');
+    expect(sendWords({ state: 'photo' })).toBe('A photo didn’t upload, so nothing was sent');
+  });
+
+  it('say why, where the Mac knows', () => {
+    const words = (['question', 'unknown-command', 'restarted', 'terminal'] as const).map((why) => sendWords({ state: 'not-taken', why }));
+    expect(new Set([...words, sendWords({ state: 'not-taken' })]).size).toBe(5);
   });
 });
 

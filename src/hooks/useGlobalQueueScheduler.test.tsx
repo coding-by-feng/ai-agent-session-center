@@ -1,89 +1,89 @@
 /**
- * The queue scheduler's send decision, driven through the real hook with a
- * 1 s fake-timer tick. Only the PTY write is mocked.
+ * The queue scheduler's decisions, driven through the real hook with a 1 s fake-timer tick and the real queue store.
+ * Only the Mac is pretend (fakeMac.fixtures.ts): it types what it is asked to, and says how that went.
  *
- * Two things reach `waiting` — the queue's "turn finished" signal — without the
- * turn being finished, and neither may send the next prompt:
- *   - the user stopped the turn with Esc (the server reads it from the CLI's
- *     transcript, ends the turn as `waiting` exactly like a clean finish, and
- *     marks `userCancelledAt`);
+ * Two things reach `waiting` — the queue's "turn finished" signal — without the turn being finished, and neither may
+ * send the next prompt:
+ *   - the user stopped the turn with Esc (the server reads it from the CLI's transcript, ends the turn as `waiting`
+ *     exactly like a clean finish, and marks `userCancelledAt`);
  *   - subagents still running after the main agent's Stop (`subagentCount`).
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, act } from '@testing-library/react';
 
-vi.mock('@/lib/terminalSend', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/terminalSend')>()),
-  sendPromptToTerminal: vi.fn(async () => true),
-  pressEnterInTerminal: vi.fn(async () => true),
-}));
 const baton = vi.hoisted(() => ({ mine: true }));
 vi.mock('@/stores/presenceStore', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/stores/presenceStore')>()),
   firesQueue: () => baton.mine,
 }));
 vi.mock('@/components/ui/ToastContainer', () => ({ showToast: vi.fn() }));
-vi.mock('@/stores/queueSentStore', () => ({ recordQueueSent: vi.fn() }));
 
 import { useGlobalQueueScheduler } from './useGlobalQueueScheduler';
-import { sendPromptToTerminal, pressEnterInTerminal, IMAGE_SUBMIT_ENTER_DELAY_MS } from '@/lib/terminalSend';
-import { SUBMIT_GIVE_UP_GRACE_MS, SUBMIT_RETRY_AFTER_MS } from '@/lib/submitConfirm';
+import { AGENT_TAKES_MS, createFakeMac, type FakeMac } from './fakeMac.fixtures';
 import { showToast } from '@/components/ui/ToastContainer';
 import { useSessionStore } from '@/stores/sessionStore';
-import { useQueueStore, DEFAULT_AUTOMATION, type QueueItem } from '@/stores/queueStore';
-import { recordQueueSent } from '@/stores/queueSentStore';
+import { useQueueBlockStore } from '@/stores/queueBlockStore';
+import { useQueueStore, DEFAULT_AUTOMATION, type QueueAutomationConfig, type QueueItem } from '@/stores/queueStore';
 import { isReleaseWindow, useStartReleaseStore } from '@/stores/startReleaseStore';
 import type { Session } from '@/types';
 
 const T0 = 1_800_000_000_000;
-const send = vi.mocked(sendPromptToTerminal);
-const pressEnter = vi.mocked(pressEnterInTerminal);
 const toast = vi.mocked(showToast);
+let mac: FakeMac;
+/** Each test has its own session: the store keeps a record per session of what the Mac holds. */
+let S = '';
+let sessions = 0;
 
 function Harness() {
   useGlobalQueueScheduler();
   return null;
 }
 
-function setSession(over: Partial<Session>) {
-  const prev = useSessionStore.getState().sessions.get('s1');
+/** Set or change the session, as an update from the server does. */
+function setSession(over: Partial<Session>, id = S) {
+  const prev = useSessionStore.getState().sessions.get(id);
   const session = {
-    sessionId: 's1',
-    title: 'SMS Fixing',
-    status: 'waiting',
-    terminalId: 'term-1',
-    lastActivityAt: T0,
-    interruption: null,
-    subagentCount: 0,
-    userCancelledAt: null,
-    ...prev,
-    ...over,
+    sessionId: id, title: 'SMS Fixing', status: 'waiting', terminalId: 'term-1', lastActivityAt: T0, events: [],
+    interruption: null, subagentCount: 0, userCancelledAt: null, ...prev, ...over,
   } as unknown as Session;
-  useSessionStore.setState({ sessions: new Map([['s1', session]]) } as never);
+  useSessionStore.setState({ sessions: new Map([[id, session]]) } as never);
 }
 
-function queueOnce(text: string) {
-  const item: QueueItem = { id: 1, sessionId: 's1', text, position: 0, createdAt: T0, type: 'once' };
-  useQueueStore.setState({ queues: new Map([['s1', [item]]]), automation: new Map() });
-}
+/** The session changes while the queue runs: every hook also moves its last activity. */
+const hook = (over: Partial<Session>, id = S) => act(() => { setSession({ lastActivityAt: Date.now(), ...over }, id); });
 
-/** Advance the fake clock in small steps so async sends settle between ticks. */
+const mk = (id: number, text: string, over: Partial<QueueItem> = {}): QueueItem =>
+  ({ id, sessionId: S, text, position: id - 1, createdAt: T0 + id, type: 'once', ...over });
+const queue = (...items: QueueItem[]) => mac.change(S, items);
+const automation = (over: Partial<QueueAutomationConfig>) =>
+  useQueueStore.setState({ automation: new Map([[S, { ...DEFAULT_AUTOMATION, ...over }]]) });
+const list = (id = S) => useQueueStore.getState().queues.get(id) ?? [];
+const block = () => useQueueBlockStore.getState().blocks.get(S)?.why ?? null;
+const errors = () => toast.mock.calls.filter((c) => c[1] === 'error').map((c) => String(c[0]));
+const notes = () => toast.mock.calls.filter((c) => c[1] === 'info').map((c) => String(c[0]));
+
+/** Advance the fake clock in small steps, so answers settle between ticks. */
 async function advance(ms: number) {
-  for (let t = 0; t < ms; t += 100) {
-    await act(async () => { vi.advanceTimersByTime(100); });
-  }
+  for (let t = 0; t < ms; t += 100) await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+}
+
+/** Run a turn: the prompt is taken, the agent works, and stops. */
+async function turn() {
+  hook({ status: 'working' });
+  await advance(1500);
+  hook({ status: 'waiting' });
 }
 
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(T0);
-  vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
-  send.mockReset();
-  send.mockImplementation(async () => true);
-  pressEnter.mockClear();
+  S = `s${++sessions}`;
+  mac = createFakeMac();
+  vi.stubGlobal('fetch', mac.fetch);
   toast.mockClear();
   baton.mine = true;
   useSessionStore.setState({ sessions: new Map() } as never);
+  useQueueBlockStore.setState({ blocks: new Map() });
   useStartReleaseStore.setState({ released: new Set(), releaseWindow: false });
 });
 
@@ -94,747 +94,671 @@ afterEach(() => {
 });
 
 describe('useGlobalQueueScheduler — what counts as "turn finished"', () => {
-  it('baseline: a normally finished turn sends the next queued prompt', async () => {
-    setSession({ status: 'waiting' });
-    queueOnce('next prompt');
+  it('a normally finished turn sends the next queued prompt, once, and it leaves the queue when the agent took it', async () => {
+    setSession({});
+    queue(mk(1, 'next prompt'));
     render(<Harness />);
-    await advance(3000);
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(send.mock.calls[0][1]).toBe('next prompt');
+    await advance(2000);
+    expect(mac.asked).toEqual([expect.objectContaining({ sessionId: S, itemId: 1, text: 'next prompt', enter: true, released: false })]);
+    expect(list()[0].send?.state).toBe('sending');
+    await advance(4000);
+    expect(list()).toHaveLength(0);
+    expect(mac.asked).toHaveLength(1);
+    expect(notes()).toEqual(['[SMS Fixing] Auto-sent queued prompt']);
   });
 
-  it('records what it sent on the Mac, so every device can badge it as queue-sent', async () => {
-    vi.mocked(recordQueueSent).mockClear();
-    setSession({ status: 'waiting' });
-    queueOnce('next prompt');
+  it('with Auto-Enter off it asks for the prompt to be typed only', async () => {
+    setSession({});
+    queue(mk(1, 'next prompt'));
+    automation({ autoEnter: false });
     render(<Harness />);
-    await advance(3000);
-    expect(recordQueueSent).toHaveBeenCalledWith('s1', { text: 'next prompt', sentAt: expect.any(Number) });
-  });
-
-  it('records nothing when the send failed', async () => {
-    vi.mocked(recordQueueSent).mockClear();
-    send.mockImplementation(async () => false);
-    setSession({ status: 'waiting' });
-    queueOnce('next prompt');
-    render(<Harness />);
-    await advance(3000);
-    expect(recordQueueSent).not.toHaveBeenCalled();
-  });
-
-  it('records nothing with Auto-Enter off — the text was only typed, not sent', async () => {
-    vi.mocked(recordQueueSent).mockClear();
-    setSession({ status: 'waiting' });
-    queueOnce('next prompt');
-    useQueueStore.setState({ automation: new Map([['s1', { ...DEFAULT_AUTOMATION, autoEnter: false }]]) });
-    render(<Harness />);
-    await advance(3000);
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(recordQueueSent).not.toHaveBeenCalled();
+    await advance(2000);
+    expect(mac.asked).toEqual([expect.objectContaining({ text: 'next prompt', enter: false })]);
   });
 
   it('after an Esc-cancel (ended as waiting), nothing sends', async () => {
-    setSession({ status: 'waiting', userCancelledAt: T0 });
-    queueOnce('next prompt');
+    setSession({ userCancelledAt: T0 });
+    queue(mk(1, 'next prompt'));
     render(<Harness />);
     await advance(5000);
-    expect(send).not.toHaveBeenCalled();
+    expect(mac.typed()).toEqual([]);
   });
 
   it('Resume (the cancel mark cleared) lets the queue continue', async () => {
-    setSession({ status: 'waiting', userCancelledAt: T0 });
-    queueOnce('next prompt');
+    setSession({ userCancelledAt: T0 });
+    queue(mk(1, 'next prompt'));
     render(<Harness />);
     await advance(3000);
-    expect(send).not.toHaveBeenCalled();
+    expect(mac.typed()).toEqual([]);
     act(() => { setSession({ userCancelledAt: null }); });
     await advance(3000);
-    expect(send).toHaveBeenCalledTimes(1);
+    expect(mac.typed()).toEqual(['next prompt']);
   });
 
   it('holds while subagents are still running, and sends once they finish', async () => {
-    setSession({ status: 'waiting', subagentCount: 2, lastActivityAt: T0 });
-    queueOnce('next prompt');
+    setSession({ subagentCount: 2 });
+    queue(mk(1, 'next prompt'));
     render(<Harness />);
     await advance(4000);
-    expect(send).not.toHaveBeenCalled();
-    act(() => { setSession({ subagentCount: 0, lastActivityAt: Date.now() }); });
+    expect(mac.typed()).toEqual([]);
+    hook({ subagentCount: 0 });
     await advance(3000);
-    expect(send).toHaveBeenCalledTimes(1);
+    expect(mac.typed()).toEqual(['next prompt']);
   });
 
   it('while held, ⚡ NOW sends the item you forced — not the stopped chain\'s next step', async () => {
-    setSession({ status: 'waiting', userCancelledAt: T0 });
-    const chain: QueueItem = {
-      id: 1, sessionId: 's1', text: 'main step', position: 0, createdAt: T0, type: 'once',
-      execState: 'main', afterChain: [{ text: 'after step' } as never],
-    };
-    const forced: QueueItem = { id: 2, sessionId: 's1', text: 'forced prompt', position: 1, createdAt: T0, type: 'once', forceStart: true };
-    useQueueStore.setState({ queues: new Map([['s1', [chain, forced]]]), automation: new Map() });
+    setSession({ userCancelledAt: T0 });
+    queue(mk(1, 'main step', { execState: 'main', afterChain: [{ id: 9, text: 'after step' }] }), mk(2, 'forced prompt', { forceStart: true }));
     render(<Harness />);
-    await advance(3000);
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(send.mock.calls[0][1]).toBe('forced prompt');
+    await advance(6000);
+    expect(mac.typed()).toEqual(['forced prompt']);
   });
 
   it('a ⚡-forced /model waits for the turn to end (Claude declines it mid-turn), then goes', async () => {
     setSession({ status: 'working' });
-    const forced: QueueItem = { id: 3, sessionId: 's1', text: '/model sonnet', position: 0, createdAt: T0, type: 'once', forceStart: true };
-    useQueueStore.setState({ queues: new Map([['s1', [forced]]]), automation: new Map() });
+    queue(mk(3, '/model sonnet', { forceStart: true }));
     render(<Harness />);
     await advance(4000);
-    expect(send).not.toHaveBeenCalled();
-    act(() => { setSession({ status: 'waiting', lastActivityAt: Date.now() }); });
+    expect(mac.typed()).toEqual([]);
+    hook({ status: 'waiting' });
     await advance(4000);
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(send.mock.calls[0][1]).toBe('/model sonnet');
+    expect(mac.typed()).toEqual(['/model sonnet']);
   });
 
   it('a ⚡-forced ordinary prompt still goes while Claude works', async () => {
     setSession({ status: 'working' });
-    const forced: QueueItem = { id: 4, sessionId: 's1', text: 'forced prompt', position: 0, createdAt: T0, type: 'once', forceStart: true };
-    useQueueStore.setState({ queues: new Map([['s1', [forced]]]), automation: new Map() });
+    queue(mk(4, 'forced prompt', { forceStart: true }));
     render(<Harness />);
     await advance(4000);
-    expect(send).toHaveBeenCalledTimes(1);
+    expect(mac.typed()).toEqual(['forced prompt']);
+  });
+
+  it.each(['approval', 'input'] as const)('nothing goes while the agent asks something (%s), not even a ⚡: it would answer the question', async (status) => {
+    setSession({ status });
+    queue(mk(1, 'next prompt'), mk(2, 'forced prompt', { forceStart: true }), mk(3, 'every hour', { type: 'loop', intervalMs: 3_600_000, nextFireAt: T0 }));
+    automation({ idleGuard: false });
+    render(<Harness />);
+    await advance(5000);
+    expect(mac.typed()).toEqual([]);
+    hook({ status: 'working' });
+    await advance(2000);
+    expect(mac.typed()).toEqual(['forced prompt']);
   });
 
   it('a whole turn landing between two ticks still waits out the settle', async () => {
-    // Held by subagents while `waiting` settles. Then, inside one tick gap,
-    // the subagents finish and a new turn ends (same status, newer activity),
-    // and the cancel mark follows 600 ms later.
-    setSession({ status: 'waiting', subagentCount: 1, lastActivityAt: T0 });
-    queueOnce('next prompt');
+    // Held by subagents while `waiting` settles. Then, inside one tick gap, the subagents finish and a new turn ends
+    // (same status, newer activity), and the cancel mark follows 600 ms later.
+    setSession({ subagentCount: 1 });
+    queue(mk(1, 'next prompt'));
     render(<Harness />);
     await advance(3900); // ticks at +1 s, +2 s, +3 s; the next is at +4 s
-    expect(send).not.toHaveBeenCalled();
-    act(() => { setSession({ subagentCount: 0, lastActivityAt: Date.now() }); });
+    expect(mac.typed()).toEqual([]);
+    hook({ subagentCount: 0 });
     await advance(600);
     act(() => { setSession({ userCancelledAt: Date.now() }); });
     await advance(4000);
-    expect(send).not.toHaveBeenCalled();
+    expect(mac.typed()).toEqual([]);
   });
 
   it('the race: Stop lands first and the cancel mark a moment later — still nothing sends', async () => {
     setSession({ status: 'prompting' });
-    queueOnce('next prompt');
+    queue(mk(1, 'next prompt'));
     render(<Harness />);
     await advance(1500);
-    act(() => { setSession({ status: 'waiting', lastActivityAt: Date.now() }); }); // the Stop from Esc
+    hook({ status: 'waiting' }); // the Stop from Esc
     await advance(600); // a scheduler tick sees `waiting` in here
     act(() => { setSession({ userCancelledAt: Date.now() }); }); // the cancel line, just after
     await advance(4000);
-    expect(send).not.toHaveBeenCalled();
+    expect(mac.typed()).toEqual([]);
   });
 
   // Rulings P4-35, P4-41: the connecting timeout turned the card idle before its CLI sent a hook; it may be
   // showing its folder-trust prompt, where a typed prompt and its Enter would answer it.
-  it('a central’s queued item is not sent to a card that went idle by the connecting timeout', async () => {
+  it('a queued item is not sent to a card that went idle by the connecting timeout, nor a ⚡ (a central can press it)', async () => {
     setSession({ status: 'idle', startHeard: false });
-    const forced: QueueItem = { id: 2, sessionId: 's1', text: 'forced prompt', position: 1, createdAt: T0, type: 'once', forceStart: true };
-    const queued: QueueItem = { id: 1, sessionId: 's1', text: 'next prompt', position: 0, createdAt: T0, type: 'once' };
-    useQueueStore.setState({ queues: new Map([['s1', [queued, forced]]]), automation: new Map() });
+    queue(mk(1, 'next prompt'), mk(2, 'forced prompt', { forceStart: true }));
     render(<Harness />);
     await advance(5000);
-    // Neither the queue nor a ⚡ NOW (a central can press it too), and no Enter.
-    expect(send).not.toHaveBeenCalled();
-    expect(pressEnter).not.toHaveBeenCalled();
-
+    expect(mac.typed()).toEqual([]);
     // Its first hook clears the marker: the queue goes on.
-    act(() => { setSession({ startHeard: undefined, lastActivityAt: Date.now() }); });
+    hook({ startHeard: undefined });
     await advance(3000);
-    expect(send).toHaveBeenCalled();
+    expect(mac.typed()).toEqual(['forced prompt']);
   });
 
   // Ruling P4-54: the person's "It is ready — send anyway" releases the hold for that card in this window.
   it('the person releasing a card that never reported lets its queue send; a replaced card is held again', async () => {
     setSession({ status: 'idle', startHeard: false });
-    const queued: QueueItem = { id: 1, sessionId: 's1', text: 'next prompt', position: 0, createdAt: T0, type: 'once' };
-    useQueueStore.setState({ queues: new Map([['s1', [queued]]]), automation: new Map() });
+    queue(mk(1, 'next prompt'));
     render(<Harness />);
     await advance(3000);
-    expect(send).not.toHaveBeenCalled();
+    expect(mac.typed()).toEqual([]);
 
-    act(() => { useStartReleaseStore.getState().release({ sessionId: 's1', terminalId: 'term-1' }); });
+    act(() => { useStartReleaseStore.getState().release({ sessionId: S, terminalId: 'term-1' }); });
     await advance(3000);
-    expect(send).toHaveBeenCalledTimes(1);
+    expect(mac.asked).toEqual([expect.objectContaining({ text: 'next prompt', released: true })]);
 
     // The card is replaced (a restart gives it a new terminal): the hold is back for the next item.
-    send.mockClear();
     act(() => {
       setSession({ terminalId: 'term-2', status: 'idle', startHeard: false });
-      useQueueStore.setState({ queues: new Map([['s1', [{ ...queued, id: 2, text: 'again' }]]]) });
+      queue(mk(2, 'again'));
     });
-    await advance(4000);
-    expect(send).not.toHaveBeenCalled();
+    await advance(8000);
+    expect(mac.asked).toHaveLength(1);
   });
 });
 
 /**
- * A prompt the CLI never took. Claude Code's fullscreen TUI needs ~1.3 s (more
- * under load) to take in a pasted image path, and an Enter that lands inside
- * that is swallowed: the text sits in the input box ("review and press Enter to
- * send"), no hook ever fires, and the queue — which already removed the item —
- * has nothing left to continue from. The scheduler presses Enter again until a
- * hook or a busy status acknowledges the prompt.
+ * The Mac types, presses Enter and looks whether the agent took it (server/promptSubmit.ts). Until it says so the item
+ * stays in the queue and nothing else goes: that is what kept two prompts from mixing on Dec 24 2026.
  */
-describe('useGlobalQueueScheduler — a sent prompt the CLI never took', () => {
-  it('presses Enter again when nothing acknowledges the prompt, and stops once something does', async () => {
-    setSession({ status: 'waiting' });
-    queueOnce('next prompt');
+describe('useGlobalQueueScheduler — one prompt at a time', () => {
+  it('waits for the agent to take the prompt, then for its turn, before the next one goes', async () => {
+    mac.agentTakes = false;
+    setSession({});
+    queue(mk(1, 'first'), mk(2, 'second'));
     render(<Harness />);
-    await advance(2000);
-    expect(send).toHaveBeenCalledTimes(1);
-    const enterAt = Date.now();
+    await advance(30_000);
+    expect(mac.typed()).toEqual(['first']);
+    expect(list().map((it) => it.id)).toEqual([1, 2]);
 
-    await advance(SUBMIT_RETRY_AFTER_MS[0] + 1000);
-    expect(pressEnter).toHaveBeenCalledTimes(1);
-    expect(pressEnter).toHaveBeenCalledWith('term-1');
-    expect(Date.now() - enterAt).toBeGreaterThanOrEqual(SUBMIT_RETRY_AFTER_MS[0]);
-
-    act(() => { setSession({ status: 'prompting', lastActivityAt: Date.now() }); }); // UserPromptSubmit
-    await advance(70_000);
-    expect(pressEnter).toHaveBeenCalledTimes(1);
-  });
-
-  it('gives up after the scheduled retries — and says so, once', async () => {
-    setSession({ status: 'waiting' });
-    queueOnce('next prompt');
-    render(<Harness />);
-    const last = SUBMIT_RETRY_AFTER_MS[SUBMIT_RETRY_AFTER_MS.length - 1];
-    await advance(2000 + last + 2000);
-    expect(pressEnter).toHaveBeenCalledTimes(SUBMIT_RETRY_AFTER_MS.length);
-    expect(toast.mock.calls.filter((c) => c[1] === 'error')).toHaveLength(0);
-
-    await advance(SUBMIT_GIVE_UP_GRACE_MS + 120_000);
-    expect(pressEnter).toHaveBeenCalledTimes(SUBMIT_RETRY_AFTER_MS.length);
-    const errors = toast.mock.calls.filter((c) => c[1] === 'error');
-    expect(errors).toHaveLength(1);
-    expect(String(errors[0][0])).toMatch(/press Enter/i);
-  });
-
-  it('stops pressing Enter once Auto-Enter is switched off after the send', async () => {
-    setSession({ status: 'waiting' });
-    queueOnce('next prompt');
-    render(<Harness />);
-    await advance(2000);
-    expect(send).toHaveBeenCalledTimes(1);
-    act(() => { useQueueStore.getState().setAutoEnter('s1', false); });
-    await advance(70_000);
-    expect(pressEnter).not.toHaveBeenCalled();
-  });
-
-  it('drops the retry when the queue is paused, and does not resume it on unpause', async () => {
-    setSession({ status: 'waiting' });
-    queueOnce('next prompt');
-    render(<Harness />);
-    await advance(2000);
-    act(() => { useQueueStore.getState().setPaused('s1', true); });
-    await advance(5000);
-    act(() => { useQueueStore.getState().setPaused('s1', false); });
-    await advance(70_000);
-    expect(pressEnter).not.toHaveBeenCalled();
-  });
-
-  it('drops the retry when another device becomes the one that fires the queue', async () => {
-    setSession({ status: 'waiting' });
-    queueOnce('next prompt');
-    render(<Harness />);
-    await advance(2000);
-    baton.mine = false;
-    await advance(5000);
-    baton.mine = true;
-    await advance(70_000);
-    expect(pressEnter).not.toHaveBeenCalled();
-  });
-
-  it('never presses Enter into a different terminal', async () => {
-    setSession({ status: 'waiting' });
-    queueOnce('next prompt');
-    render(<Harness />);
-    await advance(2000);
-    act(() => { setSession({ terminalId: 'term-2' }); });
-    await advance(70_000);
-    expect(pressEnter).not.toHaveBeenCalled();
-  });
-
-  it('a hook that lands DURING the send acknowledges it (the stamp is taken before the send)', async () => {
-    setSession({ status: 'waiting' });
-    queueOnce('next prompt');
-    send.mockImplementationOnce(async () => {
-      // UserPromptSubmit arrives inside the Enter delay; the status update lags.
-      setSession({ lastActivityAt: Date.now() + 1 });
-      return true;
-    });
-    render(<Harness />);
-    await advance(70_000);
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(pressEnter).not.toHaveBeenCalled();
-  });
-
-  it('never presses Enter again after a slash command (it may have opened a picker)', async () => {
-    setSession({ status: 'waiting' });
-    queueOnce('/model');
-    render(<Harness />);
-    await advance(70_000);
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(pressEnter).not.toHaveBeenCalled();
-  });
-
-  it('never presses Enter with Auto-Enter off', async () => {
-    setSession({ status: 'waiting' });
-    queueOnce('next prompt');
-    useQueueStore.setState({ automation: new Map([['s1', { ...DEFAULT_AUTOMATION, autoEnter: false }]]) });
-    render(<Harness />);
-    await advance(70_000);
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(pressEnter).not.toHaveBeenCalled();
-  });
-
-  // Nov 8 2026: a photo is a prompt on its own.
-  it('sends a queued item that is only an image as just its path, with no blank first line', async () => {
-    const IMG = '/tmp/claude-queue-images/queue-img-1-a.png';
-    vi.stubGlobal('fetch', vi.fn(async (url: string) =>
-      url === '/api/queue-images'
-        ? new Response(JSON.stringify({ paths: [IMG] }), { status: 200 })
-        : new Response('{}', { status: 200 }),
-    ));
-    setSession({ status: 'waiting' });
-    const item: QueueItem = {
-      id: 1, sessionId: 's1', text: '', position: 0, createdAt: T0, type: 'once',
-      images: [{ name: 'shot.png', dataUrl: 'data:image/png;base64,AAAA' } as never],
-    };
-    useQueueStore.setState({ queues: new Map([['s1', [item]]]), automation: new Map() });
-    render(<Harness />);
-    await advance(2000);
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(send.mock.calls[0][1]).toBe(IMG);
-    expect(send.mock.calls[0][3]).toBe(IMAGE_SUBMIT_ENTER_DELAY_MS);
-  });
-
-  it('types nothing for an image-only item whose image upload failed, and keeps it queued', async () => {
-    vi.stubGlobal('fetch', vi.fn(async (url: string) =>
-      url === '/api/queue-images' ? new Response('{}', { status: 500 }) : new Response('{}', { status: 200 }),
-    ));
-    setSession({ status: 'waiting' });
-    const item: QueueItem = {
-      id: 1, sessionId: 's1', text: '', position: 0, createdAt: T0, type: 'once',
-      images: [{ name: 'shot.png', dataUrl: 'data:image/png;base64,AAAA' } as never],
-    };
-    useQueueStore.setState({ queues: new Map([['s1', [item]]]), automation: new Map() });
-    render(<Harness />);
-    await advance(5000);
-    expect(send).not.toHaveBeenCalled();
-    expect(useQueueStore.getState().queues.get('s1')).toHaveLength(1);
-  });
-
-  it('the /clear incident: the prompt queued after /clear is still submitted when its first Enter is swallowed', async () => {
-    const IMG = '/tmp/claude-queue-images/queue-img-1791329416741-u76qcd.png';
-    vi.stubGlobal('fetch', vi.fn(async (url: string) =>
-      url === '/api/queue-images'
-        ? new Response(JSON.stringify({ paths: [IMG] }), { status: 200 })
-        : new Response('{}', { status: 200 }),
-    ));
-    const session = (over: Partial<Session>) =>
-      ({
-        sessionId: 's1', title: 'AASC Q & A', status: 'waiting', terminalId: 'term-1', lastActivityAt: T0,
-        interruption: null, subagentCount: 0, userCancelledAt: null, ...over,
-      }) as unknown as Session;
-    useSessionStore.setState({ sessions: new Map([['s1', session({})]]) } as never);
-    const clear: QueueItem = { id: 1, sessionId: 's1', text: '/clear', position: 0, createdAt: T0, type: 'once' };
-    const next: QueueItem = {
-      id: 2, sessionId: 's1', text: 'if we wanna provide uninstallation for skills /rar', position: 1, createdAt: T0,
-      type: 'once', images: [{ name: 'shot.png', dataUrl: 'data:image/png;base64,AAAA' } as never],
-    };
-    useQueueStore.setState({ queues: new Map([['s1', [clear, next]]]), automation: new Map() });
-    render(<Harness />);
-    await advance(2000);
-    expect(send.mock.calls.map((c) => c[1])).toEqual(['/clear']);
-
-    // SessionEnd(clear) — the old id is ended for a few seconds…
-    act(() => { useSessionStore.getState().updateSession(session({ status: 'ended', lastActivityAt: Date.now() })); });
-    await advance(4700);
-    // …then SessionStart(clear) re-keys the card onto the CLI's new id.
-    act(() => {
-      useQueueStore.getState().migrateSession('s1', 's2');
-      useSessionStore.getState().updateSession(
-        session({ sessionId: 's2', status: 'idle', lastActivityAt: Date.now(), replacesId: 's1' } as Partial<Session>),
-      );
-    });
+    act(() => mac.end('taken'));
+    await advance(1500);
+    await turn();
     await advance(3000);
-    expect(send).toHaveBeenCalledTimes(2);
-    // The exact shape that was lost: the text, a newline, then the image path…
-    expect(send.mock.calls[1][1]).toBe(`if we wanna provide uninstallation for skills /rar\n${IMG}`);
-    // …now given the longer pause before its Enter.
-    expect(send.mock.calls[1][3]).toBe(IMAGE_SUBMIT_ENTER_DELAY_MS);
-    expect(send.mock.calls[0][3]).not.toBe(IMAGE_SUBMIT_ENTER_DELAY_MS); // /clear has no image
-    expect(pressEnter).not.toHaveBeenCalled(); // /clear itself is never re-entered
+    expect(mac.typed()).toEqual(['first', 'second']);
+  });
 
-    // The CLI swallowed that Enter: no hook, the session just sits idle.
-    await advance(SUBMIT_RETRY_AFTER_MS[0] + 1000);
-    expect(pressEnter).toHaveBeenCalledWith('term-1');
-    const presses = pressEnter.mock.calls.length;
+  it('a prompt that was taken holds the next one until its turn is over, although the session still reads waiting', async () => {
+    setSession({});
+    queue(mk(1, 'first'), mk(2, 'second'));
+    render(<Harness />);
+    await advance(20_000); // taken, but its hooks are late
+    expect(mac.typed()).toEqual(['first']);
+    await turn();
+    await advance(3000);
+    expect(mac.typed()).toEqual(['first', 'second']);
+  });
 
-    // The retried Enter landed: UserPromptSubmit arrives and the retries stop.
-    act(() => {
-      useSessionStore.getState().updateSession(session({ sessionId: 's2', status: 'prompting', lastActivityAt: Date.now() }));
-    });
-    await advance(70_000);
-    expect(pressEnter).toHaveBeenCalledTimes(presses);
+  it('a hook that lands while the prompt is still being sent counts: the turn may end before the Mac says it was taken', async () => {
+    mac.agentTakes = false;
+    setSession({});
+    queue(mk(1, 'first'), mk(2, 'second'));
+    render(<Harness />);
+    await advance(2000);
+    await turn();
+    await advance(500);
+    act(() => mac.end('taken'));
+    await advance(4000);
+    expect(mac.typed()).toEqual(['first', 'second']);
+  });
+
+  it.each([
+    ['in-box', 'Typed, but the agent hasn’t taken it'],
+    ['question', 'Typed, but not sent: the agent is asking something. Answer it first'],
+  ] as const)('one the agent didn’t take (%s) stays first in the queue: it is said once, and nothing behind it goes', async (why, words) => {
+    mac.agentTakes = false;
+    setSession({});
+    queue(mk(1, 'first'), mk(2, 'second'));
+    render(<Harness />);
+    await advance(2000);
+    act(() => mac.end(why));
+    await advance(10 * 60_000);
+    expect(mac.typed()).toEqual(['first']);
+    expect(list().map((it) => it.send?.state)).toEqual(['not-taken', undefined]);
+    expect(errors()).toEqual([`[SMS Fixing] ${words}`]);
+    expect(notes()).toEqual([]);
+  });
+
+  it('a person starts it again with ⚡, and the queue goes on from there', async () => {
+    mac.agentTakes = false;
+    setSession({});
+    queue(mk(1, 'first'), mk(2, 'second'));
+    render(<Harness />);
+    await advance(2000);
+    act(() => mac.end('in-box'));
+    await advance(5000);
+    mac.agentTakes = true;
+    act(() => { useQueueStore.getState().updateItem(S, 1, { forceStart: true }); });
+    await advance(5000);
+    expect(mac.typed()).toEqual(['first', 'first']);
+    await turn();
+    await advance(3000);
+    expect(mac.typed()).toEqual(['first', 'first', 'second']);
+  });
+
+  it('when nothing was typed after all, it tries again after a moment, without a word', async () => {
+    mac.agentTakes = false;
+    setSession({});
+    queue(mk(1, 'first'));
+    render(<Harness />);
+    await advance(2000);
+    act(() => mac.end('left'));
+    await advance(4000);
+    expect(mac.typed()).toEqual(['first']);
+    await advance(4000);
+    expect(mac.typed()).toEqual(['first', 'first']);
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('a person’s Send from another device is waited for as well, even when it starts and ends between two ticks', async () => {
+    setSession({ subagentCount: 1 }); // the queue itself is held
+    queue(mk(1, 'first'), mk(2, 'second'));
+    render(<Harness />);
+    await advance(3100);
+    act(() => { mac.personSends(S, 1); });
+    act(() => { mac.end('taken'); });
+    act(() => { setSession({ subagentCount: 0 }); });
+    await advance(10_000); // its hooks are late: the session still reads as waiting
+    expect(mac.typed()).toEqual([]);
+    await turn();
+    await advance(5000);
+    expect(mac.typed()).toEqual(['second']);
+    expect(notes()).toEqual(['[SMS Fixing] Auto-sent queued prompt']); // the person was told where they pressed Send
+  });
+
+  it('a person taking the prompt out while it is typed stops it: the next one goes', async () => {
+    mac.agentTakes = false;
+    setSession({});
+    queue(mk(1, 'first'), mk(2, 'second'));
+    render(<Harness />);
+    await advance(2000);
+    act(() => { useQueueStore.getState().remove(S, 1); });
+    await advance(5000);
+    expect(mac.typed()).toEqual(['first', 'second']);
+    expect(notes()).toEqual([]);
+  });
+
+  it('the same from another window: its saved list says who took it out', async () => {
+    mac.agentTakes = false;
+    setSession({});
+    queue(mk(1, 'first'), mk(2, 'second'));
+    render(<Harness />);
+    await advance(2000);
+    act(() => { mac.change(S, [mk(2, 'second')], 'another-window'); });
+    await advance(4000);
+    expect(mac.typed()).toEqual(['first', 'second']);
+  });
+
+  it('taken out, but the agent had it already: the next one waits for that turn', async () => {
+    mac.agentTakes = false;
+    setSession({});
+    queue(mk(1, 'first'), mk(2, 'second'));
+    render(<Harness />);
+    await advance(2000);
+    hook({ status: 'waiting' }); // its hooks came; the status has not caught up
+    act(() => { useQueueStore.getState().remove(S, 1); });
+    hook({ status: 'working' });
+    await advance(5000);
+    expect(mac.typed()).toEqual(['first']);
+    hook({ status: 'waiting' });
+    await advance(3000);
+    expect(mac.typed()).toEqual(['first', 'second']);
+  });
+
+  it('news that got lost: after a minute it reads the queue from the Mac', async () => {
+    mac.agentTakes = false;
+    setSession({});
+    queue(mk(1, 'first'));
+    render(<Harness />);
+    await advance(2000);
+    mac.end('taken', true);
+    await advance(50_000);
+    expect(list()).toHaveLength(1);
+    await advance(15_000);
+    expect(list()).toHaveLength(0);
+    expect(mac.reads).toBe(1);
+  });
+
+  it('a send that ends while the queue is paused still holds the next prompt once the queue goes on', async () => {
+    setSession({});
+    queue(mk(1, 'first'), mk(2, 'second'));
+    render(<Harness />);
+    await advance(2000);
+    act(() => { useQueueStore.getState().setPaused(S, true); });
+    await advance(5000);
+    act(() => { useQueueStore.getState().setPaused(S, false); });
+    await advance(10_000);
+    expect(mac.typed()).toEqual(['first']);
+    await turn();
+    await advance(3000);
+    expect(mac.typed()).toEqual(['first', 'second']);
+  });
+
+  it('a window that doesn’t fire the queue sends nothing and follows nothing', async () => {
+    baton.mine = false;
+    setSession({});
+    queue(mk(1, 'first'));
+    render(<Harness />);
+    await advance(3000);
+    act(() => { mac.personSends(S, 1); });
+    act(() => { mac.end('in-box'); });
+    await advance(3000);
+    expect(mac.typed()).toEqual([]);
+    expect(toast).not.toHaveBeenCalled();
   });
 });
 
-describe('useGlobalQueueScheduler — the prompt queued after /compact', () => {
-  // /compact keeps the session id and ends with SessionStart(source: compact), which
-  // the server maps to `idle`. There is no Stop, so the status never reaches `waiting`.
-  const ev = (type: string, timestamp: number) => ({ type, timestamp, detail: '' });
-  const session = (over: Partial<Session>) =>
-    ({
-      sessionId: 's1', title: 'AASC Q & A', status: 'waiting', terminalId: 'term-1', lastActivityAt: T0,
-      interruption: null, subagentCount: 0, userCancelledAt: null, events: [ev('Stop', T0)], ...over,
-    }) as unknown as Session;
-  const queueCompactThenPrompt = () => {
-    const compact: QueueItem = { id: 1, sessionId: 's1', text: '/compact', position: 0, createdAt: T0, type: 'once' };
-    const next: QueueItem = { id: 2, sessionId: 's1', text: 'carry on with the plan', position: 1, createdAt: T0, type: 'once' };
-    useQueueStore.setState({ queues: new Map([['s1', [compact, next]]]), automation: new Map() });
-  };
+describe('useGlobalQueueScheduler — the Mac refuses', () => {
+  const refuse = (status: number, code: string) => { mac.refusal = { status, body: { code } }; };
+  const asks = () => mac.fetch.mock.calls.filter(([url]) => /\/send$/.test(url)).length;
 
-  it('sends the next prompt once compaction finishes (SessionStart, status idle)', async () => {
-    useSessionStore.setState({ sessions: new Map([['s1', session({})]]) } as never);
-    queueCompactThenPrompt();
+  it.each([
+    [409, 'awaiting_answer', 'question', 5_000],
+    [409, 'AGENT_NOT_RUNNING', 'no-agent', 10_000],
+    [429, 'rate_limited', 'rate-limited', 30_000],
+  ] as const)('%i %s: the queue says why, and it asks again later, not every second', async (status, code, why, again) => {
+    refuse(status, code);
+    setSession({});
+    queue(mk(1, 'next prompt'));
+    render(<Harness />);
+    await advance(3000);
+    expect(asks()).toBe(1);
+    expect(block()).toBe(why);
+    expect(toast).not.toHaveBeenCalled();
+    await advance(again);
+    expect(asks()).toBe(2);
+    expect(list()[0]).not.toHaveProperty('send');
+  });
+
+  it('it asks at once when something happens in the session, and clears the reason once the Mac takes it', async () => {
+    refuse(409, 'AGENT_NOT_RUNNING');
+    setSession({});
+    queue(mk(1, 'next prompt'));
+    render(<Harness />);
+    await advance(3000);
+    mac.refusal = null;
+    hook({});
+    await advance(3000);
+    expect(mac.typed()).toEqual(['next prompt']);
+    expect(block()).toBeNull();
+  });
+
+  it('a person who pressed ⚡ hears the reason, once', async () => {
+    refuse(409, 'AGENT_NOT_RUNNING');
+    setSession({});
+    queue(mk(1, 'next prompt', { forceStart: true }));
+    render(<Harness />);
+    await advance(40_000);
+    expect(asks()).toBeGreaterThan(2);
+    expect(errors()).toEqual(['[SMS Fixing] The agent isn’t running in this session’s terminal']);
+  });
+
+  it('the reason goes with the prompts', async () => {
+    refuse(409, 'AGENT_NOT_RUNNING');
+    setSession({});
+    queue(mk(1, 'next prompt'));
+    render(<Harness />);
+    await advance(3000);
+    act(() => { useQueueStore.getState().remove(S, 1); });
+    await advance(2000);
+    expect(block()).toBeNull();
+  });
+
+  it('a photo the Mac couldn’t save marks the prompt: it is said, and not tried again by itself', async () => {
+    setSession({});
+    queue(mk(1, 'look at this', { images: [{ name: 'shot.png', dataUrl: 'data:image/png;base64,AAAA' }] }));
+    mac.fetch.mockImplementationOnce(async () => {
+      mac.change(S, [{ ...list()[0], send: { id: 'x', state: 'photo', at: Date.now() } }]);
+      return new Response(JSON.stringify({ code: 'photo' }), { status: 409 });
+    });
+    render(<Harness />);
+    await advance(60_000);
+    expect(asks()).toBe(1);
+    expect(errors()).toEqual(['[SMS Fixing] A photo didn’t upload, so nothing was sent']);
+    expect(block()).toBeNull();
+    expect(list()).toHaveLength(1);
+  });
+});
+
+describe('useGlobalQueueScheduler — loops', () => {
+  it('a loop the agent didn’t take goes again at its next time', async () => {
+    mac.agentTakes = false;
+    setSession({});
+    queue(mk(1, 'check the build', { type: 'loop', intervalMs: 60_000, nextFireAt: T0 }));
     render(<Harness />);
     await advance(2000);
-    expect(send.mock.calls.map((c) => c[1])).toEqual(['/compact']);
+    act(() => mac.end('in-box'));
+    await advance(50_000);
+    expect(mac.typed()).toHaveLength(1);
+    mac.agentTakes = true;
+    await advance(15_000);
+    expect(mac.typed()).toHaveLength(2);
+    expect(list()[0].send).toBeUndefined();
+    expect(notes()).toEqual(['[SMS Fixing] Loop fired']);
+  });
 
-    // Compaction runs (~70 s, no hooks), then the CLI reports SessionStart.
-    await advance(70_000);
-    expect(send).toHaveBeenCalledTimes(1);
+  it('with Auto-send off a due loop waits; a chain you started with ⚡ runs to its end', async () => {
+    setSession({});
+    queue(
+      mk(1, 'every minute', { type: 'loop', intervalMs: 60_000, nextFireAt: T0 }),
+      mk(2, 'do the work', { forceStart: true, afterChain: [{ id: 21, text: 'then this' }] }),
+    );
+    automation({ autoSend: false });
+    render(<Harness />);
+    await advance(4000);
+    await turn();
+    await advance(4000);
+    await turn();
+    await advance(5000);
+    expect(mac.typed()).toEqual(['do the work', 'then this']);
+    expect(notes()).toEqual(['[SMS Fixing] Chain main sent (1 / 2)', '[SMS Fixing] Auto-sent queued prompt']);
+    expect(list()[0].nextFireAt).toBe(T0); // a stopped loop keeps its time
+  });
+});
+
+describe('useGlobalQueueScheduler — the prompt queued after /clear and /compact', () => {
+  const ev = (type: string, timestamp: number) => ({ type, timestamp, detail: '' });
+
+  it('/clear gives the session a new id: the queue follows, and the next prompt goes once it has started again', async () => {
+    setSession({ events: [ev('Stop', T0)] });
+    queue(mk(1, '/clear'), mk(2, 'if we wanna provide uninstallation for skills /rar'));
+    render(<Harness />);
+    await advance(2000);
+    expect(mac.typed()).toEqual(['/clear']);
+
+    // SessionEnd(clear): the old id is ended for a few seconds…
+    hook({ status: 'ended' });
+    await advance(4700);
+    // …then SessionStart(clear) moves the card to the CLI's new id.
+    const old = S;
+    S = `${old}-new`;
     act(() => {
-      const now = Date.now();
-      useSessionStore.getState().updateSession(
-        session({ status: 'idle', lastActivityAt: now, events: [ev('Stop', T0), ev('SessionStart', now)] }),
-      );
+      mac.rekey(old, S);
+      setSession({ status: 'idle', lastActivityAt: Date.now(), events: [ev('SessionStart', Date.now())] });
+    });
+    await advance(4000);
+    expect(mac.typed()).toEqual(['/clear', 'if we wanna provide uninstallation for skills /rar']);
+    expect(mac.asked[1].sessionId).toBe(S);
+  });
+
+  it('a /clear still being sent when its session gets the new id is followed there: the next prompt goes in seconds, not minutes', async () => {
+    mac.agentTakes = false;
+    setSession({ events: [ev('Stop', T0)] });
+    queue(mk(1, '/clear'), mk(2, 'next'));
+    render(<Harness />);
+    await advance(2000);
+    const old = S;
+    S = `${old}-new`;
+    act(() => {
+      mac.rekey(old, S);
+      setSession({ status: 'idle', lastActivityAt: Date.now(), events: [ev('SessionStart', Date.now())] });
     });
     await advance(3000);
-    expect(send.mock.calls.map((c) => c[1])).toEqual(['/compact', 'carry on with the plan']);
+    expect(mac.typed()).toEqual(['/clear']); // one at a time
+    act(() => mac.end('taken'));
+    mac.agentTakes = true;
+    await advance(4000);
+    expect(mac.typed()).toEqual(['/clear', 'next']);
+  });
+
+  // /compact keeps the session id and ends with SessionStart(source: compact), which the server maps to `idle`. There
+  // is no Stop, so the status never reaches `waiting`.
+  it('sends the next prompt once compaction finishes (SessionStart, status idle)', async () => {
+    setSession({ events: [ev('Stop', T0)] });
+    queue(mk(1, '/compact'), mk(2, 'carry on with the plan'));
+    render(<Harness />);
+    await advance(70_000); // it runs, with no hooks
+    expect(mac.typed()).toEqual(['/compact']);
+    hook({ status: 'idle', events: [ev('Stop', T0), ev('SessionStart', Date.now())] });
+    await advance(3000);
+    expect(mac.typed()).toEqual(['/compact', 'carry on with the plan']);
   });
 
   it('an automatic mid-turn compaction does not release the gate of an ordinary prompt', async () => {
-    useSessionStore.setState({ sessions: new Map([['s1', session({})]]) } as never);
-    const a: QueueItem = { id: 1, sessionId: 's1', text: 'long task', position: 0, createdAt: T0, type: 'once' };
-    const b: QueueItem = { id: 2, sessionId: 's1', text: 'next', position: 1, createdAt: T0, type: 'once' };
-    useQueueStore.setState({ queues: new Map([['s1', [a, b]]]), automation: new Map() });
+    setSession({ events: [ev('Stop', T0)] });
+    queue(mk(1, 'long task'), mk(2, 'next'));
     render(<Harness />);
-    await advance(2000);
-    expect(send.mock.calls.map((c) => c[1])).toEqual(['long task']);
-
+    await advance(4000);
+    expect(mac.typed()).toEqual(['long task']);
     // The long turn fills the context: Claude compacts by itself and carries on.
-    act(() => {
-      const t = Date.now();
-      useSessionStore.getState().updateSession(
-        session({ status: 'working', lastActivityAt: t, events: [ev('Stop', T0), ev('UserPromptSubmit', t)] }),
-      );
-    });
+    hook({ status: 'working', events: [ev('Stop', T0), ev('UserPromptSubmit', Date.now())] });
     await advance(2000);
-    act(() => {
-      const t = Date.now();
-      useSessionStore.getState().updateSession(
-        session({ status: 'idle', lastActivityAt: t, events: [ev('UserPromptSubmit', T0), ev('PreToolUse', T0), ev('SessionStart', t)] }),
-      );
-    });
+    hook({ status: 'idle', events: [ev('UserPromptSubmit', T0), ev('PreToolUse', T0), ev('SessionStart', Date.now())] });
     await advance(10_000); // the model thinks before its next tool call
-    expect(send).toHaveBeenCalledTimes(1);
+    expect(mac.typed()).toEqual(['long task']);
   });
 
   it('a SessionStart from before the send does not release the gate', async () => {
     // Fresh session: idle, last event SessionStart. Auto-Enter off, so /compact sits unsent.
-    useSessionStore.setState({ sessions: new Map([['s1', session({ status: 'idle', events: [ev('SessionStart', T0)] })]]) } as never);
-    queueCompactThenPrompt();
-    useQueueStore.setState({ automation: new Map([['s1', { ...DEFAULT_AUTOMATION, autoEnter: false }]]) });
+    setSession({ status: 'idle', events: [ev('SessionStart', T0)] });
+    queue(mk(1, '/compact'), mk(2, 'next'));
+    automation({ autoEnter: false });
     render(<Harness />);
-    await advance(2000);
-    expect(send).toHaveBeenCalledTimes(1);
-
+    await advance(4000);
     // The idle-prompt Notification moves activity; the old SessionStart is still the latest start.
-    act(() => {
-      const t = Date.now();
-      useSessionStore.getState().updateSession(
-        session({ status: 'idle', lastActivityAt: t, events: [ev('SessionStart', T0), ev('Notification', t)] }),
-      );
-    });
+    hook({ events: [ev('SessionStart', T0), ev('Notification', Date.now())] });
     await advance(30_000);
-    expect(send).toHaveBeenCalledTimes(1);
+    expect(mac.typed()).toEqual(['/compact']);
   });
 
   it('still holds when the session merely decayed to idle after real work', async () => {
-    useSessionStore.setState({ sessions: new Map([['s1', session({})]]) } as never);
-    queueCompactThenPrompt();
+    setSession({ events: [ev('Stop', T0)] });
+    queue(mk(1, '/compact'), mk(2, 'next'));
     render(<Harness />);
-    await advance(2000);
-    expect(send).toHaveBeenCalledTimes(1);
-
-    // The CLI took the prompt (activity moved) and the status later decayed to idle,
-    // with no SessionStart: that is a stuck turn, not a finished one.
-    act(() => {
-      const now = Date.now();
-      useSessionStore.getState().updateSession(
-        session({ status: 'idle', lastActivityAt: now, events: [ev('Stop', T0), ev('PreToolUse', now)] }),
-      );
-    });
+    await advance(4000);
+    // The CLI took the prompt (activity moved) and the status later decayed to idle, with no SessionStart: that is a
+    // stuck turn, not a finished one.
+    hook({ status: 'idle', events: [ev('Stop', T0), ev('PreToolUse', Date.now())] });
     await advance(30_000);
-    expect(send).toHaveBeenCalledTimes(1);
+    expect(mac.typed()).toEqual(['/compact']);
   });
 });
 
-describe('useGlobalQueueScheduler — a queued /effort step', () => {
-  // `/effort <level>` is answered by the TUI itself and fires no hook (probed on Claude
-  // Code 2.1.296: three commands, zero events). The session therefore stays `waiting`
-  // with an unmoved lastActivityAt — exactly what a prompt the CLI never took looks like.
-  const effortChain = (before: string): QueueItem => ({
-    id: 1, sessionId: 's1', text: 'do the work', position: 0, createdAt: T0, type: 'once',
-    beforeChain: [{ id: 10, text: before }],
-    afterChain: [{ id: 11, text: '/effort high' }],
-  });
-  const queueChain = (item: QueueItem) =>
-    useQueueStore.setState({ queues: new Map([['s1', [item]]]), automation: new Map() });
+describe('useGlobalQueueScheduler — a queued /effort or /model step', () => {
+  // `/effort <level>` is answered by the TUI itself and fires no hook (probed on Claude Code 2.1.296: three commands,
+  // zero events). The session stays `waiting` with an unmoved lastActivityAt, as after a prompt nobody took. The Mac
+  // sees it leave the input box, so the queue knows it was taken and only gives the TUI a moment to answer.
+  const chain = (before: string) =>
+    mk(1, 'do the work', { beforeChain: [{ id: 10, text: before }], afterChain: [{ id: 11, text: '/effort high' }] });
 
-  it('REGRESSION: the main prompt follows a before-step `/effort` in seconds, not after the 5-minute no-op fallback', async () => {
-    setSession({ status: 'waiting' });
-    queueChain(effortChain('/effort max'));
+  it.each(['/effort max', '/model opus'])('REGRESSION: the main prompt follows a before-step `%s` in seconds, not after the 5-minute fallback', async (command) => {
+    setSession({});
+    queue(chain(command));
     render(<Harness />);
-
     await advance(2000);
-    expect(send.mock.calls.map((c) => c[1])).toEqual(['/effort max']);
-
-    await advance(60_000);
-    expect(send.mock.calls.map((c) => c[1])).toEqual(['/effort max', 'do the work']);
+    expect(mac.typed()).toEqual([command]);
+    await advance(8000);
+    expect(mac.typed()).toEqual([command, 'do the work']);
+    // The TUI had a moment to answer before the prompt was typed.
+    expect(mac.asked[1].at - mac.asked[0].at).toBeGreaterThanOrEqual(AGENT_TAKES_MS + 3000);
   });
 
-  it('holds the main prompt for a moment first, so the TUI has answered before it is typed', async () => {
-    setSession({ status: 'waiting' });
-    queueChain(effortChain('/effort max'));
+  it('two queued prompts, the first of them `/effort`: never on one line', async () => {
+    mac.agentTakes = false;
+    setSession({});
+    queue(mk(1, '/effort xhigh'), mk(2, 'we can also group the sessions by rooms'));
     render(<Harness />);
-
-    await advance(2000);
-    expect(send).toHaveBeenCalledTimes(1);
-    await advance(1000);
-    expect(send).toHaveBeenCalledTimes(1);
+    await advance(20_000); // its Enter was swallowed: the Mac still sees it in the input box
+    expect(mac.typed()).toEqual(['/effort xhigh']);
+    act(() => mac.end('taken'));
+    await advance(5000);
+    expect(mac.typed()).toEqual(['/effort xhigh', 'we can also group the sessions by rooms']);
   });
 
   it('runs the AFTER-chain `/effort` once the main turn has finished, then the chain is done', async () => {
-    setSession({ status: 'waiting' });
-    queueChain(effortChain('/effort max'));
+    setSession({});
+    queue(chain('/effort max'));
     render(<Harness />);
-    await advance(8000);
-    expect(send.mock.calls.map((c) => c[1])).toEqual(['/effort max', 'do the work']);
-
-    // The main prompt is a real turn: hooks move activity, it goes busy, then Stop.
-    act(() => { setSession({ status: 'working', lastActivityAt: Date.now() }); });
-    await advance(1500);
-    act(() => { setSession({ status: 'waiting', lastActivityAt: Date.now() }); });
-    await advance(3000);
-
-    expect(send.mock.calls.map((c) => c[1])).toEqual(['/effort max', 'do the work', '/effort high']);
-    expect(useQueueStore.getState().queues.get('s1') ?? []).toHaveLength(0);
+    await advance(10_000);
+    expect(mac.typed()).toEqual(['/effort max', 'do the work']);
+    await turn();
+    await advance(5000);
+    expect(mac.typed()).toEqual(['/effort max', 'do the work', '/effort high']);
+    expect(list()).toHaveLength(0);
+    expect(notes()).toEqual([
+      '[SMS Fixing] Chain before-step 1 sent (1 / 3)', '[SMS Fixing] Chain main sent (2 / 3)', '[SMS Fixing] Auto-sent queued prompt',
+    ]);
   });
 
-  it('with Auto-Enter off the long fallback stays: the command was only typed, never submitted', async () => {
-    setSession({ status: 'waiting' });
-    queueChain(effortChain('/effort max'));
-    useQueueStore.setState({ automation: new Map([['s1', { ...DEFAULT_AUTOMATION, autoEnter: false }]]) });
+  it.each(['/effort max', '/model haiku'])('with Auto-Enter off the long fallback stays after `%s`: it was only typed, never submitted', async (command) => {
+    setSession({});
+    queue(chain(command));
+    automation({ autoEnter: false });
     render(<Harness />);
-
-    await advance(2000);
-    expect(send.mock.calls.map((c) => c[1])).toEqual(['/effort max']);
     await advance(10 * 60_000);
-    expect(send).toHaveBeenCalledTimes(1);
+    expect(mac.typed()).toEqual([command]);
   });
 
   it('REGRESSION: turning Auto-Enter ON after an `/effort` was only typed does not release the next step onto the unsent line', async () => {
-    // Auto-Enter off: `/effort max` sits typed in the input, never submitted. The gate must
-    // remember THAT, not just that the text looked like /effort — otherwise flipping
-    // Auto-Enter on later finds the 3 s long past and types "do the work" + Enter right
-    // after it, submitting `/effort maxdo the work`.
-    setSession({ status: 'waiting' });
-    queueChain(effortChain('/effort max'));
-    useQueueStore.setState({ automation: new Map([['s1', { ...DEFAULT_AUTOMATION, autoEnter: false }]]) });
+    // `/effort max` sits typed in the input, never submitted. The gate must remember THAT, not just that the text
+    // looked like /effort: flipping Auto-Enter on later finds the 3 s long past, and typing "do the work" + Enter
+    // right after it would submit `/effort maxdo the work`.
+    setSession({});
+    queue(chain('/effort max'));
+    automation({ autoEnter: false });
     render(<Harness />);
-
-    await advance(2000);
-    expect(send.mock.calls.map((c) => c[1])).toEqual(['/effort max']);
     await advance(60_000);
-
-    act(() => {
-      useQueueStore.setState({ automation: new Map([['s1', { ...DEFAULT_AUTOMATION, autoEnter: true }]]) });
-    });
+    act(() => automation({ autoEnter: true }));
     await advance(10_000);
-    expect(send).toHaveBeenCalledTimes(1);
+    expect(mac.typed()).toEqual(['/effort max']);
   });
 
-  it('does not extend the short release to other slash commands — `/context` still waits for its signal', async () => {
-    setSession({ status: 'waiting' });
-    queueChain(effortChain('/context'));
+  it.each([
+    ['/context', 'another command waits for its own signal'],
+    ['/effort turbo', 'a typo is an ordinary step'],
+    ['/model', 'a bare /model opens the CLI’s picker, and nothing may be typed into that'],
+  ])('`%s` gets no short release: %s', async (command) => {
+    setSession({});
+    queue(chain(command));
     render(<Harness />);
-
-    await advance(2000);
-    expect(send.mock.calls.map((c) => c[1])).toEqual(['/context']);
     await advance(60_000);
-    expect(send).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not release on a typo: `/effort turbo` is an ordinary step', async () => {
-    setSession({ status: 'waiting' });
-    queueChain(effortChain('/effort turbo'));
-    render(<Harness />);
-
-    await advance(2000);
-    await advance(60_000);
-    expect(send.mock.calls.map((c) => c[1])).toEqual(['/effort turbo']);
+    expect(mac.typed()).toEqual([command]);
   });
 });
 
-describe('useGlobalQueueScheduler — a swallowed Enter on a queued /effort', () => {
-  // Oct 20 2026, session "AASC Enhancement": the queue sent `/effort xhigh` (08:34:32), Claude
-  // did not take its Enter, and 3 s later the next queued prompt was typed onto the same line.
-  // Claude logged the `/effort` at 08:34:38.766 — 48 ms after that prompt's Enter — and the
-  // prompt itself never reached it. Nothing can tell a taken `/effort` from a swallowed one (no
-  // hook either way), so the queue presses Enter once more before it types the next prompt.
-  const queueOnces = (...texts: string[]) => useQueueStore.setState({
-    queues: new Map([['s1', texts.map((text, i): QueueItem => ({ id: i + 1, sessionId: 's1', text, position: i, createdAt: T0, type: 'once' }))]]),
-    automation: new Map(),
-  });
-  const typed = () => send.mock.calls.map((c) => c[1]);
-  /** Enters pressed before the second prompt was typed (later ones are that prompt's own retries). */
-  const entersBeforeSecondSend = () => {
-    const second = send.mock.invocationCallOrder[1] ?? Infinity;
-    return pressEnter.mock.invocationCallOrder.filter((order) => order < second).length;
-  };
+describe('useGlobalQueueScheduler — auto-resume', () => {
+  const interrupted = { kind: 'overloaded', line: 'API Error: 529 Overloaded', at: T0, detectedAt: T0 } as never;
 
-  it('REGRESSION: presses Enter again after `/effort xhigh`, then types the next prompt on an empty line', async () => {
-    setSession({ status: 'waiting' });
-    queueOnces('/effort xhigh', 'we can also group the sessions by rooms');
+  it('sends the resume prompt through the Mac, and the queue waits for that turn', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    setSession({ interruption: interrupted, subagentCount: 0 });
+    queue(mk(1, 'next prompt'));
+    automation({ autoSend: false });
     render(<Harness />);
-
-    await advance(2000);
-    expect(typed()).toEqual(['/effort xhigh']);
-    expect(pressEnter).not.toHaveBeenCalled();
-
-    await advance(10_000);
-    expect(typed()).toEqual(['/effort xhigh', 'we can also group the sessions by rooms']);
-    // One Enter, into the right terminal, before the prompt was typed.
-    expect(entersBeforeSecondSend()).toBe(1);
-    expect(pressEnter.mock.calls[0][0]).toBe('term-1');
-  });
-
-  it('waits a moment after the flush Enter before typing the next prompt', async () => {
-    setSession({ status: 'waiting' });
-    queueOnces('/effort xhigh', 'next');
-    render(<Harness />);
-
-    await advance(2000);
-    for (let i = 0; i < 100 && pressEnter.mock.calls.length === 0 && send.mock.calls.length < 2; i++) {
-      await advance(100);
-    }
-    // The flush came first; the prompt is not typed in the same breath.
-    expect(pressEnter).toHaveBeenCalledTimes(1);
-    expect(typed()).toEqual(['/effort xhigh']);
-    await advance(1000);
-    expect(typed()).toEqual(['/effort xhigh']);
+    await advance(60_000);
+    expect(mac.prompts).toHaveLength(1);
+    expect(notes()).toEqual([expect.stringMatching(/^\[SMS Fixing\] Auto-resumed after .+ \(1\/\d+\)$/)]);
+    act(() => automation({ autoSend: true }));
+    await advance(10_000); // its hooks are late
+    expect(mac.typed()).toEqual([]);
+    hook({ interruption: null });
+    await turn();
     await advance(3000);
-    expect(typed()).toEqual(['/effort xhigh', 'next']);
+    expect(mac.typed()).toEqual(['next prompt']);
   });
 
-  it('the same for a chain: a before-step `/effort` is flushed before the main prompt', async () => {
-    setSession({ status: 'waiting' });
-    useQueueStore.setState({
-      queues: new Map([['s1', [{ id: 1, sessionId: 's1', text: 'do the work', position: 0, createdAt: T0, type: 'once', beforeChain: [{ id: 10, text: '/effort max' }] } as QueueItem]]]),
-      automation: new Map(),
-    });
+  it('a refusal uses up no attempt: it tries again soon', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    mac.promptRefusal = { status: 409, body: { success: false, code: 'agent_not_ready', error: 'Not ready' } };
+    setSession({ interruption: interrupted });
+    queue();
     render(<Harness />);
-
-    await advance(12_000);
-    expect(typed()).toEqual(['/effort max', 'do the work']);
-    expect(entersBeforeSecondSend()).toBe(1);
-  });
-
-  it('the same for `/model <name>`', async () => {
-    setSession({ status: 'waiting' });
-    queueOnces('/model sonnet', 'next');
-    render(<Harness />);
-
-    await advance(12_000);
-    expect(typed()).toEqual(['/model sonnet', 'next']);
-    expect(entersBeforeSecondSend()).toBe(1);
-  });
-
-  it('never presses Enter into a question dialog: an `input` session is left alone', async () => {
-    setSession({ status: 'waiting' });
-    queueOnces('/effort xhigh', 'next');
-    render(<Harness />);
-    await advance(2000);
-    act(() => { setSession({ status: 'input' }); });
-
-    await advance(12_000);
-    expect(pressEnter).not.toHaveBeenCalled();
-  });
-
-  it('an ordinary prompt gets no flush Enter (its own hooks say whether it was taken)', async () => {
-    setSession({ status: 'waiting' });
-    queueOnces('first prompt', 'second prompt');
-    render(<Harness />);
-    await advance(2000);
-    expect(typed()).toEqual(['first prompt']);
-    // Taken: hooks move activity, it works, then Stop.
-    act(() => { setSession({ status: 'working', lastActivityAt: Date.now() }); });
-    await advance(1500);
-    act(() => { setSession({ status: 'waiting', lastActivityAt: Date.now() }); });
-    await advance(4000);
-
-    expect(typed()).toEqual(['first prompt', 'second prompt']);
-    expect(pressEnter).not.toHaveBeenCalled();
-  });
-});
-
-describe('useGlobalQueueScheduler — a queued /model step', () => {
-  // `/model <name>` is a local command like `/effort <level>`: the TUI answers it and no
-  // turn runs, so the chain must not wait out the 5-minute no-op fallback behind it.
-  const modelChain = (before: string): QueueItem => ({
-    id: 1, sessionId: 's1', text: 'do the work', position: 0, createdAt: T0, type: 'once',
-    beforeChain: [{ id: 10, text: before }],
-  });
-  const queueChain = (item: QueueItem) =>
-    useQueueStore.setState({ queues: new Map([['s1', [item]]]), automation: new Map() });
-
-  it('the main prompt follows a before-step `/model <name>` in seconds', async () => {
-    setSession({ status: 'waiting' });
-    queueChain(modelChain('/model opus'));
-    render(<Harness />);
-
-    await advance(2000);
-    expect(send.mock.calls.map((c) => c[1])).toEqual(['/model opus']);
-    await advance(60_000);
-    expect(send.mock.calls.map((c) => c[1])).toEqual(['/model opus', 'do the work']);
-  });
-
-  it('REGRESSION GUARD: a bare `/model` opens the CLI picker, so the next step is never released into it', async () => {
-    setSession({ status: 'waiting' });
-    queueChain(modelChain('/model'));
-    render(<Harness />);
-
-    await advance(2000);
-    await advance(60_000);
-    expect(send.mock.calls.map((c) => c[1])).toEqual(['/model']);
-  });
-
-  it('with Auto-Enter off the long fallback stays: the command was only typed', async () => {
-    setSession({ status: 'waiting' });
-    queueChain(modelChain('/model haiku'));
-    useQueueStore.setState({ automation: new Map([['s1', { ...DEFAULT_AUTOMATION, autoEnter: false }]]) });
-    render(<Harness />);
-
-    await advance(2000);
-    await advance(10 * 60_000);
-    expect(send.mock.calls.map((c) => c[1])).toEqual(['/model haiku']);
+    await advance(120_000);
+    expect(toast).not.toHaveBeenCalled();
+    mac.promptRefusal = null;
+    await advance(10_000);
+    expect(notes()).toEqual([expect.stringContaining('(1/')]);
   });
 });
 

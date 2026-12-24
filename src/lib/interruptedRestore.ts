@@ -85,7 +85,7 @@ interface ReadinessView {
  */
 export function isReadyToContinue(session: ReadinessView | undefined, restoreStartedAt: number, now: number): boolean {
   if (!session) return false;
-  if (!isSendableStatus(session.status) || session.status === 'input') return false;
+  if (!isSendableStatus(session.status)) return false;
   const startedAt = latestSessionStartAt(session.events);
   if (startedAt === null || startedAt < restoreStartedAt) return false;
   return now - startedAt >= READY_SETTLE_MS;

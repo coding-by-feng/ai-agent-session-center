@@ -1,7 +1,7 @@
 // queueItemSend.ts — the Mac sends one item of a session's queue, and moves the item on once the agent took it
 // (Dec 24 2026).
 //
-// The AASC window that fires the queue decides when an item goes and which one (useGlobalQueueScheduler.ts). It used
+// The AASC window that fires the queue decides when an item goes and which one (src/lib/queueRunner.ts). It used
 // to type the item itself, take it off the queue the moment the text was written, and press Enter again by the clock. So
 // a prompt the agent never took was gone, a photo that failed to upload was left out without a word, and two senders
 // could type into each other. Now the window asks, and this module:
@@ -21,7 +21,7 @@
 // `not-taken`, because nobody can say whether the agent took it.
 
 import { randomUUID } from 'node:crypto';
-import { advanceAfterFire, cutOffMark, getActiveStep, isExecuting, isSending, itemType } from '../src/lib/queueStep.js';
+import { advanceAfterFire, cutOffMark, getActiveStep, isExecuting, isSending, itemType, stepOf } from '../src/lib/queueStep.js';
 import type { QueueImageAttachment, QueueItem, QueueItemSend, QueueSendWhy } from '../src/types/queue.js';
 import log from './logger.js';
 import type { PromptProblem, PromptRequest, PromptResult, PromptSubmitter } from './promptSubmit.js';
@@ -134,11 +134,7 @@ interface Finished {
   end: End;
 }
 
-const cursorOf = (item: QueueItem): Cursor => ({
-  itemId: item.id,
-  createdAt: item.createdAt,
-  step: `${item.execState ?? 'idle'}/${item.execStepIdx ?? 0}/${item.lastFiredAt ?? 0}`,
-});
+const cursorOf = (item: QueueItem): Cursor => ({ itemId: item.id, createdAt: item.createdAt, step: stepOf(item) });
 
 const sameCursor = (a: Cursor, b: Cursor): boolean => a.itemId === b.itemId && a.createdAt === b.createdAt && a.step === b.step;
 
