@@ -40,6 +40,7 @@ import type WebSocket from 'ws';
 import { inferCliSource, isOtherAgent } from './agentCli.js';
 import { agentKindOfCommand, withOpencodeStandalone } from '../src/lib/agentKinds.js';
 import { ensureCliHooksOnLaunch } from './cliHooksOnLaunch.js';
+import { whenShellReady } from './shellReady.js';
 
 // Callback type for notifying session store of terminal exit
 type OnTerminalExitCallback = (terminalId: string) => void;
@@ -250,75 +251,13 @@ function apiKeyEnvForCommand(command: string): 'OPENAI_API_KEY' | 'ANTHROPIC_API
   return 'ANTHROPIC_API_KEY';
 }
 
-// ---- Shell Ready Detection ----
+// ---- Reading PTY output ----
 
 // Match ANSI escape sequences (CSI + OSC) for stripping from PTY output
 const ANSI_ESC_RE = /\x1b\[[0-9;]*[a-zA-Z]|\x1b\].*?(?:\x07|\x1b\\)/g;
 
 // Common shell prompt endings: $ (bash/zsh), % (zsh), # (root), > (fish/powershell)
 const SHELL_PROMPT_RE = /[#$%>]\s*$/;
-
-/**
- * Watch PTY output to detect when the shell is ready (prompt visible).
- * Resolves `true` when a prompt is detected, `false` on timeout or PTY exit.
- * Uses a 100ms settle timer to avoid false-matching mid-stream MOTD output —
- * shell prompts are always the last thing printed before the shell waits for input.
- */
-function detectShellReady(ptyProcess: IPty, terminalId: string, timeoutMs: number): Promise<boolean> {
-  let resolveFn: (value: boolean) => void;
-  const promise = new Promise<boolean>(r => { resolveFn = r; });
-  let buffer = '';
-  let done = false;
-  let settleTimer: ReturnType<typeof setTimeout> | null = null;
-
-  function finish(detected: boolean): void {
-    if (done) return;
-    done = true;
-    clearTimeout(fallbackTimer);
-    if (settleTimer) clearTimeout(settleTimer);
-    dataDisp.dispose();
-    exitDisp.dispose();
-    resolveFn(detected);
-  }
-
-  function checkPrompt(): void {
-    const stripped = buffer.replace(ANSI_ESC_RE, '');
-    const lines = stripped.split(/[\r\n]+/);
-    // Find the last non-empty line
-    let lastLine = '';
-    for (let i = lines.length - 1; i >= 0; i--) {
-      if (lines[i].trim()) { lastLine = lines[i].trim(); break; }
-    }
-    // Shell prompts are short and end with $ % # >
-    if (lastLine && lastLine.length < 200 && SHELL_PROMPT_RE.test(lastLine)) {
-      log.debug('pty', `Shell prompt detected for ${terminalId}: "${lastLine.slice(-60)}"`);
-      finish(true);
-    }
-  }
-
-  const dataDisp: IDisposable = ptyProcess.onData((data: string) => {
-    if (done) return;
-    buffer += data;
-    // Cap buffer to avoid memory issues with large MOTD output
-    if (buffer.length > 4096) buffer = buffer.slice(-4096);
-    // Wait for output to settle (50ms of silence) before checking —
-    // MOTD lines arrive in bursts, but the final prompt is followed by silence
-    if (settleTimer) clearTimeout(settleTimer);
-    settleTimer = setTimeout(checkPrompt, 50);
-  });
-
-  const exitDisp: IDisposable = ptyProcess.onExit(() => {
-    log.debug('pty', `PTY ${terminalId} exited before shell ready detected`);
-    finish(false);
-  });
-
-  const fallbackTimer = setTimeout(() => {
-    log.warn('pty', `Shell ready detection timed out for ${terminalId} after ${timeoutMs}ms — sending command as fallback`);
-    finish(false);
-  }, timeoutMs);
-
-  return promise;
-}
 
 // List available SSH keys from ~/.ssh/
 export function listSshKeys(): SshKeyInfo[] {
@@ -745,9 +684,9 @@ export function createTerminal(config: TerminalConfig, wsClient: WebSocket | nul
         setTimeout(() => { passwordDisp.dispose(); }, 30000);
       }
 
-      // Detect when the shell is ready (prompt visible) before sending commands.
+      // The shell must wait for a command before one is typed (shellReady.ts).
       // Local shells init in ~100-300ms; remote SSH can take seconds for key exchange.
-      const shellReady = detectShellReady(ptyProcess, terminalId, local ? 2000 : 10000);
+      const shellReady = whenShellReady(ptyProcess, terminalId, local ? 2000 : 10000);
 
       terminals.set(terminalId, {
         pty: ptyProcess,
