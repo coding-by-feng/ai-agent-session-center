@@ -321,6 +321,12 @@
 .phoneFieldLabel { font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-primary); }
 /* Up to four agents (Nov 29 2026): they wrap two to a row rather than squeeze a label. */
 .cliChoice { display: flex; flex-wrap: wrap; gap: 8px; }
+/* The phone's other ways to start (PhoneStartOptions.tsx). */
+.sshField .phoneSelect { width: 100%; max-width: none; min-height: 48px; padding-block: 0; }
+.workdirInputRow > input { flex: 1; min-width: 0; }
+.phoneStack { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.phoneStack > button { min-width: 0; max-width: 100%; min-height: 44px; text-transform: none; letter-spacing: 0; font-size: 14px; }
+.phoneStackText { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cliChoice > button { flex: 1 1 128px; min-height: 44px; text-transform: none; letter-spacing: 0; font-size: 14px; }
 
 .panel :is(input, textarea)::placeholder { color: var(--readable-secondary); opacity: 1; }

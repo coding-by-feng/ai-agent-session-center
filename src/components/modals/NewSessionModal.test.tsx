@@ -4,6 +4,7 @@ import NewSessionModal from './NewSessionModal';
 import { useMcpStore } from '@/stores/mcpStore';
 import { useRoomStore } from '@/stores/roomStore';
 import { useSessionStore } from '@/stores/sessionStore';
+import { useFullControlStore } from '@/stores/fullControlStore';
 import { useUiStore } from '@/stores/uiStore';
 import { showToast } from '@/components/ui/ToastContainer';
 import type { CentralSummary } from '@/types';
@@ -172,7 +173,7 @@ describe('NewSessionModal in the phone app', () => {
     expect(Object.keys(body).filter((k) => !allowed.has(k))).toEqual([]);
   });
 
-  it('offers Claude’s run modes, never Bypass, and names the picked one to the Mac', async () => {
+  it('offers Claude’s run modes and names the picked one to the Mac', async () => {
     const fetchMock = vi.fn<(url: string, options?: RequestInit) => Promise<Response>>(() => Promise.resolve({ ok: true, json: async () => ({ ok: true, terminalId: 't', models: [] }) } as Response));
     vi.stubGlobal('fetch', fetchMock);
     useSessionStore.setState({ sessions: new Map([['x', { sessionId: 'x', projectPath: '/w/app' } as never]]) });
@@ -184,12 +185,79 @@ describe('NewSessionModal in the phone app', () => {
     expect(screen.queryByTitle('Run mode')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Claude' }));
     fireEvent.click(screen.getByTitle('Run mode'));
-    expect(screen.queryByRole('option', { name: /Bypass/ })).toBeNull();
     fireEvent.mouseDown(screen.getByRole('option', { name: 'Plan' }));
     fireEvent.click(screen.getByText('CREATE'));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/terminals', expect.anything()));
     const body = JSON.parse(String(fetchMock.mock.calls.find(([url]) => url === '/api/terminals')?.[1]?.body)) as Record<string, unknown>;
     expect(body).toMatchObject({ command: 'claude', permissionMode: 'plan' });
+  });
+
+  describe('with Full control (Dec 24 2026)', () => {
+    const sent = (fetchMock: ReturnType<typeof vi.fn>) => fetchMock.mock.calls
+      .filter(([url]) => url === '/api/terminals').map(([, o]) => JSON.parse(String((o as RequestInit).body)) as Record<string, unknown>);
+    const setUp = (open: boolean) => {
+      const fetchMock = vi.fn<(url: string, options?: RequestInit) => Promise<Response>>(() => Promise.resolve({
+        ok: true, json: async () => ({ ok: true, terminalId: 't', models: [], keys: [{ name: 'id_box', path: '~/.ssh/id_box' }], sessions: [{ name: 'work', attached: false, windows: 1 }] }),
+      } as Response));
+      vi.stubGlobal('fetch', fetchMock);
+      vi.spyOn(useFullControlStore.getState(), 'ask').mockResolvedValue(open);
+      useSessionStore.setState({ sessions: new Map([['x', { sessionId: 'x', projectPath: '/w/app' } as never]]) });
+      useUiStore.setState({ activeModal: 'new-session' });
+      render(<NewSessionModal />);
+      fireEvent.change(screen.getByPlaceholderText('Choose a project folder'), { target: { value: '/w/app' } });
+      return fetchMock;
+    };
+
+    it('starts in Bypass only once it is open', async () => {
+      const fetchMock = setUp(false);
+      fireEvent.click(screen.getByTitle('Run mode'));
+      fireEvent.mouseDown(screen.getByRole('option', { name: 'Bypass permissions' }));
+      fireEvent.click(screen.getByText('CREATE'));
+      await waitFor(() => expect(useFullControlStore.getState().ask).toHaveBeenCalled());
+      expect(sent(fetchMock)).toEqual([]);
+      vi.mocked(useFullControlStore.getState().ask).mockResolvedValue(true);
+      fireEvent.click(screen.getByText('CREATE'));
+      await waitFor(() => expect(sent(fetchMock)[0]).toMatchObject({ command: 'claude', permissionMode: 'bypassPermissions' }));
+    });
+
+    it('keeps the other ways closed without it', async () => {
+      setUp(false);
+      fireEvent.click(await screen.findByRole('button', { name: /SSH, tmux/ }));
+      await waitFor(() => expect(useFullControlStore.getState().ask).toHaveBeenCalled());
+      expect(screen.queryByLabelText('Runs on')).toBeNull();
+    });
+
+    it('runs a command of one’s own over SSH in tmux, without the agent’s settings', async () => {
+      const fetchMock = setUp(true);
+      fireEvent.click(await screen.findByRole('button', { name: /SSH, tmux/ }));
+      fireEvent.change(await screen.findByLabelText('Runs on'), { target: { value: 'ssh' } });
+      fireEvent.change(screen.getByLabelText(/Your own command/), { target: { value: 'npm run dev' } });
+      expect(screen.queryByTitle('Run mode')).toBeNull();
+      fireEvent.click(screen.getByText('CREATE'));
+      expect(await screen.findByText('Enter the computer’s address')).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText('Address'), { target: { value: 'box.example' } });
+      fireEvent.change(screen.getByLabelText('User name'), { target: { value: 'me' } });
+      fireEvent.change(screen.getByLabelText('Port'), { target: { value: '2222' } });
+      await screen.findByRole('option', { name: 'id_box' });
+      fireEvent.change(screen.getByLabelText('Key'), { target: { value: '~/.ssh/id_box' } });
+      fireEvent.change(screen.getByLabelText('Folder on that computer'), { target: { value: '~/site' } });
+      fireEvent.change(screen.getByLabelText('tmux'), { target: { value: 'new' } });
+      fireEvent.click(screen.getByText('CREATE'));
+      await waitFor(() => expect(sent(fetchMock)).toHaveLength(1));
+      expect(sent(fetchMock)[0]).toEqual({
+        workingDir: '~/site', command: 'npm run dev', forceNew: true, host: 'box.example', username: 'me', port: 2222, authMethod: 'key', privateKeyPath: '~/.ssh/id_box', useTmux: true,
+      });
+    });
+
+    it('opens a tmux session it finds', async () => {
+      const fetchMock = setUp(true);
+      fireEvent.click(await screen.findByRole('button', { name: /SSH, tmux/ }));
+      fireEvent.change(await screen.findByLabelText('tmux'), { target: { value: 'attach' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Find' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'work' }));
+      fireEvent.click(screen.getByText('CREATE'));
+      await waitFor(() => expect(sent(fetchMock)[0]).toMatchObject({ tmuxSession: 'work', workingDir: '/w/app' }));
+    });
   });
 });
 

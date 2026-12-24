@@ -8,8 +8,9 @@ import { isRoomWriter } from '@/lib/roomSync';
  * On a phone it fills the screen (Modal.module.css). In the phone app
  * (AASC-18) it asks only for what a paired phone may send (server/mobile/
  * phoneProfile.ts): a folder, Claude or Codex, a title, the room, model and
- * effort. The API key, Remote Control, the commands terminal and a free-form
- * command are refused for a phone, so they are not offered. AASC-54: the folder
+ * effort. The API key, Remote Control and the commands terminal are not offered.
+ * Bypass, SSH, tmux and a command of one's own need Full control (Dec 24 2026,
+ * PhoneStartOptions.tsx). AASC-54: the folder
  * can be any folder under the Mac's home folder that isn't hidden or private,
  * found with "Browse…" (the phone's folder browser, loaded lazily: the kit
  * stays out of the desktop's entry chunk); one no agent has worked in asks
@@ -60,11 +61,14 @@ import {
   normalizeEffortLevel,
 } from '@/lib/remoteControlName';
 import { commandForMode } from '@/lib/launchPermission';
-import { RUN_MODES, SWITCHABLE_MODES, type SwitchableMode } from '@/lib/runMode';
+import { PLAIN_START, isPlainStart, startFields, startProblem } from '@/lib/phoneStart';
+import { RUN_MODES, SWITCHABLE_MODES, type RunModeId } from '@/lib/runMode';
+import { requireFullControl } from '@/stores/fullControlStore';
 import styles from '@/styles/modules/Modal.module.css';
 
 // Phone-only (the phone kit): never in the desktop's entry chunk.
 const PhoneFolderBrowser = lazy(() => import('@/components/mobile/PhoneFolderBrowser'));
+const PhoneStartOptions = lazy(() => import('@/components/mobile/PhoneStartOptions'));
 const NewFolderConfirm = lazy(() => import('@/components/mobile/NewFolderConfirm'));
 
 // ---------------------------------------------------------------------------
@@ -121,7 +125,10 @@ function saveWorkdir(dir: string): void {
   localStorage.setItem(WORKDIR_HISTORY_KEY, JSON.stringify(history.slice(0, MAX_WORKDIR_HISTORY)));
 }
 
-const START_MODES = SWITCHABLE_MODES.map((id) => ({ value: id, label: RUN_MODES.find((m) => m.id === id)!.label }));
+const START_MODES = SWITCHABLE_MODES.map((id) => ({ value: id as RunModeId, label: RUN_MODES.find((m) => m.id === id)!.label }));
+/** A phone may also start in Bypass, with Full control. */
+const PHONE_START_MODES = RUN_MODES.map((m) => ({ value: m.id, label: m.label }));
+const modeNote = (id: RunModeId): string => (id === 'bypassPermissions' ? 'Never asks. Needs Full control' : RUN_MODES.find((m) => m.id === id)?.note ?? '');
 
 // ---------------------------------------------------------------------------
 // Component
@@ -152,7 +159,10 @@ export default function NewSessionModal() {
   const [sessionPrefs] = useState(() => loadSessionPrefs());
   const [effortLevel, setEffortLevel] = useState(normalizeEffortLevel(sessionPrefs.effortLevel));
   const [claudeModel, setClaudeModel] = useState(sessionPrefs.model || '');
-  const [runMode, setRunMode] = useState<SwitchableMode>('default');
+  const [runMode, setRunMode] = useState<RunModeId>('default');
+  // The phone's other ways to start; never carried over to the next opening.
+  const [phoneStart, setPhoneStart] = useState(PLAIN_START);
+  const [phoneStartOpen, setPhoneStartOpen] = useState(false);
   const [codexModel, setCodexModel] = useState(sessionPrefs.codexModel || '');
   const [codexModels, setCodexModels] = useState<CodexModelOption[]>([]);
   const [codexModelStatus, setCodexModelStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
@@ -266,16 +276,20 @@ export default function NewSessionModal() {
     : autoRemoteControlName;
 
   // #33: Client-side form validation — required fields
-  const workingDirValid = workingDir.trim().length > 0;
+  const workingDirValid = workingDir.trim().length > 0 || phoneStart.ssh !== null;
   const commandValid = command.trim().length > 0;
+  const phoneProblem = phoneStartOpen ? startProblem(phoneStart) : null;
   const formValid = workingDirValid && commandValid;
+  // A command of one's own, or a tmux session that is opened, has no agent settings.
+  const agentChosen = phoneStart.ownCommand.trim() === '' && phoneStart.tmux !== 'attach';
 
   async function handleSubmit(newFolderConfirmed = false) {
     // Mark all required fields as touched so validation errors show
     setTouched({ workingDir: true, command: true });
-    if (submitting || !formValid) return;
+    if (submitting || !formValid || phoneProblem) return;
+    if (phoneApp && (!isPlainStart(phoneStart) || runMode === 'bypassPermissions') && !(await requireFullControl('Start this session'))) return;
     // A phone asks before it starts where no agent has worked (AASC-54).
-    if (phoneApp && !newFolderConfirmed && !isKnownFolder(workingDir, usedFolders, macHome)) {
+    if (phoneApp && !newFolderConfirmed && !phoneStart.ssh && !isKnownFolder(workingDir, usedFolders, macHome)) {
       setConfirmDir(workingDir.trim());
       return;
     }
@@ -286,12 +300,12 @@ export default function NewSessionModal() {
     const body: CreateTerminalRequest = {
       workingDir: workingDir || '~',
       // A phone names the mode and its Mac writes the line; the Lite Client sends the line itself.
-      command: (IS_LITE_CLIENT && isClaudeCommand && runMode !== 'default' ? commandForMode('claude', runMode) : command) || undefined,
-      permissionMode: (phoneApp && isClaudeCommand && runMode !== 'default' && runMode) || undefined,
+      command: (IS_LITE_CLIENT && isClaudeCommand && runMode !== 'default' && runMode !== 'bypassPermissions' ? commandForMode('claude', runMode) : command) || undefined,
+      permissionMode: (phoneApp && agentChosen && isClaudeCommand && runMode !== 'default' && runMode) || undefined,
       apiKey: (!phoneApp && !IS_LITE_CLIENT && apiKey) || undefined,
       sessionTitle: sessionTitle || undefined,
-      effortLevel: isClaudeCommand ? effortLevel || undefined : undefined,
-      model: isClaudeCommand
+      effortLevel: agentChosen && isClaudeCommand ? effortLevel || undefined : undefined,
+      model: !agentChosen ? undefined : isClaudeCommand
         ? claudeModel || undefined
         : isCodexCommand
           ? codexModel || undefined
@@ -308,6 +322,7 @@ export default function NewSessionModal() {
       central: centralOffered
         ? centralRequestFor(central, { roomId, folder: workingDir, centrals: useMcpStore.getState().centrals })
         : undefined,
+      ...(phoneApp ? startFields(phoneStart) : {}),
     };
 
     try {
@@ -318,7 +333,7 @@ export default function NewSessionModal() {
       });
       const data = await res.json();
       if (data.ok) {
-        saveWorkdir(workingDir);
+        if (!phoneStart.ssh) saveWorkdir(workingDir);
         if (command) saveCommand(command);
         const configToSave: LastSessionConfig = {
           workingDir: workingDir || '~',
@@ -349,6 +364,8 @@ export default function NewSessionModal() {
           }
         }
         showToast('Terminal session created', 'success');
+        setPhoneStart(PLAIN_START);
+        setPhoneStartOpen(false);
         closeModal();
       } else {
         showToast(data.error || 'Failed to create terminal', 'error');
@@ -363,7 +380,8 @@ export default function NewSessionModal() {
   return (
     <Modal modalId="new-session" title="New Terminal Session" panelClassName={styles.newSessionPanel}>
       <div className={styles.newSessionBody}>
-        {/* Working directory */}
+        {/* Working directory (over SSH the folder is on the other computer: PhoneStartOptions) */}
+        {!phoneStart.ssh && (
         <div className={styles.sshField}>
           <label>Working Directory <span className={styles.sshFieldRequired}>*</span></label>
           <div className={styles.workdirInputRow}>
@@ -386,6 +404,7 @@ export default function NewSessionModal() {
             <span className={styles.sshFieldError}>Required</span>
           )}
         </div>
+        )}
 
         {/* Command — in the phone app, a choice of the agents a phone may start */}
         {phoneApp || IS_LITE_CLIENT ? (
@@ -416,14 +435,20 @@ export default function NewSessionModal() {
         </div>
         )}
 
-        {/* Claude's run mode; elsewhere it is part of the command. Bypass is chosen on the Mac. */}
-        {(phoneApp || IS_LITE_CLIENT) && isClaudeCommand && (
+        {phoneApp && (
+          <Suspense fallback={null}>
+            <PhoneStartOptions value={phoneStart} onChange={setPhoneStart} open={phoneStartOpen} onOpenChange={setPhoneStartOpen} problem={touched.command ? phoneProblem : null} />
+          </Suspense>
+        )}
+
+        {/* Claude's run mode; elsewhere it is part of the command. */}
+        {(phoneApp || IS_LITE_CLIENT) && isClaudeCommand && agentChosen && (
           <div className={styles.sshField}>
-            <label>Run mode <span className={styles.sshFieldHint}>({RUN_MODES.find((m) => m.id === runMode)?.note})</span></label>
+            <label>Run mode <span className={styles.sshFieldHint}>({modeNote(runMode)})</span></label>
             <Select
               value={runMode}
-              onChange={(value) => setRunMode(value as SwitchableMode)}
-              options={START_MODES}
+              onChange={(value) => setRunMode(value as RunModeId)}
+              options={phoneApp ? PHONE_START_MODES : START_MODES}
               title="Run mode"
             />
           </div>
@@ -515,7 +540,7 @@ export default function NewSessionModal() {
         )}
 
         {/* Model + Effort level (Claude only) */}
-        {command.trim().toLowerCase().startsWith('claude') && (
+        {command.trim().toLowerCase().startsWith('claude') && agentChosen && (
         <div className={styles.sshFieldRow}>
           <div className={`${styles.sshField} ${styles.sshFieldGrow}`}>
             <label>Model</label>
@@ -539,7 +564,7 @@ export default function NewSessionModal() {
         )}
 
         {/* Official account-visible model catalog (Codex only) */}
-        {isCodexCommand && (
+        {isCodexCommand && agentChosen && (
           <div className={styles.sshField}>
             <label>
               Codex Model <span className={styles.sshFieldHint}>(official catalog)</span>
