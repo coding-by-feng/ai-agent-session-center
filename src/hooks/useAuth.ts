@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { isNativeMobileApp } from '@/lib/platform';
 import { markPasswordSignIn, signInWithPasskey } from '@/lib/passkeyClient';
+import { canWindowSignIn, windowSignIn } from '@/lib/windowSignIn';
+import { useWsStore } from '@/stores/wsStore';
 
 const TOKEN_KEY = 'auth_token';
 
@@ -168,7 +170,12 @@ export function useAuth(): UseAuthReturn {
         // Server returns expiresIn in seconds (3600 for 1h)
         scheduleRefresh(expiresIn);
       } else {
-        // Refresh genuinely rejected — force re-login.
+        // Refresh genuinely rejected. The app window signs itself in again (windowSignIn); anything else re-logs in.
+        const again = await windowSignIn();
+        if (again !== null) {
+          scheduleRefresh(again || 3600);
+          return;
+        }
         clearToken();
         setState({ token: null, loading: false, needsLogin: true });
       }
@@ -210,6 +217,14 @@ export function useAuth(): UseAuthReturn {
               scheduleRefresh(count(data.expiresIn) ?? 3600);
             }
           } else {
+            // The desktop app's own window never shows the login screen (Dec 24 2026): it signs in with its key.
+            const signedIn = canWindowSignIn() ? await windowSignIn() : null;
+            if (cancelled) return;
+            if (signedIn !== null) {
+              setState({ token: getStoredToken(), loading: false, needsLogin: false });
+              if (signedIn > 0) scheduleRefresh(signedIn);
+              return;
+            }
             const lockedFor = count(data.lockedFor);
             setState({ token: null, loading: false, needsLogin: true, ...(lockedFor ? { lockedFor } : {}), ...(data.passkeys === true ? { passkeys: true } : {}) });
           }
@@ -229,8 +244,16 @@ export function useAuth(): UseAuthReturn {
     checkAuth();
 
     // Listen for WS auth failures
-    function handleAuthFailed() {
+    async function handleAuthFailed() {
       if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
+      // The app window signs itself in again and reopens the refused socket; anything else goes to the login screen.
+      const again = canWindowSignIn() ? await windowSignIn() : null;
+      if (cancelled) return;
+      if (again !== null) {
+        if (again > 0) scheduleRefresh(again);
+        useWsStore.getState().client?.connect();
+        return;
+      }
       clearToken();
       setState({ token: null, loading: false, needsLogin: true });
     }

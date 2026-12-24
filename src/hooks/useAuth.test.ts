@@ -351,3 +351,89 @@ describe('useAuth — fingerprint / face sign-in (Dec 18 2026)', () => {
     expect(recentPasswordSignIn()).toBe(false);
   });
 });
+
+describe('useAuth — the desktop app window signs itself in (Dec 24 2026)', () => {
+  const KEY = 'k'.repeat(64);
+  let windowCalls: Array<string | null> = [];
+
+  function server(opts: { status: Record<string, unknown>; window: number; refresh?: number }) {
+    windowCalls = [];
+    return vi.fn(async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      if (u.includes('/api/auth/status')) return new Response(JSON.stringify(opts.status));
+      if (u.includes('/api/auth/window')) {
+        windowCalls.push(new Headers(init?.headers).get('X-AASC-Window'));
+        return opts.window === 200
+          ? new Response(JSON.stringify({ success: true, expiresIn: 3600 }))
+          : new Response(JSON.stringify({ success: false }), { status: opts.window });
+      }
+      if (u.includes('/api/auth/refresh')) return new Response('{}', { status: opts.refresh ?? 401 });
+      return new Response('{}');
+    });
+  }
+  function withKey(key: string | null) {
+    vi.stubGlobal('electronAPI', { remotes: { windowKey: () => Promise.resolve(key) } });
+    (window as unknown as { electronAPI: unknown }).electronAPI = { remotes: { windowKey: () => Promise.resolve(key) } };
+  }
+
+  beforeEach(() => { clearLocalStorage(); vi.useFakeTimers(); });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    delete (window as unknown as { electronAPI?: unknown }).electronAPI;
+  });
+
+  it('never shows the login screen in the app window: it signs in with the window key', async () => {
+    const { renderHook, act } = await import('@testing-library/react');
+    const { useAuth } = await import('./useAuth');
+    withKey(KEY);
+    vi.stubGlobal('fetch', server({ status: { passwordRequired: true, authenticated: false }, window: 200 }));
+    const { result } = renderHook(() => useAuth());
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(windowCalls).toEqual([KEY]);
+    expect(result.current.needsLogin).toBe(false);
+  });
+
+  it('shows the login screen in a browser tab (no window key), and when the server refuses the key', async () => {
+    const { renderHook, act } = await import('@testing-library/react');
+    const { useAuth } = await import('./useAuth');
+    vi.stubGlobal('fetch', server({ status: { passwordRequired: true, authenticated: false }, window: 200 }));
+    const tab = renderHook(() => useAuth());
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(windowCalls).toEqual([]);
+    expect(tab.result.current.needsLogin).toBe(true);
+    tab.unmount();
+
+    withKey(KEY);
+    vi.stubGlobal('fetch', server({ status: { passwordRequired: true, authenticated: false }, window: 404 }));
+    const refused = renderHook(() => useAuth());
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(refused.result.current.needsLogin).toBe(true);
+  });
+
+  it('signs in again with the key when a refresh is refused, instead of asking for the password', async () => {
+    const { renderHook, act } = await import('@testing-library/react');
+    const { useAuth } = await import('./useAuth');
+    withKey(KEY);
+    vi.stubGlobal('fetch', server({ status: { passwordRequired: true, authenticated: true }, window: 200, refresh: 401 }));
+    const { result } = renderHook(() => useAuth());
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(3600 * 1000); });
+    expect(windowCalls.length).toBeGreaterThan(0);
+    expect(result.current.needsLogin).toBe(false);
+  });
+
+  it('signs in again with the key when the socket is refused (4001)', async () => {
+    const { renderHook, act } = await import('@testing-library/react');
+    const { useAuth } = await import('./useAuth');
+    withKey(KEY);
+    vi.stubGlobal('fetch', server({ status: { passwordRequired: true, authenticated: true }, window: 200 }));
+    const { result } = renderHook(() => useAuth());
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    await act(async () => { document.dispatchEvent(new CustomEvent('ws-auth-failed')); await vi.advanceTimersByTimeAsync(0); });
+    // Hooks rendered by earlier tests in this file still listen too; every call carries the key.
+    expect(windowCalls.length).toBeGreaterThan(0);
+    expect(windowCalls.every((k) => k === KEY)).toBe(true);
+    expect(result.current.needsLogin).toBe(false);
+  });
+});

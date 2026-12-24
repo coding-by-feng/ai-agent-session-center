@@ -36,6 +36,7 @@ import {
   forgetComputer, heldSecondsLeft, heldSession, holdSession, releaseSession, HELD_MIN_LEFT_S,
 } from '../remote/heldSessions.js'
 import type { RelaySignIn } from '../remote/remoteRelay.js'
+import { isInternalAppUrl } from '../internalUrl.js'
 
 const MAX_LINK = 2048
 const MAX_NAME = 80
@@ -56,6 +57,11 @@ export interface RemoteHandlerOptions {
    * `remote:accountConnect`), which ask that server, answer that they aren't in this edition.
    */
   isAppSender?: (url: string) => boolean
+  /**
+   * The ports this app's own pages load from (Dec 24 2026): the window key signs the window in, so `remote:windowKey`
+   * answers only those. Default: SERVER_PORT. Under electron:dev the main process adds Vite's renderer port.
+   */
+  appPorts?: () => string[]
   /** Runs on the remote's session before its window's first request. */
   beforeLoad?: (ses: Session, origin: string) => void | Promise<void>
   /** A remote's window opened, or an open one was focused. */
@@ -579,6 +585,13 @@ function teamConnectOnce(e: IpcMainInvokeEvent, teamId: unknown, machineId: unkn
 }
 
 /** Only this app's own page may drive remote computers: the local dashboard, unless a Client says otherwise. */
+/** Is the sender a page from this app's own server port, never another local server's page in an app window? */
+function fromOwnServerPort(e: IpcMainInvokeEvent): boolean {
+  const url = e.senderFrame?.url ?? ''
+  const ports = (handlerOptions.appPorts?.() ?? [process.env.SERVER_PORT ?? '']).filter((p) => /^\d+$/.test(p))
+  return ports.some((port) => isInternalAppUrl(url, port))
+}
+
 function fromLocalApp(e: IpcMainInvokeEvent): boolean {
   return (handlerOptions.isAppSender ?? isLocalAppSenderUrl)(e.senderFrame?.url ?? '')
 }
@@ -772,7 +785,7 @@ export function registerRemoteHandlers(options: RemoteHandlerOptions = {}): void
     }
   })
   // Plan Part A security review (Dec 19 2026): /api/computers' key, for this app's own pages only.
-  ipcMain.handle('remote:windowKey', (e) => (fromLocalApp(e) ? computersWindowKey() : null))
+  ipcMain.handle('remote:windowKey', (e) => (fromLocalApp(e) && fromOwnServerPort(e) ? computersWindowKey() : null))
   ipcMain.handle('remote:add', (e, link: unknown) => local(e, () => guarded('add', () => add(link))))
   ipcMain.handle('remote:check', (e, id: unknown) => local(e, () => guarded('check', () => check(id))))
   ipcMain.handle('remote:open', (e, id: unknown, sessionId?: unknown) => local(e, () => guarded('open', () => openOnce(id, sessionId))))

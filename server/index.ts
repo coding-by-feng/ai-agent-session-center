@@ -113,6 +113,7 @@ import { createPhoneResourcesRouter } from './mobile/phoneResourcesRouter.js';
 import { createCloudReadLog } from './mobile/cloudReadLog.js';
 import { createServerPromptRouter } from './promptWiring.js';
 import { createServerVoice, dictateBodyParser, DICTATE_PATH } from './voice/wiring.js';
+import { createWindowSignInRouter } from './windowSignIn.js';
 import { createSkillNoteOpsWiring } from './skillNoteOpsWiring.js';
 import { createChatRouter } from './chat/chatRouter.js';
 import { createTranscriptWatch } from './chat/transcriptWatch.js';
@@ -535,6 +536,21 @@ export async function startServer(port?: number, options: ServerOptions = {}): P
     res.setHeader('Set-Cookie', `auth_token=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${TOKEN_TTL_SECONDS}${secureSuffix}`);
     res.json({ success: true, expiresIn: TOKEN_TTL_SECONDS });
   });
+
+  // The desktop app's own window signs itself in with this launch's window key (Dec 24 2026): this computer's app never
+  // asks for the password, while curl, scripts, agent CLIs and other accounts on this Mac still need it.
+  app.use('/api/auth/window', createWindowSignInRouter({
+    windowKey: options.computersWindowKey ?? null,
+    isHosted: () => hosted !== null,
+    isPasswordEnabled,
+    isLocal: (req) => isLocalRequest(req),
+    issueToken: () => createToken(),
+    cookieFor: (token, req) => {
+      const secure = req.secure ? '; Secure' : '';
+      return `auth_token=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${TOKEN_TTL_SECONDS}${secure}`;
+    },
+    ttlSeconds: TOKEN_TTL_SECONDS,
+  }));
 
   app.use('/api/auth/passkey', createPasskeyRouter({
     store: passkeyStore,
