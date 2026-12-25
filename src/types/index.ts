@@ -168,7 +168,6 @@ export type {
   SoundSettings,
   AmbientPreset,
   AmbientSettings,
-  LabelAlarmSettings,
   BrowserSettings,
 } from './settings.js';
 

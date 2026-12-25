@@ -23,6 +23,7 @@ import {
   type McpConfirmResolvedMessage,
   type McpConfirmView,
 } from '../../src/types/mcpConfirm.js';
+import { keptCentral } from '../centralBook.js';
 import log from '../logger.js';
 import { isLocalRequest } from '../requestLocality.js';
 import { scrubText } from './activity.js';
@@ -131,7 +132,9 @@ export function mountConfirmRoutes(router: Router, deps: ConfirmRouteDeps): () =
   router.get('/mcp/grants', gate, notForCentral('read the grants'), (req, res) => {
     // A plain session's grant is named after it, and that session may not be shared: a phone gets no such title.
     const seen = (g: ReturnType<GrantStore['list']>[number]) => (isLocalRequest(req) || !g.centralName?.startsWith(SESSION_GRANT_PREFIX) ? g : { ...g, centralName: 'A session' });
-    res.json({ ok: true, grants: store.list().map(seen) });
+    // A central is listed under the name it has now (it can be renamed), else the one it was granted under.
+    const named = (g: ReturnType<GrantStore['list']>[number]) => ({ ...g, centralName: nameOf(g.centralId) ?? keptCentral(g.centralId)?.name ?? g.centralName });
+    res.json({ ok: true, grants: store.list().map(named).map(seen) });
   });
   router.delete('/mcp/grants', gate, notForCentral('remove a grant'), express.json({ limit: '1kb' }), (req: Request, res: Response) => {
     const body = grantBody.safeParse(req.body);

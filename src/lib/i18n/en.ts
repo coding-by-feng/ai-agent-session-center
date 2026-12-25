@@ -63,7 +63,7 @@ export const en = {
   'settings.tab.appearance': 'APPEARANCE',
   'settings.tab.sound': 'SOUND',
   'settings.tab.hooks': 'HOOKS',
-  'settings.tab.apikeys': 'API KEYS',
+  'settings.tab.central': 'CENTRAL',
   'settings.tab.translation': 'TRANSLATION',
   'settings.tab.shortcuts': 'SHORTCUTS',
   'settings.tab.advanced': 'ADVANCED',

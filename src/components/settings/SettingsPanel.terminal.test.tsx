@@ -1,5 +1,4 @@
-// Settings ▸ ADVANCED ▸ Terminal: the replay-buffer MB box and the live-scrollback
-// lines box, with their presets. Each value is clamped by the store and saved;
+// Settings ▸ ADVANCED ▸ Terminal history: two dropdowns, each with a box behind Custom…. Each value is clamped by the store and saved;
 // a typed value survives the panel closing with Esc (Modal unmounts, no blur).
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
@@ -11,7 +10,8 @@ import { useSettingsStore } from '@/stores/settingsStore';
 vi.mock('./ThemeSettings', () => ({ default: () => null }));
 vi.mock('./SoundSettings', () => ({ default: () => null }));
 vi.mock('./HookSettings', () => ({ default: () => null }));
-vi.mock('./ApiKeySettings', () => ({ default: () => null }));
+vi.mock('./AgentsSection', () => ({ default: () => null }));
+vi.mock('./PowerMemorySection', () => ({ default: () => null }));
 vi.mock('@/components/ui/Modal', () => ({
   default: ({ modalId, children }: { modalId: string; children: React.ReactNode }) => {
     // eslint-disable-next-line react-hooks/rules-of-hooks
@@ -21,8 +21,8 @@ vi.mock('@/components/ui/Modal', () => ({
 }));
 
 const MB = 1024 * 1024;
-const mbBox = () => screen.getByRole('spinbutton', { name: 'Terminal scrollback replay buffer size in megabytes' }) as HTMLInputElement;
-const linesBox = () => screen.getByRole('spinbutton', { name: 'Terminal live scrollback in lines' }) as HTMLInputElement;
+const mbBox = () => screen.getByRole('spinbutton', { name: 'Restored after a reload, in megabytes' }) as HTMLInputElement;
+const linesBox = () => screen.getByRole('spinbutton', { name: 'Kept while open, in lines' }) as HTMLInputElement;
 const state = () => useSettingsStore.getState();
 
 function openAdvanced() {
@@ -32,7 +32,13 @@ function openAdvanced() {
   return view;
 }
 
-describe('Settings ▸ Terminal', () => {
+const pick = (label: string, option: string) => {
+  fireEvent.click(screen.getByRole('combobox', { name: new RegExp(label) }));
+  fireEvent.mouseDown(screen.getByRole('option', { name: option })); // Select picks on mousedown
+};
+const custom = () => { pick('Restored after a reload', 'Custom…'); pick('Kept while open', 'Custom…'); };
+
+describe('Settings ▸ Terminal history', () => {
   let persist: ReturnType<typeof vi.fn>;
   beforeEach(() => {
     persist = vi.fn(async () => {});
@@ -41,6 +47,7 @@ describe('Settings ▸ Terminal', () => {
 
   it('the MB box commits on Enter, clamps to 0.25–32 and reverts junk', () => {
     openAdvanced();
+    custom();
     fireEvent.change(mbBox(), { target: { value: '7.5' } });
     fireEvent.keyDown(mbBox(), { key: 'Enter' });
     fireEvent.blur(mbBox());
@@ -62,19 +69,39 @@ describe('Settings ▸ Terminal', () => {
     expect(mbBox().value).toBe('0.25');
   });
 
-  it('each MB preset sets the size and lights up', () => {
+  it('each preset sets its amount, and its dropdown shows it with no box', () => {
     openAdvanced();
-    for (const mb of [1, 2, 5, 10, 20]) {
-      const btn = screen.getByRole('button', { name: `${mb} MB` });
-      fireEvent.click(btn);
+    for (const mb of [2, 5, 10, 20, 1]) {
+      pick('Restored after a reload', `${mb} MB`);
       expect(state().terminalReplayBufferBytes).toBe(mb * MB);
-      expect(mbBox().value).toBe(String(mb));
-      expect(btn.className).toMatch(/bufferPresetActive/);
+      expect(screen.getByRole('combobox', { name: /Restored after a reload/ })).toHaveTextContent(`${mb} MB`);
     }
+    for (const lines of [20000, 50000, 100000, 5000]) {
+      pick('Kept while open', `${lines.toLocaleString()} lines`);
+      expect(state().terminalScrollbackLines).toBe(lines);
+    }
+    expect(screen.queryByRole('spinbutton')).toBeNull();
+  });
+
+  it('an amount that is no preset opens as Custom, with its box', () => {
+    useSettingsStore.setState({ terminalReplayBufferBytes: 7.5 * MB });
+    openAdvanced();
+    expect(screen.getByRole('combobox', { name: /Restored after a reload/ })).toHaveTextContent('Custom…');
+    expect(mbBox().value).toBe('7.5');
+  });
+
+  it('a preset picked over a half-typed box wins', () => {
+    openAdvanced();
+    custom();
+    fireEvent.change(mbBox(), { target: { value: '9' } });
+    fireEvent.blur(mbBox());
+    pick('Restored after a reload', '5 MB');
+    expect(state().terminalReplayBufferBytes).toBe(5 * MB);
   });
 
   it('the lines box commits, clamps to 1,000–200,000 and reverts junk', () => {
     openAdvanced();
+    custom();
     fireEvent.change(linesBox(), { target: { value: '30000' } });
     fireEvent.blur(linesBox());
     expect(state().terminalScrollbackLines).toBe(30000);
@@ -95,19 +122,9 @@ describe('Settings ▸ Terminal', () => {
     expect(linesBox().value).toBe('200000');
   });
 
-  it('each lines preset sets the depth and lights up', () => {
-    openAdvanced();
-    for (const lines of [5000, 20000, 50000, 100000]) {
-      const btn = screen.getByRole('button', { name: lines.toLocaleString() });
-      fireEvent.click(btn);
-      expect(state().terminalScrollbackLines).toBe(lines);
-      expect(linesBox().value).toBe(String(lines));
-      expect(btn.className).toMatch(/bufferPresetActive/);
-    }
-  });
-
   it('a value typed but never blurred is kept when the panel closes (Esc unmounts it)', () => {
     openAdvanced();
+    custom();
     fireEvent.change(mbBox(), { target: { value: '3' } });
     fireEvent.change(linesBox(), { target: { value: '40000' } });
     // Esc: the Modal closes by rendering nothing; the inputs never blur.

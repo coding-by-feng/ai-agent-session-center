@@ -4,7 +4,7 @@
 // line names it, and only the code that starts the server knows it), and the off switch.
 //
 // The switch is OFF by default (Oct 28 2026, by request: every central and the /mcp runtime cost memory
-// and timers most people never use). Settings → ADVANCED turns it on; that choice is saved in its own
+// and timers most people never use). Settings → CENTRAL turns it on; that choice is saved in its own
 // small file beside server-config.json (`central-sessions.json`, written atomically) and applies the
 // next time AASC starts, because /mcp and its runtime are built once at startup (index.ts).
 

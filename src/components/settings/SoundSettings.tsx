@@ -62,8 +62,6 @@ export default function SoundSettings() {
   const updateAmbientSettings = useSettingsStore((s) => s.updateAmbientSettings);
 
   // Notifications
-  const toastEnabled = useSettingsStore((s) => s.toastEnabled);
-  const setToastEnabled = useSettingsStore((s) => s.setToastEnabled);
   const proceedNotifyEnabled = useSettingsStore((s) => s.proceedNotifyEnabled);
   const setProceedNotifyEnabled = useSettingsStore((s) => s.setProceedNotifyEnabled);
   const isDesktopApp = useIsDesktopApp();
@@ -185,13 +183,13 @@ export default function SoundSettings() {
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>
             <span style={{ fontSize: 12, opacity: 0.7 }}>Preset:</span>
             <button
-              className={styles.testBtn ?? styles.button}
+              className={styles.fontBtn}
               onClick={() => applyCliSoundPreset(activeCliTab, 'quiet')}
             >
               Quiet
             </button>
             <button
-              className={styles.testBtn ?? styles.button}
+              className={styles.fontBtn}
               onClick={() => applyCliSoundPreset(activeCliTab, 'full')}
             >
               All sounds
@@ -275,55 +273,15 @@ export default function SoundSettings() {
               style={{ width: 140 }}
             />
           </div>
-
-          {/* Room Activity Sounds */}
-          <label className={styles.toggleLabel} style={{ marginTop: 8 }}>
-            <input
-              type="checkbox"
-              checked={ambientSettings.roomSounds}
-              onChange={(e) => updateAmbientSettings({ roomSounds: e.target.checked })}
-            />
-            <span className={styles.toggleSwitch} />
-            <span>Room activity sounds</span>
-          </label>
-
-          {ambientSettings.roomSounds && (
-            <div className={styles.volumeControl}>
-              <span>Room Volume</span>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={ambientSettings.roomVolume}
-                onChange={(e) =>
-                  updateAmbientSettings({ roomVolume: Number(e.target.value) })
-                }
-              />
-              <span className={styles.volumeDisplay}>
-                {Math.round(ambientSettings.roomVolume * 100)}%
-              </span>
-            </div>
-          )}
         </div>
       </div>
 
       {/* What each alert level does (Nov 25 2026). Lite keeps Mute and Alert, which the server maps onto levels. */}
       {!IS_LITE && <AlertLevelSettings />}
 
-      {/* Notifications */}
-      <div className={styles.section}>
-        <h4>Notifications</h4>
-        <label className={styles.toggleLabel}>
-          <input
-            type="checkbox"
-            checked={toastEnabled}
-            onChange={(e) => setToastEnabled(e.target.checked)}
-          />
-          <span className={styles.toggleSwitch} />
-          <span>Show toast notifications</span>
-        </label>
-        {isDesktopApp && (
+      {isDesktopApp && (
+        <div className={styles.section}>
+          <h4>Notifications</h4>
           <label className={styles.toggleLabel}>
             <input
               type="checkbox"
@@ -333,8 +291,8 @@ export default function SoundSettings() {
             <span className={styles.toggleSwitch} />
             <span>System notification when a session waits for &ldquo;proceed&rdquo;</span>
           </label>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

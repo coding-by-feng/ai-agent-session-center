@@ -10,7 +10,7 @@
 // and never offered on a card. Nor for a card that allows one call only (`once`). Since Dec 16 2026 a plain session's
 // card (selfAsk.ts) is not `once`: its grant is keyed by that session's own seat, for that one tool.
 // Grants live in `central-grants.json` beside `server-config.json` (atomic write, 0600),
-// read once, and are listed and removed in Settings → ADVANCED → Central sessions (GET/DELETE /api/mcp/grants).
+// read once, and are listed and removed in Settings → CENTRAL → Central sessions (GET/DELETE /api/mcp/grants).
 
 import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'fs';
 import { join, dirname } from 'path';

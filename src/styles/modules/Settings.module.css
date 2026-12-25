@@ -154,15 +154,20 @@
 .aboutRows dd { margin: 0; color: var(--text-primary); font-family: var(--font-mono); overflow-wrap: anywhere; }
 .settingsHint { font-size: 11px; color: var(--text-secondary); margin-bottom: 10px; line-height: 1.5; }
 
-/* Terminal replay-buffer control */
-.bufferRow { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+/* A dropdown with its label above and its hint below (POWER & MEMORY, TERMINAL HISTORY) */
+.choiceField { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-bottom: 16px; }
+.choiceField:last-child { margin-bottom: 0; }
+.choiceField .settingsHint { margin: 0; }
+.choiceLabel { font-size: 12px; color: var(--text-primary); }
+.choiceSelect { width: 240px; max-width: 100%; }
+.dangerBtn { color: var(--accent-red); border-color: var(--accent-red); }
+.resetAsk { align-self: center; font-size: 12px; color: var(--text-primary); }
+
+/* The box behind Custom… */
+.bufferRow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .bufferInput { width: 96px; font-family: var(--font-mono); font-size: 13px; font-weight: 700; padding: 6px 10px; background: var(--bg-primary, #0a0a1a); color: var(--text-primary, #e0e0e0); border: 1px solid var(--border-subtle-strong); border-radius: 4px; outline: none; }
 .bufferInput:focus { border-color: var(--accent-cyan); }
 .bufferUnit { font-family: var(--font-mono); font-size: 12px; color: var(--text-secondary); }
-.bufferPresets { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
-.bufferPreset { background: var(--bg-card); border: 1px solid var(--border-subtle-strong); color: var(--text-secondary); font-family: var(--font-mono); font-size: 12px; font-weight: 700; padding: 5px 11px; border-radius: 4px; cursor: pointer; transition: all 0.2s; }
-.bufferPreset:hover { border-color: var(--accent-cyan); color: var(--text-primary); }
-.bufferPresetActive { border-color: var(--accent-cyan); color: var(--accent-text, var(--accent-cyan)); background: color-mix(in srgb, var(--accent-cyan) 12%, transparent); }
 
 /* Agent CLIs (ADVANCED) */
 .cliList { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
@@ -177,6 +182,10 @@
 .cliName { font-size: 12px; font-weight: 700; color: var(--text-primary); }
 .cliStatus { font-size: 11px; color: var(--text-secondary); line-height: 1.4; overflow-wrap: anywhere; }
 .cliRow .fontBtn { flex: none; }
+/* An agent's buttons are one group: beside its text, or together under it when the row is narrow. */
+.agentText { flex: 1 1 200px; }
+.agentActions { display: flex; gap: 8px; margin-left: 16px; }
+.agentFooter { margin-bottom: 16px; }
 .fontBtn:disabled { opacity: 0.45; cursor: not-allowed; }
 .fontBtn:disabled:hover { border-color: var(--border-subtle-strong); color: var(--text-secondary); }
 .fontBtn:not(:disabled):active { transform: scale(0.97); }
@@ -206,8 +215,6 @@
 .apiKeyRow { display: flex; gap: 6px; align-items: center; }
 .apiKeyInput { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 12px; padding: 6px 10px; background: var(--bg-primary, #0a0a1a); color: var(--text-primary, #e0e0e0); border: 1px solid var(--border-accent, #1a1a3a); border-radius: 4px; outline: none; }
 .apiKeyInput:focus { border-color: var(--accent-cyan, #00e5ff); }
-.apiKeyToggle { font-family: var(--font-mono); font-size: 10px; letter-spacing: 1px; padding: 6px 10px; background: transparent; color: var(--text-secondary, #888); border: 1px solid var(--border-accent, #1a1a3a); border-radius: 4px; cursor: pointer; }
-.apiKeyToggle:hover { color: var(--text-primary, #e0e0e0); border-color: var(--text-secondary, #888); }
 /* Voice calls (Dec 5 2026): each field is its label above its control, with room before the next one. A label
    beside a select sat high (its 10px bottom margin) and the rows touched; a voice name needs no full-width box. */
 .voiceField { display: flex; flex-direction: column; gap: 4px; margin-bottom: 16px; }

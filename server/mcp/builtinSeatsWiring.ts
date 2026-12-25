@@ -71,7 +71,8 @@ async function launch(l: SeatLaunch, name?: string): Promise<{ centralId: string
     authMethod: 'key',
     workingDir,
     command: l.cli,
-    sessionTitle: name ?? TITLES[l.seat],
+    // A seat the person renamed comes back under that name, card and all.
+    sessionTitle: name ?? central.name ?? TITLES[l.seat],
     ...(l.model === undefined ? {} : { model: l.model }),
     ...(l.effort === undefined ? {} : { effortLevel: l.effort as TerminalConfig['effortLevel'] }),
     central,

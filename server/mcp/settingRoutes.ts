@@ -1,4 +1,4 @@
-// settingRoutes.ts — Settings → ADVANCED "Central sessions (MCP)" switch (Oct 28 2026, by request).
+// settingRoutes.ts — Settings → CENTRAL "Central sessions (MCP)" switch (Oct 28 2026, by request).
 //
 //   GET /api/central-sessions-setting  → { ok, enabled, nextStart }
 //   PUT /api/central-sessions-setting  { enabled: boolean } → the same

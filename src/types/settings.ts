@@ -39,7 +39,7 @@ export interface ServerConfig {
   ownerToken?: boolean;
   /**
    * Keep this computer awake (Nov 27 2026; server/keepAwake.ts): `off`, `busy` (while an agent is busy) or
-   * `always` (while AASC runs). Absent = off. Asked at setup; Settings → ADVANCED and `aasc-server keep-awake` write it.
+   * `always` (while AASC runs). Absent = off. Asked at setup; Settings → CENTRAL and `aasc-server keep-awake` write it.
    */
   keepAwake?: 'off' | 'busy' | 'always';
   /**
@@ -72,7 +72,7 @@ export interface ServerConfig {
   computerAccountEnroll?: 'ask' | 'auto';
   /**
    * The switch for central sessions (server/mcp). Off unless `{ "enabled": true }` (Oct 28 2026); off leaves
-   * `/mcp` unmounted and launches carry no MCP flags or token. The Settings → ADVANCED choice
+   * `/mcp` unmounted and launches carry no MCP flags or token. The Settings → CENTRAL choice
    * (`central-sessions.json`, server/mcp/runtime.ts) wins over this when one was saved.
    * `router`, `autoRouting`, `idleWorkerMinutes`, `maxLiveWorkers` and `roomMaxLiveWorkers` tune P4 (server/mcp/routerConfig.ts);
    * all are read once at start, so a change needs a restart.
@@ -186,8 +186,6 @@ export interface CliSoundConfig {
 export interface SoundSettings {
   enabled: boolean;
   volume: number;
-  muteApproval: boolean;
-  muteInput: boolean;
   perCli: {
     claude: CliSoundConfig;
     codex: CliSoundConfig;
@@ -202,26 +200,12 @@ export interface AmbientSettings {
   enabled: boolean;
   volume: number;
   preset: AmbientPreset;
-  roomSounds: boolean;
-  roomVolume: number;
-}
-
-/** Label alarm settings */
-export interface LabelAlarmSettings {
-  labels: string[];
-  soundEnabled: boolean;
 }
 
 /** Browser-side settings (persisted in localStorage/IndexedDB) */
 export interface BrowserSettings {
   soundSettings: SoundSettings;
   ambientSettings: AmbientSettings;
-  labelAlarms: LabelAlarmSettings;
-  theme: 'dark' | 'light';
-  compactMode: boolean;
-  showArchived: boolean;
-  groupBy: 'none' | 'project' | 'status' | 'source';
-  sortBy: 'activity' | 'name' | 'status' | 'created';
   /** Terminal scrollback replay buffer size, in bytes. How much history is
    *  restored when a terminal reconnects / the app reloads / a session resumes.
    *  Default 2 MB; clamped to [0.25 MB, 32 MB] on the backend. */

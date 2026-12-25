@@ -55,7 +55,7 @@ const zhCN = {
   'settings.tab.appearance': '外观',
   'settings.tab.sound': '声音',
   'settings.tab.hooks': '钩子',
-  'settings.tab.apikeys': 'API 密钥',
+  'settings.tab.central': '中控',
   'settings.tab.translation': '翻译',
   'settings.tab.shortcuts': '快捷键',
   'settings.tab.advanced': '高级',

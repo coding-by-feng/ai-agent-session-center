@@ -204,22 +204,22 @@ const dictateBody = z.object({
 
 const BRAIN_REFUSAL: Record<Exclude<BrainState, 'ready'>, string> = {
   no_central: 'No Voice central: start a global central session in AASC.',
-  no_choice: 'Choose a Voice central in Settings → ADVANCED: several global centrals are running.',
+  no_choice: 'Choose a Voice central in Settings → CENTRAL: several global centrals are running.',
   not_running: 'The Voice central is not running: reconnect it in AASC.',
-  centrals_off: 'Central sessions are off: turn them on in Settings → ADVANCED and restart AASC.',
+  centrals_off: 'Central sessions are off: turn them on in Settings → CENTRAL and restart AASC.',
 };
 
 const LIVE_REFUSAL: Record<LiveFailure, string> = {
-  key: 'Google refused the Gemini API key: check it in Settings → Voice.',
+  key: 'Google refused the Gemini API key: check it in Settings → CENTRAL.',
   access: 'This Gemini API key has no access to Gemini Live.',
   rate: 'Gemini is rate-limiting voice calls: try again shortly.',
-  bad_request: 'Gemini refused the call setup (check the voice in Settings → Voice).',
+  bad_request: 'Gemini refused the call setup (check the voice in Settings → CENTRAL).',
   upstream: 'Gemini failed to start the call: try again.',
   network: 'This Mac could not reach Gemini.',
 };
 
 const DICTATE_REFUSAL: Record<LiveFailure, string> = {
-  key: 'OpenAI refused the API key: check it in Settings → Voice on the Mac.',
+  key: 'OpenAI refused the API key: check it in Settings → CENTRAL on the Mac.',
   access: 'This OpenAI project has no access to speech to text.',
   rate: 'OpenAI is rate-limiting speech to text: try again shortly.',
   bad_request: 'OpenAI could not read the recording.',
@@ -284,7 +284,7 @@ export function createVoiceRouter(deps: VoiceRouterDeps): Router {
     if (req.body && typeof req.body === 'object' && 'sdp' in req.body) { refuse(res, 426, 'update_app', OLD_APP_MESSAGE); return; }
     const parsed = callBody.safeParse(req.body);
     if (!parsed.success) { refuse(res, 400, 'invalid', "audio must be 'pcm16'; sessionId is optional"); return; }
-    if (deps.settings().geminiApiKey === null) { refuse(res, 409, 'no_key', 'Add a Gemini API key in Settings → Voice on this Mac.'); return; }
+    if (deps.settings().geminiApiKey === null) { refuse(res, 409, 'no_key', 'Add a Gemini API key in Settings → CENTRAL on this Mac.'); return; }
     const owner = ownerOf(req);
     let target: SessionTarget | null = null;
     if (parsed.data.sessionId !== undefined) {
@@ -342,7 +342,7 @@ export function createVoiceRouter(deps: VoiceRouterDeps): Router {
     const clip = Buffer.from(audio, 'base64');
     if (clip.length < DICTATION_AUDIO_MIN_BYTES) { refuse(res, 400, 'invalid', 'That recording is too short to hold speech.'); return; }
     const apiKey = deps.settings().apiKey;
-    if (apiKey === null) { refuse(res, 409, 'no_key', 'Add an OpenAI API key in Settings → Voice on the Mac to dictate.'); return; }
+    if (apiKey === null) { refuse(res, 409, 'no_key', 'Add an OpenAI API key in Settings → CENTRAL on the Mac to dictate.'); return; }
     const owner = ownerOf(req);
     if (!takeClip(owner.isLocal ? 'local' : `remote:${owner.key}`)) {
       refuse(res, 429, 'rate_limited', 'Too many recordings in a minute: wait a moment and try again.');

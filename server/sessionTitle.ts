@@ -44,6 +44,14 @@ export function isCloneForkTemplateTitle(title: string | null | undefined): bool
 }
 
 /**
+ * True when AASC made this title, not a person: `<host>:<folder>` of a session nobody named (sessionStore's
+ * createTerminalSession), an auto-title (buildAutoTitle), or a clone/fork template.
+ */
+export function isGeneratedTitle(title: string): boolean {
+  return /^\S+:(?:[/~\\]|[A-Za-z]:)/.test(title) || / #\d+ — | — Session #\d+$/.test(title) || isCloneForkTemplateTitle(title);
+}
+
+/**
  * Build the canonical auto-title `"<project> #<n> — <short prompt>"`, falling
  * back to `"<project> — Session #<n>"` when the prompt yields no usable summary.
  * Format must stay byte-identical to the value sessionStore previously inlined.

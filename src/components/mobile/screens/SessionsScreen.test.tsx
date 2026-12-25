@@ -158,6 +158,37 @@ describe('SessionsScreen', () => {
     }
   });
 
+  // Dec 26 2026: with several Globals running, a call asks which one; with one, or no answer from the Mac, it just calls.
+  it.each([
+    ['two running', 200, [true, true], true],
+    ['one running', 200, [true, false], false],
+    ['a Mac that can’t say', 404, [], false],
+  ])('Call AASC with %s', async (_name, status, running, asks) => {
+    const user = userEvent.setup();
+    const ua = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(`Mozilla/5.0 (iPhone) ${NATIVE_APP_UA_TOKEN}`);
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, pathname: '/', search: '', assign });
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => (String(url).includes('/voice/centrals')
+      ? new Response(JSON.stringify({ success: true, data: { centrals: (running as boolean[]).map((r, i) => ({ centralId: `g${i}`, title: `Name ${i}`, running: r })), chosen: 'g0' } }), { status: status as number })
+      : new Response('{}'))));
+    try {
+      render(<SessionsScreen />);
+      await user.click(within(screen.getByRole('banner')).getByRole('button', { name: 'More actions' }));
+      await user.click(screen.getByRole('menuitem', { name: 'Call AASC' }));
+      if (asks) {
+        expect(await screen.findByText('Call which Global?')).toBeInTheDocument();
+        expect(assign).not.toHaveBeenCalled();
+        await user.click(screen.getByText('Name 1'));
+      }
+      await vi.waitFor(() => expect(assign).toHaveBeenCalledTimes(1));
+      expect(assign).toHaveBeenCalledWith(expect.stringContaining('?call=1'));
+      expect(screen.queryByText('Call which Global?')).toBeNull();
+    } finally {
+      ua.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('puts the title in the bar: no separate large title row', () => {
     render(<SessionsScreen />);
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Sessions');

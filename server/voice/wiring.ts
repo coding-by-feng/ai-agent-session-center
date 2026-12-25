@@ -22,11 +22,12 @@ import { SESSION_STATUS, WS_TYPES } from '../constants.js';
 import { createServerPromptSubmitter } from '../promptWiring.js';
 import { centrals, resolveCentralSession } from '../mcp/centrals.js';
 import { isMcpEnabled } from '../mcp/runtime.js';
+import { serverBuiltinSeats } from '../mcp/builtinSeatsWiring.js';
 import { locateTranscript } from '../chat/transcriptLocator.js';
 import { readClaudeChatPage } from '../chat/claudeTranscript.js';
 import { readCodexChatPage } from '../chat/codexTranscript.js';
 import { ASSISTANT_TEXT_CAP_MAX } from '../chat/chatEntries.js';
-import { createBrain, findBrain, type BrainDeps, type BrainEntry, type BrainSession } from './brain.js';
+import { createBrain, callableCentrals, findBrain, type BrainDeps, type BrainEntry, type BrainSession } from './brain.js';
 import { createCallManager, mayControl, type CallManager, type CallOwner } from './callManager.js';
 import { collectCallProgress, waitingOf, type CollectSession } from './callProgress.js';
 import { createAskWindows, type AskWindows } from './askWindows.js';
@@ -92,10 +93,13 @@ async function readEntries(b: BrainSession): Promise<readonly BrainEntry[] | nul
   return page.entries;
 }
 
+const isCleanupSeat = (centralId: string): boolean => serverBuiltinSeats().seatOf(centralId) === 'cleanup';
+
 function brainDeps(): BrainDeps {
   const submitter = createServerPromptSubmitter();
   return {
-    centrals: () => centrals.list().map((r) => ({ centralId: r.centralId, kind: r.kind })),
+    centrals: () => callableCentrals(centrals.list(), readVoiceSettings().brainCentralId, isCleanupSeat)
+      .map((r) => ({ centralId: r.centralId, kind: r.kind })),
     preferredCentralId: () => readVoiceSettings().brainCentralId,
     sessionOfCentral: (id) => {
       const s = resolveCentralSession(id, allSessions());
@@ -507,7 +511,8 @@ export function createServerVoice(options: ServerVoiceOptions = {}): ServerVoice
     brain: brainStatus,
     // Plan D15: the Global centrals a caller may pick to answer calls (a remote device: shared ones only).
     centralChoices: (isLocal) => (isMcpEnabled() ? centrals.list() : [])
-      .filter((r) => r.kind === 'global')
+      // Cleanup is a global central that answers no calls: the desktop's 📞 leaves it out too.
+      .filter((r) => r.kind === 'global' && !isCleanupSeat(r.centralId))
       .flatMap((r) => {
         const s = resolveCentralSession(r.centralId, allSessions());
         if (!s || !canSeeSession(isLocal, s)) return [];

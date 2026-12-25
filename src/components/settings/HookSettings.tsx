@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useSettingsStore } from '@/stores/settingsStore';
 import type { HooksStatusResponse, HookDensity } from '@/types';
-import Select from '@/components/ui/Select';
 import { AGENT_KINDS, type AgentKind } from '@/lib/agentKinds';
 import { useEnabledAgentsStore } from '@/stores/enabledAgentsStore';
 import styles from '@/styles/modules/Settings.module.css';
@@ -15,10 +14,6 @@ const DENSITY_OPTIONS: Array<{ value: HookDensity; label: string; desc: string }
 export default function HookSettings() {
   const hookDensity = useSettingsStore((s) => s.hookDensity);
   const setHookDensity = useSettingsStore((s) => s.setHookDensity);
-  const autoSendQueue = useSettingsStore((s) => s.autoSendQueue);
-  const setAutoSendQueue = useSettingsStore((s) => s.setAutoSendQueue);
-  const defaultTerminalTheme = useSettingsStore((s) => s.defaultTerminalTheme);
-  const setDefaultTerminalTheme = useSettingsStore((s) => s.setDefaultTerminalTheme);
 
   const [status, setStatus] = useState<HooksStatusResponse | null>(null);
   const [selectedDensity, setSelectedDensity] = useState<HookDensity>(
@@ -185,39 +180,6 @@ export default function HookSettings() {
             {error}
           </div>
         )}
-      </div>
-
-      {/* Queue Settings */}
-      <div className={styles.section}>
-        <h4>Queue</h4>
-        <label className={styles.toggleLabel}>
-          <input
-            type="checkbox"
-            checked={autoSendQueue}
-            onChange={(e) => setAutoSendQueue(e.target.checked)}
-          />
-          <span className={styles.toggleSwitch} />
-          <span>Auto-send queued prompts when session becomes idle</span>
-        </label>
-      </div>
-
-      {/* Default Terminal Theme */}
-      <div className={styles.section}>
-        <h4>Default Terminal Theme</h4>
-        <Select
-          value={defaultTerminalTheme}
-          onChange={setDefaultTerminalTheme}
-          options={[
-            { value: 'auto', label: 'Auto (match dashboard)' },
-            { value: 'dark', label: 'Dark' },
-            { value: 'light', label: 'Light' },
-            { value: 'solarized-dark', label: 'Solarized Dark' },
-            { value: 'solarized-light', label: 'Solarized Light' },
-            { value: 'dracula', label: 'Dracula' },
-            { value: 'monokai', label: 'Monokai' },
-          ]}
-          style={{ width: '100%' }}
-        />
       </div>
     </div>
   );

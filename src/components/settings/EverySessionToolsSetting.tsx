@@ -1,5 +1,5 @@
 /**
- * EverySessionToolsSetting — "Give every session AASC tools" (Dec 10 2026), inside Settings → ADVANCED → Central
+ * EverySessionToolsSetting — "Give every session AASC tools" (Dec 10 2026), inside Settings → CENTRAL → Central
  * sessions, shown only while central sessions run. On (the default), every plain local session AASC launches gets the
  * `aasc` tools scoped to itself, so it can queue a prompt for itself or read its own card (server/mcp/launch.ts
  * `selfWiringFor`). Applies from the next session launched or restarted: no AASC restart. This Mac only (404 elsewhere).

@@ -15,7 +15,7 @@ describe('SettingsPanel in the Lite build', () => {
   it('offers only APPEARANCE, SOUND and TRANSLATION, which holds the AI popup settings', () => {
     render(<SettingsPanel />);
     for (const kept of ['APPEARANCE', 'SOUND', 'TRANSLATION']) expect(screen.getByRole('button', { name: kept })).toBeInTheDocument();
-    for (const hidden of ['HOOKS', 'API KEYS', 'SHORTCUTS', 'ADVANCED']) {
+    for (const hidden of ['HOOKS', 'CENTRAL', 'SHORTCUTS', 'ADVANCED']) {
       expect(screen.queryByRole('button', { name: hidden })).not.toBeInTheDocument();
     }
   });

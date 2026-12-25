@@ -4,13 +4,12 @@
  * (`GET` / `POST /api/config/keep-awake`), so a server with no window keeps it too; setup asks it first.
  *
  * The route answers this computer only, so a phone, a paired computer or any remote browser gets no answer
- * and this draws nothing. Full shows it under ADVANCED; Lite, which has no ADVANCED tab, under APPEARANCE:
- * "Always" acts on its own, so Lite needs a way to turn it off.
+ * and this draws nothing. Lite's, under APPEARANCE: "Always" acts on its own, so Lite needs a way to turn it off.
+ * Full has the same choice in ADVANCED ▸ POWER & MEMORY (PowerMemorySection).
  */
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useId } from 'react';
+import { useKeepAwake, type KeepAwakeMode } from '@/hooks/useKeepAwake';
 import styles from '@/styles/modules/Settings.module.css';
-
-export type KeepAwakeMode = 'off' | 'busy' | 'always';
 
 const CHOICES: ReadonlyArray<{ mode: KeepAwakeMode; label: string }> = [
   { mode: 'off', label: 'Off' },
@@ -18,46 +17,9 @@ const CHOICES: ReadonlyArray<{ mode: KeepAwakeMode; label: string }> = [
   { mode: 'always', label: 'Always, while AASC runs' },
 ];
 
-const isMode = (v: unknown): v is KeepAwakeMode => v === 'off' || v === 'busy' || v === 'always';
-
 export default function KeepAwakeControl() {
-  /** Null until this computer's server answers; stays null on a remote device. */
-  const [mode, setMode] = useState<KeepAwakeMode | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { mode, saving, error, choose } = useKeepAwake();
   const name = useId();
-
-  useEffect(() => {
-    const controller = new AbortController();
-    fetch('/api/config/keep-awake', { signal: controller.signal })
-      .then(async (res) => {
-        if (!res.ok) return;
-        const body = (await res.json()) as { data?: { mode?: unknown } };
-        if (!controller.signal.aborted && isMode(body.data?.mode)) setMode(body.data.mode);
-      })
-      .catch(() => { /* an older or unreachable server: show nothing */ });
-    return () => controller.abort();
-  }, []);
-
-  const choose = useCallback(async (next: KeepAwakeMode) => {
-    const previous = mode;
-    setMode(next);
-    setSaving(true);
-    setError(null);
-    try {
-      const res = await fetch('/api/config/keep-awake', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: next }),
-      });
-      if (!res.ok) throw new Error(String(res.status));
-    } catch {
-      setMode(previous);
-      setError('Couldn’t save. Try again.');
-    } finally {
-      setSaving(false);
-    }
-  }, [mode]);
 
   if (mode === null) return null;
 

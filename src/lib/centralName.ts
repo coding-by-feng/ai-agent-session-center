@@ -38,6 +38,9 @@ export function centralNameFrom(text: unknown): string | null {
   return centralName(cutTo(plain, CENTRAL_NAME_MAX));
 }
 
+/** A numbered name AASC gave ("Global 2"), not one a person typed. */
+export const isNumberedGlobalName = (name: string): boolean => /^global \d+$/.test(centralNameKey(name));
+
 /** What two names share when they are the same name. */
 export const centralNameKey = (name: string): string => tidy(name).normalize('NFKC').toLowerCase();
 

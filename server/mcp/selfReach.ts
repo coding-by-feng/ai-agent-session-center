@@ -1,6 +1,6 @@
 // selfReach.ts — how far a plain session's own tools (a `self` seat) reach past its own card (Dec 15 2026).
 //
-// The person sets it in Settings → ADVANCED, under "Give every session AASC tools" (runtime.ts `selfReachNow`):
+// The person sets it in Settings → CENTRAL, under "Give every session AASC tools" (runtime.ts `selfReachNow`):
 //
 //   self     the seat's own card only, as from Dec 10 2026
 //   project  (the default) also this Mac's sessions in the folder the session was launched in, or below it

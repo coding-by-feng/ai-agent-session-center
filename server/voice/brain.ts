@@ -107,18 +107,35 @@ export class BrainError extends Error {
 }
 
 /**
+ * The centrals a call may reach. Cleanup is a global central that answers no calls, so it counts only when it is the
+ * one chosen: else it would answer alone, or make "several are running" of a single Global.
+ */
+export function callableCentrals<T extends { centralId: string }>(all: readonly T[], chosen: string | null, isCleanup: (centralId: string) => boolean): T[] {
+  return all.filter((c) => c.centralId === chosen || !isCleanup(c.centralId));
+}
+
+/**
  * The central that answers calls: the one chosen in Settings (never another in its place), else the only global one.
- * With several and none chosen nobody is picked: which one answers is the person's to say.
+ * With several running and none chosen nobody is picked: which one answers is the person's to say. One running is no choice.
  */
 export function findBrain(deps: Pick<BrainDeps, 'centrals' | 'preferredCentralId' | 'sessionOfCentral'>):
   { centralId: string; session: BrainSession } | { problem: BrainProblem } {
   const all = deps.centrals();
   const preferred = deps.preferredCentralId();
   const globals = all.filter((c) => c.kind === 'global');
-  const chosen = preferred !== null ? all.find((c) => c.centralId === preferred) : globals.length === 1 ? globals[0] : undefined;
-  if (!chosen) return { problem: preferred !== null ? 'not_running' : globals.length > 1 ? 'no_choice' : 'no_central' };
-  const session = deps.sessionOfCentral(chosen.centralId);
-  if (!session || !session.terminalId || session.status === SESSION_STATUS.ENDED) return { problem: 'not_running' };
+  const runningSession = (centralId: string): BrainSession | null => {
+    const s = deps.sessionOfCentral(centralId);
+    return s && s.terminalId && s.status !== SESSION_STATUS.ENDED ? s : null;
+  };
+  const running = globals.filter((c) => runningSession(c.centralId) !== null);
+  const only = running.length === 1 ? running[0] : globals.length === 1 ? globals[0] : undefined;
+  const chosen = preferred !== null ? all.find((c) => c.centralId === preferred) : only;
+  if (!chosen) {
+    if (preferred !== null) return { problem: 'not_running' };
+    return { problem: running.length > 1 ? 'no_choice' : globals.length > 0 ? 'not_running' : 'no_central' };
+  }
+  const session = runningSession(chosen.centralId);
+  if (!session) return { problem: 'not_running' };
   return { centralId: chosen.centralId, session };
 }
 

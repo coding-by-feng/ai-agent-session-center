@@ -20,7 +20,7 @@ function str(val: unknown): string {
   if (Array.isArray(val)) return String(val[0] ?? '');
   return val != null ? String(val) : '';
 }
-import { findClaudeProcess, killSession, archiveSession, setSessionTitle, setSessionRemark, setSessionPinned, setPinnedOrder, setSessionRecap, setSessionRemoteVisible, setSessionAiPopupEnabled, setSessionHookLevel, setSessionAlertLevel, setSessionAccentColor, setSessionCharacterModel, setSummary, getSession, getAllSessions, detectSessionSource, createTerminalSession, findActiveSessionByConfig, deleteSessionFromMemory, clearAllSessions, resumeSession, reconnectSessionTerminal, reconnectOpsTerminal, registerSessionAlias, resolveSessionId, resumeQueueAfterCancel, syncPlanUsage, getSessionIdByTerminalId, clearSessionCentral, hasSplitTwin, healSplitCard, setLaunchResumeId, resumableIdOf, setSessionAgent } from './sessionStore.js';
+import { findClaudeProcess, killSession, archiveSession, setSessionTitle, setSessionCentralName, setSessionRemark, setSessionPinned, setPinnedOrder, setSessionRecap, setSessionRemoteVisible, setSessionAiPopupEnabled, setSessionHookLevel, setSessionAlertLevel, setSessionAccentColor, setSessionCharacterModel, setSummary, getSession, getAllSessions, detectSessionSource, createTerminalSession, findActiveSessionByConfig, deleteSessionFromMemory, clearAllSessions, resumeSession, reconnectSessionTerminal, reconnectOpsTerminal, registerSessionAlias, resolveSessionId, resumeQueueAfterCancel, syncPlanUsage, getSessionIdByTerminalId, clearSessionCentral, hasSplitTwin, healSplitCard, setLaunchResumeId, resumableIdOf, setSessionAgent } from './sessionStore.js';
 import { planSwitch, prepareHandoff, switchRefusal } from './agentSwitch.js';
 import { config as serverConfig, CONFIG_PATH as SERVER_CONFIG_PATH, CONFIG_DIR as SERVER_DATA_DIR } from './serverConfig.js';
 import { saveServerConfigKeys } from './mobile/accountEnrollSetting.js';
@@ -109,7 +109,7 @@ import {
   prepareCentralRelaunch, relaunchCentralOrPlain, spawnCentralTerminal, discardCentralTerminal, logCentralDropped,
   type CentralCaller, type CentralLaunchContext, type CentralLaunchInput,
 } from './mcp/centralLaunch.js';
-import { centrals } from './mcp/centrals.js';
+import { centrals, renameCentralWithCard } from './mcp/centrals.js';
 import { mayBringBack } from './centralBook.js';
 import type { SessionCentralMarker } from '../src/types/central.js';
 import type { Session } from '../src/types/session.js';
@@ -2569,7 +2569,13 @@ router.use(createSessionInterruptRouter({
 router.put('/sessions/:id/title', (req: Request, res: Response) => {
   const body = validateBody(titleSchema, req.body, res);
   if (!body) return;
-  setSessionTitle(str(req.params.id), body.title);
+  const card = setSessionTitle(str(req.params.id), body.title);
+  // Dec 26 2026: a Global central is named after its card, so a rename reaches every place that names it.
+  const name = renameCentralWithCard(centrals, card, body.title);
+  if (card && name !== null) {
+    setSessionCentralName(card.sessionId, name);
+    void announceCard(card.sessionId);
+  }
   res.json({ ok: true });
 });
 

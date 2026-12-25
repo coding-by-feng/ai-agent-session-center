@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { db } from '@/lib/db';
-import type { BrowserSettings, SoundSettings, LabelAlarmSettings, AmbientSettings, CliSoundConfig } from '@/types';
+import type { BrowserSettings, SoundSettings, AmbientSettings, CliSoundConfig } from '@/types';
 import type { SoundAction, SoundName } from '@/lib/soundEngine';
 import {
   DEFAULT_TERMINAL_REPLAY_BUFFER_BYTES,
@@ -135,7 +135,24 @@ export const CLI_SOUND_PROFILES: Record<string, CliSoundConfig> = {
 // ---------------------------------------------------------------------------
 
 /** Settings of removed features, deleted from storage when found (loadFromDb). */
-export const REMOVED_SETTING_KEYS: readonly string[] = ['googleTtsApiKey', 'ttsEnabled', 'ttsVoiceEn', 'ttsVoiceZh', 'ttsSpeakingRate'];
+export const REMOVED_SETTING_KEYS: readonly string[] = [
+  'googleTtsApiKey', 'ttsEnabled', 'ttsVoiceEn', 'ttsVoiceZh', 'ttsSpeakingRate',
+  // Dec 26 2026: settings nothing read. The two API keys above all: Export wrote them out in plain text.
+  'anthropicApiKey', 'openaiApiKey', 'autoSendQueue', 'defaultTerminalTheme', 'toastEnabled',
+  'soundActions', 'movementActions', 'labelAlarms', 'theme', 'compactMode', 'showArchived', 'groupBy', 'sortBy',
+];
+
+/** Settings read from storage or a file, without the removed ones (nor the removed parts of the sound settings). */
+export function withoutRemovedSettings(settings: Record<string, unknown>): Record<string, unknown> {
+  const without = (value: unknown, gone: readonly string[]): unknown =>
+    value !== null && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).filter(([k]) => !gone.includes(k)))
+      : value;
+  return Object.fromEntries(Object.entries(settings).filter(([k]) => !REMOVED_SETTING_KEYS.includes(k)).map(([k, v]) => [
+    k,
+    k === 'soundSettings' ? without(v, ['muteApproval', 'muteInput']) : k === 'ambientSettings' ? without(v, ['roomSounds', 'roomVolume']) : v,
+  ]));
+}
 
 /** Bump when adding a one-time migration in migrateSoundProfiles/loadFromDb. */
 export const SETTINGS_SCHEMA_VERSION = 1;
@@ -184,25 +201,11 @@ export const DEFAULT_AMBIENT_SETTINGS: AmbientSettings = {
   enabled: false,
   volume: 0.3,
   preset: 'off',
-  roomSounds: false,
-  roomVolume: 0.2,
 };
 
 // ---------------------------------------------------------------------------
 // Sound action mapping
 // ---------------------------------------------------------------------------
-
-export interface SoundActionMap {
-  [action: string]: string;
-}
-
-// ---------------------------------------------------------------------------
-// Movement action mapping
-// ---------------------------------------------------------------------------
-
-export interface MovementActionMap {
-  [action: string]: string;
-}
 
 // ---------------------------------------------------------------------------
 // Store interface
@@ -220,23 +223,14 @@ interface SettingsState extends BrowserSettings {
   characterModel: string;
 
   // Sound
-  soundActions: SoundActionMap;
-  movementActions: MovementActionMap;
 
   // Hooks
   hookDensity: 'high' | 'medium' | 'low' | 'off';
 
   // UI
   scene3dEnabled: boolean;
-  toastEnabled: boolean;
   /** Desktop app: a system notification when a session's answer asks the user to reply "proceed" (Nov 8 2026). */
   proceedNotifyEnabled: boolean;
-  autoSendQueue: boolean;
-  defaultTerminalTheme: string;
-
-  // API Keys (stored in localStorage for privacy)
-  anthropicApiKey: string;
-  openaiApiKey: string;
 
 
   // Translation / Explain (select-to-translate)
@@ -285,30 +279,18 @@ interface SettingsState extends BrowserSettings {
   /** Apply a whole-profile preset ('quiet' = high-signal only, 'full' = all sounds) to one CLI. */
   applyCliSoundPreset: (cli: string, preset: CliSoundPreset) => void;
   updateAmbientSettings: (settings: Partial<AmbientSettings>) => void;
-  updateLabelAlarms: (settings: Partial<LabelAlarmSettings>) => void;
   setThemeName: (theme: ThemeName) => void;
-  setTheme: (theme: 'dark' | 'light') => void;
   setFontSize: (size: number) => void;
   setScanlineEnabled: (enabled: boolean) => void;
   setAnimationIntensity: (intensity: number) => void;
   setAnimationSpeed: (speed: number) => void;
   setCharacterModel: (model: string) => void;
   setHookDensity: (density: 'high' | 'medium' | 'low' | 'off') => void;
-  setCompactMode: (compact: boolean) => void;
-  setShowArchived: (show: boolean) => void;
-  setGroupBy: (groupBy: BrowserSettings['groupBy']) => void;
-  setSortBy: (sortBy: BrowserSettings['sortBy']) => void;
   setTerminalReplayBufferBytes: (bytes: number) => void;
   setKeepAwakeWhileWorking: (enabled: boolean) => void;
   setTerminalScrollbackLines: (lines: number) => void;
   setScene3dEnabled: (enabled: boolean) => void;
-  setToastEnabled: (enabled: boolean) => void;
   setProceedNotifyEnabled: (enabled: boolean) => void;
-  setAutoSendQueue: (enabled: boolean) => void;
-  setDefaultTerminalTheme: (theme: string) => void;
-  setSoundAction: (action: string, sound: string) => void;
-  setMovementAction: (action: string, effect: string) => void;
-  setApiKey: (provider: 'anthropic' | 'openai', key: string) => void;
   setInstantTyping: (enabled: boolean) => void;
   setTranslationEnabled: (enabled: boolean) => void;
   setTranslationNativeLanguage: (lang: string) => void;
@@ -336,23 +318,12 @@ const defaultSettings: SettingsData = {
   soundSettings: {
     enabled: true,
     volume: 0.5,
-    muteApproval: false,
-    muteInput: false,
     perCli: {
       claude: { ...CLI_SOUND_PROFILES.claude },
       codex: { ...CLI_SOUND_PROFILES.codex },
     },
   },
   ambientSettings: { ...DEFAULT_AMBIENT_SETTINGS },
-  labelAlarms: {
-    labels: [],
-    soundEnabled: true,
-  },
-  theme: 'dark',
-  compactMode: false,
-  showArchived: false,
-  groupBy: 'none',
-  sortBy: 'activity',
   terminalReplayBufferBytes: DEFAULT_TERMINAL_REPLAY_BUFFER_BYTES,
   keepAwakeWhileWorking: false,
   terminalScrollbackLines: DEFAULT_TERMINAL_SCROLLBACK_LINES,
@@ -363,16 +334,9 @@ const defaultSettings: SettingsData = {
   animationIntensity: 100,
   animationSpeed: 100,
   characterModel: 'robot',
-  soundActions: {},
-  movementActions: {},
   hookDensity: 'medium',
   scene3dEnabled: false,
-  toastEnabled: true,
   proceedNotifyEnabled: true,
-  autoSendQueue: false,
-  defaultTerminalTheme: 'auto',
-  anthropicApiKey: '',
-  openaiApiKey: '',
   translationEnabled: true,
   translationNativeLanguage: '简体中文',
   translationLearningLanguage: 'English',
@@ -433,11 +397,10 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 
   loadFromDb: (settings) => {
     loadedFromDb = true;
-    // Cloud Voice was removed (Dec 15 2026): its saved settings, the Google API key above all, are deleted from
-    // storage rather than left behind, and never enter the store.
+    // A removed setting, an API key above all, is deleted from storage rather than left behind, and never enters the store.
     const stored = settings as Record<string, unknown>;
     const removed = REMOVED_SETTING_KEYS.filter((k) => k in stored);
-    const kept = Object.fromEntries(Object.entries(stored).filter(([k]) => !REMOVED_SETTING_KEYS.includes(k))) as Partial<SettingsState>;
+    const kept = withoutRemovedSettings(stored) as Partial<SettingsState>;
     if (removed.length > 0) void db.settings.bulkDelete(removed).catch(() => undefined);
     // One-time migration: quiet untouched (old loud-default) per-CLI sound profiles.
     const { settings: migrated, didQuiet, bumped } = migrateSoundProfiles(kept);
@@ -533,20 +496,11 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     get().persistSetting('ambientSettings', JSON.stringify(get().ambientSettings));
   },
 
-  updateLabelAlarms: (updates) => {
-    set((state) => ({
-      labelAlarms: { ...state.labelAlarms, ...updates },
-    }));
-    get().persistSetting('labelAlarms', JSON.stringify(get().labelAlarms));
-  },
-
   setThemeName: (themeName) => {
     applyTheme(themeName);
     set({ themeName });
     get().persistSetting('themeName', themeName);
   },
-
-  setTheme: (theme) => set({ theme }),
 
   setFontSize: (fontSize) => {
     applyFontSize(fontSize);
@@ -582,11 +536,6 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     get().persistSetting('hookDensity', hookDensity);
   },
 
-  setCompactMode: (compactMode) => set({ compactMode }),
-  setShowArchived: (showArchived) => set({ showArchived }),
-  setGroupBy: (groupBy) => set({ groupBy }),
-  setSortBy: (sortBy) => set({ sortBy }),
-
   setTerminalReplayBufferBytes: (bytes) => {
     const clamped = clampReplayBufferBytes(bytes);
     set({ terminalReplayBufferBytes: clamped });
@@ -609,49 +558,9 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     get().persistSetting('scene3dEnabled', scene3dEnabled);
   },
 
-  setToastEnabled: (toastEnabled) => {
-    set({ toastEnabled });
-    get().persistSetting('toastEnabled', toastEnabled);
-  },
-
   setProceedNotifyEnabled: (proceedNotifyEnabled) => {
     set({ proceedNotifyEnabled });
     get().persistSetting('proceedNotifyEnabled', proceedNotifyEnabled);
-  },
-
-  setAutoSendQueue: (autoSendQueue) => {
-    set({ autoSendQueue });
-    get().persistSetting('autoSendQueue', autoSendQueue);
-  },
-
-  setDefaultTerminalTheme: (defaultTerminalTheme) => {
-    set({ defaultTerminalTheme });
-    get().persistSetting('defaultTerminalTheme', defaultTerminalTheme);
-  },
-
-  setSoundAction: (action, sound) => {
-    set((state) => ({
-      soundActions: { ...state.soundActions, [action]: sound },
-    }));
-    const actions = get().soundActions;
-    get().persistSetting('soundActions', JSON.stringify(actions));
-  },
-
-  setMovementAction: (action, effect) => {
-    set((state) => ({
-      movementActions: { ...state.movementActions, [action]: effect },
-    }));
-    const actions = get().movementActions;
-    get().persistSetting('movementActions', JSON.stringify(actions));
-  },
-
-  setApiKey: (provider, key) => {
-    const fieldMap = {
-      anthropic: 'anthropicApiKey',
-      openai: 'openaiApiKey',
-    } as const;
-    set({ [fieldMap[provider]]: key });
-    get().persistSetting(fieldMap[provider], key);
   },
 
   setInstantTyping: (enabled) => { set({ instantTyping: enabled }); get().persistSetting('instantTyping', enabled); },

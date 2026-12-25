@@ -9,7 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { centralName, centralNameKey, freeCentralName } from '../../src/lib/centralName.js';
 import { createCentralBook, installCentralBook, keepCentral, keptCentral, mayBringBack, seedCentralBook, type CentralBook } from '../../server/centralBook.js';
 import { prepareCentralLaunch, prepareCentralRelaunch, relaunchCentralOrPlain, centralLaunchRefusal, centralRequestSchema, type CentralLaunchContext } from '../../server/mcp/centralLaunch.js';
-import { CentralNameTakenError, centrals, createCentralRegistry, watchCentralNames } from '../../server/mcp/centrals.js';
+import { CentralNameTakenError, centrals, createCentralRegistry, renameCentralWithCard, watchCentralNames } from '../../server/mcp/centrals.js';
 import { ToolError } from '../../server/mcp/types.js';
 import { config } from '../../server/serverConfig.js';
 import type { Session } from '../../src/types/session.js';
@@ -234,5 +234,84 @@ describe('the route’s words', () => {
   it('the request carries a name', () => {
     expect(centralRequestSchema.parse({ kind: 'global', name: 'A' })).toEqual({ kind: 'global', name: 'A' });
     expect(centralRequestSchema.safeParse({ kind: 'global', name: 'x'.repeat(201) }).success).toBe(false);
+  });
+});
+
+// Dec 26 2026: a rename of the card is a rename of its central; a numbered name gives way to the card's title.
+describe('a renamed card renames its global central', () => {
+  const cardOf = (centralId: string, name: string, kind: 'global' | 'room' = 'global'): Session =>
+    ({ sessionId: 's1', title: name, central: { centralId, kind, scopeRef: null, name } }) as unknown as Session;
+
+  it('takes the new name at once, tells listeners, and comes back under it', () => {
+    installCentralBook(memory());
+    const reg = createCentralRegistry();
+    const a = reg.mint(globalInput({ name: 'Global 2' }));
+    const told = vi.fn();
+    reg.onChange(told);
+    expect(renameCentralWithCard(reg, cardOf(a.centralId, 'Global 2'), 'AASC Global')).toBe('AASC Global');
+    expect(reg.byId(a.centralId)?.name).toBe('AASC Global');
+    expect(reg.byId(a.centralId)?.token).toBe(a.token);
+    expect(told).toHaveBeenCalledTimes(1);
+    const later = createCentralRegistry();
+    expect(later.mint(globalInput({ centralId: a.centralId, name: 'Global 2', title: 'AASC Global' })).name).toBe('AASC Global');
+  });
+
+  it('numbers a name another one has, drops what a name cannot hold, and keeps the old one when nothing is left', () => {
+    installCentralBook(memory());
+    const reg = createCentralRegistry();
+    reg.mint(globalInput({ name: 'Content' }));
+    const b = reg.mint(globalInput({ name: 'Global 2' }));
+    expect(reg.rename(b.centralId, 'content')).toBe('content 2');
+    expect(reg.rename(b.centralId, '🚀 "Ship" it')).toBe('Ship it');
+    expect(reg.rename(b.centralId, '🚀')).toBe('Ship it');
+  });
+
+  it('an ended one is renamed in the book; a room central and a plain card are left alone', () => {
+    installCentralBook(memory());
+    keepCentral(ID, { kind: 'global', name: 'Global 3' });
+    const reg = createCentralRegistry();
+    expect(renameCentralWithCard(reg, cardOf(ID, 'Global 3'), 'Research')).toBe('Research');
+    expect(keptCentral(ID)?.name).toBe('Research');
+    expect(renameCentralWithCard(reg, cardOf(ID, 'x', 'room'), 'Y')).toBeNull();
+    expect(renameCentralWithCard(reg, { sessionId: 'p' } as unknown as Session, 'Y')).toBeNull();
+    expect(renameCentralWithCard(reg, null, 'Y')).toBeNull();
+  });
+
+  it('one renamed before this worked takes its title on its next start; a name a person gave stays', () => {
+    installCentralBook(memory());
+    keepCentral(ID, { kind: 'global', name: 'Global 2' });
+    const reg = createCentralRegistry();
+    expect(reg.mint(globalInput({ centralId: ID, title: 'AASC Global' })).name).toBe('AASC Global');
+    const other = '1b6c4c1e-1b0a-4c3e-9f5a-2b8e1d0c9a77';
+    keepCentral(other, { kind: 'global', name: 'Global Central Control' });
+    expect(reg.mint(globalInput({ centralId: other, title: 'Global Central' })).name).toBe('Global Central Control');
+  });
+
+  it.each(['localhost:/Users/me/proj', 'devbox:~/proj', 'localhost:C:\\work', 'proj #3 — Fix the uploader', 'proj — Session #4', 'Global', 'Global 7'])(
+    'an untouched "Global 2" keeps its name: %j is no name a person gave it', (title) => {
+      installCentralBook(memory());
+      keepCentral(ID, { kind: 'global', name: 'Global 2' });
+      expect(createCentralRegistry().mint(globalInput({ centralId: ID, title })).name).toBe('Global 2');
+    });
+
+  it('two with the card title "Global" keep their own names whichever comes back first', () => {
+    installCentralBook(memory());
+    const other = '1b6c4c1e-1b0a-4c3e-9f5a-2b8e1d0c9a77';
+    keepCentral(ID, { kind: 'global', name: 'Global' });
+    keepCentral(other, { kind: 'global', name: 'Global 2' });
+    for (const order of [[other, ID], [ID, other]]) {
+      const reg = createCentralRegistry();
+      for (const centralId of order) reg.mint(globalInput({ centralId, title: 'Global' }));
+      expect([reg.byId(ID)?.name, reg.byId(other)?.name]).toEqual(['Global', 'Global 2']);
+    }
+  });
+
+  it('an ended one that takes another ended one’s name leaves no two alike in the book', () => {
+    installCentralBook(memory());
+    const other = '1b6c4c1e-1b0a-4c3e-9f5a-2b8e1d0c9a77';
+    keepCentral(ID, { kind: 'global', name: 'Content' });
+    keepCentral(other, { kind: 'global', name: 'Other' });
+    expect(renameCentralWithCard(createCentralRegistry(), cardOf(other, 'Other'), 'Content')).toBe('Content');
+    expect(keptCentral(ID)?.name).toBe('Content 2');
   });
 });

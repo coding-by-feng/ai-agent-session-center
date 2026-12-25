@@ -3,7 +3,7 @@
  *
  * A call proposes preferences, corrections of misheard words and habits; none is used until it is kept here.
  * Each proposal shows what was heard, a scope (everywhere, or one project) and Keep · Edit · Skip. A kept item can be
- * forgotten. Shown in Settings → ADVANCED → Voice calls on the Mac and from the phone's Sessions banner; the server
+ * forgotten. Shown in Settings → CENTRAL → Voice calls on the Mac and from the phone's Sessions banner; the server
  * shows a phone only items of projects it can see.
  */
 import { useCallback, useEffect, useState } from 'react';

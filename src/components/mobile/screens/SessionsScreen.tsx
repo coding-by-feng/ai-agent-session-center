@@ -45,6 +45,7 @@ import NewSessionSheet from './NewSessionSheet';
 import SessionSheets, { type SessionSheetKind } from './info/SessionSheets';
 import { forkBlocker, useSessionActions } from './info/useSessionActions';
 import { nativeShellCallUrl } from '@/lib/platform';
+import { runningCentralChoices, type VoiceCentralChoices } from '@/lib/voice/voiceCentrals';
 import { sessionCallBlocker, sessionCallUrl } from '@/lib/voice/sessionCall';
 import { nativeShellSwitchUrl } from '@/lib/chat/thisPhone';
 import { useSessionStore } from '@/stores/sessionStore';
@@ -232,6 +233,8 @@ export default function SessionsScreen() {
   const [roomMenuId, setRoomMenuId] = useState<string | null>(null);
   const [manageRooms, setManageRooms] = useState(false);
   const [pickCentral, setPickCentral] = useState(false);
+  /** Several Globals run: Call AASC asks which one (Dec 26 2026). */
+  const [callChoices, setCallChoices] = useState<VoiceCentralChoices | null>(null);
   const isHost = useIsHostDevice();
   const isRoomWriter = useIsRoomWriter();
   const { collapsed: collapsedRooms, toggle: toggleRoom } = useCollapsedRooms(rooms);
@@ -517,6 +520,13 @@ export default function SessionsScreen() {
   // Nov 22 2026: a voice call to the Voice central, made by the app's own page (it may use the microphone).
   // Null in a phone browser, so the button is the app's alone. The call returns to this tab.
   const callUrl = nativeShellCallUrl(`${window.location.pathname}${window.location.search}`);
+  const startCall = useCallback(() => { if (callUrl) window.location.assign(callUrl); }, [callUrl]);
+  // With one Global running, or none, or a Mac that can't say, it calls at once and the call page says what is wrong.
+  const callAasc = useCallback(async () => {
+    const several = await runningCentralChoices();
+    if (several) setCallChoices(several);
+    else startCall();
+  }, [startCall]);
 
   const toggleSearch = useCallback(() => {
     setSearching((on) => !on);
@@ -528,7 +538,7 @@ export default function SessionsScreen() {
   // grouped by room once the Mac answered (rooms stay manageable with no session shared here).
   // Search is its own icon (Dec 2 2026; it was in the ⋯).
   const folded: ContextMenuItem[] = [
-    ...(callUrl ? [{ id: 'call', label: 'Call AASC', icon: <PhoneCallIcon />, onSelect: () => window.location.assign(callUrl) }] : []),
+    ...(callUrl ? [{ id: 'call', label: 'Call AASC', icon: <PhoneCallIcon />, onSelect: () => void callAasc() }] : []),
     // Dec 19 2026 (plan D15): which Global session answers Call AASC.
     ...(callUrl ? [{ id: 'call-who', label: 'Who answers calls', icon: <PhoneCallIcon />, onSelect: () => setPickCentral(true) }] : []),
     // The app's list of computers moved to the bar's top-left button (Nov 28 2026; here from Nov 27).
@@ -730,6 +740,7 @@ export default function SessionsScreen() {
       <RoomGroupSheets menuRoomId={roomMenuId} onCloseMenu={closeRoomMenu} visibleRoomIds={visibleRoomIds} remote={!isHost} />
       <ManageRoomsSheet open={manageRooms} onClose={closeManageRooms} />
       {pickCentral && <VoiceCentralSheet open onClose={() => setPickCentral(false)} />}
+      {callChoices && <VoiceCentralSheet open onClose={() => setCallChoices(null)} call={{ choices: callChoices, start: startCall }} />}
     </Screen>
   );
 }

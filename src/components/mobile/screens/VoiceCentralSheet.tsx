@@ -6,32 +6,43 @@
  *   Who answers calls
  *   ✓ Global · agent-manager           running
  *     Global · second-brain            not running
+ *
+ * With `call` (Dec 26 2026) it is what Call AASC opens when several run: "Call which Global?", the running ones only.
+ * A pick is saved as the one that answers, then the call starts; a pick that can't be saved starts none.
  */
 import { useEffect, useState } from 'react';
 import { EmptyState, ListRow, ListSection, Sheet } from '../kit';
 import { chooseVoiceCentral, fetchVoiceCentrals, type VoiceCentralChoices } from '@/lib/voice/voiceCentrals';
 import { showToast } from '@/components/ui/ToastContainer';
 
-export default function VoiceCentralSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+interface Props {
+  open: boolean;
+  onClose: () => void;
+  /** Call mode: what the Mac just answered, and what starts the call. */
+  call?: { choices: VoiceCentralChoices; start: () => void };
+}
+
+export default function VoiceCentralSheet({ open, onClose, call }: Props) {
   // undefined: still reading; null: the Mac couldn't say (an older Mac, or offline).
-  const [choices, setChoices] = useState<VoiceCentralChoices | null | undefined>(undefined);
+  const [choices, setChoices] = useState<VoiceCentralChoices | null | undefined>(call?.choices);
   const [saving, setSaving] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || call) return;
     let live = true;
     void fetchVoiceCentrals().then((c) => { if (live) setChoices(c); });
     return () => { live = false; };
-  }, [open, attempt]);
+  }, [open, attempt, call]);
 
   const pick = async (centralId: string) => {
     setSaving(centralId);
     try {
-      await chooseVoiceCentral(centralId);
+      if (choices?.chosen !== centralId) await chooseVoiceCentral(centralId);
       setChoices((c) => (c ? { ...c, chosen: centralId } : c));
-      showToast('Calls go to this session now', 'success');
+      if (!call) showToast('Calls go to this session now', 'success');
       onClose();
+      call?.start();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Couldn’t save the choice', 'error');
     } finally {
@@ -39,27 +50,28 @@ export default function VoiceCentralSheet({ open, onClose }: { open: boolean; on
     }
   };
 
+  const shown = choices ? (call ? choices.centrals.filter((c) => c.running) : choices.centrals) : [];
   return (
-    <Sheet open={open} onClose={onClose} title="Who answers calls" detents={['medium']}>
+    <Sheet open={open} onClose={onClose} title={call ? 'Call which Global?' : 'Who answers calls'} detents={['medium']}>
       {choices === undefined ? (
         <EmptyState live title="Reading your Mac…" />
       ) : choices === null ? (
         <ListSection footer="Update AASC on your Mac if this keeps happening.">
           <ListRow title="Couldn’t read this from your Mac" value="Try again" onClick={() => { setChoices(undefined); setAttempt((n) => n + 1); }} />
         </ListSection>
-      ) : choices.centrals.length === 0 ? (
+      ) : shown.length === 0 ? (
         <ListSection footer="Start a Global session on your Mac and share it with this phone (📡 on its card).">
           <ListRow title="No Global session to choose" />
         </ListSection>
       ) : (
-        <ListSection footer="Call AASC talks to the session you pick. A paired phone sees only shared ones.">
-          {choices.centrals.map((c) => (
+        <ListSection footer={call ? undefined : 'Call AASC talks to the session you pick. A paired phone sees only shared ones.'}>
+          {shown.map((c) => (
             <ListRow
               key={c.centralId}
               title={c.title}
-              subtitle={c.running ? 'Running' : 'Not running: start it on your Mac'}
-              value={choices.chosen === c.centralId ? '✓ Answers calls' : saving === c.centralId ? 'Saving…' : undefined}
-              onClick={choices.chosen === c.centralId || saving !== null ? undefined : () => void pick(c.centralId)}
+              subtitle={call ? undefined : c.running ? 'Running' : 'Not running: start it on your Mac'}
+              value={saving === c.centralId ? (call ? 'Calling…' : 'Saving…') : choices.chosen === c.centralId ? (call ? 'Last chosen' : '✓ Answers calls') : undefined}
+              onClick={(!call && choices.chosen === c.centralId) || saving !== null ? undefined : () => void pick(c.centralId)}
             />
           ))}
         </ListSection>

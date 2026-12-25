@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { useSettingsStore, CLI_SOUND_PROFILES, DEFAULT_AMBIENT_SETTINGS, fullCliActions } from './settingsStore';
+import { useSettingsStore, CLI_SOUND_PROFILES, DEFAULT_AMBIENT_SETTINGS, REMOVED_SETTING_KEYS, fullCliActions } from './settingsStore';
 import { db } from '@/lib/db';
 
 const defaultPerCli = {
@@ -14,20 +14,9 @@ describe('settingsStore', () => {
       soundSettings: {
         enabled: true,
         volume: 0.5,
-        muteApproval: false,
-        muteInput: false,
         perCli: { ...defaultPerCli },
       },
       ambientSettings: { ...DEFAULT_AMBIENT_SETTINGS },
-      labelAlarms: {
-        labels: [],
-        soundEnabled: true,
-      },
-      theme: 'dark',
-      compactMode: false,
-      showArchived: false,
-      groupBy: 'none',
-      sortBy: 'activity',
       fontSize: 13,
       characterModel: 'Xbot',
       animationIntensity: 1,
@@ -38,42 +27,16 @@ describe('settingsStore', () => {
   describe('default values', () => {
     it('has correct defaults', () => {
       const state = useSettingsStore.getState();
-      expect(state.theme).toBe('dark');
       expect(state.fontSize).toBe(13);
       expect(state.characterModel).toBe('Xbot');
       expect(state.animationIntensity).toBe(1);
       expect(state.hookDensity).toBe('medium');
-      expect(state.compactMode).toBe(false);
-      expect(state.showArchived).toBe(false);
-      expect(state.groupBy).toBe('none');
-      expect(state.sortBy).toBe('activity');
     });
 
     it('has correct sound defaults', () => {
       const { soundSettings } = useSettingsStore.getState();
       expect(soundSettings.enabled).toBe(true);
       expect(soundSettings.volume).toBe(0.5);
-      expect(soundSettings.muteApproval).toBe(false);
-      expect(soundSettings.muteInput).toBe(false);
-    });
-
-    it('has correct label alarm defaults', () => {
-      const { labelAlarms } = useSettingsStore.getState();
-      expect(labelAlarms.labels).toEqual([]);
-      expect(labelAlarms.soundEnabled).toBe(true);
-    });
-  });
-
-  describe('setTheme', () => {
-    it('changes theme to light', () => {
-      useSettingsStore.getState().setTheme('light');
-      expect(useSettingsStore.getState().theme).toBe('light');
-    });
-
-    it('changes theme back to dark', () => {
-      useSettingsStore.getState().setTheme('light');
-      useSettingsStore.getState().setTheme('dark');
-      expect(useSettingsStore.getState().theme).toBe('dark');
     });
   });
 
@@ -117,48 +80,6 @@ describe('settingsStore', () => {
     });
   });
 
-  describe('setCompactMode', () => {
-    it('enables compact mode', () => {
-      useSettingsStore.getState().setCompactMode(true);
-      expect(useSettingsStore.getState().compactMode).toBe(true);
-    });
-  });
-
-  describe('setShowArchived', () => {
-    it('enables show archived', () => {
-      useSettingsStore.getState().setShowArchived(true);
-      expect(useSettingsStore.getState().showArchived).toBe(true);
-    });
-  });
-
-  describe('setGroupBy', () => {
-    it('changes groupBy setting', () => {
-      useSettingsStore.getState().setGroupBy('project');
-      expect(useSettingsStore.getState().groupBy).toBe('project');
-    });
-
-    it('supports all groupBy options', () => {
-      for (const opt of ['none', 'project', 'status', 'source'] as const) {
-        useSettingsStore.getState().setGroupBy(opt);
-        expect(useSettingsStore.getState().groupBy).toBe(opt);
-      }
-    });
-  });
-
-  describe('setSortBy', () => {
-    it('changes sortBy setting', () => {
-      useSettingsStore.getState().setSortBy('name');
-      expect(useSettingsStore.getState().sortBy).toBe('name');
-    });
-
-    it('supports all sortBy options', () => {
-      for (const opt of ['activity', 'name', 'status', 'created'] as const) {
-        useSettingsStore.getState().setSortBy(opt);
-        expect(useSettingsStore.getState().sortBy).toBe(opt);
-      }
-    });
-  });
-
   describe('updateSoundSettings', () => {
     it('updates partial sound settings immutably', () => {
       useSettingsStore.getState().updateSoundSettings({ volume: 0.8 });
@@ -171,37 +92,28 @@ describe('settingsStore', () => {
       useSettingsStore.getState().updateSoundSettings({ enabled: false });
       expect(useSettingsStore.getState().soundSettings.enabled).toBe(false);
     });
-
-    it('can mute approval sounds', () => {
-      useSettingsStore.getState().updateSoundSettings({ muteApproval: true });
-      expect(useSettingsStore.getState().soundSettings.muteApproval).toBe(true);
-    });
-  });
-
-  describe('updateLabelAlarms', () => {
-    it('updates label list', () => {
-      useSettingsStore.getState().updateLabelAlarms({ labels: ['reviewer', 'builder'] });
-      expect(useSettingsStore.getState().labelAlarms.labels).toEqual(['reviewer', 'builder']);
-    });
-
-    it('disables alarm sound', () => {
-      useSettingsStore.getState().updateLabelAlarms({ soundEnabled: false });
-      expect(useSettingsStore.getState().labelAlarms.soundEnabled).toBe(false);
-    });
-
-    it('preserves unmodified fields', () => {
-      useSettingsStore.getState().updateLabelAlarms({ labels: ['test'] });
-      expect(useSettingsStore.getState().labelAlarms.soundEnabled).toBe(true);
-    });
   });
 
   describe('loadFromDb', () => {
     it('merges partial state from DB', () => {
-      useSettingsStore.getState().loadFromDb({ theme: 'light', fontSize: 16 });
+      useSettingsStore.getState().loadFromDb({ fontSize: 16 });
       const state = useSettingsStore.getState();
-      expect(state.theme).toBe('light');
       expect(state.fontSize).toBe(16);
       expect(state.characterModel).toBe('Xbot'); // unchanged
+    });
+
+    // Dec 26 2026: settings nothing read, the two API keys above all.
+    it('deletes the removed settings from storage, and the removed parts of the sound settings', () => {
+      const bulkDelete = vi.spyOn(db.settings, 'bulkDelete').mockResolvedValue(undefined as never);
+      useSettingsStore.getState().loadFromDb({
+        fontSize: 15, anthropicApiKey: 'sk-ant-x', openaiApiKey: 'sk-x', autoSendQueue: true, toastEnabled: false,
+        ambientSettings: { ...DEFAULT_AMBIENT_SETTINGS, volume: 0.9, roomSounds: true, roomVolume: 1 },
+      } as never);
+      expect(bulkDelete).toHaveBeenCalledWith(['anthropicApiKey', 'openaiApiKey', 'autoSendQueue', 'toastEnabled']);
+      const state = useSettingsStore.getState();
+      for (const key of REMOVED_SETTING_KEYS) expect(key in state, key).toBe(false);
+      expect(state.ambientSettings).toEqual({ ...DEFAULT_AMBIENT_SETTINGS, volume: 0.9 });
+      bulkDelete.mockRestore();
     });
 
     // Dec 15 2026: Cloud Voice was removed; its saved key and choices are deleted, never loaded.
@@ -213,15 +125,6 @@ describe('settingsStore', () => {
       expect(state.googleTtsApiKey).toBeUndefined();
       expect(state.fontSize).toBe(15);
       bulkDelete.mockRestore();
-    });
-  });
-
-  describe('saveToDb', () => {
-    it('returns a snapshot of current state', () => {
-      useSettingsStore.getState().setTheme('light');
-      const snapshot = useSettingsStore.getState().saveToDb();
-      expect(snapshot.theme).toBe('light');
-      expect(typeof snapshot.setTheme).toBe('function');
     });
   });
 
@@ -293,8 +196,6 @@ describe('settingsStore', () => {
       expect(ambientSettings.enabled).toBe(false);
       expect(ambientSettings.volume).toBe(0.3);
       expect(ambientSettings.preset).toBe('off');
-      expect(ambientSettings.roomSounds).toBe(false);
-      expect(ambientSettings.roomVolume).toBe(0.2);
     });
 
     it('updateAmbientSettings updates preset immutably', () => {
@@ -310,13 +211,6 @@ describe('settingsStore', () => {
       expect(ambientSettings.enabled).toBe(true);
       expect(ambientSettings.volume).toBe(0.6);
     });
-
-    it('updateAmbientSettings can toggle room sounds', () => {
-      useSettingsStore.getState().updateAmbientSettings({ roomSounds: true, roomVolume: 0.5 });
-      const { ambientSettings } = useSettingsStore.getState();
-      expect(ambientSettings.roomSounds).toBe(true);
-      expect(ambientSettings.roomVolume).toBe(0.5);
-    });
   });
 
   describe('quiet-by-default migration', () => {
@@ -329,7 +223,7 @@ describe('settingsStore', () => {
 
     it('quiets untouched loud profiles and stamps the schema version', () => {
       useSettingsStore.getState().loadFromDb({
-        soundSettings: { enabled: true, volume: 0.5, muteApproval: false, muteInput: false, perCli: loudPerCli() },
+        soundSettings: { enabled: true, volume: 0.5, perCli: loudPerCli() },
       });
       const perCli = useSettingsStore.getState().soundSettings.perCli;
       expect(perCli.claude.actions.toolRead).toBe('none'); // per-tool chatter silenced
@@ -342,7 +236,7 @@ describe('settingsStore', () => {
       const perCliIn = loudPerCli();
       perCliIn.claude.actions = { ...fullCliActions('claude'), toolRead: 'warble' };
       useSettingsStore.getState().loadFromDb({
-        soundSettings: { enabled: true, volume: 0.5, muteApproval: false, muteInput: false, perCli: perCliIn },
+        soundSettings: { enabled: true, volume: 0.5, perCli: perCliIn },
       });
       const perCli = useSettingsStore.getState().soundSettings.perCli;
       expect(perCli.claude.actions.toolRead).toBe('warble'); // user customization respected
@@ -351,7 +245,7 @@ describe('settingsStore', () => {
     it('does not re-quiet a user already on the current schema version', () => {
       useSettingsStore.getState().loadFromDb({
         settingsSchemaVersion: 1,
-        soundSettings: { enabled: true, volume: 0.5, muteApproval: false, muteInput: false, perCli: loudPerCli() },
+        soundSettings: { enabled: true, volume: 0.5, perCli: loudPerCli() },
       });
       // Already migrated → a deliberate loud choice is respected, not re-quieted.
       expect(useSettingsStore.getState().soundSettings.perCli.claude.actions.toolRead).toBe('click');

@@ -230,7 +230,7 @@ export function prepareCentralLaunch(
     if (input.centralId === undefined) {
       throw new CentralLaunchError(
         400,
-        'Central sessions are off on this Mac. Turn them on in Settings → ADVANCED and restart AASC',
+        'Central sessions are off on this Mac. Turn them on in Settings → CENTRAL and restart AASC',
       );
     }
     // Still written down, so it is known to have run here when they are on again.

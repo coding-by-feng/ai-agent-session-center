@@ -10,7 +10,8 @@ import styles from '@/styles/modules/Settings.module.css';
 
 const ENDPOINT = '/api/cli-update-restart-setting';
 
-export default function CliUpdateRestartSetting() {
+/** `inSection`: the switch alone, inside ADVANCED ▸ Agents. Lite shows it as its own section under APPEARANCE. */
+export default function CliUpdateRestartSetting({ inSection = false }: { inSection?: boolean }) {
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [hidden, setHidden] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -47,6 +48,19 @@ export default function CliUpdateRestartSetting() {
   }, []);
 
   if (hidden || enabled === null) return null;
+  const toggleRow = (
+    <label className={styles.toggleLabel}>
+      <input
+        type="checkbox"
+        checked={enabled}
+        disabled={busy}
+        onChange={(e) => void toggle(e.target.checked)}
+      />
+      <span className={styles.toggleSwitch} />
+      <span>{inSection ? 'Restart idle sessions after a Claude Code update, so they use it' : 'Restart idle sessions to apply an update'}</span>
+    </label>
+  );
+  if (inSection) return toggleRow;
   return (
     <div className={styles.section}>
       <h4>Restart after a Claude Code update</h4>
@@ -55,16 +69,7 @@ export default function CliUpdateRestartSetting() {
         “Update installed · /restart to apply” restarts by itself once it is idle, keeping its card and
         conversation.
       </p>
-      <label className={styles.toggleLabel}>
-        <input
-          type="checkbox"
-          checked={enabled}
-          disabled={busy}
-          onChange={(e) => void toggle(e.target.checked)}
-        />
-        <span className={styles.toggleSwitch} />
-        <span>Restart idle sessions to apply an update</span>
-      </label>
+      {toggleRow}
     </div>
   );
 }

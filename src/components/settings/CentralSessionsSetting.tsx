@@ -1,5 +1,5 @@
 /**
- * CentralSessionsSetting — Settings → ADVANCED "Central sessions (MCP)" (Oct 28 2026, by request).
+ * CentralSessionsSetting — Settings → CENTRAL "Central sessions (MCP)" (Oct 28 2026, by request).
  * On by default since Dec 4 2026 (off in Lite); off means no `/mcp` endpoint, no `aasc` MCP server on any launch, no Central picker. The
  * choice is saved at once and applies the next time AASC starts (server/mcp/runtime.ts), so the
  * section says when a restart is still owed. This Mac only: any other device gets 404 and sees nothing.

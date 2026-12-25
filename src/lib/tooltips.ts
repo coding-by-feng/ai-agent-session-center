@@ -149,7 +149,7 @@ export const tooltips = {
   },
   termCall: {
     label: 'Call this session',
-    description: 'A voice call with this session: what you say goes to it as a prompt, and its answer is read aloud. Uses the OpenAI key in Settings → Voice.',
+    description: 'A voice call with this session: what you say goes to it as a prompt, and its answer is read aloud. Uses the Gemini key in Settings → CENTRAL.',
   },
   termCallEnd: {
     label: 'End call',
@@ -162,7 +162,7 @@ export const tooltips = {
   // Dec 9 2026: the header's Call AASC (the Voice central, as on the phone) and the LIVE card's 📞.
   callAasc: {
     label: 'Call AASC',
-    description: 'A voice call with AASC: ask about or hand work to any session. Your Voice central does the work (Settings → ADVANCED). Uses the OpenAI key in Settings → Voice.',
+    description: 'A voice call with AASC: ask about or hand work to any session. A Global central does the work; with several running, you choose which. Uses the Gemini key in Settings → CENTRAL.',
   },
   callAascEnd: {
     label: 'End call with AASC',

@@ -353,6 +353,9 @@ describe('Always allow (Dec 4 2026)', () => {
 
     const listed = await call(r.port, 'GET', '/api/mcp/grants');
     expect(listed.body.grants).toHaveLength(1);
+    // Renamed since (Dec 26 2026): listed under the name it has now.
+    r.registry.rename(central.centralId, 'AASC Global');
+    expect((await call(r.port, 'GET', '/api/mcp/grants')).body.grants).toMatchObject([{ centralName: 'AASC Global' }]);
     const del = JSON.stringify({ centralId: central.centralId, tool: 'snippet_delete' });
     // Node sends a DELETE body without a length unless told (a browser always sends one).
     const removed = await call(r.port, 'DELETE', '/api/mcp/grants', del, { 'content-length': String(Buffer.byteLength(del)) });

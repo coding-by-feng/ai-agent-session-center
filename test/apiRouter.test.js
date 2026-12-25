@@ -22,7 +22,8 @@ vi.mock('../server/db.js', () => ({
 
 import express from 'express';
 import { createServer } from 'http';
-import { handleEvent as rawHandleEvent, getAllSessions, setSessionTitle } from '../server/sessionStore.js';
+import { handleEvent as rawHandleEvent, createTerminalSession, getAllSessions, getSession, setSessionTitle } from '../server/sessionStore.js';
+import { centrals } from '../server/mcp/centrals.js';
 import { EVENT_TYPES } from '../server/constants.js';
 
 // sessionMatcher's Priority 5 external fallback only creates a card for an
@@ -171,6 +172,24 @@ describe('apiRouter - integration tests', () => {
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body.ok).toBe(true);
+    });
+
+    it('renames the card’s global central too, and leaves a card with none alone', async () => {
+      const central = centrals.mint({ kind: 'global', scopeRef: null, cli: 'claude', permissionMode: null, name: 'Global 2' });
+      const marker = { centralId: central.centralId, kind: 'global', scopeRef: null, name: 'Global 2' };
+      await createTerminalSession('term-title-central', { host: 'localhost', command: 'claude', workingDir: '/tmp/test', central: marker });
+      try {
+        const res = await fetch(`${baseUrl}/api/sessions/term-title-central/title`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: 'AASC Global' }),
+        });
+        expect(res.status).toBe(200);
+        expect(centrals.byId(central.centralId).name).toBe('AASC Global');
+        expect(getSession('term-title-central')).toMatchObject({ title: 'AASC Global', central: { name: 'AASC Global' } });
+      } finally {
+        centrals.revoke(central.centralId);
+      }
     });
 
     it('returns 400 when title is missing', async () => {

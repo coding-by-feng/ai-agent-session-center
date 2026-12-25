@@ -1,5 +1,5 @@
 /**
- * VoiceCallSetting — Settings → ADVANCED "Voice calls" (Nov 15 2026, server/voice/).
+ * VoiceCallSetting — Settings → CENTRAL "Voice calls" (Nov 15 2026, server/voice/).
  *
  * The phone app's Sessions → the call button (and the desktop 📞) talks to Google's Gemini Live voice through this Mac
  * (Dec 20 2026; OpenAI's GPT-Live before); the Voice central (a global central session) does the work. Two keys, both

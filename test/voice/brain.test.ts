@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { createBrain, findBrain, replyAfter, BrainError, type BrainDeps, type BrainEntry, type BrainSession } from '../../server/voice/brain.js';
+import { callableCentrals, createBrain, findBrain, replyAfter, BrainError, type BrainDeps, type BrainEntry, type BrainSession } from '../../server/voice/brain.js';
 import type { HookSignal } from '../../server/hookSignals.js';
 import type { PromptRequest, PromptResult } from '../../server/promptSubmit.js';
 
@@ -36,6 +36,16 @@ function deps(over: Partial<BrainDeps> = {}): BrainDeps & { emit: (s: Partial<Ho
 }
 
 describe('findBrain', () => {
+  it('Cleanup answers no calls: one Global beside it is no choice, and alone it is none; one the person chose stays', () => {
+    const all = [central('global'), central('cleanup')];
+    const running = (id: string) => card({ centralId: id });
+    const find = (list: typeof all, chosen: string | null) =>
+      findBrain(deps({ preferredCentralId: () => chosen, sessionOfCentral: running, centrals: () => callableCentrals(list, chosen, (id) => id === 'cleanup') }));
+    expect(find(all, null)).toMatchObject({ centralId: 'global' });
+    expect(find([central('cleanup')], null)).toEqual({ problem: 'no_central' });
+    expect(find(all, 'cleanup')).toMatchObject({ centralId: 'cleanup' });
+  });
+
   it('takes the preferred central when it exists', () => {
     const d = deps({ centrals: () => [central('c1'), central('c2')], preferredCentralId: () => 'c2', sessionOfCentral: (id) => card({ centralId: id }) });
     expect(findBrain(d)).toMatchObject({ centralId: 'c2' });
@@ -48,8 +58,14 @@ describe('findBrain', () => {
 
   it('answers no_central when no central can be chosen', () => {
     expect(findBrain(deps({ centrals: () => [] }))).toEqual({ problem: 'no_central' });
-    expect(findBrain(deps({ centrals: () => [central('a'), central('b')] }))).toEqual({ problem: 'no_choice' });
+    expect(findBrain(deps({ centrals: () => [central('a'), central('b')], sessionOfCentral: (id) => card({ centralId: id }) }))).toEqual({ problem: 'no_choice' });
     expect(new BrainError('no_choice').spoken).toContain('Choose a Voice central in Settings');
+  });
+
+  it('with several and one running, takes that one; with several and none running, says so', () => {
+    const two = () => [central('a'), central('b')];
+    expect(findBrain(deps({ centrals: two, sessionOfCentral: (id) => card({ centralId: id, status: id === 'a' ? 'ended' : 'idle' }) }))).toMatchObject({ centralId: 'b' });
+    expect(findBrain(deps({ centrals: two, sessionOfCentral: () => card({ status: 'ended' }) }))).toEqual({ problem: 'not_running' });
   });
 
   it('never answers with another central than the chosen one, gone or not', () => {

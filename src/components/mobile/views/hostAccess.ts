@@ -11,9 +11,4 @@
  * Decided by the SERVER (presence `isLocal`), never by size or user agent.
  * Unknown (presence not loaded yet) reads as remote: the safe state.
  */
-import { usePresenceStore, isLocalDevice } from '@/stores/presenceStore';
-import { getClientId } from '@/lib/deviceIdentity';
-
-export function useIsHostDevice(): boolean {
-  return usePresenceStore((s) => isLocalDevice(s.devices, getClientId()));
-}
+export { useIsHostDevice } from '@/hooks/useIsHostDevice';

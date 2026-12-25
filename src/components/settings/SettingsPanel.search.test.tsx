@@ -14,7 +14,7 @@ vi.mock('./LanguageSetting', section('Language', 'English or 中文'));
 vi.mock('./ThemeSettings', section('Theme', 'Pick a colour theme'));
 vi.mock('./SoundSettings', section('Master Sound', 'Volume and alarms'));
 vi.mock('./HookSettings', section('Queue', 'Send queued prompts when a session waits'));
-vi.mock('./ApiKeySettings', section('API keys', 'Anthropic and OpenAI keys'));
+vi.mock('./CentralSessionsSetting', section('Central sessions', 'Reach and grants'));
 vi.mock('./TranslationSettings', section('Translation', 'Select text to translate'));
 vi.mock('./ShortcutSettings', section('Shortcuts', 'Keyboard shortcuts for the queue'));
 

@@ -11,10 +11,11 @@
 
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { Session } from '../../src/types/session.js';
-import { DEFAULT_CENTRAL_NAME, centralName, centralNameFrom, centralNameKey, freeCentralName } from '../../src/lib/centralName.js';
+import { DEFAULT_CENTRAL_NAME, centralName, centralNameFrom, centralNameKey, freeCentralName, isNumberedGlobalName } from '../../src/lib/centralName.js';
 import { SESSION_STATUS } from '../constants.js';
 import log from '../logger.js';
 import { keepCentral, keptCentral, yieldName } from '../centralBook.js';
+import { isGeneratedTitle } from '../sessionTitle.js';
 import { normalizeFolder } from './paths.js';
 import {
   ALL_TOOLSETS,
@@ -151,6 +152,12 @@ export interface CentralRegistry {
    * than the central has. A relaunch whose name was taken since gets a number after it. A failed mint changes nothing.
    */
   mint(i: MintInput): CentralRecord;
+  /**
+   * Name a global central after its card's new title (Dec 26 2026): what a name cannot hold is dropped, and a name
+   * another running central has gets a number. Kept in the book, so a restart brings it back under it. Answers the name
+   * it has now; null for an id the registry does not hold or a central that has no name (a room's, a project's).
+   */
+  rename(centralId: string, title: string): string | null;
   /** Record the terminal the central runs in. Throws `ToolError` for an unknown central, a blank terminal id, or a terminal another central holds. */
   attachTerminal(centralId: string, terminalId: string): void;
   /** The central that holds exactly this token. The compare is constant-time; a wrong length is no match. */
@@ -238,7 +245,13 @@ export function createCentralRegistry(opts: CentralRegistryOptions = {}): Centra
       return name;
     }
     const own = entries.get(centralId)?.record.name ?? keptCentral(centralId)?.name ?? null;
-    const wanted = centralName(own) ?? centralName(input.name) ?? centralNameFrom(input.title) ?? DEFAULT_CENTRAL_NAME;
+    const kept = centralName(own) ?? centralName(input.name);
+    const fromCard = centralNameFrom(input.title);
+    // Dec 26 2026: a card renamed while renames did not reach the name still carries "Global 2": a title a person gave
+    // wins. One that is "Global" itself does not: two centrals would swap that name at every restart.
+    const renamed = fromCard !== null && !isGeneratedTitle(input.title ?? '')
+      && centralNameKey(fromCard) !== centralNameKey(DEFAULT_CENTRAL_NAME) && !isNumberedGlobalName(fromCard);
+    const wanted = kept !== null && !(renamed && isNumberedGlobalName(kept)) ? kept : fromCard ?? kept ?? DEFAULT_CENTRAL_NAME;
     return freeCentralName(wanted, taken);
   }
 
@@ -276,6 +289,22 @@ export function createCentralRegistry(opts: CentralRegistryOptions = {}): Centra
     }
     notify();
     return copyOf(record);
+  }
+
+  function rename(centralId: string, title: string): string | null {
+    const entry = entries.get(centralId);
+    if (entry === undefined || entry.record.kind !== 'global') return null;
+    const wanted = centralNameFrom(title);
+    if (wanted === null) return entry.record.name;
+    const others = [...entries.values()].map((e) => e.record).filter((r) => r.name !== null && r.centralId !== centralId);
+    const running = new Set(others.map((r) => centralNameKey(r.name as string)));
+    const name = freeCentralName(wanted, running);
+    if (name === entry.record.name) return name;
+    entries.set(centralId, { ...entry, record: { ...entry.record, name } });
+    keepCentral(centralId, { kind: 'global', name });
+    yieldName(name, centralId, new Set([...running, centralNameKey(name)]));
+    notify();
+    return name;
   }
 
   function attachTerminal(centralId: string, terminalId: string): void {
@@ -350,6 +379,7 @@ export function createCentralRegistry(opts: CentralRegistryOptions = {}): Centra
 
   return {
     mint,
+    rename,
     attachTerminal,
     byToken,
     byId,
@@ -377,6 +407,25 @@ export function watchCentralNames(
       if (name !== null && card !== null && card.central?.name !== name) setName(card.sessionId, name);
     }
   });
+}
+
+/**
+ * A card was renamed: its global central takes the new name everywhere (badge, Voice central, Allow cards, other
+ * centrals). One that has ended is renamed in the book, so it comes back under it. Answers the central's name to put
+ * on the card, or null when the card is no global central or the title leaves nothing to call it.
+ */
+export function renameCentralWithCard(registry: Pick<CentralRegistry, 'rename' | 'list'>, card: Session | null, title: string): string | null {
+  const central = card === null ? undefined : markerOf(card);
+  if (central?.kind !== 'global') return null;
+  const live = registry.rename(central.centralId, title);
+  if (live !== null) return live;
+  const wanted = centralNameFrom(title);
+  if (wanted === null) return null;
+  const running = new Set(registry.list().flatMap((c) => (c.name === null ? [] : [centralNameKey(c.name)])));
+  const name = freeCentralName(wanted, running);
+  keepCentral(central.centralId, { kind: 'global', name });
+  yieldName(name, central.centralId, new Set([...running, centralNameKey(name)]));
+  return name;
 }
 
 // ---------------------------------------------------------------------------

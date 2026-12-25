@@ -7,7 +7,7 @@
  * own words, names the card the call is about, and shows whatever the central itself wrote, verbatim, as text.
  * **Allow once** and **Deny** answer it; an unanswered card expires on its own and counts as denied. **Always allow**
  * (Dec 4 2026) allows it and lets this central call this tool without a card from now on (server/mcp/grants.ts:
- * removed in Settings → Advanced → Central sessions); it is not offered for an outward tool, and it arms with Allow once.
+ * removed in Settings → CENTRAL → Central sessions); it is not offered for an outward tool, and it arms with Allow once.
  * A plain session asks the same way (Dec 15 2026): its title is who asks, and its card allows one call only (`once`).
  *
  * Four things keep a stray action from answering for the person: nothing takes focus when a card appears,
@@ -160,7 +160,7 @@ function ConfirmCard({ confirm, now }: ConfirmCardProps) {
             className={styles.action}
             disabled={deciding !== null || !armed}
             onClick={() => void decide('always')}
-            title={`Allow this, and let ${who.replace(/^★ /, '')} use ${confirm.tool} without asking from now on. Remove it in Settings → Advanced → Central sessions.`}
+            title={`Allow this, and let ${who.replace(/^★ /, '')} use ${confirm.tool} without asking from now on. Remove it in Settings → CENTRAL → Central sessions.`}
             aria-label={`Always allow ${confirm.tool} for ${who.replace(/^★ /, '')}`}
           >
             Always allow

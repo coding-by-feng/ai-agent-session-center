@@ -60,7 +60,7 @@ export function isLocalSession(s: Pick<Session, 'sshHost' | 'sshConfig'>): boole
 
 /** What a plain session is told when a session or a folder is past its reach. */
 export const SELF_REACH_HINT =
-  'How far this session reaches is the person’s setting (AASC Settings → ADVANCED → Give every session AASC tools → Reach): tell them, or let them ask a central session.';
+  'How far this session reaches is the person’s setting (AASC Settings → CENTRAL → Give every session AASC tools → Reach): tell them, or let them ask a central session.';
 
 /** Is this session in a central's scope? Built once per central, so a list is filtered in one pass. */
 type InScope = (s: Session) => boolean;

@@ -23,9 +23,14 @@ vi.mock('./SoundSettings', () => ({
 vi.mock('./HookSettings', () => ({
   default: () => <div data-testid="hook-settings">Hook Settings</div>,
 }));
-vi.mock('./ApiKeySettings', () => ({
-  default: () => <div data-testid="api-key-settings">API Key Settings</div>,
+vi.mock('./CentralSessionsSetting', () => ({
+  default: () => <div data-testid="central-settings">Central sessions</div>,
 }));
+vi.mock('./VoiceCallSetting', () => ({
+  default: () => <div data-testid="voice-settings">Voice calls</div>,
+}));
+const { host } = vi.hoisted(() => ({ host: { is: true } }));
+vi.mock('@/hooks/useIsHostDevice', () => ({ useIsHostDevice: () => host.is }));
 
 // Mock Modal to just render children when active
 vi.mock('@/components/ui/Modal', () => ({
@@ -80,23 +85,32 @@ describe('SettingsPanel', () => {
     expect(screen.getByTestId('hook-settings')).toBeInTheDocument();
   });
 
-  it('switches to API keys tab', () => {
+  it('CENTRAL holds central sessions and voice calls, on this computer only (Dec 26 2026)', () => {
     useUiStore.setState({ activeModal: 'settings' });
-    render(<SettingsPanel />);
-    fireEvent.click(screen.getByText('API KEYS'));
-    expect(screen.getByTestId('api-key-settings')).toBeInTheDocument();
+    const { unmount } = render(<SettingsPanel />);
+    fireEvent.click(screen.getByText('CENTRAL'));
+    expect(screen.getByTestId('central-settings')).toBeInTheDocument();
+    expect(screen.getByTestId('voice-settings')).toBeInTheDocument();
+    unmount();
+    host.is = false;
+    try {
+      render(<SettingsPanel />);
+      expect(screen.queryByText('CENTRAL')).toBeNull();
+    } finally {
+      host.is = true;
+    }
   });
 
-  it('switches to advanced tab with export/import/reset', () => {
+  it('ADVANCED: agents, terminal history, settings file, then About', () => {
     useUiStore.setState({ activeModal: 'settings' });
     render(<SettingsPanel />);
     fireEvent.click(screen.getByText('ADVANCED'));
-    expect(screen.getByText('Export Settings')).toBeInTheDocument();
-    expect(screen.getByText('Import Settings')).toBeInTheDocument();
-    expect(screen.getByText('Reset to Defaults')).toBeInTheDocument();
+    // Power & memory comes only from this computer's server, which doesn't answer here.
+    expect(screen.getAllByRole('heading', { level: 4 }).map((h) => h.textContent)).toEqual(['Agents', 'Terminal history', 'Settings file', 'About']);
+    expect(screen.queryByTestId('central-settings')).toBeNull();
   });
 
-  it('opens ADVANCED on About: the AASC version and build, with a copy for bug reports', async () => {
+  it('ends ADVANCED with About: the AASC version and build, with a copy for bug reports', async () => {
     const writeText = vi.fn(async () => undefined);
     vi.stubGlobal('navigator', { ...navigator, userAgent: navigator.userAgent, clipboard: { writeText } });
     try {
@@ -104,8 +118,8 @@ describe('SettingsPanel', () => {
       render(<SettingsPanel />);
       fireEvent.click(screen.getByText('ADVANCED'));
       const about = screen.getByRole('region', { name: 'About' });
-      // The first section of the tab.
-      expect(about.parentElement?.firstElementChild).toBe(about);
+      // The last section of the tab.
+      expect(about.parentElement?.lastElementChild).toBe(about);
       expect(within(about).getByText('2.10.58')).toBeInTheDocument();
       expect(within(about).getByText(/· f129192-dirty$/)).toBeInTheDocument();
       fireEvent.click(within(about).getByRole('button', { name: 'Copy version info' }));
@@ -138,22 +152,24 @@ describe('SettingsPanel', () => {
       render(<SettingsPanel />);
       fireEvent.click(screen.getByText('ADVANCED'));
       expect(await screen.findByText('Keep this computer awake')).toBeInTheDocument();
-      expect(screen.getByRole('radio', { name: 'While an agent is busy' })).toBeChecked();
-      fireEvent.click(screen.getByRole('radio', { name: 'Always, while AASC runs' }));
+      const select = screen.getByRole('combobox', { name: /Keep this computer awake/ });
+      expect(select).toHaveTextContent('While an agent is busy');
+      fireEvent.click(select);
+      fireEvent.mouseDown(screen.getByRole('option', { name: 'Always, while AASC runs' }));
       await vi.waitFor(() => expect(posted).toEqual([{ mode: 'always' }]));
-      expect(screen.getByRole('radio', { name: 'Always, while AASC runs' })).toBeChecked();
+      expect(select).toHaveTextContent('Always, while AASC runs');
     } finally {
       vi.unstubAllGlobals();
     }
   });
 
-  it('has all 5 tab buttons', () => {
+  it('has its tab buttons', () => {
     useUiStore.setState({ activeModal: 'settings' });
     render(<SettingsPanel />);
     expect(screen.getByText('APPEARANCE')).toBeInTheDocument();
     expect(screen.getByText('SOUND')).toBeInTheDocument();
     expect(screen.getByText('HOOKS')).toBeInTheDocument();
-    expect(screen.getByText('API KEYS')).toBeInTheDocument();
+    expect(screen.getByText('CENTRAL')).toBeInTheDocument();
     expect(screen.getByText('ADVANCED')).toBeInTheDocument();
   });
 });
