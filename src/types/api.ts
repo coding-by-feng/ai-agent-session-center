@@ -229,6 +229,25 @@ export interface ListCodexModelsResponse {
   stale: boolean;
 }
 
+/** A model OpenCode or Antigravity offers (server/agentModels.ts). */
+export interface AgentModelOption {
+  /** agy: the slug without its effort. OpenCode: `provider/id`. */
+  id: string;
+  label: string;
+  /** OpenCode only: whose model it is. */
+  provider?: string;
+  /** The efforts this model takes, weakest first; empty when it has none. */
+  efforts: string[];
+}
+
+// GET /api/sessions/:id/agent-models
+export interface AgentModelsResponse {
+  agent: 'opencode' | 'antigravity';
+  models: AgentModelOption[];
+  /** What the session runs now, or null when the agent doesn't say. */
+  current: { model: string; effort: string | null } | null;
+}
+
 // GET /api/terminals
 export interface ListTerminalsResponse {
   terminals: TerminalInfo[];

@@ -89,6 +89,11 @@ export const CommandsIcon = (p: IconProps) => (
   <Svg {...p}><rect x="3" y="4.5" width="18" height="15" rx="2.5" /><path d="M7 9.5h4M7 13h10M7 16.5h6" /></Svg>
 );
 
+/** Two sliders: the model and its effort. */
+export const ModelIcon = (p: IconProps) => (
+  <Svg {...p}><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></Svg>
+);
+
 export const SearchIcon = (p: IconProps) => <Svg size={18} {...p}><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></Svg>;
 
 export const ArrowKey = ({ direction, ...p }: IconProps & { direction: 'up' | 'down' | 'left' | 'right' }) => {

@@ -269,6 +269,8 @@ describe('answering a waiting request from a phone (AASC-43)', () => {
   it('is open on the terminal question’s answer route, under the same rule', () => {
     expect(phoneRuleFor('POST', '/sessions/abc/terminal-question/answer')).toBe('answer');
     expect(phoneRuleFor('POST', '/sessions/abc/run-mode')).toBe('answer');
+    expect(phoneRuleFor('GET', '/sessions/abc/agent-models')).toBe('allow');
+    expect(phoneRuleFor('POST', '/sessions/abc/agent-model')).toBe('answer');
     expect(phoneRuleFor('GET', '/cli-auth/accounts')).toBe('allow');
     expect(phoneRuleFor('POST', '/cli-auth/logins/term-1/code')).toBe('allow');
     expect(phoneRuleFor('POST', '/cli-auth/logins/term-1/cancel')).toBe('allow');

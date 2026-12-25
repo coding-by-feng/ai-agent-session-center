@@ -2,14 +2,14 @@
  * phoneRoutes.ts — the screens of the new phone frame (AASC-39), as paths.
  *
  *   /sessions                     Sessions tab root
- *   /sessions/<id>/chat|changes|project|prompts|agents|commands   a session, on one segment (AASC-56)
+ *   /sessions/<id>/chat|changes|project|prompts|agents|commands|notes   a session, on one segment (AASC-56)
  *   /sessions/<id>/terminal       a Claude / Codex session's terminal: a screen pushed
  *                                 over its Chat (Back returns to Chat); a plain
  *                                 shell's Terminal segment (Terminal · Project)
  *   /sessions/<id>/changes/<n>    one file's diff, from the Changes list (AASC-44)
  *   /sessions/<id>/info           its Info screen (AASC-46), and what Info opens:
- *   /sessions/<id>/info/notes|queue|agents|popups
- *   /sessions/<id>/info/files     an old link: the Project segment now
+ *   /sessions/<id>/info/queue|popups|calls
+ *   /sessions/<id>/info/files     an old link: the Project segment now (/info/agents: Agents, /info/notes: Notes)
  *   /inbox   /queue   /more        the other tab roots
  *   /more/<page>                  History, Prompts, Saved prompts, Review, Agenda, Settings,
  *                                 This phone, About, UI kit
@@ -34,7 +34,7 @@ export const PHONE_TABS = ['sessions', 'inbox', 'queue', 'more'] as const;
 export type PhoneTab = (typeof PHONE_TABS)[number];
 
 /** Every session path's last part. Which ones a session shows as tabs: `segmentsFor`. */
-export const SESSION_SEGMENTS = ['chat', 'changes', 'project', 'prompts', 'agents', 'commands', 'terminal'] as const;
+export const SESSION_SEGMENTS = ['chat', 'changes', 'project', 'prompts', 'agents', 'commands', 'notes', 'terminal'] as const;
 export type SessionSegment = (typeof SESSION_SEGMENTS)[number];
 
 export const MORE_PAGES = [
@@ -52,8 +52,8 @@ export type ResourcesTab = (typeof RESOURCES_TABS)[number];
 export const SETTINGS_SECTIONS = ['appearance', 'accounts', 'notifications', 'translation', 'advanced'] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
-/** What a session's Info screen opens (AASC-46). Files moved to the Project segment (AASC-56), Agents to the Agents segment (Oct 22 2026). */
-export const INFO_PAGES = ['notes', 'queue', 'popups', 'calls'] as const;
+/** What a session's Info screen opens (AASC-46). Files moved to the Project segment (AASC-56), Agents to the Agents segment (Oct 22 2026), Notes to the Notes segment (Dec 25 2026). */
+export const INFO_PAGES = ['queue', 'popups', 'calls'] as const;
 export type InfoPage = (typeof INFO_PAGES)[number];
 
 export type PhoneRoute =
@@ -187,6 +187,8 @@ export function parsePhonePath(path: string): PhoneRoute | null {
     if (page === 'files') return { kind: 'session', sessionId, segment: 'project' };
     // Info → Agents before the Agents tab (Oct 22 2026): the Agents segment.
     if (page === 'agents') return { kind: 'session', sessionId, segment: 'agents' };
+    // Info → Notes before the Notes tab (Dec 25 2026): the Notes segment.
+    if (page === 'notes') return { kind: 'session', sessionId, segment: 'notes' };
     if (!isOneOf(INFO_PAGES, page)) return null;
     return { kind: 'session-info', sessionId, page };
   }
@@ -328,9 +330,9 @@ export function sessionHasChat(cli: string | null): boolean {
   return defaultSegment(cli) === 'chat';
 }
 
-/** The tabs a session shows: Chat · Changes · Project · Prompts · Agents · Commands, or Terminal · Project · Commands for a shell. */
+/** The tabs a session shows: Chat · Changes · Project · Prompts · Agents · Commands · Notes, or Terminal · Project · Commands · Notes for a shell. */
 export function segmentsFor(hasChat: boolean): readonly SessionSegment[] {
-  return hasChat ? ['chat', 'changes', 'project', 'prompts', 'agents', 'commands'] : ['terminal', 'project', 'commands'];
+  return hasChat ? ['chat', 'changes', 'project', 'prompts', 'agents', 'commands', 'notes'] : ['terminal', 'project', 'commands', 'notes'];
 }
 
 /**

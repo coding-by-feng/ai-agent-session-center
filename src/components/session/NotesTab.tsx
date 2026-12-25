@@ -26,9 +26,11 @@ function formatTime(ts: number): string {
 interface NotesTabProps {
   sessionId: string;
   projectPath?: string;
+  /** Keep a note being typed while this tab is away (the phone, which unmounts it on every tab change). */
+  keepDraft?: boolean;
 }
 
-export default function NotesTab({ sessionId, projectPath }: NotesTabProps) {
+export default function NotesTab({ sessionId, projectPath, keepDraft }: NotesTabProps) {
   // Already sorted newest-first by the store — never re-sort here, that would
   // mutate the stored array in place.
   const notes = useNotesStore((s) => s.notes.get(sessionId) ?? EMPTY_NOTES);
@@ -116,6 +118,7 @@ export default function NotesTab({ sessionId, projectPath }: NotesTabProps) {
           sessionId={sessionId}
           projectPath={projectPath}
           onSubmit={handleCreate}
+          draftKey={keepDraft ? sessionId : undefined}
           clearOnSubmit
         />
       </div>
@@ -123,7 +126,7 @@ export default function NotesTab({ sessionId, projectPath }: NotesTabProps) {
       {/* Notes list */}
       {notes.length > 0 ? (
         notes.map((note) => (
-          <div key={note.id} className={styles.noteEntry}>
+          <div key={note.id} className={`${styles.noteEntry}${isPhone ? ` ${phoneStyles.noteCard}` : ''}`}>
             <div className={styles.noteMeta}>
               <span className={`${styles.noteTime}${isPhone ? ` ${phoneStyles.noteTime}` : ''}`}>
                 {formatTime(note.createdAt)}

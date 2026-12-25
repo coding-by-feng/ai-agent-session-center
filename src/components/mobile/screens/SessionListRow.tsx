@@ -2,8 +2,7 @@
  * SessionListRow — one session in a phone list (AASC-40):
  *
  *   (◉)  agent-manager-2                         2m
- *    C   Wants to run: npm run build
- *        agent-manager · [Mobile] · IMPORTANT
+ *    C   Wants to run: npm run build        ■ Mobile
  *
  * The CLI's mark (Claude / Codex) sits on a status ring that carries the status
  * glyph too (never colour alone); then the display title, how long since it
@@ -14,6 +13,9 @@
  * shared queueStore's count, as the desktop rail shows it; none when empty.
  * A central session (server/mcp) carries a ★ before its title, as its desktop
  * rail card does, and its scope in the row's name (Oct 27 2026).
+ *
+ * Two lines since Dec 25 2026; with `twoLine` off, the older third line says the project and the room. A green phone
+ * marks a session this device is on a call with (`calling`).
  *
  * With `swipeActions` the row swipes left to reveal them; with `menuItems` a
  * press-and-hold (or right click, Shift+F10) opens them as a menu. The swipe is
@@ -39,8 +41,8 @@ import { roomColor } from '@/lib/roomColor';
 import { detectAgentKind } from '@/lib/cliDetect';
 import { centralGlyph, centralLabel } from '@/lib/centralChoice';
 import { useClock } from '@/lib/chat/clock';
-import { parsePhonePath } from '@/lib/chat/phoneRoutes';
-import { usePhoneNavStore } from '@/stores/phoneNavStore';
+import { PhoneCallIcon } from '../phoneIcons';
+import { useOpenSessionBeside } from './useOpenSessionBeside';
 import type { GripHandlers } from './useSessionRoomDrag';
 import styles from '@/styles/modules/mobile/Sessions.module.css';
 import roomStyles from '@/styles/modules/mobile/SessionRooms.module.css';
@@ -56,6 +58,10 @@ export interface SessionListRowProps {
   hideProject?: boolean;
   /** Leave the room out (a list grouped by room says it already). */
   hideRoom?: boolean;
+  /** Two lines, the room beside the second (the list's normal look, Dec 25 2026); false: the three-line look. */
+  twoLine?: boolean;
+  /** This device has a voice call with it. */
+  calling?: boolean;
   swipeActions?: ReadonlyArray<SwipeAction>;
   menuItems?: ReadonlyArray<ContextMenuItem>;
   /** A grip before the row (Sessions grouped by room, AASC-55): hold and drag
@@ -90,6 +96,8 @@ export default function SessionListRow({
   now,
   hideProject,
   hideRoom,
+  twoLine = true,
+  calling = false,
   swipeActions,
   menuItems,
   grip,
@@ -105,11 +113,7 @@ export default function SessionListRow({
   const central = useCentralSessionsShown() ? session.central : undefined;
   const queued = useQueueStore((s) => s.queues.get(session.sessionId)?.length ?? 0);
   // The iPad's split view: this row's session (or a screen of it) is open in the right pane.
-  const current = usePhoneNavStore((s) => {
-    if (!s.split) return false;
-    const route = parsePhonePath(s.stacks[s.tab][1] ?? '');
-    return !!route && 'sessionId' in route && route.sessionId === session.sessionId;
-  });
+  const current = useOpenSessionBeside() === session.sessionId;
   const clock = useClock();
   const title = sessionDisplayTitle(session);
   const shown = displayStatus(session); // the P while the last answer asks you to proceed
@@ -124,7 +128,7 @@ export default function SessionListRow({
   const queuedWords = queued > 0 ? `${queued} queued prompt${queued === 1 ? '' : 's'}` : null;
   const ringing = alerting && !current;
   const centralWords = central ? centralLabel(central, centralRoomName) : null;
-  const spoken = [title, centralWords, cliWord, status, ringing ? 'alert' : null, line, project, room ? `room ${room.name}` : null, queuedWords, age === 'now' ? 'active now' : `${age} ago`]
+  const spoken = [title, centralWords, cliWord, status, ringing ? 'alert' : null, calling ? 'on a call' : null, line, project, room ? `room ${room.name}` : null, queuedWords, age === 'now' ? 'active now' : `${age} ago`]
     .filter(Boolean)
     .join(', ');
 
@@ -136,6 +140,7 @@ export default function SessionListRow({
       aria-label={spoken}
       aria-current={current ? 'true' : undefined}
       data-current={current ? '' : undefined}
+      data-two-line={twoLine ? '' : undefined}
       data-testid={`session-row-${session.sessionId}`}
     >
       <span className={styles.avatar} data-alerting={ringing ? '' : undefined}>
@@ -147,6 +152,7 @@ export default function SessionListRow({
           {central && (
             <span className={styles.central} aria-hidden="true" data-testid={`session-central-${session.sessionId}`}>{centralGlyph(central.kind)}</span>
           )}
+          {calling && <span className={styles.calling} aria-hidden="true" data-testid={`session-call-${session.sessionId}`}><PhoneCallIcon width={14} height={14} fill="currentColor" /></span>}
           <span className={styles.title}>{title}</span>
           {queued > 0 && (
             <span className={styles.queueCount} aria-hidden="true" data-testid={`session-queue-${session.sessionId}`}>
@@ -156,8 +162,19 @@ export default function SessionListRow({
           )}
           <span className={styles.age}>{age}</span>
         </span>
-        {line && <span className={styles.line}>{line}</span>}
-        {(project || room) && (
+        {twoLine && (line || room) && (
+          <span className={styles.second}>
+            <span className={styles.line}>{line}</span>
+            {room && (
+              <span className={styles.roomMark} style={{ '--room-color': roomColor(room) } as CSSProperties}>
+                <span className={styles.roomDot} />
+                <span className={styles.roomName}>{room.name}</span>
+              </span>
+            )}
+          </span>
+        )}
+        {!twoLine && line && <span className={styles.line}>{line}</span>}
+        {!twoLine && (project || room) && (
           <span className={styles.meta}>
             {project && <span className={styles.project}>{project}</span>}
             {room && (
@@ -168,7 +185,7 @@ export default function SessionListRow({
           </span>
         )}
       </span>
-      <span className={styles.chevron} aria-hidden="true"><ChevronRightIcon /></span>
+      {!twoLine && <span className={styles.chevron} aria-hidden="true"><ChevronRightIcon /></span>}
     </button>
   );
 

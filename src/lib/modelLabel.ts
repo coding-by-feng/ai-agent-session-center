@@ -13,14 +13,17 @@ const CURRENT_ID_RE = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/;
 const LEGACY_ID_RE = /^claude-(\d+)(?:-(\d{1,2}))?-([a-z]+)(?:-\d{8})?$/;
 const ONE_M_RE = /\[1m\]$/i;
 
+/** OpenCode's `provider/id` and Vertex's `id@version`: only the id says which model it is. */
+const bareId = (model: string): string => model.slice(model.lastIndexOf('/') + 1).replace(/@.*$/, '');
+
 const capitalise = (word: string): string => word.charAt(0).toUpperCase() + word.slice(1);
 
-/** `claude-opus-5-5` → `Opus 5.5`; `sonnet[1m]` → `Sonnet 1M`; unknown names unchanged. */
+/** `claude-opus-5-5` → `Opus 5.5`; `sonnet[1m]` → `Sonnet 1M`; `gemini-4-carbon` → `Gemini 4 Carbon`; unknown names unchanged. */
 export function formatModelLabel(model: string): string {
   const raw = model.trim();
   if (!raw) return '';
   const oneM = ONE_M_RE.test(raw);
-  const base = raw.replace(ONE_M_RE, '');
+  const base = bareId(raw.replace(ONE_M_RE, '')) || raw;
   const suffix = oneM ? ' 1M' : '';
 
   const current = CURRENT_ID_RE.exec(base);
@@ -33,6 +36,7 @@ export function formatModelLabel(model: string): string {
     const [, major, minor, family] = legacy;
     return `${capitalise(family)} ${minor ? `${major}.${minor}` : major}${suffix}`;
   }
+  if (/^gemini-[a-z0-9.-]+$/.test(base)) return base.split('-').filter(Boolean).map(capitalise).join(' ');
   if (/^[a-z]+$/.test(base)) return `${capitalise(base)}${suffix}`;
   return `${base}${suffix}`;
 }

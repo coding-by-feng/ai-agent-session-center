@@ -34,7 +34,9 @@ vi.mock('@/hooks/useKnownProjects', () => ({
   useRankedProjects: () => ['/w/agent-manager', '/w/site'],
 }));
 
+vi.mock('@/hooks/useCalledSessions', () => ({ useCalledSessions: () => new Set() }));
 import SessionsScreen from './SessionsScreen';
+import { usePhoneListViewStore } from '@/stores/phoneListViewStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useWsStore } from '@/stores/wsStore';
 import { useRoomStore, type Room } from '@/stores/roomStore';
@@ -83,6 +85,8 @@ beforeEach(() => {
   // Most tests read the status sections: an explicit choice, as a phone that picked Status has.
   localStorage.setItem('aasc.phoneSessionsGroup', 'status');
   resetSessionReadsForTest();
+  // Every session a row here: quiet chips and the View sheet have their own tests (SessionsScreen.view.test.tsx).
+  usePhoneListViewStore.setState({ twoLine: true, quietChips: false, arranging: false });
   useSessionStore.setState({ sessions: fixtures(), selectedSessionId: null });
   useWsStore.setState({ snapshotReceived: true, connected: true, hiddenCount: 0 });
   useRoomStore.setState({ rooms: [room('r1', 'Mobile', ['s1', 's3'], 0), room('r2', 'Backend', ['s2'], 1)] });
@@ -169,7 +173,7 @@ describe('SessionsScreen', () => {
     expect(screen.queryByTestId('session-row-s5')).toBeNull();
   });
 
-  it('says what matters now on each row, with project and room, and no label (labels stay on the device that set them)', () => {
+  it('says what matters now on each row, with its room, and no label (labels stay on the device that set them)', () => {
     render(<SessionsScreen />);
     const ask = screen.getByTestId('session-row-s1');
     expect(ask.textContent).toContain('Wants to run: npm test');
@@ -356,7 +360,7 @@ describe('SessionsScreen', () => {
 
     it('opens grouped by room, with room management, when the Mac has rooms', () => {
       render(<SessionsScreen />);
-      expect(screen.getByRole('button', { name: 'By room' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'View: by room' })).toBeTruthy();
       expect(screen.getByRole('button', { name: 'More actions' })).toBeTruthy();
       // Active now first, as the desktop rail's frame (s1 and s2 have a turn running).
       expect(headings()).toEqual(['Active now · 2', 'Mobile · 2', 'Backend · 1', 'No room · 1']);
@@ -399,7 +403,7 @@ describe('SessionsScreen', () => {
     it('opens by status when the Mac has no rooms', () => {
       useRoomStore.setState({ rooms: [] });
       render(<SessionsScreen />);
-      expect(screen.getByRole('button', { name: 'By status' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'View: by status' })).toBeTruthy();
       expect(screen.queryByRole('button', { name: /New or manage rooms/ })).toBeNull();
       // Nothing is left for a ⋯ here.
       expect(within(screen.getByRole('banner')).getAllByRole('button').slice(1).map((b) => b.getAttribute('aria-label')))
@@ -409,12 +413,12 @@ describe('SessionsScreen', () => {
     it('keeps the grouping this phone chose', async () => {
       const user = userEvent.setup();
       const { unmount } = render(<SessionsScreen />);
-      await user.click(screen.getByRole('button', { name: 'By room' }));
-      await user.click(within(await screen.findByRole('dialog', { name: 'Group sessions by' })).getByRole('button', { name: /^Status/ }));
+      await user.click(screen.getByRole('button', { name: 'View: by room' }));
+      await user.click(within(await screen.findByRole('dialog', { name: 'View' })).getByRole('button', { name: /^Status/ }));
       expect(localStorage.getItem('aasc.phoneSessionsGroup')).toBe('status');
       unmount();
       render(<SessionsScreen />);
-      expect(screen.getByRole('button', { name: 'By status' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'View: by status' })).toBeTruthy();
       expect(screen.queryByRole('button', { name: /New or manage rooms/ })).toBeNull();
       // Nothing is left for a ⋯ here.
       expect(within(screen.getByRole('banner')).getAllByRole('button').slice(1).map((b) => b.getAttribute('aria-label')))
@@ -426,10 +430,10 @@ describe('SessionsScreen', () => {
     const user = userEvent.setup();
     useRoomStore.setState({ rooms: [...useRoomStore.getState().rooms, room('r3', 'Spare', [], 2)] });
     render(<SessionsScreen />);
-    await user.click(screen.getByRole('button', { name: 'By status' }));
-    await user.click(within(await screen.findByRole('dialog', { name: 'Group sessions by' })).getByRole('button', { name: /^Room/ }));
-    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Active now · 2', 'Mobile · 2', 'Backend · 1', 'Spare · 0', 'No room · 1']);
-    expect(screen.getByText(/No sessions\. Hold a session’s ≡/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'View: by status' }));
+    await user.click(within(await screen.findByRole('dialog', { name: 'View' })).getByRole('button', { name: /^Room/ }));
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent).filter((t) => t !== 'View')).toEqual(['Active now · 2', 'Mobile · 2', 'Backend · 1', 'Spare · 0', 'No room · 1']);
+    expect(screen.getByText('No sessions. Hold a session and choose Move to room.')).toBeTruthy();
   });
 
   describe('grouped by room (AASC-55)', () => {
@@ -440,6 +444,7 @@ describe('SessionsScreen', () => {
 
     beforeEach(() => {
       localStorage.setItem('aasc.phoneSessionsGroup', 'room');
+      usePhoneListViewStore.setState({ arranging: true }); // the sessions' ≡ show only while arranging
       fetchMock.mockReset();
       fetchMock.mockImplementation(async (url: string) => (String(url) === '/api/rooms/ops'
         ? new Response(JSON.stringify({ ok: true, opId: 'op-1' }), { status: 202 })
@@ -1001,8 +1006,8 @@ describe('SessionsScreen', () => {
     it('keeps the grouping chip outside the scrolling filters, so it is never cut off', () => {
       render(<SessionsScreen />);
       const filters = screen.getByRole('group', { name: 'Show' });
-      expect(within(filters).queryByRole('button', { name: /^By / })).toBeNull();
-      expect(screen.getByRole('button', { name: /^By status/ })).toBeTruthy();
+      expect(within(filters).queryByRole('button', { name: /^View/ })).toBeNull();
+      expect(screen.getByRole('button', { name: /^View: by status/ })).toBeTruthy();
     });
 
     it('groups by recent activity, as the desktop strip’s Recent view: one list, most recently active first', async () => {
@@ -1012,8 +1017,8 @@ describe('SessionsScreen', () => {
       many.set('s4', session('s4', 'Idle one', 'idle', { lastActivityAt: NOW - 500_000 }));
       useSessionStore.setState({ sessions: many });
       render(<SessionsScreen />);
-      await user.click(screen.getByRole('button', { name: /^By status/ }));
-      await user.click(within(await screen.findByTestId('group-by-sheet')).getByRole('button', { name: /Recent activity/ }));
+      await user.click(screen.getByRole('button', { name: /^View: by status/ }));
+      await user.click(within(await screen.findByTestId('session-view-sheet')).getByRole('button', { name: 'Recent' }));
       expect(names(region('Recent activity'))).toEqual(['s2', 's1', 's3', 's4']);
       expect(localStorage.getItem('aasc.phoneSessionsGroup')).toBe('activity');
     });

@@ -13,6 +13,7 @@
  * the shot goes through the same upload as a pasted image, scaled down first.
  */
 import { Suspense, lazy, useCallback, useRef, useState } from 'react';
+import { useNoteDraftStore } from '@/lib/noteDrafts';
 import { showToast } from '@/components/ui/ToastContainer';
 import { useNotesStore } from '@/stores/notesStore';
 import { useIsMobile } from '@/lib/platform';
@@ -44,6 +45,9 @@ interface NoteEditorProps {
   onCancel?: () => void;
   /** Compose mode clears itself after a successful save; edit mode closes instead. */
   clearOnSubmit?: boolean;
+  /** Keep what is typed under this key when the editor goes away (the phone's Notes tab): the text starts from the
+   *  kept draft, not `initialText`. */
+  draftKey?: string;
   autoFocus?: boolean;
 }
 
@@ -60,10 +64,22 @@ export default function NoteEditor({
   onCancel,
   clearOnSubmit = false,
   autoFocus = false,
+  draftKey,
 }: NoteEditorProps) {
-  const [text, setText] = useState(initialText);
-  /** Mirrors `text` so sequential uploads can each build on the previous insert. */
+  const [ownText, setOwnText] = useState(initialText);
+  const kept = useNoteDraftStore((s) => (draftKey ? s.drafts.get(draftKey) ?? '' : ''));
+  const text = draftKey ? kept : ownText;
+  /** Mirrors `ownText` so sequential uploads can each build on the previous insert. */
   const textRef = useRef(initialText);
+  const readText = useCallback(
+    () => (draftKey ? useNoteDraftStore.getState().drafts.get(draftKey) ?? '' : textRef.current),
+    [draftKey],
+  );
+  const setText = useCallback((next: string) => {
+    textRef.current = next;
+    if (draftKey) useNoteDraftStore.getState().setDraft(draftKey, next);
+    else setOwnText(next);
+  }, [draftKey]);
   const [mode, setMode] = useState<Mode>('write');
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(0);
@@ -98,17 +114,16 @@ export default function NoteEditor({
               showToast(result.error, 'error');
               continue;
             }
-            // Read the current text from a ref, not from state: this loop
+            // Read the current text, not this render's: this loop
             // uploads files one after another and each insert must build on the
             // previous one. (Doing it in a setText updater would work but puts
             // the caret side-effect inside a function React may call twice.)
-            const caret = textareaRef.current?.selectionStart ?? textRef.current.length;
+            const caret = textareaRef.current?.selectionStart ?? readText().length;
             const next = insertAtCaret(
-              textRef.current,
+              readText(),
               caret,
               mediaMarkdown(file.name, result.media.url),
             );
-            textRef.current = next.text;
             setText(next.text);
             // Put the caret after the inserted block once React has painted,
             // otherwise the next paste lands at position 0.
@@ -129,7 +144,7 @@ export default function NoteEditor({
         setUploading(0);
       }
     },
-    [sessionId],
+    [sessionId, readText, setText],
   );
 
   const handlePaste = useCallback(
@@ -175,14 +190,14 @@ export default function NoteEditor({
     try {
       const ok = await onSubmit(trimmed);
       if (ok && clearOnSubmit) {
-        textRef.current = '';
-        setText('');
+        // A kept draft that was changed since (another tab, back again) is not the note just saved.
+        if (!draftKey || readText().trim() === trimmed) setText('');
         setMode('write');
       }
     } finally {
       setSaving(false);
     }
-  }, [text, busy, onSubmit, clearOnSubmit]);
+  }, [text, busy, onSubmit, clearOnSubmit, draftKey, readText, setText]);
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLTextAreaElement>) => {

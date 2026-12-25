@@ -72,7 +72,7 @@ import { nextStopHooksSince, stopHooksSettled } from './stopHooksState.js';
 import { planCliOf } from './planUsageCodec.js';
 import { createClaudeSnapshotSource, createCodexRolloutSource } from './planUsageSources.js';
 import { createPlanUsageService, applyUsageToSessions, kickDelayFor, type PlanUsageSyncResult } from './planUsageService.js';
-import { launchFlagsFromRuntime, mergeRuntime, runtimeVisiblyChanged, type RuntimeReading } from './sessionRuntime.js';
+import { agentModelReading, agentRuntimeReading, launchFlagsFromRuntime, mergeRuntime, runtimeVisiblyChanged, type RuntimeReading } from './sessionRuntime.js';
 import { createRuntimeWatch } from './sessionRuntimeWatch.js';
 import { findCodexRollout } from './codexRollout.js';
 import type { Session, HandleEventResult, PendingResume, SessionEvent, PlanCli, SessionHookLevel } from '../src/types/session.js';
@@ -1059,6 +1059,7 @@ export function handleEvent(hookData: HookPayload): HandleEventResult | null {
     }
   }
   noteTurnId(session, hook_event_name, hookData);
+  noteAgentModelFromHook(session, hookData);
   if (hook_event_name === EVENT_TYPES.USER_PROMPT_SUBMIT) lookAgainForCodexRollout(session);
 
   // In-process subagent runs for the AGENTS tab (subagentTracker.ts). A
@@ -1670,6 +1671,19 @@ export function noteRunMode(sessionId: string, mode: ScreenMode): void {
   // Plan is a passing stop, as in the hooks: the mode it returns to stays.
   session.planMode = mode === 'plan';
   if (mode !== 'plan') session.permissionMode = mode;
+  invalidateSessionsCache();
+  void broadcastSessionUpdate(session);
+}
+
+/**
+ * The model an OpenCode or Antigravity session was just seen on or moved to (agentModelRouter.ts). For showing only: it
+ * never becomes a launch flag, as Claude's and Codex's do (applyRuntimeReading); those flags are not these CLIs'.
+ */
+export function noteAgentModel(sessionId: string, model: string, effort: string | null): void {
+  const resolved = resolveSessionId(sessionId);
+  const session = resolved ? sessions.get(resolved) : undefined;
+  if (!session || (session.runtime?.model === model && (session.runtime?.effort ?? null) === effort)) return;
+  session.runtime = mergeRuntime(session.runtime, agentRuntimeReading(model, effort)) ?? session.runtime;
   invalidateSessionsCache();
   void broadcastSessionUpdate(session);
 }
@@ -3268,6 +3282,15 @@ const endedTurns = new WeakMap<Session, string>();
  */
 const callTurns = new WeakMap<Session, Map<string, string>>();
 const CALL_TURNS_MAX = 16;
+
+/**
+ * OpenCode and Antigravity say what they run in their hooks, with nothing else to read it from. Hook fields come from
+ * outside: a name or a level that isn't one is left out.
+ */
+function noteAgentModelFromHook(session: Session, hookData: HookPayload): void {
+  const reading = agentModelReading(hookData);
+  if (reading) session.runtime = mergeRuntime(session.runtime, reading) ?? session.runtime;
+}
 
 function noteTurnId(session: Session, event: string, hookData: HookPayload): void {
   const id = ('prompt_id' in hookData && typeof hookData.prompt_id === 'string' && hookData.prompt_id)

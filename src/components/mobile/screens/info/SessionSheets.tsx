@@ -27,6 +27,7 @@ import { killMessage, restartBlocker, restartMessage } from '@/lib/chat/sessionI
 import { forkBlocker, useSessionActions } from './useSessionActions';
 import { SessionAlertLevelSheet } from './AlertLevelSheets';
 import SwitchAgentSheet from './SwitchAgentSheet';
+import AgentModelSheet from '../../chat/AgentModelSheet';
 import styles from '@/styles/modules/mobile/SessionSheets.module.css';
 
 export type SessionSheetKind =
@@ -38,7 +39,9 @@ export type SessionSheetKind =
   | 'restart'
   | 'kill'
   | 'alert-level'
-  | 'switch-agent';
+  | 'switch-agent'
+  /** OpenCode's and Antigravity's; Claude's and Codex's is the composer's. */
+  | 'model';
 
 /** The longest title and remark the desktop's own editors accept. */
 export const TITLE_MAX = 200;
@@ -84,6 +87,7 @@ export default function SessionSheets({ sessionId, sheet, onSheet, onOpenInfo, o
       <KillConfirm session={session} open={sheet === 'kill'} onClose={close} />
       <SessionAlertLevelSheet session={session} open={sheet === 'alert-level'} onClose={close} />
       <SwitchAgentSheet key={`switch-${key}`} session={session} open={sheet === 'switch-agent'} onClose={close} />
+      <AgentModelSheet key={`model-${key}`} session={session} open={sheet === 'model'} onClose={close} />
     </>
   );
 }

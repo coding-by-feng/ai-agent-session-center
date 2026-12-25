@@ -1,0 +1,88 @@
+/* A group's quiet sessions as chips, at the end of its card (Dec 25 2026). Each is a full 44px target. */
+
+.item {
+  position: relative;
+  list-style: none;
+}
+
+/* The rows' own separator, above the chips when a row comes first. */
+.item:not(:first-child)::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: var(--ph-space-4);
+  right: 0;
+  height: 0.5px;
+  background: var(--ph-separator);
+  pointer-events: none;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ph-space-2);
+  margin: 0;
+  padding: var(--ph-space-2) var(--ph-space-3);
+  list-style: none;
+}
+
+.slot {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.chip {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  height: var(--ph-target);
+  margin: 0;
+  padding: 0 var(--ph-space-3);
+  border: 0;
+  border-radius: 22px;
+  background: var(--ph-fill);
+  color: var(--ph-text);
+  font-family: var(--ph-font);
+  font-size: var(--ph-size-secondary);
+  font-weight: 500;
+  line-height: var(--ph-line-secondary);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+@media (hover: hover) { .chip:hover { background: var(--ph-fill-strong); } }
+.chip:active { background: var(--ph-fill-strong); transform: scale(0.97); }
+
+.chip:focus-visible {
+  outline: 2px solid var(--ph-focus);
+  outline-offset: 2px;
+}
+
+.cli { display: inline-flex; flex: none; }
+.cli[data-cli='claude'] { color: #c96442; }
+
+.central {
+  flex: none;
+  font-size: var(--ph-size-caption);
+  color: var(--ph-status-question);
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.age {
+  flex: none;
+  font-size: var(--ph-size-caption);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--ph-text-secondary);
+}
+
+@media (prefers-reduced-motion: reduce) { .chip:active { transform: none; } }

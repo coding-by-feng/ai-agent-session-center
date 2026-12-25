@@ -3,11 +3,10 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import type { Session } from '@/types';
 import {
   canRestartSession,
-  contextWords,
   formatRunTime,
+  infoGauges,
   killMessage,
   modelWords,
-  planWords,
   restartBlocker,
   restartMessage,
   sendSessionCommand,
@@ -50,25 +49,34 @@ describe('facts in words', () => {
   });
 
   it('shows the context share only when reported (never a made-up 0 %)', () => {
-    expect(contextWords({ runtime: { context: { pct: 37.6, size: 200_000 } } } as unknown as Session)).toBe('38% used');
-    expect(contextWords({ runtime: {} } as Session)).toBeNull();
   });
+});
 
-  it('names the plan windows as the desktop and the Usage sheet do (Oct 20 2026)', () => {
-    const now = 1_000_000;
+describe('infoGauges (Dec 25 2026)', () => {
+  const now = 10_000_000;
+  const words = (over: object, disk: { freeBytes: number; totalBytes: number; path: string } | null = null) =>
+    infoGauges({ cliSource: 'claude', ...over } as unknown as Session, now, disk as never).map((g) => [g.label, g.value, g.tone, g.note]);
+  const GB = 1024 ** 3;
+
+  it('lists context, the plan windows and the free disk', () => {
     const planUsage = { cli: 'claude', asOf: now - 60_000, windows: [{ minutes: 300, usedPercent: 42.2, resetsAt: null }, { minutes: 10_080, usedPercent: 61, resetsAt: null }] };
-    const s = (over: object) => ({ cliSource: 'claude', ...over }) as unknown as Session;
-    expect(planWords(s({ planUsage }), now)).toBe('5-hour 42% · Weekly 61%');
-    expect(planWords(s({ planUsage: null }), now)).toBeNull();
+    expect(words({ planUsage, runtime: { context: { pct: 37.6, size: 200_000 } } }, { freeBytes: 212 * GB, totalBytes: 500 * GB, path: '/w' }))
+      .toEqual([['Context', '38%', 'ok', null], ['5-hour', '42%', 'ok', null], ['Weekly', '61%', 'warn', 'Getting high'], ['Disk free', '212 GB', 'ok', null]]);
   });
 
   it('drops a window that has reset and says when the reading is old, by the desktop’s rules', () => {
-    const now = 10_000_000;
     const planUsage = {
       cli: 'claude', asOf: now - 60 * 60_000,
       windows: [{ minutes: 300, usedPercent: 90, resetsAt: now - 1000 }, { minutes: 10_080, usedPercent: 61, resetsAt: now + 86_400_000 }],
     };
-    expect(planWords({ cliSource: 'claude', planUsage } as unknown as Session, now)).toBe('Weekly 61% · an old reading');
+    expect(words({ planUsage })).toEqual([['Weekly', '61%', 'warn', 'Old reading']]);
+  });
+
+  it('says a high number in words, and leaves out what nobody reported', () => {
+    expect(words({ runtime: { context: { pct: 75 } } })).toEqual([['Context', '75%', 'warn', 'Filling up']]);
+    expect(words({ runtime: { context: { pct: 95 } } }, { freeBytes: 3 * GB, totalBytes: 500 * GB, path: '/w' }))
+      .toEqual([['Context', '95%', 'high', 'Nearly full'], ['Disk free', '3 GB', 'high', 'Almost full']]);
+    expect(words({})).toEqual([]);
   });
 });
 

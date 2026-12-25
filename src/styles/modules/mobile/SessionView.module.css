@@ -1,0 +1,129 @@
+/* The Sessions list's View sheet, and the line under the filters while it narrows or arranges (Dec 25 2026). */
+
+.choices { padding: 0 var(--ph-gutter) var(--ph-space-4); }
+
+.heading {
+  margin: var(--ph-space-4) 0 var(--ph-space-2);
+  font-family: var(--ph-font);
+  font-size: var(--ph-size-secondary);
+  font-weight: 600;
+  line-height: var(--ph-line-secondary);
+  color: var(--ph-text-secondary);
+}
+
+.choices > :first-child .heading { margin-top: 0; }
+
+.pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ph-space-2);
+}
+
+.pill {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: var(--ph-target);
+  margin: 0;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 22px;
+  background: var(--ph-fill);
+  color: var(--ph-text);
+  font-family: var(--ph-font);
+  font-size: var(--ph-size-secondary);
+  font-weight: 600;
+  line-height: var(--ph-line-secondary);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.pill[aria-pressed='true'] {
+  background: var(--ph-accent);
+  color: var(--ph-on-accent);
+}
+
+@media (hover: hover) { .pill:not([aria-pressed='true']):hover { background: var(--ph-fill-strong); } }
+.pill:active { transform: scale(0.97); }
+
+.pill:focus-visible {
+  outline: 2px solid var(--ph-focus);
+  outline-offset: 2px;
+}
+
+.pillName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.count {
+  flex: none;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  background: var(--room-color);
+  /* A room's colour on the pressed pill keeps an edge. */
+  box-shadow: 0 0 0 1px var(--ph-surface);
+}
+
+/* "Showing Mobile only · Show all" / "Hold ≡ and drag… · Done" */
+.line {
+  display: flex;
+  align-items: center;
+  gap: var(--ph-space-2);
+  min-height: var(--ph-target);
+  margin: 0 var(--ph-gutter) var(--ph-space-1);
+  font-family: var(--ph-font);
+  font-size: var(--ph-size-secondary);
+  line-height: var(--ph-line-secondary);
+  color: var(--ph-text-secondary);
+}
+
+.lineText {
+  display: -webkit-box;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.lineAction {
+  appearance: none;
+  flex: none;
+  min-width: var(--ph-target);
+  min-height: var(--ph-target);
+  margin: 0;
+  padding: 0 var(--ph-space-2);
+  border: 0;
+  border-radius: var(--ph-radius);
+  background: transparent;
+  color: var(--ph-accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (hover: hover) { .lineAction:hover { background: var(--ph-fill); } }
+.lineAction:active { background: var(--ph-fill-strong); }
+
+.lineAction:focus-visible {
+  outline: 2px solid var(--ph-focus);
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) { .pill:active { transform: none; } }

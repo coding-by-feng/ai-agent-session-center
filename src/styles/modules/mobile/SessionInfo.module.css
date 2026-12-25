@@ -21,6 +21,15 @@
   min-height: 0;
 }
 
+/* The Notes tab scrolls by itself: the session screen's panel doesn't. */
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
 /* Today's session tabs, inside the screen's scroller. */
 .tab {
   display: flex;

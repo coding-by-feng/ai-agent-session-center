@@ -6,7 +6,6 @@ import { render, screen } from '@testing-library/react';
 import { afterEach } from 'vitest';
 import type { Session } from '@/types';
 
-vi.mock('@/components/session/NotesTab', () => ({ default: ({ sessionId }: { sessionId: string }) => <div data-testid="notes">{sessionId}</div> }));
 vi.mock('@/components/session/QueueTab', () => ({
   default: ({ sessionId, terminalId, fullHeight }: { sessionId: string; terminalId: string; fullHeight: boolean }) => (
     <div data-testid="queue">{sessionId}:{terminalId}:{String(fullHeight)}</div>
@@ -32,7 +31,6 @@ afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('InfoPageScreen', () => {
   it.each([
-    ['notes', 'Notes', 's1'],
     ['queue', 'Queue', 's1:term-1:true'],
     ['popups', 'AI popups', 's1'],
   ] as const)('shows %s for the session', async (page, title, shows) => {
@@ -57,7 +55,7 @@ describe('InfoPageScreen', () => {
   });
 
   it('says the session is gone when it isn’t here', () => {
-    render(<InfoPageScreen sessionId="nope" page="notes" />);
+    render(<InfoPageScreen sessionId="nope" page="queue" />);
     expect(screen.getByText('This session isn’t here')).toBeTruthy();
   });
 });

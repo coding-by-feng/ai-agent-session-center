@@ -29,6 +29,7 @@ vi.mock('@/hooks/useKnownProjects', () => ({
   useRankedProjects: () => ['/w/agent-manager', '/w/site'],
 }));
 
+vi.mock('@/hooks/useCalledSessions', () => ({ useCalledSessions: () => new Set() }));
 import SessionsScreen from './SessionsScreen';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useWsStore } from '@/stores/wsStore';

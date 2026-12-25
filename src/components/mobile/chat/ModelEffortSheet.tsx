@@ -34,6 +34,7 @@ import { changeRunMode } from '@/lib/chat/runModeApi';
 import { RUN_MODES, currentRunMode, type SwitchableMode } from '@/lib/runMode';
 import { showToast } from '@/components/ui/ToastContainer';
 import RunModeSection from './RunModeSection';
+import { effortLabel } from './effortLabel';
 import styles from '@/styles/modules/mobile/ComposerSheets.module.css';
 
 export interface ModelEffortSheetProps {
@@ -60,14 +61,6 @@ const aliasNote = (alias: string, versions: AliasVersions): string => {
 const modelName = (model: string, versions: AliasVersions): string => formatModelLabel(versions[model] ?? model);
 
 type CodexLoad = { models: CodexModelOption[] | null; failed: boolean };
-
-const EFFORT_LABELS: Record<string, string> = {
-  low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max', ultracode: 'Ultracode',
-  minimal: 'Minimal', none: 'None', ultra: 'Ultra',
-};
-
-/** A level's name: ours when we know it, else Codex's own word, capitalised (a level shipped later). */
-const effortLabel = (level: string): string => EFFORT_LABELS[level] ?? level.charAt(0).toUpperCase() + level.slice(1);
 
 /**
  * The level a Codex model would run at: the picked one when it offers it, else the current one
@@ -220,7 +213,7 @@ export default function ModelEffortSheet({ open, onClose, session, focus = 'mode
   };
   const changed = modeChanged || modelChanged || effortChanged;
   const applyLabel = changed
-    ? `Apply · ${[modeChanged ? modeName(pickedMode) : '', modelName(model, claudeModels.aliasVersions), EFFORT_LABELS[effort] ?? effort].filter(Boolean).join(' · ')}`
+    ? `Apply · ${[modeChanged ? modeName(pickedMode) : '', modelName(model, claudeModels.aliasVersions), effort ? effortLabel(effort) : ''].filter(Boolean).join(' · ')}`
     : 'Apply';
 
   const modelSection = (
@@ -259,7 +252,7 @@ export default function ModelEffortSheet({ open, onClose, session, focus = 'mode
       {EFFORT_STEP_LEVELS.map((level) => (
         <ListRow
           key={level}
-          title={EFFORT_LABELS[level] ?? level}
+          title={effortLabel(level)}
           subtitle={effortLevelSavesDefault(level) ? 'Also your default for new sessions' : 'This session only'}
           trailing={<Check on={effort === level} />}
           onClick={() => setPickedEffort(level)}

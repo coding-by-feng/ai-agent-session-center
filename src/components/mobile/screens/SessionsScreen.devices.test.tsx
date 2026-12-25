@@ -9,6 +9,7 @@ vi.mock('./CliLoginBanner', () => ({ default: () => null }));
 vi.mock('@/lib/sessionRefresh', () => ({ refreshSessionList: vi.fn(async () => true) }));
 vi.mock('@/hooks/useKnownProjects', () => ({ useKnownProjects: () => [], useRankedProjects: () => [] }));
 
+vi.mock('@/hooks/useCalledSessions', () => ({ useCalledSessions: () => new Set() }));
 import SessionsScreen from './SessionsScreen';
 import { useCentralFeatureStore } from '@/stores/centralFeatureStore';
 import { usePhoneNavStore, defaultStacks } from '@/stores/phoneNavStore';

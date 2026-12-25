@@ -565,19 +565,19 @@ describe('a session re-keyed (/clear, a resume)', () => {
   it('follows it on every stack, in place: same screens, same segment, no history traversal', () => {
     install('/?m=/sessions/old-1/changes');
     nav().push('/sessions/old-1/info');
-    nav().push('/sessions/old-1/info/notes');
+    nav().push('/sessions/old-1/info/queue');
     usePhoneNavStore.setState({ stacks: { ...nav().stacks, inbox: ['/inbox', '/sessions/old-1/chat'], queue: ['/queue', '/sessions/other/chat'] } });
     const depth = history.entries.length;
     const go = vi.spyOn(history, 'go');
 
     nav().renameSession('old-1', 'new-1');
 
-    expect(nav().stacks.sessions).toEqual(['/sessions', '/sessions/new-1/changes', '/sessions/new-1/info', '/sessions/new-1/info/notes']);
+    expect(nav().stacks.sessions).toEqual(['/sessions', '/sessions/new-1/changes', '/sessions/new-1/info', '/sessions/new-1/info/queue']);
     expect(nav().stacks.inbox).toEqual(['/inbox', '/sessions/new-1/chat']);
     expect(nav().stacks.queue).toEqual(['/queue', '/sessions/other/chat']);
     expect(go).not.toHaveBeenCalled();
     expect(history.entries.length).toBe(depth);
-    expect(history.url).toBe('/?m=/sessions/new-1/info/notes');
+    expect(history.url).toBe('/?m=/sessions/new-1/info/queue');
     expect(nav().lastAction).toBe('replace');
 
     // Back still walks the screens, now under the new id.

@@ -91,6 +91,13 @@ export const AgendaIcon = (p: IconProps) => (
   </Svg>
 );
 
+/** Three shrinking lines — the Sessions list's View button (Dec 25 2026). */
+export const ViewIcon = (p: IconProps) => (
+  <Svg {...p} strokeWidth={2.4}>
+    <path d="M4 7h16M7 12h10M10 17h4" />
+  </Svg>
+);
+
 export const PlusIcon = (p: IconProps) => (
   <Svg {...p}>
     <line x1="12" y1="5" x2="12" y2="19" />

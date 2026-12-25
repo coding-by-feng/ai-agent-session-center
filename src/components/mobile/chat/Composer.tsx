@@ -430,6 +430,7 @@ export default function Composer({ session, card, inputRef, desktop }: ComposerP
         onSaved={() => setSheet({ type: 'saved' })}
         onCommand={cli ? () => setSheet({ type: 'command', start: null }) : undefined}
         onFile={session.projectPath ? () => setSheet({ type: 'file', start: null }) : undefined}
+        model={cli ? { label: modelLabel, blocked: modelBlocked, onOpen: () => openModel('model') } : undefined}
         quick={tiny ? { reply: quickReply, blocked: quickBlocked, onSend: sendQuickReply } : undefined}
       />
       {cli && (

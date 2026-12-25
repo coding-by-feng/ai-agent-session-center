@@ -3,39 +3,41 @@
  *
  *            Sessions                     ⌕  ＋   the title in the bar (no large title)
  *   ● Online · Home network · MacBook             one line; the chips count, ＋ starts
- *   (All 12) (Needs you 3) (Working 4) (Group: Status ▾)
+ *   (All 12) (Needs you 3) (Working 4) (≡ View)   how it is grouped, which rooms and projects, how rows look
  *   NEEDS YOU · WORKING · FINISHED · IDLE (folds when long)
  *
  * Ended sessions stay in History. A row opens the session (Chat for Claude Code
  * and Codex, Terminal otherwise) and marks it read here; swipe it for Mark read,
  * Mute and More; hold it for rename, remark, room, fork, clone, restart
- * and kill (kill and restart confirm). Group by Room / Project use the desktop
+ * and kill (kill and restart confirm). Quiet sessions are chips at their group's end (Dec 25 2026). Group by Room / Project use the desktop
  * strip's grouping and order; the list opens by Room when the Mac has rooms (as the
  * desktop strip does), else by Status, until this phone picks one. Grouped by room (AASC-55) the list is the
  * desktop's room strip on a phone: hold a room's ≡ to reorder rooms, hold a
- * session's ≡ to drag it into another room (tap it for "Move to room…"), tap a
+ * session's ≡ (shown by View → Arrange sessions) to drag it into another room (tap it for "Move to room…"), tap a
  * room's name to fold it (this phone only), and its ⋯ moves it up or down,
  * renames, recolours, deletes it or kills its sessions (only those shared with
  * this phone). Grouped by project (Nov 4 2026) a project folds and drags the same
  * way, both on this phone only: the Mac keeps no project order. Pull down (or
  * Refresh in the search bar) re-asks the Mac.
  */
-import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@/types';
-import { Button, Chip, EmptyState, ListRow, ListSection, MenuButton, Screen, Sheet } from '../kit';
+import { Button, Chip, EmptyState, MenuButton, Screen, useScreenSlot } from '../kit';
 import type { ContextMenuItem, SwipeAction } from '../kit';
 import { EllipsisIcon, SessionsTabIcon } from '../kit/kitIcons';
-import { AgendaIcon, CloneIcon, ComputersIcon, ForkIcon, KillIcon, MoreIcon, PinIcon, PhoneCallIcon, PlusIcon, RenameIcon, RestartIcon, SparkIcon, SpeakerIcon } from '../phoneIcons';
+import { ViewIcon, AgendaIcon, CloneIcon, ComputersIcon, ForkIcon, KillIcon, MoreIcon, PinIcon, PhoneCallIcon, PlusIcon, RenameIcon, RestartIcon, SparkIcon, SpeakerIcon } from '../phoneIcons';
 import { pinnedMoveOrder } from '@/lib/pinMove';
 import { SearchIcon } from '../projectIcons';
 import { ManageRoomsSheet, RoomIcon } from '../RoomSheets';
 import VoiceCentralSheet from './VoiceCentralSheet';
-import { CentralGroupHeader, PinnedGroupHeader, ProjectGroupHeader, RecentGroupHeader, RoomGroupHeader, RoomGroupSheets } from './RoomGroupParts';
+import { RoomGroupSheets } from './RoomGroupParts';
+import SessionGroupSection, { type ProjectFrames, type RoomGrouping } from './SessionGroupSection';
+import SessionViewSheet from './SessionViewSheet';
+import { useOpenSessionBeside } from './useOpenSessionBeside';
 import { useCollapsedRooms } from './useCollapsedRooms';
 import { useProjectOrder } from './useProjectOrder';
-import { useSessionRoomDrag, type GripHandlers, type SessionDrag } from './useSessionRoomDrag';
+import { useSessionRoomDrag } from './useSessionRoomDrag';
 import { useIsHostDevice } from '../views/hostAccess';
-import SessionListRow from './SessionListRow';
 import ConnectionBanner from './ConnectionBanner';
 import CliLoginBanner from './CliLoginBanner';
 import CallMemoryBanner from './CallMemoryBanner';
@@ -82,12 +84,12 @@ import {
   filterCount,
   groupSessions,
   isUnreadFinish,
-  type SessionGroup,
   type SessionsFilter,
   type SessionsGroupBy,
 } from '@/lib/chat/sessionsModel';
 import styles from '@/styles/modules/mobile/Sessions.module.css';
 import roomStyles from '@/styles/modules/mobile/SessionRooms.module.css';
+import viewStyles from '@/styles/modules/mobile/SessionView.module.css';
 import ConversationHits, { CONTENT_HITS_SHOWN } from './ConversationHits';
 import { searchSessionContent } from '@/lib/sessionContentSearch';
 import { useMoreToTheRight } from '@/hooks/useMoreToTheRight';
@@ -99,16 +101,17 @@ import { proceedShown } from '@/lib/sessionStatusStyle';
 import DeviceSwitcher from './DeviceSwitcher';
 import { recapAction, recapStale, requestRecap } from '@/hooks/useSessionRecap';
 import { typedPrompts } from '@/lib/promptPeek';
-import { foldGroups, groupByRoom } from '@/lib/builtinFrameGroups';
-import { roomsInListOrder } from '@/lib/roomOrder';
-import type { RecentOrder } from '@/lib/recentSessions';
-import type { Room } from '@/stores/roomStore';
+import { narrowSessions } from '@/lib/chat/sessionsFilter';
+import { projectTagChips, railFilterNames, roomTagChips } from '@/lib/railTags';
+import { usePhoneListViewStore } from '@/stores/phoneListViewStore';
+import { useQueueStore } from '@/stores/queueStore';
+import { useCalledSessions } from '@/hooks/useCalledSessions';
+import type { QuietContext } from '@/lib/centralChips';
 
 // The desktop's hover peek, from the row menu (Nov 27 2026): recent prompts and the AI Summary.
 const RecentPromptsSheet = lazy(() => import('./RecentPromptsSheet'));
 
 const GROUP_KEY = 'aasc.phoneSessionsGroup';
-const FIT = ['fit'] as const;
 
 const PULL_WORDS: Record<PullPhase, string> = {
   idle: '',
@@ -166,71 +169,6 @@ function ComputerButton() {
   );
 }
 
-// ---------------------------------------------------------------------------
-// One group (a status section, a room, a project)
-// ---------------------------------------------------------------------------
-
-/** What a group grouped by room adds (AASC-55): folding, both drags, the room's menu. */
-interface RoomGrouping {
-  collapsed: ReadonlySet<string>;
-  onToggleRoom: (roomId: string) => void;
-  /** The built-in Central, Pinned and Active now groups' folds: the desktop's own flags, on this device. */
-  centralCollapsed: boolean;
-  onToggleCentral: () => void;
-  recentCollapsed: boolean;
-  onToggleRecent: () => void;
-  /** The sessions put down from Active now today (Nov 24 2026): the header's Put back chip lists them. */
-  recentPutDown: readonly Session[];
-  pinnedCollapsed: boolean;
-  onTogglePinned: () => void;
-  /** Dec 19 2026 (plan D7): Pinned and Active now list their copies under room rows, each row folding on this device
-   *  (`pinned:<key>` / `recent:<key>`, the desktop rail's keys), and Active now's order switch. */
-  roomList: readonly Room[];
-  frameFolds: ReadonlySet<string>;
-  onToggleFrameFold: (key: string) => void;
-  recentOrder: RecentOrder;
-  onToggleRecentOrder: () => void;
-  onRoomMenu: (roomId: string) => void;
-  onRoomGripDown: (e: PointerEvent, roomId: string) => void;
-  /** The room being reordered, and how far each passed room slides aside. */
-  liftedRoomId: string | null;
-  roomShifts: ReadonlyMap<string, number>;
-  registerRoomEl: (roomId: string, el: HTMLElement | null) => void;
-  registerGroup: (key: string, roomId: string | null, el: HTMLElement | null) => void;
-  gripFor: (sessionId: string, fromRoomId: string | null) => GripHandlers;
-  sessionDrag: SessionDrag | null;
-}
-
-/** What a group grouped by project adds (Nov 4 2026): folding and the drag, both this phone's. */
-interface ProjectFrames {
-  collapsed: ReadonlySet<string>;
-  onToggle: (projectKey: string) => void;
-  onGripDown: (e: PointerEvent, projectKey: string) => void;
-  /** The project being reordered, and how far each passed project slides aside. */
-  liftedKey: string | null;
-  shifts: ReadonlyMap<string, number>;
-  registerEl: (projectKey: string, el: HTMLElement | null) => void;
-}
-
-interface GroupProps {
-  group: SessionGroup;
-  /** The Idle section may fold (not while a search lists every match). */
-  foldable: boolean;
-  groupBy: SessionsGroupBy;
-  now: number;
-  folded: boolean;
-  onToggleFold: () => void;
-  /** `inRecent`: the row is Active now's copy, which alone offers Put down (as on the desktop). */
-  rowProps: (session: Session, inRecent: boolean) => { swipeActions: SwipeAction[]; menuItems: ContextMenuItem[]; alerting: boolean };
-  onOpen: (session: Session) => void;
-  /** Set when grouped by room. */
-  rooms?: RoomGrouping;
-  /** Set when grouped by project. */
-  projects?: ProjectFrames;
-  /** A project group's ＋: a new session in its folder, as the desktop's project frames offer. */
-  onNewHere?: (dir: string) => void;
-}
-
 /** "Move up / down in Pinned" for a pinned row, leaving out a step past either end. */
 function pinnedStepItems(
   sessions: Iterable<Session>,
@@ -242,146 +180,6 @@ function pinnedStepItems(
     const order = pinnedMoveOrder(list, id, step);
     return order ? [{ id: itemId, label, onSelect: () => setPinnedOrder(order) }] : [];
   });
-}
-
-function GroupSection({ group, foldable, groupBy, now, folded, onToggleFold, rowProps, onOpen, rooms, projects, onNewHere }: GroupProps) {
-  const count = group.sessions.length;
-  const roomId = group.room?.id ?? null;
-  const projectKey = projects ? group.projectKey ?? null : null;
-  // Central, Pinned and Recent (By room) list sessions that are also in their rooms: never a
-  // drop target (their null room would read as "No room") and their copies have no grip.
-  const builtin = group.kind === 'central' || group.kind === 'recent' || group.kind === 'pinned';
-  const frameFolded = group.kind === 'central' ? !!rooms?.centralCollapsed
-    : group.kind === 'recent' ? !!rooms?.recentCollapsed
-    : group.kind === 'pinned' ? !!rooms?.pinnedCollapsed
-    : projectKey ? !!projects?.collapsed.has(projectKey)
-    : !!(rooms && roomId && rooms.collapsed.has(roomId));
-  const groupRef = useCallback((el: HTMLDivElement | null) => {
-    if (projectKey) projects?.registerEl(projectKey, el);
-    if (!rooms || builtin) return;
-    rooms.registerGroup(group.key, roomId, el);
-    if (roomId) rooms.registerRoomEl(roomId, el);
-  }, [rooms, projects, builtin, group.key, roomId, projectKey]);
-  // The header sits outside the list's region, so the region is named by the
-  // group alone ("Needs you"), not by its buttons too.
-  const header = rooms && group.kind === 'central' ? (
-    <CentralGroupHeader count={count} collapsed={frameFolded} onToggle={rooms.onToggleCentral} />
-  ) : rooms && group.kind === 'pinned' ? (
-    <PinnedGroupHeader count={count} collapsed={frameFolded} onToggle={rooms.onTogglePinned} />
-  ) : rooms && group.kind === 'recent' ? (
-    <RecentGroupHeader
-      count={count}
-      collapsed={frameFolded}
-      onToggle={rooms.onToggleRecent}
-      order={{ value: rooms.recentOrder, onToggle: rooms.onToggleRecentOrder }}
-      putDown={rooms.recentPutDown}
-    />
-  ) : rooms && group.room ? (
-    <RoomGroupHeader
-      room={group.room}
-      title={group.title}
-      count={group.subtreeCount ?? count}
-      color={group.color}
-      collapsed={frameFolded}
-      onToggle={rooms.onToggleRoom}
-      onMenu={rooms.onRoomMenu}
-      onGripDown={group.sub ? undefined : rooms.onRoomGripDown}
-    />
-  ) : projects && projectKey ? (
-    <ProjectGroupHeader
-      projectKey={projectKey}
-      title={group.title}
-      count={count}
-      color={group.color}
-      collapsed={frameFolded}
-      onToggle={projects.onToggle}
-      onGripDown={projects.onGripDown}
-      onNew={group.launchPath && group.local !== false && onNewHere ? () => onNewHere(group.launchPath!) : undefined}
-    />
-  ) : (
-    <div className={styles.groupHeader}>
-      <h2 className={styles.groupTitle}>{group.title} · {count}</h2>
-      {foldable && (
-        <button type="button" className={styles.groupAction} onClick={onToggleFold} aria-expanded={!folded}>
-          {folded ? `Show ${count}` : 'Hide'}
-        </button>
-      )}
-    </div>
-  );
-  // A sub-room folds away with any room above it on this phone (Dec 14 2026; any depth, Dec 17).
-  if (group.sub && rooms && (group.ancestorIds ?? (group.room?.parentId ? [group.room.parentId] : [])).some((id) => rooms.collapsed.has(id))) return null;
-  const drag = builtin ? null : rooms?.sessionDrag ?? null;
-  const frameId = roomId ?? projectKey;
-  const frameShift = frameId ? (rooms?.roomShifts ?? projects?.shifts)?.get(frameId) : undefined;
-  const lifted = frameId !== null && (rooms?.liftedRoomId ?? projects?.liftedKey) === frameId;
-  return (
-    <div
-      ref={groupRef}
-      className={`${styles.group} ${rooms || projects ? roomStyles.roomGroup : ''}${builtin ? ` ${roomStyles.recentGroup}` : ''}${group.sub ? ` ${roomStyles.subRoomGroup}` : ''}`}
-      data-room-lifted={lifted ? '' : undefined}
-      data-folded={frameFolded ? '' : undefined}
-      data-drop-target={drag && drag.overRoomId === roomId && drag.fromRoomId !== roomId ? '' : undefined}
-      style={frameShift || group.sub ? ({
-        ...(frameShift ? { '--room-shift': `${frameShift}px` } : {}),
-        ...(group.sub ? { '--room-depth': Math.min(group.depth ?? 1, 3) } : {}),
-      } as CSSProperties) : undefined}
-      data-testid={rooms ? `room-group-${builtin ? group.kind : roomId ?? 'none'}` : projectKey ? `project-group-${projectKey}` : undefined}
-    >
-      {header}
-      {frameFolded ? null : (
-      <ListSection label={group.title} className={styles.groupList}>
-      {count === 0 && rooms && group.kind === 'recent' ? (
-        <li className={roomStyles.emptyRoom}>All put down for today.</li>
-      ) : count === 0 && rooms ? (
-        <li className={roomStyles.emptyRoom}>No sessions. Hold a session’s ≡ and drop it here.</li>
-      ) : folded ? (
-        <li className={styles.foldedNote}>
-          <button type="button" className={styles.foldedButton} onClick={onToggleFold} aria-expanded={false}>
-            {count} idle sessions folded · Show them
-          </button>
-        </li>
-      ) : (() => {
-        const rowFor = (s: Session) => (
-          <SessionListRow
-            key={s.sessionId}
-            session={s}
-            now={now}
-            hideRoom={groupBy === 'room' && !builtin}
-            hideProject={groupBy === 'project'}
-            onOpen={onOpen}
-            grip={builtin ? undefined : rooms?.gripFor(s.sessionId, roomId)}
-            dragY={drag?.sessionId === s.sessionId ? drag.dy : undefined}
-            {...rowProps(s, group.kind === 'recent')}
-          />
-        );
-        if (!rooms || (group.kind !== 'pinned')) return group.sessions.map(rowFor);
-        // Dec 19 2026 (plan D7): under their room rows, as the desktop rail's PINNED can be.
-        const frame = group.kind;
-        const rows = groupByRoom(group.sessions, rooms.roomList);
-        return foldGroups(rows, (key) => rooms.frameFolds.has(`${frame}:${key}`)).map((g) => (
-          <Fragment key={g.key}>
-            <li className={roomStyles.frameRoomRow} data-depth={g.depth || undefined}>
-              <button
-                type="button"
-                className={roomStyles.frameRoomButton}
-                aria-expanded={!g.folded}
-                aria-label={`${g.folded ? 'Show' : 'Fold'} ${g.label} in ${group.title}, ${g.total}`}
-                onClick={() => rooms.onToggleFrameFold(`${frame}:${g.key}`)}
-              >
-                <span aria-hidden="true">{g.folded ? '▸' : '▾'}</span>
-                <span className={roomStyles.frameRoomDot} style={g.color ? ({ '--room-color': g.color } as CSSProperties) : undefined} data-hollow={g.room ? undefined : ''} aria-hidden="true" />
-                <span className={roomStyles.frameRoomName}>{g.label}</span>
-                {g.folded && <span className={roomStyles.frameRoomCount}>{g.total}</span>}
-              </button>
-            </li>
-            {!g.folded && g.sessions.map(rowFor)}
-          </Fragment>
-        ));
-      })()}
-      </ListSection>
-      )}
-    </div>
-  );
 }
 
 // ---------------------------------------------------------------------------
@@ -420,7 +218,7 @@ export default function SessionsScreen() {
   // Rooms first, as the desktop's strip opens, when the Mac has any (Oct 20 2026: a phone that
   // opened on Status hid its rooms and their management behind the half-visible "By status" chip).
   const groupBy: SessionsGroupBy = groupChoice ?? (rooms.length > 0 ? 'room' : 'status');
-  const [groupSheet, setGroupSheet] = useState(false);
+  const [viewSheet, setViewSheet] = useState(false);
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [idleOpen, setIdleOpen] = useState(false);
@@ -437,7 +235,6 @@ export default function SessionsScreen() {
   const isHost = useIsHostDevice();
   const isRoomWriter = useIsRoomWriter();
   const { collapsed: collapsedRooms, toggle: toggleRoom } = useCollapsedRooms(rooms);
-  const roomsListed = useMemo(() => roomsInListOrder(rooms), [rooms]);
   const centralCollapsed = useUiStore((s) => s.centralRoomCollapsed);
   const toggleCentral = useUiStore((s) => s.toggleCentralRoomCollapsed);
   const recentCollapsed = useUiStore((s) => s.recentRoomCollapsed);
@@ -446,8 +243,6 @@ export default function SessionsScreen() {
   const togglePinned = useUiStore((s) => s.togglePinnedRoomCollapsed);
   const recentOrder = useUiStore((s) => s.recentRoomOrder);
   const toggleRecentOrder = useUiStore((s) => s.toggleRecentRoomOrder);
-  const frameGroupFolds = useUiStore((s) => s.frameGroupFolds);
-  const toggleFrameGroupFold = useUiStore((s) => s.toggleFrameGroupFold);
   // By project: the desktop frames' own fold flag, on this device, like the built-in groups above.
   const collapsedProjects = useUiStore((s) => s.collapsedProjects);
   const toggleProject = useUiStore((s) => s.toggleProjectCollapsed);
@@ -469,34 +264,67 @@ export default function SessionsScreen() {
   // Put down (Nov 24 2026): this device's list, the desktop's rules (recentPutDown.ts); the clock brings them back at midnight.
   const putDownState = useRecentPutDownStore((st) => st.putDown);
   const putDownIds = useMemo(() => putDownToday(putDownState, now), [putDownState, now]);
+  // The rooms and projects this phone shows (Dec 25 2026, the View sheet): everything below lists only these.
+  const roomIds = useUiStore((s) => s.selectedRoomIds);
+  const projectKeys = useUiStore((s) => s.selectedProjectKeys);
+  const allLive = useMemo(() => [...sessions.values()].filter((s) => s.status !== 'ended' && !s.isFloating), [sessions]);
+  const { sessions: listed, active: narrowed } = useMemo(
+    () => narrowSessions(allLive, rooms, roomIds, projectKeys),
+    [allLive, rooms, roomIds, projectKeys],
+  );
   const recentPutDown = useMemo(
     () => putDownIds.flatMap((id) => {
-      const s = sessions.get(id);
-      return s && !s.isFloating && isActiveNow(s) ? [s] : [];
+      const s = listed.find((l) => l.sessionId === id);
+      return s && isActiveNow(s) ? [s] : [];
     }),
-    [putDownIds, sessions],
+    [putDownIds, listed],
+  );
+  const showAll = useCallback(() => {
+    useUiStore.getState().clearRoomFilter();
+    useUiStore.getState().clearProjectFilter();
+  }, []);
+  const narrowedTo = useMemo(
+    () => (narrowed ? railFilterNames(roomTagChips(rooms, allLive, roomIds), projectTagChips(allLive, projectKeys)).join(', ') : ''),
+    [narrowed, rooms, allLive, roomIds, projectKeys],
   );
   const groups = useMemo(
-    () => groupSessions({ sessions: sessions.values(), groupBy, filter, query, rooms, reads, now, showCentral, projectOrder, recentOrder, putDown: putDownIds }),
-    [sessions, groupBy, filter, query, rooms, reads, now, showCentral, projectOrder, recentOrder, putDownIds],
+    () => groupSessions({ sessions: listed, groupBy, filter, query, rooms, reads, now, showCentral, projectOrder, recentOrder, putDown: putDownIds, hideEmptyRooms: narrowed }),
+    [listed, narrowed, groupBy, filter, query, rooms, reads, now, showCentral, projectOrder, recentOrder, putDownIds],
   );
   // What the live sessions said and did, for a search (the desktop's ⇧⌘F search, Oct 20 2026).
   const contentHits = useMemo(() => {
     if (!query.trim()) return [];
-    const live = [...sessions.values()].filter((s) => s.status !== 'ended' && !s.isFloating);
-    return searchSessionContent(live, query, CONTENT_HITS_SHOWN);
-  }, [sessions, query]);
+    return searchSessionContent(listed, query, CONTENT_HITS_SHOWN);
+  }, [listed, query]);
   const counts = useMemo(() => ({
-    all: filterCount(sessions.values(), 'all'),
-    'needs-you': filterCount(sessions.values(), 'needs-you'),
-    working: filterCount(sessions.values(), 'working'),
-  }), [sessions]);
+    all: filterCount(listed, 'all'),
+    'needs-you': filterCount(listed, 'needs-you'),
+    working: filterCount(listed, 'working'),
+  }), [listed]);
+
+  // How the rows are drawn (Dec 25 2026): this phone's View choices, the calls it holds, what stays a row.
+  const twoLine = usePhoneListViewStore((s) => s.twoLine);
+  const quietChips = usePhoneListViewStore((s) => s.quietChips);
+  const setArranging = usePhoneListViewStore((s) => s.setArranging);
+  const arranging = usePhoneListViewStore((s) => s.arranging) && groupBy === 'room';
+  const { isTop } = useScreenSlot();
+  const called = useCalledSessions(isTop);
+  const beside = useOpenSessionBeside();
+  const queues = useQueueStore((s) => s.queues);
+  const quiet = useMemo<QuietContext | null>(() => {
+    if (!quietChips || arranging || groupBy === 'activity' || query.trim()) return null;
+    return {
+      currentId: beside,
+      attentionIds: new Set(listed.filter((s) => isUnreadFinish(s, reads) || called.has(s.sessionId)).map((s) => s.sessionId)),
+      queuedIds: new Set([...queues].flatMap(([id, items]) => (items.length > 0 ? [id] : []))),
+    };
+  }, [quietChips, arranging, groupBy, query, beside, listed, reads, called, queues]);
 
   const blocker = !connected ? 'Reconnecting to your Mac…' : null;
   const closeNew = useCallback(() => setNewOpen(false), []);
   const openNew = useCallback(() => { setNewDir(null); setNewOpen(true); }, []);
   const openNewHere = useCallback((dir: string) => { setNewDir(dir); setNewOpen(true); }, []);
-  const closeGroupSheet = useCallback(() => setGroupSheet(false), []);
+  const closeViewSheet = useCallback(() => setViewSheet(false), []);
   const closeRoomMenu = useCallback(() => setRoomMenuId(null), []);
   const closeManageRooms = useCallback(() => setManageRooms(false), []);
   const openSheet = useCallback((id: string, kind: SessionSheetKind) => {
@@ -582,8 +410,8 @@ export default function SessionsScreen() {
     // Alert on (Nov 24 2026): the desktop card's ring, by the same rule; the list is never "the open card". Whether it
     // glows is its alert level's (Nov 25 2026, lib/sessionAlertLevel.ts).
     const alerting = isAlerting(s, { isCurrent: false, finishedUnseen: unread, glow: sessionAlertOf(s).outputs.glow });
-    return { swipeActions, menuItems, alerting };
-  }, [reads, markRead, setNotifications, setPinned, setPinnedOrder, sessions, openSheet, copy, putDownSession, peekItems]);
+    return { swipeActions, menuItems, alerting, calling: called.has(id) };
+  }, [reads, called, markRead, setNotifications, setPinned, setPinnedOrder, sessions, openSheet, copy, putDownSession, peekItems]);
 
   const pull = usePullToRefresh<HTMLDivElement>(refreshOrSay);
   const pullHost = useRef<HTMLDivElement>(null);
@@ -662,9 +490,6 @@ export default function SessionsScreen() {
     recentPutDown,
     pinnedCollapsed,
     onTogglePinned: togglePinned,
-    roomList: roomsListed,
-    frameFolds: frameGroupFolds,
-    onToggleFrameFold: toggleFrameGroupFold,
     recentOrder,
     onToggleRecentOrder: toggleRecentOrder,
     onToggleRoom: toggleRoom,
@@ -674,9 +499,10 @@ export default function SessionsScreen() {
     roomShifts: frameDrag.shifts,
     registerRoomEl: registerFrameEl,
     registerGroup: sessionDrag.registerGroup,
+    arranging,
     gripFor: sessionDrag.gripFor,
     sessionDrag: sessionDrag.drag,
-  } : undefined), [byRoom, collapsedRooms, centralCollapsed, toggleCentral, recentCollapsed, toggleRecent, recentPutDown, pinnedCollapsed, togglePinned, roomsListed, frameGroupFolds, toggleFrameGroupFold, recentOrder, toggleRecentOrder, toggleRoom, frameDrag.onPointerDown, frameDrag.draggingId, frameDrag.shifts,
+  } : undefined), [byRoom, arranging, collapsedRooms, centralCollapsed, toggleCentral, recentCollapsed, toggleRecent, recentPutDown, pinnedCollapsed, togglePinned, recentOrder, toggleRecentOrder, toggleRoom, frameDrag.onPointerDown, frameDrag.draggingId, frameDrag.shifts,
     registerFrameEl, sessionDrag.registerGroup, sessionDrag.gripFor, sessionDrag.drag]);
 
   const projectFrames = useMemo<ProjectFrames | undefined>(() => (byProject ? {
@@ -756,7 +582,7 @@ export default function SessionsScreen() {
         />
       </KeptSessionsList>
     );
-  } else if (counts.all === 0) {
+  } else if (allLive.length === 0) {
     body = (
       <EmptyState
         icon={<SessionsTabIcon />}
@@ -770,16 +596,16 @@ export default function SessionsScreen() {
   } else if (groups.length === 0 && contentHits.length === 0) {
     body = (
       <EmptyState
-        title={query ? `Nothing matches “${query}”` : filter === 'needs-you' ? 'Nothing needs you' : 'Nothing is working right now'}
+        title={query ? `Nothing matches “${query}”` : counts.all === 0 ? 'Nothing in the rooms and projects shown' : filter === 'needs-you' ? 'Nothing needs you' : 'Nothing is working right now'}
         message={query ? 'Search looks at names, projects and remarks, and at what each session said and did.' : undefined}
-        action={<Button onClick={() => { setQuery(''); setFilter('all'); }}>Show all sessions</Button>}
+        action={<Button onClick={() => { setQuery(''); setFilter('all'); showAll(); }}>{narrowed ? 'Show all' : 'Show all sessions'}</Button>}
       />
     );
   } else {
     body = groups.map((g) => {
       const foldable = g.section === 'idle' && g.sessions.length > IDLE_FOLD_AT && !query;
       return (
-      <GroupSection
+      <SessionGroupSection
         key={g.key}
         group={g}
         foldable={foldable}
@@ -791,6 +617,8 @@ export default function SessionsScreen() {
         onOpen={open}
         rooms={roomGrouping}
         projects={projectFrames}
+        twoLine={twoLine}
+        quiet={quiet}
         onNewHere={openNewHere}
       />
       );
@@ -853,7 +681,7 @@ export default function SessionsScreen() {
             </Button>
           </div>
         )}
-        {snapshotReceived && counts.all > 0 && (
+        {snapshotReceived && allLive.length > 0 && (
           <div className={styles.chipsBar}>
             <div ref={chipsRef} className={styles.chips} data-more={moreChips ? '' : undefined} role="group" aria-label="Show">
               {SESSIONS_FILTERS.map((f) => (
@@ -862,9 +690,24 @@ export default function SessionsScreen() {
             </div>
             {/* Outside the scrolling filters (Oct 20 2026), so a narrow phone never cuts it off. */}
             <Chip
-              label={GROUP_BY_OPTIONS.find((o) => o.value === groupBy)?.chip ?? 'Group'}
-              onClick={() => setGroupSheet(true)}
+              label="View"
+              icon={<ViewIcon width={14} height={14} />}
+              ariaLabel={`View: ${GROUP_BY_OPTIONS.find((o) => o.value === groupBy)?.chip.toLowerCase()}${narrowed ? ', filtered' : ''}`}
+              selected={narrowed || undefined}
+              onClick={() => setViewSheet(true)}
             />
+          </div>
+        )}
+        {snapshotReceived && arranging && (
+          <div className={viewStyles.line} role="status">
+            <p className={viewStyles.lineText}>Hold a session’s ≡ and drag it to a room</p>
+            <button type="button" className={viewStyles.lineAction} onClick={() => setArranging(false)}>Done</button>
+          </div>
+        )}
+        {snapshotReceived && narrowed && allLive.length > 0 && (
+          <div className={viewStyles.line} role="status">
+            <p className={viewStyles.lineText}>Showing {narrowedTo} only</p>
+            <button type="button" className={viewStyles.lineAction} onClick={showAll}>Show all</button>
           </div>
         )}
         {body}
@@ -883,22 +726,7 @@ export default function SessionsScreen() {
         onOpenInfo={sheetFor ? () => push(infoPath(sheetFor)) : undefined}
         onOpenTerminal={sheetFor ? () => openSessionTerminal(sheetFor) : undefined}
       />
-      <Sheet open={groupSheet} onClose={closeGroupSheet} title="Group sessions by" detents={FIT} testId="group-by-sheet">
-        <ListSection label="Group by" footer="Rooms follow your Mac’s order. Projects go A to Z until you drag them on this phone.">
-          {GROUP_BY_OPTIONS.map((o) => (
-            <ListRow
-              key={o.value}
-              title={o.label}
-              value={groupBy === o.value ? 'Selected' : undefined}
-              ariaLabel={`${o.label}${groupBy === o.value ? ', selected' : ''}`}
-              onClick={() => {
-                setGroupBy(o.value);
-                setGroupSheet(false);
-              }}
-            />
-          ))}
-        </ListSection>
-      </Sheet>
+      <SessionViewSheet open={viewSheet} onClose={closeViewSheet} groupBy={groupBy} onGroupBy={setGroupBy} sessions={allLive} projectOrder={projectOrder} />
       <RoomGroupSheets menuRoomId={roomMenuId} onCloseMenu={closeRoomMenu} visibleRoomIds={visibleRoomIds} remote={!isHost} />
       <ManageRoomsSheet open={manageRooms} onClose={closeManageRooms} />
       {pickCentral && <VoiceCentralSheet open onClose={() => setPickCentral(false)} />}

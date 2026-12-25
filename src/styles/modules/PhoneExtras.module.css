@@ -476,3 +476,14 @@
   .floatFab { transition: none; }
   .floatFabLive { animation: none; }
 }
+
+/* A note on the phone: the lists' own card, its text in full colour (Dec 25 2026). */
+.noteCard.noteCard {
+  padding: var(--ph-space-2) var(--ph-space-4) var(--ph-space-3);
+  border: 0;
+  border-radius: var(--ph-radius-card);
+  background: var(--ph-surface);
+}
+
+.noteCard.noteCard :is(p, li) { color: var(--ph-text); }
+.noteCard.noteCard .noteBtn { opacity: 1; }

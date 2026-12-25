@@ -20,6 +20,9 @@ export interface HookPayloadBase {
   // Process info (added by jq enrichment)
   claude_pid?: number;
   model?: string;
+  /** OpenCode: the session's model as `provider/id`, and its variant (hooks/opencode-plugin). */
+  model_ref?: string;
+  model_effort?: string;
   /** AI CLI family that emitted the hook; distinct from Codex's SessionStart source. */
   cli_source?: string;
   codex_event?: string | null;

@@ -325,6 +325,15 @@
   transition: background-color var(--ph-motion-fast) ease;
 }
 
+/* Two lines (Dec 25 2026): the title and the line that matters, with the room beside it. */
+.row[data-two-line] {
+  align-items: center;
+  min-height: var(--ph-row);
+  padding: var(--ph-space-2) var(--ph-space-3) var(--ph-space-2) var(--ph-space-4);
+}
+
+.row[data-two-line] .avatar { margin-top: 0; }
+
 @media (hover: hover) {
   .row:hover { background: color-mix(in srgb, var(--ph-surface) 90%, var(--ph-text)); }
 }
@@ -432,6 +441,15 @@
   color: var(--ph-status-question);
 }
 
+/* This device is on a call with the session (Dec 25 2026); the row's spoken label says so. */
+.calling {
+  display: inline-flex;
+  flex: none;
+  align-self: center;
+  margin-right: -3px;
+  color: var(--ph-status-finished);
+}
+
 /* Prompts waiting in this session's queue (Oct 21 2026). The row's spoken label
    carries the count, so the pill itself is aria-hidden. */
 .queueCount {
@@ -459,6 +477,41 @@
   overflow-wrap: anywhere;
   -webkit-line-clamp: 1;
   -webkit-box-orient: vertical;
+}
+
+.second {
+  display: flex;
+  align-items: center;
+  gap: var(--ph-space-2);
+  min-width: 0;
+}
+
+.second .line { flex: 1; min-width: 0; }
+
+.roomMark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  max-width: 40%;
+  font-size: var(--ph-size-caption);
+  line-height: var(--ph-line-caption);
+  color: var(--ph-text-secondary);
+}
+
+.roomDot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+  background: var(--room-color, var(--ph-accent));
+}
+
+.roomName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .meta {
