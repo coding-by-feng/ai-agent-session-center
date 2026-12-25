@@ -11,6 +11,14 @@ vi.mock('@/lib/queueAppend', () => ({ appendPromptToQueue: (...a: unknown[]) => 
 const openSessionPanel = vi.fn();
 vi.mock('@/lib/liveSession', () => ({ openSessionPanel: (id: string) => openSessionPanel(id) }));
 
+const fetchCatalog = vi.fn();
+const startScan = vi.fn();
+vi.mock('@/lib/resourcesApi', () => ({
+  fetchCatalog: (...a: unknown[]) => fetchCatalog(...a),
+  startScan: (...a: unknown[]) => startScan(...a),
+  readExtraRoots: () => ['/extra'],
+}));
+
 import SkillSuitesDialog, { SkillSuitesList } from './SkillSuitesDialog';
 import { SKILL_SUITES_MODAL } from '@/lib/skillSuites';
 import { useUiStore } from '@/stores/uiStore';
@@ -45,6 +53,8 @@ beforeEach(() => {
   launchInProjectGroup.mockReset();
   appendPromptToQueue.mockClear();
   openSessionPanel.mockClear();
+  fetchCatalog.mockReset().mockRejectedValue(new Error('offline'));
+  startScan.mockReset().mockResolvedValue({ state: 'scanning' });
   useUiStore.setState({ activeModal: SKILL_SUITES_MODAL });
 });
 afterEach(() => useUiStore.setState({ activeModal: null }));
@@ -122,5 +132,103 @@ describe('SkillSuitesDialog', () => {
   it('one industry only: no chips', () => {
     render(<SkillSuitesDialog suites={suites} />);
     expect(screen.queryByRole('group', { name: 'Industry' })).toBeNull();
+  });
+});
+
+// Dec 25 2026: what the person already has.
+describe('SkillSuitesDialog, installed skills', () => {
+  const skill = (name: string, agent = 'claude') => ({ type: 'skill', scope: 'global', agent, name, findingCodes: [] });
+  const catalog = (resources: unknown[], over = {}) => ({ state: 'ready', scannedAt: 1, resources, ...over });
+  async function show(resources: unknown[], list = suites) {
+    fetchCatalog.mockResolvedValue(catalog(resources));
+    render(<SkillSuitesDialog suites={list} />);
+    await act(async () => {});
+  }
+  const names = () => Array.from(document.querySelectorAll('li button')).map((b) => b.textContent);
+
+  it('has none: numbered buttons, no installed line', async () => {
+    await show([]);
+    expect(screen.getByText('2 skills')).toBeInTheDocument();
+    expect(names()).toEqual(['Add 2 to Claude', 'Add 2 to Codex', 'Preview']);
+    expect(screen.queryByText(/ has /)).toBeNull();
+  });
+
+  it('has some: says how many; the question and the prompt cover only the missing ones', async () => {
+    launchInProjectGroup.mockResolvedValue({ ok: true, terminalId: 'term-5' });
+    await show([skill('humanize'), skill('humanize', 'shared')]);
+    expect(screen.getByText('Claude has 1 · Codex has 1')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add 1 to Claude' }));
+    expect(screen.getByRole('group', { name: 'Add Writing' })).toHaveTextContent('to install 1 skill? You already have the other 1. You see each step');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Start' })); });
+    const prompt = (appendPromptToQueue.mock.calls[0] as unknown[])[1] as string;
+    expect(prompt).toContain('- grammar: ');
+    expect(prompt).not.toContain('- humanize: ');
+  });
+
+  it('one agent has them all: only the other’s button, as the main one', async () => {
+    await show([skill('humanize'), skill('grammar')]);
+    expect(screen.getByText('✓ Claude has all 2')).toBeInTheDocument();
+    expect(names()).toEqual(['Add 2 to Codex', 'Preview']);
+  });
+
+  it('both have them all: says so, no Add; Preview ticks each skill by agent', async () => {
+    await show(['claude', 'codex'].flatMap((a) => [skill('humanize', a), skill('grammar', a)]));
+    expect(screen.getByText('✓ Installed for both')).toBeInTheDocument();
+    expect(names()).toEqual(['Preview']);
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(screen.getAllByText('✓ Claude, Codex')).toHaveLength(2);
+  });
+
+  it('a suite for one agent keeps its name, and its button only a number', async () => {
+    await show([], [many[1]]);
+    expect(screen.getByText('1 skill · Claude')).toBeInTheDocument();
+    expect(names()).toEqual(['Add 1', 'Preview']);
+  });
+
+  it('the check fails: the buttons it always had', async () => {
+    render(<SkillSuitesDialog suites={suites} />);
+    await act(async () => {});
+    expect(names()).toEqual(['Add with Claude', 'Add with Codex', 'Preview']);
+  });
+
+  it('shows the last scan at once, then reads the skills again, so one just installed counts', async () => {
+    vi.useFakeTimers();
+    try {
+      fetchCatalog
+        .mockResolvedValueOnce(catalog([]))
+        .mockResolvedValueOnce(catalog([], { state: 'scanning' }))
+        .mockResolvedValue(catalog([skill('humanize'), skill('grammar')]));
+      render(<SkillSuitesDialog suites={suites} />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      expect(startScan).toHaveBeenCalledTimes(1);
+      expect(startScan.mock.calls[0][0]).toEqual(['/extra']);
+      expect(names()).toContain('Add 2 to Claude');
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+      expect(screen.getByText('✓ Claude has all 2')).toBeInTheDocument();
+      expect(startScan).toHaveBeenCalledTimes(1);
+      const calls = fetchCatalog.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(fetchCatalog).toHaveBeenCalledTimes(calls);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a search with no match, then cleared, does not read the skills again', async () => {
+    await show([skill('humanize')]);
+    const search = screen.getByRole('textbox', { name: 'Search suites' });
+    fireEvent.change(search, { target: { value: 'zzz' } });
+    expect(screen.getByText('No suite matches.')).toBeInTheDocument();
+    fireEvent.change(search, { target: { value: '' } });
+    await act(async () => {});
+    expect(screen.getByText('Claude has 1')).toBeInTheDocument();
+    expect(startScan).toHaveBeenCalledTimes(1);
+  });
+
+  it('a scan that failed, is not an answer', async () => {
+    fetchCatalog.mockResolvedValue(catalog([], { state: 'error' }));
+    render(<SkillSuitesDialog suites={suites} />);
+    await act(async () => {});
+    expect(names()).toContain('Add with Claude');
   });
 });

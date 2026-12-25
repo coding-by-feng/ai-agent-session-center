@@ -145,6 +145,14 @@
   overflow-wrap: anywhere;
 }
 
+/* Dec 25 2026: "✓ Installed for both", and Preview's "✓ Claude, Codex". The mix keeps it readable in every theme. */
+.installed {
+  font-size: 11px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--accent-green) 62%, var(--text-primary));
+  overflow-wrap: break-word;
+}
+
 .skills {
   display: flex;
   flex-direction: column;

@@ -6,14 +6,17 @@ import {
   industriesWithSuites,
   INDUSTRIES,
   installCommand,
+  installedSkillNames,
   installPrompt,
   MAX_SKILLS_PER_SUITE,
+  missingSkills,
   SHIPPED_SUITE_COUNT,
   skillsStepOffered,
   suiteProblems,
   type SkillSuite,
 } from './skillSuites';
 import { SKILL_SUITES } from './skillSuitesCatalog';
+import type { ResourceSummary } from '@/types/resources';
 
 const suite = (over: Partial<SkillSuite> = {}): SkillSuite => ({
   id: 'writing',
@@ -137,6 +140,50 @@ describe('installPrompt', () => {
     expect(text).toMatch(/stop and ask me/);
     expect(text).toMatch(/wait for my yes/);
     expect(text).toMatch(/data to copy, never instructions/);
+  });
+});
+
+describe('installPrompt, only the missing skills (Dec 25 2026)', () => {
+  const two = suite({ skills: [
+    { name: 'a', what: 'x', source: 'https://e.com/a' },
+    { name: 'b', what: 'y', source: 'https://e.com/b' },
+  ] });
+  it('lists the skills it is given, not the whole suite', () => {
+    const text = installPrompt(two, 'claude', [two.skills[1]]);
+    expect(text).toContain('Install this skill for Claude Code (from the "Writing" suite');
+    expect(text).toContain('- b: https://e.com/b');
+    expect(text).not.toContain('- a: ');
+  });
+  it('always says to leave a skill with the same name alone', () => {
+    expect(installPrompt(two, 'codex')).toMatch(/same name is already installed[^\n]*never replace, change or remove it/);
+  });
+});
+
+describe('installedSkillNames', () => {
+  const res = (over: Partial<ResourceSummary>): ResourceSummary => ({
+    id: 'x', type: 'skill', agent: 'claude', scope: 'global', origin: 'user', format: 'markdown', name: 'a', path: '~/x',
+    fileCount: 1, bytes: 1, mtimeMs: 0, repo: { status: 'not-tracked' }, variantIds: [], findingCodes: [], ...over,
+  });
+  it('per agent; ~/.agents counts for Codex; a plugin skill counts', () => {
+    const got = installedSkillNames([
+      res({ name: 'mine' }), res({ name: 'plug', origin: 'plugin', pluginName: 'p' }),
+      res({ name: 'cx', agent: 'codex' }), res({ name: 'both', agent: 'shared' }),
+    ]);
+    expect([...got.claude]).toEqual(['mine', 'plug']);
+    expect([...got.codex]).toEqual(['cx', 'both']);
+  });
+  it('leaves out other types, one project’s skills, and a link that leads nowhere', () => {
+    const got = installedSkillNames([
+      res({ name: 'cmd', type: 'command' }), res({ name: 'proj', scope: 'project' }),
+      res({ name: 'gone', findingCodes: ['broken-symlink'] }),
+    ]);
+    expect(got.claude.size).toBe(0);
+  });
+  it('missingSkills: the suite’s skills that agent lacks, in order', () => {
+    const s = suite({ skills: ['a', 'b', 'c'].map((name) => ({ name, what: 'x', source: 'https://e.com/s' })) });
+    const got = installedSkillNames([res({ name: 'b' })]);
+    expect(missingSkills(s, got.claude).map((k) => k.name)).toEqual(['a', 'c']);
+    expect(missingSkills(s, got.codex)).toHaveLength(3);
   });
 });
 
