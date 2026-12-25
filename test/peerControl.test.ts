@@ -16,7 +16,7 @@ import {
   type PeerLevelStore,
 } from '../server/peerControl/records.js';
 import { CENTRAL_NAME_MAX, PEER_REQUESTS_PER_MINUTE, centralNameOf, createPeerControlRouter, type PeerChannel } from '../server/peerControl/router.js';
-import { PEER_TEXT_MAX, peerSessionDetail, peerSessionRow } from '../server/peerControl/view.js';
+import { PEER_TEXT_MAX, peerSessionDetail, peerRooms, peerSessionRow } from '../server/peerControl/view.js';
 import type { Room, Session } from '../src/types/index.js';
 import { makeRoom, makeSession } from './mcp/toolHarness.js';
 
@@ -110,6 +110,32 @@ describe('what another computer is told about a session', () => {
   const rooms = [makeRoom('r1', ['s1'], 'Backend')];
 
   // Dec 19 2026: the room id, pin, Proceed, remark and dialog join the row, so another computer can act on the card.
+  // Dec 25 2026: another computer's list draws the same card and the same room frames.
+  it('says what the status mark adds: a compaction, background shells, the usage limit, asleep', () => {
+    const now = Date.now();
+    const of = (over: Partial<Session>) => peerSessionRow(makeSession('s1', { status: 'waiting', ...over }), rooms);
+    expect(of({})).toMatchObject({ busy: null, usageLimit: null, asleep: false });
+    expect(of({ compacting: { since: now } as Session['compacting'] }).busy).toBe('compacting');
+    expect(of({ backgroundTaskCount: 2, lastActivityAt: now }).busy).toBe('background');
+    expect(of({ asleepAt: now }).asleep).toBe(true);
+    expect(of({ interruption: { kind: 'usage_limit', line: 'Limit reached · resets 1:30pm', detectedAt: now } as Session['interruption'] }).usageLimit)
+      .toContain('resets 1:30pm');
+  });
+
+  it('names only the rooms its shared sessions sit in, and the rooms above them, in list order', () => {
+    const tree = [
+      { ...makeRoom('hidden', ['private'], 'Secret plans'), listOrder: 0 },
+      { ...makeRoom('it', ['s1'], 'IT'), listOrder: 1, parentId: 'lessons' },
+      { ...makeRoom('ops', ['s2'], 'Ops'), listOrder: 2, roomIndex: 1 },
+      { ...makeRoom('lessons', [], 'Lessons'), listOrder: 3, roomIndex: 0 },
+    ];
+    const out = peerRooms([makeSession('s1', {}), makeSession('s2', {})], tree);
+    expect(out.map((r) => [r.name, r.parentId])).toEqual([['IT', 'lessons'], ['Ops', null], ['Lessons', null]]);
+    expect(out[0].color).toBeNull();
+    expect(out[1].color).toBe('#4a9eff');
+    expect(JSON.stringify(out)).not.toMatch(/Secret|private|s1/);
+  });
+
   it('names its room, and leaves out every field it does not list', () => {
     const s = makeSession('s1', {
       title: 'API work',
@@ -121,7 +147,7 @@ describe('what another computer is told about a session', () => {
     expect(JSON.stringify(row)).not.toContain('hunter2');
     expect(Object.keys(row).sort()).toEqual(
       ['contextPct', 'cli', 'effort', 'handsOff', 'id', 'isCentral', 'lastActivityAt', 'model', 'needsYou', 'project', 'queueCount', 'room', 'shortId', 'status', 'title',
-        'pinned', 'proceed', 'remark', 'roomId', 'roomPath', 'request'].sort(),
+        'pinned', 'proceed', 'remark', 'roomId', 'roomPath', 'request', 'asleep', 'busy', 'usageLimit'].sort(),
     );
   });
 

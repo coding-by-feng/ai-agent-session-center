@@ -1826,6 +1826,25 @@
   animation: proceedBadgeHalo 2.4s ease-in-out infinite;
 }
 
+/* Another computer's P (Dec 25 2026): a button over the badge, beside the card's opener, so the keyboard reaches it. */
+.sessionTabProceedHit {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  z-index: 4;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+}
+.sessionTabProceedHit:hover { background: color-mix(in srgb, var(--text-primary) 12%, transparent); }
+.sessionTabProceedHit:active { background: color-mix(in srgb, var(--text-primary) 24%, transparent); }
+.sessionTabProceedHit:focus-visible { outline: 2px solid var(--accent-cyan); outline-offset: 0; }
+.switcherBarVertical .sessionTabProceedHit { top: 6px; left: 6px; right: auto; }
+
 /* A bigger hit area than the 15px dot, without moving it. */
 .sessionTabProceedBadge::after {
   content: '';
@@ -4115,14 +4134,16 @@ button.frameRoomLabel:focus-visible { outline: 2px solid var(--accent-cyan, #00e
   font: 500 12px/1.35 var(--ui-face);
   color: color-mix(in srgb, var(--robot-color) 36%, var(--text-primary));
 }
-/* Line 2 (Dec 22 2026): status · room · time. The room gives way first, the time never. */
-.railStatus { flex: none; white-space: nowrap; }
+/* Line 2 (Dec 22 2026): status · room · time. The room gives way first, then a long status ("Limit reached · resets
+   1:30pm", Dec 25 2026: it pushed the time out of the card), the time never. */
+.railStatus { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .railRoom {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  flex: 1 1 auto;
+  flex: 1 1000 auto;
   min-width: 0;
+  overflow: hidden;
   font-size: 11px;
 }
 .railRoom::before { content: '·'; color: var(--readable-secondary); }
@@ -4189,7 +4210,8 @@ button.frameRoomLabel:focus-visible { outline: 2px solid var(--accent-cyan, #00e
   .switcherBarVertical .sessionTabPutDownSlot { top: 26px; right: 4px; }
   .switcherBarVertical .sessionTabHostPutDown .sessionTabKillSlot { right: 36px; }
   .switcherBarVertical :is(.sessionTabKill, .sessionTabPutDown) { height: 20px; width: 20px; }
-  .switcherBarVertical .sessionTabCard { padding-right: 60px; }
+  /* Room for two icons only where Put down sits beside Kill; elsewhere the words get it (Dec 25 2026). */
+  .switcherBarVertical .sessionTabHostPutDown .sessionTabCard { padding-right: 60px; }
 }
 @media (pointer: coarse) {
   .switcherBarVertical .sessionTabPinSlot .sessionTabPin { width: 44px; height: 44px; }

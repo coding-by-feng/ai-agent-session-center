@@ -6,6 +6,7 @@ import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-li
 import RemoteComputerFrames from './RemoteComputerFrames';
 import { useComputerControlStore } from '@/stores/computerControlStore';
 import { useUiStore } from '@/stores/uiStore';
+import { useRemoteRailStore } from '@/stores/remoteRailStore';
 import type { RemoteFrame } from '@/lib/remoteStrip';
 
 vi.mock('@/components/ui/ToastContainer', () => ({ showToast: vi.fn() }));
@@ -30,7 +31,8 @@ beforeEach(() => {
   level = 'act';
   pinned = false;
   useComputerControlStore.setState({ byComputer: {}, errors: {} });
-  useUiStore.setState({ activeModal: null });
+  useUiStore.setState({ activeModal: null, frameGroupFolds: new Set(), sessionSortMode: 'room', cardDisplayMode: 'compact', navPosition: 'left', maximized: false, pinnedRoomFlat: true });
+  useRemoteRailStore.setState({ computerId: null, rooms: new Set(), projects: new Set(), killing: null });
   (window as unknown as { electronAPI: unknown }).electronAPI = { remotes: { open: vi.fn(), windowKey: () => Promise.resolve(KEY) } };
   fetchMock = vi.fn((url: string, init?: RequestInit) => {
     if (url === '/api/computers/studio/sessions') return json(200, { success: true, data: { level, sessions: [row({ pinned })], hidden: 0 } });
@@ -51,25 +53,26 @@ afterEach(() => {
 const posts = () => fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
 
 describe('RemoteComputerFrames — acting on another computer’s card', () => {
-  it('keeps the age inside the opener and all actions together beside it on the rail', async () => {
+  it('is the list’s own card: two lines on the rail, its buttons beside the opener', async () => {
     level = 'manage';
     pinned = true;
-    const now = Date.now();
-    const session = { ...FRAME.sessions[0], lastActivityAt: now - 23 * 60_000 };
-    render(<RemoteComputerFrames frames={[{ ...FRAME, sessions: [session] }]} vertical now={now} />);
-    const pin = await screen.findByRole('button', { name: 'Unpin API refactor on Studio' });
-    const open = screen.getByTestId('remote-card-s1');
-    const actions = screen.getByTestId('remote-actions-s1');
-    expect(open).toHaveTextContent('23m');
-    expect(open.parentElement).toBe(actions.parentElement);
-    expect(within(actions).getAllByRole('button')).toHaveLength(3);
+    render(<RemoteComputerFrames frames={[FRAME]} vertical />);
+    const pin = (await screen.findAllByRole('button', { name: 'Unpin API refactor on Studio' }))[0];
     expect(pin).toHaveAttribute('aria-pressed', 'true');
+    const open = screen.getByTestId('remote-card-s1');
+    expect(open.className).toContain('sessionTabCardCompact');
+    expect(open.querySelector('[class*="railSummary"]')).toHaveTextContent('Asks you to proceed');
+    expect(open.contains(pin)).toBe(false);
   });
 
   it('reads what that computer allows with this launch’s key, and draws Proceed and pin, not kill, at act', async () => {
     render(<RemoteComputerFrames frames={[FRAME]} />);
     expect(await screen.findByRole('button', { name: 'Pin API refactor on Studio' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Proceed API refactor on Studio' })).toBeTruthy();
+    // A real button beside the opener, so the keyboard reaches it; a second click while it asks sends nothing.
+    const proceed = screen.getByRole('button', { name: 'Proceed API refactor on Studio' });
+    fireEvent.click(proceed);
+    fireEvent.click(proceed);
+    await waitFor(() => expect(posts().map(([url]) => url)).toEqual(['/api/computers/studio/sessions/s1/proceed']));
     expect(screen.queryByRole('button', { name: 'Kill API refactor on Studio' })).toBeNull();
     expect(screen.getByTestId('remote-frame-studio')).toHaveTextContent('Allows changes');
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
@@ -92,7 +95,7 @@ describe('RemoteComputerFrames — acting on another computer’s card', () => {
     level = 'read';
     render(<RemoteComputerFrames frames={[FRAME]} />);
     await waitFor(() => expect(screen.getByTestId('remote-frame-studio')).toHaveTextContent('Watch only'));
-    expect(screen.queryByTestId('remote-actions-s1')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^(Pin|Unpin|Kill) / })).toBeNull();
   });
 
   it('kill asks first, naming the computer, and only then sends it', async () => {
@@ -111,7 +114,7 @@ describe('RemoteComputerFrames — acting on another computer’s card', () => {
     fetchMock.mockImplementation(() => json(403, { success: false, error: 'insecure' }));
     render(<RemoteComputerFrames frames={[FRAME]} />);
     await waitFor(() => expect(screen.getByTestId('remote-frame-studio')).toHaveTextContent('Watch only: needs Tailscale or HTTPS'));
-    expect(screen.queryByTestId('remote-actions-s1')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^(Pin|Unpin|Kill) / })).toBeNull();
   });
 
   it('a window without the key (a browser) never asks', async () => {
@@ -119,5 +122,24 @@ describe('RemoteComputerFrames — acting on another computer’s card', () => {
     render(<RemoteComputerFrames frames={[FRAME]} />);
     await new Promise((r) => setTimeout(r, 20));
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('watch only: the P tells, and a click on it opens the session instead of answering', async () => {
+    level = 'read';
+    render(<RemoteComputerFrames frames={[FRAME]} />);
+    fireEvent.click(await screen.findByTestId('session-tab-proceed'));
+    expect(screen.queryByRole('button', { name: /^Proceed / })).toBeNull();
+    await waitFor(() => expect(screen.getByTestId('remote-frame-studio')).toHaveTextContent('Watch only'));
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('puts a pin back when that computer refuses it', async () => {
+    const answer = fetchMock.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) =>
+      (init?.method === 'POST' ? json(403, { success: false, error: 'not-allowed' }) : answer(url, init)));
+    render(<RemoteComputerFrames frames={[FRAME]} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Pin API refactor on Studio' }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(await screen.findByRole('button', { name: 'Pin API refactor on Studio' })).toHaveAttribute('aria-pressed', 'false');
   });
 });

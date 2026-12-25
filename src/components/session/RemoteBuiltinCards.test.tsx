@@ -13,7 +13,7 @@ import { useRemoteViewStore, REMOTE_RECENT_MAX } from '@/stores/remoteViewStore'
 
 const row = (id: string, title: string, pinned: boolean) => ({
   id, title, status: 'working', cli: 'claude' as const, needsYou: false, queueCount: 0, lastActivityAt: 1,
-  pinned, proceed: false, remark: null, roomPath: null, request: null,
+  pinned, proceed: false, remark: null, roomPath: null, request: null, roomId: null, project: null, asleep: false, busy: null, usageLimit: null,
 });
 
 beforeEach(() => {

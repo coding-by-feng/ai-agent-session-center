@@ -17,7 +17,13 @@ export function startSessionDrag(e: DragEvent, sessionId: string): void {
   e.dataTransfer.effectAllowed = 'move';
 }
 
-const carriesSession = (e: DragEvent): boolean => Array.from(e.dataTransfer.types).includes(SESSION_DRAG_TYPE);
+/** Another computer's card (Dec 25 2026) carries a type of its own per computer, so only that computer's rooms take it. */
+const remoteDragType = (computerId: string): string => `${SESSION_DRAG_TYPE}-${computerId.toLowerCase()}`;
+
+export function startRemoteSessionDrag(e: DragEvent, computerId: string, sessionId: string): void {
+  e.dataTransfer.setData(remoteDragType(computerId), sessionId);
+  e.dataTransfer.effectAllowed = 'move';
+}
 
 type DropProps = Pick<HTMLAttributes<HTMLElement>, 'onDragOver' | 'onDragLeave' | 'onDrop'> & { 'data-drop-over'?: 'true' };
 
@@ -30,7 +36,6 @@ export interface SessionRoomDrop {
 
 export function useSessionRoomDrop(): SessionRoomDrop {
   const isWriter = useIsRoomWriter();
-  const [overRoomId, setOverRoomId] = useState<string | null>(null);
 
   const moveTo = useCallback((sessionId: string, roomId: string) => {
     const room = useRoomStore.getState().rooms.find((r) => r.id === roomId);
@@ -40,6 +45,17 @@ export function useSessionRoomDrop(): SessionRoomDrop {
       else showToast(outcome.message, 'error');
     });
   }, [isWriter]);
+  return useRoomDrop(SESSION_DRAG_TYPE, moveTo);
+}
+
+/** The same drop on another computer's room frames: `move` asks that computer. */
+export function useRemoteSessionRoomDrop(computerId: string, move: (sessionId: string, roomId: string) => void): SessionRoomDrop {
+  return useRoomDrop(remoteDragType(computerId), move);
+}
+
+function useRoomDrop(dragType: string, moveTo: (sessionId: string, roomId: string) => void): SessionRoomDrop {
+  const [overRoomId, setOverRoomId] = useState<string | null>(null);
+  const carriesSession = useCallback((e: DragEvent) => Array.from(e.dataTransfer.types).includes(dragType), [dragType]);
 
   const dropProps = useCallback((roomId: string): DropProps => ({
     onDragOver: (e) => {
@@ -57,10 +73,10 @@ export function useSessionRoomDrop(): SessionRoomDrop {
       if (!carriesSession(e)) return;
       e.preventDefault();
       setOverRoomId(null);
-      moveTo(e.dataTransfer.getData(SESSION_DRAG_TYPE), roomId);
+      moveTo(e.dataTransfer.getData(dragType), roomId);
     },
     ...(overRoomId === roomId ? { 'data-drop-over': 'true' as const } : {}),
-  }), [moveTo, overRoomId]);
+  }), [moveTo, overRoomId, dragType, carriesSession]);
 
   return { moveTo, dropProps };
 }

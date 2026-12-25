@@ -2,68 +2,64 @@
  * RemoteBuiltinCards — other computers' sessions inside this window's built-in frames (plan Part B, decision D2, Dec 19
  * 2026), each naming its computer. RemotePinnedCards: the ones pinned on their own computer, under Pinned here. Active
  * now draws its own with RemoteBuiltinCard (SessionSwitcher mixes them in). A click shows the session in this window's
- * panel, as its computer frame's card does.
- *
- *   PINNED ┌ ● Build fix   ┐ ┌ ● Release notes · Mac mini ┐
+ * panel, as its computer frame's card does. Since Dec 25 2026 each is the list's own card (SessionTabCard).
  *
  * Only while the strip shows every computer (its Computer filter is All); the cards come from the same reads as the
  * computer frames (computerControlStore), so nothing more is asked.
  */
-import { useMemo } from 'react';
-import { statusColor, statusLabel } from '@/lib/sessionStatusStyle';
+import { useState } from 'react';
+import type { Room } from '@/types';
+import type { RemoteSessionSummary } from '@/types/electron';
+import { remoteSession } from '@/lib/remoteSessions';
 import { useComputerControlStore } from '@/stores/computerControlStore';
 import { useRemoteChecksStore } from '@/stores/remoteChecksStore';
 import { useRemoteViewStore } from '@/stores/remoteViewStore';
+import { remoteCardHost } from './remoteCardHost';
+import SessionTabCard from './SessionTabCard';
 import { showRemoteSession } from './showRemoteSession';
-import styles from '@/styles/modules/RemoteComputerFrames.module.css';
 
-interface Card {
-  computerId: string;
-  computerName: string;
-  sessionId: string;
-  title: string;
-  status: string;
-}
-
-export default function RemotePinnedCards({ vertical = false }: { vertical?: boolean }) {
+export default function RemotePinnedCards({ isCompact = true }: { isCompact?: boolean }) {
   const byComputer = useComputerControlStore((s) => s.byComputer);
   const computers = useRemoteChecksStore((s) => s.computers);
-
-  const cards = useMemo((): Card[] => {
-    const nameOf = (id: string) => computers.find((c) => c.id === id)?.name ?? 'Another computer';
-    return Object.entries(byComputer).flatMap(([computerId, control]) =>
-      Object.values(control.rows)
-        .filter((row) => row.pinned)
-        .map((row) => ({ computerId, computerName: nameOf(computerId), sessionId: row.id, title: row.title, status: row.status })));
-  }, [byComputer, computers]);
-
-  return cards.map((card) => (
-    <RemoteBuiltinCard key={`${card.computerId}:${card.sessionId}`} card={card} kind="pinned" vertical={vertical} />
-  ));
+  return Object.entries(byComputer).flatMap(([computerId, control]) =>
+    Object.values(control.rows).filter((row) => row.pinned).map((row) => (
+      <RemoteBuiltinCard
+        key={`${computerId}:${row.id}`}
+        kind="pinned"
+        isCompact={isCompact}
+        computerId={computerId}
+        computerName={computers.find((c) => c.id === computerId)?.name ?? 'Another computer'}
+        summary={{ id: row.id, title: row.title, status: row.status, agent: row.cli, lastActivityAt: row.lastActivityAt }}
+      />
+    )));
 }
 
-export function RemoteBuiltinCard({ card: c, kind, vertical }: {
-  card: Card;
+export function RemoteBuiltinCard({ kind, isCompact, computerId, computerName, summary }: {
   kind: 'pinned' | 'recent';
-  vertical: boolean;
+  isCompact: boolean;
+  computerId: string;
+  computerName: string;
+  summary: RemoteSessionSummary;
 }) {
-  const shown = useRemoteViewStore((s) => s.shown);
-  const current = shown?.computerId === c.computerId && shown.sessionId === c.sessionId;
+  const control = useComputerControlStore((s) => s.byComputer[computerId]);
+  const isCurrent = useRemoteViewStore((s) => s.shown?.computerId === computerId && s.shown.sessionId === summary.id);
+  const [mountedAt] = useState(() => Date.now());
+  const row = control?.rows[summary.id] ?? null;
+  // Its rows are read but don't hold it: it has ended there.
+  if (control && !row) return null;
+  // Marks count from the last read, or "Compacting" would go stale on a card that stays up.
+  const session = remoteSession(summary, row, control?.at ?? mountedAt);
   return (
-    <button
-      type="button"
-      className={`${styles.card}${vertical ? ` ${styles.cardRow}` : ''}`}
-      onClick={() => showRemoteSession(c.computerId, c.computerName, c.sessionId)}
-      aria-current={current ? 'true' : undefined}
-      aria-label={`${c.title}, ${statusLabel(c.status)}, on ${c.computerName}`}
-      title={`${c.title} · ${statusLabel(c.status)} · on ${c.computerName}`}
-      data-testid={`remote-${kind}-${c.sessionId}`}
-    >
-      <span className={styles.cardTop}>
-        <span className={styles.dot} style={{ background: statusColor(c.status) }} aria-hidden="true" />
-        <span className={styles.title}>{c.title}</span>
-      </span>
-      <span className={styles.age}>{c.computerName}</span>
-    </button>
+    <SessionTabCard
+      session={session}
+      host={remoteCardHost({ computerId, computerName, session, row, level: control?.level ?? null, place: kind })}
+      roomPath={{ room: { id: computerId, name: computerName } as Room, label: computerName }}
+      isCurrent={isCurrent}
+      isCopy
+      canDrag={false}
+      onSwitch={(id) => showRemoteSession(computerId, computerName, id)}
+      isCompact={isCompact}
+      index={0}
+    />
   );
 }

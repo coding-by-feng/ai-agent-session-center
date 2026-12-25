@@ -177,6 +177,17 @@ describe('Peer Control for a team member', () => {
     expect(JSON.stringify(body)).not.toContain('shared-not-granted');
   });
 
+  it('names no room that holds only sessions it may not see, and says nothing of the owner’s plan limit', async () => {
+    rooms = [...rooms, makeRoom('room-secret', ['private-one', 'shared-not-granted'], 'Secret plans')];
+    sessions = sessions.map((s) => (s.sessionId === 'granted-op'
+      ? { ...s, interruption: { kind: 'usage_limit', line: 'Weekly limit reached · resets 1:30pm', detectedAt: Date.now() } as Session['interruption'] } : s));
+    const body = await (await fetch(`${base}/sessions`, asMember)).json();
+    expect(body.data.rooms.map((r: { name: string }) => r.name).sort()).toEqual(['Child', 'Parent']);
+    const one = await (await fetch(`${base}/sessions/granted-op`, asMember)).json();
+    expect(one.data.session.usageLimit).toBeNull();
+    expect(JSON.stringify([body, one])).not.toMatch(/Secret|room-secret|Weekly limit/);
+  });
+
   it('answers 404 for a session its grants do not cover, as for a missing one', async () => {
     for (const id of ['private-one', 'shared-not-granted', 'no-such-session']) {
       expect((await fetch(`${base}/sessions/${id}`, asMember)).status, id).toBe(404);

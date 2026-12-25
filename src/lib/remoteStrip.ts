@@ -5,6 +5,8 @@
  * (`RemoteComputer`) and their latest checks (`RemoteComputerCheck.sessions`, slim summaries read by the main
  * process), and the strip's Computer filter. The devices switcher reads the same checks, so their counts agree.
  */
+import { matchesRemoteSearch } from '@/lib/remoteSessions';
+import type { ComputerSessionRow } from '@/lib/computersApi';
 import type { RemoteComputer, RemoteComputerCheck, RemoteSessionSummary } from '@/types/electron';
 
 /** All computers · This computer only · one other computer (`computer:<record id>`). */
@@ -46,10 +48,6 @@ export interface RemoteFrame {
   needsYou: number | null;
 }
 
-function matches(session: RemoteSessionSummary, query: string): boolean {
-  return !query || session.title.toLowerCase().includes(query);
-}
-
 /**
  * The frames, in the order the computers are listed. Only allowed computers (`active`) that have answered a check
  * get one; an online computer sharing nothing gets none unless the filter chose it; while searching, a frame with no
@@ -60,6 +58,8 @@ export function buildRemoteFrames(
   checks: Readonly<Record<string, RemoteComputerCheck | undefined>>,
   filter: ComputerFilter,
   search: string,
+  /** Each computer's rows, so the search reads folders and remarks too. */
+  rowsOf: (id: string) => Readonly<Record<string, ComputerSessionRow>> | undefined = () => undefined,
 ): RemoteFrame[] {
   if (filter === 'local') return [];
   const query = search.trim().toLowerCase();
@@ -71,7 +71,7 @@ export function buildRemoteFrames(
     const check = checks[c.id];
     if (!check) continue;
     const online = check.state === 'online';
-    const sessions = online ? (check.sessions ?? []).filter((s) => matches(s, query)) : [];
+    const sessions = online ? (check.sessions ?? []).filter((s) => matchesRemoteSearch(s, rowsOf(c.id)?.[s.id] ?? null, query)) : [];
     if (query && sessions.length === 0) continue;
     if (online && !chosen && (check.sharedSessions ?? 0) === 0) continue;
     frames.push({

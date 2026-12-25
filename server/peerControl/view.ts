@@ -8,7 +8,9 @@
  */
 import type { PendingRequest, Room, Session } from '../../src/types/index.js';
 import { toSessionCard } from '../mcp/scope.js';
-import { roomPathOf } from '../../src/lib/roomTree.js';
+import { ancestorsOf, roomPathOf } from '../../src/lib/roomTree.js';
+import { ROOM_COLOR_PALETTE, roomColor } from '../../src/lib/roomColor.js';
+import { busyMark, isUsageLimited } from '../../src/lib/sessionStatusStyle.js';
 
 export const PEER_TITLE_MAX = 120;
 export const PEER_TEXT_MAX = 4_000;
@@ -40,7 +42,23 @@ export interface PeerSessionRow {
   roomPath: string | null;
   /** The dialog it is showing, with the id an answer names. */
   request: PeerRequestView | null;
+  // Dec 25 2026: what the card's status mark says beyond the status, so another computer's list draws the same card.
+  asleep: boolean;
+  busy: 'compacting' | 'background' | null;
+  /** Stopped on the plan's usage limit: the CLI's own line ("… resets 1:30pm"), else null. */
+  usageLimit: string | null;
 }
+
+/** A room another computer's list draws a frame for: its name, place and colour. Never its session ids. */
+export interface PeerRoomView {
+  id: string;
+  name: string;
+  parentId: string | null;
+  /** A room palette entry; null for a sub-room without its own colour (it takes its parent's). */
+  color: string | null;
+}
+
+export const PEER_LIMIT_LINE_MAX = 200;
 
 export interface PeerRequestView {
   id: string;
@@ -99,7 +117,33 @@ export function peerSessionRow(s: Session, rooms: readonly Room[]): PeerSessionR
     roomId: card.roomId,
     roomPath: roomPathOf(rooms, s.sessionId)?.full ?? null,
     request: s.pendingRequest ? requestView(s.pendingRequest) : null,
+    asleep: !!s.asleepAt,
+    busy: busyMark(s) as PeerSessionRow['busy'],
+    usageLimit: isUsageLimited(s) ? cut(s.interruption?.line ?? '', PEER_LIMIT_LINE_MAX) : null,
   };
+}
+
+const listRank = (r: Room): number => r.listOrder ?? r.roomIndex ?? Number.MAX_SAFE_INTEGER;
+
+/**
+ * The rooms holding any of `shared`, and the rooms above those, in this computer's list order. A room with no shared
+ * session below it is never named, so the caller learns nothing its rows' `roomPath` doesn't already say.
+ */
+export function peerRooms(shared: readonly Session[], rooms: readonly Room[]): PeerRoomView[] {
+  const wanted = new Set<string>();
+  for (const s of shared) {
+    // The one room its row names, even if an old save lists it in two.
+    const room = roomPathOf(rooms, s.sessionId)?.room;
+    if (room) for (const r of [room, ...ancestorsOf(rooms, room)]) wanted.add(r.id);
+  }
+  return [...rooms]
+    .filter((r) => wanted.has(r.id))
+    .sort((a, b) => listRank(a) - listRank(b))
+    .map((r) => {
+      const parentId = r.parentId !== undefined && wanted.has(r.parentId) ? r.parentId : null;
+      const own = r.color && ROOM_COLOR_PALETTE.includes(r.color) ? r.color : null;
+      return { id: r.id, name: cut(r.name, PEER_TITLE_MAX), parentId, color: parentId === null ? roomColor(r) : own };
+    });
 }
 
 /** The request's input as text: a question's first question, a plan, a command, else the input as JSON. */

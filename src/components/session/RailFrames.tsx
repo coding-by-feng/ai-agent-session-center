@@ -2,13 +2,12 @@
  * RailFrames — the session list's frames: CENTRAL, PINNED, ACTIVE NOW, then one per room or project, each with its cards.
  */
 import { useMemo } from 'react';
-import type { Room, Session } from '@/types';
+import type { Session } from '@/types';
 import { useUiStore, type SessionSortMode } from '@/stores/uiStore';
 import { useRoomStore } from '@/stores/roomStore';
 import { ancestorsOf, roomPathOf, subtreeSessionIds } from '@/lib/roomTree';
 import SessionChipRow from './SessionChipRow';
 import { centralsAllQuiet, splitQuiet } from '@/lib/centralChips';
-import { foldGroups, type FrameCardGroup } from '@/lib/builtinFrameGroups';
 import { useQueueStore } from '@/stores/queueStore';
 import { useSessionRoomDrop } from '@/hooks/useSessionRoomDrop';
 import { type RecentOrder } from '@/lib/recentSessions';
@@ -22,6 +21,7 @@ import RecentPutDownMenu from './RecentPutDownMenu';
 import RoomAlertToggle from './RoomAlertToggle';
 import RoomAlertLevelPicker from './RoomAlertLevelPicker';
 import BuiltinFrame from './BuiltinFrame';
+import FrameRoomGroups from './FrameRoomGroups';
 import { FrameCollapseIcon } from './SessionFrameIcons';
 import { MoveRoomDownIcon, MoveRoomUpIcon, RoomDragHandleIcon, SkullIcon } from '@/components/ui/icons';
 import RemotePinnedCards, { RemoteBuiltinCard } from './RemoteBuiltinCards';
@@ -292,8 +292,6 @@ export default function RailFrames({
   const togglePinnedRoomCollapsed = useUiStore((s) => s.togglePinnedRoomCollapsed);
   const centralRoomCollapsed = useUiStore((s) => s.centralRoomCollapsed);
   const toggleCentralRoomCollapsed = useUiStore((s) => s.toggleCentralRoomCollapsed);
-  const frameGroupFolds = useUiStore((s) => s.frameGroupFolds);
-  const toggleFrameGroupFold = useUiStore((s) => s.toggleFrameGroupFold);
   // A card dragged onto a room's frame or an empty sub-room's row moves there (Dec 15 2026).
   const sessionDrop = useSessionRoomDrop();
   // Chips mode (Dec 23 2026), left rail only: a frame's quiet sessions sit after its cards as one row of chips.
@@ -355,33 +353,6 @@ export default function RailFrames({
       );
     });
 
-  /** A built-in frame's cards under their room rows (Dec 19 2026, left rail only). */
-  // Each room / sub-room row folds (Dec 19 2026), per frame, apart from the room's own frame. A search opens them all.
-  const roomGroupRows = (frame: string, groups: FrameCardGroup<Session, Room>[], cards: (list: Session[]) => React.ReactNode) =>
-    foldGroups(groups, (key) => !searching && frameGroupFolds.has(`${frame.toLowerCase()}:${key}`)).map((g) => (
-      <div
-        key={g.key}
-        className={styles.frameRoomGroup}
-        style={{ '--room-depth': g.depth, ...(g.color ? { '--room-color': g.color } : {}) } as React.CSSProperties}
-        role="group"
-        aria-label={`${frame}: ${g.label}`}
-      >
-        <button
-          type="button"
-          className={styles.frameRoomLabel}
-          title={g.folded ? `Show ${g.label}` : `Fold ${g.label}`}
-          aria-expanded={!g.folded}
-          onClick={() => toggleFrameGroupFold(`${frame.toLowerCase()}:${g.key}`)}
-        >
-          <FrameCollapseIcon collapsed={g.folded} />
-          <span className={g.room ? styles.sessionTabRoomDot : styles.frameRoomDotHollow} aria-hidden="true" />
-          <span className={styles.frameRoomName}>{g.label}</span>
-          {g.folded && <span className={styles.frameRoomCount}>{g.total}</span>}
-        </button>
-        {!g.folded && cards(g.sessions)}
-      </div>
-    ));
-
   /** A session's card in its own room or project. */
   const ownCard = (s: Session) => (
     <SessionTabCard
@@ -426,9 +397,9 @@ export default function RailFrames({
       headerControl={isVertical ? <FrameRoomViewToggle /> : undefined}
     >
       {drag.pinned.groups
-        ? roomGroupRows('Pinned', drag.pinned.groups, (list) => withChips(list, pinnedCards))
+        ? <FrameRoomGroups frame="Pinned" foldKey="pinned" groups={drag.pinned.groups} searching={searching} cards={(list) => withChips(list, pinnedCards)} />
         : withChips(item.sessions, pinnedCards)}
-      {computerFilter === 'all' && <RemotePinnedCards vertical={isVertical} />}
+      {computerFilter === 'all' && <RemotePinnedCards isCompact={isCompact} />}
     </BuiltinFrame>
   );
 
@@ -455,9 +426,8 @@ export default function RailFrames({
       >
         {mixedRecent ? mixedRecent.map((entry) => entry.kind === 'local'
           ? cards([entry.session])[0]
-          : <RemoteBuiltinCard key={switchItemKey(entry)} kind="recent" vertical={isVertical}
-              card={{ computerId: entry.computerId, computerName: entry.computerName, sessionId: entry.session.id,
-                title: entry.session.title, status: entry.session.status }} />)
+          : <RemoteBuiltinCard key={switchItemKey(entry)} kind="recent" isCompact={isCompact}
+              computerId={entry.computerId} computerName={entry.computerName} summary={entry.session} />)
           : cards(item.sessions)}
       </BuiltinFrame>
     );

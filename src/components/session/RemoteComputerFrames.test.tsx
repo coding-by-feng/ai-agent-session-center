@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import RemoteComputerFrames from './RemoteComputerFrames';
+import { useUiStore } from '@/stores/uiStore';
 import type { RemoteFrame } from '@/lib/remoteStrip';
 
 const NOW = 10_000_000;
@@ -16,6 +17,7 @@ const OFFLINE: RemoteFrame = { id: 'air', name: 'Air', online: false, message: '
 const open = vi.fn(async () => ({ ok: true as const, data: null }));
 
 beforeEach(() => {
+  useUiStore.setState({ frameGroupFolds: new Set() });
   open.mockClear();
   (window as unknown as { electronAPI: unknown }).electronAPI = { remotes: { open } };
 });
@@ -37,7 +39,6 @@ describe('RemoteComputerFrames', () => {
     expect(studio).toHaveTextContent('Studio');
     expect(studio).toHaveTextContent('2 · 1 needs you');
     expect(screen.getByTestId('remote-card-s1')).toHaveTextContent('API refactor');
-    expect(screen.getByTestId('remote-card-s1')).toHaveTextContent('4m');
   });
 
   it('leaves the divider out when nothing of this computer comes before', () => {

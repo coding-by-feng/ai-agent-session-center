@@ -41,7 +41,7 @@
 
 /* The label takes --text-primary, the only neutral that clears 4.5:1 on --bg-card in every theme (see the
    built-in frames in DetailPanel.module.css). */
-.frame > span:first-child {
+.frame .name.name {
   color: var(--text-primary);
 }
 
@@ -63,179 +63,13 @@
   font-weight: 700;
 }
 
-/* The surface belongs to the wrapper in computer frames. Pinned and Recent
-   also use .card directly, without a wrapper or secondary actions. */
-.card {
-  position: relative;
+/* On the rail the header's row holds the name, so this gets a line of its own under it, on the names' 24px. */
+.allowsLine {
   display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 4px;
-  flex-shrink: 0;
-  min-width: 72px;
-  max-width: 140px;
-  min-height: 44px;
-  padding: 6px 8px;
-  font: inherit;
-  text-align: left;
-  color: var(--text-primary);
-  cursor: pointer;
+  padding: 4px 4px 4px 24px;
 }
-
-.cardWrap,
-.card {
-  background: var(--bg-card);
-  border: 1.5px dotted var(--border-subtle);
-  border-radius: 8px;
-  transition: border-color 150ms;
-}
-
-.cardWrap:hover,
-.card:hover {
-  border-color: var(--text-dim);
-}
-
-.cardWrap:has(> .card:active),
-.card:active {
-  background: var(--bg-accent);
-}
-
-.card:focus-visible {
-  outline: 2px solid var(--accent-cyan);
-  outline-offset: 2px;
-}
-
-/* The one shown in this window's panel (Dec 3 2026): a solid edge where the others are dotted. */
-.cardWrap:has(> .card[aria-current='true']),
-.card[aria-current='true'] {
-  border-style: solid;
-  border-color: color-mix(in srgb, var(--accent-cyan) 50%, var(--text-secondary));
-}
-
-/* In the left rail a card spans the rail as one row, like this computer's own cards there. */
-.cardRow {
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  align-self: stretch;
-  max-width: none;
-}
-
-.cardTop {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-
-.dot {
-  width: 8px;
-  height: 8px;
-  flex-shrink: 0;
-  border-radius: 50%;
-}
-
-.mark {
-  display: inline-flex;
-  flex-shrink: 0;
-}
-
-.title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.age {
-  flex: none;
-  white-space: nowrap;
-  font-family: var(--font-mono);
-  font-size: 9px;
-  color: var(--text-secondary);
-}
-
-.card > .age {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 100%;
-}
-
-.cardRow > .age {
-  max-width: 44%;
-}
-
-/* The open button and the actions are siblings in normal flow. The latter
-   always reserve their width, including when only the pin is visible. */
-.cardWrap {
-  position: relative;
-  display: flex;
-  flex: none;
-  align-items: center;
-  min-width: 0;
-}
-
-.cardWrapRow {
-  align-self: stretch;
-  flex-wrap: wrap;
-}
-
-.cardWrap > .card {
-  position: static;
-  border: 0;
-  background: transparent;
-  min-width: 88px;
-  justify-content: center;
-  align-self: stretch;
-}
-
-.cardWrapRow > .card {
-  flex: 1 1 112px;
-  min-width: 0;
-  justify-content: space-between;
-}
-
-/* Extend Open into the unused space. The later, positioned action group
-   keeps its own hit targets, including when it wraps on a narrow touch rail. */
-.cardWrap > .card::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-}
-
-.cardActions {
-  position: relative;
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-  margin-left: auto;
-  padding-right: 4px;
-}
-
-.proceed {
-  font: 700 12px/1 var(--font-mono);
-}
-
-/* The gap plus this margin separates Kill by 8px, independent of rail width. */
-.cardActions .kill {
-  margin-left: 4px;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .cardWrap:not(:hover, :focus-within) .reveal {
-    opacity: 0;
-    pointer-events: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .cardWrap,
-  .card {
-    transition: none;
-  }
+.allowsLine .allows {
+  white-space: normal;
 }
 
 .allows {

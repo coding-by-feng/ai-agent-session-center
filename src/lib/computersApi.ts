@@ -35,6 +35,15 @@ const RowSchema = z.object({
   proceed: z.boolean().default(false),
   remark: z.string().nullable().default(null),
   roomPath: z.string().nullable().default(null),
+  roomId: z.string().nullable().default(null),
+  /** The session's folder there. */
+  project: z.string().nullable().default(null),
+  // Absent from a computer on an AASC before Dec 25 2026.
+  asleep: z.boolean().default(false),
+  busy: z.enum(['compacting', 'background']).nullable().default(null),
+  usageLimit: z.string().nullable().default(null),
+  /** A team computer: what its grant allows on this one session (the list's own level is the highest of them). */
+  level: z.enum(PEER_LEVELS).optional(),
   request: RequestSchema.nullable().default(null),
   /** A team computer (plan Part E): what its grant lets this member do with the session's project files. */
   files: z.enum(['none', 'read', 'write']).optional(),
@@ -44,12 +53,20 @@ export type ComputerSessionRow = z.infer<typeof RowSchema>;
 /** A team computer's folders this member may start sessions in ('any': its whole computer). */
 const StartSchema = z.object({ folders: z.union([z.array(z.string()), z.literal('any')]) });
 export type ComputerStart = z.infer<typeof StartSchema>;
-const ListSchema = z.object({ level: z.enum(PEER_LEVELS), sessions: z.array(RowSchema), start: StartSchema.optional() });
+/** Its rooms in list order; absent from an older computer, whose rows still name theirs (`roomPath`). */
+const RoomSchema = z.object({ id: z.string(), name: z.string(), parentId: z.string().nullable(), color: z.string().nullable() });
+export type ComputerRoom = z.infer<typeof RoomSchema>;
+const ListSchema = z.object({
+  level: z.enum(PEER_LEVELS), sessions: z.array(RowSchema), start: StartSchema.optional(), rooms: z.array(RoomSchema).optional(),
+});
 export type ComputerSessions = z.infer<typeof ListSchema>;
 
 const QueueItemSchema = z.object({ id: z.number(), text: z.string(), paused: z.boolean() });
 export type ComputerQueueItem = z.infer<typeof QueueItemSchema>;
-const DetailSchema = z.object({ session: RowSchema.extend({ queue: z.array(QueueItemSchema).default([]) }).passthrough() });
+const DetailSchema = z.object({ session: RowSchema.extend({
+  queue: z.array(QueueItemSchema).default([]),
+  lastPrompt: z.object({ text: z.string(), at: z.number() }).nullable().default(null),
+}).passthrough() });
 
 /** What each action needs at least (that computer checks again). */
 export const ACTION_LEVEL = {
@@ -119,7 +136,9 @@ export async function loadComputerSessions(computerId: string): Promise<Computer
   return ListSchema.parse(await call('GET', `/${seg(computerId)}/sessions`));
 }
 
-export async function loadComputerSession(computerId: string, sessionId: string): Promise<ComputerSessionRow & { queue: ComputerQueueItem[] }> {
+export type ComputerSessionDetail = z.infer<typeof DetailSchema>['session'];
+
+export async function loadComputerSession(computerId: string, sessionId: string): Promise<ComputerSessionDetail> {
   return DetailSchema.parse(await call('GET', `/${seg(computerId)}/sessions/${seg(sessionId)}`)).session;
 }
 

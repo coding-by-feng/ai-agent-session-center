@@ -5,6 +5,7 @@
  */
 import { useMemo, useCallback, useState, useRef, useEffect } from 'react';
 import type { Session } from '@/types';
+import type { RemoteSessionSummary } from '@/types/electron';
 import { useUiStore } from '@/stores/uiStore';
 import { useRemoteViewStore } from '@/stores/remoteViewStore';
 import { useRoomStore } from '@/stores/roomStore';
@@ -29,11 +30,17 @@ import { isPopoutWindow } from '@/lib/windowRole';
 import RemoteComputerFrames from './RemoteComputerFrames';
 import ComputerScopeRow from './ComputerScopeRow';
 import RailTagCloud from './RailTagCloud';
+import RemoteTagCloud from './RemoteTagCloud';
+import { showRemoteSession } from './showRemoteSession';
+import { useComputerControlStore, type ComputerControl } from '@/stores/computerControlStore';
+import { useRemoteTagFilter } from '@/stores/remoteRailStore';
+import { remoteRooms, remoteSession, remoteTags } from '@/lib/remoteSessions';
+import { remoteStripItems } from '@/lib/remoteStripItems';
 import { projectTagChips, railFilterNames, roomTagChips } from '@/lib/railTags';
 import { frameSwitchItems, orderSwitchItems } from '@/lib/sessionSwitchItems';
 import { useRemoteStripData } from '@/hooks/useRemoteStripData';
 import { useComputerFilterStore } from '@/stores/remoteChecksStore';
-import { buildRemoteFrames, resolveComputerFilter, showsLocal } from '@/lib/remoteStrip';
+import { buildRemoteFrames, resolveComputerFilter, showsLocal, type RemoteFrame } from '@/lib/remoteStrip';
 import styles from '@/styles/modules/DetailPanel.module.css';
 import SessionHeading from './SessionHeading';
 import RailFrames from './RailFrames';
@@ -49,6 +56,27 @@ interface Props {
   onClose?: () => void;
   controls?: React.ReactNode;
   model?: string;
+}
+
+const NO_SUMMARIES: readonly RemoteSessionSummary[] = [];
+const NO_CONTROL: Readonly<Record<string, ComputerControl>> = {};
+
+/** Enter in the search box while another computer is shown: its first match, in drawn order, that is not already open. */
+function openRemoteMatch(frame: RemoteFrame | undefined, control: ComputerControl | undefined, vertical: boolean): void {
+  if (!frame) return;
+  const now = Date.now();
+  const rows = control?.rows ?? {};
+  const ui = useUiStore.getState();
+  const items = remoteStripItems({
+    sessions: frame.sessions.map((s) => remoteSession(s, rows[s.id] ?? null, now)),
+    rooms: vertical ? remoteRooms(rows, control?.rooms) : [],
+    mode: vertical ? ui.sessionSortMode : 'activity',
+    projectOrder: ui.projectOrder, recentOrder: ui.recentRoomOrder, builtins: false, now,
+  });
+  const { shown } = useRemoteViewStore.getState();
+  const openId = shown?.computerId === frame.id ? shown.sessionId : null;
+  const target = stripSessionOrder(items).find((id) => id !== openId);
+  if (target) showRemoteSession(frame.id, frame.name, target);
 }
 
 export default function SessionSwitcher({
@@ -126,11 +154,25 @@ export default function SessionSwitcher({
   const setComputerFilter = useComputerFilterStore((s) => s.setFilter);
   const remoteComputers = useMemo(() => remote.computers.filter((c) => c.status === 'active'), [remote.computers]);
   const computerFilter = resolveComputerFilter(storedComputerFilter, remoteComputers.map((c) => c.id));
-  const remoteFrames = useMemo(
-    () => buildRemoteFrames(remoteComputers, remote.checks, computerFilter, stripQuery),
-    [remoteComputers, remote.checks, computerFilter, stripQuery],
-  );
   const showLocalSessions = showsLocal(computerFilter);
+  // The one other computer shown alone. Its rows are read here for its chips; the others' only while a search reads them.
+  const aloneId = showLocalSessions ? null : computerFilter.slice('computer:'.length);
+  const remoteControl = useComputerControlStore((s) => (aloneId !== null || searching ? s.byComputer : NO_CONTROL));
+  const aloneChosen = useRemoteTagFilter(aloneId ?? '');
+  const railProjectOrder = useUiStore((s) => s.projectOrder);
+  const aloneChecked = aloneId === null ? undefined : remote.checks[aloneId]?.sessions;
+  const aloneControl = aloneId === null ? undefined : remoteControl[aloneId];
+  const aloneTags = useMemo(
+    // No chips in the top bar, so nothing filters there.
+    () => remoteTags(aloneChecked ?? NO_SUMMARIES, isVertical ? aloneControl : undefined, aloneChosen, railProjectOrder, aloneControl?.at ?? 0),
+    [aloneChecked, isVertical, aloneControl, aloneChosen, railProjectOrder],
+  );
+  const remoteFrames = useMemo(() => {
+    const frames = buildRemoteFrames(remoteComputers, remote.checks, computerFilter, stripQuery, (id) => remoteControl[id]?.rows);
+    if (aloneId === null) return frames;
+    const shown = new Set(aloneTags.shown.map((s) => s.id));
+    return frames.map((f) => ({ ...f, sessions: f.sessions.filter((s) => shown.has(s.id)) }));
+  }, [remoteComputers, remote.checks, computerFilter, stripQuery, remoteControl, aloneId, aloneTags]);
 
   // Active now lists other computers' sessions too, each naming its computer. By created, they follow this computer's: a
   // remote summary has no creation time.
@@ -188,6 +230,10 @@ export default function SessionSwitcher({
     if (e.key === 'Enter') {
       if (!searching) return;
       e.preventDefault();
+      if (aloneId !== null) {
+        openRemoteMatch(remoteFrames[0], remoteControl[aloneId], isVertical);
+        return;
+      }
       const target = stripSessionOrder(tabRenderItems).find((id) => id !== currentSession.sessionId);
       if (target) handleSwitch(target);
     } else if (e.key === 'Escape') {
@@ -210,6 +256,8 @@ export default function SessionSwitcher({
     );
     return names.length > 0 ? ` in ${names.join(', ')}` : ' in the rooms shown';
   }, [searching, matchedSessions.length, selectedRoomIds, projectFilterCount, allRooms, sortedSessions, selectedProjectKeys]);
+  const matchCount = aloneId === null ? matchedSessions.length : remoteFrames[0]?.sessions.length ?? 0;
+  const searchedCount = aloneId === null ? filteredSessions.length : aloneTags.shown.length;
   const stripSearchBox = (
     <div className={styles.stripSearch} role="search">
       <SearchInput
@@ -225,9 +273,9 @@ export default function SessionSwitcher({
       />
       {searching && (
         <span className={styles.stripSearchCount} aria-live="polite">
-          <span aria-hidden="true">{matchedSessions.length}/{filteredSessions.length}</span>
+          <span aria-hidden="true">{matchCount}/{searchedCount}</span>
           <span className={chipStyles.srOnly}>
-            {matchedSessions.length} of {filteredSessions.length} sessions match
+            {matchCount} of {searchedCount} sessions match
           </span>
         </span>
       )}
@@ -320,7 +368,7 @@ export default function SessionSwitcher({
       )}
       {/* ── Search box ── the rail's own row, above the scrolling list. The top
           bar has no row to spare: there it leads the strip (stickily). */}
-      {!maximized && filteredSessions.length > 0 && isVertical && stripSearchBox}
+      {!maximized && (filteredSessions.length > 0 || aloneId !== null) && isVertical && stripSearchBox}
 
       {/* ── Computers shown ── All · This Mac · each other computer (plan Part B, Dec 19 2026). */}
       {!maximized && remoteComputers.length > 0 && (
@@ -328,17 +376,19 @@ export default function SessionSwitcher({
       )}
 
       {/* ── Rail tag cloud ── a chip per room and per project, with counts (Dec 24 2026). Left rail, Full only (the
-          component draws nothing in Lite). Remote sessions carry no room or project, so it counts this computer's
-          sessions and steps aside while another computer alone is shown. */}
-      {!maximized && isVertical && showLocalSessions && <RailTagCloud sessions={sortedSessions} />}
+          component draws nothing in Lite). It counts this computer's sessions; while another computer alone is
+          shown, that computer's (Dec 25 2026). */}
+      {!maximized && isVertical && (aloneId === null
+        ? <RailTagCloud sessions={sortedSessions} />
+        : <RemoteTagCloud computerId={aloneId} roomChips={aloneTags.roomChips} projectChips={aloneTags.projectChips} />)}
 
       {/* ── Session tab strip ── (hidden when the panel is maximized) */}
-      {!maximized && (filteredSessions.length > 0 || remoteFrames.length > 0) && (
+      {!maximized && (filteredSessions.length > 0 || remoteFrames.length > 0 || aloneId !== null) && (
         <div className={`${styles.sessionTabStrip}${drag.rooms.draggingId || drag.pinned.draggingId ? ` ${styles.roomDragActive}` : ''}`}>
           {!isVertical && stripSearchBox}
-          {searching && matchedSessions.length === 0 && (
+          {searching && matchCount === 0 && (aloneId !== null || remoteFrames.length === 0) && (
             <p className={styles.stripSearchEmpty}>
-              No session matches “{stripQuery.trim()}”{noMatchScope}.
+              No session matches “{stripQuery.trim()}”{aloneId === null ? noMatchScope : ` on ${remoteComputers.find((c) => c.id === aloneId)?.name ?? 'that computer'}`}.
             </p>
           )}
           {/* CALLS (Dec 24 2026): this window's voice calls, at the top while there is one (it hides itself otherwise). */}
@@ -359,7 +409,7 @@ export default function SessionSwitcher({
               onSwitch={handleSwitch}
             />
           )}
-          <RemoteComputerFrames frames={remoteFrames} vertical={isVertical} divider={showLocalSessions} />
+          <RemoteComputerFrames frames={remoteFrames} vertical={isVertical} divider={showLocalSessions} searching={searching} />
         </div>
       )}
       </div>

@@ -54,24 +54,43 @@ function RailTagCloudBody({ sessions }: Props) {
   const toggleProjectFilter = useUiStore((s) => s.toggleProjectFilter);
   const clearProjectFilter = useUiStore((s) => s.clearProjectFilter);
   const projectOrder = useUiStore((s) => s.projectOrder);
-  const open = useUiStore((s) => s.railTagsOpen);
-  const setOpen = useUiStore((s) => s.setRailTagsOpen);
 
   const roomChips = useMemo(() => roomTagChips(rooms, sessions, selectedRoomIds), [rooms, sessions, selectedRoomIds]);
   const projectChips = useMemo(
     () => projectTagChips(sessions, selectedProjectKeys, projectOrder),
     [sessions, selectedProjectKeys, projectOrder],
   );
+  return (
+    <TagCloud
+      roomChips={roomChips}
+      projectChips={projectChips}
+      onToggleRoom={toggleRoomFilter}
+      onToggleProject={toggleProjectFilter}
+      onClear={() => { clearRoomFilter(); clearProjectFilter(); }}
+    />
+  );
+}
+
+/** The cloud itself, over any chips: this computer's above, another computer's in RemoteTagCloud. */
+export function TagCloud({ roomChips, projectChips, onToggleRoom, onToggleProject, onClear }: {
+  roomChips: readonly RailTagChip[];
+  projectChips: readonly RailTagChip[];
+  onToggleRoom: (id: string) => void;
+  onToggleProject: (key: string) => void;
+  onClear: () => void;
+}) {
+  const open = useUiStore((s) => s.railTagsOpen);
+  const setOpen = useUiStore((s) => s.setRailTagsOpen);
   if (!showsRailTagCloud(roomChips, projectChips)) return null;
   const names = railFilterNames(roomChips, projectChips);
 
   return (
     <div className={styles.cloud}>
       {roomChips.length > 0 && (
-        <TagRow row="rooms" label="Rooms" noun="room" chips={roomChips} open={open.rooms} onOpenChange={setOpen} onToggle={toggleRoomFilter} />
+        <TagRow row="rooms" label="Rooms" noun="room" chips={roomChips} open={open.rooms} onOpenChange={setOpen} onToggle={onToggleRoom} />
       )}
       {projectChips.length > 0 && (
-        <TagRow row="projects" label="Projects" noun="project" chips={projectChips} open={open.projects} onOpenChange={setOpen} onToggle={toggleProjectFilter} />
+        <TagRow row="projects" label="Projects" noun="project" chips={projectChips} open={open.projects} onOpenChange={setOpen} onToggle={onToggleProject} />
       )}
       {names.length > 0 && (
         <p className={styles.filterLine}>
@@ -81,7 +100,7 @@ function RailTagCloudBody({ sessions }: Props) {
             className={styles.clear}
             aria-label="Clear room and project filters"
             title="Clear room and project filters"
-            onClick={() => { clearRoomFilter(); clearProjectFilter(); }}
+            onClick={onClear}
           >
             <span aria-hidden="true">✕</span>
           </button>

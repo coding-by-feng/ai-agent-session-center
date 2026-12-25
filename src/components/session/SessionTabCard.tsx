@@ -9,7 +9,7 @@ import { useUiStore } from '@/stores/uiStore';
 import { roomColor } from '@/lib/roomColor';
 import { useLabelStore } from '@/stores/labelStore';
 import { useQueueStore } from '@/stores/queueStore';
-import { startSessionDrag } from '@/hooks/useSessionRoomDrop';
+import { startRemoteSessionDrag, startSessionDrag } from '@/hooks/useSessionRoomDrop';
 import { LabelChip } from './LabelPicker';
 import CentralBadge from './CentralBadge';
 import WorkerBadge from './WorkerBadge';
@@ -29,6 +29,7 @@ import { ASLEEP, BACKGROUND, LIMIT, PROCEED, STATUS_COLORS, STATUS_LEGEND, busyM
 import { detectAgentKind } from '@/lib/cliDetect';
 import { launcherForKind } from '@/components/layout/cliLaunchers';
 import StatusGlyph from './StatusGlyph';
+import type { CardHost } from './remoteCardHost';
 import styles from '@/styles/modules/DetailPanel.module.css';
 
 /** Detect CLI tool from session command */
@@ -53,12 +54,12 @@ function proceedTitle(at: number | null | undefined, shellsRunning = false): str
 }
 
 /** A copy card's room: its own line on a card, inline after the status on a rail card. */
-function roomPathNode(roomPath: { room: Room; label: string }, className: string) {
+function roomPathNode(roomPath: { room: Room; label: string }, className: string, noun = 'Room') {
   return (
     <span
       className={className}
       data-testid="session-room-path"
-      title={`Room: ${roomPath.label}`}
+      title={`${noun}: ${roomPath.label}`}
       style={{ '--room-color': roomColor(roomPath.room) } as React.CSSProperties}
     >
       <span className={styles.sessionTabRoomDot} aria-hidden="true" />
@@ -78,6 +79,7 @@ export default function SessionTabCard({
   index,
   needsAttention,
   roomPath = null,
+  host,
 }: {
   session: Session;
   /** A built-in frame's copy: the room (and parent room) the session sits in, drawn under the title (Dec 16 2026). */
@@ -96,10 +98,14 @@ export default function SessionTabCard({
   isCompact: boolean;
   index: number;
   needsAttention?: boolean;
+  /** Another computer's session (Dec 25 2026): the same card, but its buttons act there, only as that computer allows, and
+   *  nothing is read from or written to this computer's stores by its id. */
+  host?: CardHost;
 }) {
   // The call's state for a screen reader (Dec 24 2026): the 📞 mark in the title is aria-hidden.
   const callId = useId();
-  const callText = useCardCallDescription(session);
+  const ownCallText = useCardCallDescription(session);
+  const callText = host ? null : ownCallText;
   // A compaction, or background shells still running, is busy whatever the status says, so it
   // shows over the P and the ✓ below.
   const busy = busyMark(session);
@@ -120,16 +126,18 @@ export default function SessionTabCard({
   const showProject = session.projectName && session.projectName !== session.title;
   const badge = getCliBadge(session);
   const cliMark = launcherForKind(detectAgentKind(session));
-  const label = useLabelStore((s) => s.labels[session.sessionId]);
+  const label = useLabelStore((s) => (host ? undefined : s.labels[session.sessionId]));
   const labelColor = useLabelStore((s) => s.labelColor);
   // Client queueStore is the source of truth for pending prompts — `session.queueCount`
   // is never synced from the client (the update_queue_count WS message is unused).
-  const queueLen = useQueueStore((s) => s.queues.get(session.sessionId)?.length ?? 0);
+  const ownQueueLen = useQueueStore((s) => (host ? 0 : s.queues.get(session.sessionId)?.length ?? 0));
+  const queueLen = host ? host.queueCount : ownQueueLen;
 
   const handlePinClick = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
-    useSessionStore.getState().togglePin(session.sessionId);
-  }, [session.sessionId]);
+    if (host) host.onPin?.();
+    else useSessionStore.getState().togglePin(session.sessionId);
+  }, [session.sessionId, host]);
 
   // The amber P sends "proceed" at once (Nov 17 2026), without switching cards. Its sender lives
   // with the prompt route's client in lib/chat, loaded on click to stay out of the entry chunk.
@@ -142,16 +150,22 @@ export default function SessionTabCard({
   // any other card's through the per-session one, which leaves the panel where it is (KillConfirmModal).
   const handleKillClick = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
+    if (host) {
+      host.onKill?.();
+      return;
+    }
     const ui = useUiStore.getState();
     if (isCurrent) ui.openModal(KILL_MODAL_ID);
     else ui.openSessionKill(session.sessionId);
-  }, [isCurrent, session.sessionId]);
+  }, [isCurrent, session.sessionId, host]);
 
   const handleProceedClick = useCallback((e: React.MouseEvent) => {
+    // There the P only tells; where that computer allows it, a button of its own lies over it.
+    if (host) return;
     e.stopPropagation();
     const sessionId = session.sessionId;
     void import('@/lib/chat/sendProceed').then(({ sendProceed }) => sendProceed(sessionId));
-  }, [session.sessionId]);
+  }, [session.sessionId, host]);
 
   // ---- Inline rename state ----
   const [editing, setEditing] = useState(false);
@@ -167,20 +181,21 @@ export default function SessionTabCard({
 
   const beginEdit = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!currentAtPress.current) return;
+    if (!currentAtPress.current || (host && !host.onRename)) return;
     const initial = session.title || session.projectName || '';
     editFrom.current = initial.trim();
     setDraft(initial);
     setEditing(true);
-  }, [session.title, session.projectName]);
+  }, [session.title, session.projectName, host]);
 
   const commitEdit = useCallback(() => {
     const trimmed = draft.trim();
     if (trimmed && trimmed !== editFrom.current && trimmed !== session.title) {
-      useSessionStore.getState().setSessionTitle(session.sessionId, trimmed);
+      if (host) host.onRename?.(trimmed);
+      else useSessionStore.getState().setSessionTitle(session.sessionId, trimmed);
     }
     setEditing(false);
-  }, [draft, session.sessionId, session.title]);
+  }, [draft, session.sessionId, session.title, host]);
 
   const cancelEdit = useCallback(() => {
     setEditing(false);
@@ -198,7 +213,8 @@ export default function SessionTabCard({
   // Alert on (Nov 23 2026, lib/alertNotify.ts): the card rings while it finished unseen or needs you, when its alert
   // level glows (Nov 25 2026, lib/sessionAlertLevel.ts).
   const { outputs: alertOutputs } = useSessionAlert(session);
-  const alerting = isAlerting(session, { isCurrent, finishedUnseen: !!needsAttention, glow: alertOutputs.glow });
+  // Another computer's session has that computer's alert level, not that of a room here holding the same id.
+  const alerting = !host && isAlerting(session, { isCurrent, finishedUnseen: !!needsAttention, glow: alertOutputs.glow });
 
   // Hover peeks at the session (Oct 23 2026): its name, where it runs, your remark and
   // the last prompts you typed, in place of the native "title · project · status" title.
@@ -206,6 +222,8 @@ export default function SessionTabCard({
   const showSummary = peekPlacement === 'right' && isCompact;
   const summary = proceed ? statusWords(PROCEED)
     : !busy && !limited && needsAttention ? 'Ready for review' : statusTitle;
+  const proceedText = host ? 'Asks for “proceed”'
+    : proceedTitle(session.pendingProceedAt, busy === BACKGROUND);
   const titleNode = editing ? (
     <input
       ref={inputRef}
@@ -232,7 +250,7 @@ export default function SessionTabCard({
     <div
       className={styles.sessionTabTitle}
       onDoubleClick={beginEdit}
-      title={isCurrent ? 'Double-click to rename' : undefined}
+      title={isCurrent && (!host || host.onRename) ? 'Double-click to rename' : undefined}
     >
       {/* The agent's mark (Claude, Codex, OpenCode, Antigravity), always first: on a compact card the marks form one column to scan. */}
       {cliMark && (
@@ -243,7 +261,7 @@ export default function SessionTabCard({
       {/* A central session (server/mcp): the star next, before the queue chip; the card's hover names its scope. */}
       {session.central && <CentralBadge central={session.central} bare className={styles.sessionTabCentral} />}
       {/* 📞 while this session owns a voice call (Dec 24 2026): in the title's line, so it covers no corner control. */}
-      <SessionCallMark session={session} />
+      {!host && <SessionCallMark session={session} />}
       {queueLen > 0 && (
         <span
           className={styles.sessionTabQueueBadge}
@@ -269,7 +287,7 @@ export default function SessionTabCard({
   const card = (
     <Tooltip
       label={title}
-      content={<SessionPromptPeek session={session} />}
+      content={host ? host.peek : <SessionPromptPeek session={session} />}
       wide
       interactive
       delay={PEEK_HOVER_DELAY_MS}
@@ -288,12 +306,14 @@ export default function SessionTabCard({
       onClick={() => onSwitch(session.sessionId)}
       // Into a room's frame (useSessionRoomDrop); off while renaming, when a drag selects text.
       draggable={canDrag && !editing}
-      onDragStart={(e) => startSessionDrag(e, session.sessionId)}
+      onDragStart={(e) => (host ? startRemoteSessionDrag(e, host.computerId, session.sessionId) : startSessionDrag(e, session.sessionId))}
       // Empty, not absent: without a title of its own the card shows its room's, project's or
       // frame's native title (the nearest ancestor's) over the peek.
       title=""
       type="button"
       aria-describedby={callText ? callId : undefined}
+      aria-label={host ? `${title}, ${summary}, on ${host.computerName}` : undefined}
+      data-testid={host ? `remote-${host.place}-${session.sessionId}` : undefined}
     >
       {callText && <span id={callId} hidden>{callText}</span>}
       {/* Top-right corner badge. When the session has just finished work it
@@ -308,8 +328,8 @@ export default function SessionTabCard({
           onClick={handleProceedClick}
           data-testid="session-tab-proceed"
           role="img"
-          aria-label={proceedTitle(session.pendingProceedAt, busy === BACKGROUND)}
-          title={proceedTitle(session.pendingProceedAt, busy === BACKGROUND)}
+          aria-label={proceedText}
+          title={proceedText}
         >
           <StatusGlyph status={PROCEED} />
         </span>
@@ -362,7 +382,7 @@ export default function SessionTabCard({
         <div className={styles.railSummary}>
           {/* The badge carries the status's name; these words are for the eye. */}
           <span className={styles.railStatus} aria-hidden="true">{summary}</span>
-          {roomPath && roomPathNode(roomPath, styles.railRoom)}
+          {roomPath && roomPathNode(roomPath, styles.railRoom, host?.pathNoun)}
           {session.lastActivityAt > 0 && (
             <time className={styles.railTime}>
               {new Date(session.lastActivityAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}
@@ -370,9 +390,9 @@ export default function SessionTabCard({
           )}
         </div>
       )}
-      {roomPath && !showSummary && roomPathNode(roomPath, styles.sessionTabRoomPath)}
+      {roomPath && !showSummary && roomPathNode(roomPath, styles.sessionTabRoomPath, host?.pathNoun)}
       {/* A task a central handed this session that is not over (server/mcp): the task id alone in a compact card. */}
-      <WorkerBadge sessionId={session.sessionId} compact={isCompact} className={styles.sessionTabWorker} />
+      {!host && <WorkerBadge sessionId={session.sessionId} compact={isCompact} className={styles.sessionTabWorker} />}
       {label && isCompact && (
         <span
           className={styles.sessionTabLabelDot}
@@ -394,8 +414,11 @@ export default function SessionTabCard({
     </Tooltip>
   );
   // Kill (Dec 15 2026): moved here from the title's icon row, on every card that still runs.
-  const canKill = session.status !== 'ended';
-  const pinLabel = session.pinned ? 'Unpin session' : 'Pin session';
+  const canKill = host ? !!host.onKill : session.status !== 'ended';
+  const canPin = !host || !!host.onPin;
+  // Another computer's card names itself and its computer: the same name may be on a card of this one.
+  const pinLabel = host ? `${session.pinned ? 'Unpin' : 'Pin'} ${title} on ${host.computerName}` : session.pinned ? 'Unpin session' : 'Pin session';
+  const killLabel = host ? `Kill ${title} on ${host.computerName}` : tooltips.ctrlKill.label;
 
   // ACTIVE NOW's Put down (Nov 24 2026) and Kill: their own buttons BESIDE the card's, never inside it (a button may not
   // hold a button, and the card's peek would open over this hint). The host is the card's box: absolute, so showing
@@ -403,13 +426,22 @@ export default function SessionTabCard({
   return (
     <div className={`${styles.sessionTabPutDownHost}${isCurrent ? ` ${styles.sessionTabHostCurrent}` : ''}${canPutDown ? ` ${styles.sessionTabHostPutDown}` : ''}`}>
       {card}
-      <Tooltip label={pinLabel} placement="top" triggerClassName={styles.sessionTabPinSlot}>
+      {proceed && host?.onProceed && (
+        <button
+          type="button"
+          className={styles.sessionTabProceedHit}
+          onClick={(e) => { e.stopPropagation(); host.onProceed?.(); }}
+          title={`Send “proceed” to ${title} on ${host.computerName}`}
+          aria-label={`Proceed ${title} on ${host.computerName}`}
+        />
+      )}
+      {canPin && <Tooltip label={pinLabel} placement="top" triggerClassName={styles.sessionTabPinSlot}>
         <button type="button" aria-label={pinLabel} aria-pressed={!!session.pinned}
           className={`${styles.sessionTabPin}${session.pinned ? ` ${styles.pinned}` : ''}`}
           onClick={handlePinClick}>
           <PinIcon filled={!!session.pinned} />
         </button>
-      </Tooltip>
+      </Tooltip>}
       {canPutDown && (
         <Tooltip {...tooltips.recentPutDown} placement="top" triggerClassName={styles.sessionTabPutDownSlot}>
           <button
@@ -423,13 +455,13 @@ export default function SessionTabCard({
         </Tooltip>
       )}
       {canKill && (
-        <Tooltip {...tooltips.ctrlKill} placement="top" triggerClassName={styles.sessionTabKillSlot}>
+        <Tooltip {...(host ? { label: `${killLabel}…` } : tooltips.ctrlKill)} placement="top" triggerClassName={styles.sessionTabKillSlot}>
           <button
             type="button"
             className={styles.sessionTabKill}
             onClick={handleKillClick}
             // Not the title in the name: a card is found by its title, and this button sits right after it.
-            aria-label={tooltips.ctrlKill.label}
+            aria-label={killLabel}
             data-testid="session-tab-kill"
             data-session-id={session.sessionId}
           >

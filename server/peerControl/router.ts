@@ -32,7 +32,7 @@ import type { Room, Session } from '../../src/types/index.js';
 import type { NewPeerActivity, PairOrigin, PeerActivityLog, PeerActor, PeerLevel, PeerLevelStore, PeerOutcome } from './records.js';
 import { PEER_LEVELS, levelAllows } from './records.js';
 import { ASK_KEY_RE, ASK_TEXT_MAX, askProgress, promptKeyOf, type AskBook, type AskRecord, type PromptState } from './asks.js';
-import { peerSessionDetail, peerSessionRow } from './view.js';
+import { peerSessionDetail, peerRooms, peerSessionRow } from './view.js';
 import { ACTION_LEVEL, ACT_DONE, ActBody, actCall, type PeerCall } from './acts.js';
 import { applyQueueOp } from './queueOps.js';
 import { roomPathOf } from '../../src/lib/roomTree.js';
@@ -323,7 +323,8 @@ export function createPeerControlRouter(deps: PeerControlRouterDeps): Router {
     // A member's grant also says what it may do with files and where it may start sessions (memberRoutes.ts).
     const grant = p.member ? deps.memberGrant?.(p.id) ?? null : null;
     const memberRow = (s: Session) => ({
-      ...peerSessionRow(s, rooms), level: p.member?.(s), ...(grant && s.projectPath ? { files: grant.files(s) } : {}),
+      // The limit line is about the owner's plan, not this session: a team member isn't told it.
+      ...peerSessionRow(s, rooms), usageLimit: null, level: p.member?.(s), ...(grant && s.projectPath ? { files: grant.files(s) } : {}),
     });
     const startFolders = grant?.startFolders() ?? [];
     res.json({
@@ -332,6 +333,7 @@ export function createPeerControlRouter(deps: PeerControlRouterDeps): Router {
         level: levelFor(p),
         // A member's level differs per session (its grants): each row says it, so its window draws only what's allowed.
         sessions: shared.map((s) => (p.member ? memberRow(s) : peerSessionRow(s, rooms))),
+        rooms: peerRooms(shared, rooms),
         // A team member is never told how much else runs here.
         hidden: p.member ? 0 : live.length - shared.length,
         ...(grant && (startFolders === 'any' || startFolders.length > 0) ? { start: { folders: startFolders } } : {}),
@@ -358,7 +360,8 @@ export function createPeerControlRouter(deps: PeerControlRouterDeps): Router {
     }
     record(p, 'get', found.sessionId, 'ok');
     const queue = (await Promise.resolve(deps.queue?.get(found.sessionId) ?? []).catch(() => [])) ?? [];
-    res.json({ success: true, data: { session: peerSessionDetail(found, deps.rooms(), queue) } });
+    const detail = peerSessionDetail(found, deps.rooms(), queue);
+    res.json({ success: true, data: { session: p.member ? { ...detail, usageLimit: null } : detail } });
   });
 
   // ---- Plan Part E: a team member's files and new sessions (memberRoutes.ts) ----

@@ -35,7 +35,8 @@ const renderStrip = () =>
   render(<SessionSwitcher currentSession={local} sessions={new Map([[local.sessionId, local]])} onSwitch={vi.fn()} onClose={vi.fn()} />);
 const viewTrigger = () => screen.getByRole('button', { name: /^View:/ });
 const viewMenu = () => screen.getByRole('menu', { name: 'View' });
-const localCards = (c: HTMLElement) => c.querySelectorAll('[class*="sessionTabCard"]');
+// Another computer's cards are the same card (Dec 25 2026), told apart by their test id.
+const localCards = (c: HTMLElement) => c.querySelectorAll('[class*="sessionTabCard"]:not([data-testid^="remote-"])');
 
 beforeEach(() => {
   useCentralFeatureStore.setState({ on: true });

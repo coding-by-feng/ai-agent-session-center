@@ -14,7 +14,7 @@
 import { useId } from 'react';
 import type { Session } from '@/types';
 import { useUiStore } from '@/stores/uiStore';
-import { startSessionDrag } from '@/hooks/useSessionRoomDrop';
+import { startRemoteSessionDrag, startSessionDrag } from '@/hooks/useSessionRoomDrop';
 import { detectAgentKind } from '@/lib/cliDetect';
 import { launcherForKind } from '@/components/layout/cliLaunchers';
 import { PEEK_HOVER_DELAY_MS } from '@/lib/promptPeek';
@@ -25,6 +25,7 @@ import SessionCallMark from '@/components/voice/SessionCallMark';
 import { useCardCallDescription } from '@/hooks/useCardCallDescription';
 import SessionPromptPeek from './SessionPromptPeek';
 import { SkullIcon } from '@/components/ui/icons';
+import type { CardHost } from './remoteCardHost';
 import styles from '@/styles/modules/DetailPanel.module.css';
 
 function chipStatus(s: Session): string {
@@ -32,20 +33,25 @@ function chipStatus(s: Session): string {
   return s.status === 'waiting' ? 'Done. Click to open it.' : 'Idle. Click to open it.';
 }
 
-function SessionChip({ session, onSwitch, actions }: { session: Session; onSwitch: (id: string) => void; actions: boolean }) {
+function SessionChip({ session, onSwitch, actions, host }: {
+  session: Session; onSwitch: (id: string) => void; actions: boolean; host?: CardHost;
+}) {
   const name = session.title || session.projectName || '(untitled)';
   const cliMark = actions ? launcherForKind(detectAgentKind(session)) : null;
-  const canKill = actions && session.status !== 'ended';
+  const canKill = host ? !!host.onKill : actions && session.status !== 'ended';
+  const killLabel = host ? `Kill ${name} on ${host.computerName}` : tooltips.ctrlKill.label;
   const callId = useId();
-  const callText = useCardCallDescription(session);
+  const ownCallText = useCardCallDescription(session);
+  const callText = host ? null : ownCallText;
   const chip = (
     <button
       type="button"
       className={styles.centralChip}
       aria-describedby={callText ? callId : undefined}
       onClick={() => onSwitch(session.sessionId)}
-      draggable={actions}
-      onDragStart={actions ? (e) => startSessionDrag(e, session.sessionId) : undefined}
+      aria-label={host ? `${name}, on ${host.computerName}` : undefined}
+      draggable={host ? host.canMove : actions}
+      onDragStart={actions ? (e) => (host ? startRemoteSessionDrag(e, host.computerId, session.sessionId) : startSessionDrag(e, session.sessionId)) : undefined}
       data-session-id={session.sessionId}
     >
       {cliMark && (
@@ -55,7 +61,7 @@ function SessionChip({ session, onSwitch, actions }: { session: Session; onSwitc
       )}
       {session.central && <CentralBadge central={session.central} bare className={styles.sessionTabCentral} />}
       {/* 📞 while it owns a voice call (Dec 24 2026), as on its card. */}
-      <SessionCallMark session={session} />
+      {!host && <SessionCallMark session={session} />}
       <span className={styles.centralChipName}>{name}</span>
       {callText && <span id={callId} hidden>{callText}</span>}
     </button>
@@ -65,20 +71,21 @@ function SessionChip({ session, onSwitch, actions }: { session: Session; onSwitc
   }
   return (
     <span className={styles.sessionChipHost}>
-      <Tooltip label={name} description={chipStatus(session)} content={<SessionPromptPeek session={session} />}
+      <Tooltip label={name} description={chipStatus(session)} content={host ? host.peek : <SessionPromptPeek session={session} />}
         wide interactive delay={PEEK_HOVER_DELAY_MS} placement="right" triggerClassName={styles.sessionChipTrigger}>
         {chip}
       </Tooltip>
       {canKill && (
-        <Tooltip {...tooltips.ctrlKill} placement="top" triggerClassName={styles.sessionChipKillSlot}>
+        <Tooltip {...(host ? { label: `${killLabel}…` } : tooltips.ctrlKill)} placement="top" triggerClassName={styles.sessionChipKillSlot}>
           <button
             type="button"
             className={styles.sessionTabKill}
             onClick={(e) => {
               e.stopPropagation();
-              useUiStore.getState().openSessionKill(session.sessionId);
+              if (host) host.onKill?.();
+              else useUiStore.getState().openSessionKill(session.sessionId);
             }}
-            aria-label={tooltips.ctrlKill.label}
+            aria-label={killLabel}
             data-testid="session-chip-kill"
             data-session-id={session.sessionId}
           >
@@ -90,16 +97,18 @@ function SessionChip({ session, onSwitch, actions }: { session: Session; onSwitc
   );
 }
 
-export default function SessionChipRow({ sessions, onSwitch, actions = false, testId = 'central-chip-row' }: {
+export default function SessionChipRow({ sessions, onSwitch, actions = false, testId = 'central-chip-row', hostOf }: {
   sessions: readonly Session[];
   onSwitch: (id: string) => void;
   /** Drag into a room, the prompt peek and Kill: every frame but CENTRAL. */
   actions?: boolean;
   testId?: string;
+  /** Another computer's sessions: how each acts there. */
+  hostOf?: (session: Session) => CardHost;
 }) {
   return (
     <div className={styles.centralChipRow} data-testid={testId}>
-      {sessions.map((s) => <SessionChip key={s.sessionId} session={s} onSwitch={onSwitch} actions={actions} />)}
+      {sessions.map((s) => <SessionChip key={s.sessionId} session={s} onSwitch={onSwitch} actions={actions} host={hostOf?.(s)} />)}
     </div>
   );
 }
