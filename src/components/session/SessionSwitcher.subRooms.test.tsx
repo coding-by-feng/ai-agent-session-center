@@ -32,7 +32,7 @@ beforeEach(() => {
   useSessionStore.setState({ sessions: all } as never);
   useUiStore.setState({
     activeModal: null, sessionSortMode: 'room', navPosition: 'top', maximized: false,
-    navRailCollapsed: false, selectedRoomIds: new Set(), cardDisplayMode: 'detailed',
+    navRailCollapsed: false, selectedRoomIds: new Set(), cardDisplayMode: 'card',
   } as never);
   localStorage.clear();
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) }));

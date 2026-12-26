@@ -1,4 +1,4 @@
-// The rail heading `Sessions 📞N 🔔 VIEW +` stays on one line down to the narrowest rail (Dec 24 2026): the user chose
+// The rail heading `Sessions [List|Card] 📞N 🔔 View +` stays on one line down to the narrowest rail (Dec 24 2026): the user chose
 // the compact + so this row never wraps, and the 📞N added that day wrapped VIEW and + below ~330px. The label gives way
 // (ellipsis) before any control moves; the controls are the bell's 28px squares, 📞's count a corner badge like the
 // bell's. No unit test lays out CSS, so the stylesheets are read here; the rendered check measures it.
@@ -54,22 +54,26 @@ describe('rail heading row', () => {
     expect(rule(voice, '.railCallsCount')).toMatch(/position:\s*absolute/);
   });
 
-  // The lead's decision (Dec 24 2026): "S…" at the default 230px is not acceptable. Below ~300px of rail, the View
-  // trigger is its icon alone (28px, 44px on touch), so "Sessions" shows whole at 230; the ellipsis stays the last resort.
-  it('makes the heading a size container, and the rail View trigger icon-only below ~300px of rail', () => {
+  // Dec 27 2026: List | Card joined the row. "Sessions" still shows whole at the default 230px: View is always its icon
+  // alone (28px, 44px on touch), and a narrow rail draws only the look you can switch to.
+  it('keeps View an icon, and draws one half of List | Card in a narrow rail', () => {
     expect(rule(panel, '.railHeading')).toMatch(/container-type:\s*inline-size/);
-    expect(rule(viewMenu, '.railViewIcon')).toMatch(/display:\s*none/);
-    const narrow = containerBlock(viewMenu);
-    expect(narrow).not.toBeNull();
-    // The heading's content box: a 300px rail less its 8px padding each side shows the word; 264px and less, the icon.
-    expect(narrow!.max).toBeGreaterThanOrEqual(264 - 16);
-    expect(narrow!.max).toBeLessThan(300 - 16);
-    expect(rule(narrow!.body, '.railViewWord,\n  .railViewWord + *')).toMatch(/display:\s*none/);
-    expect(rule(narrow!.body, '.railViewIcon')).toMatch(/display:\s*inline-flex/);
-    const square = rule(narrow!.body, '.railView > button[aria-haspopup]');
+    const square = rule(viewMenu, '.railView > button[aria-haspopup]');
     expect(square).toMatch(/width:\s*28px/);
     expect(square).toMatch(/height:\s*28px/);
     expect(square).toMatch(/padding:\s*0/);
-    expect(narrow!.body).toMatch(/@media \(pointer: coarse\)\s*\{[^}]*\.railView > button\[aria-haspopup\][^}]*width:\s*44px/);
+    expect(viewMenu).toMatch(/@media \(pointer: coarse\)\s*\{[^}]*\.railView > button\[aria-haspopup\][^}]*width:\s*44px/);
+    const narrow = containerBlock(panel.slice(panel.indexOf('.railViewSwitch {')));
+    expect(narrow).not.toBeNull();
+    expect(narrow!.max).toBeGreaterThanOrEqual(264 - 16);
+    expect(narrow!.max).toBeLessThan(300 - 16);
+    expect(rule(narrow!.body, ".railViewSwitch [role='group'] > :has([aria-pressed='true'])")).toMatch(/display:\s*none/);
+  });
+
+  // The pin, Kill and Put down show on hover; were they to take space, a row would move under the pointer.
+  it('shows a row\'s buttons without moving it: always placed, never display: none with a mouse', () => {
+    const at = panel.indexOf('.switcherBarVertical .sessionTabPin:not(.pinned)');
+    expect(panel.slice(at, panel.indexOf('}', at))).toMatch(/opacity:\s*0/);
+    expect(panel).toMatch(/\.sessionTabPutDownHost:is\(:hover, :has\(:focus-visible\)\) \.railTime\s*\{\s*visibility:\s*hidden/);
   });
 });

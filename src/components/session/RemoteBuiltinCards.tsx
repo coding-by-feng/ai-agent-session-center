@@ -18,7 +18,7 @@ import { remoteCardHost } from './remoteCardHost';
 import SessionTabCard from './SessionTabCard';
 import { showRemoteSession } from './showRemoteSession';
 
-export default function RemotePinnedCards({ isCompact = true }: { isCompact?: boolean }) {
+export default function RemotePinnedCards() {
   const byComputer = useComputerControlStore((s) => s.byComputer);
   const computers = useRemoteChecksStore((s) => s.computers);
   return Object.entries(byComputer).flatMap(([computerId, control]) =>
@@ -26,7 +26,6 @@ export default function RemotePinnedCards({ isCompact = true }: { isCompact?: bo
       <RemoteBuiltinCard
         key={`${computerId}:${row.id}`}
         kind="pinned"
-        isCompact={isCompact}
         computerId={computerId}
         computerName={computers.find((c) => c.id === computerId)?.name ?? 'Another computer'}
         summary={{ id: row.id, title: row.title, status: row.status, agent: row.cli, lastActivityAt: row.lastActivityAt }}
@@ -34,9 +33,8 @@ export default function RemotePinnedCards({ isCompact = true }: { isCompact?: bo
     )));
 }
 
-export function RemoteBuiltinCard({ kind, isCompact, computerId, computerName, summary }: {
+export function RemoteBuiltinCard({ kind, computerId, computerName, summary }: {
   kind: 'pinned' | 'recent';
-  isCompact: boolean;
   computerId: string;
   computerName: string;
   summary: RemoteSessionSummary;
@@ -58,7 +56,6 @@ export function RemoteBuiltinCard({ kind, isCompact, computerId, computerName, s
       isCopy
       canDrag={false}
       onSwitch={(id) => showRemoteSession(computerId, computerName, id)}
-      isCompact={isCompact}
       index={0}
     />
   );

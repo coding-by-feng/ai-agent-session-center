@@ -47,6 +47,7 @@ import { useKnownProjects } from '@/hooks/useKnownProjects';
 import { useCentralChoice } from '@/hooks/useCentralChoice';
 import { getCommandSuggestions, saveCommand } from '@/lib/commandSuggestions';
 import { isKnownFolder } from '@/lib/folderBrowser';
+import { roomSelectOptions } from '@/lib/roomOptions';
 import { sendRoomOp } from '@/lib/roomOps';
 import { centralRequestFor } from '@/lib/centralChoice';
 import { useClaudeModels } from '@/lib/claudeModels';
@@ -209,7 +210,7 @@ export default function NewSessionModal() {
 
   // Rooms
   const rooms = useRoomStore((s) => s.rooms);
-  const roomOptions = useMemo(() => rooms.map((r) => r.name), [rooms]);
+  const roomOptions = useMemo(() => roomSelectOptions(rooms), [rooms]);
 
   // May this window start a central? (Never a phone: the server refuses a new one from another device.)
   const centralOffered = useMcpStore((s) => s.available === true) && !phoneApp && !IS_LITE_CLIENT;
@@ -463,15 +464,7 @@ export default function NewSessionModal() {
         {/* Room */}
         <div className={styles.sshField}>
           <label>Room</label>
-          <Combobox
-            value={roomId ? (rooms.find((r) => r.id === roomId)?.name ?? '') : ''}
-            onChange={(v) => {
-              const match = rooms.find((r) => r.name === v);
-              setRoomId(match ? match.id : '');
-            }}
-            items={roomOptions}
-            placeholder="None (corridor)"
-          />
+          <Select value={roomId} onChange={setRoomId} options={roomOptions} ariaLabel="Room" />
         </div>
 
         {/* Central session (server/mcp): reads the room and folder above. Not in the phone app. */}

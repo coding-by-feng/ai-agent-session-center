@@ -33,7 +33,7 @@ afterEach(() => resetVoiceCallsForTests());
 
 describe('the 📞 mark is decorative; the card describes the call', () => {
   it('the mark is hidden from assistive tech and is no img', () => {
-    render(<SessionChipRow sessions={[paused]} onSwitch={() => {}} actions />);
+    render(<SessionChipRow sessions={[paused]} onSwitch={() => {}} />);
     const mark = screen.getByTestId('session-call-mark');
     expect(mark.getAttribute('aria-hidden')).toBe('true');
     expect(mark.getAttribute('role')).toBeNull();
@@ -41,7 +41,7 @@ describe('the 📞 mark is decorative; the card describes the call', () => {
   });
 
   it('a rail chip: its name is the session, its description the call', () => {
-    render(<SessionChipRow sessions={[paused]} onSwitch={() => {}} actions />);
+    render(<SessionChipRow sessions={[paused]} onSwitch={() => {}} />);
     const chip = screen.getByRole('button', { name: /Build fix/ });
     expect(chip).toHaveAccessibleName(expect.not.stringMatching(/Click|Call/));
     expect(chip).toHaveAccessibleDescription('call paused');
@@ -64,7 +64,7 @@ describe('the 📞 mark is decorative; the card describes the call', () => {
 
   it('a session waiting on you: "call waiting for you"', () => {
     useVoiceCallStore.setState({ calls: { a: call('p1', { paused: true, waiting: 'input' }) }, currentKey: 'a' });
-    render(<SessionChipRow sessions={[paused]} onSwitch={() => {}} actions />);
+    render(<SessionChipRow sessions={[paused]} onSwitch={() => {}} />);
     expect(screen.getByRole('button', { name: /Build fix/ })).toHaveAccessibleDescription('call waiting for you');
   });
 });

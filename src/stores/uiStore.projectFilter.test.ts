@@ -32,14 +32,14 @@ describe('uiStore project filter', () => {
 
   it('loads the saved filter and fold state on start; bad data loads as nothing', async () => {
     localStorage.setItem('project-filter', JSON.stringify(['localhost|/w/a', 7]));
-    localStorage.setItem('rail-tags-open', JSON.stringify({ rooms: true }));
+    localStorage.setItem('rail-tags-open-1line', JSON.stringify({ rooms: true }));
     vi.resetModules();
     const fresh = (await import('./uiStore')).useUiStore.getState();
     expect([...fresh.selectedProjectKeys]).toEqual(['localhost|/w/a']);
     expect(fresh.railTagsOpen).toEqual({ rooms: true, projects: false });
 
     localStorage.setItem('project-filter', '{not json');
-    localStorage.setItem('rail-tags-open', '"x"');
+    localStorage.setItem('rail-tags-open-1line', '"x"');
     vi.resetModules();
     const broken = (await import('./uiStore')).useUiStore.getState();
     expect(broken.selectedProjectKeys.size).toBe(0);
@@ -56,7 +56,7 @@ describe('uiStore rail tag fold state', () => {
   it('opens and closes one row, remembering it', () => {
     useUiStore.getState().setRailTagsOpen('projects', true);
     expect(useUiStore.getState().railTagsOpen).toEqual({ rooms: false, projects: true });
-    expect(JSON.parse(localStorage.getItem('rail-tags-open') ?? '{}')).toEqual({ rooms: false, projects: true });
+    expect(JSON.parse(localStorage.getItem('rail-tags-open-1line') ?? '{}')).toEqual({ rooms: false, projects: true });
     useUiStore.getState().setRailTagsOpen('projects', false);
     expect(useUiStore.getState().railTagsOpen.projects).toBe(false);
   });

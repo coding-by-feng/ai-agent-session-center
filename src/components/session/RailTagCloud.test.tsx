@@ -1,6 +1,6 @@
 // RailTagCloud (Dec 24 2026): the rail's room and project chips. A room chip and the View menu's room checkbox are one
 // filter (uiStore.selectedRoomIds); a project chip drives uiStore.selectedProjectKeys; ✕ clears both; each row folds
-// to two lines behind "+N".
+// to one line behind "+N".
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
 import RailTagCloud from './RailTagCloud';
@@ -28,7 +28,7 @@ function Harness() {
       <SessionViewMenu
         mode="room" onModeChange={vi.fn()} rooms={rooms} selectedRoomIds={selectedRoomIds}
         selectedProjectCount={selectedProjectKeys.size}
-        onToggleRoom={toggleRoomFilter} onClearRooms={clearRoomFilter} cardMode="chips" onCardModeChange={vi.fn()}
+        onToggleRoom={toggleRoomFilter} onClearRooms={clearRoomFilter}
         navPosition="left" onToggleNavPosition={vi.fn()} maximized={false} onToggleMaximized={vi.fn()}
       />
       <RailTagCloud sessions={sessions} />
@@ -113,12 +113,12 @@ describe('RailTagCloud', () => {
     expect(screen.getByRole('group', { name: 'Projects' })).toBeInTheDocument();
   });
 
-  it('folds a row past two lines into "+N", which opens the rest and remembers it', () => {
+  it('folds a row past one line into "+N", which opens the rest and remembers it', () => {
     const many = Array.from({ length: 6 }, (_, i) => session(`s${i}`, `/w/p${i}`));
     useRoomStore.setState({ rooms: [] });
-    // Laid out as 200px rows of 90px chips: two per line.
+    // Laid out as 200px rows of 46px chips: three and "+N" on the line.
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      const width = this.dataset.railTagsRow !== undefined ? 200 : this.dataset.railTag !== undefined ? 90 : 0;
+      const width = this.dataset.railTagsRow !== undefined ? 200 : this.dataset.railTag !== undefined ? 46 : 0;
       return { width, height: 24, top: 0, left: 0, right: width, bottom: 24, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
     });
     render(<RailTagCloud sessions={many} />);

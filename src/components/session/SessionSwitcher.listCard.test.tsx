@@ -15,7 +15,7 @@ const { KNOWN_PROJECTS } = vi.hoisted(() => ({ KNOWN_PROJECTS: [] as string[] })
 vi.mock('./DiskChip', () => ({ default: () => null }));
 vi.mock('@/hooks/useKnownProjects', () => ({ useKnownProjects: () => KNOWN_PROJECTS }));
 
-/** Chips mode (Dec 23 2026): in the left rail a frame's quiet sessions sit after its cards as one row of chips. */
+/** List and Card in the left rail (Dec 27 2026), and the phone's quiet-session split, which the rail's Chips look used before. */
 const makeSession = (over: Partial<Session> = {}): Session => ({
   sessionId: over.sessionId ?? 's1',
   title: over.title ?? 'Session',
@@ -53,12 +53,12 @@ beforeEach(() => {
   useQueueStore.setState({ queues: new Map() } as never);
   useUiStore.setState({
     activeModal: null, sessionSortMode: 'room', navPosition: 'left', maximized: false, navRailCollapsed: false,
-    selectedRoomIds: new Set(), cardDisplayMode: 'chips',
+    selectedRoomIds: new Set(), cardDisplayMode: 'list',
   });
 });
 afterEach(() => {
   useRoomStore.setState({ rooms: [] });
-  useUiStore.setState({ navPosition: 'top', selectedRoomIds: new Set(), cardDisplayMode: 'compact' });
+  useUiStore.setState({ navPosition: 'top', selectedRoomIds: new Set(), cardDisplayMode: 'card' });
 });
 
 describe('isQuietSession / splitQuiet', () => {
@@ -83,69 +83,66 @@ describe('isQuietSession / splitQuiet', () => {
   });
 });
 
-describe('SessionSwitcher — Chips mode in the rail', () => {
-  it('shows the open and working sessions as cards and the quiet ones as one chip row after them', () => {
+describe('SessionSwitcher — List in the rail', () => {
+  const card = (frame: HTMLElement, name: string) => within(frame).getByText(name).closest('button') as HTMLElement;
+
+  it('draws every session as a one-line row: no status words, quiet ones are not chips', () => {
     const { frame } = renderRail([cur, working, idle, done]);
-    const row = within(frame).getByTestId('session-chip-row');
-    expect(within(row).getByRole('button', { name: /Idle one/ })).toBeInTheDocument();
-    expect(within(row).getByRole('button', { name: /Done one/ })).toBeInTheDocument();
-    expect(within(row).queryByText('Working one')).toBeNull();
-    expect(within(row).queryByText('Current')).toBeNull();
-    // The chip row comes after the frame's cards.
-    const working1 = within(frame).getByText('Working one');
-    expect(working1.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const rows = [...frame.querySelectorAll('button[data-status]')];
+    expect(rows).toHaveLength(4);
+    expect(rows.every((r) => r.className.includes('railRow') && !r.querySelector('[class*="railSummary"]'))).toBe(true);
+    expect(within(card(frame, 'Working one')).getByRole('img', { name: 'Working' })).toBeInTheDocument();
   });
 
-  it('a click on a chip opens its session', () => {
+  it('puts number, mark, name, queue, time on the line, in that order', () => {
+    useQueueStore.setState({ queues: new Map([['i', [{ id: 'q1', text: 'next' }]]]) } as never);
+    const { frame } = renderRail([cur, makeSession({ sessionId: 'i', title: 'Idle one', cliSource: 'codex', lastActivityAt: Date.now() } as Partial<Session>)]);
+    const line = card(frame, 'Idle one').querySelector('[class*="railHead"]') as HTMLElement;
+    const kinds = [...line.children].map((c) => ['sessionTabIndex', 'sessionTabCli', 'sessionTabTitle', 'sessionTabQueueBadge', 'railTime'].find((k) => c.className.includes(k)));
+    expect(kinds).toEqual(['sessionTabIndex', 'sessionTabCli', 'sessionTabTitle', 'sessionTabQueueBadge', 'railTime']);
+  });
+
+  it('keeps the words of a usage limit and of an error, on a second line', () => {
+    const limit = makeSession({ sessionId: 'l', title: 'Limited', status: 'waiting', interruption: { kind: 'usage_limit', line: 'You’ve hit your limit · resets 1:30pm', detectedAt: 1 } } as Partial<Session>);
+    const fault = makeSession({ sessionId: 'f', title: 'Faulted', status: 'waiting', interruption: { kind: 'network', line: 'x', detectedAt: 1 } } as Partial<Session>);
+    const { frame } = renderRail([cur, limit, fault], [room({ id: 'pay', name: 'Payments', sessionIds: ['cur', 'l', 'f'] })]);
+    expect(card(frame, 'Limited').querySelector('[class*="railSummary"]')?.textContent).toBe('Limit reached · resets 1:30pm');
+    expect(card(frame, 'Faulted').querySelector('[class*="railSummary"]')?.textContent).toBe('Stopped: network');
+  });
+
+  it('a row opens its session, and its Kill asks first', () => {
     const { frame, onSwitch } = renderRail([cur, idle]);
-    fireEvent.click(within(within(frame).getByTestId('session-chip-row')).getByRole('button', { name: /Idle one/ }));
+    fireEvent.click(card(frame, 'Idle one'));
     expect(onSwitch).toHaveBeenCalledWith('i');
-  });
-
-  it('a chip drags into another room like a card', () => {
-    const { frame } = renderRail([cur, idle]);
-    const chip = within(within(frame).getByTestId('session-chip-row')).getByRole('button', { name: /Idle one/ });
-    expect(chip).toHaveAttribute('draggable', 'true');
-    const setData = vi.fn();
-    fireEvent.dragStart(chip, { dataTransfer: { setData, effectAllowed: 'none' } });
-    expect(setData).toHaveBeenCalled();
-  });
-
-  it('Kill on a chip opens the same confirm as a card\'s', () => {
-    const { frame } = renderRail([cur, idle]);
-    fireEvent.click(within(frame).getByTestId('session-chip-kill'));
+    fireEvent.click(frame.querySelector('[data-testid="session-tab-kill"][data-session-id="i"]') as HTMLElement);
     expect(useUiStore.getState().activeModal).toBe(SESSION_KILL_MODAL_ID);
     expect(useUiStore.getState().sessionKillTargetId).toBe('i');
   });
 
-  it('a session with queued prompts stays a card', () => {
-    useQueueStore.setState({ queues: new Map([['i', [{ id: 'q1', text: 'next' }]]]) } as never);
+  it('Card draws two lines: the name, then the rest', () => {
+    useUiStore.setState({ cardDisplayMode: 'card' });
     const { frame } = renderRail([cur, idle]);
-    expect(within(frame).queryByTestId('session-chip-row')).toBeNull();
-    expect(within(frame).getByText('Idle one')).toBeInTheDocument();
+    const c = card(frame, 'Idle one');
+    expect(c.className).toContain('railCard');
+    expect(c.querySelector('[class*="railHead"]')?.textContent).toBe('Idle one');
+    expect(c.querySelector('[class*="railStatus"]')?.textContent).toBe('Idle');
   });
 
-  it('Compact and Detailed keep every session a card', () => {
-    useUiStore.setState({ cardDisplayMode: 'compact' });
-    const { frame, unmount } = renderRail([cur, idle, done]);
-    expect(within(frame).queryByTestId('session-chip-row')).toBeNull();
-    unmount();
-    useUiStore.setState({ cardDisplayMode: 'detailed' });
-    expect(within(renderRail([cur, idle, done]).frame).queryByTestId('session-chip-row')).toBeNull();
+  it('puts the sessions in no room under a "No room" heading that folds to a count', () => {
+    useUiStore.setState({ frameGroupFolds: new Set() });
+    const { getByRole } = renderRail([cur, makeSession({ sessionId: 'x', title: 'Stray' })]);
+    const group = getByRole('group', { name: 'No room' });
+    expect(within(group).getByText('Stray')).toBeInTheDocument();
+    fireEvent.click(within(group).getByRole('button', { name: 'Collapse No room' }));
+    expect(within(group).queryByText('Stray')).toBeNull();
+    expect(group.textContent).toBe('No room1');
+    useUiStore.setState({ frameGroupFolds: new Set() });
   });
 
-  it('the top strip never shows chips', () => {
+  it('the top strip draws cards whatever the rail is set to, and no "No room" heading', () => {
     useUiStore.setState({ navPosition: 'top' });
-    const { container } = renderRail([cur, idle, done]);
-    expect(container.querySelector('[data-testid="session-chip-row"]')).toBeNull();
-  });
-
-  it('the View menu has a Chips choice beside Compact and Detailed', () => {
-    useUiStore.setState({ cardDisplayMode: 'compact' });
-    const { getByRole, getAllByRole } = renderRail([cur, idle]);
-    fireEvent.click(getAllByRole('button', { name: /^View/ })[0]);
-    const chips = getByRole('menuitemradio', { name: 'Chips' });
-    fireEvent.click(chips);
-    expect(useUiStore.getState().cardDisplayMode).toBe('chips');
+    const { container, queryByRole } = renderRail([cur, idle, makeSession({ sessionId: 'x', title: 'Stray' })]);
+    expect(container.querySelector('[class*="railRow"], [class*="railCard"]')).toBeNull();
+    expect(queryByRole('group', { name: 'No room' })).toBeNull();
   });
 });

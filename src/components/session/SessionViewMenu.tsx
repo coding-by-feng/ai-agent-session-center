@@ -3,7 +3,7 @@
  *
  * It replaces six bare icons that sat in a row in the header: the room filter,
  * the Rooms / Projects / Recent view switch, the status-colour legend, the card
- * density toggle, the dock toggle and maximize. They are settings, not verbs,
+ * density toggle (a List / Card switch in the rail's heading since Dec 27 2026), the dock toggle and maximize. They are settings, not verbs,
  * and most people could not tell them apart without hovering each one. Now they
  * are labelled items in one place, on the shared `Menu`, which also keeps the
  * list inside the window and works from the keyboard.
@@ -15,9 +15,6 @@ import { useMemo } from 'react';
 import Menu, { type MenuSection } from '@/components/ui/Menu';
 import {
   ActivityViewIcon,
-  ChipsModeIcon,
-  CompactModeIcon,
-  DetailedModeIcon,
   DockLeftIcon,
   DockTopIcon,
   MaximizeIcon,
@@ -26,7 +23,7 @@ import {
   ViewIcon,
 } from '@/components/ui/icons';
 import { STATUS_COLORS, STATUS_LEGEND } from '@/lib/sessionStatusStyle';
-import type { CardDisplayMode, SessionSortMode } from '@/stores/uiStore';
+import type { SessionSortMode } from '@/stores/uiStore';
 import type { Room } from '@/stores/roomStore';
 import { computerFilterOf, type ComputerFilter } from '@/lib/remoteStrip';
 import styles from '@/styles/modules/SessionViewMenu.module.css';
@@ -63,8 +60,6 @@ export interface SessionViewMenuProps {
   computers?: readonly { id: string; name: string }[];
   computerFilter?: ComputerFilter;
   onComputerFilterChange?: (filter: ComputerFilter) => void;
-  cardMode: CardDisplayMode;
-  onCardModeChange: (mode: CardDisplayMode) => void;
   navPosition: 'top' | 'left';
   onToggleNavPosition: () => void;
   maximized: boolean;
@@ -83,8 +78,6 @@ export default function SessionViewMenu({
   computers = NO_COMPUTERS,
   computerFilter = 'all',
   onComputerFilterChange,
-  cardMode,
-  onCardModeChange,
   navPosition,
   onToggleNavPosition,
   maximized,
@@ -145,25 +138,6 @@ export default function SessionViewMenu({
         })),
       },
       {
-        id: 'cards',
-        title: 'Cards',
-        items: [
-          ...([
-            ['detailed', 'Detailed', <DetailedModeIcon key="i" />],
-            ['compact', 'Compact', <CompactModeIcon key="i" />],
-            // Dec 23 2026: compact, and in the left rail a quiet session is a one-line chip.
-            ['chips', 'Chips', <ChipsModeIcon key="i" />],
-          ] as const).map(([value, label, icon]) => ({
-            kind: 'radio' as const,
-            id: `cards-${value}`,
-            label,
-            icon,
-            checked: cardMode === value,
-            onSelect: () => { if (cardMode !== value) onCardModeChange(value); },
-          })),
-        ],
-      },
-      {
         id: 'panel',
         title: 'Session list',
         items: [
@@ -181,7 +155,7 @@ export default function SessionViewMenu({
         ],
       },
     ];
-  }, [mode, onModeChange, rooms, filtering, selectedRoomIds, onToggleRoom, onClearRooms, computers, computerFilter, onComputerFilterChange, cardMode, onCardModeChange, navPosition, onToggleNavPosition, maximized, onToggleMaximized]);
+  }, [mode, onModeChange, rooms, filtering, selectedRoomIds, onToggleRoom, onClearRooms, computers, computerFilter, onComputerFilterChange, navPosition, onToggleNavPosition, maximized, onToggleMaximized]);
 
   const projectsFiltered = selectedProjectCount > 0;
   const state = [
@@ -192,24 +166,16 @@ export default function SessionViewMenu({
     maximized && 'list hidden',
   ].filter(Boolean).join(', ');
 
-  // In the left rail's heading (`Sessions 📞N 🔔 VIEW +`) the trigger is its word and chevron, and in a narrow rail
-  // (under ~300px: a container query on the heading, Dec 24 2026) its icon alone, so "Sessions" shows whole. Both
-  // forms are drawn and CSS picks one; the name and the description stay the same. The top bar has room for all three.
+  // In the left rail's heading the trigger is its icon alone: the List / Card switch took the word's place (Dec 27 2026).
   const inRail = navPosition === 'left' && !maximized;
-  const railTrigger = (
-    <>
-      <span className={styles.railViewIcon} aria-hidden="true"><ViewIcon /></span>
-      <span className={styles.railViewWord}>View</span>
-    </>
-  );
 
   return (
     <Menu
       label="View"
       triggerLabel={`View: ${state}`}
-      triggerText={inRail ? railTrigger : 'View'}
+      triggerText={inRail ? <span className={styles.railViewIcon} aria-hidden="true"><ViewIcon /></span> : 'View'}
       triggerIcon={inRail ? undefined : <ViewIcon />}
-      triggerDescription="Grouping, rooms and computers shown, card size and where the session list sits"
+      triggerDescription="Grouping, rooms and computers shown, and where the session list sits"
       active={mode !== 'room' || filtering || projectsFiltered || computerFilter !== 'all' || maximized}
       sections={sections}
       footer={<StatusLegend />}

@@ -25,12 +25,17 @@
 .dividerVertical {
   border-left: 0;
   border-top: 1px solid var(--border-subtle);
-  padding: 4px 0 0;
+  padding: 8px 8px 0;
 }
 
+/* The rail's one heading style (DetailPanel.module.css .switcherBarVertical .sessionTabRoomGroupLabel). */
 .dividerVertical .dividerLabel {
   writing-mode: horizontal-tb;
   transform: none;
+  color: var(--readable-secondary);
+  font: 600 12px/16px var(--ui-face);
+  letter-spacing: normal;
+  text-transform: none;
 }
 
 /* Dotted, in a held-back blue: not a room (solid), not one of this computer's built-in frames (dashed). */
