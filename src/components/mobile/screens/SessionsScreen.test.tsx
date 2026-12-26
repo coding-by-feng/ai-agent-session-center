@@ -86,7 +86,7 @@ beforeEach(() => {
   localStorage.setItem('aasc.phoneSessionsGroup', 'status');
   resetSessionReadsForTest();
   // Every session a row here: quiet chips and the View sheet have their own tests (SessionsScreen.view.test.tsx).
-  usePhoneListViewStore.setState({ twoLine: true, quietChips: false, arranging: false });
+  usePhoneListViewStore.setState({ look: 'card', arranging: false });
   useSessionStore.setState({ sessions: fixtures(), selectedSessionId: null });
   useWsStore.setState({ snapshotReceived: true, connected: true, hiddenCount: 0 });
   useRoomStore.setState({ rooms: [room('r1', 'Mobile', ['s1', 's3'], 0), room('r2', 'Backend', ['s2'], 1)] });

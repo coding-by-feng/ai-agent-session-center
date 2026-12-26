@@ -447,6 +447,7 @@ export default function NewSessionModal() {
           <div className={styles.sshField}>
             <label>Run mode <span className={styles.sshFieldHint}>({modeNote(runMode)})</span></label>
             <Select
+              inDialog
               value={runMode}
               onChange={(value) => setRunMode(value as RunModeId)}
               options={phoneApp ? PHONE_START_MODES : START_MODES}
@@ -464,7 +465,7 @@ export default function NewSessionModal() {
         {/* Room */}
         <div className={styles.sshField}>
           <label>Room</label>
-          <Select value={roomId} onChange={setRoomId} options={roomOptions} ariaLabel="Room" />
+          <Select inDialog value={roomId} onChange={setRoomId} options={roomOptions} ariaLabel="Room" />
         </div>
 
         {/* Central session (server/mcp): reads the room and folder above. Not in the phone app. */}
@@ -567,6 +568,7 @@ export default function NewSessionModal() {
             )}
             {codexModelStatus === 'ready' && (
               <Select
+                inDialog
                 value={codexModel}
                 onChange={setCodexModel}
                 options={codexModelOptions}

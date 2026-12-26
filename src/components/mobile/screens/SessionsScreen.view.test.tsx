@@ -1,7 +1,7 @@
-// SessionsScreen.view.test.tsx — the phone list as the desktop rail draws it (Dec 25 2026): two-line rows, quiet
-// sessions as chips, the green call mark, and the View sheet (group, rooms and projects shown, looks, Arrange).
+// SessionsScreen.view.test.tsx — the phone list as the desktop rail draws it (Dec 25 2026): Card and
+// List (Dec 27 2026), the green call mark, and the View sheet (group, rooms and projects shown, looks, Arrange).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Session } from '@/types';
 
@@ -20,7 +20,7 @@ import { useRoomStore, type Room } from '@/stores/roomStore';
 import { usePhoneNavStore, defaultStacks } from '@/stores/phoneNavStore';
 import { useCentralFeatureStore } from '@/stores/centralFeatureStore';
 import { useAgendaStore } from '@/stores/agendaStore';
-import { useQueueStore, type QueueItem } from '@/stores/queueStore';
+import { useQueueStore } from '@/stores/queueStore';
 import { useUiStore } from '@/stores/uiStore';
 import { usePhoneListViewStore } from '@/stores/phoneListViewStore';
 import { useRecentPutDownStore } from '@/stores/recentPutDownStore';
@@ -57,14 +57,13 @@ beforeEach(() => {
   useCentralFeatureStore.setState({ on: true });
   useQueueStore.setState({ queues: new Map() });
   useRecentPutDownStore.getState().putBackAll();
-  usePhoneListViewStore.setState({ twoLine: true, quietChips: true, arranging: false });
+  usePhoneListViewStore.setState({ look: 'card', arranging: false });
   useUiStore.setState({ selectedRoomIds: new Set(), selectedProjectKeys: new Set(), recentRoomCollapsed: false, pinnedRoomCollapsed: false, centralRoomCollapsed: false, collapsedProjects: new Set() });
 });
 afterEach(() => vi.unstubAllGlobals());
 
 const group = (id: string) => within(screen.getByTestId(`room-group-${id}`));
 const rows = (id: string) => group(id).queryAllByTestId(/^session-row-/).map((r) => r.dataset.testid!.slice(12));
-const chips = (id: string) => group(id).queryAllByTestId(/^session-chip-/).map((r) => r.dataset.testid!.slice(13));
 const patch = (id: string, over: Partial<Session>) => act(() => {
   const sessions = new Map(useSessionStore.getState().sessions);
   sessions.set(id, { ...sessions.get(id)!, ...over });
@@ -75,8 +74,8 @@ const openView = async (user: ReturnType<typeof userEvent.setup>) => {
   return within(await screen.findByRole('dialog', { name: 'View' }));
 };
 
-describe('two-line rows', () => {
-  it('shows the line and, where the room is not said above, the room; never the project', () => {
+describe('Card and List', () => {
+  it('Card shows the line and, where the room is not said above, the room; never the project', () => {
     render(<SessionsScreen />);
     const inRoom = group('r1').getByTestId('session-row-s1');
     expect(inRoom.textContent).toContain('Wants to run: npm test');
@@ -84,79 +83,41 @@ describe('two-line rows', () => {
     expect(group('recent').getByTestId('session-row-s1').textContent).toContain('Mobile');
     expect(inRoom.textContent).not.toContain('web');
     expect(inRoom.getAttribute('aria-label')).toContain('web'); // still spoken
-    expect(inRoom).toHaveAttribute('data-two-line');
+    expect(inRoom).toHaveAttribute('data-look', 'card');
   });
 
-  it('brings the three-line look back when switched off', () => {
-    usePhoneListViewStore.setState({ twoLine: false });
+  it('List is the title line alone; what it leaves out is still spoken', () => {
+    usePhoneListViewStore.setState({ look: 'list' });
     render(<SessionsScreen />);
     const row = group('r1').getByTestId('session-row-s1');
-    expect(row).not.toHaveAttribute('data-two-line');
-    expect(row.textContent).toContain('web');
+    expect(row).toHaveAttribute('data-look', 'list');
+    expect(row.textContent).not.toContain('Wants to run');
+    expect(row.getAttribute('aria-label')).toContain('Wants to run: npm test');
+    expect(group('recent').getByTestId('session-row-s1').textContent).not.toContain('Mobile');
+  });
+
+  it.each(['card', 'list'] as const)('%s says a fault or a usage limit in words', (look) => {
+    usePhoneListViewStore.setState({ look });
+    patch('s3', { interruption: { kind: 'network', line: 'fetch failed', detectedAt: NOW } });
+    patch('s4', { interruption: { kind: 'usage_limit', line: 'You’ve hit your limit · resets 1:30pm', detectedAt: NOW } });
+    render(<SessionsScreen />);
+    expect(group('r1').getByTestId('session-row-s3').textContent).toContain('Stopped: ');
+    expect(group('r2').getByTestId('session-row-s4').textContent).toContain('Limit reached');
+  });
+
+  it.each(['card', 'list'] as const)('%s gives every session a row in its group, quiet ones too', (look) => {
+    usePhoneListViewStore.setState({ look });
+    render(<SessionsScreen />);
+    expect([rows('r1'), rows('r2'), rows('none')]).toEqual([['s1', 's3'], ['s2', 's4'], ['s5']]);
   });
 
   it('marks a session in a call, in words too', () => {
     called.ids = new Set(['s3']);
     render(<SessionsScreen />);
-    expect(rows('r1')).toEqual(['s1', 's3']); // a call keeps a quiet session a row
+    expect(rows('r1')).toEqual(['s1', 's3']);
     expect(group('r1').getByTestId('session-call-s3')).toBeTruthy();
     expect(group('r1').getByTestId('session-row-s3').getAttribute('aria-label')).toContain('on a call');
     expect(screen.queryByTestId('session-call-s1')).toBeNull();
-  });
-});
-
-describe('quiet sessions as chips', () => {
-  it('puts idle and seen sessions at the end of their group; the rest stay rows', () => {
-    render(<SessionsScreen />);
-    expect([rows('r1'), chips('r1')]).toEqual([['s1'], ['s3']]);
-    expect([rows('r2'), chips('r2')]).toEqual([['s2'], ['s4']]);
-    expect([rows('none'), chips('none')]).toEqual([[], ['s5']]);
-    expect(group('r1').getByTestId('session-chip-s3').textContent).toBe('Quiet one2h');
-    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toContain('Mobile · 2');
-  });
-
-  it('opens on a tap and holds the row’s own menu', async () => {
-    const user = userEvent.setup();
-    render(<SessionsScreen />);
-    fireEvent.contextMenu(screen.getByTestId('session-chip-s3'));
-    expect(await screen.findByRole('menuitem', { name: 'Rename' })).toBeTruthy();
-    await user.keyboard('{Escape}');
-    await user.click(screen.getByTestId('session-chip-s3'));
-    expect(usePhoneNavStore.getState().stacks.sessions.at(-1)).toBe('/sessions/s3/chat');
-  });
-
-  it('is a row again with a queued prompt, an unseen finish or a Proceed', () => {
-    render(<SessionsScreen />);
-    act(() => useQueueStore.setState({ queues: new Map([['s3', [{ id: 1, sessionId: 's3', text: 'x', position: 0, createdAt: NOW } as QueueItem]]]) }));
-    expect(rows('r1')).toContain('s3');
-    patch('s4', { lastActivityAt: NOW + 5_000 });
-    expect(rows('r2')).toContain('s4');
-    patch('s5', { pendingProceedAt: NOW });
-    expect(rows('none')).toEqual(['s5']);
-  });
-
-  it('keeps the session open beside the list (iPad) a row', () => {
-    usePhoneNavStore.setState({ split: true, stacks: { ...defaultStacks(), sessions: ['/sessions', '/sessions/s3/chat'] } });
-    render(<SessionsScreen />);
-    expect(rows('r1')).toEqual(['s1', 's3']);
-  });
-
-  it('makes none in Recent activity, while searching, or when switched off', async () => {
-    const user = userEvent.setup();
-    const { unmount } = render(<SessionsScreen />);
-    await user.click(screen.getByRole('button', { name: 'Search' }));
-    await user.type(screen.getByRole('searchbox'), 'quiet');
-    expect(screen.queryByTestId('session-chip-s3')).toBeNull();
-    expect(screen.getByTestId('session-row-s3')).toBeTruthy();
-    unmount();
-    localStorage.setItem('aasc.phoneSessionsGroup', 'activity');
-    const second = render(<SessionsScreen />);
-    expect(screen.queryAllByTestId(/^session-chip-/)).toEqual([]);
-    second.unmount();
-    localStorage.setItem('aasc.phoneSessionsGroup', 'room');
-    usePhoneListViewStore.setState({ quietChips: false });
-    render(<SessionsScreen />);
-    expect(screen.queryAllByTestId(/^session-chip-/)).toEqual([]);
   });
 });
 
@@ -236,17 +197,18 @@ describe('the View sheet', () => {
     expect(screen.getByTestId('room-group-r1')).toBeTruthy();
   });
 
-  it('switches both looks', async () => {
+  it('switches the look, and the list behind follows at once', async () => {
     const user = userEvent.setup();
     render(<SessionsScreen />);
-    const sheet = await openView(user);
-    await user.click(sheet.getByRole('switch', { name: 'Two-line rows' }));
-    await user.click(sheet.getByRole('switch', { name: 'Quiet sessions as chips' }));
-    expect(usePhoneListViewStore.getState()).toMatchObject({ twoLine: false, quietChips: false });
-    expect(screen.getByTestId('session-row-s5')).toBeTruthy();
+    const look = within((await openView(user)).getByRole('group', { name: 'Look' }));
+    expect(look.getByRole('button', { name: 'Card' })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(look.getByRole('button', { name: 'List' }));
+    expect(look.getByRole('button', { name: 'List' })).toHaveAttribute('aria-pressed', 'true');
+    expect(usePhoneListViewStore.getState().look).toBe('list');
+    expect(group('r1').getByTestId('session-row-s1')).toHaveAttribute('data-look', 'list');
   });
 
-  it('shows the sessions’ handles only while arranging, with every session a row', async () => {
+  it('shows the sessions’ handles only while arranging', async () => {
     const user = userEvent.setup();
     render(<SessionsScreen />);
     expect(screen.queryAllByTestId(/^session-grip-/)).toEqual([]);
@@ -255,7 +217,6 @@ describe('the View sheet', () => {
     await user.click(sheet.getByRole('button', { name: 'Arrange sessions' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'View' })).toBeNull());
     expect(screen.getByTestId('session-grip-s3')).toBeTruthy();
-    expect(screen.queryAllByTestId(/^session-chip-/)).toEqual([]);
     await user.click(screen.getByRole('button', { name: 'Done' }));
     expect(screen.queryAllByTestId(/^session-grip-/)).toEqual([]);
   });

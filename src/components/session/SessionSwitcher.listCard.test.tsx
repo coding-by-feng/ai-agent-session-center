@@ -8,7 +8,7 @@ import { useUiStore, SESSION_KILL_MODAL_ID } from '@/stores/uiStore';
 import { useQueueStore } from '@/stores/queueStore';
 import { useRoomStore, type Room } from '@/stores/roomStore';
 import { useCentralFeatureStore } from '@/stores/centralFeatureStore';
-import { splitQuiet, isQuietSession } from '@/lib/centralChips';
+import { isQuietSession } from '@/lib/centralChips';
 
 // As SessionSwitcher.test.tsx: no fetches from the disk chip or the known-projects menu.
 const { KNOWN_PROJECTS } = vi.hoisted(() => ({ KNOWN_PROJECTS: [] as string[] }));
@@ -61,25 +61,18 @@ afterEach(() => {
   useUiStore.setState({ navPosition: 'top', selectedRoomIds: new Set(), cardDisplayMode: 'card' });
 });
 
-describe('isQuietSession / splitQuiet', () => {
+describe('isQuietSession', () => {
   const ctx = { currentId: 'cur', attentionIds: new Set<string>() };
 
-  it('a chip is idle or done, seen, not open, with nothing running, owed or queued', () => {
+  it('a chip is idle or done, seen, not open, with nothing running or owed', () => {
     expect(isQuietSession(idle, ctx)).toBe(true);
     expect(isQuietSession(done, ctx)).toBe(true);
     expect(isQuietSession(cur, ctx)).toBe(false);
     expect(isQuietSession(working, ctx)).toBe(false);
     expect(isQuietSession(makeSession({ status: 'approval' }), ctx)).toBe(false);
     expect(isQuietSession(done, { ...ctx, attentionIds: new Set(['d']) })).toBe(false);
-    expect(isQuietSession(idle, { ...ctx, queuedIds: new Set(['i']) })).toBe(false);
     expect(isQuietSession(makeSession({ status: 'waiting', backgroundTaskCount: 2, backgroundTasks: { at: Date.now() } } as Partial<Session>), ctx)).toBe(false);
     expect(isQuietSession(makeSession({ interruption: { kind: 'network' } } as Partial<Session>), ctx)).toBe(false);
-  });
-
-  it('keeps the frame order on both sides: cards first, then chips', () => {
-    const split = splitQuiet([idle, cur, done, working], ctx);
-    expect(split.cards.map((s) => s.sessionId)).toEqual(['cur', 'w']);
-    expect(split.chips.map((s) => s.sessionId)).toEqual(['i', 'd']);
   });
 });
 
@@ -108,6 +101,8 @@ describe('SessionSwitcher — List in the rail', () => {
     const { frame } = renderRail([cur, limit, fault], [room({ id: 'pay', name: 'Payments', sessionIds: ['cur', 'l', 'f'] })]);
     expect(card(frame, 'Limited').querySelector('[class*="railSummary"]')?.textContent).toBe('Limit reached · resets 1:30pm');
     expect(card(frame, 'Faulted').querySelector('[class*="railSummary"]')?.textContent).toBe('Stopped: network');
+    // Those words are for the eye; the badge says them aloud.
+    expect(within(card(frame, 'Faulted')).getByRole('img', { name: /Stopped: network/ })).toBeInTheDocument();
   });
 
   it('a row opens its session, and its Kill asks first', () => {

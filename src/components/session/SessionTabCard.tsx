@@ -346,7 +346,7 @@ export default function SessionTabCard({
         <span
           className={styles.sessionTabAttentionBadge}
           role="img"
-          aria-label="Completed — ready for review"
+          aria-label={fault ? `${trouble}. Completed — ready for review` : 'Completed — ready for review'}
           title="Completed — ready for review"
         >
           ✓
@@ -355,7 +355,7 @@ export default function SessionTabCard({
         <span
           className={styles.sessionTabStatusBadge}
           role="img"
-          aria-label={statusTitle}
+          aria-label={trouble ?? statusTitle}
           title={statusTitle}
         >
           <StatusGlyph status={railStatus} />

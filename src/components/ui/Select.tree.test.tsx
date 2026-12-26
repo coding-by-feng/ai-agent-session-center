@@ -24,3 +24,15 @@ describe('Select with a tree', () => {
     expect(onChange).toHaveBeenCalledWith('a');
   });
 });
+
+describe('Select in a modal dialog', () => {
+  it('draws its list inside the dialog, where a screen reader still looks', () => {
+    render(
+      <div role="dialog" aria-modal="true" aria-label="New">
+        <Select inDialog value="a" onChange={() => {}} options={[{ value: 'a', label: 'A' }]} ariaLabel="Pick" />
+      </div>,
+    );
+    fireEvent.click(screen.getByRole('combobox', { name: 'Pick' }));
+    expect(screen.getByRole('dialog').contains(screen.getByRole('listbox'))).toBe(true);
+  });
+});

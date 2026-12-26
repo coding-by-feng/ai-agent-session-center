@@ -25,13 +25,16 @@ export interface ListSectionProps {
   /** Accessible name when there is no visible header. */
   label?: string;
   className?: string;
+  /** Which look its rows have (the Sessions list): for the CSS of what holds it. */
+  look?: string;
 }
 
-export function ListSection({ header, footer, children, label, className }: ListSectionProps) {
+export function ListSection({ header, footer, children, label, className, look }: ListSectionProps) {
   const headerId = useId();
   return (
     <section
       className={`${styles.section}${className ? ` ${className}` : ''}`}
+      data-look={look}
       aria-labelledby={header ? headerId : undefined}
       aria-label={header ? undefined : label}
     >

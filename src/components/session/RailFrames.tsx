@@ -27,7 +27,7 @@ import RemotePinnedCards, { RemoteBuiltinCard } from './RemoteBuiltinCards';
 import styles from '@/styles/modules/DetailPanel.module.css';
 import SessionTabCard from './SessionTabCard';
 import type { StripItem } from '@/lib/sessionStrip';
-import { LOOSE_FOLD_KEY, withLooseFrame } from '@/lib/railLoose';
+import { looseFoldKey, withLooseFrame } from '@/lib/railLoose';
 import { switchItemKey, type SwitchItem } from '@/lib/sessionSwitchItems';
 import type { RailDrag } from './useRailDrag';
 
@@ -460,7 +460,7 @@ export default function RailFrames({
             />
           );
           case 'loose': return (
-            <LooseFrame key="loose" label={item.label} count={item.sessions.length} foldKey={LOOSE_FOLD_KEY} searching={searching}>
+            <LooseFrame key="loose" label={item.label} count={item.sessions.length} foldKey={looseFoldKey(sessionSortMode)} searching={searching}>
               {item.sessions.map(ownCard)}
             </LooseFrame>
           );

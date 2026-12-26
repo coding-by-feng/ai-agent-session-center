@@ -3995,7 +3995,8 @@ button.frameRoomLabel:focus-visible { outline: 2px solid var(--accent-cyan, #00e
   border-radius: 8px;
   background: var(--bg-card);
 }
-.switcherBarVertical .railCards .sessionTabPutDownHost { flex: 1 1 auto; width: auto; margin: 0 8px 4px; }
+/* Never growing: in Recent activity the cards sit in the strip's own full-height column. */
+.switcherBarVertical .railCards .sessionTabPutDownHost { flex: none; width: auto; margin: 0 8px 4px; }
 .switcherBarVertical .sessionTabCard:hover { background: var(--bg-card-hover); }
 .switcherBarVertical .sessionTabCard:active { background: var(--bg-accent-strong); }
 .switcherBarVertical .sessionTabCardCurrent,
@@ -4137,7 +4138,7 @@ button.frameRoomLabel:focus-visible { outline: 2px solid var(--accent-cyan, #00e
   .switcherBarVertical .sessionTabPin:not(.pinned) { opacity: 0; }
   .switcherBarVertical .sessionTabPutDownHost:not(:hover, :has(:focus-visible)) :is(.sessionTabKillSlot, .sessionTabPutDownSlot) { opacity: 0; pointer-events: none; }
   .switcherBarVertical .sessionTabPutDownHost:is(:hover, :has(:focus-visible)) .sessionTabPin { opacity: 1; }
-  .switcherBarVertical .sessionTabPutDownHost:is(:hover, :has(:focus-visible)) .railTime { visibility: hidden; }
+  .switcherBarVertical .sessionTabPutDownHost:has(.sessionTabKillSlot, .sessionTabPutDownSlot):is(:hover, :has(:focus-visible)) .railTime { visibility: hidden; }
 }
 @media (pointer: coarse) {
   .switcherBarVertical .sessionTabPinSlot .sessionTabPin { width: 44px; height: 44px; }
@@ -4146,6 +4147,8 @@ button.frameRoomLabel:focus-visible { outline: 2px solid var(--accent-cyan, #00e
   /* A finger has no hover. A row keeps the name's space: Kill is in the open session's header, Put down on its card. */
   .switcherBarVertical .railRow { min-height: 48px; padding-block: 14px; }
   .switcherBarVertical .railRow :is(.sessionTabStatusBadge, .sessionTabAttentionBadge, .sessionTabProceedBadge) { top: 14px; }
+  /* Over the P, a finger wide and the row's height. */
+  .switcherBarVertical .sessionTabProceedHit { top: 2px; left: 0; width: 32px; height: 44px; }
   .switcherBarVertical .sessionTabStrip:not(.railCards) :is(.sessionTabKillSlot, .sessionTabPutDownSlot) { display: none; }
   /* A card shows them under its two lines, on the open session and in Active now. */
   .switcherBarVertical .railCards :is(.sessionTabHostCurrent, .sessionTabHostPutDown) .sessionTabCard { padding-bottom: 48px; }

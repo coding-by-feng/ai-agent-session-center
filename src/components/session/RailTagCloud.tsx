@@ -133,7 +133,8 @@ function TagRow({ row, label, noun, chips, open, onOpenChange, onToggle }: TagRo
   const [fit, setFit] = useState<{ sig: string; count: number } | null>(null);
   const sig = signatureOf(width, chips);
   // Every chip is drawn for one layout pass whenever the fold is out of date, so each can be measured; the fold
-  // lands before the browser paints (useLayoutEffect), so the full row never shows.
+  // lands before the browser paints (useLayoutEffect), so the full row never shows. Measured at the folded chips'
+  // width, open or not, so Fewer folds to what fits.
   const measuring = fit?.sig !== sig;
   const foldsAt = fit && !measuring ? fit.count : chips.length;
   const folds = foldsAt < chips.length;
@@ -164,7 +165,7 @@ function TagRow({ row, label, noun, chips, open, onOpenChange, onToggle }: TagRo
 
   const hidden = chips.length - foldsAt;
   return (
-    <div ref={rowRef} className={`${styles.row}${open ? '' : ` ${styles.folded}`}`} role="group" aria-label={label} data-rail-tags-row="">
+    <div ref={rowRef} className={`${styles.row}${open && !measuring ? '' : ` ${styles.folded}`}`} role="group" aria-label={label} data-rail-tags-row="">
       <span className={styles.rowLabel} aria-hidden="true" data-rail-tag-label="">{label}</span>
       {shown.map((chip) => (
         <button

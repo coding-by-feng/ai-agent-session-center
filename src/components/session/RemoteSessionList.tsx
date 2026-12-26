@@ -19,7 +19,7 @@ import { listedSummaries, remoteRooms, remoteSession } from '@/lib/remoteSession
 import { remoteStripItems } from '@/lib/remoteStripItems';
 import { ancestorsOf, roomPathOf } from '@/lib/roomTree';
 import type { StripItem } from '@/lib/sessionStrip';
-import { LOOSE_FOLD_KEY, withLooseFrame } from '@/lib/railLoose';
+import { looseFoldKey, withLooseFrame } from '@/lib/railLoose';
 import type { ComputerControl } from '@/stores/computerControlStore';
 import { useRemoteViewStore } from '@/stores/remoteViewStore';
 import { useUiStore } from '@/stores/uiStore';
@@ -163,7 +163,7 @@ export default function RemoteSessionList({ frame, control, now, vertical, alone
         </RemoteGroupFrame>
       );
       case 'loose': return (
-        <LooseFrame key="loose" label={item.label} count={item.sessions.length} foldKey={foldKey(LOOSE_FOLD_KEY)} searching={searching} on={computerName}>
+        <LooseFrame key="loose" label={item.label} count={item.sessions.length} foldKey={foldKey(looseFoldKey(mode))} searching={searching} on={computerName}>
           {item.sessions.map((s) => card(s))}
         </LooseFrame>
       );

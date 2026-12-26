@@ -1,6 +1,6 @@
 /**
  * SessionGroupSection — one group of the phone's Sessions list: a status section, a room, a project, or a built-in
- * frame (Central, Pinned, Active now). Its header, then its rows, then its quiet sessions as chips (Dec 25 2026).
+ * frame (Central, Pinned, Active now). Its header, then its sessions, as cards or one-line rows.
  * Split out of SessionsScreen on Dec 25 2026.
  */
 import { useCallback, type CSSProperties, type PointerEvent } from 'react';
@@ -9,9 +9,8 @@ import { ListSection } from '../kit';
 import type { ContextMenuItem, SwipeAction } from '../kit';
 import { CentralGroupHeader, PinnedGroupHeader, ProjectGroupHeader, RecentGroupHeader, RoomGroupHeader } from './RoomGroupParts';
 import SessionListRow from './SessionListRow';
-import QuietChips from './QuietChips';
 import type { GripHandlers, SessionDrag } from './useSessionRoomDrag';
-import { splitQuiet, type QuietContext } from '@/lib/centralChips';
+import type { PhoneListLook } from '@/stores/phoneListViewStore';
 import type { SessionGroup, SessionsGroupBy } from '@/lib/chat/sessionsModel';
 import type { RecentOrder } from '@/lib/recentSessions';
 import styles from '@/styles/modules/mobile/Sessions.module.css';
@@ -72,15 +71,13 @@ interface GroupProps {
   rooms?: RoomGrouping;
   /** Set when grouped by project. */
   projects?: ProjectFrames;
-  /** Rows in two lines (Dec 25 2026); off: the three-line look. */
-  twoLine: boolean;
-  /** Which sessions are quiet enough for a chip at the group's end; null: every session is a row. */
-  quiet: QuietContext | null;
+  /** This phone's look (Dec 27 2026): a card each, or one line each. */
+  look: PhoneListLook;
   /** A project group's ＋: a new session in its folder, as the desktop's project frames offer. */
   onNewHere?: (dir: string) => void;
 }
 
-export default function SessionGroupSection({ group, foldable, groupBy, now, folded, onToggleFold, rowProps, onOpen, rooms, projects, twoLine, quiet, onNewHere }: GroupProps) {
+export default function SessionGroupSection({ group, foldable, groupBy, now, folded, onToggleFold, rowProps, onOpen, rooms, projects, look, onNewHere }: GroupProps) {
   const count = group.sessions.length;
   const roomId = group.room?.id ?? null;
   const projectKey = projects ? group.projectKey ?? null : null;
@@ -146,7 +143,6 @@ export default function SessionGroupSection({ group, foldable, groupBy, now, fol
   );
   // A sub-room folds away with any room above it on this phone (Dec 14 2026; any depth, Dec 17).
   if (group.sub && rooms && (group.ancestorIds ?? (group.room?.parentId ? [group.room.parentId] : [])).some((id) => rooms.collapsed.has(id))) return null;
-  const { cards, chips } = quiet ? splitQuiet(group.sessions, quiet) : { cards: group.sessions, chips: [] };
   const drag = builtin ? null : rooms?.sessionDrag ?? null;
   const frameId = roomId ?? projectKey;
   const frameShift = frameId ? (rooms?.roomShifts ?? projects?.shifts)?.get(frameId) : undefined;
@@ -166,7 +162,7 @@ export default function SessionGroupSection({ group, foldable, groupBy, now, fol
     >
       {header}
       {frameFolded ? null : (
-      <ListSection label={group.title} className={styles.groupList}>
+      <ListSection label={group.title} className={styles.groupList} look={count > 0 && !folded ? look : undefined}>
       {count === 0 && rooms && group.kind === 'recent' ? (
         <li className={roomStyles.emptyRoom}>All put down for today.</li>
       ) : count === 0 && rooms ? (
@@ -178,25 +174,20 @@ export default function SessionGroupSection({ group, foldable, groupBy, now, fol
           </button>
         </li>
       ) : (
-        <>
-          {cards.map((s) => (
-            <SessionListRow
-              key={s.sessionId}
-              session={s}
-              now={now}
-              twoLine={twoLine}
-              hideRoom={groupBy === 'room' && !builtin}
-              hideProject={groupBy === 'project'}
-              onOpen={onOpen}
-              grip={builtin || !rooms?.arranging ? undefined : rooms.gripFor(s.sessionId, roomId)}
-              dragY={drag?.sessionId === s.sessionId ? drag.dy : undefined}
-              {...rowProps(s, group.kind === 'recent')}
-            />
-          ))}
-          {chips.length > 0 && (
-            <QuietChips sessions={chips} now={now} onOpen={onOpen} menuFor={(s) => rowProps(s, group.kind === 'recent').menuItems} />
-          )}
-        </>
+        group.sessions.map((s) => (
+          <SessionListRow
+            key={s.sessionId}
+            session={s}
+            now={now}
+            look={look}
+            hideRoom={groupBy === 'room' && !builtin}
+            hideProject={groupBy === 'project'}
+            onOpen={onOpen}
+            grip={builtin || !rooms?.arranging ? undefined : rooms.gripFor(s.sessionId, roomId)}
+            dragY={drag?.sessionId === s.sessionId ? drag.dy : undefined}
+            {...rowProps(s, group.kind === 'recent')}
+          />
+        ))
       )}
       </ListSection>
       )}

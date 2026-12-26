@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import type { Session } from '@/types';
 import type { StripItem } from './sessionStrip';
-import { withLooseFrame } from './railLoose';
+import { looseFoldKey, withLooseFrame } from './railLoose';
 
 const s = (sessionId: string) => ({ sessionId }) as Session;
 const loose = (id: string): StripItem => ({ type: 'session', session: s(id) });
@@ -9,6 +9,10 @@ const room = { type: 'room', room: { id: 'r' }, sessions: [], color: '#fff' } as
 const pinned = { type: 'pinned', sessions: [s('a')] } as unknown as StripItem;
 
 describe('withLooseFrame', () => {
+  it('folds No room and No project apart', () => {
+    expect(looseFoldKey('room')).not.toBe(looseFoldKey('project'));
+  });
+
   it('puts the sessions in no room under one heading, last', () => {
     expect(withLooseFrame([room, loose('a'), loose('b')], 'room')).toEqual([room, { type: 'loose', label: 'No room', sessions: [s('a'), s('b')] }]);
     expect(withLooseFrame([room, loose('a')], 'project').at(-1)).toMatchObject({ label: 'No project' });

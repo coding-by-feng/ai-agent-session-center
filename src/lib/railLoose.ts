@@ -9,7 +9,8 @@ import type { Session } from '@/types';
 
 export type RailItem = StripItem | { type: 'loose'; label: string; sessions: Session[] };
 
-export const LOOSE_FOLD_KEY = 'loose';
+/** Its fold's key: "No room" and "No project" fold apart. */
+export const looseFoldKey = (mode: SessionSortMode): string => `loose:${mode}`;
 
 export function withLooseFrame(items: readonly StripItem[], mode: SessionSortMode): RailItem[] {
   if (mode === 'activity' || items.every((i) => i.type === 'session')) return [...items];

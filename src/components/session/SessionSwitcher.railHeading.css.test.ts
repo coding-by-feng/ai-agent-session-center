@@ -74,6 +74,6 @@ describe('rail heading row', () => {
   it('shows a row\'s buttons without moving it: always placed, never display: none with a mouse', () => {
     const at = panel.indexOf('.switcherBarVertical .sessionTabPin:not(.pinned)');
     expect(panel.slice(at, panel.indexOf('}', at))).toMatch(/opacity:\s*0/);
-    expect(panel).toMatch(/\.sessionTabPutDownHost:is\(:hover, :has\(:focus-visible\)\) \.railTime\s*\{\s*visibility:\s*hidden/);
+    expect(panel).toMatch(/\.sessionTabPutDownHost:has\(\.sessionTabKillSlot, \.sessionTabPutDownSlot\):is\(:hover, :has\(:focus-visible\)\) \.railTime\s*\{\s*visibility:\s*hidden/);
   });
 });

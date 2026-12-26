@@ -8,6 +8,7 @@
  */
 import { createPortal } from 'react-dom';
 import { useClickOutside } from '@/hooks/useClickOutside';
+import { listContainer } from '@/lib/listContainer';
 import { placeMenu } from '@/lib/menuPlacement';
 import { useId, useLayoutEffect, useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import styles from '@/styles/modules/Select.module.css';
@@ -30,6 +31,8 @@ interface SelectProps {
   style?: React.CSSProperties;
   title?: string;
   ariaLabel?: string;
+  /** In a modal dialog: draw the list inside it, not in <body> (lib/listContainer.ts). */
+  inDialog?: boolean;
 }
 
 export default function Select({
@@ -41,8 +44,10 @@ export default function Select({
   style,
   title,
   ariaLabel,
+  inDialog = false,
 }: SelectProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const [container, setContainer] = useState<HTMLElement | null>(null);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const listId = useId();
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -94,8 +99,9 @@ export default function Select({
         options.findIndex((option) => option.value === value),
       ),
     );
+    setContainer(inDialog ? listContainer(triggerRef.current) : document.body);
     setIsOpen(true);
-  }, [options, value]);
+  }, [inDialog, options, value]);
 
   // Scroll highlighted item into view (within dropdown only, not ancestors)
   useEffect(() => {
@@ -191,6 +197,7 @@ export default function Select({
       </button>
 
       {isOpen &&
+        container &&
         options.length > 0 &&
         createPortal(
           <ul ref={listRef} id={listId} className={styles.dropdown} role="listbox">
@@ -221,7 +228,7 @@ export default function Select({
               </li>
             ))}
           </ul>,
-          document.body,
+          container,
         )}
     </div>
   );

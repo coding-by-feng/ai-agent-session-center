@@ -25,7 +25,7 @@ export default function LooseFrame({ label, count, foldKey, searching, on, child
   const toggleName = `${collapsed ? 'Expand' : 'Collapse'} ${name}`;
   return (
     <div
-      className={`${styles.sessionTabRoomGroup} ${styles.looseGroup}${collapsed ? ` ${styles.sessionTabRoomGroupCollapsed}` : ''}`}
+      className={`${styles.sessionTabRoomGroup}${collapsed ? ` ${styles.sessionTabRoomGroupCollapsed}` : ''}`}
       title={label}
       role="group"
       aria-label={name}

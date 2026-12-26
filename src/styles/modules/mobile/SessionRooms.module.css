@@ -56,6 +56,13 @@
   border: 1px dashed var(--ph-text-tertiary);
 }
 
+/* Cards sit inside the dashed frame, not on its line (Dec 27 2026): the frame reaches into the page's gutter. */
+.recentGroup > section[data-look='card'] > ul {
+  margin: 0 calc(-1 * var(--ph-space-2));
+  padding: var(--ph-space-2);
+  border-radius: calc(var(--ph-radius-card) + var(--ph-space-2));
+}
+
 .recentIcon {
   flex: none;
   color: var(--ph-text-secondary);

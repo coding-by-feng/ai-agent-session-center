@@ -22,7 +22,7 @@ import { useQuickCreateStore } from '@/stores/quickCreateStore';
 
 // The feature switch's answer is known up front, so no test sees its one GET /api/config among the calls it counts.
 beforeEach(() => useCentralFeatureStore.setState({ on: true }));
-// These suites are about cards: Chips mode (the default since Dec 23 2026) has its own suite, SessionSwitcher.chips.test.tsx.
+// These suites are about cards: List (the default) has its own suite, SessionSwitcher.listCard.test.tsx.
 beforeEach(() => useUiStore.setState({ cardDisplayMode: 'card' }));
 
 // The strip hosts the panel's recent-directories menu, whose known-projects
