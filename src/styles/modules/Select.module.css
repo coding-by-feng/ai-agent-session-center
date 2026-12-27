@@ -56,6 +56,13 @@
   min-width: 0;
 }
 
+.triggerPath { display: flex; gap: 4px; }
+/* A path gives up its parent first: the chosen name is what the control is for. */
+.parentLabel, .ownLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.parentLabel { flex: 0 1000 auto; min-width: 3ch; color: var(--readable-secondary); }
+.parentSlash { flex: none; color: var(--readable-secondary); }
+.ownLabel { flex: 0 1 auto; }
+
 .placeholder {
   color: var(--readable-secondary);
 }
@@ -122,6 +129,16 @@
   color: var(--accent-text, var(--accent-cyan));
 }
 
+/* A tree row (rooms): set in by its level; the chosen one's ✓ at the end. */
+.itemTree {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding-left: calc(10px + 16px * var(--item-depth, 0));
+}
+.itemCheck { flex: none; }
+
 /* Scrollbar styling */
 .dropdown::-webkit-scrollbar {
   width: 4px;
@@ -152,6 +169,7 @@
     padding: 10px 14px;
     font-size: 14px;
   }
+  .itemTree { padding-left: calc(14px + 16px * var(--item-depth, 0)); }
 }
 
 @media (prefers-reduced-motion: no-preference) {

@@ -20,6 +20,7 @@ import RailAttentionBell from './RailAttentionBell';
 import RailCallsButton from '@/components/voice/RailCallsButton';
 import RailCallsFrame from '@/components/voice/RailCallsFrame';
 import SessionViewMenu from './SessionViewMenu';
+import RailViewSwitch from './RailViewSwitch';
 import NewButton from './NewButton';
 import IconButton from '@/components/ui/IconButton';
 import { ExpandRailIcon } from '@/components/ui/icons';
@@ -101,8 +102,7 @@ export default function SessionSwitcher({
     acknowledgeAttention(id);
     onSwitch(id);
   }, [onSwitch, currentSession.sessionId, acknowledgeAttention]);
-  const cardDisplayMode = useUiStore((s) => s.cardDisplayMode);
-  const setCardDisplayMode = useUiStore((s) => s.setCardDisplayMode);
+  const cardsInRail = useUiStore((s) => s.cardDisplayMode === 'card');
   const navPosition = useUiStore((s) => s.navPosition);
   const toggleNavPosition = useUiStore((s) => s.toggleNavPosition);
   const maximized = useUiStore((s) => s.maximized);
@@ -308,6 +308,8 @@ export default function SessionSwitcher({
   const railBell = isVertical && !IS_LITE && !isPopoutWindow();
   const listActions = (
     <>
+      {/* List or Card (Dec 27 2026): the rail only; the top bar always draws cards. */}
+      {isVertical && <RailViewSwitch />}
       {/* A copy of the header's bell (Dec 23 2026): in the left rail only, main window, Full. */}
       {/* 📞N (Dec 24 2026): the calls focus panel; Sessions 📞N 🔔 +. */}
       {railBell && <RailCallsButton />}
@@ -324,8 +326,6 @@ export default function SessionSwitcher({
         computers={remoteComputers}
         computerFilter={computerFilter}
         onComputerFilterChange={setComputerFilter}
-        cardMode={cardDisplayMode}
-        onCardModeChange={setCardDisplayMode}
         navPosition={navPosition}
         onToggleNavPosition={toggleNavPosition}
         maximized={maximized}
@@ -384,7 +384,7 @@ export default function SessionSwitcher({
 
       {/* ── Session tab strip ── (hidden when the panel is maximized) */}
       {!maximized && (filteredSessions.length > 0 || remoteFrames.length > 0 || aloneId !== null) && (
-        <div className={`${styles.sessionTabStrip}${drag.rooms.draggingId || drag.pinned.draggingId ? ` ${styles.roomDragActive}` : ''}`}>
+        <div className={`${styles.sessionTabStrip}${isVertical && cardsInRail ? ` ${styles.railCards}` : ''}${drag.rooms.draggingId || drag.pinned.draggingId ? ` ${styles.roomDragActive}` : ''}`}>
           {!isVertical && stripSearchBox}
           {searching && matchCount === 0 && (aloneId !== null || remoteFrames.length === 0) && (
             <p className={styles.stripSearchEmpty}>

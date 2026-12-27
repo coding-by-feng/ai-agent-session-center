@@ -7,15 +7,16 @@
  * The CLI's mark (Claude / Codex) sits on a status ring that carries the status
  * glyph too (never colour alone); then the display title, how long since it
  * last did something, the one line that matters now (the pending ask, the
- * running tool, the start of the last answer), and project · room. No label: labels are
+ * running tool, the start of the last answer), and the room. No label: labels are
  * each device's own (labelStore never syncs), so the phone shows none (Oct 20 2026).
  * Before the age, a ≣ N pill when prompts wait in its queue (Oct 21 2026): the
  * shared queueStore's count, as the desktop rail shows it; none when empty.
  * A central session (server/mcp) carries a ★ before its title, as its desktop
  * rail card does, and its scope in the row's name (Oct 27 2026).
  *
- * Two lines since Dec 25 2026; with `twoLine` off, the older third line says the project and the room. A green phone
- * marks a session this device is on a call with (`calling`).
+ * Two looks (Dec 27 2026, chosen in the View sheet): `card`, two lines in a box of its own (`.groupList[data-look='card']`);
+ * `list`, the title's line alone, with a second only for a usage limit or a fault. What a look leaves out is still
+ * spoken. A green phone marks a session this device is on a call with (`calling`).
  *
  * With `swipeActions` the row swipes left to reveal them; with `menuItems` a
  * press-and-hold (or right click, Shift+F10) opens them as a menu. The swipe is
@@ -26,7 +27,7 @@ import type { CSSProperties } from 'react';
 import type { Session } from '@/types';
 import { ContextMenu, StatusRing, SwipeRow } from '../kit';
 import type { ContextMenuItem, SwipeAction } from '../kit';
-import { ChevronRightIcon, QueueTabIcon } from '../kit/kitIcons';
+import { QueueTabIcon } from '../kit/kitIcons';
 import { launcherForKind } from '@/components/layout/cliLaunchers';
 import { agentLabel, type AgentKind } from '@/lib/agentKinds';
 import { useRoomStore } from '@/stores/roomStore';
@@ -34,6 +35,7 @@ import { useQueueStore } from '@/stores/queueStore';
 import { useCentralSessionsShown } from '@/stores/centralFeatureStore';
 import { sessionDisplayTitle } from '@/lib/sessionDisplayTitle';
 import { faultMark, isCompacting, isFinishingUp, phoneStatus } from '@/lib/chat/phoneStatus';
+import { faultLabel } from '@/lib/resumeWatchdog';
 import { LIMIT, PROCEED, displayStatus, limitLabel } from '@/lib/sessionStatusStyle';
 import ProceedButton from './ProceedButton';
 import { formatAge, nowLine } from '@/lib/chat/sessionsModel';
@@ -41,6 +43,7 @@ import { roomColor } from '@/lib/roomColor';
 import { detectAgentKind } from '@/lib/cliDetect';
 import { centralGlyph, centralLabel } from '@/lib/centralChoice';
 import { useClock } from '@/lib/chat/clock';
+import type { PhoneListLook } from '@/stores/phoneListViewStore';
 import { PhoneCallIcon } from '../phoneIcons';
 import { useOpenSessionBeside } from './useOpenSessionBeside';
 import type { GripHandlers } from './useSessionRoomDrag';
@@ -58,8 +61,8 @@ export interface SessionListRowProps {
   hideProject?: boolean;
   /** Leave the room out (a list grouped by room says it already). */
   hideRoom?: boolean;
-  /** Two lines, the room beside the second (the list's normal look, Dec 25 2026); false: the three-line look. */
-  twoLine?: boolean;
+  /** `card` (two lines, the room beside the second) or `list` (one line). */
+  look?: PhoneListLook;
   /** This device has a voice call with it. */
   calling?: boolean;
   swipeActions?: ReadonlyArray<SwipeAction>;
@@ -96,7 +99,7 @@ export default function SessionListRow({
   now,
   hideProject,
   hideRoom,
-  twoLine = true,
+  look = 'card',
   calling = false,
   swipeActions,
   menuItems,
@@ -120,7 +123,10 @@ export default function SessionListRow({
   const status = shown === LIMIT
     ? limitLabel(session.interruption) // "Limit reached · resets 1:30pm"
     : phoneStatus(shown, faultMark(session), isCompacting(session), isFinishingUp(session)).label;
-  const line = detail ?? nowLine(session);
+  // A limit or a fault says so in both looks, in the desktop's words: the ring alone doesn't say what happened.
+  const fault = session.status !== 'ended' && faultMark(session) === true ? session.interruption : null;
+  const stopped = shown === LIMIT ? status : fault ? `Stopped: ${faultLabel(fault.kind)}` : null;
+  const line = detail ?? stopped ?? nowLine(session);
   const age = formatAge((now ?? clock) - (session.lastActivityAt ?? 0));
   const cli = detectAgentKind(session);
   const project = !hideProject && session.projectName && session.projectName !== title ? session.projectName : null;
@@ -140,7 +146,7 @@ export default function SessionListRow({
       aria-label={spoken}
       aria-current={current ? 'true' : undefined}
       data-current={current ? '' : undefined}
-      data-two-line={twoLine ? '' : undefined}
+      data-look={look}
       data-testid={`session-row-${session.sessionId}`}
     >
       <span className={styles.avatar} data-alerting={ringing ? '' : undefined}>
@@ -162,7 +168,7 @@ export default function SessionListRow({
           )}
           <span className={styles.age}>{age}</span>
         </span>
-        {twoLine && (line || room) && (
+        {look === 'card' && (line || room) && (
           <span className={styles.second}>
             <span className={styles.line}>{line}</span>
             {room && (
@@ -173,19 +179,8 @@ export default function SessionListRow({
             )}
           </span>
         )}
-        {!twoLine && line && <span className={styles.line}>{line}</span>}
-        {!twoLine && (project || room) && (
-          <span className={styles.meta}>
-            {project && <span className={styles.project}>{project}</span>}
-            {room && (
-              <span className={styles.roomChip} style={{ '--room-color': roomColor(room) } as CSSProperties}>
-                {room.name}
-              </span>
-            )}
-          </span>
-        )}
+        {look === 'list' && stopped && <span className={styles.line}>{stopped}</span>}
       </span>
-      {!twoLine && <span className={styles.chevron} aria-hidden="true"><ChevronRightIcon /></span>}
     </button>
   );
 

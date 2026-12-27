@@ -1,57 +1,43 @@
 /**
- * phoneListViewStore — how this phone draws its Sessions list (Dec 25 2026), set in the list's View sheet: two-line
- * rows and quiet sessions as chips (both on from the start, both kept on this phone), and Arrange, which shows the
- * sessions' ≡ handles until Done and is never kept. Which rooms and projects are shown is uiStore's room and project
- * filter, as on the desktop.
+ * phoneListViewStore — how this phone draws its Sessions list, set in the list's View sheet: Card or List (Dec 27 2026,
+ * the desktop rail's two looks; it replaced the "Two-line rows" and "Quiet sessions as chips" switches of Dec 25), and
+ * Arrange, which shows the sessions' ≡ handles until Done and is never kept. The look is this phone's own, apart from
+ * the Mac's. Which rooms and projects are shown is uiStore's room and project filter, as on the desktop.
  */
 import { create } from 'zustand';
 
 export const PHONE_LIST_VIEW_KEY = 'aasc.phoneListView';
 
-interface SavedLook {
-  twoLine: boolean;
-  quietChips: boolean;
-}
+/** `card`: a box each, with what the session is doing. `list`: one line each. */
+export type PhoneListLook = 'card' | 'list';
 
-interface PhoneListViewState extends SavedLook {
+interface PhoneListViewState {
+  look: PhoneListLook;
   arranging: boolean;
-  setTwoLine: (on: boolean) => void;
-  setQuietChips: (on: boolean) => void;
+  setLook: (look: PhoneListLook) => void;
   setArranging: (on: boolean) => void;
 }
 
-const DEFAULTS: SavedLook = { twoLine: true, quietChips: true };
-
-function readLook(): SavedLook {
+/** Card unless List was chosen: what the older switches saved reads as Card too, the closest to those rows. */
+function readLook(): PhoneListLook {
   try {
-    const saved = JSON.parse(localStorage.getItem(PHONE_LIST_VIEW_KEY) ?? '{}') as Partial<Record<keyof SavedLook, unknown>> | null;
-    return {
-      twoLine: typeof saved?.twoLine === 'boolean' ? saved.twoLine : DEFAULTS.twoLine,
-      quietChips: typeof saved?.quietChips === 'boolean' ? saved.quietChips : DEFAULTS.quietChips,
-    };
+    const saved = JSON.parse(localStorage.getItem(PHONE_LIST_VIEW_KEY) ?? '{}') as { look?: unknown } | null;
+    return saved?.look === 'list' ? 'list' : 'card';
   } catch {
-    return DEFAULTS;
+    return 'card';
   }
 }
 
-function saveLook({ twoLine, quietChips }: SavedLook): void {
-  try {
-    localStorage.setItem(PHONE_LIST_VIEW_KEY, JSON.stringify({ twoLine, quietChips }));
-  } catch {
-    /* the look lasts until reload */
-  }
-}
-
-export const usePhoneListViewStore = create<PhoneListViewState>((set, get) => ({
-  ...readLook(),
+export const usePhoneListViewStore = create<PhoneListViewState>((set) => ({
+  look: readLook(),
   arranging: false,
-  setTwoLine: (twoLine) => {
-    set({ twoLine });
-    saveLook(get());
-  },
-  setQuietChips: (quietChips) => {
-    set({ quietChips });
-    saveLook(get());
+  setLook: (look) => {
+    set({ look });
+    try {
+      localStorage.setItem(PHONE_LIST_VIEW_KEY, JSON.stringify({ look }));
+    } catch {
+      /* the look lasts until reload */
+    }
   },
   setArranging: (arranging) => set({ arranging }),
 }));

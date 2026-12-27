@@ -1,10 +1,11 @@
 /**
  * SessionViewSheet — the Sessions list's View button (Dec 25 2026; it was the "Group sessions by" sheet):
  *
+ *   Look              (Card) (List)
  *   Group by          (Room) (Project) (Status) (Recent)
  *   Rooms shown       (■ Mobile 3) (■ Backend 2)
  *   Projects shown    (web 2) (api 2) (docs 1) (+3)
- *   Two-line rows (●) · Quiet sessions as chips (●) · Arrange sessions ›
+ *   Arrange sessions ›
  *
  * Nothing chosen under Rooms or Projects shows them all. Every choice shows on the list behind at once, so the sheet
  * stays open; only Arrange, which needs the list, closes it.
@@ -13,7 +14,7 @@ import { useMemo, useState, type CSSProperties } from 'react';
 import type { Session } from '@/types';
 import { ListRow, ListSection, Sheet } from '../kit';
 import { useUiStore } from '@/stores/uiStore';
-import { usePhoneListViewStore } from '@/stores/phoneListViewStore';
+import { usePhoneListViewStore, type PhoneListLook } from '@/stores/phoneListViewStore';
 import { useRoomStore } from '@/stores/roomStore';
 import { projectTagChips, roomTagChips, type RailTagChip } from '@/lib/railTags';
 import { capTags } from '@/lib/chat/sessionsFilter';
@@ -21,6 +22,7 @@ import { GROUP_BY_OPTIONS, type SessionsGroupBy } from '@/lib/chat/sessionsModel
 import styles from '@/styles/modules/mobile/SessionView.module.css';
 
 const FIT = ['fit'] as const;
+const LOOKS: ReadonlyArray<{ value: PhoneListLook; label: string }> = [{ value: 'card', label: 'Card' }, { value: 'list', label: 'List' }];
 const ROOMS_SHOWN = 8;
 const PROJECTS_SHOWN = 3;
 
@@ -69,13 +71,21 @@ export default function SessionViewSheet({ open, onClose, groupBy, onGroupBy, se
   const projectKeys = useUiStore((s) => s.selectedProjectKeys);
   const toggleRoom = useUiStore((s) => s.toggleRoomFilter);
   const toggleProject = useUiStore((s) => s.toggleProjectFilter);
-  const { twoLine, quietChips, setTwoLine, setQuietChips, setArranging } = usePhoneListViewStore();
+  const { look, setLook, setArranging } = usePhoneListViewStore();
   const roomChips = useMemo(() => roomTagChips(rooms, sessions, roomIds), [rooms, sessions, roomIds]);
   const projectChips = useMemo(() => projectTagChips(sessions, projectKeys, projectOrder), [sessions, projectKeys, projectOrder]);
 
   return (
     <Sheet open={open} onClose={onClose} title="View" detents={FIT} testId="session-view-sheet">
       <div className={styles.choices}>
+        <div role="group" aria-label="Look">
+          <h3 className={styles.heading}>Look</h3>
+          <div className={styles.pills}>
+            {LOOKS.map((l) => (
+              <button key={l.value} type="button" className={styles.pill} aria-pressed={look === l.value} onClick={() => setLook(l.value)}>{l.label}</button>
+            ))}
+          </div>
+        </div>
         <div role="group" aria-label="Group by">
           <h3 className={styles.heading}>Group by</h3>
           <div className={styles.pills}>
@@ -89,9 +99,7 @@ export default function SessionViewSheet({ open, onClose, groupBy, onGroupBy, se
           <TagRow title="Projects shown" chips={projectChips} max={PROJECTS_SHOWN} onToggle={toggleProject} />
         )}
       </div>
-      <ListSection label="Look">
-        <ListRow title="Two-line rows" toggle={{ checked: twoLine, onChange: setTwoLine }} />
-        <ListRow title="Quiet sessions as chips" toggle={{ checked: quietChips, onChange: setQuietChips }} />
+      <ListSection label="Arrange">
         <ListRow
           title="Arrange sessions"
           chevron={groupBy === 'room'}

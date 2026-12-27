@@ -1584,57 +1584,6 @@
   padding: 12px 14px;
 }
 
-.switcherMiniRobotFace {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-}
-
-.switcherMiniRobotEyes {
-  display: flex;
-  gap: 4px;
-}
-
-.switcherMiniRobotEye {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--robot-color, var(--text-dim));
-  box-shadow: 0 0 3px var(--robot-color, transparent);
-}
-
-.switcherMiniRobotMouth {
-  width: 10px;
-  height: 2px;
-  background: var(--border-subtle-strong);
-  border-radius: 1px;
-}
-
-.switcherMiniRobotDot {
-  position: absolute;
-  top: -3px;
-  right: -3px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--robot-color, var(--text-dim));
-  box-shadow: 0 0 4px var(--robot-color, transparent);
-  border: 1.5px solid var(--bg-panel);
-}
-
-.switcherMiniRobotName {
-  font-family: var(--font-mono);
-  font-size: 9px;
-  color: var(--text-secondary);
-  text-align: center;
-  width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  line-height: 1.2;
-}
-
 /* ---- Always-visible session tab strip ---- */
 
 .switcherNameDisplay {
@@ -1972,20 +1921,6 @@
   outline: none;
 }
 
-.sessionTabProject {
-  font-family: var(--font-mono);
-  font-size: 9px;
-  /* A step brighter than --text-secondary: the strip card is the lighter surface
-     (4.43:1 on dracula and nord with the plain token). */
-  color: color-mix(in srgb, var(--text-primary) 35%, var(--text-secondary));
-  text-align: center;
-  width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  line-height: 1.2;
-}
-
 .sessionTabLabel {
   font-size: 9px;
   color: var(--accent-text, var(--accent-cyan));
@@ -2225,20 +2160,7 @@
   flex: 0 0 auto;
 }
 
-/* ---- Session tab CLI badge ---- */
-
-.sessionTabBadge {
-  font-family: var(--font-mono);
-  font-size: 7px;
-  font-weight: 700;
-  letter-spacing: 0.5px;
-  color: var(--robot-color, var(--text-dim));
-  text-transform: uppercase;
-  line-height: 1;
-  text-align: center;
-}
-
-/* ---- Compact mode card ---- */
+/* ---- The top bar's card (the rail restyles it below: .railRow, .railCard) ---- */
 
 .sessionTabCardCompact {
   flex-direction: row;
@@ -3716,28 +3638,6 @@
 .centralChipName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (pointer: coarse) { .centralChip { min-height: 44px; } }
 @media (prefers-reduced-motion: reduce) { .centralChip { transition: none; } }
-/* Chips mode (Dec 23 2026, SessionChipRow with actions): the agent mark leads, and Kill shows over the chip's right
-   end on hover or focus. It is absolute, so showing it moves nothing; with no hover (touch) it stays hidden: the
-   chip opens the session, whose card has Kill. */
-.sessionChipHost { position: relative; display: inline-flex; max-width: 100%; min-width: 0; }
-.sessionChipTrigger { display: inline-flex; max-width: 100%; min-width: 0; }
-.sessionChipHost .sessionTabCli { display: inline-flex; flex-shrink: 0; color: var(--text-secondary); }
-.sessionChipKillSlot {
-  position: absolute;
-  top: 50%;
-  right: 3px;
-  z-index: 4;
-  opacity: 0;
-  pointer-events: none;
-  transform: translateY(-50%);
-  transition: opacity 150ms;
-}
-.sessionChipHost:hover .sessionChipKillSlot,
-.sessionChipHost:focus-within .sessionChipKillSlot { opacity: 1; pointer-events: auto; }
-.sessionChipKillSlot .sessionTabKill { width: 20px; height: 20px; border-radius: 10px; }
-@media (hover: none) { .sessionChipKillSlot { display: none; } }
-@media (prefers-reduced-motion: reduce) { .sessionChipKillSlot { transition: none; } }
-
 /* Dec 16 2026: CENTRAL with no central running: one line pointing at the header's + (BuiltinSeats). */
 .centralEmpty {
   margin: 0;
@@ -3801,10 +3701,7 @@ button.frameRoomLabel:focus-visible { outline: 2px solid var(--accent-cyan, #00e
   }
   .switcherBarVertical .sessionTabCard {
     min-height: 48px;
-    padding-right: 60px;
-    justify-content: center;
   }
-  .switcherBarVertical .sessionTabCardCompact { justify-content: flex-start; }
   .switcherBarVertical .sessionTabPin {
     top: 0;
     right: 12px;
@@ -3817,14 +3714,6 @@ button.frameRoomLabel:focus-visible { outline: 2px solid var(--accent-cyan, #00e
     width: 44px;
     height: 44px;
   }
-  .switcherBarVertical :is(.sessionTabKillSlot, .sessionTabPutDownSlot) {
-    top: 2px;
-    right: 60px;
-  }
-  .switcherBarVertical .sessionTabHostPutDown .sessionTabKillSlot { right: 112px; }
-  .switcherBarVertical .sessionTabHostPutDown .sessionTabPutDownSlot { opacity: 1; }
-  .switcherBarVertical :is(.sessionTabHostPutDown, .sessionTabHostCurrent) .sessionTabCard { padding-right: 108px; }
-  .switcherBarVertical .sessionTabHostPutDown.sessionTabHostCurrent .sessionTabCard { padding-right: 160px; }
 }
 
 /* The left column owns navigation. Put the session identity over its tabs
@@ -3838,7 +3727,8 @@ button.frameRoomLabel:focus-visible { outline: 2px solid var(--accent-cyan, #00e
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 8px;
+  /* 2px: five 28px controls and "Sessions" in a 230px rail. */
+  gap: 2px;
   padding: 8px;
   color: var(--text-primary);
   font: 600 14px/1.3 var(--ui-face);
@@ -3852,6 +3742,12 @@ button.frameRoomLabel:focus-visible { outline: 2px solid var(--accent-cyan, #00e
   margin-right: auto;
 }
 .railHeading > :not(strong) { flex: none; }
+/* List | Card (RailViewSwitch, Dec 27 2026). A narrow rail draws only the look you can switch to, so "Sessions" stays whole. */
+.railViewSwitch { display: inline-flex; }
+@container (max-width: 279px) {
+  .railViewSwitch [role='group'] > :has([aria-pressed='true']) { display: none; }
+  .railHeading strong { font-size: 13px; margin-right: 0; }
+}
 .switcherBarVertical .railHeading .switcherLaunch { margin: 0; }
 .switcherBarVertical .switcherMeta::after { content: none; }
 @media (min-width: 960px) and (pointer: fine) {
@@ -3864,6 +3760,7 @@ button.frameRoomLabel:focus-visible { outline: 2px solid var(--accent-cyan, #00e
     & > .switcherBarVertical { display: contents; }
     & > .mainCol { grid-area: 2 / 2; }
     & .sessionRail {
+      --rail-edge: 16px;
       grid-area: 1 / 1 / 3;
       display: flex;
       flex-direction: column;
@@ -3871,8 +3768,9 @@ button.frameRoomLabel:focus-visible { outline: 2px solid var(--accent-cyan, #00e
       background: var(--bg-panel);
       border-right: 1px solid var(--border-subtle-strong);
     }
-    & .railHeading { padding: 16px 16px 8px; font-size: 18px; }
-    & .stripSearch { padding: 8px 16px 16px; border: 0; }
+    & .railHeading { gap: 4px; padding: 16px 16px 8px; font-size: 16px; }
+    & .railHeading strong { font-size: 16px; }
+    & .stripSearch { padding: 8px 16px; border: 0; }
     /* Title and session actions above, working context and settings below.
        Empty readings collapse without moving the tools away from the end. */
     & .switcherToggle {
@@ -3958,7 +3856,7 @@ button.frameRoomLabel:focus-visible { outline: 2px solid var(--accent-cyan, #00e
       font-size: 12px;
       letter-spacing: normal;
     }
-    & .switcherSettings .roomSelect { flex: 1 1 72px; max-width: 120px; }
+    & .switcherSettings .roomSelect { flex: 0 1 auto; max-width: 208px; }
     & :is(.switcherRemark, .switcherRemarkInput) { grid-column: 1 / -1; margin: 0; min-width: 0; }
     & .tabs { margin: 0 24px; padding: 0; border-block: 1px solid var(--border-subtle-strong); }
     & .tabContent { padding: 16px 24px; }
@@ -3982,7 +3880,8 @@ button.frameRoomLabel:focus-visible { outline: 2px solid var(--accent-cyan, #00e
 /* The frame stays a drop target. Use a single section rule rather than
    stacking shadows, floating labels and corner badges inside one another. */
 .switcherBarVertical .sessionTabStrip {
-  padding: 0 8px 8px;
+  /* --rail-edge (8px, 16px in the wide layout) is the one left edge: search box, filter rows, headings and rows. */
+  padding: 0 calc(var(--rail-edge, 8px) - 8px) 8px;
   gap: 0;
   background: transparent;
   font-family: var(--ui-face);
@@ -3997,14 +3896,16 @@ button.frameRoomLabel:focus-visible { outline: 2px solid var(--accent-cyan, #00e
 }
 .switcherBarVertical .sessionTabRoomGroupLabel {
   top: 8px;
-  left: 32px;
+  left: 20px;
   max-width: calc(100% - 120px);
   overflow: hidden;
   text-overflow: ellipsis;
   background: none;
+  /* One heading style (Dec 27 2026) for rooms, sub-rooms, projects and the built-in frames. */
   color: var(--readable-secondary);
-  font: 700 11px/16px var(--ui-face);
-  letter-spacing: .06em;
+  font: 600 12px/16px var(--ui-face);
+  letter-spacing: normal;
+  text-transform: none;
 }
 .switcherBarVertical .sessionTabRoomGroup:not(:is(.centralRoomGroup, .recentRoomGroup, .pinnedRoomGroup)) > .sessionTabRoomGroupLabel {
   position: static;
@@ -4015,8 +3916,7 @@ button.frameRoomLabel:focus-visible { outline: 2px solid var(--accent-cyan, #00e
 }
 .switcherBarVertical .roomHeaderRow {
   min-height: 32px;
-  padding: 4px;
-  border-bottom: 1px solid var(--border-subtle);
+  padding: 4px 8px 4px 4px;
   gap: 4px;
 }
 .switcherBarVertical .roomCollapseToggle { margin-right: auto; }
@@ -4024,7 +3924,7 @@ button.frameRoomLabel:focus-visible { outline: 2px solid var(--accent-cyan, #00e
    together at the end instead of splitting the row between them (Dec 22 2026). */
 .switcherBarVertical .roomHeaderRow > .roomCollapseToggle ~ .roomCollapseToggle { margin-right: 0; }
 /* A room's row in the rail (Dec 23 2026): chevron, name, controls on one line. Names line up at 24px, a sub-room's
-   16px further per level, so the tree reads from the names alone. The grip sits in the strip's 8px side padding. */
+   16px further per level, so the tree reads from the names alone. The grip sits in the row's 8px side padding. */
 .switcherBarVertical .roomHeaderRow:has(> .roomHeaderActions) { position: relative; }
 .switcherBarVertical .roomHeaderRow > .roomCollapseToggle:has(+ .sessionTabRoomGroupLabel) { margin-right: 0; }
 .switcherBarVertical .roomHeaderRow > .sessionTabRoomGroupLabel {
@@ -4034,20 +3934,28 @@ button.frameRoomLabel:focus-visible { outline: 2px solid var(--accent-cyan, #00e
   max-width: none;
   padding: 0;
 }
-.switcherBarVertical .roomHeaderRow > .roomDragHandle { position: absolute; left: -8px; }
+.switcherBarVertical .roomHeaderRow > .roomDragHandle { position: absolute; left: -3px; width: 8px; margin: 0; }
 .switcherBarVertical :is(.subRoomGroup, .emptySubRoom) { margin-left: calc(16px * var(--room-depth, 1)); }
-.switcherBarVertical .subRoomGroup .sessionTabRoomGroupLabel,
 .switcherBarVertical .emptySubRoomName {
   color: var(--readable-secondary);
   font: 600 12px/16px var(--ui-face);
   letter-spacing: normal;
   text-transform: none;
 }
+/* A folded frame's count is grey: a coloured pill read as something waiting for you. */
+.switcherBarVertical .roomCollapsedCount {
+  margin-left: auto;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--readable-secondary);
+  font: 500 11px/16px var(--ui-face);
+  font-variant-numeric: tabular-nums;
+}
 .switcherBarVertical .emptySubRoom {
   min-height: 32px;
   padding: 0 4px 0 24px;
   border: 0;
-  border-bottom: 1px solid var(--border-subtle);
   border-radius: 0;
 }
 .switcherBarVertical .roomHeaderActions { display: inline-flex; align-items: center; gap: 4px; flex: none; }
@@ -4063,28 +3971,32 @@ button.frameRoomLabel:focus-visible { outline: 2px solid var(--accent-cyan, #00e
 }
 /* Room rows in PINNED / RECENT (Dec 22 2026): 24px tall, the name near the cards' 36px text column
    (12 + 9 chevron + 4 + 6 dot + 4 = 35). */
-.switcherBarVertical .frameRoomLabel { font: 600 12px/16px var(--ui-face); min-height: 24px; padding: 4px 8px 4px 12px; }
+.switcherBarVertical .frameRoomLabel { color: var(--readable-secondary); font: 600 12px/16px var(--ui-face); letter-spacing: normal; min-height: 24px; padding: 4px 8px; }
 .switcherBarVertical .frameRoomGroup { gap: 0; }
+/* A session in the rail (Dec 27 2026): .railRow, one line, or .railCard, a bordered card of two. The status glyph has the
+   first 32px; the last 28px are kept for the pin, so nothing moves when it shows. */
 .switcherBarVertical .sessionTabCard {
-  border: 0;
-  border-bottom: 1px solid var(--border-subtle);
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  padding: 8px 36px;
-  gap: 4px;
-  font-family: var(--ui-face);
-}
-.switcherBarVertical .sessionTabCardCompact {
   flex-direction: column;
   align-items: flex-start;
   flex-wrap: nowrap;
-  /* Two lines (Dec 22 2026): 6px above and below, 2px between. */
-  min-height: 48px;
-  padding-top: 6px;
-  padding-bottom: 6px;
+  max-width: none;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 6px 28px 6px 32px;
   gap: 2px;
+  font-family: var(--ui-face);
 }
+.switcherBarVertical .railRow { min-height: 32px; justify-content: center; }
+.switcherBarVertical .railCard {
+  min-height: 52px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-card);
+}
+/* Never growing: in Recent activity the cards sit in the strip's own full-height column. */
+.switcherBarVertical .railCards .sessionTabPutDownHost { flex: none; width: auto; margin: 0 8px 4px; }
 .switcherBarVertical .sessionTabCard:hover { background: var(--bg-card-hover); }
 .switcherBarVertical .sessionTabCard:active { background: var(--bg-accent-strong); }
 .switcherBarVertical .sessionTabCardCurrent,
@@ -4099,9 +4011,10 @@ button.frameRoomLabel:focus-visible { outline: 2px solid var(--accent-cyan, #00e
   line-height: 1.35;
   padding: 0;
   width: 100%;
+  text-align: left;
 }
 .switcherBarVertical .sessionTabIndex {
-  top: 32px;
+  top: 28px;
   left: 4px;
   width: 28px;
   height: 16px;
@@ -4114,8 +4027,8 @@ button.frameRoomLabel:focus-visible { outline: 2px solid var(--accent-cyan, #00e
   box-shadow: none;
 }
 .switcherBarVertical :is(.sessionTabStatusBadge, .sessionTabAttentionBadge, .sessionTabProceedBadge) {
-  top: 8px;
-  left: 8px;
+  top: 6px;
+  left: 6px;
   right: auto;
   width: 20px;
   height: 20px;
@@ -4146,31 +4059,39 @@ button.frameRoomLabel:focus-visible { outline: 2px solid var(--accent-cyan, #00e
   overflow: hidden;
   font-size: 11px;
 }
-.railRoom::before { content: '·'; color: var(--readable-secondary); }
+.railStatus + .railRoom::before { content: '·'; color: var(--readable-secondary); }
 .railSummary .railTime { margin-left: auto; padding-left: 4px; }
 .railSummary time {
   color: var(--readable-secondary);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
-/* The rail's line 1 (Dec 22 2026): number, title, time. The title takes what is left and keeps its two-line clamp. */
+/* Line 1: in List everything (number, marks, name, queue, time), in Card the name. The name takes what is left. */
 .railHead {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 4px;
   width: 100%;
   min-width: 0;
+  min-height: 20px;
 }
-.railHead .sessionTabTitle { flex: 1 1 auto; width: auto; min-width: 0; padding: 0; -webkit-line-clamp: 1; line-clamp: 1; }
+.railHead .sessionTabTitle { flex: 1 1 auto; width: auto; min-width: 0; padding: 0; display: block; white-space: nowrap; text-overflow: ellipsis; }
+/* The marks and counts beside the name: the row's gap spaces them. */
+:is(.railHead, .railSummary) > :is(.sessionTabCli, .sessionTabQueueBadge, .sessionTabLabelDot, .sessionTabExternalBadge) { flex: none; margin: 0; }
+.railSummary > .sessionTabCentral.sessionTabCentral, .railHead > .sessionTabCentral.sessionTabCentral { margin: 0; }
+:is(.railHead, .railSummary) > .sessionTabQueueBadge { padding: 0; background: none; color: var(--readable-secondary); font: 500 11px/16px var(--ui-face); font-variant-numeric: tabular-nums; }
 .switcherBarVertical .railHead .railIndex {
   position: static;
   flex: none;
   width: auto;
-  min-width: 0;
+  min-width: 2ch;
   height: auto;
+  text-align: right;
 }
 .railTime {
   flex: none;
+  min-width: 36px;
+  text-align: right;
   color: var(--readable-secondary);
   font: 500 11px/1.35 var(--ui-face);
   font-variant-numeric: tabular-nums;
@@ -4202,20 +4123,38 @@ button.frameRoomLabel:focus-visible { outline: 2px solid var(--accent-cyan, #00e
 .sessionTabPin svg { width: 12px; height: 12px; }
 .sessionTabPinSlot .sessionTabPin.pinned, .sessionTabPinSlot .sessionTabPin:hover { color: var(--accent-text); }
 .sessionTabPinSlot .sessionTabPin:active { background: var(--bg-accent); }
-.switcherBarVertical .sessionTabPinSlot { top: 4px; right: 4px; }
-.switcherBarVertical .sessionTabPinSlot .sessionTabPin { width: 24px; height: 24px; }
+.switcherBarVertical .sessionTabPinSlot { top: 6px; right: 4px; }
+.switcherBarVertical .sessionTabPinSlot .sessionTabPin { width: 20px; height: 20px; }
 .switcherBarVertical .sessionTabPin svg { width: 14px; height: 14px; }
-@media (pointer: fine) {
-  .switcherBarVertical .sessionTabKillSlot,
-  .switcherBarVertical .sessionTabPutDownSlot { top: 26px; right: 4px; }
-  .switcherBarVertical .sessionTabHostPutDown .sessionTabKillSlot { right: 36px; }
+/* With a mouse, Pin, Kill and Put down show on hover or keyboard focus. They take the time's place on its line, so
+   nothing moves; a pinned session's pin stays. */
+@media (hover: hover) and (pointer: fine) {
   .switcherBarVertical :is(.sessionTabKill, .sessionTabPutDown) { height: 20px; width: 20px; }
-  /* Room for two icons only where Put down sits beside Kill; elsewhere the words get it (Dec 25 2026). */
-  .switcherBarVertical .sessionTabHostPutDown .sessionTabCard { padding-right: 60px; }
+  .switcherBarVertical .sessionTabKill { background: transparent; }
+  .switcherBarVertical .sessionTabKillSlot { top: 6px; right: 26px; }
+  .switcherBarVertical .sessionTabPutDownSlot { top: 6px; right: 46px; }
+  .switcherBarVertical .sessionTabHostPutDown .sessionTabKillSlot { right: 26px; }
+  .switcherBarVertical .railCards :is(.sessionTabPinSlot, .sessionTabKillSlot, .sessionTabPutDownSlot) { top: 27px; }
+  .switcherBarVertical .sessionTabPin:not(.pinned) { opacity: 0; }
+  .switcherBarVertical .sessionTabPutDownHost:not(:hover, :has(:focus-visible)) :is(.sessionTabKillSlot, .sessionTabPutDownSlot) { opacity: 0; pointer-events: none; }
+  .switcherBarVertical .sessionTabPutDownHost:is(:hover, :has(:focus-visible)) .sessionTabPin { opacity: 1; }
+  .switcherBarVertical .sessionTabPutDownHost:has(.sessionTabKillSlot, .sessionTabPutDownSlot):is(:hover, :has(:focus-visible)) .railTime { visibility: hidden; }
 }
 @media (pointer: coarse) {
   .switcherBarVertical .sessionTabPinSlot .sessionTabPin { width: 44px; height: 44px; }
-  .switcherBarVertical .sessionTabCard { padding-right: 56px; }
+  .switcherBarVertical .sessionTabPinSlot { top: 2px; }
+  .switcherBarVertical .sessionTabCard { padding-right: 52px; }
+  /* A finger has no hover. A row keeps the name's space: Kill is in the open session's header, Put down on its card. */
+  .switcherBarVertical .railRow { min-height: 48px; padding-block: 14px; }
+  .switcherBarVertical .railRow :is(.sessionTabStatusBadge, .sessionTabAttentionBadge, .sessionTabProceedBadge) { top: 14px; }
+  /* Over the P, a finger wide and the row's height. */
+  .switcherBarVertical .sessionTabProceedHit { top: 2px; left: 0; width: 32px; height: 44px; }
+  .switcherBarVertical .sessionTabStrip:not(.railCards) :is(.sessionTabKillSlot, .sessionTabPutDownSlot) { display: none; }
+  /* A card shows them under its two lines, on the open session and in Active now. */
+  .switcherBarVertical .railCards :is(.sessionTabHostCurrent, .sessionTabHostPutDown) .sessionTabCard { padding-bottom: 48px; }
+  .switcherBarVertical .railCards :is(.sessionTabKillSlot, .sessionTabPutDownSlot) { top: auto; bottom: 2px; right: 4px; }
+  .switcherBarVertical .railCards .sessionTabHostPutDown.sessionTabHostCurrent .sessionTabKillSlot { right: 56px; }
+  .switcherBarVertical .railCards .sessionTabHostPutDown .sessionTabPutDownSlot { opacity: 1; }
   .switcherBarVertical .roomHeaderRow, .localTabs .tab { min-height: 44px; }
   .switcherBarVertical .sessionTabRoomGroupLabel { top: 16px; left: 52px; }
   .switcherBarVertical .roomCollapseToggle { width: 44px; height: 44px; }

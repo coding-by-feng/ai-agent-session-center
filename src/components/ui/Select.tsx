@@ -8,6 +8,7 @@
  */
 import { createPortal } from 'react-dom';
 import { useClickOutside } from '@/hooks/useClickOutside';
+import { listContainer } from '@/lib/listContainer';
 import { placeMenu } from '@/lib/menuPlacement';
 import { useId, useLayoutEffect, useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import styles from '@/styles/modules/Select.module.css';
@@ -15,6 +16,10 @@ import styles from '@/styles/modules/Select.module.css';
 export interface SelectOption {
   value: string;
   label: string;
+  /** A tree's level (0 = top): the row is set in by it, and the chosen row carries a ✓. */
+  depth?: number;
+  /** What it sits under ("AASC"): leads the closed control, and its accessible name. */
+  parentLabel?: string;
 }
 
 interface SelectProps {
@@ -26,6 +31,8 @@ interface SelectProps {
   style?: React.CSSProperties;
   title?: string;
   ariaLabel?: string;
+  /** In a modal dialog: draw the list inside it, not in <body> (lib/listContainer.ts). */
+  inDialog?: boolean;
 }
 
 export default function Select({
@@ -37,8 +44,10 @@ export default function Select({
   style,
   title,
   ariaLabel,
+  inDialog = false,
 }: SelectProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const [container, setContainer] = useState<HTMLElement | null>(null);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const listId = useId();
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -46,10 +55,8 @@ export default function Select({
   const triggerRef = useRef<HTMLButtonElement>(null);
 
   // Selected option label
-  const selectedLabel = useMemo(() => {
-    const opt = options.find((o) => o.value === value);
-    return opt?.label ?? '';
-  }, [options, value]);
+  const selected = useMemo(() => options.find((o) => o.value === value), [options, value]);
+  const selectedLabel = selected?.label ?? '';
 
   const refs = useMemo(() => [wrapperRef, listRef], []);
   const close = useCallback(() => setIsOpen(false), []);
@@ -92,8 +99,9 @@ export default function Select({
         options.findIndex((option) => option.value === value),
       ),
     );
+    setContainer(inDialog ? listContainer(triggerRef.current) : document.body);
     setIsOpen(true);
-  }, [options, value]);
+  }, [inDialog, options, value]);
 
   // Scroll highlighted item into view (within dropdown only, not ancestors)
   useEffect(() => {
@@ -176,13 +184,20 @@ export default function Select({
           isOpen && options[highlightedIndex] ? `${listId}-item-${highlightedIndex}` : undefined
         }
       >
-        <span className={`${styles.triggerLabel}${!selectedLabel ? ` ${styles.placeholder}` : ''}`}>
-          {selectedLabel || placeholder || '\u00A0'}
+        <span className={`${styles.triggerLabel}${selected?.parentLabel ? ` ${styles.triggerPath}` : ''}${!selectedLabel ? ` ${styles.placeholder}` : ''}`}>
+          {selected?.parentLabel ? (
+            <>
+              <span className={styles.parentLabel}>{selected.parentLabel}</span>
+              <span className={styles.parentSlash}>/</span>
+              <span className={styles.ownLabel}>{selectedLabel}</span>
+            </>
+          ) : selectedLabel || placeholder || '\u00A0'}
         </span>
         <span className={`${styles.caret}${isOpen ? ` ${styles.caretOpen}` : ''}`}>&#x25BE;</span>
       </button>
 
       {isOpen &&
+        container &&
         options.length > 0 &&
         createPortal(
           <ul ref={listRef} id={listId} className={styles.dropdown} role="listbox">
@@ -196,9 +211,12 @@ export default function Select({
                   styles.item,
                   i === highlightedIndex ? styles.itemHighlighted : '',
                   opt.value === value ? styles.itemSelected : '',
+                  opt.depth !== undefined ? styles.itemTree : '',
                 ]
                   .filter(Boolean)
                   .join(' ')}
+                aria-label={opt.parentLabel ? `${opt.parentLabel} / ${opt.label}` : undefined}
+                style={opt.depth ? ({ '--item-depth': opt.depth } as React.CSSProperties) : undefined}
                 onMouseDown={(e) => {
                   e.preventDefault();
                   handleSelect(opt.value);
@@ -206,10 +224,11 @@ export default function Select({
                 onMouseEnter={() => setHighlightedIndex(i)}
               >
                 {opt.label}
+                {opt.depth !== undefined && opt.value === value && <span className={styles.itemCheck} aria-hidden="true">✓</span>}
               </li>
             ))}
           </ul>,
-          document.body,
+          container,
         )}
     </div>
   );

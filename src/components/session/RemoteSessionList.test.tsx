@@ -56,7 +56,7 @@ beforeEach(() => {
   act.mockResolvedValue(true);
   localStorage.clear();
   useUiStore.setState({
-    sessionSortMode: 'room', cardDisplayMode: 'compact', navPosition: 'left', maximized: false, pinnedRoomFlat: true,
+    sessionSortMode: 'room', cardDisplayMode: 'card', navPosition: 'left', maximized: false, pinnedRoomFlat: true,
     recentRoomOrder: 'active', frameGroupFolds: new Set(), projectOrder: [],
   } as never);
   useRemoteRailStore.setState({ computerId: null, rooms: new Set(), projects: new Set(), killing: null });
@@ -72,7 +72,8 @@ describe('another computer’s list on the rail', () => {
     expect(screen.getByText('Pinned')).toBeInTheDocument();
     expect(screen.getByText('Active now')).toBeInTheDocument();
     expect(screen.getAllByRole('group').map((g) => g.getAttribute('aria-label')))
-      .toEqual(['Room Post on Mini', 'Sub-room Reels on Mini', 'Room Content on Mini']);
+      .toEqual(['Room Post on Mini', 'Sub-room Reels on Mini', 'Room Content on Mini', 'No room on Mini']);
+    expect(cardsIn(group('No room on Mini'))).toHaveLength(1);
     expect(cardsIn(group('Room Post on Mini'))).toEqual(['remote-card-Beta']);
     expect(cardsIn(group('Sub-room Reels on Mini'))).toEqual(['remote-card-Gamma']);
     expect([...container.querySelectorAll('[data-testid^="remote-card-"]')].at(-1)).toHaveTextContent('Loose');
@@ -107,10 +108,11 @@ describe('another computer’s list on the rail', () => {
     expect(act).not.toHaveBeenCalled();
   });
 
-  it('quiet sessions become chips in Chips mode; one with queued prompts stays a card', () => {
-    useUiStore.setState({ cardDisplayMode: 'chips' });
+  it('List draws a row for every session, quiet ones too, as this computer’s list does', () => {
+    useUiStore.setState({ cardDisplayMode: 'list' });
     render(list());
-    expect(within(group('Sub-room Reels on Mini')).getByRole('button', { name: 'Gamma, on Mini' })).toBeInTheDocument();
+    expect(cardsIn(group('Sub-room Reels on Mini'))).toEqual(['remote-card-Gamma']);
+    expect(within(group('Sub-room Reels on Mini')).getByTestId('remote-card-Gamma').className).toContain('railRow');
     expect(cardsIn(group('Room Content on Mini'))).toEqual(['remote-card-Alpha']);
   });
 
@@ -169,7 +171,7 @@ describe('another computer’s list on the rail', () => {
     render(list({ alone: false, control: control({ rows }) }));
     expect(screen.queryByTestId('remote-card-Beta')).toBeNull();
     useComputerControlStore.setState({ byComputer: { mini: control({ rows }) } });
-    render(<RemoteBuiltinCard kind="recent" isCompact computerId="mini" computerName="Mini" summary={frameOf().sessions[1]} />);
+    render(<RemoteBuiltinCard kind="recent" computerId="mini" computerName="Mini" summary={frameOf().sessions[1]} />);
     expect(screen.queryByTestId('remote-recent-Beta')).toBeNull();
   });
 
@@ -177,7 +179,7 @@ describe('another computer’s list on the rail', () => {
     vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
     const compacting = (at: number) => ({ byComputer: { mini: control({ at, rows: { Alpha: { ...ROWS[0], busy: 'compacting' } } }) } });
     useComputerControlStore.setState(compacting(NOW));
-    const card = <RemoteBuiltinCard kind="recent" isCompact computerId="mini" computerName="Mini" summary={frameOf().sessions[0]} />;
+    const card = <RemoteBuiltinCard kind="recent" computerId="mini" computerName="Mini" summary={frameOf().sessions[0]} />;
     const { rerender } = render(card);
     vi.setSystemTime(NOW + 11 * 60_000);
     useComputerControlStore.setState(compacting(NOW + 11 * 60_000));

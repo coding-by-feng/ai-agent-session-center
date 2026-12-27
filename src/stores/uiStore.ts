@@ -44,8 +44,8 @@ export interface PendingFileChooser {
   kind?: 'dir';
 }
 
-/** 'chips' (Dec 23 2026, the default): compact cards, and in the left rail a quiet session is a one-line chip. */
-export type CardDisplayMode = 'detailed' | 'compact' | 'chips';
+/** The left rail's look (Dec 27 2026; three card sizes before): one line per session, or a two-line card. The top bar always draws cards. */
+export type CardDisplayMode = 'card' | 'list';
 
 /** Prompt Queue (QueueTab) layout: 'list' (the original row layout) or 'card'
  *  (a wrapping grid, the default since Aug 2026). Both drag to reorder with the
@@ -161,7 +161,7 @@ interface UiState {
   /** Project filter (the rail tag cloud, Dec 24 2026), by `projectKey` (host|path). Several = any of them; with a
    *  room filter both must match. Persisted to localStorage['project-filter'] as a JSON array. */
   selectedProjectKeys: Set<string>;
-  /** Which rail tag cloud rows are open past their two-line fold. This device only: localStorage['rail-tags-open']. */
+  /** Which rail tag cloud rows are open past their one-line fold. This device only (RAIL_TAGS_OPEN_KEY). */
   railTagsOpen: RailTagsOpen;
   /** The LIVE board's one-time tip has been retired on this device (lib/liveHint.ts).
    *  Persisted to localStorage['live-hint-dismissed']. */
@@ -254,13 +254,13 @@ interface UiState {
   setRailCallsExpanded: (open: boolean) => void;
 }
 
-/** Session cards start as Chips (Dec 23 2026; Compact from Nov 13, Detailed before): a saved choice is kept. */
+/** Starts as List. A choice saved before Dec 27 2026 carries over: Detailed and Compact are Card, Chips is List. */
 function loadCardDisplayMode(): CardDisplayMode {
   try {
     const saved = localStorage.getItem('card-display-mode');
-    return saved === 'detailed' || saved === 'compact' ? saved : 'chips';
+    return saved === 'card' || saved === 'detailed' || saved === 'compact' ? 'card' : 'list';
   } catch {
-    return 'chips';
+    return 'list';
   }
 }
 
@@ -486,9 +486,12 @@ function saveProjectFilter(keys: Set<string>): void {
   }
 }
 
+/** A new key on Dec 27 2026, when a row went from two lines to one: every row starts folded once. */
+const RAIL_TAGS_OPEN_KEY = 'rail-tags-open-1line';
+
 function loadRailTagsOpen(): RailTagsOpen {
   try {
-    const parsed: unknown = JSON.parse(localStorage.getItem('rail-tags-open') ?? '{}');
+    const parsed: unknown = JSON.parse(localStorage.getItem(RAIL_TAGS_OPEN_KEY) ?? '{}');
     const o = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
     return { rooms: o.rooms === true, projects: o.projects === true };
   } catch {
@@ -735,7 +738,7 @@ export const useUiStore = create<UiState>((set) => ({
     set((s) => {
       const next = { ...s.railTagsOpen, [row]: open };
       try {
-        localStorage.setItem('rail-tags-open', JSON.stringify(next));
+        localStorage.setItem(RAIL_TAGS_OPEN_KEY, JSON.stringify(next));
       } catch {
         /* ignore — still applies for this visit */
       }

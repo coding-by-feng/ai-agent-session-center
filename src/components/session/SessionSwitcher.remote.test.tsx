@@ -44,7 +44,7 @@ beforeEach(() => {
   useRoomStore.setState({ rooms: [] });
   useUiStore.setState({
     activeModal: null, sessionSortMode: 'room', navPosition: 'top', maximized: false,
-    navRailCollapsed: false, selectedRoomIds: new Set(), cardDisplayMode: 'detailed',
+    navRailCollapsed: false, selectedRoomIds: new Set(), cardDisplayMode: 'card',
   } as never);
   useRemoteChecksStore.setState({ checks: {} });
   useComputerFilterStore.setState({ filter: 'all' });

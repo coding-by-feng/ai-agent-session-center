@@ -14,24 +14,13 @@
  */
 import { useState, useRef, useEffect, useId, useLayoutEffect, useMemo, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { listContainer } from '@/lib/listContainer';
 import { placeMenu, type MenuPosition } from '@/lib/menuPlacement';
 import { matchesQuery, normalizeQuery, splitHighlight } from '@/lib/textHighlight';
 import styles from '@/styles/modules/Combobox.module.css';
 
 /** The popover before it is placed: see-through and unclickable. The layout effect places it before the first paint. */
 const UNPLACED_STYLE: CSSProperties = { opacity: 0, pointerEvents: 'none', top: 0, left: 0 };
-
-/**
- * Where the list is drawn: inside the modal dialog that holds the field, else <body> so no scroller clips it.
- * Portaled to <body> from an aria-modal dialog, opening this list killed the renderer whenever accessibility was
- * on: a fatal Chromium 132 check, ax_object.cc:3471 (crashes Oct 27, Oct 29, Nov 2 2026). Why this list is not
- * known: the prompt picker and the chain menus are portaled the same way and take focus there too, and they don't
- * crash (packaged, complete and basic, Nov 3 2026). The list is `position: fixed`, so the dialog needs no transform
- * or filter.
- */
-function listContainer(field: Element | null): HTMLElement {
-  return field?.closest<HTMLElement>('[aria-modal="true"]') ?? document.body;
-}
 
 /** Fallback for the list's cap when --cb-cap can't be read (Combobox.module.css owns it). */
 const LIST_MAX_HEIGHT = 200;

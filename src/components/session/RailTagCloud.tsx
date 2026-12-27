@@ -1,15 +1,15 @@
 /**
  * RailTagCloud — the left rail's room and project chips (Dec 24 2026), under the search box and the computer row:
  *
- *   ROOMS     ● XCLAUDE 4  ● Ops 2  ● Exmouth 3  +5
- *   PROJECTS  agent-manager 3  site 1  xclaude 2 …
+ *   Rooms     ● XCLAUDE 4  ● Ops 2  +5
+ *   Projects  agent-manager 3  site 1  +4
  *   filtering: XCLAUDE, agent-manager  ✕
  *
  * A room chip is the View menu's room checkbox in another place: both toggle uiStore.selectedRoomIds, so they always
  * agree. A project chip toggles uiStore.selectedProjectKeys (useSessionStrip filters by it after the rooms). Counts
  * are over `sessions`, the ones the rail lists for the computers shown (lib/railTags.ts).
  *
- * Each row folds at two lines: the chips are measured once laid out, and the rest go behind "+N" (open state saved
+ * Each row folds at one line (two until Dec 27 2026): the chips are measured once laid out, and the rest go behind "+N" (open state saved
  * in uiStore.railTagsOpen). No floating overlay: the rest open in place.
  *
  * Full edition only (IS_LITE draws nothing); the phone's Sessions screen does not use it.
@@ -29,11 +29,11 @@ import { useUiStore, type RailTagsOpen } from '@/stores/uiStore';
 import type { Session } from '@/types';
 import styles from '@/styles/modules/RailTagCloud.module.css';
 
-/** The "+N" chip's width, reserved on a folded row's second line (it is not drawn while the chips are measured). */
+/** The "+N" chip's width when the row's --more-width can't be read (jsdom): it is not drawn while the chips are measured. */
 const MORE_CHIP_WIDTH = 44;
 /** The row's gap when the computed style has none to read (jsdom). */
 const DEFAULT_GAP = 4;
-const MAX_LINES = 2;
+const MAX_LINES = 1;
 
 interface Props {
   /** The sessions the rail lists for the computers shown (before the room, project and search filters). */
@@ -133,7 +133,8 @@ function TagRow({ row, label, noun, chips, open, onOpenChange, onToggle }: TagRo
   const [fit, setFit] = useState<{ sig: string; count: number } | null>(null);
   const sig = signatureOf(width, chips);
   // Every chip is drawn for one layout pass whenever the fold is out of date, so each can be measured; the fold
-  // lands before the browser paints (useLayoutEffect), so the full row never shows.
+  // lands before the browser paints (useLayoutEffect), so the full row never shows. Measured at the folded chips'
+  // width, open or not, so Fewer folds to what fits.
   const measuring = fit?.sig !== sig;
   const foldsAt = fit && !measuring ? fit.count : chips.length;
   const folds = foldsAt < chips.length;
@@ -146,9 +147,10 @@ function TagRow({ row, label, noun, chips, open, onOpenChange, onToggle }: TagRo
     const gap = parseFloat(style.columnGap) || DEFAULT_GAP;
     const available = el.getBoundingClientRect().width
       - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
+    const moreWidth = parseFloat(style.getPropertyValue('--more-width')) || MORE_CHIP_WIDTH;
     const lead = [...el.querySelectorAll<HTMLElement>('[data-rail-tag-label]')].map((n) => n.getBoundingClientRect().width);
     const widths = [...el.querySelectorAll<HTMLElement>('[data-rail-tag]')].map((n) => n.getBoundingClientRect().width);
-    const count = foldChips([...lead, ...widths], available, gap, MORE_CHIP_WIDTH, MAX_LINES) - lead.length;
+    const count = foldChips([...lead, ...widths], available, gap, moreWidth, MAX_LINES) - lead.length;
     setFit({ sig, count: Math.max(0, count) });
   }, [measuring, sig]);
 
@@ -163,7 +165,7 @@ function TagRow({ row, label, noun, chips, open, onOpenChange, onToggle }: TagRo
 
   const hidden = chips.length - foldsAt;
   return (
-    <div ref={rowRef} className={styles.row} role="group" aria-label={label} data-rail-tags-row="">
+    <div ref={rowRef} className={`${styles.row}${open && !measuring ? '' : ` ${styles.folded}`}`} role="group" aria-label={label} data-rail-tags-row="">
       <span className={styles.rowLabel} aria-hidden="true" data-rail-tag-label="">{label}</span>
       {shown.map((chip) => (
         <button

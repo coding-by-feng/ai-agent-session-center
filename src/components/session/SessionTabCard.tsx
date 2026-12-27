@@ -1,5 +1,5 @@
 /**
- * SessionTabCard — one session's card in the session list (rail and top bar): status, name, project, badges, and the
+ * SessionTabCard — one session's card in the session list (rail and top bar): status, name, badges, and the
  * Pin, Put down, Proceed and Kill buttons on it.
  */
 import { useCallback, useState, useRef, useEffect, useId } from 'react';
@@ -10,7 +10,6 @@ import { roomColor } from '@/lib/roomColor';
 import { useLabelStore } from '@/stores/labelStore';
 import { useQueueStore } from '@/stores/queueStore';
 import { startRemoteSessionDrag, startSessionDrag } from '@/hooks/useSessionRoomDrop';
-import { LabelChip } from './LabelPicker';
 import CentralBadge from './CentralBadge';
 import WorkerBadge from './WorkerBadge';
 import SessionCallMark from '@/components/voice/SessionCallMark';
@@ -27,25 +26,12 @@ import { PEEK_HOVER_DELAY_MS } from '@/lib/promptPeek';
 import { tooltips } from '@/lib/tooltips';
 import { ASLEEP, BACKGROUND, LIMIT, PROCEED, STATUS_COLORS, STATUS_LEGEND, busyMark, isUsageLimited, limitLabel, proceedShown, statusColor, statusLabel as statusWords } from '@/lib/sessionStatusStyle';
 import { detectAgentKind } from '@/lib/cliDetect';
+import { faultLabel } from '@/lib/resumeWatchdog';
 import { launcherForKind } from '@/components/layout/cliLaunchers';
 import StatusGlyph from './StatusGlyph';
 import type { CardHost } from './remoteCardHost';
 import styles from '@/styles/modules/DetailPanel.module.css';
 
-/** Detect CLI tool from session command */
-function getCliBadge(session: Session): string | null {
-  const cmd = (session.sshCommand || session.sshConfig?.command || '').toLowerCase();
-  if (cmd.startsWith('claude') || cmd.includes('/claude')) return 'CLAUDE';
-  if (cmd.startsWith('codex') || cmd.includes('/codex')) return 'CODEX';
-  if (cmd.startsWith('aider') || cmd.includes('/aider')) return 'AIDER';
-  if (session.backendType) {
-    const bt = session.backendType.toLowerCase();
-    if (bt.includes('claude')) return 'CLAUDE';
-    if (bt.includes('codex')) return 'CODEX';
-    if (bt.includes('aider')) return 'AIDER';
-  }
-  return null;
-}
 /** The rail P's name (Oct 23 2026): what is owed, and since when. */
 function proceedTitle(at: number | null | undefined, shellsRunning = false): string {
   const since = at ? ` (since ${new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })})` : '';
@@ -75,7 +61,6 @@ export default function SessionTabCard({
   canPutDown = false,
   canDrag = true,
   onSwitch,
-  isCompact,
   index,
   needsAttention,
   roomPath = null,
@@ -95,7 +80,6 @@ export default function SessionTabCard({
   /** May be dragged into a room's frame (useSessionRoomDrop). */
   canDrag?: boolean;
   onSwitch: (id: string) => void;
-  isCompact: boolean;
   index: number;
   needsAttention?: boolean;
   /** Another computer's session (Dec 25 2026): the same card, but its buttons act there, only as that computer allows, and
@@ -123,8 +107,6 @@ export default function SessionTabCard({
       ? statusWords(busy)
       : STATUS_LEGEND.find((s) => s.status === session.status)?.label ?? session.status;
   const title = session.title || session.projectName || '(untitled)';
-  const showProject = session.projectName && session.projectName !== session.title;
-  const badge = getCliBadge(session);
   const cliMark = launcherForKind(detectAgentKind(session));
   const label = useLabelStore((s) => (host ? undefined : s.labels[session.sessionId]));
   const labelColor = useLabelStore((s) => s.labelColor);
@@ -219,11 +201,65 @@ export default function SessionTabCard({
   // Hover peeks at the session (Oct 23 2026): its name, where it runs, your remark and
   // the last prompts you typed, in place of the native "title · project · status" title.
   // The prompts are whole (Oct 29), so the pointer may move in to scroll a long one.
-  const showSummary = peekPlacement === 'right' && isCompact;
+  // List or Card in the rail (Dec 27 2026); null in the top bar, which always draws the small card.
+  const cardMode = useUiStore((st) => st.cardDisplayMode);
+  const rail = peekPlacement === 'right' ? cardMode : null;
+  // An error ended the turn (lib/resumeWatchdog.ts). Its words, or a limit's, show in both looks.
+  const fault = !busy && !limited && !session.asleepAt && session.status !== 'ended' && session.interruption?.kind !== 'usage_limit'
+    ? session.interruption : null;
+  const trouble = limited && !session.asleepAt ? statusTitle : fault ? `Stopped: ${faultLabel(fault.kind)}` : null;
   const summary = proceed ? statusWords(PROCEED)
-    : !busy && !limited && needsAttention ? 'Ready for review' : statusTitle;
+    : trouble ?? (!busy && needsAttention ? 'Ready for review' : statusTitle);
   const proceedText = host ? 'Asks for “proceed”'
     : proceedTitle(session.pendingProceedAt, busy === BACKGROUND);
+  const marks = (
+    <>
+      {/* The agent's mark (Claude, Codex, OpenCode, Antigravity), always first: on a compact card the marks form one column to scan. */}
+      {cliMark && (
+        <span className={styles.sessionTabCli} role="img" aria-label={cliMark.label} title={cliMark.label}>
+          <cliMark.Icon size={11} />
+        </span>
+      )}
+      {/* A central session (server/mcp): the star next, before the queue chip; the card's hover names its scope. */}
+      {session.central && <CentralBadge central={session.central} bare className={styles.sessionTabCentral} />}
+      {/* 📞 while this session owns a voice call (Dec 24 2026): in the title's line, so it covers no corner control. */}
+      {!host && <SessionCallMark session={session} />}
+      {session.isExternal && (
+        <span
+          className={styles.sessionTabExternalBadge}
+          title="External session — running outside the dashboard (limited tracking)"
+          aria-label="External session"
+        >
+          ⌁
+        </span>
+      )}
+    </>
+  );
+  const queueBadge = queueLen > 0 && (
+    <span
+      className={styles.sessionTabQueueBadge}
+      title={`${queueLen} prompt${queueLen === 1 ? '' : 's'} queued`}
+      aria-label={`${queueLen} queued prompt${queueLen === 1 ? '' : 's'}`}
+    >
+      <QueueBadgeIcon />
+      {queueLen}
+    </span>
+  );
+  // A task a central handed this session that is not over (server/mcp): the task id alone.
+  const workerBadge = !host && <WorkerBadge sessionId={session.sessionId} compact className={styles.sessionTabWorker} />;
+  const labelDot = label && (
+    <span
+      className={styles.sessionTabLabelDot}
+      style={{ background: labelColor(label), boxShadow: `0 0 4px ${labelColor(label)}` }}
+      title={`Label: ${label}`}
+      aria-label={`Label: ${label}`}
+    />
+  );
+  const time = session.lastActivityAt > 0 && (
+    <time className={styles.railTime}>
+      {new Date(session.lastActivityAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}
+    </time>
+  );
   const titleNode = editing ? (
     <input
       ref={inputRef}
@@ -252,35 +288,8 @@ export default function SessionTabCard({
       onDoubleClick={beginEdit}
       title={isCurrent && (!host || host.onRename) ? 'Double-click to rename' : undefined}
     >
-      {/* The agent's mark (Claude, Codex, OpenCode, Antigravity), always first: on a compact card the marks form one column to scan. */}
-      {cliMark && (
-        <span className={styles.sessionTabCli} role="img" aria-label={cliMark.label} title={cliMark.label}>
-          <cliMark.Icon size={11} />
-        </span>
-      )}
-      {/* A central session (server/mcp): the star next, before the queue chip; the card's hover names its scope. */}
-      {session.central && <CentralBadge central={session.central} bare className={styles.sessionTabCentral} />}
-      {/* 📞 while this session owns a voice call (Dec 24 2026): in the title's line, so it covers no corner control. */}
-      {!host && <SessionCallMark session={session} />}
-      {queueLen > 0 && (
-        <span
-          className={styles.sessionTabQueueBadge}
-          title={`${queueLen} prompt${queueLen === 1 ? '' : 's'} queued`}
-          aria-label={`${queueLen} queued prompt${queueLen === 1 ? '' : 's'}`}
-        >
-          <QueueBadgeIcon />
-          {queueLen}
-        </span>
-      )}
-      {session.isExternal && (
-        <span
-          className={styles.sessionTabExternalBadge}
-          title="External session — running outside the dashboard (limited tracking)"
-          aria-label="External session"
-        >
-          ⌁
-        </span>
-      )}
+      {rail === null && marks}
+      {rail === null && queueBadge}
       {title}
     </div>
   );
@@ -295,7 +304,7 @@ export default function SessionTabCard({
       triggerClassName={styles.sessionTabTrigger}
     >
     <button
-      className={`${styles.sessionTabCard}${isCompact ? ` ${styles.sessionTabCardCompact}` : ''}${isCurrent ? ` ${styles.sessionTabCardCurrent}` : ''}${alerting ? ` ${styles.sessionTabCardAlerting}` : ''}`}
+      className={`${styles.sessionTabCard} ${styles.sessionTabCardCompact}${rail === 'list' ? ` ${styles.railRow}` : rail === 'card' ? ` ${styles.railCard}` : ''}${isCurrent ? ` ${styles.sessionTabCardCurrent}` : ''}${alerting ? ` ${styles.sessionTabCardAlerting}` : ''}`}
       data-alerting={alerting ? 'true' : undefined}
       aria-current={isCurrent && !isCopy ? 'true' : undefined}
       data-status={session.status}
@@ -337,7 +346,7 @@ export default function SessionTabCard({
         <span
           className={styles.sessionTabAttentionBadge}
           role="img"
-          aria-label="Completed — ready for review"
+          aria-label={fault ? `${trouble}. Completed — ready for review` : 'Completed — ready for review'}
           title="Completed — ready for review"
         >
           ✓
@@ -346,69 +355,58 @@ export default function SessionTabCard({
         <span
           className={styles.sessionTabStatusBadge}
           role="img"
-          aria-label={statusTitle}
+          aria-label={trouble ?? statusTitle}
           title={statusTitle}
         >
           <StatusGlyph status={railStatus} />
         </span>
       )}
 
-      {!isCompact && (
+      {rail === null && (
         <>
-          {/* Mini robot face */}
-          <div className={styles.switcherMiniRobotFace}>
-            <div className={styles.switcherMiniRobotEyes}>
-              <div className={styles.switcherMiniRobotEye} />
-              <div className={styles.switcherMiniRobotEye} />
-            </div>
-            <div className={styles.switcherMiniRobotMouth} />
-          </div>
-          {/* Status dot */}
-          <div className={styles.switcherMiniRobotDot} />
+          {index > 0 && <span className={styles.sessionTabIndex}>{index}</span>}
+          {titleNode}
+          {roomPath && roomPathNode(roomPath, styles.sessionTabRoomPath, host?.pathNoun)}
+          {workerBadge}
+          {labelDot}
         </>
       )}
-
-      {/* Sequence badge: the rail puts it at the head of the title's line (Dec 22 2026), elsewhere it is a corner ring. */}
-      {index > 0 && !showSummary && <span className={styles.sessionTabIndex}>{index}</span>}
-
-      {/* Text info. The rail is two lines (Dec 22 2026): number and a one-line title, then status · room · time. */}
-      {showSummary ? (
-        <div className={styles.railHead}>
-          {index > 0 && <span className={`${styles.sessionTabIndex} ${styles.railIndex}`}>{index}</span>}
-          {titleNode}
-        </div>
-      ) : titleNode}
-      {showSummary && (
-        <div className={styles.railSummary}>
-          {/* The badge carries the status's name; these words are for the eye. */}
-          <span className={styles.railStatus} aria-hidden="true">{summary}</span>
-          {roomPath && roomPathNode(roomPath, styles.railRoom, host?.pathNoun)}
-          {session.lastActivityAt > 0 && (
-            <time className={styles.railTime}>
-              {new Date(session.lastActivityAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}
-            </time>
+      {/* One line: number, marks, name, queue, time. The name gives way first, the time never. */}
+      {rail === 'list' && (
+        <>
+          <div className={styles.railHead}>
+            {index > 0 && <span className={`${styles.sessionTabIndex} ${styles.railIndex}`}>{index}</span>}
+            {marks}
+            {titleNode}
+            {workerBadge}
+            {labelDot}
+            {queueBadge}
+            {time}
+          </div>
+          {(trouble || roomPath) && (
+            <div className={styles.railSummary}>
+              {trouble && <span className={styles.railStatus} aria-hidden="true">{trouble}</span>}
+              {roomPath && roomPathNode(roomPath, styles.railRoom, host?.pathNoun)}
+            </div>
           )}
-        </div>
+        </>
       )}
-      {roomPath && !showSummary && roomPathNode(roomPath, styles.sessionTabRoomPath, host?.pathNoun)}
-      {/* A task a central handed this session that is not over (server/mcp): the task id alone in a compact card. */}
-      {!host && <WorkerBadge sessionId={session.sessionId} compact={isCompact} className={styles.sessionTabWorker} />}
-      {label && isCompact && (
-        <span
-          className={styles.sessionTabLabelDot}
-          style={{ background: labelColor(label), boxShadow: `0 0 4px ${labelColor(label)}` }}
-          title={`Label: ${label}`}
-          aria-label={`Label: ${label}`}
-        />
-      )}
-      {label && !isCompact && (
-        <LabelChip name={label} color={labelColor(label)} small />
-      )}
-      {!isCompact && showProject && (
-        <div className={styles.sessionTabProject}>{session.projectName}</div>
-      )}
-      {!isCompact && badge && (
-        <div className={styles.sessionTabBadge}>{badge}</div>
+      {/* Two lines: the name, then number, marks, status, queue, time. */}
+      {rail === 'card' && (
+        <>
+          <div className={styles.railHead}>{titleNode}</div>
+          <div className={styles.railSummary}>
+            {index > 0 && <span className={styles.sessionTabIndex}>{index}</span>}
+            {marks}
+            {/* The badge carries the status's name; these words are for the eye. */}
+            <span className={styles.railStatus} aria-hidden="true">{summary}</span>
+            {roomPath && roomPathNode(roomPath, styles.railRoom, host?.pathNoun)}
+            {workerBadge}
+            {labelDot}
+            {queueBadge}
+            {time}
+          </div>
+        </>
       )}
     </button>
     </Tooltip>

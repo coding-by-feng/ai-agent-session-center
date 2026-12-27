@@ -9,7 +9,7 @@
  * Ended sessions stay in History. A row opens the session (Chat for Claude Code
  * and Codex, Terminal otherwise) and marks it read here; swipe it for Mark read,
  * Mute and More; hold it for rename, remark, room, fork, clone, restart
- * and kill (kill and restart confirm). Quiet sessions are chips at their group's end (Dec 25 2026). Group by Room / Project use the desktop
+ * and kill (kill and restart confirm). Card or List, chosen in the View sheet (Dec 27 2026). Group by Room / Project use the desktop
  * strip's grouping and order; the list opens by Room when the Mac has rooms (as the
  * desktop strip does), else by Status, until this phone picks one. Grouped by room (AASC-55) the list is the
  * desktop's room strip on a phone: hold a room's ≡ to reorder rooms, hold a
@@ -33,7 +33,6 @@ import VoiceCentralSheet from './VoiceCentralSheet';
 import { RoomGroupSheets } from './RoomGroupParts';
 import SessionGroupSection, { type ProjectFrames, type RoomGrouping } from './SessionGroupSection';
 import SessionViewSheet from './SessionViewSheet';
-import { useOpenSessionBeside } from './useOpenSessionBeside';
 import { useCollapsedRooms } from './useCollapsedRooms';
 import { useProjectOrder } from './useProjectOrder';
 import { useSessionRoomDrag } from './useSessionRoomDrag';
@@ -105,9 +104,7 @@ import { typedPrompts } from '@/lib/promptPeek';
 import { narrowSessions } from '@/lib/chat/sessionsFilter';
 import { projectTagChips, railFilterNames, roomTagChips } from '@/lib/railTags';
 import { usePhoneListViewStore } from '@/stores/phoneListViewStore';
-import { useQueueStore } from '@/stores/queueStore';
 import { useCalledSessions } from '@/hooks/useCalledSessions';
-import type { QuietContext } from '@/lib/centralChips';
 
 // The desktop's hover peek, from the row menu (Nov 27 2026): recent prompts and the AI Summary.
 const RecentPromptsSheet = lazy(() => import('./RecentPromptsSheet'));
@@ -305,23 +302,12 @@ export default function SessionsScreen() {
     working: filterCount(listed, 'working'),
   }), [listed]);
 
-  // How the rows are drawn (Dec 25 2026): this phone's View choices, the calls it holds, what stays a row.
-  const twoLine = usePhoneListViewStore((s) => s.twoLine);
-  const quietChips = usePhoneListViewStore((s) => s.quietChips);
+  // How the rows are drawn (Dec 25 2026): this phone's View choices, the calls it holds.
+  const look = usePhoneListViewStore((s) => s.look);
   const setArranging = usePhoneListViewStore((s) => s.setArranging);
   const arranging = usePhoneListViewStore((s) => s.arranging) && groupBy === 'room';
   const { isTop } = useScreenSlot();
   const called = useCalledSessions(isTop);
-  const beside = useOpenSessionBeside();
-  const queues = useQueueStore((s) => s.queues);
-  const quiet = useMemo<QuietContext | null>(() => {
-    if (!quietChips || arranging || groupBy === 'activity' || query.trim()) return null;
-    return {
-      currentId: beside,
-      attentionIds: new Set(listed.filter((s) => isUnreadFinish(s, reads) || called.has(s.sessionId)).map((s) => s.sessionId)),
-      queuedIds: new Set([...queues].flatMap(([id, items]) => (items.length > 0 ? [id] : []))),
-    };
-  }, [quietChips, arranging, groupBy, query, beside, listed, reads, called, queues]);
 
   const blocker = !connected ? 'Reconnecting to your Mac…' : null;
   const closeNew = useCallback(() => setNewOpen(false), []);
@@ -627,8 +613,7 @@ export default function SessionsScreen() {
         onOpen={open}
         rooms={roomGrouping}
         projects={projectFrames}
-        twoLine={twoLine}
-        quiet={quiet}
+        look={look}
         onNewHere={openNewHere}
       />
       );

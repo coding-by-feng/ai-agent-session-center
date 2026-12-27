@@ -1,14 +1,12 @@
 /**
  * RailFrames — the session list's frames: CENTRAL, PINNED, ACTIVE NOW, then one per room or project, each with its cards.
  */
-import { useMemo } from 'react';
 import type { Session } from '@/types';
 import { useUiStore, type SessionSortMode } from '@/stores/uiStore';
 import { useRoomStore } from '@/stores/roomStore';
 import { ancestorsOf, roomPathOf, subtreeSessionIds } from '@/lib/roomTree';
 import SessionChipRow from './SessionChipRow';
-import { centralsAllQuiet, splitQuiet } from '@/lib/centralChips';
-import { useQueueStore } from '@/stores/queueStore';
+import { centralsAllQuiet } from '@/lib/centralChips';
 import { useSessionRoomDrop } from '@/hooks/useSessionRoomDrop';
 import { type RecentOrder } from '@/lib/recentSessions';
 import BuiltinSeats from './BuiltinSeats';
@@ -22,12 +20,14 @@ import RoomAlertToggle from './RoomAlertToggle';
 import RoomAlertLevelPicker from './RoomAlertLevelPicker';
 import BuiltinFrame from './BuiltinFrame';
 import FrameRoomGroups from './FrameRoomGroups';
+import LooseFrame from './LooseFrame';
 import { FrameCollapseIcon } from './SessionFrameIcons';
 import { MoveRoomDownIcon, MoveRoomUpIcon, RoomDragHandleIcon, SkullIcon } from '@/components/ui/icons';
 import RemotePinnedCards, { RemoteBuiltinCard } from './RemoteBuiltinCards';
 import styles from '@/styles/modules/DetailPanel.module.css';
 import SessionTabCard from './SessionTabCard';
 import type { StripItem } from '@/lib/sessionStrip';
+import { looseFoldKey, withLooseFrame } from '@/lib/railLoose';
 import { switchItemKey, type SwitchItem } from '@/lib/sessionSwitchItems';
 import type { RailDrag } from './useRailDrag';
 
@@ -281,8 +281,6 @@ export default function RailFrames({
   computerFilter, searching, isVertical, drag, onSwitch,
 }: Props) {
   const allRooms = useRoomStore((s) => s.rooms);
-  const cardDisplayMode = useUiStore((s) => s.cardDisplayMode);
-  const isCompact = cardDisplayMode !== 'detailed';
   const sessionSortMode = useUiStore((s) => s.sessionSortMode);
   const recentRoomCollapsed = useUiStore((s) => s.recentRoomCollapsed);
   const toggleRecentRoomCollapsed = useUiStore((s) => s.toggleRecentRoomCollapsed);
@@ -294,24 +292,6 @@ export default function RailFrames({
   const toggleCentralRoomCollapsed = useUiStore((s) => s.toggleCentralRoomCollapsed);
   // A card dragged onto a room's frame or an empty sub-room's row moves there (Dec 15 2026).
   const sessionDrop = useSessionRoomDrop();
-  // Chips mode (Dec 23 2026), left rail only: a frame's quiet sessions sit after its cards as one row of chips.
-  const queues = useQueueStore((s) => s.queues);
-  const queuedIds = useMemo(
-    () => new Set([...queues].flatMap(([id, items]) => (items.length > 0 ? [id] : []))),
-    [queues],
-  );
-  const chipsOn = isVertical && cardDisplayMode === 'chips';
-  const withChips = (list: Session[], cards: (list: Session[]) => React.ReactNode, testId = 'session-chip-row') => {
-    if (!chipsOn) return cards(list);
-    const split = splitQuiet(list, { currentId, attentionIds, queuedIds });
-    return (
-      <>
-        {split.cards.length > 0 && cards(split.cards)}
-        {split.chips.length > 0 && <SessionChipRow sessions={split.chips} onSwitch={onSwitch} actions testId={testId} />}
-      </>
-    );
-  };
-
   // The built-in frames (CENTRAL, PINNED, ACTIVE NOW) list second copies of cards that are
   // also in their own rooms (see BuiltinFrame).
   // ACTIVE NOW's copies also carry Put down (Nov 23 2026, recentPutDown.ts): out of ACTIVE NOW for the rest of today.
@@ -328,7 +308,6 @@ export default function RailFrames({
         canPutDown={putDown}
         canDrag={canDrag}
         onSwitch={onSwitch}
-        isCompact={isCompact}
         index={indexOf.get(s.sessionId) ?? 0}
         needsAttention={s.sessionId !== currentId && attentionIds.has(s.sessionId)}
       />
@@ -360,7 +339,6 @@ export default function RailFrames({
       session={s}
       isCurrent={s.sessionId === currentId}
       onSwitch={onSwitch}
-      isCompact={isCompact}
       index={indexOf.get(s.sessionId) ?? 0}
       needsAttention={s.sessionId !== currentId && attentionIds.has(s.sessionId)}
     />
@@ -397,9 +375,9 @@ export default function RailFrames({
       headerControl={isVertical ? <FrameRoomViewToggle /> : undefined}
     >
       {drag.pinned.groups
-        ? <FrameRoomGroups frame="Pinned" foldKey="pinned" groups={drag.pinned.groups} searching={searching} cards={(list) => withChips(list, pinnedCards)} />
-        : withChips(item.sessions, pinnedCards)}
-      {computerFilter === 'all' && <RemotePinnedCards isCompact={isCompact} />}
+        ? <FrameRoomGroups frame="Pinned" foldKey="pinned" groups={drag.pinned.groups} searching={searching} cards={pinnedCards} />
+        : pinnedCards(item.sessions)}
+      {computerFilter === 'all' && <RemotePinnedCards />}
     </BuiltinFrame>
   );
 
@@ -426,7 +404,7 @@ export default function RailFrames({
       >
         {mixedRecent ? mixedRecent.map((entry) => entry.kind === 'local'
           ? cards([entry.session])[0]
-          : <RemoteBuiltinCard key={switchItemKey(entry)} kind="recent" isCompact={isCompact}
+          : <RemoteBuiltinCard key={switchItemKey(entry)} kind="recent"
               computerId={entry.computerId} computerName={entry.computerName} summary={entry.session} />)
           : cards(item.sessions)}
       </BuiltinFrame>
@@ -458,14 +436,14 @@ export default function RailFrames({
         drag={drag.rooms}
         searching={searching}
         isVertical={isVertical}
-        cards={withChips(item.sessions, (list) => list.map(ownCard))}
+        cards={item.sessions.map(ownCard)}
       />
     );
   };
 
   return (
     <>
-      {items.map((item) => {
+      {(isVertical ? withLooseFrame(items, sessionSortMode) : items).map((item) => {
         switch (item.type) {
           case 'central': return centralFrame(item);
           case 'pinned': return pinnedFrame(item);
@@ -478,8 +456,13 @@ export default function RailFrames({
               drag={drag.projects}
               searching={searching}
               isVertical={isVertical}
-              cards={withChips(item.group.sessions, (list) => list.map(ownCard))}
+              cards={item.group.sessions.map(ownCard)}
             />
+          );
+          case 'loose': return (
+            <LooseFrame key="loose" label={item.label} count={item.sessions.length} foldKey={looseFoldKey(sessionSortMode)} searching={searching}>
+              {item.sessions.map(ownCard)}
+            </LooseFrame>
           );
           default: return ownCard(item.session);
         }

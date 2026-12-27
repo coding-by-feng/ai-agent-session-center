@@ -142,7 +142,7 @@ describe('uiStore', () => {
     });
   });
 
-  // Nov 13 2026: session cards start Compact; Dec 23 2026: Chips. A saved choice is kept.
+  // Dec 27 2026: Card or List. A choice among the three sizes before carries over.
   describe('cardDisplayMode (loaded at module init)', () => {
     async function freshStore(stored: string | null) {
       localStorage.removeItem('card-display-mode');
@@ -152,32 +152,33 @@ describe('uiStore', () => {
     }
     afterEach(() => localStorage.removeItem('card-display-mode'));
 
-    it('starts as Chips when nothing is saved', async () => {
-      expect((await freshStore(null)).getState().cardDisplayMode).toBe('chips');
-      expect((await freshStore('nonsense')).getState().cardDisplayMode).toBe('chips');
+    it('starts as List when nothing is saved', async () => {
+      expect((await freshStore(null)).getState().cardDisplayMode).toBe('list');
+      expect((await freshStore('nonsense')).getState().cardDisplayMode).toBe('list');
     });
 
-    it('saves the choice made in the View menu', async () => {
+    it('saves the choice', async () => {
       const store = await freshStore(null);
-      store.getState().setCardDisplayMode('compact');
-      expect(localStorage.getItem('card-display-mode')).toBe('compact');
-      expect((await freshStore('chips')).getState().cardDisplayMode).toBe('chips');
+      store.getState().setCardDisplayMode('card');
+      expect(localStorage.getItem('card-display-mode')).toBe('card');
+      expect((await freshStore('card')).getState().cardDisplayMode).toBe('card');
+      expect((await freshStore('list')).getState().cardDisplayMode).toBe('list');
     });
 
-    it('keeps a saved choice, Detailed included', async () => {
-      // The case that matters most: someone who picked Detailed is not flipped.
-      expect((await freshStore('detailed')).getState().cardDisplayMode).toBe('detailed');
-      expect((await freshStore('compact')).getState().cardDisplayMode).toBe('compact');
+    it('turns Detailed and Compact into Card, Chips into List', async () => {
+      expect((await freshStore('detailed')).getState().cardDisplayMode).toBe('card');
+      expect((await freshStore('compact')).getState().cardDisplayMode).toBe('card');
+      expect((await freshStore('chips')).getState().cardDisplayMode).toBe('list');
     });
 
-    it('starts as Chips when storage cannot be read', async () => {
+    it('starts as List when storage cannot be read', async () => {
       const spy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
         throw new Error('blocked');
       });
       try {
         vi.resetModules();
         const store = (await import('./uiStore')).useUiStore;
-        expect(store.getState().cardDisplayMode).toBe('chips');
+        expect(store.getState().cardDisplayMode).toBe('list');
       } finally {
         spy.mockRestore();
       }

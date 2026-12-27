@@ -31,7 +31,7 @@ beforeEach(() => {
   level = 'act';
   pinned = false;
   useComputerControlStore.setState({ byComputer: {}, errors: {} });
-  useUiStore.setState({ activeModal: null, frameGroupFolds: new Set(), sessionSortMode: 'room', cardDisplayMode: 'compact', navPosition: 'left', maximized: false, pinnedRoomFlat: true });
+  useUiStore.setState({ activeModal: null, frameGroupFolds: new Set(), sessionSortMode: 'room', cardDisplayMode: 'card', navPosition: 'left', maximized: false, pinnedRoomFlat: true });
   useRemoteRailStore.setState({ computerId: null, rooms: new Set(), projects: new Set(), killing: null });
   (window as unknown as { electronAPI: unknown }).electronAPI = { remotes: { open: vi.fn(), windowKey: () => Promise.resolve(KEY) } };
   fetchMock = vi.fn((url: string, init?: RequestInit) => {

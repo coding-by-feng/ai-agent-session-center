@@ -22,8 +22,8 @@ import { useQuickCreateStore } from '@/stores/quickCreateStore';
 
 // The feature switch's answer is known up front, so no test sees its one GET /api/config among the calls it counts.
 beforeEach(() => useCentralFeatureStore.setState({ on: true }));
-// These suites are about cards: Chips mode (the default since Dec 23 2026) has its own suite, SessionSwitcher.chips.test.tsx.
-beforeEach(() => useUiStore.setState({ cardDisplayMode: 'compact' }));
+// These suites are about cards: List (the default) has its own suite, SessionSwitcher.listCard.test.tsx.
+beforeEach(() => useUiStore.setState({ cardDisplayMode: 'card' }));
 
 // The strip hosts the panel's recent-directories menu, whose known-projects
 // fetch would otherwise resolve outside act() after every test here. One stable
@@ -277,9 +277,9 @@ describe('SessionSwitcher — queue hint badge', () => {
       expect(within(card).queryByRole('img', { name: 'Codex' })).toBeNull();
     });
 
-    it('shows on a detailed card too, where the word badge misses a session known only by its hooks', () => {
+    it('shows for a session known only by its hooks', () => {
       const mode = useUiStore.getState().cardDisplayMode;
-      useUiStore.setState({ cardDisplayMode: 'detailed' });
+      useUiStore.setState({ cardDisplayMode: 'card' });
       renderWithCard(makeSession({ sessionId: 's2', title: 'Same Name', cliSource: 'codex' } as Partial<Session>));
       expect(within(cardOf('Same Name')).getByRole('img', { name: 'Codex' })).toBeInTheDocument();
       useUiStore.setState({ cardDisplayMode: mode });
@@ -1001,7 +1001,7 @@ describe('SessionSwitcher — the current session is listed too', () => {
     );
     const { unmount } = render(tree());
     const bell = screen.getByTestId('rail-attention-bell');
-    const view = screen.getByRole('button', { name: /view/i });
+    const view = screen.getByRole('button', { name: /^View:/ });
     expect(bell.compareDocumentPosition(view) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // Beside it ＋ New is the + alone (one line at the rail's 230px), still named for screen readers.
     expect(screen.getByRole('button', { name: 'New session or room' }).textContent).toBe('');
@@ -1813,18 +1813,14 @@ describe('SessionSwitcher — built-in PINNED frame', () => {
     expect(framesOf(container)[0]).toBe(pinnedOf(container));
   });
 
-  // The rail heading `Sessions 📞N 🔔 VIEW +` (Dec 24 2026): in a narrow rail (a container query on the heading,
-  // below ~300px) the View trigger is its icon alone, so "Sessions" shows whole at the default 230px; wider, it is the
-  // word and its chevron. Both parts are in the DOM and CSS picks one (SessionSwitcher.railHeading.css.test.ts); the
-  // name (aria-label) and the description (title) are the same either way. The top bar keeps icon, word and chevron.
-  it('the rail View trigger carries an icon-only form for a narrow rail, and keeps its name and description', () => {
+  // The rail heading's View trigger is its icon alone (Dec 27 2026: List | Card took the word's place); its name
+  // (aria-label) and description (title) stay. The top bar keeps icon, word and chevron.
+  it('the rail View trigger is an icon, and keeps its name and description', () => {
     const trigger = () => screen.getByRole('button', { name: /^View:/ });
     const { unmount } = renderSwitcher();
     const icon = trigger().querySelector('[class*="railViewIcon"]');
-    const word = trigger().querySelector('[class*="railViewWord"]');
     expect(icon?.querySelector('svg')).toBeTruthy();
     expect(icon?.getAttribute('aria-hidden')).toBe('true');
-    expect(word?.textContent).toBe('View');
     expect(trigger().getAttribute('title')).toMatch(/Grouping/);
     unmount();
     useUiStore.setState({ navPosition: 'top' });
@@ -2072,16 +2068,12 @@ describe('SessionSwitcher — project view', () => {
       expect(frameLabeled(container, 'agent-manager').contains(current)).toBe(true);
     });
 
-    it('leaves a session with no project path as a plain card after the frames', () => {
+    it('lists a session with no project path under No project, after the frames', () => {
       const { container } = renderProjects([queueFloat, loose]);
       const strip = container.querySelector('[class*="sessionTabStrip"]')!;
       const last = strip.lastElementChild as HTMLElement;
       expect(projectFrames(container)).toHaveLength(1);
-      // The card's peek tooltip wraps it (Oct 23 2026): the strip's last item is that wrapper.
-      // Since Dec 15 2026 a running card sits in a host beside its Kill button.
-      const trigger = last.matches('[class*="sessionTabTrigger"]') ? last : (last.firstElementChild as HTMLElement);
-      expect(trigger.matches('[class*="sessionTabTrigger"]')).toBe(true);
-      expect(trigger.firstElementChild?.matches('[class*="sessionTabCard"]')).toBe(true);
+      expect(last.getAttribute('aria-label')).toBe('No project');
       expect(last.textContent).toContain('Loose end');
     });
 
@@ -2786,7 +2778,7 @@ describe('SessionSwitcher — AASC-11 header', () => {
     useRoomStore.setState({ rooms: [{ id: 'r1', name: 'AASC', sessionIds: ['s1'], collapsed: false, roomIndex: 0, createdAt: 1 }] });
     useUiStore.setState({
       activeModal: null, sessionSortMode: 'room', navPosition: 'left', maximized: false,
-      navRailCollapsed: false, selectedRoomIds: new Set(), cardDisplayMode: 'detailed',
+      navRailCollapsed: false, selectedRoomIds: new Set(), cardDisplayMode: 'card',
     } as never);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) }));
   });
@@ -2816,9 +2808,9 @@ describe('SessionSwitcher — AASC-11 header', () => {
     for (const gone of ['Status colour legend', /^Session view/, /Dock session bar/, 'Maximize', /Compact view|Detailed view/, 'Filter by room']) {
       expect(screen.queryByRole('button', { name: gone })).toBeNull();
     }
-    expect(viewTrigger()).toHaveTextContent('View');
+    expect(viewTrigger()).toHaveAccessibleName(/^View:/);
     fireEvent.click(viewTrigger());
-    for (const group of ['Group sessions', 'Rooms shown', 'Cards', 'Session list']) {
+    for (const group of ['Group sessions', 'Rooms shown', 'Session list']) {
       expect(within(viewMenu()).getByRole('group', { name: group })).toBeInTheDocument();
     }
     // The legend is reference, not a choice: in the popover, outside role="menu".
@@ -2837,14 +2829,18 @@ describe('SessionSwitcher — AASC-11 header', () => {
     expect(useUiStore.getState().selectedRoomIds.size).toBe(0);
   });
 
-  it('switches density, dock and maximize from the menu', () => {
+  it('switches dock and maximize from the menu, and List | Card beside it', () => {
     renderHeader();
-    fireEvent.click(viewTrigger());
-    fireEvent.click(within(viewMenu()).getByRole('menuitemradio', { name: 'Compact' }));
-    expect(useUiStore.getState().cardDisplayMode).toBe('compact');
+    const look = screen.getByRole('group', { name: 'Session list view' });
+    fireEvent.click(within(look).getByRole('button', { name: 'List view' }));
+    expect(useUiStore.getState().cardDisplayMode).toBe('list');
+    fireEvent.click(within(look).getByRole('button', { name: 'Card view' }));
+    expect(useUiStore.getState().cardDisplayMode).toBe('card');
     fireEvent.click(viewTrigger());
     fireEvent.click(within(viewMenu()).getByRole('menuitemradio', { name: 'On top' }));
     expect(useUiStore.getState().navPosition).toBe('top');
+    // The top bar always draws cards.
+    expect(screen.queryByRole('group', { name: 'Session list view' })).toBeNull();
     fireEvent.click(viewTrigger());
     fireEvent.click(within(viewMenu()).getByRole('menuitemcheckbox', { name: 'Hidden (maximize)' }));
     expect(useUiStore.getState().maximized).toBe(true);
@@ -3003,7 +2999,7 @@ describe('SessionSwitcher — central badge', () => {
     useRoomStore.setState({ rooms: [{ id: 'r1', name: 'Backend', sessionIds: [], collapsed: false, roomIndex: 0, createdAt: 1 }] });
     useUiStore.setState({
       activeModal: null, sessionSortMode: 'room', navPosition: 'top', maximized: false,
-      navRailCollapsed: false, selectedRoomIds: new Set(), cardDisplayMode: 'detailed',
+      navRailCollapsed: false, selectedRoomIds: new Set(), cardDisplayMode: 'card',
       centralRoomCollapsed: false, pinnedRoomCollapsed: false, recentRoomCollapsed: false,
     } as never);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) }));
@@ -3011,7 +3007,7 @@ describe('SessionSwitcher — central badge', () => {
   });
   afterEach(() => {
     useUiStore.setState({
-      navPosition: 'top', selectedRoomIds: new Set(), cardDisplayMode: 'detailed', sessionSortMode: 'room',
+      navPosition: 'top', selectedRoomIds: new Set(), cardDisplayMode: 'card', sessionSortMode: 'room',
       centralRoomCollapsed: false,
     } as never);
     useRoomStore.setState({ rooms: [] });
@@ -3113,8 +3109,7 @@ describe('SessionSwitcher — central badge', () => {
       expect(within(cardOf(container, 'Plain Agent')).queryByText(/★/)).toBeNull();
     });
 
-    it.each(['detailed', 'compact'] as const)('sits on the left of the title on a %s card, before the queue chip', (mode) => {
-      useUiStore.setState({ cardDisplayMode: mode } as never);
+    it('sits on the left of the title on a card, before the queue chip', () => {
       useQueueStore.setState({ queues: new Map([['s2', [{ id: 'q1', text: 'next' }]]]) } as never);
       const { container } = renderWithCard(makeSession({ sessionId: 's2', title: 'Boss Agent', central: { ...CENTRAL } }));
       const title = titleOf(cardOf(container, 'Boss Agent'));
@@ -3256,13 +3251,13 @@ describe('SessionSwitcher — worker badge', () => {
     useMcpStore.setState({ centrals: new Map(), tasks: new Map() } as never);
     useUiStore.setState({
       activeModal: null, sessionSortMode: 'room', navPosition: 'top', maximized: false,
-      navRailCollapsed: false, selectedRoomIds: new Set(), cardDisplayMode: 'detailed',
+      navRailCollapsed: false, selectedRoomIds: new Set(), cardDisplayMode: 'card',
     } as never);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) }));
     try { localStorage.clear(); } catch { /* ignore */ }
   });
   afterEach(() => {
-    useUiStore.setState({ navPosition: 'top', selectedRoomIds: new Set(), cardDisplayMode: 'detailed' } as never);
+    useUiStore.setState({ navPosition: 'top', selectedRoomIds: new Set(), cardDisplayMode: 'card' } as never);
     act(() => useMcpStore.setState({ centrals: new Map(), tasks: new Map() } as never));
     useRoomStore.setState({ rooms: [] });
     vi.unstubAllGlobals();
@@ -3296,7 +3291,7 @@ describe('SessionSwitcher — worker badge', () => {
 
       const { container } = renderWithCard(makeSession({ sessionId: 's2', title: 'Boss Worker' }));
 
-      expect(cardOf(container, 'Boss Worker').textContent).toContain('← ★ global · T12 · running');
+      expect(cardOf(container, 'Boss Worker').textContent).toContain('T12');
     });
 
     it('shows no badge on the card of a session with no task', () => {
@@ -3312,7 +3307,7 @@ describe('SessionSwitcher — worker badge', () => {
 
       const { container } = renderWithCard(makeSession({ sessionId: 's2', title: 'Boss Worker' }));
 
-      expect(cardOf(container, 'Boss Worker').textContent).toContain('T12 · blocked');
+      expect(within(cardOf(container, 'Boss Worker')).getByLabelText(/^Task T12.*blocked/)).toBeInTheDocument();
     });
 
     it('is a mark inside the card: nothing focusable is added to the card button', () => {
@@ -3326,7 +3321,7 @@ describe('SessionSwitcher — worker badge', () => {
     });
 
     it('shows the task id alone on a compact card, with the whole badge in its name', () => {
-      useUiStore.setState({ cardDisplayMode: 'compact' } as never);
+      useUiStore.setState({ cardDisplayMode: 'card' } as never);
       seed('s2', { state: 'stalled' });
 
       const { container } = renderWithCard(makeSession({ sessionId: 's2', title: 'Boss Worker' }));
@@ -3378,13 +3373,13 @@ describe('SessionSwitcher — Hands off', () => {
     useMcpStore.setState({ available: true } as never);
     useUiStore.setState({
       activeModal: null, sessionSortMode: 'room', navPosition: 'top', maximized: false,
-      navRailCollapsed: false, selectedRoomIds: new Set(), cardDisplayMode: 'detailed',
+      navRailCollapsed: false, selectedRoomIds: new Set(), cardDisplayMode: 'card',
     } as never);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ ok: true, handsOff: true }) }));
     try { localStorage.clear(); } catch { /* ignore */ }
   });
   afterEach(() => {
-    useUiStore.setState({ navPosition: 'top', selectedRoomIds: new Set(), cardDisplayMode: 'detailed' } as never);
+    useUiStore.setState({ navPosition: 'top', selectedRoomIds: new Set(), cardDisplayMode: 'card' } as never);
     act(() => useMcpStore.setState({ available: null } as never));
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
@@ -3580,7 +3575,7 @@ describe('SessionSwitcher — a denser rail (Dec 22 2026)', () => {
     ] });
     useUiStore.setState({
       activeModal: null, sessionSortMode: 'room', navPosition: 'left', maximized: false, navRailCollapsed: false,
-      selectedRoomIds: new Set(), cardDisplayMode: 'compact', centralRoomCollapsed: false, pinnedRoomCollapsed: false,
+      selectedRoomIds: new Set(), cardDisplayMode: 'card', centralRoomCollapsed: false, pinnedRoomCollapsed: false,
       recentRoomCollapsed: false, pinnedRoomFlat: true,
     } as never);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) }));
@@ -3588,7 +3583,7 @@ describe('SessionSwitcher — a denser rail (Dec 22 2026)', () => {
   afterEach(() => {
     vi.useRealTimers();
     useRoomStore.setState({ rooms: [] });
-    useUiStore.setState({ navPosition: 'top', cardDisplayMode: 'detailed', pinnedRoomFlat: false, selectedRoomIds: new Set() } as never);
+    useUiStore.setState({ navPosition: 'top', cardDisplayMode: 'card', pinnedRoomFlat: false, selectedRoomIds: new Set() } as never);
     try { localStorage.clear(); } catch { /* ignore */ }
     vi.unstubAllGlobals();
   });
@@ -3618,15 +3613,16 @@ describe('SessionSwitcher — a denser rail (Dec 22 2026)', () => {
     expect(within(centralFrame(container)).queryByTestId('central-chip-row')).toBeNull();
   });
 
-  it('is two lines: number and title, then status · room · time', () => {
+  it('a card is two lines: the title, then number · status · room · time', () => {
     useRoomStore.setState({ rooms: [{ id: 'r-a', name: 'AASC', sessionIds: ['p1'], collapsed: false, roomIndex: 0, createdAt: 1 }] });
     const pinned = makeSession({ sessionId: 'p1', title: 'Pinned one', pinned: true });
     const { container } = renderRail([pinned]);
     const card = [...container.querySelectorAll('button[data-status]')].find((b) => b.textContent?.includes('Pinned one')) as HTMLElement;
     const head = card.querySelector('[class*="railHead"]') as HTMLElement;
-    expect(head.querySelector('[class*="sessionTabIndex"]')?.textContent).toMatch(/^\d+$/);
+    expect(head.textContent).toBe('Pinned one');
     expect(head.querySelector('time')).toBeNull();
     const line2 = card.querySelector('[class*="railSummary"]') as HTMLElement;
+    expect(line2.querySelector('[class*="sessionTabIndex"]')?.textContent).toMatch(/^\d+$/);
     expect(line2.querySelector('[class*="railStatus"]')?.textContent).toBe('Idle');
     expect(line2.querySelector('[data-testid="session-room-path"]')?.textContent).toBe('AASC');
     expect(line2.querySelector('time')?.textContent).toMatch(/^\d\d:\d\d$/);

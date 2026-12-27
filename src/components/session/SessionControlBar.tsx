@@ -14,7 +14,6 @@ import { useRoomStore } from '@/stores/roomStore';
 import { muteSession, unmuteSession, alertSession, unalertSession } from '@/lib/alarmEngine';
 import { showToast } from '@/components/ui/ToastContainer';
 import Select from '@/components/ui/Select';
-import type { SelectOption } from '@/components/ui/Select';
 import Tooltip from '@/components/ui/Tooltip';
 import Button from '@/components/ui/Button';
 import { AlertIcon, MuteIcon, ResumeIcon, ShareIcon } from '@/components/ui/icons';
@@ -23,6 +22,7 @@ import { usageLimitReset } from '@/lib/sessionStatusStyle';
 import StatusGlyph from './StatusGlyph';
 import { tooltips } from '@/lib/tooltips';
 import { IS_LITE } from '@/lib/edition';
+import { roomSelectOptions } from '@/lib/roomOptions';
 import AlertLevelPicker from './AlertLevelPicker';
 import styles from '@/styles/modules/DetailPanel.module.css';
 
@@ -144,10 +144,7 @@ export default function SessionControlBar({ session }: SessionControlBarProps) {
     r.sessionIds.includes(session.sessionId),
   )?.id || '';
 
-  const roomOptions = useMemo<SelectOption[]>(() => [
-    { value: '', label: 'No room' },
-    ...rooms.map((r) => ({ value: r.id, label: r.name })),
-  ], [rooms]);
+  const roomOptions = useMemo(() => roomSelectOptions(rooms), [rooms]);
 
   return (
     <div className={styles.ctrlBar}>

@@ -41,6 +41,12 @@ function openCodexModal() {
   useUiStore.setState({ activeModal: 'new-session' });
 }
 
+/** Picks in the Room field: a sub-room by its path, "A / Docs". */
+function pickRoom(name: string) {
+  fireEvent.click(screen.getByRole('combobox', { name: 'Room' }));
+  fireEvent.mouseDown(screen.getByRole('option', { name }));
+}
+
 describe('NewSessionModal Codex model picker', () => {
   beforeEach(() => {
     localStorage.clear();
@@ -342,7 +348,7 @@ describe('NewSessionModal in the phone app: folders', () => {
     useUiStore.setState({ activeModal: 'new-session' });
     render(<NewSessionModal />);
     fireEvent.change(screen.getByPlaceholderText('Choose a project folder'), { target: { value: `${HOME}/known` } });
-    fireEvent.change(screen.getByPlaceholderText('None (corridor)'), { target: { value: 'Mobile' } });
+    pickRoom('Mobile');
     fireEvent.click(screen.getByText('CREATE'));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/rooms/ops', expect.objectContaining({ method: 'POST' })));
     const call = fetchMock.mock.calls.find(([url]) => url === '/api/rooms/ops');
@@ -446,7 +452,7 @@ describe('NewSessionModal — Central session', () => {
 
     expect(picker()).not.toBeNull();
     expect(picker()?.value).toBe('off');
-    const room = screen.getByPlaceholderText('None (corridor)');
+    const room = screen.getByRole('combobox', { name: 'Room' });
     expect(room.compareDocumentPosition(picker() as HTMLElement) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     const body = await create();
@@ -483,7 +489,7 @@ describe('NewSessionModal — Central session', () => {
     open();
     expect(labels()).toEqual(['Off', 'Global', 'This project']);
 
-    fireEvent.change(screen.getByPlaceholderText('None (corridor)'), { target: { value: 'Backend' } });
+    pickRoom('Backend');
     expect(labels()).toEqual(['Off', 'Global', 'This room', 'This project']);
     choose('room');
 
@@ -491,13 +497,24 @@ describe('NewSessionModal — Central session', () => {
     expect(body.central).toEqual({ kind: 'room', scopeRef: 'room-1' });
   });
 
+  it('tells two rooms of one name apart, by the room they sit in', async () => {
+    useRoomStore.setState({ rooms: [
+      { ...ROOM, id: 'a', name: 'A' }, { ...ROOM, id: 'a1', name: 'Docs', parentId: 'a' },
+      { ...ROOM, id: 'b', name: 'B' }, { ...ROOM, id: 'b1', name: 'Docs', parentId: 'b' },
+    ] as never });
+    open();
+    pickRoom('B / Docs');
+    choose('room');
+    expect((await create()).central).toEqual({ kind: 'room', scopeRef: 'b1' });
+  });
+
   it('sends no `central` once the room it was for is cleared', async () => {
     open();
-    fireEvent.change(screen.getByPlaceholderText('None (corridor)'), { target: { value: 'Backend' } });
+    pickRoom('Backend');
     choose('room');
     expect(picker()?.value).toBe('room');
 
-    fireEvent.change(screen.getByPlaceholderText('None (corridor)'), { target: { value: '' } });
+    pickRoom('No room');
 
     expect(picker()?.value).toBe('off');
     expect(await create()).not.toHaveProperty('central');

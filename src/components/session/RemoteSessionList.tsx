@@ -1,6 +1,6 @@
 /**
  * RemoteSessionList — one other computer's sessions, drawn as this computer's own list is (Dec 25 2026): the same frames
- * (`buildStripItems`), cards (SessionTabCard) and chips, over that computer's rooms.
+ * (`buildStripItems`), rows or cards (SessionTabCard), over that computer's rooms.
  *
  *   alone (its chip chosen)   PINNED · ACTIVE NOW · a frame per room (or project, or one flat list: the View menu's)
  *   among all computers       its room frames only: its pinned and active sessions are in this list's own frames above
@@ -14,20 +14,20 @@ import type { RemoteFrame } from '@/lib/remoteStrip';
 import { useCompletionAttention } from '@/hooks/useSessionStrip';
 import { useRemoteSessionRoomDrop, type SessionRoomDrop } from '@/hooks/useSessionRoomDrop';
 import { groupByRoom } from '@/lib/builtinFrameGroups';
-import { splitQuiet } from '@/lib/centralChips';
 import type { ComputerSessionRow } from '@/lib/computersApi';
 import { listedSummaries, remoteRooms, remoteSession } from '@/lib/remoteSessions';
 import { remoteStripItems } from '@/lib/remoteStripItems';
 import { ancestorsOf, roomPathOf } from '@/lib/roomTree';
 import type { StripItem } from '@/lib/sessionStrip';
+import { looseFoldKey, withLooseFrame } from '@/lib/railLoose';
 import type { ComputerControl } from '@/stores/computerControlStore';
 import { useRemoteViewStore } from '@/stores/remoteViewStore';
 import { useUiStore } from '@/stores/uiStore';
 import BuiltinFrame from './BuiltinFrame';
 import FrameRoomGroups from './FrameRoomGroups';
 import FrameRoomViewToggle from './FrameRoomViewToggle';
+import LooseFrame from './LooseFrame';
 import RecentOrderToggle from './RecentOrderToggle';
-import SessionChipRow from './SessionChipRow';
 import { FrameCollapseIcon } from './SessionFrameIcons';
 import SessionTabCard from './SessionTabCard';
 import { patchAndAct, remoteCardHost } from './remoteCardHost';
@@ -57,7 +57,6 @@ export default function RemoteSessionList({ frame, control, now, vertical, alone
   const rows = control?.rows ?? NO_ROWS;
   const level = control?.level ?? null;
   const mode = useUiStore((s) => s.sessionSortMode);
-  const cardMode = useUiStore((s) => s.cardDisplayMode);
   const projectOrder = useUiStore((s) => s.projectOrder);
   const recentOrder = useUiStore((s) => s.recentRoomOrder);
   const pinnedFlat = useUiStore((s) => s.pinnedRoomFlat);
@@ -101,31 +100,18 @@ export default function RemoteSessionList({ frame, control, now, vertical, alone
         roomPath={copy?.showPath ? roomPathOf(rooms, s.sessionId) : null}
         canDrag={host.canMove}
         onSwitch={open}
-        isCompact={cardMode !== 'detailed'}
         // No number: the number shortcuts open this computer's sessions.
         index={0}
         needsAttention={attentionIds.has(s.sessionId)}
       />
     );
   };
-  const withChips = (list: Session[], cards: (list: Session[]) => ReactNode) => {
-    if (!vertical || cardMode !== 'chips') return cards(list);
-    const queuedIds = new Set(list.filter((s) => (rows[s.sessionId]?.queueCount ?? 0) > 0).map((s) => s.sessionId));
-    const split = splitQuiet(list, { currentId, attentionIds, queuedIds });
-    return (
-      <>
-        {split.cards.length > 0 && cards(split.cards)}
-        {split.chips.length > 0 && <SessionChipRow sessions={split.chips} onSwitch={open} actions testId="remote-chip-row" hostOf={hostOf} />}
-      </>
-    );
-  };
-  const own = (list: Session[]) => withChips(list, (shown) => shown.map((s) => card(s)));
-
   const foldKey = (key: string) => `remote:${computerId}:${key}`;
   const folded = (key: string) => !searching && folds.has(foldKey(key));
   const foldProps = (key: string) => ({ collapsed: folded(key), onToggle: () => toggleFold(foldKey(key)) });
 
-  return items.map((item) => {
+  // A computer that doesn't tell its rooms (plain HTTP, an older version) gets no "No room" heading: it isn't known.
+  return (vertical && (rooms.length > 0 || mode === 'project') ? withLooseFrame(items, mode) : items).map((item) => {
     switch (item.type) {
       case 'pinned': {
         const { collapsed, onToggle } = foldProps('pinned');
@@ -136,9 +122,9 @@ export default function RemoteSessionList({ frame, control, now, vertical, alone
             collapsed={collapsed} onToggleCollapse={onToggle} headerControl={<FrameRoomViewToggle />}
           >
             {pinnedFlat
-              ? withChips(item.sessions, (list) => list.map((s) => card(s, { showPath: true })))
+              ? item.sessions.map((s) => card(s, { showPath: true }))
               : <FrameRoomGroups frame={`Pinned on ${computerName}`} foldKey={foldKey('pinned')} searching={searching}
-                  groups={groupByRoom(item.sessions, rooms)} cards={(list) => withChips(list, (shown) => shown.map((s) => card(s, {})))} />}
+                  groups={groupByRoom(item.sessions, rooms)} cards={(list) => list.map((s) => card(s, {}))} />}
           </BuiltinFrame>
         );
       }
@@ -163,7 +149,7 @@ export default function RemoteSessionList({ frame, control, now, vertical, alone
             color={item.color} depth={item.sub ? item.depth ?? 1 : 0} count={item.subtreeCount ?? item.sessions.length}
             foldable={!searching} {...foldProps(item.room.id)} dropProps={drop.dropProps(item.room.id)}
           >
-            {own(item.sessions)}
+            {item.sessions.map((s) => card(s))}
           </RemoteGroupFrame>
         );
       }
@@ -173,8 +159,13 @@ export default function RemoteSessionList({ frame, control, now, vertical, alone
           color={item.color} depth={0} count={item.group.sessions.length}
           foldable={!searching} {...foldProps(item.group.key)}
         >
-          {own(item.group.sessions)}
+          {item.group.sessions.map((s) => card(s))}
         </RemoteGroupFrame>
+      );
+      case 'loose': return (
+        <LooseFrame key="loose" label={item.label} count={item.sessions.length} foldKey={foldKey(looseFoldKey(mode))} searching={searching} on={computerName}>
+          {item.sessions.map((s) => card(s))}
+        </LooseFrame>
       );
       case 'session': return card(item.session);
       default: return null;

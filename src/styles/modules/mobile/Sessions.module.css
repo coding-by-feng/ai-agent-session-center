@@ -307,12 +307,12 @@
 .row {
   appearance: none;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--ph-space-3);
   width: 100%;
-  min-height: var(--ph-row-tall);
+  min-height: var(--ph-row);
   margin: 0;
-  padding: var(--ph-space-3) var(--ph-space-2) var(--ph-space-3) var(--ph-space-4);
+  padding: var(--ph-space-2) var(--ph-space-3) var(--ph-space-2) var(--ph-space-4);
   border: 0;
   background: var(--ph-surface);
   color: var(--ph-text);
@@ -325,14 +325,38 @@
   transition: background-color var(--ph-motion-fast) ease;
 }
 
-/* Two lines (Dec 25 2026): the title and the line that matters, with the room beside it. */
-.row[data-two-line] {
-  align-items: center;
-  min-height: var(--ph-row);
-  padding: var(--ph-space-2) var(--ph-space-3) var(--ph-space-2) var(--ph-space-4);
+/* List (Dec 27 2026): the title's line alone, still a full touch target. */
+.row[data-look='list'] {
+  min-height: var(--ph-target);
+  padding-top: var(--ph-space-1);
+  padding-bottom: var(--ph-space-1);
 }
 
-.row[data-two-line] .avatar { margin-top: 0; }
+/* A limit or a fault adds its second line. */
+.row[data-look='list']:has(.line) {
+  padding-top: var(--ph-space-2);
+  padding-bottom: var(--ph-space-2);
+}
+
+/* Card (Dec 27 2026): each session in a box of its own, on the page's colour. The box clips its swipe actions; a held
+   card is not clipped by the list (`.roomList[data-session-drag] ul`). */
+.group > .groupList[data-look='card'] > ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ph-space-2);
+  overflow: visible;
+  border-radius: 0;
+  background: transparent;
+}
+
+.groupList[data-look='card'] .item {
+  overflow: hidden;
+  border: 1px solid var(--ph-separator);
+  border-radius: var(--ph-radius-card);
+  background: var(--ph-surface);
+}
+
+.groupList[data-look='card'] .item + .item::before { content: none; }
 
 @media (hover: hover) {
   .row:hover { background: color-mix(in srgb, var(--ph-surface) 90%, var(--ph-text)); }
@@ -356,7 +380,6 @@
   position: relative;
   display: inline-flex;
   flex: none;
-  margin-top: 2px;
 }
 
 /* An alerted session that finished unseen or needs you (Nov 24 2026, the desktop card's ring): the status ring
@@ -512,44 +535,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.meta {
-  display: flex;
-  align-items: center;
-  gap: var(--ph-space-2);
-  min-width: 0;
-  overflow: hidden;
-  font-size: var(--ph-size-caption);
-  line-height: var(--ph-line-caption);
-  color: var(--ph-text-secondary);
-  white-space: nowrap;
-}
-
-.project {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.roomChip {
-  flex: none;
-  max-width: 50%;
-  overflow: hidden;
-  padding: 0 var(--ph-space-2);
-  border-radius: var(--ph-radius-pill);
-  color: var(--ph-text);
-  font-weight: 500;
-  text-overflow: ellipsis;
-  background: color-mix(in srgb, var(--room-color, var(--ph-accent)) 22%, transparent);
-  box-shadow: inset 3px 0 0 var(--room-color, var(--ph-accent));
-}
-
-.chevron {
-  display: inline-flex;
-  flex: none;
-  align-self: center;
-  color: var(--ph-text-tertiary);
 }
 
 /* ---- New session sheet ---- */
