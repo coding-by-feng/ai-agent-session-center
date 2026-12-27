@@ -5,7 +5,7 @@
 //   Events carry the socket's id; each socket listens before it opens and keeps only its own.
 //   close() before open() answered closes once the id arrives.
 //   onClose is told exactly once: the plugin's `close`, or 1006 when open() or a listener failed.
-import type { CallSocket, OpenCallSocket } from './native.js';
+import type { CallSocket, NativeAudioSocket, OpenCallSocket } from './native.js';
 
 export interface CallSocketListenerHandle {
   remove(): Promise<void>;
@@ -13,9 +13,11 @@ export interface CallSocketListenerHandle {
 
 /** The native plugin (Capacitor plugin name 'CallSocket'). */
 export interface CallSocketPlugin {
-  open(options: { url: string; pin?: string }): Promise<{ id: string }>;
+  open(options: { url: string; pin?: string; audio?: true }): Promise<{ id: string }>;
   send(options: { id: string; text: string }): Promise<void>;
   close(options: { id: string }): Promise<void>;
+  /** iOS only: which way sound may go on a socket opened with `audio`. */
+  setAudio?(options: { id: string; mic: boolean; voice: boolean }): Promise<void>;
   addListener(event: 'open', listener: (data: { id?: string }) => void): Promise<CallSocketListenerHandle>;
   addListener(event: 'message', listener: (data: { id?: string; text?: string }) => void): Promise<CallSocketListenerHandle>;
   addListener(event: 'close', listener: (data: { id?: string; code?: number }) => void): Promise<CallSocketListenerHandle>;
@@ -34,13 +36,20 @@ type SocketEvent =
 const ignore = (): void => undefined;
 
 export function makeOpenCallSocket(plugin: CallSocketPlugin): OpenCallSocket {
-  return (url, pin) => openOne(plugin, url, pin);
+  return (url, pin) => openOne(plugin, url, pin, false);
 }
 
-function openOne(plugin: CallSocketPlugin, url: string, pin: string | null): CallSocket {
+/** The same socket with its sound handled by the app (iOS, Dec 27 2026): only the other frames come to the page. */
+export function makeOpenAudioSocket(plugin: CallSocketPlugin): (url: string, pin: string | null) => NativeAudioSocket {
+  return (url, pin) => openOne(plugin, url, pin, true);
+}
+
+function openOne(plugin: CallSocketPlugin, url: string, pin: string | null, audio: boolean): NativeAudioSocket {
   let state: 'opening' | 'open' | 'closed' = 'opening';
   let id: string | null = null;
   let closeWanted = false;
+  /** The last setAudio, for when the id arrives. */
+  let sound: { mic: boolean; voice: boolean } | null = null;
   let pending: string[] = [];
   let early: SocketEvent[] = [];
   let handles: CallSocketListenerHandle[] = [];
@@ -98,9 +107,10 @@ function openOne(plugin: CallSocketPlugin, url: string, pin: string | null): Cal
         finish(ABNORMAL_CLOSE);
         return;
       }
-      const res = await plugin.open(pin ? { url, pin } : { url });
+      const res = await plugin.open({ url, ...(pin ? { pin } : {}), ...(audio ? { audio: true as const } : {}) });
       if (typeof res?.id !== 'string' || !res.id) throw new Error('no id');
       id = res.id;
+      if (sound && !closeWanted) void plugin.setAudio?.({ id, ...sound }).catch(ignore);
       const replay = early;
       early = [];
       for (const event of replay) handle(event);
@@ -113,6 +123,11 @@ function openOne(plugin: CallSocketPlugin, url: string, pin: string | null): Cal
   void start();
 
   return {
+    setAudio: (on) => {
+      if (state === 'closed' || closeWanted) return;
+      sound = on;
+      if (id !== null) void plugin.setAudio?.({ id, ...on }).catch(ignore);
+    },
     send: (text) => {
       if (state === 'closed' || closeWanted) return;
       if (state === 'opening' || id === null) {

@@ -216,6 +216,7 @@ export function createShellApp(
         now: Date.now,
         layer: deps.callLayer ?? null,
         audio: deps.callAudio ?? null,
+        nativeAudio: deps.nativeCallAudio ?? null,
         setCookie: (origin, token) => deps.cookies.set(origin, token, SESSION_COOKIE_MAX_AGE),
       })
     : null;
@@ -789,7 +790,7 @@ export function createShellApp(
       signInWithGoogle: noop, confirmAccountMatch: noop, cancelAccountMatch: noop, signOutAccount: noop, toggleAccountMenu: noop, refreshAccount: noop, enrollMac: noop,
       askDeleteAccount: noop, confirmDeleteAccount: noop, cancelDeleteAccount: noop,
     }),
-    ...(call?.actions ?? { endCall: noop, toggleMute: noop, togglePause: noop, toggleMinimize: noop, retryCall: noop, switchCall: noop, handleCall: noop, openCallAdd: noop, removeCallItem: noop, fixCallLine: noop }),
+    ...(call?.actions ?? { endCall: noop, toggleMute: noop, togglePause: noop, toggleMinimize: noop, retryCall: noop, switchCall: noop, handleCall: noop, retryMic: noop, openCallAdd: noop, removeCallItem: noop, fixCallLine: noop }),
   };
 
   function openLink(url: string): void {

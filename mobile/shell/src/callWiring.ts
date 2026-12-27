@@ -9,7 +9,8 @@
 // call (`current`): the live one, or the one just paused or ended. The microphone is one for all calls (openCalls.ts).
 import { openSession } from './pairingClient.js';
 import { forgetMac, reach } from './shellFlows.js';
-import type { CallAudio, CallLayer, ShellDeps } from './native.js';
+import type { CallAudio, CallLayer, NativeCallAudio, ShellDeps } from './native.js';
+import { shareNativeAudio } from './nativeCallAudio.js';
 import { readMacCredentials, type SavedMac } from './savedMacs.js';
 import type { Actions, Screen } from './ui/screen.js';
 import {
@@ -23,7 +24,7 @@ import { createCallAdds } from './callAdds.js';
 import { deepLinkPath, tabForKind } from './notificationTap.js';
 import type { openCallAddSheet } from './ui/callAddSheet.js';
 
-export type CallActions = Pick<Actions, 'endCall' | 'toggleMute' | 'togglePause' | 'toggleMinimize' | 'retryCall' | 'switchCall' | 'handleCall' | 'openCallAdd' | 'removeCallItem' | 'fixCallLine'>;
+export type CallActions = Pick<Actions, 'endCall' | 'toggleMute' | 'togglePause' | 'toggleMinimize' | 'retryCall' | 'switchCall' | 'handleCall' | 'openCallAdd' | 'removeCallItem' | 'fixCallLine' | 'retryMic'>;
 
 export interface CallHost {
   /** The Mac's API requests (native HTTP). */
@@ -44,6 +45,8 @@ export interface CallHost {
   layer?: CallLayer | null;
   /** Keeps the call going with the app in the background (Dec 15 2026); absent in the browser build. */
   audio?: CallAudio | null;
+  /** The app's own microphone and speaker (iOS, Dec 27 2026): used instead of rtcEnv where present. */
+  nativeAudio?: NativeCallAudio | null;
   /** Gives the Mac page shown over the call this call's sign-in (the session cookie). */
   setCookie?(origin: string, token: string): Promise<void>;
   /** The ＋ Add sheet (Nov 24 2026); callAddSheet.ts by default. */
@@ -101,6 +104,11 @@ export function createCallWiring(host: CallHost): CallWiring {
   const audio = host.audio ?? null;
   /** The background audio is on: from the first open mic until the last call ends. */
   let audioOn = false;
+  const native = host.nativeAudio ? shareNativeAudio(host.nativeAudio) : null;
+  /** The phone's microphone gives no sound (nativeAudio only). */
+  let micSilent = false;
+  /** Calls whose sound the system took while they were still connecting: they start paused. */
+  let takenAtStart: readonly string[] = [];
 
   const current = (): PhoneCall | null => calls.find((c) => c.key === currentKey) ?? null;
   const up = (c: PhoneCall): boolean => calls.includes(c) && isOpen(c);
@@ -148,7 +156,7 @@ export function createCallWiring(host: CallHost): CallWiring {
   // ── The page ───────────────────────────────────────────────────────────────────────────────────────────────────
 
   function screenOf(c: PhoneCall): CallScreen {
-    return { ...c.view, minimized, calls: callRows(calls, currentKey, host.now(), layer !== null) };
+    return { ...c.view, minimized, micSilent: micSilent && isLive(c) && !c.view.muted, calls: callRows(calls, currentKey, host.now(), layer !== null) };
   }
 
   /** The call page as it is now, and the bubble while the call floats. */
@@ -230,6 +238,8 @@ export function createCallWiring(host: CallHost): CallWiring {
     poller = null;
     mic?.release();
     mic = null;
+    native?.release();
+    micSilent = false;
     if (!audioOn) return;
     audioOn = false;
     audio?.stop();
@@ -335,9 +345,14 @@ export function createCallWiring(host: CallHost): CallWiring {
 
   // ── Starting ───────────────────────────────────────────────────────────────────────────────────────────────────
 
+  /** A line whose sound the page handles, on the one microphone its calls share. */
+  function pageLine(env: AudioEnv): CallAudioLine {
+    mic ??= shareMicrophone(env);
+    return createCallAudio(mic.env, { releaseMicWhenPaused: true });
+  }
+
   /** The call's audio line, its frames wired to this call. */
-  function audioFor(call: PhoneCall, env: AudioEnv): CallAudioLine {
-    const line = createCallAudio(env, { releaseMicWhenPaused: true });
+  function audioFor(call: PhoneCall, line: CallAudioLine): CallAudioLine {
     line.onEvent((event) => {
       const effect = callEventEffect(event);
       if (!effect || !up(call)) return;
@@ -350,16 +365,15 @@ export function createCallWiring(host: CallHost): CallWiring {
 
   /** Sign-in, mic, POST /call and the audio socket. Why it failed, or null (also when the call was ended meanwhile). */
   async function bringUp(call: PhoneCall): Promise<string | null> {
-    const env = host.rtcEnv();
-    if (!env) return CALL_MESSAGES.failed;
+    const env = native ? null : host.rtcEnv();
+    if (!native && !env) return CALL_MESSAGES.failed;
     const opened = await host.openLine(call.mac);
     if (!opened.ok && opened.macs) host.setMacs(opened.macs);
     if (!up(call)) return null;
     if (!opened.ok) return opened.message;
     call.line = opened.line;
 
-    mic ??= shareMicrophone(env);
-    const line = audioFor(call, mic.env);
+    const line = audioFor(call, native ? native.line() : pageLine(env as AudioEnv));
     call.audio = line;
     try {
       await line.open();
@@ -369,7 +383,8 @@ export function createCallWiring(host: CallHost): CallWiring {
     if (!up(call)) return null;
     // The mic is open and the app is in front: the moment a background call may begin (Android's microphone
     // service needs both). A refusal leaves the call working while the app is in front, as before.
-    if (audio && !audioOn) {
+    // The app's own sound (native) already runs in the background.
+    if (audio && !native && !audioOn) {
       audioOn = true;
       void audio.start().catch(() => false);
     }
@@ -431,6 +446,10 @@ export function createCallWiring(host: CallHost): CallWiring {
     patch(call, { phase: 'live', startedAt: host.now(), now: host.now() });
     ticker ??= setInterval(tick, TICK_MS);
     poller ??= setInterval(readMacs, PROGRESS_POLL_MS);
+    if (!takenAtStart.includes(call.key)) return;
+    takenAtStart = [];
+    pauseHere(call);
+    void tellPause(call, true);
   }
 
   // ── What the Mac says ──────────────────────────────────────────────────────────────────────────────────────────
@@ -513,8 +532,10 @@ export function createCallWiring(host: CallHost): CallWiring {
   // A phone call or an alarm took the audio: pause, as the person's own Pause does, so AASC doesn't talk over it or
   // wait for an answer it can't hear. Resume stays theirs: the call may have ended the conversation's thread.
   audio?.onInterruption((began) => {
+    if (!began) return;
+    takenAtStart = calls.filter((c) => c.view.phase === 'starting').map((c) => c.key);
     const call = live();
-    if (!began || !call) return;
+    if (!call) return;
     pauseHere(call);
     void tellPause(call, true);
   });
@@ -526,6 +547,11 @@ export function createCallWiring(host: CallHost): CallWiring {
       drop(talkingTo);
       draw();
     }
+  });
+
+  host.nativeAudio?.onMicrophone((heard) => {
+    micSilent = !heard;
+    draw();
   });
 
   layer?.onExpand((url, asked) => {
@@ -608,6 +634,15 @@ export function createCallWiring(host: CallHost): CallWiring {
         if (!call) return;
         call.audio?.setMuted(!call.view.muted);
         patch(call, { muted: !call.view.muted });
+      },
+      retryMic: () => {
+        micSilent = false;
+        draw();
+        void host.nativeAudio?.retry().catch(() => false).then((ok) => {
+          if (ok) return;
+          micSilent = calls.some(isOpen);
+          draw();
+        });
       },
       togglePause: () => {
         const call = talking();

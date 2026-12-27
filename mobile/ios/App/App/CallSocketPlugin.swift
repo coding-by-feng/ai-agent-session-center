@@ -4,6 +4,9 @@
 //   open({ url, pin? })    → { id }   ws:// or wss:// only; with `pin`, wss:// to a paired-Mac origin trusting ONLY
 //                                     the certificate that hashes to it (the same check as ShellBridge.request's
 //                                     PinTrust.answer: PinRules.certMatches on the leaf); without, the system's trust
+//   open({ …, audio: true })         the same, its sound handled by CallAudioEngine.swift (Dec 27 2026): audio frames
+//                                     never reach the page, and the microphone goes out on it once setAudio says so
+//   setAudio({ id, mic, voice })     which way sound may go on such a socket
 //   send({ id, text })               one text frame; an unknown id is ignored
 //   close({ id })                    close it (code 1000); an unknown id is ignored
 //   events  open { id } · message { id, text } · close { id, code }   exactly one `close` per socket (1006: failed)
@@ -20,6 +23,7 @@ public class CallSocketPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "open", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "send", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "close", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setAudio", returnType: CAPPluginReturnPromise),
     ]
 
     /// The open sockets by id. Main thread only.
@@ -37,10 +41,18 @@ public class CallSocketPlugin: CAPPlugin, CAPBridgedPlugin {
                 return
             }
             let id = UUID().uuidString
+            let audio = call.getBool("audio") ?? false
             let socket = CallSocketConnection(url: url, pin: pin) { [weak self] event in
+                if audio {
+                    if case .message(let text) = event, CallAudioEngine.shared.take(id, text) { return }
+                    if case .close = event { CallAudioEngine.shared.remove(id) }
+                }
                 DispatchQueue.main.async { self?.deliver(id, event) }
             }
             self.sockets[id] = socket
+            if audio {
+                CallAudioEngine.shared.add(id, send: { [weak socket] in socket?.send($0) }, close: { [weak socket] in socket?.close() })
+            }
             call.resolve(["id": id])
             socket.start()
         }
@@ -55,7 +67,19 @@ public class CallSocketPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func close(_ call: CAPPluginCall) {
         fromShellOnly(call) {
-            if let id = call.getString("id") { self.sockets[id]?.close() }
+            if let id = call.getString("id") {
+                CallAudioEngine.shared.remove(id)
+                self.sockets[id]?.close()
+            }
+            call.resolve()
+        }
+    }
+
+    @objc func setAudio(_ call: CAPPluginCall) {
+        fromShellOnly(call) {
+            if let id = call.getString("id") {
+                CallAudioEngine.shared.set(id, mic: call.getBool("mic") ?? false, voice: call.getBool("voice") ?? false)
+            }
             call.resolve()
         }
     }

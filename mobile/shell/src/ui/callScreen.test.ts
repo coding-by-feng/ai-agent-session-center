@@ -200,3 +200,21 @@ describe('renderCall: several calls (Dec 24 2026)', () => {
     expect(text(renderCall(call({ phase: 'ended' }), mac, ctx).querySelector('#call-back'))).toBe('Back to Mac mini');
   });
 });
+
+// Dec 27 2026: "Live" must not hide a microphone that gives nothing.
+describe('renderCall: a microphone with no sound', () => {
+  it('says so with a way to try again, on the page and in the compact bar', () => {
+    const retryMic = vi.fn();
+    const own = { actions: new Proxy({}, { get: (_t, key) => (key === 'retryMic' ? retryMic : vi.fn()) }) } as unknown as ScreenContext;
+    for (const minimized of [false, true]) {
+      const el = renderCall(call({ micSilent: true, minimized }), mac, own);
+      expect(text(el.querySelector('[role="alert"]'))).toContain('AASC can’t hear you');
+      el.querySelector<HTMLButtonElement>('#call-mic-retry')?.click();
+    }
+    expect(retryMic).toHaveBeenCalledTimes(2);
+  });
+
+  it('says nothing while the microphone works', () => {
+    expect(renderCall(call(), mac, ctx).querySelector('#call-mic-retry')).toBeNull();
+  });
+});

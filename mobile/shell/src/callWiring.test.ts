@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createCallWiring, PROGRESS_POLL_MS, type CallHost, type LineResult } from './callWiring.js';
 import type { HttpRequest } from './http.js';
-import type { CallAudio, CallBubble, CallLayer } from './native.js';
+import type { CallAudio, CallBubble, CallLayer, NativeAudioSocket, NativeCallAudio } from './native.js';
 import type { SavedMac } from './savedMacs.js';
 import type { Screen } from './ui/screen.js';
 import type { AudioEnv } from './voiceAudio.js';
@@ -74,7 +74,29 @@ class FakeAudio implements CallAudio {
   tapEnd(): void { this.end?.(); }
 }
 
+/** The app's own call sound (iOS, Dec 27 2026). */
+class FakeNative implements NativeCallAudio {
+  answer: 'on' | 'denied' | 'failed' = 'on';
+  retried = 0;
+  retryWorks = true;
+  closes = 0;
+  sound: Array<{ mic: boolean; voice: boolean }> = [];
+  peer = new FakePeer();
+  private heard: ((heard: boolean) => void) | null = null;
+  async open(): Promise<'on' | 'denied' | 'failed'> { return this.answer; }
+  async retry(): Promise<boolean> { this.retried += 1; return this.retryWorks; }
+  close(): void { this.closes += 1; }
+  openSocket(url: string, pin: string | null): NativeAudioSocket {
+    this.peer.url = url;
+    this.peer.pin = pin;
+    return Object.assign(this.peer, { setAudio: (on: { mic: boolean; voice: boolean }) => { this.sound.push(on); } });
+  }
+  onMicrophone(l: (heard: boolean) => void): void { this.heard = l; }
+  hears(heard: boolean): void { this.heard?.(heard); }
+}
+
 function setup(over: {
+  native?: FakeNative;
   openLine?: () => Promise<LineResult>; callStatus?: number; callData?: unknown; mic?: boolean; progress?: () => { status: number; data: unknown } | Promise<{ status: number; data: unknown }>; layer?: FakeLayer; audio?: FakeAudio;
   respond?: (req: HttpRequest) => { status: number; data: unknown } | undefined;
 } = {}) {
@@ -113,6 +135,7 @@ function setup(over: {
     now: () => 1_000,
     layer: over.layer ?? null,
     audio: over.audio ?? null,
+    nativeAudio: over.native ?? null,
     setCookie: vi.fn(async () => undefined),
     openAddSheet: vi.fn((handlers: CallAddHandlers) => { sheets.push(handlers); return { close: () => sheetClosed.push(handlers) }; }),
     readFile: vi.fn(async (f: Blob) => `b64:${(f as File).name}`),
@@ -134,6 +157,85 @@ describe('createCallWiring', () => {
     expect(t.peer.url).toBe('ws://mac:3334/api/voice/call/call_1/audio?ticket=tk');
     expect(t.peer.pin).toBeNull();
     expect(t.screen()).toMatchObject({ name: 'call', macId: 'm1', back: '/?session=a', phase: 'live', startedAt: 1_000 });
+  });
+
+  // Dec 27 2026: on iOS the sound runs in the app, so it goes on when the web page is asleep.
+  describe('with the app\'s own sound', () => {
+    it('never opens the page\'s microphone, and lets the phone\'s go when the call ends', async () => {
+      const native = new FakeNative();
+      const audio = new FakeAudio();
+      const t = setup({ native, audio });
+      await t.wiring.start(mac, '/');
+      expect(t.host.nativeAudio).toBe(native);
+      expect(t.track.enabled).toBe(true);
+      expect(native.peer.url).toBe('ws://mac:3334/api/voice/call/call_1/audio?ticket=tk');
+      expect(native.sound).toEqual([{ mic: true, voice: true }]);
+      expect(t.peer.url).toBeNull();
+      expect(audio.starts).toBe(0);
+      expect(t.screen().phase).toBe('live');
+      t.wiring.actions.endCall();
+      expect(native.closes).toBe(1);
+    });
+
+    it('a refused microphone fails the call before the Mac is asked', async () => {
+      const native = new FakeNative();
+      native.answer = 'denied';
+      const t = setup({ native });
+      await t.wiring.start(mac, '/');
+      expect(t.screen()).toMatchObject({ phase: 'failed', message: expect.stringMatching(/microphone/) });
+      expect(t.requests).toEqual([]);
+    });
+
+    it('a phone call pauses it; Resume turns the sound back on', async () => {
+      const native = new FakeNative();
+      const audio = new FakeAudio();
+      const t = setup({ native, audio });
+      await t.wiring.start(mac, '/');
+      audio.interrupt(true);
+      expect(t.screen().paused).toBe(true);
+      t.wiring.actions.togglePause();
+      expect(native.sound).toEqual([{ mic: true, voice: true }, { mic: false, voice: false }, { mic: true, voice: true }]);
+    });
+
+    it('an alarm while the call connects leaves it paused, never live with no sound', async () => {
+      const native = new FakeNative();
+      const audio = new FakeAudio();
+      const t = setup({ native, audio });
+      const openSocket = native.openSocket.bind(native);
+      native.openSocket = (url, pin) => {
+        const s = openSocket(url, pin);
+        audio.interrupt(true);
+        audio.interrupt(false);
+        return s;
+      };
+      await t.wiring.start(mac, '/');
+      expect(t.screen()).toMatchObject({ phase: 'live', paused: true });
+      expect(t.requests.some((r) => r.url.endsWith('/pause'))).toBe(true);
+      t.wiring.actions.togglePause();
+      expect(t.screen().paused).toBe(false);
+      expect(native.sound.at(-1)).toEqual({ mic: true, voice: true });
+    });
+
+    it('says when AASC can\'t hear, and Try again restarts the microphone', async () => {
+      const native = new FakeNative();
+      const t = setup({ native });
+      await t.wiring.start(mac, '/');
+      native.hears(false);
+      expect(t.screen().micSilent).toBe(true);
+      t.wiring.actions.toggleMute();
+      expect(t.screen().micSilent).toBe(false);
+      t.wiring.actions.toggleMute();
+      expect(t.screen().micSilent).toBe(true);
+      t.wiring.actions.retryMic();
+      expect(native.retried).toBe(1);
+      expect(t.screen().micSilent).toBe(false);
+      native.retryWorks = false;
+      t.wiring.actions.retryMic();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(t.screen().micSilent).toBe(true);
+      native.hears(true);
+      expect(t.screen().micSilent).toBe(false);
+    });
   });
 
   // Dec 15 2026: background calls.

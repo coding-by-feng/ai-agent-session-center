@@ -127,6 +127,14 @@ function callList(rows: readonly CallRow[], a: ScreenContext['actions']): HTMLEl
     }));
 }
 
+/** The call is live but the phone's microphone gives nothing (Dec 27 2026). */
+function micProblem(s: CallScreen, a: ScreenContext['actions']): HTMLElement | null {
+  if (!s.micSilent) return null;
+  return h('div', { class: 'call-mic' },
+    alert('AASC can’t hear you'),
+    button('Try microphone again', a.retryMic, 'secondary', { id: 'call-mic-retry' }));
+}
+
 /** End call, then Pause, Mute and ＋ Add on one row, then Minimize. */
 function callButtons(s: CallScreen, a: ScreenContext['actions']): HTMLElement {
   const live = s.phase === 'live';
@@ -169,6 +177,7 @@ export function renderCall(s: CallScreen, mac: SavedMac, ctx: ScreenContext): HT
     // The compact bar: the clock and the three controls. Not a live region, like the clock line below.
     return h('main', { class: 'screen call-mini' },
       h('p', { class: 'status call-clock', attrs: { id: 'screen-title', tabindex: -1 } }, live ? clock : calling),
+      micProblem(s, a),
       s.central
         ? h('p', { class: 'call-mini-central', attrs: { 'data-state': s.central.state } }, `${s.session ? 'Session' : 'Central'}: ${s.central.step ?? CENTRAL_WORDS[s.central.state]}`)
         : null,
@@ -188,6 +197,7 @@ export function renderCall(s: CallScreen, mac: SavedMac, ctx: ScreenContext): HT
     list,
     // The list already gives the current call's state and time.
     list ? null : line,
+    micProblem(s, a),
     centralPanel(s),
     s.phase === 'live' && s.lines.length === 0
       ? para(s.session ? 'Talk now. What you ask goes to this session, as if you typed it.' : 'Talk now. Ask about your sessions, or ask AASC to start one.', 'hint')

@@ -550,6 +550,7 @@ button.call-row-text:focus-visible { outline: 2px solid var(--focus); outline-of
 .call-row[data-state="approval"] .call-row-state, .call-row[data-state="input"] .call-row-state { color: var(--warn); }
 .call-row .btn { flex: none; width: auto; min-height: 48px; padding: 8px 16px; border-color: var(--accent); border-radius: 24px; background: transparent; color: var(--link); }
 .call-row .btn:hover:not(:disabled) { background: var(--surface-2); }
+.call-mic { display: flex; flex-direction: column; gap: 8px; }
 .call-row-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .call-row-actions .btn { width: 100%; padding-inline: 8px; }
 

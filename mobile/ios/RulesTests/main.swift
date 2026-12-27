@@ -399,5 +399,34 @@ expect(FullControlRules.token(fullEntry, device: "dev-1234") == "token-1", "this
 expect(FullControlRules.token(fullEntry, device: "dev-9999") == nil && FullControlRules.token(nil, device: "dev-1234") == nil, "another phone's row")
 expect(FullControlRules.outcomeScript(id: "u1", state: "cancelled")?.contains("aasc-full-control") == true, "the answer's event")
 
+// A call's sound in the app itself (Dec 27 2026).
+let twoSamples = Data([0x00, 0x40, 0x00, 0xc0])
+expect(CallAudioRules.frame("{\"t\":\"a\",\"d\":\"\(twoSamples.base64EncodedString())\"}") == .voice(twoSamples), "AASC's voice")
+expect(CallAudioRules.frame("{\"t\":\"int\"}") == .interrupted, "spoken over")
+expect(CallAudioRules.frame("{\"t\":\"k\"}") == .nothing && CallAudioRules.frame("{\"t\":\"a\",\"d\":\"%%\"}") == .nothing, "keepalive and unreadable sound stay here")
+expect(CallAudioRules.frame("{\"t\":\"tr\",\"role\":\"you\",\"delta\":\"hi\"}") == .page && CallAudioRules.frame("{\"t\":\"closed\"}") == .page && CallAudioRules.frame("junk") == .page, "the page's frames")
+expect(CallAudioRules.samples(twoSamples) == [0.5, -0.5] && CallAudioRules.samples(Data([1])) == [], "little-endian samples")
+expect(CallAudioRules.pcm16([0, 1, -1, 2, .nan]) == Data([0, 0, 0xff, 0x7f, 0x01, 0x80, 0xff, 0x7f, 0, 0]), "clipped to 16 bits")
+expect(CallAudioRules.microphoneFrame(Data([1, 2, 3])) == "{\"t\":\"a\",\"d\":\"AQID\"}", "a microphone frame")
+var down = CallResampler(from: 48_000)
+let averaged = down.add([0.25, 0.5, 0.75, 1])
+expect(averaged == [0.5] && down.add([1, 1]) == [1], "48 kHz averaged, the rest carried over")
+var odd = CallResampler(from: 44_100)
+let tenSeconds = (0..<100).reduce(0) { n, _ in n + odd.add([Float](repeating: 0.1, count: 4_410)).count }
+expect(abs(tenSeconds - 160_000) <= 100, "44.1 kHz keeps its length: \(tenSeconds)")
+var slow = CallResampler(from: 8_000)
+expect(slow.add([0.25, 0.5]) == [0.25, 0.25, 0.5, 0.5], "a slow headset is repeated")
+var none = CallResampler(from: 48_000)
+expect(none.add([]) == [], "an empty chunk")
+var mic = MicrophoneWatch(now: 100)
+expect(mic.state(now: 103) == .waiting && mic.state(now: 105) == .stopped, "no samples at all")
+for t in 101...111 { mic.chunk([0, 0], now: Double(t)) }
+expect(mic.state(now: 109) == .fine && mic.state(now: 111) == .blank, "only zeros since it started")
+mic.idle(now: 111)
+expect(mic.state(now: 114) == .fine, "muted: the waiting starts over")
+mic.chunk([0, 0.01], now: 115)
+for t in 116...140 { mic.chunk([0, 0], now: Double(t)) }
+expect(mic.state(now: 140) == .fine, "a quiet person after some sound is not a fault")
+
 print("\(checks - failures)/\(checks) checks passed")
 exit(failures == 0 ? 0 : 1)

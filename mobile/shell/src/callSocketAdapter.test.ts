@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ABNORMAL_CLOSE, makeOpenCallSocket, type CallSocketPlugin } from './callSocketAdapter.js';
+import { ABNORMAL_CLOSE, makeOpenAudioSocket, makeOpenCallSocket, type CallSocketPlugin } from './callSocketAdapter.js';
 
 type Listener = (data: Record<string, unknown>) => void;
 
@@ -20,6 +20,7 @@ function fakePlugin(opts: { openResult?: () => Promise<{ id: string }> } = {}) {
     ),
     send: vi.fn(async (o: { id: string; text: string }) => { sent.push(o); }),
     close: vi.fn(async (o: { id: string }) => { closed.push(o.id); }),
+    setAudio: vi.fn(async (_o: { id: string; mic: boolean; voice: boolean }) => undefined),
     addListener: vi.fn(async (event: string, l: Listener) => {
       const set = listeners.get(event) ?? new Set<Listener>();
       set.add(l);
@@ -196,5 +197,26 @@ describe('makeOpenCallSocket', () => {
     await flush();
     f.emit('close', { id: 's' });
     expect(closed.mock.calls).toEqual([[ABNORMAL_CLOSE]]);
+  });
+});
+
+// Dec 27 2026: on iOS the app plays and records the call itself; the socket says which way sound may go.
+describe('makeOpenAudioSocket', () => {
+  it('asks for a socket that carries the sound, and sends the latest setting once it has an id', async () => {
+    const f = fakePlugin();
+    const s = makeOpenAudioSocket(f.plugin)('ws://192.168.1.2:3334/x', null);
+    s.setAudio({ mic: true, voice: true });
+    s.setAudio({ mic: false, voice: true });
+    await flush();
+    expect(f.plugin.open).toHaveBeenCalledWith({ url: 'ws://192.168.1.2:3334/x', audio: true });
+    expect(f.plugin.setAudio).not.toHaveBeenCalled();
+    f.resolve('s');
+    await flush();
+    expect(f.plugin.setAudio.mock.calls).toEqual([[{ id: 's', mic: false, voice: true }]]);
+    s.setAudio({ mic: true, voice: true });
+    expect(f.plugin.setAudio).toHaveBeenLastCalledWith({ id: 's', mic: true, voice: true });
+    f.emit('close', { id: 's', code: 1000 });
+    s.setAudio({ mic: false, voice: false });
+    expect(f.plugin.setAudio).toHaveBeenCalledTimes(2);
   });
 });

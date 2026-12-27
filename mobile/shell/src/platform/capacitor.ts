@@ -14,13 +14,13 @@ import { App } from '@capacitor/app';
 import { Haptics, NotificationType } from '@capacitor/haptics';
 import { Preferences } from '@capacitor/preferences';
 import { PushNotifications } from '@capacitor/push-notifications';
-import { makeOpenCallSocket, type CallSocketPlugin } from '../callSocketAdapter.js';
+import { makeOpenAudioSocket, makeOpenCallSocket, type CallSocketPlugin } from '../callSocketAdapter.js';
 import { pinFor } from '../connectionPlan.js';
 import { detectFormFactor, readFormFactorProbe } from '../formFactor.js';
 import type { Haptic } from '../haptics.js';
 import type { BrowseResult } from '../lanRescan.js';
 import type { HttpRequester } from '../http.js';
-import type { AuthSession, CallAudio, CallBubble, CallLayer, ComputerViews, PushHost, RawShare, ShellDeps, ShellOs } from '../native.js';
+import type { AuthSession, CallAudio, CallBubble, CallLayer, ComputerViews, NativeCallAudio, PushHost, RawShare, ShellDeps, ShellOs } from '../native.js';
 import type { PushPermission } from '../pushRegistration.js';
 import type { HttpClient, HttpResponse } from '../pairingClient.js';
 
@@ -65,8 +65,11 @@ interface CallLayerPlugin {
 
 /** Background calls (Dec 15 2026): CallAudioPlugin.swift / CallAudioPlugin.kt. */
 interface CallAudioPlugin {
-  start(): Promise<{ started?: boolean }>;
+  start(): Promise<{ started?: boolean; denied?: boolean }>;
   stop(): Promise<void>;
+  /** iOS (Dec 27 2026): start the silent microphone again. */
+  retry(): Promise<{ started?: boolean }>;
+  addListener(event: 'microphone', listener: (data: { heard?: boolean }) => void): Promise<{ remove(): Promise<void> }>;
   addListener(event: 'interruption', listener: (data: { began?: boolean }) => void): Promise<{ remove(): Promise<void> }>;
   addListener(event: 'end', listener: () => void): Promise<{ remove(): Promise<void> }>;
 }
@@ -125,6 +128,24 @@ const callAudio: CallAudio = {
   onInterruption: (listener) => void CallAudioNative.addListener('interruption', (data) => listener(data.began === true)),
   onEnd: (listener) => void CallAudioNative.addListener('end', () => listener()),
 };
+
+/** iOS (Dec 27 2026): the app records and plays calls itself (CallAudioEngine.swift). */
+const nativeCallAudio: NativeCallAudio = {
+  open: async () => {
+    const res = await CallAudioNative.start();
+    return res.started === true ? 'on' : res.denied === true ? 'denied' : 'failed';
+  },
+  retry: async () => (await CallAudioNative.retry()).started === true,
+  close: () => void CallAudioNative.stop().catch(() => undefined),
+  openSocket: makeOpenAudioSocket(CallSocketNative),
+  onMicrophone: (listener) => void CallAudioNative.addListener('microphone', (data) => listener(data.heard === true)),
+};
+
+/** A page that just loaded has no call: one left from a page iOS threw away must not keep the microphone. */
+function freshCallAudio(): NativeCallAudio {
+  nativeCallAudio.close();
+  return nativeCallAudio;
+}
 
 /** Google sign-in's sheet; anything but a URL string is a cancel. */
 const authSession: AuthSession = {
@@ -282,6 +303,7 @@ export function capacitorDeps(): ShellDeps {
           views,
         }
       : {}),
+    ...(os === 'ios' ? { nativeCallAudio: freshCallAudio() } : {}),
     ...(os === 'android'
       ? {
           share: { take: async () => (await ShellBridge.takeShare()).share ?? null },

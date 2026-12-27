@@ -97,6 +97,8 @@ export type Screen =
       muted: boolean;
       /** Pause: mic off and AASC silent; the call and its clock carry on. */
       paused: boolean;
+      /** The phone's microphone gives no sound though the call should hear it (iOS, Dec 27 2026). */
+      micSilent?: boolean;
       /** Collapsed to the compact bar (clock, Pause, Mute, End); the transcript is hidden. */
       minimized: boolean;
       lines: CallTranscriptLine[];
@@ -168,6 +170,8 @@ export interface Actions {
   /** Nov 15 2026: the voice call screen. End also leaves for the Mac's page. */
   endCall(): void;
   toggleMute(): void;
+  /** Try microphone again (Dec 27 2026). */
+  retryMic(): void;
   togglePause(): void;
   toggleMinimize(): void;
   retryCall(): void;

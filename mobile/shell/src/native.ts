@@ -189,6 +189,28 @@ export interface CallSocket {
 
 export type OpenCallSocket = (url: string, pin: string | null) => CallSocket;
 
+/** A call socket whose sound the app handles itself: audio frames never reach the page. */
+export interface NativeAudioSocket extends CallSocket {
+  /** Which way sound may go: the microphone to the Mac, AASC's voice to the speaker. Off until told. */
+  setAudio(on: { mic: boolean; voice: boolean }): void;
+}
+
+/**
+ * The phone's own microphone and speaker for calls (iOS, Dec 27 2026: CallAudioEngine.swift). iOS mutes a web page's
+ * microphone when the app leaves the screen; the app's own goes on, in another app and with the phone locked.
+ */
+export interface NativeCallAudio {
+  /** Asks for the microphone if needed and turns it on. */
+  open(): Promise<'on' | 'denied' | 'failed'>;
+  /** Starts the microphone again after it went silent. False when it can't. */
+  retry(): Promise<boolean>;
+  /** Lets the microphone go and closes any call socket still open. */
+  close(): void;
+  openSocket(url: string, pin: string | null): NativeAudioSocket;
+  /** `false` when the microphone gives no sound while it should, `true` once it does again. */
+  onMicrophone(listener: (heard: boolean) => void): void;
+}
+
 export interface ShellDeps {
   os: ShellOs;
   /** Phone or tablet (formFactor.ts): what the screens call this device. Absent: a phone. */
@@ -221,6 +243,8 @@ export interface ShellDeps {
   callAudio?: CallAudio;
   /** Absent in the browser build: the call's audio socket is the page's own WebSocket there (Dec 20 2026). */
   callSocket?: OpenCallSocket;
+  /** iOS only (Dec 27 2026): the app records and plays calls itself. Absent: the page does (voiceAudio.ts). */
+  nativeCallAudio?: NativeCallAudio;
   /** Absent in the browser build: switching computers reloads the page there (Dec 16 2026). */
   views?: ComputerViews;
 }
