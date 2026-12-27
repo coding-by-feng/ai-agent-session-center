@@ -64,6 +64,8 @@ export interface CallProgressView {
   pausedAt?: number | null;
   /** How long it has been paused, so the device needs no clock of the Mac's; null while live. */
   pausedForMs?: number | null;
+  /** What the person said that the called session has not got yet (Dec 27 2026); absent when nothing waits. */
+  unsent?: string;
   /** The called session waits on an approval or a question; null for a Voice-central call (Dec 24 2026). */
   waiting?: 'approval' | 'input' | null;
 }
@@ -217,6 +219,7 @@ export interface CollectInput<S extends CollectSession> {
     replies(): readonly CallReply[];
     busySince(): number | null;
     pending?(): readonly CallAttachment[];
+    unsent?(): string;
     takeControl?(): 'pause' | null;
     pauseState?(): { paused: boolean; pausedAt: number | null };
   };
@@ -255,6 +258,7 @@ export function collectCallProgress<S extends CollectSession>(input: CollectInpu
   });
   const pending = (input.call.pending?.() ?? []).map(({ id, kind, name }) => ({ id, kind, name }));
   const cli = centralSession?.cli;
+  const unsent = input.call.unsent?.() ?? '';
   const control = input.call.takeControl?.() ?? null;
   const { paused, pausedAt } = input.call.pauseState?.() ?? { paused: false, pausedAt: null };
   const waiting = input.central?.centralId === '' && centralSession ? waitingOf(centralSession.status) : null;
@@ -262,6 +266,7 @@ export function collectCallProgress<S extends CollectSession>(input: CollectInpu
     ...view,
     central: view.central && cli ? { ...view.central, cli } : view.central,
     pending,
+    ...(unsent ? { unsent } : {}),
     ...(control ? { control } : {}),
     paused,
     pausedAt,

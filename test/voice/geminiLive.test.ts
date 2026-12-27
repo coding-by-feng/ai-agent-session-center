@@ -157,7 +157,7 @@ describe('openGeminiCall', () => {
   });
 
   // Dec 20 2026 (review): a device can send faster than Google takes it; the line's own buffer is capped.
-  it('drops device audio while the line to Google is backed up', () => {
+  it('holds device audio back while the line to Google is backed up, and sends it in order once there is room', () => {
     const { call, live } = harness();
     const s = live() as FakeSocket & { bufferedAmount: number };
     s.bufferedAmount = LINE_BUFFER_MAX + 1;
@@ -165,7 +165,7 @@ describe('openGeminiCall', () => {
     expect(s.of('realtimeInput')).toEqual([]);
     s.bufferedAmount = 0;
     call.sendAudio('FFFF');
-    expect(s.of('realtimeInput')).toHaveLength(1);
+    expect(s.of('realtimeInput').map((m) => (m.realtimeInput as { audio: { data: string } }).audio.data)).toEqual(['EEEE', 'FFFF']);
   });
 
   it('keeps a quiet (muted) call alive with audioStreamEnd', () => {
@@ -198,13 +198,15 @@ describe('openGeminiCall', () => {
     expect(sockets).toHaveLength(2);
   });
 
-  it('ends the call when the line drops with no handle', () => {
+  // Dec 27 2026: a new line instead of ending the call.
+  it('opens a new line when it drops before any handle came', () => {
     const { sockets, live, call } = harness();
     const ended = vi.fn();
     call.onClose(ended);
     live().drop(1011);
-    expect(ended).toHaveBeenCalledTimes(1);
-    expect(sockets).toHaveLength(1);
+    vi.advanceTimersByTime(10);
+    expect(sockets).toHaveLength(2);
+    expect(ended).not.toHaveBeenCalled();
   });
 
   it('closes for good on session.close', () => {

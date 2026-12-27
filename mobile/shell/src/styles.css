@@ -499,6 +499,9 @@ select.input { appearance: auto; }
 .call-mini-central { margin: 0; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .call-mini-central[data-state="needs_you"] { color: var(--warn); font-weight: 600; }
 .call-progress + .hint { margin-top: 8px; }
+.call-unsent { overflow-wrap: break-word; }
+/* The compact bar stays compact; the whole text is one Expand away. */
+.call-mini .call-unsent { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .call-line.call-central { background: var(--info-bg); border-color: var(--info-border); }
 /* A Central reply's on-screen part (Nov 23 2026, miniMarkdown.ts): tables and code scroll inside their own box, never
    the screen; cells keep whole words (the line's overflow-wrap: anywhere would squeeze a column to one letter). */

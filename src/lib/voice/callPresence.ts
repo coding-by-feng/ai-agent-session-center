@@ -83,6 +83,7 @@ export function callRowState(call: DesktopCall, now: number): { kind: CallRowKin
     const min = Math.floor((now - (call.pausedAt ?? now)) / 60_000);
     return { kind: 'paused', text: min >= 1 ? `⏸ paused ${min} min` : '⏸ paused' };
   }
+  if (call.lineDown) return { kind: 'live', text: 'Reconnecting' };
   return { kind: 'live', text: `● ${formatDuration(now - (call.startedAt ?? now))}` };
 }
 

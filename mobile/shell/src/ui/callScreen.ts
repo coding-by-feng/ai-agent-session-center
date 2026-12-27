@@ -6,7 +6,7 @@
 // first; everything under it is about the current one. Each button has an id, so a redraw keeps focus on it (app.ts render).
 import type { SavedMac } from '../savedMacs.js';
 import { renderMiniMarkdown } from './miniMarkdown.js';
-import { formatDuration, type CentralState, type TaskState } from '../voiceCall.js';
+import { formatDuration, LINE_DOWN_NOTICE, type CentralState, type TaskState } from '../voiceCall.js';
 import type { AddedItem } from '../callAdd.js';
 import type { CallRow } from '../openCalls.js';
 import { h, icon } from './dom.js';
@@ -135,6 +135,16 @@ function micProblem(s: CallScreen, a: ScreenContext['actions']): HTMLElement | n
     button('Try microphone again', a.retryMic, 'secondary', { id: 'call-mic-retry' }));
 }
 
+/** The Mac's line to Google is down and coming back (Dec 27 2026). */
+function lineProblem(s: CallScreen): HTMLElement | null {
+  return s.phase === 'live' && s.lineDown && !s.paused ? para(LINE_DOWN_NOTICE, 'hint') : null;
+}
+
+/** What the busy session has not got yet (Dec 27 2026). */
+function notSent(s: CallScreen): HTMLElement | null {
+  return s.phase === 'live' && s.unsent ? h('p', { class: 'hint call-unsent', attrs: { role: 'status' } }, `Not sent yet: ${s.unsent}`) : null;
+}
+
 /** End call, then Pause, Mute and ＋ Add on one row, then Minimize. */
 function callButtons(s: CallScreen, a: ScreenContext['actions']): HTMLElement {
   const live = s.phase === 'live';
@@ -169,7 +179,7 @@ export function renderCall(s: CallScreen, mac: SavedMac, ctx: ScreenContext): HT
   // A call to one session (Dec 2 2026) is named after it; a call to the Voice central is "AASC".
   const callee = s.session?.title ?? 'AASC';
   const calling = `Calling ${callee} on ${mac.name}…`;
-  const state = s.paused ? 'Paused' : s.muted ? 'Muted' : 'Live';
+  const state = s.paused ? 'Paused' : s.lineDown ? 'Reconnecting' : s.muted ? 'Muted' : 'Live';
   const clock = `${state} · ${formatDuration(s.now - (s.startedAt ?? s.now))}`;
   const live = s.phase === 'live';
 
@@ -177,7 +187,9 @@ export function renderCall(s: CallScreen, mac: SavedMac, ctx: ScreenContext): HT
     // The compact bar: the clock and the three controls. Not a live region, like the clock line below.
     return h('main', { class: 'screen call-mini' },
       h('p', { class: 'status call-clock', attrs: { id: 'screen-title', tabindex: -1 } }, live ? clock : calling),
+      lineProblem(s),
       micProblem(s, a),
+      notSent(s),
       s.central
         ? h('p', { class: 'call-mini-central', attrs: { 'data-state': s.central.state } }, `${s.session ? 'Session' : 'Central'}: ${s.central.step ?? CENTRAL_WORDS[s.central.state]}`)
         : null,
@@ -197,8 +209,10 @@ export function renderCall(s: CallScreen, mac: SavedMac, ctx: ScreenContext): HT
     list,
     // The list already gives the current call's state and time.
     list ? null : line,
+    lineProblem(s),
     micProblem(s, a),
     centralPanel(s),
+    notSent(s),
     s.phase === 'live' && s.lines.length === 0
       ? para(s.session ? 'Talk now. What you ask goes to this session, as if you typed it.' : 'Talk now. Ask about your sessions, or ask AASC to start one.', 'hint')
       : null,

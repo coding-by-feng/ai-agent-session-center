@@ -34,7 +34,7 @@ function fakeCall(): VoiceCall & { fireEnded: (r: string) => void; ended: boolea
 
 /** A Gemini line whose setup succeeds (or is held/failed by the test through `ready`). */
 function fakeLine(ready: Promise<void> = Promise.resolve()) {
-  return { ready, close: vi.fn(), send: vi.fn(), onEvent: vi.fn(), onClose: vi.fn(), sendAudio: vi.fn(), onAudio: vi.fn(), onInterrupted: vi.fn() } as unknown as GeminiCall & { close: ReturnType<typeof vi.fn> };
+  return { ready, close: vi.fn(), send: vi.fn(), onEvent: vi.fn(), onClose: vi.fn(), sendAudio: vi.fn(), onAudio: vi.fn(), onInterrupted: vi.fn(), onLineState: vi.fn() } as unknown as GeminiCall & { close: ReturnType<typeof vi.fn> };
 }
 
 function deps(over: Partial<CallManagerDeps> = {}) {

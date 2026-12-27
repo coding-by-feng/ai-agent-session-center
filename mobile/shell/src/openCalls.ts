@@ -79,7 +79,7 @@ function rowText(c: PhoneCall, now: number): Pick<CallRow, 'state' | 'text'> {
     const min = Math.floor((now - (c.pausedAt ?? now)) / 60_000);
     return { state: 'paused', text: min >= 1 ? `Paused ${min} min` : 'Paused' };
   }
-  return { state: 'live', text: `${c.view.muted ? 'Muted' : 'Live'} · ${formatDuration(now - (c.view.startedAt ?? now))}` };
+  return { state: 'live', text: `${c.view.lineDown ? 'Reconnecting' : c.view.muted ? 'Muted' : 'Live'} · ${formatDuration(now - (c.view.startedAt ?? now))}` };
 }
 
 /** The open calls for the page's list: the live one first, then in the order they were started. */

@@ -13,6 +13,8 @@ export interface SessionCallView {
   lines: readonly DesktopCallLine[];
   muted: boolean;
   paused: boolean;
+  lineDown: boolean;
+  unsent: string;
   startedAt: number | null;
   sessionState: CentralState | null;
   /** It is the store's current call (the corner panel's, which takes ＋ Add). */
@@ -20,7 +22,7 @@ export interface SessionCallView {
 }
 
 const NONE: SessionCallView = {
-  key: null, phase: 'idle', target: null, lines: [], muted: false, paused: false, startedAt: null, sessionState: null, isCurrent: false,
+  key: null, phase: 'idle', target: null, lines: [], muted: false, paused: false, lineDown: false, unsent: '', startedAt: null, sessionState: null, isCurrent: false,
 };
 
 /** `sessionId` omitted: the current call (an older caller that shows whatever call is on). */
@@ -28,12 +30,12 @@ export function useSessionCallView(sessionId?: string | null): SessionCallView {
   return useVoiceCallStore(useShallow((s): SessionCallView => {
     const call = sessionId ? callOfSession(s.calls, sessionId) : s.currentKey ? s.calls[s.currentKey] : undefined;
     if (call) {
-      const { key, phase, target, lines, muted, paused, startedAt, sessionState } = call;
-      return { key, phase, target, lines, muted, paused, startedAt, sessionState, isCurrent: s.currentKey === key };
+      const { key, phase, target, lines, muted, paused, lineDown = false, unsent = '', startedAt, sessionState } = call;
+      return { key, phase, target, lines, muted, paused, lineDown, unsent, startedAt, sessionState, isCurrent: s.currentKey === key };
     }
     if (s.phase === 'idle' || (sessionId && s.target?.sessionId !== sessionId)) return NONE;
     return {
-      key: null, phase: s.phase, target: s.target, lines: s.lines, muted: s.muted, paused: s.paused, startedAt: s.startedAt,
+      key: null, phase: s.phase, target: s.target, lines: s.lines, muted: s.muted, paused: s.paused, lineDown: s.lineDown, unsent: s.unsent, startedAt: s.startedAt,
       sessionState: s.sessionState, isCurrent: true,
     };
   }));

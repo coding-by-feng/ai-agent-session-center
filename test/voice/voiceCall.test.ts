@@ -280,6 +280,104 @@ describe('startVoiceCall', () => {
       expect(said).toContain('There are two sessions.');
     });
 
+    // Dec 27 2026: a pause cut a sentence into two prompts, and a second request waited minutes behind the first.
+    const says = (delta: string, at: number): void => sb.emit({ type: 'session.input_transcript.delta', delta, start_ms: at, end_ms: at });
+    const delegates = (id: string, at: number): void => sb.emit({ type: 'session.delegation.created', offset_ms: at, delegation: { id, target: 'client' } });
+    const direct = (over = {}) => startVoiceCall({ ...deps, direct: true, finishedQuietMs: 15_000, compose: (i) => i.request, ...over });
+
+    it('waits for the end of a sentence, and hands it over once, whole', async () => {
+      direct();
+      says('the platform would be', 0);
+      delegates('d1', 100);
+      await vi.advanceTimersByTimeAsync(2_000);
+      says(' easier to manage', 2_000);
+      delegates('d2', 2_100);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(ask).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(700);
+      expect(ask.mock.calls.map((c) => c[1].request)).toEqual(['the platform would be easier to manage']);
+      const said = sb.ofType('session.commentary.append');
+      expect(said[0]).toMatchObject({ delegation_id: 'd1', silent: true });
+      expect(said[1]).toMatchObject({ delegation_id: 'd2', content: 'There are two sessions.' });
+    });
+
+    it('never hands the same words over twice', async () => {
+      direct();
+      says('run the tests', 0);
+      delegates('d1', 100);
+      await vi.advanceTimersByTimeAsync(3_000);
+      delegates('d2', 3_100);
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(ask).toHaveBeenCalledTimes(1);
+      expect(sb.ofType('session.commentary.append').at(-1)).toMatchObject({ delegation_id: 'd2', silent: true });
+    });
+
+    it('waits for words transcribed after the request for them', async () => {
+      direct();
+      delegates('d1', 0);
+      await vi.advanceTimersByTimeAsync(1_500);
+      says('run the tests', 0);
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(ask.mock.calls.map((c) => c[1].request)).toEqual(['run the tests']);
+    });
+
+    it('keeps what was said past the limit of questions a minute', async () => {
+      direct({ asksPerMinute: 1 });
+      says('one', 0);
+      delegates('d1', 100);
+      await vi.advanceTimersByTimeAsync(3_000);
+      says('two', 3_000);
+      delegates('d2', 3_100);
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(ask).toHaveBeenCalledTimes(1);
+      delegates('d3', 60_000);
+      await vi.advanceTimersByTimeAsync(60_000);
+      delegates('d4', 61_000);
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(ask.mock.calls.map((c) => c[1].request)).toEqual(['one', 'two']);
+    });
+
+    it('takes what was added on the call screen only when the words are typed', async () => {
+      ask.mockImplementationOnce(async () => 'Which session?').mockImplementationOnce(async (compose) => compose('t'));
+      const seen: unknown[] = [];
+      const call = direct({ compose: (i: { request: string; added?: readonly unknown[] }) => { seen.push(i.added?.length); return i.request; } });
+      call.attach({ kind: 'photo', name: 'x.jpg', path: '/tmp/none-x.jpg' });
+      says('look at this', 0);
+      delegates('d1', 100);
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(call.pending()).toHaveLength(1);
+      says('after', 6_000);
+      delegates('d2', 6_100);
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(seen).toEqual([1]);
+      expect(call.pending()).toHaveLength(0);
+    });
+
+    it('answers a second request while the first is still with the session', async () => {
+      ask.mockImplementationOnce(() => new Promise(() => {}));
+      const call = direct({ brain: { ask, waiting: () => 'and move the ringtone' } });
+      says('change A', 0);
+      delegates('d1', 100);
+      await vi.advanceTimersByTimeAsync(3_000);
+      says('and move the ringtone', 3_000);
+      delegates('d2', 3_100);
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(ask.mock.calls.map((c) => c[1].request)).toEqual(['change A', 'and move the ringtone']);
+      expect(sb.ofType('session.commentary.append').at(-1)).toMatchObject({ delegation_id: 'd2' });
+      expect(call.busySince()).not.toBeNull();
+      expect(call.unsent()).toBe('and move the ringtone');
+    });
+
+    it('"end the call" is not held back', async () => {
+      const call = direct();
+      says('End the call.', 0);
+      delegates('d1', 100);
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(ask).not.toHaveBeenCalled();
+      sb.close();
+      expect(call.isActive()).toBe(false);
+    });
+
     it('still says when the session needs the person', async () => {
       startVoiceCall({ ...deps, finishedQuietMs: 15_000 });
       await vi.advanceTimersByTimeAsync(0);

@@ -65,6 +65,15 @@ describe('runIdea (Dec 15 2026)', () => {
     expect(await runIdea({ kind: 'queue' }, 'x', FROM, true, d)).toMatch(/went wrong/);
   });
 
+  it('tells the call when an idea went nowhere, so it keeps the words (Dec 27 2026)', async () => {
+    const notTaken = vi.fn();
+    await runIdea({ kind: 'queue' }, 'x', FROM, true, deps({ notTaken }));
+    expect(notTaken).not.toHaveBeenCalled();
+    await runIdea({ kind: 'queue' }, 'x', FROM, true, deps({ notTaken, queue: vi.fn(async () => false) }));
+    await runIdea({ kind: 'send-to', target: 'billing' }, 'x', FROM, true, deps({ notTaken }));
+    expect(notTaken).toHaveBeenCalledTimes(2);
+  });
+
   it('titles and matching', () => {
     expect(ideaTitle('a '.repeat(50))).toMatch(/…$/);
     expect(matchSessions([s('Website'), s('website-blog')], 'website').map((x) => x.sessionId)).toEqual(['Website']);

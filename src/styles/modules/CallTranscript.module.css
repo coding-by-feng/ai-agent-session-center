@@ -47,6 +47,19 @@
 }
 
 .status[data-live][data-muted]::before { background: var(--accent-red, #ff4466); }
+.status[data-live][data-reconnecting]::before { background: var(--accent-orange, #ff9900); }
+
+/* Dec 27 2026: the line to Google is down (it comes back on its own); words a busy session has not got yet. */
+.lineDown,
+.unsent {
+  margin: 0;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+  font-size: 12px;
+  color: var(--text-primary, #e0e0ff);
+}
+
+.unsent { overflow-wrap: break-word; }
 
 .empty {
   margin: 0;

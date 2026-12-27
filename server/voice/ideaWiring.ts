@@ -15,8 +15,9 @@ import { getMcpPort } from '../mcp/runtime.js';
 import { internalAuthToken } from '../mcp/internalAuth.js';
 import { pendingFilings } from '../mcp/pendingFiling.js';
 import type { PromptRequest, PromptResult } from '../promptSubmit.js';
-import { runIdea, type FileOutcome, type IdeaActionDeps, type IdeaSession } from './ideaActions.js';
+import { matchSessions, runIdea, type FileOutcome, type IdeaActionDeps, type IdeaSession } from './ideaActions.js';
 import type { IdeaRoute } from './ideaRoute.js';
+import type { IdeaAnswer } from './sessionBrain.js';
 import { ancestorsOf } from '../../src/lib/roomTree.js';
 
 /** How long a new session gets to start before its idea goes into its queue instead. */
@@ -170,13 +171,22 @@ export function createIdeaDeps(
   };
 }
 
+/** Does a spoken name fit a live session this caller may see? ("Which session?" on a session call.) */
+export function sessionNamed(name: string, isLocal: boolean): boolean {
+  const live = Object.values(getAllSessions()).filter((s) => canSeeSession(isLocal, s) && s.status !== 'ended');
+  return matchSessions(live.map(toIdea), name).length > 0;
+}
+
 /** The session call's `idea` (sessionBrain.ts): the called session as it is now, then the route. */
 export function ideaHandler(submit: (req: PromptRequest) => Promise<PromptResult>, session: (id: string) => Session | null) {
-  return async (route: Exclude<IdeaRoute, { kind: 'after' | 'interrupt' }>, text: string, sessionId: string, isLocal: boolean): Promise<string> => {
+  return async (route: Exclude<IdeaRoute, { kind: 'after' | 'interrupt' }>, text: string, sessionId: string, isLocal: boolean): Promise<IdeaAnswer> => {
     const s = session(sessionId);
-    if (!s) return 'That session is gone, so nothing was sent.';
+    if (!s) return { said: 'That session is gone, so nothing was sent.', done: false };
     const all = await rooms().catch(() => []);
     const labels = new Map(all.map((r) => [r.id, [...ancestorsOf(all, r).reverse(), r].map((x) => x.name).join(' / ')] as const));
-    return runIdea(route, text, await ideaSessionOf(s), isLocal, createIdeaDeps(submit, labels, isLocal));
+    let done = true;
+    const deps = { ...createIdeaDeps(submit, labels, isLocal), notTaken: () => { done = false; } };
+    const said = await runIdea(route, text, await ideaSessionOf(s), isLocal, deps);
+    return { said, done };
   };
 }

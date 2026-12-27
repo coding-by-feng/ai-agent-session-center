@@ -7,6 +7,8 @@
 export type Speaker = 'user' | 'assistant';
 
 export interface TranscriptLine {
+  /** Its place in the call: 0, 1, 2… */
+  seq: number;
   role: Speaker;
   text: string;
   startMs: number;
@@ -29,6 +31,7 @@ const LABEL: Record<Speaker, string> = { user: 'Person', assistant: 'AASC' };
 
 export function createTranscriptLog(maxLines = 200): TranscriptLog {
   let lines: TranscriptLine[] = [];
+  let count = 0;
 
   return {
     add(role, delta, startMs, endMs) {
@@ -37,7 +40,8 @@ export function createTranscriptLog(maxLines = 200): TranscriptLog {
       if (last && last.role === role && startMs - last.endMs < PAUSE_MS) {
         lines = [...lines.slice(0, -1), { ...last, text: last.text + delta, endMs: Math.max(last.endMs, endMs) }];
       } else {
-        lines = [...lines, { role, text: delta, startMs, endMs }].slice(-maxLines);
+        lines = [...lines, { seq: count, role, text: delta, startMs, endMs }].slice(-maxLines);
+        count += 1;
       }
     },
 

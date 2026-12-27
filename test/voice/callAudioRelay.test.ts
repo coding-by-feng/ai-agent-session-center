@@ -22,10 +22,12 @@ function fakeLine() {
   const audio = new Set<(b: string) => void>();
   const ints = new Set<() => void>();
   const events = new Set<(e: LiveEvent) => void>();
+  const states = new Set<(up: boolean) => void>();
   const line = {
     sendAudio: vi.fn(),
     onAudio: (l: (b: string) => void) => { audio.add(l); return () => audio.delete(l); },
     onInterrupted: (l: () => void) => { ints.add(l); return () => ints.delete(l); },
+    onLineState: (l: (up: boolean) => void) => { states.add(l); return () => states.delete(l); },
     onEvent: (l: (e: LiveEvent) => void) => { events.add(l); return () => events.delete(l); },
   } as unknown as GeminiCall & { sendAudio: ReturnType<typeof vi.fn> };
   return {
@@ -33,7 +35,8 @@ function fakeLine() {
     speak: (b: string) => { for (const l of [...audio]) l(b); },
     interrupt: () => { for (const l of [...ints]) l(); },
     emit: (e: LiveEvent) => { for (const l of [...events]) l(e); },
-    listeners: () => audio.size + ints.size + events.size,
+    lineState: (up: boolean) => { for (const l of [...states]) l(up); },
+    listeners: () => audio.size + ints.size + events.size + states.size,
   };
 }
 
@@ -62,6 +65,15 @@ describe('audioPathCall', () => {
 });
 
 describe('relayCallAudio', () => {
+  it('tells the device when the line to Google goes down and comes back (Dec 27 2026)', () => {
+    const dev = new FakeDevice();
+    const g = fakeLine();
+    relayCallAudio(dev, g.line, fakeCall());
+    g.lineState(false);
+    g.lineState(true);
+    expect(dev.sent).toEqual([{ t: 'line', up: false }, { t: 'line', up: true }]);
+  });
+
   // Dec 20 2026 (review): the device can be gone before the relay listens (a slow hosted check): its 'close' already fired.
   it('ends the call at once when the device socket is already closed', () => {
     const dev = new FakeDevice();

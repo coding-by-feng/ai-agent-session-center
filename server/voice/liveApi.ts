@@ -39,6 +39,8 @@ export interface Sideband {
   resume?(freshContext: () => string): Promise<'resumed' | 'fresh'>;
   /** How the line builds the status digest at once when it is asked before one arrived (aasc_status). */
   setStatusSource?(build: () => string): void;
+  /** What a fresh line opened mid-call is told of the call so far (Dec 27 2026). */
+  setContextSource?(build: () => string): void;
 }
 
 /** An OpenAI HTTP status as a failure (dictation.ts). */

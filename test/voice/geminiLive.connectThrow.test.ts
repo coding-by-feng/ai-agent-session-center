@@ -10,7 +10,7 @@ class S extends EventEmitter {
   close() { this.readyState = 3; }
 }
 
-it('a resume whose connect throws tries one fresh line, then rejects and ends the call', async () => {
+it('a resume whose connect throws keeps trying for a while (Dec 27 2026: a moment offline), then rejects and ends the call', async () => {
   vi.useFakeTimers();
   try {
     const socks: S[] = [];
@@ -39,7 +39,10 @@ it('a resume whose connect throws tries one fresh line, then rejects and ends th
     call.resume!(() => '').then((h) => { settled = h; }, () => { settled = 'rejected'; });
     await vi.advanceTimersByTimeAsync(60_000);
     expect(settled).toBe('rejected');
-    expect(attempts).toBe(2); // the handle, then one fresh line
+    expect(attempts).toBeGreaterThan(2);
+    const tried = attempts;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(attempts).toBe(tried); // over: nothing keeps opening lines
     expect(closed).toHaveBeenCalledTimes(1);
   } finally {
     vi.useRealTimers();

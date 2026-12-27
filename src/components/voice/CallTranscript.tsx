@@ -19,6 +19,9 @@
  * Dec 9 2026: while the session works on what was asked (callThinking), the status dot pulses and a "… is working"
  * bubble with three bouncing dots is the newest row; it goes the moment the state changes, or on mute, pause or end.
  *
+ * Dec 27 2026: while the line to Google is down the status says Reconnecting and one notice under the header says what
+ * happens to what you say; both go when it is back. Words the busy session has not got show as "Not sent yet: …".
+ *
  * Dec 8 2026: the transcript stays after the call ends (the corner panel's ✕ hides only that panel); **Close** here,
  * once the call is over, drops it and the tab (`clearCall`). A new call replaces it.
  *
@@ -33,6 +36,7 @@ import { useVoiceCallStore } from '@/stores/voiceCallStore';
 import { useSessionCallView } from '@/hooks/useSessionCallView';
 import { useCallClock } from '@/hooks/useCallClock';
 import { callLineTime, callStatusText, callThinking } from '@/lib/voice/callStatus';
+import { LINE_DOWN_NOTICE } from '../../../mobile/shell/src/voiceCall';
 import NoteMarkdown from '@/components/session/NoteMarkdown';
 import FixWords from '@/components/voice/FixWords';
 import CallAddStrip from '@/components/voice/CallAddStrip';
@@ -52,7 +56,7 @@ interface CallTranscriptProps {
 }
 
 export default function CallTranscript({ projectPath, sessionId }: CallTranscriptProps) {
-  const { key, phase, target, lines, muted, paused, startedAt, sessionState, isCurrent } = useSessionCallView(sessionId);
+  const { key, phase, target, lines, muted, paused, lineDown, unsent, startedAt, sessionState, isCurrent } = useSessionCallView(sessionId);
   const now = useCallClock(phase === 'live');
   const addTarget = useCallAddTarget();
   const listRef = useRef<HTMLOListElement>(null);
@@ -93,7 +97,7 @@ export default function CallTranscript({ projectPath, sessionId }: CallTranscrip
     setSeenTail(tail);
   }, [tail]);
 
-  const thinking = callThinking({ phase, muted, paused, sessionState });
+  const thinking = callThinking({ phase, muted, paused, lineDown, sessionState });
   // The thinking bubble comes and goes as the last row: follow it like a new line while at the bottom.
   useLayoutEffect(() => {
     const el = listRef.current;
@@ -103,7 +107,8 @@ export default function CallTranscript({ projectPath, sessionId }: CallTranscrip
   const behind = !atBottom && seenTail !== tail;
 
   if (!target) return null;
-  const status = callStatusText({ phase, muted, paused, startedAt, sessionState, now });
+  const status = callStatusText({ phase, muted, paused, lineDown, startedAt, sessionState, now });
+  const reconnecting = phase === 'live' && lineDown && !paused;
   const over = phase === 'ended' || phase === 'failed';
   const who = (role: string): string => (role === 'you' ? 'You' : role === 'central' ? target.title : 'AASC');
 
@@ -119,13 +124,15 @@ export default function CallTranscript({ projectPath, sessionId }: CallTranscrip
     >
       <header className={styles.head}>
         <span className={styles.title}>Call with {target.title}</span>
-        <span className={styles.status} data-live={phase === 'live' || undefined} data-muted={muted || paused || undefined} data-thinking={thinking || undefined}>{status}</span>
+        <span className={styles.status} data-live={phase === 'live' || undefined} data-muted={muted || paused || undefined} data-reconnecting={reconnecting || undefined} data-thinking={thinking || undefined}>{status}</span>
         {over && (
           <Button size="sm" variant="quiet" className={styles.close} onClick={() => useVoiceCallStore.getState().clearCall(key ?? undefined)}>
             Close
           </Button>
         )}
       </header>
+      {reconnecting && <p className={styles.lineDown} role="status">{LINE_DOWN_NOTICE}</p>}
+      {phase === 'live' && unsent && <p className={styles.unsent} role="status">Not sent yet: {unsent}</p>}
       {addTarget.live && isCurrent && <CallAddStrip />}
       {lines.length === 0 && !thinking ? (
         <p className={styles.empty}>

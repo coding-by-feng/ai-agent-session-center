@@ -95,15 +95,28 @@ export type CallRole = 'you' | 'aasc' | 'central';
 
 export type CallEffect =
   | { kind: 'transcript'; role: CallRole; delta: string }
+  | { kind: 'line'; up: boolean }
   | { kind: 'closed'; reason: string };
+
+/** Shown while the Mac's line to Google is down (Dec 27 2026): it is coming back on its own. */
+export const LINE_DOWN_NOTICE = 'AASC can’t hear you right now. Your last 30 seconds are kept and sent when the line is back.';
+
+/** What an ended call says, by the Mac's reason; null when there is nothing to explain. */
+export function endedMessage(reason: string): string | null {
+  if (reason === 'expired') return 'The call reached its time limit.';
+  if (reason === 'connection_lost') return 'The line to Google was lost and did not come back.';
+  return null;
+}
 
 /** What a frame from the Mac's call socket (server/voice/callAudioRelay.ts) means for the screen, or null. */
 export function callEventEffect(event: unknown): CallEffect | null {
   if (!event || typeof event !== 'object') return null;
-  const e = event as { t?: unknown; role?: unknown; delta?: unknown; reason?: unknown };
+  const e = event as { t?: unknown; role?: unknown; delta?: unknown; reason?: unknown; up?: unknown };
   switch (e.t) {
     case 'tr':
       return typeof e.delta === 'string' && (e.role === 'you' || e.role === 'aasc') ? { kind: 'transcript', role: e.role, delta: e.delta } : null;
+    case 'line':
+      return typeof e.up === 'boolean' ? { kind: 'line', up: e.up } : null;
     case 'closed':
       return { kind: 'closed', reason: typeof e.reason === 'string' ? e.reason : 'closed' };
     default:
@@ -199,6 +212,8 @@ export interface CallProgress {
   replies: Array<{ at: number; text: string; screen?: string }>;
   /** What the person added on the call screen, waiting for their next question (Nov 24 2026). */
   pending: AddedItem[];
+  /** What the person said that the called session has not got yet (Dec 27 2026); '' when nothing waits. */
+  unsent: string;
   /** The person said "pause the call" (Dec 15 2026): pause as the Pause button does. Given once by the Mac. */
   pause?: true;
 }
@@ -230,7 +245,7 @@ export function parseProgress(data: unknown): CallProgress | null {
     ? data.replies.filter((r): r is { at: number; text: string; screen?: unknown } => isObj(r) && isFiniteNum(r.at) && typeof r.text === 'string')
       .map((r) => ({ at: r.at, text: r.text, ...(typeof r.screen === 'string' && r.screen.trim() !== '' ? { screen: r.screen } : {}) }))
     : [];
-  return { central, tasks, replies, pending: parsePending(data.pending), ...(data.control === 'pause' ? { pause: true as const } : {}) };
+  return { central, tasks, replies, pending: parsePending(data.pending), unsent: typeof data.unsent === 'string' ? data.unsent : '', ...(data.control === 'pause' ? { pause: true as const } : {}) };
 }
 
 /** What the Voice central is doing for this call, or null (an older Mac, a refusal, no network). Never throws. */

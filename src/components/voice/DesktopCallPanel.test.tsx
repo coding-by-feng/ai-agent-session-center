@@ -24,7 +24,7 @@ const session = (over: Partial<Session> = {}) => ({
 }) as unknown as Session;
 
 beforeEach(() => {
-  useVoiceCallStore.setState({ phase: 'idle', target: null, callId: null, message: null, muted: false, paused: false, panelClosed: false, startedAt: null, lines: [], sessionState: null, transcriptShown: false, minimized: false });
+  useVoiceCallStore.setState({ phase: 'idle', target: null, callId: null, message: null, muted: false, paused: false, lineDown: false, panelClosed: false, startedAt: null, lines: [], sessionState: null, transcriptShown: false, minimized: false });
 });
 
 describe('DesktopCallPanel', () => {
@@ -48,6 +48,19 @@ describe('DesktopCallPanel', () => {
     expect(end).toHaveBeenCalled();
     // Portaled to <body>, so no column paints over it.
     expect(panel.parentElement).toBe(document.body);
+  });
+
+  it('says Reconnecting while the line to Google is down, with the notice only when the CALL tab is not showing it', () => {
+    useVoiceCallStore.setState({ phase: 'live', target: TARGET, startedAt: Date.now(), sessionState: 'working', lineDown: true });
+    render(<DesktopCallPanel />);
+    const panel = screen.getByRole('region', { name: 'Call with KTS review' });
+    expect(within(panel).getByText(/^Reconnecting · 0:0\d$/)).toBeTruthy();
+    expect(within(panel).getByText(/Your last 30 seconds are kept/)).toBeTruthy();
+    expect(within(panel).queryByText(/Talk now/)).toBeNull();
+    act(() => useVoiceCallStore.setState({ transcriptShown: true }));
+    expect(within(panel).queryByText(/Your last 30 seconds are kept/)).toBeNull();
+    act(() => useVoiceCallStore.setState({ paused: true }));
+    expect(within(panel).getByText(/^Paused/)).toBeTruthy();
   });
 
   it('Open transcript opens the called session on its CALL tab', async () => {

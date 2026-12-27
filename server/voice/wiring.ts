@@ -50,7 +50,7 @@ import type { SqlDatabase } from '../mcp/activity.js';
 import type { SettingChange } from '../mcp/runtimeChange.js';
 import { sessionPrompt, settingNote } from './voiceText.js';
 import { createSessionBrain, type SessionTarget } from './sessionBrain.js';
-import { ideaHandler } from './ideaWiring.js';
+import { ideaHandler, sessionNamed } from './ideaWiring.js';
 import { callLinesOf, createCallRecords } from './callRecords.js';
 import { createCallRecordsRouter } from './callRecordsRouter.js';
 import type { SessionCallCheck } from './voiceRouter.js';
@@ -411,7 +411,7 @@ export function createServerVoice(options: ServerVoiceOptions = {}): ServerVoice
     const { submit, onTerminalHook: hook, readEntries: read, sleep } = bDeps;
     // Dec 15 2026: a new idea said on the call can go to its queue, a new session, another session, a note or the agenda.
     const idea = ideaHandler(submit, (id) => getSession(id) ?? null);
-    const sessionBrain = createSessionBrain({ submit, onTerminalHook: hook, readEntries: read, sleep, session: sessionAsBrain, idea }, input.target);
+    const sessionBrain = createSessionBrain({ submit, onTerminalHook: hook, readEntries: read, sleep, session: sessionAsBrain, idea, named: sessionNamed }, input.target);
     return startVoiceCall({
       sideband: input.sideband,
       brain: sessionBrain,
@@ -422,6 +422,7 @@ export function createServerVoice(options: ServerVoiceOptions = {}): ServerVoice
       others: () => digestSessions(input.owner.isLocal),
       calledSessionId: input.target.sessionId,
       compose: sessionPrompt,
+      direct: true,
       finishedQuietMs: SESSION_CALL_FINISHED_QUIET_MS,
       onSessionsChanged,
     });

@@ -430,6 +430,17 @@ describe('createCallWiring', () => {
     expect(t.screen()).toMatchObject({ phase: 'ended', message: 'The call reached its time limit.' });
   });
 
+  it('the page says Reconnecting while the Mac has lost Google, and why when the call ended for it (Dec 27 2026)', async () => {
+    const t = setup();
+    await t.wiring.start(mac, '/');
+    t.peer.event({ t: 'line', up: false });
+    expect(t.screen().lineDown).toBe(true);
+    t.peer.event({ t: 'line', up: true });
+    expect(t.screen().lineDown).toBe(false);
+    t.peer.event({ t: 'closed', reason: 'connection_lost' });
+    expect(t.screen()).toMatchObject({ phase: 'ended', message: 'The line to Google was lost and did not come back.' });
+  });
+
   it('the clock ticks while live and stops after the call', async () => {
     const t = setup();
     let clock = 1_000;

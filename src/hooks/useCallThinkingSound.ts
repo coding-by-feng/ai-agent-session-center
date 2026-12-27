@@ -36,12 +36,13 @@ export function useCallThinkingSound(env: CallSoundEnv = defaultEnv): void {
   const phase = useVoiceCallStore((s) => s.phase);
   const muted = useVoiceCallStore((s) => s.muted);
   const paused = useVoiceCallStore((s) => s.paused);
+  const lineDown = useVoiceCallStore((s) => s.lineDown);
   const sessionState = useVoiceCallStore((s) => s.sessionState);
   const lines = useVoiceCallStore((s) => s.lines);
   const soundsOn = useCallSoundsStore((s) => s.on);
   const envRef = useRef(env);
   const lastSpoke = useRef(0);
-  const prev = useRef<CallThinkingInput>({ phase, muted, paused, sessionState });
+  const prev = useRef<CallThinkingInput>({ phase, muted, paused, lineDown, sessionState });
 
   useEffect(() => { envRef.current = env; }, [env]);
 
@@ -50,14 +51,14 @@ export function useCallThinkingSound(env: CallSoundEnv = defaultEnv): void {
   const tail = `${lines.length}:${last?.text.length ?? 0}`;
   useEffect(() => { lastSpoke.current = envRef.current.now(); }, [tail]);
 
-  const thinking = callThinking({ phase, muted, paused, sessionState });
+  const thinking = callThinking({ phase, muted, paused, lineDown, sessionState });
 
   // The "done" chime, on the edge out of working.
   useEffect(() => {
-    const next = { phase, muted, paused, sessionState };
+    const next = { phase, muted, paused, lineDown, sessionState };
     if (soundsOn && finishedThinking(prev.current, next)) envRef.current.play('doneChime');
     prev.current = next;
-  }, [phase, muted, paused, sessionState, soundsOn]);
+  }, [phase, muted, paused, lineDown, sessionState, soundsOn]);
 
   // The tick loop while working.
   useEffect(() => {

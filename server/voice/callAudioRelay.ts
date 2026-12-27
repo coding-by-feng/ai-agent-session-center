@@ -8,6 +8,7 @@
 //   device → Mac   { t: 'a', d: <16 kHz PCM> }     { t: 'end' }  (hang up)
 //   Mac → device   { t: 'a', d: <24 kHz PCM> }     { t: 'tr', role: 'you' | 'aasc', delta }
 //                  { t: 'int' }  (the person spoke over the voice: drop queued audio)
+//                  { t: 'line', up }  (the line to Google is down or back, Dec 27 2026; older apps ignore it)
 //                  { t: 'closed', reason }   { t: 'k' }  (keepalive, ignored)
 //
 // The device's socket closing ends the call: there is no other path for its audio. A phone that lost its network closes
@@ -101,6 +102,7 @@ export function relayCallAudio(device: DeviceSocketLike, line: GeminiCall, call:
   const unsubs = [
     line.onAudio((d) => out({ t: 'a', d }, true)),
     line.onInterrupted(() => out({ t: 'int' })),
+    line.onLineState((up) => out({ t: 'line', up })),
     line.onEvent((e: LiveEvent) => {
       if (typeof e.delta !== 'string') return;
       if (e.type === 'session.input_transcript.delta') out({ t: 'tr', role: 'you', delta: e.delta });

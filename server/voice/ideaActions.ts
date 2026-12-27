@@ -34,6 +34,8 @@ export interface IdeaActionDeps {
   /** Types `text` into the new session once it has started (in the background), else queues it there. */
   whenStarted(terminalId: string, text: string): void;
   roomLabel(roomId: string): string | null;
+  /** Told when the idea went nowhere, so the call keeps its words (Dec 27 2026). */
+  notTaken?(): void;
 }
 
 /** Statuses where a session takes a prompt at once. */
@@ -67,33 +69,34 @@ const said = (names: readonly string[]): string =>
  * failure is said too. `after` and `interrupt` are the session brain's own and never reach here.
  */
 export async function runIdea(route: IdeaRoute, text: string, from: IdeaSession, isLocal: boolean, deps: IdeaActionDeps): Promise<string> {
+  const no = (said: string): string => { deps.notTaken?.(); return said; };
   try {
     switch (route.kind) {
       case 'queue':
         return (await deps.queue(from.sessionId, text))
           ? `Queued for ${from.title}, paused. It is in its queue when you want to send it.`
-          : `I could not add that to ${from.title}'s queue.`;
+          : no(`I could not add that to ${from.title}'s queue.`);
       case 'note':
-        return (await deps.note(from.sessionId, text)) ? `Noted on ${from.title}.` : `I could not save that note.`;
+        return (await deps.note(from.sessionId, text)) ? `Noted on ${from.title}.` : no(`I could not save that note.`);
       case 'agenda':
         return (await deps.agenda(ideaTitle(text), text.length > IDEA_TITLE_MAX ? text : null))
           ? 'Added to your agenda.'
-          : 'I could not add that to your agenda.';
+          : no('I could not add that to your agenda.');
       case 'send-to': {
         const others = deps.visibleSessions(isLocal).filter((s) => s.sessionId !== from.sessionId && s.status !== 'ended');
         const found = matchSessions(others, route.target);
-        if (found.length === 0) return `I can't find a session called ${route.target}. Nothing was sent.`;
-        if (found.length > 1) return `Which one: ${said(found.slice(0, 3).map((s) => s.title))}? Nothing was sent.`;
+        if (found.length === 0) return no(`I can't find a session called ${route.target}. Nothing was sent.`);
+        if (found.length > 1) return no(`Which one: ${said(found.slice(0, 3).map((s) => s.title))}? Nothing was sent.`);
         const to = found[0];
         if (to.terminalId !== null && READY.has(to.status) && (await deps.type(to, text))) return `Sent to ${to.title}.`;
         return (await deps.queue(to.sessionId, text))
           ? `${to.title} is busy, so I queued it there, paused.`
-          : `I could not send that to ${to.title}.`;
+          : no(`I could not send that to ${to.title}.`);
       }
       case 'new-session': {
-        if (from.cli === null || from.projectPath === '') return `I can only start a new session beside a Claude Code or Codex session.`;
+        if (from.cli === null || from.projectPath === '') return no(`I can only start a new session beside a Claude Code or Codex session.`);
         const terminalId = await deps.open(from, ideaTitle(text), isLocal);
-        if (terminalId === null) return 'AASC did not start a new session. Nothing was sent.';
+        if (terminalId === null) return no('AASC did not start a new session. Nothing was sent.');
         deps.whenStarted(terminalId, text);
         if (from.roomId === null) return 'Started a new session for it. It gets the idea once it is up.';
         const filed = await deps.file(terminalId, from.roomId);
@@ -103,9 +106,9 @@ export async function runIdea(route: IdeaRoute, text: string, from: IdeaSession,
         return 'Started a new session for it, but I could not file it into the room. It gets the idea once it is up.';
       }
       default:
-        return 'I did not catch where that should go.';
+        return no('I did not catch where that should go.');
     }
   } catch {
-    return 'Something went wrong, so that was not sent.';
+    return no('Something went wrong, so that was not sent.');
   }
 }

@@ -14,6 +14,8 @@ export const SPEAKABLE_MAX = 1_600;
 
 /** The longest transcribed request typed into the central. */
 export const BRAIN_REQUEST_MAX = 1_500;
+/** A session call's request (Dec 27 2026): a long explanation, or several things kept while it was busy, whole. */
+export const SESSION_REQUEST_MAX = 6_000;
 
 /** The longest slice of the call's recent transcript typed with it. */
 export const BRAIN_CONTEXT_MAX = 1_200;
@@ -164,8 +166,10 @@ export function sessionInstructions(title: string, vocabulary = ''): string {
     '- You need a brief clarification to understand the request.',
     '',
     "Never say you can't see or find a session before checking aasc_status: it has this session's state and a line about the user's other sessions. Other sessions are only for answering questions; everything you pass on goes to this session.",
-    'After calling ask_aasc, say one short line such as "I\'ll ask it" and wait. Its result is the session\'s answer: say it then.',
+    'Let the user finish what they are saying before you call ask_aasc; a pause to think is not the end.',
+    'After calling ask_aasc, say one short line such as "One moment" and wait. Its result is the session\'s answer: say it then.',
     'Do not guess the result while waiting. Never say work is done until the session says so.',
+    'Calling ask_aasc does not mean anything arrived. Never say something was sent, passed on, queued, noted or started until a result from AASC says exactly that. If asked before then, say you are still waiting to hear.',
     'Messages in square brackets starting with "AASC update" come from AASC, not the user: say them to the user.',
     'Approvals and other questions the session shows on the screen are answered there, never by voice: tell the user to check their screen.',
   ], vocabulary);
@@ -173,7 +177,7 @@ export function sessionInstructions(title: string, vocabulary = ''): string {
 
 /** The single line typed into the called session for one request (Dec 2 2026). */
 export function sessionPrompt(input: BrainPromptInput): string {
-  const request = clip(oneLine(input.request), BRAIN_REQUEST_MAX);
+  const request = clip(oneLine(input.request), SESSION_REQUEST_MAX);
   const context = clip(oneLine(input.context), BRAIN_CONTEXT_MAX);
   return [
     `${voiceHeader(input.tag)} The person is talking to you on a voice call and said (transcribed, may contain mistakes): "${request}".`,

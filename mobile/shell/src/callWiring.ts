@@ -14,7 +14,7 @@ import { shareNativeAudio } from './nativeCallAudio.js';
 import { readMacCredentials, type SavedMac } from './savedMacs.js';
 import type { Actions, Screen } from './ui/screen.js';
 import {
-  addCentralReplies, addTranscript, callBubble, callEventEffect, centralOnScreen, CALL_MESSAGES, pageOn, parseCallRequest, requestCall, requestEnd, requestProgress, type CallLine, type CallSession,
+  addCentralReplies, addTranscript, callBubble, callEventEffect, centralOnScreen, endedMessage, CALL_MESSAGES, pageOn, parseCallRequest, requestCall, requestEnd, requestProgress, type CallLine, type CallSession,
 } from './voiceCall.js';
 import { requestActiveCalls, requestPause, type VoiceCallSummary } from './callControl.js';
 import { callRows, isLive, isOpen, newCall, shareMicrophone, type CallScreen, type PhoneCall } from './openCalls.js';
@@ -357,7 +357,8 @@ export function createCallWiring(host: CallHost): CallWiring {
       const effect = callEventEffect(event);
       if (!effect || !up(call)) return;
       if (effect.kind === 'transcript') patch(call, { lines: addTranscript(call.view.lines, effect.role, effect.delta) });
-      else if (effect.kind === 'closed') over(call, 'ended', effect.reason === 'expired' ? 'The call reached its time limit.' : null);
+      else if (effect.kind === 'line') patch(call, { lineDown: !effect.up });
+      else if (effect.kind === 'closed') over(call, 'ended', endedMessage(effect.reason));
     });
     line.onDropped(() => over(call, 'failed', CALL_MESSAGES.dropped));
     return line;
@@ -479,7 +480,7 @@ export function createCallWiring(host: CallHost): CallWiring {
       pauseHere(call);
     }
     patch(call, {
-      central: centralOnScreen(progress.central, host.now()), tasks: progress.tasks, lines: [...merged.lines],
+      central: centralOnScreen(progress.central, host.now()), tasks: progress.tasks, lines: [...merged.lines], unsent: progress.unsent,
       // The Mac's list is the truth: the next question takes everything that waited (Nov 24 2026).
       ...(editsAtRead === call.edits ? { pending: progress.pending } : {}),
     });

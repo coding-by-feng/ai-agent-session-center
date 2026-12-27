@@ -1,6 +1,6 @@
 // CallTranscript.test.tsx — the CALL tab's chat (Dec 3 2026). The store is set directly: no microphone, peer or server.
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import CallTranscript from './CallTranscript';
 import { useVoiceCallStore } from '@/stores/voiceCallStore';
 
@@ -8,7 +8,7 @@ const TARGET = { sessionId: 's1', title: 'Content Central' };
 
 beforeEach(() => {
   useVoiceCallStore.setState({
-    phase: 'idle', target: null, callId: null, message: null, muted: false, startedAt: null, lines: [], sessionState: null, transcriptShown: false,
+    phase: 'idle', target: null, callId: null, message: null, muted: false, startedAt: null, lines: [], sessionState: null, transcriptShown: false, lineDown: false, unsent: '',
   });
 });
 
@@ -34,6 +34,26 @@ describe('CallTranscript', () => {
     expect(within(rows[2]).getByText('r2').tagName).toBe('STRONG');
     expect(rows.slice(0, 3).every((r) => r.querySelector('time'))).toBe(true);
     expect(screen.getByText(/^Live · 0:0\d · Working$/)).toBeTruthy();
+  });
+
+  // Dec 27 2026: the line to Google died while the screen still said Live.
+  it('says Reconnecting, and what happens to what you say, while the line is down; Live again after', () => {
+    useVoiceCallStore.setState({ phase: 'live', target: TARGET, startedAt: Date.now(), sessionState: 'working', lineDown: true, lines: [{ role: 'you', text: 'two floors', at: 1 }] });
+    render(<CallTranscript />);
+    expect(screen.getByText(/^Reconnecting · 0:0\d$/)).toBeTruthy();
+    expect(screen.getByRole('status')).toHaveTextContent('Your last 30 seconds are kept');
+    expect(screen.queryByText(/is working…/)).toBeNull();
+    act(() => useVoiceCallStore.setState({ lineDown: false }));
+    expect(screen.getByText(/^Live · 0:0\d · Working$/)).toBeTruthy();
+    expect(screen.queryByText(/30 seconds/)).toBeNull();
+  });
+
+  it('shows what the busy session has not got yet', () => {
+    useVoiceCallStore.setState({ phase: 'live', target: TARGET, startedAt: Date.now(), unsent: 'and move the ringtone', lines: [{ role: 'you', text: 'two floors', at: 1 }] });
+    render(<CallTranscript />);
+    expect(screen.getByRole('status')).toHaveTextContent('Not sent yet: and move the ringtone');
+    act(() => useVoiceCallStore.setState({ unsent: '' }));
+    expect(screen.queryByText(/Not sent yet/)).toBeNull();
   });
 
   it('tells the store it is showing, and stops when it goes', () => {

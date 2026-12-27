@@ -312,6 +312,7 @@
 }
 
 .status[data-live][data-muted]::before { background: var(--accent-red, #ff4466); }
+.status[data-live][data-reconnecting]::before { background: var(--accent-orange, #ff9900); }
 
 .status[data-thinking]::before {
   background: var(--accent-cyan, #00ffff);

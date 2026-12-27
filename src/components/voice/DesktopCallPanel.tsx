@@ -41,7 +41,7 @@ import { useCallThinkingSound } from '@/hooks/useCallThinkingSound';
 import { useCallSoundsStore } from '@/stores/callSoundsStore';
 import { openSessionPanel } from '@/lib/liveSession';
 import { isPopoutWindow } from '@/lib/windowRole';
-import { formatDuration } from '../../../mobile/shell/src/voiceCall';
+import { formatDuration, LINE_DOWN_NOTICE } from '../../../mobile/shell/src/voiceCall';
 import BotLogo from '@/components/ui/BotLogo';
 import { useSessionStore } from '@/stores/sessionStore';
 import { detectAgentKind } from '@/lib/cliDetect';
@@ -116,6 +116,8 @@ export default function DesktopCallPanel() {
   const message = useVoiceCallStore((s) => s.message);
   const muted = useVoiceCallStore((s) => s.muted);
   const paused = useVoiceCallStore((s) => s.paused);
+  const lineDown = useVoiceCallStore((s) => s.lineDown);
+  const unsent = useVoiceCallStore((s) => s.unsent);
   const panelClosed = useVoiceCallStore((s) => s.panelClosed);
   const startedAt = useVoiceCallStore((s) => s.startedAt);
   const lines = useVoiceCallStore((s) => s.lines);
@@ -139,13 +141,14 @@ export default function DesktopCallPanel() {
   const over = phase === 'ended' || phase === 'failed';
   // Closed after the call ended: the CALL tab still holds the transcript.
   if (over && panelClosed) return null;
-  const status = callStatusText({ phase, muted, paused, startedAt, sessionState, now });
+  const status = callStatusText({ phase, muted, paused, lineDown, startedAt, sessionState, now });
   // A pop-out window has no session tabs, so no CALL tab to open; nor has a Call AASC (no session, Dec 9 2026).
   const sessionId = target.sessionId;
   const canOpenTranscript = !transcriptShown && !isPopoutWindow() && sessionId !== null;
   const latest = transcriptShown ? undefined : lines[lines.length - 1];
+  const reconnecting = live && lineDown && !paused;
   const addsLine = addedSummary(added);
-  const thinking = callThinking({ phase, muted, paused, sessionState });
+  const thinking = callThinking({ phase, muted, paused, lineDown, sessionState });
 
   if (minimized && !over) {
     return createPortal(
@@ -183,13 +186,16 @@ export default function DesktopCallPanel() {
       {/* Not a live region while live: the clock changes every second. */}
       {/* A failure with a reason says only the reason: one message for one state. */}
       {!(phase === 'failed' && message) && (
-        <p className={styles.status} aria-live={over ? 'polite' : undefined} data-live={live || undefined} data-muted={(live && (muted || paused)) || undefined} data-thinking={thinking || undefined}>
+        <p className={styles.status} aria-live={over ? 'polite' : undefined} data-live={live || undefined} data-muted={(live && (muted || paused)) || undefined} data-reconnecting={reconnecting || undefined} data-thinking={thinking || undefined}>
           {status}
           {thinking && <span className={styles.dots} aria-hidden="true"><span /><span /><span /></span>}
         </p>
       )}
       {message && <p className={styles.message} role="alert">{message}</p>}
-      {live && lines.length === 0 && !transcriptShown && <p className={styles.hint}>Talk now. What you ask goes to this session, as if you typed it.</p>}
+      {/* The CALL tab says it too, so only one of them does. */}
+      {reconnecting && !transcriptShown && <p className={styles.hint} role="status">{LINE_DOWN_NOTICE}</p>}
+      {live && unsent && !transcriptShown && <p className={styles.line} role="status"><span className={styles.text}>Not sent yet: {unsent}</span></p>}
+      {live && lines.length === 0 && !transcriptShown && !reconnecting && <p className={styles.hint}>Talk now. What you ask goes to this session, as if you typed it.</p>}
       {latest && (
         <p className={styles.line} data-role={latest.role} aria-label="Latest line">
           <span className={styles.who}>

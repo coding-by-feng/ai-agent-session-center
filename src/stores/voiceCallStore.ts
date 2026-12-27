@@ -16,7 +16,7 @@
 import { create } from 'zustand';
 import { createCallAudio, browserAudioEnv, CallAudioError, type CallAudioLine, type AudioEnv } from '../../mobile/shell/src/voiceAudio';
 import {
-  addCentralReplies, addTranscript, callEventEffect, requestCall, requestEnd, requestProgress, CALL_MESSAGES,
+  addCentralReplies, addTranscript, callEventEffect, endedMessage, requestCall, requestEnd, requestProgress, CALL_MESSAGES,
   type CentralState,
 } from '../../mobile/shell/src/voiceCall';
 import type { HttpRequester } from '../../mobile/shell/src/http';
@@ -79,6 +79,10 @@ export interface DesktopCall {
   message: string | null;
   muted: boolean;
   paused: boolean;
+  /** The server's line to Google is down and coming back (Dec 27 2026): nothing said is heard yet. */
+  lineDown?: boolean;
+  /** What was said that the called session has not got yet (Dec 27 2026). */
+  unsent?: string;
   /** When it was paused, on this page's clock; null while live. */
   pausedAt: number | null;
   startedAt: number | null;
@@ -128,6 +132,8 @@ interface MirrorFields {
   message: string | null;
   muted: boolean;
   paused: boolean;
+  lineDown: boolean;
+  unsent: string;
   panelClosed: boolean;
   startedAt: number | null;
   lines: readonly DesktopCallLine[];
@@ -136,14 +142,14 @@ interface MirrorFields {
 }
 
 const EMPTY_MIRROR: MirrorFields = {
-  phase: 'idle', target: null, callId: null, message: null, muted: false, paused: false, panelClosed: false,
+  phase: 'idle', target: null, callId: null, message: null, muted: false, paused: false, lineDown: false, unsent: '', panelClosed: false,
   startedAt: null, lines: [], sessionState: null, added: [],
 };
 
 function mirrorOf(call: DesktopCall | undefined): MirrorFields {
   if (!call) return EMPTY_MIRROR;
-  const { phase, target, callId, message, muted, paused, panelClosed, startedAt, lines, sessionState, added } = call;
-  return { phase, target, callId, message, muted, paused, panelClosed, startedAt, lines, sessionState, added };
+  const { phase, target, callId, message, muted, paused, lineDown = false, unsent = '', panelClosed, startedAt, lines, sessionState, added } = call;
+  return { phase, target, callId, message, muted, paused, lineDown, unsent, panelClosed, startedAt, lines, sessionState, added };
 }
 
 interface VoiceCallState extends MirrorFields {
@@ -393,6 +399,7 @@ export const useVoiceCallStore = create<VoiceCallState>((set, get) => {
       patch(key, {
         lines: stampLines(c.lines, added.lines, env.now()),
         sessionState: progress.central?.state ?? null,
+        unsent: progress.unsent,
         ...(changed ? { added: synced.added } : {}),
       });
       // A spoken "pause the call" (Dec 15 2026): pause here at once; the Mac pauses its side itself a moment later,
@@ -418,7 +425,7 @@ export const useVoiceCallStore = create<VoiceCallState>((set, get) => {
   const newCall = (target: CallTarget, p: Partial<DesktopCall>): DesktopCall => {
     keySeq += 1;
     return {
-      key: `call-${keySeq}`, callId: null, target, phase: 'starting', message: null, muted: false, paused: false, pausedAt: null,
+      key: `call-${keySeq}`, callId: null, target, phase: 'starting', message: null, muted: false, paused: false, lineDown: false, pausedAt: null,
       startedAt: null, lines: [], sessionState: null, waiting: null, centralId: null, added: [], endedAt: null,
       panelClosed: false, changedAt: env.now(), ...p,
     };
@@ -467,7 +474,9 @@ export const useVoiceCallStore = create<VoiceCallState>((set, get) => {
       if (effect?.kind === 'transcript') {
         patch(key, { lines: stampLines(c.lines, addTranscript(c.lines, effect.role, effect.delta, DESKTOP_TRANSCRIPT_LINES), env.now()) });
       } else if (effect?.kind === 'closed') {
-        finish(key, 'ended', effect.reason === 'expired' ? 'The call reached its time limit.' : null, false);
+        finish(key, 'ended', endedMessage(effect.reason), false);
+      } else if (effect?.kind === 'line') {
+        patch(key, { lineDown: !effect.up });
       }
     });
     audio.onDropped(() => { if (alive(key, my)) finish(key, 'failed', DESKTOP_MESSAGES.dropped, true); });

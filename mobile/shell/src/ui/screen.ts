@@ -99,6 +99,10 @@ export type Screen =
       paused: boolean;
       /** The phone's microphone gives no sound though the call should hear it (iOS, Dec 27 2026). */
       micSilent?: boolean;
+      /** The Mac's line to Google is down and coming back (Dec 27 2026): nothing said is heard yet. */
+      lineDown?: boolean;
+      /** What was said on a session call that has not reached the session yet (Dec 27 2026). */
+      unsent?: string;
       /** Collapsed to the compact bar (clock, Pause, Mute, End); the transcript is hidden. */
       minimized: boolean;
       lines: CallTranscriptLine[];
