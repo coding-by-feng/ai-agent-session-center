@@ -69,6 +69,7 @@ let routes: Record<string, () => Response | Promise<Response>>;
 let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
+  localStorage.clear();
   routes = {
     '/api/phone-resources/library': () => reply(LIBRARY),
     '/api/phone-resources/projects': () => reply(PROJECTS),
@@ -267,5 +268,48 @@ describe('a Library resource', () => {
   it('one the Mac doesn’t have, or doesn’t share, says so', async () => {
     render(<ResourceItemScreen id={ID(99)} />);
     expect(await screen.findByText('This resource isn’t here')).toBeTruthy();
+  });
+});
+
+describe('Library: the last list shows at once (Dec 27 2026)', () => {
+  const LIB = '/api/phone-resources/library';
+  const never = () => new Promise<Response>(() => {});
+  const visitOnce = async () => {
+    const first = render(<ResourcesScreen tab="library" />);
+    await screen.findByText('tdd');
+    first.unmount();
+  };
+
+  it('shows it before the Mac answers, then the new one', async () => {
+    await visitOnce();
+    let answer: (r: Response) => void = () => {};
+    routes[LIB] = () => new Promise<Response>((resolve) => { answer = resolve; });
+    render(<ResourcesScreen tab="library" />);
+    expect(screen.getByText('tdd')).toBeInTheDocument();
+    expect(screen.queryByText('Loading the Library…')).toBeNull();
+    answer(reply({ ...LIBRARY, resources: [summary(9, { name: 'brand-new' })] }));
+    expect(await screen.findByText('brand-new')).toBeInTheDocument();
+    expect(screen.queryByText('tdd')).toBeNull();
+  });
+
+  it('stays while the Mac is scanning', async () => {
+    await visitOnce();
+    routes[LIB] = () => reply({ state: 'scanning', scannedAt: null, resources: [], projects: [], usage: null });
+    render(<ResourcesScreen tab="library" />);
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([u]) => u === LIB)).toHaveLength(2));
+    expect(screen.getByText('tdd')).toBeInTheDocument();
+    expect(screen.queryByText(/is scanning its resources/)).toBeNull();
+  });
+
+  it('goes once the Mac refuses it, here and on the next visit', async () => {
+    await visitOnce();
+    routes[LIB] = () => reply({ error: 'Not found' }, 404);
+    const second = render(<ResourcesScreen tab="library" />);
+    expect(await screen.findByText('Couldn’t load the Library')).toBeInTheDocument();
+    expect(screen.queryByText('tdd')).toBeNull();
+    second.unmount();
+    routes[LIB] = never;
+    render(<ResourcesScreen tab="library" />);
+    expect(screen.getByText('Loading the Library…')).toBeInTheDocument();
   });
 });

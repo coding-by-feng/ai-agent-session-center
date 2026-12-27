@@ -182,6 +182,11 @@ export function fetchPhoneSkillNotes(now = Date.now()): Promise<SkillNotes> {
   return request;
 }
 
+/** The last answer, however old, so favourites don't come in after the list; `{}` before the first. */
+export function lastPhoneSkillNotes(): SkillNotes {
+  return cache?.notes ?? {};
+}
+
 /** Forget the cached answer: a note was just changed (and tests). */
 export function resetPhoneSkillNotesCache(): void {
   cache = null;

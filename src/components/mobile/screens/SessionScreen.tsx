@@ -42,6 +42,7 @@ import ConnectionBanner from './ConnectionBanner';
 import RestartBanner from './RestartBanner';
 import ChatView from '../chat/ChatView';
 import ChangesView, { ChangesBadge } from '../chat/ChangesView';
+import { useWarmCommands } from '../usePhoneCommandIndex';
 import { useSessionChangesTotal } from '@/stores/changesStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { useNotesStore } from '@/stores/notesStore';
@@ -154,6 +155,12 @@ function useChatUnderTerminal(sessionId: string, terminalScreen: boolean): void 
   }, [isTop, terminalScreen, sessionId]);
 }
 
+/** The commands and skills are on the phone before the first "/" (Dec 27 2026). */
+function useCommandsBeforeTheyAreTyped(session: Session): void {
+  const { isTop } = useScreenSlot();
+  useWarmCommands(detectCli(session), session.projectPath, isTop);
+}
+
 /** A file path tapped in the terminal opens in the Project tab, whose browser takes the request. */
 function useFileLinksToProject(session: Session, hasChat: boolean, onTerminal: boolean): void {
   const { isTop } = useScreenSlot();
@@ -226,6 +233,7 @@ function SessionFrame({ session, segment }: { session: Session; segment: Session
   const needsYou = session.status === 'approval' || session.status === 'input';
   const segments = useSegments(sessionId, hasChat);
   useChatUnderTerminal(sessionId, terminalScreen);
+  useCommandsBeforeTheyAreTyped(session);
   useFileLinksToProject(session, hasChat, shown === 'terminal');
 
   const others = useMemo(

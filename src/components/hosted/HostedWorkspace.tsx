@@ -1,3 +1,4 @@
+import { clearLists } from '@/lib/phoneListCache';
 import { useHostedControls } from './HostedConnectionMenu';
 import { useContinuationState, flushWorkspaceContinuation } from '@/hooks/useWorkspaceContinuation';
 import { handleHostedSwitch, checkHostedEdition } from '@/lib/hostedSwitch';
@@ -191,6 +192,7 @@ export default function HostedWorkspace({ needsLogin }: { needsLogin: boolean })
       })
         .then((response) => {
           if (!response.ok) throw new Error('Sign out failed');
+          clearLists();
           window.parent.postMessage({ type: 'aasc:hosted-logged-out' }, parent);
           window.location.replace('/');
         })

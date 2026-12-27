@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { isNativeMobileApp } from '@/lib/platform';
+import { clearLists, signedOut } from '@/lib/phoneListCache';
 import { markPasswordSignIn, signInWithPasskey } from '@/lib/passkeyClient';
 import { canWindowSignIn, windowSignIn } from '@/lib/windowSignIn';
 import { useWsStore } from '@/stores/wsStore';
@@ -135,7 +136,10 @@ async function doRefreshToken(): Promise<number | null> {
       },
     });
     const data = await res.json();
-    if (!res.ok || !data.success) return null;
+    if (!res.ok || !data.success) {
+      if (res.status === 401 || res.status === 403) signedOut();
+      return null;
+    }
     // Tolerated, not required — see above.
     if (data.token) storeToken(data.token);
     return count(data.expiresIn) ?? 3600;
@@ -254,6 +258,8 @@ export function useAuth(): UseAuthReturn {
         useWsStore.getState().client?.connect();
         return;
       }
+      // The lists kept on this device go too (not in the phone app, and not when the Mac can't be reached).
+      signedOut();
       clearToken();
       setState({ token: null, loading: false, needsLogin: true });
     }
@@ -329,6 +335,7 @@ export function useAuth(): UseAuthReturn {
   const logout = useCallback(() => {
     if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
     clearToken();
+    clearLists();
     // Also tell server to clear the cookie
     fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
     setState({ token: null, loading: false, needsLogin: true });

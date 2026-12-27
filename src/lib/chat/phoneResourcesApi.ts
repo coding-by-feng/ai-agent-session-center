@@ -9,12 +9,16 @@
  *
  * Every answer is checked before it is drawn; a failure is a `CloudFetchError` whose words the
  * screen shows (`useCloudRead` keeps the last answer on screen). Nothing here writes yet.
+ *
+ * Dec 27 2026: the Library's last answer is kept on the phone (phoneLibraryCache.ts) and shown while it is read again.
  */
 import { z } from 'zod';
 import { RESOURCE_TYPES } from '@/types/resources';
 import { CheckoutStateSchema, GithubAccountsSchema } from '@/types/cloudProjects';
 import type { PhoneLibrary, PhoneProjects, PhoneResourceDetail, PhoneResourceFile } from '@/types/phoneResources';
+import { listsEpoch, signedOut } from '@/lib/phoneListCache';
 import { CloudFetchError } from './cloudBrowseApi';
+import { dropPhoneLibrary, keepPhoneLibrary, keptPhoneLibrary } from './phoneLibraryCache';
 
 const UNSUPPORTED = 'Your Mac’s AASC can’t show Resources on a phone yet. Update AASC on your Mac.';
 const CHANGED = 'This changed on your Mac since the list was read. Pull to refresh, then open it again.';
@@ -128,6 +132,8 @@ const ProjectsSchema = z.object({
 /** One project of the list, as checked here (the action calls check theirs against it). */
 export const PhoneProjectSchema = ProjectsSchema.shape.projects.element;
 
+const refusedError = (err: CloudFetchError): CloudFetchError => Object.assign(err, { refused: true });
+
 /**
  * One GET, checked. `item`: a resource or one of its files, where a 404 means "no such item here"
  * (not an older Mac), a 409 that it changed since the scan, and a 400 a file the Mac won't show.
@@ -140,7 +146,8 @@ async function getJson<T>(path: string, schema: z.ZodType<T>, signal?: AbortSign
     if (signal?.aborted) throw err;
     throw new CloudFetchError('unreachable');
   }
-  if (res.status === 404) throw item ? new CloudFetchError('missing') : new CloudFetchError('unsupported', null, UNSUPPORTED);
+  if (res.status === 401 ? signedOut() : res.status === 403) throw refusedError(new CloudFetchError('unreachable'));
+  if (res.status === 404) throw item ? new CloudFetchError('missing') : refusedError(new CloudFetchError('unsupported', null, UNSUPPORTED));
   if (item && res.status === 409) throw new CloudFetchError('missing', null, CHANGED);
   if (item && res.status === 400) throw new CloudFetchError('invalid', null, REFUSED);
   if (res.status === 429) throw new CloudFetchError('busy');
@@ -155,6 +162,26 @@ const refreshQuery = (refresh?: boolean) => (refresh ? '?refresh=1' : '');
 export function fetchPhoneLibrary(signal?: AbortSignal): Promise<PhoneLibrary> {
   // Checked for what the phone draws; the rest of each summary passes through as the Mac sent it.
   return getJson('/api/phone-resources/library', LibrarySchema, signal) as unknown as Promise<PhoneLibrary>;
+}
+
+/**
+ * The Library now, kept for next time. While the Mac is still scanning (just after AASC started) its answer is empty:
+ * the kept list stays, marked as scanning. A refusal drops the kept one.
+ */
+export async function refreshPhoneLibrary(signal?: AbortSignal): Promise<PhoneLibrary> {
+  const asked = listsEpoch();
+  try {
+    const library = await fetchPhoneLibrary(signal);
+    if (library.resources.length === 0 && (library.state === 'scanning' || library.state === 'idle')) {
+      const kept = keptPhoneLibrary();
+      return kept ? { ...kept, state: library.state } : library;
+    }
+    if (library.state === 'ready') keepPhoneLibrary(library, asked);
+    return library;
+  } catch (err) {
+    if (err instanceof CloudFetchError && err.refused) dropPhoneLibrary();
+    throw err;
+  }
 }
 
 export function fetchPhoneResource(id: string, signal?: AbortSignal): Promise<PhoneResourceDetail> {

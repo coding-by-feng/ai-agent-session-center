@@ -3,6 +3,7 @@
  * mount, refreshes on demand (pull to refresh, the Refresh button), and keeps
  * the last answer on screen when a refresh fails, so a failure never blanks
  * what the phone already shows. `read` must be stable (useCallback).
+ * `kept` (Dec 27 2026): the last answer kept on the phone, shown until the first one arrives; a refusal clears it.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CloudFetchError } from '@/lib/chat/cloudBrowseApi';
@@ -21,8 +22,16 @@ type Reader<T> = (options: { refresh: boolean; signal: AbortSignal }) => Promise
 const asFetchError = (err: unknown): CloudFetchError =>
   err instanceof CloudFetchError ? err : new CloudFetchError('unreachable');
 
-export function useCloudRead<T>(read: Reader<T>): CloudRead<T> {
-  const [state, setState] = useState<Omit<CloudRead<T>, 'refresh'>>({ data: null, error: null, loaded: false });
+/** After a failure: what was on screen stays, unless the Mac refused it. */
+const failedWith = <T,>(was: Omit<CloudRead<T>, 'refresh'>, error: CloudFetchError, keeps: boolean) =>
+  ({ data: keeps && error.refused ? null : was.data, error, loaded: true });
+
+export function useCloudRead<T>(read: Reader<T>, kept?: () => T | null): CloudRead<T> {
+  const [state, setState] = useState<Omit<CloudRead<T>, 'refresh'>>(() => {
+    const data = kept?.() ?? null;
+    return { data, error: null, loaded: data !== null };
+  });
+  const keeps = kept !== undefined;
   /** Aborted when the screen goes away, so a late answer never lands. */
   const alive = useRef<AbortController | null>(null);
 
@@ -31,9 +40,9 @@ export function useCloudRead<T>(read: Reader<T>): CloudRead<T> {
     alive.current = controller;
     read({ refresh: false, signal: controller.signal })
       .then((data) => { if (!controller.signal.aborted) setState({ data, error: null, loaded: true }); })
-      .catch((err: unknown) => { if (!controller.signal.aborted) setState((s) => ({ ...s, error: asFetchError(err), loaded: true })); });
+      .catch((err: unknown) => { if (!controller.signal.aborted) setState((s) => failedWith(s, asFetchError(err), keeps)); });
     return () => controller.abort();
-  }, [read]);
+  }, [read, keeps]);
 
   const refresh = useCallback(async () => {
     const signal = alive.current?.signal;
@@ -42,9 +51,9 @@ export function useCloudRead<T>(read: Reader<T>): CloudRead<T> {
       const data = await read({ refresh: true, signal });
       if (!signal.aborted) setState({ data, error: null, loaded: true });
     } catch (err) {
-      if (!signal.aborted) setState((s) => ({ ...s, error: asFetchError(err), loaded: true }));
+      if (!signal.aborted) setState((s) => failedWith(s, asFetchError(err), keeps));
     }
-  }, [read]);
+  }, [read, keeps]);
 
   return { ...state, refresh };
 }

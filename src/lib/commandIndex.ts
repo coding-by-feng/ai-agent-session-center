@@ -25,22 +25,35 @@ export interface CommandEntry {
 
 const TTL_MS = 30_000;
 const cache = new Map<string, { ts: number; entries: CommandEntry[] }>();
-const inflight = new Map<string, Promise<CommandEntry[]>>();
+type OnRefused = (status: number) => void;
+/** `refused`: everyone waiting on that request, so each hears of a refusal, not only the one who started it. */
+const inflight = new Map<string, { promise: Promise<CommandEntry[]>; refused: Set<OnRefused> }>();
 
 function cacheKey(cli: string, projectPath: string | null | undefined): string {
   return `${cli}|${projectPath ?? ''}`;
 }
 
-/** Fetch the full command index for a CLI scoped to an optional project root. */
+/** The Mac turned this device away (signed out, or a project it may not see), as opposed to not answering. */
+const REFUSED = new Set([401, 403, 404]);
+
+/**
+ * Fetch the full command index for a CLI scoped to an optional project root. Any failure answers `[]`; `onRefused`
+ * hears of one where the Mac refused the list (phoneCommands.ts drops its kept copy).
+ */
 export async function fetchCommandIndex(
   cli: 'claude' | 'codex',
   projectPath: string | null | undefined,
+  onRefused?: OnRefused,
 ): Promise<CommandEntry[]> {
   const key = cacheKey(cli, projectPath);
   const hit = cache.get(key);
   if (hit && Date.now() - hit.ts < TTL_MS) return hit.entries;
   const existing = inflight.get(key);
-  if (existing) return existing;
+  if (existing) {
+    if (onRefused) existing.refused.add(onRefused);
+    return existing.promise;
+  }
+  const refused = new Set<OnRefused>(onRefused ? [onRefused] : []);
 
   const params = new URLSearchParams({ cli });
   if (projectPath) params.set('projectPath', projectPath);
@@ -49,6 +62,7 @@ export async function fetchCommandIndex(
   // "fetch failed transiently" (do NOT cache — retry on the next call).
   const promise = fetch(`/api/commands?${params.toString()}`)
     .then(async (res) => {
+      if (REFUSED.has(res.status)) refused.forEach((tell) => tell(res.status));
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as { entries?: CommandEntry[]; usage?: unknown };
       return withUses(data.entries ?? [], data.usage);
@@ -67,7 +81,7 @@ export async function fetchCommandIndex(
       },
     );
 
-  inflight.set(key, promise);
+  inflight.set(key, { promise, refused });
   return promise;
 }
 
@@ -89,7 +103,7 @@ export async function fetchRemoteCommandIndex(
   const hit = cache.get(key);
   if (hit && Date.now() - hit.ts < TTL_MS) return hit.entries;
   const existing = inflight.get(key);
-  if (existing) return existing;
+  if (existing) return existing.promise;
   const promise = load()
     .then((catalog) => {
       inflight.delete(key);
@@ -101,7 +115,7 @@ export async function fetchRemoteCommandIndex(
       inflight.delete(key);
       return [] as CommandEntry[];
     });
-  inflight.set(key, promise);
+  inflight.set(key, { promise, refused: new Set() });
   return promise;
 }
 

@@ -15,7 +15,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Banner, Button, Chip, EmptyState, ListRow, ListSection } from '../../kit';
 import { usePhoneNavStore } from '@/stores/phoneNavStore';
-import { fetchPhoneLibrary } from '@/lib/chat/phoneResourcesApi';
+import { keptPhoneLibrary } from '@/lib/chat/phoneLibraryCache';
+import { refreshPhoneLibrary } from '@/lib/chat/phoneResourcesApi';
 import { resourceItemPath } from '@/lib/chat/phoneRoutes';
 import { resourceMeta, rowUses, usageScopeNote, type PhoneProjectRef } from '@/lib/chat/phoneResourcesModel';
 import { DEFAULT_FILTERS, RESOURCE_TYPE_LABELS, countByType, emptyStateMessage, filterResources, type ResourceFilters } from '@/lib/resourceFilters';
@@ -29,7 +30,7 @@ import { usePhoneSkillNotes } from './usePhoneSkillNotes';
 import SyncNowRow from './SyncNowRow';
 import styles from '@/styles/modules/mobile/Resources.module.css';
 
-const readLibrary = ({ signal }: { refresh: boolean; signal: AbortSignal }) => fetchPhoneLibrary(signal);
+const readLibrary = ({ signal }: { refresh: boolean; signal: AbortSignal }) => refreshPhoneLibrary(signal);
 
 /** While the Mac scans, the list is read again this often. */
 const SCAN_POLL_MS = 2000;
@@ -65,7 +66,7 @@ function saveView(view: LibraryView): void {
 
 export default function LibraryPanel({ register }: { register: RegisterRefresh }) {
   const push = usePhoneNavStore((s) => s.push);
-  const read = useCloudRead<PhoneLibrary>(readLibrary);
+  const read = useCloudRead<PhoneLibrary>(readLibrary, keptPhoneLibrary);
   const notes = usePhoneSkillNotes();
   const [view, setView] = useState<LibraryView>(readView);
   const update = (patch: Partial<LibraryView>) => setView((v) => ({ ...v, ...patch }));

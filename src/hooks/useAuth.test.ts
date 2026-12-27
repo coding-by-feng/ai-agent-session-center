@@ -436,4 +436,32 @@ describe('useAuth — the desktop app window signs itself in (Dec 24 2026)', () 
     expect(windowCalls.every((k) => k === KEY)).toBe(true);
     expect(result.current.needsLogin).toBe(false);
   });
+
+  it('takes the lists kept on this device with it when the Mac signs it out (4001)', async () => {
+    const { renderHook, act } = await import('@testing-library/react');
+    const { useAuth } = await import('./useAuth');
+    const { readList, saveList } = await import('@/lib/phoneListCache');
+    vi.stubGlobal('fetch', server({ status: { passwordRequired: true, authenticated: true }, window: 401 }));
+    const { result } = renderHook(() => useAuth());
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    saveList('commands.claude|/p', ['rar']);
+    await act(async () => { document.dispatchEvent(new CustomEvent('ws-auth-failed')); await vi.advanceTimersByTimeAsync(0); });
+    expect(result.current.needsLogin).toBe(true);
+    expect(readList('commands.claude|/p', (v) => v)).toBeNull();
+  });
+
+  it('keeps them when the sign-in can’t be renewed because the Mac can’t be reached', async () => {
+    const { renderHook, act } = await import('@testing-library/react');
+    const { useAuth } = await import('./useAuth');
+    const { readList, saveList } = await import('@/lib/phoneListCache');
+    vi.stubGlobal('fetch', server({ status: { passwordRequired: true, authenticated: true }, window: 401 }));
+    renderHook(() => useAuth());
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    saveList('commands.claude|/p', ['rar']);
+    const offline = vi.fn(async () => { throw new TypeError('Load failed'); });
+    vi.stubGlobal('fetch', offline);
+    await act(async () => { await vi.advanceTimersByTimeAsync(3600 * 1000); });
+    expect(offline).toHaveBeenCalled();
+    expect(readList('commands.claude|/p', (v) => v)).toEqual(['rar']);
+  });
 });

@@ -77,6 +77,8 @@ export const CLOUD_FETCH_SHORT: Record<CloudFetchProblem, string> = {
 };
 
 export class CloudFetchError extends Error {
+  /** The Mac turned this device away (401, 403, 404), so a copy kept on the phone goes too (useCloudRead `kept`). */
+  refused = false;
   /** `words` replaces the problem's own words where a screen needs its own (More → Resources). */
   constructor(readonly problem: CloudFetchProblem, readonly retryAfter: number | null = null, words?: string) {
     super(words ?? CLOUD_FETCH_WORDS[problem]);

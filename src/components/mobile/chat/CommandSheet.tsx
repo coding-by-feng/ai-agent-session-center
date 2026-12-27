@@ -12,11 +12,10 @@
  * skills together, `mostUsed`); each group below is ordered by the Mac's counts
  * (`filterAndGroup`), and a used row says how often. No counts: today's A–Z list.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { EmptyState, ListRow, ListSection, Sheet } from '../kit';
 import {
   entryToken,
-  fetchCommandIndex,
   filterAndGroup,
   mostUsed,
   type CommandEntry,
@@ -24,6 +23,7 @@ import {
 } from '@/lib/commandIndex';
 import { pickerSheetFor } from '@/lib/chat/composerAction';
 import { plural } from '@/lib/chat/chatFormat';
+import { usePhoneCommands } from '../usePhoneCommandIndex';
 import { SearchIcon } from './chatIcons';
 import styles from '@/styles/modules/mobile/ComposerSheets.module.css';
 
@@ -43,8 +43,6 @@ const MOST_USED_LIMIT = 8;
 
 type Section = { key: string; header: string; entries: CommandEntry[] };
 
-type Load = { key: string; entries: CommandEntry[] | null; failed: boolean };
-
 export default function CommandSheet({ open, onClose, cli, projectPath, initialQuery = '', onPick }: CommandSheetProps) {
   const [query, setQuery] = useState(initialQuery);
   const [wasOpen, setWasOpen] = useState(open);
@@ -52,21 +50,9 @@ export default function CommandSheet({ open, onClose, cli, projectPath, initialQ
     setWasOpen(open);
     if (open) setQuery(initialQuery);
   }
-  const key = `${cli}|${projectPath ?? ''}`;
-  const [load, setLoad] = useState<Load>({ key: '', entries: null, failed: false });
-
-  useEffect(() => {
-    if (!open) return undefined;
-    let live = true;
-    void fetchCommandIndex(cli, projectPath).then((entries) => {
-      if (live) setLoad({ key, entries, failed: entries.length === 0 });
-    });
-    return () => { live = false; };
-  }, [open, cli, projectPath, key]);
-
-  const entries = load.key === key ? load.entries : null;
+  // The last list shows at once and the Mac's replaces it (Dec 27 2026).
+  const { entries, loading, failed } = usePhoneCommands(cli, projectPath, open);
   const sections = useMemo<Section[]>(() => {
-    if (!entries) return [];
     const q = query.trim().replace(/^[/$]/, '');
     const byDescription = (kind: 'command' | 'skill') => entries.filter(
       (e) => e.kind === kind && q && e.description.toLowerCase().includes(q.toLowerCase()),
@@ -108,9 +94,9 @@ export default function CommandSheet({ open, onClose, cli, projectPath, initialQ
           enterKeyHint="search"
         />
       </label>
-      {!entries ? (
+      {loading ? (
         <EmptyState live title="Loading commands…" />
-      ) : load.failed ? (
+      ) : failed ? (
         <EmptyState title="No commands" message="Your Mac didn’t list any for this session. Check the connection and try again." />
       ) : sections.length === 0 ? (
         <EmptyState title="Nothing matches" message={`No command or skill has “${query.trim()}” in it.`} />
