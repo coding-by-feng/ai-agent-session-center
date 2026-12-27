@@ -1,8 +1,10 @@
 // Dec 17 2026: since each computer's page stays loaded in its own view (Dec 16), a chip's tap no longer unloads the
 // page that holds it. "Opening X…" used to stay forever and every chip went dead. It now comes back on its own.
+// Dec 27 2026: this page isn't told that another computer's view covered it (no visibilitychange), so it can't know
+// whether the computer opened. It used to say "X didn't open" after 8 s about a computer that had opened.
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import DeviceSwitcher, { OPEN_WAIT_MS, OPEN_FAILED_MS } from './DeviceSwitcher';
+import DeviceSwitcher, { OPENING_LABEL_MS } from './DeviceSwitcher';
 import type { ShellComputer } from '@/lib/chat/shellComputers';
 
 vi.mock('@/lib/chat/shellComputers', () => ({
@@ -46,14 +48,27 @@ describe('DeviceSwitcher: a chip never stays on "Opening…"', () => {
     expect(chip('Macmini')).toHaveTextContent(/^Macmini$/);
   });
 
-  it('says it did not open when nothing happened, then lets go', () => {
+  it('goes back to the name by itself with no signal from the page, and never says it did not open', () => {
+    const { container } = render(<DeviceSwitcher computers={computers} />);
+    fireEvent.click(chip('Macmini'));
+    act(() => { vi.advanceTimersByTime(OPENING_LABEL_MS - 1); });
+    expect(chip('Macmini')).toHaveTextContent('Opening Macmini…');
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(chip('Macmini')).toHaveTextContent(/^Macmini$/);
+    expect(chip('Macmini')).not.toHaveAttribute('aria-busy');
+    for (let s = 0; s < 20; s += 1) {
+      act(() => { vi.advanceTimersByTime(1_000); });
+      expect(container.textContent).not.toMatch(/open/i);
+    }
+  });
+
+  it('can be tapped again once the label is gone', () => {
     render(<DeviceSwitcher computers={computers} />);
     fireEvent.click(chip('Macmini'));
-    act(() => { vi.advanceTimersByTime(OPEN_WAIT_MS); });
-    expect(chip('Macmini')).toHaveTextContent('Macmini didn’t open');
-    expect(screen.getByRole('status')).toHaveTextContent('Macmini didn’t open');
-    act(() => { vi.advanceTimersByTime(OPEN_FAILED_MS); });
-    expect(chip('Macmini')).toHaveTextContent(/^Macmini$/);
+    act(() => { vi.advanceTimersByTime(OPENING_LABEL_MS); });
+    fireEvent.click(chip('Macmini'));
+    expect(assign).toHaveBeenCalledTimes(2);
+    expect(chip('Macmini')).toHaveTextContent('Opening Macmini…');
   });
 
   it('keeps the other chips working while one is opening', () => {

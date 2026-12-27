@@ -11,12 +11,12 @@ import { useMoreToTheRight } from '@/hooks/useMoreToTheRight';
 import styles from '@/styles/modules/mobile/DeviceSwitcher.module.css';
 
 /**
- * Dec 17 2026: since each computer's page stays loaded in its own view (Dec 16), a tap no longer unloads this page, so
- * "Opening X…" must let go by itself: when the page is shown again, or after OPEN_WAIT_MS with nothing having happened
- * (then "X didn't open" for OPEN_FAILED_MS). Before, it stayed forever and every chip ignored taps.
+ * How long a tapped chip says "Opening X…". Since each computer's page stays loaded in its own view (Dec 16 2026), a
+ * tap doesn't unload this page, and iOS doesn't tell it that another view covered it (no visibilitychange, checked Dec
+ * 27 2026). So this page can't know whether X opened: the label only answers the tap, then lets go. It used to say
+ * "X didn't open" after 8 s about a computer that had opened. When X can't be reached, the app shows its own screen.
  */
-export const OPEN_WAIT_MS = 8_000;
-export const OPEN_FAILED_MS = 4_000;
+export const OPENING_LABEL_MS = 2_000;
 
 export interface DeviceSwitcherProps {
   computers: readonly ShellComputer[];
@@ -25,16 +25,12 @@ export interface DeviceSwitcherProps {
 export default function DeviceSwitcher({ computers }: DeviceSwitcherProps) {
   const connected = useWsStore((s) => s.connected);
   const [leaving, setLeaving] = useState<string | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
 
-  // Shown again (back from another computer's view, or the switch never left): the chip lets go.
+  // After a moment, or when the page is shown again: the chip lets go.
   useEffect(() => {
     if (leaving === null) return undefined;
     const back = () => { if (document.visibilityState === 'visible') setLeaving(null); };
-    const gone = window.setTimeout(() => {
-      setFailed(leaving);
-      setLeaving(null);
-    }, OPEN_WAIT_MS);
+    const gone = window.setTimeout(() => setLeaving(null), OPENING_LABEL_MS);
     document.addEventListener('visibilitychange', back);
     window.addEventListener('pageshow', back);
     return () => {
@@ -43,19 +39,12 @@ export default function DeviceSwitcher({ computers }: DeviceSwitcherProps) {
       window.removeEventListener('pageshow', back);
     };
   }, [leaving]);
-
-  useEffect(() => {
-    if (failed === null) return undefined;
-    const t = window.setTimeout(() => setFailed(null), OPEN_FAILED_MS);
-    return () => window.clearTimeout(t);
-  }, [failed]);
   const [rowRef, more] = useMoreToTheRight<HTMLDivElement>();
   const ordered = [...computers.filter((c) => c.current), ...computers.filter((c) => !c.current)];
 
   const open = (c: ShellComputer) => {
     const url = shellOpenComputerUrl(c.id);
     if (!url || leaving === c.id) return;
-    setFailed(null);
     setLeaving(c.id);
     window.location.assign(url);
   };
@@ -85,17 +74,14 @@ export default function DeviceSwitcher({ computers }: DeviceSwitcherProps) {
         >
           <span className={styles.pill}>
             <span className={styles.name}>
-              {leaving === c.id ? `Opening ${c.name}…` : failed === c.id ? `${c.name} didn’t open` : c.name}
+              {leaving === c.id ? `Opening ${c.name}…` : c.name}
             </span>
-            {!!c.needsYou && leaving !== c.id && failed !== c.id && (
+            {!!c.needsYou && leaving !== c.id && (
               <span className={styles.count} aria-hidden="true">{c.needsYou}</span>
             )}
           </span>
         </button>
       )))}
-      <span className={styles.srOnly} role="status" aria-live="polite">
-        {failed === null ? '' : `${computers.find((c) => c.id === failed)?.name ?? 'The computer'} didn’t open`}
-      </span>
     </div>
   );
 }
