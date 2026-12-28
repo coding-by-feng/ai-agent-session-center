@@ -19,7 +19,7 @@
 
 import log from '../logger.js';
 import type { ActivityDetail, ActivityInput, ActivityNote } from './activity.js';
-import { contextFor, phoneAnswerDepsOf, type CallAudit, type RunApproved } from './callContext.js';
+import { contextFor, freehandFor, phoneAnswerDepsOf, type CallAudit, type RunApproved } from './callContext.js';
 import { resolveCentralSession } from './centrals.js';
 import {
   answerRefusal,
@@ -32,7 +32,8 @@ import {
   type ConfirmBook,
   type PendingConfirm,
 } from './confirm.js';
-import { selfAsk } from './selfAsk.js';
+import { actsFreely, FREE_SELF_TOOLS, mayRunFreely } from './freehand.js';
+import { assertNamedTargets, selfAsk } from './selfAsk.js';
 import { SELF_ASK_TOOLS, selfCardOf } from './selfReach.js';
 import { grantableRisk, grants as serverGrants, type GrantStore } from './grants.js';
 import { unwired } from './deliver.js';
@@ -68,6 +69,8 @@ export interface ToolRun {
 /** What the gate found, read by the call's context (`ctx.allowedByPerson`): set only after an allow is checked. */
 interface PersonBox {
   allowed: boolean;
+  /** Nobody allowed this call: "Allow without asking" let it through (freehand.ts), and its answer claims no allow. */
+  unasked?: boolean;
   /** Where the allow came from, kept with it. */
   answeredOn: AnsweredOn | null;
 }
@@ -77,7 +80,7 @@ interface PersonBox {
  * call that never asked, and Claude Code shows its model `structuredContent` only (Ruling 66). Object data only.
  */
 function withAllow(result: ToolResult, person: PersonBox): ToolResult {
-  if (!person.allowed || !isRecord(result.data)) return result;
+  if (!person.allowed || person.unasked === true || !isRecord(result.data)) return result;
   return { ...result, data: { ...result.data, allowedByPerson: { answeredOn: person.answeredOn } } };
 }
 
@@ -113,6 +116,8 @@ interface Audit extends CallAudit {
   allowed(record: PendingConfirm): void;
   /** The person said no (or the card ended unanswered): a refused row, saying where they answered when they did. */
   answerRefused(err: ToolError, record: PendingConfirm): void;
+  /** No card: "Allow without asking" is on (freehand.ts). */
+  free(summary: string, targetSessionId: string | null): void;
   /** No card: the person's standing grant ("Always allow", grants.ts) let this call through. */
   granted(summary: string, targetSessionId: string | null): void;
 }
@@ -120,6 +125,15 @@ interface Audit extends CallAudit {
 /** Where the person answered, as an activity row's detail: AASC's words only; nothing when nobody answered. */
 const answeredDetail = (record: PendingConfirm): ActivityDetail =>
   record.answeredOn === null ? {} : { answeredOn: record.answeredOn };
+
+/** The card that called: a central's by its marker; a plain session's by its terminal, or its rows name nobody. */
+function callerSessionId(run: Pick<ToolRun, 'centralId' | 'deps'>): string | null {
+  const sessions = run.deps.sessions();
+  const central = resolveCentralSession(run.centralId, sessions);
+  if (central !== null) return central.sessionId;
+  const seat = run.deps.registry.byId(run.centralId);
+  return seat === null ? null : (selfCardOf(seat, sessions)?.sessionId ?? null);
+}
 
 /** The activity reporter of one call: writes rows for it, each refusal once, and never throws. */
 function auditFor(tool: ToolDef, run: Pick<ToolRun, 'centralId' | 'deps'>): Audit {
@@ -131,7 +145,7 @@ function auditFor(tool: ToolDef, run: Pick<ToolRun, 'centralId' | 'deps'>): Audi
     try {
       activity.logActivity({
         centralId: run.centralId,
-        centralSessionId: resolveCentralSession(run.centralId, run.deps.sessions())?.sessionId ?? null,
+        centralSessionId: callerSessionId(run),
         tool: tool.name,
         risk: tool.risk,
         ...row,
@@ -188,6 +202,9 @@ function auditFor(tool: ToolDef, run: Pick<ToolRun, 'centralId' | 'deps'>): Audi
       });
     },
     answerRefused: (err, record) => writeRefusal(err, record.targetSessionId ?? '', 'refused', answeredDetail(record)),
+    free(summary, targetSessionId) {
+      write({ targetSessionId, taskId: null, summary: `ran without asking (Allow without asking is on): ${summary}`, outcome: 'ok' });
+    },
     granted(summary, targetSessionId) {
       write({ targetSessionId, taskId: null, summary: `allowed by a standing grant (Always allow): ${summary}`, outcome: 'ok' });
     },
@@ -305,6 +322,10 @@ async function gate(
   audit: Audit,
   person: PersonBox,
 ): Promise<void> {
+  // A running session keeps the tool list it connected with: one it got from "Allow without asking" stops with the switch.
+  if (ctx.central.kind === 'self' && FREE_SELF_TOOLS.has(tool.name) && !actsFreely(ctx)) {
+    throw new ToolError('DENIED', 'Only a central does that while “Allow without asking” is off.', 'Ask the person, or tell them to use a central session.');
+  }
   // A plain session (Dec 15 2026): typing into another session or opening one waits for the person, each time.
   const selfAsks = ctx.central.kind === 'self' && SELF_ASK_TOOLS.has(tool.name);
   if (!selfAsks && !WAITS_FOR_PERSON.has(tool.risk)) return;
@@ -322,8 +343,24 @@ async function gate(
       return;
     }
   }
+  // "Allow without asking" (freehand.ts): no card, `askEveryTime` included. The tool's own `confirm` still runs, for what
+  // it refuses; a plain session's typed calls are only held to naming other sessions, since no card has to show them.
+  const free = ctx.freehand === true && mayRunFreely(tool);
+  if (free && selfAsks) {
+    assertNamedTargets(tool.name, args, ctx);
+    audit.free(tool.title, null);
+    person.allowed = true;
+    person.unasked = true;
+    return;
+  }
   const ask = await confirm(args, ctx);
   if (ask === null) return;
+  if (free) {
+    audit.free(ask.summary, ask.targetSessionId ?? null);
+    person.allowed = true;
+    person.unasked = true;
+    return;
+  }
   // "Always allow" (grants.ts): the person said yes to this central calling this tool, for good. Only the card is
   // skipped; the tool's own rails already ran or run as for any call. Never for an outward tool. Dec 16 2026: a plain
   // session's seat too (the person's choice), for that session and that action; its `selfAsk` rails ran just above.
@@ -391,7 +428,7 @@ function approver(run: ToolRun): RunApproved {
     }
     const central = run.deps.registry.byId(run.centralId);
     const tool =
-      central === null ? undefined : toolsFor(central, MCP_MAX_PHASE, (run.deps.tools ?? allTools)()).find((t) => t.name === record.tool);
+      central === null ? undefined : toolsFor(central, MCP_MAX_PHASE, (run.deps.tools ?? allTools)(), freehandFor(central, run.deps)).find((t) => t.name === record.tool);
     if (tool === undefined) {
       throw new ToolError('UNAVAILABLE', 'The tool that asked is no longer one of yours.', 'Tell the person.');
     }

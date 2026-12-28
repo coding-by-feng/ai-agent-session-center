@@ -56,7 +56,7 @@ export interface SelfReach {
   folder(folder: string): boolean;
 }
 
-/** What `tool` reaches for this seat under `reach`. `ownWorker`: a session this seat opened itself. */
+/** What `tool` reaches for this seat under `reach`. `ownWorker`: a session this seat opened itself. `freehand`: under "Allow without asking". */
 export function selfReachOf(
   central: Pick<CentralRecord, 'kind' | 'scopeRef'>,
   tool: string | undefined,
@@ -64,9 +64,12 @@ export function selfReachOf(
   sessions: readonly Session[],
   home: string,
   ownWorker: OwnWorkerTest,
+  freehand = false,
 ): SelfReach {
   const own = scopePredicate(central, []);
   const none: SelfReach = { sees: own, folder: () => false };
+  // "Allow without asking" (freehand.ts): every tool it is offered names any session.
+  if (tool !== undefined && freehand) return { sees: () => true, folder: () => true };
   if (tool === undefined || !SELF_REACH_TOOLS.has(tool)) return none;
   if (reach === 'all') return { sees: () => true, folder: () => true };
   if (reach !== 'project') return none;

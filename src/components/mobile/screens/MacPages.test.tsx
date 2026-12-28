@@ -91,4 +91,21 @@ describe('Central sessions', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Central sessions', hidden: true }));
     expect(await screen.findByText('Restart AASC on your Mac to turn them off.')).toBeTruthy();
   });
+
+  // Dec 28 2026: "Allow without asking" is turned on only on the Mac; a phone shows it and may turn it off.
+  it('shows “Allow without asking”, and only turns it off', async () => {
+    answers['/api/every-session-setting'] = { ok: true, enabled: true, reach: 'project', allowWithoutAsking: false };
+    const { unmount } = render(<CentralsScreen />);
+    expect(await screen.findByText('Turn this on at your Mac')).toBeTruthy();
+    expect(screen.queryByRole('switch', { name: /Allow without asking/ })).toBeNull();
+    unmount();
+    answers['/api/every-session-setting'] = { ok: true, enabled: true, reach: 'all', allowWithoutAsking: true };
+    render(<CentralsScreen />);
+    const on = await screen.findByRole('switch', { name: /Allow without asking/ });
+    expect(screen.getByText(/kill any session on your Mac/)).toBeTruthy();
+    answers['/api/every-session-setting'] = { ok: true, enabled: true, reach: 'project', allowWithoutAsking: false };
+    fireEvent.click(on);
+    await waitFor(() => expect(sent).toContainEqual({ method: 'PUT', url: '/api/every-session-setting', body: { allowWithoutAsking: false } }));
+    expect(await screen.findByText('Turn this on at your Mac')).toBeTruthy();
+  });
 });

@@ -62,19 +62,36 @@ function whole(summary: string): string {
   return summary;
 }
 
-/** The sessions the call names, each one the seat may drive now and none of them its own. */
-function targetsOf(ctx: ToolContext, to: string | readonly string[]): Session[] {
-  const refs = sessionRefs(to);
+/** The sessions the call names; INVALID for "auto", which is a central's. */
+function namedRefs(to: string | readonly string[]): string[] {
+  const refs = [...sessionRefs(to)];
   if (refs.some((r) => r.trim().toLowerCase() === 'auto')) {
     throw invalid('A session names the sessions it hands work to: "auto" is for centrals.', 'Pass session ids from session_list.');
   }
+  return refs;
+}
+
+const isItself = (ctx: ToolContext, s: Session | null): boolean => s !== null && s.terminalId === ctx.central.scopeRef;
+const itself = (): ToolError => invalid('That is this session itself.', 'Use queue_add_item to queue a prompt for yourself.');
+
+/**
+ * What stays of the card's checks when no card is shown ("Allow without asking", freehand.ts): the call names its
+ * sessions, and none is the caller. The tool's own rails judge each one as it runs.
+ */
+export function assertNamedTargets(tool: string, args: Args, ctx: ToolContext): void {
+  if (tool === 'session_create') return;
+  const targets = resolveTargets(ctx, namedRefs(to(args.to)));
+  if (targets.some((t) => isItself(ctx, t.session))) throw itself();
+}
+
+/** The sessions the call names, each one the seat may drive now and none of them its own. */
+function targetsOf(ctx: ToolContext, to: string | readonly string[]): Session[] {
+  const refs = namedRefs(to);
   if (refs.length > MAX_SELF_TARGETS) {
     throw invalid(`One call from a session names at most ${MAX_SELF_TARGETS} others.`, 'Split it over several calls.');
   }
   return resolveTargets(ctx, refs).map((target) => {
-    if (target.session !== null && target.session.terminalId === ctx.central.scopeRef) {
-      throw invalid('That is this session itself.', 'Use queue_add_item to queue a prompt for yourself.');
-    }
+    if (isItself(ctx, target.session)) throw itself();
     const checked = checkSteerable(ctx, target);
     if (checked.refusal !== null) throw checked.refusal;
     return checked.session;

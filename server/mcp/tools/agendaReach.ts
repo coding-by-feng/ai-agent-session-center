@@ -9,6 +9,7 @@
 // A task out of reach answers NOT_FOUND, as an unknown id does: a room central can't learn other rooms' task ids.
 
 import type { ToolContext } from '../registry.js';
+import { selfCardOf } from '../selfReach.js';
 import type { InternalQuery } from '../client.js';
 import { ToolError } from '../types.js';
 import { isRecord, unwrap, visibleRooms } from './define.js';
@@ -77,8 +78,8 @@ export async function assertTaskInReach(ctx: ToolContext, id: string): Promise<v
 
 /** The calling plain session's own card, if AASC holds it. */
 export function ownSessionId(ctx: ToolContext): string | null {
-  if (ctx.central.kind !== 'self') return null;
-  return ctx.scopedSessions()[0]?.sessionId ?? null;
+  // By its terminal, not "the one session in scope": under "Allow without asking" every session is.
+  return selfCardOf(ctx.central, ctx.sessions())?.sessionId ?? null;
 }
 
 /**

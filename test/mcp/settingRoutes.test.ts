@@ -130,4 +130,57 @@ describe('every-session setting routes (Give every session AASC tools, Dec 10 20
     expect((await put(local.base, { enabled: 'no' })).status).toBe(400);
     expect(local.saveEverySession).not.toHaveBeenCalled();
   });
+
+  // Dec 28 2026: "Allow without asking" (server/mcp/freehand.ts).
+  describe('allowWithoutAsking', () => {
+    async function start(thisMac: boolean, on = false, enabled = true) {
+      const state = { enabled, reach: 'project' as const, allowWithoutAsking: on };
+      const saveReach = vi.fn();
+      const saveAllowWithoutAsking = vi.fn((next: boolean) => { state.allowWithoutAsking = next; });
+      const app = express();
+      app.use(express.json());
+      // `isLocal` is true for a phone with Full control too; `isThisMac` is not.
+      app.use('/api', createCentralSettingRouter({
+        isLocal: () => true, isThisMac: () => thisMac, saveReach, saveAllowWithoutAsking, saveEverySession: (next) => { state.enabled = next; },
+        readEverySession: () => ({ ...state, reach: state.allowWithoutAsking ? 'all' : state.reach }),
+      }));
+      server = createServer(app);
+      await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve));
+      return { base: `http://127.0.0.1:${(server!.address() as AddressInfo).port}/api/every-session-setting`, saveReach, saveAllowWithoutAsking };
+    }
+
+    it('is turned on and off on the Mac', async () => {
+      const w = await start(true);
+      expect(await (await put(w.base, { allowWithoutAsking: true })).json()).toEqual({ ok: true, enabled: true, reach: 'all', allowWithoutAsking: true });
+      expect(await (await put(w.base, { allowWithoutAsking: false })).json()).toEqual({ ok: true, enabled: true, reach: 'project', allowWithoutAsking: false });
+    });
+
+    it('is never turned on from a phone, which may turn it off', async () => {
+      const w = await start(false);
+      const res = await put(w.base, { allowWithoutAsking: true });
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toMatch(/on the Mac/);
+      expect((await put(w.base, { enabled: true, allowWithoutAsking: true })).status).toBe(403);
+      expect(w.saveAllowWithoutAsking).not.toHaveBeenCalled();
+      await new Promise<void>((resolve) => server!.close(() => resolve()));
+      const on = await start(false, true);
+      expect((await put(on.base, { allowWithoutAsking: false })).status).toBe(200);
+      expect(on.saveAllowWithoutAsking).toHaveBeenCalledWith(false);
+    });
+
+    it('is not brought back by a phone that gives sessions their tools again', async () => {
+      const w = await start(false, true, false);
+      expect((await put(w.base, { enabled: true })).status).toBe(403);
+      await put(w.base, { allowWithoutAsking: false });
+      expect((await put(w.base, { enabled: true })).status).toBe(200);
+    });
+
+    it('never lets a phone widen the saved reach through it', async () => {
+      const w = await start(false, true);
+      expect((await put(w.base, { reach: 'all' })).status).toBe(409);
+      expect((await put(w.base, { reach: 'all', allowWithoutAsking: false })).status).toBe(400);
+      expect(w.saveReach).not.toHaveBeenCalled();
+      expect((await put(w.base, { allowWithoutAsking: 'yes' })).status).toBe(400);
+    });
+  });
 });

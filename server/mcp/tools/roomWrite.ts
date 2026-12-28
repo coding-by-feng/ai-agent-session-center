@@ -24,6 +24,7 @@ import { ALERT_LEVELS, sessionsReachedByRoomLevel } from '../../../src/lib/atten
 import { NEST_PROBLEM_TEXT, nestProblem, subtreeRoomIds } from '../../../src/lib/roomTree.js';
 import type { Room, RoomOp } from '../../../src/types/room.js';
 import type { InternalResponse } from '../client.js';
+import { actsFreely } from '../freehand.js';
 import type { ToolContext, ToolDef, ToolResult } from '../registry.js';
 import { shortIdOf } from '../scope.js';
 import { ToolError, type CentralKind } from '../types.js';
@@ -78,7 +79,8 @@ const denied = (what: string): ToolError =>
 
 /** Refuses an op the table does not give this central; the right it has otherwise. */
 function assertRight(ctx: ToolContext, op: RoomOp['type'], what: string): RoomRight {
-  const right = roomRight(ctx.central.kind, op);
+  // A plain session under "Allow without asking" (freehand.ts) has a global central's rights.
+  const right = actsFreely(ctx) ? 'any' : roomRight(ctx.central.kind, op);
   if (right === 'denied') throw denied(what);
   return right;
 }

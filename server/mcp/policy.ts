@@ -85,6 +85,8 @@ export interface SteerContext {
    * Dec 23 2026). Left out: 1, a chain of its own.
    */
   handOffDepth?(centralId: string): number;
+  /** "Allow without asking" is on (freehand.ts): a plain session acts on other sessions under a central's rails. */
+  freehand?: boolean;
   now(): number;
 }
 
@@ -118,12 +120,17 @@ type Act = 'steers' | 'edits' | 'relaunches' | 'ends';
  */
 function kindRefusal(central: CentralRecord, s: Session, ctx: SteerContext, act: Act = 'steers'): { message: string; hint: string } | null {
   const marker = s.central;
-  const itsTerminal = central.terminalId !== null && s.terminalId === central.terminalId;
+  const plain = central.kind === 'self';
+  const itsTerminal =
+    (central.terminalId !== null && s.terminalId === central.terminalId) || (plain && !!s.terminalId && s.terminalId === central.scopeRef);
   if (marker?.centralId === central.centralId || itsTerminal) {
-    return { message: `A central never ${act} itself.`, hint: PICK_ANOTHER };
+    return { message: `A ${plain ? 'session' : 'central'} never ${act} itself.`, hint: PICK_ANOTHER };
   }
   if (marker) {
-    return { message: `That session is another central: a central never ${act} one.`, hint: PICK_ANOTHER };
+    return {
+      message: plain ? `That session is a central: a session never ${act} one.` : `That session is another central: a central never ${act} one.`,
+      hint: PICK_ANOTHER,
+    };
   }
   if (s.terminalId && ctx.isOpsTerminal(s.terminalId)) {
     return { message: 'That is a session’s command shell, not an agent.', hint: PICK_ANOTHER };
@@ -166,9 +173,12 @@ function assertSelfMay(central: CentralRecord, session: Session, ctx: SteerConte
   }
 }
 
-/** Ending or relaunching a session is a central's: a plain session has no tool for it, and is refused if one asks. */
-function assertNotPlainSession(central: CentralRecord, session: Session): void {
-  if (central.kind !== 'self') return;
+/**
+ * Ending or relaunching a session is a central's: a plain session has no tool for it, and is refused if one asks. Not
+ * under "Allow without asking" (freehand.ts): the kinds and the person's rails then decide, as for a central.
+ */
+function assertNotPlainSession(central: CentralRecord, session: Session, ctx: SteerContext): void {
+  if (central.kind !== 'self' || ctx.freehand === true) return;
   refuserFor(session)('DENIED', 'Only a central ends or relaunches a session.', 'Ask the person, or tell them to use a central session.');
 }
 
@@ -242,7 +252,8 @@ export function assertMayEditCard(
   if (!ctx.inScope(session)) {
     refuse('NOT_IN_SCOPE', 'That session is outside your scope.', 'Call session_list to see the sessions you can reach.');
   }
-  if (central.kind === 'self') {
+  // Its own card, or (under "Allow without asking") another's, which has the rails a central has.
+  if (central.kind === 'self' && (ctx.freehand !== true || session.terminalId === central.terminalId)) {
     assertSelfMay(central, session, ctx, false);
     return;
   }
@@ -271,7 +282,7 @@ export function assertMayRelaunch(central: CentralRecord, session: Session, ctx:
   if (!ctx.inScope(session)) {
     refuse('NOT_IN_SCOPE', 'That session is outside your scope.', 'Call session_list to see the sessions you can reach.');
   }
-  assertNotPlainSession(central, session);
+  assertNotPlainSession(central, session, ctx);
   const kind = kindRefusal(central, session, ctx, 'relaunches');
   if (kind !== null) refuse('INVALID', kind.message, kind.hint);
   if (session.status !== 'ended') {
@@ -291,7 +302,7 @@ export function assertMayEnd(central: CentralRecord, session: Session, ctx: Stee
   if (!ctx.inScope(session)) {
     refuse('NOT_IN_SCOPE', 'That session is outside your scope.', 'Call session_list to see the sessions you can reach.');
   }
-  assertNotPlainSession(central, session);
+  assertNotPlainSession(central, session, ctx);
   const kind = kindRefusal(central, session, ctx, 'ends');
   if (kind !== null) refuse('INVALID', kind.message, kind.hint);
   assertPersonRails(session, ctx);

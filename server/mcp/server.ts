@@ -32,7 +32,7 @@ import { z } from 'zod';
 import type { Room } from '../../src/types/room.js';
 import type { Session } from '../../src/types/session.js';
 import log from '../logger.js';
-import { withoutToken } from './callContext.js';
+import { freehandFor, withoutToken } from './callContext.js';
 import type { EverySessionReach } from '../../src/types/central.js';
 import type { CentralRegistry } from './centrals.js';
 import type { InternalClient } from './client.js';
@@ -69,6 +69,8 @@ export interface McpDeps {
   now?: () => number;
   /** How far a plain session's own tools reach now; defaults to the person's setting (runtime.ts `selfReachNow`). */
   selfReach?: () => EverySessionReach;
+  /** Is "Allow without asking" on now (freehand.ts)? Defaults to the person's setting (runtime.ts). */
+  freehand?: () => boolean;
   /** This user's home folder, for a plain session's project (selfReach.ts); defaults to `os.homedir()`. */
   home?: string;
   /**
@@ -266,15 +268,17 @@ function answerEmptyLists(server: McpServer): void {
  */
 export function buildMcpServer(central: CentralRecord, deps: McpDeps): McpServer {
   const self = withoutToken(central);
+  // As it is when the session connects; runTool.ts judges each call by what it is then.
+  const freehand = freehandFor(self, deps);
   const server = new McpServer(
     { name: MCP_SERVER_NAME, title: 'AASC', version: MCP_SERVER_VERSION },
-    { capabilities: CAPABILITIES, instructions: centralInstructions(self.kind, MCP_MAX_PHASE) },
+    { capabilities: CAPABILITIES, instructions: centralInstructions(self.kind, MCP_MAX_PHASE, freehand) },
   );
   server.server.onerror = (err) => {
     log.debug('mcp', `MCP session error for central ${self.centralId}: ${err.message}`);
   };
   answerEmptyLists(server);
-  const tools = toolsFor(self, MCP_MAX_PHASE, (deps.tools ?? allTools)());
+  const tools = toolsFor(self, MCP_MAX_PHASE, (deps.tools ?? allTools)(), freehand);
   const offered = new Map<string, OfferedTool>();
   for (const tool of tools) {
     offered.set(tool.name, registerTool(server, tool, self.centralId, deps));

@@ -12,6 +12,7 @@ import { ToolError } from '../types.js';
 import { isOwnWorker } from '../unattended.js';
 import { clipText, defineTool, refOf, resolveTarget, SESSION_REF } from './define.js';
 import { isClearStepText, ITEM_ID, itemAnswer, nameOf, RAILS, serverDeps, startTarget, writeOp, type QueueWriteDeps } from './queueWriteKit.js';
+import { ownCard } from './settingChange.js';
 
 /** The longest prompt text shown on the card. */
 const DETAIL_MAX = 2_000;
@@ -100,6 +101,10 @@ export const queueAskEnableTool = (deps: QueueWriteDeps): ToolDef =>
     input: { id: SESSION_REF, itemId: ITEM_ID },
     async confirm(args, ctx: ToolContext): Promise<ConfirmAsk | null> {
       const s = resolveTarget(ctx, args.id);
+      // A plain session never switches its own queue on: a loop there would prompt it for good with nobody watching.
+      if (ctx.central.kind === 'self' && ownCard(ctx)?.sessionId === s.sessionId) {
+        throw new ToolError('INVALID', 'A session never turns its own queued prompts on.', 'Leave it off for the person to turn on.');
+      }
       if (isOwnWorker(ctx, s)) return null;
       const item = await itemOf(deps, s.sessionId, args.itemId);
       const text = runText(item);
@@ -122,7 +127,7 @@ export const queueAskEnableTool = (deps: QueueWriteDeps): ToolDef =>
         change,
         itemId: args.itemId,
         said: `Turned a queued prompt of session ${nameOf(ctx, s)} on. It can now run on its own when the session is ready.`,
-        note: { summary: 'Turned a queued prompt on', targetSessionId: s.sessionId, detail: { itemId: args.itemId, allowedByPerson: ctx.allowedByPerson() } },
+        note: { summary: 'Turned a queued prompt on', targetSessionId: s.sessionId, detail: { itemId: args.itemId, allowedByPerson: ctx.allowedByPerson() && ctx.freehand !== true } },
       });
     },
   });

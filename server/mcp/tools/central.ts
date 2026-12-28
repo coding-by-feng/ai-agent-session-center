@@ -7,6 +7,7 @@
 // outside its scope). Output is built field by field, never by copying a record, so a token cannot ride along
 // whatever the record holds.
 
+import { actsFreely } from '../freehand.js';
 import { centralInstructions } from '../instructions.js';
 import type { ToolContext, ToolDef } from '../registry.js';
 import { liveWorkerCapOf } from '../openWorker.js';
@@ -35,6 +36,10 @@ const SELF_REACH: Record<EverySessionReach, string> = {
   project: 'You can also read, queue for (paused), prompt and hand work to the sessions in this session’s project folder.',
   all: 'You can also read, queue for (paused), prompt and hand work to every session.',
 };
+
+/** Said instead of the two lines above, or beside a central's, while "Allow without asking" is on (freehand.ts). */
+const FREE_REACH =
+  '“Allow without asking” is on: prompting, opening, renaming, ending and deleting run with no card. Cloud actions still ask.';
 
 const REACH: Record<CentralKind, string> = {
   global: 'You are a global central: you can see and reach every session. Another global central and its own workers are yours to read, not to act on.',
@@ -76,12 +81,15 @@ const scopeGet = defineTool({
       inScopeCount: inScope.length,
       liveCount: live.length,
       ownWorkers: { live: ownLive, max: cap.max, setting: cap.setting, totalMax: totalWorkerCap() },
-      playbook: centralInstructions(kind, MCP_MAX_PHASE),
+      playbook: centralInstructions(kind, MCP_MAX_PHASE, ctx.freehand === true),
+      ...(ctx.freehand === true ? { allowWithoutAsking: true } : {}),
     };
     const named = scopeName === null ? [] : [`Your ${kind === 'room' ? 'room' : 'folder'}: ${fence('aasc', 'scope-name', scopeName)}`];
     const lines = [
-      REACH[kind],
-      ...(ctx.self ? [SELF_REACH[ctx.self.reach]] : []),
+      ...(actsFreely(ctx)
+        ? ['These are this session’s own AASC tools. You can reach every session.']
+        : [REACH[kind], ...(ctx.self ? [SELF_REACH[ctx.self.reach]] : [])]),
+      ...(ctx.freehand === true ? [FREE_REACH] : []),
       ...(name === null ? [] : [`Your name: ${fence('aasc', 'central-name', name)}`]),
       ...named,
       `${plural(inScope.length, 'session')} in scope now (${live.length} live).`,

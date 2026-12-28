@@ -41,7 +41,7 @@ import {
   type SteerContext,
 } from './policy.js';
 import type { ToolConfirms, ToolContext, ToolResult } from './registry.js';
-import { selfReachNow } from './runtime.js';
+import { allowWithoutAskingNow, selfReachNow } from './runtime.js';
 import { scopePredicate } from './scope.js';
 import { selfCardOf, selfReachOf, type SelfReach } from './selfReach.js';
 import { parentRoomIdOf, subRoomCentralOf } from './subRoomCentral.js';
@@ -107,6 +107,7 @@ function steering(
   ledger: Ledger,
   inScope: (s: Session) => boolean,
   audit: CallAudit | undefined,
+  freehand: boolean,
 ): Steering {
   const now = deps.now ?? Date.now;
   const isOpsTerminal = (terminalId: string): boolean =>
@@ -123,16 +124,19 @@ function steering(
     return { why: 'owner', name: kept.name ?? 'unnamed' };
   };
   const otherGlobal = (s: Session): { why: 'owner' | 'hold'; name: string } | null => {
-    if (central.kind !== 'global') return null;
+    // A plain session under "Allow without asking": not one a global central is driving right now; whose it is, no.
+    if (central.kind !== 'global' && !(central.kind === 'self' && freehand)) return null;
     const other = (id: string | null, why: 'owner' | 'hold'): { why: 'owner' | 'hold'; name: string } | null => {
       const record = id === null || id === central.centralId ? null : live(id);
       return record?.kind === 'global' ? { why, name: record.name ?? 'unnamed' } : null;
     };
+    const holder = (): { why: 'owner' | 'hold'; name: string } | null => other(holds.holder(s, now(), (id) => live(id) !== null), 'hold');
+    if (central.kind === 'self') return holder();
     const owner = (deps.workers ?? serverWorkers).ownerOf(s);
     return (
       other(owner, 'owner') ??
       comingBack(owner, s) ??
-      other(holds.holder(s, now(), (id) => live(id) !== null), 'hold')
+      holder()
     );
   };
   // The lock is the ledger's, with `ownTaskId` left out; `mayEnd` hands in its own (every own task left out).
@@ -152,6 +156,7 @@ function steering(
     // Dec 23 2026: the chain of hand-offs this central stands in, read from every central's open tasks.
     handOffDepth: (centralId) =>
       handOffDepth(centralId, deps.registry.list(), [...deliver.ledger.list().filter(isOpen), ...recentPromptHops(now())]),
+    freehand,
     now,
   });
   const logged = (session: Session, check: () => void, quiet = false): void => {
@@ -254,6 +259,15 @@ function confirmsFor(centralId: string, deps: McpDeps, signal: AbortSignal, runA
 }
 
 /**
+ * Is "Allow without asking" on for this caller now (freehand.ts)? For a plain session only while the setting gives it
+ * tools that reach every session, which the switch does unless "Give every session AASC tools" is off.
+ */
+export function freehandFor(central: Pick<CentralRecord, 'kind'>, deps: Pick<McpDeps, 'freehand' | 'selfReach'>): boolean {
+  if (!(deps.freehand ?? allowWithoutAskingNow)()) return false;
+  return central.kind !== 'self' || (deps.selfReach ?? selfReachNow)() === 'all';
+}
+
+/**
  * The context for one call by the central `centralId`: the central as the registry holds it now, and from the
  * request only its abort signal. `audit` is the call's activity reporter (a tool call's; a completion or a
  * subscription check has none), `runApproved` how `ctx.confirms` carries out an approved call (runTool's; any
@@ -283,7 +297,8 @@ export function contextFor(
   const ownWorker = (s: Session): boolean => own.isOwn(central.centralId, s);
   // Built at each check from the rooms and the own workers as they are then: one rule, never a stale copy of it.
   const reach = central.kind === 'self' ? (deps.selfReach ?? selfReachNow)() : null;
-  const selfReach = (): SelfReach => selfReachOf(central, tool, reach ?? 'self', deps.sessions(), deps.home ?? homedir(), ownWorker);
+  const freehand = freehandFor(central, deps);
+  const selfReach = (): SelfReach => selfReachOf(central, tool, reach ?? 'self', deps.sessions(), deps.home ?? homedir(), ownWorker, freehand);
   const predicate = (): ((s: Session) => boolean) =>
     reach === null ? scopePredicate(central, deps.rooms(), ownWorker) : selfReach().sees;
   const inScope = (s: Session): boolean => predicate()(s);
@@ -308,10 +323,11 @@ export function contextFor(
     signal,
     inScope,
     ...(reach === null ? {} : { self: { reach, folder: (folder: string) => selfReach().folder(folder) } }),
+    ...(freehand ? { freehand, liveSeat: (id: string) => deps.registry.byId(id) !== null } : {}),
     workers: own,
     resolveSessionId: deliver ? (id) => deliver.resolveSessionId(id) : exactIdOnly(deps),
     ledger,
-    ...(deliver ? steering(central, deps, deliver, ledger, inScope, audit) : unwiredSteering),
+    ...(deliver ? steering(central, deps, deliver, ledger, inScope, audit, freehand) : unwiredSteering),
     allowedByPerson,
     confirms: confirmsFor(central.centralId, deps, signal, runApproved),
     ...(deliver?.settings ? { settings: deliver.settings } : {}),

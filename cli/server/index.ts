@@ -8,6 +8,7 @@
  *   transfers                                 answer Project Transfer requests, forget a computer (Nov 27 2026)
  *   keep-awake                                keep the box from sleeping: off, busy, always (Nov 27 2026)
  *   central-grants                            list or remove centrals' "Always allow" grants (Dec 4 2026)
+ *   allow-without-asking                      let sessions act on each other with no Allow card: on, off (Dec 28 2026)
  *   peer-control                              let a paired computer's centrals read (allow) or also ask (allow-ask) the shared sessions
  *   agenda-sync                               the agenda's AASC Cloud sync, on while signed in: status, now (Dec 8 2026)
  *   review-link                               a self-approving, days-long pairing link for a reviewer's computer (Dec 19 2026)
@@ -36,6 +37,7 @@ import { runReviewLink } from './reviewLink.js';
 import { runTransfers } from './transfers.js';
 import { runPeerControl } from './peerControl.js';
 import { runAgendaSync } from './agendaSync.js';
+import { runAllowWithoutAsking } from './allowWithoutAsking.js';
 import { runCentralGrants } from './centralGrants.js';
 import { runKeepAwake } from './keepAwake.js';
 import { runSleepIdle } from './sleepIdle.js';
@@ -50,7 +52,7 @@ const PACKAGE_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const HEALTH_TIMEOUT_MS = 15_000;
 const COMMAND_TIMEOUT_MS = 30_000;
 
-const COMMANDS = ['install-service', 'uninstall-service', 'pair', 'devices', 'status', 'doctor', 'logs', 'share-default', 'transfers', 'keep-awake', 'central-grants', 'peer-control', 'agenda-sync', 'review-link', 'sleep-idle'] as const;
+const COMMANDS = ['install-service', 'uninstall-service', 'pair', 'devices', 'status', 'doctor', 'logs', 'share-default', 'transfers', 'keep-awake', 'central-grants', 'allow-without-asking', 'peer-control', 'agenda-sync', 'review-link', 'sleep-idle'] as const;
 
 const ArgsSchema = z.object({
   command: z.enum(COMMANDS),
@@ -287,6 +289,11 @@ async function main(): Promise<number> {
     case 'central-grants': {
       const { client } = adminClient(args);
       return runCentralGrants({ client, args: args.rest, json: args.json, out });
+    }
+
+    case 'allow-without-asking': {
+      const { client } = adminClient(args);
+      return runAllowWithoutAsking({ client, args: args.rest, json: args.json, out });
     }
 
     case 'transfers': {

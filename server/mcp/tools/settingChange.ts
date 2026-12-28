@@ -10,6 +10,7 @@ import { isEffortFor } from '../openWorker.js';
 import type { ToolContext, ToolResult } from '../registry.js';
 import { commandLine, type ChangeCheck, type RuntimeChangeBox, type SettingChange, type SettingKind } from '../runtimeChange.js';
 import { toSessionCard } from '../scope.js';
+import { selfCardOf } from '../selfReach.js';
 import { ToolError, type CliKind } from '../types.js';
 import { refOf } from './define.js';
 
@@ -67,8 +68,12 @@ export function workerCheck(ctx: ToolContext, sessionId: string): () => ChangeCh
   };
 }
 
-/** The calling central's own live card in its own terminal, or null. */
+/** The caller's own live card in its own terminal, or null. A plain session's carries no central marker: by its terminal. */
 export function ownCard(ctx: ToolContext): Session | null {
+  if (ctx.central.kind === 'self') {
+    const mine = selfCardOf(ctx.central, ctx.sessions());
+    return mine === null || mine.status === 'ended' ? null : mine;
+  }
   const terminalId = ctx.central.terminalId;
   const card = resolveCentralSession(ctx.central.centralId, ctx.sessions());
   if (!card || !terminalId || card.terminalId !== terminalId || card.status === 'ended') return null;

@@ -143,6 +143,8 @@ interface SettingFile {
   enabled?: boolean;
   everySession?: boolean;
   everySessionReach?: EverySessionReach;
+  /** "Allow without asking" (Dec 28 2026, freehand.ts). */
+  allowWithoutAsking?: boolean;
 }
 
 const isReach = (v: unknown): v is EverySessionReach => EVERY_SESSION_REACHES.some((r) => r === v);
@@ -154,6 +156,7 @@ function readSettingFile(): SettingFile {
     return {
       ...(typeof raw.enabled === 'boolean' ? { enabled: raw.enabled } : {}),
       ...(typeof raw.everySession === 'boolean' ? { everySession: raw.everySession } : {}),
+      ...(typeof raw.allowWithoutAsking === 'boolean' ? { allowWithoutAsking: raw.allowWithoutAsking } : {}),
       ...(raw.everySessionReach === undefined ? {} : { everySessionReach: isReach(raw.everySessionReach) ? raw.everySessionReach : 'self' }),
     };
   } catch {
@@ -188,8 +191,23 @@ export function isEverySessionEnabled(): boolean {
 }
 
 /** For Settings: the switch as it stands (it applies at once, so there is no "after the next start"). */
-export function everySessionSetting(): { enabled: boolean; reach: EverySessionReach } {
-  return { enabled: isEverySessionEnabled(), reach: savedReach() };
+export function everySessionSetting(): { enabled: boolean; reach: EverySessionReach; allowWithoutAsking: boolean } {
+  const allowWithoutAsking = allowWithoutAskingNow();
+  // The switch reaches every session; the reach chosen before it comes back when it goes off.
+  return { enabled: isEverySessionEnabled(), reach: allowWithoutAsking ? 'all' : savedReach(), allowWithoutAsking };
+}
+
+/**
+ * "Allow without asking" (freehand.ts): off unless the person turned it on, and off while central sessions are. Read at
+ * each call. A file that cannot be read is off.
+ */
+export function allowWithoutAskingNow(): boolean {
+  return isMcpEnabled() && readSettingFile().allowWithoutAsking === true;
+}
+
+/** Save the switch; the next call of any session or central reads it. */
+export function setAllowWithoutAsking(on: boolean): void {
+  writeSettingField('allowWithoutAsking', on);
 }
 
 /** How far each session's tools reach, as saved; its project when nothing was. */
@@ -197,7 +215,8 @@ const savedReach = (): EverySessionReach => readSettingFile().everySessionReach 
 
 /** The reach a call is held to now (selfReach.ts): with the switch off, a session that still has tools reaches itself only. */
 export function selfReachNow(): EverySessionReach {
-  return isEverySessionEnabled() ? savedReach() : 'self';
+  if (!isEverySessionEnabled()) return 'self';
+  return allowWithoutAskingNow() ? 'all' : savedReach();
 }
 
 /** Save the reach; the next call of any session reads it. */

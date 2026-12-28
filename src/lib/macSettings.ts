@@ -71,9 +71,11 @@ export const CENTRALS_ON: MacSettingSpec<{ enabled: boolean; nextStart: boolean 
   url: '/api/central-sessions-setting', method: 'PUT',
   read: (a) => (typeof a.enabled === 'boolean' ? { enabled: a.enabled, nextStart: a.nextStart === true } : null),
 };
-export const EVERY_SESSION: MacSettingSpec<{ enabled: boolean; reach: EverySessionReach | null }> = {
+/** `allowWithoutAsking`: null from a Mac older than Dec 28 2026. A phone may turn it off, never on. */
+export const EVERY_SESSION: MacSettingSpec<{ enabled: boolean; reach: EverySessionReach | null; allowWithoutAsking: boolean | null }> = {
   url: '/api/every-session-setting', method: 'PUT',
-  read: (a) => (typeof a.enabled === 'boolean' ? { enabled: a.enabled, reach: oneOf(['self', 'project', 'all'] as const, a.reach) } : null),
+  read: (a) => (typeof a.enabled === 'boolean' ? { enabled: a.enabled, reach: oneOf(['self', 'project', 'all'] as const, a.reach),
+    allowWithoutAsking: typeof a.allowWithoutAsking === 'boolean' ? a.allowWithoutAsking : null } : null),
 };
 
 /** One setting: read when the page opens, shown at once when changed, put back when the Mac refuses. */

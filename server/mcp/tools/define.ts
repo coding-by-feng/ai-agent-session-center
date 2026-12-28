@@ -20,6 +20,7 @@ import type { InternalResponse } from '../client.js';
 import type { ConfirmAsk, ToolContext, ToolDef, ToolResult } from '../registry.js';
 import { STABLE_ID, stableIdOf } from '../../stableIds.js';
 import { normalizeFolder } from '../paths.js';
+import { seesAll } from '../freehand.js';
 import { isWithin, SELF_REACH_HINT, shortIdOf } from '../scope.js';
 import { ToolError, type Phase, type Risk, type Toolset } from '../types.js';
 import { subtreeRoomIds } from '../../../src/lib/roomTree.js';
@@ -324,7 +325,7 @@ function prefixMatches(all: readonly Session[], prefix: string): Session[] {
 export function visibleRooms(ctx: ToolContext): Room[] {
   const rooms = ctx.rooms();
   const { kind, scopeRef } = ctx.central;
-  if (kind === 'global') return rooms;
+  if (seesAll(ctx)) return rooms;
   const visible = new Set(ctx.scopedSessions().map((s) => s.sessionId));
   const keep =
     kind === 'room'
@@ -381,7 +382,7 @@ export function projectFolder(ctx: ToolContext): string | null {
  */
 export function folderInScope(ctx: ToolContext, folder: string): boolean {
   const { kind, scopeRef } = ctx.central;
-  if (kind === 'global') return true;
+  if (seesAll(ctx)) return true;
   const wanted = normalizeFolder(folder);
   if (kind === 'project' && scopeRef !== null && insideRoot(wanted, normalizeFolder(scopeRef))) return true;
   return ctx

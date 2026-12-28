@@ -1,5 +1,6 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { showToast } from '@/components/ui/ToastContainer';
 import EverySessionToolsSetting from './EverySessionToolsSetting';
 
 vi.mock('@/components/ui/ToastContainer', () => ({ showToast: vi.fn() }));
@@ -65,5 +66,41 @@ describe('EverySessionToolsSetting', () => {
     render(<EverySessionToolsSetting />);
     await waitFor(() => expect(screen.getByRole('checkbox')).not.toBeDisabled());
     expect(screen.queryByRole('radio')).toBeNull();
+  });
+
+  // Dec 28 2026: "Allow without asking".
+  it('turns it on, which locks the reach at every session, and stops saying each prompt is allowed', async () => {
+    const fetchFn = mockFetch([
+      { ok: true, body: { ok: true, enabled: true, reach: 'project', allowWithoutAsking: false } },
+      { ok: true, body: { ok: true, enabled: true, reach: 'all', allowWithoutAsking: true } },
+    ]);
+    render(<EverySessionToolsSetting />);
+    const box = await screen.findByRole('checkbox', { name: 'Allow without asking' });
+    expect(box).not.toBeChecked();
+    expect(screen.getByText(/You allow each prompt/)).toBeTruthy();
+    fireEvent.click(box);
+    await waitFor(() => expect(box).toBeChecked());
+    expect(fetchFn).toHaveBeenLastCalledWith('/api/every-session-setting', expect.objectContaining({ method: 'PUT', body: '{"allowWithoutAsking":true}' }));
+    expect(screen.getByRole('radio', { name: 'Every session' })).toBeChecked();
+    for (const radio of screen.getAllByRole('radio')) expect(radio).toBeDisabled();
+    expect(screen.queryByText(/You allow each prompt/)).toBeNull();
+  });
+
+  it('stays off and shows the server’s own words when it is refused', async () => {
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ok: true, enabled: true, reach: 'all', allowWithoutAsking: false }) })
+      .mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({ ok: false, error: 'Turn on “Allow without asking” on the Mac' }) }));
+    render(<EverySessionToolsSetting />);
+    const box = await screen.findByRole('checkbox', { name: 'Allow without asking' });
+    fireEvent.click(box);
+    await waitFor(() => expect(showToast).toHaveBeenLastCalledWith('Turn on “Allow without asking” on the Mac', 'error'));
+    expect(box).not.toBeChecked();
+  });
+
+  it('is not offered by a server too old to have it', async () => {
+    mockFetch([{ ok: true, body: { ok: true, enabled: true, reach: 'all' } }]);
+    render(<EverySessionToolsSetting />);
+    await screen.findByRole('radio', { name: 'Every session' });
+    expect(screen.queryByRole('checkbox', { name: 'Allow without asking' })).toBeNull();
   });
 });

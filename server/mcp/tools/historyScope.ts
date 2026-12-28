@@ -16,6 +16,7 @@
 import { z } from 'zod';
 import { SESSION_STATUS } from '../../constants.js';
 import type { InternalResponse } from '../client.js';
+import { seesAll } from '../freehand.js';
 import { normalizeFolder } from '../paths.js';
 import type { ToolContext } from '../registry.js';
 import { ToolError } from '../types.js';
@@ -30,9 +31,8 @@ export const isFolder = (v: unknown): v is string => typeof v === 'string' && v.
 
 /** The folder rule (Ruling 32) alone: for a folder, and for a row of a session that has ended. */
 export function historyAllows(ctx: ToolContext): FolderCheck {
-  const { kind } = ctx.central;
-  if (kind === 'global') return () => true;
-  if (kind === 'project') return (folder) => isFolder(folder) && folderInScope(ctx, folder);
+  if (seesAll(ctx)) return () => true;
+  if (ctx.central.kind === 'project') return (folder) => isFolder(folder) && folderInScope(ctx, folder);
   const folders = new Set(
     ctx
       .scopedSessions()
@@ -52,7 +52,7 @@ export type RowCheck = (sessionId: unknown, folder: unknown) => boolean;
  * store's whole list, in scope or not: that a session is live is a fact about it, not about this central's reach.
  */
 export function historyVisible(ctx: ToolContext): RowCheck {
-  if (ctx.central.kind === 'global') return () => true;
+  if (seesAll(ctx)) return () => true;
   const folderRule = historyAllows(ctx);
   const inScope = new Set(ctx.scopedSessions().map((s) => s.sessionId));
   const live = new Set(
@@ -65,7 +65,7 @@ export function historyVisible(ctx: ToolContext): RowCheck {
 }
 
 /** Is this central cut to part of the history? */
-export const isScoped = (ctx: ToolContext): boolean => ctx.central.kind !== 'global';
+export const isScoped = (ctx: ToolContext): boolean => !seesAll(ctx);
 
 /** The harness's own turns arrive through the prompt hook too: every one starts with `<` once white space is gone. */
 export const isHarnessText = (text: string): boolean => /^\s*</.test(text);

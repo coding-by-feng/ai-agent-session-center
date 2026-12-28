@@ -322,8 +322,9 @@ function reserveSlot(ctx: ToolContext, registry: WorkerRegistry, deps: OpenWorke
   if (registry.liveCount(centralId, ctx.sessions()) + pending >= cap.max) {
     throw new ToolError('BUDGET', liveCapRefusal(cap), 'Reuse one of them, or wait for one to finish.');
   }
-  // Every central's live workers and opens in flight together: several global centrals share one Mac.
-  const total = registry.liveTotal(ctx.sessions(), (id) => ctx.centrals().some((c) => c.centralId === id)) + allInFlight(registry);
+  // Every central's live workers and opens in flight together: several global centrals share one Mac. Under "Allow without
+  // asking" the plain sessions' too (`liveSeat`): no card stops one session's sessions from opening more.
+  const total = registry.liveTotal(ctx.sessions(), (id) => ctx.liveSeat?.(id) ?? ctx.centrals().some((c) => c.centralId === id)) + allInFlight(registry);
   const ceiling = totalWorkerCap();
   if (total >= ceiling) {
     throw new ToolError('BUDGET', `All centrals together keep at most ${ceiling} sessions open (setting ${LIVE_WORKERS_TOTAL_SETTING} = ${ceiling}).`, 'Reuse a session of yours, or wait for one to finish.');

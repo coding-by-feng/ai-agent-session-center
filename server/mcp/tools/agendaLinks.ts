@@ -44,7 +44,7 @@ function targetOf(ctx: ToolContext, ref: string | undefined): { sessionId: strin
     if (ref !== undefined && ref !== own && ctx.resolveSessionId(ref) !== own) {
       throw new ToolError('NOT_IN_SCOPE', 'A session links only itself to a task.', 'Leave session out to link this session.');
     }
-    const card = ctx.scopedSessions()[0];
+    const card = ctx.sessions().find((s) => s.sessionId === own);
     return { sessionId: own, title: (card ? sessionDisplayTitle(card) : '') || 'Session' };
   }
   if (ref === undefined) throw new ToolError('INVALID', 'Name the session to link.', 'Pass a session id from session_list.');

@@ -47,15 +47,24 @@ function Permissions({ grants, onRemove }: { grants: CentralGrant[]; onRemove: (
   return (
     <>
       {every && (
-        <ListSection header="Other sessions" footer="You still allow each prompt, task and new session. Give them a wider reach on your Mac.">
+        <ListSection
+          header="Other sessions"
+          footer={every.allowWithoutAsking
+            ? 'Sessions can create, message, rename, close and kill any session on your Mac, and delete notes and history. Cloud actions still ask.'
+            : 'You still allow each prompt, task and new session. Give them a wider reach on your Mac.'}
+        >
           <ListRow
             title="Give every session AASC tools"
             subtitle="From the next session you start"
             toggle={{ checked: every.enabled, onChange: (enabled) => void save({ enabled }) }}
           />
-          {every.enabled && every.reach && (
+          {every.enabled && every.reach && !every.allowWithoutAsking && (
             <ChoiceRow title="Each one reaches" choices={REACHES.slice(0, REACHES.findIndex((r) => r.value === every.reach) + 1)} value={every.reach} onChoose={(reach) => void save({ reach })} />
           )}
+          {every.allowWithoutAsking === true && (
+            <ListRow title="Allow without asking" subtitle="Only your Mac can turn it back on" toggle={{ checked: true, onChange: () => void save({ allowWithoutAsking: false }) }} />
+          )}
+          {every.allowWithoutAsking === false && <ListRow title="Allow without asking" subtitle="Turn this on at your Mac" value="Off" />}
         </ListSection>
       )}
       {grants.length > 0 && (

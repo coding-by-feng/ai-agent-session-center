@@ -254,7 +254,7 @@ const STEER_RULE =
 async function setWorker(ctx: ToolContext, ref: string, kind: SettingKind, value: string): Promise<ToolResult> {
   const s = resolveTarget(ctx, ref);
   if (ownCard(ctx)?.sessionId === s.sessionId) {
-    throw new ToolError('INVALID', 'That is your own session.', 'Use central_set_runtime to change your own model or effort.');
+    throw new ToolError('INVALID', 'That is your own session.', ctx.central.kind === 'self' ? 'Ask the person to change your model or effort.' : 'Use central_set_runtime to change your own model or effort.');
   }
   const cli = cliOf(ctx, s);
   assertValue(kind, value, cli);

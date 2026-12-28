@@ -15,6 +15,7 @@ import type { ActivityNote } from './activity.js';
 import type { InternalClient } from './client.js';
 import type { ConfirmState } from './confirm.js';
 import type { EventHub } from './events.js';
+import { FREE_SELF_TOOLS } from './freehand.js';
 import type { Ledger } from './ledger.js';
 import { toolsByToolset } from './tools/index.js';
 import { GLOBAL_ONLY_TOOLS } from './tools/computers.js';
@@ -156,6 +157,13 @@ export interface ToolContext {
    */
   self?: { reach: EverySessionReach; folder(folder: string): boolean };
   /**
+   * "Allow without asking" is on for this call (freehand.ts): the cards it names are skipped, and a plain session acts
+   * with a global central's reach. Absent or false: off.
+   */
+  freehand?: boolean;
+  /** Under `freehand` only: is this seat, a central's or a plain session's, still running (openWorker.ts's total ceiling)? */
+  liveSeat?(centralId: string): boolean;
+  /**
    * The sessions this central opened itself (workers.ts, by terminal id), as they are at each check: bound to the
    * calling central, so another central's id answers false, none and 0. Its own worker is let through the unattended
    * lock (unattended.ts) and gets its queued prompts on.
@@ -290,12 +298,14 @@ const AGENDA_EXTRA_TOOLS: ReadonlySet<string> = new Set(['scope_get', 'confirm_w
 /**
  * The tools a central is given: those of its own toolsets whose phase is `maxPhase` or earlier, in the
  * order `tools` lists them. `tools` defaults to every registered tool; the endpoint passes its own list
- * (`McpDeps.tools`), which is how tests give a central stub tools.
+ * (`McpDeps.tools`), which is how tests give a central stub tools. `freehand`: "Allow without asking" is on, which gives a
+ * plain session the tools of freehand.ts FREE_SELF_TOOLS too.
  */
 export function toolsFor(
   central: Pick<CentralRecord, 'toolsets'> & { kind?: CentralRecord['kind'] },
   maxPhase: Phase,
   tools: readonly ToolDef[] = allTools(),
+  freehand = false,
 ): ToolDef[] {
   const on = new Set<Toolset>(central.toolsets);
   return tools.filter(
@@ -305,7 +315,7 @@ export function toolsFor(
       // The Agenda session reads text anyone may have written: whatever toolsets it has, it gets these only.
       (central.kind !== 'agenda' || tool.toolset === 'agenda' || AGENDA_EXTRA_TOOLS.has(tool.name)) &&
       // A plain session's own seat: the allow-list, whatever its toolsets say.
-      (central.kind !== 'self' || SELF_TOOLS.has(tool.name)) &&
+      (central.kind !== 'self' || SELF_TOOLS.has(tool.name) || (freehand && FREE_SELF_TOOLS.has(tool.name))) &&
       // The person's other computers (peer control, Dec 8 2026) are a global central's only.
       (central.kind === 'global' || !GLOBAL_ONLY_TOOLS.has(tool.name)) &&
       // Starting a central below it (Dec 23 2026): a global or room central's only; any other would be refused.

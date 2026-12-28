@@ -14,6 +14,8 @@ import {
   everySessionSetting,
   selfReachNow,
   setEverySessionReach,
+  allowWithoutAskingNow,
+  setAllowWithoutAsking,
   isEverySessionEnabled,
   setCentralSessionsEnabled,
   setEverySessionEnabled,
@@ -58,7 +60,7 @@ describe('the setting', () => {
     setCentralSessionsEnabled(true);
     setEverySessionEnabled(false);
     expect(isEverySessionEnabled()).toBe(false);
-    expect(everySessionSetting()).toEqual({ enabled: false, reach: 'project' });
+    expect(everySessionSetting()).toEqual({ enabled: false, reach: 'project', allowWithoutAsking: false });
     expect(JSON.parse(readFileSync(process.env.AASC_CENTRAL_SESSIONS_FILE!, 'utf8'))).toEqual({ enabled: true, everySession: false });
     setCentralSessionsEnabled(false);
     expect(JSON.parse(readFileSync(process.env.AASC_CENTRAL_SESSIONS_FILE!, 'utf8'))).toEqual({ enabled: false, everySession: false });
@@ -73,9 +75,42 @@ describe('the setting', () => {
     expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ everySession: true, everySessionReach: 'all' });
     setEverySessionEnabled(false);
     expect(selfReachNow()).toBe('self');
-    expect(everySessionSetting()).toEqual({ enabled: false, reach: 'all' });
+    expect(everySessionSetting()).toEqual({ enabled: false, reach: 'all', allowWithoutAsking: false });
     writeFileSync(file, JSON.stringify({ everySession: true, everySessionReach: 'the-whole-world' }));
     expect(selfReachNow()).toBe('self');
+  });
+});
+
+// Dec 28 2026 (server/mcp/freehand.ts).
+describe('“Allow without asking”', () => {
+  it('is off until turned on, reaches every session while on, and gives the chosen reach back when off', () => {
+    const file = process.env.AASC_CENTRAL_SESSIONS_FILE!;
+    expect(allowWithoutAskingNow()).toBe(false);
+    setEverySessionReach('self');
+    setAllowWithoutAsking(true);
+    expect(allowWithoutAskingNow()).toBe(true);
+    expect(selfReachNow()).toBe('all');
+    expect(everySessionSetting()).toEqual({ enabled: true, reach: 'all', allowWithoutAsking: true });
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ everySessionReach: 'self', allowWithoutAsking: true });
+    setAllowWithoutAsking(false);
+    expect(selfReachNow()).toBe('self');
+  });
+
+  it('gives a plain session nothing while its tools are off, and nobody anything while central sessions are', () => {
+    setAllowWithoutAsking(true);
+    setEverySessionEnabled(false);
+    expect(selfReachNow()).toBe('self');
+    expect(allowWithoutAskingNow()).toBe(true); // centrals still use it
+    config.mcp = { enabled: false };
+    expect(allowWithoutAskingNow()).toBe(false);
+  });
+
+  it('is off for anything but a saved true, and for a file that cannot be read', () => {
+    const file = process.env.AASC_CENTRAL_SESSIONS_FILE!;
+    for (const saved of ['{"allowWithoutAsking":"true"}', '{"allowWithoutAsking":1}', '{"allowWithoutAsking":true']) {
+      writeFileSync(file, saved);
+      expect(allowWithoutAskingNow(), saved).toBe(false);
+    }
   });
 });
 

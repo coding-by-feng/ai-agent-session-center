@@ -7,6 +7,7 @@
 // read it. The route filters on `completed` only; the rest is filtered here.
 
 import { z } from 'zod';
+import { seesAll } from '../freehand.js';
 import type { ToolDef } from '../registry.js';
 import { defineTool, fence, nonEmptyString, oneLine, plural, unwrap } from './define.js';
 import { agendaWriteTools, statusOfTask, type AgendaStatus } from './agendaWrite.js';
@@ -66,7 +67,7 @@ interface LinkedSession {
 
 function linksOf(raw: Record<string, unknown>, ctx: ToolContext): LinkedSession[] {
   const rooms = roomsSeenBy(ctx);
-  const everyRoom = ctx.central.kind === 'global' || ctx.central.kind === 'agenda';
+  const everyRoom = seesAll(ctx) || ctx.central.kind === 'agenda';
   const all = ctx.sessions();
   return records(raw.sessions).flatMap((l) => {
     const sessionId = str(l.sessionId);
