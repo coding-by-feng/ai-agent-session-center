@@ -51,9 +51,10 @@ AASC_RELEASE=1 npx cap sync      # release flags: no web inspector, no debug log
    RSA 4096, valid to 2054), its password in the macOS Keychain item "AASC Android upload key" / `aasc-upload`.
    **Back up both** (the file and the password), twice, offline: losing them means a new app id and every phone
    pairing again. SHA-256: `A4:D2:4E:BC:7B:47:22:22:41:F5:BB:55:4C:32:CD:A9:B2:C0:47:92:BC:CA:C1:6D:38:15:96:57:34:0B:CA:8D`.
-2. `mobile/scripts/build-signed-apk.sh` builds the shell, syncs with `AASC_RELEASE=1` and assembles the release
-   APK signed with that key (Gradle signs only when `AASC_UPLOAD_STORE_FILE` and the password are in the
-   environment, which the script sets from the Keychain). It prints the certificate digest to compare with the above.
+2. `mobile/scripts/build-signed-apk.sh` builds the shell, syncs with `AASC_RELEASE=1` and builds the release APK
+   (sideload) and the app bundle for Google Play (`app-release.aab`), both signed with that key (Gradle signs only
+   when `AASC_UPLOAD_STORE_FILE` and the password are in the environment, which the script sets from the Keychain).
+   It stops unless both carry the certificate above.
 3. Add `google-services.json` from the Firebase project (AASC-34) and restrict its API key to the package
    and this SHA-256.
 

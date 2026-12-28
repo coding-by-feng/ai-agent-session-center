@@ -4,7 +4,9 @@
 // screen lock, then answers the Mac's nonce with this phone's key. The key never reaches the page. Pure, for JVM tests.
 package work.aasc.mobile
 
+import java.net.URI
 import java.security.MessageDigest
+import java.util.Locale
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import org.json.JSONArray
@@ -45,8 +47,12 @@ internal object FullControlRules {
         return Request(o.text("id", ID) ?: return null, o.text("nonce", NONCE) ?: return null, o.text("device", ROW) ?: return null)
     }
 
-    /** The paired Macs saved at `origin`, by the same paths savedMacs.ts allowedOrigins lists. */
+    /**
+     * The paired Macs saved at `origin`, by the same paths savedMacs.ts allowedOrigins lists. Never for a page over
+     * plain http on the home network: whoever sits between could pass the question on.
+     */
     fun macs(origin: String?, savedMacs: String?): List<SavedMac> {
+        if (!isEncrypted(origin)) return emptyList()
         val asked = ShellRules.macOrigin(origin) ?: return emptyList()
         val rows = try { JSONArray(savedMacs ?: return emptyList()) } catch (_: Exception) { return emptyList() }
         return (0 until rows.length()).mapNotNull { i ->
@@ -55,6 +61,17 @@ internal object FullControlRules {
             if (row.opt("status") != "active" || asked !in origins(row)) return@mapNotNull null
             SavedMac(id, (row.opt("name") as? String).orEmpty())
         }
+    }
+
+    /** HTTPS, or Tailscale, which encrypts by itself: 100.64.0.0/10 and *.ts.net (server/networkInfo.ts). */
+    fun isEncrypted(origin: String?): Boolean {
+        val uri = try { URI(origin ?: return false) } catch (_: Exception) { return false }
+        val host = uri.host?.lowercase(Locale.ROOT) ?: return false
+        if (uri.scheme == "https") return true
+        if (uri.scheme != "http") return false
+        if (host.endsWith(".ts.net")) return true
+        val parts = host.split(".").map { part -> part.toIntOrNull()?.takeIf { it in 0..255 } ?: return false }
+        return parts.size == 4 && parts[0] == 100 && parts[1] in 64..127
     }
 
     private fun origins(row: JSONObject): List<String> {
@@ -78,6 +95,6 @@ internal object FullControlRules {
     fun proof(token: String, nonce: String): String {
         val key = MessageDigest.getInstance("SHA-256").digest(token.toByteArray(Charsets.UTF_8))
         val mac = Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(key, "HmacSHA256")) }
-        return mac.doFinal((PREFIX + nonce).toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(java.util.Locale.ROOT, it) }
+        return mac.doFinal((PREFIX + nonce).toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(Locale.ROOT, it) }
     }
 }

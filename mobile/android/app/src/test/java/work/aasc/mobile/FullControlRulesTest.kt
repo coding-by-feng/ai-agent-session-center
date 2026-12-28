@@ -1,7 +1,9 @@
 package work.aasc.mobile
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** = the Full control checks in ios/RulesTests/main.swift. */
@@ -39,6 +41,20 @@ class FullControlRulesTest {
         val pinned = """[{"id":"mac-dddd","name":"Mac","port":3333,"lan":"192.168.4.20","lanAllowed":true,"tlsFingerprint":"${"a1".repeat(32)}","status":"active"}]"""
         assertEquals(1, FullControlRules.macs("https://192.168.4.20:3333", pinned).size)
         assertEquals(0, FullControlRules.macs("http://192.168.4.20:3333", pinned).size)
+    }
+
+    /** Whoever sits between on the home network could pass the question on (= FullControlRules.swift isEncrypted). */
+    @Test
+    fun neverAnswersPlainHttpOnTheHomeNetwork() {
+        val row = """[{"id":"mac-eeee","name":"Mac","port":3333,"lan":"192.168.4.20","lanAllowed":true,"tailnet":"100.101.102.103","status":"active"}]"""
+        assertEquals(emptyList<Any>(), FullControlRules.macs("http://192.168.4.20:3333", row))
+        assertEquals(listOf("mac-eeee"), FullControlRules.macs("http://100.101.102.103:3333", row).map { it.id })
+        for (ok in listOf("https://192.168.1.5:3443", "http://100.101.102.103:3333", "http://mac.tail1.ts.net:3333")) {
+            assertTrue(ok, FullControlRules.isEncrypted(ok))
+        }
+        for (no in listOf("http://192.168.1.5:3333", "http://100.10.1.1:3333", "http://100.64.evil.example", "ftp://100.101.102.103", "x y", null)) {
+            assertFalse("$no", FullControlRules.isEncrypted(no))
+        }
     }
 
     @Test
