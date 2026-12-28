@@ -111,6 +111,11 @@ export interface ElectronAPI {
    *  sandbox can't return an absolute path, so this is undefined there. */
   selectDirectory?(opts?: { defaultPath?: string }): Promise<string | null>
 
+  /**
+   * This Mac's own sound (Dec 29 2026): is it muted or at zero, and turn it on. Null where it can't be told (Windows,
+   * Linux, an output with no volume of its own). Absent from an older preload and in the Client editions.
+   */
+  sound?: { isOff(): Promise<boolean | null>; turnOn(): Promise<boolean | null> }
   /** Remote computers: other AASC desktops this app is paired with (Oct 28 2026). Electron-only. */
   remotes?: RemoteComputersAPI
 

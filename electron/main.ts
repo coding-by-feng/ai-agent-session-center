@@ -6,6 +6,7 @@ import { existsSync, readFileSync, writeFileSync } from 'fs'
 import { setupTray } from './tray.js'
 import { registerSetupHandlers } from './ipc/setupHandlers.js'
 import { registerAppHandlers } from './ipc/appHandlers.js'
+import { registerSoundHandlers } from './ipc/soundHandlers.js'
 import { registerRemoteHandlers } from './ipc/remoteHandlers.js'
 import { createPeerAccess } from './remote/peerAccess.js'
 import { computersWindowKey } from './remote/windowKey.js'
@@ -555,6 +556,7 @@ app.whenReady().then(async () => {
   // Register IPC handlers first so renderer can call them on load
   registerSetupHandlers()
   registerAppHandlers()
+  registerSoundHandlers()
   // The window key signs the window in: only this app's own pages may get it (Vite's renderer port under electron:dev).
   registerRemoteHandlers({ appPorts: () => [process.env.SERVER_PORT ?? '3333', ...(isDev ? ['3332'] : [])] })
   // Another computer's shared session in this window, over one socket per computer (Dec 3 2026). Full only.

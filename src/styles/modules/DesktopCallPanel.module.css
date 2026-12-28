@@ -126,6 +126,22 @@
   overflow: hidden;
 }
 
+/* The Mac's own sound is muted: said beside the one thing that fixes it. */
+.soundOff {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+.soundOffText {
+  flex: 1 1 160px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-primary, #e0e0ff);
+}
+.soundOff .openLink { flex: none; align-self: center; }
+
 .openLink {
   align-self: flex-end;
   min-height: 32px;

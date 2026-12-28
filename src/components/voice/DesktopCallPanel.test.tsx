@@ -1,7 +1,7 @@
 // DesktopCallPanel.test.tsx — the desktop call panel and the toolbar's 📞 rule (Dec 2 2026). No real microphone,
 // peer or server: the store's actions are replaced.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, render, renderHook, screen, within } from '@testing-library/react';
+import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Session } from '@/types';
 import DesktopCallPanel from './DesktopCallPanel';
@@ -48,6 +48,37 @@ describe('DesktopCallPanel', () => {
     expect(end).toHaveBeenCalled();
     // Portaled to <body>, so no column paints over it.
     expect(panel.parentElement).toBe(document.body);
+  });
+
+  it('says the Mac’s sound is off while a call plays, and turns it on from the panel', async () => {
+    const user = userEvent.setup();
+    let off = true;
+    const sound = { isOff: vi.fn(async () => off), turnOn: vi.fn(async () => { off = false; return off; }) };
+    vi.stubGlobal('electronAPI', { sound });
+    try {
+      useVoiceCallStore.setState({ phase: 'live', target: TARGET, startedAt: Date.now(), paused: true });
+      render(<DesktopCallPanel />);
+      expect(sound.isOff).not.toHaveBeenCalled(); // paused: silent on purpose
+      act(() => useVoiceCallStore.setState({ paused: false }));
+      expect(await screen.findByText(/This Mac’s sound is off/)).toBeTruthy();
+      await user.click(screen.getByRole('button', { name: 'Turn on sound' }));
+      expect(sound.turnOn).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(screen.queryByText(/This Mac’s sound is off/)).toBeNull());
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('says nothing about sound where the app can’t tell', async () => {
+    vi.stubGlobal('electronAPI', { sound: { isOff: vi.fn(async () => null), turnOn: vi.fn() } });
+    try {
+      useVoiceCallStore.setState({ phase: 'live', target: TARGET, startedAt: Date.now() });
+      render(<DesktopCallPanel />);
+      await act(async () => { await Promise.resolve(); });
+      expect(screen.queryByText(/sound is off/)).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('says Reconnecting while the line to Google is down, with the notice only when the CALL tab is not showing it', () => {

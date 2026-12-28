@@ -80,6 +80,12 @@ const api: ElectronAPI = {
     return () => { ipcRenderer.removeListener('app:open-session', handler) }
   },
 
+  // ── This Mac's sound: muted or at zero while a call is on? ──
+  sound: {
+    isOff:  () => ipcRenderer.invoke('sound:is-off'),
+    turnOn: () => ipcRenderer.invoke('sound:turn-on'),
+  },
+
   // ── Remote computers: other AASC desktops paired like a phone ──
   remotes: {
     list:   ()         => ipcRenderer.invoke('remote:list'),
