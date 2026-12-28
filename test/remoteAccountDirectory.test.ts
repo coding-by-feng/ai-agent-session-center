@@ -376,7 +376,7 @@ describe('connectThroughAccount', () => {
       ['CLIENT_REVOKED', { status: 401, body: { error: 'x', code: 'CLIENT_REVOKED' } }, /Mac mini removed this computer/],
       // Device pairing off there, or "Show this computer to my account" off: the one code covers both.
       ['ACCOUNT_ENROLL_OFF', { status: 403, body: { error: 'x', code: 'ACCOUNT_ENROLL_OFF' } },
-        /^Mac mini isn’t accepting connections through your account\. On that computer, turn on device pairing and “Show this computer to my account”\.$/],
+        /^Mac mini isn’t accepting connections through your account\. On that computer, turn on device pairing and “Show it to my account” \(Settings → Account → This computer\)\.$/],
       ['REMOTE_PASSWORD_REQUIRED', { status: 403, body: { error: 'x', code: 'REMOTE_PASSWORD_REQUIRED' } }, /no dashboard password/],
       ['BUSY', { status: 429, body: { error: 'x', code: 'BUSY' } }, /too many computers waiting/],
       ['ENROLL_BUSY', { status: 429, body: { error: 'x', code: 'ENROLL_BUSY', retryAfter: 5 } }, /busy connecting another device/],

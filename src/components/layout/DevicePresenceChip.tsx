@@ -1,9 +1,9 @@
 /**
  * DevicePresenceChip — Header indicator for connected devices.
  *
- * Always visible (see Aug 2026 change below) — clicking it opens a panel
- * listing who is connected (this Mac plus any remote IP), how many sessions
- * each drives, and a "release all" action.
+ * Always visible (see Aug 2026 change below) — clicking it opens the
+ * devices panel (DevicesPanel) on this computer, and the list of connected
+ * devices with who drives what on any other.
  *
  * **Always shown, not gated on a second device (changed Aug 2026).** It used
  * to `return null` at `devices.length <= 1`, so in the single-device case —
@@ -251,7 +251,7 @@ export default function DevicePresenceChip({ chipless = false }: DevicePresenceC
             style={{ top: pos.top, left: pos.left, width: pos.width }}
             role="dialog"
             aria-label="Connected devices"
-            // With the Switch part the key lands focus here first. Never a tab stop.
+            // With the devices panel the key lands focus here first. Never a tab stop.
             tabIndex={isMac ? -1 : undefined}
           >
             {isMac ? (

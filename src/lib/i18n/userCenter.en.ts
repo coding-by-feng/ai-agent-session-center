@@ -310,7 +310,7 @@ export const userCenterEn = {
   'uc.add.off': 'Phone pairing is off on this computer.',
   'uc.add.account': 'Devices signed in with your account connect without a code.',
   'uc.add.computer': 'A computer to open from here',
-  'uc.add.computer.hint': 'On that computer, choose Add a device, then Copy link, and paste it here.',
+  'uc.add.computer.hint': 'On that computer, choose Add a device, then Show a code. Copy the link and paste it here.',
   'uc.add.link': 'Pairing link',
   'uc.add.linkAdd': 'Add',
   'uc.add.linkAdding': 'Adding…',

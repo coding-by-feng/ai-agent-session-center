@@ -247,7 +247,7 @@ function refusalMessage(name: string, a: JsonAnswer): string {
       return `${name} removed this computer. Sign in to AASC Cloud again on this computer, then connect, or pair with a link.`
     case 'ACCOUNT_ENROLL_OFF':
       // Device pairing is off there, or "Show this computer to my account" is: the machine answers both with this code.
-      return `${name} isn’t accepting connections through your account. On that computer, turn on device pairing and “Show this computer to my account”.`
+      return `${name} isn’t accepting connections through your account. On that computer, turn on device pairing and “Show it to my account” (Settings → Account → This computer).`
     case 'BUSY':
       return `${name} has too many computers waiting to connect. Try again in a couple of minutes.`
     case 'ENROLL_BUSY':
@@ -293,7 +293,7 @@ export async function connectThroughAccount(
   if (!target || plan.length === 0) {
     // The account only knows there is no address, not why (Nov 27 2026): a missing dashboard password is the
     // common cause (the computer publishes nothing without one), so name it beside the setting.
-    return fail(`${name} isn’t sharing an address with your account. On ${name}, set a dashboard password and turn on “Show this computer to my account”, or pair with a link.`)
+    return fail(`${name} isn’t sharing an address with your account. On ${name}, set a dashboard password and turn on “Show it to my account” (Settings → Account → This computer), or pair with a link.`)
   }
 
   return enrollAcross(deps, {

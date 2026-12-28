@@ -2,8 +2,8 @@ import { test, expect, ok, api, job } from './fixtures/cloudTopology';
 const base = '/api/resources/cloud';
 // Nov 13 2026: Cloud sync's UI (AASC-62: save from the Library, the sync list, Keep mine / Use
 // cloud's, Activity restore) was removed, and with it this test's second half. Its server routes
-// stay until step 2, so the publish test below still covers them. The pages open on the ☁ Cloud
-// account dialog (`account=1`), whose status bar this test drives.
+// stay until step 2, so the publish test below still covers them. The pages open on
+// Projects, whose status bar this test drives.
 test('a saved connection that reloads offline recovers with Refresh connection, reading only /v1/health', async ({
   topology: t,
   a,
